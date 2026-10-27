@@ -1,0 +1,86 @@
+#+TITLE: Native ABIs, Rust crates and data formats
+#+OPTIONS: toc:nil num:nil
+
+#+begin_export rst
+Native ABIs, Rust crates and data formats
+=========================================
+#+end_export
+
+gpridge links several Rust crates through C ABIs, exposes two plugin ABIs
+of its own, and writes three file formats. This page lists each with its
+version contract.
+
+* Tutorial: what a build links
+
+Every =gprd= and =gprn= run starts with one line per native library; the
+same lines come from Python:
+
+#+begin_src python
+import gpr_optim
+
+print("\n".join(gpr_optim.abi_report()))
+gpr_optim.check_abi()    # RuntimeError naming both stamps on a mismatch
+#+end_src
+
+#+begin_example
+[startup] abi library=rgmin header=1.30/2 loaded=1.30/2 status=verified
+[startup] abi library=readcon-core header=not_built loaded=not_loaded status=UNVERIFIED
+[startup] abi library=readcon-db header=not_built loaded=not_loaded status=UNVERIFIED
+[startup] abi library=rgpot-core header=no_rgpot.h_(rgpot_built_without_the_Rust_core) loaded=no_stamp status=UNVERIFIED
+#+end_example
+
+A library that is not part of the build is listed with the reason
+(=not built=), never skipped.
+
+* Reference
+
+** Rust crates through C ABIs
+
+| Crate            | Use                                        | Contract                                                     |
+|------------------+--------------------------------------------+--------------------------------------------------------------|
+| rgmin            | GP hyperparameter fits, dimer steps        | ABI major 1, minor at least 28 at compile time; stamp of the loaded library checked at start |
+| readcon-core     | =.con= input and output                    | header and library stamps checked at start                   |
+| readcon-db       | observation archive (LMDB-backed CON frames) | header and library stamps checked at start                 |
+| rgpot-core       | potentials                                 | header and library stamps checked at start                   |
+| rgsaddle         | band and saddle mechanics                  | =rgsaddle.h= ABI major 1, minor at least 15, at compile time |
+| anneal, minimage | box-ensemble stage, minimum image          | static, through their C headers                              |
+
+The crates are Meson subprojects pinned by revision in
+=subprojects/*.wrap=; gpridge has no Rust crate of its own. A mismatch at
+start ends the run on every MPI rank with both stamps in the message
+(=[startup] abi-error=), before any collective call.
+
+** Plugin ABIs gpridge implements
+
+| ABI                          | Symbols                              | Version                         | Errors                         |
+|------------------------------+--------------------------------------+---------------------------------+--------------------------------|
+| rgpot engine (=libgpr_engine=) | =rgpot_engine_*=                  | =rgpot_engine_abi_version()= = 1 | 0 success, positive recoverable, negative fatal |
+| Training product             | =gpr_training_product_*_v1=          | =_v1= suffix                    | status plus caller message buffer |
+| stdpar environment kernels   | =gpr_stdpar_environment_*_v1=        | =_v1= suffix                    | status plus caller message buffer |
+
+The engine library lets eOn and ASE hold the GP surrogate as an ordinary
+potential; it checks an AOTInductor model package against the host CPU at
+creation. A training-product library is what
+=--training-product-library PATH= loads; =libgpr_scheme2_product= is the
+in-tree implementation over the CPU Scheme II engines. Symbols outside these
+sets are hidden.
+
+** Data formats
+
+| Format                      | Written by                         | Read back by                           | Test                                |
+|-----------------------------+------------------------------------+----------------------------------------+-------------------------------------|
+| =.con= (readcon spec v3)    | =gprn --write-con=, band traces    | readcon-core, ASE                      | =test_neb_con_roundtrip.py=, =test_readcon_loader= |
+| Observation archive         | every oracle call (=use_readcon_db=) | readcon-db, per-image model selection | =test_gpneb= (GPNEBSessionTest)     |
+| HDF5 band and trace files   | =gprn --output=, dimer trace       | HDF5, h5py, =scripts/inspect_neb_band.py= | =test_h5_dump=                    |
+
+HDF5 datasets are one-dimensional binary64 arrays at nested group paths
+(=/path/<image>/positions=); =test_h5_dump= writes them, reads them back
+through the HDF5 C API bit for bit, and checks that a rewrite replaces a
+dataset and a reopen keeps the others.
+
+** The CLI as an interface
+
+=gprd= and =gprn= take every option on the command line; =--dump-cli-args=
+prints the resolved values, and the [[file:../cli_reference.org][CLI reference]]
+is generated from the same option tables. =gprn --config= reads them from
+TOML or a Cap'n Proto message ([[file:capnp.org][schema page]]).

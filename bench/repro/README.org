@@ -4,13 +4,85 @@
 
 This directory is the paper-facing Snakemake reproducer for the HS-SVD
 GP-OIE/GP-OCI-OIE Baker NEB and Sella/Hermes dimer benchmark matrix. It mirrors
-the =nebmmf_repro= shape: a =pixi.toml= front door, campaign YAMLs, a
+the =nebmmf_repro= shape: a =pixi.toml= front door, campaign configuration files, a
 =workflow/Snakefile= entrypoint, and Snakemake-owned =results/= outputs.
 
 The executable benchmark rules remain in =../elja/workflow=. The reproducer
 Snakefile sets =../elja= as the Snakemake workdir, then includes the shared
-workflow so wrapper scripts, materializers, benchmark TSVs, and summary parsing
+workflow so wrapper scripts, materializers, benchmark tables, and summary parsing
 stay identical between local dry-runs and Slurm runs.
+
+* Native GP performance
+
+=native_performance.py= is the entry point for native Baker and Birkholz
+measurements. It invokes =gpridge_repro= and records both repository revisions,
+the runner digest, profiler configuration, command, and exit status. The
+reproducer must include commit =90d9588= or its descendants for MPI fit replay
+and per-rank TALP/Nsight instrumentation.
+
+=config/native_strong_scaling.json= defines three repetitions at 2, 8, 32,
+64, and 100 physical cores, including equal-core placements on one and two
+nodes. Each comparison uses the same oracle, inputs, binary, flags, and CPU
+class. An oracle's compiled instruction set must be supported by every node.
+
+The =campaign= mode forwards arguments to the production campaign launcher.
+The =fit= mode fits copied observations with zero oracle calls, separating GP
+cost from the oracle. A retained Grignard band provides a fixed training set:
+
+#+begin_src bash
+python bench/repro/native_performance.py \
+  --repro "$GPR_REPRO_ROOT" --record "$RESULTS/fit-invocation.json" \
+  --profile talp --talp-library "$DLB_PREFIX/lib/libdlb_mpi.so" fit -- \
+  --case "$RETAINED_GRIGNARD" --data "$GPR_REPRO_ROOT/data" \
+  --build "$GPR_BUILD" --baseline-runtime "$BASELINE_RUNTIME" \
+  --output "$RESULTS/fit" --band-only --warm-start --current-only \
+  --mpi-ranks 4 --threads-per-rank 2
+#+end_src
+
+Run that command within its Slurm allocation. The invocation record is outside
+the fit output directory because the fit runner creates that directory.
+The fit writes =inputs.json=, =comparison.json=, and =corrected/fit.json=;
+TALP writes =corrected/gprd-talp.json=. Production campaigns retain separate
+band and dimer counts in each case's =result.json=.
+
+Keep these native run records as the source for benchmark tables. Read
+structures and trajectories through =readcon= and retain measured energies
+and gradients in the =readcon-db= observation archive. Use the profiler's
+own report for performance data. A table derived from these records does
+not need a second serialized copy of their contents.
+
+=fit_phase_metrics_by_rank= in =fit.json= records the fit's assembly,
+factorization, objective, gradient, subset selection, and conditioning timers
+for every rank, together with work counts and the sampled peak resident memory.
+The snapshot excludes archive loading and the training-error predictions made
+after the fit. Its collection occurs outside =fit_seconds=. Timed scopes can
+overlap; for example, the objective includes gradient evaluation. Do not add
+these phase times to obtain total runtime. Compare the per-rank durations with
+TALP's useful-work and MPI measurements to locate a scaling limit.
+
+Use =--profile nsys= for a separate GPU trace. Nsight reports live beside the
+native stage logs and distinguish each process. Compare timings from runs
+without instrumentation; profiler overhead is part of the recorded driver
+time. Report allocation and transfer costs with kernel time. TALP's MPI/OpenMP
+measurements and the application's collective timer cover different regions.
+
+=communication_seconds= measures only the energy and gradient allreduces
+that combine oracle batches. It excludes communication inside covariance
+assembly, ScaLAPACK, SLATE, and posterior evaluation. Use the TALP report for
+whole-process MPI efficiency; the oracle timer cannot establish that
+communication has negligible cost. Check the report's instrumented regions
+before interpreting its OpenMP or GPU efficiency fields.
+
+The GP-NEB trace's =max_band_F= is the maximum NEB force over all interior
+images, using measured gradients where available and GP predictions elsewhere.
+The =max_measured_neb_F= field includes only images measured at their current
+positions; it is =nan= when none are measured. The accompanying
+=measured_images= and =interior_images= counts show its coverage. These are
+NEB forces, including the tangent projection and spring contribution, rather
+than raw Cartesian oracle gradients. The legacy =max_oracle_F= field has the
+same mixed provenance as =max_band_F=; its name does not establish an oracle
+measurement. Use the measured climbing-image force and saddle validation for
+the convergence claim.
 
 * Campaigns
 
@@ -98,12 +170,12 @@ Or from this directory: =pixi run flux= / =pixi run flux-scaling=.
 The overlay =config/flux_in_slurm.yaml= converts wall time to Flux
 seconds and does not change Baker nimages, PET-MAD, or tolerances.
 
-* Optional NWChem DFT arm
+* Optional density functional calculations
 
 Paper PES stays PET-MAD. The optional DFT smoke is the existing
 =../elja/examples/hermes_nwchem/= recipe (=meson -Duse_rgpot_nwchem=true=,
 runtime =NWCHEMC_LIBRARY=). Snippet: =config/hermes_nwchem_arm.yaml=.
-Submit with the same Flux launcher, not a second FireWorks LaunchPad:
+Submit with the shared Flux launcher:
 
 #+begin_src bash
 cd ../elja

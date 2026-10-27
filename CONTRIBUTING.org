@@ -7,7 +7,7 @@ interest in making this project better.
 :PROPERTIES:
 :CUSTOM_ID: sec:code-of-conduct
 :END:
-Please read and adhere to our [[https://github.com/TheochemUI/gpr_optim/blob/main/CODE_OF_CONDUCT.md][Code of Conduct]] to maintain a safe, welcoming,
+Please read and adhere to our [[https://github.com/TheochemUI/gpridge/blob/main/CODE_OF_CONDUCT.md][Code of Conduct]] to maintain a safe, welcoming,
 and inclusive environment.
 
 ** Types of Contributions

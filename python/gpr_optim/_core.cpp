@@ -3,6 +3,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -11,6 +12,7 @@
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/function.h>
+#include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
@@ -19,9 +21,14 @@
 #include <nanobind/trampoline.h>
 
 #include "backend/Macros.h"
+#include "gpr/AbiReport.h"
 #include "gpr/AtomicDimer.h"
 #include "gpr/Enums.h"
+#include "gpr/ParameterDefaults.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
+#include "gpr/capi/gpr_optim_c.h"
+#include "gpr/linalg/LinalgThreads.h"
+#include "gpr/linalg/TrainingProduct.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/StudentTProcessRegression.h"
 #include "gpr/neb/AcquisitionStrategy.h"
@@ -30,6 +37,7 @@
 #include "gpr/neb/NEBPath.h"
 #include "gpr/neb/OCINEBController.h"
 #include "gpr/neb/Session.h"
+#include "gpr/potentials/AotiPackageIsa.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "gpr/prior/PriorBase.h"
 #include "gpr/prior/PriorGaussian.h"
@@ -254,6 +262,8 @@ static gpr::InputParameters make_input_parameters(nb::dict d) {
       copy_array_from_py(p.dist_sp.value, val_obj);
     } else if (key == "cell_dimensions") {
       copy_array_from_py(p.cell_dimensions.value, val_obj);
+    } else if (key == "cell_periodic") {
+      copy_array_from_py(p.cell_periodic.value, val_obj);
     }
     // enum fields
     else if (key == "es_dist_metric") {
@@ -270,6 +280,50 @@ static gpr::InputParameters make_input_parameters(nb::dict d) {
 // Validate a parameter dict without returning InputParameters to Python.
 // Throws on unknown keys or type mismatches.
 static void validate_parameters(nb::dict d) { make_input_parameters(d); }
+
+// The dimer settings gprd runs with, as a parameter dict. A dict built from
+// default_parameters() alone leaves the dimer separation, rotation and
+// translation methods and every tolerance at zero.
+static nb::dict canonical_dimer_parameters(int report_level) {
+  gpr::InputParameters p;
+  gpr::CanonicalDimerDefaultOptions options;
+  options.report_level = report_level;
+  gpr::applyCanonicalReadconDimerDefaults(p, options);
+  nb::object np = nb::module_::import_("numpy");
+  auto array = [&np](std::initializer_list<double> v) {
+    return np.attr("array")(nb::cast(std::vector<double>(v)));
+  };
+  nb::dict d;
+  d["dimer_sep"] = p.dimer_sep.value;
+  d["method_rot"] = p.method_rot.value;
+  d["method_trans"] = p.method_trans.value;
+  d["param_trans"] = array({p.param_trans.value[0], p.param_trans.value[1]});
+  d["T_dimer"] = p.T_dimer.value;
+  d["T_anglerot_init"] = p.T_anglerot_init.value;
+  d["num_iter_initrot"] = p.num_iter_initrot.value;
+  d["T_anglerot_gp"] = p.T_anglerot_gp.value;
+  d["divisor_T_dimer_gp"] = p.divisor_T_dimer_gp.value;
+  d["disp_max"] = p.disp_max.value;
+  d["ratio_at_limit"] = p.ratio_at_limit.value;
+  d["num_bigiter"] = p.num_bigiter.value;
+  d["num_iter"] = p.num_iter.value;
+  d["islarge_num_iter"] = p.islarge_num_iter.value;
+  d["dist_sp"] = array({p.dist_sp.value[0], p.dist_sp.value[1],
+                        p.dist_sp.value[2], p.dist_sp.value[3]});
+  d["report_level"] = p.report_level.value;
+  d["actdist_fro"] = static_cast<int>(p.actdist_fro.value);
+  d["es_dist_metric"] = p.es_dist_metric.value;
+  d["fps_metric"] = p.fps_metric.value;
+  d["fps_history"] = p.fps_history.value;
+  d["rot_opt"] = p.rot_opt.value;
+  d["use_prune"] = p.use_prune.value;
+  d["start_prune_at"] = p.start_prune_at.value;
+  d["nprune_vals"] = p.nprune_vals.value;
+  d["prune_threshold"] = p.prune_threshold.value;
+  d["rotation_removal_projection_threshold"] =
+      p.rotation_removal_projection_threshold.value;
+  return d;
+}
 
 // rgpot-style Python callable: (positions, atmtypes, cell) ->
 // (energy, forces[, energy_noise_rms[, force_noise_rms]]).
@@ -522,6 +576,13 @@ NB_MODULE(_core, m) {
       .value("LOO", gpr::HyperparameterObjectiveMode::LOO)
       .value("LOCAL_LOO", gpr::HyperparameterObjectiveMode::LOCAL_LOO);
 
+  nb::enum_<gpr::linalg::DistributedFactorization>(
+      m, "LinalgMode", nb::is_arithmetic(),
+      "Distributed factorization (gprn --linalg-mode).")
+      .value("REPRODUCIBLE",
+             gpr::linalg::DistributedFactorization::Reproducible)
+      .value("LIBRARY", gpr::linalg::DistributedFactorization::Library);
+
   nb::enum_<gpr::GPModelProfile>(
       m, "GPModelProfile", nb::is_arithmetic(),
       "Coherent GP model family (prior, objective, solver contract).")
@@ -563,8 +624,9 @@ NB_MODULE(_core, m) {
               "Atom IDs, shape (1, N_atoms), dtype uint32")
       .def_rw("atomic_nrs", &gpr::AtomsConfiguration::atomicNrs,
               "Atomic numbers, shape (1, N_atoms), dtype int32")
-      .def_rw("atomic_masses", &gpr::AtomsConfiguration::atomic_masses,
-              "Input isotope masses, shape (N_atoms,); empty selects unit masses")
+      .def_rw(
+          "atomic_masses", &gpr::AtomsConfiguration::atomic_masses,
+          "Input isotope masses, shape (N_atoms,); empty selects unit masses")
       .def_rw("evict_frozen", &gpr::AtomsConfiguration::evict_frozen,
               "Active-frozen-set policy: when true, active frozen atoms that "
               "leave actdist_fro are returned to inactive (non-monotonic "
@@ -585,6 +647,12 @@ NB_MODULE(_core, m) {
   // --- Parameter validation ---
   m.def("_validate_parameters", &validate_parameters, "d"_a,
         "Validate a parameter dict. Raises ValueError on unknown keys.");
+
+  m.def("canonical_dimer_parameters", &canonical_dimer_parameters,
+        "report_level"_a = 1,
+        "The dimer settings gprd runs with (separation, rotation and\n"
+        "translation methods, tolerances, phase limits) as a parameter dict\n"
+        "to merge into default_parameters().");
 
   // --- Atoms configuration initialization ---
   m.def("initialize_atoms_config", &initialize_atoms_config, "atoms_config"_a,
@@ -773,8 +841,21 @@ NB_MODULE(_core, m) {
       .def(
           "execute",
           [](atmd::AtomicDimer &self, pot::PotentialWrapper &pot) {
-            nb::gil_scoped_release release;
-            self.execute(pot);
+            if (!self.hasValidAtomsConfiguration())
+              throw nb::value_error(
+                  "AtomicDimer: the atoms configuration has no moving-atom "
+                  "set; build it with make_atoms_configuration or "
+                  "initialize_atoms_config before initialize()");
+            {
+              nb::gil_scoped_release release;
+              self.execute(pot);
+            }
+            if (self.getRelaxationTerminationReason() ==
+                atmd::DimerRelaxationTerminationReason::InvalidParameters)
+              throw nb::value_error(
+                  "AtomicDimer: dimer_sep must be finite and positive (the "
+                  "two images of a dimer at zero separation coincide); start "
+                  "from canonical_dimer_parameters()");
           },
           "potential"_a,
           "Run the dimer optimization. Releases the GIL during computation.")
@@ -792,11 +873,103 @@ NB_MODULE(_core, m) {
       .def("get_iterations", &atmd::AtomicDimer::getIterations,
            "Number of outer iterations (relaxation phases) completed.")
       .def("get_final_energy", &atmd::AtomicDimer::getFinalEnergy,
-           "Potential energy at the converged saddle point.")
+           "Energy at the final midpoint relative to the zero level (the\n"
+           "first measured energy); add get_energy_zero_level() for the\n"
+           "absolute energy.")
+      .def(
+          "get_energy_zero_level",
+          [](const atmd::AtomicDimer &self) {
+            const auto level = self.getEnergyZeroLevel();
+            return level.size() > 0 ? level(0, 0) : 0.0;
+          },
+          "Energy the dimer measures its energies from.")
       .def("get_final_curvature", &atmd::AtomicDimer::getFinalCurvature,
            "Curvature along the dimer axis at convergence.")
       .def("get_converged", &atmd::AtomicDimer::getConverged,
            "True when the final force convergence criterion is met.")
+      .def("set_max_oracle_calls", &atmd::AtomicDimer::setMaxOracleCalls,
+           "calls"_a,
+           "Budget of true potential evaluations; the search stops "
+           "unconverged at the first phase boundary after it is spent. "
+           "Zero or less leaves the search unbounded by calls.")
+      .def(
+          "get_termination_reason",
+          [](const atmd::AtomicDimer &self) {
+            using R = atmd::DimerRelaxationTerminationReason;
+            switch (self.getRelaxationTerminationReason()) {
+            case R::ForceConverged:
+              return "force_converged";
+            case R::MeasuredNonDescent:
+              return "measured_non_descent";
+            case R::DegenerateProbe:
+              return "degenerate_probe";
+            case R::UninformativeRotation:
+              return "uninformative_rotation";
+            case R::AlignmentLoss:
+              return "alignment_loss";
+            case R::PhaseBudget:
+              return "iteration_budget";
+            case R::InteratomicCollapse:
+              return "interatomic_collapse";
+            case R::OracleBudget:
+              return "oracle_budget";
+            case R::InvalidParameters:
+              return "invalid_parameters";
+            case R::InvalidAtomsConfiguration:
+              return "invalid_atoms_configuration";
+            case R::Unspecified:
+              break;
+            }
+            return "unspecified";
+          },
+          "Why the search stopped, as a short name.")
+      .def(
+          "restart_along_weak_mode",
+          [](atmd::AtomicDimer &self, const Eigen::VectorXd &direction,
+             double length, const gpr::Observation &measured_rows,
+             pot::PotentialWrapper &potential,
+             std::optional<Eigen::MatrixXd> cartesian_hessian) {
+            nb::gil_scoped_release release;
+            return cartesian_hessian
+                       ? self.restartAlongWeakMode(direction, length,
+                                                   measured_rows, potential,
+                                                   *cartesian_hessian)
+                       : self.restartAlongWeakMode(direction, length,
+                                                   measured_rows, potential);
+          },
+          "direction"_a, "length"_a, "measured_rows"_a, "potential"_a,
+          "cartesian_hessian"_a = nb::none(),
+          "From a converged midpoint whose weak modes the complete stencil\n"
+          "cannot certify positive (gprd --weak-mode-continuations): move\n"
+          "`length` along the unit Cartesian `direction`, signed so the\n"
+          "curvature rises, measure the point, and keep the refinement rows.\n"
+          "The next execute() starts there. Releases the GIL.")
+      .def(
+          "refine_saddle_from_measured_hessian",
+          [](atmd::AtomicDimer &self, const Eigen::MatrixXd &cartesian_hessian,
+             pot::PotentialWrapper &potential) {
+            nb::gil_scoped_release release;
+            return self.refineSaddleFromMeasuredHessian(cartesian_hessian,
+                                                        potential);
+          },
+          "cartesian_hessian"_a, "potential"_a,
+          "From a converged midpoint with a soft second negative mode:\n"
+          "partitioned rational-function steps on the oracle from the\n"
+          "measured Hessian (eV/A^2) until the model has index one and the\n"
+          "force is inside the tolerance. Releases the GIL.")
+      .def(
+          "restart_from_higher_order_point",
+          [](atmd::AtomicDimer &self, const Eigen::MatrixXd &cartesian_hessian,
+             const Eigen::VectorXd &kick, const gpr::Observation &measured_rows,
+             pot::PotentialWrapper &potential) {
+            nb::gil_scoped_release release;
+            return self.restartFromHigherOrderPoint(cartesian_hessian, kick,
+                                                    measured_rows, potential);
+          },
+          "cartesian_hessian"_a, "kick"_a, "measured_rows"_a, "potential"_a,
+          "From a converged higher-order saddle: keep the measured rows along\n"
+          "its weak negative mode, refit, and restart the order-one search\n"
+          "one stencil separation along `kick`. Releases the GIL.")
       .def("get_gpr_model", &atmd::AtomicDimer::getGPRModel,
            nb::rv_policy::reference_internal,
            "Internal GaussianProcessRegression model owned by the dimer.")
@@ -1225,15 +1398,14 @@ NB_MODULE(_core, m) {
 
   nb::enum_<gpr::neb::GPNEBConfig::BandEngineKind>(
       m, "BandEngineKind", nb::is_arithmetic(),
-      "Inner-band stepper. Production default is DestLbfgs when dest rgmin "
-      "is linked, else InternalLbfgs. DestFire is dest rgmin FIRE2. "
-      "DestRgsaddle is dest rgsaddle when rgsaddle_library loads.")
+      "Inner-band stepper. Production default is RgLbfgs when rgmin "
+      "is linked, else InternalLbfgs. RgFire is rgmin FIRE2. "
+      "Rgsaddle is rgsaddle when rgsaddle_library loads.")
       .value("InternalLbfgs",
              gpr::neb::GPNEBConfig::BandEngineKind::InternalLbfgs)
-      .value("DestLbfgs", gpr::neb::GPNEBConfig::BandEngineKind::DestLbfgs)
-      .value("DestFire", gpr::neb::GPNEBConfig::BandEngineKind::DestFire)
-      .value("DestRgsaddle",
-             gpr::neb::GPNEBConfig::BandEngineKind::DestRgsaddle);
+      .value("RgLbfgs", gpr::neb::GPNEBConfig::BandEngineKind::RgLbfgs)
+      .value("RgFire", gpr::neb::GPNEBConfig::BandEngineKind::RgFire)
+      .value("Rgsaddle", gpr::neb::GPNEBConfig::BandEngineKind::Rgsaddle);
 
   nb::enum_<gpr::neb::AcquisitionType>(m, "AcquisitionType",
                                        nb::is_arithmetic(),
@@ -1258,6 +1430,9 @@ NB_MODULE(_core, m) {
       "modes.")
       .def(nb::init<>())
       .def_rw("mode", &gpr::neb::GPNEBConfig::mode)
+      .def_rw("linalg_mode", &gpr::neb::GPNEBConfig::linalg_mode,
+              "Distributed factorization the search applies process-wide "
+              "(gprn --linalg-mode).")
       .def_rw("conv_tol", &gpr::neb::GPNEBConfig::conv_tol)
       .def_rw("max_outer_iter", &gpr::neb::GPNEBConfig::max_outer_iter)
       .def_rw("band_refinement_max",
@@ -1286,6 +1461,10 @@ NB_MODULE(_core, m) {
       .def_rw("use_relative_neighborhood_graph",
               &gpr::neb::GPNEBConfig::use_relative_neighborhood_graph)
       .def_rw("n_atoms", &gpr::neb::GPNEBConfig::n_atoms)
+      .def_rw("remove_molecular_rigid_motion",
+              &gpr::neb::GPNEBConfig::remove_molecular_rigid_motion,
+              "Remove whole-molecule translation and rotation for an isolated "
+              "band with every atom free.")
       .def_rw("use_idpp", &gpr::neb::GPNEBConfig::use_idpp)
       .def_rw("use_sidpp", &gpr::neb::GPNEBConfig::use_sidpp)
       .def_rw("sidpp_alpha", &gpr::neb::GPNEBConfig::sidpp_alpha)
@@ -1353,12 +1532,12 @@ NB_MODULE(_core, m) {
       .def_rw("lbfgs_max_move", &gpr::neb::GPNEBConfig::lbfgs_max_move)
       .def_rw("lbfgs_memory", &gpr::neb::GPNEBConfig::lbfgs_memory)
       .def_rw("band_engine", &gpr::neb::GPNEBConfig::band_engine,
-              "Inner-band stepper. Default DestLbfgs when dest rgmin is "
-              "linked, else InternalLbfgs. DestFire is dest rgmin FIRE2. "
-              "DestRgsaddle is dest rgsaddle when rgsaddle_library loads.")
+              "Inner-band stepper. Default RgLbfgs when rgmin is "
+              "linked, else InternalLbfgs. RgFire is rgmin FIRE2. "
+              "Rgsaddle is rgsaddle when rgsaddle_library loads.")
       .def_rw("rgsaddle_library", &gpr::neb::GPNEBConfig::rgsaddle_library,
-              "Path to librgsaddle.so. Dest-first dest_minmode_dimer and "
-              "DestRgsaddle need a non-empty path.")
+              "Path to librgsaddle.so. Rg-first rg_minmode_dimer and "
+              "Rgsaddle need a non-empty path.")
       .def_rw("lbfgs_inverse_curvature",
               &gpr::neb::GPNEBConfig::lbfgs_inverse_curvature)
       .def_rw("lbfgs_finite_difference",
@@ -1670,6 +1849,21 @@ NB_MODULE(_core, m) {
       m, "GPNEBResult",
       "Result of a gp_neb run. The .path holds the converged image chain.")
       .def_ro("converged", &gpr::neb::GPNEBResult::converged)
+      .def_prop_ro(
+          "convergence_status",
+          [](const gpr::neb::GPNEBResult &self) -> std::string {
+            switch (self.convergence_status) {
+            case gpr::neb::GPNEBConvergenceStatus::ForceTolerance:
+              return "force_tolerance";
+            case gpr::neb::GPNEBConvergenceStatus::ModelNoiseFloor:
+              return "model_noise_floor";
+            case gpr::neb::GPNEBConvergenceStatus::NotConverged:
+              break;
+            }
+            return "not_converged";
+          },
+          "How the band converged: 'force_tolerance', 'model_noise_floor' "
+          "or 'not_converged'.")
       .def_ro("oracle_calls", &gpr::neb::GPNEBResult::oracle_calls)
       .def_ro("oracle_calls_endpoints",
               &gpr::neb::GPNEBResult::oracle_calls_endpoints)
@@ -1792,10 +1986,10 @@ NB_MODULE(_core, m) {
       m, "OCINEBConfig", "Configuration for the OCINEB MMF dimer-burst phase.")
       .def(nb::init<>())
       .def_rw("use_mmf", &gpr::neb::OCINEBConfig::use_mmf)
-      .def_rw("dest_minmode_dimer", &gpr::neb::OCINEBConfig::dest_minmode_dimer,
-              "Dest MinMode dimer for the climbing-image burst. Default "
+      .def_rw("rg_minmode_dimer", &gpr::neb::OCINEBConfig::rg_minmode_dimer,
+              "RgMinMode dimer for the climbing-image burst. Default "
               "false keeps AtomicDimer. When true the burst binds "
-              "DestMinMode::kOciBurstKind (Dimer, not Lanczos).")
+              "RgMinMode::kOciBurstKind (Dimer, not Lanczos).")
       .def_rw("trigger_force", &gpr::neb::OCINEBConfig::trigger_force)
       .def_rw("trigger_factor", &gpr::neb::OCINEBConfig::trigger_factor)
       .def_rw("max_steps", &gpr::neb::OCINEBConfig::max_steps)
@@ -1881,4 +2075,76 @@ NB_MODULE(_core, m) {
       "atoms_config"_a = nb::none(),
       "Run gpr::neb::runOCINEB -- GP-NEB with the interleaved MMF "
       "dimer-burst phase. Returns OCINEBResult.");
+
+  // --- Runtime configuration (gprd/gprn --linalg-mode, --linalg-threads,
+  //     --training-product-library) and build introspection ---
+  m.def(
+      "set_linalg_mode",
+      [](const std::string &mode) {
+        const auto parsed = gpr::linalg::parseDistributedFactorization(mode);
+        if (!parsed)
+          throw nb::value_error(
+              ("linalg mode must be 'reproducible' or 'library', got '" + mode +
+               "'")
+                  .c_str());
+        gpr::linalg::configureDistributedFactorization(*parsed);
+      },
+      "mode"_a,
+      "Select the distributed factorization, process-wide: 'reproducible'\n"
+      "(tile-ordered kernels, the same bits at every rank and thread count;\n"
+      "the default) or 'library' (ScaLAPACK/SLATE with threaded BLAS).\n"
+      "gp_neb and run_ocineb take theirs from GPNEBConfig.linalg_mode.\n"
+      "Raises ValueError for any other name.");
+  m.def(
+      "linalg_mode",
+      []() -> std::string {
+        return gpr::linalg::distributedFactorizationName(
+            gpr::linalg::distributedFactorization());
+      },
+      "The selected distributed factorization, 'reproducible' or 'library'.");
+  m.def(
+      "set_linalg_threads",
+      [](int threads) {
+        if (threads < 1)
+          throw nb::value_error("linalg threads must be at least 1");
+        gpr::linalg::configureLinalgThreads(threads);
+      },
+      "threads"_a,
+      "Dense linear-algebra thread count (gprn --linalg-threads).");
+  m.def(
+      "set_training_product",
+      [](const std::string &spec) {
+        nb::gil_scoped_release release;
+        gpr::linalg::configureTrainingProductLibrary(spec);
+      },
+      "spec"_a,
+      "Select the training-matrix product: '' for the native backend,\n"
+      "'scheme2:fp64[...]' or 'scheme2:int8[...]' for a Scheme II engine\n"
+      "(options :moduli=N :bits=B :provider=mkl|onednn|builtin|cuda\n"
+      ":library=PATH), or the path of a product library. Raises ValueError\n"
+      "for a malformed specification and RuntimeError when a library or\n"
+      "provider cannot be loaded; the previous selection stays.");
+  m.def("training_product_configured", &gpr::linalg::trainingProductConfigured,
+        "True when a Scheme II engine or product library is selected.");
+  m.def(
+      "check_model_package",
+      [](const std::string &path) {
+        nb::gil_scoped_release release;
+        pot::requireAotiPackageRunsOnHost(path);
+      },
+      "path"_a,
+      "Raise RuntimeError, before anything loads it, when the AOTInductor\n"
+      "package at path needs a CPU extension this host lacks.");
+  m.def(
+      "backend_name", []() -> std::string { return gpr_backend_name(); },
+      "Compiled linear-algebra backend ('eigen', 'scalapack', ...).");
+  m.def(
+      "abi_report", []() { return gpr::abi::reportLines(); },
+      "One '[startup] abi ...' line per native library: the ABI stamp of\n"
+      "the header gpr_optim was built against, the stamp of the loaded\n"
+      "library, and whether they agree.");
+  m.def("check_abi", &gpr::abi::requireAll,
+        "Raise RuntimeError naming both stamps when a loaded native library\n"
+        "does not match the header gpr_optim was built against.");
+  m.attr("__version__") = gpr_version();
 }

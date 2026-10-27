@@ -208,8 +208,11 @@ class ActiveGPEngine:
         ]
         lib.rgpot_engine_hint.restype = ctypes.c_int
         lib.rgpot_engine_hint.argtypes = [
-            ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t,
-            ctypes.c_char_p, ctypes.c_size_t,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_size_t,
+            ctypes.c_char_p,
+            ctypes.c_size_t,
         ]
 
     # -- host callbacks -------------------------------------------------
@@ -246,8 +249,7 @@ class ActiveGPEngine:
         Calls with no pending observations leave the epoch unchanged.
         """
         error = ctypes.create_string_buffer(1024)
-        rc = self._lib.rgpot_engine_hint(
-            self._handle, None, 0, error, len(error))
+        rc = self._lib.rgpot_engine_hint(self._handle, None, 0, error, len(error))
         if rc != 0:
             detail = error.value.decode("utf-8", errors="replace")
             raise RuntimeError(f"rgpot_engine_hint returned {rc}: {detail}")

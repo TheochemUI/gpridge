@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdint>
 #include <featomic.hpp>
+#include <limits>
 #include <memory>
 #include <numeric>
 #include <set>
@@ -46,9 +47,25 @@ public:
     }
 
     /// Keep frozen environments in the energy sum while differentiating only
-    /// the moving Cartesian coordinates supplied by the GP.
+    /// the moving Cartesian coordinates supplied by the GP. With gradients
+    /// disabled, values and species retain their layout and jacobians is empty.
     static SpeciesEnvironmentKernel::Descriptor forConfiguration(
-        const AtomsConfiguration& configuration, double cutoff = 4.0)
+        const AtomsConfiguration& configuration, double cutoff = 4.0,
+        bool gradients = true)
+    {
+        auto supported =
+            forConfigurationSupported(configuration, cutoff, gradients);
+        return [supported =
+                    std::move(supported)](const Eigen::VectorXd& positions) {
+            return denseEnvironments(supported(positions));
+        };
+    }
+
+    /// Cartesian derivatives retain their original moving-coordinate indices
+    /// without allocating absent rows for each atomic environment.
+    static SpeciesEnvironmentKernel::SupportedDescriptor
+    forConfigurationSupported(const AtomsConfiguration& configuration,
+                              double cutoff = 4.0, bool gradients = true)
     {
         const Eigen::Index atoms = configuration.atomicNrs.size();
         const bool all_moving = configuration.atoms_mov.type.size() == atoms &&
@@ -85,8 +102,8 @@ public:
         if (configuration.positions.size() == 3 * atoms)
             fixed = Eigen::Map<const Eigen::VectorXd>(
                 configuration.positions.data(), configuration.positions.size());
-        return [descriptor, moving = std::move(moving),
-                fixed](const Eigen::VectorXd& positions) {
+        return [descriptor, moving = std::move(moving), fixed,
+                gradients](const Eigen::VectorXd& positions) {
             if (positions.size() !=
                 3 * static_cast<Eigen::Index>(moving.size()))
                 throw std::invalid_argument(
@@ -95,22 +112,33 @@ public:
             for (std::size_t atom = 0; atom < moving.size(); ++atom)
                 all.segment<3>(3 * moving[atom]) =
                     positions.segment<3>(3 * atom);
-            return descriptor->evaluate(all, moving);
+            return descriptor->evaluate(all, moving, gradients);
         };
     }
 
+    /// Disabling gradients computes the same normalized features without
+    /// requesting position derivatives or allocating Jacobian blocks.
     [[nodiscard]] AtomicEnvironments operator()(
-        const Eigen::VectorXd& positions) const
+        const Eigen::VectorXd& positions, bool gradients = true) const
     {
-        std::vector<Eigen::Index> atoms(atomic_numbers_.size());
-        std::iota(atoms.begin(), atoms.end(), Eigen::Index{0});
-        return evaluate(positions, atoms);
+        return denseEnvironments(supported(positions, gradients));
+    }
+
+    [[nodiscard]] SupportedAtomicEnvironments supported(
+        const Eigen::VectorXd& positions, bool gradients = true) const
+    {
+        std::vector<Eigen::Index> atoms;
+        if (gradients) {
+            atoms.resize(atomic_numbers_.size());
+            std::iota(atoms.begin(), atoms.end(), Eigen::Index{0});
+        }
+        return evaluate(positions, atoms, gradients);
     }
 
 private:
-    [[nodiscard]] AtomicEnvironments evaluate(
+    [[nodiscard]] SupportedAtomicEnvironments evaluate(
         const Eigen::VectorXd& positions,
-        const std::vector<Eigen::Index>& derivative_atoms) const
+        const std::vector<Eigen::Index>& derivative_atoms, bool gradients) const
     {
         if (positions.size() !=
                 3 * static_cast<Eigen::Index>(atomic_numbers_.size()) ||
@@ -119,7 +147,7 @@ private:
                 "SOAP positions must match the element list");
         CartesianSystem system(atomic_numbers_, positions, cell_, periodic_);
         featomic::CalculationOptions options;
-        options.gradients = {"positions"};
+        if (gradients) options.gradients = {"positions"};
         options.selected_keys = keys_;
         auto tensor = calculator_.compute(system, options);
         tensor = tensor.keys_to_samples(std::string("center_type"));
@@ -131,16 +159,9 @@ private:
         const auto atom_column = column(samples, "atom");
         const auto n_features = static_cast<Eigen::Index>(values.shape()[1]);
         const auto n_atoms = static_cast<Eigen::Index>(atomic_numbers_.size());
-        AtomicEnvironments result;
+        SupportedAtomicEnvironments result;
         result.atomic_numbers = atomic_numbers_;
         result.values = Eigen::MatrixXd::Zero(n_atoms, n_features);
-        const Eigen::Index dimensions = 3 * derivative_atoms.size();
-        result.jacobians.assign(n_atoms,
-                                Eigen::MatrixXd::Zero(dimensions, n_features));
-        std::vector<Eigen::Index> derivative_index(n_atoms, -1);
-        for (std::size_t index = 0; index < derivative_atoms.size(); ++index)
-            derivative_index[derivative_atoms[index]] =
-                static_cast<Eigen::Index>(index);
         // Keep a borrowed label view alive for indexing without copying
         // metatensor's noncopyable array wrapper.
         const auto& sample_labels = samples.values();
@@ -149,22 +170,55 @@ private:
             for (Eigen::Index feature = 0; feature < n_features; ++feature)
                 result.values(atom, feature) = values(row, feature);
         }
-        auto gradient = block.gradient("positions");
-        const auto gradient_values = gradient.values();
-        const auto gradient_samples = gradient.samples();
-        const auto gradient_atom = column(gradient_samples, "atom");
-        const auto gradient_sample = column(gradient_samples, "sample");
-        const auto& gradient_labels = gradient_samples.values();
-        for (std::size_t row = 0; row < gradient_samples.count(); ++row) {
-            const auto sample = gradient_labels(row, gradient_sample);
-            const auto center = sample_labels(sample, atom_column);
-            const auto atom =
-                derivative_index[gradient_labels(row, gradient_atom)];
-            if (atom < 0) continue;
-            for (Eigen::Index xyz = 0; xyz < 3; ++xyz)
-                for (Eigen::Index feature = 0; feature < n_features; ++feature)
-                    result.jacobians[center](3 * atom + xyz, feature) +=
-                        gradient_values(row, xyz, feature);
+        if (gradients) {
+            result.dimensions = 3 * derivative_atoms.size();
+            result.support.resize(n_atoms);
+            std::vector<Eigen::Index> derivative_index(n_atoms, -1);
+            for (std::size_t index = 0; index < derivative_atoms.size();
+                 ++index)
+                derivative_index[derivative_atoms[index]] =
+                    static_cast<Eigen::Index>(index);
+            auto gradient = block.gradient("positions");
+            const auto gradient_values = gradient.values();
+            const auto gradient_samples = gradient.samples();
+            const auto gradient_atom = column(gradient_samples, "atom");
+            const auto gradient_sample = column(gradient_samples, "sample");
+            const auto& gradient_labels = gradient_samples.values();
+            for (std::size_t row = 0; row < gradient_samples.count(); ++row) {
+                const auto sample = gradient_labels(row, gradient_sample);
+                const auto center = sample_labels(sample, atom_column);
+                const auto atom =
+                    derivative_index[gradient_labels(row, gradient_atom)];
+                if (atom < 0) continue;
+                for (Eigen::Index xyz = 0; xyz < 3; ++xyz)
+                    result.support[center].push_back(3 * atom + xyz);
+            }
+            result.jacobians.reserve(n_atoms);
+            for (auto& support: result.support) {
+                std::sort(support.begin(), support.end());
+                support.erase(std::unique(support.begin(), support.end()),
+                              support.end());
+                result.jacobians.push_back(
+                    Eigen::MatrixXd::Zero(support.size(), n_features));
+            }
+            // Repeated labels accumulate in tensor order, including periodic
+            // images of the same physical atom.
+            for (std::size_t row = 0; row < gradient_samples.count(); ++row) {
+                const auto sample = gradient_labels(row, gradient_sample);
+                const auto center = sample_labels(sample, atom_column);
+                const auto atom =
+                    derivative_index[gradient_labels(row, gradient_atom)];
+                if (atom < 0) continue;
+                const auto& support = result.support[center];
+                const auto first =
+                    std::lower_bound(support.begin(), support.end(), 3 * atom);
+                const Eigen::Index offset = first - support.begin();
+                for (Eigen::Index xyz = 0; xyz < 3; ++xyz)
+                    for (Eigen::Index feature = 0; feature < n_features;
+                         ++feature)
+                        result.jacobians[center](offset + xyz, feature) +=
+                            gradient_values(row, xyz, feature);
+            }
         }
         for (Eigen::Index atom = 0; atom < n_atoms; ++atom) {
             const double norm = result.values.row(atom).norm();
@@ -172,16 +226,36 @@ private:
                 throw std::runtime_error(
                     "SOAP environment must have finite nonzero norm");
             result.values.row(atom) /= norm;
-            auto& jacobian = result.jacobians[atom];
-            const Eigen::VectorXd projection =
-                jacobian * result.values.row(atom).transpose();
-            jacobian.noalias() -= projection * result.values.row(atom);
-            jacobian /= norm;
+            if (gradients) {
+                auto& jacobian = result.jacobians[atom];
+                const Eigen::VectorXd projection =
+                    jacobian * result.values.row(atom).transpose();
+                jacobian.noalias() -= projection * result.values.row(atom);
+                jacobian /= norm;
+            }
         }
         return result;
     }
 
 private:
+    static AtomicEnvironments denseEnvironments(
+        SupportedAtomicEnvironments rows)
+    {
+        AtomicEnvironments result;
+        result.atomic_numbers = std::move(rows.atomic_numbers);
+        result.values = std::move(rows.values);
+        result.jacobians.reserve(rows.jacobians.size());
+        for (std::size_t atom = 0; atom < rows.jacobians.size(); ++atom) {
+            Eigen::MatrixXd dense =
+                Eigen::MatrixXd::Zero(rows.dimensions, result.values.cols());
+            for (std::size_t row = 0; row < rows.support[atom].size(); ++row)
+                dense.row(rows.support[atom][row]) =
+                    rows.jacobians[atom].row(row);
+            result.jacobians.push_back(std::move(dense));
+        }
+        return result;
+    }
+
     /// Supplied neighbor lists retain independent periodicity for each cell
     /// vector, including rank-two surface cells and isolated molecules.
     class CartesianSystem final : public featomic::System {
@@ -259,6 +333,10 @@ private:
 
         void compute_neighbors(double cutoff) override
         {
+            // featomic asks again for every key and gradient pass. Positions
+            // and cell are fixed for the system's lifetime, so one cutoff
+            // has one list.
+            if (neighbors_cutoff_ == cutoff) return;
             pairs_.clear();
             for (auto& list: containing_)
                 list.clear();
@@ -291,6 +369,7 @@ private:
                 containing_[first].push_back(pair);
                 containing_[second].push_back(pair);
             }
+            neighbors_cutoff_ = cutoff;
         }
 
         const std::vector<featomic_pair_t>& pairs() const override
@@ -311,6 +390,7 @@ private:
         std::vector<int> periodic_axes_;
         std::vector<featomic_pair_t> pairs_;
         std::vector<std::vector<featomic_pair_t>> containing_;
+        double neighbors_cutoff_ = std::numeric_limits<double>::quiet_NaN();
     };
 
     static std::size_t column(const metatensor::Labels& labels,

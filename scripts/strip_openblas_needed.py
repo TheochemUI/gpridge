@@ -88,7 +88,11 @@ def main(argv: list[str]) -> int:
         if proc.returncode != 0:
             print(
                 f"patchelf --set-rpath {search} {dst} failed: "
-                + (proc.stderr.strip() or proc.stdout.strip() or f"exit {proc.returncode}"),
+                + (
+                    proc.stderr.strip()
+                    or proc.stdout.strip()
+                    or f"exit {proc.returncode}"
+                ),
                 file=sys.stderr,
             )
             return 1

@@ -185,6 +185,24 @@ void applyCoreNebConfig(gpr::schema::InputParameters::Reader params,
     config.mode = mapMode(neb.getMode());
     config.acquisition = mapAcquisition(neb.getAcquisition());
     config.conv_tol = neb.getConvergedForce();
+    config.convergence_force_norm.reset();
+    if (neb.getForceNorm().isSelected()) {
+        switch (neb.getForceNorm().getSelected()) {
+            case gpr::schema::ConvergenceForceNorm::L2_NORM:
+                config.convergence_force_norm = ConvergenceNormType::L2_NORM;
+                break;
+            case gpr::schema::ConvergenceForceNorm::LINF_NORM:
+                config.convergence_force_norm = ConvergenceNormType::LINF_NORM;
+                break;
+            case gpr::schema::ConvergenceForceNorm::MAX_FORCE_ON_ATOM:
+                config.convergence_force_norm =
+                    ConvergenceNormType::MAX_FORCE_ON_ATOM;
+                break;
+            default:
+                throw std::invalid_argument(
+                    "Unknown NEB convergence force norm");
+        }
+    }
     config.max_outer_iter = neb.getMaxIterations();
     config.max_inner_iter_gp = neb.getMaxInnerIter();
     config.spring_constant = neb.getSpringConstant();
@@ -255,7 +273,7 @@ void applyCoreOciConfig(gpr::schema::InputParameters::Reader params,
 {
     auto mmf = requireNeb(params, "loadOciMmfConfigFromCapnp").getMmf();
     config.use_mmf = mmf.getUseMmf();
-    config.dest_minmode_dimer = mmf.getDestMinmodeDimer();
+    config.rg_minmode_dimer = mmf.getRgMinmodeDimer();
     config.trigger_force = mmf.getTriggerForce();
     config.trigger_factor = mmf.getTriggerFactor();
     config.max_steps = mmf.getMaxSteps();
@@ -360,6 +378,10 @@ void applyNebConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     auto linalg = params.getLinearAlgebra();
     config.scalapack_block_size = linalg.getScalapackBlockSize();
     config.scalapack_nprow = linalg.getScalapackNprow();
+    config.linalg_mode =
+        linalg.getMode() == gpr::schema::LinalgMode::LIBRARY
+            ? gpr::linalg::DistributedFactorization::Library
+            : gpr::linalg::DistributedFactorization::Reproducible;
 
     // --- Trace ---------------------------------------------------------
     auto trace = params.getTrace();
@@ -418,6 +440,10 @@ void applyDriverConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     driver.trace_band_history = trace.getBandHistory();
     if (trace.getTraceConPath().size() > 0)
         driver.trace_con_output = trace.getTraceConPath().cStr();
+
+    auto linalg = params.getLinearAlgebra();
+    driver.linalg_threads = linalg.getThreads();
+    driver.training_product_library = linalg.getTrainingProductLibrary().cStr();
 }
 
 void loadNebConfigFromCapnp(const std::string& filename,

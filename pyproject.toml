@@ -4,13 +4,13 @@ build-backend = "mesonpy"
 
 [project]
 name = "gpr_optim"
-version = "0.3.0"
+version = "0.5.0"
 authors = [
   { name = "Rohit Goswami", email = "rgoswami@ieee.org" },
   { name = "Maxim Masterov" },
   { name = "Satish Kamath" },
 ]
-description = "Python bindings for GPR atomic dimer saddle point searches"
+description = "Python interfaces for Gaussian-process reaction-path and first-order saddle searches"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = ["numpy"]
@@ -61,7 +61,10 @@ manylinux-x86_64-image = "manylinux_2_28"
 manylinux-aarch64-image = "manylinux_2_28"
 # The wheel links OpenBLAS (-Duse_openblas=true); manylinux_2_28 carries it,
 # with openblas.pc and LAPACKE, in PowerTools. auditwheel vendors the library.
-before-all = "dnf install -y dnf-plugins-core && dnf config-manager --set-enabled powertools && dnf install -y openblas-devel"
+# The minimage and rgmin subprojects are Rust crates: they need cargo, and
+# rgmin's HiGHS bindings need libclang for bindgen. The image ships neither.
+before-all = "dnf install -y dnf-plugins-core && dnf config-manager --set-enabled powertools && dnf install -y openblas-devel cargo clang-devel"
+environment = { LIBCLANG_PATH = "/usr/lib64" }
 
 [tool.cibuildwheel.macos]
 # Homebrew's openblas and libomp are keg-only: point pkg-config and the
@@ -81,6 +84,7 @@ dev = [
     "h5py",
     "featomic>=0.6.7",
     "ase>=3.29.0",
+    "pydseamslib>=2.11.1",
 ]
 
 [tool.uv]

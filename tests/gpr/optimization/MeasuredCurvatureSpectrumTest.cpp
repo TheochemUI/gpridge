@@ -6,6 +6,358 @@
 
 #include "../../../gpr/optimization/MeasuredCurvatureSpectrum.h"
 #include "../../../gpr/optimization/PhysicalCurvatureBasis.h"
+#include "../../../gpr/optimization/StencilIndex.h"
+
+namespace {
+gpr::optim::StencilIndex measuredIndex(const Eigen::Vector3d& curvatures,
+                                       double resolution)
+{
+    gpr::optim::StencilIndex index;
+    index.valid = true;
+    index.curvatures = curvatures;
+    index.modes = Eigen::MatrixXd::Identity(9, 9).leftCols(3);
+    index.hessian =
+        index.modes * curvatures.asDiagonal() * index.modes.transpose();
+    index.resolution = resolution;
+    return index;
+}
+}  // namespace
+
+TEST(StencilIndex, AdaptiveStepsReuseTheRetainedHalfStencil)
+{
+    const auto index = measuredIndex(Eigen::Vector3d(-2.0, 0.0, 1.0), 0.02);
+    for (const double weak: {-1e-4, 1e-4}) {
+        SCOPED_TRACE(weak);
+        Eigen::MatrixXd hessian = index.hessian;
+        hessian(1, 1) = weak;
+        std::vector<Eigen::VectorXd> retained;
+        const auto measure = [&](const Eigen::MatrixXd& points) {
+            for (Eigen::Index j = 0; j < points.cols(); ++j) {
+                for (const auto& point: retained)
+                    EXPECT_FALSE(
+                        (point.array() == points.col(j).array()).all());
+                retained.emplace_back(points.col(j));
+            }
+            Eigen::MatrixXd gradients = (hessian * points).transpose();
+            gradients.col(1).array() +=
+                100.0 * points.row(1).transpose().array().cube();
+            return gradients;
+        };
+        const auto certificate = gpr::optim::certifyAdaptiveStencilIndex(
+            index, Eigen::VectorXd::Zero(9), Eigen::Vector3d::Ones(), 0.01,
+            measure);
+        EXPECT_EQ(retained.size(), 10);
+        EXPECT_EQ(certificate.first_order, weak > 0.0);
+        EXPECT_EQ(certificate.higher_order, weak < 0.0);
+        EXPECT_NEAR(certificate.hessian(1, 1), weak, 1e-17);
+    }
+}
+
+TEST(StencilIndex, AdaptiveStepResolvesOffDiagonalWeakBlockError)
+{
+    gpr::optim::StencilIndex index;
+    index.valid = true;
+    index.curvatures.resize(6);
+    index.curvatures << -2.0, 0.0, 0.0, 1.0, 2.0, 3.0;
+    index.modes = Eigen::MatrixXd::Identity(9, 6);
+    index.hessian =
+        index.modes * index.curvatures.asDiagonal() * index.modes.transpose();
+    index.resolution = 0.02;
+    Eigen::MatrixXd hessian = index.hessian;
+    hessian(1, 1) = 1e-4;
+    hessian(2, 2) = 0.01;
+    std::vector<Eigen::VectorXd> retained;
+    const auto measure = [&](const Eigen::MatrixXd& points) {
+        for (Eigen::Index j = 0; j < points.cols(); ++j) {
+            for (const auto& point: retained)
+                EXPECT_FALSE((point.array() == points.col(j).array()).all());
+            retained.emplace_back(points.col(j));
+        }
+        Eigen::MatrixXd gradients = (hessian * points).transpose();
+        // The potential 160*x1*x2^3 gives off-diagonal stencil uncertainty.
+        gradients.col(1).array() +=
+            160.0 * points.row(2).transpose().array().cube();
+        gradients.col(2).array() += 480.0 *
+                                    points.row(2).transpose().array().square() *
+                                    points.row(1).transpose().array();
+        return gradients;
+    };
+    const auto coarse =
+        gpr::optim::certifyStencilIndex(index, Eigen::VectorXd::Zero(9),
+                                        Eigen::Vector3d::Ones(), 0.01, measure);
+    EXPECT_EQ(retained.size(), 8);
+    EXPECT_GT(coarse.weak_lower, 0.0);
+    EXPECT_LE(coarse.weak_block_lower, 0.0);
+    EXPECT_LE(coarse.positive_lower, 0.0);
+    retained.clear();
+    const auto certificate = gpr::optim::certifyAdaptiveStencilIndex(
+        index, Eigen::VectorXd::Zero(9), Eigen::Vector3d::Ones(), 0.01,
+        measure);
+    EXPECT_EQ(retained.size(), 12);
+    EXPECT_EQ(certificate.refined_positive_modes, 2);
+    EXPECT_TRUE(certificate.first_order);
+    EXPECT_FALSE(certificate.higher_order);
+    EXPECT_GT(certificate.positive_lower, 0.0);
+    EXPECT_LT(certificate.weak_block_error, coarse.weak_block_error);
+    EXPECT_NEAR((certificate.hessian - hessian).norm(), 0.0, 1e-14);
+}
+
+TEST(StencilIndex, AdaptiveComplementMeasuresOnlyTheNewMode)
+{
+    const auto index = measuredIndex(Eigen::Vector3d(-2.0, 0.0, 0.021), 0.02);
+    Eigen::MatrixXd hessian = index.hessian;
+    hessian(1, 1) = 0.0005;
+    hessian(1, 2) = hessian(2, 1) = 0.002;
+    Eigen::Index calls = 0;
+    const auto measure = [&](const Eigen::MatrixXd& points) -> Eigen::MatrixXd {
+        calls += points.cols();
+        return (hessian * points).transpose();
+    };
+    const auto certificate = gpr::optim::certifyAdaptiveStencilIndex(
+        index, Eigen::VectorXd::Zero(9), Eigen::Vector3d::Ones(), 0.01,
+        measure);
+    EXPECT_EQ(calls, 8);
+    EXPECT_EQ(certificate.refined_positive_modes, 2);
+    EXPECT_TRUE(certificate.first_order);
+    EXPECT_FALSE(certificate.higher_order);
+    EXPECT_GT(certificate.positive_lower, 0.0003);
+    EXPECT_NEAR((certificate.hessian - hessian).norm(), 0.0, 1e-14);
+}
+
+TEST(StencilIndex, AdaptiveRoundoffPlateauStaysUnresolved)
+{
+    const auto index = measuredIndex(Eigen::Vector3d(-2.0, 0.0, 1.0), 0.02);
+    Eigen::Index calls = 0;
+    const auto measure = [&](const Eigen::MatrixXd& points) -> Eigen::MatrixXd {
+        calls += points.cols();
+        return (index.hessian * points).transpose();
+    };
+    const auto certificate = gpr::optim::certifyAdaptiveStencilIndex(
+        index, Eigen::VectorXd::Zero(9), Eigen::Vector3d::Ones(), 0.01,
+        measure);
+    EXPECT_EQ(calls, 6);
+    EXPECT_FALSE(certificate.first_order);
+    EXPECT_FALSE(certificate.higher_order);
+    EXPECT_LE(certificate.positive_lower, 0.0);
+}
+
+TEST(StencilIndex, AdaptiveCoincidentRequestsAreMeasuredOnce)
+{
+    const auto index = measuredIndex(Eigen::Vector3d(-2.0, 0.0, 1.0), 0.02);
+    Eigen::Index calls = 0;
+    const auto measure = [&](const Eigen::MatrixXd& points) -> Eigen::MatrixXd {
+        calls += points.cols();
+        return Eigen::MatrixXd::Zero(points.cols(), points.rows());
+    };
+    const auto certificate = gpr::optim::certifyAdaptiveStencilIndex(
+        index, Eigen::VectorXd::Ones(9), Eigen::Vector3d::Ones(), 1e-30,
+        measure);
+    EXPECT_EQ(calls, 1);
+    EXPECT_FALSE(certificate.first_order);
+    EXPECT_FALSE(certificate.higher_order);
+}
+
+TEST(StencilIndex, DirectionalErrorResolvesAWeakNegativeModeInANoisyBlock)
+{
+    constexpr double step = 0.01;
+    for (const double weak: {-1e-4, 0.0, 1e-4}) {
+        SCOPED_TRACE(weak);
+        const auto index = measuredIndex(Eigen::Vector3d(-2.0, weak, 0.2), 0.3);
+        Eigen::Index calls = 0;
+        const auto measure = [&](const Eigen::MatrixXd& points) {
+            calls += points.cols();
+            Eigen::MatrixXd gradients = (index.hessian * points).transpose();
+            // A quartic potential contributes truncation only on the stiff
+            // mode. The complete weak-block error exceeds the soft curvature.
+            gradients.col(2).array() +=
+                4000.0 * points.row(2).transpose().array().cube();
+            return gradients;
+        };
+        const auto refined = gpr::optim::refineWeakModes(
+            Eigen::VectorXd::Zero(9), Eigen::Vector3d::Ones(),
+            index.modes.rightCols(2), step, measure);
+        ASSERT_TRUE(refined.valid);
+        EXPECT_GT(refined.error, std::abs(weak));
+        calls = 0;
+        const auto certificate = gpr::optim::certifyStencilIndex(
+            index, Eigen::VectorXd::Zero(9), Eigen::Vector3d::Ones(), step,
+            measure);
+        EXPECT_EQ(calls, 8);
+        EXPECT_EQ(certificate.higher_order, weak < 0.0);
+        EXPECT_EQ(certificate.first_order, weak > 0.0);
+        if (weak < 0.0) {
+            EXPECT_LT(certificate.negative_pair_upper, -9e-5);
+            EXPECT_NEAR(std::abs(certificate.escape(1)), 1.0, 1e-14);
+        } else if (weak > 0.0) {
+            EXPECT_GT(certificate.positive_lower, 9e-5);
+        } else {
+            EXPECT_LE(certificate.positive_lower, 0.0);
+            EXPECT_GE(certificate.negative_pair_upper, 0.0);
+        }
+        EXPECT_NEAR((certificate.hessian - index.hessian).norm(), 0.0, 1e-12);
+    }
+}
+
+TEST(StencilIndex, NegativePairRetainsCouplingToThePrimaryMode)
+{
+    const auto index = measuredIndex(Eigen::Vector3d(-0.02, -1e-4, 0.2), 0.001);
+    Eigen::MatrixXd hessian = index.hessian;
+    hessian(0, 1) = hessian(1, 0) = 0.02;
+    const auto measure = [&](const Eigen::MatrixXd& points) -> Eigen::MatrixXd {
+        return (hessian * points).transpose();
+    };
+    const auto certificate =
+        gpr::optim::certifyStencilIndex(index, Eigen::VectorXd::Zero(9),
+                                        Eigen::Vector3d::Ones(), 0.01, measure);
+    EXPECT_FALSE(certificate.first_order);
+    EXPECT_FALSE(certificate.higher_order);
+    EXPECT_GT(certificate.negative_pair_upper, 0.0);
+    EXPECT_NEAR(certificate.hessian(0, 1), 0.02, 1e-14);
+}
+
+TEST(StencilIndex, PositiveRestrictionRetainsCouplingToTheResolvedTail)
+{
+    const auto index = measuredIndex(Eigen::Vector3d(-2.0, 0.005, 0.02), 0.01);
+    Eigen::MatrixXd hessian = index.hessian;
+    hessian(1, 2) = hessian(2, 1) = 0.02;
+    const auto measure = [&](const Eigen::MatrixXd& points) -> Eigen::MatrixXd {
+        return (hessian * points).transpose();
+    };
+    const auto certificate =
+        gpr::optim::certifyStencilIndex(index, Eigen::VectorXd::Zero(9),
+                                        Eigen::Vector3d::Ones(), 0.01, measure);
+    EXPECT_FALSE(certificate.first_order);
+    EXPECT_LT(certificate.positive_lower, 0.0);
+    EXPECT_NEAR(certificate.hessian(1, 2), 0.02, 1e-14);
+}
+
+TEST(StencilIndex, RefiningTheLowestModeDoesNotCertifyAMinimum)
+{
+    const auto index = measuredIndex(Eigen::Vector3d(0.0, 1.0, 2.0), 0.01);
+    for (const double curvature: {-0.005, 0.0, 0.005}) {
+        SCOPED_TRACE(curvature);
+        Eigen::MatrixXd hessian = index.hessian;
+        hessian(0, 0) = curvature;
+        Eigen::Index calls = 0;
+        const auto measure =
+            [&](const Eigen::MatrixXd& points) -> Eigen::MatrixXd {
+            calls += points.cols();
+            return (hessian * points).transpose();
+        };
+        const auto certificate = gpr::optim::certifyStencilIndex(
+            index, Eigen::VectorXd::Zero(9), Eigen::Vector3d::Ones(), 0.01,
+            measure);
+        EXPECT_EQ(calls, 4);
+        EXPECT_EQ(certificate.first_order, curvature < 0.0);
+        EXPECT_FALSE(certificate.higher_order);
+        EXPECT_NEAR(certificate.negative_upper, curvature, 1e-12);
+        EXPECT_GT(certificate.positive_lower, 0.98);
+    }
+}
+
+TEST(StencilIndex, ResolvedSpectrumNeedsNoAdditionalOracleCalls)
+{
+    const auto index = measuredIndex(Eigen::Vector3d(-2.0, 1.0, 2.0), 0.01);
+    Eigen::Index calls = 0;
+    const auto measure = [&](const Eigen::MatrixXd& points) -> Eigen::MatrixXd {
+        calls += points.cols();
+        return (index.hessian * points).transpose();
+    };
+    const auto certificate =
+        gpr::optim::certifyStencilIndex(index, Eigen::VectorXd::Zero(9),
+                                        Eigen::Vector3d::Ones(), 0.01, measure);
+    EXPECT_TRUE(certificate.first_order);
+    EXPECT_FALSE(certificate.higher_order);
+    EXPECT_EQ(calls, 0);
+}
+
+TEST(StencilIndex, NonfiniteRefinementCannotCertifyAStationaryPoint)
+{
+    const auto index = measuredIndex(Eigen::Vector3d(-2.0, 0.0, 1.0), 0.01);
+    const auto measure = [&](const Eigen::MatrixXd& points) -> Eigen::MatrixXd {
+        return Eigen::MatrixXd::Constant(
+            points.cols(), points.rows(),
+            std::numeric_limits<double>::quiet_NaN());
+    };
+    const auto certificate =
+        gpr::optim::certifyStencilIndex(index, Eigen::VectorXd::Zero(9),
+                                        Eigen::Vector3d::Ones(), 0.01, measure);
+    EXPECT_FALSE(certificate.first_order);
+    EXPECT_FALSE(certificate.higher_order);
+}
+
+TEST(StencilIndex, SignedWeakBlockUsesTheSameMeasurementsAndCompleteTail)
+{
+    for (double coupling: {0.0, 0.1}) {
+        SCOPED_TRACE(coupling);
+        gpr::optim::StencilIndex index;
+        index.valid = true;
+        index.curvatures.resize(5);
+        index.curvatures << -2.0, 0.0, 0.0, 0.0, 1.0;
+        index.resolution = 0.02;
+        index.modes = Eigen::MatrixXd::Identity(9, 9).leftCols(5);
+        index.hessian = index.modes * index.curvatures.asDiagonal() *
+                        index.modes.transpose();
+        Eigen::MatrixXd hessian = index.hessian;
+        hessian.block<3, 3>(1, 1).setConstant(0.009);
+        hessian.diagonal().segment<3>(1).setConstant(0.01);
+        hessian(1, 4) = hessian(4, 1) = coupling;
+        Eigen::Index calls = 0;
+        const auto measure =
+            [&](const Eigen::MatrixXd& points) -> Eigen::MatrixXd {
+            calls += points.cols();
+            return (hessian * points).transpose();
+        };
+        const auto certificate = gpr::optim::certifyStencilIndex(
+            index, Eigen::VectorXd::Zero(9), Eigen::Vector3d::Ones(), 0.01,
+            measure);
+        EXPECT_EQ(calls, 12);
+        EXPECT_EQ(certificate.first_order, coupling == 0.0);
+        if (coupling == 0.0) {
+            EXPECT_GT(certificate.positive_lower, 0.00099);
+            EXPECT_LE(certificate.positive_lower, 0.001);
+        } else {
+            EXPECT_LT(certificate.positive_lower, 0.0);
+        }
+    }
+}
+
+TEST(StencilIndex, RotatedEnvelopeBoundsEverySymmetricErrorAndTailVertex)
+{
+    Eigen::Matrix3d block;
+    block << 1.0, 0.9, 0.9, 0.9, 1.0, 0.9, 0.9, 0.9, 1.0;
+    Eigen::Matrix3d errors;
+    errors << 0.002, 0.003, 0.005, 0.003, 0.02, 0.004, 0.005, 0.004, 0.001;
+    Eigen::Matrix<double, 1, 3> coupling;
+    coupling << 0.005, 0.01, 0.02;
+    const Eigen::VectorXd tail = Eigen::VectorXd::Constant(1, 0.5);
+    for (double scale: {1e-6, 1.0, 1e6}) {
+        SCOPED_TRACE(scale);
+        const double bound = gpr::optim::rotatedPositiveRestrictionLowerBound(
+            scale * block, scale * errors, scale * coupling, scale * tail, 0.0);
+        ASSERT_GT(bound, 0.0);
+        for (unsigned vertex = 0; vertex < 512; ++vertex) {
+            Eigen::Matrix4d actual = Eigen::Matrix4d::Zero();
+            actual.topLeftCorner<3, 3>() = block;
+            actual(3, 3) = tail(0);
+            unsigned bit = 0;
+            for (Eigen::Index i = 0; i < 3; ++i)
+                for (Eigen::Index j = i; j < 3; ++j) {
+                    const double error =
+                        (vertex & (1u << bit++)) ? errors(i, j) : -errors(i, j);
+                    actual(i, j) += error;
+                    actual(j, i) = actual(i, j);
+                }
+            for (Eigen::Index i = 0; i < 3; ++i)
+                actual(i, 3) = actual(3, i) =
+                    (vertex & (1u << bit++)) ? coupling(i) : -coupling(i);
+            const Eigen::SelfAdjointEigenSolver<Eigen::Matrix4d> spectrum(
+                scale * actual, Eigen::EigenvaluesOnly);
+            ASSERT_EQ(spectrum.info(), Eigen::Success);
+            EXPECT_LE(bound, spectrum.eigenvalues()(0));
+        }
+    }
+}
 
 TEST(MeasuredCurvatureSpectrum, RejectedPairDoesNotHideNewNegativeEvidence)
 {
@@ -161,6 +513,80 @@ TEST(MeasuredCurvatureSpectrum, SecondModeInsideTheSpanProposesNothing)
     ASSERT_TRUE(second.valid);
     EXPECT_NEAR(second.curvature, -2.0, 1e-14);
     EXPECT_EQ(second.unmeasured.size(), 0);
+}
+
+TEST(MeasuredCurvatureSpectrum, AdditionalModeDoesNotReprobeKnownNegativeMode)
+{
+    Eigen::Matrix4d completed = Eigen::Vector4d(-1, 1, 3, -4).asDiagonal();
+    completed(0, 2) = completed(2, 0) = 0.125;
+    const Eigen::MatrixXd basis = Eigen::Matrix4d::Identity().leftCols(2);
+    const auto sorted = gpr::optim::completedSecondMode(completed, basis);
+    ASSERT_TRUE(sorted.valid);
+    ASSERT_EQ(sorted.unmeasured.size(), 4);
+    EXPECT_NEAR(std::abs(sorted.unmeasured(2)), 1.0, 1e-14);
+    const auto probe = gpr::optim::completedAdditionalNegativeMode(
+        completed, basis, basis.col(0));
+    ASSERT_TRUE(probe.valid);
+    ASSERT_EQ(probe.unmeasured.size(), 4);
+    EXPECT_NEAR(probe.curvature, -4.0, 1e-14);
+    EXPECT_NEAR(std::abs(probe.unmeasured(3)), 1.0, 1e-14);
+    EXPECT_NEAR(probe.mode.dot(completed * basis.col(0)), 0.0, 1e-14);
+}
+
+TEST(MeasuredCurvatureSpectrum, SchurProbeAccountsForCouplingToNegativeMode)
+{
+    Eigen::Matrix3d completed;
+    completed << -1, 2, 0, 2, -1, 0, 0, 0, 5;
+    const Eigen::MatrixXd basis = Eigen::Matrix3d::Identity().leftCols(1);
+    const auto probe = gpr::optim::completedAdditionalNegativeMode(
+        completed, basis, basis.col(0));
+    ASSERT_TRUE(probe.valid);
+    EXPECT_NEAR(probe.curvature, 3.0 / 5.0, 1e-14);
+    EXPECT_NEAR(probe.mode.dot(completed * basis.col(0)), 0.0, 1e-14);
+    const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> spectrum(completed);
+    EXPECT_GT(spectrum.eigenvalues()(1), 0.0);
+}
+
+TEST(MeasuredCurvatureSpectrum, SchurProbePreservesRotationAndCurvatureScale)
+{
+    Eigen::Matrix4d rotation;
+    rotation << 0.6, 0.8, 0, 0, -0.8, 0.6, 0, 0, 0, 0, 0.8, 0.6, 0, 0, -0.6,
+        0.8;
+    Eigen::Matrix4d completed = Eigen::Vector4d(-1, 1, 3, -4).asDiagonal();
+    completed(0, 2) = completed(2, 0) = 0.125;
+    completed = (rotation * completed * rotation.transpose()).eval();
+    const Eigen::MatrixXd basis = rotation.leftCols(2);
+    for (int exponent: {-500, 0, 500}) {
+        const double scale = std::ldexp(1.0, exponent);
+        const auto probe = gpr::optim::completedAdditionalNegativeMode(
+            scale * completed, basis, -7.0 * basis.col(0));
+        ASSERT_TRUE(probe.valid);
+        ASSERT_EQ(probe.unmeasured.size(), 4);
+        EXPECT_NEAR(probe.curvature / scale, -4.0, 1e-13);
+        EXPECT_NEAR(std::abs(probe.unmeasured.dot(rotation.col(3))), 1.0,
+                    1e-13);
+    }
+}
+
+TEST(MeasuredCurvatureSpectrum, SchurProbeRefusesUnresolvedPivots)
+{
+    Eigen::Matrix3d completed = Eigen::Matrix3d::Identity();
+    const Eigen::MatrixXd basis = Eigen::Matrix3d::Identity().leftCols(1);
+    EXPECT_FALSE(gpr::optim::completedAdditionalNegativeMode(completed, basis,
+                                                             basis.col(0))
+                     .valid);
+    completed(0, 0) = -std::numeric_limits<double>::epsilon();
+    EXPECT_FALSE(gpr::optim::completedAdditionalNegativeMode(completed, basis,
+                                                             basis.col(0))
+                     .valid);
+    completed(0, 0) = -1.0;
+    EXPECT_FALSE(gpr::optim::completedAdditionalNegativeMode(
+                     completed, basis, Eigen::Vector3d::Zero())
+                     .valid);
+    completed(1, 1) = std::numeric_limits<double>::infinity();
+    EXPECT_FALSE(gpr::optim::completedAdditionalNegativeMode(completed, basis,
+                                                             basis.col(0))
+                     .valid);
 }
 
 TEST(MeasuredCurvatureSpectrum, PriorScaleCannotChangeMeasuredColumns)
@@ -1169,4 +1595,38 @@ TEST(SmoothedCurvatureSpectrum, StationaryPosteriorIgnoresModeOrientation)
         EXPECT_EQ(positive.force_target, negative.force_target);
         EXPECT_EQ(positive.force_decidable, negative.force_decidable);
     }
+}
+
+TEST(SmoothedCurvatureSpectrum, AxisStencilCubicIsOddInTheMode)
+{
+    // E = sum_j T_jjj x_j^3 / 6 + sum_{j!=k} T_jjk x_j^2 x_k / 2: the cubic
+    // the axis stencils retain. Its coefficient along v is T[v, v, v].
+    const Eigen::Matrix3d axes = Eigen::Matrix3d::Identity();
+    Eigen::Matrix3d second_differences;    // column j is T[u_j, u_j, .]
+    second_differences << 1.3, -0.4, 0.2,  //
+        0.7, -0.9, 0.5,                    //
+        -0.6, 0.8, 1.1;
+    const Eigen::Vector3d mode = Eigen::Vector3d(0.3, -0.5, 0.8).normalized();
+    double expected = 0.0;  // T[v, v, v] with T_ijk = 0 for distinct i, j, k
+    for (Eigen::Index j = 0; j < 3; ++j) {
+        for (Eigen::Index k = 0; k < 3; ++k) {
+            const double t = second_differences(k, j);  // T_jjk
+            expected += (j == k ? 1.0 : 3.0) * mode(j) * mode(j) * mode(k) * t;
+        }
+    }
+    const double forward =
+        gpr::optim::axisStencilDirectionalCubic(axes, second_differences, mode);
+    const double reversed = gpr::optim::axisStencilDirectionalCubic(
+        axes, second_differences, -mode);
+    EXPECT_NEAR(forward, expected, 1e-14);
+    EXPECT_NEAR(reversed, -expected, 1e-14);
+    // The stationarity floor sqrt(2 max(b f, 0)) must not depend on the sign
+    // of the mode: f flips with the mode, so b must flip with it too.
+    const Eigen::Vector3d gradient(0.2, -0.1, 0.4);
+    EXPECT_NEAR(forward * gradient.dot(mode), reversed * gradient.dot(-mode),
+                1e-14);
+    // Reversing a measured axis leaves its second difference unchanged.
+    EXPECT_NEAR(gpr::optim::axisStencilDirectionalCubic(
+                    -axes, second_differences, mode),
+                forward, 1e-14);
 }

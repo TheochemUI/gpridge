@@ -18,12 +18,13 @@
 #ifdef GPR_USE_FEATOMIC
 #include "../../covariance_functions/FeatomicEnvironmentDescriptor.h"
 #endif
+#include "../AtomicInducingPosterior.h"
 #include "../ConditionalPosterior.h"
 #include "../GaussianProcessRegression.h"
 #include "../JointObservation.h"
-#include "../SCG.h"
 #include "../PhaseTimers.h"
 #include "../RgminOpt.h"
+#include "../SCG.h"
 #include "LaplacePosteriorTypes.h"
 
 namespace gpr {
@@ -509,7 +510,8 @@ struct ActiveFitObjective {
 
 #ifndef USE_RGMIN
     bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
-                                      const EigenMatrix&, const Eigen::VectorXd&,
+                                      const EigenMatrix&,
+                                      const Eigen::VectorXd&,
                                       const Eigen::VectorXd&, double&)
     {
         return false;
@@ -1084,9 +1086,20 @@ GaussianProcessRegression::prepareActivePosterior(
     return state;
 }
 
+void GaussianProcessRegression::advanceActivePosteriorEpoch()
+{
+    requireActivePosteriorBackground();
+    // Conditioning the active correction leaves the fitted background and
+    // its subset covariance unchanged. Preserve only a factor that belongs
+    // to that background; selection changes still miss the subset-ID key.
+    if (variance_subset_epoch_ == factor_epoch_) ++variance_subset_epoch_;
+    ++factor_epoch_;
+}
+
 bool GaussianProcessRegression::canConditionActivePosterior(
     const Observation& full_observation) const
 {
+    if (atomic_environment_model_) return false;
     if (!is_decomposed_succesfully ||
         uncertainty_mode_ != UncertaintyMode::MAP || rff_replaces_exact_ ||
         !lik_gaussian ||
@@ -1117,7 +1130,7 @@ bool GaussianProcessRegression::conditionActivePosterior(
     state->kernel_name = state->kernel ? "fixed" : "background";
     prepareActivePosteriorMeanExpansion(*state);
     active_posterior_ = std::move(state);
-    ++factor_epoch_;
+    advanceActivePosteriorEpoch();
     return true;
 }
 
@@ -1171,6 +1184,19 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
     // The residual is conditioned near zero at the background's measured
     // rows, then fitted to the added observations with the background fixed.
     ScopedPhaseTimer correction_timer(PhaseTimers::correction_seconds);
+    // Phase accumulators at entry; the fit reports their growth.
+    const auto fit_started = std::chrono::steady_clock::now();
+    const double entry_objective = PhaseTimers::objective_seconds;
+    const double entry_assembly = PhaseTimers::assembly_seconds;
+    const double entry_gradient = PhaseTimers::gradient_seconds;
+    const double entry_pair = PhaseTimers::pair_objective_seconds;
+    const double entry_chart = PhaseTimers::chart_objective_seconds;
+    const double entry_support = PhaseTimers::support_seconds;
+    const double entry_support_refit = PhaseTimers::support_refit_seconds;
+    const double entry_factor = PhaseTimers::projection_factor_seconds;
+    const double entry_solve = PhaseTimers::projection_solve_seconds;
+    const double entry_residual = PhaseTimers::residual_seconds;
+    const int entry_evaluations = PhaseTimers::objective_count;
     active_kernel_evidence_.clear();
     if (!sexpat_cov_func || sexpat_cov_func->usesManifoldChart() ||
         active_lengths.size() !=
@@ -1492,7 +1518,7 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
     const Eigen::Index fit_anchor_count = last_active_fit_anchor_count_;
     const Eigen::Index anchor_count = state->conditioning.anchors.rows();
     active_posterior_ = std::move(state);
-    ++factor_epoch_;
+    advanceActivePosteriorEpoch();
     failedOptimizer = false;
     has_been_optimized_ = true;
     if (report_level >= 1)
@@ -1503,6 +1529,32 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
                 << last_active_fit_support_count_ << ", MAP " << initial_value
                 << " -> " << value << ", gradient norm " << gradient.norm()
                 << "\n";
+    if (report_level >= 1)
+        log_man << "Active posterior fit time: wall "
+                << std::chrono::duration<double>(
+                       std::chrono::steady_clock::now() - fit_started)
+                       .count()
+                << " s, evaluations "
+                << PhaseTimers::objective_count - entry_evaluations
+                << ", objective "
+                << PhaseTimers::objective_seconds - entry_objective
+                << " s, assembly "
+                << PhaseTimers::assembly_seconds - entry_assembly
+                << " s, gradient "
+                << PhaseTimers::gradient_seconds - entry_gradient << " s, pair "
+                << PhaseTimers::pair_objective_seconds - entry_pair
+                << " s, chart "
+                << PhaseTimers::chart_objective_seconds - entry_chart
+                << " s, residual selection "
+                << PhaseTimers::residual_seconds - entry_residual
+                << " s, support "
+                << PhaseTimers::support_seconds - entry_support << " s (refit "
+                << PhaseTimers::support_refit_seconds - entry_support_refit
+                << " s), anchor factor "
+                << PhaseTimers::projection_factor_seconds - entry_factor
+                << " s, anchor solve "
+                << PhaseTimers::projection_solve_seconds - entry_solve
+                << " s.\n";
     return true;
 }
 
@@ -2294,6 +2346,7 @@ void GaussianProcessRegression::selectAdditivePairResidual(
 bool GaussianProcessRegression::refreshActivePosterior(
     const Observation& full_observation)
 {
+    if (atomic_environment_model_) return false;
     if (!active_posterior_) return false;
     const auto retained = active_posterior_;
     return reconditionActivePosterior(full_observation, *retained);
@@ -2320,7 +2373,7 @@ bool GaussianProcessRegression::reconditionActivePosterior(
     state->fitted_theta = retained.fitted_theta;
     prepareActivePosteriorMeanExpansion(*state);
     active_posterior_ = std::move(state);
-    ++factor_epoch_;
+    advanceActivePosteriorEpoch();
     return true;
 }
 
@@ -2397,6 +2450,11 @@ GaussianProcessRegression::MeanHessianAction
 GaussianProcessRegression::prepareMeanHessian(const Coord& R)
 {
     if (R.rows() != 1 || R.cols() == 0 || !R.allFinite()) return {};
+    if (atomic_environment_model_)
+        return [this, R](const Eigen::VectorXd& direction,
+                         Eigen::VectorXd& action) {
+            return calculateMeanHessianVectorDispatched(R, direction, action);
+        };
     MeanHessianAction prepared;
     bool add_physical_prior = false;
     if (active_posterior_ && active_posterior_->mean_weights.size() > 0 &&
@@ -2484,12 +2542,15 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
     const Coord& R, const Eigen::VectorXd& direction,
     Eigen::VectorXd& hessian_vector)
 {
-    if (!active_posterior_ &&
+    if (!atomic_environment_model_ && !active_posterior_ &&
         calculateMeanHessianVectorHssvd(R, direction, hessian_vector))
         return true;
     hessian_vector.resize(0);
     if (R.rows() != 1 || R.cols() != direction.size() || !R.allFinite() ||
-        !direction.allFinite() || !sexpat_cov_func)
+        !direction.allFinite() ||
+        (!atomic_environment_model_ && !sexpat_cov_func))
+        return false;
+    if (atomic_environment_model_ && !atomicEnvironmentPosteriorBuilt())
         return false;
     const double norm = direction.norm();
     if (!std::isfinite(norm)) return false;
@@ -2497,7 +2558,8 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         hessian_vector = Eigen::VectorXd::Zero(direction.size());
         return true;
     }
-    if (!active_posterior_ && is_decomposed_succesfully &&
+    if (!atomic_environment_model_ && !active_posterior_ &&
+        is_decomposed_succesfully &&
         uncertainty_mode_ == UncertaintyMode::MAP &&
         (sexpat_cov_func->usesManifoldChart() ||
          sexpat_cov_func->usesGeodesicHeatKernel()) &&
@@ -2518,7 +2580,8 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
             return hessian_vector.allFinite();
         }
     }
-    if (active_posterior_ && active_posterior_->mean_weights.size() > 0) {
+    if (!atomic_environment_model_ && active_posterior_ &&
+        active_posterior_->mean_weights.size() > 0) {
         requireActivePosteriorBackground();
         const auto& state = *active_posterior_;
         const auto residual_action =
@@ -2544,40 +2607,48 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         }
     }
     const Eigen::VectorXd unit = direction / norm;
-    Eigen::VectorXd features, rate, gradient_norms;
-    std::vector<int> types;
-    InverseDistanceDescriptor::computeDirectionalFeatures(
-        R, atoms_config, unit, features, rate, types, &gradient_norms);
-    const auto& lengths = sexpat_cov_func->getLengthScaleRef();
     double inverse_step_scale = 0.0;
-    // A tangent direction can have zero descriptor rate and finite curvature.
-    // Full Cartesian gradient norms keep its stencil on the molecular scale.
-    for (Eigen::Index i = 0; i < rate.size(); ++i) {
-        const Eigen::Index type = lengths.size() == 1 ? 0 : types[i];
-        if (type >= lengths.size() || !(lengths.data()[type] > 0.0))
-            return false;
-        inverse_step_scale = std::max(inverse_step_scale,
-                                      gradient_norms(i) / lengths.data()[type]);
-        if (features(i) > 0.0)
-            inverse_step_scale =
-                std::max(inverse_step_scale, gradient_norms(i) / features(i));
-        if (active_posterior_ &&
-            type < active_posterior_->fitted_lengths.size())
+    if (atomic_environment_model_) {
+        inverse_step_scale =
+            atomic_environment_posterior_->inverseCartesianLengthScale(
+                R.row(0).transpose());
+    } else {
+        Eigen::VectorXd features, rate, gradient_norms;
+        std::vector<int> types;
+        InverseDistanceDescriptor::computeDirectionalFeatures(
+            R, atoms_config, unit, features, rate, types, &gradient_norms);
+        const auto& lengths = sexpat_cov_func->getLengthScaleRef();
+        // A tangent direction can have zero descriptor rate and finite
+        // curvature. Full Cartesian gradient norms keep its stencil on the
+        // molecular scale.
+        for (Eigen::Index i = 0; i < rate.size(); ++i) {
+            const Eigen::Index type = lengths.size() == 1 ? 0 : types[i];
+            if (type >= lengths.size() || !(lengths.data()[type] > 0.0))
+                return false;
+            inverse_step_scale = std::max(
+                inverse_step_scale, gradient_norms(i) / lengths.data()[type]);
+            if (features(i) > 0.0)
+                inverse_step_scale = std::max(inverse_step_scale,
+                                              gradient_norms(i) / features(i));
+            if (active_posterior_ &&
+                type < active_posterior_->fitted_lengths.size())
+                inverse_step_scale =
+                    std::max(inverse_step_scale,
+                             gradient_norms(i) /
+                                 active_posterior_->fitted_lengths(type));
+        }
+        if (active_posterior_ && active_posterior_->environment_kernel)
             inverse_step_scale = std::max(
                 inverse_step_scale,
-                gradient_norms(i) / active_posterior_->fitted_lengths(type));
-    }
-    if (active_posterior_ && active_posterior_->environment_kernel)
-        inverse_step_scale = std::max(
-            inverse_step_scale,
-            active_posterior_->environment_kernel->directionalInverseLength(
-                R.row(0).transpose(), unit));
-    if (active_posterior_ && active_posterior_->cartesian_kernel) {
-        const auto& kernel = *active_posterior_->cartesian_kernel;
-        inverse_step_scale = std::max(
-            inverse_step_scale,
-            (kernel.chart().jacobian(R.row(0).transpose()) * unit).norm() /
-                kernel.lengthScale());
+                active_posterior_->environment_kernel->directionalInverseLength(
+                    R.row(0).transpose(), unit));
+        if (active_posterior_ && active_posterior_->cartesian_kernel) {
+            const auto& kernel = *active_posterior_->cartesian_kernel;
+            inverse_step_scale = std::max(
+                inverse_step_scale,
+                (kernel.chart().jacobian(R.row(0).transpose()) * unit).norm() /
+                    kernel.lengthScale());
+        }
     }
     if (!std::isfinite(inverse_step_scale)) return false;
     const double step = std::pow(std::numeric_limits<double>::epsilon(), 0.2) /
@@ -2846,10 +2917,8 @@ void GaussianProcessRegression::calculateActivePosteriorVariance(
             return;
         }
         EigenMatrix diagonal, cross;
-        calculateBackgroundObservationPosteriorCovariance(
-            observation.R, diagonal, false, true);
-        calculateBackgroundObservationPosteriorCrossCovariance(
-            observation.R, state.observations.R, cross);
+        calculateBackgroundObservationMarginalAndCrossCovariance(
+            observation.R, state.observations.R, diagonal, cross);
         variance = diagonal.col(0);
         if (state.kernel) {
             variance +=

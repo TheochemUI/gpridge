@@ -241,9 +241,9 @@ def test_ocineb_config_dimer_knobs_roundtrip():
     from gpr_optim import OCINEBConfig
 
     cfg = OCINEBConfig()
-    assert cfg.dest_minmode_dimer is False
+    assert cfg.rg_minmode_dimer is False
     cfg.use_mmf = True
-    cfg.dest_minmode_dimer = True
+    cfg.rg_minmode_dimer = True
     cfg.max_steps = 321
     cfg.alignment_cos_tol = 0.9
     cfg.dimer_max_phases = 123
@@ -260,7 +260,7 @@ def test_ocineb_config_dimer_knobs_roundtrip():
     cfg.dimer_imspe_history_size = 5
 
     assert cfg.use_mmf is True
-    assert cfg.dest_minmode_dimer is True
+    assert cfg.rg_minmode_dimer is True
     assert cfg.max_steps == 321
     assert cfg.alignment_cos_tol == 0.9
     assert cfg.dimer_max_phases == 123

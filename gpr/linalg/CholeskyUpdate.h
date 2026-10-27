@@ -4,6 +4,7 @@
 #pragma once
 
 #include <Eigen/Core>
+#include <algorithm>
 #include <cmath>
 
 #include "../../backend/Macros.h"
@@ -59,64 +60,99 @@ inline bool cholesky_rank_update(
     if (vector.isZero(0.0)) return true;
     state.invalidate_derived_cholesky();
     const int block = state.block_size();
-    const int rows = state.local_rows(n);
+    const bool linear = state.cached_L_desc()[1] == state.lin_context();
+    const int grid_rows = linear ? state.nprocs() : state.nprow();
+    const int grid_cols = linear ? 1 : state.npcol();
+    const int proc_row = linear ? state.lin_myrow() : state.myrow();
+    const int proc_col = linear ? state.lin_mycol() : state.mycol();
+    const int rows = linear ? state.lin_local_rows(n) : state.local_rows(n);
     std::vector<int> global_rows;
     global_rows.reserve(rows);
     for (int i = 0; i < n; ++i)
-        if ((i / block) % state.nprow() == state.myrow())
-            global_rows.push_back(i);
+        if ((i / block) % grid_rows == proc_row) global_rows.push_back(i);
     Eigen::VectorXd update = vector;
-    std::vector<double> column(static_cast<std::size_t>(rows));
-    MPI_Comm row_comm = MPI_COMM_NULL;
-    MPI_Comm_split(state.world_comm(), state.myrow(), state.mycol(), &row_comm);
+    std::vector<double> row_update(static_cast<std::size_t>(rows));
+    std::vector<double> rotations(
+        1 + 2 * static_cast<std::size_t>(std::min(block, n)));
+    // Rotations reuse the grid's communication contexts across fits; a
+    // rank update changes the factor values and leaves its layout intact.
+    const auto comms = state.tile_communicators(state.cached_L_desc()[1]);
     double* factor = state.cached_L_mut();
     bool valid = true;
-    for (int j = 0; j < n; ++j) {
-        const int owner_row = (j / block) % state.nprow();
-        const int owner_col = (j / block) % state.npcol();
-        const int local_col =
-            state.local_index_for_global(j, block, owner_col, state.npcol());
-        double pivot[2] = {0.0, 0.0};
-        if (state.owns_global_entry(j, j)) {
-            const int local_row = state.local_index_for_global(
-                j, block, owner_row, state.nprow());
-            pivot[0] =
-                factor[local_row + static_cast<std::size_t>(local_col) * rows];
-            pivot[1] = update(j);
+    for (int first = 0; first < n;) {
+        const int width = std::min(block, n - first);
+        const int end = first + width;
+        const int owner_row = (first / block) % grid_rows;
+        const int owner_col = (first / block) % grid_cols;
+        const int local_first_col =
+            state.local_index_for_global(first, block, owner_col, grid_cols);
+        rotations[0] = 1.0;
+        // Every pivot in this block depends only on its lower triangle and
+        // the update entries in these rows. One owner forms the rotations;
+        // rows below the block consume them in the same increasing order.
+        if (proc_row == owner_row && proc_col == owner_col) {
+            const int local_first_row = state.local_index_for_global(
+                first, block, owner_row, grid_rows);
+            for (int offset = 0; offset < width; ++offset) {
+                const int j = first + offset;
+                double* column =
+                    factor +
+                    static_cast<std::size_t>(local_first_col + offset) * rows;
+                const double diagonal = column[local_first_row + offset];
+                const double radius = std::hypot(diagonal, update(j));
+                if (!(diagonal > 0.0) || !std::isfinite(radius)) {
+                    rotations[0] = 0.0;
+                    break;
+                }
+                const double cosine = diagonal / radius;
+                const double sine = update(j) / radius;
+                rotations[1 + 2 * offset] = cosine;
+                rotations[2 + 2 * offset] = sine;
+                column[local_first_row + offset] = radius;
+                for (int i = offset + 1; i < width; ++i) {
+                    const double value = column[local_first_row + i];
+                    const double tail = update(first + i);
+                    column[local_first_row + i] =
+                        std::fma(sine, tail, cosine * value);
+                    update(first + i) = std::fma(-sine, value, cosine * tail);
+                }
+            }
         }
-        MPI_Bcast(pivot, 2, MPI_DOUBLE, owner_row * state.npcol() + owner_col,
-                  state.world_comm());
-        const double radius = std::hypot(pivot[0], pivot[1]);
-        if (!(pivot[0] > 0.0) || !std::isfinite(radius)) {
+        MPI_Bcast(
+            rotations.data(), 1 + 2 * width, MPI_DOUBLE,
+            comms.rank_of[static_cast<std::size_t>(owner_row) * grid_cols +
+                          owner_col],
+            state.world_comm());
+        if (rotations[0] == 0.0) {
             valid = false;
             break;
         }
-        const double cosine = pivot[0] / radius;
-        const double sine = pivot[1] / radius;
-        if (state.mycol() == owner_col)
-            for (int local_row = 0; local_row < rows; ++local_row)
-                column[local_row] =
-                    factor[local_row +
-                           static_cast<std::size_t>(local_col) * rows];
-        MPI_Bcast(column.data(), rows, MPI_DOUBLE, owner_col, row_comm);
-        for (int local_row = 0; local_row < rows; ++local_row) {
-            const int i = global_rows[local_row];
-            if (i < j) continue;
-            if (i == j) {
-                if (state.mycol() == owner_col)
-                    factor[local_row +
-                           static_cast<std::size_t>(local_col) * rows] = radius;
-                continue;
+        if (proc_col == owner_col && rows > 0) {
+            for (int offset = 0; offset < width; ++offset) {
+                const double cosine = rotations[1 + 2 * offset];
+                const double sine = rotations[2 + 2 * offset];
+                double* column =
+                    factor +
+                    static_cast<std::size_t>(local_first_col + offset) * rows;
+                for (int local_row = 0; local_row < rows; ++local_row) {
+                    const int i = global_rows[local_row];
+                    if (i < end) continue;
+                    const double value = column[local_row];
+                    const double tail = update(i);
+                    column[local_row] = std::fma(sine, tail, cosine * value);
+                    update(i) = std::fma(-sine, value, cosine * tail);
+                }
             }
-            const double value = column[local_row];
-            const double tail = update(i);
-            if (state.mycol() == owner_col)
-                factor[local_row + static_cast<std::size_t>(local_col) * rows] =
-                    std::fma(sine, tail, cosine * value);
-            update(i) = std::fma(-sine, value, cosine * tail);
+            for (int local_row = 0; local_row < rows; ++local_row)
+                row_update[local_row] = update(global_rows[local_row]);
         }
+        // Replicate the completed row updates across process columns before
+        // the next diagonal block selects its owner.
+        MPI_Bcast(row_update.data(), rows, MPI_DOUBLE, owner_col, comms.row);
+        for (int local_row = 0; local_row < rows; ++local_row)
+            update(global_rows[local_row]) = row_update[local_row];
+        first = end;
     }
-    MPI_Comm_free(&row_comm);
     if (!valid) state.invalidate_L();
     return valid;
 #else

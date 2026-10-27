@@ -202,6 +202,62 @@ arguments and source release, not just a matching model-profile name.
 solution tolerance for the =gprn= GP fit, independent of the model
 profile.
 
+** Local pair-baseline band (gp_local)
+
+=--nebmode gp_local= targets extended systems where the moving atoms
+number in the hundreds, such as a Pt heptamer on three mobile layers of
+Pt(111). The classic joint energy-force GP over every pair distance
+spends minutes per outer iteration there, while the band itself needs
+only a handful of oracle calls.
+
+The surrogate has two parts. A pair-additive baseline, a cubic B-spline
+radial function fitted as a Bayesian linear model to every measured
+energy and force, provides forces on every atom and an analytic
+substrate Hessian. A squared-exponential GP over the full Cartesian
+geometry, with gradient rows on the atoms that carry the endpoint
+motion, learns the residual. Each outer iteration relaxes every
+unconverged image on the surrogate with a band quasi-Newton whose
+substrate block is seeded by the reactant's baseline Hessian, and
+measures the image with the largest surrogate band force. An image
+counts as converged once the oracle measured it at its current
+geometry below tolerance.
+
+A relaxation round has two phases. While the force outside the local
+atoms and their shell (the neighbours within =--gp-local-grow-radius=)
+is the smaller part, those atoms move against a standing substrate on
+the pairs that touch them alone, the shell scaled by its own Hessian
+blocks; the full band takes over once the local force stops falling by
+three per cent a step, and the round ends only on the full band force.
+The baseline takes a new measurement into its fit while it still
+misses that measurement's forces by more than a fifth of the tolerance
+somewhere; afterwards new points feed the residual only, and the
+baseline, its substrate factor and the band memory stay put. Pairs
+beyond =--gp-local-pair-split= are summed once per round and held as a
+linear model through the round's band steps.
+
+#+begin_src bash
+./build/gprn \
+    --reactant reactant.con --product product.con \
+    --config potential.toml --nimages 8 \
+    --nebmode gp_local --converged-force 0.01 \
+    --convergence-force-norm l2 --neb-lbfgs-max-move 0.2 \
+    --climbing-image true --climbing-image-converged-only false \
+    --spring-constant 5 --spring-constant-min 5 \
+    --gp-local-pair-cutoff 9.5
+#+end_src
+
+The knot spacing of the baseline follows the force tolerance (0.05 A at
+0.01 eV/A, scaling as the fourth root), because a cubic spline's force
+error scales as the fourth power of the spacing. On the OptBench Pt
+heptamer the band converges in 20 oracle calls against 442 for the
+true-force CI-NEB control, and the Pt island in 15 against 347, with
+the same barriers; on one core of a desktop the two searches take
+0.084 s and 0.075 s against 0.100 s and 0.079 s with the vectorised
+Morse oracle of rgpot. The log line =[gp_local] summary= reports the
+time spent in the baseline fit, the band relaxation, the observations
+and the neighbour lists, and each =[gp_local] round= line the steps
+the local phase took.
+
 ** Baker-24 classic GP-OIE production board
 
 The production configuration for the Baker-24 reference set is the
@@ -230,6 +286,16 @@ rotations in the dimer independently of the box length. The input box
 remains available to the oracle and observation archive. The C++ equivalent
 is =InputParameters::gp_nonperiodic.value = 1=. The CLI default is false,
 which retains the input-cell convention.
+
+=gprn= removes overall translation and rotation throughout an isolated
+molecular band when every atom is free. It uses rigid alignment with the
+supplied atom correspondence for path distances and spring forces, projects
+trial steps, and aligns each trial geometry to its source image. This does
+not reassign atoms or remove internal bending modes of a linear molecule.
+Periodic systems and systems with fixed atoms retain their physical frame.
+The C++ library exposes this policy as
+=GPNEBConfig::remove_molecular_rigid_motion=; its default is false because
+generic Cartesian objectives need not have molecular symmetries.
 
 For measured dimer orientation searches, =gprd= accepts
 =--dimer-project-rotations true|false= (default =true=). Setting it to

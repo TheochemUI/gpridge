@@ -1,0 +1,17 @@
+diff --git a/src/trtri.cc b/src/trtri.cc
+--- a/src/trtri.cc
++++ b/src/trtri.cc
+@@ -170,4 +170,4 @@ void trtri(
+-                #pragma omp task depend(in:col[k+1+lookahead])
++                #pragma omp task depend(inout:col[k+lookahead])
+                 {
+                     A.sub(k+lookahead, k+lookahead).releaseRemoteWorkspace();
+                 }
+@@ -223,6 +223,6 @@ void trtri(
+             // invert the diagonal triangle
+             #pragma omp task depend(inout:row[k]) \
+-                             depend(in:col[k-1]) \
++                             depend(in:col[k]) \
+                              firstprivate(tag)
+             {
+                 // send A(k, k) across row A(k, 0:k-1)

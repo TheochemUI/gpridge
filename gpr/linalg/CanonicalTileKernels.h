@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem
+#pragma once
+
+#include <cstddef>
+
+#if defined(_WIN32)
+#ifdef GPR_CANONICAL_TILES_BUILD
+#define GPR_TILE_API __declspec(dllexport)
+#else
+#define GPR_TILE_API __declspec(dllimport)
+#endif
+#elif defined(__GNUC__)
+#define GPR_TILE_API __attribute__((visibility("default")))
+#else
+#define GPR_TILE_API
+#endif
+
+namespace gpr::linalg::portable_tiles {
+
+// Only scalar buffers cross this boundary. The library's private Eigen
+// instantiations use compiled kernels independently of the caller's BLAS
+// configuration and cannot interpose on its decompositions.
+/// Whether full packed operands can update a strided result in place
+/// with the same arithmetic as a packed result.
+GPR_TILE_API bool fullTileInPlaceAvailable() noexcept;
+
+GPR_TILE_API void subtract(double* out, std::ptrdiff_t out_stride,
+                           const double* left, std::ptrdiff_t left_stride,
+                           const double* right, std::ptrdiff_t right_stride,
+                           std::ptrdiff_t rows, std::ptrdiff_t columns,
+                           std::ptrdiff_t depth, bool transpose_right);
+
+// Gram, factor and solve operands are contiguous, column-major and 64-byte
+// aligned.
+GPR_TILE_API void addTransposeProduct(double* out, const double* left,
+                                      const double* right, std::ptrdiff_t rows,
+                                      std::ptrdiff_t columns,
+                                      std::ptrdiff_t depth);
+
+GPR_TILE_API bool factorLower(double* matrix, std::ptrdiff_t order);
+GPR_TILE_API void solveLeft(const double* factor, double* rhs,
+                            std::ptrdiff_t order, std::ptrdiff_t columns,
+                            bool lower);
+GPR_TILE_API void solveRightUpper(const double* factor, double* rhs,
+                                  std::ptrdiff_t rows, std::ptrdiff_t order);
+
+template <bool TransposeRight = false, class Target, class Left, class Right>
+inline void subtractProduct(Target&& out, const Left& left, const Right& right)
+{
+    subtract(out.data(), out.outerStride(), left.data(), left.outerStride(),
+             right.data(), right.outerStride(), out.rows(), out.cols(),
+             left.cols(), TransposeRight);
+}
+
+}  // namespace gpr::linalg::portable_tiles
+
+#undef GPR_TILE_API

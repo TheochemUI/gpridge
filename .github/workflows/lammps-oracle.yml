@@ -1,0 +1,62 @@
+name: lammps oracle
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  lammps-oracle:
+    name: LAMMPS pair style through gprn and gprd
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v4
+
+      - name: Setup Pixi
+        uses: prefix-dev/setup-pixi@v0.9.0
+        with:
+          activate-environment: true
+          cache: true
+          cache-write: ${{ github.event_name == 'push' && github.ref_name == 'develop' }}
+
+      - name: Install cbindgen for the anneal subproject
+        run: bash scripts/install_cbindgen_pixi.sh
+
+      - name: Build LAMMPS
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++ libopenmpi-dev openmpi-bin
+          git clone --depth 1 --branch stable_22Jul2025 https://github.com/lammps/lammps.git "$RUNNER_TEMP/lammps"
+          cmake -S "$RUNNER_TEMP/lammps/cmake" -B "$RUNNER_TEMP/lammps/build" \
+            -D BUILD_MPI=yes \
+            -D BUILD_SHARED_LIBS=yes \
+            -D PKG_MANYBODY=yes \
+            -D PKG_ML-SNAP=yes \
+            -D CMAKE_INSTALL_PREFIX="$RUNNER_TEMP/lammps/prefix" \
+            -D CMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/lammps/build" -j 2
+          cmake --install "$RUNNER_TEMP/lammps/build"
+          ln -s "$RUNNER_TEMP/lammps/src" "$RUNNER_TEMP/lammps/prefix/include-src"
+
+      - name: Build lammpc
+        run: |
+          git clone --depth 1 https://github.com/OmniPotentRPC/lammpc.git "$RUNNER_TEMP/lammpc"
+          meson setup "$RUNNER_TEMP/lammpc/build" "$RUNNER_TEMP/lammpc" \
+            -Dwith_lammps=true \
+            -Dlammps_root="$RUNNER_TEMP/lammps/prefix" \
+            --buildtype=release
+          meson compile -C "$RUNNER_TEMP/lammpc/build" -j 2
+
+      - name: Configure, build, and run the LAMMPS oracle tests
+        run: |
+          export LAMMPC_LIBRARY="$RUNNER_TEMP/lammpc/build/liblammpc.so"
+          export LAMMPS_BIN="$RUNNER_TEMP/lammps/prefix/bin/lmp"
+          export LAMMPS_POTENTIALS="$RUNNER_TEMP/lammps/potentials"
+          export LD_LIBRARY_PATH="$RUNNER_TEMP/lammps/prefix/lib:${LD_LIBRARY_PATH:-}"
+          meson setup builddir -Dwith_tests=true \
+                               -Duse_readcon=true \
+                               -Duse_capnp=true \
+                               -Duse_lammps=enabled \
+                               --buildtype=release
+          meson compile -C builddir -j 2
+          meson test -C builddir --verbose test_lammps_oracle test_engine_registry

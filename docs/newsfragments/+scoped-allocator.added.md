@@ -1,1 +1,0 @@
-Restore optional mimalloc allocation and scoped heap containers. Containers retain heap ownership across handle destruction and allocator rebinding, and preserve element destruction and alignment. The default allocator remains the system allocator.

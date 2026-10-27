@@ -1,0 +1,1 @@
+Compared 16 unique cases across 6 files; numerical tolerance=1e-12, counts and inertia exact

@@ -1,1 +1,0 @@
-The Fortran `bind(C)` `NEBConfig` and `ModelConfig` types match `gpr_neb_config_t` / `gpr_model_config_t`, including `use_zbl_prior_mean` and the layered-chain, trust, ScaLAPACK, and L-BFGS fields. The public enum constants include GP-OIE, TPE, and EMD.

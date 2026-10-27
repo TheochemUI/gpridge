@@ -33,6 +33,7 @@
 
 #include "../../structures/Structures.h"
 #include "PriorMeanHessian.h"
+#include "PriorPairFrame.h"
 
 namespace gpr {
 namespace priors {
@@ -47,12 +48,8 @@ public:
     using HessianPair = PriorHessianPair;
 
     explicit ZBLPriorMean(const AtomsConfiguration& atoms_config)
+        : frame_(atoms_config)
     {
-        atomic_numbers_.reserve(static_cast<std::size_t>(
-            std::max<Eigen::Index>(0, atoms_config.atomicNrs.size())));
-        for (Eigen::Index i = 0; i < atoms_config.atomicNrs.size(); ++i)
-            atomic_numbers_.push_back(
-                static_cast<int>(atoms_config.atomicNrs(i)));
         active_ = hasActivePair();
     }
 
@@ -89,7 +86,7 @@ public:
         double out = 0.0;
         visitPairs(
             positions, [&](double pair_energy) { out += pair_energy; },
-            [](Eigen::Index, double) { });
+            [](Eigen::Index, double) {});
         return out;
     }
 
@@ -116,7 +113,7 @@ public:
         std::vector<HessianPair> pairs;
         if (!dimensionMatches(positions.size())) return pairs;
         visitPairs(
-            positions, [](double) { }, [](Eigen::Index, double) { },
+            positions, [](double) {}, [](Eigen::Index, double) {},
             [&](Eigen::Index first, Eigen::Index second,
                 const Eigen::Matrix3d& block) {
                 pairs.push_back({first, second, block});
@@ -201,19 +198,12 @@ private:
 
     [[nodiscard]] bool hasActivePair() const noexcept
     {
-        for (std::size_t i = 0; i < atomic_numbers_.size(); ++i) {
-            if (atomic_numbers_[i] <= 0) continue;
-            for (std::size_t j = i + 1; j < atomic_numbers_.size(); ++j) {
-                if (atomic_numbers_[j] > 0) return true;
-            }
-        }
-        return false;
+        return frame_.hasPair();
     }
 
     [[nodiscard]] bool dimensionMatches(Eigen::Index size) const noexcept
     {
-        return active_ &&
-               size == 3 * static_cast<Eigen::Index>(atomic_numbers_.size());
+        return active_ && size == frame_.coordinates();
     }
 
     [[nodiscard]] static double screeningLength(int Zi, int Zj) noexcept
@@ -233,98 +223,92 @@ private:
     {
         constexpr bool need_hessian =
             !std::is_same_v<std::decay_t<HessianConsumer>, std::nullptr_t>;
-        const std::size_t n_atoms = atomic_numbers_.size();
-        for (std::size_t i = 0; i < n_atoms; ++i) {
-            const int Zi = atomic_numbers_[i];
-            if (Zi <= 0) continue;
-            for (std::size_t j = i + 1; j < n_atoms; ++j) {
-                const int Zj = atomic_numbers_[j];
-                if (Zj <= 0) continue;
+        // jx < 0 is a fixed partner: the pair moves atom ix alone.
+        frame_.forEachPair(positions, [&](Eigen::Index ix, Eigen::Index jx,
+                                          int Zi, int Zj,
+                                          const Eigen::Vector3d& delta) {
+            const double dx = delta.x();
+            const double dy = delta.y();
+            const double dz = delta.z();
+            const double r2 = dx * dx + dy * dy + dz * dz;
+            if (!(r2 > 0.0)) {
+                energy_consumer(std::numeric_limits<double>::infinity());
+                if constexpr (need_hessian)
+                    hessian_consumer(
+                        ix, jx,
+                        Eigen::Matrix3d::Constant(
+                            std::numeric_limits<double>::quiet_NaN()));
+                return;
+            }
+            const double r = std::sqrt(r2);
+            const double r_cov = covalentRadius(Zi) + covalentRadius(Zj);
+            const double r_off = kSwitchOffFactor * r_cov;
+            if (r >= r_off) return;
+            const double r_on = kSwitchOnFactor * r_cov;
+            double sw = 1.0;
+            double dsw_dr = 0.0;
+            double d2sw_dr2 = 0.0;
+            if (r > r_on) {
+                const double t = (r - r_on) / (r_off - r_on);
+                const double u = 1.0 - t;
+                sw = u * u * u * (1.0 + 3.0 * t + 6.0 * t * t);
+                dsw_dr = -30.0 * t * t * u * u / (r_off - r_on);
+                if constexpr (need_hessian)
+                    d2sw_dr2 = -60.0 * t * u * (1.0 - 2.0 * t) /
+                               ((r_off - r_on) * (r_off - r_on));
+            }
+            const double a = screeningLength(Zi, Zj);
+            const double x = r / a;
+            double phi = 0.0;
+            double dphi_dx = 0.0;
+            double d2phi_dx2 = 0.0;
+            for (std::size_t k = 0; k < kScreeningWeights.size(); ++k) {
+                const double term = kScreeningWeights[k] *
+                                    std::exp(-kScreeningExponents[k] * x);
+                phi += term;
+                dphi_dx -= kScreeningExponents[k] * term;
+                if constexpr (need_hessian)
+                    d2phi_dx2 +=
+                        kScreeningExponents[k] * kScreeningExponents[k] * term;
+            }
+            const double prefactor = kCoulombEvAngstrom *
+                                     static_cast<double>(Zi) *
+                                     static_cast<double>(Zj);
+            const double pair_energy = prefactor * phi / r;
+            energy_consumer(sw * pair_energy);
 
-                const Eigen::Index ix = static_cast<Eigen::Index>(3 * i);
-                const Eigen::Index jx = static_cast<Eigen::Index>(3 * j);
-                const double dx = positions(ix) - positions(jx);
-                const double dy = positions(ix + 1) - positions(jx + 1);
-                const double dz = positions(ix + 2) - positions(jx + 2);
-                const double r2 = dx * dx + dy * dy + dz * dz;
-                if (!(r2 > 0.0)) {
-                    energy_consumer(std::numeric_limits<double>::infinity());
-                    if constexpr (need_hessian)
-                        hessian_consumer(
-                            ix, jx,
-                            Eigen::Matrix3d::Constant(
-                                std::numeric_limits<double>::quiet_NaN()));
-                    continue;
-                }
-                const double r = std::sqrt(r2);
-                const double r_cov = covalentRadius(Zi) + covalentRadius(Zj);
-                const double r_off = kSwitchOffFactor * r_cov;
-                if (r >= r_off) continue;
-                const double r_on = kSwitchOnFactor * r_cov;
-                double sw = 1.0;
-                double dsw_dr = 0.0;
-                double d2sw_dr2 = 0.0;
-                if (r > r_on) {
-                    const double t = (r - r_on) / (r_off - r_on);
-                    const double u = 1.0 - t;
-                    sw = u * u * u * (1.0 + 3.0 * t + 6.0 * t * t);
-                    dsw_dr = -30.0 * t * t * u * u / (r_off - r_on);
-                    if constexpr (need_hessian)
-                        d2sw_dr2 = -60.0 * t * u * (1.0 - 2.0 * t) /
-                                   ((r_off - r_on) * (r_off - r_on));
-                }
-                const double a = screeningLength(Zi, Zj);
-                const double x = r / a;
-                double phi = 0.0;
-                double dphi_dx = 0.0;
-                double d2phi_dx2 = 0.0;
-                for (std::size_t k = 0; k < kScreeningWeights.size(); ++k) {
-                    const double term = kScreeningWeights[k] *
-                                        std::exp(-kScreeningExponents[k] * x);
-                    phi += term;
-                    dphi_dx -= kScreeningExponents[k] * term;
-                    if constexpr (need_hessian)
-                        d2phi_dx2 += kScreeningExponents[k] *
-                                     kScreeningExponents[k] * term;
-                }
-                const double prefactor = kCoulombEvAngstrom *
-                                         static_cast<double>(Zi) *
-                                         static_cast<double>(Zj);
-                const double pair_energy = prefactor * phi / r;
-                energy_consumer(sw * pair_energy);
-
-                const double dV_dr =
-                    prefactor * (dphi_dx / (a * r) - phi / (r * r));
-                const double scale = (sw * dV_dr + dsw_dr * pair_energy) / r;
-                const double gx = scale * dx;
-                const double gy = scale * dy;
-                const double gz = scale * dz;
-                gradient_consumer(ix, gx);
-                gradient_consumer(ix + 1, gy);
-                gradient_consumer(ix + 2, gz);
+            const double dV_dr =
+                prefactor * (dphi_dx / (a * r) - phi / (r * r));
+            const double scale = (sw * dV_dr + dsw_dr * pair_energy) / r;
+            const double gx = scale * dx;
+            const double gy = scale * dy;
+            const double gz = scale * dz;
+            gradient_consumer(ix, gx);
+            gradient_consumer(ix + 1, gy);
+            gradient_consumer(ix + 2, gz);
+            if (jx >= 0) {
                 gradient_consumer(jx, -gx);
                 gradient_consumer(jx + 1, -gy);
                 gradient_consumer(jx + 2, -gz);
-                if constexpr (need_hessian) {
-                    const double d2V_dr2 =
-                        prefactor *
-                        (d2phi_dx2 / (a * a * r) - 2.0 * dphi_dx / (a * r2) +
-                         2.0 * phi / (r2 * r));
-                    const double radial_curvature = sw * d2V_dr2 +
-                                                    2.0 * dsw_dr * dV_dr +
-                                                    d2sw_dr2 * pair_energy;
-                    const Eigen::Vector3d direction(dx / r, dy / r, dz / r);
-                    const Eigen::Matrix3d block =
-                        scale * Eigen::Matrix3d::Identity() +
-                        (radial_curvature - scale) * direction *
-                            direction.transpose();
-                    hessian_consumer(ix, jx, block);
-                }
             }
-        }
+            if constexpr (need_hessian) {
+                const double d2V_dr2 = prefactor * (d2phi_dx2 / (a * a * r) -
+                                                    2.0 * dphi_dx / (a * r2) +
+                                                    2.0 * phi / (r2 * r));
+                const double radial_curvature = sw * d2V_dr2 +
+                                                2.0 * dsw_dr * dV_dr +
+                                                d2sw_dr2 * pair_energy;
+                const Eigen::Vector3d direction(dx / r, dy / r, dz / r);
+                const Eigen::Matrix3d block =
+                    scale * Eigen::Matrix3d::Identity() +
+                    (radial_curvature - scale) * direction *
+                        direction.transpose();
+                hessian_consumer(ix, jx, block);
+            }
+        });
     }
 
-    std::vector<int> atomic_numbers_;
+    PriorPairFrame frame_;
     bool active_ = false;
 };
 

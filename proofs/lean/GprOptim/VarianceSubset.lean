@@ -37,6 +37,20 @@ theorem factored_quadratic [Fintype n] (W : Matrix n n ℝ) (B : Matrix n m ℝ)
     (W * B).transpose * (W * B) = B.transpose * (W.transpose * W) * B := by
   simp only [Matrix.transpose_mul, Matrix.mul_assoc]
 
+/-- A scalar observation functional needs one triangular right-hand side.
+W denotes the fixed inverse lower factor; this is a real-arithmetic identity. -/
+theorem contract_before_solve [Fintype n] [Fintype m]
+    (W : Matrix n n ℝ) (B : Matrix n m ℝ) (weights : Matrix m Unit ℝ) :
+    (W * B) * weights = W * (B * weights) := by
+  exact Matrix.mul_assoc W B weights
+
+/-- The rectangular correction reuses the query's whitening in its action. -/
+theorem shared_forward_solve {p : Type*} [Fintype n] (W : Matrix n n ℝ)
+    (A : Matrix n m ℝ) (B : Matrix n p ℝ) :
+    (W.transpose * (W * A)).transpose * B =
+      (W * A).transpose * (W * B) := by
+  simp only [Matrix.transpose_mul, Matrix.transpose_transpose, Matrix.mul_assoc]
+
 /-- Marginal reductions retain precisely the squared norm of each column. -/
 theorem gram_diagonal [Fintype n] (B : Matrix n m ℝ) (i : m) :
     (B.transpose * B) i i = ∑ j, (B j i) ^ 2 := by

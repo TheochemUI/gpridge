@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -64,9 +65,66 @@ public:
 }  // namespace
 
 #ifdef GPR_LINALG_SCALAPACK
+TEST(ScalapackBackendTest, ColumnVectorGatherPreservesDisjointValues)
+{
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.initialize();
+    const int ranks = state.nprocs();
+    const double values[] = {
+        0.0,
+        -0.0,
+        1.0,
+        -1.0,
+        std::nextafter(1.0, 2.0),
+        std::numeric_limits<double>::max(),
+        -std::numeric_limits<double>::max(),
+        std::numeric_limits<double>::min(),
+        -std::numeric_limits<double>::min(),
+        std::numeric_limits<double>::denorm_min(),
+        -std::numeric_limits<double>::denorm_min(),
+    };
+    const auto check = [](const Eigen::VectorXd& actual,
+                          const Eigen::VectorXd& expected) {
+        ASSERT_EQ(actual.size(), expected.size());
+        if (expected.size() > 0)
+            EXPECT_EQ(std::memcmp(actual.data(), expected.data(),
+                                  expected.size() * sizeof(double)),
+                      0);
+    };
+    for (const int rows: {1, ranks, 0}) {
+        ScopedDistributedGrid grid(4, rows);
+        for (const int n: {1, 3, 17, 130}) {
+            SCOPED_TRACE(::testing::Message()
+                         << "grid rows=" << rows << " vector length=" << n);
+            Eigen::VectorXd expected(n);
+            for (int i = 0; i < n; ++i)
+                expected(i) = values[i % (sizeof(values) / sizeof(values[0]))];
+            int descriptor[9];
+            auto local = state.alloc_local(n, 1, descriptor);
+            if (state.local_cols(1) > 0) {
+                for (int row = 0; row < state.local_rows(n); ++row) {
+                    const int global = state.global_index_for_local(
+                        row, state.block_size(), state.myrow(), state.nprow());
+                    local[row] = expected(global);
+                }
+            }
+            // Summing signed zero with positive zeros produces positive zero.
+            if (ranks > 1)
+                for (int i = 0; i < n; ++i)
+                    if (expected(i) == 0.0) expected(i) = 0.0;
+            const auto replicated =
+                state.gather_colvector_root(local.data(), descriptor, n, true);
+            const auto root_only =
+                state.gather_colvector_root(local.data(), descriptor, n, false);
+            check(replicated, expected);
+            check(root_only, state.is_root() ? expected : Eigen::VectorXd());
+        }
+    }
+}
+
 TEST(ScalapackBackendTest, DenseSolvesRespectTheConfiguredWorkerBudget)
 {
-    const int previous_blas = std::max(1, gpr::linalg::blasThreadCount());
+    const int previous_linalg = gpr::linalg::configuredLinalgThreads();
     const int previous_workers = gpr::linalg::LocalExecutor().concurrency();
     gpr::linalg::configureKernelThreads(1);
     gpr::linalg::configureLinalgThreads(1);
@@ -83,8 +141,416 @@ TEST(ScalapackBackendTest, DenseSolvesRespectTheConfiguredWorkerBudget)
     }
     EXPECT_EQ(gpr::linalg::blasThreadCount(), selected);
     gpr::linalg::configureKernelThreads(previous_workers);
-    gpr::linalg::configureLinalgThreads(previous_blas);
+    gpr::linalg::configureLinalgThreads(previous_linalg);
 }
+
+TEST(ScalapackBackendTest, VectorSolvesMatchMatrixSolvesAcrossGrids)
+{
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.initialize();
+    const int ranks = state.nprocs();
+    for (const int rows: {1, ranks, 0}) {
+        ScopedDistributedGrid grid(4, rows);
+        for (const int n: {1, 3, 17, 65}) {
+            SCOPED_TRACE(::testing::Message()
+                         << "grid rows=" << rows << " vector length=" << n);
+            gpr::EigenMatrix lower = gpr::EigenMatrix::Zero(n, n);
+            Eigen::VectorXd rhs(n);
+            for (int i = 0; i < n; ++i) {
+                lower(i, i) = 1.0 + i / 64.0;
+                for (int j = 0; j < i; ++j)
+                    lower(i, j) = ((i + j) % 7 - 3) / 64.0;
+                rhs(i) = (i % 9 - 4) / 8.0;
+            }
+            int descriptor[9];
+            auto local = state.scatter(lower, n, n, descriptor);
+            state.cache_L(std::move(local), descriptor, n);
+            const gpr::EigenMatrix cached;
+            // Only the root supplies input values; other ranks supply the size.
+            const Eigen::VectorXd input =
+                state.is_root()
+                    ? rhs
+                    : Eigen::VectorXd::Constant(
+                          n, std::numeric_limits<double>::quiet_NaN());
+            const gpr::EigenMatrix matrix_input = input;
+            const auto forward = gpr::linalg::forward_solve(cached, input);
+            const auto forward_matrix =
+                gpr::linalg::forward_solve_mat(cached, matrix_input);
+            const auto back = gpr::linalg::back_solve(cached, input);
+            const auto back_matrix =
+                gpr::linalg::back_solve_mat(cached, matrix_input);
+            ASSERT_EQ(forward.size(), n);
+            ASSERT_EQ(back.size(), n);
+            ASSERT_EQ(forward_matrix.rows(), n);
+            ASSERT_EQ(back_matrix.rows(), n);
+            ASSERT_EQ(forward_matrix.cols(), 1);
+            ASSERT_EQ(back_matrix.cols(), 1);
+            EXPECT_EQ(std::memcmp(forward.data(), forward_matrix.data(),
+                                  n * sizeof(double)),
+                      0);
+            EXPECT_EQ(std::memcmp(back.data(), back_matrix.data(),
+                                  n * sizeof(double)),
+                      0);
+            EXPECT_LE((lower * forward - rhs).lpNorm<Eigen::Infinity>(), 1e-12);
+            EXPECT_LE(
+                (lower.transpose() * back - rhs).lpNorm<Eigen::Infinity>(),
+                1e-12);
+        }
+    }
+}
+#endif
+
+#ifdef GPR_LINALG_SCALAPACK
+TEST(ScalapackBackendTest, ReproduciblePosteriorMatchesOneRankAcrossThreads)
+{
+    using namespace gpr::linalg;
+    DistributedState::instance().initialize();
+    struct Restore {
+        DistributedFactorization mode = distributedFactorization();
+        int dense = configuredLinalgThreads();
+        int tiles = tileThreadCount().load();
+        ~Restore()
+        {
+            configureDistributedFactorization(mode);
+            configureLinalgThreads(dense);
+            configureTileThreads(tiles);
+        }
+    } restore;
+    configureDistributedFactorization(DistributedFactorization::Reproducible);
+    configureLinalgThreads(1);
+    configureTileThreads(1);
+    constexpr int n = 37, columns = 11, block = 8;
+    gpr::EigenMatrix covariance(n, n), rhs(n, columns);
+    for (int i = 0; i < n; ++i) {
+        for (int j = 0; j < n; ++j)
+            covariance(i, j) =
+                std::exp(-0.13 * std::abs(i - j)) + (i == j ? 0.1 : 0.0);
+        for (int j = 0; j < columns; ++j)
+            rhs(i, j) = std::sin(0.17 * i + 0.31 * j);
+    }
+    const auto posterior = [&](BackendContext& context) {
+        auto& state = context.distributed();
+        state.configure(block, 0);
+        gpr::EigenMatrix factor;
+        const bool ok = context.cholesky(covariance, factor);
+        EXPECT_TRUE(ok);
+        std::vector<gpr::EigenMatrix> output;
+        if (!ok) return output;
+        const gpr::EigenMatrix forward = context.forward_solve_mat(factor, rhs);
+        const gpr::EigenMatrix solution =
+            context.back_solve_mat(factor, forward);
+        const gpr::EigenMatrix inverse = context.cholesky_inverse(factor);
+        EXPECT_LT((covariance * solution - rhs).cwiseAbs().maxCoeff(), 1e-11);
+        EXPECT_LT((covariance * inverse - gpr::EigenMatrix::Identity(n, n))
+                      .cwiseAbs()
+                      .maxCoeff(),
+                  1e-11);
+        output.push_back(solution);
+        output.push_back(inverse);
+        state.invalidate_inv();
+        cache_cholesky_inverse(factor, state);
+        output.push_back(context.cholesky_inverse(factor));
+        output.push_back(
+            context.cholesky_inverse_diagonal_distributed(factor, n));
+        int descriptor[9];
+        auto cross = state.scatter(rhs, n, columns, descriptor);
+        output.push_back(context.forward_solve_mat_bilinear_distributed(
+            factor, std::move(cross), descriptor, n, columns));
+        std::vector<double> lower_inverse;
+        const bool inverted =
+            context.factor_inverse_lower(factor, n, lower_inverse, descriptor);
+        EXPECT_TRUE(inverted);
+        if (!inverted) return output;
+        const gpr::EigenMatrix gathered =
+            state.gather(lower_inverse.data(), descriptor, n, n, true);
+        output.push_back(gathered.selfadjointView<Eigen::Lower>());
+        return output;
+    };
+    BackendContext single(std::make_shared<MpiCommunicator>(MPI_COMM_SELF));
+    const auto reference = posterior(single);
+    ASSERT_EQ(reference.size(), 6);
+    for (const int threads: {1, 2}) {
+        SCOPED_TRACE(threads);
+        configureLinalgThreads(threads);
+        configureTileThreads(threads);
+        BackendContext distributed(
+            std::make_shared<MpiCommunicator>(MPI_COMM_WORLD));
+        const auto actual = posterior(distributed);
+        ASSERT_EQ(actual.size(), reference.size());
+        for (std::size_t i = 0; i < actual.size(); ++i) {
+            SCOPED_TRACE(i);
+            ASSERT_EQ(actual[i].rows(), reference[i].rows());
+            ASSERT_EQ(actual[i].cols(), reference[i].cols());
+            EXPECT_EQ(std::memcmp(actual[i].data(), reference[i].data(),
+                                  actual[i].size() * sizeof(double)),
+                      0);
+        }
+    }
+}
+
+// The reproducible factorization gives the same factor, solution and
+// log-determinant bits on every process grid; the library routines agree
+// with the dense factorization to rounding. Switching the mode drops the
+// cached factor.
+TEST(ScalapackBackendTest, LinalgModeSelectsReproducibleOrLibraryFactorization)
+{
+    using gpr::linalg::DistributedFactorization;
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.initialize();
+    const int ranks = state.nprocs();
+    const DistributedFactorization previous = state.factorization();
+
+    const int n = 37;
+    gpr::EigenMatrix factor_input = gpr::EigenMatrix::Zero(n, n);
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j)
+            factor_input(i, j) = ((7 * i + 3 * j) % 11 - 5) / 16.0;
+    const gpr::EigenMatrix C =
+        factor_input * factor_input.transpose() +
+        static_cast<double>(n) * gpr::EigenMatrix::Identity(n, n);
+    Eigen::VectorXd rhs(n);
+    for (int i = 0; i < n; ++i)
+        rhs(i) = (i % 5 - 2) / 4.0;
+    const Eigen::VectorXd dense_solution = C.llt().solve(rhs);
+    // log_det_cholesky returns the sum of the logarithms of diag(L).
+    const gpr::EigenMatrix dense_factor = C.llt().matrixL();
+    const double dense_log_det = dense_factor.diagonal().array().log().sum();
+
+    for (const DistributedFactorization mode:
+         {DistributedFactorization::Reproducible,
+          DistributedFactorization::Library}) {
+        state.set_factorization(mode);
+        ASSERT_EQ(state.factorization(), mode);
+        ASSERT_EQ(gpr::linalg::distributedFactorization(), mode);
+        bool have_reference = false;
+        gpr::EigenMatrix reference_factor;
+        Eigen::VectorXd reference_solution;
+        double reference_log_det = 0.0;
+        for (const int rows: {1, ranks, 0}) {
+            SCOPED_TRACE(::testing::Message()
+                         << "mode="
+                         << gpr::linalg::distributedFactorizationName(mode)
+                         << " grid rows=" << rows);
+            ScopedDistributedGrid grid(4, rows);
+            gpr::EigenMatrix L;
+            ASSERT_TRUE(gpr::linalg::cholesky(C, L));
+            const gpr::EigenMatrix factor = gather_cached_L(true);
+            const gpr::EigenMatrix cached;
+            const Eigen::VectorXd forward =
+                gpr::linalg::forward_solve(cached, rhs);
+            const Eigen::VectorXd solution =
+                gpr::linalg::back_solve(cached, forward);
+            const double log_det = gpr::linalg::log_det_cholesky(cached);
+            ASSERT_EQ(factor.rows(), n);
+            ASSERT_EQ(solution.size(), n);
+            EXPECT_LE((solution - dense_solution).lpNorm<Eigen::Infinity>(),
+                      1e-12);
+            EXPECT_NEAR(log_det, dense_log_det, 1e-11);
+            if (mode == DistributedFactorization::Library) continue;
+            if (!have_reference) {
+                reference_factor = factor;
+                reference_solution = solution;
+                reference_log_det = log_det;
+                have_reference = true;
+                continue;
+            }
+            EXPECT_EQ(std::memcmp(factor.data(), reference_factor.data(),
+                                  sizeof(double) * n * n),
+                      0);
+            EXPECT_EQ(std::memcmp(solution.data(), reference_solution.data(),
+                                  sizeof(double) * n),
+                      0);
+            EXPECT_EQ(std::memcmp(&log_det, &reference_log_det, sizeof(double)),
+                      0);
+        }
+    }
+
+    // A factor cached under one mode is not served under the other.
+    gpr::EigenMatrix L;
+    ASSERT_TRUE(gpr::linalg::cholesky(C, L));
+    ASSERT_TRUE(state.has_cached_L());
+    state.set_factorization(DistributedFactorization::Reproducible);
+    EXPECT_FALSE(state.has_cached_L());
+    EXPECT_FALSE(state.has_cached_inv());
+    state.set_factorization(previous);
+}
+
+// The LP64 decision on descriptors of an order that faulted in pdpotf2
+// (n = 100000, nb = 64), without allocating the arrays. On one process and
+// on 2 x 2 the local array passes 2^31 - 1 entries; on six processes it
+// does not. Every rank must reach the same decision, or the ranks would
+// enter different collectives.
+// An invalidated factor, transpose or inverse gives its storage back: a
+// held buffer is a share of an n x n matrix that would sit beside the next
+// factorization (the n = 93000 benchmark was OOM-killed assembling its
+// second covariance next to the first factor and its transpose).
+TEST(ScalapackBackendTest, InvalidatedCachesReleaseTheirStorage)
+{
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.initialize();
+    const gpr::EigenMatrix C = make_spd_3x3();
+    gpr::EigenMatrix L;
+    ASSERT_TRUE(gpr::linalg::cholesky(C, L));
+    ASSERT_TRUE(state.has_cached_L());
+    state.cache_U(std::vector<double>(64, 1.0));
+    state.cache_inv(std::vector<double>(64, 1.0), state.cached_L_desc(), 3);
+    state.invalidate_L();
+    state.invalidate_inv();
+    EXPECT_FALSE(state.has_cached_L());
+    EXPECT_EQ(state.cached_L(), nullptr);
+    EXPECT_EQ(state.cached_U(), nullptr);
+    EXPECT_EQ(state.cached_inv(), nullptr);
+}
+
+TEST(ScalapackBackendTest, Lp64DecisionOnSyntheticDescriptorsIsCollective)
+{
+    using gpr::linalg::DistributedFactorization;
+    auto& state = gpr::linalg::DistributedState::instance();
+    ScopedDistributedGrid grid(64, 0);
+    const DistributedFactorization previous = state.factorization();
+    int large[9], small[9];
+    state.make_desc(100000, 100000, large);
+    state.make_desc(64, 64, small);
+    const bool expected =
+        gpr::linalg::largestLocalEntries(large, state.nprow(), state.npcol()) >
+        gpr::linalg::kLp64IndexLimit;
+    if (state.nprocs() == 1 || state.nprocs() == 4) EXPECT_TRUE(expected);
+    if (state.nprocs() == 6) EXPECT_FALSE(expected);
+    EXPECT_EQ(state.exceeds_lp64(large), expected);
+    EXPECT_FALSE(state.exceeds_lp64(small));
+
+    state.set_factorization(DistributedFactorization::Library);
+    EXPECT_EQ(state.tile_kernels(large, "test"), expected);
+    EXPECT_FALSE(state.tile_kernels(small, "test"));
+    EXPECT_EQ(state.tile_kernels(small, "test", large), expected);
+    if (expected)
+        EXPECT_THROW(state.require_lp64(large, "test"), std::length_error);
+    else
+        EXPECT_NO_THROW(state.require_lp64(large, "test"));
+    EXPECT_NO_THROW(state.require_lp64(small, "test"));
+    const int mine = state.tile_kernels(large, "test") ? 1 : 0;
+    int lowest = 0, highest = 0;
+    MPI_Allreduce(&mine, &lowest, 1, MPI_INT, MPI_MIN, state.world_comm());
+    MPI_Allreduce(&mine, &highest, 1, MPI_INT, MPI_MAX, state.world_comm());
+    EXPECT_EQ(lowest, highest);
+
+    state.set_factorization(DistributedFactorization::Reproducible);
+    EXPECT_TRUE(state.tile_kernels(small, "test"));
+    state.set_factorization(previous);
+}
+
+// Scatter and block gather past the index limit move entries by hand-packed
+// panels in place of Cpdgemr2d; the local arrays and the gathered blocks
+// carry the same bits as the redistribution below the limit.
+TEST(ScalapackBackendTest, ScatterAndGatherPastTheIndexLimitMatchRedistribution)
+{
+    constexpr int rows = 29, columns = 31;
+    gpr::EigenMatrix expected(rows, columns);
+    for (int j = 0; j < columns; ++j)
+        for (int i = 0; i < rows; ++i)
+            expected(i, j) = 0.125 * i - 0.75 * j + 1.0 / (1 + i + j);
+    expected(3, 5) = -0.0;
+    auto& state = gpr::linalg::DistributedState::instance();
+    for (const int grid_rows: {1, 0}) {
+        SCOPED_TRACE(grid_rows);
+        ScopedDistributedGrid grid(4, grid_rows);
+        int reference_desc[9], routed_desc[9];
+        const std::vector<double> reference =
+            state.scatter(expected, rows, columns, reference_desc);
+        std::vector<double> routed;
+        {
+            gpr::linalg::ScopedLp64IndexLimit limit(0);
+            ASSERT_TRUE(state.exceeds_lp64(reference_desc));
+            routed = state.scatter(expected, rows, columns, routed_desc);
+        }
+        ASSERT_EQ(routed.size(), reference.size());
+        EXPECT_EQ(std::memcmp(routed.data(), reference.data(),
+                              routed.size() * sizeof(double)),
+                  0);
+        for (const bool replicate: {false, true}) {
+            const auto block = state.gather_block(routed.data(), routed_desc, 5,
+                                                  7, 17, 13, replicate);
+            if (!replicate && !state.is_root()) {
+                EXPECT_EQ(block.size(), 0);
+                continue;
+            }
+            const gpr::EigenMatrix wanted = expected.block(5, 7, 17, 13);
+            ASSERT_EQ(block.rows(), 17);
+            ASSERT_EQ(block.cols(), 13);
+            EXPECT_EQ(std::memcmp(block.data(), wanted.data(),
+                                  wanted.size() * sizeof(double)),
+                      0);
+        }
+    }
+}
+
+#ifndef GPR_LINALG_SLATE
+// Library calls whose LP64 offsets would overflow run on the tile kernels:
+// with the limit lowered to zero, the library selection gives the factor,
+// the substitutions and the inverse of the reproducible selection bit for
+// bit on every grid, so the rerouted path is the 64-bit tile path.
+TEST(ScalapackBackendTest, LibraryCallsPastTheIndexLimitRunOnTheTileKernels)
+{
+    using gpr::linalg::DistributedFactorization;
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.initialize();
+    const int ranks = state.nprocs();
+    const DistributedFactorization previous = state.factorization();
+    const int n = 41;
+    gpr::EigenMatrix factor_input(n, n);
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j)
+            factor_input(i, j) = ((5 * i + 11 * j) % 13 - 6) / 8.0;
+    const gpr::EigenMatrix C =
+        factor_input * factor_input.transpose() +
+        static_cast<double>(n) * gpr::EigenMatrix::Identity(n, n);
+    Eigen::VectorXd rhs(n);
+    for (int i = 0; i < n; ++i)
+        rhs(i) = (i % 7 - 3) / 5.0;
+    struct Result {
+        gpr::EigenMatrix factor, inverse;
+        Eigen::VectorXd solution;
+    };
+    const auto run = [&]() {
+        Result result;
+        gpr::EigenMatrix L;
+        EXPECT_TRUE(gpr::linalg::cholesky(C, L));
+        result.factor = gather_cached_L(true);
+        const gpr::EigenMatrix cached;
+        result.solution = gpr::linalg::back_solve(
+            cached, gpr::linalg::forward_solve(cached, rhs));
+        result.inverse = gpr::linalg::cholesky_inverse(cached);
+        return result;
+    };
+    for (const int rows: {1, ranks, 0}) {
+        SCOPED_TRACE(::testing::Message() << "grid rows=" << rows);
+        ScopedDistributedGrid grid(4, rows);
+        state.set_factorization(DistributedFactorization::Reproducible);
+        const Result reference = run();
+        state.set_factorization(DistributedFactorization::Library);
+        Result routed;
+        {
+            gpr::linalg::ScopedLp64IndexLimit limit(0);
+            routed = run();
+        }
+        ASSERT_EQ(routed.factor.rows(), n);
+        EXPECT_EQ(std::memcmp(routed.factor.data(), reference.factor.data(),
+                              sizeof(double) * n * n),
+                  0);
+        EXPECT_EQ(std::memcmp(routed.solution.data(), reference.solution.data(),
+                              sizeof(double) * n),
+                  0);
+        ASSERT_EQ(routed.inverse.size(), reference.inverse.size());
+        EXPECT_EQ(std::memcmp(routed.inverse.data(), reference.inverse.data(),
+                              sizeof(double) * reference.inverse.size()),
+                  0);
+        EXPECT_LE(
+            (routed.solution - C.llt().solve(rhs)).lpNorm<Eigen::Infinity>(),
+            1e-12);
+    }
+    state.set_factorization(previous);
+}
+#endif
 #endif
 
 TEST(ScalapackBackendTest, CholeskyPD)
@@ -94,8 +560,7 @@ TEST(ScalapackBackendTest, CholeskyPD)
 
     ASSERT_TRUE(gpr::linalg::cholesky(C, L));
 #ifdef GPR_LINALG_SCALAPACK
-    L = gather_cached_L();
-    if (L.size() == 0) GTEST_SKIP() << "Root-only dense verification";
+    L = gather_cached_L(true);
 #endif
 
     // Verify L * L^T = C
@@ -217,6 +682,71 @@ TEST(ScalapackBackendTest, ConstantUpdatePreservesSmallNoiseAndInverse)
     EXPECT_TRUE(state.has_cached_L());
 }
 
+TEST(ScalapackBackendTest, BlockedConstantUpdateMatchesSequentialRotations)
+{
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.initialize();
+    const int ranks = state.nprocs();
+    for (const int grid_rows: {1, ranks, 0}) {
+        for (const int block: {1, 3, 8, 32}) {
+            ScopedDistributedGrid grid(block, grid_rows);
+            for (const int n: {1, 5, 17}) {
+                SCOPED_TRACE(::testing::Message()
+                             << "grid rows=" << grid_rows << " block=" << block
+                             << " order=" << n);
+                gpr::EigenMatrix base = gpr::EigenMatrix::Zero(n, n);
+                Eigen::VectorXd update(n);
+                for (int j = 0; j < n; ++j) {
+                    base(j, j) = 0.5 + 0.1 * j;
+                    update(j) = j % 3 == 0 ? 0.0 : 0.25 * (j % 5 - 2);
+                    for (int i = j + 1; i < n; ++i)
+                        base(i, j) = 0.02 * ((i + 3 * j) % 7 - 3);
+                }
+                int descriptor[9];
+                auto local = state.scatter(base, n, n, descriptor);
+                state.cache_L(std::move(local), descriptor, n);
+                gpr::EigenMatrix expected = base;
+                ASSERT_TRUE(
+                    gpr::linalg::rank_one_update_lower(expected, update));
+                gpr::EigenMatrix implicit;
+                ASSERT_TRUE(
+                    gpr::linalg::cholesky_rank_update(implicit, update));
+                const gpr::EigenMatrix actual = gather_cached_L(true);
+                ASSERT_EQ(actual.rows(), n);
+                ASSERT_EQ(actual.cols(), n);
+                EXPECT_EQ(std::memcmp(
+                              actual.data(), expected.data(),
+                              static_cast<std::size_t>(n) * n * sizeof(double)),
+                          0);
+                const gpr::EigenMatrix covariance =
+                    base * base.transpose() + update * update.transpose();
+                EXPECT_LT((actual * actual.transpose() - covariance).norm(),
+                          1e-13 * covariance.norm());
+            }
+        }
+    }
+}
+
+TEST(ScalapackBackendTest, BlockedConstantUpdateInvalidatesOnAnInteriorPivot)
+{
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.initialize();
+    const int ranks = state.nprocs();
+    for (const int grid_rows: {1, ranks, 0}) {
+        ScopedDistributedGrid grid(3, grid_rows);
+        const int n = 11;
+        gpr::EigenMatrix lower = gpr::EigenMatrix::Identity(n, n);
+        lower(4, 4) = -1.0;
+        int descriptor[9];
+        auto local = state.scatter(lower, n, n, descriptor);
+        state.cache_L(std::move(local), descriptor, n);
+        gpr::EigenMatrix implicit;
+        EXPECT_FALSE(gpr::linalg::cholesky_rank_update(
+            implicit, Eigen::VectorXd::Ones(n)));
+        EXPECT_FALSE(state.has_cached_L());
+    }
+}
+
 TEST(ScalapackBackendTest, ExplicitInverseKeepsCachedFactorAndSolvesConsistent)
 {
     ScopedDistributedGrid grid(2, 0);
@@ -306,7 +836,96 @@ TEST(ScalapackBackendTest, DistributedStateReportsCompileBackend)
 #endif
 }
 
+#ifdef __linux__
+TEST(ScalapackBackendTest, CpuShareDividesAnAffinityMaskAmongItsRanks)
+{
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.initialize();
+    const int affinity = gpr::linalg::affinityCpuCount();
+    if (affinity <= 0) GTEST_SKIP() << "affinity mask unavailable";
+    MPI_Comm node = MPI_COMM_NULL;
+    MPI_Comm_split_type(state.world_comm(), MPI_COMM_TYPE_SHARED, 0,
+                        MPI_INFO_NULL, &node);
+    int node_ranks = 1;
+    MPI_Comm_size(node, &node_ranks);
+    std::vector<cpu_set_t> masks(static_cast<std::size_t>(node_ranks));
+    cpu_set_t mine;
+    CPU_ZERO(&mine);
+    ASSERT_EQ(sched_getaffinity(0, sizeof(mine), &mine), 0);
+    MPI_Allgather(&mine, static_cast<int>(sizeof(mine)), MPI_BYTE, masks.data(),
+                  static_cast<int>(sizeof(mine)), MPI_BYTE, node);
+    MPI_Comm_free(&node);
+    int same = 0, disjoint = 0;
+    for (cpu_set_t& other: masks) {
+        cpu_set_t common;
+        CPU_AND(&common, &mine, &other);
+        if (CPU_EQUAL(&mine, &other)) ++same;
+        if (CPU_COUNT(&common) == 0) ++disjoint;
+    }
+    EXPECT_GE(state.cpu_share(), 1);
+    EXPECT_LE(state.cpu_share(), affinity);
+    // Ranks launched unbound share one mask; ranks bound to their own CPUs
+    // keep them.
+    if (same == node_ranks)
+        EXPECT_EQ(state.cpu_share(), std::max(1, affinity / node_ranks));
+    if (same + disjoint == node_ranks)
+        EXPECT_EQ(state.cpu_share(), std::max(1, affinity / same));
+}
+#endif
+
 #ifdef GPR_LINALG_SLATE
+TEST(ScalapackBackendTest, SlateTaskTeamUsesTheConfiguredNumericalBudget)
+{
+    using GetThreads = int (*)();
+    const auto get_omp_threads = reinterpret_cast<GetThreads>(
+        dlsym(RTLD_DEFAULT, "omp_get_max_threads"));
+    const auto get_blas_threads = reinterpret_cast<GetThreads>(
+        dlsym(RTLD_DEFAULT, "openblas_get_num_threads"));
+    ASSERT_NE(get_omp_threads, nullptr);
+    ASSERT_NE(get_blas_threads, nullptr);
+
+    const int original_linalg = gpr::linalg::configuredLinalgThreads();
+    const int original_workers = gpr::linalg::LocalExecutor().concurrency();
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.initialize();
+    // The team is capped at the CPUs this rank shares with no other rank of
+    // the node (the whole mask at one rank).
+    const int share = state.cpu_share();
+    const int cpus = share > 0 ? share : gpr::linalg::affinityCpuCount();
+    const auto expected = [cpus](int requested) {
+        return cpus > 0 ? std::min(requested, cpus) : requested;
+    };
+    const gpr::EigenMatrix covariance = make_spd_3x3();
+    gpr::EigenMatrix factor;
+    gpr::linalg::configureKernelThreads(1);
+    for (const int threads: {3, 2, 1}) {
+        gpr::linalg::configureLinalgThreads(threads);
+        for (int repeat = 0; repeat < 2; ++repeat) {
+            EXPECT_TRUE(gpr::linalg::cholesky(covariance, factor));
+            EXPECT_EQ(get_omp_threads(), expected(threads));
+            EXPECT_EQ(get_blas_threads(), 1);
+            const gpr::EigenMatrix gathered_factor = gather_cached_L(true);
+            EXPECT_LT(
+                (gathered_factor * gathered_factor.transpose() - covariance)
+                    .norm(),
+                1e-12);
+        }
+    }
+    if (gpr::linalg::LocalExecutor::parallelAvailable()) {
+        gpr::linalg::configureKernelThreads(3);
+        EXPECT_TRUE(gpr::linalg::cholesky(covariance, factor));
+        EXPECT_EQ(get_omp_threads(), expected(3));
+        EXPECT_EQ(get_blas_threads(), 1);
+        const gpr::EigenMatrix gathered_factor = gather_cached_L(true);
+        EXPECT_LT(
+            (gathered_factor * gathered_factor.transpose() - covariance).norm(),
+            1e-12);
+    }
+    gpr::linalg::configureKernelThreads(original_workers);
+    gpr::linalg::configureLinalgThreads(original_linalg);
+    gpr::linalg::slate_kernels::configure_nested_blas_threading();
+}
+
 TEST(ScalapackBackendTest, SlateCholeskyUsesSingleThreadNestedOpenBlas)
 {
     using GetThreads = int (*)();
@@ -364,6 +983,109 @@ TEST(ScalapackBackendTest, SlateRestoresNestedBudgetAfterDenseThreadChanges)
     const Eigen::VectorXd solution = gpr::linalg::back_solve(factor, lower);
     EXPECT_EQ(get_threads(), 1);
     EXPECT_LT((covariance * solution - rhs).norm(), 1e-12);
+}
+
+TEST(ScalapackBackendTest, SlateRepeatedInverseWithTwoTaskWorkers)
+{
+    struct ThreadBudgetRestore {
+        int dense = gpr::linalg::configuredLinalgThreads();
+        int workers = gpr::linalg::LocalExecutor().concurrency();
+        ~ThreadBudgetRestore()
+        {
+            gpr::linalg::configureKernelThreads(workers);
+            gpr::linalg::configureLinalgThreads(dense);
+            gpr::linalg::slate_kernels::configure_nested_blas_threading();
+        }
+    } restore;
+    gpr::linalg::configureKernelThreads(1);
+    gpr::linalg::configureLinalgThreads(2);
+    ScopedDistributedGrid grid(16, 0);
+    auto& state = gpr::linalg::DistributedState::instance();
+    const int n = 193;
+    gpr::EigenMatrix covariance(n, n);
+    for (int j = 0; j < n; ++j)
+        for (int i = 0; i < n; ++i)
+            covariance(i, j) =
+                std::exp(-0.05 * std::abs(i - j)) + (i == j ? 1.0 : 0.0);
+
+    for (int repeat = 0; repeat < 16; ++repeat) {
+        SCOPED_TRACE(repeat);
+        int descriptor[9];
+        auto local = state.scatter(covariance, n, n, descriptor);
+        ASSERT_TRUE(gpr::linalg::slate_kernels::potrf_lower(local.data(),
+                                                            descriptor, n));
+        ASSERT_TRUE(gpr::linalg::slate_kernels::potri_lower(local.data(),
+                                                            descriptor, n));
+        const gpr::EigenMatrix lower =
+            state.gather(local.data(), descriptor, n, n, true);
+        const gpr::EigenMatrix inverse = lower.selfadjointView<Eigen::Lower>();
+        const gpr::EigenMatrix residual =
+            covariance * inverse - gpr::EigenMatrix::Identity(n, n);
+        EXPECT_LT(residual.cwiseAbs().maxCoeff(), 1e-11);
+    }
+}
+
+TEST(ScalapackBackendTest, SlateInverseRetainsTilesAcrossRepeatedBroadcasts)
+{
+    struct ThreadBudgetRestore {
+        int dense = gpr::linalg::configuredLinalgThreads();
+        int workers = gpr::linalg::LocalExecutor().concurrency();
+        ~ThreadBudgetRestore()
+        {
+            gpr::linalg::configureKernelThreads(workers);
+            gpr::linalg::configureLinalgThreads(dense);
+            gpr::linalg::slate_kernels::configure_nested_blas_threading();
+        }
+    } restore;
+    gpr::linalg::configureKernelThreads(1);
+    gpr::linalg::configureLinalgThreads(2);
+    ScopedDistributedGrid grid(64, 0);
+    auto& state = gpr::linalg::DistributedState::instance();
+    const int n = 350;
+    Eigen::VectorXd v(n);
+    for (int i = 0; i < n; ++i)
+        v[i] = std::sin(0.013 * (i + 1)) / std::sqrt(double(n));
+    const gpr::EigenMatrix outer = v * v.transpose();
+    const gpr::EigenMatrix covariance =
+        gpr::EigenMatrix::Identity(n, n) + outer;
+    const gpr::EigenMatrix expected =
+        gpr::EigenMatrix::Identity(n, n) - outer / (1.0 + v.squaredNorm());
+    int descriptor[9];
+    const auto original = state.scatter(covariance, n, n, descriptor);
+    int expected_descriptor[9];
+    const auto reference = state.scatter(expected, n, n, expected_descriptor);
+    std::vector<std::size_t> lower_entries;
+    for (int col = 0; col < state.local_cols(n); ++col) {
+        const int global_col = state.global_index_for_local(
+            col, state.block_size(), state.mycol(), state.npcol());
+        for (int row = 0; row < state.local_rows(n); ++row) {
+            const int global_row = state.global_index_for_local(
+                row, state.block_size(), state.myrow(), state.nprow());
+            if (global_row >= global_col)
+                lower_entries.push_back(row + std::size_t(col) * descriptor[8]);
+        }
+    }
+
+    // A partial final tile and repeated broadcasts exercise workspace reuse.
+    // The rank-one inverse supplies an independent reference without a solve.
+    for (int repeat = 0; repeat < 5000; ++repeat) {
+        SCOPED_TRACE(repeat);
+        auto local = original;
+        ASSERT_TRUE(gpr::linalg::slate_kernels::potrf_lower(local.data(),
+                                                            descriptor, n));
+        ASSERT_TRUE(gpr::linalg::slate_kernels::potri_lower(local.data(),
+                                                            descriptor, n));
+        double error = 0.0;
+        for (const auto entry: lower_entries) {
+            const double delta = std::abs(local[entry] - reference[entry]);
+            error = std::isfinite(delta)
+                        ? std::max(error, delta)
+                        : std::numeric_limits<double>::infinity();
+        }
+        MPI_Allreduce(MPI_IN_PLACE, &error, 1, MPI_DOUBLE, MPI_MAX,
+                      state.world_comm());
+        ASSERT_LT(error, 1e-11);
+    }
 }
 
 TEST(ScalapackBackendTest, SlatePotrfPotriMatchesDirectScalapack)
@@ -851,6 +1573,72 @@ TEST(ScalapackBackendTest,
     }
 }
 
+TEST(ScalapackBackendTest, NarrowSolveMatchesDenseAcrossFactorReplacements)
+{
+    gpr::linalg::BackendContext workspace;
+    auto& state = workspace.distributed();
+    state.configure(4, 0);
+    state.initialize();
+    const int order = 4 * std::max(3, state.nprocs()) + 3;
+    gpr::EigenMatrix design(order, order), rhs(order, 3);
+    for (int i = 0; i < order; ++i) {
+        for (int j = 0; j < order; ++j)
+            design(i, j) = std::sin(0.17 * i + 0.31 * j);
+        for (int j = 0; j < rhs.cols(); ++j)
+            rhs(i, j) = std::cos(0.23 * i - 0.41 * j);
+    }
+    for (double diagonal: {0.5, 2.0}) {
+        gpr::EigenMatrix covariance = design * design.transpose();
+        covariance.diagonal().array() += diagonal;
+        const Eigen::LLT<gpr::EigenMatrix> reference(covariance);
+        ASSERT_EQ(reference.info(), Eigen::Success);
+        gpr::EigenMatrix factor;
+        ASSERT_TRUE(workspace.cholesky(covariance, factor));
+        const gpr::EigenMatrix expected_forward =
+            reference.matrixL().solve(rhs);
+        const gpr::EigenMatrix expected_backward =
+            reference.matrixU().solve(rhs);
+        for (int repeat = 0; repeat < 2; ++repeat) {
+            const auto forward = workspace.forward_solve_mat(factor, rhs);
+            const auto backward = workspace.back_solve_mat(factor, rhs);
+            EXPECT_LT((forward - expected_forward).norm(), 2e-11);
+            EXPECT_LT((backward - expected_backward).norm(), 2e-11);
+            EXPECT_LT(
+                (workspace.forward_solve_mat_colwise_squared_norm(factor, rhs) -
+                 expected_forward.colwise().squaredNorm().transpose())
+                    .norm(),
+                2e-11);
+        }
+    }
+}
+
+TEST(ScalapackBackendTest, NarrowSolveTracksInPlaceFactorUpdates)
+{
+    gpr::linalg::BackendContext workspace;
+    auto& state = workspace.distributed();
+    state.configure(4, 0);
+    state.initialize();
+    const int order = 4 * std::max(3, state.nprocs()) + 3;
+    gpr::EigenMatrix covariance = gpr::EigenMatrix::Identity(order, order);
+    gpr::EigenMatrix factor;
+    ASSERT_TRUE(workspace.cholesky(covariance, factor));
+    const gpr::EigenMatrix rhs = gpr::EigenMatrix::Ones(order, 3);
+    EXPECT_LT((workspace.forward_solve_mat(factor, rhs) - rhs).norm(), 2e-12);
+    double* local = state.cached_L_mut();
+    const int stride = state.cached_L_desc()[8];
+    for (int j = 0; j < state.local_cols(order); ++j) {
+        const int global_j = state.global_index_for_local(
+            j, state.block_size(), state.mycol(), state.npcol());
+        if ((global_j / state.block_size()) % state.nprow() != state.myrow())
+            continue;
+        const int i = state.local_index_for_global(
+            global_j, state.block_size(), state.myrow(), state.nprow());
+        local[i + static_cast<std::size_t>(j) * stride] *= 2.0;
+    }
+    EXPECT_LT((workspace.forward_solve_mat(factor, rhs) - 0.5 * rhs).norm(),
+              2e-12);
+}
+
 TEST(ScalapackBackendTest, DistributedGatherPreservesRectangularPanels)
 {
     constexpr int rows = 1025, columns = 2049;
@@ -879,6 +1667,88 @@ TEST(ScalapackBackendTest, DistributedGatherPreservesRectangularPanels)
             EXPECT_EQ((root_only - expected).cwiseAbs().maxCoeff(), 0.0);
         } else {
             EXPECT_EQ(root_only.size(), 0);
+        }
+    }
+}
+
+TEST(ScalapackBackendTest, SingleColumnGatherPreservesEveryRepresentation)
+{
+    constexpr int rows = 19, columns = 13;
+    const std::uint64_t patterns[] = {
+        0x0000000000000000ULL, 0x8000000000000000ULL, 0x0000000000000001ULL,
+        0x8000000000000001ULL, 0x7fefffffffffffffULL, 0xffefffffffffffffULL,
+        0x7ff0000000000000ULL, 0xfff0000000000000ULL, 0x7ff8000000001234ULL,
+        0xfff8000000005678ULL, 0x3ff0000000000001ULL};
+    gpr::linalg::BackendContext workspace;
+    auto& state = workspace.distributed();
+    state.configure(4, 0);
+    state.initialize();
+    for (int layout = 0; layout < 3; ++layout) {
+        int descriptor[9];
+        if (layout == 0)
+            state.make_desc(rows, columns, descriptor);
+        else if (layout == 1)
+            state.make_lin_desc(rows, columns, descriptor);
+        else
+            state.make_col_desc(rows, columns, descriptor);
+        int grid_rows, grid_columns, row, column;
+        Cblacs_gridinfo(descriptor[1], &grid_rows, &grid_columns, &row,
+                        &column);
+        const int row_origin = grid_rows - 1, column_origin = grid_columns - 1;
+        const int row_block = 3, column_block = 5;
+        const int local_rows =
+            numroc_(&rows, &row_block, &row, &row_origin, &grid_rows);
+        const int local_columns = numroc_(&columns, &column_block, &column,
+                                          &column_origin, &grid_columns);
+        const int leading_dimension = local_rows + 7;
+        const int context = descriptor[1];
+        int info = 0;
+        descinit_(descriptor, &rows, &columns, &row_block, &column_block,
+                  &row_origin, &column_origin, &context, &leading_dimension,
+                  &info);
+        ASSERT_EQ(info, 0);
+        std::vector<double> local(leading_dimension *
+                                  std::max(1, local_columns));
+        gpr::EigenMatrix expected(rows, columns);
+        for (int j = 0; j < columns; ++j) {
+            for (int i = 0; i < rows; ++i) {
+                const auto pattern =
+                    patterns[(i + 3 * j) % std::size(patterns)];
+                expected(i, j) = std::bit_cast<double>(pattern);
+                if ((i / row_block + row_origin) % grid_rows != row ||
+                    (j / column_block + column_origin) % grid_columns != column)
+                    continue;
+                const int local_i =
+                    (i / row_block / grid_rows) * row_block + i % row_block;
+                const int local_j =
+                    (j / column_block / grid_columns) * column_block +
+                    j % column_block;
+                local[local_i + local_j * leading_dimension] = expected(i, j);
+            }
+        }
+        for (const int first_row: {0, 4}) {
+            for (const int first_column: {0, 6, 12}) {
+                for (const bool replicate: {false, true}) {
+                    SCOPED_TRACE(::testing::Message()
+                                 << layout << " " << first_row << " "
+                                 << first_column << " " << replicate);
+                    const int count = rows - first_row;
+                    const auto actual =
+                        state.gather_block(local.data(), descriptor, first_row,
+                                           first_column, count, 1, replicate);
+                    if (replicate || state.is_root()) {
+                        const gpr::EigenMatrix reference =
+                            expected.block(first_row, first_column, count, 1);
+                        ASSERT_EQ(actual.rows(), count);
+                        ASSERT_EQ(actual.cols(), 1);
+                        EXPECT_EQ(std::memcmp(actual.data(), reference.data(),
+                                              count * sizeof(double)),
+                                  0);
+                    } else {
+                        EXPECT_EQ(actual.size(), 0);
+                    }
+                }
+            }
         }
     }
 }

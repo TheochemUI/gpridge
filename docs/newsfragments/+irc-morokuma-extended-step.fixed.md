@@ -1,1 +1,0 @@
-MorokumaExtended now adapts the IRC step from the linear-model trust ratio (actual over predicted energy reduction). The previous `pred_descent < 0` guard never fired because the predicted reduction is `|g| h`.

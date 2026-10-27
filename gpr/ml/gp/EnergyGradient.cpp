@@ -10,8 +10,10 @@
 
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../auxiliary/Distance.h"
+#include "../../linalg/ExactSum.h"
 #include "../../linalg/MpiContext.h"
 #include "../../linalg/ProbeExecutor.h"
+#include "../../numerics/PortableMath.h"
 #include "../GaussianProcessRegression.h"
 #include "../HyperparameterDomain.h"
 #include "Helpers.h"
@@ -23,9 +25,11 @@
 #include <Eigen/Core>
 #include <Eigen/Eigenvalues>
 #include <algorithm>
+#include <bit>
 #include <cfloat>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <limits>
 #include <memory>
@@ -49,6 +53,62 @@ using detail::reduce_laplace_factor_vectors_in_grid_order;
 // terms) from descriptor cancellation as the source of FP hypersensitivity.
 double g_max_cond_k = 0.0;
 double g_max_abs_alpha = 0.0;
+
+namespace {
+// Component fingerprints locate a rounding difference in a detailed fit log.
+std::uint64_t fitComponentFingerprint(const double* values, std::size_t count)
+{
+    std::uint64_t value = 14695981039346656037ULL;
+    for (std::size_t index = 0; index < count; ++index) {
+        value ^= std::bit_cast<std::uint64_t>(values[index]);
+        value *= 1099511628211ULL;
+    }
+    return value;
+}
+
+// The first detailed objective records the scalar kernel arguments. Hexadecimal
+// values preserve every bit needed to compare elementary-function libraries.
+void traceFitKernelArguments(const pairlocal::Geometry& geometry,
+                             const Eigen::VectorXd& theta)
+{
+    static thread_local bool recorded = false;
+    if (recorded || !geometry.valid) return;
+    const auto weights =
+        pairlocal::weightsFromLogParameters(theta, geometry.n_pt);
+    if (!weights.valid) return;
+    recorded = true;
+    std::fprintf(
+        stderr,
+        "[map-kernel-input] geometry=%016llx gradient=%016llx "
+        "theta=%016llx weights=%016llx magnitude=%a\n",
+        static_cast<unsigned long long>(
+            fitComponentFingerprint(geometry.q.data(), geometry.q.size())),
+        static_cast<unsigned long long>(fitComponentFingerprint(
+            geometry.grad.data(), geometry.grad.size())),
+        static_cast<unsigned long long>(
+            fitComponentFingerprint(theta.data(), theta.size())),
+        static_cast<unsigned long long>(fitComponentFingerprint(
+            weights.inverse_square.data(), weights.inverse_square.size())),
+        weights.magnitude);
+    Eigen::VectorXd distances = Eigen::VectorXd::Zero(geometry.n_pt);
+    for (Eigen::Index i = 0; i < geometry.n_conf; ++i)
+        for (Eigen::Index j = 0; j <= i; ++j) {
+            distances.setZero();
+            for (Eigen::Index f = 0;
+                 f < static_cast<Eigen::Index>(geometry.pairs.size()); ++f) {
+                const auto type =
+                    geometry.pairs[static_cast<std::size_t>(f)].type;
+                const double delta = geometry.q(i, f) - geometry.q(j, f);
+                distances(type) += weights.inverse_square(type) * delta * delta;
+            }
+            const double exponent = -distances.sum();
+            std::fprintf(stderr,
+                         "[map-kernel] i=%lld j=%lld exponent=%a value=%a\n",
+                         static_cast<long long>(i), static_cast<long long>(j),
+                         exponent, weights.magnitude * numerics::exp(exponent));
+        }
+}
+}  // namespace
 
 void GaussianProcessRegression::evaluateEnergyAndGradient(
     const Eigen::VectorXd& w, const EigenMatrix& x,
@@ -210,8 +270,9 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
 
     // log marginal likelihood: 0.5 n log(2 pi) + sum(log diag(L))
     //                          + 0.5 ||L^{-1} y||^2 - log p(theta).
-    const double e_data = 0.5 * static_cast<double>(n) * std::log(2.0 * M_PI) +
-                          log_det + 0.5 * b_local.squaredNorm();
+    const double e_data =
+        0.5 * static_cast<double>(n) * numerics::log(2.0 * M_PI) + log_det +
+        0.5 * b_local.squaredNorm();
     double e_prior = 0.0;
     if (const_cov_fun) e_prior -= const_cov_fun->calculateLogPrior();
     if (sexpat_cov_func) e_prior -= sexpat_cov_func->calculateLogPrior();
@@ -353,7 +414,7 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
         calculateMeanPrediction(y);
 
         zc = backend().log_det_cholesky(L);
-        edata = 0.5 * n * log(2 * M_PI) + zc +
+        edata = 0.5 * n * numerics::log(2 * M_PI) + zc +
                 0.5 * b.dot(b);  // Line 7, zc should be negative
 
         // Evaluate the prior contribution to the error from covariance
@@ -394,6 +455,18 @@ bool GaussianProcessRegression::ensureHssvdObjectiveTraceBasis() const
     if (!hssvdObjectiveStampMatches()) return false;
     if (hssvd_objective_trace_basis_.size() > 0) return true;
     const Eigen::Index n_obs = hssvd_objective_alpha_.size();
+#ifdef GPR_LINALG_SCALAPACK
+    if (n_obs > 0 && hssvd_objective_pending_descriptor_[2] == n_obs) {
+        EigenMatrix lower = backend().distributed().gather(
+            hssvd_objective_pending_owned_.data(),
+            hssvd_objective_pending_descriptor_.data(), static_cast<int>(n_obs),
+            static_cast<int>(n_obs));
+        hssvd_objective_pending_covariance_ =
+            lower.selfadjointView<Eigen::Lower>();
+        std::vector<double>().swap(hssvd_objective_pending_owned_);
+        hssvd_objective_pending_descriptor_.fill(0);
+    }
+#endif
     if (n_obs == 0 || hssvd_objective_pending_covariance_.rows() != n_obs ||
         hssvd_objective_pending_covariance_.cols() != n_obs ||
         !(hssvd_objective_pending_noise_ > 0.0)) {
@@ -427,7 +500,7 @@ bool GaussianProcessRegression::ensureHssvdObjectiveTraceBasis() const
         permuted ? gpr::unpermuteMatrixRows(
                        weighted, hssvd_objective_pending_permutation_)
                  : weighted;
-    hssvd_objective_pending_covariance_.resize(0, 0);
+    clearHssvdPendingCovariance();
     return true;
 }
 
@@ -447,7 +520,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     serial_factor_signature_.valid = false;
     setParameters(w);
     hssvd_objective_basis_valid_ = false;
-    hssvd_objective_pending_covariance_.resize(0, 0);
+    clearHssvdPendingCovariance();
     hssvd_objective_alpha_.resize(0);
     hssvd_objective_trace_basis_.resize(0, 0);
     hssvd_objective_trace_weighted_basis_.resize(0, 0);
@@ -493,9 +566,24 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     prepareTrainingPermutation(x_ind);
     const Eigen::VectorXd constant_update = permuteTrainingVector(
         detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind));
-    if (!evaluateTrainingCovarianceMatrixFromGeometry(
-            geom, x, x_ind, C, /*serial_per_rank=*/false,
-            /*include_constant=*/false)) {
+    bool distributed_covariance = false;
+    bool covariance_valid = true;
+#ifdef GPR_LINALG_SCALAPACK
+    std::vector<double> covariance_owned;
+    int covariance_descriptor[9];
+    if ((!use_hssvd_backend_ || use_hssvd_objective_contractions_) &&
+        !use_correction_) {
+        const auto status = assembleTrainingCovarianceDistributedFromGeometry(
+            geom, x, x_ind, covariance_owned, covariance_descriptor);
+        covariance_valid = status != DistributedCovarianceStatus::Invalid;
+        distributed_covariance =
+            status == DistributedCovarianceStatus::Assembled;
+    }
+#endif
+    if (!covariance_valid || (!distributed_covariance &&
+                              !evaluateTrainingCovarianceMatrixFromGeometry(
+                                  geom, x, x_ind, C, /*serial_per_rank=*/false,
+                                  /*include_constant=*/false))) {
         if (profile_energy_split) {
             const double covariance_seconds =
                 reduce_max_seconds(elapsed_seconds(covariance_start));
@@ -503,9 +591,13 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
         }
         return std::numeric_limits<double>::quiet_NaN();
     }
-    if (hasTrainingPermutation())
-        C = gpr::permuteSymmetricMatrix(C, training_permutation_);
-    if (jitter_sigma2 > 0.) C.diagonal().array() += jitter_sigma2;
+    if (distributed_covariance) {
+        C.resize(0, 0);
+    } else {
+        if (hasTrainingPermutation())
+            C = gpr::permuteSymmetricMatrix(C, training_permutation_);
+        if (jitter_sigma2 > 0.) C.diagonal().array() += jitter_sigma2;
+    }
     if (use_correction_) {
         const double K_sum = C.diagonal().sum() + constant_update.squaredNorm();
         const Eigen::Index n_ind = C.rows();
@@ -521,8 +613,25 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             ? reduce_max_seconds(elapsed_seconds(covariance_start))
             : 0.0;
 
+    const bool trace_dense_fit = report_level >= 3 && mpiContext().nprocs == 1;
+    std::uint64_t covariance_fingerprint = 0;
+    if (trace_dense_fit) {
+        traceFitKernelArguments(geom.pair_local,
+                                sexpat_cov_func->combineParameters());
+#ifdef GPR_LINALG_SCALAPACK
+        if (distributed_covariance)
+            covariance_fingerprint = fitComponentFingerprint(
+                covariance_owned.data(), covariance_owned.size());
+        else
+#endif
+            covariance_fingerprint =
+                fitComponentFingerprint(C.data(), C.size());
+    }
+
     if (use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
-        !use_correction_ && C.rows() == C.cols() && C.rows() == y.size()) {
+        !use_correction_ &&
+        (distributed_covariance ||
+         (C.rows() == C.cols() && C.rows() == y.size()))) {
         const double total_sigma2 =
             (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2;
         if (total_sigma2 > 0.0) {
@@ -536,10 +645,47 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             st_obj.invalidate_inv();
             training_cholesky_is_distributed_ = false;
 #endif
+            // Retain diagnostic input in the same distributed layout as
+            // the factor. Normal objective and gradient calls need no gather.
+#ifdef GPR_LINALG_SCALAPACK
+            std::vector<double> pending_owned;
+            if (distributed_covariance) pending_owned = covariance_owned;
+#endif
             const bool chol_ok =
+#ifdef GPR_LINALG_SCALAPACK
+                (distributed_covariance
+                     ? backend().cholesky_distributed(
+                           std::move(covariance_owned), covariance_descriptor,
+                           static_cast<int>(x.rows()), L)
+                     : backend().cholesky(C, L)) &&
+#else
                 backend().cholesky(C, L) &&
+#endif
                 backend().cholesky_rank_update(L, constant_update);
-            const double obj_cnorm = (report_level >= 3) ? C.norm() : 0.0;
+            double obj_cnorm = (report_level >= 3) ? C.norm() : 0.0;
+#ifdef GPR_LINALG_SCALAPACK
+            if (distributed_covariance && report_level >= 3) {
+                double norm_squared = 0.0;
+                const int order = static_cast<int>(x.rows());
+                for (int col = 0; col < st_obj.local_cols(order); ++col) {
+                    const int j = st_obj.global_index_for_local(
+                        col, st_obj.block_size(), st_obj.mycol(),
+                        st_obj.npcol());
+                    for (int row = 0; row < st_obj.local_rows(order); ++row) {
+                        const int i = st_obj.global_index_for_local(
+                            row, st_obj.block_size(), st_obj.myrow(),
+                            st_obj.nprow());
+                        if (i < j) continue;
+                        const double value =
+                            pending_owned[row + static_cast<std::size_t>(col) *
+                                                    covariance_descriptor[8]];
+                        norm_squared += (i == j ? 1.0 : 2.0) * value * value;
+                    }
+                }
+                backend().ordered_sum_bcast(&norm_squared, 1);
+                obj_cnorm = std::sqrt(norm_squared);
+            }
+#endif
             if (chol_ok) {
                 const bool permuted_factor_layout =
                     hasTrainingPermutation() &&
@@ -562,9 +708,38 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                 const double logdet = 2.0 * backend().log_det_cholesky(L);
                 if (alpha.size() == y.size() && std::isfinite(logdet) &&
                     alpha.allFinite()) {
-                    C.noalias() +=
-                        constant_update * constant_update.transpose();
-                    hssvd_objective_pending_covariance_ = std::move(C);
+#ifdef GPR_LINALG_SCALAPACK
+                    if (distributed_covariance) {
+                        const int order = static_cast<int>(x.rows());
+                        for (int col = 0; col < st_obj.local_cols(order);
+                             ++col) {
+                            const int j = st_obj.global_index_for_local(
+                                col, st_obj.block_size(), st_obj.mycol(),
+                                st_obj.npcol());
+                            for (int row = 0; row < st_obj.local_rows(order);
+                                 ++row) {
+                                const int i = st_obj.global_index_for_local(
+                                    row, st_obj.block_size(), st_obj.myrow(),
+                                    st_obj.nprow());
+                                if (i >= j)
+                                    pending_owned
+                                        [row + static_cast<std::size_t>(col) *
+                                                   covariance_descriptor[8]] +=
+                                        constant_update(i) * constant_update(j);
+                            }
+                        }
+                        hssvd_objective_pending_owned_ =
+                            std::move(pending_owned);
+                        std::copy_n(
+                            covariance_descriptor, 9,
+                            hssvd_objective_pending_descriptor_.begin());
+                    } else
+#endif
+                    {
+                        C.noalias() +=
+                            constant_update * constant_update.transpose();
+                        hssvd_objective_pending_covariance_ = std::move(C);
+                    }
                     hssvd_objective_pending_permutation_ =
                         permuted_factor_layout ? training_permutation_
                                                : StructuredPermutation{};
@@ -614,9 +789,9 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                                     logdet, quad);
                         }
                     }
-                    const double edata =
-                        0.5 * static_cast<double>(n) * std::log(2.0 * M_PI) +
-                        0.5 * logdet + 0.5 * quad;
+                    const double edata = 0.5 * static_cast<double>(n) *
+                                             numerics::log(2.0 * M_PI) +
+                                         0.5 * logdet + 0.5 * quad;
                     double eprior = 0.0;
                     if (const_cov_fun) {
                         eprior -= const_cov_fun->calculateLogPrior();
@@ -635,6 +810,10 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                     return edata + eprior;
                 }
             }
+#ifdef GPR_LINALG_SCALAPACK
+            if (distributed_covariance)
+                covariance_owned = std::move(pending_owned);
+#endif
         }
     }
 
@@ -646,9 +825,17 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     training_cholesky_is_distributed_ = false;
 #endif
     is_decomposed_succesfully =
+#ifdef GPR_LINALG_SCALAPACK
+        (distributed_covariance
+             ? backend().cholesky_distributed(std::move(covariance_owned),
+                                              covariance_descriptor,
+                                              static_cast<int>(x.rows()), L)
+             : backend().cholesky(C, L)) &&
+#else
         backend().cholesky(C, L) &&
+#endif
         backend().cholesky_rank_update(L, constant_update);
-    if (is_decomposed_succesfully)
+    if (is_decomposed_succesfully && !distributed_covariance)
         C.noalias() += constant_update * constant_update.transpose();
 #ifdef GPR_LINALG_SCALAPACK
     if (is_decomposed_succesfully) {
@@ -678,11 +865,37 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
 
     const Index_t n = static_cast<Index_t>(x.rows());
     const double zc = backend().log_det_cholesky(L);
-    double edata = 0.5 * n * std::log(2.0 * M_PI) + zc + 0.5 * b.dot(b);
+    double edata = 0.5 * n * numerics::log(2.0 * M_PI) + zc + 0.5 * b.dot(b);
     double eprior = 0.0;
     if (const_cov_fun) eprior -= const_cov_fun->calculateLogPrior();
     if (sexpat_cov_func) eprior -= sexpat_cov_func->calculateLogPrior();
     if (lik_gaussian) eprior -= lik_gaussian->evaluateLogPrior();
+    if (trace_dense_fit) {
+        std::uint64_t factor_fingerprint = 0;
+#ifdef GPR_LINALG_SCALAPACK
+        if (training_cholesky_is_distributed_ && st.has_cached_L())
+            factor_fingerprint = fitComponentFingerprint(
+                st.cached_L(), static_cast<std::size_t>(st.cached_L_desc()[8]) *
+                                   st.local_cols(st.cached_n()));
+        else
+#endif
+            factor_fingerprint = fitComponentFingerprint(L.data(), L.size());
+        std::fprintf(
+            stderr,
+            "[map-objective] n=%lld covariance=%016llx constant=%016llx "
+            "factor=%016llx data=%016llx solution=%016llx "
+            "logdet_half=%.17g quadratic=%.17g prior=%.17g\n",
+            static_cast<long long>(n),
+            static_cast<unsigned long long>(covariance_fingerprint),
+            static_cast<unsigned long long>(fitComponentFingerprint(
+                constant_update.data(), constant_update.size())),
+            static_cast<unsigned long long>(factor_fingerprint),
+            static_cast<unsigned long long>(
+                fitComponentFingerprint(y.data(), y.size())),
+            static_cast<unsigned long long>(
+                fitComponentFingerprint(b.data(), b.size())),
+            zc, b.dot(b), eprior);
+    }
     is_training_cov_matrix_evaluated = true;
     if (profile_energy_split) {
         const double posterior_seconds =
@@ -771,7 +984,7 @@ void GaussianProcessRegression::
 
     setParameters(w);
     hssvd_objective_basis_valid_ = false;
-    hssvd_objective_pending_covariance_.resize(0, 0);
+    clearHssvdPendingCovariance();
     hssvd_objective_alpha_.resize(0);
     hssvd_objective_trace_basis_.resize(0, 0);
     hssvd_objective_trace_weighted_basis_.resize(0, 0);
@@ -989,6 +1202,29 @@ void GaussianProcessRegression::
                                          1) += -gprior_lik(0, 0);
         }
     }
+    if (std::getenv("GPR_LOO_TRACE")) {
+        static int loo_trace_count = 0;
+        std::fprintf(stderr,
+                     "[loo-trace] eval=%d n=%lld theta=", loo_trace_count++,
+                     static_cast<long long>(n));
+        for (Eigen::Index j = 0; j < w.size(); ++j)
+            std::fprintf(stderr, " %.17g", w(j));
+        std::fprintf(stderr,
+                     "\n[loo-trace]   covnorm=%.17g covtrace=%.17g "
+                     "covsum=%.17g sigma2=%.17g rank=%d\n",
+                     noisy_cov.norm(), noisy_cov.trace(), noisy_cov.sum(),
+                     total_sigma2, loo_basis.rank());
+        std::fprintf(stderr, "[loo-trace]   S=");
+        for (Eigen::Index j = 0; j < loo_basis.singularValues().size(); ++j)
+            std::fprintf(stderr, " %.17g", loo_basis.singularValues()(j));
+        std::fprintf(stderr,
+                     "\n[loo-trace]   loo_data=%.17g eprior=%.17g "
+                     "energy=%.17g grad=",
+                     loo_data, eprior, energy_and_gradient.energy);
+        for (Eigen::Index j = 0; j < energy_and_gradient.gradient.size(); ++j)
+            std::fprintf(stderr, " %.17g", energy_and_gradient.gradient(j));
+        std::fprintf(stderr, "\n");
+    }
 }
 
 namespace {
@@ -1195,14 +1431,14 @@ double GaussianProcessRegression::evaluateLocalLooGeometryTerm(
     Sigma_i.diagonal().array() += total_sigma2;
 
     double nlp = 0.0;
-    const double log_two_pi = std::log(2.0 * std::acos(-1.0));
+    const double log_two_pi = numerics::log(2.0 * std::acos(-1.0));
     for (Eigen::Index r = 0; r < y_i.size(); ++r) {
         const double v = Sigma_i(r, r);
         if (!(v > 0.0) || !std::isfinite(v)) {
             return std::numeric_limits<double>::quiet_NaN();
         }
         const double resid = y_i(r) - mu_i(r);
-        nlp += 0.5 * (log_two_pi + std::log(v) + resid * resid / v);
+        nlp += 0.5 * (log_two_pi + numerics::log(v) + resid * resid / v);
     }
     return nlp;
 }
@@ -1272,20 +1508,19 @@ double GaussianProcessRegression::evaluateLocalNeighborhoodLooEnergy(
     }
 #endif
 
-    // Rank r owns geometries with i % nprocs == r. The ordered reduction
-    // fixes the order of these partial sums for one process partition.
-    // Changing the rank count changes the locally rounded partial sums;
-    // the reduction cannot guarantee identical results across rank counts.
-    double local_sum = 0.0;
+    // Rank r owns geometries with i % nprocs == r. Each term is a
+    // deterministic double, so an exact accumulator merged by integer
+    // addition gives the same objective for every rank count.
+    linalg::ExactSum objective;
     for (Eigen::Index i = 0; i < n_geom; ++i) {
         if (static_cast<int>(i % nprocs) != rank) continue;
-        local_sum += evaluateLocalLooGeometryTerm(
-            x, x_ind, y, geom_dist, i, n_geom, n_blocks, total_sigma2);
+        objective.add(evaluateLocalLooGeometryTerm(
+            x, x_ind, y, geom_dist, i, n_geom, n_blocks, total_sigma2));
     }
 
 #ifdef GPR_LINALG_SCALAPACK
     if (nprocs > 1) {
-        backend().ordered_sum_bcast(&local_sum, 1);
+        backend().exact_sum_bcast(&objective, 1);
     }
 #endif
 
@@ -1293,7 +1528,7 @@ double GaussianProcessRegression::evaluateLocalNeighborhoodLooEnergy(
     if (const_cov_fun) eprior -= const_cov_fun->calculateLogPrior();
     if (sexpat_cov_func) eprior -= sexpat_cov_func->calculateLogPrior();
     if (lik_gaussian) eprior -= lik_gaussian->evaluateLogPrior();
-    return local_sum + eprior;
+    return objective.value() + eprior;
 }
 
 void GaussianProcessRegression::
@@ -1458,6 +1693,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
             ? reduce_max_seconds(elapsed_seconds(alpha_start))
             : 0.0;
 
+    double inverse_seconds = 0.0;
 #ifdef GPR_LINALG_SCALAPACK
     auto& st = backend().distributed();
     if (!use_hssvd_gradient) {
@@ -1466,9 +1702,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
             "ScaLAPACK gradient path requires the active distributed "
             "Cholesky factor");
     }
-    const double inverse_seconds = 0.0;
 #else
-    double inverse_seconds = 0.0;
     if (!use_hssvd_gradient) {
         const auto inverse_start =
             profile_gradient_split ? std::chrono::steady_clock::now()
@@ -1518,23 +1752,31 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     }
 
     const auto const_start = std::chrono::steady_clock::now();
+    const double inverse_before_const = PhaseTimers::gradient_inverse_seconds;
     calculateGradientWithCovFunc(
         x, x_ind, uDdim, alpha, invC, *const_cov_fun, gdata, gprior,
         /*serial_per_rank=*/use_hssvd_gradient, training_geom);
+    const double const_inverse_seconds =
+        PhaseTimers::gradient_inverse_seconds - inverse_before_const;
     const double const_seconds =
         profile_gradient_split
-            ? reduce_max_seconds(elapsed_seconds(const_start))
+            ? reduce_max_seconds(std::max(
+                  0.0, elapsed_seconds(const_start) - const_inverse_seconds))
             : 0.0;
 
     const auto sexpat_start = std::chrono::steady_clock::now();
+    const double inverse_before_sexpat = PhaseTimers::gradient_inverse_seconds;
     calculateGradientWithCovFunc(
         x, x_ind, uDdim, alpha, invC, *sexpat_cov_func, gdata, gprior,
         /*serial_per_rank=*/use_hssvd_gradient, training_geom);
     hutch_trace_W_ = nullptr;
     hutch_trace_Z_ = nullptr;
+    const double sexpat_inverse_seconds =
+        PhaseTimers::gradient_inverse_seconds - inverse_before_sexpat;
     const double sexpat_seconds =
         profile_gradient_split
-            ? reduce_max_seconds(elapsed_seconds(sexpat_start))
+            ? reduce_max_seconds(std::max(
+                  0.0, elapsed_seconds(sexpat_start) - sexpat_inverse_seconds))
             : 0.0;
 
     // Gradient with respect to Gaussian likelihood function parameters
@@ -1571,7 +1813,35 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
             Eigen::Map<const Eigen::VectorXd>(gprior.data(), gprior.size());
     }
 
+    if (report_level >= 3 && mpiContext().nprocs == 1) {
+        const double* inverse_data = invC.data();
+        std::size_t inverse_size = static_cast<std::size_t>(invC.size());
+#ifdef GPR_LINALG_SCALAPACK
+        if (st.has_cached_inv()) {
+            inverse_data = st.cached_inv();
+            inverse_size = static_cast<std::size_t>(st.cached_inv_desc()[8]) *
+                           st.local_cols(st.cached_inv_n());
+        }
+#endif
+        std::fprintf(
+            stderr,
+            "[map-gradient] alpha=%016llx inverse=%016llx data=%016llx "
+            "prior=%016llx result=%016llx\n",
+            static_cast<unsigned long long>(
+                fitComponentFingerprint(alpha.data(), alpha.size())),
+            static_cast<unsigned long long>(
+                fitComponentFingerprint(inverse_data, inverse_size)),
+            static_cast<unsigned long long>(
+                fitComponentFingerprint(gdata.data(), gdata.size())),
+            static_cast<unsigned long long>(
+                fitComponentFingerprint(gprior.data(), gprior.size())),
+            static_cast<unsigned long long>(
+                fitComponentFingerprint(gradient.data(), gradient.size())));
+    }
+
     if (profile_gradient_split) {
+        inverse_seconds +=
+            reduce_max_seconds(const_inverse_seconds + sexpat_inverse_seconds);
         recordGradientProfileSplit(alpha_seconds, inverse_seconds,
                                    const_seconds, sexpat_seconds);
     }

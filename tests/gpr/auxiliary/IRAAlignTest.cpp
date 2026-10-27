@@ -471,3 +471,31 @@ TEST(LebedevLaikov, RotatedIdenticalGeometryUnchangedWhenAlignOff)
     EXPECT_TRUE(out.rotation.isIdentity(0.0));
     EXPECT_EQ(out.translation.norm(), 0.0);
 }
+
+TEST(IRAAlignTest, PeriodicEndpointsUnwrapWithoutARotation)
+{
+    const std::vector<int> types{29, 29};
+    Eigen::VectorXd reactant(6), product(6);
+    reactant << 0.0, 0.0, 0.0, 1.2, 0.0, 0.0;
+    product << 0.0, 4.0, 0.0, -1.2, 0.0, 0.0;
+    std::array<double, 9> cell{};
+    cell[0] = 4.0;
+    cell[4] = 4.0;
+    cell[8] = 4.0;
+
+    const auto aligned = aux::alignProductPeriodicMinImage(reactant, product,
+                                                           types, types, cell);
+    ASSERT_TRUE(aligned.applied);
+    EXPECT_FALSE(aligned.identity);
+    ASSERT_EQ(aligned.aligned.size(), 6);
+    EXPECT_NEAR(aligned.aligned(0), 0.0, 1.0e-12);
+    EXPECT_NEAR(aligned.aligned(1), 0.0, 1.0e-12);
+    EXPECT_NEAR(aligned.aligned(3), 2.8, 1.0e-12);
+    EXPECT_NEAR(aligned.rotation[0], 1.0, 0.0);
+    EXPECT_NEAR(aligned.translation[1], 0.0, 0.0);
+
+    const Eigen::VectorXd unwrapped =
+        aux::unwrapEndpointsMinimumImage(reactant, product, cell);
+    EXPECT_NEAR(unwrapped(1), 0.0, 1.0e-12);
+    EXPECT_NEAR(unwrapped(3), 2.8, 1.0e-12);
+}

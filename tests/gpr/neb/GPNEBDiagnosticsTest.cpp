@@ -228,4 +228,40 @@ TEST(GPNEBDiagnosticsTest, ForwardBarrierUsesReactantEndpoint)
     EXPECT_DOUBLE_EQ(gpr::neb::detail::forwardBarrierEnergy(path, 1), 3.0);
 }
 
+TEST(GPNEBDiagnosticsTest, MeasuredForceSummaryExcludesPredictionsAndEndpoints)
+{
+    const Eigen::Vector2d reactant(0.0, 0.0);
+    const Eigen::Vector2d product(4.0, 0.0);
+    gpr::neb::NEBPath path(reactant, product, 3);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).gradient = Eigen::Vector2d(0.0, 1000.0);
+        path.image(i).evaluated = true;
+    }
+    path.image(1).gradient = Eigen::Vector2d(0.0, 0.2);
+    path.image(2).gradient = Eigen::Vector2d(0.0, 9.0);
+    path.image(2).evaluated = false;
+    path.image(3).gradient = Eigen::Vector2d(0.0, 0.3);
+    path.computeNEBForces();
+    const auto summary = gpr::neb::detail::summarizeOieBandForces(path);
+    EXPECT_DOUBLE_EQ(summary.max_neb_force, 9.0);
+    EXPECT_DOUBLE_EQ(summary.max_measured_neb_force, 0.3);
+    EXPECT_EQ(summary.measured_images, 2);
+    EXPECT_EQ(summary.interior_images, 3);
+
+    path.image(1).evaluated = false;
+    path.image(3).evaluated = false;
+    const auto predictions = gpr::neb::detail::summarizeOieBandForces(path);
+    EXPECT_EQ(predictions.measured_images, 0);
+    EXPECT_TRUE(std::isnan(predictions.max_measured_neb_force));
+    EXPECT_DOUBLE_EQ(predictions.max_neb_force, 9.0);
+
+    path.image(2).evaluated = true;
+    path.image(2).gradient.setZero();
+    path.computeNEBForces();
+    const auto stationary = gpr::neb::detail::summarizeOieBandForces(path);
+    EXPECT_EQ(stationary.measured_images, 1);
+    EXPECT_DOUBLE_EQ(stationary.max_measured_neb_force, 0.0);
+}
+
 }  // namespace

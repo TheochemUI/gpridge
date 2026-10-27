@@ -35,15 +35,18 @@ Example::
         hyperparameters='inla',
     )
 
-    # NEB: builds + fits gp
+    # NEB: builds + fits gp. Omitting model_profile leaves the library
+    # profile. This example keeps the layered chain above, so it names extended.
     images = [read('reactant.con')] + [read('reactant.con').copy()
                                         for _ in range(8)] + [read('product.con')]
-    neb = GPNEB(images, oracle=petmad, gp=gp, climb=True)
+    neb = GPNEB(images, oracle=petmad, gp=gp, climb=True,
+                model_profile='extended')
     neb.interpolate('idpp')
     neb.run(fmax=0.05, steps=500)
 
     # Dimer: SAME gp, warm-started
-    dimer = GPDimer(neb.images[neb.max_energy_image], oracle=petmad, gp=gp)
+    dimer = GPDimer(neb.images[neb.max_energy_image], oracle=petmad, gp=gp,
+                    model_profile='extended')
     dimer.run(fmax=0.01)
 
 The low-level nanobind objects (``GaussianProcessRegression``,
@@ -79,6 +82,7 @@ try:
         HyperparameterOptimizationMode,
         GPModelProfile,
         Image,
+        LinalgMode,
         NEBMode,
         NEBPath,
         OCINEBConfig,
@@ -95,12 +99,21 @@ try:
         PriorUnif,
         UncertaintyMode,
         _validate_parameters,
+        abi_report,
+        backend_name,
+        check_abi,
+        check_model_package,
         initialize_atoms_config,
+        linalg_mode,
         neb_idpp_collective_path,
         neb_idpp_path,
         neb_linear_path,
         neb_sidpp_geodesic_path,
         neb_sidpp_path,
+        set_linalg_mode,
+        set_linalg_threads,
+        set_training_product,
+        training_product_configured,
     )
     from gpr_optim._api import (
         default_parameters,
@@ -174,6 +187,7 @@ __all__ = [
     "HyperparameterOptimizationMode",
     "GPModelProfile",
     "Image",
+    "LinalgMode",
     "production_baker_gpneb_config",
     "production_baker_high_level_kwargs",
     "production_baker_nimages",
@@ -198,6 +212,17 @@ __all__ = [
     "neb_idpp_collective_path",
     "neb_sidpp_path",
     "neb_sidpp_geodesic_path",
+    # Runtime configuration (gprn --linalg-mode, --linalg-threads,
+    # --training-product-library) and build introspection
+    "set_linalg_mode",
+    "linalg_mode",
+    "set_linalg_threads",
+    "set_training_product",
+    "training_product_configured",
+    "check_model_package",
+    "backend_name",
+    "abi_report",
+    "check_abi",
     # Functional helpers + ASE overlay
     "ase_potential",
     "atoms_config_from_ase",

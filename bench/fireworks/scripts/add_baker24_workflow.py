@@ -40,9 +40,7 @@ def main() -> int:
     ap.add_argument("--metatomic-deterministic", type=parse_bool, default=True)
     ap.add_argument("--acquisition", choices=BAKER_ACQUISITIONS, default="tpe")
     ap.add_argument("--rho-trust", type=parse_bool, default=True)
-    ap.add_argument(
-        "--oie-fixed-point-measured-step", type=parse_bool, default=True
-    )
+    ap.add_argument("--oie-fixed-point-measured-step", type=parse_bool, default=True)
     ap.add_argument("--oie-fixed-point-reparam", type=parse_bool, default=False)
     ap.add_argument("--oie-hook-reparam", type=parse_bool, default=False)
     ap.add_argument("--mmf-perturb", type=float, default=0.05)

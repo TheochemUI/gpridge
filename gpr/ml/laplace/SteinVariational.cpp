@@ -84,7 +84,8 @@ void SteinVariational::initFromCCD(const Eigen::VectorXd& theta_star,
         const Eigen::ColPivHouseholderQR<Eigen::MatrixXd> factor(L);
         if (factor.rank() != q) {
             throw std::invalid_argument(
-                "SteinVariational::initFromCCD: dependent parameter directions");
+                "SteinVariational::initFromCCD: dependent parameter "
+                "directions");
         }
         parameter_basis_ =
             factor.householderQ() * Eigen::MatrixXd::Identity(p, q);

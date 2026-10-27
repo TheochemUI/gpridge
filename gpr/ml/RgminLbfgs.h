@@ -9,7 +9,7 @@
 
 #if defined(__has_include)
 #if !__has_include(<rgmin.h>)
-#error "USE_RGMIN requires dest rgmin include/rgmin.h"
+#error "USE_RGMIN requires rgmin include/rgmin.h"
 #endif
 #endif
 #include <rgmin.h>
@@ -19,9 +19,11 @@
 #include <limits>
 #include <vector>
 
+#include "RgminAbi.h"
+
 namespace funcmin {
 
-/// L-BFGS waist through dest rgmin. The loop lives in Rust.
+/// L-BFGS waist through rgmin. The loop lives in Rust.
 class RgminLbfgs {
 public:
     bool failedOptim = false;

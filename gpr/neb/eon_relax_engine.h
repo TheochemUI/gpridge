@@ -72,56 +72,58 @@ typedef struct EonRelaxEngine EonRelaxEngine;
 
 /** Version head carried by every wire struct (dlpack DLPackVersion). */
 typedef struct {
-  uint32_t major;
-  uint32_t minor;
+    uint32_t major;
+    uint32_t minor;
 } eon_relax_version_t;
 
-#define EON_RELAX_VERSION_INIT                                                 \
-  { EON_RELAX_ABI_MAJOR, EON_RELAX_ABI_MINOR }
+#define EON_RELAX_VERSION_INIT                   \
+    {                                            \
+        EON_RELAX_ABI_MAJOR, EON_RELAX_ABI_MINOR \
+    }
 
 typedef enum {
-  EON_RELAX_KIND_INVALID = 0,
-  EON_RELAX_KIND_NEB = 1,
-  EON_RELAX_KIND_SADDLE = 2
+    EON_RELAX_KIND_INVALID = 0,
+    EON_RELAX_KIND_NEB = 1,
+    EON_RELAX_KIND_SADDLE = 2
 } eon_relax_kind_t;
 
-#define EON_RELAX_KIND_IS_KNOWN(k)                                             \
-  ((k) == EON_RELAX_KIND_NEB || (k) == EON_RELAX_KIND_SADDLE)
+#define EON_RELAX_KIND_IS_KNOWN(k) \
+    ((k) == EON_RELAX_KIND_NEB || (k) == EON_RELAX_KIND_SADDLE)
 
 /** Call rc: 0 success (read outcome), positive recoverable, negative a
  *  named fail. SURFACE_FATAL makes the instance unusable. Every other
  *  named fail leaves the handle reusable. */
 typedef enum {
-  EON_RELAX_OK = 0,
-  EON_RELAX_NULL_ENGINE = -1,
-  EON_RELAX_NULL_BAND = -2,
-  EON_RELAX_NULL_SURFACE = -3,
-  EON_RELAX_NULL_OUTCOME = -4,
-  EON_RELAX_NULL_POSITIONS = -5,
-  EON_RELAX_NULL_ATOMIC_NRS = -6,
-  EON_RELAX_NULL_BOXES = -7,
-  EON_RELAX_NULL_MODE = -8,
-  EON_RELAX_BAND_TOO_SHORT = -9,
-  EON_RELAX_NATOMS = -10,
-  EON_RELAX_UNKNOWN_KIND = -11,
-  EON_RELAX_UNKNOWN_STATUS = -12,
-  EON_RELAX_CAPNP_ROOT = -13,
-  EON_RELAX_SURFACE_FATAL = -15,
-  EON_RELAX_SADDLE_NIMAGES = -17,
-  EON_RELAX_BAND_SIZE = -18,
-  EON_RELAX_ALLOC = -19,
-  EON_RELAX_UNAVAILABLE = -21,
-  EON_RELAX_INVALID_PARAMETER = -22,
-  EON_RELAX_ABI_MISMATCH = -23
+    EON_RELAX_OK = 0,
+    EON_RELAX_NULL_ENGINE = -1,
+    EON_RELAX_NULL_BAND = -2,
+    EON_RELAX_NULL_SURFACE = -3,
+    EON_RELAX_NULL_OUTCOME = -4,
+    EON_RELAX_NULL_POSITIONS = -5,
+    EON_RELAX_NULL_ATOMIC_NRS = -6,
+    EON_RELAX_NULL_BOXES = -7,
+    EON_RELAX_NULL_MODE = -8,
+    EON_RELAX_BAND_TOO_SHORT = -9,
+    EON_RELAX_NATOMS = -10,
+    EON_RELAX_UNKNOWN_KIND = -11,
+    EON_RELAX_UNKNOWN_STATUS = -12,
+    EON_RELAX_CAPNP_ROOT = -13,
+    EON_RELAX_SURFACE_FATAL = -15,
+    EON_RELAX_SADDLE_NIMAGES = -17,
+    EON_RELAX_BAND_SIZE = -18,
+    EON_RELAX_ALLOC = -19,
+    EON_RELAX_UNAVAILABLE = -21,
+    EON_RELAX_INVALID_PARAMETER = -22,
+    EON_RELAX_ABI_MISMATCH = -23
 } eon_relax_rc_t;
 
 /** NudgedElasticBand::NEBStatus integers. Written to outcome.status for NEB. */
 typedef enum {
-  EON_RELAX_NEB_GOOD = 0,
-  EON_RELAX_NEB_INIT = 1,
-  EON_RELAX_NEB_BAD_MAX_ITERATIONS = 2,
-  EON_RELAX_NEB_RUNNING = 3,
-  EON_RELAX_NEB_MAX_UNCERTAINTY = 4
+    EON_RELAX_NEB_GOOD = 0,
+    EON_RELAX_NEB_INIT = 1,
+    EON_RELAX_NEB_BAD_MAX_ITERATIONS = 2,
+    EON_RELAX_NEB_RUNNING = 3,
+    EON_RELAX_NEB_MAX_UNCERTAINTY = 4
 } eon_relax_neb_status_t;
 
 #define EON_RELAX_IMAGE_NONE INT64_C(-1)
@@ -135,7 +137,7 @@ typedef enum {
  * order (eOn Matrix3d is RowMajor). is_fixed may be NULL (all free) or
  * n_atoms (1 = fixed atom). mode may be NULL; required for
  * kind=saddle (3*n_atoms). image_ids may be NULL; dest run/step
- * emits dest path[] slots on the surface request (pointer identity)
+ * emits eOn path[] slots on the surface request (pointer identity)
  * and does not read this field. masses may be NULL (each atom mass
  * 1.0) or n_atoms (amu); readers honor masses only when
  * version.minor >= 1. For kind=NEB, n_images must equal
@@ -143,30 +145,30 @@ typedef enum {
  * matches Matter AtomMatrix (row-major xyz per atom).
  */
 typedef struct {
-  eon_relax_version_t version;
-  uint64_t flags;
-  int64_t n_images;
-  int64_t n_atoms;
-  double *positions;
-  const int32_t *atomic_nrs;
-  const double *boxes;
-  const int32_t *is_fixed;
-  const double *mode;
-  const int64_t *image_ids;
-  const double *masses;
+    eon_relax_version_t version;
+    uint64_t flags;
+    int64_t n_images;
+    int64_t n_atoms;
+    double *positions;
+    const int32_t *atomic_nrs;
+    const double *boxes;
+    const int32_t *is_fixed;
+    const double *mode;
+    const int64_t *image_ids;
+    const double *masses;
 } eon_relax_band_t;
 
 /** Engine-written result. The engine stamps version and flags. */
 typedef struct {
-  eon_relax_version_t version;
-  uint64_t flags;
-  int32_t kind;
-  int32_t status;
-  int64_t iterations;
-  int64_t climbing_image;
-  double max_force;
-  uint64_t version_hash;
-  uint64_t surface_epoch;
+    eon_relax_version_t version;
+    uint64_t flags;
+    int32_t kind;
+    int32_t status;
+    int64_t iterations;
+    int64_t climbing_image;
+    double max_force;
+    uint64_t version_hash;
+    uint64_t surface_epoch;
 } eon_relax_outcome_t;
 
 /**
@@ -179,18 +181,18 @@ typedef struct {
  * written value keys Matter caches on the new surface generation.
  */
 typedef struct {
-  eon_relax_version_t version;
-  uint64_t flags;
-  int64_t n_images;
-  int64_t n_atoms;
-  const double *positions;
-  const int32_t *atomic_nrs;
-  const double *boxes;
-  const int64_t *image_ids;
-  double *energies;
-  double *forces;
-  double *variances;
-  uint64_t *epoch_out;
+    eon_relax_version_t version;
+    uint64_t flags;
+    int64_t n_images;
+    int64_t n_atoms;
+    const double *positions;
+    const int32_t *atomic_nrs;
+    const double *boxes;
+    const int64_t *image_ids;
+    double *energies;
+    double *forces;
+    double *variances;
+    uint64_t *epoch_out;
 } eon_relax_surface_request_t;
 
 /** Return 0 on success, positive recoverable, negative fatal. */
@@ -203,7 +205,8 @@ EON_RELAX_API int eon_relax_available(void);
 EON_RELAX_API int eon_relax_abi_stamp(eon_relax_version_t *out);
 /** Immortal dest identity string. Never NULL. */
 EON_RELAX_API const char *eon_relax_version_hash_str(void);
-/** FNV-1a64 of eon_relax_version_hash_str(). Copied to outcome.version_hash. */
+/** FNV-1a 64-bit hash of eon_relax_version_hash_str(). Copied to
+ * outcome.version_hash. */
 EON_RELAX_API uint64_t eon_relax_version_hash(void);
 
 /**
@@ -229,7 +232,7 @@ EON_RELAX_API int eon_relax_last_error(const EonRelaxEngine *eng);
  * the caller frame. Endpoint minimization stays with the host
  * (NudgedElasticBand::compute does not minimize endpoints).
  * surface may not be NULL. Kind is bound at create (NULL config =>
- * NEB). Returns eon_relax_rc_t; on 0, out->status is the dest NEB
+ * NEB). Returns eon_relax_rc_t; on 0, out->status is the eOn NEB
  * or saddle table.
  */
 EON_RELAX_API int eon_relax_run(EonRelaxEngine *eng, eon_relax_band_t *band,

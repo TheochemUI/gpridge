@@ -6,9 +6,12 @@
 
 #include <vesin.h>
 
+#include <algorithm>
 #include <cmath>
+#include <linkcell.hpp>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 
 namespace gpr::geometry {
 
@@ -24,6 +27,25 @@ std::vector<CutoffPair> cutoffNeighbors(const double* positions,
     if (count == 0) return {};
     if (!positions)
         throw std::invalid_argument("neighbor positions are required");
+
+    if (std::all_of(periodic.begin(), periodic.end(),
+                    [](bool p) { return p; })) {
+        const auto box = linkcell::Cell::from_vectors(
+            {cell[0], cell[1], cell[2]}, {cell[3], cell[4], cell[5]},
+            {cell[6], cell[7], cell[8]});
+        const auto neighbors = linkcell::pairs_within(
+            positions, count, box, cutoff, nullptr, 0.0, true);
+        std::vector<CutoffPair> pairs;
+        pairs.reserve(neighbors.size());
+        for (const auto& pair: neighbors)
+            pairs.push_back({static_cast<std::size_t>(pair.i),
+                             static_cast<std::size_t>(pair.j), pair.shift});
+        std::sort(pairs.begin(), pairs.end(), [](const auto& a, const auto& b) {
+            return std::tie(a.first, a.second, a.shift) <
+                   std::tie(b.first, b.second, b.shift);
+        });
+        return pairs;
+    }
 
     struct NeighborStorage {
         VesinNeighborList list;

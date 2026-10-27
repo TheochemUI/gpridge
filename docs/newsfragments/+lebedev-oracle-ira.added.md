@@ -1,1 +1,0 @@
-Opt-in Lebedev-Laikov SO(3) averaging (`--metatomic-lebedev`, 6, 14, or 26 nodes, default 0) and opt-in rigid IRA alignment immediately before each oracle energy evaluation (`--oracle-ira-align`, default false). Both stay off, so the metatomic rotation-count path and current searches are unchanged.

@@ -30,9 +30,15 @@ namespace gpr {
 /// Value and both derivatives with respect to one squared distance.
 template <typename Radial>
 concept DifferentiableRadial = requires(const Radial& radial, double squared) {
-    { radial(squared) } -> std::convertible_to<double>;
-    { radial.derivative(squared) } -> std::convertible_to<double>;
-    { radial.secondDerivative(squared) } -> std::convertible_to<double>;
+    {
+        radial(squared)
+    } -> std::convertible_to<double>;
+    {
+        radial.derivative(squared)
+    } -> std::convertible_to<double>;
+    {
+        radial.secondDerivative(squared)
+    } -> std::convertible_to<double>;
 };
 
 /// Joint [E; G] covariance of one stationary radial pulled back by a chart.

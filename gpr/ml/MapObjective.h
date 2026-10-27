@@ -158,7 +158,7 @@ inline double mapLengthscaleRho0(const MapObjectiveConfig& cfg,
 }
 
 /// Standard-normal consistency constant for the median absolute deviation:
-/// sigma_hat = kMadConsistencyConstant * median(|v - median(v)|) is a
+/// sigma_hat = kMadConsistencyConstant * median(abs(v - median(v))) is a
 /// consistent estimator of the standard deviation of an underlying normal
 /// (Ruppert, "Statistics and Finance", 2004, sec 3.2).
 inline constexpr double kMadConsistencyConstant = 1.4826;
@@ -174,7 +174,7 @@ inline double mapMedianInPlace(std::vector<double>& v) noexcept
 }
 
 /// Robust (MAD-based) variance of a data block: sigma_robust =
-/// kMadConsistencyConstant * median(|v - median(v)|), var = sigma_robust^2.
+/// kMadConsistencyConstant * median(abs(v - median(v))), var = sigma_robust^2.
 /// Falls back to the plain sample variance when the MAD is degenerate (block
 /// constant or empty), matching the un-robust estimator in that limit.
 inline double mapRobustMadVariance(const Eigen::VectorXd& block)
@@ -204,7 +204,7 @@ inline double mapRobustMadVariance(const Eigen::VectorXd& block)
 /// tests/symbolic/test_sexpat_force_variance.py). The exact chain rule gives
 /// dd_p/dc = -Delta_c / r_p^3 for a single Cartesian coordinate c of one of
 /// the pair's two atoms (Delta_c the corresponding coordinate difference),
-/// so |dd_p/dc| <= 1/r_p^2, tight when the pair lies along c.
+/// so abs(dd_p/dc) <= 1/r_p^2, tight when the pair lies along c.
 ///
 /// SCG anchor time has the training Cartesian coordinates (the energy block
 /// of x, rows [0, n_e), columns [0, x.cols()-1) once the trailing

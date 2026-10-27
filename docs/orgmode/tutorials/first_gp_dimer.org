@@ -10,33 +10,107 @@ working baseline you can swap the oracle on.
 
 - =gpr_optim= installed with the Python bindings enabled.
 - =ase= available in the same environment.
-- A terminal in any directory; the tutorial uses ASE's built-in EMT
+- A terminal in any directory; the tutorial defines its own toy
   calculator, no input files.
 
 * The dimer search
 
+A saddle search needs a saddle. A diatomic has one internal coordinate,
+the bond length, so its only first-order saddle is a maximum along that
+coordinate: the top of a barrier between two bound states. A bonding
+potential without a barrier (two Cu atoms with ASE's EMT, say) has none,
+and the dimer has nothing to converge to. The toy below is the smallest
+system with one: two atoms with the pair energy
+=a (r - r1)^2 (r - r2)^2=, minima at =r1= and =r2=, barrier top at their
+mean.
+
 #+begin_src python
+import numpy as np
 from ase import Atoms
-from ase.calculators.emt import EMT
+from ase.calculators.calculator import Calculator, all_changes
 from gpr_optim import GaussianProcess
 from gpr_optim.dimer import GPDimer
 
-# Two-atom toy with an ASE oracle
-atoms = Atoms("Cu2", positions=[[0.0, 0.0, 0.0], [2.4, 0.0, 0.0]],
-              cell=[12.0, 12.0, 12.0], pbc=False)
-oracle = EMT()
+
+class DoubleWell(Calculator):
+    """Pair energy a (r - r1)^2 (r - r2)^2 between two atoms."""
+
+    implemented_properties = ["energy", "forces"]
+
+    def __init__(self, a=4.0, r1=1.0, r2=2.0, **kwargs):
+        super().__init__(**kwargs)
+        self.a, self.r1, self.r2 = a, r1, r2
+
+    def calculate(self, atoms=None, properties=("energy",),
+                  system_changes=all_changes):
+        super().calculate(atoms, properties, system_changes)
+        d = atoms.positions[1] - atoms.positions[0]
+        r = np.linalg.norm(d)
+        u = (r - self.r1) * (r - self.r2)
+        dv = 2.0 * self.a * u * (2.0 * r - self.r1 - self.r2)
+        f1 = -dv * d / r
+        self.results["energy"] = self.a * u * u
+        self.results["forces"] = np.array([-f1, f1])
+
+
+# Start on the shoulder of the barrier, between the minimum at 1.0 and the top at 1.5
+atoms = Atoms("H2", positions=[[0.0, 0.0, 0.0], [1.35, 0.0, 0.0]],
+              cell=[10.0, 10.0, 10.0], pbc=False)
+oracle = DoubleWell()
 
 gp = GaussianProcess(uncertainty="map")
-dimer = GPDimer(atoms, oracle=oracle, gp=gp)
-dimer.run(fmax=0.05, steps=200)
+dimer = GPDimer(atoms, oracle=oracle, gp=gp, verbose=False)
+converged = dimer.run(fmax=0.05, steps=100)
 
-print(dimer.atoms.positions)
+separation = np.linalg.norm(dimer.atoms.positions[1] - dimer.atoms.positions[0])
+print(converged, dimer.termination_reason)
+print(f"bond length at the saddle: {separation:.3f} (barrier top at 1.5)")
 print(gp.n_observations)
 #+end_src
 
-That's it. =GaussianProcess= is the surrogate; =GPDimer= is the
-saddle search driver; =uncertainty="map"= picks the fast MAP
-predict-mean arm.
+=GaussianProcess= is the surrogate; =GPDimer= is the saddle search
+driver; =uncertainty="map"= picks the fast MAP predict-mean arm. The
+search converges to the barrier top in about ten oracle calls.
+
+* A surface example: an adatom hop on a frozen slab
+
+Real searches freeze most of the system. =GPDimer= reads the
+constraints on the =Atoms= object: =ase.constraints.FixAtoms= freezes
+atoms, the dimer moves only the others, and the fixed atoms come back
+with exactly the coordinates they went in with. Any other constraint
+type raises a =ValueError=, because the dimer cannot honour it.
+
+Here a gold adatom sits in a hollow site of a frozen Al(100) slab with
+ASE's EMT. The hop to the neighbouring hollow passes over the bridge
+site, a first-order saddle. Start the dimer on the way to it:
+
+#+begin_src python
+import numpy as np
+from ase.build import add_adsorbate, fcc100
+from ase.calculators.emt import EMT
+from ase.constraints import FixAtoms
+from gpr_optim import GaussianProcess
+from gpr_optim.dimer import GPDimer
+
+slab = fcc100("Al", size=(2, 2, 2), vacuum=6.0)
+add_adsorbate(slab, "Au", 1.9, "hollow")
+slab.pbc = [True, True, False]
+slab.set_constraint(FixAtoms(indices=range(len(slab) - 1)))  # all but the adatom
+
+hollow = slab.positions[-1].copy()
+site_spacing = slab.cell[0, 0] / 2
+slab.positions[-1, 0] += 0.6 * site_spacing  # between the hollow and the bridge
+
+dimer = GPDimer(slab, oracle=EMT(), gp=GaussianProcess(uncertainty="map"),
+                verbose=False)
+converged = dimer.run(fmax=0.05, steps=60)
+
+hop = dimer.atoms.positions[-1] - hollow
+print(converged, dimer.termination_reason, dimer.oracle_calls)
+print(f"adatom {hop[0]:.2f} A from the hollow; the bridge is at {site_spacing / 2:.2f} A")
+#+end_src
+
+The search converges to the bridge site in about ten oracle calls.
 
 * Reading what happened
 
@@ -45,8 +119,12 @@ surrogate:
 
 - =dimer.atoms= -- the converged geometry. Same =ase.Atoms= shape as
   the input.
-- =dimer.converged= -- whether the force criterion was reached before
-  the step cap.
+- =dimer.converged= -- whether the force criterion was reached at a
+  first-order saddle before a limit.
+- =dimer.termination_reason= -- why the search stopped:
+  =force_converged=, =iteration_budget= (=steps= reached),
+  =oracle_budget= (=max_oracle_calls= reached), =degenerate_probe= (the
+  surrogate cannot move the dimer), or =invalid_parameters=.
 - =dimer.oracle_calls= -- number of expensive oracle evaluations.
 - =gp.n_observations= -- number of oracle-evaluated geometries kept in
   the GP training set.
@@ -94,13 +172,15 @@ needs an exact internal configuration.
 
 * If something goes wrong
 
-- =dimer.run= reports =Stopped relaxation phase: converged after N
-  inner iterations= per outer iteration. If you see the dimer hit the
-  step cap with no progress, the trust radius is too tight; try
-  passing =trust_radius=0.5= to =GPDimer=.
+- =dimer.run= always ends: it stops at =steps= outer iterations, at
+  =max_oracle_calls= true evaluations if you pass that limit, or when
+  the surrogate stalls, and it returns =False= with a
+  =termination_reason= that names the cause. A system without a
+  first-order saddle near the start (the two-atom EMT example above) ends
+  this way; start closer to the barrier or from a different geometry.
 - =gpr_optim= raises =RuntimeError= if the oracle returns NaN forces.
   Check that the analytical potential is being asked at finite
-  positions (the toy potential is undefined at the origin).
+  positions (the toy potential is undefined at zero separation).
 
 * Where to go next
 

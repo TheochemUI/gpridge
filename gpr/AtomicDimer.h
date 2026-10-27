@@ -38,9 +38,9 @@
 #include "ml/GaussianProcessRegression.h"
 #include "ml/ScaleFreeTrustRegion.h"
 #include "ml/TrustRadius.h"
-#include "neb/DestRgsaddleClient.h"
-#include "neb/DestSellaSaddle.h"
 #include "neb/ObservationArchive.h"
+#include "neb/RgSellaSaddle.h"
+#include "neb/RgsaddleClient.h"
 #include "optimization/CoordinateResolution.h"
 #ifdef USE_RGMIN
 #include "optimization/RgminStep.h"
@@ -87,6 +87,18 @@ enum class HssvdModeSelectionPolicy : std::uint8_t {
                                                  gpr::Index_t limit) noexcept
 {
     return limit <= 0 || phase < limit;
+}
+
+/// A search that is not a burst stops once this many consecutive probes added
+/// no distinct observation: the structural image-1 recovery has had many
+/// chances, and the outer loop would otherwise repeat the same rejected
+/// observation until the caller kills it.
+inline constexpr gpr::Index_t kMaxStalledDegenerateProbes = 30;
+
+[[nodiscard]] inline bool dimerSearchStalled(
+    gpr::Index_t consecutive_degenerate_probes) noexcept
+{
+    return consecutive_degenerate_probes >= kMaxStalledDegenerateProbes;
 }
 
 /// Kind of repeated-state terminal certificate for condition-driven dimer
@@ -215,6 +227,12 @@ enum class DimerRelaxationTerminationReason {
     AlignmentLoss,
     PhaseBudget,
     InteratomicCollapse,
+    /// execute() rejected the atom configuration before any search step.
+    InvalidAtomsConfiguration,
+    /// The caller's oracle-call budget was spent.
+    OracleBudget,
+    /// The search parameters cannot define a dimer (non-positive separation).
+    InvalidParameters,
 };
 
 /// Outcome of the first GP-surrogate relaxation action. The certificate
@@ -441,6 +459,12 @@ struct DimerSaddleMeritBacktrackResult {
     return result;
 }
 
+/// Consecutive trial geometries at which the oracle may fail (raise, or
+/// return a non-finite energy or force) before the dimer search stops with
+/// an error. Each failure is a rejected trial: no training row, a shorter
+/// next step.
+inline constexpr int kMaxConsecutiveOracleFailures = 8;
+
 /**
  * @brief Atomic dimer
  */
@@ -500,6 +524,18 @@ public:
      */
     void execute(pot::PotentialWrapper& general_potential);
 
+    /**
+     * @brief Whether the atoms configuration holds the moving-atom set that
+     * execute() needs.
+     *
+     * execute() returns without searching when this is false; callers that
+     * bind the dimer to another language use it to report that as an error.
+     */
+    [[nodiscard]] bool hasValidAtomsConfiguration()
+    {
+        return isAtomsConfigurationCorrect();
+    }
+
     /* *********************************** */
     /* ************* Getters ************* */
     /* *********************************** */
@@ -524,6 +560,12 @@ public:
         return latest_mode_curvature_;
     }
 
+    /// Midpoint recorded at the end of execute().
+    const gpr::Observation& finalMidpoint() const noexcept
+    {
+        return middle_point_final;
+    }
+
     /**
      * @brief True iff the converged min-mode is angle-certified: a converged
      * phase recorded a finite rotation omega within the dimer's own true-PES
@@ -535,9 +577,9 @@ public:
     {
         return final_converged_ && measuredModeIsCertified();
     }
-    /// Measured eigen-residual |(g1 - g0) - v (v . (g1 - g0))| of the
-    /// terminal mode in the convergence force norm; infinite until a
-    /// converged phase records it.
+    /// Measured eigen-residual of the terminal mode in the convergence
+    /// force norm: the gradient difference across the dimer after removing
+    /// its component along the mode. Infinite until a converged phase records it.
     double getFinalRotationResidual() const noexcept
     {
         return final_rotation_residual_;
@@ -546,6 +588,10 @@ public:
     /// rotation angle is within the angle tolerance or the measured
     /// rotation sequence at its midpoint stopped lowering the residual.
     bool measuredModeIsCertified() const noexcept;
+    /// A resolved negative direction suffices for handback when the caller
+    /// certifies the complete Hessian. Standalone searches require the
+    /// measured mode's rotation certificate.
+    bool terminalModeIsReady() const noexcept;
     /// Refine the measured mode curvature with a second image at twice the
     /// dimer separation when the single forward difference is within the
     /// surrogate's disagreement with it; one oracle call.
@@ -578,6 +624,41 @@ public:
                                      const Eigen::VectorXd& kick,
                                      const gpr::Observation& measured_rows,
                                      pot::PotentialWrapper& potential);
+    /// From a converged midpoint whose complete stencil shows a soft
+    /// second negative mode (a weak mode resolved by the refinement, or a
+    /// coarse curvature within twice the resolution): the force along it
+    /// stays below the convergence threshold over displacements far longer
+    /// than a dimer step, so a force-driven search stops anywhere on that
+    /// ridge. Starting from the measured `cartesian_hessian` (eV/A^2),
+    /// partitioned rational-function steps on the oracle maximize along the
+    /// lowest mode and minimize along all others, with a Bofill update of a
+    /// mass-weighted model from each measured gradient, rigid motion
+    /// projected at the current geometry, and a Cartesian trust radius of
+    /// at most four translation limits. Rejected steps contract the radius;
+    /// measured gradient-change agreement can restore it. The steps stop
+    /// once the model has index one and
+    /// the measured force is inside the tolerance, or after 4 * 3N steps.
+    /// One oracle call per step; the probes stay out of the training set,
+    /// the end point becomes its only new row, and the next execute starts
+    /// from it along the model's lowest mode.
+    bool refineSaddleFromMeasuredHessian(
+        const Eigen::MatrixXd& cartesian_hessian,
+        pot::PotentialWrapper& potential);
+    /// The complete stencil cannot certify the weak modes of the converged
+    /// midpoint positive. The curvature of the softest weak mode changes
+    /// along the flat valley it spans; the search continues from the point
+    /// `length` along the unit Cartesian `direction`, signed so that the
+    /// curvature rises. The refinement rows become training rows, the moved
+    /// point is measured, and the next execute starts from it. A supplied
+    /// Cartesian Hessian carries a measured negative subspace into fresh
+    /// index probes before the search returns for a complete stencil.
+    bool restartAlongWeakMode(const Eigen::VectorXd& direction, double length,
+                              const gpr::Observation& measured_rows,
+                              pot::PotentialWrapper& potential);
+    bool restartAlongWeakMode(const Eigen::VectorXd& direction, double length,
+                              const gpr::Observation& measured_rows,
+                              pot::PotentialWrapper& potential,
+                              const Eigen::MatrixXd& cartesian_hessian);
 
     /**
      * @brief Return the total number of force calls
@@ -610,6 +691,11 @@ public:
      * @brief Return true when the final force convergence criterion is met.
      */
     [[nodiscard]] inline bool getConverged() const;
+    /// The bound of one translation step in Cartesian length (Angstrom).
+    [[nodiscard]] double getMaxStepLength() const
+    {
+        return transition_param.max_step_length;
+    }
 
     /**
      * @brief Return final orientation of the dimer.
@@ -757,7 +843,7 @@ public:
      *
      * @param cell_dimensions Dimensions of the cell in EON 9 element format
      * @param mid_point The point on which to obtain the potential
-     * @param T The potential object pointer
+     * @param potential The potential wrapper used for the evaluation
      */
     void callGeneralPotentialFromEON(
         const gpr::vector3_reg (&cell_dimensions)[3],
@@ -781,8 +867,8 @@ public:
     /**
      * @brief Rotational convergence test
      *
-     * @param orient The orientation coordinates
-     * @param stop_criteria The final convergence threshold
+     * @param orient Current dimer orientation
+     * @param middle_point Current midpoint observation, including its gradient
      * @returns \e true if rotational convergence is reached
      */
     bool isRotationalConvergenceReached(const gpr::Coord& orient,
@@ -840,7 +926,17 @@ private:
                                        const gpr::Coord& orientation,
                                        pot::PotentialWrapper& potential,
                                        gpr::Observation& recovery,
-                                       gpr::Coord* measured_mode = nullptr);
+                                       gpr::Coord* measured_mode = nullptr,
+                                       bool complete_stencil_follows = false);
+    /// True when image 1 is an appended oracle row, not a GP endpoint.
+    [[nodiscard]] bool image1CarriesOracleGradient() const;
+    /// Measured descent along a negative mode. Halving stops at
+    /// separation*1e-3. True only when a downhill trial is retained.
+    bool descendMeasuredNegativeMode(const gpr::Observation& midpoint,
+                                     const Eigen::VectorXd& escape,
+                                     double separation, double step,
+                                     pot::PotentialWrapper& potential,
+                                     gpr::Observation& recovery);
     /// Rows the hyperparameter optimizer may select from: the search's own
     /// rows and the seed rows within its footprint. Empty selects all rows.
     std::vector<bool> hyperparameterRowPool();
@@ -891,6 +987,8 @@ private:
     /**
      * @brief Evaluate accurate energy and force at image 1 of the dimer.
      *
+     * @param obs Image-1 observation to evaluate and possibly append.
+     * @param general_potential Physical potential used for the evaluation.
      * @param apply_emd_dedup When true (the default, used for the
      * per-phase midpoint oracle), the freshly oracled row is appended
      * to ~all_obs~ only if it is EMD-distinct from every existing
@@ -965,6 +1063,14 @@ private:
     /// hyperparameter refit (see setLikelihoodNoiseFloorSigma2).
     void applyLikelihoodNoiseFloorAfterRefit();
     void refreshGPRModelFixedTheta();
+    /// True while a contradiction of the given evidence would refit the
+    /// hyperparameters to the values the last such refit returned.
+    [[nodiscard]] bool contradictionRefitWouldBeFutile(
+        double evidence_nats) const;
+    /// After a hyperparameter fit: remember whether a contradiction-driven
+    /// fit left the hyperparameters where they were.
+    void recordContradictionRefitOutcome(const Eigen::VectorXd& theta_before,
+                                         double noise_before);
     bool refreshGPRModelFixedThetaIfObjectiveStationary();
     void calculateApproximatePotential(gpr::Observation& obs);
     void calculateApproximateVariance(gpr::Observation& obs);
@@ -1177,6 +1283,22 @@ private:
     /// Measured curvature or rotation rejection requires a full posterior
     /// refit.
     bool curvature_requires_full_refit_ = false;
+    /// Evidence (nats) of the measured-row contradiction that is sending
+    /// the model to a hyperparameter fit; NaN when no contradiction drives
+    /// the fit. The fit's outcome decides whether the next contradiction
+    /// of the same size refits again.
+    double pending_contradiction_evidence_nats_ =
+        std::numeric_limits<double>::quiet_NaN();
+    /// Evidence of the last contradiction whose refit returned the fitted
+    /// hyperparameters unchanged; NaN when the last such refit moved them.
+    /// A contradiction the kernel cannot resolve by refitting is a
+    /// statement about its calibration, and repeating the fit buys a full
+    /// rebuild for the same posterior.
+    double futile_refit_evidence_nats_ =
+        std::numeric_limits<double>::quiet_NaN();
+    /// Likelihood variance of the posterior whose refit left it unchanged.
+    double futile_refit_noise_variance_ =
+        std::numeric_limits<double>::quiet_NaN();
     /// Oracle calls the last second-mode escape spent following the
     /// measured descent beyond its first accepted displacement.
     std::size_t last_escape_descent_calls_ = 0;
@@ -1407,6 +1529,7 @@ private:
     gpr::Index_t num_of_gen_potential_calls;
     // GPR surrogate call count is read from
     // gpr_model->getNumberOfPotentialCalls()
+    Eigen::Index oracle_batch_chunk_ = 0;
 
     bool profile_phase_timing_ = false;
     bool use_hssvd_analytic_curvature_ = false;
@@ -1416,6 +1539,12 @@ private:
     /// two-dimensional subspace requests a measured escape and a full refit.
     /// Independent full-Hessian validation determines the saddle index.
     bool want_second_negative_mode_ = false;
+    bool external_terminal_certificate_ = false;
+    /// A measured higher-order point requires adaptive recovery before
+    /// another complete terminal stencil can decide acceptance.
+    bool higher_order_restart_ = false;
+    void retainMeasuredNegativeSubspace(const Eigen::MatrixXd& hessian,
+                                        const gpr::Coord& position);
     /// Order-one search on the fitted surrogate from a measured higher-order
     /// point. Measures and retains a distinct endpoint inside the trust
     /// region; the caller checks physical convergence and saddle index.
@@ -1501,6 +1630,16 @@ private:
     gpr::Coord measured_trial_anchor_;
     bool limitMeasuredTrial(const gpr::Coord& current, gpr::Coord& proposed);
     void setMeasuredTrialAnchor(const gpr::Coord& measured);
+    /// Shrinks the accepted-center region after a rejected measured trial
+    /// at displacement from the accepted midpoint, and anchors it there,
+    /// so the next surrogate phase proposes a shorter step.
+    void shrinkMeasuredTrialTrust(double displacement,
+                                  const gpr::Coord& accepted);
+    /// Oracle failures since the last measured trial.
+    int consecutive_oracle_failures_ = 0;
+    /// Counts a failed trial evaluation (what names the cause) and throws
+    /// std::runtime_error once kMaxConsecutiveOracleFailures is passed.
+    void recordOracleTrialFailure(const std::string& what);
     /// The midpoint the final oracle stencil last refused: a refusal at the
     /// same midpoint again is the surrogate's fixed point the oracle
     /// rejects, and no further rows there change it.
@@ -1519,7 +1658,7 @@ private:
 #endif
     double kappa_dimer_beta_ = 0.0;
     bool kappa_dimer_refining_ = false;
-    std::unique_ptr<gpr::neb::DestRgsaddleClient> kappa_dimer_client_;
+    std::unique_ptr<gpr::neb::RgsaddleClient> kappa_dimer_client_;
 #ifdef USE_RGMIN
     gpr::optim::RgminStep rgmin_trans_;
 #endif
@@ -1716,7 +1855,7 @@ public:
         return dedup_rejected_observations_;
     }
     /// Alignment-governed termination tolerance alpha_tol. When > 0,
-    /// each outer dimer phase computes alpha = |d.tau| between the
+    /// each outer dimer phase computes alpha = abs(dot(d, tau)) between the
     /// current dimer axis and the axis that initialized the burst.
     /// The burst terminates when alpha drops below this tolerance.
     /// <= 0 disables the check.
@@ -1734,6 +1873,18 @@ public:
     void setAbortOnDegenerateProbes(bool enabled) noexcept
     {
         abort_on_degenerate_probes_ = enabled;
+    }
+    /// Caller's budget of true potential evaluations. The search stops with
+    /// DimerRelaxationTerminationReason::OracleBudget, unconverged, at the
+    /// first outer phase boundary after the count reaches it. Zero or less
+    /// leaves the search unbounded by calls.
+    void setMaxOracleCalls(gpr::Index_t calls) noexcept
+    {
+        max_oracle_calls_ = calls;
+    }
+    [[nodiscard]] gpr::Index_t maxOracleCalls() const noexcept
+    {
+        return max_oracle_calls_;
     }
     /// Wavenumber (cm^-1) below which a mode counts as flat in the
     /// in-search index test: a measured curvature softer than this
@@ -1755,7 +1906,15 @@ public:
     }
     [[nodiscard]] bool measuredIndexRecoveryEnabled() const noexcept
     {
-        return want_second_negative_mode_;
+        return want_second_negative_mode_ &&
+               (!external_terminal_certificate_ || higher_order_restart_);
+    }
+    /// Hand a force-converged point with a measured negative direction to
+    /// the caller's complete-Hessian certificate without rotating its mode.
+    /// The caller must resolve the index before accepting the saddle.
+    void setExternalTerminalCertificate(bool enabled) noexcept
+    {
+        external_terminal_certificate_ = enabled;
     }
     [[nodiscard]] Eigen::Index lastNegativeModeCount() const noexcept
     {
@@ -1828,10 +1987,10 @@ public:
         return alignment_abort_tol_;
     }
     /// When set, the band-tangent alignment-abort leash is suspended once the
-    /// dimer is CLOSE to its force criterion (current |F|max < 2x the dimer
-    /// convergence force). The controller enables this only for bursts where
-    /// the band tangent is an unreliable saddle-mode seed -- the GP is
-    /// over-confident-but-inaccurate at the CI, or the CI has reached the
+    /// dimer is close to its force criterion (largest force component under
+    /// twice the dimer convergence force). The controller enables this only for
+    /// bursts where the band tangent is an unreliable saddle-mode seed -- the
+    /// GP is over-confident-but-inaccurate at the CI, or the CI has reached the
     /// adaptive acceptance threshold. Far from the saddle the leash still
     /// holds, so a burst cannot wander onto a wrong saddle while the force is
     /// large; near the saddle the dimer is free to rotate onto the true local
@@ -1859,6 +2018,18 @@ public:
     void setProjectRigidModesForConvergence(bool enabled) noexcept
     {
         project_rigid_modes_for_convergence_ = enabled;
+    }
+
+    /// pot::OracleBatchLayout::chunk of every true-potential call: 0
+    /// shares the images out one by one and evaluates a rank's images in
+    /// one call, K cuts a call into contiguous chunks of K images.
+    void setOracleBatchChunk(Eigen::Index chunk) noexcept
+    {
+        oracle_batch_chunk_ = chunk < 0 ? 0 : chunk;
+    }
+    [[nodiscard]] Eigen::Index getOracleBatchChunk() const noexcept
+    {
+        return oracle_batch_chunk_;
     }
 
     void setProfilePhaseTiming(bool enabled) noexcept
@@ -1977,6 +2148,7 @@ private:
     bool self_owned_use_ff_prior_mean_ = false;
     double alignment_abort_tol_ = 0.0;
     bool abort_on_degenerate_probes_ = false;
+    gpr::Index_t max_oracle_calls_ = 0;
     bool abort_on_interatomic_collapse_ = false;
     bool converged_above_energy_ceiling_ = false;
     double seed_min_interatomic_ = std::numeric_limits<double>::quiet_NaN();
@@ -2109,6 +2281,15 @@ private:
         return (alignment_abort_tol_ > 0.0 || abort_on_degenerate_probes_) &&
                consecutive_degenerate_probes_ >=
                    kMaxConsecutiveDegenerateProbes;
+    }
+    [[nodiscard]] bool searchStalledOnDegenerateProbes() const noexcept
+    {
+        return dimerSearchStalled(consecutive_degenerate_probes_);
+    }
+    [[nodiscard]] bool oracleBudgetSpent() noexcept
+    {
+        return max_oracle_calls_ > 0 &&
+               getNumEvaluations() >= max_oracle_calls_;
     }
     [[nodiscard]] bool shouldProbeImage1ForDegenerateMidpoint() const noexcept
     {

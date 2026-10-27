@@ -9,13 +9,14 @@
 
 #if defined(__has_include)
 #if !__has_include(<rgmin.h>)
-#error "USE_RGMIN requires dest rgmin include/rgmin.h"
+#error "USE_RGMIN requires rgmin include/rgmin.h"
 #endif
 #endif
 #include <rgmin.h>
 
 #include <Eigen/Dense>
 #include <cstddef>
+#include <limits>
 #include <memory>
 #include <rgmin/optimize.hpp>
 #include <string_view>
@@ -24,10 +25,11 @@
 #include "../../structures/Structures.h"
 #include "MapObjective.h"
 #include "MapPriorBarrier.h"
+#include "RgminAbi.h"
 
 namespace funcmin {
 
-/// Gradient-only dest rgmin session on the same MAP objective the
+/// Gradient-only rgmin session on the same MAP objective the
 /// in-tree SCG minimises. The solver axis is rgmin::optimize::Method.
 /// The C ABI is the hourglass; this class drives the RAII wrap.
 /// RgminScg stays separate: rgmin_minimize_scg takes SCG parameters
@@ -123,29 +125,66 @@ public:
         box_lo = std::move(lower);
         box_hi = std::move(upper);
     }
-    /// Keep the solver session between fits. A sequence of marginal
+    /// Transplant the previous fit's record into the next fit (off by
+    /// default: every fit then opens a fresh session at the previous
+    /// optimum with the cold opening step). A sequence of marginal
     /// likelihood fits, one per acquisition, minimises objectives that
-    /// differ by the rows added since the last: the quasi-Newton memory of
-    /// the previous fit still describes the curvature at its optimum, so
-    /// the next fit starts preconditioned by it (rgmin_solver_rebase drops
-    /// the previous point and step state, keeps the pairs). A changed
-    /// dimension, method, tolerance, step cap or active subspace starts
-    /// cold, and so does the fit after one that did not converge; a changed
-    /// box is re-applied to the kept session.
+    /// differ by the rows added since the last: the accepted steps of the
+    /// previous fit, as curvature pairs, still describe the curvature at
+    /// its optimum. Every fit opens a fresh session (its opening step is
+    /// scaled to the new gradient); a warm start transplants the pairs into
+    /// it when the record describes this objective (see warmPairs), and a
+    /// caller that has found measured rows contradicting the posterior
+    /// drops the record first (forgetSession). A
+    /// changed dimension, method, tolerance, step cap or active subspace
+    /// starts cold, and so does the fit after one that did not converge.
     void setPersistentSession(bool keep) noexcept
     {
         persistent_session = keep;
-        if (!keep) session.reset();
+    }
+    /// Largest distance the first step of a cold session may move the
+    /// parameters. Hyperparameters live in log coordinates, so one unit is
+    /// a factor e in a length scale or an amplitude, and the objective is
+    /// only meaningful near the start. The opening step of the session is
+    /// not the unit step along the negative gradient when the gradient is
+    /// large: the first step is capped through the solver's Euclidean move
+    /// cap, which the line searches and trust radii honour, and the
+    /// caller's cap is restored after it. Zero leaves the first step to the
+    /// solver.
+    void setInitialLogMove(double distance) noexcept
+    {
+        initial_log_move = distance;
+    }
+    /// How the bound is applied. True (default): the opening step of the
+    /// session control is lowered so the first trial of a cold session moves
+    /// at most the bound, set from the gradient norm at the cold start, and
+    /// it stays lowered for the life of the session, so every line search of
+    /// the session opens there. False: only the first step of a cold session
+    /// is capped, through the solver's move cap.
+    void setInitialLogMoveWholeSession(bool whole_session) noexcept
+    {
+        initial_log_move_whole_session = whole_session;
     }
     /// Drop the retained memory: the next fit starts cold.
     void forgetSession() noexcept
     {
         session.reset();
+        retained_s.clear();
+        retained_y.clear();
     }
-    /// Fits that started from the previous fit's memory.
+    /// Fits that opened after a converged fit of a compatible session (the
+    /// previous optimum as start; the record consulted when transplanting).
     [[nodiscard]] std::size_t warmStarts() const noexcept
     {
         return warm_starts;
+    }
+    /// Curvature pairs the last fit took from the previous fit's record:
+    /// zero when the record was dropped as another objective's (the move
+    /// it proposes for the new gradient exceeds the opening trust, or the
+    /// decrease it claims exceeds one nat per parameter).
+    [[nodiscard]] std::size_t warmPairs() const noexcept
+    {
+        return last_warm_pairs;
     }
 
     /// Objective-count units for the fit under a single-entry request cache.
@@ -172,6 +211,8 @@ private:
     std::size_t memory = 0;
     double maxmove = 0.0;
     double gtol = 0.0;
+    double initial_log_move = 1.0;
+    bool initial_log_move_whole_session = true;
     Eigen::VectorXd box_lo;
     Eigen::VectorXd box_hi;
     bool persistent_session = false;
@@ -185,7 +226,12 @@ private:
     Eigen::VectorXd session_lower;
     Eigen::VectorXd session_upper;
     std::vector<bool> session_active;
+    /// The accepted steps of the last converged fit as curvature pairs
+    /// (s = x+ - x, y = g+ - g of the penalized objective), oldest first.
+    std::vector<std::vector<double>> retained_s;
+    std::vector<std::vector<double>> retained_y;
     std::size_t warm_starts = 0;
+    std::size_t last_warm_pairs = 0;
     std::size_t logical_objective_work = 0;
     std::size_t physical_objective_work = 0;
 };

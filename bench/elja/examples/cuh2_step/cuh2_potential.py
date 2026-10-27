@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["numpy>=1.26"]
+# dependencies = ["numpy>=1.26", "readcon>=0.14.9"]
 # ///
 """ctypes wrapper for the EAM CuH2 potential (subprojects/fortcuh2).
 
@@ -31,6 +31,7 @@ def find_libfortcuh2(explicit: str | None = None) -> Path:
         return Path(explicit)
     repo = Path(__file__).resolve().parents[4]
     cands = sorted(repo.glob("**/subprojects/fortcuh2/libfortcuh2.so"))
+    cands = [c for c in cands if not any(part.startswith(".") for part in c.parts)]
     if not cands:
         raise FileNotFoundError(
             "libfortcuh2.so not found; build a meson dir or pass --lib"
@@ -81,23 +82,31 @@ class CuH2Potential:
 
 
 def _read_con(path: Path) -> tuple[np.ndarray, int, int, np.ndarray]:
-    """Return (positions Cu-first-then-H, n_cu, n_h, box(3)) from an eOn .con."""
-    lines = path.read_text().splitlines()
-    box = np.array([float(x) for x in lines[2].split()[:3]])  # box dims line
-    counts = [int(x) for x in lines[7].split()]  # per-component counts
-    n_cu, n_h = counts[0], counts[1]
-    coords: list[list[float]] = []
-    for ln in lines:
-        toks = ln.split()
-        if len(toks) >= 5:
-            try:
-                xyz = [float(toks[0]), float(toks[1]), float(toks[2])]
-                int(toks[3])
-                int(toks[4])  # fixed flag + atom id
-            except ValueError:
-                continue
-            coords.append(xyz)
-    return np.asarray(coords), n_cu, n_h, box
+    """Return (positions Cu-first-then-H, n_cu, n_h, box(3)) from an eOn .con.
+
+    Species counts come from atom symbols on the first frame. The box is that
+    frame's cell lengths.
+    """
+    import readcon
+
+    frames = readcon.read_con(str(path))
+    if not frames:
+        raise ValueError(f"no frames in {path}")
+    frame = frames[0]
+    n_atoms = len(frame.atoms)
+    coords = np.asarray(frame.coords_array(), dtype=np.float64)
+    if coords.shape != (n_atoms, 3):
+        raise ValueError(f"coordinate shape {coords.shape} for {n_atoms} atoms")
+    symbols = [atom.symbol for atom in frame.atoms]
+    cu = np.array([sym == "Cu" for sym in symbols], dtype=bool)
+    h = np.array([sym == "H" for sym in symbols], dtype=bool)
+    n_cu = int(cu.sum())
+    n_h = int(h.sum())
+    if n_cu + n_h != n_atoms:
+        raise ValueError(f"{path} has {n_atoms} atoms, {n_cu} Cu and {n_h} H")
+    positions = np.ascontiguousarray(np.concatenate((coords[cu], coords[h]), axis=0))
+    box = np.asarray(frame.cell, dtype=np.float64).reshape(3).copy()
+    return positions, n_cu, n_h, box
 
 
 def main() -> int:

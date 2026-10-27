@@ -11,17 +11,18 @@ authors:
     affiliation: "SURFSara"
   - family-names: Kamath
     given-names: Satish
-title: "gproptim: GPR-accelerated saddle point searches"
-version: 0.3.0
+title: "GPRidge: shared-observation Gaussian-process searches from reaction paths to first-order saddles"
+version: 0.5.0
 license: MIT
-date-released: 2026-07-24
+date-released: 2026-10-25
 abstract: |
-  A C++ library (with Python bindings) implementing Gaussian Process Regression
-  (GPR) algorithms for saddle point searches on potential energy surfaces. The
-  library provides a GPR-accelerated dimer method with pluggable linear algebra
-  backends (Eigen, KokkosKernels, cuSOLVER, C++17 parallel STL) for portable
-  CPU and GPU execution.
-repository-code: https://github.com/TheochemUI/gpr_optim
+  A C++ library for Gaussian-process-accelerated minimum-energy paths and
+  first-order saddle searches. It coordinates GP-NEB path search and GP-dimer
+  refinement over a shared energy-gradient observation archive and supports
+  selectable surrogate representations and atomistic calculators. Interfaces
+  include C++, C, Fortran, Python, ASE, and command-line drivers; linear algebra
+  backends cover CPU, GPU, and MPI-distributed execution.
+repository-code: https://github.com/TheochemUI/gpridge
 keywords:
   - gaussian-process-regression
   - saddle-point-search

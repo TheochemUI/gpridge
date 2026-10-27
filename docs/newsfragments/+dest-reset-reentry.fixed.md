@@ -1,1 +1,0 @@
-The dest L-BFGS band engine survives a host reset re-entered from the objective refresh: the pair and the iteration counter are committed only after the post-step refresh, so a climbing-marker move no longer leaves the engine at iteration 1 with empty curvature books and a fixed force step.

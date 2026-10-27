@@ -15,7 +15,7 @@ cpp_args = ['-D_GLIBCXX_USE_CXX11_ABI=1', '-I$SP/metatensor/include', '-I$SP/ves
 cpp_link_args = ['-L$SP/torch/lib', '-Wl,-rpath,$SP/torch/lib', '-L$SP/metatensor/lib', '-Wl,-rpath,$SP/metatensor/lib', '-L$SP/vesin/lib', '-Wl,-rpath,$SP/vesin/lib', '-L$SP/metatensor/torch/torch-2.8/lib', '-Wl,-rpath,$SP/metatensor/torch/torch-2.8/lib', '-L$SP/metatomic/torch/torch-2.8/lib', '-Wl,-rpath,$SP/metatomic/torch/torch-2.8/lib']
 EOF
 rm -rf build-terra-gpu
-# wrap-git dirs persist at their first-cloned revision; pin dest so
+# wrap-git dirs persist at their first-cloned revision; pin rgmin so
 # Solver::set_box / step_hess_fg actually land in this gprn.
 if [[ -d subprojects/rgmin/.git ]]; then
   rev=$(grep -oE 'revision = [0-9a-f]{40}' subprojects/rgmin.wrap | awk '{print $3}')

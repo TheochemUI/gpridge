@@ -1,0 +1,198 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Theochem @ Haskoli Islands
+ * See LICENSE for details.
+ *
+ * The C API from a C99 translation unit: the header compiles as C, the ABI
+ * check passes, runtime configuration reports errors as status codes, a
+ * Muller-Brown NEB runs through a C oracle, and an oracle that fails
+ * returns GPR_ERR_ORACLE instead of ending the process.
+ */
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "gpr/capi/gpr_optim_c.h"
+
+static int failures = 0;
+
+#define CHECK(cond)                                                       \
+    do {                                                                  \
+        if (!(cond)) {                                                    \
+            fprintf(stderr, "%s:%d: check failed: %s (last error: %s)\n", \
+                    __FILE__, __LINE__, #cond, gpr_last_error());         \
+            ++failures;                                                   \
+        }                                                                 \
+    } while (0)
+
+/* Muller-Brown through the library's analytic potential. */
+static void mb_oracle(int n_coords, const double* x, double* e, double* g,
+                      void* user_data)
+{
+    int* calls = (int*)user_data;
+    (void)n_coords;
+    if (calls) ++*calls;
+    gpr_potential_muller_brown(x, e, g);
+}
+
+/* Fails every evaluation after the first `budget` calls. */
+typedef struct {
+    int calls;
+    int budget;
+} failing_state_t;
+
+static void failing_oracle(int n_coords, const double* x, double* e, double* g,
+                           void* user_data)
+{
+    failing_state_t* state = (failing_state_t*)user_data;
+    (void)n_coords;
+    gpr_potential_muller_brown(x, e, g);
+    if (state->calls++ >= state->budget) *e = NAN;
+}
+
+static void test_version_and_abi(void)
+{
+    int major = -1, minor = -1, patch = -1;
+    char expected[64];
+    char buf[8];
+    size_t length;
+
+    gpr_version_components(&major, &minor, &patch);
+    snprintf(expected, sizeof expected, "%d.%d.%d", major, minor, patch);
+    CHECK(strcmp(expected, gpr_version()) == 0);
+
+    CHECK(GPR_ABI_CHECK() == GPR_SUCCESS);
+    gpr_abi_version(&major, &minor);
+    CHECK(major == GPR_C_ABI_MAJOR);
+    CHECK(minor >= GPR_C_ABI_MINOR);
+
+    CHECK(gpr_abi_check(GPR_C_ABI_MAJOR + 1, 0) == GPR_ERR_ABI);
+    CHECK(gpr_last_status() == GPR_ERR_ABI);
+    CHECK(strstr(gpr_last_error(), "ABI mismatch") != NULL);
+    CHECK(gpr_abi_check(GPR_C_ABI_MAJOR, GPR_C_ABI_MINOR + 1) == GPR_ERR_ABI);
+
+    /* Truncated copy: terminated, and the full length is returned. */
+    length = gpr_last_error_copy(buf, sizeof buf);
+    CHECK(length == strlen(gpr_last_error()));
+    CHECK(strlen(buf) == sizeof buf - 1);
+    CHECK(gpr_last_error_copy(NULL, 0) == length);
+
+    CHECK(strcmp(gpr_status_name(GPR_ERR_ORACLE), "GPR_ERR_ORACLE") == 0);
+    CHECK(strcmp(gpr_status_name(12345), "GPR_ERR_UNKNOWN") == 0);
+}
+
+static void test_runtime_configuration(void)
+{
+    CHECK(strcmp(gpr_linalg_mode(), "reproducible") == 0);
+    CHECK(gpr_set_linalg_mode("fastest") == GPR_ERR_INVALID_ARG);
+    CHECK(strstr(gpr_last_error(), "fastest") != NULL);
+    CHECK(gpr_set_linalg_mode(NULL) == GPR_ERR_INVALID_ARG);
+    CHECK(gpr_set_linalg_mode("library") == GPR_SUCCESS);
+    CHECK(gpr_last_status() == GPR_SUCCESS);
+    CHECK(strcmp(gpr_linalg_mode(), "library") == 0);
+    CHECK(gpr_set_linalg_mode("reproducible") == GPR_SUCCESS);
+    CHECK(strcmp(gpr_linalg_mode(), "reproducible") == 0);
+
+    CHECK(gpr_set_linalg_threads(0) == GPR_ERR_INVALID_ARG);
+    CHECK(gpr_set_linalg_threads(1) == GPR_SUCCESS);
+
+    CHECK(gpr_training_product_configured() == 0);
+    CHECK(gpr_set_training_product("scheme2:quad") == GPR_ERR_INVALID_ARG);
+    CHECK(gpr_training_product_configured() == 0);
+    CHECK(gpr_set_training_product("/nonexistent/libproduct.so") ==
+          GPR_ERR_UNSUPPORTED);
+    CHECK(gpr_training_product_configured() == 0);
+    CHECK(gpr_set_training_product("scheme2:fp64") == GPR_SUCCESS);
+    CHECK(gpr_training_product_configured() == 1);
+    CHECK(gpr_set_training_product("") == GPR_SUCCESS);
+    CHECK(gpr_training_product_configured() == 0);
+
+    CHECK(gpr_check_model_package("/nonexistent/model.pt2") ==
+          GPR_ERR_INVALID_ARG);
+    CHECK(gpr_check_model_package(NULL) == GPR_ERR_INVALID_ARG);
+}
+
+static gpr_neb_config_t mb_neb_config(void)
+{
+    gpr_neb_config_t config = gpr_neb_config_defaults();
+    config.mode = GPR_NEB_STANDARD;
+    config.verbose = 0;
+    config.max_outer_iter = 400;
+    config.conv_tol = 0.5;
+    return config;
+}
+
+static void test_muller_brown_neb(void)
+{
+    /* Minima A and B of the Muller-Brown surface. */
+    const double reactant[2] = {-0.558224, 1.441726};
+    const double product[2] = {0.623499, 0.028038};
+    gpr_neb_config_t config = mb_neb_config();
+    int calls = 0;
+    double energies[9];
+    int n_total;
+    gpr_neb_t result =
+        gpr_neb_search(mb_oracle, &calls, reactant, product, 2, 7, &config);
+
+    CHECK(result != NULL);
+    if (!result) return;
+    n_total = gpr_neb_result_n_images(result);
+    CHECK(n_total == 9);
+    CHECK(gpr_neb_result_converged(result) == 1);
+    CHECK(gpr_neb_result_convergence_status(result) != GPR_NEB_NOT_CONVERGED);
+    CHECK(calls > 0);
+    CHECK(gpr_neb_result_all_energies(result, energies, 9) == GPR_SUCCESS);
+    /* The path climbs the A-C saddle (-0.822, 0.624), E = -40.66, a
+     * barrier of about 106 above A on a band of nine images. */
+    printf("muller-brown barrier %.3f after %d oracle calls\n",
+           gpr_neb_result_barrier(result), calls);
+    CHECK(fabs(gpr_neb_result_barrier(result) - 106.0) < 12.0);
+    gpr_neb_result_destroy(result);
+}
+
+static void test_oracle_failure(void)
+{
+    const double reactant[2] = {-0.558224, 1.441726};
+    const double product[2] = {0.623499, 0.028038};
+    gpr_neb_config_t config = mb_neb_config();
+    failing_state_t state = {0, 4};
+    gpr_neb_t result = gpr_neb_search(failing_oracle, &state, reactant, product,
+                                      2, 7, &config);
+
+    /* The oracle never recovers: the search returns no result, the status
+     * names the oracle, and the process is still here. */
+    CHECK(result == NULL);
+    CHECK(gpr_last_status() == GPR_ERR_ORACLE);
+    CHECK(strlen(gpr_last_error()) > 0);
+    printf("oracle failure reported as %s: %s\n",
+           gpr_status_name(gpr_last_status()), gpr_last_error());
+    gpr_neb_result_destroy(result);
+}
+
+static void test_minimize_oracle_failure(void)
+{
+    const double start[2] = {-0.5, 1.4};
+    double x[2], e, g[2];
+    int converged = -1, n_calls = -1;
+    failing_state_t state = {0, 0};
+    gpr_atoms_t atoms = gpr_atoms_create_simple(1);
+    gpr_minimize_config_t config = gpr_minimize_config_defaults();
+    config.verbose = 0;
+
+    CHECK(atoms != NULL);
+    CHECK(gpr_minimize(failing_oracle, &state, start, 2, atoms, &config, x, &e,
+                       g, &converged, &n_calls) == GPR_ERR_ORACLE);
+    CHECK(strstr(gpr_last_error(), "oracle") != NULL);
+    gpr_atoms_destroy(atoms);
+}
+
+int main(void)
+{
+    test_version_and_abi();
+    test_runtime_configuration();
+    test_muller_brown_neb();
+    test_oracle_failure();
+    test_minimize_oracle_failure();
+    if (failures) fprintf(stderr, "%d checks failed\n", failures);
+    return failures ? 1 : 0;
+}

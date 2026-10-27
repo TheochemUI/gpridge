@@ -192,7 +192,7 @@ $k\bigl[(d_{i+1}-\ell_{i+1})-(d_i-\ell_i)\bigr]\tau_i$
 lengths up to a common offset, and every arc-length reparametrisation places
 the images at the cumulative fractions of $\ell$.  The equidistribution is a diagnostic
 (\texttt{chordLeakSpringRestLengths}): used as a live spring target it sent
-images to every kink of the band, not only to the ridge, and refreshing
+images to every kink of the band, including those away from the ridge, and refreshing
 it every outer iteration moved the targets under the relaxation so the
 band never settled. What the code does is local $h$-refinement where
 the certificate reads: a refined attempt inserts the midpoints of the
@@ -212,27 +212,21 @@ $\mathrm{H_2}+\mathrm{CO}$ approach and two across a 3~eV barrier.
 \label{sec:si-index}
 
 A stationary point of any index is a fixed point of the climbing-image force,
-so the converged image is certified separately: the Hessian of the true
-surface on the rigid-body complement, $P H P$, must have exactly one negative
-eigenvalue.  Hessian-vector products come from central differences of the
-oracle gradient, two calls each, and are combined by Lanczos with full
-reorthogonalisation, started from the surrogate's lowest mode.  Two facts fix
-the stopping rule.  The lowest Ritz value $\theta_1$ of any Krylov space is
-the minimum of the Rayleigh quotient over that space, hence
-$\lambda_1\le\theta_1$: a negative Ritz value already proves a descent
-direction.  A lower bound on $\lambda_2$, which is what ``no second negative
-curvature'' needs, has no Krylov analogue: for every proper subspace there is
-a symmetric matrix agreeing with $PHP$ on it and carrying a negative
-eigenvalue in the complement, so no residual test on a partial space can
-certify $\lambda_2\ge0$.  Two earlier variants failed exactly this way on
-24\_h2cnh, whose second true eigenvalue $-4.3$~eV/\AA$^2$ lies along a
-direction the surrogate had never seen: verifying the surrogate's second
-eigenvector on the oracle gave a true eigenpair at $+2.6$, and a Lanczos run
-stopped by a residual threshold accepted the same answer after one step.  The
-certificate therefore runs the tridiagonalisation to exhaustion, $3N-6$
-products (the only early exit is an invariant subspace to roundoff, after which
-the complement is restarted), and reads $\lambda_1,\lambda_2$ off the
-tridiagonal matrix exactly up to the difference error.  The cost, $2(3N-6)$
-oracle calls, is reported in its own bucket of the call breakdown; the probes
-join the training set, so a failed certificate warm-starts the band with the
-saddle's local shape already learned.
+so force convergence requires a separate index check. The true Hessian on
+the complement of rigid motion must have exactly one negative eigenvalue.
+A negative Ritz value proves a negative direction, since minimising the
+Rayleigh quotient over a subspace can only raise its minimum. A positive
+second Ritz value does not exclude a negative direction outside that
+subspace. A symmetric rank-one perturbation in an unmeasured direction
+leaves every measured action unchanged while changing the full index.
+
+The implementation therefore measures both signs along every column of a
+complete physical basis. The coarse cost is $2d$ oracle calls for physical
+dimension $d$; selected half-step refinements add two calls per column.
+A symmetric posterior combines these actions and their error estimates
+with the surrogate Hessian as a prior. The first two curvatures must resolve
+negative and positive, respectively, against their estimated spreads.
+Unresolved signs remain failures. The error estimates are empirical, so
+exhausting the basis addresses missing directions but does not establish a
+universal bound on finite-difference error. Every probe joins the training
+set and its cost enters the call breakdown.

@@ -20,6 +20,8 @@
 #include "PhaseTimers.h"
 #include "gpr/linalg/Backend.h"
 #include "gpr/linalg/CompensatedSum.h"
+#include "gpr/linalg/ExactSum.h"
+#include "gpr/linalg/MpiCollectives.h"
 #include "gpr/ml/BlockOwnership.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -38,6 +40,7 @@
 #include <omp.h>
 #endif
 
+#include <cstring>
 namespace gpr {
 
 inline Index_t GaussianProcessRegression::getNumberOfRepetitiveIndices(
@@ -340,8 +343,22 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
     const Eigen::VectorXd& ind_Ddim, const Eigen::VectorXd& uDdim,
     const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,
     CovFunc& cov_func, const Eigen::VectorXd& weights, Eigen::VectorXd& output,
-    bool do_reduce) const
+    bool do_reduce, bool select_prediction_product) const
 {
+    const auto product_mode = select_prediction_product
+                                  ? linalg::productMode()
+                                  : linalg::ProductMode::Compensated;
+    const auto contract = [&](const auto& matrix,
+                              const Eigen::VectorXd& coefficients) {
+        Eigen::VectorXd result(matrix.cols());
+        for (Eigen::Index col = 0; col < matrix.cols(); ++col) {
+            const Eigen::VectorXd column = matrix.col(col);
+            result(col) = linalg::evaluateStoredProduct(
+                column.data(), coefficients.data(),
+                static_cast<int>(coefficients.size()), product_mode);
+        }
+        return result;
+    };
     if constexpr (std::is_same<typename std::decay<CovFunc>::type,
                                SexpatCF>::value) {
         EigenMatrix joint_covariance;
@@ -351,7 +368,7 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
                 throw std::invalid_argument(
                     "manifold covariance weights do not match joint rows");
             }
-            output.noalias() = joint_covariance.transpose() * weights;
+            output = contract(joint_covariance, weights);
             return;
         }
     }
@@ -387,8 +404,8 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
             weights.data() + row_start, num_rep1);
 
         const auto matrix_block = !transpose_field ? field : field.transpose();
-        block_contribs.row(block_idx).noalias() =
-            (matrix_block.transpose() * weight_block).transpose();
+        block_contribs.row(block_idx) =
+            contract(matrix_block, weight_block).transpose();
         block_cols[static_cast<size_t>(block_idx)] = col_val;
     };
 
@@ -837,6 +854,13 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         // coordinates; the tied wrapper sums all three terms once.
         std::vector<double> Cdl(n_hp, 0.0);
         std::vector<double> Bdl(n_hp, 0.0);
+        std::vector<linalg::ExactSum> Bex(n_hp);
+#ifdef GPR_LINALG_SCALAPACK
+        // Owned entries of the distributed trace and quadratic terms enter
+        // exact accumulators, so their reduced values do not depend on the
+        // process grid that assigned the entries.
+        std::vector<linalg::ExactSum> Cdist(n_hp), Bdist(n_hp);
+#endif
         const Index_t Ddim_rows = (Index_t)ind_Ddim.rows();
         const Index_t num_rep = Ddim_rows / (ind_Ddim(Ddim_rows - 1) + 1);
         std::vector<double> alpha_k_quadratic;
@@ -878,20 +902,19 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         if (!serial_per_rank) _mpi_st.make_desc(dk_n, dk_n, dk_desc);
         bool use_cached_inverse_trace = false;
         bool release_cached_inverse_trace = false;
-        bool use_grouped_non_tile_trace = false;
+        bool use_pair_non_tile_trace = false;
         if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
-            use_grouped_non_tile_trace =
+            use_pair_non_tile_trace =
                 !serial_per_rank && !use_observation_tile_fast_path &&
-                hasTrainingPermutation() && !pair_derivative_groups.empty() &&
-                grad_geom_active && hutch_trace_W_ == nullptr &&
-                hssvd_trace_basis_ == nullptr &&
+                hasTrainingPermutation() && grad_geom_active &&
+                hutch_trace_W_ == nullptr && hssvd_trace_basis_ == nullptr &&
                 grad_geom_handle->pair_local.valid &&
                 grad_geom_handle->pair_local.n_conf == num_rep &&
                 (grad_geom_handle->pair_local.dof + 1) * num_rep == Ddim_rows &&
                 !alpha_k_quadratic.empty();
         }
-        std::vector<linalg::CompensatedSum> cached_inverse_trace(n_hp);
-        if (use_observation_tile_fast_path || use_grouped_non_tile_trace) {
+        std::vector<linalg::ExactSum> cached_inverse_trace(n_hp);
+        if (use_observation_tile_fast_path || use_pair_non_tile_trace) {
             const bool had_usable_cached_inverse =
                 _mpi_st.has_cached_inv() && _mpi_st.cached_inv_n() == dk_n;
             {
@@ -938,7 +961,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 const double shift = diagonal_nugget * value;
                 value += shift;
                 if (!alpha_k_quadratic.empty())
-                    Bdl[elt] += b(global_row) * shift * b(global_row);
+                    Bex[elt].addTripleProduct(b(global_row), shift,
+                                              b(global_row));
             }
             if (use_cached_inverse_trace) {
                 if (global_row < global_col) return;
@@ -959,9 +983,9 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 #endif
 
 #ifdef GPR_LINALG_SCALAPACK
-        bool grouped_non_tile_trace_done = false;
+        bool pair_non_tile_trace_done = false;
         if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
-            if (use_grouped_non_tile_trace && use_cached_inverse_trace) {
+            if (use_pair_non_tile_trace && use_cached_inverse_trace) {
                 const pairlocal::Weights weights =
                     pairlocal::weightsFromLogParameters(
                         grad_geom_theta, grad_geom_handle->pair_local.n_pt);
@@ -969,72 +993,150 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     pairlocal::TileEvaluator evaluator(
                         grad_geom_handle->pair_local, weights,
                         pair_derivative_groups);
-                    ++pair_local_grouped_gradients_for_testing_;
+                    if (!pair_derivative_groups.empty())
+                        ++pair_local_grouped_gradients_for_testing_;
                     const Index_t tile_size = evaluator.tileSize();
-                    const int block_size = _mpi_st.block_size();
-                    const auto owns_axis_interval = [&](Index_t observation,
-                                                        int coordinate,
-                                                        int count) {
-                        const Index_t first =
-                            observation * tile_size / block_size;
-                        const Index_t last =
-                            ((observation + 1) * tile_size - 1) / block_size;
-                        const Index_t first_owned =
-                            first +
-                            (coordinate - first % count + count) % count;
-                        return first_owned <= last;
-                    };
-                    std::vector<Index_t> owned_rows, owned_cols;
-                    for (Index_t obs = 0; obs < num_rep; ++obs) {
-                        if (owns_axis_interval(obs, _mpi_st.myrow(),
-                                               _mpi_st.nprow()))
-                            owned_rows.push_back(obs);
-                        if (owns_axis_interval(obs, _mpi_st.mycol(),
-                                               _mpi_st.npcol()))
-                            owned_cols.push_back(obs);
+                    // Each observation block has one contraction owner. The
+                    // computation layout may split it, so redistribute the
+                    // inverse entries before doing floating-point arithmetic.
+                    // Summing rounded contractions of zero-padded pieces
+                    // would make the derivative depend on the process grid.
+                    const int observation_block = static_cast<int>(tile_size);
+                    const int process_rows = _mpi_st.nprow();
+                    const int process_cols = _mpi_st.npcol();
+                    const int process_row = _mpi_st.myrow();
+                    const int process_col = _mpi_st.mycol();
+                    const double* inverse = _mpi_st.cached_inv();
+                    int inverse_ld = _mpi_st.cached_inv_desc()[8];
+                    std::vector<double> observation_inverse;
+                    if (_mpi_st.nprocs() > 1) {
+                        const int zero = 0;
+                        const int local_rows =
+                            numroc_(&dk_n, &observation_block, &process_row,
+                                    &zero, &process_rows);
+                        const int local_cols =
+                            numroc_(&dk_n, &observation_block, &process_col,
+                                    &zero, &process_cols);
+                        inverse_ld = std::max(1, local_rows);
+                        const int context = _mpi_st.context();
+                        int descriptor[9], info = 0;
+                        descinit_(descriptor, &dk_n, &dk_n, &observation_block,
+                                  &observation_block, &zero, &zero, &context,
+                                  &inverse_ld, &info);
+                        if (info != 0)
+                            throw std::runtime_error(
+                                "cannot describe observation inverse blocks");
+                        _mpi_st.require_lp64(
+                            _mpi_st.cached_inv_desc(),
+                            "observation inverse redistribution");
+                        _mpi_st.require_lp64(
+                            descriptor, "observation inverse redistribution");
+                        const std::int64_t entries =
+                            static_cast<std::int64_t>(inverse_ld) * local_cols;
+                        linalg::canonical::requireWorkspaceBudget(
+                            _mpi_st, "observation inverse blocks",
+                            entries * sizeof(double),
+                            linalg::availableHostBudget());
+                        observation_inverse.resize(static_cast<std::size_t>(
+                            std::max<std::int64_t>(1, entries)));
+                        Cpdgemr2d(dk_n, dk_n, inverse, 1, 1,
+                                  _mpi_st.cached_inv_desc(),
+                                  observation_inverse.data(), 1, 1, descriptor,
+                                  context);
+                        inverse = observation_inverse.data();
                     }
-                    // Backend blocks can split an observation tile. Each
-                    // lower entry contributes on its owner; zeros elsewhere
-                    // make the contraction linear across the process grid.
-                    // The scratch holds one observation tile, not a gathered
-                    // inverse or a derivative matrix per parameter.
-                    Eigen::MatrixXd owned_inverse(tile_size, tile_size);
-                    Eigen::MatrixXd diag;
+                    Eigen::MatrixXd diag, contraction_piece;
                     Eigen::VectorXd part;
-                    for (const Index_t obs_i: owned_rows) {
-                        for (const Index_t obs_j: owned_cols) {
-                            if (obs_j > obs_i) continue;
-                            owned_inverse.setZero();
-                            bool has_owned_entry = false;
-                            for (Index_t col = 0; col < tile_size; ++col) {
-                                const int global_col =
-                                    static_cast<int>(obs_j * tile_size + col);
-                                const Index_t row_start =
-                                    obs_i == obs_j ? col : 0;
-                                for (Index_t row = row_start; row < tile_size;
-                                     ++row) {
-                                    const int global_row = static_cast<int>(
-                                        obs_i * tile_size + row);
-                                    if (!_mpi_st.owns_global_entry(global_row,
-                                                                   global_col))
-                                        continue;
-                                    owned_inverse(row, col) =
-                                        _mpi_st.cached_inv_local_entry(
-                                            global_row, global_col);
-                                    has_owned_entry = true;
-                                }
-                            }
-                            if (!has_owned_entry) continue;
+                    std::vector<int> row_lane, col_lane;
+                    if (_mpi_st.reproducible()) {
+                        if (tile_size >
+                            std::numeric_limits<std::int64_t>::max() /
+                                sizeof(double) / tile_size)
+                            throw std::length_error(
+                                "canonical contraction exceeds addressable "
+                                "storage");
+                        const Index_t last_owned_row =
+                            process_row < num_rep
+                                ? process_row + ((num_rep - 1 - process_row) /
+                                                 process_rows) *
+                                                    process_rows
+                                : -1;
+                        const bool has_pairs = last_owned_row >= process_col;
+                        const std::int64_t bytes =
+                            has_pairs ? static_cast<std::int64_t>(tile_size) *
+                                            tile_size * sizeof(double)
+                                      : 0;
+                        linalg::canonical::requireWorkspaceBudget(
+                            _mpi_st, "canonical contraction block", bytes,
+                            linalg::availableHostBudget());
+                        if (has_pairs) {
+                            contraction_piece.resize(tile_size, tile_size);
+                            row_lane.resize(tile_size);
+                            col_lane.resize(tile_size);
+                        }
+                    }
+                    for (Index_t obs_i = process_row; obs_i < num_rep;
+                         obs_i += process_rows) {
+                        for (Index_t obs_j = process_col; obs_j <= obs_i;
+                             obs_j += process_cols) {
+                            const double* block =
+                                inverse + (obs_i / process_rows) * tile_size +
+                                (obs_j / process_cols) * tile_size * inverse_ld;
                             evaluator.prepare(obs_i, obs_j);
-                            evaluator.contract(owned_inverse.data(), 1,
-                                               tile_size, obs_i == obs_j, part);
                             const double weight = obs_i == obs_j ? 1.0 : 2.0;
-                            for (Index_t elt = 0; elt < n_hp; ++elt) {
-                                const Eigen::Index p = pair_parameter_indices
-                                    [static_cast<std::size_t>(elt)];
-                                if (p >= 0)
-                                    cached_inverse_trace[elt].addProduct(
-                                        weight, part(p));
+                            const auto accumulate_part = [&] {
+                                for (Index_t elt = 0; elt < n_hp; ++elt) {
+                                    const Eigen::Index p =
+                                        pair_parameter_indices
+                                            [static_cast<std::size_t>(elt)];
+                                    if (p >= 0)
+                                        cached_inverse_trace[elt].addProduct(
+                                            weight, part(p));
+                                }
+                            };
+                            if (_mpi_st.reproducible()) {
+                                // Two logical lanes per axis fix the rounding
+                                // partition of the factor blocks. The physical
+                                // grid moves complete observations; ExactSum
+                                // combines the same rounded pieces on any grid.
+                                const int nb = _mpi_st.block_size();
+                                for (Index_t c = 0; c < tile_size; ++c) {
+                                    row_lane[c] =
+                                        ((obs_i * tile_size + c) / nb) % 2;
+                                    col_lane[c] =
+                                        ((obs_j * tile_size + c) / nb) % 2;
+                                }
+                                for (int lane_i = 0; lane_i < 2; ++lane_i) {
+                                    for (int lane_j = 0; lane_j < 2; ++lane_j) {
+                                        contraction_piece.setZero();
+                                        bool has_entries = false;
+                                        for (Index_t col = 0; col < tile_size;
+                                             ++col) {
+                                            if (col_lane[col] != lane_j)
+                                                continue;
+                                            const Index_t first =
+                                                obs_i == obs_j ? col : 0;
+                                            for (Index_t row = first;
+                                                 row < tile_size; ++row) {
+                                                if (row_lane[row] != lane_i)
+                                                    continue;
+                                                contraction_piece(row, col) =
+                                                    block[row +
+                                                          col * inverse_ld];
+                                                has_entries = true;
+                                            }
+                                        }
+                                        if (!has_entries) continue;
+                                        evaluator.contract(
+                                            contraction_piece.data(), 1,
+                                            tile_size, obs_i == obs_j, part);
+                                        accumulate_part();
+                                    }
+                                }
+                            } else {
+                                evaluator.contract(block, 1, inverse_ld,
+                                                   obs_i == obs_j, part);
+                                accumulate_part();
                             }
                             if (obs_i != obs_j || diagonal_nugget <= 0.0)
                                 continue;
@@ -1043,8 +1145,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                  ++channel) {
                                 const int global = static_cast<int>(
                                     obs_i * tile_size + channel);
-                                if (!_mpi_st.owns_global_entry(global, global))
-                                    continue;
                                 const double alpha = b(global);
                                 for (Index_t elt = 0; elt < n_hp; ++elt) {
                                     const Eigen::Index p =
@@ -1054,13 +1154,15 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                     const double shift =
                                         diagonal_nugget * diag(p, channel);
                                     cached_inverse_trace[elt].addProduct(
-                                        owned_inverse(channel, channel), shift);
-                                    Bdl[elt] += alpha * shift * alpha;
+                                        block[channel + channel * inverse_ld],
+                                        shift);
+                                    Bex[elt].addTripleProduct(alpha, shift,
+                                                              alpha);
                                 }
                             }
                         }
                     }
-                    grouped_non_tile_trace_done = true;
+                    pair_non_tile_trace_done = true;
                 }
             }
         }
@@ -1117,7 +1219,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 [&](const Index_t row_val, const Index_t col_val,
                     const std::vector<FieldMatrixd>& fields,
                     const bool transpose_field,
-                    std::vector<linalg::CompensatedSum>& trace_out,
+                    std::vector<linalg::ExactSum>& trace_out,
                     std::vector<double>& quad_out) {
                     const double* inverse = _mpi_st.cached_inv();
                     const Eigen::Index stride =
@@ -1179,9 +1281,9 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 single_rank_dense_trace &&
                 std::getenv("GPR_GRADIENT_CHECK") != nullptr;
             struct DenseCheck {
-                std::vector<linalg::CompensatedSum>& trace;
+                std::vector<linalg::ExactSum>& trace;
                 std::vector<double>& quad;
-                std::vector<linalg::CompensatedSum> trace_dense;
+                std::vector<linalg::ExactSum> trace_dense;
                 std::vector<double> quad_dense;
                 std::vector<double> trace_before;
                 std::vector<double> quad_before;
@@ -1189,12 +1291,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 ~DenseCheck()
                 {
                     for (std::size_t elt = 0; elt < trace_dense.size(); ++elt) {
-                        const double entry_trace = trace[elt].sum +
-                                                   trace[elt].corr -
-                                                   trace_before[elt];
+                        const double entry_trace =
+                            trace[elt].value() - trace_before[elt];
                         const double entry_quad = quad[elt] - quad_before[elt];
-                        const double dense_trace =
-                            trace_dense[elt].sum + trace_dense[elt].corr;
+                        const double dense_trace = trace_dense[elt].value();
                         const double dense_quad = quad_dense[elt];
                         const bool trace_off =
                             std::abs(entry_trace - dense_trace) >
@@ -1231,14 +1331,13 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     if (check_dense_against_entrywise) {
                         check.reset(new DenseCheck{
                             cached_inverse_trace, Bdl,
-                            std::vector<linalg::CompensatedSum>(n_hp),
+                            std::vector<linalg::ExactSum>(n_hp),
                             std::vector<double>(n_hp, 0.0),
                             std::vector<double>(n_hp, 0.0),
                             std::vector<double>(n_hp, 0.0), row_val, col_val});
                         for (Index_t elt = 0; elt < n_hp; ++elt) {
                             check->trace_before[elt] =
-                                cached_inverse_trace[elt].sum +
-                                cached_inverse_trace[elt].corr;
+                                cached_inverse_trace[elt].value();
                             check->quad_before[elt] = Bdl[elt];
                         }
                         accumulate_owned_subset_dense(
@@ -1298,7 +1397,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                         : fields[elt](local_j, local_i);
                                 if (row_i_idx == col_j_idx)
                                     value += diagonal_nugget * value;
-                                Bdl[elt] += b(row_i_idx) * value * b(col_j_idx);
+                                Bex[elt].addTripleProduct(b(row_i_idx), value,
+                                                          b(col_j_idx));
                             }
                         }
                     }
@@ -1373,7 +1473,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                             if (!alpha_k_quadratic.empty()) {
                                                 const double bc =
                                                     b(global_row + c);
-                                                Bdl[elt] += bc * value * bc;
+                                                Bex[elt].addTripleProduct(
+                                                    bc, value, bc);
                                             }
                                         }
                                     }
@@ -1406,8 +1507,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     grad_geom_active && grad_geom_handle->has_per_rank_subset &&
                     grad_geom_handle->cols_rows.valid;
                 const bool use_streamed_subset =
-                    grad_geom_active && grad_geom_handle->streamed &&
-                    grad_geom_handle->factors.valid;
+                    grad_geom_active && grad_geom_handle->streamed;
                 FieldMatrixd shared_kernel_rc_storage;
                 FieldMatrixd shared_kernel_cr_storage;
                 std::vector<FieldMatrixd> shared_distances_rc_storage;
@@ -1515,14 +1615,38 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                          : OptionsForGradCalculation::D1 |
                                                OptionsForGradCalculation::D2 |
                                                OptionsForGradCalculation::D12;
-                        if (!buildCrossBlockDerivativesFactored(
-                                grad_geom_handle->factors, block_n, block_m,
-                                options, scratch))
-                            return nullptr;
                         const auto& rows =
                             transpose ? owned_obs_cols : owned_obs_rows;
                         const auto& cols =
                             transpose ? owned_obs_rows : owned_obs_cols;
+                        if (!grad_geom_handle->factors.valid) {
+                            // A spilled walked cache rebuilds the same owned
+                            // geometry and uses the shared-kernel derivative
+                            // formula, preserving the cached contraction bits.
+                            if constexpr (std::is_same_v<std::decay_t<CovFunc>,
+                                                         SexpatCF>) {
+                                FieldMatrixd row_coordinates, col_coordinates;
+                                build_observation_subset(block_n, rows,
+                                                         row_coordinates);
+                                build_observation_subset(block_m, cols,
+                                                         col_coordinates);
+                                FieldMatrixIdx row_dimension(1, 1),
+                                    col_dimension(1, 1);
+                                row_dimension(0, 0) = block_n;
+                                col_dimension(0, 0) = block_m;
+                                return cov_func.buildCrossBlockDerivativesOnly(
+                                           row_coordinates, col_coordinates,
+                                           options, row_dimension,
+                                           col_dimension, scratch)
+                                           ? &scratch
+                                           : nullptr;
+                            }
+                            return nullptr;
+                        }
+                        if (!buildCrossBlockDerivativesFactored(
+                                grad_geom_handle->factors, block_n, block_m,
+                                options, scratch))
+                            return nullptr;
                         if (rows.size() != static_cast<std::size_t>(num_rep) ||
                             cols.size() != static_cast<std::size_t>(num_rep)) {
                             for (auto* fields:
@@ -1718,11 +1842,12 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     }
                 }
             }
-        } else if (!serial_per_rank && !grouped_non_tile_trace_done) {
+        } else if (!serial_per_rank && !pair_non_tile_trace_done) {
             auto accumulate_distributed_block =
                 [&](const Index_t row_val, const Index_t col_val,
                     const FieldMatrixd& field, const Index_t elt,
-                    double& quad_accum, const bool transpose_field = false) {
+                    linalg::ExactSum& quad_accum,
+                    const bool transpose_field = false) {
                     const Index_t i_start = row_val * num_rep;
                     const Index_t j_start = col_val * num_rep;
 
@@ -1755,17 +1880,18 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                 elt, static_cast<Index_t>(perm_i),
                                 static_cast<Index_t>(perm_j), field_value);
                             if (alpha_k_quadratic.empty())
-                                quad_accum += b(alpha_i_index) * field_value *
-                                              b(alpha_j_index) *
-                                              (global_i == global_j
-                                                   ? 1.0 + diagonal_nugget
-                                                   : 1.0);
+                                quad_accum.addTripleProduct(
+                                    b(alpha_i_index),
+                                    field_value * (global_i == global_j
+                                                       ? 1.0 + diagonal_nugget
+                                                       : 1.0),
+                                    b(alpha_j_index));
                         }
                     }
                 };
 
             for (Index_t elt = 0; elt < DKffa.size(); ++elt)
-                accumulate_distributed_block(0, 0, DKffa[elt], elt, Bdl[elt]);
+                accumulate_distributed_block(0, 0, DKffa[elt], elt, Bdist[elt]);
 
             std::vector<FieldMatrixd> Kdf;
             std::vector<FieldMatrixd> Kdf2;
@@ -1824,11 +1950,11 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
                 for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
                     accumulate_distributed_block(uDdim[n], 0, Kdf[elt], elt,
-                                                 Bdl[elt]);
+                                                 Bdist[elt]);
                     accumulate_distributed_block(0, uDdim[n], Kdf[elt], elt,
-                                                 Bdl[elt], true);
+                                                 Bdist[elt], true);
                     accumulate_distributed_block(uDdim[n], uDdim[n], D[elt],
-                                                 elt, Bdl[elt]);
+                                                 elt, Bdist[elt]);
                 }
 
                 for (Index_t m = n + 1; m < uDdim.size(); ++m) {
@@ -1866,20 +1992,43 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     }
 
                     for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
-                        accumulate_distributed_block(uDdim[n], uDdim[m],
-                                                     Kdf2[elt], elt, Bdl[elt]);
                         accumulate_distributed_block(
-                            uDdim[m], uDdim[n], Kdf2[elt], elt, Bdl[elt], true);
+                            uDdim[n], uDdim[m], Kdf2[elt], elt, Bdist[elt]);
+                        accumulate_distributed_block(uDdim[m], uDdim[n],
+                                                     Kdf2[elt], elt, Bdist[elt],
+                                                     true);
                     }
                 }
             }
         }
 
-        if (!serial_per_rank && !use_cached_inverse_trace) {
+        if (!serial_per_rank && !use_cached_inverse_trace && n_hp > 0) {
+            // tr(C^{-1} dK) for every parameter from one inverse of the
+            // factor: about 2n^3/3 in place of 2n^3 per parameter for
+            // substitutions, by the same formula at every rank count. The
+            // inverse is not kept.
+            std::vector<double> inverse;
+            int inverse_desc[9];
+            bool inverse_ok = false;
+            {
+                ScopedPhaseTimer inverse_timer(
+                    PhaseTimers::gradient_inverse_seconds);
+                inverse_ok = backend().factor_inverse_lower(L, dk_n, inverse,
+                                                            inverse_desc);
+            }
+            if (!inverse_ok)
+                throw std::runtime_error(
+                    "ScaLAPACK gradient path could not invert the training "
+                    "Cholesky factor");
+            const int dk_ld = std::max(1, dk_desc[8]);
             for (Index_t elt = 0; elt < n_hp; ++elt) {
-                Cdl[elt] =
-                    backend().trace_cholesky_solve_scalapack_distributed_local(
-                        L, DKdist[elt].data(), dk_desc, dk_n, dk_n);
+                const double* dk = DKdist[elt].data();
+                Cdist[elt] = backend().trace_lower_symmetric_local(
+                    inverse.data(), std::max(1, inverse_desc[8]), dk_n,
+                    [&](int, int, int il, int jl) {
+                        return dk[static_cast<size_t>(il) +
+                                  static_cast<size_t>(jl) * dk_ld];
+                    });
             }
         }
 #endif
@@ -2191,17 +2340,15 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         {
 #ifdef GPR_LINALG_SCALAPACK
             if (use_cached_inverse_trace && n_hp > 0) {
-                std::vector<double> trace_parts(2 * n_hp);
-                for (Index_t elt = 0; elt < n_hp; ++elt) {
-                    trace_parts[elt] = cached_inverse_trace[elt].sum;
-                    trace_parts[n_hp + elt] = cached_inverse_trace[elt].corr;
-                }
+                // Exact accumulators merge by integer addition, so the
+                // reduced trace is the correctly rounded exact sum for any
+                // partition of the entries over ranks.
                 if (_mpi_np > 1)
-                    backend().ordered_sum_bcast(
-                        trace_parts.data(),
-                        static_cast<int>(trace_parts.size()));
+                    linalg::exact_sum_bcast(cached_inverse_trace.data(),
+                                            static_cast<int>(n_hp),
+                                            mpiContext());
                 for (Index_t elt = 0; elt < n_hp; ++elt)
-                    Cdl[elt] = trace_parts[elt] + trace_parts[n_hp + elt];
+                    Cdl[elt] = cached_inverse_trace[elt].value();
                 if (std::getenv("GPR_GRADIENT_PRINT") != nullptr) {
                     std::fprintf(stderr, "[gradient-final] n=%ld",
                                  static_cast<long>(Ddim_rows));
@@ -2217,30 +2364,27 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     std::fprintf(stderr, "\n");
                 }
             }
-            if (!serial_per_rank && _mpi_np > 1 && n_hp > 0) {
-                if (use_cached_inverse_trace) {
-                    if (alpha_k_quadratic.empty() || diagonal_nugget > 0.0)
-                        backend().ordered_sum_bcast(Bdl.data(),
-                                                    static_cast<int>(n_hp));
-                } else if (!alpha_k_quadratic.empty() &&
-                           diagonal_nugget == 0.0) {
-                    backend().ordered_sum_bcast(Cdl.data(),
-                                                static_cast<int>(n_hp));
-                } else {
-                    // Combine the Cdl (trace term) and Bdl (quadratic term)
-                    // ordered_sum_bcast collectives into one. Per-element
-                    // reduction order is identical to two separate bcasts
-                    // because ordered_sum_bcast iterates entries by index then
-                    // ranks by canonical order, so the two halves of the buffer
-                    // reduce independently in the same per-element order.
-                    std::vector<double> trace_and_quad(2 * n_hp);
-                    std::copy_n(Cdl.data(), n_hp, trace_and_quad.data());
-                    std::copy_n(Bdl.data(), n_hp, trace_and_quad.data() + n_hp);
-                    backend().ordered_sum_bcast(trace_and_quad.data(),
-                                                static_cast<int>(2 * n_hp));
-                    std::copy_n(trace_and_quad.data(), n_hp, Cdl.data());
-                    std::copy_n(trace_and_quad.data() + n_hp, n_hp, Bdl.data());
+            // The owned trace, quadratic and nugget terms are exact
+            // accumulators in every distributed mode; their merge across
+            // ranks is an integer sum, so the gradient is the correctly
+            // rounded value for any partition of the entries.
+            if (!serial_per_rank && n_hp > 0) {
+                if (_mpi_np > 1) {
+                    backend().exact_sum_bcast(Cdist.data(),
+                                              static_cast<int>(n_hp));
+                    backend().exact_sum_bcast(Bdist.data(),
+                                              static_cast<int>(n_hp));
+                    backend().exact_sum_bcast(Bex.data(),
+                                              static_cast<int>(n_hp));
                 }
+                for (Index_t elt = 0; elt < n_hp; ++elt) {
+                    if (!use_cached_inverse_trace)
+                        Cdl[elt] += Cdist[elt].value();
+                    Bdl[elt] += Bdist[elt].value() + Bex[elt].value();
+                }
+            } else if (n_hp > 0) {
+                for (Index_t elt = 0; elt < n_hp; ++elt)
+                    Bdl[elt] += Bex[elt].value();
             }
             if (release_cached_inverse_trace) _mpi_st.invalidate_inv();
 #endif
@@ -2422,6 +2566,7 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
     int mpi_rank = 0, mpi_np = 1;
     if (!serial_per_rank) {
         auto& mpi_st = backend().distributed();
+        mpi_st.initialize();
         mpi_rank = mpi_st.myrank();
         mpi_np = mpi_st.nprocs();
     }
@@ -2429,6 +2574,7 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
     const int mpi_rank = 0, mpi_np = 1;
 #endif
 
+    [[maybe_unused]] bool pair_tiles_used = false;
     const bool local_ok = [&]() {
         if (!geom.valid || sexpat_cov_func == nullptr) return false;
         if (geom.n != x.rows() || ind_Ddim.size() != x.rows()) return false;
@@ -2438,6 +2584,13 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
                 static_cast<Index_t>(geom.uDdim(i))) {
                 return false;
             }
+        }
+
+        const auto local = tryPairLocalDirectionalCovariance(
+            geom, ind_Ddim, direction, first, second, mpi_rank, mpi_np);
+        if (local.has_value()) {
+            pair_tiles_used = true;
+            return *local;
         }
 
         const Eigen::VectorXd theta = sexpat_cov_func->combineParameters();
@@ -2538,9 +2691,10 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
     bool failed = !local_ok;
 #ifdef GPR_LINALG_SCALAPACK
     if (!serial_per_rank && mpi_np > 1) {
-        const bool local_failed = failed;
-        MPI_Allreduce(&local_failed, &failed, 1, MPI_C_BOOL, MPI_LOR,
+        int state[3] = {failed, pair_tiles_used, !pair_tiles_used};
+        MPI_Allreduce(MPI_IN_PLACE, state, 3, MPI_INT, MPI_MAX,
                       backend().distributed().world_comm());
+        failed = state[0] || (state[1] && state[2]);
     }
 #endif
     // All ranks agree on rejection before entering covariance collectives.
@@ -2552,10 +2706,17 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
 
 #ifdef GPR_LINALG_SCALAPACK
     if (!serial_per_rank && mpi_np > 1) {
-        backend().ordered_sum_bcast(first.data(),
-                                    static_cast<int>(first.size()));
-        backend().ordered_sum_bcast(second.data(),
-                                    static_cast<int>(second.size()));
+        if (pair_tiles_used) {
+            linalg::replicate_owned_values(first.data(), first.size(),
+                                           backend().mpi());
+            linalg::replicate_owned_values(second.data(), second.size(),
+                                           backend().mpi());
+        } else {
+            backend().ordered_sum_bcast(first.data(),
+                                        static_cast<int>(first.size()));
+            backend().ordered_sum_bcast(second.data(),
+                                        static_cast<int>(second.size()));
+        }
     }
 #endif
 

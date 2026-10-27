@@ -3021,7 +3021,6 @@ TEST_F(SCGTest, optInLeaveOneOutObjectiveRoutesThroughOptimizer)
         gpr::HyperparameterObjectiveMode::LOO);
     data.model.setHssvdBackend(true);
     data.model.setHssvdObjectiveContractions(true);
-    data.model.setScgMaxIterationsForTesting(1);
     data.model.resetLeaveOneOutObjectiveEvaluationsForTesting();
 
     data.model.optimize(makeTwoPointObservation(data.x, data.y));
@@ -3102,7 +3101,7 @@ TEST_F(SCGTest, inlaOptimizerNewtonModeEscapesTinyHeuristicLengthscaleSeed)
 }
 
 #ifdef USE_RGMIN
-TEST_F(SCGTest, inlaDestRfoUsesFiniteUnsquashedLogBox)
+TEST_F(SCGTest, inlaRgRfoUsesFiniteUnsquashedLogBox)
 {
     ScgFixtureData data;
     setupScgFixture(data);
@@ -3111,7 +3110,8 @@ TEST_F(SCGTest, inlaDestRfoUsesFiniteUnsquashedLogBox)
         data.model.getSexpAtCovarianceFunction().combineParameters();
     Eigen::VectorXd lower;
     Eigen::VectorXd upper;
-    data.model.calculateInlaModeLogBoundsForTesting(seed, 1.0e-6, lower, upper);
+    data.model.calculateInlaModeLogBoundsForTesting(seed, 1.0e-6, data.x,
+                                                    data.y, lower, upper);
     ASSERT_EQ(lower.size(), seed.size());
     ASSERT_EQ(upper.size(), seed.size());
     for (Eigen::Index i = 0; i < lower.size(); ++i) {
@@ -3532,7 +3532,7 @@ TEST_F(SCGTest, RgminScgQuadraticBowlMatchesInTreeExactCurvature)
     EXPECT_NEAR(ffi_w(1), 0.0, 1e-4);
 }
 #else
-TEST_F(SCGTest, RgminScgParityRequiresDestAbi)
+TEST_F(SCGTest, RgminScgParityRequiresRgAbi)
 {
     // Fail-closed: the d016 NLML identity gate is the dest ABI. A
     // test_scg build that claims USE_RGMIN without dest xts.h does not

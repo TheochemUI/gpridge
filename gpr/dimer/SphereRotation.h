@@ -15,6 +15,7 @@
 #include <memory>
 
 #include "../../structures/Structures.h"
+#include "../ml/RgminAbi.h"
 
 namespace dimer {
 
@@ -44,6 +45,7 @@ public:
         control.gtol = 0.0;
         control.istep = 1.0;
         control.memory = memory;
+        ::gpr::rgmin_abi::requireCompatibleLibrary();
         solver_.reset(
             rgmin_solver_create(RGMIN_LBFGS, &control, physical.cols()));
         if (!solver_) return false;

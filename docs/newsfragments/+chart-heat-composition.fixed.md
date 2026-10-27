@@ -1,1 +1,0 @@
-Compose coordinate-chart and geodesic-heat kernels with independent parameters across joint energy-gradient training, prediction, posterior variance, and analytic Hessian actions. GP-OIE fits the selected composition before relaxation and preserves each component across refits.

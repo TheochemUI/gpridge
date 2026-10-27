@@ -1,1 +1,0 @@
-C and Python callers can wrap an rgpot-style PES through `PotentialWrapper::from_force_with_uncertainty` / `from_rgpot`. The C ABI adds `gpr_potential_from_force_with_uncertainty` (rgpot C++ types cannot be named from C); Python adds `PotentialWrapper.from_rgpot` and `gpr_optim.from_rgpot`.

@@ -19,6 +19,7 @@
 #include <Eigen/Cholesky>
 
 #include "CovarianceEquilibration.h"
+#include "TrainingCholesky.h"
 
 namespace gpr {
 namespace linalg {
@@ -28,6 +29,16 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
     if (C.rows() != C.cols()) return false;
     CovarianceEquilibration scaling;
     if (!scaling.compute(C.diagonal())) return false;
+    if (trainingCholeskySelected(C.rows())) {
+        EigenMatrix lower = EigenMatrix::NullaryExpr(
+            C.rows(), C.cols(), [&](Eigen::Index i, Eigen::Index j) {
+                return i >= j ? scaling.covariance(C(i, j), i, j) : 0.0;
+            });
+        if (!trainingCholeskyLower(lower)) return false;
+        scaling.restoreFactor(lower);
+        L = std::move(lower);
+        return true;
+    }
     Eigen::LLT<EigenMatrix> llt;
     llt.compute(EigenMatrix::NullaryExpr(
         C.rows(), C.cols(), [&](Eigen::Index i, Eigen::Index j) {

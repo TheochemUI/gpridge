@@ -15,28 +15,30 @@
 #include <vector>
 
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../../prior/CovalentBondPrior.h"
 #include "../GaussianProcessRegression.h"
 #include "../LaplaceINLA.h"
+#include "../MapObjective.h"
 #include "../laplace/ScopedKernelState.h"
 #include "Helpers.h"
 
 #ifdef USE_RGMIN
 #if defined(__has_include)
 #if !__has_include(<rgmin.h>)
-#error "USE_RGMIN requires dest rgmin include/rgmin.h"
+#error "USE_RGMIN requires rgmin include/rgmin.h"
 #endif
 #endif
 #include <rgmin.h>
 
 #include <rgmin/optimize.hpp>
 
+#include "../RgminAbi.h"
 #include "../RgminObjective.h"
 #endif
 
 namespace gpr {
 
 using detail::inlaClipToLogBox;
-using detail::kInlaMaxLogMagnSigma2;
 
 #ifdef USE_RGMIN
 namespace {
@@ -139,9 +141,48 @@ rgmin_status_t inlaHess(void* user, const DLManagedTensorVersioned* x,
 }  // namespace
 #endif
 
+double GaussianProcessRegression::inlaMinimumLengthScale(double range_x) const
+{
+    double floor = std::max(1.0e-6, range_x * 1.0e-3);
+    if (!ls_seed_chemical_floor_ || !std::isfinite(floor)) return floor;
+    const priors::CovalentBondPrior bond_prior(atoms_config);
+    const Eigen::VectorXd chemical =
+        bond_prior.lengthScalePerPairtype().cwiseInverse();
+    double covalent = 0.0;
+    for (Eigen::Index k = 0; k < chemical.size(); ++k) {
+        if (!std::isfinite(chemical(k)) || !(chemical(k) > 0.0)) continue;
+        covalent =
+            covalent == 0.0 ? chemical(k) : std::min(covalent, chemical(k));
+    }
+    if (covalent > 0.0) floor = std::max(floor, covalent);
+    return floor;
+}
+
+// The ceiling on log(magnSigma2) the MAP objective places over the same
+// targets: log(100 v), v the larger of the robust energy variance and the
+// force-implied variance (MapObjective.h). A fixed ceiling holds the fitted
+// amplitude below what the targets need wherever they span more than it
+// allows, and the fit then shortens every length scale to reach the forces.
+double GaussianProcessRegression::inlaMaxLogMagnSigma2(
+    const EigenMatrix& x, const Eigen::VectorXd& y,
+    const Eigen::VectorXd& theta_seed) const
+{
+    const Eigen::Index columns = x.cols();
+    Eigen::Index energies = columns > 0 ? y.size() / columns : 0;
+    if (!(energies > 0 && energies < y.size() &&
+          energies * columns == y.size()))
+        energies = y.size();
+    const Eigen::Index covariance_parameters =
+        hasTrailingLikelihoodNoiseParameter(theta_seed) ? theta_seed.size() - 1
+                                                        : theta_seed.size();
+    return funcmin::mapMaxLogMagnSigma2(funcmin::mapRobustSignalVarianceAnchor(
+        x, energies, y, theta_seed.head(covariance_parameters)));
+}
+
 void GaussianProcessRegression::calculateInlaModeLogBounds(
     const Eigen::VectorXd& theta_seed, const double min_lengthscale,
-    Eigen::VectorXd& lower, Eigen::VectorXd& upper) const
+    const double max_log_magn_sigma2, Eigen::VectorXd& lower,
+    Eigen::VectorXd& upper) const
 {
     lower.resize(0);
     upper.resize(0);
@@ -155,7 +196,7 @@ void GaussianProcessRegression::calculateInlaModeLogBounds(
     const double amplitude_scale2 =
         (amplitude_prior.getS2() > 0.0) ? amplitude_prior.getS2() : 1.0;
     lower(0) = std::log(std::max(1.0e-12, 1.0e-6 * amplitude_scale2));
-    upper(0) = kInlaMaxLogMagnSigma2;
+    upper(0) = max_log_magn_sigma2;
     if (lower(0) >= upper(0)) lower(0) = upper(0) - std::log(1.0e6);
 
     const PriorBase length_prior =
@@ -206,15 +247,14 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
     if (theta_seed.size() == 0 || !theta_seed.allFinite()) return false;
 
     aux::Distance distance;
-    FieldMatrixd dist;
     FieldMatrixd unit_lengthscale(1, 1);
     unit_lengthscale.setConstant(1.0);
-    distance.dist_at(x, x, atoms_config, unit_lengthscale, dist);
-    const double range_x = dist.size() == 0 ? 0.0 : dist.maxCoeff();
-    const double min_lengthscale = std::max(1.0e-6, range_x * 1.0e-3);
+    const double range_x = distance.range_at(x, atoms_config, unit_lengthscale);
+    const double min_lengthscale = inlaMinimumLengthScale(range_x);
     Eigen::VectorXd lower;
     Eigen::VectorXd upper;
-    calculateInlaModeLogBounds(theta_seed, min_lengthscale * 1.05, lower,
+    calculateInlaModeLogBounds(theta_seed, min_lengthscale * 1.05,
+                               inlaMaxLogMagnSigma2(x, y, theta_seed), lower,
                                upper);
     const int p = static_cast<int>(theta_seed.size());
     if (lower.size() != p || upper.size() != p) return false;
@@ -254,6 +294,7 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
 
     std::vector<double> wbuf(static_cast<std::size_t>(p));
     Eigen::Map<Eigen::VectorXd>(wbuf.data(), p) = theta;
+    ::gpr::rgmin_abi::requireCompatibleLibrary();
     const funcmin::RgminTensorHandle xt(
         rgmin_tensor_borrow_cpu_f64(wbuf.data(), wbuf.size()));
     if (!xt) return false;
@@ -271,7 +312,8 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
     ctrl.gtol = kGradientTolerance;
     ctrl.istep = 1.0;
     ctrl.memory = 0;
-    ctrl.maxmove = 0.0;
+    // Hyperparameters, not atoms: no step cap of any kind.
+    ctrl.maxmove = -1.0;
 
     Eigen::VectorXd best_theta = theta;
     double best_phi = std::numeric_limits<double>::infinity();
@@ -483,6 +525,21 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
         return false;
     }
     theta_mode = best_theta;
+    if (retain_fitted_hyperparameter_density_) {
+        funcmin::MapObjectiveConfig density_config;
+        density_config.barrier_strength = 0.0;
+        density_config.weight_mode = MapPriorWeightMode::Annealed;
+        density_config.parameter_lower = lower;
+        density_config.parameter_upper = upper;
+        const Eigen::Index configurations = (x_ind.array() == 0.0).count();
+        const Eigen::Index dimensions =
+            static_cast<Eigen::Index>(x_ind.maxCoeff());
+        Coord fit_positions;
+        if (dimensions > 0 && dimensions <= x.cols())
+            fit_positions = x.topLeftCorner(configurations, dimensions);
+        captureFittedHyperparameterDensity(fit_positions, y, theta_mode,
+                                           density_config, 1.0, false);
+    }
     if (best_theta.size() == p && best_theta.allFinite() &&
         inverse_hessian.rows() == p && inverse_hessian.cols() == p &&
         inverse_hessian.allFinite()) {

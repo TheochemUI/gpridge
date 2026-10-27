@@ -36,24 +36,30 @@ public:
     virtual ~ProblemSetUp();
 
     /**
-     * @brief Activate inactive frozen atoms within the given radius.
+     * @brief Update the active frozen-atom set for one or more configurations.
      *
-     * Activates inactive frozen atoms within the radius \e actdist_fro from
-     * some moving atom in configurations \e R_new. These frozen atoms are then
-     * taken into account in the covariance function.
+     * If \c nn_frozen is positive, the active set contains the nearest
+     * \c nn_frozen atoms selected from the active and inactive frozen atoms,
+     * measured against every configuration in \p R. Otherwise, inactive atoms
+     * within \p activation_distance are activated; a nonpositive distance
+     * activates all inactive atoms. When \c evict_frozen is enabled, active
+     * atoms outside a positive activation radius return to the inactive set.
+     * Radius and nearest-neighbour distances use the configured periodic cell.
+     * Pair-type indices are added when the active set introduces a new pair.
      *
-     * When a frozen atoms is activated, its coordinates and atomtype index are
-     * added to \e conf_info.conf_fro and \e conf_info.atomtype_fro,
-     * respectively, and removed from  \e conf_info_inactive.conf_fro and
-     * \e conf_info_inactive.atomtype_fro. If the new frozen atom activates new
-     * pairtypes, also \e conf_info.pairtype and \e conf_info.n_pt are updated.
+     * Frozen atoms that coincide with moving atoms are removed from the
+     * frozen sets. The active set is rebuilt only when its membership changes,
+     * preserving feature order otherwise.
      *
-     * @param R Coordinates of moving atoms
-     * @param activation_distance Activation distance for moving+frozen atom
-     * pairs (pass a negative value if you want to activate all atoms)
-     * @param atoms_config Structure including information about the
-     *                     configurations necessary for the GP model
-     * @return True if new active frozen atoms included, False if not
+     * @param R Configurations with one row per geometry. Each row may contain
+     * moving-atom coordinates only or the full frame; frozen coordinates in a
+     * full-frame row do not participate in selection.
+     * @param activation_distance Radius for activating and, when enabled,
+     * evicting frozen atoms.
+     * @param atoms_config Structure and active/inactive atom sets used by the
+     * GP model.
+     * @return True if the active frozen-atom membership changes; false
+     * otherwise.
      */
     bool activateFrozenAtoms(const gpr::Coord& R,
                              const double activation_distance,
@@ -90,13 +96,23 @@ public:
      * @param mid_point Coordinates, energy and gradients of the middle point of
      * the dimer (1 x D)
      * @param general_potential Reference to a type-erased potential wrapper
-     * @param num_of_gen_potential_calls Number of calls for general potential
+     * @param num_of_calls Number of calls for the general potential
+     * @param batch_chunk Oracle batch chunk (pot::OracleBatchLayout::chunk):
+     * 0 evaluates every image a rank owns in one call, K cuts the images
+     * into contiguous chunks of K
+     *
+     * Images are shared out over the MPI ranks by a layout-independent
+     * owner map, each rank evaluates its images in one call through the
+     * potential's batch surface where it has one, a failure on any rank
+     * reaches every rank before the values are exchanged, and every rank
+     * holds the same energies and gradients afterwards.
      */
     void calculateGeneralPotential(const gpr::AtomsConfiguration& atoms_config,
                                    const gpr::vector3_reg (&cell_dimensions)[3],
                                    gpr::Observation& mid_point,
                                    pot::PotentialWrapper& general_potential,
-                                   gpr::Index_t& num_of_calls);
+                                   gpr::Index_t& num_of_calls,
+                                   Eigen::Index batch_chunk = 0);
 
     /**
      * @brief Update an atomic configuration with new coordinates for the

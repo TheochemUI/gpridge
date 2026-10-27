@@ -4,12 +4,44 @@
 #ifndef GPR_LINALG_MPI_COLLECTIVES_H_
 #define GPR_LINALG_MPI_COLLECTIVES_H_
 
+#include <algorithm>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
+#include "CompensatedSum.h"
+#include "ExactSum.h"
 #include "MpiContext.h"
 
 namespace gpr::linalg {
+
+/// Replicate entries with exactly one owner and positive zero elsewhere.
+/// Integer OR preserves the owner's bits, including signed zero, without
+/// rounding or a rank-dependent floating-point reduction.
+inline void replicate_owned_values(double* data, std::size_t count,
+                                   const MpiContext& context)
+{
+    if (count == 0 || context.nprocs == 1) return;
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+    constexpr std::size_t panel_size = 131072;
+    std::vector<std::uint64_t> bits(std::min(count, panel_size));
+    for (std::size_t offset = 0; offset < count; offset += bits.size()) {
+        const auto length = std::min(bits.size(), count - offset);
+        for (std::size_t i = 0; i < length; ++i)
+            bits[i] = std::bit_cast<std::uint64_t>(data[offset + i]);
+        MPI_Allreduce(MPI_IN_PLACE, bits.data(), static_cast<int>(length),
+                      MPI_UINT64_T, MPI_BOR, context.comm);
+        for (std::size_t i = 0; i < length; ++i)
+            data[offset + i] = std::bit_cast<double>(bits[i]);
+    }
+#else
+    (void)data;
+    throw std::logic_error("distributed replication requires MPI");
+#endif
+}
 
 /// Replicate a sum with at most one nonzero contributor per entry. Adding
 /// positive zeros preserves that contributor's value regardless of the
@@ -66,6 +98,85 @@ inline void ordered_sum_bcast(double* data, int count,
 
 #else
     (void)data;
+    throw std::logic_error("distributed reduction requires MPI");
+#endif
+}
+
+/// Merge compensated contributions in rank order, retaining the rounding
+/// error from adding their main sums in the resulting correction.
+inline void compensated_sum_bcast(CompensatedSum* data, int count,
+                                  const MpiContext& context)
+{
+    if (count <= 0 || context.nprocs == 1) return;
+    if (count > std::numeric_limits<int>::max() / 2)
+        throw std::length_error("compensated reduction exceeds MPI count");
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+    std::vector<double> parts(2 * static_cast<std::size_t>(count));
+    for (int i = 0; i < count; ++i) {
+        parts[i] = data[i].sum;
+        parts[count + i] = data[i].corr;
+    }
+    std::vector<double> gathered;
+    if (context.rank == 0)
+        gathered.resize(parts.size() *
+                        static_cast<std::size_t>(context.nprocs));
+    MPI_Gather(parts.data(), static_cast<int>(parts.size()), MPI_DOUBLE,
+               context.rank == 0 ? gathered.data() : nullptr,
+               static_cast<int>(parts.size()), MPI_DOUBLE, 0, context.comm);
+    if (context.rank == 0) {
+        for (int i = 0; i < count; ++i) {
+            CompensatedSum combined;
+            for (int rank = 0; rank < context.nprocs; ++rank) {
+                const std::size_t offset =
+                    static_cast<std::size_t>(rank) * parts.size();
+                combined.add(gathered[offset + i]);
+                combined.add(gathered[offset + count + i]);
+            }
+            parts[i] = combined.sum;
+            parts[count + i] = combined.corr;
+        }
+    }
+    MPI_Bcast(parts.data(), static_cast<int>(parts.size()), MPI_DOUBLE, 0,
+              context.comm);
+    for (int i = 0; i < count; ++i) {
+        data[i].sum = parts[i];
+        data[i].corr = parts[count + i];
+    }
+#else
+    (void)data;
+    throw std::logic_error("distributed reduction requires MPI");
+#endif
+}
+
+/// Replace each accumulator by the exact sum over the process group and
+/// replicate the result. Digits are integers, so the reduction is
+/// associative: the outcome does not depend on the rank count, the reduction
+/// tree or the way the addends were split over ranks.
+inline void exact_sum_bcast(ExactSum* sums, int count,
+                            const MpiContext& context)
+{
+    if (count <= 0 || context.nprocs == 1) return;
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+    constexpr int kDigits = ExactSum::kLimbs;
+    std::vector<std::int64_t> digits(static_cast<std::size_t>(count) * kDigits);
+    std::vector<double> nonfinite(static_cast<std::size_t>(count));
+    for (int i = 0; i < count; ++i) {
+        sums[i].normalize();
+        std::copy_n(sums[i].limbs(), kDigits,
+                    digits.data() + static_cast<std::size_t>(i) * kDigits);
+        nonfinite[static_cast<std::size_t>(i)] = sums[i].nonfinite();
+    }
+    MPI_Allreduce(MPI_IN_PLACE, digits.data(), static_cast<int>(digits.size()),
+                  MPI_INT64_T, MPI_SUM, context.comm);
+    MPI_Allreduce(MPI_IN_PLACE, nonfinite.data(), count, MPI_DOUBLE, MPI_SUM,
+                  context.comm);
+    for (int i = 0; i < count; ++i) {
+        sums[i].assignLimbs(digits.data() +
+                            static_cast<std::size_t>(i) * kDigits);
+        sums[i].setNonfinite(nonfinite[static_cast<std::size_t>(i)]);
+    }
+#else
+    (void)sums;
     throw std::logic_error("distributed reduction requires MPI");
 #endif
 }

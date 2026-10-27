@@ -8,6 +8,7 @@
 #include <stdexcept>
 
 #ifdef USE_RGMIN
+#include "../../../gpr/ml/RgminAbi.h"
 #include "../../../gpr/ml/RgminLbfgs.h"
 #endif
 
@@ -130,8 +131,46 @@ TEST(RgminLbfgsTest, BowlSolvesInFewOuterSteps)
     EXPECT_LE(opt.lastSteps, 5u);
     EXPECT_LE(evals, 16);
 }
+
+TEST(RgminAbiTest, LinkedLibraryAcceptsTheHeaderStamp)
+{
+    const auto header = gpr::rgmin_abi::headerStamp();
+    const auto library = gpr::rgmin_abi::libraryStamp();
+    RecordProperty("header_stamp", gpr::rgmin_abi::describe(header));
+    RecordProperty("library_stamp", gpr::rgmin_abi::describe(library));
+    EXPECT_EQ(header.major, static_cast<unsigned>(GPR_RGMIN_ABI_MAJOR));
+    EXPECT_GE(header.minor, static_cast<unsigned>(GPR_RGMIN_ABI_MIN_MINOR));
+    EXPECT_EQ(library.major, header.major);
+    EXPECT_EQ(library.layout, header.layout);
+    EXPECT_TRUE(gpr::rgmin_abi::linkedLibraryMismatch().empty())
+        << gpr::rgmin_abi::linkedLibraryMismatch();
+    EXPECT_NO_THROW(gpr::rgmin_abi::requireCompatibleLibrary());
+}
+
+TEST(RgminAbiTest, MismatchedStampsAreRefusedWithBothNamed)
+{
+    const gpr::rgmin_abi::Stamp header{1, 28, 2};
+    EXPECT_TRUE(gpr::rgmin_abi::mismatch(header, {1, 28, 2}, true).empty());
+    EXPECT_TRUE(gpr::rgmin_abi::mismatch(header, {1, 30, 2}, true).empty());
+
+    const std::string major = gpr::rgmin_abi::mismatch(header, {2, 0, 2}, true);
+    EXPECT_NE(major.find("rgmin.h 1.28 layout 2"), std::string::npos) << major;
+    EXPECT_NE(major.find("reports 2.0 layout 2"), std::string::npos) << major;
+
+    const std::string layout =
+        gpr::rgmin_abi::mismatch(header, {1, 28, 3}, true);
+    EXPECT_NE(layout.find("reports 1.28 layout 3"), std::string::npos)
+        << layout;
+
+    const std::string rejected =
+        gpr::rgmin_abi::mismatch(header, {1, 20, 2}, false);
+    EXPECT_NE(rejected.find("reports 1.20 layout 2"), std::string::npos)
+        << rejected;
+    EXPECT_NE(rejected.find("rejects the header's stamp"), std::string::npos)
+        << rejected;
+}
 #else
-TEST(RgminLbfgsTest, RequiresDestAbi)
+TEST(RgminLbfgsTest, RequiresRgAbi)
 {
     SUCCEED();
 }

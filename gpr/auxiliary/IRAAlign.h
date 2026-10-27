@@ -16,6 +16,8 @@
 #include <array>
 #include <vector>
 
+#include "MinImage.h"
+
 namespace aux {
 
 struct EndpointAlignResult {
@@ -115,6 +117,22 @@ EndpointAlignResult alignProductToReactantMinDist(
     const Eigen::VectorXd& product_positions,
     const std::vector<int>& reactant_types,
     const std::vector<int>& product_types);
+
+//! Place each product atom on the minimum image relative to the reactant
+//! atom in the same slot. No rotation and no permutation: a periodic cell
+//! is not free to rotate, and a fixed atom stays on its site.
+Eigen::VectorXd unwrapEndpointsMinimumImage(
+    const Eigen::VectorXd& reactant_positions,
+    const Eigen::VectorXd& product_positions,
+    const std::array<double, 9>& cell);
+
+//! Same correspondence as alignProductToReactantMinDist, with minimum-image
+//! distances and no rigid rotation. `aligned` is the unwrapped product.
+EndpointAlignResult alignProductPeriodicMinImage(
+    const Eigen::VectorXd& reactant_positions,
+    const Eigen::VectorXd& product_positions,
+    const std::vector<int>& reactant_types,
+    const std::vector<int>& product_types, const std::array<double, 9>& cell);
 
 }  // namespace aux
 

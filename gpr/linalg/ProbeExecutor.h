@@ -8,7 +8,7 @@
  *        the Laplace Hessian assembler and the Williams-Rasmussen
  *        polarisation-curvature estimator.
  *
- * Two-axis dispatch driven by @ref KernelInverse::Kind:
+ * Two-axis dispatch driven by @ref gpr::linalg::KernelInverse::Kind:
  *
  *   - @c Kind::RankLocal: each probe runs on exactly one rank, partitioned
  *     round-robin (@c idx % nprocs == rank). Ranks fill 0.0 in their own
@@ -59,7 +59,7 @@ public:
     /// @param n_probes Total number of probes to evaluate. Must be >= 0.
     /// @param probe_fn Callable with signature @c double(int) returning
     ///                 the scalar contribution of probe @c idx (in the
-    ///                 range @c [0, n_probes)). May return @c NaN to
+    ///                 range [0, n_probes)). May return NaN to
     ///                 signal failure; the executor will then return a
     ///                 vector of @c NaN on every rank.
     /// @param kind     Dispatch policy. @c RankLocal triggers round-robin

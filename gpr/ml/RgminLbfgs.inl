@@ -83,6 +83,7 @@ void RgminLbfgs::minimize(Eigen::VectorXd& x, EvalGrad eval_grad)
     }
     std::vector<double> buf(static_cast<std::size_t>(x.size()));
     Eigen::Map<Eigen::VectorXd>(buf.data(), x.size()) = x;
+    ::gpr::rgmin_abi::requireCompatibleLibrary();
     const RgminTensorHandle xt(
         rgmin_tensor_borrow_cpu_f64(buf.data(), buf.size()));
     if (!xt) {
@@ -97,7 +98,10 @@ void RgminLbfgs::minimize(Eigen::VectorXd& x, EvalGrad eval_grad)
     ctrl.gtol = gtol;
     ctrl.istep = 1.0;
     ctrl.memory = memory;
-    ctrl.maxmove = maxmove;
+    // A non-positive maxmove asks rgmin for no step cap at all: the
+    // coordinates are hyperparameters, not atoms, so the default
+    // per-atom cap of a Cartesian minimizer does not apply.
+    ctrl.maxmove = maxmove > 0.0 ? maxmove : -1.0;
 
     rgmin_report_t report{};
     const rgmin_status_t st =

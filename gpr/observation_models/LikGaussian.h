@@ -15,6 +15,7 @@
 
 #include <Eigen/Dense>
 #include <cmath>
+#include <cstdint>
 
 #include "../../data_types/Coord.h"
 #include "../../data_types/Field.h"
@@ -31,7 +32,7 @@ public:
     virtual ~LikGaussian() { }
 
     /**
-     * \breif Evaluate the log prior of covariance function parameters.
+     * \brief Evaluate the log prior of covariance function parameters.
      *
      * This function returns \f[ log(p(th)) \f], where th collects the
      * parameters. This function is needed when there are likelihood parameters.
@@ -104,6 +105,7 @@ public:
     {
         virtual_geometries_ = geometries;
         virtual_noise_sigma2_ = extra_sigma2;
+        ++geometry_noise_revision_;
     }
     [[nodiscard]] inline Eigen::Index virtualGeometryCount() const noexcept
     {
@@ -120,6 +122,7 @@ public:
     inline void setGeometryExtraNoise(const Coord& geometries,
                                       const Eigen::VectorXd& extra_sigma2)
     {
+        ++geometry_noise_revision_;
         if (geometries.rows() != extra_sigma2.size()) {
             robust_geometries_.resize(0, 0);
             robust_extra_sigma2_.resize(0);
@@ -132,6 +135,12 @@ public:
         const noexcept
     {
         return robust_extra_sigma2_;
+    }
+
+    /// Revision of the virtual and per-geometry noise registrations.
+    [[nodiscard]] std::uint64_t geometryNoiseRevision() const noexcept
+    {
+        return geometry_noise_revision_;
     }
 
     inline void setPriorParametersGaussian(const PriorBase& prior);
@@ -159,6 +168,7 @@ private:
     double virtual_noise_sigma2_ = 0.0;
     Coord robust_geometries_;
     Eigen::VectorXd robust_extra_sigma2_;
+    std::uint64_t geometry_noise_revision_ = 0;
     PriorBase prior_parameters_gaussian;
     PriorBase prior_parameters_sqrtt;
 };

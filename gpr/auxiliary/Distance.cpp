@@ -23,6 +23,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <stdexcept>
 #include <vector>
 
 #include "../../backend/Macros.h"
@@ -548,6 +549,34 @@ void Distance::dist_max1Dlog(const gpr::Coord& x1, const gpr::Coord& x2,
             }
         }
     }
+}
+
+double Distance::range_at(const gpr::Coord& positions,
+                          const gpr::AtomsConfiguration& conf_info,
+                          const gpr::FieldMatrixd& lengthscale)
+{
+    const Eigen::Index dimensions = 3 * conf_info.atoms_mov.type.size();
+    if (positions.cols() < dimensions)
+        throw std::invalid_argument(
+            "distance range requires all moving coordinates");
+    if (positions.rows() == 0) return 0.0;
+    if (!positions.leftCols(dimensions).allFinite())
+        return std::numeric_limits<double>::quiet_NaN();
+
+    std::map<std::vector<double>, Eigen::Index> seen;
+    gpr::Coord unique(positions.rows(), dimensions);
+    Eigen::Index count = 0;
+    for (Eigen::Index row = 0; row < positions.rows(); ++row) {
+        std::vector<double> key(static_cast<std::size_t>(dimensions));
+        for (Eigen::Index column = 0; column < dimensions; ++column)
+            key[static_cast<std::size_t>(column)] = positions(row, column);
+        if (seen.emplace(std::move(key), count).second)
+            unique.row(count++) = positions.row(row).head(dimensions);
+    }
+    unique.conservativeResize(count, Eigen::NoChange);
+    gpr::FieldMatrixd distances;
+    dist_at(unique, unique, conf_info, lengthscale, distances);
+    return distances.size() == 0 ? 0.0 : distances.maxCoeff();
 }
 
 void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,

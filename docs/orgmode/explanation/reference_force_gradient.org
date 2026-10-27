@@ -1,0 +1,95 @@
+#+TITLE: Gaussian-reference force-gradient correction
+#+OPTIONS: toc:nil num:nil
+
+=ReferenceForceGradient.h= supplies a closed-trace correction for the
+symmetric split of an exact Gaussian reference and a residual potential.
+The force-squared trace construction follows
+[[https://doi.org/10.1143/JPSJ.53.3765][Takahashi and Imada, JPSJ 53, 3765 (1984)]];
+[[https://arxiv.org/abs/2310.18809][Chin, JCP 159, 134109 (2023)]] gives an algebraic Gaussian trace analysis.
+The formulas below use mass coordinates, with a positive Gaussian
+reference curvature K and consistent energy and imaginary-time units.
+
+* Residual and derivative
+
+Let U(q)=V(q)-q^T K q/2 and r=gradient U. For a uniform time step h,
+the corrected potential and its gradient contribution are
+
+\[
+ V_h=V+\frac{h^2}{24}r^T r,\qquad
+ \delta g=\frac{h^2}{12}(H_V-K)r.
+\]
+
+=referenceForceGradient= takes r, an action of H_V-K, and h. It returns
+the scalar potential correction and its gradient. A physical derivative
+requires the physical Hessian action. A search Hessian supplies a
+proposal derivative. For V equal to the reference, both corrections
+vanish exactly; resolved harmonic frequencies retain the exact bridge.
+
+* Leading action error and endpoint terms
+
+On an exact Euclidean trajectory, the Gaussian-reference split has
+local error
+
+\[
+ h^3\left[\frac{g^Tg-q^TK^2q}{24}
+       +\frac{v^T(H_V-K)v}{12}\right]
+ =-\frac{h^3}{24}r^Tr+\frac{h^3}{12}\frac{d}{dt}(r^Tv).
+\]
+
+The derivative term cancels around a smooth closed trajectory with a
+uniform step. An open arc retains the endpoint contribution
+h^2[r^Tv]_left^right/12. An arc closed by a different tail model needs
+its endpoint and matching terms checked explicitly. Closed-trace order
+does not establish fourth-order accuracy of an open-endpoint kernel,
+a stationary instanton, or a rate prefactor.
+
+* Coupled quadratic trace
+
+For a physical quadratic curvature H, put D=H-K. The corrected Gaussian
+link retains its off-diagonal block and normalization, while adding
+hD/2+h^3 D^2/24 to each reference endpoint block.
+=referenceForceGradientQuadratic= constructs this link. This expression
+does not assume that H and K commute.
+
+The C++ control uses two coupled coordinates with noncommuting H and K.
+The absolute errors in the logarithm of its thermal trace are:
+
+| Nodes | Symmetric residual | Corrected residual |
+|-------+--------------------+--------------------|
+|     8 |       6.2035296e-2 |       6.6855562e-4 |
+|    16 |       1.6286616e-2 |       4.4400040e-5 |
+|    32 |       4.1243375e-3 |       2.8185501e-6 |
+|    64 |       1.0344471e-3 |       1.7685128e-7 |
+|   128 |       2.5882307e-4 |       1.1064898e-8 |
+
+Doubling the resolution approaches an error ratio of four for the
+symmetric residual and 16 for the correction. A separate coupled
+quartic control checks the nonlinear correction gradient against
+independent finite differences. Rotation and exactly matched Gaussian
+reference controls retain their assertions. These are trace and
+derivative controls; they do not supply a material tunnelling rate.
+
+* Gaussian bath and reduced memory
+
+Partition the mass coordinates into a reaction coordinate q and bath b,
+and write the Gaussian reference curvature as blocks A, C, B. Eliminating
+a positive bath at frequency nu gives the reduced precision
+
+\[
+ K_{\rm eff}(\nu)=\nu^2 I+A-C(\nu^2 I+B)^{-1}C^T.
+\]
+
+If the residual potential U depends only on q, its double commutator
+with the Gaussian Hamiltonian is hbar^2 times the squared norm of the
+reaction-coordinate gradient of U. The
+bath coupling commutes with U. The correction therefore remains local
+to q and leaves the Gaussian bath operator and normalization unchanged.
+This statement requires a positive specified bath and a reaction-only
+residual; it does not establish either premise for measured material data.
+
+The C++ GLE control compares a full three-coordinate Gaussian trace with
+an independent frequency-domain bath Schur reduction. Across eight to
+64 images, they agree within 1.4e-13. The corrected trace error decreases
+by factors approaching 16. Its 500 checks also verify that the bath block
+and its normalization remain unchanged. It uses the finite-step Gaussian
+precision directly, rather than replacing it with the continuum formula.

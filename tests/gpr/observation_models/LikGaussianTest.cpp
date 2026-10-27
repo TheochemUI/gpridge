@@ -53,11 +53,10 @@ TEST_F(LikGaussianTest, DiagonalRetainsPermutedVirtualAndRobustChannels)
     gpr::Coord geometries(2, 3);
     geometries << 1.0, 2.0, 3.0, 4.0, 5.0, 6.0;
     gpr::Coord rows(5, 4);
-    rows << 4, 5, 6, 2, 1, 2, 3, 0, 1, 2, 3, 1,
-        0, 0, 0, 0, 4, 5, 6, 0;
+    rows << 4, 5, 6, 2, 1, 2, 3, 0, 1, 2, 3, 1, 0, 0, 0, 0, 4, 5, 6, 0;
     lik_gaussian.setSigma2(0.125);
-    lik_gaussian.setGeometryExtraNoise(geometries,
-                                       (Eigen::Vector2d() << 0.5, 0.75).finished());
+    lik_gaussian.setGeometryExtraNoise(
+        geometries, (Eigen::Vector2d() << 0.5, 0.75).finished());
     lik_gaussian.setVirtualGeometryNoise(geometries.topRows(1), 0.25);
     Eigen::VectorXd expected(5);
     expected << 0.875, 1000000.625, 0.875, 0.125, 0.875;
@@ -68,7 +67,8 @@ TEST_F(LikGaussianTest, DiagonalRetainsPermutedVirtualAndRobustChannels)
 
     EXPECT_EQ(lik_gaussian.evaluateTrainingVariance(rows.topRows(1)),
               expected.head(1));
-    EXPECT_EQ(lik_gaussian.evaluateTrainingVariance(gpr::Coord(0, 4)).size(), 0);
+    EXPECT_EQ(lik_gaussian.evaluateTrainingVariance(gpr::Coord(0, 4)).size(),
+              0);
 }
 
 } /* namespace tests */

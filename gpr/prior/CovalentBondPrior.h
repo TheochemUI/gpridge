@@ -184,12 +184,15 @@ public:
         const Eigen::Index n_types = conf_.pairtype.rows();
         std::vector<int> type_to_Z(static_cast<std::size_t>(n_types), -1);
         const auto& types = conf_.type.size() == conf_.atomicNrs.size()
-                                ? conf_.type : conf_.atoms_mov.type;
-        const Eigen::Index count = std::min(types.size(), conf_.atomicNrs.size());
+                                ? conf_.type
+                                : conf_.atoms_mov.type;
+        const Eigen::Index count =
+            std::min(types.size(), conf_.atomicNrs.size());
         for (Eigen::Index atom = 0; atom < count; ++atom) {
             const auto type = static_cast<Eigen::Index>(types.data()[atom]);
             if (type < 0 || type >= n_types) continue;
-            if (type_to_Z[type] == -1) type_to_Z[type] = conf_.atomicNrs.data()[atom];
+            if (type_to_Z[type] == -1)
+                type_to_Z[type] = conf_.atomicNrs.data()[atom];
         }
 
         // For each pairtype k, find a representative (i, j) with

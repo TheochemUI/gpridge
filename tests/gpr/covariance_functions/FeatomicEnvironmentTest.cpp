@@ -7,6 +7,7 @@
 #include <Eigen/Dense>
 
 #include "../../../gpr/covariance_functions/FeatomicEnvironmentDescriptor.h"
+#include "../../../gpr/ml/AtomicInducingPosterior.h"
 
 TEST(FeatomicEnvironmentTest, NormalizedSoapHasCartesianPositionDerivatives)
 {
@@ -315,4 +316,241 @@ TEST(FeatomicEnvironmentTest,
             .tail(6) /
         2e-6;
     EXPECT_LT((action - reference).norm(), 2e-7 * hessian.norm());
+}
+
+TEST(FeatomicEnvironmentTest, ValuesOnlyPreservesFeaturesAcrossCutoffCrossings)
+{
+    const gpr::FeatomicEnvironmentDescriptor descriptor({1, 1, 8});
+    Eigen::VectorXd positions(9);
+    positions << 0.0, 0.0, 0.0, 0.74, 0.0, 0.0, 0.0, 1.0, 0.0;
+    Eigen::Index features = 0;
+    for (double separation: {1.0, 8.0}) {
+        positions(7) = separation;
+        const auto expected = descriptor(positions);
+        const auto values = descriptor(positions, false);
+        EXPECT_EQ(values.atomic_numbers, expected.atomic_numbers);
+        EXPECT_EQ(values.values, expected.values);
+        EXPECT_TRUE(values.jacobians.empty());
+        ASSERT_EQ(expected.jacobians.size(), 3U);
+        if (features == 0) features = values.values.cols();
+        EXPECT_EQ(values.values.cols(), features);
+        for (Eigen::Index atom = 0; atom < values.values.rows(); ++atom) {
+            EXPECT_NEAR(values.values.row(atom).norm(), 1.0, 1e-13);
+            EXPECT_EQ(expected.jacobians[atom].rows(), positions.size());
+        }
+    }
+}
+
+TEST(FeatomicEnvironmentTest, ValuesOnlyPreservesFrozenPeriodicEnvironments)
+{
+    gpr::AtomsConfiguration configuration;
+    configuration.positions.resize(1, 12);
+    configuration.positions << 0.2, 0.2, 0.0, 4.6, 0.1, 0.2, 0.5, 0.8, 1.0, 2.1,
+        0.5, 1.1;
+    configuration.atomicNrs.resize(1, 4);
+    configuration.atomicNrs << 78, 78, 1, 1;
+    configuration.is_frozen.resize(1, 4);
+    configuration.is_frozen << FROZEN_ATOM, FROZEN_ATOM, MOVING_ATOM,
+        MOVING_ATOM;
+    configuration.atoms_mov.resize(2);
+    std::fill(std::begin(configuration.cell), std::end(configuration.cell),
+              0.0);
+    configuration.cell[0] = 5.0;
+    configuration.cell[3] = 1.2;
+    configuration.cell[4] = 4.0;
+    const auto full = gpr::FeatomicEnvironmentDescriptor::forConfiguration(
+        configuration, 3.0);
+    const auto values_only =
+        gpr::FeatomicEnvironmentDescriptor::forConfiguration(configuration, 3.0,
+                                                             false);
+    Eigen::VectorXd positions =
+        configuration.positions.rightCols(6).transpose();
+    for (double wrap: {0.0, -5.0}) {
+        positions(0) = configuration.positions(0, 6) + wrap;
+        const auto expected = full(positions);
+        const auto values = values_only(positions);
+        EXPECT_EQ(values.atomic_numbers, expected.atomic_numbers);
+        EXPECT_EQ(values.values, expected.values);
+        EXPECT_TRUE(values.jacobians.empty());
+        ASSERT_EQ(expected.jacobians.size(), 4U);
+        for (const auto& jacobian: expected.jacobians)
+            EXPECT_EQ(jacobian.rows(), 6);
+        EXPECT_GT(expected.jacobians[0].norm(), 0.0);
+        EXPECT_GT(expected.jacobians[1].norm(), 0.0);
+    }
+}
+
+TEST(FeatomicEnvironmentTest, SupportedRowsOmitDistantAtomsAndKeepDerivatives)
+{
+    const gpr::FeatomicEnvironmentDescriptor descriptor({78, 78, 78, 78}, 2.5);
+    Eigen::VectorXd positions(12);
+    positions << 0.0, 0.0, 0.0, 1.1, 0.2, 0.1, 10.0, 0.0, 0.0, 11.0, 0.3, 0.2;
+    const auto rows = descriptor.supported(positions);
+    const auto dense = descriptor(positions);
+    EXPECT_EQ(rows.dimensions, 12);
+    EXPECT_EQ(rows.atomic_numbers, dense.atomic_numbers);
+    EXPECT_EQ(rows.values, dense.values);
+    ASSERT_EQ(rows.support.size(), 4U);
+    std::size_t stored = 0;
+    for (Eigen::Index atom = 0; atom < 4; ++atom) {
+        ASSERT_EQ(rows.jacobians[atom].rows(), rows.support[atom].size());
+        ASSERT_LE(rows.support[atom].size(), 6U);
+        Eigen::MatrixXd expanded =
+            Eigen::MatrixXd::Zero(12, rows.values.cols());
+        Eigen::Index previous = -1;
+        for (std::size_t row = 0; row < rows.support[atom].size(); ++row) {
+            const auto coordinate = rows.support[atom][row];
+            EXPECT_GT(coordinate, previous);
+            previous = coordinate;
+            EXPECT_EQ(coordinate / 6, atom / 2);
+            expanded.row(coordinate) = rows.jacobians[atom].row(row);
+        }
+        EXPECT_EQ(expanded, dense.jacobians[atom]);
+        stored += rows.jacobians[atom].size();
+    }
+    EXPECT_LT(stored, 4U * 12U * static_cast<std::size_t>(rows.values.cols()));
+    constexpr double step = 1e-5;
+    for (Eigen::Index coordinate = 0; coordinate < positions.size();
+         ++coordinate) {
+        auto plus = positions, minus = positions;
+        plus(coordinate) += step;
+        minus(coordinate) -= step;
+        const auto left = descriptor(plus, false),
+                   right = descriptor(minus, false);
+        for (Eigen::Index atom = 0; atom < 4; ++atom)
+            EXPECT_LT(
+                (dense.jacobians[atom].row(coordinate) -
+                 (left.values.row(atom) - right.values.row(atom)) / (2 * step))
+                    .norm(),
+                2e-8);
+    }
+}
+
+TEST(FeatomicEnvironmentTest, SupportedRowsTrackFrozenPeriodicAndCutoffGeometry)
+{
+    gpr::AtomsConfiguration configuration;
+    configuration.positions.resize(1, 12);
+    configuration.positions << 0.2, 0.2, 0.0, 4.6, 0.1, 0.2, 0.5, 0.8, 1.0, 2.1,
+        0.5, 1.1;
+    configuration.atomicNrs.resize(1, 4);
+    configuration.atomicNrs << 78, 78, 1, 1;
+    configuration.is_frozen.resize(1, 4);
+    configuration.is_frozen << FROZEN_ATOM, MOVING_ATOM, FROZEN_ATOM,
+        MOVING_ATOM;
+    configuration.atoms_mov.resize(2);
+    std::fill(std::begin(configuration.cell), std::end(configuration.cell),
+              0.0);
+    configuration.cell[0] = 5.0;
+    configuration.cell[3] = 1.2;
+    configuration.cell[4] = 4.0;
+    const auto supported =
+        gpr::FeatomicEnvironmentDescriptor::forConfigurationSupported(
+            configuration, 3.0);
+    const auto full = gpr::FeatomicEnvironmentDescriptor::forConfiguration(
+        configuration, 3.0);
+    Eigen::VectorXd positions(6);
+    positions.head<3>() = configuration.positions.middleCols(3, 3).transpose();
+    positions.tail<3>() = configuration.positions.rightCols(3).transpose();
+    const auto original = supported(positions);
+    positions.head<3>() += Eigen::Vector3d(1.2, 4.0, 0.0);
+    const auto wrapped = supported(positions);
+    const auto dense = full(positions);
+    EXPECT_EQ(wrapped.dimensions, 6);
+    EXPECT_TRUE(wrapped.values.isApprox(original.values, 1e-13));
+    for (std::size_t atom = 0; atom < wrapped.jacobians.size(); ++atom) {
+        EXPECT_EQ(wrapped.support[atom], original.support[atom]);
+        EXPECT_TRUE(
+            wrapped.jacobians[atom].isApprox(original.jacobians[atom], 1e-13));
+        Eigen::MatrixXd expanded =
+            Eigen::MatrixXd::Zero(6, wrapped.values.cols());
+        for (std::size_t row = 0; row < wrapped.support[atom].size(); ++row)
+            expanded.row(wrapped.support[atom][row]) =
+                wrapped.jacobians[atom].row(row);
+        EXPECT_EQ(expanded, dense.jacobians[atom]);
+    }
+    EXPECT_GT(wrapped.jacobians[0].norm(), 0.0);
+    EXPECT_GT(wrapped.jacobians[2].norm(), 0.0);
+    constexpr double step = 1e-5;
+    for (Eigen::Index coordinate = 0; coordinate < 6; ++coordinate) {
+        auto plus = positions, minus = positions;
+        plus(coordinate) += step;
+        minus(coordinate) -= step;
+        const auto left = supported(plus), right = supported(minus);
+        for (Eigen::Index atom = 0; atom < 4; ++atom)
+            EXPECT_LT(
+                (dense.jacobians[atom].row(coordinate) -
+                 (left.values.row(atom) - right.values.row(atom)) / (2 * step))
+                    .norm(),
+                2e-8);
+    }
+    const gpr::FeatomicEnvironmentDescriptor isolated({1, 1}, 2.0);
+    Eigen::VectorXd pair(6);
+    pair << 0.0, 0.0, 0.0, 0.9, 0.1, 0.0;
+    const auto near = isolated.supported(pair);
+    pair(3) = 5.0;
+    const auto far = isolated.supported(pair);
+    EXPECT_EQ(near.values.cols(), far.values.cols());
+    EXPECT_GT(near.support[0].size(), far.support[0].size());
+    EXPECT_EQ(far.jacobians[0].norm(), 0.0);
+    pair(3) = 0.9;
+    const auto repeated = isolated.supported(pair);
+    EXPECT_EQ(repeated.support, near.support);
+    EXPECT_EQ(repeated.values, near.values);
+}
+
+TEST(FeatomicEnvironmentTest, SupportedSoapConditionsTheCompleteAtomicPosterior)
+{
+    const auto soap = std::make_shared<gpr::FeatomicEnvironmentDescriptor>(
+        std::vector<int>{78, 78, 78}, 2.5);
+    const auto dense_descriptor = [soap](const Eigen::VectorXd& x) {
+        return (*soap)(x);
+    };
+    const auto supported_descriptor = [soap](const Eigen::VectorXd& x) {
+        return soap->supported(x);
+    };
+    const auto values_descriptor = [soap](const Eigen::VectorXd& x) {
+        return (*soap)(x, false);
+    };
+    gpr::Observation data;
+    data.R.resize(3, 9);
+    data.R << 0.0, 0.0, 0.0, 1.0, 0.2, 0.0, -0.4, 1.0, 0.1, 0.0, 0.0, 0.0, 1.1,
+        0.2, 0.0, -0.3, 1.0, 0.1, 0.0, 0.0, 0.0, 1.0, 0.3, 0.0, -0.4, 0.9, 0.1;
+    data.E.resize(1, 3);
+    data.E << 1.0, 1.2, 0.9;
+    data.G = 0.2 * data.R;
+    const auto first = values_descriptor(data.R.row(0).transpose());
+    const gpr::AtomicInducingPosterior::Basis centers{first.atomic_numbers,
+                                                      first.values};
+    gpr::AtomicInducingPosterior dense, supported;
+    dense.prepare(data, dense_descriptor, centers, 1e-8);
+    supported.prepare(data, {}, centers, 1e-8, std::nullopt, values_descriptor,
+                      supported_descriptor);
+    const Eigen::VectorXd theta =
+        dense.initialParameters(1.3, {{78, 0.2}}, 0.1, 0.2);
+    const auto a = dense.evaluate(theta), b = supported.evaluate(theta);
+    ASSERT_TRUE(std::isfinite(a.value));
+    EXPECT_EQ(a.value, b.value);
+    EXPECT_EQ(a.gradient, b.gradient);
+    EXPECT_EQ(supported.observationCount(), 30);
+    EXPECT_EQ(supported.cachedJacobianElements(),
+              dense.cachedJacobianElements());
+    ASSERT_TRUE(dense.fit(theta));
+    ASSERT_TRUE(supported.fit(theta));
+    gpr::Observation expected, actual;
+    expected.R = actual.R = data.R;
+    dense.calculatePotential(expected);
+    supported.calculatePotential(actual);
+    EXPECT_EQ(actual.E, expected.E);
+    EXPECT_EQ(actual.G, expected.G);
+    dense.calculateVariance(expected);
+    supported.calculateVariance(actual);
+    EXPECT_EQ(actual.E, expected.E);
+    EXPECT_EQ(actual.G, expected.G);
+    gpr::EigenMatrix ca, cb;
+    dense.calculateCovariance(data.R, ca);
+    supported.calculateCovariance(data.R, cb);
+    EXPECT_EQ(ca, cb);
+    Eigen::RowVectorXd energy;
+    supported.calculateEnergyVariance(data.R, energy);
+    EXPECT_TRUE(energy.isApprox(actual.E, 2e-10));
 }

@@ -135,5 +135,63 @@ TEST(MorsePriorMean, UnknownAtomicNumbersDoNotContribute)
     EXPECT_TRUE(evaluation.gradient.isZero(0.0));
 }
 
+// A band of the two moving Si atoms of a three-atom periodic frame. Moving
+// atom 0 bonds to moving atom 1 directly and to fixed atom 2 across the
+// boundary of the 10 A box, both at 2.5 A. The prior evaluates the 6 band
+// coordinates, counts both bonds, and its gradient and Hessian action are
+// the derivatives of that energy.
+TEST(MorsePriorMean, FrozenShellBandUsesFixedAtomsAndMinimumImage)
+{
+    gpr::AtomsConfiguration cfg;
+    cfg.atomicNrs.resize(1, 3);
+    cfg.atomicNrs << 14, 14, 14;
+    cfg.is_frozen.resize(1, 3);
+    cfg.is_frozen(0, 0) = MOVING_ATOM;
+    cfg.is_frozen(0, 1) = MOVING_ATOM;
+    cfg.is_frozen(0, 2) = FROZEN_ATOM;
+    cfg.positions.resize(1, 9);
+    cfg.positions << 0.5, 5.0, 5.0, 3.0, 5.0, 5.0, 8.0, 5.0, 5.0;
+    cfg.cell[0] = cfg.cell[4] = cfg.cell[8] = 10.0;
+    const gpr::priors::MorsePriorMean prior(cfg);
+    ASSERT_TRUE(prior.active());
+
+    gpr::AtomsConfiguration dimer;
+    dimer.atomicNrs.resize(1, 2);
+    dimer.atomicNrs << 14, 14;
+    const double bond =
+        gpr::priors::MorsePriorMean(dimer)
+            .evaluate(Eigen::RowVectorXd(
+                (Eigen::RowVectorXd(6) << 0, 0, 0, 2.5, 0, 0).finished()))
+            .energy;
+    ASSERT_GT(bond, 0.0);
+
+    Eigen::RowVectorXd band(6);
+    band << 0.5, 5.0, 5.0, 3.0, 5.0, 5.0;
+    const auto at = prior.evaluate(band);
+    EXPECT_NEAR(at.energy, 2.0 * bond, 1e-12);
+    ASSERT_EQ(at.gradient.size(), 6);
+
+    const double h = 1e-6;
+    for (Eigen::Index k = 0; k < 6; ++k) {
+        Eigen::RowVectorXd plus = band, minus = band;
+        plus(k) += h;
+        minus(k) -= h;
+        EXPECT_NEAR(at.gradient(k),
+                    (prior.energy(plus) - prior.energy(minus)) / (2.0 * h),
+                    1e-6);
+    }
+    Eigen::MatrixXd direction(6, 1);
+    direction << 0.3, -0.2, 0.1, -0.4, 0.25, 0.05;
+    const Eigen::MatrixXd action =
+        gpr::priors::MorsePriorMean::applyHessianPairs(prior.hessianPairs(band),
+                                                       direction);
+    const Eigen::RowVectorXd step = direction.col(0).transpose();
+    const Eigen::RowVectorXd fd =
+        (prior.evaluate(Eigen::RowVectorXd(band + h * step)).gradient -
+         prior.evaluate(Eigen::RowVectorXd(band - h * step)).gradient) /
+        (2.0 * h);
+    EXPECT_LT((action.col(0).transpose() - fd).norm(), 1e-5);
+}
+
 }  // namespace tests
 }  // namespace gpr

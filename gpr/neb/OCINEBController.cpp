@@ -12,6 +12,8 @@
 #include <limits>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
+#include <tuple>
 #include <utility>
 
 #include "../auxiliary/MlflowFileStore.h"
@@ -22,9 +24,9 @@
 #endif
 
 #include "../ml/PhaseTimers.h"
-#include "DestMinMode.h"
-#include "DestRgsaddleClient.h"
 #include "NEBOraclePotential.h"
+#include "RgMinMode.h"
+#include "RgsaddleClient.h"
 #include "gpr/AtomicDimer.h"
 #include "gpr/ParameterDefaults.h"
 #include "gpr/auxiliary/Distance.h"
@@ -1613,13 +1615,12 @@ bool shouldUseHssvdAnalyticDimerCurvature(const GPNEBConfig& neb_config)
 }
 
 bool shouldUseHssvdAnalyticDimerCurvature(const GPNEBConfig& neb_config,
-                                        bool has_spectral_posterior)
+                                          bool has_spectral_posterior)
 {
     return neb_config.dimer_analytic_curvature.value_or(
-        has_spectral_posterior &&
-        (neb_config.use_hssvd_solver ||
-         neb_config.hyperparameter_objective ==
-             gpr::HyperparameterObjectiveMode::LOO));
+        has_spectral_posterior && (neb_config.use_hssvd_solver ||
+                                   neb_config.hyperparameter_objective ==
+                                       gpr::HyperparameterObjectiveMode::LOO));
 }
 
 double resolveOciForceTolerance(const OCINEBConfig& oci_config)
@@ -2748,8 +2749,9 @@ void OCINEBController::runBurstUnderSessionModelLease(
     gpr::Coord init_orient_coord = flatToCoord1xD(initialMode);
 
     gpr::AtomsConfiguration tmp;
-    const bool use_analytic_hssvd = detail::shouldUseHssvdAnalyticDimerCurvature(
-        neb_config, model.gp().hasReusableHssvdPosterior());
+    const bool use_analytic_hssvd =
+        detail::shouldUseHssvdAnalyticDimerCurvature(
+            neb_config, model.gp().hasReusableHssvdPosterior());
     gpr::InputParameters parameters =
         detail::buildDimerParameters(neb_config, cfg_, tmp, use_analytic_hssvd);
 
@@ -3135,43 +3137,42 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     }
     const Eigen::VectorXd initialMode = *initial_mode;
 
-    if (cfg_.dest_minmode_dimer && !neb_config.rgsaddle_library.empty()) {
-        DestRgsaddleClient dest;
+    if (cfg_.rg_minmode_dimer && !neb_config.rgsaddle_library.empty()) {
+        RgsaddleClient dest;
         if (dest.load(neb_config.rgsaddle_library)) {
             const Eigen::Index dof = savedPositions.size();
             const int64_t n_atoms = dof / 3;
-            DestMinMode minmode;
+            RgMinMode minmode;
             if (n_atoms >= 1 && dof == 3 * n_atoms &&
                 minmode.bind(dest, n_atoms, savedPositions.data(),
                              initialMode.data(), cfg_.force_tolerance,
-                             DestMinMode::kOciBurstKind, 2,
+                             RgMinMode::kOciBurstKind, 2,
                              std::max(1, cfg_.dimer_max_rot_iter), 1e-3)) {
                 GprRgsaddleUser surface_user;
                 surface_user.gp = &session.gp;
-                gpr_rgsaddle_report_t dest_report{};
-                const long dest_cap = cfg_.max_steps > 0 ? cfg_.max_steps : 16;
-                bool dest_ok = false;
-                for (long s = 0; s < dest_cap; ++s) {
+                gpr_rgsaddle_report_t rg_report{};
+                const long rg_cap = cfg_.max_steps > 0 ? cfg_.max_steps : 16;
+                bool rg_ok = false;
+                for (long s = 0; s < rg_cap; ++s) {
                     if (!minmode.step(&gprRgsaddleSurface, &surface_user,
-                                      dest_report)) {
+                                      rg_report)) {
                         break;
                     }
-                    dest_ok = true;
-                    if (dest_report.max_force <= cfg_.force_tolerance) {
+                    rg_ok = true;
+                    if (rg_report.max_force <= cfg_.force_tolerance) {
                         break;
                     }
                 }
-                Eigen::VectorXd dest_pos(dof);
-                if (dest_ok && minmode.position(dest_pos.data()) &&
-                    dest_pos.allFinite() && dest_report.curvature < 0.0) {
-                    path.image(ci_image_idx).positions = dest_pos;
+                Eigen::VectorXd rg_pos(dof);
+                if (rg_ok && minmode.position(rg_pos.data()) &&
+                    rg_pos.allFinite() && rg_report.curvature < 0.0) {
+                    path.image(ci_image_idx).positions = rg_pos;
                     result.status = MMFStatus::Helped;
-                    result.newForce = dest_report.max_force;
-                    result.final_mode_curvature = dest_report.curvature;
+                    result.newForce = rg_report.max_force;
+                    result.final_mode_curvature = rg_report.curvature;
                     result.alignment = std::abs(initialMode.dot(
                         path.tangentAt(ci_image_idx).normalized()));
-                    result.oracle_calls =
-                        static_cast<int>(dest_report.rotations);
+                    result.oracle_calls = static_cast<int>(rg_report.rotations);
                     result.shouldResetOptimizer = true;
                     return result;
                 }
@@ -3254,15 +3255,36 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         &session.atoms_config);
     const bool lease_session_gp =
         has_gp && !trap_detected && !reject_latched_here;
-    if (lease_session_gp) {
-        runBurstUnderSessionModelLease(ci_image_idx, oracle, neb_config,
-                                       session, initialMode, middle_point,
-                                       dimer, per_image_ready, result,
-                                       staged_dimer_observations);
-    } else {
-        runBurstOnTruePotential(oracle, neb_config, session, trap_detected,
-                                initialMode, middle_point, dimer, pre_neb_force,
-                                has_gp, result, staged_dimer_observations);
+    // A dimer whose oracle failed past its consecutive-failure bound (or at
+    // its start) ends the climbing-image refinement, not the band: the
+    // burst is reported failed, the climbing image keeps its measured
+    // state, and convergence rests on the band's own certificates.
+    try {
+        if (lease_session_gp) {
+            runBurstUnderSessionModelLease(ci_image_idx, oracle, neb_config,
+                                           session, initialMode, middle_point,
+                                           dimer, per_image_ready, result,
+                                           staged_dimer_observations);
+        } else {
+            runBurstOnTruePotential(oracle, neb_config, session, trap_detected,
+                                    initialMode, middle_point, dimer,
+                                    pre_neb_force, has_gp, result,
+                                    staged_dimer_observations);
+        }
+    } catch (const OracleSessionRestartRequested&) {
+        throw;
+    } catch (const std::runtime_error& error) {
+        std::cout << "[ocineb] climbing-image dimer stopped by oracle "
+                     "failures: "
+                  << error.what() << "; refinement failed, band kept"
+                  << std::endl;
+        result.oracle_calls += static_cast<int>(dimer.getTotalForceCalls());
+        result.status = MMFStatus::Skipped;
+        result.convergedAfterMMF = false;
+        result.refinement_failed = true;
+        path.image(ci_image_idx).positions = savedPositions;
+        path.computeNEBForces();
+        return result;
     }
 
     // ---- Recovery configuration from the dimer trajectory history --
@@ -3549,12 +3571,15 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                 ++reused_oracle_phases;
             } else {
                 try {
-                    const auto true_eval = oracle(phase_pos);
+                    const auto true_eval =
+                        detail::evaluateOieOraclePosition(phase_pos, oracle);
                     true_E = true_eval.first;
                     true_G = true_eval.second;
                     true_pes_evidence_certified = true;
                     ++result.oracle_calls;
                     ++oracle_phase_queries;
+                } catch (const OracleSessionRestartRequested&) {
+                    throw;
                 } catch (...) {
                     // Preserve the phase as an uncertified fallback when the
                     // recovery oracle cannot provide its true-PES evidence.
@@ -3647,7 +3672,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             if (probe_pos.size() == savedPositions.size() &&
                 !detail::hasPosition(session.training_obs, probe_pos)) {
                 try {
-                    const auto true_eval = oracle(probe_pos);
+                    const auto true_eval =
+                        detail::evaluateOieOraclePosition(probe_pos, oracle);
                     const double probe_E = true_eval.first;
                     const Eigen::VectorXd& probe_G = true_eval.second;
                     ++result.oracle_calls;
@@ -3726,6 +3752,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                             result.reject_kind = MMFRejectKind::None;
                         }
                     }
+                } catch (const OracleSessionRestartRequested&) {
+                    throw;
                 } catch (...) {
                 }
             }
@@ -4834,8 +4862,9 @@ IndexEscapeResult runIndexEscapeGpDimer(
     middle_point.G = flatToCoord1xD(g_seed);
 
     gpr::AtomsConfiguration tmp;
-    const bool use_analytic_hssvd = detail::shouldUseHssvdAnalyticDimerCurvature(
-        neb_config, model.gp().hasReusableHssvdPosterior());
+    const bool use_analytic_hssvd =
+        detail::shouldUseHssvdAnalyticDimerCurvature(
+            neb_config, model.gp().hasReusableHssvdPosterior());
     gpr::InputParameters parameters = detail::buildDimerParameters(
         neb_config, oci_config, tmp, use_analytic_hssvd);
     // The standalone search takes gprd's phase budget, not the burst's
@@ -5157,9 +5186,19 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
         result.band_midpoint_segment = -1;
         if (!neb_config.band_midpoint_certificate) return;
         int midpoint_calls = 0;
-        const auto mid = certifyBandMidpointsMeasured(
-            session, *result.neb_result.path, neb_config.conv_tol, oracle,
-            result.neb_result.path->numImages() - 1, &midpoint_calls);
+        BandMidpointCertificate mid;
+        try {
+            mid = certifyBandMidpointsMeasured(
+                session, *result.neb_result.path, neb_config.conv_tol, oracle,
+                result.neb_result.path->numImages() - 1, &midpoint_calls);
+        } catch (const OracleSessionRestartRequested&) {
+            throw;
+        } catch (const std::exception& error) {
+            // A refused midpoint leaves the certificate unevaluated.
+            std::cout << "[ocineb] band midpoint certificate refused by the "
+                         "oracle: "
+                      << error.what() << std::endl;
+        }
         result.neb_result.oracle_calls += midpoint_calls;
         result.neb_result.oracle_calls_outer += midpoint_calls;
         result.band_midpoint_evaluated = mid.evaluated;
@@ -5187,11 +5226,29 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
             if (!image.evaluated ||
                 image.gradient.size() != image.positions.size())
                 break;
-            const auto cert = certifyClimbingImageIndex(
-                oracle, session, image.positions, image.energy, image.gradient,
-                neb_config.ci_stencil_step > 0.0 ? neb_config.ci_stencil_step
-                                                 : 0.01,
-                neb_config.lbfgs_max_move, neb_config.conv_tol);
+            ClimbingImageIndexCertificate cert;
+            try {
+                cert = certifyClimbingImageIndex(
+                    oracle, session, image.positions, image.energy,
+                    image.gradient,
+                    neb_config.ci_stencil_step > 0.0
+                        ? neb_config.ci_stencil_step
+                        : 0.01,
+                    neb_config.lbfgs_max_move, neb_config.conv_tol,
+                    &neb_config.batch_oracle, neb_config.oracle_batch_chunk);
+            } catch (const OracleSessionRestartRequested&) {
+                throw;
+            } catch (const std::exception& error) {
+                // A refused stencil leaves the index unmeasured; the
+                // image is not certified.
+                std::cout << "[ocineb] index certificate refused by the "
+                             "oracle: "
+                          << error.what() << std::endl;
+                result.ci_index_evaluated = false;
+                result.ci_index_certified = false;
+                result.ci_index_attempts = attempt + 1;
+                break;
+            }
             gpr::PhaseTimers::notePeak("after_certificate");
             certificate_calls += cert.oracle_calls;
             result.ci_index_evaluated = cert.evaluated;
@@ -5257,12 +5314,24 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
                 // The point's index is two but the stationary point's is
                 // undetermined: converge the image to the certificate's
                 // force target on the surrogate and certify again.
-                const auto polished = polishSaddleOnSurrogate(
-                    oracle, session, image.positions, image.energy,
-                    image.gradient, cert.polish_force_target,
-                    std::max(1, neb_config.n_atoms), neb_config.lbfgs_max_move,
-                    neb_config.ci_stencil_step > 0.0 ? neb_config.ci_stencil_step
-                                                     : 0.01);
+                SaddlePolishResult polished;
+                try {
+                    polished = polishSaddleOnSurrogate(
+                        oracle, session, image.positions, image.energy,
+                        image.gradient, cert.polish_force_target,
+                        std::max(1, neb_config.n_atoms),
+                        neb_config.lbfgs_max_move,
+                        neb_config.ci_stencil_step > 0.0
+                            ? neb_config.ci_stencil_step
+                            : 0.01);
+                } catch (const OracleSessionRestartRequested&) {
+                    throw;
+                } catch (const std::exception& error) {
+                    std::cout << "[ocineb] index certificate polish refused "
+                                 "by the oracle: "
+                              << error.what() << std::endl;
+                    break;
+                }
                 certificate_calls += polished.oracle_calls;
                 std::cout << "[ocineb] index certificate polish: force "
                           << polished.initial_max_atom_force << " -> "
@@ -5286,8 +5355,21 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
             // the same independent index certificate. A failed recovery or
             // midpoint certificate restarts the band from the measured seed.
             const double e_refused = image.energy;
-            const auto [e_d, g_d] = oracle(cert.displaced_positions);
+            double e_d = std::numeric_limits<double>::quiet_NaN();
+            Eigen::VectorXd g_d;
             ++certificate_calls;
+            try {
+                std::tie(e_d, g_d) = detail::evaluateOieOraclePosition(
+                    cert.displaced_positions, oracle);
+            } catch (const OracleSessionRestartRequested&) {
+                throw;
+            } catch (const std::exception& error) {
+                // The escape geometry was refused: the certificate stays
+                // failed and the band keeps its measured climbing image.
+                std::cout << "[ocineb] index escape refused by the oracle: "
+                          << error.what() << std::endl;
+                break;
+            }
             if (!std::isfinite(e_d) || g_d.size() != image.positions.size() ||
                 !g_d.allFinite())
                 break;
@@ -5301,10 +5383,21 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
                 cert.mode1.size() == image.positions.size()
                     ? cert.mode1
                     : path.tangentAt(ci);
-            const IndexEscapeResult esc = runIndexEscapeGpDimer(
-                oci_config, neb_config, session, oracle,
-                cert.displaced_positions, e_d, g_d, escape_mode,
-                cert.escapeEnergyCeiling(e_refused));
+            IndexEscapeResult esc;
+            try {
+                esc = runIndexEscapeGpDimer(
+                    oci_config, neb_config, session, oracle,
+                    cert.displaced_positions, e_d, g_d, escape_mode,
+                    cert.escapeEnergyCeiling(e_refused));
+            } catch (const OracleSessionRestartRequested&) {
+                throw;
+            } catch (const std::runtime_error& error) {
+                // The escape dimer stopped on oracle failures: the escape
+                // is unconverged and the certificate stays failed.
+                std::cout << "[ocineb] index escape dimer stopped by oracle "
+                             "failures: "
+                          << error.what() << std::endl;
+            }
             certificate_calls += esc.oracle_calls;
             std::cout << "[ocineb] index escape (gprd): converged="
                       << (esc.converged ? 1 : 0) << " force=" << esc.force

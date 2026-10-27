@@ -1,8 +1,4 @@
 [wrap-git]
 url = https://github.com/lode-org/readcon-core.git
-# v0.14.9. Adds zero-copy frame views (rkr_frame_forces_view,
-# _energies_view, _masses_view, _atom_ids_view), rkr_count_frames, and an
-# explicit ABI stamp (rkr_abi_version_major/minor, rkr_abi_layout_revision).
-# Additive over 0.14.7: no symbol we call was removed. cbindgen is
-# maintainer-only.
-revision = 09808fe3ca1c92e948734d5e05f9e933f8fb6c97
+# CON 3.1, physical units, indexed trajectories and parallel frame boundaries.
+revision = aa5a9a776f52f988ef6d5b048bf2da8b13ffac8d

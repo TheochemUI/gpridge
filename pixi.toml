@@ -1,18 +1,18 @@
 [workspace]
 name = "gpr_optim"
-version = "0.3.0"
-description = "Library for working with an atomic GP Dimer"
+version = "0.5.0"
+description = "Gaussian-process reaction-path and first-order saddle search library"
 authors = ["Rohit Goswami <rog32@hi.is>", "Maxim Masterov", "Satish Kamath"]
 channels = ["conda-forge"]
 platforms = ["linux-64"]
 
 [pypi-options]
-# Default CPU torch; the gpu-cuda feature overrides this with cu124
+# Default CPU torch; the gpu-cuda feature overrides this with cu128
 # wheels for the A100 GPU runs.
 extra-index-urls = ["https://download.pytorch.org/whl/cpu"]
 # Allow the resolver to pick between PyPI / CPU index / CUDA index
 # packages by best version match, not by index order. Required for
-# the gpu-cuda feature's cu124 torch to override the default CPU
+# the gpu-cuda feature's cu128 torch to override the default CPU
 # torch in the gpu-scalapack solve group.
 index-strategy = "unsafe-best-match"
 
@@ -25,6 +25,7 @@ apalache-all = { depends-on = ["apalache-scg-curvature", "apalache-parallel-redu
 [dependencies]
 gtest = ">=1.17.0,<2"
 catch2 = ">=3.4.0,<4"
+nlohmann_json = ">=3.11,<4"
 eigen = ">=3.4.0,<4"
 cmake = ">=4.2.3,<5"
 meson = ">=1.10.1,<2"
@@ -94,7 +95,7 @@ description = "Export orgmode docs to RST"
 description = "Doxygen XML -> doxyrest RST"
 cwd = "docs/source"
 depends-on = ["patch-doxyrest"]
-cmd = "doxygen Doxyfile_gproptim.cfg && doxyrest -c doxyrest-config.lua"
+cmd = "rm -rf xml api && doxygen Doxyfile_gproptim.cfg && doxyrest -c doxyrest-config.lua"
 
 [feature.docs.tasks.sphinxbld]
 depends-on = ["mkrst", "doxybuild"]
@@ -133,9 +134,17 @@ sympy = ">=1.13,<2"
 pytest-cov = ">=7.1.0,<8"
 polars = ">=1,<2"
 pyyaml = ">=6,<7"
+h5py = ">=3.15.1,<4"
+click = ">=8.1,<9"
 
 [feature.python.pypi-dependencies]
 pycapnp = "==2.1.0"
+pydseamslib = ">=2.11.1"
+# featomic has no conda-forge build and snakemake needs python < 3.14 there,
+# so both come from PyPI.
+featomic = ">=0.6.7"
+snakemake = ">=8.0"
+readcon = ">=0.17.1, <0.18"
 
 [feature.petmad_assets.dependencies]
 python = ">=3.11,<3.13"
@@ -152,8 +161,8 @@ prepare-petmad-assets = { cmd = "python scripts/prepare_petmad_assets.py" }
 
 [feature.python.tasks]
 build = { cmd = "pip install --no-build-isolation -e ." }
-test = { cmd = "pytest python/tests/ tests/integration/ -v", depends-on = ["build"] }
-test-coverage = { cmd = "pytest python/tests/ tests/integration/ --cov=python/gpr_optim --cov-report=term-missing --cov-report=xml:coverage-python.xml --cov-fail-under=100 -v", depends-on = ["build"] }
+test = { cmd = "export GPR_ENGINE_LIBRARY=$(echo $PIXI_PROJECT_ROOT/build/cp*/libgpr_engine.so) && pytest python/tests/ tests/integration/ -v", depends-on = ["build"] }
+test-coverage = { cmd = "export GPR_ENGINE_LIBRARY=$(echo $PIXI_PROJECT_ROOT/build/cp*/libgpr_engine.so) && pytest python/tests/ tests/integration/ --cov=python/gpr_optim --cov-report=term-missing --cov-report=xml:coverage-python.xml --cov-fail-under=100 -v", depends-on = ["build"] }
 bench = { cmd = "nim r -d:release scripts/bench_compare.nim" }
 
 [feature.cutlass.dependencies]
@@ -305,7 +314,7 @@ cmd = '''bash -c '
   export LD_LIBRARY_PATH="${VESIN_LIB}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
   JOBS="${SLURM_CPUS_PER_TASK:-${SLURM_CPUS_ON_NODE:-$(nproc)}}"
   # wrap-git dirs persist at their first-cloned revision; pin rgmin so
-  # the dest Solver set_box / step_hess_fg waist actually lands.
+  # the rgmin Solver set_box / step_hess_fg waist actually lands.
   if [[ -d subprojects/rgmin/.git ]]; then
     rev=$(grep -oE 'revision = [0-9a-f]{40}' subprojects/rgmin.wrap | awk '{print $3}')
     url=$(grep -oE 'url = [^ ]+' subprojects/rgmin.wrap | awk '{print $3}')

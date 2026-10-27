@@ -169,7 +169,7 @@ as the dense factor does.
 
 The valence angle $\theta$ of a triple $a$--$b$--$c$ with $u=x_a-x_b$,
 $v=x_c-x_b$ has $\partial\theta/\partial x\propto 1/\sin\theta$: at
-collinearity the angle is a cone, not a smooth coordinate, and its Jacobian
+collinearity the angle has a conical singularity, so its Jacobian
 row is undefined. The smooth chart of the same two-dimensional bending
 manifold is the pair of linear bends
 \begin{equation}
@@ -217,30 +217,95 @@ eV\,\AA$^{-2}$ (index 2), 97 meV above the index-1 saddle
 ($-15.3$ eV\,\AA$^{-2}$) that the plain NEB reaches 0.14 \AA\ away, and
 10\_tetrazine to an index-3 point 13 meV above the index-1 saddle.
 
-The certificate takes the two lowest eigenpairs of the surrogate Hessian
-on the rigid-body complement, $PH_sP$ with $P=I-BB^{\mathsf T}$, only as
-starting vectors. Verifying an eigenpair on the true surface does not verify
-its rank: on 24\_h2cnh the surrogate's second mode was a true eigenvector at
-$+2.6$ eV\,\AA$^{-2}$ while the true second eigenvalue is $-4.3$ along a
-direction the surrogate had never sampled. The lowest eigenpair is therefore
-found by Lanczos on measured Hessian--vector products,
+The certificate measures the complete physical restriction. Let $Q$ have
+orthonormal columns spanning the complement of rigid motion. Its $d$
+columns require $2d$ oracle gradients,
 \begin{equation}
-  Hq \approx P\,\frac{\nabla E(x+hq)-\nabla E(x-hq)}{2h},
+  A_j = Q^{\mathsf T}
+  \frac{\nabla E(x+hQ_j)-\nabla E(x-hQ_j)}{2\,h},
+  \qquad j=1,\ldots,d.
 \end{equation}
-two oracle evaluations per step that all enter the training set, with full
-reorthogonalisation, and the second by the same iteration in the complement
-$P_1=P-v_1v_1^{\mathsf T}$; a Ritz pair $(\theta,y)$ is accepted when its
-residual bound $\beta_j|s_j|\,h$ is below the force tolerance of the run,
-and the iteration is exact once the space is exhausted, so the step count is
-bounded by the dimension. With both pairs accepted the image is a
-first-order saddle iff $c_1<0\le c_2$. When the test fails, the image is a
-fixed point that learning alone cannot move (the surrogate force there is
-zero), so it is displaced by the band trust radius along the offending mode
-toward the lower surrogate energy and the band is warm-started from the
-converged path; each attempt can remove at most one negative direction, so
-$3N$ attempts bound that loop. No threshold enters beyond the force
-tolerance: every decision is the sign or the residual of a measured
-quantity.
+All measured configurations enter the training set. A symmetric posterior
+combines these actions, their componentwise error estimates, and the
+surrogate Hessian as a prior. The first two eigenvalues of its mean and
+their estimated spreads determine the sign test. Acceptance requires a
+negative upper bound for the lowest curvature and a positive lower bound
+for the second. These bounds depend on the measurement error model;
+residual convergence of two eigenpairs alone does not establish their rank.
+
+An uncertain column can be refined with two gradients at half the step,
+using $(4A_j(h/2)-A_j(h))/3$. The difference between the two stencils
+supplies an empirical truncation estimate. A sign inside the irreducible
+resolution remains unresolved. A resolved minimum or higher-order saddle
+supplies a displacement along the offending mode, with its sign chosen by
+the surrogate energy. The displaced search has no general bound on its
+number of restarts. When the second curvature is negative but a local
+stationary-point estimate cannot resolve its sign, the check can request a
+tighter force target before selecting an escape.
+
+\subsection{Terminal Cartesian stencil and weak-mode refinement}
+\label{si:terminal-index}
+
+The dimer's terminal check and the independent validator use the complete
+Cartesian central-difference stencil. They symmetrise its mass-weighted
+Hessian and remove mass-weighted translations and rotations. The norm of
+the antisymmetric part, bounded below by a roundoff estimate, supplies the
+coarse sign resolution. Symmetric discretisation error need not appear in
+this norm, so the check is conditional on the finite-difference error model.
+
+Every unresolved direction in the positive restriction receives four
+additional gradients at displacements $\pm h$ and $\pm h/2$. Richardson
+extrapolation supplies the refined action; the stencil difference and
+projected asymmetry supply an entrywise error envelope. A lowest mode
+inside the coarse resolution receives the same refinement. All terminal
+measurements made by the search count as search calls.
+
+Write the complete positive restriction as
+\begin{equation}
+ H_+ = \begin{pmatrix} S+\Delta & B^{\mathsf T}\\ B&T \end{pmatrix},
+ \qquad |\Delta|\le E,\quad |B|\le C,\quad
+ T\succeq\operatorname{diag}(d).
+\end{equation}
+Here $S$ contains the refined weak block, and $T$ contains every remaining
+physical mode. The inequality on $T$ is a Loewner lower bound. Absolute
+values denote entrywise magnitudes. Define the symmetric comparison
+matrix $M$ by
+\begin{equation}
+ \begin{split}
+ M_{ii}&=S_{ii}-E_{ii},\\
+ M_{ij}&=-|S_{ij}|-E_{ij}\quad(i\ne j),\\
+ M_{\mathrm{tail,weak}}&=-C,\qquad
+ M_{\mathrm{tail,tail}}=\operatorname{diag}(d).
+ \end{split}
+\end{equation}
+The quadratic form of $H_+$ at $(u,v)$ is bounded below by that of $M$ at
+$(|u|,|v|)$. A positive smallest eigenvalue therefore resolves the entire
+restriction, including its coupling to the tail.
+
+Magnitude comparison can lose signs that jointly preserve positivity.
+When its bound is unresolved, a second comparison uses the weak block's
+eigenbasis $U$. The same measurements give
+\begin{equation}
+ S'=U^{\mathsf T}SU,\qquad
+ |U^{\mathsf T}\Delta U|\le |U|^{\mathsf T}E|U|,
+ \qquad |BU|\le C|U|.
+\end{equation}
+The tail and its lower bound remain present. For a computed rotation,
+let $\delta<1$ bound $\|U^{\mathsf T}U-I\|_2$. If $\alpha$ is the rotated
+comparison's smallest eigenvalue after its roundoff allowance, its bound
+in the input coordinates is
+\begin{equation}
+ \ell_{\mathrm{rot}}=
+ \begin{cases}
+ \alpha/(1+\delta),&\alpha\ge0,\\
+ \alpha/(1-\delta),&\alpha<0.
+ \end{cases}
+\end{equation}
+Taking the larger of the original and rotated bounds preserves both
+certificates. A positive restriction together with one resolved negative
+Rayleigh direction establishes exactly one negative eigenvalue, conditional
+on the supplied error envelopes. The rotation adds no oracle calls and
+changes neither the force target nor the sign criterion.
 
 \section{Minimum-image proximity graph}
 \label{si:mic-graph}

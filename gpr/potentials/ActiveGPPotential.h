@@ -41,6 +41,7 @@ public:
 
     /// @param session  the model this surrogate learns into.
     /// @param oracle   ground truth; held for the surrogate's lifetime.
+    /// @param config   variance gates, force certification, and refit cadence.
     ActiveGPPotential(std::shared_ptr<gpr::neb::ActiveLearningSession> session,
                       std::shared_ptr<rgpot::PotentialBase> oracle,
                       Config config = Config());

@@ -25,6 +25,7 @@
 #include "../../structures/Structures.h"
 #include "MapObjective.h"
 #include "PhaseTimers.h"
+#include "RgminAbi.h"
 
 namespace funcmin {
 

@@ -6,14 +6,14 @@ Contributing
 ============
 #+end_export
 
-We welcome contributions to ~gproptim~!  Please read the [[https://github.com/TheochemUI/gpr_optim/blob/main/CODE_OF_CONDUCT.md][Code of Conduct]]
+We welcome contributions to ~gproptim~!  Please read the [[https://github.com/TheochemUI/gpridge/blob/main/CODE_OF_CONDUCT.md][Code of Conduct]]
 before participating.
 
 * Getting Started
 
 #+begin_src bash
-git clone https://github.com/TheochemUI/gpr_optim.git
-cd gpr_optim
+git clone https://github.com/TheochemUI/gpridge.git
+cd gpridge
 
 # C++ development
 pixi shell

@@ -255,8 +255,11 @@ def test_stencil_resolution_leaves_modes_below_the_force_noise_unresolved():
     antisymmetric = 0.002 * (generator - generator.T)
 
     exact = analyze_saddle(
-        Atoms("H3", positions=atoms.positions.copy(), calculator=QuadraticCalculator(
-            atoms.positions, hessian))
+        Atoms(
+            "H3",
+            positions=atoms.positions.copy(),
+            calculator=QuadraticCalculator(atoms.positions, hessian),
+        )
     )
     assert exact["stencil_resolution_eV_per_A2_amu"] < 1.0e-12
     assert exact["n_imaginary"] == 2

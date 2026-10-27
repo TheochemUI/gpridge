@@ -20,7 +20,33 @@ module gpr_optim
   integer(c_int), parameter, public :: GPR_ERR_CHOLESKY     =  -5
   integer(c_int), parameter, public :: GPR_ERR_OPTIMIZER    =  -6
   integer(c_int), parameter, public :: GPR_ERR_NOT_CONVERGED = -7
+  integer(c_int), parameter, public :: GPR_ERR_SIZE_LIMIT   =  -8
+  integer(c_int), parameter, public :: GPR_ERR_ORACLE       =  -9
+  integer(c_int), parameter, public :: GPR_ERR_UNSUPPORTED  = -10
+  integer(c_int), parameter, public :: GPR_ERR_ABI          = -11
   integer(c_int), parameter, public :: GPR_ERR_INTERNAL     = -99
+
+  !> C ABI version this module was written against (gpr_optim_c.h).
+  integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 1
+
+  ! Why a dimer search stopped (gpr_dimer_stop_t)
+  integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
+  integer(c_int), parameter, public :: GPR_DIMER_STOP_FORCE_CONVERGED        = 1
+  integer(c_int), parameter, public :: GPR_DIMER_STOP_MEASURED_NON_DESCENT   = 2
+  integer(c_int), parameter, public :: GPR_DIMER_STOP_DEGENERATE_PROBE       = 3
+  integer(c_int), parameter, public :: GPR_DIMER_STOP_UNINFORMATIVE_ROTATION = 4
+  integer(c_int), parameter, public :: GPR_DIMER_STOP_ALIGNMENT_LOSS         = 5
+  integer(c_int), parameter, public :: GPR_DIMER_STOP_ITERATION_BUDGET       = 6
+  integer(c_int), parameter, public :: GPR_DIMER_STOP_INTERATOMIC_COLLAPSE   = 7
+  integer(c_int), parameter, public :: GPR_DIMER_STOP_INVALID_ATOMS          = 8
+  integer(c_int), parameter, public :: GPR_DIMER_STOP_ORACLE_BUDGET          = 9
+  integer(c_int), parameter, public :: GPR_DIMER_STOP_INVALID_PARAMETERS     = 10
+
+  ! How a NEB converged (gpr_neb_status_t)
+  integer(c_int), parameter, public :: GPR_NEB_NOT_CONVERGED     = 0
+  integer(c_int), parameter, public :: GPR_NEB_FORCE_TOLERANCE   = 1
+  integer(c_int), parameter, public :: GPR_NEB_MODEL_NOISE_FLOOR = 2
 
   ! =====================================================================
   ! Enum values
@@ -299,31 +325,8 @@ module gpr_optim
       type(c_ptr), value :: r
     end subroutine
 
-    ! NEB search
-    type(c_ptr) function c_gpr_neb_search(oracle, user_data, R_i, R_f, &
-        n_coords, n_images, config) bind(C, name='gpr_neb_search')
-      import :: c_ptr, c_int, c_double, c_funptr
-      type(c_funptr), value :: oracle
-      type(c_ptr), value :: user_data
-      real(c_double), intent(in) :: R_i(*), R_f(*)
-      integer(c_int), value :: n_coords, n_images
-      type(*), intent(in) :: config  ! gpr_neb_config_t
-    end function
-
-    ! Minimize
-    integer(c_int) function c_gpr_minimize(oracle, user_data, R_init, &
-        n_coords, atoms, config, R_final, E_final, G_final, &
-        conv, n_calls) bind(C, name='gpr_minimize')
-      import :: c_ptr, c_int, c_double, c_funptr
-      type(c_funptr), value :: oracle
-      type(c_ptr), value :: user_data, atoms
-      real(c_double), intent(in) :: R_init(*)
-      integer(c_int), value :: n_coords
-      type(*), intent(in) :: config  ! gpr_minimize_config_t
-      real(c_double), intent(out) :: R_final(*), E_final
-      real(c_double), intent(out) :: G_final(*)
-      integer(c_int), intent(out) :: conv, n_calls
-    end function
+    ! The dimer, NEB and minimizer entry points are bound below the config
+    ! types, so their interfaces carry the interoperable types.
 
     ! Potentials
     integer(c_int) function c_gpr_potential_lj(x, n, eps, sigma, E, G) &
@@ -464,6 +467,245 @@ module gpr_optim
     integer(c_int) :: seed = 42
   end type
 
+  !> Dimer search configuration. Field order matches gpr_dimer_config_t;
+  !> the initializers are gpr_dimer_config_defaults().
+  type, public, bind(C) :: DimerConfig
+    real(c_double) :: dimer_sep = 0.01d0
+    real(c_double) :: T_dimer = 0.01d0
+    integer(c_int) :: conv_norm = 0  ! GPR_NORM_L2
+    real(c_double) :: T_anglerot_init = 0.0873d0  ! radians
+    integer(c_int) :: num_iter_initrot = 0
+    real(c_double) :: T_anglerot_gp = 0.2d0
+    integer(c_int) :: num_iter_rot_gp = 10
+    integer(c_int) :: initrot_nogp = 0
+    real(c_double) :: step_length = 0.1d0
+    real(c_double) :: max_step_length = 0.2d0
+    real(c_double) :: disp_max = 0.5d0
+    real(c_double) :: ratio_at_limit = 0.4d0
+    integer(c_int) :: num_bigiter = 100
+    integer(c_int) :: num_iter = 500
+    integer(c_int) :: num_bigiter_initloc = 1
+    integer(c_int) :: num_bigiter_initparam = 2
+    integer(c_int) :: islarge_num_iter = 1
+    integer(c_int) :: eval_image1 = 0
+    integer(c_int) :: divisor_T_dimer_gp = 0
+    integer(c_int) :: use_prune = 0
+    integer(c_int) :: start_prune_at = 10
+    integer(c_int) :: nprune_vals = 3
+    real(c_double) :: prune_threshold = 0.5d0
+    real(c_double) :: cell(9) = 0.0d0
+    real(c_double) :: gp_sigma2 = 1.0d-8
+    real(c_double) :: gp_jitter = 1.0d-5
+    integer(c_int) :: gp_max_iter = 400
+    integer(c_int) :: uncertainty_mode = 0  ! GPR_UQ_MAP
+    real(c_double) :: variance_accept_tau = 0.0d0
+    real(c_double) :: variance_accept_tau_relative = 0.0d0
+    integer(c_int) :: use_psis_laplace = 0
+    integer(c_int) :: use_psis_deterministic = 1
+    integer(c_int) :: use_delta_method = 0
+    integer(c_int) :: use_zbl_prior_mean = 0
+    integer(c_int) :: report_level = 0
+    integer(c_int) :: es_use_adaptive_threshold = 0
+    real(c_double) :: es_threshold = 1.2d0
+    real(c_double) :: es_adaptive_A = 1.3d0
+    real(c_double) :: es_adaptive_floor = 0.25d0
+    real(c_double) :: es_t_min = 0.15d0
+    real(c_double) :: es_delta_explore = 0.35d0
+    integer(c_int) :: es_half_life = 50
+    integer(c_int) :: use_ff_prior_mean = 0
+  end type
+
+  !> Outcome of a dimer search (gpr_dimer_report_t). max_oracle_calls is
+  !> the one input: a budget of oracle calls, 0 for none.
+  type, public, bind(C) :: DimerReport
+    integer(c_size_t) :: struct_size = 0
+    integer(c_int) :: converged = 0
+    integer(c_int) :: stop = GPR_DIMER_STOP_UNSPECIFIED
+    real(c_double) :: curvature = 0.0d0
+    real(c_double) :: final_force_norm = 0.0d0
+    integer(c_long) :: n_force_calls = 0
+    integer(c_long) :: n_gp_calls = 0
+    integer(c_long) :: n_iterations = 0
+    integer(c_int) :: max_oracle_calls = 0
+    !> E_saddle + energy_zero_level is the absolute saddle energy.
+    real(c_double) :: energy_zero_level = 0.0d0
+  end type
+
+  ! =====================================================================
+  ! Callback interfaces (public: user procedures implement them)
+  ! =====================================================================
+
+  abstract interface
+    !> gpr_oracle_fn: energy and gradient at positions. A failed
+    !> evaluation sets a non-finite energy.
+    subroutine gpr_oracle_interface(n_coords, positions, energy, gradient, &
+        user_data) bind(C)
+      import :: c_int, c_double, c_ptr
+      integer(c_int), value :: n_coords
+      real(c_double), intent(in) :: positions(n_coords)
+      real(c_double), intent(out) :: energy
+      real(c_double), intent(out) :: gradient(n_coords)
+      type(c_ptr), value :: user_data
+    end subroutine
+
+    !> gpr_force_fn: energy and forces of n_atoms atoms. variance and box
+    !> may be C_NULL_PTR. A failed evaluation sets a non-finite energy.
+    subroutine gpr_force_interface(n_atoms, positions, atomic_nrs, forces, &
+        energy, variance, box, user_data) bind(C)
+      import :: c_long, c_int, c_double, c_ptr
+      integer(c_long), value :: n_atoms
+      real(c_double), intent(in) :: positions(3 * n_atoms)
+      integer(c_int), intent(in) :: atomic_nrs(n_atoms)
+      real(c_double), intent(out) :: forces(3 * n_atoms)
+      real(c_double), intent(out) :: energy
+      type(c_ptr), value :: variance, box, user_data
+    end subroutine
+  end interface
+
+  public :: gpr_oracle_interface, gpr_force_interface
+
+  ! =====================================================================
+  ! C API bindings added in ABI 1.1 (private)
+  ! =====================================================================
+
+  interface
+    integer(c_size_t) function c_strlen(s) bind(C, name='strlen')
+      import :: c_ptr, c_size_t
+      type(c_ptr), value :: s
+    end function
+
+    subroutine c_gpr_abi_version(major, minor) bind(C, name='gpr_abi_version')
+      import :: c_int
+      integer(c_int), intent(out) :: major, minor
+    end subroutine
+
+    integer(c_int) function c_gpr_abi_check(major, minor) &
+        bind(C, name='gpr_abi_check')
+      import :: c_int
+      integer(c_int), value :: major, minor
+    end function
+
+    integer(c_size_t) function c_gpr_last_error_copy(buf, capacity) &
+        bind(C, name='gpr_last_error_copy')
+      import :: c_char, c_size_t
+      character(kind=c_char), intent(out) :: buf(*)
+      integer(c_size_t), value :: capacity
+    end function
+
+    integer(c_int) function c_gpr_last_status() bind(C, name='gpr_last_status')
+      import :: c_int
+    end function
+
+    integer(c_int) function c_gpr_set_linalg_mode(mode) &
+        bind(C, name='gpr_set_linalg_mode')
+      import :: c_int, c_char
+      character(kind=c_char), intent(in) :: mode(*)
+    end function
+
+    type(c_ptr) function c_gpr_linalg_mode() bind(C, name='gpr_linalg_mode')
+      import :: c_ptr
+    end function
+
+    integer(c_int) function c_gpr_set_linalg_threads(n) &
+        bind(C, name='gpr_set_linalg_threads')
+      import :: c_int
+      integer(c_int), value :: n
+    end function
+
+    integer(c_int) function c_gpr_set_training_product(spec) &
+        bind(C, name='gpr_set_training_product')
+      import :: c_int, c_char
+      character(kind=c_char), intent(in) :: spec(*)
+    end function
+
+    integer(c_int) function c_gpr_training_product_configured() &
+        bind(C, name='gpr_training_product_configured')
+      import :: c_int
+    end function
+
+    integer(c_int) function c_gpr_check_model_package(path) &
+        bind(C, name='gpr_check_model_package')
+      import :: c_int, c_char
+      character(kind=c_char), intent(in) :: path(*)
+    end function
+
+    type(DimerConfig) function c_gpr_dimer_config_defaults() &
+        bind(C, name='gpr_dimer_config_defaults')
+      import :: DimerConfig
+    end function
+
+    type(c_ptr) function c_gpr_potential_from_force(fn, user_data) &
+        bind(C, name='gpr_potential_from_force')
+      import :: c_ptr, c_funptr
+      type(c_funptr), value :: fn
+      type(c_ptr), value :: user_data
+    end function
+
+    subroutine c_gpr_potential_destroy(pot) &
+        bind(C, name='gpr_potential_destroy')
+      import :: c_ptr
+      type(c_ptr), value :: pot
+    end subroutine
+
+    ! No INTENT on the outputs: an early error leaves them unchanged.
+    integer(c_int) function c_gpr_dimer_search_report(pot, atoms, R_init, &
+        orient_init, config, R_obs, E_obs, G_obs, n_init_obs, R_saddle, &
+        E_saddle, orient_out, report) bind(C, name='gpr_dimer_search_report')
+      import :: c_ptr, c_int, c_double, DimerConfig, DimerReport
+      type(c_ptr), value :: pot, atoms
+      real(c_double), intent(in) :: R_init(*), orient_init(*)
+      type(DimerConfig), intent(in) :: config
+      type(c_ptr), value :: R_obs, E_obs, G_obs
+      integer(c_int), value :: n_init_obs
+      real(c_double) :: R_saddle(*), E_saddle
+      type(c_ptr), value :: orient_out
+      type(DimerReport) :: report
+    end function
+
+    type(c_ptr) function c_gpr_neb_search(oracle, user_data, R_i, R_f, &
+        n_coords, n_images, config) bind(C, name='gpr_neb_search')
+      import :: c_ptr, c_int, c_double, c_funptr, NEBConfig
+      type(c_funptr), value :: oracle
+      type(c_ptr), value :: user_data
+      real(c_double), intent(in) :: R_i(*), R_f(*)
+      integer(c_int), value :: n_coords, n_images
+      type(NEBConfig), intent(in) :: config
+    end function
+
+    integer(c_int) function c_gpr_neb_result_convergence_status(r) &
+        bind(C, name='gpr_neb_result_convergence_status')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: r
+    end function
+
+    integer(c_int) function c_gpr_neb_result_outer_iterations(r) &
+        bind(C, name='gpr_neb_result_outer_iterations')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: r
+    end function
+
+    integer(c_int) function c_gpr_neb_result_all_energies(r, out, n) &
+        bind(C, name='gpr_neb_result_all_energies')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: r
+      real(c_double), intent(out) :: out(*)
+      integer(c_int), value :: n
+    end function
+
+    integer(c_int) function c_gpr_minimize(oracle, user_data, R_init, &
+        n_coords, atoms, config, R_final, E_final, G_final, conv, n_calls) &
+        bind(C, name='gpr_minimize')
+      import :: c_ptr, c_int, c_double, c_funptr, MinimizeConfig
+      type(c_funptr), value :: oracle
+      type(c_ptr), value :: user_data, atoms
+      real(c_double), intent(in) :: R_init(*)
+      integer(c_int), value :: n_coords
+      type(MinimizeConfig), intent(in) :: config
+      real(c_double) :: R_final(*), E_final, G_final(*)
+      integer(c_int) :: conv, n_calls
+    end function
+  end interface
+
   ! =====================================================================
   ! Atoms configuration handle
   ! =====================================================================
@@ -541,6 +783,9 @@ module gpr_optim
     procedure :: n_images => neb_n_images
     procedure :: image_energy => neb_image_energy
     procedure :: image_positions => neb_image_positions
+    procedure :: convergence_status => neb_convergence_status
+    procedure :: outer_iterations => neb_outer_iterations
+    procedure :: energies => neb_energies
     procedure :: is_valid => neb_is_valid
     procedure :: release => neb_release
     procedure, private :: assign => neb_assign
@@ -555,6 +800,20 @@ module gpr_optim
   public :: gpr_lj_energy
   public :: gpr_muller_brown_energy
   public :: gpr_leps_energy
+
+  ! Version, ABI and errors
+  public :: gpr_version_string, gpr_error_message, gpr_check_abi
+
+  ! Runtime configuration (gprd/gprn --linalg-mode, --linalg-threads,
+  ! --training-product-library)
+  public :: gpr_set_linalg_mode, gpr_linalg_mode
+  public :: gpr_set_linalg_threads
+  public :: gpr_set_training_product, gpr_training_product_configured
+  public :: gpr_check_model_package
+
+  ! Searches
+  public :: gpr_neb_search, gpr_dimer_search, gpr_minimize
+  public :: gpr_dimer_config_defaults
 
 contains
 
@@ -929,6 +1188,39 @@ contains
     if (present(ierr)) ierr = int(rc)
   end subroutine
 
+  !> GPR_NEB_NOT_CONVERGED, GPR_NEB_FORCE_TOLERANCE or
+  !> GPR_NEB_MODEL_NOISE_FLOOR.
+  function neb_convergence_status(self) result(status)
+    class(NEBResult), intent(in) :: self
+    integer :: status
+    status = int(c_gpr_neb_result_convergence_status(self%handle))
+  end function
+
+  function neb_outer_iterations(self) result(n)
+    class(NEBResult), intent(in) :: self
+    integer :: n
+    n = int(c_gpr_neb_result_outer_iterations(self%handle))
+  end function
+
+  !> Energies of every image, endpoints included.
+  subroutine neb_energies(self, energies, stat, errmsg)
+    class(NEBResult), intent(in) :: self
+    real(c_double), allocatable, intent(out) :: energies(:)
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    integer(c_int) :: n
+
+    n = c_gpr_neb_result_n_images(self%handle)
+    allocate(energies(max(n, 0)))
+    if (n <= 0) then
+      call report_status(GPR_ERR_NULL_HANDLE, stat, errmsg, &
+          'NEBResult%energies: the result holds no path')
+      return
+    end if
+    call report_status(c_gpr_neb_result_all_energies(self%handle, energies, &
+        n), stat, errmsg)
+  end subroutine
+
   function neb_is_valid(self) result(valid)
     class(NEBResult), intent(in) :: self
     logical :: valid
@@ -1010,6 +1302,267 @@ contains
 
     rc = c_gpr_potential_leps(r, energy, gradient)
     if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  ! ===================================================================
+  ! Strings and status
+  ! ===================================================================
+
+  !> Copy of a NUL-terminated C string; empty for C_NULL_PTR.
+  function from_c_string(p) result(s)
+    type(c_ptr), intent(in) :: p
+    character(len=:), allocatable :: s
+    character(kind=c_char), pointer :: chars(:)
+    integer :: n, i
+
+    if (.not. c_associated(p)) then
+      s = ''
+      return
+    end if
+    n = int(c_strlen(p))
+    call c_f_pointer(p, chars, [n])
+    allocate(character(len=n) :: s)
+    do i = 1, n
+      s(i:i) = chars(i)
+    end do
+  end function
+
+  !> Fortran string as a C string (trailing blanks dropped).
+  pure function to_c_string(s) result(c)
+    character(len=*), intent(in) :: s
+    character(kind=c_char, len=len_trim(s) + 1) :: c
+    c = trim(s) // c_null_char
+  end function
+
+  !> Return rc the way the intrinsic statements do: with stat present it
+  !> receives the status and errmsg, if present, the message of a failure;
+  !> without stat a failure stops the program with that message.
+  subroutine report_status(rc, stat, errmsg, message)
+    integer(c_int), intent(in) :: rc
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    character(len=*), intent(in), optional :: message
+    character(len=:), allocatable :: text
+
+    if (present(stat)) stat = int(rc)
+    if (rc == GPR_SUCCESS) return
+    if (present(message)) then
+      text = message
+    else
+      text = gpr_error_message()
+    end if
+    if (present(errmsg)) errmsg = text
+    if (.not. present(stat)) error stop text
+  end subroutine
+
+  !> gpr_dimer_config_defaults() of the loaded library; equal to a
+  !> default-initialized DimerConfig.
+  function gpr_dimer_config_defaults() result(config)
+    type(DimerConfig) :: config
+    config = c_gpr_dimer_config_defaults()
+  end function
+
+  !> Library version string, e.g. "0.3.0".
+  function gpr_version_string() result(version)
+    character(len=:), allocatable :: version
+    version = from_c_string(c_gpr_version())
+  end function
+
+  !> Message of the last failing call on this thread.
+  function gpr_error_message() result(message)
+    character(len=:), allocatable :: message
+    message = from_c_string(c_gpr_last_error())
+  end function
+
+  !> Check that the loaded library implements the ABI this module binds.
+  subroutine gpr_check_abi(stat, errmsg)
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    call report_status(c_gpr_abi_check(GPR_C_ABI_MAJOR, GPR_C_ABI_MINOR), &
+        stat, errmsg)
+  end subroutine
+
+  ! ===================================================================
+  ! Runtime configuration
+  ! ===================================================================
+
+  !> "reproducible" (the default) or "library"; see gpr_set_linalg_mode in
+  !> gpr_optim_c.h.
+  subroutine gpr_set_linalg_mode(mode, stat, errmsg)
+    character(len=*), intent(in) :: mode
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    call report_status(c_gpr_set_linalg_mode(to_c_string(mode)), stat, errmsg)
+  end subroutine
+
+  function gpr_linalg_mode() result(mode)
+    character(len=:), allocatable :: mode
+    mode = from_c_string(c_gpr_linalg_mode())
+  end function
+
+  subroutine gpr_set_linalg_threads(threads, stat, errmsg)
+    integer, intent(in) :: threads
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    call report_status(c_gpr_set_linalg_threads(int(threads, c_int)), &
+        stat, errmsg)
+  end subroutine
+
+  !> "" for the native product, "scheme2:fp64[...]" / "scheme2:int8[...]"
+  !> for a Scheme II engine, or the path of a product library.
+  subroutine gpr_set_training_product(spec, stat, errmsg)
+    character(len=*), intent(in) :: spec
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    call report_status(c_gpr_set_training_product(to_c_string(spec)), &
+        stat, errmsg)
+  end subroutine
+
+  function gpr_training_product_configured() result(configured)
+    logical :: configured
+    configured = c_gpr_training_product_configured() /= 0
+  end function
+
+  !> Check that an AOTInductor model package runs on this CPU.
+  subroutine gpr_check_model_package(path, stat, errmsg)
+    character(len=*), intent(in) :: path
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    call report_status(c_gpr_check_model_package(to_c_string(path)), &
+        stat, errmsg)
+  end subroutine
+
+  ! ===================================================================
+  ! Searches
+  ! ===================================================================
+
+  !> GP-accelerated NEB between R_initial and R_final with n_images
+  !> intermediate images. On success result holds the path.
+  subroutine gpr_neb_search(oracle, R_initial, R_final, n_images, config, &
+      result, stat, errmsg, user_data)
+    procedure(gpr_oracle_interface) :: oracle
+    real(c_double), intent(in) :: R_initial(:), R_final(:)
+    integer, intent(in) :: n_images
+    type(NEBConfig), intent(in) :: config
+    type(NEBResult), intent(inout) :: result
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(c_ptr), intent(in), optional :: user_data
+    type(c_ptr) :: ud, handle
+    integer(c_int) :: rc
+
+    call result%release()
+    if (size(R_final) /= size(R_initial)) then
+      call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+          'gpr_neb_search: R_initial and R_final differ in size')
+      return
+    end if
+    ud = c_null_ptr
+    if (present(user_data)) ud = user_data
+    handle = c_gpr_neb_search(c_funloc(oracle), ud, R_initial, R_final, &
+        int(size(R_initial), c_int), int(n_images, c_int), config)
+    if (c_associated(handle)) then
+      result%handle = handle
+      allocate(result%references, source=1)
+      rc = GPR_SUCCESS
+    else
+      rc = c_gpr_last_status()
+      if (rc == GPR_SUCCESS) rc = GPR_ERR_INTERNAL
+    end if
+    call report_status(rc, stat, errmsg)
+  end subroutine
+
+  !> GP-accelerated dimer search from R_init along orient_init (both
+  !> 3*n_atoms). report%max_oracle_calls is read as a budget; the rest of
+  !> report is filled. A search that stops unconverged succeeds with
+  !> report%converged == 0.
+  subroutine gpr_dimer_search(force, atoms, R_init, orient_init, config, &
+      R_saddle, E_saddle, report, stat, errmsg, orient_out, user_data)
+    procedure(gpr_force_interface) :: force
+    type(AtomsConfig), intent(in) :: atoms
+    real(c_double), intent(in) :: R_init(:), orient_init(:)
+    type(DimerConfig), intent(in) :: config
+    real(c_double), intent(inout) :: R_saddle(:)
+    real(c_double), intent(inout) :: E_saddle
+    type(DimerReport), intent(inout) :: report
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    real(c_double), intent(inout), optional, target, contiguous :: &
+        orient_out(:)
+    type(c_ptr), intent(in), optional :: user_data
+    type(c_ptr) :: ud, pot, orient
+    integer(c_int) :: rc
+
+    if (size(orient_init) /= size(R_init) .or. &
+        size(R_saddle) /= size(R_init)) then
+      call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+          'gpr_dimer_search: R_init, orient_init and R_saddle differ in size')
+      return
+    end if
+    if (present(orient_out)) then
+      if (size(orient_out) /= size(R_init)) then
+        call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+            'gpr_dimer_search: orient_out differs in size from R_init')
+        return
+      end if
+      orient = c_loc(orient_out)
+    else
+      orient = c_null_ptr
+    end if
+    ud = c_null_ptr
+    if (present(user_data)) ud = user_data
+    pot = c_gpr_potential_from_force(c_funloc(force), ud)
+    if (.not. c_associated(pot)) then
+      call report_status(GPR_ERR_INTERNAL, stat, errmsg)
+      return
+    end if
+    report%struct_size = c_sizeof(report)
+    rc = c_gpr_dimer_search_report(pot, atoms%get_handle(), R_init, &
+        orient_init, config, c_null_ptr, c_null_ptr, c_null_ptr, 0_c_int, &
+        R_saddle, E_saddle, orient, report)
+    call c_gpr_potential_destroy(pot)
+    call report_status(rc, stat, errmsg)
+  end subroutine
+
+  !> GP-accelerated minimization from R_init. The first failed oracle
+  !> evaluation ends the run with GPR_ERR_ORACLE.
+  subroutine gpr_minimize(oracle, R_init, atoms, config, R_final, E_final, &
+      converged, n_oracle_calls, stat, errmsg, G_final, user_data)
+    procedure(gpr_oracle_interface) :: oracle
+    real(c_double), intent(in) :: R_init(:)
+    type(AtomsConfig), intent(in) :: atoms
+    type(MinimizeConfig), intent(in) :: config
+    real(c_double), intent(inout) :: R_final(:)
+    real(c_double), intent(inout) :: E_final
+    logical, intent(out) :: converged
+    integer, intent(out) :: n_oracle_calls
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    real(c_double), intent(inout), optional :: G_final(:)
+    type(c_ptr), intent(in), optional :: user_data
+    real(c_double), allocatable :: gradient(:)
+    type(c_ptr) :: ud
+    integer(c_int) :: rc, conv, calls
+
+    converged = .false.
+    n_oracle_calls = 0
+    if (size(R_final) /= size(R_init)) then
+      call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+          'gpr_minimize: R_init and R_final differ in size')
+      return
+    end if
+    allocate(gradient(size(R_init)))
+    ud = c_null_ptr
+    if (present(user_data)) ud = user_data
+    conv = 0
+    calls = 0
+    rc = c_gpr_minimize(c_funloc(oracle), ud, R_init, &
+        int(size(R_init), c_int), atoms%get_handle(), config, R_final, &
+        E_final, gradient, conv, calls)
+    converged = conv /= 0
+    n_oracle_calls = int(calls)
+    if (present(G_final) .and. rc == GPR_SUCCESS) G_final = gradient
+    call report_status(rc, stat, errmsg)
   end subroutine
 
 end module gpr_optim

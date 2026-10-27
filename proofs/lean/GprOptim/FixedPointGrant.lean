@@ -8,7 +8,7 @@
   sites implement these transitions, and that a granted burst's
   committed row actually resets the signature epoch -- are code
   properties owed to a loop-level gtest against the real fixed-point
-  paths, tracked in the vissue trail, not to this model.
+  paths, not to this model.
 -/
 import Mathlib.Data.Finset.Card
 

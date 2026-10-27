@@ -1,1 +1,0 @@
-Unbuilt top-level copies of gpr/ sources (auxiliary, capi, covariance_functions, dimer, irc, optimization, potentials, prior) are deleted. Meson and CMake compile gpr/ only; configure fails if a twin directory reappears.

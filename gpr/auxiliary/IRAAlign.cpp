@@ -13,6 +13,7 @@
 
 #include "../prior/CovalentBondPrior.h"
 #include "Distance.h"
+#include "MinImage.h"
 
 #ifdef WITH_IRA
 extern "C" {
@@ -207,48 +208,6 @@ EndpointAlignResult alignProductToReactant(
     return res;
 }
 
-Eigen::VectorXd kabschAlignProductToReactant(
-    const Eigen::VectorXd& reactant_positions,
-    const Eigen::VectorXd& product_positions)
-{
-    const Eigen::Index n = reactant_positions.size();
-    if (n == 0 || n != product_positions.size() || n % 3 != 0) {
-        return product_positions;
-    }
-    const int nat = static_cast<int>(n / 3);
-    Eigen::Map<const Eigen::Matrix<double, 3, Eigen::Dynamic>> react(
-        reactant_positions.data(), 3, nat);
-    Eigen::Map<const Eigen::Matrix<double, 3, Eigen::Dynamic>> prod(
-        product_positions.data(), 3, nat);
-
-    const Eigen::Vector3d react_centroid = react.rowwise().mean();
-    const Eigen::Vector3d prod_centroid = prod.rowwise().mean();
-    const Eigen::Matrix<double, 3, Eigen::Dynamic> react_c =
-        react.colwise() - react_centroid;
-    const Eigen::Matrix<double, 3, Eigen::Dynamic> prod_c =
-        prod.colwise() - prod_centroid;
-
-    // Covariance of the centred clouds; the SVD gives the rotation that
-    // minimises sum_i || R (prod_i - prod_c) - (react_i - react_c) ||^2.
-    const Eigen::Matrix3d covariance = prod_c * react_c.transpose();
-    Eigen::JacobiSVD<Eigen::Matrix3d> svd(
-        covariance, Eigen::ComputeFullU | Eigen::ComputeFullV);
-    Eigen::Matrix3d d = Eigen::Matrix3d::Identity();
-    // Reflection guard: force a proper rotation (det = +1) rather than a
-    // roto-reflection, which would mirror the structure.
-    d(2, 2) = (svd.matrixV() * svd.matrixU().transpose()).determinant() < 0.0
-                  ? -1.0
-                  : 1.0;
-    const Eigen::Matrix3d rotation =
-        svd.matrixV() * d * svd.matrixU().transpose();
-
-    Eigen::VectorXd aligned(n);
-    Eigen::Map<Eigen::Matrix<double, 3, Eigen::Dynamic>> out(aligned.data(), 3,
-                                                             nat);
-    out = (rotation * prod_c).colwise() + react_centroid;
-    return aligned;
-}
-
 EndpointAlignResult alignProductToReactantMinDist(
     const Eigen::VectorXd& reactant_positions,
     const Eigen::VectorXd& product_positions,
@@ -346,8 +305,8 @@ EndpointAlignResult alignProductToReactantMinDist(
         const BondSet react_bonds = covalentBonds(react, reactant_types);
         const BondSet identity_bonds = covalentBonds(
             PosMap(product_positions.data(), 3, nat), product_types);
-        const BondSet assigned_bonds = covalentBonds(
-            PosMap(prod_swapped.data(), 3, nat), reactant_types);
+        const BondSet assigned_bonds =
+            covalentBonds(PosMap(prod_swapped.data(), 3, nat), reactant_types);
         res.bond_changes_identity =
             bondChangeCount(react_bonds, identity_bonds);
         res.bond_changes_assigned =
@@ -401,6 +360,161 @@ EndpointAlignResult alignProductToReactantMinDist(
         for (int i = 0; i < nat; ++i)
             hd = std::max(hd, (react.col(i) - pa.col(i)).norm());
         res.hausdorff = hd;
+    }
+    return res;
+}
+
+Eigen::VectorXd unwrapEndpointsMinimumImage(
+    const Eigen::VectorXd& reactant_positions,
+    const Eigen::VectorXd& product_positions, const std::array<double, 9>& cell)
+{
+    const Eigen::Index n = reactant_positions.size();
+    if (n == 0 || n != product_positions.size() || n % 3 != 0 ||
+        !gpr::geometry::cellIsMicLattice(cell.data())) {
+        return product_positions;
+    }
+    const int nat = static_cast<int>(n / 3);
+    const gpr::geometry::PairBox box(cell);
+    Eigen::VectorXd unwrapped(n);
+    for (int i = 0; i < nat; ++i) {
+        const Eigen::Vector3d from = reactant_positions.segment<3>(3 * i);
+        const Eigen::Vector3d to = product_positions.segment<3>(3 * i);
+        unwrapped.segment<3>(3 * i) = from + box.displacement(from, to);
+    }
+    return unwrapped;
+}
+
+EndpointAlignResult alignProductPeriodicMinImage(
+    const Eigen::VectorXd& reactant_positions,
+    const Eigen::VectorXd& product_positions,
+    const std::vector<int>& reactant_types,
+    const std::vector<int>& product_types, const std::array<double, 9>& cell)
+{
+    EndpointAlignResult res;
+    const Eigen::Index n = reactant_positions.size();
+    const int nat = static_cast<int>(n / 3);
+    if (n == 0 || n != product_positions.size() || n % 3 != 0 ||
+        static_cast<int>(reactant_types.size()) != nat ||
+        static_cast<int>(product_types.size()) != nat ||
+        !gpr::geometry::cellIsMicLattice(cell.data())) {
+        res.error = -2;
+        return res;
+    }
+    res.available = true;
+    const gpr::geometry::PairBox box(cell);
+    Eigen::Map<const Eigen::Matrix<double, 3, Eigen::Dynamic>> react(
+        reactant_positions.data(), 3, nat);
+    Eigen::Map<const Eigen::Matrix<double, 3, Eigen::Dynamic>> prod(
+        product_positions.data(), 3, nat);
+
+    auto mic_norm = [&](int i, int j) {
+        return box.displacement(react.col(i), prod.col(j)).norm();
+    };
+    Eigen::MatrixXd cost(nat, nat);
+    double max_dist = 0.0;
+    for (int i = 0; i < nat; ++i)
+        for (int j = 0; j < nat; ++j)
+            max_dist = std::max(max_dist, mic_norm(i, j));
+    const double type_penalty = (max_dist + 1.0) * (nat + 1);
+    for (int i = 0; i < nat; ++i) {
+        for (int j = 0; j < nat; ++j) {
+            double d = mic_norm(i, j);
+            if (reactant_types[static_cast<std::size_t>(i)] !=
+                product_types[static_cast<std::size_t>(j)])
+                d += type_penalty;
+            cost(i, j) = d;
+        }
+    }
+    const std::vector<int> perm = aux::solve_assignment_indices(cost);
+    if (static_cast<int>(perm.size()) != nat) {
+        res.error = -4;
+        return res;
+    }
+    for (int i = 0; i < nat; ++i) {
+        const int p = perm[static_cast<std::size_t>(i)];
+        if (p < 0 || p >= nat ||
+            product_types[static_cast<std::size_t>(p)] !=
+                reactant_types[static_cast<std::size_t>(i)]) {
+            res.error = -3;
+            return res;
+        }
+    }
+    res.applied = true;
+    res.method = "periodic_min_image";
+    res.permutation.assign(perm.begin(), perm.end());
+
+    bool perm_identity = true;
+    for (int i = 0; i < nat; ++i)
+        if (perm[static_cast<std::size_t>(i)] != i) {
+            perm_identity = false;
+            break;
+        }
+
+    auto bonds_of = [&](const Eigen::VectorXd& flat,
+                        const std::vector<int>& types) {
+        BondSet bonds;
+        Eigen::Map<const Eigen::Matrix<double, 3, Eigen::Dynamic>> P(
+            flat.data(), 3, nat);
+        for (int i = 0; i < nat; ++i) {
+            for (int j = i + 1; j < nat; ++j) {
+                const double cutoff = kCovalentBondTolerance *
+                                      (gpr::priors::cordero_radius_angstrom(
+                                           types[static_cast<std::size_t>(i)]) +
+                                       gpr::priors::cordero_radius_angstrom(
+                                           types[static_cast<std::size_t>(j)]));
+                if (box.displacement(P.col(i), P.col(j)).norm() < cutoff)
+                    bonds.emplace(i, j);
+            }
+        }
+        return bonds;
+    };
+
+    if (!perm_identity) {
+        Eigen::VectorXd prod_swapped(n);
+        for (int i = 0; i < nat; ++i)
+            prod_swapped.segment<3>(3 * i) = product_positions.segment<3>(
+                3 * perm[static_cast<std::size_t>(i)]);
+        const BondSet react_bonds =
+            bonds_of(reactant_positions, reactant_types);
+        const BondSet identity_bonds =
+            bonds_of(product_positions, product_types);
+        const BondSet assigned_bonds = bonds_of(prod_swapped, reactant_types);
+        res.bond_changes_identity =
+            bondChangeCount(react_bonds, identity_bonds);
+        res.bond_changes_assigned =
+            bondChangeCount(react_bonds, assigned_bonds);
+        BondSet permuted_react_bonds;
+        for (const auto& bond: react_bonds) {
+            const int a = perm[static_cast<std::size_t>(bond.first)];
+            const int b = perm[static_cast<std::size_t>(bond.second)];
+            permuted_react_bonds.insert({std::min(a, b), std::max(a, b)});
+        }
+        const bool endpoint_symmetry = assigned_bonds == identity_bonds ||
+                                       permuted_react_bonds == react_bonds;
+        if (product_types == reactant_types && !endpoint_symmetry) {
+            std::iota(res.permutation.begin(), res.permutation.end(), 0);
+            perm_identity = true;
+            res.bond_graph_kept_identity = true;
+        }
+    }
+
+    Eigen::VectorXd chosen = product_positions;
+    if (!perm_identity) {
+        for (int i = 0; i < nat; ++i)
+            chosen.segment<3>(3 * i) = product_positions.segment<3>(
+                3 * res.permutation[static_cast<std::size_t>(i)]);
+    }
+    const Eigen::VectorXd unwrapped =
+        unwrapEndpointsMinimumImage(reactant_positions, chosen, cell);
+    double hd = 0.0;
+    for (int i = 0; i < nat; ++i)
+        hd = std::max(hd, (react.col(i) - unwrapped.segment<3>(3 * i)).norm());
+    res.hausdorff = hd;
+    if (perm_identity &&
+        (unwrapped - product_positions).cwiseAbs().maxCoeff() < 1e-9) {
+        res.identity = true;
+    } else {
+        res.aligned = unwrapped;
     }
     return res;
 }

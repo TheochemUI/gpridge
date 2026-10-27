@@ -1,1 +1,0 @@
-`band.h5` now carries the run's whole training set under `/training` (`positions`, `gradients` row-major with `n_rows` × `dof`, `energies`), so the fitted GP can be rebuilt offline from the band file alone without the readcon-db observation archive.

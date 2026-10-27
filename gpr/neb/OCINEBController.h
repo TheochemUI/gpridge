@@ -89,6 +89,10 @@ struct MMFRunResult {
     int oracle_calls = 0;
     /// Final dimer-status for reporting / accounting.
     MMFStatus status = MMFStatus::Skipped;
+    /// The climbing-image dimer stopped on oracle failures (its start, or
+    /// past its consecutive-failure bound); the band kept its measured
+    /// climbing image and the refinement certifies nothing.
+    bool refinement_failed = false;
     /// Alignment of final mode to current path tangent.
     double alignment = 0.0;
     /// Min-mode rotational angle (radians) at the converged saddle, from
@@ -346,7 +350,8 @@ struct MmfPosteriorActionFingerprint {
                                               bool helped_negative_curvature);
 
 /// Path-local certificate for force-only Helped. Angle-certified Helped is
-/// certified independently; otherwise |alignment| = |v_min · tau| must meet
+/// certified independently; otherwise the absolute cosine between the
+/// minimum mode and path tangent must meet
 /// the configured cosine tolerance (paper 0.85-0.9; GP-surrogate default 0.3).
 [[nodiscard]] bool forceOnlyHelpedPathCertified(bool helped_angle_certified,
                                                 double alignment,
@@ -807,10 +812,10 @@ struct OCINEBConfig {
     /// Master switch. False -> ~runOCINEB~ degenerates to bare NEB.
     bool use_mmf = false;
 
-    /// Dest MinMode dimer for the climbing-image burst. Default false
+    /// RgMinMode dimer for the climbing-image burst. Default false
     /// keeps AtomicDimer as the campaign / parity harness. When true
-    /// the burst binds DestMinMode::kOciBurstKind (Dimer, not Lanczos).
-    bool dest_minmode_dimer = false;
+    /// the burst binds RgMinMode::kOciBurstKind (Dimer, not Lanczos).
+    bool rg_minmode_dimer = false;
 
     /// First-lease scheduler. Auto preserves classical adaptive OCINEB for
     /// true-PES Standard/OIE/AIE runs and uses MMF as a measured fallback for
@@ -839,11 +844,12 @@ struct OCINEBConfig {
     /// to the dimer certificates; positive values are explicit caller caps.
     long max_steps = 0;
 
-    /// Alignment COSINE tolerance alpha_tol (|mode . tangent|, a cosine in
+    /// Alignment COSINE tolerance alpha_tol (the absolute mode/tangent dot
+    /// product, a cosine in
     /// [0,1], NOT a rotation angle -- distinct from the dimer min-mode rotation
     /// omega used for saddle certification). The dimer is initialized along the
     /// NEB tangent; the burst runs while the rotated axis stays aligned,
-    /// |d.tau| >= alignment_cos_tol, and aborts when alignment drops below it.
+    /// abs(dot(d, tau)) >= alignment_cos_tol, and aborts when alignment drops below it.
     /// Default 0.85.
     double alignment_cos_tol = 0.85;
 

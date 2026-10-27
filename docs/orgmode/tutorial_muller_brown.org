@@ -57,7 +57,7 @@ init_obs.clear()
 orient = np.array([[0.0, 0.0, 1.0, 0.0, 0.0, -1.0]], dtype=np.float64)
 orient /= np.linalg.norm(orient)
 
-atoms_config = gpr_optim.atoms_config_from_ase(atoms)
+atoms_config = gpr_optim.make_atoms_configuration(atoms)
 #+end_src
 
 The low-level API stores gradients, not ASE forces. The tutorial keeps

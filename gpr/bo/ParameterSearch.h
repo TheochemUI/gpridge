@@ -167,9 +167,11 @@ inline Eigen::VectorXd clipUnit(Eigen::VectorXd point)
 }
 
 /// Nelder-Mead on the unit cube. evaluate appends every new point.
+/// start is held by value: the caller's point may live in the vector
+/// that evaluate grows, and that storage moves on reallocation.
 template <typename Evaluate>
-void nelderMead(Evaluate&& evaluate, const Eigen::VectorXd& start,
-                double start_loss, int max_evaluations, double stop_loss)
+void nelderMead(Evaluate&& evaluate, Eigen::VectorXd start, double start_loss,
+                int max_evaluations, double stop_loss)
 {
     const int dimension = static_cast<int>(start.size());
     const double step = 0.1;

@@ -1,1 +1,0 @@
-Path-union internal coordinates keep Gabriel edges from the path endpoints, climbing image, and current band so a forming or breaking bond stays in the Wilson chart. Optional `--relative-neighborhood-graph` selects the Toussaint RNG, a parameter-free Gabriel subgraph.

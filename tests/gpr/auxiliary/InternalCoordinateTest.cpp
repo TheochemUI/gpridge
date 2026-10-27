@@ -981,6 +981,66 @@ TEST(InternalCoordinateTest, CollinearQueryUsesTheLimitGradient)
     EXPECT_NEAR(set.values(linear)(0), M_PI, 1e-12);
 }
 
+TEST(InternalCoordinateTest, PeriodicPairBoxPreservesDistantImages)
+{
+    const std::array<double, 9> cell = {10.0, 0.0, 0.0, 0.0, 10.0,
+                                        0.0,  0.0, 0.0, 10.0};
+    const gpr::geometry::PairBox box(cell);
+    const Eigen::Vector3d origin = Eigen::Vector3d::Zero();
+    const Eigen::Vector3d expected(2.0, -3.0, 4.0);
+    for (int shift: {-5, 0, 5}) {
+        SCOPED_TRACE(shift);
+        const Eigen::Vector3d point =
+            expected +
+            Eigen::Vector3d(10.0 * shift, -20.0 * shift, 30.0 * shift);
+        EXPECT_NEAR((box.displacement(origin, point) - expected).norm(), 0.0,
+                    1e-12);
+        EXPECT_NEAR(box.dist2(origin, point), expected.squaredNorm(), 1e-12);
+    }
+}
+
+TEST(InternalCoordinateTest, SkewCellBondUsesNearestEuclideanImage)
+{
+    const double height = std::sqrt(75.0);
+    const std::array<double, 9> cell = {10.0, 0.0, 0.0, 5.0, height,
+                                        0.0,  0.0, 0.0, 10.0};
+    const Eigen::Vector3d a(10.0, 0.0, 0.0), b(5.0, height, 0.0),
+        c(0.0, 0.0, 10.0);
+    const Eigen::Vector3d point = 0.43 * a + 0.49 * b + 0.41 * c;
+    Eigen::Vector3d nearest = point;
+    for (int i = -2; i <= 2; ++i)
+        for (int j = -2; j <= 2; ++j)
+            for (int k = -2; k <= 2; ++k) {
+                const Eigen::Vector3d candidate = point + i * a + j * b + k * c;
+                if (candidate.squaredNorm() < nearest.squaredNorm())
+                    nearest = candidate;
+            }
+    ASSERT_LT(nearest.squaredNorm(), point.squaredNorm());
+    const gpr::geometry::PairBox box(cell);
+    const gpr::geometry::InternalCoordinateSet coordinates(
+        2, {}, {gpr::geometry::PrimitiveInternal::bond(0, 1)}, cell);
+    const Eigen::Vector3d origin = Eigen::Vector3d::Zero();
+    for (int shift: {-5, 0, 5}) {
+        SCOPED_TRACE(shift);
+        const Eigen::Vector3d image = point + shift * (a - 2.0 * b + c);
+        EXPECT_NEAR((box.displacement(origin, image) - nearest).norm(), 0.0,
+                    1e-12);
+        EXPECT_NEAR(box.dist2(origin, image), nearest.squaredNorm(), 1e-12);
+        Eigen::VectorXd x(6);
+        x << origin, image;
+        EXPECT_NEAR(coordinates.values(x)(0), nearest.norm(), 1e-12);
+        const Eigen::MatrixXd jacobian = coordinates.jacobian(x);
+        EXPECT_NEAR(
+            (jacobian.block<1, 3>(0, 0).transpose() + nearest.normalized())
+                .norm(),
+            0.0, 1e-12);
+        EXPECT_NEAR(
+            (jacobian.block<1, 3>(0, 3).transpose() - nearest.normalized())
+                .norm(),
+            0.0, 1e-12);
+    }
+}
+
 TEST(InternalCoordinateTest, PeriodicGabrielGraphUsesMinimumImage)
 {
     // Cubic box of edge 10: atoms at x = 0.5 and x = 9.5 are 1.0 apart under

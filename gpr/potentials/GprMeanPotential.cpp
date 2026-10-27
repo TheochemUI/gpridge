@@ -4,6 +4,7 @@
 
 #include "GprMeanPotential.h"
 
+#include <algorithm>
 #include <stdexcept>
 
 #include "gpr/neb/Session.h"
@@ -108,6 +109,8 @@ PotentialWrapper GprMeanPotential::asWrapper()
     wrapper.setForceBatch([self](long N, std::size_t B, const double* R,
                                  const int* atomicNrs, double* F, double* U,
                                  const double* box) {
+        // The batch predicts means only; the single call carries the
+        // gate variance.
         self->forceBatch(N, B, R, atomicNrs, F, U, box);
     });
     return wrapper;

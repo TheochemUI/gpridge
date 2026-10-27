@@ -44,6 +44,29 @@ std::string writeTempToml(const std::string& content)
     return path;
 }
 
+TEST(TomlConfigLoader, ExplicitBandForceNormSurvivesBinaryRoundTrip)
+{
+    for (const std::string norm: {"auto", "l2", "linf", "max_force_on_atom"}) {
+        const auto path = writeTempToml("[band]\nconvergence_force_norm = \"" +
+                                        norm + "\"\n");
+        capnp::MallocMessageBuilder message;
+        ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+        std::remove(path.c_str());
+        auto words = capnp::messageToFlatArray(message);
+        capnp::FlatArrayMessageReader reader(words.asPtr());
+        gpr::neb::GPNEBConfig config;
+        gpr::io::applyNebConfigFromCapnp(
+            reader.getRoot<gpr::schema::InputParameters>(), config);
+        EXPECT_EQ(config.convergence_force_norm, gpr::parseForceNorm(norm));
+    }
+    const auto path =
+        writeTempToml("[band]\nconvergence_force_norm = \"unrecognised\"\n");
+    capnp::MallocMessageBuilder message;
+    EXPECT_THROW(gpr::io::loadInputParametersFromToml(path, message),
+                 std::invalid_argument);
+    std::remove(path.c_str());
+}
+
 TEST(TomlConfigLoader, RoundTripRepresentativeFields)
 {
     const std::string toml = R"toml(
@@ -418,5 +441,141 @@ TEST(TomlConfigLoader, MalformedBinaryReleasesDescriptorsAndMappings)
     std::remove(path.c_str());
 }
 #endif
+
+// [linalg] carries gprn --linalg-mode, --linalg-threads and
+// --training-product-library through the binary message.
+TEST(TomlConfigLoader, LinalgTableReachesTheNebAndDriverConfigs)
+{
+    const auto path = writeTempToml(
+        "[linalg]\nmode = 'library'\nthreads = 4\n"
+        "training_product = 'scheme2:int8:moduli=14'\n");
+    capnp::MallocMessageBuilder message;
+    gpr::io::loadInputParametersFromToml(path, message);
+    std::remove(path.c_str());
+    const auto words = capnp::messageToFlatArray(message);
+    capnp::FlatArrayMessageReader binary(words.asPtr());
+    const auto reader = binary.getRoot<gpr::schema::InputParameters>();
+    EXPECT_EQ(reader.getSchemaVersion(), gpr::schema::CURRENT_SCHEMA_VERSION);
+    gpr::neb::GPNEBConfig neb;
+    gpr::io::applyNebConfigFromCapnp(reader, neb);
+    EXPECT_EQ(neb.linalg_mode, gpr::linalg::DistributedFactorization::Library);
+    gpr::io::NebDriverConfig driver;
+    gpr::io::applyDriverConfigFromCapnp(reader, driver);
+    EXPECT_EQ(driver.linalg_threads, 4);
+    EXPECT_EQ(driver.training_product_library, "scheme2:int8:moduli=14");
+}
+
+TEST(TomlConfigLoader, OmittedLinalgTableKeepsTheReproducibleDefault)
+{
+    const auto path = writeTempToml("[band]\nnimages = 5\n");
+    capnp::MallocMessageBuilder message;
+    gpr::io::loadInputParametersFromToml(path, message);
+    std::remove(path.c_str());
+    const auto reader =
+        message.getRoot<gpr::schema::InputParameters>().asReader();
+    gpr::neb::GPNEBConfig neb;
+    gpr::io::applyNebConfigFromCapnp(reader, neb);
+    EXPECT_EQ(neb.linalg_mode,
+              gpr::linalg::DistributedFactorization::Reproducible);
+    gpr::io::NebDriverConfig driver;
+    gpr::io::applyDriverConfigFromCapnp(reader, driver);
+    EXPECT_EQ(driver.linalg_threads, 0);
+    EXPECT_TRUE(driver.training_product_library.empty());
+}
+
+TEST(TomlConfigLoader, RejectsUnknownLinalgModeAndNonPositiveThreads)
+{
+    for (const char* text:
+         {"[linalg]\nmode = 'fastest'\n", "[linalg]\nthreads = 0\n"}) {
+        SCOPED_TRACE(text);
+        const auto path = writeTempToml(text);
+        capnp::MallocMessageBuilder message;
+        EXPECT_THROW(gpr::io::loadInputParametersFromToml(path, message),
+                     std::invalid_argument);
+        std::remove(path.c_str());
+    }
+}
+
+// A message written by a newer schema is refused rather than read with
+// its new fields silently dropped.
+TEST(UnifiedConfigMessage, RefusesANewerSchemaVersion)
+{
+    capnp::MallocMessageBuilder message;
+    auto root = message.initRoot<gpr::schema::InputParameters>();
+    root.setSchemaVersion(gpr::schema::CURRENT_SCHEMA_VERSION + 1);
+    root.getMethod().initNeb();
+    const auto words = capnp::messageToFlatArray(message);
+    const auto bytes = words.asBytes();
+    const auto path = writeTempToml("");
+    {
+        std::ofstream output(path, std::ios::binary);
+        output.write(reinterpret_cast<const char*>(bytes.begin()),
+                     bytes.size());
+        ASSERT_TRUE(output);
+    }
+    try {
+        gpr::io::UnifiedConfigMessage reader(path);
+        ADD_FAILURE() << "a newer schema version was accepted";
+    } catch (const std::runtime_error& error) {
+        EXPECT_NE(std::string(error.what()).find("schema version"),
+                  std::string::npos)
+            << error.what();
+    }
+    std::remove(path.c_str());
+}
+
+// A message from before schemaVersion existed reads as version 1.
+TEST(UnifiedConfigMessage, AcceptsAMessageWithoutASchemaVersion)
+{
+    capnp::MallocMessageBuilder message;
+    message.initRoot<gpr::schema::InputParameters>().getMethod().initNeb();
+    const auto words = capnp::messageToFlatArray(message);
+    const auto bytes = words.asBytes();
+    const auto path = writeTempToml("");
+    {
+        std::ofstream output(path, std::ios::binary);
+        output.write(reinterpret_cast<const char*>(bytes.begin()),
+                     bytes.size());
+        ASSERT_TRUE(output);
+    }
+    gpr::io::UnifiedConfigMessage reader(path);
+    EXPECT_EQ(reader.reader().getSchemaVersion(), 1);
+    std::remove(path.c_str());
+}
+
+TEST(TomlConfigLoader, CarriesCanonicalPotentialSettingsThroughTheBinaryMessage)
+{
+    const auto path = writeTempToml(
+        "[oracle]\npotential = 'morse'\n"
+        "[oracle.parameters.morse]\nde = 2.0\na = 0.8\nre = 3.1\ncutoff = "
+        "5.0\n");
+    capnp::MallocMessageBuilder message;
+    gpr::io::loadInputParametersFromToml(path, message);
+    const auto words = capnp::messageToFlatArray(message);
+    capnp::FlatArrayMessageReader reader(words.asPtr());
+    const auto params = reader.getRoot<gpr::schema::InputParameters>();
+    ASSERT_TRUE(params.hasPotentialConfig());
+    ASSERT_TRUE(params.getPotentialConfig().isMorse());
+    const auto morse = params.getPotentialConfig().getMorse();
+    EXPECT_DOUBLE_EQ(morse.getDe(), 2.0);
+    EXPECT_DOUBLE_EQ(morse.getA(), 0.8);
+    EXPECT_DOUBLE_EQ(morse.getRe(), 3.1);
+    EXPECT_DOUBLE_EQ(morse.getCutoff(), 5.0);
+    std::remove(path.c_str());
+}
+
+TEST(TomlConfigLoader, RejectsUnknownNativeSettingsAndMultiplePotentialArms)
+{
+    for (const std::string text:
+         {"[oracle.parameters.morse]\ncutof = 5.0\n",
+          "[oracle.parameters.morse]\ncutoff = 'five'\n",
+          "[oracle.parameters.morse]\ncutoff = "
+          "5.0\n[oracle.parameters.lj]\ncutoff = 4.0\n"}) {
+        const auto path = writeTempToml(text);
+        capnp::MallocMessageBuilder message;
+        EXPECT_ANY_THROW(gpr::io::loadInputParametersFromToml(path, message));
+        std::remove(path.c_str());
+    }
+}
 
 }  // namespace

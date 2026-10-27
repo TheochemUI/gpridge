@@ -63,8 +63,6 @@ BAKER_INPUT_CONTRACT = Path("bench_data/baker/manifest.json")
 ALGORITHM_PATHS = (
     "backend",
     "gpr",
-    ":(exclude,top)gpr/neb/baker_firetasks.py",
-    ":(exclude,top)gpr/neb/summarize_launches.py",
     "main_neb.cpp",
     "managers",
     "meson.build",
@@ -196,9 +194,7 @@ def load_baker_input_contract(root: Path) -> dict[str, Any]:
     manifest_path = root / BAKER_INPUT_CONTRACT
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if manifest.get("schema_version") != 2:
-        raise ValueError(
-            f"unsupported Baker input contract schema in {manifest_path}"
-        )
+        raise ValueError(f"unsupported Baker input contract schema in {manifest_path}")
     if manifest.get("labels") != BAKER_LABELS:
         raise ValueError("Baker input contract labels do not match the campaign")
     systems = manifest.get("systems")
@@ -233,10 +229,7 @@ def validate_baker_input_contract(
     }
     for name, actual in artifacts.items():
         record = expected[name]
-        if (
-            actual["sha256"] != record["sha256"]
-            or actual["size"] != record["size"]
-        ):
+        if actual["sha256"] != record["sha256"] or actual["size"] != record["size"]:
             raise ValueError(
                 f"{name} does not match the Baker input contract for {label}: "
                 f"expected SHA-256 {record['sha256']} and size "
@@ -282,7 +275,8 @@ def _runtime_artifacts(root: Path, gprn: Path) -> dict[str, dict[str, int | str]
         "rgpot/LennardJones/liblennard_jones.so": build
         / "subprojects/rgpot/CppCore/rgpot/LennardJones/liblennard_jones.so",
         "subprojects/ira/lib/libira.so": root / "subprojects/ira/lib/libira.so",
-        "subprojects/ira_stripped/libira.so": build / "subprojects/ira_stripped/libira.so",
+        "subprojects/ira_stripped/libira.so": build
+        / "subprojects/ira_stripped/libira.so",
     }
     artifacts: dict[str, dict[str, int | str]] = {}
     for name, path in candidates.items():
@@ -314,9 +308,7 @@ def collect_run_provenance(root: Path, gprn: Path) -> dict[str, Any]:
         "algorithm_sha": _git_revision(root, ALGORITHM_PATHS),
         "source_tracked_clean": _tracked_tree_clean(root),
         "rgpot_sha": _git_revision(rgpot) if rgpot.is_dir() else None,
-        "rgpot_tracked_clean": (
-            _tracked_tree_clean(rgpot) if rgpot.is_dir() else None
-        ),
+        "rgpot_tracked_clean": (_tracked_tree_clean(rgpot) if rgpot.is_dir() else None),
         "gprn_path": str(gprn),
         "gprn_sha256": _sha256(gprn),
         "gprn_size": stat.st_size,
@@ -527,13 +519,9 @@ class GprnBakerNebTask(FiretaskBase):
         np_ranks = int(self.get("np", 1))
         wall = int(self.get("wall_seconds", 3600))
         metatomic_rotations = int(self.get("metatomic_rotations", 1))
-        metatomic_so3_policy = str(
-            self.get("metatomic_so3_policy", "raw")
-        )
+        metatomic_so3_policy = str(self.get("metatomic_so3_policy", "raw"))
         metatomic_uncertainty = float(self.get("metatomic_uncertainty", 1.0))
-        metatomic_deterministic = parse_bool(
-            self.get("metatomic_deterministic", True)
-        )
+        metatomic_deterministic = parse_bool(self.get("metatomic_deterministic", True))
         acquisition = str(self.get("acquisition", "max_variance"))
         gp_model_profile = str(self.get("gp_model_profile", "gprd_zbl"))
         use_mmf = parse_bool(self.get("use_mmf", False))
@@ -584,9 +572,7 @@ class GprnBakerNebTask(FiretaskBase):
         provenance = collect_run_provenance(root, gprn)
         provenance["input_artifacts"] = validated_input["artifacts"]
         provenance["input_contract"] = {
-            key: value
-            for key, value in validated_input.items()
-            if key != "artifacts"
+            key: value for key, value in validated_input.items() if key != "artifacts"
         }
 
         argv = run_guide_argv(

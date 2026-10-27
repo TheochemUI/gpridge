@@ -275,10 +275,167 @@ bool GaussianProcessRegression::canUseTrainingGeometryObjective() const noexcept
     return typeid(*this) == typeid(GaussianProcessRegression);
 }
 
+namespace {
+
+bool sameMatrix(const Eigen::MatrixXd& a, const Eigen::MatrixXd& b)
+{
+    return a.rows() == b.rows() && a.cols() == b.cols() &&
+           (a.array() == b.array()).all();
+}
+
+bool sameAtomicEnvironmentGeometry(const AtomsConfiguration& left,
+                                   const AtomsConfiguration& right)
+{
+    const auto equal = [](const auto& a, const auto& b) {
+        return a.rows() == b.rows() && a.cols() == b.cols() &&
+               (a.size() == 0 ||
+                std::equal(a.data(), a.data() + a.size(), b.data()));
+    };
+    if (!equal(left.atomicNrs, right.atomicNrs) ||
+        !equal(left.is_frozen, right.is_frozen))
+        return false;
+    if (left.is_frozen.size() == 0) return true;
+    if (left.positions.size() != right.positions.size() ||
+        left.positions.size() != 3 * left.is_frozen.size())
+        return false;
+    for (Eigen::Index atom = 0; atom < left.is_frozen.size(); ++atom) {
+        if (left.is_frozen.data()[atom] == MOVING_ATOM) continue;
+        for (Eigen::Index axis = 0; axis < 3; ++axis)
+            if (left.positions.data()[3 * atom + axis] !=
+                right.positions.data()[3 * atom + axis])
+                return false;
+    }
+    return true;
+}
+
+// An empty mask and an all-true mask describe the same fitted tangent space.
+std::vector<bool> canonicalMask(std::vector<bool> mask)
+{
+    if (std::all_of(mask.begin(), mask.end(), [](bool on) { return on; }))
+        mask.clear();
+    return mask;
+}
+
+bool sameSettings(const ScgOptimizationSettings& a,
+                  const ScgOptimizationSettings& b)
+{
+    return a.common.check_derivative == b.common.check_derivative &&
+           a.common.max_iter == b.common.max_iter &&
+           a.common.tolerance_func == b.common.tolerance_func &&
+           a.common.tolerance_sol == b.common.tolerance_sol &&
+           a.lambda_limit == b.lambda_limit && a.lambda == b.lambda &&
+           a.use_tail_lower_barrier == b.use_tail_lower_barrier &&
+           a.tail_lower_barrier == b.tail_lower_barrier &&
+           a.curvature_mode == b.curvature_mode &&
+           a.model_profile == b.model_profile &&
+           a.map_prior_weight_mode == b.map_prior_weight_mode &&
+           a.map_use_configured_magn_prior == b.map_use_configured_magn_prior &&
+           a.map_use_lognormal_magn_prior == b.map_use_lognormal_magn_prior &&
+           a.map_magn_prior_mu == b.map_magn_prior_mu &&
+           a.map_magn_prior_s2 == b.map_magn_prior_s2 &&
+           a.map_magn_prior_nu == b.map_magn_prior_nu &&
+           a.map_use_configured_lengthscale_prior ==
+               b.map_use_configured_lengthscale_prior &&
+           a.map_lengthscale_prior_mu == b.map_lengthscale_prior_mu &&
+           a.map_lengthscale_prior_s2 == b.map_lengthscale_prior_s2 &&
+           a.map_lengthscale_prior_nu == b.map_lengthscale_prior_nu &&
+           a.stationarity_step_stop == b.stationarity_step_stop &&
+           canonicalMask(a.active_parameters) ==
+               canonicalMask(b.active_parameters);
+}
+
+template <typename Fit>
+bool samePriors(const Fit& last, SexpatCF& kernel)
+{
+    const PriorBase gaussian = kernel.getPriorParametersGaussian();
+    const PriorBase sqrtt = kernel.getPriorParametersSqrtt();
+    return last.prior_gaussian[0] == gaussian.getMu() &&
+           last.prior_gaussian[1] == gaussian.getS2() &&
+           last.prior_gaussian[2] == gaussian.getNu() &&
+           last.prior_sqrtt[0] == sqrtt.getMu() &&
+           last.prior_sqrtt[1] == sqrtt.getS2() &&
+           last.prior_sqrtt[2] == sqrtt.getNu();
+}
+
+}  // namespace
+
+bool GaussianProcessRegression::subsetFitUnchanged(
+    const Observation& fit_observation) const
+{
+    const ConvergedSubsetFit& last = converged_subset_fit_;
+    if (!skip_unchanged_subset_fit_ || !last.valid || !sexpat_cov_func ||
+        !lik_gaussian)
+        return false;
+    // Bitwise equality of the rows, the theta, the likelihood noise and the
+    // configuration that define the objective and its start.
+    return last.optimization_mode == hyperparameter_optimization_mode_ &&
+           last.objective_mode == hyperparameter_objective_mode_ &&
+           last.lengthscale_floor == lengthscale_floor_ &&
+           last.kappa_max == kappa_max_ &&
+           last.principled_nugget == principled_nugget_ &&
+           last.entry_mask ==
+               canonicalMask(scg_opt_settings.active_parameters) &&
+           sameSettings(last.settings, scg_opt_settings) &&
+           last.optimize_sigma2 == lik_gaussian->getOptimizeSigma2() &&
+           last.constant_sigma2 ==
+               (const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0) &&
+           last.jitter_sigma2 == jitter_sigma2 &&
+           last.model_profile == model_profile_ &&
+           last.hssvd_backend == use_hssvd_backend_ &&
+           detail::sameSexpatGeometry(last.atoms_config, atoms_config) &&
+           samePriors(last, *sexpat_cov_func) &&
+           last.sigma2 == lik_gaussian->getSigma2() &&
+           last.theta == sexpat_cov_func->combineParameters() &&
+           sameMatrix(last.subset.R, fit_observation.R) &&
+           sameMatrix(last.subset.E, fit_observation.E) &&
+           sameMatrix(last.subset.G, fit_observation.G);
+}
+
+void GaussianProcessRegression::recordConvergedSubsetFit(
+    const Observation& fit_observation, const std::vector<bool>& entry_mask)
+{
+    if (!skip_unchanged_subset_fit_ || !sexpat_cov_func || !lik_gaussian)
+        return;
+    ConvergedSubsetFit& last = converged_subset_fit_;
+    last.valid = true;
+    last.subset = fit_observation;
+    last.theta = sexpat_cov_func->combineParameters();
+    last.sigma2 = lik_gaussian->getSigma2();
+    last.entry_mask = canonicalMask(entry_mask);
+    last.optimization_mode = hyperparameter_optimization_mode_;
+    last.objective_mode = hyperparameter_objective_mode_;
+    last.lengthscale_floor = lengthscale_floor_;
+    last.kappa_max = kappa_max_;
+    last.principled_nugget = principled_nugget_;
+    last.settings = scg_opt_settings;
+    last.settings.active_parameters = canonicalMask(entry_mask);
+    const PriorBase gaussian = sexpat_cov_func->getPriorParametersGaussian();
+    const PriorBase sqrtt = sexpat_cov_func->getPriorParametersSqrtt();
+    last.prior_gaussian[0] = gaussian.getMu();
+    last.prior_gaussian[1] = gaussian.getS2();
+    last.prior_gaussian[2] = gaussian.getNu();
+    last.prior_sqrtt[0] = sqrtt.getMu();
+    last.prior_sqrtt[1] = sqrtt.getS2();
+    last.prior_sqrtt[2] = sqrtt.getNu();
+    last.optimize_sigma2 = lik_gaussian->getOptimizeSigma2();
+    last.constant_sigma2 =
+        const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
+    last.jitter_sigma2 = jitter_sigma2;
+    last.model_profile = model_profile_;
+    last.hssvd_backend = use_hssvd_backend_;
+    last.atoms_config = atoms_config;
+}
+
 void GaussianProcessRegression::optimize(const Observation& observation)
 {
     detail::requireJointTrainingObservation(
         observation, "GaussianProcessRegression::optimize");
+    if (atomic_environment_model_) {
+        clearModeRefitHint();
+        fitAtomicEnvironmentModel(observation, true);
+        return;
+    }
+    fitted_hyperparameter_density_.reset();
     if (hasPendingActivePosteriorRefit() || hasPendingResidualModelRefit()) {
         const bool select_components = hasPendingResidualModelRefit();
         const auto active =
@@ -372,6 +529,25 @@ void GaussianProcessRegression::optimize(const Observation& observation)
             retry_full_observation ? observation
                                    : selectOptimizationSubset(observation);
 
+        // The minimizer depends on the selected rows and the start alone: an
+        // append that leaves both as the last converged fit left them has no
+        // objective to minimize, and the new rows are conditioned below at
+        // the fitted theta.
+        if (!retry_full_observation &&
+            subsetFitUnchanged(optimization_observation)) {
+            ++unchanged_subset_fit_skips_;
+            last_fit_evaluations_ = 0;
+            last_fit_budget_evaluations_ = 0;
+            failedOptimizer = false;
+            last_failed_fit_improved_ = false;
+            if (report_level >= 1) {
+                log_man << "The fit subset is unchanged since the last "
+                           "converged fit; holding its hyperparameters.\n";
+            }
+            break;
+        }
+        const std::vector<bool> entry_mask = scg_opt_settings.active_parameters;
+
         // 2. Run the numerical optimization on the subset.
         // Pre-cache inverse distances: positions are fixed during optimization,
         // only lengthscales change.  This avoids redundant coordinate
@@ -393,7 +569,12 @@ void GaussianProcessRegression::optimize(const Observation& observation)
             }
             setParameters(last_failed_fit_improved_ ? optimized_parameters
                                                     : fallback_parameters);
-            if (!retry_full_observation &&
+            // The estimator is fixed by the configuration, not by the outcome
+            // of the previous attempt: a subset fit that stalls keeps its
+            // objective unless the subset carries no evaluable likelihood.
+            const bool escalate =
+                subset_failure_escalation_ || !last_failed_fit_evaluable_;
+            if (escalate && !retry_full_observation &&
                 optimization_observation.E.size() < observation.E.size()) {
                 retry_full_observation = true;
                 last_warm_start_infeasible_ = false;
@@ -413,6 +594,17 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         // 3. Set the new parameters so they can be monitored.
         setParameters(optimized_parameters);
         if (retry_full_observation) break;
+        {
+            const double gradient_tolerance =
+                std::min(scg_opt_settings.common.tolerance_func,
+                         scg_opt_settings.common.tolerance_sol);
+            if (std::isfinite(last_fit_gradient_norm_) &&
+                last_fit_gradient_norm_ <= gradient_tolerance) {
+                recordConvergedSubsetFit(optimization_observation, entry_mask);
+            } else {
+                converged_subset_fit_.valid = false;
+            }
+        }
 
         // 4. Monitor for instability. If it returns true, we need to retry.
         if (use_hod) {
@@ -858,11 +1050,108 @@ void GaussianProcessRegression::leaveOptimizationObjectiveFrame(
  * @param opt_observation The subset of data to use for optimization.
  * @return An Eigen::VectorXd containing the optimized hyperparameters.
  */
+struct GaussianProcessRegression::RefitTrustReport::State {
+    struct Row {
+        double force_sd;
+        double force_error;
+    };
+
+    State(const GaussianProcessRegression& model, const Observation& acquired,
+          ConvergenceNormType norm, std::vector<Row> values)
+        : owner(&model),
+          likelihood(model.lik_gaussian.get()),
+          posterior(model.currentLaplacePosteriorStamp()),
+          factor_epoch(model.factor_epoch_),
+          geometry_noise_revision(
+              model.lik_gaussian ? model.lik_gaussian->geometryNoiseRevision()
+                                 : 0),
+          active_posterior(model.active_posterior_),
+          uncertainty_mode(model.uncertainty_mode_),
+          optimization_mode(model.hyperparameter_optimization_mode_),
+          active_refits(model.active_posterior_refits_),
+          hssvd(model.use_hssvd_backend_),
+          rff(model.rff_replaces_exact_),
+          precision(model.use_precision_),
+          fitted(model.has_been_optimized_),
+          decomposed(model.is_decomposed_succesfully),
+          factor_available(
+              model.hasTrainingCholeskyFactor(model.R_matrix.rows())),
+          output_mean(model.y_mean_),
+          output_scale(model.y_scale_),
+          variance_calibration(model.reportedVarianceCalibrationFactor()),
+          variance_convention(model.variance_convention_),
+          variance_subset_configurations(model.variance_subset_configurations_),
+          variance_subset_forced_ids(model.variance_subset_forced_ids_),
+          observations(acquired),
+          force_norm(norm),
+          rows(std::move(values))
+    {
+    }
+
+    bool matches(const GaussianProcessRegression& model,
+                 const Observation& acquired, ConvergenceNormType norm) const
+    {
+        // Integrated uncertainty can update its quadrature during prediction.
+        // Reuse is confined to the fixed MAP posterior represented by this
+        // stamp.
+        return uncertainty_mode == UncertaintyMode::MAP && owner == &model &&
+               likelihood == model.lik_gaussian.get() &&
+               factor_epoch == model.factor_epoch_ &&
+               geometry_noise_revision ==
+                   (model.lik_gaussian
+                        ? model.lik_gaussian->geometryNoiseRevision()
+                        : 0) &&
+               active_posterior == model.active_posterior_ &&
+               uncertainty_mode == model.uncertainty_mode_ &&
+               optimization_mode == model.hyperparameter_optimization_mode_ &&
+               active_refits == model.active_posterior_refits_ &&
+               hssvd == model.use_hssvd_backend_ &&
+               rff == model.rff_replaces_exact_ &&
+               precision == model.use_precision_ &&
+               fitted == model.has_been_optimized_ &&
+               decomposed == model.is_decomposed_succesfully &&
+               factor_available ==
+                   model.hasTrainingCholeskyFactor(model.R_matrix.rows()) &&
+               output_mean == model.y_mean_ && output_scale == model.y_scale_ &&
+               variance_calibration ==
+                   model.reportedVarianceCalibrationFactor() &&
+               variance_convention == model.variance_convention_ &&
+               variance_subset_configurations ==
+                   model.variance_subset_configurations_ &&
+               variance_subset_forced_ids ==
+                   model.variance_subset_forced_ids_ &&
+               force_norm == norm &&
+               rows.size() == static_cast<std::size_t>(acquired.R.rows()) &&
+               detail::matrixExactlyEqual(observations.R, acquired.R) &&
+               detail::matrixExactlyEqual(observations.G, acquired.G) &&
+               posterior.matches(model.currentLaplacePosteriorStamp());
+    }
+
+    const GaussianProcessRegression* owner;
+    const LikGaussian* likelihood;
+    LaplacePosteriorStamp posterior;
+    std::uint64_t factor_epoch;
+    std::uint64_t geometry_noise_revision;
+    std::shared_ptr<const ActivePosteriorState> active_posterior;
+    UncertaintyMode uncertainty_mode;
+    HyperparameterOptimizationMode optimization_mode;
+    bool active_refits, hssvd, rff, precision, fitted, decomposed,
+        factor_available;
+    double output_mean, output_scale, variance_calibration;
+    VarianceConvention variance_convention;
+    int variance_subset_configurations;
+    std::vector<int> variance_subset_forced_ids;
+    Observation observations;
+    ConvergenceNormType force_norm;
+    std::vector<Row> rows;
+};
+
 bool GaussianProcessRegression::configureModeRefit(
     const Observation& oracle, const Coord& mode, double force_tolerance,
     ConvergenceNormType force_norm)
 {
     clearModeRefitHint();
+    if (atomic_environment_model_) return false;
     // A rejected active fit releases every parameter. An empty mask lets
     // the automatic identifiability policy hold length scales instead.
     scg_opt_settings.active_parameters =
@@ -927,11 +1216,15 @@ bool GaussianProcessRegression::measureModeRefitTrust(
 GaussianProcessRegression::MeasuredRowVerdict
 GaussianProcessRegression::measuredRowsAgreeWithPosterior(
     const Observation& rows, ConvergenceNormType force_norm,
-    double* max_force_error, double* max_force_sd)
+    double* max_force_error, double* max_force_sd, double* evidence_nats,
+    double variance_calibration, RefitTrustReport* trust_report)
 {
+    if (trust_report) trust_report->state_.reset();
+    std::vector<RefitTrustReport::State::Row> measured_trust;
     double worst_error = 0.0, worst_sd = 0.0;
     if (max_force_error) *max_force_error = worst_error;
     if (max_force_sd) *max_force_sd = worst_sd;
+    if (evidence_nats) *evidence_nats = 0.0;
     if (rows.R.rows() <= 0 || rows.G.rows() != rows.R.rows() ||
         rows.G.cols() != rows.R.cols())
         return MeasuredRowVerdict::Unmeasurable;
@@ -950,6 +1243,12 @@ GaussianProcessRegression::measuredRowsAgreeWithPosterior(
         double row_sd = 0.0, row_error = 0.0;
         if (!measureModeRefitTrust(measured, row_sd, row_error, force_norm))
             return MeasuredRowVerdict::Unmeasurable;
+        if (trust_report) measured_trust.push_back({row_sd, row_error});
+        // The spread the row is judged against is the one the caller has
+        // measured for this posterior: the reported variance times its
+        // trial calibration.
+        if (std::isfinite(variance_calibration) && variance_calibration > 1.0)
+            row_sd *= std::sqrt(variance_calibration);
         worst_error = std::max(worst_error, row_error);
         worst_sd = std::max(worst_sd, row_sd);
         if (row_error > row_sd) {
@@ -961,17 +1260,31 @@ GaussianProcessRegression::measuredRowsAgreeWithPosterior(
                             : std::numeric_limits<double>::infinity();
         }
     }
+    if (trust_report)
+        trust_report->state_ = std::make_shared<RefitTrustReport::State>(
+            *this, rows, force_norm, std::move(measured_trust));
     if (max_force_error) *max_force_error = worst_error;
     if (max_force_sd) *max_force_sd = worst_sd;
-    return evidence >= 1.0 ? MeasuredRowVerdict::Contradicted
-                           : MeasuredRowVerdict::Consistent;
+    if (evidence_nats) *evidence_nats = evidence;
+    if (evidence >= 1.0) {
+#ifdef USE_RGMIN
+        // Rows the posterior cannot explain move the marginal likelihood by
+        // more than their expected log predictive density: the next fit
+        // may land in another basin, and the previous fit's curvature
+        // record would steer it. The fit opens cold.
+        forgetRgminSessions();
+#endif
+        return MeasuredRowVerdict::Contradicted;
+    }
+    return MeasuredRowVerdict::Consistent;
 }
 
 bool GaussianProcessRegression::configureMinimumModeRefit(
     const Observation& oracle, double force_tolerance,
-    ConvergenceNormType force_norm)
+    ConvergenceNormType force_norm, const RefitTrustReport* trust_report)
 {
     clearModeRefitHint();
+    if (atomic_environment_model_) return false;
     scg_opt_settings.active_parameters =
         fullRefitMask(sexpat_cov_func.get(), lik_gaussian.get());
     double force_sd = 0.0, force_error = 0.0;
@@ -982,6 +1295,11 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
         mode_refit_policy_.reset();
         return false;
     }
+    const auto* measured_trust =
+        trust_report && trust_report->state_ &&
+                trust_report->state_->matches(*this, oracle, force_norm)
+            ? trust_report->state_.get()
+            : nullptr;
     Observation witness;
     double worst_trust = -1.0;
     bool overconfident = false;
@@ -992,8 +1310,15 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
         measured.R = oracle.R.middleRows(row, 1);
         measured.G = oracle.G.middleRows(row, 1);
         double row_sd = 0.0, row_error = 0.0;
-        const bool eligible =
-            measureModeRefitTrust(measured, row_sd, row_error, force_norm);
+        bool eligible = true;
+        if (measured_trust) {
+            const auto& row_trust = measured_trust->rows[row];
+            row_sd = row_trust.force_sd;
+            row_error = row_trust.force_error;
+        } else {
+            eligible =
+                measureModeRefitTrust(measured, row_sd, row_error, force_norm);
+        }
         if (!eligible) {
             if (report_level >= 1)
                 log_man << "Minimum-mode refit: full fit, acquired row " << row
@@ -1167,6 +1492,10 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     }
     last_scg_fallback_used_ = false;
     last_failed_fit_improved_ = false;
+    last_failed_fit_evaluable_ = true;
+    last_fit_gradient_norm_ = std::numeric_limits<double>::quiet_NaN();
+    last_fit_configurations_ = static_cast<std::size_t>(
+        std::max<Eigen::Index>(0, opt_observation.R.rows()));
     struct OneRefitMask {
         std::vector<bool>& mask;
         ~OneRefitMask()
@@ -1411,16 +1740,18 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         }
     }
 
+    auto optimizer_settings = scg_opt_settings;
+    // Collective fits share one parameter sequence. Its trace belongs to
+    // the model communicator's root, independently of the process count.
+    if (backend().mpi().rank != 0) optimizer_settings.common.report_level = 0;
     std::visit(
         [&](auto& opt) {
             using OptType = std::decay_t<decltype(opt)>;
             if constexpr (kIsScgLike<OptType>) {
-                auto settings = scg_opt_settings;
-                settings.common.max_iter = 0;
+                auto settings = optimizer_settings;
                 opt.setAlgorithmSettings(settings);
             } else if constexpr (std::is_same_v<OptType, funcmin::MapLBFGS>) {
-                auto settings = scg_opt_settings;
-                settings.common.max_iter = 0;
+                auto settings = optimizer_settings;
                 opt.setAlgorithmSettings(settings);
             }
 #ifdef USE_CERES
@@ -1481,6 +1812,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                        "geometry handle.\n";
         }
         failedOptimizer = true;
+        // No objective can be evaluated: the all-rows fit is the only
+        // remaining estimator.
+        last_failed_fit_evaluable_ = false;
         leaveOptimizationObjectiveFrame(objective_frame, &parameters_cf);
         return old_parameters_cf;
     }
@@ -1555,7 +1889,10 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         using Optimizer = std::decay_t<decltype(optimizer)>;
         if constexpr (std::is_same_v<Optimizer, funcmin::RgminOpt>) {
             optimizer.setBox(parameter_lower, parameter_upper);
-            optimizer.setPersistentSession(true);
+            optimizer.setPersistentSession(rgmin_warm_start_);
+            optimizer.setInitialLogMove(rgmin_initial_log_move_);
+            optimizer.setInitialLogMoveWholeSession(
+                rgmin_initial_log_move_whole_session_);
         }
 #endif
         const Eigen::VectorXd initial_parameters = parameters_cf;
@@ -1774,8 +2111,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                         repeated.raw_value - center.raw_value,
                         (repeated.raw_gradient - center.raw_gradient).norm());
             }
-            if (!failed || !parameters_cf.allFinite()) return failed;
-            project_lengthscales_to_domain(parameters_cf);
+            if (!failed) return failed;
             const auto objective_value = [&](const Eigen::VectorXd& theta) {
                 double value = 0.0;
                 Eigen::VectorXd gradient(theta.size());
@@ -1788,8 +2124,25 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                            ? value
                            : std::numeric_limits<double>::infinity();
             };
+            // With no feasible fitted point the input theta is the only
+            // candidate; the objective is evaluable on this data exactly
+            // when it is finite there. The probe runs only when the caller
+            // gates its all-rows retry on this answer.
+            const auto note_input_evaluability = [&]() {
+                if (!subset_failure_escalation_)
+                    last_failed_fit_evaluable_ =
+                        std::isfinite(objective_value(initial_parameters));
+            };
+            if (!parameters_cf.allFinite()) {
+                note_input_evaluability();
+                return failed;
+            }
+            project_lengthscales_to_domain(parameters_cf);
             const double fitted_value = objective_value(parameters_cf);
-            if (!std::isfinite(fitted_value)) return failed;
+            if (!std::isfinite(fitted_value)) {
+                note_input_evaluability();
+                return failed;
+            }
             const double initial_value = objective_value(initial_parameters);
             last_failed_fit_improved_ = fitted_value < initial_value;
             if (last_failed_fit_improved_ && report_level >= 1) {
@@ -1852,7 +2205,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             const auto report = funcmin::annealMapStage(
                 opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
                 parameters_cf, objective, callback, map_objective_config,
-                anneal_lower, anneal_upper, stage, report_level);
+                anneal_lower, anneal_upper, stage,
+                optimizer_settings.common.report_level);
             last_anneal_stage_.ran = report.ran;
             last_anneal_stage_.failed = report.failed;
             last_anneal_stage_.improved = report.improved;
@@ -1877,6 +2231,24 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             }
         }
 #endif
+        // The unchanged-subset skip may hold only a fit that met the
+        // gradient tolerance: a step-size exit is not stationarity. Every
+        // fit that ends without failing, including the rgmin retry after a
+        // stalled SCG, reports the MAP gradient norm at its parameters.
+        auto record_fit_gradient = [&]() {
+            if (!skip_unchanged_subset_fit_ || !parameters_cf.allFinite())
+                return;
+            double value = 0.0;
+            Eigen::VectorXd gradient(parameters_cf.size());
+            EnergyAndGradient result(value, gradient);
+            (objective.*callback)(parameters_cf, opt_R_matrix, opt_R_indices,
+                                  opt_energy_and_gradient, result);
+            funcmin::applyMapPenalty(parameters_cf, map_objective_config, value,
+                                     &gradient);
+            funcmin::projectMapGradient(map_objective_config, gradient);
+            if (std::isfinite(value) && gradient.allFinite())
+                last_fit_gradient_norm_ = gradient.norm();
+        };
 #ifdef USE_RGMIN
         // The MAP fit is judged by its gradient. SCG stops on its own step
         // and objective-change test with that gradient orders of magnitude
@@ -1889,8 +2261,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         auto run_alternative = [&](double gradient_tolerance) {
             last_scg_fallback_used_ = true;
             funcmin::RgminOpt& alternative = optimizer_state_->scg_alternative;
-            alternative.setPersistentSession(true);
-            alternative.setAlgorithmSettings(scg_opt_settings);
+            alternative.setPersistentSession(rgmin_warm_start_);
+            alternative.setAlgorithmSettings(optimizer_settings);
             alternative.setMethod(RGMIN_LBFGS);
             alternative.setGradTol(gradient_tolerance);
             alternative.setBox(parameter_lower, parameter_upper);
@@ -1904,6 +2276,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 log_man << "Failed rgmin MAP parameters: "
                         << parameters_cf.transpose() << "\n";
             }
+            if (!alternative.failedOptim) record_fit_gradient();
             return retain_feasible_improvement(alternative.failedOptim);
         };
         if constexpr (kUsesScg<Optimizer>) {
@@ -1951,7 +2324,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 }
             }
             if (needs_alternative) {
-                scg_stalled_ = true;
+                // A requested iteration limit does not establish a solver
+                // stall or change the optimizer sequence of later fits.
+                if (!optimizer.exhaustedIterationBudget) scg_stalled_ = true;
                 if (report_level >= 2) {
                     log_man
                         << "MAP input parameters: "
@@ -1970,6 +2345,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             }
         }
 #endif
+        if (!optimizer.failedOptim) record_fit_gradient();
         return retain_feasible_improvement(optimizer.failedOptim);
     };
 
@@ -1989,6 +2365,16 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                                        callback, objective,
                                        current_barrier_strength);
                     failedOptimizer = optimizer.failedOptim;
+                    if (failedOptimizer && !subset_failure_escalation_) {
+                        double value = 0.0;
+                        Eigen::VectorXd gradient(parameters_cf.size());
+                        EnergyAndGradient result(value, gradient);
+                        (objective.*callback)(parameters_cf, opt_R_matrix,
+                                              opt_R_indices,
+                                              opt_energy_and_gradient, result);
+                        last_failed_fit_evaluable_ =
+                            std::isfinite(value) && gradient.allFinite();
+                    }
                 }
                 if constexpr (std::is_same_v<Optimizer, funcmin::SCG>) {
                     last_warm_start_infeasible_ =
@@ -2358,6 +2744,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 << (old_parameters_cf - parameters_cf).norm() << "\n";
     }
 
+    captureFittedHyperparameterDensity(
+        opt_observation.R, opt_energy_and_gradient, parameters_cf,
+        map_objective_config, objective_frame.target_scale, true);
     leaveOptimizationObjectiveFrame(objective_frame, &parameters_cf);
     return parameters_cf;
 }
@@ -2461,15 +2850,6 @@ bool GaussianProcessRegression::monitorAndAdaptHyperparameters(
     return false;
 }
 
-/**
- * @brief Updates the GPR model's internal state using the full dataset.
- *
- * After hyperparameters are optimized, this function re-evaluates the
- * covariance matrix and its Cholesky decomposition using all available data
- * points.
- *
- * @param full_observation The complete set of observations.
- */
 #ifdef USE_RGMIN
 std::size_t GaussianProcessRegression::rgminWarmStartsForTesting()
     const noexcept
@@ -2484,6 +2864,20 @@ std::size_t GaussianProcessRegression::rgminWarmStartsForTesting()
         },
         optimizer_state_->optimizer);
     return warm;
+}
+
+std::size_t GaussianProcessRegression::rgminWarmPairsForTesting() const noexcept
+{
+    if (optimizer_state_ == nullptr) return 0;
+    std::size_t pairs = optimizer_state_->scg_alternative.warmPairs();
+    std::visit(
+        [&](const auto& optimizer) {
+            using Optimizer = std::decay_t<decltype(optimizer)>;
+            if constexpr (std::is_same_v<Optimizer, funcmin::RgminOpt>)
+                pairs += optimizer.warmPairs();
+        },
+        optimizer_state_->optimizer);
+    return pairs;
 }
 
 void GaussianProcessRegression::forgetRgminSessions() noexcept
@@ -2679,6 +3073,7 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
 {
     if (shift_norm_out != nullptr)
         *shift_norm_out = std::numeric_limits<double>::infinity();
+    if (atomic_environment_model_) return false;
     // A retained active correction does not block the test: the full
     // fit the test stands in for rebuilds every row at the held or
     // stepped parameters and replaces the correction either way. Only a
@@ -2710,6 +3105,19 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
             ? full_observation
             : selectOptimizationSubset(full_observation);
     const Observation fit_observation = fit_observation_ref;
+    // The fitted theta is already the minimizer of this subset's objective:
+    // no probe is needed, and the rows condition at the held theta.
+    if (subsetFitUnchanged(fit_observation)) {
+        ++unchanged_subset_fit_skips_;
+        last_refit_kind_ = 0;
+        last_stationarity_shift_ = 0.0;
+        if (report_level >= 1) {
+            log_man << "The fit subset is unchanged since the last converged "
+                       "fit; refreshing the posterior at fixed theta.\n";
+        }
+        updateModelWithFullData(full_observation);
+        return is_decomposed_succesfully;
+    }
     aux::AuxiliaryFunctionality aux_func;
     EigenMatrix opt_R_matrix;
     Eigen::VectorXd opt_R_indices;
@@ -2994,6 +3402,11 @@ void GaussianProcessRegression::updateModelWithFullData(
     ScopedPhaseTimer condition_timer(PhaseTimers::condition_seconds);
     detail::requireJointTrainingObservation(
         full_observation, "GaussianProcessRegression::updateModelWithFullData");
+    if (atomic_environment_model_) {
+        clearModeRefitHint();
+        fitAtomicEnvironmentModel(full_observation, false);
+        return;
+    }
     active_posterior_.reset();
     full_fit_observations_ = full_observation;
 #ifdef GPR_LINALG_SCALAPACK
@@ -3131,7 +3544,7 @@ void GaussianProcessRegression::updateModelWithFullData(
                        sexpat_cov_func->getLengthScaleRef().size())
                 << "\n";
     }
-    if (report_level >= 2) {
+    if (report_level >= 2 && backend().mpi().rank == 0) {
         const auto& ls = sexpat_cov_func->getLengthScaleRef();
         std::fprintf(stderr, "[GPR_TRACE_LS] N=%lld magnSigma2=%.6g ls=[",
                      static_cast<long long>(full_observation.R.rows()),
@@ -3153,8 +3566,20 @@ void GaussianProcessRegression::updateConfiguration(
     const AtomsConfiguration& kernel_conf = sexpat_cov_func != nullptr
                                                 ? sexpat_cov_func->getConfInfo()
                                                 : atoms_config;
-    if (!detail::sameSexpatGeometry(kernel_conf, conf_info))
+    if (!detail::sameSexpatGeometry(kernel_conf, conf_info) ||
+        (atomic_environment_model_ &&
+         !sameAtomicEnvironmentGeometry(atoms_config, conf_info))) {
+        // Pair features determine every posterior representation, including
+        // parked factors whose dimensions can match a different environment.
+        invalidateLikelihoodNoiseDependentState();
+        pending_hyperparameter_posterior_ = {};
         serial_factor_signature_.valid = false;
+        active_posterior_.reset();
+        full_fit_observations_.clear();
+        active_kernel_evidence_.clear();
+        clearModeRefitHint();
+        ++factor_epoch_;
+    }
     this->atoms_config = conf_info;
     // Geometry updates retain learned releases. A changed chemical typing
     // requires the hierarchy that belongs to those pair indices.
@@ -3346,11 +3771,57 @@ bool GaussianProcessRegression::observationBandInfluence(
 #else
     (void)collective;
 #endif
+    // The local factor is taken in observation-major order, so that the
+    // rows of geometry j are the contiguous block [j b, (j + 1) b),
+    // b = dim + 1. With C' = Q C Q^T = L' L'^T the precision block is
+    //   E_j^T C^-1 E_j = V_j^T V_j,   L'[s:, s:] V_j = [I_b; 0],  s = j b,
+    // because L'^-1 e_c vanishes above row c. Each block then costs a
+    // solve on the trailing (order - s) rows instead of all of them, and
+    // the blocks together cost order^3 / 3 rather than order^3.
+    // (scripts/derive_band_influence_trailing_blocks.py checks the identity.)
     EigenMatrix local_lower;
+    Eigen::PermutationMatrix<Eigen::Dynamic, Eigen::Dynamic, int>
+        observation_major;
+    // A collective call shares the covariance blocks out across the ranks;
+    // the disjoint exact sum returns the single-rank matrix to every rank.
+    bool collective_assembly = false;
+#ifdef GPR_LINALG_SCALAPACK
+    collective_assembly = collective && backend().mpi().is_distributed();
+#endif
     if (!reuse_factor) {
-        evaluateTrainingCovarianceMatrix(x, x_ind, local_lower,
-                                         /*serial_per_rank=*/true);
-        if (local_lower.rows() != order) return false;
+        if (order != n_obs * block) return false;
+        EigenMatrix covariance;
+        evaluateTrainingCovarianceMatrix(
+            x, x_ind, covariance, /*serial_per_rank=*/!collective_assembly);
+        if (covariance.rows() != order) return false;
+        // Channel-major row j + b n_obs is observation-major row j b + b.
+        observation_major.resize(order);
+        for (Eigen::Index j = 0; j < n_obs; ++j)
+            for (Eigen::Index b = 0; b < block; ++b)
+                observation_major.indices()(j + b * n_obs) =
+                    static_cast<int>(j * block + b);
+        // Q C Q^T, lower triangle only (the factorization and every solve
+        // read no other entry). Each target column gathers contiguous
+        // channel segments of one source column.
+        local_lower = EigenMatrix::Zero(order, order);
+        for (Eigen::Index j = 0; j < n_obs; ++j) {
+            for (Eigen::Index b = 0; b < block; ++b) {
+                const Eigen::Index target = j * block + b;
+                const double* source = covariance.col(j + b * n_obs).data();
+                double* column = local_lower.col(target).data();
+                for (Eigen::Index channel = 0; channel < block; ++channel) {
+                    const double* segment = source + channel * n_obs;
+                    // Rows j' block + channel at or below the diagonal.
+                    const Eigen::Index first =
+                        target > channel
+                            ? (target - channel + block - 1) / block
+                            : 0;
+                    for (Eigen::Index row = first; row < n_obs; ++row)
+                        column[row * block + channel] = segment[row];
+                }
+            }
+        }
+        covariance.resize(0, 0);
         if (jitter_sigma2 > 0.0)
             local_lower.diagonal().array() += jitter_sigma2;
         const Eigen::LLT<Eigen::Ref<EigenMatrix>> factor(local_lower);
@@ -3365,6 +3836,7 @@ bool GaussianProcessRegression::observationBandInfluence(
     const auto whiten = [&](EigenMatrix rhs) -> EigenMatrix {
         if (reuse_factor)
             return backend().forward_solve_mat(L, permuteTrainingRows(rhs));
+        rhs = observation_major * rhs;
         local_lower.template triangularView<Eigen::Lower>().solveInPlace(rhs);
         return rhs;
     };
@@ -3379,6 +3851,7 @@ bool GaussianProcessRegression::observationBandInfluence(
             local_lower.transpose()
                 .template triangularView<Eigen::Upper>()
                 .solveInPlace(result);
+            result = observation_major.transpose() * result;
         }
         return result;
     };
@@ -3400,21 +3873,48 @@ bool GaussianProcessRegression::observationBandInfluence(
     // Only one geometry's precision block is needed at a time:
     // E_j^T C^-1 E_j = (L^-1 E_j)^T (L^-1 E_j). Streaming these
     // right-hand sides bounds scratch storage by order * (dim + 1).
-    EigenMatrix columns = EigenMatrix::Zero(order, block);
+    EigenMatrix columns;
+    if (reuse_factor) columns = EigenMatrix::Zero(order, block);
+
+    // The local factor is replicated, so the geometries can be shared out:
+    // each one's precision block, and everything derived from it, is
+    // computed whole by a single rank, and a minimum against +inf on the
+    // others hands the values back unchanged. The distributed factor's
+    // solves are collective and stay on every rank.
+    int owner_rank = 0, owners = 1;
+#ifdef GPR_LINALG_SCALAPACK
+    const bool share_geometries = !reuse_factor && collective_assembly;
+    if (share_geometries) {
+        owner_rank = backend().mpi().rank;
+        owners = backend().mpi().nprocs;
+    }
+#endif
 
     Eigen::VectorXi idx(block);
     EigenMatrix gram(block, block);
     Eigen::VectorXd alpha_block(block);
     for (Eigen::Index j = 0; j < n_obs; ++j) {
         if (excluded(j)) continue;
+        if (j % owners != owner_rank) continue;
         for (Eigen::Index b = 0; b < block; ++b)
             idx(b) = static_cast<int>(j + b * n_obs);
-        columns.setZero();
-        for (Eigen::Index r = 0; r < block; ++r) {
+        for (Eigen::Index r = 0; r < block; ++r)
             alpha_block(r) = alpha(idx(r));
-            columns(idx(r), r) = 1.0;
+        EigenMatrix block_whitened;
+        if (reuse_factor) {
+            columns.setZero();
+            for (Eigen::Index r = 0; r < block; ++r)
+                columns(idx(r), r) = 1.0;
+            block_whitened = whiten(columns);
+        } else {
+            const Eigen::Index first = j * block;
+            const Eigen::Index trailing = order - first;
+            block_whitened = EigenMatrix::Zero(trailing, block);
+            block_whitened.topRows(block).setIdentity();
+            local_lower.bottomRightCorner(trailing, trailing)
+                .template triangularView<Eigen::Lower>()
+                .solveInPlace(block_whitened);
         }
-        const EigenMatrix block_whitened = whiten(columns);
         gram.noalias() = block_whitened.transpose() * block_whitened;
         const Eigen::LDLT<EigenMatrix> gram_solver(gram);
         if (gram_solver.info() != Eigen::Success) {
@@ -3457,6 +3957,17 @@ bool GaussianProcessRegression::observationBandInfluence(
                            ? worst
                            : std::numeric_limits<double>::infinity();
     }
+#ifdef GPR_LINALG_SCALAPACK
+    if (share_geometries) {
+        const auto context = backend().mpi();
+        MPI_Allreduce(MPI_IN_PLACE, influence.data(), static_cast<int>(n_obs),
+                      MPI_DOUBLE, MPI_MIN, context.comm);
+        if (removal_norm != nullptr)
+            MPI_Allreduce(MPI_IN_PLACE, removal_norm->data(),
+                          static_cast<int>(n_obs), MPI_DOUBLE, MPI_MIN,
+                          context.comm);
+    }
+#endif
     return true;
 }
 

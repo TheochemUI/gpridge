@@ -2,6 +2,8 @@ import re
 import sys
 import subprocess
 
+import readcon
+
 E = "/users/home/rog32/wt/gpr_optim/uma-ua/.pixi/envs/scalapack"
 R = "/users/home/rog32/wt/gpr_optim/elja-final"
 
@@ -32,32 +34,20 @@ def h5pos(f, idx):
     return [tuple(v[i : i + 3]) for i in range(0, len(v), 3)]
 
 
-tmpl, h5, idx, out = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
-pos = h5pos(h5, idx)
-L = open(tmpl).read().split("\n")
-res = []
-k = 0
-i = 0
-while i < len(L):
-    line = L[i]
-    res.append(line)
-    if line.startswith("Coordinates of Component"):
-        i += 1
-        while (
-            i < len(L)
-            and L[i].strip()
-            and not L[i].startswith("Coordinates")
-            and re.match(r"^\s*-?\d", L[i])
-        ):
-            parts = L[i].split()
-            tail = " ".join(parts[3:]) if len(parts) > 3 else "0    0"
-            res.append(
-                "  %.17f    %.17f    %.17f %s" % (pos[k][0], pos[k][1], pos[k][2], tail)
-            )
-            k += 1
-            i += 1
-        continue
-    i += 1
-assert k == len(pos), "wrote %d of %d" % (k, len(pos))
-open(out, "w").write("\n".join(res))
-print("wrote", out, "natoms", k)
+def apply_positions(tmpl, pos, out):
+    frames = readcon.read_con(str(tmpl))
+    atoms = [atom for frame in frames for atom in frame.atoms]
+    assert len(atoms) == len(pos), "wrote %d of %d" % (len(atoms), len(pos))
+    for atom, xyz in zip(atoms, pos):
+        atom.x = float(xyz[0])
+        atom.y = float(xyz[1])
+        atom.z = float(xyz[2])
+    readcon.write_con(str(out), frames, precision=17)
+    return len(atoms)
+
+
+if __name__ == "__main__":
+    tmpl, h5, idx, out = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
+    pos = h5pos(h5, idx)
+    n = apply_positions(tmpl, pos, out)
+    print("wrote", out, "natoms", n)

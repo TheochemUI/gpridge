@@ -3,10 +3,42 @@
 #include <Eigen/Core>
 #include <algorithm>
 #include <limits>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
 
 #include "../Enums.h"
 
 namespace gpr {
+
+/** An omitted norm preserves the search's dimension-dependent default. */
+inline std::optional<ConvergenceNormType> parseForceNorm(std::string_view name)
+{
+    if (name.empty() || name == "auto") return std::nullopt;
+    if (name == "l2" || name == "l2_norm" || name == "l2Norm")
+        return ConvergenceNormType::L2_NORM;
+    if (name == "linf" || name == "linf_norm" || name == "linfNorm")
+        return ConvergenceNormType::LINF_NORM;
+    if (name == "max_force_on_atom" || name == "maxForceOnAtom")
+        return ConvergenceNormType::MAX_FORCE_ON_ATOM;
+    throw std::invalid_argument("unknown convergence force norm: " +
+                                std::string(name));
+}
+
+inline std::string_view forceNormName(std::optional<ConvergenceNormType> norm)
+{
+    if (!norm) return "auto";
+    switch (*norm) {
+        case ConvergenceNormType::L2_NORM:
+            return "l2";
+        case ConvergenceNormType::LINF_NORM:
+            return "linf";
+        case ConvergenceNormType::MAX_FORCE_ON_ATOM:
+            return "max_force_on_atom";
+    }
+    throw std::invalid_argument("invalid convergence force norm");
+}
 
 /** Force magnitude in the selected convergence norm. */
 template <class Derived>
@@ -33,7 +65,8 @@ double forceNorm(const Eigen::MatrixBase<Derived>& force,
     }
 }
 
-/** Dual norm bounding |direction dot force| by ||direction||_* ||force||. */
+/** Dual norm bounding the magnitude of direction dot force by
+ * ||direction||_* ||force||. */
 template <class Derived>
 double forceDualNorm(const Eigen::MatrixBase<Derived>& direction,
                      ConvergenceNormType norm)

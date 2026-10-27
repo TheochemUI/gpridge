@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 #include <gtest/gtest.h>
+#include <sys/resource.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <fstream>
-#include <sys/resource.h>
-#include <unistd.h>
 
 #include "../../../gpr/observation_models/LikGaussian.h"
 
@@ -26,8 +26,8 @@ TEST(LikelihoodStorage, DiagonalNeedsOnlyLinearAdditionalStorage)
             if (page_size <= 0) _exit(4);
             // The query vector needs 32 KiB; a 4096-square temporary needs
             // 128 MiB. Limit only this child, with 4 MiB for the query.
-            const rlim_t requested = static_cast<rlim_t>(pages) * page_size +
-                                       4 * 1024 * 1024;
+            const rlim_t requested =
+                static_cast<rlim_t>(pages) * page_size + 4 * 1024 * 1024;
             limit.rlim_cur = std::min(limit.rlim_cur, requested);
             if (setrlimit(RLIMIT_AS, &limit) != 0) _exit(5);
             const Eigen::VectorXd diagonal =

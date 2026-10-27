@@ -390,6 +390,74 @@ TEST(GPNEBTest, ForceResidualRemeasureOverridesIdleAndRejectedThrash)
     }
 }
 
+TEST(GPNEBTest, OffBandGuardYieldsAfterOneUnmeasuredProposal)
+{
+    using gpr::neb::detail::OffBandResidualGuard;
+    using gpr::neb::detail::protectUnmeasuredOffBandProposal;
+    OffBandResidualGuard guard;
+    const Eigen::VectorXd first = Eigen::VectorXd::Constant(3, 1.0);
+    const Eigen::VectorXd second = Eigen::VectorXd::Constant(3, 2.0);
+    EXPECT_TRUE(protectUnmeasuredOffBandProposal(guard, true, true, false,
+                                                 false, first, 17.0, 0.05));
+    EXPECT_TRUE(protectUnmeasuredOffBandProposal(guard, true, true, false,
+                                                 false, first, 17.0, 0.05));
+    EXPECT_FALSE(protectUnmeasuredOffBandProposal(guard, true, true, false,
+                                                  false, second, 17.0, 0.05));
+    EXPECT_FALSE(protectUnmeasuredOffBandProposal(guard, true, true, false,
+                                                  true, second, 17.0, 0.05));
+    EXPECT_FALSE(protectUnmeasuredOffBandProposal(guard, true, true, false,
+                                                  false, second, 0.01, 0.05));
+    EXPECT_FALSE(guard.armed);
+    EXPECT_TRUE(protectUnmeasuredOffBandProposal(guard, true, true, false,
+                                                 false, second, 12.0, 0.05));
+}
+
+TEST(GPNEBTest, UnmeasuredProposalKeepsItsMeasurementWithoutARemeasure)
+{
+    using gpr::neb::detail::keepProposalWithoutRemeasure;
+    // No image to remeasure: the unmeasured proposal is the measurement.
+    EXPECT_TRUE(keepProposalWithoutRemeasure(true, false, -1));
+    // A remeasure target exists: the guard's trade stands.
+    EXPECT_FALSE(keepProposalWithoutRemeasure(true, false, 4));
+    // Already in the training set, or no proposal geometry: nothing to keep.
+    EXPECT_FALSE(keepProposalWithoutRemeasure(true, true, -1));
+    EXPECT_FALSE(keepProposalWithoutRemeasure(false, false, -1));
+}
+
+TEST(GPNEBTest, SurrogateOuterStepStaysInsideOneBandStep)
+{
+    using gpr::neb::detail::surrogateOuterStepExceeded;
+    EXPECT_FALSE(surrogateOuterStepExceeded(0.05, 0.1));
+    EXPECT_TRUE(surrogateOuterStepExceeded(0.1, 0.1));
+    EXPECT_TRUE(surrogateOuterStepExceeded(0.4, 0.1));
+    EXPECT_FALSE(surrogateOuterStepExceeded(0.4, 0.0));
+    EXPECT_FALSE(surrogateOuterStepExceeded(
+        std::numeric_limits<double>::quiet_NaN(), 0.1));
+}
+
+TEST(GPNEBTest, TrainedPendingAcquisitionReleasesWhileForceIsOpen)
+{
+    using gpr::neb::detail::ProposalAcquisitionTarget;
+    using gpr::neb::detail::releaseTrainedPendingAcquisition;
+    gpr::Observation training;
+    training.R.resize(1, 3);
+    training.E.resize(1, 1);
+    training.G.resize(1, 3);
+    training.R.row(0) << 1.0, 0.0, 0.0;
+    ProposalAcquisitionTarget trained;
+    trained.image_index = 2;
+    trained.positions = Eigen::VectorXd(3);
+    trained.positions << 1.0, 0.0, 0.0;
+    EXPECT_TRUE(releaseTrainedPendingAcquisition(trained, training, true));
+    EXPECT_FALSE(static_cast<bool>(trained));
+    ProposalAcquisitionTarget fresh;
+    fresh.image_index = 2;
+    fresh.positions = Eigen::VectorXd::Constant(3, 4.0);
+    EXPECT_FALSE(releaseTrainedPendingAcquisition(fresh, training, true));
+    EXPECT_TRUE(static_cast<bool>(fresh));
+    EXPECT_FALSE(releaseTrainedPendingAcquisition(fresh, training, false));
+}
+
 TEST(GPNEBTest, JointForceReadinessResolvesWhenLatentForceAtNoiseFloor)
 {
     // After undoing LOO calibration, observed-row latent force covariance
@@ -556,6 +624,52 @@ TEST(GPNEBTest, RepeatedCompressionRetainsTheEndpointDistanceFloor)
     EXPECT_GT((separated.head<3>() - separated.tail<3>()).norm(), 0.4);
 }
 
+TEST(GPNEBTest, MolecularBandStepsRemoveRigidMotionAndKeepExactRollback)
+{
+    Eigen::VectorXd seed(9);
+    seed << -1, 0, 0, 1, 0, 0, 0, 2, 0;
+    gpr::neb::NEBPath path(seed, seed, 1, 0.0);
+    path.setMolecularRigidMotion(true);
+    gpr::neb::detail::NEBBandObjective objective(path, {});
+    const Eigen::VectorXd before = objective.positions();
+    const Eigen::Vector3d center(0, 2.0 / 3.0, 0);
+    const Eigen::Vector3d translation(0.3, -0.2, 0.1);
+    const Eigen::Vector3d rotation(0.05, -0.08, 0.12);
+    Eigen::VectorXd rigid(9), internal(9);
+    for (int atom = 0; atom < 3; ++atom) {
+        const Eigen::Vector3d position = seed.segment<3>(3 * atom) - center;
+        rigid.segment<3>(3 * atom) = translation + rotation.cross(position);
+        internal.segment<3>(3 * atom) = 0.02 * position;
+    }
+    EXPECT_NEAR((objective.stepPositions(before, rigid) - before).norm(), 0.0,
+                1e-12);
+    const Eigen::VectorXd trial =
+        objective.stepPositions(before, rigid + internal);
+    EXPECT_NEAR((trial - before - internal).norm(), 0.0, 1e-12);
+    EXPECT_NEAR((trial.segment<3>(0) - trial.segment<3>(3)).norm(), 2.04,
+                1e-12);
+    EXPECT_TRUE((objective.positions().array() == before.array()).all());
+    objective.setPositions(trial);
+    objective.setPositions(before);
+    EXPECT_TRUE((objective.positions().array() == before.array()).all());
+}
+
+TEST(GPNEBTest, MolecularBandRetractionRetainsLinearMoleculeBending)
+{
+    Eigen::VectorXd seed(9), bending(9);
+    seed << -1, 0, 0, 0, 0, 0, 1, 0, 0;
+    bending << 0, 0.1, 0, 0, -0.2, 0, 0, 0.1, 0;
+    gpr::neb::NEBPath path(seed, seed, 1, 0.0);
+    path.setMolecularRigidMotion(true);
+    gpr::neb::detail::NEBBandObjective objective(path, {});
+    const Eigen::VectorXd trial = objective.stepPositions(seed, bending);
+    EXPECT_NEAR((trial.segment<3>(0) - trial.segment<3>(3)).norm(),
+                std::sqrt(1.09), 1e-12);
+    EXPECT_NEAR((trial.segment<3>(6) - trial.segment<3>(3)).norm(),
+                std::sqrt(1.09), 1e-12);
+    EXPECT_GT((trial - seed).norm(), 0.2);
+}
+
 TEST(GPNEBTest, ContactFloorUsesPeriodicPairDistances)
 {
     Eigen::VectorXd seed(6), step(6);
@@ -626,6 +740,84 @@ TEST(GPNEBTest, ContactFloorIsPerElementPair)
     }
 }
 
+// A band of the moving atoms of a frame with fixed atoms. Moving Si atom 0
+// is driven at a fixed Si atom 3 A away. With the fixed atoms given, the
+// floor holds the pair at the ZBL onset of Si-Si; without them the moving
+// atom closes the contact unchecked, as it did through a frozen Si lattice.
+TEST(GPNEBTest, ContactFloorHoldsMovingAtomsOffFixedAtoms)
+{
+    // The second moving atom sits 2.4 A from the first, so the endpoint
+    // scalar bound (0.4 of the shortest endpoint pair) stays below the
+    // Si-Si onset and the element floor is the one that binds.
+    Eigen::VectorXd seed(6), step(6);
+    seed << 0, 0, 0, 0, 2.4, 0;
+    step << 0.2, 0, 0, 0, 0, 0;
+    gpr::neb::NEBPath path(seed, seed, 1, 0.0);
+    Eigen::VectorXd fixed(3);
+    fixed << 3.0, 0, 0;
+    const auto gap = [&](const Eigen::VectorXd& p) {
+        return (p.segment<3>(0) - fixed).norm();
+    };
+    const double onset =
+        gpr::priors::ZBLPriorMean::repulsionOnsetRadius(14, 14);
+    gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
+    options.n_atoms = 2;
+    options.min_distance_ratio_limit = 0.4;
+    options.atomic_numbers = {14, 14};
+    {
+        auto with_fixed = options;
+        with_fixed.frozen_positions = fixed;
+        with_fixed.frozen_atomic_numbers = {14};
+        gpr::neb::detail::NEBBandObjective objective(path, {}, with_fixed);
+        Eigen::VectorXd positions = seed;
+        for (int i = 0; i < 20; ++i) {
+            positions = objective.stepPositions(positions, step);
+            EXPECT_GE(gap(positions), onset - 1e-12);
+        }
+        EXPECT_NEAR(gap(positions), onset, 1e-12);
+    }
+    {
+        gpr::neb::detail::NEBBandObjective objective(path, {}, options);
+        Eigen::VectorXd positions = seed;
+        for (int i = 0; i < 20; ++i)
+            positions = objective.stepPositions(positions, step);
+        EXPECT_LT(gap(positions), onset);
+    }
+}
+
+TEST(GPNEBTest, SingleMovingAtomContactFloorUsesFixedNeighbors)
+{
+    const Eigen::Vector3d seed = Eigen::Vector3d::Zero();
+    const Eigen::Vector3d step(0.2, 0.0, 0.0);
+    const double onset =
+        gpr::priors::ZBLPriorMean::repulsionOnsetRadius(14, 14);
+    for (const double side: {0.0, 8.0}) {
+        gpr::neb::NEBPath path(seed, seed, 1, 0.0);
+        gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
+        options.n_atoms = 1;
+        options.min_distance_ratio_limit = 0.4;
+        options.atomic_numbers = {14};
+        options.cell = {side, 0, 0, 0, side, 0, 0, 0, side};
+        options.frozen_positions.resize(6);
+        options.frozen_positions << 3.0, 0, 0, 3.01, 0, 0;
+        options.frozen_atomic_numbers = {14, 14};
+        Eigen::VectorXd frame(9);
+        frame << seed, options.frozen_positions;
+        EXPECT_DOUBLE_EQ(
+            gpr::geometry::minimumPairDistance(frame, options.cell, 1), 3.0);
+        gpr::neb::detail::NEBBandObjective objective(path, {}, options);
+        Eigen::VectorXd positions = seed;
+        for (int i = 0; i < 20; ++i) {
+            positions = objective.stepPositions(positions, step);
+            EXPECT_GE(3.0 - positions(0), onset - 1e-12);
+        }
+        EXPECT_NEAR(3.0 - positions(0), onset, 1e-12);
+        const Eigen::VectorXd opened =
+            objective.stepPositions(positions, -step);
+        EXPECT_NEAR(opened(0), positions(0) - 0.2, 1e-12);
+    }
+}
+
 TEST(GPNEBTest, ElementPairContactFloorRatioAndCutoff)
 {
     const gpr::geometry::ElementPairContactFloor floor(0.3, {1, 1, 6, 8});
@@ -645,6 +837,71 @@ TEST(GPNEBTest, ElementPairContactFloorRatioAndCutoff)
     const gpr::geometry::ElementPairContactFloor scalar_only(0.3, {});
     EXPECT_FALSE(scalar_only.violated(positions, {}));
     EXPECT_FALSE(gpr::geometry::ElementPairContactFloor().active());
+}
+
+TEST(GPNEBTest, ElementPairContactFloorStopsAPathThatCrossesAContact)
+{
+    const gpr::geometry::ElementPairContactFloor floor(0.4, {});
+    Eigen::VectorXd positions(6);
+    positions << -0.25, 0, 0, 0.25, 0, 0;
+    Eigen::VectorXd proposed(6);
+    proposed << 0.25, 0, 0, -0.25, 0, 0;
+
+    const Eigen::VectorXd limited = floor.limitStep(positions, proposed, {});
+    const double distance = (limited.tail<3>() - limited.head<3>()).norm();
+    EXPECT_NEAR(distance, 0.4, 1e-12);
+    EXPECT_GT(limited(3), limited(0));
+    EXPECT_GE(floor.minimumRatio(limited, {}), 1.0);
+}
+
+TEST(GPNEBTest, ElementPairContactFloorStopsAPathThatCrossesAPeriodicImage)
+{
+    const gpr::geometry::ElementPairContactFloor floor(0.4, {});
+    const std::array<double, 9> cell{10.0, 0.0, 0.0, 0.0, 10.0,
+                                     0.0,  0.0, 0.0, 10.0};
+    Eigen::VectorXd positions(6);
+    positions << 0, 0, 0, 4.9, 0, 0;
+    Eigen::VectorXd proposed(6);
+    proposed << 0, 0, 0, 14.9, 0, 0;
+
+    const Eigen::VectorXd limited = floor.limitStep(positions, proposed, cell);
+    const gpr::geometry::PairBox box(cell);
+    const double distance =
+        std::sqrt(box.dist2(limited.head<3>(), limited.tail<3>()));
+    EXPECT_NEAR(distance, 0.4, 1e-12);
+    EXPECT_LT(limited(3), 10.0);
+    EXPECT_GE(floor.minimumRatio(limited, cell), 1.0);
+}
+
+TEST(GPNEBTest, ElementPairContactFloorStopsAPathAcrossAnOpenAxisCellImage)
+{
+    const gpr::geometry::ElementPairContactFloor floor(0.4, {});
+    const std::array<double, 9> cell{10.0, 0.0, 0.0, 0.0, 10.0,
+                                     0.0,  0.0, 0.0, 0.0};
+    Eigen::VectorXd positions(6);
+    positions << 0, 0, 0, 4.9, 0, 0;
+    Eigen::VectorXd proposed(6);
+    proposed << 0, 0, 0, 14.9, 0, 0;
+
+    const Eigen::VectorXd limited = floor.limitStep(positions, proposed, cell);
+    const gpr::geometry::PairBox box(cell);
+    const double distance =
+        std::sqrt(box.dist2(limited.head<3>(), limited.tail<3>()));
+    EXPECT_NEAR(distance, 0.4, 1e-12);
+    EXPECT_LT(limited(3), 10.0);
+    EXPECT_GE(floor.minimumRatio(limited, cell), 1.0);
+}
+
+TEST(GPNEBTest, ElementPairContactFloorUsesPartialPeriodicAxes)
+{
+    const gpr::geometry::ElementPairContactFloor floor(0.3, {});
+    const std::array<double, 9> cell{10.0, 0.0, 0.0, 0.0, 0.0,
+                                     0.0,  0.0, 0.0, 0.0};
+    Eigen::VectorXd positions(6);
+    positions << 0.1, 0, 0, 9.9, 0, 0;
+
+    EXPECT_NEAR(floor.minimumRatio(positions, cell), 2.0 / 3.0, 1e-12);
+    EXPECT_TRUE(floor.violated(positions, cell));
 }
 
 TEST(GPNEBTest, ContactCutoffExcludesFrozenPairsAndIncludesMovingFrozenPairs)
@@ -1215,6 +1472,99 @@ TEST(GPNEBTest, TrustRejectedProposalAcceptsProjectedStep)
     EXPECT_TRUE(objective.positions().isApprox(projected, 1e-12));
 }
 
+TEST(GPNEBTest, TrustCertificationAllowsCompressedSeedsToSeparate)
+{
+    for (const bool frozen: {false, true}) {
+        const Eigen::Index dof = frozen ? 3 : 6;
+        Eigen::VectorXd endpoint = Eigen::VectorXd::Zero(dof);
+        Eigen::VectorXd accepted = endpoint;
+        if (frozen) {
+            endpoint(0) = 1.0;
+            accepted(0) = 0.2;
+        } else {
+            endpoint(3) = 1.0;
+            accepted(3) = 0.2;
+        }
+        for (const double distance: {0.1, 0.3}) {
+            gpr::neb::NEBPath path(endpoint, endpoint, 1, 0.0);
+            gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
+            options.n_atoms = frozen ? 1 : 2;
+            options.min_distance_ratio_limit = 0.4;
+            if (frozen) {
+                options.atomic_numbers = {1};
+                options.frozen_atomic_numbers = {1};
+                options.frozen_positions = Eigen::Vector3d::Zero();
+            }
+            gpr::neb::detail::NEBBandObjective objective(path, {}, options);
+            Eigen::VectorXd proposed = accepted;
+            proposed(frozen ? 0 : 3) = distance;
+            objective.setPositions(proposed);
+
+            const bool result = gpr::neb::detail::acceptTrustCertifiedProposal(
+                objective, accepted, []() { return true; },
+                /*max_bisections=*/20);
+
+            EXPECT_EQ(result, distance > 0.2);
+            const Eigen::VectorXd expected = result ? proposed : accepted;
+            EXPECT_TRUE(
+                (objective.positions().array() == expected.array()).all());
+        }
+    }
+}
+
+TEST(GPNEBTest, TrustBisectionPreservesTheContactDomain)
+{
+    Eigen::VectorXd accepted(6), proposed(6);
+    accepted << 0, 0, 0, 1, 0, 0;
+    proposed << 0, 0, 0, -1, 0, 0;
+    gpr::neb::NEBPath path(accepted, accepted, 1, 0.0);
+    gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
+    options.n_atoms = 2;
+    options.min_distance_ratio_limit = 0.4;
+    gpr::neb::detail::NEBBandObjective objective(path, {}, options);
+    objective.setPositions(proposed);
+    auto trusted = [&]() { return objective.positions()(3) >= 0.0; };
+
+    ASSERT_TRUE(gpr::neb::detail::acceptTrustCertifiedProposal(
+        objective, accepted, trusted, /*max_bisections=*/20));
+    const Eigen::VectorXd result = objective.positions();
+    EXPECT_GE((result.head<3>() - result.tail<3>()).norm(), 0.4);
+    EXPECT_LT((result - accepted).norm(), 1.0);
+    EXPECT_GT((result - accepted).norm(), 0.0);
+}
+
+TEST(GPNEBTest, TrustProjectionAndClosedStepRejectInvalidContacts)
+{
+    Eigen::VectorXd accepted(6), proposed(6);
+    accepted << 0, 0, 0, 1, 0, 0;
+    proposed << 0, 0, 0, -1, 0, 0;
+    for (const bool closed_step: {false, true}) {
+        gpr::neb::NEBPath path(accepted, accepted, 1, 0.0);
+        gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
+        options.n_atoms = 2;
+        options.min_distance_ratio_limit = 0.4;
+        gpr::neb::detail::NEBBandObjective objective(path, {}, options);
+        objective.setPositions(proposed);
+        auto trusted = [&]() { return objective.positions()(3) >= 0.0; };
+        const std::function<bool(Eigen::VectorXd&)> projection =
+            closed_step ? std::function<bool(Eigen::VectorXd&)>{}
+                        : [](Eigen::VectorXd& point) {
+                              point.setZero();
+                              return true;
+                          };
+        const std::function<double()> step =
+            closed_step ? std::function<double()>{[]() { return 0.5; }}
+                        : std::function<double()>{};
+        Eigen::VectorXd rejected;
+        EXPECT_FALSE(gpr::neb::detail::acceptTrustCertifiedProposal(
+            objective, accepted, trusted, /*max_bisections=*/0, &rejected,
+            projection, step));
+        EXPECT_TRUE((objective.positions().array() == accepted.array()).all());
+        ASSERT_EQ(rejected.size(), accepted.size());
+        EXPECT_LT((rejected.head<3>() - rejected.tail<3>()).norm(), 0.4);
+    }
+}
+
 TEST(GPNEBTest, CumulativeTrustTravelDetectsClosedCycle)
 {
     const std::vector<double> accumulated{0.0, 0.6, 0.0};
@@ -1402,6 +1752,55 @@ TEST(GPNEBTest, FixedPointMeasuredStepFollowsTrueNebForce)
         EXPECT_TRUE(path.image(i).positions.isApprox(source[i], 1e-12))
             << "proposal construction mutated the source band";
     }
+}
+
+TEST(GPNEBTest, ContinuationMeritRequiresAnActiveMeasuredClimb)
+{
+    auto path = makeCoupledForceClimbingBand();
+    using gpr::neb::detail::oieContinuationMerit;
+    using gpr::neb::detail::oieContinuationReward;
+
+    EXPECT_TRUE(std::isnan(oieContinuationMerit(false, true, path)));
+    EXPECT_TRUE(std::isnan(oieContinuationMerit(true, false, path)));
+    EXPECT_DOUBLE_EQ(oieContinuationMerit(true, true, path), 1.0);
+
+    auto& climb = path.image(1);
+    gpr::Observation measured;
+    measured.R = climb.positions.transpose();
+    measured.E = gpr::EigenMatrix::Constant(1, 1, climb.energy);
+    measured.G = climb.gradient.transpose();
+    climb.evaluated = false;
+    climb.gradient.setZero();
+    const double prediction = oieContinuationMerit(true, true, path);
+    EXPECT_TRUE(std::isnan(prediction));
+    EXPECT_TRUE(std::isnan(oieContinuationReward(1.0, prediction)));
+
+    ASSERT_TRUE(
+        gpr::neb::detail::restoreObservedImageIfPresent(measured, climb));
+    EXPECT_DOUBLE_EQ(oieContinuationMerit(true, true, path), 1.0);
+    EXPECT_DOUBLE_EQ(
+        oieContinuationReward(1.0, oieContinuationMerit(true, true, path)),
+        0.0);
+
+    climb.positions(0) += 0.125;
+    climb.evaluated = false;
+    climb.gradient.setZero();
+    EXPECT_FALSE(
+        gpr::neb::detail::restoreObservedImageIfPresent(measured, climb));
+    EXPECT_TRUE(std::isnan(oieContinuationMerit(true, true, path)));
+}
+
+TEST(GPNEBTest, ContinuationMeritUsesFiniteAtomicForces)
+{
+    auto path = makeCoupledForceClimbingBand();
+    using gpr::neb::detail::oieContinuationMerit;
+    auto& climb = path.image(1);
+    climb.gradient << 0.3, 0.4, 0.0, 0.0, 0.0, 0.25;
+    EXPECT_DOUBLE_EQ(oieContinuationMerit(true, true, path), 0.5);
+    climb.gradient.setZero();
+    EXPECT_DOUBLE_EQ(oieContinuationMerit(true, true, path), 0.0);
+    climb.gradient(0) = std::numeric_limits<double>::infinity();
+    EXPECT_TRUE(std::isnan(oieContinuationMerit(true, true, path)));
 }
 
 TEST(GPNEBTest, FixedPointMeasuredCandidateMovesOnlySelectedImage)
@@ -1607,3 +2006,90 @@ TEST(GPNEBTest, LimitBandMotionClipsCartesianNormNotMass)
 }
 
 }  // namespace
+
+TEST(GPNEBTest, MeasuredForceErrorLeavesRoomForOracleConvergence)
+{
+    gpr::neb::GPNEBConfig config;
+    config.conv_tol = 0.0514221;
+    config.gp_tol_divisor = 10.0;
+    const double error = 0.006;
+    const double tightened = gpr::neb::detail::oieGpForceErrorTolerance(
+        config, config.conv_tol, 0.055, 0.049, error);
+    EXPECT_LT(tightened, 0.049);
+    EXPECT_LE(tightened + error, config.conv_tol);
+    EXPECT_GE(tightened, config.conv_tol / config.gp_tol_divisor);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::oieGpForceErrorTolerance(
+                         config, tightened, 0.055, 0.049, error / 2.0),
+                     tightened);
+}
+
+TEST(GPNEBTest, MeasuredForceMarginOnlyTightensFalseSurrogateConvergence)
+{
+    gpr::neb::GPNEBConfig config;
+    config.conv_tol = 0.05;
+    const auto tolerance = [&](double oracle, double predicted, double error) {
+        return gpr::neb::detail::oieGpForceErrorTolerance(
+            config, config.conv_tol, oracle, predicted, error);
+    };
+    EXPECT_DOUBLE_EQ(tolerance(0.04, 0.03, 0.01), config.conv_tol);
+    EXPECT_DOUBLE_EQ(tolerance(1.0, 0.8, 0.2), config.conv_tol);
+    EXPECT_DOUBLE_EQ(tolerance(0.06, 0.05, 0.01), config.conv_tol);
+    EXPECT_DOUBLE_EQ(
+        tolerance(0.06, 0.04, std::numeric_limits<double>::quiet_NaN()),
+        config.conv_tol);
+    EXPECT_DOUBLE_EQ(tolerance(1.0, 0.0, 1.0),
+                     config.conv_tol / config.gp_tol_divisor);
+}
+
+TEST(GPNEBTest, MeasuredForceMarginSurvivesUnmeasuredSurrogateSteps)
+{
+    gpr::neb::GPNEBConfig config;
+    config.conv_tol = 0.0514221;
+    config.gp_tol_divisor = 10.0;
+    gpr::neb::detail::OieMeasuredForceMargin margin;
+    EXPECT_DOUBLE_EQ(margin.tolerance(config, 9, config.conv_tol, 0.049),
+                     config.conv_tol);
+    margin.observe(9, 0.055, 0.006);
+    EXPECT_DOUBLE_EQ(margin.tolerance(config, 9, config.conv_tol, 0.052),
+                     config.conv_tol);
+    const double target = margin.tolerance(config, 9, config.conv_tol, 0.049);
+    EXPECT_LT(target, 0.049);
+    EXPECT_LE(target + 0.006, config.conv_tol);
+    EXPECT_DOUBLE_EQ(margin.tolerance(config, 11, config.conv_tol, 0.049),
+                     config.conv_tol);
+    margin.observe(9, 0.04, 0.002);
+    EXPECT_DOUBLE_EQ(margin.tolerance(config, 9, config.conv_tol, 0.039),
+                     config.conv_tol);
+}
+
+TEST(GPNEBTest, MeasuredForceMarginRetainsErrorAcrossStoppingThreshold)
+{
+    gpr::neb::GPNEBConfig config;
+    config.conv_tol = 0.0514221;
+    config.gp_tol_divisor = 10.0;
+    gpr::neb::detail::OieMeasuredForceMargin margin;
+    margin.observe(9, 0.055, 0.003);
+    // The measured interval lies above tolerance, but the relaxed GP force
+    // enters it. The residual still consumes the available force margin.
+    EXPECT_GT(0.055 - 0.003, config.conv_tol);
+    EXPECT_DOUBLE_EQ(margin.tolerance(config, 9, config.conv_tol, 0.052),
+                     config.conv_tol);
+    const double target = margin.tolerance(config, 9, config.conv_tol, 0.050);
+    EXPECT_LT(target, 0.050);
+    EXPECT_LE(target + 0.003, config.conv_tol);
+    EXPECT_DOUBLE_EQ(margin.tolerance(config, 11, config.conv_tol, 0.050),
+                     config.conv_tol);
+}
+
+TEST(GPNEBTest, MeasuredForceMarginDoesNotExtrapolateFarFromStationarity)
+{
+    gpr::neb::GPNEBConfig config;
+    config.conv_tol = 0.0514221;
+    config.gp_tol_divisor = 10.0;
+    gpr::neb::detail::OieMeasuredForceMargin margin;
+    margin.observe(9, 0.333952, 0.0449373);
+    EXPECT_DOUBLE_EQ(margin.tolerance(config, 9, config.conv_tol, 0.049),
+                     config.conv_tol);
+    margin.observe(9, 0.055, 0.006);
+    EXPECT_LT(margin.tolerance(config, 9, config.conv_tol, 0.049), 0.049);
+}

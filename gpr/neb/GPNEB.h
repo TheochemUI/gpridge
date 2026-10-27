@@ -32,6 +32,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -43,6 +44,7 @@
 #include "gpr/Enums.h"  // gpr::HyperparameterOptimizationMode
 #include "gpr/auxiliary/ElementPairContactFloor.h"
 #include "gpr/auxiliary/InternalCoordinates.h"
+#include "gpr/linalg/LinalgThreads.h"
 #include "gpr/optimization/SketchedHessianH0.h"
 #include "structures/Structures.h"  // gpr::UncertaintyMode
 
@@ -60,6 +62,8 @@ enum class NEBMode {
     OIE,       // One Image Evaluated per iteration (GP-accelerated)
     GP_AIE,    // GP inner relaxation, then oracle every interior image.
     GP_OIE,  // GP inner relaxation, then one oracle eval at the selected image.
+    GP_LOCAL,  // True-force band steps; a Cartesian GP over the atoms that
+               // carry the path motion polishes them between oracle sweeps.
 };
 
 /**
@@ -205,6 +209,12 @@ private:
 
 struct OracleSessionRestartRequested { };
 
+/// Consecutive band geometries at which the oracle may fail (raise, or
+/// return a non-finite energy or force) before the search stops with an
+/// error. Each failure is a rejected trial: the image keeps its last
+/// measured state, no row is recorded, and the band step shrinks.
+inline constexpr int kMaxConsecutiveOracleFailures = 8;
+
 enum class GPNEBConvergenceStatus {
     NotConverged = 0,
     ForceTolerance = 1,
@@ -225,11 +235,22 @@ struct OieFixedImageLease {
  */
 struct GPNEBConfig {
     NEBMode mode = NEBMode::GP_OIE;
-    /// Optional whole-band oracle: when set and the run is
-    /// single-rank, band evaluations go through one batched call
-    /// per chunk instead of one oracle call per image.
+    /// Optional whole-batch oracle: when set, the points a rank owns of
+    /// every oracle step (band images, stencil displacements, probes)
+    /// go through one batched call instead of one oracle call per
+    /// point. Not used while ~oracle_evaluation_context~ is set, since
+    /// that hook acts per point.
     NEBBatchOracle batch_oracle;
+    /// pot::OracleBatchLayout::chunk for every oracle step: 0 shares the
+    /// points out one by one and evaluates a rank's points in one call;
+    /// K cuts a step into contiguous chunks of K points, so an engine
+    /// whose batched forward depends on the batch composition gives the
+    /// same values at every rank count.
+    Eigen::Index oracle_batch_chunk = 0;
     double conv_tol = 0.01;  // max force convergence
+    /// Explicit norm shared by measured forces, surrogate forces and refits.
+    /// Omission preserves the physical-atom and whole-band defaults.
+    std::optional<ConvergenceNormType> convergence_force_norm;
     // Live RMS uncertainty streams reported by the oracle. Energy noise floors
     // the GP likelihood after conversion to variance. Force noise smears the
     // requested force tolerance in quadrature. The legacy pointer is treated
@@ -341,10 +362,20 @@ struct GPNEBConfig {
     bool restricted_variance_acquisition = false;
 
     int n_atoms = 0;  // for IDPP
+    /// Remove whole-molecule translation and rotation from path geometry and
+    /// trial steps. This requires an isolated molecule with every atom free;
+    /// periodic cells and fixed atoms retain their physical frame. Generic
+    /// Cartesian objectives opt in explicitly.
+    bool remove_molecular_rigid_motion = false;
     // Atomic numbers of the band's atoms (frame order). They key the
     // per-element-pair contact floor of the band domain (the ZBL prior's
     // repulsion onset); empty falls back to the endpoint scalar bound.
     std::vector<int> atomic_numbers;
+    // Atoms of the frame the band does not move (fixed in the .con), as flat
+    // positions and atomic numbers. The contact floor holds the moving atoms
+    // off them as well as off each other; empty for a band of every atom.
+    Eigen::VectorXd frozen_positions;
+    std::vector<int> frozen_atomic_numbers;
     bool use_idpp = true;
     bool use_sidpp = false;  // sequential IDPP for initial path
     double sidpp_alpha = 0.33;
@@ -514,6 +545,9 @@ struct GPNEBConfig {
     // Disable output target standardization (raw E/G targets). Paired with the
     // HS-SVD backend (cond=1) to run normalization-free. --gp-no-output-norm.
     bool disable_output_normalization = false;
+    // Floor the output standardization scale at the energy the gradient
+    // data imply (GaussianProcessRegression::setOutputScaleFloor).
+    bool output_scale_floor = false;
     // Residual-GP prior mean: train on E/G minus the ZBL repulsive pair prior
     // and add it back at prediction. The kernel and HS-SVD basis are unchanged.
     bool use_zbl_prior_mean = false;
@@ -619,6 +653,8 @@ struct GPNEBConfig {
     GPModelProfile model_profile = GPModelProfile::EXTENDED;
     bool active_posterior_refits = false;
     bool environment_residuals = false;
+    // One compact atomic posterior serves every image and retains all rows.
+    bool atomic_environments = false;
     // Additive two-body correction candidate of the active refit.
     bool additive_pair_residuals = false;
     // Statistic of the residual energies the GP reverts to off its data.
@@ -648,12 +684,31 @@ struct GPNEBConfig {
     bool use_lognormal_magn_prior = false;
     /// Population prior table (gpr/prior/PopulationPrior.h); empty is none.
     std::string gp_population_prior;
-    // Floor the per-pair length-scale seed and MAP anchor at the covalent
-    // descriptor scale (see
+    // Floor the per-pair length-scale seed, MAP anchor, and INLA box at
+    // the covalent descriptor scale (see
     // GaussianProcessRegression::setLengthScaleSeedChemicalFloor).
     bool ls_seed_chemical_floor = false;
     // Default ON: Marchildon–Zingg GE-GP conditioning (Baker kappa audit).
     bool principled_nugget = true;
+    // Refit on every retained row after a failed subset fit; false keeps the
+    // subset estimator (GaussianProcessRegression::setSubsetFailureEscalation).
+    bool subset_failure_escalation = true;
+    // Largest first-step distance of a cold rgmin MAP fit in log-hyperparameter
+    // units; 0 leaves the first step to the solver.
+    double rgmin_initial_log_move = 1.0;
+    // True lowers the opening step of the whole cold session so its first
+    // trial moves at most the bound; false caps the first step only.
+    bool rgmin_initial_log_move_whole_session = true;
+    // Transplant the previous MAP fit's curvature record into the next fit
+    // (GaussianProcessRegression::setRgminWarmStart); off opens every fit
+    // afresh at the previous optimum.
+    bool rgmin_warm_start = false;
+    // Hold theta when an append leaves the fit subset as the last converged
+    // fit left it (GaussianProcessRegression::setSkipUnchangedSubsetFit).
+    bool skip_unchanged_subset_fit = false;
+    // Refit on accumulated contradiction evidence of acquired rows rather
+    // than on every row whose posterior spread exceeds the tolerance.
+    bool evidence_refit_trigger = false;
     double kappa_max = 0.0;
     int rff_features = 0;
     // Hutchinson stochastic-trace probes for the hyperparameter gradient
@@ -681,6 +736,10 @@ struct GPNEBConfig {
     int per_image_knn = 10;
     int scalapack_block_size = 0;
     int scalapack_nprow = 0;
+    // Distributed factorization; applied process-wide before the first
+    // factorization (see gpr::linalg::configureDistributedFactorization).
+    gpr::linalg::DistributedFactorization linalg_mode =
+        gpr::linalg::DistributedFactorization::Reproducible;
     // Scale-free MAP stationarity gate for fixed-theta posterior refresh:
     // skip hyperparameter optimization when ||H^{-1} g_new|| is below this
     // tolerance at the current MAP parameters. Zero disables the gate.
@@ -753,6 +812,79 @@ struct GPNEBConfig {
     /// the force tolerance as well (stricter than the eight-image reference
     /// band, which carries the same leak); the leak is always reported.
     bool band_leak_bound = false;
+    // -- GP_LOCAL: local Cartesian polish between true-force band steps --
+    // Atoms whose endpoint displacement reaches this fraction of the largest
+    // endpoint displacement form the polished set.
+    double gp_local_fraction = 0.1;
+    // Moving atoms within this distance of a selected atom join the set
+    // (0 keeps the displacement selection alone).
+    double gp_local_radius = 0.0;
+    // Retained observations in the local model; older ones leave first.
+    int gp_local_window = 16;
+    // Largest displacement of a polished image from the band step that
+    // preceded the polish, per image, in the local subspace (Angstrom).
+    double gp_local_trust = 0.3;
+    // Inner quasi-Newton iterations of one polish.
+    int gp_local_inner_max = 20;
+    // Marginal-likelihood iterations per outer refit (0 keeps the seed).
+    int gp_local_refit_iters = 0;
+    // Polish exit: local band force below this multiple of conv_tol.
+    double gp_local_inner_tol_factor = 0.5;
+    // Once the substrate force of a round is under the round tolerance,
+    // hold the far atoms still and finish the local atoms on the pairs
+    // that touch them alone.
+    bool gp_local_phase = true;
+    // Rebuild of the residual model on the refitted baseline, with the
+    // substrate Hessian, every this many outers (0 never rebuilds).
+    int gp_local_refit_every = 4;
+    // Standard deviation of the energy and gradient channels.
+    double gp_local_noise = 1e-3;
+    // Pair-additive baseline: cutoff of the spline radial function in
+    // Angstrom (0 disables the baseline) and its knot spacing.
+    double gp_local_pair_cutoff = 9.5;
+    // 0 derives the spacing from the force tolerance.
+    double gp_local_pair_spacing = 0.0;
+    // Trust radius of one substrate step in the far subspace (Angstrom).
+    double gp_local_far_trust = 0.5;
+    // Image displacement that refreshes its substrate Hessian (Angstrom).
+    double gp_local_far_refresh = 0.05;
+    // Measure every interior image of the seeded band before the first
+    // relaxation; false starts from the endpoints alone.
+    bool gp_local_initial_sweep = true;
+    // Images measured per relaxation round: the worst unmeasured ones.
+    int gp_local_batch = 1;
+    // Rounds per extra image in the batch (0 keeps the batch fixed), and
+    // the largest batch.
+    int gp_local_batch_growth = 8;
+    int gp_local_batch_max = 3;
+    // Bands with at most this many interior images measure all of them
+    // each round.
+    int gp_local_sweep_images = 0;
+    // Scale the local block of the band step by the inverse diagonal of
+    // the baseline Hessian.
+    bool gp_local_jacobi = false;
+    // Neighbour radius that grows the local set after three stalled rounds
+    // (0 never grows it).
+    double gp_local_grow_radius = 3.0;
+    // Halve a band step that raises the largest surrogate force by more
+    // than half.
+    bool gp_local_safeguard = true;
+    // Keep the band quasi-Newton memory across outer iterations until the
+    // models are refitted.
+    bool gp_local_keep_memory = true;
+    // Add the local GP residual on top of the baseline.
+    bool gp_local_residual = true;
+    // Baseline pairs beyond this distance are summed once per round and
+    // held as a linear model (0 evaluates every pair on every step); a
+    // positive refresh distance also resums them inside a round once an
+    // atom moved that far.
+    double gp_local_pair_split = 7.0;
+    double gp_local_pair_tail_refresh = 0.0;
+    // Substrate-step and local-polish cycles per outer iteration.
+    int gp_local_cycles = 2;
+    // Measure every image after each polish instead of one image per
+    // outer iteration.
+    bool gp_local_sweep = false;
     double lbfgs_max_move = 0.1;  // GP-OIE band L-BFGS max per-atom
                                   // Cartesian displacement, Angstrom.
                                   // Unweighted: not eOn's mass-weighted
@@ -768,28 +900,43 @@ struct GPNEBConfig {
                                   // angle-reset cascades.
                                   // Values >0.2 trigger a one-shot
                                   // warning on the first band step
-                                  // (DestLbfgs or InternalLbfgs)
+                                  // (RgLbfgs or InternalLbfgs)
                                   // because the L-BFGS quadratic-model
                                   // trust region rarely holds past that.
     int lbfgs_memory = 20;        // GP-OIE band L-BFGS memory.
 
-    /// Inner-band stepper. When USE_RGMIN, production is DestLbfgs
+    /// Inner-band stepper. When USE_RGMIN, production is RgLbfgs
     /// (dest search_direction + host stepPositions). InternalLbfgs
-    /// stays the parity harness. DestFire is dest rgmin FIRE2 (dest
+    /// stays the parity harness. RgFire is rgmin FIRE2 (dest
     /// FIRE search + host stepPositions), eOn's band default, opt-in
-    /// on the dest-rgmin seam. DestRgsaddle is dest rgsaddle
+    /// on the rgmin seam. Rgsaddle is rgsaddle
     /// BandSession when rgsaddle_library loads; it does not need
-    /// dest rgmin.
+    /// rgmin.
     enum class BandEngineKind {
         InternalLbfgs,
-        DestLbfgs,
-        DestFire,
-        DestRgsaddle,
+        RgLbfgs,
+        RgFire,
+        Rgsaddle,
         /// rgsaddle's Riemannian trust region on the band (RTR-tCG).
-        DestRgsaddleRtr,
+        RgsaddleRtr,
+        /// rgsaddle's ODE12r adaptive Euler integrator on the band
+        /// (Makri, Ortner, Kermode 2019), Euclidean metric.
+        RgsaddleOde12r,
+        /// ODE12r with the per-image exponential metric of Packwood
+        /// et al. (2016), ODE12r-Exp.
+        RgsaddleOde12rExp,
     };
+
+    /// Whether a band engine kind runs on the rgsaddle library.
+    static constexpr bool isRgsaddleEngine(BandEngineKind kind) noexcept
+    {
+        return kind == BandEngineKind::Rgsaddle ||
+               kind == BandEngineKind::RgsaddleRtr ||
+               kind == BandEngineKind::RgsaddleOde12r ||
+               kind == BandEngineKind::RgsaddleOde12rExp;
+    }
 #ifdef USE_RGMIN
-    BandEngineKind band_engine = BandEngineKind::DestLbfgs;
+    BandEngineKind band_engine = BandEngineKind::RgLbfgs;
 #else
     BandEngineKind band_engine = BandEngineKind::InternalLbfgs;
 #endif
@@ -800,14 +947,14 @@ struct GPNEBConfig {
     bool lbfgs_distance_reset = true;
 
     /// Parse --neb-band-engine. Empty selects the production default
-    /// (DestLbfgs when USE_RGMIN, else InternalLbfgs). Unknown names
+    /// (RgLbfgs when USE_RGMIN, else InternalLbfgs). Unknown names
     /// return false.
     static bool parseBandEngineKind(const std::string& name,
                                     BandEngineKind& out) noexcept
     {
         if (name.empty()) {
 #ifdef USE_RGMIN
-            out = BandEngineKind::DestLbfgs;
+            out = BandEngineKind::RgLbfgs;
 #else
             out = BandEngineKind::InternalLbfgs;
 #endif
@@ -817,20 +964,28 @@ struct GPNEBConfig {
             out = BandEngineKind::InternalLbfgs;
             return true;
         }
-        if (name == "dest-lbfgs") {
-            out = BandEngineKind::DestLbfgs;
+        if (name == "rg-lbfgs") {
+            out = BandEngineKind::RgLbfgs;
             return true;
         }
-        if (name == "dest-fire") {
-            out = BandEngineKind::DestFire;
+        if (name == "rg-fire") {
+            out = BandEngineKind::RgFire;
             return true;
         }
-        if (name == "dest-rgsaddle") {
-            out = BandEngineKind::DestRgsaddle;
+        if (name == "rg-saddle") {
+            out = BandEngineKind::Rgsaddle;
             return true;
         }
-        if (name == "dest-rgsaddle-rtr") {
-            out = BandEngineKind::DestRgsaddleRtr;
+        if (name == "rg-saddle-rtr") {
+            out = BandEngineKind::RgsaddleRtr;
+            return true;
+        }
+        if (name == "rg-saddle-ode12r") {
+            out = BandEngineKind::RgsaddleOde12r;
+            return true;
+        }
+        if (name == "rg-saddle-ode12r-exp") {
+            out = BandEngineKind::RgsaddleOde12rExp;
             return true;
         }
         return false;
@@ -1034,7 +1189,20 @@ struct GPNEBConfig {
 
 namespace detail {
 
+/// Coordinates of the atoms whose endpoint displacement reaches `fraction`
+/// of the largest endpoint displacement, grown by every atom within
+/// `radius` of a selected one. Inputs of a length not divisible by three
+/// select single coordinates. No endpoint motion selects every coordinate.
+std::vector<Eigen::Index> selectLocalPolishDofs(
+    const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
+    double fraction, double radius);
+
 class BandRelaxationEngine;
+
+/// Evaluate one root-selected position once and share its energy and gradient.
+/// Every participating rank receives an oracle refusal or session restart.
+[[nodiscard]] std::pair<double, Eigen::VectorXd> evaluateOieOraclePosition(
+    const Eigen::VectorXd& positions, const NEBOracle& oracle);
 
 [[nodiscard]] OieFixedImageLease resolveOieFixedImageLease(
     const GPNEBConfig& config, const NEBPath& path, int ci_image_idx,
@@ -1283,6 +1451,16 @@ void attachClassicGlobalManifoldChart(const GPNEBConfig& config,
     const NEBPath& path, const std::vector<char>& image_evaluated,
     const std::vector<char>& image_observed_current);
 
+struct OieBandForceSummary {
+    double max_neb_force = 0.0;
+    double max_measured_neb_force = std::numeric_limits<double>::quiet_NaN();
+    int measured_images = 0;
+    int interior_images = 0;
+};
+
+/// Force diagnostics use current image provenance and exclude fixed endpoints.
+[[nodiscard]] OieBandForceSummary summarizeOieBandForces(const NEBPath& path);
+
 [[nodiscard]] bool shouldRetainOieRestartSnapshot(
     bool ci_active, const char* inner_exit, int accepted_inner_steps,
     double relaxed_gp_force, bool measured_reparam_restart_protected = false);
@@ -1348,14 +1526,52 @@ enum class OieLowerBarrierAction {
 [[nodiscard]] const char* oieLowerBarrierActionName(
     OieLowerBarrierAction action) noexcept;
 
+/// Continuation learns from measured climbing forces in its active phase.
+/// NaN marks a missing measurement; surrogate forces carry no reward.
+[[nodiscard]] double oieContinuationMerit(bool ci_active,
+                                          bool climbing_image_converged_only,
+                                          const NEBPath& path);
+
 /// Reward of a restore-or-continue decision: the relative improvement of the
 /// best merit measured before the decision. The retained climb holds that
 /// best merit, so a restore returns the merit to it and earns zero unless the
 /// search then measures a lower one; a decrease from a merit above the best
 /// is not an improvement for either arm. NaN when the reference is not a
-/// positive finite merit.
+/// positive finite merit or the current force is negative or nonfinite.
 [[nodiscard]] double oieContinuationReward(double best_merit_at_pull,
                                            double merit_now) noexcept;
+
+struct OieContinuationArm {
+    int pulls = 0;
+    double reward_sum = 0.0;
+    double reward_sum_sq = 0.0;
+};
+
+/// Draw from a uniform Beta prior updated with fractional rewards in [0, 1].
+/// The two Gamma variates are independent and consumed in a fixed order.
+[[nodiscard]] double sampleOieContinuationReward(const OieContinuationArm& arm,
+                                                 std::mt19937_64& rng);
+
+/// A decision stays pending until its measured climbing force is available.
+class OieContinuationRewards {
+public:
+    [[nodiscard]] bool pending() const noexcept
+    {
+        return selected_ >= 0;
+    }
+    [[nodiscard]] const OieContinuationArm& arm(bool restore) const noexcept
+    {
+        return restore ? restore_ : continue_;
+    }
+    [[nodiscard]] bool begin(bool restore, double measured_merit) noexcept;
+    void observe(double measured_merit) noexcept;
+
+private:
+    OieContinuationArm continue_, restore_;
+    int selected_ = -1;
+    double best_ = std::numeric_limits<double>::infinity();
+    double reference_ = std::numeric_limits<double>::quiet_NaN();
+};
 
 /// Resolve a lower current barrier against a retained true-PES climb. A local
 /// maximum receives its adjacent MEP check before restoration; a completed MEP
@@ -1465,8 +1681,9 @@ enum class OieRelaxationRestartSource {
                                                   double product_energy);
 
 /// ~force_quiet_tol~: an evaluated interior image only counts as a
-/// band-maximum counterexample when its stored true gradient norm is at
-/// or below this tolerance; a non-stationary point's energy is an upper
+/// band-maximum counterexample when its maximum atomic force is at or
+/// below this tolerance. The full Euclidean norm of the stored gradient
+/// is not the comparison. A non-stationary point's energy is an upper
 /// bound on the MEP nearby and refutes nothing.
 [[nodiscard]] bool hasTruePesSaddleEnergyCertificate(
     const NEBPath& path, int saddle_index, double force_quiet_tol,
@@ -1490,7 +1707,7 @@ enum class OieRelaxationRestartSource {
 /// <= 0.775 eV/A) from every off-minimum-energy-path one (>= 1.7).
 /// Perpendicular-force leak of a force parallel to the true path tangent when
 /// it is projected with the chord tangent at @p image_idx, expressed through
-/// its measured along-chord component: |F_along| tan(phi/2) with phi the
+/// its measured along-chord component: abs(F_along) tan(phi/2), with phi the
 /// turning angle between the two chords meeting there. Derived, not tuned
 /// (scripts/derive_chord_tangent_bound.py).
 [[nodiscard]] double chordTangentPerpendicularLeak(const NEBPath& path,
@@ -1526,7 +1743,7 @@ struct BandDiscretizationCertificate {
                                             double band_force_scale);
 
 /// Spring rest lengths that equidistribute the chord-tangent leak. At image
-/// j the leak is |F_along| tan(phi_j/2) at the current spacing h_j, i.e.
+/// j the leak is abs(F_along) tan(phi_j/2) at the current spacing h_j, i.e.
 /// (1/2) m_j h_j with the monitor m_j = 2 leak_j / h_j (force times path
 /// curvature); a segment's monitor is the larger of its two images' and the
 /// rest lengths are proportional to 1/M_i with the total path length kept,
@@ -1673,6 +1890,12 @@ refreshOieClimbingImageMarkerAndResetHistory(bool ci_active, NEBPath& path,
     NEBPath& path, const std::vector<Eigen::VectorXd>& positions,
     bool preserve_climbing_marker);
 
+/// Restore a band and the true-PES measurement at its retained climb.
+/// Invalid snapshots leave the path unchanged.
+[[nodiscard]] bool restoreOieMeasuredClimb(
+    NEBPath& path, const std::vector<Eigen::VectorXd>& positions,
+    int climbing_index, double energy, const Eigen::VectorXd& gradient);
+
 [[nodiscard]] double effectivePosteriorVarianceThreshold(
     const GPNEBConfig& config, std::optional<double> signal_variance);
 
@@ -1726,6 +1949,8 @@ struct OieBandPosteriorReadiness {
     double likelihood_noise_variance,
     const std::vector<char>& image_observed_current = {});
 
+/// NaN stays NaN. +Inf stays the maximally uncertain sentinel.
+/// Negative finite values clamp to 0.
 [[nodiscard]] double sanitizePosteriorVariance(double variance);
 
 /// True when the energy posterior variance sits at or below the fitted
@@ -1843,6 +2068,14 @@ enum class OracleSessionBootstrapScope {
 /// rather than one probe; a single-row observation keeps the default.
 [[nodiscard]] ObservationVariance jointObservationVariance(
     const gpr::Observation& variance, Eigen::Index row = 0);
+
+/// Evaluate the union of global prediction and force-certificate queries in
+/// one batch. Each marginal variance uses the same fitted training covariance.
+[[nodiscard]] std::vector<ObservationVariance> evaluateOieGlobalVariances(
+    const std::vector<char>& prediction_required,
+    const std::vector<char>& force_certification_required,
+    const std::function<void(const std::vector<char>&,
+                             std::vector<ObservationVariance>&)>& evaluate);
 
 /// Preserve reported energy uncertainty while recovering the latent gradient
 /// covariance used to certify force-driven band motion.
@@ -1997,7 +2230,8 @@ bool applyOieMeasuredClimbingImageStep(
     double conv_tol, double max_radius, double& radius,
     bool surrogate_measured_non_descent, int outer, bool verbose,
     const std::array<double, 9>& cell,
-    const gpr::geometry::ElementPairContactFloor& contact_floor);
+    const gpr::geometry::ElementPairContactFloor& contact_floor,
+    bool* marginal_progress = nullptr);
 
 bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
                                const Eigen::VectorXd& previous_position,
@@ -2013,6 +2247,27 @@ bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
 [[nodiscard]] double oieGpInnerTolerance(const GPNEBConfig& config,
                                          double smallest_oracle_force,
                                          bool ci_active);
+
+[[nodiscard]] double oieGpForceErrorTolerance(const GPNEBConfig& config,
+                                              double inner_tolerance,
+                                              double oracle_force,
+                                              double predicted_force,
+                                              double force_error);
+
+// A measured force discrepancy sets a local stopping margin throughout
+// one surrogate relaxation, including trial geometries without oracle rows.
+// A different climbing image cannot inherit another image's discrepancy.
+class OieMeasuredForceMargin {
+public:
+    void observe(int image_index, double oracle_force, double force_error);
+    double tolerance(const GPNEBConfig& config, int image_index,
+                     double inner_tolerance, double predicted_force) const;
+
+private:
+    int image_index_ = -1;
+    double oracle_force_ = 0.0;
+    double force_error_ = 0.0;
+};
 
 [[nodiscard]] double oieGpRelaxationForce(const GPNEBConfig& config,
                                           bool ci_active, double chain_force,
@@ -2072,6 +2327,20 @@ struct OieRelaxableForceMeasure {
     const gpr::SexpatCF& global_kernel,
     const gpr::Observation& trust_observations, const gpr::TrustRadius& trust,
     std::optional<double> measured_radius);
+
+// Each outer may move an atom by at most one configured band step. One
+// probe inside the force tolerance does not open the geometric trust
+// radius: that single pass is what let a later outer take a full
+// trust-radius walk.
+[[nodiscard]] inline bool surrogateOuterStepExceeded(double max_atom_motion,
+                                                     double max_step)
+{
+    if (!(max_step > 0.0) || !std::isfinite(max_step) ||
+        !std::isfinite(max_atom_motion)) {
+        return false;
+    }
+    return max_atom_motion >= max_step;
+}
 
 [[nodiscard]] bool precisionPoolVariance(double global_variance,
                                          double local_variance,
@@ -2379,7 +2648,8 @@ public:
         const std::vector<double>& per_image_var,
         double acquisition_noise_floor = 0.0, int local_recovery_image = -1,
         bool allow_replaceable_acquisition = false,
-        bool climbing_image_converged_only = false);
+        bool climbing_image_converged_only = false,
+        std::vector<char> image_acquisition_unavailable = {});
 
     [[nodiscard]] OieOracleTargetDecision selectPriorityTarget(
         const ProposalAcquisitionTarget& rejected_proposal_acquisition,
@@ -2437,6 +2707,7 @@ public:
 
 private:
     [[nodiscard]] bool isInterior(int idx) const;
+    [[nodiscard]] bool isCurrentAcquisitionAvailable(int idx) const;
     [[nodiscard]] bool isEvaluated(int idx) const;
     [[nodiscard]] bool isObservedCurrent(int idx) const;
     [[nodiscard]] bool isPosteriorCertified(int idx) const;
@@ -2459,6 +2730,9 @@ private:
     int local_recovery_image_ = -1;
     bool allow_replaceable_acquisition_ = false;
     bool climbing_image_converged_only_ = false;
+    // Refusal excludes a purchase without supplying an observation or
+    // constraining a distinct off-path proposal for the same image.
+    std::vector<char> image_acquisition_unavailable_;
     [[nodiscard]] bool clearsNoiseFloor(int idx) const;
 };
 
@@ -2467,6 +2741,38 @@ private:
 [[nodiscard]] bool shouldPreferForceResidualRemeasure(
     const OieOracleTargetDecision& decision, double max_band_force,
     double force_tolerance) noexcept;
+
+/// One unmeasured off-band rejected proposal is kept so that trial is
+/// oracled. The guard remembers it. A different unmeasured proposal does
+/// not keep the same protection while the band force is still above the
+/// tolerance: that stream adds a covariance row every outer and leaves
+/// the force where it was.
+struct OffBandResidualGuard {
+    bool armed = false;
+    Eigen::VectorXd positions;
+};
+
+[[nodiscard]] bool protectUnmeasuredOffBandProposal(
+    OffBandResidualGuard& guard, bool selected_by_rejected,
+    bool proposal_has_positions, bool coincides_with_band,
+    bool proposal_in_training, const Eigen::VectorXd& proposal,
+    double residual_force, double force_tolerance);
+
+/// The guard trades an unprotected proposal for a remeasure of the image
+/// that still carries the band force. When the remeasure has no image, a
+/// proposal the ledger lacks is the only measurement on offer and keeps it:
+/// dropping it leaves the outer with nothing to measure, and the next outer
+/// repeats the same state.
+[[nodiscard]] bool keepProposalWithoutRemeasure(bool proposal_has_positions,
+                                                bool proposal_in_training,
+                                                int remeasure_image) noexcept;
+
+/// A pending acquisition whose geometry is already in the training set
+/// must not keep the inner relaxation skipped while the band force is
+/// still above the tolerance. Releasing it lets the band move.
+[[nodiscard]] bool releaseTrainedPendingAcquisition(
+    ProposalAcquisitionTarget& acquisition, const gpr::Observation& training,
+    bool residual_force_open);
 
 [[nodiscard]] int selectOieOracleTarget(
     int n_images, bool frozen_sweep, bool ci_active, int ci_idx,
@@ -2522,6 +2828,26 @@ struct OieClimbingImageActivationState {
 [[nodiscard]] bool oieClimbingImageActivationCertificate(
     bool band_force_gate_ready, bool saddle_exists) noexcept;
 
+/// The change of energy a measured image's climbing step predicts (NaN when
+/// there is no prediction); see oieClimbingStepEnergyChange.
+using OieClimbingEnergyChange = std::function<double(const NEBPath&, int)>;
+
+/// g.d + d^T H d / 2 on the surrogate Hessian H at a measured image for the
+/// climbing step d of applyOieMeasuredClimbingImageStep at the radius: the
+/// trust-region step of the model with its lowest curvature reversed, in
+/// the complement of the rigid motions. NaN without a negative curvature.
+[[nodiscard]] double oieClimbingStepEnergyChange(const NEBPath& path,
+                                                 int image_idx,
+                                                 ActiveLearningSession& session,
+                                                 bool project_rotations,
+                                                 double radius);
+
+/// The measured candidate's predicted saddle energy E + change does not
+/// exceed the measured incumbent's.
+[[nodiscard]] bool measuredClimbRefutesHandover(
+    const NEBPath& path, int candidate_idx, int incumbent_idx,
+    const OieClimbingEnergyChange& climb_change);
+
 [[nodiscard]] OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
     const gpr::Observation& obs, NEBPath& path, bool ci_active,
     int posterior_candidate_idx, int certified_ci_idx,
@@ -2529,7 +2855,8 @@ struct OieClimbingImageActivationState {
     double confidence_width, double variance_ceiling,
     std::vector<char>& image_observed_current,
     std::vector<char>& image_evaluated,
-    bool require_true_handover_certificate = false, int protected_ci_idx = -1);
+    bool require_true_handover_certificate = false, int protected_ci_idx = -1,
+    const OieClimbingEnergyChange& climb_change = {});
 
 [[nodiscard]] OieClimbingImageActivationState updateOieClimbingImageActivation(
     const GPNEBConfig& config, NEBPath& path, bool ci_active,
@@ -2542,7 +2869,7 @@ void refreshOieClimbingImageAfterRefit(
     const GPNEBConfig& config, NEBPath& path, bool ci_active,
     int posterior_candidate_idx, int previous_ci_idx, int protected_ci_idx,
     const std::vector<double>& posterior_energy_variance,
-    double variance_ceiling);
+    double variance_ceiling, const OieClimbingEnergyChange& climb_change = {});
 
 [[nodiscard]] bool shouldStartTerminalSweep(
     double relaxed_gp_force, double max_chain_var, double uncertainty_threshold,
@@ -2582,7 +2909,7 @@ struct GlobalLBFGSOptions {
 
 /// One-shot stderr warning when max_move exceeds the 0.2 A L-BFGS
 /// quadratic-model trust region (eOn default). Shared by
-/// InternalLbfgsEngine and DestLbfgsEngine.
+/// InternalLbfgsEngine and RgLbfgsEngine.
 void emitMaxMoveTrustRegionWarning(double max_move, bool& warned);
 
 [[nodiscard]] double maxBandMotion(const Eigen::VectorXd& step,
@@ -2607,6 +2934,9 @@ struct NEBBandObjectiveGeodesicOptions {
     // Atomic numbers (frame order) for the per-element-pair contact floor;
     // empty keeps the scalar endpoint bound alone.
     std::vector<int> atomic_numbers;
+    // Fixed atoms the moving atoms must also stay off (GPNEBConfig).
+    Eigen::VectorXd frozen_positions;
+    std::vector<int> frozen_atomic_numbers;
     std::shared_ptr<const gpr::geometry::InternalCoordinateSet>
         internal_coordinates;
     // Minimum-interatomic-distance step limit (Goswami 2026 Eq. 5.3, r_limit
@@ -2642,6 +2972,15 @@ public:
     [[nodiscard]] virtual Eigen::VectorXd positions() const = 0;
     [[nodiscard]] virtual Eigen::VectorXd force() const = 0;
     virtual void setPositions(const Eigen::VectorXd& positions) = 0;
+    /// Whether a proposal preserves the objective's physical domain.
+    /// Trust interpolation and projection must check the resulting point:
+    /// a minimum pair distance does not define a convex set. An infeasible
+    /// seed may recover without increasing its domain violation.
+    [[nodiscard]] virtual bool stepAdmissible(const Eigen::VectorXd& from,
+                                              const Eigen::VectorXd& to) const
+    {
+        return from.size() == to.size() && from.allFinite() && to.allFinite();
+    }
     virtual bool refresh(bool finite_difference_step) = 0;
     [[nodiscard]] virtual Eigen::Index imageDof() const = 0;
     [[nodiscard]] virtual Eigen::VectorXd difference(
@@ -2685,6 +3024,8 @@ public:
     [[nodiscard]] Eigen::VectorXd positions() const override;
     [[nodiscard]] Eigen::VectorXd force() const override;
     void setPositions(const Eigen::VectorXd& positions) override;
+    [[nodiscard]] bool stepAdmissible(const Eigen::VectorXd& from,
+                                      const Eigen::VectorXd& to) const override;
     bool refresh(bool finite_difference_step) override;
     [[nodiscard]] Eigen::Index imageDof() const override;
     [[nodiscard]] Eigen::VectorXd stepPositions(
@@ -2716,6 +3057,7 @@ private:
     bool clean_ = false;
 
     [[nodiscard]] bool imageIsActive(int image_idx) const;
+    [[nodiscard]] bool hasFrozenContacts() const noexcept;
 };
 
 ProposalAcquisitionTarget holdOieUnsupportedImages(
@@ -3114,6 +3456,8 @@ struct GPNEBResult {
  * @param final_state Final state positions (flat)
  * @param n_images Number of intermediate images
  * @param config NEB configuration
+ * @param session Optional active-learning session used to share observations
+ *                and restore session state
  * @return GPNEBResult
  */
 GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,

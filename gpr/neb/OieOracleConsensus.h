@@ -9,9 +9,13 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 #include <vector>
+
+#include "gpr/potentials/OracleBatch.h"
 
 #ifdef GPR_HAVE_MPI
 #include <mpi.h>
@@ -103,61 +107,79 @@ inline OwnedImageState allreduceOwnedImageState(
             valid_global[static_cast<std::size_t>(i)] != 0 ? 1 : 0;
     }
 
-    consensus.energy.assign(static_cast<std::size_t>(n), 0.0);
-    if (n > 0) {
-        MPI_Allreduce(local_state.energy.data(), consensus.energy.data(), n,
-                      MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-    }
-
-    const Eigen::Index n_grad = local_state.gradient.size();
-    consensus.gradient.resize(local_state.gradient.rows(),
-                              local_state.gradient.cols());
-    if (n_grad > 0) {
-        MPI_Allreduce(local_state.gradient.data(), consensus.gradient.data(),
-                      static_cast<int>(n_grad), MPI_DOUBLE, MPI_SUM,
-                      MPI_COMM_WORLD);
-    }
+    pot::allreduceOwnedOracleValues(consensus.energy, consensus.gradient,
+                                    pot::OracleBatchLayout::world());
 #endif
 
     return consensus;
 }
 
-/// Measure each position column on one rank and share all valid results.
-/// Invalid results and provider exceptions participate in the same collective.
-template <typename Oracle>
+/// Measure each position column on its owner rank and share all valid
+/// results. The owner map is pot::OracleBatchLayout's; a rank's columns go
+/// through @p batch_oracle in one call when one is given, column by column
+/// through @p oracle otherwise. Invalid results and provider exceptions
+/// participate in the same collective: a column whose value is not finite
+/// is invalid, and an exception leaves every column of its call invalid.
+template <typename Oracle, typename BatchOracle>
 OwnedImageState evaluateOwnedOraclePositions(const Eigen::MatrixXd& positions,
-                                             const Oracle& oracle)
+                                             const Oracle& oracle,
+                                             const BatchOracle* batch_oracle,
+                                             Eigen::Index batch_chunk)
 {
-    int rank = 0;
-    int ranks = 1;
-#ifdef GPR_HAVE_MPI
-    int mpi_up = 0;
-    MPI_Initialized(&mpi_up);
-    if (mpi_up) {
-        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-        MPI_Comm_size(MPI_COMM_WORLD, &ranks);
-    }
-#endif
     const Eigen::Index count = positions.cols();
     const Eigen::Index dimension = positions.rows();
     OwnedImageState local;
     local.valid.assign(count, 0);
     local.energy.assign(count, 0.0);
     local.gradient = Eigen::MatrixXd::Zero(count, dimension);
-    for (Eigen::Index i = rank; i < count; i += ranks) {
-        try {
-            const auto [energy, gradient] = oracle(positions.col(i));
-            if (std::isfinite(energy) && gradient.size() == dimension &&
-                gradient.allFinite()) {
-                local.valid[i] = 1;
-                local.energy[i] = energy;
-                local.gradient.row(i) = gradient.transpose();
+    const auto keep = [&](Eigen::Index i, double energy,
+                          const Eigen::VectorXd& gradient) {
+        if (std::isfinite(energy) && gradient.size() == dimension &&
+            gradient.allFinite()) {
+            local.valid[static_cast<std::size_t>(i)] = 1;
+            local.energy[static_cast<std::size_t>(i)] = energy;
+            local.gradient.row(i) = gradient.transpose();
+        }
+    };
+    const pot::OracleBatchLayout layout =
+        pot::OracleBatchLayout::world(batch_chunk);
+    const bool batched = batch_oracle != nullptr && *batch_oracle;
+    for (const auto& group: pot::ownedOracleGroups(count, layout)) {
+        if (batched) {
+            try {
+                std::vector<Eigen::VectorXd> owned;
+                owned.reserve(group.size());
+                for (const Eigen::Index i: group)
+                    owned.push_back(positions.col(i));
+                const auto rows = (*batch_oracle)(owned);
+                if (rows.size() == group.size()) {
+                    for (std::size_t k = 0; k < group.size(); ++k)
+                        keep(group[k], rows[k].first, rows[k].second);
+                }
+            } catch (...) {
             }
-        } catch (const std::exception&) {
-            local.valid[i] = 0;
+            continue;
+        }
+        for (const Eigen::Index i: group) {
+            try {
+                const auto [energy, gradient] = oracle(positions.col(i));
+                keep(i, energy, gradient);
+            } catch (...) {
+            }
         }
     }
     return allreduceOwnedImageState(local);
+}
+
+template <typename Oracle>
+OwnedImageState evaluateOwnedOraclePositions(const Eigen::MatrixXd& positions,
+                                             const Oracle& oracle)
+{
+    using BatchOracle =
+        std::function<std::vector<std::pair<double, Eigen::VectorXd>>(
+            const std::vector<Eigen::VectorXd>&)>;
+    return evaluateOwnedOraclePositions<Oracle, BatchOracle>(positions, oracle,
+                                                             nullptr, 0);
 }
 
 inline Eigen::VectorXd broadcastRootVector(const Eigen::VectorXd& local_vector,

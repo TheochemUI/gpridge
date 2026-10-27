@@ -1,1 +1,0 @@
-Classic-profile hyperparameter refits are capped at the training-revision cadence and skipped when the objective is stationary at the current theta; a one-entry objective memo removes the duplicated evaluation between the stationarity test and SCG's first step.

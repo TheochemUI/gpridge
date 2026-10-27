@@ -6,6 +6,7 @@ if not __debug__:
     )
 
 import json
+from itertools import product
 
 import sympy as sp
 
@@ -55,6 +56,30 @@ for sign_value in (-1, 1):
 for sign_error in (-1, 1):
     assert ((sign_error + 1) * error).is_nonnegative
 
+# A positive Rayleigh interval leaves the rest of the measured block
+# uncertain. Off-diagonal truncation can require a smaller stencil even
+# when the softest nominal eigenvector has no directional error.
+h = sp.symbols("h", positive=True)
+weak_potential = x**2 / 20000 + y**2 / 200 + 160 * x * y**3
+weak_gradient = sp.Matrix([sp.diff(weak_potential, axis) for axis in (x, y)])
+coarse_actions = sp.Matrix.hstack(
+    (weak_gradient.subs({x: h, y: 0}) - weak_gradient.subs({x: -h, y: 0})) / (2 * h),
+    (weak_gradient.subs({x: 0, y: h}) - weak_gradient.subs({x: 0, y: -h})) / (2 * h),
+)
+fine_actions = coarse_actions.subs(h, h / 2)
+weak_nominal = sp.simplify((4 * fine_actions - coarse_actions) / 3)
+assert weak_nominal == sp.diag(sp.Rational(1, 10000), sp.Rational(1, 100))
+truncation = sp.simplify((coarse_actions - fine_actions) / 3)
+weak_errors = (truncation.applyfunc(abs) + truncation.T.applyfunc(abs)) / 2
+weak_comparison = weak_nominal - weak_errors
+assert weak_errors[0, 0] == 0
+assert weak_comparison[0, 0] > 0
+coarse_determinant = weak_comparison.det().subs(h, sp.Rational(1, 100))
+fine_determinant = weak_comparison.det().subs(h, sp.Rational(1, 200))
+assert coarse_determinant == -sp.Rational(3, 1000000)
+assert fine_determinant == sp.Rational(3, 4000000)
+assert weak_errors.subs(h, h / 2) == weak_errors / 4
+
 # Retaining measured signs gives a second independent lower bound. For a
 # symmetric perturbation D with |D_ij| <= E_ij, Cauchy-Schwarz bounds
 # |v^T D v| by ||E||_F ||v||^2. A positive-semidefinite tail remainder
@@ -74,6 +99,37 @@ assert min(comparison.eigenvals()) == -sp.Rational(4, 5)
 envelope = sp.ones(3) / 100
 error_norm = sp.sqrt(sum(value**2 for value in envelope))
 assert min(signed.eigenvals()) - error_norm == sp.Rational(7, 100)
+
+# A rational orthogonal congruence keeps every error and tail coupling.
+# Each transformed entry is affine in the original interval errors, so
+# checking all vertices verifies the envelope throughout this example.
+axis = sp.Matrix([1, 2, 3])
+rotation = sp.eye(3) - 2 * axis * axis.T / axis.dot(axis)
+assert rotation.T * rotation == sp.eye(3)
+absolute_rotation = rotation.applyfunc(abs)
+error_matrix = sp.Matrix([[2, 3, 5], [3, 20, 4], [5, 4, 1]]) / 1000
+rotated_error = absolute_rotation.T * error_matrix * absolute_rotation
+upper = [(i, j) for i in range(3) for j in range(i, 3)]
+rotation_vertices = 0
+for signs in product((-1, 1), repeat=6):
+    perturbation = sp.zeros(3)
+    for (i, j), sign in zip(upper, signs):
+        perturbation[i, j] = perturbation[j, i] = sign * error_matrix[i, j]
+    transformed_error = rotation.T * perturbation * rotation
+    assert all(
+        abs(transformed_error[i, j]) <= rotated_error[i, j]
+        for i in range(3)
+        for j in range(3)
+    )
+    rotation_vertices += 1
+tail_envelope = sp.Matrix([[1, 2, 4]]) / 200
+for signs in product((-1, 1), repeat=3):
+    tail_action = sp.Matrix([[signs[i] * tail_envelope[i] for i in range(3)]])
+    assert all(
+        abs((tail_action * rotation)[i]) <= (tail_envelope * absolute_rotation)[i]
+        for i in range(3)
+    )
+    rotation_vertices += 1
 
 # Normalized Cartesian displacements recover actions of a mass-weighted
 # mode by multiplying by the Cartesian mode norm and inverse square root mass.
@@ -96,10 +152,13 @@ print(
             "congruence_errors": ["zero", "zero"],
             "comparison_quadratic_error": "zero",
             "entrywise_comparison_cases": edge_checks,
+            "off_diagonal_coarse_determinant": str(coarse_determinant),
+            "off_diagonal_half_step_determinant": str(fine_determinant),
             "signed_positive_triangle_minimum": "1/10",
             "magnitude_comparison_minimum": "-4/5",
             "signed_bound_with_entrywise_error_1_over_100": "7/100",
             "outer_product_norm_identity_error": "zero",
+            "rotated_error_and_tail_vertices": rotation_vertices,
             "mass_weighted_action_error": "zero",
             "assumptions": [
                 "The measured basis spans the entire physical tangent space.",

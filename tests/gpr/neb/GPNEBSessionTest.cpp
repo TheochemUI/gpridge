@@ -27,6 +27,11 @@
 #include "../../../gpr/neb/OCINEBController.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
 #include "../../../managers/io/ReadConLoader.h"
+#ifdef USE_READCON_DB
+#include "../../../managers/io/ReadconDbAbi.h"
+#endif
+#include "../../../gpr/AbiReport.h"
+#include "../../../gpr/potentials/RgpotAbi.h"
 #include "BandObjectiveHelpers.h"
 
 #ifdef USE_READCON
@@ -219,6 +224,258 @@ void applyProductionNebGPDefaults(gpr::InputParameters& params, bool use_prune)
 #endif
 
 // Split from GPNEBTest.cpp for reviewability; behavior unchanged.
+TEST(GPNEBTest, FrozenEnvironmentUsesEveryImageAndInvalidatesLocalFactors)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](auto& params, auto& atoms) {
+        params = makeTwoAtomGPParams();
+        params.actdist_fro.value = 2;
+        params.nn_frozen.value = 1;
+        params.nn_auto.value = 0;
+        atoms.positions.resize(1, 9);
+        atoms.positions << 0, 0, 0, 1, 0, 0, 10, 0, 0;
+        atoms.is_frozen.resize(1, 3);
+        atoms.is_frozen << MOVING_ATOM, FROZEN_ATOM, FROZEN_ATOM;
+        atoms.type.resize(1, 3);
+        atoms.type.setZero();
+        gpr::io::initializeAtomsConfiguration(atoms.positions, params,
+                                              {{"Pt", 0}}, atoms);
+    };
+    session.initialise();
+    session.initializePerImage(2);
+    session.training_obs = makeRows(2, 3);
+    const auto retained = session.training_obs;
+    const auto revision = session.globalModelSurrogateRevision();
+    const auto theta = session.gp.packInlaHyperparameters();
+    for (auto& model: session.image_models) {
+        model.recordMaterialized(theta, 0.0);
+        ASSERT_TRUE(model.materializedFor(theta, 0.0));
+    }
+    gpr::Coord band(2, 3);
+    band << 0, 0, 0, 9.9, 0, 0;
+    EXPECT_TRUE(session.updateFrozenEnvironment(band));
+    ASSERT_EQ(session.atoms_config.atoms_froz_active.type.size(), 1);
+    EXPECT_DOUBLE_EQ(session.atoms_config.atoms_froz_active.positions(0, 0),
+                     10);
+    EXPECT_TRUE(session.hyperparametersNeedRefit());
+    EXPECT_GT(session.globalModelSurrogateRevision(), revision);
+    for (auto& model: session.image_models) {
+        EXPECT_FALSE(model.materializedFor(theta, 0.0));
+        EXPECT_DOUBLE_EQ(
+            model.gp()->getAtomsConfig().atoms_froz_active.positions(0, 0), 10);
+    }
+    band.row(0).swap(band.row(1));
+    EXPECT_FALSE(session.updateFrozenEnvironment(band));
+    EXPECT_EQ(session.training_obs.R, retained.R);
+    EXPECT_EQ(session.training_obs.E, retained.E);
+    EXPECT_EQ(session.training_obs.G, retained.G);
+}
+
+TEST(GPNEBTest, FrozenEnvironmentPersistsInactiveCloneCleanupWithoutRefit)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](auto& params, auto& atoms) {
+        params = makeTwoAtomGPParams();
+        params.actdist_fro.value = 2;
+        params.nn_frozen.value = 1;
+        params.nn_auto.value = 0;
+        atoms.positions.resize(1, 9);
+        atoms.positions << 0, 0, 0, 1, 0, 0, 10, 0, 0;
+        atoms.is_frozen.resize(1, 3);
+        atoms.is_frozen << MOVING_ATOM, FROZEN_ATOM, FROZEN_ATOM;
+        atoms.type.resize(1, 3);
+        atoms.type.setZero();
+        gpr::io::initializeAtomsConfiguration(atoms.positions, params,
+                                              {{"Pt", 0}}, atoms);
+        ASSERT_EQ(atoms.atoms_froz_active.type.size(), 1);
+        ASSERT_EQ(atoms.atoms_froz_inactive.type.size(), 1);
+        gpr::coord::set(atoms.atoms_froz_inactive.positions, 0, 0,
+                        {0.0, 0.0, 0.0});
+    };
+    session.initialise();
+    ASSERT_EQ(session.atoms_config.atoms_froz_active.type.size(), 1);
+    ASSERT_EQ(session.atoms_config.atoms_froz_inactive.type.size(), 1);
+    const auto revision = session.globalModelSurrogateRevision();
+
+    gpr::Coord band(1, 3);
+    band << 0, 0, 0;
+    EXPECT_FALSE(session.updateFrozenEnvironment(band));
+
+    EXPECT_EQ(session.atoms_config.atoms_froz_inactive.type.size(), 0);
+    EXPECT_EQ(session.atoms_config.atoms_froz_active.type.size(), 1);
+    EXPECT_DOUBLE_EQ(session.atoms_config.atoms_froz_active.positions(0, 0), 1);
+    EXPECT_EQ(session.globalModelSurrogateRevision(), revision);
+}
+
+TEST(GPNEBTest, FrozenEnvironmentRefreshRetainsExplicitOpenAxes)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](auto& params, auto& atoms) {
+        params = makeTwoAtomGPParams();
+        params.nn_frozen.value = 1;
+        params.nn_auto.value = 0;
+        for (const int diagonal: {0, 4, 8})
+            params.cell_dimensions.value[diagonal] = 10.0;
+        params.cell_periodic.value[2] = 0;
+        atoms.positions.resize(1, 9);
+        atoms.positions << 0, 0, 0.1, 0, 0, 9.9, 1, 0, 0.1;
+        atoms.is_frozen.resize(1, 3);
+        atoms.is_frozen << MOVING_ATOM, FROZEN_ATOM, FROZEN_ATOM;
+        atoms.type.resize(1, 3);
+        atoms.type.setZero();
+        gpr::io::initializeAtomsConfiguration(atoms.positions, params,
+                                              {{"Pt", 0}}, atoms);
+    };
+    session.initializePerImage(2);
+    const auto expect_shared_lattice = [&]() {
+        const std::array<double, 9> expected{10, 0, 0, 0, 10, 0, 0, 0, 0};
+        const auto expect_model_lattice = [&](auto& model) {
+            for (std::size_t entry = 0; entry < expected.size(); ++entry) {
+                EXPECT_DOUBLE_EQ(model.getAtomsConfig().cell[entry],
+                                 expected[entry]);
+                EXPECT_DOUBLE_EQ(model.getSexpAtCovarianceFunction()
+                                     .getConfInfo()
+                                     .cell[entry],
+                                 expected[entry]);
+            }
+        };
+        for (std::size_t entry = 0; entry < expected.size(); ++entry)
+            EXPECT_DOUBLE_EQ(session.atoms_config.cell[entry], expected[entry]);
+        expect_model_lattice(session.gp);
+        for (auto& model: session.image_models) {
+            ASSERT_NE(model.gp(), nullptr);
+            expect_model_lattice(*model.gp());
+        }
+    };
+    ASSERT_EQ(session.atoms_config.atoms_froz_active.type.size(), 1);
+    EXPECT_DOUBLE_EQ(session.atoms_config.atoms_froz_active.positions(0, 0),
+                     1.0);
+    expect_shared_lattice();
+
+    gpr::Coord band(2, 3);
+    band << 0, 0, 0.1, 0, 0, 9.8;
+    ASSERT_TRUE(session.updateFrozenEnvironment(band));
+    EXPECT_DOUBLE_EQ(session.atoms_config.atoms_froz_active.positions(0, 2),
+                     9.9);
+    expect_shared_lattice();
+
+    band(1, 2) = 0.2;
+    ASSERT_TRUE(session.updateFrozenEnvironment(band));
+    EXPECT_DOUBLE_EQ(session.atoms_config.atoms_froz_active.positions(0, 0),
+                     1.0);
+    expect_shared_lattice();
+    EXPECT_FALSE(session.updateFrozenEnvironment(band));
+}
+
+TEST(GPNEBTest, FrozenEnvironmentGlobalLeaseRebuildsTheFittedPosterior)
+{
+    for (const bool hssvd: {false, true}) {
+        SCOPED_TRACE(hssvd);
+        gpr::neb::ActiveLearningSession session;
+        session.gp_setup = [](auto& params, auto& atoms) {
+            params = makeTwoAtomGPParams();
+            params.actdist_fro.value = 2;
+            params.nn_frozen.value = 1;
+            params.nn_auto.value = 0;
+            atoms.positions.resize(1, 9);
+            atoms.positions << 0, 0, 0, 1, 0, 0, 4, 0, 0;
+            atoms.is_frozen.resize(1, 3);
+            atoms.is_frozen << MOVING_ATOM, FROZEN_ATOM, FROZEN_ATOM;
+            atoms.type.resize(1, 3);
+            atoms.type.setZero();
+            gpr::io::initializeAtomsConfiguration(atoms.positions, params,
+                                                  {{"Pt", 0}}, atoms);
+        };
+        session.initialise();
+        session.gp.setHssvdBackend(hssvd);
+        session.gp.setDisableOutputNormalization(true);
+        for (int row = 0; row < 4; ++row) {
+            Eigen::VectorXd position(3);
+            position << -0.4 + 0.3 * row, 0.2, 0.1;
+            Eigen::VectorXd gradient = position;
+            gradient(0) -= 1.0;
+            session.appendObservation(position, 0.5 * gradient.squaredNorm(),
+                                      gradient);
+        }
+        session.refitGP(true);
+        ASSERT_TRUE(session.gp.hasBeenOptimized());
+        ASSERT_TRUE(session.gp.activateMaterializedPosterior());
+        if (hssvd) {
+            ASSERT_TRUE(session.gp.hasReusableHssvdPosterior());
+        } else {
+            ASSERT_TRUE(session.gp.hasTrainingCholeskyFactor(16));
+        }
+        const auto retained = session.training_obs;
+        const auto multiplicity = session.training_multiplicity;
+        const auto training_revision = session.trainingRevision();
+        const auto theta = session.gp.packInlaHyperparameters();
+        const double physical_noise = session.gp.outputScale() *
+                                      session.gp.outputScale() *
+                                      session.gp.likelihoodNoiseVariance();
+        const double constant_variance =
+            session.gp.getConstantCovarianceFunction().getConstSigma2();
+        session.gp.resetFullDataRebuildCountersForTesting();
+
+        gpr::Coord band(2, 3);
+        band << 0, 0, 0, 3.8, 0, 0;
+        ASSERT_TRUE(session.updateFrozenEnvironment(band));
+        ASSERT_EQ(session.atoms_config.atoms_froz_active.type.size(), 1);
+        EXPECT_DOUBLE_EQ(session.atoms_config.atoms_froz_active.positions(0, 0),
+                         4.0);
+        EXPECT_FALSE(session.gp.activateMaterializedPosterior());
+        EXPECT_FALSE(session.gp.hasTrainingCholeskyFactor(16));
+        EXPECT_FALSE(session.gp.hasReusableHssvdPosterior());
+
+        gpr::Observation prediction;
+        prediction.R.resize(2, 3);
+        prediction.R << 0.15, 0.2, 0.1, 0.35, 0.3, 0.1;
+        gpr::Observation variance;
+        variance.R = prediction.R;
+        {
+            auto lease = session.acquireGlobalModel();
+            ASSERT_TRUE(lease.gp().activateMaterializedPosterior());
+            lease.gp().calculatePotentialDispatched(prediction);
+            lease.gp().calculateVarianceDispatched(variance);
+        }
+        EXPECT_EQ(session.gp.fullDataRebuildsForTesting(), 1U);
+        EXPECT_EQ(session.gp.packInlaHyperparameters(), theta);
+        EXPECT_TRUE(session.hyperparametersNeedRefit());
+        EXPECT_EQ(session.training_obs.R, retained.R);
+        EXPECT_EQ(session.training_obs.E, retained.E);
+        EXPECT_EQ(session.training_obs.G, retained.G);
+        EXPECT_EQ(session.training_multiplicity, multiplicity);
+        EXPECT_EQ(session.trainingRevision(), training_revision);
+        {
+            auto lease = session.acquireGlobalModel();
+            EXPECT_TRUE(lease.gp().activateMaterializedPosterior());
+        }
+        EXPECT_EQ(session.gp.fullDataRebuildsForTesting(), 1U);
+
+        gpr::GaussianProcessRegression reference;
+        reference.initialize(session.input_parameters, session.atoms_config);
+        reference.setHssvdBackend(hssvd);
+        reference.setDisableOutputNormalization(true);
+        reference.setHyperparameters(retained, session.atoms_config, true, true,
+                                     true);
+        reference.restoreLengthScaleFitState(session.gp.lengthScaleFitState());
+        reference.synchronizeOutputTransformFrom(session.gp);
+        reference.setParameters(theta);
+        reference.getConstantCovarianceFunction().setConstSigma2(
+            constant_variance);
+        (void)reference.setLikelihoodNoiseVariance(physical_noise);
+        reference.updateModelWithFullData(retained);
+        ASSERT_TRUE(reference.activateMaterializedPosterior());
+        gpr::Observation expected;
+        expected.R = prediction.R;
+        reference.calculatePotentialDispatched(expected);
+        EXPECT_TRUE(prediction.E.isApprox(expected.E, 1e-10));
+        EXPECT_TRUE(prediction.G.isApprox(expected.G, 1e-10));
+        reference.calculateVarianceDispatched(expected);
+        EXPECT_TRUE(variance.E.isApprox(expected.E, 1e-10));
+        EXPECT_TRUE(variance.G.isApprox(expected.G, 1e-10));
+    }
+}
+
 TEST(GPNEBTest, ActiveLearningSessionRefitCadenceAndSurfaceEpoch)
 {
     gpr::neb::ActiveLearningSession session;
@@ -517,6 +774,81 @@ TEST(GPNEBTest, ConsistentBandRowsRequireResolvedForces)
     EXPECT_TRUE(session.conditionGPOnConsistentRows(
         acquired, ConvergenceNormType::MAX_FORCE_ON_ATOM, 6, 2.0 * sd));
     EXPECT_GT(session.gp.factorEpoch(), epoch);
+}
+
+TEST(GPNEBTest, AcquiredEvidenceAccumulatesToOneNatBeforeARefit)
+{
+    // Rows at 1.2 spreads carry (1.2^2 - 1)/2 = 0.22 nats each: four stay
+    // below one nat (0.88) and the fifth reaches it (1.10).
+    gpr::neb::ActiveLearningSession session;
+    const double row_nats = 0.5 * (1.2 * 1.2 - 1.0);
+    for (int row = 0; row < 4; ++row)
+        EXPECT_FALSE(session.acquiredEvidenceRequestsRefit(row_nats))
+            << "row " << row + 1;
+    EXPECT_NEAR(session.acquiredEvidenceNats(), 4.0 * row_nats, 1e-12);
+    EXPECT_TRUE(session.acquiredEvidenceRequestsRefit(row_nats));
+}
+
+TEST(GPNEBTest, EvidenceTriggerHoldsTheKernelForAnExplainedBroadPosterior)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& configuration) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        configuration = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+    const Eigen::VectorXd base = session.atoms_config.positions.row(0);
+    for (int row = 0; row < 5; ++row) {
+        Eigen::VectorXd position = base;
+        const double displacement = 0.1 * (row - 2);
+        position(5) += displacement;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+        gradient(2) = -displacement;
+        gradient(5) = displacement;
+        session.appendObservation(position, 0.5 * displacement * displacement,
+                                  gradient);
+    }
+    session.refitGP(true);
+    constexpr auto norm = ConvergenceNormType::MAX_FORCE_ON_ATOM;
+    gpr::Observation acquired;
+    acquired.R = base.transpose();
+    acquired.R(0, 5) += 0.15;
+    session.gp.calculatePotentialDispatched(acquired);
+    double sd = 0.0;
+    ASSERT_EQ(
+        session.gp.measuredRowsAgreeWithPosterior(acquired, norm, nullptr, &sd),
+        gpr::GaussianProcessRegression::MeasuredRowVerdict::Consistent);
+    ASSERT_GT(sd, 0.0);
+    acquired.G(0, 2) -= 1.5 * sd;
+    acquired.G(0, 5) += 1.5 * sd;
+    double evidence = 0.0;
+    ASSERT_EQ(session.gp.measuredRowsAgreeWithPosterior(acquired, norm, nullptr,
+                                                        nullptr, &evidence),
+              gpr::GaussianProcessRegression::MeasuredRowVerdict::Consistent);
+    ASSERT_GT(evidence, 0.0);
+    ASSERT_LT(evidence, 1.0);
+    session.appendObservation(acquired.R.row(0).transpose(), acquired.E(0, 0),
+                              acquired.G.row(0).transpose());
+    const auto epoch = session.gp.factorEpoch();
+
+    // The force-resolution test refits: the spread exceeds the tolerance.
+    EXPECT_FALSE(session.evidenceRefitTrigger());
+    EXPECT_FALSE(
+        session.conditionGPOnConsistentRows(acquired, norm, 6, 0.5 * sd));
+    EXPECT_EQ(session.gp.factorEpoch(), epoch);
+
+    // The evidence test holds theta: the row carries under one nat.
+    session.setEvidenceRefitTrigger(true);
+    EXPECT_TRUE(
+        session.conditionGPOnConsistentRows(acquired, norm, 6, 0.5 * sd));
+    EXPECT_GT(session.gp.factorEpoch(), epoch);
+    EXPECT_NEAR(session.acquiredEvidenceNats(), evidence, 1e-12);
+
+    // A fit restarts the sum.
+    session.refitGP(false);
+    EXPECT_EQ(session.acquiredEvidenceNats(), 0.0);
 }
 
 TEST(GPNEBTest, MeasuredRowsCanResolveABroadPredictiveForceDistribution)
@@ -1548,6 +1880,46 @@ TEST(GPNEBTest, ImageModelMaterializationFollowsRevisionAndTheta)
     EXPECT_EQ(model.selectedIndices()[2], 2);
 }
 
+TEST(GPNEBTest, ImageModelMaterializationMatchesInfiniteLogParameters)
+{
+    gpr::neb::ActiveLearningSession::ImageModel model;
+    const double infinity = std::numeric_limits<double>::infinity();
+    Eigen::VectorXd theta(3);
+    theta << -infinity, 0.0, infinity;
+
+    model.recordMaterialized(theta, 0.0);
+    EXPECT_TRUE(model.materializedFor(theta, 0.0));
+    const auto revision = model.surrogateRevision();
+    EXPECT_EQ(model.synchronizeSurrogateRevision(theta, 0.0), revision);
+
+    Eigen::VectorXd changed = theta;
+    changed(0) = infinity;
+    EXPECT_FALSE(model.materializedFor(changed, 0.0));
+    changed = theta;
+    changed(2) = -infinity;
+    EXPECT_FALSE(model.materializedFor(changed, 0.0));
+}
+
+TEST(GPNEBTest, ImageModelMaterializationRejectsTinyThetaChangesAndNaNs)
+{
+    gpr::neb::ActiveLearningSession::ImageModel model;
+    Eigen::VectorXd theta(2);
+    theta << 1.0, 2.0;
+    model.recordMaterialized(theta, 0.0);
+    ASSERT_TRUE(model.materializedFor(theta, 0.0));
+    const auto revision = model.surrogateRevision();
+
+    Eigen::VectorXd changed = theta;
+    changed(1) = std::nextafter(theta(1), 3.0);
+    EXPECT_FALSE(model.materializedFor(changed, 0.0));
+    EXPECT_GT(model.synchronizeSurrogateRevision(changed, 0.0), revision);
+
+    changed(0) = std::numeric_limits<double>::quiet_NaN();
+    model.recordMaterialized(changed, 0.0);
+    EXPECT_FALSE(model.materializedFor(changed, 0.0));
+    EXPECT_FALSE(model.materializedFor(theta, 0.0));
+}
+
 TEST(GPNEBTest, ImageModelChartRevisionInvalidatesMaterialization)
 {
     gpr::neb::ActiveLearningSession::ImageModel model;
@@ -1646,6 +2018,26 @@ TEST(GPNEBTest, AttachImageManifoldChartReusesMatchingAnchor)
                                                            internals, base));
     EXPECT_EQ(session.image_models[1].internalCoordinateChart(), first);
 
+    const auto copied_internals =
+        std::make_shared<gpr::geometry::InternalCoordinateSet>(*internals);
+    ASSERT_NE(copied_internals.get(), internals.get());
+    ASSERT_TRUE(gpr::neb::detail::attachImageManifoldChart(
+        session, 1, copied_internals, base));
+    EXPECT_EQ(session.image_models[1].internalCoordinateChart(), first);
+
+    auto periodic_internals =
+        std::make_shared<gpr::geometry::InternalCoordinateSet>(
+            2, std::vector<char>{}, internals->primitives(),
+            std::array<double, 9>{8., 0., 0., 0., 8., 0., 0., 0., 8.});
+    ASSERT_TRUE(gpr::neb::detail::attachImageManifoldChart(
+        session, 1, periodic_internals, base));
+    EXPECT_NE(session.image_models[1].internalCoordinateChart(), first);
+    EXPECT_EQ(session.image_models[1]
+                  .internalCoordinateChart()
+                  ->internalCoordinates()
+                  .cell(),
+              periodic_internals->cell());
+
     Eigen::VectorXd moved = base;
     moved(5) += 0.2;
     ASSERT_TRUE(gpr::neb::detail::attachImageManifoldChart(session, 1,
@@ -1658,6 +2050,91 @@ TEST(GPNEBTest, AttachImageManifoldChartReusesMatchingAnchor)
     EXPECT_FALSE(
         gpr::neb::detail::attachImageManifoldChart(session, 1, nullptr, base));
     EXPECT_EQ(session.image_models[1].internalCoordinateChart(), nullptr);
+}
+
+// Four moving atoms with a dihedral 0-1-2-3, trained around a geometry where
+// it is defined. A probe that puts atoms 0, 1 and 2 on a line leaves the
+// dihedral undefined: the image drops its chart and predicts on the
+// Cartesian pair kernel instead of aborting the search.
+TEST(GPNEBTest, SessionImageDropsAChartUndefinedAtTheProbe)
+{
+    auto four_atoms = [] {
+        gpr::AtomsConfiguration cfg;
+        const gpr::Index_t n_atoms = 4;
+        cfg.positions.resize(1, 3 * n_atoms);
+        cfg.positions << 0.0, 0.0, 0.0, 1.5, 0.0, 0.0, 1.5, 1.5, 0.0, 1.5, 1.5,
+            1.5;
+        cfg.is_frozen.resize(1, n_atoms);
+        cfg.is_frozen.setConstant(MOVING_ATOM);
+        cfg.id.resize(1, n_atoms);
+        cfg.id << 0, 1, 2, 3;
+        cfg.atomicNrs.resize(1, n_atoms);
+        cfg.atomicNrs.setConstant(1);
+        cfg.type.resize(1, n_atoms);
+        cfg.type.setZero();
+        cfg.atoms_mov.resize(n_atoms);
+        cfg.atoms_mov.type.resize(1, n_atoms);
+        cfg.atoms_mov.type.setZero();
+        for (gpr::Index_t i = 0; i < n_atoms; ++i)
+            gpr::coord::set(cfg.atoms_mov.positions, 0, i,
+                            gpr::coord::at(cfg.positions, i));
+        cfg.pairtype.resize(1, 1);
+        cfg.pairtype(0, 0) = 0;
+        cfg.n_pt = 1;
+        return cfg;
+    };
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [&](gpr::InputParameters& params,
+                           gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = four_atoms();
+    };
+    session.initializePerImage(3);
+
+    const Eigen::VectorXd base = four_atoms().positions.row(0);
+    for (int row = 0; row < 3; ++row) {
+        Eigen::VectorXd positions = base;
+        positions(11) += 0.05 * static_cast<double>(row + 1);
+        session.appendObservation(1, positions, 0.5 * positions.squaredNorm(),
+                                  0.1 * positions);
+    }
+    session.refitGP(true);
+
+    using gpr::geometry::PrimitiveInternal;
+    auto internals = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        4, std::vector<char>{},
+        std::vector<PrimitiveInternal>{
+            PrimitiveInternal::bond(0, 1), PrimitiveInternal::bond(1, 2),
+            PrimitiveInternal::bond(2, 3), PrimitiveInternal::angle(0, 1, 2),
+            PrimitiveInternal::angle(1, 2, 3),
+            PrimitiveInternal::dihedral(0, 1, 2, 3)});
+    const auto chart = std::make_shared<gpr::geometry::InternalCoordinateChart>(
+        internals, base);
+    ASSERT_TRUE(chart->valid());
+    ASSERT_TRUE(session.setImageInternalCoordinateChart(1, chart));
+    ASSERT_TRUE(session.imageModelEligibleForPrediction(1));
+
+    // Any other error is the caller's and leaves the chart in place.
+    EXPECT_THROW(session.withImageModel(1,
+                                        [](gpr::GaussianProcessRegression&) {
+                                            throw std::invalid_argument(
+                                                "not a chart domain error");
+                                        }),
+                 std::invalid_argument);
+    EXPECT_EQ(session.image_models[1].internalCoordinateChart(), chart);
+
+    Eigen::VectorXd collinear = base;
+    collinear(0) = 1.5;
+    collinear(1) = -1.5;
+    gpr::Observation probe;
+    probe.R = collinear.transpose();
+    EXPECT_THROW((void)internals->values(collinear),
+                 gpr::geometry::UndefinedInternalCoordinate);
+    ASSERT_NO_THROW(session.predictAtImage(1, probe));
+    EXPECT_EQ(session.image_models[1].internalCoordinateChart(), nullptr);
+    ASSERT_EQ(probe.E.size(), 1);
+    EXPECT_TRUE(probe.E.allFinite());
+    EXPECT_TRUE(probe.G.allFinite());
 }
 
 TEST(GPNEBTest, SessionImageRefitConditionsJointRowsOnTangentChart)
@@ -1846,6 +2323,90 @@ TEST(GPNEBTest, MeasuredClimbingStepRetainsTheContactFloorBeforeTheOracle)
     EXPECT_EQ(session.training_obs.R.rows(), rows_at_boundary);
 }
 
+TEST(GPNEBTest, MeasuredClimbingStepKeepsNoRadiusAfterMarginalProgress)
+{
+    // The same concave pair surface as the contact-floor test: the surrogate
+    // reverses its lowest curvature and steps toward the measured zero of the
+    // force. The oracle's answer at the stepped geometry sets the progress.
+    const auto positionAtDistance = [](double distance) {
+        Eigen::VectorXd position = Eigen::VectorXd::Zero(6);
+        position(0) = -0.5 * distance;
+        position(3) = 0.5 * distance;
+        return position;
+    };
+    const auto surface = [](const Eigen::VectorXd& position) {
+        const Eigen::Vector3d separation =
+            position.tail<3>() - position.head<3>();
+        const double distance = separation.norm();
+        const double residual = distance - 0.3;
+        Eigen::VectorXd gradient(6);
+        gradient.head<3>() = residual * separation / distance;
+        gradient.tail<3>() = -gradient.head<3>();
+        return std::make_pair(-0.5 * residual * residual, gradient);
+    };
+    const auto step = [&](double progress, bool& marginal, double& radius) {
+        gpr::neb::ActiveLearningSession session;
+        session.gp_setup = [](gpr::InputParameters& params,
+                              gpr::AtomsConfiguration& atoms) {
+            params = makeTwoAtomGPParams();
+            params.magnSigma2.value = 1.0;
+            params.sigma2.value = 1e-8;
+            atoms = makeTwoAtomGPConfig();
+        };
+        session.initialise();
+        session.gp.setDisableOutputNormalization(true);
+        for (const double distance: {0.45, 0.5, 0.55, 0.6}) {
+            const Eigen::VectorXd position = positionAtDistance(distance);
+            const auto [energy, gradient] = surface(position);
+            session.appendObservation(position, energy, gradient);
+        }
+        session.gp.setHyperparameters(
+            session.training_obs, session.atoms_config, false, false, false);
+        session.gp.getSexpAtCovarianceFunction()
+            .getAtomisticLengthScaleRef()
+            .setConstant(2.0);
+        session.gp.updateModelWithFullData(session.training_obs);
+
+        gpr::neb::NEBPath path(positionAtDistance(1.0), positionAtDistance(1.0),
+                               1, 0.0);
+        path.image(1).positions = positionAtDistance(0.5);
+        const auto [energy, gradient] = surface(path.image(1).positions);
+        path.image(1).energy = energy;
+        path.image(1).gradient = gradient;
+        path.image(1).evaluated = true;
+        path.enableClimbingImage();
+        const double true_force = gpr::neb::saddleForceMagnitude(gradient);
+        // The measured force at the stepped geometry is the origin's force
+        // scaled by `progress`, whatever the step.
+        gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd& position) {
+            const auto answer = surface(position);
+            return std::make_pair(answer.first,
+                                  Eigen::VectorXd(progress * gradient));
+        };
+        int calls = 0;
+        radius = 1.0;
+        const bool accepted =
+            gpr::neb::detail::applyOieMeasuredClimbingImageStep(
+                path, 1, session, oracle, calls, true, 0.01, 1.0, radius, true,
+                0, false, {}, gpr::geometry::ElementPairContactFloor(0.0, {}),
+                &marginal);
+        EXPECT_EQ(calls, 1);
+        EXPECT_LT(progress * true_force, true_force);
+        return accepted;
+    };
+    bool marginal = false;
+    double radius = 0.0;
+    // A step that removes a thousandth of the force above tolerance is
+    // accepted, moves the image, and leaves no radius to repeat it with.
+    ASSERT_TRUE(step(0.999, marginal, radius));
+    EXPECT_TRUE(marginal);
+    EXPECT_EQ(radius, 0.0);
+    // A step that removes most of the force restores the full radius.
+    ASSERT_TRUE(step(0.5, marginal, radius));
+    EXPECT_FALSE(marginal);
+    EXPECT_EQ(radius, 1.0);
+}
+
 TEST(GPNEBTest, ImageRefitsKeepPairParametersSeparateFromChartAndNoise)
 {
     gpr::neb::ActiveLearningSession session;
@@ -1898,7 +2459,8 @@ TEST(GPNEBTest, ImageRefitsKeepPairParametersSeparateFromChartAndNoise)
 void runOneOuterTwoAtomGpOie(
     gpr::neb::ActiveLearningSession& session, bool use_geodesic_image_prior,
     gpr::GPModelProfile model_profile = gpr::GPModelProfile::EXTENDED,
-    bool attach_manifold_chart = false, bool local_tier_classic = false)
+    bool attach_manifold_chart = false, bool local_tier_classic = false,
+    int per_image_min_train = 1, bool atomic_environments = false)
 {
     session.gp_setup = [](gpr::InputParameters& params,
                           gpr::AtomsConfiguration& atoms_config) {
@@ -1923,6 +2485,7 @@ void runOneOuterTwoAtomGpOie(
     gpr::neb::GPNEBConfig config;
     config.mode = gpr::neb::NEBMode::GP_OIE;
     config.model_profile = model_profile;
+    config.atomic_environments = atomic_environments;
     config.attach_manifold_chart = attach_manifold_chart;
     config.local_tier_classic = local_tier_classic;
     config.has_initial_path = true;
@@ -1936,7 +2499,7 @@ void runOneOuterTwoAtomGpOie(
     config.max_inner_iter_gp = 1;
     config.climbing_image = false;
     config.verbose = false;
-    config.per_image_min_train = 1;
+    config.per_image_min_train = per_image_min_train;
     config.per_image_knn = 5;
     config.gp_setup = session.gp_setup;
 
@@ -1944,6 +2507,137 @@ void runOneOuterTwoAtomGpOie(
                           product.transpose(), /*n_images=*/3, config,
                           &session);
 }
+
+#ifdef GPR_USE_FEATOMIC
+TEST(GPNEBTest, AtomicGpOieUsesOneGlobalPosteriorWithoutLocalCharts)
+{
+    gpr::neb::ActiveLearningSession session;
+    runOneOuterTwoAtomGpOie(session, false, gpr::GPModelProfile::GPRD_ZBL, true,
+                            true, 1, true);
+    ASSERT_TRUE(session.gp.atomicEnvironmentPosteriorBuilt());
+    ASSERT_GT(session.training_obs.R.rows(), 0);
+    ASSERT_EQ(session.image_models.size(), 5U);
+    EXPECT_EQ(session.globalInternalCoordinateChart(), nullptr);
+    EXPECT_FALSE(session.gp.getSexpAtCovarianceFunction().usesManifoldChart());
+    for (int image = 0; image < 5; ++image) {
+        EXPECT_EQ(session.image_models[image].gp(), nullptr);
+        EXPECT_EQ(session.image_models[image].internalCoordinateChart(),
+                  nullptr);
+        EXPECT_FALSE(session.imageModelEligibleForPrediction(image));
+        EXPECT_EQ(session.mmfModelOwner(image, false), -1);
+        auto lease = session.acquireImageModel(image);
+        EXPECT_EQ(lease.owner(), -1);
+        EXPECT_EQ(&lease.gp(), &session.gp);
+        EXPECT_EQ(lease.observations().R, session.training_obs.R);
+        gpr::Observation expected, actual;
+        expected.R = actual.R = session.training_obs.R.topRows(1);
+        session.gp.calculatePotentialDispatched(expected);
+        session.predictAtImage(image, actual);
+        EXPECT_EQ(actual.E, expected.E);
+        EXPECT_EQ(actual.G, expected.G);
+    }
+}
+
+void prepareAtomicSession(gpr::neb::ActiveLearningSession& session)
+{
+    session.gp_setup = [](auto& parameters, auto& configuration) {
+        parameters = makeTwoAtomGPParams();
+        parameters.magnSigma2.value = 1.2;
+        parameters.sigma2.value = 0.02;
+        parameters.gp_sigma2.value = 0.02;
+        parameters.actdist_fro.value = 4.0;
+        parameters.report_level.value = 0;
+        configuration = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+    session.gp.setUseZBLPriorMean(false);
+    session.gp.setUseFFPriorMean(false);
+    session.gp.setUncertaintyMode(gpr::UncertaintyMode::MAP);
+    session.training_obs.R = gpr::Coord::Zero(3, 6);
+    session.training_obs.E.resize(3, 1);
+    session.training_obs.G = gpr::Coord::Zero(3, 6);
+    for (Eigen::Index row = 0; row < 3; ++row) {
+        const double distance = 1.2 + 0.1 * row;
+        const double displacement = distance - 1.5;
+        session.training_obs.R(row, 3) = distance;
+        session.training_obs.E(row, 0) = 0.1 * displacement * displacement;
+        session.training_obs.G(row, 0) = -0.2 * displacement;
+        session.training_obs.G(row, 3) = 0.2 * displacement;
+    }
+}
+
+TEST(GPNEBTest, AtomicSelectionPreservesImageRowsAndInvalidatesTrustIdentity)
+{
+    gpr::neb::ActiveLearningSession session;
+    prepareAtomicSession(session);
+    session.initializePerImage(3);
+    session.min_per_image_n_train = 1;
+    session.image_models[1].replaceNeighborhood(session.training_obs,
+                                                {0, 1, 2});
+    ASSERT_TRUE(session.imageModelEligibleForPrediction(1));
+    const auto retained = session.image_models[1].observations();
+    session.gp.setAtomicEnvironmentModel(true);
+    session.initializePerImage(3);
+    EXPECT_EQ(session.image_models[1].observations().R, retained.R);
+    EXPECT_EQ(session.image_models[1].observations().E, retained.E);
+    EXPECT_EQ(session.image_models[1].observations().G, retained.G);
+    EXPECT_EQ(session.image_models[1].selectedIndices(),
+              (std::vector<int>{0, 1, 2}));
+    for (const auto& image: session.image_models)
+        EXPECT_EQ(image.gp(), nullptr);
+    session.gp.updateModelWithFullData(session.training_obs);
+    ASSERT_TRUE(session.gp.atomicEnvironmentPosteriorBuilt());
+    EXPECT_FALSE(session.refitImageGP(1));
+    const auto before = session.globalModelSurrogateRevision();
+    auto parameters = session.gp.atomicEnvironmentParameterState();
+    parameters.theta(0) += std::log(2.0);
+    session.gp.restoreAtomicEnvironmentParameterState(parameters);
+    session.gp.updateModelWithFullData(session.training_obs);
+    EXPECT_GT(session.globalModelSurrogateRevision(), before);
+    EXPECT_EQ(session.surrogateFingerprint(1),
+              session.surrogateFingerprint(-1));
+    EXPECT_EQ(session.training_obs.R, retained.R);
+    EXPECT_EQ(session.training_obs.E, retained.E);
+    EXPECT_EQ(session.training_obs.G, retained.G);
+}
+
+TEST(GPNEBTest, AtomicLeaseRestoresParametersAndReconditionsTheRetainedRows)
+{
+    gpr::neb::ActiveLearningSession session;
+    prepareAtomicSession(session);
+    session.gp.setAtomicEnvironmentModel(true);
+    session.gp.updateModelWithFullData(session.training_obs);
+    const auto entry = session.gp.atomicEnvironmentParameterState();
+    ASSERT_GT(entry.theta.size(), 0);
+    gpr::Observation expected;
+    expected.R = session.training_obs.R;
+    expected.R(1, 3) += 0.025;
+    session.gp.calculatePotentialDispatched(expected);
+    {
+        auto lease = session.acquireGlobalModel();
+        auto restore = lease.scopedParameterRestore();
+        auto changed = entry;
+        changed.theta(0) += std::log(3.0);
+        changed.theta(1) += std::log(1.4);
+        lease.gp().restoreAtomicEnvironmentParameterState(changed);
+        EXPECT_FALSE(lease.gp().atomicEnvironmentPosteriorBuilt());
+        lease.gp().updateModelWithFullData(lease.observations());
+        gpr::Observation different;
+        different.R = expected.R;
+        lease.gp().calculatePotentialDispatched(different);
+        EXPECT_GT((different.G - expected.G).norm(), 1e-8);
+    }
+    ASSERT_TRUE(session.gp.atomicEnvironmentPosteriorBuilt());
+    const auto restored = session.gp.atomicEnvironmentParameterState();
+    EXPECT_EQ(restored.species, entry.species);
+    EXPECT_EQ(restored.theta, entry.theta);
+    gpr::Observation actual;
+    actual.R = expected.R;
+    session.gp.calculatePotentialDispatched(actual);
+    EXPECT_TRUE(actual.E.isApprox(expected.E, 1e-12));
+    EXPECT_TRUE(actual.G.isApprox(expected.G, 1e-12));
+}
+#endif
 
 TEST(GPNEBTest, ClassicJointProfileRetainsRequestedInlaFit)
 {
@@ -2065,6 +2759,28 @@ TEST(GPNEBTest, GpOieAttachesImageManifoldChartsByDefault)
         EXPECT_EQ(
             local.gp().getSexpAtCovarianceFunction().getLengthScaleRef().size(),
             1);
+    }
+}
+
+TEST(GPNEBTest, GpOieIneligibleImagesUseGlobalPredictionWithoutCharts)
+{
+    gpr::neb::ActiveLearningSession session;
+    runOneOuterTwoAtomGpOie(session, false, gpr::GPModelProfile::EXTENDED,
+                            false, false, 100);
+    ASSERT_EQ(session.image_models.size(), 5U);
+    for (int image = 1; image < 4; ++image) {
+        EXPECT_FALSE(session.imageModelEligibleForPrediction(image));
+        EXPECT_EQ(session.image_models[image].internalCoordinateChart(),
+                  nullptr);
+        ASSERT_GT(session.image_models[image].observations().R.rows(), 0);
+        gpr::Observation local, global;
+        local.R = session.image_models[image].observations().R.topRows(1);
+        global.R = local.R;
+        session.predictAtImage(image, local);
+        auto model = session.acquireGlobalModel();
+        model.gp().calculatePotentialDispatched(global);
+        EXPECT_TRUE(local.E.isApprox(global.E, 1e-12));
+        EXPECT_TRUE(local.G.isApprox(global.G, 1e-12));
     }
 }
 
@@ -4478,4 +5194,109 @@ TEST(GPNEBTest, LooRefitFromCollapsedSeedMovesScales)
         EXPECT_NE(*(fitted.data() + k), seed) << "length scale " << k;
         EXPECT_GT(*(fitted.data() + k), seed) << "length scale " << k;
     }
+}
+
+#ifdef USE_READCON_DB
+TEST(ReadconDbAbiTest, LoadedLibraryAcceptsTheHeaderStamp)
+{
+    const auto header = gpr::readcon_db_abi::headerStamp();
+    const auto library = gpr::readcon_db_abi::libraryStamp();
+    RecordProperty("header_stamp", gpr::readcon_db_abi::describe(header));
+    RecordProperty("library_stamp", gpr::readcon_db_abi::describe(library));
+    EXPECT_EQ(header.major,
+              static_cast<std::uint32_t>(GPR_READCON_DB_ABI_MAJOR));
+    EXPECT_TRUE(gpr::readcon_db_abi::loadedLibraryMismatch().empty())
+        << gpr::readcon_db_abi::loadedLibraryMismatch();
+    EXPECT_NO_THROW(gpr::readcon_db_abi::requireCompatibleLibrary());
+}
+
+TEST(ReadconDbAbiTest, MismatchedStampsAreRefusedWithBothNamed)
+{
+    const gpr::readcon_db_abi::Stamp header{1, 2, 1};
+    EXPECT_TRUE(gpr::readcon_db_abi::mismatch(header, {1, 2, 1}, true).empty());
+    EXPECT_TRUE(gpr::readcon_db_abi::mismatch(header, {1, 4, 1}, true).empty());
+    const std::string major =
+        gpr::readcon_db_abi::mismatch(header, {2, 0, 1}, true);
+    EXPECT_NE(major.find("readcon-db.h 1.2 layout 1"), std::string::npos)
+        << major;
+    EXPECT_NE(major.find("reports 2.0 layout 1"), std::string::npos) << major;
+    const std::string layout =
+        gpr::readcon_db_abi::mismatch(header, {1, 2, 2}, true);
+    EXPECT_NE(layout.find("reports 1.2 layout 2"), std::string::npos) << layout;
+    const std::string rejected =
+        gpr::readcon_db_abi::mismatch(header, {1, 0, 1}, false);
+    EXPECT_NE(rejected.find("rejects the header's stamp"), std::string::npos)
+        << rejected;
+}
+#endif
+
+#ifdef GPR_RGPOT_ABI_CHECKED
+TEST(RgpotAbiTest, LoadedLibraryAcceptsTheHeaderStamp)
+{
+    const auto header = gpr::rgpot_abi::headerStamp();
+    const auto library = gpr::rgpot_abi::libraryStamp();
+    RecordProperty("header_stamp", gpr::rgpot_abi::describe(header));
+    RecordProperty("library_stamp", gpr::rgpot_abi::describe(library));
+    EXPECT_EQ(header.major, static_cast<unsigned>(GPR_RGPOT_ABI_MAJOR));
+    EXPECT_TRUE(gpr::rgpot_abi::loadedLibraryMismatch().empty())
+        << gpr::rgpot_abi::loadedLibraryMismatch();
+    EXPECT_NO_THROW(gpr::rgpot_abi::requireCompatibleLibrary());
+}
+
+TEST(RgpotAbiTest, MismatchedStampsAreRefusedWithBothNamed)
+{
+    const gpr::rgpot_abi::Stamp header{1, 2, 1};
+    EXPECT_TRUE(gpr::rgpot_abi::mismatch(header, {1, 2, 1}, true).empty());
+    EXPECT_TRUE(gpr::rgpot_abi::mismatch(header, {1, 4, 1}, true).empty());
+    const std::string major = gpr::rgpot_abi::mismatch(header, {2, 0, 1}, true);
+    EXPECT_NE(major.find("rgpot.h 1.2 layout 1"), std::string::npos) << major;
+    EXPECT_NE(major.find("reports 2.0 layout 1"), std::string::npos) << major;
+    const std::string layout =
+        gpr::rgpot_abi::mismatch(header, {1, 2, 2}, true);
+    EXPECT_NE(layout.find("reports 1.2 layout 2"), std::string::npos) << layout;
+    const std::string rejected =
+        gpr::rgpot_abi::mismatch(header, {1, 0, 1}, false);
+    EXPECT_NE(rejected.find("rejects the header's stamp"), std::string::npos)
+        << rejected;
+}
+#endif
+
+TEST(AbiReportTest, LinesUseTheStartupReportFormat)
+{
+    for (const auto& line: gpr::abi::reportLines()) {
+        EXPECT_EQ(line.rfind("[startup] abi library=", 0), 0u) << line;
+        EXPECT_NE(line.find(" header="), std::string::npos) << line;
+        EXPECT_NE(line.find(" loaded="), std::string::npos) << line;
+        EXPECT_NE(line.find(" status="), std::string::npos) << line;
+    }
+    EXPECT_EQ(
+        gpr::startup::line("engine", {{"abi", "1"}, {"arm", "UmaParams"}}),
+        "[startup] engine abi=1 arm=UmaParams");
+}
+
+TEST(AbiReportTest, EveryCheckedLibraryHasALineAndTheUnverifiedAreNamed)
+{
+    const auto libraries = gpr::abi::libraries();
+    ASSERT_EQ(libraries.size(), 4u);
+    EXPECT_EQ(libraries[0].name, "rgmin");
+    EXPECT_EQ(libraries[1].name, "readcon-core");
+    EXPECT_EQ(libraries[2].name, "readcon-db");
+    EXPECT_EQ(libraries[3].name, "rgpot-core");
+    for (const auto& line: gpr::abi::reportLines())
+        EXPECT_EQ(line.rfind("[startup] abi ", 0), 0u) << line;
+#ifdef GPR_RGPOT_ABI_CHECKED
+    EXPECT_TRUE(libraries[3].verified) << gpr::abi::format(libraries[3]);
+    EXPECT_NE(gpr::abi::format(libraries[3]).find("verified"),
+              std::string::npos);
+#else
+    EXPECT_FALSE(libraries[3].verified);
+    EXPECT_NE(gpr::abi::format(libraries[3]).find("UNVERIFIED"),
+              std::string::npos);
+    EXPECT_NE(libraries[3].header.find("no rgpot.h"), std::string::npos);
+#endif
+#ifdef USE_RGMIN
+    EXPECT_TRUE(libraries[0].verified) << gpr::abi::format(libraries[0]);
+#else
+    EXPECT_FALSE(libraries[0].verified);
+#endif
 }

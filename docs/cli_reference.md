@@ -25,7 +25,7 @@ uncertainty, hyperparameter, trust, and training-chain seeding options.
 
 A TOML file passed through `--config` supplies defaults that explicit CLI
 options override. A Cap'n Proto binary file overrides the covered NEB/MMF
-fields after CLI parsing. See [configuration.md](configuration.md) for an
+fields after CLI parsing. See `configuration.md` for an
 example, precedence rules, and the exact binary field list.
 
 ## Diagnostics
@@ -45,12 +45,13 @@ example, precedence rules, and the exact binary field list.
 | `--product <p.con>` | path | required unless supplied in TOML | Product endpoint geometry. |
 | `--config <run.toml\|params.bin>` | path | none | TOML defaults or binary NEB/MMF overrides; requires a build with `use_capnp=true`. |
 | `--nimages N` | int | 8 | Number of intermediate NEB images (excluding endpoints). `--nimages 8` builds 10 images (8 interior + 2 endpoints). |
-| `--nebmode <mode>` | string | `gp_oie` | One of `standard`, `oie`, `aie`, `gp_aie`, `gp_oie`. Unknown values exit with an error. |
+| `--nebmode <mode>` | string | `gp_oie` | One of `standard`, `oie`, `aie`, `gp_aie`, `gp_oie`, `gp_local`. `gp_local` relaxes the band on a pair-additive spline baseline plus a local GP residual and measures one image per outer iteration. Unknown values exit with an error. |
 | `--climbing-image <bool>` | bool | true | Enable the climbing-image variant. |
 | `--climbing-image-converged-only <bool>` | bool | true | Require force convergence only at the active climbing image; false requires the whole band to converge. |
 | `--ci-activation-tol <eV/A>` | double | 0.5 | Absolute force tolerance that arms CI activation (eOn `ci_after`). |
 | `--ci-activation-factor <f>` | double | 0.8 | Relative force factor that arms CI activation (eOn `ci_after_rel`). |
-| `--converged-force <eV/A>` | double | 0.05 | Maximum per-atom force tolerance for the selected climbing-image or whole-band convergence mode. |
+| `--converged-force <eV/A>` | double | 0.05 | Force tolerance in the selected convergence norm. |
+| `--convergence-force-norm <norm>` | string | `auto` | `l2`, `linf`, or `max_force_on_atom`. `auto` keeps the atomic saddle and Euclidean whole-band defaults. The TOML key is `band.convergence_force_norm`. |
 | `--max-iterations N` | int | 200 | Maximum outer NEB iterations. |
 | `--spring-constant <k_max>` | double | 5.0 | NEB spring constant ceiling (`k_max`). The eOn energy-weighted taper still varies k between `0.1*k_max` and `k_max` by image energy. 5.0 is the eOn default; at 0.1 a steep exothermic band tears within one relaxation. |
 | `--spring-constant-min <k_min>` | double | -1.0 | Spring constant floor for the variable-spring taper. Negative derives `0.1*k_max`. |
@@ -64,6 +65,8 @@ example, precedence rules, and the exact binary field list.
 | `--oie-fixed-point-measured-step <bool>` | bool | true | OIE fixed-point iteration uses the measured step rather than the predicted one. |
 | `--oie-fixed-point-reparam <bool>` | bool | true | Reparameterize inside the OIE fixed-point loop. |
 | `--oie-hook-reparam <bool>` | bool | true | Reparameterize at the OIE hook point. |
+| `--saddle-polish-force F` | float | 0 | After convergence, Newton-polish the climbing image on the surrogate (true-force verified, one oracle call per step) until its max true force component is <= F eV/A. The energy uncertainty left at force F is F^2/(2 lambda); pick F from the barrier resolution wanted (F = sqrt(2 lambda w)). 0 disables. Default 0. |
+| `--saddle-polish-max-steps N` | int | 8 | Accepted Newton steps the polish may take. Default 8. |
 
 ## Path initialization
 
@@ -74,12 +77,16 @@ example, precedence rules, and the exact binary field list.
 | `--sidpp-alpha <a>` | double | 0.33 | SIDPP step-size parameter. |
 | `--sidpp-geodesic <bool>` | bool | false | Use inverse-distance geodesic interpolation for SIDPP (Zhu-Thompson-Martinez 2019) instead of Cartesian. |
 | `--relative-neighborhood-graph <bool>` | bool | false | Build the shared internal-coordinate set from Toussaint relative-neighborhood graphs instead of Gabriel graphs. |
-| `--gp-geodesic-image-prior <bool>` | bool | false | Add the soft geodesic heat-kernel prior term to image placement (see [theory/README.md](theory/README.md)). |
+| `--gp-geodesic-image-prior <bool>` | bool | false | Add the soft geodesic heat-kernel prior term to image placement (see `theory/README.md`). |
 | `--endpoint-assign <bool>` | bool | true | Align the product onto the reactant frame via Kabsch+Hungarian (through IRA) before interpolation, only when the match preserves atom identity. |
 | `--endpoint-assign-kmax <k>` | double | 1.8 | libira `km_factor` used only by `--midrun-realign`; endpoint assignment itself is pure Kabsch+Hungarian. |
 | `--midrun-realign <bool>` | bool | false | IRA-align each image onto its predecessor at the reparam cadence. GP-transparent. |
 | `--seed <N>` | uint | 42 | RNG seed. |
 | `--linalg-threads <N>` | int | 1 | Dense linear-algebra threads (Eigen, OpenBLAS, OpenMP). |
+| `--linalg-mode <reproducible\|library>` | string | `reproducible` | Distributed factorization. `reproducible` factors, solves and inverts with the tile-ordered kernels at one BLAS thread per tile product, so a run gives the same bits at every rank and `--linalg-threads` count. `library` calls the ScaLAPACK (or SLATE) routines with the BLAS threaded at `--linalg-threads`; its rounding depends on the process grid. The startup line `[startup] linalg mode=... threads=...` reports the selection. |
+| `--oracle-batch-chunk <K>` | int | 0 | Oracle points per batch chunk shared out over the MPI ranks. `0` shares the points of a step out one by one and evaluates every point a rank owns in one call through the potential's batch surface; `K` cuts a step into contiguous chunks of `K` points, one call each, so an engine whose batched forward depends on the batch composition (a UMA band package traced at a fixed batch size) returns the same values at every rank count once `K` is that batch size. |
+| `--geodesic-retraction <bool>` | bool | false | With a geodesic path, retract every band step in the image's internal coordinates (true) or take the Cartesian step (false). Default false. |
+| `--neb-hold-refined-spacing <bool>` | bool | true | A refined band attempt holds the chord-leak equidistribution spacing through spring rest lengths. Off: the resampled band relaxes under the plain springs. |
 
 `--seed-full-chain` lives under "GP model" below (it decides how the GP
 training set is seeded, not how the path is initialized).
@@ -88,7 +95,7 @@ training set is seeded, not how the path is initialized).
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--neb-band-engine <kind>` | string | `dest-lbfgs` when dest rgmin is linked, else `internal-lbfgs` | Inner-band stepper. `dest-lbfgs` is dest rgmin L-BFGS and the production default when `USE_RGMIN`. `dest-fire` is dest rgmin FIRE2 (eOn's band default; the NEB force is non-conservative). `dest-rgsaddle` is dest rgsaddle BandSession (`DestRgsaddleBandEngine`) when `rgsaddle_library` loads; it needs `--rgsaddle-library` and does not need dest rgmin. `internal-lbfgs` is the parity harness. Unknown names exit 1. |
+| `--neb-band-engine <kind>` | string | `rg-lbfgs` when rgmin is linked, else `internal-lbfgs` | Inner-band stepper. `rg-lbfgs` is rgmin L-BFGS and the production default when `USE_RGMIN`. `rg-fire` is rgmin FIRE2 (eOn's band default; the NEB force is non-conservative). `rg-saddle` is rgsaddle BandSession (`RgsaddleBandEngine`) when `rgsaddle_library` loads; it needs `--rgsaddle-library` and does not need rgmin. `rg-saddle-rtr` is rgsaddle's Riemannian trust region on the band. `rg-saddle-ode12r` is rgsaddle's ODE12r adaptive Euler integrator on the projected band force (Makri, Ortner and Kermode 2019), one band evaluation per trial, accepted or not; `rg-saddle-ode12r-exp` applies the per-image exponential metric of Packwood et al. (2016) inside the band projection (Makri's Eq. 9 and 10), the energy scale estimated on the first step (rgsaddle ABI minor 22); that band converges on the metric residual the library reports, not on the surrogate perpendicular force, which does not vanish on the metric's minimum energy path. `internal-lbfgs` is the parity harness. Unknown names exit 1. |
 | `--neb-lbfgs-max-move <A>` | double | 0.1 | Unweighted per-atom Cartesian displacement cap in Angstrom. |
 | `--neb-lbfgs-memory N` | int | 20 | L-BFGS history length. |
 | `--neb-lbfgs-inverse-curvature <c>` | double | 0.01 | Initial inverse-curvature scale. |
@@ -109,7 +116,7 @@ eOn's `OCINEBController`.
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--use-mmf <bool>` | bool | false | Enable the OCINEB dimer-burst controller on the CI image. |
-| `--dest-minmode-dimer <bool>` | bool | false | Dest MinMode Dimer (Jónsson/Heyden) for the climbing-image burst. Default false keeps AtomicDimer. |
+| `--rg-minmode-dimer <bool>` | bool | false | RgMinMode Dimer (Jónsson/Heyden) for the climbing-image burst. Default false keeps AtomicDimer. |
 | `--mmf-trigger-force <eV/A>` | double | 0.0 | Force threshold that triggers a burst; 0 disables the trigger. |
 | `--mmf-trigger-factor <f>` | double | 0.31 | Relative trigger factor (`lambda_rel`). |
 | `--mmf-max-steps N` | long | 0 | Max dimer steps per burst; 0 uses condition-driven stopping. |
@@ -122,6 +129,8 @@ eOn's `OCINEBController`.
 | `--mmf-perturb <A>` | double | 0.05 | Perturbation distance along the dimer mode. |
 | `--mmf-keep-improving <bool>` | bool | true | Keep a partial burst result when force still drops instead of discarding it. |
 | `--mmf-imspe-soft-threshold <t>` | double | 0.0 | Soft IMSPE threshold gating the burst. |
+| `--mmf-handoff-policy <policy>` | string | auto selects gp-band-fallback for GP bands and adaptive otherwise | Dimer handoff: auto, adaptive, or gp-band-fallback. Adaptive follows the force and posterior certificates; gp-band-fallback also requires a trap or information exhaustion for the first refinement. Default auto selects gp-band-fallback for GP bands and adaptive otherwise. |
+| `--dimer-analytic-curvature <bool>` | bool | see description | Use analytic GP curvature independently of the covariance solver; unset keeps the solver-based default. |
 
 ## Acquisition / OIE
 
@@ -147,18 +156,19 @@ trust metric, and training-chain seeding.
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--acquisition <name>` | enum | `tpe` | One of `ucb`, `imspe`, `ei`, `max_variance`, `thompson`, `priorityCascade` (or `priority_cascade`), `tpe`, `psbax`. Unknown values exit with an error. |
+| `--predict-sum <compensated\|scheme1\|scheme2\|kernel_float>` | string | `compensated` | Predict product. `compensated` is the Neumaier sum and the default. `scheme1` is Ozaki Scheme I, `scheme2` is Ozaki Scheme II, and `kernel_float` is the Scheme II product formed with kernel_float vectors. |
 | `--gp-variance-convention <latent\|predictive>` | string | `latent` | Reported posterior variance: `latent` (nugget-free) or `predictive` (nugget included). |
 | `--uncertainty-mode <mode>` | string | `map` (when unset) | One of `map`, `laplace`, `laplace-slice` (or `laplace_slice`), `eb`, `svgd`, `bma`. Unknown non-null values exit with an error. |
 | `--hyperparameter-mode <mode>` | string | `inla` (when unset) | One of `map_lbfgs` (or `lbfgs`, `bb`), `scg`, `inla`. |
-| `--rgsaddle-library <FILE>` | path | none | Path to `librgsaddle.so`. When set, the converged saddle is tested for index 1 by a lowest-mode session on the true surface and the curvature is reported. Unset leaves the test off. Also required by `--neb-band-engine dest-rgsaddle`, `--rgsaddle-refine`, and `--sella-min`. |
-| `--index-test <kind>` | string | `lanczos` | Lowest-mode kind for the rgsaddle index test: `lanczos` or `dimer`. `dimer` is DestMinMode Jonsson/Heyden plane rotation. Needs `--rgsaddle-library`. |
-| `--rgsaddle-refine <bool>` | bool | false | After the band converges, refine its maximum with a partitioned rational function optimization on the true surface (dest rgsaddle SellaSaddle, order 1). Needs `--rgsaddle-library`. Its oracle cost is reported apart from the search. |
-| `--sella-min <bool>` | bool | false | After the index test, settle with dest SellaMin on the true surface. Needs `--rgsaddle-library`. |
+| `--rgsaddle-library <FILE>` | path | `$RGSADDLE_LIBRARY` | Path to `librgsaddle.so`. Unset, the `RGSADDLE_LIBRARY` environment variable is read. When a path is known, the converged saddle is tested for index 1 by a lowest-mode session on the true surface and the curvature is reported; no path leaves the test off. Also required by the `--neb-band-engine rg-saddle*` engines, `--rgsaddle-refine`, and `--sella-min`. |
+| `--index-test <kind>` | string | `lanczos` | Lowest-mode kind for the rgsaddle index test: `lanczos` or `dimer`. `dimer` is RgMinMode Jonsson/Heyden plane rotation. Needs `--rgsaddle-library`. |
+| `--rgsaddle-refine <bool>` | bool | false | After the band converges, refine its maximum with a partitioned rational function optimization on the true surface (rgsaddle SellaSaddle, order 1). Needs `--rgsaddle-library`. Its oracle cost is reported apart from the search. |
+| `--sella-min <bool>` | bool | false | After the index test, settle with rgsaddle SellaMin on the true surface. Needs `--rgsaddle-library`. |
 | `--hyperparameter-objective <mode>` | string | `nlml` (when unset) | One of `loo` (or `loocv`, `loo_cv`), `local-loo` (or `local_loo`), `nlml`. |
-| `--trust-metric <metric>` | string | `emd` | One of `max1dlog` (or `max_1d_log`), `rmsd`, `emd`. Earth Mover's Distance is the production default (see [theory/README.md](theory/README.md)); `max1dlog` is the retired Koistinen 2017 metric. |
+| `--trust-metric <metric>` | string | `emd` | One of `max1dlog` (or `max_1d_log`), `rmsd`, `emd`. Earth Mover's Distance is the production default (see `theory/README.md`); `max1dlog` is the retired Koistinen 2017 metric. |
 | `--seed-full-chain <bool>` / `--no-seed-full-chain` | bool | false | Seed GP training data from the full initial chain rather than only the endpoints. |
 | `--gp-model-profile <profile>` | string | `extended` | One of `chemgp` (or `chem_gp`, `CHEMGP`), `gprd_zbl` (or `gprd-zbl`, `GPRD_ZBL`, `zbl`); any other value falls back to `extended`. |
-| `--gp-zbl-prior-mean <bool>` | bool | false | Use the switched ZBL residual prior mean (see [theory/README.md](theory/README.md)). |
+| `--gp-zbl-prior-mean <bool>` | bool | false | Use the switched ZBL residual prior mean (see `theory/README.md`). |
 | `--gp-learn-noise <bool>` | bool | false | Learn the likelihood noise as a hyperparameter. Only takes effect under the NLML hyperparameter objective. |
 | `--gp-no-output-norm <bool>` | bool | false | Disable output (energy/force target) normalization. |
 | `--gp-hssvd <bool>` | bool | true | Use the HS-SVD stable-basis solver. |
@@ -170,7 +180,6 @@ trust metric, and training-chain seeding.
 | `--gp-hssvd-local-posterior-active-set-size N` | int | 0 | Local posterior active-set size; 0 uses the default. |
 | `--neb-per-image-min-train N` | int | 3 | Minimum training points before a per-image local GP activates. |
 | `--neb-per-image-knn N` | int | 10 | Neighbor count for per-image local GP conditioning. |
-| `--gp-warm-start-max-iter N` | int | 3 | Max iterations for warm-started hyperparameter refits. |
 | `--gp-opt-tol <tol>` | double | 1e-3 | SCG function and solution tolerance for hyperparameter optimization. |
 | `--theta-shift-skip-tol <tol>` | double | 0.0 | Skip a hyperparameter refit when the shift is below this tolerance. |
 | `--theta-shift-skip-auto <bool>` | bool | false | Derive the skip tolerance automatically instead of using `--theta-shift-skip-tol`. |
@@ -180,6 +189,9 @@ trust metric, and training-chain seeding.
 | `--gp-lognormal-magn-prior <bool>` | bool | false | Log-normal prior on the positive signal variance `magnSigma2` (`PriorLogNormal`) instead of the half-Student-t or half-Cauchy magnitude prior. |
 | `--principled-nugget <bool>` | bool | true | Marchildon-Zingg diagonal nugget. |
 | `--kappa-max <k>` | double | 0.0 | Condition-number cap for the kernel matrix under `--principled-nugget`. 0 (or <=1) selects `principledKappaMaxDefault` (~1/sqrt(eps)). `--principled-nugget false` turns the nugget and cap off. |
+| `--gp-initial-log-move <d>` | double | 1.0 | Largest distance, in log-hyperparameter units, the first step of a cold rgmin MAP fit may move the parameters; 0 leaves the first step to the solver. Available in gprd and gprn. |
+| `--gp-initial-log-move-scope <scope>` | enum (`first-step`, `session`) | session | `session` bounds the opening step of each line search in an rgmin session that started cold, from the gradient norm at the cold start, so the first trial moves at most `--gp-initial-log-move`; `first-step` caps only the first step of a cold fit through the solver's move cap. Available in gprd and gprn. |
+| `--gp-output-scale-floor <bool>` | bool | false | Floor the output standardization scale at sqrt(jitter) times the RMS gradient times the RMS geometry spread, so a near-flat energy target does not amplify the standardized gradient targets without bound. Available in gprd and gprn. |
 | `--gp-virtual-obs <bool>` | bool | false | Add virtual observations to the GP training set (`GPNEBConfig::use_virtual_observations`). |
 | `--gp-virtual-obs-noise <s>` | double | 0.04 | Noise assigned to virtual observations (`virtual_obs_noise`); only consulted when `--gp-virtual-obs` is on. |
 | `--gp-drift-budget <bool>` | bool | true | Budget the hyperparameter drift permitted between refits (`use_drift_budget`). |
@@ -196,6 +208,66 @@ trust metric, and training-chain seeding.
 | `--gp-variance-spread-factor <x>` | double | 0.0 | Treat the band posterior as resolved only when its worst image is within this multiple of its typical image. 0 disables the companion test. |
 | `--scalapack-block-size N` | int | 0 | ScaLAPACK block size; 0 uses the backend default. |
 | `--scalapack-nprow N` | int | 0 | ScaLAPACK process-grid row count; 0 uses the backend default. |
+| `--gp-local-tier <bool>` | bool | false | Run the per-image local tier under the classic joint profiles: each interior image predicts from its own model of its k nearest rows, and the global model is promoted to a prior-mean-aware random-feature regulariser once every interior image is local, so the exact global model stops growing with the training set. Default false. |
+| `--gp-nonperiodic <bool>` | bool | false | Use an isolated molecular GP and band independently of the CON vacuum box. Exclude molecular rigid rotations in dimer searches. Default false. |
+| `--molecular-rigid-motion <bool>` | bool | false | Remove whole-molecule translation and rotation from the tangents, spring lengths, forces and trial steps of an isolated, fully free molecular band. |
+| `--gp-pair-cutoff <angstrom>` | float | 0 | Compact Sexpat pair features with Vesin cutoff lists. Zero keeps unbounded inverse distances for a molecule and, in a periodic cell, cuts at half the shortest lattice-row spacing, past which the minimum image changes. Default 0. |
+| `--gp-pair-cutoff-width <angstrom>` | float | 0 | C2 switching-shell width. Zero selects min(1 A, cutoff / 5). Default 0. |
+| `--gp-frozen-activation-distance <angstrom>` | float | 0 | Radius around the moving atoms within which frozen atoms enter the kernel. Zero keeps the loader default of 5 A. Default 0. |
+| `--nn-frozen <N>` | int | 0 | Keep `N` frozen atoms nearest to any moving atom in the band. Zero seeds the count from the initial activation radius. |
+| `--radius-only` | flag | off | Use monotonic radius activation instead of a radius-seeded nearest-neighbour count. |
+| `--evict-frozen` | flag | off | Return frozen atoms outside the activation radius to the inactive set. An explicit positive `--nn-frozen` takes precedence. |
+| `--gp-local-fraction <f>` | float | 0.1 | `gp_local`: atoms whose endpoint displacement reaches `f` times the largest endpoint displacement carry the GP residual's gradient rows. |
+| `--gp-local-radius <angstrom>` | float | 0 | `gp_local`: moving atoms within this distance of a selected atom join that set. |
+| `--gp-local-window <N>` | int | 16 | `gp_local`: retained observations in the residual model. |
+| `--gp-local-trust <angstrom>` | float | 0.3 | `gp_local`: largest displacement of an image's local atoms from its last measurement during one relaxation; the measured energy error adapts it. |
+| `--gp-local-pair-split <angstrom>` | float | 7 | `gp_local`: baseline pairs beyond this distance are summed once per round and held as a linear model through its band steps; 0 sums every pair on every step. |
+| `--gp-local-pair-tail-refresh <angstrom>` | float | 0 | `gp_local`: atom displacement that also resums the baseline tail inside a round; 0 resums only at round starts. |
+| `--gp-local-far-trust <angstrom>` | float | 0.5 | `gp_local`: the same bound on the remaining coordinates. |
+| `--gp-local-inner-max <N>` | int | 20 | `gp_local`: band quasi-Newton iterations per relaxation round. |
+| `--gp-local-inner-tol <factor>` | float | 0.5 | `gp_local`: surrogate band force, as a fraction of the convergence force, at which a relaxation round stops. |
+| `--gp-local-refit-every <N>` | int | 4 | `gp_local`: rebuild the residual model on the refitted baseline every `N` outer iterations. |
+| `--gp-local-refit-iters <N>` | int | 0 | `gp_local`: marginal-likelihood iterations of the residual seed fit; 0 keeps the data-spacing seed. A band without a pair baseline always fits. |
+| `--gp-local-noise <sigma>` | float | 1e-3 | `gp_local`: standard deviation of the energy and gradient channels of both models. |
+| `--gp-local-pair-cutoff <angstrom>` | float | 9.5 | `gp_local`: cutoff of the pair-additive spline baseline fitted to every measured force; 0 disables the baseline. |
+| `--gp-local-pair-spacing <angstrom>` | float | 0 | `gp_local`: knot spacing of the baseline radial function; 0 derives it from the force tolerance (0.05 at 0.01 eV/A, scaling as the fourth root). |
+| `--gp-local-initial-sweep <bool>` | bool | true | `gp_local`: measure every interior image of the seeded band before the first relaxation. |
+| `--gp-local-batch <N>` | int | 1 | `gp_local`: images measured per relaxation round, the worst unmeasured ones first. |
+| `--gp-local-batch-growth <N>` | int | 8 | `gp_local`: rounds per extra image in the batch; 0 keeps the batch fixed. |
+| `--gp-local-batch-max <N>` | int | 3 | `gp_local`: largest batch. |
+| `--gp-local-sweep-images <N>` | int | 0 | `gp_local`: bands with at most `N` interior images measure all of them each round. |
+| `--gp-local-jacobi <bool>` | bool | false | `gp_local`: scale the local block of the band step by the inverse diagonal of the baseline Hessian. |
+| `--gp-local-grow-radius <angstrom>` | float | 3 | `gp_local`: neighbour radius of the shell that moves with the local atoms in the local phase; three stalled relaxation rounds widen it by the same amount, twice at most. 0 keeps the phase set to the local atoms. |
+| `--gp-local-safeguard <bool>` | bool | true | `gp_local`: halve a band step that raises the largest surrogate force by more than half. |
+| `--gp-local-keep-memory <bool>` | bool | true | `gp_local`: keep the band quasi-Newton memory across outer iterations until the models are refitted. |
+| `--gp-local-phase <bool>` | bool | true | `gp_local`: once the substrate force of a round is under the round tolerance, hold the far atoms still and finish the local atoms on the pairs that touch them alone. |
+| `--gp-local-cycles <N>` | int | 2 | `gp_local`: substrate-step and local-polish cycles per outer iteration. |
+| `--gp-local-far-refresh <angstrom>` | float | 0.05 | `gp_local`: image displacement that refreshes its substrate Hessian. |
+| `--gp-local-residual <bool>` | bool | true | `gp_local`: add the local GP residual on top of the baseline. |
+| `--gp-local-sweep <bool>` | bool | false | `gp_local`: measure every image after each relaxation instead of the worst image only. |
+| `--gp-map-warm-start <bool>` | bool | false | Transplant the previous MAP fit's curvature record (its accepted steps as pairs) into the next fit, taken when the move it proposes for the new gradient stays within `--gp-initial-log-move` and the decrease it claims stays within one nat per parameter, and dropped when measured rows contradict the posterior (one nat of evidence). `false`, the default, opens each fit afresh at the previous optimum with the cold opening step. |
+| `--gp-anneal-stage <bool>` | bool | see description | Anneal box-ensemble stage before the local hyperparameter fit. A build without the anneal subproject refuses `true`; the startup line `[startup] anneal stage=...` says which build this is. |
+| `--gp-anneal-budget N` | int | see description | Work units of the stage (0 = what the last local fit spent) |
+| `--gp-anneal-replicas N` | int | see description | Chains of the anneal stage (4) |
+| `--gp-anneal-every N` | int | see description | Run the stage on every N-th full fit (0 = on the first and on evidence against the surrogate) |
+| `--gp-variance-subset N` | int | see description | Posterior variances conditioned on the nearest N training configurations only (0 = the full solve) |
+| `--gp-fps-history N` | int | 10 (the canonical gprd value) | Rows the hyperparameter optimizer fits on: the farthest-point subset of N rows plus the latest points when the training set is larger. 0 fits every row. Default 10 (the canonical gprd value). |
+| `--gp-ls-seed-chemical-floor <bool>` | bool | false | Floor each pair type's length-scale seed and MAP anchor at the covalent descriptor scale 1/r_bond; the measured spread of a barely moving pair otherwise seeds at ~0.003 A^-1. Default false. |
+| `--gp-subset-failure-escalation <bool>` | bool | true | Refit on every retained row after a hyperparameter fit on the farthest-point subset fails to converge. false keeps the subset estimator and escalates only when its objective is not evaluable. Default true. |
+| `--gp-skip-unchanged-subset-fit <bool>` | bool | false | Skip the hyperparameter fit when an append leaves the fit subset and theta as the last converged fit left them. Default false. |
+| `--gp-evidence-refit-trigger <bool>` | bool | false | Refit on the contradiction evidence accumulated by acquired rows (one nat) instead of on every row whose posterior spread exceeds the convergence tolerance. Active-posterior refits only. Default false. |
+| `--gp-fit-step-stop <bool>` | bool | true | Under the auto stationarity skip, end each hyperparameter fit when its step falls below the skip test's scale (tolerance times one plus the parameter norm). false keeps the optimizers' own tolerances. Default true. |
+| `--gp-robust-nu <nu>` | int | 0 | Student-t degrees of freedom of the robust row model: each training configuration is a Gaussian scale mixture fitted by one EM sweep per full-data rebuild, so a row the model cannot explain (an oracle wall or hole, a clashing seed) carries the extra noise its own leave-one-geometry-out misfit prescribes. 0 keeps the Gaussian likelihood. Default 0. |
+| `--gp-manifold-chart <bool>` | bool | false preserves the Cartesian pair kernel and its chemical length scales | Attach a molecular internal-coordinate chart to the classic global covariance. Default false preserves the Cartesian pair kernel and its chemical length scales. |
+| `--gp-environment-types <file>` | path | see description | Fixed atom environment types: one index, atomic number, and type per row. Preserves atomic numbers and selects the Cartesian pair kernel. |
+| `--gp-active-posterior <bool>` | bool | false | Fit active corrections to the retained full GP when minimum-mode predictions remain trusted. Default false. |
+| `--gp-environment-residuals <bool>` | bool | false | Enable active corrections and compare pair, SOAP and pair+SOAP using conditional NLML and whole-geometry LOO. Requires featomic. Default false. |
+| `--gp-atomic-environments <bool>` | bool | false | Fit the variational atomic-environment model, retaining all energies and moving-atom forces. Requires featomic. See {doc}`atomic environments <atomic_environments>`. |
+| `--gp-prior-mean-statistic <mean\|max>` | string | mean | Statistic of the residual training energies the GP reverts to away from its data. mean lets a surrogate relaxation find lower energy along every coordinate the rows never varied; max makes such extrapolation uphill so the band relaxes where the data supports it. Default mean. |
+| `--gp-additive-pair-residuals <bool>` | bool | false | Compare an additive two-body correction (one squared exponential per pair type on the inverse distance, summed over pairs) alone and on top of the pair correction in every active refit. One measured row then moves every pair of its type. Default false. |
+| `--gp-ff-prior-mean <bool>` | bool | false | Use a Morse force-field prior mean for the GP. |
+| `--gp-population-prior FILE` | path | unset | Population prior table of log length scales per element pair. |
+| `--gp-reactive-types <bool>` | bool | true | Give atoms whose covalent bond set differs between reactant and product their own reactive atom type, so reactive pairs learn their own length scales while spectator pairs keep theirs. |
 
 ## Trust / certificates
 
@@ -231,17 +303,26 @@ trust metric, and training-chain seeding.
 | `--band-leak-bound <bool>` | bool | false | Require the measured chord-discretization leak to meet the force tolerance. |
 | `--band-refinements N` | int | 0 | Maximum band refinement rounds after the first certified band (`band_refinement_max`); 0 disables refinement. |
 | `--first-attempt-wall-seconds <s>` | double | 0.0 | Wall-clock budget for the first attempt before the driver gives up on it (`first_attempt_wall_seconds`); 0 means no budget. |
+| `--ci-stencil-step ANGSTROM` | float | see description | Central-difference step of the climbing-image index certificate (0.01, the validation stencil's) |
 
 ## Oracle / potential
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--potential <name>` | string | `lj` | One of `lj`, `cuh2` (always available), `xtb`, `gfn2`, `gfnff` (need a build with `RGPOT_HAS_XTB`), `metatomic` (needs `RGPOT_HAS_METATOMIC`, also requires `--model`), `nwchem` (needs `-Duse_rgpot_nwchem=true` so `GPRN_HAS_RGPOT_NWCHEM` / `GPRD_HAS_RGPOT_NWCHEM`, Cap'n Proto params, and a `libnwchemc.so` via `NWCHEMC_LIBRARY` or `RGPOT_NWCHEMC_ENGINE`). Unavailable or unknown names exit with an error. |
+| `--potential <name>` | string | `lj` | Select a native rgpot backend or an engine plugin. `--list-potentials` lists the names, aliases and build requirements for this binary. |
+| `--list-potentials` | flag | off | Print backend availability without loading a model or reading a geometry. |
+| `--potential-config <file>` | path | none | Unpacked Cap'n Proto `PotentialConfig` from the canonical rgpot schema. Its arm must match the selected backend. Explicit model, device, task, charge and spin options override the matching fields. |
+| `--lammps-params <file>` | path | none | Parameters file for `--potential lammps`. One directive per line: `units`, `atom_style`, `pair_style`, `pair_coeff` (repeatable), `type` (atomic number, repeatable, in LAMMPS type order), `mass` (amu, repeatable, or omitted), `boundary`, `newton_pair`. `pair_style` and `pair_coeff` values are the arguments of those LAMMPS calls, without the command name. `examples/lammps/lj-cut.params` is the three-atom lj/cut barrier. |
 | `--model <path.pt2>` | path | none | Model path; required for `--potential metatomic` (TorchScript `.pt`) and `--potential uma`/`omol` (AOTI `.pt2` UmaPot). Build with `-Duse_rgpot_uma=true` (or `-Duse_rgpot_metatomic=true`); without it the binary reports `--potential uma/omol requires rgpot UmaPot (-DRGPOT_HAS_UMA)`. Combined with `-Duse_openblas=true`, meson static-includes `libopenblas.a`, hides `cblas_*`, and drops campaign `libira.so`'s `DT_NEEDED libopenblas.so.0` so torch AOTI keeps `cblas_sgemm_batch` (shared `libopenblas` SIGSEGVs at 0x160 in `inner_small_matrix_thread` on the first UmaPot force). |
+| `--oracle-path <engine\|direct>` | enum | engine for UMA, else `direct` | `engine` loads the potential's rgpot engine plugin (the versioned `rgpot_engine_*` C table) with `dlopen`, one handle per rank. `direct` evaluates the backend compiled into the binary and stays selectable for one release. Unset, a potential with a generic engine (`uma`, `omol`, `cpmd`, `lammps`) takes the engine path and every other potential takes `direct`; an explicit value is always honoured, and a missing engine library is an error, never a fall back to `direct`. Both drivers print `[startup] oracle path=engine\|direct potential=<name> reason="..."` on rank 0 and record `oracle.path` in the tracking run; the engine path also prints `[startup] engine library=... abi=... arm=... model=... sha256=...` and records `engine.*`. Needs Cap'n Proto. `uma`/`omol` map to `libuma_engine.so` (`UmaParams` from `--model`, `--task-name`, `--device`, `--uma-charge`, `--uma-spin`). `metatomic` (raw model only: rotation averaging, probes, uncertainty and the determinism policy stay on `direct`), `xtb`/`gfn2`/`gfnff`, `lj`, `cuh2`, `mopac` have registry entries that need an engine library through `--potential-library`. |
+| `--potential-library <path>` | path | none | Engine library to load instead of the potential name's default (engine path). |
+| `--engine-dir <dir>` | path | none | Directory holding the default engine library (engine path). Without it the library is looked for, in order, in `$RGPOT_ENGINE_PATH` (colon separated), `<exe dir>/../lib`, `<exe dir>/../lib64`, `<exe dir>`, and `<exe dir>/subprojects/rgpot/CppCore/rgpot/<Backend>` (a development build tree, e.g. `UmaPot`), then the loader's search path (rpath, `LD_LIBRARY_PATH`). When none holds it, the error names every place searched. |
 | `--device <dev>` | string | `cpu` | Metatomic or UMA execution device, `cpu` or `cuda`. |
 | `--task-name <name>` | string | `omol` | UMA task head. |
 | `--uma-charge N` | int | 0 | UMA total charge. |
 | `--uma-spin N` | int | 1 | UMA spin multiplicity. |
+| `--cpmd-scf-max-iter N` | int | 400 | SCF steps one CPMD force call may spend; a call that reaches it fails and the search rejects the geometry. |
+| `--cpmd-scf-convergence TOL` | double | 1e-5 | CPMD `CONVERGENCE ORBITALS` criterion. |
 | `--metatomic-rotations N` | long | 0 | SO(3) rotational averaging count for metatomic predictions. |
 | `--metatomic-lebedev N` | int | 0 | Opt-in Lebedev-Laikov node set for SO(3) averaging: `0` (off), `6`, `14`, or `26`. Default `0` leaves the rotation-count path unchanged. |
 | `--oracle-ira-align <bool>` | bool | false | Rigid IRA alignment of each geometry onto the reactant immediately before the oracle energy evaluation. Default false, so a rotated geometry is evaluated unchanged. |
@@ -257,8 +338,67 @@ trust metric, and training-chain seeding.
 | `--nwchem-dft-energy-convergence <tol>` | double | 0.0 | Optional DFT energy convergence in Hartree; 0 keeps the NWChem default. |
 | `--nwchem-charge N` | int | 0 | Total molecular charge. |
 | `--nwchem-multiplicity N` | int | 1 | Spin multiplicity `2S+1` (use `2` for doublets). Open shell is multiplicity, not scf-type `uhf`; `mult>1` adds `odft` to the DFT block. |
+| `--mopac-charge N` | int | 0 | Net charge for --potential mopac. Default 0. |
+| `--mopac-spin N` | int | 0 | OpenMOPAC spin excitations (not multiplicity). Default 0. |
+| `--mopac-model N` | int | 4 (AM1) | OpenMOPAC model index. Default 4 (AM1). |
+
+### Shared oracle configuration {#shared-oracle-configuration}
+
+Both executables use Argum for their common potential options. Run
+`gprn --list-potentials` or `gprd --list-potentials` to see which backends
+were compiled. A compiled frontend can still require an external calculator
+library or a model file.
+
+The run configuration carries the canonical rgpot `PotentialConfig`. For
+example, a GP band calculation with the platinum Morse potential can use:
+
+```toml
+[run]
+reactant = "reactant.con"
+product = "product.con"
+
+[oracle]
+potential = "morse"
+
+[oracle.parameters.morse]
+de = 0.7102
+a = 1.6047
+re = 2.897
+cutoff = 9.5
+```
+
+`gprn --config platinum.toml` translates these settings into the run's
+Cap'n Proto message. Unknown parameter names, invalid types and multiple
+backend arms are errors. Geometry and species remain in the CON files.
+
+Both executables also accept the backend message directly:
+
+```sh
+printf '%s\n' '(morse = (de = 0.7102, a = 1.6047, re = 2.897, cutoff = 9.5))' | \
+  capnp encode subprojects/rgpot/CppCore/rgpot/rpc/Potentials.capnp PotentialConfig > platinum.bin
+gprd --pos start.con --potential morse --potential-config platinum.bin
+```
+
+This uses the schema's standard binary representation. The same setting
+message supplies an engine's native parameter arm when that engine accepts
+it. Dimer search parameters retain their existing `--config` format.
+
+Native selection includes `lj`, `lj_cluster`, `morse`, `zbl`, `cuh2`, the
+Fortran potentials, xTB, tblite, D3, D4, expressions, MOPAC, NWChem, CPMD,
+Skala, UMA and metatomic when compiled. D3 and D4 are dispersion corrections;
+use them as terms of a suitable total potential. Morse uses an energy shift
+at its cutoff; `lj_cluster` removes periodic wrapping but keeps rgpot's
+shifted cutoff convention. Benchmark inputs must use the same convention.
 
 **NWChem notes (gprd and gprn):** dual-RRR (`--gp-hssvd-dual-lapack-rrr`) is forced off for `--potential nwchem` because `libnwchemc` exports LAPACK symbols that clash with the dual-RRR path. The engine is `dlopen`'d with `RTLD_LOCAL|RTLD_DEEPBIND` so those symbols do not become the process-global `dpotf2` used by ScaLAPACK Cholesky during GP hyperparameter optimization. Oracle failures throw into the CLI and exit with code 2 (not SIGABRT). After a successful NWChem run, MPI is finalized only if it is still active (avoids OpenMPI exit code 14 when the engine already finalized).
+
+## Runtime
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--kernel-threads <N>` | int | 1 | Independent kernel-block threads per MPI rank. Requires linalg-threads 1. Default 1. |
+| `--environment-gpu-library <PATH>` | path | see description | stdpar GPU library for environment GP fitting and prediction. |
+| `--training-product-library <PATH\|scheme2:ENGINE>` | string | native products | {doc}`Scheme II matrix products <training_products>` for Cholesky and HS-SVD training: a GPU library path or `scheme2:fp64` / `scheme2:int8` for the CPU engines, with optional engine settings. |
 
 ## Output / report
 
@@ -266,6 +406,7 @@ trust metric, and training-chain seeding.
 | --- | --- | --- | --- |
 | `--output <path.h5>` | path | `gpr_neb_out.h5` | HDF5 output path. |
 | `--write-con <neb.con>` | path | none | Write a multi-frame readcon spec-v2 file with per-image energy and `neb_band`/`neb_bead` metadata. |
+| `--con-output <neb.con>` | path | none | Same file as `--write-con`. |
 | `--oracle-stencil <path>` | path | none | After convergence, measure the saddle and every positive and negative Cartesian displacement once across MPI ranks. Write measured energies, gradients, species, cell, physical call count, and measurement wall time to JSON. An incomplete stencil or failed write returns a nonzero exit status. |
 | `--oracle-stencil-step <Angstrom>` | float | 0.01 | Finite positive displacement for the independent Cartesian validation stencil. |
 | `--trace-band-history <bool>` / `--no-trace-band-history` | bool | false | Record a per-outer-iteration band trace (energies, per-image posterior variance, hyperparameters) into the HDF5 `/trace` group and, when `--write-con` is also given, into the con-v2 trace file. |
@@ -274,6 +415,12 @@ trust metric, and training-chain seeding.
 | `--profile-predict-mean <bool>` | bool | false | Time-split the mean prediction path. |
 | `--profile-energy-split <bool>` | bool | false | Time-split the energy prediction path. |
 | `--profile-gradient-split <bool>` | bool | false | Time-split the gradient prediction path. |
+| `--mlflow-store DIR` | path | unset | Write the run to an MLflow file store (`mlruns`) directly from this process. |
+| `--mlflow-tracking-uri URI` | string | unset | Stream the run to a running MLflow tracking server (`http://host:port`). |
+| `--mlflow-experiment NAME` | string | unset | MLflow experiment name. |
+| `--mlflow-run-name NAME` | string | unset | MLflow run name. |
+| `--mlflow-tag KEY=VALUE` | string | none | MLflow run tag; repeatable. |
+| `--mlflow-timeout-seconds SECONDS` | float | 10 | Timeout per MLflow REST request. |
 
 Both `gprn` and `gprd` accept `--oracle-stencil` and `--oracle-stencil-step`.
 The Cartesian stencil contains `6*N + 1` independent oracle measurements for

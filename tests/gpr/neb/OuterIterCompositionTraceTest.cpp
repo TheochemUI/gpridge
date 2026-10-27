@@ -78,7 +78,9 @@ gpr::InputParameters makeTwoAtomGPParams()
     params.prior_nu.value = 20;
     params.prior_s2.value = 1;
     params.optimization_alg.value = "SCG_opt";
-    params.max_iter.value = 1;
+    // The hyperparameter fit honours this limit; the goldens record fits run
+    // to convergence, as the production 400 allows.
+    params.max_iter.value = 400;
     params.tolerance_func.value = 1e-3;
     params.tolerance_sol.value = 1e-3;
     params.lambda_limit.value = 1e16;
@@ -314,12 +316,12 @@ TEST(OuterIterCompositionTraceGolden, HarmonicGpOie)
     auto result = gpr::neb::gpNEB(harmonicOracle(), initial, final_state,
                                   /*n_images=*/n_images - 2, cfg, &session);
 
-    // Re-pinned 2026-07-24 with the regenerated golden: objective evolution
-    // moved the harmonic GP-OIE to converge one outer earlier, so the run now
-    // reports two outer iterations and two trace records (deterministic).
+    // The harmonic GP-OIE run is deterministic: three outer iterations and
+    // three trace records, with the principled nugget applied to the kernel
+    // sum before the likelihood noise is added.
     SCOPED_TRACE(gpr::neb::formatCompositionTrace(result.composition_trace));
-    ASSERT_EQ(result.outer_iterations, 2);
-    ASSERT_EQ(result.composition_trace.size(), 2u);
+    ASSERT_EQ(result.outer_iterations, 3);
+    ASSERT_EQ(result.composition_trace.size(), 3u);
     // Theta must be present on the GP-OIE composition path.
     for (const auto& rec: result.composition_trace) {
         EXPECT_GE(rec.theta.size(), 2u)
@@ -449,8 +451,8 @@ TEST(UncertaintyAwareBand, DefaultRunIsUnchangedAndTheFlagIsHonoured)
     const gpr::neb::GPNEBResult off = runHarmonicOie(false);
     // The flag defaults to off, so this is the run the golden already pins.
     SCOPED_TRACE(gpr::neb::formatCompositionTrace(off.composition_trace));
-    ASSERT_EQ(off.outer_iterations, 2);
-    ASSERT_EQ(off.composition_trace.size(), 2u);
+    ASSERT_EQ(off.outer_iterations, 3);
+    ASSERT_EQ(off.composition_trace.size(), 3u);
     EXPECT_TRUE(std::isfinite(off.barrier_energy));
 }
 

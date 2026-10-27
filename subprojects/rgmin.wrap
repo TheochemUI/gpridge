@@ -1,8 +1,11 @@
 [wrap-git]
 directory = rgmin
 url = https://github.com/OmniPotentRPC/rgmin.git
-# Accepted-step convergence policies use an additive C options record.
-revision = f85d7dda34de7081c9cc16ca549c4cf656924a3f
+# rgmin 0.5.2: Newton-CG, the geometry step, the rigid workspace, the
+# ODE12r integrator behind the rg- band engines, and the no-cap request
+# (a negative maxmove) for the hyperparameter minimizers, with SCG reducing
+# in plain order so it keeps parity with the in-tree trajectory.
+revision = v0.5.2
 
 [provide]
 dependency_names = rgmin

@@ -8,7 +8,512 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
-## [0.3.0](https://github.com/theochemui/gpr_optim/tree/0.3.0) - 2026-07-24
+## [0.5.0](https://github.com/theochemui/gpr_optim/tree/0.5.0) - 2026-10-25
+
+### Added
+
+- A band run writes its whole training set to `band.h5` under `/training` (`positions`, `gradients`, `energies`), so the fitted GP can be rebuilt from the band file alone. It also writes the final training set as `<archive>/training` and the fitted kernel as `<archive>/kernel.txt`; a `gprd` run seeded from that archive starts from the band's kernel and the pruned training set instead of every archived oracle call.
+- Both command-line programs share their Argum potential options and native
+  rgpot constructor registry. `--list-potentials` reports compiled support.
+  Oracle parameters use the canonical Cap'n Proto `PotentialConfig`, carried
+  inside the unified run configuration or supplied with `--potential-config`.
+  Owned native backends retain batch evaluation, uncertainty channels and their
+  advertised concurrency restrictions.
+- C ABI 1.1, additions only: `GPR_ABI_CHECK()`, `gpr_abi_version`,
+  `gpr_last_status`, `gpr_last_error_copy` and `gpr_status_name`; the status
+  codes `GPR_ERR_SIZE_LIMIT`, `GPR_ERR_ORACLE`, `GPR_ERR_UNSUPPORTED` and
+  `GPR_ERR_ABI`; `gpr_set_linalg_mode`, `gpr_set_linalg_threads`,
+  `gpr_set_training_product` and `gpr_check_model_package` for the
+  `--linalg-mode`, `--linalg-threads` and `--training-product-library` options
+  and the model package ISA check; `gpr_dimer_search_report` with the
+  convergence flag, stop reason and zero level of a dimer search;
+  `gpr_neb_result_convergence_status`; `gpr_potential_from_force`. A
+  `gpr_optim.pc` pkg-config file is installed, and `abi/gpr_optim_c.symbols`
+  records the exported functions.
+- Distances take the minimum image along the periodic axes of a slab or a
+  wire only. A cell row of zeros is an open axis: `geometry::PairBox` builds a
+  minimage `mi_pbc_cell` for such a cell, takes the nearest image over the
+  lattice of the other rows and none along the open ones, and every distance,
+  descriptor and pair-cutoff consumer reads the mask from the cell it already
+  receives. A cell with three nonzero rows keeps the `mi_cell` path bit for
+  bit. `subprojects/minimage.wrap` and the CMake fallback pin minimage main at
+  bc7780d. `InputParameters::cell_periodic` (default all periodic) zeroes the
+  rows of the open axes when the GP takes its cell.
+- GP-NEB accepts an explicit convergence force norm through the command line,
+  TOML and binary configuration. The selected norm applies to physical forces,
+  band forces and the force error used for posterior refits. The default keeps
+  the atomic saddle and Euclidean whole-band criteria.
+- GP-OIE image GPs in `gprn` assemble the joint energy-force prior through `ManifoldEnergyForceKernel` on an `InternalCoordinateChart` when molecular internals exist, including the classic CHEMGP and GPRD_ZBL profiles on the global model (per-image charts remain EXTENDED-only). Off-manifold directions keep zero prior variance. `--gp-geodesic-image-prior` composes the geodesic heat kernel with the chart kernel; each component keeps its own parameters and pair metric, and a NEB seed transferred to GPRD preserves them.
+- Hyperparameters of the charted (composite) Sexpat kernel are fitted. `optimize()` maximizes the marginal likelihood with its exact gradient under an attached `InternalCoordinateChart`, and `evaluateDirectionalCurvature` supplies exact second derivatives, including the configured log prior, so SCG's curvature mode works without a secant fallback. When the configured objective is a leave-one-out one, `optimize()` fits a charted kernel on the marginal likelihood for that call and restores the objective afterwards.
+- Meson option `use_rgmin` and CMake option `GPR_OPTIM_USE_RGMIN` build GP hyperparameter fitting and dimer steps on rgmin; builds without it keep the built-in solvers. Meson and CMake refuse an rgmin whose header declares a major other than 1 or a minor below 28 and name the required and found versions, and the first rgmin call at run time compares the compiled-in ABI stamp with the library and raises an error naming both. The installation guide states the required ABI.
+- Native fit replay reports phase times, work counts, and sampled peak memory for
+  each MPI rank. The snapshot excludes archive loading and training-error checks.
+- Optional mimalloc allocation (3.5.3 or newer) and scoped heap containers are available. Containers retain heap ownership across handle destruction and allocator rebinding, and preserve element destruction and alignment. The default allocator remains the system allocator; mimalloc 3.5.3 tolerates the early `free(NULL)` calls glibc 2.44 makes during C++ locale initialization.
+- Path-union internal coordinates keep Gabriel edges from the path endpoints, the climbing image and the current band, so a forming or breaking bond stays in the internal-coordinate chart. `gprn --relative-neighborhood-graph` selects the parameter-free Toussaint relative-neighbourhood graph, a Gabriel subgraph, instead.
+- Python: `set_linalg_mode`, `linalg_mode`, `set_linalg_threads`,
+  `set_training_product`, `training_product_configured`,
+  `check_model_package`, `backend_name`, `abi_report`, `check_abi` and
+  `_core.__version__`; `GPNEBConfig.linalg_mode` with the `LinalgMode` enum;
+  `GPNEBResult.convergence_status`; `AtomicDimer.restart_along_weak_mode`,
+  `refine_saddle_from_measured_hessian`, `restart_from_higher_order_point` and
+  `get_energy_zero_level`. `get_termination_reason` names
+  `invalid_atoms_configuration`, which it reported as `unspecified`.
+- Sexpat pair vectors, `InternalCoordinateSet` bonds and the cutoff-free Gabriel and relative-neighbourhood bond graphs fold displacements through the minimum image whenever the 3x3 cell is nonzero, so periodic systems bond across the boundary instead of through the box. A zero cell keeps the Cartesian isolated-molecule path. `gprn` forwards its declared lattice into the topology.
+- Terminal dimer rotations keep measured Hessian directions in a Krylov subspace at each fixed midpoint, and each proposed Ritz mode is checked against an actual endpoint force before its curvature can certify convergence. Independent curvature directions are batched across oracle ranks; a measured negative mode rejects early, and positive saddle certification needs the complete physical space. Rotation probes stay in the observation archive without growing the GP training matrix, and requested index checks run before terminal rotation.
+- The C API adds `gpr_potential_from_force_with_uncertainty`, so C callers can wrap a force-with-uncertainty function as a potential. Python adds `PotentialWrapper.from_rgpot` and `gpr_optim.from_rgpot`, which accept either a real `rgpot::PotentialBase` object or a plain callable.
+- The C++ library provides typed kernel operators `Sum`, `Pullback(chart)`, `Project(N) = N K_q N^T` and `Kronecker(k, M)`.
+- The Fortran module binds the NEB, dimer and minimizer searches
+  (`gpr_neb_search`, `gpr_dimer_search`, `gpr_minimize`) with `bind(C)`
+  callback interfaces, `DimerConfig` and `DimerReport` types, and
+  `stat`/`errmsg` arguments in the style of the intrinsic statements, together
+  with the runtime configuration calls and `gpr_check_abi`.
+- The NEB driver accepts the dimer's `--nn-frozen`, `--radius-only` and
+  `--evict-frozen` controls. Frozen-atom selection is applied before loading
+  the initial GP environment and retained during the search. These controls
+  change the surrogate representation; the physical potential retains every atom.
+- The `gprd --weak-mode-continuations COUNT` option permits bounded continuations along a weak mode when the complete Cartesian stencil leaves the saddle index unresolved. The default allows three continuations. The displacement uses the measured curvature rate and its effective mass, with the dimer translation limit as its upper bound. Every resulting midpoint must pass the force and index checks. A midpoint that remains uncertified retains that verdict and returns exit code 2. Search call counts include the rejected stencils and continuation measurements.
+- The `gprn` outer-iteration report line carries `hmode=` (hyperparameter fit in force), `hit=` (INLA mode-search iterations), `nsvd=` (stable-basis eigenfactorizations so far), per-iteration wall times (`pt_asm`, `pt_fac`, `pt_obj`) with the objective count `nobj`, and the resident size (`rss_mb`, `rss_peak_mb`, `rss_peak_phase`). The heap is trimmed at each outer boundary on glibc. Dimer phase logs time pair fitting, chart fitting and support expansion separately.
+- The converged climbing image carries a first-order-saddle certificate (`certifyClimbingImageIndex`, `--ci-index-certificate`, default true). It tridiagonalises the non-rigid Hessian by Lanczos on measured Hessian-vector products (2(3N-6) oracle calls, reported in their own `certificate=` bucket) and accepts the image only when the lowest curvature is negative and the second is non-negative. A refused image runs a standalone GP-dimer escape from the displaced image (`runIndexEscapeGpDimer`), with the band restart from the moved image as fallback, and the outcome prints as "Climbing-image index certificate: ...". `--index-test dimer|lanczos` selects the index test; a dimer that spends its 16-rotation budget is reported as unresolved.
+- The first GP dimer tutorial gains a surface example: a gold adatom on a frozen
+  Al(100) slab under EMT, converging to the bridge site of the hop between
+  hollows in about ten oracle calls.
+- The unified configuration schema carries `schemaVersion` (version 2), and
+  readers refuse a newer message. `LinearAlgebra` gains `mode`, `threads` and
+  `trainingProductLibrary`, set from a `[linalg]` TOML table (`mode`,
+  `threads`, `training_product`) and applied by `gprn --config` as
+  `--linalg-mode`, `--linalg-threads` and `--training-product-library`. The
+  suite checks every field ordinal against `schema/*.capnp.ordinals`.
+- `--band-certificate-force-scale 0` selects a constant-free band certificate (`gpr::neb::detail::bandDiscretizationCertificateHolds`) that compares the true perpendicular force at the climbing image with the chord leak `|F_along| tan(phi/2)`; a positive scale keeps the force-scale tier, and `--band-leak-bound true` requires the leak to be within the force tolerance. A whole-band midpoint check (`certifyBandMidpoints`, reported as "Band midpoint certificate" and folded into `Certified:`) requires the climbing image to be at least as high as the surrogate energy at every segment midpoint. A refused midpoint is measured with at most one oracle row per segment before the refusal stands. `--gp-manifold-chart <bool>` gates the classic-profile manifold chart.
+- `--gp-initial-log-move DISTANCE` (gprd and gprn, default 1) bounds how far the first step of a cold rgmin MAP fit moves the hyperparameters, in log units; 0 leaves the first step to the solver. `--gp-initial-log-move-scope first-step` caps only the first step of a cold fit, while the default `session` bounds the opening step of every line search in the session. C++ callers use `RgminOpt::setInitialLogMove`.
+- `--gp-variance-convention latent|predictive` selects the posterior variance every backend reports. `latent` (the driver default) removes the likelihood nugget from the prior so the Cholesky and stable-basis backends agree; `predictive` is the classic `get_variance.m` definition.
+- `--hyperparameter-mode rgmin_scg` runs the NLML hyperparameter fit through rgmin SCG (Liu-Storey conjugacy) in builds that link rgmin. The built-in SCG stays the default mode.
+- `--linalg-threads N` on `gprn` and `gprd` sets the dense linear-algebra thread count (Eigen, OpenBLAS when linked) and records it in the provenance dump; the OpenMP runtime is left to the oracle adapters, whose compiled kernels are reproducible only single-threaded.
+- `--neb-band-engine rg-saddle-ode12r` and `rg-saddle-ode12r-exp`
+  run rgsaddle's ODE12r band stepper (Makri, Ortner and Kermode, J. Chem.
+  Phys. 150, 094109, 2019): forward Euler on the projected band force with
+  an embedded second-order error estimate, residual-controlled acceptance
+  and an adaptive step, one band evaluation per trial whether or not the
+  trial is kept. The `-exp` variant applies the per-image exponential
+  metric of Packwood et al. (J. Chem. Phys. 144, 164109, 2016) inside the
+  band projection, as Eq. (9) and (10) of the Makri paper write it, through
+  `rgsaddle_band_set_exp_precon` (rgsaddle ABI minor 22), with the energy
+  scale estimated on the first step. That band relaxes to the minimum
+  energy path of the metric's geometry, on which the Euclidean
+  perpendicular force does not vanish, so the inner relaxation converges
+  on the metric residual the library reports (Eq. (11) of the paper)
+  instead of the surrogate perpendicular force. Both need the library
+  path, from `--rgsaddle-library` or, when the flag is absent, from the
+  `RGSADDLE_LIBRARY` environment variable.
+- `--nebmode gp_local` relaxes a band on a pair-additive spline baseline fitted to every measured force plus a local GP residual on the atoms that carry the path, and measures one image per outer iteration. Each round opens with the local atoms and their shell moving against a standing substrate on the pairs that touch them, then hands over to the full band. On the OptBench Pt heptamer and Pt island it converges in 20 and 15 oracle calls against 442 and 347 for the true-force CI-NEB control, in 0.084 s and 0.075 s against 0.100 s and 0.079 s on one core with the vectorised Morse oracle.
+- `--restricted-variance-acquisition` (default off) sends an interior image to the oracle when its proposed-position energy variance exceeds the fitted likelihood noise s^2.
+- `--training-product-library scheme2:fp64` and `scheme2:int8` select CPU implementations of Ozaki Scheme II: residue products on FP64 GEMM or on INT8 GEMM (MKL, oneDNN or a portable kernel), recombined exactly with the Chinese Remainder Theorem. The reproducible distributed factorization, its extension, the wide triangular solves, the inverse and the Gram products then take their products from the engine and their panel work from fixed-order kernels, so the factor is identical at every rank and thread count with threaded integer or FP64 GEMM.
+- `--training-product-library scheme2:int8:provider=cuda` runs the INT8 Scheme II engine on NVIDIA INT8 tensor cores (`-Dscheme2_cuda=true` builds `libgpr_scheme2_cuda.so`). Residues are formed, multiplied and reconstructed on the device with the operations of the CPU engines, so products, factors and solves keep the bits of `scheme2:fp64` at every rank and device count.
+- `ActiveLearningSession::setEvidenceRefitTrigger` conditions acquired rows that the posterior explains at the held theta until the contradiction evidence accumulated since the last hyperparameter fit reaches one nat. `measuredRowsAgreeWithPosterior` reports the evidence. Off by default.
+- `GPDimer` honours `ase.constraints.FixAtoms`: the fixed atoms are the frozen
+  atoms of the dimer's atoms configuration, the dimer's coordinates,
+  observations and orientation cover the moving atoms only, and the fixed atoms
+  come back with exactly the coordinates they went in with. Any other constraint
+  type, or a constraint that fixes every atom, raises `ValueError`.
+- `GaussianProcessRegression::fittedHyperparameterInformation` returns the observed information of the fitting density in free log coordinates, with the matrix mapping them to the packed kernel and noise parameters. The density includes the MAP penalty, the kernel priors, the fit rows and the target scale. `setRetainFittedHyperparameterDensity(true)` retains the snapshot; it is off by default and the call returns false when the model no longer holds the fitted parameters.
+- `GaussianProcessRegression::setOutputScaleFloor` floors the output standardization scale at sqrt(jitter) * rms(|G|) * rms(|R - mean R|), so a near-flat energy target no longer amplifies the standardized gradient targets without bound. A wide energy range is unchanged. Off by default.
+- `GaussianProcessRegression::setSkipUnchangedSubsetFit` skips a hyperparameter fit when an append leaves the farthest-point subset, theta, noise and fit configuration unchanged; the new rows are conditioned at the held theta. `setSubsetFailureEscalation(false)` keeps the subset estimator when the subset fit does not converge, and retries on all rows only if the objective is not finite. Both are off by default.
+- `NEBPath::setSpringRestLengths` gives NEB springs per-segment rest lengths, and arc-length reparametrisation places images at the cumulative rest-length fractions. A band refinement resamples the converged band at the chord-leak equidistribution (`detail::chordLeakSpringRestLengths`), grows the image count by at most a factor of three, and holds that spacing while the refined band relaxes; `--neb-hold-refined-spacing` (default true) controls the hold.
+- `StationaryKernel` combines a squared distance with a radial function of it, and scale, sum and product close the radial leaves. `SquaredExponential` and `Matern52` report the first and second derivatives of the stationary value (right-hand derivatives on a nonnegative squared distance for Matern 5/2). On a coordinate chart, a stationary radial supplies the joint energy and gradient blocks from the value and these two derivatives.
+- `gpr::ConstrainedChartCovariance` builds the Jidling constrained covariance `K = N K_q N^T` on the `InternalCoordinateChart` tangent basis, so off-manifold directions have zero prior variance.
+- `gpr::bo::minimize` searches a boxed parameter vector with a scalar ARD squared-exponential Gaussian process: it takes a loss callback, trains in the unit cube, and picks the next point by expected improvement or a lower confidence bound. Logarithmic bounds put positive scale parameters on a log axis. The scalar Gaussian process takes the kernel as an argument and builds a scaled Euclidean distance with a squared exponential when none is passed. `gpr::potentials::tersoffEnergy` provides the Si-O Tersoff energy with central-difference forces.
+- `gprd --gp-dimer-trace off|auto|<dir>` writes the dimer loop trace to a readcon-db Corpus (one trajectory per phase, energy and frame_index in CON metadata). The training ObservationArchive is unchanged. HDF5 remains a fallback when no corpus is attached.
+- `gprd --gp-learn-noise [true|false]` learns the joint [E,F] likelihood noise with SCG under the NLML objective, as `gprn --gp-learn-noise` does. The trailing log(sigma2) entry joins the hyperparameter vector and the objective scaling treats it like the log-magnitude.
+- `gprd --gp-seed-archive DIR` seeds the dimer training set from the rows of a readcon-db observation archive (raw energies, as `gprn` writes them), so a dimer started from a band-placed guess begins with the observations the band already paid for.
+- `gprd` and `gprn` take `--linalg-mode reproducible|library`. `reproducible`, the default, keeps the tile-ordered distributed factorization, solves and inverse with single-threaded products inside each tile, so a run gives the same bits at every rank and thread count. `library` calls the ScaLAPACK (or SLATE) routines with the BLAS threaded at `--linalg-threads`, as before the tile kernels; its rounding depends on the process grid. Changing the mode drops every cached factor, inverse and replica.
+- `gprd` prints the final midpoint energy, force norm, curvature and coordinates in a parseable block at the end of a single-ended run. A second identical nonterminal convergence witness is treated as a fixed point of the outer loop, and the run stops with a stated reason instead of repeating up to the outer cap.
+- `gprn --gp-ls-seed-chemical-floor` (default off) floors each pair type's length-scale seed, and the MAP prior's per-pair anchor, at the covalent descriptor scale 1/r_bond. This keeps a spectator pair that barely moves along the path from seeding a collapsed length scale.
+- `gprn --gp-reactive-types` (default true) gives atoms whose covalent bond set differs between reactant and product their own atom type `Z<n>*`, so the Sexpat kernel fits separate length scales for reactive pairs and keeps those of spectator pairs. `gpr::geometry::assignReactiveAtomTypes` compares the two bond graphs (Cordero radii, minimum image, 1.25 (R_a + R_b) tolerance), and `loadAtomsConfigurationFromFrame` takes the product frame.
+- `gprn --metatomic-lebedev N` averages the oracle over a Lebedev-Laikov SO(3) node set (N = 6, 14 or 26; default 0, off), and `--oracle-ira-align` (default false) aligns the structure with rigid IRA immediately before each oracle energy evaluation. Both stay off by default, leaving the `--metatomic-rotations` path unchanged.
+- `gprn --neb-band-engine <kind>` selects the inner-band stepper: `rg-lbfgs` (the default when rgmin is linked), `rg-fire` (rgmin FIRE2), `rg-saddle` (rgsaddle band session, needs `--rgsaddle-library FILE`), `rg-saddle-rtr` (Riemannian trust region, trust radius from `--neb-lbfgs-max-move`) or `internal-lbfgs` (the built-in stepper, the default without rgmin). Unknown kinds exit 1 and list the valid values. `rg-saddle` also works in builds without rgmin; `rg-lbfgs` and `rg-fire` need it. Python exposes the choice as `BandEngineKind`.
+- `gprn --potential cpmd` builds `libcpmd_engine.so` when `-Duse_capnp=true`. The plugin hands CPMDParams to CPMDPot, and CPMDPot loads `libcpmdc.so`. The deck is a 14 angstrom cube.
+- `gprn --rgsaddle-library FILE` loads librgsaddle and tests the converged saddle for index 1 with a lowest-mode session on the true surface; `--index-test lanczos|dimer` picks the mode finder (default `lanczos`). `--rgsaddle-refine true` refines the band maximum with a partitioned rational function optimisation, and `--sella-min true` settles the result with SellaMin. `--rg-minmode-dimer true` (OCINEB option, default false) runs the climbing-image burst with the Dimer minimum-mode finder instead of the built-in `AtomicDimer`; Python binds it as `OCINEBConfig.rg_minmode_dimer` and `GPNEBConfig.rgsaddle_library`, and the Cap'n Proto config carries it as `rgMinmodeDimer`.
+- `gprn --saddle-polish-force F` (library `gpr::neb::polishSaddleOnSurrogate`) Newton-polishes the converged climbing image on the surrogate with true-force verification, one oracle call per accepted step, on the complement of the rigid-body space, until its max true-force component is at most F. The energy uncertainty left at force F is F^2/(2 lambda); the run reports the remaining quadratic correction. Polish calls count as outer (to-convergence) calls.
+- `gprn --verbose` prints the oracle target planner stages (`[acq-plan]`), the inner-phase exit state (`[inner-exit]`), the support-boundary staging (`[drift]`), the fixed-point selection (`[fixed-point]`) and a withheld hand-off bypass (`[handoff]`).
+- `gprn` accepts `--potential cpmd`. The oracle is `libcpmd_engine.so` through the rgpot engine table, with BLYP at 70 Ry. Silicon is sent as `LMAX=D` and `LOC=D`, nitrogen as `LMAX=P` and `LOC=P`.
+- `gprn` and `gprd` accept `--oracle-path engine|direct` (default `direct`), `--potential-library` and `--engine-dir`. With `engine` the potential runs through its rgpot engine plugin instead of the backend compiled into the binary; `uma` and `omol` map to `libuma_engine.so`. Rank 0 prints the library, engine ABI version, params arm and model digest, and the tracking run records them.
+- `gprn` and `gprd` accept `--potential lammps` with `--lammps-params`. The oracle is `liblammps_engine.so`, which dlopens `liblammpc.so`. A parameters file names the pair style, the coefficients and the atomic-number map.
+- `gprn` and `gprd` can select Scheme II matrix products during Cholesky and HS-SVD training
+  with `--training-product-library`. The GEMMul8 adapter keeps binary64 inputs
+  and outputs, reuses device buffers, and limits its modular workspace.
+- `gprn` parses TOML configuration through one unified schema, preserves its defaults, and rejects invalid enum names and value types.
+- `pot::EnginePotential` wraps a potential reached through an rgpot engine plugin (the versioned `rgpot_engine_*` C function table), checks the ABI version, and adapts to `PotentialWrapper` with the engine variance as force noise. `pot::resolveEngine` and `pot::openEngine` map a `--potential` name to its engine library and params message (explicit path, then an engine directory or `$RGPOT_ENGINE_PATH`, then the loader search path). `pot::reportEngine`, `pot::formatEngineReport` and `pot::recordEngineProvenance` report the library path, ABI version, params arm and model SHA-256.
+- gpr_optim compares the C ABI stamp of the loaded readcon-core library, and of the loaded readcon-db library, with the stamp in the header it was built against. The check runs before the first frame is read or written and before an observation archive or trace corpus opens, and a mismatch fails with both stamps named. A `static_assert` repeats the major and minor test at compile time.
+- gpr_optim compares the rgpot-core C ABI stamp of the loaded rgpot library with the header it was built against before the first rgpot potential is built, and fails with both stamps named on a mismatch. Meson and CMake reject an `rgpot.h` that does not declare major 1 and a stamp, and a `static_assert` repeats the test at compile time. The installation guide lists what the stamp covers and what it does not. `gprd` and `gprn` print a `[startup] abi` line per checked library, in the format of the `[startup] engine` line (library, header stamp, loaded stamp, status verified or UNVERIFIED), `gprn --dump-cli-args` repeats them, and a configuration without the rgpot-core header warns at configure time and reports rgpot-core as UNVERIFIED.
+- gprn and gprd accept --potential eam_al and --potential tersoff when the Fortran kernels are in the build.
+
+### Developer
+
+- GP fit and kernel internals avoid redundant work: the HS-SVD basis serves the exact-curvature probes, SCG uses the cached Cholesky factor and a training-side alpha-K contraction, appended observations reuse the Cholesky factor, covariance tiles reuse destination storage, LOO calibration is certified from the Cholesky diagonal, ScaLAPACK gradient traces are matrix-free, and the band's expected-improvement pick uses an energy-only variance probe.
+- Prediction, chart fitting and conditioning internals changed without interface changes: the Cholesky backend predicts through inverse-distance descriptors, environment residuals contract in feature space, chart fits stream geometry rows, and conditioned searches reuse regularized factors when pruning.
+- The Birkholz board runner takes an `ORACLE=metatomic|uma` switch; charged cells run under UMA with the cell's charge and multiplicity passed as `--uma-charge` / `--uma-spin`.
+- The engine plugin path has a direct-versus-engine parity test (`test_engine_parity`, 1e-10 eV and eV/A) over stored Baker and Birkholz geometries; the C++ API HTML from doxyYoda is published at `/api-cpp/`; unbuilt top-level twin copies of `gpr/` sources are deleted and configure fails if one reappears; `GprMeanPotential` evaluates on the engine `force`/`forceBatch` surface with batched GP predict/variance.
+- The rgsaddle client takes request structures and signatures from the runtime's published C header; builds pin that header without compiling or linking the runtime.
+- The suite builds the C API from strict C99, runs Muller-Brown NEB and dimer
+  searches through the C, Fortran and Python bindings with failing oracles,
+  checks the exported C functions against their record, checks the Cap'n Proto
+  ordinals, reads the HDF5 band datasets back bit for bit, and fails when the
+  Python stubs and the extension disagree. One page per binding sits under
+  `docs/orgmode/bindings`.
+- Unreachable NEB training-prune, best-path force-ratio gate, second-growth state and dimer Eq. 19 estimate code, and duplicate root-level ParameterDefaults sources, are removed.
+
+### Changed
+
+- For training sets with energy and all Cartesian derivatives, distributed
+  Cholesky likelihood fits assemble inverse-distance kernel blocks on the ranks
+  that own them. The fit stores those blocks without replicating the full
+  covariance matrix. The blocks include the kernel nugget, likelihood noise and
+  numerical jitter; the constant covariance enters through a rank-one update. ([#distributed-fit-covariance](https://github.com/theochemui/gpr_optim/issues/distributed-fit-covariance))
+- GP-NEB reports mixed band forces as ``max_band_F`` and measured image forces as
+  ``max_measured_neb_F``, with the number of measured interior images. The band
+  diagnostic plot reads both log names and labels the mixed quantity explicitly. ([#force-provenance](https://github.com/theochemui/gpr_optim/issues/force-provenance))
+- Measured saddle recovery restores a contracted step radius when the measured
+  gradient change agrees with the Hessian model, within the configured step
+  limit and with independent saddle validation. ([#measured-recovery-radius](https://github.com/theochemui/gpr_optim/issues/measured-recovery-radius))
+- Distributed Cholesky rank-one updates communicate once per matrix block while
+  retaining the sequential rotation arithmetic. Both distributed linear algebra
+  backends use this update path. ([#rank-update-communication](https://github.com/theochemui/gpr_optim/issues/rank-update-communication))
+- The reproducible linear algebra mode uses the fixed tile order for SLATE
+  factorizations, substitutions, inverses and posterior covariance products.
+  It applies to ordinary binary64 products as well as Scheme II products. ([#slate-reproducible](https://github.com/theochemui/gpr_optim/issues/slate-reproducible))
+- C API errors carry their cause: an allocation failure returns
+  `GPR_ERR_ALLOC`, an LP64 index limit `GPR_ERR_SIZE_LIMIT`, an invalid
+  argument `GPR_ERR_INVALID_ARG` and an oracle that fails past the bound of the
+  search `GPR_ERR_ORACLE`, where 0.3.0 returned `GPR_ERR_INTERNAL` for all four.
+  Every failing call leaves a message; several returned a bare code. A callback
+  that writes a non-finite energy or force is a rejected trial in the dimer and
+  NEB searches and ends `gpr_minimize`, which trained on the value before.
+- CUDA prediction products reuse pinned host and device storage per caller
+  thread. Each batch transfers its operands and offsets together, then returns
+  the results through a private stream. Changing the CUDA device releases the
+  storage on its owning device. The exact product accumulation is unchanged.
+- Classic-profile hyperparameter refits are capped at the training-revision cadence and skipped when the objective is stationary at the current theta. The stationarity test takes its curvature from a gradient probe of the current objective when no cached model exists, so the one-step refit and the skip engage instead of running the full optimizer every outer iteration.
+- Climbing-image-only GP-OIE spends one oracle row per outer iteration where the search moves, not three or four: a trust-radius stop evaluates the frontier image, the force-convergence stencil buys the two neighbours of the climbing image, and h-refinement at the ridge is driven by the midpoint certificate (the chord-leak report forces a pass only under `--band-leak-bound` or the measured band tier).
+- Distributed triangular substitution collects immutable factor panels in groups, preserving the arithmetic order while reducing row collectives.
+- Full canonical tile updates can write directly into distributed matrix storage while keeping the same arithmetic order.
+- GP hyperparameter fits accept a step by approximate Wolfe conditions (Hager and Zhang 2005, equations 4.1 to 4.3) when objective rounding hides a decrease near stationarity, with a relative value window of `1e-6`. The additional path requires both slope conditions; gradient stopping keeps the configured criterion.
+- GP-OIE climbing-image activation requires the eOn force threshold (`max(ci_activation_tol, ci_activation_factor * F0)`) and an interior energy maximum on the current band, instead of also requiring posterior peak confidence and band-wide variance convergence. The stricter checks run on the accept path (force tolerance, mountain-pass, band maximum, path ceiling, adjacent-perpendicular MEP certificate), so a band that keeps moving no longer starves activation.
+- In builds that link rgmin, the INLA posterior-mode search uses rgmin Newton/RFO steps confined to the hyperparameter log-box, and the meson setups pass `-Duse_rgmin=enabled`.
+- Pin the CON reader to its 0.17.1 release and the observation store to readcon-db 0.2.0. Both use the same published reader.
+- The CON reader handles empty input and trailing whitespace consistently across
+  serial and parallel parsing.
+- The NEB spring constant ceiling defaults to 5.0 eV/A^2 (the eOn value) in `gprn --spring-constant`, `GPNEBConfig`, the C API `gpr_neb_config_defaults` and the Python `GPNEB` / `GPNEBSession` constructors, up from 0.1. At 0.1 a steep exothermic band tears within one relaxation and hides the barrier inside one segment, so the climbing image never activates.
+- The band row ceiling scores each training row with a factor taken in observation-major order, so every precision block is a solve on the trailing rows of that factor. The collective call shares the covariance blocks and the per-row scores out across the ranks. On the ethane hydrogen abstraction band in library mode the scoring takes about a third of its former time (4.7 s to 1.7 s on rank 0), with the same oracle calls and barriers.
+- The dimer uses a requested Cartesian stencil to decide terminal index recovery,
+  avoiding a separate projected Hessian measurement and terminal mode rotation.
+  Searches without that stencil retain the adaptive index check.
+  A higher-order rejection enables a measured negative-pair check between complete
+  stencils. That check requests an escape when both curvatures are negative; the
+  full Cartesian certificate decides whether the saddle is accepted.
+- The internal-coordinate retraction stops at least-squares stationarity (step, damped step, residual decrease, or `J^T r` below machine resolution) instead of iterating to an epsilon target that redundant primitives cannot meet. `retractLinearizedReport` exposes the iteration count and residual.
+- The native readers use readcon-core with CON 3.1 support, corrected restart
+  parsing, and indexed trajectories. Observation archives use readcon-db with
+  compressed CON storage and automatic growth of the database map.
+- The rgmin and rgsaddle backed engines are named `rg-` throughout where
+  they were `dest-`. The `--neb-band-engine` values are `rg-lbfgs`,
+  `rg-fire`, `rg-saddle`, `rg-saddle-rtr`, `rg-saddle-ode12r` and
+  `rg-saddle-ode12r-exp`; the option and configuration key
+  `dest-minmode-dimer` / `dest_minmode_dimer` is `rg-minmode-dimer` /
+  `rg_minmode_dimer`, with the Cap'n Proto field `rgMinmodeDimer` at the
+  same ordinal; the Python `BandEngineKind` members are `RgLbfgs`,
+  `RgFire`, `Rgsaddle`, `RgsaddleRtr`, `RgsaddleOde12r` and
+  `RgsaddleOde12rExp`; the C++ classes are `RgLbfgsEngine`,
+  `RgFireEngine`, `RgsaddleBandEngine`, `RgsaddleClient`, `RgMinMode`,
+  `RgSellaMin`, `RgSellaSaddle` and `RgEonNebEngine`, and the test
+  targets `test_rg_lbfgs_engine`, `test_rg_fire_engine`,
+  `test_rgsaddle_client`, `test_rg_eon_neb_engine` and
+  `test_rg_dimer_rotation`. The old names are not accepted.
+- The rgpot pin moves to the revision that publishes the rgpot-core ABI stamp. Since the previous pin it also brings the UMA contract fixes (an edge count outside the exported graph's range is refused, a charge, spin, task or composition the package lacks is refused, molecular input coordinates keep their precision, package publication retries through sharing violations), reuse of cached variance and stress, per-handle computed and served counts on the evaluation cache, validation of eindir callback results, collective MPI hosts, and process-lifetime NWChem engine handles. UMA-driven searches can change.
+- The stencil-index helpers expose a two-mode rejection test using eight gradient evaluations. A negative bound detects at least two negative modes within the measured error envelope. The production driver uses the complete Cartesian stencil for each continuation and final acceptance.
+- `gpr_neb_config_defaults()` in the C API and the Python session / `GPNEB` prepare path default `lbfgs_max_move` to 0.1 A (0.2 in 0.3.0), matching `GPNEBConfig`.
+- `gpr_optim.gp.GaussianProcess` accepts partly periodic cells, such as a slab
+  with `pbc=(True, True, False)`, where it raised `NotImplementedError`. It
+  passes `atoms.pbc` to the core as `cell_periodic`, and the core takes the
+  minimum image along the periodic axes only, in training and in prediction.
+  Only the cell vectors of the periodic axes must stay fixed between
+  observations.
+- `gprd` measures its interatomic trust against every observation rather than the seed rows alone, so the trust region grows with the dimer's own measurements. Dimer translation applies the Sella MaxInternalStep trust and a Gauss-Newton internal-coordinate retraction before a true-PES evaluation, so a GP trial cannot hand a collapsed geometry to the oracle.
+- `gprn --spring-constant` defaults to 5.0 (0.1 in 0.3.0) and `--gp-adaptive-prune` defaults to true (false in 0.3.0); `--help` and `docs/cli_reference.md` list these values. Pass `--spring-constant 0.1` or `--gp-adaptive-prune false` to restore the 0.3.0 behaviour.
+- `gprn` and `gprd` reach UMA (`--potential uma|omol`) through the rgpot engine
+  plugin by default. `--oracle-path direct` selects the compiled-in backend and
+  stays available for one release; potentials without a generic engine keep it.
+  The engine library is found without a flag next to a packaged runtime's install
+  prefix, in a development build tree, or through `$RGPOT_ENGINE_PATH`,
+  `--engine-dir` and `--potential-library`; when it is missing the run stops with
+  an error naming every place searched. Both drivers print and record the oracle
+  path each run used.
+- `gprn` and `gprd` refuse `--hyperparameter-mode` values other than `scg` together with the classic profiles (`chemgp`, `gprd_zbl`), which fix the NLML/SCG fit. In 0.3.0 the option was accepted and silently overridden.
+- `gprn` endpoint pre-assignment keeps the input atom ordering when the minimum-distance re-pairing would add covalent bond changes between reactant and product; the log line reports both bond-change counts.
+- gprn and gprd spend about one second less per run. Ranks launched on one
+  node leave Open MPI's libfabric BTL unopened (its close sleeps for a second
+  in MPI_Finalize), every band rank loads its potential at the start of the
+  search, and only the reporting rank hashes the model, on a worker thread
+  beside the engine load.
+
+### Fixed
+
+- RgminLbfgs, RgminScg, INLA and non-inertial RgminOpt sessions request no global
+  step cap by default through negative `maxmove` in the pinned rgmin 0.5.2.
+  Inertial RgminOpt sessions keep their $\log(2)$ cap. RgminOpt, the dimer
+  stepper and the L-BFGS band engine clear rgmin's default per-atom displacement
+  cap; each retains its own optimizer-specific bound.
+- The restore-or-continue policy learns from measured climbing-image forces.
+  Surrogate forces and the band relaxation phase do not update its reward or
+  its reference force. A pending decision waits for its measured outcome before
+  the policy samples another arm. ([#continuation-measured-force](https://github.com/theochemui/gpr_optim/issues/continuation-measured-force))
+- GP-NEB continuation sampling retains uncertainty after repeated zero rewards.
+  The sampler uses a uniform Beta prior with fractional measured rewards and
+  waits for a measured climbing force before updating the selected arm. ([#continuation-reward-prior](https://github.com/theochemui/gpr_optim/issues/continuation-reward-prior))
+- Measured climbing-image steps, band recovery and saddle polishing evaluate
+  each requested position on one MPI rank and share the result across the
+  search communicator. Oracle session restarts propagate to every rank before
+  value collectives. ([#measured-step-mpi](https://github.com/theochemui/gpr_optim/issues/measured-step-mpi))
+- Prediction arithmetic selection leaves training accumulators unchanged. Ozaki products retain cancellation residuals across slices, exponent windows, and chunks, with one final binary64 rounding. The CUDA product checks transfers and releases buffers on failure. GPU libraries must export `scheme_ii_product_launch_v2`. ([#predict-product](https://github.com/theochemui/gpr_optim/issues/predict-product))
+- A GP-OIE acquisition the oracle refuses is a rejected trial: the next outer
+  chooses another acquisition, and more than eight refusals in a row stop the run
+  with the consecutive-failure error, in place of an early unconverged stop. A
+  climbing-image dimer that stops on oracle failures fails that refinement and
+  returns the band, without claiming convergence, in place of ending the run.
+- A UMA model package exported on an AVX-512 host no longer dies with an illegal
+  instruction at its first force call on a host without AVX-512 (AMD EPYC). The
+  drivers and the engine registry read the `AOTI_CPU_ISA` field of the package
+  metadata, compare it with CPUID, and refuse a package the host cannot execute
+  with a message naming the package, its ISA and the missing extensions.
+- A `gprd` oracle row coalesced into its nearest EMD representative counts as a degenerate probe, so the degenerate-probe handback arms instead of the dimer bouncing on one representative for hundreds of outer iterations.
+- A build with `use_rgpot_uma` or `use_rgpot_metatomic` and the RPC arm compiles
+  rgpot's `potserv` again: the server includes `MetatomicPot.hpp`, and the rgpot
+  wrap now patches its targets to carry the torch, metatensor and metatomic
+  headers the engine targets already use. A full `ninja` succeeds in the
+  scalapack environments, and `rgpot_potserv_builds` fails when it does not.
+- A converged midpoint whose complete stencil shows a soft second negative mode, a weak mode the refinement resolves negative or a coarse curvature within twice the stencil resolution, is now left by partitioned rational-function steps measured on the oracle. The steps start from the stencil Hessian, update it by Bofill from each measured gradient, project rigid motion at the current geometry, and stop when the model has index one and the measured force is inside the tolerance. The force along such a mode stays below the convergence threshold across the whole flat ridge, so the weak-mode continuations and the surrogate order-one escape left the search on the ridge and each round cost a complete stencil. The probes stay out of the training set and only the end point becomes a training row.
+- A covariance that fails Cholesky is replaced by 0.5 (C + C^T) and factored once more before it is reported as not positive definite. The retry adds no jitter.
+- A failed oracle evaluation at a trial geometry no longer ends `gprd` or `gprn`.
+  A raised error (CuH2 "two atoms occupy the same position", a CPMD SCF that does
+  not converge) or a non-finite energy or force at a proposed geometry is a
+  rejected trial: no training row is kept, the dimer returns to its accepted
+  midpoint with a shorter next step, and the band restores its measured images
+  and halves its step bound. GP-OIE stencil and certificate targets the oracle
+  refuses stay unmeasured and are not requested again. A failure at the start
+  geometry or a band endpoint, or more than eight failures in a row, stops the run
+  with a message naming it.
+- A hyperparameter optimization mode set explicitly on `GaussianProcessRegression` survives `initialize()`. In 0.3.0 `initialize()` re-derived the mode from the profile string and reset it.
+- A per-image internal-coordinate chart that becomes undefined at a training row or probe, such as a dihedral over three collinear atoms in a crystal, is dropped for that image instead of stopping the band.
+- A periodic NEB takes minimum-image chords for the initial path, the tangent and the spring, and endpoint alignment no longer rotates a periodic cell. Fixed atoms stay on the reactant site.
+- A surrogate that has not predicted a new force within tolerance moves each atom by at most one band step, and a measured geometry keeps its oracle force.
+- A true-PES exception on a GP trial (for example an SCF failure at a proposed geometry) rejects the trial and restores the last accepted midpoint instead of aborting the process.
+- Activating frozen atoms no longer aborts when every frozen atom is already
+  active. With all frozen atoms inside the activation distance from the start
+  the inactive set is empty, and `ProblemSetUp::activateFrozenAtoms` asserted
+  that it never is; the call now reports no change. A dimer search on a system
+  with fixed atoms close to the moving ones stopped at that assertion.
+- Adaptive pruning keeps every row that is a current band image and the row nearest each image, the support of the trust region the band relaxes under.
+- An SCG warm start whose amplitude lies above the MAP log-amplitude barrier is now reported (`GaussianProcessRegression::lastWarmStartInfeasible`) instead of stalling the fit. In 0.3.0 every trial step crossed the barrier and the fit never moved. The dimer re-seeds an attached model's hyperparameters from its own rows when its warm refit reports this.
+- An exception that escapes `gprn` or `gprd` no longer aborts the process
+  through `std::terminate` with a core dump and, on most launchers, no message.
+  The driver prints `gprn: error: <message>` (or `gprd:`) and exits with status 1;
+  on more than one rank it ends the job through `MPI_Abort`, since the other
+  ranks may wait in a collective the failing rank never reaches.
+- An explicit `gprd --curvature-mode` takes effect after the configuration file is loaded, so the command-line value overrides the file.
+- An explicit `gprd --report-level` takes precedence over the configuration file, including silent output and detailed fit diagnostics.
+- Apply explicit periodic-axis flags before selecting and radius-seeding frozen neighbors, retaining the shared masked lattice during band refreshes and GP configuration updates.
+- Canonical tile products, Gram products, Cholesky factors and triangular solves
+  use a private compiled Eigen library. Application decompositions retain their
+  configured BLAS and LAPACK backend. Supported 64-by-64 products use wider vector
+  lanes while preserving the compiled kernel's accumulation order. Partial tiles
+  and unsupported processors use compiled Eigen.
+- Con files written by `gprn --write-con` and `--trace-con` carry the frame energy again. The energy is set through the readcon builder metadata instead of the header-line argument, which the writer ignores.
+- Dimer observation archives preserve the full cell matrix used by the geometry
+  loader, including the off-diagonal components of triclinic cells.
+- Dimer restarts read seed observations on rank zero and broadcast the rows to
+  all participating ranks. A single reader avoids archive lock contention across
+  nodes and gives every rank the same observations.
+- Distributed GP gradients reuse one covariance inverse with configured block
+  sizes, including the fine derivatives used to review tied length scales.
+- End a dimer search that cannot progress instead of spinning. A caller's
+  oracle-call budget (`AtomicDimer::setMaxOracleCalls`) stops the search
+  unconverged with the new `OracleBudget` termination reason; a dimer separation
+  that is not positive ends the search at once with `InvalidParameters`, since the
+  two images then coincide and every curvature is 0/0; and a run of 30
+  consecutive probes that add no distinct observation ends any search, not only a
+  burst, with `DegenerateProbe`.
+- Frozen atoms are activated against the moving atoms only; a full-frame geometry no longer activates every frozen atom.
+- Frozen substrate selection uses minimum-image distances for nearest-neighbour,
+  radius activation and radius eviction. The input lattice is installed before
+  the initial selection, so atoms across a periodic boundary enter the same local
+  environment as their translated images.
+- GP training under the reproducible selection, and every SLATE build,
+  computes on the 64-row automatic tile (or the configured block) instead of
+  the observation stride, which put a 5600-row SLATE trainstep on 7-row
+  tiles. The ScaLAPACK library routines keep the stride. Appending rows to a
+  cached factor whose order ends inside a tile rebuilds that tile instead of
+  refusing the append.
+- GP-NEB builds internal-coordinate charts only for image models with enough
+  observations to predict. An unchanged anchor and coordinate definition reuse
+  the chart across neighborhood refreshes, avoiding duplicate SVDs while keeping
+  the same primitive coordinates, periodic cell and local covariance.
+- GP-OIE bands no longer replay an outer iteration that cannot change the model. Every oracle measurement enters the training ledger, a staged proposal the ledger lacks is not dropped, a pending climbing-image activation member is bought by the selector, and a band the surrogate cannot move measures where it stands. A hand-off bypass is honoured once per burst, a measured climbing-image step that removes less than a tenth of the excess force leaves the step radius at zero, and a fixed-point exit requires that no oracle call happened in the outer.
+- GPNEB, GPNEBSession, and GPDimer take `model_profile` and forward it onto the search. The default is `gprd_zbl`, the profile named by the Baker production board. Pass `None` to leave the library default.
+- Hessian symmetrization in saddle searches, curvature models and Laplace approximations evaluates the average (H + H^T)/2 before overwriting the input matrix, so both triangles contribute.
+- Hyperparameter refits with `--hyperparameter-objective loo` (and local LOO) no longer reuse the marginal-likelihood gradient in the refit-skip test. In 0.3.0 that gradient is not small at a LOO optimum, so every outer iteration paid a full refit. The test now reads the gradient of the fitted objective, and the capped warm start and refit skip apply only to objectives with a cached curvature model (NLML); LOO refits run the full SCG.
+- INLA computes its length-scale domain from distinct geometries instead of repeated energy and gradient rows. Periodic extended systems retain the same distance range with less geometry work and memory.
+- In a periodic cell the band GP now cuts pair features at half the shortest lattice-row spacing when no pair cutoff is given, so a pair that crosses the minimum-image boundary no longer turns the predicted forces discontinuously.
+- Internal-coordinate charts on linear molecules (HCCH, HCN) threw "internal coordinate angle is collinear" in 0.3.0. A nearly collinear valence angle is now replaced by a pair of linear bends, dihedrals with a collinear inner triple are dropped, and a path topology applies this across every geometry of the path. An angle met exactly collinear at a later query uses the finite one-sided limit of its Jacobian instead of throwing.
+- Invalidate fitted posterior factors when the selected frozen environment changes, so global model leases rebuild on retained observations at the fitted hyperparameters.
+- Invalidate the dimer's unchanged-fit guard when the likelihood variance
+  changes, including noise-floor adjustments and changes between refits.
+- Keep the configured optimizer sequence across repeated fits when SCG exhausts its iteration budget, preserving the subset estimator and its failure status.
+- Measured dimer escapes use rank zero's trial geometry and acceptance decisions on every process.
+  This prevents MPI deadlocks when numerical differences would otherwise send ranks into different oracle and fitting calls.
+- Native band searches release their search state before finalizing the
+  Message Passing Interface (MPI) runtime. Normal shutdown runs process exit
+  handlers, so profilers can write buffered results.
+- One refused force call keeps the other geometries measured in the same step.
+  The search records the refused geometry and continues on the measurements that returned.
+  An acquisition whose every geometry is refused still stops.
+- Oracle batches preserve energy and force uncertainty separately and count attempted evaluations when callbacks fail. MPI sharing retains the owner's binary64 values, including signed zero. CUDA requests load the Torch runtime only for engines that use Torch.
+- Per-image GP materialization uses the same exact hyperparameter identity as
+  the global model. Matching infinite log parameters retain a valid cache,
+  while every finite parameter change and every NaN invalidate reuse.
+- Periodic GP fitting reuses radial pair geometry when the kernel has a finite cutoff. Energy, gradient and hyperparameter blocks share the same switched pair features.
+- Periodic GP-NEB reuses pair derivatives when assembling hyperparameter
+  curvature, avoiding repeated reconstruction of coordinate-channel blocks.
+  MPI ranks own distinct tiles and replicate their values without floating-point
+  reduction, preserving the arithmetic of the single-rank calculation.
+- Respect a reduced thread budget when overlapping tile computation with
+  communication, even when the pool retains workers from a larger budget.
+- Restoring a band also restores its climbing marker and the climbing image's
+  measured energy and gradient. The convergence check
+  applies the path energy ceiling and reuses measurements at the retained
+  geometry. Missing neighboring measurements still require oracle calls.
+  An unconverged restore restarts the outer loop so force decisions use the
+  restored geometry.
+- Retained-data fits print their requested phase summary. Distributed gradient profiles report inverse construction separately from kernel derivatives.
+- Reuse the measured dimer midpoint when refining a saddle from its Cartesian
+  Hessian. The refinement evaluates the starting geometry only when its saved
+  energy or gradient is incomplete or nonfinite.
+- SLATE host tasks use the configured numerical thread budget, bounded by CPU affinity. Each task keeps one BLAS worker to avoid nested oversubscription.
+
+  Cholesky inversion uses zero lookahead so panel broadcasts follow dependency order.
+- SLATE task teams are capped at the rank's share of its CPU affinity mask:
+  the mask divided among the ranks of the node that share it. Unbound ranks
+  on one node no longer run more spinning task workers than CPUs, which
+  stalled repeated factorizations at six ranks on eight CPUs.
+- The C dimer search runs from `gpr_dimer_config_defaults()`. The default
+  initial rotation tolerance was 5, outside the accepted (0, pi) radians, and
+  every search was refused; it is 0.0873 (5 degrees). The search evaluates the
+  starting midpoint instead of reading it as a measured stationary point with
+  zero energy and force, takes the reference positions from `R_init` when the
+  atoms descriptor has none, and fills the moving and frozen atom sets the
+  dimer checks. A NEB search that throws no longer leaks its result.
+- The Fortran `bind(C)` `NEBConfig` and `ModelConfig` types match `gpr_neb_config_t` / `gpr_model_config_t`, including `use_zbl_prior_mean` and the layered-chain, trust, ScaLAPACK and L-BFGS fields; in 0.3.0 the layouts differed from the C structs. The public enum constants include GP-OIE, TPE and EMD.
+- The GP band and dimer searches give the same answer at every MPI rank count, process grid and `--linalg-threads` count. The distributed Cholesky factor, triangular solves and inverse run as tile-ordered kernels on the block-cyclic layout; every reduction that crosses ranks (log-determinants, traces, the hyperparameter gradient, the diagonal of a covariance, the neighborhood LOO objective) uses an exact accumulator merged by integer addition; the alpha-K mean is contracted in fixed chunks; the shared kernel exponential is evaluated in fixed packets; BLAS and Eigen products run single threaded while the independent tiles of a factorization, solve or panel run on the configured threads.
+- The GP-OIE force-posterior readiness ceiling scales with the coordinate count and uses the model's total diagonal regularisation (likelihood variance plus jitter, `GaussianProcessRegression::getPhysicalTotalDiagonalRegularization`). In 0.3.0 a trace summed over every coordinate was held to a per-coordinate bound, so unobserved images stayed unresolved and the band measured one image per outer iteration.
+- The Gaussian process nudged elastic band method releases pending acquisitions
+  when a contact guard or the oracle refuses the geometry. Refused points remain
+  unmeasured. The search tries available targets and reports non-convergence when
+  recovery cannot progress.
+- The HS-SVD stable basis in 0.3.0 could drop a component that still mattered at the likelihood variance, and silently raised the likelihood variance to sqrt(eps) times the largest eigenvalue when the kernel had a near-null direction. This made reported posterior variances differ from the explicit posterior and from the dense Cholesky backend. A component now leaves the basis only when its squared singular value is below `chop_tol` times the likelihood variance, and the variance floor is the smallest noise double precision can resolve.
+- The INLA mode-finder bounds the signal variance by the same data-scaled ceiling as the MAP objective instead of a fixed variance of 2 in standardized units, so fits on targets that span more, such as a solid-state band, no longer pin the amplitude and collapse the length scales.
+- The Meson `gpr_optim_dep` dependency exports the library compile arguments and header dependencies, so Meson consumers build with the same numerical configuration, SIMD baseline and Eigen ownership as the library.
+- The NEB length-scale search keeps each scale at least 1/r_bond. The lower edge of that search was a thousandth of the descriptor diameter, and the shortest scale sat on it.
+- The `MorokumaExtended` IRC method adapts its step from the linear-model trust ratio (actual over predicted energy reduction); the 0.3.0 guard on the predicted descent never fired.
+- The `_core.pyi` type stubs match the 0.3.0 bindings: `DistanceMetricType` lists `MAX_1D_LOG`, `RMSD` and `EMD` (it listed `EUCLIDEAN` and `PERIODIC`), `DebugLevels.DEBUG_L3` and the `INLA_opt` optimizer value are declared, `GPNEBConfig` declares `oie_fixed_point_measured_step`, `oie_fixed_point_reparam` and `oie_hook_reparam`, and `GaussianProcessRegression.set_hyperparameters` takes `observations`, `atoms_config`, `update_sexpat`, `update_const` and `update_prior`.
+- The bounded optimizer adjusts displacements that round outside a length-scale
+  limit. Trial coordinates remain within their bounds, and the other coordinates
+  retain their full steps.
+- The climbing marker of the GP band no longer cycles between candidates that
+  measure no higher saddle. An image the adjacent-MEP recovery holds at its
+  measured source lies off the path and is no longer the climbing candidate
+  (19_hnccs: 107 to 92 calls at 4x2 in library mode). A handover between two
+  measured images now requires the candidate's predicted saddle energy, its
+  measured energy plus the change the surrogate's quadratic model gives along
+  its climbing step, to exceed the incumbent's; on a flat ridge both predict
+  the same saddle and the measured incumbent keeps the marker
+  (12_ethane_h2_abstraction: 136 to 107 calls).
+- The distributed TSQR thin SVD in ScaLAPACK builds composes right singular vectors from the Householder factors instead of `A^T U S^-1`. Modes eleven decades below the largest now stay orthonormal to machine precision on one and four ranks; 0.3.0 lost 4e-6 to 8e-6 of orthogonality. The geometry-based training-covariance assembly also records its distributed reduction.
+- The first GP dimer tutorial uses a two-atom system with a barrier. A diatomic
+  has one internal coordinate and its only first-order saddle is a barrier top;
+  the Cu2 example under EMT has none, so the search could not converge. The
+  tutorial now defines a double-well pair calculator, converges to the barrier
+  top, and documents `termination_reason`.
+- The hyperparameter objective gradient assembles derivatives from the training geometry the same way at every entry point, so fits with tied length scales are consistent.
+- The iterative GP solve verifies convergence against an explicit matrix-vector product and restarts when the recursive residual understates the remaining error. Reported residuals now describe the returned solution.
+- The reported posterior variance now carries the leave-one-out calibration factor on every backend. In 0.3.0 only the HS-SVD path applied it, so the dense Cholesky backend reported variances differing by that factor. `gpr::looVarianceCalibrationFactor` computes it for both, and the dense backend also reports it on the single-rank ScaLAPACK path.
+- The terminal saddle check reduces its finite-difference step when uncertainty in the measured weak subspace prevents an index decision. It includes uncertainty in cross terms and reuses stored gradients. The search and independent validator use the same rule and retain the full physical space.
+- The terminal saddle check requires a resolved negative mode and a positive
+  lower bound for its vibrational complement.
+  Directional error bounds retain coupling between candidate negative modes, so
+  error on a stiffer mode cannot mask a resolved second negative direction.
+  An unresolved Cartesian stencil returns failure.
+
+  When the positive bound is unresolved, a second comparison uses the weak
+  block's eigenbasis and the same measured gradients.
+  The transformed error envelope includes every coupling to the resolved
+  complement and an allowance for the rotation's Gram defect.
+  The larger valid lower bound determines whether the positive restriction
+  is resolved, conditional on the measured finite-difference error estimates.
+- The training-kernel geometry cache grew with configurations squared times dimensions squared (15 GB at 225 rows of a 22-degree-of-freedom system in 0.3.0) and exhausted memory on large problems. It is now streamed when it would not fit half of the available physical memory: each derivative block is rebuilt from the factored inverse distances and their Jacobians as a consumer reads it.
+- The transposed Cholesky factor used by the reproducible back substitutions no
+  longer holds a second copy of the factor's share in flight: tiles move between
+  each pair of ranks in batches of at most 128 MiB, so the workspace is the
+  transpose plus two batches. A solve at n = 93000 on four ranks of a 188 GB node,
+  which paged to swap until it was cancelled, now fits. Before the transpose or
+  the inverse is allocated, it is compared with the rank's share of the node's
+  available memory, and a shortfall stops the run with the memory needed and
+  available per rank instead of an OOM kill.
+  Invalidating the cached factor, transpose or inverse returns its storage, so a
+  refactorization no longer holds the previous factor and transpose beside the new
+  covariance.
+- Unset Cap'n Proto fields in a `--config` file load as the `gprn` command-line defaults (TPE acquisition, principled nugget on, length-scale prior on, spring constant 5.0, condition-driven MMF inner iterations). In 0.3.0 they loaded different schema defaults, for example `imspe` acquisition and principled nugget off.
+- Use the same solve-based trace for GP fit curvature at every ScaLAPACK rank
+  count. Switching between inverse contraction and triangular solves changed
+  optimizer steps when the process count changed.
+- While any image is above the force tolerance, a fully measured band takes one step along its oracle force and then waits to be measured again. One accurate probe does not reopen a long surrogate walk.
+- `--linalg-mode library` no longer faults when a rank's share of the covariance
+  exceeds 2^31 - 1 entries, as at n = 100000 on four ranks. LP64 ScaLAPACK forms
+  local offsets in 32-bit integers; the factorization, substitutions and inverses
+  of such an order run on the tile kernels, which index in 64 bits, and the root
+  rank prints one line naming the routine, order and grid. Eigensolvers and SVDs
+  of such an order stop with an error before any work. Redistribution between
+  the root and the grid packs panels by hand, and the transposed factor moves
+  with 64-bit counts.
+- `--molecular-rigid-motion true` removes overall translation and rotation from
+  the tangents, spring lengths, forces and trial steps of a molecular NEB path
+  without reassigning atoms. Fixed atoms and periodic cells retain their
+  physical frame, and the policy is off unless requested, so the publication
+  protocols keep their bands.
+- `GPDimer.run` now runs with the dimer settings `gprd` uses
+  (`canonical_dimer_parameters()`: separation, rotation and translation methods,
+  tolerances, phase limits), takes `fmax` as the force criterion and `steps` as
+  the outer-iteration limit, and accepts `max_oracle_calls`. It built its
+  parameters from `default_parameters()` alone, which leaves the dimer separation
+  and every tolerance at zero, so the images coincided, the curvature was NaN and
+  the outer loop never ended. `termination_reason` names why a run stopped, and
+  `AtomicDimer.execute` raises `ValueError` for a non-positive `dimer_sep`.
+- `GPNEB.write_con` preserves atom identities, isotope masses, fixed directions,
+  periodic flags and each image's cell through the readcon ASE adapter. Export
+  does not call the calculator or label an arbitrary potential as metatomic.
+- `default_parameters()` carries the dimer settings `gprd` runs with (separation,
+  rotation and translation methods, tolerances, phase limits) instead of zeros,
+  as its docstring always claimed, so `preset_parameters()` and a hand-built
+  `run_dimer` call define a dimer. The C API's `gpr_dimer_search` returns
+  `GPR_ERR_INVALID_ARG` for a config whose `dimer_sep` is not positive (one that
+  skipped `gpr_dimer_config_defaults()`) instead of running with coincident
+  images.
+- `gpr_backend_name()` returns `"stdpar"` on builds configured with `linalg_backend=stdpar`; in 0.3.0 it returned `"eigen"`. The C header lists `slate` and `stdpar` among the reported names.
+- `gprd` no longer places `/usr/lib` ahead of the pixi OpenMPI in `DT_RPATH`, so `libmpi.so.40` resolves to the environment copy without `LD_PRELOAD`.
+- `gprn --dump-cli-args` prints the resolved configuration without `--reactant` and `--product`; the usage check no longer rejects it.
+- `gprn --gp-model-profile chemgp` and `gprd_zbl` now turn off the per-image local-expert GP tier and its neighbourhood-refit maintenance. In 0.3.0 the local tier stayed active under these profiles, so predictions, band gradients and trust envelopes mixed local and global posteriors.
+- `gprn --help` and `docs/cli_reference.md` now state that `--nimages N` counts intermediate images, so `--nimages 8` builds 10 images including both endpoints. They also state that `--kappa-max 0` (or <=1) selects the principled default under `--principled-nugget`; `--principled-nugget false` turns the nugget and cap off.
+- `gprn --hyperparameter-objective` named on the command line now survives `--gp-model-profile`. In 0.3.0 the classic profiles (`gprd_zbl`, `chemgp`) reset the objective to NLML, so `--gp-model-profile gprd_zbl --hyperparameter-objective loo` fitted NLML while reporting LOO. The run log states the effective objective and where it came from.
+- `runOCINEBRefined` carries the coarse attempt's training set into the refined session instead of starting empty, restoring endpoints and coincident rows rather than re-purchasing them; whole-band "restore best climb" refreshes reuse rows already held at those positions. The returned result folds in every earlier attempt's call breakdown, outer iterations and refits (`OCINEBResult::refinements` counts the doublings), so the oracle-call ledger no longer shows an unexplained `transition=` remainder.
+
+
+## [0.3.0](https://github.com/TheochemUI/gpridge/tree/0.3.0) - 2026-07-24
 
 Baker-24 reaches **24/24 barriers on reference on both CPU and CUDA** under the
 classic Cartesian joint [E,F] GP-OIE stack.
@@ -112,7 +617,7 @@ classic Cartesian joint [E,F] GP-OIE stack.
   derivative builds when a rank owns the entire observation set; bit-identical.
 
 
-## [0.2.0](https://github.com/theochemui/gpr_optim/tree/0.2.0) - 2026-03-17
+## [0.2.0](https://github.com/TheochemUI/gpridge/tree/0.2.0) - 2026-03-17
 
 ### Removed
 

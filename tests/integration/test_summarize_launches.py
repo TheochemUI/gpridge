@@ -6,7 +6,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SUMMARIZE_LAUNCHES_SCRIPTS = [
     ROOT / "bench/fireworks/scripts/summarize_launches.py",
-    ROOT / "gpr/neb/summarize_launches.py",
 ]
 
 

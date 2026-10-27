@@ -15,8 +15,9 @@ spec.loader.exec_module(env)
 
 class EnvironmentTypesTest(unittest.TestCase):
     def test_equivalent_hydrogens_share_a_type_and_oh_is_separate(self):
-        frame = Atoms("HHHO", positions=[[0, 0, 0], [0.74, 0, 0],
-                                         [8.97, 0, 0], [8, 0, 0]])
+        frame = Atoms(
+            "HHHO", positions=[[0, 0, 0], [0.74, 0, 0], [8.97, 0, 0], [8, 0, 0]]
+        )
         for descriptor in ("knn", "soap", "knn+soap"):
             with self.subTest(descriptor=descriptor):
                 types, _ = env.environment_types([frame], descriptor=descriptor)
@@ -25,51 +26,68 @@ class EnvironmentTypesTest(unittest.TestCase):
                 self.assertNotEqual(types[2], types[3])
 
     def test_symmetric_partner_exchange_is_distinct_from_spectator_h2(self):
-        reactant = Atoms("H6", positions=[[0, 0, 0], [0.74, 0, 0],
-                                          [8, 0, 0], [8.74, 0, 0],
-                                          [16, 0, 0], [16.74, 0, 0]])
+        reactant = Atoms(
+            "H6",
+            positions=[
+                [0, 0, 0],
+                [0.74, 0, 0],
+                [8, 0, 0],
+                [8.74, 0, 0],
+                [16, 0, 0],
+                [16.74, 0, 0],
+            ],
+        )
         product = reactant.copy()
         product.positions[[0, 2]] = product.positions[[2, 0]]
         for descriptor in ("knn", "soap", "knn+soap"):
             with self.subTest(descriptor=descriptor):
-                types, report = env.environment_types([reactant, product],
-                                                     descriptor=descriptor)
+                types, report = env.environment_types(
+                    [reactant, product], descriptor=descriptor
+                )
                 self.assertEqual(report["reactive_atoms"], [0, 1, 2, 3])
                 self.assertEqual(len(set(types[:4])), 1)
                 self.assertEqual(types[4], types[5])
                 self.assertNotEqual(types[0], types[4])
 
     def test_surface_features_preserve_periodic_images(self):
-        surface = Atoms("Cu4H", positions=[[0, 0, 0], [2, 0, 0],
-                                            [0, 2, 0], [2, 2, 0], [0, 0, 1.5]],
-                        cell=[4, 4, 15], pbc=[True, True, False])
+        surface = Atoms(
+            "Cu4H",
+            positions=[[0, 0, 0], [2, 0, 0], [0, 2, 0], [2, 2, 0], [0, 0, 1.5]],
+            cell=[4, 4, 15],
+            pbc=[True, True, False],
+        )
         wrapped = surface.copy()
         wrapped.positions[0, 0] += 4
         for descriptor in ("knn", "soap", "knn+soap"):
             with self.subTest(descriptor=descriptor):
-                features = env.describe_environments([surface, wrapped],
-                                                      descriptor=descriptor)
+                features = env.describe_environments(
+                    [surface, wrapped], descriptor=descriptor
+                )
                 np.testing.assert_allclose(features[0], features[1], atol=1e-12)
 
     def test_linear_molecule_is_rotation_and_permutation_invariant(self):
-        frame = Atoms("HCCH", positions=[[-1.66, 0, 0], [-0.60, 0, 0],
-                                         [0.60, 0, 0], [1.66, 0, 0]])
+        frame = Atoms(
+            "HCCH", positions=[[-1.66, 0, 0], [-0.60, 0, 0], [0.60, 0, 0], [1.66, 0, 0]]
+        )
         rotated = frame.copy()
         rotated.rotate(63, "y")
         rotated.translate([3, -1, 8])
         order = [2, 3, 0, 1]
         for descriptor in ("knn", "soap", "knn+soap"):
             with self.subTest(descriptor=descriptor):
-                values = env.describe_environments([frame, rotated],
-                                                   descriptor=descriptor)
+                values = env.describe_environments(
+                    [frame, rotated], descriptor=descriptor
+                )
                 np.testing.assert_allclose(values[0], values[1], atol=1e-12)
                 types, _ = env.environment_types([frame], descriptor=descriptor)
-                reordered, _ = env.environment_types([frame[order]],
-                                                     descriptor=descriptor)
+                reordered, _ = env.environment_types(
+                    [frame[order]], descriptor=descriptor
+                )
                 original_partition = types[:, None] == types[None, :]
                 reordered_partition = reordered[:, None] == reordered[None, :]
-                np.testing.assert_array_equal(original_partition[np.ix_(order, order)],
-                                              reordered_partition)
+                np.testing.assert_array_equal(
+                    original_partition[np.ix_(order, order)], reordered_partition
+                )
 
     def test_clustering_does_not_chain_distinct_environments(self):
         distances = np.array([[0, 0.09, 0.18], [0.09, 0, 0.09], [0.18, 0.09, 0]])
@@ -77,14 +95,21 @@ class EnvironmentTypesTest(unittest.TestCase):
         self.assertEqual(len(set(labels)), 2)
         self.assertNotEqual(labels[0], labels[2])
 
+    def test_rounding_error_in_distances_is_not_a_gap(self):
+        noise = np.array(
+            [[0, 1e-16, 2e-16], [1e-16, 0, 3e-16], [2e-16, 3e-16, 0]], dtype=float
+        )
+        self.assertEqual(env.largest_gap_threshold(noise), 3e-16)
+        separated = np.array([[0, 1e-16, 0.5], [1e-16, 0, 0.5], [0.5, 0.5, 0]])
+        self.assertEqual(env.largest_gap_threshold(separated), 1e-16)
+
     def test_endpoint_correspondence_is_validated(self):
         frame = Atoms("OH", positions=[[0, 0, 0], [1, 0, 0]])
         with self.assertRaisesRegex(ValueError, "atom order"):
             env.environment_types([frame, frame[::-1]])
 
     def test_radial_features_preserve_bond_length_information(self):
-        frame = Atoms("H4", positions=[[0, 0, 0], [0.74, 0, 0],
-                                      [8, 0, 0], [9.4, 0, 0]])
+        frame = Atoms("H4", positions=[[0, 0, 0], [0.74, 0, 0], [8, 0, 0], [9.4, 0, 0]])
         for descriptor in ("knn", "knn+soap"):
             with self.subTest(descriptor=descriptor):
                 types, _ = env.environment_types([frame], descriptor=descriptor)

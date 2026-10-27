@@ -1216,6 +1216,9 @@ def test_baker05_np_parity_prep_uses_nebmmf_label(tmp_path):
             "--printshellcmds",
             "--config",
             f"nebmmf_repro_root={root}",
+            # The repository ships staged endpoints under bench_data; an
+            # empty fixtures directory makes the dry run stage them again.
+            f"baker_fixtures_dir={tmp_path / 'fixtures'}",
         ],
         cwd=ROOT / "bench/elja",
         env=_snakemake_env(tmp_path),

@@ -37,9 +37,18 @@ struct PopulationPairPrior {
 
 class PopulationPrior {
 public:
-    [[nodiscard]] bool empty() const noexcept { return pairs_.empty(); }
-    [[nodiscard]] std::size_t size() const noexcept { return pairs_.size(); }
-    void clear() { pairs_.clear(); }
+    [[nodiscard]] bool empty() const noexcept
+    {
+        return pairs_.empty();
+    }
+    [[nodiscard]] std::size_t size() const noexcept
+    {
+        return pairs_.size();
+    }
+    void clear()
+    {
+        pairs_.clear();
+    }
     void add(PopulationPairPrior prior)
     {
         if (prior.element_a > prior.element_b)

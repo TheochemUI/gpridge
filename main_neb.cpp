@@ -13,6 +13,7 @@
 
 #include <Eigen/Dense>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -21,6 +22,7 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iomanip>
 #include <iostream>
 #include <memory>
@@ -39,6 +41,8 @@
 
 #ifdef GPRN_HAS_RGPOT_NWCHEM
 #include <capnp/message.h>
+
+#include "rgpot/rpc/Potentials.capnp.h"
 #endif
 
 #include "gpr/Enums.h"
@@ -54,11 +58,9 @@
 #ifdef USE_RGMIN
 #include "gpr/ml/RgminOpt.h"
 #endif
+#include "gpr/linalg/CompensatedSum.h"
+#include "gpr/linalg/TrainingProduct.h"
 #include "gpr/ml/PhaseTimers.h"
-#include "gpr/neb/DestMinMode.h"
-#include "gpr/neb/DestRgsaddleClient.h"
-#include "gpr/neb/DestSellaMin.h"
-#include "gpr/neb/DestSellaSaddle.h"
 #include "gpr/neb/GPNEB.h"
 #include "gpr/neb/LazyPotentialOracle.h"
 #include "gpr/neb/MetatomicSO3Policy.h"
@@ -66,8 +68,14 @@
 #include "gpr/neb/OCINEBController.h"
 #include "gpr/neb/OieOracleConsensus.h"
 #include "gpr/neb/OracleStencil.h"
+#include "gpr/neb/RgMinMode.h"
+#include "gpr/neb/RgSellaMin.h"
+#include "gpr/neb/RgSellaSaddle.h"
+#include "gpr/neb/RgsaddleClient.h"
 #include "gpr/neb/SaddlePolish.h"
 #include "gpr/neb/Session.h"
+#include "gpr/potentials/AotiPackageIsa.h"
+#include "gpr/potentials/EngineRegistry.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "managers/MpiLifetime.h"
 #include "managers/io/H5Dump.h"
@@ -75,49 +83,21 @@
 #include "managers/io/CapnProtoManager.h"
 #include "managers/io/UnifiedConfigMessage.h"
 #endif
+#include "gpr/AbiReport.h"
+#include "gpr/StartupReport.h"
+#include "gpr/potentials/RgpotAbi.h"
 #include "managers/io/ReadConLoader.h"  // brings in structures/Structures.h
 #include "managers/io/SeedKernel.h"
-#if __has_include("rgpot/CuH2/CuH2Pot.hpp")
-#define GPRN_HAS_RGPOT_CUH2 1
-#include "rgpot/CuH2/CuH2Pot.hpp"
-#endif
-#include "rgpot/LennardJones/LJPot.hpp"
-
-#ifdef GPRN_HAS_RGPOT_NWCHEM
-#include "rgpot/NWChemPot/NWChemPot.hpp"
-#endif
-
-#ifdef RGPOT_HAS_XTB
-#include "rgpot/XTBPot/XTBPot.hpp"
-#endif
-
-#ifdef RGPOT_HAS_METATOMIC
-#include <ATen/Parallel.h>
-
-#include "rgpot/MetatomicPot/MetatomicPot.hpp"
-#endif
-#ifdef RGPOT_HAS_UMA
-#if !defined(RGPOT_HAS_METATOMIC)
-#include <ATen/Parallel.h>
-#endif
-#include "rgpot/UmaPot/UmaPot.hpp"
-#endif
-#ifdef RGPOT_HAS_SKALA
-#include "rgpot/SkalaPot/SkalaPot.hpp"
-#endif
-#ifdef GPRN_HAS_MOPAC
-#include "rgpot/MOPACPot/MOPACPot.hpp"
-#endif
-
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 #endif
 
 #ifdef USE_READCON
+#include "managers/io/ReadconAbi.h"
 #include "readcon-core.h"
 #endif
 
-#include "thirdparty/argum.h"
+#include "gpr/cli/PotentialOptions.h"
 #include "thirdparty/magic_enum.hpp"
 
 namespace gpr {
@@ -221,23 +201,6 @@ bool installOracleSessionPathCheckpoint(
     return true;
 }
 
-#if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
-void configureMetatomicTorchThreads()
-{
-    // Force libtorch single-threaded regardless of OMP_NUM_THREADS;
-    // multi-threaded torch CPU is non-deterministic for index_add_-
-    // shaped reductions inside PET-MAD's message-passing layers and
-    // breaks the dimer / NEB trajectory reproducibility. See
-    // main.cpp::configureMetatomicTorchThreads for the full rationale.
-    // OMP_NUM_THREADS still threads Eigen / OpenBLAS / Distance.cpp.
-    static std::once_flag configured;
-    std::call_once(configured, [] {
-        at::set_num_threads(1);
-        at::set_num_interop_threads(1);
-    });
-}
-#endif
-
 struct CliArgs {
     const char* gp_environment_types = nullptr;
     const char* gp_population_prior = nullptr;  // --gp-population-prior <file>
@@ -251,11 +214,16 @@ struct CliArgs {
     bool config_is_toml = false;
     gpr::io::GpInitializationOverrides gp_initialization;
 #endif
-    int n_images = 8;                  // --nimages
+    int n_images = 8;  // --nimages
+    bool potential_set = false;
+    std::string potential_config;
+    std::vector<unsigned char> potential_parameters;
+    std::set<std::string> potential_overrides;
     std::string potential = "lj";      // --potential
     const char* model_path = nullptr;  // --model
-    std::string nebmode = "gp_oie";    // --nebmode standard|aie|oie|gp_oie
-    bool climbing_image = true;        // --climbing-image
+    std::string nebmode =
+        "gp_oie";                // --nebmode standard|aie|oie|gp_oie|gp_local
+    bool climbing_image = true;  // --climbing-image
     bool climbing_image_converged_only =
         true;  // --climbing-image-converged-only
     // --kernel-support-freezes-band
@@ -263,11 +231,16 @@ struct CliArgs {
     double ci_activation_tol = 0.5;  // --ci-activation-tol (eOn ci_after = 0.5)
     double ci_activation_factor =
         0.8;  // --ci-activation-factor (eOn ci_after_rel = 0.8)
+    std::string convergence_force_norm = "auto";
     double converged_force = 0.05;  // --converged-force eV/A
     int max_iterations = 200;       // --max-iterations
     int linalg_threads = 1;         // --linalg-threads
-    int kernel_threads = 1;         // --kernel-threads
+    gpr::linalg::DistributedFactorization linalg_mode =
+        gpr::linalg::DistributedFactorization::Reproducible;  // --linalg-mode
+    long oracle_batch_chunk = 0;  // --oracle-batch-chunk K
+    int kernel_threads = 1;       // --kernel-threads
     std::string environment_gpu_library;
+    std::string training_product_library;
     double spring_constant = 5.0;       // --spring-constant (k_max). The
                                         // eOn energy-weighted taper varies
                                         // k between 0.1*k_max and k_max by
@@ -285,15 +258,43 @@ struct CliArgs {
     bool oie_fixed_point_measured_step =
         true;  // --oie-fixed-point-measured-step true|false
     bool oie_fixed_point_reparam =
-        true;                      // --oie-fixed-point-reparam true|false
-    bool oie_hook_reparam = true;  // --oie-hook-reparam true|false
-    double lbfgs_max_move = 0.1;   // --neb-lbfgs-max-move: unweighted
-                                   // per-atom Cartesian cap (Angstrom),
-                                   // not an eOn mass-weighted Matter
-                                   // displacement. Numeric default 0.1.
-    int lbfgs_memory = 20;         // --neb-lbfgs-memory
+        true;                            // --oie-fixed-point-reparam true|false
+    bool oie_hook_reparam = true;        // --oie-hook-reparam true|false
+    double lbfgs_max_move = 0.1;         // --neb-lbfgs-max-move: unweighted
+                                         // per-atom Cartesian cap (Angstrom),
+                                         // not an eOn mass-weighted Matter
+                                         // displacement. Numeric default 0.1.
+    int lbfgs_memory = 20;               // --neb-lbfgs-memory
+    double gp_local_fraction = 0.1;      // --gp-local-fraction
+    double gp_local_radius = 0.0;        // --gp-local-radius
+    int gp_local_window = 16;            // --gp-local-window
+    double gp_local_trust = 0.3;         // --gp-local-trust
+    int gp_local_inner_max = 20;         // --gp-local-inner-max
+    int gp_local_refit_iters = 0;        // --gp-local-refit-iters
+    bool gp_local_sweep = false;         // --gp-local-sweep
+    int gp_local_refit_every = 4;        // --gp-local-refit-every
+    double gp_local_noise = 1e-3;        // --gp-local-noise
+    double gp_local_pair_cutoff = 9.5;   // --gp-local-pair-cutoff
+    double gp_local_pair_spacing = 0.0;  // --gp-local-pair-spacing
+    int gp_local_cycles = 2;             // --gp-local-cycles
+    double gp_local_pair_split = 7.0;    // --gp-local-pair-split
+    double gp_local_pair_tail_refresh = 0.0;  // --gp-local-pair-tail-refresh
+    double gp_local_far_trust = 0.5;          // --gp-local-far-trust
+    bool gp_local_residual = true;            // --gp-local-residual
+    bool gp_local_keep_memory = true;         // --gp-local-keep-memory
+    bool gp_local_phase = true;               // --gp-local-phase
+    bool gp_local_safeguard = true;           // --gp-local-safeguard
+    double gp_local_grow_radius = 3.0;        // --gp-local-grow-radius
+    bool gp_local_jacobi = false;             // --gp-local-jacobi
+    int gp_local_batch = 1;                   // --gp-local-batch
+    int gp_local_batch_growth = 8;            // --gp-local-batch-growth
+    int gp_local_batch_max = 3;               // --gp-local-batch-max
+    int gp_local_sweep_images = 0;            // --gp-local-sweep-images
+    bool gp_local_initial_sweep = true;       // --gp-local-initial-sweep
+    double gp_local_inner_tol = 0.5;          // --gp-local-inner-tol
+    double gp_local_far_refresh = 0.05;       // --gp-local-far-refresh
 #ifdef USE_RGMIN
-    std::string band_engine = "dest-lbfgs";  // --neb-band-engine
+    std::string band_engine = "rg-lbfgs";  // --neb-band-engine
 #else
     std::string band_engine = "internal-lbfgs";  // --neb-band-engine
 #endif
@@ -316,7 +317,7 @@ struct CliArgs {
     bool use_mmf = false;  // --use-mmf
     gpr::neb::MmfHandoffPolicy mmf_handoff_policy =
         gpr::neb::MmfHandoffPolicy::Auto;
-    bool dest_minmode_dimer = false;   // --dest-minmode-dimer
+    bool rg_minmode_dimer = false;     // --rg-minmode-dimer
     double mmf_trigger_force = 0.0;    // --mmf-trigger-force (0 = off)
     double mmf_trigger_factor = 0.31;  // --mmf-trigger-factor (lambda_rel)
     long mmf_max_steps = 0;            // --mmf-max-steps (0 = condition)
@@ -384,13 +385,23 @@ struct CliArgs {
     // default (Trace.bandHistory = false in the unified schema).
     bool trace_band_history = false;         // --trace-band-history
     const char* trace_con_output = nullptr;  // --trace-con neb_trace.con
+    // --oracle-path engine|direct: reach the potential through its rgpot
+    // engine plugin, or through the backend compiled into this binary.
+    // "auto" (unset) takes the engine where one loads through the generic
+    // table and the compiled-in backend elsewhere.
+    std::string oracle_path = "auto";
+    std::string potential_library;   // --potential-library PATH (engine path)
+    std::string engine_dir;          // --engine-dir DIR (engine path)
     std::string device = "cpu";      // --device cpu|cuda  (metatomic / uma)
     std::string task_name = "omol";  // --task-name (UMA task head)
     int uma_charge = 0;              // --uma-charge
-    int uma_spin = 1;                // --uma-spin (multiplicity)
-    int mopac_charge = 0;            // --mopac-charge
-    int mopac_spin = 0;              // --mopac-spin (OpenMOPAC excitations)
-    int mopac_model = 4;             // --mopac-model (4 = AM1)
+    int cpmd_scf_max_iter = 400;     // --cpmd-scf-max-iter
+    double cpmd_scf_convergence = 1e-5;  // --cpmd-scf-convergence
+    std::string lammps_params;           // --lammps-params FILE
+    int uma_spin = 1;                    // --uma-spin (multiplicity)
+    int mopac_charge = 0;                // --mopac-charge
+    int mopac_spin = 0;                  // --mopac-spin (OpenMOPAC excitations)
+    int mopac_model = 4;                 // --mopac-model (4 = AM1)
     long metatomic_rotations = 0;  // --metatomic-rotations N (SO(3) averaging)
     // --metatomic-lebedev N: opt-in Lebedev-Laikov node set (6, 14, or 26)
     // for SO(3) averaging. 0 keeps the rotation-count path unchanged.
@@ -419,8 +430,15 @@ struct CliArgs {
         gpr::neb::GPNEBConfig{}.band_certificate_force_scale;
     bool gp_manifold_chart = false;  // --gp-manifold-chart
     bool gp_nonperiodic = false;
+    bool remove_molecular_rigid_motion = false;  // --molecular-rigid-motion
+    double gp_frozen_activation_distance =
+        0.0;  // --gp-frozen-activation-distance
+    int nn_frozen = 0;
+    bool nn_auto = true;
+    bool evict_frozen = false;
     bool gp_active_posterior = false;
     bool gp_environment_residuals = false;
+    bool gp_atomic_environments = false;
     bool gp_additive_pair_residuals = false;  // --gp-additive-pair-residuals
     std::string gp_prior_mean_statistic = "mean";  // --gp-prior-mean-statistic
     double gp_pair_cutoff = 0.0;
@@ -482,6 +500,7 @@ struct CliArgs {
     int per_image_min_train = 3;  // --neb-per-image-min-train
     int per_image_knn = 10;       // --neb-per-image-knn
     bool disable_output_norm = false;    // --gp-no-output-norm
+    bool output_scale_floor = false;     // --gp-output-scale-floor
     bool use_zbl_prior_mean = false;     // --gp-zbl-prior-mean
     bool use_ff_prior_mean = false;      // --gp-ff-prior-mean
     bool gp_learn_noise = false;         // --gp-learn-noise (NLML only)
@@ -513,6 +532,7 @@ struct CliArgs {
     double theta_shift_skip_tol = 0.0;    // --theta-shift-skip-tol
     bool theta_shift_skip_auto = false;   // --theta-shift-skip-auto
     int gp_fps_history = 10;              // --gp-fps-history (0 = all rows)
+    bool gp_map_warm_start = false;       // --gp-map-warm-start
     bool gp_anneal_stage = false;         // --gp-anneal-stage
     int gp_anneal_budget = 0;             // --gp-anneal-budget (0 = last fit's)
     int gp_anneal_replicas = 4;           // --gp-anneal-replicas
@@ -571,16 +591,21 @@ struct CliArgs {
     // GPR_PRINCIPLED_NUGGET / GPR_KAPPA_MAX env toggles). No env vars.
     bool scalefree_trust =
         false;  // --scalefree-trust (off: image-count invariant)
-    double scalefree_tau = 0.5;           // --scalefree-tau
-    bool ls_prior = true;                 // --ls-prior (default on; Karvonen)
-    bool lognormal_magn_prior = false;    // --gp-lognormal-magn-prior
-    bool ls_seed_chemical_floor = false;  // --gp-ls-seed-chemical-floor
-    bool principled_nugget = true;        // --principled-nugget (Marchildon)
-    double kappa_max = 0.0;               // --kappa-max
-    std::string nwchem_basis = "sto-3g";  // --nwchem-basis
-    std::string nwchem_theory = "scf";    // --nwchem-theory
-    std::string nwchem_scf_type = "rhf";  // --nwchem-scf-type
-    std::string nwchem_dft_xc;            // --nwchem-dft-xc
+    double scalefree_tau = 0.5;             // --scalefree-tau
+    bool ls_prior = true;                   // --ls-prior (default on; Karvonen)
+    bool lognormal_magn_prior = false;      // --gp-lognormal-magn-prior
+    bool ls_seed_chemical_floor = false;    // --gp-ls-seed-chemical-floor
+    bool principled_nugget = true;          // --principled-nugget (Marchildon)
+    bool subset_failure_escalation = true;  // --gp-subset-failure-escalation
+    double gp_initial_log_move = 1.0;       // --gp-initial-log-move
+    bool gp_initial_log_move_session = true;  // --gp-initial-log-move-scope
+    bool skip_unchanged_subset_fit = false;   // --gp-skip-unchanged-subset-fit
+    bool evidence_refit_trigger = false;      // --gp-evidence-refit-trigger
+    double kappa_max = 0.0;                   // --kappa-max
+    std::string nwchem_basis = "sto-3g";      // --nwchem-basis
+    std::string nwchem_theory = "scf";        // --nwchem-theory
+    std::string nwchem_scf_type = "rhf";      // --nwchem-scf-type
+    std::string nwchem_dft_xc;                // --nwchem-dft-xc
     double nwchem_dft_energy_convergence =
         0.0;                      // --nwchem-dft-energy-convergence
     int nwchem_charge = 0;        // --nwchem-charge
@@ -701,8 +726,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "Number of intermediate NEB images (excluding endpoints). "
      "Default 8 (builds 10 images: 8 interior + 2 endpoints)."},
     {"NEB core", "--nebmode <mode>",
-     "One of standard, oie, aie, gp_aie, gp_oie. Default gp_oie. Unknown "
-     "values exit with an error."},
+     "One of standard, oie, aie, gp_aie, gp_oie, gp_local. Default gp_oie. "
+     "gp_local keeps the true-force band steps of standard and polishes the "
+     "atoms that carry the endpoint motion on a Cartesian GP between oracle "
+     "sweeps. Unknown values exit with an error."},
     {"NEB core", "--climbing-image <bool>",
      "Enable the climbing-image variant. Default true."},
     {"NEB core", "--climbing-image-converged-only <bool>",
@@ -716,6 +743,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "Default 0.8."},
     {"NEB core", "--converged-force <eV/A>",
      "Force convergence criterion for the whole band. Default 0.05."},
+    {"NEB core", "--convergence-force-norm <norm>",
+     "Force norm: auto, l2, linf or max_force_on_atom. Default auto keeps "
+     "the atomic saddle and Euclidean whole-band criteria."},
     {"NEB core", "--max-iterations N",
      "Maximum outer NEB iterations. Default 200."},
     {"NEB core", "--spring-constant <k_max>",
@@ -764,6 +794,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "With a geodesic path, retract every band step in the image's "
      "internal coordinates (true) or take the Cartesian step (false). "
      "Default false."},
+    {"Path initialization", "--neb-hold-refined-spacing <bool>",
+     "A refined band attempt holds the chord-leak equidistribution spacing "
+     "through spring rest lengths; false relaxes the resampled band under "
+     "the plain springs. Default true."},
     {"Path initialization", "--relative-neighborhood-graph <bool>",
      "Build the shared internal-coordinate set from Toussaint RNG "
      "graphs instead of Gabriel graphs. Default false."},
@@ -782,11 +816,25 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Path initialization", "--seed <N>", "RNG seed. Default 42."},
     {"Runtime", "--linalg-threads <N>",
      "Dense linear-algebra threads (Eigen, OpenBLAS, OpenMP). Default 1."},
+    {"Runtime", "--linalg-mode <reproducible|library>",
+     "Distributed factorization: reproducible runs the tile-ordered kernels "
+     "(same bits at every rank and thread count), library calls the "
+     "ScaLAPACK/SLATE routines with threaded BLAS. Default reproducible."},
+    {"Runtime", "--oracle-batch-chunk <K>",
+     "Oracle points per batch chunk shared out over the MPI ranks: 0 "
+     "evaluates every point a rank owns in one call, K cuts a step into "
+     "contiguous chunks of K. Default 0."},
     {"Runtime", "--kernel-threads <N>",
      "Independent kernel-block threads per MPI rank. Requires linalg-threads "
      "1. Default 1."},
     {"Runtime", "--environment-gpu-library <PATH>",
      "stdpar GPU library for environment GP fitting and prediction."},
+    {"Runtime", "--training-product-library <PATH|scheme2:ENGINE>",
+     "Scheme II product for training matrices: a GPU library path, or "
+     "scheme2:fp64 / scheme2:int8 for the CPU engines (options :moduli=N "
+     ":bits=B :provider=mkl|onednn|builtin :library=PATH). With --linalg-mode "
+     "reproducible the distributed tile factorization and solves take their "
+     "products from the CPU engine."},
     // -- L-BFGS inner relaxation --------------------------------------
     {"NEB core", "--ci-index-certificate <bool>",
      "Additional true-PES first-order-saddle certificate on the converged "
@@ -795,12 +843,18 @@ constexpr FlagDoc kFlagDocs[] = {
     {"NEB core", "--band-midpoint-certificate <bool>",
      "Additional path-resolution certificate: relax segment midpoints and "
      "measure suspected ridges above the climbing image. Default false."},
+    {"NEB core", "--band-leak-bound <bool>",
+     "Require the measured chord-discretization leak to meet the force "
+     "tolerance. Default false."},
     {"L-BFGS inner relaxation", "--neb-band-engine <kind>",
-     "Inner-band stepper: dest-lbfgs (production default when dest rgmin "
-     "is linked), dest-fire (dest rgmin FIRE2), dest-rgsaddle (dest "
-     "rgsaddle BandSession, needs --rgsaddle-library), dest-rgsaddle-rtr "
+     "Inner-band stepper: rg-lbfgs (production default when rgmin "
+     "is linked), rg-fire (rgmin FIRE2), rg-saddle (dest "
+     "rgsaddle BandSession, needs --rgsaddle-library), rg-saddle-rtr "
      "(rgsaddle Riemannian trust region RTR-tCG on the band, same "
-     "library), or internal-lbfgs (parity harness)."},
+     "library), rg-saddle-ode12r (rgsaddle ODE12r adaptive Euler on "
+     "the band force, one band evaluation per trial), "
+     "rg-saddle-ode12r-exp (ODE12r with the per-image exponential "
+     "metric), or internal-lbfgs (parity harness)."},
     {"L-BFGS inner relaxation", "--neb-lbfgs-max-move <A>",
      "Unweighted per-atom Cartesian cap in Angstrom, not a mass-weighted "
      "Matter displacement. Default 0.1."},
@@ -834,8 +888,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "the force and posterior certificates; gp-band-fallback also requires "
      "a trap or information exhaustion for the first refinement. Default "
      "auto selects gp-band-fallback for GP bands and adaptive otherwise."},
-    {"OCINEB / MMF burst", "--dest-minmode-dimer <bool>",
-     "Dest MinMode Dimer (Jónsson/Heyden) for the climbing-image burst. "
+    {"OCINEB / MMF burst", "--rg-minmode-dimer <bool>",
+     "RgMinMode Dimer (Jónsson/Heyden) for the climbing-image burst. "
      "Default false keeps AtomicDimer."},
     {"OCINEB / MMF burst", "--mmf-trigger-force <eV/A>",
      "Force threshold that triggers a burst; 0 disables the trigger. "
@@ -898,6 +952,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "One of ucb, imspe, ei, max_variance, thompson, priorityCascade "
      "(or priority_cascade), tpe, psbax. Default tpe. Unknown values "
      "exit with an error."},
+    {"GP model", "--predict-sum <compensated|scheme1|scheme2|kernel_float>",
+     "Predict product. compensated is the Neumaier sum and the default. "
+     "scheme1 is Ozaki Scheme I, scheme2 is Ozaki Scheme II, and kernel_float "
+     "is the Scheme II product formed with kernel_float vectors."},
     {"GP model", "--gp-variance-convention <latent|predictive>",
      "Reported posterior variance: latent (nugget-free, every backend agrees) "
      "or "
@@ -917,11 +975,11 @@ constexpr FlagDoc kFlagDocs[] = {
      "curvature is reported. Unset leaves the test off."},
     {"GP model", "--index-test <kind>",
      "Lowest-mode kind for the rgsaddle index test: lanczos or dimer. "
-     "dimer is DestMinMode Jónsson/Heyden plane rotation. Default "
+     "dimer is RgMinMode Jónsson/Heyden plane rotation. Default "
      "lanczos."},
     {"GP model", "--rgsaddle-refine <bool>",
      "After the band converges, refine its maximum with a partitioned "
-     "rational function optimisation on the true surface (dest rgsaddle "
+     "rational function optimisation on the true surface (rgsaddle "
      "SellaSaddle, order 1). Needs --rgsaddle-library. Its oracle cost "
      "is reported apart from the search. Default false."},
     {"GP model", "--sella-min <bool>",
@@ -944,9 +1002,22 @@ constexpr FlagDoc kFlagDocs[] = {
      "extended."},
     {"GP model", "--gp-zbl-prior-mean <bool>",
      "Use the switched ZBL residual prior mean. Default false."},
+    {"GP model", "--gp-ff-prior-mean <bool>",
+     "Use a Morse force-field prior mean for the GP. Default false."},
+    {"GP model", "--gp-population-prior <file>",
+     "Population prior table of log length scales per element pair."},
+    {"GP model", "--gp-reactive-types <bool>",
+     "Give atoms whose covalent bond set differs between reactant and "
+     "product their own reactive atom type, so reactive pairs learn their "
+     "own length scales. Default true."},
     {"GP model", "--gp-learn-noise <bool>",
      "Learn the likelihood noise as a hyperparameter (NLML objective "
      "only). Default false."},
+    {"GP model", "--gp-output-scale-floor <bool>",
+     "Floor the output standardization scale at the energy the gradient "
+     "data imply, so a near-flat energy target does not amplify the "
+     "standardized gradients. Raises a collapsing scale only. Default "
+     "false."},
     {"GP model", "--gp-no-output-norm <bool>",
      "Disable output (energy/force target) normalization. Default "
      "false."},
@@ -1019,9 +1090,114 @@ constexpr FlagDoc kFlagDocs[] = {
      "Use an isolated molecular GP and band independently of the CON vacuum "
      "box. Exclude molecular rigid rotations in dimer searches. Default "
      "false."},
+    {"GP model", "--molecular-rigid-motion <bool>",
+     "Remove whole-molecule translation and rotation from the tangents, "
+     "spring lengths, forces and trial steps of an isolated, fully free "
+     "molecular band. Default false."},
+    {"GP model", "--gp-frozen-activation-distance <angstrom>",
+     "Radius around the moving atoms within which frozen atoms enter the "
+     "kernel. Zero keeps the loader default of 5 A."},
+    {"GP model", "--gp-local-fraction <f>",
+     "gp_local: atoms whose endpoint displacement reaches f times the "
+     "largest endpoint displacement are polished on a Cartesian GP between "
+     "true-force band steps. Default 0.1."},
+    {"GP model", "--gp-local-radius <angstrom>",
+     "gp_local: moving atoms within this distance of a selected atom join "
+     "the polished set. Default 0 (displacement selection only)."},
+    {"GP model", "--gp-local-window <N>",
+     "gp_local: retained observations in the local model. Default 16."},
+    {"GP model", "--gp-local-trust <angstrom>",
+     "gp_local: largest polish displacement per image from the stepped "
+     "band, adapted by the measured energy error. Default 0.3."},
+    {"GP model", "--gp-local-inner-max <N>",
+     "gp_local: quasi-Newton iterations per polish. Default 20."},
+    {"GP model", "--gp-local-refit-iters <N>",
+     "gp_local: marginal-likelihood iterations of the seed fit; 0 keeps the "
+     "data-spacing seed. Default 0."},
+    {"GP model", "--gp-local-refit-every <N>",
+     "gp_local: rebuild the residual model on the refitted baseline, with "
+     "the substrate Hessian, every N outer iterations. Default 4."},
+    {"GP model", "--gp-local-noise <sigma>",
+     "gp_local: standard deviation of the energy and gradient channels of "
+     "the local model. Default 1e-3."},
+    {"GP model", "--gp-local-pair-cutoff <angstrom>",
+     "gp_local: cutoff of the pair-additive spline baseline fitted to every "
+     "measured force; the substrate relaxes on its Hessian. 0 disables it. "
+     "Default 9.5."},
+    {"GP model", "--gp-local-pair-spacing <angstrom>",
+     "gp_local: knot spacing of the baseline radial function in Angstrom. "
+     "Default 0 derives it from the force tolerance (0.05 at 0.01 eV/A)."},
+    {"GP model", "--gp-local-cycles <N>",
+     "gp_local: substrate-step and local-polish cycles per outer iteration. "
+     "Default 2."},
+    {"GP model", "--gp-local-pair-split <angstrom>",
+     "gp_local: baseline pairs beyond this distance are summed once per "
+     "round and held as a linear model through its band steps; 0 sums every "
+     "pair on every step. Default 7."},
+    {"GP model", "--gp-local-pair-tail-refresh <angstrom>",
+     "gp_local: atom displacement that also resums the baseline tail inside "
+     "a round; 0 resums only at round starts. Default 0."},
+    {"GP model", "--gp-local-far-trust <angstrom>",
+     "gp_local: trust radius of one substrate step in the far subspace. "
+     "Default 0.5."},
+    {"GP model", "--gp-local-far-refresh <angstrom>",
+     "gp_local: image displacement that refreshes its substrate Hessian. "
+     "Default 0.05."},
+    {"GP model", "--gp-local-initial-sweep <bool>",
+     "gp_local: measure every interior image of the seeded band before the "
+     "first relaxation. Default true."},
+    {"GP model", "--gp-local-inner-tol <factor>",
+     "gp_local: surrogate band force at which a relaxation round stops, as a "
+     "fraction of the convergence force. Default 0.5."},
+    {"GP model", "--gp-local-batch <N>",
+     "gp_local: images measured per relaxation round, the worst unmeasured "
+     "ones first. Default 1."},
+    {"GP model", "--gp-local-batch-growth <N>",
+     "gp_local: rounds per extra image in the batch; 0 keeps the batch "
+     "fixed. Default 8."},
+    {"GP model", "--gp-local-batch-max <N>",
+     "gp_local: largest batch. Default 3."},
+    {"GP model", "--gp-local-sweep-images <N>",
+     "gp_local: bands with at most N interior images measure all of them "
+     "each round. Default 0."},
+    {"GP model", "--gp-local-jacobi <bool>",
+     "gp_local: scale the local block of the band step by the inverse "
+     "diagonal of the baseline Hessian. Default false."},
+    {"GP model", "--gp-local-grow-radius <angstrom>",
+     "gp_local: neighbour radius of the shell that moves with the local "
+     "atoms in the local phase; three stalled relaxation rounds widen it by "
+     "the same amount, twice at most. 0 keeps the phase set to the local "
+     "atoms. Default 3."},
+    {"GP model", "--gp-local-safeguard <bool>",
+     "gp_local: halve a band step that raises the largest surrogate force "
+     "by more than half. Default true."},
+    {"GP model", "--gp-local-keep-memory <bool>",
+     "gp_local: keep the band quasi-Newton memory across outer iterations "
+     "until the models are refitted. Default true."},
+    {"GP model", "--gp-local-phase <bool>",
+     "gp_local: once the substrate force of a round is under the round "
+     "tolerance, hold the far atoms still and finish the local atoms on the "
+     "pairs that touch them alone. Default true."},
+    {"GP model", "--gp-local-residual <bool>",
+     "gp_local: add the local GP residual on top of the pair baseline. "
+     "Default true."},
+    {"GP model", "--gp-local-sweep <bool>",
+     "gp_local: measure every image after each polish instead of the worst "
+     "image only. Default false."},
+    {"GP model", "--nn-frozen <N>",
+     "Keep N frozen atoms nearest to any moving atom in the band. "
+     "Zero seeds the count from the initial activation radius."},
+    {"GP model", "--radius-only",
+     "Use monotonic radius activation instead of a radius-seeded nearest "
+     "neighbour count."},
+    {"GP model", "--evict-frozen",
+     "Return frozen atoms outside the activation radius to the inactive set. "
+     "An explicit positive --nn-frozen takes precedence."},
     {"GP model", "--gp-pair-cutoff <angstrom>",
      "Compact Sexpat pair features with Vesin cutoff lists. Zero keeps "
-     "unbounded inverse distances. Default 0."},
+     "unbounded inverse distances for a molecule and, in a periodic "
+     "cell, cuts at half the shortest lattice-row spacing, past which "
+     "the minimum image changes. Default 0."},
     {"GP model", "--gp-pair-cutoff-width <angstrom>",
      "C2 switching-shell width. Zero selects min(1 A, cutoff / 5). "
      "Default 0."},
@@ -1047,6 +1223,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "Default 3."},
     {"GP model", "--neb-per-image-knn N",
      "Neighbor count for per-image local GP conditioning. Default 10."},
+    {"GP model", "--gp-map-warm-start <bool>",
+     "Transplant the previous MAP fit's curvature record into the next fit "
+     "(taken when it describes the new objective); false opens each fit "
+     "afresh at the previous optimum. Default false."},
     {"GP model", "--gp-anneal-stage <bool>",
      "Anneal box-ensemble stage before the local hyperparameter fit"},
     {"GP model", "--gp-anneal-budget N",
@@ -1087,11 +1267,22 @@ constexpr FlagDoc kFlagDocs[] = {
      "(PriorLogNormal) instead of the half-Student-t or half-Cauchy "
      "magnitude prior. Default false."},
     {"GP model", "--gp-ls-seed-chemical-floor <bool>",
-     "Floor each pair type's length-scale seed and MAP anchor at the "
-     "covalent descriptor scale 1/r_bond; the measured spread of a barely "
-     "moving pair otherwise seeds at ~0.003 A^-1. Default false."},
+     "Floor each pair type's length-scale seed, MAP anchor, and INLA "
+     "box at the covalent descriptor scale 1/r_bond. Default false."},
     {"GP model", "--principled-nugget <bool>",
      "Marchildon-Zingg diagonal nugget. Default true."},
+    {"GP model", "--gp-subset-failure-escalation <bool>",
+     "Refit on every retained row after a hyperparameter fit on the "
+     "farthest-point subset fails to converge. false keeps the subset "
+     "estimator and escalates only when its objective is not evaluable. "
+     "Default true."},
+    {"GP model", "--gp-skip-unchanged-subset-fit <bool>",
+     "Skip the hyperparameter fit when an append leaves the fit subset and "
+     "theta as the last converged fit left them. Default false."},
+    {"GP model", "--gp-evidence-refit-trigger <bool>",
+     "Refit on the contradiction evidence accumulated by acquired rows "
+     "(one nat) instead of on every row whose posterior spread exceeds the "
+     "convergence tolerance. Active-posterior refits only. Default false."},
     {"GP model", "--gp-fit-step-stop <bool>",
      "Under the auto stationarity skip, end each hyperparameter fit when "
      "its step falls below the skip test's scale (tolerance times one plus "
@@ -1104,6 +1295,14 @@ constexpr FlagDoc kFlagDocs[] = {
      "or hole, a clashing seed) carries the extra noise its own "
      "leave-one-geometry-out misfit prescribes. 0 keeps the Gaussian "
      "likelihood. Default 0."},
+    {"GP model", "--gp-initial-log-move <d>",
+     "Largest distance, in log-hyperparameter units, the first step of a "
+     "cold rgmin MAP fit may move the parameters; 0 leaves the first step "
+     "to the solver. Default 1."},
+    {"GP model", "--gp-initial-log-move-scope first-step|session",
+     "session lowers the opening step of each line search in a cold "
+     "session so its first trial moves at most --gp-initial-log-move; "
+     "first-step caps the first step of a cold fit only. Default session."},
     {"GP model", "--kappa-max <k>",
      "Condition-number cap for the kernel matrix under --principled-nugget; "
      "0 (or <=1) selects principledKappaMaxDefault. "
@@ -1175,9 +1374,18 @@ constexpr FlagDoc kFlagDocs[] = {
      "Skip an IMSPE-triggered refit below this relative tolerance. "
      "Default 0."},
     // -- Oracle / potential ---------------------------------------------
+    {"Oracle", "--list-potentials",
+     "List native backends, aliases and build requirements."},
+    {"Oracle", "--potential-config <file>",
+     "Canonical rgpot PotentialConfig, encoded with Cap'n Proto."},
     {"Oracle / potential", "--potential <name>",
-     "One of lj, cuh2, xtb, gfn2, gfnff, metatomic, nwchem, skala, uma, omol, "
-     "mopac, depending on build options. Default lj."},
+     "One of lj, morse, eam_al, tersoff, cuh2, xtb, gfn2, gfnff, metatomic, "
+     "nwchem, "
+     "cpmd, lammps, skala, uma, mopac, depending on build options. Default "
+     "lj."},
+    {"Oracle / potential", "--lammps-params <file>",
+     "Parameters file for --potential lammps. pair_style, pair_coeff and "
+     "type lines name the LAMMPS interaction. Required for lammps."},
     {"Oracle / potential", "--model <path.pt2>",
      "Model path; required for metatomic (.pt) and uma/omol (AOTI .pt2 "
      "UmaPot). "
@@ -1186,12 +1394,29 @@ constexpr FlagDoc kFlagDocs[] = {
      "Metatomic or UMA execution device, cpu or cuda. Default cpu."},
     {"Oracle / potential", "--task-name <name>",
      "UMA task head. Default omol."},
+    {"Oracle / potential", "--oracle-path engine|direct",
+     "Reach the potential through its rgpot engine plugin (engine) or the "
+     "backend compiled into this binary (direct). Default: the engine for "
+     "potentials with a generic engine (UMA, CPMD, LAMMPS), direct for the "
+     "rest."},
+    {"Oracle / potential", "--potential-library PATH",
+     "Engine library to load instead of the potential name's default "
+     "(engine path)."},
+    {"Oracle / potential", "--engine-dir DIR",
+     "Directory holding the engine libraries (engine path); else "
+     "$RGPOT_ENGINE_PATH, the install prefix's lib next to the executable, "
+     "the build tree's rgpot subproject, then the loader's search path."},
     {"Oracle / potential", "--uma-charge N", "UMA total charge. Default 0."},
     {"Oracle / potential", "--uma-spin N",
      "UMA spin multiplicity (fairchem atoms.info[\"spin\"]). Default 1."},
     {"Oracle / potential", "--metatomic-rotations N",
      "SO(3) rotational averaging count for metatomic predictions. "
      "Default 0."},
+    {"Oracle / potential", "--cpmd-scf-max-iter N",
+     "SCF steps one CPMD force call may spend; a call that reaches it "
+     "fails and the search rejects the geometry. Default 400."},
+    {"Oracle / potential", "--cpmd-scf-convergence TOL",
+     "CPMD CONVERGENCE ORBITALS criterion. Default 1e-5."},
     {"Oracle / potential", "--metatomic-lebedev N",
      "Opt-in Lebedev-Laikov node set for SO(3) averaging: 0 (off), "
      "6, 14, or 26. Default 0, which leaves the rotation-count path "
@@ -1248,6 +1473,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "Enable active corrections and compare pair, SOAP and pair+SOAP using "
      "conditional NLML and whole-geometry LOO. Requires featomic. Default "
      "false."},
+    {"GP model", "--gp-atomic-environments <bool>",
+     "Fit a variational GP using representative atomic SOAP environments. "
+     "Retains every measured energy and moving-atom force. Default false."},
     {"GP model", "--gp-prior-mean-statistic <mean|max>",
      "Statistic of the residual training energies the GP reverts to away "
      "from its data. mean lets a surrogate relaxation find lower energy along "
@@ -1290,6 +1518,7 @@ constexpr FlagDoc kFlagDocs[] = {
     // -- Output / report --------------------------------------------
     {"Output / report", "--output <path.h5>",
      "HDF5 output path. Default gpr_neb_out.h5."},
+    {"Output / report", "--con-output <neb.con>", "Same file as --write-con."},
     {"Output / report", "--write-con <neb.con>",
      "Write a multi-frame readcon spec-v2 file with per-image energy "
      "and neb_band/neb_bead metadata."},
@@ -1316,6 +1545,19 @@ constexpr FlagDoc kFlagDocs[] = {
      "Time-split the energy prediction path. Default false."},
     {"Output / report", "--profile-gradient-split <bool>",
      "Time-split the gradient prediction path. Default false."},
+    {"Output / report", "--mlflow-store <dir>",
+     "Write the run to an MLflow file store (mlruns) directly from this "
+     "process."},
+    {"Output / report", "--mlflow-tracking-uri <uri>",
+     "Stream the run to a running MLflow tracking server "
+     "(http://host:port)."},
+    {"Output / report", "--mlflow-experiment <name>",
+     "MLflow experiment name."},
+    {"Output / report", "--mlflow-run-name <name>", "MLflow run name."},
+    {"Output / report", "--mlflow-tag <key=value>",
+     "MLflow run tag; repeatable."},
+    {"Output / report", "--mlflow-timeout-seconds <s>",
+     "Timeout per MLflow REST request. Default 10."},
     // -- Diagnostics ---------------------------------------------------
     {"Diagnostics", "--verbose",
      "Verbose run logging (GPNEBConfig::verbose = true). Default on. "
@@ -1402,6 +1644,13 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
                               CliArgs& a, std::deque<std::string>& strings)
 {
     auto params = msg.reader();
+    if (params.hasPotentialConfig()) {
+        capnp::MallocMessageBuilder oracle;
+        oracle.setRoot(params.getPotentialConfig());
+        const auto words = capnp::messageToFlatArray(oracle);
+        const auto bytes = words.asBytes();
+        a.potential_parameters.assign(bytes.begin(), bytes.end());
+    }
 
     gpr::neb::GPNEBConfig neb_cfg;
     gpr::io::applyNebConfigFromCapnp(params, neb_cfg);
@@ -1449,6 +1698,8 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.ci_activation_tol = neb_cfg.ci_activation_tol;
     a.ci_activation_factor = neb_cfg.ci_activation_factor;
     a.converged_force = neb_cfg.conv_tol;
+    a.convergence_force_norm =
+        gpr::forceNormName(neb_cfg.convergence_force_norm);
     a.max_iterations = neb_cfg.max_outer_iter;
     a.spring_constant = neb_cfg.spring_constant;
     a.spring_constant_min = neb_cfg.spring_constant_min;
@@ -1494,12 +1745,18 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.per_image_min_train = neb_cfg.per_image_min_train;
     a.per_image_knn = neb_cfg.per_image_knn;
     a.disable_output_norm = neb_cfg.disable_output_normalization;
+    a.output_scale_floor = neb_cfg.output_scale_floor;
     a.profile_predict_mean = params.getGpr().getProfilePredictMean();
     a.profile_energy_split = params.getGpr().getProfileEnergySplit();
     a.profile_gradient_split = params.getGpr().getProfileGradientSplit();
     a.use_zbl_prior_mean = neb_cfg.use_zbl_prior_mean;
     a.scalapack_block_size = neb_cfg.scalapack_block_size;
     a.scalapack_nprow = neb_cfg.scalapack_nprow;
+    a.linalg_mode = neb_cfg.linalg_mode;
+    if (driver_cfg.linalg_threads > 0)
+        a.linalg_threads = driver_cfg.linalg_threads;
+    if (!driver_cfg.training_product_library.empty())
+        a.training_product_library = driver_cfg.training_product_library;
     a.theta_shift_skip_tol = neb_cfg.theta_shift_skip_tol;
     a.theta_shift_skip_auto = neb_cfg.theta_shift_skip_auto;
     const auto optimizer = params.getOptimizer();
@@ -1529,12 +1786,19 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.scalefree_tau = neb_cfg.scalefree_tau;
     a.ls_prior = neb_cfg.use_ls_prior;
     a.principled_nugget = neb_cfg.principled_nugget;
+    a.subset_failure_escalation = neb_cfg.subset_failure_escalation;
+    a.gp_initial_log_move = neb_cfg.rgmin_initial_log_move;
+    a.gp_initial_log_move_session =
+        neb_cfg.rgmin_initial_log_move_whole_session;
+    a.gp_map_warm_start = neb_cfg.rgmin_warm_start;
+    a.skip_unchanged_subset_fit = neb_cfg.skip_unchanged_subset_fit;
+    a.evidence_refit_trigger = neb_cfg.evidence_refit_trigger;
     a.kappa_max = neb_cfg.kappa_max;
     a.imspe_refit_skip_relative_tol = neb_cfg.imspe_refit_skip_relative_tol;
 
     // ---- OCINEB / MMF (OCINEBConfig) -------------------------------------
     a.use_mmf = oci_cfg.use_mmf;
-    a.dest_minmode_dimer = oci_cfg.dest_minmode_dimer;
+    a.rg_minmode_dimer = oci_cfg.rg_minmode_dimer;
     a.mmf_trigger_force = oci_cfg.trigger_force;
     a.mmf_trigger_factor = oci_cfg.trigger_factor;
     a.mmf_max_steps = oci_cfg.max_steps;
@@ -1586,10 +1850,18 @@ CliArgs parseCli(int argc, char** argv)
     }
     if (has_config && !help_requested) {
         a.config_is_toml = gpr::io::isTomlConfigPath(config_path);
-        if (a.config_is_toml) {
+        {
             try {
                 gpr::io::UnifiedConfigMessage message(config_path);
-                applyConfigFileToCliArgs(message, a, str_storage);
+                if (a.config_is_toml) {
+                    applyConfigFileToCliArgs(message, a, str_storage);
+                } else if (message.reader().hasPotentialConfig()) {
+                    capnp::MallocMessageBuilder oracle;
+                    oracle.setRoot(message.reader().getPotentialConfig());
+                    const auto words = capnp::messageToFlatArray(oracle);
+                    const auto bytes = words.asBytes();
+                    a.potential_parameters.assign(bytes.begin(), bytes.end());
+                }
             } catch (const std::exception& error) {
                 std::cerr << "--config " << config_path << ": " << error.what()
                           << "\n";
@@ -1663,6 +1935,16 @@ CliArgs parseCli(int argc, char** argv)
         printGroupedHelp(argc > 0 ? argv[0] : "gprn");
         std::exit(0);
     }));
+    parser.add(Option("--predict-sum")
+                   .argName("compensated|scheme1|scheme2|kernel_float")
+                   .handler([](std::string_view value) {
+                       const std::string text(value);
+                       if (!gpr::linalg::selectPredictProduct(text.c_str())) {
+                           std::cerr << "unknown --predict-sum " << text
+                                     << "\n";
+                           std::exit(2);
+                       }
+                   }));
     parser.add(Option("--quiet").handler([&] {
         a.quiet = true;
         a.verbose = false;
@@ -1693,10 +1975,30 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--ci-activation-tol", a.ci_activation_tol);
     doubleOpt("--ci-activation-factor", a.ci_activation_factor);
     doubleOpt("--converged-force", a.converged_force);
+    parser.add(Option("--convergence-force-norm")
+                   .argName("auto|l2|linf|max_force_on_atom")
+                   .handler([&](std::string_view value) {
+                       a.convergence_force_norm =
+                           gpr::forceNormName(gpr::parseForceNorm(value));
+                   }));
     intOpt("--max-iterations", a.max_iterations);
     intOpt("--linalg-threads", a.linalg_threads);
+    parser.add(Option("--linalg-mode")
+                   .argName("NAME")
+                   .handler([&a, toStr](std::string_view v) {
+                       const auto mode =
+                           gpr::linalg::parseDistributedFactorization(v);
+                       if (!mode)
+                           throw std::invalid_argument(
+                               "--linalg-mode requires reproducible or "
+                               "library, got " +
+                               toStr(v));
+                       a.linalg_mode = *mode;
+                   }));
+    longOpt("--oracle-batch-chunk", a.oracle_batch_chunk);
     intOpt("--kernel-threads", a.kernel_threads);
     strOpt("--environment-gpu-library", a.environment_gpu_library);
+    strOpt("--training-product-library", a.training_product_library);
     doubleOpt("--spring-constant", a.spring_constant);
     doubleOpt("--spring-constant-min", a.spring_constant_min);
     intOpt("--neb-max-inner-iter", a.neb_max_inner_iter);
@@ -1726,6 +2028,34 @@ CliArgs parseCli(int argc, char** argv)
     strOpt("--neb-band-engine", a.band_engine);
     doubleOpt("--neb-lbfgs-max-move", a.lbfgs_max_move);
     intOpt("--neb-lbfgs-memory", a.lbfgs_memory);
+    doubleOpt("--gp-local-fraction", a.gp_local_fraction);
+    doubleOpt("--gp-local-radius", a.gp_local_radius);
+    intOpt("--gp-local-window", a.gp_local_window);
+    doubleOpt("--gp-local-trust", a.gp_local_trust);
+    intOpt("--gp-local-inner-max", a.gp_local_inner_max);
+    intOpt("--gp-local-refit-iters", a.gp_local_refit_iters);
+    boolOpt("--gp-local-sweep", a.gp_local_sweep);
+    intOpt("--gp-local-refit-every", a.gp_local_refit_every);
+    doubleOpt("--gp-local-noise", a.gp_local_noise);
+    doubleOpt("--gp-local-pair-cutoff", a.gp_local_pair_cutoff);
+    doubleOpt("--gp-local-pair-spacing", a.gp_local_pair_spacing);
+    intOpt("--gp-local-cycles", a.gp_local_cycles);
+    doubleOpt("--gp-local-pair-split", a.gp_local_pair_split);
+    doubleOpt("--gp-local-pair-tail-refresh", a.gp_local_pair_tail_refresh);
+    doubleOpt("--gp-local-far-trust", a.gp_local_far_trust);
+    boolOpt("--gp-local-residual", a.gp_local_residual);
+    boolOpt("--gp-local-keep-memory", a.gp_local_keep_memory);
+    boolOpt("--gp-local-phase", a.gp_local_phase);
+    boolOpt("--gp-local-safeguard", a.gp_local_safeguard);
+    doubleOpt("--gp-local-grow-radius", a.gp_local_grow_radius);
+    boolOpt("--gp-local-jacobi", a.gp_local_jacobi);
+    intOpt("--gp-local-batch", a.gp_local_batch);
+    intOpt("--gp-local-batch-growth", a.gp_local_batch_growth);
+    intOpt("--gp-local-batch-max", a.gp_local_batch_max);
+    intOpt("--gp-local-sweep-images", a.gp_local_sweep_images);
+    boolOpt("--gp-local-initial-sweep", a.gp_local_initial_sweep);
+    doubleOpt("--gp-local-inner-tol", a.gp_local_inner_tol);
+    doubleOpt("--gp-local-far-refresh", a.gp_local_far_refresh);
     doubleOpt("--neb-lbfgs-inverse-curvature", a.lbfgs_inverse_curvature);
     doubleOpt("--neb-lbfgs-finite-difference", a.lbfgs_finite_difference);
     boolOpt("--neb-lbfgs-auto-scale", a.lbfgs_auto_scale);
@@ -1743,7 +2073,7 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&a](std::string_view value) {
                        a.mmf_handoff_policy = parseMmfHandoffPolicy(value);
                    }));
-    boolOpt("--dest-minmode-dimer", a.dest_minmode_dimer);
+    boolOpt("--rg-minmode-dimer", a.rg_minmode_dimer);
     doubleOpt("--mmf-trigger-force", a.mmf_trigger_force);
     doubleOpt("--mmf-trigger-factor", a.mmf_trigger_factor);
     longOpt("--mmf-max-steps", a.mmf_max_steps);
@@ -1786,8 +2116,24 @@ CliArgs parseCli(int argc, char** argv)
     flagFalse("--no-seed-full-chain", a.seed_full_chain);
     strOpt("--gp-model-profile", a.model_profile);
     boolOpt("--gp-nonperiodic", a.gp_nonperiodic);
+    boolOpt("--molecular-rigid-motion", a.remove_molecular_rigid_motion);
+    doubleOpt("--gp-frozen-activation-distance",
+              a.gp_frozen_activation_distance);
+    parser.add(Option("--nn-frozen")
+                   .argName("N")
+                   .handler([&a](std::string_view value) {
+                       std::size_t consumed = 0;
+                       a.nn_frozen = std::stoi(std::string(value), &consumed);
+                       if (a.nn_frozen < 0 || consumed != value.size())
+                           throw std::invalid_argument(
+                               "--nn-frozen must be nonnegative");
+                   }));
+    flagFalse("--radius-only", a.nn_auto);
+    parser.add(
+        Option("--evict-frozen").handler([&a]() { a.evict_frozen = true; }));
     boolOpt("--gp-active-posterior", a.gp_active_posterior);
     boolOpt("--gp-environment-residuals", a.gp_environment_residuals);
+    boolOpt("--gp-atomic-environments", a.gp_atomic_environments);
     boolOpt("--gp-additive-pair-residuals", a.gp_additive_pair_residuals);
     strOpt("--gp-prior-mean-statistic", a.gp_prior_mean_statistic);
     doubleOpt("--gp-pair-cutoff", a.gp_pair_cutoff);
@@ -1798,6 +2144,7 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--gp-robust-nu", a.gp_robust_nu);
     boolOpt("--gp-fit-step-stop", a.gp_fit_step_stop);
     boolOpt("--gp-no-output-norm", a.disable_output_norm);
+    boolOpt("--gp-output-scale-floor", a.output_scale_floor);
     boolOpt("--gp-virtual-obs", a.gp_virtual_obs);
     doubleOpt("--gp-virtual-obs-noise", a.gp_virtual_obs_noise);
     boolOpt("--gp-drift-budget", a.gp_drift_budget);
@@ -1824,6 +2171,7 @@ CliArgs parseCli(int argc, char** argv)
     intOpt("--neb-per-image-min-train", a.per_image_min_train);
     intOpt("--neb-per-image-knn", a.per_image_knn);
     intOpt("--gp-fps-history", a.gp_fps_history);
+    boolOpt("--gp-map-warm-start", a.gp_map_warm_start);
     boolOpt("--gp-anneal-stage", a.gp_anneal_stage);
     intOpt("--gp-anneal-budget", a.gp_anneal_budget);
     intOpt("--gp-anneal-replicas", a.gp_anneal_replicas);
@@ -1847,7 +2195,23 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--gp-lognormal-magn-prior", a.lognormal_magn_prior);
     boolOpt("--gp-ls-seed-chemical-floor", a.ls_seed_chemical_floor);
     boolOpt("--principled-nugget", a.principled_nugget);
+    boolOpt("--gp-subset-failure-escalation", a.subset_failure_escalation);
+    boolOpt("--gp-skip-unchanged-subset-fit", a.skip_unchanged_subset_fit);
+    boolOpt("--gp-evidence-refit-trigger", a.evidence_refit_trigger);
     doubleOpt("--kappa-max", a.kappa_max);
+    doubleOpt("--gp-initial-log-move", a.gp_initial_log_move);
+    parser.add(Option("--gp-initial-log-move-scope")
+                   .argName("SCOPE")
+                   .handler([&a](std::string_view v) {
+                       if (v == "first-step")
+                           a.gp_initial_log_move_session = false;
+                       else if (v == "session")
+                           a.gp_initial_log_move_session = true;
+                       else
+                           throw std::invalid_argument(
+                               "--gp-initial-log-move-scope requires "
+                               "first-step or session");
+                   }));
     intOpt("--scalapack-block-size", a.scalapack_block_size);
     intOpt("--scalapack-nprow", a.scalapack_nprow);
 
@@ -1881,16 +2245,20 @@ CliArgs parseCli(int argc, char** argv)
               a.imspe_refit_skip_relative_tol);
 
     // -- Oracle / potential --
-    strOpt("--potential", a.potential);
-    cstrOpt("--model", a.model_path);
-    strOpt("--device", a.device);
-    strOpt("--task-name", a.task_name);
-    intOpt("--uma-charge", a.uma_charge);
-    intOpt("--uma-spin", a.uma_spin);
-    intOpt("--mopac-charge", a.mopac_charge);
-    intOpt("--mopac-spin", a.mopac_spin);
-    intOpt("--mopac-model", a.mopac_model);
-    longOpt("--metatomic-rotations", a.metatomic_rotations);
+    gpr::cli::addPotentialOptions(parser, a, [](std::string_view value) {
+        str_storage.emplace_back(value);
+        return str_storage.back().c_str();
+    });
+    parser.add(Option("--metatomic-rotations")
+                   .argName("N")
+                   .handler([&a](std::string_view value) {
+                       a.metatomic_rotations =
+                           Argum::parseIntegral<long>(value);
+                       if (a.metatomic_rotations < 0)
+                           throw std::invalid_argument(
+                               "--metatomic-rotations must be nonnegative");
+                       a.potential_overrides.insert("n_symmetry_rotations");
+                   }));
     parser.add(
         Option("--metatomic-lebedev")
             .argName("N")
@@ -1905,8 +2273,18 @@ CliArgs parseCli(int argc, char** argv)
                 }
             }));
     boolOpt("--oracle-ira-align", a.oracle_ira_align);
-    boolOpt("--metatomic-so3-probe", a.metatomic_so3_probe);
-    boolOpt("--metatomic-deterministic", a.metatomic_deterministic);
+    parser.add(Option("--metatomic-so3-probe")
+                   .argName("BOOL")
+                   .handler([&a, bopt](std::string_view value) {
+                       a.metatomic_so3_probe = bopt(value);
+                       a.potential_overrides.insert("so3_probe_scatter");
+                   }));
+    parser.add(Option("--metatomic-deterministic")
+                   .argName("BOOL")
+                   .handler([&a, bopt](std::string_view value) {
+                       a.metatomic_deterministic = bopt(value);
+                       a.potential_overrides.insert("torch_determinism");
+                   }));
     parser.add(Option("--metatomic-so3-policy")
                    .argName("VALUE")
                    .handler([&a](std::string_view v) {
@@ -1919,7 +2297,13 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--gp-manifold-chart", a.gp_manifold_chart);
     doubleOpt("--saddle-polish-force", a.saddle_polish_force);
     intOpt("--saddle-polish-max-steps", a.saddle_polish_max_steps);
-    doubleOpt("--metatomic-uncertainty", a.metatomic_uncertainty);
+    parser.add(Option("--metatomic-uncertainty")
+                   .argName("RMS")
+                   .handler([&a](std::string_view value) {
+                       a.metatomic_uncertainty =
+                           Argum::parseFloatingPoint<double>(value);
+                       a.potential_overrides.insert("uncertainty_threshold");
+                   }));
     strOpt("--nwchem-basis", a.nwchem_basis);
     strOpt("--nwchem-theory", a.nwchem_theory);
     strOpt("--nwchem-scf-type", a.nwchem_scf_type);
@@ -1942,6 +2326,7 @@ CliArgs parseCli(int argc, char** argv)
                    }));
     doubleOpt("--mlflow-timeout-seconds", a.mlflow_timeout_seconds);
     cstrOpt("--write-con", a.con_output);
+    cstrOpt("--con-output", a.con_output);
     cstrOpt("--oracle-stencil", a.oracle_stencil_output);
     doubleOpt("--oracle-stencil-step", a.oracle_stencil_step);
     boolOpt("--trace-band-history", a.trace_band_history);
@@ -1964,11 +2349,12 @@ CliArgs parseCli(int argc, char** argv)
         std::cerr << "--oracle-stencil-step must be finite and positive\n";
         std::exit(1);
     }
-    if (!a.reactant_file || !a.product_file) {
+    if (!a.dump_cli_args && (!a.reactant_file || !a.product_file)) {
         std::cerr
             << "Usage: gprn --reactant <r.con> --product <p.con> "
                "[--nimages N] --potential <name> [--model path.pt2] "
-               "[--nebmode standard|aie|oie|gp_oie] [--converged-force eV/A] "
+               "[--nebmode standard|aie|oie|gp_oie|gp_local] "
+               "[--converged-force eV/A] "
                "[--max-iterations N] [--neb-max-inner-iter N] "
                "[--oie-fixed-point-measured-step true|false] "
                "[--oie-fixed-point-reparam true|false] "
@@ -1981,7 +2367,11 @@ CliArgs parseCli(int argc, char** argv)
                "[--ls-prior true|false] "
                "[--gp-lognormal-magn-prior true|false] "
                "[--principled-nugget true|false] "
-               "[--kappa-max <double>] "
+               "[--gp-subset-failure-escalation true|false] "
+               "[--gp-skip-unchanged-subset-fit true|false] "
+               "[--gp-evidence-refit-trigger true|false] "
+               "[--kappa-max <double>] [--gp-initial-log-move <double>] "
+               "[--gp-initial-log-move-scope first-step|session] "
                "[--nwchem-basis <basis>] [--nwchem-theory scf|dft|b3lyp|...] "
                "[--nwchem-scf-type <rhf|uhf|rohf|xc>] "
                "[--nwchem-dft-xc <xc>] "
@@ -2019,6 +2409,11 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("gp_environment_types", cstr(a.gp_environment_types));
     add("gp_population_prior", cstr(a.gp_population_prior));
     add("gp_nonperiodic", bstr(a.gp_nonperiodic));
+    add("molecular_rigid_motion", bstr(a.remove_molecular_rigid_motion));
+    add("gp_frozen_activation_distance", dstr(a.gp_frozen_activation_distance));
+    add("nn_frozen", std::to_string(a.nn_frozen));
+    add("nn_auto", bstr(a.nn_auto));
+    add("evict_frozen", bstr(a.evict_frozen));
     add("gp_manifold_chart", bstr(a.gp_manifold_chart));
     add("reactant_file", cstr(a.reactant_file));
     add("product_file", cstr(a.product_file));
@@ -2026,6 +2421,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("n_images", std::to_string(a.n_images));
     add("potential", a.potential);
     add("model_path", cstr(a.model_path));
+    add("potential_config", a.potential_config);
     add("nebmode", a.nebmode);
     add("climbing_image", bstr(a.climbing_image));
     add("climbing_image_converged_only", bstr(a.climbing_image_converged_only));
@@ -2033,6 +2429,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("ci_activation_tol", dstr(a.ci_activation_tol));
     add("ci_activation_factor", dstr(a.ci_activation_factor));
     add("converged_force", dstr(a.converged_force));
+    add("convergence_force_norm", a.convergence_force_norm);
     add("max_iterations", std::to_string(a.max_iterations));
     add("spring_constant", dstr(a.spring_constant));
     add("spring_constant_min", dstr(a.spring_constant_min));
@@ -2057,7 +2454,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("eon_inner_mode", bstr(a.eon_inner_mode));
     add("use_mmf", bstr(a.use_mmf));
     add("mmf_handoff_policy", mmfHandoffPolicyName(a.mmf_handoff_policy));
-    add("dest_minmode_dimer", bstr(a.dest_minmode_dimer));
+    add("rg_minmode_dimer", bstr(a.rg_minmode_dimer));
     add("mmf_trigger_force", dstr(a.mmf_trigger_force));
     add("mmf_trigger_factor", dstr(a.mmf_trigger_factor));
     add("mmf_max_steps", std::to_string(a.mmf_max_steps));
@@ -2088,18 +2485,27 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("evals_per_iter", std::to_string(a.evals_per_iter));
     add("seed", std::to_string(a.seed));
     add("linalg_threads", std::to_string(a.linalg_threads));
+    add("linalg_mode",
+        gpr::linalg::distributedFactorizationName(a.linalg_mode));
     add("kernel_threads", std::to_string(a.kernel_threads));
     add("environment_gpu_library", a.environment_gpu_library);
+    add("training_product_library", a.training_product_library);
     add("output", cstr(a.output));
     add("con_output", cstr(a.con_output));
     add("oracle_stencil_output", cstr(a.oracle_stencil_output));
     add("oracle_stencil_step", dstr(a.oracle_stencil_step));
     add("trace_band_history", bstr(a.trace_band_history));
     add("trace_con_output", cstr(a.trace_con_output));
+    add("oracle_path", a.oracle_path);
+    add("potential_library", a.potential_library);
+    add("engine_dir", a.engine_dir);
     add("device", a.device);
     add("task_name", a.task_name);
     add("uma_charge", std::to_string(a.uma_charge));
     add("uma_spin", std::to_string(a.uma_spin));
+    add("lammps_params", a.lammps_params);
+    add("cpmd_scf_max_iter", std::to_string(a.cpmd_scf_max_iter));
+    add("cpmd_scf_convergence", std::to_string(a.cpmd_scf_convergence));
     add("metatomic_rotations", std::to_string(a.metatomic_rotations));
     add("metatomic_lebedev", std::to_string(a.metatomic_lebedev));
     add("oracle_ira_align", bstr(a.oracle_ira_align));
@@ -2141,6 +2547,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("per_image_min_train", std::to_string(a.per_image_min_train));
     add("per_image_knn", std::to_string(a.per_image_knn));
     add("disable_output_norm", bstr(a.disable_output_norm));
+    add("output_scale_floor", bstr(a.output_scale_floor));
     add("use_zbl_prior_mean", bstr(a.use_zbl_prior_mean));
     add("use_ff_prior_mean", bstr(a.use_ff_prior_mean));
     add("gp_learn_noise", bstr(a.gp_learn_noise));
@@ -2151,6 +2558,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("model_profile", a.model_profile);
     add("gp_active_posterior", bstr(a.gp_active_posterior));
     add("gp_environment_residuals", bstr(a.gp_environment_residuals));
+    add("gp_atomic_environments", bstr(a.gp_atomic_environments));
     add("gp_additive_pair_residuals", bstr(a.gp_additive_pair_residuals));
     add("gp_prior_mean_statistic", a.gp_prior_mean_statistic);
     add("gp_pair_cutoff", dstr(a.gp_pair_cutoff));
@@ -2163,6 +2571,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("theta_shift_skip_tol", dstr(a.theta_shift_skip_tol));
     add("theta_shift_skip_auto", bstr(a.theta_shift_skip_auto));
     add("gp_fps_history", std::to_string(a.gp_fps_history));
+    add("gp_map_warm_start", bstr(a.gp_map_warm_start));
     add("gp_anneal_stage", bstr(a.gp_anneal_stage));
     add("gp_anneal_budget", std::to_string(a.gp_anneal_budget));
     add("gp_anneal_replicas", std::to_string(a.gp_anneal_replicas));
@@ -2202,7 +2611,13 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("lognormal_magn_prior", bstr(a.lognormal_magn_prior));
     add("gp_ls_seed_chemical_floor", bstr(a.ls_seed_chemical_floor));
     add("principled_nugget", bstr(a.principled_nugget));
+    add("gp_subset_failure_escalation", bstr(a.subset_failure_escalation));
+    add("gp_skip_unchanged_subset_fit", bstr(a.skip_unchanged_subset_fit));
+    add("gp_evidence_refit_trigger", bstr(a.evidence_refit_trigger));
     add("kappa_max", dstr(a.kappa_max));
+    add("gp_initial_log_move", dstr(a.gp_initial_log_move));
+    add("gp_initial_log_move_scope",
+        a.gp_initial_log_move_session ? "session" : "first-step");
     add("nwchem_basis", a.nwchem_basis);
     add("nwchem_theory", a.nwchem_theory);
     add("nwchem_scf_type", a.nwchem_scf_type);
@@ -2226,6 +2641,13 @@ void dumpCliArgs(const CliArgs& a)
 {
     for (const auto& line: cliArgLines(a))
         std::cout << line << "\n";
+    for (const auto& line: gpr::abi::reportLines())
+        std::cout << line << "\n";
+    std::cout << gpr::startup::annealLine(a.gp_anneal_stage) << "\n";
+    std::cout << gpr::startup::linalgLine(
+                     gpr::linalg::distributedFactorizationName(a.linalg_mode),
+                     a.linalg_threads)
+              << "\n";
 }
 
 /// Start the tracking run on the writer rank: every CLI value is a
@@ -2284,6 +2706,7 @@ struct LoadedFrame {
 #ifdef USE_READCON
 LoadedFrame loadCon(const char* path)
 {
+    ::gpr::readcon_abi::requireCompatibleLibrary();
     readcon::RKRConFrame* frame = readcon::rkr_read_first_frame(path);
     if (!frame) {
         std::cerr << "could not read .con: " << path << "\n";
@@ -2374,6 +2797,7 @@ gpr::neb::NEBMode parseNebMode(const std::string& s)
     if (s == "aie") return gpr::neb::NEBMode::AIE;
     if (s == "gp_aie") return gpr::neb::NEBMode::GP_AIE;
     if (s == "gp_oie") return gpr::neb::NEBMode::GP_OIE;
+    if (s == "gp_local") return gpr::neb::NEBMode::GP_LOCAL;
     rejectFlagValue("--nebmode", s);
 }
 
@@ -2471,14 +2895,18 @@ makeGpSetup(
     bool profile_gradient_split, double gp_opt_tol = 1e-3,
     int gp_report_level = 0, const char* product_path = nullptr,
     bool reactive_types = false, bool gp_nonperiodic = false,
-    std::function<void(gpr::InputParameters&)> configure_parameters = {})
+    std::function<void(gpr::InputParameters&)> configure_parameters = {},
+    double frozen_activation_distance = 0.0, int nn_frozen = 0,
+    bool nn_auto = true, bool evict_frozen = false)
 {
     return [reactant_path, environment_types_path, use_prune,
             scalapack_block_size, scalapack_nprow, profile_predict_mean,
             profile_energy_split, profile_gradient_split, gp_opt_tol,
             gp_report_level, product_path, reactive_types, gp_nonperiodic,
-            configure_parameters = std::move(configure_parameters)](
+            configure_parameters = std::move(configure_parameters),
+            frozen_activation_distance, nn_frozen, nn_auto, evict_frozen](
                gpr::InputParameters& params, gpr::AtomsConfiguration& atoms) {
+        ::gpr::readcon_abi::requireCompatibleLibrary();
         readcon::RKRConFrame* frame =
             readcon::rkr_read_first_frame(reactant_path);
         if (!frame) {
@@ -2507,6 +2935,12 @@ makeGpSetup(
         gpr::Coord R_init;
         std::vector<int> reactive_atoms;
         params.gp_nonperiodic.value = gp_nonperiodic ? 1 : 0;
+        // The loader activates the frozen atoms, so the radius is set first.
+        if (frozen_activation_distance > 0.0)
+            params.actdist_fro.value = frozen_activation_distance;
+        params.nn_frozen.value = nn_frozen;
+        params.nn_auto.value = nn_auto;
+        params.evict_frozen.value = evict_frozen;
         gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms, R_init, params,
                                                  product_cf, &reactive_atoms);
         if (product_cf) {
@@ -2531,6 +2965,10 @@ makeGpSetup(
         gpr::CanonicalDimerDefaultOptions dimer_defaults;
         dimer_defaults.report_level = gp_report_level;
         dimer_defaults.use_prune = use_prune;
+        dimer_defaults.actdist_fro = params.actdist_fro.value;
+        dimer_defaults.nn_frozen = nn_frozen;
+        dimer_defaults.nn_auto = nn_auto;
+        dimer_defaults.evict_frozen = evict_frozen;
         gpr::applyCanonicalReadconDimerDefaults(params, dimer_defaults);
 
         // Canonical GP defaults. These are the same hyperparameter
@@ -2784,11 +3222,34 @@ void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
                               tmpl->angles[2]};
     const int n_images = result.path->numImages();
     const auto n_atoms = tmpl->num_atoms;
+    int n_moving = 0;
+    for (std::size_t a = 0; a < n_atoms; ++a)
+        if (!tmpl->atoms[a].is_fixed) ++n_moving;
 
     bool ok = true;
     for (int i = 0; i < n_images && ok; ++i) {
         const auto& im = result.path->image(i);
-        if (im.positions.size() != static_cast<Eigen::Index>(3 * n_atoms)) {
+        std::vector<double> expanded;
+        const double* placed = im.positions.data();
+        if (im.positions.size() == static_cast<Eigen::Index>(3 * n_moving) &&
+            n_moving > 0 && n_moving != static_cast<int>(n_atoms)) {
+            expanded.assign(3 * n_atoms, 0.0);
+            int moving = 0;
+            for (std::size_t a = 0; a < n_atoms; ++a) {
+                if (tmpl->atoms[a].is_fixed) {
+                    expanded[3 * a + 0] = tmpl->atoms[a].x;
+                    expanded[3 * a + 1] = tmpl->atoms[a].y;
+                    expanded[3 * a + 2] = tmpl->atoms[a].z;
+                } else {
+                    expanded[3 * a + 0] = im.positions[3 * moving + 0];
+                    expanded[3 * a + 1] = im.positions[3 * moving + 1];
+                    expanded[3 * a + 2] = im.positions[3 * moving + 2];
+                    ++moving;
+                }
+            }
+            placed = expanded.data();
+        } else if (im.positions.size() !=
+                   static_cast<Eigen::Index>(3 * n_atoms)) {
             std::cerr << "write-con: image " << i << " has "
                       << im.positions.size() / 3 << " atoms, template has "
                       << n_atoms << "\n";
@@ -2826,10 +3287,10 @@ void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
             const char* symbol =
                 (z >= 1 && z <= 103) ? kElementSymbols[z] : "X";
             const uint64_t atom_id = ids_row ? (*ids_row)[a] : atom.atom_id;
-            if (readcon::rkr_frame_add_atom(
-                    builder, symbol, im.positions[3 * a],
-                    im.positions[3 * a + 1], im.positions[3 * a + 2],
-                    atom.is_fixed, atom_id, atom.mass) != 0) {
+            if (readcon::rkr_frame_add_atom(builder, symbol, placed[3 * a],
+                                            placed[3 * a + 1],
+                                            placed[3 * a + 2], atom.is_fixed,
+                                            atom_id, atom.mass) != 0) {
                 ok = false;
             }
         }
@@ -2991,11 +3452,39 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.hold_refined_spacing = cli.hold_refined_spacing;
     config.band_leak_bound = cli.band_leak_bound;
     config.lbfgs_memory = cli.lbfgs_memory;
+    config.gp_local_fraction = cli.gp_local_fraction;
+    config.gp_local_radius = cli.gp_local_radius;
+    config.gp_local_window = cli.gp_local_window;
+    config.gp_local_trust = cli.gp_local_trust;
+    config.gp_local_inner_max = cli.gp_local_inner_max;
+    config.gp_local_refit_iters = cli.gp_local_refit_iters;
+    config.gp_local_sweep = cli.gp_local_sweep;
+    config.gp_local_refit_every = cli.gp_local_refit_every;
+    config.gp_local_noise = cli.gp_local_noise;
+    config.gp_local_pair_cutoff = cli.gp_local_pair_cutoff;
+    config.gp_local_pair_spacing = cli.gp_local_pair_spacing;
+    config.gp_local_cycles = cli.gp_local_cycles;
+    config.gp_local_pair_split = cli.gp_local_pair_split;
+    config.gp_local_pair_tail_refresh = cli.gp_local_pair_tail_refresh;
+    config.gp_local_far_trust = cli.gp_local_far_trust;
+    config.gp_local_residual = cli.gp_local_residual;
+    config.gp_local_keep_memory = cli.gp_local_keep_memory;
+    config.gp_local_phase = cli.gp_local_phase;
+    config.gp_local_safeguard = cli.gp_local_safeguard;
+    config.gp_local_grow_radius = cli.gp_local_grow_radius;
+    config.gp_local_jacobi = cli.gp_local_jacobi;
+    config.gp_local_batch = cli.gp_local_batch;
+    config.gp_local_batch_growth = cli.gp_local_batch_growth;
+    config.gp_local_batch_max = cli.gp_local_batch_max;
+    config.gp_local_sweep_images = cli.gp_local_sweep_images;
+    config.gp_local_initial_sweep = cli.gp_local_initial_sweep;
+    config.gp_local_inner_tol_factor = cli.gp_local_inner_tol;
+    config.gp_local_far_refresh = cli.gp_local_far_refresh;
     if (!gpr::neb::GPNEBConfig::parseBandEngineKind(cli.band_engine,
                                                     config.band_engine)) {
         std::cerr
             << "unknown --neb-band-engine: " << cli.band_engine
-            << R"( (internal-lbfgs|dest-lbfgs|dest-fire|dest-rgsaddle|dest-rgsaddle-rtr))"
+            << R"( (internal-lbfgs|rg-lbfgs|rg-fire|rg-saddle|rg-saddle-rtr|rg-saddle-ode12r|rg-saddle-ode12r-exp))"
             << '\n';
         std::exit(1);
     }
@@ -3042,6 +3531,10 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     } else {
         config.cell.fill(0.0);
     }
+    config.remove_molecular_rigid_motion =
+        cli.remove_molecular_rigid_motion && config.n_atoms >= 2 &&
+        !reactant.any_fixed && !product.any_fixed &&
+        !gpr::geometry::cellIsMicLattice(config.cell.data());
     config.moving_atoms.assign(reactant.moving_atoms.size(), 1);
     for (std::size_t i = 0; i < config.moving_atoms.size(); ++i) {
         const bool reactant_moves =
@@ -3100,6 +3593,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.per_image_min_train = cli.per_image_min_train;
     config.per_image_knn = cli.per_image_knn;
     config.disable_output_normalization = cli.disable_output_norm;
+    config.output_scale_floor = cli.output_scale_floor;
     config.use_zbl_prior_mean = cli.use_zbl_prior_mean;
     config.use_ff_prior_mean = cli.use_ff_prior_mean;
     config.learn_likelihood_noise = cli.gp_learn_noise;
@@ -3120,6 +3614,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.active_posterior_refits =
         cli.gp_active_posterior || cli.gp_environment_residuals;
     config.environment_residuals = cli.gp_environment_residuals;
+    config.atomic_environments = cli.gp_atomic_environments;
     config.additive_pair_residuals = cli.gp_additive_pair_residuals;
     if (cli.gp_prior_mean_statistic == "max") {
         config.prior_mean_statistic = gpr::PriorMeanStatistic::Maximum;
@@ -3132,6 +3627,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.pair_cutoff = cli.gp_pair_cutoff;
     config.pair_cutoff_width = cli.gp_pair_cutoff_width;
     config.scalapack_block_size = cli.scalapack_block_size;
+    config.linalg_mode = cli.linalg_mode;
     config.scalapack_nprow = cli.scalapack_nprow;
     config.theta_shift_skip_tol = cli.theta_shift_skip_tol;
     config.theta_shift_skip_auto = cli.theta_shift_skip_auto;
@@ -3185,11 +3681,24 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     if (cli.gp_population_prior != nullptr && *cli.gp_population_prior != 0)
         config.gp_population_prior = cli.gp_population_prior;
     config.ls_seed_chemical_floor = cli.ls_seed_chemical_floor;
-    if (cli.rgsaddle_library != nullptr)
+    if (cli.rgsaddle_library != nullptr) {
         config.rgsaddle_library = cli.rgsaddle_library;
+    } else if (const char* env = std::getenv("RGSADDLE_LIBRARY");
+               env != nullptr && *env != 0) {
+        // The reproducer exports the packaged library here; the band
+        // engines and the index test read it without the flag.
+        config.rgsaddle_library = env;
+    }
     config.rgsaddle_refine = cli.rgsaddle_refine;
     config.principled_nugget = cli.principled_nugget;
+    config.subset_failure_escalation = cli.subset_failure_escalation;
+    config.skip_unchanged_subset_fit = cli.skip_unchanged_subset_fit;
+    config.evidence_refit_trigger = cli.evidence_refit_trigger;
     config.kappa_max = cli.kappa_max;
+    config.rgmin_initial_log_move = cli.gp_initial_log_move;
+    config.rgmin_initial_log_move_whole_session =
+        cli.gp_initial_log_move_session;
+    config.rgmin_warm_start = cli.gp_map_warm_start;
 }
 #endif
 
@@ -3205,7 +3714,7 @@ namespace {
 /// The library default of 16 rotations did not converge the lowest mode
 /// at a known index-1 saddle, and an unconverged rotation reports the
 /// seed's curvature rather than the geometry's. Lanczos uses this
-/// budget. Dest Dimer (Jónsson/Heyden) uses dest's default 16.
+/// budget. rgsaddle dimer (Jónsson/Heyden) uses rgsaddle's default 16.
 constexpr int kIndexTestRotations = 400;
 constexpr int kIndexTestDimerRotations = 16;
 /// P-RFO refinement budget after the band has converged.
@@ -3247,7 +3756,35 @@ rgsaddle_status_t oracleRgsaddleSurface(void* user,
 
 }  // namespace
 
-int main(int argc, char** argv)
+void configureFrozenBandContacts(gpr::neb::GPNEBConfig& config,
+                                 const Eigen::VectorXd& full_reactant_positions,
+                                 const std::vector<int>& full_atomic_numbers,
+                                 const std::vector<int>& moving_file_index)
+{
+    // An empty index map denotes an unpacked frame with every atom moving.
+    config.frozen_positions.resize(0);
+    config.frozen_atomic_numbers.clear();
+    if (!moving_file_index.empty() &&
+        moving_file_index.size() < full_atomic_numbers.size()) {
+        std::vector<char> moves(full_atomic_numbers.size(), 0);
+        for (int index: moving_file_index)
+            moves[static_cast<std::size_t>(index)] = 1;
+        const std::size_t n_frozen =
+            full_atomic_numbers.size() - moving_file_index.size();
+        config.frozen_positions.resize(3 * static_cast<Eigen::Index>(n_frozen));
+        Eigen::Index k = 0;
+        for (std::size_t i = 0; i < full_atomic_numbers.size(); ++i) {
+            if (moves[i]) continue;
+            config.frozen_positions.segment<3>(k) =
+                full_reactant_positions.segment<3>(
+                    3 * static_cast<Eigen::Index>(i));
+            config.frozen_atomic_numbers.push_back(full_atomic_numbers[i]);
+            k += 3;
+        }
+    }
+}
+
+static int runGprn(int argc, char** argv)
 {
     // Parallelism policy (Baker 16 layer isolation, 2026-06-26):
     //
@@ -3269,16 +3806,20 @@ int main(int argc, char** argv)
     setenv("OPENBLAS_NUM_THREADS", "1", /*overwrite=*/0);
     setenv("MKL_NUM_THREADS", "1", /*overwrite=*/0);
     setenv("OMP_NUM_THREADS", "1", /*overwrite=*/0);
+    setenv("RAYON_NUM_THREADS", "1", /*overwrite=*/0);
 
     gpr::MpiLifetime mpi_lifetime(argc, argv);
 
     auto cli = parseCli(argc, argv);
+    gpr::linalg::configureDistributedFactorization(cli.linalg_mode);
     gpr::linalg::configureLinalgThreads(cli.linalg_threads);
+    gpr::linalg::configureTileThreads(cli.linalg_threads);
     if (cli.kernel_threads > 1 && cli.linalg_threads > 1)
         throw std::invalid_argument(
             "parallel kernel blocks require --linalg-threads 1");
     gpr::linalg::configureKernelThreads(cli.kernel_threads);
     gpr::linalg::configureEnvironmentGpu(cli.environment_gpu_library);
+    gpr::linalg::configureTrainingProductLibrary(cli.training_product_library);
     // libnwchemc ships LAPACK symbols that clash with the dual-RRR
     // eigensolve; force the Eigen dual path when the oracle is NWChem.
     if (cli.potential == "nwchem") {
@@ -3289,6 +3830,19 @@ int main(int argc, char** argv)
         dumpCliArgs(cli);
         mpi_lifetime.finalize();
         return 0;
+    }
+
+    gpr::abi::requireAllOrExit();
+    {
+        int abi_rank = 0;
+#ifdef GPR_LINALG_SCALAPACK
+        int abi_mpi_up = 0;
+        MPI_Initialized(&abi_mpi_up);
+        if (abi_mpi_up) MPI_Comm_rank(MPI_COMM_WORLD, &abi_rank);
+#endif
+        if (abi_rank == 0)
+            for (const auto& line: gpr::abi::reportLines())
+                std::cout << line << "\n";
     }
 
 #ifndef USE_READCON
@@ -3339,9 +3893,15 @@ int main(int argc, char** argv)
         // reaction's equivalent atoms in their authoritative input order
         // (the failure mode of a free-rotation RMSD/Hausdorff search, which
         // shuffles them into a lower-score but chemically wrong reordering).
-        const auto assign = aux::alignProductToReactantMinDist(
-            reactant.positions, product.positions, reactant.atomic_numbers,
-            product.atomic_numbers);
+        const auto assign =
+            reactant.has_cell
+                ? aux::alignProductPeriodicMinImage(
+                      reactant.positions, product.positions,
+                      reactant.atomic_numbers, product.atomic_numbers,
+                      reactant.box)
+                : aux::alignProductToReactantMinDist(
+                      reactant.positions, product.positions,
+                      reactant.atomic_numbers, product.atomic_numbers);
         bool perm_identity = assign.applied;
         for (size_t i = 0; perm_identity && i < assign.permutation.size(); ++i)
             if (assign.permutation[i] != static_cast<int>(i))
@@ -3356,24 +3916,43 @@ int main(int argc, char** argv)
                          "consistently ordered; no-op)\n";
         } else if (reactant.any_fixed || product.any_fixed) {
             // A rigid rotation or re-pairing would move atoms the .con
-            // declared immobile. Keep the endpoints as given.
-            std::cerr << "endpoint-assign: frame has fixed atoms; keeping the "
-                         "endpoints as given to leave them immobile\n";
+            // declared immobile. A periodic cell still unwraps each atom
+            // onto the reactant minimum image, which leaves a fixed atom
+            // that differs by a lattice vector on its site.
+            if (reactant.has_cell) {
+                product.positions = aux::unwrapEndpointsMinimumImage(
+                    reactant.positions, product.positions, reactant.box);
+                std::cout << "Endpoint assignment: periodic cell with fixed "
+                             "atoms; unwrapped onto the minimum image without "
+                             "reordering\n";
+            } else {
+                std::cerr
+                    << "endpoint-assign: frame has fixed atoms; keeping the "
+                       "endpoints as given to leave them immobile\n";
+            }
         } else if (perm_identity) {
             // Identity correspondence with a non-trivial rigid frame: apply
             // the Kabsch rotation + translation; atom identity is preserved.
             product.positions = assign.aligned;
-            std::cout << "Endpoint assignment: product rigidly aligned onto "
-                         "the reactant frame (identity atom correspondence, "
-                         "Hausdorff distance "
-                      << assign.hausdorff << " A";
-            if (assign.bond_graph_kept_identity)
-                std::cout << "; min-distance re-pairing rejected: "
-                          << assign.bond_changes_assigned
-                          << " bond changes against "
-                          << assign.bond_changes_identity
-                          << " for the input ordering";
-            std::cout << ")\n";
+            if (reactant.has_cell) {
+                std::cout << "Endpoint assignment: product unwrapped onto the "
+                             "reactant minimum image (identity atom "
+                             "correspondence, Hausdorff distance "
+                          << assign.hausdorff << " A)\n";
+            } else {
+                std::cout
+                    << "Endpoint assignment: product rigidly aligned onto "
+                       "the reactant frame (identity atom correspondence, "
+                       "Hausdorff distance "
+                    << assign.hausdorff << " A";
+                if (assign.bond_graph_kept_identity)
+                    std::cout << "; min-distance re-pairing rejected: "
+                              << assign.bond_changes_assigned
+                              << " bond changes against "
+                              << assign.bond_changes_identity
+                              << " for the input ordering";
+                std::cout << ")\n";
+            }
         } else {
             // Genuine re-pairing: the minimum-total-distance assignment moved
             // atoms onto different partners (a scrambled input ordering).
@@ -3407,60 +3986,131 @@ int main(int argc, char** argv)
         product.positions, product.atomic_numbers, product.atom_ids,
         product.moving_atoms);
 
-    bool potential_available = cli.potential == "lj";
-#ifdef GPRN_HAS_RGPOT_CUH2
-    potential_available = potential_available || cli.potential == "cuh2";
-#endif
-#ifdef RGPOT_HAS_XTB
-    potential_available = potential_available || cli.potential == "xtb" ||
-                          cli.potential == "gfn2" || cli.potential == "gfnff";
-#endif
-#ifdef RGPOT_HAS_METATOMIC
-    potential_available = potential_available || cli.potential == "metatomic";
-    if (cli.potential == "metatomic" && !cli.model_path) {
-        std::cerr << "--model required for metatomic\n";
-        std::exit(1);
+    // The kernel's row is the moving atoms only. Atoms the .con marks
+    // fixed stay in the frozen lists (and the oracle still evaluates
+    // them); they are not coordinates of the band.
+    const Eigen::VectorXd full_reactant_positions = reactant.positions;
+    const std::vector<int> full_atomic_numbers = reactant.atomic_numbers;
+    std::vector<int> moving_file_index;
+    moving_file_index.reserve(reactant.moving_atoms.size());
+    for (std::size_t i = 0; i < reactant.moving_atoms.size(); ++i) {
+        const bool reactant_moves = reactant.moving_atoms[i] != 0;
+        const bool product_moves =
+            i < product.moving_atoms.size() && product.moving_atoms[i] != 0;
+        if (reactant_moves || product_moves)
+            moving_file_index.push_back(static_cast<int>(i));
     }
-#endif
-#ifdef RGPOT_HAS_UMA
-    potential_available = potential_available || cli.potential == "uma" ||
-                          cli.potential == "omol";
-    if ((cli.potential == "uma" || cli.potential == "omol") &&
-        !cli.model_path) {
-        std::cerr << "--model required for uma/omol\n";
-        std::exit(1);
+    if (!moving_file_index.empty() &&
+        moving_file_index.size() < reactant.moving_atoms.size()) {
+        auto pack_positions = [&](const Eigen::VectorXd& full) {
+            Eigen::VectorXd packed(
+                static_cast<Eigen::Index>(3 * moving_file_index.size()));
+            for (std::size_t k = 0; k < moving_file_index.size(); ++k) {
+                packed.segment<3>(3 * static_cast<Eigen::Index>(k)) =
+                    full.segment<3>(3 * moving_file_index[k]);
+            }
+            return packed;
+        };
+        auto pack_frame = [&](LoadedFrame& frame) {
+            std::vector<int> numbers;
+            std::vector<uint64_t> ids;
+            numbers.reserve(moving_file_index.size());
+            ids.reserve(moving_file_index.size());
+            for (int index: moving_file_index) {
+                numbers.push_back(
+                    frame.atomic_numbers[static_cast<std::size_t>(index)]);
+                ids.push_back(frame.atom_ids[static_cast<std::size_t>(index)]);
+            }
+            frame.positions = pack_positions(frame.positions);
+            frame.atomic_numbers = std::move(numbers);
+            frame.atom_ids = std::move(ids);
+            frame.moving_atoms.assign(moving_file_index.size(), 1);
+            frame.any_fixed = false;
+        };
+        pack_frame(reactant);
+        pack_frame(product);
+        if (log_rank == 0) {
+            std::cout << "Band coordinates: " << moving_file_index.size()
+                      << " moving atoms, "
+                      << full_atomic_numbers.size() - moving_file_index.size()
+                      << " listed as frozen\n";
+        }
+    } else {
+        moving_file_index.clear();
     }
-#endif
-#ifdef RGPOT_HAS_SKALA
-    potential_available = potential_available || cli.potential == "skala";
-#endif
-#ifdef GPRN_HAS_RGPOT_NWCHEM
-    potential_available = potential_available || cli.potential == "nwchem";
-#endif
-#ifdef GPRN_HAS_MOPAC
-    potential_available = potential_available || cli.potential == "mopac";
-#endif
+
+    auto native_request = gpr::cli::potentialRequest(cli);
+    bool potential_available = pot::rgpotBackendAvailable(cli.potential);
+    const pot::OraclePathChoice oracle_choice =
+        pot::selectOraclePath(cli.oracle_path, cli.potential);
+    if (log_rank == 0) {
+        std::cout << pot::formatOraclePath(oracle_choice, cli.potential)
+                  << "\n";
+    }
+    pot::recordOraclePath(oracle_choice);
+    if (oracle_choice.engine) {
+        potential_available = pot::engineRegistryKnows(cli.potential);
+    }
     if (!potential_available) {
-        std::cerr << "unknown potential: " << cli.potential << "\n";
+        std::cerr << "Potential unavailable: " << cli.potential << "\n"
+                  << pot::formatPotentialCatalog();
         std::exit(1);
     }
 
     int oracle_calls = 0;
     const std::string potential_name = cli.potential;
-    const char* model_path = cli.model_path;
-    const std::string device = cli.device;
+    const std::string model_path = native_request.model_path;
+    const std::string device = native_request.device;
     const std::string task_name = cli.task_name;
     const int uma_charge = cli.uma_charge;
     const int uma_spin = cli.uma_spin;
     const int mopac_charge = cli.mopac_charge;
     const int mopac_spin = cli.mopac_spin;
     const int mopac_model = cli.mopac_model;
-    const long metatomic_rotations = cli.metatomic_rotations;
+    long metatomic_rotations = cli.metatomic_rotations;
+    double metatomic_uncertainty = cli.metatomic_uncertainty;
+    bool metatomic_so3_probe = cli.metatomic_so3_probe;
+    bool metatomic_deterministic = cli.metatomic_deterministic;
+    bool metatomic_random_rotation = false;
+#ifdef RGPOT_HAS_METATOMIC
+    if (cli.potential == "metatomic" && !native_request.config.empty()) {
+        const auto settings = pot::makeRgpotMetatomicConfig(native_request);
+        if (!cli.potential_overrides.contains("n_symmetry_rotations"))
+            metatomic_rotations = settings.n_symmetry_rotations;
+        if (!cli.potential_overrides.contains("so3_probe_scatter"))
+            metatomic_so3_probe = settings.so3_probe_scatter;
+        if (!cli.potential_overrides.contains("uncertainty_threshold"))
+            metatomic_uncertainty = settings.uncertainty_threshold;
+        if (!cli.potential_overrides.contains("torch_determinism"))
+            metatomic_deterministic = settings.torch_determinism ==
+                                      rgpot::TorchDeterminismPolicy::Strict;
+        metatomic_random_rotation = settings.random_rotation;
+    }
+#endif
     const MetatomicSO3Policy metatomic_so3_policy = cli.metatomic_so3_policy;
-    const double metatomic_uncertainty = cli.metatomic_uncertainty;
-    const bool metatomic_so3_probe = cli.metatomic_so3_probe;
-    const bool metatomic_deterministic = cli.metatomic_deterministic;
     const NwchemPotentialConfig nwchem_config = makeNwchemPotentialConfig(cli);
+    const bool oracle_engine = oracle_choice.engine;
+    pot::EngineRequest engine_request;
+    engine_request.potential = cli.potential;
+    engine_request.model_path = native_request.model_path;
+    engine_request.potential_config = native_request.config;
+    engine_request.device = native_request.device;
+    engine_request.task_name = native_request.task_name;
+    engine_request.charge = native_request.charge;
+    engine_request.spin = native_request.spin;
+    engine_request.library = cli.potential_library;
+    engine_request.engine_dir = cli.engine_dir;
+    engine_request.cpmd_scf_max_iter = cli.cpmd_scf_max_iter;
+    engine_request.cpmd_scf_convergence = cli.cpmd_scf_convergence;
+    engine_request.lammps_params_path = cli.lammps_params;
+    // The report prints once per run however many handles the factory opens.
+    auto engine_reported = std::make_shared<std::atomic<bool>>(false);
+    // Only the reporting rank states the model digest. Its worker thread
+    // reads the file while this rank prepares the band and loads the
+    // engine, so the digest costs no wall time the search waits on.
+    std::shared_future<std::string> model_digest;
+    if (oracle_engine && log_rank == 0)
+        model_digest = pot::startModelDigest(engine_request.model_path);
     const gpr::neb::NEBMode neb_mode = parseNebMode(cli.nebmode);
     const bool metatomic_so3_geometry_sensitive =
         gpr::neb::AdaptiveSo3Policy::endpointPathHasNearLinearBondedTriplet(
@@ -3469,8 +4119,10 @@ int main(int argc, char** argv)
         !cli.use_mmf && (neb_mode == gpr::neb::NEBMode::GP_OIE ||
                          neb_mode == gpr::neb::NEBMode::GP_AIE);
     const ConvergenceNormType adaptive_so3_force_norm =
-        atomic_neb_convergence ? ConvergenceNormType::MAX_FORCE_ON_ATOM
-                               : ConvergenceNormType::L2_NORM;
+        gpr::parseForceNorm(cli.convergence_force_norm)
+            .value_or(atomic_neb_convergence
+                          ? ConvergenceNormType::MAX_FORCE_ON_ATOM
+                          : ConvergenceNormType::L2_NORM);
     auto adaptive_so3_session =
         std::make_shared<gpr::neb::AdaptiveSo3SessionPolicy>(
             metatomic_so3_geometry_sensitive, cli.converged_force,
@@ -3479,92 +4131,69 @@ int main(int argc, char** argv)
         potential_name == "metatomic" && metatomic_rotations > 0 &&
         metatomic_so3_policy == MetatomicSO3Policy::Adaptive &&
         !metatomic_so3_probe;
-    auto base_potential_factory = [potential_name, model_path, device,
-                                   task_name, uma_charge, uma_spin,
+    auto base_potential_factory = [native_request, potential_name, model_path,
+                                   device, task_name, uma_charge, uma_spin,
                                    mopac_charge, mopac_spin, mopac_model,
                                    metatomic_rotations, metatomic_so3_policy,
                                    metatomic_so3_probe, metatomic_uncertainty,
                                    metatomic_deterministic,
+                                   metatomic_random_rotation,
                                    adaptive_so3_session,
                                    adaptive_so3_transition_enabled,
-                                   nwchem_config] {
-        if (potential_name == "lj") {
-            return pot::PotentialWrapper::from_rgpot(
-                std::make_shared<rgpot::LJPot>());
+                                   nwchem_config, oracle_engine, engine_request,
+                                   engine_reported, model_digest, log_rank] {
+        ::gpr::rgpot_abi::requireCompatibleLibrary();
+        if (oracle_engine) {
+            // One handle per factory call: the engine ABI makes no
+            // thread-safety statement, so each rank and thread opens its own.
+            if (potential_name == "metatomic" &&
+                (metatomic_rotations > 0 || metatomic_so3_probe ||
+                 metatomic_uncertainty > 0.0 || metatomic_deterministic ||
+                 metatomic_random_rotation)) {
+                std::cerr << "oracle path engine: metatomic rotation "
+                             "averaging, probes, uncertainty and the "
+                             "determinism policy need --oracle-path direct\n";
+                std::exit(1);
+            }
+            pot::configureRgpotRuntime(native_request);
+            std::string engine_error;
+            pot::EngineBinding binding;
+            std::shared_ptr<pot::EnginePotential> engine =
+                pot::openEngine(engine_request, engine_error, &binding);
+            if (!engine) {
+                std::cerr << "oracle path engine: " << engine_error << "\n";
+                std::exit(1);
+            }
+            if (log_rank == 0 && !engine_reported->exchange(true)) {
+                const pot::EngineReport report =
+                    model_digest.valid() ? pot::reportEngine(*engine, binding,
+                                                             model_digest.get())
+                                         : pot::reportEngine(*engine, binding);
+                std::cout << pot::formatEngineReport(report) << "\n";
+                pot::recordEngineProvenance(report);
+            }
+            return pot::EnginePotential::wrap(std::move(engine));
         }
-#ifdef GPRN_HAS_RGPOT_CUH2
-        if (potential_name == "cuh2") {
-            return pot::PotentialWrapper::from_rgpot(
-                std::make_shared<rgpot::CuH2Pot>());
-        }
-#endif
-#ifdef RGPOT_HAS_XTB
-        if (potential_name == "xtb" || potential_name == "gfn2") {
-            return pot::PotentialWrapper::from_rgpot(
-                std::make_shared<rgpot::XTBPot>());
-        }
-        if (potential_name == "gfnff") {
-            rgpot::XTBConfig cfg;
-            cfg.method = rgpot::GFNMethod::GFNFF;
-            return pot::PotentialWrapper::from_rgpot(
-                std::make_shared<rgpot::XTBPot>(cfg));
-        }
-#endif
-#ifdef RGPOT_HAS_SKALA
-        if (potential_name == "skala") {
-            rgpot::SkalaConfig scfg;
-            if (!nwchem_config.basis.empty()) scfg.basis = nwchem_config.basis;
-            if (!nwchem_config.dft_xc.empty()) scfg.xc = nwchem_config.dft_xc;
-            scfg.charge = nwchem_config.charge;
-            scfg.multiplicity = nwchem_config.multiplicity;
-            return pot::PotentialWrapper::from_rgpot(
-                std::make_shared<rgpot::SkalaPot>(scfg));
-        }
-#endif
-#ifdef GPRN_HAS_RGPOT_NWCHEM
-        if (potential_name == "nwchem") {
-            ::capnp::MallocMessageBuilder msg;
-            auto params = msg.initRoot<::NWChemParams>();
-            populateNwchemParams(params, nwchem_config);
-            return pot::PotentialWrapper::from_rgpot(
-                std::make_shared<rgpot::NWChemPot>(params.asReader()));
-        }
-#endif
-#ifdef GPRN_HAS_MOPAC
-        if (potential_name == "mopac") {
-            rgpot::MOPACPot::Config mcfg;
-            mcfg.charge = mopac_charge;
-            mcfg.spin = mopac_spin;
-            mcfg.model = mopac_model;
-            return pot::PotentialWrapper::from_rgpot(
-                std::make_shared<rgpot::MOPACPot>(mcfg));
-        }
-#endif
-#ifdef RGPOT_HAS_UMA
-        if (potential_name == "uma" || potential_name == "omol") {
-            configureMetatomicTorchThreads();
-            rgpot::UmaConfig ucfg;
-            ucfg.model_path = model_path;
-            ucfg.device = device;
-            ucfg.task_name = task_name;
-            ucfg.charge = uma_charge;
-            ucfg.spin = uma_spin;
-            return pot::PotentialWrapper::from_rgpot(
-                std::make_shared<rgpot::UmaPot>(ucfg));
-        }
-#endif
 #ifdef RGPOT_HAS_METATOMIC
         if (potential_name == "metatomic") {
-            configureMetatomicTorchThreads();
-            rgpot::MetatomicConfig raw_cfg;
-            raw_cfg.model_path = model_path;
-            raw_cfg.device = device;
-            raw_cfg.uncertainty_threshold = metatomic_uncertainty;
-            raw_cfg.torch_determinism =
-                metatomic_deterministic ? rgpot::TorchDeterminismPolicy::Strict
-                                        : rgpot::TorchDeterminismPolicy::Fast;
+            pot::configureRgpotRuntime(native_request);
+            rgpot::MetatomicConfig raw_cfg =
+                pot::makeRgpotMetatomicConfig(native_request);
+            if (native_request.config.empty() ||
+                native_request.overrides.contains("uncertainty_threshold"))
+                raw_cfg.uncertainty_threshold = metatomic_uncertainty;
+            if (native_request.config.empty() ||
+                native_request.overrides.contains("torch_determinism"))
+                raw_cfg.torch_determinism =
+                    metatomic_deterministic
+                        ? rgpot::TorchDeterminismPolicy::Strict
+                        : rgpot::TorchDeterminismPolicy::Fast;
 
             rgpot::MetatomicConfig averaged_cfg = raw_cfg;
+            raw_cfg.n_symmetry_rotations = 0;
+            raw_cfg.random_rotation =
+                metatomic_rotations == 0 && metatomic_random_rotation;
+            raw_cfg.so3_probe_scatter = false;
             averaged_cfg.n_symmetry_rotations = metatomic_rotations;
             averaged_cfg.random_rotation = metatomic_rotations > 0;
             averaged_cfg.so3_probe_scatter = false;
@@ -3574,9 +4203,10 @@ int main(int argc, char** argv)
             probe_cfg.so3_probe_scatter = true;
 
             const auto make_metatomic = [](const rgpot::MetatomicConfig& cfg) {
+                std::shared_ptr<rgpot::PotentialBase> backend =
+                    pot::makeRgpotMetatomicPotential(cfg);
                 return std::make_shared<pot::PotentialWrapper>(
-                    pot::PotentialWrapper::from_rgpot(
-                        std::make_shared<rgpot::MetatomicPot>(cfg)));
+                    pot::PotentialWrapper::from_rgpot(std::move(backend)));
             };
 
             return pot::PotentialWrapper::from_force_with_uncertainty(
@@ -3666,8 +4296,25 @@ int main(int argc, char** argv)
                 });
         }
 #endif
-        std::cerr << "unknown potential: " << potential_name << "\n";
-        std::exit(1);
+        auto selected = native_request;
+#ifdef GPRN_HAS_RGPOT_NWCHEM
+        if (potential_name == "nwchem" && selected.config.empty()) {
+            ::capnp::MallocMessageBuilder message;
+            populateNwchemParams(
+                message.initRoot<::PotentialConfig>().initNwchem(),
+                nwchem_config);
+            const auto words = capnp::messageToFlatArray(message);
+            const auto bytes = words.asBytes();
+            selected.config.assign(bytes.begin(), bytes.end());
+        }
+#endif
+#if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
+        if (potential_name == "uma" || potential_name == "omol")
+            pot::configureRgpotRuntime(native_request);
+#endif
+        std::shared_ptr<rgpot::PotentialBase> backend =
+            pot::makeRgpotPotential(selected);
+        return pot::PotentialWrapper::from_rgpot(std::move(backend));
     };
 
     // Both switches default off. The unwrapped factory keeps the batch
@@ -3727,37 +4374,69 @@ int main(int argc, char** argv)
     std::shared_ptr<gpr::neb::detail::LazyPotentialOracleState> oracle_state;
     auto make_oracle = [&] {
         return gpr::neb::makeLazyPotentialOracle(
-            potential_factory, reactant.atomic_numbers, reactant.box,
-            oracle_calls, &g_oracle_seconds, &oracle_energy_noise_rms,
+            potential_factory, full_atomic_numbers, reactant.box, oracle_calls,
+            &g_oracle_seconds, &oracle_energy_noise_rms,
             &oracle_noise_updates_enabled, &oracle_force_noise_rms,
             &oracle_state);
     };
     auto oracle = make_oracle();
+    if (!moving_file_index.empty()) {
+        const auto full_oracle = oracle;
+        oracle = [full_oracle, full_reactant_positions,
+                  moving_file_index](const Eigen::VectorXd& moving)
+            -> std::pair<double, Eigen::VectorXd> {
+            Eigen::VectorXd full = full_reactant_positions;
+            for (std::size_t k = 0; k < moving_file_index.size(); ++k) {
+                full.segment<3>(3 * moving_file_index[k]) =
+                    moving.segment<3>(3 * static_cast<Eigen::Index>(k));
+            }
+            const auto evaluated = full_oracle(full);
+            Eigen::VectorXd gradient(moving.size());
+            for (std::size_t k = 0; k < moving_file_index.size(); ++k) {
+                gradient.segment<3>(3 * static_cast<Eigen::Index>(k)) =
+                    evaluated.second.segment<3>(3 * moving_file_index[k]);
+            }
+            return {evaluated.first, gradient};
+        };
+    }
+    const bool band_is_packed = !moving_file_index.empty();
 
     gpr::neb::GPNEBConfig config;
     // Whole-band evaluations batch through the shared potential when
     // it has a batch surface (a UMA band package runs one graph call
     // per chunk); otherwise the batch oracle loops internally.
-    config.batch_oracle = gpr::neb::makeLazyPotentialBatchOracle(
-        oracle_state, reactant.atomic_numbers, reactant.box, oracle_calls,
-        &g_oracle_seconds);
+    config.batch_oracle = gpr::neb::makeLazyPotentialBatchOracle(oracle_state);
+    if (band_is_packed) {
+        config.batch_oracle =
+            [oracle](const std::vector<Eigen::VectorXd>& positions) {
+                std::vector<std::pair<double, Eigen::VectorXd>> out;
+                out.reserve(positions.size());
+                for (const Eigen::VectorXd& row: positions)
+                    out.push_back(oracle(row));
+                return out;
+            };
+    }
     config.verbose = cli.verbose && !cli.quiet;
     config.mode = neb_mode;
     config.conv_tol = cli.converged_force;
+    config.convergence_force_norm =
+        gpr::parseForceNorm(cli.convergence_force_norm);
     config.oracle_energy_noise_rms = &oracle_energy_noise_rms;
     config.oracle_force_noise_rms = &oracle_force_noise_rms;
     config.oracle_noise_rms = &oracle_energy_noise_rms;
     config.oracle_noise_updates_enabled = &oracle_noise_updates_enabled;
-    config.oracle_evaluation_context =
-        [adaptive_so3_session, metatomic_so3_policy, metatomic_rotations](
-            const gpr::neb::NEBOracleEvaluationContext& context) {
-            if (metatomic_rotations <= 0 ||
-                metatomic_so3_policy != MetatomicSO3Policy::Adaptive) {
-                adaptive_so3_session->setEvaluationContext({});
-                return;
-            }
-            adaptive_so3_session->setEvaluationContext(context);
-        };
+    // The per-point context hook is installed only while adaptive SO(3)
+    // averaging reads it; an installed hook keeps every oracle step on
+    // the per-point path, so a run that never reads the context batches.
+    if (metatomic_rotations > 0 &&
+        metatomic_so3_policy == MetatomicSO3Policy::Adaptive) {
+        config.oracle_evaluation_context =
+            [adaptive_so3_session](
+                const gpr::neb::NEBOracleEvaluationContext& context) {
+                adaptive_so3_session->setEvaluationContext(context);
+            };
+    }
+    config.oracle_batch_chunk = cli.oracle_batch_chunk;
     config.oracle_optimization_outcome =
         [adaptive_so3_session](
             const gpr::neb::NEBOracleOptimizationOutcome& outcome) {
@@ -3776,6 +4455,8 @@ int main(int argc, char** argv)
         };
     }
     applyCliToNebConfig(cli, reactant, product, config);
+    configureFrozenBandContacts(config, full_reactant_positions,
+                                full_atomic_numbers, moving_file_index);
 
     // Binary config override: the NebParams
     // block (driver knobs, L-BFGS, trust, reparam), the GP-conditioning
@@ -3812,7 +4493,8 @@ int main(int argc, char** argv)
             cli.profile_predict_mean, cli.profile_energy_split,
             cli.profile_gradient_split, cli.gp_opt_tol, cli.gp_report_level,
             cli.product_file, cli.gp_reactive_types, cli.gp_nonperiodic,
-            std::move(configure_parameters));
+            std::move(configure_parameters), cli.gp_frozen_activation_distance,
+            cli.nn_frozen, cli.nn_auto, cli.evict_frozen);
     }
 
     // Per-image atom-id tracking (readcon spec-v2 column 5). Every
@@ -3841,6 +4523,12 @@ int main(int argc, char** argv)
                          "re-alignment would move them, disabled\n";
         midrun_realign = false;
     }
+    if (midrun_realign && reactant.has_cell) {
+        if (log_rank == 0)
+            std::cerr << "midrun-realign: periodic cell; rigid re-alignment "
+                         "is not a symmetry, disabled\n";
+        midrun_realign = false;
+    }
     if (midrun_realign) {
         const double kmax = cli.endpoint_assign_kmax;
         const std::vector<int> atom_z = reactant.atomic_numbers;
@@ -3862,6 +4550,11 @@ int main(int argc, char** argv)
     }
 
     auto t_start = std::chrono::steady_clock::now();
+
+    // Every rank loads its potential here, all at once. Built on first use,
+    // a rank that owns no endpoint loads it in the next oracle step while
+    // the ranks that do wait for it in that step's collective.
+    if (oracle_state) oracle_state->wrapped();
 
     // OCINEB controller: NEB + optional dimer refinement on the
     // climbing image, sharing a single ActiveLearningSession so the
@@ -3906,6 +4599,8 @@ int main(int argc, char** argv)
                                                       : out.substr(0, slash)) +
                           "/obs-archive";
         }
+        // A mismatched library is an error, not a disabled archive.
+        ::gpr::readcon_db_abi::requireCompatibleLibrary();
         try {
             observation_archive =
                 std::make_unique<gpr::neb::ObservationArchive>(
@@ -3922,7 +4617,7 @@ int main(int argc, char** argv)
     gpr::neb::OCINEBConfig oci_config;
     oci_config.use_mmf = cli.use_mmf;
     oci_config.handoff_policy = cli.mmf_handoff_policy;
-    oci_config.dest_minmode_dimer = cli.dest_minmode_dimer;
+    oci_config.rg_minmode_dimer = cli.rg_minmode_dimer;
     oci_config.trigger_force = cli.mmf_trigger_force;
     oci_config.trigger_factor = cli.mmf_trigger_factor;
     oci_config.max_steps = cli.mmf_max_steps;
@@ -4192,7 +4887,8 @@ int main(int argc, char** argv)
             gpr::neb::reduceOracleProviderCalls(oracle_calls);
         const auto stencil = gpr::neb::evaluateCartesianOracleStencil(
             result.path->image(result.max_energy_image).positions,
-            cli.oracle_stencil_step, oracle);
+            cli.oracle_stencil_step, oracle, &config.batch_oracle,
+            config.oracle_batch_chunk);
         const int validation_calls =
             gpr::neb::reduceOracleProviderCalls(oracle_calls) - calls_before;
         oracle_call_ledger.recordValidation(validation_calls);
@@ -4264,6 +4960,8 @@ int main(int argc, char** argv)
         // hyperparameter objective (one covariance assembly and factor
         // per evaluation), the factorizations of the conditioned model,
         // the mean and variance predictions, and the residual model.
+        std::cout << "communication_seconds="
+                  << gpr::PhaseTimers::communication_seconds << "\n";
         std::cout << "GP phase times: objective "
                   << gpr::PhaseTimers::objective_seconds << "s across "
                   << gpr::PhaseTimers::objective_count
@@ -4348,7 +5046,7 @@ int main(int argc, char** argv)
         // count would charge the search for a measurement made after
         // it finished.
         if (!config.rgsaddle_library.empty()) {
-            gpr::neb::DestRgsaddleClient rgsaddle;
+            gpr::neb::RgsaddleClient rgsaddle;
             if (!rgsaddle.load(config.rgsaddle_library)) {
                 std::cout << "Index test: rgsaddle not loaded ("
                           << rgsaddle.lastMessage() << ")\n";
@@ -4365,14 +5063,14 @@ int main(int argc, char** argv)
                                        result.path->image(k - 1).positions;
                 const double mode_norm = mode.norm();
                 const int64_t n_atoms = static_cast<int64_t>(x.size() / 3);
-                gpr::neb::DestMinMode minmode;
+                gpr::neb::RgMinMode minmode;
                 OracleSurfaceUser surface_user;
                 surface_user.oracle = &oracle;
                 gpr_rgsaddle_report_t report{};
                 const auto index_kind =
-                    gpr::neb::DestMinMode::indexTestKind(cli.index_test);
+                    gpr::neb::RgMinMode::indexTestKind(cli.index_test);
                 const int index_rotations =
-                    index_kind == gpr::neb::DestMinMode::Kind::Dimer
+                    index_kind == gpr::neb::RgMinMode::Kind::Dimer
                         ? kIndexTestDimerRotations
                         : kIndexTestRotations;
                 if (!(mode_norm > 0.0) || !std::isfinite(mode_norm)) {
@@ -4391,12 +5089,11 @@ int main(int argc, char** argv)
                     // at the current geometry and then translates, so a
                     // second step reports the curvature of a different
                     // point rather than a better estimate of this one.
-                    std::cout
-                        << "Index test kind: "
-                        << (index_kind == gpr::neb::DestMinMode::Kind::Dimer
-                                ? "dimer"
-                                : "lanczos")
-                        << "\n";
+                    std::cout << "Index test kind: "
+                              << (index_kind == gpr::neb::RgMinMode::Kind::Dimer
+                                      ? "dimer"
+                                      : "lanczos")
+                              << "\n";
                     std::cout
                         << "Saddle curvature (eV/AA^2): " << report.curvature
                         << "  (rotations " << report.rotations << " of "
@@ -4405,7 +5102,7 @@ int main(int argc, char** argv)
                     // the rotation used its whole budget: a curvature
                     // read from an unconverged rotation carries the
                     // seed's sign, not the geometry's. Compare against
-                    // the selected budget so dest Dimer unresolved at
+                    // the selected budget so rgsaddle dimer unresolved at
                     // 16 and Lanczos unresolved at 400.
                     if (report.rotations >= index_rotations) {
                         std::cout << "Index-1: unresolved  (rotation did "
@@ -4433,7 +5130,7 @@ int main(int argc, char** argv)
                     // not a mass-weighted rate calculation, and the
                     // library carries no mass table to make it one.
                     if (config.rgsaddle_refine) {
-                        gpr::neb::DestSellaSaddle prfo;
+                        gpr::neb::RgSellaSaddle prfo;
                         const std::vector<double> masses(
                             static_cast<std::size_t>(n_atoms), 1.0);
                         OracleSurfaceUser refine_user;
@@ -4470,7 +5167,7 @@ int main(int argc, char** argv)
                         }
                     }
                     if (cli.sella_min) {
-                        gpr::neb::DestSellaMin settle;
+                        gpr::neb::RgSellaMin settle;
                         const std::vector<double> masses(
                             static_cast<std::size_t>(n_atoms), 1.0);
                         OracleSurfaceUser min_user;
@@ -4645,9 +5342,7 @@ int main(int argc, char** argv)
                   << " (" << result.band_trace.size() << " outer records)\n";
     }
 #ifdef GPR_LINALG_SCALAPACK
-    // Synchronise on the rank-0 HDF5 write before MPI_Finalize so the other
-    // ranks do not tear down the BLACS grid (and the underlying MPI
-    // communicator) while rank 0 is still flushing the file.
+    // Every rank retains its process group until the output writer finishes.
     if (mpi_active) MPI_Barrier(MPI_COMM_WORLD);
 #endif
 
@@ -4658,19 +5353,22 @@ int main(int argc, char** argv)
         tracking_run->finish(gpr::track::MlflowRun::Status::Finished);
         gpr::track::setActiveRun(nullptr);
     }
-    mpi_lifetime.finalize();
-    const int exit_code = overall_converged && oracle_stencil_ok ? 0 : 2;
-    // All results are computed, written, and the HDF5 file is closed (the
-    // H5Dumper in writePathH5 is scope-destroyed); MPI is finalized. The
-    // remaining C++ static-destructor phase tears down dlopen'd
-    // ScaLAPACK/BLACS, libtorch, and HDF5 global state in an order that aborts
-    // (SIGABRT/134) on the distributed build -- a teardown-only failure that
-    // does not affect any output. Flush the streams and _Exit with the real
-    // code, skipping those destructors, so the process returns the convergence
-    // verdict cleanly.
-    std::cout.flush();
-    std::cerr.flush();
-    if (mpi_lifetime.borrowed()) return exit_code;
-    std::_Exit(exit_code);
+    // The search and its communicators leave scope before MpiLifetime
+    // finalizes the owned world. Normal process shutdown also releases
+    // oracle resources and flushes profiler buffers registered at exit.
+    return overall_converged && oracle_stencil_ok ? 0 : 2;
 #endif  // USE_READCON
+}
+
+int main(int argc, char** argv)
+{
+    // An exception that escapes the driver ends the run with its message
+    // and exit status 1, not std::terminate's abort and core dump.
+    try {
+        return runGprn(argc, argv);
+    } catch (const std::exception& error) {
+        return gpr::reportFatal("gprn", error.what());
+    } catch (...) {
+        return gpr::reportFatal("gprn", "unknown exception");
+    }
 }

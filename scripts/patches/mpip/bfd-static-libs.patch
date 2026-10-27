@@ -1,0 +1,7 @@
+--- a/configure.ac
++++ b/configure.ac
+@@ -443,2 +443,4 @@
+   AC_CHECK_LIB(intl,dcgettext__, BFD_AUX_LIBS="$BFD_AUX_LIBS -lintl")  #libintl required only on some platforms, eg AIX
++  AC_CHECK_LIB(zstd,ZSTD_decompress, BFD_AUX_LIBS="$BFD_AUX_LIBS -lzstd")
++  AC_CHECK_LIB(sframe,sframe_decode, BFD_AUX_LIBS="$BFD_AUX_LIBS -lsframe")
+   AC_CHECK_LIB(iberty,objalloc_create, BFD_AUX_LIBS="$BFD_AUX_LIBS -liberty")

@@ -1,0 +1,30 @@
+dieonerrormode = on!;
+prec = 4608!;
+
+/* Binary64 rounding above the subnormal range. */
+sticky = 1 + 2^(-53) + 2^(-125);
+print("CHECK sticky bit rounding ", round(sticky, D, RN) == 1 + 2^(-52));
+print("CHECK even tie rounding ", round(1 + 2^(-53), D, RN) == 1);
+residual = (1 + 2^(-52)) * (1 - 2^(-52)) - 1;
+print("CHECK slice cancellation ", residual == -2^(-104));
+
+/* Subnormal values round on the fixed 2^-1074 grid. */
+procedure subnormal(value) {
+    var scaled, base, fraction;
+    scaled = value * 2^1074;
+    base = floor(scaled);
+    fraction = scaled - base;
+    if fraction > 1/2 || (fraction == 1/2 && base/2 != floor(base/2)) then base = base + 1;
+    return base * 2^(-1074);
+};
+print("CHECK subnormal even tie ", subnormal(2^(-1075)) == 0);
+print("CHECK subnormal sticky bit ", subnormal((2^54 + 1) * 2^(-1129)) == 2^(-1074));
+print("CHECK double rounding example ", subnormal(round((2^54 + 1) * 2^(-1129), 53, RN)) == 0);
+
+/* A certificate must distinguish both sides of a rounding midpoint. */
+midpoint = 4 + 2^(-51);
+print("CHECK midpoint even tie ", round(midpoint, D, RN) == 4);
+print("CHECK midpoint positive residue ", round(midpoint + 2^(-104), D, RN) == 4 + 2^(-50));
+print("CHECK midpoint negative residue ", round(midpoint - 2^(-104), D, RN) == 4);
+print("product rounding examples passed");
+quit;

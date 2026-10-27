@@ -1,0 +1,284 @@
+# Ordinals of params.capnp, checked by scripts/check_capnp_evolution.py.
+# Append new members; never edit or delete a line.
+AcquisitionType.expectedImprovement @5
+AcquisitionType.imspe @4
+AcquisitionType.maxForce @1
+AcquisitionType.maxVariance @0
+AcquisitionType.priorityCascade @6
+AcquisitionType.psbax @8
+AcquisitionType.thompsonSampling @3
+AcquisitionType.tpe @7
+AcquisitionType.ucb @2
+ConvergenceCriteria.angle @1 Float64
+ConvergenceCriteria.force @0 Float64
+ConvergenceForceNorm.l2Norm @0
+ConvergenceForceNorm.linfNorm @1
+ConvergenceForceNorm.maxForceOnAtom @2
+Debug.debugDy @8 Float64
+Debug.debugDz @9 Float64
+Debug.debugEnergyFile @4 Text
+Debug.debugGradFile @5 Text
+Debug.debugLevel @1 Int32
+Debug.debugOffsetMidPoint @7 Float64
+Debug.debugOutDir @2 Text
+Debug.debugOutExt @6 Text
+Debug.debugPosFile @3 Text
+Debug.profileDimerTimes @10 Bool
+Debug.reportLevel @0 Int32
+DimerOptimizer.lbfgs @0
+DimerParams.actdistFro @0 Float64
+DimerParams.convergenceForceNorm @11 ConvergenceForceNorm
+DimerParams.dimerSep @1 Float64
+DimerParams.displacedPositions @14 List(Float64)
+DimerParams.divisorTdimerGP @8 Int32
+DimerParams.finalConvergenceForce @5 Float64
+DimerParams.initialRotations @6 InitialRotationControl
+DimerParams.methodRot @2 DimerOptimizer
+DimerParams.methodTrans @3 DimerOptimizer
+DimerParams.midpointMaxDisp @9 Float64
+DimerParams.orientInit @12 List(Float64)
+DimerParams.orientStart @13 List(Float64)
+DimerParams.paramTrans @4 TranslationParams
+DimerParams.ratioAtLimit @10 Float64
+DimerParams.relaxation @7 RelaxationControl
+DistanceMetric.emd @2
+DistanceMetric.max1DLog @0
+DistanceMetric.rmsd @1
+EarlyStopping.adaptiveA @3 Float64
+EarlyStopping.adaptiveFloor @4 Float64
+EarlyStopping.deltaExplore @6 Float64
+EarlyStopping.distMetric @0 DistanceMetric
+EarlyStopping.halfLife @7 Int32
+EarlyStopping.tMin @5 Float64
+EarlyStopping.threshold @1 Float64
+EarlyStopping.useAdaptiveThreshold @2 Bool
+GpInitializationField.covarianceNoise @0
+GpInitializationField.functionTolerance @4
+GpInitializationField.jitter @1
+GpInitializationField.likelihoodNoise @2
+GpInitializationField.maxIterations @3
+GpInitializationField.solutionTolerance @5
+GprModel.Prior.mu @0 Float64
+GprModel.Prior.nu @1 Float64
+GprModel.Prior.s2 @2 Float64
+GprModel.disableOutputNormalization @14 Bool
+GprModel.gpSigma2 @0 Float64
+GprModel.jitterSigma2 @1 Float64
+GprModel.logRankBlockCholesky @12 Bool
+GprModel.logTrainingGeometry @11 Bool
+GprModel.noiseSigma2 @2 Float64
+GprModel.prior @3 Prior
+GprModel.profileEnergySplit @9 Bool
+GprModel.profileGradientSplit @10 Bool
+GprModel.profilePredictMean @8 Bool
+GprModel.skipScgThreshold @6 Float64
+GprModel.useAlphaKLaplaceMean @5 Bool
+GprModel.useAlphaKPredictMean @4 Bool
+GprModel.useTrainingGeometryHandle @7 Bool
+GprModel.useZblPriorMean @13 Bool
+HsSvd.dualChopTol @2 Float64
+HsSvd.dualLapackRrr @4 Bool
+HsSvd.dualRandomizedSketch @3 Int32
+HsSvd.kappaMax @8 Float64
+HsSvd.localActiveSetSize @5 Int32
+HsSvd.localPosteriorActiveSetSize @6 Int32
+HsSvd.principledNugget @7 Bool
+HsSvd.useObjectiveContractions @1 Bool
+HsSvd.useSolver @0 Bool
+HyperparameterObjective.blockLoo @2
+HyperparameterObjective.loo @1
+HyperparameterObjective.nlml @0
+HyperparameterOptimization.AdamOptions.amsgrad @6 Bool
+HyperparameterOptimization.AdamOptions.b1 @2 Float64
+HyperparameterOptimization.AdamOptions.b2 @3 Float64
+HyperparameterOptimization.AdamOptions.eps @4 Float64
+HyperparameterOptimization.AdamOptions.lr @0 Float64
+HyperparameterOptimization.AdamOptions.lrd @1 Float64
+HyperparameterOptimization.AdamOptions.weightDecay @5 Float64
+HyperparameterOptimization.ScgOptions.curvatureMode @2 ScgCurvatureMode
+HyperparameterOptimization.ScgOptions.lambda @1 Float64
+HyperparameterOptimization.ScgOptions.lambdaLimit @0 Float64
+HyperparameterOptimization.adam @6 AdamOptions
+HyperparameterOptimization.algorithm @0 HyperparameterOptimizer
+HyperparameterOptimization.checkDerivative @1 Bool
+HyperparameterOptimization.lengthScalePriors @8 LengthScalePriors
+HyperparameterOptimization.maxIter @2 Int32
+HyperparameterOptimization.objective @7 HyperparameterObjective
+HyperparameterOptimization.objectiveExplicit @11 Bool
+HyperparameterOptimization.scg @5 ScgOptions
+HyperparameterOptimization.tolFunc @3 Float64
+HyperparameterOptimization.tolSol @4 Float64
+HyperparameterOptimization.workflowMode @9 HyperparameterWorkflowMode
+HyperparameterOptimization.workflowModeExplicit @10 Bool
+HyperparameterOptimizer.adam @1
+HyperparameterOptimizer.scg @0
+HyperparameterWorkflowMode.inla @2
+HyperparameterWorkflowMode.mapLbfgs @0
+HyperparameterWorkflowMode.scg @1
+InitialRotationControl.convergenceAngle @2 Float64
+InitialRotationControl.maxIterations @0 UInt64
+InitialRotationControl.useGpr @1 Bool
+InputParameters.cellDimensions @7 List(Float64)
+InputParameters.conOutput @6 Text
+InputParameters.configFile @4 Text
+InputParameters.debug @17 Debug
+InputParameters.device @9 Text
+InputParameters.earlyStopping @18 EarlyStopping
+InputParameters.gpInitializationFields @23 List(GpInitializationField)
+InputParameters.gpr @10 GprModel
+InputParameters.hsSvd @12 HsSvd
+InputParameters.linearAlgebra @13 LinearAlgebra
+InputParameters.metatomic @22 MetatomicConfig
+InputParameters.method.dimer @20 DimerParams
+InputParameters.method.neb @21 NebParams
+InputParameters.model @1 Text
+InputParameters.optimizer @11 HyperparameterOptimization
+InputParameters.output @5 Text
+InputParameters.potential @0 Text
+InputParameters.potentialConfig @25 Rgpot.PotentialConfig
+InputParameters.product @3 Text
+InputParameters.pruning @16 Pruning
+InputParameters.reactant @2 Text
+InputParameters.runSelector @19 RunSelector
+InputParameters.schemaVersion @24 UInt16
+InputParameters.seed @8 UInt32
+InputParameters.trace @15 Trace
+InputParameters.uncertainty @14 Uncertainty
+IterationControl.maxIterations @0 UInt64
+IterationControl.useGpr @1 Bool
+LengthScalePriors.lengthScalePrior @0 Bool
+LengthScalePriors.pcPrior @1 Bool
+LinalgMode.library @1
+LinalgMode.reproducible @0
+LinearAlgebra.cutlassPluginPath @2 Text
+LinearAlgebra.mode @3 LinalgMode
+LinearAlgebra.scalapackBlockSize @0 Int32
+LinearAlgebra.scalapackNprow @1 Int32
+LinearAlgebra.threads @4 Int32
+LinearAlgebra.trainingProductLibrary @5 Text
+MetatomicConfig.rotations @0 Int32
+MetatomicConfig.so3Policy @2 MetatomicSo3Policy
+MetatomicConfig.so3Probe @1 Bool
+MetatomicConfig.uncertaintyThreshold @3 Float64
+MetatomicSo3Policy.adaptive @1
+MetatomicSo3Policy.always @2
+MetatomicSo3Policy.raw @0
+NebLbfgs.angleReset @5 Bool
+NebLbfgs.autoScale @4 Bool
+NebLbfgs.distanceReset @6 Bool
+NebLbfgs.finiteDifference @3 Float64
+NebLbfgs.inverseCurvature @2 Float64
+NebLbfgs.maxMove @0 Float64
+NebLbfgs.memory @1 Int32
+NebLbfgs.sketchH0Eps @10 Float64
+NebLbfgs.sketchH0Rank @9 Int32
+NebLbfgs.sketchHistory @7 Int32
+NebLbfgs.sketchSeed @8 UInt64
+NebMmf.angleTol @5 Float64
+NebMmf.ciStabilityCount @4 Int64
+NebMmf.evalImage1 @9 Bool
+NebMmf.imspeSoftThreshold @12 Float64
+NebMmf.keepImproving @11 Bool
+NebMmf.maxInnerIter @7 Int32
+NebMmf.maxPhases @6 Int32
+NebMmf.maxRotIter @8 Int32
+NebMmf.maxSteps @3 Int64
+NebMmf.perturb @10 Float64
+NebMmf.rgMinmodeDimer @13 Bool
+NebMmf.triggerFactor @2 Float64
+NebMmf.triggerForce @1 Float64
+NebMmf.useMmf @0 Bool
+NebMode.aie @1
+NebMode.gpAie @3
+NebMode.gpOie @4
+NebMode.oie @2
+NebMode.standard @0
+NebParams.acquisition @2 AcquisitionType
+NebParams.ciActivationFactor @12 Float64
+NebParams.ciActivationTol @11 Float64
+NebParams.climbingImage @9 Bool
+NebParams.climbingImageConvergedOnly @10 Bool
+NebParams.convergedForce @3 Float64
+NebParams.endpointAssign @17 Bool
+NebParams.endpointAssignKmax @18 Float64
+NebParams.eonInnerMode @22 Bool
+NebParams.forceNorm.automatic @38 Void
+NebParams.forceNorm.selected @39 ConvergenceForceNorm
+NebParams.geodesicImagePrior @37 Bool
+NebParams.geometricSpring @8 Bool
+NebParams.gpWarmStartMaxIter @31 Int32
+NebParams.idpp @13 Bool
+NebParams.imspeRefitSkipRelativeTol @28 Float64
+NebParams.lbfgs @32 NebLbfgs
+NebParams.maxInnerIter @5 Int32
+NebParams.maxIterations @4 Int32
+NebParams.midrunRealign @19 Bool
+NebParams.mmf @34 NebMmf
+NebParams.mode @1 NebMode
+NebParams.nImages @0 Int32
+NebParams.oieEvals @25 Int32
+NebParams.perImageKnn @27 Int32
+NebParams.perImageMinTrain @26 Int32
+NebParams.reparamPeriod @20 Int32
+NebParams.reparamTol @21 Float64
+NebParams.scalefreeTau @36 Float64
+NebParams.scalefreeTrust @35 Bool
+NebParams.seedFullChain @24 Bool
+NebParams.sidpp @14 Bool
+NebParams.sidppAlpha @15 Float64
+NebParams.sidppGeodesic @16 Bool
+NebParams.springConstant @6 Float64
+NebParams.springConstantMin @7 Float64
+NebParams.thetaShiftSkipAuto @30 Bool
+NebParams.thetaShiftSkipTol @29 Float64
+NebParams.threePhasePicker @23 Bool
+NebParams.trust @33 NebTrust
+NebTrust.adaptiveA @3 Float64
+NebTrust.adaptiveFloor @4 Float64
+NebTrust.deltaExplore @6 Float64
+NebTrust.halfLife @7 Int32
+NebTrust.metric @0 DistanceMetric
+NebTrust.radius @2 Float64
+NebTrust.ratioAtLimit @8 Float64
+NebTrust.tMin @5 Float64
+NebTrust.useAdaptive @1 Bool
+Pruning.pruneBegin @1 Int32
+Pruning.pruneNVals @2 Int32
+Pruning.pruneThreshold @3 Float64
+Pruning.usePrune @0 Bool
+RelaxationControl.assumeManyIterations @4 Bool
+RelaxationControl.convergence @3 ConvergenceCriteria
+RelaxationControl.maxInnerIterations @1 UInt64
+RelaxationControl.maxOuterIterations @0 UInt64
+RelaxationControl.maxRotationIterations @2 UInt64
+RelaxationControl.useGprForInitialTranslation @5 Bool
+RelaxationControl.warmupFromInitHyperparameters @7 UInt64
+RelaxationControl.warmupFromInitialLocation @6 UInt64
+RunSelector.iDist @0 Int32
+RunSelector.iRun @1 Int32
+RunSelector.sepDists @2 List(Float64)
+ScgCurvatureMode.exact @0
+ScgCurvatureMode.finiteDifference @1
+Trace.bandHistory @2 Bool
+Trace.geometriesConV2 @1 Bool
+Trace.hyperparameters @0 Bool
+Trace.traceConPath @3 Text
+TranslationParams.maxStepLength @1 Float64
+TranslationParams.rotremThresh @2 Float64
+TranslationParams.stepLength @0 Float64
+Uncertainty.acceptTau @3 Float64
+Uncertainty.acceptTauRelative @4 Float64
+Uncertainty.innerUncRelative @5 Float64
+Uncertainty.mode @0 UncertaintyMode
+Uncertainty.rffFeatures @2 Int32
+Uncertainty.varianceArm @1 VarianceArm
+UncertaintyMode.bma @3
+UncertaintyMode.eb @5
+UncertaintyMode.laplace @1
+UncertaintyMode.laplaceSlice @2
+UncertaintyMode.map @0
+UncertaintyMode.svgd @4
+VarianceArm.deltaMethod @2
+VarianceArm.none @3
+VarianceArm.psisDeterministic @0
+VarianceArm.psisRandom @1

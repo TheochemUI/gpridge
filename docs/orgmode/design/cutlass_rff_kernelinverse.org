@@ -10,12 +10,6 @@ triangular solves stay in =DenseLLTInverse=, =ScalapackPDPotrfInverse=,
 or a CUDA solver implementation that uses cuSOLVER/cuBLAS for the
 operations CUTLASS does not provide as first-class solver primitives.
 
-Tracking:
-
-- =GPOptim-s41g=: map CUTLASS GEMM kernels into RFF =KernelInverse=.
-- =GPOptim-da8= / =GPOptim-2md= / =GPOptim-ixur=: RFF solver and
-  =KernelInverse= abstraction tasks that this design depends on.
-
 * Documentation inputs
 
 NVIDIA's CUTLASS C++ quickstart documents two integration facts that

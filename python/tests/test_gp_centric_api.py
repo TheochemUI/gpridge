@@ -824,7 +824,7 @@ def test_gpneb_oracle_callback_records_evaluated_sample_once(monkeypatch):
     ):
         del initial, final_state, n_images, cfg, gp_params, atoms_config
         assert oci_cfg.use_mmf is False
-        assert oci_cfg.dest_minmode_dimer is False
+        assert oci_cfg.rg_minmode_dimer is False
         positions = np.array([0.0, 0.1, 0.2, 2.0, 2.1, 2.2])
         energy, gradient = oracle(positions)
         assert energy == pytest.approx(3.25)
@@ -964,7 +964,7 @@ def test_gpneb_run_records_result_without_oracle_refit(monkeypatch):
     assert captured["cfg"].reparam_tol == pytest.approx(0.4)
     assert captured["cfg"].use_psis_laplace is False
     assert captured["oci_cfg"].use_mmf is False
-    assert captured["oci_cfg"].dest_minmode_dimer is False
+    assert captured["oci_cfg"].rg_minmode_dimer is False
     assert captured["atoms_config"].positions.shape == (1, 6)
     assert neb.elapsed_s >= 0.0
     assert neb.oracle_calls == 0
@@ -1035,11 +1035,11 @@ def test_gpneb_prepare_threads_dest_minmode_dimer(monkeypatch):
         oracle=None,
         gp=gp,
         verbose=False,
-        dest_minmode_dimer=True,
+        rg_minmode_dimer=True,
         rgsaddle_library="librgsaddle.so",
     )
     neb.run(fmax=0.1, steps=1)
-    assert captured["oci_cfg"].dest_minmode_dimer is True
+    assert captured["oci_cfg"].rg_minmode_dimer is True
     assert captured["cfg"].rgsaddle_library == "librgsaddle.so"
 
 
@@ -1137,6 +1137,10 @@ def test_gpneb_write_con_emits_readcon_frames(monkeypatch, tmp_path):
             self.neb_bead = None
             self.neb_band = None
             self.metadata = {}
+
+        @classmethod
+        def from_ase(cls, atoms):
+            return cls(atoms=atoms)
 
         def set_energy(self, value):
             self.energy = value
@@ -1438,6 +1442,9 @@ def test_gpdimer_run_applies_chain_and_refits_shared_gp(monkeypatch):
         def set_disable_output_normalization(self, value):
             internal_calls.append(("no_output_norm", value))
 
+        def set_model_profile(self, value):
+            internal_calls.append(("model_profile", value))
+
     class _CoreDimer:
         def initialize(self, params, init_obs, init_middle, orient, cfg):
             assert init_obs.R.shape == (1, 6)
@@ -1491,6 +1498,7 @@ def test_gpdimer_run_applies_chain_and_refits_shared_gp(monkeypatch):
     assert ("rff", 3) in internal_calls
     assert ("hssvd", True) in internal_calls
     assert ("no_output_norm", True) in internal_calls
+    assert not any(name == "model_profile" for name, _value in internal_calls)
     assert fit_calls == ["fit"]
     assert repr(dimer) == (
         "GPDimer(n_atoms=2, chain='lapslice+psis+delta+rff3+hssvd+nonorm', "

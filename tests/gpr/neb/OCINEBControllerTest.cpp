@@ -24,9 +24,9 @@
 #endif
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../gpr/ml/TrustRadius.h"
-#include "../../../gpr/neb/DestMinMode.h"
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/OCINEBController.h"
+#include "../../../gpr/neb/RgMinMode.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
 #include "../../../managers/io/ReadConLoader.h"
 
@@ -220,20 +220,20 @@ void applyProductionNebGPDefaults(gpr::InputParameters& params, bool use_prune)
 #endif
 
 // Split from GPNEBTest.cpp for reviewability; behavior unchanged.
-TEST(OCINEBControllerTest, DestMinModeDimerDefaultsOffAndIsDimerKind)
+TEST(OCINEBControllerTest, RgMinModeDimerDefaultsOffAndIsDimerKind)
 {
     gpr::neb::OCINEBConfig cfg;
-    EXPECT_FALSE(cfg.dest_minmode_dimer);
-    EXPECT_EQ(gpr::neb::DestMinMode::kOciBurstKind,
-              gpr::neb::DestMinMode::Kind::Dimer);
-    EXPECT_NE(gpr::neb::DestMinMode::kOciBurstKind,
-              gpr::neb::DestMinMode::Kind::Lanczos);
+    EXPECT_FALSE(cfg.rg_minmode_dimer);
+    EXPECT_EQ(gpr::neb::RgMinMode::kOciBurstKind,
+              gpr::neb::RgMinMode::Kind::Dimer);
+    EXPECT_NE(gpr::neb::RgMinMode::kOciBurstKind,
+              gpr::neb::RgMinMode::Kind::Lanczos);
     std::ifstream in("gpr/neb/OCINEBController.cpp");
     if (!in.good()) GTEST_SKIP() << "OCINEBController.cpp not at source root";
     const std::string src((std::istreambuf_iterator<char>(in)),
                           std::istreambuf_iterator<char>());
-    EXPECT_NE(src.find("DestMinMode::kOciBurstKind"), std::string::npos);
-    EXPECT_NE(src.find("dest_minmode_dimer"), std::string::npos);
+    EXPECT_NE(src.find("RgMinMode::kOciBurstKind"), std::string::npos);
+    EXPECT_NE(src.find("rg_minmode_dimer"), std::string::npos);
 }
 
 TEST(OCINEBControllerTest, HandoffRequiresSeededThresholdAndPosteriorConfidence)
@@ -347,6 +347,50 @@ TEST(OCINEBControllerTest, MmfHandbackReportsMaximumAtomicForce)
     EXPECT_NEAR(result.newForce, 0.05, 1e-14);
     EXPECT_LT(result.newForce, config.force_tolerance);
     EXPECT_GT(gradient.norm(), config.force_tolerance);
+}
+
+// A climbing-image dimer whose oracle fails at every trial passes its
+// consecutive-failure bound. The refinement is reported failed and the
+// band keeps its measured climbing image; the NEB run is not ended.
+TEST(OCINEBControllerTest,
+     ClimbingImageDimerPastItsFailureBoundFailsTheRefinement)
+{
+    const auto atoms = makeTwoAtomGPConfig();
+    const Eigen::VectorXd initial = atoms.positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) += 1.0;
+    gpr::neb::NEBPath path(initial, final_state, 1, 1.0);
+    Eigen::VectorXd gradient(6);
+    gradient << 0.3, 0.4, 0.2, -0.3, -0.4, -0.2;
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = i == 1 ? 1.0 : 0.0;
+        path.image(i).gradient = gradient;
+        path.image(i).evaluated = true;
+    }
+    path.computeNEBForces();
+    const Eigen::VectorXd ci_before = path.image(1).positions;
+    gpr::neb::ActiveLearningSession session;
+    session.atoms_config = atoms;
+    gpr::neb::GPNEBConfig neb_config;
+    neb_config.n_atoms = 2;
+    gpr::neb::OCINEBConfig config;
+    config.force_tolerance = 0.06;
+    gpr::neb::OCINEBController controller(config);
+    int calls = 0;
+    gpr::neb::NEBOracle oracle =
+        [&](const Eigen::VectorXd&) -> std::pair<double, Eigen::VectorXd> {
+        ++calls;
+        throw std::runtime_error(
+            "engine evaluation failed at this input (status 2)");
+    };
+    gpr::neb::MMFRunResult result;
+    ASSERT_NO_THROW(result =
+                        controller.run(path, 1, oracle, neb_config, session));
+    EXPECT_GT(calls, 0) << "the dimer ran on the climbing image";
+    EXPECT_TRUE(result.refinement_failed);
+    EXPECT_FALSE(result.convergedAfterMMF);
+    EXPECT_EQ(result.status, gpr::neb::MMFStatus::Skipped);
+    EXPECT_EQ(path.image(1).positions, ci_before);
 }
 
 TEST(OCINEBControllerTest, MmfConvergenceAcceptsFiniteDimerForceBelowTolerance)

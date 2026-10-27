@@ -1,1 +1,0 @@
-SquaredExponential and Matern52 report the first and second derivatives of the stationary value. The squared exponential calls its existing value. The Matern 5/2 derivatives are right-hand derivatives on a nonnegative squared distance, with finite values at zero, and operator() is unchanged.

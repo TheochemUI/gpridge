@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numbers>
+#include <stdexcept>
 
 #include "AtomicDimer.h"
 #include "gpr/Enums.h"
@@ -25,7 +27,23 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
                              const gpr::Coord& init_orientation,
                              const gpr::AtomsConfiguration& init_atoms_config)
 {
+    // A non-positive separation is not a dimer stencil. Initialization
+    // refuses it instead of installing a machine-epsilon dedup width.
+    if (!(std::isfinite(parameters.dimer_sep.value) &&
+          parameters.dimer_sep.value > 0.0)) {
+        throw std::invalid_argument("dimer_sep must be finite and positive");
+    }
+    const auto rotation_tolerance_in_range = [](const double value) {
+        return std::isfinite(value) && value > 0.0 &&
+               value < std::numbers::pi_v<double>;
+    };
+    if (!rotation_tolerance_in_range(parameters.T_anglerot_init.value) ||
+        !rotation_tolerance_in_range(parameters.T_anglerot_gp.value)) {
+        throw std::invalid_argument("rotation tolerance must lie in (0, pi)");
+    }
+
     phase_history_.clear();
+    higher_order_restart_ = false;
     index_search_directions_.resize(0, 0);
     last_certificate_hessian_.resize(0, 0);
     last_certificate_positions_.resize(0, 0);
@@ -47,7 +65,10 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
         parameters.convergence_force_norm.value);
 
     stop_citeria_gpr.angle_rotation = parameters.T_anglerot_gp.value;
-    stop_citeria_gpr.force = parameters.T_dimer.value;
+    // The live surrogate force stop is surrogateForceTolerance: the current
+    // oracle force divided by divisor_T_dimer_gp, and not below 0.1 * T_dimer.
+    // A non-positive divisor uses that floor alone. stop_citeria_gpr.force is
+    // not that stop.
     divisor_stop_criteria_gpr = parameters.divisor_T_dimer_gp.value;
 
     max_iter_init_rot.outer = parameters.num_iter_initrot.value;
@@ -60,10 +81,11 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     max_iter_relax_rot.outer = 1;
     max_iter_relax_rot.inner = parameters.num_iter_rot_gp.value;
 
-    if (parameters.islarge_num_iter.value == 1)
-        assume_many_iterations = true;
-    else
-        assume_many_iterations = false;
+    // A positive value assumes num_iter exceeds what accurate-surface
+    // convergence needs, so a capped inner loop does not resume from the
+    // current geometry. The canonical readcon default 2 and the C default 1
+    // are both on.
+    assume_many_iterations = parameters.islarge_num_iter.value > 0;
     evaluate_image1_each_phase_ = parameters.eval_image1.value != 0;
 
     dimer_sep = parameters.dimer_sep.value;
@@ -103,6 +125,32 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
                                       parameters.cell_dimensions.value);
     }
 
+    // The oracle box stays parameters.cell_dimensions, including a 25 angstrom
+    // vacuum box. copyMicLattice does not install that box on the GP cell, and
+    // gp_nonperiodic zeros only the GP cell. Log the split; do not retarget
+    // the oracle.
+    {
+        const auto oracle_component = [&](const int index) {
+            return cell_dimensions[index / 3](index % 3);
+        };
+        bool cells_differ = false;
+        for (int index = 0; index < 9; ++index) {
+            if (atoms_config.cell[index] != oracle_component(index)) {
+                cells_differ = true;
+                break;
+            }
+        }
+        if (cells_differ) {
+            log_man << "Oracle cell and GP cell differ: oracle";
+            for (int index = 0; index < 9; ++index)
+                log_man << " " << oracle_component(index);
+            log_man << "; GP";
+            for (int index = 0; index < 9; ++index)
+                log_man << " " << atoms_config.cell[index];
+            log_man << ".\n";
+        }
+    }
+
     // Self-owned path: build the GP descriptor here. External-GP path
     // (~attachExternalGP~ was called before this): the caller has
     // already initialised the GP from their session, and re-running
@@ -128,14 +176,24 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
 
     early_params._dist_metric = parameters.es_dist_metric.value;
     early_params._threshold = parameters.es_threshold.value;
+    // disp_max is the fixed midpoint displacement cap from the nearest
+    // observation. A positive finite cap tightens the fixed trust threshold.
+    // es_threshold keeps its own default; a non-positive disp_max leaves that
+    // threshold unchanged. The adaptive schedule does not read this value.
+    if (std::isfinite(parameters.disp_max.value) &&
+        parameters.disp_max.value > 0.0) {
+        if (std::isfinite(early_params._threshold)) {
+            early_params._threshold =
+                std::min(early_params._threshold, parameters.disp_max.value);
+        } else {
+            early_params._threshold = parameters.disp_max.value;
+        }
+    }
 
-    // A midpoint inside the dimer finite-difference stencil diameter is
-    // local re-sampling, not a distinct training geometry. If the configured
-    // stencil is unusable, fall back to machine coordinate resolution.
-    emd_dedup_threshold_ =
-        std::isfinite(dimer_sep) && dimer_sep > 0.0
-            ? 2.0 * dimer_sep
-            : std::sqrt(std::numeric_limits<double>::epsilon());
+    // The midpoint dedup threshold is the dimer finite-difference stencil
+    // diameter. Initialization refuses a non-positive separation, so this
+    // width is not replaced by machine epsilon.
+    emd_dedup_threshold_ = 2.0 * dimer_sep;
 
     // The stencil diameter is also the finest PES structure the dimer's
     // sampling resolves: floor the kernel length scale there so the MAP
@@ -143,8 +201,7 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     // endpoints scatter into EMD-distinct probes every phase. Only the
     // self-owned GP takes the dimer's floor; an attached session GP
     // carries the chain-derived controls of its owner.
-    if (!uses_external_gp_ && gpr_model != nullptr &&
-        std::isfinite(dimer_sep) && dimer_sep > 0.0) {
+    if (!uses_external_gp_ && gpr_model != nullptr) {
         gpr_model->setLengthscaleFloor(emd_dedup_threshold_);
     }
 

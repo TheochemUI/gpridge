@@ -18,6 +18,7 @@
 #include "../../../gpr/covariance_functions/KernelOperator.h"
 #include "../../../gpr/covariance_functions/ManifoldEnergyForceKernel.h"
 #include "../../../gpr/covariance_functions/SexpatCF.h"
+#include "../../../gpr/linalg/CompensatedSum.h"
 #include "../../../structures/Structures.h"
 
 namespace {
@@ -453,6 +454,31 @@ TEST(KernelOperatorTest, FittedSexpatMeanOwnsParametersAndPairCoefficients)
     }
     EXPECT_EQ((fitted(query) - expected).norm(), 0.0);
     EXPECT_EQ(fitted(gpr::Coord(0, 9)).size(), 0);
+}
+
+TEST(KernelOperatorTest, FittedMeanUsesSelectedPredictionProduct)
+{
+    const auto configuration = makeTriatomicConfiguration();
+    gpr::Coord training(2, 9);
+    training.row(0) = linearReferencePath().row(0);
+    training.row(1) = training.row(0);
+    gpr::SexpatCF primitive;
+    primitive.setConfInfo(configuration);
+    primitive.setMagnSigma2(0x1.ffffffffffffep-1);
+    primitive.setLengthScale(0.5);
+    gpr::Sexpat kernel(primitive);
+    Eigen::VectorXd weights = Eigen::VectorXd::Zero(20);
+    weights(0) = 0x1.0000000000001p0;
+    weights(1) = -1.0;
+    const auto fitted = kernel.prepareMean(training, weights);
+    for (const char* mode: {"scheme1", "scheme2"}) {
+        ASSERT_TRUE(gpr::linalg::selectPredictProduct(mode));
+        const auto predicted = fitted(training.topRows(1));
+        EXPECT_EQ(predicted(0), 0x1.ffffffffffffep-53) << mode;
+        EXPECT_EQ(predicted.tail(9).squaredNorm(), 0.0) << mode;
+    }
+    ASSERT_TRUE(gpr::linalg::selectPredictProduct(nullptr));
+    EXPECT_EQ(fitted(training.topRows(1))(0), 0x1p-52);
 }
 
 TEST(KernelOperatorTest, FittedSexpatHessianOwnsObservationFunctionals)

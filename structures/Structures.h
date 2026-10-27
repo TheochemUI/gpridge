@@ -591,6 +591,10 @@ struct InputParameters {
 
     KeyValuePair<double[9]> cell_dimensions = {
         "cell_dimensions", {0., 0., 0., 0., 0., 0., 0., 0., 0.}};
+    /// Periodic axes a, b, c of cell_dimensions (nonzero is periodic). The
+    /// GP takes the minimum image along the periodic axes only; the rows of
+    /// the open ones are set to zero (see geometry::PairBox).
+    KeyValuePair<int[3]> cell_periodic = {"cell_periodic", {1, 1, 1}};
 
     KeyValuePair<double> gp_sigma2 = {"gp_sigma2", 0.};
     KeyValuePair<double> jitter_sigma2 = {"jitter_sigma2", 0.};

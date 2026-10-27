@@ -12,6 +12,7 @@
 #include "../auxiliary/MatrixComparison.h"
 #include "../linalg/CholeskyPanels.h"
 #include "../linalg/ScalapackPDPotrfInverse.h"
+#include "../linalg/TrainingCholesky.h"
 #include "../ml/PhaseTimers.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../linalg/DistributedState.h"
@@ -125,8 +126,12 @@ ConditionedKernel::ConditionedKernel(
         throw std::invalid_argument("invalid conditioned kernel anchors");
     Eigen::MatrixXd lower = kernel->jointEnergyGradientCovariance(anchors);
     lower.diagonal() += noise;
-    const Eigen::LLT<Eigen::Ref<Eigen::MatrixXd>> factor(lower);
-    if (factor.info() != Eigen::Success)
+    const bool factored =
+        linalg::trainingCholeskySelected(lower.rows())
+            ? linalg::trainingCholeskyLower(lower)
+            : Eigen::LLT<Eigen::Ref<Eigen::MatrixXd>>(lower).info() ==
+                  Eigen::Success;
+    if (!factored)
         throw std::invalid_argument("conditioned kernel anchors are singular");
     state_->lower = linalg::CholeskyPanels::fromLower(lower);
     state_->kernel = std::move(kernel);
@@ -609,16 +614,31 @@ bool ConditionalKernelProjection::prepareBlocks(
 #endif
     {
         factor_->lower = std::move(aa);
-        const auto local = [&] {
-            ScopedPhaseTimer timer(PhaseTimers::projection_factor_seconds,
-                                   "projection factor");
-            return Eigen::LLT<Eigen::Ref<Eigen::MatrixXd>>(factor_->lower);
-        }();
-        if (local.info() != Eigen::Success) return false;
-        {
+        if (linalg::trainingCholeskySelected(na)) {
+            {
+                ScopedPhaseTimer timer(PhaseTimers::projection_factor_seconds,
+                                       "projection factor");
+                if (!linalg::trainingCholeskyLower(factor_->lower))
+                    return false;
+            }
             ScopedPhaseTimer timer(PhaseTimers::projection_solve_seconds,
                                    "projection solve");
-            weights_ = local.solve(aq);
+            weights_ = factor_->lower.triangularView<Eigen::Lower>().solve(aq);
+            factor_->lower.transpose()
+                .triangularView<Eigen::Upper>()
+                .solveInPlace(weights_);
+        } else {
+            const auto local = [&] {
+                ScopedPhaseTimer timer(PhaseTimers::projection_factor_seconds,
+                                       "projection factor");
+                return Eigen::LLT<Eigen::Ref<Eigen::MatrixXd>>(factor_->lower);
+            }();
+            if (local.info() != Eigen::Success) return false;
+            {
+                ScopedPhaseTimer timer(PhaseTimers::projection_solve_seconds,
+                                       "projection solve");
+                weights_ = local.solve(aq);
+            }
         }
     }
     {

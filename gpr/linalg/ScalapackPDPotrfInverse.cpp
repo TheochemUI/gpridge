@@ -4,6 +4,9 @@
 
 #include "ScalapackPDPotrfInverse.h"
 
+#include "CanonicalTriangular.h"
+#include "ExactSum.h"
+
 #ifdef GPR_LINALG_SCALAPACK
 
 #include <algorithm>
@@ -21,6 +24,7 @@
 
 #include "Backend.h"
 #include "DistributedState.h"
+#include "TrainingCholesky.h"
 #ifdef GPR_LINALG_SLATE
 #include "SlateKernels.h"
 #endif
@@ -135,9 +139,12 @@ DistributedState& ScalapackPDPotrfInverse::state() const
 
 void ScalapackPDPotrfInverse::require_factor() const
 {
-    if (!factored_ || grid_generation_ != state().grid_generation())
+    if (!factored_ || grid_generation_ != state().grid_generation() ||
+        factorization_generation_ !=
+            DistributedState::factorization_generation())
         throw std::logic_error(
-            "distributed inverse requires a factor on its active grid");
+            "distributed inverse requires a factor on its active grid and "
+            "factorization");
 }
 
 bool ScalapackPDPotrfInverse::factorise(const EigenMatrix& covariance)
@@ -189,17 +196,11 @@ CholeskyPanels ScalapackPDPotrfInverse::lowerFactorPanels() const
                         first,
                     rows, panel.col(column).data());
         } else {
-            Eigen::MatrixXd transfer(rows, columns);
-            int descriptor[9], zero = 0, info = 0;
-            const int context = st.context();
-            descinit_(descriptor, &rows, &columns, &rows, &columns, &zero,
-                      &zero, &context, &rows, &info);
-            if (info != 0)
-                throw std::runtime_error("invalid Cholesky panel descriptor");
-            Cpdgemr2d(rows, columns, source, first + 1, first + 1, L_desc_,
-                      transfer.data(), 1, 1, descriptor, context);
-            MPI_Bcast(transfer.data(), rows * columns, MPI_DOUBLE, 0,
-                      st.world_comm());
+            // Packed by hand: Cpdgemr2d forms LP64 offsets into the local
+            // factor and cannot reach past 2^31 - 1 local entries.
+            const Eigen::MatrixXd transfer =
+                st.gather_block(source, L_desc_, first, first, rows, columns,
+                                /*broadcast_result=*/true);
             if (storage.writer) panels.panel(i) = transfer;
         }
         first += columns;
@@ -216,13 +217,27 @@ EigenMatrix ScalapackPDPotrfInverse::precision() const
     require_factor();
     auto work = L_dist_;
 #ifdef GPR_LINALG_SLATE
-    if (!slate_kernels::potri_lower(work.data(), L_desc_, n_, state()))
+    if (state().reproducible()) {
+        slate_kernels::configure_nested_blas_threading(state());
+        std::vector<double> inverse_values;
+        canonical::choleskyInverseLower(state(), work.data(), L_desc_, n_,
+                                        inverse_values);
+        work = std::move(inverse_values);
+    } else if (!slate_kernels::potri_lower(work.data(), L_desc_, n_, state()))
         throw std::runtime_error("distributed Cholesky inverse failed");
 #else
-    int info = 0, one = 1;
-    pdpotri_("L", &n_, work.data(), &one, &one, L_desc_, &info);
-    if (info != 0)
-        throw std::runtime_error("distributed Cholesky inverse failed");
+    if (state().tile_kernels(L_desc_, "pdpotri")) {
+        ScopedTileKernelThreads tile_threads(state());
+        std::vector<double> inverse_values;
+        canonical::choleskyInverseLower(state(), work.data(), L_desc_, n_,
+                                        inverse_values);
+        work = std::move(inverse_values);
+    } else {
+        int info = 0, one = 1;
+        pdpotri_("L", &n_, work.data(), &one, &one, L_desc_, &info);
+        if (info != 0)
+            throw std::runtime_error("distributed Cholesky inverse failed");
+    }
 #endif
     EigenMatrix inverse = state().gather(work.data(), L_desc_, n_, n_);
     inverse = inverse.selfadjointView<Eigen::Lower>();
@@ -240,6 +255,7 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
     // factored_ guard rather than return numerically wrong answers.
     factored_ = false;
     L_dist_.clear();
+    substitution_.reset();
     n_ = 0;
     std::fill_n(L_desc_, 9, 0);
 
@@ -247,29 +263,50 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
 
     auto& st = state();
     st.initialize();
-    if (desc == nullptr || desc[1] != st.context() || desc[2] != n ||
-        desc[3] != n)
+    if (desc == nullptr ||
+        (desc[1] != st.context() && desc[1] != st.lin_context()) ||
+        desc[2] != n || desc[3] != n)
         return false;
 
     int local_desc[9];
     std::copy_n(desc, 9, local_desc);
+    if (trainingCholeskyDistributedSelected(n)) {
+        if (!trainingCholeskyDistributed(K_distributed.data(), local_desc, n,
+                                         st))
+            return false;
+    } else {
 #ifdef GPR_LINALG_SLATE
-    if (!slate_kernels::potrf_lower(K_distributed.data(), local_desc, n, st)) {
-        return false;
-    }
+        // Reproducible arithmetic uses the same tile order on every grid.
+        if (st.reproducible()) {
+            slate_kernels::configure_nested_blas_threading(st);
+            if (!canonical::potrfLower(st, K_distributed.data(), local_desc, n))
+                return false;
+        } else if (!slate_kernels::potrf_lower(K_distributed.data(), local_desc,
+                                               n, st)) {
+            return false;
+        }
 #else
-    int info = 0;
-    int one = 1;
-    pdpotrf_("L", &n, K_distributed.data(), &one, &one, local_desc, &info);
-    if (info != 0) {
-        return false;
-    }
+        if (st.tile_kernels(local_desc, "pdpotrf")) {
+            ScopedTileKernelThreads tile_threads(st);
+            if (!canonical::potrfLower(st, K_distributed.data(), local_desc, n))
+                return false;
+        } else {
+            int info = 0;
+            int one = 1;
+            pdpotrf_("L", &n, K_distributed.data(), &one, &one, local_desc,
+                     &info);
+            if (info != 0) {
+                return false;
+            }
+        }
 #endif
+    }
 
     L_dist_ = std::move(K_distributed);
     std::copy_n(local_desc, 9, L_desc_);
     n_ = n;
     grid_generation_ = st.grid_generation();
+    factorization_generation_ = DistributedState::factorization_generation();
     factored_ = true;
     return true;
 }
@@ -282,26 +319,43 @@ Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
     auto& st = state();
     int desc_b[9];
     int ncols = 1;
-    std::vector<double> work = st.scatter_colvector_root(b, n_, desc_b);
+    const bool linear = L_desc_[1] == st.lin_context();
+    std::vector<double> work =
+        linear ? st.scatter_lin_colvector_root(b, n_, desc_b)
+               : st.scatter_colvector_root(b, n_, desc_b);
 #ifdef GPR_LINALG_SLATE
-    if (!slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
-                                        work.data(), desc_b, ncols,
-                                        /*transpose=*/false, st) ||
-        !slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
-                                        work.data(), desc_b, ncols,
-                                        /*transpose=*/true, st)) {
+    // The factor and its substitutions use the same arithmetic mode.
+    if (st.reproducible()) {
+        slate_kernels::configure_nested_blas_threading(st);
+        canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
+                                          L_desc_, work.data(), desc_b, n_,
+                                          ncols);
+    } else if (!slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
+                                               work.data(), desc_b, ncols,
+                                               /*transpose=*/false, st) ||
+               !slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
+                                               work.data(), desc_b, ncols,
+                                               /*transpose=*/true, st)) {
         throw std::runtime_error(
             "ScalapackPDPotrfInverse: SLATE triangular solve failed");
     }
 #else
-    int one = 1;
-    double alpha = 1.0;
-    pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha, L_dist_.data(), &one, &one,
-            L_desc_, work.data(), &one, &one, desc_b);
-    pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha, L_dist_.data(), &one, &one,
-            L_desc_, work.data(), &one, &one, desc_b);
+    if (st.tile_kernels(L_desc_, "pdtrsm", desc_b)) {
+        ScopedTileKernelThreads tile_threads(st);
+        canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
+                                          L_desc_, work.data(), desc_b, n_,
+                                          ncols);
+    } else {
+        int one = 1;
+        double alpha = 1.0;
+        pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha, L_dist_.data(), &one,
+                &one, L_desc_, work.data(), &one, &one, desc_b);
+        pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha, L_dist_.data(), &one,
+                &one, L_desc_, work.data(), &one, &one, desc_b);
+    }
 #endif
-    return st.gather_colvector_root(work.data(), desc_b, n_);
+    return linear ? st.gather_lin_colvector_root(work.data(), desc_b, n_)
+                  : st.gather_colvector_root(work.data(), desc_b, n_);
 }
 
 EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
@@ -312,24 +366,39 @@ EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
     auto& st = state();
     int desc_b[9];
     int ncols = static_cast<int>(B.cols());
-    std::vector<double> work = st.scatter(B, n_, ncols, desc_b);
+    const bool linear = L_desc_[1] == st.lin_context();
+    std::vector<double> work = linear ? st.scatter_lin(B, n_, ncols, desc_b)
+                                      : st.scatter(B, n_, ncols, desc_b);
 #ifdef GPR_LINALG_SLATE
-    if (!slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
-                                        work.data(), desc_b, ncols,
-                                        /*transpose=*/false, st) ||
-        !slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
-                                        work.data(), desc_b, ncols,
-                                        /*transpose=*/true, st)) {
+    // The factor and its substitutions use the same arithmetic mode.
+    if (st.reproducible()) {
+        slate_kernels::configure_nested_blas_threading(st);
+        canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
+                                          L_desc_, work.data(), desc_b, n_,
+                                          ncols);
+    } else if (!slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
+                                               work.data(), desc_b, ncols,
+                                               /*transpose=*/false, st) ||
+               !slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
+                                               work.data(), desc_b, ncols,
+                                               /*transpose=*/true, st)) {
         throw std::runtime_error(
             "ScalapackPDPotrfInverse: SLATE triangular solve failed");
     }
 #else
-    int one = 1;
-    double alpha = 1.0;
-    pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha, L_dist_.data(), &one, &one,
-            L_desc_, work.data(), &one, &one, desc_b);
-    pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha, L_dist_.data(), &one, &one,
-            L_desc_, work.data(), &one, &one, desc_b);
+    if (st.tile_kernels(L_desc_, "pdtrsm", desc_b)) {
+        ScopedTileKernelThreads tile_threads(st);
+        canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
+                                          L_desc_, work.data(), desc_b, n_,
+                                          ncols);
+    } else {
+        int one = 1;
+        double alpha = 1.0;
+        pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha, L_dist_.data(), &one,
+                &one, L_desc_, work.data(), &one, &one, desc_b);
+        pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha, L_dist_.data(), &one,
+                &one, L_desc_, work.data(), &one, &one, desc_b);
+    }
 #endif
     return st.gather(work.data(), desc_b, n_, ncols);
 }
@@ -338,23 +407,23 @@ double ScalapackPDPotrfInverse::log_det() const
 {
     require_factor();
     auto& st = state();
-    const int local_rows = st.local_rows(n_);
-    double local_sum = 0.0;
+    const auto grid = canonical::geometryOf(st, L_desc_);
+    ExactSum local_sum;
     for (int i = 0; i < n_; ++i) {
-        const int owner_row = (i / st.block_size()) % st.nprow();
-        const int owner_col = (i / st.block_size()) % st.npcol();
-        if (owner_row != st.myrow() || owner_col != st.mycol()) continue;
+        const int owner_row = (i / grid.nb) % grid.nprow;
+        const int owner_col = (i / grid.nb) % grid.npcol;
+        if (owner_row != grid.myrow || owner_col != grid.mycol) continue;
 
-        const int local_i = st.local_index_for_global(i, st.block_size(),
-                                                      st.myrow(), st.nprow());
-        const int local_j = st.local_index_for_global(i, st.block_size(),
-                                                      st.mycol(), st.npcol());
-        local_sum += std::log(L_dist_[static_cast<size_t>(local_i) +
-                                      static_cast<size_t>(local_j) *
-                                          static_cast<size_t>(local_rows)]);
+        const int local_i =
+            st.local_index_for_global(i, grid.nb, grid.myrow, grid.nprow);
+        const int local_j =
+            st.local_index_for_global(i, grid.nb, grid.mycol, grid.npcol);
+        local_sum.add(std::log(L_dist_[static_cast<size_t>(local_i) +
+                                       static_cast<size_t>(local_j) *
+                                           static_cast<size_t>(L_desc_[8])]));
     }
-    if (st.nprocs() > 1) ordered_sum_bcast(&local_sum, 1, st);
-    return 2.0 * local_sum;
+    exact_sum_bcast(&local_sum, 1, st);
+    return 2.0 * local_sum.value();
 }
 
 double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
@@ -367,44 +436,59 @@ double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
     auto& st = state();
     int desc_a[9];
     int ncols = static_cast<int>(A.cols());
-    std::vector<double> work = st.scatter(A, n_, ncols, desc_a);
+    const bool linear = L_desc_[1] == st.lin_context();
+    std::vector<double> work = linear ? st.scatter_lin(A, n_, ncols, desc_a)
+                                      : st.scatter(A, n_, ncols, desc_a);
 #ifdef GPR_LINALG_SLATE
-    if (!slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
-                                        work.data(), desc_a, ncols,
-                                        /*transpose=*/false, st) ||
-        !slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
-                                        work.data(), desc_a, ncols,
-                                        /*transpose=*/true, st)) {
+    // The factor and its substitutions use the same arithmetic mode.
+    if (st.reproducible()) {
+        slate_kernels::configure_nested_blas_threading(st);
+        canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
+                                          L_desc_, work.data(), desc_a, n_,
+                                          ncols);
+    } else if (!slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
+                                               work.data(), desc_a, ncols,
+                                               /*transpose=*/false, st) ||
+               !slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
+                                               work.data(), desc_a, ncols,
+                                               /*transpose=*/true, st)) {
         throw std::runtime_error(
             "ScalapackPDPotrfInverse: SLATE triangular solve failed");
     }
 #else
-    int one = 1;
-    double alpha = 1.0;
-    pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha, L_dist_.data(), &one, &one,
-            L_desc_, work.data(), &one, &one, desc_a);
-    pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha, L_dist_.data(), &one, &one,
-            L_desc_, work.data(), &one, &one, desc_a);
+    if (st.tile_kernels(L_desc_, "pdtrsm", desc_a)) {
+        ScopedTileKernelThreads tile_threads(st);
+        canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
+                                          L_desc_, work.data(), desc_a, n_,
+                                          ncols);
+    } else {
+        int one = 1;
+        double alpha = 1.0;
+        pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha, L_dist_.data(), &one,
+                &one, L_desc_, work.data(), &one, &one, desc_a);
+        pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha, L_dist_.data(), &one,
+                &one, L_desc_, work.data(), &one, &one, desc_a);
+    }
 #endif
 
     const int diag_n = std::min(n_, ncols);
-    const int local_rows = st.local_rows(n_);
-    double local_trace = 0.0;
+    const auto grid = canonical::geometryOf(st, desc_a);
+    ExactSum local_trace;
     for (int i = 0; i < diag_n; ++i) {
-        const int owner_row = (i / st.block_size()) % st.nprow();
-        const int owner_col = (i / st.block_size()) % st.npcol();
-        if (owner_row != st.myrow() || owner_col != st.mycol()) continue;
+        const int owner_row = (i / grid.nb) % grid.nprow;
+        const int owner_col = (i / grid.nb) % grid.npcol;
+        if (owner_row != grid.myrow || owner_col != grid.mycol) continue;
 
-        const int local_i = st.local_index_for_global(i, st.block_size(),
-                                                      st.myrow(), st.nprow());
-        const int local_j = st.local_index_for_global(i, st.block_size(),
-                                                      st.mycol(), st.npcol());
-        local_trace += work[static_cast<size_t>(local_i) +
-                            static_cast<size_t>(local_j) *
-                                static_cast<size_t>(local_rows)];
+        const int local_i =
+            st.local_index_for_global(i, grid.nb, grid.myrow, grid.nprow);
+        const int local_j =
+            st.local_index_for_global(i, grid.nb, grid.mycol, grid.npcol);
+        local_trace.add(work[static_cast<size_t>(local_i) +
+                             static_cast<size_t>(local_j) *
+                                 static_cast<size_t>(desc_a[8])]);
     }
-    if (st.nprocs() > 1) ordered_sum_bcast(&local_trace, 1, st);
-    return local_trace;
+    exact_sum_bcast(&local_trace, 1, st);
+    return local_trace.value();
 }
 
 }  // namespace linalg

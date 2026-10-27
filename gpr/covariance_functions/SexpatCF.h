@@ -111,7 +111,6 @@ public:
      * LPG = d log (p(th))/dth, where th is the vector of parameters. This is a
      * mandatory subfunction used in gradient computations.
      *
-     * @param lpg
      */
     FieldMatrixd calculateLogPriorGradient();
 
@@ -123,9 +122,9 @@ public:
      * covariance matrix C. Every element ij of C contains covariance between
      * inputs i in TX and j in X. This is a mandatory subfunction used for
      * example in prediction and energy computations.
-     * @param x1 ???
-     * @param x2 ???
-     * @param C Covariance matrix
+     * @param x1 Input configurations supplying the rows of the covariance.
+     * @param x2 Input configurations supplying the columns of the covariance.
+     * @param C Output covariance matrix between @p x1 and @p x2.
      */
     void calculateCovarianceMatrix(const Coord& x1, Coord& x2, FieldMatrixd& C);
 
@@ -137,14 +136,14 @@ public:
                               FieldMatrixd& distances) const;
 
     /**
-     * @brief Evaluate training variance vector.
+     * @brief Evaluate the prior variance for each training input.
      *
      * Function takes in covariance function of a Gaussian process GPCF and
      * matrix TX that contains training inputs. Returns variance vector C. Every
      * element i of C contains variance of input i in TX. This is a mandatory
      * subfunction used for example in prediction and energy computations.
-     * @param x ???
-     * @param C ???
+     * @param x Input configurations whose prior variances are evaluated.
+     * @param C Output column vector of prior variances, one per configuration.
      */
     void calculateTrainingCovarianceMatrix(const Coord& x, FieldMatrixd& C);
 
@@ -157,9 +156,10 @@ public:
      * k(X,X) with respect to th (cell array with matrix elements). This is a
      * mandatory subfunction used for example in gradient computations.
      *
-     * @param x2
-     * @param x2
-     * @param DKff
+     * @param x1 Input configurations for the first covariance argument.
+     * @param x2 Input configurations for the second covariance argument.
+     * @param DKff Output covariance-matrix gradients with respect to the
+     *             covariance hyperparameters.
      */
     void calculateGradOfCovMatrix(const Coord& x1, Coord& x2,
                                   std::vector<FieldMatrixd>& DKff);
@@ -187,10 +187,10 @@ public:
      * to double check them. See gp_cov for lines of code to check the
      * matrices
      *
-     * @param x1
-     * @param x2
-     * @param dims
-     * @param DKff
+     * @param x1 Configurations supplying the first covariance argument.
+     * @param x2 Configurations supplying the second covariance argument.
+     * @param dims Coordinate-dimension indices of the derivative observations.
+     * @param DKff Output covariance-derivative blocks for each hyperparameter.
      */
     void calculateGradOfCovMatrixWithDerivatives(
         const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
@@ -212,11 +212,12 @@ public:
      * lengthScales. This subfunction is needed when using derivative
      * observations.
      *
-     * @param x1
-     * @param x2
-     * @param dims1
-     * @param dims2
-     * @param DKff
+     * @param x1 Configurations supplying the first covariance argument.
+     * @param x2 Configurations supplying the second covariance argument.
+     * @param dims1 Coordinate-dimension indices differentiated in @p x1.
+     * @param dims2 Coordinate-dimension indices differentiated in @p x2.
+     * @param DKff Output second-derivative covariance blocks for each
+     *             hyperparameter.
      */
     void calculateGradOfCovMatrixWithDerivatives2(
         const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
@@ -440,8 +441,10 @@ public:
      *
      * @param x1 Matrix of coordinates
      * @param x2 Matrix of coordinates
-     * @param dims
-     * @param DKff Covariances between the derivatives
+     * @param dims Coordinate-dimension indices for the derivative covariance.
+     * @param DKff Output derivative-covariance blocks.
+     * @param out_expdist Optional output array of the shared exponential
+     *                    distance factors.
      */
     /// Row-major array of exp(-0.5 * d^2), the shared squared-exponential
     /// factor. ginput2 and ginput3 both build one; the out-parameter below
@@ -465,11 +468,11 @@ public:
      * between input's observation dimensions which are not same. This
      * subfunction is needed when using derivative observations.
      *
-     * @param x1
-     * @param x2
-     * @param dims1
-     * @param dims2
-     * @param DKff
+     * @param x1 Configurations supplying the first covariance argument.
+     * @param x2 Configurations supplying the second covariance argument.
+     * @param dims1 Coordinate-dimension indices differentiated in @p x1.
+     * @param dims2 Coordinate-dimension indices differentiated in @p x2.
+     * @param DKff Output second-derivative covariance blocks.
      */
     /// Optional precomputed D1/D2/D12 for ginput3. Its caller
     /// calculateGradOfCovMatrixWithDerivatives2 asks
@@ -492,10 +495,12 @@ public:
      * Returns DKff, the gradients of covariance matrix Kff = k(X,X2) with
      * respect to dimensions DIMS of X.
      *
-     * @param x1
-     * @param x2
-     * @param dims
-     * @param DKff
+     * @param x1 Configurations supplying the first covariance argument.
+     * @param x2 Configurations supplying the second covariance argument.
+     * @param dims Coordinate-dimension indices differentiated in @p x1.
+     * @param DKff Output covariance-derivative blocks.
+     * @param out_expdist Optional output array of the shared exponential
+     *                    distance factors.
      */
     // NOTE: x1==x2 for training covariance; x1!=x2 for cross-covariance
     void ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,

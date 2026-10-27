@@ -1,1 +1,0 @@
-Preserve chart definitions, separate pair metrics, and fitted heat components when transferring a NEB seed to GPRD. The shared library reader validates the complete component record before restoring the model, including its output transform and likelihood-noise policy.

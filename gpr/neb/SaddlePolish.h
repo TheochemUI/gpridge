@@ -81,10 +81,15 @@ struct ClimbingImageIndexCertificate {
         double refused_energy) const noexcept;
 };
 
+/// The stencil and the refinement pairs are oracle steps whose points are
+/// shared out over the ranks; a rank's points go through @p batch_oracle
+/// in one call when one is given (GPNEBConfig::batch_oracle and
+/// GPNEBConfig::oracle_batch_chunk).
 [[nodiscard]] ClimbingImageIndexCertificate certifyClimbingImageIndex(
     const NEBOracle& oracle, ActiveLearningSession& session,
     const Eigen::VectorXd& x_ci, double e_ci, const Eigen::VectorXd& g_ci,
-    double hessian_fd_step, double max_move, double force_tol);
+    double hessian_fd_step, double max_move, double force_tol,
+    const NEBBatchOracle* batch_oracle = nullptr, Eigen::Index batch_chunk = 0);
 
 /// Whole-band resolution check on the surrogate: the climbing image must
 /// be at least as high as each segment midpoint's energy mean plus two

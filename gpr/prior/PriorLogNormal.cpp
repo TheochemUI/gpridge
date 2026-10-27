@@ -7,6 +7,8 @@
 #include <cmath>
 #include <limits>
 
+#include "../numerics/PortableMath.h"
+
 namespace gpr {
 
 double PriorLogNormal::calculateLogPrior(const FieldMatrixd& x)
@@ -17,14 +19,14 @@ double PriorLogNormal::calculateLogPrior(const FieldMatrixd& x)
         return -std::numeric_limits<double>::infinity();
 
     double lp = 0.;
-    double log_2_pi_s2 = log(2 * M_PI * s2);
+    double log_2_pi_s2 = numerics::log(2 * M_PI * s2);
     double s2_rec = 1. / s2;
 
     for (Eigen::Index n = 0; n < x.size(); ++n) {
         double xn = *(x.data() + n);
         if (!(xn > 0.0) || !std::isfinite(xn))
             return -std::numeric_limits<double>::infinity();
-        double log_xn = log(xn);
+        double log_xn = numerics::log(xn);
         lp += -0.5 * log_2_pi_s2 - log_xn -
               0.5 * s2_rec * (log_xn - mu) * (log_xn - mu);
     }
@@ -47,7 +49,7 @@ FieldMatrixd PriorLogNormal::calculateLogPriorGradient(const FieldMatrixd& x)
             continue;
         }
         double xn_rec = 1. / xn;
-        *(lpg.data() + n) = -(1. + (log(xn) - mu) * s2_rec) * xn_rec;
+        *(lpg.data() + n) = -(1. + (numerics::log(xn) - mu) * s2_rec) * xn_rec;
     }
 
     return lpg;

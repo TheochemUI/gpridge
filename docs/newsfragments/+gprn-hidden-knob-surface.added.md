@@ -1,1 +1,0 @@
-Eight live GPNEBConfig knobs gained CLI flags (--unc-convergence, --ucb-kappa, --use-triplet, --dimer-use-global-gp, --gp-hutch-probes, --inner-conv-tol, --gp-tol-divisor, --num-bigiter-initparam) as sentinel-guarded overrides.

@@ -58,7 +58,7 @@ public:
     int run(eon_relax_band_t& band, eon_relax_surface_fn surface, void* user,
             eon_relax_outcome_t& outcome);
 
-    /// One dest NEB optimizer step. Surface and user must stay the
+    /// One eOn NEB optimizer step. Surface and user must stay the
     /// same across steps until reset().
     int step(eon_relax_band_t& band, eon_relax_surface_fn surface, void* user,
              eon_relax_outcome_t& outcome);

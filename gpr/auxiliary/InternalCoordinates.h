@@ -8,11 +8,21 @@
 #include <Eigen/Dense>
 #include <array>
 #include <memory>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
 namespace gpr {
 namespace geometry {
+
+/// A primitive with no value at the geometry it is evaluated at: a bond of
+/// zero length, an angle with a zero-length or collinear leg, a dihedral
+/// whose plane is undefined. The arguments are well formed; the chart does
+/// not cover that geometry.
+class UndefinedInternalCoordinate : public std::invalid_argument {
+public:
+    using std::invalid_argument::invalid_argument;
+};
 
 enum class PrimitiveKind {
     Bond,
@@ -76,8 +86,8 @@ enum class BondGraphKind {
     const std::vector<char>& moving_atoms = {},
     const std::array<double, 9>& cell = {});
 /// Relative neighborhood graph (Toussaint 1980). Strict Gabriel
-/// subgraph: edge (a,b) exists iff no k satisfies
-/// max(|a-k|, |b-k|) < |a-b|. Same moving-atom rule, no cutoff.
+/// subgraph: edge (a,b) exists iff no k has both distances to a and b
+/// smaller than the distance between a and b. Same moving-atom rule, no cutoff.
 [[nodiscard]] std::vector<std::pair<int, int>> relativeNeighborhoodBondGraph(
     int n_atoms, const Eigen::VectorXd& positions,
     const std::vector<char>& moving_atoms = {},
@@ -112,6 +122,11 @@ public:
     InternalCoordinateSet(int n_atoms, std::vector<char> moving_atoms,
                           std::vector<PrimitiveInternal> primitives,
                           std::array<double, 9> cell = {});
+
+    /// Exact coordinate definition, including primitive order and bend axes.
+    /// Equal definitions share a chart at the same Cartesian anchor.
+    [[nodiscard]] bool hasSameDefinition(
+        const InternalCoordinateSet& other) const noexcept;
 
     [[nodiscard]] int numAtoms() const noexcept
     {

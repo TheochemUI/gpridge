@@ -13,14 +13,113 @@
 
 #include "../../../gpr/Enums.h"
 #include "../../../gpr/auxiliary/MinImage.h"
+#include "../../../gpr/auxiliary/ProblemSetUp.h"
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../managers/io/ReadConLoader.h"
 
 #ifdef USE_READCON
+#include "../../../managers/io/ReadconAbi.h"
 #include "readcon-core.h"
 #endif
 
 namespace {
+
+TEST(ReadConLoaderTest,
+     FrozenSelectionUsesTheLatticeBeforeSeedingAndDuringMigration)
+{
+    for (const bool translated: {false, true}) {
+        for (const int policy: {0, 1, 2}) {
+            SCOPED_TRACE(::testing::Message() << translated << ':' << policy);
+            gpr::AtomsConfiguration atoms;
+            atoms.positions.resize(1, 12);
+            atoms.positions << 0.1, 0, 0, 9.9, 0, 0, 1, 0, 0, 5, 0, 0;
+            if (translated) {
+                atoms.positions(0, 0) += 3;
+                atoms.positions(0, 1) += 8;
+            }
+            atoms.is_frozen.resize(1, 4);
+            atoms.is_frozen << MOVING_ATOM, FROZEN_ATOM, FROZEN_ATOM,
+                FROZEN_ATOM;
+            atoms.type.resize(1, 4);
+            atoms.type.setZero();
+            gpr::InputParameters parameters;
+            parameters.actdist_fro.value = 0.4;
+            parameters.nn_frozen.value = policy == 1 ? 1 : 0;
+            parameters.nn_auto.value = 0;
+            parameters.evict_frozen.value = policy == 2;
+            parameters.cell_dimensions.value[0] = 10;
+            parameters.cell_dimensions.value[3] = 3;
+            parameters.cell_dimensions.value[4] = 8;
+            gpr::io::initializeAtomsConfiguration(atoms.positions, parameters,
+                                                  {{"Pt", 0}}, atoms);
+            ASSERT_EQ(atoms.atoms_froz_active.type.size(), 1);
+            EXPECT_DOUBLE_EQ(atoms.atoms_froz_active.positions(0, 0), 9.9);
+            gpr::Coord migrated = atoms.atoms_mov.positions;
+            migrated(0, 0) += 1;
+            aux::ProblemSetUp setup;
+            EXPECT_TRUE(setup.activateFrozenAtoms(migrated, 0.4, atoms));
+            const Eigen::Index expected = policy == 0 ? 2 : 1;
+            ASSERT_EQ(atoms.atoms_froz_active.type.size(), expected);
+            EXPECT_DOUBLE_EQ(
+                atoms.atoms_froz_active.positions(0, 3 * (expected - 1)), 1);
+            EXPECT_FALSE(setup.activateFrozenAtoms(migrated, 0.4, atoms));
+            EXPECT_EQ(atoms.atoms_mov.positions.cols(), 3);
+        }
+    }
+}
+
+TEST(ReadConLoaderTest, RadiusSeedsNearestCountAcrossPeriodicBoundary)
+{
+    gpr::AtomsConfiguration atoms;
+    atoms.positions.resize(1, 9);
+    atoms.positions << 0.1, 0, 0, 9.9, 0, 0, 1, 0, 0;
+    atoms.is_frozen.resize(1, 3);
+    atoms.is_frozen << MOVING_ATOM, FROZEN_ATOM, FROZEN_ATOM;
+    atoms.type.resize(1, 3);
+    atoms.type.setZero();
+    gpr::InputParameters parameters;
+    parameters.actdist_fro.value = 0.4;
+    parameters.cell_dimensions.value[0] = 10;
+    gpr::io::initializeAtomsConfiguration(atoms.positions, parameters,
+                                          {{"Pt", 0}}, atoms);
+    EXPECT_EQ(atoms.nn_frozen, 1);
+    ASSERT_EQ(atoms.atoms_froz_active.type.size(), 1);
+    EXPECT_DOUBLE_EQ(atoms.atoms_froz_active.positions(0, 0), 9.9);
+}
+
+TEST(ReadConLoaderTest, FrozenSelectionHonorsExplicitOpenAxesBeforeSeeding)
+{
+    for (const bool explicit_count: {false, true}) {
+        SCOPED_TRACE(explicit_count);
+        gpr::AtomsConfiguration atoms;
+        atoms.positions.resize(1, 9);
+        atoms.positions << 0, 0, 0.1, 0, 0, 9.9, 1, 0, 0.1;
+        atoms.is_frozen.resize(1, 3);
+        atoms.is_frozen << MOVING_ATOM, FROZEN_ATOM, FROZEN_ATOM;
+        atoms.type.resize(1, 3);
+        atoms.type.setZero();
+        gpr::InputParameters parameters;
+        parameters.actdist_fro.value = 1.1;
+        parameters.nn_frozen.value = explicit_count ? 1 : 0;
+        parameters.nn_auto.value = !explicit_count;
+        for (const int diagonal: {0, 4, 8})
+            parameters.cell_dimensions.value[diagonal] = 10.0;
+        parameters.cell_periodic.value[2] = 0;
+
+        gpr::io::initializeAtomsConfiguration(atoms.positions, parameters,
+                                              {{"Pt", 0}}, atoms);
+
+        ASSERT_EQ(atoms.atoms_froz_active.type.size(), 1);
+        EXPECT_EQ(atoms.nn_frozen, 1);
+        EXPECT_DOUBLE_EQ(atoms.atoms_froz_active.positions(0, 0), 1.0);
+        EXPECT_DOUBLE_EQ(atoms.atoms_froz_active.positions(0, 2), 0.1);
+        EXPECT_DOUBLE_EQ(atoms.cell[0], 10.0);
+        EXPECT_DOUBLE_EQ(atoms.cell[4], 10.0);
+        for (int entry = 6; entry < 9; ++entry)
+            EXPECT_DOUBLE_EQ(atoms.cell[entry], 0.0);
+        EXPECT_DOUBLE_EQ(parameters.cell_dimensions.value[8], 10.0);
+    }
+}
 
 TEST(ReadConLoaderTest, InitializeAtomsConfigurationPreservesFrozenTypes)
 {
@@ -438,5 +537,38 @@ TEST(ReadConLoaderTest, EnvironmentTypeCannotMixElements)
                  std::invalid_argument);
     EXPECT_EQ(config.type.sum(), 0u);
 }
+
+#ifdef USE_READCON
+TEST(ReadconAbiTest, LoadedLibraryMatchesTheHeaderStamp)
+{
+    const auto header = gpr::readcon_abi::headerStamp();
+    const auto library = gpr::readcon_abi::libraryStamp();
+    RecordProperty("header_stamp", gpr::readcon_abi::describe(header));
+    RecordProperty("library_stamp", gpr::readcon_abi::describe(library));
+    EXPECT_EQ(header.major, static_cast<std::uint32_t>(GPR_READCON_ABI_MAJOR));
+    EXPECT_TRUE(gpr::readcon_abi::mismatch(header, library).empty())
+        << gpr::readcon_abi::mismatch(header, library);
+    EXPECT_NO_THROW(gpr::readcon_abi::requireCompatibleLibrary());
+}
+
+TEST(ReadconAbiTest, MismatchedStampsAreRefusedWithBothNamed)
+{
+    const gpr::readcon_abi::Stamp header{1, 2, 1};
+    EXPECT_TRUE(gpr::readcon_abi::mismatch(header, {1, 2, 1}).empty());
+    EXPECT_TRUE(gpr::readcon_abi::mismatch(header, {1, 5, 1}).empty());
+    for (const gpr::readcon_abi::Stamp library:
+         {gpr::readcon_abi::Stamp{2, 2, 1}, gpr::readcon_abi::Stamp{1, 1, 1},
+          gpr::readcon_abi::Stamp{1, 2, 2}}) {
+        const std::string message = gpr::readcon_abi::mismatch(header, library);
+        EXPECT_NE(message.find("readcon-core.h 1.2 layout 1"),
+                  std::string::npos)
+            << message;
+        EXPECT_NE(
+            message.find("reports " + gpr::readcon_abi::describe(library)),
+            std::string::npos)
+            << message;
+    }
+}
+#endif
 
 }  // namespace

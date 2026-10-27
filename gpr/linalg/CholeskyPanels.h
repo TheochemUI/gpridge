@@ -12,6 +12,8 @@
 #include <utility>
 #include <vector>
 
+#include "TileParallel.h"
+
 namespace gpr::linalg {
 
 /// Lower Cholesky columns stored in panels, without the unused upper blocks.
@@ -19,6 +21,10 @@ namespace gpr::linalg {
 class CholeskyPanels {
 public:
     static constexpr Eigen::Index panel_columns = 64;
+    /// Rows per independent block of the trailing products. Block edges lie on
+    /// multiples of this count of the factor's row index, so the products do
+    /// not depend on the thread count.
+    static constexpr Eigen::Index row_block = 512;
 
     CholeskyPanels() = default;
 
@@ -126,9 +132,17 @@ public:
             auto current = right.derived().middleRows(first, columns);
             block.topRows(columns).triangularView<Eigen::Lower>().solveInPlace(
                 current);
-            if (trailing > 0)
-                right.derived().bottomRows(trailing).noalias() -=
-                    block.bottomRows(trailing) * current;
+            if (trailing > 0) {
+                // Disjoint row blocks of the update run on the tile threads.
+                const Eigen::Index begin = first + columns;
+                const Eigen::Index chunks = blockCount(begin);
+                parallelFor(static_cast<long>(chunks), [&](long c) {
+                    Eigen::Index r0, r1;
+                    blockRange(begin, c, r0, r1);
+                    right.derived().middleRows(r0, r1 - r0).noalias() -=
+                        block.middleRows(r0 - first, r1 - r0) * current;
+                });
+            }
             first += columns;
         }
     }
@@ -138,15 +152,31 @@ public:
     {
         forwardSolveInPlace(right);
         Eigen::Index first = order_;
+        std::vector<Eigen::MatrixXd> partial;
         for (Eigen::Index i = panelCount(); i > 0;) {
             const auto block = panel(--i);
             const Eigen::Index columns = block.cols();
             const Eigen::Index trailing = block.rows() - columns;
             first -= columns;
             auto current = right.derived().middleRows(first, columns);
-            if (trailing > 0)
-                current.noalias() -= block.bottomRows(trailing).transpose() *
-                                     right.derived().bottomRows(trailing);
+            if (trailing > 0) {
+                // The sum over the trailing rows splits into row blocks whose
+                // products are taken independently and subtracted in
+                // ascending block order.
+                const Eigen::Index begin = first + columns;
+                const Eigen::Index chunks = blockCount(begin);
+                if (static_cast<Eigen::Index>(partial.size()) < chunks)
+                    partial.resize(static_cast<std::size_t>(chunks));
+                parallelFor(static_cast<long>(chunks), [&](long c) {
+                    Eigen::Index r0, r1;
+                    blockRange(begin, c, r0, r1);
+                    partial[static_cast<std::size_t>(c)].noalias() =
+                        block.middleRows(r0 - first, r1 - r0).transpose() *
+                        right.derived().middleRows(r0, r1 - r0);
+                });
+                for (Eigen::Index c = 0; c < chunks; ++c)
+                    current -= partial[static_cast<std::size_t>(c)];
+            }
             block.topRows(columns)
                 .transpose()
                 .triangularView<Eigen::Upper>()
@@ -155,6 +185,18 @@ public:
     }
 
 private:
+    /// Blocks of rows [begin, order_) cut at multiples of row_block.
+    Eigen::Index blockCount(Eigen::Index begin) const noexcept
+    {
+        return (order_ - 1) / row_block - begin / row_block + 1;
+    }
+    void blockRange(Eigen::Index begin, Eigen::Index c, Eigen::Index& r0,
+                    Eigen::Index& r1) const noexcept
+    {
+        r0 = std::max(begin, (begin / row_block + c) * row_block);
+        r1 = std::min(order_, (begin / row_block + c + 1) * row_block);
+    }
+
     struct Panel {
         Eigen::Index first;
         Eigen::Index columns;

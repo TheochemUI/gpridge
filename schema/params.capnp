@@ -4,6 +4,7 @@
 # AcquisitionType, ...) do not collide with the legacy global-namespace
 # gprd_params.capnp root that the dimer loader still consumes.
 using Cxx = import "/capnp/c++.capnp";
+using Rgpot = import "/rgpot/rpc/Potentials.capnp";
 $Cxx.namespace("gpr::schema");
 
 # =====================================================================
@@ -33,7 +34,21 @@ $Cxx.namespace("gpr::schema");
 #
 # Doc-comments map every field to its old flag or env name so the C++
 # consumer migration (a separate phase) is mechanical.
+#
+# Evolution: a field keeps its ordinal and type for good. A new field
+# takes the next ordinal of its struct and a default that reproduces the
+# behaviour without it, and currentSchemaVersion rises by one. A field
+# is never renumbered, retyped or removed; a field that loses its meaning
+# stays and is documented as ignored. Readers refuse a message whose
+# schemaVersion is newer than currentSchemaVersion.
+# scripts/check_capnp_evolution.py checks every struct and enum against
+# schema/params.capnp.ordinals.
+#
+# Versions: 1, the schema before schemaVersion; 2, LinearAlgebra.mode,
+# threads and trainingProductLibrary.
 # =====================================================================
+
+const currentSchemaVersion :UInt16 = 3;
 
 # ---------------------------------------------------------------------
 # Reusable enums (shared across dimer + NEB + GP)
@@ -261,6 +276,16 @@ struct LinearAlgebra {
   scalapackBlockSize @0 :Int32 = 0;     # --scalapack-block-size
   scalapackNprow @1 :Int32 = 0;         # --scalapack-nprow
   cutlassPluginPath @2 :Text = "";      # CUTLASS GEMM plugin .so path
+  # Schema version 2:
+  mode @3 :LinalgMode = reproducible;   # --linalg-mode
+  threads @4 :Int32 = 0;                # --linalg-threads; 0 keeps the default
+  trainingProductLibrary @5 :Text = ""; # --training-product-library
+}
+
+# Distributed factorization (gpr::linalg::DistributedFactorization).
+enum LinalgMode {
+  reproducible @0;  # tile-ordered kernels, the same bits at every rank count
+  library @1;       # ScaLAPACK / SLATE routines with threaded BLAS
 }
 
 # Length-scale prior selection. The GP uses ls-prior if set, else PC if
@@ -469,7 +494,7 @@ struct NebTrust {
 }
 
 # OCINEB: interleaved NEB + min-mode-following (MMF) dimer bursts on the
-# climbing image. Maps to the --use-mmf + --mmf-* + --dest-minmode-dimer
+# climbing image. Maps to the --use-mmf + --mmf-* + --rg-minmode-dimer
 # flags (main_neb.cpp).
 struct NebMmf {
   useMmf @0 :Bool = false;               # --use-mmf
@@ -485,7 +510,7 @@ struct NebMmf {
   perturb @10 :Float64 = 0.05;           # --mmf-perturb (A along mode)
   keepImproving @11 :Bool = true;        # --mmf-keep-improving
   imspeSoftThreshold @12 :Float64 = 0.0; # --mmf-imspe-soft-threshold
-  destMinmodeDimer @13 :Bool = false;    # --dest-minmode-dimer
+  rgMinmodeDimer @13 :Bool = false;    # --rg-minmode-dimer
 }
 
 # NEB chain driver parameters. Maps to the bulk of main_neb.cpp's
@@ -551,6 +576,10 @@ struct NebParams {
   lbfgs @32 :NebLbfgs;                    # --neb-lbfgs-*
   trust @33 :NebTrust;                    # --trust-* / --use-adaptive-trust
   mmf @34 :NebMmf;                        # --use-mmf / --mmf-*
+  forceNorm :union {
+    automatic @38 :Void;
+    selected @39 :ConvergenceForceNorm;
+  }
 }
 
 # Presence for optional GP initialization overrides. The value fields remain
@@ -605,6 +634,13 @@ struct InputParameters {
   runSelector @19 :RunSelector;
   metatomic @22 :MetatomicConfig;
   gpInitializationFields @23 :List(GpInitializationField);
+
+  # Revision of this schema the writer used; see currentSchemaVersion. A
+  # message from before the field existed reads as 1.
+  schemaVersion @24 :UInt16 = 1;
+
+  # Oracle constructor settings use the canonical rgpot configuration.
+  potentialConfig @25 :Rgpot.PotentialConfig;
 
   # --- Method selection: a run is either a dimer search or a NEB. ---
   method :union {

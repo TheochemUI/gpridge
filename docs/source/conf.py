@@ -19,7 +19,12 @@ extensions = [
     "sphinx.ext.intersphinx",
     "sphinx_sitemap",
     "myst_parser",
+    "sphinx.ext.napoleon",
 ]
+# The Python bindings document parameters in numpy style; napoleon turns
+# those sections into field lists instead of definition lists.
+napoleon_numpy_docstring = True
+napoleon_google_docstring = False
 
 templates_path = ["_templates"]
 exclude_patterns = []
@@ -27,6 +32,7 @@ exclude_patterns = []
 # -- AutoAPI configuration (Python bindings) ---------------------------------
 autoapi_dirs = ["../../python/gpr_optim"]
 autoapi_type = "python"
+autoapi_keep_files = True
 autoapi_ignore = ["*/_core*", "*/tests/*"]
 autoapi_options = [
     "members",
@@ -35,6 +41,9 @@ autoapi_options = [
     "imported-members",
 ]
 autodoc_mock_imports = ["gpr_optim._core"]
+# gpr_optim._core is the compiled extension; the docs environment never
+# builds it, so autoapi cannot follow the imports of gpr_optim._api into it.
+suppress_warnings = ["autoapi.python_import_resolution"]
 
 intersphinx_mapping = {
     "python": ("https://docs.python.org/3", None),
@@ -98,3 +107,15 @@ html_sidebars = {
 }
 
 html_baseurl = "https://gpridge.rgoswami.me/"
+
+
+def _plain_doxid_reference(app, env, node, contnode):
+    """doxyrest links a type name to the member doxygen resolved it to, and
+    for a constructor doxygen writes no anchor; render such a link as text."""
+    if node.get("reftarget", "").startswith("doxid-"):
+        return contnode
+    return None
+
+
+def setup(app):
+    app.connect("missing-reference", _plain_doxid_reference)

@@ -60,6 +60,10 @@ class GPModelProfile(IntEnum):
     GPRD_ZBL: GPModelProfile
     EXTENDED: GPModelProfile
 
+class LinalgMode(IntEnum):
+    REPRODUCIBLE: LinalgMode
+    LIBRARY: LinalgMode
+
 class NEBMode(IntEnum):
     Standard: NEBMode
     AIE: NEBMode
@@ -81,15 +85,15 @@ class AcquisitionType(IntEnum):
 class BandEngineKind(IntEnum):
     """Inner-band stepper.
 
-    Production default is DestLbfgs when dest rgmin is linked, else
-    InternalLbfgs. DestFire is dest rgmin FIRE2. DestRgsaddle is dest
+    Production default is RgLbfgs when rgmin is linked, else
+    InternalLbfgs. RgFire is rgmin FIRE2. Rgsaddle is dest
     rgsaddle when rgsaddle_library loads.
     """
 
     InternalLbfgs: BandEngineKind
-    DestLbfgs: BandEngineKind
-    DestFire: BandEngineKind
-    DestRgsaddle: BandEngineKind
+    RgLbfgs: BandEngineKind
+    RgFire: BandEngineKind
+    Rgsaddle: BandEngineKind
 
 # ---------- NEB path steps (nanobind; pyeonclient-style) ------------
 
@@ -399,6 +403,7 @@ class GPNEBConfig:
     """Configuration for the low-level GP-NEB driver."""
 
     mode: NEBMode
+    linalg_mode: LinalgMode
     conv_tol: float
     max_outer_iter: int
     band_refinement_max: int
@@ -418,6 +423,7 @@ class GPNEBConfig:
     restricted_variance_acquisition: bool
     use_relative_neighborhood_graph: bool
     n_atoms: int
+    remove_molecular_rigid_motion: bool
     use_idpp: bool
     use_sidpp: bool
     sidpp_alpha: float
@@ -495,7 +501,7 @@ class OCINEBConfig:
     """Configuration for the low-level OCINEB dimer-burst phase."""
 
     use_mmf: bool
-    dest_minmode_dimer: bool
+    rg_minmode_dimer: bool
     trigger_force: float
     trigger_factor: float
     max_steps: int
@@ -520,6 +526,7 @@ class GPNEBResult:
     """Result of a gp_neb run. The .path holds the converged image chain."""
 
     converged: bool
+    convergence_status: str
     oracle_calls: int
     oracle_calls_endpoints: int
     oracle_calls_initial: int
@@ -595,8 +602,31 @@ class AtomicDimer:
     def get_total_gpr_force_calls(self) -> int: ...
     def get_iterations(self) -> int: ...
     def get_final_energy(self) -> float: ...
+    def get_energy_zero_level(self) -> float: ...
     def get_final_curvature(self) -> float: ...
     def get_converged(self) -> bool: ...
+    def set_max_oracle_calls(self, calls: int) -> None: ...
+    def get_termination_reason(self) -> str: ...
+    def restart_along_weak_mode(
+        self,
+        direction: NDArray[np.float64],
+        length: float,
+        measured_rows: Observation,
+        potential: PotentialWrapper,
+        cartesian_hessian: NDArray[np.float64] | None = None,
+    ) -> bool: ...
+    def refine_saddle_from_measured_hessian(
+        self,
+        cartesian_hessian: NDArray[np.float64],
+        potential: PotentialWrapper,
+    ) -> bool: ...
+    def restart_from_higher_order_point(
+        self,
+        cartesian_hessian: NDArray[np.float64],
+        kick: NDArray[np.float64],
+        measured_rows: Observation,
+        potential: PotentialWrapper,
+    ) -> bool: ...
     def get_gpr_model(self) -> GaussianProcessRegression | None: ...
     def set_profile_dimer_times(self, enabled: bool) -> None: ...
     def get_profile_dimer_times(self) -> bool: ...
@@ -604,7 +634,33 @@ class AtomicDimer:
     def get_active_frozen_count(self) -> int: ...
     atoms_config: AtomsConfiguration
 
+# ---------- Runtime configuration and build introspection -----------
+
+__version__: str
+
+def set_linalg_mode(mode: str) -> None:
+    """'reproducible' or 'library' (gprn --linalg-mode). ValueError otherwise."""
+
+def linalg_mode() -> str: ...
+def set_linalg_threads(threads: int) -> None: ...
+def set_training_product(spec: str) -> None:
+    """'' (native), 'scheme2:fp64[...]', 'scheme2:int8[...]' or a library
+    path (gprn --training-product-library). ValueError for a malformed
+    specification, RuntimeError when a library or provider is missing."""
+
+def training_product_configured() -> bool: ...
+def check_model_package(path: str) -> None:
+    """RuntimeError when the AOTInductor package needs a CPU extension the
+    host lacks."""
+
+def backend_name() -> str: ...
+def abi_report() -> list[str]: ...
+def check_abi() -> None: ...
+
 # ---------- Module-level helpers ------------------------------------
+
+def canonical_dimer_parameters(report_level: int = 1) -> dict[str, Any]:
+    """The dimer settings gprd runs with, as a parameter dict."""
 
 def _validate_parameters(d: dict[str, Any]) -> None:
     """Validate a parameter dict. Raises ValueError on unknown keys."""

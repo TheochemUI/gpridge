@@ -34,6 +34,7 @@
 #include "../../structures/Structures.h"
 #include "CovalentBondPrior.h"
 #include "PriorMeanHessian.h"
+#include "PriorPairFrame.h"
 
 namespace gpr {
 namespace priors {
@@ -56,13 +57,10 @@ public:
         const AtomsConfiguration& atoms_config,
         double well_depth_ev = kDefaultWellDepthEv,
         double range_per_angstrom = kDefaultRangePerAngstrom)
-        : well_depth_ev_(well_depth_ev), range_per_angstrom_(range_per_angstrom)
+        : frame_(atoms_config),
+          well_depth_ev_(well_depth_ev),
+          range_per_angstrom_(range_per_angstrom)
     {
-        atomic_numbers_.reserve(static_cast<std::size_t>(
-            std::max<Eigen::Index>(0, atoms_config.atomicNrs.size())));
-        for (Eigen::Index i = 0; i < atoms_config.atomicNrs.size(); ++i)
-            atomic_numbers_.push_back(
-                static_cast<int>(atoms_config.atomicNrs(i)));
         active_ = well_depth_ev_ > 0.0 && range_per_angstrom_ > 0.0 &&
                   hasActivePair();
     }
@@ -182,22 +180,22 @@ public:
 private:
     [[nodiscard]] bool hasActivePair() const noexcept
     {
-        for (std::size_t i = 0; i < atomic_numbers_.size(); ++i) {
-            if (atomic_numbers_[i] <= 0) continue;
-            for (std::size_t j = i + 1; j < atomic_numbers_.size(); ++j) {
-                if (atomic_numbers_[j] > 0 &&
-                    equilibriumBondLength(atomic_numbers_[i],
-                                          atomic_numbers_[j]) > 0.0)
-                    return true;
-            }
+        const auto& moving = frame_.moving_numbers;
+        const auto bonded = [](int Zi, int Zj) {
+            return Zi > 0 && Zj > 0 && equilibriumBondLength(Zi, Zj) > 0.0;
+        };
+        for (std::size_t i = 0; i < moving.size(); ++i) {
+            for (std::size_t j = i + 1; j < moving.size(); ++j)
+                if (bonded(moving[i], moving[j])) return true;
+            for (int Zk: frame_.fixed_numbers)
+                if (bonded(moving[i], Zk)) return true;
         }
         return false;
     }
 
     [[nodiscard]] bool dimensionMatches(Eigen::Index size) const noexcept
     {
-        return active_ &&
-               size == 3 * static_cast<Eigen::Index>(atomic_numbers_.size());
+        return active_ && size == frame_.coordinates();
     }
 
     template <typename Positions, typename EnergyConsumer,
@@ -210,21 +208,16 @@ private:
     {
         constexpr bool need_hessian =
             !std::is_same_v<std::decay_t<HessianConsumer>, std::nullptr_t>;
-        const std::size_t n_atoms = atomic_numbers_.size();
-        for (std::size_t i = 0; i < n_atoms; ++i) {
-            const int Zi = atomic_numbers_[i];
-            if (Zi <= 0) continue;
-            for (std::size_t j = i + 1; j < n_atoms; ++j) {
-                const int Zj = atomic_numbers_[j];
-                if (Zj <= 0) continue;
+        // jx < 0 is a fixed partner: the pair moves atom ix alone.
+        frame_.forEachPair(
+            positions, [&](Eigen::Index ix, Eigen::Index jx, int Zi, int Zj,
+                           const Eigen::Vector3d& delta) {
                 const double r_e = equilibriumBondLength(Zi, Zj);
-                if (!(r_e > 0.0)) continue;
+                if (!(r_e > 0.0)) return;
 
-                const Eigen::Index ix = static_cast<Eigen::Index>(3 * i);
-                const Eigen::Index jx = static_cast<Eigen::Index>(3 * j);
-                const double dx = positions(ix) - positions(jx);
-                const double dy = positions(ix + 1) - positions(jx + 1);
-                const double dz = positions(ix + 2) - positions(jx + 2);
+                const double dx = delta.x();
+                const double dy = delta.y();
+                const double dz = delta.z();
                 const double r2 = dx * dx + dy * dy + dz * dz;
                 if (!(r2 > 0.0)) {
                     energy_consumer(std::numeric_limits<double>::infinity());
@@ -233,11 +226,11 @@ private:
                             ix, jx,
                             Eigen::Matrix3d::Constant(
                                 std::numeric_limits<double>::quiet_NaN()));
-                    continue;
+                    return;
                 }
                 const double r = std::sqrt(r2);
                 const double r_off = kSwitchOffFactor * r_e;
-                if (r >= r_off) continue;
+                if (r >= r_off) return;
                 const double r_on = kSwitchOnFactor * r_e;
                 double sw = 1.0;
                 double dsw_dr = 0.0;
@@ -266,9 +259,11 @@ private:
                 gradient_consumer(ix, gx);
                 gradient_consumer(ix + 1, gy);
                 gradient_consumer(ix + 2, gz);
-                gradient_consumer(jx, -gx);
-                gradient_consumer(jx + 1, -gy);
-                gradient_consumer(jx + 2, -gz);
+                if (jx >= 0) {
+                    gradient_consumer(jx, -gx);
+                    gradient_consumer(jx + 1, -gy);
+                    gradient_consumer(jx + 2, -gz);
+                }
                 if constexpr (need_hessian) {
                     // d2V/dr2 = 2 De a^2 (1-d)(1-2d) = 2 De a^2 expo (2 expo -
                     // 1).
@@ -285,11 +280,10 @@ private:
                             direction.transpose();
                     hessian_consumer(ix, jx, block);
                 }
-            }
-        }
+            });
     }
 
-    std::vector<int> atomic_numbers_;
+    PriorPairFrame frame_;
     double well_depth_ev_ = kDefaultWellDepthEv;
     double range_per_angstrom_ = kDefaultRangePerAngstrom;
     bool active_ = false;
