@@ -85,7 +85,7 @@ private:
 };
 
 /// One MLflow run. It is written directly in the tracking file-store
-/// layout under a store directory (mlruns/<experiment>/<run>/{meta.yaml,
+/// layout under a store directory (mlruns/EXPERIMENT_ID/RUN_ID/{meta.yaml,
 /// params,metrics,tags,artifacts}, readable by `mlflow ui
 /// --backend-store-uri file://<store>`), and streamed to a running
 /// tracking server when a tracking URI is given: the run is created there
@@ -122,7 +122,7 @@ public:
     /// Copy a file into artifacts/ (optionally under a relative name).
     void logArtifact(const std::filesystem::path& file,
                      const std::string& name = "");
-    /// Append one JSON line to artifacts/<stream>.jsonl.
+    /// Append one JSON line to artifacts/STREAM_NAME.jsonl.
     void appendRecord(std::string_view stream, const JsonRecord& record);
     /// Send buffered metrics, params and tags to the tracking server.
     void flush();

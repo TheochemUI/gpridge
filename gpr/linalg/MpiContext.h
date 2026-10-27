@@ -6,16 +6,18 @@
  * @file MpiContext.h
  * @brief Tiny value type describing the MPI dispatch context for a probe loop.
  *
- * A value of @ref MpiContext carries the rank, the process count, and the
- * communicator that @ref ProbeExecutor uses to partition probes round-robin
+ * A value of @ref gpr::linalg::MpiContext carries the rank, the process count,
+ * and the communicator that @ref gpr::linalg::ProbeExecutor uses to partition
+ * probes round-robin
  * (RankLocal operator path) or to broadcast collective participation
  * (Distributed operator path).
  *
  * Two helpers construct the standard contexts:
  *
- *   - @ref MpiContext::local() returns @c {rank=0, nprocs=1,
+ *   - @ref gpr::linalg::MpiContext::local() returns @c {rank=0, nprocs=1,
  * comm=MPI_COMM_NULL} for the single-process path. Always available.
- *   - @ref MpiContext::world() returns the live @c MPI_COMM_WORLD context with
+ *   - @ref gpr::linalg::MpiContext::world() returns the live @c MPI_COMM_WORLD
+ *     context with
  *     @c rank and @c nprocs queried via @c MPI_Comm_rank / @c MPI_Comm_size.
  *     Only declared when @c GPR_LINALG_SCALAPACK is defined (no MPI symbol
  *     is in scope otherwise).
