@@ -201,6 +201,15 @@ with an exact surrogate and also verifies rejection of a hostile proposal.
 That test measures the proposal interface; it is separate from the
 molecular-GP benchmark.
 
+=ZeroEnergyGeodesicOptions::maximumStep= caps the largest image displacement
+in a trial; its default is 0.1 in mass coordinates. The line search halves
+the trial scale after a domain refusal, a turning-orientation failure or a
+trial that does not lower the native residual. =maximumBacktracks= sets the
+number of such trials for each GP proposal and for the native Newton step;
+its default is 12. If every trial of a model proposal fails, the optimizer
+falls back to the native Newton direction. These controls bound native
+callback evaluations without letting a surrogate determine convergence.
+
 * Consistent posterior curvature in mass coordinates
 
 For physical coordinates x=x_ref+M^(-1/2)q, the chain rule gives
