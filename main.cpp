@@ -1190,6 +1190,7 @@ CliArgs parseCli(int argc, char** argv)
                                "--scalapack-nprow requires a non-negative "
                                "integer");
                    }));
+#ifdef USE_RGMIN
     parser.add(Option("--gp-map-warm-start")
                    .argName("[BOOL]")
                    .help("transplant the previous MAP fit's curvature record "
@@ -1204,6 +1205,7 @@ CliArgs parseCli(int argc, char** argv)
                                args.gp_map_warm_start = false;
                        }
                    }));
+#endif
     parser.add(Option("--gp-anneal-stage")
                    .argName("[BOOL]")
                    .help("anneal box-ensemble stage before the local "

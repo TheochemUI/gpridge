@@ -1224,10 +1224,12 @@ constexpr FlagDoc kFlagDocs[] = {
      "Default 3."},
     {"GP model", "--neb-per-image-knn N",
      "Neighbor count for per-image local GP conditioning. Default 10."},
+#ifdef USE_RGMIN
     {"GP model", "--gp-map-warm-start <bool>",
      "Transplant the previous MAP fit's curvature record into the next fit "
      "(taken when it describes the new objective); false opens each fit "
      "afresh at the previous optimum. Default false."},
+#endif
     {"GP model", "--gp-anneal-stage <bool>",
      "Anneal box-ensemble stage before the local hyperparameter fit"},
     {"GP model", "--gp-anneal-budget N",
@@ -2172,7 +2174,9 @@ CliArgs parseCli(int argc, char** argv)
     intOpt("--neb-per-image-min-train", a.per_image_min_train);
     intOpt("--neb-per-image-knn", a.per_image_knn);
     intOpt("--gp-fps-history", a.gp_fps_history);
+#ifdef USE_RGMIN
     boolOpt("--gp-map-warm-start", a.gp_map_warm_start);
+#endif
     boolOpt("--gp-anneal-stage", a.gp_anneal_stage);
     intOpt("--gp-anneal-budget", a.gp_anneal_budget);
     intOpt("--gp-anneal-replicas", a.gp_anneal_replicas);
