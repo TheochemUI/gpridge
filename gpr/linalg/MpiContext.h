@@ -16,7 +16,7 @@
  *
  *   - @ref gpr::linalg::MpiContext::local() returns @c {rank=0, nprocs=1,
  * comm=MPI_COMM_NULL} for the single-process path. Always available.
- *   - @ref gpr::linalg::MpiContext::world() returns the live @c MPI_COMM_WORLD
+ *   - @c gpr::linalg::MpiContext::world() returns the live @c MPI_COMM_WORLD
  *     context with
  *     @c rank and @c nprocs queried via @c MPI_Comm_rank / @c MPI_Comm_size.
  *     Only declared when @c GPR_LINALG_SCALAPACK is defined (no MPI symbol
