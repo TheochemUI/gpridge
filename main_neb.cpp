@@ -1185,8 +1185,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "gp_local: measure every image after each polish instead of the worst "
      "image only. Default false."},
     {"GP model", "--nn-frozen <N>",
-     "Keep N frozen atoms nearest to any moving atom in the band. "
-     "Zero seeds the count from the initial activation radius."},
+     "Keep N frozen atoms nearest to any moving atom in the band, at least "
+     "three that do not lie on one line. Zero seeds the count from the "
+     "initial activation radius."},
     {"GP model", "--radius-only",
      "Use monotonic radius activation instead of a radius-seeded nearest "
      "neighbour count."},

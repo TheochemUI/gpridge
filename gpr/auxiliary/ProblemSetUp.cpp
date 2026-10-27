@@ -101,6 +101,37 @@ gpr::Coord movingColumns(const gpr::Coord& R,
     return packed;
 }
 
+// Pair distances between moving atoms are unchanged by any rigid motion of
+// the moving set, so only the frozen anchors can fix it. One anchor leaves
+// three rotations about itself and two leave the rotation about the line
+// through them: the GP then predicts no force along that rotation and a
+// search on it cannot remove the true force there. Anchors that span a plane
+// leave no rigid motion. Returns the smallest count from requested, taken
+// in the sorted order, whose anchors span a plane. A pool on one line keeps
+// the rotation about it at every count, so the request then stands.
+template <class Position>
+gpr::Index_t anchorsFixingRigidMotion(gpr::Index_t requested,
+                                      const std::vector<gpr::Index_t>& order,
+                                      const Position& position,
+                                      const gpr::geometry::PairBox& box)
+{
+    const auto pool = static_cast<gpr::Index_t>(order.size());
+    gpr::Index_t count = std::min(requested, pool);
+    const auto spansPlane = [&](gpr::Index_t n) {
+        if (n < 3) return false;
+        const Eigen::Vector3d base = position(order[0]);
+        const Eigen::Vector3d u = box.displacement(base, position(order[1]));
+        for (gpr::Index_t j = 2; j < n; ++j) {
+            const Eigen::Vector3d v = box.displacement(base, position(order[j]));
+            if (u.cross(v).norm() > 1e-6 * u.norm() * v.norm()) return true;
+        }
+        return false;
+    };
+    for (gpr::Index_t n = count; n <= pool; ++n)
+        if (spansPlane(n)) return n;
+    return count;
+}
+
 }  // namespace
 
 bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R_given,
@@ -181,7 +212,8 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R_given,
                          [&](gpr::Index_t a, gpr::Index_t b) {
                              return mindist[a] < mindist[b];
                          });
-        const gpr::Index_t n_new_act = std::min(nn_frozen, pool);
+        const gpr::Index_t n_new_act =
+            anchorsFixingRigidMotion(nn_frozen, order, pool_pos, box);
 
         // The active set is unchanged iff exactly the previously-active atoms
         // (pool indices [0, n_act_old)) are reselected; any chosen index >=
@@ -194,6 +226,11 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R_given,
         // Descriptor rows use frozen-atom order, so reordering without a model
         // refresh would make cached observations inconsistent with predictions.
         if (!changed) return false;
+        if (n_new_act > nn_frozen)
+            std::cout << "\n Using " << n_new_act << " nearest frozen atoms "
+                      << "instead of " << nn_frozen << ": fewer anchors leave "
+                      << "a rigid rotation of the moving atoms that pair "
+                      << "distances do not see.\n";
 
         active_atoms->resize(n_new_act);
         inactive_atoms->resize(pool - n_new_act);
