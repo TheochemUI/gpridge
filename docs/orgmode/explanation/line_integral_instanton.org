@@ -196,10 +196,13 @@ model proposals use the native Newton direction. =modelProposals= and
 The native convergence test retains all five conditions: interior force,
 inner momentum, inner radius, mesh spacing and outer turning energy.
 Neither surrogate stationarity nor its iteration count can certify the
-native path. The proposal test reduces native evaluations from 85 to 34
-with an exact surrogate and also verifies rejection of a hostile proposal.
-That test measures the proposal interface; it is separate from the
-molecular-GP benchmark.
+native path. After a measured proposal fails, the optimizer calls the
+proposer again with the observation available to its model; it falls back
+to the native Newton direction only when both proposal attempts fail. The
+proposal test reduces native evaluations from 85 to 34 with an exact
+surrogate and also verifies rejection of a hostile proposal. That test
+measures the proposal interface; it is separate from the molecular-GP
+benchmark.
 
 =ZeroEnergyGeodesicOptions::maximumStep= caps the largest image displacement
 in a trial; its default is 0.1 in mass coordinates. A GP proposal is
