@@ -184,7 +184,7 @@ Set them through the Cap'n Proto/TOML config or the nanobind API:
 | =profilePredictMean=              | Per-process accumulator timers for the predict-mean hot path. Dumps =[predict-profile] calls=... total=... const=... sexpat=...= at exit. |
 | =profileEnergySplit=              | Per-process accumulator timers for =evaluateEnergy=.                                                          |
 | =profileGradientSplit=            | Per-process accumulator timers for =evaluateGradient= (per-cov-function split).                              |
-| =profileDimerTimes=               | Per-process accumulator timers for the dimer outer loop phases.                                              |
+| =profileDimerTimes=               | Per-process timers for oracle work, GP fitting, posterior refresh, prediction, and mode extraction; search control/geometry is the exclusive remainder of total elapsed time. |
 | =logRankBlockCholesky=            | Stderr trace of the distributed rank-block Cholesky append cache: one =[i2fn] append cached_n=... -> n=... count=N= per fast-path fire, one =[i2fn] miss: full pdpotrf at n=...= per fall-through. |
 | =scalapackBlockSize=              | Override BLACS block size. For GP training, 0 selects 64-row computation tiles with SLATE and observation tiles with ScaLAPACK. A positive value selects that block size on either backend. |
 | =scalapackNprow=                  | Override BLACS process-grid row count. A value of 0 uses the largest factor not exceeding =sqrt(P)=.          |
