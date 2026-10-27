@@ -54,6 +54,7 @@ public:
     /**
      * @brief Search for optimal noise using TP factorized likelihood.
      *
+     * @param likelihood Factorized Student-t likelihood to evaluate
      * @param a inverse-gamma shape parameter
      * @param b inverse-gamma scale parameter
      */
