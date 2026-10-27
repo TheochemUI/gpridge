@@ -1,6 +1,6 @@
 [wrap-git]
 url = https://github.com/OmniPotentRPC/rgpot.git
-revision = bac9eaf268773fb690a134b995dcf78964223744
+revision = 25e869fbee670bbee11a8eb6a2c8d2d911904a91
 # The vendored schema copies carry the native potential settings of the
 # shared potentials-schema revision the wrap pins, and the UMA potential
 # reports batched evaluation.
