@@ -6,7 +6,7 @@ an in-process CPU engine, during covariance and HS-SVD training. The GPU library
 implements Ozaki Scheme II through
 [GEMMul8](https://github.com/RIKEN-RCCS/GEMMul8).
 The same option selects the CPU engines described under
-{ref}`CPU engines <cpu-engines>` with `scheme2:fp64` or `scheme2:int8`.
+[CPU engines](#cpu-engines) with `scheme2:fp64` or `scheme2:int8`.
 
 For Cholesky factors of order 512 or greater, the selected path uses panels of
 256 columns. Native arithmetic factors each diagonal panel and solves its
@@ -124,7 +124,6 @@ host. Its transfer boundary must change to keep a factor on the GPU throughout
 training. Compare transports over the factorization and solve together. Keep the
 matrix, rank placement, and residual checks fixed, and record peak memory.
 
-(cpu-engines)=
 ## CPU engines
 
 `--training-product-library scheme2:fp64` and `scheme2:int8` select an
@@ -166,7 +165,7 @@ Options follow the engine name, separated by colons:
 | `provider=mkl\|onednn\|builtin` | INT8 GEMM: MKL `cblas_gemm_s8u8s32`, oneDNN `dnnl_gemm_s8s8s32`, or the portable kernel |
 | `library=PATH` | shared library of the INT8 provider |
 | `threads=T` | worker threads; the default follows `--linalg-threads` |
-| `provider=cuda` | INT8 tensor cores through `libgpr_scheme2_cuda.so` (see {ref}`CUDA provider <cuda-provider>`) |
+| `provider=cuda` | INT8 tensor cores through `libgpr_scheme2_cuda.so` (see [CUDA provider](#cuda-provider)) |
 | `device=D` | CUDA device of `provider=cuda`; the default is the local rank modulo the visible devices |
 | `device_min=W` | `provider=cuda` runs whose products total fewer than W multiply-adds (sum of m n k) stay on the host; default 2^24 |
 
@@ -204,7 +203,6 @@ The v1 C ABI over the same engines is `libgpr_scheme2_product.so`, for
 programs that load a product library by path; `GPR_SCHEME2` gives the
 engine specification and `GPR_SCHEME2_THREADS` its threads.
 
-(cuda-provider)=
 ## CUDA provider
 
 `scheme2:int8:provider=cuda[:library=PATH]` runs the INT8 engine on an
