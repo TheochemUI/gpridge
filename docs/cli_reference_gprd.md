@@ -79,7 +79,7 @@ The table lists every option the executable accepts, in the order `--help` print
 | `--curvature-mode` | `MODE` | string | curvature-mode exact\|finite_difference |
 | `--actdist-fro` | `A` | float | frozen-atom activation radius |
 | `--evict-frozen` |  | flag | evict-frozen |
-| `--nn-frozen` | `N` | int | nn-frozen count |
+| `--nn-frozen` | `N` | int | Frozen atoms nearest to any moving atom; at least three that do not lie on one line |
 | `--radius-only` |  | flag | radius-only (disables nn_auto) |
 | `--uncertainty-mode` | `MODE` | string | uncertainty-mode map\|bma\|laplace\|eb\|svgd |
 | `--hyperparameter-mode` | `MODE` | string | hyperparameter-mode scg\|inla\|map_lbfgs\|rgmin_scg\|rgmin:<method> (rgmin needs a build that links it; methods: lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg and the NLCG family) |
