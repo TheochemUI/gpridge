@@ -10,6 +10,7 @@ Command-line reference
 
    cli_reference_gprn
    cli_reference_gprd
+   atomic_environments
    training_products
    configuration
 #+end_export
