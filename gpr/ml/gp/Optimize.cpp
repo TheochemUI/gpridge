@@ -2850,15 +2850,6 @@ bool GaussianProcessRegression::monitorAndAdaptHyperparameters(
     return false;
 }
 
-/**
- * @brief Updates the GPR model's internal state using the full dataset.
- *
- * After hyperparameters are optimized, this function re-evaluates the
- * covariance matrix and its Cholesky decomposition using all available data
- * points.
- *
- * @param full_observation The complete set of observations.
- */
 #ifdef USE_RGMIN
 std::size_t GaussianProcessRegression::rgminWarmStartsForTesting()
     const noexcept

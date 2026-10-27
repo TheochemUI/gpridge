@@ -52,6 +52,7 @@ public:
      * Gradient Algorithm for Fast Supervised Learning", MARTIN FODSLETTE
      * MEILLER, 1993, Neural Networks, vol. 6, pp 525-533
      * @param x Training inputs
+     * @param x_ind Per-row observation channel indices, aligned with x
      * @param y Training targets
      * @param w Combination of all parameters of covariance functions and
      * likelihood
@@ -59,14 +60,20 @@ public:
      * function that will be used during the minimization process (e.g.
      * ClassName::FunctionName)
      * @param holder Object of the class that owns the function \e func_to_min
+     * @param current_barrier_strength Barrier strength used to configure the
+     *                                 parameter-domain prior
      * @param lengthscale_rho0 Per-pairtype descriptor spread (rho0_k), the
      * scale-free anchor for the default lengthscale prior in MapObjective.h.
      * Empty (the default) falls back to the raw-unit Student-t prior.
+     * @param objective_config Optional explicit parameter-domain objective
+     *                         configuration; nullptr derives it from the
+     *                         training data and settings
      */
     template <typename ClassName, typename FuncName>
     void optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                   const Eigen::VectorXd& y, Eigen::VectorXd& w,
-                  FuncName func_to_min, ClassName& holder, double,
+                  FuncName func_to_min, ClassName& holder,
+                  double current_barrier_strength,
                   const Eigen::VectorXd& lengthscale_rho0 = Eigen::VectorXd(),
                   const MapObjectiveConfig* objective_config = nullptr);
 

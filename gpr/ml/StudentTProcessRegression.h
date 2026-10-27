@@ -65,9 +65,23 @@ public:
     void calculateVariance(Observation& image1) override;
 
 protected:
+    /**
+     * @brief Evaluate the Student-t negative log marginal posterior.
+     * @param x Training input vectors
+     * @param x_ind Per-row observation type or derivative-channel indices
+     * @param y Observed target values aligned with the rows of x
+     * @return Student-t negative log marginal posterior
+     */
     double evaluateEnergy(const EigenMatrix& x, const Eigen::VectorXd& x_ind,
                           const Eigen::VectorXd& y) override;
 
+    /**
+     * @brief Evaluate the gradient of the Student-t negative log posterior.
+     * @param x Training input vectors
+     * @param x_ind Per-row observation type or derivative-channel indices
+     * @param y Observed target values aligned with the rows of x
+     * @param gradient Output gradient with respect to the GP parameters
+     */
     void evaluateGradient(const EigenMatrix& x, const Eigen::VectorXd& x_ind,
                           const Eigen::VectorXd& y,
                           Eigen::VectorXd& gradient) override;

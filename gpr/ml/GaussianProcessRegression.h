@@ -595,7 +595,11 @@ public:
      * training points
      *
      * @param x Training input vectors to GP
+     * @param x_ind Per-row observation type or derivative-channel indices
      * @param cov_matrix Noisy covariance matrix for observations y
+     * @param serial_per_rank Assemble a complete local matrix without a
+     *                        collective reduction
+     * @param include_constant Include the constant covariance component
      */
     void evaluateTrainingCovarianceMatrix(const EigenMatrix& x,
                                           const Eigen::VectorXd& x_ind,
@@ -818,8 +822,12 @@ public:
      * formed with all functions.
      *
      * @param x1 First input vector
+     * @param x1_ind Observation type or derivative-channel indices for rows of x1
      * @param x2 Second input vector
+     * @param x2_ind Observation type or derivative-channel indices for rows of x2
      * @param C Covariance matrix
+     * @param serial_per_rank Assemble a complete local matrix without a
+     *                        collective reduction
      */
     void evaluateCovarianceMatrix(const EigenMatrix& x1, const EigenMatrix& x2,
                                   const Eigen::VectorXd& x1_ind,
@@ -847,7 +855,11 @@ public:
      * inputs and Y is observations (regression) or latent values (non-Gaussian
      * likelihood).
      * @param w Vector of combined parameters from covariance functions and
-     * likelyhood
+     * likelihood
+     * @param x Training input vectors
+     * @param x_ind Per-row observation type or derivative-channel indices
+     * @param y Observed target values aligned with the rows of x
+     * @param energy_and_gradient Output energy and parameter gradient
      */
     // i.e. gp_eg
     void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
@@ -1017,7 +1029,6 @@ public:
      * given images \e R according to a GPR model.
      *
      * @param image1 Observation at image 1
-     * @param num_of_calls Number of calls for GPR potential
      */
     void calculatePotential(Observation& image1);
 
@@ -2776,6 +2787,7 @@ protected:
      * to one input vector and each row of Y corresponds to one target vector.
      *
      * @param x Matrix of coordinates
+     * @param x_ind Per-row observation type or derivative-channel indices
      * @param y Vector of energy and gradients
      * @param gradient Calculated new gradient
      */
@@ -2830,6 +2842,7 @@ protected:
      * likelihood we have z_i=E_i, that is, expected value for ith case.
      *
      * @param x Matrix of coordinates
+     * @param x_ind Per-row observation channel indices, aligned with x
      * @param y Vector of energy and gradients
      * @return Energy Calculated new energy
      */
