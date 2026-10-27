@@ -451,7 +451,7 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
                     }
                     if (maximum > 0) {
                         ++proposals;
-                        accepted = attempt(step, options.maximumBacktracks);
+                        accepted = attempt(step, 1);
                         if (!accepted) ++rejectedProposals;
                     } else
                         break;
