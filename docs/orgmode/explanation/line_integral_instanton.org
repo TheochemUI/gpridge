@@ -202,17 +202,18 @@ That test measures the proposal interface; it is separate from the
 molecular-GP benchmark.
 
 =ZeroEnergyGeodesicOptions::maximumStep= caps the largest image displacement
-in a trial; its default is 0.1 in mass coordinates. A GP proposal receives
-one native trial. If that trial is rejected, the proposal callback runs
-again before another native candidate is measured, so its model can use
-the closed observation. An unchanged displacement is halved on this retry;
-a changed proposal is tried from the current path. The native Newton step
-uses the line search, halving after a domain refusal, a turning-orientation
-failure or a trial that does not lower the native residual.
-=ZeroEnergyGeodesicOptions::maximumBacktracks= sets the number of Newton
-trials; its default is 12. The optimizer falls back to this measured Newton
-step when its two GP proposal attempts fail. Surrogate stationarity never
-certifies the native path.
+in a trial; its default is 0.1 in mass coordinates. A GP proposal is
+backtracked within the configured trial budget when the native domain refuses
+it before producing a complete observation. Once a native batch has been
+returned, a rejected path is sent back through the proposal callback before
+another native batch is requested, so the model can incorporate that
+observation. An unchanged displacement is halved on this retry; a changed
+proposal is tried from the current path. The Newton step halves after a
+domain refusal, a turning-orientation failure or a trial that does not lower
+the native residual. =ZeroEnergyGeodesicOptions::maximumBacktracks= sets the
+number of trials per proposal or Newton step; its default is 12. The optimizer
+falls back to Newton when its two GP proposal attempts fail. Surrogate
+stationarity never certifies the native path.
 
 * Consistent posterior curvature in mass coordinates
 

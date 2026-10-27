@@ -310,12 +310,13 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
             "Geodesic line search needs at least one trial");
     std::size_t evaluations = 0, batches = 0, hessians = 0, proposals = 0,
                 rejectedProposals = 0;
-    auto measure = [&](const std::vector<V>& q) {
+    auto measure = [&](const std::vector<V>& q, bool* observed = nullptr) {
         ZeroEnergyGeodesicResult result;
         result.path = q;
         result.native = potential.evaluate(q);
         evaluations += q.size();
         ++batches;
+        if (observed) *observed = true;
         result.evaluation = evaluateZeroEnergyGeodesic(
             omega, radius, q, result.native, options.meshStiffness, {},
             options.meshWeights);
@@ -387,7 +388,8 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
         };
         const double initialFrameNorm = frameNorm(state);
         auto attempt = [&](const std::vector<V>& step,
-                           std::size_t maximumBacktracks) {
+                           std::size_t maximumBacktracks,
+                           bool returnAfterObservation = false) {
             double maximum = 0;
             for (const auto& value: step)
                 maximum = std::max(maximum, value.norm());
@@ -407,20 +409,25 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
                     displacement =
                         std::max(displacement, (q[j] - state.path[j]).norm());
                 if (displacement > options.maximumStep * (1 + 1e-12)) continue;
+                bool observed = false;
                 try {
-                    auto next = measure(q);
+                    auto next = measure(q, &observed);
                     if ((state.evaluation.tailPointsOutward &&
                          !next.evaluation.tailPointsOutward) ||
                         (state.evaluation.turningPointsInward &&
-                         !next.evaluation.turningPointsInward))
+                         !next.evaluation.turningPointsInward)) {
+                        if (returnAfterObservation) return false;
                         continue;
+                    }
                     if (next.converged || frameNorm(next) < initialFrameNorm) {
                         next.acceptedSteps = state.acceptedSteps + 1;
                         state = std::move(next);
                         if (retain) retain(state);
                         return true;
                     }
+                    if (returnAfterObservation) return false;
                 } catch (const std::domain_error&) {
+                    if (returnAfterObservation && observed) return false;
                     continue;
                 }
             }
@@ -469,7 +476,8 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
                         for (auto& value: step)
                             value *= modelStepScale;
                         ++proposals;
-                        accepted = attempt(step, 1);
+                        accepted =
+                            attempt(step, options.maximumBacktracks, true);
                         if (!accepted) ++rejectedProposals;
                     } else
                         break;
