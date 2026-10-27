@@ -1919,7 +1919,9 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     gp->setRgminInitialLogMove(cli.gp_initial_log_move);
     gp->setRgminInitialLogMoveWholeSession(
         cli.gp_initial_log_move_whole_session);
+#ifdef USE_RGMIN
     gp->setRgminWarmStart(cli.gp_map_warm_start);
+#endif
     if (cli.scalapack_block_size > 0)
         gp->setScalapackBlockSize(cli.scalapack_block_size);
     if (cli.scalapack_nprow > 0) gp->setScalapackNprow(cli.scalapack_nprow);
