@@ -6,8 +6,9 @@
  * @file ScalapackPDPotrfInverse.h
  * @brief Distributed ScaLAPACK pdpotrf-based KernelInverse impl.
  *
- * First @c Kind::Distributed concrete impl of @ref KernelInverse: the four
- * ops (solve / solve_mat / log_det / trace_inv_times) are MPI collectives
+ * First @c Kind::Distributed concrete implementation of
+ * @ref gpr::linalg::KernelInverse. Its four ops (solve / solve_mat / log_det /
+ * trace_inv_times) are MPI collectives
  * over the BLACS process grid managed by @c gpr::linalg::DistributedState.
  * Every rank must enter each op together, so @c ProbeExecutor (Task 5)
  * runs the probe loop on every rank rather than partitioning probes
