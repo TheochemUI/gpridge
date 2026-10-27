@@ -8,7 +8,7 @@
  *        the Laplace Hessian assembler and the Williams-Rasmussen
  *        polarisation-curvature estimator.
  *
- * Two-axis dispatch driven by @ref gpr::linalg::KernelInverse::Kind:
+ * Two-axis dispatch driven by @c gpr::linalg::KernelInverse::Kind:
  *
  *   - @c Kind::RankLocal: each probe runs on exactly one rank, partitioned
  *     round-robin (@c idx % nprocs == rank). Ranks fill 0.0 in their own
