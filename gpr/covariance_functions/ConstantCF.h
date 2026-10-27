@@ -44,9 +44,10 @@ public:
      *
      * This is a mandatory subfunction used in gradient computations.
      *
-     * @param x
-     * @param x2
-     * @param DKff
+     * @param x Configurations for the first covariance argument.
+     * @param x2 Configurations for the second covariance argument.
+     * @param DKff Output covariance-matrix derivatives with respect to the
+     *             covariance hyperparameters.
      */
     void calculateGradOfCovMatrix(const Coord &x, Coord &x2,
                                   std::vector<FieldMatrixd> &DKff);
@@ -55,10 +56,11 @@ public:
      * @brief Evaluate gradient of covariance function, of which has been taken
      * partial derivative with respect to x, with respect to parameters.
      *
-     * @param x
-     * @param x2
-     * @param dims
-     * @param DKff
+     * @param x Configurations for the first covariance argument.
+     * @param x2 Configurations for the second covariance argument.
+     * @param dims Coordinate-dimension indices for the derivative observations.
+     * @param DKff Output derivative-covariance blocks differentiated with
+     *             respect to the covariance hyperparameters.
      */
     void calculateGradOfCovMatrixWithDerivatives(
         const Coord &x, Coord &x2, FieldMatrixIdx &dims,
@@ -73,11 +75,14 @@ public:
      * dK(df,df)/dhyp = d(d^2 k(X1,X2)/dX1dX2)/dhyp with respect to the
      * parameters.
      *
-     * @param x
-     * @param x2
-     * @param dims1
-     * @param dims2
-     * @param DKff
+     * @param x Configurations for the first covariance argument.
+     * @param x2 Configurations for the second covariance argument.
+     * @param dims1 Coordinate-dimension indices for derivatives with respect
+     *              to the first input.
+     * @param dims2 Coordinate-dimension indices for derivatives with respect
+     *              to the second input.
+     * @param DKff Output second-derivative covariance blocks differentiated
+     *             with respect to the covariance hyperparameters.
      */
     void calculateGradOfCovMatrixWithDerivatives2(
         const Coord &x, Coord &x2, FieldMatrixIdx &dims1, FieldMatrixIdx &dims2,
@@ -91,10 +96,10 @@ public:
      * K(df,df) = dk(X1,X2)/dX1dX2 (cell array with matrix elements). Input
      * variable's dimensions are expected to be same.
      *
-     * @param x
-     * @param x2
-     * @param dims
-     * @param DKff
+     * @param x Configurations for the first covariance argument.
+     * @param x2 Configurations for the second covariance argument.
+     * @param dims Coordinate-dimension indices for derivative observations.
+     * @param DKff Output second-derivative covariance blocks.
      */
     void ginput2(const Coord &x, Coord &x2, FieldMatrixIdx &dims,
                  std::vector<FieldMatrixd> &DKff);
@@ -114,11 +119,13 @@ public:
      * observations.
      *
      *
-     * @param x
-     * @param x2
-     * @param dims1
-     * @param dims2
-     * @param DKff
+     * @param x Configurations for the first covariance argument.
+     * @param x2 Configurations for the second covariance argument.
+     * @param dims1 Coordinate-dimension indices for derivatives with respect
+     *              to the first input.
+     * @param dims2 Coordinate-dimension indices for derivatives with respect
+     *              to the second input.
+     * @param DKff Output second-derivative covariance blocks.
      */
     void ginput3(const Coord &x, Coord &x2, FieldMatrixIdx &dims1,
                  FieldMatrixIdx &dims2, std::vector<FieldMatrixd> &DKff);
@@ -131,10 +138,11 @@ public:
      * respect to X (whole matrix). This function is needed when using
      * derivative observations.
      *
-     * @param x
-     * @param x2
-     * @param dims
-     * @param DKff
+     * @param x Configurations for the first covariance argument.
+     * @param x2 Configurations for the second covariance argument.
+     * @param dims Coordinate-dimension indices for derivatives with respect
+     *             to the first input.
+     * @param DKff Output covariance-derivative blocks.
      */
     void ginput4(const Coord &x, Coord &x2, FieldMatrixIdx &dims,
                  std::vector<FieldMatrixd> &DKff);
@@ -149,9 +157,9 @@ public:
      *    in TX and j in X. This is a mandatory subfunction used for
      *    example in prediction and energy computations.
      *
-     * @param x
-     * @param x2
-     * @param C
+     * @param x Configurations supplying the rows of the covariance matrix.
+     * @param x2 Configurations supplying the columns of the covariance matrix.
+     * @param C Output covariance matrix between @p x and @p x2.
      */
     void calculateCovarianceMatrix(const Coord &x, Coord &x2, FieldMatrixd &C);
 
