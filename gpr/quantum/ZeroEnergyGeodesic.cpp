@@ -427,6 +427,8 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
             return false;
         };
         bool accepted = false;
+        std::vector<V> previousModelStep;
+        double modelStepScale = 1.;
         if (potential.propose)
             for (std::size_t modelTrial = 0; modelTrial < 2 && !accepted;
                  ++modelTrial) {
@@ -450,8 +452,24 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
                         maximum = std::max(maximum, step.back().norm());
                     }
                     if (maximum > 0) {
+                        if (!previousModelStep.empty()) {
+                            bool unchanged = true;
+                            for (std::size_t j = 0; j < step.size(); ++j)
+                                unchanged =
+                                    unchanged &&
+                                    (step[j] - previousModelStep[j]).norm() <=
+                                        1e-12 *
+                                            std::max(
+                                                1.,
+                                                previousModelStep[j].norm());
+                            modelStepScale =
+                                unchanged ? .5 * modelStepScale : 1.;
+                        }
+                        previousModelStep = step;
+                        for (auto& value: step)
+                            value *= modelStepScale;
                         ++proposals;
-                        accepted = attempt(step, options.maximumBacktracks);
+                        accepted = attempt(step, 1);
                         if (!accepted) ++rejectedProposals;
                     } else
                         break;
