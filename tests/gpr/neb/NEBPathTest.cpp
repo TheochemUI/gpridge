@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <Eigen/Geometry>
 #include <cfenv>
 #include <cmath>
 #include <limits>
@@ -13,6 +14,32 @@
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
 
 namespace {
+
+TEST(NEBPathTest, ExplicitForceNormDistinguishesAccumulatedAtomicForces)
+{
+    const Eigen::VectorXd initial = Eigen::VectorXd::Zero(6);
+    Eigen::VectorXd endpoint = initial;
+    endpoint(0) = 2.0;
+    gpr::neb::NEBPath path(initial, endpoint, 1);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).gradient = Eigen::VectorXd::Zero(6);
+        path.image(i).energy = i == 1 ? 1.0 : 0.0;
+    }
+    path.image(1).gradient << 0.03, 0.04, 0.0, -0.03, -0.04, 0.0;
+    path.enableClimbingImage();
+    path.computeNEBForces();
+    EXPECT_NEAR(path.saddleForce(1), 0.05, 1e-15);
+    path.setConvergenceForceNorm(ConvergenceNormType::L2_NORM);
+    EXPECT_NEAR(path.saddleForce(1), std::sqrt(2.0) * 0.05, 1e-15);
+    EXPECT_GT(path.saddleForce(1), 0.06);
+    EXPECT_NEAR(path.nebForceMagnitude(1), path.saddleForce(1), 1e-15);
+    auto copied = path;
+    EXPECT_DOUBLE_EQ(copied.saddleForce(1), path.saddleForce(1));
+    path.setConvergenceForceNorm(ConvergenceNormType::LINF_NORM);
+    EXPECT_DOUBLE_EQ(path.saddleForce(1), 0.04);
+    path.setConvergenceForceNorm(std::nullopt);
+    EXPECT_NEAR(path.saddleForce(1), 0.05, 1e-15);
+}
 
 TEST(NEBPathTest, SaddleConvergenceUsesAtomicVectors)
 {
@@ -909,6 +936,567 @@ TEST(NEBPathTest, ForceVarianceIgnoresOutOfRangeAndMismatchedSizes)
     path.setForceVariance(1, Eigen::VectorXd::Constant(7, 1.0));
     path.computeNEBForces();
     EXPECT_EQ(path.nebForce(1), classical);
+}
+
+gpr::neb::NEBPath pathWithEnergies(const std::vector<double>& energies)
+{
+    const int n = static_cast<int>(energies.size());
+    Eigen::VectorXd initial(1);
+    Eigen::VectorXd final_state(1);
+    initial << 0.0;
+    final_state << static_cast<double>(n - 1);
+    gpr::neb::NEBPath path(initial, final_state, n - 2, 1.0);
+    for (int i = 0; i < n; ++i) {
+        path.image(i).energy = energies[static_cast<std::size_t>(i)];
+    }
+    return path;
+}
+
+void stampSurrogateState(gpr::neb::NEBPath& path, double variance)
+{
+    const Eigen::Index dof = path.image(0).positions.size();
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 1.0 + static_cast<double>(i);
+        path.image(i).gradient = Eigen::VectorXd::Constant(dof, 0.25);
+        path.image(i).evaluated = true;
+        path.image(i).posterior_variance = variance;
+        path.setForceVariance(i, Eigen::VectorXd::Constant(dof, variance));
+    }
+    path.computeNEBForces();
+}
+
+void expectClearedSurrogateState(const gpr::neb::NEBPath& path, int image)
+{
+    EXPECT_FALSE(path.image(image).evaluated) << image;
+    EXPECT_DOUBLE_EQ(path.image(image).energy, 0.0) << image;
+    EXPECT_TRUE(std::isinf(path.image(image).posterior_variance)) << image;
+    EXPECT_GT(path.image(image).posterior_variance, 0.0) << image;
+    EXPECT_FALSE(path.hasForceVariance(image)) << image;
+    EXPECT_DOUBLE_EQ(path.nebForce(image).norm(), 0.0) << image;
+}
+
+double bondInverseDistance(const gpr::neb::NEBPath& path, int image)
+{
+    return 1.0 / (path.image(image).positions.segment<3>(3) -
+                  path.image(image).positions.segment<3>(0))
+                     .norm();
+}
+
+gpr::neb::NEBPath uniformInverseDistanceBand()
+{
+    gpr::EigenMatrix image_positions(5, 6);
+    image_positions << 0.0, 0.0, 0.0, 1.0 / 1.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+        1.0 / 0.8125, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0 / 0.625, 0.0, 0.0, 0.0, 0.0,
+        0.0, 1.0 / 0.4375, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0 / 0.25, 0.0, 0.0;
+    return gpr::neb::NEBPath(image_positions, 0.1);
+}
+
+std::vector<double> cumulativeRestFractions(const std::vector<double>& rest)
+{
+    std::vector<double> fraction(rest.size() + 1, 0.0);
+    double total = 0.0;
+    for (double length: rest)
+        total += length;
+    for (std::size_t i = 0; i < rest.size(); ++i) {
+        fraction[i + 1] = fraction[i] + rest[i] / total;
+    }
+    fraction.back() = 1.0;
+    return fraction;
+}
+
+TEST(NEBPathTest, HighestEnergyImageSkipsNanAndKeepsTheHigherFiniteImage)
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+
+    // A NaN seed is not a candidate, so the later finite plateau is visible
+    // even though no image is a strict local maximum.
+    {
+        const gpr::neb::NEBPath path =
+            pathWithEnergies({0.0, nan, 1.0, 3.0, 3.0, 0.0});
+        std::feclearexcept(FE_INVALID);
+        EXPECT_EQ(path.highestEnergyImageIndex(), 3);
+        EXPECT_EQ(std::fetestexcept(FE_INVALID), 0);
+    }
+
+    // The strict local maximum at image 3 is below the plateau at image 5.
+    {
+        gpr::neb::NEBPath path =
+            pathWithEnergies({0.0, nan, 0.0, 2.0, 0.0, 5.0, 5.0, 0.0});
+        EXPECT_EQ(path.highestEnergyImageIndex(), 5);
+        EXPECT_EQ(path.highestEnergyImageIndexPreferring(3), 5);
+        EXPECT_EQ(path.highestLocalMaximumImageIndex(), 3);
+        EXPECT_EQ(path.highestLocalMaximumImageIndexPreferring(3), 3);
+        path.image(3).is_climbing = true;
+        path.enableClimbingImage();
+        EXPECT_TRUE(path.image(5).is_climbing);
+        EXPECT_FALSE(path.image(3).is_climbing);
+        EXPECT_FALSE(path.image(1).is_climbing);
+    }
+
+    // No finite interior energy. +infinity is not a candidate either, so a
+    // finite image past it still wins.
+    {
+        gpr::neb::NEBPath path = pathWithEnergies({1.0, nan, nan, 0.0});
+        EXPECT_EQ(path.highestEnergyImageIndex(), -1);
+        EXPECT_EQ(path.highestEnergyImageIndexPreferring(1), -1);
+        path.image(1).is_climbing = true;
+        path.enableClimbingImage();
+        EXPECT_FALSE(path.image(1).is_climbing);
+        EXPECT_FALSE(path.image(2).is_climbing);
+    }
+    {
+        const double inf = std::numeric_limits<double>::infinity();
+        gpr::neb::NEBPath path = pathWithEnergies({0.0, inf, 1.5, 0.0});
+        std::feclearexcept(FE_INVALID);
+        EXPECT_EQ(path.highestEnergyImageIndex(), 2);
+        EXPECT_EQ(path.highestEnergyImageIndexPreferring(1), 2);
+        EXPECT_EQ(std::fetestexcept(FE_INVALID), 0);
+    }
+
+    // A strict local maximum that is the unique highest energy still wins,
+    // including when another interior energy is NaN.
+    {
+        const gpr::neb::NEBPath path =
+            pathWithEnergies({0.0, nan, 1.0, 4.0, 1.0, 0.0});
+        EXPECT_EQ(path.highestEnergyImageIndex(), 3);
+    }
+
+    // At a tie the strict local maximum wins over an earlier plateau, and
+    // the lowest index wins between two strict maxima.
+    {
+        const gpr::neb::NEBPath plateau_then_peak =
+            pathWithEnergies({0.0, 5.0, 5.0, 1.0, 5.0, 1.0, 0.0});
+        EXPECT_EQ(plateau_then_peak.highestEnergyImageIndex(), 4);
+        const gpr::neb::NEBPath two_peaks =
+            pathWithEnergies({0.0, 1.0, 3.0, 1.0, 3.0, 1.0, 0.0});
+        EXPECT_EQ(two_peaks.highestEnergyImageIndex(), 2);
+    }
+
+    // Negative energies are candidates. The highest interior value wins
+    // when the top of the band is a plateau rather than a strict maximum.
+    {
+        const gpr::neb::NEBPath path =
+            pathWithEnergies({0.0, -1.0, -0.2, -0.2, 0.0});
+        EXPECT_EQ(path.highestEnergyImageIndex(), 2);
+    }
+}
+
+TEST(NEBPathTest, ReparametrizationDropsVarianceOfMovedImages)
+{
+    const double variance = 0.25;
+    gpr::EigenMatrix image_positions(5, 1);
+    image_positions << 0.0, 0.1, 1.0, 1.2, 4.0;
+
+    {
+        gpr::neb::NEBPath path(image_positions, 0.1);
+        stampSurrogateState(path, variance);
+        ASSERT_GT(path.nebForce(1).norm(), 0.0);
+        ASSERT_GT(path.reparametrizeByArcLength(), 0.0);
+        EXPECT_NEAR(path.image(1).positions(0), 1.0, 1.0e-12);
+        EXPECT_NEAR(path.image(2).positions(0), 2.0, 1.0e-12);
+        EXPECT_NEAR(path.image(3).positions(0), 3.0, 1.0e-12);
+        for (const int image: {1, 2, 3}) {
+            expectClearedSurrogateState(path, image);
+        }
+        EXPECT_DOUBLE_EQ(path.image(0).posterior_variance, variance);
+        EXPECT_DOUBLE_EQ(path.image(4).posterior_variance, variance);
+        EXPECT_TRUE(path.hasForceVariance(0));
+        EXPECT_TRUE(path.hasForceVariance(4));
+    }
+
+    {
+        gpr::neb::NEBPath path(image_positions, 0.1);
+        stampSurrogateState(path, variance);
+        path.image(2).energy = 3.5;
+        path.image(2).gradient(0) = -0.25;
+        ASSERT_GT(path.reparametrizeByArcLengthKeepingImage(2), 0.0);
+        EXPECT_NEAR(path.image(1).positions(0), 0.5, 1.0e-12);
+        EXPECT_NEAR(path.image(2).positions(0), 1.0, 1.0e-15);
+        EXPECT_NEAR(path.image(3).positions(0), 2.5, 1.0e-12);
+        EXPECT_DOUBLE_EQ(path.image(2).energy, 3.5);
+        EXPECT_DOUBLE_EQ(path.image(2).gradient(0), -0.25);
+        EXPECT_TRUE(path.image(2).evaluated);
+        EXPECT_DOUBLE_EQ(path.image(2).posterior_variance, variance);
+        EXPECT_TRUE(path.hasForceVariance(2));
+        expectClearedSurrogateState(path, 1);
+        expectClearedSurrogateState(path, 3);
+    }
+
+    {
+        gpr::neb::NEBPath path = uniformInverseDistanceBand();
+        stampSurrogateState(path, variance);
+        const double force = path.nebForce(1).norm();
+        const Eigen::VectorXd position = path.image(1).positions;
+        EXPECT_NEAR(path.reparametrizeByInverseDistanceGeodesicArcLength(2),
+                    0.0, std::sqrt(std::numeric_limits<double>::epsilon()));
+        EXPECT_TRUE(path.image(1).positions.isApprox(position, 0.0));
+        EXPECT_TRUE(path.image(1).evaluated);
+        EXPECT_DOUBLE_EQ(path.image(1).posterior_variance, variance);
+        EXPECT_TRUE(path.hasForceVariance(1));
+        EXPECT_DOUBLE_EQ(path.nebForce(1).norm(), force);
+    }
+
+    {
+        gpr::EigenMatrix moving(5, 6);
+        moving << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.1, 0.0, 0.0,
+            0.0, 0.0, 0.0, 1.2, 0.0, 0.0, 0.0, 0.0, 0.0, 3.5, 0.0, 0.0, 0.0,
+            0.0, 0.0, 4.0, 0.0, 0.0;
+        gpr::neb::NEBPath path(moving, 0.1);
+        stampSurrogateState(path, variance);
+        ASSERT_GT(path.reparametrizeByInverseDistanceGeodesicArcLength(2), 0.0);
+        for (const int image: {1, 2, 3}) {
+            expectClearedSurrogateState(path, image);
+        }
+        EXPECT_DOUBLE_EQ(path.image(0).posterior_variance, variance);
+        EXPECT_TRUE(path.hasForceVariance(0));
+        EXPECT_DOUBLE_EQ(path.image(4).posterior_variance, variance);
+        EXPECT_TRUE(path.hasForceVariance(4));
+    }
+}
+
+TEST(NEBPathTest,
+     InverseDistanceGeodesicReparametrizationHonorsSpringRestLengths)
+{
+    const std::vector<double> rest = {1.0, 3.0, 1.0, 1.0};
+    const std::vector<double> fraction = cumulativeRestFractions(rest);
+    const double q_tol = 1.0e-12;
+
+    {
+        gpr::neb::NEBPath path = uniformInverseDistanceBand();
+        const double q0 = bondInverseDistance(path, 0);
+        const double q_end = bondInverseDistance(path, path.numImages() - 1);
+        path.setSpringRestLengths(rest);
+        ASSERT_GT(path.reparametrizeByInverseDistanceGeodesicArcLength(2), 0.0);
+        for (int i = 1; i <= 3; ++i) {
+            const double q_expected =
+                q0 + fraction[static_cast<std::size_t>(i)] * (q_end - q0);
+            EXPECT_NEAR(bondInverseDistance(path, i), q_expected, q_tol) << i;
+        }
+        const double q_equal = q0 + 0.5 * (q_end - q0);
+        EXPECT_GT(std::abs(bondInverseDistance(path, 2) - q_equal), 1.0e-3);
+    }
+
+    {
+        gpr::neb::NEBPath path = uniformInverseDistanceBand();
+        const double q0 = bondInverseDistance(path, 0);
+        const double q_anchor = bondInverseDistance(path, 2);
+        const double q_end = bondInverseDistance(path, path.numImages() - 1);
+        path.setSpringRestLengths(rest);
+        const double variance = 0.25;
+        stampSurrogateState(path, variance);
+        const Eigen::VectorXd anchor = path.image(2).positions;
+        ASSERT_GT(
+            path.reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(
+                2, {}, 2),
+            0.0);
+        EXPECT_TRUE(path.image(2).positions.isApprox(anchor, 0.0));
+        EXPECT_DOUBLE_EQ(path.image(2).posterior_variance, variance);
+        EXPECT_TRUE(path.hasForceVariance(2));
+        EXPECT_TRUE(path.image(2).evaluated);
+
+        const double left = q0 - q_anchor;
+        const double c_anchor = fraction[2];
+        const double q_left = q0 - (fraction[1] / c_anchor) * left;
+        EXPECT_NEAR(bondInverseDistance(path, 1), q_left, q_tol);
+        EXPECT_GT(std::abs(q_left - 0.8125), 1.0e-3);
+
+        const double right = q_anchor - q_end;
+        const double q_right =
+            q_anchor - ((fraction[3] - fraction[2]) / (1.0 - c_anchor)) * right;
+        EXPECT_NEAR(bondInverseDistance(path, 3), q_right, q_tol);
+        expectClearedSurrogateState(path, 1);
+        expectClearedSurrogateState(path, 3);
+    }
+
+    // Equal rest lengths are equal q-spacing, so a band that already has
+    // that spacing is left where it is, variance included.
+    {
+        gpr::neb::NEBPath path = uniformInverseDistanceBand();
+        path.setSpringRestLengths({1.0, 1.0, 1.0, 1.0});
+        const double variance = 0.125;
+        stampSurrogateState(path, variance);
+        const Eigen::VectorXd position = path.image(2).positions;
+        EXPECT_NEAR(path.reparametrizeByInverseDistanceGeodesicArcLength(2),
+                    0.0, std::sqrt(std::numeric_limits<double>::epsilon()));
+        EXPECT_TRUE(path.image(2).positions.isApprox(position, 0.0));
+        EXPECT_DOUBLE_EQ(path.image(2).posterior_variance, variance);
+        EXPECT_TRUE(path.hasForceVariance(2));
+        EXPECT_TRUE(path.image(2).evaluated);
+    }
+}
+
+TEST(NEBPathTest, PeriodicChordTakesTheShortImageAndHoldsFixedAtoms)
+{
+    Eigen::VectorXd reactant(6), product(6);
+    reactant << 0.0, 0.0, 0.0, 1.2, 0.0, 0.0;
+    product << 4.0, 0.0, 0.0, -1.2, 0.0, 0.0;
+    std::array<double, 9> cell{};
+    cell[0] = 4.0;
+
+    gpr::neb::NEBPath path(reactant, product, 1, 1.0);
+    path.setPeriodicCell(cell);
+    path.setMovingAtoms({0, 1});
+    path.interpolateFromEndpoints();
+
+    EXPECT_NEAR(path.image(1).positions(0), 0.0, 1.0e-12);
+    EXPECT_NEAR(path.image(1).positions(3), 2.0, 1.0e-12);
+    EXPECT_GT(std::abs(0.5 * (reactant(3) + product(3)) - 2.0), 1.0);
+}
+
+TEST(NEBPathTest, PeriodicTangentAndSpringUseTheMinimumImage)
+{
+    gpr::EigenMatrix images(3, 6);
+    images.row(0) << 0.0, 0.0, 0.0, 3.6, 0.0, 0.0;
+    images.row(1) << 0.0, 0.0, 0.0, 0.2, 0.0, 0.0;
+    images.row(2) << 0.0, 0.0, 0.0, 0.8, 0.0, 0.0;
+    gpr::neb::NEBPath path(images, 1.0);
+    std::array<double, 9> cell{};
+    cell[0] = 4.0;
+    path.setPeriodicCell(cell);
+    path.setMovingAtoms({0, 1});
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = static_cast<double>(2 - i);
+        path.image(i).gradient = Eigen::VectorXd::Zero(6);
+        path.image(i).gradient(0) = 5.0;
+        path.image(i).evaluated = true;
+    }
+    path.computeNEBForces();
+
+    const Eigen::VectorXd tau = path.tangentAt(1);
+    EXPECT_NEAR(tau(3), 1.0, 1.0e-12);
+    EXPECT_NEAR(tau(0), 0.0, 1.0e-12);
+    // Both legs are 0.6 A on the minimum image. The Cartesian leg from 3.6
+    // to 0.2 is 3.4 A, and that spring would exceed 2 eV/A.
+    EXPECT_LT(path.nebForce(1).norm(), 0.5);
+    EXPECT_NEAR(path.nebForce(1)(0), 0.0, 1.0e-12);
+    EXPECT_NEAR(path.image(1).positions(0), 0.0, 1.0e-15);
+}
+
+TEST(NEBPathTest, FreeCrystalTangentDropsANetTranslation)
+{
+    gpr::EigenMatrix images(3, 6);
+    images.row(0) << 0.0, 0.0, 0.0, 1.2, 0.0, 0.0;
+    images.row(1) << 0.4, 0.0, 0.0, 1.6, 0.0, 0.0;
+    images.row(2) << 0.8, 0.0, 0.0, 2.0, 0.0, 0.0;
+    gpr::neb::NEBPath path(images, 1.0);
+    std::array<double, 9> cell{};
+    cell[0] = 6.0;
+    cell[4] = 6.0;
+    cell[8] = 6.0;
+    path.setPeriodicCell(cell);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = static_cast<double>(i);
+        path.image(i).gradient = Eigen::VectorXd::Zero(6);
+        path.image(i).evaluated = true;
+    }
+    EXPECT_LT(path.tangentAt(1).norm(), 1.0e-12);
+    path.computeNEBForces();
+    EXPECT_LT(path.nebForce(1).norm(), 1.0e-12);
+}
+
+Eigen::VectorXd asymmetricMolecule()
+{
+    Eigen::VectorXd geometry(12);
+    geometry << 0.0, 0.0, 0.0, 1.2, 0.1, 0.0, -0.2, 1.7, 0.1, 0.3, -0.4, 2.1;
+    Eigen::Vector3d center = Eigen::Vector3d::Zero();
+    for (int atom = 0; atom < 4; ++atom)
+        center += geometry.segment<3>(3 * atom) / 4.0;
+    for (int atom = 0; atom < 4; ++atom)
+        geometry.segment<3>(3 * atom) -= center;
+    return geometry;
+}
+
+Eigen::VectorXd transformMolecularVector(const Eigen::VectorXd& vector,
+                                         const Eigen::Matrix3d& rotation,
+                                         const Eigen::Vector3d& translation)
+{
+    Eigen::VectorXd transformed(vector.size());
+    for (Eigen::Index atom = 0; atom < vector.size() / 3; ++atom)
+        transformed.segment<3>(3 * atom) =
+            rotation * vector.segment<3>(3 * atom) + translation;
+    return transformed;
+}
+
+double orientedTetrahedronVolume(const Eigen::VectorXd& geometry)
+{
+    const Eigen::Vector3d a = geometry.segment<3>(3) - geometry.head<3>();
+    const Eigen::Vector3d b = geometry.segment<3>(6) - geometry.head<3>();
+    const Eigen::Vector3d c = geometry.segment<3>(9) - geometry.head<3>();
+    return a.dot(b.cross(c)) / 6.0;
+}
+
+TEST(NEBPathTest, MolecularRigidPolicyRequiresExplicitEligiblePath)
+{
+    const Eigen::VectorXd seed = asymmetricMolecule();
+    const Eigen::Matrix3d rotation =
+        Eigen::AngleAxisd(0.7, Eigen::Vector3d::UnitY()).toRotationMatrix();
+    const Eigen::VectorXd transformed = transformMolecularVector(
+        seed, rotation, Eigen::Vector3d(2.0, -1.0, 3.0));
+    gpr::neb::NEBPath path(seed, transformed, 1);
+    const Eigen::VectorXd before = path.image(1).positions;
+    EXPECT_FALSE(path.molecularRigidMotion());
+    path.alignMolecularFrames();
+    EXPECT_TRUE((path.image(1).positions.array() == before.array()).all());
+    EXPECT_TRUE((path.alignMolecularGeometry(seed, transformed).array() ==
+                 transformed.array())
+                    .all());
+    Eigen::VectorXd step = Eigen::VectorXd::Ones(seed.size());
+    path.projectPhysicalVector(seed, step);
+    EXPECT_TRUE((step.array() == 1.0).all());
+
+    path.setMolecularRigidMotion(true);
+    EXPECT_TRUE(path.molecularRigidMotion());
+    path.setMovingAtoms({1, 0, 1, 1});
+    EXPECT_FALSE(path.molecularRigidMotion());
+    path.projectPhysicalVector(seed, step);
+    EXPECT_TRUE((step.array() == 1.0).all());
+    EXPECT_TRUE((path.alignMolecularGeometry(seed, transformed).array() ==
+                 transformed.array())
+                    .all());
+    path.setMovingAtoms({1, 1, 1, 1});
+    EXPECT_TRUE(path.molecularRigidMotion());
+    std::array<double, 9> cell{};
+    cell[0] = cell[4] = cell[8] = 12.0;
+    path.setPeriodicCell(cell);
+    EXPECT_FALSE(path.molecularRigidMotion());
+    path.projectPhysicalVector(seed, step);
+    EXPECT_TRUE((step.array() == 1.0).all());
+    EXPECT_TRUE((path.alignMolecularGeometry(seed, transformed).array() ==
+                 transformed.array())
+                    .all());
+}
+
+TEST(NEBPathTest, MolecularAlignmentPreservesCorrespondenceAndChirality)
+{
+    const Eigen::VectorXd seed = asymmetricMolecule();
+    gpr::neb::NEBPath path(seed, seed, 1);
+    path.setMolecularRigidMotion(true);
+    const Eigen::Matrix3d rotation =
+        Eigen::AngleAxisd(1.1, Eigen::Vector3d(1.0, 2.0, -3.0).normalized())
+            .toRotationMatrix();
+    const Eigen::VectorXd transformed = transformMolecularVector(
+        seed, rotation, Eigen::Vector3d(-3.0, 2.0, 1.0));
+    EXPECT_NEAR((path.alignMolecularGeometry(seed, transformed) - seed).norm(),
+                0.0, 1e-12);
+
+    Eigen::VectorXd reflected = seed;
+    for (int atom = 0; atom < 4; ++atom)
+        reflected(3 * atom) *= -1.0;
+    const Eigen::VectorXd aligned =
+        path.alignMolecularGeometry(seed, reflected);
+    EXPECT_NEAR(orientedTetrahedronVolume(aligned),
+                -orientedTetrahedronVolume(seed), 1e-12);
+    EXPECT_GT((aligned - seed).norm(), 0.1);
+    for (int i = 0; i < 4; ++i) {
+        for (int j = i + 1; j < 4; ++j) {
+            EXPECT_NEAR(
+                (aligned.segment<3>(3 * i) - aligned.segment<3>(3 * j)).norm(),
+                (seed.segment<3>(3 * i) - seed.segment<3>(3 * j)).norm(),
+                1e-12);
+        }
+    }
+    Eigen::VectorXd swapped = seed;
+    swapped.head<3>() = seed.segment<3>(3);
+    swapped.segment<3>(3) = seed.head<3>();
+    EXPECT_GT((path.alignMolecularGeometry(seed, swapped) - seed).norm(), 0.1);
+}
+
+TEST(NEBPathTest, RigidOnlyMolecularSeedsCollapseAndInvalidateChangedFrames)
+{
+    const Eigen::VectorXd seed = asymmetricMolecule();
+    const Eigen::Matrix3d rotation =
+        Eigen::AngleAxisd(0.9, Eigen::Vector3d::UnitZ()).toRotationMatrix();
+    const Eigen::VectorXd transformed = transformMolecularVector(
+        seed, rotation, Eigen::Vector3d(3.0, -4.0, 2.0));
+    gpr::EigenMatrix images(4, seed.size());
+    images.row(0) = seed.transpose();
+    images.row(1) = seed.transpose();
+    images.row(2) = transformed.transpose();
+    // The final frame is a proper rotation of the same geometry.
+    images.row(3) = transformMolecularVector(seed, rotation.transpose(),
+                                             Eigen::Vector3d(-2.0, 1.0, 0.5))
+                        .transpose();
+    gpr::neb::NEBPath path(images, 1.0);
+    stampSurrogateState(path, 0.125);
+    path.setMolecularRigidMotion(true);
+    path.alignMolecularFrames();
+    EXPECT_TRUE(path.image(0).evaluated);
+    EXPECT_TRUE(path.image(1).evaluated);
+    EXPECT_DOUBLE_EQ(path.image(1).energy, 2.0);
+    EXPECT_DOUBLE_EQ(path.image(1).posterior_variance, 0.125);
+    EXPECT_TRUE(path.hasForceVariance(1));
+    expectClearedSurrogateState(path, 2);
+    expectClearedSurrogateState(path, 3);
+    EXPECT_DOUBLE_EQ(path.image(2).gradient.norm(), 0.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        EXPECT_TRUE((path.image(i).positions.array() == seed.array()).all());
+        path.image(i).gradient.setZero();
+        path.image(i).energy = 0.0;
+    }
+    EXPECT_DOUBLE_EQ(path.maxSpacingDeviation(), 0.0);
+    path.computeNEBForces();
+    EXPECT_DOUBLE_EQ(path.nebForce(1).norm(), 0.0);
+    EXPECT_DOUBLE_EQ(path.nebForce(2).norm(), 0.0);
+}
+
+TEST(NEBPathTest, MolecularTangentsForcesAndSpacingAreFrameCovariant)
+{
+    const Eigen::VectorXd seed = asymmetricMolecule();
+    const std::array<double, 4> scales{1.0, 1.1, 1.4, 1.6};
+    const std::array<double, 4> energies{0.0, 2.0, 1.0, 0.0};
+    std::array<Eigen::Matrix3d, 4> rotations;
+    gpr::EigenMatrix original(4, seed.size()), transformed(4, seed.size());
+    for (int i = 0; i < 4; ++i) {
+        rotations[i] = Eigen::AngleAxisd(
+                           0.4 * i, Eigen::Vector3d(1.0, 2.0, 3.0).normalized())
+                           .toRotationMatrix();
+        original.row(i) = scales[i] * seed.transpose();
+        transformed.row(i) = transformMolecularVector(
+                                 scales[i] * seed, rotations[i],
+                                 Eigen::Vector3d(2.0 * i, -0.3 * i, 1.0 + i))
+                                 .transpose();
+    }
+    gpr::neb::NEBPath reference(original, 0.7), path(transformed, 0.7);
+    reference.setMolecularRigidMotion(true);
+    path.setMolecularRigidMotion(true);
+    for (int i = 0; i < 4; ++i) {
+        Eigen::VectorXd gradient = 0.2 * seed;
+        const Eigen::Vector3d pair = seed.head<3>() - seed.segment<3>(3);
+        gradient.head<3>() += 0.3 * pair;
+        gradient.segment<3>(3) -= 0.3 * pair;
+        reference.image(i).gradient = gradient;
+        path.image(i).gradient = transformMolecularVector(
+            gradient, rotations[i], Eigen::Vector3d::Zero());
+        reference.image(i).energy = path.image(i).energy = energies[i];
+    }
+    reference.computeNEBForces();
+    path.computeNEBForces();
+    EXPECT_GT(reference.nebForce(1).norm(), 0.1);
+    EXPECT_NEAR(path.maxSpacingDeviation(), reference.maxSpacingDeviation(),
+                1e-12);
+    for (int i = 1; i < 3; ++i) {
+        EXPECT_NEAR(
+            (path.tangentAt(i) -
+             transformMolecularVector(reference.tangentAt(i), rotations[i],
+                                      Eigen::Vector3d::Zero()))
+                .norm(),
+            0.0, 1e-12);
+        EXPECT_NEAR((path.nebForce(i) - transformMolecularVector(
+                                            reference.nebForce(i), rotations[i],
+                                            Eigen::Vector3d::Zero()))
+                        .norm(),
+                    0.0, 1e-12);
+    }
+    ASSERT_GT(path.reparametrizeByArcLength(), 0.0);
+    for (int i = 1; i < 3; ++i) {
+        const Eigen::VectorXd expected = (1.0 + 0.2 * i) * seed;
+        EXPECT_NEAR(
+            (path.alignMolecularGeometry(expected, path.image(i).positions) -
+             expected)
+                .norm(),
+            0.0, 1e-12);
+    }
+    EXPECT_NEAR(path.maxSpacingDeviation(), 0.0, 1e-12);
 }
 
 }  // namespace

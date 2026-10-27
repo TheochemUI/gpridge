@@ -1,0 +1,15 @@
+#+TITLE: Command-line reference
+#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+
+#+begin_export rst
+Command-line reference
+======================
+
+.. toctree::
+   :maxdepth: 1
+
+   cli_reference_gprn
+   cli_reference_gprd
+   training_products
+   configuration
+#+end_export

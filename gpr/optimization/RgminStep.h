@@ -15,6 +15,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "../ml/RgminAbi.h"
+
 namespace gpr {
 namespace optim {
 
@@ -125,7 +127,11 @@ private:
         ctrl.gtol = 0.0;
         ctrl.istep = 1.0;
         ctrl.memory = memory_;
+        ::gpr::rgmin_abi::requireCompatibleLibrary();
         solver_ = rgmin_solver_create(RGMIN_LBFGS, &ctrl, n);
+        // The caller bounds the Cartesian step by max_move, so clear the
+        // per-atom cap that rgmin installs on a Cartesian session by default.
+        rgmin_solver_set_atom_maxmove(solver_, 0.0);
         n_ = n;
     }
 

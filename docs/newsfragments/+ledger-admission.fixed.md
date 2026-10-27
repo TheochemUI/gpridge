@@ -1,1 +1,0 @@
-Every oracle measurement enters the training ledger; the off-path admission gate that withheld rejected-proposal rows while the band force residual was open is gone. The gate and the planner contradicted each other on 25_hcnh2: the proposal was re-selected and re-measured every outer for 800 outers without changing the model.

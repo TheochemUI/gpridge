@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <future>
 #include <limits>
 #include <random>
 #include <sstream>
@@ -32,7 +33,9 @@
 #include "../../../gpr/observation_models/LikGaussian.h"
 #include "../../../gpr/prior/CovalentBondPrior.h"
 #include "../../../gpr/prior/ZBLPriorMean.h"
+#include "gpr/StartupReport.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
+#include "gpr/ml/PhaseTimers.h"
 #include "gpr/ml/gp/TiedLengthScaleObjective.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "gpr/linalg/DistributedState.h"
@@ -1005,6 +1008,34 @@ TEST_F(GaussianProcessRegressionTest, ProfileSplitAccumulatesWithoutHotPathLog)
     EXPECT_NE(summary_log.find("gradient_calls=1"), std::string::npos);
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       ProfileSplitIncludesInverseWithoutChangingObjective)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    double plain_energy = 0.0;
+    Eigen::VectorXd plain_gradient;
+    gpr::EnergyAndGradient plain(plain_energy, plain_gradient);
+    this->evaluateEnergyAndGradient(inputs.w, x1, x1_ind, inputs.y, plain);
+
+    this->setProfileEnergySplit(true);
+    this->setProfileGradientSplit(true);
+    this->resetProfileSplitTotals();
+    double profiled_energy = 0.0;
+    Eigen::VectorXd profiled_gradient;
+    gpr::EnergyAndGradient profiled(profiled_energy, profiled_gradient);
+    this->evaluateEnergyAndGradient(inputs.w, x1, x1_ind, inputs.y, profiled);
+
+    EXPECT_DOUBLE_EQ(profiled_energy, plain_energy);
+    ASSERT_EQ(profiled_gradient.size(), plain_gradient.size());
+    EXPECT_TRUE((profiled_gradient.array() == plain_gradient.array()).all());
+    const auto& totals = this->profileSplitTotals();
+    EXPECT_EQ(totals.gradient_calls, 1U);
+    EXPECT_GT(totals.gradient_inverse_seconds, 0.0);
+    EXPECT_GE(totals.gradient_const_seconds, 0.0);
+    EXPECT_GE(totals.gradient_sexpat_seconds, 0.0);
+}
+
 TEST_F(GaussianProcessRegressionTest, initializeRejectsUnknownCurvatureMode)
 {
     gpr::InputParameters params;
@@ -1974,6 +2005,106 @@ TEST_F(GaussianProcessRegressionTest,
     }
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       FinePairDerivativesReuseInverseAcrossBackendTileBoundaries)
+{
+    const auto cfg = makeTiedPairLocalConfiguration();
+    const auto set = makePairLocalTrainingSet(cfg, 5, 71);
+    for (const int block_size: {3, 7, 32}) {
+        for (const bool nugget: {false, true}) {
+            SCOPED_TRACE(::testing::Message() << block_size << " " << nugget);
+            Eigen::VectorXd theta = pairLocalTheta();
+            configurePairLocalModel(*this, cfg, theta);
+            this->setScalapackBlockSize(block_size);
+            this->setPrincipledNugget(nugget);
+            this->setKappaMax(100.0);
+            this->tieLengthScaleParameters(theta);
+            gpr::TrainingKernelGeometry geometry;
+            ASSERT_TRUE(this->prepareTrainingKernelGeometry(set.x, set.x_ind,
+                                                            geometry));
+            ASSERT_TRUE(geometry.pair_local.valid);
+            gpr::TrainingKernelGeometry walked = geometry;
+            walked.pair_local = gpr::pairlocal::Geometry{};
+            std::vector<bool> partial(static_cast<std::size_t>(theta.size()),
+                                      true);
+            partial[2] = false;
+            partial[3] = false;
+            for (const auto& mask:
+                 std::vector<std::vector<bool>>{{}, partial}) {
+                this->setHyperparameterActiveMaskForTesting(mask);
+                double expected_energy = 0.0;
+                Eigen::VectorXd expected_gradient;
+                gpr::EnergyAndGradient expected(expected_energy,
+                                                expected_gradient);
+                this->evaluateEnergyAndGradientFromGeometry(
+                    theta, walked, set.x, set.x_ind, set.y, expected);
+
+                // Release screening asks for each fine derivative, including
+                // contrasts between members of a length-scale group.
+                const double inverse_before =
+                    gpr::PhaseTimers::gradient_inverse_seconds;
+                const auto grouped_before =
+                    this->pair_local_grouped_gradients_for_testing_;
+                double energy = 0.0;
+                Eigen::VectorXd gradient;
+                gpr::EnergyAndGradient actual(energy, gradient);
+                this->evaluateEnergyAndGradientFromGeometry(
+                    theta, geometry, set.x, set.x_ind, set.y, actual);
+#ifdef GPR_LINALG_SCALAPACK
+                EXPECT_GT(gpr::PhaseTimers::gradient_inverse_seconds,
+                          inverse_before);
+#endif
+                EXPECT_EQ(this->pair_local_grouped_gradients_for_testing_,
+                          grouped_before);
+                ASSERT_TRUE(std::isfinite(energy));
+                ASSERT_TRUE(gradient.allFinite());
+                EXPECT_NEAR(energy, expected_energy,
+                            1e-9 * std::max(1.0, std::abs(expected_energy)));
+                ASSERT_EQ(gradient.size(), expected_gradient.size());
+                EXPECT_LE(
+                    (gradient - expected_gradient).cwiseAbs().maxCoeff(),
+                    1e-8 *
+                        std::max(1.0, expected_gradient.cwiseAbs().maxCoeff()));
+                for (Eigen::Index k = 0; k < theta.size(); ++k) {
+                    if (!mask.empty() && !mask[static_cast<std::size_t>(k)]) {
+                        EXPECT_DOUBLE_EQ(gradient(k), 0.0);
+                        continue;
+                    }
+                    // A fourth-order stencil balances truncation against
+                    // cancellation in the ill-conditioned likelihood.
+                    const double step = 1e-2;
+                    const auto energy_at = [&](double offset) {
+                        Eigen::VectorXd point = theta;
+                        point(k) += offset;
+                        return static_cast<long double>(
+                            this->evaluateEnergyFromGeometry(
+                                point, geometry, set.x, set.x_ind, set.y));
+                    };
+                    const long double near = energy_at(step) - energy_at(-step);
+                    const long double far =
+                        energy_at(2.0 * step) - energy_at(-2.0 * step);
+                    const double numeric = (8.0L * near - far) / (12.0L * step);
+                    EXPECT_NEAR(gradient(k), numeric,
+                                2e-4 * std::max(1.0, std::abs(numeric)))
+                        << "parameter " << k;
+                }
+            }
+        }
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest, AnnealStageIsRefusedWhereItIsNotCompiled)
+{
+    GaussianProcessRegression gpr;
+    EXPECT_NO_THROW(gpr.setAnnealStage(false, 0, 4, 0, 0));
+    if (gpr::startup::annealStageCompiled()) {
+        EXPECT_NO_THROW(gpr.setAnnealStage(true, 0, 4, 0, 0));
+    } else {
+        EXPECT_THROW(gpr.setAnnealStage(true, 0, 4, 0, 0),
+                     std::invalid_argument);
+    }
+}
+
 TEST_F(GaussianProcessRegressionTest, LengthScaleTiesFollowTheBasePairTypes)
 {
     const gpr::AtomsConfiguration cfg = makeTiedPairLocalConfiguration();
@@ -2288,6 +2419,8 @@ TEST_F(GaussianProcessRegressionTest, PopulationPriorAnchorsTheLengthScalePrior)
     }
 }
 
+#endif  // USE_ANNEAL
+
 #ifdef USE_RGMIN
 TEST_F(GaussianProcessRegressionTest, RgminSessionWarmStartsTheNextFit)
 {
@@ -2357,8 +2490,71 @@ TEST_F(GaussianProcessRegressionTest, RgminSessionWarmStartsTheNextFit)
     sequential.optimize(second);
     EXPECT_EQ(sequential.rgminWarmStartsForTesting(), before);
 }
+
+TEST_F(GaussianProcessRegressionTest,
+       RgminWarmStartTakesTheRecordOfTheSameObjective)
+{
+    // The objective of the second fit is the first's: its record describes
+    // it, so its curvature pairs are transplanted; the pairs of an
+    // objective the record does not describe are dropped (the warm-start
+    // test above), and a model fitting cold keeps no record.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, 6, 29);
+    gpr::Observation observation;
+    observation.R.resize(set.n_conf, 9);
+    observation.E.resize(1, set.n_conf);
+    observation.G.resize(set.n_conf, 9);
+    for (Eigen::Index i = 0; i < set.n_conf; ++i) {
+        observation.R.row(i) = set.x.row(i).head(observation.R.cols());
+        observation.E(0, i) = set.y(i);
+        for (Eigen::Index dim = 0; dim < 9; ++dim)
+            observation.G(i, dim) = set.y(set.n_conf + dim * set.n_conf + i);
+    }
+    Eigen::VectorXd start = pairLocalTheta();
+    start.tail(start.size() - 1).array() -= 1.0;
+    const auto configure = [&](gpr::GaussianProcessRegression& model) {
+        configurePairLocalModel(model, cfg, start);
+        model.setUseZBLPriorMean(false);
+        model.setDisableOutputNormalization(false);
+        model.setHyperparameterOptimizationMode(
+            gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+        model.setRgminMethod(RGMIN_LBFGS);
+    };
+    gpr::GaussianProcessRegression kept;
+    configure(kept);
+    kept.setRgminWarmStart(true);
+    kept.optimize(observation);
+    EXPECT_EQ(kept.rgminWarmStartsForTesting(), 0u);
+    kept.optimize(observation);
+    EXPECT_EQ(kept.rgminWarmStartsForTesting(), 1u);
+    EXPECT_GT(kept.rgminWarmPairsForTesting(), 0u);
+    EXPECT_FALSE(kept.failedOptim());
+
+    // Rows the posterior cannot explain drop the record: the next fit
+    // opens cold.
+    gpr::Observation contradicting = observation;
+    contradicting.G.array() *= 25.0;
+    EXPECT_EQ(kept.measuredRowsAgreeWithPosterior(
+                  contradicting, ConvergenceNormType::MAX_FORCE_ON_ATOM),
+              gpr::GaussianProcessRegression::MeasuredRowVerdict::Contradicted);
+    kept.optimize(observation);
+    EXPECT_EQ(kept.rgminWarmStartsForTesting(), 1u);
+    EXPECT_FALSE(kept.failedOptim());
+
+    gpr::GaussianProcessRegression cold;
+    configure(cold);
+    cold.setRgminWarmStart(false);
+    cold.optimize(observation);
+    cold.optimize(observation);
+    // The second fit still opens at the previous optimum (a warm start);
+    // with the record off it takes no pairs.
+    EXPECT_EQ(cold.rgminWarmStartsForTesting(), 1u);
+    EXPECT_EQ(cold.rgminWarmPairsForTesting(), 0u);
+    EXPECT_FALSE(cold.failedOptim());
+}
 #endif
 
+#ifdef USE_ANNEAL
 TEST_F(GaussianProcessRegressionTest,
        AnnealStageSearchesTheBoxBeforeTheLocalFit)
 {
@@ -2798,6 +2994,68 @@ TEST_F(GaussianProcessRegressionTest, AppendedFactorMatchesRefactorization)
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       AppendedFactorInsideComputationTileMatchesRefactorization)
+{
+#ifndef GPR_LINALG_SCALAPACK
+    GTEST_SKIP() << "the appended factor is the distributed backend's";
+#else
+    // Seven observations of ten rows end inside the second 64-row
+    // computation tile. The append keeps the first tile of the factor,
+    // rebuilds the rest from the covariance, and reaches the refactorized
+    // posterior to roundoff.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, 9, 37, 0.4);
+    const gpr::Observation all = makePairPotentialObservation(cfg, set);
+    const Eigen::VectorXd theta = pairLocalTheta();
+    const auto prepare = [&](gpr::GaussianProcessRegression& model) {
+        configurePairLocalModel(model, cfg, theta);
+        model.getLikGaussian().setSigma2(1.0e-4);
+        model.setUseZBLPriorMean(false);
+        model.setDisableOutputNormalization(true);
+    };
+    prepare(*this);
+    this->updateModelWithFullData(headObservation(all, 7));
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+    const auto& st = this->backend().distributed();
+    const int rows = static_cast<int>(this->R_matrix.rows());
+    ASSERT_EQ(rows, 70);
+    ASSERT_NE(rows % st.block_size(), 0) << "block_size=" << st.block_size();
+    const std::size_t appends = this->distributedFactorAppendsForTesting();
+    this->updateModelWithFullData(all);
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+    EXPECT_EQ(this->distributedFactorAppendsForTesting(), appends + 1);
+
+    gpr::GaussianProcessRegression fresh;
+    prepare(fresh);
+    fresh.updateModelWithFullData(all);
+    ASSERT_TRUE(fresh.isDecomposedSuccessfully());
+    EXPECT_EQ(fresh.distributedFactorAppendsForTesting(), 0U);
+
+    const PairLocalTrainingSet probes =
+        makePairLocalTrainingSet(cfg, 3, 53, 0.3);
+    for (Eigen::Index i = 0; i < probes.n_conf; ++i) {
+        gpr::Observation query, reference;
+        query.R.resize(1, 9);
+        query.R.row(0) = probes.x.row(i);
+        reference.R = query.R;
+        this->calculatePotential(query);
+        fresh.calculatePotential(reference);
+        ASSERT_EQ(query.E.size(), reference.E.size());
+        EXPECT_NEAR(query.E(0), reference.E(0),
+                    1e-9 * (1.0 + std::abs(reference.E(0))));
+        EXPECT_LE((query.G - reference.G).norm(),
+                  1e-9 * (1.0 + reference.G.norm()));
+        this->calculateVariance(query);
+        fresh.calculateVariance(reference);
+        EXPECT_LE((query.E - reference.E).norm(),
+                  1e-9 * (1.0 + reference.E.norm()));
+        EXPECT_LE((query.G - reference.G).norm(),
+                  1e-9 * (1.0 + reference.G.norm()));
+    }
+#endif
+}
+
+TEST_F(GaussianProcessRegressionTest,
        StreamedBandInfluenceMatchesIndependentObservationRemoval)
 {
     const auto configuration = makePairLocalConfiguration();
@@ -2942,6 +3200,56 @@ TEST_F(GaussianProcessRegressionTest,
             EXPECT_EQ(this->factorEpoch(), epoch);
             EXPECT_EQ(this->getAlpha(), weights);
         }
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       CollectiveBandInfluenceMatchesRankLocalValues)
+{
+    // Without a reusable training factor a collective call assembles the
+    // covariance blocks on their owners and scores each observation on one
+    // rank. Every value is still computed whole from the same replicated
+    // factor, so it carries the bits of the rank-local call at any rank
+    // count.
+    const auto configuration = makePairLocalConfiguration();
+    const auto set = makePairLocalTrainingSet(configuration, 8, 73, 0.2);
+    const Observation observation =
+        makePairPotentialObservation(configuration, set);
+    const auto queries = makePairLocalTrainingSet(configuration, 3, 79, 0.15);
+    const Coord band = queries.x.topRows(queries.n_conf).leftCols(9);
+    configurePairLocalModel(*this, configuration, pairLocalTheta());
+    this->setJitterSigma2(0.0);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getLikGaussian().setSigma2(0.001);
+    this->setUseZBLPriorMean(false);
+    const auto reuses = this->bandInfluenceFactorReusesForTesting();
+
+    std::vector<char> protected_rows(
+        static_cast<std::size_t>(observation.R.rows()), 0);
+    protected_rows[1] = 1;
+    Eigen::VectorXd local, local_norm, shared, shared_norm;
+    ASSERT_TRUE(this->observationBandInfluence(observation, band, local,
+                                               /*collective=*/false,
+                                               protected_rows, &local_norm));
+    ASSERT_TRUE(this->observationBandInfluence(observation, band, shared,
+                                               /*collective=*/true,
+                                               protected_rows, &shared_norm));
+    EXPECT_EQ(this->bandInfluenceFactorReusesForTesting(), reuses);
+    ASSERT_EQ(local.size(), observation.R.rows());
+    ASSERT_EQ(shared.size(), observation.R.rows());
+    ASSERT_EQ(shared_norm.size(), observation.R.rows());
+    for (Eigen::Index row = 0; row < observation.R.rows(); ++row) {
+        SCOPED_TRACE(row);
+        if (protected_rows[static_cast<std::size_t>(row)]) {
+            EXPECT_EQ(shared(row), std::numeric_limits<double>::infinity());
+            EXPECT_EQ(shared_norm(row),
+                      std::numeric_limits<double>::infinity());
+            continue;
+        }
+        EXPECT_TRUE(std::isfinite(local(row)));
+        EXPECT_TRUE(std::isfinite(local_norm(row)));
+        EXPECT_EQ(shared(row), local(row));
+        EXPECT_EQ(shared_norm(row), local_norm(row));
     }
 }
 
@@ -4987,28 +5295,67 @@ TEST_F(GaussianProcessRegressionTest, ScalapackSettersConfigureDistributedState)
 }
 #endif
 
-#ifdef GPR_LINALG_SLATE
+#ifdef GPR_LINALG_SCALAPACK
 TEST_F(GaussianProcessRegressionTest,
-       SlateAutomaticTilesRespectExplicitOverrides)
+       DistributedAutomaticTilesRespectExplicitOverrides)
 {
+    // The training paths request the observation stride (7 here). SLATE
+    // and the reproducible tile kernels compute on the 64-row automatic
+    // tile instead; the ScaLAPACK library routines keep the stride.
+    constexpr bool slate = gpr::linalg::DistributedState::compiled_backend() ==
+                           gpr::linalg::DistributedBackendKind::Slate;
+    struct RestoreFactorization {
+        gpr::linalg::DistributedFactorization mode =
+            gpr::linalg::distributedFactorization();
+        ~RestoreFactorization()
+        {
+            gpr::linalg::configureDistributedFactorization(mode);
+        }
+    } restore_factorization;
+    for (const auto mode:
+         {gpr::linalg::DistributedFactorization::Library,
+          gpr::linalg::DistributedFactorization::Reproducible}) {
+        SCOPED_TRACE(mode == gpr::linalg::DistributedFactorization::Library
+                         ? "library"
+                         : "reproducible");
+        gpr::linalg::configureDistributedFactorization(mode);
+        gpr::InputParameters params;
+        this->initialize(params, conf_info);
+        auto& state = this->backend().distributed();
+        const int automatic_block_size =
+            mode == gpr::linalg::DistributedFactorization::Library && !slate
+                ? 7
+                : 64;
+        EXPECT_EQ(this->getScalapackBlockSize(), 0);
+        state.initialize(7);
+        EXPECT_EQ(state.block_size(), automatic_block_size);
+
+        this->setScalapackBlockSize(13);
+        state.initialize(7);
+        EXPECT_EQ(state.block_size(), 13);
+        this->setScalapackNprow(1);
+        state.initialize(7);
+        EXPECT_EQ(state.block_size(), 13);
+
+        this->setScalapackBlockSize(0);
+        state.initialize(7);
+        EXPECT_EQ(state.block_size(), automatic_block_size);
+        EXPECT_EQ(this->getScalapackBlockSize(), 0);
+    }
+
+    // The tile follows the factorization selected when the grid is built,
+    // not the one selected when the model was configured.
+    gpr::linalg::configureDistributedFactorization(
+        gpr::linalg::DistributedFactorization::Library);
     gpr::InputParameters params;
     this->initialize(params, conf_info);
     auto& state = this->backend().distributed();
-    EXPECT_EQ(this->getScalapackBlockSize(), 0);
+    state.initialize(7);
+    EXPECT_EQ(state.block_size(), slate ? 64 : 7);
+    gpr::linalg::configureDistributedFactorization(
+        gpr::linalg::DistributedFactorization::Reproducible);
     state.initialize(7);
     EXPECT_EQ(state.block_size(), 64);
-
-    this->setScalapackBlockSize(13);
-    state.initialize(7);
-    EXPECT_EQ(state.block_size(), 13);
-    this->setScalapackNprow(1);
-    state.initialize(7);
-    EXPECT_EQ(state.block_size(), 13);
-
-    this->setScalapackBlockSize(0);
-    state.initialize(7);
-    EXPECT_EQ(state.block_size(), 64);
-    EXPECT_EQ(this->getScalapackBlockSize(), 0);
 }
 #endif
 
@@ -5843,6 +6190,68 @@ TEST_F(GaussianProcessRegressionTest,
         EXPECT_TRUE(this->hssvdObjectiveTraceBasisMaterializedForTesting());
     }
 }
+
+#ifdef GPR_LINALG_SCALAPACK
+TEST_F(GaussianProcessRegressionTest,
+       HssvdObjectiveStoresOnlyOwnedCovarianceUntilDiagnostics)
+{
+    auto& state = this->backend().distributed();
+    state.configure(3, 0);
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    this->setHssvdBackend(true);
+    this->setHssvdObjectiveContractions(true);
+
+    this->setPairLocalTiles(false);
+    gpr::TrainingKernelGeometry dense_geometry;
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(x1, x1_ind, dense_geometry));
+    double dense_energy = 0.0;
+    Eigen::VectorXd dense_gradient;
+    gpr::EnergyAndGradient reference(dense_energy, dense_gradient);
+    this->evaluateEnergyAndGradientFromGeometry(inputs.w, dense_geometry, x1,
+                                                x1_ind, inputs.y, reference);
+    ASSERT_TRUE(std::isfinite(dense_energy));
+    ASSERT_EQ(this->hssvdObjectivePendingReplicatedEntriesForTesting(),
+              inputs.y.size() * inputs.y.size());
+
+    this->setPairLocalTiles(true);
+    gpr::TrainingKernelGeometry distributed_geometry;
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(x1, x1_ind, distributed_geometry));
+    this->resetDistributedTrainingCovarianceAssemblyCallsForTesting();
+    double distributed_energy = 0.0;
+    Eigen::VectorXd distributed_gradient;
+    gpr::EnergyAndGradient result(distributed_energy, distributed_gradient);
+    this->evaluateEnergyAndGradientFromGeometry(inputs.w, distributed_geometry,
+                                                x1, x1_ind, inputs.y, result);
+    ASSERT_EQ(this->distributedTrainingCovarianceAssemblyCallsForTesting(), 1u);
+    EXPECT_EQ(this->hssvdObjectivePendingReplicatedEntriesForTesting(), 0);
+    int descriptor[9];
+    state.make_desc(static_cast<int>(inputs.y.size()),
+                    static_cast<int>(inputs.y.size()), descriptor);
+    const auto owned_entries =
+        static_cast<std::size_t>(descriptor[8]) *
+        state.local_cols(static_cast<int>(inputs.y.size()));
+    EXPECT_EQ(this->hssvdObjectivePendingDistributedCapacityForTesting(),
+              owned_entries);
+    EXPECT_FALSE(this->hssvdObjectiveTraceBasisMaterializedForTesting());
+    EXPECT_NEAR(distributed_energy, dense_energy,
+                1.0e-6 * std::max(1.0, std::abs(dense_energy)));
+    ASSERT_EQ(distributed_gradient.size(), dense_gradient.size());
+    EXPECT_LE((distributed_gradient - dense_gradient).cwiseAbs().maxCoeff(),
+              1.0e-6 * std::max(1.0, dense_gradient.cwiseAbs().maxCoeff()));
+
+    ASSERT_TRUE(this->hssvdObjectiveBasisValidForTesting());
+    EXPECT_EQ(this->hssvdObjectiveRankForTesting(), inputs.y.size());
+    EXPECT_EQ(this->hssvdObjectivePendingReplicatedEntriesForTesting(), 0);
+    EXPECT_EQ(this->hssvdObjectivePendingDistributedCapacityForTesting(), 0u);
+    Eigen::VectorXd gradient_after;
+    ASSERT_TRUE(this->evaluateGradientAfterEnergyFromGeometry(
+        inputs.w, distributed_geometry, x1, x1_ind, inputs.y, gradient_after));
+    EXPECT_EQ((gradient_after - distributed_gradient).norm(), 0.0);
+}
+#endif
 
 #ifdef GPR_LINALG_SCALAPACK
 TEST_F(GaussianProcessRegressionTest,
@@ -6868,6 +7277,400 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_EQ(covariance.combineParameters(), initial);
 }
 
+namespace {
+
+gpr::Observation fourConfigurationObservation(const gpr::EigenMatrix& x1)
+{
+    gpr::Observation observation;
+    observation.R.resize(4, x1.cols());
+    observation.R.topRows(2) = x1.topRows(2);
+    observation.R.bottomRows(2) = x1.topRows(2);
+    observation.R(2, 0) += 0.002;
+    observation.R(3, 0) -= 0.002;
+    observation.E.resize(4, 1);
+    observation.E << 0.0, 0.000370498489473903, 0.001, 0.002;
+    observation.G = gpr::FieldMatrixd::Zero(4, x1.cols());
+    return observation;
+}
+
+template <typename Regression>
+void configureStalledFit(Regression& reg,
+                         const gpr::AtomsConfiguration& conf_info)
+{
+    gpr::GPRSetup settings;
+    settings.jitter_sigma2 = 0.0;
+    reg.setParameters(settings);
+    reg.setOptimizationSubsetHistory(2);
+    auto& covariance = reg.getSexpAtCovarianceFunction();
+    covariance.getLengthScaleRef().resize(1, 2);
+    covariance.getLengthScaleRef() << 1.01550784341955, 0.0318205633854612;
+    covariance.setMagnSigma2(8.17015647431529e-6);
+    covariance.setConfInfo(conf_info);
+    reg.getConstantCovarianceFunction().setConstSigma2(1.0);
+    reg.getLikGaussian().setSigma2(1e-8);
+}
+
+}  // namespace
+
+TEST_F(GaussianProcessRegressionTest,
+       NonEvaluableSubsetObjectiveEscalatesWhenEscalationIsOff)
+{
+    // A subset objective that is non-finite at every point tried carries no
+    // likelihood to optimize: the all-rows fit runs even with the policy off.
+    FailedFitDataRegression reg;
+    configureStalledFit(reg, conf_info);
+    reg.setSubsetFailureEscalation(false);
+    reg.optimize(fourConfigurationObservation(x1));
+    EXPECT_TRUE(reg.failedOptim());
+    const std::vector<Eigen::Index> expected_rows{2, 4};
+    EXPECT_EQ(reg.fitted_row_counts, expected_rows);
+}
+
+namespace {
+
+// Append-only stream of pair-local configurations: the first n rows of one
+// draw, so a longer observation extends a shorter one without redrawing it.
+gpr::Observation pairLocalObservation(const gpr::AtomsConfiguration& cfg,
+                                      Eigen::Index n_conf,
+                                      Eigen::Index drawn = 4)
+{
+    const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, drawn, 29);
+    gpr::Observation observation;
+    observation.R.resize(n_conf, 9);
+    observation.E.resize(1, n_conf);
+    observation.G.resize(n_conf, 9);
+    for (Eigen::Index i = 0; i < n_conf; ++i) {
+        observation.R.row(i) = set.x.row(i).head(observation.R.cols());
+        observation.E(0, i) = set.y(i);
+        for (Eigen::Index dim = 0; dim < 9; ++dim)
+            observation.G(i, dim) = set.y(set.n_conf + dim * set.n_conf + i);
+    }
+    return observation;
+}
+
+}  // namespace
+
+namespace {
+
+// A pair-local model whose optimizer takes one step against an unreachable
+// tolerance: the fit on the two-configuration subset cannot converge.
+void configureOneStepFit(gpr::GaussianProcessRegression& model,
+                         const gpr::AtomsConfiguration& cfg)
+{
+    Eigen::VectorXd start = pairLocalTheta();
+    start.tail(start.size() - 1).array() -= 1.0;
+    configurePairLocalModel(model, cfg, start);
+    model.setUseZBLPriorMean(false);
+    model.setDisableOutputNormalization(false);
+    model.setOptimizationSubsetHistory(2);
+    model.setScgMaxIterationsForTesting(1);
+    model.setFitTolerancesForTesting(1e-30, 1e-30);
+}
+
+}  // namespace
+
+TEST_F(GaussianProcessRegressionTest, StalledSubsetFitEscalatesByDefault)
+{
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    gpr::GaussianProcessRegression model;
+    configureOneStepFit(model, cfg);
+    EXPECT_TRUE(model.subsetFailureEscalation());
+    model.optimize(pairLocalObservation(cfg, 3));
+    EXPECT_TRUE(model.failedOptim());
+    EXPECT_EQ(model.lastFitConfigurationsForTesting(), 3u);
+}
+
+TEST_F(GaussianProcessRegressionTest, StalledSubsetFitKeepsTheSubsetEstimator)
+{
+    // The subset objective is finite, so a fit that stalls on it leaves the
+    // estimator alone: the last objective holds two configurations, the
+    // failure is reported, and the posterior still conditions on all three.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const gpr::Observation observation = pairLocalObservation(cfg, 3);
+    gpr::GaussianProcessRegression model;
+    configureOneStepFit(model, cfg);
+    model.setSubsetFailureEscalation(false);
+    model.optimize(observation);
+    EXPECT_TRUE(model.failedOptim());
+    EXPECT_EQ(model.lastFitConfigurationsForTesting(), 2u);
+    gpr::Observation query;
+    query.R = observation.R.bottomRows(1);
+    model.calculatePotential(query);
+    EXPECT_TRUE(query.E.allFinite());
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       SubsetEstimatorIsIndependentOfThePreviousOutcome)
+{
+    // With escalation off, a model whose earlier fit stalled and a fresh
+    // model started from that fit's parameters minimize the same two-row
+    // objective: neither sees the third configuration.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const gpr::Observation observation = pairLocalObservation(cfg, 3);
+    gpr::GaussianProcessRegression warm;
+    configureOneStepFit(warm, cfg);
+    warm.setSubsetFailureEscalation(false);
+    warm.optimize(observation);
+    ASSERT_TRUE(warm.failedOptim());
+    const Eigen::VectorXd after_first =
+        warm.getSexpAtCovarianceFunction().combineParameters();
+    warm.optimize(observation);
+
+    gpr::GaussianProcessRegression cold;
+    configurePairLocalModel(cold, cfg, after_first);
+    cold.setUseZBLPriorMean(false);
+    cold.setDisableOutputNormalization(false);
+    cold.setOptimizationSubsetHistory(2);
+    cold.setScgMaxIterationsForTesting(1);
+    cold.setFitTolerancesForTesting(1e-30, 1e-30);
+    cold.setSubsetFailureEscalation(false);
+    cold.optimize(observation);
+    EXPECT_EQ(warm.lastFitConfigurationsForTesting(), 2u);
+    EXPECT_EQ(cold.lastFitConfigurationsForTesting(), 2u);
+    EXPECT_TRUE(warm.getSexpAtCovarianceFunction().combineParameters().isApprox(
+        cold.getSexpAtCovarianceFunction().combineParameters(), 1e-9));
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       UnchangedFitSubsetSkipsTheFitAndHoldsTheTheta)
+{
+    // An append whose row stays outside the fit subset leaves the objective
+    // of the last converged fit unchanged: the second optimize() runs no
+    // objective evaluation, keeps the fitted theta bit for bit, and still
+    // conditions the posterior on the appended row.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const gpr::Observation first = pairLocalObservation(cfg, 3);
+    const gpr::Observation second = pairLocalObservation(cfg, 4);
+    ASSERT_TRUE(first.R == second.R.topRows(3));
+    ASSERT_TRUE(first.E == second.E.leftCols(3));
+    gpr::GaussianProcessRegression model;
+    configurePairLocalModel(model, cfg, pairLocalTheta());
+    model.setUseZBLPriorMean(false);
+    model.setDisableOutputNormalization(false);
+    model.setOptimizationSubsetHistory(3);
+    model.setSkipUnchangedSubsetFit(true);
+    model.setOptimizationRowPool({true, true, true});
+    model.optimize(first);
+    ASSERT_FALSE(model.failedOptim());
+    EXPECT_GT(model.lastFitEvaluationsForTesting(), 0u);
+    EXPECT_EQ(model.unchangedSubsetFitSkipsForTesting(), 0u);
+    const Eigen::VectorXd fitted =
+        model.getSexpAtCovarianceFunction().combineParameters();
+
+    model.setOptimizationRowPool({true, true, true, false});
+    model.optimize(second);
+    EXPECT_EQ(model.unchangedSubsetFitSkipsForTesting(), 1u);
+    EXPECT_EQ(model.lastFitEvaluationsForTesting(), 0u);
+    EXPECT_FALSE(model.failedOptim());
+    EXPECT_EQ(model.getSexpAtCovarianceFunction().combineParameters(), fitted);
+    gpr::Observation query;
+    query.R = second.R.bottomRows(1);
+    model.calculatePotential(query);
+    EXPECT_TRUE(query.E.allFinite());
+
+    // A row that enters the subset changes the objective: the fit runs.
+    model.setOptimizationRowPool({true, true, true, true});
+    model.setOptimizationSubsetHistory(4);
+    model.optimize(second);
+    EXPECT_EQ(model.unchangedSubsetFitSkipsForTesting(), 1u);
+    EXPECT_GT(model.lastFitEvaluationsForTesting(), 0u);
+}
+
+namespace {
+
+// A converged fit on three rows, then an append that leaves the subset as it
+// was. `change` alters one fit input before the append is optimized.
+template <typename Change>
+std::size_t skipsAfterChange(const gpr::AtomsConfiguration& cfg, Change change,
+                             bool loose_step_stop = false)
+{
+    const gpr::Observation first = pairLocalObservation(cfg, 3);
+    const gpr::Observation second = pairLocalObservation(cfg, 4);
+    gpr::GaussianProcessRegression model;
+    configurePairLocalModel(model, cfg, pairLocalTheta());
+    model.setUseZBLPriorMean(false);
+    model.setDisableOutputNormalization(false);
+    model.setOptimizationSubsetHistory(3);
+    model.setSkipUnchangedSubsetFit(true);
+    if (loose_step_stop) {
+        model.setObjectiveStationaritySkipAuto(true);
+        model.setFitStepStop(true);
+        model.setFitTolerancesForTesting(1e-12, 0.5);
+    }
+    model.setOptimizationRowPool({true, true, true});
+    model.optimize(first);
+    change(model);
+    model.setOptimizationRowPool({true, true, true, false});
+    model.optimize(second);
+    return model.unchangedSubsetFitSkipsForTesting();
+}
+
+}  // namespace
+
+TEST_F(GaussianProcessRegressionTest, UnchangedFitSkipKeyCoversTheFitSettings)
+{
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    // The reference: nothing changes, the append is skipped.
+    EXPECT_EQ(skipsAfterChange(cfg, [](gpr::GaussianProcessRegression&) {}),
+              1u);
+    // Each input that defines the minimized objective or its start refuses
+    // the skip.
+    EXPECT_EQ(skipsAfterChange(cfg,
+                               [](gpr::GaussianProcessRegression& model) {
+                                   gpr::PriorBase prior;
+                                   prior.setMu(0.5);
+                                   prior.setS2(2.0);
+                                   prior.setNu(5.0);
+                                   model.getSexpAtCovarianceFunction()
+                                       .setPriorParametersGaussian(prior);
+                               }),
+              0u);
+    EXPECT_EQ(skipsAfterChange(cfg,
+                               [](gpr::GaussianProcessRegression& model) {
+                                   model.setScgDampingLimitForTesting(1e10);
+                               }),
+              0u);
+    EXPECT_EQ(skipsAfterChange(cfg,
+                               [](gpr::GaussianProcessRegression& model) {
+                                   model.setFitTolerancesForTesting(1e-6, 1e-6);
+                               }),
+              0u);
+    EXPECT_EQ(
+        skipsAfterChange(cfg,
+                         [](gpr::GaussianProcessRegression& model) {
+                             model.getLikGaussian().setOptimizeSigma2(
+                                 !model.getLikGaussian().getOptimizeSigma2());
+                         }),
+        0u);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       UnchangedFitSkipRequiresTheGradientTolerance)
+{
+    // A fit that stops on the step scale with its gradient above the
+    // tolerance is not held for the next append.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    EXPECT_EQ(skipsAfterChange(
+                  cfg, [](gpr::GaussianProcessRegression&) {},
+                  /*loose_step_stop=*/true),
+              0u);
+}
+
+TEST_F(GaussianProcessRegressionTest, UnchangedFitSubsetSkipIsOffByDefault)
+{
+    // With the policy off the same append reruns the optimizer.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const gpr::Observation first = pairLocalObservation(cfg, 3);
+    const gpr::Observation second = pairLocalObservation(cfg, 4);
+    gpr::GaussianProcessRegression model;
+    configurePairLocalModel(model, cfg, pairLocalTheta());
+    model.setUseZBLPriorMean(false);
+    model.setDisableOutputNormalization(false);
+    model.setOptimizationSubsetHistory(3);
+    EXPECT_FALSE(model.skipUnchangedSubsetFit());
+    model.setOptimizationRowPool({true, true, true});
+    model.optimize(first);
+    model.setOptimizationRowPool({true, true, true, false});
+    model.optimize(second);
+    EXPECT_EQ(model.unchangedSubsetFitSkipsForTesting(), 0u);
+    EXPECT_GT(model.lastFitEvaluationsForTesting(), 0u);
+}
+
+namespace {
+
+// Pair-local rows with a prescribed energy spread and the gradient scale of
+// the pair-local fixture.
+gpr::Observation scaledPairLocalRows(const gpr::AtomsConfiguration& cfg,
+                                     double energy_spread, double scale = 1.0)
+{
+    const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, 6, 29);
+    gpr::Observation observation;
+    observation.R.resize(set.n_conf, 9);
+    observation.E.resize(1, set.n_conf);
+    observation.G.resize(set.n_conf, 9);
+    for (Eigen::Index i = 0; i < set.n_conf; ++i) {
+        observation.R.row(i) = set.x.row(i).head(observation.R.cols());
+        observation.E(0, i) = scale * energy_spread * set.y(i);
+        for (Eigen::Index dim = 0; dim < 9; ++dim)
+            observation.G(i, dim) =
+                scale * set.y(set.n_conf + dim * set.n_conf + i);
+    }
+    return observation;
+}
+
+constexpr double kScaleFloorJitter = 1e-8;
+
+void configureForScale(gpr::GaussianProcessRegression& model,
+                       const gpr::AtomsConfiguration& cfg)
+{
+    configurePairLocalModel(model, cfg, pairLocalTheta());
+    gpr::GPRSetup setup;
+    setup.jitter_sigma2 = kScaleFloorJitter;
+    model.setParameters(setup);
+    model.setUseZBLPriorMean(false);
+}
+
+double standardizationScale(const gpr::AtomsConfiguration& cfg,
+                            const gpr::Observation& rows, bool floor)
+{
+    gpr::GaussianProcessRegression model;
+    configureForScale(model, cfg);
+    model.setDisableOutputNormalization(false);
+    model.setOutputScaleFloor(floor);
+    model.setHyperparameters(rows, cfg, true, true, true);
+    return model.outputScale();
+}
+
+}  // namespace
+
+TEST_F(GaussianProcessRegressionTest,
+       OutputScaleFloorRaisesACollapsedEnergyScale)
+{
+    // Energies spread over 1e-9 against gradients of order one: the
+    // standardization scale collapses to the energy spread without the
+    // floor, and rises to the energy the gradient data imply with it.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const gpr::Observation flat = scaledPairLocalRows(cfg, 1e-9);
+    gpr::GaussianProcessRegression probe;
+    configureForScale(probe, cfg);
+    const double jitter = probe.getJitterSigma2();
+    ASSERT_GT(jitter, 0.0);
+    const double off = standardizationScale(cfg, flat, false);
+    const double on = standardizationScale(cfg, flat, true);
+    EXPECT_LT(off, 1e-6);
+    const Eigen::VectorXd centroid = flat.R.colwise().mean();
+    double gradient_sumsq = 0.0, spread_sumsq = 0.0;
+    for (Eigen::Index row = 0; row < flat.R.rows(); ++row) {
+        gradient_sumsq += flat.G.row(row).squaredNorm();
+        spread_sumsq += (flat.R.row(row).transpose() - centroid).squaredNorm();
+    }
+    const double expected = std::sqrt(jitter) *
+                            std::sqrt(gradient_sumsq / flat.R.rows()) *
+                            std::sqrt(spread_sumsq / flat.R.rows());
+    EXPECT_NEAR(on, expected, 1e-12 * expected);
+    EXPECT_GT(on, 1e3 * off);
+}
+
+TEST_F(GaussianProcessRegressionTest, OutputScaleFloorLeavesAWideEnergyScale)
+{
+    // The floor only raises: a wide energy range keeps its own scale.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const gpr::Observation wide = scaledPairLocalRows(cfg, 1e3);
+    EXPECT_EQ(standardizationScale(cfg, wide, true),
+              standardizationScale(cfg, wide, false));
+}
+
+TEST_F(GaussianProcessRegressionTest, OutputScaleFloorScalesWithTheEnergyUnit)
+{
+    // E -> cE, G -> cG sends the floored scale to c times itself.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const double unit =
+        standardizationScale(cfg, scaledPairLocalRows(cfg, 1e-9), true);
+    const double scaled =
+        standardizationScale(cfg, scaledPairLocalRows(cfg, 1e-9, 7.0), true);
+    EXPECT_NEAR(scaled, 7.0 * unit, 1e-12 * scaled);
+}
+
 TEST_F(GaussianProcessRegressionTest,
        RequiredRefitRowsPreserveTheMeasuredStencil)
 {
@@ -6950,6 +7753,110 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       PairLocalCovarianceLeavesFallbackFactorsEmpty)
+{
+    configureTrainingGeometryModel(*this, conf_info);
+    setPairLocalTiles(true);
+    TrainingKernelGeometry geometry;
+    ASSERT_TRUE(prepareTrainingKernelGeometry(x1, x1_ind, geometry));
+    ASSERT_TRUE(geometry.pair_local.valid);
+    ASSERT_NE(geometry.lazy_factors, nullptr);
+    EXPECT_EQ(geometry.factors.Q.size(), 0);
+    EXPECT_TRUE(geometry.factors.J.empty());
+    EXPECT_EQ(geometry.lazy_factors->factors.Q.size(), 0);
+    EXPECT_TRUE(geometry.lazy_factors->factors.J.empty());
+    EigenMatrix actual;
+    ASSERT_TRUE(evaluateTrainingCovarianceMatrixFromGeometry(
+        geometry, x1, x1_ind, actual, true, true));
+    EXPECT_EQ(geometry.lazy_factors->factors.Q.size(), 0);
+    EXPECT_TRUE(geometry.lazy_factors->factors.J.empty());
+    TrainingKernelGeometry eager = geometry;
+    eager.lazy_factors.reset();
+    ASSERT_TRUE(buildFactoredTrainingGeometry(
+        conf_info, geometry.x_loc_by_dim[0], eager.factors));
+    EigenMatrix expected;
+    ASSERT_TRUE(evaluateTrainingCovarianceMatrixFromGeometry(
+        eager, x1, x1_ind, expected, true, true));
+    EXPECT_EQ((actual - expected).norm(), 0.0);
+    std::weak_ptr<LazyFactoredTrainingGeometry> lifetime =
+        geometry.lazy_factors;
+    geometry.clear();
+    EXPECT_TRUE(lifetime.expired());
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       LazyFallbackKeepsGeometryAndSupportsConcurrentReaders)
+{
+    configureTrainingGeometryModel(*this, conf_info);
+    setPairLocalTiles(true);
+    TrainingKernelGeometry geometry;
+    ASSERT_TRUE(prepareTrainingKernelGeometry(x1, x1_ind, geometry));
+    ASSERT_NE(geometry.lazy_factors, nullptr);
+    const auto* block = geometry.find(1, 1);
+    ASSERT_NE(block, nullptr);
+    FactoredTrainingGeometry eager;
+    ASSERT_TRUE(buildFactoredTrainingGeometry(conf_info,
+                                              geometry.x_loc_by_dim[0], eager));
+    SexpatCF::CrossBlockGeometry expected;
+    ASSERT_TRUE(buildCrossBlockDerivativesFactored(
+        eager, block->block_n, block->block_m, block->derivative_options,
+        expected));
+    auto changed = conf_info;
+    changed.pair_cutoff = 0.01;
+    changed.pair_cutoff_width = 0.002;
+    getSexpAtCovarianceFunction().setConfInfo(changed);
+    std::vector<std::future<SexpatCF::CrossBlockGeometry>> readers;
+    for (int reader = 0; reader < 4; ++reader) {
+        readers.push_back(std::async(std::launch::async, [&] {
+            SexpatCF::CrossBlockGeometry scratch;
+            if (resolveTrainingBlockGeometry(getSexpAtCovarianceFunction(),
+                                             geometry, *block,
+                                             scratch) == nullptr)
+                return SexpatCF::CrossBlockGeometry{};
+            return scratch;
+        }));
+    }
+    for (auto& reader: readers) {
+        const auto actual = reader.get();
+        ASSERT_TRUE(actual.valid);
+        for (auto member: {&SexpatCF::CrossBlockGeometry::d1,
+                           &SexpatCF::CrossBlockGeometry::d2,
+                           &SexpatCF::CrossBlockGeometry::d12}) {
+            ASSERT_EQ((actual.*member).size(), (expected.*member).size());
+            for (std::size_t i = 0; i < (expected.*member).size(); ++i)
+                EXPECT_EQ(((actual.*member)[i] - (expected.*member)[i]).norm(),
+                          0.0);
+        }
+    }
+    EXPECT_TRUE(geometry.lazy_factors->factors.valid);
+    EXPECT_EQ((geometry.lazy_factors->factors.Q - eager.Q).norm(), 0.0);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       LazyFallbackPreservesObjectiveAndGradientExactly)
+{
+    const auto inputs = configureTrainingGeometryModel(*this, conf_info);
+    setPairLocalTiles(true);
+    TrainingKernelGeometry geometry;
+    ASSERT_TRUE(prepareTrainingKernelGeometry(x1, x1_ind, geometry));
+    TrainingKernelGeometry eager = geometry;
+    eager.lazy_factors.reset();
+    ASSERT_TRUE(buildFactoredTrainingGeometry(
+        conf_info, geometry.x_loc_by_dim[0], eager.factors));
+    double expected_energy = 0.0, actual_energy = 0.0;
+    Eigen::VectorXd expected_gradient, actual_gradient;
+    EnergyAndGradient expected(expected_energy, expected_gradient);
+    EnergyAndGradient actual(actual_energy, actual_gradient);
+    evaluateEnergyAndGradientFromGeometry(inputs.w, eager, x1, x1_ind, inputs.y,
+                                          expected);
+    evaluateEnergyAndGradientFromGeometry(inputs.w, geometry, x1, x1_ind,
+                                          inputs.y, actual);
+    EXPECT_EQ(expected_energy, actual_energy);
+    ASSERT_EQ(expected_gradient.size(), actual_gradient.size());
+    EXPECT_EQ((expected_gradient - actual_gradient).norm(), 0.0);
+}
+
+TEST_F(GaussianProcessRegressionTest,
        StoredAndStreamedGeometryGiveTheSameObjective)
 {
     // A stored geometry applies its per-block derivative tensors; a
@@ -7011,6 +7918,54 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_EQ(stored_theta.size(), streamed_theta.size());
     EXPECT_LT((stored_theta - streamed_theta).norm(),
               1e-8 * (1.0 + stored_theta.norm()));
+}
+
+TEST_F(GaussianProcessRegressionTest, GeometryCacheSpillPreservesEveryBit)
+{
+    struct RestoreEnvironment {
+        bool present = std::getenv("GPR_GEOM_FORCE_STREAM") != nullptr;
+        std::string value = present ? std::getenv("GPR_GEOM_FORCE_STREAM") : "";
+        ~RestoreEnvironment()
+        {
+            if (present)
+                setenv("GPR_GEOM_FORCE_STREAM", value.c_str(), 1);
+            else
+                unsetenv("GPR_GEOM_FORCE_STREAM");
+        }
+    } restore_environment;
+    unsetenv("GPR_GEOM_FORCE_STREAM");
+    const auto inputs = configureTrainingGeometryModel(*this, conf_info);
+    setPairLocalTiles(false);
+    TrainingKernelGeometry stored, spilled;
+    ASSERT_TRUE(prepareTrainingKernelGeometry(x1, x1_ind, stored, true));
+    ASSERT_FALSE(stored.streamed);
+    setenv("GPR_GEOM_FORCE_STREAM", "1", 1);
+    ASSERT_TRUE(prepareTrainingKernelGeometry(x1, x1_ind, spilled, true));
+    ASSERT_TRUE(spilled.streamed);
+    EigenMatrix stored_covariance, spilled_covariance;
+    ASSERT_TRUE(evaluateTrainingCovarianceMatrixFromGeometry(
+        stored, x1, x1_ind, stored_covariance, true, true));
+    ASSERT_TRUE(evaluateTrainingCovarianceMatrixFromGeometry(
+        spilled, x1, x1_ind, spilled_covariance, true, true));
+    ASSERT_EQ(stored_covariance.rows(), spilled_covariance.rows());
+    ASSERT_EQ(stored_covariance.cols(), spilled_covariance.cols());
+    EXPECT_EQ(std::memcmp(stored_covariance.data(), spilled_covariance.data(),
+                          stored_covariance.size() * sizeof(double)),
+              0);
+
+    double stored_energy = 0.0, spilled_energy = 0.0;
+    Eigen::VectorXd stored_gradient, spilled_gradient;
+    EnergyAndGradient stored_result(stored_energy, stored_gradient);
+    EnergyAndGradient spilled_result(spilled_energy, spilled_gradient);
+    evaluateEnergyAndGradientFromGeometry(inputs.w, stored, x1, x1_ind,
+                                          inputs.y, stored_result);
+    evaluateEnergyAndGradientFromGeometry(inputs.w, spilled, x1, x1_ind,
+                                          inputs.y, spilled_result);
+    EXPECT_EQ(std::memcmp(&stored_energy, &spilled_energy, sizeof(double)), 0);
+    ASSERT_EQ(stored_gradient.size(), spilled_gradient.size());
+    EXPECT_EQ(std::memcmp(stored_gradient.data(), spilled_gradient.data(),
+                          stored_gradient.size() * sizeof(double)),
+              0);
 }
 
 TEST_F(GaussianProcessRegressionTest,
@@ -7095,6 +8050,133 @@ TEST_F(GaussianProcessRegressionTest, FitGeometryIsBuiltOnceAndStoredForReuse)
     EXPECT_NE(model.fitGeometryFor(packed, indices), nullptr);
     EXPECT_EQ(model.fitGeometryBuildsForTesting(), builds + 2);
     model.releaseFitGeometry();
+}
+
+TEST_F(GaussianProcessRegressionTest, FitGeometryTracksObservationChannels)
+{
+    GaussianProcessRegression model;
+    gpr::InputParameters parameters;
+    model.initialize(parameters, conf_info);
+    (void)configureTrainingGeometryModel(model, conf_info);
+    model.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    model.getSexpAtCovarianceFunction().setLengthScale(1.0);
+    model.setPairLocalTiles(true);
+    EigenMatrix packed(4, x1.cols());
+    packed.topRows(2) = x1.topRows(2);
+    packed.bottomRows(2) = x1.topRows(2);
+    Eigen::VectorXd indices(4);
+    indices << 0, 0, 1, 1;
+    const auto* geometry = model.fitGeometryFor(packed, indices);
+    ASSERT_NE(geometry, nullptr);
+    ASSERT_TRUE(geometry->streamed);
+    EigenMatrix first;
+    ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
+        *geometry, packed, indices, first, true, true));
+    const auto builds = model.fitGeometryBuildsForTesting();
+
+    indices << 0, 0, 2, 2;
+    geometry = model.fitGeometryFor(packed, indices);
+    ASSERT_NE(geometry, nullptr);
+    EXPECT_EQ(model.fitGeometryBuildsForTesting(), builds + 1);
+    EigenMatrix reused, direct;
+    ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
+        *geometry, packed, indices, reused, true, true));
+    model.evaluateTrainingCovarianceMatrix(packed, indices, direct, true);
+    EXPECT_LT((reused - direct).norm(), 1e-11 * (1.0 + direct.norm()));
+    EXPECT_GT((first - direct).norm(), 1e-8);
+}
+
+TEST_F(GaussianProcessRegressionTest, FitGeometryTracksKernelConfiguration)
+{
+    for (int change = 0; change < 5; ++change) {
+        SCOPED_TRACE(change);
+        GaussianProcessRegression model;
+        gpr::InputParameters parameters;
+        model.initialize(parameters, conf_info);
+        (void)configureTrainingGeometryModel(model, conf_info);
+        auto& kernel = model.getSexpAtCovarianceFunction();
+        kernel.setMagnSigma2(1.0);
+        kernel.getLengthScaleRef() << 1.0, 2.0;
+        EigenMatrix packed;
+        Eigen::VectorXd indices;
+        aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+            x1.topRows(2), packed, indices);
+        ASSERT_NE(model.fitGeometryFor(packed, indices), nullptr);
+        const auto builds = model.fitGeometryBuildsForTesting();
+        AtomsConfiguration changed = conf_info;
+        switch (change) {
+            case 0:
+                changed.pair_cutoff = 2.5;
+                changed.pair_cutoff_width = 0.2;
+                break;
+            case 1:
+                ASSERT_GT(changed.atoms_froz_active.positions.size(), 0);
+                changed.atoms_froz_active.positions(0) += 0.3;
+                break;
+            case 2:
+                changed.cell[0] = changed.cell[4] = changed.cell[8] = 4.0;
+                break;
+            case 3:
+                for (Eigen::Index i = 0; i < changed.pairtype.size(); ++i) {
+                    if (changed.pairtype(i) == 0)
+                        changed.pairtype(i) = 1;
+                    else if (changed.pairtype(i) == 1)
+                        changed.pairtype(i) = 0;
+                }
+                break;
+            case 4:
+                model.setPairLocalTiles(!model.pairLocalTilesEnabled());
+                break;
+        }
+        kernel.setConfInfo(changed);
+        const auto* geometry = model.fitGeometryFor(packed, indices);
+        ASSERT_NE(geometry, nullptr);
+        EXPECT_EQ(model.fitGeometryBuildsForTesting(), builds + 1);
+        EigenMatrix reused, direct;
+        ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
+            *geometry, packed, indices, reused, true, true));
+        model.evaluateTrainingCovarianceMatrix(packed, indices, direct, true);
+        EXPECT_LT((reused - direct).norm(), 1e-11 * (1.0 + direct.norm()));
+        EXPECT_EQ(model.fitGeometryFor(packed, indices), geometry);
+        EXPECT_EQ(model.fitGeometryBuildsForTesting(), builds + 1);
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest, FitGeometryRejectsChangedKernelOperator)
+{
+    GaussianProcessRegression model;
+    gpr::InputParameters parameters;
+    model.initialize(parameters, conf_info);
+    (void)configureTrainingGeometryModel(model, conf_info);
+    EigenMatrix packed;
+    Eigen::VectorXd indices;
+    const Coord positions = x1.topRows(2);
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        positions, packed, indices);
+    ASSERT_NE(model.fitGeometryFor(packed, indices), nullptr);
+    auto& kernel = model.getSexpAtCovarianceFunction();
+    kernel.setGeodesicHeatReferencePath(positions, 0.3);
+    ASSERT_TRUE(kernel.usesGeodesicHeatKernel());
+    EXPECT_EQ(model.fitGeometryFor(packed, indices), nullptr);
+    TrainingKernelGeometry geometry;
+    EXPECT_FALSE(
+        model.prepareTrainingKernelGeometry(packed, indices, geometry));
+    kernel.clearGeodesicHeatKernel();
+    ASSERT_NE(model.fitGeometryFor(packed, indices), nullptr);
+
+    auto internals = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        2, std::vector<char>{},
+        std::vector<gpr::geometry::PrimitiveInternal>{
+            gpr::geometry::PrimitiveInternal::bond(0, 1)});
+    auto chart = std::make_shared<gpr::geometry::InternalCoordinateChart>(
+        internals, positions.row(0).transpose());
+    ASSERT_TRUE(chart->valid());
+    kernel.setManifoldChart(chart, 0.7);
+    EXPECT_EQ(model.fitGeometryFor(packed, indices), nullptr);
+    EXPECT_FALSE(
+        model.prepareTrainingKernelGeometry(packed, indices, geometry));
+    kernel.clearManifoldChart();
+    EXPECT_NE(model.fitGeometryFor(packed, indices), nullptr);
 }
 
 // Robust rows: a configuration whose targets the rest of the data cannot
@@ -9002,6 +10084,18 @@ TEST_F(GaussianProcessRegressionTest, CutoffOrPairTypeChangeMatchesFreshFactor)
 TEST_F(GaussianProcessRegressionTest,
        FreshCholeskyAfterAppendKeepsObservationTilesSeparateFromBlockSize)
 {
+#ifdef GPR_LINALG_SLATE
+    struct RestoreFactorization {
+        gpr::linalg::DistributedFactorization mode =
+            gpr::linalg::distributedFactorization();
+        ~RestoreFactorization()
+        {
+            gpr::linalg::configureDistributedFactorization(mode);
+        }
+    } restore_factorization;
+    gpr::linalg::configureDistributedFactorization(
+        gpr::linalg::DistributedFactorization::Library);
+#endif
     auto& st = this->backend().distributed();
     st.configure(0, 0);
     this->setScalapackBlockSize(1);
@@ -10873,6 +11967,66 @@ TEST(ActivePosteriorTest, SubsetMeanMatchesDenseConditionalPosterior)
     }
 }
 
+TEST(ActivePosteriorTest,
+     SubsetFactorSurvivesActiveUpdatesAndTracksBackgroundChanges)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    const Observation background = activePosteriorTraining();
+    model.updateModelWithFullData(background);
+    model.setVarianceSubsetConfigurationIds({0, 2});
+    Observation full = background;
+    Observation added;
+    added.R = h2ZblPositions(1.65);
+    added.E = EigenMatrix::Constant(1, 1, 0.4);
+    added.G = Coord::Zero(1, 6);
+    full.append(added);
+    const auto correction = std::make_shared<RelativeCoordinateCorrection>();
+    ASSERT_TRUE(model.conditionActivePosterior(full, correction));
+    EXPECT_EQ(model.varianceSubsetFactorizationsForTesting(), 1u);
+    const auto check = [&] {
+        Observation query;
+        query.R = h2ZblPositions(1.23);
+        EigenMatrix covariance;
+        model.calculateObservationPosteriorCovariance(query.R, covariance,
+                                                      false);
+        model.setVarianceConvention(
+            GaussianProcessRegression::VarianceConvention::Latent);
+        model.calculateVarianceDispatched(query);
+        Eigen::VectorXd marginal;
+        aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(
+            query, marginal);
+        EXPECT_LT((marginal - covariance.diagonal() *
+                                  model.reportedVarianceCalibrationFactor())
+                      .norm(),
+                  2e-10);
+    };
+    check();
+    EXPECT_EQ(model.varianceSubsetFactorizationsForTesting(), 1u);
+    added.R = h2ZblPositions(1.74);
+    full.append(added);
+    ASSERT_TRUE(model.refreshActivePosterior(full));
+    check();
+    EXPECT_EQ(model.varianceSubsetFactorizationsForTesting(), 1u);
+
+    model.setVarianceSubsetConfigurationIds({1});
+    ASSERT_TRUE(model.refreshActivePosterior(full));
+    check();
+    EXPECT_EQ(model.varianceSubsetFactorizationsForTesting(), 2u);
+
+    model.getLikGaussian().setSigma2(0.03);
+    model.updateModelWithFullData(background);
+    ASSERT_TRUE(model.conditionActivePosterior(full, correction));
+    check();
+    EXPECT_EQ(model.varianceSubsetFactorizationsForTesting(), 3u);
+
+    model.getSexpAtCovarianceFunction().setLengthScale(0.85);
+    model.updateModelWithFullData(background);
+    ASSERT_TRUE(model.conditionActivePosterior(full, correction));
+    check();
+    EXPECT_EQ(model.varianceSubsetFactorizationsForTesting(), 4u);
+}
+
 TEST(ActivePosteriorTest, NearestSubsetRetainsConditioningSupport)
 {
     const Observation background = activePosteriorTraining();
@@ -11577,6 +12731,73 @@ TEST(ActivePosteriorTest, MarginalVarianceMatchesJointCovarianceAcrossModels)
     }
 }
 
+TEST(ActivePosteriorTest,
+     SmallMarginalQueriesMatchJointCovarianceAfterReconditioning)
+{
+    Observation full;
+    full.R.resize(6, 6);
+    full.E.resize(6, 1);
+    full.G = Coord::Zero(6, 6);
+    for (Eigen::Index i = 0; i < 6; ++i) {
+        const double distance = 0.8 + 0.13 * i;
+        full.R.row(i) = h2ZblPositions(distance);
+        full.E(i, 0) = std::pow(distance - 1.0, 2);
+        full.G(i, 0) = -2.0 * (distance - 1.0);
+        full.G(i, 3) = -full.G(i, 0);
+    }
+    Observation background;
+    background.R = full.R.topRows(3);
+    background.E = full.E.topRows(3);
+    background.G = full.G.topRows(3);
+    for (const bool residual: {false, true}) {
+        GaussianProcessRegression model;
+        configureActivePosteriorModel(model);
+        model.setPrincipledNugget(true);
+        model.setKappaMax(10000.0);
+        model.updateModelWithFullData(background);
+        std::shared_ptr<const KernelOperator> kernel;
+        if (residual) kernel = std::make_shared<RelativeCoordinateCorrection>();
+        for (const std::vector<int>& subset:
+             {std::vector<int>{0, 2}, std::vector<int>{1},
+              std::vector<int>{}}) {
+            model.setVarianceSubsetConfigurationIds(subset);
+            ASSERT_TRUE(model.conditionActivePosterior(full, kernel));
+            for (const Eigen::Index count: {1, 2}) {
+                SCOPED_TRACE(::testing::Message()
+                             << "residual=" << residual << " query=" << count
+                             << " subset=" << subset.size());
+                Observation query;
+                query.R.resize(count, 6);
+                for (Eigen::Index row = 0; row < count; ++row)
+                    query.R.row(row) = h2ZblPositions(1.07 + 0.08 * row);
+                EigenMatrix covariance;
+                model.calculateObservationPosteriorCovariance(
+                    query.R, covariance, false);
+                ASSERT_TRUE(covariance.allFinite());
+                for (const auto convention:
+                     {GaussianProcessRegression::VarianceConvention::Latent,
+                      GaussianProcessRegression::VarianceConvention::
+                          Predictive}) {
+                    model.setVarianceConvention(convention);
+                    model.calculateVarianceDispatched(query);
+                    Eigen::VectorXd marginal;
+                    aux::AuxiliaryFunctionality{}
+                        .assembleVectorFromEnergyAndGradient(query, marginal);
+                    Eigen::VectorXd expected = covariance.diagonal();
+                    if (convention == GaussianProcessRegression::
+                                          VarianceConvention::Predictive)
+                        expected.array() += model.getLikGaussian().getSigma2() *
+                                            model.outputScale() *
+                                            model.outputScale();
+                    expected *= model.reportedVarianceCalibrationFactor();
+                    ASSERT_EQ(marginal.size(), expected.size());
+                    EXPECT_LT((marginal - expected).norm(), 2e-10);
+                }
+            }
+        }
+    }
+}
+
 TEST(ActivePosteriorTest, MarginalQueryAvoidsResidualJointSelfMatrices)
 {
     class CountedCorrection final : public KernelOperator {
@@ -11694,6 +12915,248 @@ TEST(ActivePosteriorTest, RepeatedBackgroundGeometryRetainsConditionalMean)
             dense.calculatePotentialDispatched(reference);
             EXPECT_LT((query.E - reference.E).norm(), 2e-10);
             EXPECT_LT((query.G - reference.G).norm(), 2e-10);
+        }
+    }
+}
+
+TEST(ActivePosteriorTest, MinimumModeRefitReusesMeasuredRowTrust)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setActivePosteriorRefits(true);
+    Observation training = activePosteriorTraining();
+    training.E *= -1.0;
+    training.G *= -1.0;
+    model.updateModelWithFullData(training);
+    model.markHyperparametersFitted();
+    ASSERT_TRUE(model.isDecomposedSuccessfully());
+
+    Observation predicted;
+    predicted.R.resize(2, 6);
+    predicted.R.row(0) = h2ZblPositions(1.01);
+    predicted.R.row(1) = h2ZblPositions(1.17);
+    model.calculatePotentialDispatched(predicted);
+    for (const double error: {0.0, 100.0}) {
+        SCOPED_TRACE(error);
+        Observation measured = predicted;
+        measured.G(1, 0) += error;
+        GaussianProcessRegression::RefitTrustReport report;
+        double force_sd = 0.0;
+        const auto before_measurement = PhaseTimers::variance_count;
+        const auto verdict = model.measuredRowsAgreeWithPosterior(
+            measured, ConvergenceNormType::L2_NORM, nullptr, &force_sd, nullptr,
+            4.0, &report);
+        ASSERT_NE(verdict,
+                  GaussianProcessRegression::MeasuredRowVerdict::Unmeasurable);
+        EXPECT_EQ(PhaseTimers::variance_count - before_measurement, 2);
+        ASSERT_GT(force_sd, 0.0);
+
+        for (const double tolerance: {0.25 * force_sd, 10.0 * force_sd}) {
+            SCOPED_TRACE(tolerance);
+            const bool expected = model.configureMinimumModeRefit(
+                measured, tolerance, ConvergenceNormType::L2_NORM);
+            const bool expected_active = model.hasPendingActivePosteriorRefit();
+            const bool expected_residual = model.hasPendingResidualModelRefit();
+            const auto before_reuse = PhaseTimers::variance_count;
+            const bool actual = model.configureMinimumModeRefit(
+                measured, tolerance, ConvergenceNormType::L2_NORM, &report);
+            EXPECT_EQ(actual, expected);
+            EXPECT_EQ(model.hasPendingActivePosteriorRefit(), expected_active);
+            EXPECT_EQ(model.hasPendingResidualModelRefit(), expected_residual);
+            EXPECT_EQ(PhaseTimers::variance_count, before_reuse);
+        }
+    }
+}
+
+TEST(ActivePosteriorTest, MinimumModeRefitRejectsStaleTrustReport)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setActivePosteriorRefits(true);
+    const Observation training = activePosteriorTraining();
+    model.updateModelWithFullData(training);
+    model.markHyperparametersFitted();
+
+    Observation measured;
+    measured.R.resize(2, 6);
+    measured.R.row(0) = h2ZblPositions(1.01);
+    measured.R.row(1) = h2ZblPositions(1.17);
+    model.calculatePotentialDispatched(measured);
+    GaussianProcessRegression::RefitTrustReport report;
+    ASSERT_NE(model.measuredRowsAgreeWithPosterior(
+                  measured, ConvergenceNormType::L2_NORM, nullptr, nullptr,
+                  nullptr, 1.0, &report),
+              GaussianProcessRegression::MeasuredRowVerdict::Unmeasurable);
+    const auto expect_remeasurement = [&](const Observation& acquired,
+                                          ConvergenceNormType norm) {
+        const auto before = PhaseTimers::variance_count;
+        (void)model.configureMinimumModeRefit(acquired, 1e-12, norm, &report);
+        EXPECT_EQ(PhaseTimers::variance_count - before, 2);
+    };
+    Observation changed_force = measured;
+    changed_force.G(1, 0) += 1.0;
+    expect_remeasurement(changed_force, ConvergenceNormType::L2_NORM);
+    Observation changed_position = measured;
+    changed_position.R(1, 3) += 0.01;
+    expect_remeasurement(changed_position, ConvergenceNormType::L2_NORM);
+    expect_remeasurement(measured, ConvergenceNormType::LINF_NORM);
+    model.updateModelWithFullData(training);
+    expect_remeasurement(measured, ConvergenceNormType::L2_NORM);
+
+    const auto refresh_report = [&]() {
+        ASSERT_NE(model.measuredRowsAgreeWithPosterior(
+                      measured, ConvergenceNormType::L2_NORM, nullptr, nullptr,
+                      nullptr, 1.0, &report),
+                  GaussianProcessRegression::MeasuredRowVerdict::Unmeasurable);
+    };
+    refresh_report();
+    GaussianProcessRegression other;
+    configureActivePosteriorModel(other);
+    other.setActivePosteriorRefits(true);
+    other.updateModelWithFullData(training);
+    other.markHyperparametersFitted();
+    auto before = PhaseTimers::variance_count;
+    (void)other.configureMinimumModeRefit(
+        measured, 1e-12, ConvergenceNormType::L2_NORM, &report);
+    EXPECT_EQ(PhaseTimers::variance_count - before, 2);
+
+    model.updateModelWithFullData(training);
+    refresh_report();
+    const auto epoch = model.factorEpoch();
+    const Eigen::VectorXd theta =
+        model.getSexpAtCovarianceFunction().combineParameters();
+    Eigen::VectorXd changed_theta = theta;
+    changed_theta(0) += 0.01;
+    model.setParameters(changed_theta);
+    EXPECT_EQ(model.factorEpoch(), epoch);
+    expect_remeasurement(measured, ConvergenceNormType::L2_NORM);
+    model.setParameters(theta);
+    model.updateModelWithFullData(training);
+
+    refresh_report();
+    model.setUsePrecisionMatrix(true);
+    expect_remeasurement(measured, ConvergenceNormType::L2_NORM);
+    model.setUsePrecisionMatrix(false);
+    refresh_report();
+    model.setUncertaintyMode(UncertaintyMode::BMA);
+    before = PhaseTimers::variance_count;
+    (void)model.configureMinimumModeRefit(
+        measured, 1e-12, ConvergenceNormType::L2_NORM, &report);
+    EXPECT_GE(PhaseTimers::variance_count - before, 2);
+}
+
+TEST(ActivePosteriorTest, MinimumModeRefitRejectsChangedVariancePolicy)
+{
+    enum class Policy {
+        Convention,
+        SubsetCount,
+        ForcedIds,
+        VirtualNoise,
+        VirtualReplacement,
+        VirtualClear,
+        RobustNoise,
+        RobustReplacement,
+        RobustClear,
+        InvalidRobustClear
+    };
+    for (const auto policy:
+         {Policy::Convention, Policy::SubsetCount, Policy::ForcedIds,
+          Policy::VirtualNoise, Policy::VirtualReplacement,
+          Policy::VirtualClear, Policy::RobustNoise, Policy::RobustReplacement,
+          Policy::RobustClear, Policy::InvalidRobustClear}) {
+        SCOPED_TRACE(static_cast<int>(policy));
+        GaussianProcessRegression model;
+        configureActivePosteriorModel(model);
+        model.setActivePosteriorRefits(true);
+        Observation training = activePosteriorTraining();
+        training.E *= -1.0;
+        training.G *= -1.0;
+        model.updateModelWithFullData(training);
+        model.markHyperparametersFitted();
+        ASSERT_TRUE(model.isDecomposedSuccessfully());
+
+        Observation measured;
+        measured.R.resize(2, 6);
+        measured.R.row(0) = h2ZblPositions(1.01);
+        measured.R.row(1) = h2ZblPositions(1.17);
+        auto& likelihood = model.getLikGaussian();
+        if (policy == Policy::VirtualReplacement ||
+            policy == Policy::VirtualClear)
+            likelihood.setVirtualGeometryNoise(measured.R, 0.05);
+        if (policy == Policy::RobustReplacement ||
+            policy == Policy::RobustClear ||
+            policy == Policy::InvalidRobustClear)
+            likelihood.setGeometryExtraNoise(
+                measured.R, Eigen::VectorXd::Constant(measured.R.rows(), 0.05));
+        model.calculatePotentialDispatched(measured);
+        GaussianProcessRegression::RefitTrustReport report;
+        double initial_sd = 0.0;
+        ASSERT_NE(model.measuredRowsAgreeWithPosterior(
+                      measured, ConvergenceNormType::L2_NORM, nullptr,
+                      &initial_sd, nullptr, 1.0, &report),
+                  GaussianProcessRegression::MeasuredRowVerdict::Unmeasurable);
+        const auto epoch = model.factorEpoch();
+        switch (policy) {
+            case Policy::Convention:
+                model.setVarianceConvention(
+                    GaussianProcessRegression::VarianceConvention::Latent);
+                break;
+            case Policy::SubsetCount:
+                model.setVarianceSubsetConfigurations(1);
+                break;
+            case Policy::ForcedIds:
+                model.setVarianceSubsetConfigurationIds({0, 2});
+                break;
+            case Policy::VirtualNoise:
+            case Policy::VirtualReplacement:
+                likelihood.setVirtualGeometryNoise(measured.R, 0.1);
+                break;
+            case Policy::VirtualClear:
+                likelihood.setVirtualGeometryNoise(Coord{}, 0.0);
+                break;
+            case Policy::RobustNoise:
+            case Policy::RobustReplacement:
+                likelihood.setGeometryExtraNoise(
+                    measured.R,
+                    Eigen::VectorXd::Constant(measured.R.rows(), 0.1));
+                break;
+            case Policy::RobustClear:
+                likelihood.setGeometryExtraNoise(Coord{}, Eigen::VectorXd{});
+                break;
+            case Policy::InvalidRobustClear:
+                likelihood.setGeometryExtraNoise(measured.R, Eigen::VectorXd{});
+                break;
+        }
+        EXPECT_EQ(model.factorEpoch(), epoch);
+        double current_sd = 0.0;
+        ASSERT_NE(
+            model.measuredRowsAgreeWithPosterior(
+                measured, ConvergenceNormType::L2_NORM, nullptr, &current_sd),
+            GaussianProcessRegression::MeasuredRowVerdict::Unmeasurable);
+        ASSERT_GT(current_sd, 0.0);
+        if (policy == Policy::Convention || policy == Policy::VirtualClear ||
+            policy == Policy::RobustClear ||
+            policy == Policy::InvalidRobustClear)
+            EXPECT_LT(current_sd, initial_sd);
+        if (policy == Policy::VirtualNoise ||
+            policy == Policy::VirtualReplacement ||
+            policy == Policy::RobustNoise ||
+            policy == Policy::RobustReplacement)
+            EXPECT_GT(current_sd, initial_sd);
+
+        for (const double tolerance: {0.5 * current_sd, 2.0 * initial_sd}) {
+            SCOPED_TRACE(tolerance);
+            const bool expected = model.configureMinimumModeRefit(
+                measured, tolerance, ConvergenceNormType::L2_NORM);
+            const bool expected_active = model.hasPendingActivePosteriorRefit();
+            const bool expected_residual = model.hasPendingResidualModelRefit();
+            const auto before = PhaseTimers::variance_count;
+            const bool actual = model.configureMinimumModeRefit(
+                measured, tolerance, ConvergenceNormType::L2_NORM, &report);
+            EXPECT_EQ(PhaseTimers::variance_count - before, 2);
+            EXPECT_EQ(actual, expected);
+            EXPECT_EQ(model.hasPendingActivePosteriorRefit(), expected_active);
+            EXPECT_EQ(model.hasPendingResidualModelRefit(), expected_residual);
         }
     }
 }
@@ -14163,6 +15626,26 @@ TEST_F(PairMotionScaleTest, BarelyMovingPairSeedsAtTheChemicalScaleWhenFloored)
                 chemical, 1e-12);
 }
 
+TEST_F(PairMotionScaleTest, InlaLengthScaleFloorUsesTheCovalentScale)
+{
+    gpr::AtomsConfiguration conf = threeHydrogens();
+    conf.atomicNrs.resize(1, 3);
+    conf.atomicNrs.setConstant(1);
+    conf.type = conf.atoms_mov.type;
+    gpr::InputParameters params;
+    this->initialize(params, conf);
+    const double diameter = 10.0;
+    this->setLengthScaleSeedChemicalFloor(false);
+    EXPECT_NEAR(this->inlaMinimumLengthScaleForTesting(diameter),
+                diameter * 1.0e-3, 1.0e-15);
+    this->setLengthScaleSeedChemicalFloor(true);
+    const priors::CovalentBondPrior bond_prior(conf);
+    const double chemical = 1.0 / bond_prior.lengthScalePerPairtype()(0);
+    ASSERT_GT(chemical, diameter * 1.0e-3);
+    EXPECT_NEAR(this->inlaMinimumLengthScaleForTesting(diameter), chemical,
+                1.0e-12);
+}
+
 TEST_F(PairMotionScaleTest, ScaleMeasuresChangesOfEachPair)
 {
     gpr::Coord positions(2, 9);
@@ -14287,6 +15770,8 @@ TEST_F(PairMotionScaleTest, ColdStartUsesInverseBondLengthUnits)
 
 }  // namespace gpr::tests
 
+namespace gpr::tests {
+
 TEST(PairLocalSensitivityAction, MatchesDenseTilesAndFiniteDifferences)
 {
     const auto configuration = makePairLocalConfiguration();
@@ -14389,3 +15874,178 @@ TEST(PairLocalSensitivityAction, MatchesDenseTilesAndFiniteDifferences)
         }
     }
 }
+
+namespace {
+
+// Fit objective of the retained density: marginal likelihood with the
+// kernel's intrinsic priors, plus the selected MAP penalty.
+double fitObjective(gpr::GaussianProcessRegression& model,
+                    const Eigen::VectorXd& theta, const gpr::EigenMatrix& x,
+                    const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
+                    const funcmin::MapObjectiveConfig& penalty)
+{
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    gpr::EnergyAndGradient objective(energy, gradient);
+    model.evaluateEnergyAndGradient(theta, x, x_ind, y, objective);
+    funcmin::applyMapPenalty(theta, penalty, energy, nullptr);
+    return energy;
+}
+
+// Central second difference of the fit objective along two coordinates.
+double objectiveMixedDifference(
+    gpr::GaussianProcessRegression& model, const Eigen::VectorXd& theta,
+    const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
+    const Eigen::VectorXd& y, const funcmin::MapObjectiveConfig& penalty,
+    const Eigen::VectorXd& u, const Eigen::VectorXd& v, double step)
+{
+    const auto value = [&](double a, double b) {
+        return fitObjective(model, theta + a * step * u + b * step * v, x,
+                            x_ind, y, penalty);
+    };
+    return (value(1.0, 1.0) - value(1.0, -1.0) - value(-1.0, 1.0) +
+            value(-1.0, -1.0)) /
+           (4.0 * step * step);
+}
+
+}  // namespace
+
+TEST_F(GaussianProcessRegressionTest,
+       FittedHyperparameterInformationMatchesFitObjectiveCurvature)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    this->setHssvdBackend(false);
+    this->setRetainFittedHyperparameterDensity(true);
+    const Eigen::VectorXd& theta = inputs.w;
+    this->setParameters(theta);
+
+    funcmin::MapObjectiveConfig penalty;
+    penalty.barrier_strength = 0.0;
+    penalty.weight_mode = MapPriorWeightMode::Annealed;
+    penalty.parameter_lower = (theta.array() - 5.0).matrix();
+    penalty.parameter_upper = (theta.array() + 5.0).matrix();
+
+    Eigen::Index configurations = 0;
+    for (Eigen::Index i = 0; i < x1_ind.size(); ++i)
+        if (x1_ind(i) == 0.0) ++configurations;
+    const Eigen::Index dimensions =
+        static_cast<Eigen::Index>(x1_ind.maxCoeff());
+    const Coord positions = x1.topLeftCorner(configurations, dimensions);
+    this->captureFittedHyperparameterDensity(positions, inputs.y, theta,
+                                             penalty, 1.0, false);
+
+    Eigen::MatrixXd information;
+    Eigen::MatrixXd directions;
+    ASSERT_TRUE(this->fittedHyperparameterInformation(information, directions));
+    ASSERT_EQ(directions.rows(), theta.size());
+    ASSERT_EQ(directions.cols(), theta.size());
+    EXPECT_EQ(
+        (directions - Eigen::MatrixXd::Identity(theta.size(), theta.size()))
+            .cwiseAbs()
+            .maxCoeff(),
+        0.0);
+    EXPECT_LE((information - information.transpose()).cwiseAbs().maxCoeff(),
+              1.0e-12 * std::max(1.0, information.cwiseAbs().maxCoeff()));
+
+    for (Eigen::Index i = 0; i < theta.size(); ++i) {
+        for (Eigen::Index j = i; j < theta.size(); ++j) {
+            const Eigen::VectorXd u = directions.col(i);
+            const Eigen::VectorXd v = directions.col(j);
+            // The difference converges at second order in the step; the
+            // finer step must agree with the analytic entry at least as
+            // closely as the coarser one.
+            const double coarse = objectiveMixedDifference(
+                *this, theta, x1, x1_ind, inputs.y, penalty, u, v, 4.0e-3);
+            const double fine = objectiveMixedDifference(
+                *this, theta, x1, x1_ind, inputs.y, penalty, u, v, 2.0e-3);
+            const double entry = information(i, j);
+            SCOPED_TRACE(::testing::Message() << "entry " << i << "," << j);
+            EXPECT_LE(std::abs(fine - entry),
+                      std::abs(coarse - entry) + 1.0e-9);
+            EXPECT_NEAR(fine, entry, 1.0e-4 * std::max(1.0, std::abs(entry)));
+        }
+    }
+    // The snapshot describes the committed parameters only.
+    this->setParameters(Eigen::VectorXd(theta.array() + 1.0e-3));
+    EXPECT_FALSE(
+        this->fittedHyperparameterInformation(information, directions));
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       FittedHyperparameterInformationReducesToTheActiveParameters)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    this->setHssvdBackend(false);
+    this->setRetainFittedHyperparameterDensity(true);
+    const Eigen::VectorXd& theta = inputs.w;
+    this->setParameters(theta);
+
+    funcmin::MapObjectiveConfig penalty;
+    penalty.barrier_strength = 0.0;
+    penalty.weight_mode = MapPriorWeightMode::Annealed;
+    penalty.parameter_lower = (theta.array() - 5.0).matrix();
+    penalty.parameter_upper = (theta.array() + 5.0).matrix();
+    penalty.active_parameters = {true, false, true};
+
+    const Coord positions = x1.topLeftCorner(2, 6);
+    this->captureFittedHyperparameterDensity(positions, inputs.y, theta,
+                                             penalty, 1.0, false);
+    Eigen::MatrixXd information;
+    Eigen::MatrixXd directions;
+    ASSERT_TRUE(this->fittedHyperparameterInformation(information, directions));
+    ASSERT_EQ(directions.cols(), 2);
+    EXPECT_EQ((directions.col(0) - Eigen::VectorXd::Unit(3, 0)).norm(), 0.0);
+    EXPECT_EQ((directions.col(1) - Eigen::VectorXd::Unit(3, 2)).norm(), 0.0);
+    ASSERT_EQ(information.rows(), 2);
+    const double reference =
+        objectiveMixedDifference(*this, theta, x1, x1_ind, inputs.y, penalty,
+                                 Eigen::VectorXd(directions.col(0)),
+                                 Eigen::VectorXd(directions.col(1)), 2.0e-3);
+    EXPECT_NEAR(information(0, 1), reference,
+                1.0e-4 * std::max(1.0, std::abs(reference)));
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       FittedHyperparameterDensityIsNotRetainedByDefault)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    this->setHssvdBackend(false);
+    EXPECT_FALSE(this->retainsFittedHyperparameterDensity());
+    this->setParameters(inputs.w);
+    funcmin::MapObjectiveConfig penalty;
+    penalty.parameter_lower = (inputs.w.array() - 5.0).matrix();
+    penalty.parameter_upper = (inputs.w.array() + 5.0).matrix();
+    const Coord positions = x1.topLeftCorner(2, 6);
+    this->captureFittedHyperparameterDensity(positions, inputs.y, inputs.w,
+                                             penalty, 1.0, false);
+    Eigen::MatrixXd information;
+    Eigen::MatrixXd directions;
+    EXPECT_FALSE(
+        this->fittedHyperparameterInformation(information, directions));
+    this->setRetainFittedHyperparameterDensity(true);
+    this->captureFittedHyperparameterDensity(positions, inputs.y, inputs.w,
+                                             penalty, 1.0, false);
+    EXPECT_TRUE(this->fittedHyperparameterInformation(information, directions));
+    this->setRetainFittedHyperparameterDensity(false);
+    EXPECT_FALSE(
+        this->fittedHyperparameterInformation(information, directions));
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       PhysicalDiagonalRegularizationAddsJitterToTheLikelihoodVariance)
+{
+    configureTrainingGeometryModel(*this, conf_info);
+    this->getLikGaussian().setSigma2(1.0e-5);
+
+    this->setJitterSigma2(0.0);
+    EXPECT_DOUBLE_EQ(this->getPhysicalTotalDiagonalRegularization(), 1.0e-5);
+
+    this->setJitterSigma2(1.0e-4);
+    EXPECT_DOUBLE_EQ(this->getPhysicalTotalDiagonalRegularization(), 1.1e-4);
+    EXPECT_GT(this->getPhysicalTotalDiagonalRegularization(), 1.0e-5);
+}
+
+}  // namespace gpr::tests

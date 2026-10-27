@@ -56,6 +56,70 @@ int mpiRank()
 
 }  // namespace
 
+TEST(OieOracleConsensusTest, MeasuresRootSelectedPositionOnce)
+{
+    initializeMpiIfAvailable();
+    Eigen::VectorXd positions = Eigen::VectorXd::Constant(6, 1.0 + mpiRank());
+    int local_calls = 0;
+    gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd& x) {
+        ++local_calls;
+        return std::pair<double, Eigen::VectorXd>{x.squaredNorm(), 2.0 * x};
+    };
+    const auto [energy, gradient] =
+        gpr::neb::detail::evaluateOieOraclePosition(positions, oracle);
+    EXPECT_EQ(local_calls, mpiRank() == 0 ? 1 : 0);
+    EXPECT_DOUBLE_EQ(energy, 6.0);
+    ASSERT_EQ(gradient.size(), 6);
+    EXPECT_EQ((gradient.array() == 2.0).count(), 6);
+}
+
+TEST(OieOracleConsensusTest, SharesSinglePositionOracleRefusal)
+{
+    initializeMpiIfAvailable();
+    int local_calls = 0;
+    gpr::neb::NEBOracle oracle =
+        [&](const Eigen::VectorXd&) -> std::pair<double, Eigen::VectorXd> {
+        ++local_calls;
+        throw std::runtime_error("measurement refused");
+    };
+    EXPECT_THROW((void)gpr::neb::detail::evaluateOieOraclePosition(
+                     Eigen::VectorXd::Zero(6), oracle),
+                 std::runtime_error);
+    EXPECT_EQ(local_calls, mpiRank() == 0 ? 1 : 0);
+}
+
+TEST(OieOracleConsensusTest, SharesSinglePositionOracleSessionRestart)
+{
+    initializeMpiIfAvailable();
+    int local_calls = 0;
+    gpr::neb::NEBOracle oracle =
+        [&](const Eigen::VectorXd&) -> std::pair<double, Eigen::VectorXd> {
+        ++local_calls;
+        throw gpr::neb::OracleSessionRestartRequested{};
+    };
+    EXPECT_THROW((void)gpr::neb::detail::evaluateOieOraclePosition(
+                     Eigen::VectorXd::Zero(6), oracle),
+                 gpr::neb::OracleSessionRestartRequested);
+    EXPECT_EQ(local_calls, mpiRank() == 0 ? 1 : 0);
+}
+
+TEST(OieOracleConsensusTest, SharesSinglePositionGradientDimensionRefusal)
+{
+    initializeMpiIfAvailable();
+    for (const int dimension: {5, 7}) {
+        int local_calls = 0;
+        const gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd&) {
+            ++local_calls;
+            return std::pair<double, Eigen::VectorXd>{
+                0.0, Eigen::VectorXd::Ones(dimension)};
+        };
+        EXPECT_THROW((void)gpr::neb::detail::evaluateOieOraclePosition(
+                         Eigen::VectorXd::Zero(6), oracle),
+                     std::runtime_error);
+        EXPECT_EQ(local_calls, mpiRank() == 0 ? 1 : 0);
+    }
+}
+
 TEST(OieOracleConsensusTest, EvaluatesEachCartesianStencilPositionOnce)
 {
     initializeMpiIfAvailable();
@@ -95,6 +159,37 @@ TEST(OieOracleConsensusTest, EvaluatesEachCartesianStencilPositionOnce)
                   0.0);
         EXPECT_DOUBLE_EQ(measured.energy[i],
                          0.5 * positions.col(i).dot(expected));
+    }
+}
+
+TEST(OieOracleConsensusTest, NonstandardOracleExceptionsInvalidateOwnedColumns)
+{
+    initializeMpiIfAvailable();
+    const int count = 2 * mpiSize();
+    const Eigen::MatrixXd positions = Eigen::MatrixXd::Ones(3, count);
+    const auto single =
+        [&](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        if (mpiRank() == mpiSize() - 1) throw 42;
+        return {3.0, x};
+    };
+    const gpr::neb::NEBBatchOracle batch =
+        [&](const std::vector<Eigen::VectorXd>& points) {
+            std::vector<std::pair<double, Eigen::VectorXd>> result;
+            for (const auto& point: points)
+                result.push_back(single(point));
+            return result;
+        };
+    for (const auto* provider:
+         {static_cast<const gpr::neb::NEBBatchOracle*>(nullptr), &batch}) {
+        const auto measured = gpr::neb::detail::evaluateOwnedOraclePositions(
+            positions, single, provider, 0);
+        ASSERT_EQ(measured.valid.size(), static_cast<std::size_t>(count));
+        for (int i = 0; i < count; ++i) {
+            const bool valid = i % mpiSize() != mpiSize() - 1;
+            EXPECT_EQ(measured.valid[i] != 0, valid) << i;
+            EXPECT_EQ(measured.energy[i], valid ? 3.0 : 0.0);
+            EXPECT_EQ(measured.gradient.row(i).sum(), valid ? 3.0 : 0.0);
+        }
     }
 }
 
@@ -481,6 +576,97 @@ TEST(OieOracleConsensusTest, LazyPotentialOracleTracksEnergyAndForceNoise)
     EXPECT_DOUBLE_EQ(energy_noise_rms, 0.03);
     EXPECT_DOUBLE_EQ(force_noise_rms, 0.07);
     EXPECT_EQ(oracle_calls, 3);
+}
+
+TEST(OieOracleConsensusTest, LazyBatchKeepsBothNoiseMediansAndCountsFailures)
+{
+    int calls = 0, singles = 0, batches = 0;
+    double seconds = 0.0, energy_noise = 0.0, force_noise = 0.0;
+    bool fail = false;
+    std::shared_ptr<gpr::neb::detail::LazyPotentialOracleState> state;
+    const std::array<double, 9> box = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+    auto single = gpr::neb::makeLazyPotentialOracle(
+        [&] {
+            const auto evaluate = [&](long N, const double* R, const int*,
+                                      double* F, double* U, double* en,
+                                      double* fn, const double*) {
+                if (fail && R[0] == 2.0) throw 42;
+                std::copy_n(R, 3 * N, F);
+                *U = R[0];
+                if (en) *en = 0.02 * R[0];
+                if (fn) *fn = 0.06 * R[0];
+            };
+            auto wrapper = pot::PotentialWrapper::from_force_with_uncertainty(
+                [&, evaluate](long N, const double* R, const int* Z, double* F,
+                              double* U, double* en, double* fn,
+                              const double* cell) {
+                    ++singles;
+                    evaluate(N, R, Z, F, U, en, fn, cell);
+                });
+            wrapper.setForceBatchWithUncertainty(
+                [&, evaluate](long N, std::size_t B, const double* R,
+                              const int* Z, double* F, double* U, double* en,
+                              double* fn, const double* cell) {
+                    ++batches;
+                    for (std::size_t b = 0; b < B; ++b)
+                        evaluate(N, R + 3 * N * b, Z, F + 3 * N * b, U + b,
+                                 en ? en + b : nullptr, fn ? fn + b : nullptr,
+                                 cell);
+                });
+            return wrapper;
+        },
+        {1}, box, calls, &seconds, &energy_noise, nullptr, &force_noise,
+        &state);
+    const std::vector<Eigen::VectorXd> points = {Eigen::Vector3d(1, 0, 0),
+                                                 Eigen::Vector3d(2, 0, 0),
+                                                 Eigen::Vector3d(3, 0, 0)};
+    const auto batch = gpr::neb::makeLazyPotentialBatchOracle(state);
+    const auto result = batch(points);
+    ASSERT_EQ(result.size(), 3U);
+    EXPECT_EQ(calls, 3);
+    EXPECT_EQ(batches, 1);
+    EXPECT_EQ(singles, 0);
+    EXPECT_DOUBLE_EQ(energy_noise, 0.04);
+    EXPECT_DOUBLE_EQ(force_noise, 0.12);
+    for (std::size_t b = 0; b < points.size(); ++b) {
+        EXPECT_EQ(result[b].first, points[b][0]);
+        EXPECT_TRUE(result[b].second.isApprox(-points[b], 0.0));
+    }
+    fail = true;
+    const double before = seconds;
+    EXPECT_THROW(batch(points), int);
+    EXPECT_EQ(calls, 6);
+    EXPECT_GT(seconds, before);
+    EXPECT_DOUBLE_EQ(energy_noise, 0.04);
+    EXPECT_DOUBLE_EQ(force_noise, 0.12);
+    EXPECT_THROW(single(points[1]), int);
+    EXPECT_EQ(calls, 7);
+}
+
+TEST(OieOracleConsensusTest, LazyFallbackCountsOnlyAttemptedPointsOnFailure)
+{
+    int calls = 0;
+    double seconds = 0.0;
+    std::shared_ptr<gpr::neb::detail::LazyPotentialOracleState> state;
+    const std::array<double, 9> box = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+    gpr::neb::makeLazyPotentialOracle(
+        [] {
+            return pot::PotentialWrapper([](long N, const double* R, const int*,
+                                            double* F, double* U, double*,
+                                            const double*) {
+                if (R[0] == 2.0) throw std::runtime_error("point refused");
+                std::copy_n(R, 3 * N, F);
+                *U = R[0];
+            });
+        },
+        {1}, box, calls, &seconds, nullptr, nullptr, nullptr, &state);
+    const std::vector<Eigen::VectorXd> points = {Eigen::Vector3d(1, 0, 0),
+                                                 Eigen::Vector3d(2, 0, 0),
+                                                 Eigen::Vector3d(3, 0, 0)};
+    const auto batch = gpr::neb::makeLazyPotentialBatchOracle(state);
+    EXPECT_THROW(batch(points), std::runtime_error);
+    EXPECT_EQ(calls, 2);
+    EXPECT_GT(seconds, 0.0);
 }
 
 #if defined(USE_READCON_DB) && defined(GPR_HAVE_MPI)

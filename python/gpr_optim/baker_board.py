@@ -13,13 +13,19 @@ from __future__ import annotations
 
 from typing import Any
 
+# ``--gp-model-profile`` spelling on the Baker production board:
+# README.md, docs/orgmode/howto_gpneb.org, and
+# bench/fireworks/scripts/baker_firetasks.py. The same token is the
+# classic joint energy-force profile; it is not a rename of that profile.
+PUBLICATION_MODEL_PROFILE = "gprd_zbl"
+
 
 def production_baker_gpneb_config(**overrides: Any):
     """Return a low-level ``GPNEBConfig`` with classic board pins.
 
     Parameters
     ----------
-    **overrides
+    ``**overrides``
         Optional field overrides after defaults are applied.
 
     Returns
@@ -57,14 +63,53 @@ def production_baker_nimages() -> int:
     return 8
 
 
+def resolve_model_profile(model_profile: Any):
+    """Map a saddle-helper ``model_profile`` argument onto ``GPModelProfile``.
+
+    ``None`` means the caller opted out: do not assign the config field,
+    so the library default stays. Strings follow ``--gp-model-profile``
+    (``gprd_zbl``, ``chemgp``, ``extended``, and the documented aliases).
+
+    No Birkholz launch file in this tree names a profile. Baker production
+    board configs do, and that spelling is :data:`PUBLICATION_MODEL_PROFILE`.
+    """
+    if model_profile is None:
+        return None
+    from gpr_optim._core import GPModelProfile
+
+    if isinstance(model_profile, GPModelProfile):
+        return model_profile
+    member_name = getattr(model_profile, "name", None)
+    if isinstance(member_name, str) and hasattr(GPModelProfile, member_name):
+        return getattr(GPModelProfile, member_name)
+    key = str(model_profile).strip().lower().replace("-", "_")
+    table = {
+        "chemgp": GPModelProfile.CHEMGP,
+        "chem_gp": GPModelProfile.CHEMGP,
+        "gprd_zbl": GPModelProfile.GPRD_ZBL,
+        "zbl": GPModelProfile.GPRD_ZBL,
+        "extended": GPModelProfile.EXTENDED,
+    }
+    try:
+        return table[key]
+    except KeyError:
+        raise ValueError(
+            f"unknown model_profile {model_profile!r}; expected one of "
+            "gprd_zbl, chemgp, extended"
+        ) from None
+
+
 def production_baker_high_level_kwargs() -> dict[str, Any]:
     """Keyword defaults for ``gpr_optim.neb.GPNEB`` matching the board.
 
-    High-level driver default acquisition is still library-historical (ucb);
-    call sites that want the recorded board should pass these kwargs.
+    High-level driver default acquisition is still library-historical (ucb).
+    ``model_profile`` is repeated here so the board dict itself names
+    :data:`PUBLICATION_MODEL_PROFILE`. Call sites that want the recorded
+    board should pass these kwargs.
     """
     return {
         "acquisition": "max_variance",
+        "model_profile": PUBLICATION_MODEL_PROFILE,
         "use_mmf": False,
         "verbose": False,
         "use_idpp": True,

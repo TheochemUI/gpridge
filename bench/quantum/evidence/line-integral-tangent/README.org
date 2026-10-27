@@ -1,0 +1,17 @@
+#+title: C++ fixed-energy instanton tangent controls
+
+The source digest file identifies the corrected force and three measured
+test programs. The dependency digest identifies the linked GPR library.
+The negative-control build uses LineIntegralNEB.h from revision 871126653
+with the identical LineIntegralGuardsTest.cpp identified in source.sha256.
+It rejects guard 32, the first asymmetric-maximum force check.
+
+LineIntegralNEB.txt records 281 action, rotation, contour and orbit checks.
+LineIntegralGuards.txt records 37 SIDPP, constraint, curved-path and tangent
+checks. GPLineIntegralNEB.txt records six molecular-model checks and the
+native-call comparison. The potentials are analytic; these timings do not
+measure electronic-structure performance.
+
+exit-code.txt is zero for the combined validation recipe. The baseline exit
+code of one is its expected rejection, not a successful unchanged solver.
+The full quantum suite retains the ArcTailOptimizerTest failure.

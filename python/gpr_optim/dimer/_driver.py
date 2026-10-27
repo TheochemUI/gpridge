@@ -13,9 +13,35 @@ the accumulated training set + fitted theta + layered-chain config.
 from __future__ import annotations
 
 import time
-from typing import Optional
+from typing import Any, Optional
 
 import numpy as np
+
+from gpr_optim.baker_board import (
+    resolve_model_profile,
+)
+
+
+def _frozen_indices(atoms) -> list[int]:
+    """Indices ASE fixes with :class:`ase.constraints.FixAtoms`.
+
+    Any other constraint is refused: the dimer can freeze whole atoms and
+    nothing narrower, and silently moving atoms the caller constrained is
+    worse than an error.
+    """
+    from ase.constraints import FixAtoms
+
+    frozen: set[int] = set()
+    for constraint in atoms.constraints:
+        if not isinstance(constraint, FixAtoms):
+            raise ValueError(
+                f"GPDimer cannot honour the constraint {type(constraint).__name__}; "
+                "only ase.constraints.FixAtoms is supported"
+            )
+        frozen.update(int(i) for i in constraint.index)
+    if len(frozen) >= len(atoms):
+        raise ValueError("GPDimer needs at least one atom that is not fixed")
+    return sorted(frozen)
 
 
 class GPDimer:
@@ -37,6 +63,10 @@ class GPDimer:
         Initial dimer orientation. Defaults to a deterministic
         Gaussian seeded by ``seed``.
     seed : int, default 42
+    model_profile : str or GPModelProfile or None
+        Forwarded to the dimer's GP via ``set_model_profile``. The
+        default ``None`` leaves the library profile. ``gprd_zbl`` is the Baker production board spelling.
+        ``None`` leaves the library default.
     """
 
     def __init__(
@@ -48,19 +78,24 @@ class GPDimer:
         orient: Optional[np.ndarray] = None,
         seed: int = 42,
         verbose: bool = True,
+        model_profile: Any = None,
     ):
         self.atoms = atoms.copy()
         self.oracle = oracle
         self.gp = gp
         self.seed = int(seed)
         self.verbose = bool(verbose)
+        self.model_profile = model_profile
 
         n_atoms = len(self.atoms)
+        frozen = _frozen_indices(self.atoms)
+        self._moving = np.setdiff1d(np.arange(n_atoms), frozen).astype(int)
+        n_moving = len(self._moving)
         if orient is None:
             rng = np.random.default_rng(self.seed)
-            v = rng.standard_normal((n_atoms, 3))
-            v /= np.linalg.norm(v)
-            v *= 0.01  # match gprd's default --magnitude
+            v = np.zeros((n_atoms, 3))
+            w = rng.standard_normal((n_moving, 3))
+            v[self._moving] = w / np.linalg.norm(w) * 0.01  # gprd's --magnitude
         else:
             v = np.asarray(orient, dtype=np.float64).reshape(n_atoms, 3)
         self.orient = v
@@ -71,6 +106,7 @@ class GPDimer:
         self.outer_iterations = 0
         self.energy_eV = float("nan")
         self.elapsed_s = float("nan")
+        self.termination_reason = "not_run"
 
     @property
     def warm_started(self) -> bool:
@@ -82,8 +118,20 @@ class GPDimer:
 
         return dimer_force_fn_from_calculator(self.atoms, self.oracle, gp=self.gp)
 
-    def run(self, fmax: float = 0.05, steps: int = 200) -> bool:
-        """Run dimer until convergence or step cap.
+    def run(
+        self,
+        fmax: float = 0.05,
+        steps: int = 200,
+        max_oracle_calls: Optional[int] = None,
+    ) -> bool:
+        """Run dimer until convergence or a limit.
+
+        ``fmax`` is the force criterion (eV/A) and ``steps`` bounds the
+        outer relaxation phases. ``max_oracle_calls`` optionally bounds
+        the true potential evaluations. Whichever limit is reached first
+        ends the search unconverged: ``run`` returns ``False`` and
+        :attr:`termination_reason` names the cause. A diatomic or any
+        system without a first-order saddle ends this way too.
 
         The driver invokes the C++ ``atmd::AtomicDimer`` through the
         nanobind binding, seeds it with the shared GP observations, and
@@ -98,31 +146,53 @@ class GPDimer:
             Observation,
             PotentialWrapper,
         )
-        from gpr_optim._adapters import atoms_config_from_ase
         from gpr_optim._api import default_parameters
+        from gpr_optim.ase_bridge import make_atoms_configuration
+        from gpr_optim._core import canonical_dimer_parameters
 
         n_atoms = len(self.atoms)
         params = default_parameters()
+        # default_parameters() leaves the dimer separation, the rotation and
+        # translation methods and every tolerance at zero; the search needs
+        # the settings gprd runs with.
+        params.update(canonical_dimer_parameters(1 if self.verbose else 0))
+        params["T_dimer"] = float(fmax)
+        params["num_bigiter"] = int(steps)
         params["sigma2"] = 1e-7
         params["jitter_sigma2"] = 0.0
-        params["max_iter"] = int(steps)
 
-        cfg = atoms_config_from_ase(self.atoms)
-        positions_flat = self.atoms.get_positions().reshape(1, -1).astype(np.float64)
+        # The dimer's coordinates, observations and orientation cover the
+        # moving atoms only; the potential still sees every atom.
+        moving = self._moving
+        frozen = np.setdiff1d(np.arange(n_atoms), moving).astype(int)
+        n_moving = len(moving)
+        cols = (3 * moving[:, None] + np.arange(3)).reshape(-1)
+        cfg = make_atoms_configuration(
+            self.atoms,
+            gp_params={"actdist_fro": params.get("actdist_fro", -1.0)},
+            frozen_indices=frozen.tolist(),
+        )
+        positions_flat = (
+            self.atoms.get_positions()[moving].reshape(1, -1).astype(np.float64)
+        )
         if self.gp.n_observations > 0:
-            init_obs = self.gp.to_observation()
+            full = self.gp.to_observation()
+            init_obs = Observation()
+            init_obs.R = np.ascontiguousarray(np.asarray(full.R)[:, cols])
+            init_obs.E = np.asarray(full.E)
+            init_obs.G = np.ascontiguousarray(np.asarray(full.G)[:, cols])
         else:
             init_obs = Observation()
-            init_obs.R = np.zeros((0, 3 * n_atoms), dtype=np.float64)
+            init_obs.R = np.zeros((0, 3 * n_moving), dtype=np.float64)
             init_obs.E = np.zeros((0, 1), dtype=np.float64)
-            init_obs.G = np.zeros((0, 3 * n_atoms), dtype=np.float64)
+            init_obs.G = np.zeros((0, 3 * n_moving), dtype=np.float64)
 
         init_middle = Observation()
         init_middle.R = positions_flat
         init_middle.E = np.zeros((0, 1), dtype=np.float64)
-        init_middle.G = np.zeros((0, 3 * n_atoms), dtype=np.float64)
+        init_middle.G = np.zeros((0, 3 * n_moving), dtype=np.float64)
 
-        orient_flat = self.orient.reshape(1, -1).astype(np.float64)
+        orient_flat = self.orient[moving].reshape(1, -1).astype(np.float64)
 
         dimer = AtomicDimer()
         dimer.initialize(params, init_obs, init_middle, orient_flat, cfg)
@@ -130,6 +200,12 @@ class GPDimer:
         dimer_gp = dimer.get_gpr_model()
         if dimer_gp is not None:
             self.gp.chain._apply_to_gpr_model(dimer_gp)
+            profile = resolve_model_profile(self.model_profile)
+            if profile is not None:
+                dimer_gp.set_model_profile(profile)
+
+        if max_oracle_calls is not None:
+            dimer.set_max_oracle_calls(int(max_oracle_calls))
 
         potential = PotentialWrapper(self._make_force_callback())
 
@@ -140,12 +216,16 @@ class GPDimer:
         final_coord = np.asarray(
             dimer.get_final_coord_of_mid_point(), dtype=np.float64
         ).reshape(-1)
-        if final_coord.size == 3 * n_atoms:
-            self.atoms.set_positions(final_coord.reshape(n_atoms, 3))
+        if final_coord.size == 3 * n_moving:
+            # Only the moving atoms are written back: the fixed ones keep
+            # their input coordinates exactly.
+            positions = self.atoms.get_positions()
+            positions[moving] = final_coord.reshape(n_moving, 3)
+            self.atoms.set_positions(positions)
         elif final_coord.size != 0:
             raise RuntimeError(
                 "AtomicDimer returned a final coordinate vector with "
-                f"{final_coord.size} entries for {n_atoms} atoms"
+                f"{final_coord.size} entries for {n_moving} moving atoms"
             )
 
         for attr, target in (
@@ -155,6 +235,12 @@ class GPDimer:
         ):
             setattr(self, attr, type(getattr(self, attr))(getattr(dimer, target)()))
         self.converged = bool(dimer.get_converged())
+        reason = getattr(dimer, "get_termination_reason", None)
+        self.termination_reason = (
+            str(reason())
+            if callable(reason)
+            else ("force_converged" if self.converged else "unspecified")
+        )
 
         # Refit the shared GP on the post-Dimer observation set so
         # downstream NEB stages and free-energy analyses see a

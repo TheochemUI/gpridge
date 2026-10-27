@@ -1,0 +1,24 @@
+#+TITLE: GP-assisted line-integral tunneling measurements
+
+Terra Slurm job 26853 compiles and runs the three unchanged C++ tests using
+the line-integral headers from commit 6f50159f2. =results.sha256= records their
+source and executable hashes. =exit-code.txt= is zero. =check.sbatch= records
+the compiler and link commands. =dependency-commit.txt= and
+=dependency-inputs.sha256= pin the existing molecular GP library and its
+matching headers; =dependency-unchanged.txt= verifies those bytes after the
+measurement. The molecular GP dependency is built at 5efc696a5, not at the
+line-integral implementation commit. The new adapters compile against that
+dependency's matching headers. =PotentialPath.cpp= is compiled with the same
+compiler and alignment flags as each executable, without a separate quantum
+archive.
+
+The records contain 281 path/orbit checks, six molecular-GP checks, and
+31 SIDPP/fixed-atom/native-refusal/corner-cutting checks. The counts are for
+these three programs; they do not describe the complete quantum suite.
+
+The molecular-GP case takes 37 native evaluations and 1836 GP predictions,
+against 1287 native evaluations for direct LI-NEB. Both searches meet the
+same native tolerances. The benchmark potential is analytic and cheap, so
+the observed GP wall time exceeds the direct wall time. These measurements
+establish a reduction in native calls, not a CPMD wall-time speedup or a
+material rate.

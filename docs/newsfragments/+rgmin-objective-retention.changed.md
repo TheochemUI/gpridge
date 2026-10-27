@@ -1,1 +1,0 @@
-The rgmin MAP adapter reuses raw energy and gradient samples at accepted parameters and the latest trial. Exact keys and final model restoration preserve consistency; automatic anneal budgets use logical work while diagnostics count physical work.

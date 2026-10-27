@@ -193,8 +193,8 @@ TEST(HssvdCholeskyAgreement, MeanAndVarianceAgreeAcrossDistances)
 TEST(HssvdCholeskyAgreement, IntegratedVarianceUsesTheSelectedPosterior)
 {
     for (const bool hssvd: {false, true}) {
-        for (const auto mode: {gpr::UncertaintyMode::EB,
-                              gpr::UncertaintyMode::LAPLACE}) {
+        for (const auto mode:
+             {gpr::UncertaintyMode::EB, gpr::UncertaintyMode::LAPLACE}) {
             SCOPED_TRACE(hssvd);
             SCOPED_TRACE(static_cast<int>(mode));
             auto cfg = twoAtomConfig();
@@ -228,9 +228,8 @@ TEST(HssvdCholeskyAgreement, IntegratedMarginalsMatchBatchedJointCovariance)
 {
     for (const bool pair_tiles: {false, true}) {
         for (const int geometry: {0, 1, 2}) {
-            SCOPED_TRACE(::testing::Message()
-                         << "pair_tiles=" << pair_tiles
-                         << " geometry=" << geometry);
+            SCOPED_TRACE(::testing::Message() << "pair_tiles=" << pair_tiles
+                                              << " geometry=" << geometry);
             auto cfg = twoAtomConfig();
             if (geometry == 1) {
                 cfg.cell[0] = cfg.cell[4] = cfg.cell[8] = 12.0;
@@ -281,9 +280,9 @@ TEST(HssvdCholeskyAgreement, IntegratedMarginalsMatchBatchedJointCovariance)
 TEST(HssvdCholeskyAgreement, TiedPosteriorMatchesItsBaseParameterization)
 {
     for (const bool hssvd: {false, true}) {
-        for (const auto mode: {gpr::UncertaintyMode::MAP,
-                              gpr::UncertaintyMode::EB,
-                              gpr::UncertaintyMode::LAPLACE}) {
+        for (const auto mode:
+             {gpr::UncertaintyMode::MAP, gpr::UncertaintyMode::EB,
+              gpr::UncertaintyMode::LAPLACE}) {
             SCOPED_TRACE(hssvd);
             SCOPED_TRACE(static_cast<int>(mode));
             auto base_config = twoAtomConfig();
@@ -354,16 +353,19 @@ TEST(HssvdCholeskyAgreement, SharedHyperparametersPreserveConditionalMixture)
             const double weight = posterior.weights()[k];
             mass += weight;
             mean += weight * value;
-            second += weight *
-                      (conditional_covariance + value * value.transpose());
+            second +=
+                weight * (conditional_covariance + value * value.transpose());
         }
         EXPECT_NEAR(mass, 1.0, 1e-12);
         Eigen::VectorXd actual_mean(7);
         actual_mean << actual.E(0, 0), actual.G.row(0).transpose();
         EXPECT_TRUE(actual_mean.isApprox(mean, 1e-10));
-        EXPECT_TRUE(covariance.isApprox(second - mean * mean.transpose(), 1e-10))
+        EXPECT_TRUE(
+            covariance.isApprox(second - mean * mean.transpose(), 1e-10))
             << "maximum covariance error="
-            << (covariance - second + mean * mean.transpose()).cwiseAbs().maxCoeff()
+            << (covariance - second + mean * mean.transpose())
+                   .cwiseAbs()
+                   .maxCoeff()
             << " covariance norm=" << covariance.norm()
             << " expected norm=" << (second - mean * mean.transpose()).norm();
         local.restoreOutputTransform(source.outputMean(),
@@ -426,7 +428,8 @@ TEST(HssvdCholeskyAgreement, SharedHyperparametersRequireTheSamePriorComponents)
             local.setGeodesicHeatPrior(
                 std::make_shared<const gpr::GeodesicHeatEnergyForceKernel>(
                     rows.R, cfg,
-                    local.getSexpAtCovarianceFunction().getAtomisticLengthScaleRef(),
+                    local.getSexpAtCovarianceFunction()
+                        .getAtomisticLengthScaleRef(),
                     0.2));
         }
         EXPECT_FALSE(local.conditionOnHyperparameterPosterior(posterior));
@@ -453,13 +456,15 @@ TEST(HssvdCholeskyAgreement, DimerCurvatureDifferentiatesTheMixtureMean)
         stencil.R.resize(4, 6);
         constexpr double shifts[] = {-2.0, -1.0, 1.0, 2.0};
         for (int i = 0; i < 4; ++i)
-            stencil.R.row(i) = query.row(0) +
-                               shifts[i] * step * direction.transpose();
+            stencil.R.row(i) =
+                query.row(0) + shifts[i] * step * direction.transpose();
         gp.calculatePotentialDispatched(stencil);
         ASSERT_GT(gp.laplacePosteriorSignatureBuildsForTesting(), 0U);
         const Eigen::VectorXd finite_difference =
             (8.0 * (stencil.G.row(2) - stencil.G.row(1)) -
-             (stencil.G.row(3) - stencil.G.row(0))).transpose() / (12.0 * step);
+             (stencil.G.row(3) - stencil.G.row(0)))
+                .transpose() /
+            (12.0 * step);
         auto hessian = gp.prepareMeanHessian(query);
         Eigen::VectorXd action;
         ASSERT_TRUE(hessian(direction, action));
@@ -468,8 +473,8 @@ TEST(HssvdCholeskyAgreement, DimerCurvatureDifferentiatesTheMixtureMean)
 
         gp.setUncertaintyMode(gpr::UncertaintyMode::MAP);
         Eigen::VectorXd map_action;
-        ASSERT_TRUE(gp.calculateMeanHessianVectorDispatched(
-            query, direction, map_action));
+        ASSERT_TRUE(gp.calculateMeanHessianVectorDispatched(query, direction,
+                                                            map_action));
         EXPECT_GT((map_action - finite_difference).norm(), 1e-5)
             << "the fixture must distinguish the MAP and mixture curvature";
     }
@@ -503,8 +508,8 @@ TEST(HssvdCholeskyAgreement, IntegratedVarianceFallbackKeepsOutputUnits)
 TEST(HssvdCholeskyAgreement, IntegratedJointCovarianceMatchesItsMarginals)
 {
     for (const bool hssvd: {false, true}) {
-        for (const auto mode: {gpr::UncertaintyMode::EB,
-                              gpr::UncertaintyMode::LAPLACE}) {
+        for (const auto mode:
+             {gpr::UncertaintyMode::EB, gpr::UncertaintyMode::LAPLACE}) {
             SCOPED_TRACE(hssvd);
             SCOPED_TRACE(static_cast<int>(mode));
             auto cfg = twoAtomConfig();
@@ -539,9 +544,9 @@ TEST(HssvdCholeskyAgreement, IntegratedJointCovarianceMatchesItsMarginals)
             weights(1) = -0.3;
             weights(8) = 1.0;
             weights(9) = -1.0;
-            EXPECT_NEAR(gp.calculateObservationFunctionalVariance(latent.R,
-                                                                  weights),
-                        weights.dot(covariance * weights), 1e-11);
+            EXPECT_NEAR(
+                gp.calculateObservationFunctionalVariance(latent.R, weights),
+                weights.dot(covariance * weights), 1e-11);
 
             gp.setVarianceConvention(
                 gpr::GaussianProcessRegression::VarianceConvention::Predictive);
@@ -550,10 +555,12 @@ TEST(HssvdCholeskyAgreement, IntegratedJointCovarianceMatchesItsMarginals)
             gp.calculateVarianceDispatched(predictive);
             const double noise = gp.outputScale() * gp.outputScale() *
                                  gp.likelihoodNoiseVariance();
-            EXPECT_TRUE((predictive.E - latent.E).isApprox(
-                gpr::FieldMatrixd::Constant(1, 2, noise), 1e-8));
-            EXPECT_TRUE((predictive.G - latent.G).isApprox(
-                gpr::FieldMatrixd::Constant(2, 6, noise), 1e-8));
+            EXPECT_TRUE(
+                (predictive.E - latent.E)
+                    .isApprox(gpr::FieldMatrixd::Constant(1, 2, noise), 1e-8));
+            EXPECT_TRUE(
+                (predictive.G - latent.G)
+                    .isApprox(gpr::FieldMatrixd::Constant(2, 6, noise), 1e-8));
         }
     }
 }

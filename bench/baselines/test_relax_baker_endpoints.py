@@ -52,7 +52,7 @@ def main() -> int:
         from rgmin_lbfgs import minimize
         import os
 
-        if os.environ.get("RGMIN_LIBRARY") or os.environ.get("GPR_TEST_DEST_LBFGS"):
+        if os.environ.get("RGMIN_LIBRARY") or os.environ.get("GPR_TEST_RG_LBFGS"):
             x = np.array([3.0, -4.0])
 
             def bowl(w):

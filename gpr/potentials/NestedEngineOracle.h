@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "ActiveGP.h"
+#include "EnginePotential.h"
 
 namespace pot {
 
@@ -43,19 +44,12 @@ public:
     /// Ground truth in the shape ActiveGP consumes.
     [[nodiscard]] ActiveGP::OracleFn asOracle();
 
-    [[nodiscard]] const std::string& library() const noexcept
-    {
-        return library_;
-    }
+    [[nodiscard]] const std::string& library() const noexcept;
 
 private:
     NestedEngineOracle() = default;
 
-    void* handle_ = nullptr;
-    void* pot_ = nullptr;
-    void* force_ = nullptr;
-    void* destroy_ = nullptr;
-    std::string library_;
+    std::unique_ptr<EnginePotential> engine_;
 };
 
 /// Library name for a PotentialSpec arm. Kept next to the loader so the

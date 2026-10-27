@@ -1,1 +1,0 @@
-The per-step expected-improvement pick in the band inner loop uses a batched energy-only posterior variance instead of the joint chain probe, and the energy-only gate evaluates the dual descriptor kernel when the stable basis was built on it.

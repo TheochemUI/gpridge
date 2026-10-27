@@ -1,0 +1,21 @@
+prec = 256!;
+display = decimal!;
+/* Scalar elimination and lift at three binary curvature scales. The
+   matrix eigensolver and basis construction are checked in C++ tests. */
+for curvature_power in [|-500, 0, 500|] do {
+    scale = 2^curvature_power;
+    a = -scale;
+    b = round(scale/10, D, RN);
+    d = 3*scale;
+    schur = round(d - round(round(b*b, D, RN)/a, D, RN), D, RN);
+    exact = d - b*b/a;
+    lift = round(-b/a, D, RN);
+    coupling = round(round(a*lift, D, RN) + b, D, RN);
+    quadratic = round(round(round(a*round(lift*lift,D,RN),D,RN)
+                      + round(2*b*lift,D,RN),D,RN) + d,D,RN);
+    print("CHECK positive_schur", schur > 0);
+    print("CHECK elimination_error", abs(schur-exact) < scale*2^(-48));
+    print("CHECK lifted_coupling", abs(coupling) < scale*2^(-48));
+    print("CHECK lifted_form", abs(quadratic-exact) < scale*2^(-48));
+};
+quit;

@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -15,8 +16,8 @@
 #include <vector>
 
 #include "../../../gpr/ParameterDefaults.h"
-#include "../../../gpr/ml/ScaleFreeTrustRegion.h"
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
+#include "../../../gpr/ml/ScaleFreeTrustRegion.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../../gpr/linalg/DistributedState.h"
 #endif
@@ -429,13 +430,13 @@ TEST(GPNEBConfig, MeasuredForceErrorContractsBelowTheExplorationFloor)
     for (int iteration = 0; iteration < 12; ++iteration) {
         const double expected = std::max(0.25 * radius, resolution);
         radius = gpr::neb::detail::gradientFidelityTrustRadius(config, radius,
-                                                             16.4213);
+                                                               16.4213);
         EXPECT_DOUBLE_EQ(radius, expected);
     }
     EXPECT_DOUBLE_EQ(radius, resolution);
-    EXPECT_DOUBLE_EQ(gpr::neb::detail::gradientFidelityTrustRadius(
-                         config, 0.01, 2.0),
-                     0.0025);
+    EXPECT_DOUBLE_EQ(
+        gpr::neb::detail::gradientFidelityTrustRadius(config, 0.01, 2.0),
+        0.0025);
     EXPECT_DOUBLE_EQ(
         gpr::neb::detail::gradientFidelityTrustRadius(config, 0.01, 0.1), 0.02);
     EXPECT_DOUBLE_EQ(
@@ -443,4 +444,59 @@ TEST(GPNEBConfig, MeasuredForceErrorContractsBelowTheExplorationFloor)
     EXPECT_DOUBLE_EQ(
         gpr::neb::detail::gradientFidelityTrustRadius(config, 1.0, 0.0),
         config.trust_adaptive_A);
+}
+
+TEST(GPNEBConfigTest, FiniteCutoffUsesPairDerivativesForCurvature)
+{
+    for (bool periodic: {false, true}) {
+        for (double cutoff: {0.0, 3.8}) {
+            gpr::GaussianProcessRegression gp;
+            auto atoms = makeTwoAtomGPConfig();
+            if (periodic) {
+                atoms.cell[0] = atoms.cell[4] = atoms.cell[8] = 8.0;
+            }
+            const auto params = makeTwoAtomGPParams();
+            gp.initialize(params, atoms);
+            gpr::neb::GPNEBConfig config;
+            std::copy_n(atoms.cell, config.cell.size(), config.cell.begin());
+            config.pair_cutoff = cutoff;
+            gpr::neb::applyConfigToGP(config, gp);
+            gp.getSexpAtCovarianceFunction().setMagnSigma2(0.7);
+            gp.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(
+                1.1);
+
+            gpr::EigenMatrix positions(2, 6);
+            positions << 0., 0., 0., 0., 0., 3.5, 0., 0., 0., 0.1, 0., 3.4;
+            gpr::EigenMatrix x(14, 6);
+            Eigen::VectorXd indices(14);
+            for (Eigen::Index channel = 0; channel < 7; ++channel) {
+                x.middleRows(2 * channel, 2) = positions;
+                indices.segment(2 * channel, 2).setConstant(channel);
+            }
+            gpr::TrainingKernelGeometry geometry;
+            ASSERT_TRUE(gp.prepareTrainingKernelGeometry(x, indices, geometry));
+            const Eigen::VectorXd dimensions =
+                Eigen::VectorXd::LinSpaced(6, 1., 6.);
+            const auto parameters =
+                gp.getSexpAtCovarianceFunction().combineParameters();
+            const Eigen::VectorXd direction =
+                Eigen::VectorXd::LinSpaced(parameters.size(), -0.7, 0.45);
+            gpr::EigenMatrix first, second, reference_first, reference_second;
+            ASSERT_TRUE(gp.assembleDirectionalCovarianceDerivativesFromGeometry(
+                geometry, x, indices, dimensions, direction, first, second,
+                true));
+            EXPECT_EQ(gp.pair_local_directional_tiles_for_testing_,
+                      periodic || cutoff > 0.0 ? 3U : 0U);
+            gp.setPairLocalDirectionalTiles(false);
+            ASSERT_TRUE(gp.assembleDirectionalCovarianceDerivativesFromGeometry(
+                geometry, x, indices, dimensions, direction, reference_first,
+                reference_second, true));
+            EXPECT_LE(
+                (first - reference_first).cwiseAbs().maxCoeff(),
+                1e-10 * std::max(1.0, reference_first.cwiseAbs().maxCoeff()));
+            EXPECT_LE(
+                (second - reference_second).cwiseAbs().maxCoeff(),
+                1e-10 * std::max(1.0, reference_second.cwiseAbs().maxCoeff()));
+        }
+    }
 }

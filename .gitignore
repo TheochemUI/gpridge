@@ -354,3 +354,4 @@ uv.lock
 
 # FireWorks runtime workflow dump (personal, generated)
 /FW.json
+/.grok/

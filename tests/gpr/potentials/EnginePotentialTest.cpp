@@ -1,0 +1,206 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+// The host side of the rgpot engine table, against the in-tree harmonic
+// engine: loading, the three-valued status, the batch surface, the model
+// state counter, hints, and the adaptation to the host's potential wrapper.
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "gpr/auxiliary/Sha256.h"
+#include "gpr/potentials/EnginePotential.h"
+
+namespace {
+
+std::string fakeLibrary()
+{
+    const char* path = std::getenv("GPR_FAKE_ENGINE_LIBRARY");
+    return path != nullptr ? path : "";
+}
+
+std::vector<unsigned char> springConfig(double k)
+{
+    std::vector<unsigned char> bytes(sizeof k);
+    std::memcpy(bytes.data(), &k, sizeof k);
+    return bytes;
+}
+
+std::shared_ptr<pot::EnginePotential> openFake(double k)
+{
+    std::string err;
+    auto engine =
+        pot::EnginePotential::open(fakeLibrary(), springConfig(k), err);
+    EXPECT_NE(engine, nullptr) << err;
+    return engine;
+}
+
+const std::array<double, 9> kBox{10, 0, 0, 0, 10, 0, 0, 0, 10};
+const int kZ[2] = {1, 1};
+
+}  // namespace
+
+TEST(EnginePotential, CudaDeviceRefusesAnEngineWithoutTorch)
+{
+    std::string err;
+    auto engine = pot::EnginePotential::open(fakeLibrary(), springConfig(1.0),
+                                             err, /*torch_cuda=*/true);
+    EXPECT_EQ(engine, nullptr);
+    EXPECT_NE(err.find("loads no libtorch_cpu"), std::string::npos) << err;
+}
+
+TEST(EnginePotential, EvaluatesEnergyForcesAndVariance)
+{
+    ASSERT_FALSE(fakeLibrary().empty()) << "set GPR_FAKE_ENGINE_LIBRARY";
+    auto engine = openFake(2.0);
+    ASSERT_NE(engine, nullptr);
+    const double x[6] = {1, 0, 0, 0, 2, 0};
+    double f[6] = {};
+    double e = 0.0, var = 0.0;
+    ASSERT_EQ(engine->force(2, x, kZ, kBox.data(), f, &e, &var), 0);
+    EXPECT_DOUBLE_EQ(e, 0.5 * 2.0 * (1.0 + 4.0));
+    EXPECT_DOUBLE_EQ(f[0], -2.0);
+    EXPECT_DOUBLE_EQ(f[4], -4.0);
+    EXPECT_DOUBLE_EQ(var, 0.25);
+    EXPECT_EQ(engine->abiVersion(), 1);
+    EXPECT_FALSE(engine->resolvedPath().empty());
+}
+
+TEST(EnginePotential, ReportsTheLibraryWhenCreateFails)
+{
+    ASSERT_FALSE(fakeLibrary().empty()) << "set GPR_FAKE_ENGINE_LIBRARY";
+    std::string err;
+    auto engine =
+        pot::EnginePotential::open(fakeLibrary(), springConfig(-1.0), err);
+    EXPECT_EQ(engine, nullptr);
+    EXPECT_NE(err.find("spring constant"), std::string::npos) << err;
+    EXPECT_NE(err.find(fakeLibrary()), std::string::npos) << err;
+}
+
+TEST(EnginePotential, ReportsAMissingLibraryByName)
+{
+    std::string err;
+    auto engine =
+        pot::EnginePotential::open("/nonexistent/libnope.so", {}, err);
+    EXPECT_EQ(engine, nullptr);
+    EXPECT_NE(err.find("libnope.so"), std::string::npos) << err;
+}
+
+TEST(EnginePotential, ThreeValuedStatusMarksOnlyFatalHandlesDead)
+{
+    auto engine = openFake(1.0);
+    ASSERT_NE(engine, nullptr);
+    double f[3], e;
+    const double recoverable[3] = {2.0e6, 0, 0};
+    const double fatal[3] = {-2.0e6, 0, 0};
+    const double fine[3] = {1, 0, 0};
+    EXPECT_EQ(engine->force(1, recoverable, kZ, kBox.data(), f, &e, nullptr),
+              3);
+    EXPECT_FALSE(engine->dead());
+    EXPECT_EQ(engine->force(1, fine, kZ, kBox.data(), f, &e, nullptr), 0);
+    EXPECT_EQ(engine->force(1, fatal, kZ, kBox.data(), f, &e, nullptr), -2);
+    EXPECT_TRUE(engine->dead());
+    EXPECT_LT(engine->force(1, fine, kZ, kBox.data(), f, &e, nullptr), 0);
+}
+
+TEST(EnginePotential, WrapperThrowsTheStatusAndFeedsTheVarianceChannel)
+{
+    auto engine = openFake(1.0);
+    ASSERT_NE(engine, nullptr);
+    auto wrapper = pot::EnginePotential::wrap(engine);
+    const double x[3] = {3, 0, 0};
+    double f[3] = {}, e = 0, energy_noise = 1.0, force_noise = 0.0;
+    wrapper.forceWithUncertainty(1, x, kZ, f, &e, &energy_noise, &force_noise,
+                                 kBox.data());
+    EXPECT_DOUBLE_EQ(e, 4.5);
+    EXPECT_DOUBLE_EQ(energy_noise, 0.0);
+    EXPECT_DOUBLE_EQ(force_noise, 0.25);
+
+    const double bad[3] = {2.0e6, 0, 0};
+    try {
+        wrapper.forceWithUncertainty(1, bad, kZ, f, &e, &energy_noise,
+                                     &force_noise, kBox.data());
+        FAIL() << "expected EngineError";
+    } catch (const pot::EngineError& error) {
+        EXPECT_EQ(error.status(), 3);
+        EXPECT_FALSE(error.fatal());
+    }
+}
+
+TEST(EnginePotential, BatchSurfaceMatchesSingleCallsAndSharesTheBox)
+{
+    auto engine = openFake(1.5);
+    ASSERT_NE(engine, nullptr);
+    ASSERT_TRUE(engine->hasBatch());
+    auto wrapper = pot::EnginePotential::wrap(engine);
+    ASSERT_TRUE(wrapper.hasForceBatch());
+    const double x[12] = {1, 0, 0, 0, 1, 0, 2, 0, 0, 0, 2, 0};
+    double fb[12] = {}, eb[2] = {};
+    wrapper.forceBatch(2, 2, x, kZ, fb, eb, nullptr, kBox.data());
+    for (int s = 0; s < 2; ++s) {
+        double f[6] = {}, e = 0.0;
+        ASSERT_EQ(engine->force(2, x + 6 * s, kZ, kBox.data(), f, &e, nullptr),
+                  0);
+        EXPECT_EQ(e, eb[s]);
+        for (int i = 0; i < 6; ++i)
+            EXPECT_EQ(f[i], fb[6 * s + i]);
+    }
+}
+
+TEST(EnginePotential, ModelStateCountsEvaluationsAndHintsAreAccepted)
+{
+    auto engine = openFake(1.0);
+    ASSERT_NE(engine, nullptr);
+    EXPECT_EQ(engine->modelState(), 0u);
+    const double x[3] = {1, 0, 0};
+    double f[3], e;
+    ASSERT_EQ(engine->force(1, x, kZ, kBox.data(), f, &e, nullptr), 0);
+    ASSERT_EQ(engine->force(1, x, kZ, kBox.data(), f, &e, nullptr), 0);
+    EXPECT_EQ(engine->modelState(), 2u);
+    std::string err;
+    EXPECT_EQ(engine->hint({1, 2, 3, 4, 5, 6, 7, 8}, err), 0) << err;
+    EXPECT_NE(engine->hint({}, err), 0);
+    EXPECT_NE(err.find("empty hint"), std::string::npos) << err;
+}
+
+TEST(Sha256, MatchesTheFipsVectors)
+{
+    EXPECT_EQ(
+        gpr::sha256Hex("", 0),
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    EXPECT_EQ(
+        gpr::sha256Hex("abc", 3),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    const std::string two_blocks =
+        "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
+    EXPECT_EQ(
+        gpr::sha256Hex(two_blocks.data(), two_blocks.size()),
+        "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+    const std::string million(1000000, 'a');
+    EXPECT_EQ(
+        gpr::sha256Hex(million.data(), million.size()),
+        "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+}
+
+TEST(Sha256, HashesAFileAndReportsAnUnreadableOne)
+{
+    const std::string path = ::testing::TempDir() + "/sha256_probe.bin";
+    {
+        std::FILE* f = std::fopen(path.c_str(), "wb");
+        ASSERT_NE(f, nullptr);
+        std::fwrite("abc", 1, 3, f);
+        std::fclose(f);
+    }
+    EXPECT_EQ(
+        gpr::sha256File(path),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    EXPECT_TRUE(gpr::sha256File(path + ".missing").empty());
+}

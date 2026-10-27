@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <memory>
@@ -10,23 +11,124 @@
 #include <thread>
 #include <vector>
 
-#include "../../../gpr/linalg/LocalExecutor.h"
 #include "../../../gpr/linalg/LinalgThreads.h"
+#include "../../../gpr/linalg/LocalExecutor.h"
+#include "../../../gpr/linalg/TileParallel.h"
 
 using gpr::linalg::LocalExecutor;
 
-TEST(LocalExecutorTest, ThreadSelectionControlsTheLibraryBlasRuntime)
+TEST(TilePoolTest, DecreasingBudgetsBoundSynchronousAndOverlappedCallbacks)
 {
-    const int original = std::max(1, gpr::linalg::blasThreadCount());
-    for (const int threads : {1, 3, 1}) {
+    struct RestoreBudget {
+        int value = gpr::linalg::tileThreadCount().load();
+        ~RestoreBudget()
+        {
+            gpr::linalg::tileThreadCount().store(value);
+        }
+    } restore;
+    auto& pool = gpr::linalg::TilePool::instance();
+    for (const bool overlap: {false, true}) {
+        SCOPED_TRACE(overlap);
+        for (const int threads: {4, 2, 1, 3, 2}) {
+            SCOPED_TRACE(threads);
+            gpr::linalg::tileThreadCount().store(threads);
+            std::atomic<int> active{0}, peak{0};
+            std::array<std::atomic<int>, 32> visits{};
+            const auto work = [&](long index) {
+                ++visits[index];
+                const int count = active.fetch_add(1) + 1;
+                int observed = peak.load();
+                while (observed < count &&
+                       !peak.compare_exchange_weak(observed, count)) { }
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                active.fetch_sub(1);
+            };
+            if (overlap) {
+                pool.start(visits.size(), work);
+                pool.finish();
+            } else {
+                pool.runWith(threads, visits.size(), work);
+            }
+            EXPECT_EQ(active.load(), 0);
+            EXPECT_GE(peak.load(), 1);
+            EXPECT_LE(peak.load(), threads);
+            for (const auto& count: visits)
+                EXPECT_EQ(count.load(), 1);
+        }
+    }
+}
+
+TEST(LocalExecutorTest, ReproducibleModeLeavesTheLibraryBlasSingleThreaded)
+{
+    // Products inside a tile run at one BLAS thread whatever the configured
+    // thread count, so a tile's rounding does not depend on it; the
+    // configured threads run independent tiles.
+    using gpr::linalg::DistributedFactorization;
+    const auto mode = gpr::linalg::distributedFactorization();
+    const int original = gpr::linalg::configuredLinalgThreads();
+    gpr::linalg::configureDistributedFactorization(
+        DistributedFactorization::Reproducible);
+    for (const int threads: {1, 3, 1}) {
         gpr::linalg::configureLinalgThreads(threads);
-#ifdef EIGEN_USE_BLAS
-        EXPECT_EQ(gpr::linalg::blasThreadCount(), threads);
+        EXPECT_EQ(gpr::linalg::configuredLinalgThreads(), threads);
+#ifdef GPR_HAVE_OPENBLAS
+        EXPECT_EQ(gpr::linalg::blasThreadCount(), 1);
 #else
         EXPECT_EQ(gpr::linalg::blasThreadCount(), 0);
 #endif
     }
     gpr::linalg::configureLinalgThreads(original);
+    gpr::linalg::configureDistributedFactorization(mode);
+}
+
+TEST(LocalExecutorTest, LibraryModeHandsTheThreadCountToTheLibraryBlas)
+{
+    // The library routines take their parallelism from the BLAS runtime.
+    using gpr::linalg::DistributedFactorization;
+    const auto mode = gpr::linalg::distributedFactorization();
+    const int original = gpr::linalg::configuredLinalgThreads();
+    gpr::linalg::configureDistributedFactorization(
+        DistributedFactorization::Library);
+    for (const int threads: {1, 3, 1}) {
+        gpr::linalg::configureLinalgThreads(threads);
+        EXPECT_EQ(gpr::linalg::configuredLinalgThreads(), threads);
+#ifdef GPR_HAVE_OPENBLAS
+        EXPECT_EQ(gpr::linalg::blasThreadCount(), threads);
+#else
+        EXPECT_EQ(gpr::linalg::blasThreadCount(), 0);
+#endif
+    }
+    // Returning to the reproducible mode drops the BLAS back to one thread
+    // at the configured count.
+    gpr::linalg::configureLinalgThreads(3);
+    gpr::linalg::configureDistributedFactorization(
+        DistributedFactorization::Reproducible);
+    EXPECT_EQ(gpr::linalg::configuredLinalgThreads(), 3);
+#ifdef GPR_HAVE_OPENBLAS
+    EXPECT_EQ(gpr::linalg::blasThreadCount(), 1);
+#endif
+    gpr::linalg::configureLinalgThreads(original);
+    gpr::linalg::configureDistributedFactorization(mode);
+}
+
+TEST(LocalExecutorTest, ParsesTheLinalgModeNames)
+{
+    using gpr::linalg::DistributedFactorization;
+    EXPECT_EQ(gpr::linalg::parseDistributedFactorization("reproducible"),
+              DistributedFactorization::Reproducible);
+    EXPECT_EQ(gpr::linalg::parseDistributedFactorization("library"),
+              DistributedFactorization::Library);
+    EXPECT_FALSE(gpr::linalg::parseDistributedFactorization("scalapack"));
+    EXPECT_STREQ(gpr::linalg::distributedFactorizationName(
+                     DistributedFactorization::Reproducible),
+                 "reproducible");
+    EXPECT_STREQ(gpr::linalg::distributedFactorizationName(
+                     DistributedFactorization::Library),
+                 "library");
+    const auto generation = gpr::linalg::distributedFactorizationGeneration();
+    const auto mode = gpr::linalg::distributedFactorization();
+    gpr::linalg::configureDistributedFactorization(mode);
+    EXPECT_EQ(gpr::linalg::distributedFactorizationGeneration(), generation);
 }
 
 TEST(LocalExecutorTest, RejectsInvalidConcurrency)

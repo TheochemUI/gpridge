@@ -1,0 +1,78 @@
+--- a/pc_lookup.c
++++ b/pc_lookup.c
+@@ -115,7 +115,7 @@
+ find_address_in_section (abfd, section, data)
+      bfd *abfd;
+      asection *section;
+-     PTR data;
++     void *data;
+ {
+   bfd_vma vma;
+   bfd_size_type size;
+@@ -170,8 +170,8 @@
+   {
+     if (mpiPi_debug == 1)
+       {
+-        sprintf_vma (addr_buf1, local_pc);
+-        sprintf_vma (addr_buf2, vma);
++        bfd_sprintf_vma (abfd, addr_buf1, local_pc);
++        bfd_sprintf_vma (abfd, addr_buf2, vma);
+ #if defined(HAVE_BFD_GET_SECTION_MACROS)
+         mpiPi_msg_debug
+             ("failed bfd_get_section_vma: local_pc=%s  vma=%s\n",
+@@ -203,9 +203,9 @@
+   {
+     if (mpiPi_debug == 1)
+       {
+-        sprintf_vma (addr_buf1, local_pc);
+-        sprintf_vma (addr_buf2, vma);
+-        sprintf_vma (addr_buf3, (vma + size));
++        bfd_sprintf_vma (abfd, addr_buf1, local_pc);
++        bfd_sprintf_vma (abfd, addr_buf2, vma);
++        bfd_sprintf_vma (abfd, addr_buf3, (vma + size));
+         mpiPi_msg_debug ("PC not in section: pc=%s vma=%s-%s\n",
+                          addr_buf1, addr_buf2, addr_buf3);
+       }
+@@ -218,18 +218,18 @@
+ 
+   if (!found && mpiPi_debug == 1)
+   {
+-    sprintf_vma (addr_buf1, local_pc);
+-    sprintf_vma (addr_buf2, vma);
+-    sprintf_vma (addr_buf3, (vma + size));
++    bfd_sprintf_vma (abfd, addr_buf1, local_pc);
++    bfd_sprintf_vma (abfd, addr_buf2, vma);
++    bfd_sprintf_vma (abfd, addr_buf3, (vma + size));
+     mpiPi_msg_debug ("bfd_find_nearest_line failed for : pc=%s vma=%s-%s\n",
+                      addr_buf1, addr_buf2, addr_buf3);
+   }
+ 
+   if (mpiPi_debug == 1)
+   {
+-    sprintf_vma (addr_buf1, local_pc);
+-    sprintf_vma (addr_buf2, vma);
+-    sprintf_vma (addr_buf3, (vma + size));
++    bfd_sprintf_vma (abfd, addr_buf1, local_pc);
++    bfd_sprintf_vma (abfd, addr_buf2, vma);
++    bfd_sprintf_vma (abfd, addr_buf3, (vma + size));
+     mpiPi_msg_debug ("bfd_find_nearest_line for : pc=%s vma=%s-%s\n",
+                      addr_buf1, addr_buf2, addr_buf3);
+ 
+@@ -435,7 +435,7 @@
+ 
+   found = FALSE;
+ 
+-  bfd_map_over_sections (abfd, find_address_in_section, (PTR) NULL);
++  bfd_map_over_sections (abfd, find_address_in_section, (void *) NULL);
+ 
+ #ifdef SO_LOOKUP
+   if (!found)
+@@ -477,7 +477,7 @@
+           mpiPi_msg_debug ("fso->bfd->sections is %p\n",
+                            ((bfd *) (fso->bfd))->sections);
+           bfd_map_over_sections (fso->bfd, find_address_in_section,
+-                                 (PTR) NULL);
++                                 (void *) NULL);
+         }
+ 
+     }

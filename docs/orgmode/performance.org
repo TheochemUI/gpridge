@@ -160,7 +160,7 @@ Performance-relevant options live in =meson_options.txt= and are set with
 | Option                       | Default | Effect                                                          |
 |------------------------------+---------+-----------------------------------------------------------------|
 | =linalg_backend=             | eigen   | =eigen= / =scalapack= / =slate= / =cusolver= / =kokkos= / =stdpar=. Distributed runs need =scalapack= or =slate=. |
-| =deterministic_reductions=   | true    | =true= forces Gather + long-double + Bcast for every cross-rank sum (bit-identical at any rank count). =false= falls back to =MPI_Allreduce=, faster but lets reduction-order drift produce the super-linear convergence reported in the paper. |
+| =deterministic_reductions=   | true    | =true= combines rank-local partial sums in rank order. Their rounded values can change with rank partition or thread scheduling, so this does not ensure rank-count-invariant results. =false= uses =MPI_Allreduce= and leaves the reduction tree to MPI. |
 | =use_openmp=                 | false   | Thread-level parallelism in distance and covariance loops.       |
 | =use_openmp_local_oracle=    | false   | Carve-out: OpenMP only inside per-rank local-oracle gradient regions; safe with the distributed MPI backends. |
 | =use_openblas= / =use_mkl=   | false   | Link Eigen against OpenBLAS or MKL for dense LA acceleration. With =use_rgpot_uma= or =use_rgpot_metatomic=, =use_openblas=true= static-includes =libopenblas.a= and hides =cblas_*= so torch AOTI keeps =cblas_sgemm_batch=. Campaign =libira.so= =DT_NEED=s =libopenblas.so.0=; configure copies it into the build dir and drops that NEEDED. Shared =libopenblas= SIGSEGVs at 0x160 in =inner_small_matrix_thread= on the first UmaPot force. Missing =libopenblas.a=, or an IRA copy that still =DT_NEED=s it, is a configure error. |
@@ -168,7 +168,7 @@ Performance-relevant options live in =meson_options.txt= and are set with
 | =gp_predict_via_pcg=         | false   | Replace =cholesky + forward_solve + back_solve= in predict-mean with the Wenger 2022 preconditioned CG. See the in-source dossier in =gpr/ml/gp/Predict.cpp= for the four preconditioner variants that were tried. |
 | =use_cutlass=                | false   | CUDA/CUTLASS GEMM kernels for rank-local dense products.         |
 | =use_rgpot_metatomic=        | false   | Link the metatomic / PET-MAD potential.                          |
-| =use_rgpot_uma=              | false   | Link rgpot UmaPot for --potential uma|omol (implies metatomic).  |
+| =use_rgpot_uma=              | false   | Link rgpot UmaPot for the =uma= and =omol= potential names (implies metatomic). |
 | =use_rgpot_nwchem=           | false   | Enable rgpot NWChemPot (turns on rgpot =with_rpc=). Runtime needs =NWCHEMC_LIBRARY= or =RGPOT_NWCHEMC_ENGINE= pointing at =libnwchemc.so=; Cap'n Proto (=use_capnp=) is required for =--potential nwchem=. |
 
 ** Runtime controls
@@ -257,9 +257,11 @@ A typical PET-MAD d016 MAP run with default settings, =np=8=, on the in-tree
 reference host:
 
 - mpiP top-line: MPI ~47% of wall (=Bcast= and =Recv= dominate; the =Bcast=
-  weight is the =ordered_sum_bcast= deterministic reduction tree; toggling
-  =deterministic_reductions=false= drops ~3 seconds and recovers the
-  super-linear convergence path).
+  weight is the =ordered_sum_bcast= reduction tree. Setting
+  =deterministic_reductions=false= lowered wall by ~3 seconds in this run,
+  while the changed reduction order also changed the optimizer trajectory:
+  the np=4 run took 13 outer iterations, versus 17 at np=1. This comparison
+  changes search work and does not measure fixed-work strong scaling).
 - Alpha-K predict-mean: =[predict-profile]= cuts =sexpat= from
   ~15 s to ~0.06 s per saddle search at =np=1= (98% reduction in
   predict-mean CPU; ~25% wall reduction because PET-MAD potential
@@ -337,43 +339,41 @@ reference host:
   redistribution dominate. Backend comparisons use the same inputs, resources
   and stopping rules and retain the declared HS-SVD representation.
 
-** Determinism and the reduction-order trade-off
+** Reproducibility and scaling measurements
 :PROPERTIES:
 :CUSTOM_ID: determinism
 :END:
 
-The =deterministic_reductions= build option (default =true=) controls how
-=linalg::ordered_sum_bcast= and its helpers reduce per-rank partial sums:
+The default =--linalg-mode reproducible= uses fixed tile dimensions and
+arithmetic order for distributed Cholesky factorization, triangular solves
+and inverse construction. Canonical products, Gram products, factors and
+solves use a private compiled Eigen library. Other application decompositions
+retain their configured BLAS and LAPACK backend.
 
-- =true= (default): =MPI_Gather + root long-double accumulate + MPI_Bcast=.
-  Every cross-rank sum is bit-identical regardless of process count, so
-  the same saddle search at =np=1=, =np=4=, =np=8=, =np=16= produces the
-  same trajectory. The Gather-to-root-then-Bcast pattern serialises
-  through rank 0 and pays =O(P)= latency per reduction.
-- =false=: native =MPI_Allreduce=. Faster (log(P) latency, no
-  root-serialisation), but floating-point reduction order varies with the
-  MPI implementation's tree shape. The drift converges the dimer to the
-  same saddle in fewer outer iterations at higher rank counts -- the
-  =np=4= PETMAD d016 trajectory reported in the paper finishes in 13
-  outer iterations vs 17 at =np=1=, an 8.6x effective speedup at
-  =np=4= per the recorded super-linear bench.
+For supported 64-by-64 products, wider vector lanes evaluate independent
+output rows while preserving the compiled kernel's accumulation order.
+Partial tiles and unsupported processors use compiled Eigen.
+The arithmetic tests compare every result bit for products, factors and
+solves, including partial tiles and repeated updates.
 
-When to flip:
+The product and solve routines call the selected backend under
+=--linalg-mode library=. Their rounding can depend on the process grid and the
+BLAS implementation.
 
-- *Bit-reproducibility across rank counts is required* (regression tests,
-  reviewer-facing trajectories, debugging): keep =deterministic_reductions=true=
-  (the default).
-- *Production throughput dominates* and the dimer's convergence-by-noise
-  acceleration is acceptable: build with
-  =-Ddeterministic_reductions=false=. The endpoint matches to within
-  PETMAD-potential noise (~1 meV); only the per-iter trajectory drifts.
+The =deterministic_reductions= build option controls the separate
+=ordered_sum_bcast= helper. Its default gathers rounded partial sums,
+accumulates them in rank order using =long double=, and broadcasts the result.
+Changing the rank count can change those partial sums and the rounded result.
+Setting the option to =false= uses =MPI_Allreduce= for this helper.
+Exact reductions retain integer accumulator digits until the final rounding.
 
-Single-trial wall measurements on rg.terra (shared host, load 7-20)
-fluctuate within +/- 30% per trial, so flipping the build flag for a
-small (<15%) wall comparison requires =GPR_PETMAD_UQ_REPS>=5=. The 8.6x
-super-linear effect at =np=4= reported in the paper is convergence drift
-(fewer outer iterations) on top of the per-iter speedup, so the wall
-reduction is much larger than the per-iter reduction alone.
+Measure strong scaling with identical inputs, optimizer work and stopping
+rules. Rounding differences can alter the iteration count and the total workload.
+Report those changes separately from parallel efficiency.
+Compare complete fits and searches, record their evaluation counts, and
+report repeated wall measurements with their spread.
+Compare CPU families using identical inputs to test portability.
+Agreement across ranks on one CPU tests the partition dependence.
 
 * Guidelines for Performance PRs
 1. Always run ~pixi run -e python bench~ before and after changes

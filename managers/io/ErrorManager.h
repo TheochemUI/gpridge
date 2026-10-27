@@ -42,23 +42,9 @@ public:
 
     /**
      * @brief Prints error message and terminates the program.
-     * @param expression Assert.
-     * @param message Message.
-     */
-    //    inline void assertMsg(const bool expression,
-    //            const std::string& message) const {
-    //
-    //        if (!expression) {
-    //            std::cerr << message << "\n";
-    //            exit(1);
-    //        }
-    //    }
-
-    /**
-     * @brief Prints error message and terminates the program.
-     * @param expression Assert.
-     * @param message Message.
-     * @param file Filen ame.
+     * @param expression Condition that must hold.
+     * @param message Error message written when @p expression is false.
+     * @param file Source file containing the assertion.
      * @param func Function name.
      * @param line Line number.
      */

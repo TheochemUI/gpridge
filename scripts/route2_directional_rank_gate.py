@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["numpy"]
+# dependencies = ["numpy", "readcon"]
 # ///
 """Route 2 viability gate: is the d016 per-config force information directionally
 low-rank (k ~ 3-5) so the gradient-enhanced kernel dimension can shrink from
@@ -29,23 +29,15 @@ np.set_printoptions(precision=4, suppress=False, linewidth=120)
 
 
 def parse_con(path):
-    """Parse the d016 .con: returns positions (N_atoms x 3), all atoms moving."""
-    with open(path) as fh:
-        lines = fh.readlines()
-    # Layout (eOn .con): header lines, component count, per-component counts,
-    # masses, then per-component "Element" + "Coordinates ..." + rows.
-    n_components = int(lines[6].split()[0])
-    counts = [int(c) for c in lines[7].split()[:n_components]]
-    pos = []
-    li = 9  # first "Element" line for component 1
-    for c in range(n_components):
-        li += 1  # skip element symbol line
-        li += 1  # skip "Coordinates of Component k"
-        for _ in range(counts[c]):
-            parts = lines[li].split()
-            pos.append([float(parts[0]), float(parts[1]), float(parts[2])])
-            li += 1
-    return np.asarray(pos, dtype=float)
+    """Return every atom position in a .con file as a float array of shape (N, 3)."""
+    import readcon
+
+    pos = [
+        [atom.x, atom.y, atom.z]
+        for frame in readcon.read_con(str(path))
+        for atom in frame.atoms
+    ]
+    return np.asarray(pos, dtype=float).reshape(-1, 3)
 
 
 def descriptor_with_jacobian(x):

@@ -1,1 +1,0 @@
-Session surface epoch and configurable SCG refit cadence, batched GP predict/variance, GprMeanPotential on the engine force/forceBatch surface, and InternalLbfgsEngine as the BandRelaxationEngine extract.

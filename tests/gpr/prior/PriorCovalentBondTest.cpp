@@ -151,7 +151,8 @@ TEST(CovalentBondPrior, FullAtomMetadataPreservesFrozenAndMovingElements)
     config.pairtype.resize(2, 2);
     config.pairtype << 0, 1, 1, 2;
     config.n_pt = 3;
-    const auto lengths = gpr::priors::CovalentBondPrior(config).lengthScalePerPairtype();
+    const auto lengths =
+        gpr::priors::CovalentBondPrior(config).lengthScalePerPairtype();
     EXPECT_NEAR(lengths(0), 0.62, 1e-14);
     EXPECT_NEAR(lengths(1), 1.63, 1e-14);
     EXPECT_NEAR(lengths(2), 2.64, 1e-14);
@@ -166,6 +167,7 @@ TEST(CovalentBondPrior, EnvironmentTypeNumbersAreNotLimitedToAnElementTable)
     config.pairtype = gpr::FieldMatrixi::Constant(301, 301, -1);
     config.pairtype(300, 300) = 0;
     config.n_pt = 1;
-    const auto lengths = gpr::priors::CovalentBondPrior(config).lengthScalePerPairtype();
+    const auto lengths =
+        gpr::priors::CovalentBondPrior(config).lengthScalePerPairtype();
     EXPECT_NEAR(lengths(0), 0.62, 1e-14);
 }

@@ -1,1 +1,0 @@
-Production GP-OIE image GPs now assemble the joint energy-force prior through `ManifoldEnergyForceKernel` on an `InternalCoordinateChart`. Off-manifold directions keep zero prior variance. The soft geodesic image prior remains mutually exclusive and opt-in.

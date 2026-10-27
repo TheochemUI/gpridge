@@ -73,6 +73,7 @@ public:
     void expectFirstSurrogateActionPreviewMatchesExecutedStep(bool use_hssvd);
     void verifyTranslationHistoryResetsAtPhaseBoundary();
     void verifyKappaSaddleRefinement();
+    void verifyDisabledIndexRecoveryMakesNoOracleProbes();
     void verifyCurvatureUncertaintyUsesJointCovariance();
     void verifyFailedContourPreviewRetainsModel();
     void verifyProjectedStepContractsToTheSurrogateSaddle();
@@ -133,6 +134,7 @@ public:
         double oracle_sign, double surrogate_equilibrium = 3.6,
         bool verify_full_refit = false);
     void verifyMeasuredRotationRejectsConvergence(bool at_start);
+    void verifyExternalTerminalCertificateHandback(bool at_start);
     void verifyMeasuredRotationRefinesAtFixedMidpoint();
     void verifyMeasuredRotationFromPositiveCurvature();
     void verifyForceQuietPhaseRefreshesMode();
@@ -147,9 +149,13 @@ public:
     void verifyRefinedPositiveComplement();
     void verifyWeakNegativeModelComplement(double hidden_curvature);
     void verifyRefinedTransportedNegativePair();
+    void verifyWeakModeRestart(bool measured_negative = false);
     void verifyMeasuredEscapeWithUnresolvedStationaryCubic();
     void verifyFiniteForceMassMetric();
-    void verifyIndexProbeRemovesRigidComponents(bool supply_unit_masses);
+    void verifyIndexProbeRemovesRigidComponents(
+        bool supply_unit_masses, bool complete_stencil_follows = false);
+    void verifyPreliminaryIndexProbeTracksCoupledMode();
+    void verifyPreliminaryIndexProbeReturnsMeasuredMode(bool coupled);
     void verifyProgressiveMeasuredSpectrum(bool negative_complement,
                                            bool coupled_complement = false,
                                            double cross_stencil_error = 0.0,
@@ -158,9 +164,19 @@ public:
     void verifySurrogateNegativeModesMeasuredBeforeTranslation();
     void verifyFittedKernelRetainedUntilContradiction();
     void verifyRefitChecksCurrentPosterior(bool curvature_contradiction);
+    /// A fitted triatomic posterior with one consistent measured row; the
+    /// row's calibrated spread is returned through spread.
+    gpr::Observation prepareFittedPosteriorWithMeasuredRow(double& spread);
+    void verifyRefitVerdictUsesTrialCalibration();
+    void verifyRefitGuardConditionsAfterFutileFit();
+    void verifyRefitGuardTracksLikelihoodNoise();
     void verifySuccessfulSurrogateEscapeConditionsEndpoint(bool use_index1);
-    void verifyMeasuredFallbackConsumesFittedCurvature(bool restart,
-                                                       bool runtime_available);
+    void verifyMeasuredFallbackConsumesFittedCurvature(
+        bool restart, bool runtime_available, bool external = false,
+        bool unequal_masses = false);
+    void verifySoftSecondModeRefinement(bool missing_measurement = false,
+                                        double max_step = 0.01,
+                                        double quartic = 0.5);
     void verifyIdenticalMidpointRetainsFittedModel(bool supplied);
     void verifyConsistentForcesAvoidCorrectionFit();
     void verifyRejectedConsistentForceTrialRefits();
@@ -182,11 +198,21 @@ public:
     void verifyIndexStencilSeedsTerminalRotation();
     void verifyStationaryEnergyBoundHandback();
     void verifyHyperparameterPoolFollowsTheFootprint();
+    void verifyPositiveDispMaxCapsFixedTrustThreshold();
+    void verifySurrogateForceStopIgnoresUnreadMember();
+    void verifyPositiveLargeIterationCountAssumesManyIterations();
+    void verifyRotationToleranceOutsideOpenPiIntervalIsRejected();
+    void verifyNonPositiveDimerSeparationRefusesInitialization();
+    void verifyVacuumOracleCellLogsSplitWithoutRetargetingOracle();
     void verifyFixedThetaRefreshConditionsWithoutRebuild();
     void verifyFixedThetaRefreshUpdatesVarianceFootprint();
     void verifyFixedThetaRefreshPreservesVarianceSupport();
     void verifyHigherIndexCannotConvergeAfterRecovery(
         bool force_quiet_start = false);
+    void verifyMeasuredEscapeFloor();
+    void verifyMeasuredEscapeCollectiveOwnership(bool root_moves,
+                                                 bool different_energy = false);
+    void verifyExecuteRejectsIncorrectAtoms();
 
     atmd::AtomicDimer dimer;
 

@@ -8,15 +8,22 @@
 #define GPR_LINALG_DISTRIBUTEDSTATE_H_
 
 #include <mpi.h>
+#ifdef __linux__
+#include <sched.h>
+#endif
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <bit>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -25,9 +32,12 @@
 // loader provides global forwarders preserving the original symbol names so the
 // calls below are unchanged. Conda-forge scalapack 2.1.0 bundles BLACS into
 // libscalapack.so. See ScalapackLib.h for the runtime-vs-Eigen rationale.
+#include "LinalgThreads.h"
+#include "Lp64Limits.h"
 #include "MpiCommunicator.h"
 #include "MpiThreading.h"
 #include "ScalapackLib.h"
+#include "TileParallel.h"
 
 namespace gpr {
 namespace linalg {
@@ -121,6 +131,92 @@ public:
         return grid_generation_;
     }
 
+    /// Distributed factorization the solves of this state use. The
+    /// selection is process-wide; see configureDistributedFactorization.
+    [[nodiscard]] DistributedFactorization factorization() const noexcept
+    {
+        return distributedFactorization();
+    }
+
+    [[nodiscard]] bool reproducible() const noexcept
+    {
+        return factorization() == DistributedFactorization::Reproducible;
+    }
+
+    /// True when an LP64 ScaLAPACK routine cannot index the local arrays of
+    /// desc on its process grid (Lp64Limits.h). The answer depends on the
+    /// descriptor fields only, so every process of the grid agrees.
+    [[nodiscard]] bool exceeds_lp64(const int* desc) const
+    {
+        int rows = 0, cols = 0;
+        descriptor_grid(desc, rows, cols);
+        return exceedsLp64(desc, rows, cols);
+    }
+
+    /// True when a factorization, substitution or inverse on desc (and on
+    /// the second operand other, when given) runs on the tile kernels:
+    /// always under the reproducible selection, and under the library
+    /// selection when the LP64 ScaLAPACK routine would overflow its element
+    /// offsets on either operand. The tile kernels index in 64 bits. The
+    /// first rerouted call of a process prints one line on the root rank.
+    [[nodiscard]] bool tile_kernels(const int* desc, const char* routine,
+                                    const int* other = nullptr) const
+    {
+        if (reproducible()) return true;
+        if (other != nullptr && !exceeds_lp64(desc) && exceeds_lp64(other))
+            desc = other;
+        if (!exceeds_lp64(desc)) return false;
+        static std::atomic<bool> reported{false};
+        if (is_root() && !reported.exchange(true)) {
+            int rows = 0, cols = 0;
+            descriptor_grid(desc, rows, cols);
+            std::fprintf(
+                stderr,
+                "[gpr::linalg] library factorization: %s on order %d needs "
+                "%lld local entries on a %d x %d grid, past the %lld an "
+                "LP64 ScaLAPACK indexes; operations on this order run on "
+                "the tile kernels\n",
+                routine, desc[2],
+                static_cast<long long>(largestLocalEntries(desc, rows, cols)),
+                rows, cols, static_cast<long long>(lp64IndexLimit()));
+        }
+        return true;
+    }
+
+    /// Throws std::length_error, on every process alike, when routine has no
+    /// tile counterpart and its LP64 offsets on desc would overflow.
+    void require_lp64(const int* desc, const char* routine) const
+    {
+        if (!exceeds_lp64(desc)) return;
+        int rows = 0, cols = 0;
+        descriptor_grid(desc, rows, cols);
+        throw std::length_error(
+            std::string(routine) + ": a " + std::to_string(desc[2]) + " x " +
+            std::to_string(desc[3]) + " matrix on a " + std::to_string(rows) +
+            " x " + std::to_string(cols) + " grid needs " +
+            std::to_string(largestLocalEntries(desc, rows, cols)) +
+            " local entries, past the " + std::to_string(lp64IndexLimit()) +
+            " an LP64 ScaLAPACK indexes; run on more processes");
+    }
+
+    /// Select the factorization and drop every cached factor, transpose,
+    /// replica and inverse. Caches of other states compare the generation
+    /// they were computed under and read as absent after the change.
+    void set_factorization(DistributedFactorization mode)
+    {
+        if (mode == factorization()) return;
+        configureDistributedFactorization(mode);
+        invalidate_L();
+        invalidate_inv();
+    }
+
+    /// Generation of the factorization selection; a factor held outside
+    /// this state records it and is not reused under another selection.
+    [[nodiscard]] static std::uint64_t factorization_generation() noexcept
+    {
+        return distributedFactorizationGeneration();
+    }
+
     static constexpr DistributedBackendKind compiled_backend() noexcept
     {
         return compiled_distributed_backend();
@@ -154,15 +250,39 @@ public:
         return nprow;
     }
 
-    void configure(int block_size, int nprow) noexcept
+    /// Fix the grid that initialize builds. A positive block_size or nprow
+    /// overrides what callers request. With computation_tile, a
+    /// non-positive block_size selects the automatic computation tile
+    /// (recommended_block_size) wherever the block also sets the
+    /// arithmetic: in SLATE builds and under the reproducible
+    /// factorization. Block sizes callers pass to initialize then describe
+    /// a data layout, such as an observation stride, and do not choose the
+    /// tile. The choice follows the factorization selected when initialize
+    /// runs.
+    void configure(int block_size, int nprow,
+                   bool computation_tile = false) noexcept
     {
         configured_block_size_ = block_size > 0 ? block_size : 0;
         configured_nprow_ = nprow > 0 ? nprow : 0;
+        computation_tile_ = computation_tile;
     }
 
     [[nodiscard]] int configured_block_size() const noexcept
     {
         return configured_block_size_;
+    }
+
+    /// Block size initialize takes over the caller's request; zero when
+    /// the caller's request stands.
+    [[nodiscard]] int effective_configured_block_size() const noexcept
+    {
+        if (configured_block_size_ > 0) return configured_block_size_;
+        const bool tile_sets_arithmetic =
+            compiled_backend() == DistributedBackendKind::Slate ||
+            reproducible();
+        if (computation_tile_ && tile_sets_arithmetic)
+            return recommended_block_size(0, nprocs_);
+        return 0;
     }
 
     [[nodiscard]] int configured_nprow() const noexcept
@@ -173,8 +293,9 @@ public:
     // Idempotent initialization. Call before any ScaLAPACK operation.
     void initialize(int block_size = 0, int nprow = 0)
     {
+        const int configured_block = effective_configured_block_size();
         const int requested_block_size =
-            configured_block_size_ > 0 ? configured_block_size_ : block_size;
+            configured_block > 0 ? configured_block : block_size;
         const int requested_nprow =
             configured_nprow_ > 0 ? configured_nprow_ : nprow;
         // Hot-path fast exit: when callers pass block_size=0 (the no-override
@@ -245,6 +366,8 @@ public:
             L_owner_ = nullptr;
             has_inv_ = false;
             L_cache_.clear();
+            U_cache_.clear();
+            has_U_ = false;
             Inv_cache_.clear();
             L_n_ = 0;
             Inv_n_ = 0;
@@ -292,8 +415,33 @@ public:
         Cblacs_gridinfo(col_ictxt_, &col_nprow, &col_npcol, &col_myrow_,
                         &col_mycol_);
 
+        // Ranks sharing this node's memory, for the per-rank memory budget
+        // of large workspaces (MemoryBudget.h).
+        MPI_Comm node = MPI_COMM_NULL;
+        MPI_Comm_split_type(gpr_comm_, MPI_COMM_TYPE_SHARED, myrank_,
+                            MPI_INFO_NULL, &node);
+        MPI_Comm_size(node, &node_ranks_);
+        cpu_share_ = node_cpu_share(node);
+        MPI_Comm_free(&node);
+
         initialized_ = true;
         ++grid_generation_;
+    }
+
+    /// Ranks of this process group on this node (one before initialize).
+    [[nodiscard]] int node_ranks() const noexcept
+    {
+        return node_ranks_;
+    }
+
+    /// CPUs of this process's affinity mask divided among the ranks of the
+    /// group on this node whose masks overlap it, at least one; zero before
+    /// initialize or where affinity is unknown. Unbound ranks launched on
+    /// one node all see the whole mask and share it; ranks bound to
+    /// disjoint CPUs keep their own.
+    [[nodiscard]] int cpu_share() const noexcept
+    {
+        return cpu_share_;
     }
 
     // Linear-grid descriptor (nprocs x 1 distribution). Used for
@@ -386,11 +534,16 @@ public:
         assert(info == 0);
 
         double dummy = 0.0;
-        const double* global_data =
-            (lin_myrow_ == 0 && lin_mycol_ == 0 &&
-             global.size() == static_cast<Eigen::Index>(m) * n)
-                ? global.data()
-                : &dummy;
+        const bool root_has_data =
+            lin_myrow_ == 0 && lin_mycol_ == 0 &&
+            global.size() == static_cast<Eigen::Index>(m) * n;
+        if (exceeds_lp64(desc_g) || exceeds_lp64(desc)) {
+            // Grid process (0, 0) of the linear grid is world rank 0.
+            scatter_by_panels(root_has_data ? global.data() : nullptr, m, n,
+                              desc, local.data(), lin_myrow_, 0, nprocs_, 1);
+            return local;
+        }
+        const double* global_data = root_has_data ? global.data() : &dummy;
         Cpdgemr2d(m, n, global_data, 1, 1, desc_g, local.data(), 1, 1, desc,
                   lin_ictxt_);
         return local;
@@ -559,13 +712,61 @@ public:
         // ranks may keep the dense matrix empty when the caller only
         // materializes the assembled covariance on the root rank.
         double dummy = 0.0;
-        const double* global_data =
-            (is_root() && global.size() == static_cast<Eigen::Index>(m) * n)
-                ? global.data()
-                : &dummy;
+        const bool root_has_data =
+            is_root() && global.size() == static_cast<Eigen::Index>(m) * n;
+        if (exceeds_lp64(desc_g) || exceeds_lp64(desc)) {
+            scatter_by_panels(root_has_data ? global.data() : nullptr, m, n,
+                              desc, local.data(), myrow_, mycol_, nprow_,
+                              npcol_);
+            return local;
+        }
+        const double* global_data = root_has_data ? global.data() : &dummy;
         Cpdgemr2d(m, n, global_data, 1, 1, desc_g, local.data(), 1, 1, desc,
                   ictxt_);
         return local;
+    }
+
+    // Scatter from rank 0 without Cpdgemr2d, whose LP64 offsets cannot reach
+    // a root matrix or local array past 2^31 - 1 entries. Root broadcasts
+    // bounded column panels and every rank copies the entries it owns in
+    // the layout of desc on the (row, col) coordinate of an nprow x npcol
+    // grid, with every offset in std::size_t. global is read on rank 0
+    // only; null there scatters zeros. Collective.
+    void scatter_by_panels(const double* global, int m, int n, const int* desc,
+                           double* local, int row, int col, int nprow,
+                           int npcol) const
+    {
+        constexpr int transfer_elements = 1024 * 1024;
+        const int panel_columns =
+            std::max(1, transfer_elements / std::max(1, m));
+        const int local_rows_here =
+            numroc_(&m, &desc[4], &row, &desc[6], &nprow);
+        std::vector<int> owned_rows(static_cast<std::size_t>(local_rows_here));
+        for (int il = 0; il < local_rows_here; ++il)
+            owned_rows[static_cast<std::size_t>(il)] =
+                ((il / desc[4]) * nprow + (row - desc[6] + nprow) % nprow) *
+                    desc[4] +
+                il % desc[4];
+        std::vector<double> panel;
+        for (int first = 0; first < n; first += panel_columns) {
+            const int columns = std::min(panel_columns, n - first);
+            panel.assign(static_cast<std::size_t>(m) * columns, 0.0);
+            if (is_root() && global != nullptr)
+                std::copy_n(global + static_cast<std::size_t>(first) * m,
+                            panel.size(), panel.data());
+            MPI_Bcast(panel.data(), static_cast<int>(panel.size()), MPI_DOUBLE,
+                      0, gpr_comm_);
+            for (int j = first; j < first + columns; ++j) {
+                if ((j / desc[5] + desc[7]) % npcol != col) continue;
+                const int jl = (j / desc[5] / npcol) * desc[5] + j % desc[5];
+                double* target = local + static_cast<std::size_t>(jl) * desc[8];
+                const double* source =
+                    panel.data() + static_cast<std::size_t>(j - first) * m;
+                for (int il = 0; il < local_rows_here; ++il)
+                    target[il] =
+                        source[owned_rows[static_cast<std::size_t>(il)]];
+            }
+        }
     }
 
     // Allocate a zero-filled block-cyclic local buffer for an m x n distributed
@@ -620,13 +821,25 @@ public:
     EigenMatrix gather(const double* local, const int* desc, int m, int n,
                        bool broadcast_result = true) const
     {
+        return gather_block(local, desc, 0, 0, m, n, broadcast_result);
+    }
+
+    // Gather the m x n block whose first entry is global (row0, col0) of a
+    // distributed buffer. Owned entries are packed by hand in bounded column
+    // panels, with every local offset formed in std::size_t, so the block
+    // is reachable at any local array size (Cpdgemr2d forms LP64 offsets).
+    EigenMatrix gather_block(const double* local, const int* desc, int row0,
+                             int col0, int m, int n,
+                             bool broadcast_result = true) const
+    {
         EigenMatrix global;
 
         if (nprocs_ == 1) {
             global.resize(m, n);
             for (int j = 0; j < n; ++j)
-                std::copy_n(local + static_cast<std::size_t>(j) * desc[8], m,
-                            global.data() + static_cast<std::size_t>(j) * m);
+                std::copy_n(
+                    local + static_cast<std::size_t>(col0 + j) * desc[8] + row0,
+                    m, global.data() + static_cast<std::size_t>(j) * m);
             return global;
         }
 
@@ -641,17 +854,60 @@ public:
         // requested panel contains only a few columns of that block.
         int grid_rows = 0, grid_columns = 0, row = 0, column = 0;
         Cblacs_gridinfo(desc[1], &grid_rows, &grid_columns, &row, &column);
+        if (n == 1) {
+            // A vector has one owner for each bit pattern. Integer OR moves
+            // those patterns in one collective, preserving signed zeros and
+            // non-finite payloads without floating-point arithmetic.
+            std::vector<std::uint64_t> bits(static_cast<std::size_t>(m), 0);
+            if ((col0 / desc[5] + desc[7]) % grid_columns == column) {
+                const std::size_t local_column =
+                    (col0 / desc[5] / grid_columns) * desc[5] + col0 % desc[5];
+                for (int i = 0; i < m; ++i) {
+                    const int global_row = row0 + i;
+                    if ((global_row / desc[4] + desc[6]) % grid_rows != row)
+                        continue;
+                    const std::size_t local_row =
+                        (global_row / desc[4] / grid_rows) * desc[4] +
+                        global_row % desc[4];
+                    bits[static_cast<std::size_t>(i)] =
+                        std::bit_cast<std::uint64_t>(
+                            local[local_column * desc[8] + local_row]);
+                }
+            }
+            if (broadcast_result) {
+                MPI_Allreduce(MPI_IN_PLACE, bits.data(), m, MPI_UINT64_T,
+                              MPI_BOR, gpr_comm_);
+            } else if (is_root()) {
+                MPI_Reduce(MPI_IN_PLACE, bits.data(), m, MPI_UINT64_T, MPI_BOR,
+                           0, gpr_comm_);
+            } else {
+                MPI_Reduce(bits.data(), nullptr, m, MPI_UINT64_T, MPI_BOR, 0,
+                           gpr_comm_);
+                return EigenMatrix();
+            }
+            for (int i = 0; i < m; ++i)
+                global(i, 0) =
+                    std::bit_cast<double>(bits[static_cast<std::size_t>(i)]);
+            return global;
+        }
         const int coordinates[2] = {row, column};
         std::vector<int> owners(2 * nprocs_);
         MPI_Gather(coordinates, 2, MPI_INT, owners.data(), 2, MPI_INT, 0,
                    gpr_comm_);
+        // Local rows ascend with global rows, so the owned rows of the block
+        // are the contiguous local range [local_first, local_first + count).
+        const int row_end = row0 + m;
+        const int local_first =
+            numroc_(&row0, &desc[4], &row, &desc[6], &grid_rows);
         const int local_count =
-            numroc_(&m, &desc[4], &row, &desc[6], &grid_rows);
+            numroc_(&row_end, &desc[4], &row, &desc[6], &grid_rows) -
+            local_first;
         std::vector<std::vector<int>> global_rows;
         if (is_root()) {
             global_rows.resize(grid_rows);
-            for (int i = 0; i < m; ++i)
-                global_rows[(i / desc[4] + desc[6]) % grid_rows].push_back(i);
+            for (int i = row0; i < row_end; ++i)
+                global_rows[(i / desc[4] + desc[6]) % grid_rows].push_back(
+                    i - row0);
         }
         constexpr int transfer_elements = 1024 * 1024;
         const int panel_columns =
@@ -663,19 +919,21 @@ public:
         for (int first = 0; first < n;) {
             const int columns = std::min(panel_columns, n - first);
             std::fill(column_counts.begin(), column_counts.end(), 0);
-            for (int j = first; j < first + columns; ++j)
+            for (int j = col0 + first; j < col0 + first + columns; ++j)
                 ++column_counts[(j / desc[5] + desc[7]) % grid_columns];
             const int send_count = local_count * column_counts[column];
             send.resize(send_count);
             int at = 0;
-            for (int j = first; j < first + columns; ++j) {
+            for (int j = col0 + first; j < col0 + first + columns; ++j) {
                 if ((j / desc[5] + desc[7]) % grid_columns != column) continue;
                 const int local_column =
                     (j / desc[5] / grid_columns) * desc[5] + j % desc[5];
                 if (local_count > 0) {
-                    std::copy_n(local + static_cast<std::size_t>(local_column) *
-                                            desc[8],
-                                local_count, send.data() + at);
+                    std::copy_n(
+                        local +
+                            static_cast<std::size_t>(local_column) * desc[8] +
+                            local_first,
+                        local_count, send.data() + at);
                     at += local_count;
                 }
             }
@@ -701,7 +959,7 @@ public:
                     const auto& rows = global_rows[owners[2 * rank]];
                     const int owner_column = owners[2 * rank + 1];
                     for (int j = first; j < first + columns; ++j) {
-                        if ((j / desc[5] + desc[7]) % grid_columns !=
+                        if (((col0 + j) / desc[5] + desc[7]) % grid_columns !=
                             owner_column)
                             continue;
                         for (const int i: rows)
@@ -745,10 +1003,9 @@ public:
             }
         }
 
-#ifdef GPR_NATIVE_REDUCTIONS
-        // Native MPI_Allreduce: rank-count-dependent reduction order, used
-        // intentionally in diagnostic builds to expose floating-point drift
-        // across process counts.
+        // Every entry has one owner; all other contributions are positive
+        // zero. The reduction preserves each finite value independently of
+        // its tree and needs no root buffer proportional to the rank count.
         if (broadcast_result) {
             MPI_Allreduce(MPI_IN_PLACE, local_full.data(), m, MPI_DOUBLE,
                           MPI_SUM, gpr_comm_);
@@ -762,37 +1019,6 @@ public:
         MPI_Reduce(local_full.data(), nullptr, m, MPI_DOUBLE, MPI_SUM, 0,
                    gpr_comm_);
         return Eigen::VectorXd();
-#else
-        // Deterministic sum + Bcast, mirroring linalg::ordered_sum_bcast.
-        // MPI_Gather + fixed-order long-double sum on root + MPI_Bcast keeps
-        // the trajectory bit-identical across rank counts.
-        std::vector<double> gathered;
-        if (is_root())
-            gathered.resize(static_cast<size_t>(m) *
-                            static_cast<size_t>(nprocs_));
-        MPI_Gather(local_full.data(), m, MPI_DOUBLE,
-                   is_root() ? gathered.data() : nullptr, m, MPI_DOUBLE, 0,
-                   gpr_comm_);
-
-        if (is_root()) {
-            for (int i = 0; i < m; ++i) {
-                long double accum = 0.0L;
-                for (int rank = 0; rank < nprocs_; ++rank) {
-                    accum += static_cast<long double>(
-                        gathered[static_cast<size_t>(rank) * m + i]);
-                }
-                local_full(i) = static_cast<double>(accum);
-            }
-        }
-
-        if (broadcast_result) {
-            MPI_Bcast(local_full.data(), m, MPI_DOUBLE, 0, gpr_comm_);
-            return local_full;
-        }
-
-        if (is_root()) return local_full;
-        return Eigen::VectorXd();
-#endif
     }
 
     // Cache the distributed L buffer after cholesky() for reuse in solves.
@@ -802,23 +1028,26 @@ public:
         std::copy_n(desc, 9, L_desc_);
         L_n_ = n;
         has_L_ = true;
+        L_generation_ = factorization_generation();
         L_owner_ = nullptr;
         has_inv_ = false;
+        has_L_lin_ = false;
+        has_U_ = false;
     }
 
     void claim_cached_L(const void* owner) noexcept
     {
-        if (has_L_) L_owner_ = owner;
+        if (L_current()) L_owner_ = owner;
     }
 
     [[nodiscard]] bool cached_L_owned_by(const void* owner) const noexcept
     {
-        return has_L_ && owner != nullptr && L_owner_ == owner;
+        return L_current() && owner != nullptr && L_owner_ == owner;
     }
 
     [[nodiscard]] bool cached_L_is_unowned() const noexcept
     {
-        return has_L_ && L_owner_ == nullptr;
+        return L_current() && L_owner_ == nullptr;
     }
 
     [[nodiscard]] CholeskyFactorSnapshot take_cached_L(const void* owner)
@@ -832,6 +1061,8 @@ public:
         L_owner_ = nullptr;
         L_n_ = 0;
         has_inv_ = false;
+        has_L_lin_ = false;
+        has_U_ = false;
         return snapshot;
     }
 
@@ -846,7 +1077,7 @@ public:
 
     bool has_cached_L() const
     {
-        return has_L_;
+        return L_current();
     }
     const double* cached_L() const
     {
@@ -854,7 +1085,26 @@ public:
     }
     double* cached_L_mut()
     {
+        has_L_lin_ = false;
+        // The caller may write the factor, so the transpose is stale.
+        has_U_ = false;
         return L_cache_.data();
+    }
+    // Transpose of the cached factor in the tile layout of L, built on
+    // first use after the factor changes and shared by every back
+    // substitution until then.
+    [[nodiscard]] bool has_cached_U() const noexcept
+    {
+        return L_current() && has_U_;
+    }
+    void cache_U(std::vector<double> U)
+    {
+        U_cache_ = std::move(U);
+        has_U_ = true;
+    }
+    const double* cached_U() const
+    {
+        return U_cache_.data();
     }
     const int* cached_L_desc() const
     {
@@ -867,22 +1117,29 @@ public:
     void invalidate_L()
     {
         has_L_ = false;
+        has_U_ = false;
         has_L_lin_ = false;
         L_owner_ = nullptr;
+        // Each buffer is a share of an n x n matrix; held after invalidation
+        // it sits beside the next factorization's covariance and factor.
+        release(L_cache_);
+        release(U_cache_);
+        release(L_lin_cache_);
     }
 
-    // Linear-context (1 x nprocs) cached L for deterministic solves.
+    // Row-distributed (nprocs x 1) replica of the cached factor.
     void cache_L_lin(std::vector<double> L_dist, const int* desc, int n)
     {
         L_lin_cache_ = std::move(L_dist);
         std::copy_n(desc, 9, L_lin_desc_);
         L_lin_n_ = n;
         has_L_lin_ = true;
+        L_lin_generation_ = factorization_generation();
     }
 
     bool has_cached_L_lin() const
     {
-        return has_L_lin_;
+        return has_L_lin_ && L_lin_generation_ == factorization_generation();
     }
     const double* cached_L_lin() const
     {
@@ -907,11 +1164,12 @@ public:
         std::copy_n(desc, 9, Inv_desc_);
         Inv_n_ = n;
         has_inv_ = true;
+        Inv_generation_ = factorization_generation();
     }
 
     bool has_cached_inv() const
     {
-        return has_inv_;
+        return has_inv_ && Inv_generation_ == factorization_generation();
     }
     const double* cached_inv() const
     {
@@ -928,12 +1186,21 @@ public:
     void invalidate_inv()
     {
         has_inv_ = false;
+        release(Inv_cache_);
     }
 
     void invalidate_derived_cholesky()
     {
         has_inv_ = false;
         has_L_lin_ = false;
+        release(Inv_cache_);
+        release(L_lin_cache_);
+    }
+
+    /// Returns the storage of buffer to the allocator.
+    static void release(std::vector<double>& buffer) noexcept
+    {
+        std::vector<double>().swap(buffer);
     }
 
     bool owns_global_entry(int global_row, int global_col) const
@@ -941,6 +1208,14 @@ public:
         const int owner_row = (global_row / mb_) % nprow_;
         const int owner_col = (global_col / mb_) % npcol_;
         return owner_row == myrow_ && owner_col == mycol_;
+    }
+
+    // Row owner on the nprocs x 1 grid. Every rank has column coordinate 0,
+    // so a rank that owns the row owns every column of that row.
+    bool owns_lin_entry(int global_row, int global_col) const
+    {
+        (void)global_col;
+        return (global_row / mb_) % nprocs_ == lin_myrow_;
     }
 
     /// Local storage of the cached inverse at a global entry this rank
@@ -1030,11 +1305,102 @@ public:
         return myrank_ == 0;
     }
 
+    /// Communicators over the process rows and columns of the grid and the
+    /// world rank of every grid coordinate, created on first use and released
+    /// with the grid. Collective on first use.
+    struct TileCommunicators {
+        MPI_Comm row;
+        MPI_Comm col;
+        const std::vector<int>& rank_of;  ///< indexed by row * npcol + col
+    };
+    TileCommunicators tile_communicators(int context = -1)
+    {
+        const bool linear = context == lin_ictxt_;
+        if (context >= 0 && context != ictxt_ && !linear)
+            throw std::invalid_argument(
+                "tile communicator needs an active grid");
+        auto& row_comm = linear ? lin_tile_row_comm_ : tile_row_comm_;
+        auto& col_comm = linear ? lin_tile_col_comm_ : tile_col_comm_;
+        auto& rank_of = linear ? lin_tile_rank_of_ : tile_rank_of_;
+        const int row = linear ? lin_myrow_ : myrow_;
+        const int col = linear ? lin_mycol_ : mycol_;
+        const int columns = linear ? 1 : npcol_;
+        if (row_comm == MPI_COMM_NULL) {
+            MPI_Comm_split(gpr_comm_, row, col, &row_comm);
+            MPI_Comm_split(gpr_comm_, col, row, &col_comm);
+            std::vector<int> coordinates(2 * static_cast<std::size_t>(nprocs_));
+            const int mine[2] = {row, col};
+            MPI_Allgather(mine, 2, MPI_INT, coordinates.data(), 2, MPI_INT,
+                          gpr_comm_);
+            rank_of.assign(static_cast<std::size_t>(nprocs_), -1);
+            for (int r = 0; r < nprocs_; ++r)
+                rank_of[static_cast<std::size_t>(coordinates[2 * r]) * columns +
+                        coordinates[2 * r + 1]] = r;
+        }
+        return {row_comm, col_comm, rank_of};
+    }
+
 private:
     DistributedState() = default;
 
+    /// cpu_share for the ranks of node, a communicator of this node's ranks
+    /// of the group. Collective over node.
+    static int node_cpu_share(MPI_Comm node)
+    {
+#ifdef __linux__
+        cpu_set_t mine;
+        CPU_ZERO(&mine);
+        const int known = sched_getaffinity(0, sizeof(mine), &mine) == 0;
+        int all_known = known;
+        MPI_Allreduce(MPI_IN_PLACE, &all_known, 1, MPI_INT, MPI_MIN, node);
+        int ranks = 1;
+        MPI_Comm_size(node, &ranks);
+        std::vector<cpu_set_t> masks(static_cast<std::size_t>(ranks));
+        MPI_Allgather(&mine, static_cast<int>(sizeof(mine)), MPI_BYTE,
+                      masks.data(), static_cast<int>(sizeof(mine)), MPI_BYTE,
+                      node);
+        if (!all_known || CPU_COUNT(&mine) <= 0) return 0;
+        int sharers = 0;
+        for (cpu_set_t& other: masks) {
+            cpu_set_t common;
+            CPU_AND(&common, &mine, &other);
+            if (CPU_COUNT(&common) > 0) ++sharers;
+        }
+        return std::max(1, CPU_COUNT(&mine) / std::max(1, sharers));
+#else
+        (void)node;
+        return 0;
+#endif
+    }
+
+    /// Process grid of the BLACS context in desc; the primary grid when the
+    /// context is not one this process belongs to.
+    void descriptor_grid(const int* desc, int& rows, int& cols) const
+    {
+        int row = 0, col = 0;
+        rows = cols = 0;
+        if (initialized_) Cblacs_gridinfo(desc[1], &rows, &cols, &row, &col);
+        if (rows <= 0 || cols <= 0) {
+            rows = nprow_;
+            cols = npcol_;
+        }
+    }
+
+    [[nodiscard]] bool L_current() const noexcept
+    {
+        return has_L_ && L_generation_ == factorization_generation();
+    }
+
     void release_grids() noexcept
     {
+        if (tile_row_comm_ != MPI_COMM_NULL) MPI_Comm_free(&tile_row_comm_);
+        if (tile_col_comm_ != MPI_COMM_NULL) MPI_Comm_free(&tile_col_comm_);
+        if (lin_tile_row_comm_ != MPI_COMM_NULL)
+            MPI_Comm_free(&lin_tile_row_comm_);
+        if (lin_tile_col_comm_ != MPI_COMM_NULL)
+            MPI_Comm_free(&lin_tile_col_comm_);
+        tile_rank_of_.clear();
+        lin_tile_rank_of_.clear();
         for (int* context: {&ictxt_, &lin_ictxt_, &col_ictxt_}) {
             if (*context >= 0) Cblacs_gridexit(*context);
             *context = -1;
@@ -1050,9 +1416,12 @@ private:
     int nprow_ = 1, npcol_ = 1;
     int myrow_ = 0, mycol_ = 0;
     int nprocs_ = 1, myrank_ = 0;
+    int node_ranks_ = 1;
+    int cpu_share_ = 0;
     int mb_ = 64;
     int configured_block_size_ = 0;
     int configured_nprow_ = 0;
+    bool computation_tile_ = false;
     bool initialized_ = false;
     bool owns_mpi_ = false;
     std::shared_ptr<const MpiCommunicator> communication_;
@@ -1060,7 +1429,7 @@ private:
     int system_handle_ = -1;
     std::uint64_t grid_generation_ = 0;
 
-    // Linear (1 x nprocs) sub-context for deterministic factorisations.
+    // Linear (nprocs x 1) sub-context for row-distributed factorisations.
     int lin_ictxt_ = -1;
     int lin_myrow_ = 0;
     int lin_mycol_ = 0;
@@ -1078,21 +1447,34 @@ private:
     int L_lin_desc_[9] = {};
     int L_lin_n_ = 0;
     bool has_L_lin_ = false;
+    std::uint64_t L_lin_generation_ = 0;
 
     // Pre-dup'd communicator reused for every collective.
     MPI_Comm gpr_comm_ = MPI_COMM_NULL;
 
+    // Row and column communicators of the grid (see tile_communicators()).
+    MPI_Comm tile_row_comm_ = MPI_COMM_NULL;
+    MPI_Comm tile_col_comm_ = MPI_COMM_NULL;
+    std::vector<int> tile_rank_of_;
+    MPI_Comm lin_tile_row_comm_ = MPI_COMM_NULL;
+    MPI_Comm lin_tile_col_comm_ = MPI_COMM_NULL;
+    std::vector<int> lin_tile_rank_of_;
+
     // Cached Cholesky factor (distributed layout)
     std::vector<double> L_cache_;
+    std::vector<double> U_cache_;
+    bool has_U_ = false;
     int L_desc_[9] = {};
     int L_n_ = 0;
     bool has_L_ = false;
+    std::uint64_t L_generation_ = 0;
     const void* L_owner_ = nullptr;
 
     std::vector<double> Inv_cache_;
     int Inv_desc_[9] = {};
     int Inv_n_ = 0;
     bool has_inv_ = false;
+    std::uint64_t Inv_generation_ = 0;
 
     // Cached BLACS descriptors keyed on (m, n). descinit_ depends only on
     // (m, n, mb_, ictxt_) which are stable between initialize()
@@ -1106,6 +1488,39 @@ private:
     };
     mutable std::vector<DescCacheEntry> desc_cache_;
     mutable std::mutex desc_cache_mutex_;
+};
+
+/**
+ * Thread split for a library-mode call that DistributedState::tile_kernels
+ * sends to the tile kernels. The library selection runs tiles on the
+ * calling thread and threads inside BLAS; for the duration of the scope the
+ * configured threads go to independent tiles and each product runs on one
+ * thread, the split of the reproducible selection. The tile pool count is
+ * the inline copy of the translation unit that runs the kernels, so the
+ * scope lives in a header. No effect under the reproducible selection.
+ */
+class ScopedTileKernelThreads {
+public:
+    explicit ScopedTileKernelThreads(const DistributedState& st)
+        : active_(!st.reproducible() && configuredLinalgThreads() > 1),
+          previous_(tileThreadCount().load())
+    {
+        if (!active_) return;
+        configureProductThreads(1);
+        setTileThreads(configuredLinalgThreads());
+    }
+    ~ScopedTileKernelThreads()
+    {
+        if (!active_) return;
+        setTileThreads(previous_);
+        configureProductThreads(configuredLinalgThreads());
+    }
+    ScopedTileKernelThreads(const ScopedTileKernelThreads&) = delete;
+    ScopedTileKernelThreads& operator=(const ScopedTileKernelThreads&) = delete;
+
+private:
+    bool active_;
+    int previous_;
 };
 
 }  // namespace linalg

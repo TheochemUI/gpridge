@@ -64,6 +64,63 @@ void configureSeedKernelDimer(atmd::AtomicDimer& dimer)
 
 }  // namespace
 
+#if defined(USE_READCON) && defined(USE_READCON_DB)
+TEST(GprdCliTest, SeedArchiveUsesOneReaderForTheDimerProcessGroup)
+{
+    int rank = 0;
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+    gpr::linalg::DistributedState::instance().initialize();
+    rank = gpr::linalg::MpiContext::world().rank;
+#endif
+    for (const bool training_subdirectory: {false, true}) {
+        SCOPED_TRACE(training_subdirectory);
+        SeedKernelFile file("");
+        const auto geometry = (file.directory / "pos.con").string();
+        std::ofstream(geometry)
+            << "Seed archive process group\n0\n30 30 30\n90 90 90\n0 0\n"
+               "0 0 0\n2\n1 1\n12.011 1.008\nC\n"
+               "Coordinates of Component 1\n0 0 0 0 0\nH\n"
+               "Coordinates of Component 2\n1.3 0 0 0 1\n";
+        const auto archive_directory =
+            file.directory / (training_subdirectory ? "training" : "seed");
+        std::array<double, 9> box{};
+        box[0] = box[4] = box[8] = 30.0;
+        Eigen::VectorXd position(6), gradient(6);
+        position << 0, 0, 0, 1.3, 0, 0;
+        gradient << 0.1, -0.2, 0.3, -0.1, 0.2, -0.3;
+        // Each rank can see a different local corpus. The dimer must use
+        // the reader rank's rows and preserve their physical units.
+        {
+            gpr::neb::ObservationArchive archive(archive_directory.string(),
+                                                 {6, 1}, box);
+            ASSERT_TRUE(
+                archive.append(position, -3.0 - rank, gradient * (rank + 1)));
+        }
+        gpr::InputParameters parameters;
+        gpr::applyCanonicalReadconDimerDefaults(parameters, {});
+        atmd::AtomicDimer dimer;
+        std::vector<int> z;
+        std::array<double, 9> loaded_box{};
+        const auto seed_directory =
+            training_subdirectory ? file.directory : archive_directory;
+        setUpProblemFromCon(geometry.c_str(), nullptr, nullptr, dimer,
+                            parameters, &z, &loaded_box,
+                            seed_directory.c_str());
+        ASSERT_EQ(dimer.getInitialObservationCount(), 1u);
+        EXPECT_DOUBLE_EQ(dimer.getEnergyForAllObservationPointsRef()(0, 0),
+                         -3.0);
+        EXPECT_TRUE(
+            dimer.getMidPointCoordForAllObservationPointsRef().row(0).isApprox(
+                position.transpose(), 0.0));
+        EXPECT_TRUE(
+            dimer.getGradientForAllObservationPointsRef().row(0).isApprox(
+                gradient.transpose(), 0.0));
+        EXPECT_EQ(z, (std::vector<int>{6, 1}));
+        EXPECT_EQ(loaded_box, box);
+    }
+}
+#endif
+
 TEST(GprdCliTest, SeedKernelRoundTripPreservesOutputUnitsAndDestinationNoise)
 {
     atmd::AtomicDimer source, destination;
@@ -277,6 +334,9 @@ TEST(GprdCliTest, InitializedDimerPreservesTheSeedBoundaryCondition)
         atmd::AtomicDimer source, destination;
         configureSeedKernelDimer(source);
         gpr::InputParameters parameters;
+        parameters.dimer_sep.value = 0.01;
+        parameters.T_anglerot_init.value = 0.0873;
+        parameters.T_anglerot_gp.value = 0.01;
         parameters.gp_nonperiodic.value = nonperiodic;
         parameters.magnSigma2.value = 2.0;
         parameters.constSigma2.value = 0.3;
@@ -468,6 +528,66 @@ TEST(GprdCliTest,
                 nullptr, dimer, parameters, nullptr, nullptr, nullptr, nullptr,
                 false, false, nullableCStr(invalid_cli.curvature_mode)),
             std::invalid_argument);
+    }
+}
+
+TEST(GprdCliTest, ExplicitReportingLevelOverridesConfiguration)
+{
+    SeedKernelFile file("");
+    std::string geometry = (file.directory / "pos.con").string();
+    std::string config = (file.directory / "params").string();
+    std::ofstream(geometry)
+        << "Reporting configuration\n0\n30 30 30\n90 90 90\n0 0\n0 0 0\n"
+           "2\n1 2\n12.011 1.008\nC\nCoordinates of Component 1\n"
+           "0 0 0 0 0\nH\nCoordinates of Component 2\n"
+           "1.3 0 0 0 1\n-1.5 0 0 0 2\n";
+#ifdef USE_CAPNP
+    std::ifstream fixture("input/capnp_params.bin",
+                          std::ios::binary | std::ios::ate);
+    ASSERT_TRUE(fixture.is_open());
+    const std::streamsize size = fixture.tellg();
+    ASSERT_GT(size, 0);
+    ASSERT_EQ(size % sizeof(capnp::word), 0);
+    auto words = kj::heapArray<capnp::word>(size / sizeof(capnp::word));
+    fixture.seekg(0);
+    ASSERT_TRUE(fixture.read(reinterpret_cast<char*>(words.begin()), size));
+    capnp::FlatArrayMessageReader reader(words.asPtr());
+    capnp::MallocMessageBuilder message;
+    message.setRoot(reader.getRoot<::InputParameters>());
+    message.getRoot<::InputParameters>().getDebug().setReportLevel(2);
+    const auto serialized = capnp::messageToFlatArray(message);
+    const auto bytes = serialized.asBytes();
+    {
+        std::ofstream output(config, std::ios::binary);
+        output.write(reinterpret_cast<const char*>(bytes.begin()),
+                     bytes.size());
+        ASSERT_TRUE(output);
+    }
+#else
+    std::ofstream(config) << "report_level = 2\n";
+#endif
+    for (int requested: {-1, 0, 3}) {
+        SCOPED_TRACE(requested);
+        std::string level = std::to_string(requested);
+        std::array<char*, 7> argv = {
+            const_cast<char*>("gprd"),
+            const_cast<char*>("--pos"),
+            geometry.data(),
+            const_cast<char*>("--config"),
+            config.data(),
+            const_cast<char*>("--report-level"),
+            level.data(),
+        };
+        const auto cli = parseCli(requested < 0 ? 5 : argv.size(), argv.data());
+        ASSERT_EQ(cli.report_level_provided, requested >= 0);
+        gpr::InputParameters parameters;
+        gpr::applyCanonicalReadconDimerDefaults(parameters, {});
+        atmd::AtomicDimer dimer;
+        setUpProblemFromCon(cli.pos_file.c_str(), cli.config_file.c_str(),
+                            nullptr, dimer, parameters, nullptr, nullptr,
+                            nullptr, nullptr, false, false, nullptr,
+                            cli.report_level_provided ? cli.report_level : -1);
+        EXPECT_EQ(parameters.report_level.value, requested < 0 ? 2 : requested);
     }
 }
 
@@ -764,6 +884,30 @@ TEST(GprdCliTest, EnvironmentResidualOptionReachesTheGp)
 #endif
 }
 
+TEST(GprdCliTest, AtomicEnvironmentOptionReachesTheGp)
+{
+    std::array<char*, 5> argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+        const_cast<char*>("--gp-atomic-environments"),
+        const_cast<char*>("true"),
+    };
+    EXPECT_FALSE(parseCli(3, argv.data()).gp_atomic_environments);
+    const auto selected = parseCli(argv.size(), argv.data());
+    EXPECT_TRUE(selected.gp_atomic_environments);
+    atmd::AtomicDimer dimer;
+    configureSeedKernelDimer(dimer);
+#if defined(GPR_USE_FEATOMIC)
+    applyGpCliOptions(selected, dimer);
+    EXPECT_TRUE(dimer.getGPRModel()->atomicEnvironmentModelEnabled());
+#else
+    EXPECT_THROW(applyGpCliOptions(selected, dimer), std::invalid_argument);
+#endif
+    argv.back() = const_cast<char*>("false");
+    EXPECT_FALSE(parseCli(argv.size(), argv.data()).gp_atomic_environments);
+}
+
 TEST(GprdCliTest, NwchemCliOptionsAreParsed)
 {
     std::array<char*, 17> argv = {
@@ -993,6 +1137,42 @@ TEST(GprdCliTest, FactorizationAndRotationCannotDisableMeasuredIndexRecovery)
     }
 }
 
+TEST(GprdCliTest, CompleteStencilOwnsTerminalIndexRecovery)
+{
+    atmd::AtomicDimer dimer;
+    configureSeedKernelDimer(dimer);
+    CliArgs cli;
+    cli.oracle_stencil_output = "oracle-stencil.json";
+    applyDimerCliOptions(cli, dimer);
+    EXPECT_TRUE(cli.dimer_index_recovery);
+    EXPECT_FALSE(dimer.measuredIndexRecoveryEnabled());
+
+    cli.oracle_stencil_output.clear();
+    applyDimerCliOptions(cli, dimer);
+    EXPECT_TRUE(dimer.measuredIndexRecoveryEnabled());
+
+    cli.dimer_index_recovery = false;
+    applyDimerCliOptions(cli, dimer);
+    EXPECT_FALSE(dimer.measuredIndexRecoveryEnabled());
+}
+
+TEST(GprdCliTest, ExplicitlyDisablesOptionalIndexMeasurements)
+{
+    std::array<char*, 5> argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+        const_cast<char*>("--dimer-index-recovery"),
+        const_cast<char*>("false"),
+    };
+    const CliArgs cli = parseCli(static_cast<int>(argv.size()), argv.data());
+    atmd::AtomicDimer dimer;
+    configureSeedKernelDimer(dimer);
+    applyDimerCliOptions(cli, dimer);
+    EXPECT_FALSE(dimer.measuredIndexRecoveryEnabled());
+    EXPECT_TRUE(cli.oracle_stencil_output.empty());
+}
+
 TEST(GprdCliTest, DefaultCholeskyConditionsCloseAtomTrainingRows)
 {
     atmd::AtomicDimer dimer;
@@ -1055,4 +1235,24 @@ TEST(GprdCliTest,
     EXPECT_EQ(gp->getHyperparameterObjectiveMode(),
               gpr::HyperparameterObjectiveMode::LOO);
     EXPECT_TRUE(gp->getHssvdBackend());
+}
+
+// An exception that escapes the driver (here the refusal of parallel kernel
+// blocks next to threaded dense algebra) ends the process with its message
+// and exit status 1. Without the handler std::terminate aborts with SIGABRT.
+TEST(GprdCliTest, EscapingExceptionExitsWithItsMessage)
+{
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+    // argv ends in a null pointer, as the C runtime passes it; MPI_Init
+    // reads up to it.
+    std::array<char*, 6> argv = {
+        const_cast<char*>("gprd"), const_cast<char*>("--kernel-threads"),
+        const_cast<char*>("2"),    const_cast<char*>("--linalg-threads"),
+        const_cast<char*>("2"),    nullptr,
+    };
+    EXPECT_EXIT(
+        std::exit(
+            gprd_main_for_test(static_cast<int>(argv.size()) - 1, argv.data())),
+        ::testing::ExitedWithCode(1),
+        "gprd: error: parallel kernel blocks require --linalg-threads 1");
 }

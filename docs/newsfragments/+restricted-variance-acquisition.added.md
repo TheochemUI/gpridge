@@ -1,1 +1,0 @@
-Opt-in restricted-variance acquisition (`--restricted-variance-acquisition`, default off) oracles an interior image whose proposed-position energy variance exceeds the fitted likelihood noise \(s^2\). This is an acquisition trigger, not a `proposalTrustCertified` AND-gate.

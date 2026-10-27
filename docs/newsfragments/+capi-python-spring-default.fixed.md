@@ -1,1 +1,0 @@
-The C API `gpr_neb_config_defaults` and the Python `GPNEB` / `GPNEBSession` constructors default `spring_constant` to 5.0 eV/A^2, matching `GPNEBConfig` and gprn. At 0.1 a steep exothermic band tears.

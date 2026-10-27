@@ -1,0 +1,10 @@
+#+TITLE: Frequency-fitted quantum action measurements
+
+Source =1345d4d16=; Slurm 26646 exits zero. All 16 quantum executables pass.
+The fitted-action tests compare analytic stable and unstable harmonic traces,
+inertia, constant-well stationarity and the unshifted harmonic crossover at
+5, 8, 16 and 32 beads. The optimizer retains fluctuation blocks of its own
+mean action. Existing path cases also agree across six MPI/thread layouts
+within 1e-12, with exact counts and inertia. These measurements do not
+establish an anharmonic physical rate. Compiler and test paths use the
+symbols =PIXI_PREFIX= and =BUILD_STAGE= for their measured locations.

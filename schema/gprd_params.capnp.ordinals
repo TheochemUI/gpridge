@@ -1,0 +1,117 @@
+# Ordinals of gprd_params.capnp, checked by scripts/check_capnp_evolution.py.
+# Append new members; never edit or delete a line.
+ConvergenceCriteria.angle @1 Float64
+ConvergenceCriteria.force @0 Float64
+ConvergenceForceNorm.l2Norm @0
+ConvergenceForceNorm.linfNorm @1
+ConvergenceForceNorm.maxForceOnAtom @2
+Debug.debugDy @8 Float64
+Debug.debugDz @9 Float64
+Debug.debugEnergyFile @4 Text
+Debug.debugGradFile @5 Text
+Debug.debugLevel @1 Int32
+Debug.debugOffsetMidPoint @7 Float64
+Debug.debugOutDir @2 Text
+Debug.debugOutExt @6 Text
+Debug.debugPosFile @3 Text
+Debug.profileDimerTimes @10 Bool
+Debug.reportLevel @0 Int32
+DimerOptimizer.lbfgs @0
+DistanceMetric.emd @2
+DistanceMetric.max1DLog @0
+DistanceMetric.rmsd @1
+EarlyStopping.adaptiveA @3 Float64
+EarlyStopping.adaptiveFloor @4 Float64
+EarlyStopping.deltaExplore @6 Float64
+EarlyStopping.distMetric @0 DistanceMetric
+EarlyStopping.halfLife @7 Int32
+EarlyStopping.tMin @5 Float64
+EarlyStopping.threshold @1 Float64
+EarlyStopping.useAdaptiveThreshold @2 Bool
+GprModel.Prior.mu @0 Float64
+GprModel.Prior.nu @1 Float64
+GprModel.Prior.s2 @2 Float64
+GprModel.gpSigma2 @0 Float64
+GprModel.jitterSigma2 @1 Float64
+GprModel.logRankBlockCholesky @12 Bool
+GprModel.logTrainingGeometry @11 Bool
+GprModel.noiseSigma2 @2 Float64
+GprModel.prior @3 Prior
+GprModel.profileEnergySplit @9 Bool
+GprModel.profileGradientSplit @10 Bool
+GprModel.profilePredictMean @8 Bool
+GprModel.skipScgThreshold @6 Float64
+GprModel.useAlphaKLaplaceMean @5 Bool
+GprModel.useAlphaKPredictMean @4 Bool
+GprModel.useTrainingGeometryHandle @7 Bool
+HyperparameterOptimization.AdamOptions.amsgrad @6 Bool
+HyperparameterOptimization.AdamOptions.b1 @2 Float64
+HyperparameterOptimization.AdamOptions.b2 @3 Float64
+HyperparameterOptimization.AdamOptions.eps @4 Float64
+HyperparameterOptimization.AdamOptions.lr @0 Float64
+HyperparameterOptimization.AdamOptions.lrd @1 Float64
+HyperparameterOptimization.AdamOptions.weightDecay @5 Float64
+HyperparameterOptimization.ScgOptions.curvatureMode @2 ScgCurvatureMode
+HyperparameterOptimization.ScgOptions.lambda @1 Float64
+HyperparameterOptimization.ScgOptions.lambdaLimit @0 Float64
+HyperparameterOptimization.adam @6 AdamOptions
+HyperparameterOptimization.algorithm @0 HyperparameterOptimizer
+HyperparameterOptimization.checkDerivative @1 Bool
+HyperparameterOptimization.maxIter @2 Int32
+HyperparameterOptimization.scg @5 ScgOptions
+HyperparameterOptimization.tolFunc @3 Float64
+HyperparameterOptimization.tolSol @4 Float64
+HyperparameterOptimizer.adam @1
+HyperparameterOptimizer.scg @0
+InitialRotationControl.convergenceAngle @2 Float64
+InitialRotationControl.maxIterations @0 UInt64
+InitialRotationControl.useGpr @1 Bool
+InputParameters.cellDimensions @17 List(Float64)
+InputParameters.configFile @21 Text
+InputParameters.debug @15 Debug
+InputParameters.displacedPositions @20 List(Float64)
+InputParameters.earlyStopping @13 EarlyStopping
+InputParameters.gpr @11 GprModel
+InputParameters.linearAlgebra @23 LinearAlgebra
+InputParameters.optimizer @12 HyperparameterOptimization
+InputParameters.orientInit @18 List(Float64)
+InputParameters.orientStart @19 List(Float64)
+InputParameters.problem.actdistFro @0 Float64
+InputParameters.problem.convergenceForceNorm @22 ConvergenceForceNorm
+InputParameters.problem.dimerSep @1 Float64
+InputParameters.problem.divisorTdimerGP @8 Int32
+InputParameters.problem.finalConvergenceForce @5 Float64
+InputParameters.problem.initialRotations @6 InitialRotationControl
+InputParameters.problem.methodRot @2 DimerOptimizer
+InputParameters.problem.methodTrans @3 DimerOptimizer
+InputParameters.problem.midpointMaxDisp @9 Float64
+InputParameters.problem.paramTrans @4 TranslationParams
+InputParameters.problem.ratioAtLimit @10 Float64
+InputParameters.problem.relaxation @7 RelaxationControl
+InputParameters.pruning @14 Pruning
+InputParameters.runSelector @16 RunSelector
+IterationControl.maxIterations @0 UInt64
+IterationControl.useGpr @1 Bool
+LinearAlgebra.cutlassPluginPath @2 Text
+LinearAlgebra.scalapackBlockSize @0 Int32
+LinearAlgebra.scalapackNprow @1 Int32
+Pruning.pruneBegin @1 Int32
+Pruning.pruneNVals @2 Int32
+Pruning.pruneThreshold @3 Float64
+Pruning.usePrune @0 Bool
+RelaxationControl.assumeManyIterations @4 Bool
+RelaxationControl.convergence @3 ConvergenceCriteria
+RelaxationControl.maxInnerIterations @1 UInt64
+RelaxationControl.maxOuterIterations @0 UInt64
+RelaxationControl.maxRotationIterations @2 UInt64
+RelaxationControl.useGprForInitialTranslation @5 Bool
+RelaxationControl.warmupFromInitHyperparameters @7 UInt64
+RelaxationControl.warmupFromInitialLocation @6 UInt64
+RunSelector.iDist @0 Int32
+RunSelector.iRun @1 Int32
+RunSelector.sepDists @2 List(Float64)
+ScgCurvatureMode.exact @0
+ScgCurvatureMode.finiteDifference @1
+TranslationParams.maxStepLength @1 Float64
+TranslationParams.rotremThresh @2 Float64
+TranslationParams.stepLength @0 Float64

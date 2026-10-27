@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -82,6 +83,12 @@ def ensure_source(args: argparse.Namespace, env: dict[str, str]) -> None:
 def cmake_configure(args: argparse.Namespace, env: dict[str, str]) -> None:
     args.build_dir.mkdir(parents=True, exist_ok=True)
     args.prefix.mkdir(parents=True, exist_ok=True)
+    compilers = {}
+    for language, executable in (("CXX", "mpicxx"), ("Fortran", "mpifort")):
+        compiler = shutil.which(executable, path=env.get("PATH"))
+        if compiler is None:
+            raise FileNotFoundError(f"MPI compiler not found: {executable}")
+        compilers[language] = os.path.abspath(compiler)
     run(
         [
             "cmake",
@@ -89,17 +96,39 @@ def cmake_configure(args: argparse.Namespace, env: dict[str, str]) -> None:
             str(args.source_dir),
             "-B",
             str(args.build_dir),
+            # BLAS++ must detect its Fortran ABI on each configuration;
+            # its cached library paths omit the name-mangling definitions.
+            "-Ublas*_cached",
             "-DCMAKE_BUILD_TYPE=Release",
             f"-DCMAKE_INSTALL_PREFIX={args.prefix}",
             "-DBUILD_TESTING=off",
             "-Dbuild_tests=off",
             f"-Dgpu_backend={args.gpu_backend}",
             "-Dblas=openblas",
-            "-DCMAKE_CXX_COMPILER=mpicxx",
-            "-DCMAKE_Fortran_COMPILER=mpifort",
+            f"-DCMAKE_CXX_COMPILER={compilers['CXX']}",
+            f"-DCMAKE_Fortran_COMPILER={compilers['Fortran']}",
         ],
         env,
     )
+
+
+def apply_source_patches(source_dir: Path, env: dict[str, str]) -> None:
+    """Order triangular-inverse consumers before workspace reclamation."""
+    patch = (
+        Path(__file__).resolve().parent.parent
+        / "patches"
+        / "slate-trtri-dependencies.patch"
+    )
+    command = ["git", "-C", str(source_dir), "apply"]
+    present = subprocess.run(
+        command + ["--reverse", "--check", str(patch)],
+        env=env,
+        capture_output=True,
+    )
+    if present.returncode == 0:
+        return
+    run(command + ["--check", str(patch)], env)
+    run(command + [str(patch)], env)
 
 
 def cmake_jobs(requested: int) -> int:
@@ -166,6 +195,7 @@ def main() -> None:
     args = parse_args()
     env = build_env(args.env_prefix, args.prefix)
     ensure_source(args, env)
+    apply_source_patches(args.source_dir, env)
     cmake_configure(args, env)
     cmake_build(args, env)
     print(args.prefix)

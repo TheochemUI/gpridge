@@ -67,8 +67,18 @@ TEST(GPMinimizerTest, HarmonicMinimization)
 
 TEST(GPMinimizerTest, TrajectoryTracked)
 {
+    // The coordinates are two atoms of an inverse-distance kernel, so the
+    // start and the minimum keep them apart: a coincident pair has no
+    // finite feature on any backend.
+    const auto separated_oracle =
+        [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        Eigen::VectorXd centre(6);
+        centre << 0.0, 0.0, 0.0, 2.0, 0.0, 0.0;
+        const Eigen::VectorXd d = x - centre;
+        return {0.5 * d.squaredNorm(), d};
+    };
     Eigen::VectorXd x_init(6);
-    x_init << 1.0, 1.0, 1.0, 1.0, 1.0, 1.0;
+    x_init << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
 
     gpr::AtomsConfiguration atoms_config;
     atoms_config.atoms_mov.type.resize(1, 2);
@@ -85,7 +95,7 @@ TEST(GPMinimizerTest, TrajectoryTracked)
     config.verbose = false;
 
     auto result =
-        gpr::optim::gp_minimize(harmonic_oracle, x_init, atoms_config, config);
+        gpr::optim::gp_minimize(separated_oracle, x_init, atoms_config, config);
 
     EXPECT_FALSE(result.energy_trajectory.empty());
     EXPECT_GE(result.oracle_calls,

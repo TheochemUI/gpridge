@@ -55,18 +55,36 @@ void initializeTwoAtomModel(CapiModelHandles& handles)
               GPR_SUCCESS);
 }
 
+// The version declared in meson.build's project() block, read from the
+// source root (the test working directory); empty when it is not there.
+std::string mesonProjectVersion()
+{
+    std::ifstream in("meson.build");
+    if (!in.good()) return {};
+    const std::string src((std::istreambuf_iterator<char>(in)),
+                          std::istreambuf_iterator<char>());
+    const std::string key = "version: '";
+    const auto start = src.find(key);
+    if (start == std::string::npos) return {};
+    const auto end = src.find('\'', start + key.size());
+    if (end == std::string::npos) return {};
+    return src.substr(start + key.size(), end - start - key.size());
+}
+
 TEST(CapiUqDispatch, VersionMatchesMesonProjectVersion)
 {
-    int major = 0, minor = 0, patch = 0;
+    const std::string expected = mesonProjectVersion();
+    if (expected.empty()) GTEST_SKIP() << "meson.build not at source root";
+    int major = -1, minor = -1, patch = -1;
     gpr_version_components(&major, &minor, &patch);
-    // Bumped to 0.3.0 with the LAPLACE_SLICE / PSIS / INLA-Delta FFI
-    // surface; downstream callers querying gpr_version_components()
-    // can gate on minor >= 3 to know GPR_UQ_LAPLACE_SLICE +
-    // use_delta_method are wired.
+    EXPECT_EQ(std::to_string(major) + "." + std::to_string(minor) + "." +
+                  std::to_string(patch),
+              expected);
+    EXPECT_STREQ(gpr_version(), expected.c_str());
+    // GPR_UQ_LAPLACE_SLICE and use_delta_method arrived in 0.3.0;
+    // callers gate on minor >= 3 for them.
     EXPECT_EQ(major, 0);
-    EXPECT_EQ(minor, 3);
-    EXPECT_EQ(patch, 0);
-    EXPECT_STREQ(gpr_version(), "0.3.0");
+    EXPECT_GE(minor, 3);
 }
 
 TEST(CapiUqDispatch, DimerConfigDefaultsAreMapAndNoGate)
@@ -247,8 +265,12 @@ TEST(CapiUqDispatch, CMakeListsMatchesMesonLibraryVersionAndSources)
 {
     const std::string src = readRepoFile("CMakeLists.txt");
     if (src.empty()) GTEST_SKIP() << "CMakeLists.txt not at source root";
-    EXPECT_NE(src.find("VERSION 0.3.0"), std::string::npos);
-    EXPECT_EQ(src.find("VERSION 0.2.0"), std::string::npos);
+    const std::string version = mesonProjectVersion();
+    ASSERT_FALSE(version.empty()) << "meson.build not at source root";
+    EXPECT_NE(src.find("project(gpr_optim VERSION " + version + " "),
+              std::string::npos)
+        << "CMakeLists.txt project() version differs from meson.build "
+        << version;
     EXPECT_NE(src.find("gpr/ml/gp/Predict.cpp"), std::string::npos);
     EXPECT_NE(src.find("gpr/neb/OCINEBController.cpp"), std::string::npos);
     EXPECT_NE(src.find("gpr/neb/oie/AcquisitionPolicy.cpp"), std::string::npos);

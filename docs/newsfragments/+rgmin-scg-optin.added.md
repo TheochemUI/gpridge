@@ -1,1 +1,0 @@
-Optional rgmin SCG C ABI (`use_rgmin`) for the NLML hyperparameter path. In-tree SCG.inl remains the default. Conjugacy is a runtime dest enum; the adapter selects Liu-Storey. test_scg compares the dest FFI trajectory and fitted hyperparameters against SCG.inl on the fixture NLML (FD, EXACT, MAP barrier).

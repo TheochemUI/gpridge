@@ -2,13 +2,13 @@
 // Copyright (c) 2026 Theochem @ Háskóli Íslands
 // See LICENSE for details.
 
-#include "../GaussianProcessRegression.h"
-#include "LaplacePosteriorTypes.h"
-
 #include <algorithm>
 #include <iterator>
 #include <memory>
 #include <utility>
+
+#include "../GaussianProcessRegression.h"
+#include "LaplacePosteriorTypes.h"
 
 namespace gpr {
 
@@ -73,8 +73,9 @@ GaussianProcessRegression::HyperparameterPosterior::points() const noexcept
 std::span<const double>
 GaussianProcessRegression::HyperparameterPosterior::weights() const noexcept
 {
-    return state_ ? std::span<const double>(state_->weights.data(),
-                     static_cast<std::size_t>(state_->weights.size()))
+    return state_ ? std::span<const double>(
+                        state_->weights.data(),
+                        static_cast<std::size_t>(state_->weights.size()))
                   : std::span<const double>();
 }
 
@@ -138,8 +139,7 @@ bool GaussianProcessRegression::hyperparameterPosteriorCompatible(
     const HyperparameterPosterior& posterior) const
 {
     using detail::matrixExactlyEqual;
-    if (!posterior.state_ || !sexpat_cov_func || !const_cov_fun)
-        return false;
+    if (!posterior.state_ || !sexpat_cov_func || !const_cov_fun) return false;
     const auto& source = *posterior.state_;
     if (source.source != this &&
         (source.chart || sexpat_cov_func->usesManifoldChart()))
@@ -147,7 +147,8 @@ bool GaussianProcessRegression::hyperparameterPosteriorCompatible(
     if (!matrixExactlyEqual(source.mode, packInlaHyperparameters()) ||
         source.length_scales != lengthScaleFitState() ||
         !sameDescriptorDomain(source.atoms, atoms_config) ||
-        !sameDescriptorDomain(source.kernel_atoms, sexpat_cov_func->getConfInfo()) ||
+        !sameDescriptorDomain(source.kernel_atoms,
+                              sexpat_cov_func->getConfInfo()) ||
         source.profile != model_profile_ ||
         source.zbl_mean != use_zbl_prior_mean_ ||
         source.ff_mean != use_ff_prior_mean_ ||
@@ -174,17 +175,20 @@ bool GaussianProcessRegression::conditionOnHyperparameterPosterior(
 
 bool GaussianProcessRegression::buildHyperparameterPosterior(
     const HyperparameterPosterior& posterior,
-    const LaplacePosteriorSignature& signature, LaplacePosteriorState& candidate)
+    const LaplacePosteriorSignature& signature,
+    LaplacePosteriorState& candidate)
 {
     if (!hyperparameterPosteriorCompatible(posterior) ||
         !signature.stamp.validForPosterior())
         return false;
     const auto& source = *posterior.state_;
-    if (!buildUniformParticlePosteriorState(source.points, signature, candidate))
+    if (!buildUniformParticlePosteriorState(source.points, signature,
+                                            candidate))
         return false;
     for (std::size_t k = 0; k < candidate.factors.size(); ++k) {
         if (!candidate.factors[k].valid) return false;
-        candidate.factors[k].weight = source.weights(static_cast<Eigen::Index>(k));
+        candidate.factors[k].weight =
+            source.weights(static_cast<Eigen::Index>(k));
     }
     candidate.laplace = source.laplace;
     return true;

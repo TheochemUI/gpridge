@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Dest rgmin L-BFGS over a flat f64 buffer.
+"""rgmin L-BFGS over a flat f64 buffer.
 
-The Baker endpoint relaxer reaches dest through this module. ASE stays
+The Baker endpoint relaxer reaches rgmin through this module. ASE stays
 the documented fallback when librgmin is not on RGMIN_LIBRARY / the
 loader path.
 """

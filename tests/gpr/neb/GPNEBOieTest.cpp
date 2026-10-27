@@ -11,6 +11,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -276,6 +277,564 @@ TEST(GPNEBTest, OIEDoesNotPreEvaluateAllIntermediates)
 
     EXPECT_EQ(result.oracle_calls, 2 + cfg.evals_per_iter);
     EXPECT_EQ(oracle_calls, result.oracle_calls);
+}
+
+TEST(GPNEBTest, GpOieContactRefusalDoesNotSpinOrCertifyMissingData)
+{
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::GP_OIE;
+    cfg.n_atoms = 2;
+    cfg.atomic_numbers = {1, 1};
+    cfg.use_idpp = false;
+    cfg.has_initial_path = true;
+    cfg.initial_path = gpr::EigenMatrix::Zero(5, 6);
+    cfg.initial_path.col(5) << 3.5, 0.8, 1.0, 1.2, 4.0;
+    cfg.max_outer_iter = 16;
+    cfg.max_inner_iter_gp = 1;
+    cfg.conv_tol = 0.05;
+    cfg.climbing_image = false;
+    cfg.verbose = true;
+    cfg.gp_setup = [](gpr::InputParameters& params,
+                      gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        atoms = makeTwoAtomGPConfig();
+    };
+    std::vector<Eigen::VectorXd> measured;
+    auto oracle =
+        [&measured](
+            const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        measured.push_back(x);
+        const Eigen::Vector3d delta = x.tail<3>() - x.head<3>();
+        const double distance = delta.norm();
+        Eigen::VectorXd gradient(6);
+        gradient.tail<3>() = (distance - 2.0) * delta / distance;
+        gradient.head<3>() = -gradient.tail<3>();
+        return {0.5 * std::pow(distance - 2.0, 2), gradient};
+    };
+    gpr::neb::ActiveLearningSession session;
+    const auto result =
+        gpr::neb::gpNEB(oracle, cfg.initial_path.row(0).transpose(),
+                        cfg.initial_path.row(4).transpose(), 3, cfg, &session);
+
+    EXPECT_FALSE(result.converged);
+    EXPECT_EQ(result.convergence_status,
+              gpr::neb::GPNEBConvergenceStatus::NotConverged);
+    EXPECT_LT(result.outer_iterations, cfg.max_outer_iter);
+    ASSERT_EQ(measured.size(), 2U);
+    EXPECT_EQ(result.oracle_calls, 2);
+    EXPECT_EQ(session.training_obs.R.rows(), 2);
+    for (int i = 1; i < result.path->numImages() - 1; ++i) {
+        EXPECT_FALSE(result.path->image(i).evaluated);
+    }
+}
+
+TEST(GPNEBTest, GpOieOracleRefusalTriesOtherImagesWithoutRepeatingTheRequest)
+{
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::GP_OIE;
+    cfg.n_atoms = 2;
+    cfg.atomic_numbers = {1, 1};
+    cfg.use_idpp = false;
+    cfg.max_outer_iter = 16;
+    cfg.max_inner_iter_gp = 1;
+    cfg.climbing_image = false;
+    cfg.verbose = true;
+    cfg.gp_setup = [](gpr::InputParameters& params,
+                      gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        atoms = makeTwoAtomGPConfig();
+    };
+    const Eigen::VectorXd initial =
+        makeTwoAtomGPConfig().positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) = 4.0;
+    std::vector<Eigen::VectorXd> refused;
+    auto oracle =
+        [&](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        if (!x.isApprox(initial, 1e-12) && !x.isApprox(final_state, 1e-12)) {
+            for (const auto& prior: refused) {
+                EXPECT_FALSE(x.isApprox(prior, 1e-12));
+            }
+            refused.push_back(x);
+            throw std::runtime_error("geometry outside the potential domain");
+        }
+        const Eigen::Vector3d delta = x.tail<3>() - x.head<3>();
+        const double distance = delta.norm();
+        Eigen::VectorXd gradient(6);
+        gradient.tail<3>() = (distance - 2.0) * delta / distance;
+        gradient.head<3>() = -gradient.tail<3>();
+        return {0.5 * std::pow(distance - 2.0, 2), gradient};
+    };
+    gpr::neb::ActiveLearningSession session;
+    // A refused acquisition is a rejected trial: the search chooses
+    // another acquisition each outer, never repeats a refused geometry
+    // (checked in the oracle), and stops with the consecutive-failure
+    // error once the oracle has refused every acquisition past the bound.
+    try {
+        (void)gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg, &session);
+        FAIL() << "an oracle that refuses every acquisition must stop the "
+                  "search with the consecutive-failure error";
+    } catch (const std::runtime_error& error) {
+        EXPECT_NE(std::string(error.what()).find("consecutive"),
+                  std::string::npos)
+            << error.what();
+    }
+    EXPECT_GT(refused.size(), 1U);
+    EXPECT_EQ(session.training_obs.R.rows(), 2);
+}
+
+// A refused acquisition does not end the search: the next outer acquires
+// elsewhere and the run goes on measuring.
+TEST(GPNEBTest, GpOieRefusedAcquisitionIsARejectedTrial)
+{
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::GP_OIE;
+    cfg.n_atoms = 2;
+    cfg.atomic_numbers = {1, 1};
+    cfg.use_idpp = false;
+    cfg.max_outer_iter = 16;
+    cfg.max_inner_iter_gp = 1;
+    cfg.climbing_image = false;
+    cfg.verbose = true;
+    cfg.gp_setup = [](gpr::InputParameters& params,
+                      gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        atoms = makeTwoAtomGPConfig();
+    };
+    const Eigen::VectorXd initial =
+        makeTwoAtomGPConfig().positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) = 4.0;
+    int interior_calls = 0;
+    auto oracle =
+        [&](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        if (!x.isApprox(initial, 1e-12) && !x.isApprox(final_state, 1e-12) &&
+            ++interior_calls == 1)
+            throw std::runtime_error(
+                "engine evaluation failed at this input (status 2)");
+        const Eigen::Vector3d delta = x.tail<3>() - x.head<3>();
+        const double distance = delta.norm();
+        Eigen::VectorXd gradient(6);
+        gradient.tail<3>() = (distance - 2.0) * delta / distance;
+        gradient.head<3>() = -gradient.tail<3>();
+        return {0.5 * std::pow(distance - 2.0, 2), gradient};
+    };
+    gpr::neb::ActiveLearningSession session;
+    ASSERT_NO_THROW(
+        (void)gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg, &session));
+    EXPECT_GT(interior_calls, 1) << "the search acquired after the refusal";
+    EXPECT_GT(session.training_obs.R.rows(), 2)
+        << "measurements after the refused trial enter the training set";
+}
+
+TEST(GPNEBTest, OneRefusedGeometryKeepsItsBatchMates)
+{
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::GP_OIE;
+    cfg.n_atoms = 2;
+    cfg.atomic_numbers = {1, 1};
+    cfg.use_idpp = false;
+    cfg.has_initial_path = true;
+    cfg.initial_path = gpr::EigenMatrix::Zero(5, 6);
+    // Interior bonds 8, 9 and 10 lie outside the prediction kernel of the
+    // endpoints (2 and 3) and above their contact floor, so this outer
+    // measures the unsupported interiors in one step. The first interior
+    // the oracle sees throws.
+    cfg.initial_path.col(5) << 2.0, 8.0, 9.0, 10.0, 3.0;
+    cfg.max_outer_iter = 4;
+    cfg.max_inner_iter_gp = 1;
+    cfg.climbing_image = false;
+    cfg.verbose = true;
+    cfg.gp_setup = [](gpr::InputParameters& params,
+                      gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        atoms = makeTwoAtomGPConfig();
+    };
+    const Eigen::VectorXd initial = cfg.initial_path.row(0).transpose();
+    const Eigen::VectorXd final_state = cfg.initial_path.row(4).transpose();
+    int refusal_calls = 0;
+    int mate_calls = 0;
+    auto oracle =
+        [&](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        const bool endpoint =
+            x.isApprox(initial, 1e-8) || x.isApprox(final_state, 1e-8);
+        if (!endpoint && refusal_calls == 0 && mate_calls == 0) {
+            ++refusal_calls;
+            throw std::runtime_error("orbitals not converged within MAXITER");
+        }
+        if (!endpoint) ++mate_calls;
+        const Eigen::Vector3d delta = x.tail<3>() - x.head<3>();
+        const double distance = std::max(delta.norm(), 1e-12);
+        Eigen::VectorXd gradient(6);
+        gradient.tail<3>() = (distance - 2.5) * delta / distance;
+        gradient.head<3>() = -gradient.tail<3>();
+        return {0.5 * std::pow(distance - 2.5, 2), gradient};
+    };
+    gpr::neb::ActiveLearningSession session;
+    const auto result =
+        gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg, &session);
+
+    EXPECT_EQ(refusal_calls, 1);
+    EXPECT_GE(mate_calls, 1);
+    EXPECT_GT(session.training_obs.R.rows(), 2);
+    EXPECT_GT(result.oracle_calls, 2);
+}
+
+TEST(GPNEBTest, UnavailableCurrentImageDoesNotBlockDistinctOffPathAcquisition)
+{
+    using namespace gpr::neb::detail;
+    const std::vector<char> observed = {1, 0, 0, 0, 1};
+    const std::vector<char> certified(5, 0);
+    const std::vector<char> unavailable = {0, 0, 1, 0, 0};
+    const std::vector<double> variance = {0.0, 10.0, 100.0, 1.0, 0.0};
+    for (const bool sweep: {false, true}) {
+        const OieOracleTargetPlanner planner(5, sweep, true, 2, observed,
+                                             observed, certified, variance, 0.0,
+                                             -1, false, true, unavailable);
+        const auto selected = planner.selectPriorityTarget({}, true, 2, 2);
+        EXPECT_EQ(selected.image_index, 1);
+        EXPECT_EQ(
+            planner.selectRequiredCurrentChainMeasurementTarget(selected, 2)
+                .image_index,
+            1);
+    }
+    const OieOracleTargetPlanner planner(5, false, true, 2, observed, observed,
+                                         certified, variance, 0.0, -1, false,
+                                         true, unavailable);
+    const ProposalAcquisitionTarget off_path{2, Eigen::VectorXd::Ones(6)};
+    const auto selected = planner.selectPriorityTarget(off_path, false, -1);
+    EXPECT_EQ(selected.image_index, 2);
+    EXPECT_EQ(selected.arm, OieOracleSelectionArm::RejectedProposal);
+}
+
+TEST(GPNEBTest, ModelFreeOneImageDoesNotConvergeBeforeInteriorOracle)
+{
+    Eigen::VectorXd initial(2), final_state(2);
+    initial << 0.0, 0.0;
+    final_state << 1.0, 0.0;
+    auto oracle =
+        [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        return {1.0, Eigen::VectorXd::Constant(x.size(), 2.0)};
+    };
+
+    const gpr::neb::NEBMode modes[] = {gpr::neb::NEBMode::OIE,
+                                       gpr::neb::NEBMode::GP_OIE};
+    for (const gpr::neb::NEBMode mode: modes) {
+        gpr::neb::GPNEBConfig cfg;
+        cfg.mode = mode;
+        cfg.gp_setup = nullptr;
+        cfg.max_outer_iter = 1;
+        cfg.conv_tol = 0.5;
+        cfg.evals_per_iter = 1;
+        cfg.acquisition = gpr::neb::AcquisitionType::MaxForce;
+        cfg.climbing_image = false;
+        cfg.verbose = false;
+        cfg.use_idpp = false;
+        const auto result =
+            gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg);
+        EXPECT_FALSE(result.converged);
+        EXPECT_EQ(result.oracle_calls, 3);
+        ASSERT_NE(result.path, nullptr);
+        int evaluated_interior = 0;
+        for (int i = 1; i < result.path->numImages() - 1; ++i) {
+            if (result.path->image(i).evaluated) ++evaluated_interior;
+        }
+        EXPECT_EQ(evaluated_interior, 1);
+    }
+}
+
+TEST(GPNEBTest, SeededGpOieWithoutSetupConvergesOnMeasuredInterior)
+{
+    Eigen::VectorXd initial(2), final_state(2);
+    initial << 0.0, 0.0;
+    final_state << 1.0, 0.0;
+    auto oracle =
+        [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        return {0.0, Eigen::VectorXd::Zero(x.size())};
+    };
+
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::GP_OIE;
+    cfg.gp_setup = nullptr;
+    cfg.seed_full_chain = true;
+    cfg.max_outer_iter = 1;
+    cfg.conv_tol = 0.5;
+    cfg.climbing_image = false;
+    cfg.verbose = false;
+    cfg.use_idpp = false;
+    const auto result = gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg);
+    EXPECT_TRUE(result.converged);
+    EXPECT_EQ(result.oracle_calls, 5);
+}
+
+// A GP band starts without the row of an image the oracle refused in the
+// seeded design: the image stays unmeasured, the other design rows are
+// kept, and the search continues to convergence on the measured rows.
+TEST(GPNEBTest, SeededGpOieContinuesPastARefusedDesignImage)
+{
+    Eigen::VectorXd initial(2), final_state(2);
+    initial << 0.0, 0.0;
+    final_state << 1.0, 0.0;
+    int calls = 0;
+    auto oracle =
+        [&calls](
+            const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        ++calls;
+        if (calls == 4)
+            throw std::runtime_error(
+                "engine evaluation failed at this input (status 2)");
+        return {0.0, Eigen::VectorXd::Zero(x.size())};
+    };
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::GP_OIE;
+    cfg.gp_setup = nullptr;
+    cfg.seed_full_chain = true;
+    cfg.max_outer_iter = 6;
+    cfg.conv_tol = 0.5;
+    cfg.climbing_image = false;
+    cfg.verbose = true;
+    cfg.use_idpp = false;
+    gpr::neb::GPNEBResult result;
+    ASSERT_NO_THROW(result =
+                        gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg));
+    // Endpoints (2) and the design (3, one refused): no repeated request.
+    EXPECT_EQ(calls, 5);
+    EXPECT_EQ(result.oracle_calls, 5);
+    EXPECT_TRUE(result.converged);
+}
+
+TEST(GPNEBTest, ModelFreeSwitchMarksOracleImageAndKeepsZeroEnergyOffClimb)
+{
+    Eigen::VectorXd initial(2), final_state(2);
+    initial << 0.0, 0.0;
+    final_state << 1.0, 0.0;
+    auto oracle =
+        [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        return {-4.0, Eigen::VectorXd::Constant(x.size(), 1.5)};
+    };
+
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::OIE;
+    cfg.gp_setup = nullptr;
+    cfg.max_outer_iter = 1;
+    cfg.conv_tol = 0.05;
+    cfg.evals_per_iter = 1;
+    cfg.acquisition = gpr::neb::AcquisitionType::MaxForce;
+    cfg.climbing_image = true;
+    cfg.verbose = false;
+    cfg.use_idpp = false;
+    const auto result = gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg);
+    ASSERT_NE(result.path, nullptr);
+    EXPECT_FALSE(result.converged);
+
+    int climbing = -1;
+    int evaluated = 0;
+    for (int i = 1; i < result.path->numImages() - 1; ++i) {
+        const auto& image = result.path->image(i);
+        if (image.evaluated) {
+            ++evaluated;
+            EXPECT_DOUBLE_EQ(image.energy, -4.0);
+        } else {
+            EXPECT_DOUBLE_EQ(image.energy, 0.0);
+            EXPECT_FALSE(image.is_climbing);
+        }
+        if (image.is_climbing) climbing = i;
+    }
+    EXPECT_EQ(evaluated, 1);
+    ASSERT_GT(climbing, 0);
+    EXPECT_TRUE(result.path->image(climbing).evaluated);
+    EXPECT_EQ(result.max_energy_image, climbing);
+}
+
+TEST(GPNEBTest, WarmStartOraclesBandEndpointsNotCallerArguments)
+{
+    Eigen::VectorXd caller_initial(2), caller_final(2);
+    caller_initial << 0.0, 0.0;
+    caller_final << 9.0, 0.0;
+    gpr::EigenMatrix band(4, 2);
+    band.row(0) << 1.0, 2.0;
+    band.row(1) << 1.5, 2.0;
+    band.row(2) << 2.0, 2.0;
+    band.row(3) << 3.0, 4.0;
+
+    std::vector<Eigen::VectorXd> seen;
+    auto oracle =
+        [&seen](
+            const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        seen.push_back(x);
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(x.size());
+        gradient(0) = 0.2;
+        return {100.0 + x(0), gradient};
+    };
+
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::OIE;
+    cfg.has_initial_path = true;
+    cfg.initial_path = band;
+    cfg.use_idpp = false;
+    cfg.max_outer_iter = 0;
+    cfg.climbing_image = false;
+    cfg.verbose = false;
+    cfg.gp_setup = nullptr;
+
+    gpr::neb::ActiveLearningSession session;
+    const auto result = gpr::neb::gpNEB(oracle, caller_initial, caller_final,
+                                        /*n_images=*/2, cfg, &session);
+    ASSERT_EQ(seen.size(), 2u);
+    EXPECT_TRUE(seen[0].isApprox(band.row(0).transpose()));
+    EXPECT_TRUE(seen[1].isApprox(band.row(3).transpose()));
+    ASSERT_NE(result.path, nullptr);
+    EXPECT_DOUBLE_EQ(result.path->image(0).energy, 101.0);
+    EXPECT_DOUBLE_EQ(result.path->image(result.path->numImages() - 1).energy,
+                     103.0);
+    ASSERT_EQ(session.training_obs.R.rows(), 2);
+    EXPECT_DOUBLE_EQ(session.training_obs.R(0, 0), 1.0);
+    EXPECT_DOUBLE_EQ(session.training_obs.E(0, 0), 101.0);
+    EXPECT_DOUBLE_EQ(session.training_obs.R(1, 0), 3.0);
+    EXPECT_DOUBLE_EQ(session.training_obs.E(1, 0), 103.0);
+}
+
+TEST(GPNEBTest, MatchingWarmStartStillEvaluatesSharedEndpoints)
+{
+    Eigen::VectorXd initial(2), final_state(2);
+    initial << 0.0, 1.0;
+    final_state << 2.0, 3.0;
+    gpr::EigenMatrix band(3, 2);
+    band.row(0) = initial.transpose();
+    band.row(1) << 1.0, 2.0;
+    band.row(2) = final_state.transpose();
+
+    int calls = 0;
+    auto oracle =
+        [&calls](
+            const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        ++calls;
+        return {10.0 + x(0), Eigen::VectorXd::Zero(x.size())};
+    };
+
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::OIE;
+    cfg.has_initial_path = true;
+    cfg.initial_path = band;
+    cfg.use_idpp = false;
+    cfg.max_outer_iter = 0;
+    cfg.climbing_image = false;
+    cfg.verbose = false;
+
+    const auto result = gpr::neb::gpNEB(oracle, initial, final_state, 1, cfg);
+    EXPECT_EQ(calls, 2);
+    ASSERT_NE(result.path, nullptr);
+    EXPECT_DOUBLE_EQ(result.path->image(0).energy, 10.0);
+    EXPECT_DOUBLE_EQ(result.path->image(2).energy, 12.0);
+    EXPECT_TRUE(result.path->image(0).positions.isApprox(initial));
+    EXPECT_TRUE(result.path->image(2).positions.isApprox(final_state));
+}
+
+TEST(GPNEBTest, EveryOracleStepGoesThroughTheBatchOracleWhenOneIsSet)
+{
+    Eigen::VectorXd initial(2), final_state(2);
+    initial << 0.0, 0.0;
+    final_state << 1.0, 0.0;
+    int point_calls = 0;
+    const auto quadratic = [](const Eigen::VectorXd& x) {
+        return std::make_pair(x.squaredNorm(), Eigen::VectorXd(2.0 * x));
+    };
+    auto oracle = [&](const Eigen::VectorXd& x) {
+        ++point_calls;
+        return quadratic(x);
+    };
+
+    int batch_calls = 0;
+    int batch_rows = 0;
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::Standard;
+    cfg.max_outer_iter = 2;
+    cfg.conv_tol = 0.01;
+    cfg.climbing_image = false;
+    cfg.verbose = false;
+    cfg.use_idpp = false;
+    cfg.batch_oracle = [&](const std::vector<Eigen::VectorXd>& points) {
+        ++batch_calls;
+        batch_rows += static_cast<int>(points.size());
+        std::vector<std::pair<double, Eigen::VectorXd>> rows;
+        rows.reserve(points.size());
+        for (const Eigen::VectorXd& point: points)
+            rows.push_back(quadratic(point));
+        return rows;
+    };
+
+    const auto result = gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg);
+    // The endpoints, the band and every later step are batches; the
+    // per-point oracle is not asked while a batch oracle is set.
+    EXPECT_EQ(point_calls, 0);
+    EXPECT_GE(batch_calls, 2);
+    EXPECT_EQ(batch_rows, result.oracle_calls);
+}
+
+TEST(GPNEBTest, BatchEvaluateChecksSessionRestartBeforeKeepingRows)
+{
+    Eigen::VectorXd initial(2), final_state(2);
+    initial << 0.0, 0.0;
+    final_state << 1.0, 0.0;
+    auto oracle =
+        [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        return {1.0, Eigen::VectorXd::Constant(x.size(), 4.0)};
+    };
+
+    int batch_calls = 0;
+    bool restart = false;
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::Standard;
+    cfg.max_outer_iter = 1;
+    cfg.conv_tol = 0.01;
+    cfg.climbing_image = false;
+    cfg.verbose = false;
+    cfg.use_idpp = false;
+    cfg.oracle_session_restart_requested = [&restart]() { return restart; };
+    cfg.batch_oracle = [&batch_calls,
+                        &restart](const std::vector<Eigen::VectorXd>& points) {
+        ++batch_calls;
+        restart = true;
+        std::vector<std::pair<double, Eigen::VectorXd>> rows;
+        rows.reserve(points.size());
+        for (const Eigen::VectorXd& point: points) {
+            rows.emplace_back(-8.0,
+                              Eigen::VectorXd::Constant(point.size(), 3.0));
+        }
+        return rows;
+    };
+
+    EXPECT_THROW(gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg),
+                 gpr::neb::OracleSessionRestartRequested);
+    EXPECT_EQ(batch_calls, 1);
+}
+
+TEST(GPNEBTest, NonstandardBatchExceptionBecomesAnOracleFailure)
+{
+    const Eigen::VectorXd initial = Eigen::Vector2d(0.0, 0.0);
+    const Eigen::VectorXd final_state = Eigen::Vector2d(1.0, 0.0);
+    const auto oracle = [](const Eigen::VectorXd& x) {
+        return std::make_pair(x.squaredNorm(), Eigen::VectorXd(2.0 * x));
+    };
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::Standard;
+    cfg.max_outer_iter = 1;
+    cfg.climbing_image = false;
+    cfg.verbose = false;
+    cfg.use_idpp = false;
+    cfg.batch_oracle = [](const std::vector<Eigen::VectorXd>&)
+        -> std::vector<std::pair<double, Eigen::VectorXd>> { throw 42; };
+    try {
+        gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg);
+        FAIL() << "expected collective oracle failure";
+    } catch (const std::runtime_error& error) {
+        EXPECT_NE(std::string(error.what()).find("non-standard exception"),
+                  std::string::npos);
+    }
 }
 
 TEST(GPNEBTest, InitialDesignPreservesExplicitSessionEnergyLimit)
@@ -2123,6 +2682,47 @@ TEST(GPNEBTest, TruePesSaddleCertificateRejectsHighEnergyNeighbor)
         path, /*saddle_index=*/2, /*force_quiet_tol=*/0.05));
 }
 
+TEST(GPNEBTest, HigherImageRefutesSaddleOnlyWhenAtomicForceIsQuiet)
+{
+    Eigen::VectorXd init(6), final_state(6);
+    init.setZero();
+    final_state.setZero();
+    final_state(0) = 5.0;
+    gpr::neb::NEBPath path(init, final_state, 4, 1.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).evaluated = true;
+        path.image(i).gradient = Eigen::VectorXd::Zero(6);
+    }
+    path.image(1).energy = 0.2;
+    path.image(2).energy = 1.0;
+    path.image(3).energy = 0.2;
+    path.image(4).energy = 1.5;
+
+    path.image(4).gradient.setZero();
+    path.image(4).gradient(0) = 0.04;
+    path.image(4).gradient(3) = 0.04;
+    EXPECT_GT(path.image(4).gradient.norm(), 0.05);
+    EXPECT_DOUBLE_EQ(gpr::neb::saddleForceMagnitude(path.image(4).gradient),
+                     0.04);
+    EXPECT_FALSE(gpr::neb::detail::hasTruePesSaddleEnergyCertificate(
+        path, /*saddle_index=*/2, /*force_quiet_tol=*/0.05));
+
+    path.image(4).gradient(0) = 0.05;
+    path.image(4).gradient(3) = 0.05;
+    EXPECT_GT(path.image(4).gradient.norm(), 0.05);
+    EXPECT_DOUBLE_EQ(gpr::neb::saddleForceMagnitude(path.image(4).gradient),
+                     0.05);
+    EXPECT_FALSE(gpr::neb::detail::hasTruePesSaddleEnergyCertificate(
+        path, /*saddle_index=*/2, /*force_quiet_tol=*/0.05));
+
+    path.image(4).gradient.setZero();
+    path.image(4).gradient(0) = 0.06;
+    EXPECT_GT(gpr::neb::saddleForceMagnitude(path.image(4).gradient), 0.05);
+    EXPECT_TRUE(gpr::neb::detail::hasTruePesSaddleEnergyCertificate(
+        path, /*saddle_index=*/2, /*force_quiet_tol=*/0.05));
+}
+
 TEST(GPNEBTest, OieHookCertificateRejectsHigherEnergyBandImage)
 {
     Eigen::VectorXd init(2), final_state(2);
@@ -2280,6 +2880,40 @@ TEST(GPNEBTest, JointBandReadinessUsesForceToleranceOrNoiseFloor)
     EXPECT_EQ(readiness.acquisition_image, 1);
 }
 
+TEST(GPNEBTest, JointBandReadinessCeilingFollowsTheTotalDiagonalFloor)
+{
+    // The force ceiling is D * max(tolerance^2, noise). With D = 48,
+    // likelihood 1e-5, jitter 1e-4 and tolerance 0.005 (tolerance^2 = 2.5e-5)
+    // the likelihood alone sits under tolerance^2 and the total sits above
+    // it. A trained row's posterior force variance is just under the total,
+    // so the trace exceeds the ceiling built from the likelihood alone and
+    // meets the ceiling built from likelihood plus jitter.
+    constexpr int D = 48;
+    constexpr double likelihood = 1.0e-5;
+    constexpr double jitter = 1.0e-4;
+    constexpr double total = likelihood + jitter;
+    constexpr double tolerance = 0.005;
+
+    std::vector<gpr::neb::ObservationVariance> variance(3);
+    for (auto& image_variance: variance) {
+        image_variance.energy = 0.5 * likelihood;
+        image_variance.gradient = Eigen::VectorXd::Constant(D, 0.999 * total);
+    }
+
+    const auto likelihood_only =
+        gpr::neb::detail::assessOieBandPosteriorReadiness(
+            variance, /*energy_variance_threshold=*/0.05, tolerance,
+            likelihood);
+    EXPECT_FALSE(likelihood_only.force_resolved);
+    EXPECT_NEAR(likelihood_only.max_force_ratio,
+                0.999 * total / (tolerance * tolerance), 1.0e-9);
+
+    const auto with_jitter = gpr::neb::detail::assessOieBandPosteriorReadiness(
+        variance, /*energy_variance_threshold=*/0.05, tolerance, total);
+    EXPECT_TRUE(with_jitter.force_resolved);
+    EXPECT_NEAR(with_jitter.max_force_ratio, 0.999, 1.0e-12);
+}
+
 TEST(GPNEBTest, JointBandReadinessDoesNotReacquireCurrentObservations)
 {
     std::vector<gpr::neb::ObservationVariance> variance(5);
@@ -2328,6 +2962,84 @@ TEST(GPNEBTest, JointBandReadinessTargetsConservativeInfiniteVariance)
     EXPECT_FALSE(readiness.force_resolved);
     EXPECT_TRUE(std::isinf(readiness.max_force_ratio));
     EXPECT_EQ(readiness.acquisition_image, 1);
+}
+
+TEST(GPNEBTest, GlobalVarianceBatchSharesPredictionAndForceCertificateQueries)
+{
+    auto parameters = makeTwoAtomGPParams();
+    auto atoms = makeTwoAtomGPConfig();
+    gpr::GaussianProcessRegression gp;
+    gp.initialize(parameters, atoms);
+    gp.setHssvdBackend(false);
+    gpr::Observation training;
+    training.R.resize(3, 6);
+    training.E.resize(3, 1);
+    training.G = Eigen::MatrixXd::Zero(3, 6);
+    for (int row = 0; row < 3; ++row) {
+        const double displacement = 0.2 * row;
+        training.R.row(row) = atoms.positions.row(0);
+        training.R(row, 5) += displacement;
+        training.E(row, 0) = -100.0 + displacement * displacement;
+        training.G(row, 5) = 2.0 * displacement;
+        training.G(row, 2) = -training.G(row, 5);
+    }
+    gp.setHyperparameters(training, atoms, true, true, true);
+    gp.updateModelWithFullData(training);
+    ASSERT_TRUE(gp.isDecomposedSuccessfully());
+
+    Eigen::MatrixXd positions(5, 6);
+    for (int image = 0; image < 5; ++image) {
+        positions.row(image) = atoms.positions.row(0);
+        positions(image, 5) += 0.1 * image;
+    }
+    // Image 1 predicts globally, image 2 predicts locally but is observed
+    // globally, and image 3 uses only its local posterior.
+    const std::vector<char> prediction_required{0, 1, 0, 0, 0};
+    const std::vector<char> force_certification_required{0, 1, 1, 0, 0};
+    std::vector<gpr::neb::ObservationVariance> expected(5);
+    for (const int image: {1, 2}) {
+        gpr::Observation query;
+        query.R = positions.middleRows(image, 1);
+        gp.calculateVarianceDispatched(query);
+        expected[image] = gpr::neb::detail::jointObservationVariance(query);
+    }
+
+    int calls = 0;
+    const auto actual = gpr::neb::detail::evaluateOieGlobalVariances(
+        prediction_required, force_certification_required,
+        [&](const std::vector<char>& required,
+            std::vector<gpr::neb::ObservationVariance>& result) {
+            ++calls;
+            EXPECT_EQ(required, (std::vector<char>{0, 1, 1, 0, 0}));
+            result.resize(required.size());
+            std::vector<int> selected;
+            for (std::size_t image = 0; image < required.size(); ++image) {
+                result[image].gradient = Eigen::VectorXd::Zero(6);
+                if (required[image])
+                    selected.push_back(static_cast<int>(image));
+            }
+            gpr::Observation query;
+            query.R.resize(static_cast<Eigen::Index>(selected.size()), 6);
+            for (std::size_t row = 0; row < selected.size(); ++row)
+                query.R.row(static_cast<Eigen::Index>(row)) =
+                    positions.row(selected[row]);
+            gp.calculateVarianceDispatched(query);
+            for (std::size_t row = 0; row < selected.size(); ++row)
+                result[selected[row]] =
+                    gpr::neb::detail::jointObservationVariance(
+                        query, static_cast<Eigen::Index>(row));
+        });
+
+    EXPECT_EQ(calls, 1);
+    ASSERT_EQ(actual.size(), positions.rows());
+    for (const int image: {1, 2}) {
+        EXPECT_NEAR(actual[image].energy, expected[image].energy, 1e-11);
+        ASSERT_EQ(actual[image].gradient.size(), 6);
+        EXPECT_TRUE(
+            actual[image].gradient.isApprox(expected[image].gradient, 1e-11));
+    }
+    EXPECT_DOUBLE_EQ(actual[3].energy, 0.0);
+    EXPECT_TRUE(actual[3].gradient.isZero());
 }
 
 TEST(GPNEBTest, JointForceCertificateRemovesReportedCalibrationOnlyFromForce)
@@ -2700,10 +3412,118 @@ TEST(GPNEBTest, ContinuationRewardCountsOnlyImprovementOfTheBestMerit)
     EXPECT_DOUBLE_EQ(oieContinuationReward(0.65, 0.55), (0.65 - 0.55) / 0.65);
     EXPECT_DOUBLE_EQ(oieContinuationReward(0.65, 0.0), 1.0);
     EXPECT_TRUE(std::isnan(oieContinuationReward(0.0, 0.5)));
-    EXPECT_TRUE(std::isnan(oieContinuationReward(
-        std::numeric_limits<double>::infinity(), 0.5)));
-    EXPECT_TRUE(std::isnan(oieContinuationReward(
-        0.65, std::numeric_limits<double>::quiet_NaN())));
+    EXPECT_TRUE(std::isnan(
+        oieContinuationReward(std::numeric_limits<double>::infinity(), 0.5)));
+    EXPECT_TRUE(std::isnan(
+        oieContinuationReward(0.65, std::numeric_limits<double>::quiet_NaN())));
+}
+
+TEST(GPNEBTest, ContinuationDecisionWaitsForItsMeasuredOutcome)
+{
+    gpr::neb::detail::OieContinuationRewards rewards;
+    rewards.observe(1.0);
+    ASSERT_TRUE(rewards.begin(true, 1.0));
+
+    for (int missing = 0; missing < 3; ++missing) {
+        rewards.observe(std::numeric_limits<double>::quiet_NaN());
+        EXPECT_TRUE(rewards.pending());
+        EXPECT_FALSE(rewards.begin(false, 0.01));
+        EXPECT_FALSE(rewards.begin(true, 0.01));
+        EXPECT_EQ(rewards.arm(true).pulls, 0);
+        EXPECT_EQ(rewards.arm(false).pulls, 0);
+    }
+
+    rewards.observe(0.75);
+    EXPECT_FALSE(rewards.pending());
+    EXPECT_EQ(rewards.arm(true).pulls, 1);
+    EXPECT_DOUBLE_EQ(rewards.arm(true).reward_sum, 0.25);
+    EXPECT_DOUBLE_EQ(rewards.arm(true).reward_sum_sq, 0.0625);
+    EXPECT_EQ(rewards.arm(false).pulls, 0);
+
+    ASSERT_TRUE(rewards.begin(false, 0.75));
+    rewards.observe(1.25);
+    EXPECT_EQ(rewards.arm(false).pulls, 1);
+    EXPECT_DOUBLE_EQ(rewards.arm(false).reward_sum, 0.0);
+    ASSERT_TRUE(rewards.begin(true, 1.25));
+    rewards.observe(0.75);
+    EXPECT_EQ(rewards.arm(true).pulls, 2);
+    EXPECT_DOUBLE_EQ(rewards.arm(true).reward_sum, 0.25);
+}
+
+TEST(GPNEBTest, ContinuationWithoutAReferenceCannotFabricateAReward)
+{
+    gpr::neb::detail::OieContinuationRewards rewards;
+    const double missing = std::numeric_limits<double>::quiet_NaN();
+    ASSERT_TRUE(rewards.begin(true, missing));
+    rewards.observe(missing);
+    EXPECT_TRUE(rewards.pending());
+    rewards.observe(0.5);
+    EXPECT_FALSE(rewards.pending());
+    EXPECT_EQ(rewards.arm(true).pulls, 0);
+    ASSERT_TRUE(rewards.begin(false, 0.5));
+    rewards.observe(0.25);
+    EXPECT_EQ(rewards.arm(false).pulls, 1);
+    EXPECT_DOUBLE_EQ(rewards.arm(false).reward_sum, 0.5);
+}
+
+TEST(GPNEBTest, ContinuationExploresBothArmsAfterZeroRewards)
+{
+    gpr::neb::detail::OieContinuationRewards rewards;
+    rewards.observe(1.0);
+    for (int pull = 0; pull < 4; ++pull) {
+        ASSERT_TRUE(rewards.begin(pull % 2 == 0, 1.0));
+        rewards.observe(1.0);
+    }
+    ASSERT_EQ(rewards.arm(true).pulls, 2);
+    ASSERT_EQ(rewards.arm(false).pulls, 2);
+    std::mt19937_64 rng(1);
+    int restores = 0;
+    for (int decision = 0; decision < 128; ++decision) {
+        const double restore = gpr::neb::detail::sampleOieContinuationReward(
+            rewards.arm(true), rng);
+        const double proceed = gpr::neb::detail::sampleOieContinuationReward(
+            rewards.arm(false), rng);
+        restores += restore > proceed;
+    }
+    EXPECT_GT(restores, 0);
+    EXPECT_LT(restores, 128);
+}
+
+TEST(GPNEBTest, ContinuationFractionalRewardsHaveTheSpecifiedBetaMean)
+{
+    gpr::neb::detail::OieContinuationRewards rewards;
+    rewards.observe(1.0);
+    ASSERT_TRUE(rewards.begin(true, 1.0));
+    rewards.observe(0.75);
+    ASSERT_TRUE(rewards.begin(true, 0.75));
+    rewards.observe(0.5625);
+    ASSERT_DOUBLE_EQ(rewards.arm(true).reward_sum, 0.5);
+    std::mt19937_64 rng(7);
+    double sum = 0.0;
+    constexpr int draws = 16384;
+    for (int sample = 0; sample < draws; ++sample) {
+        const double reward = gpr::neb::detail::sampleOieContinuationReward(
+            rewards.arm(true), rng);
+        ASSERT_GT(reward, 0.0);
+        ASSERT_LT(reward, 1.0);
+        sum += reward;
+    }
+    EXPECT_NEAR(sum / draws, 0.375, 0.02);
+}
+
+TEST(GPNEBTest, NegativeContinuationForcesCannotSupplyAReward)
+{
+    EXPECT_TRUE(std::isnan(gpr::neb::detail::oieContinuationReward(1.0, -0.1)));
+    gpr::neb::detail::OieContinuationRewards rewards;
+    rewards.observe(1.0);
+    ASSERT_TRUE(rewards.begin(true, 1.0));
+    rewards.observe(-0.1);
+    EXPECT_TRUE(rewards.pending());
+    EXPECT_EQ(rewards.arm(true).pulls, 0);
+    rewards.observe(0.75);
+    EXPECT_FALSE(rewards.pending());
+    EXPECT_EQ(rewards.arm(true).pulls, 1);
+    EXPECT_DOUBLE_EQ(rewards.arm(true).reward_sum, 0.25);
 }
 
 TEST(GPNEBTest, LowerBarrierActionRequiresPathEvidence)
@@ -3331,6 +4151,89 @@ TEST(GPNEBTest, OieCurrentObservationStateUsesRestoredCiMarker)
     EXPECT_EQ(evaluated[3], 1);
 }
 
+TEST(GPNEBTest, OieMeasuredClimbPredictionRefutesHandover)
+{
+    // The band runs along x; the y gradient is the force perpendicular to
+    // the path, on a unit perpendicular curvature, so a measured image's
+    // climb gives back g_y^2 / 2. A measured peak whose predicted saddle
+    // energy does not exceed the incumbent's does not take the marker.
+    Eigen::VectorXd initial(2), final_state(2);
+    initial << 0.0, 0.0;
+    final_state << 4.0, 0.0;
+    gpr::neb::NEBPath path(initial, final_state, 3, 1.0);
+    const std::vector<double> energies{0.0, 2.0, 4.0, 6.0, 0.0};
+    const auto prepare = [&](double candidate_perpendicular,
+                             bool incumbent_measured) {
+        for (int i = 0; i < path.numImages(); ++i) {
+            path.image(i).energy = energies[i];
+            path.image(i).gradient << 0.0, 0.01;
+            path.image(i).evaluated = true;
+            path.image(i).is_climbing = i == 1;
+        }
+        path.image(3).gradient << 0.0, candidate_perpendicular;
+        path.image(1).evaluated = incumbent_measured;
+        path.computeNEBForces();
+    };
+    const gpr::neb::detail::OieClimbingEnergyChange excess =
+        [](const gpr::neb::NEBPath& band, int image) {
+            const double g = band.image(image).gradient(1);
+            return -0.5 * g * g;
+        };
+    gpr::neb::GPNEBConfig config;
+    config.conv_tol = 0.05;
+    config.ucb_kappa = 0.0;
+    const std::vector<double> variances(path.numImages(), 0.0);
+    const auto refresh = [&] {
+        gpr::neb::detail::refreshOieClimbingImageAfterRefit(
+            config, path, true, 3, 1, -1, variances, 1.0, excess);
+        return gpr::neb::detail::activeClimbingMarkerIndex(path);
+    };
+
+    // 6 - 4.5 against 2 - 0.00005: the advantage is perpendicular excess.
+    prepare(3.0, true);
+    EXPECT_EQ(refresh(), 1);
+    // 6 - 2 against 2: a higher point on the path.
+    prepare(2.0, true);
+    EXPECT_EQ(refresh(), 3);
+    // An incumbent without a measurement at its geometry offers no measured
+    // comparison; the energy ordering decides.
+    prepare(3.0, false);
+    EXPECT_EQ(refresh(), 3);
+
+    // The marker restore at the start of an outer applies the same test,
+    // and without a prediction the measured energies decide.
+    prepare(3.0, true);
+    gpr::Observation obs;
+    obs.R.resize(4, 2);
+    obs.E.resize(4, 1);
+    obs.G.resize(4, 2);
+    for (int row = 0; row < 4; ++row) {
+        const int image = row + 1;
+        obs.R.row(row) = path.image(image).positions.transpose();
+        obs.E(row, 0) = path.image(image).energy;
+        obs.G.row(row) = path.image(image).gradient.transpose();
+    }
+    std::vector<char> observed_current;
+    std::vector<char> evaluated;
+    auto state = gpr::neb::detail::restoreOieCurrentObservationsAndMarker(
+        obs, path, /*ci_active=*/true, /*posterior_candidate_idx=*/3,
+        /*certified_ci_idx=*/1, variances, /*confidence_width=*/0.0,
+        /*variance_ceiling=*/std::numeric_limits<double>::infinity(),
+        observed_current, evaluated,
+        /*require_true_handover_certificate=*/true, /*protected_ci_idx=*/-1,
+        excess);
+    EXPECT_EQ(state.ci_idx, 1);
+    path.image(1).is_climbing = true;
+    path.image(3).is_climbing = false;
+    state = gpr::neb::detail::restoreOieCurrentObservationsAndMarker(
+        obs, path, /*ci_active=*/true, /*posterior_candidate_idx=*/3,
+        /*certified_ci_idx=*/1, variances, /*confidence_width=*/0.0,
+        /*variance_ceiling=*/std::numeric_limits<double>::infinity(),
+        observed_current, evaluated,
+        /*require_true_handover_certificate=*/true);
+    EXPECT_EQ(state.ci_idx, 3);
+}
+
 TEST(GPNEBTest, OieMeasuredPeakHandoverDoesNotRequireForceConvergence)
 {
     Eigen::VectorXd initial(2), final_state(2);
@@ -3508,6 +4411,132 @@ TEST(GPNEBTest, OieRestorePreservesActiveClimbingMarker)
     ASSERT_TRUE(gpr::neb::detail::restoreOiePathPositions(
         path, positions, /*preserve_climbing_marker=*/false));
     EXPECT_FALSE(path.image(2).is_climbing);
+}
+
+TEST(GPNEBTest, OieMeasuredClimbRestoreReusesTheSaddleObservation)
+{
+    Eigen::VectorXd init(3), final_state(3);
+    init << -1.0, 0.0, 0.0;
+    final_state << 1.0, 0.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+    const auto oracle = [](const Eigen::VectorXd& x) {
+        Eigen::VectorXd gradient(3);
+        gradient << -4.0 * x(0) * (1.0 - x(0) * x(0)), x(1), x(2);
+        const double energy =
+            std::pow(1.0 - x(0) * x(0), 2) + 0.5 * (x(1) * x(1) + x(2) * x(2));
+        return std::make_pair(energy, gradient);
+    };
+    std::vector<Eigen::VectorXd> positions;
+    for (int i = 0; i < path.numImages(); ++i) {
+        auto& image = path.image(i);
+        positions.push_back(image.positions);
+        const auto [energy, gradient] = oracle(image.positions);
+        image.energy = energy;
+        image.gradient = gradient;
+        image.evaluated = true;
+    }
+    const double saddle_energy = path.image(2).energy;
+    const Eigen::VectorXd saddle_gradient = path.image(2).gradient;
+    // The training subset retains one neighbor and omits the saved climb.
+    gpr::Observation observations;
+    observations.R = positions[1].transpose();
+    observations.E = Eigen::MatrixXd::Constant(1, 1, path.image(1).energy);
+    observations.G = path.image(1).gradient.transpose();
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        path.image(i).positions(1) += 0.2;
+        path.image(i).energy = -10.0;
+        path.image(i).gradient.setConstant(20.0);
+        path.image(i).is_climbing = i == 3;
+    }
+
+    ASSERT_TRUE(gpr::neb::detail::restoreOieMeasuredClimb(
+        path, positions, 2, saddle_energy, saddle_gradient));
+    EXPECT_EQ(gpr::neb::detail::activeClimbingMarkerIndex(path), 2);
+    EXPECT_FALSE(path.image(3).is_climbing);
+    EXPECT_TRUE(path.image(2).evaluated);
+    EXPECT_DOUBLE_EQ(path.image(2).energy, saddle_energy);
+    EXPECT_TRUE(path.image(2).gradient.isApprox(saddle_gradient, 0.0));
+    for (int i = 0; i < path.numImages(); ++i) {
+        EXPECT_TRUE(path.image(i).positions.isApprox(positions[i], 0.0));
+    }
+    EXPECT_FALSE(path.image(1).evaluated);
+    EXPECT_FALSE(path.image(3).evaluated);
+    ASSERT_TRUE(gpr::neb::detail::restoreObservedImageIfPresent(observations,
+                                                                path.image(1)));
+    std::vector<char> evaluated(path.numImages(), 0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        evaluated[i] = path.image(i).evaluated;
+    }
+    const auto targets = gpr::neb::detail::selectOciHandoffStencilOracleTargets(
+        2, path.numImages(), evaluated, {});
+    ASSERT_EQ(targets, std::vector<int>({3}));
+    for (const int i: targets) {
+        const auto [energy, gradient] = oracle(path.image(i).positions);
+        path.image(i).energy = energy;
+        path.image(i).gradient = gradient;
+        path.image(i).evaluated = true;
+    }
+    path.computeNEBForces();
+    EXPECT_DOUBLE_EQ(path.saddleForce(2), 0.0);
+    EXPECT_TRUE(
+        gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 2, 0.05));
+    path.image(1).energy = saddle_energy + 0.1;
+    EXPECT_FALSE(
+        gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 2, 0.05));
+}
+
+TEST(GPNEBTest, OieMeasuredClimbRestoreRejectsInvalidSnapshotsWithoutMutation)
+{
+    const Eigen::VectorXd init = Eigen::VectorXd::Zero(3);
+    const Eigen::VectorXd final_state = Eigen::VectorXd::Ones(3);
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+    std::vector<Eigen::VectorXd> original_positions;
+    std::vector<Eigen::VectorXd> positions;
+    const Eigen::VectorXd gradient = Eigen::VectorXd::Constant(3, 0.01);
+    for (int i = 0; i < path.numImages(); ++i) {
+        auto& image = path.image(i);
+        original_positions.push_back(image.positions);
+        positions.push_back(image.positions + Eigen::VectorXd::Ones(3));
+        image.energy = i;
+        image.gradient = gradient;
+        image.evaluated = true;
+        image.is_climbing = i == 3;
+    }
+    const auto unchanged = [&]() {
+        for (int i = 0; i < path.numImages(); ++i) {
+            const auto& image = path.image(i);
+            EXPECT_TRUE(image.positions.isApprox(original_positions[i], 0.0));
+            EXPECT_DOUBLE_EQ(image.energy, i);
+            EXPECT_TRUE(image.gradient.isApprox(gradient, 0.0));
+            EXPECT_TRUE(image.evaluated);
+            EXPECT_EQ(image.is_climbing, i == 3);
+        }
+    };
+    for (const int index: {-1, 0, path.numImages() - 1, path.numImages()}) {
+        EXPECT_FALSE(gpr::neb::detail::restoreOieMeasuredClimb(
+            path, positions, index, 1.0, gradient));
+        unchanged();
+    }
+    EXPECT_FALSE(gpr::neb::detail::restoreOieMeasuredClimb(
+        path, positions, 2, std::numeric_limits<double>::quiet_NaN(),
+        gradient));
+    unchanged();
+    EXPECT_FALSE(gpr::neb::detail::restoreOieMeasuredClimb(
+        path, positions, 2, 1.0, Eigen::VectorXd::Zero(2)));
+    unchanged();
+    Eigen::VectorXd invalid_gradient = gradient;
+    invalid_gradient(0) = std::numeric_limits<double>::infinity();
+    EXPECT_FALSE(gpr::neb::detail::restoreOieMeasuredClimb(
+        path, positions, 2, 1.0, invalid_gradient));
+    unchanged();
+    positions.back().resize(2);
+    EXPECT_FALSE(gpr::neb::detail::restoreOieMeasuredClimb(path, positions, 2,
+                                                           1.0, gradient));
+    unchanged();
+    positions.pop_back();
+    EXPECT_FALSE(gpr::neb::detail::restoreOieMeasuredClimb(path, positions, 2,
+                                                           1.0, gradient));
+    unchanged();
 }
 
 TEST(GPNEBTest, OieGpInnerToleranceFloorsBelowOuterTolerance)
@@ -3801,9 +4830,40 @@ TEST(GPNEBTest, RawOuterConvergenceDoesNotNeedModelNoiseCertificate)
     config.climbing_image_converged_only = true;
     double noise = 1.0;
     config.oracle_force_noise_rms = &noise;
+    path.image(1).evaluated = true;
+    path.image(1).gradient = Eigen::VectorXd::Zero(1);
 
     EXPECT_TRUE(gpr::neb::detail::outerConvergenceCertifiedByTolerance(
         config, path, /*ci_active=*/true, /*convergence_force=*/0.03));
+}
+
+TEST(GPNEBTest, OneImageModesRejectConvergenceBeforeInteriorOracle)
+{
+    Eigen::VectorXd init(1), final_state(1);
+    init << 0.0;
+    final_state << 2.0;
+    gpr::neb::NEBPath path(init, final_state, 1, 1.0);
+
+    gpr::neb::GPNEBConfig config;
+    config.conv_tol = 0.05;
+    config.gp_setup = nullptr;
+
+    config.mode = gpr::neb::NEBMode::OIE;
+    EXPECT_FALSE(gpr::neb::detail::outerConvergenceCertifiedByTolerance(
+        config, path, /*ci_active=*/false, /*convergence_force=*/0.0));
+
+    config.mode = gpr::neb::NEBMode::GP_OIE;
+    EXPECT_FALSE(gpr::neb::detail::outerConvergenceCertifiedByTolerance(
+        config, path, /*ci_active=*/false, /*convergence_force=*/0.0));
+
+    config.mode = gpr::neb::NEBMode::Standard;
+    EXPECT_TRUE(gpr::neb::detail::outerConvergenceCertifiedByTolerance(
+        config, path, /*ci_active=*/false, /*convergence_force=*/0.0));
+
+    config.mode = gpr::neb::NEBMode::GP_OIE;
+    path.image(1).evaluated = true;
+    EXPECT_TRUE(gpr::neb::detail::outerConvergenceCertifiedByTolerance(
+        config, path, /*ci_active=*/false, /*convergence_force=*/0.0));
 }
 
 TEST(GPNEBTest, ModelNoiseOuterConvergenceAcceptsTrueSaddleCertificate)
@@ -5777,9 +6837,17 @@ TEST(GPNEBTest, PosteriorVarianceSanitizerRejectsNegativeArtifacts)
     EXPECT_DOUBLE_EQ(gpr::neb::detail::sanitizePosteriorVariance(0.0), 0.0);
     EXPECT_DOUBLE_EQ(gpr::neb::detail::sanitizePosteriorVariance(-1e-12), 0.0);
     EXPECT_DOUBLE_EQ(gpr::neb::detail::sanitizePosteriorVariance(-43.0), 0.0);
-    EXPECT_DOUBLE_EQ(gpr::neb::detail::sanitizePosteriorVariance(
-                         std::numeric_limits<double>::quiet_NaN()),
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double pos_inf = std::numeric_limits<double>::infinity();
+    EXPECT_TRUE(std::isnan(gpr::neb::detail::sanitizePosteriorVariance(nan)));
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::sanitizePosteriorVariance(pos_inf),
+                     pos_inf);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::sanitizePosteriorVariance(-pos_inf),
                      0.0);
+    EXPECT_FALSE(gpr::neb::detail::posteriorVarianceConverged(
+        gpr::neb::detail::sanitizePosteriorVariance(nan), 1.0));
+    EXPECT_FALSE(gpr::neb::detail::posteriorVarianceConverged(pos_inf, 1.0));
+    EXPECT_TRUE(gpr::neb::detail::posteriorVarianceConverged(0.0, 1.0));
 }
 
 TEST(GPNEBTest, RestrictedVarianceCertificateUsesNoiseFloor)

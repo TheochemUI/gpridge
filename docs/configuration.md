@@ -1,6 +1,6 @@
 # Configuration precedence
 
-`gprn` accepts [CLI flags](cli_reference.md) and an optional TOML or
+`gprn` accepts CLI flags (`cli_reference.md`) and an optional TOML or
 Cap'n Proto binary file passed via `--config`. Both file formats require a
 Meson build with `use_capnp=true`.
 
@@ -91,7 +91,7 @@ The binary adapter applies these fields, including their schema defaults:
   rank/H0 eps.
 - **NebTrust**: trust metric, adaptive-trust toggle, trust radius, adaptive
   A, adaptive floor, t-min, delta-explore, half-life, ratio-at-limit.
-- **NebMmf**: use-mmf, dest-minmode-dimer, trigger force/factor, max steps,
+- **NebMmf**: use-mmf, rg-minmode-dimer, trigger force/factor, max steps,
   angle tolerance, max phases, max inner iterations, max rotation
   iterations, eval-image1, perturb distance, keep-improving, IMSPE soft
   threshold.

@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem
+#include <gtest/gtest.h>
+
+#include <Eigen/Cholesky>
+#include <cmath>
+#include <cstdlib>
+#include <limits>
+
+#include "../../../gpr/linalg/TrainingCholesky.h"
+#include "../../../gpr/linalg/TrainingProduct.h"
+#include "../../../gpr/ml/gp/StableBasis.h"
+
+namespace {
+class TrainingProductTest : public ::testing::Test {
+protected:
+    void SetUp() override
+    {
+        const char* path = std::getenv("GPR_TRAINING_PRODUCT_LIB");
+        device = path && *path;
+        gpr::linalg::configureTrainingProductLibrary(device ? path : "");
+    }
+    void TearDown() override
+    {
+        gpr::linalg::configureTrainingProductLibrary("");
+    }
+    bool device = false;
+};
+
+Eigen::MatrixXd fixture(int rows, int columns, double phase)
+{
+    return Eigen::MatrixXd::NullaryExpr(rows, columns, [=](int i, int j) {
+        return std::sin((i + 1) * 0.17 + (j + 1) * 0.31 + phase);
+    });
+}
+
+TEST_F(TrainingProductTest, RectangularTransposesAndStridedOutputs)
+{
+    constexpr int m = 131, n = 129, k = 137;
+    for (bool ta: {false, true}) {
+        for (bool tb: {false, true}) {
+            SCOPED_TRACE(::testing::Message() << "transpose " << ta << tb);
+            const int ar = ta ? k : m, ac = ta ? m : k;
+            const int br = tb ? n : k, bc = tb ? k : n;
+            const Eigen::MatrixXd a_store = fixture(ar + 3, ac, 0.2);
+            const Eigen::MatrixXd b_store = fixture(br + 7, bc, 0.7);
+            const auto a = a_store.topRows(ar);
+            const auto b = b_store.topRows(br);
+            Eigen::MatrixXd output = Eigen::MatrixXd::Constant(m + 5, n, 19.0);
+            auto c = output.topRows(m);
+            if (device) {
+                ASSERT_TRUE(gpr::linalg::tryTrainingProduct(a, b, c, ta, tb));
+            } else {
+                EXPECT_FALSE(gpr::linalg::tryTrainingProduct(a, b, c, ta, tb));
+                c = gpr::linalg::trainingProduct(a, b, ta, tb);
+            }
+            EXPECT_EQ(output.bottomRows(5).minCoeff(), 19.0);
+            EXPECT_EQ(output.bottomRows(5).maxCoeff(), 19.0);
+            for (int j = 0; j < n; ++j) {
+                for (int i = 0; i < m; ++i) {
+                    __float128 reference = 0, magnitude = 0;
+                    for (int p = 0; p < k; ++p) {
+                        const __float128 value =
+                            static_cast<__float128>(ta ? a(p, i) : a(i, p)) *
+                            static_cast<__float128>(tb ? b(j, p) : b(p, j));
+                        reference += value;
+                        magnitude += value < 0 ? -value : value;
+                    }
+                    EXPECT_NEAR(c(i, j), static_cast<double>(reference),
+                                16 * std::numeric_limits<double>::epsilon() *
+                                    static_cast<double>(magnitude));
+                }
+            }
+        }
+    }
+}
+
+TEST_F(TrainingProductTest, GramPreservesFactorAndSolveResiduals)
+{
+    const Eigen::MatrixXd a = fixture(151, 129, 0.1);
+    Eigen::MatrixXd gram = gpr::linalg::trainingProduct(a, a, true);
+    gram.diagonal().array() += 1e-5;
+    Eigen::LLT<Eigen::MatrixXd> factor(gram);
+    ASSERT_EQ(factor.info(), Eigen::Success);
+    const Eigen::MatrixXd lower = factor.matrixL();
+    const Eigen::VectorXd rhs = Eigen::VectorXd::LinSpaced(129, -1.0, 1.0);
+    const Eigen::VectorXd solution = factor.solve(rhs);
+    EXPECT_LT((lower * lower.transpose() - gram).norm() / gram.norm(), 1e-14);
+    EXPECT_LT((gram * solution - rhs).norm() /
+                  (gram.norm() * solution.norm() + rhs.norm()),
+              1e-14);
+    const Eigen::MatrixXd reference = a.transpose() * a;
+    EXPECT_LT(
+        (gram - 1e-5 * Eigen::MatrixXd::Identity(129, 129) - reference).norm() /
+            reference.norm(),
+        1e-14);
+}
+
+TEST_F(TrainingProductTest, EmptyInnerDimensionAndShapeErrors)
+{
+    const Eigen::MatrixXd a(7, 0), b(0, 5);
+    const auto c = gpr::linalg::trainingProduct(a, b);
+    EXPECT_EQ(c.rows(), 7);
+    EXPECT_EQ(c.cols(), 5);
+    EXPECT_EQ(c.norm(), 0.0);
+    EXPECT_THROW(gpr::linalg::trainingProduct(Eigen::MatrixXd(2, 3),
+                                              Eigen::MatrixXd(4, 2)),
+                 std::invalid_argument);
+}
+
+TEST_F(TrainingProductTest, BlockedCholeskyUsesLowerTriangleAndPreservesSolve)
+{
+    constexpr int n = 641;
+    const Eigen::MatrixXd a = fixture(n, 173, 0.4);
+    Eigen::MatrixXd covariance = a * a.transpose();
+    covariance.diagonal().array() += 0.25;
+    Eigen::MatrixXd lower = covariance;
+    lower.triangularView<Eigen::StrictlyUpper>().setConstant(
+        std::numeric_limits<double>::quiet_NaN());
+    ASSERT_TRUE(gpr::linalg::trainingCholeskyLower(lower));
+    EXPECT_LT(
+        (lower * lower.transpose() - covariance).norm() / covariance.norm(),
+        1e-14);
+    const Eigen::VectorXd rhs = Eigen::VectorXd::LinSpaced(n, -1.0, 1.0);
+    Eigen::VectorXd solution = lower.triangularView<Eigen::Lower>().solve(rhs);
+    lower.transpose().triangularView<Eigen::Upper>().solveInPlace(solution);
+    EXPECT_LT((covariance * solution - rhs).norm() /
+                  (covariance.norm() * solution.norm() + rhs.norm()),
+              1e-14);
+    lower = covariance;
+    lower(n - 1, n - 1) = -1.0;
+    EXPECT_FALSE(gpr::linalg::trainingCholeskyLower(lower));
+}
+
+TEST_F(TrainingProductTest, MissingRequestedLibraryIsAnError)
+{
+    EXPECT_THROW(gpr::linalg::configureTrainingProductLibrary(
+                     "/nonexistent/gpr-training-product.so"),
+                 std::runtime_error);
+    EXPECT_EQ(gpr::linalg::trainingProductConfigured(), device);
+}
+
+TEST_F(TrainingProductTest, HssvdAppendPreservesCovarianceAndNoisySolve)
+{
+    constexpr int old_order = 384, added = 128, order = old_order + added;
+    const Eigen::MatrixXd features = fixture(order, 137, 0.6);
+    Eigen::MatrixXd covariance = features * features.transpose() / 137.0;
+    covariance.diagonal().array() += 0.25;
+    gpr::StableBasisND original, appended;
+    original.factorizeKernel(covariance.topLeftCorner(old_order, old_order));
+    ASSERT_EQ(original.rank(), old_order);
+    ASSERT_TRUE(appended.factorizeKernelAppend(
+        original, covariance.topRightCorner(old_order, added),
+        covariance.bottomRightCorner(added, added)));
+    ASSERT_EQ(appended.rank(), order);
+    const Eigen::MatrixXd reconstructed = appended.reconstructKernel(true);
+    ASSERT_EQ(reconstructed.rows(), order);
+    ASSERT_EQ(reconstructed.cols(), order);
+    EXPECT_LT((reconstructed - covariance).norm() / covariance.norm(), 1e-13);
+    constexpr double noise = 0.03125;
+    covariance.diagonal().array() += noise;
+    const Eigen::VectorXd rhs = Eigen::VectorXd::LinSpaced(order, -1.0, 1.0);
+    const Eigen::VectorXd solution = appended.solveNoisy(rhs, noise);
+    EXPECT_LT((covariance * solution - rhs).norm() /
+                  (covariance.norm() * solution.norm() + rhs.norm()),
+              1e-14);
+    const Eigen::VectorXd reference = covariance.llt().solve(rhs);
+    EXPECT_LT((solution - reference).norm() / reference.norm(), 1e-11);
+}
+}  // namespace

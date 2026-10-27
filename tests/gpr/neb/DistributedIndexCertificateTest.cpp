@@ -209,7 +209,10 @@ TEST_F(DistributedIndexCertificate, ConditionsCertifiedRowsAtFittedParameters)
     EXPECT_TRUE(conditioned.isApprox(fitted, 1e-12));
     EXPECT_TRUE(session.hyperparametersNeedRefit());
     EXPECT_EQ(session.training_obs.R.rows(), 20);
-    EXPECT_EQ(session.gp.getRMatrix().rows(), 200);
+    // A certified index ends the search at this point, so the stencil rows
+    // join the training set without a refit: the GP still holds the 14
+    // rows it was fitted on until the next query conditions or refits.
+    EXPECT_EQ(session.gp.getRMatrix().rows(), 140);
     gpr::Observation query;
     query.R = session.training_obs.R.bottomRows(1);
     session.gp.calculatePotentialDispatched(query);

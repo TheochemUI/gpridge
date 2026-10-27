@@ -1,1 +1,0 @@
-Environment residual predictions contract fitted force coefficients in feature space without constructing the dense Cartesian cross covariance. Sum and conditioned kernels preserve this operation through composition.

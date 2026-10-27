@@ -106,12 +106,11 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
         const EigenMatrix CinvCpp = solve(Cpp);
         const Eigen::VectorXd Cp_alpha = Cp * alpha;
         const Eigen::VectorXd solved_Cp_alpha = solve(Cp_alpha);
-        curvature = 0.5 * CinvCpp.trace() -
-                    0.5 * (CinvCp.cwiseProduct(CinvCp.transpose())).sum() -
-                    0.5 * alpha.dot(Cpp * alpha) +
-                    Cp_alpha.dot(solved_Cp_alpha) -
-                    sexpat_cov_func->calculateDirectionalLogPriorCurvature(
-                        direction);
+        curvature =
+            0.5 * CinvCpp.trace() -
+            0.5 * (CinvCp.cwiseProduct(CinvCp.transpose())).sum() -
+            0.5 * alpha.dot(Cpp * alpha) + Cp_alpha.dot(solved_Cp_alpha) -
+            sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
         return std::isfinite(curvature);
     }
     EigenMatrix first, second;
@@ -200,8 +199,13 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
         second = gpr::permuteSymmetricMatrix(second, training_permutation_);
     }
 
+    // One trace formula at every rank count. A distributed build takes the
+    // trace of C^{-1} second from the inverse of the cached factor, formed
+    // by the same tile-ordered routine and summed exactly at one rank as at
+    // several, so the rounding does not change with the rank count; the
+    // inverse is not cached. A serial build has one path.
 #ifdef GPR_LINALG_SCALAPACK
-    const bool use_solve_based_trace = backend().distributed().nprocs() > 1;
+    const bool use_solve_based_trace = true;
 #else
     const bool use_solve_based_trace = false;
 #endif
@@ -233,7 +237,7 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     double trace_ae = 0.0;
     if (use_solve_based_trace) {
 #ifdef GPR_LINALG_SCALAPACK
-        trace_ae = backend().trace_cholesky_solve_scalapack(L, second);
+        trace_ae = backend().trace_inverse_times_symmetric(L, second);
 #endif
     } else {
         EigenMatrix invC = backend().cholesky_inverse(L);
@@ -280,7 +284,8 @@ bool GaussianProcessRegression::assembleHessianInDirections(
     const int p = static_cast<int>(directions.cols());
     H = Eigen::MatrixXd::Constant(p, p,
                                   std::numeric_limits<double>::quiet_NaN());
-    if (p <= 0 || directions.rows() < p || !directions.allFinite()) return false;
+    if (p <= 0 || directions.rows() < p || !directions.allFinite())
+        return false;
     if (hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO ||
         hyperparameter_objective_mode_ ==
             HyperparameterObjectiveMode::LOCAL_LOO) {
@@ -324,7 +329,7 @@ bool GaussianProcessRegression::assembleHessianInDirections(
                 const Eigen::VectorXd shrink =
                     (s2 / (s2 + total_sigma2)).matrix();
                 const EigenMatrix Qshrink = Q * shrink.asDiagonal();
-                hssvd_objective_pending_covariance_.resize(0, 0);
+                clearHssvdPendingCovariance();
                 hssvd_objective_trace_basis_ =
                     unpermute_from_factor_layout
                         ? gpr::unpermuteMatrixRows(Q, training_permutation_)
@@ -462,11 +467,9 @@ bool GaussianProcessRegression::assembleHessianInDirections(
         PhaseTimers::notePeak("curvature_probe");
         if (use_hssvd_curvature) {
             double curvature = std::numeric_limits<double>::quiet_NaN();
-            return evaluateDirectionalCurvature(x_ind, x, y, direction,
-                                                curvature,
-                                                geometry_ready
-                                                    ? &training_geometry
-                                                    : nullptr)
+            return evaluateDirectionalCurvature(
+                       x_ind, x, y, direction, curvature,
+                       geometry_ready ? &training_geometry : nullptr)
                        ? curvature
                        : std::numeric_limits<double>::quiet_NaN();
         }
@@ -476,9 +479,9 @@ bool GaussianProcessRegression::assembleHessianInDirections(
             !assembleDirectionalCovarianceDerivativesFromGeometry(
                 training_geometry, x, x_ind, uDdim, direction, first, second,
                 /*serial_per_rank=*/false)) {
-            assembleDirectionalCovarianceDerivatives(
-                x, x_ind, uDdim, direction, first, second,
-                /*serial_per_rank=*/false);
+            assembleDirectionalCovarianceDerivatives(x, x_ind, uDdim, direction,
+                                                     first, second,
+                                                     /*serial_per_rank=*/false);
         }
         if (first.size() == 0 || second.size() == 0) {
             return std::numeric_limits<double>::quiet_NaN();
@@ -565,8 +568,7 @@ bool GaussianProcessRegression::assembleHessianInDirections(
         probe_exec.run(n_probes, probe_by_index, probe_kind, probe_ctx);
     if (report_level >= 1) {
         log_man << "[laplace-curvature-work] streamed="
-                << training_geometry.streamed
-                << " geometry_blocks="
+                << training_geometry.streamed << " geometry_blocks="
                 << training_geometry.directional_geometry_blocks_for_testing
                 << " available_blocks=" << training_geometry.blocks.size()
                 << " probes=" << n_probes << "\n";
@@ -597,7 +599,7 @@ bool GaussianProcessRegression::assembleHessianInDirections(
     // cache (ensureLaplacePosterior) and is unaffected; the MAP path assembles
     // the Hessian once per fit, so no reuse is lost.
     hssvd_objective_basis_valid_ = false;
-    hssvd_objective_pending_covariance_.resize(0, 0);
+    clearHssvdPendingCovariance();
     hssvd_objective_trace_via_cholesky_ = false;
 
     return true;
@@ -650,9 +652,9 @@ bool GaussianProcessRegression::assembleExactHessianLocalDense(
             !assembleDirectionalCovarianceDerivativesFromGeometry(
                 training_geometry, x, x_ind, uDdim, direction, first, second,
                 /*serial_per_rank=*/true)) {
-            assembleDirectionalCovarianceDerivatives(
-                x, x_ind, uDdim, direction, first, second,
-                /*serial_per_rank=*/true);
+            assembleDirectionalCovarianceDerivatives(x, x_ind, uDdim, direction,
+                                                     first, second,
+                                                     /*serial_per_rank=*/true);
         }
         if (first.size() == 0 || second.size() == 0) {
             return std::numeric_limits<double>::quiet_NaN();

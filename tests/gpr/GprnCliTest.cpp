@@ -10,6 +10,52 @@
 #include <capnp/serialize.h>
 #endif
 
+TEST(GprnCliTest, ExplicitForceNormIsParsedAndReported)
+{
+    std::array<char*, 8> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--convergence-force-norm"),
+        const_cast<char*>("l2"),
+        nullptr,
+    };
+    EXPECT_EQ(parseCli(5, argv.data()).convergence_force_norm, "auto");
+    const auto cli = parseCli(7, argv.data());
+    EXPECT_EQ(cli.convergence_force_norm, "l2");
+    EXPECT_EQ(gpr::parseForceNorm(cli.convergence_force_norm),
+              ConvergenceNormType::L2_NORM);
+    EXPECT_THROW(gpr::parseForceNorm("invalid"), std::invalid_argument);
+}
+
+TEST(GprnCliTest, AllMovingBandHasNoFrozenContacts)
+{
+    Eigen::VectorXd positions(6);
+    positions << 0, 0, 0, 1, 0, 0;
+    for (const std::vector<int> moving: {std::vector<int>{}, {0, 1}}) {
+        gpr::neb::GPNEBConfig config;
+        config.frozen_positions = positions;
+        config.frozen_atomic_numbers = {1, 1};
+        configureFrozenBandContacts(config, positions, {1, 1}, moving);
+        EXPECT_EQ(config.frozen_positions.size(), 0);
+        EXPECT_TRUE(config.frozen_atomic_numbers.empty());
+    }
+}
+
+TEST(GprnCliTest, PackedBandContactsContainOnlyTheFixedAtoms)
+{
+    Eigen::VectorXd positions(12), expected(6);
+    positions << 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11;
+    expected << 3, 4, 5, 9, 10, 11;
+    gpr::neb::GPNEBConfig config;
+    configureFrozenBandContacts(config, positions, {1, 8, 6, 14}, {0, 2});
+    EXPECT_EQ(config.frozen_atomic_numbers, (std::vector<int>{8, 14}));
+    ASSERT_EQ(config.frozen_positions.size(), expected.size());
+    EXPECT_TRUE((config.frozen_positions.array() == expected.array()).all());
+}
+
 TEST(GprnCliTest, DefaultDoesNotPruneObservations)
 {
     std::array<char*, 5> argv = {
@@ -21,6 +67,22 @@ TEST(GprnCliTest, DefaultDoesNotPruneObservations)
     const CliArgs cli = parseCli(static_cast<int>(argv.size()), argv.data());
 
     EXPECT_FALSE(cli.use_prune);
+}
+
+TEST(GprnCliTest, CovalentLengthScaleFloorRequiresExplicitSelection)
+{
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--gp-ls-seed-chemical-floor"),
+        const_cast<char*>("true"),
+    };
+    EXPECT_FALSE(parseCli(5, argv.data()).ls_seed_chemical_floor);
+    EXPECT_FALSE(gpr::neb::GPNEBConfig{}.ls_seed_chemical_floor);
+    EXPECT_TRUE(parseCli(argv.size(), argv.data()).ls_seed_chemical_floor);
 }
 
 TEST(GprnCliTest, CiConvergenceRequiresExplicitPathForceCertificate)
@@ -141,6 +203,29 @@ TEST(GprnCliTest, EnvironmentResidualsAreSelectable)
     const auto selected = parseCli(argv.size(), argv.data());
     EXPECT_TRUE(selected.gp_environment_residuals);
     EXPECT_FALSE(parseCli(5, argv.data()).gp_environment_residuals);
+}
+
+TEST(GprnCliTest, AtomicEnvironmentsAreExplicitAndRecorded)
+{
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--gp-atomic-environments"),
+        const_cast<char*>("true"),
+    };
+    EXPECT_FALSE(parseCli(5, argv.data()).gp_atomic_environments);
+    EXPECT_FALSE(gpr::neb::GPNEBConfig{}.atomic_environments);
+    const auto selected = parseCli(argv.size(), argv.data());
+    EXPECT_TRUE(selected.gp_atomic_environments);
+    const auto provenance = cliArgLines(selected);
+    EXPECT_NE(std::find(provenance.begin(), provenance.end(),
+                        "gp_atomic_environments=true"),
+              provenance.end());
+    argv.back() = const_cast<char*>("false");
+    EXPECT_FALSE(parseCli(argv.size(), argv.data()).gp_atomic_environments);
 }
 
 TEST(GprnCliTest, RelativeNeighborhoodGraphIsExplicitlyOptIn)
@@ -556,6 +641,41 @@ TEST(GprnCliTest, MolecularBoundaryReachesTheBandConfiguration)
 }
 
 #ifdef USE_READCON
+TEST(GprnCliTest, MolecularRigidMotionPolicyRespectsThePhysicalFrame)
+{
+    std::array<char*, 5> argv = {
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+    };
+    auto cli = parseCli(argv.size(), argv.data());
+    LoadedFrame molecule;
+    molecule.atomic_numbers = {1, 8, 1};
+    molecule.moving_atoms = {1, 1, 1};
+    gpr::neb::GPNEBConfig config;
+    EXPECT_FALSE(config.remove_molecular_rigid_motion);
+    // The policy is opt-in: the physical frame alone does not enable it.
+    applyCliToNebConfig(cli, molecule, molecule, config);
+    EXPECT_FALSE(config.remove_molecular_rigid_motion);
+    cli.remove_molecular_rigid_motion = true;
+    applyCliToNebConfig(cli, molecule, molecule, config);
+    EXPECT_TRUE(config.remove_molecular_rigid_motion);
+
+    molecule.has_cell = true;
+    for (const int axis: {0, 4, 8})
+        molecule.box[axis] = 30.0;
+    applyCliToNebConfig(cli, molecule, molecule, config);
+    EXPECT_FALSE(config.remove_molecular_rigid_motion);
+    cli.gp_nonperiodic = true;
+    applyCliToNebConfig(cli, molecule, molecule, config);
+    EXPECT_TRUE(config.remove_molecular_rigid_motion);
+
+    molecule.any_fixed = true;
+    molecule.moving_atoms[0] = 0;
+    applyCliToNebConfig(cli, molecule, molecule, config);
+    EXPECT_FALSE(config.remove_molecular_rigid_motion);
+}
+
 TEST(GprnCliTest, ChemicalTypesPreserveTheSelectedChartAndHeatComponents)
 {
     std::array<char*, 11> argv = {
@@ -580,6 +700,46 @@ TEST(GprnCliTest, ChemicalTypesPreserveTheSelectedChartAndHeatComponents)
     applyCliToNebConfig(cli, reactant, reactant, config);
     EXPECT_TRUE(config.attach_manifold_chart);
     EXPECT_TRUE(config.use_geodesic_prior);
+}
+#endif
+
+#ifdef USE_READCON
+TEST(GprnCliTest, InitialLogMoveIsSelectableAndReachesTheConfig)
+{
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"), const_cast<char*>("--gp-initial-log-move"),
+        const_cast<char*>("0.25"),
+    };
+    const auto defaults = parseCli(5, argv.data());
+    EXPECT_DOUBLE_EQ(defaults.gp_initial_log_move, 1.0);
+    const auto selected = parseCli(argv.size(), argv.data());
+    EXPECT_DOUBLE_EQ(selected.gp_initial_log_move, 0.25);
+    LoadedFrame reactant;
+    gpr::neb::GPNEBConfig config;
+    applyCliToNebConfig(selected, reactant, reactant, config);
+    EXPECT_DOUBLE_EQ(config.rgmin_initial_log_move, 0.25);
+    EXPECT_TRUE(config.rgmin_initial_log_move_whole_session);
+}
+
+TEST(GprnCliTest, InitialLogMoveScopeSelectsTheFirstStepOnly)
+{
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--gp-initial-log-move-scope"),
+        const_cast<char*>("first-step"),
+    };
+    EXPECT_TRUE(parseCli(5, argv.data()).gp_initial_log_move_session);
+    LoadedFrame reactant;
+    gpr::neb::GPNEBConfig config;
+    applyCliToNebConfig(parseCli(argv.size(), argv.data()), reactant, reactant,
+                        config);
+    EXPECT_FALSE(config.rgmin_initial_log_move_whole_session);
 }
 #endif
 
@@ -675,7 +835,7 @@ spring_constant = 7.25
 [band.mmf]
 use_mmf = true
 max_steps = 19
-dest_minmode_dimer = true
+rg_minmode_dimer = true
 [gp]
 hyperparameter_objective = "local-loo"
 max_iter = 27
@@ -691,7 +851,7 @@ tol_sol = 0.007
     EXPECT_DOUBLE_EQ(baseline.converged_force, 0.125);
     EXPECT_DOUBLE_EQ(baseline.spring_constant, 7.25);
     EXPECT_EQ(baseline.mmf_max_steps, 19);
-    EXPECT_TRUE(baseline.dest_minmode_dimer);
+    EXPECT_TRUE(baseline.rg_minmode_dimer);
     EXPECT_STREQ(baseline.hyperparameter_objective, "local_loo");
 
     const std::vector<std::string> flags = {
@@ -773,6 +933,42 @@ TEST(GprnCliTest, RepeatedTomlParsesKeepConfigurationStrings)
 }
 
 #ifdef USE_READCON
+TEST(GprnCliTest, FrozenSelectionControlsReachLoadedEnvironmentAndFitParameters)
+{
+    NebConfigFixture fixture;
+    const auto geometry =
+        fixture.write("substrate.con",
+                      "Local substrate\n0\n10 10 10\n90 90 90\n0 0\n0 0 0\n"
+                      "1\n4\n195.084\nPt\nCoordinates of Component 1\n"
+                      "0.1 0 0 0 0\n9.9 0 0 1 1\n1 0 0 1 2\n5 0 0 1 3\n");
+    for (const std::string policy:
+         {"--radius-only", "--evict-frozen", "--nn-frozen"}) {
+        SCOPED_TRACE(policy);
+        std::vector<std::string> args = {
+            "gprn",      "--reactant", geometry,
+            "--product", geometry,     "--gp-frozen-activation-distance",
+            "0.4",       policy};
+        if (policy == "--nn-frozen") args.push_back("2");
+        const auto cli = parseConfigArgs(args);
+        auto setup = makeGpSetup(cli.reactant_file, nullptr, false, 64, 0,
+                                 false, false, false, 1e-3, 0, nullptr, false,
+                                 false, {}, cli.gp_frozen_activation_distance,
+                                 cli.nn_frozen, cli.nn_auto, cli.evict_frozen);
+        gpr::InputParameters parameters;
+        gpr::AtomsConfiguration atoms;
+        setup(parameters, atoms);
+        EXPECT_DOUBLE_EQ(parameters.actdist_fro.value, 0.4);
+        EXPECT_EQ(parameters.nn_frozen.value, cli.nn_frozen);
+        EXPECT_EQ(parameters.nn_auto.value, cli.nn_auto);
+        EXPECT_EQ(parameters.evict_frozen.value, cli.evict_frozen);
+        EXPECT_EQ(atoms.nn_frozen, cli.nn_frozen);
+        EXPECT_EQ(atoms.evict_frozen, cli.evict_frozen);
+        ASSERT_EQ(atoms.atoms_froz_active.type.size(),
+                  policy == "--nn-frozen" ? 2 : 1);
+        EXPECT_DOUBLE_EQ(atoms.atoms_froz_active.positions(0, 0), 9.9);
+    }
+}
+
 TEST(GprnCliTest, EmptyGpTableKeepsClassicProfileOptimizerDefaults)
 {
     NebConfigFixture fixture;
@@ -850,3 +1046,25 @@ TEST(GprnCliTest, ExplicitFileGpValuesReachTheInitializationCallback)
 }
 #endif
 #endif
+
+// An exception that escapes the driver (here the refusal of parallel kernel
+// blocks next to threaded dense algebra) ends the process with its message
+// and exit status 1. Without the handler std::terminate aborts with SIGABRT.
+TEST(GprnCliTest, EscapingExceptionExitsWithItsMessage)
+{
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+    // argv ends in a null pointer, as the C runtime passes it; MPI_Init
+    // reads up to it.
+    std::array<char*, 10> argv = {
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"), const_cast<char*>("--kernel-threads"),
+        const_cast<char*>("2"),     const_cast<char*>("--linalg-threads"),
+        const_cast<char*>("2"),     nullptr,
+    };
+    EXPECT_EXIT(
+        std::exit(
+            gprn_main_for_test(static_cast<int>(argv.size()) - 1, argv.data())),
+        ::testing::ExitedWithCode(1),
+        "gprn: error: parallel kernel blocks require --linalg-threads 1");
+}

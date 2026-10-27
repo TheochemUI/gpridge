@@ -48,15 +48,16 @@ Example::
     f_pred = test_atoms.get_forces()
     pred = gp.predict_with_uncertainty(test_atoms)
 
-    # Drive with NEB
+    # Drive with NEB. Omitting model_profile leaves the library profile.
+    # This example names extended to keep the chain above.
     from gpr_optim.neb import GPNEB
-    neb = GPNEB(images, oracle=petmad, gp=gp)
+    neb = GPNEB(images, oracle=petmad, gp=gp, model_profile="extended")
     neb.run(fmax=0.05)
 
     # Pass SAME gp to Dimer for warm-started refinement
     from gpr_optim.dimer import GPDimer
     saddle = neb.images[neb.max_energy_image]
-    dimer = GPDimer(saddle, oracle=petmad, gp=gp)
+    dimer = GPDimer(saddle, oracle=petmad, gp=gp, model_profile="extended")
     dimer.run(fmax=0.01)
 """
 

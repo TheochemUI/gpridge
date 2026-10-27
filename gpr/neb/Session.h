@@ -45,6 +45,8 @@
 #include "ObservationArchive.h"
 #include "OieOracleConsensus.h"
 #include "gpr/auxiliary/Distance.h"
+#include "gpr/auxiliary/InternalCoordinates.h"
+#include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "structures/Structures.h"
 
@@ -152,6 +154,7 @@ struct SharedParameterState {
     bool output_mean_frozen = false;
     gpr::UncertaintyMode uncertainty_mode = gpr::UncertaintyMode::MAP;
     std::uint64_t hyperparameter_observation_revision = 0;
+    std::uint64_t atomic_posterior_revision = 0;
 
     [[nodiscard]] bool operator==(const SharedParameterState&) const = default;
 };
@@ -297,6 +300,14 @@ struct ActiveLearningSession {
         [[nodiscard]] const gpr::Observation& observations() const
         {
             return observations_;
+        }
+
+        void updateConfiguration(const gpr::AtomsConfiguration& configuration)
+        {
+            if (gp_) gp_->updateConfiguration(configuration);
+            ++surrogate_revision_;
+            ++geometry_prior_revision_;
+            invalidateMaterialization();
         }
 
         void setInternalCoordinateChart(
@@ -673,7 +684,10 @@ struct ActiveLearningSession {
             const Eigen::VectorXd& rhs_theta, double rhs_noise_floor_sigma2)
         {
             if (lhs_theta.size() != rhs_theta.size()) return false;
-            if (lhs_theta.size() > 0 && !lhs_theta.isApprox(rhs_theta)) {
+            // Log parameters can represent zero variance or infinite lengths.
+            // Reuse requires identical values, including matching infinities.
+            if (lhs_theta.size() > 0 &&
+                !(lhs_theta.array() == rhs_theta.array()).all()) {
                 return false;
             }
             const bool lhs_floor_enabled =
@@ -748,7 +762,8 @@ struct ActiveLearningSession {
                 gp.getConstantCovarianceFunction().getConstSigma2(),
                 gp.outputMeanFrozen(),
                 gp.getUncertaintyMode(),
-                integratesHyperparameters(gp) ? training_revision_ : 0};
+                integratesHyperparameters(gp) ? training_revision_ : 0,
+                gp.atomicEnvironmentModelEnabled() ? gp.factorEpoch() : 0};
     }
 
     [[nodiscard]] static bool integratesHyperparameters(
@@ -810,7 +825,8 @@ struct ActiveLearningSession {
 
     [[nodiscard]] SurrogateFingerprint surrogateFingerprint(int owner) const
     {
-        if (owner >= 0 && owner < static_cast<int>(image_models.size())) {
+        if (!gp.atomicEnvironmentModelEnabled() && owner >= 0 &&
+            owner < static_cast<int>(image_models.size())) {
             return SurrogateFingerprint::image(
                 owner, imageModelSurrogateRevision(owner));
         }
@@ -956,6 +972,34 @@ struct ActiveLearningSession {
         initialised = true;
     }
 
+    /// Select one frozen environment over every image, retaining physical
+    /// observations and invalidating models that depend on its pair features.
+    bool updateFrozenEnvironment(const gpr::Coord& band)
+    {
+        if (!initialised) initialise();
+        if (!initialised || (atoms_config.atoms_froz_active.type.size() == 0 &&
+                             atoms_config.atoms_froz_inactive.type.size() == 0))
+            return false;
+        auto selected = atoms_config;
+        aux::ProblemSetUp setup;
+        const bool active_set_changed = setup.activateFrozenAtoms(
+            band, input_parameters.actdist_fro.value, selected);
+        // Selection also removes inactive clones of moving atoms. That
+        // bookkeeping change does not alter GP features, but it must persist
+        // so the clone cannot re-enter a later nearest-neighbour selection.
+        atoms_config = std::move(selected);
+        if (!active_set_changed) return false;
+        parkActiveModelBeforeSwitch(-1);
+        gp.updateConfiguration(atoms_config);
+        for (auto& model: image_models)
+            model.updateConfiguration(atoms_config);
+        gp_model_ready_ = false;
+        kernel_requires_refit_ = true;
+        ++global_surrogate_revision_;
+        markActiveModel(-1);
+        return true;
+    }
+
     /// Allocate per-image local GPs sized to the NEB chain. Each
     /// local GP gets the same kernel setup as the global ~gp~ (same
     /// ~gp_setup~ -> identical kernel functions / atoms config) but
@@ -966,24 +1010,33 @@ struct ActiveLearningSession {
     {
         if (!initialised) initialise();
         if (!gp_setup) return;
-        if (static_cast<int>(image_models.size()) == n_images) {
-            return;
+        bool changed = false;
+        if (static_cast<int>(image_models.size()) != n_images) {
+            image_models.clear();
+            image_models.resize(n_images);
+            changed = true;
         }
-        image_models.clear();
-        image_models.reserve(n_images);
-        // Per-image kernel sizing seed. setHyperparameters handles an empty
-        // observation by installing the covalent-radius lengthscale prior, so
-        // setParameters(global_theta) has correctly-sized kernel storage.
         gpr::Observation seed_obs;
-        for (int i = 0; i < n_images; ++i) {
-            auto g = std::make_unique<gpr::GaussianProcessRegression>();
-            g->initialize(input_parameters, atoms_config);
-            g->setHyperparameters(seed_obs, atoms_config, true, true, true);
-            ImageModel model;
-            model.setGP(std::move(g));
-            image_models.push_back(std::move(model));
+        for (auto& model: image_models) {
+            // The compact atomic posterior is shared by every image. Slots
+            // retain their measured rows without owning duplicate posteriors.
+            if (gp.atomicEnvironmentModelEnabled()) {
+                if (model.gp()) {
+                    model.setGP({});
+                    changed = true;
+                }
+                model.clearInternalCoordinateChart();
+                model.clearGeodesicReferencePath();
+                continue;
+            }
+            if (model.gp()) continue;
+            auto local = std::make_unique<gpr::GaussianProcessRegression>();
+            local->initialize(input_parameters, atoms_config);
+            local->setHyperparameters(seed_obs, atoms_config, true, true, true);
+            model.setGP(std::move(local));
+            changed = true;
         }
-        markActiveModel(-1);
+        if (changed) markActiveModel(-1);
     }
 
     /// Retain band support and acquired corrections within a row budget.
@@ -1088,14 +1141,14 @@ struct ActiveLearningSession {
                                  return left.first > right.first;
                              });
             std::vector<Eigen::Index> removed_rows;
-            for (std::size_t i = 0;
-                 i < candidates.size() &&
-                 static_cast<Eigen::Index>(i) < pending;
+            for (std::size_t i = 0; i < candidates.size() &&
+                                    static_cast<Eigen::Index>(i) < pending;
                  ++i)
                 removed_rows.push_back(candidates[i].second);
             std::sort(removed_rows.begin(), removed_rows.end(),
                       std::greater<>());
-            for (const Eigen::Index row: removed_rows) erase_row(row);
+            for (const Eigen::Index row: removed_rows)
+                erase_row(row);
             pending -= static_cast<Eigen::Index>(removed_rows.size());
         }
         if (pending == removed) return 0;
@@ -1775,6 +1828,7 @@ struct ActiveLearningSession {
     /// scripts/derive_soft_geodesic_energy_force_gp.py).
     bool setBandGeodesicReferencePath(const gpr::Coord& reference_path)
     {
+        if (gp.atomicEnvironmentModelEnabled()) return false;
         if (reference_path.rows() <= 0 || reference_path.cols() <= 0 ||
             !reference_path.allFinite()) {
             return false;
@@ -1792,6 +1846,7 @@ struct ActiveLearningSession {
     /// fitted from this image's joint energy-gradient observations at refit.
     bool setImageGeodesicReferencePath(int i, const gpr::Coord& reference_path)
     {
+        if (gp.atomicEnvironmentModelEnabled()) return false;
         if (i < 0 || i >= static_cast<int>(image_models.size()) ||
             reference_path.rows() <= 0 || reference_path.cols() <= 0 ||
             !reference_path.allFinite()) {
@@ -1813,6 +1868,7 @@ struct ActiveLearningSession {
     /// Returns false when no valid local posterior can be materialized.
     bool refitImageGP(int i)
     {
+        if (gp.atomicEnvironmentModelEnabled()) return false;
         if (i < 0 || i >= static_cast<int>(image_models.size())) return false;
         ImageModel& model = image_models[i];
         gpr::GaussianProcessRegression* local_gp = model.gp();
@@ -1931,6 +1987,7 @@ struct ActiveLearningSession {
     /// any ~image_models[i].gp()->calculate*~ predict.
     [[nodiscard]] bool ensureSingletonForImage(int i)
     {
+        if (gp.atomicEnvironmentModelEnabled()) return false;
         if (i < 0 || i >= static_cast<int>(image_models.size())) return false;
         ImageModel& model = image_models[i];
         gpr::GaussianProcessRegression* local_gp = model.gp();
@@ -2039,6 +2096,8 @@ struct ActiveLearningSession {
             explicit ScopedParameterRestore(ModelLease& lease)
                 : lease_(&lease),
                   theta_(lease.gp().packInlaHyperparameters()),
+                  atomic_parameters_(
+                      lease.gp().atomicEnvironmentParameterState()),
                   global_theta_(lease.session_->gp.packInlaHyperparameters()),
                   fit_state_(lease.gp().lengthScaleFitState()),
                   global_shared_state_(lease.session_->sharedParameterState()),
@@ -2097,6 +2156,8 @@ struct ActiveLearningSession {
                         gp.getSexpAtCovarianceFunction().setGeodesicHeatKernel(
                             heat_kernel_);
                     }
+                    lease_->gp().restoreAtomicEnvironmentParameterState(
+                        atomic_parameters_);
                     if (!lease_->gp().restoreActivePosterior(
                             active_posterior_, lease_->observations())) {
                         lease_->gp().updateModelWithFullData(
@@ -2123,6 +2184,8 @@ struct ActiveLearningSession {
         private:
             ModelLease* lease_;
             Eigen::VectorXd theta_;
+            gpr::GaussianProcessRegression::AtomicEnvironmentParameterState
+                atomic_parameters_;
             Eigen::VectorXd global_theta_;
             gpr::GaussianProcessRegression::LengthScaleFitState fit_state_;
             SharedParameterState global_shared_state_;
@@ -2164,7 +2227,8 @@ struct ActiveLearningSession {
 
     [[nodiscard]] bool imageModelEligibleForPrediction(int i) const
     {
-        return i >= 0 && i < static_cast<int>(image_models.size()) &&
+        return !gp.atomicEnvironmentModelEnabled() && i >= 0 &&
+               i < static_cast<int>(image_models.size()) &&
                image_models[i].gp() &&
                image_models[i].hasEnoughRows(min_per_image_n_train);
     }
@@ -2176,26 +2240,55 @@ struct ActiveLearningSession {
     /// ~gp~.
     void predictAtImage(int i, gpr::Observation& probe)
     {
-        if (imageModelEligibleForPrediction(i)) {
-            auto model = acquireImageModel(i);
-            model.gp().calculatePotentialDispatched(probe);
-        } else {
-            auto model = acquireGlobalModel();
-            model.gp().calculatePotentialDispatched(probe);
-        }
+        withImageChartFallback(i, [&](gpr::GaussianProcessRegression& gp) {
+            gp.calculatePotentialDispatched(probe);
+        });
     }
 
     /// Per-image joint energy-and-gradient variance with global fallback.
     /// The returned Observation carries every channel used by acquisition.
     void observationVarianceAtImage(int i, gpr::Observation& probe)
     {
+        withImageChartFallback(i, [&](gpr::GaussianProcessRegression& gp) {
+            gp.calculateVarianceDispatched(probe);
+        });
+    }
+
+    /// Run ~use~ on image ~i~'s model, or on the global model when the image
+    /// has too few rows of its own. A chart is built from the primitives that
+    /// are defined along the path when it is attached; a training row or a
+    /// probe that puts three atoms of a dihedral on a line leaves that
+    /// primitive undefined, and the chart no longer describes the region the
+    /// model covers. The image then drops its chart and the call runs again on
+    /// the Cartesian pair kernel. Only an undefined primitive is recovered;
+    /// any other error, and any error on an image without a chart, passes on
+    /// unchanged.
+    template <typename Use>
+    void withImageChartFallback(int i, Use&& use)
+    {
         if (imageModelEligibleForPrediction(i)) {
-            auto model = acquireImageModel(i);
-            model.gp().calculateVarianceDispatched(probe);
-        } else {
-            auto model = acquireGlobalModel();
-            model.gp().calculateVarianceDispatched(probe);
+            withImageModel(i, std::forward<Use>(use));
+            return;
         }
+        auto model = acquireGlobalModel();
+        use(model.gp());
+    }
+
+    /// Run ~use~ on image ~i~'s model, dropping a chart that is undefined at
+    /// a row or probe and running again on the Cartesian pair kernel.
+    template <typename Use>
+    void withImageModel(int i, Use&& use)
+    {
+        try {
+            auto model = acquireImageModel(i);
+            use(model.gp());
+            return;
+        } catch (const gpr::geometry::UndefinedInternalCoordinate&) {
+            if (!image_models[i].internalCoordinateChart()) throw;
+            image_models[i].clearInternalCoordinateChart();
+        }
+        auto model = acquireImageModel(i);
+        use(model.gp());
     }
 
     /// A row was removed from ~training_obs~ (rollback of speculative
@@ -2460,7 +2553,8 @@ struct ActiveLearningSession {
         const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
         (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
                                                    training_obs);
-        if (global_internal_coordinate_chart_) {
+        if (!gp.atomicEnvironmentModelEnabled() &&
+            global_internal_coordinate_chart_) {
             // The charted likelihood uses its analytic parameter gradient.
             // The pair-distance stationarity shortcut does not represent
             // this covariance and cannot certify its parameter fit.
@@ -2481,11 +2575,13 @@ struct ActiveLearningSession {
             (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
                                                        training_obs);
         }
-        if (global_internal_coordinate_chart_) {
+        if (!gp.atomicEnvironmentModelEnabled() &&
+            global_internal_coordinate_chart_) {
             global_internal_coordinate_length_scale_ =
                 gp.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0);
         }
-        if (global_geodesic_reference_path_.size() > 0) {
+        if (!gp.atomicEnvironmentModelEnabled() &&
+            global_geodesic_reference_path_.size() > 0) {
             (void)gp.fitGeodesicHeatPrior(global_geodesic_reference_path_,
                                           training_obs);
         }
@@ -2497,6 +2593,7 @@ struct ActiveLearningSession {
         fitted_training_revision_ = training_revision_;
         conditioned_training_revision_ = training_revision_;
         kernel_requires_refit_ = false;
+        acquired_evidence_nats_ = 0.0;
         markActiveModel(-1);
     }
 
@@ -2593,24 +2690,68 @@ struct ActiveLearningSession {
     bool conditionGPOnConsistentRows(
         const gpr::Observation& acquired, ConvergenceNormType force_norm,
         Eigen::Index max_rows = 0,
-        double force_tolerance = std::numeric_limits<double>::infinity())
+        double force_tolerance = std::numeric_limits<double>::infinity(),
+        gpr::GaussianProcessRegression::RefitTrustReport* trust_report =
+            nullptr)
     {
+        if (trust_report) *trust_report = {};
         if (!initialised || !gp_model_ready_ || kernel_requires_refit_ ||
             (max_rows > 0 && training_obs.R.rows() > max_rows) ||
             !gp.hasBeenOptimized() || !(force_tolerance > 0.0))
             return false;
-        double force_error = 0.0, force_sd = 0.0;
+        double force_error = 0.0, force_sd = 0.0, evidence = 0.0;
         if (gp.measuredRowsAgreeWithPosterior(acquired, force_norm,
-                                              &force_error, &force_sd) !=
-                gpr::GaussianProcessRegression::MeasuredRowVerdict::
-                    Consistent ||
-            std::max(force_error, force_sd) >= force_tolerance)
+                                              &force_error, &force_sd,
+                                              &evidence, 1.0, trust_report) !=
+            gpr::GaussianProcessRegression::MeasuredRowVerdict::Consistent)
             return false;
-        // Statistical agreement with a broad posterior cannot certify the
-        // force resolution. Unresolved rows retain the kernel-refit policy.
+        if (evidence_refit_trigger_) {
+            // The refit decision weighs the rows by what they say about the
+            // kernel: the contradiction evidence accumulated since the last
+            // fit. A broad posterior that explains its rows carries no
+            // evidence against theta, so its spread alone requests no fit.
+            if (acquired_evidence_nats_ + evidence >= 1.0) return false;
+        } else if (std::max(force_error, force_sd) >= force_tolerance) {
+            // Statistical agreement with a broad posterior cannot certify
+            // the force resolution. Unresolved rows retain the kernel-refit
+            // policy.
+            return false;
+        }
         gp.clearModeRefitHint();
         conditionGPOnTrainingData();
-        return gp.isDecomposedSuccessfully();
+        if (!gp.isDecomposedSuccessfully()) return false;
+        // The batch counts against theta only once it is conditioned: a
+        // failed conditioning requests a refit, and a retried batch must not
+        // be counted twice.
+        if (evidence_refit_trigger_) acquired_evidence_nats_ += evidence;
+        return true;
+    }
+
+    /// Switch the refit decision of ~conditionGPOnConsistentRows~ from the
+    /// force-resolution test to the accumulated contradiction evidence.
+    void setEvidenceRefitTrigger(bool enabled) noexcept
+    {
+        evidence_refit_trigger_ = enabled;
+    }
+    [[nodiscard]] bool evidenceRefitTrigger() const noexcept
+    {
+        return evidence_refit_trigger_;
+    }
+    /// Contradiction evidence (nats) of the rows conditioned since the last
+    /// hyperparameter fit.
+    [[nodiscard]] double acquiredEvidenceNats() const noexcept
+    {
+        return acquired_evidence_nats_;
+    }
+    /// Add a batch's evidence to the running sum. True when the sum reaches
+    /// one nat, the amount a refit can learn about theta; the sum then
+    /// restarts at the next fit and is left unchanged here.
+    bool acquiredEvidenceRequestsRefit(double batch_nats) noexcept
+    {
+        const double total = acquired_evidence_nats_ + batch_nats;
+        if (total >= 1.0) return true;
+        acquired_evidence_nats_ = total;
+        return false;
     }
 
     /// Assimilate a statistically consistent measurement, then require its
@@ -2706,6 +2847,10 @@ private:
     bool gp_model_ready_ = false;
     // A changed coordinate map needs its own fit even at unchanged data.
     bool kernel_requires_refit_ = false;
+    // Refit on accumulated contradiction evidence instead of force
+    // resolution; the sum is cleared by every hyperparameter fit.
+    bool evidence_refit_trigger_ = false;
+    double acquired_evidence_nats_ = 0.0;
     std::uint64_t training_revision_ = 0;
     std::uint64_t conditioned_training_revision_ =
         std::numeric_limits<std::uint64_t>::max();

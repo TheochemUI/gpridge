@@ -14,6 +14,7 @@
 #include "../laplace/ScopedKernelState.h"
 #include "../laplace/SliceSampler.h"
 #include "Helpers.h"
+#include "KernelGeometryIdentity.h"
 #include "LaplacePosteriorTypes.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -767,6 +768,197 @@ void GaussianProcessRegression::calculateVarianceLaplaceSlice(
     }
 }
 
+void GaussianProcessRegression::captureFittedHyperparameterDensity(
+    const Coord& positions, const Eigen::VectorXd& targets,
+    const Eigen::VectorXd& theta, const funcmin::MapObjectiveConfig& penalty,
+    double target_scale, bool use_ties)
+{
+    fitted_hyperparameter_density_.reset();
+    if (!retain_fitted_hyperparameter_density_) return;
+    slice_laplace_state_.reset();
+    if (failedOptimizer || sexpat_cov_func == nullptr ||
+        lik_gaussian == nullptr || positions.rows() <= 0 ||
+        positions.cols() <= 0 ||
+        targets.size() != positions.rows() * (positions.cols() + 1) ||
+        !positions.allFinite() || !targets.allFinite() || !theta.allFinite() ||
+        !(target_scale > 0.0) || !std::isfinite(target_scale) ||
+        hyperparameter_objective_mode_ != HyperparameterObjectiveMode::NLML ||
+        use_hssvd_backend_ || use_correction_ || robust_nu_ > 0.0 ||
+        use_chem_factorized_hyper_ || rff_features_requested_ > 0 ||
+        sexpat_cov_func->usesManifoldChart() ||
+        sexpat_cov_func->geodesicHeatKernel() != nullptr ||
+        atoms_config.pair_cutoff > 0.0 ||
+        !funcmin::mapParametersInDomain(theta, penalty)) {
+        return;
+    }
+    const Eigen::Index covariance_count =
+        sexpat_cov_func->combineParameters().size();
+    const Eigen::Index length_count = covariance_count - 1;
+    if (theta.size() != covariance_count &&
+        !(lik_gaussian->getOptimizeSigma2() &&
+          theta.size() == covariance_count + 1)) {
+        return;
+    }
+    auto density = std::make_unique<FittedHyperparameterDensity>();
+    density->parameter_group.assign(static_cast<std::size_t>(theta.size()), -1);
+    std::vector<Eigen::Index> columns(static_cast<std::size_t>(theta.size()),
+                                      -1);
+    const bool tied = use_ties && lengthScaleTiesActive(length_count);
+    for (Eigen::Index i = 0; i < theta.size(); ++i) {
+        const Eigen::Index leader =
+            tied && i > 0 && i <= length_count
+                ? 1 + length_scale_ties_.leader[static_cast<std::size_t>(i - 1)]
+                : i;
+        const bool masked =
+            penalty.active_parameters.size() ==
+                static_cast<std::size_t>(theta.size()) &&
+            !penalty.active_parameters[static_cast<std::size_t>(leader)];
+        const bool fixed =
+            penalty.parameter_lower.size() == theta.size() &&
+            penalty.parameter_upper.size() == theta.size() &&
+            penalty.parameter_lower(leader) == penalty.parameter_upper(leader);
+        if (masked || fixed) continue;
+        // An interior Gaussian approximation has no free coordinate on a box
+        // face.
+        if ((penalty.parameter_lower.size() == theta.size() &&
+             !(theta(i) > penalty.parameter_lower(i))) ||
+            (penalty.parameter_upper.size() == theta.size() &&
+             !(theta(i) < penalty.parameter_upper(i)))) {
+            return;
+        }
+        auto& column = columns[static_cast<std::size_t>(leader)];
+        if (column < 0) column = density->free_count++;
+        density->parameter_group[static_cast<std::size_t>(i)] = column;
+    }
+    if (density->free_count == 0) return;
+    density->positions = positions;
+    density->targets = targets;
+    density->theta = theta;
+    density->posterior_theta = theta;
+    density->posterior_theta(0) += 2.0 * std::log(target_scale);
+    if (theta.size() > covariance_count)
+        density->posterior_theta(theta.size() - 1) +=
+            2.0 * std::log(target_scale);
+    density->penalty = penalty;
+    density->configuration = atoms_config;
+    // The fit is finished; retain its kernel state without distance scratch.
+    sexpat_cov_func->clearDistanceCache();
+    density->kernel = std::make_unique<SexpatCF>(*sexpat_cov_func);
+    density->kernel->setParameters(theta.head(covariance_count));
+    density->likelihood_sigma2 = lik_gaussian->getSigma2();
+    density->learn_likelihood_noise = lik_gaussian->getOptimizeSigma2();
+    density->constant_sigma2 =
+        const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
+    density->jitter_sigma2 = jitter_sigma2;
+    density->target_scale = target_scale;
+    density->principled_nugget = principled_nugget_;
+    density->kappa_max = kappa_max_;
+    density->model_profile = model_profile_;
+    fitted_hyperparameter_density_ = std::move(density);
+}
+
+void GaussianProcessRegression::setRetainFittedHyperparameterDensity(
+    bool retain) noexcept
+{
+    retain_fitted_hyperparameter_density_ = retain;
+    if (!retain) fitted_hyperparameter_density_.reset();
+}
+
+bool GaussianProcessRegression::fittedHyperparameterInformation(
+    Eigen::MatrixXd& information, Eigen::MatrixXd& directions)
+{
+    information.resize(0, 0);
+    directions.resize(0, 0);
+    if (!fitted_hyperparameter_density_ || !sexpat_cov_func || !lik_gaussian)
+        return false;
+    const auto& density = *fitted_hyperparameter_density_;
+    const Eigen::VectorXd current = packInlaHyperparameters();
+    if (current.size() != density.posterior_theta.size() ||
+        !current.allFinite() || use_hssvd_backend_ || use_correction_ ||
+        robust_nu_ > 0.0 || rff_features_requested_ > 0 || active_posterior_ ||
+        sexpat_cov_func->usesManifoldChart() ||
+        sexpat_cov_func->usesGeodesicHeatKernel() ||
+        model_profile_ != density.model_profile ||
+        principled_nugget_ != density.principled_nugget ||
+        kappa_max_ != density.kappa_max ||
+        !detail::sameSexpatGeometry(atoms_config, density.configuration)) {
+        return false;
+    }
+    const double epsilon = 64.0 * std::numeric_limits<double>::epsilon();
+    for (Eigen::Index i = 0; i < current.size(); ++i) {
+        if (std::abs(current(i) - density.posterior_theta(i)) >
+            epsilon * std::max(1.0, std::abs(density.posterior_theta(i))))
+            return false;
+    }
+    const auto same_scale = [epsilon](double a, double b) {
+        return std::isfinite(a) && std::isfinite(b) &&
+               std::abs(a - b) <= epsilon * std::max(std::abs(a), std::abs(b));
+    };
+    const double scale2 = density.target_scale * density.target_scale;
+    if ((!density.learn_likelihood_noise &&
+         !same_scale(lik_gaussian->getSigma2(),
+                     density.likelihood_sigma2 * scale2)) ||
+        !same_scale(jitter_sigma2, density.jitter_sigma2 * scale2) ||
+        !same_scale(const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0,
+                    density.constant_sigma2 * scale2)) {
+        return false;
+    }
+    Eigen::MatrixXd selected =
+        Eigen::MatrixXd::Zero(density.theta.size(), density.free_count);
+    for (Eigen::Index i = 0; i < density.theta.size(); ++i) {
+        const Eigen::Index group =
+            density.parameter_group[static_cast<std::size_t>(i)];
+        if (group >= 0) selected(i, group) = 1.0;
+    }
+    std::unique_ptr<GaussianProcessRegression> objective;
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+    const auto communication = mpiContext();
+    if (communication.comm != linalg::kMpiCommNull) {
+        objective = std::make_unique<GaussianProcessRegression>(
+            std::make_shared<linalg::MpiCommunicator>(communication.comm));
+    }
+#endif
+    if (!objective) objective = std::make_unique<GaussianProcessRegression>();
+    objective->sexpat_cov_func = std::make_unique<SexpatCF>(*density.kernel);
+    objective->atoms_config = density.configuration;
+    objective->model_profile_ = density.model_profile;
+    objective->use_hssvd_backend_ = false;
+    objective->use_hssvd_objective_contractions_ = false;
+    objective->principled_nugget_ = density.principled_nugget;
+    objective->kappa_max_ = density.kappa_max;
+    objective->lik_gaussian->setSigma2(density.likelihood_sigma2);
+    objective->lik_gaussian->setOptimizeSigma2(density.learn_likelihood_noise);
+    objective->const_cov_fun->setConstSigma2(density.constant_sigma2);
+    objective->jitter_sigma2 = density.jitter_sigma2;
+    objective->scalapack_block_size_ = scalapack_block_size_;
+    objective->scalapack_nprow_ = scalapack_nprow_;
+    objective->configureDistributedTrainingGrid();
+    objective->setParameters(density.theta);
+    EigenMatrix rows;
+    Eigen::VectorXd indices;
+    aux::AuxiliaryFunctionality auxiliary;
+    auxiliary.assembleMatrixOfRepetitiveCoordinates(density.positions, rows,
+                                                    indices);
+    objective->is_decomposed_succesfully =
+        objective->decomposeCovarianceMatrix(rows, indices);
+    if (!objective->is_decomposed_succesfully) return false;
+    objective->calculateMeanPrediction(density.targets);
+    Eigen::MatrixXd hessian;
+    if (!objective->assembleHessianInDirections(indices, rows, density.targets,
+                                                selected, hessian)) {
+        return false;
+    }
+    // The selected prior penalty is separable; disjoint tie groups preserve
+    // its diagonal reduced Hessian. The kernel's intrinsic prior is in hessian.
+    for (Eigen::Index j = 0; j < selected.cols(); ++j)
+        hessian(j, j) += funcmin::mapPenaltyDirectionalCurvature(
+            density.theta, selected.col(j), density.penalty);
+    if (!symmetrizeObservedInformation(hessian)) return false;
+    information = std::move(hessian);
+    directions = std::move(selected);
+    return true;
+}
+
 bool GaussianProcessRegression::ensureLaplaceDeltaCache()
 {
     // INLA Gaussian-mode delta-method variance cache (Rue 2009 sec
@@ -1096,10 +1288,8 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
     if (report_level >= 1) {
         const Eigen::Index free_count = directions.cols();
         log_man << "[laplace-curvature] rows=" << energy_and_gradient.size()
-                << " parameters=" << theta_star.size()
-                << " free=" << free_count
-                << " probes=" << free_count * (free_count + 1) / 2
-                << "\n";
+                << " parameters=" << theta_star.size() << " free=" << free_count
+                << " probes=" << free_count * (free_count + 1) / 2 << "\n";
     }
     const auto curvature_start = std::chrono::steady_clock::now();
     Eigen::VectorXd y_for_curv;
@@ -1108,9 +1298,8 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
     else if (b.size() > 0)
         y_for_curv = b;  // solved target fallback
     Eigen::MatrixXd H;
-    const bool hessian_ok =
-        assembleHessianInDirections(R_indices, R_matrix, y_for_curv,
-                                    directions, H);
+    const bool hessian_ok = assembleHessianInDirections(
+        R_indices, R_matrix, y_for_curv, directions, H);
     if (report_level >= 1) {
         log_man << "[laplace-curvature] seconds="
                 << std::chrono::duration<double>(

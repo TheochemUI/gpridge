@@ -28,14 +28,14 @@ matrix.
 
 ** C++ Library
 Requires:
-- C++17 compiler
+- C++20 compiler
 - Eigen >= 3.4
 - meson >= 1.10
 - cmake >= 4.2.3
 
 ** Python Bindings
 Requires:
-- Python >= 3.9
+- Python >= 3.11
 - numpy >= 2.0
 - nanobind >= 2.10
 
@@ -43,8 +43,8 @@ Requires:
 
 ** With pixi (recommended)
 #+begin_src bash
-git clone https://github.com/TheochemUI/gpr_optim.git
-cd gpr_optim
+git clone https://github.com/TheochemUI/gpridge.git
+cd gpridge
 
 # Build and test C++
 pixi shell
@@ -103,6 +103,75 @@ The objective adapter executable runs 13 tests. With
 =GPR_OPTIM_USE_RGMIN=OFF=, the library uses its built-in solvers. The test
 suite still needs rgmin to exercise the adapter independently, so both
 configurations run those 13 tests.
+
+** Required rgmin ABI
+
+gpr_optim calls the rgmin C ABI of major 1 and needs minor 28 or newer. Minor 27
+declares solver reuse (=rgmin_solver_rebase=, =rgmin_solver_push_pair=,
+=rgmin_solver_pair_count=, =rgmin_solver_search_direction=), scaled conjugate
+gradients with options and the lowest eigenpair; minor 28 makes
+=rgmin_solver_rebase= also reset the step scale and the acceptance window,
+which the persistent MAP session relies on at every warm start. The pinned
+revision in =subprojects/rgmin.wrap= declares minor 28 with layout revision 2.
+
+Three checks enforce this:
+
+- Configure time: both Meson and CMake read =RGMIN_ABI_VERSION_MAJOR= and
+  =RGMIN_ABI_VERSION_MINOR= from the =rgmin.h= they found and stop with the
+  required and the found version when the major differs or the minor is lower.
+- Compile time: =gpr/ml/RgminAbi.h= carries a =static_assert= on the same two
+  numbers.
+- Run time: before the first rgmin call, gpr_optim builds the stamp from the
+  compiled-in header, asks the loaded library through =rgmin_abi_compatible=,
+  and compares major and layout revision with =rgmin_abi_stamp()=. A mismatch
+  raises an error naming the header stamp and the library stamp; there is no
+  fallback.
+
+The other native libraries gpr_optim calls through a C interface:
+
+| Library      | Build-time check                                  | Run-time check                                            |
+|--------------+---------------------------------------------------+-----------------------------------------------------------|
+| rgmin        | Meson, CMake, =static_assert= (major 1, minor >= 28) | =rgmin_abi_compatible= and =rgmin_abi_stamp()= once       |
+| readcon-core | =static_assert= (major 1, minor >= 0)             | =rkr_abi_version_*= and =rkr_abi_layout_revision()= once  |
+| rgpot-core   | Meson, CMake, =static_assert= (major 1, minor >= 0) | =rgpot_abi_compatible= and =rgpot_abi_stamp()= once, before the first potential is built |
+| rgpot engine | none; the header is vendored                      | =rgpot_engine_abi_version()= against the vendored header  |
+| rgsaddle     | =RGSADDLE_ABI_MAJOR/MINOR= check in =rgsaddle_c_abi.h= | =rgsaddle_abi_stamp= in =RgsaddleClient=         |
+| readcon-db   | =static_assert= (major 1, minor >= 0)             | =rkrdb_abi_compatible= and =rkrdb_abi_version_*= once, before the archive or trace corpus opens |
+
+The rgpot-core stamp covers the C interface that librgpot carries. gpr_optim
+loads one rgpot library at run time, =librgpot.so.3=, which holds the core, the
+potential frontends and the C++ classes' out-of-line code; the engine plugins
+(=libuma_engine.so= and the other =rgpot_engine_*= objects) are covered by the
+engine ABI version. The stamp does not cover the layout of rgpot's header-only
+C++ classes that gpr_optim compiles into itself (=Potential=, the force
+structures, the potential frontends): those follow the revision pinned in
+=subprojects/rgpot.wrap=, and a library from another revision with the same C
+stamp would not be detected. A layout stamp exported from librgpot, built from
+=sizeof= and =offsetof= of those classes and compared with the same constants
+compiled into the header, would close that gap. A build of rgpot without the
+Rust core ships no =rgpot.h= and no stamp; the rgpot-core check is then absent.
+
+Every run records what was verified. =gprd= and =gprn= print one =[startup] abi= line
+per library at start, and =gprn --dump-cli-args= prints the same lines after the
+arguments: each line gives the stamp of the header, the stamp of the loaded
+library and =verified= or =UNVERIFIED=. A library that is not part of the build
+or that ships no stamp in the configuration (rgpot without the Rust core) is
+listed as =UNVERIFIED= with the reason, and configure prints a warning for it.
+
+** UMA engine library (run-time requirement)
+
+=gprn= and =gprd= reach UMA (=--potential uma|omol=) through the rgpot engine
+plugin =libuma_engine.so= by default, so the library is a run-time requirement
+for UMA. It is found without a flag in a packaged runtime (the install prefix's
+=lib= next to the executable, or the =subprojects/rgpot/CppCore/rgpot/UmaPot=
+directory below it) and in a development build tree; =--engine-dir=,
+=$RGPOT_ENGINE_PATH= and =--potential-library= override the search. When the
+library is not found, the run stops with an error that lists every place it
+looked; it does not fall back to the backend compiled into the binary.
+=--oracle-path direct= selects that backend explicitly for one more release.
+Potentials without a generic engine on the rgpot side (metatomic, xtb, lj,
+cuh2, mopac, nwchem, skala) keep the compiled-in backend, and the startup
+report says which path the run used.
 
 ** EESSI overlay build
 

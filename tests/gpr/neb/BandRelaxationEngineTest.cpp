@@ -6,7 +6,7 @@
 
 #include "../../../gpr/neb/GPNEB.h"
 #ifdef USE_RGMIN
-#include "../../../gpr/neb/DestLbfgsEngine.h"
+#include "../../../gpr/neb/RgLbfgsEngine.h"
 #endif
 
 TEST(BandRelaxationEngineTest, InternalLbfgsEngineStartsEmpty)
@@ -29,9 +29,9 @@ TEST(BandRelaxationEngineTest, InternalLbfgsEngineIsBandRelaxationEngine)
 }
 
 #ifdef USE_RGMIN
-TEST(BandRelaxationEngineTest, DestLbfgsEngineIsBandRelaxationEngine)
+TEST(BandRelaxationEngineTest, RgLbfgsEngineIsBandRelaxationEngine)
 {
-    gpr::neb::detail::DestLbfgsEngine engine(20);
+    gpr::neb::detail::RgLbfgsEngine engine(20);
     gpr::neb::detail::BandRelaxationEngine* base = &engine;
     EXPECT_EQ(base->iteration(), 0);
     base->reset();

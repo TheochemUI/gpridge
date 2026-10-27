@@ -1,6 +1,16 @@
 gbench_dep = dependency('benchmark', required: true)
 
 executable(
+    'bench_training_product',
+    'bench_training_product.cpp',
+    dependencies: [gpr_optim_deps, gpr_optim_dep],
+    cpp_args: gpr_optim_args,
+    link_args: ['-lquadmath'],
+    link_language: 'cpp',
+    install: false,
+)
+
+executable(
     'bench_distance',
     'bench_distance.cpp',
     dependencies: [gbench_dep, gpr_optim_deps, gpr_optim_dep],
@@ -80,3 +90,17 @@ executable(
     link_language: 'cpp',
     install: false,
 )
+
+# Strong- and weak-scaling benchmark of the distributed factorization, solves,
+# log-determinant and solve-based trace. Launched under mpiexec or srun by
+# hand; it is not a test.
+if linalg_backend in ['scalapack', 'slate']
+    executable(
+        'bench_distributed_gp',
+        'bench_distributed_gp.cpp',
+        dependencies: [gpr_optim_deps, gpr_optim_dep],
+        cpp_args: gpr_optim_args,
+        link_language: 'cpp',
+        install: false,
+    )
+endif

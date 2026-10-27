@@ -9,6 +9,7 @@
 
 #include "../auxiliary/MinImage.h"
 #include "../linalg/CompensatedSum.h"
+#include "../numerics/PortableMath.h"
 #include "KernelOperator.h"
 #include "SexpatCF.h"
 #include "gpr/linalg/MpiCollectives.h"
@@ -291,7 +292,7 @@ KernelOperator::MeanHessianPreparation Sexpat::prepareMeanHessian(
                     }
                 });
             const long double kernel =
-                primitive->magnSigma2 * std::exp(-distance);
+                primitive->magnSigma2 * numerics::exp(-distance);
             hessian->kernel(i) = kernel;
             hessian->weighted_scalar(i) = kernel * scalar;
             scalar_sum += kernel * scalar;
@@ -660,6 +661,7 @@ void Sexpat::predictMeanAlphaKPrepared(
         static_cast<Eigen::Index>(prepared.alpha_E.size()) < prepared.num_train)
         return;
 
+    const auto product_mode = linalg::productMode();
     if (!prepared.cutoff_rows.empty()) {
         if (mu_E_out.size() < x_test.rows() ||
             mu_G_out.rows() < x_test.rows() || mu_G_out.cols() < prepared.dof)
@@ -668,6 +670,11 @@ void Sexpat::predictMeanAlphaKPrepared(
         const auto query = cutoffPairFeatures(x_test, conf_info);
         const auto& lengths = primitive_->lengthScale;
         for (Eigen::Index m = 0; m < x_test.rows(); ++m) {
+            std::vector<double> kernel_terms;
+            std::vector<double> coefficient_terms;
+            std::vector<linalg::PredictProduct> gradient(
+                static_cast<size_t>(prepared.dof),
+                linalg::PredictProduct(product_mode));
             for (Eigen::Index i = 0; i < prepared.num_train; ++i) {
                 const auto& training = prepared.cutoff_rows[i];
                 const auto& weights = prepared.cutoff_gradient_weights[i];
@@ -692,9 +699,11 @@ void Sexpat::predictMeanAlphaKPrepared(
                         distance.addProduct(inverse * delta, delta);
                         linear.addProduct(2.0 * inverse * delta, weight);
                     });
-                const double kernel = magnSigma2 * std::exp(-distance.value());
+                const double kernel =
+                    magnSigma2 * numerics::exp(-distance.value());
                 const double coefficient = prepared.alpha_E[i] - linear.value();
-                mu_E_out(m) += kernel * coefficient;
+                kernel_terms.push_back(kernel);
+                coefficient_terms.push_back(coefficient);
                 forEachCutoffPair(
                     training, query[m],
                     [&](const CutoffPairFeature* a,
@@ -704,17 +713,25 @@ void Sexpat::predictMeanAlphaKPrepared(
                         const double delta = (a ? a->value : 0.0) - b->value;
                         const double weight =
                             a ? weights[a - training.data()] : 0.0;
-                        const Eigen::RowVector3d contribution =
-                            (2.0 * kernel * inverse *
-                             (delta * coefficient + weight)) *
-                            b->gradient.transpose();
-                        mu_G_out.template block<1, 3>(m, 3 * b->first) +=
-                            contribution;
-                        if (b->second < prepared.dof / 3)
-                            mu_G_out.template block<1, 3>(m, 3 * b->second) -=
-                                contribution;
+                        const double factor =
+                            2.0 * inverse * (delta * coefficient + weight);
+                        for (int xyz = 0; xyz < 3; ++xyz) {
+                            const double component = factor * b->gradient(xyz);
+                            gradient[3 * b->first + xyz].addProduct(kernel,
+                                                                    component);
+                            if (b->second < prepared.dof / 3)
+                                gradient[3 * b->second + xyz].addProduct(
+                                    kernel, -component);
+                        }
                     });
             }
+            if (!kernel_terms.empty()) {
+                mu_E_out(m) += linalg::evaluateStoredProduct(
+                    kernel_terms.data(), coefficient_terms.data(),
+                    static_cast<int>(kernel_terms.size()), product_mode);
+            }
+            for (Eigen::Index d = 0; d < prepared.dof; ++d)
+                mu_G_out(m, d) += gradient[d].value();
         }
         return;
     }
@@ -742,7 +759,15 @@ void Sexpat::predictMeanAlphaKPrepared(
     // k_i*scalar_i terms whose scalar_i carry max|alpha|~1e5 and cancel to an
     // O(1) result (~6 digits). Pure-double Neumaier summation keeps the
     // cancelled low-order bits deterministically.
-    std::vector<CompSum> A_p(static_cast<size_t>(n_pairs));
+    std::vector<linalg::PredictProduct> A_p(
+        static_cast<size_t>(n_pairs), linalg::PredictProduct(product_mode));
+    std::vector<const linalg::PredictProduct*> product_batch;
+    std::vector<double> batch_values;
+    if (product_mode == linalg::ProductMode::KernelFloat) {
+        product_batch.resize(A_p.size() + 1);
+        for (size_t p = 0; p < A_p.size(); ++p)
+            product_batch[p + 1] = &A_p[p];
+    }
     std::vector<double> dv_test(static_cast<size_t>(n_pairs) * 6);
 
     for (Eigen::Index m = 0; m < num_test; ++m) {
@@ -787,9 +812,10 @@ void Sexpat::predictMeanAlphaKPrepared(
         }
 
         // Reset A_p for this test point.
-        std::fill(A_p.begin(), A_p.end(), CompSum{});
+        for (auto& value: A_p)
+            value.clear();
 
-        CompSum mu_E_acc;
+        linalg::PredictProduct mu_E_acc(product_mode);
         // Sum over training points.
         for (Eigen::Index i = 0; i < num_train; ++i) {
             // Compute dist_sq_i_m = 2 * Sum_p inv_l2_p * (u_p_i - v_p_m)^2
@@ -818,17 +844,24 @@ void Sexpat::predictMeanAlphaKPrepared(
                                  cp_row[static_cast<size_t>(p)]));
             }
             const double scalar_i = scalar_acc.value();
-            const double k_i_m = magnSigma2 * std::exp(-0.5 * dist_sq);
-            mu_E_acc.add(k_i_m * scalar_i);
+            const double k_i_m = magnSigma2 * numerics::exp(-0.5 * dist_sq);
+            mu_E_acc.addProduct(k_i_m, scalar_i);
 
             // A_p[m] += k_i_m * [scalar_i * uv + c_p_train[i][p]]
             for (Eigen::Index p = 0; p < n_pairs; ++p) {
-                A_p[static_cast<size_t>(p)].add(
-                    k_i_m * (scalar_i * uv_scratch[static_cast<size_t>(p)] +
-                             cp_row[static_cast<size_t>(p)]));
+                A_p[static_cast<size_t>(p)].addProduct(
+                    k_i_m, scalar_i * uv_scratch[static_cast<size_t>(p)] +
+                               cp_row[static_cast<size_t>(p)]);
             }
         }
-        mu_E_out(m) += mu_E_acc.value();
+        if (product_mode == linalg::ProductMode::KernelFloat) {
+            product_batch[0] = &mu_E_acc;
+            linalg::PredictProduct::evaluateTogether(product_batch,
+                                                     batch_values);
+            mu_E_out(m) += batch_values[0];
+        } else {
+            mu_E_out(m) += mu_E_acc.value();
+        }
 
         // Reduce per pair into mu_G_out(m, d_global) for each of the 6
         // (or 3 for moving-frozen) atomic-coord slots.
@@ -844,7 +877,10 @@ void Sexpat::predictMeanAlphaKPrepared(
                 prepared.pairs[static_cast<size_t>(p)];
             const Eigen::Index row6 = p * 6;
             const double prefac =
-                2.0 * pinfo.inv_l2 * A_p[static_cast<size_t>(p)].value();
+                2.0 * pinfo.inv_l2 *
+                (product_mode == linalg::ProductMode::KernelFloat
+                     ? batch_values[static_cast<size_t>(p) + 1]
+                     : A_p[static_cast<size_t>(p)].value());
             // atom_a slots
             for (int xyz = 0; xyz < 3; ++xyz) {
                 const Eigen::Index d_global =
@@ -902,7 +938,7 @@ void Sexpat::trainingGradientAlphaK(
 #else
     (void)distributed;
 #endif
-    std::vector<Sum> quadratic(n_hp);
+    std::vector<linalg::ExactSum> quadratic(n_hp);
     std::vector<Sum> distance(n_hp - 1), left_linear(n_hp - 1),
         right_linear(n_hp - 1), mixed(n_hp - 1);
     std::size_t evaluated_pairs = 0;
@@ -986,7 +1022,7 @@ void Sexpat::trainingGradientAlphaK(
             // The two symmetric blocks share one contraction. The diagonal
             // contributes once and an off-diagonal block contributes twice.
             const double kernel = (i == j ? 1.0 : 2.0) * magnSigma2 *
-                                  std::exp(-0.5 * exponent.value());
+                                  numerics::exp(-0.5 * exponent.value());
             quadratic[0].addProduct(kernel, block.sum);
             quadratic[0].addProduct(kernel, block.corr);
             for (Eigen::Index h = 0; h < n_hp - 1; ++h) {
@@ -1003,18 +1039,15 @@ void Sexpat::trainingGradientAlphaK(
         }
     }
     if (local_pair_count != nullptr) *local_pair_count = evaluated_pairs;
-    std::vector<double> parts(2 * n_hp);
-    for (Eigen::Index h = 0; h < n_hp; ++h) {
-        parts[h] = quadratic[h].sum;
-        parts[n_hp + h] = quadratic[h].corr;
-    }
 #ifdef GPR_LINALG_SCALAPACK
+    // Exact accumulators: the reduced value is the correctly rounded exact
+    // sum, whatever the number of ranks that shared the pairs.
     if (ranks > 1)
-        linalg::ordered_sum_bcast(parts.data(), static_cast<int>(parts.size()),
-                                  selected);
+        linalg::exact_sum_bcast(quadratic.data(), static_cast<int>(n_hp),
+                                selected);
 #endif
     for (Eigen::Index h = 0; h < n_hp; ++h)
-        quad_out(h) += parts[h] + parts[n_hp + h];
+        quad_out(h) += quadratic[h].value();
 }
 
 }  // namespace gpr

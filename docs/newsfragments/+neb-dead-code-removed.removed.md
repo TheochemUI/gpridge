@@ -1,1 +1,0 @@
-Dead ends removed after an adversarial code audit: the unreachable NEB-side training prune, the constant-false best-path force-ratio gate and its unused tunable, the unreachable MmfInformationGate second-growth state, the discarded dimer Eq. 19 gradient estimate, and duplicate root-level ParameterDefaults sources.

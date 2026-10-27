@@ -14,6 +14,28 @@
  *
  * Fortran: all types are iso_c_binding compatible. See fortran/gpr_optim.f90
  * for an ergonomic module with derived types.
+ *
+ * The header is C99 and C++ compatible. Every entry point catches C++
+ * exceptions at the boundary: a failure returns a status code (or NULL for
+ * constructors) and leaves a message in gpr_last_error(); no call aborts
+ * the host process.
+ *
+ * Thread safety: a handle is used by one thread at a time; distinct handles
+ * may be used from different threads at once. gpr_last_error() is
+ * thread-local. The runtime configuration calls of Section 12 are
+ * process-wide and are made before a search starts, never while one runs.
+ *
+ * Callbacks report a failed evaluation by writing a non-finite energy (or
+ * any non-finite force or gradient component). The dimer and NEB searches
+ * treat such a call as a rejected trial and continue; a run of more than
+ * eight consecutive failures, or a failure the search cannot continue
+ * from, returns GPR_ERR_ORACLE. gpr_minimize stops at the first failure
+ * with GPR_ERR_ORACLE.
+ *
+ * ABI: GPR_C_ABI_MAJOR changes only when an existing declaration changes
+ * in a way that breaks a compiled caller (a struct layout, a signature, a
+ * removed symbol); GPR_C_ABI_MINOR counts additions. A caller built
+ * against this header checks the loaded library with GPR_ABI_CHECK().
  */
 
 #ifndef GPR_OPTIM_C_H
@@ -29,14 +51,39 @@ extern "C" {
  * Section 0: Version and Error Handling
  * ====================================================================== */
 
+/** ABI version of this header. See the ABI paragraph above. */
+#define GPR_C_ABI_MAJOR 1
+#define GPR_C_ABI_MINOR 1
+
 /** Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
 
 /** Version components. Any pointer may be NULL. */
 void gpr_version_components(int* major, int* minor, int* patch);
 
+/** ABI version of the loaded library. Any pointer may be NULL. */
+void gpr_abi_version(int* major, int* minor);
+
+/**
+ * GPR_SUCCESS when the loaded library implements the ABI a caller was
+ * compiled against (same major, library minor at least header_minor);
+ * GPR_ERR_ABI with both versions in gpr_last_error() otherwise.
+ */
+int gpr_abi_check(int header_major, int header_minor);
+
+/** Check the loaded library against the header in use; call once at start. */
+#define GPR_ABI_CHECK() gpr_abi_check(GPR_C_ABI_MAJOR, GPR_C_ABI_MINOR)
+
 /** Thread-local error message from last failing call. Never NULL. */
 const char* gpr_last_error(void);
+
+/**
+ * Copy the thread-local error message into buf (capacity bytes, always
+ * terminated when capacity > 0). Returns the message length without the
+ * terminator, so a return value >= capacity means the copy was truncated.
+ * buf may be NULL when capacity is 0.
+ */
+size_t gpr_last_error_copy(char* buf, size_t capacity);
 
 /** Error codes returned by all int-returning functions. */
 enum {
@@ -44,12 +91,29 @@ enum {
     GPR_ERR_NULL_HANDLE = -1,
     GPR_ERR_INVALID_ARG = -2,
     GPR_ERR_NOT_TRAINED = -3,
-    GPR_ERR_ALLOC = -4,
+    GPR_ERR_ALLOC = -4, /**< Memory allocation failed */
     GPR_ERR_CHOLESKY = -5,
     GPR_ERR_OPTIMIZER = -6,
     GPR_ERR_NOT_CONVERGED = -7,
+    GPR_ERR_SIZE_LIMIT = -8,   /**< ABI 1.1: problem exceeds an index limit
+                                    (LP64 ScaLAPACK, MKL) */
+    GPR_ERR_ORACLE = -9,       /**< ABI 1.1: the oracle failed past the bound
+                                    the search tolerates */
+    GPR_ERR_UNSUPPORTED = -10, /**< ABI 1.1: feature absent from this build,
+                                    or a library or host it needs is missing */
+    GPR_ERR_ABI = -11,         /**< ABI 1.1: header and library disagree */
     GPR_ERR_INTERNAL = -99
 };
+
+/** Short static name of a status code ("GPR_ERR_ORACLE"). Never NULL. */
+const char* gpr_status_name(int status);
+
+/**
+ * Status of the last call on this thread that failed (ABI 1.1), like
+ * errno: a constructor that returns NULL leaves its reason here. Calls
+ * that succeed reset it to GPR_SUCCESS.
+ */
+int gpr_last_status(void);
 
 /* ======================================================================
  * Section 1: Enumerations
@@ -240,10 +304,11 @@ typedef struct {
     gpr_conv_norm_t conv_norm; /**< Force norm type. Default: L2 */
 
     /* Rotation */
-    double
-        T_anglerot_init;  /**< Initial rotation angle threshold. Default: 5.0 */
-    int num_iter_initrot; /**< Max initial rotations (0=skip). Default: 0 */
-    double T_anglerot_gp; /**< GP rotation angle threshold. Default: 0.2 */
+    double T_anglerot_init; /**< Initial rotation angle threshold, radians in
+                                 (0, pi). Default: 0.0873 (5 degrees) */
+    int num_iter_initrot;   /**< Max initial rotations (0=skip). Default: 0 */
+    double T_anglerot_gp; /**< GP rotation angle threshold, radians in (0, pi).
+                               Default: 0.2 */
     int num_iter_rot_gp;  /**< Max rotations per translation. Default: 10 */
     int initrot_nogp;     /**< 1: initial rotations without GP. Default: 0 */
 
@@ -279,7 +344,8 @@ typedef struct {
     double prune_threshold; /**< Deprecated: accepted for file compat, ignored.
                                Default: 0.5 */
 
-    /* Cell (3x3 row-major, zeros for non-periodic) */
+    /* Cell (3x3 row-major). All zeros is non-periodic; a zero row is an
+     * open axis, so a slab periodic in x and y passes a zero third row. */
     double cell[9];
 
     /* GP model settings (if 0/default, uses library defaults) */
@@ -571,11 +637,12 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
 /**
  * Train the model on observations.
  *
+ * @param model    Initialized model handle
  * @param R       Positions, row-major (n_obs x n_coords)
  * @param E       Energies (n_obs)
  * @param G       Gradients, row-major (n_obs x n_coords)
  * @param n_obs   Number of observations
- * @param n_coords Coordinate dimension (3 * n_moving_atoms)
+ * @param n_coords Coordinate dimension (3 times the number of moving atoms)
  */
 int gpr_model_train(gpr_model_t model, const double* R, const double* E,
                     const double* G, int n_obs, int n_coords);
@@ -590,9 +657,11 @@ int gpr_model_update(gpr_model_t model, const double* R_new,
 /**
  * Predict energy and gradient at a query point.
  *
+ * @param model    Trained model handle
  * @param R_query  Positions (n_coords)
  * @param E_out    Predicted energy (scalar)
  * @param G_out    Predicted gradient (n_coords, caller-allocated)
+ * @param n_coords Coordinate dimension used for training
  */
 int gpr_model_predict(gpr_model_t model, const double* R_query, double* E_out,
                       double* G_out, int n_coords);
@@ -678,6 +747,13 @@ int gpr_model_tp_prefactor(gpr_model_t model, double* out);
 gpr_potential_t gpr_potential_from_force_with_uncertainty(
     gpr_force_with_uncertainty_fn fn, void* user_data);
 
+/**
+ * Wrap a plain force callback (the gpr_dimer_search signature) as a
+ * potential handle (ABI 1.1). variance receives the energy-noise channel
+ * and may be NULL. Returns NULL on failure.
+ */
+gpr_potential_t gpr_potential_from_force(gpr_force_fn fn, void* user_data);
+
 /** Destroy a potential handle. Safe to call with NULL. */
 void gpr_potential_destroy(gpr_potential_t pot);
 
@@ -720,7 +796,9 @@ int gpr_potential_force_with_uncertainty(gpr_potential_t pot, long n_atoms,
  * NULL to skip
  * @param n_init_obs   Number of initial observations (0 if none)
  * @param R_saddle     Output saddle point positions (3*n_atoms_total)
- * @param E_saddle     Output saddle point energy
+ * @param E_saddle     Output saddle point energy relative to the energy of
+ *                     the first measured point (the dimer's zero level;
+ *                     gpr_dimer_search_report returns that level)
  * @param orient_out   Output final orientation (3*n_atoms_total), may be NULL
  * @param curvature    Output final curvature, may be NULL
  * @param n_force_calls Output total true force evaluations, may be NULL
@@ -748,6 +826,54 @@ int gpr_dimer_search_potential(gpr_potential_t pot, gpr_atoms_t atoms,
                                double* R_saddle, double* E_saddle,
                                double* orient_out, double* curvature,
                                int* n_force_calls, int* n_gp_calls);
+
+/** Why a dimer search stopped (ABI 1.1). */
+typedef enum {
+    GPR_DIMER_STOP_UNSPECIFIED = 0,
+    GPR_DIMER_STOP_FORCE_CONVERGED = 1,
+    GPR_DIMER_STOP_MEASURED_NON_DESCENT = 2,
+    GPR_DIMER_STOP_DEGENERATE_PROBE = 3,
+    GPR_DIMER_STOP_UNINFORMATIVE_ROTATION = 4,
+    GPR_DIMER_STOP_ALIGNMENT_LOSS = 5,
+    GPR_DIMER_STOP_ITERATION_BUDGET = 6,
+    GPR_DIMER_STOP_INTERATOMIC_COLLAPSE = 7,
+    GPR_DIMER_STOP_INVALID_ATOMS = 8,
+    GPR_DIMER_STOP_ORACLE_BUDGET = 9,
+    GPR_DIMER_STOP_INVALID_PARAMETERS = 10
+} gpr_dimer_stop_t;
+
+/**
+ * Outcome of gpr_dimer_search_report (ABI 1.1). The caller sets
+ * struct_size = sizeof(gpr_dimer_report_t); the library fills only the
+ * fields that fit, so a struct extended at the end stays compatible.
+ */
+typedef struct {
+    size_t struct_size;
+    int converged;            /**< 1 when the force criterion is met */
+    gpr_dimer_stop_t stop;    /**< Why the search stopped */
+    double curvature;         /**< Curvature along the final orientation */
+    double final_force_norm;  /**< Force in the configured norm */
+    long n_force_calls;       /**< True oracle evaluations */
+    long n_gp_calls;          /**< GP surrogate evaluations */
+    long n_iterations;        /**< Outer relaxation phases */
+    int max_oracle_calls;     /**< Input: budget of oracle calls, 0 = none */
+    double energy_zero_level; /**< E_saddle + energy_zero_level is the
+                                   absolute saddle energy */
+} gpr_dimer_report_t;
+
+/**
+ * gpr_dimer_search_potential with a report (ABI 1.1). report must not be
+ * NULL and report->struct_size must be set. A search that stops without
+ * meeting the force criterion returns GPR_SUCCESS with converged = 0; the
+ * stop field says why. Errors return a status code as elsewhere.
+ */
+int gpr_dimer_search_report(gpr_potential_t pot, gpr_atoms_t atoms,
+                            const double* R_init, const double* orient_init,
+                            const gpr_dimer_config_t* config,
+                            const double* R_obs, const double* E_obs,
+                            const double* G_obs, int n_init_obs,
+                            double* R_saddle, double* E_saddle,
+                            double* orient_out, gpr_dimer_report_t* report);
 
 /* ======================================================================
  * Section 9: Tier 1 -- NEB Search
@@ -788,6 +914,16 @@ gpr_neb_t gpr_neb_search_potential(gpr_potential_t pot, const int* atomic_nrs,
 
 /** 1 if converged, 0 otherwise. */
 int gpr_neb_result_converged(gpr_neb_t result);
+
+/** How a NEB result converged (ABI 1.1). */
+typedef enum {
+    GPR_NEB_NOT_CONVERGED = 0,
+    GPR_NEB_FORCE_TOLERANCE = 1,  /**< Climbing-image force below conv_tol */
+    GPR_NEB_MODEL_NOISE_FLOOR = 2 /**< Force at the resolution of the model */
+} gpr_neb_status_t;
+
+/** gpr_neb_status_t of the result; GPR_NEB_NOT_CONVERGED for NULL. */
+int gpr_neb_result_convergence_status(gpr_neb_t result);
 
 /** Total oracle evaluations. */
 int gpr_neb_result_oracle_calls(gpr_neb_t result);
@@ -850,6 +986,10 @@ int gpr_minimize(gpr_oracle_fn oracle, void* user_data, const double* R_init,
  * Lennard-Jones energy and gradient.
  * @param x      Positions (3*n_atoms)
  * @param n_atoms Number of atoms
+ * @param epsilon LJ well depth
+ * @param sigma LJ zero-crossing distance
+ * @param E_out Output energy (scalar)
+ * @param G_out Output gradient (3*n_atoms, caller-allocated)
  */
 int gpr_potential_lj(const double* x, int n_atoms, double epsilon, double sigma,
                      double* E_out, double* G_out);
@@ -883,6 +1023,53 @@ void gpr_oracle_muller_brown(int n_coords, const double* positions,
 /** Oracle adapter for LEPS. user_data ignored (pass NULL). */
 void gpr_oracle_leps(int n_coords, const double* positions, double* energy,
                      double* gradient, void* user_data);
+
+/* ======================================================================
+ * Section 12: Runtime Configuration (ABI 1.1)
+ *
+ * Process-wide settings that gprd and gprn take as --linalg-mode,
+ * --linalg-threads and --training-product-library. Set them before a
+ * search starts and not while one runs.
+ * ====================================================================== */
+
+/**
+ * Select the distributed factorization: "reproducible" (tile-ordered
+ * kernels, the same bits at every rank and thread count; the default) or
+ * "library" (ScaLAPACK or SLATE routines with threaded BLAS). Single-process
+ * backends accept both and ignore the choice. GPR_ERR_INVALID_ARG for any
+ * other name.
+ */
+int gpr_set_linalg_mode(const char* mode);
+
+/** "reproducible" or "library". Never NULL. */
+const char* gpr_linalg_mode(void);
+
+/** Dense linear-algebra thread count (>= 1). */
+int gpr_set_linalg_threads(int threads);
+
+/**
+ * Select the product the training matrices use. NULL or "" selects the
+ * native backend; "scheme2:fp64[...]" or "scheme2:int8[...]" an in-process
+ * Scheme II engine (options :moduli=N :bits=B :provider=mkl|onednn|builtin
+ * :library=PATH, :provider=cuda for the device engine); any other string is
+ * the path of a library implementing gpr_training_product_*_v1.
+ * GPR_ERR_INVALID_ARG for a malformed specification, GPR_ERR_UNSUPPORTED
+ * when a library or provider cannot be loaded. On failure the previous
+ * selection stays.
+ */
+int gpr_set_training_product(const char* spec);
+
+/** 1 when a Scheme II engine or a product library is selected, else 0. */
+int gpr_training_product_configured(void);
+
+/**
+ * Check that the AOTInductor model package at path (a .pt2) runs on this
+ * host's CPU before anything loads it. GPR_SUCCESS when it does or when
+ * the file names no instruction set; GPR_ERR_UNSUPPORTED naming the
+ * missing extensions otherwise; GPR_ERR_INVALID_ARG when the file cannot
+ * be read.
+ */
+int gpr_check_model_package(const char* path);
 
 #ifdef __cplusplus
 }

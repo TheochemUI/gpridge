@@ -1,0 +1,61 @@
+#+TITLE: Bindings and external interfaces
+#+OPTIONS: toc:nil num:nil
+
+#+begin_export rst
+Bindings and external interfaces
+================================
+#+end_export
+
+gpridge is a C++ library. Other programs reach it through the interfaces
+below; each page starts with a tutorial that prints a result and ends with
+the reference.
+
+#+begin_export rst
+.. toctree::
+   :maxdepth: 1
+
+   c
+   fortran
+   python
+   capnp
+   abis
+#+end_export
+
+* What each interface reaches
+
+Every recent capability is either reachable from a binding or listed as
+driver-only with the reason.
+
+| Capability                         | C API                         | Fortran                    | Python                          | TOML / capnp                 |
+|------------------------------------+-------------------------------+----------------------------+---------------------------------+------------------------------|
+| =--linalg-mode=                    | =gpr_set_linalg_mode=         | =gpr_set_linalg_mode=      | =set_linalg_mode=, =GPNEBConfig.linalg_mode= | =[linalg] mode=   |
+| =--linalg-threads=                 | =gpr_set_linalg_threads=      | =gpr_set_linalg_threads=   | =set_linalg_threads=            | =[linalg] threads=           |
+| Scheme II (=scheme2:fp64/int8=, CUDA) | =gpr_set_training_product= | =gpr_set_training_product= | =set_training_product=          | =[linalg] training_product=  |
+| Oracle failure, rejected trials    | non-finite value, =GPR_ERR_ORACLE= | non-finite value, =stat= | exception or NaN, =RuntimeError= | not applicable              |
+| Dimer outcome and stop reason      | =gpr_dimer_search_report=     | =gpr_dimer_search=, =DimerReport= | =AtomicDimer.get_termination_reason= | not applicable        |
+| Weak second-mode continuation      | driver only (=gprd=)          | driver only (=gprd=)       | =AtomicDimer.restart_along_weak_mode= and two siblings | =gprd= flags  |
+| Memory and LP64 limits             | =GPR_ERR_ALLOC=, =GPR_ERR_SIZE_LIMIT= | same through =stat=  | =MemoryError=, =ValueError=     | not applicable               |
+| Model package ISA check            | =gpr_check_model_package=     | =gpr_check_model_package=  | =check_model_package=           | checked when the oracle loads |
+| ABI of linked native libraries     | =GPR_ABI_CHECK()=             | =gpr_check_abi=            | =abi_report=, =check_abi=       | =schemaVersion=              |
+
+The weak-mode continuation stays in =gprd= because it is a loop over a
+complete finite-difference stencil that the driver owns (=--weak-mode-continuations=);
+the library exposes the three steps that loop calls, and Python binds them.
+
+* Audit
+
+The table records the state of each interface before the binding audit
+and what changed. Public ABIs stay backward compatible: the C ABI moves
+from 1.0 to 1.1 by additions only, and the unified configuration schema
+from version 1 to 2 by new fields with defaults.
+
+| Interface | State before | Gaps | Change |
+|-----------+--------------+------+--------|
+| C API (=gpr/capi/gpr_optim_c.h=, =libgpr_optim=) | Opaque handles, caller-owned outputs, thread-local message, C++ exceptions caught | Every exception became =GPR_ERR_INTERNAL=; many failures left no message; no ABI version; dimer success said nothing about convergence; no runtime configuration; =gpr_minimize= trained on non-finite oracle output; a throwing NEB leaked its result; no pkg-config file, C-language test or symbol check; thread safety unstated | Exceptions classified (=ALLOC=, =SIZE_LIMIT=, =INVALID_ARG=, =ORACLE=); every failure has a message and =gpr_last_status()=; ABI 1.1 with =GPR_ABI_CHECK()=; =gpr_dimer_search_report=; Section 12 runtime calls; =gpr_optim.pc=; C99 =-Werror= test; recorded symbol list |
+| Fortran (=fortran/gpr_optim.f90=) | GP model, analytic potentials, NEB result type | NEB, dimer and minimizer bound only as private untyped interfaces; no =stat=/=errmsg=; no runtime configuration; the how-to called procedures that did not exist | Public =gpr_neb_search=, =gpr_dimer_search=, =gpr_minimize= with =bind(C)= callback interfaces, =DimerConfig= and =DimerReport=; =stat=/=errmsg= in the style of the intrinsic statements; runtime configuration |
+| Python (=gpr_optim._core=, nanobind, meson-python) | Typed hand-written stubs, GIL released around searches, NumPy through Eigen casters | No runtime configuration or ISA check; =GPNEBConfig= lacked =linalg_mode=; termination reason missed =invalid_atoms_configuration=; weak-mode steps unbound; no stub drift test | Runtime configuration and introspection functions, =LinalgMode=, NEB =convergence_status=, weak-mode methods; tests that every symbol has a stub and every stub a symbol |
+| Cap'n Proto (=schema/params.capnp=, =schema/gprd_params.capnp=) | Contiguous ordinals, TOML front end | No version field; no =[linalg]= options; nothing caught a renumbered field | =schemaVersion= and =currentSchemaVersion= (2); =LinearAlgebra.mode=, =threads=, =trainingProductLibrary=; ordinal records checked in the suite |
+| Native ABIs (rgmin, readcon-core, readcon-db, rgpot-core, rgsaddle 1.15) | Header and library stamps compared at startup on every rank; mismatch exits with both stamps | None found | Python =abi_report= and =check_abi= |
+| Engine ABI (=libgpr_engine=, =rgpot_engine_c_abi.h= v1), training-product ABI v1, stdpar environment ABI v1 | Versioned symbols, error buffers, three-valued status | None found | Documented on [[file:abis.org][the ABI page]] |
+| Data formats (=.con=, readcon-db archive, HDF5 band and trace files) | =.con= and archive round trips tested | No read-back test of the HDF5 writer | =test_h5_dump= reads every dataset back bit for bit |
+| CLI as API (=gprd=, =gprn=) | Reference pages generated from the option tables | Unified TOML lacked the =--linalg-*= and training-product options | =[linalg]= table |

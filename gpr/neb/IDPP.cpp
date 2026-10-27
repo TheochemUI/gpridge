@@ -8,10 +8,52 @@
 #include <cmath>
 #include <stdexcept>
 
+#include "gpr/auxiliary/MinImage.h"
+
 namespace gpr {
 namespace neb {
 
 namespace {
+
+struct OwnedPairBox {
+    gpr::geometry::PairBox box;
+    const gpr::geometry::PairBox* ptr = nullptr;
+
+    explicit OwnedPairBox(const std::array<double, 9>* cell)
+    {
+        if (cell != nullptr && gpr::geometry::cellIsMicLattice(cell->data())) {
+            box.reset(cell->data());
+            ptr = &box;
+        }
+    }
+};
+
+void pairOffset(const Eigen::VectorXd& x, int i, int j,
+                const gpr::geometry::PairBox* box, double& dx, double& dy,
+                double& dz)
+{
+    if (box == nullptr || !box->periodic()) {
+        dx = x(3 * j) - x(3 * i);
+        dy = x(3 * j + 1) - x(3 * i + 1);
+        dz = x(3 * j + 2) - x(3 * i + 2);
+        return;
+    }
+    const Eigen::Vector3d p = x.segment<3>(3 * i);
+    const Eigen::Vector3d q = x.segment<3>(3 * j);
+    const Eigen::Vector3d d = box->displacement(p, q);
+    dx = d(0);
+    dy = d(1);
+    dz = d(2);
+}
+
+Eigen::VectorXd chordBlend(const Eigen::VectorXd& left,
+                           const Eigen::VectorXd& right, double t,
+                           const gpr::geometry::PairBox* box)
+{
+    if (box == nullptr || !box->periodic()) return (1.0 - t) * left + t * right;
+    return left +
+           t * gpr::geometry::flatMinimumImageDisplacement(box, left, right);
+}
 
 void validateMovingAtoms(const int n_atoms,
                          const std::vector<char>& moving_atoms)
@@ -25,14 +67,26 @@ void validateMovingAtoms(const int n_atoms,
 void validateFixedEndpointCoordinates(const Eigen::VectorXd& initial,
                                       const Eigen::VectorXd& final_state,
                                       const int n_atoms,
-                                      const std::vector<char>& moving_atoms)
+                                      const std::vector<char>& moving_atoms,
+                                      const gpr::geometry::PairBox* box)
 {
     validateMovingAtoms(n_atoms, moving_atoms);
     if (moving_atoms.empty()) return;
     for (int atom = 0; atom < n_atoms; ++atom) {
         if (moving_atoms[static_cast<std::size_t>(atom)]) continue;
-        if ((initial.segment<3>(3 * atom) - final_state.segment<3>(3 * atom))
-                .squaredNorm() != 0.0) {
+        if (box == nullptr || !box->periodic()) {
+            if ((initial.segment<3>(3 * atom) -
+                 final_state.segment<3>(3 * atom))
+                    .squaredNorm() != 0.0) {
+                throw std::invalid_argument(
+                    "IDPP fixed atom has different endpoint coordinates");
+            }
+            continue;
+        }
+        const Eigen::Vector3d from = initial.segment<3>(3 * atom);
+        const Eigen::Vector3d to = final_state.segment<3>(3 * atom);
+        const double wrapped = box->displacement(from, to).squaredNorm();
+        if (wrapped > 1.0e-16) {
             throw std::invalid_argument(
                 "IDPP fixed atom has different endpoint coordinates");
         }
@@ -67,15 +121,16 @@ void restoreFixedAtomCoordinates(Eigen::VectorXd& x,
 
 }  // namespace
 
-Eigen::MatrixXd pairwiseDistances(const Eigen::VectorXd& x, int n_atoms)
+Eigen::MatrixXd pairwiseDistances(const Eigen::VectorXd& x, int n_atoms,
+                                  const std::array<double, 9>* cell)
 {
+    const OwnedPairBox owned(cell);
     Eigen::MatrixXd d(n_atoms, n_atoms);
     d.setZero();
     for (int i = 0; i < n_atoms; ++i) {
         for (int j = i + 1; j < n_atoms; ++j) {
-            double dx = x(3 * j) - x(3 * i);
-            double dy = x(3 * j + 1) - x(3 * i + 1);
-            double dz = x(3 * j + 2) - x(3 * i + 2);
+            double dx, dy, dz;
+            pairOffset(x, i, j, owned.ptr, dx, dy, dz);
             double r = std::sqrt(dx * dx + dy * dy + dz * dz);
             d(i, j) = r;
             d(j, i) = r;
@@ -85,14 +140,14 @@ Eigen::MatrixXd pairwiseDistances(const Eigen::VectorXd& x, int n_atoms)
 }
 
 double idppEnergy(const Eigen::VectorXd& x, const Eigen::MatrixXd& d_target,
-                  int n_atoms)
+                  int n_atoms, const std::array<double, 9>* cell)
 {
+    const OwnedPairBox owned(cell);
     double energy = 0.0;
     for (int i = 0; i < n_atoms; ++i) {
         for (int j = i + 1; j < n_atoms; ++j) {
-            double dx = x(3 * j) - x(3 * i);
-            double dy = x(3 * j + 1) - x(3 * i + 1);
-            double dz = x(3 * j + 2) - x(3 * i + 2);
+            double dx, dy, dz;
+            pairOffset(x, i, j, owned.ptr, dx, dy, dz);
             double r = std::sqrt(dx * dx + dy * dy + dz * dz);
             r = std::max(r, 1e-4);
 
@@ -106,15 +161,15 @@ double idppEnergy(const Eigen::VectorXd& x, const Eigen::MatrixXd& d_target,
 
 Eigen::VectorXd idppGradient(const Eigen::VectorXd& x,
                              const Eigen::MatrixXd& d_target, int n_atoms,
-                             bool weighted)
+                             bool weighted, const std::array<double, 9>* cell)
 {
+    const OwnedPairBox owned(cell);
     Eigen::VectorXd grad = Eigen::VectorXd::Zero(3 * n_atoms);
 
     for (int i = 0; i < n_atoms; ++i) {
         for (int j = i + 1; j < n_atoms; ++j) {
-            double dx = x(3 * j) - x(3 * i);
-            double dy = x(3 * j + 1) - x(3 * i + 1);
-            double dz = x(3 * j + 2) - x(3 * i + 2);
+            double dx, dy, dz;
+            pairOffset(x, i, j, owned.ptr, dx, dy, dz);
             double r = std::sqrt(dx * dx + dy * dy + dz * dz);
             r = std::max(r, 1e-4);
 
@@ -133,8 +188,11 @@ Eigen::VectorXd idppGradient(const Eigen::VectorXd& x,
 
             // Chain rule: dE/dx_i = dE/dr * d(r)/dx_i = dE/dr * (x_i - x_j)/r
             // Gradient (positive): atom i gets +dEdr*(x_i-x_j)/r
+            const double mic[3] = {dx, dy, dz};
             for (int d = 0; d < 3; ++d) {
-                double dr_d = x(3 * i + d) - x(3 * j + d);
+                const double dr_d = owned.ptr == nullptr
+                                        ? x(3 * i + d) - x(3 * j + d)
+                                        : -mic[d];
                 double g_contribution = dEdr * dr_d / r;
                 grad(3 * i + d) += g_contribution;
                 grad(3 * j + d) -= g_contribution;
@@ -156,13 +214,15 @@ std::vector<Eigen::VectorXd> idppInterpolation(
 std::vector<Eigen::VectorXd> idppInterpolation(
     const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
     int n_images, int n_atoms, const std::vector<char>& moving_atoms,
-    int max_iter, double force_tol, double step_size)
+    int max_iter, double force_tol, double step_size,
+    const std::array<double, 9>* cell)
 {
+    const OwnedPairBox owned(cell);
     // Compute endpoint distance matrices
     validateFixedEndpointCoordinates(initial, final_state, n_atoms,
-                                     moving_atoms);
-    Eigen::MatrixXd d_init = pairwiseDistances(initial, n_atoms);
-    Eigen::MatrixXd d_final = pairwiseDistances(final_state, n_atoms);
+                                     moving_atoms, owned.ptr);
+    Eigen::MatrixXd d_init = pairwiseDistances(initial, n_atoms, cell);
+    Eigen::MatrixXd d_final = pairwiseDistances(final_state, n_atoms, cell);
 
     std::vector<Eigen::VectorXd> images(n_images);
 
@@ -171,12 +231,12 @@ std::vector<Eigen::VectorXd> idppInterpolation(
         Eigen::MatrixXd d_target = (1.0 - t) * d_init + t * d_final;
 
         // Start from linear interpolation
-        Eigen::VectorXd x = (1.0 - t) * initial + t * final_state;
+        Eigen::VectorXd x = chordBlend(initial, final_state, t, owned.ptr);
         restoreFixedAtomCoordinates(x, initial, n_atoms, moving_atoms);
 
         // Steepest descent on IDPP energy
         for (int iter = 0; iter < max_iter; ++iter) {
-            Eigen::VectorXd g = idppGradient(x, d_target, n_atoms);
+            Eigen::VectorXd g = idppGradient(x, d_target, n_atoms, true, cell);
             zeroFixedAtomComponents(g, n_atoms, moving_atoms);
             double g_norm = g.norm();
             if (g_norm < force_tol) break;
@@ -206,12 +266,14 @@ std::vector<Eigen::VectorXd> collectiveIdppInterpolation(
 std::vector<Eigen::VectorXd> collectiveIdppInterpolation(
     const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
     int n_images, int n_atoms, const std::vector<char>& moving_atoms,
-    double spring_constant, int max_iter, double force_tol, double step_size)
+    double spring_constant, int max_iter, double force_tol, double step_size,
+    const std::array<double, 9>* cell)
 {
+    const OwnedPairBox owned(cell);
     validateFixedEndpointCoordinates(initial, final_state, n_atoms,
-                                     moving_atoms);
-    Eigen::MatrixXd d_init = pairwiseDistances(initial, n_atoms);
-    Eigen::MatrixXd d_final = pairwiseDistances(final_state, n_atoms);
+                                     moving_atoms, owned.ptr);
+    Eigen::MatrixXd d_init = pairwiseDistances(initial, n_atoms, cell);
+    Eigen::MatrixXd d_final = pairwiseDistances(final_state, n_atoms, cell);
 
     // Build full path: [initial, img_1, ..., img_n, final]
     std::vector<Eigen::VectorXd> path(n_images + 2);
@@ -220,7 +282,7 @@ std::vector<Eigen::VectorXd> collectiveIdppInterpolation(
 
     for (int img = 0; img < n_images; ++img) {
         double t = static_cast<double>(img + 1) / (n_images + 1);
-        path[img + 1] = (1.0 - t) * initial + t * final_state;
+        path[img + 1] = chordBlend(initial, final_state, t, owned.ptr);
         restoreFixedAtomCoordinates(path[img + 1], initial, n_atoms,
                                     moving_atoms);
     }
@@ -235,11 +297,15 @@ std::vector<Eigen::VectorXd> collectiveIdppInterpolation(
 
             // IDPP force (negative gradient)
             Eigen::VectorXd idpp_force =
-                -idppGradient(path[img], d_target, n_atoms);
+                -idppGradient(path[img], d_target, n_atoms, true, cell);
             zeroFixedAtomComponents(idpp_force, n_atoms, moving_atoms);
 
-            // Tangent (simple: next - prev, normalized)
-            Eigen::VectorXd tau = path[img + 1] - path[img - 1];
+            // Tangent (simple: next - prev, normalized). Each leg takes its
+            // own minimum image, which is next - prev when the cell is open.
+            Eigen::VectorXd tau = gpr::geometry::flatMinimumImageDisplacement(
+                                      owned.ptr, path[img], path[img + 1]) +
+                                  gpr::geometry::flatMinimumImageDisplacement(
+                                      owned.ptr, path[img - 1], path[img]);
             double tau_norm = tau.norm();
             if (tau_norm > 1e-10) tau /= tau_norm;
 
@@ -248,8 +314,12 @@ std::vector<Eigen::VectorXd> collectiveIdppInterpolation(
             Eigen::VectorXd f_perp = idpp_force - f_dot_tau * tau;
 
             // Spring force (parallel)
-            double d_next = (path[img + 1] - path[img]).norm();
-            double d_prev = (path[img] - path[img - 1]).norm();
+            double d_next = gpr::geometry::flatMinimumImageDisplacement(
+                                owned.ptr, path[img], path[img + 1])
+                                .norm();
+            double d_prev = gpr::geometry::flatMinimumImageDisplacement(
+                                owned.ptr, path[img - 1], path[img])
+                                .norm();
             Eigen::VectorXd f_spring =
                 spring_constant * (d_next - d_prev) * tau;
             zeroFixedAtomComponents(f_spring, n_atoms, moving_atoms);
@@ -312,17 +382,16 @@ Eigen::MatrixXd buildDTargetForFraction(const Eigen::MatrixXd& d_init,
 // against either linearly-interpolated or inverse-distance-interpolated
 // target distance matrices. The endpoints are FIXED and supply the
 // d_init / d_final distances. Returns the max NEB force encountered.
-double relaxCollectiveOnce(std::vector<Eigen::VectorXd>& path, int n_atoms,
-                           const Eigen::MatrixXd& d_init,
-                           const Eigen::MatrixXd& d_final,
-                           double spring_constant, int steps, double step_size,
-                           bool inverse_distance,
-                           const std::vector<char>& moving_atoms,
-                           bool full_target_match = false,
-                           double force_tol = 0.0)
+double relaxCollectiveOnce(
+    std::vector<Eigen::VectorXd>& path, int n_atoms,
+    const Eigen::MatrixXd& d_init, const Eigen::MatrixXd& d_final,
+    double spring_constant, int steps, double step_size, bool inverse_distance,
+    const std::vector<char>& moving_atoms, bool full_target_match = false,
+    double force_tol = 0.0, const std::array<double, 9>* cell = nullptr)
 {
     const int N = static_cast<int>(path.size());
     if (N < 3) return 0.0;
+    const OwnedPairBox owned(cell);
     validateMovingAtoms(n_atoms, moving_atoms);
     std::vector<Eigen::MatrixXd> d_targets(static_cast<std::size_t>(N));
     for (int img = 1; img < N - 1; ++img) {
@@ -336,19 +405,27 @@ double relaxCollectiveOnce(std::vector<Eigen::VectorXd>& path, int n_atoms,
         for (int img = 1; img < N - 1; ++img) {
             const Eigen::MatrixXd& d_target =
                 d_targets[static_cast<std::size_t>(img)];
-            Eigen::VectorXd idpp_force = -idppGradient(
-                path[img], d_target, n_atoms, /*weighted=*/!full_target_match);
+            Eigen::VectorXd idpp_force =
+                -idppGradient(path[img], d_target, n_atoms,
+                              /*weighted=*/!full_target_match, cell);
             zeroFixedAtomComponents(idpp_force, n_atoms, moving_atoms);
 
-            Eigen::VectorXd tau = path[img + 1] - path[img - 1];
+            Eigen::VectorXd tau = gpr::geometry::flatMinimumImageDisplacement(
+                                      owned.ptr, path[img], path[img + 1]) +
+                                  gpr::geometry::flatMinimumImageDisplacement(
+                                      owned.ptr, path[img - 1], path[img]);
             const double tau_norm = tau.norm();
             if (tau_norm > 1e-10) tau /= tau_norm;
 
             const double f_dot_tau = idpp_force.dot(tau);
             Eigen::VectorXd f_perp = idpp_force - f_dot_tau * tau;
 
-            const double d_next = (path[img + 1] - path[img]).norm();
-            const double d_prev = (path[img] - path[img - 1]).norm();
+            const double d_next = gpr::geometry::flatMinimumImageDisplacement(
+                                      owned.ptr, path[img], path[img + 1])
+                                      .norm();
+            const double d_prev = gpr::geometry::flatMinimumImageDisplacement(
+                                      owned.ptr, path[img - 1], path[img])
+                                      .norm();
             Eigen::VectorXd f_spring =
                 spring_constant * (d_next - d_prev) * tau;
             zeroFixedAtomComponents(f_spring, n_atoms, moving_atoms);
@@ -389,13 +466,16 @@ double relaxCollectiveOnce(std::vector<Eigen::VectorXd>& path, int n_atoms,
 // relax, and the next NEB relaxation will polish it).
 std::vector<Eigen::VectorXd> reparamArcLength(
     const std::vector<Eigen::VectorXd>& dense, int target_intermediate,
-    const std::vector<char>& moving_atoms)
+    const std::vector<char>& moving_atoms,
+    const gpr::geometry::PairBox* box = nullptr)
 {
     const int N = static_cast<int>(dense.size());
     if (N < 3 || target_intermediate < 1) return dense;
     std::vector<double> arc(N, 0.0);
     for (int i = 1; i < N; ++i) {
-        arc[i] = arc[i - 1] + (dense[i] - dense[i - 1]).norm();
+        arc[i] = arc[i - 1] + gpr::geometry::flatMinimumImageDisplacement(
+                                  box, dense[i - 1], dense[i])
+                                  .norm();
     }
     const double total = arc.back();
     if (!(total > 0.0)) return dense;
@@ -412,7 +492,7 @@ std::vector<Eigen::VectorXd> reparamArcLength(
             ++seg;
         const double seg_len = arc[seg + 1] - arc[seg];
         const double f = seg_len > 1e-12 ? (s - arc[seg]) / seg_len : 0.0;
-        out[k] = (1.0 - f) * dense[seg] + f * dense[seg + 1];
+        out[k] = chordBlend(dense[seg], dense[seg + 1], f, box);
         restoreFixedAtomCoordinates(out[k], dense.front(),
                                     static_cast<int>(dense.front().size() / 3),
                                     moving_atoms);
@@ -436,12 +516,14 @@ std::vector<Eigen::VectorXd> sidppInterpolation(
     const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
     int n_images, int n_atoms, const std::vector<char>& moving_atoms,
     double spring_constant, double alpha, int relax_steps, int max_iter,
-    double force_tol, double step_size)
+    double force_tol, double step_size, const std::array<double, 9>* cell)
 {
+    const OwnedPairBox owned(cell);
     validateFixedEndpointCoordinates(initial, final_state, n_atoms,
-                                     moving_atoms);
-    const Eigen::MatrixXd d_init = pairwiseDistances(initial, n_atoms);
-    const Eigen::MatrixXd d_final = pairwiseDistances(final_state, n_atoms);
+                                     moving_atoms, owned.ptr);
+    const Eigen::MatrixXd d_init = pairwiseDistances(initial, n_atoms, cell);
+    const Eigen::MatrixXd d_final =
+        pairwiseDistances(final_state, n_atoms, cell);
 
     std::vector<Eigen::VectorXd> path;
     path.reserve(n_images + 2);
@@ -459,7 +541,7 @@ std::vector<Eigen::VectorXd> sidppInterpolation(
             // and its right neighbour (path[nLeft + 1]).
             const Eigen::VectorXd& A = path[nLeft];
             const Eigen::VectorXd& B = path[nLeft + 1];
-            Eigen::VectorXd newImg = (1.0 - alpha) * A + alpha * B;
+            Eigen::VectorXd newImg = chordBlend(A, B, alpha, owned.ptr);
             restoreFixedAtomCoordinates(newImg, initial, n_atoms, moving_atoms);
             path.insert(path.begin() + nLeft + 1, newImg);
             ++nLeft;
@@ -467,7 +549,7 @@ std::vector<Eigen::VectorXd> sidppInterpolation(
             const int rightIdx = static_cast<int>(path.size()) - 1 - nRight;
             const Eigen::VectorXd& A = path[rightIdx];
             const Eigen::VectorXd& B = path[rightIdx - 1];
-            Eigen::VectorXd newImg = (1.0 - alpha) * A + alpha * B;
+            Eigen::VectorXd newImg = chordBlend(A, B, alpha, owned.ptr);
             restoreFixedAtomCoordinates(newImg, initial, n_atoms, moving_atoms);
             path.insert(path.begin() + rightIdx, newImg);
             ++nRight;
@@ -481,18 +563,21 @@ std::vector<Eigen::VectorXd> sidppInterpolation(
         // are linearly interpolated by current chain index.
         relaxCollectiveOnce(path, n_atoms, d_init, d_final, spring_constant,
                             relax_steps, step_size,
-                            /*inverse_distance=*/false, moving_atoms);
+                            /*inverse_distance=*/false, moving_atoms,
+                            /*full_target_match=*/false, /*force_tol=*/0.0,
+                            cell);
     }
 
     // Equal-arc-length reparameterization. The alternating growth
     // typically leaves the chain spaced unevenly (frontier images
     // cluster near endpoints); reparameterizing redistributes them.
-    path = reparamArcLength(path, n_images, moving_atoms);
+    path = reparamArcLength(path, n_images, moving_atoms, owned.ptr);
 
     // Final collective relax.
     relaxCollectiveOnce(path, n_atoms, d_init, d_final, spring_constant,
                         max_iter, step_size, /*inverse_distance=*/false,
-                        moving_atoms, /*full_target_match=*/false, force_tol);
+                        moving_atoms, /*full_target_match=*/false, force_tol,
+                        cell);
 
     std::vector<Eigen::VectorXd> result(n_images);
     for (int i = 0; i < n_images; ++i)
@@ -514,12 +599,14 @@ std::vector<Eigen::VectorXd> geodesicSidppInterpolation(
     const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
     int n_images, int n_atoms, const std::vector<char>& moving_atoms,
     double spring_constant, double alpha, int relax_steps, int max_iter,
-    double force_tol, double step_size)
+    double force_tol, double step_size, const std::array<double, 9>* cell)
 {
+    const OwnedPairBox owned(cell);
     validateFixedEndpointCoordinates(initial, final_state, n_atoms,
-                                     moving_atoms);
-    const Eigen::MatrixXd d_init = pairwiseDistances(initial, n_atoms);
-    const Eigen::MatrixXd d_final = pairwiseDistances(final_state, n_atoms);
+                                     moving_atoms, owned.ptr);
+    const Eigen::MatrixXd d_init = pairwiseDistances(initial, n_atoms, cell);
+    const Eigen::MatrixXd d_final =
+        pairwiseDistances(final_state, n_atoms, cell);
 
     std::vector<Eigen::VectorXd> path;
     path.reserve(n_images + 2);
@@ -535,7 +622,7 @@ std::vector<Eigen::VectorXd> geodesicSidppInterpolation(
         if (addToLeft) {
             const Eigen::VectorXd& A = path[nLeft];
             const Eigen::VectorXd& B = path[nLeft + 1];
-            Eigen::VectorXd newImg = (1.0 - alpha) * A + alpha * B;
+            Eigen::VectorXd newImg = chordBlend(A, B, alpha, owned.ptr);
             restoreFixedAtomCoordinates(newImg, initial, n_atoms, moving_atoms);
             path.insert(path.begin() + nLeft + 1, newImg);
             ++nLeft;
@@ -543,7 +630,7 @@ std::vector<Eigen::VectorXd> geodesicSidppInterpolation(
             const int rightIdx = static_cast<int>(path.size()) - 1 - nRight;
             const Eigen::VectorXd& A = path[rightIdx];
             const Eigen::VectorXd& B = path[rightIdx - 1];
-            Eigen::VectorXd newImg = (1.0 - alpha) * A + alpha * B;
+            Eigen::VectorXd newImg = chordBlend(A, B, alpha, owned.ptr);
             restoreFixedAtomCoordinates(newImg, initial, n_atoms, moving_atoms);
             path.insert(path.begin() + rightIdx, newImg);
             ++nRight;
@@ -553,14 +640,16 @@ std::vector<Eigen::VectorXd> geodesicSidppInterpolation(
 
         relaxCollectiveOnce(path, n_atoms, d_init, d_final, spring_constant,
                             relax_steps, step_size, /*inverse_distance=*/true,
-                            moving_atoms);
+                            moving_atoms, /*full_target_match=*/false,
+                            /*force_tol=*/0.0, cell);
     }
 
-    path = reparamArcLength(path, n_images, moving_atoms);
+    path = reparamArcLength(path, n_images, moving_atoms, owned.ptr);
 
     relaxCollectiveOnce(path, n_atoms, d_init, d_final, spring_constant,
                         max_iter, step_size, /*inverse_distance=*/true,
-                        moving_atoms, /*full_target_match=*/false, force_tol);
+                        moving_atoms, /*full_target_match=*/false, force_tol,
+                        cell);
     // Final pass: pull each image onto its own inverse-distance target with the
     // full force so concerted bond rearrangements (forming bond closes as the
     // breaking bond opens) are realized rather than projected out. This is what
@@ -568,7 +657,8 @@ std::vector<Eigen::VectorXd> geodesicSidppInterpolation(
     // apart into a stepwise break-then-form path.
     relaxCollectiveOnce(path, n_atoms, d_init, d_final, spring_constant,
                         max_iter, step_size, /*inverse_distance=*/true,
-                        moving_atoms, /*full_target_match=*/true, force_tol);
+                        moving_atoms, /*full_target_match=*/true, force_tol,
+                        cell);
 
     std::vector<Eigen::VectorXd> result(n_images);
     for (int i = 0; i < n_images; ++i)

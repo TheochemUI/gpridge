@@ -38,6 +38,7 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     std::vector<double> wbuf(static_cast<std::size_t>(w.size()));
     Eigen::Map<Eigen::VectorXd>(wbuf.data(), w.size()) = w;
+    ::gpr::rgmin_abi::requireCompatibleLibrary();
     const RgminTensorHandle xt(
         rgmin_tensor_borrow_cpu_f64(wbuf.data(), wbuf.size()));
     if (!xt) {
@@ -52,7 +53,8 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     ctrl.gtol = 0.0;
     ctrl.istep = 1.0;
     ctrl.memory = 0;
-    ctrl.maxmove = 0.0;
+    // Hyperparameters, not atoms: no step cap of any kind.
+    ctrl.maxmove = -1.0;
 
     rgmin_scg_params_t params{};
     params.sigma0 = 1e-4;
@@ -68,11 +70,10 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                                  : RGMIN_SCG_ABSOLUTE_INFINITY;
 
     rgmin_report_t report{};
-    const rgmin_status_t st =
-        rgmin_minimize_scg_with_options(
-            &rgminEval<Ctx>, &rgminGrad<Ctx>,
-            ctx.exact_curvature ? &rgminCurv<Ctx> : nullptr, &ctx, xt.get(),
-            &ctrl, &params, &options, &report);
+    const rgmin_status_t st = rgmin_minimize_scg_with_options(
+        &rgminEval<Ctx>, &rgminGrad<Ctx>,
+        ctx.exact_curvature ? &rgminCurv<Ctx> : nullptr, &ctx, xt.get(), &ctrl,
+        &params, &options, &report);
     if (ctx.failure.failed()) {
         if (settings.common.report_level >= 1) ctx.failure.report();
         failedOptim = true;

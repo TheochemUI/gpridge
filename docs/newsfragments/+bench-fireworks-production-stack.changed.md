@@ -1,1 +1,0 @@
-The FireWorks Baker campaign defaults to the production stack (gprd_zbl profile, switched ZBL residual mean, max-variance acquisition, no MMF handoff) with all four selections recorded as spec parameters.

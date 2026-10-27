@@ -1,1 +1,0 @@
-The scalar Gaussian process takes the kernel as an argument. A stationary kernel is a radial function of a squared distance, so the distance and the shape along it are chosen separately. The parameter search still builds a scaled Euclidean distance and a squared exponential when the caller does not pass a kernel.

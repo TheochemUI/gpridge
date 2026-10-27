@@ -16,6 +16,8 @@
 #include <slate/slate.hh>
 
 #include "DistributedState.h"
+#include "LinalgThreads.h"
+#include "LocalExecutor.h"
 
 namespace gpr {
 namespace linalg {
@@ -96,17 +98,32 @@ const DistributedState& defaultDistributedState()
     return DistributedState::instance();
 }
 
-void configure_nested_blas_threading()
+int task_thread_budget(const DistributedState& st)
+{
+    // Kernel-block workers are idle during the distributed solve and can run
+    // these tasks. The team is capped at this rank's share of the CPUs: the
+    // task workers of every rank wait on broadcasts by spinning, and ranks
+    // whose teams together exceed the CPUs they share make progress only
+    // when the scheduler happens to run the worker that holds a tile.
+    const int requested =
+        std::max(configuredLinalgThreads(), LocalExecutor().concurrency());
+    const int share = st.cpu_share();
+    const int cpus = share > 0 ? share : affinityCpuCount();
+    return cpus > 0 ? std::min(requested, cpus) : requested;
+}
+
+void configure_nested_blas_threading(const DistributedState& st)
 {
     // Thread controls are mutable process state. Each kernel establishes its
-    // nesting budget even when a preceding dense operation changes BLAS.
+    // task budget while each task uses one BLAS worker.
+    const int task_threads = task_thread_budget(st);
     omp_set_dynamic(0);
-    omp_set_num_threads(nested_blas_thread_team_size);
 
     using SetThreads = void (*)(int);
     static const auto set_threads = reinterpret_cast<SetThreads>(
         dlsym(RTLD_DEFAULT, "openblas_set_num_threads"));
     if (set_threads != nullptr) set_threads(nested_blas_thread_team_size);
+    omp_set_num_threads(task_threads);
 }
 
 bool potrf_lower(double* local_a, const int* desc, int n,
@@ -115,7 +132,7 @@ bool potrf_lower(double* local_a, const int* desc, int n,
     if (!collective_success(desc != nullptr && n > 0, st)) return false;
     bool success = false;
     try {
-        configure_nested_blas_threading();
+        configure_nested_blas_threading(st);
         const DescriptorGrid grid = descriptor_grid(desc, st);
         auto A = slate::HermitianMatrix<double>::fromScaLAPACK(
             slate::Uplo::Lower, n, local_a, descriptor_leading_dim(desc, n, st),
@@ -137,13 +154,18 @@ bool potri_lower(double* local_a, const int* desc, int n,
     if (!collective_success(desc != nullptr && n > 0, st)) return false;
     bool success = false;
     try {
-        configure_nested_blas_threading();
+        configure_nested_blas_threading(st);
         const DescriptorGrid grid = descriptor_grid(desc, st);
         auto A = slate::HermitianMatrix<double>::fromScaLAPACK(
             slate::Uplo::Lower, n, local_a, descriptor_leading_dim(desc, n, st),
             descriptor_row_block_size(desc, st), slate::GridOrder::Row,
             grid.nprow, grid.npcol, st.world_comm());
-        slate::potri(A, host_task_options());
+        // Inverse panels communicate in dependency order. Concurrent
+        // lookahead broadcasts can occupy every worker while waiting for
+        // a broadcast task queued on another rank.
+        auto options = host_task_options();
+        options[slate::Option::Lookahead] = int64_t(0);
+        slate::potri(A, options);
         success = true;
     } catch (const std::exception& e) {
         if (st.is_root()) {
@@ -162,7 +184,7 @@ bool trsm_left_lower(const double* local_l, const int* desc_l, int n,
         return false;
     bool success = false;
     try {
-        configure_nested_blas_threading();
+        configure_nested_blas_threading(st);
         const DescriptorGrid l_grid = descriptor_grid(desc_l, st);
         const DescriptorGrid b_grid = descriptor_grid(desc_b, st);
         auto L = slate::TriangularMatrix<double>::fromScaLAPACK(
@@ -202,7 +224,7 @@ bool heev_lower(double* local_a, const int* desc_a, int n, double* local_z,
     }
     bool success = false;
     try {
-        configure_nested_blas_threading();
+        configure_nested_blas_threading(st);
         const DescriptorGrid a_grid = descriptor_grid(desc_a, st);
         const DescriptorGrid z_grid = descriptor_grid(desc_z, st);
         auto A = slate::HermitianMatrix<double>::fromScaLAPACK(
@@ -238,7 +260,7 @@ bool gram_lower(double* local_b, const int* desc_b, int rows, int columns,
         return false;
     bool success = false;
     try {
-        configure_nested_blas_threading();
+        configure_nested_blas_threading(st);
         const DescriptorGrid b_grid = descriptor_grid(desc_b, st);
         const DescriptorGrid product_grid = descriptor_grid(desc_product, st);
         auto B = slate::Matrix<double>::fromScaLAPACK(
@@ -271,7 +293,7 @@ bool rank_block_cholesky_append_lower(double* local_a, const int* desc, int n,
     }
     bool success = false;
     try {
-        configure_nested_blas_threading();
+        configure_nested_blas_threading(st);
         const DescriptorGrid grid = descriptor_grid(desc, st);
         const int64_t lda = descriptor_leading_dim(desc, n, st);
         const int64_t row_nb = descriptor_row_block_size(desc, st);

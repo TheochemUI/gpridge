@@ -12,7 +12,7 @@ that keeps the historical ``GPNEB(...).run()`` API.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import List, Sequence
+from typing import Any, List, Sequence
 
 import numpy as np
 
@@ -23,6 +23,12 @@ class GPNEB:
     Prefer :class:`~gpr_optim.session.GPNEBSession` when composing steps
     (interpolate / prepare / compute / apply) or overlaying pyeonclient
     Matter endpoints via ``GPNEBSession.from_matters``.
+
+    ``model_profile`` is forwarded to the session and then onto
+    ``GPNEBConfig``. The default ``None`` leaves the library profile.
+    Pass ``gprd_zbl`` for the Baker production board. Acquisition
+    stays the historical ``ucb`` default; the recorded board still passes
+    :func:`gpr_optim.baker_board.production_baker_high_level_kwargs`.
     """
 
     def __init__(
@@ -37,11 +43,12 @@ class GPNEB:
         use_idpp: bool = True,
         verbose: bool = True,
         acquisition: str = "ucb",
+        model_profile: Any = None,
         geometric_spring: bool = False,
         use_sidpp: bool = False,
         sidpp_alpha: float = 0.33,
         use_mmf: bool = False,
-        dest_minmode_dimer: bool = False,
+        rg_minmode_dimer: bool = False,
         rgsaddle_library: str = "",
         dimer_max_rot_iter: int = 0,
         dimer_eval_image1: bool = True,
@@ -63,11 +70,12 @@ class GPNEB:
             use_idpp=use_idpp,
             verbose=verbose,
             acquisition=acquisition,
+            model_profile=model_profile,
             geometric_spring=geometric_spring,
             use_sidpp=use_sidpp,
             sidpp_alpha=sidpp_alpha,
             use_mmf=use_mmf,
-            dest_minmode_dimer=dest_minmode_dimer,
+            rg_minmode_dimer=rg_minmode_dimer,
             rgsaddle_library=rgsaddle_library,
             dimer_max_rot_iter=dimer_max_rot_iter,
             dimer_eval_image1=dimer_eval_image1,
@@ -87,11 +95,12 @@ class GPNEB:
         self.use_idpp = self._session.use_idpp
         self.verbose = self._session.verbose
         self.acquisition = self._session.acquisition
+        self.model_profile = self._session.model_profile
         self.geometric_spring = self._session.geometric_spring
         self.use_sidpp = self._session.use_sidpp
         self.sidpp_alpha = self._session.sidpp_alpha
         self.use_mmf = self._session.use_mmf
-        self.dest_minmode_dimer = self._session.dest_minmode_dimer
+        self.rg_minmode_dimer = self._session.rg_minmode_dimer
         self.rgsaddle_library = self._session.rgsaddle_library
         self.dimer_max_rot_iter = self._session.dimer_max_rot_iter
         self.dimer_eval_image1 = self._session.dimer_eval_image1
@@ -132,11 +141,12 @@ class GPNEB:
             use_idpp=sess.use_idpp,
             verbose=sess.verbose,
             acquisition=sess.acquisition,
+            model_profile=sess.model_profile,
             geometric_spring=sess.geometric_spring,
             use_sidpp=sess.use_sidpp,
             sidpp_alpha=sess.sidpp_alpha,
             use_mmf=sess.use_mmf,
-            dest_minmode_dimer=sess.dest_minmode_dimer,
+            rg_minmode_dimer=sess.rg_minmode_dimer,
             rgsaddle_library=sess.rgsaddle_library,
             dimer_max_rot_iter=sess.dimer_max_rot_iter,
             dimer_eval_image1=sess.dimer_eval_image1,
@@ -163,11 +173,12 @@ class GPNEB:
             use_idpp=sess.use_idpp,
             verbose=sess.verbose,
             acquisition=sess.acquisition,
+            model_profile=sess.model_profile,
             geometric_spring=sess.geometric_spring,
             use_sidpp=sess.use_sidpp,
             sidpp_alpha=sess.sidpp_alpha,
             use_mmf=sess.use_mmf,
-            dest_minmode_dimer=sess.dest_minmode_dimer,
+            rg_minmode_dimer=sess.rg_minmode_dimer,
             rgsaddle_library=sess.rgsaddle_library,
             dimer_max_rot_iter=sess.dimer_max_rot_iter,
             dimer_eval_image1=sess.dimer_eval_image1,
@@ -346,7 +357,7 @@ class GPNEB:
         self.images = self._session.images
 
     def write_con(self, path) -> None:
-        """Write the relaxed chain as multi-frame readcon-spec-v2 .con."""
+        """Write the relaxed chain as CON frames without evaluating a calculator."""
         try:
             import readcon
         except ImportError as exc:
@@ -359,38 +370,17 @@ class GPNEB:
             raise RuntimeError("call .run() / .compute() before write_con()")
 
         chain_label = self.gp.chain.label
-        cell0 = self.images[0].cell.lengths()
-        angles0 = self.images[0].cell.angles()
-
         frames = []
         for i, atoms in enumerate(self.images):
-            rc_atoms = []
-            for j, ase_atom in enumerate(atoms):
-                rc_atoms.append(
-                    readcon.Atom(
-                        symbol=str(ase_atom.symbol),
-                        x=float(ase_atom.position[0]),
-                        y=float(ase_atom.position[1]),
-                        z=float(ase_atom.position[2]),
-                        fixed=[False, False, False],
-                        atom_id=int(j),
-                        mass=float(ase_atom.mass),
-                    )
-                )
-            frame = readcon.ConFrame(
-                cell=[float(c) for c in cell0],
-                angles=[float(a) for a in angles0],
-                atoms=rc_atoms,
-                prebox_header=[
-                    "Generated by gpr_optim.neb.GPNEB",
-                    f"chain={chain_label}",
-                ],
-            )
+            # ASE copies retain identities and constraints without a calculator.
+            # The CON adapter must not buy a force evaluation during export.
+            frame = readcon.ConFrame.from_ase(atoms.copy())
+            frame.metadata["pbc"] = atoms.pbc.tolist()
+            frame.metadata["lattice_vectors"] = atoms.cell.tolist()
             frame.set_energy(float(atoms.info.get("energy", float("nan"))))
             frame.set_neb_bead(i)
             frame.set_neb_band(0)
             frame.set_string_metadata("generator", f"gpneb:{chain_label}")
-            frame.set_string_metadata("potential_type", "metatomic")
             if i == self.max_energy_image:
                 frame.set_string_metadata("role", "saddle")
             elif i == 0:

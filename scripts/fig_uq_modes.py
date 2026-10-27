@@ -34,6 +34,7 @@ import numpy as np
 matplotlib.use("Agg")
 plt.rcParams.update({"pdf.fonttype": 42, "ps.fonttype": 42})
 
+# project palette
 COLOR = {
     "map": "#004D40",  # teal (reference)
     "laplace-slice": "#7E57C2",  # purple

@@ -1,1 +1,0 @@
-Dimer translation now applies the Sella MaxInternalStep trust and the Gauss-Newton internal-coordinate retraction before a true-PES evaluation, so a GP trial cannot hand a collapsed geometry to the oracle.

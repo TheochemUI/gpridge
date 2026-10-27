@@ -1,0 +1,14 @@
+LJ saddle, free Ne at the barrier between two frozen neighbours
+pair_style lj/cut 10.0, epsilon 0.2 eV, sigma 2.5 A
+20.000000   20.000000   20.000000
+90.000000   90.000000   90.000000
+header3
+header4
+1
+3
+20.180
+Ne
+Coordinates of Component 1
+4.0000000 10.0000000 10.0000000 1 0
+8.0000000 10.0000000 10.0000000 0 1
+12.0000000 10.0000000 10.0000000 1 2

@@ -91,8 +91,7 @@ bool GaussianProcessRegression::ensureLaplacePosterior()
     if (report_level >= 1) {
         log_man << "[laplace-factors] points="
                 << local_laplace.gridPoints().size()
-                << " rows=" << signature.y_train.size()
-                << " seconds="
+                << " rows=" << signature.y_train.size() << " seconds="
                 << std::chrono::duration<double>(
                        std::chrono::steady_clock::now() - factor_start)
                        .count()
@@ -177,8 +176,7 @@ bool GaussianProcessRegression::buildRankOwnedPosteriorFactor(
     if (!std::isfinite(factor.phi) || !std::isfinite(factor.y_dot_alpha)) {
         return false;
     }
-    if (statistical_factor.size() > 0)
-        factor.L = std::move(statistical_factor);
+    if (statistical_factor.size() > 0) factor.L = std::move(statistical_factor);
     factor.valid = true;
     return true;
 }
@@ -512,7 +510,8 @@ bool GaussianProcessRegression::buildUniformParticlePosteriorState(
     std::vector<int> valid_buf(K, 0);
     for (int k = signature.mpi_rank; k < K; k += signature.mpi_size) {
         auto& factor = state.factors[static_cast<std::size_t>(k)];
-        if (!buildRankOwnedPosteriorFactor(signature, factor, geometry)) continue;
+        if (!buildRankOwnedPosteriorFactor(signature, factor, geometry))
+            continue;
         valid_buf[static_cast<std::size_t>(k)] = 1;
     }
 
@@ -1048,8 +1047,8 @@ bool GaussianProcessRegression::calculateLaplaceObservationCovariance(
     layout.assembleMatrixOfRepetitiveCoordinates(positions, query_rows,
                                                  query_indices);
     layout.assembleVectorFromEnergyAndGradient(mean, mean_vector);
-    if (weights && (weights->size() != query_rows.rows() ||
-                     !weights->allFinite()))
+    if (weights &&
+        (weights->size() != query_rows.rows() || !weights->allFinite()))
         return false;
     const Eigen::Index order = weights ? 1 : query_rows.rows();
     if (order > 0 && order > std::numeric_limits<int>::max() / order)
@@ -1068,7 +1067,8 @@ bool GaussianProcessRegression::calculateLaplaceObservationCovariance(
         guard.applyTheta(factor.theta);
         EigenMatrix prior, cross;
         evaluateCovarianceMatrix(query_rows, query_rows, query_indices,
-                                 query_indices, prior, /*serial_per_rank=*/true);
+                                 query_indices, prior,
+                                 /*serial_per_rank=*/true);
         evaluateCovarianceMatrix(R_matrix, query_rows, R_indices, query_indices,
                                  cross, /*serial_per_rank=*/true);
         const double prefactor = localVariancePrefactorFromQuadratic(
@@ -1086,13 +1086,13 @@ bool GaussianProcessRegression::calculateLaplaceObservationCovariance(
             const double conditional =
                 weights->dot(prior * *weights) - projected.squaredNorm();
             const double mean_shift = weights->dot(delta);
-            covariance(0, 0) += factor.weight *
-                                (prefactor * conditional +
-                                 mean_shift * mean_shift);
+            covariance(0, 0) += factor.weight * (prefactor * conditional +
+                                                 mean_shift * mean_shift);
         } else {
             const EigenMatrix projected =
                 factor.L.triangularView<Eigen::Lower>().solve(cross);
-            covariance.noalias() += factor.weight *
+            covariance.noalias() +=
+                factor.weight *
                 (prefactor * (prior - projected.transpose() * projected) +
                  delta * delta.transpose());
         }

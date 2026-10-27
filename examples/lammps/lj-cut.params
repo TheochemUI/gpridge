@@ -1,0 +1,13 @@
+# LAMMPS parameters for gprd and gprn --potential lammps.
+# One directive per line. pair_coeff, type and mass may repeat.
+# type N is LAMMPS type (in order) mapped to atomic number N.
+# pair_style and pair_coeff values are the arguments those LAMMPS
+# calls take, without the command name.
+units metal
+atom_style atomic
+pair_style lj/cut 10.0
+pair_coeff 1 1 0.2 2.5
+type 10
+mass 20.180
+boundary f f f
+newton_pair on

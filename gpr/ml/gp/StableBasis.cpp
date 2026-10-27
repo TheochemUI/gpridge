@@ -24,6 +24,7 @@
 
 #include "../../linalg/BackendContext.h"
 #include "../../linalg/CusolverEigh.h"
+#include "../../linalg/TrainingProduct.h"
 #include "../PhaseTimers.h"
 
 #ifdef GPR_LINALG_SCALAPACK
@@ -885,10 +886,22 @@ void StableBasisND::recordDroppedSpectrum(const Eigen::VectorXd& S)
     // the lower end, which never overshoots the explicit posterior and is
     // exact to dropped_s2_max_/sigma2 relative (eps s2_max/sigma2 for the
     // resolution cutoff).
+    //
+    // A dropped eigenvalue below the eigensolver's backward error n eps s2_max
+    // is rounding, not spectrum: its size and sign change with the solver,
+    // and a weight 1/(s2 + sigma2) built on it moves every posterior
+    // quantity by s2/sigma2 relative from one evaluation to the next. Such a
+    // direction is null, and its weight is 1/sigma2.
     dropped_s2_max_ = 0.0;
     if (rank_ >= 0 && rank_ < S.size()) {
         const double s = S(rank_);
-        dropped_s2_max_ = std::isfinite(s) ? s * s : 0.0;
+        const double s2 = std::isfinite(s) ? s * s : 0.0;
+        const double s2_max =
+            S.size() > 0 && std::isfinite(S(0)) ? S(0) * S(0) : 0.0;
+        const double resolution =
+            static_cast<double>(std::max<Eigen::Index>(1, S.size())) *
+            std::numeric_limits<double>::epsilon() * s2_max;
+        dropped_s2_max_ = s2 > resolution ? s2 : 0.0;
     }
 }
 
@@ -1414,7 +1427,11 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
     const Eigen::MatrixXd C = cross_old_new;
     const Eigen::MatrixXd D = 0.5 * (new_kernel + new_kernel.transpose());
 
-    const Eigen::MatrixXd UtC = U.transpose() * C;
+    Eigen::MatrixXd UtC;
+    if (linalg::trainingProductConfigured())
+        UtC = linalg::trainingProduct(U, C, true);
+    else
+        UtC.noalias() = U.transpose() * C;
     const Eigen::MatrixXd residual = C - U * UtC;
 
     Eigen::MatrixXd Q(n_old, 0);
@@ -1448,7 +1465,11 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
     projected.block(0, r_old + q, r_old, n_new) = UtC;
     projected.block(r_old + q, 0, n_new, r_old) = UtC.transpose();
     if (q > 0) {
-        const Eigen::MatrixXd QtC = Q.transpose() * C;
+        Eigen::MatrixXd QtC;
+        if (linalg::trainingProductConfigured())
+            QtC = linalg::trainingProduct(Q, C, true);
+        else
+            QtC.noalias() = Q.transpose() * C;
         projected.block(r_old, r_old + q, q, n_new) = QtC;
         projected.block(r_old + q, r_old, n_new, q) = QtC.transpose();
     }
@@ -1527,9 +1548,12 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
         }
 #endif
         if (!multiplied) {
-            auto* gpu = availableGpuEigensolver(backend().mpi());
-            if (!(gpu != nullptr && gpu->gemmNN(P, Zr, Psi_))) {
-                Psi_.noalias() = P * Zr;
+            Psi_.resize(P.rows(), Zr.cols());
+            if (!linalg::tryTrainingProduct(P, Zr, Psi_)) {
+                auto* gpu = availableGpuEigensolver(backend().mpi());
+                if (!(gpu != nullptr && gpu->gemmNN(P, Zr, Psi_))) {
+                    Psi_.noalias() = P * Zr;
+                }
             }
         }
     }
@@ -2955,7 +2979,9 @@ double StableBasisND::leaveOneOutNegativeLogPredictiveDensityGrouped(
     const Eigen::ArrayXd mu =
         hasNoisyEigenvalues() ? Eigen::ArrayXd(noisy_eigvals_.array())
                               : Eigen::ArrayXd(Sr_.array().square() + sig_f);
-    const double q = rrank == Psi_.rows() ? 0.0 : 1.0 / sig_f;
+    // The complement weight is the one solveNoisy gives alpha, so the block
+    // inverse and the weights describe one and the same (K + sigma2 I)^-1.
+    const double q = complementWeight(sig_f);
     const Eigen::ArrayXd d = mu.inverse() - q;
     const double log_two_pi = std::log(2.0 * std::acos(-1.0));
     double nlp = 0.0;
@@ -3003,53 +3029,68 @@ double StableBasisND::
         dK.rows() != Psi_.rows() || dK.cols() != Psi_.rows()) {
         return std::numeric_limits<double>::quiet_NaN();
     }
-    const Eigen::VectorXd alpha = solveNoisy(y, sigma2);
-    const Eigen::VectorXd dalpha = -solveNoisy(dK * alpha, sigma2);
-    // Block diagonals of Cinv and the sandwich S = Cinv dK Cinv WITHOUT the
-    // dense O(n^3) products. With Cinv = q I + P D P^T (P = Psi, D = diag(d)),
-    // q = 0 for a full basis and 1/s otherwise:
-    //   Cinv_BB = q I_b + P_B D P_B^T
-    //   S_BB = q^2 dK_BB + q[(dKP)_B D P_B^T + P_B D (dKP)_B^T] + P_B (D G D)
-    //   P_B^T
-    // with dKP = dK P (n x r) and G = P^T dK P (r x r) formed once. Cost O(n^2
-    // r) (r = retained HS-SVD rank), replacing the dense Cinv dK Cinv sandwich.
     const double sig_f = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
     const Eigen::Index rrank = Sr_.size();
-    if (alpha.size() != y.size() || dalpha.size() != y.size() ||
-        Psi_.rows() != y.size() || Psi_.cols() != rrank || !(sig_f > 0.0)) {
+    const Eigen::VectorXd alpha = solveNoisy(y, sigma2);
+    if (alpha.size() != y.size() || Psi_.rows() != y.size() ||
+        Psi_.cols() != rrank || !(sig_f > 0.0)) {
         return std::numeric_limits<double>::quiet_NaN();
     }
-    const double q = rrank == Psi_.rows() ? 0.0 : 1.0 / sig_f;
+    // The value is the objective of the truncated kernel K_r = P S^2 P^T
+    // (P = Psi): a dropped direction carries no kernel variance at any
+    // theta, so the kernel derivative it sees is dK with its dropped-dropped
+    // block removed,
+    //   dK_r = dK - Q dK Q = R P^T + P R^T + P G P^T,
+    // with G = P^T dK P (r x r) and R = dK P - P G = Q dK P (n x r), the
+    // coupling of the retained modes into the complement. R is formed as a
+    // residual, so a structurally null direction contributes rounding of dK
+    // and not a q-weighted copy of it.
+    //
+    // Cinv = q I + P D P^T with D = 1/mu - q, so Cinv P = P diag(1/mu) and
+    // Cinv R = q R (P^T R = 0). The sandwich S = Cinv dK_r Cinv is then
+    //   S = P Minv G Minv P^T + q (R Minv P^T + P Minv R^T),
+    // whose block S_BB follows from the b x r rows of P and R. The dense
+    // form q^2 dK_BB + q[(dK P)_B D P_B^T + sym] + P_B D G D P_B^T is equal
+    // in exact arithmetic and cancels q^2 |dK| against itself, which at
+    // q = 1/sigma2 and a collapsed length scale leaves no digits.
+    const double q = complementWeight(sig_f);
     const Eigen::ArrayXd mu =
         hasNoisyEigenvalues() ? Eigen::ArrayXd(noisy_eigvals_.array())
                               : Eigen::ArrayXd(Sr_.array().square() + sig_f);
+    const Eigen::VectorXd minv = mu.inverse().matrix();
     const Eigen::VectorXd dvec = (mu.inverse() - q).matrix();
-    const Eigen::MatrixXd dKP = dK * Psi_;  // n x r
-    const Eigen::MatrixXd DGD = dvec.asDiagonal() * (Psi_.transpose() * dKP) *
-                                dvec.asDiagonal();  // r x r
+    const Eigen::MatrixXd dKP = dK * Psi_;             // n x r
+    const Eigen::MatrixXd G = Psi_.transpose() * dKP;  // r x r
+    const Eigen::MatrixXd R = dKP - Psi_ * G;          // n x r
+    // dK_r alpha = R z + P (G z + R^T alpha), z = P^T alpha.
+    const Eigen::VectorXd z = Psi_.transpose() * alpha;
+    const Eigen::VectorXd u = R * z + Psi_ * (G * z + R.transpose() * alpha);
+    const Eigen::VectorXd dalpha = -solveNoisy(u, sigma2);
+    if (dalpha.size() != y.size()) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    const Eigen::MatrixXd MinvGMinv =
+        minv.asDiagonal() * G * minv.asDiagonal();  // r x r
     double deriv = 0.0;
     for (const auto& g: groups) {
         const Eigen::Index b = static_cast<Eigen::Index>(g.size());
         if (b <= 0) continue;
-        Eigen::MatrixXd PB(b, rrank), dKPB(b, rrank), dKBB(b, b);
+        Eigen::MatrixXd PB(b, rrank), RB(b, rrank);
         Eigen::VectorXd aB(b), daB(b);
         for (Eigen::Index r = 0; r < b; ++r) {
             const Eigen::Index gr = g[static_cast<size_t>(r)];
             aB(r) = alpha(gr);
             daB(r) = dalpha(gr);
             PB.row(r) = Psi_.row(gr);
-            dKPB.row(r) = dKP.row(gr);
-            for (Eigen::Index c = 0; c < b; ++c)
-                dKBB(r, c) = dK(gr, g[static_cast<size_t>(c)]);
+            RB.row(r) = R.row(gr);
         }
-        const Eigen::MatrixXd PBD = PB * dvec.asDiagonal();  // b x r  (P_B D)
-        Eigen::MatrixXd M = PBD * PB.transpose();  // Cinv_BB low-rank part
-        M.diagonal().array() += q;                 // + q I_b
-        const Eigen::MatrixXd term2 =
-            dKPB * PBD.transpose();  // (dKP)_B D P_B^T
+        Eigen::MatrixXd M = (PB * dvec.asDiagonal()) * PB.transpose();
+        M.diagonal().array() += q;                              // Cinv_BB
+        const Eigen::MatrixXd PBMinv = PB * minv.asDiagonal();  // b x r
+        const Eigen::MatrixXd cross = RB * PBMinv.transpose();  // b x b
         const Eigen::MatrixXd dM =
-            -(q * q * dKBB + q * (term2 + term2.transpose()) +
-              PB * DGD * PB.transpose());  // = -S_BB
+            -(PB * MinvGMinv * PB.transpose() +
+              q * (cross + cross.transpose()));  // = -S_BB
         // Same condition-floor ridge as the value (treated as a constant in
         // theta -- the ridge is O(sqrt(eps)) so its dtheta term is negligible).
         const double ridge =

@@ -10,7 +10,7 @@ draws four diagnostics that make a pure GP-OIE divergence legible at a glance:
 
   (a) climbing-image marker / candidate / worst index vs outer iteration
       (shows marker flipping; shaded once the climbing image is active)
-  (b) max true force and CI force vs outer (log y; marks drift / itercap exits)
+  (b) mixed band and measured NEB forces vs outer (log y; marks drift exits)
   (c) posterior max variance vs uncertainty tolerance vs outer (the extrapolation)
   (d) GP barrier estimate vs outer
 
@@ -75,7 +75,12 @@ def parse_log(path: Path) -> dict[str, np.ndarray]:
         "worst_pick": col(pick, "worst"),
         "ci_active": col(pick, "ci_active"),
         "uncTol": col(pick, "uncTol"),
-        "max_oracle_F": col(step, "max_oracle_F"),
+        "max_band_F": np.where(
+            np.isnan(col(step, "max_band_F")),
+            col(step, "max_oracle_F"),
+            col(step, "max_band_F"),
+        ),
+        "max_measured_neb_F": col(step, "max_measured_neb_F"),
         "ci_gp_F": col(step, "ci_gp_F"),
         "max_var": np.where(
             np.isnan(col(step, "max_var")), col(pick, "maxVar"), col(step, "max_var")
@@ -121,19 +126,20 @@ def plot(t: dict[str, np.ndarray], title: str, out: Path) -> None:
 
     ax = axes[1]
     _shade_active(ax, t)
-    ax.semilogy(o, np.abs(t["max_oracle_F"]), "o-", label="max_oracle_F")
+    ax.semilogy(o, np.abs(t["max_band_F"]), "o-", label="band (oracle and GP)")
+    ax.semilogy(o, np.abs(t["max_measured_neb_F"]), ".-", label="measured images only")
     ax.semilogy(o, np.abs(t["ci_gp_F"]), "s--", alpha=0.7, label="ci_gp_F")
     for i, ex in enumerate(t["exits"]):
         if ex in ("drift", "itercap"):
             ax.annotate(
                 ex,
-                (o[i], np.abs(t["max_oracle_F"][i])),
+                (o[i], np.abs(t["max_band_F"][i])),
                 fontsize=6,
                 color="#FF655D",
                 rotation=45,
             )
     ax.set_ylabel("force (eV/A)")
-    ax.set_title("(b) max true force & CI force (drift/itercap marked)")
+    ax.set_title("(b) band NEB force and measured subset (drift/itercap marked)")
     ax.legend(loc="best", fontsize=8)
 
     ax = axes[2]
@@ -181,7 +187,7 @@ def main(logs: tuple[Path, ...], out: Path | None) -> None:
         )
         click.echo(
             f"{log.name}: {len(t['outer'])} outers, marker changes={flips}, "
-            f"max|F|={np.nanmax(np.abs(t['max_oracle_F'])):.3g}, "
+            f"max|F|={np.nanmax(np.abs(t['max_band_F'])):.3g}, "
             f"max_var peak={np.nanmax(np.abs(t['max_var'])):.3g} -> {dest}"
         )
 

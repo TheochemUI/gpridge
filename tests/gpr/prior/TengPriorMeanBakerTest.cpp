@@ -11,64 +11,29 @@
 #include <Eigen/Dense>
 #include <cmath>
 #include <fstream>
-#include <sstream>
 #include <string>
-#include <vector>
 
 #include "../../../gpr/prior/MorsePriorMean.h"
 #include "../../../structures/Structures.h"
 
+// This test binary links readcon only when the build sets
+// -Duse_readcon=true, which defines USE_READCON. No second .con parser.
+#ifdef USE_READCON
+#include "../../../managers/io/ReadConLoader.h"
+#include "../../../managers/io/ReadconAbi.h"
+#include "readcon-core.h"
+#endif
+
 namespace gpr {
 namespace tests {
+
+#ifdef USE_READCON
 namespace {
 
 struct BakerHcn {
     Eigen::RowVectorXd positions;
     Eigen::RowVectorXi atomic_numbers;
 };
-
-bool parse_con_xyz(const std::string& path, BakerHcn& out)
-{
-    std::ifstream in(path);
-    if (!in) return false;
-    std::string line;
-    std::vector<int> zs;
-    std::vector<double> xyz;
-    int pending_z = -1;
-    while (std::getline(in, line)) {
-        if (line == "C") {
-            pending_z = 6;
-            continue;
-        }
-        if (line == "N") {
-            pending_z = 7;
-            continue;
-        }
-        if (line == "H") {
-            pending_z = 1;
-            continue;
-        }
-        if (pending_z < 0) continue;
-        std::istringstream iss(line);
-        double x = 0, y = 0, z = 0;
-        if (!(iss >> x >> y >> z)) continue;
-        zs.push_back(pending_z);
-        xyz.push_back(x);
-        xyz.push_back(y);
-        xyz.push_back(z);
-        pending_z = -1;
-    }
-    if (zs.size() != 3) return false;
-    out.atomic_numbers.resize(1, 3);
-    out.positions.resize(9);
-    for (int i = 0; i < 3; ++i) {
-        out.atomic_numbers(i) = zs[static_cast<std::size_t>(i)];
-        out.positions(3 * i) = xyz[static_cast<std::size_t>(3 * i)];
-        out.positions(3 * i + 1) = xyz[static_cast<std::size_t>(3 * i + 1)];
-        out.positions(3 * i + 2) = xyz[static_cast<std::size_t>(3 * i + 2)];
-    }
-    return true;
-}
 
 gpr::AtomsConfiguration make_hcn_config(const BakerHcn& cell)
 {
@@ -105,6 +70,51 @@ double min_pair_distance(const Eigen::RowVectorXd& positions)
     return min_r;
 }
 
+std::string existingConPath(const char* path)
+{
+    std::ifstream direct(path);
+    if (direct) return path;
+    const std::string nested = std::string("../../") + path;
+    std::ifstream alt(nested);
+    if (alt) return nested;
+    return {};
+}
+
+void loadBakerConFrame(const std::string& path, BakerHcn& out)
+{
+    ::gpr::readcon_abi::requireCompatibleLibrary();
+    readcon::RKRConFrame* frame = readcon::rkr_read_first_frame(path.c_str());
+    ASSERT_NE(frame, nullptr) << path;
+    readcon::CFrame* cf = readcon::rkr_frame_to_c_frame(frame);
+    if (cf == nullptr) {
+        readcon::free_rkr_frame(frame);
+        FAIL() << "could not parse frame: " << path;
+    }
+    gpr::AtomsConfiguration atoms_config;
+    gpr::Coord R_init;
+    gpr::InputParameters parameters;
+    gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms_config, R_init,
+                                             parameters);
+    const int n_atoms = static_cast<int>(cf->num_atoms);
+    readcon::free_c_frame(cf);
+    readcon::free_rkr_frame(frame);
+
+    ASSERT_EQ(n_atoms, 3);
+    ASSERT_EQ(atoms_config.atomicNrs.cols(), static_cast<Eigen::Index>(3));
+    ASSERT_EQ(R_init.cols(), static_cast<Eigen::Index>(9));
+    // Component-count line is "1 1 1". That header is not atom 0.
+    EXPECT_NE(R_init(0, 0), 1.0);
+
+    out.atomic_numbers.resize(1, n_atoms);
+    out.positions.resize(3 * n_atoms);
+    for (int i = 0; i < n_atoms; ++i) {
+        out.atomic_numbers(i) = static_cast<int>(atoms_config.atomicNrs(0, i));
+        out.positions(3 * i) = R_init(0, 3 * i);
+        out.positions(3 * i + 1) = R_init(0, 3 * i + 1);
+        out.positions(3 * i + 2) = R_init(0, 3 * i + 2);
+    }
+}
+
 }  // namespace
 
 TEST(TengPriorMeanBaker, MorsePriorDoesNotCollapseHcnBonds)
@@ -114,14 +124,18 @@ TEST(TengPriorMeanBaker, MorsePriorDoesNotCollapseHcnBonds)
     const char* reactant_path =
         "bench_data/baker/endpoints/01_hcn/reactant.con";
     const char* product_path = "bench_data/baker/endpoints/01_hcn/product.con";
-    if (!parse_con_xyz(reactant_path, reactant) &&
-        !parse_con_xyz(std::string("../../") + reactant_path, reactant)) {
+    const std::string reactant_file = existingConPath(reactant_path);
+    const std::string product_file = existingConPath(product_path);
+    if (reactant_file.empty()) {
         GTEST_SKIP() << "Baker 01_hcn reactant.con not found";
     }
-    if (!parse_con_xyz(product_path, product) &&
-        !parse_con_xyz(std::string("../../") + product_path, product)) {
+    if (product_file.empty()) {
         GTEST_SKIP() << "Baker 01_hcn product.con not found";
     }
+    loadBakerConFrame(reactant_file, reactant);
+    if (HasFatalFailure()) return;
+    loadBakerConFrame(product_file, product);
+    if (HasFatalFailure()) return;
 
     const auto cfg = make_hcn_config(reactant);
     const gpr::priors::MorsePriorMean prior(cfg);
@@ -164,14 +178,18 @@ TEST(TengPriorMeanBaker, ResidualVarianceOnHcnBandIsNotWorseThanZeroMean)
     const char* reactant_path =
         "bench_data/baker/endpoints/01_hcn/reactant.con";
     const char* product_path = "bench_data/baker/endpoints/01_hcn/product.con";
-    if (!parse_con_xyz(reactant_path, reactant) &&
-        !parse_con_xyz(std::string("../../") + reactant_path, reactant)) {
+    const std::string reactant_file = existingConPath(reactant_path);
+    const std::string product_file = existingConPath(product_path);
+    if (reactant_file.empty()) {
         GTEST_SKIP() << "Baker 01_hcn reactant.con not found";
     }
-    if (!parse_con_xyz(product_path, product) &&
-        !parse_con_xyz(std::string("../../") + product_path, product)) {
+    if (product_file.empty()) {
         GTEST_SKIP() << "Baker 01_hcn product.con not found";
     }
+    loadBakerConFrame(reactant_file, reactant);
+    if (HasFatalFailure()) return;
+    loadBakerConFrame(product_file, product);
+    if (HasFatalFailure()) return;
 
     const auto cfg = make_hcn_config(reactant);
     const gpr::priors::MorsePriorMean prior(cfg);
@@ -205,6 +223,8 @@ TEST(TengPriorMeanBaker, ResidualVarianceOnHcnBandIsNotWorseThanZeroMean)
     EXPECT_GE(zero_var, 0.0);
     EXPECT_GE(ff_var, 0.0);
 }
+
+#endif  // USE_READCON
 
 }  // namespace tests
 }  // namespace gpr

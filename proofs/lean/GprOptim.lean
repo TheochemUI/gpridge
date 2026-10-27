@@ -40,3 +40,6 @@ import GprOptim.FactoredChartContraction
 import GprOptim.DimerPlaneCovariance
 import GprOptim.GroupedPairContraction
 import GprOptim.SuppliedFactorPrecision
+import GprOptim.ProductAccumulator
+import GprOptim.NegativeSchur
+import GprOptim.RotatedComparison

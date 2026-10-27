@@ -5,12 +5,18 @@
 #include "gpr_optim_c.h"
 
 #include <Eigen/Dense>
+#include <algorithm>
 #include <array>
+#include <atomic>
+#include <cmath>
 #include <cstring>
+#include <fstream>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+#include "gpr_optim_version.h"
 
 #if defined(GPR_LINALG_SCALAPACK) || defined(GPR_LINALG_SLATE)
 #include <mpi.h>
@@ -22,12 +28,15 @@
 
 #include "../../structures/Structures.h"
 #include "../AtomicDimer.h"
+#include "../linalg/LinalgThreads.h"
+#include "../linalg/TrainingProduct.h"
 #include "../ml/GaussianProcessRegression.h"
 #include "../ml/StudentTProcessRegression.h"
 #include "../neb/GPNEB.h"
 #include "../neb/LazyPotentialOracle.h"
 #include "../optimization/GPMinimizer.h"
 #include "../potentials/AnalyticalPotentials.h"
+#include "../potentials/AotiPackageIsa.h"
 #include "../potentials/PotentialWrapper.h"
 
 // ---------------------------------------------------------------------------
@@ -35,43 +44,135 @@
 // ---------------------------------------------------------------------------
 
 static thread_local std::string g_last_error;
+static thread_local int g_last_status = 0;
 
-static void set_error(const char* msg)
+// Never throws: an allocation failure keeps an empty message.
+static void set_error(const char* msg) noexcept
 {
-    g_last_error = msg ? msg : "";
+    try {
+        g_last_error = msg ? msg : "";
+    } catch (...) {
+        g_last_error.clear();
+    }
 }
-static void clear_error()
+static void clear_error() noexcept
 {
     g_last_error.clear();
+    g_last_status = 0;
 }
 
-#define GPR_TRY    \
-    clear_error(); \
+// A status with its message.
+static int fail(int status, const char* msg) noexcept
+{
+    set_error(msg);
+    g_last_status = status;
+    return status;
+}
+
+static const char* status_description(int status)
+{
+    switch (status) {
+        case GPR_ERR_NULL_HANDLE:
+            return "null handle";
+        case GPR_ERR_INVALID_ARG:
+            return "invalid argument (a null pointer, a non-positive size, "
+                   "or a value out of range)";
+        case GPR_ERR_NOT_TRAINED:
+            return "the model has no training data";
+        default:
+            return "failed";
+    }
+}
+
+// A status whose message names the entry point and the code.
+static int fail_in(const char* function, int status)
+{
+    const std::string message =
+        std::string(function) + ": " + status_description(status);
+    return fail(status, message.c_str());
+}
+
+#define GPR_FAIL(code) fail_in(__func__, code)
+
+// A C callback reports a failed evaluation by writing a non-finite value.
+// The adapters turn that into an exception, which the dimer and NEB searches
+// count as a rejected trial, and set the search's flag (the oracle may run
+// on another thread). An error that escapes a search whose oracle failed is
+// classified as GPR_ERR_ORACLE through the calling thread's mark.
+static thread_local bool g_oracle_failed = false;
+
+using OracleFlag = std::shared_ptr<std::atomic<bool>>;
+
+static OracleFlag make_oracle_flag()
+{
+    return std::make_shared<std::atomic<bool>>(false);
+}
+
+[[noreturn]] static void throw_oracle_failure(const OracleFlag& flag,
+                                              const char* what)
+{
+    if (flag) flag->store(true);
+    throw std::runtime_error(std::string("oracle callback failed: ") + what);
+}
+
+// Run a search; an exception after an oracle failure marks this thread.
+template <class Fn>
+static auto run_search(const OracleFlag& flag, Fn&& fn) -> decltype(fn())
+{
+    if (flag) flag->store(false);
     try {
-#define GPR_CATCH                           \
-    }                                       \
-    catch (const std::exception& e)         \
-    {                                       \
-        set_error(e.what());                \
-        return GPR_ERR_INTERNAL;            \
-    }                                       \
-    catch (...)                             \
-    {                                       \
-        set_error("unknown C++ exception"); \
-        return GPR_ERR_INTERNAL;            \
+        return fn();
+    } catch (...) {
+        if (flag && flag->load()) g_oracle_failed = true;
+        throw;
+    }
+}
+
+static bool all_finite(const double* values, long count)
+{
+    for (long i = 0; i < count; ++i)
+        if (!std::isfinite(values[i])) return false;
+    return true;
+}
+
+// Status of the exception being handled; sets the message.
+static int status_from_exception() noexcept
+{
+    try {
+        throw;
+    } catch (const std::bad_alloc&) {
+        return fail(GPR_ERR_ALLOC, "memory allocation failed");
+    } catch (const std::length_error& e) {
+        return fail(GPR_ERR_SIZE_LIMIT, e.what());
+    } catch (const std::invalid_argument& e) {
+        return fail(GPR_ERR_INVALID_ARG, e.what());
+    } catch (const std::domain_error& e) {
+        return fail(GPR_ERR_INVALID_ARG, e.what());
+    } catch (const std::exception& e) {
+        return fail(g_oracle_failed ? GPR_ERR_ORACLE : GPR_ERR_INTERNAL,
+                    e.what());
+    } catch (...) {
+        return fail(GPR_ERR_INTERNAL, "unknown C++ exception");
+    }
+}
+
+#define GPR_TRY              \
+    clear_error();           \
+    g_oracle_failed = false; \
+    try {
+#define GPR_CATCH                       \
+    }                                   \
+    catch (...)                         \
+    {                                   \
+        return status_from_exception(); \
     }
 
-#define GPR_CATCH_NULL                      \
-    }                                       \
-    catch (const std::exception& e)         \
-    {                                       \
-        set_error(e.what());                \
-        return nullptr;                     \
-    }                                       \
-    catch (...)                             \
-    {                                       \
-        set_error("unknown C++ exception"); \
-        return nullptr;                     \
+#define GPR_CATCH_NULL                 \
+    }                                  \
+    catch (...)                        \
+    {                                  \
+        (void)status_from_exception(); \
+        return nullptr;                \
     }
 
 // ---------------------------------------------------------------------------
@@ -101,11 +202,28 @@ struct gpr_neb_s {
 
 struct gpr_potential_s {
     pot::PotentialWrapper wrapper;
+    /// Set when the callback reported a failed evaluation.
+    OracleFlag failed;
 };
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+// A gpr_force_fn as a PotentialWrapper whose non-finite results throw.
+static pot::PotentialWrapper make_force_wrapper(gpr_force_fn fn,
+                                                void* user_data,
+                                                const OracleFlag& failed)
+{
+    return pot::PotentialWrapper(
+        [fn, user_data, failed](long N, const double* R, const int* aNrs,
+                                double* F, double* U, double* var,
+                                const double* box) {
+            fn(N, R, aNrs, F, U, var, box, user_data);
+            if ((U && !std::isfinite(*U)) || (F && !all_finite(F, 3 * N)))
+                throw_oracle_failure(failed, "non-finite energy or force");
+        });
+}
 
 // Build AtomsConfiguration from the C descriptor
 static gpr::AtomsConfiguration make_atoms_config(const gpr_atoms_config_t* cfg)
@@ -184,10 +302,12 @@ static gpr::AtomsConfiguration make_atoms_config(const gpr_atoms_config_t* cfg)
         }
     }
 
-    // Set up is_frozen
+    // Set up is_frozen and the per-atom type
     ac.is_frozen.resize(1, n);
+    ac.type.resize(1, n);
     for (int i = 0; i < n; ++i) {
         ac.is_frozen(0, i) = frozen[i] ? FROZEN_ATOM : MOVING_ATOM;
+        ac.type(0, i) = types[i];
     }
 
     // Positions
@@ -247,21 +367,97 @@ static gpr::InputParameters make_input_params(const gpr_model_config_t* cfg)
 
 extern "C" {
 
+#ifndef GPR_OPTIM_VERSION
+#error "gpr_optim_version.h must define GPR_OPTIM_VERSION"
+#endif
+
 const char* gpr_version(void)
 {
-    return "0.3.0";
+    return GPR_OPTIM_VERSION;
 }
 
 void gpr_version_components(int* major, int* minor, int* patch)
 {
-    if (major) *major = 0;
-    if (minor) *minor = 3;
-    if (patch) *patch = 0;
+    int parts[3] = {0, 0, 0};
+    const char* text = GPR_OPTIM_VERSION;
+    for (int i = 0; i < 3 && *text; ++i) {
+        while (*text >= '0' && *text <= '9')
+            parts[i] = 10 * parts[i] + (*text++ - '0');
+        if (*text == '.') ++text;
+    }
+    if (major) *major = parts[0];
+    if (minor) *minor = parts[1];
+    if (patch) *patch = parts[2];
+}
+
+void gpr_abi_version(int* major, int* minor)
+{
+    if (major) *major = GPR_C_ABI_MAJOR;
+    if (minor) *minor = GPR_C_ABI_MINOR;
+}
+
+int gpr_abi_check(int header_major, int header_minor)
+{
+    clear_error();
+    if (header_major == GPR_C_ABI_MAJOR && header_minor >= 0 &&
+        header_minor <= GPR_C_ABI_MINOR)
+        return GPR_SUCCESS;
+    const std::string message =
+        "gpr_optim C ABI mismatch: caller compiled against " +
+        std::to_string(header_major) + "." + std::to_string(header_minor) +
+        ", loaded library implements " + std::to_string(GPR_C_ABI_MAJOR) + "." +
+        std::to_string(GPR_C_ABI_MINOR);
+    return fail(GPR_ERR_ABI, message.c_str());
 }
 
 const char* gpr_last_error(void)
 {
     return g_last_error.c_str();
+}
+
+size_t gpr_last_error_copy(char* buf, size_t capacity)
+{
+    const std::size_t length = g_last_error.size();
+    if (buf && capacity > 0) {
+        const std::size_t n = std::min(length, capacity - 1);
+        std::memcpy(buf, g_last_error.data(), n);
+        buf[n] = '\0';
+    }
+    return length;
+}
+
+const char* gpr_status_name(int status)
+{
+    switch (status) {
+        case GPR_SUCCESS:
+            return "GPR_SUCCESS";
+        case GPR_ERR_NULL_HANDLE:
+            return "GPR_ERR_NULL_HANDLE";
+        case GPR_ERR_INVALID_ARG:
+            return "GPR_ERR_INVALID_ARG";
+        case GPR_ERR_NOT_TRAINED:
+            return "GPR_ERR_NOT_TRAINED";
+        case GPR_ERR_ALLOC:
+            return "GPR_ERR_ALLOC";
+        case GPR_ERR_CHOLESKY:
+            return "GPR_ERR_CHOLESKY";
+        case GPR_ERR_OPTIMIZER:
+            return "GPR_ERR_OPTIMIZER";
+        case GPR_ERR_NOT_CONVERGED:
+            return "GPR_ERR_NOT_CONVERGED";
+        case GPR_ERR_SIZE_LIMIT:
+            return "GPR_ERR_SIZE_LIMIT";
+        case GPR_ERR_ORACLE:
+            return "GPR_ERR_ORACLE";
+        case GPR_ERR_UNSUPPORTED:
+            return "GPR_ERR_UNSUPPORTED";
+        case GPR_ERR_ABI:
+            return "GPR_ERR_ABI";
+        case GPR_ERR_INTERNAL:
+            return "GPR_ERR_INTERNAL";
+        default:
+            return "GPR_ERR_UNKNOWN";
+    }
 }
 
 // ======================================================================
@@ -389,7 +585,7 @@ gpr_dimer_config_t gpr_dimer_config_defaults(void)
     c.dimer_sep = 0.01;
     c.T_dimer = 0.01;
     c.conv_norm = GPR_NORM_L2;
-    c.T_anglerot_init = 5.0;
+    c.T_anglerot_init = 0.0873;  // radians (5 degrees), as gprd
     c.num_iter_initrot = 0;
     c.T_anglerot_gp = 0.2;
     c.num_iter_rot_gp = 10;
@@ -516,7 +712,8 @@ gpr_atoms_t gpr_atoms_create(const gpr_atoms_config_t* config)
 {
     GPR_TRY
     if (!config || config->n_atoms_total <= 0) {
-        set_error("atoms config must have n_atoms_total > 0");
+        (void)fail(GPR_ERR_INVALID_ARG,
+                   "atoms config must have n_atoms_total > 0");
         return nullptr;
     }
 
@@ -590,12 +787,12 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
                    gpr_atoms_t atoms)
 {
     GPR_TRY
-    if (!model) return GPR_ERR_NULL_HANDLE;
-    if (!config || !atoms) return GPR_ERR_INVALID_ARG;
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!config || !atoms) return GPR_FAIL(GPR_ERR_INVALID_ARG);
     // GPR_OPT_FACTORIZED names no optimizer the library implements: the
     // accepted settings are SCG, INLA and MAP-LBFGS. Selecting it used to
     // yield SCG without saying so.
-    if (config->optim_alg != GPR_OPT_SCG) return GPR_ERR_INVALID_ARG;
+    if (config->optim_alg != GPR_OPT_SCG) return GPR_FAIL(GPR_ERR_INVALID_ARG);
 
     gpr::InputParameters params = make_input_params(config);
     model->atoms_config = atoms->config;
@@ -624,17 +821,17 @@ int gpr_model_train(gpr_model_t model, const double* R, const double* E,
                     const double* G, int n_obs, int n_coords)
 {
     GPR_TRY
-    if (!model) return GPR_ERR_NULL_HANDLE;
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
     if (!model->initialized) {
-        set_error("model not initialized; call gpr_model_init first");
-        return GPR_ERR_INVALID_ARG;
+        return fail(GPR_ERR_INVALID_ARG,
+                    "model not initialized; call gpr_model_init first");
     }
     if (!R || !E || !G || n_obs <= 0 || n_coords <= 0) {
-        return GPR_ERR_INVALID_ARG;
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
     }
     if (n_coords != 3 * model->atoms_config.atoms_mov.type.size()) {
-        set_error("n_coords must equal three times the moving atom count");
-        return GPR_ERR_INVALID_ARG;
+        return fail(GPR_ERR_INVALID_ARG,
+                    "n_coords must equal three times the moving atom count");
     }
 
     // Build Observation
@@ -661,17 +858,17 @@ int gpr_model_update(gpr_model_t model, const double* R_new,
                      int n_coords)
 {
     GPR_TRY
-    if (!model) return GPR_ERR_NULL_HANDLE;
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
     if (!model->trained) {
-        set_error("model not trained; call gpr_model_train first");
-        return GPR_ERR_NOT_TRAINED;
+        return fail(GPR_ERR_NOT_TRAINED,
+                    "model not trained; call gpr_model_train first");
     }
     if (!R_new || !E_new || !G_new || n_new <= 0) {
-        return GPR_ERR_INVALID_ARG;
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
     }
     if (n_coords != model->n_coords) {
-        set_error("n_coords mismatch with initial training");
-        return GPR_ERR_INVALID_ARG;
+        return fail(GPR_ERR_INVALID_ARG,
+                    "n_coords mismatch with initial training");
     }
 
     // Append to existing training data
@@ -696,12 +893,11 @@ int gpr_model_predict(gpr_model_t model, const double* R_query, double* E_out,
                       double* G_out, int n_coords)
 {
     GPR_TRY
-    if (!model) return GPR_ERR_NULL_HANDLE;
-    if (!model->trained) return GPR_ERR_NOT_TRAINED;
-    if (!R_query || !E_out || !G_out) return GPR_ERR_INVALID_ARG;
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!model->trained) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!R_query || !E_out || !G_out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
     if (n_coords != model->n_coords) {
-        set_error("n_coords mismatch with training");
-        return GPR_ERR_INVALID_ARG;
+        return fail(GPR_ERR_INVALID_ARG, "n_coords mismatch with training");
     }
 
     gpr::Observation query;
@@ -720,12 +916,12 @@ int gpr_model_predict_variance(gpr_model_t model, const double* R_query,
                                int n_coords)
 {
     GPR_TRY
-    if (!model) return GPR_ERR_NULL_HANDLE;
-    if (!model->trained) return GPR_ERR_NOT_TRAINED;
-    if (!R_query || !var_E_out || !var_G_out) return GPR_ERR_INVALID_ARG;
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!model->trained) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!R_query || !var_E_out || !var_G_out)
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
     if (n_coords != model->n_coords) {
-        set_error("n_coords mismatch with training");
-        return GPR_ERR_INVALID_ARG;
+        return fail(GPR_ERR_INVALID_ARG, "n_coords mismatch with training");
     }
 
     gpr::Observation query;
@@ -744,12 +940,11 @@ int gpr_model_predict_full(gpr_model_t model, const double* R_query,
                            double* var_G_out, int n_coords)
 {
     GPR_TRY
-    if (!model) return GPR_ERR_NULL_HANDLE;
-    if (!model->trained) return GPR_ERR_NOT_TRAINED;
-    if (!R_query) return GPR_ERR_INVALID_ARG;
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!model->trained) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!R_query) return GPR_FAIL(GPR_ERR_INVALID_ARG);
     if (n_coords != model->n_coords) {
-        set_error("n_coords mismatch with training");
-        return GPR_ERR_INVALID_ARG;
+        return fail(GPR_ERR_INVALID_ARG, "n_coords mismatch with training");
     }
 
     // Predict mean
@@ -778,14 +973,13 @@ int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
                             double* var_G_out, int n_queries, int n_coords)
 {
     GPR_TRY
-    if (!model) return GPR_ERR_NULL_HANDLE;
-    if (!model->trained) return GPR_ERR_NOT_TRAINED;
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!model->trained) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
     if (!R_queries || !E_out || !G_out || n_queries <= 0) {
-        return GPR_ERR_INVALID_ARG;
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
     }
     if (n_coords != model->n_coords) {
-        set_error("n_coords mismatch with training");
-        return GPR_ERR_INVALID_ARG;
+        return fail(GPR_ERR_INVALID_ARG, "n_coords mismatch with training");
     }
 
     for (int q = 0; q < n_queries; ++q) {
@@ -834,8 +1028,8 @@ int gpr_model_n_lengthscales(gpr_model_t model)
 int gpr_model_get_lengthscales(gpr_model_t model, double* out)
 {
     GPR_TRY
-    if (!model) return GPR_ERR_NULL_HANDLE;
-    if (!model->initialized || !out) return GPR_ERR_INVALID_ARG;
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!model->initialized || !out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
 
     auto& sexpat = model->model->getSexpAtCovarianceFunction();
     auto& ls = sexpat.getLengthScaleRef();
@@ -850,16 +1044,16 @@ int gpr_model_set_lengthscales(gpr_model_t model, const double* values,
                                int n_values)
 {
     GPR_TRY
-    if (!model) return GPR_ERR_NULL_HANDLE;
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
     if (!model->initialized || !values || n_values <= 0) {
-        return GPR_ERR_INVALID_ARG;
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
     }
 
     auto& sexpat = model->model->getSexpAtCovarianceFunction();
     auto& ls = sexpat.getLengthScaleRef();
     if (n_values != static_cast<int>(ls.size())) {
-        set_error("n_values does not match number of lengthscales");
-        return GPR_ERR_INVALID_ARG;
+        return fail(GPR_ERR_INVALID_ARG,
+                    "n_values does not match number of lengthscales");
     }
     for (int i = 0; i < n_values; ++i) {
         *(ls.data() + i) = values[i];
@@ -871,8 +1065,8 @@ int gpr_model_set_lengthscales(gpr_model_t model, const double* values,
 int gpr_model_get_magn_sigma2(gpr_model_t model, double* out)
 {
     GPR_TRY
-    if (!model) return GPR_ERR_NULL_HANDLE;
-    if (!model->initialized || !out) return GPR_ERR_INVALID_ARG;
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!model->initialized || !out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
 
     auto& sexpat = model->model->getSexpAtCovarianceFunction();
     *out = sexpat.getMagnSigma2();
@@ -883,8 +1077,8 @@ int gpr_model_get_magn_sigma2(gpr_model_t model, double* out)
 int gpr_model_set_magn_sigma2(gpr_model_t model, double value)
 {
     GPR_TRY
-    if (!model) return GPR_ERR_NULL_HANDLE;
-    if (!model->initialized) return GPR_ERR_INVALID_ARG;
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!model->initialized) return GPR_FAIL(GPR_ERR_INVALID_ARG);
 
     auto& sexpat = model->model->getSexpAtCovarianceFunction();
     sexpat.setMagnSigma2(value);
@@ -895,8 +1089,8 @@ int gpr_model_set_magn_sigma2(gpr_model_t model, double value)
 int gpr_model_get_sigma2(gpr_model_t model, double* out)
 {
     GPR_TRY
-    if (!model) return GPR_ERR_NULL_HANDLE;
-    if (!model->initialized || !out) return GPR_ERR_INVALID_ARG;
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!model->initialized || !out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
 
     *out = model->model->getSigma2();
     return GPR_SUCCESS;
@@ -906,8 +1100,8 @@ int gpr_model_get_sigma2(gpr_model_t model, double* out)
 int gpr_model_set_sigma2(gpr_model_t model, double value)
 {
     GPR_TRY
-    if (!model) return GPR_ERR_NULL_HANDLE;
-    if (!model->initialized) return GPR_ERR_INVALID_ARG;
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!model->initialized) return GPR_FAIL(GPR_ERR_INVALID_ARG);
 
     const gpr::Observation* observations =
         model->trained ? &model->training_data : nullptr;
@@ -915,8 +1109,8 @@ int gpr_model_set_sigma2(gpr_model_t model, double value)
         model->model->setLikelihoodNoiseVariance(value, observations);
     if (update == gpr::GaussianProcessRegression::
                       LikelihoodNoiseVarianceUpdate::Invalid) {
-        set_error("sigma2 must be finite and greater than zero");
-        return GPR_ERR_INVALID_ARG;
+        return fail(GPR_ERR_INVALID_ARG,
+                    "sigma2 must be finite and greater than zero");
     }
     return GPR_SUCCESS;
     GPR_CATCH
@@ -925,8 +1119,8 @@ int gpr_model_set_sigma2(gpr_model_t model, double value)
 int gpr_model_get_jitter(gpr_model_t model, double* out)
 {
     GPR_TRY
-    if (!model) return GPR_ERR_NULL_HANDLE;
-    if (!model->initialized || !out) return GPR_ERR_INVALID_ARG;
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!model->initialized || !out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
     *out = model->model->getJitterSigma2();
     return GPR_SUCCESS;
     GPR_CATCH
@@ -941,13 +1135,14 @@ int gpr_model_n_observations(gpr_model_t model)
 int gpr_model_get_alpha(gpr_model_t model, double* out, int n)
 {
     GPR_TRY
-    if (!model) return GPR_ERR_NULL_HANDLE;
-    if (!model->trained) return GPR_ERR_NOT_TRAINED;
-    if (!out || n <= 0) return GPR_ERR_INVALID_ARG;
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!model->trained) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!out || n <= 0) return GPR_FAIL(GPR_ERR_INVALID_ARG);
     const auto& alpha = model->model->getAlpha();
     if (n < alpha.size()) {
-        set_error("output buffer is smaller than the posterior weight vector");
-        return GPR_ERR_INVALID_ARG;
+        return fail(
+            GPR_ERR_INVALID_ARG,
+            "output buffer is smaller than the posterior weight vector");
     }
     std::memcpy(out, alpha.data(), alpha.size() * sizeof(double));
     return GPR_SUCCESS;
@@ -957,17 +1152,17 @@ int gpr_model_get_alpha(gpr_model_t model, double* out, int n)
 int gpr_model_tp_prefactor(gpr_model_t model, double* out)
 {
     GPR_TRY
-    if (!model) return GPR_ERR_NULL_HANDLE;
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
     if (model->type != GPR_MODEL_TP) {
-        set_error("tp_prefactor only valid for TP models");
-        return GPR_ERR_INVALID_ARG;
+        return fail(GPR_ERR_INVALID_ARG,
+                    "tp_prefactor only valid for TP models");
     }
-    if (!model->trained) return GPR_ERR_NOT_TRAINED;
-    if (!out) return GPR_ERR_INVALID_ARG;
+    if (!model->trained) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
 
     auto* tp =
         dynamic_cast<gpr::StudentTProcessRegression*>(model->model.get());
-    if (!tp) return GPR_ERR_INTERNAL;
+    if (!tp) return GPR_FAIL(GPR_ERR_INTERNAL);
     *out = tp->getTPPrefactor();
     return GPR_SUCCESS;
     GPR_CATCH
@@ -982,17 +1177,35 @@ gpr_potential_t gpr_potential_from_force_with_uncertainty(
 {
     GPR_TRY
     if (!fn) {
-        set_error("null force-with-uncertainty callback");
+        (void)fail(GPR_ERR_INVALID_ARG, "null force-with-uncertainty callback");
         return nullptr;
     }
+    auto failed = make_oracle_flag();
     return new gpr_potential_s{
         pot::PotentialWrapper::from_force_with_uncertainty(
-            [fn, user_data](long N, const double* R, const int* aNrs, double* F,
-                            double* U, double* energy_noise_rms,
-                            double* force_noise_rms, const double* box) {
+            [fn, user_data, failed](
+                long N, const double* R, const int* aNrs, double* F, double* U,
+                double* energy_noise_rms, double* force_noise_rms,
+                const double* box) {
                 fn(N, R, aNrs, F, U, energy_noise_rms, force_noise_rms, box,
                    user_data);
-            })};
+                if ((U && !std::isfinite(*U)) || (F && !all_finite(F, 3 * N)))
+                    throw_oracle_failure(failed, "non-finite energy or force");
+            }),
+        failed};
+    GPR_CATCH_NULL
+}
+
+gpr_potential_t gpr_potential_from_force(gpr_force_fn fn, void* user_data)
+{
+    GPR_TRY
+    if (!fn) {
+        (void)fail(GPR_ERR_INVALID_ARG, "null force callback");
+        return nullptr;
+    }
+    auto failed = make_oracle_flag();
+    return new gpr_potential_s{make_force_wrapper(fn, user_data, failed),
+                               failed};
     GPR_CATCH_NULL
 }
 
@@ -1006,11 +1219,15 @@ int gpr_potential_force(gpr_potential_t pot, long n_atoms, const double* R,
                         double* variance, const double* box)
 {
     GPR_TRY
-    if (!pot) return GPR_ERR_NULL_HANDLE;
+    if (!pot) return fail(GPR_ERR_NULL_HANDLE, "null potential handle");
     if (n_atoms <= 0 || !R || !atomic_nrs || !F || !energy || !box) {
-        return GPR_ERR_INVALID_ARG;
+        return fail(GPR_ERR_INVALID_ARG,
+                    "gpr_potential_force needs n_atoms > 0 and non-null R, "
+                    "atomic_nrs, F, energy and box");
     }
-    pot->wrapper.force(n_atoms, R, atomic_nrs, F, energy, variance, box);
+    run_search(pot->failed, [&] {
+        pot->wrapper.force(n_atoms, R, atomic_nrs, F, energy, variance, box);
+    });
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -1023,12 +1240,17 @@ int gpr_potential_force_with_uncertainty(gpr_potential_t pot, long n_atoms,
                                          const double* box)
 {
     GPR_TRY
-    if (!pot) return GPR_ERR_NULL_HANDLE;
+    if (!pot) return fail(GPR_ERR_NULL_HANDLE, "null potential handle");
     if (n_atoms <= 0 || !R || !atomic_nrs || !F || !energy || !box) {
-        return GPR_ERR_INVALID_ARG;
+        return fail(GPR_ERR_INVALID_ARG,
+                    "gpr_potential_force_with_uncertainty needs n_atoms > 0 "
+                    "and non-null R, atomic_nrs, F, energy and box");
     }
-    pot->wrapper.forceWithUncertainty(n_atoms, R, atomic_nrs, F, energy,
-                                      energy_noise_rms, force_noise_rms, box);
+    run_search(pot->failed, [&] {
+        pot->wrapper.forceWithUncertainty(n_atoms, R, atomic_nrs, F, energy,
+                                          energy_noise_rms, force_noise_rms,
+                                          box);
+    });
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -1037,16 +1259,56 @@ int gpr_potential_force_with_uncertainty(gpr_potential_t pot, long n_atoms,
 // Section 8: Dimer Search
 // ======================================================================
 
-static int gpr_dimer_search_impl(
-    pot::PotentialWrapper wrapper, gpr_atoms_t atoms, const double* R_init,
-    const double* orient_init, const gpr_dimer_config_t* config,
-    const double* R_obs, const double* E_obs, const double* G_obs,
-    int n_init_obs, double* R_saddle, double* E_saddle, double* orient_out,
-    double* curvature, int* n_force_calls, int* n_gp_calls)
+static gpr_dimer_stop_t dimer_stop(atmd::DimerRelaxationTerminationReason r)
+{
+    using R = atmd::DimerRelaxationTerminationReason;
+    switch (r) {
+        case R::ForceConverged:
+            return GPR_DIMER_STOP_FORCE_CONVERGED;
+        case R::MeasuredNonDescent:
+            return GPR_DIMER_STOP_MEASURED_NON_DESCENT;
+        case R::DegenerateProbe:
+            return GPR_DIMER_STOP_DEGENERATE_PROBE;
+        case R::UninformativeRotation:
+            return GPR_DIMER_STOP_UNINFORMATIVE_ROTATION;
+        case R::AlignmentLoss:
+            return GPR_DIMER_STOP_ALIGNMENT_LOSS;
+        case R::PhaseBudget:
+            return GPR_DIMER_STOP_ITERATION_BUDGET;
+        case R::InteratomicCollapse:
+            return GPR_DIMER_STOP_INTERATOMIC_COLLAPSE;
+        case R::InvalidAtomsConfiguration:
+            return GPR_DIMER_STOP_INVALID_ATOMS;
+        case R::OracleBudget:
+            return GPR_DIMER_STOP_ORACLE_BUDGET;
+        case R::InvalidParameters:
+            return GPR_DIMER_STOP_INVALID_PARAMETERS;
+        case R::Unspecified:
+            break;
+    }
+    return GPR_DIMER_STOP_UNSPECIFIED;
+}
+
+static int gpr_dimer_search_impl(pot::PotentialWrapper wrapper,
+                                 gpr_atoms_t atoms, const double* R_init,
+                                 const double* orient_init,
+                                 const gpr_dimer_config_t* config,
+                                 const double* R_obs, const double* E_obs,
+                                 const double* G_obs, int n_init_obs,
+                                 double* R_saddle, double* E_saddle,
+                                 double* orient_out, gpr_dimer_report_t& report)
 {
     int n_total = atoms->n_total;
     int n_moving = atoms->n_moving;
     int n_coords_mov = 3 * n_moving;
+
+    // A config that skipped gpr_dimer_config_defaults() has a zero dimer
+    // separation: the two images coincide and no search is defined.
+    if (!(config->dimer_sep > 0.0) || !std::isfinite(config->dimer_sep)) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "dimer_sep must be finite and positive; start from "
+                    "gpr_dimer_config_defaults()");
+    }
 
     // Build InputParameters from dimer config
     gpr::InputParameters params;
@@ -1122,10 +1384,11 @@ static int gpr_dimer_search_impl(
             }
         }
     }
-    mid_obs.E.resize(1, 1);
-    mid_obs.E(0, 0) = 0.0;
-    mid_obs.G.resize(1, n_coords_mov);
-    mid_obs.G.setZero();
+    // The midpoint carries a geometry and no measurement: the search
+    // evaluates it. A zero energy and force here would read as a measured
+    // stationary point.
+    mid_obs.E.resize(0, 1);
+    mid_obs.G.resize(0, n_coords_mov);
 
     // Initial orientation (extract moving atoms)
     gpr::Coord orient_coord;
@@ -1154,12 +1417,46 @@ static int gpr_dimer_search_impl(
         init_obs.G = Eigen::Map<const gpr::FieldMatrixd>(G_obs, n_init_obs,
                                                          n_coords_mov);
     } else {
-        init_obs = mid_obs;
+        init_obs.R.resize(0, n_coords_mov);
+        init_obs.E.resize(0, 1);
+        init_obs.G.resize(0, n_coords_mov);
+    }
+
+    // The search places moving atoms into the full configuration; a
+    // descriptor without reference positions takes them from R_init.
+    // The moving and frozen sets carry their positions, as
+    // initialize_atoms_config fills them for the Python driver.
+    gpr::AtomsConfiguration atoms_config = atoms->config;
+    if (atoms_config.positions.size() == 0)
+        atoms_config.positions =
+            Eigen::Map<const gpr::FieldMatrixd>(R_init, 1, 3 * n_total);
+    {
+        const gpr::Index_t n_frozen = n_total - n_moving;
+        gpr::FieldMatrixIdx moving_types = atoms_config.atoms_mov.type;
+        atoms_config.atoms_mov.resize(n_moving);
+        atoms_config.atoms_mov.type = moving_types;
+        if (n_frozen > 0) atoms_config.atoms_froz_inactive.resize(n_frozen);
+        gpr::Index_t moving = 0;
+        gpr::Index_t frozen = 0;
+        for (gpr::Index_t i = 0; i < n_total; ++i) {
+            const auto position = gpr::coord::at(atoms_config.positions, i);
+            if (atoms_config.is_frozen(0, i) == FROZEN_ATOM) {
+                gpr::coord::set(atoms_config.atoms_froz_inactive.positions, 0,
+                                frozen, position);
+                atoms_config.atoms_froz_inactive.type(0, frozen) =
+                    atoms_config.type(0, i);
+                ++frozen;
+            } else {
+                gpr::coord::set(atoms_config.atoms_mov.positions, 0, moving,
+                                position);
+                ++moving;
+            }
+        }
     }
 
     // Create and run dimer
     atmd::AtomicDimer dimer;
-    dimer.initialize(params, init_obs, mid_obs, orient_coord, atoms->config);
+    dimer.initialize(params, init_obs, mid_obs, orient_coord, atoms_config);
 
     // Apply uncertainty-quantification mode + variance-gate config
     // from the C-API caller. All default to MAP / no-gate which is
@@ -1219,8 +1516,19 @@ static int gpr_dimer_search_impl(
         // numerically off.
         dimer.setVarianceAcceptTauRelative(1.0e-5);
     }
+    if (report.max_oracle_calls > 0)
+        dimer.setMaxOracleCalls(report.max_oracle_calls);
 
     dimer.execute(wrapper);
+
+    const auto reason = dimer.getRelaxationTerminationReason();
+    if (reason ==
+        atmd::DimerRelaxationTerminationReason::InvalidAtomsConfiguration)
+        return fail(GPR_ERR_INVALID_ARG,
+                    "the atoms configuration has no moving-atom set");
+    if (reason == atmd::DimerRelaxationTerminationReason::InvalidParameters)
+        return fail(GPR_ERR_INVALID_ARG,
+                    "the dimer parameters cannot define a dimer");
 
     // Extract results
     auto final_coord = dimer.getFinalCoordOfMidPoint();
@@ -1258,14 +1566,31 @@ static int gpr_dimer_search_impl(
         }
     }
 
-    if (curvature) *curvature = dimer.getFinalCurvature();
-    if (n_force_calls)
-        *n_force_calls = static_cast<int>(dimer.getTotalForceCalls());
-    if (n_gp_calls)
-        *n_gp_calls = static_cast<int>(dimer.getTotalGPRForceCalls());
-
+    report.converged = dimer.getConverged() ? 1 : 0;
+    report.stop = dimer_stop(reason);
+    report.curvature = dimer.getFinalCurvature();
+    report.final_force_norm = dimer.getFinalForceNormForConvergence();
+    report.n_force_calls = static_cast<long>(dimer.getTotalForceCalls());
+    report.n_gp_calls = static_cast<long>(dimer.getTotalGPRForceCalls());
+    report.n_iterations = static_cast<long>(dimer.getIterations());
+    const auto zero_level = dimer.getEnergyZeroLevel();
+    report.energy_zero_level = zero_level.size() > 0 ? zero_level(0, 0) : 0.0;
     return GPR_SUCCESS;
 }
+
+// The legacy entry points report through optional scalars.
+static void copy_legacy_dimer_outputs(const gpr_dimer_report_t& report,
+                                      double* curvature, int* n_force_calls,
+                                      int* n_gp_calls)
+{
+    if (curvature) *curvature = report.curvature;
+    if (n_force_calls) *n_force_calls = static_cast<int>(report.n_force_calls);
+    if (n_gp_calls) *n_gp_calls = static_cast<int>(report.n_gp_calls);
+}
+
+static constexpr const char* kDimerNullArgs =
+    "dimer search needs non-null potential, atoms, R_init, orient_init, "
+    "config, R_saddle and E_saddle";
 
 int gpr_dimer_search(gpr_force_fn force_fn, void* user_data, gpr_atoms_t atoms,
                      const double* R_init, const double* orient_init,
@@ -1275,21 +1600,56 @@ int gpr_dimer_search(gpr_force_fn force_fn, void* user_data, gpr_atoms_t atoms,
                      double* curvature, int* n_force_calls, int* n_gp_calls)
 {
     GPR_TRY
-    if (!force_fn || !atoms || !R_init || !orient_init || !config) {
-        return GPR_ERR_INVALID_ARG;
-    }
-    if (!R_saddle || !E_saddle) return GPR_ERR_INVALID_ARG;
+    if (!force_fn || !atoms || !R_init || !orient_init || !config ||
+        !R_saddle || !E_saddle)
+        return fail(GPR_ERR_INVALID_ARG, kDimerNullArgs);
 
-    auto wrapper = pot::PotentialWrapper(
-        [force_fn, user_data](long N, const double* R, const int* aNrs,
-                              double* F, double* U, double* var,
-                              const double* box) {
-            force_fn(N, R, aNrs, F, U, var, box, user_data);
-        });
-    return gpr_dimer_search_impl(std::move(wrapper), atoms, R_init, orient_init,
-                                 config, R_obs, E_obs, G_obs, n_init_obs,
-                                 R_saddle, E_saddle, orient_out, curvature,
-                                 n_force_calls, n_gp_calls);
+    auto failed = make_oracle_flag();
+    auto wrapper = make_force_wrapper(force_fn, user_data, failed);
+    gpr_dimer_report_t report{};
+    report.struct_size = sizeof(report);
+    const int status = run_search(failed, [&] {
+        return gpr_dimer_search_impl(
+            std::move(wrapper), atoms, R_init, orient_init, config, R_obs,
+            E_obs, G_obs, n_init_obs, R_saddle, E_saddle, orient_out, report);
+    });
+    copy_legacy_dimer_outputs(report, curvature, n_force_calls, n_gp_calls);
+    return status;
+    GPR_CATCH
+}
+
+int gpr_dimer_search_report(gpr_potential_t pot, gpr_atoms_t atoms,
+                            const double* R_init, const double* orient_init,
+                            const gpr_dimer_config_t* config,
+                            const double* R_obs, const double* E_obs,
+                            const double* G_obs, int n_init_obs,
+                            double* R_saddle, double* E_saddle,
+                            double* orient_out, gpr_dimer_report_t* report)
+{
+    GPR_TRY
+    if (!pot || !atoms || !R_init || !orient_init || !config || !R_saddle ||
+        !E_saddle)
+        return fail(GPR_ERR_INVALID_ARG, kDimerNullArgs);
+    if (!report || report->struct_size < offsetof(gpr_dimer_report_t, stop) +
+                                             sizeof(gpr_dimer_stop_t))
+        return fail(GPR_ERR_INVALID_ARG,
+                    "report must be set with struct_size = "
+                    "sizeof(gpr_dimer_report_t)");
+
+    // Copy in the fields the caller's struct carries, run on a full local
+    // struct, and copy back only what fits the caller's size.
+    gpr_dimer_report_t local{};
+    const std::size_t shared = std::min(report->struct_size, sizeof(local));
+    std::memcpy(&local, report, shared);
+    local.struct_size = sizeof(local);
+    const int status = run_search(pot->failed, [&] {
+        return gpr_dimer_search_impl(pot->wrapper, atoms, R_init, orient_init,
+                                     config, R_obs, E_obs, G_obs, n_init_obs,
+                                     R_saddle, E_saddle, orient_out, local);
+    });
+    local.struct_size = report->struct_size;
+    std::memcpy(report, &local, shared);
+    return status;
     GPR_CATCH
 }
 
@@ -1303,15 +1663,19 @@ int gpr_dimer_search_potential(gpr_potential_t pot, gpr_atoms_t atoms,
                                int* n_force_calls, int* n_gp_calls)
 {
     GPR_TRY
-    if (!pot || !atoms || !R_init || !orient_init || !config) {
-        return GPR_ERR_INVALID_ARG;
-    }
-    if (!R_saddle || !E_saddle) return GPR_ERR_INVALID_ARG;
+    if (!pot || !atoms || !R_init || !orient_init || !config || !R_saddle ||
+        !E_saddle)
+        return fail(GPR_ERR_INVALID_ARG, kDimerNullArgs);
 
-    return gpr_dimer_search_impl(pot->wrapper, atoms, R_init, orient_init,
-                                 config, R_obs, E_obs, G_obs, n_init_obs,
-                                 R_saddle, E_saddle, orient_out, curvature,
-                                 n_force_calls, n_gp_calls);
+    gpr_dimer_report_t report{};
+    report.struct_size = sizeof(report);
+    const int status = run_search(pot->failed, [&] {
+        return gpr_dimer_search_impl(pot->wrapper, atoms, R_init, orient_init,
+                                     config, R_obs, E_obs, G_obs, n_init_obs,
+                                     R_saddle, E_saddle, orient_out, report);
+    });
+    copy_legacy_dimer_outputs(report, curvature, n_force_calls, n_gp_calls);
+    return status;
     GPR_CATCH
 }
 
@@ -1391,14 +1755,17 @@ static gpr_neb_t run_c_neb_search(gpr::neb::NEBOracle cpp_oracle,
 {
     gpr::neb::GPNEBConfig neb_cfg;
     apply_c_neb_config(config, neb_cfg);
+    // gpNEB applies its configured factorization process-wide; carry the
+    // one gpr_set_linalg_mode selected.
+    neb_cfg.linalg_mode = gpr::linalg::distributedFactorization();
     Eigen::VectorXd initial =
         Eigen::Map<const Eigen::VectorXd>(R_initial, n_coords);
     Eigen::VectorXd final_state =
         Eigen::Map<const Eigen::VectorXd>(R_final, n_coords);
-    auto* result = new gpr_neb_s;
+    auto result = std::make_unique<gpr_neb_s>();
     result->result = gpr::neb::gpNEB(std::move(cpp_oracle), initial,
                                      final_state, n_images, neb_cfg);
-    return result;
+    return result.release();
 }
 
 gpr_neb_t gpr_neb_search(gpr_oracle_fn oracle, void* user_data,
@@ -1408,24 +1775,30 @@ gpr_neb_t gpr_neb_search(gpr_oracle_fn oracle, void* user_data,
 {
     GPR_TRY
     if (!oracle || !R_initial || !R_final || !config) {
-        set_error("null argument to gpr_neb_search");
+        (void)fail(GPR_ERR_INVALID_ARG, "null argument to gpr_neb_search");
         return nullptr;
     }
     if (n_coords <= 0 || n_images <= 0) {
-        set_error("n_coords and n_images must be positive");
+        (void)fail(GPR_ERR_INVALID_ARG,
+                   "n_coords and n_images must be positive");
         return nullptr;
     }
 
+    auto failed = make_oracle_flag();
     gpr::neb::NEBOracle cpp_oracle =
-        [oracle, user_data, n_coords](
+        [oracle, user_data, n_coords, failed](
             const Eigen::VectorXd& pos) -> std::pair<double, Eigen::VectorXd> {
-        double e;
+        double e = 0.0;
         Eigen::VectorXd g(n_coords);
         oracle(n_coords, pos.data(), &e, g.data(), user_data);
+        if (!std::isfinite(e) || !g.allFinite())
+            throw_oracle_failure(failed, "non-finite energy or gradient");
         return {e, g};
     };
-    return run_c_neb_search(std::move(cpp_oracle), R_initial, R_final, n_coords,
-                            n_images, config);
+    return run_search(failed, [&] {
+        return run_c_neb_search(std::move(cpp_oracle), R_initial, R_final,
+                                n_coords, n_images, config);
+    });
     GPR_CATCH_NULL
 }
 
@@ -1436,11 +1809,13 @@ gpr_neb_t gpr_neb_search_potential(gpr_potential_t pot, const int* atomic_nrs,
 {
     GPR_TRY
     if (!pot || !atomic_nrs || !box || !R_initial || !R_final || !config) {
-        set_error("null argument to gpr_neb_search_potential");
+        (void)fail(GPR_ERR_INVALID_ARG,
+                   "null argument to gpr_neb_search_potential");
         return nullptr;
     }
     if (n_coords <= 0 || n_coords % 3 != 0 || n_images <= 0) {
-        set_error("n_coords must be a positive multiple of 3");
+        (void)fail(GPR_ERR_INVALID_ARG,
+                   "n_coords must be a positive multiple of 3");
         return nullptr;
     }
 
@@ -1452,14 +1827,30 @@ gpr_neb_t gpr_neb_search_potential(gpr_potential_t pot, const int* atomic_nrs,
     auto factory = [wrapper = pot->wrapper]() { return wrapper; };
     auto cpp_oracle = gpr::neb::makeLazyPotentialOracle(
         std::move(factory), std::move(z), box_arr, oracle_calls);
-    return run_c_neb_search(std::move(cpp_oracle), R_initial, R_final, n_coords,
-                            n_images, config);
+    return run_search(pot->failed, [&] {
+        return run_c_neb_search(std::move(cpp_oracle), R_initial, R_final,
+                                n_coords, n_images, config);
+    });
     GPR_CATCH_NULL
 }
 
 int gpr_neb_result_converged(gpr_neb_t result)
 {
     return (result && result->result.converged) ? 1 : 0;
+}
+
+int gpr_neb_result_convergence_status(gpr_neb_t result)
+{
+    if (!result) return GPR_NEB_NOT_CONVERGED;
+    switch (result->result.convergence_status) {
+        case gpr::neb::GPNEBConvergenceStatus::ForceTolerance:
+            return GPR_NEB_FORCE_TOLERANCE;
+        case gpr::neb::GPNEBConvergenceStatus::ModelNoiseFloor:
+            return GPR_NEB_MODEL_NOISE_FLOOR;
+        case gpr::neb::GPNEBConvergenceStatus::NotConverged:
+            break;
+    }
+    return GPR_NEB_NOT_CONVERGED;
 }
 
 int gpr_neb_result_oracle_calls(gpr_neb_t result)
@@ -1492,10 +1883,10 @@ int gpr_neb_result_image_positions(gpr_neb_t result, int image_idx, double* out,
                                    int n_coords)
 {
     GPR_TRY
-    if (!result || !result->result.path) return GPR_ERR_NULL_HANDLE;
+    if (!result || !result->result.path) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
     if (!out || image_idx < 0 ||
         image_idx >= result->result.path->numImages()) {
-        return GPR_ERR_INVALID_ARG;
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
     }
 
     const auto& pos = result->result.path->image(image_idx).positions;
@@ -1508,10 +1899,10 @@ int gpr_neb_result_image_positions(gpr_neb_t result, int image_idx, double* out,
 int gpr_neb_result_image_energy(gpr_neb_t result, int image_idx, double* out)
 {
     GPR_TRY
-    if (!result || !result->result.path) return GPR_ERR_NULL_HANDLE;
+    if (!result || !result->result.path) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
     if (!out || image_idx < 0 ||
         image_idx >= result->result.path->numImages()) {
-        return GPR_ERR_INVALID_ARG;
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
     }
 
     *out = result->result.path->image(image_idx).energy;
@@ -1522,8 +1913,8 @@ int gpr_neb_result_image_energy(gpr_neb_t result, int image_idx, double* out)
 int gpr_neb_result_all_energies(gpr_neb_t result, double* out, int n_total)
 {
     GPR_TRY
-    if (!result || !result->result.path) return GPR_ERR_NULL_HANDLE;
-    if (!out) return GPR_ERR_INVALID_ARG;
+    if (!result || !result->result.path) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
 
     int n = result->result.path->numImages();
     int copy_n = std::min(n_total, n);
@@ -1550,17 +1941,24 @@ int gpr_minimize(gpr_oracle_fn oracle, void* user_data, const double* R_init,
                  int* n_oracle_calls)
 {
     GPR_TRY
-    if (!oracle || !R_init || !atoms || !config) return GPR_ERR_INVALID_ARG;
-    if (!R_final || !E_final) return GPR_ERR_INVALID_ARG;
-    if (n_coords <= 0) return GPR_ERR_INVALID_ARG;
+    if (!oracle || !R_init || !atoms || !config || !R_final || !E_final)
+        return fail(GPR_ERR_INVALID_ARG,
+                    "gpr_minimize needs non-null oracle, R_init, atoms, "
+                    "config, R_final and E_final");
+    if (n_coords <= 0)
+        return fail(GPR_ERR_INVALID_ARG, "n_coords must be positive");
 
-    // Map C oracle
+    // Map C oracle. The minimizer has no rejected-trial path, so the first
+    // failed evaluation ends the run with GPR_ERR_ORACLE.
+    auto failed = make_oracle_flag();
     gpr::optim::OracleFn cpp_oracle =
-        [oracle, user_data, n_coords](
+        [oracle, user_data, n_coords, failed](
             const Eigen::VectorXd& pos) -> std::pair<double, Eigen::VectorXd> {
-        double e;
+        double e = 0.0;
         Eigen::VectorXd g(n_coords);
         oracle(n_coords, pos.data(), &e, g.data(), user_data);
+        if (!std::isfinite(e) || !g.allFinite())
+            throw_oracle_failure(failed, "non-finite energy or gradient");
         return {e, g};
     };
 
@@ -1583,8 +1981,10 @@ int gpr_minimize(gpr_oracle_fn oracle, void* user_data, const double* R_init,
     Eigen::VectorXd x_init =
         Eigen::Map<const Eigen::VectorXd>(R_init, n_coords);
 
-    auto result =
-        gpr::optim::gp_minimize(cpp_oracle, x_init, atoms->config, min_cfg);
+    auto result = run_search(failed, [&] {
+        return gpr::optim::gp_minimize(cpp_oracle, x_init, atoms->config,
+                                       min_cfg);
+    });
 
     std::memcpy(R_final, result.x_final.data(), n_coords * sizeof(double));
     *E_final = result.e_final;
@@ -1606,7 +2006,8 @@ int gpr_potential_lj(const double* x, int n_atoms, double epsilon, double sigma,
                      double* E_out, double* G_out)
 {
     GPR_TRY
-    if (!x || !E_out || !G_out || n_atoms <= 0) return GPR_ERR_INVALID_ARG;
+    if (!x || !E_out || !G_out || n_atoms <= 0)
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
 
     std::vector<double> xv(x, x + 3 * n_atoms);
     auto [e, g] = gpr::potentials::lj_energy_gradient(xv, epsilon, sigma);
@@ -1619,7 +2020,7 @@ int gpr_potential_lj(const double* x, int n_atoms, double epsilon, double sigma,
 int gpr_potential_muller_brown(const double* xy, double* E_out, double* G_out)
 {
     GPR_TRY
-    if (!xy || !E_out || !G_out) return GPR_ERR_INVALID_ARG;
+    if (!xy || !E_out || !G_out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
 
     std::vector<double> xyv(xy, xy + 2);
     auto [e, g] = gpr::potentials::muller_brown_energy_gradient(xyv);
@@ -1633,7 +2034,7 @@ int gpr_potential_muller_brown(const double* xy, double* E_out, double* G_out)
 int gpr_potential_leps(const double* r, double* E_out, double* G_out)
 {
     GPR_TRY
-    if (!r || !E_out || !G_out) return GPR_ERR_INVALID_ARG;
+    if (!r || !E_out || !G_out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
 
     std::vector<double> rv(r, r + 2);
     auto [e, g] = gpr::potentials::leps_energy_gradient(rv);
@@ -1667,4 +2068,89 @@ void gpr_oracle_leps(int /*n_coords*/, const double* positions, double* energy,
     gpr_potential_leps(positions, energy, gradient);
 }
 
+// ======================================================================
+// Section 12: Runtime Configuration
+// ======================================================================
+
+int gpr_last_status(void)
+{
+    return g_last_status;
+}
+
+int gpr_set_linalg_mode(const char* mode)
+{
+    GPR_TRY
+    if (!mode) return fail(GPR_ERR_INVALID_ARG, "linalg mode is NULL");
+    const auto parsed = gpr::linalg::parseDistributedFactorization(mode);
+    if (!parsed) {
+        const std::string message =
+            std::string("linalg mode must be reproducible or library, got ") +
+            mode;
+        return fail(GPR_ERR_INVALID_ARG, message.c_str());
+    }
+    gpr::linalg::configureDistributedFactorization(*parsed);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+const char* gpr_linalg_mode(void)
+{
+    return gpr::linalg::distributedFactorizationName(
+        gpr::linalg::distributedFactorization());
+}
+
+int gpr_set_linalg_threads(int threads)
+{
+    GPR_TRY
+    if (threads < 1)
+        return fail(GPR_ERR_INVALID_ARG, "linalg threads must be at least 1");
+    gpr::linalg::configureLinalgThreads(threads);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_set_training_product(const char* spec)
+{
+    GPR_TRY
+    try {
+        gpr::linalg::configureTrainingProductLibrary(spec ? spec : "");
+    } catch (const std::invalid_argument&) {
+        throw;
+    } catch (const std::length_error&) {
+        throw;
+    } catch (const std::bad_alloc&) {
+        throw;
+    } catch (const std::exception& e) {
+        // A library, provider or device that cannot be loaded.
+        return fail(GPR_ERR_UNSUPPORTED, e.what());
+    }
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_training_product_configured(void)
+{
+    return gpr::linalg::trainingProductConfigured() ? 1 : 0;
+}
+
+int gpr_check_model_package(const char* path)
+{
+    GPR_TRY
+    if (!path || !*path)
+        return fail(GPR_ERR_INVALID_ARG, "model package path is empty");
+    if (!std::ifstream(path, std::ios::binary)) {
+        const std::string message =
+            std::string("cannot open model package ") + path;
+        return fail(GPR_ERR_INVALID_ARG, message.c_str());
+    }
+    try {
+        pot::requireAotiPackageRunsOnHost(path);
+    } catch (const std::bad_alloc&) {
+        throw;
+    } catch (const std::exception& e) {
+        return fail(GPR_ERR_UNSUPPORTED, e.what());
+    }
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
 }  // extern "C"

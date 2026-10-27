@@ -15,6 +15,7 @@
 
 #include <Eigen/Cholesky>
 #include <Eigen/Dense>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -25,8 +26,10 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -56,13 +59,20 @@
 #include "laplace/SteinVariational.h"  // for SteinVariationalConfig (POD)
 #ifdef USE_RGMIN
 #include <rgmin.h>
+
+#include "RgminAbi.h"
 #endif
+
+namespace funcmin {
+struct MapObjectiveConfig;
+}
 
 namespace gpr {
 namespace detail {
 template <class Inner>
 struct TiedLengthScaleObjective;
 }
+class AtomicInducingPosterior;
 class KernelOperator;
 class LaplaceINLA;  // out-param of fitLaplaceFromScratch (impl in cpp)
 namespace laplace {
@@ -92,7 +102,8 @@ class SteinVariational;  // fwd
 ///   d12 = -2 J_n[:,F] J_m[:,F]^T,
 ///   d1  =  2 c_n 1^T - 2 J_n[:,F] Q[:,F]^T,   c_n(i) = sum_f J_n(i,f) Q(i,f),
 ///   d2  =  2 1 c_m^T - 2 Q[:,F] J_m[:,F]^T,
-/// so a block is three small matrix products of rank <= |F| + 1 instead of a
+/// so a block is three small matrix products of rank at most the number of
+/// force rows plus one instead of a
 /// walk over atom pairs, and the factors are O(n_conf d_feat D) in memory.
 struct FactoredTrainingGeometry {
     EigenMatrix Q;               ///< n_conf x d_feat
@@ -100,6 +111,20 @@ struct FactoredTrainingGeometry {
     std::vector<std::vector<Index_t>> features_by_pt;
     Index_t n_pt = 0;
     bool valid = false;
+};
+
+/// A fallback block consumer initializes the dense Jacobians once. Pair-local
+/// assembly uses its compact geometry without allocating these factors.
+struct LazyFactoredTrainingGeometry {
+    LazyFactoredTrainingGeometry(const AtomsConfiguration& conf,
+                                 const FieldMatrixd& rows)
+        : configuration(conf), coordinates(rows)
+    {
+    }
+    AtomsConfiguration configuration;
+    FieldMatrixd coordinates;
+    std::once_flag initialize;
+    FactoredTrainingGeometry factors;
 };
 
 [[nodiscard]] bool buildFactoredTrainingGeometry(
@@ -202,6 +227,7 @@ struct TrainingKernelGeometry {
     bool streamed = false;
     std::vector<FieldMatrixd> x_loc_by_dim;  ///< indexed by dimension value
     FactoredTrainingGeometry factors;        ///< streamed blocks come from here
+    std::shared_ptr<LazyFactoredTrainingGeometry> lazy_factors;
     /// Pair-local tiles: the joint covariance and its hyperparameter
     /// contractions per configuration pair, the assembly and gradient of
     /// choice whenever it is valid.
@@ -211,6 +237,7 @@ struct TrainingKernelGeometry {
         streamed = false;
         x_loc_by_dim.clear();
         factors = FactoredTrainingGeometry{};
+        lazy_factors.reset();
         pair_local = pairlocal::Geometry{};
         blocks.clear();
         shared_distance_neg_per_pt.clear();
@@ -330,6 +357,29 @@ public:
         return model_profile_;
     }
 
+    /// Fit an additive atomic-environment posterior to complete physical
+    /// energy and Cartesian-gradient observations. Refits optimize the full
+    /// atomic parameter vector; pair-length active-refit masks do not apply.
+    void setAtomicEnvironmentModel(bool enabled);
+    [[nodiscard]] bool atomicEnvironmentModelEnabled() const noexcept
+    {
+        return atomic_environment_model_;
+    }
+    [[nodiscard]] bool atomicEnvironmentPosteriorBuilt() const;
+    [[nodiscard]] Eigen::Index atomicEnvironmentInducingCount() const;
+
+    struct AtomicEnvironmentParameterState {
+        bool enabled = false;
+        std::vector<int> species;
+        Eigen::VectorXd theta;
+    };
+    [[nodiscard]] AtomicEnvironmentParameterState
+    atomicEnvironmentParameterState() const;
+    /// Restore the atomic parameter domain and invalidate its conditioning.
+    /// The caller rebuilds the posterior on the observations it retains.
+    void restoreAtomicEnvironmentParameterState(
+        const AtomicEnvironmentParameterState& state);
+
     /**
      * @brief Set up hyperparameters for GPR.
      * @param all_obs Structure of all observations
@@ -353,6 +403,18 @@ public:
     bool configureModeRefit(
         const Observation& oracle, const Coord& mode, double force_tolerance,
         ConvergenceNormType force_norm = ConvergenceNormType::L2_NORM);
+    /// Measurements shared by adjacent refit decisions on an unchanged
+    /// posterior. The report belongs to the caller and retains no model cache.
+    class RefitTrustReport {
+    public:
+        RefitTrustReport() = default;
+
+    private:
+        friend class GaussianProcessRegression;
+        struct State;
+        std::shared_ptr<const State> state_;
+    };
+
     /// Select the active lengths using the lowest eigenvector of the
     /// Cartesian mean Hessian at the least trusted acquired observation.
     /// Every acquired row must satisfy the force uncertainty and error
@@ -361,7 +423,8 @@ public:
     /// The maximum-atom RMS is sqrt(max_a trace(Cov(F_a))).
     bool configureMinimumModeRefit(
         const Observation& oracle, double force_tolerance,
-        ConvergenceNormType force_norm = ConvergenceNormType::L2_NORM);
+        ConvergenceNormType force_norm = ConvergenceNormType::L2_NORM,
+        const RefitTrustReport* trust_report = nullptr);
     /// Agreement between measured rows and the current posterior.
     enum class MeasuredRowVerdict { Unmeasurable, Consistent, Contradicted };
     /// Compare every measured row with the posterior it was drawn against.
@@ -371,10 +434,18 @@ public:
     /// posterior explains within its own uncertainty leave the hyperparameters
     /// in place; conditioning on the rows is what reduces the uncertainty.
     /// Unmeasurable when no fitted, decomposed posterior exists or the rows
-    /// carry no measured forces.
+    /// carry no measured forces. ~evidence_nats~, when given, receives the
+    /// contradiction evidence of the rows: the sum over rows with error e
+    /// above spread sd of (e/sd)^2/2 - 1/2, in nats.
+    /// variance_calibration scales the posterior force variance before
+    /// the comparison: the dimer's own measured calibration of that
+    /// variance, never below one, so a posterior its trials found
+    /// overconfident is not contradicted by every row it predicts.
     MeasuredRowVerdict measuredRowsAgreeWithPosterior(
         const Observation& rows, ConvergenceNormType force_norm,
-        double* max_force_error = nullptr, double* max_force_sd = nullptr);
+        double* max_force_error = nullptr, double* max_force_sd = nullptr,
+        double* evidence_nats = nullptr, double variance_calibration = 1.0,
+        RefitTrustReport* trust_report = nullptr);
     /// Fitted hyperparameters installed from outside the optimizer, e.g. a
     /// seed kernel handed over by the band that produced the training rows.
     void markHyperparametersFitted() noexcept
@@ -525,7 +596,11 @@ public:
      * training points
      *
      * @param x Training input vectors to GP
+     * @param x_ind Per-row observation type or derivative-channel indices
      * @param cov_matrix Noisy covariance matrix for observations y
+     * @param serial_per_rank Assemble a complete local matrix without a
+     *                        collective reduction
+     * @param include_constant Include the constant covariance component
      */
     void evaluateTrainingCovarianceMatrix(const EigenMatrix& x,
                                           const Eigen::VectorXd& x_ind,
@@ -547,7 +622,8 @@ public:
     /// The theta-independent block geometry of the rows a hyperparameter
     /// fit evaluates, built on the first objective evaluation of the fit
     /// and reused by the rest; nullptr when the rows have no geometry.
-    /// Keyed on the rows themselves and released when the fit ends.
+    /// Keyed on coordinates, observation channels, kernel geometry and
+    /// execution layout; released when the fit ends.
     [[nodiscard]] const TrainingKernelGeometry* fitGeometryFor(
         const EigenMatrix& x, const Eigen::VectorXd& x_ind) const;
     void releaseFitGeometry() const noexcept;
@@ -747,8 +823,12 @@ public:
      * formed with all functions.
      *
      * @param x1 First input vector
+     * @param x1_ind Observation type or derivative-channel indices for rows of x1
      * @param x2 Second input vector
+     * @param x2_ind Observation type or derivative-channel indices for rows of x2
      * @param C Covariance matrix
+     * @param serial_per_rank Assemble a complete local matrix without a
+     *                        collective reduction
      */
     void evaluateCovarianceMatrix(const EigenMatrix& x1, const EigenMatrix& x2,
                                   const Eigen::VectorXd& x1_ind,
@@ -776,7 +856,11 @@ public:
      * inputs and Y is observations (regression) or latent values (non-Gaussian
      * likelihood).
      * @param w Vector of combined parameters from covariance functions and
-     * likelyhood
+     * likelihood
+     * @param x Training input vectors
+     * @param x_ind Per-row observation type or derivative-channel indices
+     * @param y Observed target values aligned with the rows of x
+     * @param energy_and_gradient Output energy and parameter gradient
      */
     // i.e. gp_eg
     void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
@@ -891,7 +975,10 @@ public:
      * model's target units, so a caller prunes by comparing against the
      * likelihood noise. Returns false when the model cannot be
      * factored, in which case nothing may be pruned. With collective=true,
-     * every process in the model's group participates in factor reuse.
+     * every process in the model's group participates in factor reuse; a
+     * call that cannot reuse the training factor shares the covariance
+     * blocks and the scored observations out across the processes, and
+     * every process receives the values of a rank-local call.
      */
     [[nodiscard]] bool observationBandInfluence(const Observation& observation,
                                                 const Coord& band_positions,
@@ -943,7 +1030,6 @@ public:
      * given images \e R according to a GPR model.
      *
      * @param image1 Observation at image 1
-     * @param num_of_calls Number of calls for GPR potential
      */
     void calculatePotential(Observation& image1);
 
@@ -1317,7 +1403,7 @@ public:
     // Disable output target standardization (y_scale_=1, y_mean_=0): the GP
     // trains on raw E/G targets. For the HS-SVD path, whose stable basis solves
     // at cond=1 regardless of target scale, normalization is unnecessary; this
-    // exposes whether the prediction cancellation (max|alpha|) actually harms
+    // exposes whether prediction cancellation (maximum absolute alpha) harms
     // the forces. Config-routed, not an envvar.
     void setDisableOutputNormalization(bool d) noexcept
     {
@@ -1341,6 +1427,23 @@ public:
     [[nodiscard]] bool getDisableOutputNormalization() const noexcept
     {
         return disable_output_normalization_;
+    }
+    /// Floor the output standardization scale at the energy the gradient
+    /// data imply. A near-flat energy target has a collapsing standard
+    /// deviation, and dividing the Cartesian gradient by it amplifies the
+    /// standardized gradient targets without bound; the fixed standardized
+    /// noise then stops regularizing them. The floor is
+    /// sqrt(jitter) * rms(abs(G_row)) * rms(abs(R_row - mean R)), an energy built
+    /// from the gradient scale (eV/A), the spread of the sampled geometries
+    /// (A) and the model's own relative noise. It raises a collapsing scale
+    /// only. Default off.
+    void setOutputScaleFloor(bool enabled) noexcept
+    {
+        output_scale_floor_ = enabled;
+    }
+    [[nodiscard]] bool outputScaleFloor() const noexcept
+    {
+        return output_scale_floor_;
     }
     /// Use the same affine output coordinates as another GP.
     ///
@@ -1525,6 +1628,12 @@ public:
     [[nodiscard]] bool pairLocalTilesEnabled() const noexcept
     {
         return use_pair_local_tiles_;
+    }
+    /// Complete energy/gradient layouts may assemble directional curvature
+    /// from pair tiles, with one owner per tile on distributed layouts.
+    void setPairLocalDirectionalTiles(bool enabled) noexcept
+    {
+        use_pair_local_directional_tiles_ = enabled;
     }
     void setPrincipledNugget(bool use) noexcept
     {
@@ -1784,6 +1893,11 @@ public:
     {
         return variance_subset_queries_;
     }
+    [[nodiscard]] std::size_t varianceSubsetFactorizationsForTesting()
+        const noexcept
+    {
+        return variance_subset_factorizations_;
+    }
     /// The anneal stage before the local MAP fit (AnnealStage.h): a box
     /// ensemble of `replicas` chains with `budget` work units, run on the
     /// first fit and on every `every`-th fit after it.
@@ -1795,9 +1909,18 @@ public:
     /// above the force tolerance, or a local fit that did not converge);
     /// a positive `every` runs it on every such fit regardless. The box
     /// half-width is the length-scale prior's scale.
+    /// A build without the anneal subproject refuses the stage instead of
+    /// accepting the request and fitting without it.
     void setAnnealStage(bool enabled, std::size_t budget, std::size_t replicas,
-                        std::size_t every, std::uint64_t seed) noexcept
+                        std::size_t every, std::uint64_t seed)
     {
+#ifndef USE_ANNEAL
+        if (enabled)
+            throw std::invalid_argument(
+                "the anneal stage is not compiled into this build: configure "
+                "with -Duse_anneal=enabled (the anneal subproject needs "
+                "rgmin)");
+#endif
         anneal_enabled_ = enabled;
         anneal_budget_ = budget;
         anneal_replicas_ = replicas == 0 ? 1 : replicas;
@@ -1841,8 +1964,22 @@ public:
         return last_fit_evaluations_;
     }
 #ifdef USE_RGMIN
-    /// Fits the rgmin sessions started from the previous fit's memory.
+    /// Fits the rgmin sessions opened with the previous fit's record.
     [[nodiscard]] std::size_t rgminWarmStartsForTesting() const noexcept;
+    /// Curvature pairs the last rgmin fit transplanted from that record.
+    [[nodiscard]] std::size_t rgminWarmPairsForTesting() const noexcept;
+    /// Transplant the previous fit's record into the next fit (default
+    /// false: every fit opens a fresh session at the previous optimum with
+    /// the cold opening step). The record is the accepted steps of the last
+    /// converged fit as curvature pairs, taken only when the move they
+    /// propose for the new gradient stays within the opening trust, and
+    /// dropped when measured rows contradict the posterior
+    /// (measuredRowsAgreeWithPosterior;
+    /// funcmin::RgminOpt::setPersistentSession).
+    void setRgminWarmStart(bool keep) noexcept
+    {
+        rgmin_warm_start_ = keep;
+    }
     /// Drop the rgmin sessions' memory: the next fit starts cold. Called
     /// when the parameters move to another basin (an anneal stage).
     void forgetRgminSessions() noexcept;
@@ -1879,12 +2016,76 @@ public:
     {
         return fps_options.history;
     }
+    /// Policy for a subset fit that does not converge. True (default) refits
+    /// on every retained row with every length scale active, which swaps the
+    /// estimator for a different objective. False keeps the subset
+    /// estimator: the feasible improvement (or the input theta) stands, and
+    /// the all-rows fit runs only when the subset objective is not
+    /// evaluable at either point, since the subset then carries no
+    /// likelihood to optimize.
+    void setSubsetFailureEscalation(bool enabled) noexcept
+    {
+        subset_failure_escalation_ = enabled;
+    }
+    [[nodiscard]] bool subsetFailureEscalation() const noexcept
+    {
+        return subset_failure_escalation_;
+    }
+    /// Largest distance, in log-hyperparameter units, the first step of a
+    /// cold rgmin MAP fit may move the parameters
+    /// (RgminOpt::setInitialLogMove). Zero leaves the first step to the solver.
+    void setRgminInitialLogMove(double distance) noexcept
+    {
+        rgmin_initial_log_move_ = distance;
+    }
+    [[nodiscard]] double rgminInitialLogMove() const noexcept
+    {
+        return rgmin_initial_log_move_;
+    }
+    /// True (default) lowers the opening step of the whole cold session so
+    /// its first trial moves at most the bound; false caps the first step
+    /// only.
+    void setRgminInitialLogMoveWholeSession(bool whole_session) noexcept
+    {
+        rgmin_initial_log_move_whole_session_ = whole_session;
+    }
+    /// Skip a hyperparameter fit whose objective the previous converged fit
+    /// already minimized. The fitted theta depends on the fit subset and the
+    /// start only: when an append leaves the selected rows unchanged and the
+    /// model still holds the theta that fit returned, the fit has nothing to
+    /// minimize and the new rows are conditioned at that theta. Default off.
+    void setSkipUnchangedSubsetFit(bool enabled) noexcept
+    {
+        skip_unchanged_subset_fit_ = enabled;
+    }
+    [[nodiscard]] bool skipUnchangedSubsetFit() const noexcept
+    {
+        return skip_unchanged_subset_fit_;
+    }
+    /// Fits skipped because the subset and the theta were unchanged.
+    [[nodiscard]] std::size_t unchangedSubsetFitSkipsForTesting() const noexcept
+    {
+        return unchanged_subset_fit_skips_;
+    }
+    /// Training configurations in the objective of the last hyperparameter
+    /// fit (the farthest-point subset, or every row after an escalation).
+    [[nodiscard]] std::size_t lastFitConfigurationsForTesting() const noexcept
+    {
+        return last_fit_configurations_;
+    }
     /// True when the last ~optimize~ started from a theta outside the MAP
     /// amplitude barrier of the rows it fitted; such a fit cannot move and
     /// the caller should re-seed the hyperparameters.
     [[nodiscard]] bool lastWarmStartInfeasible() const noexcept
     {
         return last_warm_start_infeasible_;
+    }
+    /// The kernel hyperparameters as the optimizer sees them (log
+    /// magnitude, log length scales); empty without a kernel.
+    [[nodiscard]] Eigen::VectorXd fittedKernelParameters() const
+    {
+        return sexpat_cov_func != nullptr ? sexpat_cov_func->combineParameters()
+                                          : Eigen::VectorXd();
     }
 
     void setHyperparameterActiveMaskForTesting(const std::vector<bool>& mask)
@@ -1905,6 +2106,12 @@ public:
     {
         scg_opt_settings.common.tolerance_func = objective;
         scg_opt_settings.common.tolerance_sol = step;
+    }
+    /// The fit's step tolerance: a hyperparameter shift below it is one the
+    /// optimizer itself treats as no move.
+    [[nodiscard]] double fitStepTolerance() const noexcept
+    {
+        return scg_opt_settings.common.tolerance_sol;
     }
     [[nodiscard]] bool lastScgFallbackUsedForTesting() const noexcept
     {
@@ -2023,6 +2230,18 @@ public:
     {
         return hssvd_objective_trace_basis_.size() > 0;
     }
+    [[nodiscard]] Eigen::Index
+    hssvdObjectivePendingReplicatedEntriesForTesting() const noexcept
+    {
+        return hssvd_objective_pending_covariance_.size();
+    }
+#ifdef GPR_LINALG_SCALAPACK
+    [[nodiscard]] std::size_t
+    hssvdObjectivePendingDistributedCapacityForTesting() const noexcept
+    {
+        return hssvd_objective_pending_owned_.capacity();
+    }
+#endif
     [[nodiscard]] double hssvdObjectiveConditionNumberForTesting() const
     {
         return ensureHssvdObjectiveTraceBasis() ? 1.0 : 0.0;
@@ -2149,10 +2368,18 @@ public:
     }
     void calculateInlaModeLogBoundsForTesting(const Eigen::VectorXd& theta_seed,
                                               double min_lengthscale,
+                                              const EigenMatrix& x,
+                                              const Eigen::VectorXd& y,
                                               Eigen::VectorXd& lower,
                                               Eigen::VectorXd& upper) const
     {
-        calculateInlaModeLogBounds(theta_seed, min_lengthscale, lower, upper);
+        calculateInlaModeLogBounds(theta_seed, min_lengthscale,
+                                   inlaMaxLogMagnSigma2(x, y, theta_seed),
+                                   lower, upper);
+    }
+    [[nodiscard]] double inlaMinimumLengthScaleForTesting(double range_x) const
+    {
+        return inlaMinimumLengthScale(range_x);
     }
     [[nodiscard]] bool computeInlaPosteriorModeForTesting(
         const EigenMatrix& x, const Eigen::VectorXd& x_ind,
@@ -2460,6 +2687,25 @@ public:
         return sigma2;
     }
 
+    /// Physical diagonal regularisation of the training covariance: the
+    /// Gaussian likelihood variance plus the numerical jitter, both mapped
+    /// to the physical output frame. The posterior variance of a trained row
+    /// is bounded by this total, so a force-readiness ceiling built from
+    /// getSigma2() alone sits below the variance a fully resolved band can
+    /// reach whenever the jitter is not negligible.
+    [[nodiscard]] double getPhysicalTotalDiagonalRegularization() const noexcept
+    {
+        const double likelihood =
+            lik_gaussian != nullptr ? lik_gaussian->getSigma2() : 0.0;
+        const double total =
+            (std::isfinite(likelihood) && likelihood > 0.0 ? likelihood : 0.0) +
+            (std::isfinite(jitter_sigma2) && jitter_sigma2 > 0.0 ? jitter_sigma2
+                                                                 : 0.0);
+        if (!(total > 0.0))
+            return std::isfinite(sigma2) && sigma2 > 0.0 ? sigma2 : 0.0;
+        return trainingToPhysicalNoiseVariance(total);
+    }
+
     /// Fitted Gaussian likelihood noise variance sigma_n^2. This is the
     /// restricted-variance acquisition floor, not the SE signal scale
     /// SexpatCF::getMagnSigma2().
@@ -2542,6 +2788,7 @@ protected:
      * to one input vector and each row of Y corresponds to one target vector.
      *
      * @param x Matrix of coordinates
+     * @param x_ind Per-row observation type or derivative-channel indices
      * @param y Vector of energy and gradients
      * @param gradient Calculated new gradient
      */
@@ -2596,6 +2843,7 @@ protected:
      * likelihood we have z_i=E_i, that is, expected value for ith case.
      *
      * @param x Matrix of coordinates
+     * @param x_ind Per-row observation channel indices, aligned with x
      * @param y Vector of energy and gradients
      * @return Energy Calculated new energy
      */
@@ -2699,6 +2947,16 @@ private:
         CovFunc& cov_func, EigenMatrix& Ktemp, bool do_reduce = true) const;
 
 #ifdef GPR_LINALG_SCALAPACK
+    enum class DistributedCovarianceStatus { Unsupported, Invalid, Assembled };
+
+    /// Assemble owned lower blocks in factor layout, with noise and jitter.
+    /// The constant covariance is applied by the factor's rank-one update.
+    [[nodiscard]] DistributedCovarianceStatus
+    assembleTrainingCovarianceDistributedFromGeometry(
+        const TrainingKernelGeometry& geom, const EigenMatrix& x,
+        const Eigen::VectorXd& x_ind, std::vector<double>& covariance,
+        int* descriptor);
+
     bool decomposeCovarianceMatrixScalapack(const EigenMatrix& x,
                                             const Eigen::VectorXd& x_ind);
 
@@ -2707,6 +2965,13 @@ private:
         const Eigen::VectorXd& x1_ind, const Eigen::VectorXd& x2_ind,
         std::vector<double>& cov_dist, int* desc,
         linalg::BackendContext* workspace = nullptr, bool lower_only = false);
+
+    void calculateCholeskyPosteriorCovarianceDistributed(
+        linalg::BackendContext& execution, const EigenMatrix& factor,
+        const EigenMatrix& training_rows,
+        const Eigen::VectorXd& training_indices, const EigenMatrix& query_rows,
+        const Eigen::VectorXd& query_indices, const EigenMatrix& prior,
+        EigenMatrix& posterior, bool diagonal_only);
 #endif
 
 public:
@@ -2753,7 +3018,8 @@ public:
         const Eigen::VectorXd& ind_Ddim, const Eigen::VectorXd& uDdim,
         const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,
         CovFunc& cov_func, const Eigen::VectorXd& weights,
-        Eigen::VectorXd& output, bool do_reduce = true) const;
+        Eigen::VectorXd& output, bool do_reduce = true,
+        bool select_prediction_product = false) const;
 
     /**
      * @brief Assemble the directional first and second derivatives of the
@@ -2775,6 +3041,13 @@ public:
         const Eigen::VectorXd& ind_Ddim, const Eigen::VectorXd& uDdim,
         const Eigen::VectorXd& direction, EigenMatrix& first,
         EigenMatrix& second, bool serial_per_rank = false) const;
+
+    /// nullopt selects the per-channel representation. A returned false
+    /// rejects invalid data; true supplies the owned bare kernel derivatives.
+    [[nodiscard]] std::optional<bool> tryPairLocalDirectionalCovariance(
+        const TrainingKernelGeometry& geom, const Eigen::VectorXd& indices,
+        const Eigen::VectorXd& direction, EigenMatrix& first,
+        EigenMatrix& second, int rank = 0, int ranks = 1) const;
 
     // Single held-out geometry's LOCAL_LOO NLPD term: builds the small
     // dense neighborhood kernel (K_JJ), the cross block (K_iJ), and the
@@ -2983,6 +3256,23 @@ public:
                                      const Eigen::VectorXd& y,
                                      const Eigen::MatrixXd& directions,
                                      Eigen::MatrixXd& H);
+    /// Observed information of the retained fitting density in its free
+    /// log coordinates. Includes the selected MAP penalty and intrinsic
+    /// kernel priors, on the actual fit rows and target scale. The columns
+    /// of directions map these coordinates to packed kernel/noise parameters.
+    /// Returns false without a supported interior fit snapshot. Uses a
+    /// separate numerical workspace and preserves the live posterior factor.
+    bool fittedHyperparameterInformation(Eigen::MatrixXd& information,
+                                         Eigen::MatrixXd& directions);
+    /// Keep a snapshot of the fitted density after each hyperparameter fit so
+    /// fittedHyperparameterInformation can describe it. Off by default: a fit
+    /// then copies no rows, targets or kernel and leaves the distance cache
+    /// and the slice-Laplace state untouched.
+    void setRetainFittedHyperparameterDensity(bool retain) noexcept;
+    [[nodiscard]] bool retainsFittedHyperparameterDensity() const noexcept
+    {
+        return retain_fitted_hyperparameter_density_;
+    }
     bool assembleExactHessianLocalDense(const Eigen::VectorXd& x_ind,
                                         const EigenMatrix& x,
                                         const Eigen::VectorXd& y,
@@ -3043,6 +3333,27 @@ public:
     void calculateVarianceBMA(Observation& image1);
 
 private:
+    bool atomic_environment_model_ = false;
+    std::unique_ptr<AtomicInducingPosterior> atomic_environment_posterior_;
+    Eigen::VectorXd atomic_environment_parameters_;
+    std::vector<int> atomic_environment_parameter_species_;
+    double atomic_environment_cutoff_ = 4.0;
+    double atomic_environment_likelihood_sigma2_ =
+        std::numeric_limits<double>::quiet_NaN();
+    std::uint64_t atomic_environment_noise_revision_ = 0;
+    bool atomic_environment_zbl_mean_ = false;
+    bool atomic_environment_ff_mean_ = false;
+    PriorMeanStatistic atomic_environment_prior_mean_statistic_ =
+        PriorMeanStatistic::Mean;
+    void fitAtomicEnvironmentModel(const Observation& observations,
+                                   bool optimize_parameters);
+    void calculateAtomicEnvironmentPotential(Observation& image);
+    void calculateAtomicEnvironmentVariance(Observation& image);
+    void calculateAtomicEnvironmentCovariance(const EigenMatrix& positions,
+                                              EigenMatrix& covariance);
+    [[nodiscard]] double calculateAtomicEnvironmentFunctionalVariance(
+        const EigenMatrix& positions, const Eigen::VectorXd& weights);
+
     struct ActivePosteriorState;
     std::shared_ptr<const ActivePosteriorState> active_posterior_;
     Observation full_fit_observations_;
@@ -3089,11 +3400,16 @@ private:
         const std::shared_ptr<const KernelOperator>& pair_kernel,
         bool selected_component_only = false);
     void requireActivePosteriorBackground() const;
+    void advanceActivePosteriorEpoch();
     void calculateBackgroundPotentialDispatched(Observation& observation);
     /// A diagonal-only result is one column of global marginal variances.
     void calculateBackgroundObservationPosteriorCovariance(
         const EigenMatrix& positions, EigenMatrix& covariance,
         bool allow_hssvd_local, bool diagonal_only = false);
+    /// Reuse a subset query solve for its marginal and cross covariance.
+    void calculateBackgroundObservationMarginalAndCrossCovariance(
+        const EigenMatrix& left, const EigenMatrix& right,
+        EigenMatrix& diagonal, EigenMatrix& cross);
     [[nodiscard]] bool calculateObservationPosteriorCovarianceSubset(
         const EigenMatrix& positions, const EigenMatrix& query_rows,
         const Eigen::VectorXd& query_indices, const EigenMatrix& prior,
@@ -3308,6 +3624,7 @@ private:
     bool use_pair_local_tiles_ =
         std::getenv("GPR_PAIR_LOCAL_TILES") == nullptr ||
         std::strcmp(std::getenv("GPR_PAIR_LOCAL_TILES"), "0") != 0;
+    bool use_pair_local_directional_tiles_ = false;
     LengthScaleTies length_scale_ties_;
     bool use_length_scale_ties_ = true;
     // Only a tied objective may request group contractions. Release
@@ -3319,6 +3636,7 @@ private:
 public:
     /// Training covariance assemblies that took the pair-local tiles.
     mutable std::size_t pair_local_assemblies_for_testing_ = 0;
+    mutable std::size_t pair_local_directional_tiles_for_testing_ = 0;
     mutable std::size_t pair_local_grouped_gradients_for_testing_ = 0;
 
 private:
@@ -3347,6 +3665,9 @@ private:
     // of line because it embeds LaplacePosteriorStamp by value.
     struct SliceLaplaceState;
     std::unique_ptr<SliceLaplaceState> slice_laplace_state_;
+    struct FittedHyperparameterDensity;
+    std::unique_ptr<FittedHyperparameterDensity> fitted_hyperparameter_density_;
+    bool retain_fitted_hyperparameter_density_ = false;
     laplace::SliceSamplerOptions slice_laplace_opts_;
     laplace::PsisLaplaceOptions psis_laplace_opts_;
     // When true, ensureSliceLaplacePosterior routes to the PSIS-Laplace
@@ -3472,6 +3793,18 @@ private:
     // The Cholesky objective needs no eigenbasis. Its covariance and row
     // layout are retained so diagnostics can materialize the same basis.
     mutable EigenMatrix hssvd_objective_pending_covariance_;
+#ifdef GPR_LINALG_SCALAPACK
+    mutable std::vector<double> hssvd_objective_pending_owned_;
+    mutable std::array<int, 9> hssvd_objective_pending_descriptor_{};
+#endif
+    void clearHssvdPendingCovariance() const
+    {
+        hssvd_objective_pending_covariance_.resize(0, 0);
+#ifdef GPR_LINALG_SCALAPACK
+        std::vector<double>().swap(hssvd_objective_pending_owned_);
+        hssvd_objective_pending_descriptor_.fill(0);
+#endif
+    }
     StructuredPermutation hssvd_objective_pending_permutation_;
     double hssvd_objective_pending_noise_ = 0.0;
     bool hssvd_objective_pending_lapack_rrr_ = false;
@@ -3533,11 +3866,16 @@ private:
     const TrainingKernelGeometry* active_training_geom_ = nullptr;
     mutable TrainingKernelGeometry fit_geometry_cache_;
     mutable EigenMatrix fit_geometry_cache_rows_;
+    mutable Eigen::VectorXd fit_geometry_cache_indices_;
+    mutable AtomsConfiguration fit_geometry_cache_conf_;
+    mutable bool fit_geometry_cache_pair_local_ = false;
+    mutable std::array<int, 4> fit_geometry_cache_grid_{};
     mutable std::size_t fit_geometry_builds_for_testing_ = 0;
     const Eigen::VectorXd* active_training_w_ = nullptr;
 
     // When true, setHyperparameters leaves y_scale_=1, y_mean_=0 (raw targets).
     bool disable_output_normalization_ = false;
+    bool output_scale_floor_ = false;
     PriorMeanStatistic prior_mean_statistic_ = PriorMeanStatistic::Mean;
     bool use_zbl_prior_mean_ = false;
     std::unique_ptr<priors::ZBLPriorMean> zbl_prior_mean_;
@@ -3902,6 +4240,7 @@ private:
     std::shared_ptr<linalg::BackendContext> variance_subset_backend_;
     EigenMatrix variance_subset_factor_;
     std::size_t variance_subset_queries_ = 0;
+    std::size_t variance_subset_factorizations_ = 0;
     std::vector<int> variance_subset_forced_ids_;
     bool variance_subset_footprint_ = false;
     bool anneal_enabled_ = false;
@@ -3938,6 +4277,51 @@ private:
     // as "no prior failure".
     bool failedOptimizer = false;
     bool last_failed_fit_improved_ = false;
+    // False when the objective of the last failed fit was non-finite at the
+    // fitted theta and at the input theta; only tracked when
+    // subset_failure_escalation_ is off.
+    bool last_failed_fit_evaluable_ = true;
+    bool subset_failure_escalation_ = true;
+    double rgmin_initial_log_move_ = 1.0;
+    bool rgmin_initial_log_move_whole_session_ = true;
+    bool rgmin_warm_start_ = false;
+    std::size_t last_fit_configurations_ = 0;
+
+    // The objective and result of the last converged subset fit. A later fit
+    // on the same rows from the same theta under the same configuration
+    // minimizes the same function from its own minimizer.
+    struct ConvergedSubsetFit {
+        bool valid = false;
+        Observation subset;
+        Eigen::VectorXd theta;
+        double sigma2 = 0.0;
+        std::vector<bool> entry_mask;
+        HyperparameterOptimizationMode optimization_mode{};
+        HyperparameterObjectiveMode objective_mode{};
+        double lengthscale_floor = 0.0;
+        double kappa_max = 0.0;
+        bool principled_nugget = false;
+        // Everything else that defines the minimized objective or the start.
+        ScgOptimizationSettings settings;
+        double prior_gaussian[3] = {0.0, 0.0, 0.0};
+        double prior_sqrtt[3] = {0.0, 0.0, 0.0};
+        bool optimize_sigma2 = false;
+        double constant_sigma2 = 0.0;
+        double jitter_sigma2 = 0.0;
+        GPModelProfile model_profile{};
+        bool hssvd_backend = false;
+        AtomsConfiguration atoms_config;
+    };
+    // MAP gradient norm at the last fitted theta, evaluated only while the
+    // unchanged-subset skip is enabled; NaN when not evaluated.
+    double last_fit_gradient_norm_ = std::numeric_limits<double>::quiet_NaN();
+    bool skip_unchanged_subset_fit_ = false;
+    std::size_t unchanged_subset_fit_skips_ = 0;
+    ConvergedSubsetFit converged_subset_fit_;
+    [[nodiscard]] bool subsetFitUnchanged(
+        const Observation& fit_observation) const;
+    void recordConvergedSubsetFit(const Observation& fit_observation,
+                                  const std::vector<bool>& entry_mask);
 
     Index_t num_of_potential_calls;
 
@@ -4007,6 +4391,11 @@ protected:
     /// same latest-points-plus-FPS choice, without copying the observation.
     std::vector<int> selectOptimizationSubsetRows(
         const Observation& full_observation) const;
+    void captureFittedHyperparameterDensity(
+        const Coord& positions, const Eigen::VectorXd& targets,
+        const Eigen::VectorXd& theta,
+        const funcmin::MapObjectiveConfig& penalty, double target_scale,
+        bool use_ties);
     struct OptimizationObjectiveFrame {
         double target_scale = 1.0;
         double saved_likelihood_sigma2 = 0.0;
@@ -4038,10 +4427,19 @@ protected:
         Eigen::VectorXd& ls_k);
     [[nodiscard]] bool canUseTrainingGeometryObjective() const noexcept;
     void optimizeLaplaceINLA(const Observation& observation);
+    [[nodiscard]] double inlaMaxLogMagnSigma2(
+        const EigenMatrix& x, const Eigen::VectorXd& y,
+        const Eigen::VectorXd& theta_seed) const;
     void calculateInlaModeLogBounds(const Eigen::VectorXd& theta_seed,
                                     double min_lengthscale,
+                                    double max_log_magn_sigma2,
                                     Eigen::VectorXd& lower,
                                     Eigen::VectorXd& upper) const;
+    // Lower edge of the INLA length-scale box. Without the covalent floor
+    // this is a thousandth of the descriptor diameter, which is shorter
+    // than one band step and the mode sits on it. With the floor it is at
+    // least the smallest 1/r_bond of the active pair types.
+    [[nodiscard]] double inlaMinimumLengthScale(double range_x) const;
     bool computeInlaPosteriorMode(const EigenMatrix& x,
                                   const Eigen::VectorXd& x_ind,
                                   const Eigen::VectorXd& y,

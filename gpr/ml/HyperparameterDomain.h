@@ -8,6 +8,7 @@
 #include <limits>
 
 #include "../../structures/Structures.h"
+#include "../numerics/PortableMath.h"
 
 namespace gpr::detail {
 
@@ -17,7 +18,7 @@ namespace gpr::detail {
 inline bool logParametersAreRepresentable(const Eigen::VectorXd& theta)
 {
     for (Eigen::Index j = 0; j < theta.size(); ++j) {
-        const double value = std::exp(theta(j));
+        const double value = numerics::exp(theta(j));
         if (!(value > 0.0) || !std::isfinite(value)) return false;
     }
     return true;

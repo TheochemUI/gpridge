@@ -71,12 +71,27 @@ def main() -> int:
         ):
             print("rewritten wrapper.so still has PF_X", file=sys.stderr)
             return 1
-    wrap = Path(__file__).resolve().parents[1] / "subprojects" / "rgpot.wrap"
-    text = wrap.read_text()
-    # 13ccdf98 publishes archives atomically and still clears PT_GNU_STACK.
-    # 324153d3 is an ancestor of that pin; both trees contain the clearer.
-    if "13ccdf98c25f0d61767684c7107c034f012aa9c5" not in text:
-        print("rgpot.wrap is not pinned to dest UmaPot execstack clearer", file=sys.stderr)
+    subprojects = Path(__file__).resolve().parents[1] / "subprojects"
+    text = (subprojects / "rgpot.wrap").read_text()
+    # Each revision descends from cada5ed3, which descends from 13ccdf98
+    # (atomic archive publication) and keeps the UmaPot PT_GNU_STACK
+    # clearer: cada5ed3 itself, and bac9eaf2 (139 commits ahead, 0 behind).
+    verified = (
+        "cada5ed377c6b4796ec82a1beddb40aac3933c9f",
+        "bac9eaf268773fb690a134b995dcf78964223744",
+    )
+    if not any(f"revision = {rev}" in text for rev in verified):
+        print(
+            "rgpot.wrap does not pin a revision verified to carry the UmaPot "
+            "execstack clearer",
+            file=sys.stderr,
+        )
+        return 1
+    # Once meson has fetched the pinned source, the clearer must be in it.
+    source = subprojects / "rgpot"
+    clearer = source / "CppCore" / "rgpot" / "UmaPot" / "aoti_execstack.hpp"
+    if source.is_dir() and not clearer.is_file():
+        print(f"pinned rgpot source lacks {clearer}", file=sys.stderr)
         return 1
     print("test_clear_aoti_execstack: ok")
     return 0

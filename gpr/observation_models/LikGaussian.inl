@@ -12,6 +12,8 @@
 #ifndef LikGaussian_h
 #define LikGaussian_h
 
+#include "../numerics/PortableMath.h"
+
 namespace gpr {
 
 inline void LikGaussian::setSigma2(const double value)
@@ -50,7 +52,7 @@ inline Eigen::VectorXd LikGaussian::combineParameters()
     Eigen::VectorXd res;
     if (optimize_sigma2_ && std::isfinite(sigma2) && sigma2 > 0.0) {
         res.resize(1);
-        res(0) = std::log(sigma2);
+        res(0) = numerics::log(sigma2);
     }
     return res;
 }

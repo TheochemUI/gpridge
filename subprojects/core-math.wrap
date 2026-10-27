@@ -1,0 +1,5 @@
+[wrap-git]
+url = https://gitlab.inria.fr/core-math/core-math.git
+revision = dae5dd8c0d5bd2691b45de28c9edbe12f067c3d3
+depth = 1
+patch_directory = core-math

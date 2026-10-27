@@ -101,8 +101,9 @@ public:
      *
      * Along x(t) = x_from + t * (x_to - x_from), the configured distance
      * metric is Lipschitz in t: d(x(t)) <= d(x_from) + t * L(step), where
-     * L(step) is the EMD rate max_T (1/|T|) sum_{i in T} ||step_i|| (per-atom
-     * triangle inequality, grouped by type exactly as dist_emd) for the EMD
+     * L(step) is the EMD rate: the maximum over atom types T of the mean
+     * displacement norm within T (per-atom triangle inequality, grouped by
+     * type exactly as dist_emd) for the EMD
      * metric, or ||step||_2 for the plain Euclidean fallback. Solving
      * d(x(t*)) <= radius for the worst case gives
      * t* = clamp((radius - d(x_from)) / L(step), 0, 1), which is a

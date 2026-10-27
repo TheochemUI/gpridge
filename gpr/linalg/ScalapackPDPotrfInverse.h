@@ -6,8 +6,9 @@
  * @file ScalapackPDPotrfInverse.h
  * @brief Distributed ScaLAPACK pdpotrf-based KernelInverse impl.
  *
- * First @c Kind::Distributed concrete impl of @ref KernelInverse: the four
- * ops (solve / solve_mat / log_det / trace_inv_times) are MPI collectives
+ * First @c Kind::Distributed concrete implementation of
+ * @ref gpr::linalg::KernelInverse. Its four ops (solve / solve_mat / log_det /
+ * trace_inv_times) are MPI collectives
  * over the BLACS process grid managed by @c gpr::linalg::DistributedState.
  * Every rank must enter each op together, so @c ProbeExecutor (Task 5)
  * runs the probe loop on every rank rather than partitioning probes
@@ -45,11 +46,11 @@
 #define GPR_LINALG_SCALAPACK_PDPOTRF_INVERSE_H_
 
 #ifdef GPR_LINALG_SCALAPACK
-
 #include <cstdint>
 #include <memory>
 #include <vector>
 
+#include "CanonicalTriangular.h"
 #include "CholeskyPanels.h"
 #include "KernelInverse.h"
 
@@ -111,7 +112,9 @@ private:
 
     std::shared_ptr<DistributedState> state_;
     std::uint64_t grid_generation_ = 0;
+    std::uint64_t factorization_generation_ = 0;
     std::vector<double> L_dist_{};
+    mutable canonical::SubstitutionCache substitution_{};
     int L_desc_[9] = {};
     int n_{0};
     bool factored_{false};

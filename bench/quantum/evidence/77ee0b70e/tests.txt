@@ -1,0 +1,14 @@
+1/9 gpridge-quantum-measurements:GaussianSegments           OK               0.00s
+2/9 gpridge-quantum-measurements:GaussianTwistedTrace       OK               0.00s
+3/9 gpridge-quantum-measurements:GaussianTwistedRestriction OK               0.00s
+4/9 gpridge-quantum-measurements:GaussianTwistedMulti       OK               0.00s
+5/9 gpridge-quantum-measurements:TwistedConstraintNewton    OK               0.00s
+6/9 gpridge-quantum-measurements:MidpointTaylorAction       OK               0.01s
+7/9 gpridge-quantum-measurements:PotentialPath              OK               0.01s
+8/9 gpridge-quantum-measurements:GaussianPolynomial         OK               0.00s
+9/9 gpridge-quantum-measurements:HarmonicReference          OK               0.00s
+
+Ok:                9
+Fail:              0
+
+Full log written to build/meson-logs/testlog.txt

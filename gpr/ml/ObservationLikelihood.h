@@ -15,7 +15,7 @@
  *
  * Math validated symbolically in
  * python/tests/test_sympy_laplace.py::test_bernoulli_probit_laplace_marginal_2pt
- * (opt-in via @pytest.mark.laplace_inner).
+ * (opt-in via @c pytest.mark.laplace_inner).
  */
 
 #ifndef GPR_ML_OBSERVATIONLIKELIHOOD_H_
@@ -65,7 +65,7 @@ public:
  * @param y    Observations.
  * @param ol   Observation-likelihood contract (log-concave).
  * @param max_iter Max Newton steps; throws if exceeded without
- *                 |Delta f| < tol * max(1, |f|).
+ *                 abs(Delta f) < tol * max(1, abs(f)).
  * @param tol  Relative convergence tolerance.
  * @returns    Converged f_mode, same size as y.
  */

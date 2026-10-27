@@ -1,1 +1,0 @@
-The Python GPR stub-keyword lock reads nanobind ``__nb_signature__`` (or the first ``__doc__`` line). Vendored nanobind 2.10.2 has no ``__text_signature__``, so ``inspect.signature`` cannot lock those kwargs.

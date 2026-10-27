@@ -1,13 +1,13 @@
 # gpr_optim outer-iter composition trace v1
 # Deterministic; no timestamps/pointers. Regenerate with GPR_REGEN_GOLDEN=1.
 version 1
-n_records 2
+n_records 3
 ---
 outer_idx 0
-oracle_target_image 1
-barrier_estimate -1.72499999999999432e-01
+oracle_target_image 3
+barrier_estimate -3.30000000000000071e-01
 ci_index -1
-max_oracle_force 2.47487373415292078e+00
+max_oracle_force 2.47487373415291056e+00
 n_uneval 2
 ci_active 0
 cert.n_uneval_zero 0
@@ -20,12 +20,33 @@ cert.certified_ci_only_branch 0
 cert.certified_full_band_branch 0
 cert.certified_hook_branch 0
 theta_n 3
-theta_0 4.28072639149964185e-01
+theta_0 8.71771282733592501e-01
 theta_1 1.00000000000000008e-05
-theta_2 5.43505590251494239e-02
+theta_2 7.27733510758194467e-05
 ---
 outer_idx 1
-oracle_target_image 3
+oracle_target_image 2
+barrier_estimate -3.30000000000000071e-01
+ci_index -1
+max_oracle_force 2.47487373415291056e+00
+n_uneval 1
+ci_active 0
+cert.n_uneval_zero 0
+cert.mep_force_ok 1
+cert.ci_force_ok 1
+cert.true_saddle_energy 0
+cert.ci_adjacent_perp 0
+cert.force_tolerance 0
+cert.certified_ci_only_branch 0
+cert.certified_full_band_branch 0
+cert.certified_hook_branch 0
+theta_n 3
+theta_0 8.71771282733592501e-01
+theta_1 1.00000000000000008e-05
+theta_2 7.27733510758194467e-05
+---
+outer_idx 2
+oracle_target_image 1
 barrier_estimate -1.72499999999999432e-01
 ci_index -1
 max_oracle_force 2.47627068062628419e+00
@@ -41,6 +62,6 @@ cert.certified_ci_only_branch 0
 cert.certified_full_band_branch 1
 cert.certified_hook_branch 0
 theta_n 3
-theta_0 4.28072639149964185e-01
+theta_0 8.71771282733592501e-01
 theta_1 1.00000000000000008e-05
-theta_2 5.43505590251494239e-02
+theta_2 7.27733510758194467e-05

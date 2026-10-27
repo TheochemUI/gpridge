@@ -34,6 +34,24 @@ inline double measuredCubicColumnContribution(double overlap,
            (3.0 * mode_quadratic - 2.0 * overlap * axis_quadratic);
 }
 
+/// Cubic coefficient along `mode` from measured axis stencils: column j of
+/// `second_differences` is the gradient second difference along the
+/// orthonormal axis u_j (column j of `axes`), that is T[u_j, u_j, .]. The sum
+/// of measuredCubicColumnContribution over the axes is odd in the mode, as
+/// the cubic coefficient is, so a mode and its negative give opposite signs.
+inline double axisStencilDirectionalCubic(
+    const Eigen::MatrixXd& axes, const Eigen::MatrixXd& second_differences,
+    const Eigen::VectorXd& mode)
+{
+    double coefficient = 0.0;
+    for (Eigen::Index j = 0; j < axes.cols(); ++j) {
+        const Eigen::VectorXd action = second_differences.col(j);
+        coefficient += measuredCubicColumnContribution(
+            axes.col(j).dot(mode), mode.dot(action), axes.col(j).dot(action));
+    }
+    return coefficient;
+}
+
 /// The curvature of a mode at the stationary point the search converges
 /// to, from the cubic model along the mode: with gradient component f,
 /// curvature c and cubic coefficient b, E(q) = f q + c q^2 / 2 + b q^3 / 6
@@ -44,7 +62,7 @@ inline double measuredCubicColumnContribution(double overlap,
 /// discriminant is negative (no stationary point of the model along the
 /// mode) leaves the sign undetermined and widens both bounds. The bounds
 /// are the one-spread quantiles the certificate uses everywhere. The force
-/// target is the |f| at which the discriminant c^2 - 2 b f exceeds zero by
+/// target is the force magnitude at which the discriminant c^2 - 2 b f exceeds zero by
 /// its own one-spread error under the same Gaussian errors, to first
 /// order sqrt((2 c s_c)^2 + (2 b s_f)^2 + (2 f s_b)^2), evaluated at the
 /// target force itself: there the sign becomes decidable at one spread.

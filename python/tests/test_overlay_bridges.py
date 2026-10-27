@@ -76,6 +76,55 @@ def test_neb_oracle_from_emt():
     assert g.shape == (6,)
 
 
+def test_saddle_helper_forwards_model_profile():
+    """GPNEB forwards model_profile onto GPNEBConfig, including the default."""
+    from ase.calculators.emt import EMT
+    from gpr_optim import GPModelProfile
+    from gpr_optim.gp import GaussianProcess
+    from gpr_optim.neb import GPNEB
+
+    r, p = _h2_endpoints()
+    calc = EMT()
+    images = images_from_endpoints(r, p, 2, path_method="linear")
+    gp = GaussianProcess(uncertainty="map")
+    library_default = gpr_optim.GPNEBConfig().model_profile
+
+    default = GPNEB(images, oracle=calc, gp=gp, verbose=False)
+    assert default.model_profile is None
+    prepared = default.prepare(fmax=0.5, steps=1)
+    assert prepared.gpneb_config.model_profile == library_default
+
+    chosen = GPNEB.from_endpoints(
+        r,
+        p,
+        2,
+        oracle=calc,
+        gp=gp,
+        path_method="linear",
+        verbose=False,
+        model_profile="chemgp",
+    )
+    assert chosen.model_profile == "chemgp"
+    prepared = chosen.prepare(fmax=0.5, steps=1)
+    assert prepared.gpneb_config.model_profile == GPModelProfile.CHEMGP
+
+    enum_choice = GPNEB(
+        images,
+        oracle=calc,
+        gp=gp,
+        verbose=False,
+        model_profile=GPModelProfile.EXTENDED,
+    )
+    prepared = enum_choice.prepare(fmax=0.5, steps=1)
+    assert prepared.gpneb_config.model_profile == GPModelProfile.EXTENDED
+
+    opted_out = GPNEBSession(
+        images, oracle=calc, gp=gp, verbose=False, model_profile=None
+    )
+    prepared = opted_out.prepare(fmax=0.5, steps=1)
+    assert prepared.gpneb_config.model_profile == library_default
+
+
 def test_session_prepare_shapes():
     from ase.calculators.emt import EMT
     from gpr_optim.gp import GaussianProcess
@@ -148,3 +197,16 @@ def test_session_from_endpoints():
     )
     assert sess.n_images == 4
     assert sess.n_intermediate == 2
+
+
+def test_resolve_model_profile_accepts_members_and_refuses_unknown_names():
+    from gpr_optim import GPModelProfile
+    from gpr_optim.baker_board import resolve_model_profile
+
+    class NamedMember:
+        name = "CHEMGP"
+
+    assert resolve_model_profile(NamedMember()) is GPModelProfile.CHEMGP
+    assert resolve_model_profile("gprd-zbl") is GPModelProfile.GPRD_ZBL
+    with pytest.raises(ValueError, match="unknown model_profile"):
+        resolve_model_profile("no-such-profile")

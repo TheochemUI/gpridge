@@ -17,6 +17,7 @@
 #include "../../auxiliary/MatrixComparison.h"
 #include "../GaussianProcessRegression.h"
 #include "../LaplaceINLA.h"
+#include "../MapObjective.h"
 
 namespace gpr {
 
@@ -157,6 +158,29 @@ struct GaussianProcessRegression::LaplacePosteriorState {
     LaplaceINLA laplace;
     std::vector<LaplacePosteriorFactor> factors;
     bool valid = false;
+};
+
+/// Compact description of the actual fitted density. Covariance factors and
+/// hyperparameter derivative matrices are built only when information is
+/// requested.
+struct GaussianProcessRegression::FittedHyperparameterDensity {
+    Coord positions;
+    Eigen::VectorXd targets;
+    Eigen::VectorXd theta;
+    Eigen::VectorXd posterior_theta;
+    std::vector<Eigen::Index> parameter_group;
+    Eigen::Index free_count = 0;
+    funcmin::MapObjectiveConfig penalty;
+    AtomsConfiguration configuration;
+    std::unique_ptr<SexpatCF> kernel;
+    double likelihood_sigma2 = 0.0;
+    double constant_sigma2 = 0.0;
+    double jitter_sigma2 = 0.0;
+    double target_scale = 1.0;
+    double kappa_max = 0.0;
+    bool principled_nugget = false;
+    bool learn_likelihood_noise = false;
+    GPModelProfile model_profile = GPModelProfile::EXTENDED;
 };
 
 struct GaussianProcessRegression::SliceLaplaceState {

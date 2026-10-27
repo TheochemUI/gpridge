@@ -4,12 +4,199 @@ test_deps = gpr_optim_deps
 # Set up test environment so transitive shared library deps (e.g. HDF5 from
 # conda/pixi) are found at runtime. RUNPATH on the test executable does not
 # propagate to libraries it loads, so we need LD_LIBRARY_PATH.
-test_env = environment()
+#
+# Every test process starts with one BLAS and OpenMP thread, the policy
+# gprn and gprd set for themselves in main. Without it OpenBLAS and OpenMP
+# size their pools to every core of the machine in each MPI rank, and their
+# workers spin while waiting: four ranks of four concurrent tests on 32
+# cores ran test_dimer_recovery_np4 in about 100 s against 13 s alone, and
+# in under 3 s either way with one thread. Tests that measure threading
+# configure the count themselves.
+test_thread_env = {
+    'OPENBLAS_NUM_THREADS': '1',
+    'OMP_NUM_THREADS': '1',
+    'MKL_NUM_THREADS': '1',
+}
+test_env = environment(test_thread_env)
 test_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
 conda_prefix = run_command('printenv', 'CONDA_PREFIX', check: false).stdout().strip()
 if conda_prefix != ''
     test_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
 endif
+pair_directional_test = executable(
+    'test_pair_local_directional',
+    'gpr/covariance_functions/PairLocalDirectionalTest.cpp',
+    dependencies: gpr_optim_dep,
+    include_directories: gpr_optim_incdirs,
+    cpp_args: test_args,
+)
+test(
+    'test_pair_local_directional',
+    pair_directional_test,
+    suite: 'gp',
+    env: test_env,
+    timeout: 120,
+)
+pair_directional_assembly_test = executable(
+    'test_pair_local_directional_assembly',
+    'gpr/covariance_functions/PairLocalDirectionalAssemblyTest.cpp',
+    dependencies: gpr_optim_dep,
+    include_directories: gpr_optim_incdirs,
+    cpp_args: test_args,
+)
+test(
+    'test_pair_local_directional_assembly',
+    pair_directional_assembly_test,
+    suite: 'gp',
+    env: test_env,
+    timeout: 120,
+)
+
+hyperparameter_iteration_limit_test = executable(
+    'test_hyperparameter_iteration_limit',
+    'gpr/ml/HyperparameterIterationLimitTest.cpp',
+    dependencies: gpr_optim_dep,
+    include_directories: gpr_optim_incdirs,
+    cpp_args: test_args,
+)
+test(
+    'test_hyperparameter_iteration_limit',
+    hyperparameter_iteration_limit_test,
+    suite: 'gp',
+    env: test_env,
+    timeout: 120,
+)
+
+if get_option('use_readcon') and host_machine.system() == 'linux'
+    readcon_native = readcon_proj.get_variable('readcon_cargo')
+    readcon_round_trip_test = executable(
+        'test_readcon_repeated_round_trip',
+        '../bench/quantum/ReadconRepeatedRoundTripTest.cpp',
+        dependencies: [gpr_optim_dep, readcon_dep],
+        include_directories: gpr_optim_incdirs,
+        cpp_args: test_args,
+    )
+    test(
+        'test_readcon_repeated_round_trip',
+        find_program('sh'),
+        args: [
+            files('../bench/quantum/run_readcon_round_trips.sh'),
+            readcon_round_trip_test,
+            readcon_native[0],
+        ],
+        depends: readcon_native,
+        suite: 'quantum',
+        env: test_env,
+        timeout: 120,
+    )
+endif
+
+quantum_standalone = [
+    ['segments', 'GaussianSegmentsTest.cpp'],
+    ['molecular_ring_rate', 'MolecularRingRateTest.cpp'],
+    ['reflected_potential_path', 'ReflectedPotentialPathTest.cpp'],
+    ['native_gp_path', 'NativeGPPathTest.cpp'],
+    ['native_gp_path_history', 'NativeGPPathHistoryTest.cpp'],
+    ['native_gp_reference', 'NativeGPReferenceTest.cpp'],
+    ['derivative_observation_kernel', 'DerivativeObservationKernelTest.cpp'],
+    ['nwchem_native_cache', 'NwchemNativeCacheTest.cpp'],
+    ['native_newton_krylov', 'NativeNewtonKrylovTest.cpp'],
+    ['reflected_search_cache', 'ReflectedSearchCacheTest.cpp'],
+    ['reflected_search_probe', 'ReflectedSearchProbeTest.cpp'],
+    ['reflected_sparse_search_factor', 'ReflectedSparseSearchFactorTest.cpp'],
+    ['arc_tail_force_gradient', 'ArcTailForceGradientTest.cpp'],
+    ['reflected_native_descent', 'ReflectedNativeDescentTest.cpp'],
+    ['arc_tail_action', 'ArcTailActionTest.cpp'],
+    ['jacobi_action', 'JacobiActionTest.cpp'],
+    ['line_integral_neb', 'LineIntegralNEBTest.cpp'],
+    ['line_integral_benchmark', 'LineIntegralBenchmarkTest.cpp'],
+    ['line_integral_feasibility', 'LineIntegralFeasibilityTest.cpp'],
+    ['line_integral_metric', 'LineIntegralMetricTest.cpp'],
+    ['line_integral_action', 'LineIntegralActionTest.cpp'],
+    [
+        'line_integral_turning_orientation',
+        'LineIntegralTurningOrientationTest.cpp',
+    ],
+    ['gp_line_integral_neb', 'GPLineIntegralNEBTest.cpp'],
+    ['gp_line_integral_learning', 'GPLineIntegralLearningTest.cpp'],
+    ['gp_line_integral_acceptance', 'GPLineIntegralAcceptanceTest.cpp'],
+    [
+        'gp_line_integral_turning_acceptance',
+        'GPLineIntegralTurningAcceptanceTest.cpp',
+    ],
+    ['gp_line_integral_periodicity', 'GPLineIntegralPeriodicityTest.cpp'],
+    ['gp_observation_index', 'GPObservationIndexTest.cpp'],
+    ['gp_observation_membership', 'GPObservationMembershipTest.cpp'],
+    ['gp_observation_preload', 'GPObservationPreloadTest.cpp'],
+    ['gp_returned_batch', 'GPReturnedBatchTest.cpp'],
+    ['gp_training_window', 'GPTrainingWindowTest.cpp'],
+    ['gp_conditioned_path', 'GPConditionedPathTest.cpp'],
+    ['gp_mean_hessian', 'GPMeanHessianTest.cpp'],
+    ['line_integral_guards', 'LineIntegralGuardsTest.cpp'],
+    ['jacobi_turning_point', 'JacobiTurningPointTest.cpp'],
+    ['zero_energy_geodesic', 'ZeroEnergyGeodesicTest.cpp'],
+    ['graded_geodesic', 'GradedGeodesicTest.cpp'],
+    ['zero_energy_regrid', 'ZeroEnergyRegridTest.cpp'],
+    ['well_jet_correction', 'WellJetCorrectionTest.cpp'],
+    ['reference_force_gradient', 'ReferenceForceGradientTest.cpp'],
+    ['reference_force_gradient_gle', 'ReferenceForceGradientGLETest.cpp'],
+    ['reduced_gaussian_gle', 'ReducedGaussianGLETest.cpp'],
+    ['zero_energy_proposal', 'ZeroEnergyProposalTest.cpp'],
+    ['zero_energy_residual_metric', 'ZeroEnergyResidualMetricTest.cpp'],
+    ['arc_tail_newton', 'ArcTailNewtonTest.cpp'],
+    ['arc_tail_optimizer', 'ArcTailOptimizerTest.cpp'],
+    ['gp_arc_tail_optimizer', 'GPArcTailOptimizerTest.cpp'],
+    ['gp_arc_tail_curvature_ownership', 'GPArcTailCurvatureOwnershipTest.cpp'],
+    ['thermal_jacobi_period', 'ThermalJacobiPeriodTest.cpp'],
+    ['geodesic_cut_retraction', 'GeodesicCutRetractionTest.cpp'],
+    ['geodesic_cut_restoration', 'GeodesicCutRestorationTest.cpp'],
+    [
+        'geodesic_cut_initial_feasibility',
+        'GeodesicCutInitialFeasibilityTest.cpp',
+    ],
+    ['geodesic_proposal_trust', 'GeodesicProposalTrustTest.cpp'],
+    ['geodesic_proposal_learning', 'GeodesicProposalLearningTest.cpp'],
+    ['twisted_trace', 'GaussianTwistedTraceTest.cpp'],
+    ['twisted_restriction', 'GaussianTwistedRestrictionTest.cpp'],
+    ['twisted_covariance', 'GaussianTwistedMultiTest.cpp'],
+    ['curvature_rate_influence', 'CurvatureRateInfluenceTest.cpp'],
+    [
+        'restricted_inverse_diagonal_blocks',
+        'RestrictedInverseDiagonalBlocksTest.cpp',
+    ],
+    ['twisted_constraints', 'TwistedConstraintNewtonTest.cpp'],
+    ['midpoint_action', 'MidpointTaylorActionTest.cpp'],
+]
+nlohmann_json_dep = dependency(
+    'nlohmann_json',
+    method: 'cmake',
+    modules: ['nlohmann_json::nlohmann_json'],
+    required: true,
+)
+foreach quantum_case : quantum_standalone
+    quantum_case_deps = [gpr_optim_dep]
+    if quantum_case[0] in [
+        'nwchem_native_cache',
+        'reference_force_gradient',
+        'reference_force_gradient_gle',
+    ]
+        quantum_case_deps += [nlohmann_json_dep]
+    endif
+    quantum_executable = executable(
+        'test_quantum_' + quantum_case[0],
+        'gpr/quantum/' + quantum_case[1],
+        dependencies: quantum_case_deps,
+        include_directories: gpr_optim_incdirs,
+        cpp_args: test_args,
+    )
+    test(
+        'test_quantum_' + quantum_case[0],
+        quantum_executable,
+        suite: 'quantum',
+        env: test_env,
+        timeout: 120,
+    )
+endforeach
 
 public_dependency_consumer = executable(
     'test_public_dependency_consumer',
@@ -41,6 +228,96 @@ fortran_posterior_test = executable(
 )
 test('test_fortran_posterior_accessors', fortran_posterior_test, env: test_env)
 
+fortran_search_test = executable(
+    'test_fortran_search',
+    files('../fortran/gpr_optim.f90', 'fortran/SearchTest.f90'),
+    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    fortran_args: ['-std=f2018'],
+    link_language: 'fortran',
+    build_rpath: env_libdir,
+)
+test('test_fortran_search', fortran_search_test, env: test_env, timeout: 300)
+
+# The C API from strict C99: the header must compile as C without warnings,
+# and a real search runs through C callbacks.
+add_languages('c', required: true)
+capi_c99_test = executable(
+    'test_capi_c99',
+    files('capi/CapiC99Test.c'),
+    dependencies: gpr_optim_dep.partial_dependency(
+        includes: true,
+        links: true,
+        link_args: true,
+    ),
+    c_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'],
+    override_options: ['c_std=c99'],
+    link_language: 'cpp',
+    build_rpath: env_libdir,
+)
+test('test_capi_c99', capi_c99_test, env: test_env, timeout: 300)
+
+# The examples the binding pages include run as written.
+example_capi_neb = executable(
+    'example_capi_neb_muller_brown',
+    files('../examples/capi_neb_muller_brown.c'),
+    dependencies: gpr_optim_dep.partial_dependency(
+        includes: true,
+        links: true,
+        link_args: true,
+    ),
+    c_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'],
+    override_options: ['c_std=c99'],
+    link_language: 'cpp',
+    build_rpath: env_libdir,
+)
+test(
+    'example_capi_neb_muller_brown',
+    example_capi_neb,
+    env: test_env,
+    timeout: 300,
+)
+example_fortran_neb = executable(
+    'example_fortran_neb_muller_brown',
+    files('../fortran/gpr_optim.f90', '../examples/fortran_neb_muller_brown.f90'),
+    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    link_language: 'fortran',
+    build_rpath: env_libdir,
+)
+test(
+    'example_fortran_neb_muller_brown',
+    example_fortran_neb,
+    env: test_env,
+    timeout: 300,
+)
+
+# Cap'n Proto schema evolution: no field renumbered, retyped or removed.
+foreach _schema : ['params', 'gprd_params']
+    test(
+        'test_capnp_evolution_' + _schema,
+        find_program('python3'),
+        args: [
+            meson.project_source_root() / 'scripts' / 'check_capnp_evolution.py',
+            meson.project_source_root() / 'schema' / (_schema + '.capnp'),
+            meson.project_source_root() / 'schema' / (
+                _schema + '.capnp.ordinals'
+            ),
+        ],
+    )
+endforeach
+
+# The header, the recorded symbol list and the built library agree.
+test(
+    'test_capi_abi_symbols',
+    find_program('python3'),
+    args: [
+        meson.project_source_root() / 'scripts' / 'check_c_abi.py',
+        meson.project_source_root() / 'gpr' / 'capi' / 'gpr_optim_c.h',
+        meson.project_source_root() / 'abi' / 'gpr_optim_c.symbols',
+        libgpr_optim,
+        find_program('nm').full_path(),
+    ],
+)
+
 # Handle GTest dependencies gracefully
 gtest = dependency('gtest_main', required: false)
 if gtest.found()
@@ -51,6 +328,49 @@ else
     test_deps += gtest_proj.get_variable('gmock_dep')
     test_deps += gtest_proj.get_variable('gtest_main')
 endif
+
+foreach quantum_case : [
+    ['potential_path', 'PotentialPathTest.cpp'],
+    ['polynomial', 'GaussianPolynomialTest.cpp'],
+    ['harmonic_reference', 'HarmonicReferenceTest.cpp'],
+    ['amplitude_continuation', 'AmplitudeContinuationTest.cpp'],
+    ['saddle_family_rate', 'SaddleFamilyRateTest.cpp'],
+    ['constrained_family_rate', 'ConstrainedFamilyRateTest.cpp'],
+    ['phase_plane_amplitude', 'PhasePlaneAmplitudeTest.cpp'],
+    ['cyclic_soft_mode', 'CyclicSoftModeTest.cpp'],
+    ['bounded_stationary_bath', 'BoundedStationaryBathTest.cpp'],
+    ['central_hessian_columns', 'CentralHessianColumnsTest.cpp'],
+    ['frequency_fitted_kinetic', 'FrequencyFittedKineticTest.cpp'],
+]
+    quantum_executable = executable(
+        'test_quantum_' + quantum_case[0],
+        'gpr/quantum/' + quantum_case[1],
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+    )
+    test(
+        'test_quantum_' + quantum_case[0],
+        quantum_executable,
+        suite: 'quantum',
+        env: test_env,
+        timeout: 120,
+    )
+endforeach
+tile_gtest = gtest
+if not tile_gtest.found()
+    tile_gtest = gtest_proj.get_variable('gtest_main')
+endif
+tile_product_test = executable(
+    'test_tile_product',
+    'gpr/linalg/TileProductTest.cpp',
+    dependencies: [eigen_dep, tile_gtest],
+    include_directories: gpr_optim_incdirs,
+    cpp_args: canonical_tile_args + ['-UNDEBUG'],
+    link_with: libgpr_canonical_tiles,
+)
+test('test_tile_product', tile_product_test, env: test_env)
 
 if host_machine.system() == 'linux'
     likelihood_storage_test = executable(
@@ -78,7 +398,7 @@ if host_machine.system() == 'linux'
         cpp_args: test_args,
         export_dynamic: true,
     )
-    environment_runtime_env = environment()
+    environment_runtime_env = environment(test_thread_env)
     environment_runtime_env.set(
         'GPR_TEST_ENVIRONMENT_LIBRARY',
         environment_runtime_fixture.full_path(),
@@ -106,6 +426,10 @@ test_array = [  #
     ['test_distance_classes', files('gpr/auxiliary/DistanceClassesTest.cpp')],
     ['test_mlflow_store', files('gpr/auxiliary/MlflowFileStoreTest.cpp')],
     ['test_pair_cutoff', files('gpr/auxiliary/PairCutoffTest.cpp')],
+    [
+        'test_pair_box_periodicity',
+        files('gpr/auxiliary/PairBoxPeriodicityTest.cpp'),
+    ],
     ['test_gradient', files('gpr/auxiliary/GradientTest.cpp')],
     ['test_scoped_heap', files('gpr/memory/ScopedHeapTest.cpp')],
     [
@@ -121,7 +445,12 @@ test_array = [  #
         'test_potential_collective_failure',
         'gpr/auxiliary/PotentialCollectiveFailureTest.cpp',
     ],
+    ['test_oracle_batch', 'gpr/potentials/OracleBatchTest.cpp'],
     ['test_force_norm', 'gpr/auxiliary/ForceNormTest.cpp'],
+    [
+        'test_stencil_index',
+        files('gpr/optimization/StencilIndexTest.cpp'),
+    ],
     [
         'test_measured_curvature',
         files('gpr/optimization/MeasuredCurvatureSpectrumTest.cpp'),
@@ -131,6 +460,11 @@ test_array = [  #
         files('gpr/optimization/MeasuredCubicStencilTest.cpp'),
     ],
     ['test_sexpatcf', files('gpr/covariance_functions/SexpatCFTest.cpp')],
+    ['test_atomic_inducing', files('gpr/ml/AtomicInducingPosteriorTest.cpp')],
+    [
+        'test_atomic_environment_model',
+        files('gpr/ml/AtomicEnvironmentModelTest.cpp'),
+    ],
     [
         'test_constrained_chart_covariance',
         files('gpr/covariance_functions/ConstrainedChartCovarianceTest.cpp'),
@@ -159,6 +493,8 @@ test_array = [  #
     ['test_constantcf', files('gpr/covariance_functions/ConstantCFTest.cpp')],
     ['test_dimer', files('gpr/dimer/DimerTest.cpp')],
     ['test_neb', files('gpr/neb/NEBPathTest.cpp')],
+    ['test_local_gp', files('gpr/neb/LocalGPTest.cpp')],
+    ['test_pair_spline', files('gpr/neb/PairSplineModelTest.cpp')],
     [
         'test_neb_acquisition_strategy',
         files('gpr/neb/AcquisitionStrategyTest.cpp'),
@@ -210,8 +546,10 @@ test_array = [  #
     ['test_slice_sampler', files('gpr/ml/laplace/SliceSamplerTest.cpp')],
     ['test_psis_laplace', files('gpr/ml/laplace/PsisLaplaceTest.cpp')],
     ['test_capi_uq_dispatch', files('gpr/capi/CapiUqDispatchTest.cpp')],
+    ['test_cli_reference', files('gpr/CliReferenceTest.cpp')],
     ['test_capi_lifecycle', files('gpr/capi/CapiLifecycleTest.cpp')],
     ['test_capi_potential', files('gpr/capi/CapiPotentialTest.cpp')],
+    ['test_capi_search', files('gpr/capi/CapiSearchTest.cpp')],
     [
         'test_cache_free_fit_cost',
         files('gpr/ml/laplace/CacheFreeFitCostTest.cpp'),
@@ -226,13 +564,13 @@ test_array = [  #
     ['test_map_objective', files('gpr/ml/MapObjectiveTest.cpp')],
     ['test_rgmin_lbfgs', files('gpr/ml/RgminLbfgsTest.cpp')],
     ['test_rgmin_objective', files('gpr/ml/RgminObjectiveTest.cpp')],
-    ['test_dest_lbfgs_engine', files('gpr/neb/DestLbfgsEngineTest.cpp')],
-    ['test_dest_dimer_rotation', files('gpr/dimer/DestDimerRotationTest.cpp')],
+    ['test_rg_lbfgs_engine', files('gpr/neb/RgLbfgsEngineTest.cpp')],
+    ['test_rg_dimer_rotation', files('gpr/dimer/RgDimerRotationTest.cpp')],
     ['test_rgmin_step', files('gpr/optimization/RgminStepTest.cpp')],
-    ['test_dest_fire_engine', files('gpr/neb/DestFireEngineTest.cpp')],
-    ['test_dest_rgsaddle_client', files('gpr/neb/DestRgsaddleClientTest.cpp')],
+    ['test_rg_fire_engine', files('gpr/neb/RgFireEngineTest.cpp')],
+    ['test_rgsaddle_client', files('gpr/neb/RgsaddleClientTest.cpp')],
     ['test_eon_relax_client', files('gpr/neb/EonRelaxClientTest.cpp')],
-    ['test_dest_eon_neb_engine', files('gpr/neb/DestEonNebEngineTest.cpp')],
+    ['test_rg_eon_neb_engine', files('gpr/neb/RgEonNebEngineTest.cpp')],
     ['test_active_gp', files('gpr/potentials/ActiveGPTest.cpp')],
     [
         'test_active_gp_potential',
@@ -259,6 +597,7 @@ test_array = [  #
     ['test_radial_expression', files('gpr/bo/RadialExpressionTest.cpp')],
     ['test_cuh2pot', files('gpr/potentials/CuH2PotTest.cpp')],
     ['test_potentialwrapper', files('gpr/potentials/PotentialWrapperTest.cpp')],
+    ['test_rgpot_factory', files('gpr/potentials/RgpotFactoryTest.cpp')],
     ['test_prior_gauss', files('gpr/prior/PriorGaussianTest.cpp')],
     ['test_prior_covalent', files('gpr/prior/PriorCovalentBondTest.cpp')],
     ['test_prior_zbl_mean', files('gpr/prior/ZBLPriorMeanTest.cpp')],
@@ -286,8 +625,16 @@ test_array = [  #
     ],
     ['test_cutlass_gemm', files('gpr/linalg/CutlassGemmTest.cpp')],
     ['test_iterative_solver', files('gpr/linalg/IterativeSolverTest.cpp')],
+    ['test_ozaki_scheme', files('gpr/linalg/OzakiSchemeTest.cpp')],
+    ['test_ozaki_scheme_ii', files('gpr/linalg/OzakiSchemeIITest.cpp')],
+    ['test_predict_product', files('gpr/linalg/PredictProductTest.cpp')],
+    ['test_training_product', files('gpr/linalg/TrainingProductTest.cpp')],
+    ['test_scheme_ii', files('gpr/linalg/SchemeIITest.cpp')],
     ['test_rayleigh_ritz', files('gpr/linalg/RayleighRitzTest.cpp')],
     ['test_tile_cholesky', files('gpr/linalg/TileCholeskyTest.cpp')],
+    ['test_lp64_limits', files('gpr/linalg/Lp64LimitsTest.cpp')],
+    ['test_memory_budget', files('gpr/linalg/MemoryBudgetTest.cpp')],
+    ['test_aoti_package_isa', files('gpr/potentials/AotiPackageIsaTest.cpp')],
     ['test_permutation_utils', files('gpr/PermutationUtilsTest.cpp')],
     ['test_probe_executor', files('gpr/linalg/ProbeExecutorTest.cpp')],
     ['test_mpi_communicator', files('gpr/linalg/MpiCommunicatorTest.cpp')],
@@ -305,16 +652,32 @@ test_array = [  #
         files('gpr/ml/gp/HssvdCholeskyAgreementTest.cpp'),
     ],
     [
+        'test_loo_objective_backend',
+        files('gpr/ml/gp/LooObjectiveBackendTest.cpp'),
+    ],
+    [
         'test_band_variance_resolved',
         files('gpr/neb/BandVarianceResolvedTest.cpp'),
     ],
     ['test_fp_contraction', files('gpr/FpContractionTest.cpp')],
+    [
+        'test_engine_potential',
+        files('gpr/potentials/EnginePotentialTest.cpp'),
+    ],
 ]
 if rgpot_rpc_enabled
     test_array += [
         [
             'test_gpr_params_oracle',
             files('gpr/potentials/GprParamsOracleTest.cpp'),
+        ],
+        [
+            'test_engine_registry',
+            files('gpr/potentials/EngineRegistryTest.cpp'),
+        ],
+        [
+            'test_engine_parity',
+            files('gpr/potentials/EngineParityTest.cpp'),
         ],
     ]
 endif
@@ -363,6 +726,85 @@ if linalg_backend in ['scalapack', 'slate']
             )
         endforeach
     endforeach
+    canonical_triangular_test_exe = executable(
+        'test_canonical_triangular',
+        sources: files('gpr/linalg/CanonicalTriangularTest.cpp'),
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        # The serial reference uses the canonical Eigen operations. Its
+        # templates stay private from application BLAS instantiations.
+        cpp_args: canonical_tile_args + ['-fvisibility-inlines-hidden'],
+        gnu_symbol_visibility: 'hidden',
+        link_language: 'cpp',
+    )
+    foreach ranks : ['1', '2', '4']
+        test(
+            'test_canonical_triangular_np' + ranks,
+            mpiexec,
+            args: [
+                '-np',
+                ranks,
+                '--oversubscribe',
+                canonical_triangular_test_exe,
+            ],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 600,
+        )
+    endforeach
+    # The exact kernels: Scheme II trailing and substitution products with
+    # fixed-order panels, outer blocks of two or three tiles.
+    exact_engines = {
+        'fp64': 'scheme2:fp64',
+        'int8': 'scheme2:int8:provider=builtin',
+    }
+    if get_option('scheme2_cuda')
+        exact_engines += {
+            'cuda': 'scheme2:int8:provider=cuda:device_min=0:library=' + scheme2_cuda_lib.full_path(),
+        }
+    endif
+    foreach engine, spec : exact_engines
+        foreach ranks : ['1', '2', '4']
+            exact_env = environment(test_thread_env)
+            exact_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
+            if conda_prefix != ''
+                exact_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+            endif
+            exact_env.set('GPR_TRAINING_PRODUCT_LIB', spec)
+            exact_env.set('GPR_SCHEME2_OUTER_WIDTH', '32')
+            test(
+                'test_canonical_triangular_scheme2_' + engine + '_np' + ranks,
+                mpiexec,
+                args: [
+                    '-np',
+                    ranks,
+                    '--oversubscribe',
+                    canonical_triangular_test_exe,
+                ],
+                workdir: meson.project_source_root(),
+                env: exact_env,
+                depends: scheme2_cuda_lib,
+                timeout: 600,
+            )
+        endforeach
+    endforeach
+    linalg_threads_test_exe = executable(
+        'test_linalg_threads',
+        sources: files('gpr/linalg/LinalgThreadsTest.cpp'),
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+        link_language: 'cpp',
+    )
+    test(
+        'test_linalg_threads',
+        linalg_threads_test_exe,
+        workdir: meson.project_source_root(),
+        env: test_env,
+        timeout: 300,
+    )
     scalapack_test_exe = executable(
         'test_scalapackbackend',
         sources: files('gpr/linalg/ScalapackBackendTest.cpp'),
@@ -418,6 +860,20 @@ if linalg_backend in ['scalapack', 'slate']
         'test_mpi_consistency_np4',
         mpiexec,
         args: ['-np', '4', '--oversubscribe', mpi_consistency_exe],
+        workdir: meson.project_source_root(),
+        env: test_env,
+        timeout: 60,
+    )
+    test(
+        'test_distributed_objective_np8',
+        mpiexec,
+        args: [
+            '-np',
+            '8',
+            '--oversubscribe',
+            mpi_consistency_exe,
+            '--gtest_filter=DistributedObjectiveTest.*',
+        ],
         workdir: meson.project_source_root(),
         env: test_env,
         timeout: 60,
@@ -568,8 +1024,8 @@ if linalg_backend in ['scalapack', 'slate']
 endif
 
 executable(
-    'dest_dimer_bench',
-    files('gpr/dimer/dest_dimer_bench.cpp'),
+    'rg_dimer_bench',
+    files('gpr/dimer/rg_dimer_bench.cpp'),
     dependencies: test_deps,
     include_directories: gpr_optim_incdirs,
     link_with: libgpr_optim,
@@ -584,6 +1040,13 @@ escape_runtime_fixture = shared_library(
     install: false,
 )
 test_env.set('GPR_TEST_RGSADDLE_LIBRARY', escape_runtime_fixture.full_path())
+fake_engine = shared_library(
+    'fake_engine',
+    'gpr/potentials/FakeEngine.cpp',
+    include_directories: gpr_optim_incdirs,
+    install: false,
+)
+test_env.set('GPR_FAKE_ENGINE_LIBRARY', fake_engine.full_path())
 test_env.set('GPR_ENGINE_LIBRARY', libgpr_engine.full_path())
 rgsaddle_abi_fixtures = []
 foreach abi_minor : [13, 14]
@@ -595,15 +1058,20 @@ foreach abi_minor : [13, 14]
         install: false,
     )
     rgsaddle_abi_fixtures += abi_fixture
-    test_env.set('GPR_TEST_RGSADDLE_ABI_' + abi_minor.to_string(), abi_fixture.full_path())
+    test_env.set(
+        'GPR_TEST_RGSADDLE_ABI_' + abi_minor.to_string(),
+        abi_fixture.full_path(),
+    )
 endforeach
 foreach test : test_array
     runtime_dependencies = []
     if test.get(0) == 'test_gpr_params_oracle'
         runtime_dependencies += libgpr_engine
+    elif test.get(0) in ['test_engine_potential', 'test_engine_registry']
+        runtime_dependencies += fake_engine
     elif test.get(0) == 'test_atomic_dimer'
         runtime_dependencies += escape_runtime_fixture
-    elif test.get(0) == 'test_dest_rgsaddle_client'
+    elif test.get(0) == 'test_rgsaddle_client'
         runtime_dependencies += rgsaddle_abi_fixtures
     endif
     test_executable = executable(
@@ -613,15 +1081,115 @@ foreach test : test_array
         include_directories: gpr_optim_incdirs,
         link_with: libgpr_optim,
         cpp_args: test_args,
+        link_args: (
+            test.get(0) == 'test_ozaki_scheme'
+            or test.get(0) == 'test_ozaki_scheme_ii'
+            or test.get(0) == 'test_training_product'
+        ) ? ['-lquadmath'] : [],
         link_language: 'cpp',
     )
+    # Suites that run whole searches take 11 to 14 s alone and exceed meson's
+    # 30 s default when other tests share the machine.
+    # The engine tests also run the MKL and oneDNN INT8 providers when the
+    # build names them.
+    if test.get(0) == 'test_scheme_ii' and (
+        get_option('mkl_libdir') != ''
+        or get_option('onednn_library') != ''
+    )
+        provider_env = environment(test_thread_env)
+        provider_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
+        if conda_prefix != ''
+            provider_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+        endif
+        provider_depends = []
+        if get_option('mkl_libdir') != ''
+            provider_env.set('GPR_SCHEME2_MKL', scheme2_mkl_shim.full_path())
+            provider_depends += scheme2_mkl_shim
+        endif
+        if get_option('onednn_library') != ''
+            provider_env.set('GPR_SCHEME2_ONEDNN', get_option('onednn_library'))
+        endif
+        test(
+            'test_scheme_ii_providers',
+            test_executable,
+            workdir: meson.project_source_root(),
+            env: provider_env,
+            depends: provider_depends,
+            timeout: 120,
+        )
+    endif
+    # The engine tests on the GPU: every engine check, CRT included, with
+    # the CUDA provider next to the CPU engines it must match bit for bit.
+    if test.get(0) == 'test_scheme_ii' and get_option('scheme2_cuda')
+        cuda_env = environment(test_thread_env)
+        cuda_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
+        if conda_prefix != ''
+            cuda_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+        endif
+        cuda_env.set('GPR_SCHEME2_CUDA', scheme2_cuda_lib.full_path())
+        test(
+            'test_scheme_ii_cuda',
+            test_executable,
+            workdir: meson.project_source_root(),
+            env: cuda_env,
+            depends: scheme2_cuda_lib,
+            timeout: 300,
+        )
+    endif
     test(
         test.get(0),
         test_executable,
         workdir: meson.project_source_root(),
         env: test_env,
         depends: runtime_dependencies,
+        timeout: test.get(0) in ['test_gpneb', 'test_atomic_dimer'] ? 300 : 30,
     )
+    if test.get(0) == 'test_atomic_inducing' and linalg_backend in [
+        'scalapack',
+        'slate',
+    ]
+        foreach ranks : ['2', '4']
+            test(
+                'test_atomic_inducing_np' + ranks,
+                mpiexec,
+                args: ['-np', ranks, '--oversubscribe', test_executable],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                timeout: 120,
+            )
+        endforeach
+    endif
+    # The training-product suite once per CPU Scheme II engine in process
+    # and once through the v1 C ABI library.
+    if test.get(0) == 'test_training_product'
+        scheme2_product_runs = {
+            'fp64': 'scheme2:fp64',
+            'int8_builtin': 'scheme2:int8:provider=builtin',
+            'abi': libgpr_scheme2_product.full_path(),
+        }
+        if get_option('scheme2_cuda')
+            scheme2_product_runs += {
+                'cuda': 'scheme2:int8:provider=cuda:device_min=0:library=' + scheme2_cuda_lib.full_path(),
+            }
+        endif
+        foreach suffix, selection : scheme2_product_runs
+            scheme2_env = environment(test_thread_env)
+            scheme2_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
+            if conda_prefix != ''
+                scheme2_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+            endif
+            scheme2_env.set('GPR_TRAINING_PRODUCT_LIB', selection)
+            scheme2_env.set('GPR_SCHEME2', 'scheme2:int8:provider=builtin')
+            test(
+                'test_training_product_scheme2_' + suffix,
+                test_executable,
+                workdir: meson.project_source_root(),
+                env: scheme2_env,
+                depends: [libgpr_scheme2_product, scheme2_cuda_lib],
+                timeout: 60,
+            )
+        endforeach
+    endif
     if test.get(0) == 'test_gpneb' and linalg_backend in ['scalapack', 'slate']
         test(
             'test_gpneb_model_lease_np4',
@@ -631,7 +1199,7 @@ foreach test : test_array
                 '4',
                 '--oversubscribe',
                 test_executable,
-                '--gtest_filter=GPNEBTest.IntegratedLeaseConditionsCanonicalGlobalRows:GPNEBTest.ImageLeaseSharesHyperparameterWeightsAcrossDimerHandback:GPNEBTest.ModelLeaseRestoresPhysicalPosteriorAfterBurstRefit:GPNEBTest.ModelLeaseRebuildsHyperparameterPosteriorAfterBurstRefit:GPNEBTest.ModelLeaseRestoresActiveCorrectionAfterBurstRefit:GPNEBTest.ModelLeaseRestoresLengthScaleGroups:GPNEBTest.ImageLeaseInheritsLengthScalePolicyWithoutThetaChange:GPNEBTest.ImageLeaseInheritsPhysicalFrameWithoutThetaChange:GPNEBTest.HssvdImageLeaseRetainsActivePosteriorAcrossOwnerSwitches:GPNEBTest.ImageLeaseResynchronizesGlobalParametersChangedDuringBurst:OCINEBControllerTest.MmfHandbackReportsMaximumAtomicForce:OCINEBControllerTest.MmfHarvestIncludesReplacedSeedRows:OCINEBControllerTest.MmfHarvestIncludesCorrectedForceAtRetainedGeometry:OCINEBControllerTest.MmfHarvestPreservesAbsoluteEnergies:GPNEBTest.RepeatedImageMeasurementUpdatesEverySelectedPosterior:GPNEBTest.RepeatedGlobalMeasurementUpdatesSelectedImageTargets',
+                '--gtest_filter=GPNEBTest.AtomicGpOieUsesOneGlobalPosteriorWithoutLocalCharts:GPNEBTest.AtomicSelectionPreservesImageRowsAndInvalidatesTrustIdentity:GPNEBTest.AtomicLeaseRestoresParametersAndReconditionsTheRetainedRows:GPNEBTest.IntegratedLeaseConditionsCanonicalGlobalRows:GPNEBTest.ImageLeaseSharesHyperparameterWeightsAcrossDimerHandback:GPNEBTest.ModelLeaseRestoresPhysicalPosteriorAfterBurstRefit:GPNEBTest.ModelLeaseRebuildsHyperparameterPosteriorAfterBurstRefit:GPNEBTest.ModelLeaseRestoresActiveCorrectionAfterBurstRefit:GPNEBTest.ModelLeaseRestoresLengthScaleGroups:GPNEBTest.ImageLeaseInheritsLengthScalePolicyWithoutThetaChange:GPNEBTest.ImageLeaseInheritsPhysicalFrameWithoutThetaChange:GPNEBTest.HssvdImageLeaseRetainsActivePosteriorAcrossOwnerSwitches:GPNEBTest.ImageLeaseResynchronizesGlobalParametersChangedDuringBurst:OCINEBControllerTest.MmfHandbackReportsMaximumAtomicForce:OCINEBControllerTest.MmfHarvestIncludesReplacedSeedRows:OCINEBControllerTest.MmfHarvestIncludesCorrectedForceAtRetainedGeometry:OCINEBControllerTest.MmfHarvestPreservesAbsoluteEnergies:GPNEBTest.RepeatedImageMeasurementUpdatesEverySelectedPosterior:GPNEBTest.RepeatedGlobalMeasurementUpdatesSelectedImageTargets',
             ],
             workdir: meson.project_source_root(),
             env: test_env,
@@ -651,6 +1219,21 @@ foreach test : test_array
             timeout: 30,
         )
     endif
+    if test.get(0) == 'test_oracle_batch' and linalg_backend in [
+        'scalapack',
+        'slate',
+    ]
+        foreach ranks : ['2', '4']
+            test(
+                'test_oracle_batch_np' + ranks,
+                mpiexec,
+                args: ['-np', ranks, '--oversubscribe', test_executable],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                timeout: 60,
+            )
+        endforeach
+    endif
     if test.get(0) == 'test_hssvd_cholesky_agreement' and linalg_backend in [
         'scalapack',
         'slate',
@@ -668,6 +1251,40 @@ foreach test : test_array
         'scalapack',
         'slate',
     ]
+        foreach ranks : ['2', '4']
+            test(
+                'test_dimer_escape_collectives_np' + ranks,
+                mpiexec,
+                args: [
+                    '-np',
+                    ranks,
+                    '--oversubscribe',
+                    test_executable,
+                    '--gtest_filter=AtomicDimerTest.MeasuredEscape*EveryRank',
+                ],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                depends: escape_runtime_fixture,
+                timeout: 30,
+            )
+        endforeach
+        foreach ranks : ['2', '4']
+            test(
+                'test_dimer_refit_decisions_np' + ranks,
+                mpiexec,
+                args: [
+                    '-np',
+                    ranks,
+                    '--oversubscribe',
+                    test_executable,
+                    '--gtest_filter=AtomicDimerTest.Refit*EveryRank',
+                ],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                depends: escape_runtime_fixture,
+                timeout: 120,
+            )
+        endforeach
         test(
             'test_dimer_curvature_covariance_np4',
             mpiexec,
@@ -684,6 +1301,21 @@ foreach test : test_array
             timeout: 60,
         )
         test(
+            'test_dimer_weak_continuation_np4',
+            mpiexec,
+            args: [
+                '-np',
+                '4',
+                '--oversubscribe',
+                test_executable,
+                '--gtest_filter=AtomicDimerTest.WeakModeRestartMovesTheStartAlongTheMode:AtomicDimerTest.WeakNegativeRestartRequiresMeasuredIndexRecovery',
+            ],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            depends: escape_runtime_fixture,
+            timeout: 60,
+        )
+        test(
             'test_dimer_recovery_np4',
             mpiexec,
             args: [
@@ -691,7 +1323,7 @@ foreach test : test_array
                 '4',
                 '--oversubscribe',
                 test_executable,
-                '--gtest_filter=AtomicDimerTest.AnalyticCholeskyRefinementOmitsContourVariance:AtomicDimerTest.AnalyticActiveRefinementOmitsContourVariance:AtomicDimerTest.AnalyticCholeskySpectrumSurvivesAlignedStencil:AtomicDimerTest.AnalyticActiveSpectrumSurvivesAlignedStencil:AtomicDimerTest.FlatResidualCurvatureContradictionRefitsTheFullModel:AtomicDimerTest.PhaseCurvatureContradictionRefitsTheFullModel:AtomicDimerTest.SuccessfulSurrogateEscapeConditionsEndpoint:AtomicDimerTest.SuccessfulIndexOneEscapeConditionsEndpoint:AtomicDimerTest.MeasuredFallbackConditionsCompletedSurrogatePrefit:AtomicDimerTest.HigherOrderFallbackConditionsCompletedSurrogatePrefit:AtomicDimerTest.UnavailableSurrogateEscapeRetainsUnconsumedCurvature:AtomicDimerTest.HigherOrderFallbackWithoutRuntimeConditionsPrefit:AtomicDimerTest.IdenticalSuppliedMidpointRetainsFittedModel:AtomicDimerTest.IdenticalOracleMidpointRetainsFittedModel:AtomicDimerTest.ObservationBroadcastRetainsFittedRows:AtomicDimerTest.HigherIndexCannotConvergeAfterOneRecoveryStep:AtomicDimerTest.ForceQuietStartCannotBypassHigherIndexRecovery:AtomicDimerTest.PositiveGpSecondModeDoesNotSkipMeasuredCurvature:AtomicDimerTest.PositiveRitzPairCannotHideNegativeComplement:AtomicDimerTest.ResolvedNegativeRitzPairEscapesAnUnresolvedFullStencil:AtomicDimerTest.UnresolvedComplementCannotRequestAnEscape:AtomicDimerTest.MeasuredIndexEscapeReanchorsItsTrustRegion:AtomicDimerTest.MeasuredNegativeModeEscapeUsesOracleAcceptance:AtomicDimerTest.WeakNegativeModelComplement*:AtomicDimerTest.TransportedRitzPairKeepsItsComponentwiseError:AtomicDimerTest.CenteredIndexSpectrumResolvesCubicAxisCoupling:AtomicDimerTest.HigherIndexEscapeBacktracksUntilMeasuredEnergyDecreases:AtomicDimerTest.MeasuredNegativeSubspaceStopsComplementAcquisition:AtomicDimerTest.MeasuredPositiveSubspaceStillAcquiresWholeComplement:AtomicDimerTest.MeasuredRitzResidualFindsCoupledNegativeComplement:AtomicDimerTest.RefinedPositiveComplementResolvesAnisotropicError:AtomicDimerTest.FiniteForceIndexUsesTheInputMassMetric:AtomicDimerTest.UnstableDirectionsAreRemeasuredBeforeRepeatingAnEscape:AtomicDimerTest.TransportedDirectionsCannotCertifyTheUnmeasuredComplement',
+                '--gtest_filter=AtomicDimerTest.AnalyticCholeskyRefinementOmitsContourVariance:AtomicDimerTest.AnalyticActiveRefinementOmitsContourVariance:AtomicDimerTest.AnalyticCholeskySpectrumSurvivesAlignedStencil:AtomicDimerTest.AnalyticActiveSpectrumSurvivesAlignedStencil:AtomicDimerTest.FlatResidualCurvatureContradictionRefitsTheFullModel:AtomicDimerTest.PhaseCurvatureContradictionRefitsTheFullModel:AtomicDimerTest.SuccessfulSurrogateEscapeConditionsEndpoint:AtomicDimerTest.SuccessfulIndexOneEscapeConditionsEndpoint:AtomicDimerTest.MeasuredFallbackConditionsCompletedSurrogatePrefit:AtomicDimerTest.HigherOrderFallbackConditionsCompletedSurrogatePrefit:AtomicDimerTest.UnavailableSurrogateEscapeRetainsUnconsumedCurvature:AtomicDimerTest.HigherOrderFallbackWithoutRuntimeConditionsPrefit:AtomicDimerTest.IdenticalSuppliedMidpointRetainsFittedModel:AtomicDimerTest.IdenticalOracleMidpointRetainsFittedModel:AtomicDimerTest.ObservationBroadcastRetainsFittedRows:AtomicDimerTest.HigherIndexCannotConvergeAfterOneRecoveryStep:AtomicDimerTest.ForceQuietStartCannotBypassHigherIndexRecovery:AtomicDimerTest.PositiveGpSecondModeDoesNotSkipMeasuredCurvature:AtomicDimerTest.PositiveRitzPairCannotHideNegativeComplement:AtomicDimerTest.ResolvedNegativeRitzPairEscapesAnUnresolvedFullStencil:AtomicDimerTest.UnresolvedComplementCannotRequestAnEscape:AtomicDimerTest.MeasuredIndexEscapeReanchorsItsTrustRegion:AtomicDimerTest.MeasuredNegativeModeEscapeUsesOracleAcceptance:AtomicDimerTest.WeakNegativeModelComplement*:AtomicDimerTest.TransportedRitzPairKeepsItsComponentwiseError:AtomicDimerTest.CenteredIndexSpectrumResolvesCubicAxisCoupling:AtomicDimerTest.HigherIndexEscapeBacktracksUntilMeasuredEnergyDecreases:AtomicDimerTest.MeasuredNegativeSubspaceStopsComplementAcquisition:AtomicDimerTest.MeasuredPositiveSubspaceStillAcquiresWholeComplement:AtomicDimerTest.MeasuredRitzResidualFindsCoupledNegativeComplement:AtomicDimerTest.RefinedPositiveComplementResolvesAnisotropicError:AtomicDimerTest.FiniteForceIndexUsesTheInputMassMetric:AtomicDimerTest.UnstableDirectionsAreRemeasuredBeforeRepeatingAnEscape:AtomicDimerTest.TransportedDirectionsCannotCertifyTheUnmeasuredComplement:AtomicDimerTest.FullStencilPrecheck*:AtomicDimerTest.HigherOrderRestartUsesThePhysicalMassMetric:AtomicDimerTest.SoftSecondModeRefinement*',
             ],
             workdir: meson.project_source_root(),
             env: test_env,
@@ -735,11 +1367,13 @@ foreach slow_test : [
         'test_gpr',
         files(
             'gpr/ml/GaussianProcessRegressionTest.cpp',
+            'gpr/numerics/PortableMathTest.cpp',
             'gpr/ml/QuadraticEvidenceTest.cpp',
         ),
     ],
     ['test_scg', files('gpr/ml/SCGTest.cpp')],
     ['test_dimer_integration', files('gpr/DimerIntegrationTest.cpp')],
+    ['test_solid_state_search', files('gpr/neb/SolidStateSearchTest.cpp')],
     [
         'test_ci_index_certificate',
         files('gpr/neb/ClimbingImageIndexCertificateTest.cpp'),
@@ -768,6 +1402,20 @@ foreach slow_test : [
         'slate',
     ]
         test(
+            'test_profile_split_np4',
+            mpiexec,
+            args: [
+                '-np',
+                '4',
+                '--oversubscribe',
+                slow_executable,
+                '--gtest_filter=GaussianProcessRegressionTest.ProfileSplitIncludesInverseWithoutChangingObjective',
+            ],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 60,
+        )
+        test(
             'test_objective_validity_np4',
             mpiexec,
             args: [
@@ -795,6 +1443,22 @@ foreach slow_test : [
             env: test_env,
             timeout: 60,
         )
+        foreach ranks : ['2', '4']
+            test(
+                'test_band_influence_np' + ranks,
+                mpiexec,
+                args: [
+                    '-np',
+                    ranks,
+                    '--oversubscribe',
+                    slow_executable,
+                    '--gtest_filter=GaussianProcessRegressionTest.StreamedBandInfluenceMatchesIndependentObservationRemoval:GaussianProcessRegressionTest.CollectiveBandInfluenceMatchesRankLocalValues',
+                ],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                timeout: 120,
+            )
+        endforeach
         foreach ranks : ['1', '2', '4', '8']
             test(
                 'test_active_posterior_np' + ranks,
@@ -833,6 +1497,20 @@ foreach slow_test : [
                     '--oversubscribe',
                     slow_executable,
                     '--gtest_filter=GaussianProcessRegressionTest.ConfiguredNugget*:GaussianProcessRegressionTest.DirectionalCurvature*',
+                ],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                timeout: 60,
+            )
+            test(
+                'test_subset_covariance_np' + ranks,
+                mpiexec,
+                args: [
+                    '-np',
+                    ranks,
+                    '--oversubscribe',
+                    slow_executable,
+                    '--gtest_filter=GaussianProcessRegressionTest.SubsetVarianceBoundsTheFullPosterior:GaussianProcessRegressionTest.SubsetFactorsMatchFreshModelsAndPreserveTheBackground:GaussianProcessRegressionTest.SubsetVarianceUsesTheRegularizedPrincipalCovariance:GaussianProcessRegressionTest.SubsetCovariancePreservesComposedKernelsAcrossBackendTiles:GaussianProcessRegressionTest.FunctionalVarianceUsesTheConfiguredObservationSubset',
                 ],
                 workdir: meson.project_source_root(),
                 env: test_env,
@@ -968,6 +1646,22 @@ if get_option('use_chemfiles')
     )
 endif
 
+if get_option('use_hdf5')
+    test(
+        'test_h5_dump',
+        executable(
+            'test_h5_dump',
+            files('managers/io/H5DumpTest.cpp'),
+            dependencies: test_deps,
+            include_directories: gpr_optim_incdirs,
+            link_with: libgpr_optim,
+            cpp_args: test_args,
+        ),
+        workdir: meson.project_source_root(),
+        env: test_env,
+    )
+endif
+
 if get_option('use_capnp')
     test(
         'test_capnp_params',
@@ -1056,10 +1750,10 @@ if python_for_checks.found()
         workdir: meson.project_source_root(),
     )
     test(
-        'test_campaign_dest_rgmin',
+        'test_campaign_rgmin',
         python_for_checks,
         args: [
-            meson.project_source_root() / 'scripts' / 'test_campaign_dest_rgmin.py',
+            meson.project_source_root() / 'scripts' / 'test_campaign_rgmin.py',
         ],
         workdir: meson.project_source_root(),
     )

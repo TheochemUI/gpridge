@@ -27,6 +27,15 @@ MpiContext BackendContext::mpi() const
     return MpiContext::local();
 }
 
+int BackendContext::memorySharingRanks() const
+{
+#ifdef GPR_LINALG_SCALAPACK
+    if (distributed_ && distributed_->grid_generation() > 0)
+        return distributed_->node_ranks();
+#endif
+    return mpi().nprocs;
+}
+
 #ifdef GPR_LINALG_SCALAPACK
 DistributedState& BackendContext::distributed() const
 {

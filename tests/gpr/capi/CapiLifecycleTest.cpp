@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
@@ -335,3 +336,32 @@ TEST(CapiModelStateValidation, InvalidHandlesAndUninitializedJitterDoNotWrite)
 }
 
 }  // namespace
+
+// A dimer config that skipped gpr_dimer_config_defaults() has a zero
+// separation: the two images coincide and no search is defined. The search
+// refuses it before touching the potential.
+TEST(CapiLifecycle, DimerSearchRefusesAZeroSeparation)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_dimer_config_t zeroed;
+    std::memset(&zeroed, 0, sizeof zeroed);
+    const double R[6] = {0.0, 0.0, 0.0, 0.0, 0.0, 1.35};
+    const double orient[6] = {0.0, 0.0, -0.7, 0.0, 0.0, 0.7};
+    double saddle[6] = {};
+    double energy = 0.0;
+    int force_calls = -1;
+    int calls = 0;
+    gpr_force_fn force = [](long, const double*, const int*, double*, double*,
+                            double*, const double*,
+                            void* user) { ++*static_cast<int*>(user); };
+    const int status = gpr_dimer_search(
+        force, &calls, atoms, R, orient, &zeroed, nullptr, nullptr, nullptr, 0,
+        saddle, &energy, nullptr, nullptr, &force_calls, nullptr);
+    EXPECT_EQ(status, GPR_ERR_INVALID_ARG);
+    EXPECT_NE(std::string(gpr_last_error()).find("dimer_sep"),
+              std::string::npos)
+        << gpr_last_error();
+    EXPECT_EQ(calls, 0);
+    gpr_atoms_destroy(atoms);
+}

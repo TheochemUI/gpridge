@@ -54,6 +54,44 @@ def _knn_features(frames, cutoff, neighbors):
     return result
 
 
+def _topology_features(frames):
+    """Encode species-coloured rooted bond graphs with seams-core keys.
+
+    Keys describe two bond hops, with repeated periodic images represented
+    by one edge between indexed atoms. The vocabulary spans all endpoints;
+    it stays fixed when the resulting atom types are used by a search.
+    """
+    from pydseams import yoda
+
+    keys = []
+    for frame in frames:
+        center, other = neighbor_list("ij", frame, 1.25 * covalent_radii[frame.numbers])
+        neighbors = [set() for _ in frame]
+        for i, j in zip(center, other):
+            if i != j:
+                neighbors[int(i)].add(int(j))
+                neighbors[int(j)].add(int(i))
+        rows = [[i, *sorted(adjacent)] for i, adjacent in enumerate(neighbors)]
+        colours = frame.numbers.tolist()
+        keys.append(
+            [
+                (key.method, key.key)
+                for key in (
+                    yoda.localTopologyKey(rows, atom, 2, colours)
+                    for atom in range(len(frame))
+                )
+            ]
+        )
+    vocabulary = {
+        key: i for i, key in enumerate(sorted({k for row in keys for k in row}))
+    }
+    values = np.zeros((len(frames), len(frames[0]), len(vocabulary)))
+    for frame, row in enumerate(keys):
+        for atom, key in enumerate(row):
+            values[frame, atom, vocabulary[key]] = 1.0
+    return values
+
+
 def _soap_system(frame):
     from featomic import SystemBase
 
@@ -80,7 +118,9 @@ def _soap_system(frame):
         def compute_neighbors(self, cutoff):
             self._pairs = []
             self._by_atom = [[] for _ in frame]
-            for i, j, distance, vector, shift in zip(*neighbor_list("ijdDS", frame, cutoff)):
+            for i, j, distance, vector, shift in zip(
+                *neighbor_list("ijdDS", frame, cutoff)
+            ):
                 key = (int(i), int(j), *map(int, shift))
                 reverse = (int(j), int(i), *map(int, -shift))
                 if key >= reverse:
@@ -103,19 +143,27 @@ def _soap_features(frames, cutoff):
     from featomic import SoapPowerSpectrum
 
     calculator = SoapPowerSpectrum(
-        cutoff={"radius": cutoff,
-                "smoothing": {"type": "ShiftedCosine", "width": min(0.5, cutoff)}},
+        cutoff={
+            "radius": cutoff,
+            "smoothing": {"type": "ShiftedCosine", "width": min(0.5, cutoff)},
+        },
         density={"type": "Gaussian", "width": 0.3},
-        basis={"type": "TensorProduct", "max_angular": 4,
-               "radial": {"type": "Gto", "max_radial": 5}},
+        basis={
+            "type": "TensorProduct",
+            "max_angular": 4,
+            "radial": {"type": "Gto", "max_radial": 5},
+        },
     )
-    descriptor = calculator.compute([_soap_system(frame) for frame in frames],
-                                    use_native_system=False)
+    descriptor = calculator.compute(
+        [_soap_system(frame) for frame in frames], use_native_system=False
+    )
     descriptor = descriptor.keys_to_samples("center_type")
     descriptor = descriptor.keys_to_properties(["neighbor_1_type", "neighbor_2_type"])
     block = descriptor.block()
     result = np.zeros((len(frames), len(frames[0]), block.values.shape[1]))
-    for row, (system, atom) in enumerate(zip(block.samples["system"], block.samples["atom"])):
+    for row, (system, atom) in enumerate(
+        zip(block.samples["system"], block.samples["atom"])
+    ):
         result[int(system), int(atom)] = block.values[row]
     return result
 
@@ -125,8 +173,10 @@ def describe_environments(frames, descriptor="knn+soap", cutoff=4.0, neighbors=4
     _validate_frames(frames)
     if not np.isfinite(cutoff) or cutoff <= 0 or neighbors < 1:
         raise ValueError("cutoff and neighbor count must be positive")
-    if descriptor not in ("knn", "soap", "knn+soap"):
-        raise ValueError("descriptor must be knn, soap, or knn+soap")
+    if descriptor not in ("knn", "soap", "knn+soap", "topology"):
+        raise ValueError("descriptor must be knn, soap, knn+soap, or topology")
+    if descriptor == "topology":
+        return _topology_features(frames)
     blocks = []
     if descriptor in ("knn", "knn+soap"):
         radial = _knn_features(frames, cutoff, neighbors)
@@ -155,16 +205,26 @@ def reactive_atoms(frames):
 def complete_linkage_classes(distances, threshold):
     """Merge closest clusters while every within-cluster distance fits the radius."""
     distances = np.asarray(distances, dtype=float)
-    if (distances.ndim != 2 or distances.shape[0] != distances.shape[1]
-            or not np.isfinite(distances).all() or np.any(distances < 0)
-            or not np.allclose(distances, distances.T)
-            or not np.isfinite(threshold) or threshold < 0):
-        raise ValueError("a finite symmetric distance matrix and threshold are required")
+    if (
+        distances.ndim != 2
+        or distances.shape[0] != distances.shape[1]
+        or not np.isfinite(distances).all()
+        or np.any(distances < 0)
+        or not np.allclose(distances, distances.T)
+        or not np.isfinite(threshold)
+        or threshold < 0
+    ):
+        raise ValueError(
+            "a finite symmetric distance matrix and threshold are required"
+        )
     clusters = [[i] for i in range(len(distances))]
     while len(clusters) > 1:
-        candidates = ((float(distances[np.ix_(left, right)].max()), a, b)
-                      for a, left in enumerate(clusters)
-                      for b, right in enumerate(clusters) if b > a)
+        candidates = (
+            (float(distances[np.ix_(left, right)].max()), a, b)
+            for a, left in enumerate(clusters)
+            for b, right in enumerate(clusters)
+            if b > a
+        )
         distance, a, b = min(candidates)
         if distance > threshold:
             break
@@ -174,6 +234,12 @@ def complete_linkage_classes(distances, threshold):
     for label, members in enumerate(clusters):
         labels[members] = label
     return labels
+
+
+# Descriptor blocks are unit-normalized, so distances are O(1); this bound
+# sits far above the rounding error of a norm and far below any distance
+# between chemically distinct environments.
+DISTANCE_NOISE = 1e-9
 
 
 def largest_gap_threshold(distances):
@@ -186,8 +252,10 @@ def largest_gap_threshold(distances):
     distances, and an upper one, the between-class distances, separated by a
     gap wider than the lower population's own range. A gap narrower than
     that range is the ordinary spacing of one population and splits nothing.
-    The radius is the largest distance below the widest such gap; without
-    one it is the largest distance, one class.
+    A gap below DISTANCE_NOISE is rounding error of the descriptor norm, not
+    a separation, so equivalent environments whose distances differ by
+    roundoff stay one class. The radius is the largest distance below the
+    widest such gap; without one it is the largest distance, one class.
     """
     distances = np.asarray(distances, dtype=float)
     values = np.unique(distances[np.triu_indices(len(distances), k=1)])
@@ -195,15 +263,16 @@ def largest_gap_threshold(distances):
         return float(values.max()) if len(values) else 0.0
     gaps = np.diff(values)
     lower_range = values[:-1] - values[0]
-    separating = gaps > lower_range
+    separating = gaps > np.maximum(lower_range, DISTANCE_NOISE)
     if not separating.any():
         return float(values[-1])
     cut = int(np.argmax(np.where(separating, gaps, -np.inf)))
     return float(values[cut])
 
 
-def environment_types(frames, descriptor="knn+soap", cutoff=4.0, neighbors=4,
-                      threshold=None):
+def environment_types(
+    frames, descriptor="knn+soap", cutoff=4.0, neighbors=4, threshold=None
+):
     """Group matching elements and reaction roles using endpoint descriptor distance.
 
     Without a threshold each element-and-role group splits at the largest gap
@@ -213,7 +282,9 @@ def environment_types(frames, descriptor="knn+soap", cutoff=4.0, neighbors=4,
     its associated length scales are identifiable from the observations.
     """
     values = describe_environments(frames, descriptor, cutoff, neighbors)
-    features = values.transpose(1, 0, 2).reshape(len(frames[0]), -1) / np.sqrt(len(frames))
+    features = values.transpose(1, 0, 2).reshape(len(frames[0]), -1) / np.sqrt(
+        len(frames)
+    )
     changed = reactive_atoms(frames)
     changed_set = set(changed)
     numbers = frames[0].numbers
@@ -224,62 +295,105 @@ def environment_types(frames, descriptor="knn+soap", cutoff=4.0, neighbors=4,
         atoms = np.array([atom for atom, item in enumerate(roles) if item == role])
         x = features[atoms]
         distances = np.linalg.norm(x[:, None] - x[None, :], axis=-1)
-        radius = largest_gap_threshold(distances) if threshold is None else threshold
+        if threshold is None:
+            radius = (
+                0.0 if descriptor == "topology" else largest_gap_threshold(distances)
+            )
+        else:
+            radius = threshold
         grouped = complete_linkage_classes(distances, radius)
         for group in sorted(set(grouped)):
             members = atoms[grouped == group]
             label = len(classes)
             labels[members] = label
             sub = distances[np.ix_(grouped == group, grouped == group)]
-            classes.append({"type": label, "atomic_number": role[0],
-                            "reactive": role[1], "atoms": members.tolist(),
-                            "maximum_distance": float(sub.max())})
-    pairs = sorted({tuple(sorted((int(labels[a]), int(labels[b]))))
-                    for a in range(len(labels)) for b in range(a + 1, len(labels))})
+            classes.append(
+                {
+                    "type": label,
+                    "atomic_number": role[0],
+                    "reactive": role[1],
+                    "atoms": members.tolist(),
+                    "maximum_distance": float(sub.max()),
+                }
+            )
+    pairs = sorted(
+        {
+            tuple(sorted((int(labels[a]), int(labels[b]))))
+            for a in range(len(labels))
+            for b in range(a + 1, len(labels))
+        }
+    )
     # The base type is the element-and-role class an environment type
     # refines, the split of the bond-graph rule alone; a GP ties each
     # environment length scale to its base until the evidence releases it.
     base_index = {role: index for index, role in enumerate(sorted(set(roles)))}
-    report = {"descriptor": descriptor, "cutoff_angstrom": cutoff,
-              "neighbors_per_species": neighbors, "threshold": threshold,
-              "atomic_numbers": numbers.tolist(), "types": labels.tolist(),
-              "base_types": [base_index[role] for role in roles],
-              "base_roles": [{"type": index, "atomic_number": role[0],
-                              "reactive": role[1]}
-                             for role, index in base_index.items()],
-              "reactive_atoms": changed, "environments": classes,
-              "pair_types": [list(pair) for pair in pairs],
-              "frames": [{"cell": frame.cell.tolist(), "pbc": frame.pbc.tolist()}
-                         for frame in frames]}
+    report = {
+        "descriptor": descriptor,
+        "cutoff_angstrom": cutoff,
+        "neighbors_per_species": neighbors,
+        "threshold": threshold,
+        "atomic_numbers": numbers.tolist(),
+        "types": labels.tolist(),
+        "base_types": [base_index[role] for role in roles],
+        "base_roles": [
+            {"type": index, "atomic_number": role[0], "reactive": role[1]}
+            for role, index in base_index.items()
+        ],
+        "reactive_atoms": changed,
+        "environments": classes,
+        "pair_types": [list(pair) for pair in pairs],
+        "frames": [
+            {"cell": frame.cell.tolist(), "pbc": frame.pbc.tolist()} for frame in frames
+        ],
+    }
     return labels, report
 
 
 def write_types_file(path, report):
     """Write one atom per line: index, atomic number, environment type, base type."""
-    rows = [f"{atom} {z} {label} {base}\n" for atom, (z, label, base) in
-            enumerate(zip(report["atomic_numbers"], report["types"],
-                          report["base_types"]))]
+    rows = [
+        f"{atom} {z} {label} {base}\n"
+        for atom, (z, label, base) in enumerate(
+            zip(report["atomic_numbers"], report["types"], report["base_types"])
+        )
+    ]
     Path(path).write_text(
-        "# atom_index atomic_number environment_type base_type\n" + "".join(rows))
+        "# atom_index atomic_number environment_type base_type\n" + "".join(rows)
+    )
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("structures", nargs="+", type=Path,
-                        help="endpoint structures with matching atom order")
-    parser.add_argument("--descriptor", choices=("knn", "soap", "knn+soap"),
-                        default="knn+soap")
+    parser.add_argument(
+        "structures",
+        nargs="+",
+        type=Path,
+        help="endpoint structures with matching atom order",
+    )
+    parser.add_argument(
+        "--descriptor",
+        choices=("knn", "soap", "knn+soap", "topology"),
+        default="knn+soap",
+    )
     parser.add_argument("--cutoff", type=float, default=4.0)
     parser.add_argument("--neighbors", type=int, default=4)
-    parser.add_argument("--threshold", type=float, default=None,
-                        help="fixed complete-linkage radius; the default splits "
-                             "each element and role at the largest distance gap")
-    parser.add_argument("--types-output", type=Path,
-                        help="write index, atomic number, and fixed type per atom")
+    parser.add_argument(
+        "--threshold",
+        type=float,
+        default=None,
+        help="fixed complete-linkage radius; the default splits "
+        "each element and role at the largest distance gap",
+    )
+    parser.add_argument(
+        "--types-output",
+        type=Path,
+        help="write index, atomic number, and fixed type per atom",
+    )
     args = parser.parse_args()
     frames = [read(path) for path in args.structures]
-    labels, report = environment_types(frames, args.descriptor, args.cutoff,
-                                      args.neighbors, args.threshold)
+    labels, report = environment_types(
+        frames, args.descriptor, args.cutoff, args.neighbors, args.threshold
+    )
     if args.types_output:
         write_types_file(args.types_output, report)
     print(json.dumps(report, indent=2))

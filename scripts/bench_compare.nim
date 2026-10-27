@@ -149,9 +149,9 @@ proc main() =
 
   # Copy the PR's benchmark suite + config into the worktree so both
   # runs use the same benchmark code.
-  let destBench = worktreeDir / "benchmarks"
-  removeDir(destBench)
-  copyDir(repo / "benchmarks", destBench)
+  let rgBench = worktreeDir / "benchmarks"
+  removeDir(rgBench)
+  copyDir(repo / "benchmarks", rgBench)
   copyFile(repo / "asv.conf.json", worktreeDir / "asv.conf.json")
 
   try:

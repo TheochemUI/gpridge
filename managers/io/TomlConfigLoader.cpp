@@ -5,6 +5,8 @@
 #include "TomlConfigLoader.h"
 
 #ifdef USE_CAPNP
+#include <capnp/dynamic.h>
+
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
@@ -14,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "gpr/auxiliary/ForceNorm.h"
 #include "schema/params.capnp.h"
 #include "thirdparty/toml.hpp"
 
@@ -148,6 +151,29 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
     setIfPresent<double>(*band, "converged_force", [&](const auto& value) {
         neb.setConvergedForce(value);
     });
+    setIfPresent<std::string>(
+        *band, "convergence_force_norm", [&](const auto& value) {
+            const auto norm = gpr::parseForceNorm(value);
+            auto field = neb.initForceNorm();
+            if (!norm) {
+                field.setAutomatic();
+                return;
+            }
+            switch (*norm) {
+                case ConvergenceNormType::L2_NORM:
+                    field.setSelected(
+                        gpr::schema::ConvergenceForceNorm::L2_NORM);
+                    break;
+                case ConvergenceNormType::LINF_NORM:
+                    field.setSelected(
+                        gpr::schema::ConvergenceForceNorm::LINF_NORM);
+                    break;
+                case ConvergenceNormType::MAX_FORCE_ON_ATOM:
+                    field.setSelected(
+                        gpr::schema::ConvergenceForceNorm::MAX_FORCE_ON_ATOM);
+                    break;
+            }
+        });
     setIfPresent<int32_t>(*band, "max_iterations", [&](const auto& value) {
         neb.setMaxIterations(value);
     });
@@ -241,9 +267,9 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
         setIfPresent<bool>(*table, "use_mmf", [&](const auto& value) {
             options.setUseMmf(value);
         });
-        setIfPresent<bool>(
-            *table, "dest_minmode_dimer",
-            [&](const auto& value) { options.setDestMinmodeDimer(value); });
+        setIfPresent<bool>(*table, "rg_minmode_dimer", [&](const auto& value) {
+            options.setRgMinmodeDimer(value);
+        });
         setIfPresent<double>(*table, "trigger_force", [&](const auto& value) {
             options.setTriggerForce(value);
         });
@@ -486,6 +512,76 @@ void populateTrust(const toml::table& root, gpr::schema::NebParams::Builder neb)
     });
 }
 
+// TOML is an input notation for the schema. Unknown fields and mismatched
+// value types are rejected by the schema rather than silently discarded.
+void populatePotentialStruct(const toml::table& table,
+                             capnp::DynamicStruct::Builder output);
+
+capnp::DynamicValue::Reader potentialScalar(const toml::node& node)
+{
+    if (const auto* value = node.as_boolean()) return value->get();
+    if (const auto* value = node.as_integer()) return value->get();
+    if (const auto* value = node.as_floating_point()) return value->get();
+    if (const auto* value = node.as_string())
+        return capnp::Text::Reader(value->get());
+    throw std::invalid_argument(
+        "Potential settings require scalar values, tables or arrays");
+}
+
+void populatePotentialList(const toml::array& values,
+                           capnp::DynamicList::Builder output)
+{
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        const auto& value = values[i];
+        if (const auto* table = value.as_table())
+            populatePotentialStruct(*table,
+                                    output[i].as<capnp::DynamicStruct>());
+        else if (const auto* list = value.as_array())
+            populatePotentialList(
+                *list, output.init(i, list->size()).as<capnp::DynamicList>());
+        else
+            output.set(i, potentialScalar(value));
+    }
+}
+
+void populatePotentialStruct(const toml::table& table,
+                             capnp::DynamicStruct::Builder output)
+{
+    bool union_selected = false;
+    for (const auto& [key, value]: table) {
+        std::string field_name;
+        bool upper = false;
+        for (char c: key.str()) {
+            if (c == '_') {
+                upper = true;
+                continue;
+            }
+            field_name += upper ? static_cast<char>(std::toupper(
+                                      static_cast<unsigned char>(c)))
+                                : c;
+            upper = false;
+        }
+        auto field = output.getSchema().getFieldByName(field_name.c_str());
+        if (field.getProto().getDiscriminantValue() !=
+            capnp::schema::Field::NO_DISCRIMINANT) {
+            if (union_selected)
+                throw std::invalid_argument(
+                    "Select one potential configuration arm");
+            union_selected = true;
+        }
+        if (const auto* nested = value.as_table()) {
+            populatePotentialStruct(
+                *nested, output.init(field).as<capnp::DynamicStruct>());
+        } else if (const auto* list = value.as_array()) {
+            populatePotentialList(
+                *list,
+                output.init(field, list->size()).as<capnp::DynamicList>());
+        } else {
+            output.set(field, potentialScalar(value));
+        }
+    }
+}
+
 void populateOracle(const toml::table& root,
                     gpr::schema::InputParameters::Builder params)
 {
@@ -494,6 +590,9 @@ void populateOracle(const toml::table& root,
     setIfPresent<std::string>(*oracle, "potential", [&](const auto& value) {
         params.setPotential(value.c_str());
     });
+    if (const auto* parameters = tableAt(*oracle, "parameters"))
+        populatePotentialStruct(*parameters,
+                                capnp::toDynamic(params.initPotentialConfig()));
     const auto* table = tableAt(*oracle, "metatomic");
     if (!table) return;
     setIfPresent<std::string>(*table, "model", [&](const auto& value) {
@@ -555,6 +654,33 @@ void populateRun(const toml::table& root,
     });
 }
 
+// [linalg]: the gprn --linalg-mode, --linalg-threads and
+// --training-product-library options.
+void populateLinalg(const toml::table& root,
+                    gpr::schema::InputParameters::Builder params)
+{
+    const auto* table = tableAt(root, "linalg");
+    if (!table) return;
+    auto linalg = params.getLinearAlgebra();
+    setIfPresent<std::string>(*table, "mode", [&](const auto& value) {
+        if (value == "reproducible")
+            linalg.setMode(gpr::schema::LinalgMode::REPRODUCIBLE);
+        else if (value == "library")
+            linalg.setMode(gpr::schema::LinalgMode::LIBRARY);
+        else
+            throw std::invalid_argument("Unknown linalg.mode: " + value);
+    });
+    setIfPresent<int32_t>(*table, "threads", [&](const auto& value) {
+        if (value < 1)
+            throw std::invalid_argument("linalg.threads must be at least 1");
+        linalg.setThreads(value);
+    });
+    setIfPresent<std::string>(
+        *table, "training_product", [&](const auto& value) {
+            linalg.setTrainingProductLibrary(value.c_str());
+        });
+}
+
 }  // namespace
 
 void loadInputParametersFromToml(const std::string& path,
@@ -568,7 +694,9 @@ void loadInputParametersFromToml(const std::string& path,
                                  "': " + std::string(error.description()));
     }
     auto params = message.initRoot<gpr::schema::InputParameters>();
+    params.setSchemaVersion(gpr::schema::CURRENT_SCHEMA_VERSION);
     auto neb = params.getMethod().initNeb();
+    populateLinalg(root, params);
     populateBand(root, neb);
     populateGp(root, params);
     populateUncertainty(root, params);

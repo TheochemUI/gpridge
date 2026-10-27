@@ -1,0 +1,2 @@
+curved_converged=1 native_calls=3893 residual=8.58064e-08 midpoint=7.70714e-07    0.150189 failure=
+31 SIDPP, fixed atoms, native refusal and corner-cutting checks pass

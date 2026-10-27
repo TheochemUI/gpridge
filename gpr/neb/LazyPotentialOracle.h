@@ -23,23 +23,6 @@ namespace gpr {
 namespace neb {
 namespace detail {
 
-struct LazyPotentialOracleState {
-    explicit LazyPotentialOracleState(
-        std::function<pot::PotentialWrapper()> factory_in)
-        : factory(std::move(factory_in))
-    {
-        if (!factory) {
-            throw std::invalid_argument(
-                "lazy potential oracle requires a potential factory");
-        }
-    }
-
-    std::function<pot::PotentialWrapper()> factory;
-    std::unique_ptr<pot::PotentialWrapper> potential;
-    std::vector<double> energy_noise_samples;
-    std::vector<double> force_noise_samples;
-};
-
 inline void updateMedianNoiseSample(std::vector<double>& samples, double sample,
                                     double* median_out)
 {
@@ -57,50 +40,121 @@ inline void updateMedianNoiseSample(std::vector<double>& samples, double sample,
     *median_out = median;
 }
 
-}  // namespace detail
+/// The potential behind a run's oracle, built on first use, and the
+/// accounting every oracle call shares: the call counter, the oracle
+/// wall and the running noise medians. The single-point oracle and the
+/// whole-batch oracle of one run are two views of one state, so a point
+/// measured through either is counted, timed and sampled the same way.
+struct LazyPotentialOracleState {
+    LazyPotentialOracleState(
+        std::function<pot::PotentialWrapper()> factory_in,
+        std::vector<int> atomic_numbers_in, std::array<double, 9> box_in,
+        int& oracle_call_counter_in, double* oracle_seconds_in = nullptr,
+        double* oracle_energy_noise_rms_in = nullptr,
+        const bool* oracle_variance_updates_enabled_in = nullptr,
+        double* oracle_force_noise_rms_in = nullptr)
+        : factory(std::move(factory_in)),
+          atomic_numbers(std::move(atomic_numbers_in)),
+          box(box_in),
+          oracle_call_counter(oracle_call_counter_in),
+          oracle_seconds(oracle_seconds_in),
+          oracle_energy_noise_rms(oracle_energy_noise_rms_in),
+          oracle_variance_updates_enabled(oracle_variance_updates_enabled_in),
+          oracle_force_noise_rms(oracle_force_noise_rms_in)
+    {
+        if (!factory) {
+            throw std::invalid_argument(
+                "lazy potential oracle requires a potential factory");
+        }
+    }
 
-inline NEBOracle makeLazyPotentialOracle(
-    std::function<pot::PotentialWrapper()> potential_factory,
-    std::vector<int> atomic_numbers, std::array<double, 9> box,
-    int& oracle_call_counter, double* oracle_seconds = nullptr,
-    double* oracle_energy_noise_rms = nullptr,
-    const bool* oracle_variance_updates_enabled = nullptr,
-    double* oracle_force_noise_rms = nullptr,
-    std::shared_ptr<detail::LazyPotentialOracleState>* state_out = nullptr)
-{
-    auto state = std::make_shared<detail::LazyPotentialOracleState>(
-        std::move(potential_factory));
-    if (state_out) *state_out = state;
-    return [state, atomic_numbers = std::move(atomic_numbers), box,
-            &oracle_call_counter, oracle_seconds, oracle_energy_noise_rms,
-            oracle_variance_updates_enabled,
-            oracle_force_noise_rms](const Eigen::VectorXd& positions)
-               -> std::pair<double, Eigen::VectorXd> {
+    std::function<pot::PotentialWrapper()> factory;
+    std::unique_ptr<pot::PotentialWrapper> potential;
+    std::vector<int> atomic_numbers;
+    std::array<double, 9> box{};
+    int& oracle_call_counter;
+    double* oracle_seconds = nullptr;
+    double* oracle_energy_noise_rms = nullptr;
+    const bool* oracle_variance_updates_enabled = nullptr;
+    double* oracle_force_noise_rms = nullptr;
+    std::vector<double> energy_noise_samples;
+    std::vector<double> force_noise_samples;
+
+    pot::PotentialWrapper& wrapped()
+    {
+        if (!potential) {
+            potential = std::make_unique<pot::PotentialWrapper>(factory());
+        }
+        return *potential;
+    }
+
+    /// Energy and gradient (dE/dR, the negated force) of every point,
+    /// in one call when the batch surface carries both noise channels
+    /// and the batch holds more than one point, point by point otherwise.
+    /// Each attempted point counts as one oracle call; a single point is
+    /// the same potential call as through the single surface.
+    std::vector<std::pair<double, Eigen::VectorXd>> evaluate(
+        const std::vector<Eigen::VectorXd>& points)
+    {
         const long n_atoms = static_cast<long>(atomic_numbers.size());
-        if (positions.size() != 3 * n_atoms) {
-            throw std::runtime_error(
-                "oracle: positions size mismatch with atom count");
+        const std::size_t B = points.size();
+        std::vector<std::pair<double, Eigen::VectorXd>> out(B);
+        if (B == 0) return out;
+        for (const Eigen::VectorXd& point: points) {
+            if (point.size() != 3 * n_atoms) {
+                throw std::runtime_error(
+                    "oracle: positions size mismatch with atom count");
+            }
         }
-
-        if (!state->potential) {
-            state->potential =
-                std::make_unique<pot::PotentialWrapper>(state->factory());
+        pot::PotentialWrapper& wrapper = wrapped();
+        const auto stride = static_cast<std::size_t>(3 * n_atoms);
+        std::vector<double> energy_noise(B, 0.0);
+        std::vector<double> force_noise(B, 0.0);
+        struct OracleTimer {
+            double* seconds;
+            std::chrono::steady_clock::time_point start =
+                std::chrono::steady_clock::now();
+            ~OracleTimer()
+            {
+                if (seconds) {
+                    *seconds += std::chrono::duration<double>(
+                                    std::chrono::steady_clock::now() - start)
+                                    .count();
+                }
+            }
+        } timer{oracle_seconds};
+        if (B > 1 && wrapper.hasForceBatchWithUncertainty()) {
+            std::vector<double> R(B * stride);
+            std::vector<double> F(R.size(), 0.0);
+            std::vector<double> U(B, 0.0);
+            for (std::size_t b = 0; b < B; ++b) {
+                std::copy(points[b].data(), points[b].data() + stride,
+                          R.data() + b * stride);
+            }
+            // A native batch cannot report which points it attempted on
+            // failure, so the submitted group counts in full.
+            oracle_call_counter += static_cast<int>(B);
+            wrapper.forceBatchWithUncertainty(
+                n_atoms, B, R.data(), atomic_numbers.data(), F.data(), U.data(),
+                energy_noise.data(), force_noise.data(), box.data());
+            for (std::size_t b = 0; b < B; ++b) {
+                out[b].first = U[b];
+                out[b].second = -Eigen::Map<const Eigen::VectorXd>(
+                    F.data() + b * stride, 3 * n_atoms);
+            }
+        } else {
+            for (std::size_t b = 0; b < B; ++b) {
+                Eigen::VectorXd forces =
+                    Eigen::VectorXd::Zero(points[b].size());
+                double energy = 0.0;
+                ++oracle_call_counter;
+                wrapper.forceWithUncertainty(
+                    n_atoms, points[b].data(), atomic_numbers.data(),
+                    forces.data(), &energy, &energy_noise[b], &force_noise[b],
+                    box.data());
+                out[b] = {energy, -forces};
+            }
         }
-
-        Eigen::VectorXd forces = Eigen::VectorXd::Zero(positions.size());
-        double energy = 0.0;
-        double energy_noise_rms = 0.0;
-        double force_noise_rms = 0.0;
-        const auto oracle_t0 = std::chrono::steady_clock::now();
-        state->potential->forceWithUncertainty(
-            n_atoms, positions.data(), atomic_numbers.data(), forces.data(),
-            &energy, &energy_noise_rms, &force_noise_rms, box.data());
-        if (oracle_seconds) {
-            *oracle_seconds += std::chrono::duration<double>(
-                                   std::chrono::steady_clock::now() - oracle_t0)
-                                   .count();
-        }
-        ++oracle_call_counter;
         const bool record_variance = !oracle_variance_updates_enabled ||
                                      *oracle_variance_updates_enabled;
         if (record_variance) {
@@ -112,83 +166,59 @@ inline NEBOracle makeLazyPotentialOracle(
             // whole run -- the saddle-region data, where the model is
             // confident to ~1e-3 eV, then swims in a fake noise bath and
             // the likelihood smooths the fit flat.
-            detail::updateMedianNoiseSample(state->energy_noise_samples,
-                                            energy_noise_rms,
-                                            oracle_energy_noise_rms);
-            detail::updateMedianNoiseSample(state->force_noise_samples,
-                                            force_noise_rms,
-                                            oracle_force_noise_rms);
+            for (std::size_t b = 0; b < B; ++b) {
+                updateMedianNoiseSample(energy_noise_samples, energy_noise[b],
+                                        oracle_energy_noise_rms);
+                updateMedianNoiseSample(force_noise_samples, force_noise[b],
+                                        oracle_force_noise_rms);
+            }
         }
-        return {energy, -forces};
+        return out;
+    }
+};
+
+}  // namespace detail
+
+/// The single-point oracle of a run. The potential is built on the first
+/// call; @p state_out receives the shared state so that the whole-batch
+/// oracle of the same run (makeLazyPotentialBatchOracle) measures through
+/// the same instance and the same accounting.
+inline NEBOracle makeLazyPotentialOracle(
+    std::function<pot::PotentialWrapper()> potential_factory,
+    std::vector<int> atomic_numbers, std::array<double, 9> box,
+    int& oracle_call_counter, double* oracle_seconds = nullptr,
+    double* oracle_energy_noise_rms = nullptr,
+    const bool* oracle_variance_updates_enabled = nullptr,
+    double* oracle_force_noise_rms = nullptr,
+    std::shared_ptr<detail::LazyPotentialOracleState>* state_out = nullptr)
+{
+    auto state = std::make_shared<detail::LazyPotentialOracleState>(
+        std::move(potential_factory), std::move(atomic_numbers), box,
+        oracle_call_counter, oracle_seconds, oracle_energy_noise_rms,
+        oracle_variance_updates_enabled, oracle_force_noise_rms);
+    if (state_out) *state_out = state;
+    return [state](const Eigen::VectorXd& positions)
+               -> std::pair<double, Eigen::VectorXd> {
+        return state->evaluate({positions}).front();
     };
 }
 
-/// Whole-band companion to ~makeLazyPotentialOracle~: one batched
-/// potential call per band when the wrapped source has a batch
-/// surface, a per-point loop through the same wrapper otherwise.
-/// Shares nothing with the single oracle except the factory, so the
-/// two must not be mixed on one run when the potential is stateful;
-/// gprn constructs exactly one of each from the same factory and the
-/// wrapped instance is shared through ~state~ below.
+/// Whole-batch companion to ~makeLazyPotentialOracle~ over the same
+/// state: one potential call per batch when the wrapped source has a
+/// batch surface (a UMA band package runs one graph call per chunk),
+/// a per-point walk through the same wrapper otherwise.
 inline NEBBatchOracle makeLazyPotentialBatchOracle(
-    std::shared_ptr<detail::LazyPotentialOracleState> state,
-    std::vector<int> atomic_numbers, std::array<double, 9> box,
-    int& oracle_call_counter, double* oracle_seconds = nullptr)
+    std::shared_ptr<detail::LazyPotentialOracleState> state)
 {
-    return [state = std::move(state),
-            atomic_numbers = std::move(atomic_numbers), box,
-            &oracle_call_counter,
-            oracle_seconds](const std::vector<Eigen::VectorXd>& points)
-               -> std::vector<std::pair<double, Eigen::VectorXd>> {
-        const long n_atoms = static_cast<long>(atomic_numbers.size());
-        const std::size_t B = points.size();
-        std::vector<std::pair<double, Eigen::VectorXd>> out(B);
-        if (B == 0) return out;
-        if (!state->potential) {
-            state->potential =
-                std::make_unique<pot::PotentialWrapper>(state->factory());
-        }
-        const auto oracle_t0 = std::chrono::steady_clock::now();
-        if (state->potential->hasForceBatch()) {
-            std::vector<double> R(B * 3 * static_cast<size_t>(n_atoms));
-            std::vector<double> F(R.size(), 0.0);
-            std::vector<double> U(B, 0.0);
-            for (std::size_t b = 0; b < B; ++b) {
-                if (points[b].size() != 3 * n_atoms) {
-                    throw std::runtime_error(
-                        "batch oracle: positions size mismatch");
-                }
-                std::copy(points[b].data(), points[b].data() + 3 * n_atoms,
-                          R.data() + b * 3 * static_cast<size_t>(n_atoms));
-            }
-            state->potential->forceBatch(n_atoms, B, R.data(),
-                                         atomic_numbers.data(), F.data(),
-                                         U.data(), box.data());
-            for (std::size_t b = 0; b < B; ++b) {
-                out[b].first = U[b];
-                out[b].second = -Eigen::Map<const Eigen::VectorXd>(
-                    F.data() + b * 3 * static_cast<size_t>(n_atoms),
-                    3 * n_atoms);
-            }
-        } else {
-            for (std::size_t b = 0; b < B; ++b) {
-                Eigen::VectorXd forces =
-                    Eigen::VectorXd::Zero(points[b].size());
-                double energy = 0.0;
-                state->potential->forceWithUncertainty(
-                    n_atoms, points[b].data(), atomic_numbers.data(),
-                    forces.data(), &energy, nullptr, nullptr, box.data());
-                out[b] = {energy, -forces};
-            }
-        }
-        if (oracle_seconds) {
-            *oracle_seconds += std::chrono::duration<double>(
-                                   std::chrono::steady_clock::now() - oracle_t0)
-                                   .count();
-        }
-        oracle_call_counter += static_cast<int>(B);
-        return out;
-    };
+    if (!state) {
+        throw std::invalid_argument(
+            "lazy potential batch oracle requires the single oracle's state");
+    }
+    return
+        [state = std::move(state)](const std::vector<Eigen::VectorXd>& points)
+            -> std::vector<std::pair<double, Eigen::VectorXd>> {
+            return state->evaluate(points);
+        };
 }
 
 }  // namespace neb

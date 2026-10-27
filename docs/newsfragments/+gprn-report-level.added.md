@@ -1,1 +1,0 @@
-gprn exposes --gp-report-level; the former GPR_TRACE_* and GPR_CUSOLVER_EIGH_VERBOSE env dumps now sit behind report_level 2 (fit summaries) and 3 (deep internals), and a GPU eigensolve failure always prints its failing step.

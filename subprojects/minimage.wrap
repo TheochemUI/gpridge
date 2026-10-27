@@ -1,6 +1,6 @@
 [wrap-git]
 url = https://github.com/lode-org/minimage.git
-revision = 7ce993f86a1f00caab57d4aa23a579551d2b5c28
+revision = bc7780da85b2cdadb669fd83968ba689e770c358
 depth = 1
 
 [provide]

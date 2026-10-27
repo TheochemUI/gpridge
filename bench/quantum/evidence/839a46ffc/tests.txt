@@ -1,0 +1,11 @@
+1/8 gpridge-quantum-measurements:GaussianSegments           OK               0.00s
+2/8 gpridge-quantum-measurements:GaussianTwistedTrace       OK               0.00s
+3/8 gpridge-quantum-measurements:GaussianTwistedRestriction OK               0.00s
+4/8 gpridge-quantum-measurements:GaussianTwistedMulti       OK               0.00s
+5/8 gpridge-quantum-measurements:TwistedConstraintNewton    OK               0.00s
+6/8 gpridge-quantum-measurements:MidpointTaylorAction       OK               0.01s
+7/8 gpridge-quantum-measurements:PotentialPath              OK               0.00s
+8/8 gpridge-quantum-measurements:GaussianPolynomial         OK               0.00s
+
+Ok:                8
+Fail:              0

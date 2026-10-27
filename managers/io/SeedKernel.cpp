@@ -158,6 +158,10 @@ std::shared_ptr<const GeodesicHeatEnergyForceKernel> readHeat(
 std::string seedKernelIdentity(const GaussianProcessRegression& gp,
                                const AtomsConfiguration& atoms)
 {
+    if (gp.atomicEnvironmentModelEnabled())
+        throw std::invalid_argument(
+            "atomic environment parameters cannot use the pair seed-kernel "
+            "format");
     const auto& covariance = gp.getSexpAtCovarianceFunction();
     const bool chart = covariance.usesManifoldChart();
     const bool heat = covariance.usesGeodesicHeatKernel();
@@ -255,6 +259,10 @@ bool readSeedKernelAtomTypes(std::istream& input, AtomsConfiguration& atoms,
 void writeSeedKernel(std::ostream& out, const GaussianProcessRegression& gp,
                      const AtomsConfiguration& atoms)
 {
+    if (gp.atomicEnvironmentModelEnabled())
+        throw std::invalid_argument(
+            "atomic environment parameters cannot use the pair seed-kernel "
+            "format");
     const auto& covariance = gp.getSexpAtCovarianceFunction();
     const auto& lengths = covariance.getLengthScaleRef();
     const auto& chart = covariance.manifoldChart();
@@ -303,6 +311,7 @@ bool readSeedKernel(std::istream& input, GaussianProcessRegression& gp,
                     const AtomsConfiguration& atoms, bool require_identity,
                     bool preserve_source_noise)
 {
+    if (gp.atomicEnvironmentModelEnabled()) return false;
     double magnitude = -1.0, constant = -1.0;
     double source_noise = -1.0;
     double pair_cutoff = 0.0, pair_cutoff_width = 0.0;

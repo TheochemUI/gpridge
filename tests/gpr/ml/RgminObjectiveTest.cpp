@@ -487,6 +487,88 @@ TEST(RgminOptTest, PersistentRefitAtTheSamePointObservesTheChangedObjective)
     EXPECT_LT((theta - objective.center).norm(), 1e-9);
 }
 
+TEST(RgminOptTest, ColdSessionFirstTrialMovesAtMostTheInitialLogDistance)
+{
+    ObjectiveInputs inputs;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 200;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 1e-10;
+    settings.common.tolerance_sol = 1e-10;
+    // The gradient at the start is large, so the unit step along the
+    // negative gradient lands far from the start.
+    const Eigen::Vector2d start(30.0, 40.0);
+    const auto fit = [&](rgmin::Method method, double distance,
+                         std::vector<Eigen::VectorXd>& visits,
+                         Eigen::VectorXd& theta) {
+        TrackedObjective objective;
+        funcmin::RgminOpt optimizer;
+        optimizer.setMethod(static_cast<rgmin_method_t>(method));
+        optimizer.setInitialLogMove(distance);
+        optimizer.setInitialLogMoveWholeSession(false);
+        optimizer.setAlgorithmSettings(settings);
+        theta = start;
+        optimizer.optimize(inputs.x, inputs.empty, inputs.empty, theta,
+                           &TrackedObjective::evaluate, objective, 0.0,
+                           inputs.empty, &inputs.config);
+        visits = objective.visits;
+        return optimizer.failedOptim;
+    };
+    // Every method that opens a line search or a trust step from the
+    // gradient honours the bound on its first move.
+    for (const auto method:
+         {rgmin::Method::Lbfgs, rgmin::Method::Bfgs,
+          rgmin::Method::PolakRibiere, rgmin::Method::Steepest}) {
+        SCOPED_TRACE(static_cast<int>(method));
+        std::vector<Eigen::VectorXd> bounded, unbounded;
+        Eigen::VectorXd bounded_theta, unbounded_theta;
+        fit(method, 1.0, bounded, bounded_theta);
+        fit(method, 0.0, unbounded, unbounded_theta);
+        ASSERT_GE(bounded.size(), 2u);
+        ASSERT_GE(unbounded.size(), 2u);
+        EXPECT_EQ(bounded.front(), start);
+        EXPECT_LE((bounded[1] - start).norm(), 1.0 + 1e-12);
+        EXPECT_GT((unbounded[1] - start).norm(), 100.0);
+    }
+    std::vector<Eigen::VectorXd> bounded, unbounded;
+    Eigen::VectorXd bounded_theta, unbounded_theta;
+    EXPECT_FALSE(fit(rgmin::Method::Lbfgs, 1.0, bounded, bounded_theta));
+    EXPECT_FALSE(fit(rgmin::Method::Lbfgs, 0.0, unbounded, unbounded_theta));
+    EXPECT_LT(bounded_theta.norm(), 1e-6);
+    EXPECT_LT((bounded_theta - unbounded_theta).norm(), 1e-6);
+    // The cap belongs to the first step only: a later trial of the same fit
+    // moves farther than the bound.
+    double largest_later_move = 0.0;
+    for (std::size_t i = 2; i < bounded.size(); ++i)
+        largest_later_move =
+            std::max(largest_later_move, (bounded[i] - bounded[i - 1]).norm());
+    EXPECT_GT(largest_later_move, 1.0);
+}
+
+TEST(RgminOptTest, SessionScopeIsTheDefaultAndLowersTheOpeningStep)
+{
+    ObjectiveInputs inputs;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 400;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 1e-10;
+    settings.common.tolerance_sol = 1e-10;
+    const Eigen::Vector2d start(30.0, 40.0);
+    TrackedObjective objective;
+    funcmin::RgminOpt optimizer;
+    optimizer.setInitialLogMove(1.0);
+    optimizer.setAlgorithmSettings(settings);
+    Eigen::VectorXd theta = start;
+    optimizer.optimize(inputs.x, inputs.empty, inputs.empty, theta,
+                       &TrackedObjective::evaluate, objective, 0.0,
+                       inputs.empty, &inputs.config);
+    ASSERT_GE(objective.visits.size(), 2u);
+    EXPECT_EQ(objective.visits.front(), start);
+    EXPECT_LE((objective.visits[1] - start).norm(), 1.0 + 1e-12);
+    EXPECT_FALSE(optimizer.failedOptim);
+    EXPECT_LT(theta.norm(), 1e-6);
+}
+
 struct RoundedQuadratic {
     static constexpr double opening = 1.0 / 4096.0;
     int calls = 0;

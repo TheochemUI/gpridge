@@ -1,0 +1,2 @@
+[hssvd] cond(Psi)=1.000000 rank=6/0 nobs=8
+24 periodic GP training-membership and held-out geometry checks pass

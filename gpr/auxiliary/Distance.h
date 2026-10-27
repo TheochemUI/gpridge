@@ -159,9 +159,9 @@ public:
      * @brief Give the maximum difference in the logarithmic inter-atomic
      *        distances between atomic configurations C and C'.
      *
-     * dist(C,C') = MAX_ij{|log(r_ij')-log(r_ij)|} = MAX_ij{|log(r_ij'/r_ij)|},
-     * where r_ij and r_ij' are the distances between atoms i and j in
-     * configurations C and C', respectively.
+     * It returns the maximum absolute logarithmic change in any interatomic
+     * distance. For atoms i,j this is abs(log(r_ij'/r_ij)), where r_ij and
+     * r_ij' are their distances in configurations C and C'.
      *
      * The input vectors x1 and x2 are assumed to be row vectors including the
      * gpr::Coordinates of the moving atoms: [x_1,y_1,z_1,x_2,y_2,z_2,...].
@@ -230,6 +230,8 @@ public:
      * n_pt)
      * @param dist         matrix including the distances between
      * configurations C and C' (n1 x n2)
+     * @param take_sqrt    Return distances when true and squared distances
+     * otherwise
      *
      * @note x2-dependent inverse distances are pre-computed before the x1
      *       loop to avoid redundant coordinate extractions.  Frozen atom
@@ -241,6 +243,13 @@ public:
                  const gpr::FieldMatrixd& lengthscale, gpr::FieldMatrixd& dist,
                  bool take_sqrt = true);
 
+    /// Maximum pair-feature distance over the distinct coordinate rows.
+    /// Observation/channel tags after the moving coordinates are ignored.
+    /// Repeated energy and gradient rows do not enlarge the geometry work.
+    double range_at(const gpr::Coord& positions,
+                    const gpr::AtomsConfiguration& conf_info,
+                    const gpr::FieldMatrixd& lengthscale);
+
     /**
      * @brief Similar to \e dist_at but calculates vector of distances for every
      *        pair of moving and frozen atoms.
@@ -249,11 +258,13 @@ public:
      *       distances are computed once per atom pair, frozen positions
      *       are cached outside inner loops.
      *
-     * @param x1
-     * @param x2
-     * @param conf_info
-     * @param lengthscale
-     * @param dist
+     * @param x1 First set of configurations, with moving coordinates in each
+     *           row.
+     * @param x2 Second set of configurations, with frozen coordinates in each
+     *           row.
+     * @param conf_info Atom counts and pair-type metadata for the structures.
+     * @param lengthscale Length scale associated with each pair type.
+     * @param dist Output distance matrices organized by pair type.
      */
     void dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                      const gpr::AtomsConfiguration& conf_info,

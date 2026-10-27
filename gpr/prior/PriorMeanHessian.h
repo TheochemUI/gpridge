@@ -15,6 +15,8 @@
 namespace gpr {
 namespace priors {
 
+/// Pair term of a prior Hessian: block acts on x_first - x_second. A
+/// negative second is a fixed partner, so the block acts on x_first alone.
 struct PriorHessianPair {
     Eigen::Index first;
     Eigen::Index second;
@@ -30,6 +32,11 @@ template <typename Derived>
     Eigen::MatrixXd result =
         Eigen::MatrixXd::Zero(directions.rows(), directions.cols());
     for (const auto& pair: pairs) {
+        if (pair.second < 0) {
+            result.middleRows(pair.first, 3) +=
+                pair.block * directions.middleRows(pair.first, 3);
+            continue;
+        }
         const Eigen::MatrixXd value =
             pair.block * (directions.middleRows(pair.first, 3) -
                           directions.middleRows(pair.second, 3));

@@ -236,7 +236,7 @@ TEST(MlflowFileStore, WritesTheTrackingLayoutForARun)
         std::string::npos);
     EXPECT_EQ(run->runId().size(), 32u);
     run->logParam("conv_tol", 0.0514221);
-    run->logParam("engine", "dest-lbfgs");
+    run->logParam("engine", "rg-lbfgs");
     run->logMetric("band.ci_true_fmax", 0.25, 3);
     run->logMetric("band.ci_true_fmax", 0.05, 4);
     run->logMetric("band.skip", std::numeric_limits<double>::quiet_NaN(), 5);
@@ -253,7 +253,7 @@ TEST(MlflowFileStore, WritesTheTrackingLayoutForARun)
     run->appendRecord("band/acquisitions",
                       gpr::track::JsonRecord().add("outer", 4L));
     EXPECT_EQ(slurp(dir / "params" / "conv_tol"), "0.0514221");
-    EXPECT_EQ(slurp(dir / "params" / "engine"), "dest-lbfgs");
+    EXPECT_EQ(slurp(dir / "params" / "engine"), "rg-lbfgs");
     EXPECT_EQ(slurp(dir / "tags" / "cell"), "01_cell");
     EXPECT_EQ(slurp(dir / "tags" / "mlflow.runName"), "01_cell band");
     const std::string metric = slurp(dir / "metrics" / "band.ci_true_fmax");

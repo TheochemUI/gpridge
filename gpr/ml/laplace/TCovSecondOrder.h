@@ -23,6 +23,7 @@ namespace laplace {
 /// to evaluate the quadratic-in-Delta theta correction to the predictive
 /// mean at any query x*:
 ///
+/// \verbatim
 ///     m(x*) = mu_MAP(x*)
 ///           + 0.5 * sum_{ij} (H^{-1})_{ij} * d^2 mu / d theta_i d theta_j (x*)
 ///
@@ -32,6 +33,7 @@ namespace laplace {
 ///           k_{ij}(x*)^T * alpha_star
 ///         - k_i(x*)^T * z_j  -  k_j(x*)^T * z_i
 ///         + k_star(x*)^T * beta_{ij}
+/// \endverbatim
 ///
 /// SymPy proof: python/tests/test_sympy_laplace_tcov_analytical.py
 /// (identities A1-A8; A8 is the partial-scope acceptance gate).
@@ -46,12 +48,14 @@ namespace laplace {
 ///
 /// Required cached quantities, evaluated ONCE at theta_star:
 ///
-///   K_d        = dK / d theta_d |_*  for d in {0 (magn), 1..nls (ls)}
-///   z_d        = K_star^{-1} * K_d * alpha_star  (m_tr vectors, size m_tr)
-///   beta_{0,d} = K_star^{-1} * (K_0 z_d + K_d z_0 - K_d alpha_star)  for d in
-///   {0..nls}
+/// \verbatim
+///   K_d        = dK / d theta_d at theta_star  for d in {0 (magn), 1..nls
+///   (ls)} z_d        = K_star^{-1} * K_d * alpha_star  (m_tr vectors, size
+///   m_tr) beta_{0,d} = K_star^{-1} * (K_0 z_d + K_d z_0 - K_d alpha_star)  for
+///   d in {0..nls}
 ///                (beta_{00} = K_star^{-1} * (2 K_0 z_0 - K_0 alpha_star))
 ///                 using A2: K_{0,0} = K_0 and K_{0,d} = K_d
+/// \endverbatim
 ///
 /// m_tr = rows of gpr.R_matrix (= N_tr * (D+1) with gradient observations).
 ///
@@ -60,7 +64,7 @@ class TCovSecondOrder {
 public:
     /// Trust-region cap on the per-component Taylor correction:
     /// applyCorrection writes image1.{E,G} += sign(corr) *
-    /// min(|corr|, kTrustTau * |MAP|). With kTrustTau < 1 the
+    /// min(abs(corr), kTrustTau * abs(MAP)). With kTrustTau < 1 the
     /// corrected gradient stays in the same hemisphere as MAP --
     /// proven by sympy TR2 in
     /// python/tests/test_sympy_laplace_trust_region.py. Exposed as a

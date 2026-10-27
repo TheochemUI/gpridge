@@ -165,7 +165,7 @@ void Dimer::translateWithForce(const gpr::Coord& positions,
     if (use_rgmin_translation_ && rgmin_trans_ != nullptr) {
         // Persistent session on AtomicDimer, one gradient per outer.
         // empty_scale 0.01 is the in-tree two-loop H0. A full -g first
-        // step (dest empty memory) overshoots max_step_length every
+        // step (rgmin empty memory) overshoots max_step_length every
         // outer and the search cycles for hundreds of phases.
         const Eigen::Index n = F_trans.size();
         Eigen::VectorXd x = Eigen::Map<const Eigen::VectorXd>(R.data(), n);
@@ -436,6 +436,7 @@ Dimer::RotationStepResult Dimer::rotateWithRgminDimer(
     Eigen::VectorXd mode(n);
     using Tensor =
         std::unique_ptr<DLManagedTensorVersioned, decltype(&rgmin_tensor_free)>;
+    ::gpr::rgmin_abi::requireCompatibleLibrary();
     Tensor xt(rgmin_tensor_borrow_cpu_f64(center.data(), n), rgmin_tensor_free);
     Tensor st(rgmin_tensor_borrow_cpu_f64(seed.data(), n), rgmin_tensor_free);
     Tensor mt(rgmin_tensor_borrow_cpu_f64(mode.data(), n), rgmin_tensor_free);
@@ -843,8 +844,15 @@ void Dimer::calculateOrientedRotationalForce(
         orient_rot(n) = r(n) - tmp * *(orient.data() + n);
     }
 
-    orient_rot /= orient_rot.norm();
+    // A step parallel to the mode has no perpendicular direction. Dividing
+    // by that norm would make the oriented force non-finite.
+    const double perpendicular = orient_rot.norm();
     F_rot_oriented.resize(1, (gpr::Index_t)orient_rot.rows());
+    if (!(perpendicular > 0.0) || !std::isfinite(perpendicular)) {
+        F_rot_oriented.setZero();
+        return;
+    }
+    orient_rot /= perpendicular;
 
     tmp = 0.;
     for (gpr::Index_t n = 0; n < orient_rot.rows(); ++n) {

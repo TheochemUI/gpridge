@@ -3,9 +3,9 @@ repos:
   rev: v5.0.0
   hooks:
   - id: trailing-whitespace
-    exclude: ^(subprojects|bench_data|thirdparty)/
+    exclude: ^(subprojects|bench_data|thirdparty|scripts/patches)/
   - id: end-of-file-fixer
-    exclude: ^(subprojects|bench_data|thirdparty)/
+    exclude: ^(subprojects|bench_data|thirdparty|scripts/patches)/
   - id: check-yaml
   - id: check-added-large-files
 - repo: https://github.com/pre-commit/mirrors-clang-format
@@ -31,3 +31,9 @@ repos:
       files: meson\.build$
       exclude: ^subprojects/
       args: ["format", "-i"]
+    - id: newsfragments
+      name: changelog fragments are collectable
+      entry: python scripts/check_newsfragments.py
+      language: python
+      pass_filenames: false
+      always_run: true

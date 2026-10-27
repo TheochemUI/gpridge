@@ -1,0 +1,18 @@
+#+TITLE: Bounded stationary bath and cyclic soft-mode measurements
+
+The source at =f37426bd5= passes all fourteen quantum test executables.
+The six recorded MPI/thread layouts agree across sixteen path benchmark cases
+at relative numerical tolerance 1e-12; counts and inertia match exactly.
+The bounded-bath tests check the spectral bound, preservation of physical
+stationary wells, the unstable fundamental curvature, and coordinate covariance.
+The soft-mode tests independently eliminate a coupled bath from the discrete
+action and verify the quartic action and both response harmonics.
+
+=core-library-source-match.txt= verifies that the production library's numerical
+source matches these measurements. The approved unsigned-arithmetic correction
+affects one expected test value; assertions and tolerances remain intact.
+Build paths in the displayed logs use =BUILD_STAGE= and =PIXI_PREFIX=.
+The source manifest retains relative source names and their SHA-256 digests.
+
+These are implementation and mathematical checks. They do not establish a
+material orbit, a physical fluctuation prefactor or a quantum tunnelling rate.

@@ -1,0 +1,2 @@
+[hssvd] cond(Psi)=1.000000 rank=6/0 nobs=8
+12 isolated, skew-cell and open-axis GP observation checks pass

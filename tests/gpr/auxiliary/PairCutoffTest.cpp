@@ -5,15 +5,124 @@
 #include <gtest/gtest.h>
 
 #include <limits>
+#include <set>
+#include <tuple>
 
+#include "gpr/auxiliary/CutoffNeighbors.h"
 #include "gpr/auxiliary/Distance.h"
 #include "gpr/auxiliary/InverseDistanceDescriptor.h"
 #include "gpr/auxiliary/PairCutoff.h"
 #include "gpr/covariance_functions/KernelOperator.h"
 #include "gpr/covariance_functions/SexpatCF.h"
 #include "gpr/ml/GaussianProcessRegression.h"
+#include "gpr/ml/gp/PairLocalKernel.h"
 
 namespace {
+
+TEST(CutoffNeighborsTest, ImagePairsMatchLatticeEnumeration)
+{
+    const std::array<double, 9> cell{2.0, 0.0, 0.0, 0.7, 2.5,
+                                     0.0, 0.3, 0.4, 3.0};
+    const Eigen::Vector3d a(2.0, 0.0, 0.0), b(0.7, 2.5, 0.0), c(0.3, 0.4, 3.0);
+    using Key = std::tuple<std::size_t, std::size_t, int, int, int>;
+    const auto canonical = [](std::size_t i, std::size_t j, int x, int y,
+                              int z) {
+        return std::min(Key{i, j, x, y, z}, Key{j, i, -x, -y, -z});
+    };
+    for (const std::array<bool, 3> periodic:
+         {std::array<bool, 3>{true, true, true},
+          std::array<bool, 3>{true, true, false},
+          std::array<bool, 3>{false, false, false}}) {
+        for (const int translation: {-2, 0, 2}) {
+            SCOPED_TRACE(translation);
+            std::array<Eigen::Vector3d, 3> points{
+                Eigen::Vector3d(0.1, 0.2, 0.3), Eigen::Vector3d(1.4, 1.9, 2.7),
+                Eigen::Vector3d(0.6, 0.7, 1.2)};
+            points[1] += translation * (a - b + c);
+            std::array<double, 9> packed{};
+            for (std::size_t i = 0; i < points.size(); ++i)
+                for (int k = 0; k < 3; ++k)
+                    packed[3 * i + k] = points[i](k);
+            constexpr double cutoff = 3.4;
+            std::set<Key> expected;
+            for (std::size_t i = 0; i < points.size(); ++i)
+                for (std::size_t j = 0; j < points.size(); ++j)
+                    for (int x = -5; x <= 5; ++x)
+                        for (int y = -5; y <= 5; ++y)
+                            for (int z = -5; z <= 5; ++z) {
+                                if ((!periodic[0] && x != 0) ||
+                                    (!periodic[1] && y != 0) ||
+                                    (!periodic[2] && z != 0))
+                                    continue;
+                                if (i == j && x == 0 && y == 0 && z == 0)
+                                    continue;
+                                const Eigen::Vector3d delta =
+                                    points[j] - points[i] + x * a + y * b +
+                                    z * c;
+                                if (delta.squaredNorm() < cutoff * cutoff)
+                                    expected.insert(canonical(i, j, x, y, z));
+                            }
+            std::set<Key> actual;
+            for (const auto& pair: gpr::geometry::cutoffNeighbors(
+                     packed.data(), points.size(), cell, periodic, cutoff)) {
+                const auto key =
+                    canonical(pair.first, pair.second, pair.shift[0],
+                              pair.shift[1], pair.shift[2]);
+                EXPECT_TRUE(actual.insert(key).second);
+            }
+            EXPECT_EQ(actual, expected);
+        }
+    }
+}
+
+TEST(CutoffNeighborsTest, CutoffIsStrictAndZeroShiftSelfPairsAreAbsent)
+{
+    const std::array<double, 9> cell{2.0, 0.0, 0.0, 0.0, 2.0,
+                                     0.0, 0.0, 0.0, 2.0};
+    const double points[] = {0.0, 0.0, 0.0, 1.0, 0.0, 0.0};
+    EXPECT_TRUE(
+        gpr::geometry::cutoffNeighbors(points, 2, cell, {true, true, true}, 1.0)
+            .empty());
+    EXPECT_TRUE(gpr::geometry::cutoffNeighbors(nullptr, 0, cell,
+                                               {true, true, true}, 1.0)
+                    .empty());
+}
+
+TEST(CutoffNeighborsTest, PeriodicGridRetainsEveryNearestNeighbour)
+{
+    constexpr int side = 8;
+    constexpr int count = side * side * side;
+    std::vector<double> positions(3 * count);
+    for (int i = 0; i < count; ++i) {
+        positions[3 * i] = i % side;
+        positions[3 * i + 1] = (i / side) % side;
+        positions[3 * i + 2] = i / (side * side);
+    }
+    const std::array<double, 9> cell{side, 0, 0, 0, side, 0, 0, 0, side};
+    const auto pairs = gpr::geometry::cutoffNeighbors(
+        positions.data(), count, cell, {true, true, true}, 1.01);
+    ASSERT_EQ(pairs.size(), 3 * count);
+    std::vector<int> degree(count, 0);
+    using Key = std::tuple<std::size_t, std::size_t, std::array<int, 3>>;
+    std::set<Key> seen;
+    for (const auto& pair: pairs) {
+        const Key key{pair.first, pair.second, pair.shift};
+        EXPECT_TRUE(seen.insert(key).second);
+        EXPECT_EQ(key, *seen.rbegin());
+        double squared = 0.0;
+        for (int k = 0; k < 3; ++k) {
+            const double delta = positions[3 * pair.second + k] -
+                                 positions[3 * pair.first + k] +
+                                 side * pair.shift[k];
+            squared += delta * delta;
+        }
+        EXPECT_DOUBLE_EQ(squared, 1.0);
+        ++degree[pair.first];
+        ++degree[pair.second];
+    }
+    for (const int neighbours: degree)
+        EXPECT_EQ(neighbours, 6);
+}
 
 gpr::AtomsConfiguration configuration()
 {
@@ -236,6 +345,61 @@ TEST(PairCutoffTest, CachedGeometryMatchesJointCovariance)
     }
 }
 
+TEST(PairCutoffTest,
+     PairLocalTilesMatchPeriodicFrozenKernelAndLengthDerivatives)
+{
+    const auto conf = configuration();
+    gpr::Coord left(3, 6), right(2, 6);
+    left.row(0) = positions(3.8);
+    left.row(1) = positions(4.7);
+    left.row(2) = positions(5.2);
+    right.row(0) = positions(4.6);
+    right.row(1) = positions(5.1);
+    right(1, 3) += 20.0;
+    gpr::pairlocal::Geometry a, b;
+    ASSERT_TRUE(gpr::pairlocal::buildGeometry(conf, left, a));
+    ASSERT_TRUE(gpr::pairlocal::buildGeometry(conf, right, b));
+    ASSERT_EQ(a.pairs.size(), b.pairs.size());
+    const auto primitive = covariance(conf);
+    const gpr::Sexpat kernel(primitive);
+    const Eigen::MatrixXd reference =
+        kernel.jointEnergyGradientCrossCovariance(left, right);
+    Eigen::VectorXd theta(4);
+    theta << std::log(1.2), std::log(0.3), std::log(0.4), std::log(0.5);
+    const auto weights = gpr::pairlocal::weightsFromLogParameters(theta, 3);
+    gpr::pairlocal::TileEvaluator evaluator(a, b, weights);
+    for (Eigen::Index i = 0; i < left.rows(); ++i) {
+        for (Eigen::Index j = 0; j < right.rows(); ++j) {
+            evaluator.prepare(i, j);
+            Eigen::MatrixXd value;
+            evaluator.tile(0, value);
+            for (Eigen::Index r = 0; r < 7; ++r)
+                for (Eigen::Index c = 0; c < 7; ++c)
+                    EXPECT_NEAR(value(r, c), reference(r * 3 + i, c * 2 + j),
+                                1e-12);
+            for (Eigen::Index p = 1; p < theta.size(); ++p) {
+                Eigen::VectorXd plus = theta, minus = theta;
+                plus(p) += 1e-5;
+                minus(p) -= 1e-5;
+                const auto upper =
+                    gpr::pairlocal::weightsFromLogParameters(plus, 3);
+                const auto lower =
+                    gpr::pairlocal::weightsFromLogParameters(minus, 3);
+                gpr::pairlocal::TileEvaluator ep(a, b, upper), em(a, b, lower);
+                ep.prepare(i, j);
+                em.prepare(i, j);
+                Eigen::MatrixXd kp, km, derivative;
+                ep.tile(0, kp);
+                em.tile(0, km);
+                evaluator.tile(p, derivative);
+                const Eigen::MatrixXd finite = (kp - km) / 2e-5;
+                EXPECT_LT((derivative - finite).norm(),
+                          2e-8 * std::max(1.0, finite.norm()));
+            }
+        }
+    }
+}
+
 TEST(PairCutoffTest, InfiniteLengthRemovesOnlyTheMaskedPairType)
 {
     auto primitive = covariance(configuration());
@@ -325,6 +489,51 @@ TEST(PairCutoffTest, InteriorDistancesMatchTheUnboundedKernel)
     Eigen::VectorXd phi;
     gpr::InverseDistanceDescriptor::compute(left, bounded, phi);
     EXPECT_LT((factors.Q.row(0).transpose() - phi).norm(), 1e-14);
+}
+
+TEST(PairCutoffTest, CoordinateRangeMatchesExpandedGradientRowsExactly)
+{
+    for (const double cutoff: {0.0, 5.0}) {
+        auto conf = configuration();
+        conf.pair_cutoff = cutoff;
+        const auto primitive = covariance(conf);
+        const auto lengths = primitive.getLengthScaleRef();
+        gpr::Coord expanded(21, 8);
+        for (Eigen::Index row = 0; row < expanded.rows(); ++row) {
+            expanded.row(row).head(6) = positions(3.8 + 0.7 * (row % 3));
+            expanded(row, 6) = 1.0 + row % 6;
+            expanded(row, 7) = row;
+        }
+        // This distinct geometry occurs only in a gradient-tagged row.
+        expanded(20, 3) = 6.2;
+        aux::Distance distance;
+        gpr::FieldMatrixd full;
+        distance.dist_at(expanded, expanded, conf, lengths, full);
+        EXPECT_DOUBLE_EQ(distance.range_at(expanded, conf, lengths),
+                         full.maxCoeff());
+        EXPECT_DOUBLE_EQ(distance.range_at(gpr::Coord(0, 6), conf, lengths),
+                         0.0);
+    }
+}
+
+TEST(PairCutoffTest, CoordinateRangeDoesNotExpandRepeatedPairFeatures)
+{
+    const auto conf = configuration();
+    gpr::FieldMatrixd lengths(1, 1);
+    lengths.setOnes();
+    gpr::Coord unique(3, 6);
+    for (Eigen::Index row = 0; row < unique.rows(); ++row)
+        unique.row(row) = positions(3.8 + 0.7 * row);
+    gpr::Coord repeated(12000, 7);
+    for (Eigen::Index row = 0; row < repeated.rows(); ++row) {
+        repeated.row(row).head(6) = unique.row(row % 3);
+        repeated(row, 6) = row;
+    }
+    aux::Distance distance;
+    gpr::FieldMatrixd full;
+    distance.dist_at(unique, unique, conf, lengths, full);
+    EXPECT_DOUBLE_EQ(distance.range_at(repeated, conf, lengths),
+                     full.maxCoeff());
 }
 
 TEST(PairCutoffTest, JointCovarianceDifferentiatesAcrossPairCutoffs)

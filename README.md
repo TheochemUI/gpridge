@@ -32,24 +32,32 @@
 
 # About
 
--   A C++ library (with Python bindings) implementing Gaussian Process Regression
-    (GPR) algorithms for saddle point searches on potential energy surfaces
--   Port of the original MATLAB GPR-dimer, with pluggable linear algebra backends
-    for portable CPU and GPU execution
--   [![img](https://github.com/TheochemUI/gpr_optim/actions/workflows/c-cpp.yml/badge.svg)](https://github.com/TheochemUI/gpr_optim/actions/workflows/c-cpp.yml)
-    [![img](https://github.com/TheochemUI/gpr_optim/actions/workflows/docbuilder.yml/badge.svg)](https://github.com/TheochemUI/gpr_optim/actions/workflows/docbuilder.yml)
+-   A C++ library and command-line toolkit for Gaussian-process-accelerated
+    minimum-energy paths and first-order saddle searches
+-   Implements GP-NEB path search and GP-dimer refinement, building on the
+    original MATLAB GPR-dimer work
+-   Keeps search strategy, GP model, and energy/gradient oracle configurable
+    as separate layers; a fitted GP can be shared across a band-to-dimer handoff
+-   C++, C, Fortran, and Python interfaces, including Python integration with ASE
+-   Pluggable linear algebra backends for portable CPU, GPU, and distributed MPI
+    execution
+-   [![img](https://github.com/TheochemUI/gpridge/actions/workflows/c-cpp.yml/badge.svg)](https://github.com/TheochemUI/gpridge/actions/workflows/c-cpp.yml)
+    [![img](https://github.com/TheochemUI/gpridge/actions/workflows/docbuilder.yml/badge.svg)](https://github.com/TheochemUI/gpridge/actions/workflows/docbuilder.yml)
 
 
 <a id="sec:features"></a>
 
 ## Features
 
--   GPR-accelerated dimer method for saddle point searches
--   Standalone `GaussianProcessRegression` for joint energy/force prediction
--   Pluggable linear algebra backends (Eigen, OpenBLAS, KokkosKernels, cuSOLVER,
-    C++17 parallel STL, ScaLAPACK/MPI, SLATE/MPI)
+-   GP-accelerated nudged-elastic-band search with all-image and on-the-fly
+    evaluation modes, plus local dimer saddle refinement
+-   Standalone `GaussianProcessRegression` for joint energy/force prediction;
+    the high-level Python API can reuse the same GP across NEB and dimer stages
+-   Pluggable linear algebra backends (Eigen, CHOLMOD, OpenBLAS, KokkosKernels,
+    cuSOLVER, C++17 parallel STL, ScaLAPACK/MPI, SLATE/MPI)
 -   Python bindings via [nanobind](https://github.com/wjakob/nanobind) with
     [ASE](https://wiki.fysik.dtu.dk/ase/) calculator integration
+-   C and Fortran APIs for embedding searches in existing scientific programs
 -   HDF5 output via the [HDF5](https://www.hdfgroup.org/solutions/hdf5/) C API (`managers/io/H5Dump`)
 -   Serialization via [Cap'n Proto](https://capnproto.org/)
 
@@ -75,10 +83,6 @@ A release build:
 <a id="sec:build:python"></a>
 
 ### Python
-
-    pip install gpr_optim
-
-Or from source:
 
     pixi run -e python build
 
@@ -111,30 +115,59 @@ Or from source:
 
 ## Baker-24 production board
 
-### Python production board defaults
+### Python API board settings
 
 ```python
-from gpr_optim import production_baker_gpneb_config, production_baker_high_level_kwargs
-from gpr_optim.neb import GPNEB
+from ase.io import read
+from metatomic.torch.ase_calculator import MetatomicCalculator
+from gpr_optim import (
+    GaussianProcess,
+    GPNEBSession,
+    production_baker_high_level_kwargs,
+    production_baker_nimages,
+)
 
-cfg = production_baker_gpneb_config()  # GPRD_ZBL + MaxVariance + quiet
-# High-level driver (pass kwargs; driver default acquisition is historical):
-neb = GPNEB(images, oracle=petmad, gp=gp, **production_baker_high_level_kwargs())
+reactant = read("bench_data/baker/endpoints/01_hcn/reactant.con")
+product = read("bench_data/baker/endpoints/01_hcn/product.con")
+oracle = MetatomicCalculator("bench_data/petmad/pet-mad-s-v1.5.0.pt")
+gp = GaussianProcess(uncertainty="map")
+
+session = GPNEBSession.from_endpoints(
+    reactant,
+    product,
+    n_intermediate=production_baker_nimages(),
+    oracle=oracle,
+    gp=gp,
+    **production_baker_high_level_kwargs(),
+)
+converged = session.compute(fmax=0.0514221, steps=500)
+result = session.result
 ```
 
-Package version tracks the C++ project (`0.3.0`). Build wheels with
+The high-level helper sets the model profile, acquisition, climbing, MMF, IDPP, and verbosity options.
+`production_baker_gpneb_config()` returns the corresponding low-level C++ configuration.
+This Python example uses the local ASE interface; the publication runtime and its full
+settings are defined by the reproducer configuration above.
+
+The Python package version follows the C++ project version. Build wheels with
 `pixi run -e python build` (see also `build-slate` for native `gprn`).
 
 
-The recorded quality board is **classic Cartesian joint [E,F] GP-OIE**, not
-the Flux residual / MMF / nimages-18 harness under `bench/elja/examples/baker_flux_full/`.
+The Baker and Birkholz publication panels use the ScaLAPACK runtime through
+[gpridge_repro](https://github.com/HaoZeke/gpridge_repro). Its
+[pinned Elja configuration](https://github.com/HaoZeke/gpridge_repro/blob/main/umaRuns/config/native_verified_5f1f7f754.yaml)
+records the source, runtime, parameters, and independent validation. The
+[verification record](https://github.com/HaoZeke/gpridge_repro/tree/main/analysis/elja_panels/5f1f7f754)
+contains all 24 Baker and 20 Birkholz results.
+
+The example below runs one PET-MAD search.
 
 ```bash
 # Build gprn (single entrypoint for metatomic + SLATE; run on a build host):
 pixi run -e scalapack build-slate
 # Binary: build-slate-real/gprn
 
-# Production cell (swap 01_hcn for any of the 24 labels):
+# Diagnostic cell (swap 01_hcn for any of the 24 labels):
 ./build-slate-real/gprn \
     --reactant bench_data/baker/endpoints/01_hcn/reactant.con \
     --product bench_data/baker/endpoints/01_hcn/product.con \
@@ -166,9 +199,19 @@ requested certificate fails. Benchmark acceptance independently verifies
 the physical force, saddle index and reference energy; it is separate from
 the search termination policy.
 
-Alternate builds (`meson setup builddir`, CMake) are supported for library
-work; for **board-comparable** `gprn` results use `pixi run -e scalapack build-slate`
-so the SLATE + metatomic stack matches the documented production path.
+To run GP-dimer without a Hessian index check, pass
+`--dimer-index-recovery false` and omit `--oracle-stencil`. The dimer
+still checks the measured force and its negative-curvature orientation;
+it does not measure transverse modes or build a final Cartesian Hessian.
+For GP-NEB, use `--ci-index-certificate false`,
+`--band-midpoint-certificate false` and `--band-certificate-force-scale 0`,
+and omit `--oracle-stencil`. These three values are the NEB defaults.
+Such searches report their convergence without establishing that every
+other physical mode has positive curvature. The publication reproducer
+applies its independent saddle check to every method.
+
+Meson and CMake builds also support library development. Publication runs
+use the reproducer's pinned configurations.
 
 ## Benchmarking
 
@@ -213,6 +256,16 @@ DFT open-shell runs need `--nwchem-multiplicity` (not `scf-type uhf`); dual-RRR
 is disabled automatically for this potential. See `docs/cli_reference.md` and
 `bench/elja/examples/hermes_nwchem/`.
 
+Optional LAMMPS oracle (liblammpc via `liblammps_engine.so`), shared by
+`gprd` and `gprn`. The plugin is built with `-Duse_capnp=true`. It does not
+link LAMMPS; point `LAMMPC_LIBRARY` at an embed build of lammpc:
+
+    export LAMMPC_LIBRARY=/path/to/liblammpc.so
+    ./builddir/gprd --pos examples/lammps/saddle.con \
+      --orient examples/lammps/orient.dat \
+      --potential lammps --lammps-params examples/lammps/lj-cut.params \
+      --gp-nonperiodic true
+
 
 <a id="sec:standalone-gp"></a>
 
@@ -252,12 +305,15 @@ trainable GP and an ASE calculator:
 
 ## Linear Algebra Backends
 
-The 7 hot-path linear algebra operations (Cholesky, triangular solves, inverse,
-trace-product, log-determinant) are abstracted behind `gpr::linalg` free
-functions so that different backends can be compared without modifying the GPR
-core.  Select one at configure time:
+The nine dense linear-algebra functions used by the GPR core are abstracted
+behind `gpr::linalg`: Cholesky factorization; forward and backward vector and
+matrix solves; a forward matrix solve that returns columnwise squared norms;
+the Cholesky inverse; trace product; and half log-determinant. This lets
+backends be compared without modifying the GPR core. Select one at configure
+time:
 
     meson setup builddir -Dlinalg_backend=eigen      # default -- Eigen (+ OpenBLAS via -Duse_openblas=true; UMA/metatomic static-includes libopenblas.a, hides cblas_*, and drops libira DT_NEEDED libopenblas so torch AOTI keeps cblas_sgemm_batch)
+    meson setup builddir -Dlinalg_backend=cholmod    # CHOLMOD + Eigen
     meson setup builddir -Dlinalg_backend=stdpar      # direct CBLAS/LAPACKE + C++17 parallel STL (needs TBB)
     meson setup builddir -Dlinalg_backend=kokkos      # KokkosKernels -- portable CPU/GPU
     meson setup builddir -Dlinalg_backend=cusolver    # cuSOLVER/cuBLAS -- NVIDIA GPU
@@ -286,6 +342,12 @@ core.  Select one at configure time:
 <td class="org-left"><code>eigen</code></td>
 <td class="org-left"><code>EigenBackend.h</code></td>
 <td class="org-left">Eigen (optionally OpenBLAS)</td>
+</tr>
+
+<tr>
+<td class="org-left"><code>cholmod</code></td>
+<td class="org-left"><code>CholmodBackend.h</code></td>
+<td class="org-left">CHOLMOD + Eigen</td>
 </tr>
 
 <tr>
@@ -320,10 +382,13 @@ core.  Select one at configure time:
 </tbody>
 </table>
 
-All backends operate on the existing `EigenMatrix` (ColMajor) data type.  GPU
-backends copy data to device, compute, and copy back.  The distributed backends
-(`scalapack`, `slate`) activate MPI automatically (`-Duse_mpi=true`) and each
-rank sets BLAS to one thread by default.
+All backends operate on the existing `EigenMatrix` (ColMajor) data type.
+Data movement depends on the backend and operation. Kokkos GPU paths deep-copy
+Eigen buffers to device memory and back. cuSOLVER reuses device-buffer capacity,
+but its dense factor and solve functions upload the supplied Eigen operands;
+the GPR matrices are not resident on the GPU across those calls. The
+distributed backends (`scalapack`, `slate`) activate MPI automatically
+(`-Duse_mpi=true`) and each rank sets BLAS to one thread by default.
 
 
 <a id="sec:docs"></a>

@@ -1,0 +1,10 @@
+#+TITLE: Physical Hessian batch validation
+
+Source revision =06d59d6eb=. Slurm job 26629 exits zero. Fifteen quantum
+executables pass, including retained physical Hessian columns, coordinate
+representability, batch cardinality, native-evidence validation and retention
+failure handling. Six layouts cover 1, 2 and 4 MPI ranks with 1 and 2 threads.
+Sixteen path cases agree within 1e-12, with exact call counts and inertia.
+These are mathematical and implementation checks; they do not establish a
+material tunnelling rate. Paths in the compiler and test receipts use
+=PIXI_PREFIX= and =BUILD_STAGE= for the measured environment and source stage.

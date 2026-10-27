@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 
 #include "TomlConfigLoader.h"
@@ -84,7 +85,15 @@ UnifiedConfigMessage::UnifiedConfigMessage(const std::string& path)
         static_cast<const capnp::word*>(storage.mapped),
         storage.size / sizeof(capnp::word));
     storage.message = std::make_unique<capnp::FlatArrayMessageReader>(words);
-    (void)storage.message->getRoot<gpr::schema::InputParameters>();
+    const auto version =
+        storage.message->getRoot<gpr::schema::InputParameters>()
+            .getSchemaVersion();
+    if (version > gpr::schema::CURRENT_SCHEMA_VERSION) {
+        throw std::runtime_error(
+            "Configuration " + path + " uses schema version " +
+            std::to_string(version) + "; this build reads up to " +
+            std::to_string(gpr::schema::CURRENT_SCHEMA_VERSION));
+    }
 }
 
 UnifiedConfigMessage::~UnifiedConfigMessage() = default;

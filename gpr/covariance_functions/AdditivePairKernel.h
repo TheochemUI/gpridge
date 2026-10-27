@@ -85,16 +85,13 @@ public:
     /// Joint covariance of one feature set followed by its derivative with
     /// respect to the log length of every listed type, in that order.
     [[nodiscard]] static std::vector<Eigen::MatrixXd>
-    jointWithLogLengthDerivatives(const std::vector<PairFeatures>& features,
-                                  const std::vector<Pair>& pairs,
-                                  Eigen::Index dimensions,
-                                  const Eigen::VectorXd& length_scales,
-                                  double magnitude_variance,
-                                  const std::vector<Eigen::Index>& types,
-                                  const linalg::MpiContext& communication =
-                                      linalg::MpiContext::local(),
-                                  const linalg::LocalExecutor& execution =
-                                      linalg::LocalExecutor{});
+    jointWithLogLengthDerivatives(
+        const std::vector<PairFeatures>& features,
+        const std::vector<Pair>& pairs, Eigen::Index dimensions,
+        const Eigen::VectorXd& length_scales, double magnitude_variance,
+        const std::vector<Eigen::Index>& types,
+        const linalg::MpiContext& communication = linalg::MpiContext::local(),
+        const linalg::LocalExecutor& execution = linalg::LocalExecutor{});
 
     /// Frobenius products with the log-amplitude and requested log-length
     /// derivatives, without allocating a covariance matrix per parameter.
@@ -102,13 +99,13 @@ public:
         const std::vector<PairFeatures>& features,
         const std::vector<Pair>& pairs, Eigen::Index dimensions,
         const Eigen::VectorXd& length_scales, double magnitude_variance,
-        const std::vector<Eigen::Index>& types,
-        const Eigen::MatrixXd& weight,
+        const std::vector<Eigen::Index>& types, const Eigen::MatrixXd& weight,
         const linalg::MpiContext& communication = linalg::MpiContext::local(),
         const linalg::LocalExecutor& execution = linalg::LocalExecutor{});
 
-    /// The largest inverse Cartesian length the fitted pair processes induce
-    /// along a direction: max over pairs of |d u_p / d x . direction| / l_t.
+    /// The largest inverse Cartesian length induced along a direction:
+    /// maximize the magnitude of each pair coordinate's directional
+    /// derivative divided by that pair type's fitted length scale.
     [[nodiscard]] double directionalInverseLength(
         const Eigen::VectorXd& positions,
         const Eigen::VectorXd& direction) const;

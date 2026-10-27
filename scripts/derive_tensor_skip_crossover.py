@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["numpy>=1.26"]
+# dependencies = ["numpy>=1.26", "readcon>=0.16"]
 # ///
 """Tensor / SKIP structure analysis for the gradient-enhanced SEXPAT kernel.
 
@@ -21,7 +21,7 @@ can accelerate the O(N^3) refresh:
       Theta(N) Krylov/Lanczos iteration count -> structured-MVM cost
       Theta(d r N^2) >= dense Theta(N^3/6) for d016's N?  (the wall)
 
-No build needed; pure numpy on the committed d016_pos.con geometry.
+Positions come from readcon. The rank checks are numpy on the committed d016_pos.con geometry.
 """
 
 from __future__ import annotations
@@ -30,34 +30,21 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import readcon
 
 RNG = np.random.default_rng(20260606)
 EPS_RANK = 1e-12  # numerical-rank singular-value cutoff (relative)
 
 
 def read_con_positions(path: Path) -> np.ndarray:
-    """Parse the moving-atom Cartesian coordinates from an eOn .con file."""
-    lines = path.read_text().splitlines()
-    # Header: line[6] holds component counts, e.g. "5 9"; coords follow the
-    # "Coordinates of Component" markers. Robustly grab every row whose first
-    # three tokens parse as floats and that has the trailing atom-index ints.
-    coords = []
-    for ln in lines:
-        toks = ln.split()
-        if len(toks) >= 5:
-            try:
-                xyz = [float(toks[0]), float(toks[1]), float(toks[2])]
-            except ValueError:
-                continue
-            # eON coordinate rows end with two integer columns (constrained
-            # flag + atom id). The box/angle header rows do not.
-            try:
-                int(toks[-1])
-                int(toks[-2])
-            except ValueError:
-                continue
-            coords.append(xyz)
-    return np.asarray(coords, dtype=float)
+    """Nx3 Cartesian coordinates of the first frame."""
+    frame = readcon.read_con(str(path))[0]
+    coords = np.empty((len(frame), 3), dtype=float)
+    for row, atom in enumerate(frame.atoms):
+        coords[row, 0] = atom.x
+        coords[row, 1] = atom.y
+        coords[row, 2] = atom.z
+    return coords
 
 
 def inverse_distance_descriptor(x: np.ndarray) -> np.ndarray:

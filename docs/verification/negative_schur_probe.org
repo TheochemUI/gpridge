@@ -1,0 +1,77 @@
+#+TITLE: Selecting an additional negative-curvature probe
+
+* Removing the measured direction
+
+The dimer index search has a measured direction u with negative curvature.
+Let Q be an orthonormal basis for its orthogonal complement. Express the
+symmetric completed Hessian C in this basis:
+
+#+begin_example
+a = u^T C u < 0,    b = Q^T C u,    D = Q^T C Q,
+C = [ a  b^T ]     in the [u,Q] basis.
+    [ b   D  ]
+#+end_example
+
+The Schur complement S = D - b b^T/a removes this negative direction by
+congruence. For any vector y in the complement, its lift is
+w = Q y - u (b^T y/a). It satisfies
+
+#+begin_example
+u^T C w = 0,
+w^T C w = y^T S y.
+#+end_example
+
+The block transformation has determinant one. Thus C has the negative
+direction represented by a, plus the inertia of S. A negative direction of
+S proposes an additional negative mode. Its component outside the measured
+span determines which true-surface stencil to evaluate.
+
+Selecting the second eigenvector of C can instead select the known mode.
+For example, take diagonal entries (-1,1,3,-4), a coupling of 1/8 between
+the first and third coordinates, and measured directions (e1,e2). The lowest
+completed mode is e4. The second lies in the (e1,e3) plane and proposes e3.
+Eliminating e1 gives S = diag(1,193/64,-4), which proposes e4 directly.
+
+* Numerical implementation
+
+=completedAdditionalNegativeMode= in
+=gpr/optimization/MeasuredCurvatureSpectrum.h= scales C by its largest
+absolute entry before forming the Schur complement. It obtains Q with a
+Householder factorization and normalizes the lifted mode before computing
+its Rayleigh quotient. Two projection passes remove the measured span.
+
+A negative pivot must exceed the arithmetic guard
+64 epsilon n ||C_scaled||_F in magnitude. The pivot threshold is a dispatch guard, not a
+proved eigensolver error bound. An unresolved pivot, nonfinite result or
+failed eigensolve returns an invalid proposal; the caller uses the sorted
+completion proposal in that case.
+
+The completed Hessian supplies proposals. True-surface stencils, refined
+negative-pair bounds and the final Cartesian Hessian retain their acceptance
+conditions. The model's inertia does not establish the oracle's inertia.
+
+* Verification
+
+- =scripts/derive_negative_schur.py= checks the symbolic block congruence,
+  its invertibility, the probe-order counterexample and the coupling term.
+- =proofs/lean/GprOptim/NegativeSchur.lean= proves the quadratic-form
+  identity, its lift and negativity on the resulting two-dimensional span.
+- =scripts/verify_negative_schur.sollya= checks scalar elimination and lift
+  rounding at curvature scales 2^-500, 1 and 2^500. It does not simulate QR
+  or the matrix eigensolver.
+- =tests/gpr/optimization/MeasuredCurvatureSpectrumTest.cpp= checks probe
+  ordering, coupling, basis rotation, binary scaling and invalid pivots.
+
+The identities and regression cases do not establish production force-call
+counts or parallel efficiency;
+those require the pinned search runs in the reproducibility repository.
+
+* Production comparison
+
+The production dimer selects the sorted completion mode. Substituting the
+Schur proposal at revision =1866d4905= increased oxirane's search calls from
+734 to 1120 and its pipeline wall time from 190.39 s to 260.02 s. Both cells
+passed the physical acceptance check. These are single runs through the
+reproducibility workflow on four ranks with two threads per rank, compared
+with revision =b8dd0ed6d=. The algebraic identity does not guarantee a more
+efficient probe sequence on the true surface.

@@ -31,8 +31,6 @@
 
 namespace gpr::detail {
 
-inline constexpr double kInlaMaxLogMagnSigma2 = 0.6931471805599453 - 1e-3;
-
 inline ScgCurvatureMode parseScgCurvatureMode(const std::string& value)
 {
     if (value == "exact") return ScgCurvatureMode::EXACT;

@@ -9,8 +9,8 @@
 #include <map>
 #include <utility>
 
-#include "../linalg/CompensatedSum.h"
 #include "../linalg/CollectiveAssembly.h"
+#include "../linalg/CompensatedSum.h"
 #include "../linalg/MpiCollectives.h"
 #include "EnvironmentGpuApi.h"
 #include "GaussianEnvironmentWeights.h"
@@ -567,9 +567,10 @@ std::vector<Eigen::Index> inducingRows(const std::vector<Eigen::Index>& rows,
 std::vector<Eigen::MatrixXd>
 SpeciesEnvironmentKernel::sparseJointWithLogLengthDerivatives(
     const std::vector<AtomicEnvironments>& environments,
-    const std::vector<Eigen::Index>& inducing, const LengthScales& length_scales,
-    double magnitude_variance, const std::vector<int>& species,
-    const linalg::MpiContext& context, const linalg::LocalExecutor& execution,
+    const std::vector<Eigen::Index>& inducing,
+    const LengthScales& length_scales, double magnitude_variance,
+    const std::vector<int>& species, const linalg::MpiContext& context,
+    const linalg::LocalExecutor& execution,
     const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device)
 {
     if (std::any_of(species.begin(), species.end(),
@@ -605,7 +606,8 @@ SpeciesEnvironmentKernel::sparseJointWithLogLengthDerivatives(
 
     std::vector<AtomicEnvironments> basis;
     basis.reserve(rows.size());
-    for (const auto row: rows) basis.push_back(environments[row]);
+    for (const auto row: rows)
+        basis.push_back(environments[row]);
 
     // K(P, Z) and its log-length derivatives: one configuration pair per
     // (configuration, inducing configuration) instead of one per pair.
@@ -614,9 +616,8 @@ SpeciesEnvironmentKernel::sparseJointWithLogLengthDerivatives(
         Eigen::MatrixXd::Zero(count * blocks, basis_count * blocks));
     assembleCollectively(context, cross, [&] {
         assemblePairs(
-            environments, basis,
-            ownedPairs(count, basis_count, false, context), length_scales,
-            magnitude_variance, channels, execution, device,
+            environments, basis, ownedPairs(count, basis_count, false, context),
+            length_scales, magnitude_variance, channels, execution, device,
             [&](Eigen::Index i, Eigen::Index j, std::size_t channel,
                 const auto& block) {
                 for (Eigen::Index a = 0; a <= dimensions; ++a)
@@ -640,8 +641,7 @@ SpeciesEnvironmentKernel::sparseJointWithLogLengthDerivatives(
                           const auto& block) {
                           for (Eigen::Index a = 0; a <= dimensions; ++a)
                               for (Eigen::Index b = 0; b <= dimensions; ++b)
-                                  self[channel](a * count + i, b) =
-                                      block(a, b);
+                                  self[channel](a * count + i, b) = block(a, b);
                       });
     });
 
@@ -691,8 +691,8 @@ SpeciesEnvironmentKernel::sparseJointWithLogLengthDerivatives(
             for (Eigen::Index i = 0; i < count; ++i)
                 for (Eigen::Index a = 0; a <= dimensions; ++a)
                     for (Eigen::Index b = 0; b <= dimensions; ++b) {
-                        const double entry = cross[channel](
-                            a * count + i, b * basis_count + p);
+                        const double entry =
+                            cross[channel](a * count + i, b * basis_count + p);
                         out(a * count + i, b * count + j) = entry;
                         out(b * count + j, a * count + i) = entry;
                     }

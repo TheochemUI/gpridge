@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "gpr/linalg/MpiContext.h"
+#include "managers/io/ReadconDbAbi.h"
 #include "readcon-db.h"
 
 namespace gpr {
@@ -58,6 +59,7 @@ public:
         linalg::MpiContext process_group = linalg::MpiContext::local())
         : natoms_(atomic_numbers.size()), process_group_(process_group)
     {
+        ::gpr::readcon_db_abi::requireCompatibleLibrary();
         std::vector<uint32_t> z;
         z.reserve(atomic_numbers.size());
         for (const int zi: atomic_numbers) {
