@@ -342,7 +342,8 @@ trust metric, and training-chain seeding.
 | `--mopac-spin N` | int | 0 | OpenMOPAC spin excitations (not multiplicity). Default 0. |
 | `--mopac-model N` | int | 4 (AM1) | OpenMOPAC model index. Default 4 (AM1). |
 
-### Shared oracle configuration {#shared-oracle-configuration}
+(shared-oracle-configuration)=
+### Shared oracle configuration
 
 Both executables use Argum for their common potential options. Run
 `gprn --list-potentials` or `gprd --list-potentials` to see which backends
