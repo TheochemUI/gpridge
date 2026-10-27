@@ -288,10 +288,11 @@ is =InputParameters::gp_nonperiodic.value = 1=. The CLI default is false,
 which retains the input-cell convention.
 
 =gprn= removes overall translation and rotation throughout an isolated
-molecular band when every atom is free. It uses rigid alignment with the
-supplied atom correspondence for path distances and spring forces, projects
-trial steps, and aligns each trial geometry to its source image. This does
-not reassign atoms or remove internal bending modes of a linear molecule.
+molecular band only when =--molecular-rigid-motion true= is also set and
+every atom is free. It uses rigid alignment with the supplied atom
+correspondence for path distances and spring forces, projects trial steps,
+and aligns each trial geometry to its source image. This does not reassign
+atoms or remove internal bending modes of a linear molecule.
 Periodic systems and systems with fixed atoms retain their physical frame.
 The C++ library exposes this policy as
 =GPNEBConfig::remove_molecular_rigid_motion=; its default is false because
