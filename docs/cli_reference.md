@@ -214,7 +214,7 @@ trust metric, and training-chain seeding.
 | `--gp-pair-cutoff <angstrom>` | float | 0 | Compact Sexpat pair features with Vesin cutoff lists. Zero keeps unbounded inverse distances for a molecule and, in a periodic cell, cuts at half the shortest lattice-row spacing, past which the minimum image changes. Default 0. |
 | `--gp-pair-cutoff-width <angstrom>` | float | 0 | C2 switching-shell width. Zero selects min(1 A, cutoff / 5). Default 0. |
 | `--gp-frozen-activation-distance <angstrom>` | float | 0 | Radius around the moving atoms within which frozen atoms enter the kernel. Zero keeps the loader default of 5 A. Default 0. |
-| `--nn-frozen <N>` | int | 0 | Keep `N` frozen atoms nearest to any moving atom in the band. Zero seeds the count from the initial activation radius. |
+| `--nn-frozen <N>` | int | 0 | Keep `N` frozen atoms nearest to any moving atom in the band. Fewer than three anchors, or anchors on one line, leave a rigid rotation of the moving atoms that pair distances do not see, so the count rises to the nearest anchors that span a plane when the frozen atoms offer them. Zero seeds the count from the initial activation radius. |
 | `--radius-only` | flag | off | Use monotonic radius activation instead of a radius-seeded nearest-neighbour count. |
 | `--evict-frozen` | flag | off | Return frozen atoms outside the activation radius to the inactive set. An explicit positive `--nn-frozen` takes precedence. |
 | `--gp-local-fraction <f>` | float | 0.1 | `gp_local`: atoms whose endpoint displacement reaches `f` times the largest endpoint displacement carry the GP residual's gradient rows. |

@@ -102,6 +102,49 @@ TEST_F(ProblemSetUpTest,
     EXPECT_EQ(atoms_conf.atoms_froz_active.positions, selected_positions);
 }
 
+// Two anchors leave the rotation of the moving atoms about their axis
+// unseen by pair distances. A count of two rises to the nearest three that
+// span a plane, passing over anchors on the line through the first two.
+TEST_F(ProblemSetUpTest, NearestFrozenSelectionKeepsAnchorsThatSpanAPlane)
+{
+    gpr::AtomsConfiguration atoms_conf;
+    atoms_conf.positions.resize(1, 3 * 7);
+    atoms_conf.positions.setZero();
+    atoms_conf.atoms_mov.resize(2);
+    atoms_conf.atoms_mov.type.setZero();
+    gpr::coord::set(atoms_conf.atoms_mov.positions, 0, 0, {0.0, 0.0, 1.0});
+    gpr::coord::set(atoms_conf.atoms_mov.positions, 0, 1, {0.7, 0.0, 1.0});
+    atoms_conf.atoms_froz_active.resize(0);
+    atoms_conf.atoms_froz_inactive.resize(5);
+    atoms_conf.atoms_froz_inactive.type.setConstant(1);
+    // Nearest first: two on the x axis, a third on that line, then off it.
+    gpr::coord::set(atoms_conf.atoms_froz_inactive.positions, 0, 0,
+                    {0.0, 0.0, 0.0});
+    gpr::coord::set(atoms_conf.atoms_froz_inactive.positions, 0, 1,
+                    {1.0, 0.0, 0.0});
+    gpr::coord::set(atoms_conf.atoms_froz_inactive.positions, 0, 2,
+                    {-1.5, 0.0, 0.0});
+    gpr::coord::set(atoms_conf.atoms_froz_inactive.positions, 0, 3,
+                    {0.0, 2.5, 0.0});
+    gpr::coord::set(atoms_conf.atoms_froz_inactive.positions, 0, 4,
+                    {0.0, 0.0, 9.0});
+    atoms_conf.pairtype.resize(2, 2);
+    atoms_conf.pairtype.setConstant(EMPTY);
+    atoms_conf.pairtype(0, 0) = 0;
+    atoms_conf.n_pt = 1;
+    atoms_conf.nn_frozen = 2;
+    atoms_conf.nn_auto = false;
+
+    const gpr::Coord R = atoms_conf.atoms_mov.positions;
+    EXPECT_TRUE(setup.activateFrozenAtoms(R, 0.0, atoms_conf));
+    ASSERT_EQ(atoms_conf.atoms_froz_active.type.size(), 4);
+    EXPECT_EQ(gpr::coord::at(atoms_conf.atoms_froz_active.positions, 3),
+              Eigen::Vector3d(0.0, 2.5, 0.0));
+    EXPECT_EQ(atoms_conf.atoms_froz_inactive.type.size(), 1);
+    // Unchanged geometry keeps the same four anchors.
+    EXPECT_FALSE(setup.activateFrozenAtoms(R, 0.0, atoms_conf));
+}
+
 TEST_F(ProblemSetUpTest,
        NearestFrozenSelectionInvalidatesWhenActiveCloneIsRemoved)
 {
