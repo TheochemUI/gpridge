@@ -48,7 +48,7 @@ The table lists every option the executable accepts, in the order `--help` print
 | `--model` | `PATH` | path | metatomic .pt or UMA/OMol AOTI .pt2 model path |
 | `--potential` | `NAME` | string | Select an rgpot backend; `--list-potentials` lists the names, aliases and build requirements. |
 | `--list-potentials` | none | flag | Print backend availability without loading a model or reading a geometry. |
-| `--potential-config` | `FILE` | path | Unpacked Cap'n Proto `PotentialConfig` from the canonical rgpot schema; its arm must match the selected backend. See {doc}`shared configuration example <cli_reference_gprn#shared-oracle-configuration>`. |
+| `--potential-config` | `FILE` | path | Unpacked Cap'n Proto `PotentialConfig` from the canonical rgpot schema; its arm must match the selected backend. See <a href="cli_reference_gprn.html#shared-oracle-configuration">shared configuration example</a>. |
 | `--oracle-path` | `engine\|direct` | choice | Select the rgpot engine plugin or the compiled-in backend. When omitted, the available route is selected; UMA and OMol use the engine plugin when it is available. |
 | `--potential-library` | `PATH` | path | engine library to load instead of the name's default (--oracle-path engine) |
 | `--engine-dir` | `DIR` | path | directory holding the engine libraries (--oracle-path engine; else $RGPOT_ENGINE_PATH) |
@@ -79,7 +79,7 @@ The table lists every option the executable accepts, in the order `--help` print
 | `--curvature-mode` | `MODE` | string | curvature-mode exact\|finite_difference |
 | `--actdist-fro` | `A` | float | frozen-atom activation radius |
 | `--evict-frozen` |  | flag | evict-frozen |
-| `--nn-frozen` | `N` | int | nn-frozen count |
+| `--nn-frozen` | `N` | int | Frozen atoms nearest to any moving atom; at least three that do not lie on one line |
 | `--radius-only` |  | flag | radius-only (disables nn_auto) |
 | `--uncertainty-mode` | `MODE` | string | uncertainty-mode map\|bma\|laplace\|eb\|svgd |
 | `--hyperparameter-mode` | `MODE` | string | hyperparameter-mode scg\|inla\|map_lbfgs\|rgmin_scg\|rgmin:<method> (rgmin needs a build that links it; methods: lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg and the NLCG family) |

@@ -20,8 +20,20 @@ test_thread_env = {
 test_env = environment(test_thread_env)
 test_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
 conda_prefix = run_command('printenv', 'CONDA_PREFIX', check: false).stdout().strip()
+compiler_runtime = run_command(
+    cpp_compiler,
+    '-print-file-name=libstdc++.so.6',
+    check: false,
+)
+compiler_runtime_dir = ''
+if compiler_runtime.returncode() == 0 and fs.is_file(compiler_runtime.stdout().strip())
+    compiler_runtime_dir = fs.parent(compiler_runtime.stdout().strip())
+endif
 if conda_prefix != ''
     test_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+endif
+if compiler_runtime_dir != ''
+    test_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
 endif
 pair_directional_test = executable(
     'test_pair_local_directional',
@@ -406,6 +418,9 @@ if host_machine.system() == 'linux'
     if conda_prefix != ''
         environment_runtime_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
     endif
+    if compiler_runtime_dir != ''
+        environment_runtime_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
+    endif
     test(
         'test_environment_gpu_executor',
         environment_runtime_test,
@@ -771,6 +786,9 @@ if linalg_backend in ['scalapack', 'slate']
             if conda_prefix != ''
                 exact_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
             endif
+            if compiler_runtime_dir != ''
+                exact_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
+            endif
             exact_env.set('GPR_TRAINING_PRODUCT_LIB', spec)
             exact_env.set('GPR_SCHEME2_OUTER_WIDTH', '32')
             test(
@@ -1065,7 +1083,7 @@ foreach abi_minor : [13, 14]
 endforeach
 foreach test : test_array
     runtime_dependencies = []
-    if test.get(0) == 'test_gpr_params_oracle'
+    if test.get(0) in ['test_gpr_params_oracle', 'test_gpr_engine_loader_contract']
         runtime_dependencies += libgpr_engine
     elif test.get(0) in ['test_engine_potential', 'test_engine_registry']
         runtime_dependencies += fake_engine
@@ -1101,6 +1119,9 @@ foreach test : test_array
         if conda_prefix != ''
             provider_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
         endif
+        if compiler_runtime_dir != ''
+            provider_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
+        endif
         provider_depends = []
         if get_option('mkl_libdir') != ''
             provider_env.set('GPR_SCHEME2_MKL', scheme2_mkl_shim.full_path())
@@ -1125,6 +1146,9 @@ foreach test : test_array
         cuda_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
         if conda_prefix != ''
             cuda_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+        endif
+        if compiler_runtime_dir != ''
+            cuda_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
         endif
         cuda_env.set('GPR_SCHEME2_CUDA', scheme2_cuda_lib.full_path())
         test(
@@ -1177,6 +1201,9 @@ foreach test : test_array
             scheme2_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
             if conda_prefix != ''
                 scheme2_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+            endif
+            if compiler_runtime_dir != ''
+                scheme2_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
             endif
             scheme2_env.set('GPR_TRAINING_PRODUCT_LIB', selection)
             scheme2_env.set('GPR_SCHEME2', 'scheme2:int8:provider=builtin')
