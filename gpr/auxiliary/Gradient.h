@@ -68,8 +68,6 @@ public:
      * every derivative calculated for \e x (analog of D1). The \e second member
      * of \e derivatives will contain derivatives calculated for active
      * pairtypes.
-     * @param derivatives Pair with the result.
-     *
      * @warning derivatives.D1/D2/D12 are CUMULATIVE across the dims loop;
      *          see the "INVARIANT" block at the top of class Gradient.
      *          Existing callers always pass dims.size() == 1.
@@ -78,12 +76,12 @@ public:
      * @param x2 Matrix of gpr::Coordinates
      * @param conf_info Configuration data for the GP model
      * @param lengthScale Length-scale
-     * @param dims Dimensions for x1 and x2 (???)
+     * @param dims Derivative dimensions evaluated for both inputs
      * @param calc_options Determines which derivative to calculate (D1, D2,
      * D12)
-     * @param derivatives Field of derivatives calculated at each \e dims
-     *                    (cumulative across dims; see INVARIANT)
-     * @param derivatives_pt Field of pairtype derivatives
+     * @param derivatives Output derivative fields (cumulative across dims;
+     *                    see INVARIANT)
+     * @param derivatives_pt Output derivatives for active pair types
      */
     void calculateDerivativesSameDim(
         const gpr::Coord& x1, const gpr::Coord& x2,
@@ -217,6 +215,9 @@ private:
      * @param calc_options General type of the options to be calculated
      * @param derivatives Field of derivatives calculated at each \e dims
      * @param derivatives_pt Field of pairtype derivatives
+     * @param invr2_scratch Scratch storage for precomputed inverse squared
+     *                      distances
+     * @param deriv2_scratch Scratch storage for precomputed second derivatives
      */
     void calculateGradientBetweenMovingAtoms(
         const gpr::Coord& x1, const gpr::Coord& x2,
@@ -245,6 +246,9 @@ private:
      * @param calc_options General type of the options to be calculated
      * @param derivatives Field of derivatives calculated at each \e dims
      * @param derivatives_pt Field of pairtype derivatives
+     * @param invr2_scratch Scratch storage for precomputed inverse squared
+     *                      distances
+     * @param deriv2_scratch Scratch storage for precomputed second derivatives
      */
     void calculateGradientBetweenMovingAndFrozenAtoms(
         const gpr::Coord& x1, const gpr::Coord& x2,

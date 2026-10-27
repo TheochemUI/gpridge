@@ -96,7 +96,7 @@ public:
      * @param mid_point Coordinates, energy and gradients of the middle point of
      * the dimer (1 x D)
      * @param general_potential Reference to a type-erased potential wrapper
-     * @param num_of_gen_potential_calls Number of calls for general potential
+     * @param num_of_calls Number of calls for the general potential
      * @param batch_chunk Oracle batch chunk (pot::OracleBatchLayout::chunk):
      * 0 evaluates every image a rank owns in one call, K cuts the images
      * into contiguous chunks of K
