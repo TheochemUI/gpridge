@@ -57,7 +57,8 @@
 #ifdef RGPOT_HAS_SKALA
 #include "rgpot/SkalaPot/SkalaPot.hpp"
 #endif
-#if __has_include("rgpot/MOPACPot/MOPACPot.hpp")
+#if defined(GPRN_HAS_MOPAC) && \
+    __has_include("rgpot/MOPACPot/MOPACPot.hpp")
 #define GPR_FACTORY_MOPAC 1
 #include "rgpot/MOPACPot/MOPACPot.hpp"
 #endif
