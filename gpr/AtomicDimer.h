@@ -577,9 +577,9 @@ public:
     {
         return final_converged_ && measuredModeIsCertified();
     }
-    /// Measured eigen-residual |(g1 - g0) - v (v . (g1 - g0))| of the
-    /// terminal mode in the convergence force norm; infinite until a
-    /// converged phase records it.
+    /// Measured eigen-residual of the terminal mode in the convergence
+    /// force norm: the gradient difference across the dimer after removing
+    /// its component along the mode. Infinite until a converged phase records it.
     double getFinalRotationResidual() const noexcept
     {
         return final_rotation_residual_;
@@ -1855,7 +1855,7 @@ public:
         return dedup_rejected_observations_;
     }
     /// Alignment-governed termination tolerance alpha_tol. When > 0,
-    /// each outer dimer phase computes alpha = |d.tau| between the
+    /// each outer dimer phase computes alpha = abs(dot(d, tau)) between the
     /// current dimer axis and the axis that initialized the burst.
     /// The burst terminates when alpha drops below this tolerance.
     /// <= 0 disables the check.

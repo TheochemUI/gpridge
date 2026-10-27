@@ -43,7 +43,8 @@ inline double molecularLogInertiaDeterminant(const Eigen::VectorXd& positions,
 }
 // Uniform primitive ring-polymer fluctuations in the full Cartesian mass
 // measure. Global translations/rotations and one time-translation eigenmode
-// are removed explicitly; the single physical negative mode uses |lambda|.
+// are removed explicitly; the single physical negative mode uses the magnitude
+// of its eigenvalue.
 // This evaluates a supplied ring, not its stationarity or a continuum limit.
 inline MolecularRingFluctuations molecularRingFluctuations(
     const std::vector<Eigen::VectorXd>& positions,

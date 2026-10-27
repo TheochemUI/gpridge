@@ -159,9 +159,9 @@ public:
      * @brief Give the maximum difference in the logarithmic inter-atomic
      *        distances between atomic configurations C and C'.
      *
-     * dist(C,C') = MAX_ij{|log(r_ij')-log(r_ij)|} = MAX_ij{|log(r_ij'/r_ij)|},
-     * where r_ij and r_ij' are the distances between atoms i and j in
-     * configurations C and C', respectively.
+     * It returns the maximum absolute logarithmic change in any interatomic
+     * distance. For atoms i,j this is abs(log(r_ij'/r_ij)), where r_ij and
+     * r_ij' are their distances in configurations C and C'.
      *
      * The input vectors x1 and x2 are assumed to be row vectors including the
      * gpr::Coordinates of the moving atoms: [x_1,y_1,z_1,x_2,y_2,z_2,...].

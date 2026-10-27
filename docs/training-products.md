@@ -124,7 +124,7 @@ host. Its transfer boundary must change to keep a factor on the GPU throughout
 training. Compare transports over the factorization and solve together. Keep the
 matrix, rank placement, and residual checks fixed, and record peak memory.
 
-## CPU engines
+## CPU engines {#cpu-engines}
 
 `--training-product-library scheme2:fp64` and `scheme2:int8` select an
 in-process implementation of Ozaki Scheme II
@@ -203,7 +203,7 @@ The v1 C ABI over the same engines is `libgpr_scheme2_product.so`, for
 programs that load a product library by path; `GPR_SCHEME2` gives the
 engine specification and `GPR_SCHEME2_THREADS` its threads.
 
-## CUDA provider
+## CUDA provider {#cuda-provider}
 
 `scheme2:int8:provider=cuda[:library=PATH]` runs the INT8 engine on an
 NVIDIA GPU. Build `libgpr_scheme2_cuda.so` with `-Dscheme2_cuda=true` and

@@ -316,11 +316,12 @@ with curvature lambda has
 L_h(\lambda)=\begin{cases}
  h\lambda/[4\sinh^2(h\sqrt\lambda/2)] & \lambda>0,\\
  1/h & \lambda=0,\\
- h|\lambda|/[4\sin^2(h\sqrt{|\lambda|}/2)] & \lambda<0.
+ h\lvert\lambda\rvert/[4\sin^2(h\sqrt{\lvert\lambda\rvert}/2)] & \lambda<0.
 \end{cases}
 \]
 
-An unstable fitting direction requires h sqrt(|lambda|) < pi. Each link is
+An unstable fitting direction requires h sqrt(abs(lambda)) < pi when
+lambda is negative. Each link is
 
 \[
 S_h(q,r)=\tfrac12(r-q)^TL_h(K)(r-q)+\tfrac h2[V(q)+V(r)],
@@ -334,7 +335,7 @@ A=L_h+h H_left/2, rightA=L_h+h H_right/2 and the same L_h and normalization.
 
 For a harmonic physical potential with Hessian K, each mode's fitted link is
 c times its exact harmonic endpoint quadratic: c=x coth(x) for a stable mode
-and c=x cot(x) for an unstable mode, where x=h sqrt(|lambda|)/2. In an
+and c=x cot(x) for an unstable mode, where x=h sqrt(abs(lambda))/2 for an unstable mode. In an
 untwisted cyclic trace the c^(N/2) normalization cancels the c^(-N/2) change
 of nodal integration variables. The harmonic trace is therefore exact. This
 identity does not establish an exact position covariance or a general
@@ -372,7 +373,7 @@ eigenvalue under a declared saddle contour. Its lifted inverse is
 
 \[
 G=Q B^{-1}Q^T,\qquad
-\delta\log|\det B|=\operatorname{tr}(G\,\delta K).
+\delta\log\lvert\det B\rvert=\operatorname{tr}(G\,\delta K).
 \]
 
 =restrictedTraceInverseProjection= computes F^T G F for supplied observable
@@ -403,10 +404,10 @@ C_j=-\frac h2 P G_{jj}P.
 \]
 
 Among unit rank-one updates alpha vv^T in the unmeasured space, the largest
-absolute first-order effect per |alpha| is the spectral radius of C_j.
+absolute first-order effect per abs(alpha) is the spectral radius of C_j.
 The corresponding normalized eigenvector selects a collective response
 probe. Diagonal entries rank Cartesian probes. The Frobenius norm gives
-|delta log k_G| <= ||C_j||_F ||delta H_j||_F at first order. None of these
+abs(delta log k_G) <= ||C_j||_F ||delta H_j||_F at first order. None of these
 quantities bounds the unmeasured physical curvature itself.
 
 =nodalCurvatureRateInfluence= returns the full and unmeasured gradients,
@@ -417,7 +418,7 @@ unmeasured influence and no nonzero recommended direction.
 For a matched rate k_U=k_PB+a k_G with its other inputs fixed,
 
 \[
-\delta\log|k_U|=\frac{a k_G}{k_U}\,\delta\log k_G.
+\delta\log\lvert k_U\rvert=\frac{a k_G}{k_U}\,\delta\log k_G.
 \]
 
 Near cancellation, this amplification can be much larger than one. A small
@@ -569,8 +570,8 @@ at q_j are
  \quad z=\frac{2}{h_-+h_+}
  \left[\frac{q_{j+1}-q_j}{h_+}-\frac{q_j-q_{j-1}}{h_-}\right].
 \]
-The geometric tangent and curvature are t=w/|w| and
-kappa=(I-tt^T)z/|w|^2. The speed factor is essential: these are derivatives
+The geometric tangent and curvature are t=w/sqrt(w^T w) and
+kappa=(I-tt^T)z/(w^T w). The speed factor is essential: these are derivatives
 in the prescribed mesh parameter, which need not be arclength. The normal
 equation remains (I-tt^T) gradient(V)-2V kappa=0. For link lengths a,b, the
 tangential mesh residual is 2(h_+ a-h_- b)/(h_-+h_+). It vanishes when

@@ -21,7 +21,7 @@
  *
  *   solve(b)            -> x with K x = b
  *   solve_mat(B)        -> X with K X = B
- *   log_det()           -> log |K|
+ *   log_det()           -> log determinant of K
  *   trace_inv_times(A)  -> tr(K^{-1} A)
  *
  * Mathematical contract: each op must agree with a dense Cholesky reference
@@ -67,7 +67,7 @@ public:
     /// Solve K X = B for a multi right-hand side.
     [[nodiscard]] virtual EigenMatrix solve_mat(const EigenMatrix& B) const = 0;
 
-    /// Returns log |K|.
+    /// Returns the log determinant of K.
     [[nodiscard]] virtual double log_det() const = 0;
 
     /// Returns tr(K^{-1} A). Implementations may exploit structure
