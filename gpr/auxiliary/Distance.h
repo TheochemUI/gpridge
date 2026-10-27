@@ -258,11 +258,13 @@ public:
      *       distances are computed once per atom pair, frozen positions
      *       are cached outside inner loops.
      *
-     * @param x1
-     * @param x2
-     * @param conf_info
-     * @param lengthscale
-     * @param dist
+     * @param x1 First set of configurations, with moving coordinates in each
+     *           row.
+     * @param x2 Second set of configurations, with frozen coordinates in each
+     *           row.
+     * @param conf_info Atom counts and pair-type metadata for the structures.
+     * @param lengthscale Length scale associated with each pair type.
+     * @param dist Output distance matrices organized by pair type.
      */
     void dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                      const gpr::AtomsConfiguration& conf_info,

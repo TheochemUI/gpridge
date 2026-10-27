@@ -105,8 +105,8 @@ public:
      * @param x2 Matrix of gpr::Coordinates
      * @param conf_info Configuration data for the GP model
      * @param lengthScale Length-scale
-     * @param dims1 Dimensions for x1 (???)
-     * @param dims2 Dimensions for x2 (???)
+     * @param dims1 Coordinate-dimension indices differentiated in @p x1.
+     * @param dims2 Coordinate-dimension indices differentiated in @p x2.
      * @param calc_options General type of the options to be calculated
      * @param direction_x2 Direction for the derivative calculation for \e x2
      * field.

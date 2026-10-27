@@ -187,10 +187,10 @@ public:
      * to double check them. See gp_cov for lines of code to check the
      * matrices
      *
-     * @param x1
-     * @param x2
-     * @param dims
-     * @param DKff
+     * @param x1 Configurations supplying the first covariance argument.
+     * @param x2 Configurations supplying the second covariance argument.
+     * @param dims Coordinate-dimension indices of the derivative observations.
+     * @param DKff Output covariance-derivative blocks for each hyperparameter.
      */
     void calculateGradOfCovMatrixWithDerivatives(
         const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
@@ -212,11 +212,12 @@ public:
      * lengthScales. This subfunction is needed when using derivative
      * observations.
      *
-     * @param x1
-     * @param x2
-     * @param dims1
-     * @param dims2
-     * @param DKff
+     * @param x1 Configurations supplying the first covariance argument.
+     * @param x2 Configurations supplying the second covariance argument.
+     * @param dims1 Coordinate-dimension indices differentiated in @p x1.
+     * @param dims2 Coordinate-dimension indices differentiated in @p x2.
+     * @param DKff Output second-derivative covariance blocks for each
+     *             hyperparameter.
      */
     void calculateGradOfCovMatrixWithDerivatives2(
         const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
@@ -440,9 +441,10 @@ public:
      *
      * @param x1 Matrix of coordinates
      * @param x2 Matrix of coordinates
-     * @param dims
-     * @param DKff Covariances between the derivatives
-     * @param out_expdist Optional output for pairwise exponentiated distances.
+     * @param dims Coordinate-dimension indices for the derivative covariance.
+     * @param DKff Output derivative-covariance blocks.
+     * @param out_expdist Optional output array of the shared exponential
+     *                    distance factors.
      */
     /// Row-major array of exp(-0.5 * d^2), the shared squared-exponential
     /// factor. ginput2 and ginput3 both build one; the out-parameter below
@@ -466,11 +468,11 @@ public:
      * between input's observation dimensions which are not same. This
      * subfunction is needed when using derivative observations.
      *
-     * @param x1
-     * @param x2
-     * @param dims1
-     * @param dims2
-     * @param DKff
+     * @param x1 Configurations supplying the first covariance argument.
+     * @param x2 Configurations supplying the second covariance argument.
+     * @param dims1 Coordinate-dimension indices differentiated in @p x1.
+     * @param dims2 Coordinate-dimension indices differentiated in @p x2.
+     * @param DKff Output second-derivative covariance blocks.
      */
     /// Optional precomputed D1/D2/D12 for ginput3. Its caller
     /// calculateGradOfCovMatrixWithDerivatives2 asks
@@ -493,12 +495,12 @@ public:
      * Returns DKff, the gradients of covariance matrix Kff = k(X,X2) with
      * respect to dimensions DIMS of X.
      *
-     * @param x1
-     * @param x2
-     * @param dims
-     * @param DKff
-     * @param out_expdist Optional output for pairwise exponentiated
-     *                    distances used during covariance evaluation.
+     * @param x1 Configurations supplying the first covariance argument.
+     * @param x2 Configurations supplying the second covariance argument.
+     * @param dims Coordinate-dimension indices differentiated in @p x1.
+     * @param DKff Output covariance-derivative blocks.
+     * @param out_expdist Optional output array of the shared exponential
+     *                    distance factors.
      */
     // NOTE: x1==x2 for training covariance; x1!=x2 for cross-covariance
     void ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
