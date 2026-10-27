@@ -21,6 +21,8 @@ extensions = [
     "myst_parser",
     "sphinx.ext.napoleon",
 ]
+
+myst_heading_anchors = 3
 # The Python bindings document parameters in numpy style; napoleon turns
 # those sections into field lists instead of definition lists.
 napoleon_numpy_docstring = True
