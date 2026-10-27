@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdint>
 #include <featomic.hpp>
+#include <limits>
 #include <memory>
 #include <numeric>
 #include <set>
@@ -332,6 +333,10 @@ private:
 
         void compute_neighbors(double cutoff) override
         {
+            // featomic asks again for every key and gradient pass. Positions
+            // and cell are fixed for the system's lifetime, so one cutoff
+            // has one list.
+            if (neighbors_cutoff_ == cutoff) return;
             pairs_.clear();
             for (auto& list: containing_)
                 list.clear();
@@ -364,6 +369,7 @@ private:
                 containing_[first].push_back(pair);
                 containing_[second].push_back(pair);
             }
+            neighbors_cutoff_ = cutoff;
         }
 
         const std::vector<featomic_pair_t>& pairs() const override
@@ -384,6 +390,7 @@ private:
         std::vector<int> periodic_axes_;
         std::vector<featomic_pair_t> pairs_;
         std::vector<std::vector<featomic_pair_t>> containing_;
+        double neighbors_cutoff_ = std::numeric_limits<double>::quiet_NaN();
     };
 
     static std::size_t column(const metatensor::Labels& labels,
