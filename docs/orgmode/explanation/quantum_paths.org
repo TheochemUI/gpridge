@@ -102,11 +102,13 @@ the coherent splitting.
 constraint normals, with \(\sum_j C_j^Tq_j=a\). Empty constraints are supported.
 The Newton step solves the block cyclic bordered system
 
-\[
- \begin{bmatrix}K&C\\C^T&0\end{bmatrix}
- \begin{bmatrix}\delta q\\\lambda\end{bmatrix}
- =\begin{bmatrix}-\nabla S\\a-C^Tq\end{bmatrix}.
-\]
+#+begin_export rst
+.. math::
+
+   \begin{bmatrix}K&C\\C^T&0\end{bmatrix}
+   \begin{bmatrix}\delta q\\\lambda\end{bmatrix}
+   =\begin{bmatrix}-\nabla S\\a-C^Tq\end{bmatrix}.
+#+end_export
 
 Open interior elimination retains the endpoint and constraint border. It avoids
 a dense matrix in the complete nodal dimension, with interior cost
