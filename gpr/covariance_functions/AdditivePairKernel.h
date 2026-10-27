@@ -103,8 +103,9 @@ public:
         const linalg::MpiContext& communication = linalg::MpiContext::local(),
         const linalg::LocalExecutor& execution = linalg::LocalExecutor{});
 
-    /// The largest inverse Cartesian length the fitted pair processes induce
-    /// along a direction: max over pairs of |d u_p / d x . direction| / l_t.
+    /// The largest inverse Cartesian length induced along a direction:
+    /// maximize the magnitude of each pair coordinate's directional
+    /// derivative divided by that pair type's fitted length scale.
     [[nodiscard]] double directionalInverseLength(
         const Eigen::VectorXd& positions,
         const Eigen::VectorXd& direction) const;

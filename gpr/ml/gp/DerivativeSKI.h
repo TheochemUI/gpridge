@@ -35,7 +35,7 @@ namespace gpr {
 namespace ski {
 
 /// Keys' cubic convolution weight and its derivative, the interpolation D-SKI
-/// differentiates. w has support |s| < 2 and reproduces cubics exactly.
+/// differentiates. w has support abs(s) < 2 and reproduces cubics exactly.
 [[nodiscard]] double cubicConvolutionWeight(double s) noexcept;
 [[nodiscard]] double cubicConvolutionWeightDerivative(double s) noexcept;
 

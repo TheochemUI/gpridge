@@ -10,7 +10,7 @@ struct SaddleFamilyPoint {
 };
 
 /** Coarea Jacobian for a moving unit plane n(theta)^T q=c(theta).
- * The returned value is |c' - n'^T q|, not the speed along a curved
+ * The returned value is abs(c' - dot(n', q)), not the speed along a curved
  * conditional family. A zero value is a singular phase chart.
  */
 double phasePlaneJacobian(const Eigen::VectorXd& unitNormal,

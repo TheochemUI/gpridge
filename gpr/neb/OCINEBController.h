@@ -350,7 +350,8 @@ struct MmfPosteriorActionFingerprint {
                                               bool helped_negative_curvature);
 
 /// Path-local certificate for force-only Helped. Angle-certified Helped is
-/// certified independently; otherwise |alignment| = |v_min · tau| must meet
+/// certified independently; otherwise the absolute cosine between the
+/// minimum mode and path tangent must meet
 /// the configured cosine tolerance (paper 0.85-0.9; GP-surrogate default 0.3).
 [[nodiscard]] bool forceOnlyHelpedPathCertified(bool helped_angle_certified,
                                                 double alignment,
@@ -843,11 +844,12 @@ struct OCINEBConfig {
     /// to the dimer certificates; positive values are explicit caller caps.
     long max_steps = 0;
 
-    /// Alignment COSINE tolerance alpha_tol (|mode . tangent|, a cosine in
+    /// Alignment COSINE tolerance alpha_tol (the absolute mode/tangent dot
+    /// product, a cosine in
     /// [0,1], NOT a rotation angle -- distinct from the dimer min-mode rotation
     /// omega used for saddle certification). The dimer is initialized along the
     /// NEB tangent; the burst runs while the rotated axis stays aligned,
-    /// |d.tau| >= alignment_cos_tol, and aborts when alignment drops below it.
+    /// abs(dot(d, tau)) >= alignment_cos_tol, and aborts when alignment drops below it.
     /// Default 0.85.
     double alignment_cos_tol = 0.85;
 

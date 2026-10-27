@@ -80,7 +80,8 @@ a positive bath at frequency nu gives the reduced precision
 \]
 
 If the residual potential U depends only on q, its double commutator
-with the Gaussian Hamiltonian is hbar^2 times |gradient_q U|^2. The
+with the Gaussian Hamiltonian is hbar^2 times the squared norm of the
+reaction-coordinate gradient of U. The
 bath coupling commutes with U. The correction therefore remains local
 to q and leaves the Gaussian bath operator and normalization unchanged.
 This statement requires a positive specified bath and a reaction-only

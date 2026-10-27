@@ -1707,7 +1707,7 @@ enum class OieRelaxationRestartSource {
 /// <= 0.775 eV/A) from every off-minimum-energy-path one (>= 1.7).
 /// Perpendicular-force leak of a force parallel to the true path tangent when
 /// it is projected with the chord tangent at @p image_idx, expressed through
-/// its measured along-chord component: |F_along| tan(phi/2) with phi the
+/// its measured along-chord component: abs(F_along) tan(phi/2), with phi the
 /// turning angle between the two chords meeting there. Derived, not tuned
 /// (scripts/derive_chord_tangent_bound.py).
 [[nodiscard]] double chordTangentPerpendicularLeak(const NEBPath& path,
@@ -1743,7 +1743,7 @@ struct BandDiscretizationCertificate {
                                             double band_force_scale);
 
 /// Spring rest lengths that equidistribute the chord-tangent leak. At image
-/// j the leak is |F_along| tan(phi_j/2) at the current spacing h_j, i.e.
+/// j the leak is abs(F_along) tan(phi_j/2) at the current spacing h_j, i.e.
 /// (1/2) m_j h_j with the monitor m_j = 2 leak_j / h_j (force times path
 /// curvature); a segment's monitor is the larger of its two images' and the
 /// rest lengths are proportional to 1/M_i with the total path length kept,
