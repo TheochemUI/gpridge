@@ -1021,9 +1021,8 @@ void GaussianProcessRegression::
     Coord geometry_positions;
     if (sexpat_cov_func == nullptr || y.size() != x.rows() ||
         x_ind.size() != x.rows() ||
-        !extractGroupedGeometryPositions(x, channels,
-                                         sexpat_cov_func->getConfInfo(),
-                                         geometry_positions)) {
+        !extractGroupedGeometryPositions(
+            x, channels, sexpat_cov_func->getConfInfo(), geometry_positions)) {
         fail();
         return;
     }
