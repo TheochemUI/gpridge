@@ -32,6 +32,7 @@ inline bool validObservationChannel(double value)
 
 inline Eigen::Index storedObservationChannelCount(const Eigen::VectorXd& indices)
 {
+    if (indices.size() == 0) return 0;
     std::vector<double> channels(indices.data(), indices.data() + indices.size());
     if (std::any_of(channels.begin(), channels.end(),
                     [](double value) { return !validObservationChannel(value); }))
