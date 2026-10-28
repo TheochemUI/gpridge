@@ -8086,6 +8086,101 @@ TEST_F(GaussianProcessRegressionTest, FitGeometryTracksObservationChannels)
     EXPECT_GT((first - direct).norm(), 1e-8);
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       SparseObservationChannelsMatchTheSelectedCompleteKernel)
+{
+    const std::vector<std::vector<Index_t>> training_selections{
+        {0, 1, 4, 5}, {4, 5}, {0, 1, 4}};
+    const std::vector<std::vector<Index_t>> query_selections{{2, 5}, {0, 2, 5}};
+    for (const bool pair_tiles: {false, true}) {
+        SCOPED_TRACE("pair_tiles=" + std::to_string(pair_tiles));
+        GaussianProcessRegression model;
+        InputParameters parameters;
+        model.initialize(parameters, conf_info);
+        (void)configureTrainingGeometryModel(model, conf_info);
+        model.setPairLocalTiles(pair_tiles);
+        model.setPrincipledNugget(false);
+        model.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+        model.getSexpAtCovarianceFunction().setLengthScale(1.0);
+        model.getConstantCovarianceFunction().setConstSigma2(0.75);
+        model.getLikGaussian().setSigma2(0.125);
+
+        EigenMatrix complete_training, complete_cross;
+        model.evaluateTrainingCovarianceMatrix(x1, x1_ind, complete_training,
+                                               /*serial_per_rank=*/true);
+        model.evaluateCovarianceMatrix(x1, x2, x1_ind, x2_ind, complete_cross,
+                                        /*serial_per_rank=*/true);
+        ASSERT_EQ(complete_training.rows(), x1.rows());
+        ASSERT_EQ(complete_cross.cols(), x2.rows());
+
+        for (const auto& selected: training_selections) {
+            const Eigen::Index count = selected.size();
+            SCOPED_TRACE("training_rows=" + std::to_string(count));
+            EigenMatrix rows(count, x1.cols()), expected(count, count);
+            Eigen::VectorXd indices(count), weights(count);
+            for (Eigen::Index i = 0; i < count; ++i) {
+                rows.row(i) = x1.row(selected[i]);
+                indices(i) = x1_ind(selected[i]);
+                weights(i) = 0.7 + 0.13 * i - 0.09 * i * i;
+                for (Eigen::Index j = 0; j < count; ++j)
+                    expected(i, j) = complete_training(selected[i], selected[j]);
+            }
+            EigenMatrix actual;
+            model.evaluateTrainingCovarianceMatrix(rows, indices, actual,
+                                                   /*serial_per_rank=*/false);
+            ASSERT_EQ(actual.rows(), expected.rows());
+            ASSERT_EQ(actual.cols(), expected.cols());
+            EXPECT_LE((actual - expected).norm(),
+                      1e-12 * (1.0 + expected.norm()));
+
+            Eigen::VectorXd derivative_channels;
+            model.extractUniqueIndices(indices, derivative_channels);
+            for (const auto& query_selected: query_selections) {
+                const Eigen::Index query_count = query_selected.size();
+                SCOPED_TRACE("query_rows=" + std::to_string(query_count));
+                EigenMatrix query_rows(query_count, x2.cols());
+                EigenMatrix expected_cross(count, query_count);
+                Eigen::VectorXd query_indices(query_count), query_channels;
+                for (Eigen::Index j = 0; j < query_count; ++j) {
+                    query_rows.row(j) = x2.row(query_selected[j]);
+                    query_indices(j) = x2_ind(query_selected[j]);
+                    for (Eigen::Index i = 0; i < count; ++i)
+                        expected_cross(i, j) =
+                            complete_cross(selected[i], query_selected[j]);
+                }
+                model.extractUniqueIndices(query_indices, query_channels);
+                EigenMatrix actual_cross;
+                model.evaluateCovarianceMatrix(rows, query_rows, indices,
+                                                query_indices, actual_cross,
+                                                /*serial_per_rank=*/false);
+                ASSERT_EQ(actual_cross.rows(), expected_cross.rows());
+                ASSERT_EQ(actual_cross.cols(), expected_cross.cols());
+                EXPECT_LE((actual_cross - expected_cross).norm(),
+                          1e-12 * (1.0 + expected_cross.norm()));
+
+                Eigen::VectorXd pair_product, constant_product;
+                model.accumulateCrossCovarianceMatVecLocal(
+                    rows, query_rows, indices, derivative_channels,
+                    query_indices, query_channels,
+                    model.getSexpAtCovarianceFunction(), weights, pair_product,
+                    /*do_reduce=*/true);
+                model.accumulateCrossCovarianceMatVecLocal(
+                    rows, query_rows, indices, derivative_channels,
+                    query_indices, query_channels,
+                    model.getConstantCovarianceFunction(), weights,
+                    constant_product, /*do_reduce=*/true);
+                const Eigen::VectorXd expected_product =
+                    expected_cross.transpose() * weights;
+                ASSERT_EQ(pair_product.size(), expected_product.size());
+                ASSERT_EQ(constant_product.size(), expected_product.size());
+                EXPECT_LE((pair_product + constant_product - expected_product)
+                              .norm(),
+                          1e-12 * (1.0 + expected_product.norm()));
+            }
+        }
+    }
+}
+
 TEST_F(GaussianProcessRegressionTest, FitGeometryTracksKernelConfiguration)
 {
     for (int change = 0; change < 5; ++change) {
