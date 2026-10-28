@@ -148,6 +148,8 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
 {
     if (initial.size() < 3 || !native || maximumFitSites < initial.size() ||
         !(options.maximumProposalDisplacement > 0) ||
+        !(options.nativeTrustRadius > 0) ||
+        !std::isfinite(options.nativeTrustRadius) ||
         !options.maximumOuterIterations || !options.innerIterations ||
         cartesianForceUncertaintyThreshold < 0. ||
         !std::isfinite(cartesianForceUncertaintyThreshold))
@@ -390,7 +392,14 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
                                 spatialPosteriorValidationSigma * energySigma <
                             options.path.energyTolerance;
             }
-            if (model.ownsNativeObservation(candidate[node])) continue;
+            const double nativeDistance = [&] {
+                if constexpr (requires { model.nearestNativeDistance(candidate[node]); })
+                    return model.nearestNativeDistance(candidate[node]);
+                return std::numeric_limits<double>::infinity();
+            }();
+            if (model.ownsNativeObservation(candidate[node]) ||
+                nativeDistance <= options.nativeTrustRadius)
+                continue;
             if (uncertaintyBatch &&
                 std::sqrt(std::max(0., variance[node].cartesianGradientTrace)) >
                     cartesianForceUncertaintyThreshold)
@@ -428,26 +437,30 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
         if (outer == options.maximumOuterIterations) break;
 
         if (selected == candidate.size()) {
-            const auto validation = validateBand(candidate, &fireState);
-            if (validation.second) {
-                path = candidate;
-                result.native.converged = true;
-                result.native.failure.clear();
-                result.native.iterations = outer;
-                if (retain) retain(result);
-                return result;
-            }
-            if (validation.first) {
-                path = candidate;
-                nativeAnchors = {path.front(), path.back()};
-                lastNativeFeasiblePath = path;
+            if (modelQualified) {
+                const auto validation = validateBand(candidate, &fireState);
+                if (validation.second) {
+                    path = candidate;
+                    result.native.converged = true;
+                    result.native.failure.clear();
+                    result.native.iterations = outer;
+                    if (retain) retain(result);
+                    return result;
+                }
+                if (validation.first) {
+                    path = candidate;
+                    nativeAnchors = {path.front(), path.back()};
+                    lastNativeFeasiblePath = path;
+                } else {
+                    path = lastNativeFeasiblePath;
+                    candidate = path;
+                }
+                required = path;
+                model.fitArchivedBand(path, required, maximumFitSites);
+                ++result.refits;
             } else {
-                path = lastNativeFeasiblePath;
-                candidate = path;
+                path = candidate;
             }
-            required = path;
-            model.fitArchivedBand(path, required, maximumFitSites);
-            ++result.refits;
             if (retain) retain(result);
             continue;
         }
