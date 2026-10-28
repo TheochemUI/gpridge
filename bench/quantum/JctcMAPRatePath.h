@@ -270,14 +270,32 @@ inline JctcMAPTrajectory integrateJctcMAP(
     const double energy0 = -nativeEnergy(x0);
     result.samples.push_back(
         {time, state.r, state.v, x0, V::Zero(masses.size())});
-    for (std::size_t step = 0;
-         step < maximumSteps && std::abs(state.r - 1.) > endTolerance; ++step) {
-        const State k1 = rhs(state), k2 = rhs(add(state, k1, .5 * timeStep));
-        const State k3 = rhs(add(state, k2, .5 * timeStep)),
-                    k4 = rhs(add(state, k3, timeStep));
-        state.r += timeStep * (k1.r + 2 * k2.r + 2 * k3.r + k4.r) / 6.;
-        state.v += timeStep * (k1.v + 2 * k2.v + 2 * k3.v + k4.v) / 6.;
-        time += timeStep;
+    bool reachedTurningPoint = false;
+    for (std::size_t step = 0; step < maximumSteps; ++step) {
+        double acceptedStep = timeStep;
+        State next = advance(state, timeStep);
+        if (state.v > 0. && next.v <= 0.) {
+            double low = 0., high = timeStep;
+            for (int iteration = 0; iteration < 64; ++iteration) {
+                const double middle = .5 * (low + high);
+                if (advance(state, middle).v > 0.)
+                    low = middle;
+                else
+                    high = middle;
+            }
+            acceptedStep = .5 * (low + high);
+            next = advance(state, acceptedStep);
+            result.turningPointCoordinateCorrection = std::abs(next.r - 1.);
+            if (result.turningPointCoordinateCorrection > endTolerance)
+                throw std::runtime_error(
+                    "JCTC MAP velocity reversal lies away from the opposite turning point");
+            next.r = 1.;
+            next.v = 0.;
+            result.turningPointEvent = "velocity-reversal";
+            reachedTurningPoint = true;
+        }
+        state = next;
+        time += acceptedStep;
         const auto [x, dx] = spline.evaluate(state.r);
         const double energy = nativeEnergy(x);
         const double kinetic =
@@ -285,9 +303,9 @@ inline JctcMAPTrajectory integrateJctcMAP(
         result.maximumEnergyDrift = std::max(
             result.maximumEnergyDrift, std::abs(kinetic - energy - energy0));
         result.samples.push_back({time, state.r, state.v, x, dx * state.v});
+        if (reachedTurningPoint) break;
     }
-    if (result.samples.size() >= maximumSteps &&
-        std::abs(state.r - 1.) > endTolerance)
+    if (!reachedTurningPoint)
         throw std::runtime_error(
             "JCTC MAP trajectory did not reach the opposite turning point");
     result.halfPeriod = time;
