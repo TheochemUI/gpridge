@@ -8317,8 +8317,8 @@ TEST_F(GaussianProcessRegressionTest,
     EigenMatrix complete_rows;
     Eigen::VectorXd complete_indices;
     aux::AuxiliaryFunctionality auxiliary;
-    auxiliary.assembleMatrixOfRepetitiveCoordinates(
-        positions, complete_rows, complete_indices);
+    auxiliary.assembleMatrixOfRepetitiveCoordinates(positions, complete_rows,
+                                                    complete_indices);
     const std::vector<Index_t> selected{0, 1, 4, 5};
     this->R_matrix.resize(4, complete_rows.cols());
     this->R_indices.resize(4);
@@ -8340,8 +8340,8 @@ TEST_F(GaussianProcessRegressionTest,
     this->evaluateTrainingCovarianceMatrix(R_matrix, R_indices, covariance,
                                            /*serial_per_rank=*/true);
     this->evaluateCovarianceMatrix(R_matrix, query_rows, R_indices,
-                                    query_indices, cross,
-                                    /*serial_per_rank=*/true);
+                                   query_indices, cross,
+                                   /*serial_per_rank=*/true);
     const Eigen::LLT<EigenMatrix> factor(covariance);
     ASSERT_EQ(factor.info(), Eigen::Success);
     const Eigen::VectorXd expected =
@@ -8431,8 +8431,8 @@ TEST_F(GaussianProcessRegressionTest,
     aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
         query.R, query_rows, query_indices);
     this->evaluateCovarianceMatrix(R_matrix, query_rows, R_indices,
-                                    query_indices, cross,
-                                    /*serial_per_rank=*/true);
+                                   query_indices, cross,
+                                   /*serial_per_rank=*/true);
     const Eigen::VectorXd expected = cross.transpose() * fresh_alpha;
     this->calculatePotentialDispatched(query);
     ASSERT_EQ(query.E.size(), 2);
@@ -8441,7 +8441,8 @@ TEST_F(GaussianProcessRegressionTest,
     const double tolerance = 1e-9 * (1.0 + expected.norm());
     for (Eigen::Index image = 0; image < 2; ++image) {
         EXPECT_NEAR(query.E(image), expected(image), tolerance);
-        for (Eigen::Index dimension = 0; dimension < positions.cols(); ++dimension)
+        for (Eigen::Index dimension = 0; dimension < positions.cols();
+             ++dimension)
             EXPECT_NEAR(query.G(image, dimension),
                         expected(2 + dimension * 2 + image), tolerance);
     }
