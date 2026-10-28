@@ -301,8 +301,12 @@ bool GaussianProcessRegression::assembleLaplaceTrainingCovarianceFromGeometry(
     auto add_geometry_block =
         [&](const Index_t row_value, const Index_t col_value,
             const FieldMatrixd& field, const bool transpose_field) -> bool {
-        const auto [row_start, row_count] = layout.block(row_value);
-        const auto [col_start, col_count] = layout.block(col_value);
+        const auto row_block = layout.block(row_value);
+        const auto col_block = layout.block(col_value);
+        const Eigen::Index row_start = row_block.start;
+        const Eigen::Index row_count = row_block.count;
+        const Eigen::Index col_start = col_block.start;
+        const Eigen::Index col_count = col_block.count;
         if (row_count <= 0 || col_count <= 0 ||
             row_start + row_count > cov_matrix.rows() ||
             col_start + col_count > cov_matrix.cols()) {
@@ -650,8 +654,12 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
         [&](const LaplacePosteriorFactor& factor, const std::size_t factor_idx,
             const Index_t row_val, const Index_t col_val,
             const FieldMatrixd& field, const bool transpose_field) -> bool {
-        const auto [row_start, row_count] = training_layout.block(row_val);
-        const auto [col_start, col_count] = query_layout.block(col_val);
+        const auto row_block = training_layout.block(row_val);
+        const auto col_block = query_layout.block(col_val);
+        const Eigen::Index row_start = row_block.start;
+        const Eigen::Index row_count = row_block.count;
+        const Eigen::Index col_start = col_block.start;
+        const Eigen::Index col_count = col_block.count;
         if (row_start + row_count > factor.alpha.size() ||
             col_start + col_count > local_mean.size()) {
             return false;
@@ -823,10 +831,12 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
                     const auto& factor = state.factors[k];
                     if (!factor_contributes(factor)) continue;
 
-                    const auto [row_start, row_count] =
-                        training_layout.block(row_val);
-                    const auto [col_start, col_count] =
-                        query_layout.block(col_val);
+                    const auto row_block = training_layout.block(row_val);
+                    const auto col_block = query_layout.block(col_val);
+                    const Eigen::Index row_start = row_block.start;
+                    const Eigen::Index row_count = row_block.count;
+                    const Eigen::Index col_start = col_block.start;
+                    const Eigen::Index col_count = col_block.count;
                     if (row_start + row_count > factor.alpha.size() ||
                         col_start + col_count > local_mean.size()) {
                         return false;
