@@ -67,7 +67,7 @@ struct ObservationChannelBlock {
 // Sorted channel values identify contiguous blocks. Missing derivative
 // components do not reserve rows in the assembled observation matrix.
 ObservationChannelBlock observationChannelBlock(const Eigen::VectorXd& indices,
-                                                 Index_t channel)
+                                                Index_t channel)
 {
     if (indices.size() == 0) return {0, 0};
     const double value = static_cast<double>(channel);
@@ -1423,7 +1423,8 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
         x_loc_subset.resize(static_cast<Index_t>(obs_inds.size()),
                             x.cols() + 1);
         x_loc_subset.setZero();
-        const Eigen::Index start = observationChannelBlock(x_ind, dim_ind).start;
+        const Eigen::Index start =
+            observationChannelBlock(x_ind, dim_ind).start;
         for (std::size_t local_idx = 0; local_idx < obs_inds.size();
              ++local_idx) {
             x_loc_subset.block(static_cast<Index_t>(local_idx), 0, 1,
@@ -2500,7 +2501,8 @@ void GaussianProcessRegression::extractCoordinatesByIndex(
     const Eigen::Index n_cols = x.cols();
     if (ind_Ddim.size() != x.rows() || block.count != x_loc.rows() ||
         x_loc.cols() < n_cols)
-        throw std::invalid_argument("coordinate channel block has invalid shape");
+        throw std::invalid_argument(
+            "coordinate channel block has invalid shape");
     x_loc.block(0, 0, block.count, n_cols) =
         x.block(block.start, 0, block.count, n_cols);
 }
