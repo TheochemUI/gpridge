@@ -136,6 +136,28 @@ struct FixedSpatialQuadrature {
     std::size_t nativeEnergyCalls{};
 };
 
+template <class Model>
+inline std::vector<std::size_t> selectiveEndpointTrustQueries(
+    const std::vector<Eigen::VectorXd>& path, const Model& model,
+    double trustRadius)
+{
+    if (path.size() < 3 || !(trustRadius > 0) ||
+        !std::isfinite(trustRadius))
+        throw std::invalid_argument(
+            "A finite band and positive native trust radius are required");
+    std::vector<std::size_t> result;
+    if constexpr (requires {
+                      model.ownsNativeObservation(path.front());
+                      model.nearestNativeDistance(path.front());
+                  }) {
+        for (const auto node: {std::size_t{0}, path.size() - 1})
+            if (!model.ownsNativeObservation(path[node]) &&
+                model.nearestNativeDistance(path[node]) > trustRadius)
+                result.push_back(node);
+    }
+    return result;
+}
+
 inline constexpr double spatialPosteriorValidationSigma = 2.;
 
 template <class Model>
@@ -450,6 +472,12 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
         }
         if (outer == options.maximumOuterIterations) break;
 
+        const auto endpointQueries =
+            selectiveEndpointTrustQueries(candidate, model,
+                                          options.nativeTrustRadius);
+        if (selected == candidate.size() && !endpointQueries.empty())
+            selected = endpointQueries.front();
+
         if (selected == candidate.size()) {
             if (modelQualified) {
                 const auto validation = validateBand(candidate, &fireState);
@@ -478,26 +506,44 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
             if (retain) retain(result);
             continue;
         }
+        std::vector<std::size_t> queryNodes =
+            hasBatchQueries ? selectedBatch : std::vector<std::size_t>{selected};
+        queryNodes.insert(queryNodes.end(), endpointQueries.begin(),
+                          endpointQueries.end());
+        std::sort(queryNodes.begin(), queryNodes.end());
+        queryNodes.erase(std::unique(queryNodes.begin(), queryNodes.end()),
+                         queryNodes.end());
         std::vector<Eigen::VectorXd> query;
-        if (hasBatchQueries) {
-            query.reserve(selectedBatch.size());
-            for (const auto node: selectedBatch)
-                query.push_back(candidate[node]);
-        } else
-            query.push_back(candidate[selected]);
+        query.reserve(queryNodes.size());
+        for (const auto node: queryNodes) query.push_back(candidate[node]);
         const auto queried = evaluateNative(query);
         required = nativeAnchors;
-        for (const auto node: hasBatchQueries
-                                  ? selectedBatch
-                                  : std::vector<std::size_t>{selected})
-            required.push_back(candidate[node]);
+        bool endpointMeasured = false;
         ++result.selectiveNativeQueries;
         bool queriedImageFeasible = true;
         for (std::size_t k = 0; k < query.size(); ++k) {
-            const auto node = hasBatchQueries ? selectedBatch[k] : selected;
+            const auto node = queryNodes[k];
+            predicted.native[node] = queried[k];
+            required.push_back(candidate[node]);
+            endpointMeasured = endpointMeasured || node == 0 ||
+                               node + 1 == candidate.size();
             queriedImageFeasible = queriedImageFeasible &&
                                    (node == 0 || node + 1 == candidate.size() ||
                                     queried[k].energy > options.path.energy);
+        }
+        if (endpointMeasured) {
+            correctEndpoints(candidate, predicted.native);
+            required.push_back(candidate.front());
+            required.push_back(candidate.back());
+            if (!options.path.jctcCompatible)
+                queriedImageFeasible =
+                    queriedImageFeasible &&
+                    std::abs(predicted.native.front().energy -
+                             options.path.energy) <=
+                        options.path.energyTolerance &&
+                    std::abs(predicted.native.back().energy -
+                             options.path.energy) <=
+                        options.path.energyTolerance;
         }
         if (predictedPathFeasible && queriedImageFeasible) path = candidate;
         model.fitArchivedBand(candidate, required, maximumFitSites);
