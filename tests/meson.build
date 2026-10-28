@@ -107,6 +107,8 @@ quantum_standalone = [
     ['segments', 'GaussianSegmentsTest.cpp'],
     ['molecular_ring_rate', 'MolecularRingRateTest.cpp'],
     ['reflected_potential_path', 'ReflectedPotentialPathTest.cpp'],
+    ['reflected_path_assessment', 'ReflectedPotentialPathAssessmentTest.cpp'],
+    ['periodic_hessian_residual', 'PeriodicHessianResidualTest.cpp'],
     ['native_gp_path', 'NativeGPPathTest.cpp'],
     ['native_gp_path_history', 'NativeGPPathHistoryTest.cpp'],
     ['native_gp_reference', 'NativeGPReferenceTest.cpp'],
