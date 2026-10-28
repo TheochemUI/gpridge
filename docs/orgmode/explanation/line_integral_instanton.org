@@ -164,6 +164,10 @@ GP feature metric. A proposed endpoint beyond this radius joins the selected
 native-query batch. In energy-contour mode, measured endpoint energy and
 gradient correct the contour before the band advances. Native full-band
 validation remains required for convergence.
+The bounded fit requires the latest native anchor for each endpoint and the
+selected interior observations. A corrected endpoint replaces its trial-site
+requirement; an unmeasured endpoint inside the trust radius remains a prediction
+target.
 The improved-tangent measurement in
 =bench/quantum/evidence/line-integral-tangent/= uses 1251 native evaluations
 for direct LI-NEB, versus 37 and two fits for the GP-assisted search.
