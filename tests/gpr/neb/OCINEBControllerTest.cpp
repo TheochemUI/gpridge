@@ -1386,6 +1386,42 @@ TEST(OCINEBControllerTest, TrustedRecoveryDiagnosticReportsMeasuredHandback)
                   -2.5, false)
                   .find("invalid-parameters termination"),
               std::string::npos);
+    EXPECT_NE(gpr::neb::detail::trustedRecoveryAdvanceDiagnostic(
+                  atmd::DimerRelaxationTerminationReason::ForceConverged,
+                  0, 1, -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0,
+                  -2.5, false)
+                  .find("force-converged termination"),
+              std::string::npos);
+    EXPECT_NE(gpr::neb::detail::trustedRecoveryAdvanceDiagnostic(
+                  atmd::DimerRelaxationTerminationReason::DegenerateProbe,
+                  0, 1, -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0,
+                  -2.5, false)
+                  .find("degenerate-probe handback"),
+              std::string::npos);
+    EXPECT_NE(gpr::neb::detail::trustedRecoveryAdvanceDiagnostic(
+                  atmd::DimerRelaxationTerminationReason::UninformativeRotation,
+                  0, 1, -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0,
+                  -2.5, false)
+                  .find("uninformative-rotation handback"),
+              std::string::npos);
+    EXPECT_NE(gpr::neb::detail::trustedRecoveryAdvanceDiagnostic(
+                  atmd::DimerRelaxationTerminationReason::InteratomicCollapse,
+                  0, 1, -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0,
+                  -2.5, false)
+                  .find("interatomic-collapse termination"),
+              std::string::npos);
+    EXPECT_NE(gpr::neb::detail::trustedRecoveryAdvanceDiagnostic(
+                  atmd::DimerRelaxationTerminationReason::PhaseBudget,
+                  0, 1, -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0,
+                  -2.5, false)
+                  .find("step-budget termination"),
+              std::string::npos);
+    EXPECT_NE(gpr::neb::detail::trustedRecoveryAdvanceDiagnostic(
+                  atmd::DimerRelaxationTerminationReason::Unspecified,
+                  0, 1, -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0,
+                  -2.5, false)
+                  .find("relaxation handback"),
+              std::string::npos);
 }
 
 TEST(OCINEBControllerTest, SuccessThresholdKeepsPartialMmfEligible)
