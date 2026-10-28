@@ -107,6 +107,10 @@ TEST(ScalapackBackendTest, ColumnVectorGatherPreservesDisjointValues)
                 expected(i) = values[i % (sizeof(values) / sizeof(values[0]))];
             int descriptor[9];
             auto local = state.alloc_local(n, 1, descriptor);
+            if (ranks > 1)
+                EXPECT_THROW(
+                    state.gather_colvector_root(nullptr, descriptor, n, true),
+                    std::invalid_argument);
             if (state.local_cols(1) > 0) {
                 for (int row = 0; row < state.local_rows(n); ++row) {
                     const int global = state.global_index_for_local(

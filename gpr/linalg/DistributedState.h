@@ -1000,6 +1000,17 @@ public:
             return global;
         }
 
+        const bool owns_entries =
+            mycol_ == 0 && local_cols(1) > 0 && local_rows(m) > 0;
+        int missing_source = owns_entries && !local ? 1 : 0;
+        int any_missing_source = 0;
+        MPI_Allreduce(&missing_source, &any_missing_source, 1, MPI_INT,
+                      MPI_MAX, gpr_comm_);
+        if (any_missing_source)
+            throw std::invalid_argument(
+                "distributed column-vector gather requires source buffers on "
+                "ranks that own vector entries");
+
         Eigen::VectorXd local_full = Eigen::VectorXd::Zero(m);
         if (mycol_ == 0 && local_cols(1) > 0) {
             for (int i = 0; i < m; ++i) {
