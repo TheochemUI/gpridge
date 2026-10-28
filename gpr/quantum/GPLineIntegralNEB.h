@@ -358,6 +358,10 @@ public:
     std::vector<PointVariance> posteriorPointVariance(
         const std::vector<Eigen::VectorXd>& q)
     {
+        if (q.empty()) return {};
+        if (!fitted_)
+            throw std::logic_error(
+                "Native GP observations require fitting before uncertainty prediction");
         std::vector<Observation> storage(q.size());
         std::vector<Observation*> queries;
         queries.reserve(q.size());
