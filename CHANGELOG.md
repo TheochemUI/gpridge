@@ -8,6 +8,22 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
+## [0.5.1](https://github.com/theochemui/gpr_optim/tree/0.5.1) - 2026-10-28
+
+### Changed
+
+- Corrected the clone directory in the installation and contributor guides.
+- SOAP descriptors reuse a system's neighbour list for repeated requests at the same cutoff. On the Pt heptamer atomic GP-NEB start the first outer iteration drops from 285 s to 56 s on one thread, with identical oracle calls and band forces.
+
+### Fixed
+
+- A fixed nearest-frozen count whose anchors do not span a plane (fewer than three, or all on one line) now rises to the nearest anchors that do, when the frozen atoms offer them. Two anchors left the rotation of the moving atoms about their axis invisible to the pair-distance features, so the CuH2 dimer with two Cu neighbours stopped at 501 phases on three of four starts.
+- Both vendored `Potentials.capnp` copies in the rgpot wrap patch match the pinned potentials-schema revision, so Cap'n Proto builds pass the rgpot schema-sync tests again.
+- LI-String endpoints follow the spring pull towards their neighbour, projected onto the turning contour, as in LI-NEB. Scaling the endpoint force by the mean interior force let the endpoint residual vanish with the interior, so on the inverted harmonic surface the endpoints stopped 0.025 off the axis and the action fell 2.6e-3 short of LI-NEB.
+- The `NebParams.forceNorm` ordinals are recorded in the schema, and the `ForceNorm` and `LineIntegralString` headers are installed with the library.
+- The frozen-atom set keeps its feature ordering when a reselection leaves it unchanged, invalidates fitted models after a clone is removed, and the band session persists the removal of inactive frozen clones.
+
+
 ## [0.5.0](https://github.com/theochemui/gpr_optim/tree/0.5.0) - 2026-10-25
 
 ### Added
