@@ -230,7 +230,7 @@ public:
                 "Native forces, at least two GP fitting sites and a history "
                 "reserve smaller than the fitting budget required");
     }
-    // The physical reference calibrates only the search matrix:
+    // The physical reference calibrates the search matrix:
     // B(x)=H_native(reference)+H_GP(x)-H_GP(reference). Native energies,
     // gradients and fluctuation Hessians retain their original ownership.
     void calibrateSearchCurvature(const V& referencePhysical,
