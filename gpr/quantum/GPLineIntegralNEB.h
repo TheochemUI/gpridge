@@ -634,7 +634,7 @@ struct GPLineIntegralNEBOptions {
     LineIntegralNEBOptions path;
     std::size_t maximumOuterIterations{64}, innerIterations{200},
         nativeRecoveryIterations{8};
-    double maximumProposalDisplacement{.1}, nativeTrustRadius{1.};
+    double maximumProposalDisplacement{.1}, nativeTrustRadius{.01};
     LineIntegralProposalAcceptance proposalAcceptance{
         LineIntegralProposalAcceptance::ForceDescent};
     std::size_t nativeInteriorCorrections{4};
@@ -645,7 +645,8 @@ struct GPLineIntegralNEBResult {
     LineIntegralNEBResult native;
     std::size_t outerIterations{}, surrogateEvaluations{}, refits{};
     std::size_t interiorCorrectionBatches{}, interiorCorrectionPoints{};
-    std::size_t selectiveNativeQueries{}, fullBandValidations{};
+    std::size_t selectiveNativeQueries{}, fullBandValidations{},
+        innerTrustRegionExits{};
 };
 
 // AIE outer loop: the surrogate moves the contour endpoints and the interior
