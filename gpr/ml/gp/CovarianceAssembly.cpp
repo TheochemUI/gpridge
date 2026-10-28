@@ -1149,6 +1149,12 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                          __LINE__);
         return false;
     }
+    const detail::ObservationChannelLayout channels(x_ind);
+    if (!channels.valid())
+        throw std::invalid_argument("observation channels must be grouped in order");
+    if (x_ind.size() != x.rows() || channels.rowsPerChannel() <= 0 ||
+        channels.block(0).count == 0)
+        return false;
 
     extractUniqueIndices(x_ind, out.uDdim);
     out.num_repetitive_indices = getNumberOfRepetitiveIndices(x_ind);
@@ -1165,6 +1171,15 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
     x_loc_2.setZero();
 
     extractCoordinatesByIndex(x, x_ind, 0, x_loc_0);
+
+    const Eigen::Index coordinate_dimensions =
+        3 * sexpat_cov_func->getConfInfo().atoms_mov.type.size();
+    if (coordinate_dimensions <= 0 || x.cols() < coordinate_dimensions) return false;
+    for (Eigen::Index row = out.num_repetitive_indices; row < x.rows();
+         row += out.num_repetitive_indices)
+        if (!(x.block(row, 0, out.num_repetitive_indices, coordinate_dimensions).array() ==
+              x.block(0, 0, out.num_repetitive_indices, coordinate_dimensions).array()).all())
+            return false;
 
     // Compute the per-pairtype distance ONCE at unit lengthscale. All
     // training-cov assembly blocks share these atom positions because
@@ -1834,7 +1849,8 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
         // covariance matrix. The direct Cholesky path uses
         // decomposeCovarianceMatrixScalapack and bypasses this dense API.
         auto& _st = backend().distributed();
-        const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
+        const int tile_size =
+            static_cast<int>(detail::storedObservationChannelCount(x_ind));
         _st.initialize(tile_size);
         const auto ownership = applyCovarianceFunction(
             x, x_ind, uDdim, *sexpat_cov_func, Ktemp, false /* no reduce */);
@@ -2154,7 +2170,8 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     // requests a block size of 1 against a training grid tiled by D+1 and
     // would destroy a factor the caller still needs.
     if (!serial_per_rank) {
-        const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
+        const int tile_size =
+            static_cast<int>(detail::storedObservationChannelCount(x_ind));
         _st.initialize(tile_size);
     }
     if (std::getenv("GPR_GEOM_DEBUG"))
@@ -2263,8 +2280,10 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
     }
 
     auto& st = (workspace ? *workspace : backend()).distributed();
-    const Index_t obs_tile_size1 = static_cast<Index_t>(x1_ind.maxCoeff()) + 1;
-    const Index_t obs_tile_size2 = static_cast<Index_t>(x2_ind.maxCoeff()) + 1;
+    const Index_t obs_tile_size1 =
+        static_cast<Index_t>(detail::storedObservationChannelCount(x1_ind));
+    const Index_t obs_tile_size2 =
+        static_cast<Index_t>(detail::storedObservationChannelCount(x2_ind));
     st.initialize(static_cast<int>(obs_tile_size1));
 
     const int m = static_cast<int>(x1.rows());
@@ -2499,10 +2518,13 @@ void GaussianProcessRegression::extractCoordinatesByIndex(
 {
     const auto block = observationChannelBlock(ind_Ddim, ind);
     const Eigen::Index n_cols = x.cols();
-    if (ind_Ddim.size() != x.rows() || block.count != x_loc.rows() ||
-        x_loc.cols() < n_cols)
+    if (ind_Ddim.size() != x.rows() || x_loc.cols() < n_cols)
         throw std::invalid_argument(
             "coordinate channel block has invalid shape");
+    if (block.count != x_loc.rows()) {
+        x_loc.resize(block.count, x_loc.cols());
+        x_loc.setZero();
+    }
     x_loc.block(0, 0, block.count, n_cols) =
         x.block(block.start, 0, block.count, n_cols);
 }
