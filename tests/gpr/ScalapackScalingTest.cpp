@@ -1613,7 +1613,7 @@ TEST_F(ScalapackScalingTest,
     params.prior_nu.value = 20;
     params.prior_s2.value = 1;
     params.optimization_alg.value = "MAP_LBFGS_opt";
-    params.max_iter.value = 12;
+    params.max_iter.value = 24;
     params.tolerance_func.value = 1e-4;
     params.tolerance_sol.value = 1e-4;
     params.lambda_limit.value = 1e20;
