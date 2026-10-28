@@ -96,11 +96,11 @@ class NativeGPPath {
             std::chrono::duration<double>(applied - prepared).count();
         return result;
     }
-    M curvature(const V& physical)
+    void ensureFitted()
     {
         if (points_.empty())
             throw std::logic_error(
-                "Native observations must precede GP search curvature");
+                "Native observations must precede GP prediction");
         if (dirty_) {
             const auto begin = std::chrono::steady_clock::now();
             const auto count =
@@ -121,6 +121,10 @@ class NativeGPPath {
                                std::chrono::steady_clock::now() - begin)
                                .count();
         }
+    }
+    M curvature(const V& physical)
+    {
+        ensureFitted();
         M result = gpPhysicalCurvature(physical);
         if (referenceEnabled_) {
             if (!referenceCorrectionValid_) {
@@ -189,11 +193,14 @@ public:
     {
         auto result = native_;
         result.evaluate = [this](const V& x) {
+            ensureFitted();
             auto value = model_.evaluate({metric_.weighted(x)}).at(0);
             value.gradient = metric_.roots().cwiseProduct(value.gradient);
             return value;
         };
         result.evaluateBatch = [this](const std::vector<V>& x) {
+            if (x.empty()) return std::vector<PotentialEvaluation>{};
+            ensureFitted();
             std::vector<V> q;
             q.reserve(x.size());
             for (const auto& point: x) q.push_back(metric_.weighted(point));
