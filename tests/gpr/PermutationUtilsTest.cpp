@@ -64,7 +64,8 @@ TEST(PermutationUtilsTest, InterleavesSparseObservationChannels)
     Eigen::VectorXd expected_channels(4);
     expected_channels << 0, 2, 0, 2;
     EXPECT_TRUE(interleaved.isApprox(expected_channels, 0.0));
-    EXPECT_TRUE(unpermuteVector(interleaved, permutation).isApprox(indices, 0.0));
+    EXPECT_TRUE(
+        unpermuteVector(interleaved, permutation).isApprox(indices, 0.0));
 }
 
 TEST(PermutationUtilsTest, InterleavesDerivativeOnlyObservationChannels)
@@ -84,8 +85,8 @@ TEST(PermutationUtilsTest, InterleavesDerivativeOnlyObservationChannels)
     EXPECT_EQ(permutation.perm, expected);
     Eigen::VectorXd expected_channels(4);
     expected_channels << 2, 5, 2, 5;
-    EXPECT_TRUE(permuteVector(indices, permutation)
-                    .isApprox(expected_channels, 0.0));
+    EXPECT_TRUE(
+        permuteVector(indices, permutation).isApprox(expected_channels, 0.0));
 }
 
 TEST(PermutationUtilsTest, UnequalChannelCountsHaveNoRectangularPermutation)
