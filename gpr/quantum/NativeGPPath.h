@@ -185,6 +185,27 @@ public:
         result.searchHessian = [this](const V& x) { return curvature(x); };
         return result;
     }
+    PathPotential surrogatePotential()
+    {
+        auto result = native_;
+        result.evaluate = [this](const V& x) {
+            auto value = model_.evaluate({metric_.weighted(x)}).at(0);
+            value.gradient = metric_.roots().cwiseProduct(value.gradient);
+            return value;
+        };
+        result.evaluateBatch = [this](const std::vector<V>& x) {
+            std::vector<V> q;
+            q.reserve(x.size());
+            for (const auto& point: x) q.push_back(metric_.weighted(point));
+            auto values = model_.evaluate(q);
+            for (auto& value: values)
+                value.gradient = metric_.roots().cwiseProduct(value.gradient);
+            return values;
+        };
+        result.hessian = {};
+        result.searchHessian = [this](const V& x) { return curvature(x); };
+        return result;
+    }
     std::size_t fits() const noexcept
     {
         return fits_;

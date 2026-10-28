@@ -23,6 +23,14 @@ struct Model {
         anchors = q.size();
         if (anchors > budget) throw std::runtime_error("fit budget");
     }
+    std::vector<PotentialEvaluation> evaluate(const std::vector<V>& q) const
+    {
+        std::vector<PotentialEvaluation> result;
+        result.reserve(q.size());
+        for (const auto& point: q)
+            result.push_back({.5 * point.squaredNorm(), point});
+        return result;
+    }
     std::function<bool(const V&, V&)> prepareHessian(const V&)
     {
         return [this](const V& v, V& out) {
@@ -81,6 +89,23 @@ int main()
         check(model.fits == 1 && owner.searchHessians() == 2);
         check((path.hessian(x[0]) - physical).norm() == 0 &&
               nativeHessians == 1);
+        auto surrogate = owner.surrogatePotential();
+        const auto callsBeforePrediction = nativeCalls;
+        const auto prediction = surrogate.evaluateBatch(x);
+        check(nativeCalls == callsBeforePrediction &&
+              prediction.size() == x.size() && !surrogate.hessian);
+        for (std::size_t j = 0; j < x.size(); ++j) {
+            const V q = metric.weighted(x[j]);
+            check(std::abs(prediction[j].energy - .5 * q.squaredNorm()) <
+                  1e-14);
+            check((prediction[j].gradient -
+                   metric.roots().cwiseProduct(q)).norm() < 1e-14);
+        }
+        const auto onePrediction = surrogate.evaluate(x.front());
+        check(std::abs(onePrediction.energy -
+                       .5 * metric.weighted(x.front()).squaredNorm()) < 1e-14);
+        check((surrogate.searchHessian(x.front()) - physical).norm() < 1e-13 &&
+              nativeCalls == callsBeforePrediction && nativeHessians == 1);
         path.evaluateBatch({V::Ones(3)});
         path.searchHessian(V::Ones(3));
         check(model.points.size() == 6 && model.fits == 2 &&
@@ -94,7 +119,8 @@ int main()
         check((changedPath.hessian(V::Ones(3)) - physical).norm() == 0);
         std::cout << checks
                   << " native ownership, mass metric, bounded fitting and "
-                     "physical Hessian separation checks pass\n";
+                     "surrogate prediction and physical Hessian separation "
+                     "checks pass\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
