@@ -1200,13 +1200,9 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
         3 * sexpat_cov_func->getConfInfo().atoms_mov.type.size();
     out.shared_coordinates = channels.repeatsCoordinates(x, coordinate_dimensions);
 
-    // Compute the per-pairtype distance ONCE at unit lengthscale. All
-    // training-cov assembly blocks share these atom positions because
-    // assembleMatrixOfRepetitiveCoordinates replicates the coord block
-    // D+1 times; the only per-block difference is the appended dim-tag
-    // column which dist_at_vec does not consult. Stored once in
-    // out.shared_distance_neg_per_pt and consumed by the apply path via
-    // SexpatCF::evaluateCrossBlockGeometryShared.
+    // The energy block supplies the base distance at unit lengthscale.
+    // Repeated Cartesian positions share it across every channel block;
+    // distinct positions require each derivative block's own distance.
     if (!sexpat_cov_func->buildSharedDistanceForTrainingGeometry(
             x_loc_0, out.shared_distance_neg_per_pt)) {
         if (std::getenv("GPR_GEOM_DEBUG"))
