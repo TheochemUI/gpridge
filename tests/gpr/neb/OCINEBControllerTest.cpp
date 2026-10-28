@@ -1368,6 +1368,24 @@ TEST(OCINEBControllerTest, TrustedRecoveryDiagnosticReportsMeasuredHandback)
     EXPECT_NE(diagnostic.find("true-PES non-descent handback"),
               std::string::npos);
     EXPECT_EQ(diagnostic.find("alignment termination"), std::string::npos);
+    EXPECT_NE(gpr::neb::detail::trustedRecoveryAdvanceDiagnostic(
+                  atmd::DimerRelaxationTerminationReason::InvalidAtomsConfiguration,
+                  0, 1, -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0,
+                  -2.5, false)
+                  .find("invalid-atoms-configuration termination"),
+              std::string::npos);
+    EXPECT_NE(gpr::neb::detail::trustedRecoveryAdvanceDiagnostic(
+                  atmd::DimerRelaxationTerminationReason::OracleBudget,
+                  0, 1, -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0,
+                  -2.5, false)
+                  .find("oracle-budget termination"),
+              std::string::npos);
+    EXPECT_NE(gpr::neb::detail::trustedRecoveryAdvanceDiagnostic(
+                  atmd::DimerRelaxationTerminationReason::InvalidParameters,
+                  0, 1, -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0,
+                  -2.5, false)
+                  .find("invalid-parameters termination"),
+              std::string::npos);
 }
 
 TEST(OCINEBControllerTest, SuccessThresholdKeepsPartialMmfEligible)
