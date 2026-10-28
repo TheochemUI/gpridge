@@ -1455,8 +1455,11 @@ constexpr FlagDoc kFlagDocs[] = {
     {"NEB core", "--saddle-polish-force F",
      "After convergence, Newton-polish the climbing image on the surrogate "
      "(true-force verified, one oracle call per step) until its max true "
-     "force component is <= F eV/A. The energy uncertainty left at force F "
-     "is F^2/(2 lambda); pick F from the barrier resolution wanted "
+     "force in the allowed coordinate subspace is <= F eV/A. Fixed atoms "
+     "stay fixed; rigid motions are removed only when they are system "
+     "symmetries. The energy "
+     "uncertainty left at force F is F^2/(2 lambda); pick F from the barrier "
+     "resolution wanted "
      "(F = sqrt(2 lambda w)). 0 disables. Default 0."},
     {"NEB core", "--saddle-polish-max-steps N",
      "Accepted Newton steps the polish may take. Default 8."},
