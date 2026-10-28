@@ -5,6 +5,7 @@
 #include <cmath>
 #include <functional>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -26,6 +27,8 @@ struct JctcMAPTrajectory {
     double period{};
     double temperature{};
     double maximumEnergyDrift{};
+    std::string turningPointEvent;
+    double turningPointCoordinateCorrection{};
 };
 
 struct JctcMAPTurningPointRefinement {
@@ -251,6 +254,13 @@ inline JctcMAPTrajectory integrateJctcMAP(
     };
     auto add = [](const State& a, const State& b, double scale) {
         return State{a.r + scale * b.r, a.v + scale * b.v};
+    };
+    auto advance = [&](const State& y, double dt) {
+        const State k1 = rhs(y), k2 = rhs(add(y, k1, .5 * dt));
+        const State k3 = rhs(add(y, k2, .5 * dt)),
+                    k4 = rhs(add(y, k3, dt));
+        return State{y.r + dt * (k1.r + 2 * k2.r + 2 * k3.r + k4.r) / 6.,
+                     y.v + dt * (k1.v + 2 * k2.v + 2 * k3.v + k4.v) / 6.};
     };
     JctcMAPTrajectory result;
     State state{0., 0.};
