@@ -8109,7 +8109,7 @@ TEST_F(GaussianProcessRegressionTest,
         model.evaluateTrainingCovarianceMatrix(x1, x1_ind, complete_training,
                                                /*serial_per_rank=*/true);
         model.evaluateCovarianceMatrix(x1, x2, x1_ind, x2_ind, complete_cross,
-                                        /*serial_per_rank=*/true);
+                                       /*serial_per_rank=*/true);
         ASSERT_EQ(complete_training.rows(), x1.rows());
         ASSERT_EQ(complete_cross.cols(), x2.rows());
 
@@ -8123,10 +8123,12 @@ TEST_F(GaussianProcessRegressionTest,
                 indices(i) = x1_ind(selected[i]);
                 weights(i) = 0.7 + 0.13 * i - 0.09 * i * i;
                 for (Eigen::Index j = 0; j < count; ++j)
-                    expected(i, j) = complete_training(selected[i], selected[j]);
+                    expected(i, j) =
+                        complete_training(selected[i], selected[j]);
             }
             for (const bool serial_per_rank: {true, false}) {
-                SCOPED_TRACE("serial_per_rank=" + std::to_string(serial_per_rank));
+                SCOPED_TRACE("serial_per_rank=" +
+                             std::to_string(serial_per_rank));
                 EigenMatrix actual;
                 model.evaluateTrainingCovarianceMatrix(rows, indices, actual,
                                                        serial_per_rank);
@@ -8153,11 +8155,12 @@ TEST_F(GaussianProcessRegressionTest,
                 }
                 model.extractUniqueIndices(query_indices, query_channels);
                 for (const bool serial_per_rank: {true, false}) {
-                    SCOPED_TRACE("serial_per_rank=" + std::to_string(serial_per_rank));
+                    SCOPED_TRACE("serial_per_rank=" +
+                                 std::to_string(serial_per_rank));
                     EigenMatrix actual_cross;
                     model.evaluateCovarianceMatrix(rows, query_rows, indices,
-                                                    query_indices, actual_cross,
-                                                    serial_per_rank);
+                                                   query_indices, actual_cross,
+                                                   serial_per_rank);
                     ASSERT_EQ(actual_cross.rows(), expected_cross.rows());
                     ASSERT_EQ(actual_cross.cols(), expected_cross.cols());
                     EXPECT_LE((actual_cross - expected_cross).norm(),
@@ -8179,9 +8182,9 @@ TEST_F(GaussianProcessRegressionTest,
                     expected_cross.transpose() * weights;
                 ASSERT_EQ(pair_product.size(), expected_product.size());
                 ASSERT_EQ(constant_product.size(), expected_product.size());
-                EXPECT_LE((pair_product + constant_product - expected_product)
-                              .norm(),
-                          1e-12 * (1.0 + expected_product.norm()));
+                EXPECT_LE(
+                    (pair_product + constant_product - expected_product).norm(),
+                    1e-12 * (1.0 + expected_product.norm()));
             }
         }
     }
@@ -8219,7 +8222,7 @@ TEST_F(GaussianProcessRegressionTest,
             Eigen::VectorXd gradient;
             EnergyAndGradient result(energy, gradient);
             model.evaluateEnergyAndGradient(inputs.w, rows, indices, targets,
-                                             result);
+                                            result);
             ASSERT_TRUE(std::isfinite(energy));
             ASSERT_EQ(gradient.size(), inputs.w.size());
             constexpr double step = 1e-4;
