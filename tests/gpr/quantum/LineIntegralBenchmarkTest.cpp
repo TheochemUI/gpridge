@@ -381,15 +381,17 @@ void selectiveEndpointArchiveRequirements(bool allImagesOutsideTrust)
             check(std::abs(result.native.native[endpoint].energy) <
                       options.path.energyTolerance,
                   "Measured endpoint corrections satisfy the native contour");
-            check((result.native.path[endpoint] -
-                   nativeBatches[1][endpoint]).norm() > 1e-12,
+            check((result.native.path[endpoint] - nativeBatches[1][endpoint])
+                          .norm() > 1e-12,
                   "The fitted endpoint anchor uses the corrected coordinate");
-            check(std::any_of(model.requiredFits[1].begin(),
-                              model.requiredFits[1].end(), [&](const V& q) {
-                                  return (q - result.native.path[endpoint])
-                                             .norm() < 1e-12;
-                              }),
-                  "Corrected endpoints replace their measured trial sites");
+            check(
+                std::any_of(
+                    model.requiredFits[1].begin(), model.requiredFits[1].end(),
+                    [&](const V& q) {
+                        return (q - result.native.path[endpoint]).norm() <
+                               1e-12;
+                    }),
+                "Corrected endpoints replace their measured trial sites");
         }
         check(nativeGradientCalls == 8,
               "Full-band validation reuses the queried interior and corrected "
