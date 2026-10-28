@@ -633,8 +633,7 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
                     }
                     kernel = &block_kernel;
                 }
-                if (
-                    !sexpat_cf.evaluateCrossBlockGeometryWithSharedKernel(
+                if (!sexpat_cf.evaluateCrossBlockGeometryWithSharedKernel(
                         *block_geometry, *kernel, theta, block_out)) {
                     valid_workers[worker] = 0;
                     return;
@@ -655,22 +654,20 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
                 bool valid = false;
                 if (energy_block) {
                     valid = sexpat_cf.calculateGradOfCovMatrixFromGeometry(
-                        *kernel, *distances, theta,
-                        block_derivatives, derivative_indices);
+                        *kernel, *distances, theta, block_derivatives,
+                        derivative_indices);
                 } else if (block.derivative_options ==
                            OptionsForGradCalculation::D1) {
                     valid =
                         sexpat_cf
                             .calculateGradOfCovMatrixWithDerivativesFromGeometry(
-                                *block_geometry, *kernel,
-                                *distances, theta,
+                                *block_geometry, *kernel, *distances, theta,
                                 block_derivatives, derivative_indices);
                 } else {
                     valid =
                         sexpat_cf
                             .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
-                                *block_geometry, *kernel,
-                                *distances, theta,
+                                *block_geometry, *kernel, *distances, theta,
                                 block_derivatives, derivative_indices);
                 }
                 if (!valid ||
@@ -1198,7 +1195,8 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
 
     const Eigen::Index coordinate_dimensions =
         3 * sexpat_cov_func->getConfInfo().atoms_mov.type.size();
-    out.shared_coordinates = channels.repeatsCoordinates(x, coordinate_dimensions);
+    out.shared_coordinates =
+        channels.repeatsCoordinates(x, coordinate_dimensions);
 
     // The energy block supplies the base distance at unit lengthscale.
     // Repeated Cartesian positions share it across every channel block;

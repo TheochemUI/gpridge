@@ -750,8 +750,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             serial_per_rank && hssvd_trace_basis_ != nullptr;
         if ((!serial_per_rank || serial_hssvd_trace) &&
             training_geom != nullptr && training_geom->valid &&
-            training_geom->shared_coordinates &&
-            training_geom->n == x.rows()) {
+            training_geom->shared_coordinates && training_geom->n == x.rows()) {
             grad_geom_handle = training_geom;
             grad_geom_theta = cov_func.combineParameters();
             if (cov_func.buildSharedKernel(
@@ -2689,23 +2688,21 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
             if (block.derivative_options == 0) {
                 ok = sexpat_cov_func
                          ->calculateDirectionalCovarianceMatrixFromGeometry(
-                             *kernel, *distances,
-                             theta, direction, block_first, block_second);
+                             *kernel, *distances, theta, direction, block_first,
+                             block_second);
             } else if (block.derivative_options ==
                        OptionsForGradCalculation::D1) {
                 ok =
                     sexpat_cov_func
                         ->calculateDirectionalCovarianceMatrixWithDerivativesFromGeometry(
-                            *block_geometry, *kernel,
-                            *distances, theta, direction,
-                            block_first, block_second);
+                            *block_geometry, *kernel, *distances, theta,
+                            direction, block_first, block_second);
             } else {
                 ok =
                     sexpat_cov_func
                         ->calculateDirectionalCovarianceMatrixWithDerivatives2FromGeometry(
-                            *block_geometry, *kernel,
-                            *distances, theta, direction,
-                            block_first, block_second);
+                            *block_geometry, *kernel, *distances, theta,
+                            direction, block_first, block_second);
             }
             if (!ok || block_first.size() == 0 || block_second.size() == 0)
                 return false;
