@@ -189,11 +189,10 @@ struct TrainingKernelGeometry {
     bool shared_coordinates = true;
     // Shared per-pairtype distance tensor at unit lengthscale (negated,
     // matching the sign convention of buildCrossBlockGeometry). Stored
-    // once: every block in the training-cov assembly shares the same
-    // atom positions by construction of assembleMatrixOfRepetitiveCoordinates,
-    // so per-block dist_at_vec was 946-fold redundant. Each block's
-    // .geometry.distance is left empty; evaluateCrossBlockGeometryShared /
-    // WithSharedKernel reads from this shared tensor instead.
+    // once when channel blocks share Cartesian positions. Their geometry
+    // omits distance and WithSharedKernel reads this tensor. With distinct
+    // channel positions this tensor belongs to the energy block; streamed
+    // derivative blocks carry their own distance while being evaluated.
     std::vector<FieldMatrixd> shared_distance_neg_per_pt;
     Eigen::VectorXd uDdim;
     Index_t num_repetitive_indices = 0;
@@ -222,7 +221,8 @@ struct TrainingKernelGeometry {
     /// per-pair-type n_conf x n_conf fields for each of the (1+D)(2+D)/2
     /// blocks) are not cached; each consumer rebuilds a block's tensors
     /// from the stored per-dimension coordinate blocks as it walks the
-    /// blocks. Chosen when the cache would not fit the available memory
+    /// blocks. Chosen for distinct channel positions or when the cache
+    /// would not fit the available memory
     /// (16_h2po4_anion: 15 GB at 225 rows and 22 dof, the OOM killer at
     /// 300); costs one geometry build per assembly instead of one per
     /// prepare.
