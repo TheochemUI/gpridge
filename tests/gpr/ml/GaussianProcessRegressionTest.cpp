@@ -6330,6 +6330,48 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       NonsharedTrainingGeometryMatchesIndependentChannelCovariance)
+{
+    (void)configureTrainingGeometryModel(*this, conf_info);
+    this->setPrincipledNugget(false);
+    this->setJitterSigma2(0.0);
+    this->getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    this->getSexpAtCovarianceFunction().setLengthScale(0.05);
+    this->getConstantCovarianceFunction().setConstSigma2(0.75);
+    this->getLikGaussian().setSigma2(0.125);
+    EigenMatrix rows = x1;
+    for (Eigen::Index row = 1; row < rows.rows(); row += 2) {
+        rows.row(row) = rows.row(row - 1);
+        rows(row, (row / 2) % rows.cols()) += 1e-3;
+    }
+
+    TrainingKernelGeometry geometry;
+    ASSERT_TRUE(this->prepareTrainingKernelGeometry(rows, x1_ind, geometry));
+    EXPECT_FALSE(geometry.shared_coordinates);
+    EXPECT_TRUE(geometry.streamed);
+    EigenMatrix expected = assembleCrossCovarianceReference(
+        *this, rows, rows, x1_ind, x1_ind,
+        this->getSexpAtCovarianceFunction());
+    expected += assembleCrossCovarianceReference(
+        *this, rows, rows, x1_ind, x1_ind,
+        this->getConstantCovarianceFunction());
+    expected.diagonal() +=
+        this->getLikGaussian().evaluateTrainingVariance(rows);
+
+    for (const bool serial_per_rank: {true, false}) {
+        SCOPED_TRACE(serial_per_rank);
+        EigenMatrix actual;
+        ASSERT_TRUE(this->evaluateTrainingCovarianceMatrixFromGeometry(
+            geometry, rows, x1_ind, actual, serial_per_rank,
+            /*include_constant=*/true));
+        ASSERT_EQ(actual.rows(), expected.rows());
+        ASSERT_EQ(actual.cols(), expected.cols());
+        EXPECT_LE((actual - expected).cwiseAbs().maxCoeff(),
+                  1e-12 * std::max(1.0, expected.cwiseAbs().maxCoeff()));
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
        TrainingGeometryHssvdObjectiveGradientMatchesCholeskyForNearDuplicates)
 {
     TrainingGeometryInputs inputs =
