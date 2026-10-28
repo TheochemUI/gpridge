@@ -1316,7 +1316,6 @@ struct Context::Impl {
                             s.f64.data() +
                             static_cast<std::size_t>(t) * s.stride() + first +
                             col0 * s.depth;
-#if defined(EIGEN_USE_BLAS) || defined(EIGEN_USE_MKL_ALL)
                         using Map = Eigen::Map<const Eigen::MatrixXd, 0,
                                                Eigen::OuterStride<>>;
                         const Map a(left, m, depth,
@@ -1325,10 +1324,6 @@ struct Context::Impl {
                                     Eigen::OuterStride<>(s.depth));
                         Eigen::Map<Eigen::MatrixXd> out(w.product.data(), m, n);
                         out.noalias() = a * b;  // exact: integers below 2^53
-#else
-                        portableExactGemm(m, n, depth, left, r.extent, right,
-                                          s.depth, w.product.data(), m);
-#endif
                         values = w.product.data();
                     }
                 }
