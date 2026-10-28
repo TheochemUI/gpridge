@@ -13,6 +13,7 @@
 #ifndef GPR_ML_GAUSSIANPROCESSREGRESSION_INL_
 #define GPR_ML_GAUSSIANPROCESSREGRESSION_INL_
 
+#include <algorithm>
 #include <atomic>
 #include <stdexcept>
 #include <type_traits>
@@ -380,6 +381,13 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
 
     const Index_t num_rep1 = getNumberOfRepetitiveIndices(ind_Ddim);
     const Index_t num_rep2 = getNumberOfRepetitiveIndices(ind_Ddim2);
+    const auto channel_start = [](const Eigen::VectorXd& indices,
+                                  Index_t channel) -> Eigen::Index {
+        const double* begin = indices.data();
+        return std::lower_bound(begin, begin + indices.size(),
+                                static_cast<double>(channel)) -
+               begin;
+    };
 
     output.resize(x2.rows());
     output.setZero();
@@ -399,14 +407,15 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
                                     const FieldMatrixd& field,
                                     const Index_t block_idx,
                                     const bool transpose_field = false) {
-        const Index_t row_start = row_val * num_rep1;
+        const Eigen::Index row_start = channel_start(ind_Ddim, row_val);
         const Eigen::Map<const Eigen::VectorXd> weight_block(
             weights.data() + row_start, num_rep1);
 
         const auto matrix_block = !transpose_field ? field : field.transpose();
         block_contribs.row(block_idx) =
             contract(matrix_block, weight_block).transpose();
-        block_cols[static_cast<size_t>(block_idx)] = col_val;
+        block_cols[static_cast<size_t>(block_idx)] =
+            channel_start(ind_Ddim2, col_val);
     };
 
     Eigen::Map<const Eigen::ArrayXd> ind_Ddim_copy(ind_Ddim.data(),
@@ -450,7 +459,8 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
     if ((ind_Ddim_copy == 0).count() > 0) {
         for (Index_t i = 0; i < uDdim2.size(); ++i, ++block_idx) {
             const Index_t pred_block = static_cast<Index_t>(uDdim2[i]);
-            block_cols[static_cast<size_t>(block_idx)] = pred_block;
+            block_cols[static_cast<size_t>(block_idx)] =
+                channel_start(ind_Ddim2, pred_block);
             if (!owns_block(block_idx)) continue;
 
             dims2(0, 0) = pred_block;
@@ -492,7 +502,8 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
         extractCoordinatesByIndex(x1, ind_Ddim, obs_block, x1_loc_1);
         for (Index_t j = 0; j < uDdim2.size(); ++j, ++block_idx) {
             const Index_t pred_block = static_cast<Index_t>(uDdim2[j]);
-            block_cols[static_cast<size_t>(block_idx)] = pred_block;
+            block_cols[static_cast<size_t>(block_idx)] =
+                channel_start(ind_Ddim2, pred_block);
             if (!owns_block(block_idx)) continue;
 
             dims2(0, 0) = pred_block;
@@ -523,8 +534,7 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
     // trailing MPI_Bcast(output) round-trip.
 #endif
     for (Index_t idx = 0; idx < total_blocks; ++idx) {
-        const Index_t col_start =
-            block_cols[static_cast<size_t>(idx)] * num_rep2;
+        const Index_t col_start = block_cols[static_cast<size_t>(idx)];
         output.segment(col_start, num_rep2).noalias() +=
             block_contribs.row(idx).transpose();
     }
