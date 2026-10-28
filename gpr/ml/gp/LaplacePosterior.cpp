@@ -723,7 +723,8 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
     }
 
     if (sexpat_cov_func) {
-        if (use_alpha_k_laplace_mean_) {
+        if (use_alpha_k_laplace_mean_ &&
+            full_cartesian_training_dimension_ == D) {
             if (R_matrix.cols() < D || R_matrix.rows() % (D + 1) != 0) {
                 return false;
             }

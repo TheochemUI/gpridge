@@ -4071,6 +4071,8 @@ private:
     /// Descriptor state (hssvd_train_qtil_/jtil_, feature scales) is valid for
     /// the current training rows and weights on a non-stable-basis backend.
     bool descriptor_predictor_ready_ = false;
+    /// Physical dimension of a fitted complete Cartesian joint layout.
+    Eigen::Index full_cartesian_training_dimension_ = -1;
     /// Inverse-distance descriptors of the unique training configurations in
     /// the joint layout x (energy rows first): per-pairtype scales from the
     /// Sexpat lengthscales, centred and scaled features, scaled Jacobians.
@@ -4119,6 +4121,7 @@ private:
     /// (O(n^2 k) for k new rows) instead of refactorizing (O(n^3)).
     struct DistributedFactorSignature {
         EigenMatrix rows;
+        Eigen::VectorXd indices;
         Eigen::VectorXd constant;
         Eigen::VectorXd noise;
         Eigen::VectorXd theta;

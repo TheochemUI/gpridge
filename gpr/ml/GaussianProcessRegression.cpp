@@ -190,6 +190,7 @@ void GaussianProcessRegression::setHyperparameterOptimizationMode(
 
 void GaussianProcessRegression::invalidateLikelihoodNoiseDependentState()
 {
+    full_cartesian_training_dimension_ = -1;
     if (atomic_environment_posterior_)
         atomic_environment_posterior_->invalidate();
     ++laplace_model_revision_;
