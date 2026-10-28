@@ -517,14 +517,15 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
         for (const auto node: queryNodes)
             query.push_back(candidate[node]);
         const auto queried = evaluateNative(query);
-        required = nativeAnchors;
+        required.clear();
         bool endpointMeasured = false;
         ++result.selectiveNativeQueries;
         bool queriedImageFeasible = true;
         for (std::size_t k = 0; k < query.size(); ++k) {
             const auto node = queryNodes[k];
             predicted.native[node] = queried[k];
-            required.push_back(candidate[node]);
+            if (node != 0 && node + 1 != candidate.size())
+                required.push_back(candidate[node]);
             endpointMeasured =
                 endpointMeasured || node == 0 || node + 1 == candidate.size();
             queriedImageFeasible = queriedImageFeasible &&
@@ -533,8 +534,6 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
         }
         if (endpointMeasured) {
             correctEndpoints(candidate, predicted.native);
-            required.push_back(candidate.front());
-            required.push_back(candidate.back());
             if (!options.path.jctcCompatible)
                 queriedImageFeasible =
                     queriedImageFeasible &&
@@ -545,6 +544,12 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
                              options.path.energy) <=
                         options.path.energyTolerance;
         }
+        if (model.ownsNativeObservation(candidate.front()))
+            nativeAnchors.front() = candidate.front();
+        if (model.ownsNativeObservation(candidate.back()))
+            nativeAnchors.back() = candidate.back();
+        required.insert(required.end(), nativeAnchors.begin(),
+                        nativeAnchors.end());
         if (predictedPathFeasible && queriedImageFeasible) path = candidate;
         model.fitArchivedBand(candidate, required, maximumFitSites);
         ++result.refits;
