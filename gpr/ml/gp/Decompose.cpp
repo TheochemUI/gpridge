@@ -410,8 +410,6 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     const detail::ObservationChannelLayout channels(x_ind);
     const bool descriptor_layout = channels.completeCartesian(D_cart) &&
                                    channels.repeatsCoordinates(x, D_cart);
-    const Eigen::Index repeat =
-        D_cart + 1;  // energy block + D_cart grad blocks
     const Eigen::Index N_im = channels.rowsPerChannel();
     if (!channels.valid() || x.rows() <= 0 || x_ind.size() != x.rows())
         return fail();
@@ -2510,9 +2508,13 @@ bool GaussianProcessRegression::trainingFactorAppendable(
     if (!signature.valid || rows <= 0 || signature.indices.size() != rows ||
         !signature.indices.allFinite())
         return false;
-    const detail::ObservationChannelLayout channels(signature.indices);
-    if (!channels.valid() || channels.rowsPerChannel() <= 0 ||
-        observations <= channels.rowsPerChannel() ||
+    const Eigen::Index channels =
+        detail::storedObservationChannelCount(signature.indices);
+    if (channels <= 0 || rows % channels != 0) return false;
+    for (Eigen::Index row = channels; row < rows; ++row)
+        if (signature.indices(row) != signature.indices(row % channels))
+            return false;
+    if (observations <= rows / channels ||
         sexpat_cov_func == nullptr || lik_gaussian == nullptr ||
         use_correction_ || principled_nugget_ ||
         signature.nugget_coefficient != 0.0 || signature.manifold_chart ||
