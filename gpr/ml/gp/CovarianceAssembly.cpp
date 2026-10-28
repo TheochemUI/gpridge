@@ -1195,6 +1195,8 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
 
     const Eigen::Index coordinate_dimensions =
         3 * sexpat_cov_func->getConfInfo().atoms_mov.type.size();
+    if (coordinate_dimensions <= 0 || x.cols() < coordinate_dimensions)
+        return false;
     out.shared_coordinates =
         channels.repeatsCoordinates(x, coordinate_dimensions);
 
