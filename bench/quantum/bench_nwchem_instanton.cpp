@@ -327,6 +327,7 @@ int main(int argc, char** argv)
         Path cacheSource, cacheRuntime;
         bool probeSpecified = false;
         bool taylorSurrogate = false, taylorSpecified = false;
+        bool refinementRequested = false, refinementSpecified = false;
         while (argc > 1 && std::string(argv[argc - 1]).rfind("--", 0) == 0) {
             const std::string option = argv[--argc];
             const auto separator = option.find('=');
@@ -348,6 +349,12 @@ int main(int argc, char** argv)
                         "Supply one native Taylor surrogate boolean true or false");
                 taylorSpecified = true;
                 taylorSurrogate = value == "true";
+            } else if (name == "--native-jacobian-refinement") {
+                if (refinementSpecified || (value != "true" && value != "false"))
+                    throw std::invalid_argument(
+                        "Supply one native Jacobian refinement boolean true or false");
+                refinementSpecified = true;
+                refinementRequested = value == "true";
             } else if (name == "--native-cache") {
                 if (!cacheSource.empty())
                     throw std::invalid_argument("Supply one native cache directory");
@@ -374,6 +381,7 @@ int main(int argc, char** argv)
                 "[mass-force-tolerance] [fullring.con] "
                 "[--native-probe-contraction=<value>] "
                 "[--native-taylor-surrogate=true|false] "
+                "[--native-jacobian-refinement=true|false] "
                 "[--native-cache=<result-directory> "
                 "--native-cache-runtime=<runtime.sha256>]");
         const std::string dispersion = argv[5],
@@ -386,12 +394,17 @@ int main(int argc, char** argv)
         const double amplitude = argc > 14 ? std::stod(argv[14]) : .10;
         const double forceTolerance = argc > 15 ? std::stod(argv[15]) : 5e-9;
         const bool warmStartRequested = argc > 16;
+        const bool nativeJacobianRefinement = refinementSpecified
+            ? refinementRequested : method == "gpridge";
+        if (nativeJacobianRefinement && method != "gpridge")
+            throw std::invalid_argument(
+                "Native Jacobian refinement requires GP-preconditioned native mode");
         if (taylorSurrogate && method != "gpridge-surrogate")
             throw std::invalid_argument(
                 "Native Taylor calibration requires surrogate path mode");
         if (!(probeContraction >= 0 && probeContraction < 1) ||
             !std::isfinite(probeContraction) ||
-            (method != "gpridge" && probeContraction > 0))
+            (!nativeJacobianRefinement && probeContraction > 0))
             throw std::invalid_argument(
                 "A finite probe contraction in [0,1) requires GP search refinement");
         if ((dispersion != "none" && dispersion != "d3") ||
@@ -651,6 +664,7 @@ int main(int argc, char** argv)
             temperatures.push_back(
                 std::max(temperature, temperatures.back() - 25.));
         report["temperature_schedule_K"] = temperatures;
+        report["native_jacobian_refinement"] = nativeJacobianRefinement;
         report["cooling"] = Json::array();
         PotentialPathResult solution;
         ReflectedSearchCache searchCache;
@@ -713,7 +727,7 @@ int main(int argc, char** argv)
                 ? std::min(surrogateStepsPerValidation,
                            static_cast<std::size_t>(maximumIterations))
                 : 1;
-            options.nativeJacobianRefinement = method == "gpridge";
+            options.nativeJacobianRefinement = nativeJacobianRefinement;
             options.nativeJacobianProbeContraction = probeContraction;
             options.maximumStep = 10.;
             options.constraintTolerance = 1e-9;
