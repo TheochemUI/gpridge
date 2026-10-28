@@ -592,6 +592,12 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
         const bool contourCriteria =
             options.jctcCompatible ||
             result.state.endpointEnergyError < options.energyTolerance;
+        if (earlyStop && earlyStop(result.path)) {
+            result.trustRegionExit = true;
+            result.failure = "LI-NEB native trust region exited";
+            saveFireState();
+            return result;
+        }
         if (forceCriteria && contourCriteria) {
             if (!result.state.turningOrientationsQualified) {
                 result.failure =
@@ -601,12 +607,6 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
                 return result;
             }
             result.converged = true;
-            saveFireState();
-            return result;
-        }
-        if (earlyStop && earlyStop(result.path)) {
-            result.trustRegionExit = true;
-            result.failure = "LI-NEB native trust region exited";
             saveFireState();
             return result;
         }
