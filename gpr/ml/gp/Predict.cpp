@@ -170,6 +170,16 @@ bool GaussianProcessRegression::usesRankOwnedMixturePosterior() const noexcept
 void GaussianProcessRegression::refreshPosteriorWeights(
     const Eigen::VectorXd& y)
 {
+    full_cartesian_training_dimension_ = -1;
+    if (sexpat_cov_func != nullptr && R_matrix.rows() == y.size() &&
+        R_indices.size() == R_matrix.rows()) {
+        const Eigen::Index dimensions =
+            3 * sexpat_cov_func->getConfInfo().atoms_mov.type.size();
+        const detail::ObservationChannelLayout channels(R_indices);
+        if (channels.completeCartesian(dimensions) &&
+            channels.repeatsCoordinates(R_matrix, dimensions))
+            full_cartesian_training_dimension_ = dimensions;
+    }
     refreshPosteriorWeightsImpl(y);
     prepareDescriptorPredictor();
 }
@@ -177,6 +187,7 @@ void GaussianProcessRegression::prepareDescriptorPredictor()
 {
     descriptor_predictor_ready_ = false;
     if (!descriptor_predictor_enabled_ || use_hssvd_backend_ ||
+        full_cartesian_training_dimension_ < 0 ||
         sexpat_cov_func == nullptr || a.size() == 0 ||
         R_matrix.rows() != a.size()) {
         return;
@@ -531,7 +542,9 @@ void GaussianProcessRegression::refreshHssvdDualForceJacobianWeights()
         hssvd_dual_force_jacobian_weights_.row(i) = gi;
     }
 
-    if (sexpat_cov_func != nullptr && R_matrix.rows() == total_weights &&
+    if (sexpat_cov_func != nullptr &&
+        full_cartesian_training_dimension_ == dof &&
+        R_matrix.rows() == total_weights &&
         R_matrix.cols() == dof + 1 && R_matrix.rows() >= ntrain) {
         const Coord x_train = R_matrix.topRows(ntrain);
         SexpatCF::PreparedAlphaK prepared;
@@ -642,6 +655,7 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
         // per-test-point per-pair predict-mean, bypassing the
         // (D_train x D_test) accumulator sub-block loop.
         if (use_alpha_k_predict_mean_ && sexpat_cov_func &&
+            full_cartesian_training_dimension_ == D &&
             !sexpat_cov_func->usesManifoldChart() &&
             !sexpat_cov_func->usesGeodesicHeatKernel()) {
             // R_matrix is the per-observation training matrix with each
