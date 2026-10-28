@@ -59,6 +59,25 @@ namespace {
 // Function. The serial_per_rank flag is passed through and ownsBlock
 // (gpr/ml/BlockOwnership.h) is used so that np > 1 stays bit-equivalent.
 namespace {
+struct ObservationChannelBlock {
+    Eigen::Index start;
+    Eigen::Index count;
+};
+
+// Sorted channel values identify contiguous blocks. Missing derivative
+// components do not reserve rows in the assembled observation matrix.
+ObservationChannelBlock observationChannelBlock(const Eigen::VectorXd& indices,
+                                                 Index_t channel)
+{
+    if (indices.size() == 0) return {0, 0};
+    const double value = static_cast<double>(channel);
+    const double* begin = indices.data();
+    const double* end = begin + indices.size();
+    const double* first = std::lower_bound(begin, end, value);
+    const double* last = std::upper_bound(first, end, value);
+    return {first - begin, last - first};
+}
+
 /// Half of this rank's allocation headroom leaves room for fit workspaces.
 /// An exhausted measured limit differs from an unavailable measurement.
 linalg::AvailableMemory geometryCacheBudgetBytes(int sharing_ranks)
@@ -643,8 +662,10 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
             }
             if (contract_only) {
                 const Eigen::Index rows = shared_kernel.rows();
-                const Eigen::Index row = block.block_n * rows;
-                const Eigen::Index col = block.block_m * rows;
+                const Eigen::Index row =
+                    observationChannelBlock(ind_Ddim, block.block_n).start;
+                const Eigen::Index col =
+                    observationChannelBlock(ind_Ddim, block.block_m).start;
                 const auto product = [&](const FieldMatrixd& values) {
                     const double direct =
                         (contraction_weight->block(row, col, rows, rows)
@@ -1402,13 +1423,12 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
         x_loc_subset.resize(static_cast<Index_t>(obs_inds.size()),
                             x.cols() + 1);
         x_loc_subset.setZero();
+        const Eigen::Index start = observationChannelBlock(x_ind, dim_ind).start;
         for (std::size_t local_idx = 0; local_idx < obs_inds.size();
              ++local_idx) {
             x_loc_subset.block(static_cast<Index_t>(local_idx), 0, 1,
                                x.cols()) =
-                x.block(
-                    dim_ind * out.num_repetitive_indices + obs_inds[local_idx],
-                    0, 1, x.cols());
+                x.block(start + obs_inds[local_idx], 0, 1, x.cols());
         }
     };
     const auto fill_subset = [&](TrainingKernelGeometrySubset& subset,
@@ -2356,15 +2376,12 @@ void GaussianProcessRegression::assignBlockToMatrix(
     const Index_t row_val, const Index_t col_val, const FieldMatrixd& field,
     EigenMatrix& matrix, bool transpose_field) const
 {
-    Index_t Ddim1_rows = (Index_t)ind_Ddim1.rows();
-    Index_t Ddim2_rows = (Index_t)ind_Ddim2.rows();
-    Index_t num_rep_Ddim1 = Ddim1_rows / (ind_Ddim1(Ddim1_rows - 1) + 1);
-    Index_t num_rep_Ddim2 = Ddim2_rows / (ind_Ddim2(Ddim2_rows - 1) + 1);
-
-    Index_t i_start = row_val * num_rep_Ddim1;
-    Index_t j_start = col_val * num_rep_Ddim2;
-    Index_t block_rows = num_rep_Ddim1;
-    Index_t block_cols = num_rep_Ddim2;
+    const auto row_block = observationChannelBlock(ind_Ddim1, row_val);
+    const auto col_block = observationChannelBlock(ind_Ddim2, col_val);
+    const Eigen::Index i_start = row_block.start;
+    const Eigen::Index j_start = col_block.start;
+    const Eigen::Index block_rows = row_block.count;
+    const Eigen::Index block_cols = col_block.count;
 
     if (!transpose_field) {
         matrix.block(i_start, j_start, block_rows, block_cols) =
@@ -2386,15 +2403,12 @@ void GaussianProcessRegression::accumulateBlockContribution(
     const EigenMatrix* trace_probe_Z = hutch_trace_Z_;
     const EigenMatrix* hssvd_trace_basis = hssvd_trace_basis_;
     const EigenMatrix* hssvd_trace_weighted_basis = hssvd_trace_weighted_basis_;
-    Index_t Ddim1_rows = (Index_t)ind_Ddim1.rows();
-    Index_t Ddim2_rows = (Index_t)ind_Ddim2.rows();
-    Index_t num_rep_Ddim1 = Ddim1_rows / (ind_Ddim1(Ddim1_rows - 1) + 1);
-    Index_t num_rep_Ddim2 = Ddim2_rows / (ind_Ddim2(Ddim2_rows - 1) + 1);
-
-    Index_t i_start = row_val * num_rep_Ddim1;
-    Index_t j_start = col_val * num_rep_Ddim2;
-    Index_t block_rows = num_rep_Ddim1;
-    Index_t block_cols = num_rep_Ddim2;
+    const auto row_block = observationChannelBlock(ind_Ddim1, row_val);
+    const auto col_block = observationChannelBlock(ind_Ddim2, col_val);
+    const Eigen::Index i_start = row_block.start;
+    const Eigen::Index j_start = col_block.start;
+    const Eigen::Index block_rows = row_block.count;
+    const Eigen::Index block_cols = col_block.count;
 
     const bool hutchinson =
         trace_probe_W != nullptr && trace_probe_Z != nullptr;
@@ -2479,14 +2493,16 @@ void GaussianProcessRegression::accumulateBlockContribution(
 }
 
 void GaussianProcessRegression::extractCoordinatesByIndex(
-    const EigenMatrix& x, [[maybe_unused]] const Eigen::VectorXd& ind_Ddim,
-    const Index_t ind, FieldMatrixd& x_loc) const
+    const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim, const Index_t ind,
+    FieldMatrixd& x_loc) const
 {
-    const Eigen::Index block_size = x_loc.rows();
+    const auto block = observationChannelBlock(ind_Ddim, ind);
     const Eigen::Index n_cols = x.cols();
-    const Eigen::Index start = ind * block_size;
-    x_loc.block(0, 0, block_size, n_cols) =
-        x.block(start, 0, block_size, n_cols);
+    if (ind_Ddim.size() != x.rows() || block.count != x_loc.rows() ||
+        x_loc.cols() < n_cols)
+        throw std::invalid_argument("coordinate channel block has invalid shape");
+    x_loc.block(0, 0, block.count, n_cols) =
+        x.block(block.start, 0, block.count, n_cols);
 }
 
 void GaussianProcessRegression::removeColumn(const Index_t column_ind,
