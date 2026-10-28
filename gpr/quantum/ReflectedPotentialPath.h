@@ -207,6 +207,103 @@ public:
         return factor_.denseFactor();
     }
 };
+// Assess supplied physical values at the exact half-ring coordinates. No
+// projection or potential evaluation is performed; stationarity qualification
+// applies to these values and does not infer a physical rate.
+inline PotentialPathResult assessReflectedPotentialPath(
+    const std::vector<Eigen::VectorXd>& halfMassPath, const MassMetric& metric,
+    const std::vector<PotentialEvaluation>& physicalValues,
+    const PathConstraints& gauge, const PotentialPathOptions& options = {})
+{
+    using V = Eigen::VectorXd;
+    using M = Eigen::MatrixXd;
+    const std::size_t m = halfMassPath.size();
+    const Eigen::Index d = metric.dimension(), nd = m * d,
+                       k = gauge.target.size();
+    if (m < 2 || physicalValues.size() != m ||
+        !(options.duration > 0) || !std::isfinite(options.duration) ||
+        !(options.forceTolerance > 0) ||
+        !std::isfinite(options.forceTolerance) || !(options.maximumStep > 0) ||
+        !std::isfinite(options.maximumStep) || !options.maximumBacktracks ||
+        !(options.hbar > 0) || !std::isfinite(options.hbar) ||
+        !(options.hessianStep > 0) || !std::isfinite(options.hessianStep) ||
+        !(options.linearTolerance > 0) ||
+        !std::isfinite(options.linearTolerance) ||
+        !(options.constraintTolerance > 0) ||
+        !std::isfinite(options.constraintTolerance) ||
+        !std::isfinite(options.energyShift) ||
+        !(options.nativeJacobianProbeContraction >= 0 &&
+          options.nativeJacobianProbeContraction < 1) ||
+        !std::isfinite(options.nativeJacobianProbeContraction) ||
+        options.retainQuadratic || options.harmonicReferenceHessian.size() ||
+        !gauge.target.allFinite() || gauge.normals.size() != m)
+        throw std::invalid_argument(
+            "Reflected primitive path, supplied physical values and matching "
+            "rigid gauge required");
+    M normals(nd, k);
+    V path(nd);
+    for (std::size_t j = 0; j < m; ++j) {
+        if (halfMassPath[j].size() != d || !halfMassPath[j].allFinite() ||
+            gauge.normals[j].rows() != d || gauge.normals[j].cols() != k ||
+            !gauge.normals[j].allFinite() ||
+            !std::isfinite(physicalValues[j].energy) ||
+            physicalValues[j].gradient.size() != d ||
+            !physicalValues[j].gradient.allFinite())
+            throw std::invalid_argument(
+                "Finite matching reflected coordinates, physical values and "
+                "gauge blocks required");
+        path.segment(j * d, d) = halfMassPath[j];
+        normals.middleRows(j * d, d) = gauge.normals[j];
+    }
+    if ((normals.transpose() * normals - M::Identity(k, k)).norm() >
+        1e-10 * std::max<Eigen::Index>(1, k))
+        throw std::invalid_argument(
+            "Orthonormal reflected gauge columns required");
+    const double h = options.duration / (2 * m), spring = 1 / (h * h);
+    V gradient(nd);
+    PotentialPathResult result;
+    for (std::size_t j = 0; j < m; ++j) {
+        V g = metric.gradient(physicalValues[j].gradient);
+        if (j)
+            g += spring * (halfMassPath[j] - halfMassPath[j - 1]);
+        if (j + 1 < m)
+            g += spring * (halfMassPath[j] - halfMassPath[j + 1]);
+        gradient.segment(j * d, d) = g;
+        result.fullForce = std::max(result.fullForce, g.norm());
+        result.action +=
+            2 * h * (physicalValues[j].energy - options.energyShift);
+        if (j)
+            result.action +=
+                (halfMassPath[j] - halfMassPath[j - 1]).squaredNorm() / h;
+    }
+    result.actionOverHbar = result.action / options.hbar;
+    result.constraintResidual =
+        (normals.transpose() * path - gauge.target).norm();
+    result.normalForces = normals.transpose() * gradient;
+    if (!gradient.allFinite() || !std::isfinite(result.fullForce) ||
+        !std::isfinite(result.action) || !std::isfinite(result.actionOverHbar) ||
+        !std::isfinite(result.constraintResidual) ||
+        !result.normalForces.allFinite())
+        throw std::runtime_error("Nonfinite reflected path assessment");
+    result.converged = result.fullForce <= options.forceTolerance &&
+                       result.constraintResidual <= options.constraintTolerance;
+    result.fullStationarityQualified = result.converged;
+    result.conditionalStationarityQualified = result.converged;
+    result.conditionalForce = result.fullForce;
+    if (!result.converged)
+        result.failure =
+            "Supplied reflected path does not satisfy force and gauge tolerances";
+    for (std::size_t j = 0; j < 2 * m; ++j) {
+        const auto index = j < m ? j : 2 * m - 1 - j;
+        result.path.push_back(halfMassPath[index]);
+        result.physicalPath.push_back(metric.physical(halfMassPath[index]));
+        result.energies.push_back(physicalValues[index].energy);
+        result.fullGradient.push_back(gradient.segment(index * d, d));
+    }
+    result.conditionalGradient = result.fullGradient;
+    return result;
+}
+
 // A bond-centred time-reflection chart stores m nodes and reconstructs the
 // full ring as [q0,...,q(m-1),q(m-1),...,q0]. It fixes the phase by reflection,
 // retaining the physical unstable mode. Dense Newton supplies a molecular
