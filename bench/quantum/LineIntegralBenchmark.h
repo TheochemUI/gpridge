@@ -141,8 +141,7 @@ inline std::vector<std::size_t> selectiveEndpointTrustQueries(
     const std::vector<Eigen::VectorXd>& path, const Model& model,
     double trustRadius)
 {
-    if (path.size() < 3 || !(trustRadius > 0) ||
-        !std::isfinite(trustRadius))
+    if (path.size() < 3 || !(trustRadius > 0) || !std::isfinite(trustRadius))
         throw std::invalid_argument(
             "A finite band and positive native trust radius are required");
     std::vector<std::size_t> result;
@@ -472,9 +471,8 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
         }
         if (outer == options.maximumOuterIterations) break;
 
-        const auto endpointQueries =
-            selectiveEndpointTrustQueries(candidate, model,
-                                          options.nativeTrustRadius);
+        const auto endpointQueries = selectiveEndpointTrustQueries(
+            candidate, model, options.nativeTrustRadius);
         if (selected == candidate.size() && !endpointQueries.empty())
             selected = endpointQueries.front();
 
@@ -507,7 +505,8 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
             continue;
         }
         std::vector<std::size_t> queryNodes =
-            hasBatchQueries ? selectedBatch : std::vector<std::size_t>{selected};
+            hasBatchQueries ? selectedBatch
+                            : std::vector<std::size_t>{selected};
         queryNodes.insert(queryNodes.end(), endpointQueries.begin(),
                           endpointQueries.end());
         std::sort(queryNodes.begin(), queryNodes.end());
@@ -515,7 +514,8 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
                          queryNodes.end());
         std::vector<Eigen::VectorXd> query;
         query.reserve(queryNodes.size());
-        for (const auto node: queryNodes) query.push_back(candidate[node]);
+        for (const auto node: queryNodes)
+            query.push_back(candidate[node]);
         const auto queried = evaluateNative(query);
         required = nativeAnchors;
         bool endpointMeasured = false;
@@ -525,8 +525,8 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
             const auto node = queryNodes[k];
             predicted.native[node] = queried[k];
             required.push_back(candidate[node]);
-            endpointMeasured = endpointMeasured || node == 0 ||
-                               node + 1 == candidate.size();
+            endpointMeasured =
+                endpointMeasured || node == 0 || node + 1 == candidate.size();
             queriedImageFeasible = queriedImageFeasible &&
                                    (node == 0 || node + 1 == candidate.size() ||
                                     queried[k].energy > options.path.energy);
