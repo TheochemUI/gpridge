@@ -1564,6 +1564,28 @@ Eigen::VectorXi GaussianProcessRegression::hssvdTrainingChannelsForQueries(
 
     const Eigen::Index N_im = query_positions.rows();
     const Eigen::Index D = query_positions.cols();
+    if (R_matrix.cols() < D || R_indices.size() != R_matrix.rows() ||
+        hssvd_basis_.numObs() != R_matrix.rows())
+        return Eigen::VectorXi();
+    constexpr double kPositionTol2 = 1e-12;
+    if (full_cartesian_training_dimension_ != D || R_matrix.cols() != D + 1) {
+        Eigen::VectorXi training_channels =
+            Eigen::VectorXi::Constant(N_im * (D + 1), -1);
+        for (Eigen::Index row = 0; row < R_matrix.rows(); ++row) {
+            const double raw_channel = R_indices(row);
+            if (!detail::validObservationChannel(raw_channel) || raw_channel > D)
+                continue;
+            const auto channel = static_cast<Eigen::Index>(raw_channel);
+            for (Eigen::Index image = 0; image < N_im; ++image) {
+                const Eigen::Index query_channel = channel * N_im + image;
+                if (training_channels(query_channel) >= 0) continue;
+                if ((R_matrix.row(row).head(D) - query_positions.row(image))
+                        .squaredNorm() <= kPositionTol2)
+                    training_channels(query_channel) = row;
+            }
+        }
+        return training_channels;
+    }
     if (full_cartesian_training_dimension_ != D ||
         R_matrix.cols() != D + 1 || R_matrix.rows() <= 0 ||
         R_matrix.rows() % (D + 1) != 0) {
@@ -1576,7 +1598,6 @@ Eigen::VectorXi GaussianProcessRegression::hssvdTrainingChannelsForQueries(
 
     Eigen::VectorXi training_channels =
         Eigen::VectorXi::Constant(N_im * (D + 1), -1);
-    constexpr double kPositionTol2 = 1e-12;
     for (Eigen::Index m = 0; m < N_im; ++m) {
         const Eigen::RowVectorXd query = query_positions.row(m);
         Eigen::Index train_config = -1;
@@ -2383,6 +2404,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         extendTrainingInverseDiagonal(n_old, n);
         ++distributed_factor_appends_for_testing_;
         signature.rows = x_tiled;
+        signature.indices = x_ind_tiled;
         signature.constant = constant_update;
         signature.noise = training_noise(n);
         signature.observations = n_obs;
