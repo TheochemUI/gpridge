@@ -159,6 +159,11 @@ Terra Slurm measurements are frozen in =bench/quantum/evidence/line-integral/=.
 The molecular-GP comparison uses a three-coordinate barrier with two fixed
 neighbouring atoms and coordinate masses of 2. Both searches require native
 force below \(10^{-5}\) and endpoint energy error below \(10^{-7}\).
+The selective benchmark path measures images outside a radius in the fitted
+GP feature metric. A proposed endpoint beyond this radius joins the selected
+native-query batch. In energy-contour mode, measured endpoint energy and
+gradient correct the contour before the band advances. Native full-band
+validation remains required for convergence.
 The improved-tangent measurement in
 =bench/quantum/evidence/line-integral-tangent/= uses 1251 native evaluations
 for direct LI-NEB, versus 37 and two fits for the GP-assisted search.
