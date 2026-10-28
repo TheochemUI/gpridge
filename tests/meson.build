@@ -112,6 +112,7 @@ quantum_standalone = [
     ['periodic_hessian_residual', 'PeriodicHessianResidualTest.cpp'],
     ['native_gp_path', 'NativeGPPathTest.cpp'],
     ['native_gp_taylor_surrogate', 'NativeGPTaylorSurrogateTest.cpp'],
+    ['jctc_map_turning_event', 'JctcMAPTurningEventTest.cpp'],
     ['native_gp_path_history', 'NativeGPPathHistoryTest.cpp'],
     ['native_gp_reference', 'NativeGPReferenceTest.cpp'],
     ['derivative_observation_kernel', 'DerivativeObservationKernelTest.cpp'],
