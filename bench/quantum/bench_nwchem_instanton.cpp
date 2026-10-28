@@ -326,6 +326,7 @@ int main(int argc, char** argv)
         double probeContraction = 0.;
         Path cacheSource, cacheRuntime;
         bool probeSpecified = false;
+        bool taylorSurrogate = false, taylorSpecified = false;
         while (argc > 1 && std::string(argv[argc - 1]).rfind("--", 0) == 0) {
             const std::string option = argv[--argc];
             const auto separator = option.find('=');
@@ -341,6 +342,12 @@ int main(int argc, char** argv)
                 if (consumed != value.size())
                     throw std::invalid_argument("Native probe contraction must be one numeric value");
                 probeSpecified = true;
+            } else if (name == "--native-taylor-surrogate") {
+                if (taylorSpecified || (value != "true" && value != "false"))
+                    throw std::invalid_argument(
+                        "Supply one native Taylor surrogate boolean true or false");
+                taylorSpecified = true;
+                taylorSurrogate = value == "true";
             } else if (name == "--native-cache") {
                 if (!cacheSource.empty())
                     throw std::invalid_argument("Supply one native cache directory");
@@ -366,6 +373,7 @@ int main(int argc, char** argv)
                 "[reserved-history-sites] [amplitude-bohr] "
                 "[mass-force-tolerance] [fullring.con] "
                 "[--native-probe-contraction=<value>] "
+                "[--native-taylor-surrogate=true|false] "
                 "[--native-cache=<result-directory> "
                 "--native-cache-runtime=<runtime.sha256>]");
         const std::string dispersion = argv[5],
@@ -378,6 +386,9 @@ int main(int argc, char** argv)
         const double amplitude = argc > 14 ? std::stod(argv[14]) : .10;
         const double forceTolerance = argc > 15 ? std::stod(argv[15]) : 5e-9;
         const bool warmStartRequested = argc > 16;
+        if (taylorSurrogate && method != "gpridge-surrogate")
+            throw std::invalid_argument(
+                "Native Taylor calibration requires surrogate path mode");
         if (!(probeContraction >= 0 && probeContraction < 1) ||
             !std::isfinite(probeContraction) ||
             (method != "gpridge" && probeContraction > 0))
@@ -608,9 +619,13 @@ int main(int argc, char** argv)
                 *model, metric, native, fitSites, historySites);
             learned->calibrateSearchCurvature(saddle.molecule.positions,
                 metric.roots().asDiagonal() * saddle.massHessian * metric.roots().asDiagonal());
-            search = method == "gpridge-surrogate"
-                         ? learned->surrogatePotential()
-                         : learned->potential();
+            if (method == "gpridge-surrogate")
+                search = taylorSurrogate
+                    ? learned->taylorSurrogatePotential(verified[1].value)
+                    : learned->surrogatePotential();
+            else
+                search = learned->potential();
+            report["native_taylor_surrogate"] = taylorSurrogate;
         }
         const auto referenceCalls = store->calls(),
                    referenceHessians = store->hessianCalls();
