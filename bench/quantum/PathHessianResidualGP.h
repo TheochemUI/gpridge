@@ -13,7 +13,11 @@ namespace gpr::quantum::bench {
 using PathHessianVector = Eigen::VectorXd;
 using PathHessianMatrix = Eigen::MatrixXd;
 
-enum class PeriodicHessianKernel { SquaredExponential, Matern32 };
+enum class PeriodicHessianKernel {
+    SquaredExponential,
+    Matern32,
+    PeriodizedMatern32
+};
 
 struct PeriodicHessianResidualFit {
     std::vector<PathHessianMatrix> prediction;
@@ -56,15 +60,36 @@ inline double periodicHessianKernel(
 {
     if (!(length > 0) || !std::isfinite(length))
         throw std::invalid_argument("Positive periodic kernel length required");
-    const double sine = std::sin(std::numbers::pi * (a - b));
+    if (!std::isfinite(a) || !std::isfinite(b))
+        throw std::invalid_argument("Finite periodic kernel phases required");
     switch (kernel) {
-        case PeriodicHessianKernel::SquaredExponential:
+        case PeriodicHessianKernel::SquaredExponential: {
+            const double sine = std::sin(std::numbers::pi * (a - b));
             return std::exp(-2.0 * sine * sine / (length * length));
+        }
         case PeriodicHessianKernel::Matern32: {
+            const double sine = std::sin(std::numbers::pi * (a - b));
             // Euclidean distance on the unit circle preserves positive
             // definiteness.
             const double scaled = std::sqrt(3.) * 2. * std::abs(sine) / length;
             return std::isinf(scaled) ? 0. : (1. + scaled) * std::exp(-scaled);
+        }
+        case PeriodicHessianKernel::PeriodizedMatern32: {
+            double separation = a - b;
+            if (!std::isfinite(separation))
+                separation = std::fmod(a, 1.) - std::fmod(b, 1.);
+            const double delta = std::fmod(std::abs(separation), 1.);
+            const double alpha = std::sqrt(3.) / length;
+            if (std::isinf(alpha)) return delta == 0. ? 1. : 0.;
+            const double q = std::exp(-alpha);
+            const double denominator = -std::expm1(-alpha);
+            const double t = alpha * q / denominator;
+            const double left = alpha * delta;
+            const double right = alpha * (1. - delta);
+            // The two geometric tails sum the covariance over every image.
+            const double numerator = std::exp(-left) * (1. + left + t) +
+                                     std::exp(-right) * (1. + right + t);
+            return numerator / (1. + q + 2. * t);
         }
     }
     throw std::invalid_argument("Unknown periodic Hessian covariance kernel");

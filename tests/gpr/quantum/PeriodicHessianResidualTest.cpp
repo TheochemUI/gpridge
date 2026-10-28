@@ -32,9 +32,38 @@ void close(double actual, double expected, double tolerance,
           message);
 }
 
+double independentPeriodizedMatern32(double a, double b, double length)
+{
+    const double alpha = std::sqrt(3.) / length;
+    const double delta = std::remainder(a - b, 1.);
+    const auto term = [alpha](double distance) {
+        const double scaled = alpha * std::abs(distance);
+        return (1. + scaled) * std::exp(-scaled);
+    };
+    double numerator = term(delta), denominator = 1.;
+    std::size_t cutoff = 0;
+    for (;;) {
+        // Each omitted image lies at least cutoff + 1/2 periods away.
+        // Monotonicity bounds the tail by its first term plus its integral.
+        const double first = double(cutoff) + .5;
+        const double tailBound = 2. * std::exp(-alpha * first) *
+                                 (1. + alpha * first + first + 2. / alpha);
+        if (tailBound <= 1e-15) return numerator / denominator;
+        ++cutoff;
+        if (cutoff > 100000)
+            throw std::runtime_error(
+                "Independent image sum did not reach its tail bound");
+        numerator +=
+            term(delta + double(cutoff)) + term(delta - double(cutoff));
+        denominator += 2. * term(double(cutoff));
+    }
+}
+
 double independentKernel(double a, double b, double length,
                          PeriodicHessianKernel family)
 {
+    if (family == PeriodicHessianKernel::PeriodizedMatern32)
+        return independentPeriodizedMatern32(a, b, length);
     const Eigen::Vector2d first(std::cos(2 * std::numbers::pi * a),
                                 std::sin(2 * std::numbers::pi * a));
     const Eigen::Vector2d second(std::cos(2 * std::numbers::pi * b),
@@ -182,6 +211,64 @@ void checkAcquisition(PeriodicHessianKernel family)
               "Default acquisition must preserve squared-exponential behavior");
     }
 }
+void checkPeriodizedCovariance(const std::vector<double>& phases)
+{
+    constexpr auto family = PeriodicHessianKernel::PeriodizedMatern32;
+    for (double length: {.04, .2, 1.5, 100.}) {
+        Matrix covariance(phases.size(), phases.size());
+        for (std::size_t i = 0; i < phases.size(); ++i)
+            for (std::size_t j = 0; j < phases.size(); ++j) {
+                const double value =
+                    periodicHessianKernel(phases[i], phases[j], length, family);
+                covariance(i, j) = value;
+                close(
+                    value,
+                    independentPeriodizedMatern32(phases[i], phases[j], length),
+                    2e-13,
+                    "Closed covariance must match the bounded independent "
+                    "image sum");
+                close(value,
+                      periodicHessianKernel(phases[i] + 3., phases[j] - 2.,
+                                            length, family),
+                      2e-13,
+                      "Periodized covariance must be periodic in each phase");
+            }
+        close((covariance - covariance.transpose()).norm(), 0., 1e-13,
+              "Periodized covariance must be symmetric");
+        Eigen::SelfAdjointEigenSolver<Matrix> spectrum(covariance);
+        check(spectrum.info() == Eigen::Success &&
+                  spectrum.eigenvalues().minCoeff() >= -2e-12,
+              "Periodized covariance must be positive semidefinite");
+    }
+    checkAcquisition(family);
+    const double tiny = std::numeric_limits<double>::denorm_min();
+    check(periodicHessianKernel(.25, .25, tiny, family) == 1. &&
+              periodicHessianKernel(.25, .5, tiny, family) == 0.,
+          "Overflowing inverse length must retain the independent-site limit");
+    const double largest = std::numeric_limits<double>::max();
+    close(
+        periodicHessianKernel(largest, -largest, .2, family), 1., 1e-14,
+        "Finite phase reduction must support an overflowing phase difference");
+    for (auto candidate: {PeriodicHessianKernel::SquaredExponential,
+                          PeriodicHessianKernel::Matern32,
+                          PeriodicHessianKernel::PeriodizedMatern32})
+        for (double invalid: {std::numeric_limits<double>::infinity(),
+                              std::numeric_limits<double>::quiet_NaN()}) {
+            bool firstRejected = false, secondRejected = false;
+            try {
+                (void)periodicHessianKernel(invalid, .25, .2, candidate);
+            } catch (const std::invalid_argument&) {
+                firstRejected = true;
+            }
+            try {
+                (void)periodicHessianKernel(.25, invalid, .2, candidate);
+            } catch (const std::invalid_argument&) {
+                secondRejected = true;
+            }
+            check(firstRejected && secondRejected,
+                  "Every covariance must reject nonfinite phase inputs");
+        }
+}
 }  // namespace
 
 int main()
@@ -218,6 +305,7 @@ int main()
             }
             checkAcquisition(family);
         }
+        checkPeriodizedCovariance(phases);
         for (double a: phases)
             for (double b: phases) {
                 const double sine = std::sin(std::numbers::pi * (a - b));
@@ -247,7 +335,8 @@ int main()
         const std::vector<std::size_t> sites = {0, 3, 7, 12, 17, 21};
         const double noise = 1e-10;
         for (auto family: {PeriodicHessianKernel::SquaredExponential,
-                           PeriodicHessianKernel::Matern32}) {
+                           PeriodicHessianKernel::Matern32,
+                           PeriodicHessianKernel::PeriodizedMatern32}) {
             const auto fit =
                 fitPeriodicHessianResiduals(path, masses, native, baseline,
                                             sites.size(), noise, sites, family);
