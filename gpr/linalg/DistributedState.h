@@ -986,9 +986,16 @@ public:
                                           bool broadcast_result = true) const
     {
         (void)desc;
+        if (m < 0)
+            throw std::invalid_argument(
+                "distributed column-vector gather requires a nonnegative size");
+        if (m == 0) return Eigen::VectorXd();
+        if (!local)
+            throw std::invalid_argument(
+                "distributed column-vector gather requires a source buffer");
         if (nprocs_ == 1) {
             Eigen::VectorXd global(m);
-            std::copy_n(local, static_cast<size_t>(m), global.data());
+            for (int i = 0; i < m; ++i) global(i) = local[i];
             return global;
         }
 
