@@ -348,95 +348,8 @@ struct Int8Gemm {
                       std::int64_t ldc) const = 0;
 };
 
-// The operands are column-major residue buffers with unit row stride.
-// Every complete dot product fits exactly in Accumulator by the plan's
-// chunk bound, so the sums of 64-term blocks are exact as well.
-template <class Input, class Accumulator>
-void portableExactGemm(std::int64_t m, std::int64_t n, std::int64_t k,
-                       const Input* a, std::int64_t lda, const Input* b,
-                       std::int64_t ldb, Accumulator* c, std::int64_t ldc)
-{
-    for (std::int64_t j = 0; j < n; ++j)
-        std::fill_n(c + j * ldc, m, Accumulator{0});
-    const std::int64_t full_rows = m - m % 4;
-    const std::int64_t full_cols = n - n % 4;
-    for (std::int64_t first = 0; first < k;) {
-        const std::int64_t last = first + std::min<std::int64_t>(64, k - first);
-        for (std::int64_t j = 0; j < full_cols; j += 4) {
-            for (std::int64_t i = 0; i < full_rows; i += 4) {
-                Accumulator s00{}, s10{}, s20{}, s30{};
-                Accumulator s01{}, s11{}, s21{}, s31{};
-                Accumulator s02{}, s12{}, s22{}, s32{};
-                Accumulator s03{}, s13{}, s23{}, s33{};
-                for (std::int64_t l = first; l < last; ++l) {
-                    const Input* left = a + i + l * lda;
-                    const Input* right = b + l + j * ldb;
-                    const Accumulator b0 = right[0];
-                    const Accumulator b1 = right[ldb];
-                    const Accumulator b2 = right[2 * ldb];
-                    const Accumulator b3 = right[3 * ldb];
-                    if (b0 == 0 && b1 == 0 && b2 == 0 && b3 == 0) continue;
-                    const Accumulator a0 = left[0];
-                    const Accumulator a1 = left[1];
-                    const Accumulator a2 = left[2];
-                    const Accumulator a3 = left[3];
-                    s00 += a0 * b0;
-                    s10 += a1 * b0;
-                    s20 += a2 * b0;
-                    s30 += a3 * b0;
-                    s01 += a0 * b1;
-                    s11 += a1 * b1;
-                    s21 += a2 * b1;
-                    s31 += a3 * b1;
-                    s02 += a0 * b2;
-                    s12 += a1 * b2;
-                    s22 += a2 * b2;
-                    s32 += a3 * b2;
-                    s03 += a0 * b3;
-                    s13 += a1 * b3;
-                    s23 += a2 * b3;
-                    s33 += a3 * b3;
-                }
-                Accumulator* out0 = c + i + j * ldc;
-                Accumulator* out1 = out0 + ldc;
-                Accumulator* out2 = out1 + ldc;
-                Accumulator* out3 = out2 + ldc;
-                out0[0] += s00;
-                out0[1] += s10;
-                out0[2] += s20;
-                out0[3] += s30;
-                out1[0] += s01;
-                out1[1] += s11;
-                out1[2] += s21;
-                out1[3] += s31;
-                out2[0] += s02;
-                out2[1] += s12;
-                out2[2] += s22;
-                out2[3] += s32;
-                out3[0] += s03;
-                out3[1] += s13;
-                out3[2] += s23;
-                out3[3] += s33;
-            }
-        }
-        // In full columns only the last rows remain; in the last columns
-        // every row remains. Their output entries do not overlap the tiles.
-        for (std::int64_t j = 0; j < n; ++j) {
-            const std::int64_t row0 = j < full_cols ? full_rows : 0;
-            if (row0 == m) continue;
-            Accumulator* out = c + j * ldc;
-            for (std::int64_t l = first; l < last; ++l) {
-                const Accumulator value = b[l + j * ldb];
-                if (value == 0) continue;
-                const Input* left = a + l * lda;
-                for (std::int64_t i = row0; i < m; ++i)
-                    out[i] += static_cast<Accumulator>(left[i]) * value;
-            }
-        }
-        first = last;
-    }
-}
-
+// Portable exact kernel: one column of C at a time, k ascending; the
+// widening multiply-add vectorizes over the rows.
 struct BuiltinInt8 final : Int8Gemm {
     bool unsignedColumns() const override
     {
@@ -452,7 +365,17 @@ struct BuiltinInt8 final : Int8Gemm {
               std::int64_t ldc) const override
     {
         const auto* s = static_cast<const std::int8_t*>(s_raw);
-        portableExactGemm(m, n, k, r, ldr, s, lds, c, ldc);
+        for (std::int64_t j = 0; j < n; ++j) {
+            std::int32_t* out = c + j * ldc;
+            std::fill_n(out, m, 0);
+            for (std::int64_t l = 0; l < k; ++l) {
+                const std::int32_t b = s[l + j * lds];
+                if (b == 0) continue;
+                const std::int8_t* a = r + l * ldr;
+                for (std::int64_t i = 0; i < m; ++i)
+                    out[i] += static_cast<std::int32_t>(a[i]) * b;
+            }
+        }
     }
 };
 
@@ -1308,20 +1231,18 @@ struct Context::Impl {
                             w.product[i] = w.integer[i];
                         values = w.product.data();
                     } else {
-                        const double* left =
-                            r.f64.data() +
-                            static_cast<std::size_t>(t) * r.stride() + row0 +
-                            first * r.extent;
-                        const double* right =
-                            s.f64.data() +
-                            static_cast<std::size_t>(t) * s.stride() + first +
-                            col0 * s.depth;
                         using Map = Eigen::Map<const Eigen::MatrixXd, 0,
                                                Eigen::OuterStride<>>;
-                        const Map a(left, m, depth,
-                                    Eigen::OuterStride<>(r.extent));
-                        const Map b(right, depth, n,
-                                    Eigen::OuterStride<>(s.depth));
+                        const Map a(
+                            r.f64.data() +
+                                static_cast<std::size_t>(t) * r.stride() +
+                                row0 + first * r.extent,
+                            m, depth, Eigen::OuterStride<>(r.extent));
+                        const Map b(
+                            s.f64.data() +
+                                static_cast<std::size_t>(t) * s.stride() +
+                                first + col0 * s.depth,
+                            depth, n, Eigen::OuterStride<>(s.depth));
                         Eigen::Map<Eigen::MatrixXd> out(w.product.data(), m, n);
                         out.noalias() = a * b;  // exact: integers below 2^53
                         values = w.product.data();
