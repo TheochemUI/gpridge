@@ -897,6 +897,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             const Eigen::Index physical_dimensions =
                 3 * cov_func.getConfInfo().atoms_mov.type.size();
             if (channel_layout.completeCartesian(physical_dimensions) &&
+                channel_layout.repeatsCoordinates(x, physical_dimensions) &&
                 num_rep > 0 && b.rows() == Ddim_rows) {
                 Eigen::VectorXd alpha_for_alpha_k = b;
 #ifdef GPR_LINALG_SCALAPACK

@@ -102,6 +102,19 @@ public:
         return true;
     }
 
+    bool repeatsCoordinates(const EigenMatrix& rows,
+                            Eigen::Index dimensions) const
+    {
+        if (!valid_ || rows.rows() != rows_ || rows_per_channel_ <= 0 ||
+            dimensions <= 0 || rows.cols() < dimensions)
+            return false;
+        for (const auto& block: blocks_)
+            if (!(rows.block(block.start, 0, block.count, dimensions).array() ==
+                  rows.block(0, 0, block.count, dimensions).array()).all())
+                return false;
+        return true;
+    }
+
 private:
     std::vector<ObservationChannelBlock>::const_iterator find(Index_t channel) const
     {

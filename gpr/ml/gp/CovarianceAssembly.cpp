@@ -1174,12 +1174,7 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
 
     const Eigen::Index coordinate_dimensions =
         3 * sexpat_cov_func->getConfInfo().atoms_mov.type.size();
-    if (coordinate_dimensions <= 0 || x.cols() < coordinate_dimensions) return false;
-    for (Eigen::Index row = out.num_repetitive_indices; row < x.rows();
-         row += out.num_repetitive_indices)
-        if (!(x.block(row, 0, out.num_repetitive_indices, coordinate_dimensions).array() ==
-              x.block(0, 0, out.num_repetitive_indices, coordinate_dimensions).array()).all())
-            return false;
+    if (!channels.repeatsCoordinates(x, coordinate_dimensions)) return false;
 
     // Compute the per-pairtype distance ONCE at unit lengthscale. All
     // training-cov assembly blocks share these atom positions because
@@ -2288,6 +2283,51 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
 
     const int m = static_cast<int>(x1.rows());
     const int n = static_cast<int>(x2.rows());
+    const auto rectangular_tiles = [](const Eigen::VectorXd& indices,
+                                      Index_t tile_size) {
+        if (tile_size == 0 || indices.size() % tile_size != 0) return false;
+        for (Eigen::Index row = tile_size; row < indices.size(); ++row)
+            if (indices(row) != indices(row % tile_size)) return false;
+        return true;
+    };
+    if (!rectangular_tiles(x1_ind, obs_tile_size1) ||
+        !rectangular_tiles(x2_ind, obs_tile_size2)) {
+        const auto rows = buildStructuredPermutation(x1_ind);
+        const auto columns = buildStructuredPermutation(x2_ind);
+        const EigenMatrix grouped_x1 = permuteMatrixRows(x1, rows);
+        const EigenMatrix grouped_x2 = permuteMatrixRows(x2, columns);
+        const Eigen::VectorXd grouped_ind1 = permuteVector(x1_ind, rows);
+        const Eigen::VectorXd grouped_ind2 = permuteVector(x2_ind, columns);
+        Eigen::VectorXd derivatives1, derivatives2;
+        extractUniqueIndices(grouped_ind1, derivatives1);
+        extractUniqueIndices(grouped_ind2, derivatives2);
+        EigenMatrix covariance;
+        applyCrossCovarianceFunction(
+            grouped_x1, grouped_x2, grouped_ind1, derivatives1, grouped_ind2,
+            derivatives2, *sexpat_cov_func, covariance, /*do_reduce=*/false);
+        addConstantCovarianceBlock(const_cov_fun.get(), grouped_ind1,
+                                   grouped_ind2, covariance);
+        st.make_desc(m, n, desc);
+        const int leading = desc[8];
+        cov_dist.assign(static_cast<std::size_t>(leading) * st.local_cols(n),
+                        0.0);
+        for (int column = 0; column < n; ++column) {
+            const int global_column = columns.perm[column];
+            for (int row = 0; row < m; ++row) {
+                const int global_row = rows.perm[row];
+                if ((lower_only && global_row < global_column) ||
+                    !st.owns_global_entry(global_row, global_column))
+                    continue;
+                const int local_row = st.local_index_for_global(
+                    global_row, st.block_size(), st.myrow(), st.nprow());
+                const int local_column = st.local_index_for_global(
+                    global_column, st.block_size(), st.mycol(), st.npcol());
+                cov_dist[local_row + static_cast<std::size_t>(local_column) * leading] =
+                    covariance(row, column);
+            }
+        }
+        return;
+    }
     gpr::assertMsg(
         obs_tile_size1 > 0 && obs_tile_size2 > 0 && m % obs_tile_size1 == 0 &&
             n % obs_tile_size2 == 0,
