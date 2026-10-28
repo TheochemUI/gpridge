@@ -421,7 +421,8 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     Eigen::RowVectorXd mean_feat;
     Eigen::MatrixXd Q;
     std::vector<Eigen::MatrixXd> jac;
-    if (descriptor_layout && !buildDualDescriptors(x, l_feat, mean_feat, Q, jac))
+    if (descriptor_layout &&
+        !buildDualDescriptors(x, l_feat, mean_feat, Q, jac))
         return fail();
     const Eigen::Index dfeat = l_feat.size();
     if (report_level >= 2) {
@@ -936,8 +937,8 @@ void GaussianProcessRegression::predictPotentialHssvdDual(Observation& image1)
         sexpat_cov_func != nullptr &&
         std::abs(const_sigma2) <= std::numeric_limits<double>::epsilon();
     const bool alpha_k_layout =
-        full_cartesian_training_dimension_ == D &&
-        D >= 0 && R_matrix.rows() > 0 &&
+        full_cartesian_training_dimension_ == D && D >= 0 &&
+        R_matrix.rows() > 0 &&
         R_matrix.rows() == hssvd_dual_predict_weights_.size() && (D + 1) > 0 &&
         R_matrix.rows() % (D + 1) == 0;
     if (use_alpha_k_predict_mean_ && sexpat_only_kernel && alpha_k_layout) {
@@ -1573,7 +1574,8 @@ Eigen::VectorXi GaussianProcessRegression::hssvdTrainingChannelsForQueries(
             Eigen::VectorXi::Constant(N_im * (D + 1), -1);
         for (Eigen::Index row = 0; row < R_matrix.rows(); ++row) {
             const double raw_channel = R_indices(row);
-            if (!detail::validObservationChannel(raw_channel) || raw_channel > D)
+            if (!detail::validObservationChannel(raw_channel) ||
+                raw_channel > D)
                 continue;
             const auto channel = static_cast<Eigen::Index>(raw_channel);
             for (Eigen::Index image = 0; image < N_im; ++image) {
@@ -1586,9 +1588,8 @@ Eigen::VectorXi GaussianProcessRegression::hssvdTrainingChannelsForQueries(
         }
         return training_channels;
     }
-    if (full_cartesian_training_dimension_ != D ||
-        R_matrix.cols() != D + 1 || R_matrix.rows() <= 0 ||
-        R_matrix.rows() % (D + 1) != 0) {
+    if (full_cartesian_training_dimension_ != D || R_matrix.cols() != D + 1 ||
+        R_matrix.rows() <= 0 || R_matrix.rows() % (D + 1) != 0) {
         return Eigen::VectorXi();
     }
     const Eigen::Index ntrain = R_matrix.rows() / (D + 1);
@@ -2050,7 +2051,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
 {
     auto& st = backend().distributed();
     const detail::ObservationChannelLayout channels(x_ind);
-    const bool rectangular = channels.valid() && channels.rowsPerChannel() > 0 &&
+    const bool rectangular = channels.valid() &&
+                             channels.rowsPerChannel() > 0 &&
                              hasTrainingPermutation();
     const Index_t obs_tile_size =
         static_cast<Index_t>(detail::storedObservationChannelCount(x_ind));
@@ -2074,7 +2076,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         return false;
     }
 
-    const Index_t n_obs = rectangular ? static_cast<Index_t>(n) / obs_tile_size : 0;
+    const Index_t n_obs =
+        rectangular ? static_cast<Index_t>(n) / obs_tile_size : 0;
 
     const int local_rows = st.local_rows(n);
     const EigenMatrix x_tiled = permuteTrainingRows(x);
@@ -2137,7 +2140,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     // the tiled layout; part of what the cached factor represents.
     const auto training_noise = [&](Eigen::Index rows) {
         if (!rectangular)
-            return lik_gaussian->evaluateTrainingVariance(x_tiled.topRows(rows));
+            return lik_gaussian->evaluateTrainingVariance(
+                x_tiled.topRows(rows));
         Eigen::VectorXd noise(rows);
         for (Eigen::Index start = 0; start + obs_tile_size <= rows;
              start += obs_tile_size)
@@ -2156,7 +2160,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
                                              /*serial_per_rank=*/true,
                                              /*include_constant=*/false);
             if (hasTrainingPermutation())
-                covariance = permuteSymmetricMatrix(covariance, training_permutation_);
+                covariance =
+                    permuteSymmetricMatrix(covariance, training_permutation_);
             for (int column = 0; column < n; ++column)
                 for (int row = column; row < n; ++row) {
                     if (!st.owns_global_entry(row, column)) continue;
@@ -2164,8 +2169,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
                         row, st.block_size(), st.myrow(), st.nprow());
                     const int local_column = st.local_index_for_global(
                         column, st.block_size(), st.mycol(), st.npcol());
-                    cov_dist[local_row + static_cast<std::size_t>(local_column) * local_rows] =
-                        covariance(row, column);
+                    cov_dist[local_row +
+                             static_cast<std::size_t>(local_column) *
+                                 local_rows] = covariance(row, column);
                 }
             return cov_dist;
         }
@@ -2260,9 +2266,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     // a count-dependent nugget requires a full rebuild.
     auto attempt_append = [&]() -> bool {
         auto& signature = distributed_factor_signature_;
-        if (!rectangular || !signature.valid || use_correction_ || principled_nugget_ ||
-            signature.nugget_coefficient != 0.0 || lik_gaussian == nullptr ||
-            sexpat_cov_func->usesManifoldChart() ||
+        if (!rectangular || !signature.valid || use_correction_ ||
+            principled_nugget_ || signature.nugget_coefficient != 0.0 ||
+            lik_gaussian == nullptr || sexpat_cov_func->usesManifoldChart() ||
             sexpat_cov_func->usesGeodesicHeatKernel() ||
             signature.configured_jitter != jitter_sigma2 ||
             !detail::sameSexpatGeometry(signature.kernel_configuration,
@@ -2276,7 +2282,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             !(x_tiled.topRows(n_old).array() == signature.rows.array()).all())
             return false;
         if (signature.indices.size() != n_old ||
-            !(x_ind_tiled.head(n_old).array() == signature.indices.array()).all())
+            !(x_ind_tiled.head(n_old).array() == signature.indices.array())
+                 .all())
             return false;
         if (signature.constant.size() != n_old ||
             !(constant_update.head(n_old).array() == signature.constant.array())
@@ -2467,7 +2474,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         signature.configured_jitter = jitter_sigma2;
         signature.jitter = extra_jitter;
         signature.nugget_coefficient = kernelNuggetCoefficient(n);
-        signature.valid = rectangular && !use_correction_ && lik_gaussian != nullptr &&
+        signature.valid = rectangular && !use_correction_ &&
+                          lik_gaussian != nullptr &&
                           !sexpat_cov_func->usesManifoldChart() &&
                           !sexpat_cov_func->usesGeodesicHeatKernel();
     };
@@ -2536,9 +2544,8 @@ bool GaussianProcessRegression::trainingFactorAppendable(
     for (Eigen::Index row = channels; row < rows; ++row)
         if (signature.indices(row) != signature.indices(row % channels))
             return false;
-    if (observations <= rows / channels ||
-        sexpat_cov_func == nullptr || lik_gaussian == nullptr ||
-        use_correction_ || principled_nugget_ ||
+    if (observations <= rows / channels || sexpat_cov_func == nullptr ||
+        lik_gaussian == nullptr || use_correction_ || principled_nugget_ ||
         signature.nugget_coefficient != 0.0 || signature.manifold_chart ||
         signature.geodesic_heat || sexpat_cov_func->usesManifoldChart() ||
         sexpat_cov_func->usesGeodesicHeatKernel() ||

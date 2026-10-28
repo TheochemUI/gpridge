@@ -384,12 +384,14 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
     if (!training_channels.valid() || !prediction_channels.valid() ||
         ind_Ddim.size() != x1.rows() || ind_Ddim2.size() != x2.rows() ||
         weights.size() != x1.rows())
-        throw std::invalid_argument("cross covariance channels have invalid shape");
+        throw std::invalid_argument(
+            "cross covariance channels have invalid shape");
     Eigen::Index max_prediction_rows = prediction_channels.block(0).count;
     for (Eigen::Index channel = 0; channel < uDdim2.size(); ++channel)
         max_prediction_rows = std::max(
             max_prediction_rows,
-            prediction_channels.block(static_cast<Index_t>(uDdim2(channel))).count);
+            prediction_channels.block(static_cast<Index_t>(uDdim2(channel)))
+                .count);
 
     output.resize(x2.rows());
     output.setZero();
@@ -418,8 +420,7 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
         const auto matrix_block = !transpose_field ? field : field.transpose();
         block_contribs.row(block_idx).head(col_block.count) =
             contract(matrix_block, weight_block).transpose();
-        block_cols[static_cast<size_t>(block_idx)] =
-            col_block.start;
+        block_cols[static_cast<size_t>(block_idx)] = col_block.start;
         block_sizes[static_cast<size_t>(block_idx)] = col_block.count;
     };
 
@@ -658,7 +659,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
     FieldMatrixd gprior_cf;
     const detail::ObservationChannelLayout channel_layout(ind_Ddim);
     if (!channel_layout.valid())
-        throw std::invalid_argument("observation channels must be grouped in order");
+        throw std::invalid_argument(
+            "observation channels must be grouped in order");
     Index_t number_of_rep_indices = getNumberOfRepetitiveIndices(ind_Ddim);
 
     // NOTE: ind_Ddim encodes pairtype-based repetitive indices; the block
@@ -769,7 +771,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         use_observation_tile_fast_path =
             channel_layout.rowsPerChannel() > 0 &&
             static_cast<Index_t>(st_for_gradient_layout.block_size()) ==
-            expected_tile_size;
+                expected_tile_size;
     }
     if (use_observation_tile_fast_path) {
         FieldMatrixd x_loc_probe_1(1, (Index_t)x.cols() + 1);
@@ -1229,9 +1231,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     const Eigen::Index start = channel.start;
                     for (size_t local_idx = 0; local_idx < obs_inds.size();
                          ++local_idx) {
-                        x_loc_subset.block(local_idx, 0, 1, x.cols()) =
-                            x.block(start + obs_inds[local_idx], 0,
-                                    1, x.cols());
+                        x_loc_subset.block(local_idx, 0, 1, x.cols()) = x.block(
+                            start + obs_inds[local_idx], 0, 1, x.cols());
                     }
                 };
 
@@ -1261,8 +1262,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     std::vector<linalg::ExactSum>& trace_out,
                     std::vector<double>& quad_out) {
                     const double* inverse = _mpi_st.cached_inv();
-                    const Eigen::Index row_channel = channel_layout.ordinal(row_val);
-                    const Eigen::Index col_channel = channel_layout.ordinal(col_val);
+                    const Eigen::Index row_channel =
+                        channel_layout.ordinal(row_val);
+                    const Eigen::Index col_channel =
+                        channel_layout.ordinal(col_val);
                     if (row_channel < 0 || col_channel < 0) return;
                     const Eigen::Index stride =
                         static_cast<Eigen::Index>(tile_size);
@@ -1362,8 +1365,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     const bool transpose_field = false) {
                     ScopedPhaseTimer accumulate_timer(
                         PhaseTimers::gradient_accumulate_seconds);
-                    const Eigen::Index row_channel = channel_layout.ordinal(row_val);
-                    const Eigen::Index col_channel = channel_layout.ordinal(col_val);
+                    const Eigen::Index row_channel =
+                        channel_layout.ordinal(row_val);
+                    const Eigen::Index col_channel =
+                        channel_layout.ordinal(col_val);
                     if (row_channel < 0 || col_channel < 0) return;
                     if (single_rank_dense_trace &&
                         !check_dense_against_entrywise) {
@@ -1396,7 +1401,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     for (size_t local_j = 0; local_j < owned_obs_cols.size();
                          ++local_j) {
                         const Index_t obs_j = owned_obs_cols[local_j];
-                        const Index_t col_j_idx = obs_j * tile_size + col_channel;
+                        const Index_t col_j_idx =
+                            obs_j * tile_size + col_channel;
 
                         for (size_t local_i = 0;
                              local_i < owned_obs_rows.size(); ++local_i) {
@@ -1425,7 +1431,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     for (size_t local_i = 0; local_i < owned_obs_rows.size();
                          ++local_i) {
                         const Index_t obs_i = owned_obs_rows[local_i];
-                        const Index_t row_i_idx = obs_i * tile_size + row_channel;
+                        const Index_t row_i_idx =
+                            obs_i * tile_size + row_channel;
                         for (size_t local_j = 0;
                              local_j < owned_obs_cols.size(); ++local_j) {
                             const Index_t obs_j = owned_obs_cols[local_j];
@@ -1898,7 +1905,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     const Eigen::Index i_start = row_block.start;
                     const Eigen::Index j_start = col_block.start;
 
-                    for (Index_t local_i = 0; local_i < row_block.count; ++local_i) {
+                    for (Index_t local_i = 0; local_i < row_block.count;
+                         ++local_i) {
                         const Index_t global_i = i_start + local_i;
                         for (Index_t local_j = 0; local_j < col_block.count;
                              ++local_j) {

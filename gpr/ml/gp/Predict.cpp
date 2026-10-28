@@ -187,9 +187,8 @@ void GaussianProcessRegression::prepareDescriptorPredictor()
 {
     descriptor_predictor_ready_ = false;
     if (!descriptor_predictor_enabled_ || use_hssvd_backend_ ||
-        full_cartesian_training_dimension_ < 0 ||
-        sexpat_cov_func == nullptr || a.size() == 0 ||
-        R_matrix.rows() != a.size()) {
+        full_cartesian_training_dimension_ < 0 || sexpat_cov_func == nullptr ||
+        a.size() == 0 || R_matrix.rows() != a.size()) {
         return;
     }
     Eigen::VectorXd l_feat;
@@ -544,8 +543,8 @@ void GaussianProcessRegression::refreshHssvdDualForceJacobianWeights()
 
     if (sexpat_cov_func != nullptr &&
         full_cartesian_training_dimension_ == dof &&
-        R_matrix.rows() == total_weights &&
-        R_matrix.cols() == dof + 1 && R_matrix.rows() >= ntrain) {
+        R_matrix.rows() == total_weights && R_matrix.cols() == dof + 1 &&
+        R_matrix.rows() >= ntrain) {
         const Coord x_train = R_matrix.topRows(ntrain);
         SexpatCF::PreparedAlphaK prepared;
         if (sexpat_cov_func->prepareAlphaK(
