@@ -1151,7 +1151,8 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
     }
     const detail::ObservationChannelLayout channels(x_ind);
     if (!channels.valid())
-        throw std::invalid_argument("observation channels must be grouped in order");
+        throw std::invalid_argument(
+            "observation channels must be grouped in order");
     if (x_ind.size() != x.rows() || channels.rowsPerChannel() <= 0 ||
         channels.block(0).count == 0)
         return false;
@@ -2322,8 +2323,8 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
                     global_row, st.block_size(), st.myrow(), st.nprow());
                 const int local_column = st.local_index_for_global(
                     global_column, st.block_size(), st.mycol(), st.npcol());
-                cov_dist[local_row + static_cast<std::size_t>(local_column) * leading] =
-                    covariance(row, column);
+                cov_dist[local_row + static_cast<std::size_t>(local_column) *
+                                         leading] = covariance(row, column);
             }
         }
         return;

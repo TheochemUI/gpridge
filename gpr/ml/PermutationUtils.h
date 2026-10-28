@@ -30,12 +30,15 @@ inline bool validObservationChannel(double value)
            value == std::floor(value);
 }
 
-inline Eigen::Index storedObservationChannelCount(const Eigen::VectorXd& indices)
+inline Eigen::Index storedObservationChannelCount(
+    const Eigen::VectorXd& indices)
 {
     if (indices.size() == 0) return 0;
-    std::vector<double> channels(indices.data(), indices.data() + indices.size());
-    if (std::any_of(channels.begin(), channels.end(),
-                    [](double value) { return !validObservationChannel(value); }))
+    std::vector<double> channels(indices.data(),
+                                 indices.data() + indices.size());
+    if (std::any_of(channels.begin(), channels.end(), [](double value) {
+            return !validObservationChannel(value);
+        }))
         throw std::invalid_argument("observation channel index is invalid");
     std::sort(channels.begin(), channels.end());
     return std::unique(channels.begin(), channels.end()) - channels.begin();
@@ -70,14 +73,24 @@ public:
         }
     }
 
-    bool valid() const { return valid_; }
-    Eigen::Index channelCount() const { return blocks_.size(); }
-    Eigen::Index rowsPerChannel() const { return rows_per_channel_; }
+    bool valid() const
+    {
+        return valid_;
+    }
+    Eigen::Index channelCount() const
+    {
+        return blocks_.size();
+    }
+    Eigen::Index rowsPerChannel() const
+    {
+        return rows_per_channel_;
+    }
 
     ObservationChannelBlock block(Index_t channel) const
     {
         if (!valid_)
-            throw std::invalid_argument("observation channels must be grouped in order");
+            throw std::invalid_argument(
+                "observation channels must be grouped in order");
         const auto found = find(channel);
         return found != blocks_.end() && found->channel == channel
                    ? *found
@@ -110,17 +123,20 @@ public:
             return false;
         for (const auto& block: blocks_)
             if (!(rows.block(block.start, 0, block.count, dimensions).array() ==
-                  rows.block(0, 0, block.count, dimensions).array()).all())
+                  rows.block(0, 0, block.count, dimensions).array())
+                     .all())
                 return false;
         return true;
     }
 
 private:
-    std::vector<ObservationChannelBlock>::const_iterator find(Index_t channel) const
+    std::vector<ObservationChannelBlock>::const_iterator find(
+        Index_t channel) const
     {
-        return std::lower_bound(
-            blocks_.begin(), blocks_.end(), channel,
-            [](const auto& block, Index_t value) { return block.channel < value; });
+        return std::lower_bound(blocks_.begin(), blocks_.end(), channel,
+                                [](const auto& block, Index_t value) {
+                                    return block.channel < value;
+                                });
     }
 
     Eigen::Index rows_;
