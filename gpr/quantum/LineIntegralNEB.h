@@ -363,7 +363,7 @@ struct LineIntegralNEBResult {
     std::vector<PotentialEvaluation> native;
     LineIntegralNEBState state;
     std::size_t iterations{}, evaluations{}, batchEvaluations{};
-    bool converged{};
+    bool converged{}, trustRegionExit{};
     std::string failure;
 };
 struct LineIntegralFIREState {
@@ -454,7 +454,8 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
     const LineIntegralNEBBatch& potential,
     const LineIntegralNEBOptions& options = {},
     const std::function<void(const LineIntegralNEBResult&)>& retain = {},
-    LineIntegralFIREState* fireState = nullptr)
+    LineIntegralFIREState* fireState = nullptr,
+    const std::function<bool(const std::vector<Eigen::VectorXd>&)>& earlyStop = {})
 {
     if (!potential || initial.size() < 3 || !(options.timeStep > 0) ||
         !(options.maximumTimeStep >= options.timeStep) ||
@@ -600,6 +601,12 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
                 return result;
             }
             result.converged = true;
+            saveFireState();
+            return result;
+        }
+        if (earlyStop && earlyStop(result.path)) {
+            result.trustRegionExit = true;
+            result.failure = "LI-NEB native trust region exited";
             saveFireState();
             return result;
         }

@@ -286,14 +286,28 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
             result.surrogateEvaluations += points.size();
             return model.evaluate(points);
         };
+        auto trustRegionExit = [&](const std::vector<Eigen::VectorXd>& points) {
+            if (options.stringMethod) return false;
+            if constexpr (requires { model.nearestNativeDistance(points.front()); }) {
+                for (const auto& point: points)
+                    if (!model.ownsNativeObservation(point) &&
+                        model.nearestNativeDistance(point) >
+                            options.nativeTrustRadius)
+                        return true;
+            }
+            return false;
+        };
         LineIntegralNEBResult predicted;
         try {
             predicted = options.stringMethod
                             ? optimizeLineIntegralString(sourcePath, surrogate,
                                                          inner, {}, &fireState)
                             : optimizeLineIntegralNEB(sourcePath, surrogate,
-                                                      inner, {}, &fireState);
+                                                      inner, {}, &fireState,
+                                                      trustRegionExit);
             candidate = predicted.path;
+            if (predicted.trustRegionExit)
+                ++result.innerTrustRegionExits;
         } catch (const std::domain_error&) {
             predicted.path = sourcePath;
             predicted.converged = false;
