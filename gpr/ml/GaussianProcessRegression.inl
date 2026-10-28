@@ -1219,10 +1219,14 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             auto build_observation_subset =
                 [&](const Index_t dim_ind, const std::vector<Index_t>& obs_inds,
                     FieldMatrixd& x_loc_subset) {
+                    const auto channel = channel_layout.block(dim_ind);
+                    if (channel.count == 0) {
+                        x_loc_subset.resize(0, (Index_t)x.cols() + 1);
+                        return;
+                    }
                     x_loc_subset.resize(obs_inds.size(), (Index_t)x.cols() + 1);
                     x_loc_subset.setZero();
-                    const Eigen::Index start =
-                        channel_layout.block(dim_ind).start;
+                    const Eigen::Index start = channel.start;
                     for (size_t local_idx = 0; local_idx < obs_inds.size();
                          ++local_idx) {
                         x_loc_subset.block(local_idx, 0, 1, x.cols()) =
