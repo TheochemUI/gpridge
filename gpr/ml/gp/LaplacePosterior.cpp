@@ -290,6 +290,8 @@ bool GaussianProcessRegression::assembleLaplaceTrainingCovarianceFromGeometry(
         geometry.rows <= 0 || geometry.indices.rows() != geometry.rows) {
         return false;
     }
+    const detail::ObservationChannelLayout layout(geometry.indices);
+    if (!layout.valid()) return false;
 
     cov_matrix.resize(geometry.rows, geometry.rows);
     cov_matrix.setZero();
@@ -299,26 +301,26 @@ bool GaussianProcessRegression::assembleLaplaceTrainingCovarianceFromGeometry(
     auto add_geometry_block =
         [&](const Index_t row_value, const Index_t col_value,
             const FieldMatrixd& field, const bool transpose_field) -> bool {
-        const Index_t block_size = geometry.repetitive_block_size;
-        const Index_t row_start = row_value * block_size;
-        const Index_t col_start = col_value * block_size;
-        if (block_size <= 0 || row_start + block_size > cov_matrix.rows() ||
-            col_start + block_size > cov_matrix.cols()) {
+        const auto [row_start, row_count] = layout.block(row_value);
+        const auto [col_start, col_count] = layout.block(col_value);
+        if (row_count <= 0 || col_count <= 0 ||
+            row_start + row_count > cov_matrix.rows() ||
+            col_start + col_count > cov_matrix.cols()) {
             return false;
         }
         if (!transpose_field) {
-            if (field.rows() < block_size || field.cols() < block_size) {
+            if (field.rows() < row_count || field.cols() < col_count) {
                 return false;
             }
-            cov_matrix.block(row_start, col_start, block_size, block_size)
-                .noalias() += field.block(0, 0, block_size, block_size);
+            cov_matrix.block(row_start, col_start, row_count, col_count)
+                .noalias() += field.block(0, 0, row_count, col_count);
         } else {
-            if (field.rows() < block_size || field.cols() < block_size) {
+            if (field.rows() < col_count || field.cols() < row_count) {
                 return false;
             }
-            cov_matrix.block(row_start, col_start, block_size, block_size)
+            cov_matrix.block(row_start, col_start, row_count, col_count)
                 .noalias() +=
-                field.block(0, 0, block_size, block_size).transpose();
+                field.block(0, 0, col_count, row_count).transpose();
         }
         return true;
     };
@@ -593,9 +595,11 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
     extractUniqueIndices(R_indices, uDdim);
     extractUniqueIndices(R_mod_ind, uDdim2);
 
-    const Index_t num_rep1 = getNumberOfRepetitiveIndices(R_indices);
-    const Index_t num_rep2 = getNumberOfRepetitiveIndices(R_mod_ind);
-    if (num_rep1 <= 0 || num_rep2 <= 0) return false;
+    const detail::ObservationChannelLayout training_layout(R_indices);
+    const detail::ObservationChannelLayout query_layout(R_mod_ind);
+    if (!training_layout.valid() || !query_layout.valid() ||
+        training_layout.channelCount() == 0 || query_layout.channelCount() == 0)
+        return false;
 
     Eigen::VectorXd local_mean = Eigen::VectorXd::Zero(R_mod.rows());
     std::vector<Eigen::VectorXd> deterministic_factor_mean_vectors;
@@ -646,32 +650,32 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
         [&](const LaplacePosteriorFactor& factor, const std::size_t factor_idx,
             const Index_t row_val, const Index_t col_val,
             const FieldMatrixd& field, const bool transpose_field) -> bool {
-        const Index_t row_start = row_val * num_rep1;
-        const Index_t col_start = col_val * num_rep2;
-        if (row_start + num_rep1 > factor.alpha.size() ||
-            col_start + num_rep2 > local_mean.size()) {
+        const auto [row_start, row_count] = training_layout.block(row_val);
+        const auto [col_start, col_count] = query_layout.block(col_val);
+        if (row_start + row_count > factor.alpha.size() ||
+            col_start + col_count > local_mean.size()) {
             return false;
         }
         if ((!transpose_field &&
-             (field.rows() != num_rep1 || field.cols() != num_rep2)) ||
+             (field.rows() != row_count || field.cols() != col_count)) ||
             (transpose_field &&
-             (field.rows() != num_rep2 || field.cols() != num_rep1))) {
+             (field.rows() != col_count || field.cols() != row_count))) {
             return false;
         }
 
         const Eigen::Map<const Eigen::VectorXd> weight_block(
-            factor.alpha.data() + row_start, num_rep1);
+            factor.alpha.data() + row_start, row_count);
         Eigen::VectorXd contribution;
         if (transpose_field) {
             contribution = field * weight_block;
         } else {
             contribution = field.transpose() * weight_block;
         }
-        local_mean.segment(col_start, num_rep2).noalias() +=
+        local_mean.segment(col_start, col_count).noalias() +=
             factor.weight * contribution;
         if (factor_mean_vectors != nullptr) {
             (*factor_mean_vectors)[factor_idx]
-                .segment(col_start, num_rep2)
+                .segment(col_start, col_count)
                 .noalias() += contribution;
         }
         return true;
@@ -819,26 +823,28 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
                     const auto& factor = state.factors[k];
                     if (!factor_contributes(factor)) continue;
 
-                    const Index_t row_start = row_val * num_rep1;
-                    const Index_t col_start = col_val * num_rep2;
-                    if (row_start + num_rep1 > factor.alpha.size() ||
-                        col_start + num_rep2 > local_mean.size()) {
+                    const auto [row_start, row_count] =
+                        training_layout.block(row_val);
+                    const auto [col_start, col_count] =
+                        query_layout.block(col_val);
+                    if (row_start + row_count > factor.alpha.size() ||
+                        col_start + col_count > local_mean.size()) {
                         return false;
                     }
 
                     const Eigen::Map<const Eigen::VectorXd> weight_block(
-                        factor.alpha.data() + row_start, num_rep1);
+                        factor.alpha.data() + row_start, row_count);
                     Eigen::VectorXd contribution;
                     if (!sexpat_cov_func->applyCrossBlockGeometryToVector(
                             block_geometry, factor.theta, weight_block,
                             transpose_field, contribution)) {
                         return false;
                     }
-                    local_mean.segment(col_start, num_rep2).noalias() +=
+                    local_mean.segment(col_start, col_count).noalias() +=
                         factor.weight * contribution;
                     if (factor_mean_vectors != nullptr) {
                         (*factor_mean_vectors)[k]
-                            .segment(col_start, num_rep2)
+                            .segment(col_start, col_count)
                             .noalias() += contribution;
                     }
                 }

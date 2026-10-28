@@ -6,11 +6,116 @@
 #define GPR_ML_PERMUTATIONUTILS_H_
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
+#include <stdexcept>
 #include <vector>
 
 #include "../../data_types/EigenHelpers.h"
 
 namespace gpr {
+
+namespace detail {
+
+struct ObservationChannelBlock {
+    Index_t channel;
+    Eigen::Index start;
+    Eigen::Index count;
+};
+
+inline bool validObservationChannel(double value)
+{
+    return std::isfinite(value) && value >= 0.0 &&
+           value <= std::numeric_limits<Index_t>::max() &&
+           value == std::floor(value);
+}
+
+inline Eigen::Index storedObservationChannelCount(const Eigen::VectorXd& indices)
+{
+    std::vector<double> channels(indices.data(), indices.data() + indices.size());
+    if (std::any_of(channels.begin(), channels.end(),
+                    [](double value) { return !validObservationChannel(value); }))
+        throw std::invalid_argument("observation channel index is invalid");
+    std::sort(channels.begin(), channels.end());
+    return std::unique(channels.begin(), channels.end()) - channels.begin();
+}
+
+class ObservationChannelLayout {
+public:
+    explicit ObservationChannelLayout(const Eigen::VectorXd& indices)
+        : rows_(indices.size())
+    {
+        for (Eigen::Index row = 0; row < indices.size(); ++row) {
+            const double value = indices(row);
+            if (!validObservationChannel(value) ||
+                (!blocks_.empty() && value < blocks_.back().channel)) {
+                valid_ = false;
+                blocks_.clear();
+                return;
+            }
+            const auto channel = static_cast<Index_t>(value);
+            if (blocks_.empty() || channel != blocks_.back().channel)
+                blocks_.push_back({channel, row, 1});
+            else
+                ++blocks_.back().count;
+        }
+        if (!blocks_.empty()) {
+            rows_per_channel_ = blocks_.front().count;
+            for (const auto& block: blocks_)
+                if (block.count != rows_per_channel_) {
+                    rows_per_channel_ = 0;
+                    break;
+                }
+        }
+    }
+
+    bool valid() const { return valid_; }
+    Eigen::Index channelCount() const { return blocks_.size(); }
+    Eigen::Index rowsPerChannel() const { return rows_per_channel_; }
+
+    ObservationChannelBlock block(Index_t channel) const
+    {
+        if (!valid_)
+            throw std::invalid_argument("observation channels must be grouped in order");
+        const auto found = find(channel);
+        return found != blocks_.end() && found->channel == channel
+                   ? *found
+                   : ObservationChannelBlock{channel, rows_, 0};
+    }
+
+    Eigen::Index ordinal(Index_t channel) const
+    {
+        const auto found = find(channel);
+        return found != blocks_.end() && found->channel == channel
+                   ? found - blocks_.begin()
+                   : -1;
+    }
+
+    bool completeCartesian(Eigen::Index dimensions) const
+    {
+        if (!valid_ || rows_per_channel_ <= 0 || dimensions < 0 ||
+            channelCount() != dimensions + 1)
+            return false;
+        for (Eigen::Index channel = 0; channel < channelCount(); ++channel)
+            if (blocks_[channel].channel != channel) return false;
+        return true;
+    }
+
+private:
+    std::vector<ObservationChannelBlock>::const_iterator find(Index_t channel) const
+    {
+        return std::lower_bound(
+            blocks_.begin(), blocks_.end(), channel,
+            [](const auto& block, Index_t value) { return block.channel < value; });
+    }
+
+    Eigen::Index rows_;
+    std::vector<ObservationChannelBlock> blocks_;
+    Eigen::Index rows_per_channel_ = 0;
+    bool valid_ = true;
+};
+
+}  // namespace detail
 
 struct StructuredPermutation {
     std::vector<Index_t> perm;
@@ -56,17 +161,13 @@ inline StructuredPermutation buildObservationTiledPermutation(
 
     if (n == 0) return p;
 
-    const Index_t n_blocks = static_cast<Index_t>(ind_Ddim.maxCoeff()) + 1;
-    const Index_t block_rows = n / n_blocks;
+    const detail::ObservationChannelLayout channels(ind_Ddim);
+    const Index_t n_blocks = static_cast<Index_t>(channels.channelCount());
+    const Index_t block_rows = static_cast<Index_t>(channels.rowsPerChannel());
 
-    // Structural invariant: ind_Ddim is the augmented training-row index
-    // vector, so n = n_obs * (D + 1) and is exactly divisible by
-    // n_blocks = D + 1. If the caller passes a malformed vector
-    // (n % n_blocks != 0) the inner-loop count truncates and the
-    // subsequent inv_perm fill reads beyond p.perm; return an empty
-    // permutation so the caller's permute*/unpermute* path falls back
-    // to identity instead of touching uninitialised inv_perm slots.
-    if (block_rows * n_blocks != n) {
+    // A tile contains one row from each stored channel. Unequal channel
+    // counts have no rectangular observation-tiled representation.
+    if (!channels.valid() || block_rows == 0) {
         p.perm.clear();
         p.inv_perm.assign(static_cast<size_t>(n), -1);
         return p;
