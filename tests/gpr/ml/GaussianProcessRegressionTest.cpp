@@ -6350,11 +6350,10 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_FALSE(geometry.shared_coordinates);
     EXPECT_TRUE(geometry.streamed);
     EigenMatrix expected = assembleCrossCovarianceReference(
-        *this, rows, rows, x1_ind, x1_ind,
-        this->getSexpAtCovarianceFunction());
-    expected += assembleCrossCovarianceReference(
-        *this, rows, rows, x1_ind, x1_ind,
-        this->getConstantCovarianceFunction());
+        *this, rows, rows, x1_ind, x1_ind, this->getSexpAtCovarianceFunction());
+    expected +=
+        assembleCrossCovarianceReference(*this, rows, rows, x1_ind, x1_ind,
+                                         this->getConstantCovarianceFunction());
     expected.diagonal() +=
         this->getLikGaussian().evaluateTrainingVariance(rows);
 
