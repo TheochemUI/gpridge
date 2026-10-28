@@ -22,7 +22,10 @@ class NativeGPPath {
     std::size_t budget_, reservedHistorySites_;
     std::vector<V> points_;
     std::vector<PotentialEvaluation> values_;
-    bool dirty_{}, referenceEnabled_{}, referenceCorrectionValid_{};
+    bool dirty_{}, referenceEnabled_{}, referenceCorrectionValid_{},
+        referencePredictionValid_{};
+    std::size_t referenceRevision_{};
+    PotentialEvaluation referencePrediction_;
     V referencePhysical_;
     M referenceHessian_, referenceCorrection_;
     std::size_t fits_{}, curvatures_{}, referenceCurvatures_{};
@@ -117,6 +120,7 @@ class NativeGPPath {
             ++fits_;
             dirty_ = false;
             referenceCorrectionValid_ = false;
+            referencePredictionValid_ = false;
             fitSeconds_ += std::chrono::duration<double>(
                                std::chrono::steady_clock::now() - begin)
                                .count();
@@ -139,6 +143,73 @@ class NativeGPPath {
                     "Nonfinite calibrated search curvature");
         }
         return result;
+    }
+
+    void ensureTaylorReference()
+    {
+        ensureFitted();
+        if (!referenceCorrectionValid_) {
+            referenceCorrection_ =
+                referenceHessian_ - gpPhysicalCurvature(referencePhysical_);
+            if (!referenceCorrection_.allFinite())
+                throw std::runtime_error("Nonfinite Taylor curvature correction");
+            ++referenceCurvatures_;
+            referenceCorrectionValid_ = true;
+        }
+        if (!referencePredictionValid_) {
+            const auto values = model_.evaluate({metric_.weighted(referencePhysical_)});
+            if (values.size() != 1 || !std::isfinite(values[0].energy) ||
+                values[0].gradient.size() != metric_.dimension() ||
+                !values[0].gradient.allFinite())
+                throw std::runtime_error("Invalid GP Taylor reference prediction");
+            referencePrediction_ = values[0];
+            referencePrediction_.gradient =
+                metric_.roots().cwiseProduct(referencePrediction_.gradient);
+            if (!referencePrediction_.gradient.allFinite())
+                throw std::runtime_error("Nonfinite physical Taylor reference gradient");
+            referencePredictionValid_ = true;
+        }
+    }
+    std::vector<PotentialEvaluation> taylorValues(
+        const std::vector<V>& physical,
+        const PotentialEvaluation& nativeReferenceValue,
+        std::size_t referenceRevision)
+    {
+        if (physical.empty()) return {};
+        if (referenceRevision != referenceRevision_)
+            throw std::logic_error("Taylor potential requires its bound reference calibration");
+        std::vector<V> weighted;
+        weighted.reserve(physical.size());
+        for (const auto& point: physical) {
+            if (point.size() != metric_.dimension() || !point.allFinite())
+                throw std::invalid_argument("Finite matching physical Taylor sites required");
+            weighted.push_back(metric_.weighted(point));
+        }
+        ensureTaylorReference();
+        auto values = model_.evaluate(weighted);
+        if (values.size() != physical.size())
+            throw std::runtime_error("Taylor surrogate batch shape differs");
+        const V gradientCorrection =
+            nativeReferenceValue.gradient - referencePrediction_.gradient;
+        for (std::size_t j = 0; j < values.size(); ++j) {
+            auto& value = values[j];
+            if (!std::isfinite(value.energy) ||
+                value.gradient.size() != metric_.dimension() ||
+                !value.gradient.allFinite())
+                throw std::runtime_error("Invalid GP Taylor prediction");
+            const V delta = physical[j] - referencePhysical_;
+            const V gpGradient = metric_.roots().cwiseProduct(value.gradient);
+            value.energy = nativeReferenceValue.energy +
+                (value.energy - referencePrediction_.energy) +
+                gradientCorrection.dot(delta) +
+                .5 * delta.dot(referenceCorrection_ * delta);
+            value.gradient = nativeReferenceValue.gradient +
+                (gpGradient - referencePrediction_.gradient) +
+                referenceCorrection_ * delta;
+            if (!std::isfinite(value.energy) || !value.gradient.allFinite())
+                throw std::runtime_error("Nonfinite native Taylor surrogate value");
+        }
+        return values;
     }
 
 public:
@@ -180,6 +251,36 @@ public:
             .5 * (nativePhysicalHessian + nativePhysicalHessian.transpose());
         referenceEnabled_ = true;
         referenceCorrectionValid_ = false;
+        referencePredictionValid_ = false;
+        ++referenceRevision_;
+    }
+    // The scalar surrogate shares the calibrated search Hessian and matches
+    // the supplied native energy/gradient at the physical reference. Native
+    // labels and fluctuation Hessians retain their original ownership. Each
+    // returned potential is bound to its installed reference calibration.
+    PathPotential taylorSurrogatePotential(PotentialEvaluation nativeReferenceValue)
+    {
+        if (!referenceEnabled_ || !std::isfinite(nativeReferenceValue.energy) ||
+            nativeReferenceValue.gradient.size() != metric_.dimension() ||
+            !nativeReferenceValue.gradient.allFinite())
+            throw std::invalid_argument(
+                "Calibrated reference and finite matching physical native value required");
+        const auto revision = referenceRevision_;
+        auto result = native_;
+        result.evaluate = [this, nativeReferenceValue, revision](const V& x) {
+            return taylorValues({x}, nativeReferenceValue, revision).at(0);
+        };
+        result.evaluateBatch = [this, nativeReferenceValue, revision](
+                                   const std::vector<V>& points) {
+            return taylorValues(points, nativeReferenceValue, revision);
+        };
+        result.hessian = {};
+        result.searchHessian = [this, revision](const V& x) {
+            if (revision != referenceRevision_)
+                throw std::logic_error("Taylor potential requires its bound reference calibration");
+            return curvature(x);
+        };
+        return result;
     }
     PathPotential potential()
     {
