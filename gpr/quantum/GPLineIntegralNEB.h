@@ -462,6 +462,52 @@ public:
     {
         return hasObservation(q);
     }
+    // Distance in the inverse-distance feature metric used by the fitted GP.
+    double nearestNativeDistance(const Eigen::VectorXd& q) const
+    {
+        if (archive_.R.rows() == 0 || q.size() != metric_.dimension() ||
+            !q.allFinite())
+            return std::numeric_limits<double>::infinity();
+        const Eigen::VectorXd point = metric_.physical(q);
+        const auto& lengths =
+            gp_.getSexpAtCovarianceFunction().getLengthScaleRef();
+        if (lengths.size() == 0)
+            throw std::runtime_error(
+                "The fitted GP has no inverse-distance length scales");
+        const Eigen::Index atoms = configuration_.atoms_mov.type.size();
+        auto squaredFeatureDistance = [&](const Eigen::VectorXd& site) {
+            double squared = 0.;
+            for (Eigen::Index i = 0; i < atoms; ++i)
+                for (Eigen::Index j = i + 1; j < atoms; ++j) {
+                    const auto pair = configuration_.pairtype(
+                        configuration_.atoms_mov.type(0, i),
+                        configuration_.atoms_mov.type(0, j));
+                    if (pair < 0 ||
+                        (lengths.size() != 1 && pair >= lengths.size()))
+                        continue;
+                    const double length = lengths.size() == 1
+                        ? lengths.data()[0] : lengths(pair);
+                    const double left = box_.displacement(
+                        site.segment<3>(3 * i),
+                        site.segment<3>(3 * j)).norm();
+                    const double right = box_.displacement(
+                        point.segment<3>(3 * i),
+                        point.segment<3>(3 * j)).norm();
+                    if (!(length > 0.) || !std::isfinite(length) ||
+                        !(left > 0.) || !(right > 0.))
+                        throw std::domain_error(
+                            "The GP trust metric requires finite nonzero pair distances");
+                    const double delta = (1. / left - 1. / right) / length;
+                    squared += delta * delta;
+                }
+            return squared;
+        };
+        double squared = std::numeric_limits<double>::infinity();
+        for (Eigen::Index row = 0; row < archive_.R.rows(); ++row)
+            squared = std::min(squared, squaredFeatureDistance(
+                archive_.R.row(row).transpose()));
+        return std::sqrt(squared);
+    }
     bool nativeObservation(const Eigen::VectorXd& q,
                            PotentialEvaluation& value) const
     {
@@ -588,7 +634,7 @@ struct GPLineIntegralNEBOptions {
     LineIntegralNEBOptions path;
     std::size_t maximumOuterIterations{64}, innerIterations{200},
         nativeRecoveryIterations{8};
-    double maximumProposalDisplacement{.1};
+    double maximumProposalDisplacement{.1}, nativeTrustRadius{1.};
     LineIntegralProposalAcceptance proposalAcceptance{
         LineIntegralProposalAcceptance::ForceDescent};
     std::size_t nativeInteriorCorrections{4};
