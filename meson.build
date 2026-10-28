@@ -1826,6 +1826,7 @@ if get_option('do_install')
             'TwistedConstraintNewton.h',
             'MidpointTaylorAction.h',
             'PotentialPath.h',
+            'ConstrainedImaginaryTimePath.h',
             'HarmonicReference.h',
             'AmplitudeContinuation.h',
             'SaddleFamilyRate.h',
