@@ -254,6 +254,11 @@ const SexpatCF::CrossBlockGeometry* resolveTrainingBlockGeometry(
     FieldMatrixIdx dims1(1, 1), dims2(1, 1);
     dims1(0, 0) = block.block_n;
     dims2(0, 0) = block.block_m;
+    if (!geom.shared_coordinates)
+        return covariance.buildCrossBlockGeometry(
+                   *x1, *x2, block.derivative_options, dims1, dims2, scratch)
+                   ? &scratch
+                   : nullptr;
     if (!covariance.buildCrossBlockDerivativesOnly(
             *x1, *x2, block.derivative_options, dims1, dims2, scratch)) {
         return nullptr;
@@ -293,6 +298,7 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
 /// assembleMatrixOfRepetitiveCoordinates lays them out.
 [[nodiscard]] bool pairLocalCoversGeometry(const TrainingKernelGeometry& geom)
 {
+    if (!geom.shared_coordinates) return false;
     const auto& local = geom.pair_local;
     // uDdim lists the gradient channels 1..D; the energy channel 0 is
     // implicit.
@@ -593,6 +599,7 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
     // by worker count; shared matrices are allocated before workers enter.
     workspace.local().forEach(workers, [&](std::size_t worker) {
         FieldMatrixd block_out;
+        FieldMatrixd block_kernel;
         std::vector<FieldMatrixd> block_derivatives;
         SexpatCF::CrossBlockGeometry streamed_scratch;
         for (std::size_t task = worker; task < owned.size(); task += workers) {
@@ -605,14 +612,30 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
 
             const bool energy_block = block.derivative_options == 0;
             const SexpatCF::CrossBlockGeometry* block_geometry = nullptr;
+            const FieldMatrixd* kernel = &shared_kernel;
+            const std::vector<FieldMatrixd>* distances =
+                &geom.shared_distance_neg_per_pt;
             if (energy_block) {
                 block_out = shared_kernel;
             } else {
                 block_geometry = resolveTrainingBlockGeometry(
                     sexpat_cf, geom, block, streamed_scratch);
-                if (block_geometry == nullptr ||
+                if (block_geometry == nullptr) {
+                    valid_workers[worker] = 0;
+                    return;
+                }
+                if (!geom.shared_coordinates) {
+                    distances = &block_geometry->distance;
+                    if (!sexpat_cf.buildSharedKernel(*distances, theta,
+                                                     block_kernel)) {
+                        valid_workers[worker] = 0;
+                        return;
+                    }
+                    kernel = &block_kernel;
+                }
+                if (
                     !sexpat_cf.evaluateCrossBlockGeometryWithSharedKernel(
-                        *block_geometry, shared_kernel, theta, block_out)) {
+                        *block_geometry, *kernel, theta, block_out)) {
                     valid_workers[worker] = 0;
                     return;
                 }
@@ -632,22 +655,22 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
                 bool valid = false;
                 if (energy_block) {
                     valid = sexpat_cf.calculateGradOfCovMatrixFromGeometry(
-                        shared_kernel, geom.shared_distance_neg_per_pt, theta,
+                        *kernel, *distances, theta,
                         block_derivatives, derivative_indices);
                 } else if (block.derivative_options ==
                            OptionsForGradCalculation::D1) {
                     valid =
                         sexpat_cf
                             .calculateGradOfCovMatrixWithDerivativesFromGeometry(
-                                *block_geometry, shared_kernel,
-                                geom.shared_distance_neg_per_pt, theta,
+                                *block_geometry, *kernel,
+                                *distances, theta,
                                 block_derivatives, derivative_indices);
                 } else {
                     valid =
                         sexpat_cf
                             .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
-                                *block_geometry, shared_kernel,
-                                geom.shared_distance_neg_per_pt, theta,
+                                *block_geometry, *kernel,
+                                *distances, theta,
                                 block_derivatives, derivative_indices);
                 }
                 if (!valid ||
@@ -661,7 +684,7 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
                                (*covariance_derivatives)[i + 1]);
             }
             if (contract_only) {
-                const Eigen::Index rows = shared_kernel.rows();
+                const Eigen::Index rows = block_out.rows();
                 const Eigen::Index row =
                     observationChannelBlock(ind_Ddim, block.block_n).start;
                 const Eigen::Index col =
@@ -1175,7 +1198,7 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
 
     const Eigen::Index coordinate_dimensions =
         3 * sexpat_cov_func->getConfInfo().atoms_mov.type.size();
-    if (!channels.repeatsCoordinates(x, coordinate_dimensions)) return false;
+    out.shared_coordinates = channels.repeatsCoordinates(x, coordinate_dimensions);
 
     // Compute the per-pairtype distance ONCE at unit lengthscale. All
     // training-cov assembly blocks share these atom positions because
@@ -1200,7 +1223,7 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
 
     // The pair-local tiles serve every assembly and gradient that can use
     // them; the block geometry below remains for the others.
-    if (use_pair_local_tiles_)
+    if (use_pair_local_tiles_ && out.shared_coordinates)
         (void)pairlocal::buildGeometry(sexpat_cov_func->getConfInfo(),
                                        Eigen::MatrixXd(x_loc_0),
                                        out.pair_local);
@@ -1277,13 +1300,14 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
         // Explicit streaming of one-use geometry requests the factored
         // builder. A reusable cache keeps its arithmetic when it spills.
         const bool factored_derivatives =
-            out.pair_local.valid ||
-            (!reused && (bytes > working_set || force_streamed));
+            out.shared_coordinates &&
+            (out.pair_local.valid ||
+             (!reused && (bytes > working_set || force_streamed)));
         const auto budget =
             factored_derivatives
                 ? linalg::AvailableMemory{}
                 : geometryCacheBudgetBytes(backend().memorySharingRanks());
-        out.streamed = factored_derivatives ||
+        out.streamed = !out.shared_coordinates || factored_derivatives ||
                        (budget && bytes > static_cast<double>(*budget)) ||
                        force_streamed;
         if (out.streamed) {

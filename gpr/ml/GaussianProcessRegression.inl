@@ -750,6 +750,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             serial_per_rank && hssvd_trace_basis_ != nullptr;
         if ((!serial_per_rank || serial_hssvd_trace) &&
             training_geom != nullptr && training_geom->valid &&
+            training_geom->shared_coordinates &&
             training_geom->n == x.rows()) {
             grad_geom_handle = training_geom;
             grad_geom_theta = cov_func.combineParameters();
@@ -2662,7 +2663,7 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
 
         int mpi_blk = 0;
 
-        FieldMatrixd block_first, block_second;
+        FieldMatrixd block_first, block_second, block_kernel;
         SexpatCF::CrossBlockGeometry streamed_scratch;
         for (const auto& block: geom.blocks) {
             const bool own =
@@ -2673,27 +2674,37 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
                                              streamed_scratch);
             if (block_geometry == nullptr) return false;
             ++geom.directional_geometry_blocks_for_testing;
+            const FieldMatrixd* kernel = &shared_kernel;
+            const std::vector<FieldMatrixd>* distances =
+                &geom.shared_distance_neg_per_pt;
+            if (!geom.shared_coordinates && block.derivative_options != 0) {
+                distances = &block_geometry->distance;
+                if (!sexpat_cov_func->buildSharedKernel(*distances, theta,
+                                                        block_kernel))
+                    return false;
+                kernel = &block_kernel;
+            }
 
             bool ok = false;
             if (block.derivative_options == 0) {
                 ok = sexpat_cov_func
                          ->calculateDirectionalCovarianceMatrixFromGeometry(
-                             shared_kernel, geom.shared_distance_neg_per_pt,
+                             *kernel, *distances,
                              theta, direction, block_first, block_second);
             } else if (block.derivative_options ==
                        OptionsForGradCalculation::D1) {
                 ok =
                     sexpat_cov_func
                         ->calculateDirectionalCovarianceMatrixWithDerivativesFromGeometry(
-                            *block_geometry, shared_kernel,
-                            geom.shared_distance_neg_per_pt, theta, direction,
+                            *block_geometry, *kernel,
+                            *distances, theta, direction,
                             block_first, block_second);
             } else {
                 ok =
                     sexpat_cov_func
                         ->calculateDirectionalCovarianceMatrixWithDerivatives2FromGeometry(
-                            *block_geometry, shared_kernel,
-                            geom.shared_distance_neg_per_pt, theta, direction,
+                            *block_geometry, *kernel,
+                            *distances, theta, direction,
                             block_first, block_second);
             }
             if (!ok || block_first.size() == 0 || block_second.size() == 0)

@@ -185,6 +185,8 @@ struct TrainingKernelGeometrySubset {
 
 struct TrainingKernelGeometry {
     std::vector<TrainingKernelGeometryBlock> blocks;
+    /// Channel blocks carry the same Cartesian positions.
+    bool shared_coordinates = true;
     // Shared per-pairtype distance tensor at unit lengthscale (negated,
     // matching the sign convention of buildCrossBlockGeometry). Stored
     // once: every block in the training-cov assembly shares the same
@@ -235,6 +237,7 @@ struct TrainingKernelGeometry {
     void clear()
     {
         streamed = false;
+        shared_coordinates = true;
         x_loc_by_dim.clear();
         factors = FactoredTrainingGeometry{};
         lazy_factors.reset();
