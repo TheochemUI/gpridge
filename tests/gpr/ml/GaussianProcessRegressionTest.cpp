@@ -8298,7 +8298,7 @@ TEST_F(GaussianProcessRegressionTest,
 {
     AtomsConfiguration configuration = conf_info;
     configuration.atoms_mov.type = FieldMatrixIdx::Zero(1, 1);
-    configuration.atomicNrs = FieldMatrixIdx::Ones(1, 1);
+    configuration.atomicNrs = FieldMatrixi::Ones(1, 1);
     configuration.atoms_mov.positions = x1.block(0, 0, 1, 3);
     InputParameters parameters;
     this->initialize(parameters, configuration);
