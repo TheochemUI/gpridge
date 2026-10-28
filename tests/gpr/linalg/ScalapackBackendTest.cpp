@@ -75,8 +75,6 @@ TEST(ScalapackBackendTest, ColumnVectorGatherPreservesDisjointValues)
               0);
     EXPECT_THROW(state.gather_colvector_root(nullptr, empty_descriptor, -1),
                  std::invalid_argument);
-    EXPECT_THROW(state.gather_colvector_root(nullptr, empty_descriptor, 1),
-                 std::invalid_argument);
     const int ranks = state.nprocs();
     const double values[] = {
         0.0,
