@@ -288,6 +288,39 @@ void selectiveEndpointProjection(bool reusesNative)
               ? "Full-band acceptance reuses archived native observations"
               : "Full-band acceptance measures points with no archived row");
 }
+
+struct TrustBoundaryModel {
+    std::vector<V> owned;
+    bool ownsNativeObservation(const V& value) const
+    {
+        return std::any_of(owned.begin(), owned.end(), [&](const V& point) {
+            return (point - value).norm() < 1e-12;
+        });
+    }
+    double nearestNativeDistance(const V& value) const
+    {
+        return std::abs(value[0]) > .5 ? .2 : .001;
+    }
+};
+
+void selectiveEndpointTrustQueries()
+{
+    std::vector<V> path;
+    path.push_back(point(-1));
+    path.push_back(point(0));
+    path.push_back(point(1));
+    TrustBoundaryModel model;
+    auto required = bench::selectiveEndpointTrustQueries(path, model, .01);
+    check(required.size() == 2 && required[0] == 0 && required[1] == 2,
+          "Both GP-only endpoints outside the native trust radius are queried");
+    model.owned.push_back(path.front());
+    required = bench::selectiveEndpointTrustQueries(path, model, .01);
+    check(required.size() == 1 && required[0] == 2,
+          "An endpoint already owned by the native archive needs no query");
+    rejects(
+        [&] { (void)bench::selectiveEndpointTrustQueries(path, model, 0.); },
+        "A nonpositive native trust radius is rejected");
+}
 }  // namespace
 
 int main()
@@ -299,6 +332,7 @@ int main()
         stopping();
         selectiveEndpointProjection(true);
         selectiveEndpointProjection(false);
+        selectiveEndpointTrustQueries();
         std::cout << checks << " spatial benchmark diagnostics checks\n";
         return 0;
     } catch (const std::exception& error) {
