@@ -289,6 +289,124 @@ void selectiveEndpointProjection(bool reusesNative)
               : "Full-band acceptance measures points with no archived row");
 }
 
+struct StrictSelectiveModel : ExactSelectiveModel {
+    bool allImagesOutsideTrust = false;
+    std::vector<std::vector<V>> requiredFits;
+    void fitArchivedBand(const std::vector<V>&, const std::vector<V>& required,
+                         std::size_t maximumSites)
+    {
+        std::vector<V> unique;
+        for (const auto& point: required) {
+            if (!ownsNativeObservation(point))
+                throw std::invalid_argument(
+                    "Required GP site has no native observation owner");
+            if (std::none_of(unique.begin(), unique.end(), [&](const V& q) {
+                    return (q - point).norm() < 1e-12;
+                }))
+                unique.push_back(point);
+        }
+        if (unique.size() > maximumSites)
+            throw std::invalid_argument(
+                "Required native observations exceed the fitting budget");
+        requiredFits.push_back(required);
+    }
+    std::vector<PotentialEvaluation> evaluate(const std::vector<V>& points)
+    {
+        std::vector<PotentialEvaluation> result(points.size());
+        for (std::size_t node = 0; node < points.size(); ++node)
+            if (!nativeObservation(points[node], result[node]))
+                result[node] = value(points[node]);
+        return result;
+    }
+    std::vector<Variance> posteriorPointVariance(const std::vector<V>& points)
+    {
+        std::vector<Variance> result(points.size());
+        if (allImagesOutsideTrust && points.size() > 2)
+            result[1].massGradientTrace = 1.;
+        return result;
+    }
+    double nearestNativeDistance(const V& point) const
+    {
+        return allImagesOutsideTrust || point[0] < 0 ? .2 : .001;
+    }
+};
+
+void selectiveEndpointArchiveRequirements(bool allImagesOutsideTrust)
+{
+    const std::vector<V> initial{point(-1), point(0, .1), point(1)};
+    StrictSelectiveModel model;
+    model.allImagesOutsideTrust = allImagesOutsideTrust;
+    std::vector<std::vector<V>> nativeBatches;
+    std::size_t nativeGradientCalls = 0;
+    GPLineIntegralNEBOptions options;
+    options.maximumOuterIterations = 1;
+    options.innerIterations = 1;
+    options.path.timeStep = .1;
+    options.path.forceTolerance = 1e-7;
+    options.path.energyTolerance = 1e-9;
+    const auto result = bench::optimizeSelectiveSpatialGP(
+        initial,
+        [&](const std::vector<V>& points) {
+            nativeBatches.push_back(points);
+            nativeGradientCalls += points.size();
+            std::vector<PotentialEvaluation> values;
+            for (const auto& q: points) {
+                auto value = ExactSelectiveModel::value(q);
+                if (allImagesOutsideTrust) {
+                    value.energy += q[1] * q[1];
+                    value.gradient[1] += 2 * q[1];
+                }
+                values.push_back(value);
+            }
+            return values;
+        },
+        model, options, initial.size());
+    check(result.selectiveNativeQueries == 1 && nativeBatches.size() >= 2,
+          "A moved endpoint triggers one selective native batch");
+    check(result.fullBandValidations == 1 &&
+              result.native.evaluations == nativeGradientCalls &&
+              result.native.batchEvaluations == nativeBatches.size(),
+          "Final band validation counts every selective and contour call");
+    check(model.requiredFits.size() == 2,
+          "The selected batch refits its archived native observations");
+    if (allImagesOutsideTrust) {
+        check(nativeBatches[1].size() == initial.size(),
+              "Both endpoints join the selected interior native query");
+        check(nativeBatches.size() == 3 && nativeBatches[2].size() == 2,
+              "Measured endpoint residuals receive native contour corrections");
+        check(model.requiredFits[1].size() == initial.size(),
+              "Corrected endpoint anchors and the queried interior fit the "
+              "band-sized budget");
+        for (const auto endpoint: {std::size_t{0}, initial.size() - 1}) {
+            check(std::abs(result.native.native[endpoint].energy) <
+                      options.path.energyTolerance,
+                  "Measured endpoint corrections satisfy the native contour");
+            check((result.native.path[endpoint] -
+                   nativeBatches[1][endpoint]).norm() > 1e-12,
+                  "The fitted endpoint anchor uses the corrected coordinate");
+            check(std::any_of(model.requiredFits[1].begin(),
+                              model.requiredFits[1].end(), [&](const V& q) {
+                                  return (q - result.native.path[endpoint])
+                                             .norm() < 1e-12;
+                              }),
+                  "Corrected endpoints replace their measured trial sites");
+        }
+        check(nativeGradientCalls == 8,
+              "Full-band validation reuses the queried interior and corrected "
+              "native endpoints");
+    } else {
+        check(nativeBatches[1].size() == 1 && nativeBatches[1][0][0] < 0,
+              "The endpoint inside the trust radius remains outside the "
+              "selective query");
+        check(model.requiredFits[1].size() == 2,
+              "A GP-only companion endpoint is absent from native fit "
+              "requirements");
+        check(nativeGradientCalls == 6,
+              "Final validation measures the GP-only companion endpoint and "
+              "interior while reusing the selected endpoint");
+    }
+}
+
 struct TrustBoundaryModel {
     std::vector<V> owned;
     bool ownsNativeObservation(const V& value) const
@@ -333,6 +451,8 @@ int main()
         selectiveEndpointProjection(true);
         selectiveEndpointProjection(false);
         selectiveEndpointTrustQueries();
+        selectiveEndpointArchiveRequirements(false);
+        selectiveEndpointArchiveRequirements(true);
         std::cout << checks << " spatial benchmark diagnostics checks\n";
         return 0;
     } catch (const std::exception& error) {
