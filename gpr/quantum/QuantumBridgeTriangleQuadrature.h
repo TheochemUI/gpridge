@@ -16,6 +16,8 @@ struct Rectangle {
  Real top{};
  Flat integral;
  Flat error;
+ Flat firstAxisError;
+ Flat secondAxisError;
 };
 struct TensorSums {
  Flat kk;
@@ -66,6 +68,8 @@ inline Rectangle finishTensorPanel(Rectangle rectangle, const TensorSums &sums) 
                     (rectangle.top - rectangle.bottom) / 4;
  rectangle.integral.resize(sums.kk.size());
  rectangle.error.resize(sums.kk.size());
+ rectangle.firstAxisError.resize(sums.kk.size());
+ rectangle.secondAxisError.resize(sums.kk.size());
  for (std::size_t k = 0; k < sums.kk.size(); ++k) {
   Real difference = std::max(std::abs(sums.kk[k] - sums.kg[k]),
                              std::abs(sums.kk[k] - sums.gk[k]));
@@ -74,6 +78,8 @@ inline Rectangle finishTensorPanel(Rectangle rectangle, const TensorSums &sums) 
       64 * std::numeric_limits<Real>::epsilon() * sums.absolute[k]);
   rectangle.integral[k] = scale * sums.kk[k];
   rectangle.error[k] = scale * difference;
+  rectangle.firstAxisError[k] = scale * std::abs(sums.kk[k] - sums.gk[k]);
+  rectangle.secondAxisError[k] = scale * std::abs(sums.kk[k] - sums.kg[k]);
  }
  return rectangle;
 }
@@ -137,10 +143,11 @@ inline std::size_t worstRectangle(const std::vector<Rectangle> &panels,
  }
  return selected;
 }
-inline bool splitRectangleBounds(const Rectangle &original, Rectangle &first, Rectangle &second) {
+inline bool splitRectangleBounds(const Rectangle &original, Rectangle &first,
+                                  Rectangle &second, bool splitFirst) {
  first = original;
  second = original;
- if (original.right - original.left >= original.top - original.bottom) {
+ if (splitFirst) {
   const Real middle = original.left + (original.right - original.left) / 2;
   if (!(original.left < middle && middle < original.right)) return false;
   first.right = middle;
@@ -155,10 +162,15 @@ inline bool splitRectangleBounds(const Rectangle &original, Rectangle &first, Re
 }
 template<class Function>
 bool refineRectangle(std::vector<Rectangle> &panels, std::size_t index,
-                      const Function &function, std::size_t &evaluations) {
+                      const Function &function, std::size_t &evaluations,
+                      const Flat &values, const BridgeResidualOptions &options) {
  Rectangle first;
  Rectangle second;
- if (!splitRectangleBounds(panels.at(index), first, second)) return false;
+ const auto &original = panels.at(index);
+ const Real firstError = quantumbridge::detail::ratio(original.firstAxisError, values, options);
+ const Real secondError = quantumbridge::detail::ratio(original.secondAxisError, values, options);
+ const bool splitFirst = firstError >= secondError;
+ if (!splitRectangleBounds(original, first, second, splitFirst)) return false;
  auto left = rectanglePanel(first.left, first.right, first.bottom, first.top,
                             function, evaluations);
  auto right = rectanglePanel(second.left, second.right, second.bottom, second.top,
@@ -218,7 +230,7 @@ Flat triangleQuadrature(const Function &function, const BridgeResidualOptions &o
  while (std::isgreater(quantumbridge::detail::ratio(errors, values, options), 1.L) &&
         panels.size() < options.maximumIntervals) {
   const auto selected = worstRectangle(panels, values, options);
-  if (!refineRectangle(panels, selected, function, evaluations)) break;
+  if (!refineRectangle(panels, selected, function, evaluations, values, options)) break;
   sumRectangles(panels, values, errors);
  }
  intervals = panels.size();
