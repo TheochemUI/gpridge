@@ -36,37 +36,60 @@
 namespace gpr::linalg::schemeii {
 namespace {
 
-#if defined(__x86_64__) && defined(__GNUC__)
+#if defined(__x86_64__) && defined(__GNUC__) && !defined(EIGEN_USE_BLAS) && \
+    !defined(EIGEN_USE_MKL_ALL)
 using Fp64ResidueKernel = void (*)(std::int64_t, const double*, std::int64_t,
                                    const double*, std::int64_t, double*,
                                    std::int64_t);
 
 // Registers hold independent output rows; each dot product advances through
 // the inner dimension in order. Only complete row vectors enter these kernels.
-#define GPR_FP64_RESIDUE_KERNEL(Name, Isa, Vector, Width, Load, Broadcast,    \
-                                Fma, Store)                                   \
-    template <int Columns, int Rows>                                          \
-    __attribute__((target(Isa))) void Name(                                   \
-        std::int64_t depth, const double* left, std::int64_t left_stride,     \
-        const double* right, std::int64_t right_stride, double* output,       \
-        std::int64_t output_stride)                                           \
-    {                                                                         \
-        Vector sums[Columns][Rows]{};                                         \
-        for (std::int64_t l = 0; l < depth; ++l) {                            \
-            Vector values[Rows];                                              \
-            for (int row = 0; row < Rows; ++row)                              \
-                values[row] = Load(left + row * Width + l * left_stride);     \
-            for (int column = 0; column < Columns; ++column) {                \
-                const Vector b = Broadcast(right[l + column * right_stride]); \
-                for (int row = 0; row < Rows; ++row)                          \
-                    sums[column][row] =                                       \
-                        Fma(values[row], b, sums[column][row]);               \
-            }                                                                 \
-        }                                                                     \
-        for (int column = 0; column < Columns; ++column)                      \
-            for (int row = 0; row < Rows; ++row)                              \
-                Store(output + row * Width + column * output_stride,          \
-                      sums[column][row]);                                     \
+#define GPR_FP64_RESIDUE_KERNEL(Name, Isa, Vector, Width, Load, Broadcast,   \
+                                Fma, Store)                                  \
+    template <int Columns, int Rows>                                         \
+    __attribute__((target(Isa))) void Name(                                  \
+        std::int64_t depth, const double* left, std::int64_t left_stride,    \
+        const double* right, std::int64_t right_stride, double* output,      \
+        std::int64_t output_stride)                                          \
+    {                                                                        \
+        static_assert((Columns == 1 || Columns == 4) &&                      \
+                      (Rows == 1 || Rows == 2));                             \
+        Vector sum00{};                                                      \
+        [[maybe_unused]] Vector sum01{}, sum10{}, sum11{}, sum20{}, sum21{}, \
+            sum30{}, sum31{};                                                \
+        for (std::int64_t l = 0; l < depth; ++l) {                           \
+            const Vector a0 = Load(left + l * left_stride);                  \
+            [[maybe_unused]] Vector a1;                                      \
+            if constexpr (Rows == 2)                                         \
+                a1 = Load(left + Width + l * left_stride);                   \
+            const Vector b0 = Broadcast(right[l]);                           \
+            sum00 = Fma(a0, b0, sum00);                                      \
+            if constexpr (Rows == 2) sum01 = Fma(a1, b0, sum01);             \
+            if constexpr (Columns == 4) {                                    \
+                const Vector b1 = Broadcast(right[l + right_stride]);        \
+                const Vector b2 = Broadcast(right[l + 2 * right_stride]);    \
+                const Vector b3 = Broadcast(right[l + 3 * right_stride]);    \
+                sum10 = Fma(a0, b1, sum10);                                  \
+                if constexpr (Rows == 2) sum11 = Fma(a1, b1, sum11);         \
+                sum20 = Fma(a0, b2, sum20);                                  \
+                if constexpr (Rows == 2) sum21 = Fma(a1, b2, sum21);         \
+                sum30 = Fma(a0, b3, sum30);                                  \
+                if constexpr (Rows == 2) sum31 = Fma(a1, b3, sum31);         \
+            }                                                                \
+        }                                                                    \
+        Store(output, sum00);                                                \
+        if constexpr (Rows == 2) Store(output + Width, sum01);               \
+        if constexpr (Columns == 4) {                                        \
+            Store(output + output_stride, sum10);                            \
+            if constexpr (Rows == 2)                                         \
+                Store(output + Width + output_stride, sum11);                \
+            Store(output + 2 * output_stride, sum20);                        \
+            if constexpr (Rows == 2)                                         \
+                Store(output + Width + 2 * output_stride, sum21);            \
+            Store(output + 3 * output_stride, sum30);                        \
+            if constexpr (Rows == 2)                                         \
+                Store(output + Width + 3 * output_stride, sum31);            \
+        }                                                                    \
     }
 
 GPR_FP64_RESIDUE_KERNEL(fp64ResidueAvx2, "avx2,fma", __m256d, 4,
@@ -85,7 +108,8 @@ void fp64ResidueProduct(std::int64_t m, std::int64_t n, std::int64_t depth,
                         const double* right, std::int64_t right_stride,
                         double* output)
 {
-#if defined(__x86_64__) && defined(__GNUC__)
+#if defined(__x86_64__) && defined(__GNUC__) && !defined(EIGEN_USE_BLAS) && \
+    !defined(EIGEN_USE_MKL_ALL)
     struct Kernels {
         std::int64_t width;
         Fp64ResidueKernel four_two, four_one, one_two, one_one;
