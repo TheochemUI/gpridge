@@ -13,6 +13,9 @@
 #include <dlfcn.h>
 
 #include <Eigen/Core>
+#if defined(__x86_64__) && defined(__GNUC__)
+#include <immintrin.h>
+#endif
 #include <algorithm>
 #include <atomic>
 #include <bit>
@@ -32,6 +35,117 @@
 
 namespace gpr::linalg::schemeii {
 namespace {
+
+#if defined(__x86_64__) && defined(__GNUC__)
+using Fp64ResidueKernel = void (*)(std::int64_t, const double*, std::int64_t,
+                                   const double*, std::int64_t, double*,
+                                   std::int64_t);
+
+// Registers hold independent output rows; each dot product advances through
+// the inner dimension in order. Only complete row vectors enter these kernels.
+#define GPR_FP64_RESIDUE_KERNEL(Name, Isa, Vector, Width, Load, Broadcast,    \
+                                Fma, Store)                                   \
+    template <int Columns, int Rows>                                          \
+    __attribute__((target(Isa))) void Name(                                   \
+        std::int64_t depth, const double* left, std::int64_t left_stride,     \
+        const double* right, std::int64_t right_stride, double* output,       \
+        std::int64_t output_stride)                                           \
+    {                                                                         \
+        Vector sums[Columns][Rows]{};                                         \
+        for (std::int64_t l = 0; l < depth; ++l) {                            \
+            Vector values[Rows];                                              \
+            for (int row = 0; row < Rows; ++row)                              \
+                values[row] = Load(left + row * Width + l * left_stride);     \
+            for (int column = 0; column < Columns; ++column) {                \
+                const Vector b = Broadcast(right[l + column * right_stride]); \
+                for (int row = 0; row < Rows; ++row)                          \
+                    sums[column][row] =                                       \
+                        Fma(values[row], b, sums[column][row]);               \
+            }                                                                 \
+        }                                                                     \
+        for (int column = 0; column < Columns; ++column)                      \
+            for (int row = 0; row < Rows; ++row)                              \
+                Store(output + row * Width + column * output_stride,          \
+                      sums[column][row]);                                     \
+    }
+
+GPR_FP64_RESIDUE_KERNEL(fp64ResidueAvx2, "avx2,fma", __m256d, 4,
+                        _mm256_loadu_pd, _mm256_set1_pd, _mm256_fmadd_pd,
+                        _mm256_storeu_pd)
+GPR_FP64_RESIDUE_KERNEL(fp64ResidueAvx512, "avx512f,fma", __m512d, 8,
+                        _mm512_loadu_pd, _mm512_set1_pd, _mm512_fmadd_pd,
+                        _mm512_storeu_pd)
+#undef GPR_FP64_RESIDUE_KERNEL
+#endif
+
+// Prepared residues are integers with depth * max_abs(left) * max_abs(right)
+// at most 2^53. Every partial sum is exact, including fused accumulation.
+void fp64ResidueProduct(std::int64_t m, std::int64_t n, std::int64_t depth,
+                        const double* left, std::int64_t left_stride,
+                        const double* right, std::int64_t right_stride,
+                        double* output)
+{
+#if defined(__x86_64__) && defined(__GNUC__)
+    struct Kernels {
+        std::int64_t width;
+        Fp64ResidueKernel four_two, four_one, one_two, one_one;
+    };
+    static const Kernels avx2{4, fp64ResidueAvx2<4, 2>, fp64ResidueAvx2<4, 1>,
+                              fp64ResidueAvx2<1, 2>, fp64ResidueAvx2<1, 1>};
+    static const Kernels avx512{
+        8, fp64ResidueAvx512<4, 2>, fp64ResidueAvx512<4, 1>,
+        fp64ResidueAvx512<1, 2>, fp64ResidueAvx512<1, 1>};
+    static const bool has_avx2 =
+        __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
+    static const bool has_avx512 =
+        has_avx2 && __builtin_cpu_supports("avx512f");
+    const Kernels* kernels = has_avx512 && m >= 16 ? &avx512
+                             : has_avx2 && m >= 4  ? &avx2
+                                                   : nullptr;
+    if (kernels) {
+        const auto columns = [&](std::int64_t j, int count) {
+            const auto two = count == 4 ? kernels->four_two : kernels->one_two;
+            const auto one = count == 4 ? kernels->four_one : kernels->one_one;
+            std::int64_t i = 0;
+            for (; m - i >= 2 * kernels->width; i += 2 * kernels->width)
+                two(depth, left + i, left_stride, right + j * right_stride,
+                    right_stride, output + i + j * m, m);
+            if (m - i >= kernels->width) {
+                one(depth, left + i, left_stride, right + j * right_stride,
+                    right_stride, output + i + j * m, m);
+                i += kernels->width;
+            }
+            if (kernels->width == 8 && m - i >= 4) {
+                const auto tail = count == 4 ? avx2.four_one : avx2.one_one;
+                tail(depth, left + i, left_stride, right + j * right_stride,
+                     right_stride, output + i + j * m, m);
+                i += 4;
+            }
+            // Scalar rows keep every load inside its operand's active extent.
+            for (; i < m; ++i)
+                for (int column = 0; column < count; ++column) {
+                    double sum = 0.0;
+                    for (std::int64_t l = 0; l < depth; ++l)
+                        sum = std::fma(left[i + l * left_stride],
+                                       right[l + (j + column) * right_stride],
+                                       sum);
+                    output[i + (j + column) * m] = sum;
+                }
+        };
+        std::int64_t j = 0;
+        for (; n - j >= 4; j += 4)
+            columns(j, 4);
+        for (; j < n; ++j)
+            columns(j, 1);
+        return;
+    }
+#endif
+    using Map = Eigen::Map<const Eigen::MatrixXd, 0, Eigen::OuterStride<>>;
+    const Map a(left, m, depth, Eigen::OuterStride<>(left_stride));
+    const Map b(right, depth, n, Eigen::OuterStride<>(right_stride));
+    Eigen::Map<Eigen::MatrixXd> out(output, m, n);
+    out.noalias() = a * b;
+}
 
 // ---------------------------------------------------------------------------
 // Unsigned integers of arbitrary width, only for the setup of the moduli
@@ -1231,20 +1345,16 @@ struct Context::Impl {
                             w.product[i] = w.integer[i];
                         values = w.product.data();
                     } else {
-                        using Map = Eigen::Map<const Eigen::MatrixXd, 0,
-                                               Eigen::OuterStride<>>;
-                        const Map a(
+                        fp64ResidueProduct(
+                            m, n, depth,
                             r.f64.data() +
                                 static_cast<std::size_t>(t) * r.stride() +
                                 row0 + first * r.extent,
-                            m, depth, Eigen::OuterStride<>(r.extent));
-                        const Map b(
+                            r.extent,
                             s.f64.data() +
                                 static_cast<std::size_t>(t) * s.stride() +
                                 first + col0 * s.depth,
-                            depth, n, Eigen::OuterStride<>(s.depth));
-                        Eigen::Map<Eigen::MatrixXd> out(w.product.data(), m, n);
-                        out.noalias() = a * b;  // exact: integers below 2^53
+                            s.depth, w.product.data());
                         values = w.product.data();
                     }
                 }
