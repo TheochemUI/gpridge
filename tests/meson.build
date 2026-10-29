@@ -358,6 +358,7 @@ foreach quantum_case : [
     ['amplitude_continuation', 'AmplitudeContinuationTest.cpp'],
     ['saddle_family_rate', 'SaddleFamilyRateTest.cpp'],
     ['constrained_family_rate', 'ConstrainedFamilyRateTest.cpp'],
+    ['constrained_quantum_profile', 'ConstrainedQuantumProfileTest.cpp'],
     ['phase_plane_amplitude', 'PhasePlaneAmplitudeTest.cpp'],
     ['cyclic_soft_mode', 'CyclicSoftModeTest.cpp'],
     ['bounded_stationary_bath', 'BoundedStationaryBathTest.cpp'],
