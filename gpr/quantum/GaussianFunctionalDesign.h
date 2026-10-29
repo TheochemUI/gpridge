@@ -27,12 +27,16 @@ struct Covariance {
  Matrix matrix;
  double tolerance = 0;
 };
-inline Covariance checkedCovariance(const Matrix &input) {
- if (input.rows() == 0 || input.rows() != input.cols() || !input.allFinite())
+inline Covariance checkedCovariance(const Matrix &input, double inheritedRoundoff = 0) {
+ if (input.rows() == 0 || input.rows() != input.cols() || !input.allFinite() ||
+     !std::isfinite(inheritedRoundoff) || inheritedRoundoff < 0)
   throw std::invalid_argument("Finite nonempty square Gaussian covariance required");
  Covariance result;
  const double scale = input.cwiseAbs().maxCoeff();
- result.tolerance = 128 * std::numeric_limits<double>::epsilon() * input.rows() * scale;
+ result.tolerance = inheritedRoundoff +
+     128 * std::numeric_limits<double>::epsilon() * input.rows() * scale;
+ if (!std::isfinite(result.tolerance))
+  throw std::overflow_error("Gaussian covariance roundoff exceeds output range");
  if ((input - input.transpose()).cwiseAbs().maxCoeff() > result.tolerance)
   throw std::invalid_argument("Symmetric Gaussian covariance required");
  result.matrix = .5 * input + .5 * input.transpose();
