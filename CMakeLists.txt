@@ -328,11 +328,8 @@ target_compile_definitions(gpr_core_math PRIVATE
     cr_exp=gpr_core_exp cr_log=gpr_core_log cr_lgamma=gpr_core_lgamma)
 target_compile_options(gpr_core_math PRIVATE
     -ffp-contract=off -fno-fast-math -frounding-math -fno-math-errno)
-include(CheckCCompilerFlag)
-check_c_compiler_flag(-mfma GPR_CORE_MATH_HAS_FMA)
-if(GPR_CORE_MATH_HAS_FMA)
-    target_compile_options(gpr_core_math PRIVATE -mfma)
-endif()
+# Architecture comes from CMAKE_C_FLAGS. Explicit FMA calls preserve
+# fused rounding through libm when the target has no FMA instructions.
 
 add_library(gpr_canonical_tiles SHARED gpr/linalg/CanonicalTileKernels.cpp)
 target_link_libraries(gpr_canonical_tiles PRIVATE Eigen3::Eigen)
