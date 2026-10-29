@@ -36,6 +36,78 @@
 namespace gpr::linalg::schemeii {
 namespace {
 
+#if defined(__x86_64__) && defined(__GNUC__)
+bool signedResidueSimdAvailable()
+{
+    static const bool supported =
+        __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
+    // Scalar execution preserves the order of unmasked floating-point traps.
+    return supported && (_mm_getcsr() & _MM_MASK_MASK) == _MM_MASK_MASK;
+}
+
+// Rounding follows MXCSR, and neither reduction suppresses inexact exceptions.
+// Both fused reductions precede the two ordered centering operations.
+#define GPR_SIGNED_RESIDUE_PACKET(Result, Values)                            \
+    do {                                                                     \
+        Result = _mm256_loadu_pd(Values);                                    \
+        __m256d nearest = _mm256_round_pd(_mm256_mul_pd(Result, reciprocal), \
+                                          _MM_FROUND_CUR_DIRECTION);         \
+        Result = _mm256_fmadd_pd(_mm256_xor_pd(nearest, negative_zero),      \
+                                 modulus, Result);                           \
+        nearest = _mm256_round_pd(_mm256_mul_pd(Result, reciprocal),         \
+                                  _MM_FROUND_CUR_DIRECTION);                 \
+        Result = _mm256_fmadd_pd(_mm256_xor_pd(nearest, negative_zero),      \
+                                 modulus, Result);                           \
+        Result = _mm256_blendv_pd(Result, _mm256_sub_pd(Result, modulus),    \
+                                  _mm256_cmp_pd(Result, upper, _CMP_GT_OQ)); \
+        Result = _mm256_blendv_pd(Result, _mm256_add_pd(Result, modulus),    \
+                                  _mm256_cmp_pd(Result, lower, _CMP_LT_OQ)); \
+    } while (false)
+
+__attribute__((target("avx2,fma"))) std::int64_t signedFp64ResiduesAvx2(
+    const double* values, double* output, std::int64_t length, double p,
+    double inverse, double low, double high)
+{
+    const __m256d modulus = _mm256_set1_pd(p);
+    const __m256d reciprocal = _mm256_set1_pd(inverse);
+    const __m256d lower = _mm256_set1_pd(low);
+    const __m256d upper = _mm256_set1_pd(high);
+    const __m256d negative_zero = _mm256_set1_pd(-0.0);
+    std::int64_t q = 0;
+    for (; length - q >= 4; q += 4) {
+        __m256d residue;
+        GPR_SIGNED_RESIDUE_PACKET(residue, values + q);
+        _mm256_storeu_pd(output + q, residue);
+    }
+    return q;
+}
+
+__attribute__((target("avx2,fma"))) std::int64_t signedInt8ResiduesAvx2(
+    const double* values, std::int8_t* output, std::int64_t length, double p,
+    double inverse, double low, double high)
+{
+    const __m256d modulus = _mm256_set1_pd(p);
+    const __m256d reciprocal = _mm256_set1_pd(inverse);
+    const __m256d lower = _mm256_set1_pd(low);
+    const __m256d upper = _mm256_set1_pd(high);
+    const __m256d negative_zero = _mm256_set1_pd(-0.0);
+    std::int64_t q = 0;
+    for (; length - q >= 8; q += 8) {
+        __m256d first, second;
+        GPR_SIGNED_RESIDUE_PACKET(first, values + q);
+        GPR_SIGNED_RESIDUE_PACKET(second, values + q + 4);
+        // Centered residues lie in [-128, 127], so both packs are exact.
+        const __m128i first_ints = _mm256_cvttpd_epi32(first);
+        const __m128i second_ints = _mm256_cvttpd_epi32(second);
+        const __m128i words = _mm_packs_epi32(first_ints, second_ints);
+        const __m128i bytes = _mm_packs_epi16(words, _mm_setzero_si128());
+        _mm_storeu_si64(output + q, bytes);
+    }
+    return q;
+}
+#undef GPR_SIGNED_RESIDUE_PACKET
+#endif
+
 #if defined(__x86_64__) && defined(__GNUC__) && !defined(EIGEN_USE_BLAS) && \
     !defined(EIGEN_USE_MKL_ALL)
 using Fp64ResidueKernel = void (*)(std::int64_t, const double*, std::int64_t,
@@ -1338,7 +1410,14 @@ struct Context::Impl {
                     if (int8_engine) {
                         std::int8_t* out_i8 = d.i8.data() + base;
                         const bool positive = d.unsigned_values;
-                        for (std::int64_t q = 0; q < length; ++q) {
+                        std::int64_t q = 0;
+#if defined(__x86_64__) && defined(__GNUC__)
+                        if (!positive && length >= 8 &&
+                            signedResidueSimdAvailable())
+                            q = signedInt8ResiduesAvx2(y.data(), out_i8, length,
+                                                       p, inverse, low, high);
+#endif
+                        for (; q < length; ++q) {
                             const double v = y[static_cast<std::size_t>(q)];
                             double r = std::fma(-std::rint(v * inverse), p, v);
                             r = std::fma(-std::rint(r * inverse), p, r);
@@ -1353,7 +1432,14 @@ struct Context::Impl {
                         }
                     } else {
                         double* out_f64 = d.f64.data() + base;
-                        for (std::int64_t q = 0; q < length; ++q) {
+                        std::int64_t q = 0;
+#if defined(__x86_64__) && defined(__GNUC__)
+                        if (length >= 4 && signedResidueSimdAvailable())
+                            q = signedFp64ResiduesAvx2(y.data(), out_f64,
+                                                       length, p, inverse, low,
+                                                       high);
+#endif
+                        for (; q < length; ++q) {
                             const double v = y[static_cast<std::size_t>(q)];
                             double r = std::fma(-std::rint(v * inverse), p, v);
                             r = std::fma(-std::rint(r * inverse), p, r);
