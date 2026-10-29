@@ -403,6 +403,40 @@ public:
         }
         return result;
     }
+    // Joint latent energies precede one query block per mass-gradient coordinate.
+    Eigen::MatrixXd posteriorObservationCovariance(
+        const std::vector<Eigen::VectorXd>& q)
+    {
+        if (q.empty()) return Eigen::MatrixXd(0, 0);
+        if (!fitted_)
+            throw std::logic_error("Fit native observations before joint uncertainty prediction");
+        const Eigen::Index dimension = metric_.dimension();
+        const auto maximumCount = static_cast<std::size_t>(
+            std::numeric_limits<Eigen::Index>::max() / (dimension + 1));
+        if (std::cmp_greater(q.size(), maximumCount))
+            throw std::invalid_argument("GP joint channel count is too large");
+        const auto count = static_cast<Eigen::Index>(q.size());
+        Coord positions(count, dimension);
+        for (Eigen::Index j = 0; j < count; ++j) {
+            if (q[j].size() != dimension || !q[j].allFinite())
+                throw std::invalid_argument("Finite matching mass-coordinate uncertainty sites required");
+            positions.row(j) = metric_.physical(q[j]).transpose();
+        }
+        Eigen::MatrixXd covariance;
+        gp_.calculateObservationPosteriorCovariance(positions, covariance);
+        const Eigen::Index channels = count * (dimension + 1);
+        if (covariance.rows() != channels || covariance.cols() != channels ||
+            !covariance.allFinite())
+            throw std::runtime_error("Joint GP covariance dimensions or values differ");
+        Eigen::VectorXd scales = Eigen::VectorXd::Ones(channels);
+        for (Eigen::Index k = 0; k < dimension; ++k)
+            scales.segment(count * (k + 1), count).setConstant(1 / metric_.roots()[k]);
+        covariance = (scales.asDiagonal() * covariance * scales.asDiagonal()).eval();
+        if (!covariance.allFinite())
+            throw std::runtime_error("Mass-coordinate GP covariance is nonfinite");
+        return covariance;
+    }
+
     // Joint latent GP uncertainty of a weighted energy sum in physical units.
     // Energy weights precede zero weights for every Cartesian gradient channel.
     double posteriorEnergyFunctionalVariance(
