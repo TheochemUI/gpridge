@@ -8,7 +8,11 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
-## [0.5.1](https://github.com/theochemui/gpr_optim/tree/0.5.1) - 2026-10-28
+## [0.5.1](https://github.com/TheochemUI/gpridge/tree/v0.5.1) - 2026-10-28
+
+### Added
+
+- GP-backed line-integral and imaginary-time paths can qualify surrogate steps against native forces.
 
 ### Changed
 
@@ -17,6 +21,10 @@ changelog management.
 
 ### Fixed
 
+- Sparse energy and derivative observations use their stored channel positions in covariance assembly, prediction and Laplace estimates, including distributed backends.
+- Training geometry preserves coordinates supplied independently for each observation channel and validates their widths.
+- Cached bordered factors reject reuse when observation-channel identities change.
+- Selective path refits retain native-owned endpoint observations and enforce the observation budget.
 - A fixed nearest-frozen count whose anchors do not span a plane (fewer than three, or all on one line) now rises to the nearest anchors that do, when the frozen atoms offer them. Two anchors left the rotation of the moving atoms about their axis invisible to the pair-distance features, so the CuH2 dimer with two Cu neighbours stopped at 501 phases on three of four starts.
 - Both vendored `Potentials.capnp` copies in the rgpot wrap patch match the pinned potentials-schema revision, so Cap'n Proto builds pass the rgpot schema-sync tests again.
 - LI-String endpoints follow the spring pull towards their neighbour, projected onto the turning contour, as in LI-NEB. Scaling the endpoint force by the mean interior force let the endpoint residual vanish with the interior, so on the inverted harmonic surface the endpoints stopped 0.025 off the axis and the action fell 2.6e-3 short of LI-NEB.
