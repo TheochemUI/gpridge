@@ -118,4 +118,41 @@ inline std::vector<Score> scoreMeasurements(const Matrix &covariance, const Vect
   result.push_back(scoreFactor(checked, weights, measurementFactor(checked, measurement), measurement.cost));
  return result;
 }
+struct BatchSelection {
+ std::vector<std::size_t> measurements;
+ std::vector<Score> scores;
+ Matrix conditionalCovariance;
+};
+
+// Gaussian conditional covariance is independent of the observed values.
+// Independent measurement noises therefore permit selection of a parallel
+// batch using successive Schur updates at fixed kernel parameters.
+inline BatchSelection greedyMeasurements(const Matrix &covariance, const Vector &weights,
+ const std::vector<Measurement> &measurements, std::size_t budget) {
+ if (budget > measurements.size())
+  throw std::invalid_argument("Measurement budget exceeds the candidate count");
+ auto current = checkedCovariance(covariance);
+ (void)functionalVariance(current, weights);
+ BatchSelection result;
+ std::vector<bool> selected(measurements.size(), false);
+ for (std::size_t step = 0; step < budget; ++step) {
+  std::size_t chosen = measurements.size();
+  Score best;
+  Matrix chosenFactor;
+  for (std::size_t j = 0; j < measurements.size(); ++j) if (!selected[j]) {
+   const Matrix factor = measurementFactor(current, measurements[j]);
+   const auto score = scoreFactor(current, weights, factor, measurements[j].cost);
+   if (chosen == measurements.size() || score.reductionPerCost > best.reductionPerCost) {
+    chosen = j; best = score; chosenFactor = factor;
+   }
+  }
+  if (best.varianceReduction == 0) break;
+  selected[chosen] = true;
+  result.measurements.push_back(chosen);
+  result.scores.push_back(best);
+  current = checkedCovariance(current.matrix - chosenFactor * chosenFactor.transpose());
+ }
+ result.conditionalCovariance = std::move(current.matrix);
+ return result;
+}
 } // namespace gpr::quantum::functionaldesign
