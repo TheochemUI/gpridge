@@ -144,6 +144,44 @@ void invalidChecks() {
  invalid[0].cost = 0;
  requireInvalid(covariance, target, invalid);
 }
+void greedyChecks() {
+ const auto covariance = prior();
+ const auto target = weights();
+ const auto candidates = measurements();
+ const auto batch = greedyMeasurements(covariance, target, candidates, 2);
+ require(batch.measurements.size() == 2, "Greedy information budget differs");
+ Matrix precision = covariance.inverse();
+ std::vector<bool> used(candidates.size(), false);
+ for (std::size_t step = 0; step < batch.measurements.size(); ++step) {
+  const Matrix conditional = precision.inverse();
+  const double before = target.dot(conditional * target);
+  std::size_t expected = candidates.size();
+  double best = -1;
+  for (std::size_t j = 0; j < candidates.size(); ++j) if (!used[j]) {
+   const double gain = (before - oraclePosterior(conditional, target, candidates[j])) / candidates[j].cost;
+   if (std::isgreater(gain, best)) { best = gain; expected = j; }
+  }
+  require(batch.measurements[step] == expected, "Parallel selection differs from the independent sequential precision oracle");
+  const auto &measurement = candidates[expected];
+  const Matrix noisePrecision = measurement.noise.inverse();
+  for (Eigen::Index i = 0; i < noisePrecision.rows(); ++i)
+   for (Eigen::Index j = 0; j < noisePrecision.cols(); ++j)
+    precision(measurement.channels[i], measurement.channels[j]) += noisePrecision(i, j);
+  used[expected] = true;
+ }
+ const Matrix expected = precision.inverse();
+ const double error = (batch.conditionalCovariance - expected).norm();
+ require(error < 1e-12, "Parallel batch covariance differs from independent joint precision conditioning");
+ require(greedyMeasurements(covariance, Vector::Zero(6), candidates, 2).measurements.empty(),
+         "A zero functional consumes a measurement budget");
+ require(greedyMeasurements(covariance, target, candidates, 0).measurements.empty(),
+         "A zero measurement budget is not empty");
+ bool rejected = false;
+ try { (void)greedyMeasurements(covariance, target, candidates, candidates.size() + 1); }
+ catch (const std::invalid_argument &) { rejected = true; }
+ require(rejected, "Excessive greedy measurement budget was accepted");
+ std::cout << "parallel_precision_covariance_error=" << error << std::endl;
+}
 } // namespace functionaldesigntest
 int main() {
  try {
@@ -151,6 +189,7 @@ int main() {
   functionaldesigntest::scalingChecks();
   functionaldesigntest::conditioningChecks();
   functionaldesigntest::invalidChecks();
+  functionaldesigntest::greedyChecks();
   return 0;
  } catch (const std::exception &error) {
   std::cerr << error.what() << '\n';
