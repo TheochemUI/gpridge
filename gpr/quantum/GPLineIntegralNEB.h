@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <limits>
 #include <map>
+#include <sstream>
 #include <utility>
 
 #include "LineIntegralNEB.h"
@@ -364,8 +365,22 @@ public:
             candidate.append(one);
         }
         fitted_ = false;
-        if (!gp_.conditionActivePosterior(candidate))
-            throw std::runtime_error("Archived native Gaussian conditioning failed");
+        if (!gp_.conditionActivePosterior(candidate)) {
+            const Coord added = candidate.R.bottomRows(selected.size());
+            Eigen::MatrixXd covariance;
+            gp_.calculateObservationPosteriorCovariance(added, covariance, false);
+            covariance.diagonal() += gp_.calculateObservationNoiseDiagonal(added);
+            Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(covariance, Eigen::EigenvaluesOnly);
+            std::ostringstream error;
+            error.precision(17);
+            error << "Archived native Gaussian conditioning failed; channels=" << covariance.rows();
+            if (spectrum.info() == Eigen::Success)
+                error << "; minimum_eigenvalue=" << spectrum.eigenvalues().minCoeff()
+                      << "; maximum_eigenvalue=" << spectrum.eigenvalues().maxCoeff();
+            error << "; minimum_diagonal=" << covariance.diagonal().minCoeff()
+                  << "; maximum_entry=" << covariance.cwiseAbs().maxCoeff();
+            throw std::runtime_error(error.str());
+        }
         observations_ = std::move(candidate);
         consumedArchiveRows_ = archive_.R.rows();
         fitted_ = true;
