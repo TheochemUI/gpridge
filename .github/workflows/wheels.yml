@@ -22,7 +22,7 @@ jobs:
           CIBW_SKIP: "*-musllinux_* *-win32 *_i686"
           CIBW_ARCHS: "auto64"
           CIBW_TEST_COMMAND: "pytest {project}/python/tests/ -v --ignore={project}/python/tests/test_adapters.py"
-          CIBW_TEST_REQUIRES: "pytest numpy sympy ase"
+          CIBW_TEST_REQUIRES: "pytest numpy sympy ase readcon"
       - uses: actions/upload-artifact@v4
         with:
           name: wheels-${{ matrix.os }}
