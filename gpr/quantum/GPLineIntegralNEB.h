@@ -295,6 +295,45 @@ public:
         refitLocal(q, values, std::max(maximumBackgroundSites, q.size()));
         return false;
     }
+    // Only the requested owned measurements condition the fitted background.
+    // Kernel parameters and the physical output transform remain fixed.
+    bool conditionNativeBatch(const std::vector<Eigen::VectorXd>& q,
+                              const std::vector<PotentialEvaluation>& values)
+    {
+        if (!fitted_)
+            throw std::logic_error("Fit native observations before conditioning");
+        auto candidate = observations_;
+        addObservations(q, values);
+        for (const auto& point : q) {
+            const Eigen::VectorXd x = metric_.physical(point);
+            bool present = false;
+            for (Eigen::Index row = 0; row < candidate.R.rows(); ++row)
+                if (samePhysical(candidate.R.row(row).transpose(), x)) {
+                    present = true;
+                    break;
+                }
+            if (present) continue;
+            const auto row = findPhysicalObservation(x);
+            if (row < 0)
+                throw std::logic_error("Native measurement is absent from its archive");
+            Observation one;
+            one.R = archive_.R.middleRows(row, 1);
+            one.G = archive_.G.middleRows(row, 1);
+            one.E = archive_.E.middleRows(row, 1);
+            candidate.append(one);
+        }
+        if (candidate.R.rows() == observations_.R.rows()) {
+            fitted_ = true;
+            return true;
+        }
+        fitted_ = false;
+        if (!gp_.conditionActivePosterior(candidate)) return false;
+        observations_ = std::move(candidate);
+        consumedArchiveRows_ = archive_.R.rows();
+        fitted_ = true;
+        return true;
+    }
+
     bool hasConditionedResidual() const noexcept
     {
         return fitted_ && gp_.hasActivePosterior();
