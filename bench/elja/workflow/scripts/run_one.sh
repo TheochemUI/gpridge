@@ -387,7 +387,8 @@ emit_json() {
     local gp_optimize_wall gp_optimize_calls
     local gp_fixed_theta_refresh_wall gp_fixed_theta_refresh_calls
     local gp_predict_wall gp_predict_calls gp_mean_wall gp_mean_calls
-    local gp_variance_wall gp_variance_calls other_control_wall
+    local gp_variance_wall gp_variance_calls gp_mode_wall gp_mode_calls
+    local other_control_wall
     local gprn_partial_log=0
 
     [[ -z "${START_NS:-}" ]] && START_NS="$end_ns"
@@ -423,7 +424,12 @@ emit_json() {
     gp_mean_calls=$(latest_phase_calls "mean")
     gp_variance_wall=$(latest_phase_wall "variance")
     gp_variance_calls=$(latest_phase_calls "variance")
-    other_control_wall=$(latest_phase_wall "Other/control")
+    gp_mode_wall=$(latest_phase_wall "GP mode")
+    gp_mode_calls=$(latest_phase_calls "GP mode")
+    other_control_wall=$(latest_phase_wall "Search control / geometry")
+    if [[ "$other_control_wall" == "null" ]]; then
+        other_control_wall=$(latest_phase_wall "Other/control")
+    fi
     endpoint=$(latest_endpoint)
 
     # NEB-only: capture convergence + outer iter count for the summary.
@@ -452,6 +458,8 @@ emit_json() {
         printf '"gp_mean_calls":%s,' "${gp_mean_calls:-null}"
         printf '"gp_variance_wall_s":%s,' "${gp_variance_wall:-null}"
         printf '"gp_variance_calls":%s,' "${gp_variance_calls:-null}"
+        printf '"gp_mode_wall_s":%s,' "${gp_mode_wall:-null}"
+        printf '"gp_mode_calls":%s,' "${gp_mode_calls:-null}"
         printf '"other_control_wall_s":%s,' "${other_control_wall:-null}"
         printf '"endpoint_eV":%s,' "${endpoint:-null}"
         if [[ -n "${converged:-}" ]]; then

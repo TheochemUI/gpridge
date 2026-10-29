@@ -13,6 +13,12 @@ namespace gpr::quantum::bench {
 using PathHessianVector = Eigen::VectorXd;
 using PathHessianMatrix = Eigen::MatrixXd;
 
+enum class PeriodicHessianKernel {
+    SquaredExponential,
+    Matern32,
+    PeriodizedMatern32
+};
+
 struct PeriodicHessianResidualFit {
     std::vector<PathHessianMatrix> prediction;
     std::vector<std::size_t> trainingIndices;
@@ -48,12 +54,45 @@ inline std::vector<double> periodicMassArclengthPhase(
     return arclength;
 }
 
-inline double periodicHessianKernel(double a, double b, double length)
+inline double periodicHessianKernel(
+    double a, double b, double length,
+    PeriodicHessianKernel kernel = PeriodicHessianKernel::SquaredExponential)
 {
     if (!(length > 0) || !std::isfinite(length))
         throw std::invalid_argument("Positive periodic kernel length required");
-    const double sine = std::sin(std::numbers::pi * (a - b));
-    return std::exp(-2.0 * sine * sine / (length * length));
+    if (!std::isfinite(a) || !std::isfinite(b))
+        throw std::invalid_argument("Finite periodic kernel phases required");
+    switch (kernel) {
+        case PeriodicHessianKernel::SquaredExponential: {
+            const double sine = std::sin(std::numbers::pi * (a - b));
+            return std::exp(-2.0 * sine * sine / (length * length));
+        }
+        case PeriodicHessianKernel::Matern32: {
+            const double sine = std::sin(std::numbers::pi * (a - b));
+            // Euclidean distance on the unit circle preserves positive
+            // definiteness.
+            const double scaled = std::sqrt(3.) * 2. * std::abs(sine) / length;
+            return std::isinf(scaled) ? 0. : (1. + scaled) * std::exp(-scaled);
+        }
+        case PeriodicHessianKernel::PeriodizedMatern32: {
+            double separation = a - b;
+            if (!std::isfinite(separation))
+                separation = std::fmod(a, 1.) - std::fmod(b, 1.);
+            const double delta = std::fmod(std::abs(separation), 1.);
+            const double alpha = std::sqrt(3.) / length;
+            if (std::isinf(alpha)) return delta == 0. ? 1. : 0.;
+            const double q = std::exp(-alpha);
+            const double denominator = -std::expm1(-alpha);
+            const double t = alpha * q / denominator;
+            const double left = alpha * delta;
+            const double right = alpha * (1. - delta);
+            // The two geometric tails sum the covariance over every image.
+            const double numerator = std::exp(-left) * (1. + left + t) +
+                                     std::exp(-right) * (1. + right + t);
+            return numerator / (1. + q + 2. * t);
+        }
+    }
+    throw std::invalid_argument("Unknown periodic Hessian covariance kernel");
 }
 
 inline std::size_t selectNextRateWeightedHessianSite(
@@ -63,7 +102,8 @@ inline std::size_t selectNextRateWeightedHessianSite(
     const std::vector<std::size_t>& selected, double lengthScale,
     double maximumArcGap = 0.0, double diagonalNoise = 1e-8,
     double* posteriorLogRateVarianceOut = nullptr,
-    double* maximumVarianceReductionOut = nullptr)
+    double* maximumVarianceReductionOut = nullptr,
+    PeriodicHessianKernel kernel = PeriodicHessianKernel::SquaredExponential)
 {
     const std::size_t n = phase.size(), m = selected.size();
     if (n < 2 || logRateGradients.size() != n ||
@@ -115,7 +155,7 @@ inline std::size_t selectNextRateWeightedHessianSite(
                 "Selected Hessian site is outside the periodic path");
         for (std::size_t j = 0; j < m; ++j)
             covariance(i, j) = periodicHessianKernel(
-                phase[selected[i]], phase[selected[j]], lengthScale);
+                phase[selected[i]], phase[selected[j]], lengthScale, kernel);
     }
     covariance.diagonal().array() += diagonalNoise;
     Eigen::LLT<Eigen::MatrixXd> factor(covariance);
@@ -125,12 +165,12 @@ inline std::size_t selectNextRateWeightedHessianSite(
     for (std::size_t i = 0; i < n; ++i)
         for (std::size_t j = 0; j < m; ++j)
             allToSelected(i, j) = periodicHessianKernel(
-                phase[i], phase[selected[j]], lengthScale);
+                phase[i], phase[selected[j]], lengthScale, kernel);
     Eigen::MatrixXd prior(n, n);
     for (std::size_t i = 0; i < n; ++i)
         for (std::size_t j = 0; j < n; ++j)
             prior(i, j) =
-                periodicHessianKernel(phase[i], phase[j], lengthScale);
+                periodicHessianKernel(phase[i], phase[j], lengthScale, kernel);
     const Eigen::MatrixXd posterior =
         prior - allToSelected * factor.solve(allToSelected.transpose());
     const Eigen::MatrixXd posteriorSymmetric =
@@ -226,7 +266,9 @@ inline PeriodicHessianResidualFit fitPeriodicHessianResiduals(
     const std::vector<PathHessianMatrix>& nativeHessians,
     const std::vector<PathHessianMatrix>& gpHessians,
     std::size_t maximumTrainingSites, double diagonalNoise = 1e-8,
-    const std::vector<std::size_t>& requestedTrainingIndices = {})
+    const std::vector<std::size_t>& requestedTrainingIndices = {},
+    PeriodicHessianKernel covariance =
+        PeriodicHessianKernel::SquaredExponential)
 {
     const std::size_t n = path.size();
     const Eigen::Index d = masses.size();
@@ -300,7 +342,9 @@ inline PeriodicHessianResidualFit fitPeriodicHessianResiduals(
         reference.row(row) = Eigen::Map<const Eigen::RowVectorXd>(
             nativeHessians[i].data(), outputs);
     }
-    auto kernel = periodicHessianKernel;
+    const auto kernel = [covariance](double a, double b, double length) {
+        return periodicHessianKernel(a, b, length, covariance);
+    };
     constexpr double candidates[] = {.04, .055, .075, .10, .14,
                                      .20, .28,  .40,  .58};
     double bestScore = std::numeric_limits<double>::infinity(),

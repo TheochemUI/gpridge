@@ -1190,6 +1190,7 @@ CliArgs parseCli(int argc, char** argv)
                                "--scalapack-nprow requires a non-negative "
                                "integer");
                    }));
+#ifdef USE_RGMIN
     parser.add(Option("--gp-map-warm-start")
                    .argName("[BOOL]")
                    .help("transplant the previous MAP fit's curvature record "
@@ -1204,6 +1205,7 @@ CliArgs parseCli(int argc, char** argv)
                                args.gp_map_warm_start = false;
                        }
                    }));
+#endif
     parser.add(Option("--gp-anneal-stage")
                    .argName("[BOOL]")
                    .help("anneal box-ensemble stage before the local "
@@ -1919,7 +1921,9 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     gp->setRgminInitialLogMove(cli.gp_initial_log_move);
     gp->setRgminInitialLogMoveWholeSession(
         cli.gp_initial_log_move_whole_session);
+#ifdef USE_RGMIN
     gp->setRgminWarmStart(cli.gp_map_warm_start);
+#endif
     if (cli.scalapack_block_size > 0)
         gp->setScalapackBlockSize(cli.scalapack_block_size);
     if (cli.scalapack_nprow > 0) gp->setScalapackNprow(cli.scalapack_nprow);

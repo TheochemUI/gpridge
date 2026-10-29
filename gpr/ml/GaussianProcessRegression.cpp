@@ -190,6 +190,7 @@ void GaussianProcessRegression::setHyperparameterOptimizationMode(
 
 void GaussianProcessRegression::invalidateLikelihoodNoiseDependentState()
 {
+    full_cartesian_training_dimension_ = -1;
     if (atomic_environment_posterior_)
         atomic_environment_posterior_->invalidate();
     ++laplace_model_revision_;
@@ -349,12 +350,13 @@ void GaussianProcessRegression::prepareTrainingPermutation(
 {
 #ifdef GPR_LINALG_SCALAPACK
     // Match the observation-tile size so the trainstep gradient can take the
-    // observation-tiled fast path (block_size == 1 + max pair index). Grid
+    // observation-tiled fast path (one row per stored channel). Grid
     // shape stays the DistributedState default (near-square): a forced 1D
     // nprow=nprocs grid was measured to anti-scale the pure-CPU HostTask
     // trainstep at np>=8 relative to the square grid.
-    const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
-    backend().distributed().initialize(tile_size);
+    const int tile_size =
+        static_cast<int>(detail::storedObservationChannelCount(x_ind));
+    if (tile_size > 0) backend().distributed().initialize(tile_size);
     prepareTrainingPermutationLocal(x_ind);
 #else
     prepareTrainingPermutationLocal(x_ind);

@@ -310,12 +310,13 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
             "Geodesic line search needs at least one trial");
     std::size_t evaluations = 0, batches = 0, hessians = 0, proposals = 0,
                 rejectedProposals = 0;
-    auto measure = [&](const std::vector<V>& q) {
+    auto measure = [&](const std::vector<V>& q, bool* observed = nullptr) {
         ZeroEnergyGeodesicResult result;
         result.path = q;
         result.native = potential.evaluate(q);
         evaluations += q.size();
         ++batches;
+        if (observed) *observed = true;
         result.evaluation = evaluateZeroEnergyGeodesic(
             omega, radius, q, result.native, options.meshStiffness, {},
             options.meshWeights);
@@ -387,7 +388,8 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
         };
         const double initialFrameNorm = frameNorm(state);
         auto attempt = [&](const std::vector<V>& step,
-                           std::size_t maximumBacktracks) {
+                           std::size_t maximumBacktracks,
+                           bool returnAfterObservation = false) {
             double maximum = 0;
             for (const auto& value: step)
                 maximum = std::max(maximum, value.norm());
@@ -407,26 +409,33 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
                     displacement =
                         std::max(displacement, (q[j] - state.path[j]).norm());
                 if (displacement > options.maximumStep * (1 + 1e-12)) continue;
+                bool observed = false;
                 try {
-                    auto next = measure(q);
+                    auto next = measure(q, &observed);
                     if ((state.evaluation.tailPointsOutward &&
                          !next.evaluation.tailPointsOutward) ||
                         (state.evaluation.turningPointsInward &&
-                         !next.evaluation.turningPointsInward))
+                         !next.evaluation.turningPointsInward)) {
+                        if (returnAfterObservation) return false;
                         continue;
+                    }
                     if (next.converged || frameNorm(next) < initialFrameNorm) {
                         next.acceptedSteps = state.acceptedSteps + 1;
                         state = std::move(next);
                         if (retain) retain(state);
                         return true;
                     }
+                    if (returnAfterObservation) return false;
                 } catch (const std::domain_error&) {
+                    if (returnAfterObservation && observed) return false;
                     continue;
                 }
             }
             return false;
         };
         bool accepted = false;
+        std::vector<V> previousModelStep;
+        double modelStepScale = 1.;
         if (potential.propose)
             for (std::size_t modelTrial = 0; modelTrial < 2 && !accepted;
                  ++modelTrial) {
@@ -450,8 +459,25 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
                         maximum = std::max(maximum, step.back().norm());
                     }
                     if (maximum > 0) {
+                        if (!previousModelStep.empty()) {
+                            bool unchanged = true;
+                            for (std::size_t j = 0; j < step.size(); ++j)
+                                unchanged =
+                                    unchanged &&
+                                    (step[j] - previousModelStep[j]).norm() <=
+                                        1e-12 *
+                                            std::max(
+                                                1.,
+                                                previousModelStep[j].norm());
+                            modelStepScale =
+                                unchanged ? .5 * modelStepScale : 1.;
+                        }
+                        previousModelStep = step;
+                        for (auto& value: step)
+                            value *= modelStepScale;
                         ++proposals;
-                        accepted = attempt(step, 1);
+                        accepted =
+                            attempt(step, options.maximumBacktracks, true);
                         if (!accepted) ++rejectedProposals;
                     } else
                         break;

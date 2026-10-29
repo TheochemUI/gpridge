@@ -65,7 +65,7 @@ example, precedence rules, and the exact binary field list.
 | `--oie-fixed-point-measured-step <bool>` | bool | true | OIE fixed-point iteration uses the measured step rather than the predicted one. |
 | `--oie-fixed-point-reparam <bool>` | bool | true | Reparameterize inside the OIE fixed-point loop. |
 | `--oie-hook-reparam <bool>` | bool | true | Reparameterize at the OIE hook point. |
-| `--saddle-polish-force F` | float | 0 | After convergence, Newton-polish the climbing image on the surrogate (true-force verified, one oracle call per step) until its max true force component is <= F eV/A. The energy uncertainty left at force F is F^2/(2 lambda); pick F from the barrier resolution wanted (F = sqrt(2 lambda w)). 0 disables. Default 0. |
+| `--saddle-polish-force F` | float | 0 | After convergence, Newton-polish the climbing image on the surrogate (true-force verified, one oracle call per step) until the maximum per-atom norm of the true force in the allowed coordinate subspace is <= F eV/A. Fixed atoms stay fixed; rigid motions are removed only when they are system symmetries. The energy uncertainty left at force F is F^2/(2 lambda); pick F from the barrier resolution wanted (F = sqrt(2 lambda w)). 0 disables. Default 0. |
 | `--saddle-polish-max-steps N` | int | 8 | Accepted Newton steps the polish may take. Default 8. |
 
 ## Path initialization
