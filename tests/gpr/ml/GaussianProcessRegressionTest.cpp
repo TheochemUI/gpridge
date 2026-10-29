@@ -6330,6 +6330,47 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       NonsharedTrainingGeometryMatchesIndependentChannelCovariance)
+{
+    (void)configureTrainingGeometryModel(*this, conf_info);
+    this->setPrincipledNugget(false);
+    this->setJitterSigma2(0.0);
+    this->getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    this->getSexpAtCovarianceFunction().setLengthScale(0.05);
+    this->getConstantCovarianceFunction().setConstSigma2(0.75);
+    this->getLikGaussian().setSigma2(0.125);
+    EigenMatrix rows = x1;
+    for (Eigen::Index row = 1; row < rows.rows(); row += 2) {
+        rows.row(row) = rows.row(row - 1);
+        rows(row, (row / 2) % rows.cols()) += 1e-3;
+    }
+
+    TrainingKernelGeometry geometry;
+    ASSERT_TRUE(this->prepareTrainingKernelGeometry(rows, x1_ind, geometry));
+    EXPECT_FALSE(geometry.shared_coordinates);
+    EXPECT_TRUE(geometry.streamed);
+    EigenMatrix expected = assembleCrossCovarianceReference(
+        *this, rows, rows, x1_ind, x1_ind, this->getSexpAtCovarianceFunction());
+    expected +=
+        assembleCrossCovarianceReference(*this, rows, rows, x1_ind, x1_ind,
+                                         this->getConstantCovarianceFunction());
+    expected.diagonal() +=
+        this->getLikGaussian().evaluateTrainingVariance(rows);
+
+    for (const bool serial_per_rank: {true, false}) {
+        SCOPED_TRACE(serial_per_rank);
+        EigenMatrix actual;
+        ASSERT_TRUE(this->evaluateTrainingCovarianceMatrixFromGeometry(
+            geometry, rows, x1_ind, actual, serial_per_rank,
+            /*include_constant=*/true));
+        ASSERT_EQ(actual.rows(), expected.rows());
+        ASSERT_EQ(actual.cols(), expected.cols());
+        EXPECT_LE((actual - expected).cwiseAbs().maxCoeff(),
+                  1e-12 * std::max(1.0, expected.cwiseAbs().maxCoeff()));
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
        TrainingGeometryHssvdObjectiveGradientMatchesCholeskyForNearDuplicates)
 {
     TrainingGeometryInputs inputs =
@@ -8084,6 +8125,368 @@ TEST_F(GaussianProcessRegressionTest, FitGeometryTracksObservationChannels)
     model.evaluateTrainingCovarianceMatrix(packed, indices, direct, true);
     EXPECT_LT((reused - direct).norm(), 1e-11 * (1.0 + direct.norm()));
     EXPECT_GT((first - direct).norm(), 1e-8);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       SparseObservationChannelsMatchTheSelectedCompleteKernel)
+{
+    const std::vector<std::vector<Index_t>> training_selections{
+        {0, 1, 4, 5}, {4, 5}, {0, 1, 4}};
+    const std::vector<std::vector<Index_t>> query_selections{{2, 5}, {0, 2, 5}};
+    for (const bool pair_tiles: {false, true}) {
+        SCOPED_TRACE("pair_tiles=" + std::to_string(pair_tiles));
+        GaussianProcessRegression model;
+        InputParameters parameters;
+        model.initialize(parameters, conf_info);
+        (void)configureTrainingGeometryModel(model, conf_info);
+        model.setPairLocalTiles(pair_tiles);
+        model.setPrincipledNugget(false);
+        model.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+        model.getSexpAtCovarianceFunction().setLengthScale(1.0);
+        model.getConstantCovarianceFunction().setConstSigma2(0.75);
+        model.getLikGaussian().setSigma2(0.125);
+
+        EigenMatrix complete_training, complete_cross;
+        model.evaluateTrainingCovarianceMatrix(x1, x1_ind, complete_training,
+                                               /*serial_per_rank=*/true);
+        model.evaluateCovarianceMatrix(x1, x2, x1_ind, x2_ind, complete_cross,
+                                       /*serial_per_rank=*/true);
+        ASSERT_EQ(complete_training.rows(), x1.rows());
+        ASSERT_EQ(complete_cross.cols(), x2.rows());
+
+        for (const auto& selected: training_selections) {
+            const Eigen::Index count = selected.size();
+            SCOPED_TRACE("training_rows=" + std::to_string(count));
+            EigenMatrix rows(count, x1.cols()), expected(count, count);
+            Eigen::VectorXd indices(count), weights(count);
+            for (Eigen::Index i = 0; i < count; ++i) {
+                rows.row(i) = x1.row(selected[i]);
+                indices(i) = x1_ind(selected[i]);
+                weights(i) = 0.7 + 0.13 * i - 0.09 * i * i;
+                for (Eigen::Index j = 0; j < count; ++j)
+                    expected(i, j) =
+                        complete_training(selected[i], selected[j]);
+            }
+            for (const bool serial_per_rank: {true, false}) {
+                SCOPED_TRACE("serial_per_rank=" +
+                             std::to_string(serial_per_rank));
+                EigenMatrix actual;
+                model.evaluateTrainingCovarianceMatrix(rows, indices, actual,
+                                                       serial_per_rank);
+                ASSERT_EQ(actual.rows(), expected.rows());
+                ASSERT_EQ(actual.cols(), expected.cols());
+                EXPECT_LE((actual - expected).norm(),
+                          1e-12 * (1.0 + expected.norm()));
+            }
+
+            Eigen::VectorXd derivative_channels;
+            model.extractUniqueIndices(indices, derivative_channels);
+            for (const auto& query_selected: query_selections) {
+                const Eigen::Index query_count = query_selected.size();
+                SCOPED_TRACE("query_rows=" + std::to_string(query_count));
+                EigenMatrix query_rows(query_count, x2.cols());
+                EigenMatrix expected_cross(count, query_count);
+                Eigen::VectorXd query_indices(query_count), query_channels;
+                for (Eigen::Index j = 0; j < query_count; ++j) {
+                    query_rows.row(j) = x2.row(query_selected[j]);
+                    query_indices(j) = x2_ind(query_selected[j]);
+                    for (Eigen::Index i = 0; i < count; ++i)
+                        expected_cross(i, j) =
+                            complete_cross(selected[i], query_selected[j]);
+                }
+                model.extractUniqueIndices(query_indices, query_channels);
+                for (const bool serial_per_rank: {true, false}) {
+                    SCOPED_TRACE("serial_per_rank=" +
+                                 std::to_string(serial_per_rank));
+                    EigenMatrix actual_cross;
+                    model.evaluateCovarianceMatrix(rows, query_rows, indices,
+                                                   query_indices, actual_cross,
+                                                   serial_per_rank);
+                    ASSERT_EQ(actual_cross.rows(), expected_cross.rows());
+                    ASSERT_EQ(actual_cross.cols(), expected_cross.cols());
+                    EXPECT_LE((actual_cross - expected_cross).norm(),
+                              1e-12 * (1.0 + expected_cross.norm()));
+                }
+
+                Eigen::VectorXd pair_product, constant_product;
+                model.accumulateCrossCovarianceMatVecLocal(
+                    rows, query_rows, indices, derivative_channels,
+                    query_indices, query_channels,
+                    model.getSexpAtCovarianceFunction(), weights, pair_product,
+                    /*do_reduce=*/true);
+                model.accumulateCrossCovarianceMatVecLocal(
+                    rows, query_rows, indices, derivative_channels,
+                    query_indices, query_channels,
+                    model.getConstantCovarianceFunction(), weights,
+                    constant_product, /*do_reduce=*/true);
+                const Eigen::VectorXd expected_product =
+                    expected_cross.transpose() * weights;
+                ASSERT_EQ(pair_product.size(), expected_product.size());
+                ASSERT_EQ(constant_product.size(), expected_product.size());
+                EXPECT_LE(
+                    (pair_product + constant_product - expected_product).norm(),
+                    1e-12 * (1.0 + expected_product.norm()));
+            }
+        }
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       SparseObservationGradientMatchesTheEnergyDerivative)
+{
+    const std::vector<std::vector<Index_t>> selections{
+        {0, 1, 4, 5}, {4, 5}, {0, 1, 4}};
+    for (const int block_size: {1, 2}) {
+        SCOPED_TRACE("block_size=" + std::to_string(block_size));
+        for (const auto& selected: selections) {
+            const Eigen::Index count = selected.size();
+            SCOPED_TRACE("training_rows=" + std::to_string(count));
+            GaussianProcessRegression model;
+            InputParameters parameters;
+            model.initialize(parameters, conf_info);
+            const TrainingGeometryInputs inputs =
+                configureTrainingGeometryModel(model, conf_info);
+            model.setHssvdBackend(false);
+            model.setPairLocalTiles(false);
+            model.setPrincipledNugget(false);
+            model.setScalapackBlockSize(block_size);
+            model.setScalapackNprow(1);
+            EigenMatrix rows(count, x1.cols());
+            Eigen::VectorXd indices(count), targets(count);
+            for (Eigen::Index row = 0; row < count; ++row) {
+                rows.row(row) = x1.row(selected[row]);
+                indices(row) = x1_ind(selected[row]);
+                targets(row) = inputs.y(selected[row]);
+            }
+
+            double energy = 0.0;
+            Eigen::VectorXd gradient;
+            EnergyAndGradient result(energy, gradient);
+            model.evaluateEnergyAndGradient(inputs.w, rows, indices, targets,
+                                            result);
+            ASSERT_TRUE(std::isfinite(energy));
+            ASSERT_EQ(gradient.size(), inputs.w.size());
+            constexpr double step = 1e-4;
+            for (Eigen::Index parameter = 0; parameter < inputs.w.size();
+                 ++parameter) {
+                Eigen::VectorXd plus = inputs.w, minus = inputs.w;
+                plus(parameter) += step;
+                minus(parameter) -= step;
+                const double derivative =
+                    (model.evaluateEnergy(plus, rows, indices, targets) -
+                     model.evaluateEnergy(minus, rows, indices, targets)) /
+                    (2.0 * step);
+                ASSERT_TRUE(std::isfinite(derivative));
+                const double scale = std::max(
+                    {1.0, std::abs(derivative), std::abs(gradient(parameter))});
+                EXPECT_NEAR(gradient(parameter), derivative, 1e-4 * scale)
+                    << "parameter=" << parameter;
+            }
+        }
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       SparseThreeGeometryGradientMatchesTheEnergyDerivative)
+{
+    InputParameters parameters;
+    this->initialize(parameters, conf_info);
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    this->setHssvdBackend(false);
+    this->setPairLocalTiles(false);
+    this->setPrincipledNugget(false);
+    this->getLikGaussian().setSigma2(0.1);
+    this->getConstantCovarianceFunction().setConstSigma2(0.75);
+    Eigen::VectorXd theta = Eigen::VectorXd::Zero(inputs.w.size());
+
+    EigenMatrix positions(3, x1.cols());
+    positions.topRows(2) = x1.topRows(2);
+    positions.row(2) = 0.5 * (positions.row(0) + positions.row(1));
+    positions(2, 1) += 0.025;
+    positions(2, 4) -= 0.02;
+    EigenMatrix rows(6, positions.cols());
+    rows.topRows(3) = positions;
+    rows.bottomRows(3) = positions;
+    Eigen::VectorXd indices(6), targets(6);
+    indices << 0, 0, 0, 2, 2, 2;
+    targets << 0.1, -0.2, 0.45, 0.7, -0.6, 0.3;
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    EnergyAndGradient result(energy, gradient);
+    this->evaluateEnergyAndGradient(theta, rows, indices, targets, result);
+    ASSERT_TRUE(std::isfinite(energy));
+    ASSERT_EQ(gradient.size(), theta.size());
+    constexpr double step = 1e-4;
+    for (Eigen::Index parameter = 0; parameter < theta.size(); ++parameter) {
+        Eigen::VectorXd plus = theta, minus = theta;
+        plus(parameter) += step;
+        minus(parameter) -= step;
+        const double derivative =
+            (this->evaluateEnergy(plus, rows, indices, targets) -
+             this->evaluateEnergy(minus, rows, indices, targets)) /
+            (2.0 * step);
+        ASSERT_TRUE(std::isfinite(derivative));
+        const double scale = std::max(
+            {1.0, std::abs(derivative), std::abs(gradient(parameter))});
+        EXPECT_NEAR(gradient(parameter), derivative, 1e-4 * scale)
+            << "parameter=" << parameter;
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       SparseDefaultPredictorMatchesDenseConditioningInThreeDimensions)
+{
+    AtomsConfiguration configuration = conf_info;
+    configuration.atoms_mov.type = FieldMatrixIdx::Zero(1, 1);
+    configuration.atomicNrs = FieldMatrixi::Ones(1, 1);
+    configuration.atoms_mov.positions = x1.block(0, 0, 1, 3);
+    InputParameters parameters;
+    this->initialize(parameters, configuration);
+    this->setHssvdBackend(false);
+    this->setUseZBLPriorMean(false);
+    this->setDisableOutputNormalization(true);
+    this->setPrincipledNugget(false);
+    this->setUncertaintyMode(UncertaintyMode::MAP);
+    this->getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    this->getSexpAtCovarianceFunction().setLengthScale(1.0);
+    this->getConstantCovarianceFunction().setConstSigma2(0.75);
+    this->getLikGaussian().setSigma2(0.15);
+    this->setJitterSigma2(0.0);
+
+    Coord positions = x1.topRows(2).leftCols(3);
+    EigenMatrix complete_rows;
+    Eigen::VectorXd complete_indices;
+    aux::AuxiliaryFunctionality auxiliary;
+    auxiliary.assembleMatrixOfRepetitiveCoordinates(positions, complete_rows,
+                                                    complete_indices);
+    const std::vector<Index_t> selected{0, 1, 4, 5};
+    this->R_matrix.resize(4, complete_rows.cols());
+    this->R_indices.resize(4);
+    for (Eigen::Index row = 0; row < 4; ++row) {
+        this->R_matrix.row(row) = complete_rows.row(selected[row]);
+        this->R_indices(row) = complete_indices(selected[row]);
+    }
+    this->energy_and_gradient.resize(4);
+    this->energy_and_gradient << -0.6, 0.9, 0.4, -0.7;
+
+    Observation query;
+    query.R = positions;
+    query.R(0, 0) += 0.015;
+    query.R(1, 1) -= 0.025;
+    EigenMatrix query_rows, covariance, cross;
+    Eigen::VectorXd query_indices;
+    auxiliary.assembleMatrixOfRepetitiveCoordinates(query.R, query_rows,
+                                                    query_indices);
+    this->evaluateTrainingCovarianceMatrix(R_matrix, R_indices, covariance,
+                                           /*serial_per_rank=*/true);
+    this->evaluateCovarianceMatrix(R_matrix, query_rows, R_indices,
+                                   query_indices, cross,
+                                   /*serial_per_rank=*/true);
+    const Eigen::LLT<EigenMatrix> factor(covariance);
+    ASSERT_EQ(factor.info(), Eigen::Success);
+    const Eigen::VectorXd expected =
+        cross.transpose() * factor.solve(energy_and_gradient);
+
+    this->is_decomposed_succesfully =
+        this->decomposeCovarianceMatrix(R_matrix, R_indices);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    Observation variance_query = query;
+    this->calculateVarianceDispatched(variance_query);
+    Observation prediction = query;
+    this->calculatePotentialDispatched(prediction);
+    ASSERT_EQ(prediction.E.size(), 2);
+    ASSERT_EQ(prediction.G.rows(), 2);
+    ASSERT_EQ(prediction.G.cols(), 3);
+    const double tolerance = 1e-10 * (1.0 + expected.norm());
+    for (Eigen::Index image = 0; image < 2; ++image) {
+        EXPECT_NEAR(prediction.E(image), expected(image), tolerance);
+        for (Eigen::Index dimension = 0; dimension < 3; ++dimension)
+            EXPECT_NEAR(prediction.G(image, dimension),
+                        expected(2 + dimension * 2 + image), tolerance);
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       SparseChannelIdentityChangeRejectsTheCachedAppendFactor)
+{
+    const auto prepare = [&](GaussianProcessRegression& model) {
+        InputParameters parameters;
+        model.initialize(parameters, conf_info);
+        (void)configureTrainingGeometryModel(model, conf_info);
+        model.setHssvdBackend(false);
+        model.setUseZBLPriorMean(false);
+        model.setDisableOutputNormalization(true);
+        model.setPrincipledNugget(false);
+        model.setPairLocalTiles(false);
+        model.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+        model.getSexpAtCovarianceFunction().setLengthScale(1.0);
+        model.getConstantCovarianceFunction().setConstSigma2(0.75);
+        model.getLikGaussian().setSigma2(0.125);
+    };
+    prepare(*this);
+    EigenMatrix positions(3, x1.cols());
+    positions.topRows(2) = x1.topRows(2);
+    positions.row(2) = 0.5 * (positions.row(0) + positions.row(1));
+    positions(2, 0) += 0.02;
+    positions(2, 4) -= 0.015;
+    this->R_matrix.resize(4, positions.cols());
+    this->R_matrix.topRows(2) = positions.topRows(2);
+    this->R_matrix.bottomRows(2) = positions.topRows(2);
+    this->R_indices.resize(4);
+    this->R_indices << 0, 0, 1, 1;
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(R_matrix, R_indices));
+    const auto serial_appends = this->incrementalCholeskyUpdatesForTesting();
+    const auto distributed_appends = this->distributedFactorAppendsForTesting();
+
+    this->R_matrix.resize(6, positions.cols());
+    this->R_matrix.topRows(3) = positions;
+    this->R_matrix.bottomRows(3) = positions;
+    this->R_indices.resize(6);
+    this->R_indices << 0, 0, 0, 2, 2, 2;
+    this->energy_and_gradient.resize(6);
+    this->energy_and_gradient << -0.4, 0.7, 0.1, 0.2, -0.6, 0.8;
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(R_matrix, R_indices));
+    EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), serial_appends);
+    EXPECT_EQ(this->distributedFactorAppendsForTesting(), distributed_appends);
+    this->calculateMeanPrediction(energy_and_gradient);
+    this->calculatePosteriorMeanPrediction();
+    const Eigen::VectorXd actual_alpha = unpermuteTrainingVector(getAlpha());
+
+    ExposedRegression fresh;
+    prepare(fresh);
+    ASSERT_TRUE(fresh.decomposeCovarianceMatrix(R_matrix, R_indices));
+    fresh.calculateMeanPrediction(energy_and_gradient);
+    fresh.calculatePosteriorMeanPrediction();
+    const Eigen::VectorXd fresh_alpha =
+        fresh.unpermuteTrainingVector(fresh.getAlpha());
+    EXPECT_LE((actual_alpha - fresh_alpha).norm(),
+              1e-10 * (1.0 + fresh_alpha.norm()));
+
+    Observation query;
+    query.R = positions.topRows(2);
+    query.R(0, 1) += 0.01;
+    query.R(1, 3) -= 0.02;
+    EigenMatrix query_rows, cross;
+    Eigen::VectorXd query_indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        query.R, query_rows, query_indices);
+    this->evaluateCovarianceMatrix(R_matrix, query_rows, R_indices,
+                                   query_indices, cross,
+                                   /*serial_per_rank=*/true);
+    const Eigen::VectorXd expected = cross.transpose() * fresh_alpha;
+    this->calculatePotentialDispatched(query);
+    ASSERT_EQ(query.E.size(), 2);
+    ASSERT_EQ(query.G.rows(), 2);
+    ASSERT_EQ(query.G.cols(), positions.cols());
+    const double tolerance = 1e-9 * (1.0 + expected.norm());
+    for (Eigen::Index image = 0; image < 2; ++image) {
+        EXPECT_NEAR(query.E(image), expected(image), tolerance);
+        for (Eigen::Index dimension = 0; dimension < positions.cols();
+             ++dimension)
+            EXPECT_NEAR(query.G(image, dimension),
+                        expected(2 + dimension * 2 + image), tolerance);
+    }
 }
 
 TEST_F(GaussianProcessRegressionTest, FitGeometryTracksKernelConfiguration)

@@ -1224,10 +1224,12 @@ constexpr FlagDoc kFlagDocs[] = {
      "Default 3."},
     {"GP model", "--neb-per-image-knn N",
      "Neighbor count for per-image local GP conditioning. Default 10."},
+#ifdef USE_RGMIN
     {"GP model", "--gp-map-warm-start <bool>",
      "Transplant the previous MAP fit's curvature record into the next fit "
      "(taken when it describes the new objective); false opens each fit "
      "afresh at the previous optimum. Default false."},
+#endif
     {"GP model", "--gp-anneal-stage <bool>",
      "Anneal box-ensemble stage before the local hyperparameter fit"},
     {"GP model", "--gp-anneal-budget N",
@@ -1453,8 +1455,11 @@ constexpr FlagDoc kFlagDocs[] = {
     {"NEB core", "--saddle-polish-force F",
      "After convergence, Newton-polish the climbing image on the surrogate "
      "(true-force verified, one oracle call per step) until its max true "
-     "force component is <= F eV/A. The energy uncertainty left at force F "
-     "is F^2/(2 lambda); pick F from the barrier resolution wanted "
+     "force in the allowed coordinate subspace is <= F eV/A. Fixed atoms "
+     "stay fixed; rigid motions are removed only when they are system "
+     "symmetries. The energy "
+     "uncertainty left at force F is F^2/(2 lambda); pick F from the barrier "
+     "resolution wanted "
      "(F = sqrt(2 lambda w)). 0 disables. Default 0."},
     {"NEB core", "--saddle-polish-max-steps N",
      "Accepted Newton steps the polish may take. Default 8."},
@@ -2172,7 +2177,9 @@ CliArgs parseCli(int argc, char** argv)
     intOpt("--neb-per-image-min-train", a.per_image_min_train);
     intOpt("--neb-per-image-knn", a.per_image_knn);
     intOpt("--gp-fps-history", a.gp_fps_history);
+#ifdef USE_RGMIN
     boolOpt("--gp-map-warm-start", a.gp_map_warm_start);
+#endif
     boolOpt("--gp-anneal-stage", a.gp_anneal_stage);
     intOpt("--gp-anneal-budget", a.gp_anneal_budget);
     intOpt("--gp-anneal-replicas", a.gp_anneal_replicas);

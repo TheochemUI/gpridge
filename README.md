@@ -18,11 +18,13 @@
     3.  [Running Tests](#sec:tests)
         1.  [C++](#sec:tests:cpp)
         2.  [Python](#sec:tests:python)
-    4.  [Benchmarking](#sec:bench)
+    4.  [Baker-24 production board](#sec:baker-production)
+        1.  [Python API board settings](#sec:baker-python)
     5.  [NEB Command-Line Driver](#sec:neb-cli)
-    6.  [Standalone GP Usage](#sec:standalone-gp)
-    7.  [Linear Algebra Backends](#sec:linalg)
-    8.  [Documentation](#sec:docs)
+    6.  [Benchmarking](#sec:bench)
+    7.  [Standalone GP Usage](#sec:standalone-gp)
+    8.  [Linear Algebra Backends](#sec:linalg)
+    9.  [Documentation](#sec:docs)
 2.  [Citation](#sec:citation)
 3.  [Contributing](#sec:contributing)
 4.  [License](#sec:license)
@@ -114,6 +116,8 @@ A release build:
 <a id="sec:baker-production"></a>
 
 ## Baker-24 production board
+
+<a id="sec:baker-python"></a>
 
 ### Python API board settings
 

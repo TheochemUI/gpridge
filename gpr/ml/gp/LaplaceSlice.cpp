@@ -570,6 +570,7 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
         (D_im > 0) ? R_matrix.rows() / (D_im + 1) : R_matrix.rows();
     const bool alpha_k_slice_mean =
         !want_variance && sexpat_cov_func != nullptr && num_train_pts > 0 &&
+        full_cartesian_training_dimension_ == D_im &&
         R_matrix.rows() == num_train_pts * (D_im + 1);
 
     for (std::size_t k = 0; k < M; ++k) {

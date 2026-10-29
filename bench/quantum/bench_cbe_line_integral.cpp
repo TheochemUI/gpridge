@@ -207,6 +207,10 @@ struct LocalSpatialModel {
     {
         return model.ownsNativeObservation(point);
     }
+    double nearestNativeDistance(const V& point) const
+    {
+        return model.nearestNativeDistance(point);
+    }
     std::vector<PotentialEvaluation> evaluate(const std::vector<V>& q)
     {
         std::vector<PotentialEvaluation> values(q.size());
@@ -266,6 +270,7 @@ int main(int argc, char** argv)
                 "[--jctc-compatible=true|false] "
                 "[--geometric-forces=false|true] [--path-method=neb|string] "
                 "[--acquisition=all-images|one-point|uncertainty-batch] "
+                "[--native-trust-radius=0.01] "
                 "[--contour-energy-Ha=E] "
                 "[--jacobi-beads=0|even-full-ring-size] "
                 "[--rate-beads=0|even-full-ring-size] "
@@ -275,6 +280,7 @@ int main(int argc, char** argv)
         std::size_t fitSites = 64, maximumOuter = 64, maximumNative = 20000;
         std::size_t jacobiBeads = 0, rateBeads = 0;
         double timeStepScale = 1., fireAlpha = .1, minimumTimeStepFraction = 0.;
+        double nativeTrustRadius = .01;
         double mapTimeStep = 4., mapEndTolerance = 1e-3;
         std::size_t innerIterations = 500;
         double contourEnergyOverride = 0.;
@@ -305,6 +311,8 @@ int main(int argc, char** argv)
                 minimumTimeStepFraction = std::stod(value);
             else if (key == "--inner-iterations")
                 innerIterations = std::stoul(value);
+            else if (key == "--native-trust-radius")
+                nativeTrustRadius = std::stod(value);
             else if (key == "--contour-energy-Ha") {
                 contourEnergyOverride = std::stod(value);
                 hasContourEnergyOverride = true;
@@ -690,6 +698,7 @@ int main(int argc, char** argv)
                     gp.geometricSurrogateForces = geometricForces;
                     gp.maximumProposalDisplacement =
                         jctcCompatible ? .1 : options.maximumStep;
+                    gp.nativeTrustRadius = nativeTrustRadius;
                     Json history = Json::array();
                     auto retainProgress =
                         [&](const GPLineIntegralNEBResult& state) {
@@ -704,6 +713,8 @@ int main(int argc, char** argv)
                                 {"GP_refits", state.refits},
                                 {"selective_native_queries",
                                  state.selectiveNativeQueries},
+                                {"inner_trust_region_exits",
+                                 state.innerTrustRegionExits},
                                 {"full_band_validations",
                                  state.fullBandValidations},
                                 {"current_band_native_qualified",
@@ -740,6 +751,12 @@ int main(int argc, char** argv)
                              {"GP_refits", optimized.refits},
                              {"GP_selective_native_queries",
                               optimized.selectiveNativeQueries},
+                             {"GP_native_trust_radius",
+                              gp.nativeTrustRadius},
+                             {"GP_native_trust_metric",
+                              "minimum fitted-length-scale-normalized inverse-distance feature distance"},
+                             {"GP_inner_trust_region_exits",
+                              optimized.innerTrustRegionExits},
                              {"GP_full_band_validations",
                               optimized.fullBandValidations},
                              {"GP_acquisition_policy", acquisition},

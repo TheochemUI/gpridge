@@ -1669,7 +1669,7 @@ private:
     double gp_predict_seconds_ = 0.0;
     double gp_predict_mean_seconds_ = 0.0;
     double gp_predict_variance_seconds_ = 0.0;
-    // Mode timing includes covariance queries used to classify its spectrum.
+    // Mode timing covers surrogate Hessian preparation and mode extraction.
     double gp_mode_seconds_ = 0.0;
     double gp_fixed_theta_refresh_seconds_ = 0.0;
     gpr::Index_t accurate_potential_calls_ = 0;
@@ -1677,6 +1677,7 @@ private:
     gpr::Index_t gp_predict_calls_ = 0;
     gpr::Index_t gp_predict_mean_calls_ = 0;
     gpr::Index_t gp_predict_variance_calls_ = 0;
+    gpr::Index_t gp_mode_calls_ = 0;
 
     // Active-frozen-set instrumentation (the CuH2-step failure-mode
     // demonstrator): how many times activateFrozenAtoms grew the active
