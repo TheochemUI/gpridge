@@ -380,6 +380,18 @@ public:
     std::vector<NativeValue> batch(const std::vector<V>& points, bool curvature,
                                    bool allowImported = true)
     {
+        return batch(points, std::vector<bool>(points.size(), curvature),
+                     allowImported);
+    }
+    // Each flag requests an analytic Hessian at the corresponding geometry;
+    // every request returns its energy and gradient through the same pool.
+    std::vector<NativeValue> batch(const std::vector<V>& points,
+                                   const std::vector<bool>& curvature,
+                                   bool allowImported = true)
+    {
+        if (points.size() != curvature.size())
+            throw std::invalid_argument(
+                "Native batch derivative requests and coordinates differ in count");
         std::vector<NativeValue> result(points.size());
         std::vector<std::exception_ptr> failures(points.size());
         std::atomic<std::size_t> next{};
@@ -391,8 +403,8 @@ public:
                     const auto index = next++;
                     if (index >= points.size()) break;
                     try {
-                        result[index] =
-                            compute(points[index], curvature, allowImported);
+                        result[index] = compute(
+                            points[index], curvature[index], allowImported);
                     } catch (...) {
                         failures[index] = std::current_exception();
                     }

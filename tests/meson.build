@@ -117,6 +117,7 @@ quantum_standalone = [
     ['native_gp_reference', 'NativeGPReferenceTest.cpp'],
     ['derivative_observation_kernel', 'DerivativeObservationKernelTest.cpp'],
     ['nwchem_native_cache', 'NwchemNativeCacheTest.cpp'],
+    ['nwchem_mixed_batch', 'NwchemMixedBatchTest.cpp'],
     ['nwchem_orbital_seed', 'NwchemOrbitalSeedTest.cpp'],
     ['native_newton_krylov', 'NativeNewtonKrylovTest.cpp'],
     ['reflected_search_cache', 'ReflectedSearchCacheTest.cpp'],
@@ -197,6 +198,7 @@ foreach quantum_case : quantum_standalone
     quantum_case_deps = [gpr_optim_dep]
     if quantum_case[0] in [
         'nwchem_native_cache',
+        'nwchem_mixed_batch',
         'reference_force_gradient',
         'reference_force_gradient_gle',
     ]
