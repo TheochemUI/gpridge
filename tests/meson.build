@@ -155,6 +155,7 @@ quantum_standalone = [
     ['gp_line_integral_learning', 'GPLineIntegralLearningTest.cpp'],
     ['gp_line_integral_variance_lifecycle', 'GPLineIntegralVarianceLifecycleTest.cpp'],
     ['gp_band_functional_variance', 'GPBandFunctionalVarianceTest.cpp'],
+    ['gp_band_information', 'GPBandInformationTest.cpp'],
     ['quadratic_mean_gp_model', 'QuadraticMeanGPModelTest.cpp'],
     ['gp_line_integral_acceptance', 'GPLineIntegralAcceptanceTest.cpp'],
     [
