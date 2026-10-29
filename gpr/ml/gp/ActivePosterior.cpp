@@ -1292,7 +1292,6 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
         rho0(i - 1) = std::exp(reduced(i));
     ScgOptimizationSettings settings = scg_opt_settings;
     settings.active_parameters.clear();
-    settings.common.max_iter = 0;
     settings.use_tail_lower_barrier = false;
     const double strength = 1e-4 + 1e-3 * state->observations.R.rows();
     auto config = funcmin::makeMapObjectiveConfig(rows, targets, reduced,
@@ -1644,7 +1643,6 @@ void GaussianProcessRegression::selectCartesianResidual(
         if (evidence.selected) retained_name = evidence.kernel;
     ScgOptimizationSettings settings = scg_opt_settings;
     settings.active_parameters.clear();
-    settings.common.max_iter = 0;
     settings.use_tail_lower_barrier = false;
     const double log_output_variance = std::log(outputVarianceScaleSquared());
     Eigen::VectorXd standalone_start;
@@ -1882,7 +1880,6 @@ void GaussianProcessRegression::selectEnvironmentResidual(
     double best_nlml = baseline_nlml;
     ScgOptimizationSettings settings = scg_opt_settings;
     settings.active_parameters.clear();
-    settings.common.max_iter = 0;
     settings.use_tail_lower_barrier = false;
     Eigen::VectorXd standalone_start;
     for (const bool include_pairs: {false, true}) {
@@ -2175,7 +2172,6 @@ void GaussianProcessRegression::selectAdditivePairResidual(
     double best_nlml = baseline_nlml;
     ScgOptimizationSettings settings = scg_opt_settings;
     settings.active_parameters.clear();
-    settings.common.max_iter = 0;
     settings.use_tail_lower_barrier = false;
     Eigen::VectorXd standalone_start;
     for (const bool include_pairs: {false, true}) {
