@@ -403,6 +403,43 @@ public:
         }
         return result;
     }
+    // Joint latent GP uncertainty of a weighted energy sum in physical units.
+    // Energy weights precede zero weights for every Cartesian gradient channel.
+    double posteriorEnergyFunctionalVariance(
+        const std::vector<Eigen::VectorXd>& q,
+        const Eigen::VectorXd& energyWeights)
+    {
+        if (q.size() != static_cast<std::size_t>(energyWeights.size()) ||
+            !energyWeights.allFinite())
+            throw std::invalid_argument(
+                "Finite matching GP energy-functional weights required");
+        if (q.empty()) return 0.;
+        if (!fitted_)
+            throw std::logic_error(
+                "Native GP observations require fitting before uncertainty prediction");
+        const Eigen::Index dimension = metric_.dimension();
+        if (q.size() > static_cast<std::size_t>(
+                std::numeric_limits<Eigen::Index>::max() / (dimension + 1)))
+            throw std::invalid_argument(
+                "GP energy-functional channel count is too large");
+        const auto count = static_cast<Eigen::Index>(q.size());
+        Coord positions(count, dimension);
+        for (Eigen::Index j = 0; j < count; ++j) {
+            if (q[j].size() != dimension || !q[j].allFinite())
+                throw std::invalid_argument(
+                    "Finite mass-coordinate GP uncertainty sites required");
+            positions.row(j) = metric_.physical(q[j]).transpose();
+        }
+        Eigen::VectorXd weights = Eigen::VectorXd::Zero(
+            count * (dimension + 1));
+        weights.head(count) = energyWeights;
+        const double variance =
+            gp_.calculateObservationFunctionalVariance(positions, weights);
+        if (!std::isfinite(variance))
+            throw std::runtime_error(
+                "Nonfinite GP energy-functional variance");
+        return variance;
+    }
     // H_q v = M^(-1/2) H_x M^(-1/2) v. The prepared physical
     // posterior includes its mean and residual; consume it before refitting.
     GaussianProcessRegression::MeanHessianAction prepareHessian(
