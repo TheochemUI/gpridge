@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 #include "GPSequentialBandUpdate.h"
 namespace sequentialbandtest {
-void archived(const Vector& masses)
+void archived(const Vector& masses, bool spectral = true)
 {
     MassMetric metric(masses,geometry(1.1));
-    LineIntegralGPModel restored(parameters(),configuration(),metric);
-    LineIntegralGPModel oracle(parameters(),configuration(),metric);
+    LineIntegralGPModel restored(parameters(),configuration(),metric,true,spectral);
+    LineIntegralGPModel oracle(parameters(),configuration(),metric,true,spectral);
     std::vector<Vector> archive,required,queries;
     std::vector<PotentialEvaluation> values;
     Vector radii(7);
@@ -78,10 +78,12 @@ int main() {
     try {
         sequentialbandtest::run(Eigen::VectorXd::Ones(6));
         sequentialbandtest::archived(Eigen::VectorXd::Ones(6));
+        sequentialbandtest::archived(Eigen::VectorXd::Ones(6),false);
         Eigen::VectorXd masses(6);
         masses.head(3).setConstant(4); masses.tail(3).setConstant(16);
         sequentialbandtest::run(masses);
         sequentialbandtest::archived(masses);
+        sequentialbandtest::archived(masses,false);
         return 0;
     } catch(const std::exception& error) {
         std::cerr<<error.what()<<std::endl; return 1;
