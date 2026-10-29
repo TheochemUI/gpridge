@@ -1066,6 +1066,11 @@ if get_option('use_rgpot_nwchem')
 endif
 rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
 rgpot_rpc_enabled = rgpot_proj.get_variable('rgpot_has_rpc')
+if get_option('use_capnp') and not rgpot_rpc_enabled
+    error(
+        'use_capnp=true requires rgpot RPC schemas; reconfigure with -Drgpot:with_rpc=true',
+    )
+endif
 # rgpot builds potserv whenever its RPC arm is on; with metatomic or UMA the
 # server compiles MetatomicPot.hpp and takes the torch headers through the
 # wrap's potserv-metatomic-deps.patch. The test fails when it does not link.
