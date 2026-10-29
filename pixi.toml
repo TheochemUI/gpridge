@@ -1,6 +1,6 @@
 [workspace]
 name = "gpr_optim"
-version = "0.5.1"
+version = "0.5.2"
 description = "Gaussian-process reaction-path and first-order saddle search library"
 authors = ["Rohit Goswami <rog32@hi.is>", "Maxim Masterov", "Satish Kamath"]
 channels = ["conda-forge"]
