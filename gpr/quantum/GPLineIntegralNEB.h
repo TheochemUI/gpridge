@@ -22,12 +22,14 @@ public:
     };
     LineIntegralGPModel(const InputParameters& parameters,
                         AtomsConfiguration configuration, MassMetric metric,
-                        bool pairLocalDirectional = true)
+                        bool pairLocalDirectional = true,
+                        bool useHssvd = true)
         : configuration_(std::move(configuration)),
           metric_(std::move(metric)),
           box_(configuration_.cell)
     {
         gp_.initialize(parameters, configuration_);
+        gp_.setHssvdBackend(useHssvd);
         gp_.setPairLocalDirectionalTiles(pairLocalDirectional);
         observationChartRadius_ =
             .25 * geometry::uniqueImageRadius(configuration_.cell);
