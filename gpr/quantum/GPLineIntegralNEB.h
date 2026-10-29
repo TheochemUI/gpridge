@@ -443,6 +443,32 @@ public:
         return result;
     }
     // Joint latent energies precede one query block per mass-gradient coordinate.
+    // Measurement noise uses the same mass transformation as latent gradients.
+    Eigen::VectorXd observationNoiseDiagonal(
+        const std::vector<Eigen::VectorXd>& q) const
+    {
+        if (q.empty()) return Eigen::VectorXd(0);
+        if (!fitted_)
+            throw std::logic_error("Fit native observations before noise prediction");
+        const Eigen::Index dimension = metric_.dimension();
+        const auto count = static_cast<Eigen::Index>(q.size());
+        if (std::cmp_greater(q.size(), static_cast<std::size_t>(
+                std::numeric_limits<Eigen::Index>::max() / (dimension + 1))))
+            throw std::invalid_argument("GP noise channel count is too large");
+        Coord positions(count, dimension);
+        for (Eigen::Index j = 0; j < count; ++j) {
+            if (q[j].size() != dimension || !q[j].allFinite())
+                throw std::invalid_argument("Finite matching measurement sites required");
+            positions.row(j) = metric_.physical(q[j]).transpose();
+        }
+        Eigen::VectorXd noise = gp_.calculateObservationNoiseDiagonal(positions);
+        if (noise.size() != count * (dimension + 1))
+            throw std::runtime_error("GP noise channel count differs");
+        for (Eigen::Index k = 0; k < dimension; ++k)
+            noise.segment(count * (k + 1), count) /= metric_.roots()[k] * metric_.roots()[k];
+        return noise;
+    }
+
     Eigen::MatrixXd posteriorObservationCovariance(
         const std::vector<Eigen::VectorXd>& q)
     {
@@ -462,7 +488,7 @@ public:
             positions.row(j) = metric_.physical(q[j]).transpose();
         }
         Eigen::MatrixXd covariance;
-        gp_.calculateObservationPosteriorCovariance(positions, covariance);
+        gp_.calculateObservationPosteriorCovariance(positions, covariance, false);
         const Eigen::Index channels = count * (dimension + 1);
         if (covariance.rows() != channels || covariance.cols() != channels ||
             !covariance.allFinite())
