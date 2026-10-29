@@ -105,6 +105,9 @@ inline Score scoreFactor(const Covariance &covariance, const Vector &weights,
  }
  return result;
 }
+// Scores condition a fixed GP posterior for a linear band functional.
+// Refitting hyperparameters requires recomputing the covariance and scores.
+// This covariance describes model uncertainty; nuclear fluctuations are separate.
 inline std::vector<Score> scoreMeasurements(const Matrix &covariance, const Vector &weights,
                                             const std::vector<Measurement> &measurements) {
  const auto checked = checkedCovariance(covariance);

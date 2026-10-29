@@ -1833,6 +1833,7 @@ if get_option('do_install')
             'ConstrainedFamilyRate.h',
             'ConstrainedQuantumProfile.h',
             'GaussianInfluenceFunctional.h',
+            'GaussianFunctionalDesign.h',
             'QuantumBridgeQuadrature.h',
             'QuantumBridgeResidual.h',
             'QuantumBridgeSecondCumulant.h',
