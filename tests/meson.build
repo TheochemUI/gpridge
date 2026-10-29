@@ -376,6 +376,7 @@ foreach quantum_case : [
     ['constrained_quantum_profile', 'ConstrainedQuantumProfileTest.cpp'],
     ['gaussian_influence_functional', 'GaussianInfluenceFunctionalTest.cpp'],
     ['quantum_bridge_residual', 'QuantumBridgeResidualTest.cpp'],
+    ['quantum_bridge_connected_moments', 'QuantumBridgeConnectedMomentsTest.cpp'],
     ['phase_plane_amplitude', 'PhasePlaneAmplitudeTest.cpp'],
     ['cyclic_soft_mode', 'CyclicSoftModeTest.cpp'],
     ['bounded_stationary_bath', 'BoundedStationaryBathTest.cpp'],
