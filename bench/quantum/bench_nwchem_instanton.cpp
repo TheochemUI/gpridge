@@ -22,12 +22,13 @@
 #include <utility>
 #include <vector>
 
-#include "NwchemNativeStore.h"
 #include "ReadconMolecules.h"
+#include "NwchemNativeStore.h"
 #include "gpr/quantum/GPLineIntegralNEB.h"
 #include "gpr/quantum/MolecularBlockRate.h"
 #include "gpr/quantum/NativeGPPath.h"
 #include "gpr/quantum/ReflectedPotentialPath.h"
+#include "gpr/quantum/SurrogatePathTrust.h"
 
 namespace {
 using namespace gpr::quantum;
@@ -131,8 +132,7 @@ Reference loadReference(const char* readcon, const Path& directory,
             "Retained molecular atom order differs from CON");
     const V positions = vectorFromJson(record.at("positions_bohr"), d);
     result.masses = vectorFromJson(record.at("masses_electron"), d);
-    if ((positions - result.molecule.positions).norm() >
-            coordinateMatchTolerance ||
+    if ((positions - result.molecule.positions).norm() > coordinateMatchTolerance ||
         (result.masses - electronMassesPerAmu * result.molecule.masses).norm() >
             massMatchTolerance)
         throw std::invalid_argument(
@@ -217,15 +217,37 @@ WarmStartGeometry validateWarmStartFrames(
                 "the coordinate tolerance");
         const V folded = left + .5 * (right - left);
         result.maximumFoldDisplacement =
-            std::max({result.maximumFoldDisplacement, (folded - left).norm(),
-                      (folded - right).norm()});
+            std::max({result.maximumFoldDisplacement,
+                      (folded - left).norm(), (folded - right).norm()});
         result.halfPhysical.push_back(folded);
     }
     return result;
 }
 
+
 using NativeValue = bench::NativeValue;
 using NativeStore = bench::NwchemNativeStore;
+
+double reflectedForceNorm(const std::vector<V>& path,
+                          const std::vector<PotentialEvaluation>& values,
+                          const MassMetric& metric, double duration)
+{
+    if (path.size() < 2 || path.size() != values.size() ||
+        !(duration > 0) || !std::isfinite(duration))
+        throw std::invalid_argument(
+            "Matching reflected native force inputs and positive duration required");
+    const double h = duration / (2 * path.size());
+    const double spring = 1 / (h * h);
+    double maximum = 0;
+    for (std::size_t j = 0; j < path.size(); ++j) {
+        V gradient = metric.gradient(values[j].gradient);
+        if (j) gradient += spring * (path[j] - path[j - 1]);
+        if (j + 1 < path.size())
+            gradient += spring * (path[j] - path[j + 1]);
+        maximum = std::max(maximum, gradient.norm());
+    }
+    return maximum;
+}
 
 gpr::AtomsConfiguration configurationFor(const std::vector<int>& numbers)
 {
@@ -286,6 +308,7 @@ Path retainPath(const Path& output, std::size_t stage, std::size_t step,
                     {"constraint_residual", result.constraintResidual},
                     {"action_relative_to_reactant", result.action},
                     {"accepted_steps_in_chunk", result.acceptedSteps}};
+    checkpoint["native_residual_merit"] = surrogatePathResidualMerit(result);
     checkpoint.update(searchProfile);
     writeJson(directory / "path.json", checkpoint);
     return directory;
@@ -303,54 +326,62 @@ int main(int argc, char** argv)
         double probeContraction = 0.;
         Path cacheSource, cacheRuntime;
         bool probeSpecified = false;
+        bool taylorSurrogate = false, taylorSpecified = false;
+        bool refinementRequested = false, refinementSpecified = false;
         while (argc > 1 && std::string(argv[argc - 1]).rfind("--", 0) == 0) {
             const std::string option = argv[--argc];
             const auto separator = option.find('=');
-            if (separator == std::string::npos ||
-                separator + 1 == option.size())
-                throw std::invalid_argument(
-                    "Trailing options require --name=value");
+            if (separator == std::string::npos || separator + 1 == option.size())
+                throw std::invalid_argument("Trailing options require --name=value");
             const auto name = option.substr(0, separator),
                        value = option.substr(separator + 1);
             if (name == "--native-probe-contraction") {
                 if (probeSpecified)
-                    throw std::invalid_argument(
-                        "Supply the native probe contraction only once");
+                    throw std::invalid_argument("Supply the native probe contraction only once");
                 std::size_t consumed = 0;
                 probeContraction = std::stod(value, &consumed);
                 if (consumed != value.size())
-                    throw std::invalid_argument(
-                        "Native probe contraction must be one numeric value");
+                    throw std::invalid_argument("Native probe contraction must be one numeric value");
                 probeSpecified = true;
+            } else if (name == "--native-taylor-surrogate") {
+                if (taylorSpecified || (value != "true" && value != "false"))
+                    throw std::invalid_argument(
+                        "Supply one native Taylor surrogate boolean true or false");
+                taylorSpecified = true;
+                taylorSurrogate = value == "true";
+            } else if (name == "--native-jacobian-refinement") {
+                if (refinementSpecified || (value != "true" && value != "false"))
+                    throw std::invalid_argument(
+                        "Supply one native Jacobian refinement boolean true or false");
+                refinementSpecified = true;
+                refinementRequested = value == "true";
             } else if (name == "--native-cache") {
                 if (!cacheSource.empty())
-                    throw std::invalid_argument(
-                        "Supply one native cache directory");
+                    throw std::invalid_argument("Supply one native cache directory");
                 cacheSource = value;
             } else if (name == "--native-cache-runtime") {
                 if (!cacheRuntime.empty())
-                    throw std::invalid_argument(
-                        "Supply one native cache runtime manifest");
+                    throw std::invalid_argument("Supply one native cache runtime manifest");
                 cacheRuntime = value;
             } else {
-                throw std::invalid_argument(
-                    "Unknown molecular benchmark option: " + name);
+                throw std::invalid_argument("Unknown molecular benchmark option: " + name);
             }
         }
         if (cacheSource.empty() != cacheRuntime.empty())
             throw std::invalid_argument(
-                "Native cache import requires both --native-cache and "
-                "--native-cache-runtime");
+                "Native cache import requires both --native-cache and --native-cache-runtime");
         if (argc < 10 || argc > 17)
             throw std::invalid_argument(
                 "Expected NWChem readcon minimum-reference-directory "
                 "saddle-reference-directory "
                 "none|d3 temperature-K even-full-nodes workers "
                 "new-output-directory "
-                "[native|gpridge] [maximum-iterations] [GP-fit-sites] "
+                "[native|gpridge|gpridge-surrogate] [maximum-iterations] [GP-fit-sites] "
                 "[reserved-history-sites] [amplitude-bohr] "
                 "[mass-force-tolerance] [fullring.con] "
                 "[--native-probe-contraction=<value>] "
+                "[--native-taylor-surrogate=true|false] "
+                "[--native-jacobian-refinement=true|false] "
                 "[--native-cache=<result-directory> "
                 "--native-cache-runtime=<runtime.sha256>]");
         const std::string dispersion = argv[5],
@@ -363,14 +394,22 @@ int main(int argc, char** argv)
         const double amplitude = argc > 14 ? std::stod(argv[14]) : .10;
         const double forceTolerance = argc > 15 ? std::stod(argv[15]) : 5e-9;
         const bool warmStartRequested = argc > 16;
+        const bool nativeJacobianRefinement = refinementSpecified
+            ? refinementRequested : method == "gpridge";
+        if (nativeJacobianRefinement && method != "gpridge")
+            throw std::invalid_argument(
+                "Native Jacobian refinement requires GP-preconditioned native mode");
+        if (taylorSurrogate && method != "gpridge-surrogate")
+            throw std::invalid_argument(
+                "Native Taylor calibration requires surrogate path mode");
         if (!(probeContraction >= 0 && probeContraction < 1) ||
             !std::isfinite(probeContraction) ||
-            (method == "native" && probeContraction > 0))
+            (!nativeJacobianRefinement && probeContraction > 0))
             throw std::invalid_argument(
-                "A finite probe contraction in [0,1) requires GP search "
-                "refinement");
+                "A finite probe contraction in [0,1) requires GP search refinement");
         if ((dispersion != "none" && dispersion != "d3") ||
-            (method != "native" && method != "gpridge") || !(temperature > 0) ||
+            (method != "native" && method != "gpridge" &&
+             method != "gpridge-surrogate") || !(temperature > 0) ||
             !std::isfinite(temperature) || nodes < 8 || nodes % 2 || !workers ||
             !maximumIterations || !(amplitude > 0) ||
             !std::isfinite(amplitude) || !(forceTolerance > 0) ||
@@ -440,9 +479,9 @@ int main(int argc, char** argv)
         WarmStartGeometry warmGeometry;
         if (warmStartRequested) {
             const Path source = std::filesystem::absolute(argv[16]);
-            report["warm_start"] = {{"source", source.string()},
-                                    {"geometry_validated", false},
-                                    {"native_values_imported", false}};
+            report["warm_start"] = {
+                {"source", source.string()}, {"geometry_validated", false},
+                {"native_values_imported", false}};
             if (source.extension() != ".con")
                 throw std::invalid_argument(
                     "A warm-start geometry must be a native full-ring CON");
@@ -450,8 +489,8 @@ int main(int argc, char** argv)
             std::filesystem::copy_file(source, frozen);
             const auto warmFrames = bench::readMolecules(
                 argv[2], frozen.c_str(), 1 / angstromPerBohr);
-            warmGeometry =
-                validateWarmStartFrames(warmFrames, minimum, saddle, nodes);
+            warmGeometry = validateWarmStartFrames(
+                warmFrames, minimum, saddle, nodes);
             report["warm_start"].update(
                 {{"retained_con", frozen.filename().string()},
                  {"geometry_validated", true},
@@ -473,9 +512,9 @@ int main(int argc, char** argv)
             const auto directory = output / name;
             std::filesystem::create_directory(directory);
             writeJson(directory / "stationary.json", reference->record);
-            bench::writeIsolatedMoleculeCon(
-                argv[2], directory / "stationary.con", reference->molecule,
-                angstromPerBohr);
+            const Path referenceSource = name == "minimum" ? argv[3] : argv[4];
+            std::filesystem::copy_file(referenceSource / "stationary.con",
+                                       directory / "stationary.con");
         }
         std::vector<std::string> elements;
         for (int element: minimum.molecule.numbers) {
@@ -503,13 +542,11 @@ int main(int argc, char** argv)
             report["native_cache"] = {
                 {"source", std::filesystem::canonical(cacheSource).string()},
                 {"retained_manifest", "native-import/manifest.json"},
-                {"reference_and_final_validation_exclude_imported_entries",
-                 true}};
+                {"reference_and_final_validation_exclude_imported_entries", true}};
             report.update(store->accounting());
         }
         const auto verified = store->batch(
-            {minimum.molecule.positions, saddle.molecule.positions}, false,
-            false);
+            {minimum.molecule.positions, saddle.molecule.positions}, false, false);
         for (std::size_t j = 0; j < verified.size(); ++j) {
             const auto& reference = j == 0 ? minimum : saddle;
             report[j == 0 ? "minimum_native_verification"
@@ -543,7 +580,7 @@ int main(int argc, char** argv)
         std::unique_ptr<LineIntegralGPModel> model;
         std::unique_ptr<NativeGPPath<LineIntegralGPModel>> learned;
         auto search = native;
-        if (method == "gpridge") {
+        if (method == "gpridge" || method == "gpridge-surrogate") {
             gpr::InputParameters parameters;
             parameters.sigma2.value = 1e-14;
             parameters.jitter_sigma2.value = 1e-14;
@@ -559,13 +596,49 @@ int main(int argc, char** argv)
                   metric.gradient(verified[0].value.gradient)},
                  {verified[1].value.energy,
                   metric.gradient(verified[1].value.gradient)}});
+            if (!cacheSource.empty()) {
+                std::vector<V> importedCoordinates;
+                std::vector<PotentialEvaluation> importedValues;
+                const auto authenticated = output / "native-import";
+                std::vector<Path> records;
+                for (const auto& entry: std::filesystem::directory_iterator(authenticated))
+                    if (entry.is_directory() &&
+                        entry.path().filename().string().rfind("record-", 0) == 0)
+                        records.push_back(entry.path() / "return.json");
+                std::sort(records.begin(), records.end());
+                for (const auto& file: records) {
+                    std::ifstream input(file);
+                    if (!input)
+                        throw std::runtime_error("Cannot read authenticated GP observation");
+                    Json record;
+                    input >> record;
+                    if (!record.at("returned").get<bool>() ||
+                        record.contains("failure"))
+                        throw std::runtime_error("Invalid authenticated GP observation");
+                    importedCoordinates.push_back(metric.weighted(
+                        vectorFromJson(record.at("positions_bohr"), d)));
+                    importedValues.push_back({
+                        record.at("energy_Ha").get<double>(),
+                        metric.gradient(vectorFromJson(
+                            record.at("gradient_Ha_Bohr"), d))});
+                }
+                report["gp_imported_energy_gradient_records_loaded"] = records.size();
+                report["gp_imported_archive_sites_added"] =
+                    model->addObservations(importedCoordinates, importedValues);
+                report["gp_native_cost_accounting"] =
+                    "Include every imported native measurement used to preload the GP archive";
+            }
             learned = std::make_unique<NativeGPPath<LineIntegralGPModel>>(
                 *model, metric, native, fitSites, historySites);
             learned->calibrateSearchCurvature(saddle.molecule.positions,
-                                              metric.roots().asDiagonal() *
-                                                  saddle.massHessian *
-                                                  metric.roots().asDiagonal());
-            search = learned->potential();
+                metric.roots().asDiagonal() * saddle.massHessian * metric.roots().asDiagonal());
+            if (method == "gpridge-surrogate")
+                search = taylorSurrogate
+                    ? learned->taylorSurrogatePotential(verified[1].value)
+                    : learned->surrogatePotential();
+            else
+                search = learned->potential();
+            report["native_taylor_surrogate"] = taylorSurrogate;
         }
         const auto referenceCalls = store->calls(),
                    referenceHessians = store->hessianCalls();
@@ -585,12 +658,13 @@ int main(int argc, char** argv)
                     direction);
         }
         std::vector<double> temperatures{
-            warmStartRequested ? temperature
-                               : std::max(temperature, .95 * crossover)};
+            warmStartRequested ? temperature :
+                                 std::max(temperature, .95 * crossover)};
         while (temperatures.back() > temperature)
             temperatures.push_back(
                 std::max(temperature, temperatures.back() - 25.));
         report["temperature_schedule_K"] = temperatures;
+        report["native_jacobian_refinement"] = nativeJacobianRefinement;
         report["cooling"] = Json::array();
         PotentialPathResult solution;
         ReflectedSearchCache searchCache;
@@ -609,54 +683,51 @@ int main(int argc, char** argv)
                 {"search_timer_overlap",
                  "matrix assembly includes GP fits and curvature; preparation "
                  "and application are components of GP curvature"}};
-            if (method == "gpridge") {
-                profile.update(
-                    {{"search_factorizations", searchCache.factorizations()},
-                     {"search_matrix_reuses", searchCache.reuses()},
-                     {"search_kkt_solves", searchCache.solves()},
-                     {"search_merit_solves", searchCache.meritSolves()},
-                     {"search_matrix_assembly_seconds",
-                      searchCache.assemblySeconds()},
-                     {"search_factorization_seconds",
-                      searchCache.factorizationSeconds()},
-                     {"search_solve_seconds", searchCache.solveSeconds()},
-                     {"search_merit_algebra_seconds",
-                      searchCache.meritAlgebraSeconds()}});
+            if (method != "native") {
+                profile.update({
+                    {"search_factorizations", searchCache.factorizations()},
+                    {"search_matrix_reuses", searchCache.reuses()},
+                    {"search_kkt_solves", searchCache.solves()},
+                    {"search_merit_solves", searchCache.meritSolves()},
+                    {"search_matrix_assembly_seconds", searchCache.assemblySeconds()},
+                    {"search_factorization_seconds", searchCache.factorizationSeconds()},
+                    {"search_solve_seconds", searchCache.solveSeconds()},
+                    {"search_merit_algebra_seconds", searchCache.meritAlgebraSeconds()}});
             }
             if (learned) {
-                profile.update(
-                    {{"gp_fits", learned->fits()},
-                     {"gp_fit_seconds", learned->fitSeconds()},
-                     {"gp_native_callback_seconds",
-                      learned->nativeCallbackSeconds()},
-                     {"gp_observation_seconds", learned->observationSeconds()},
-                     {"gp_observation_identity_comparisons",
-                      model->observationIdentityComparisons()},
-                     {"gp_search_hessians", learned->searchHessians()},
-                     {"gp_reference_search_hessians",
-                      learned->referenceSearchHessians()},
-                     {"gp_native_curvature_reference",
-                      learned->hasSearchCurvatureReference()},
-                     {"gp_owned_observations", model->observations()},
-                     {"gp_search_curvature_seconds",
-                      learned->searchCurvatureSeconds()},
-                     {"gp_curvature_preparation_seconds",
-                      learned->curvaturePreparationSeconds()},
-                     {"gp_curvature_application_seconds",
-                      learned->curvatureApplicationSeconds()}});
+                profile.update({
+                    {"gp_fits", learned->fits()},
+                    {"gp_fit_seconds", learned->fitSeconds()},
+                    {"gp_native_callback_seconds", learned->nativeCallbackSeconds()},
+                    {"gp_observation_seconds", learned->observationSeconds()},
+                    {"gp_observation_identity_comparisons", model->observationIdentityComparisons()},
+                    {"gp_search_hessians", learned->searchHessians()},
+                    {"gp_reference_search_hessians", learned->referenceSearchHessians()},
+                    {"gp_native_curvature_reference", learned->hasSearchCurvatureReference()},
+                    {"gp_owned_observations", model->observations()},
+                    {"gp_search_curvature_seconds", learned->searchCurvatureSeconds()},
+                    {"gp_curvature_preparation_seconds", learned->curvaturePreparationSeconds()},
+                    {"gp_curvature_application_seconds", learned->curvatureApplicationSeconds()}});
             }
             profile.update(store->accounting());
             return profile;
         };
         std::size_t acceptedTotal = 0, attemptedTotal = 0;
+        std::size_t nativeValidationBatches = 0;
+        constexpr std::size_t surrogateStepsPerValidation = 5;
         for (std::size_t stage = 0; stage < temperatures.size(); ++stage) {
+            solution = PotentialPathResult{};
+            std::size_t stageAttempts = 0;
             const double current = temperatures[stage];
             PotentialPathOptions options;
             options.duration = 1 / (boltzmannHaPerK * current);
             options.energyShift = minimum.energy;
             options.forceTolerance = forceTolerance;
-            options.maximumIterations = 1;
-            options.nativeJacobianRefinement = method == "gpridge";
+            options.maximumIterations = method == "gpridge-surrogate"
+                ? std::min(surrogateStepsPerValidation,
+                           static_cast<std::size_t>(maximumIterations))
+                : 1;
+            options.nativeJacobianRefinement = nativeJacobianRefinement;
             options.nativeJacobianProbeContraction = probeContraction;
             options.maximumStep = 10.;
             options.constraintTolerance = 1e-9;
@@ -673,13 +744,65 @@ int main(int argc, char** argv)
                 gauge.normals.push_back(rigid.middleRows(node * d, d));
                 gauge.target += gauge.normals.back().transpose() * folded[node];
             }
+            PathPotential nativeObserver;
+            double currentNativeMerit =
+                std::numeric_limits<double>::infinity();
+            constexpr double maximumProposalRadius = 10.;
+            double proposalRadius = maximumProposalRadius;
+            if (method == "gpridge-surrogate") {
+                nativeObserver = learned->potential();
+                std::vector<V> physical;
+                physical.reserve(folded.size());
+                for (const auto& point: folded)
+                    physical.push_back(metric.physical(point));
+                const auto values = nativeObserver.evaluateBatch(physical);
+                (void)search.searchHessian(physical.front());
+                solution = assessReflectedPotentialPath(
+                    folded, metric, values, gauge, options);
+                currentNativeMerit = surrogatePathResidualMerit(solution);
+                const auto initial = retainPath(
+                    output, stage, 0, argv[2], saddle.molecule, solution,
+                    current, searchProfile());
+                report["last_checkpoint"] = initial.filename().string();
+                writeJson(output / "native-search-progress.json",
+                          {{"stage", stage},
+                           {"temperature_K", current},
+                           {"native_qualified_force", solution.fullForce},
+                           {"stage_converged", solution.converged},
+                           {"last_checkpoint", initial.filename().string()},
+                           {"profile", searchProfile()}});
+            }
             std::size_t stageAccepted = 0;
-            for (std::size_t step = 0; step < maximumIterations; ++step) {
+            for (std::size_t step = method == "gpridge-surrogate" ? 1 : 0;
+                 !solution.converged && stageAttempts < maximumIterations;
+                 ++step) {
+                options.maximumIterations = method == "gpridge-surrogate"
+                    ? std::min(surrogateStepsPerValidation,
+                               static_cast<std::size_t>(maximumIterations) -
+                                   stageAttempts)
+                    : 1;
                 if (method == "native") {
                     std::vector<V> points;
                     for (const auto& point: folded)
                         points.push_back(metric.physical(point));
                     (void)store->batch(points, true);
+                }
+                PotentialPathResult nativeQualified;
+                double modelCurrentMerit = 0.;
+                const double radiusUsed = proposalRadius;
+                if (method == "gpridge-surrogate") {
+                    nativeQualified = solution;
+                    options.maximumStep = proposalRadius;
+                    std::vector<V> acceptedPhysical;
+                    for (const auto& point: folded)
+                        acceptedPhysical.push_back(metric.physical(point));
+                    // Exact retained native values anchor the accepted ring;
+                    // rejected observations remain in the model archive.
+                    (void)nativeObserver.evaluateBatch(acceptedPhysical);
+                    const auto predicted = search.evaluateBatch(acceptedPhysical);
+                    modelCurrentMerit = surrogatePathResidualMerit(
+                        assessReflectedPotentialPath(folded, metric, predicted,
+                                                     gauge, options));
                 }
                 try {
                     solution = optimizeReflectedPotentialPath(
@@ -688,7 +811,78 @@ int main(int argc, char** argv)
                     report.update(searchProfile());
                     throw;
                 }
-                ++attemptedTotal;
+                const auto proposalIterations =
+                    std::max<std::size_t>(1, solution.iterations);
+                bool surrogateNativeAccepted = false;
+                bool surrogateNativeEvaluated = false;
+                double surrogateNativeCandidateForce =
+                    std::numeric_limits<double>::quiet_NaN();
+                double candidateNativeMerit =
+                    std::numeric_limits<double>::quiet_NaN();
+                double modelTrialMerit =
+                    std::numeric_limits<double>::quiet_NaN();
+                double agreementRatio =
+                    std::numeric_limits<double>::quiet_NaN();
+                double proposalDisplacement = 0.;
+                if (method == "gpridge-surrogate") {
+                    if (solution.path.size() != nodes)
+                        throw std::runtime_error("Incomplete GP path proposal");
+                    std::vector<V> candidate(
+                        solution.path.begin(), solution.path.begin() + half);
+                    for (std::size_t node = 0; node < half; ++node)
+                        proposalDisplacement = std::max(proposalDisplacement,
+                            (candidate[node] - folded[node]).norm());
+                    if (proposalDisplacement > radiusUsed) {
+                        const double scale = radiusUsed / proposalDisplacement;
+                        for (std::size_t node = 0; node < half; ++node)
+                            candidate[node] = folded[node] +
+                                scale * (candidate[node] - folded[node]);
+                        proposalDisplacement = radiusUsed;
+                    }
+                    std::vector<V> physical;
+                    physical.reserve(candidate.size());
+                    for (const auto& point: candidate)
+                        physical.push_back(metric.physical(point));
+                    const auto predicted = search.evaluateBatch(physical);
+                    modelTrialMerit = surrogatePathResidualMerit(
+                        assessReflectedPotentialPath(candidate, metric, predicted,
+                                                     gauge, options));
+                    if (modelTrialMerit < modelCurrentMerit) {
+                        const auto values = nativeObserver.evaluateBatch(physical);
+                        surrogateNativeEvaluated = true;
+                        auto candidateAssessment = assessReflectedPotentialPath(
+                            candidate, metric, values, gauge, options);
+                        surrogateNativeCandidateForce = candidateAssessment.fullForce;
+                        candidateNativeMerit =
+                            surrogatePathResidualMerit(candidateAssessment);
+                        const auto decision = assessSurrogatePathTrust(
+                            currentNativeMerit, candidateNativeMerit,
+                            modelCurrentMerit, modelTrialMerit, radiusUsed,
+                            maximumProposalRadius,
+                            proposalDisplacement >= .9 * radiusUsed,
+                            candidateAssessment.constraintResidual <=
+                                options.constraintTolerance);
+                        surrogateNativeAccepted =
+                            decision.accepted || candidateAssessment.converged;
+                        proposalRadius = decision.nextRadius;
+                        if (decision.agreementDefined)
+                            agreementRatio = decision.agreementRatio;
+                        if (surrogateNativeAccepted) {
+                            currentNativeMerit = candidateNativeMerit;
+                            folded = candidate;
+                            solution = std::move(candidateAssessment);
+                        }
+                    } else {
+                        proposalRadius *= .5;
+                    }
+                    if (!surrogateNativeAccepted)
+                        solution = std::move(nativeQualified);
+                    solution.acceptedSteps = surrogateNativeAccepted ? 1 : 0;
+                }
+                attemptedTotal += proposalIterations;
+                stageAttempts += proposalIterations;
+                if (surrogateNativeEvaluated)
+                    ++nativeValidationBatches;
                 acceptedTotal += solution.acceptedSteps;
                 stageAccepted += solution.acceptedSteps;
                 if (solution.physicalPath.size() != nodes)
@@ -702,11 +896,44 @@ int main(int argc, char** argv)
                 report["last_checkpoint"] = checkpoint.filename().string();
                 report["actual_temperature_K"] = current;
                 report["full_force"] = solution.fullForce;
+                if (method == "gpridge-surrogate") {
+                    report["native_candidate_force"] =
+                        surrogateNativeCandidateForce;
+                    report["native_candidate_accepted"] =
+                        surrogateNativeAccepted;
+                    report["native_qualified_force"] = solution.fullForce;
+                    report["native_candidate_evaluated"] = surrogateNativeEvaluated;
+                    report["native_residual_merit"] = currentNativeMerit;
+                    report["native_candidate_residual_merit"] = candidateNativeMerit;
+                    report["model_current_residual_merit"] = modelCurrentMerit;
+                    report["model_candidate_residual_merit"] = modelTrialMerit;
+                    report["native_model_merit_agreement"] = agreementRatio;
+                    report["proposal_radius_used"] = radiusUsed;
+                    report["proposal_radius_next"] = proposalRadius;
+                    report["proposal_maximum_bead_mass_displacement"] =
+                        proposalDisplacement;
+                }
                 report["accepted_steps"] = acceptedTotal;
-                report["gp_search_factorizations"] =
-                    searchCache.factorizations();
+                report["gp_search_factorizations"] = searchCache.factorizations();
                 report["gp_search_factor_reuses"] = searchCache.reuses();
                 report["attempted_steps"] = attemptedTotal;
+                report["stage_attempted_steps"] = stageAttempts;
+                double cartesianForceSquared = 0.;
+                for (const auto& gradient: solution.fullGradient)
+                    cartesianForceSquared +=
+                        metric.roots().cwiseProduct(gradient).squaredNorm();
+                report["full_cartesian_gradient_norm_Ha_Bohr"] =
+                    std::sqrt(cartesianForceSquared);
+                report["native_validation_batches"] = nativeValidationBatches +
+                    (method == "gpridge-surrogate" ? stage + 1 : 0);
+                report["native_initial_validation_batches"] =
+                    method == "gpridge-surrogate" ? stage + 1 : 0;
+                report["native_candidate_validation_batches"] =
+                    nativeValidationBatches;
+                report["surrogate_steps_per_native_validation"] =
+                    method == "gpridge-surrogate"
+                        ? surrogateStepsPerValidation
+                        : 1;
                 report["native_path_calls"] = store->calls() - referenceCalls;
                 report["native_path_analytic_hessian_calls"] =
                     store->hessianCalls() - referenceHessians;
@@ -714,11 +941,28 @@ int main(int argc, char** argv)
                 folded.assign(solution.path.begin(),
                               solution.path.begin() + half);
                 if (solution.converged) break;
-                if (!solution.acceptedSteps)
+                if (!solution.acceptedSteps &&
+                    method != "gpridge-surrogate")
                     throw std::runtime_error(solution.failure);
             }
             if (!solution.converged)
                 throw std::runtime_error("Molecular path iteration limit");
+            report["actual_temperature_K"] = current;
+            report["full_force"] = solution.fullForce;
+            report["native_residual_merit"] = surrogatePathResidualMerit(solution);
+            report["accepted_steps"] = acceptedTotal;
+            report["attempted_steps"] = attemptedTotal;
+            report["native_validation_batches"] = nativeValidationBatches +
+                (method == "gpridge-surrogate" ? stage + 1 : 0);
+            report["native_candidate_validation_batches"] = nativeValidationBatches;
+            report["native_initial_validation_batches"] =
+                method == "gpridge-surrogate" ? stage + 1 : 0;
+            double qualifiedCartesianSquared = 0.;
+            for (const auto& gradient: solution.fullGradient)
+                qualifiedCartesianSquared +=
+                    metric.roots().cwiseProduct(gradient).squaredNorm();
+            report["full_cartesian_gradient_norm_Ha_Bohr"] =
+                std::sqrt(qualifiedCartesianSquared);
             double spread = 0;
             for (const auto& point: folded)
                 spread = std::max(spread, (point - folded.front()).norm());
@@ -744,10 +988,8 @@ int main(int argc, char** argv)
             report["gp_fits"] = learned->fits();
             report["gp_fit_seconds"] = learned->fitSeconds();
             report["gp_search_hessians"] = learned->searchHessians();
-            report["gp_reference_search_hessians"] =
-                learned->referenceSearchHessians();
-            report["gp_native_curvature_reference"] =
-                learned->hasSearchCurvatureReference();
+            report["gp_reference_search_hessians"] = learned->referenceSearchHessians();
+            report["gp_native_curvature_reference"] = learned->hasSearchCurvatureReference();
             report["gp_owned_observations"] = model->observations();
         }
         writeJson(output / "native-path.json", report);

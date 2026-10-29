@@ -615,6 +615,7 @@ void AtomicDimer::clear()
     gp_predict_mean_seconds_ = 0.0;
     gp_predict_variance_seconds_ = 0.0;
     gp_mode_seconds_ = 0.0;
+    gp_mode_calls_ = 0;
     gp_fixed_theta_refresh_seconds_ = 0.0;
     use_hssvd_analytic_curvature_ = false;
     accurate_potential_calls_ = 0;
@@ -1078,10 +1079,10 @@ void AtomicDimer::logPhaseTimingSummary(double elapsed_seconds)
 {
     if (!profile_phase_timing_) return;
 
-    const double other_seconds = std::max(
-        0.0, elapsed_seconds - accurate_potential_seconds_ -
-                 gp_optimize_seconds_ - gp_fixed_theta_refresh_seconds_ -
-                 gp_predict_seconds_);
+    const double search_control_seconds =
+        elapsed_seconds - accurate_potential_seconds_ - gp_optimize_seconds_ -
+        gp_fixed_theta_refresh_seconds_ - gp_predict_seconds_ -
+        gp_mode_seconds_;
 
     log_man << "Phase timing summary:\n";
     log_man << " Accurate potential: " << accurate_potential_seconds_ << "s"
@@ -1092,6 +1093,8 @@ void AtomicDimer::logPhaseTimingSummary(double elapsed_seconds)
             << "s across " << fixed_theta_refresh_calls_ << " calls\n";
     log_man << " GP predict: " << gp_predict_seconds_ << "s"
             << " across " << gp_predict_calls_ << " calls\n";
+    log_man << " GP mode: " << gp_mode_seconds_ << "s across "
+            << gp_mode_calls_ << " calls\n";
     log_man << "   mean: " << gp_predict_mean_seconds_ << "s across "
             << gp_predict_mean_calls_ << " calls\n";
     log_man << "   variance: " << gp_predict_variance_seconds_ << "s across "
@@ -1104,7 +1107,8 @@ void AtomicDimer::logPhaseTimingSummary(double elapsed_seconds)
             << imspe_admitted_near_duplicate_observations_ << "\n";
     log_man << " Active-frozen-set changes: " << active_set_change_count_
             << " (final active frozen atoms: " << active_frozen_count_ << ")\n";
-    log_man << " Other/control: " << other_seconds << "s\n";
+    log_man << " Search control / geometry: " << search_control_seconds
+            << "s\n";
 }
 
 bool AtomicDimer::isAtomsConfigurationCorrect()
@@ -5096,6 +5100,7 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
     SurrogateSpectrumRequest request)
 {
     gpr::ScopedPhaseTimer mode_timer(gp_mode_seconds_);
+    if (profile_phase_timing_) ++gp_mode_calls_;
     const bool resolve_full_spectrum =
         request != SurrogateSpectrumRequest::ModeOnly;
     const double no_curvature = std::numeric_limits<double>::quiet_NaN();

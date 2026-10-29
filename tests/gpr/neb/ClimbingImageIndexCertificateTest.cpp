@@ -64,6 +64,68 @@ TEST(PhysicalCurvatureBasis, KeepsPeriodicRotationsAndAnchoredCoordinates)
     EXPECT_EQ(anchored, Eigen::MatrixXd::Identity(9, 9));
 }
 
+TEST(SaddlePolishTest, UsesTheConfiguredPhysicalStepSpace)
+{
+    Eigen::VectorXd positions(9);
+    positions << 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 3.0, 0.0;
+    gpr::AtomsConfiguration config;
+    config.is_frozen.resize(1, 3);
+    config.is_frozen.setConstant(MOVING_ATOM);
+
+    const Eigen::MatrixXd molecule =
+        gpr::neb::detail::saddlePolishBasis(positions, config);
+    ASSERT_EQ(molecule.cols(), 3);
+    const gpr::Coord geometry = positions.transpose();
+    const Eigen::MatrixXd rigid = dimer::rigid_motion_basis(geometry);
+    EXPECT_LT((rigid.transpose() * molecule).norm(), 1e-13);
+    Eigen::VectorXd translation_force = Eigen::VectorXd::Zero(9);
+    for (Eigen::Index atom = 0; atom < 3; ++atom)
+        translation_force(3 * atom) = 1.0;
+    EXPECT_LT(gpr::neb::detail::saddlePolishForceMagnitude(
+                  positions, translation_force, config),
+              1e-13);
+
+    config.cell[0] = config.cell[4] = config.cell[8] = 10.0;
+    const Eigen::MatrixXd periodic =
+        gpr::neb::detail::saddlePolishBasis(positions, config);
+    ASSERT_EQ(periodic.cols(), 6);
+    const Eigen::MatrixXd translations =
+        dimer::rigid_motion_basis(geometry, false);
+    EXPECT_LT((translations.transpose() * periodic).norm(), 1e-13);
+    const Eigen::MatrixXd rotations =
+        dimer::rigid_motion_basis(geometry).rightCols(3);
+    EXPECT_GT((rotations.transpose() * periodic).norm(), 0.1);
+    Eigen::VectorXd rotation_force = Eigen::VectorXd::Zero(9);
+    for (Eigen::Index atom = 0; atom < 3; ++atom)
+        rotation_force.segment<3>(3 * atom) =
+            Eigen::Vector3d::UnitZ().cross(positions.segment<3>(3 * atom));
+    EXPECT_GT(gpr::neb::detail::saddlePolishForceMagnitude(
+                  positions, rotation_force, config),
+              0.1);
+
+    config.cell[0] = config.cell[4] = config.cell[8] = 0.0;
+    config.is_frozen << MOVING_ATOM, FROZEN_ATOM, MOVING_ATOM;
+    const Eigen::MatrixXd anchored =
+        gpr::neb::detail::saddlePolishBasis(positions, config);
+    ASSERT_EQ(anchored.cols(), 6);
+    EXPECT_EQ(anchored.middleRows(3, 3).norm(), 0.0);
+    Eigen::VectorXd fixed_force = Eigen::VectorXd::Zero(9);
+    fixed_force.segment<3>(3).setConstant(2.0);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::saddlePolishForceMagnitude(
+                         positions, fixed_force, config),
+                     0.0);
+    EXPECT_LT((anchored.transpose() * anchored -
+               Eigen::MatrixXd::Identity(6, 6))
+                  .norm(),
+              1e-14);
+
+    config.is_frozen.setConstant(FROZEN_ATOM);
+    const Eigen::MatrixXd immobile =
+        gpr::neb::detail::saddlePolishBasis(positions, config);
+    EXPECT_EQ(immobile.rows(), positions.size());
+    EXPECT_EQ(immobile.cols(), 0);
+}
+
 TEST(PhysicalCurvatureBasis, RejectsInvalidInputMasses)
 {
     gpr::Coord positions(1, 9);

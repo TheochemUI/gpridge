@@ -14,6 +14,23 @@
 namespace gpr {
 namespace neb {
 
+namespace detail {
+
+/// Cartesian directions available to a saddle-polish Newton step.
+/// Isolated, fully free molecules omit rigid translation and rotation;
+/// periodic systems retain rotations, and fixed atoms contribute no step
+/// coordinates. An uninitialized session leaves all supplied coordinates
+/// available.
+[[nodiscard]] Eigen::MatrixXd saddlePolishBasis(
+    const Eigen::VectorXd& positions,
+    const gpr::AtomsConfiguration& configuration);
+/// Maximum per-atom norm of the true gradient in the allowed step space.
+[[nodiscard]] double saddlePolishForceMagnitude(
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& gradient,
+    const gpr::AtomsConfiguration& configuration);
+
+}  // namespace detail
+
 /// Outcome of a saddle polish (see polishSaddleOnSurrogate).
 struct SaddlePolishResult {
     Eigen::VectorXd positions;  ///< final geometry (equals the input if no step
@@ -148,9 +165,11 @@ struct BandMidpointCertificate {
     NEBOracle& oracle, int max_measurements, int* oracle_calls);
 
 /// Newton polish driven by measured gradients and the surrogate Hessian.
-/// Each step solves d = -H^+ g on the resolved Hessian subspace and caps
-/// Cartesian components at max_move. Acceptance and convergence use the
-/// maximum per-atom Euclidean force, shared with the climbing-image criterion.
+/// Each step solves d = -H^+ g on the allowed coordinate subspace, keeping
+/// fixed atoms immobile and removing only rigid motions that are symmetries of
+/// the system. Cartesian components are capped at max_move. Acceptance and
+/// convergence use the maximum per-atom norm of the true gradient projected
+/// into the allowed step space.
 /// A rejected trial is halved once; every measured row joins the session.
 /// The result retains component infinity norms as additional diagnostics.
 /// Termination occurs at force_tol, a failed halving, or max_steps accepted

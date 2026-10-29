@@ -159,6 +159,15 @@ Terra Slurm measurements are frozen in =bench/quantum/evidence/line-integral/=.
 The molecular-GP comparison uses a three-coordinate barrier with two fixed
 neighbouring atoms and coordinate masses of 2. Both searches require native
 force below \(10^{-5}\) and endpoint energy error below \(10^{-7}\).
+The selective benchmark path measures images outside a radius in the fitted
+GP feature metric. A proposed endpoint beyond this radius joins the selected
+native-query batch. In energy-contour mode, measured endpoint energy and
+gradient correct the contour before the band advances. Native full-band
+validation remains required for convergence.
+The bounded fit requires the latest native anchor for each endpoint and the
+selected interior observations. A corrected endpoint replaces its trial-site
+requirement; an unmeasured endpoint inside the trust radius remains a prediction
+target.
 The improved-tangent measurement in
 =bench/quantum/evidence/line-integral-tangent/= uses 1251 native evaluations
 for direct LI-NEB, versus 37 and two fits for the GP-assisted search.
@@ -196,10 +205,27 @@ model proposals use the native Newton direction. =modelProposals= and
 The native convergence test retains all five conditions: interior force,
 inner momentum, inner radius, mesh spacing and outer turning energy.
 Neither surrogate stationarity nor its iteration count can certify the
-native path. The proposal test reduces native evaluations from 85 to 34
-with an exact surrogate and also verifies rejection of a hostile proposal.
-That test measures the proposal interface; it is separate from the
-molecular-GP benchmark.
+native path. After a measured proposal fails, the optimizer calls the
+proposer again with the observation available to its model; it falls back
+to the native Newton direction only when both proposal attempts fail. The
+proposal test reduces native evaluations from 85 to 34 with an exact
+surrogate and also verifies rejection of a hostile proposal. That test
+measures the proposal interface; it is separate from the molecular-GP
+benchmark.
+
+=ZeroEnergyGeodesicOptions::maximumStep= caps the largest image displacement
+in a trial; its default is 0.1 in mass coordinates. A GP proposal is
+backtracked within the configured trial budget when the native domain refuses
+it before producing a complete observation. Once a native batch has been
+returned, a rejected path is sent back through the proposal callback before
+another native batch is requested, so the model can incorporate that
+observation. An unchanged displacement is halved on this retry; a changed
+proposal is tried from the current path. The Newton step halves after a
+domain refusal, a turning-orientation failure or a trial that does not lower
+the native residual. =ZeroEnergyGeodesicOptions::maximumBacktracks= sets the
+number of trials per proposal or Newton step; its default is 12. The optimizer
+falls back to Newton when its two GP proposal attempts fail. Surrogate
+stationarity never certifies the native path.
 
 * Consistent posterior curvature in mass coordinates
 

@@ -43,6 +43,93 @@ TEST(PermutationUtilsTest, InvertsPermutationExactly)
         EXPECT_EQ(p.inv_perm[p.perm[i]], i);
 }
 
+TEST(PermutationUtilsTest, InterleavesSparseObservationChannels)
+{
+    Eigen::VectorXd indices(4);
+    indices << 0, 0, 2, 2;
+    const detail::ObservationChannelLayout layout(indices);
+    ASSERT_TRUE(layout.valid());
+    EXPECT_EQ(layout.channelCount(), 2);
+    EXPECT_EQ(layout.rowsPerChannel(), 2);
+    EXPECT_EQ(layout.block(2).start, 2);
+    EXPECT_EQ(layout.block(2).count, 2);
+    EXPECT_EQ(layout.ordinal(2), 1);
+    EXPECT_EQ(layout.ordinal(1), -1);
+
+    const StructuredPermutation permutation =
+        buildObservationTiledPermutation(indices);
+    const std::vector<Index_t> expected{0, 2, 1, 3};
+    EXPECT_EQ(permutation.perm, expected);
+    const Eigen::VectorXd interleaved = permuteVector(indices, permutation);
+    Eigen::VectorXd expected_channels(4);
+    expected_channels << 0, 2, 0, 2;
+    EXPECT_TRUE(interleaved.isApprox(expected_channels, 0.0));
+    EXPECT_TRUE(
+        unpermuteVector(interleaved, permutation).isApprox(indices, 0.0));
+}
+
+TEST(PermutationUtilsTest, InterleavesDerivativeOnlyObservationChannels)
+{
+    Eigen::VectorXd indices(4);
+    indices << 2, 2, 5, 5;
+    const detail::ObservationChannelLayout layout(indices);
+    ASSERT_TRUE(layout.valid());
+    EXPECT_EQ(layout.channelCount(), 2);
+    EXPECT_EQ(layout.rowsPerChannel(), 2);
+    EXPECT_EQ(layout.block(5).start, 2);
+    EXPECT_EQ(layout.block(0).count, 0);
+
+    const StructuredPermutation permutation =
+        buildObservationTiledPermutation(indices);
+    const std::vector<Index_t> expected{0, 2, 1, 3};
+    EXPECT_EQ(permutation.perm, expected);
+    Eigen::VectorXd expected_channels(4);
+    expected_channels << 2, 5, 2, 5;
+    EXPECT_TRUE(
+        permuteVector(indices, permutation).isApprox(expected_channels, 0.0));
+}
+
+TEST(PermutationUtilsTest, UnequalChannelCountsHaveNoRectangularPermutation)
+{
+    Eigen::VectorXd indices(3);
+    indices << 0, 0, 2;
+    const detail::ObservationChannelLayout layout(indices);
+    ASSERT_TRUE(layout.valid());
+    EXPECT_EQ(layout.channelCount(), 2);
+    EXPECT_EQ(layout.rowsPerChannel(), 0);
+    EXPECT_EQ(layout.block(2).start, 2);
+    EXPECT_EQ(layout.block(2).count, 1);
+
+    const StructuredPermutation permutation =
+        buildObservationTiledPermutation(indices);
+    EXPECT_TRUE(permutation.perm.empty());
+    EXPECT_EQ(permutation.inv_perm,
+              std::vector<Index_t>(3, static_cast<Index_t>(-1)));
+}
+
+TEST(PermutationUtilsTest, CountsStoredChannelsInObservationMajorOrder)
+{
+    Eigen::VectorXd indices(4);
+    indices << 0, 2, 0, 2;
+    EXPECT_EQ(detail::storedObservationChannelCount(indices), 2);
+    indices << 2, 5, 2, 5;
+    EXPECT_EQ(detail::storedObservationChannelCount(indices), 2);
+}
+
+TEST(PermutationUtilsTest, EmptyObservationChannelsHaveNoStoredBlocks)
+{
+    const Eigen::VectorXd indices;
+    const detail::ObservationChannelLayout layout(indices);
+    ASSERT_TRUE(layout.valid());
+    EXPECT_EQ(layout.channelCount(), 0);
+    EXPECT_EQ(layout.block(0).count, 0);
+    EXPECT_EQ(detail::storedObservationChannelCount(indices), 0);
+    const StructuredPermutation permutation =
+        buildObservationTiledPermutation(indices);
+    EXPECT_TRUE(permutation.perm.empty());
+    EXPECT_TRUE(permutation.inv_perm.empty());
+}
+
 TEST(PermutationUtilsTest, SymmetricMatrixRoundTripPreservesEntries)
 {
     Eigen::VectorXd ind(5);

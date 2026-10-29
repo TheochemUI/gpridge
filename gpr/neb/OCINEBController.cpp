@@ -362,6 +362,15 @@ std::string trustedRecoveryAdvanceDiagnostic(
         case atmd::DimerRelaxationTerminationReason::InteratomicCollapse:
             termination = "interatomic-collapse termination";
             break;
+        case atmd::DimerRelaxationTerminationReason::InvalidAtomsConfiguration:
+            termination = "invalid-atoms-configuration termination";
+            break;
+        case atmd::DimerRelaxationTerminationReason::OracleBudget:
+            termination = "oracle-budget termination";
+            break;
+        case atmd::DimerRelaxationTerminationReason::InvalidParameters:
+            termination = "invalid-parameters termination";
+            break;
         case atmd::DimerRelaxationTerminationReason::PhaseBudget:
             termination = "step-budget termination";
             break;

@@ -981,16 +981,35 @@ public:
     // Gather a distributed (m x 1) ScaLAPACK vector back to root using a
     // scalar reduction on the replicated global vector. This is cheaper than
     // a general matrix redistribution for the frequent training RHS solves.
+    // The local buffer may be null on ranks that own no vector entries.
     Eigen::VectorXd gather_colvector_root(const double* local, const int* desc,
                                           int m,
                                           bool broadcast_result = true) const
     {
         (void)desc;
+        if (m < 0)
+            throw std::invalid_argument(
+                "distributed column-vector gather requires a nonnegative size");
+        if (m == 0) return Eigen::VectorXd();
         if (nprocs_ == 1) {
+            if (!local)
+                throw std::invalid_argument(
+                    "distributed column-vector gather requires a source buffer");
             Eigen::VectorXd global(m);
-            std::copy_n(local, static_cast<size_t>(m), global.data());
+            for (int i = 0; i < m; ++i) global(i) = local[i];
             return global;
         }
+
+        const bool owns_entries =
+            mycol_ == 0 && local_cols(1) > 0 && local_rows(m) > 0;
+        int missing_source = owns_entries && !local ? 1 : 0;
+        int any_missing_source = 0;
+        MPI_Allreduce(&missing_source, &any_missing_source, 1, MPI_INT,
+                      MPI_MAX, gpr_comm_);
+        if (any_missing_source)
+            throw std::invalid_argument(
+                "distributed column-vector gather requires source buffers on "
+                "ranks that own vector entries");
 
         Eigen::VectorXd local_full = Eigen::VectorXd::Zero(m);
         if (mycol_ == 0 && local_cols(1) > 0) {

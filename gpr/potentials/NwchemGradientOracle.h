@@ -13,6 +13,7 @@
 #include <sstream>
 #include <utility>
 
+#include "gpr/auxiliary/Sha256.h"
 #include "gpr/quantum/PotentialPath.h"
 
 namespace gpr::potentials {
@@ -109,8 +110,38 @@ public:
         if (curvature) input << "task dft frequencies\n";
         return input.str();
     }
-    std::pair<quantum::PotentialEvaluation, Eigen::MatrixXd> compute(
-        const Eigen::VectorXd& positions, bool curvature)
+    // Orbitals change the initial guess while all native task settings match
+    // the canonical cold input.
+    std::string orbitalInputText(const Eigen::VectorXd& positions,
+                                 bool curvature) const
+    {
+        auto text = inputText(positions, curvature);
+        const auto end = text.find("end\n", text.find("\ndft\n"));
+        text.insert(end,
+                    " vectors input seed.movecs output point.movecs\n");
+        return text;
+    }
+private:
+    static std::string verifyOrbitalSeed(
+        const std::filesystem::path& directory,
+        const std::string& expectedDigest = {})
+    {
+        const auto digest = gpr::sha256File((directory / "seed.movecs").string());
+        if (digest.empty() ||
+            (!expectedDigest.empty() && digest != expectedDigest))
+            throw std::runtime_error("Retained NWChem orbital seed hash differs");
+        std::ifstream manifest(directory / "seed.sha256", std::ios::binary);
+        if (!manifest)
+            throw std::runtime_error("Retained NWChem orbital seed hash is absent");
+        const std::string recorded((std::istreambuf_iterator<char>(manifest)), {});
+        if (recorded != digest + "\n")
+            throw std::runtime_error("Retained NWChem orbital seed hash differs");
+        return digest;
+    }
+
+    std::pair<quantum::PotentialEvaluation, Eigen::MatrixXd> computeInput(
+        const Eigen::VectorXd& positions, bool curvature,
+        const std::filesystem::path* orbitalSeed)
     {
         if (positions.size() !=
                 static_cast<Eigen::Index>(3 * elements_.size()) ||
@@ -120,13 +151,32 @@ public:
         const auto directory = root_ / ("point-" + std::to_string(calls_++));
         if (!std::filesystem::create_directory(directory))
             throw std::runtime_error("NWChem point directory must be new");
+        std::string orbitalDigest;
+        if (orbitalSeed) {
+            if (!std::filesystem::is_regular_file(*orbitalSeed))
+                throw std::invalid_argument("NWChem orbital seed must be a regular file");
+            const auto digest = gpr::sha256File(orbitalSeed->string());
+            if (digest.empty())
+                throw std::runtime_error("Cannot hash NWChem orbital seed");
+            orbitalDigest = digest;
+            std::filesystem::copy_file(*orbitalSeed, directory / "seed.movecs");
+            if (gpr::sha256File(orbitalSeed->string()) != digest ||
+                gpr::sha256File((directory / "seed.movecs").string()) != digest)
+                throw std::runtime_error("NWChem orbital seed changed during retention");
+            std::ofstream manifest(directory / "seed.sha256", std::ios::binary);
+            manifest << digest << '\n';
+            if (!manifest)
+                throw std::runtime_error("Cannot retain NWChem orbital seed hash");
+        }
         {
             std::ofstream input(directory / "point.nw");
-            input << inputText(positions, curvature);
+            input << (orbitalSeed ? orbitalInputText(positions, curvature)
+                                  : inputText(positions, curvature));
             if (!input)
                 throw std::runtime_error("Cannot write native NWChem input");
             if (curvature) ++hessianCalls_;
         }
+        if (orbitalSeed) verifyOrbitalSeed(directory, orbitalDigest);
         std::vector<std::string> environment;
         for (char** entry = ::environ; entry && *entry; ++entry)
             environment.emplace_back(*entry);
@@ -163,23 +213,41 @@ public:
         do {
             waited = waitpid(child, &status, 0);
         } while (waited < 0 && errno == EINTR);
+        if (orbitalSeed) verifyOrbitalSeed(directory, orbitalDigest);
         if (waited != child || !WIFEXITED(status) || WEXITSTATUS(status) != 0)
             throw std::runtime_error(
                 "Native NWChem failed; retained point output identifies the "
                 "calculation");
-        return readRetained(directory, positions, curvature);
+        return orbitalSeed
+            ? readRetainedWithOrbitals(directory, positions, curvature)
+            : readRetained(directory, positions, curvature);
+    }
+public:
+    std::pair<quantum::PotentialEvaluation, Eigen::MatrixXd> compute(
+        const Eigen::VectorXd& positions, bool curvature)
+    {
+        return computeInput(positions, curvature, nullptr);
+    }
+    // The source guess stays outside the task's input and output files.
+    std::pair<quantum::PotentialEvaluation, Eigen::MatrixXd> computeWithOrbitals(
+        const Eigen::VectorXd& positions, bool curvature,
+        const std::filesystem::path& seedFile)
+    {
+        return computeInput(positions, curvature, &seedFile);
     }
     // The caller owns proof that the retained task returned successfully.
     // Reparse the same full-precision records used by fresh evaluations.
-    std::pair<quantum::PotentialEvaluation, Eigen::MatrixXd> readRetained(
+private:
+    std::pair<quantum::PotentialEvaluation, Eigen::MatrixXd> readRetainedInput(
         const std::filesystem::path& directory,
-        const Eigen::VectorXd& positions, bool curvature) const
+        const Eigen::VectorXd& positions, bool curvature, bool orbitals) const
     {
         std::ifstream input(directory / "point.nw", std::ios::binary);
         if (!input)
             throw std::runtime_error("Retained native NWChem input is absent");
         const std::string text((std::istreambuf_iterator<char>(input)), {});
-        if (text != inputText(positions, curvature))
+        if (text != (orbitals ? orbitalInputText(positions, curvature)
+                              : inputText(positions, curvature)))
             throw std::invalid_argument(
                 "Retained NWChem coordinates or input settings differ");
         std::ifstream output(directory / "point.out");
@@ -291,6 +359,22 @@ public:
                 throw std::runtime_error("Extra native NWChem Hessian records");
         }
         return {std::move(result), std::move(hessian)};
+    }
+public:
+    std::pair<quantum::PotentialEvaluation, Eigen::MatrixXd> readRetained(
+        const std::filesystem::path& directory,
+        const Eigen::VectorXd& positions, bool curvature) const
+    {
+        return readRetainedInput(directory, positions, curvature, false);
+    }
+    std::pair<quantum::PotentialEvaluation, Eigen::MatrixXd> readRetainedWithOrbitals(
+        const std::filesystem::path& directory,
+        const Eigen::VectorXd& positions, bool curvature) const
+    {
+        const auto digest = verifyOrbitalSeed(directory);
+        auto result = readRetainedInput(directory, positions, curvature, true);
+        verifyOrbitalSeed(directory, digest);
+        return result;
     }
     quantum::PotentialEvaluation evaluate(const Eigen::VectorXd& positions)
     {
