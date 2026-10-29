@@ -78,11 +78,28 @@ inline Matrix measurementFactor(const Covariance &covariance, const Measurement 
   for (Eigen::Index j = 0; j < count; ++j)
    marginal(i, j) += covariance.matrix(measurement.channels[i], measurement.channels[j]);
  if (!marginal.allFinite()) throw std::overflow_error("Gaussian measurement covariance exceeds output range");
- const auto observed = checkedCovariance(marginal, covariance.tolerance + noise.tolerance);
+ std::vector<Eigen::Index> support;
+ for (Eigen::Index i = 0; i < count; ++i) {
+  if (marginal(i, i) > 0) support.push_back(i);
+  else if (marginal(i, i) < -(covariance.tolerance + noise.tolerance) ||
+           cross.row(i).cwiseAbs().maxCoeff() > covariance.tolerance)
+   throw std::domain_error("Zero-variance Gaussian measurement has unresolved cross covariance");
+ }
+ if (support.empty()) return Matrix(covariance.matrix.rows(), 0);
+ const auto dimension = static_cast<Eigen::Index>(support.size());
+ Matrix correlation(dimension, dimension), scaledCross(dimension, cross.cols());
+ for (Eigen::Index i = 0; i < dimension; ++i) {
+  const double scale = std::sqrt(marginal(support[i], support[i]));
+  scaledCross.row(i) = cross.row(support[i]) / scale;
+  for (Eigen::Index j = 0; j < dimension; ++j)
+   correlation(i, j) = (marginal(support[i], support[j]) / scale) /
+       std::sqrt(marginal(support[j], support[j]));
+ }
+ const auto observed = checkedCovariance(correlation);
  Eigen::LLT<Matrix> factor(observed.matrix);
  if (factor.info() == Eigen::Success &&
      factor.matrixL().toDenseMatrix().diagonal().array().square().minCoeff() > observed.tolerance) {
-  const Matrix result = factor.matrixL().solve(cross);
+  const Matrix result = factor.matrixL().solve(scaledCross);
   if (!result.allFinite()) throw std::overflow_error("Gaussian conditioning factor exceeds output range");
   return result.transpose();
  }
@@ -92,8 +109,8 @@ inline Matrix measurementFactor(const Covariance &covariance, const Measurement 
  const auto rank = (spectrum.eigenvalues().array() > observed.tolerance).count();
  Matrix result(covariance.matrix.rows(), rank);
  Eigen::Index column = 0;
- for (Eigen::Index j = 0; j < count; ++j) if (spectrum.eigenvalues()[j] > observed.tolerance)
-  result.col(column++) = cross.transpose() * spectrum.eigenvectors().col(j) / std::sqrt(spectrum.eigenvalues()[j]);
+ for (Eigen::Index j = 0; j < dimension; ++j) if (spectrum.eigenvalues()[j] > observed.tolerance)
+  result.col(column++) = scaledCross.transpose() * spectrum.eigenvectors().col(j) / std::sqrt(spectrum.eigenvalues()[j]);
  if (!result.allFinite()) throw std::overflow_error("Gaussian conditioning factor exceeds output range");
  return result;
 }
@@ -138,6 +155,7 @@ struct BatchSelection {
  std::vector<std::size_t> measurements;
  std::vector<Score> scores;
  Matrix conditionalCovariance;
+ double covarianceRoundoffTolerance = 0;
 };
 
 // Gaussian conditional covariance is independent of the observed values.
@@ -151,8 +169,14 @@ inline BatchSelection greedyMeasurements(const Matrix &covariance, const Vector 
  (void)functionalVariance(current, weights);
  BatchSelection result;
  std::vector<bool> selected(measurements.size(), false);
+ const auto absoluteWeights = weights.cast<long double>().cwiseAbs().eval();
+ long double functionalWork = absoluteWeights.dot(
+     current.matrix.cast<long double>().cwiseAbs() * absoluteWeights);
+ Eigen::Index maximumFactorColumns = 0;
  for (std::size_t step = 0; step < budget; ++step) {
-  if (functionalVariance(current, weights) <= current.tolerance * weights.squaredNorm()) break;
+  const long double functionalRoundoff = 128 * std::numeric_limits<double>::epsilon() *
+      (current.matrix.rows() + maximumFactorColumns) * functionalWork;
+  if (functionalVariance(current, weights) <= functionalRoundoff) break;
   std::size_t chosen = measurements.size();
   Score best;
   Matrix chosenFactor;
@@ -167,14 +191,19 @@ inline BatchSelection greedyMeasurements(const Matrix &covariance, const Vector 
   selected[chosen] = true;
   result.measurements.push_back(chosen);
   result.scores.push_back(best);
+  const auto absoluteProjection = (chosenFactor.cast<long double>().cwiseAbs().transpose() * absoluteWeights).eval();
+  functionalWork += absoluteProjection.squaredNorm();
+  maximumFactorColumns = std::max(maximumFactorColumns, chosenFactor.cols());
   const Matrix correction = chosenFactor * chosenFactor.transpose();
   const Matrix absoluteProduct = chosenFactor.cwiseAbs() * chosenFactor.cwiseAbs().transpose();
   const double rounding = 128 * std::numeric_limits<double>::epsilon() *
-      (current.matrix.rows() + chosenFactor.cols()) *
-      (current.matrix.cwiseAbs().maxCoeff() + absoluteProduct.maxCoeff());
+      current.matrix.rows() *
+      (current.matrix.cwiseAbs().maxCoeff() +
+       std::max<Eigen::Index>(1, chosenFactor.cols()) * absoluteProduct.maxCoeff());
   current = checkedCovariance(current.matrix - correction, current.tolerance + rounding);
  }
  result.conditionalCovariance = std::move(current.matrix);
+ result.covarianceRoundoffTolerance = current.tolerance;
  return result;
 }
 } // namespace gpr::quantum::functionaldesign
