@@ -64,11 +64,14 @@ else
   export LD_LIBRARY_PATH="${VESIN_LIB}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
   JOBS="${SLURM_CPUS_PER_TASK:-${SLURM_CPUS_ON_NODE:-$(nproc)}}"
   if [[ -d "$REPO/subprojects/rgmin/.git" ]]; then
-    rev=$(grep -oE 'revision = [0-9a-f]{40}' "$REPO/subprojects/rgmin.wrap" | awk '{print $3}')
-    url=$(grep -oE 'url = [^ ]+' "$REPO/subprojects/rgmin.wrap" | awk '{print $3}')
-    if [[ -n "$rev" ]]; then
-      git -C "$REPO/subprojects/rgmin" fetch -q "$url" "$rev" || git -C "$REPO/subprojects/rgmin" fetch -q "$url"
-      git -C "$REPO/subprojects/rgmin" checkout -q --detach "$rev"
+    rev=$(sed -n "s/^revision = //p" "$REPO/subprojects/rgmin.wrap")
+    url=$(sed -n "s/^url = //p" "$REPO/subprojects/rgmin.wrap")
+    if [[ -n "$rev" && -n "$url" ]]; then
+      if ! pin_commit=$(git -C "$REPO/subprojects/rgmin" rev-parse --verify "${rev}^{commit}" 2>/dev/null); then
+        git -C "$REPO/subprojects/rgmin" fetch -q "$url" "$rev" || exit
+        pin_commit=$(git -C "$REPO/subprojects/rgmin" rev-parse --verify "FETCH_HEAD^{commit}") || exit
+      fi
+      git -C "$REPO/subprojects/rgmin" checkout -q --detach "$pin_commit" || exit
     fi
   fi
   MESON_SETUP=(meson setup)

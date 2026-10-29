@@ -54,11 +54,14 @@ elif [[ -x build-local-readcon-release/gprn ]] && rgmin_enabled build-local-read
 else
   echo "No rg-linked gprn; meson setup $BUILD_DIR with -Duse_rgmin=enabled" >&2
   if [[ -d subprojects/rgmin/.git ]]; then
-    rev=$(grep -oE 'revision = [0-9a-f]{40}' subprojects/rgmin.wrap | awk '{print $3}')
-    url=$(grep -oE 'url = [^ ]+' subprojects/rgmin.wrap | awk '{print $3}')
-    if [[ -n "$rev" ]]; then
-      git -C subprojects/rgmin fetch -q "$url" "$rev" || git -C subprojects/rgmin fetch -q "$url"
-      git -C subprojects/rgmin checkout -q --detach "$rev"
+    rev=$(sed -n "s/^revision = //p" subprojects/rgmin.wrap)
+    url=$(sed -n "s/^url = //p" subprojects/rgmin.wrap)
+    if [[ -n "$rev" && -n "$url" ]]; then
+      if ! pin_commit=$(git -C subprojects/rgmin rev-parse --verify "${rev}^{commit}" 2>/dev/null); then
+        git -C subprojects/rgmin fetch -q "$url" "$rev" || exit
+        pin_commit=$(git -C subprojects/rgmin rev-parse --verify "FETCH_HEAD^{commit}") || exit
+      fi
+      git -C subprojects/rgmin checkout -q --detach "$pin_commit" || exit
     fi
   fi
   MESON_SETUP=(meson setup)

@@ -54,6 +54,11 @@ setup = ['-Dwrap_mode=forcefallback', '-Ddefault_library=static',
 install = ['--skip-subprojects']
 dist = ['--include-subprojects']
 
+# Wheels retain the platform toolchain's portable ISA baseline.
+# Direct Meson builds keep the configured simd_baseline for local tuning.
+[tool.cibuildwheel.config-settings]
+setup-args = "-Dsimd_baseline="
+
 [tool.cibuildwheel.linux]
 # manylinux_2_28 (AlmaLinux 8) carries dnf and openblas-devel in PowerTools;
 # the cibuildwheel 2.x default, manylinux2014, has neither.
