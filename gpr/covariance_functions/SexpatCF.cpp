@@ -1939,21 +1939,21 @@ bool SexpatCF::calculateGradOfCovMatrixWithDerivatives2FromGeometry(
             shared_distance_neg_per_pt[static_cast<std::size_t>(pt)];
         // Substituting:
         //   D12_pt_actual  = -inv_l_pt^2 * geometry.d12[pt]
-        //   D1[n]_actual   = -d1_neg
-        //   D2[n]_actual   = -d2_neg
-        //   D12[n]_actual  = -d12_neg
+        //   D1[n]_actual   = +d1_neg
+        //   D2[n]_actual   = +d2_neg
+        //   D12[n]_actual  = +d12_neg
         //   D1_pt_actual   = -inv_l_pt^2 * geometry.d1[pt]
         //   D2_pt_actual   = -inv_l_pt^2 * geometry.d2[pt]
         //   dist_pt_actual = -inv_l_pt^2 * dn_pt
         //
         // DK_pt = K * (inv_l_pt^2 * d12_pt
-        //              - 0.25 * (-d1_neg) * (-d2_neg) * (-inv_l_pt^2 * dn_pt)
-        //              + 0.5 * ((-d1_neg) * (-inv_l_pt^2 * d2_pt)
-        //                     + (-d2_neg) * (-inv_l_pt^2 * d1_pt)
-        //                     + (-inv_l_pt^2 * dn_pt) * (-d12_neg)))
+        //              - 0.25 * d1_neg * d2_neg * (-inv_l_pt^2 * dn_pt)
+        //              + 0.5 * (d1_neg * (-inv_l_pt^2 * d2_pt)
+        //                     + d2_neg * (-inv_l_pt^2 * d1_pt)
+        //                     + (-inv_l_pt^2 * dn_pt) * d12_neg))
         //       = K * (inv_l_pt^2 * d12_pt
         //              + 0.25 * inv_l_pt^2 * d1_neg * d2_neg * dn_pt
-        //              + 0.5 * inv_l_pt^2 * (d1_neg * d2_pt + d2_neg * d1_pt
+        //              - 0.5 * inv_l_pt^2 * (d1_neg * d2_pt + d2_neg * d1_pt
         //                                    + dn_pt * d12_neg))
         //       = K * inv_l_pt^2 * (d12_pt
         //                            + 0.25 * d1_neg * d2_neg * dn_pt
