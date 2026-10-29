@@ -185,13 +185,14 @@ struct TrainingKernelGeometrySubset {
 
 struct TrainingKernelGeometry {
     std::vector<TrainingKernelGeometryBlock> blocks;
+    /// Channel blocks carry the same Cartesian positions.
+    bool shared_coordinates = true;
     // Shared per-pairtype distance tensor at unit lengthscale (negated,
     // matching the sign convention of buildCrossBlockGeometry). Stored
-    // once: every block in the training-cov assembly shares the same
-    // atom positions by construction of assembleMatrixOfRepetitiveCoordinates,
-    // so per-block dist_at_vec was 946-fold redundant. Each block's
-    // .geometry.distance is left empty; evaluateCrossBlockGeometryShared /
-    // WithSharedKernel reads from this shared tensor instead.
+    // once when channel blocks share Cartesian positions. Their geometry
+    // omits distance and WithSharedKernel reads this tensor. With distinct
+    // channel positions this tensor belongs to the energy block; streamed
+    // derivative blocks carry their own distance while being evaluated.
     std::vector<FieldMatrixd> shared_distance_neg_per_pt;
     Eigen::VectorXd uDdim;
     Index_t num_repetitive_indices = 0;
@@ -220,7 +221,8 @@ struct TrainingKernelGeometry {
     /// per-pair-type n_conf x n_conf fields for each of the (1+D)(2+D)/2
     /// blocks) are not cached; each consumer rebuilds a block's tensors
     /// from the stored per-dimension coordinate blocks as it walks the
-    /// blocks. Chosen when the cache would not fit the available memory
+    /// blocks. Chosen for distinct channel positions or when the cache
+    /// would not fit the available memory
     /// (16_h2po4_anion: 15 GB at 225 rows and 22 dof, the OOM killer at
     /// 300); costs one geometry build per assembly instead of one per
     /// prepare.
@@ -235,6 +237,7 @@ struct TrainingKernelGeometry {
     void clear()
     {
         streamed = false;
+        shared_coordinates = true;
         x_loc_by_dim.clear();
         factors = FactoredTrainingGeometry{};
         lazy_factors.reset();
@@ -4071,6 +4074,8 @@ private:
     /// Descriptor state (hssvd_train_qtil_/jtil_, feature scales) is valid for
     /// the current training rows and weights on a non-stable-basis backend.
     bool descriptor_predictor_ready_ = false;
+    /// Physical dimension of a fitted complete Cartesian joint layout.
+    Eigen::Index full_cartesian_training_dimension_ = -1;
     /// Inverse-distance descriptors of the unique training configurations in
     /// the joint layout x (energy rows first): per-pairtype scales from the
     /// Sexpat lengthscales, centred and scaled features, scaled Jacobians.
@@ -4119,6 +4124,7 @@ private:
     /// (O(n^2 k) for k new rows) instead of refactorizing (O(n^3)).
     struct DistributedFactorSignature {
         EigenMatrix rows;
+        Eigen::VectorXd indices;
         Eigen::VectorXd constant;
         Eigen::VectorXd noise;
         Eigen::VectorXd theta;

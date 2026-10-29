@@ -134,9 +134,11 @@ These derivations do not establish campaign performance. A production change
 must retain or improve 24/24 Baker and 20/20 GPRD Birkholz measured-force
 successes using the published frozen inputs, oracle, controls and scoring.
 Report oracle calls, runtime and final force errors alongside the success
-counts. The Birkholz force count is distinct from its 18 index certificates;
-the Baker baseline has 24 index certificates. Keep measured results separate
-from algebraic equivalence and from numerical fixtures.
+counts. In the tagged 0.5.0 records, all 24 Baker and all 20 Birkholz cases
+also pass the independent index-one check. Read force convergence from the
+first-hit record and saddle certification from each result's validation
+fields; they are separate acceptance conditions. Keep measured results
+separate from algebraic equivalence and from numerical fixtures.
 
 * Force norms in proposal control
 

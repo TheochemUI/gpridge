@@ -5,7 +5,7 @@ if(TARGET gpr_optim)
     return()
 endif()
 
-project(gpr_optim VERSION 0.5.0 LANGUAGES C CXX Fortran)
+project(gpr_optim VERSION 0.5.1 LANGUAGES C CXX Fortran)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -32,9 +32,9 @@ endif()
 set(GPR_OPTIM_INSTALL ${GPR_OPTIM_MAIN_PROJECT} CACHE BOOL "Install headers and library")
 set(GPR_OPTIM_READCON_SOURCE_DIR "" CACHE PATH
     "Local readcon-core source directory")
-# HaoZeke/potlib feat/uma-omol: AOTI .pt2 UmaPot, not metatomic TorchScript.
+# The pinned rgpot source provides AOTI UmaPot and the rgpot-core ABI stamp.
 set(GPR_OPTIM_RGPOT_REVISION
-    "5a9e47b351fc5849572d9eedf082fa223f5afe60"
+    "25e869fbee670bbee11a8eb6a2c8d2d911904a91"
     CACHE STRING "Immutable rgpot revision used by FetchContent")
 set(GPR_OPTIM_READCON_REVISION
     "16ea8a76ce050b8ea026d1eea4091e8cbaa6c7dd"
@@ -89,7 +89,7 @@ else()
     # Populate only: no upstream build system or Rust target is configured.
     FetchContent_Populate(gpr_rgsaddle_headers
         GIT_REPOSITORY https://github.com/OmniPotentRPC/rgsaddle.git
-        GIT_TAG cbdfc59dee1fce1a8ae0639d8f74738268095594
+        GIT_TAG 4f062138572a10edaeafd5db1994f644579b7e60
         GIT_SUBMODULES ""
     )
     set(_gpr_rgsaddle_include "${gpr_rgsaddle_headers_SOURCE_DIR}/include")
@@ -215,7 +215,7 @@ if(NOT rgpot_FOUND)
     else()
         include(FetchContent)
         FetchContent_Declare(rgpot
-            GIT_REPOSITORY https://github.com/HaoZeke/potlib.git
+            GIT_REPOSITORY https://github.com/OmniPotentRPC/rgpot.git
             GIT_TAG ${GPR_OPTIM_RGPOT_REVISION}
         )
         set(RGPOT_PURE_LIB ON CACHE BOOL "" FORCE)
@@ -328,11 +328,8 @@ target_compile_definitions(gpr_core_math PRIVATE
     cr_exp=gpr_core_exp cr_log=gpr_core_log cr_lgamma=gpr_core_lgamma)
 target_compile_options(gpr_core_math PRIVATE
     -ffp-contract=off -fno-fast-math -frounding-math -fno-math-errno)
-include(CheckCCompilerFlag)
-check_c_compiler_flag(-mfma GPR_CORE_MATH_HAS_FMA)
-if(GPR_CORE_MATH_HAS_FMA)
-    target_compile_options(gpr_core_math PRIVATE -mfma)
-endif()
+# Architecture comes from CMAKE_C_FLAGS. Explicit FMA calls preserve
+# fused rounding through libm when the target has no FMA instructions.
 
 add_library(gpr_canonical_tiles SHARED gpr/linalg/CanonicalTileKernels.cpp)
 target_link_libraries(gpr_canonical_tiles PRIVATE Eigen3::Eigen)

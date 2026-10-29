@@ -8275,7 +8275,9 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setRgminInitialLogMove(config.rgmin_initial_log_move);
     gp.setRgminInitialLogMoveWholeSession(
         config.rgmin_initial_log_move_whole_session);
+#ifdef USE_RGMIN
     gp.setRgminWarmStart(config.rgmin_warm_start);
+#endif
     gp.setSkipUnchangedSubsetFit(config.skip_unchanged_subset_fit);
     gp.setKappaMax(config.kappa_max);
     if (gpr::linalg::distributedFactorization() != config.linalg_mode)
@@ -13873,10 +13875,8 @@ GPNEBResult runGpOieNeb(
             std::numeric_limits<double>::infinity();
         Eigen::VectorXd current_ci_oracle_force_vector;
         Eigen::VectorXd current_ci_oracle_position;
-        // The climbing image's measured row judged against the posterior
-        // the walk was taken on, before that row enters the refit.
-        gpr::GaussianProcessRegression::MeasuredRowVerdict ci_walk_verdict =
-            gpr::GaussianProcessRegression::MeasuredRowVerdict::Unmeasurable;
+        // Posterior comparison diagnostics for the climbing image's
+        // measured row, before that row enters the refit.
         double ci_walk_force_error = std::numeric_limits<double>::quiet_NaN();
         double ci_walk_force_sd = std::numeric_limits<double>::quiet_NaN();
         TrialMeasurement adjacent_mep_trial;
@@ -14236,7 +14236,7 @@ GPNEBResult runGpOieNeb(
                         gpr::Observation measured;
                         measured.R = refit_oracle_batch.R.middleRows(row, 1);
                         measured.G = refit_oracle_batch.G.middleRows(row, 1);
-                        ci_walk_verdict = gp.measuredRowsAgreeWithPosterior(
+                        (void)gp.measuredRowsAgreeWithPosterior(
                             measured, path.convergenceForceNorm(dof),
                             &ci_walk_force_error, &ci_walk_force_sd);
                         break;
@@ -15634,8 +15634,8 @@ GPNEBResult runGpOieNeb(
         // was cut short by its budget, not proposed: the measured step
         // from the best climb is the step the model still owns
         // (17_claisen: the surrogate's climbing force at every endpoint
-        // above the best climb's measured force). The posterior verdict
-        // on the endpoint row is logged with the return.
+        // above the best climb's measured force). The posterior force error
+        // and uncertainty remain diagnostics in the return log.
         const bool walk_not_a_proposal =
             std::isfinite(walk_endpoint_gp_force) &&
             std::isfinite(best_climb_oracle_force) &&

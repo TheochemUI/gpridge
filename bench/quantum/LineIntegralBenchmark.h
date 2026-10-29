@@ -136,6 +136,27 @@ struct FixedSpatialQuadrature {
     std::size_t nativeEnergyCalls{};
 };
 
+template <class Model>
+inline std::vector<std::size_t> selectiveEndpointTrustQueries(
+    const std::vector<Eigen::VectorXd>& path, const Model& model,
+    double trustRadius)
+{
+    if (path.size() < 3 || !(trustRadius > 0) || !std::isfinite(trustRadius))
+        throw std::invalid_argument(
+            "A finite band and positive native trust radius are required");
+    std::vector<std::size_t> result;
+    if constexpr (requires {
+                      model.ownsNativeObservation(path.front());
+                      model.nearestNativeDistance(path.front());
+                  }) {
+        for (const auto node: {std::size_t{0}, path.size() - 1})
+            if (!model.ownsNativeObservation(path[node]) &&
+                model.nearestNativeDistance(path[node]) > trustRadius)
+                result.push_back(node);
+    }
+    return result;
+}
+
 inline constexpr double spatialPosteriorValidationSigma = 2.;
 
 template <class Model>
@@ -148,6 +169,8 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
 {
     if (initial.size() < 3 || !native || maximumFitSites < initial.size() ||
         !(options.maximumProposalDisplacement > 0) ||
+        !(options.nativeTrustRadius > 0) ||
+        !std::isfinite(options.nativeTrustRadius) ||
         !options.maximumOuterIterations || !options.innerIterations ||
         cartesianForceUncertaintyThreshold < 0. ||
         !std::isfinite(cartesianForceUncertaintyThreshold))
@@ -284,14 +307,28 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
             result.surrogateEvaluations += points.size();
             return model.evaluate(points);
         };
+        auto trustRegionExit = [&](const std::vector<Eigen::VectorXd>& points) {
+            if (options.stringMethod) return false;
+            if constexpr (requires { model.nearestNativeDistance(points.front()); }) {
+                for (const auto& point: points)
+                    if (!model.ownsNativeObservation(point) &&
+                        model.nearestNativeDistance(point) >
+                            options.nativeTrustRadius)
+                        return true;
+            }
+            return false;
+        };
         LineIntegralNEBResult predicted;
         try {
             predicted = options.stringMethod
                             ? optimizeLineIntegralString(sourcePath, surrogate,
                                                          inner, {}, &fireState)
                             : optimizeLineIntegralNEB(sourcePath, surrogate,
-                                                      inner, {}, &fireState);
+                                                      inner, {}, &fireState,
+                                                      trustRegionExit);
             candidate = predicted.path;
+            if (predicted.trustRegionExit)
+                ++result.innerTrustRegionExits;
         } catch (const std::domain_error&) {
             predicted.path = sourcePath;
             predicted.converged = false;
@@ -390,7 +427,14 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
                                 spatialPosteriorValidationSigma * energySigma <
                             options.path.energyTolerance;
             }
-            if (model.ownsNativeObservation(candidate[node])) continue;
+            const double nativeDistance = [&] {
+                if constexpr (requires { model.nearestNativeDistance(candidate[node]); })
+                    return model.nearestNativeDistance(candidate[node]);
+                return std::numeric_limits<double>::infinity();
+            }();
+            if (model.ownsNativeObservation(candidate[node]) ||
+                nativeDistance <= options.nativeTrustRadius)
+                continue;
             if (uncertaintyBatch &&
                 std::sqrt(std::max(0., variance[node].cartesianGradientTrace)) >
                     cartesianForceUncertaintyThreshold)
@@ -427,51 +471,85 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
         }
         if (outer == options.maximumOuterIterations) break;
 
+        const auto endpointQueries = selectiveEndpointTrustQueries(
+            candidate, model, options.nativeTrustRadius);
+        if (selected == candidate.size() && !endpointQueries.empty())
+            selected = endpointQueries.front();
+
         if (selected == candidate.size()) {
-            const auto validation = validateBand(candidate, &fireState);
-            if (validation.second) {
-                path = candidate;
-                result.native.converged = true;
-                result.native.failure.clear();
-                result.native.iterations = outer;
-                if (retain) retain(result);
-                return result;
-            }
-            if (validation.first) {
-                path = candidate;
-                nativeAnchors = {path.front(), path.back()};
-                lastNativeFeasiblePath = path;
+            if (modelQualified) {
+                const auto validation = validateBand(candidate, &fireState);
+                if (validation.second) {
+                    path = candidate;
+                    result.native.converged = true;
+                    result.native.failure.clear();
+                    result.native.iterations = outer;
+                    if (retain) retain(result);
+                    return result;
+                }
+                if (validation.first) {
+                    path = candidate;
+                    nativeAnchors = {path.front(), path.back()};
+                    lastNativeFeasiblePath = path;
+                } else {
+                    path = lastNativeFeasiblePath;
+                    candidate = path;
+                }
+                required = path;
+                model.fitArchivedBand(path, required, maximumFitSites);
+                ++result.refits;
             } else {
-                path = lastNativeFeasiblePath;
-                candidate = path;
+                path = candidate;
             }
-            required = path;
-            model.fitArchivedBand(path, required, maximumFitSites);
-            ++result.refits;
             if (retain) retain(result);
             continue;
         }
+        std::vector<std::size_t> queryNodes =
+            hasBatchQueries ? selectedBatch
+                            : std::vector<std::size_t>{selected};
+        queryNodes.insert(queryNodes.end(), endpointQueries.begin(),
+                          endpointQueries.end());
+        std::sort(queryNodes.begin(), queryNodes.end());
+        queryNodes.erase(std::unique(queryNodes.begin(), queryNodes.end()),
+                         queryNodes.end());
         std::vector<Eigen::VectorXd> query;
-        if (hasBatchQueries) {
-            query.reserve(selectedBatch.size());
-            for (const auto node: selectedBatch)
-                query.push_back(candidate[node]);
-        } else
-            query.push_back(candidate[selected]);
+        query.reserve(queryNodes.size());
+        for (const auto node: queryNodes)
+            query.push_back(candidate[node]);
         const auto queried = evaluateNative(query);
-        required = nativeAnchors;
-        for (const auto node: hasBatchQueries
-                                  ? selectedBatch
-                                  : std::vector<std::size_t>{selected})
-            required.push_back(candidate[node]);
+        required.clear();
+        bool endpointMeasured = false;
         ++result.selectiveNativeQueries;
         bool queriedImageFeasible = true;
         for (std::size_t k = 0; k < query.size(); ++k) {
-            const auto node = hasBatchQueries ? selectedBatch[k] : selected;
+            const auto node = queryNodes[k];
+            predicted.native[node] = queried[k];
+            if (node != 0 && node + 1 != candidate.size())
+                required.push_back(candidate[node]);
+            endpointMeasured =
+                endpointMeasured || node == 0 || node + 1 == candidate.size();
             queriedImageFeasible = queriedImageFeasible &&
                                    (node == 0 || node + 1 == candidate.size() ||
                                     queried[k].energy > options.path.energy);
         }
+        if (endpointMeasured) {
+            correctEndpoints(candidate, predicted.native);
+            if (!options.path.jctcCompatible)
+                queriedImageFeasible =
+                    queriedImageFeasible &&
+                    std::abs(predicted.native.front().energy -
+                             options.path.energy) <=
+                        options.path.energyTolerance &&
+                    std::abs(predicted.native.back().energy -
+                             options.path.energy) <=
+                        options.path.energyTolerance;
+        }
+        if (model.ownsNativeObservation(candidate.front()))
+            nativeAnchors.front() = candidate.front();
+        if (model.ownsNativeObservation(candidate.back()))
+            nativeAnchors.back() = candidate.back();
+        required.insert(required.end(), nativeAnchors.begin(),
+                        nativeAnchors.end());
         if (predictedPathFeasible && queriedImageFeasible) path = candidate;
         model.fitArchivedBand(candidate, required, maximumFitSites);
         ++result.refits;

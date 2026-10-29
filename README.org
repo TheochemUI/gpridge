@@ -143,6 +143,9 @@ Meson and CMake builds also support library development. Publication runs
 use the reproducer's pinned configurations.
 
 *** Python API board settings
+:PROPERTIES:
+:CUSTOM_ID: sec:baker-python
+:END:
 #+begin_src python
 from ase.io import read
 from metatomic.torch.ase_calculator import MetatomicCalculator
