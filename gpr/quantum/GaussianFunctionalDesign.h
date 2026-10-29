@@ -152,6 +152,7 @@ inline BatchSelection greedyMeasurements(const Matrix &covariance, const Vector 
  BatchSelection result;
  std::vector<bool> selected(measurements.size(), false);
  for (std::size_t step = 0; step < budget; ++step) {
+  if (functionalVariance(current, weights) <= current.tolerance * weights.squaredNorm()) break;
   std::size_t chosen = measurements.size();
   Score best;
   Matrix chosenFactor;
@@ -166,7 +167,12 @@ inline BatchSelection greedyMeasurements(const Matrix &covariance, const Vector 
   selected[chosen] = true;
   result.measurements.push_back(chosen);
   result.scores.push_back(best);
-  current = checkedCovariance(current.matrix - chosenFactor * chosenFactor.transpose());
+  const Matrix correction = chosenFactor * chosenFactor.transpose();
+  const Matrix absoluteProduct = chosenFactor.cwiseAbs() * chosenFactor.cwiseAbs().transpose();
+  const double rounding = 128 * std::numeric_limits<double>::epsilon() *
+      (current.matrix.rows() + chosenFactor.cols()) *
+      (current.matrix.cwiseAbs().maxCoeff() + absoluteProduct.maxCoeff());
+  current = checkedCovariance(current.matrix - correction, current.tolerance + rounding);
  }
  result.conditionalCovariance = std::move(current.matrix);
  return result;
