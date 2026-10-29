@@ -1,1 +1,0 @@
-A fixed nearest-frozen count whose anchors do not span a plane (fewer than three, or all on one line) now rises to the nearest anchors that do, when the frozen atoms offer them. Two anchors left the rotation of the moving atoms about their axis invisible to the pair-distance features, so the CuH2 dimer with two Cu neighbours stopped at 501 phases on three of four starts.

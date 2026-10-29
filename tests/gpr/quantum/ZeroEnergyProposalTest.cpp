@@ -91,6 +91,36 @@ int main()
         check(recovered.rejectedModelProposals > 0);
         check(recovered.evaluation.tailPointsOutward &&
               recovered.evaluation.turningPointsInward);
+
+        auto repeated = plain;
+        std::size_t repeatedProposals = 0;
+        std::vector<std::vector<V>> repeatedBatches;
+        repeated.evaluate = [&](const auto& points) {
+            repeatedBatches.push_back(points);
+            return values(points);
+        };
+        repeated.propose = [&](const auto& state) {
+            ++repeatedProposals;
+            auto proposal = state.path;
+            for (auto& point: proposal) point[1] = -point[1];
+            return proposal;
+        };
+        auto repeatedOptions = options;
+        repeatedOptions.maximumIterations = 1;
+        const auto retried = optimizeZeroEnergyGeodesic(
+            omega, .01, seed, repeated, repeatedOptions);
+        check(retried.acceptedSteps == 1);
+        check(retried.modelProposals == 2 && repeatedProposals == 2);
+        check(retried.rejectedModelProposals == 1);
+        check(repeatedBatches.size() == 3);
+        for (std::size_t j = 0; j < seed.size(); ++j) {
+            check(std::abs(repeatedBatches[1][j][0] -
+                           repeatedBatches[0][j][0]) < 1e-14);
+            check(std::abs(repeatedBatches[1][j][1] +
+                           repeatedBatches[0][j][1]) < 1e-14);
+            check(std::abs(repeatedBatches[2][j][1]) < 1e-12);
+        }
+
         auto malformed = plain;
         malformed.propose = [](const auto& state) {
             auto p = state.path;

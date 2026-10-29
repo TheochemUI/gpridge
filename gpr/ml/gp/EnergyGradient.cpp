@@ -55,6 +55,26 @@ double g_max_cond_k = 0.0;
 double g_max_abs_alpha = 0.0;
 
 namespace {
+bool extractGroupedGeometryPositions(
+    const EigenMatrix& rows, const detail::ObservationChannelLayout& channels,
+    const AtomsConfiguration& configuration, Coord& positions)
+{
+    const Eigen::Index dimensions = 3 * configuration.atoms_mov.type.size();
+    const Eigen::Index geometries = channels.rowsPerChannel();
+    if (!channels.valid() || channels.channelCount() <= 0 || geometries <= 0 ||
+        dimensions <= 0 || rows.cols() < dimensions ||
+        rows.rows() != geometries * channels.channelCount())
+        return false;
+    positions = rows.topLeftCorner(geometries, dimensions);
+    if (!positions.allFinite()) return false;
+    for (Eigen::Index channel = 1; channel < channels.channelCount(); ++channel)
+        if (!(rows.block(channel * geometries, 0, geometries, dimensions)
+                  .array() == positions.array())
+                 .all())
+            return false;
+    return true;
+}
+
 // Component fingerprints locate a rounding difference in a detailed fit log.
 std::uint64_t fitComponentFingerprint(const double* values, std::size_t count)
 {
@@ -997,6 +1017,17 @@ void GaussianProcessRegression::
         return;
     }
 
+    const detail::ObservationChannelLayout channels(x_ind);
+    Coord geometry_positions;
+    if (sexpat_cov_func == nullptr || y.size() != x.rows() ||
+        x_ind.size() != x.rows() ||
+        !extractGroupedGeometryPositions(
+            x, channels, sexpat_cov_func->getConfInfo(), geometry_positions)) {
+        fail();
+        return;
+    }
+    const Eigen::Index n_geom = channels.rowsPerChannel();
+
     prepareTrainingPermutation(x_ind);
     EigenMatrix noisy_cov;
     if (!evaluateTrainingCovarianceMatrixFromGeometry(
@@ -1084,8 +1115,8 @@ void GaussianProcessRegression::
     stampHssvdObjective();
 
     const Eigen::Index n = y.size();
-    // Per-geometry blocks: one geometry's joint observations are its energy
-    // row and all of its gradient rows. Leaving out a whole geometry is the
+    // Per-geometry blocks contain every stored channel for one geometry.
+    // Leaving out a whole geometry is the
     // correct derivative-GP LOO; a per-row LOO is blind to length-scale
     // collapse (same-geometry rows pin the held-out row), which lets ls -> 0
     // and blows up the dimer Hessian (~1/ls^4). The key is permuted into the
@@ -1101,13 +1132,7 @@ void GaussianProcessRegression::
     // channels at the held-out geometry in the training set -- which is the
     // same-geometry pinning this grouping exists to remove, so the length-
     // scale collapse it guards against survives it. Geometry g owns row
-    // g + c * n_geom for channel c.
-    const Eigen::Index n_channels =
-        x_ind.size() > 0
-            ? static_cast<Eigen::Index>(std::llround(x_ind.maxCoeff())) + 1
-            : 1;
-    const Eigen::Index n_geom =
-        (n_channels > 0 && n % n_channels == 0) ? n / n_channels : n;
+    // g + c * n_geom for stored channel ordinal c.
     Eigen::VectorXd geometry_id(n);
     for (Eigen::Index i = 0; i < n; ++i) {
         geometry_id(i) = static_cast<double>(n_geom > 0 ? i % n_geom : i);
@@ -1229,11 +1254,8 @@ void GaussianProcessRegression::
 
 namespace {
 
-// Row indices, in the natural block-major layout produced by
-// aux::AuxiliaryFunctionality::assembleMatrixOfRepetitiveCoordinates (block
-// b holds rows [b*n_geom, (b+1)*n_geom), row offset within the block ==
-// geometry id), for a given set of geometry ids across every derivative
-// block 0..n_blocks-1 (block 0 = energy row, block k = dE/dx_k row).
+// Each stored channel occupies n_geom rows in geometry order. The block
+// ordinal identifies storage independently of its physical derivative label.
 std::vector<Eigen::Index> localLooGeometryBlockRows(
     const std::vector<Eigen::Index>& geometry_ids, Eigen::Index n_geom,
     Eigen::Index n_blocks)
@@ -1330,12 +1352,14 @@ GaussianProcessRegression::evaluateLocalNeighborhoodLooGeometryTermForTesting(
         x.rows() == 0 || x_ind.size() != x.rows() || y.size() != x.rows()) {
         return std::numeric_limits<double>::quiet_NaN();
     }
-    const Eigen::Index n_blocks =
-        static_cast<Eigen::Index>(std::llround(x_ind.maxCoeff())) + 1;
-    if (n_blocks <= 0 || x.rows() % n_blocks != 0) {
+    const detail::ObservationChannelLayout channels(x_ind);
+    const Eigen::Index n_blocks = channels.channelCount();
+    const Eigen::Index n_geom = channels.rowsPerChannel();
+    const auto& configuration = sexpat_cov_func->getConfInfo();
+    Coord R_geom;
+    if (!extractGroupedGeometryPositions(x, channels, configuration, R_geom)) {
         return std::numeric_limits<double>::quiet_NaN();
     }
-    const Eigen::Index n_geom = x.rows() / n_blocks;
     if (n_geom < 2 || geometry_index < 0 || geometry_index >= n_geom) {
         return std::numeric_limits<double>::quiet_NaN();
     }
@@ -1343,10 +1367,9 @@ GaussianProcessRegression::evaluateLocalNeighborhoodLooGeometryTermForTesting(
     const gpr::FieldMatrixd& ls_ref = sexpat_cov_func->getLengthScaleRef();
     if (ls_ref.size() == 0) return std::numeric_limits<double>::quiet_NaN();
 
-    const gpr::Coord R_geom = x.block(0, 0, n_geom, n_blocks - 1);
     aux::Distance kernel_distance;
     gpr::FieldMatrixd geom_dist;
-    kernel_distance.dist_at(R_geom, R_geom, atoms_config, ls_ref, geom_dist);
+    kernel_distance.dist_at(R_geom, R_geom, configuration, ls_ref, geom_dist);
     if (geom_dist.rows() != n_geom || geom_dist.cols() != n_geom) {
         return std::numeric_limits<double>::quiet_NaN();
     }
@@ -1456,40 +1479,26 @@ double GaussianProcessRegression::evaluateLocalNeighborhoodLooEnergy(
         return std::numeric_limits<double>::quiet_NaN();
     }
 
-    // Unlike the neighborhood solves below (which gather their own
-    // row subsets and never touch training_permutation_), downstream
-    // consumers called with this SAME x/x_ind right after the SCG
-    // objective converges -- evaluateDirectionalCurvature chief among
-    // them -- trust training_permutation_/has_training_permutation_ as a
-    // class-level cache and index into it with zero bounds checking
-    // (permuteSymmetricMatrix in PermutationUtils.h). The LOO sibling
-    // (evaluateLeaveOneOutEnergyAndGradientFromGeometry) refreshes that
-    // cache on every call; without the same refresh here the cache can
-    // still hold a permutation sized for an EARLIER, smaller training set,
-    // and permuteSymmetricMatrix then reads/writes past the current
-    // matrix's bounds -- a silent heap corruption that aborts later on an
-    // unrelated free.
+    // Directional consumers reuse the training permutation, so the objective
+    // refreshes its factor layout for the supplied observation rows.
     prepareTrainingPermutation(x_ind);
 
-    const Eigen::Index n_blocks =
-        static_cast<Eigen::Index>(std::llround(x_ind.maxCoeff())) + 1;
-    if (n_blocks <= 0 || x.rows() % n_blocks != 0) {
+    const detail::ObservationChannelLayout channels(x_ind);
+    const Eigen::Index n_blocks = channels.channelCount();
+    const Eigen::Index n_geom = channels.rowsPerChannel();
+    const auto& configuration = sexpat_cov_func->getConfInfo();
+    Coord R_geom;
+    if (!extractGroupedGeometryPositions(x, channels, configuration, R_geom)) {
         return std::numeric_limits<double>::quiet_NaN();
     }
-    const Eigen::Index n_geom = x.rows() / n_blocks;
     if (n_geom < 2) return std::numeric_limits<double>::quiet_NaN();
 
     const gpr::FieldMatrixd& ls_ref = sexpat_cov_func->getLengthScaleRef();
     if (ls_ref.size() == 0) return std::numeric_limits<double>::quiet_NaN();
 
-    // Geometry positions live in the first n_geom rows of x (block 0, the
-    // energy block): assembleMatrixOfRepetitiveCoordinates stacks
-    // [repmat(R, D+1, 1), block-index column], so x.block(0, 0, n_geom,
-    // n_blocks-1) recovers exactly the R that produced x.
-    const gpr::Coord R_geom = x.block(0, 0, n_geom, n_blocks - 1);
     aux::Distance kernel_distance;
     gpr::FieldMatrixd geom_dist;
-    kernel_distance.dist_at(R_geom, R_geom, atoms_config, ls_ref, geom_dist);
+    kernel_distance.dist_at(R_geom, R_geom, configuration, ls_ref, geom_dist);
     if (geom_dist.rows() != n_geom || geom_dist.cols() != n_geom) {
         return std::numeric_limits<double>::quiet_NaN();
     }

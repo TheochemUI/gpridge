@@ -57,93 +57,114 @@ Eigen::MatrixXd surrogateHessian(ActiveLearningSession& session,
     return 0.5 * (H + H.transpose());
 }
 
-/// Orthonormal basis of the rigid-body motions (translations and rotations
-/// about the centroid) of an N-atom Cartesian geometry, by Gram-Schmidt.
-/// A vector that is linearly dependent on the previous ones (a rotation of
-/// a linear molecule about its axis) is dropped at the numerical-rank
-/// cutoff eps * n * |v|_max, the same convention as below.
-Eigen::MatrixXd rigidBodyBasis(const Eigen::VectorXd& x)
-{
-    const Eigen::Index n = x.size();
-    const Eigen::Index n_atoms = n / 3;
-    Eigen::Vector3d centroid = Eigen::Vector3d::Zero();
-    for (Eigen::Index a = 0; a < n_atoms; ++a)
-        centroid += x.segment<3>(3 * a);
-    centroid /= static_cast<double>(std::max<Eigen::Index>(n_atoms, 1));
-    std::vector<Eigen::VectorXd> raw;
-    for (int d = 0; d < 3; ++d) {
-        Eigen::VectorXd t = Eigen::VectorXd::Zero(n);
-        for (Eigen::Index a = 0; a < n_atoms; ++a)
-            t(3 * a + d) = 1.0;
-        raw.push_back(t);
-    }
-    for (int d = 0; d < 3; ++d) {
-        Eigen::Vector3d axis = Eigen::Vector3d::Zero();
-        axis(d) = 1.0;
-        Eigen::VectorXd r = Eigen::VectorXd::Zero(n);
-        for (Eigen::Index a = 0; a < n_atoms; ++a) {
-            r.segment<3>(3 * a) = axis.cross(x.segment<3>(3 * a) - centroid);
-        }
-        raw.push_back(r);
-    }
-    double vmax = 0.0;
-    for (const auto& v: raw)
-        vmax = std::max(vmax, v.norm());
-    const double cutoff =
-        std::numeric_limits<double>::epsilon() * static_cast<double>(n) * vmax;
-    std::vector<Eigen::VectorXd> basis;
-    for (Eigen::VectorXd v: raw) {
-        for (const auto& b: basis)
-            v -= b.dot(v) * b;
-        const double nv = v.norm();
-        if (nv > cutoff) basis.push_back(v / nv);
-    }
-    Eigen::MatrixXd B(n, static_cast<Eigen::Index>(basis.size()));
-    for (Eigen::Index k = 0; k < B.cols(); ++k)
-        B.col(k) = basis[k];
-    return B;
-}
-
 /// Newton step to the stationary point of the quadratic model, on the
-/// complement of the rigid-body space. Translations and rotations are
-/// projected out geometrically (rigidBodyBasis), so the internal
-/// eigenvalues are physical; the remaining cutoff is the machine-epsilon-
-/// scaled numerical rank (eps * n * |lambda|_max), the same convention as
-/// the SVD cutoff in NEBPath, and only the projected-out modes fall below
-/// it.
+/// allowed Cartesian step space. The remaining cutoff is the machine-epsilon-
+/// scaled numerical rank (eps * n * |lambda|_max).
 Eigen::VectorXd newtonSaddleStep(const Eigen::MatrixXd& H,
                                  const Eigen::VectorXd& g,
                                  const Eigen::VectorXd& x,
+                                 const AtomsConfiguration& configuration,
                                  double* quadratic_correction)
 {
-    const Eigen::MatrixXd B = rigidBodyBasis(x);
-    const Eigen::MatrixXd P =
-        Eigen::MatrixXd::Identity(H.rows(), H.cols()) - B * B.transpose();
-    const Eigen::MatrixXd Hp = P * H * P;
-    const Eigen::VectorXd gp = P * g;
-    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(Hp);
+    const Eigen::MatrixXd Q = detail::saddlePolishBasis(x, configuration);
+    if (H.rows() != x.size() || H.cols() != x.size() || g.size() != x.size() ||
+        Q.rows() != x.size() || Q.cols() == 0) {
+        if (quadratic_correction != nullptr) *quadratic_correction = 0.0;
+        return Eigen::VectorXd::Zero(g.size());
+    }
+    const Eigen::MatrixXd Hq = Q.transpose() * H * Q;
+    const Eigen::VectorXd gq = Q.transpose() * g;
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(
+        0.5 * (Hq + Hq.transpose()));
     const Eigen::VectorXd lambda = es.eigenvalues();
     const Eigen::MatrixXd V = es.eigenvectors();
-    if (lambda.size() == 0 || !lambda.allFinite() || !g.allFinite()) {
+    if (lambda.size() == 0 || !lambda.allFinite() || !gq.allFinite() ||
+        es.info() != Eigen::Success) {
         if (quadratic_correction != nullptr) *quadratic_correction = 0.0;
         return Eigen::VectorXd::Zero(g.size());
     }
     const double lambda_max = lambda.cwiseAbs().maxCoeff();
     const double cutoff = std::numeric_limits<double>::epsilon() *
                           static_cast<double>(H.rows()) * lambda_max;
-    Eigen::VectorXd step = Eigen::VectorXd::Zero(g.size());
+    Eigen::VectorXd step_q = Eigen::VectorXd::Zero(Q.cols());
     double correction = 0.0;
     for (Eigen::Index i = 0; i < lambda.size(); ++i) {
         if (std::abs(lambda(i)) <= cutoff) continue;
-        const double c = V.col(i).dot(gp);
-        step -= (c / lambda(i)) * V.col(i);
+        const double c = V.col(i).dot(gq);
+        step_q -= (c / lambda(i)) * V.col(i);
         correction -= 0.5 * c * c / lambda(i);
     }
     if (quadratic_correction) *quadratic_correction = correction;
-    return step;
+    return Q * step_q;
 }
 
 }  // namespace
+
+
+Eigen::MatrixXd detail::saddlePolishBasis(
+    const Eigen::VectorXd& positions,
+    const gpr::AtomsConfiguration& configuration)
+{
+    const Eigen::Index dimension = positions.size();
+    if (dimension == 0 || dimension % 3 != 0)
+        return Eigen::MatrixXd(dimension, 0);
+    const Eigen::Index atoms = dimension / 3;
+    if (configuration.is_frozen.size() == 0 &&
+        configuration.positions.size() == 0 &&
+        configuration.atoms_froz_active.positions.size() == 0 &&
+        configuration.atoms_froz_inactive.positions.size() == 0 &&
+        !gpr::geometry::cellIsMicLattice(configuration.cell)) {
+        return Eigen::MatrixXd::Identity(dimension, dimension);
+    }
+    if (configuration.positions.size() != 0 &&
+        configuration.positions.cols() != dimension)
+        throw std::invalid_argument(
+            "saddle polish position/configuration dimensions differ");
+    if (configuration.is_frozen.size() != atoms)
+        throw std::invalid_argument(
+            "saddle polish requires one mobility flag per atom");
+
+    bool all_free = true;
+    Eigen::Index free_atoms = 0;
+    for (Eigen::Index atom = 0; atom < atoms; ++atom) {
+        if (configuration.is_frozen(atom) == MOVING_ATOM) {
+            ++free_atoms;
+        } else {
+            all_free = false;
+        }
+    }
+    if (all_free) {
+        gpr::Coord geometry(1, dimension);
+        geometry.row(0) = positions.transpose();
+        return gpr::optim::physicalCurvatureBasis(
+            geometry, configuration, true,
+            gpr::optim::RigidMotionMetric::Cartesian);
+    }
+
+    Eigen::MatrixXd basis = Eigen::MatrixXd::Zero(dimension, 3 * free_atoms);
+    Eigen::Index column = 0;
+    for (Eigen::Index atom = 0; atom < atoms; ++atom) {
+        if (configuration.is_frozen(atom) != MOVING_ATOM) continue;
+        for (Eigen::Index axis = 0; axis < 3; ++axis)
+            basis(3 * atom + axis, column++) = 1.0;
+    }
+    return basis;
+}
+
+double detail::saddlePolishForceMagnitude(
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& gradient,
+    const gpr::AtomsConfiguration& configuration)
+{
+    if (positions.size() != gradient.size())
+        return std::numeric_limits<double>::infinity();
+    const Eigen::MatrixXd basis =
+        detail::saddlePolishBasis(positions, configuration);
+    if (basis.rows() != gradient.size())
+        return std::numeric_limits<double>::infinity();
+    if (basis.cols() == 0) return 0.0;
+    const Eigen::VectorXd projected = basis * (basis.transpose() * gradient);
+    return saddleForceMagnitude(projected);
+}
 
 namespace {
 double surrogateEnergy(ActiveLearningSession& session, const Eigen::VectorXd& x)
@@ -895,7 +916,8 @@ SaddlePolishResult polishSaddleOnSurrogate(
     }
     out.initial_force_inf = g0.lpNorm<Eigen::Infinity>();
     out.final_force_inf = out.initial_force_inf;
-    out.initial_max_atom_force = saddleForceMagnitude(g0);
+    out.initial_max_atom_force = detail::saddlePolishForceMagnitude(
+        x0, g0, session.atoms_config);
     out.final_max_atom_force = out.initial_max_atom_force;
     out.converged = out.final_max_atom_force <= force_tol;
     if (out.converged) return out;
@@ -906,14 +928,16 @@ SaddlePolishResult polishSaddleOnSurrogate(
         const Eigen::MatrixXd H = surrogateHessian(session, x);
         if (H.size() == 0 || !H.allFinite()) break;
         double correction = 0.0;
-        Eigen::VectorXd d = newtonSaddleStep(H, g, x, &correction);
+        Eigen::VectorXd d = newtonSaddleStep(
+            H, g, x, session.atoms_config, &correction);
         out.quadratic_correction = correction;
         const double dmax = d.lpNorm<Eigen::Infinity>();
         if (!(dmax > 0.0) || !std::isfinite(dmax)) break;
         if (max_move > 0.0 && dmax > max_move) d *= max_move / dmax;
 
         bool accepted = false;
-        const double f_before = saddleForceMagnitude(g);
+        const double f_before = detail::saddlePolishForceMagnitude(
+            x, g, session.atoms_config);
         for (int halving = 0; halving < 2 && !accepted; ++halving) {
             const Eigen::VectorXd x_try = x + d;
             const auto [e_try, g_try] =
@@ -922,7 +946,8 @@ SaddlePolishResult polishSaddleOnSurrogate(
             if (g_try.size() == x.size() && g_try.allFinite()) {
                 session.appendObservation(x_try, e_try, g_try);
                 (void)session.refitGPIfTrainingChanged(false);
-                if (saddleForceMagnitude(g_try) < f_before) {
+                if (detail::saddlePolishForceMagnitude(
+                        x_try, g_try, session.atoms_config) < f_before) {
                     x = x_try;
                     e = e_try;
                     g = g_try;
@@ -937,7 +962,8 @@ SaddlePolishResult polishSaddleOnSurrogate(
         out.energy = e;
         out.gradient = g;
         out.final_force_inf = g.lpNorm<Eigen::Infinity>();
-        out.final_max_atom_force = saddleForceMagnitude(g);
+        out.final_max_atom_force = detail::saddlePolishForceMagnitude(
+            x, g, session.atoms_config);
         if (out.final_max_atom_force <= force_tol) {
             out.converged = true;
             break;
@@ -949,7 +975,8 @@ SaddlePolishResult polishSaddleOnSurrogate(
         const Eigen::MatrixXd H = surrogateHessian(session, out.positions);
         if (H.size() > 0 && H.allFinite()) {
             double correction = 0.0;
-            (void)newtonSaddleStep(H, out.gradient, out.positions, &correction);
+            (void)newtonSaddleStep(H, out.gradient, out.positions,
+                                   session.atoms_config, &correction);
             out.quadratic_correction = correction;
         }
     }

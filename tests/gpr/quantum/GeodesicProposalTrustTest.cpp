@@ -81,6 +81,50 @@ int main()
             maximum = std::max(maximum, (result.path[j] - seed[j]).norm());
         check(maximum <= trust * (1 + 1e-12));
         check(result.evaluation.forceResidual < initial.forceResidual);
+
+        std::size_t retryProposals = 0, retryHessians = 0;
+        ZeroEnergyGeodesicPotential retrying;
+        retrying.evaluate = [](const auto& points) {
+            std::vector<PotentialEvaluation> result;
+            for (const auto& q: points) {
+                V g(2);
+                g << q[0] - 1.5 * q[0] * q[0], 200 * q[1];
+                result.push_back(
+                    {.5 * q[0] * q[0] * (1 - q[0]) + 100 * q[1] * q[1], g});
+            }
+            return result;
+        };
+        retrying.searchHessians = [&](const auto&) {
+            ++retryHessians;
+            throw std::runtime_error(
+                "A backtracked GP proposal must precede native curvature");
+            return std::vector<M>{};
+        };
+        retrying.propose = [&](const auto& state) {
+            ++retryProposals;
+            auto proposed = state.path;
+            for (auto& q: proposed)
+                q[1] = 0;
+            return proposed;
+        };
+        auto retryingBounded = restrictGeodesicProposal(retrying, seed, trust);
+        const auto retryInitial = evaluateZeroEnergyGeodesic(
+            omega, radius, seed, retryingBounded.evaluate(seed));
+        auto retryOptions = options;
+        retryOptions.maximumIterations = 1;
+        const auto retried = optimizeZeroEnergyGeodesic(
+            omega, radius, seed, retryingBounded, retryOptions);
+        check(retried.acceptedSteps == 1);
+        check(retried.modelProposals == 1 && retryProposals == 1);
+        check(retried.rejectedModelProposals == 0 && retryHessians == 0);
+        check(retried.evaluation.forceResidual < retryInitial.forceResidual);
+        double retryDisplacement = 0;
+        for (std::size_t j = 0; j < seed.size(); ++j)
+            retryDisplacement =
+                std::max(retryDisplacement, (retried.path[j] - seed[j]).norm());
+        check(retryDisplacement <= trust * (1 + 1e-12));
+        check(retryDisplacement > 0);
+
         auto residual = [](double x, double y) {
             return (1 - x) * (1 - x) + 100 * std::pow(y - x * (1 - x), 2);
         };
