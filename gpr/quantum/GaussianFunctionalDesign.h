@@ -78,12 +78,24 @@ inline Matrix measurementFactor(const Covariance &covariance, const Measurement 
   for (Eigen::Index j = 0; j < count; ++j)
    marginal(i, j) += covariance.matrix(measurement.channels[i], measurement.channels[j]);
  if (!marginal.allFinite()) throw std::overflow_error("Gaussian measurement covariance exceeds output range");
- Eigen::LLT<Matrix> factor(.5 * marginal + .5 * marginal.transpose());
- if (factor.info() != Eigen::Success)
-  throw std::domain_error("Positive resolved Gaussian measurement covariance required");
- const Matrix result = factor.matrixL().solve(cross);
+ const auto observed = checkedCovariance(marginal, covariance.tolerance + noise.tolerance);
+ Eigen::LLT<Matrix> factor(observed.matrix);
+ if (factor.info() == Eigen::Success &&
+     factor.matrixL().toDenseMatrix().diagonal().array().square().minCoeff() > observed.tolerance) {
+  const Matrix result = factor.matrixL().solve(cross);
+  if (!result.allFinite()) throw std::overflow_error("Gaussian conditioning factor exceeds output range");
+  return result.transpose();
+ }
+ Eigen::SelfAdjointEigenSolver<Matrix> spectrum(observed.matrix);
+ if (spectrum.info() != Eigen::Success)
+  throw std::domain_error("Gaussian measurement support eigensolve failed");
+ const auto rank = (spectrum.eigenvalues().array() > observed.tolerance).count();
+ Matrix result(covariance.matrix.rows(), rank);
+ Eigen::Index column = 0;
+ for (Eigen::Index j = 0; j < count; ++j) if (spectrum.eigenvalues()[j] > observed.tolerance)
+  result.col(column++) = cross.transpose() * spectrum.eigenvectors().col(j) / std::sqrt(spectrum.eigenvalues()[j]);
  if (!result.allFinite()) throw std::overflow_error("Gaussian conditioning factor exceeds output range");
- return result.transpose();
+ return result;
 }
 inline Score scoreFactor(const Covariance &covariance, const Vector &weights,
                           const Matrix &factor, double cost) {
