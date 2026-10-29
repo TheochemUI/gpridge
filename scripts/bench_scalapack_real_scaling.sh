@@ -175,13 +175,15 @@ configure_build() {
     # wrap-git dest persists across --wipe. Pin the wrap revision so
     # set_box / step_hess_fg land, and pass enabled so wipe cannot drop dest.
     if [[ -d "${ROOT}/subprojects/rgmin/.git" ]]; then
-        local rg_rev rg_url
-        rg_rev=$(grep -oE 'revision = [0-9a-f]{40}' "${ROOT}/subprojects/rgmin.wrap" | awk '{print $3}')
-        rg_url=$(grep -oE 'url = [^ ]+' "${ROOT}/subprojects/rgmin.wrap" | awk '{print $3}')
-        if [[ -n "$rg_rev" ]]; then
-            git -C "${ROOT}/subprojects/rgmin" fetch -q "$rg_url" "$rg_rev" \
-                || git -C "${ROOT}/subprojects/rgmin" fetch -q "$rg_url"
-            git -C "${ROOT}/subprojects/rgmin" checkout -q --detach "$rg_rev"
+        local rg_rev rg_url rg_commit
+        rg_rev=$(sed -n "s/^revision = //p" "${ROOT}/subprojects/rgmin.wrap")
+        rg_url=$(sed -n "s/^url = //p" "${ROOT}/subprojects/rgmin.wrap")
+        if [[ -n "$rg_rev" && -n "$rg_url" ]]; then
+            if ! rg_commit=$(git -C "${ROOT}/subprojects/rgmin" rev-parse --verify "${rg_rev}^{commit}" 2>/dev/null); then
+              git -C "${ROOT}/subprojects/rgmin" fetch -q "$rg_url" "$rg_rev" || exit
+              rg_commit=$(git -C "${ROOT}/subprojects/rgmin" rev-parse --verify "FETCH_HEAD^{commit}") || exit
+            fi
+            git -C "${ROOT}/subprojects/rgmin" checkout -q --detach "$rg_commit" || exit
         fi
     fi
 
