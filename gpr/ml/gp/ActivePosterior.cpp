@@ -1059,13 +1059,7 @@ GaussianProcessRegression::prepareActivePosterior(
             added.R, background_covariance, false);
     }
 
-    EigenMatrix rows;
-    Eigen::VectorXd indices;
-    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
-        added.R, rows, indices);
-    Eigen::VectorXd physical_noise = likelihoodDiagonal(rows);
-    physical_noise.array() += jitter_sigma2;
-    physical_noise *= outputVarianceScaleSquared();
+    Eigen::VectorXd physical_noise = calculateObservationNoiseDiagonal(added.R);
     std::shared_ptr<linalg::DistributedState> factor_execution;
 #ifdef GPR_LINALG_SCALAPACK
     auto& background_execution = backend().distributed();

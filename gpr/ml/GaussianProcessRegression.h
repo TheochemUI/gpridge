@@ -2517,6 +2517,10 @@ public:
     void calculateObservationPosteriorCovariance(const EigenMatrix& positions,
                                                  EigenMatrix& K_post,
                                                  bool allow_hssvd_local = true);
+    /// Physical Gaussian measurement variance, including jitter, in the joint
+    /// energy-gradient channel order used for sequential conditioning.
+    [[nodiscard]] Eigen::VectorXd calculateObservationNoiseDiagonal(
+        const EigenMatrix& positions) const;
     /// Force-variance reduction from a complete energy-gradient query. Active
     /// residuals evaluate one target geometry at a time, preserving the full
     /// posterior and the background's joint query subset.

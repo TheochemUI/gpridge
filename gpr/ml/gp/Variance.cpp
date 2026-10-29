@@ -465,6 +465,24 @@ Eigen::VectorXd GaussianProcessRegression::observationKernelDiagonal(
     return diagonal;
 }
 
+Eigen::VectorXd GaussianProcessRegression::calculateObservationNoiseDiagonal(
+    const EigenMatrix& positions) const
+{
+    if (positions.rows() == 0) return Eigen::VectorXd(0);
+    if (!lik_gaussian || positions.cols() == 0 || !positions.allFinite())
+        throw std::invalid_argument("Finite Gaussian observation sites required");
+    EigenMatrix rows;
+    Eigen::VectorXd indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        positions, rows, indices);
+    Eigen::VectorXd noise = likelihoodDiagonal(rows);
+    noise.array() += jitter_sigma2;
+    noise *= outputVarianceScaleSquared();
+    if (!noise.allFinite() || (noise.array() < 0).any())
+        throw std::runtime_error("Gaussian observation noise is invalid");
+    return noise;
+}
+
 Eigen::VectorXd GaussianProcessRegression::likelihoodDiagonal(
     const Coord& rows) const
 {
