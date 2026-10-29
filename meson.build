@@ -1831,6 +1831,7 @@ if get_option('do_install')
             'AmplitudeContinuation.h',
             'SaddleFamilyRate.h',
             'ConstrainedFamilyRate.h',
+            'ConstrainedQuantumProfile.h',
             'CyclicSoftMode.h',
             'CentralHessianColumns.h',
             'FrequencyFittedKinetic.h',
