@@ -811,6 +811,125 @@ TEST_F(SexpAtTest, SelectedGeometryGradientsRetainTheFullKernel)
     });
 }
 
+TEST_F(SexpAtTest, IsotropicForceGradientsSumAllPairTypes)
+{
+    ASSERT_GT(conf_info.n_pt, 1);
+    sexpat.setConfInfo(conf_info);
+    sexpat.getLengthScaleRef().resize(1, 1);
+    const Eigen::VectorXd theta = logTheta(1.7, {1.7e-3});
+    ASSERT_EQ(theta.size(), 2);
+    sexpat.setParameters(theta);
+
+    std::vector<gpr::FieldMatrixd> distances;
+    ASSERT_TRUE(sexpat.buildSharedDistanceForTrainingGeometry(x1, distances));
+    ASSERT_EQ(distances.size(), static_cast<std::size_t>(conf_info.n_pt));
+    gpr::FieldMatrixd kernel;
+    ASSERT_TRUE(sexpat.buildSharedKernel(distances, theta, kernel));
+    constexpr double h = 2e-5;
+    constexpr double derivative_tol = 2e-7;
+    constexpr double equivalence_tol = 1e-12;
+
+    // The covariance values supply the oracle independently of either
+    // hyperparameter-gradient implementation.
+    for (const int mode: {0, 1, 2}) {
+        const char* label = mode == 0   ? "Kdf"
+                            : mode == 1 ? "Kdd same dimension"
+                                        : "Kdd mixed dimensions";
+        SCOPED_TRACE(label);
+        gpr::FieldMatrixIdx dim1(1, 1), dim2(1, 1);
+        dim1(0, 0) = 1;
+        dim2(0, 0) = mode == 2 ? 2 : 1;
+        const auto value_at = [&](double offset, gpr::FieldMatrixd& value) {
+            Eigen::VectorXd shifted = theta;
+            shifted(1) += offset;
+            sexpat.setParameters(shifted);
+            gpr::Coord right = x1;
+            gpr::FieldMatrixIdx left_dim = dim1, right_dim = dim2;
+            std::vector<gpr::FieldMatrixd> values;
+            if (mode == 0)
+                sexpat.ginput4(x1, right, left_dim, values);
+            else if (mode == 1)
+                sexpat.ginput2(x1, right, left_dim, values);
+            else
+                sexpat.ginput3(x1, right, left_dim, right_dim, values);
+            ASSERT_EQ(values.size(), 1U);
+            value = values[0];
+        };
+        gpr::FieldMatrixd minus, center, plus;
+        value_at(-h, minus);
+        value_at(0.0, center);
+        value_at(h, plus);
+        ASSERT_EQ(minus.rows(), x1.rows());
+        ASSERT_EQ(minus.cols(), x1.rows());
+        ASSERT_EQ(center.rows(), minus.rows());
+        ASSERT_EQ(center.cols(), minus.cols());
+        ASSERT_EQ(plus.rows(), minus.rows());
+        ASSERT_EQ(plus.cols(), minus.cols());
+        ASSERT_TRUE(minus.allFinite());
+        ASSERT_TRUE(center.allFinite());
+        ASSERT_TRUE(plus.allFinite());
+        const gpr::FieldMatrixd derivative = (plus - minus) / (2.0 * h);
+        ASSERT_GT(derivative.norm(), 1e-6);
+        sexpat.setParameters(theta);
+
+        std::vector<gpr::FieldMatrixd> live;
+        gpr::Coord right = x1;
+        gpr::FieldMatrixIdx left_dim = dim1, right_dim = dim2;
+        if (mode == 0)
+            sexpat.calculateGradOfCovMatrixWithDerivatives(
+                x1, right, left_dim, live);
+        else
+            sexpat.calculateGradOfCovMatrixWithDerivatives2(
+                x1, right, left_dim, right_dim, live);
+
+        gpr::SexpatCF::CrossBlockGeometry geometry;
+        const uint8_t options =
+            mode == 0 ? OptionsForGradCalculation::D1
+                      : OptionsForGradCalculation::D1 |
+                            OptionsForGradCalculation::D2 |
+                            OptionsForGradCalculation::D12;
+        ASSERT_TRUE(sexpat.buildCrossBlockDerivativesOnly(
+            x1, x1, options, dim1, dim2, geometry));
+        const auto geometry_at =
+            [&](const std::vector<Eigen::Index>* parameters,
+                std::vector<gpr::FieldMatrixd>& blocks) {
+                if (mode == 0)
+                    return sexpat
+                        .calculateGradOfCovMatrixWithDerivativesFromGeometry(
+                            geometry, kernel, distances, theta, blocks,
+                            parameters);
+                return sexpat
+                    .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
+                        geometry, kernel, distances, theta, blocks,
+                        parameters);
+            };
+        std::vector<gpr::FieldMatrixd> full, selected;
+        ASSERT_TRUE(geometry_at(nullptr, full));
+        const std::vector<Eigen::Index> reordered{1, 0};
+        ASSERT_TRUE(geometry_at(&reordered, selected));
+        EXPECT_EQ(live.size(), 2U);
+        EXPECT_EQ(full.size(), 2U);
+        ASSERT_GE(live.size(), 2U);
+        ASSERT_GE(full.size(), 2U);
+        ASSERT_EQ(selected.size(), 2U);
+        expectMatrixNear(live[0], center, equivalence_tol, label);
+        expectMatrixNear(full[0], center, equivalence_tol, label);
+        expectMatrixNear(live[1], derivative, derivative_tol, label);
+        expectMatrixNear(full[1], derivative, derivative_tol, label);
+        expectMatrixNear(selected[0], derivative, derivative_tol, label);
+        for (std::size_t p = 0; p < 2; ++p) {
+            expectMatrixNear(full[p], live[p], equivalence_tol, label);
+            EXPECT_TRUE((selected[p].array() ==
+                         full[static_cast<std::size_t>(reordered[p])].array())
+                            .all());
+        }
+        const std::vector<Eigen::Index> invalid{2};
+        EXPECT_FALSE(geometry_at(&invalid, selected));
+        EXPECT_TRUE(selected.empty());
+    }
+    sexpat.setParameters(theta);
+}
+
 TEST_F(SexpAtTest, DirectionalBlocksMatchPackedThetaFiniteDifference)
 {
     sexpat.setConfInfo(conf_info);
