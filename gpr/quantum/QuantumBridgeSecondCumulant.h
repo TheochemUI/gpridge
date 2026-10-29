@@ -5,6 +5,7 @@
 #include "QuantumBridgeTriangleQuadrature.h"
 #include "QuantumBridgeSecondCumulantIntegrand.h"
 #include <string>
+#include <sstream>
 
 namespace quantumbridge {
 struct SecondCumulantResult {
@@ -431,8 +432,18 @@ inline SecondCumulantResult packSecondCumulant(
       resolved(data.excess, data.excessError, options) &&
       std::isgreaterequal(data.full.value, 0.L) &&
       std::isgreaterequal(data.reference.value, 0.L);
-  if (!result.integrationConverged)
-    result.failure = "Second cumulant exceeds requested numerical resolution";
+  if (!result.integrationConverged) {
+    std::ostringstream message;
+    message.precision(18);
+    message << "Second cumulant exceeds requested numerical resolution"
+            << "; value=" << data.full.value << "; error=" << data.fullError.value
+            << "; duration_derivative=" << data.full.derivative
+            << "; duration_error=" << data.fullError.derivative
+            << "; excess=" << data.excess.value << "; excess_error=" << data.excessError.value
+            << "; excess_derivative=" << data.excess.derivative
+            << "; excess_duration_error=" << data.excessError.derivative;
+    result.failure = message.str();
+  }
   return result;
 }
 
