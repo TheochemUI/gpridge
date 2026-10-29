@@ -59,6 +59,25 @@ namespace {
 // Function. The serial_per_rank flag is passed through and ownsBlock
 // (gpr/ml/BlockOwnership.h) is used so that np > 1 stays bit-equivalent.
 namespace {
+struct ObservationChannelBlock {
+    Eigen::Index start;
+    Eigen::Index count;
+};
+
+// Sorted channel values identify contiguous blocks. Missing derivative
+// components do not reserve rows in the assembled observation matrix.
+ObservationChannelBlock observationChannelBlock(const Eigen::VectorXd& indices,
+                                                Index_t channel)
+{
+    if (indices.size() == 0) return {0, 0};
+    const double value = static_cast<double>(channel);
+    const double* begin = indices.data();
+    const double* end = begin + indices.size();
+    const double* first = std::lower_bound(begin, end, value);
+    const double* last = std::upper_bound(first, end, value);
+    return {first - begin, last - first};
+}
+
 /// Half of this rank's allocation headroom leaves room for fit workspaces.
 /// An exhausted measured limit differs from an unavailable measurement.
 linalg::AvailableMemory geometryCacheBudgetBytes(int sharing_ranks)
@@ -235,6 +254,11 @@ const SexpatCF::CrossBlockGeometry* resolveTrainingBlockGeometry(
     FieldMatrixIdx dims1(1, 1), dims2(1, 1);
     dims1(0, 0) = block.block_n;
     dims2(0, 0) = block.block_m;
+    if (!geom.shared_coordinates)
+        return covariance.buildCrossBlockGeometry(
+                   *x1, *x2, block.derivative_options, dims1, dims2, scratch)
+                   ? &scratch
+                   : nullptr;
     if (!covariance.buildCrossBlockDerivativesOnly(
             *x1, *x2, block.derivative_options, dims1, dims2, scratch)) {
         return nullptr;
@@ -274,6 +298,7 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
 /// assembleMatrixOfRepetitiveCoordinates lays them out.
 [[nodiscard]] bool pairLocalCoversGeometry(const TrainingKernelGeometry& geom)
 {
+    if (!geom.shared_coordinates) return false;
     const auto& local = geom.pair_local;
     // uDdim lists the gradient channels 1..D; the energy channel 0 is
     // implicit.
@@ -574,6 +599,7 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
     // by worker count; shared matrices are allocated before workers enter.
     workspace.local().forEach(workers, [&](std::size_t worker) {
         FieldMatrixd block_out;
+        FieldMatrixd block_kernel;
         std::vector<FieldMatrixd> block_derivatives;
         SexpatCF::CrossBlockGeometry streamed_scratch;
         for (std::size_t task = worker; task < owned.size(); task += workers) {
@@ -586,14 +612,29 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
 
             const bool energy_block = block.derivative_options == 0;
             const SexpatCF::CrossBlockGeometry* block_geometry = nullptr;
+            const FieldMatrixd* kernel = &shared_kernel;
+            const std::vector<FieldMatrixd>* distances =
+                &geom.shared_distance_neg_per_pt;
             if (energy_block) {
                 block_out = shared_kernel;
             } else {
                 block_geometry = resolveTrainingBlockGeometry(
                     sexpat_cf, geom, block, streamed_scratch);
-                if (block_geometry == nullptr ||
-                    !sexpat_cf.evaluateCrossBlockGeometryWithSharedKernel(
-                        *block_geometry, shared_kernel, theta, block_out)) {
+                if (block_geometry == nullptr) {
+                    valid_workers[worker] = 0;
+                    return;
+                }
+                if (!geom.shared_coordinates) {
+                    distances = &block_geometry->distance;
+                    if (!sexpat_cf.buildSharedKernel(*distances, theta,
+                                                     block_kernel)) {
+                        valid_workers[worker] = 0;
+                        return;
+                    }
+                    kernel = &block_kernel;
+                }
+                if (!sexpat_cf.evaluateCrossBlockGeometryWithSharedKernel(
+                        *block_geometry, *kernel, theta, block_out)) {
                     valid_workers[worker] = 0;
                     return;
                 }
@@ -613,22 +654,20 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
                 bool valid = false;
                 if (energy_block) {
                     valid = sexpat_cf.calculateGradOfCovMatrixFromGeometry(
-                        shared_kernel, geom.shared_distance_neg_per_pt, theta,
-                        block_derivatives, derivative_indices);
+                        *kernel, *distances, theta, block_derivatives,
+                        derivative_indices);
                 } else if (block.derivative_options ==
                            OptionsForGradCalculation::D1) {
                     valid =
                         sexpat_cf
                             .calculateGradOfCovMatrixWithDerivativesFromGeometry(
-                                *block_geometry, shared_kernel,
-                                geom.shared_distance_neg_per_pt, theta,
+                                *block_geometry, *kernel, *distances, theta,
                                 block_derivatives, derivative_indices);
                 } else {
                     valid =
                         sexpat_cf
                             .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
-                                *block_geometry, shared_kernel,
-                                geom.shared_distance_neg_per_pt, theta,
+                                *block_geometry, *kernel, *distances, theta,
                                 block_derivatives, derivative_indices);
                 }
                 if (!valid ||
@@ -642,9 +681,11 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
                                (*covariance_derivatives)[i + 1]);
             }
             if (contract_only) {
-                const Eigen::Index rows = shared_kernel.rows();
-                const Eigen::Index row = block.block_n * rows;
-                const Eigen::Index col = block.block_m * rows;
+                const Eigen::Index rows = block_out.rows();
+                const Eigen::Index row =
+                    observationChannelBlock(ind_Ddim, block.block_n).start;
+                const Eigen::Index col =
+                    observationChannelBlock(ind_Ddim, block.block_m).start;
                 const auto product = [&](const FieldMatrixd& values) {
                     const double direct =
                         (contraction_weight->block(row, col, rows, rows)
@@ -1128,6 +1169,13 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                          __LINE__);
         return false;
     }
+    const detail::ObservationChannelLayout channels(x_ind);
+    if (!channels.valid())
+        throw std::invalid_argument(
+            "observation channels must be grouped in order");
+    if (x_ind.size() != x.rows() || channels.rowsPerChannel() <= 0 ||
+        channels.block(0).count == 0)
+        return false;
 
     extractUniqueIndices(x_ind, out.uDdim);
     out.num_repetitive_indices = getNumberOfRepetitiveIndices(x_ind);
@@ -1145,13 +1193,16 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
 
     extractCoordinatesByIndex(x, x_ind, 0, x_loc_0);
 
-    // Compute the per-pairtype distance ONCE at unit lengthscale. All
-    // training-cov assembly blocks share these atom positions because
-    // assembleMatrixOfRepetitiveCoordinates replicates the coord block
-    // D+1 times; the only per-block difference is the appended dim-tag
-    // column which dist_at_vec does not consult. Stored once in
-    // out.shared_distance_neg_per_pt and consumed by the apply path via
-    // SexpatCF::evaluateCrossBlockGeometryShared.
+    const Eigen::Index coordinate_dimensions =
+        3 * sexpat_cov_func->getConfInfo().atoms_mov.type.size();
+    if (coordinate_dimensions <= 0 || x.cols() < coordinate_dimensions)
+        return false;
+    out.shared_coordinates =
+        channels.repeatsCoordinates(x, coordinate_dimensions);
+
+    // The energy block supplies the base distance at unit lengthscale.
+    // Repeated Cartesian positions share it across every channel block;
+    // distinct positions require each derivative block's own distance.
     if (!sexpat_cov_func->buildSharedDistanceForTrainingGeometry(
             x_loc_0, out.shared_distance_neg_per_pt)) {
         if (std::getenv("GPR_GEOM_DEBUG"))
@@ -1168,7 +1219,7 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
 
     // The pair-local tiles serve every assembly and gradient that can use
     // them; the block geometry below remains for the others.
-    if (use_pair_local_tiles_)
+    if (use_pair_local_tiles_ && out.shared_coordinates)
         (void)pairlocal::buildGeometry(sexpat_cov_func->getConfInfo(),
                                        Eigen::MatrixXd(x_loc_0),
                                        out.pair_local);
@@ -1245,13 +1296,14 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
         // Explicit streaming of one-use geometry requests the factored
         // builder. A reusable cache keeps its arithmetic when it spills.
         const bool factored_derivatives =
-            out.pair_local.valid ||
-            (!reused && (bytes > working_set || force_streamed));
+            out.shared_coordinates &&
+            (out.pair_local.valid ||
+             (!reused && (bytes > working_set || force_streamed)));
         const auto budget =
             factored_derivatives
                 ? linalg::AvailableMemory{}
                 : geometryCacheBudgetBytes(backend().memorySharingRanks());
-        out.streamed = factored_derivatives ||
+        out.streamed = !out.shared_coordinates || factored_derivatives ||
                        (budget && bytes > static_cast<double>(*budget)) ||
                        force_streamed;
         if (out.streamed) {
@@ -1402,13 +1454,13 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
         x_loc_subset.resize(static_cast<Index_t>(obs_inds.size()),
                             x.cols() + 1);
         x_loc_subset.setZero();
+        const Eigen::Index start =
+            observationChannelBlock(x_ind, dim_ind).start;
         for (std::size_t local_idx = 0; local_idx < obs_inds.size();
              ++local_idx) {
             x_loc_subset.block(static_cast<Index_t>(local_idx), 0, 1,
                                x.cols()) =
-                x.block(
-                    dim_ind * out.num_repetitive_indices + obs_inds[local_idx],
-                    0, 1, x.cols());
+                x.block(start + obs_inds[local_idx], 0, 1, x.cols());
         }
     };
     const auto fill_subset = [&](TrainingKernelGeometrySubset& subset,
@@ -1813,7 +1865,8 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
         // covariance matrix. The direct Cholesky path uses
         // decomposeCovarianceMatrixScalapack and bypasses this dense API.
         auto& _st = backend().distributed();
-        const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
+        const int tile_size =
+            static_cast<int>(detail::storedObservationChannelCount(x_ind));
         _st.initialize(tile_size);
         const auto ownership = applyCovarianceFunction(
             x, x_ind, uDdim, *sexpat_cov_func, Ktemp, false /* no reduce */);
@@ -2133,7 +2186,8 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     // requests a block size of 1 against a training grid tiled by D+1 and
     // would destroy a factor the caller still needs.
     if (!serial_per_rank) {
-        const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
+        const int tile_size =
+            static_cast<int>(detail::storedObservationChannelCount(x_ind));
         _st.initialize(tile_size);
     }
     if (std::getenv("GPR_GEOM_DEBUG"))
@@ -2242,12 +2296,59 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
     }
 
     auto& st = (workspace ? *workspace : backend()).distributed();
-    const Index_t obs_tile_size1 = static_cast<Index_t>(x1_ind.maxCoeff()) + 1;
-    const Index_t obs_tile_size2 = static_cast<Index_t>(x2_ind.maxCoeff()) + 1;
+    const Index_t obs_tile_size1 =
+        static_cast<Index_t>(detail::storedObservationChannelCount(x1_ind));
+    const Index_t obs_tile_size2 =
+        static_cast<Index_t>(detail::storedObservationChannelCount(x2_ind));
     st.initialize(static_cast<int>(obs_tile_size1));
 
     const int m = static_cast<int>(x1.rows());
     const int n = static_cast<int>(x2.rows());
+    const auto rectangular_tiles = [](const Eigen::VectorXd& indices,
+                                      Index_t tile_size) {
+        if (tile_size == 0 || indices.size() % tile_size != 0) return false;
+        for (Eigen::Index row = tile_size; row < indices.size(); ++row)
+            if (indices(row) != indices(row % tile_size)) return false;
+        return true;
+    };
+    if (!rectangular_tiles(x1_ind, obs_tile_size1) ||
+        !rectangular_tiles(x2_ind, obs_tile_size2)) {
+        const auto rows = buildStructuredPermutation(x1_ind);
+        const auto columns = buildStructuredPermutation(x2_ind);
+        const EigenMatrix grouped_x1 = permuteMatrixRows(x1, rows);
+        const EigenMatrix grouped_x2 = permuteMatrixRows(x2, columns);
+        const Eigen::VectorXd grouped_ind1 = permuteVector(x1_ind, rows);
+        const Eigen::VectorXd grouped_ind2 = permuteVector(x2_ind, columns);
+        Eigen::VectorXd derivatives1, derivatives2;
+        extractUniqueIndices(grouped_ind1, derivatives1);
+        extractUniqueIndices(grouped_ind2, derivatives2);
+        EigenMatrix covariance;
+        applyCrossCovarianceFunction(
+            grouped_x1, grouped_x2, grouped_ind1, derivatives1, grouped_ind2,
+            derivatives2, *sexpat_cov_func, covariance, /*do_reduce=*/false);
+        addConstantCovarianceBlock(const_cov_fun.get(), grouped_ind1,
+                                   grouped_ind2, covariance);
+        st.make_desc(m, n, desc);
+        const int leading = desc[8];
+        cov_dist.assign(static_cast<std::size_t>(leading) * st.local_cols(n),
+                        0.0);
+        for (int column = 0; column < n; ++column) {
+            const int global_column = columns.perm[column];
+            for (int row = 0; row < m; ++row) {
+                const int global_row = rows.perm[row];
+                if ((lower_only && global_row < global_column) ||
+                    !st.owns_global_entry(global_row, global_column))
+                    continue;
+                const int local_row = st.local_index_for_global(
+                    global_row, st.block_size(), st.myrow(), st.nprow());
+                const int local_column = st.local_index_for_global(
+                    global_column, st.block_size(), st.mycol(), st.npcol());
+                cov_dist[local_row + static_cast<std::size_t>(local_column) *
+                                         leading] = covariance(row, column);
+            }
+        }
+        return;
+    }
     gpr::assertMsg(
         obs_tile_size1 > 0 && obs_tile_size2 > 0 && m % obs_tile_size1 == 0 &&
             n % obs_tile_size2 == 0,
@@ -2356,15 +2457,12 @@ void GaussianProcessRegression::assignBlockToMatrix(
     const Index_t row_val, const Index_t col_val, const FieldMatrixd& field,
     EigenMatrix& matrix, bool transpose_field) const
 {
-    Index_t Ddim1_rows = (Index_t)ind_Ddim1.rows();
-    Index_t Ddim2_rows = (Index_t)ind_Ddim2.rows();
-    Index_t num_rep_Ddim1 = Ddim1_rows / (ind_Ddim1(Ddim1_rows - 1) + 1);
-    Index_t num_rep_Ddim2 = Ddim2_rows / (ind_Ddim2(Ddim2_rows - 1) + 1);
-
-    Index_t i_start = row_val * num_rep_Ddim1;
-    Index_t j_start = col_val * num_rep_Ddim2;
-    Index_t block_rows = num_rep_Ddim1;
-    Index_t block_cols = num_rep_Ddim2;
+    const auto row_block = observationChannelBlock(ind_Ddim1, row_val);
+    const auto col_block = observationChannelBlock(ind_Ddim2, col_val);
+    const Eigen::Index i_start = row_block.start;
+    const Eigen::Index j_start = col_block.start;
+    const Eigen::Index block_rows = row_block.count;
+    const Eigen::Index block_cols = col_block.count;
 
     if (!transpose_field) {
         matrix.block(i_start, j_start, block_rows, block_cols) =
@@ -2386,15 +2484,12 @@ void GaussianProcessRegression::accumulateBlockContribution(
     const EigenMatrix* trace_probe_Z = hutch_trace_Z_;
     const EigenMatrix* hssvd_trace_basis = hssvd_trace_basis_;
     const EigenMatrix* hssvd_trace_weighted_basis = hssvd_trace_weighted_basis_;
-    Index_t Ddim1_rows = (Index_t)ind_Ddim1.rows();
-    Index_t Ddim2_rows = (Index_t)ind_Ddim2.rows();
-    Index_t num_rep_Ddim1 = Ddim1_rows / (ind_Ddim1(Ddim1_rows - 1) + 1);
-    Index_t num_rep_Ddim2 = Ddim2_rows / (ind_Ddim2(Ddim2_rows - 1) + 1);
-
-    Index_t i_start = row_val * num_rep_Ddim1;
-    Index_t j_start = col_val * num_rep_Ddim2;
-    Index_t block_rows = num_rep_Ddim1;
-    Index_t block_cols = num_rep_Ddim2;
+    const auto row_block = observationChannelBlock(ind_Ddim1, row_val);
+    const auto col_block = observationChannelBlock(ind_Ddim2, col_val);
+    const Eigen::Index i_start = row_block.start;
+    const Eigen::Index j_start = col_block.start;
+    const Eigen::Index block_rows = row_block.count;
+    const Eigen::Index block_cols = col_block.count;
 
     const bool hutchinson =
         trace_probe_W != nullptr && trace_probe_Z != nullptr;
@@ -2479,14 +2574,20 @@ void GaussianProcessRegression::accumulateBlockContribution(
 }
 
 void GaussianProcessRegression::extractCoordinatesByIndex(
-    const EigenMatrix& x, [[maybe_unused]] const Eigen::VectorXd& ind_Ddim,
-    const Index_t ind, FieldMatrixd& x_loc) const
+    const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim, const Index_t ind,
+    FieldMatrixd& x_loc) const
 {
-    const Eigen::Index block_size = x_loc.rows();
+    const auto block = observationChannelBlock(ind_Ddim, ind);
     const Eigen::Index n_cols = x.cols();
-    const Eigen::Index start = ind * block_size;
-    x_loc.block(0, 0, block_size, n_cols) =
-        x.block(start, 0, block_size, n_cols);
+    if (ind_Ddim.size() != x.rows() || x_loc.cols() < n_cols)
+        throw std::invalid_argument(
+            "coordinate channel block has invalid shape");
+    if (block.count != x_loc.rows()) {
+        x_loc.resize(block.count, x_loc.cols());
+        x_loc.setZero();
+    }
+    x_loc.block(0, 0, block.count, n_cols) =
+        x.block(block.start, 0, block.count, n_cols);
 }
 
 void GaussianProcessRegression::removeColumn(const Index_t column_ind,

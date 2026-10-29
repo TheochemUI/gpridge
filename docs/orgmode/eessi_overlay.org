@@ -63,8 +63,8 @@ Works on any Linux or macOS box with ~pixi~ installed. No privileges,
 no CVMFS mount needed.
 
 #+begin_src bash
-git clone https://github.com/TheochemUI/gpr_optim.git
-cd gpr_optim
+git clone https://github.com/TheochemUI/gpridge.git
+cd gpridge
 
 pixi install                                  # ~15 dep resolution
 pixi shell

@@ -35,6 +35,7 @@ PHASE_WALL_COLS = (
     "gp_predict_wall_s",
     "gp_mean_wall_s",
     "gp_variance_wall_s",
+    "gp_mode_wall_s",
     "other_control_wall_s",
 )
 PHASE_CALL_COLS = (
@@ -44,6 +45,7 @@ PHASE_CALL_COLS = (
     "gp_predict_calls",
     "gp_mean_calls",
     "gp_variance_calls",
+    "gp_mode_calls",
 )
 
 
@@ -131,6 +133,10 @@ def aggregate_trials(df: pl.DataFrame, baseline: str) -> pl.DataFrame:
             .filter(accepted)
             .mean()
             .alias("gp_variance_wall_mean_s"),
+            pl.col("gp_mode_wall_s")
+            .filter(accepted)
+            .mean()
+            .alias("gp_mode_wall_mean_s"),
             pl.col("other_control_wall_s")
             .filter(accepted)
             .mean()
@@ -141,6 +147,7 @@ def aggregate_trials(df: pl.DataFrame, baseline: str) -> pl.DataFrame:
             failed.sum().alias("failed_trials"),
             pl.col("parity_reason").drop_nulls().first().alias("parity_reason"),
             pl.col("failure_reason").drop_nulls().first().alias("failure_reason"),
+            pl.col("gp_mode_calls").filter(accepted).mean().alias("gp_mode_calls_mean"),
             pl.len().alias("n_trials"),
         )
         .sort(["system", "ranks", "config"])
@@ -172,12 +179,12 @@ def render_markdown(agg: pl.DataFrame, baseline: str) -> str:
         lines.append("")
         lines.append(
             "| ranks | config | status | wall (s) | accurate (s) | gp opt (s) | "
-            "gp pred (s) | trials | evals | accurate calls | endpoint (eV) | "
+            "gp pred (s) | gp mode (s) | trials | evals | accurate calls | endpoint (eV) | "
             "vs baseline |"
         )
         lines.append(
             "|-------|--------|--------|---------:|-------------:|-----------:|"
-            "------------:|-------:|------:|---------------:|--------------:|"
+            "------------:|------------:|-------:|------:|---------------:|--------------:|"
             "------------:|"
         )
         for row in sub.iter_rows(named=True):
@@ -200,6 +207,7 @@ def render_markdown(agg: pl.DataFrame, baseline: str) -> str:
                 f"{fmt_optional(row['accurate_wall_mean_s'], '{:.3f}')} | "
                 f"{fmt_optional(row['gp_optimize_wall_mean_s'], '{:.3f}')} | "
                 f"{fmt_optional(row['gp_predict_wall_mean_s'], '{:.3f}')} | "
+                f"{fmt_optional(row['gp_mode_wall_mean_s'], '{:.3f}')} | "
                 f"{row['n_trials']} | "
                 f"{fmt_optional(row['evals_mean'], '{:.1f}')} | "
                 f"{fmt_optional(row['accurate_calls_mean'], '{:.1f}')} | "

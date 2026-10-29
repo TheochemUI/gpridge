@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <stdexcept>
 #include <vector>
 #ifdef GPR_LINALG_SLATE
 #include <dlfcn.h>
@@ -69,6 +70,11 @@ TEST(ScalapackBackendTest, ColumnVectorGatherPreservesDisjointValues)
 {
     auto& state = gpr::linalg::DistributedState::instance();
     state.initialize();
+    int empty_descriptor[9]{};
+    EXPECT_EQ(state.gather_colvector_root(nullptr, empty_descriptor, 0).size(),
+              0);
+    EXPECT_THROW(state.gather_colvector_root(nullptr, empty_descriptor, -1),
+                 std::invalid_argument);
     const int ranks = state.nprocs();
     const double values[] = {
         0.0,
@@ -101,6 +107,10 @@ TEST(ScalapackBackendTest, ColumnVectorGatherPreservesDisjointValues)
                 expected(i) = values[i % (sizeof(values) / sizeof(values[0]))];
             int descriptor[9];
             auto local = state.alloc_local(n, 1, descriptor);
+            if (ranks > 1)
+                EXPECT_THROW(
+                    state.gather_colvector_root(nullptr, descriptor, n, true),
+                    std::invalid_argument);
             if (state.local_cols(1) > 0) {
                 for (int row = 0; row < state.local_rows(n); ++row) {
                     const int global = state.global_index_for_local(

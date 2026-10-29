@@ -1,0 +1,1 @@
+Saddle polishing now restricts Newton steps and force acceptance to the system's allowed Cartesian coordinates. Periodic systems retain rotations, fixed atoms remain immobile, and rigid modes are removed only where the configured system has those symmetries.
