@@ -1662,6 +1662,63 @@ TEST_F(GaussianProcessRegressionTest,
     }
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       LocalObjectiveGeometryMatchesWalkedAndDirectionalGradients)
+{
+    const auto configuration = makePairLocalConfiguration();
+    const auto training = makePairLocalTrainingSet(configuration, 3, 71);
+    const Eigen::VectorXd theta = pairLocalTheta();
+    Eigen::VectorXd direction =
+        Eigen::VectorXd::LinSpaced(theta.size(), -0.3, 0.7).normalized();
+    for (const bool pair_tiles: {false, true}) {
+        for (const bool nugget: {false, true}) {
+            SCOPED_TRACE(pair_tiles);
+            SCOPED_TRACE(nugget);
+            configurePairLocalModel(*this, configuration, theta);
+            this->setPairLocalTiles(pair_tiles);
+            this->setPrincipledNugget(nugget);
+            double walked_energy = 0.0, geometry_energy = 0.0;
+            Eigen::VectorXd walked_gradient, geometry_gradient;
+            EnergyAndGradient walked(walked_energy, walked_gradient);
+            EnergyAndGradient geometry(geometry_energy, geometry_gradient);
+            this->setUseTrainingGeometryHandle(false);
+            this->evaluateEnergyAndGradientLocal(
+                theta, training.x, training.x_ind, training.y, walked);
+            this->setUseTrainingGeometryHandle(true);
+            const auto builds = PhaseTimers::geometry_builds;
+            this->evaluateEnergyAndGradientLocal(
+                theta, training.x, training.x_ind, training.y, geometry);
+            EXPECT_EQ(PhaseTimers::geometry_builds - builds, 1u);
+            ASSERT_TRUE(std::isfinite(walked_energy));
+            ASSERT_TRUE(std::isfinite(geometry_energy));
+            ASSERT_EQ(walked_gradient.size(), theta.size());
+            ASSERT_EQ(geometry_gradient.size(), theta.size());
+            ASSERT_TRUE(walked_gradient.allFinite());
+            ASSERT_TRUE(geometry_gradient.allFinite());
+            EXPECT_DOUBLE_EQ(geometry_energy, walked_energy);
+            EXPECT_LE((geometry_gradient - walked_gradient).norm(),
+                      1e-10 * std::max(1.0, walked_gradient.norm()));
+
+            constexpr double h = 2e-5;
+            double plus_energy = 0.0, minus_energy = 0.0;
+            Eigen::VectorXd scratch_gradient;
+            EnergyAndGradient plus(plus_energy, scratch_gradient);
+            this->evaluateEnergyAndGradientLocal(
+                theta + h * direction, training.x, training.x_ind, training.y,
+                plus);
+            EnergyAndGradient minus(minus_energy, scratch_gradient);
+            this->evaluateEnergyAndGradientLocal(
+                theta - h * direction, training.x, training.x_ind, training.y,
+                minus);
+            ASSERT_TRUE(std::isfinite(plus_energy));
+            ASSERT_TRUE(std::isfinite(minus_energy));
+            const double difference = (plus_energy - minus_energy) / (2 * h);
+            EXPECT_NEAR(geometry_gradient.dot(direction), difference,
+                        2e-6 * std::max(1.0, geometry_gradient.norm()));
+        }
+    }
+}
+
 TEST_F(GaussianProcessRegressionTest, PairDerivativeGroupsRejectAmbiguousMaps)
 {
     const auto cfg = makePairLocalConfiguration();
