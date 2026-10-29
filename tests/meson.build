@@ -79,6 +79,21 @@ test(
     timeout: 120,
 )
 
+active_posterior_iteration_limit_test = executable(
+    'test_active_posterior_iteration_limit',
+    'gpr/ml/ActivePosteriorIterationLimitTest.cpp',
+    dependencies: gpr_optim_dep,
+    include_directories: gpr_optim_incdirs,
+    cpp_args: test_args,
+)
+test(
+    'test_active_posterior_iteration_limit',
+    active_posterior_iteration_limit_test,
+    suite: 'gp',
+    env: test_env,
+    timeout: 120,
+)
+
 if get_option('use_readcon') and host_machine.system() == 'linux'
     readcon_native = readcon_proj.get_variable('readcon_cargo')
     readcon_round_trip_test = executable(
