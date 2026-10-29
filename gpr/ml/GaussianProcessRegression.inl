@@ -713,10 +713,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
     // dK-from-geometry fast path. Active only for SexpatCF and only when the
     // caller supplied a training geometry for this objective evaluation.
     // shared_kernel is built once per evaluateGradient call and reused across
-    // all per-block dK computations below. When the precondition is unmet
-    // (other CovFunc, serial-per-rank SVGD path with no permutation match, or
-    // geometry n mismatch) we leave grad_geom_active false and fall back to the
-    // live calculateGradOfCovMatrix* calls.
+    // all per-block dK computations below. Rank-local callers supply alpha
+    // and the inverse in the full geometry's observation-channel ordering.
+    // Other covariance functions and incompatible geometry use the live
+    // calculateGradOfCovMatrix* calls.
     bool grad_geom_active = false;
     Eigen::VectorXd grad_geom_theta;
     FieldMatrixd grad_geom_shared_kernel;
@@ -746,10 +746,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         return nullptr;
     };
     if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
-        const bool serial_hssvd_trace =
-            serial_per_rank && hssvd_trace_basis_ != nullptr;
-        if ((!serial_per_rank || serial_hssvd_trace) &&
-            training_geom != nullptr && training_geom->valid &&
+        if (training_geom != nullptr && training_geom->valid &&
             training_geom->shared_coordinates && training_geom->n == x.rows()) {
             grad_geom_handle = training_geom;
             grad_geom_theta = cov_func.combineParameters();

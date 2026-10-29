@@ -212,9 +212,22 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     // the SVGD per-rank oracle (each rank holds a different theta_k;
     // a collective would deadlock on mismatched matrices).
     EigenMatrix C_local;
-    evaluateTrainingCovarianceMatrix(x, x_ind, C_local,
-                                     /*serial_per_rank=*/true,
-                                     /*include_constant=*/false);
+    TrainingKernelGeometry geometry;
+    const TrainingKernelGeometry* gradient_geometry = nullptr;
+    if (use_training_geometry_handle_ &&
+        prepareTrainingKernelGeometry(x, x_ind, geometry) &&
+        evaluateTrainingCovarianceMatrixFromGeometry(
+            geometry, x, x_ind, C_local, /*serial_per_rank=*/true,
+            /*include_constant=*/false)) {
+        // Alpha and inverse entries use the original observation channels;
+        // the full geometry has the same ordering on every particle rank.
+        // Its derivative tensors serve both assembly and this gradient.
+        gradient_geometry = &geometry;
+    } else {
+        evaluateTrainingCovarianceMatrix(x, x_ind, C_local,
+                                         /*serial_per_rank=*/true,
+                                         /*include_constant=*/false);
+    }
     prepareTrainingPermutationLocal(x_ind);
     Eigen::VectorXd constant_update =
         detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind);
@@ -317,10 +330,10 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     FieldMatrixd gprior;
     calculateGradientWithCovFunc(x, x_ind, uDdim_local, alpha_local, invC,
                                  *const_cov_fun, gdata, gprior,
-                                 /*serial_per_rank=*/true);
+                                 /*serial_per_rank=*/true, gradient_geometry);
     calculateGradientWithCovFunc(x, x_ind, uDdim_local, alpha_local, invC,
                                  *sexpat_cov_func, gdata, gprior,
-                                 /*serial_per_rank=*/true);
+                                 /*serial_per_rank=*/true, gradient_geometry);
 
     FieldMatrixd gprior_lik;
     if (lik_gaussian) lik_gaussian->evaluateLogPriorGradient(gprior_lik);
