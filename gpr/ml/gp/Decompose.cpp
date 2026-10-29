@@ -8,6 +8,7 @@
 
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../auxiliary/InverseDistanceDescriptor.h"
+#include "../../auxiliary/MinImage.h"
 #include "../GaussianProcessRegression.h"
 #include "../PhaseTimers.h"
 #include "Helpers.h"
@@ -1568,7 +1569,20 @@ Eigen::VectorXi GaussianProcessRegression::hssvdTrainingChannelsForQueries(
     if (R_matrix.cols() < D || R_indices.size() != R_matrix.rows() ||
         hssvd_basis_.numObs() != R_matrix.rows())
         return Eigen::VectorXi();
-    constexpr double kPositionTol2 = 1e-12;
+    const geometry::PairBox box(atoms_config.cell);
+    const auto same_position = [&](const Eigen::RowVectorXd& position,
+                                   const Eigen::RowVectorXd& query) {
+        const Eigen::VectorXd a = position.transpose();
+        const Eigen::VectorXd b = query.transpose();
+        Eigen::VectorXd delta = a - b;
+        if (D % 3 == 0)
+            delta = geometry::flatMinimumImageDisplacement(&box, a, b);
+        const double scale = std::max(
+            {1.0, a.cwiseAbs().maxCoeff(), b.cwiseAbs().maxCoeff()});
+        const double tolerance = std::max(
+            1e-12, 128 * std::numeric_limits<double>::epsilon() * scale);
+        return delta.cwiseAbs().maxCoeff() <= tolerance;
+    };
     if (full_cartesian_training_dimension_ != D || R_matrix.cols() != D + 1) {
         Eigen::VectorXi training_channels =
             Eigen::VectorXi::Constant(N_im * (D + 1), -1);
@@ -1581,8 +1595,8 @@ Eigen::VectorXi GaussianProcessRegression::hssvdTrainingChannelsForQueries(
             for (Eigen::Index image = 0; image < N_im; ++image) {
                 const Eigen::Index query_channel = channel * N_im + image;
                 if (training_channels(query_channel) >= 0) continue;
-                if ((R_matrix.row(row).head(D) - query_positions.row(image))
-                        .squaredNorm() <= kPositionTol2)
+                if (same_position(R_matrix.row(row).head(D),
+                                  query_positions.row(image)))
                     training_channels(query_channel) = row;
             }
         }
@@ -1603,9 +1617,7 @@ Eigen::VectorXi GaussianProcessRegression::hssvdTrainingChannelsForQueries(
         const Eigen::RowVectorXd query = query_positions.row(m);
         Eigen::Index train_config = -1;
         for (Eigen::Index t = 0; t < ntrain; ++t) {
-            const double dist2 =
-                (R_matrix.row(t).head(D) - query).squaredNorm();
-            if (dist2 <= kPositionTol2) {
+            if (same_position(R_matrix.row(t).head(D), query)) {
                 train_config = t;
                 break;
             }
