@@ -295,6 +295,82 @@ public:
         refitLocal(q, values, std::max(maximumBackgroundSites, q.size()));
         return false;
     }
+    // Balanced neighbourhoods condition a fitted posterior with archived native
+    // rows. The kernel and ownership archive remain fixed; each target receives
+    // its nearest available site before another selection round begins.
+    std::size_t conditionArchivedAround(
+        const std::vector<Eigen::VectorXd>& targets,
+        std::size_t maximumAddedSites)
+    {
+        if (!fitted_)
+            throw std::logic_error("Fit a native background before archive conditioning");
+        if (targets.empty())
+            throw std::invalid_argument("Nonempty archive conditioning targets required");
+        std::vector<Eigen::VectorXd> physical;
+        for (const auto& target: targets) {
+            if (target.size() != metric_.dimension() || !target.allFinite())
+                throw std::invalid_argument("Finite matching archive targets required");
+            physical.push_back(metric_.physical(target));
+            if (!physical.back().allFinite())
+                throw std::overflow_error("Archive target exceeds physical coordinate range");
+        }
+        if (maximumAddedSites == 0) return 0;
+        using Neighbour = std::pair<double, Eigen::Index>;
+        std::vector<std::vector<Neighbour>> regions(targets.size());
+        for (Eigen::Index row = 0; row < archive_.R.rows(); ++row) {
+            const Eigen::VectorXd site = archive_.R.row(row).transpose();
+            bool present = false;
+            for (Eigen::Index fitted = 0; fitted < observations_.R.rows(); ++fitted)
+                if (samePhysical(site, observations_.R.row(fitted).transpose())) {
+                    present = true;
+                    break;
+                }
+            if (present) continue;
+            double nearest = std::numeric_limits<double>::infinity();
+            std::size_t region = 0;
+            for (std::size_t j = 0; j < physical.size(); ++j) {
+                const auto delta = geometry::flatMinimumImageDisplacement(&box_, site, physical[j]);
+                const double distance = (delta.array() * metric_.roots().array()).matrix().squaredNorm();
+                if (!std::isfinite(distance))
+                    throw std::overflow_error("Archive neighbourhood distance exceeds range");
+                if (distance < nearest) {
+                    nearest = distance;
+                    region = j;
+                }
+            }
+            regions[region].emplace_back(nearest, row);
+        }
+        for (auto& region: regions)
+            std::stable_sort(region.begin(), region.end(),
+                [](const auto& a, const auto& b) { return a.first < b.first; });
+        std::vector<Eigen::Index> selected;
+        std::vector<std::size_t> next(regions.size(), 0);
+        bool added = true;
+        while (selected.size() < maximumAddedSites && added) {
+            added = false;
+            for (std::size_t j = 0; j < regions.size() && selected.size() < maximumAddedSites; ++j)
+                if (next[j] < regions[j].size()) {
+                    selected.push_back(regions[j][next[j]++].second);
+                    added = true;
+                }
+        }
+        if (selected.empty()) return 0;
+        auto candidate = observations_;
+        for (const auto row: selected) {
+            Observation one;
+            one.R = archive_.R.middleRows(row, 1);
+            one.G = archive_.G.middleRows(row, 1);
+            one.E = archive_.E.middleRows(row, 1);
+            candidate.append(one);
+        }
+        fitted_ = false;
+        if (!gp_.conditionActivePosterior(candidate))
+            throw std::runtime_error("Archived native Gaussian conditioning failed");
+        observations_ = std::move(candidate);
+        consumedArchiveRows_ = archive_.R.rows();
+        fitted_ = true;
+        return selected.size();
+    }
     // Only the requested owned measurements condition the fitted background.
     // Kernel parameters and the physical output transform remain fixed.
     bool conditionNativeBatch(const std::vector<Eigen::VectorXd>& q,
