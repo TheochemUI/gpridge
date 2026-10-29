@@ -462,6 +462,80 @@ struct Int8Gemm {
                       std::int64_t ldc) const = 0;
 };
 
+#if defined(__x86_64__) && defined(__GNUC__)
+// Signed products have magnitude at most 128 * 128. A chunk contains at
+// most 65536 terms, so every partial sum fits in [-2^30, 2^30].
+__attribute__((target("avx2"))) void builtinInt8Avx2(
+    std::int64_t m, std::int64_t n, std::int64_t k, const std::int8_t* r,
+    std::int64_t ldr, const std::int8_t* s, std::int64_t lds, std::int32_t* c,
+    std::int64_t ldc)
+{
+    for (std::int64_t j = 0; j < n; ++j) {
+        std::int32_t* out = c + j * ldc;
+        std::fill_n(out, m, 0);
+        for (std::int64_t l = 0; l < k; ++l) {
+            const std::int32_t b = s[l + j * lds];
+            if (b == 0) continue;
+            const std::int8_t* a = r + l * ldr;
+            const __m256i scale = _mm256_set1_epi32(b);
+            std::int64_t i = 0;
+            for (; m - i >= 8; i += 8) {
+                const __m256i values =
+                    _mm256_cvtepi8_epi32(_mm_loadu_si64(a + i));
+                const __m256i sum = _mm256_loadu_si256(
+                    reinterpret_cast<const __m256i_u*>(out + i));
+                _mm256_storeu_si256(
+                    reinterpret_cast<__m256i_u*>(out + i),
+                    _mm256_add_epi32(sum, _mm256_mullo_epi32(values, scale)));
+            }
+            for (; i < m; ++i)
+                out[i] += static_cast<std::int32_t>(a[i]) * b;
+        }
+    }
+}
+
+// The sixteen-row conversion and arithmetic require AVX512F; the
+// eight-row tail uses AVX2. Each byte load covers only its active rows.
+__attribute__((target("avx512f,avx2"))) void builtinInt8Avx512(
+    std::int64_t m, std::int64_t n, std::int64_t k, const std::int8_t* r,
+    std::int64_t ldr, const std::int8_t* s, std::int64_t lds, std::int32_t* c,
+    std::int64_t ldc)
+{
+    for (std::int64_t j = 0; j < n; ++j) {
+        std::int32_t* out = c + j * ldc;
+        std::fill_n(out, m, 0);
+        for (std::int64_t l = 0; l < k; ++l) {
+            const std::int32_t b = s[l + j * lds];
+            if (b == 0) continue;
+            const std::int8_t* a = r + l * ldr;
+            const __m512i scale = _mm512_set1_epi32(b);
+            std::int64_t i = 0;
+            for (; m - i >= 16; i += 16) {
+                const __m512i values = _mm512_cvtepi8_epi32(
+                    _mm_loadu_si128(reinterpret_cast<const __m128i_u*>(a + i)));
+                const __m512i sum = _mm512_loadu_si512(out + i);
+                _mm512_storeu_si512(
+                    out + i,
+                    _mm512_add_epi32(sum, _mm512_mullo_epi32(values, scale)));
+            }
+            if (m - i >= 8) {
+                const __m256i values =
+                    _mm256_cvtepi8_epi32(_mm_loadu_si64(a + i));
+                const __m256i sum = _mm256_loadu_si256(
+                    reinterpret_cast<const __m256i_u*>(out + i));
+                _mm256_storeu_si256(
+                    reinterpret_cast<__m256i_u*>(out + i),
+                    _mm256_add_epi32(
+                        sum, _mm256_mullo_epi32(values, _mm256_set1_epi32(b))));
+                i += 8;
+            }
+            for (; i < m; ++i)
+                out[i] += static_cast<std::int32_t>(a[i]) * b;
+        }
+    }
+}
+#endif
+
 // Portable exact kernel: one column of C at a time, k ascending; the
 // widening multiply-add vectorizes over the rows.
 struct BuiltinInt8 final : Int8Gemm {
@@ -479,6 +553,19 @@ struct BuiltinInt8 final : Int8Gemm {
               std::int64_t ldc) const override
     {
         const auto* s = static_cast<const std::int8_t*>(s_raw);
+#if defined(__x86_64__) && defined(__GNUC__)
+        static const bool has_avx2 = __builtin_cpu_supports("avx2");
+        static const bool has_avx512 =
+            has_avx2 && __builtin_cpu_supports("avx512f");
+        if (has_avx512 && m >= 16) {
+            builtinInt8Avx512(m, n, k, r, ldr, s, lds, c, ldc);
+            return;
+        }
+        if (has_avx2 && m >= 8) {
+            builtinInt8Avx2(m, n, k, r, ldr, s, lds, c, ldc);
+            return;
+        }
+#endif
         for (std::int64_t j = 0; j < n; ++j) {
             std::int32_t* out = c + j * ldc;
             std::fill_n(out, m, 0);
