@@ -256,14 +256,22 @@ TEST(SchemeIIAccuracy, ErrorWithinTheStatedBound)
             const Eigen::MatrixXd b = randomMatrix(k, n, 8, phi);
             const Eigen::MatrixXd c = product(context, a, b);
             const int bits = context.plan(k).bits;
+            std::vector<double> a_max(static_cast<std::size_t>(m)),
+                b_max(static_cast<std::size_t>(n));
+            for (int i = 0; i < m; ++i)
+                a_max[static_cast<std::size_t>(i)] =
+                    a.row(i).cwiseAbs().maxCoeff();
+            for (int j = 0; j < n; ++j)
+                b_max[static_cast<std::size_t>(j)] =
+                    b.col(j).cwiseAbs().maxCoeff();
             double worst = 0.0;
             for (int j = 0; j < n; ++j)
                 for (int i = 0; i < m; ++i) {
                     long double exact = 0.0L;
                     for (int l = 0; l < k; ++l)
                         exact += static_cast<long double>(a(i, l)) * b(l, j);
-                    const double ai = a.row(i).cwiseAbs().maxCoeff();
-                    const double bj = b.col(j).cwiseAbs().maxCoeff();
+                    const double ai = a_max[static_cast<std::size_t>(i)];
+                    const double bj = b_max[static_cast<std::size_t>(j)];
                     // Truncation bound plus the final rounding (2u faithful)
                     // plus the long double reference (k 2^-64 sum|a||b|).
                     const double bound =
@@ -295,13 +303,18 @@ TEST(SchemeIIAccuracy, CovarianceFactorProducts)
         Eigen::MatrixXd c = k;
         context.gemm(false, true, 300, 300, 300, -1.0, l.data(), 300, l.data(),
                      300, 1.0, c.data(), 300);
+        std::vector<double> row_max(300);
+        for (int i = 0; i < 300; ++i)
+            row_max[static_cast<std::size_t>(i)] =
+                l.row(i).cwiseAbs().maxCoeff();
         for (int j = 0; j < 300; ++j)
             for (int i = 0; i < 300; ++i) {
                 long double exact = k(i, j);
                 for (int q = 0; q < 300; ++q)
                     exact -= static_cast<long double>(l(i, q)) * l(j, q);
-                const double bound = 300 * l.row(i).cwiseAbs().maxCoeff() *
-                                         l.row(j).cwiseAbs().maxCoeff() *
+                const double bound = 300 *
+                                         row_max[static_cast<std::size_t>(i)] *
+                                         row_max[static_cast<std::size_t>(j)] *
                                          std::ldexp(1.0, -53) +
                                      std::ldexp(1.0, -52) * std::abs(k(i, j));
                 ASSERT_LE(std::abs(static_cast<double>(c(i, j) - exact)),
