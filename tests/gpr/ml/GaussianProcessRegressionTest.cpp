@@ -1675,6 +1675,7 @@ TEST_F(GaussianProcessRegressionTest,
             SCOPED_TRACE(pair_tiles);
             SCOPED_TRACE(nugget);
             configurePairLocalModel(*this, configuration, theta);
+            this->getLikGaussian().setSigma2(0.05);
             this->setPairLocalTiles(pair_tiles);
             this->setPrincipledNugget(nugget);
             double walked_energy = 0.0, geometry_energy = 0.0;
