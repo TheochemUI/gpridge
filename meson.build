@@ -1066,6 +1066,11 @@ if get_option('use_rgpot_nwchem')
 endif
 rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
 rgpot_rpc_enabled = rgpot_proj.get_variable('rgpot_has_rpc')
+if get_option('use_capnp') and not rgpot_rpc_enabled
+    error(
+        'use_capnp=true requires rgpot RPC schemas; reconfigure with -Drgpot:with_rpc=true',
+    )
+endif
 # rgpot builds potserv whenever its RPC arm is on; with metatomic or UMA the
 # server compiles MetatomicPot.hpp and takes the torch headers through the
 # wrap's potserv-metatomic-deps.patch. The test fails when it does not link.
@@ -1171,7 +1176,19 @@ endif
 # GP cutoff lists and potential frontends share rgpot's Vesin ABI.
 gpr_optim_deps += rgpot_proj.get_variable('vesin_dep')
 
-core_math_project = subproject('core-math')
+# Apply the selected architecture to the C math kernels as well as C++.
+core_math_c_args = get_option('c_args')
+if simd_baseline != ''
+    core_math_cc = meson.get_compiler('c')
+    core_math_arch = '-march=' + simd_baseline
+    if core_math_cc.has_argument(core_math_arch)
+        core_math_c_args += [core_math_arch]
+    endif
+endif
+core_math_project = subproject(
+    'core-math',
+    default_options: {'c_args': core_math_c_args},
+)
 
 # Private Eigen instantiations keep canonical arithmetic independent of
 # BLAS dispatch without changing the application's other decompositions.
