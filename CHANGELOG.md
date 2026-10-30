@@ -32,7 +32,7 @@ changelog management.
 - The frozen-atom set keeps its feature ordering when a reselection leaves it unchanged, invalidates fitted models after a clone is removed, and the band session persists the removal of inactive frozen clones.
 
 
-## [0.5.0](https://github.com/theochemui/gpr_optim/tree/0.5.0) - 2026-10-25
+## [0.5.0](https://github.com/TheochemUI/gpridge/tree/v0.5.0) - 2026-10-25
 
 ### Added
 
@@ -537,7 +537,7 @@ changelog management.
 - `runOCINEBRefined` carries the coarse attempt's training set into the refined session instead of starting empty, restoring endpoints and coincident rows rather than re-purchasing them; whole-band "restore best climb" refreshes reuse rows already held at those positions. The returned result folds in every earlier attempt's call breakdown, outer iterations and refits (`OCINEBResult::refinements` counts the doublings), so the oracle-call ledger no longer shows an unexplained `transition=` remainder.
 
 
-## [0.3.0](https://github.com/TheochemUI/gpridge/tree/0.3.0) - 2026-07-24
+## [0.3.0](https://github.com/TheochemUI/gpridge/tree/v0.3.0) - 2026-07-24
 
 Baker-24 reaches **24/24 barriers on reference on both CPU and CUDA** under the
 classic Cartesian joint [E,F] GP-OIE stack.
@@ -641,7 +641,7 @@ classic Cartesian joint [E,F] GP-OIE stack.
   derivative builds when a rank owns the entire observation set; bit-identical.
 
 
-## [0.2.0](https://github.com/TheochemUI/gpridge/tree/0.2.0) - 2026-03-17
+## [0.2.0](https://github.com/TheochemUI/gpridge/tree/v0.2.0) - 2026-03-17
 
 ### Removed
 
