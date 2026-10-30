@@ -839,6 +839,38 @@ TEST(GPNEBTest, ElementPairContactFloorRatioAndCutoff)
     EXPECT_FALSE(gpr::geometry::ElementPairContactFloor().active());
 }
 
+// Endpoints the potential treats as ordinary recalibrate an element floor
+// they violate (an Ar-labelled sigma = 1 A Lennard-Jones dimer at 1.12 A,
+// inside the 1.59 A Ar-Ar onset) and leave a respected one alone.
+TEST(GPNEBTest, ElementPairContactFloorCalibratesToTheEndpoints)
+{
+    const double ar_onset = 0.75 * (1.06 + 1.06);
+    const double contact = std::pow(2.0, 1.0 / 6.0);
+    gpr::geometry::ElementPairContactFloor floor(0.4 * contact,
+                                                 {18, 18, 6, 8});
+    Eigen::VectorXd endpoint(12);
+    endpoint << 0, 0, 0, contact, 0, 0, 10, 0, 0, 11.2, 0, 0;
+    EXPECT_NEAR(floor.floor(0, 1), ar_onset, 1e-12);
+    EXPECT_TRUE(floor.violated(endpoint, {}));
+
+    floor.calibrateToGeometries({endpoint}, {});
+    EXPECT_NEAR(floor.floor(0, 1), 0.75 * contact, 1e-12);
+    EXPECT_NEAR(floor.floor(2, 3), 0.75 * (0.76 + 0.66), 1e-12);
+    EXPECT_NEAR(floor.cutoff(), 0.75 * (0.76 + 0.66), 1e-12);
+    EXPECT_FALSE(floor.violated(endpoint, {}));
+    // A compressed Ar-Ar contact the potential still treats as ordinary
+    // (r = sigma, zero pair energy) is inside the domain; a collapse is not.
+    Eigen::VectorXd compressed = endpoint;
+    compressed(3) = 1.0;
+    EXPECT_FALSE(floor.violated(compressed, {}));
+    compressed(3) = 0.6;
+    EXPECT_TRUE(floor.violated(compressed, {}));
+    // C-O below its covalent onset is still refused.
+    compressed = endpoint;
+    compressed(9) = 10.6;
+    EXPECT_TRUE(floor.violated(compressed, {}));
+}
+
 TEST(GPNEBTest, ElementPairContactFloorStopsAPathThatCrossesAContact)
 {
     const gpr::geometry::ElementPairContactFloor floor(0.4, {});
