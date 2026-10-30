@@ -5,6 +5,7 @@
 // binary runs in its own process (GPRN_BIN), so each search starts from a
 // clean MPI world and clean process-wide state, exactly as a user runs it.
 #include <gtest/gtest.h>
+#include <unistd.h>
 
 #include <array>
 #include <cmath>
@@ -18,8 +19,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-
-#include <unistd.h>
 
 namespace {
 
@@ -186,10 +185,10 @@ constexpr double kPentamerBarrier = 0.623237;
 TEST(GprnLennardJones, AdatomStandardBandSpreadsItsImages)
 {
     ASSERT_NE(std::getenv("GPRN_BIN"), nullptr);
-    const auto run = runGprn(
-        "adatom-standard", conText(adatomEndpoint(1.5), "20.180", "Ne"),
-        conText(adatomEndpoint(2.5), "20.180", "Ne"),
-        "--nebmode standard --climbing-image-converged-only false");
+    const auto run =
+        runGprn("adatom-standard", conText(adatomEndpoint(1.5), "20.180", "Ne"),
+                conText(adatomEndpoint(2.5), "20.180", "Ne"),
+                "--nebmode standard --climbing-image-converged-only false");
     ASSERT_EQ(run.status, 0) << run.output;
     EXPECT_TRUE(run.converged) << run.output;
     EXPECT_NEAR(run.barrier, kAdatomBarrier, 1e-3) << run.output;
@@ -200,10 +199,10 @@ TEST(GprnLennardJones, AdatomStandardBandSpreadsItsImages)
 TEST(GprnLennardJones, AdatomGpOieBandReachesTheHopSaddle)
 {
     ASSERT_NE(std::getenv("GPRN_BIN"), nullptr);
-    const auto run = runGprn(
-        "adatom-oie", conText(adatomEndpoint(1.5), "20.180", "Ne"),
-        conText(adatomEndpoint(2.5), "20.180", "Ne"),
-        "--climbing-image-converged-only false --max-iterations 100");
+    const auto run =
+        runGprn("adatom-oie", conText(adatomEndpoint(1.5), "20.180", "Ne"),
+                conText(adatomEndpoint(2.5), "20.180", "Ne"),
+                "--climbing-image-converged-only false --max-iterations 100");
     ASSERT_EQ(run.status, 0) << run.output;
     EXPECT_TRUE(run.converged) << run.output;
     EXPECT_NEAR(run.barrier, kAdatomBarrier, 1e-3) << run.output;
@@ -217,10 +216,9 @@ TEST(GprnLennardJones, ArgonPentamerAcquiresAndConverges)
 {
     ASSERT_NE(std::getenv("GPRN_BIN"), nullptr);
     const auto [reactant, product] = pentamerEndpoints();
-    const auto run = runGprn(
-        "pentamer-ar", conText(reactant, "39.948", "Ar"),
-        conText(product, "39.948", "Ar"),
-        "--gp-model-profile chemgp --max-iterations 60");
+    const auto run = runGprn("pentamer-ar", conText(reactant, "39.948", "Ar"),
+                             conText(product, "39.948", "Ar"),
+                             "--gp-model-profile chemgp --max-iterations 60");
     ASSERT_EQ(run.status, 0) << run.output;
     EXPECT_EQ(run.output.find("[contact-domain]"), std::string::npos)
         << run.output;
@@ -240,10 +238,10 @@ TEST(GprnLennardJones, DefaultProfileConvergesOnThePentamer)
                 conText(product, "20.180", "Ne"), "--nebmode standard");
     ASSERT_EQ(standard.status, 0) << standard.output;
     ASSERT_TRUE(standard.converged) << standard.output;
-    const auto run = runGprn(
-        "pentamer-default", conText(reactant, "20.180", "Ne"),
-        conText(product, "20.180", "Ne"), "--max-iterations 60",
-        /*fresh=*/false);
+    const auto run =
+        runGprn("pentamer-default", conText(reactant, "20.180", "Ne"),
+                conText(product, "20.180", "Ne"), "--max-iterations 60",
+                /*fresh=*/false);
     ASSERT_EQ(run.status, 0) << run.output;
     EXPECT_TRUE(run.converged) << run.output;
     EXPECT_NEAR(run.barrier, kPentamerBarrier, 1e-3) << run.output;
