@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <memory>
@@ -5029,6 +5030,65 @@ TEST(GPNEBTest, ImageNeighborhoodRecoversPrunedRowFromArchive)
     // Re-selection is idempotent: same inputs, no rebuild churn.
     session.setImageNeighborhood(1, {0, 1}, &image_position);
     EXPECT_EQ(model.archivedKeys().size(), 1u);
+
+    session.setObservationArchive(nullptr);
+}
+
+// An archive directory can hold rows of an earlier search (gprn writes
+// ./obs-archive beside its output by default, so a standard band run and a
+// GP-OIE run in one directory share it). Those rows never entered this
+// session's training data; per-image models must not re-select them.
+TEST(GPNEBTest, ArchiveReselectionIgnoresRowsOfEarlierSearches)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+
+    const std::string archive_dir =
+        ::testing::TempDir() + "/gpneb-archive-earlier-search";
+    std::filesystem::remove_all(archive_dir);
+    std::vector<int> z;
+    const auto& nrs = session.atoms_config.atomicNrs;
+    for (Eigen::Index c = 0; c < nrs.size(); ++c) {
+        z.push_back(static_cast<int>(nrs(0, c)));
+    }
+    std::array<double, 9> box{};
+    box[0] = box[4] = box[8] = 25.0;
+    const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+    Eigen::VectorXd foreign = base;
+    foreign(2) += 0.1;
+    foreign(5) -= 0.08;
+    {
+        // The earlier search: one oracle row, then the process ends.
+        gpr::neb::ObservationArchive earlier(archive_dir, z, box);
+        ASSERT_TRUE(earlier.append(foreign, -3.0, 0.1 * foreign));
+        ASSERT_EQ(earlier.fetchAll().size(), 1u);
+    }
+
+    gpr::neb::ObservationArchive archive(archive_dir, z, box);
+    ASSERT_EQ(archive.fetchAll().size(), 1u);
+    session.setObservationArchive(&archive);
+    std::vector<Eigen::VectorXd> positions;
+    for (int i = 0; i < 2; ++i) {
+        Eigen::VectorXd position = base;
+        position(2) += 0.2 * static_cast<double>(i);
+        position(5) -= 0.16 * static_cast<double>(i);
+        session.appendObservation(position, -1.0 - 0.25 * i, 0.1 * position);
+        positions.push_back(position);
+    }
+    ASSERT_EQ(archive.fetchAll().size(), 3u);
+
+    session.initializePerImage(3);
+    // The image sits on the earlier search's row, inside the admission
+    // radius of its two kept neighbours.
+    session.setImageNeighborhood(1, {0, 1}, &foreign);
+    const auto& model = session.image_models[1];
+    EXPECT_TRUE(model.archivedKeys().empty());
+    EXPECT_EQ(model.observations().R.rows(), 2);
 
     session.setObservationArchive(nullptr);
 }
