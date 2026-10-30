@@ -182,6 +182,7 @@ quantum_standalone = [
     ['geodesic_mesh_projection', 'GeodesicMeshProjectionTest.cpp'],
     ['geodesic_mesh_oracle', 'GeodesicMeshOracleTest.cpp'],
     ['geodesic_damped_proposal', 'GeodesicDampedProposalTest.cpp'],
+    ['sphere_energy_projection', 'SphereEnergyProjectionTest.cpp'],
     ['zero_energy_regrid', 'ZeroEnergyRegridTest.cpp'],
     ['well_jet_correction', 'WellJetCorrectionTest.cpp'],
     ['reference_force_gradient', 'ReferenceForceGradientTest.cpp'],
