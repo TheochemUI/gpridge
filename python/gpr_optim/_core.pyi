@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from enum import Enum, IntEnum
-from typing import Any, TypeAlias
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -268,7 +268,7 @@ class PriorLogUnif(PriorBase): ...
 # fn(positions [N,3], atomic_numbers [N], forces [N,3] writable,
 #    box [3,3]) -> energy. Forces are written in place into the third
 # argument; the return value is the total energy.
-ForceFn: TypeAlias = Callable[
+ForceFn = Callable[
     [
         NDArray[np.float64],
         NDArray[np.int32],
@@ -280,7 +280,7 @@ ForceFn: TypeAlias = Callable[
 
 # rgpot-style callable: (positions [N,3], atomic_numbers [N], cell [3,3])
 # -> (energy, forces) or 3-tuple or 4-tuple with noise RMS channels.
-RgPotFn: TypeAlias = Callable[
+RgPotFn = Callable[
     [NDArray[np.float64], NDArray[np.int32], NDArray[np.float64]],
     tuple[float, NDArray[np.float64]]
     | tuple[float, NDArray[np.float64], float]
