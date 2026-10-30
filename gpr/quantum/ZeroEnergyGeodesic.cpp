@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "ZeroEnergyGeodesic.h"
 #include "GeodesicMeshProjection.h"
+#include "SphereEnergyProjection.h"
 
 #include <Eigen/Eigenvalues>
 #include <Eigen/LU>
@@ -356,7 +357,7 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
         // Momentum and radius have separate physical tolerances. Their merit
         // uses each trial's tangent frame so a rotated angular residual cannot
         // acquire the radial constraint's units or tolerance.
-        auto frameNorm = [&](const ZeroEnergyGeodesicResult& point) {
+        auto frameNorm = [&](const ZeroEnergyGeodesicResult& point, bool includeTurningEnergy = true) {
             const auto& q = point.path;
             const auto& e = point.evaluation;
             double norm =
@@ -384,8 +385,8 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
             norm =
                 std::hypot(norm, (e.residual.back() - along * tangent).norm() /
                                      options.forceTolerance);
-            return std::hypot(norm,
-                              along * chord.norm() / options.energyTolerance);
+            return includeTurningEnergy ? std::hypot(norm,
+                along * chord.norm() / options.energyTolerance) : norm;
         };
         const double initialFrameNorm = frameNorm(state);
         const V initialMesh = geodesicMeshConstraints(state.path, options.meshWeights);
@@ -422,6 +423,27 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
                 bool observed = false;
                 try {
                     auto next = measure(q, &observed);
+                    if (options.restoreTurningEnergy &&
+                        next.evaluation.turningEnergyResidual > options.energyTolerance &&
+                        frameNorm(next, false) < initialFrameNorm) {
+                        std::vector<ZeroEnergyGeodesicResult> contours;
+                        projectSphereEnergy(next.path[next.path.size()-2], next.path.back(),
+                            next.native.back(), 0., options.energyTolerance,
+                            [&](const V& point) {
+                                if ((point-state.path.back()).norm() > options.maximumStep*(1+1e-12))
+                                    throw std::domain_error("Native contour restoration exceeds the displacement bound");
+                                auto restored = next.path;
+                                restored.back() = point;
+                                contours.push_back(measure(restored));
+                                return contours.back().native.back();
+                            });
+                        for (auto& contour: contours) {
+                            const auto& e = contour.evaluation;
+                            if ((state.evaluation.tailPointsOutward && !e.tailPointsOutward) ||
+                                (state.evaluation.turningPointsInward && !e.turningPointsInward)) continue;
+                            if (frameNorm(contour) < frameNorm(next)) next = std::move(contour);
+                        }
+                    }
                     if ((state.evaluation.tailPointsOutward &&
                          !next.evaluation.tailPointsOutward) ||
                         (state.evaluation.turningPointsInward &&
