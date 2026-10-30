@@ -8,7 +8,7 @@ RPC and Serialization
 
 * Overview
 
-~gproptim~ supports two serialization/RPC mechanisms:
+GPRidge supports two serialization/RPC mechanisms:
 
 1. *Cap'n Proto* for zero-copy parameter loading
 2. *rgpot* for potential energy evaluation via RPC

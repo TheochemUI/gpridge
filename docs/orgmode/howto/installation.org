@@ -8,7 +8,7 @@ Installation
 
 * Two supported environments
 
-~gpr_optim~ ships two [[https://prefix.dev/][pixi]] manifests. The
+GPRidge ships two [[https://prefix.dev/][pixi]] manifests. The
 default (top-level ~pixi.toml~) is conda-forge based and works on any
 Linux/macOS box with ~pixi~ installed. The EESSI overlay
 (~eessi/pixi.toml~) offloads the HPC toolchain to
@@ -24,7 +24,7 @@ fix + correct pub key + Stratum-1 URL pool), and the dep-provenance
 matrix.
 
 * Prerequisites
-~gpr_optim~ uses [[https://prefix.dev/][pixi]] for reproducible dependency management.
+GPRidge uses [[https://prefix.dev/][pixi]] for reproducible dependency management.
 
 ** C++ Library
 Requires:
@@ -106,7 +106,7 @@ configurations run those 13 tests.
 
 ** Required rgmin ABI
 
-gpr_optim calls the rgmin C ABI of major 1 and needs minor 28 or newer. Minor 27
+GPRidge calls the rgmin C ABI of major 1 and needs minor 28 or newer. Minor 27
 declares solver reuse (=rgmin_solver_rebase=, =rgmin_solver_push_pair=,
 =rgmin_solver_pair_count=, =rgmin_solver_search_direction=), scaled conjugate
 gradients with options and the lowest eigenpair; minor 28 makes
@@ -121,13 +121,13 @@ Three checks enforce this:
   required and the found version when the major differs or the minor is lower.
 - Compile time: =gpr/ml/RgminAbi.h= carries a =static_assert= on the same two
   numbers.
-- Run time: before the first rgmin call, gpr_optim builds the stamp from the
+- Run time: before the first rgmin call, GPRidge builds the stamp from the
   compiled-in header, asks the loaded library through =rgmin_abi_compatible=,
   and compares major and layout revision with =rgmin_abi_stamp()=. A mismatch
   raises an error naming the header stamp and the library stamp; there is no
   fallback.
 
-The other native libraries gpr_optim calls through a C interface:
+The other native libraries GPRidge calls through a C interface:
 
 | Library      | Build-time check                                  | Run-time check                                            |
 |--------------+---------------------------------------------------+-----------------------------------------------------------|
@@ -138,12 +138,12 @@ The other native libraries gpr_optim calls through a C interface:
 | rgsaddle     | =RGSADDLE_ABI_MAJOR/MINOR= check in =rgsaddle_c_abi.h= | =rgsaddle_abi_stamp= in =RgsaddleClient=         |
 | readcon-db   | =static_assert= (major 1, minor >= 0)             | =rkrdb_abi_compatible= and =rkrdb_abi_version_*= once, before the archive or trace corpus opens |
 
-The rgpot-core stamp covers the C interface that librgpot carries. gpr_optim
+The rgpot-core stamp covers the C interface that librgpot carries. GPRidge
 loads one rgpot library at run time, =librgpot.so.3=, which holds the core, the
 potential frontends and the C++ classes' out-of-line code; the engine plugins
 (=libuma_engine.so= and the other =rgpot_engine_*= objects) are covered by the
 engine ABI version. The stamp does not cover the layout of rgpot's header-only
-C++ classes that gpr_optim compiles into itself (=Potential=, the force
+C++ classes that GPRidge compiles into itself (=Potential=, the force
 structures, the potential frontends): those follow the revision pinned in
 =subprojects/rgpot.wrap=, and a library from another revision with the same C
 stamp would not be detected. A layout stamp exported from librgpot, built from

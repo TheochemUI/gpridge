@@ -81,7 +81,7 @@ for (n ...) {
 #+end_example
 
 * Memory Layout
-~gpr_optim~ uses mixed Eigen storage orders:
+GPRidge uses mixed Eigen storage orders:
 
 | Type | Storage | Used for |
 |------+---------+----------|
