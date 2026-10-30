@@ -12,6 +12,7 @@ std::string engineLibraryForSpecArm(const std::string& arm)
     if (arm == "metatomic") return "libmetatomic_engine.so";
     if (arm == "nwchem") return "libnwchem_engine.so";
     if (arm == "cpmd") return "libcpmd_engine.so";
+    if (arm == "cp2k") return "libcp2k_engine.so";
     if (arm == "lammps") return "liblammps_engine.so";
     // builtin carries its own library path when it needs one, and the
     // analytic potentials have no plugin at all.
