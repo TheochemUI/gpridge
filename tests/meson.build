@@ -297,6 +297,35 @@ foreach _capi_c : [
     test(_capi_c[0], _capi_c_exe, env: test_env, timeout: 600)
 endforeach
 
+# The Fortran bind(C) types against the C structs, as the C compiler lays
+# them out, and the configuration constructors against the library.
+fortran_layout_test = executable(
+    'test_fortran_layout',
+    files(
+        '../fortran/gpr_optim.f90',
+        'fortran/LayoutTest.f90',
+        'fortran/layout_sizes.c',
+    ),
+    dependencies: gpr_optim_dep.partial_dependency(
+        includes: true,
+        links: true,
+        link_args: true,
+    ),
+    fortran_args: ['-std=f2018'],
+    link_language: 'fortran',
+    build_rpath: env_libdir,
+)
+test('test_fortran_layout', fortran_layout_test, env: test_env)
+
+fortran_gp_neb_test = executable(
+    'test_fortran_gp_neb',
+    files('../fortran/gpr_optim.f90', 'fortran/GpNebTest.f90'),
+    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    link_language: 'fortran',
+    build_rpath: env_libdir,
+)
+test('test_fortran_gp_neb', fortran_gp_neb_test, env: test_env, timeout: 600)
+
 # The examples the binding pages include run as written.
 example_capi_neb = executable(
     'example_capi_neb_muller_brown',
