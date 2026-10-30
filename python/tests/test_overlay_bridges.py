@@ -9,7 +9,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-pytest.importorskip("gpr_optim._core")
+import gpr_optim._core  # noqa: E402,F401
 pytest.importorskip("ase")
 
 from ase import Atoms
