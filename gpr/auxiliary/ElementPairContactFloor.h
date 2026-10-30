@@ -88,7 +88,7 @@ public:
     /// reference geometries showed closer than its onset.
     [[nodiscard]] double elementFloor(int Zi, int Zj) const noexcept
     {
-        const auto key = std::minmax(Zi, Zj);
+        const std::pair<int, int> key{std::min(Zi, Zj), std::max(Zi, Zj)};
         for (const auto& entry: calibrated_)
             if (entry.first == key) return entry.second;
         return priors::ZBLPriorMean::repulsionOnsetRadius(Zi, Zj);
@@ -127,11 +127,12 @@ public:
                 const double onset =
                     priors::ZBLPriorMean::repulsionOnsetRadius(zi, zj);
                 if (!(onset > 0.0)) continue;
-                const double r = std::sqrt(
-                    box.dist2(positions.segment<3>(3 * pair.first),
-                              positions.segment<3>(3 * pair.second)));
+                const double r =
+                    std::sqrt(box.dist2(positions.segment<3>(3 * pair.first),
+                                        positions.segment<3>(3 * pair.second)));
                 if (!(r > 0.0) || r >= onset) continue;
-                const auto key = std::minmax(zi, zj);
+                const std::pair<int, int> key{std::min(zi, zj),
+                                              std::max(zi, zj)};
                 auto it = std::find_if(
                     shortest.begin(), shortest.end(),
                     [&](const auto& entry) { return entry.first == key; });
@@ -146,8 +147,8 @@ public:
                 priors::ZBLPriorMean::covalentRadius(key.first) +
                 priors::ZBLPriorMean::covalentRadius(key.second);
             if (!(covalent_sum > 0.0)) continue;
-            const double onset =
-                priors::ZBLPriorMean::repulsionOnsetRadius(key.first, key.second);
+            const double onset = priors::ZBLPriorMean::repulsionOnsetRadius(
+                key.first, key.second);
             const double calibrated = onset * contact / covalent_sum;
             auto it = std::find_if(
                 calibrated_.begin(), calibrated_.end(),
