@@ -1,0 +1,1 @@
+The gprd and gprn drivers build and install without the test suite. A release build with `-Dwith_tests=false` installs both; the new `with_drivers` feature option (auto: on for a top-level build, off as a subproject) leaves them out of library-only builds such as the Python wheel.
