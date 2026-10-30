@@ -59,6 +59,8 @@ The table lists every option the executable accepts, in the order `--help` print
 | `--lammps-params` | `FILE` | path | LAMMPS parameters file for --potential lammps: pair_style, pair_coeff, and type lines |
 | `--cpmd-scf-max-iter` | `N` | int | SCF steps one CPMD force call may spend; a call that reaches it fails and the search rejects the geometry (default 400) |
 | `--cpmd-scf-convergence` | `TOL` | double | CPMD CONVERGENCE ORBITALS criterion (default 1e-5) |
+| `--cp2k-max-scf` | `N` | int | Inner SCF steps per OT cycle of one CP2K force call, inside 10 outer cycles; a call that ends unconverged fails and the search rejects the geometry (default 30) |
+| `--cp2k-eps-scf` | `TOL` | double | CP2K EPS_SCF criterion of the default cp2k deck (default 1e-9) |
 | `--mopac-charge` | `N` | int | OpenMOPAC net charge (default 0) |
 | `--mopac-spin` | `N` | int | OpenMOPAC spin excitations, not multiplicity (default 0) |
 | `--mopac-model` | `N` | int | OpenMOPAC model; 4 is AM1 (default 4) |
