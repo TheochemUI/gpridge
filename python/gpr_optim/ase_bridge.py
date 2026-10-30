@@ -167,11 +167,14 @@ def neb_oracle_from_calculator(
     calculator: Any,
     *,
     gp: Any = None,
+    observers: Any = None,
 ) -> OracleFn:
     """Build ``(positions_flat) -> (energy, gradient)`` for ``gp_neb`` / ``run_ocineb``.
 
     Gradient is ``-forces`` (C++ NEB convention). When *gp* is given, each
-    evaluation is appended via ``gp.add_evaluated_observation``.
+    evaluation is appended via ``gp.add_evaluated_observation``. When
+    *observers* (a :class:`gpr_optim._observers.OracleObservers`) is given,
+    each evaluation is reported to it.
     """
     n_atoms = len(template)
 
@@ -185,6 +188,8 @@ def neb_oracle_from_calculator(
         forces = np.asarray(atoms.get_forces(), dtype=np.float64).copy()
         if gp is not None:
             gp.add_evaluated_observation(atoms, energy, forces)
+        if observers is not None:
+            observers.notify(atoms, energy, forces)
         grad = (-forces).reshape(-1).astype(np.float64)
         return energy, grad
 
@@ -196,8 +201,13 @@ def dimer_force_fn_from_calculator(
     calculator: Any,
     *,
     gp: Any = None,
+    observers: Any = None,
 ):
-    """``PotentialWrapper`` callback: writes forces in place, returns energy."""
+    """``PotentialWrapper`` callback: writes forces in place, returns energy.
+
+    *gp* and *observers* receive each evaluation as in
+    :func:`neb_oracle_from_calculator`.
+    """
 
     def _force_callback(positions, atomic_numbers, forces, box):
         local = template.copy()
@@ -208,6 +218,8 @@ def dimer_force_fn_from_calculator(
         forces[...] = force_values
         if gp is not None:
             gp.add_evaluated_observation(local, energy, force_values)
+        if observers is not None:
+            observers.notify(local, energy, force_values)
         return energy
 
     return _force_callback
