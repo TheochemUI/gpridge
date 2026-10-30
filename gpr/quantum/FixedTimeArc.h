@@ -2,6 +2,7 @@
 #pragma once
 #include "ArcTailOptimizer.h"
 #include "GaussianTwistedRestriction.h"
+#include "ArcTailForceGradient.h"
 
 namespace gpr::quantum {
 // Imaginary times define a quadrature, rather than optimization variables.
@@ -59,8 +60,6 @@ inline ArcTailSearchResult optimizeFixedTimeArc(
        !std::isfinite(options.forceTolerance)||!std::isfinite(options.constraintTolerance)||
        !std::isfinite(options.maximumStep)||options.maximumBacktracks<1)
         throw std::invalid_argument("Finite fixed-time arc controls and callbacks required");
-    if(options.referenceForceGradient)
-        throw std::invalid_argument("Fixed-time arc uses the symmetric residual action");
     const auto d=initial.front().size();Eigen::MatrixXd gram=Eigen::MatrixXd::Zero(k,k);
     if(d<1||!constraints.target.allFinite())throw std::invalid_argument("Finite fixed-time arc metric required");
     for(std::size_t j=0;j<n;++j){
@@ -75,10 +74,14 @@ inline ArcTailSearchResult optimizeFixedTimeArc(
         for(std::size_t j=0;j<n;++j)out+=constraints.normals[j].transpose()*q[j];return out;};
     auto enforce=[&](std::vector<V>& q){const V delta=constraints.target-coordinate(q);
         for(std::size_t j=0;j<n;++j)q[j]+=constraints.normals[j]*delta;};
-    std::size_t calls=0,batches=0,hessians=0;
+    std::size_t calls=0,batches=0,hessians=0,physicalActions=0;
+    auto ownedEvaluate=[&](const std::vector<V>& q){auto out=potential.evaluate(q);
+        ++batches;calls+=q.size();return out;};
     auto measure=[&](const std::vector<V>& q){ArcTailSearchResult out;
-        out.path=q;out.arcDuration=duration;out.native=potential.evaluate(q);++batches;calls+=q.size();
-        out.evaluation=action.evaluate(q,out.native,duration);
+        out.path=q;out.arcDuration=duration;out.native=ownedEvaluate(q);
+        out.forceGradient=prepareArcTailForceGradient(action,q,duration,out.native,potential,options,ownedEvaluate);
+        physicalActions+=out.forceGradient.physicalHessianActionRequests;
+        out.evaluation=evaluateArcTailForceGradient(action,q,out.native,duration,out.forceGradient);
         V normal=V::Zero(k);
         for(std::size_t j=0;j<n;++j)normal+=constraints.normals[j].transpose()*out.evaluation.gradient[j];
         for(std::size_t j=0;j<n;++j){const double weight=.5*duration*
@@ -92,14 +95,34 @@ inline ArcTailSearchResult optimizeFixedTimeArc(
             out.constraintResidual<=options.constraintTolerance;
         out.fullStationarityQualified=out.conditionalStationarityQualified&&out.fullForce<=options.forceTolerance;
         out.converged=options.requireFullStationarity?out.fullStationarityQualified:out.conditionalStationarityQualified;
-        out.evaluations=calls;out.batchEvaluations=batches;out.searchHessianEvaluations=hessians;return out;};
+        out.evaluations=calls;out.batchEvaluations=batches;out.searchHessianEvaluations=hessians;
+        out.physicalHessianActionEvaluations=physicalActions;return out;};
     auto merit=[&](const ArcTailSearchResult& q){return std::hypot(
         (options.requireFullStationarity?q.fullForce:q.conditionalForce)/options.forceTolerance,
         q.constraintResidual/options.constraintTolerance);};
     auto points=initial;enforce(points);auto state=measure(points);if(retain)retain(state);
     for(std::size_t iteration=0;!state.converged&&iteration<options.maximumIterations;++iteration){
         const auto curvature=potential.searchHessians(state.path);hessians+=n;
-        const auto quadratic=action.evaluate(state.path,state.native,duration,curvature);
+        std::vector<Eigen::MatrixXd> third;
+        if(state.forceGradient.enabled){
+            const double epsilon=options.physicalHessianStep;
+            if(!(epsilon>0)||!std::isfinite(epsilon))
+                throw std::invalid_argument("Positive finite compact arc third-contraction step required");
+            third.assign(n,Eigen::MatrixXd::Zero(d,d));
+            std::vector<V> probes;std::vector<std::size_t> active;std::vector<double> norms;
+            for(std::size_t j=0;j<n;++j){const double norm=state.forceGradient.residualGradients[j].norm();
+                if(norm==0)continue;
+                const V shift=epsilon*state.forceGradient.residualGradients[j]/norm;
+                active.push_back(j);norms.push_back(norm);probes.push_back(state.path[j]+shift);probes.push_back(state.path[j]-shift);}
+            if(!probes.empty()){
+                const auto measured=potential.searchHessians(probes);hessians+=probes.size();
+                if(measured.size()!=probes.size())throw std::invalid_argument("Compact arc search Hessian probe count differs");
+                for(std::size_t i=0;i<active.size();++i){
+                    const Eigen::MatrixXd contraction=norms[i]*(measured[2*i]-measured[2*i+1])/(2*epsilon);
+                    third[active[i]]=(.5*contraction+.5*contraction.transpose()).eval();}
+            }
+        }
+        const auto quadratic=evaluateArcTailForceGradient(action,state.path,state.native,duration,state.forceGradient,curvature,third);
         Eigen::MatrixXd normal(n*d,k);
         for(std::size_t j=0;j<n;++j)normal.middleRows(j*d,d)=constraints.normals[j];
         const auto inertia=gaussian::restrictedTraceDeterminant(quadratic.fluctuationSegments,
@@ -132,6 +155,7 @@ inline ArcTailSearchResult optimizeFixedTimeArc(
         if(!accepted){state.failure="Native fixed-time arc residual does not decrease along the search step";break;}
     }
     if(!state.converged&&state.failure.empty())state.failure="Maximum fixed-time arc iterations reached";
-    state.evaluations=calls;state.batchEvaluations=batches;state.searchHessianEvaluations=hessians;return state;
+    state.evaluations=calls;state.batchEvaluations=batches;state.searchHessianEvaluations=hessians;
+    state.physicalHessianActionEvaluations=physicalActions;return state;
 }
 } // namespace gpr::quantum
