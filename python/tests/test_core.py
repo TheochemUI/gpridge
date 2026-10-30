@@ -51,6 +51,24 @@ class TestObservation:
         obs.clear()
         assert np.asarray(obs.R).size == 0
 
+    def test_reading_a_field_returns_a_view(self):
+        obs = gpr_optim.Observation()
+        obs.R = np.zeros((2, 3))
+        view = obs.R
+        view[0, 0] = 5.0
+        obs.R[1, 1] = 7.0
+        np.testing.assert_array_equal(obs.R, [[5.0, 0.0, 0.0], [0.0, 7.0, 0.0]])
+        # The view keeps the Observation alive.
+        del obs
+        assert view[0, 0] == 5.0
+
+    def test_assigning_a_field_copies_the_array(self):
+        obs = gpr_optim.Observation()
+        source = np.zeros((1, 3))
+        obs.G = source
+        source[0, 0] = 1.0
+        assert obs.G[0, 0] == 0.0
+
 
 class TestAtomsConfiguration:
     def test_create_empty(self):
