@@ -18,6 +18,7 @@ import pytest
 
 from gpr_optim import engine as engine_module
 from gpr_optim.engine import ActiveGPEngine
+from gpr_optim.errors import EngineError, GPRidgeError
 
 
 @pytest.fixture
@@ -34,7 +35,10 @@ def _oracle(positions, atomic_numbers, box):
     return 0.0, np.zeros_like(positions)
 
 
-def test_default_library_comes_from_the_environment_then_the_loader(monkeypatch):
+def test_default_library_comes_from_the_environment_then_the_loader(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(engine_module, "_PACKAGE_DIR", str(tmp_path))
     monkeypatch.setenv("GPR_ENGINE_LIBRARY", "/opt/lib/libgpr_engine.so")
     assert engine_module._default_library_path() == "/opt/lib/libgpr_engine.so"
     monkeypatch.delenv("GPR_ENGINE_LIBRARY")
@@ -42,6 +46,24 @@ def test_default_library_comes_from_the_environment_then_the_loader(monkeypatch)
     assert engine_module._default_library_path() == "libfound.so"
     monkeypatch.setattr(engine_module, "find_library", lambda name: None)
     assert engine_module._default_library_path() == "libgpr_engine.so"
+
+
+@pytest.mark.parametrize("name", ["libgpr_engine.so", "libgpr_engine.dylib"])
+def test_a_packaged_library_comes_before_the_loader(monkeypatch, tmp_path, name):
+    (tmp_path / name).write_bytes(b"")
+    monkeypatch.setattr(engine_module, "_PACKAGE_DIR", str(tmp_path))
+    monkeypatch.delenv("GPR_ENGINE_LIBRARY", raising=False)
+    monkeypatch.setattr(engine_module, "find_library", lambda name: "libfound.so")
+    assert engine_module._default_library_path() == str(tmp_path / name)
+
+
+def test_engine_failures_are_engine_errors_with_the_code(library):
+    library.rgpot_engine_hint.return_value = -2
+    engine = ActiveGPEngine(_oracle)
+    with pytest.raises(EngineError) as caught:
+        engine.incorporate()
+    assert caught.value.code == -2
+    assert isinstance(caught.value, GPRidgeError)
 
 
 def test_creation_failure_reports_the_library_message(library):
