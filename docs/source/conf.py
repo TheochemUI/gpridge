@@ -1,15 +1,25 @@
 #!/usr/bin/env python3
 
 import os
+import re
 import sys
+from pathlib import Path
 
 # -- Path setup --------------------------------------------------------------
 sys.path.insert(0, os.path.abspath("../../subprojects/doxyrest/sphinx"))
 
 # -- Project information -----------------------------------------------------
-project = "gpridge"
-copyright = "2022--present, gpridge developers"
+project = "GPRidge"
+copyright = "2022--present, GPRidge developers"
 author = "Rohit Goswami, Maxim Masterov, Satish Kamath"
+
+# The version lives in pyproject.toml; meson.build and CITATION.cff carry
+# the same string and the release script keeps them in step.
+_PYPROJECT = Path(__file__).resolve().parents[2] / "pyproject.toml"
+release = re.search(
+    r'^version\s*=\s*"([^"]+)"', _PYPROJECT.read_text(), re.M
+).group(1)
+version = ".".join(release.split(".")[:2])
 
 # -- General configuration ---------------------------------------------------
 extensions = [
@@ -20,7 +30,16 @@ extensions = [
     "sphinx_sitemap",
     "myst_parser",
     "sphinx.ext.napoleon",
+    "sphinx_copybutton",
+    "sphinxcontrib.bibtex",
 ]
+
+bibtex_bibfiles = ["references.bib"]
+bibtex_default_style = "plain"
+
+# Strip shell prompts and Python REPL markers when a code block is copied.
+copybutton_prompt_text = r"\$ |>>> |\.\.\. "
+copybutton_prompt_is_regexp = True
 
 myst_heading_anchors = 3
 # The Python bindings document parameters in numpy style; napoleon turns
@@ -35,43 +54,44 @@ exclude_patterns = []
 autoapi_dirs = ["../../python/gpr_optim"]
 autoapi_type = "python"
 autoapi_keep_files = True
-autoapi_ignore = ["*/_core*", "*/tests/*"]
+# _core is the compiled nanobind extension. The docs environment never
+# builds it; autoapi reads its signatures from the _core.pyi stub instead.
+autoapi_ignore = ["*/tests/*"]
 autoapi_options = [
     "members",
     "show-inheritance",
     "show-module-summary",
     "imported-members",
 ]
-autodoc_mock_imports = ["gpr_optim._core"]
-# gpr_optim._core is the compiled extension; the docs environment never
-# builds it, so autoapi cannot follow the imports of gpr_optim._api into it.
-suppress_warnings = ["autoapi.python_import_resolution"]
 
 intersphinx_mapping = {
     "python": ("https://docs.python.org/3", None),
     "numpy": ("https://numpy.org/doc/stable", None),
     "eon": ("https://eondocs.org", None),
+    "ase": ("https://ase-lib.org", None),
 }
 
 # -- Options for HTML output -------------------------------------------------
 html_theme = "shibuya"
 html_static_path = ["_static"]
+html_favicon = "_static/favicon.png"
+html_title = f"GPRidge {release}"
 html_js_files = [
     ("https://antics-api.turtletech.us/antics.js", {"defer": "defer"}),
 ]
 
 html_theme_options = {
-    "github_url": "https://github.com/TheochemUI/gpr_optim",
+    "github_url": "https://github.com/TheochemUI/gpridge",
     "accent_color": "teal",
     "dark_code": True,
     "globaltoc_expand_depth": 1,
     "light_logo": "_static/logo-light.svg",
     "dark_logo": "_static/logo-dark.svg",
-    "og_image_url": "https://gpridge.rgoswami.me/_static/og-image.png",
+    "og_image_url": "https://theochemui.github.io/gpridge/_static/og-image.png",
     "nav_links": [
         {
             "title": "C++ API",
-            "url": "/api-cpp/index.html",
+            "url": "https://theochemui.github.io/gpridge/api-cpp/index.html",
             "resource": True,
         },
         {
@@ -95,7 +115,7 @@ html_theme_options = {
 html_context = {
     "source_type": "github",
     "source_user": "TheochemUI",
-    "source_repo": "gpr_optim",
+    "source_repo": "gpridge",
     "source_version": "main",
     "source_docs_path": "/docs/source/",
 }
@@ -104,11 +124,13 @@ html_sidebars = {
     "**": [
         "sidebars/localtoc.html",
         "sidebars/repo-stats.html",
-        "sidebars/edit-this-page.html",
     ],
 }
 
-html_baseurl = "https://gpridge.rgoswami.me/"
+# Project Pages URL. The custom domain gpridge.rgoswami.me has no DNS
+# record yet; once a CNAME record points at theochemui.github.io, add a
+# CNAME file to _static's html_extra_path and move this to that host.
+html_baseurl = "https://theochemui.github.io/gpridge/"
 
 
 def _plain_doxid_reference(app, env, node, contnode):
