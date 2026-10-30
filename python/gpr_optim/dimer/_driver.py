@@ -59,8 +59,8 @@ class GPDimer:
         Shared GP. If pre-fit (e.g. handed off from a GPNEB run),
         the dimer skips the cold-start SCG fit and warm-starts from
         the inherited theta + observations.
-    orient : (n_atoms, 3) array, optional
-        Initial dimer orientation. Defaults to a deterministic
+    orient : numpy.ndarray, optional
+        Initial dimer orientation, shape ``(n_atoms, 3)``. Defaults to a deterministic
         Gaussian seeded by ``seed``.
     seed : int, default 42
     model_profile : str or GPModelProfile or None

@@ -164,6 +164,42 @@ def _plain_doxid_reference(app, env, node, contnode):
     return None
 
 
+# Names that signatures and type hints write short or through a re-export,
+# and the documented object each one is.
+_PY_ALIASES = {
+    "AcquisitionType": "gpr_optim._core.AcquisitionType",
+    "AtomsConfiguration": "gpr_optim._core.AtomsConfiguration",
+    "ForceFn": "gpr_optim._core.ForceFn",
+    "Observation": "gpr_optim._core.Observation",
+    "OracleFn": "gpr_optim.ase_bridge.OracleFn",
+    "Surrogate": "gpr_optim.surrogate.Surrogate",
+    "from_rgpot": "gpr_optim._core.PotentialWrapper.from_rgpot",
+    "gpr_optim.GPNEBConfig": "gpr_optim._core.GPNEBConfig",
+    "ase.calculators.Calculator": "ase.calculators.calculator.Calculator",
+}
+
+
+def _python_alias_reference(app, env, node, contnode):
+    """Resolve a short or re-exported Python name, and numpy names whose
+    inventory entry is not a class (numpy.float64, numpy.typing.NDArray),
+    by retrying as an any-type reference to the documented object."""
+    if node.get("refdomain") != "py":
+        return None
+    target = node.get("reftarget", "")
+    full = _PY_ALIASES.get(target, target)
+    if full == target and not target.startswith("numpy."):
+        return None
+    from sphinx.ext import intersphinx
+
+    retry = node.deepcopy()
+    retry["reftarget"] = full
+    retry["reftype"] = "obj"
+    found = env.get_domain("py").resolve_xref(
+        env, node.get("refdoc", ""), app.builder, "obj", full, retry, contnode
+    )
+    return found or intersphinx.missing_reference(app, env, retry, contnode)
+
+
 def _keep_core_module(app, what, name, obj, skip, options):
     """autoapi skips underscore modules; gpr_optim._core is the public
     compiled API, typed by _core.pyi, so document it."""
@@ -174,4 +210,5 @@ def _keep_core_module(app, what, name, obj, skip, options):
 
 def setup(app):
     app.connect("missing-reference", _plain_doxid_reference)
+    app.connect("missing-reference", _python_alias_reference)
     app.connect("autoapi-skip-member", _keep_core_module)
