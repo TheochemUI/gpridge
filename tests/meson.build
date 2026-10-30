@@ -395,6 +395,7 @@ foreach quantum_case : [
     ['bounded_stationary_bath', 'BoundedStationaryBathTest.cpp'],
     ['central_hessian_columns', 'CentralHessianColumnsTest.cpp'],
     ['frequency_fitted_kinetic', 'FrequencyFittedKineticTest.cpp'],
+    ['instanton_rate_posterior', 'InstantonRatePosteriorTest.cpp'],
 ]
     quantum_executable = executable(
         'test_quantum_' + quantum_case[0],
