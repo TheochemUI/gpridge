@@ -239,6 +239,70 @@ Solve solveRing(const Surface& s, const RingModel& r, std::vector<V> q, const Ma
     return out;
 }
 
+// Eigenvector-following trust-region search for an index-one ring: uphill
+// along the lowest mode, downhill along the others, phase and rigid modes
+// fixed. A trial is accepted only when the ring gradient norm decreases;
+// rejected trials reuse the Hessian and cost gradients only.
+Solve solveRingTrust(const Surface& s, const RingModel& r, std::vector<V> q, const MassMetric& metric,
+                     double tolerance, int maximum)
+{
+    Solve out;
+    const auto N = static_cast<Eigen::Index>(q.size());
+    double radius = 2.;
+    auto projected = [&](const std::vector<V>& p, const M& rigid) {
+        V g = ringGradient(s, r, p);
+        return V(g - rigid * (rigid.transpose() * g));
+    };
+    M rigid = rigidModes(q, metric);
+    V g = projected(q, rigid);
+    for (out.iterations = 0; out.iterations < maximum; ++out.iterations) {
+        out.residual = g.norm();
+        if (out.residual < tolerance) {
+            out.converged = true;
+            break;
+        }
+        const M H = ringHessian(beadHessians(s, q), r);
+        Eigen::HouseholderQR<M> qr(rigid);
+        const M full = qr.householderQ();
+        const M Q = full.rightCols(N * D - 6);
+        Eigen::SelfAdjointEigenSolver<M> e(Q.transpose() * H * Q);
+        V tangent(N * D);
+        for (Eigen::Index j = 0; j < N; ++j) tangent.segment(j * D, D) = q[(j + 1) % N] - q[(j + N - 1) % N];
+        tangent.normalize();
+        const M U = Q * e.eigenvectors();
+        Eigen::Index phase = -1;
+        double best = .5;
+        for (Eigen::Index k = 0; k < U.cols(); ++k)
+            if (std::abs(U.col(k).dot(tangent)) > best) best = std::abs(U.col(k).dot(tangent)), phase = k;
+        V direction = V::Zero(N * D);
+        for (Eigen::Index k = 0; k < U.cols(); ++k) {
+            if (k == phase) continue;
+            const double component = U.col(k).dot(g) / std::abs(e.eigenvalues()(k));
+            direction += (k == 0 ? 1. : -1.) * component * U.col(k);
+        }
+        bool accepted = false;
+        for (int trial = 0; trial < 12 && !accepted; ++trial) {
+            const V step = direction * std::min(1., radius / direction.norm());
+            std::vector<V> candidate = q;
+            for (Eigen::Index j = 0; j < N; ++j) candidate[j] += step.segment(j * D, D);
+            const M candidateRigid = rigidModes(candidate, metric);
+            const V candidateGradient = projected(candidate, candidateRigid);
+            if (candidateGradient.norm() < g.norm()) {
+                q = std::move(candidate);
+                rigid = candidateRigid;
+                g = candidateGradient;
+                accepted = true;
+                if (step.norm() > .8 * radius) radius = std::min(8., 2 * radius);
+            } else {
+                radius = .25 * std::min(radius, step.norm());
+            }
+        }
+        if (!accepted) break;
+    }
+    out.q = std::move(q);
+    return out;
+}
+
 double numerator(const Surface& s, const RingModel& r, const std::vector<V>& q, const std::vector<M>& H,
                  const MassMetric& metric, Spectrum* report = nullptr, double* energy = nullptr)
 {
@@ -313,7 +377,9 @@ int main(int argc, char** argv)
         native.hessian = [&](const V& q) { return metric.hessian(nativeHessianPhysical(metric.physical(q))); };
 
         const auto start = std::chrono::steady_clock::now();
-        const Solve nativeRing = solveRing(native, ring, seed, metric, 1e-9, 60);
+        const bool trustNative = std::getenv("CBE_NATIVE_SOLVER") && std::string(std::getenv("CBE_NATIVE_SOLVER")) == "trust";
+        const Solve nativeRing = trustNative ? solveRingTrust(native, ring, seed, metric, 1e-9, 200)
+                                             : solveRing(native, ring, seed, metric, 1e-9, 60);
         const std::size_t nativeRingGradients = nativeGradients, nativeRingHessians = nativeHessians;
         Spectrum nativeSpectrum;
         double nativeU = 0;
@@ -576,7 +642,7 @@ int main(int argc, char** argv)
             {"envelope", {{"first_order_correction", correction}, {"curvature_part", curvatureOnly},
                           {"second_order_exponent", secondExponent},
                           {"phase_tangent_overlap", w.phaseTangentOverlap}}},
-            {"seed_sigma_bohr", seedSigma}, {"gp_rounds_limit", gpRounds}, {"rounds", roundLog},
+            {"seed_sigma_bohr", seedSigma}, {"native_solver", trustNative ? "trust-region eigenvector following" : "clipped Newton"}, {"gp_rounds_limit", gpRounds}, {"rounds", roundLog},
             {"native_cost", {{"native_ring_gradients", nativeRingGradients}, {"native_ring_hessians", nativeRingHessians},
                              {"gp_route_gradients_including_seed_training", gpRouteGradients},
                              {"gp_route_hessians_including_directional", gpRouteHessians},
