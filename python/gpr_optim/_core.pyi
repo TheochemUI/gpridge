@@ -300,7 +300,8 @@ class PotentialWrapper:
 
     def __init__(self, fn: ForceFn) -> None: ...
     @staticmethod
-    def from_rgpot(pot: RgPotFn | Any) -> PotentialWrapper: ...
+    def from_rgpot(pot: RgPotFn | Any) -> PotentialWrapper:
+        """Wrap an rgpot ``PotentialBase`` or an rgpot-style callable."""
     def force(
         self,
         positions: NDArray[np.float64],
