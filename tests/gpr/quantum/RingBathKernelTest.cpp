@@ -179,6 +179,7 @@ double logRate(const std::vector<Vector>& seedRing, double betaN, const Matrix& 
 
 int main()
 {
+    std::cout << std::unitbuf;
     // Exact elimination: the Schur complement of the joint system and
     // environment ring equals springs + V'' + K at every bead count.
     for (Eigen::Index N : {5, 6}) {
@@ -242,7 +243,7 @@ int main()
         const auto bounded = ringbath::boundKernel(potential, e.C, Q, e.A * Q, .3, shifts);
         const auto exact = ringbath::boundKernel(potential, e.C, full, e.A, .3, shifts);
         bool ordered = true;
-        for (std::size_t k = 0; k < shifts.size(); ++k)
+        for (std::size_t k = 0; k < bounded.lower.size(); ++k)
             ordered = ordered && minEigenvalue(exact.lower[k] - bounded.lower[k]) > -1e-12 &&
                       minEigenvalue(bounded.upper[k] - exact.lower[k]) > -1e-12;
         check(ordered, "Krylov bounds contain the exact kernel at every Matsubara frequency");
@@ -304,9 +305,15 @@ int main()
                 s.eigenvectors() * s.eigenvalues().cwiseSign().asDiagonal() * s.eigenvectors().transpose();
             extremal.push_back(.5 * root * sign * root);
         }
-        const double fd = derivative(extremal);
+        // Difference along the unit-scaled direction so solver noise stays
+        // below the derivative; the functional is linear in the direction.
+        double scale = 0;
+        for (const auto& block : extremal) scale = std::max(scale, block.norm());
+        std::vector<Matrix> unit;
+        for (const auto& block : extremal) unit.push_back(block / scale);
+        const double fd = derivative(unit) * scale;
         std::cout << "extremal kernel error: finite difference " << fd << " half-width " << sensitivity.halfWidth
-                  << "\n";
+                  << " largest block " << scale << "\n";
         check(std::abs(fd - sensitivity.halfWidth) < 1e-5 * sensitivity.halfWidth,
               "the extremal kernel error attains the half-width");
         std::vector<Matrix> exactError;
