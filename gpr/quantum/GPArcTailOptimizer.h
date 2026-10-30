@@ -127,9 +127,9 @@ std::vector<Eigen::MatrixXd> gpArcTailSearchHessians(
 // Both native and model paths use the same fixed thermal period and exact
 // harmonic dwell. Model stationarity supplies proposals, never a rate or a
 // native convergence certificate. Every returned force remains training data.
-template <class Model>
+template <class Model,class Action>
 GPArcTailResult optimizeGPArcTail(
-    const ArcTailAction& action, const std::vector<Eigen::VectorXd>& initial,
+    const Action& action, const std::vector<Eigen::VectorXd>& initial,
     double duration, const PathConstraints& constraints,
     const ArcTailPotential& potential, Model& model,
     const GPArcTailOptions& options = {},

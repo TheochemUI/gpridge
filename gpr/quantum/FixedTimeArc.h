@@ -48,8 +48,9 @@ inline ArcTailNewtonStep solveFixedTimeArcNewton(
 inline ArcTailSearchOptions fixedTimeArcOptions() {
     ArcTailSearchOptions options;options.referenceForceGradient=false;return options;
 }
+template<class Action>
 inline ArcTailSearchResult optimizeFixedTimeArc(
-    const ArcTailAction& action,const std::vector<Eigen::VectorXd>& initial,
+    const Action& action,const std::vector<Eigen::VectorXd>& initial,
     double duration,const PathConstraints& constraints,const ArcTailPotential& potential,
     const ArcTailSearchOptions& options=fixedTimeArcOptions(),
     const std::function<void(const ArcTailSearchResult&)>& retain={},
