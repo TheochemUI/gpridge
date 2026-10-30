@@ -37,6 +37,9 @@ jobs:
       - name: CLI reference pages match the --help tables
         run: python scripts/check_cli_reference.py
 
+      - name: Fortran API page matches the module
+        run: python scripts/gen_fortran_reference.py --check
+
   build:
     name: Build HTML
     runs-on: ubuntu-latest

@@ -109,9 +109,13 @@ cmd = "sphinx-build -n -W --keep-going -d docs/doctrees docs/source/ docs/build"
 description = "Regenerate the TOML key reference from TomlConfigLoader.cpp"
 cmd = "python scripts/gen_config_reference.py"
 
+[feature.docs.tasks.gen-fortran-reference]
+description = "Regenerate the Fortran API page from fortran/gpr_optim.f90"
+cmd = "python scripts/gen_fortran_reference.py"
+
 [feature.docs.tasks.check-docs-reference]
-description = "Fail when a TOML key or CLI flag is missing from its reference page"
-cmd = "python scripts/gen_config_reference.py --check && python scripts/check_cli_reference.py"
+description = "Fail when a TOML key, CLI flag or Fortran symbol is missing from its reference page"
+cmd = "python scripts/gen_config_reference.py --check && python scripts/check_cli_reference.py && python scripts/gen_fortran_reference.py --check"
 
 [feature.docs.tasks.lychee-check]
 description = "Link check with lychee (CI parity)"

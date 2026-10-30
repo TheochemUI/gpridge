@@ -18,6 +18,10 @@
 (setq org-rst-link-org-files-as-rst t
       org-rst-extension "html")
 
+;; Identifiers such as R_initial and n_images are code, not subscripts.
+;; Write x_{i} for a subscript.
+(setq org-export-with-sub-superscripts '{})
+
 (defun gpridge-export-all ()
   "Export all orgmode files under docs/orgmode/ to RST under docs/source/."
   (let* ((script-dir (file-name-directory (or load-file-name buffer-file-name)))
