@@ -18444,6 +18444,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     path.setConvergenceForceNorm(config.convergence_force_norm);
     path.setPeriodicCell(config.cell);
     if (!config.moving_atoms.empty()) path.setMovingAtoms(config.moving_atoms);
+    path.setExternalFixedAtoms(config.frozen_positions.size() > 0);
     path.setMolecularRigidMotion(config.remove_molecular_rigid_motion &&
                                  config.n_atoms >= 2 &&
                                  config.frozen_positions.size() == 0);
