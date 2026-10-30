@@ -846,8 +846,7 @@ TEST(GPNEBTest, ElementPairContactFloorCalibratesToTheEndpoints)
 {
     const double ar_onset = 0.75 * (1.06 + 1.06);
     const double contact = std::pow(2.0, 1.0 / 6.0);
-    gpr::geometry::ElementPairContactFloor floor(0.4 * contact,
-                                                 {18, 18, 6, 8});
+    gpr::geometry::ElementPairContactFloor floor(0.4 * contact, {18, 18, 6, 8});
     Eigen::VectorXd endpoint(12);
     endpoint << 0, 0, 0, contact, 0, 0, 10, 0, 0, 11.2, 0, 0;
     EXPECT_NEAR(floor.floor(0, 1), ar_onset, 1e-12);
