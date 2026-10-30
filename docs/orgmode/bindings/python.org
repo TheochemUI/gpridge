@@ -103,15 +103,30 @@ print("\n".join(gpr_optim.abi_report()))
 | =check_model_package(path)=     | ISA check of an AOTInductor package         |
 | =backend_name()=                | compiled linear-algebra backend             |
 | =abi_report()=, =check_abi()=   | ABI stamps of the linked native libraries   |
-| =_core.__version__=             | library version                             |
+| =__version__=, =_core.__version__= | library version (the meson project version) |
 
 ** Errors
 
-C++ exceptions arrive as Python exceptions: =std::invalid_argument= and
-=std::length_error= (an LP64 index limit) as =ValueError=,
-=std::bad_alloc= as =MemoryError=, everything else as =RuntimeError= with
-the library's message. A Python oracle may raise; the search treats it as
-a failed evaluation and re-raises once it stops. No error ends the
+Errors the library raises derive from =gpr_optim.GPRidgeError=, with one
+subclass per =GPR_ERR_*= status of the C API (=gpr_optim_c.h=); =status=
+and =status_name= carry the code. Each subclass also derives from the
+built-in exception the same failure raised before, so =except ValueError=
+and =except RuntimeError= handlers keep working:
+
+| C++ exception or condition                           | Python exception                    |
+|------------------------------------------------------+-------------------------------------|
+| =std::invalid_argument=, =std::domain_error=, a rejected argument | =InvalidArgumentError= (=ValueError=) |
+| =std::length_error= (an LP64 index limit)             | =SizeLimitError= (=ValueError=)     |
+| =std::bad_alloc=                                     | =AllocationError= (=MemoryError=)   |
+| =get_alpha()= on an untrained model                  | =NotTrainedError= (=RuntimeError=)  |
+| =check_abi()= on mismatched stamps                   | =ABIError= (=RuntimeError=)         |
+| any other =std::exception=                           | =InternalError= (=RuntimeError=)    |
+| a failed =libgpr_engine= call (=gpr_optim.engine=)   | =EngineError= (=RuntimeError=); =code= holds the return value |
+
+=std::out_of_range= and =std::overflow_error= keep nanobind's =IndexError=
+and =OverflowError=. The classes live in =gpr_optim.errors=, which imports
+nothing compiled. A Python oracle may raise; the search treats it as a
+failed evaluation and re-raises once it stops. No error ends the
 interpreter.
 
 ** Dimer outcome and weak modes
@@ -148,7 +163,13 @@ as on a standard build.
 
 ** Wheels
 
-=pyproject.toml= builds wheels with meson-python and cibuildwheel
-(manylinux_2_28 and macOS); auditwheel and delocate vendor OpenBLAS and
-libomp into the wheel. The wheels target the single-process Eigen backend;
+=pyproject.toml= builds wheels with meson-python and cibuildwheel for
+CPython 3.11 to 3.13 on Linux x86_64 and aarch64 (manylinux_2_28) and
+macOS arm64; auditwheel and delocate vendor OpenBLAS and libomp into the
+wheel. =_core= and the engine need two shared libraries,
+=libgpr_canonical_tiles= and =libgpr_engine=; a wheel installs both into
+the =gpr_optim= package directory and finds them through an =$ORIGIN=
+(=@loader_path=) RPATH, so =gpr_optim.engine.ActiveGPEngine= needs no
+=GPR_ENGINE_LIBRARY=. =python/tests/test_wheel.py= imports =_core= without
+=importorskip=, so a wheel missing native code fails its tests. The wheels target the single-process Eigen backend;
 MPI builds come from the =scalapack= pixi environment.
