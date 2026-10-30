@@ -1107,7 +1107,8 @@ CliArgs parseCli(int argc, char** argv)
     }));
     parser.add(Option("--nn-frozen")
                    .argName("N")
-                   .help("Keep N frozen atoms nearest to any moving atom, at least three "
+                   .help("Keep N frozen atoms nearest to any moving atom, at "
+                         "least three "
                          "that do not lie on one line")
                    .handler([&](std::string_view value) {
                        args.nn_frozen = parseCliInt(value);
