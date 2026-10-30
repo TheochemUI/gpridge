@@ -82,6 +82,9 @@ autoapi_keep_files = True
 autoapi_ignore = ["*/tests/*"]
 autoapi_options = [
     "members",
+    # Most of the _core.pyi stub carries signatures without docstrings;
+    # list those members too.
+    "undoc-members",
     "show-inheritance",
     "show-module-summary",
     "imported-members",
@@ -176,6 +179,10 @@ _PY_ALIASES = {
     "from_rgpot": "gpr_optim._core.PotentialWrapper.from_rgpot",
     "gpr_optim.GPNEBConfig": "gpr_optim._core.GPNEBConfig",
     "ase.calculators.Calculator": "ase.calculators.calculator.Calculator",
+    "RgPotFn": "gpr_optim._core.RgPotFn",
+    # Callable[..., T] renders the ellipsis as a name; the Python
+    # inventory lists it as a constant, not a class.
+    "Ellipsis": "Ellipsis",
 }
 
 
@@ -186,9 +193,9 @@ def _python_alias_reference(app, env, node, contnode):
     if node.get("refdomain") != "py":
         return None
     target = node.get("reftarget", "")
-    full = _PY_ALIASES.get(target, target)
-    if full == target and not target.startswith("numpy."):
+    if target not in _PY_ALIASES and not target.startswith("numpy."):
         return None
+    full = _PY_ALIASES.get(target, target)
     from sphinx.ext import intersphinx
 
     retry = node.deepcopy()
