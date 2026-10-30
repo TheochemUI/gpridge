@@ -159,6 +159,7 @@ double orbitLength(const std::vector<V>& q)
 
 struct Spectrum {
     double logDetPrime = 0;
+    std::vector<double> lowest;
     int negative = 0;
     Eigen::Index phase = -1;
     double phaseOverlap = 0;
@@ -181,6 +182,8 @@ Spectrum spectrum(const M& H, const std::vector<V>& q, const M& rigid)
         const double overlap = std::abs(U.col(k).dot(tangent));
         if (s.eigenvalues()(k) > 0 && overlap > result.phaseOverlap) result.phaseOverlap = overlap, result.phase = k;
     }
+    for (Eigen::Index k = 0; k < std::min<Eigen::Index>(4, U.cols()); ++k)
+        result.lowest.push_back(s.eigenvalues()(k));
     for (Eigen::Index k = 0; k < U.cols(); ++k) {
         if (s.eigenvalues()(k) < 0) ++result.negative;
         if (k != result.phase) result.logDetPrime += std::log(std::abs(s.eigenvalues()(k)));
@@ -303,6 +306,10 @@ int main(int argc, char** argv)
                                          &nativeSpectrum, &nativeU);
         const double nativeSeconds =
             std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        std::cerr << "native ring converged=" << nativeRing.converged << " iterations=" << nativeRing.iterations
+                  << " residual=" << nativeRing.residual << " negative=" << nativeSpectrum.negative
+                  << " lowest=" << nativeSpectrum.lowest[0] << "," << nativeSpectrum.lowest[1] << ","
+                  << nativeSpectrum.lowest[2] << " F=" << Fnative << std::endl;
 
         gpr::AtomsConfiguration configuration;
         configuration.atoms_mov.type.resize(1, 6);
@@ -349,6 +356,10 @@ int main(int argc, char** argv)
         Spectrum gpSpectrum;
         double gpU = 0;
         const double Fgp = numerator(gp, ring, gpRing.q, gpHessians, metric, &gpSpectrum, &gpU);
+        std::cerr << "gp ring converged=" << gpRing.converged << " iterations=" << gpRing.iterations
+                  << " residual=" << gpRing.residual << " negative=" << gpSpectrum.negative
+                  << " lowest=" << gpSpectrum.lowest[0] << "," << gpSpectrum.lowest[1] << ","
+                  << gpSpectrum.lowest[2] << " F=" << Fgp << std::endl;
 
         // One native batch at the GP beads.
         const std::size_t batchHessiansBefore = nativeHessians;
