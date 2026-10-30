@@ -7,7 +7,7 @@ This tutorial runs the legacy functional dimer API against an ASE
 calculator. Use it when you need direct access to =Observation=,
 =AtomsConfiguration=, or the low-level =AtomicDimer= compatibility
 layer. For normal ASE scripts, prefer the class-based tutorial in
-[[file:tutorials/first_gp_dimer.org][First GP-accelerated dimer search]].
+[[file:first_gp_dimer.org][First GP-accelerated dimer search]].
 
 * What you need
 
@@ -90,5 +90,5 @@ code can keep using the original getters.
 - Replace =EMT()= with the ASE calculator that evaluates your system.
 - Start from =preset_parameters("accurate")= when the oracle is stable
   and the saddle geometry needs tighter convergence.
-- Use [[file:tutorials/first_gp_dimer.org][First GP-accelerated dimer search]]
+- Use [[file:first_gp_dimer.org][First GP-accelerated dimer search]]
   when you want the ASE-first =GaussianProcess= and =GPDimer= classes.

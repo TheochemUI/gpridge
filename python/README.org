@@ -92,7 +92,7 @@ jitter stored on the model. =get_alpha= returns a NumPy copy of the
 posterior mean weights after training. The copy owns its memory: writing
 the array, or deleting the model, does not alias the internal vector.
 The same methods are inherited by =StudentTProcessRegression=. A complete
-training setup is in [[file:../docs/orgmode/usage.org][the usage notes]].
+training setup is in [[file:../docs/orgmode/howto/python_usage.org][the usage notes]].
 
 #+begin_src python
 params = gpr_optim.default_gpr_parameters()

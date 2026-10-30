@@ -9,7 +9,7 @@ Python bindings
 The =gpr_optim= package is a nanobind extension, =gpr_optim._core=, with
 the ASE-facing classes (=GaussianProcess=, =GPNEB=, =GPDimer=) written in
 Python on top of it. This page covers the extension layer; the
-[[file:../tutorial_muller_brown.org][Muller-Brown tutorial]] covers the ASE classes.
+[[file:../../tutorials/ase_functional_dimer.org][Muller-Brown tutorial]] covers the ASE classes.
 
 * Tutorial: a band, a failing oracle, and the runtime switches
 

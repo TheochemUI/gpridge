@@ -1,4 +1,5 @@
-# Conditional chart gradients
+#+TITLE: Conditional chart gradients
+#+OPTIONS: toc:nil num:nil
 
 The conditional GP covariance is
 
@@ -15,7 +16,7 @@ The weight \(Q\) can be indefinite. The implementation forms factors
 The matrix notation groups anchor and query channels; the row accessor
 maps them to the stored channel-major order.
 
-## Differential blocks
+* Differential blocks
 
 For a geometry pair, let \(\delta=z_i-z_j\), \(a=\ell^{-2}\),
 \(s=a\|\delta\|^2\), and \(k=m\exp(-s/2)\). Split each factor into its
@@ -34,7 +35,7 @@ The log-magnitude contraction is
 These identities retain the full affine metric and every force channel.
 Affine charts use this path. Other charts contract dense derivative row blocks.
 
-## Arithmetic and storage
+* Arithmetic and storage
 
 Products and chart projections use binary64 arithmetic. Inner products and
 row sums retain a TwoSum correction. Scaling proceeds from the weight inward,
@@ -58,7 +59,7 @@ binary64 certificates cover the documented subnormal examples.
 The certificates treat the computed kernel value as an input; they do not
 certify the platform exponential, linear solve, or nonlinear optimizer.
 
-### Storage
+** Storage
 
 The contraction uses \(N\) geometries and \(D\) Cartesian coordinates.
 Let \(r\) denote the chart rank, \(q\) the query channels, and \(P\) the ranks.
@@ -68,15 +69,15 @@ Projected factor buffers use \(O((N/P+B)(r+1)q)\) storage with batch size
 \(B=16\), plus temporary factors. The anchor solve, stored projection weights,
 likelihood weight and chart geometry retain their storage requirements.
 
-## Verification
+* Verification
 
-Run `python scripts/check_factored_chart_contraction.py` with SymPy and Sollya
+Run =python scripts/check_factored_chart_contraction.py= with SymPy and Sollya
 installed. It derives the Schur differential and both parameter derivatives,
 then requires all 49 rounding certificates. Sollya's
-[binary64 rounding operation](https://www.sollya.org/sollya-8.0/help.php?name=round)
+[[https://www.sollya.org/sollya-8.0/help.php?name=round][binary64 rounding operation]]
 includes subnormals.
 
-From `proofs/lean`, run `lake build GprOptim` and `lake env lean Audit.lean`.
+From =proofs/lean=, run =lake build GprOptim= and =lake env lean Audit.lean=.
 The Lean identities cover arbitrary finite matrix dimensions, indefinite
 weights, the channel permutation, rank ownership and error summation without division by the exact value.
 The C++ suites compare dense transport, finite differences, cancellation,

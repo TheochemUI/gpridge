@@ -267,7 +267,7 @@ The rejected-trust-step latch (=eval_next_i=, the Koistinen repair) stays
 /above/ acquisition as a hard precondition: a failed surrogate trial demands
 a correctness repair before any explore/exploit choice, so it preempts the
 TPE pick exactly as the state machine in
-=docs/orgmode/design/gp_oie_state_machine.org= (Target Selection, item 1)
+=docs/orgmode/development/design/gp_oie_state_machine.org= (Target Selection, item 1)
 requires.  TPE operates only inside the variance-acquisition tier (item 3).
 
 The new policy belongs in =gpr/neb/oie/AcquisitionPolicy.{h,cpp}= per the

@@ -4,7 +4,7 @@
 
 """Production Baker-24 classic board defaults for Python bindings.
 
-Matches the documented gprn production command (docs/orgmode/howto_gpneb.org,
+Matches the documented gprn production command (docs/orgmode/howto/gpneb.org,
 README "Baker-24 production board"): gprd_zbl, max_variance, no MMF, 8 images.
 This is configuration surface only — not a new algorithm path.
 """
@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import Any
 
 # ``--gp-model-profile`` spelling on the Baker production board:
-# README.md, docs/orgmode/howto_gpneb.org, and
+# README.md, docs/orgmode/howto/gpneb.org, and
 # bench/fireworks/scripts/baker_firetasks.py. The same token is the
 # classic joint energy-force profile; it is not a rename of that profile.
 PUBLICATION_MODEL_PROFILE = "gprd_zbl"

@@ -1,19 +1,22 @@
-#+TITLE: gpridge
+#+TITLE: GPRidge
 #+AUTHOR: [[https://rgoswami.me][Rohit Goswami]]
 #+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
 
 #+begin_export rst
 ========
-gpridge
+GPRidge
 ========
 
 :Author: `Rohit Goswami <https://rgoswami.me>`_, Maxim Masterov, Satish Kamath
 #+end_export
 
 * Overview
-~gpridge~ is a Gaussian Process Regression library for accelerated saddle
-point searches on potential energy surfaces (display/branding name for the
-gpr_optim project).  It provides:
+GPRidge is a C++ library for Gaussian-process-accelerated minimum-energy
+paths and first-order saddle searches on potential energy surfaces. A
+GP-NEB path search and a GP-dimer refinement share one archive of energy
+and gradient observations, so the oracle calls that place the band also
+train the saddle search. The repository and the Python import name are
+=gpr_optim=; the C library is =libgpr_optim=. It provides:
 
 - Squared-exponential atom-type (SexpatCF) covariance functions designed for
   atomic configurations
@@ -31,111 +34,109 @@ gpr_optim project).  It provides:
 - C API with Fortran module for interop with legacy simulation codes
 - Dual Meson + CMake build systems
 
-* Tutorial
+Start with [[file:tutorials/first_gp_dimer.org][the first GP-accelerated dimer search]] in Python, or
+[[file:tutorials/gprn_muller_brown.org][the first gprn band]] on the command line.
+
+* Tutorials
+
+Lessons that end in a working search. Each one runs as written.
 
 #+begin_export rst
 .. toctree::
-   :maxdepth: 2
-   :caption: Tutorial
+   :maxdepth: 1
+   :caption: Tutorials
 
-   tutorial_muller_brown
    tutorials/first_gp_dimer
-   tutorial_fortran
+   tutorials/gprn_muller_brown
+   tutorials/ase_functional_dimer
+   tutorials/fortran
    tutorials/mpi_scaling
 #+end_export
 
-* How-to Guides
+* How-to guides
+
+Recipes for one task each: building, choosing a search mode, moving a
+run to another backend.
 
 #+begin_export rst
 .. toctree::
-   :maxdepth: 2
-   :caption: How-to
+   :maxdepth: 1
+   :caption: How-to guides
 
-   howto_tprocess
-   howto_gpneb
-   howto_gpu
-   howto_fortran_capi
+   howto/installation
+   howto/eessi_overlay
+   howto/gpneb
+   howto/tprocess
+   howto/gpu
+   howto/python_usage
+   howto/fortran_capi
+   howto/rpc
    howto/add_uncertainty_arm
 #+end_export
 
-* User Guide
+* Explanation
+
+Why the surrogate loop works, the mathematics behind the kernels and
+priors, and where the time goes.
 
 #+begin_export rst
 .. toctree::
-   :maxdepth: 2
-   :caption: Guide
+   :maxdepth: 1
+   :caption: Explanation
 
-   installation
-   eessi_overlay
-   usage
-   cli_reference
-   bindings/index
-   performance
    explanation/surrogate_loop
-   rpc
-#+end_export
-
-* Mathematics
-
-#+begin_export rst
-.. toctree::
-   :maxdepth: 2
-   :caption: Mathematics
-
-   theory/index
-   theory/joint_energy_force_gp
-   theory/soft_geodesic_heat_kernel
-   theory/riemannian_tangent_projection
-   theory/switched_zbl_prior_mean
+   explanation/theory/index
    explanation/line_integral_instanton
    explanation/quantum_paths
    explanation/reference_force_gradient
+   explanation/performance
 #+end_export
 
-* Developer Reference
+* Reference
+
+Every command-line flag, TOML key, binding and API symbol.
 
 #+begin_export rst
 .. toctree::
-   :maxdepth: 2
+   :maxdepth: 1
    :caption: Reference
 
-   contributing/index
-   contributing/docs
-   design/cutlass_rff_kernelinverse
-   design/gp_oie_state_machine
-   design/gp_execution_components
-   design/gp_module_layout
-   design/gp_neb_dimer_handoff
-   design/gp_optimizer_boundary
-   design/oie_tpe_acquisition
-   design/params_capnp
-   changelog
-#+end_export
-
-* Python API Reference
-
-#+begin_export rst
-.. toctree::
-   :maxdepth: 2
-   :caption: Python API
-
+   reference/cli_reference
+   reference/config_keys
+   reference/bindings/index
    autoapi/index
+   reference/fortran_api
+   api/index
+   reference/citing
+   reference/changelog
 #+end_export
 
-* C++ API Reference
-
-The pages below are the Doxygen XML tree folded into this handbook via
+The C++ pages are the Doxygen XML tree folded into this site via
 doxyrest. A standalone doxyYoda HTML tree (inline source, treeview)
 is published beside this site as
 [[https://theochemui.github.io/gpridge/api-cpp/index.html][api-cpp]].
 
+* Development
+
+How to contribute, how the documentation is built, and the design notes
+that fix the internal contracts.
+
 #+begin_export rst
 .. toctree::
-   :maxdepth: 2
-   :caption: C++ API
+   :maxdepth: 1
+   :caption: Development
 
-   api/index
+   development/index
+   development/docs
+   development/design/gp_module_layout
+   development/design/gp_execution_components
+   development/design/gp_optimizer_boundary
+   development/design/gp_neb_dimer_handoff
+   development/design/gp_oie_state_machine
+   development/design/oie_tpe_acquisition
+   development/design/cutlass_rff_kernelinverse
+   development/design/params_capnp
 #+end_export
 
 * License
-MIT.  See the LICENSE file in the repository root.
+MIT. See the LICENSE file in the repository root.

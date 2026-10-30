@@ -33,7 +33,7 @@ For observations stored as forces, both off-diagonal blocks change sign.
 The gradient--gradient block retains its sign. With \(N\) geometries, the
 joint training matrix has \(N(D+1)\) channels. The implementation groups
 energies first and then each derivative component across geometries.
-See [[file:../theory/joint_energy_force_gp.org][the joint energy--force kernel]] for the derivative construction.
+See [[file:theory/joint_energy_force_gp.org][the joint energy--force kernel]] for the derivative construction.
 
 Every purchased observation includes its complete energy and gradient.
 Training-set selection can reduce the hyperparameter fitting set;

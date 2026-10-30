@@ -193,6 +193,6 @@ gfortran examples/fortran_gpr.f90 gpr_optim.o \
 
 * Next steps
 
-- [[file:howto_fortran_capi.org][How-to: Use the C API from Fortran]] for dimer, NEB, and minimizer
-- [[file:howto_tprocess.org][How-to: Use the T-process]] for outlier-robust regression
-- [[file:howto_gpneb.org][How-to: Run GP-NEB]] for path optimization
+- [[file:../howto/fortran_capi.org][How-to: Use the C API from Fortran]] for dimer, NEB, and minimizer
+- [[file:../howto/tprocess.org][How-to: Use the T-process]] for outlier-robust regression
+- [[file:../howto/gpneb.org][How-to: Run GP-NEB]] for path optimization

@@ -13,7 +13,7 @@ custom proposal and averages predictions.
 - Access to the d016 scaling fixture used by
   =scripts/bench_scalapack_real_scaling.sh=.
 - The =gp/= module layout described in
-  =docs/orgmode/design/gp_module_layout.org=.
+  =docs/orgmode/development/design/gp_module_layout.org=.
 
 * Steps
 
@@ -145,7 +145,7 @@ Add the test to =meson.build= and a corresponding =test()= entry.
 ** 8. Document the arm
 
 Add a short reference entry to
-=docs/orgmode/design/gp_module_layout.org= and an explanation chapter
+=docs/orgmode/development/design/gp_module_layout.org= and an explanation chapter
 to =docs/orgmode/explanation/= that derives the math.
 
 * Common pitfalls
