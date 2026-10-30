@@ -20,6 +20,7 @@
 #include <functional>
 #include <iostream>
 #include <limits>
+#include <numbers>
 #include <random>
 #include <cstdlib>
 
@@ -335,6 +336,24 @@ int main(int argc, char** argv)
             V x(D);
             for (Eigen::Index k = 0; k < D; ++k) x(k) = row.at(k).get<double>();
             physicalSeed.push_back(x);
+        }
+        // Optional trigonometric resampling of the periodic seed to more beads.
+        if (const char* beads = std::getenv("CBE_BEADS")) {
+            const auto target = static_cast<Eigen::Index>(std::stol(beads));
+            const auto source = static_cast<Eigen::Index>(physicalSeed.size());
+            if (target < source || target % 2 || source % 2)
+                throw std::invalid_argument("Even resampled bead count no smaller than the seed required");
+            std::vector<V> resampled(target, V::Zero(D));
+            for (Eigen::Index t = 0; t < target; ++t)
+                for (Eigen::Index m = -source / 2; m <= source / 2; ++m) {
+                    const double weight = std::abs(m) == source / 2 ? .5 : 1.;
+                    for (Eigen::Index j = 0; j < source; ++j) {
+                        const double angle = 2 * std::numbers::pi * m *
+                            (static_cast<double>(t) / target - static_cast<double>(j) / source);
+                        resampled[t] += weight * std::cos(angle) * physicalSeed[j] / static_cast<double>(source);
+                    }
+                }
+            physicalSeed = std::move(resampled);
         }
         const auto N = static_cast<Eigen::Index>(physicalSeed.size());
         V masses(D);
