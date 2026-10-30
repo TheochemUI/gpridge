@@ -26,7 +26,9 @@ compiler_runtime = run_command(
     check: false,
 )
 compiler_runtime_dir = ''
-if compiler_runtime.returncode() == 0 and fs.is_file(compiler_runtime.stdout().strip())
+if compiler_runtime.returncode() == 0 and fs.is_file(
+    compiler_runtime.stdout().strip(),
+)
     compiler_runtime_dir = fs.parent(compiler_runtime.stdout().strip())
 endif
 if conda_prefix != ''
@@ -137,7 +139,10 @@ quantum_standalone = [
     ],
     ['gp_line_integral_neb', 'GPLineIntegralNEBTest.cpp'],
     ['gp_line_integral_learning', 'GPLineIntegralLearningTest.cpp'],
-    ['gp_line_integral_variance_lifecycle', 'GPLineIntegralVarianceLifecycleTest.cpp'],
+    [
+        'gp_line_integral_variance_lifecycle',
+        'GPLineIntegralVarianceLifecycleTest.cpp',
+    ],
     ['quadratic_mean_gp_model', 'QuadraticMeanGPModelTest.cpp'],
     ['gp_line_integral_acceptance', 'GPLineIntegralAcceptanceTest.cpp'],
     [
@@ -1091,7 +1096,10 @@ foreach abi_minor : [13, 14]
 endforeach
 foreach test : test_array
     runtime_dependencies = []
-    if test.get(0) in ['test_gpr_params_oracle', 'test_gpr_engine_loader_contract']
+    if test.get(0) in [
+        'test_gpr_params_oracle',
+        'test_gpr_engine_loader_contract',
+    ]
         runtime_dependencies += libgpr_engine
     elif test.get(0) in ['test_engine_potential', 'test_engine_registry']
         runtime_dependencies += fake_engine
