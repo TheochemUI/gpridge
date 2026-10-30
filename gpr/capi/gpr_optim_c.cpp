@@ -2088,11 +2088,21 @@ static gpr_neb_t run_c_gp_neb(gpr::neb::NEBOracle full_oracle,
         cfg = gp_atoms;
     };
 
+    // The band evaluates its moving-atom coordinates; the OCINEB dimer
+    // places the frozen atoms itself and evaluates full configurations.
     gpr::neb::NEBOracle band_oracle = full_oracle;
     if (layout.packed()) {
-        band_oracle = [full_oracle, layout](const Eigen::VectorXd& moving)
+        const Eigen::Index full_size = 3 * static_cast<Eigen::Index>(n_total);
+        band_oracle = [full_oracle, layout, full_size](
+                          const Eigen::VectorXd& positions)
             -> std::pair<double, Eigen::VectorXd> {
-            const auto evaluated = full_oracle(layout.unpack(moving));
+            if (positions.size() == full_size) return full_oracle(positions);
+            if (positions.size() !=
+                3 * static_cast<Eigen::Index>(layout.moving_index.size()))
+                throw std::invalid_argument(
+                    "GP NEB oracle: coordinates of neither the band nor "
+                    "the full configuration");
+            const auto evaluated = full_oracle(layout.unpack(positions));
             return {evaluated.first, layout.pack(evaluated.second)};
         };
     }
