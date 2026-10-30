@@ -35,7 +35,7 @@ train the saddle search. The repository and the Python import name are
 - Dual Meson + CMake build systems
 
 Start with [[file:tutorials/first_gp_dimer.org][the first GP-accelerated dimer search]] in Python, or
-[[file:tutorials/gprn_muller_brown.org][the first gprn band]] on the command line.
+[[file:tutorials/gprn_lj_pentamer.org][the first gprn band]] on the command line.
 
 * Tutorials
 
@@ -47,7 +47,7 @@ Lessons that end in a working search. Each one runs as written.
    :caption: Tutorials
 
    tutorials/first_gp_dimer
-   tutorials/gprn_muller_brown
+   tutorials/gprn_lj_pentamer
    tutorials/ase_functional_dimer
    tutorials/fortran
    tutorials/mpi_scaling
