@@ -1,7 +1,7 @@
 # Functions of the gpr_optim C API (gpr/capi/gpr_optim_c.h), checked by
 # scripts/check_c_abi.py. An addition is recorded here with a minor bump;
 # a removal or a changed signature is a major bump.
-abi 1.1
+abi 1.2
 gpr_abi_check
 gpr_abi_version
 gpr_atoms_config_defaults
@@ -61,8 +61,13 @@ gpr_neb_result_max_energy_image
 gpr_neb_result_n_images
 gpr_neb_result_oracle_calls
 gpr_neb_result_outer_iterations
+gpr_neb_result_report
 gpr_neb_search
+gpr_neb_search_gp
+gpr_neb_search_gp_potential
 gpr_neb_search_potential
+gpr_ocineb_config_defaults
+gpr_ocineb_search
 gpr_omp_max_threads
 gpr_oracle_leps
 gpr_oracle_lj
