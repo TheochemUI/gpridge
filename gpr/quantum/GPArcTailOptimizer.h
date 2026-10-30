@@ -4,10 +4,12 @@
 #include <cmath>
 
 #include "ArcTailOptimizer.h"
+#include "FixedTimeArc.h"
 
 namespace gpr::quantum {
 struct GPArcTailOptions {
     ArcTailSearchOptions native;
+    bool fixedTimeQuadrature{false};
     std::size_t maximumOuterIterations{64}, innerIterations{64},
         maximumAttempts{8};
     double maximumProposalDisplacement{.05};
@@ -164,8 +166,9 @@ GPArcTailResult optimizeGPArcTail(
     auto measuredOptions = options.native;
     measuredOptions.maximumIterations = 0;
     auto measure = [&](const auto& q, double t) {
-        auto state =
-            optimizeArcTail(action, q, t, constraints, owned, measuredOptions);
+        auto state = options.fixedTimeQuadrature
+            ? optimizeFixedTimeArc(action, q, t, constraints, owned, measuredOptions)
+            : optimizeArcTail(action, q, t, constraints, owned, measuredOptions);
         result.physicalHessianActions += state.physicalHessianActionEvaluations;
         return state;
     };
@@ -177,7 +180,8 @@ GPArcTailResult optimizeGPArcTail(
         return std::hypot(
             std::hypot(force * state.arcDuration /
                            (referenceDuration * options.native.forceTolerance),
-                       state.energyResidual / options.native.energyTolerance),
+                       options.fixedTimeQuadrature ? 0. :
+                           state.energyResidual / options.native.energyTolerance),
             state.constraintResidual / options.native.constraintTolerance);
     };
     result.native = measure(initial, duration);
@@ -211,9 +215,11 @@ GPArcTailResult optimizeGPArcTail(
             };
             auto inner = options.native;
             inner.maximumIterations = options.innerIterations;
-            const auto proposal = optimizeArcTail(
-                action, result.native.path, result.native.arcDuration,
-                constraints, surrogate, inner);
+            const auto proposal = options.fixedTimeQuadrature
+                ? optimizeFixedTimeArc(action, result.native.path, result.native.arcDuration,
+                    constraints, surrogate, inner)
+                : optimizeArcTail(action, result.native.path, result.native.arcDuration,
+                    constraints, surrogate, inner);
             double displacement = 0;
             for (std::size_t j = 0; j < proposal.path.size(); ++j)
                 displacement =
