@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-pytest.importorskip("gpr_optim._core")
+import gpr_optim._core  # noqa: E402,F401
 
 import gpr_optim
 from gpr_optim import (
