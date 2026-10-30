@@ -13,6 +13,9 @@
 #include <dlfcn.h>
 
 #include <Eigen/Core>
+#if defined(__x86_64__) && defined(__GNUC__)
+#include <immintrin.h>
+#endif
 #include <algorithm>
 #include <atomic>
 #include <bit>
@@ -32,6 +35,213 @@
 
 namespace gpr::linalg::schemeii {
 namespace {
+
+#if defined(__x86_64__) && defined(__GNUC__)
+bool signedResidueSimdAvailable()
+{
+    static const bool supported =
+        __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
+    // Scalar execution preserves the order of unmasked floating-point traps.
+    return supported && (_mm_getcsr() & _MM_MASK_MASK) == _MM_MASK_MASK;
+}
+
+// Rounding follows MXCSR, and neither reduction suppresses inexact exceptions.
+// Both fused reductions precede the two ordered centering operations.
+#define GPR_SIGNED_RESIDUE_PACKET(Result, Values)                            \
+    do {                                                                     \
+        Result = _mm256_loadu_pd(Values);                                    \
+        __m256d nearest = _mm256_round_pd(_mm256_mul_pd(Result, reciprocal), \
+                                          _MM_FROUND_CUR_DIRECTION);         \
+        Result = _mm256_fmadd_pd(_mm256_xor_pd(nearest, negative_zero),      \
+                                 modulus, Result);                           \
+        nearest = _mm256_round_pd(_mm256_mul_pd(Result, reciprocal),         \
+                                  _MM_FROUND_CUR_DIRECTION);                 \
+        Result = _mm256_fmadd_pd(_mm256_xor_pd(nearest, negative_zero),      \
+                                 modulus, Result);                           \
+        Result = _mm256_blendv_pd(Result, _mm256_sub_pd(Result, modulus),    \
+                                  _mm256_cmp_pd(Result, upper, _CMP_GT_OQ)); \
+        Result = _mm256_blendv_pd(Result, _mm256_add_pd(Result, modulus),    \
+                                  _mm256_cmp_pd(Result, lower, _CMP_LT_OQ)); \
+    } while (false)
+
+__attribute__((target("avx2,fma"))) std::int64_t signedFp64ResiduesAvx2(
+    const double* values, double* output, std::int64_t length, double p,
+    double inverse, double low, double high)
+{
+    const __m256d modulus = _mm256_set1_pd(p);
+    const __m256d reciprocal = _mm256_set1_pd(inverse);
+    const __m256d lower = _mm256_set1_pd(low);
+    const __m256d upper = _mm256_set1_pd(high);
+    const __m256d negative_zero = _mm256_set1_pd(-0.0);
+    std::int64_t q = 0;
+    for (; length - q >= 4; q += 4) {
+        __m256d residue;
+        GPR_SIGNED_RESIDUE_PACKET(residue, values + q);
+        _mm256_storeu_pd(output + q, residue);
+    }
+    return q;
+}
+
+__attribute__((target("avx2,fma"))) std::int64_t signedInt8ResiduesAvx2(
+    const double* values, std::int8_t* output, std::int64_t length, double p,
+    double inverse, double low, double high)
+{
+    const __m256d modulus = _mm256_set1_pd(p);
+    const __m256d reciprocal = _mm256_set1_pd(inverse);
+    const __m256d lower = _mm256_set1_pd(low);
+    const __m256d upper = _mm256_set1_pd(high);
+    const __m256d negative_zero = _mm256_set1_pd(-0.0);
+    std::int64_t q = 0;
+    for (; length - q >= 8; q += 8) {
+        __m256d first, second;
+        GPR_SIGNED_RESIDUE_PACKET(first, values + q);
+        GPR_SIGNED_RESIDUE_PACKET(second, values + q + 4);
+        // Centered residues lie in [-128, 127], so both packs are exact.
+        const __m128i first_ints = _mm256_cvttpd_epi32(first);
+        const __m128i second_ints = _mm256_cvttpd_epi32(second);
+        const __m128i words = _mm_packs_epi32(first_ints, second_ints);
+        const __m128i bytes = _mm_packs_epi16(words, _mm_setzero_si128());
+        _mm_storeu_si64(output + q, bytes);
+    }
+    return q;
+}
+#undef GPR_SIGNED_RESIDUE_PACKET
+#endif
+
+#if defined(__x86_64__) && defined(__GNUC__) && !defined(EIGEN_USE_BLAS) && \
+    !defined(EIGEN_USE_MKL_ALL)
+using Fp64ResidueKernel = void (*)(std::int64_t, const double*, std::int64_t,
+                                   const double*, std::int64_t, double*,
+                                   std::int64_t);
+
+// Registers hold independent output rows; each dot product advances through
+// the inner dimension in order. Only complete row vectors enter these kernels.
+#define GPR_FP64_RESIDUE_KERNEL(Name, Isa, Vector, Width, Load, Broadcast,   \
+                                Fma, Store)                                  \
+    template <int Columns, int Rows>                                         \
+    __attribute__((target(Isa))) void Name(                                  \
+        std::int64_t depth, const double* left, std::int64_t left_stride,    \
+        const double* right, std::int64_t right_stride, double* output,      \
+        std::int64_t output_stride)                                          \
+    {                                                                        \
+        static_assert((Columns == 1 || Columns == 4) &&                      \
+                      (Rows == 1 || Rows == 2));                             \
+        Vector sum00{};                                                      \
+        [[maybe_unused]] Vector sum01{}, sum10{}, sum11{}, sum20{}, sum21{}, \
+            sum30{}, sum31{};                                                \
+        for (std::int64_t l = 0; l < depth; ++l) {                           \
+            const Vector a0 = Load(left + l * left_stride);                  \
+            [[maybe_unused]] Vector a1;                                      \
+            if constexpr (Rows == 2)                                         \
+                a1 = Load(left + Width + l * left_stride);                   \
+            const Vector b0 = Broadcast(right[l]);                           \
+            sum00 = Fma(a0, b0, sum00);                                      \
+            if constexpr (Rows == 2) sum01 = Fma(a1, b0, sum01);             \
+            if constexpr (Columns == 4) {                                    \
+                const Vector b1 = Broadcast(right[l + right_stride]);        \
+                const Vector b2 = Broadcast(right[l + 2 * right_stride]);    \
+                const Vector b3 = Broadcast(right[l + 3 * right_stride]);    \
+                sum10 = Fma(a0, b1, sum10);                                  \
+                if constexpr (Rows == 2) sum11 = Fma(a1, b1, sum11);         \
+                sum20 = Fma(a0, b2, sum20);                                  \
+                if constexpr (Rows == 2) sum21 = Fma(a1, b2, sum21);         \
+                sum30 = Fma(a0, b3, sum30);                                  \
+                if constexpr (Rows == 2) sum31 = Fma(a1, b3, sum31);         \
+            }                                                                \
+        }                                                                    \
+        Store(output, sum00);                                                \
+        if constexpr (Rows == 2) Store(output + Width, sum01);               \
+        if constexpr (Columns == 4) {                                        \
+            Store(output + output_stride, sum10);                            \
+            if constexpr (Rows == 2)                                         \
+                Store(output + Width + output_stride, sum11);                \
+            Store(output + 2 * output_stride, sum20);                        \
+            if constexpr (Rows == 2)                                         \
+                Store(output + Width + 2 * output_stride, sum21);            \
+            Store(output + 3 * output_stride, sum30);                        \
+            if constexpr (Rows == 2)                                         \
+                Store(output + Width + 3 * output_stride, sum31);            \
+        }                                                                    \
+    }
+
+GPR_FP64_RESIDUE_KERNEL(fp64ResidueAvx2, "avx2,fma", __m256d, 4,
+                        _mm256_loadu_pd, _mm256_set1_pd, _mm256_fmadd_pd,
+                        _mm256_storeu_pd)
+GPR_FP64_RESIDUE_KERNEL(fp64ResidueAvx512, "avx512f,fma", __m512d, 8,
+                        _mm512_loadu_pd, _mm512_set1_pd, _mm512_fmadd_pd,
+                        _mm512_storeu_pd)
+#undef GPR_FP64_RESIDUE_KERNEL
+#endif
+
+// Prepared residues are integers with depth * max_abs(left) * max_abs(right)
+// at most 2^53. Every partial sum is exact, including fused accumulation.
+void fp64ResidueProduct(std::int64_t m, std::int64_t n, std::int64_t depth,
+                        const double* left, std::int64_t left_stride,
+                        const double* right, std::int64_t right_stride,
+                        double* output)
+{
+#if defined(__x86_64__) && defined(__GNUC__) && !defined(EIGEN_USE_BLAS) && \
+    !defined(EIGEN_USE_MKL_ALL)
+    struct Kernels {
+        std::int64_t width;
+        Fp64ResidueKernel four_two, four_one, one_two, one_one;
+    };
+    static const Kernels avx2{4, fp64ResidueAvx2<4, 2>, fp64ResidueAvx2<4, 1>,
+                              fp64ResidueAvx2<1, 2>, fp64ResidueAvx2<1, 1>};
+    static const Kernels avx512{
+        8, fp64ResidueAvx512<4, 2>, fp64ResidueAvx512<4, 1>,
+        fp64ResidueAvx512<1, 2>, fp64ResidueAvx512<1, 1>};
+    static const bool has_avx2 =
+        __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
+    static const bool has_avx512 =
+        has_avx2 && __builtin_cpu_supports("avx512f");
+    const Kernels* kernels = has_avx512 && m >= 16 ? &avx512
+                             : has_avx2 && m >= 4  ? &avx2
+                                                   : nullptr;
+    if (kernels) {
+        const auto columns = [&](std::int64_t j, int count) {
+            const auto two = count == 4 ? kernels->four_two : kernels->one_two;
+            const auto one = count == 4 ? kernels->four_one : kernels->one_one;
+            std::int64_t i = 0;
+            for (; m - i >= 2 * kernels->width; i += 2 * kernels->width)
+                two(depth, left + i, left_stride, right + j * right_stride,
+                    right_stride, output + i + j * m, m);
+            if (m - i >= kernels->width) {
+                one(depth, left + i, left_stride, right + j * right_stride,
+                    right_stride, output + i + j * m, m);
+                i += kernels->width;
+            }
+            if (kernels->width == 8 && m - i >= 4) {
+                const auto tail = count == 4 ? avx2.four_one : avx2.one_one;
+                tail(depth, left + i, left_stride, right + j * right_stride,
+                     right_stride, output + i + j * m, m);
+                i += 4;
+            }
+            // Scalar rows keep every load inside its operand's active extent.
+            for (; i < m; ++i)
+                for (int column = 0; column < count; ++column) {
+                    double sum = 0.0;
+                    for (std::int64_t l = 0; l < depth; ++l)
+                        sum = std::fma(left[i + l * left_stride],
+                                       right[l + (j + column) * right_stride],
+                                       sum);
+                    output[i + (j + column) * m] = sum;
+                }
+        };
+        std::int64_t j = 0;
+        for (; n - j >= 4; j += 4)
+            columns(j, 4);
+        for (; j < n; ++j)
+            columns(j, 1);
+        return;
+    }
+#endif
+    using Map = Eigen::Map<const Eigen::MatrixXd, 0, Eigen::OuterStride<>>;
+    const Map a(left, m, depth, Eigen::OuterStride<>(left_stride));
+    const Map b(right, depth, n, Eigen::OuterStride<>(right_stride));
+    Eigen::Map<Eigen::MatrixXd> out(output, m, n);
+    out.noalias() = a * b;
+}
 
 // ---------------------------------------------------------------------------
 // Unsigned integers of arbitrary width, only for the setup of the moduli
@@ -348,6 +558,80 @@ struct Int8Gemm {
                       std::int64_t ldc) const = 0;
 };
 
+#if defined(__x86_64__) && defined(__GNUC__)
+// Signed products have magnitude at most 128 * 128. A chunk contains at
+// most 65536 terms, so every partial sum fits in [-2^30, 2^30].
+__attribute__((target("avx2"))) void builtinInt8Avx2(
+    std::int64_t m, std::int64_t n, std::int64_t k, const std::int8_t* r,
+    std::int64_t ldr, const std::int8_t* s, std::int64_t lds, std::int32_t* c,
+    std::int64_t ldc)
+{
+    for (std::int64_t j = 0; j < n; ++j) {
+        std::int32_t* out = c + j * ldc;
+        std::fill_n(out, m, 0);
+        for (std::int64_t l = 0; l < k; ++l) {
+            const std::int32_t b = s[l + j * lds];
+            if (b == 0) continue;
+            const std::int8_t* a = r + l * ldr;
+            const __m256i scale = _mm256_set1_epi32(b);
+            std::int64_t i = 0;
+            for (; m - i >= 8; i += 8) {
+                const __m256i values =
+                    _mm256_cvtepi8_epi32(_mm_loadu_si64(a + i));
+                const __m256i sum = _mm256_loadu_si256(
+                    reinterpret_cast<const __m256i_u*>(out + i));
+                _mm256_storeu_si256(
+                    reinterpret_cast<__m256i_u*>(out + i),
+                    _mm256_add_epi32(sum, _mm256_mullo_epi32(values, scale)));
+            }
+            for (; i < m; ++i)
+                out[i] += static_cast<std::int32_t>(a[i]) * b;
+        }
+    }
+}
+
+// The sixteen-row conversion and arithmetic require AVX512F; the
+// eight-row tail uses AVX2. Each byte load covers only its active rows.
+__attribute__((target("avx512f,avx2"))) void builtinInt8Avx512(
+    std::int64_t m, std::int64_t n, std::int64_t k, const std::int8_t* r,
+    std::int64_t ldr, const std::int8_t* s, std::int64_t lds, std::int32_t* c,
+    std::int64_t ldc)
+{
+    for (std::int64_t j = 0; j < n; ++j) {
+        std::int32_t* out = c + j * ldc;
+        std::fill_n(out, m, 0);
+        for (std::int64_t l = 0; l < k; ++l) {
+            const std::int32_t b = s[l + j * lds];
+            if (b == 0) continue;
+            const std::int8_t* a = r + l * ldr;
+            const __m512i scale = _mm512_set1_epi32(b);
+            std::int64_t i = 0;
+            for (; m - i >= 16; i += 16) {
+                const __m512i values = _mm512_cvtepi8_epi32(
+                    _mm_loadu_si128(reinterpret_cast<const __m128i_u*>(a + i)));
+                const __m512i sum = _mm512_loadu_si512(out + i);
+                _mm512_storeu_si512(
+                    out + i,
+                    _mm512_add_epi32(sum, _mm512_mullo_epi32(values, scale)));
+            }
+            if (m - i >= 8) {
+                const __m256i values =
+                    _mm256_cvtepi8_epi32(_mm_loadu_si64(a + i));
+                const __m256i sum = _mm256_loadu_si256(
+                    reinterpret_cast<const __m256i_u*>(out + i));
+                _mm256_storeu_si256(
+                    reinterpret_cast<__m256i_u*>(out + i),
+                    _mm256_add_epi32(
+                        sum, _mm256_mullo_epi32(values, _mm256_set1_epi32(b))));
+                i += 8;
+            }
+            for (; i < m; ++i)
+                out[i] += static_cast<std::int32_t>(a[i]) * b;
+        }
+    }
+}
+#endif
+
 // Portable exact kernel: one column of C at a time, k ascending; the
 // widening multiply-add vectorizes over the rows.
 struct BuiltinInt8 final : Int8Gemm {
@@ -365,6 +649,19 @@ struct BuiltinInt8 final : Int8Gemm {
               std::int64_t ldc) const override
     {
         const auto* s = static_cast<const std::int8_t*>(s_raw);
+#if defined(__x86_64__) && defined(__GNUC__)
+        static const bool has_avx2 = __builtin_cpu_supports("avx2");
+        static const bool has_avx512 =
+            has_avx2 && __builtin_cpu_supports("avx512f");
+        if (has_avx512 && m >= 16) {
+            builtinInt8Avx512(m, n, k, r, ldr, s, lds, c, ldc);
+            return;
+        }
+        if (has_avx2 && m >= 8) {
+            builtinInt8Avx2(m, n, k, r, ldr, s, lds, c, ldc);
+            return;
+        }
+#endif
         for (std::int64_t j = 0; j < n; ++j) {
             std::int32_t* out = c + j * ldc;
             std::fill_n(out, m, 0);
@@ -1113,7 +1410,14 @@ struct Context::Impl {
                     if (int8_engine) {
                         std::int8_t* out_i8 = d.i8.data() + base;
                         const bool positive = d.unsigned_values;
-                        for (std::int64_t q = 0; q < length; ++q) {
+                        std::int64_t q = 0;
+#if defined(__x86_64__) && defined(__GNUC__)
+                        if (!positive && length >= 8 &&
+                            signedResidueSimdAvailable())
+                            q = signedInt8ResiduesAvx2(y.data(), out_i8, length,
+                                                       p, inverse, low, high);
+#endif
+                        for (; q < length; ++q) {
                             const double v = y[static_cast<std::size_t>(q)];
                             double r = std::fma(-std::rint(v * inverse), p, v);
                             r = std::fma(-std::rint(r * inverse), p, r);
@@ -1128,7 +1432,14 @@ struct Context::Impl {
                         }
                     } else {
                         double* out_f64 = d.f64.data() + base;
-                        for (std::int64_t q = 0; q < length; ++q) {
+                        std::int64_t q = 0;
+#if defined(__x86_64__) && defined(__GNUC__)
+                        if (length >= 4 && signedResidueSimdAvailable())
+                            q = signedFp64ResiduesAvx2(y.data(), out_f64,
+                                                       length, p, inverse, low,
+                                                       high);
+#endif
+                        for (; q < length; ++q) {
                             const double v = y[static_cast<std::size_t>(q)];
                             double r = std::fma(-std::rint(v * inverse), p, v);
                             r = std::fma(-std::rint(r * inverse), p, r);
@@ -1231,20 +1542,16 @@ struct Context::Impl {
                             w.product[i] = w.integer[i];
                         values = w.product.data();
                     } else {
-                        using Map = Eigen::Map<const Eigen::MatrixXd, 0,
-                                               Eigen::OuterStride<>>;
-                        const Map a(
+                        fp64ResidueProduct(
+                            m, n, depth,
                             r.f64.data() +
                                 static_cast<std::size_t>(t) * r.stride() +
                                 row0 + first * r.extent,
-                            m, depth, Eigen::OuterStride<>(r.extent));
-                        const Map b(
+                            r.extent,
                             s.f64.data() +
                                 static_cast<std::size_t>(t) * s.stride() +
                                 first + col0 * s.depth,
-                            depth, n, Eigen::OuterStride<>(s.depth));
-                        Eigen::Map<Eigen::MatrixXd> out(w.product.data(), m, n);
-                        out.noalias() = a * b;  // exact: integers below 2^53
+                            s.depth, w.product.data());
                         values = w.product.data();
                     }
                 }

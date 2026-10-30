@@ -8,6 +8,19 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
+## [0.5.2](https://github.com/TheochemUI/gpridge/tree/v0.5.2) - 2026-10-29
+
+### Changed
+
+- Scheme II uses runtime-selected vector kernels for exact FP64 residue products, bounded signed-integer accumulation and residue preparation. Scalar fallback and the selected BLAS backend remain available.
+- The rank-local SVGD objective reuses full derivative geometry for covariance assembly and likelihood gradients within each evaluation. Particle posteriors are fitted independently for each prediction.
+
+### Fixed
+
+- A shared isotropic length scale sums force-kernel derivatives over every pair type. Live and cached-geometry paths expose the same two hyperparameters and preserve reordered parameter selection.
+- Covariance derivative documentation states the signs used by the energy and force blocks.
+
+
 ## [0.5.1](https://github.com/TheochemUI/gpridge/tree/v0.5.1) - 2026-10-28
 
 ### Added
