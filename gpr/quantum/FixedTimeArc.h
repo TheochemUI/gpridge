@@ -3,6 +3,7 @@
 #include "ArcTailOptimizer.h"
 #include "GaussianTwistedRestriction.h"
 #include "ArcTailForceGradient.h"
+#include <limits>
 
 namespace gpr::quantum {
 // Imaginary times define a quadrature, rather than optimization variables.
@@ -51,14 +52,16 @@ inline ArcTailSearchResult optimizeFixedTimeArc(
     const ArcTailAction& action,const std::vector<Eigen::VectorXd>& initial,
     double duration,const PathConstraints& constraints,const ArcTailPotential& potential,
     const ArcTailSearchOptions& options=fixedTimeArcOptions(),
-    const std::function<void(const ArcTailSearchResult&)>& retain={}) {
+    const std::function<void(const ArcTailSearchResult&)>& retain={},
+    double maximumDisplacement=std::numeric_limits<double>::infinity()) {
     using V=Eigen::VectorXd;
     const auto n=initial.size();const auto k=constraints.target.size();
     if(n<2||action.arcWeights().size()+1!=n||constraints.normals.size()!=n||k<1||
        !(duration>0&&duration<action.period())||!potential.evaluate||!potential.searchHessians||
        !(options.forceTolerance>0&&options.constraintTolerance>0&&options.maximumStep>0)||
        !std::isfinite(options.forceTolerance)||!std::isfinite(options.constraintTolerance)||
-       !std::isfinite(options.maximumStep)||options.maximumBacktracks<1)
+       !std::isfinite(options.maximumStep)||options.maximumBacktracks<1||
+       !(maximumDisplacement>0)||std::isnan(maximumDisplacement))
         throw std::invalid_argument("Finite fixed-time arc controls and callbacks required");
     const auto d=initial.front().size();Eigen::MatrixXd gram=Eigen::MatrixXd::Zero(k,k);
     if(d<1||!constraints.target.allFinite())throw std::invalid_argument("Finite fixed-time arc metric required");
@@ -100,8 +103,16 @@ inline ArcTailSearchResult optimizeFixedTimeArc(
     auto merit=[&](const ArcTailSearchResult& q){return std::hypot(
         (options.requireFullStationarity?q.fullForce:q.conditionalForce)/options.forceTolerance,
         q.constraintResidual/options.constraintTolerance);};
-    auto points=initial;enforce(points);auto state=measure(points);if(retain)retain(state);
+    auto points=initial;enforce(points);const auto center=points;
+    auto displacement=[&](const std::vector<V>& q){double distance=0;
+        for(std::size_t j=0;j<n;++j)distance=std::max(distance,(q[j]-center[j]).norm());return distance;};
+    auto restrict=[&](std::vector<V>& q){const double distance=displacement(q);
+        if(distance>maximumDisplacement){const double fraction=maximumDisplacement/distance;
+            for(std::size_t j=0;j<n;++j)q[j]=center[j]+fraction*(q[j]-center[j]);}};
+    auto state=measure(points);if(retain)retain(state);
     for(std::size_t iteration=0;!state.converged&&iteration<options.maximumIterations;++iteration){
+        if(displacement(state.path)>=maximumDisplacement*(1-64*std::numeric_limits<double>::epsilon())){
+            state.failure="Fixed-time arc proposal reaches its trust boundary";break;}
         const auto curvature=potential.searchHessians(state.path);hessians+=n;
         std::vector<Eigen::MatrixXd> third;
         if(state.forceGradient.enabled){
@@ -137,7 +148,7 @@ inline ArcTailSearchResult optimizeFixedTimeArc(
             auto candidate=state.path;
             for(std::size_t j=0;j<n;++j){const V origin=constraints.normals[j]*constraints.target;
                 candidate[j]=origin+fraction*(candidate[j]-origin);}
-            enforce(candidate);auto measured=measure(candidate);
+            enforce(candidate);restrict(candidate);auto measured=measure(candidate);
             measured.acceptedSteps=state.acceptedSteps+1;state=std::move(measured);
             if(retain)retain(state);
             continue;
@@ -149,7 +160,7 @@ inline ArcTailSearchResult optimizeFixedTimeArc(
         double scale=maximum>options.maximumStep?options.maximumStep/maximum:1.;bool accepted=false;
         for(std::size_t trial=0;trial<options.maximumBacktracks;++trial,scale*=.5){
             auto candidate=state.path;for(std::size_t j=0;j<n;++j)candidate[j]+=scale*step.displacement[j];
-            enforce(candidate);auto measured=measure(candidate);
+            enforce(candidate);restrict(candidate);auto measured=measure(candidate);
             if(merit(measured)<merit(state)){measured.acceptedSteps=state.acceptedSteps+1;
                 state=std::move(measured);accepted=true;if(retain)retain(state);break;}}
         if(!accepted){state.failure="Native fixed-time arc residual does not decrease along the search step";break;}
