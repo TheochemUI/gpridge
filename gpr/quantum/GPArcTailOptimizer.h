@@ -232,7 +232,7 @@ GPArcTailResult optimizeGPArcTail(
             inner.maximumIterations = options.innerIterations;
             const auto proposal = options.fixedTimeQuadrature
                 ? optimizeFixedTimeArc(action, result.native.path, result.native.arcDuration,
-                    constraints, surrogate, inner)
+                    constraints, surrogate, inner, {}, radius)
                 : optimizeArcTail(action, result.native.path, result.native.arcDuration,
                     constraints, surrogate, inner);
             double displacement = 0;

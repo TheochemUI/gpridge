@@ -193,6 +193,7 @@ quantum_standalone = [
     ['zero_energy_residual_metric', 'ZeroEnergyResidualMetricTest.cpp'],
     ['arc_tail_newton', 'ArcTailNewtonTest.cpp'],
     ['fixed_time_arc_newton', 'FixedTimeArcNewtonTest.cpp'],
+    ['fixed_time_arc_trust_region', 'FixedTimeArcTrustRegionTest.cpp'],
     ['fixed_time_arc_bounce', 'FixedTimeArcBounceTest.cpp'],
     ['fixed_time_arc_force_gradient_bounce', 'FixedTimeArcForceGradientBounceTest.cpp'],
     ['arc_tail_optimizer', 'ArcTailOptimizerTest.cpp'],
