@@ -13,6 +13,25 @@ using Matrix=Eigen::MatrixXd;
 using Vector=Eigen::VectorXd;
 struct Model {
     Matrix stiffness,coupling;
+    // With state (u,p), d(state)/dt = -gleDrift()*state + gleInput()*a.
+    // This Hamiltonian bath has no thermostat or fitted dissipation.
+    Matrix gleDrift() const {
+        const auto n=stiffness.rows();
+        Matrix drift=Matrix::Zero(2*n,2*n);
+        drift.topRightCorner(n,n)=-Matrix::Identity(n,n);
+        drift.bottomLeftCorner(n,n)=stiffness;
+        return drift;
+    }
+    Matrix gleInput() const {
+        Matrix input=Matrix::Zero(2*stiffness.rows(),coupling.cols());
+        input.bottomRows(stiffness.rows())=coupling;
+        return input;
+    }
+    Matrix gleOutput() const {
+        Matrix output=Matrix::Zero(coupling.cols(),2*stiffness.rows());
+        output.leftCols(stiffness.rows())=coupling.transpose();
+        return output;
+    }
     Matrix response(double shift) const {
         Matrix shifted=stiffness;
         shifted.diagonal().array()+=shift;

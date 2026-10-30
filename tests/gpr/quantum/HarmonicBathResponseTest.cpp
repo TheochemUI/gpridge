@@ -42,6 +42,14 @@ int main() {try {
         for(int step=0;step<4;++step) {
             const Matrix action=A*basis;
             const auto bounds=boundResponse(B,basis,action,alpha,shift);
+            for(const Model* model: {&bounds.lowerModel,&bounds.upperModel}) {
+                Matrix pencil=model->gleDrift();
+                pencil.diagonal().array()+=std::sqrt(shift);
+                const Matrix transfer=model->gleOutput()*pencil.partialPivLu().solve(model->gleInput());
+                const Matrix response=model->response(shift);
+                require((transfer-response).norm()<2e-10*std::max(1.,response.norm()),
+                        "Physical GLE matrix differs from the imaginary-time response");
+            }
             positive(exact-bounds.lower,"Galerkin bath response is not a lower bound");
             positive(bounds.upper-exact,"Residual-completed bath response is not an upper bound");
             positive(bounds.lower-previousLower,"Nested bath lower bound decreases");
