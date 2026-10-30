@@ -1,0 +1,49 @@
+# Link checker config for GPRidge (lycheeverse/lychee)
+# Docs: https://lychee.cli.rs/
+
+#############################  Runtime  ############################
+
+# Accept rate-limited upstreams as non-fatal for CI noise reduction.
+accept = [200, 204, 206, 429]
+
+max_redirects = 5
+timeout = 30
+max_retries = 3
+max_concurrency = 8
+
+#############################  Requests  ###########################
+
+user_agent = "gpridge-lychee/1.0 (+https://github.com/TheochemUI/gpridge)"
+
+#############################  Exclusions  #########################
+
+exclude_path = [
+  ".pixi",
+  "pixi.lock",
+  "docs/build",
+  "docs/source",
+  "subprojects",
+  "thirdparty",
+]
+
+# Substring / regex patterns matched against the URL.
+exclude = [
+  "localhost",
+  "127.0.0.1",
+  "0.0.0.0",
+  "example.com",
+  # Pages of the site itself resolve only after the first Pages deploy.
+  "theochemui.github.io/gpridge",
+  # Custom domain without a DNS record yet.
+  "gpridge.rgoswami.me",
+  # Forward-looking towncrier / release anchors (valid only after cut).
+  "github.com/TheochemUI/gpridge/issues/",
+  "github.com/TheochemUI/gpridge/pull/",
+  # Publisher landing pages refuse automated HEAD requests.
+  "doi.org",
+  "pubs.acs.org",
+  "onlinelibrary.wiley.com",
+]
+
+include_mail = false
+method = "head"
