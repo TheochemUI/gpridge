@@ -11,6 +11,7 @@
 
 module gp_neb_test_callbacks
   use, intrinsic :: iso_c_binding
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use gpr_optim
   implicit none
 
@@ -21,6 +22,8 @@ module gp_neb_test_callbacks
   real(c_double) :: layer(3 * n_frozen)
   real(c_double) :: layer_energy = 0.0d0
   integer :: oracle_calls = 0
+  !> Evaluations that returned a non-finite energy.
+  integer :: nonfinite_calls = 0
 
 contains
 
@@ -53,6 +56,7 @@ contains
     type(c_ptr), value :: user_data
     oracle_calls = oracle_calls + 1
     call system_energy(positions, energy, gradient)
+    if (.not. ieee_is_finite(energy)) nonfinite_calls = nonfinite_calls + 1
   end subroutine
 
   ! The adatom alone in the fixed layer.
@@ -298,6 +302,9 @@ contains
     if (report%gp_used /= 1) error stop 'GP band without a GP'
     if (report%hyperparameter_refits <= 0) error stop 'GP never fitted'
     if (report%callback_calls /= oracle_calls) error stop 'GP call count'
+    if (nonfinite_calls /= 0) error stop 'the oracle saw a broken geometry'
+    print '(a, i0, a, i0, a)', '  ', report%mmf_bursts, ' bursts, ', &
+        report%dimer_oracle_calls, ' dimer calls'
     if (oracle_calls >= plain_calls) error stop 'GP band no cheaper'
     if (abs(report%barrier - plain_barrier) > 0.02d0) error stop 'GP barrier'
     call path%image_positions(path%max_energy_image(), x, 3 * n_atoms, stat)

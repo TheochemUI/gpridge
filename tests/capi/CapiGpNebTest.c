@@ -44,6 +44,7 @@ static double g_layer_energy = 0.0;
 typedef struct {
     double layer[3 * N_FROZEN];
     int calls;
+    int nonfinite; /* evaluations that returned a non-finite energy */
 } adatom_state_t;
 
 static void layer_positions(double* x)
@@ -73,6 +74,7 @@ static void full_oracle(int n_coords, const double* x, double* e, double* g,
     (void)n_coords;
     ++state->calls;
     system_energy(x, e, g);
+    if (!isfinite(*e)) ++state->nonfinite;
 }
 
 /* Force callback over every atom, for gpr_neb_search_gp_potential. */
@@ -86,6 +88,7 @@ static void full_force(long n_atoms, const double* x, const int* atomic_nrs,
     (void)box;
     ++state->calls;
     system_energy(x, e, f);
+    if (!isfinite(*e)) ++state->nonfinite;
     for (k = 0; k < 3 * n_atoms; ++k) f[k] = -f[k];
     if (variance) *variance = 0.0;
 }
@@ -237,6 +240,7 @@ int main(void)
 
     /* GP-OIE NEB over every atom with the layer frozen. */
     state.calls = 0;
+    state.nonfinite = 0;
     gp = gpr_neb_search_gp(full_oracle, &state, atoms, NULL, initial,
                            final_state, N_COORDS, N_IMAGES, &gp_config);
     CHECK(gp != NULL);
@@ -251,6 +255,7 @@ int main(void)
         CHECK(report.gp_used == 1);
         CHECK(report.hyperparameter_refits > 0);
         CHECK(report.callback_calls == state.calls);
+        CHECK(state.nonfinite == 0);
         CHECK(state.calls < plain_calls);
         CHECK(fabs(report.barrier - plain_barrier) < 0.02);
         check_saddle(gp, initial, plain_saddle[2]);
@@ -273,6 +278,7 @@ int main(void)
             CHECK(report.converged == 1);
             CHECK(report.gp_used == 1);
             CHECK(report.callback_calls == state.calls);
+            CHECK(state.nonfinite == 0);
             CHECK(state.calls < plain_calls);
             CHECK(fabs(report.barrier - plain_barrier) < 0.02);
             check_saddle(gp, initial, plain_saddle[2]);
@@ -300,6 +306,7 @@ int main(void)
             CHECK(report.converged == 1);
             CHECK(report.gp_used == 1);
             CHECK(report.callback_calls == state.calls);
+            CHECK(state.nonfinite == 0);
             CHECK(report.callback_calls >= report.oracle_calls);
             CHECK(state.calls < plain_calls);
             CHECK(fabs(report.barrier - plain_barrier) < 0.02);
