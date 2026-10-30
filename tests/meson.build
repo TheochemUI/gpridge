@@ -158,6 +158,7 @@ quantum_standalone = [
     ['gp_band_information', 'GPBandInformationTest.cpp'],
     ['gp_sequential_band', 'GPSequentialBandTest.cpp'],
     ['gp_observation_identity', 'GPObservationIdentityTest.cpp'],
+    ['harmonic_bath_response', 'HarmonicBathResponseTest.cpp'],
     ['quadratic_mean_gp_model', 'QuadraticMeanGPModelTest.cpp'],
     ['gp_line_integral_acceptance', 'GPLineIntegralAcceptanceTest.cpp'],
     [
