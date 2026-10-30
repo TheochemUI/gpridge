@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-core = pytest.importorskip("gpr_optim._core")
+import gpr_optim._core as core  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 REACTANT = np.array([-0.558224, 1.441726])

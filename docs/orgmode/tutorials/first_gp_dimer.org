@@ -129,6 +129,37 @@ surrogate:
 - =gp.n_observations= -- number of oracle-evaluated geometries kept in
   the GP training set.
 
+* Logging, trajectories and observers
+
+=GPDimer= and =GPNEB= take the =logfile= and =trajectory= arguments of an
+ASE optimizer and offer =attach=. The search loop runs in C++, so the
+step these act on is one oracle evaluation: every geometry the true
+potential was asked about, with its energy and forces. Predictions of
+the surrogate cost nothing and are not reported.
+
+#+begin_src python
+from ase.io import read
+
+energies = []
+with GPDimer(atoms, oracle=oracle, gp=GaussianProcess(uncertainty="map"),
+             verbose=False, logfile="dimer.log",
+             trajectory="dimer.traj") as dimer:
+    dimer.attach(lambda: energies.append(
+        dimer.last_atoms.get_potential_energy()))
+    dimer.run(fmax=0.05, steps=100)
+
+frames = read("dimer.traj", index=":")
+print(dimer.nsteps, len(frames), len(energies))
+print(open("dimer.log").read().splitlines()[1])
+#+end_src
+
+=logfile="-"= logs to standard output, and an open file or
+=ase.io.Trajectory= is used as given and left open. =attach(function,
+interval=1, *args, **kwargs)= calls =function(*args, **kwargs)= every
+=interval= oracle calls; passing an object with a =write= method instead
+(an open trajectory, say) calls =write(atoms)= with the evaluated
+geometry. Leaving the =with= block closes the files the driver opened.
+
 * What changes if you swap the oracle
 
 Replace the =EMT()= oracle with any
@@ -181,6 +212,10 @@ needs an exact internal configuration.
 - =gpr_optim= raises =RuntimeError= if the oracle returns NaN forces.
   Check that the analytical potential is being asked at finite
   positions (the toy potential is undefined at zero separation).
+- Errors from the compiled library derive from =gpr_optim.GPRidgeError=
+  (see the [[file:../bindings/python.org][Python bindings]] page), and
+  still from =ValueError= or =RuntimeError=, so either kind of handler
+  catches them.
 
 * Where to go next
 

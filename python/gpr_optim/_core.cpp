@@ -1,9 +1,12 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <exception>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <stdexcept>
+#include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -52,13 +55,63 @@
 namespace nb = nanobind;
 using namespace nb::literals;
 
+// Raise the named class from gpr_optim.errors (a GPRidgeError subclass).
+// Call with the GIL held.
+[[noreturn]] static void raise_gpridge(const char *cls,
+                                       const std::string &message) {
+  nb::object type = nb::module_::import_("gpr_optim.errors").attr(cls);
+  PyErr_SetString(type.ptr(), message.c_str());
+  throw nb::python_error();
+}
+
+// C++ exceptions escaping a binding become gpr_optim.errors classes under
+// the rules status_from_exception (gpr/capi/gpr_optim_c.cpp) applies to C
+// callers. out_of_range, overflow_error and range_error keep nanobind's
+// IndexError, OverflowError and ValueError.
+static void translate_gpridge_exception(const std::exception_ptr &p, void *) {
+  const char *cls = nullptr;
+  std::string what;
+  try {
+    std::rethrow_exception(p);
+  } catch (const std::bad_alloc &e) {
+    cls = "AllocationError";
+    what = e.what();
+  } catch (const std::length_error &e) {
+    cls = "SizeLimitError";
+    what = e.what();
+  } catch (const std::out_of_range &) {
+    throw;
+  } catch (const std::invalid_argument &e) {
+    cls = "InvalidArgumentError";
+    what = e.what();
+  } catch (const std::domain_error &e) {
+    cls = "InvalidArgumentError";
+    what = e.what();
+  } catch (const std::overflow_error &) {
+    throw;
+  } catch (const std::range_error &) {
+    throw;
+  } catch (const std::exception &e) {
+    cls = "InternalError";
+    what = e.what();
+  }
+  nb::object type;
+  try {
+    type = nb::module_::import_("gpr_optim.errors").attr(cls);
+  } catch (nb::python_error &) {
+    // Without the Python side, leave the exception to nanobind's default.
+    std::rethrow_exception(p);
+  }
+  PyErr_SetString(type.ptr(), what.c_str());
+}
+
 // Helper: copy from a numpy-compatible object into a C array
 template <typename T, std::size_t N>
 static void copy_array_from_py(T (&dst)[N], nb::handle src) {
   auto arr = nb::cast<nb::ndarray<const T, nb::numpy>>(src);
   if (arr.size() != N)
-    throw nb::value_error(
-        ("Expected array of size " + std::to_string(N)).c_str());
+    raise_gpridge("InvalidArgumentError",
+                  "Expected array of size " + std::to_string(N));
   const T *ptr = arr.data();
   for (std::size_t i = 0; i < N; ++i)
     dst[i] = ptr[i];
@@ -271,7 +324,7 @@ static gpr::InputParameters make_input_parameters(nb::dict d) {
     } else if (key == "fps_metric") {
       p.fps_metric.value = nb::cast<DistanceMetricType>(val_obj);
     } else {
-      throw nb::value_error(("Unknown parameter key: " + key).c_str());
+      raise_gpridge("InvalidArgumentError", "Unknown parameter key: " + key);
     }
   }
   return p;
@@ -459,10 +512,9 @@ initialize_atoms_config(gpr::AtomsConfiguration &atoms_config,
   Eigen::Index N = atoms_config.is_frozen.size();
 
   if (static_cast<Eigen::Index>(atom_types.size()) != N)
-    throw nb::value_error(("atom_types length (" +
-                           std::to_string(atom_types.size()) +
-                           ") != number of atoms (" + std::to_string(N) + ")")
-                              .c_str());
+    raise_gpridge("InvalidArgumentError",
+                  "atom_types length (" + std::to_string(atom_types.size()) +
+                      ") != number of atoms (" + std::to_string(N) + ")");
 
   // Set per-atom type field
   atoms_config.type.resize(1, N);
@@ -516,6 +568,7 @@ initialize_atoms_config(gpr::AtomsConfiguration &atoms_config,
 }
 
 NB_MODULE(_core, m) {
+  nb::register_exception_translator(translate_gpridge_exception);
   m.doc() = "Python bindings for gpr_optim atomic dimer saddle point searches";
 
   // --- Enums ---
@@ -749,7 +802,8 @@ NB_MODULE(_core, m) {
           "from_rgpot",
           [](nb::object pot) {
             if (pot.is_none())
-              throw nb::value_error("from_rgpot: pot must not be None");
+              raise_gpridge("NullHandleError",
+                            "from_rgpot: pot must not be None");
             std::shared_ptr<rgpot::PotentialBase> base;
             if (nb::try_cast(pot, base, /*convert=*/false) && base)
               return pot::PotentialWrapper::from_rgpot(std::move(base));
@@ -842,7 +896,8 @@ NB_MODULE(_core, m) {
           "execute",
           [](atmd::AtomicDimer &self, pot::PotentialWrapper &pot) {
             if (!self.hasValidAtomsConfiguration())
-              throw nb::value_error(
+              raise_gpridge(
+                  "InvalidArgumentError",
                   "AtomicDimer: the atoms configuration has no moving-atom "
                   "set; build it with make_atoms_configuration or "
                   "initialize_atoms_config before initialize()");
@@ -852,7 +907,8 @@ NB_MODULE(_core, m) {
             }
             if (self.getRelaxationTerminationReason() ==
                 atmd::DimerRelaxationTerminationReason::InvalidParameters)
-              throw nb::value_error(
+              raise_gpridge(
+                  "InvalidArgumentError",
                   "AtomicDimer: dimer_sep must be finite and positive (the "
                   "two images of a dimer at zero separation coincide); start "
                   "from canonical_dimer_parameters()");
@@ -1264,7 +1320,8 @@ NB_MODULE(_core, m) {
           [](const gpr::GaussianProcessRegression &gp) {
             const Eigen::VectorXd &alpha = gp.getAlpha();
             if (alpha.size() <= 0) {
-              throw nb::value_error(
+              raise_gpridge(
+                  "NotTrainedError",
                   "posterior weights are unavailable until the model has "
                   "been trained");
             }
@@ -2083,10 +2140,9 @@ NB_MODULE(_core, m) {
       [](const std::string &mode) {
         const auto parsed = gpr::linalg::parseDistributedFactorization(mode);
         if (!parsed)
-          throw nb::value_error(
-              ("linalg mode must be 'reproducible' or 'library', got '" + mode +
-               "'")
-                  .c_str());
+          raise_gpridge("InvalidArgumentError",
+                        "linalg mode must be 'reproducible' or 'library', "
+                        "got '" + mode + "'");
         gpr::linalg::configureDistributedFactorization(*parsed);
       },
       "mode"_a,
@@ -2106,7 +2162,8 @@ NB_MODULE(_core, m) {
       "set_linalg_threads",
       [](int threads) {
         if (threads < 1)
-          throw nb::value_error("linalg threads must be at least 1");
+          raise_gpridge("InvalidArgumentError",
+                        "linalg threads must be at least 1");
         gpr::linalg::configureLinalgThreads(threads);
       },
       "threads"_a,
@@ -2143,8 +2200,16 @@ NB_MODULE(_core, m) {
       "One '[startup] abi ...' line per native library: the ABI stamp of\n"
       "the header gpr_optim was built against, the stamp of the loaded\n"
       "library, and whether they agree.");
-  m.def("check_abi", &gpr::abi::requireAll,
-        "Raise RuntimeError naming both stamps when a loaded native library\n"
-        "does not match the header gpr_optim was built against.");
+  m.def(
+      "check_abi",
+      []() {
+        try {
+          gpr::abi::requireAll();
+        } catch (const std::exception &e) {
+          raise_gpridge("ABIError", e.what());
+        }
+      },
+      "Raise ABIError (a RuntimeError) naming both stamps when a loaded\n"
+      "native library does not match the header gpr_optim was built against.");
   m.attr("__version__") = gpr_version();
 }

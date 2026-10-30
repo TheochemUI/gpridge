@@ -6,9 +6,10 @@
 
 These assert the behaviour the ABI promises rather than that the calls
 return: a cold model must spend the oracle, a delegation must return
-the oracle's own numbers, and the surface epoch must be monotone. Point
-GPR_ENGINE_LIBRARY at the built library; without it the tests skip
-rather than pass vacuously.
+the oracle's own numbers, and the surface epoch must be monotone. They
+run against GPR_ENGINE_LIBRARY or the library an installed wheel carries
+inside the package; with neither the tests skip rather than pass
+vacuously.
 """
 
 import math
@@ -17,10 +18,15 @@ import os
 import numpy as np
 import pytest
 
+from gpr_optim import engine as engine_module
 from gpr_optim.engine import ActiveGPEngine
 
 pytestmark = pytest.mark.skipif(
-    not os.environ.get("GPR_ENGINE_LIBRARY"),
+    not os.environ.get("GPR_ENGINE_LIBRARY")
+    and not any(
+        os.path.isfile(os.path.join(engine_module._PACKAGE_DIR, name))
+        for name in engine_module._PACKAGED_NAMES
+    ),
     reason="set GPR_ENGINE_LIBRARY to the built libgpr_engine.so",
 )
 
