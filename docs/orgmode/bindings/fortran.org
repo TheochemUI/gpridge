@@ -25,9 +25,9 @@ gfortran fortran/gpr_optim.f90 examples/fortran_neb_muller_brown.f90 \
 #+end_src
 
 #+begin_example
-gpr_optim 0.3.0, linalg reproducible
+gpr_optim 0.5.2, linalg reproducible
 image 0  E =  -146.700
-image 1  E =   -96.180
+image 1  E =   -93.589
 image 2  E =   -40.665
 ...
 image 8  E =  -108.167
