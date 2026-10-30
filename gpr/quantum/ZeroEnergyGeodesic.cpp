@@ -392,6 +392,21 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
         auto attempt = [&](const std::vector<V>& step,
                            std::size_t maximumBacktracks,
                            bool returnAfterObservation = false) {
+            V meshChange = -initialMesh;
+            if (returnAfterObservation) {
+                auto endpoint = state.path;
+                for (std::size_t j = 0; j < endpoint.size(); ++j)
+                    endpoint[j] += step[j];
+                const double endpointRadius = endpoint.front().norm();
+                if (!(endpointRadius > 0) || !std::isfinite(endpointRadius))
+                    return false;
+                endpoint.front() *= radius / endpointRadius;
+                try {
+                    meshChange = geodesicMeshConstraints(endpoint, options.meshWeights) - initialMesh;
+                } catch (const std::domain_error&) {
+                    return false;
+                }
+            }
             double maximum = 0;
             for (const auto& value: step)
                 maximum = std::max(maximum, value.norm());
@@ -408,7 +423,7 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
                 q.front() *= radius / rawRadius;
                 try {
                     q = retractGeodesicMesh(q, options.meshWeights,
-                        options.meshTolerance / 16., (1.-scale)*initialMesh);
+                        options.meshTolerance / 16., initialMesh + scale * meshChange);
                 } catch (const std::domain_error&) {
                     continue;
                 }
