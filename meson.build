@@ -1190,6 +1190,22 @@ core_math_project = subproject(
     default_options: {'c_args': core_math_c_args},
 )
 
+# A Python wheel (with_python, do_install=false) installs nothing into
+# libdir, yet _core and the ctypes engine both need shared libraries at
+# run time: libgpr_canonical_tiles (NEEDED by _core and the engine) and
+# libgpr_engine (dlopened by gpr_optim.engine). Those two go into the
+# package directory next to _core, found through an $ORIGIN RPATH.
+gpr_wheel_libs = get_option('with_python') and not get_option('do_install')
+gpr_wheel_libdir = get_option('libdir')
+gpr_wheel_rpath = ''
+if gpr_wheel_libs
+    gpr_wheel_libdir = import('python').find_installation(pure: false).get_install_dir() / 'gpr_optim'
+    gpr_wheel_rpath = host_machine.system() == 'darwin' ? '@loader_path' : '$ORIGIN'
+    if env_libdir != ''
+        gpr_wheel_rpath += ':' + env_libdir
+    endif
+endif
+
 # Private Eigen instantiations keep canonical arithmetic independent of
 # BLAS dispatch without changing the application's other decompositions.
 canonical_tile_args = []
@@ -1211,7 +1227,9 @@ libgpr_canonical_tiles = shared_library(
         '-fvisibility-inlines-hidden',
     ],
     gnu_symbol_visibility: 'hidden',
-    install: get_option('do_install'),
+    install: get_option('do_install') or gpr_wheel_libs,
+    install_dir: gpr_wheel_libdir,
+    install_rpath: gpr_wheel_rpath,
 )
 gpr_optim_deps += declare_dependency(link_with: libgpr_canonical_tiles)
 
@@ -1326,12 +1344,13 @@ libgpr_engine = shared_library(
     dependencies: gpr_engine_deps,
     cpp_args: gpr_optim_args,
     build_rpath: env_libdir,
-    install_rpath: env_libdir,
+    install_rpath: gpr_wheel_libs ? gpr_wheel_rpath : env_libdir,
     link_with: [libgpr_optim] + gpr_optim_link_with,
     link_language: 'cpp',
     link_depends: openblas_uma_link_depends,
     gnu_symbol_visibility: 'hidden',
-    install: get_option('do_install'),
+    install: get_option('do_install') or gpr_wheel_libs,
+    install_dir: gpr_wheel_libdir,
 )
 
 if get_option('use_rgpot_uma') or get_option('use_rgpot_metatomic')
