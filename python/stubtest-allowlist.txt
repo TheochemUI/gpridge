@@ -1,0 +1,2 @@
+# mypy.stubtest allowlist for gpr_optim._core (one regex per line).
+# Entries name nanobind runtime details with no place in a stub.
