@@ -2,6 +2,7 @@
 #pragma once
 #include <Eigen/Core>
 #include <Eigen/Eigenvalues>
+#include <Eigen/Cholesky>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -27,7 +28,7 @@ class HarmonicPathCorrection {
     using M=Eigen::MatrixXd;
     V omega_;
     M modes_, directions_, smallVectors_;
-    V smallValues_;
+    V smallValues_, signs_;
     std::vector<double> times_;
     std::vector<std::size_t> nodes_;
     std::vector<M> normals_;
@@ -89,6 +90,7 @@ public:
             signs.push_back(update.strength<0?-1.:1.);negativeSigns+=update.strength<0;
         }
         const auto r=static_cast<Eigen::Index>(columns.size()),size=r+codimension_;
+        signs_=Eigen::Map<const V>(signs.data(),r);
         directions_.resize(d,r);
         for(Eigen::Index j=0;j<r;++j)directions_.col(j)=columns[j];
         for(Eigen::Index j=0;j<n;++j){
@@ -153,6 +155,55 @@ public:
     double logAbsDeterminantRatio()const {
         if(inertia_.unresolved)throw std::domain_error("An unresolved fluctuation determinant has no logarithm");
         return logRatio_;
+    }
+    // A negative direction v defines a positive Gaussian section by
+    // (K v)^T dq=0 inside the existing constraint plane. This is a specified
+    // dividing section, rather than the Euclidean negative eigenvector.
+    V stableSectionNormal()const {
+        require(inertia_.negative==1&&inertia_.unresolved==0,
+            "A Gaussian saddle section needs one resolved unstable direction");
+        const auto d=omega_.size(),n=static_cast<Eigen::Index>(times_.size());
+        const auto r=directions_.cols(),k=codimension_;
+        M gram=M::Zero(r,r),cross=M::Zero(r,k),constraint=M::Zero(k,k);
+        for(Eigen::Index i=0;i<r;++i){
+            for(Eigen::Index j=0;j<r;++j)gram(i,j)=
+                (directions_.col(i).array()*directions_.col(j).array()*
+                 green(times_[nodes_[i]]-times_[nodes_[j]]).array()).sum();
+            for(Eigen::Index j=0;j<n&&k;++j)cross.row(i).noalias()+=
+                (directions_.col(i).array()*green(times_[nodes_[i]]-times_[j]).array()).matrix().transpose()*normals_[j];
+        }
+        M projected=M::Zero(r,r);
+        if(k){
+            for(Eigen::Index i=0;i<n;++i)for(Eigen::Index j=0;j<n;++j)
+                constraint.noalias()+=normals_[i].transpose()*green(times_[i]-times_[j]).asDiagonal()*normals_[j];
+            const Eigen::LDLT<M> factor(constraint);
+            require(factor.info()==Eigen::Success&&(factor.vectorD().array()>0).all(),
+                "Saddle-section reference constraint Gram matrix must be positive");
+            projected=cross*factor.solve(cross.transpose());
+        }
+        M restricted=gram-projected;restricted=(.5*restricted+.5*restricted.transpose()).eval();
+        const Eigen::SelfAdjointEigenSolver<M> eig(restricted);
+        require(eig.info()==Eigen::Success,"Saddle-section reference Gram spectrum is unresolved");
+        const double threshold=64*std::numeric_limits<double>::epsilon()*(gram.norm()+projected.norm());
+        require(eig.eigenvalues().minCoeff()>=-threshold,"Saddle-section reference Gram matrix is indefinite");
+        const auto count=(eig.eigenvalues().array()>threshold).count();
+        require(count>0,"Saddle section has no resolved update direction");
+        const M basis=eig.eigenvectors().rightCols(count);
+        const V roots=eig.eigenvalues().tail(count).array().sqrt();
+        const M reduced=M::Identity(count,count)+roots.asDiagonal()*basis.transpose()*signs_.asDiagonal()*basis*roots.asDiagonal();
+        const Eigen::SelfAdjointEigenSolver<M> unstable(reduced);
+        require(unstable.info()==Eigen::Success&&unstable.eigenvalues()[0]<0&&
+            (count==1||unstable.eigenvalues()[1]>0),"Saddle section has no unique negative reference direction");
+        const V coefficients=basis*(unstable.eigenvectors().col(0).array()/roots.array()).matrix();
+        const V normalWeights=coefficients+signs_.asDiagonal()*(restricted*coefficients);
+        V normal=V::Zero(dimension_);
+        for(Eigen::Index j=0;j<r;++j)normal.segment(nodes_[j]*d,d)+=directions_.col(j)*normalWeights[j];
+        V component=V::Zero(k);
+        for(Eigen::Index j=0;j<n&&k;++j)component+=normals_[j].transpose()*normal.segment(j*d,d);
+        for(Eigen::Index j=0;j<n&&k;++j)normal.segment(j*d,d)-=normals_[j]*component;
+        require(normal.allFinite()&&normal.norm()>0,"Saddle-section normal is unresolved");normal/=normal.norm();
+        if(modes_.size())for(Eigen::Index j=0;j<n;++j)normal.segment(j*d,d)=(modes_*normal.segment(j*d,d)).eval();
+        return normal;
     }
     // Response may be indefinite at a saddle. A probability covariance is
     // returned only after every unstable and unresolved direction is removed.

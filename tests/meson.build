@@ -184,6 +184,7 @@ quantum_standalone = [
     ['geodesic_damped_proposal', 'GeodesicDampedProposalTest.cpp'],
     ['sphere_energy_projection', 'SphereEnergyProjectionTest.cpp'],
     ['harmonic_path_correction', 'HarmonicPathCorrectionTest.cpp'],
+    ['harmonic_saddle_section', 'HarmonicSaddleSectionTest.cpp'],
     ['zero_energy_regrid', 'ZeroEnergyRegridTest.cpp'],
     ['well_jet_correction', 'WellJetCorrectionTest.cpp'],
     ['reference_force_gradient', 'ReferenceForceGradientTest.cpp'],
