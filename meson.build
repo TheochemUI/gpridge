@@ -1846,6 +1846,7 @@ if get_option('do_install')
             'ConstrainedImaginaryTimePath.h',
             'HarmonicReference.h',
             'HarmonicPathCorrection.h',
+            'FixedTimeArc.h',
             'AmplitudeContinuation.h',
             'SaddleFamilyRate.h',
             'ConstrainedFamilyRate.h',
