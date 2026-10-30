@@ -243,10 +243,9 @@ void finiteDifference(const Model& m, Eigen::Index N, double beta, const Vector&
     check(w.negativeEigenvalue < 0, "index-one ring");
 
     // The phase mode is exactly orthogonal to any bead-gradient field.
-    Eigen::SelfAdjointEigenSolver<Matrix> s(ringHessian(m, q, betaN, 0));
     Vector g(N * m.d);
     for (Eigen::Index j = 0; j < N; ++j) g.segment(j * m.d, m.d) = m.dv(q[j]);
-    check(std::abs(s.eigenvectors().col(w.phaseMode).dot(g)) < 1e-9 * g.norm(),
+    check(std::abs(w.phaseVector.dot(g)) < 1e-9 * g.norm(),
           "perturbation gradient is orthogonal to the phase mode");
 
     const double h = 1e-5;
@@ -310,6 +309,51 @@ int main()
     finiteDifference(two, 24, 12., (Vector(2) << .55, -.05).finished(), (Vector(2) << .45, -.03).finished(), 1e-5,
                      nullptr);
 
+    {
+        // A flat second coordinate makes the global ring translation along it
+        // an exact zero mode; excluding it must reproduce the 1D weights.
+        const double bN = 12. / 16;
+        const auto q1 = solve(one, seed(16, Vector::Constant(1, .55), Vector::Constant(1, .45)), bN, 0);
+        std::vector<Vector> q2;
+        for (const auto& x : q1) q2.push_back((Vector(2) << x(0), .3).finished());
+        Matrix H2 = Matrix::Zero(32, 32);
+        const Matrix H1 = ringHessian(one, q1, bN, 0);
+        for (int i = 0; i < 16; ++i)
+            for (int j = 0; j < 16; ++j) {
+                H2(2 * i, 2 * j) = H1(i, j);
+                if (i == j) H2(2 * i + 1, 2 * j + 1) = 2 * spring(bN);
+                if ((i + 1) % 16 == j || (j + 1) % 16 == i) H2(2 * i + 1, 2 * j + 1) = -spring(bN);
+            }
+        Ring flat;
+        flat.beads = q2;
+        flat.hessian = H2;
+        flat.betaN = bN;
+        Matrix excluded = Matrix::Zero(32, 1);
+        for (int j = 0; j < 16; ++j) excluded(2 * j + 1, 0) = .25;
+        rejects([&] { logRateWeights(flat, [](const Vector&, const Matrix& A) {
+                    return Vector((Vector(2) << -2 * A(0, 0), 0.).finished()); }); },
+                "an unexcluded zero mode is rejected");
+        flat.excludedModes = excluded;
+        const Weights w2 = logRateWeights(flat, [](const Vector&, const Matrix& A) {
+            return Vector((Vector(2) << -2 * A(0, 0), 0.).finished());
+        });
+        Ring line = ringData(one, q1, std::vector<Vector>(16, Vector::Zero(1)), bN);
+        line.reactantHessian.resize(0, 0);
+        const Weights w1 = logRateWeights(line, one.traceGradient);
+        Vector e(16);
+        std::vector<Vector> g1, g2;
+        std::vector<Matrix> c1, c2;
+        for (int j = 0; j < 16; ++j) {
+            e(j) = one.v(q1[j]);
+            g1.push_back(one.dv(q1[j]));
+            g2.push_back((Vector(2) << one.dv(q1[j])(0), 0.).finished());
+            c1.push_back(one.d2v(q1[j]));
+            c2.push_back((Matrix(2, 2) << one.d2v(q1[j])(0, 0), 0, 0, 0).finished());
+        }
+        const double a1 = firstOrder(w1, packChannels(e, g1), c1);
+        const double a2 = firstOrder(w2, packChannels(e, g2), c2);
+        check(std::abs(a1 - a2) < 1e-10 * std::abs(a1), "excluded zero mode reproduces the 1D weights");
+    }
     const double betaN = 12. / 16;
     const auto q = solve(one, seed(16, Vector::Constant(1, .55), Vector::Constant(1, .45)), betaN, 0);
     const auto r = solve(one, std::vector<Vector>(16, Vector::Zero(1)), betaN, 0);
