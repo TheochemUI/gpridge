@@ -1385,7 +1385,22 @@ if get_option('use_capnp')
     )
 endif
 
-if get_option('with_tests')
+# Command-line drivers. gprd (dimer) and gprn (NEB) are installed
+# products: they link the library dependency set only, never gtest, and
+# build for a top-level project with or without the test suite.
+# with_drivers=disabled leaves them out of library-only builds (Python
+# wheels); auto also leaves them out when gpridge is a subproject. The
+# test suite runs both binaries, so with_tests=true builds them.
+_with_drivers_opt = get_option('with_drivers')
+if get_option('with_tests') and _with_drivers_opt.disabled()
+    error('with_tests=true runs gprd and gprn; drop -Dwith_drivers=disabled')
+endif
+build_drivers = (
+    get_option('with_tests')
+    or _with_drivers_opt.enabled()
+    or (_with_drivers_opt.auto() and not meson.is_subproject())
+)
+if build_drivers
     # IRA (Iterative Rotations and Assignments): Fortran library used by
     # gprn for endpoint pre-assignment (product permuted + rotated +
     # translated onto the reactant frame before interpolation). Mirrors
@@ -1575,11 +1590,6 @@ if get_option('with_tests')
         ira_align_deps += [ira_dep]
     endif
 
-    subdir('tests')
-    if conda_prefix != ''
-        test_env.set('CONDA_PREFIX', conda_prefix)
-    endif
-
     gprd_extra_deps = []
     gprd_link_with = []
     if rgpot_proj.get_variable('has_metatomic')
@@ -1599,7 +1609,7 @@ if get_option('with_tests')
     gprd = executable(
         'gprd',
         'main.cpp',
-        dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps,
+        dependencies: [gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps,
         link_with: gprd_link_with,
         cpp_args: gpr_optim_args,
         link_language: 'cpp',
@@ -1608,6 +1618,45 @@ if get_option('with_tests')
         install_rpath: env_libdir,
         install: true,
     )
+
+    # gprn :: GP-accelerated NEB chain driver. Same dependency tree as
+    # gprd; the binary just dispatches to gpr::neb::gpNEB instead of
+    # atmd::AtomicDimer::execute. See main_neb.cpp. The IRAAlign helper
+    # (endpoint pre-assignment) links in always; libira itself only when
+    # with_ira built it, with an rpath onto the cmake-built libira.so.
+    # ira_stripped (when present) before env_libdir so a later
+    # automatic /usr or source-tree libira cannot beat the copy
+    # that dropped DT_NEEDED libopenblas. env_libdir still precedes
+    # host /usr/lib for pixi OpenMPI.
+    gprn_rpath = ira_libdir_used != '' ? ira_libdir_used : ''
+    if env_libdir != ''
+        if gprn_rpath != ''
+            gprn_rpath = gprn_rpath + ':' + env_libdir
+        else
+            gprn_rpath = env_libdir
+        endif
+    endif
+    gprn = executable(
+        'gprn',
+        ['main_neb.cpp'] + ira_align_sources,
+        dependencies: [gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps + ira_align_deps,
+        link_with: gprd_link_with,
+        cpp_args: gpr_optim_args + ira_align_args,
+        override_options: ['cpp_std=c++20'],
+        link_language: 'cpp',
+        link_depends: openblas_uma_link_depends,
+        build_rpath: gprn_rpath,
+        install_rpath: gprn_rpath,
+        install: true,
+    )
+endif
+
+if get_option('with_tests')
+    subdir('tests')
+    if conda_prefix != ''
+        test_env.set('CONDA_PREFIX', conda_prefix)
+    endif
+
     test(
         'gprd_rpath_pixi_mpi',
         find_program('python3'),
@@ -1650,36 +1699,6 @@ if get_option('with_tests')
         )
     endif
 
-    # gprn :: GP-accelerated NEB chain driver. Same dependency tree as
-    # gprd; the binary just dispatches to gpr::neb::gpNEB instead of
-    # atmd::AtomicDimer::execute. See main_neb.cpp. The IRAAlign helper
-    # (endpoint pre-assignment) links in always; libira itself only when
-    # with_ira built it, with an rpath onto the cmake-built libira.so.
-    # ira_stripped (when present) before env_libdir so a later
-    # automatic /usr or source-tree libira cannot beat the copy
-    # that dropped DT_NEEDED libopenblas. env_libdir still precedes
-    # host /usr/lib for pixi OpenMPI.
-    gprn_rpath = ira_libdir_used != '' ? ira_libdir_used : ''
-    if env_libdir != ''
-        if gprn_rpath != ''
-            gprn_rpath = gprn_rpath + ':' + env_libdir
-        else
-            gprn_rpath = env_libdir
-        endif
-    endif
-    gprn = executable(
-        'gprn',
-        ['main_neb.cpp'] + ira_align_sources,
-        dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps + ira_align_deps,
-        link_with: gprd_link_with,
-        cpp_args: gpr_optim_args + ira_align_args,
-        override_options: ['cpp_std=c++20'],
-        link_language: 'cpp',
-        link_depends: openblas_uma_link_depends,
-        build_rpath: gprn_rpath,
-        install_rpath: gprn_rpath,
-        install: true,
-    )
     if get_option('use_lammps').enabled()
         test(
             'test_lammps_oracle',

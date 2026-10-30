@@ -44,7 +44,8 @@ markers = [
 
 [tool.meson-python.args]
 setup = ['-Dwrap_mode=forcefallback', '-Ddefault_library=static',
-         '-Dwith_python=true', '-Dwith_tests=false', '-Ddo_install=false',
+         '-Dwith_python=true', '-Dwith_tests=false', '-Dwith_drivers=disabled',
+         '-Ddo_install=false',
          '-Duse_hdf5=false', '-Duse_capnp=false', '-Duse_chemfiles=false',
          '-Duse_highs=false', '-Duse_ceres=false',
          # Python wheels default to the single-process Eigen/OpenMP path.
