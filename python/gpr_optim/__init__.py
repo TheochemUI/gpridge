@@ -14,6 +14,11 @@ ASE / pyeonclient overlay entrypoints:
   - ``gpr_optim.ase_bridge`` / ``gpr_optim.pyeon_bridge`` -- Atoms and
     optional Matter path-matrix + oracle wiring.
 
+``GPNEB`` and ``GPDimer`` accept ASE-style ``logfile=`` / ``trajectory=``
+and ``attach()``, stepping once per oracle call. Library errors derive
+from ``gpr_optim.GPRidgeError`` (``gpr_optim.errors``), and
+``gpr_optim.__version__`` is the library version.
+
 Layered-chain configuration lives on the GP via
 ``gpr_optim.surrogate.Surrogate`` (immutable fluent builder).
 
