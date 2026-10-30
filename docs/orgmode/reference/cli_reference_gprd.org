@@ -1,0 +1,7 @@
+#+TITLE: gprd reference
+#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+
+#+begin_export rst
+.. include:: ../../cli_reference_gprd.md
+   :parser: myst_parser.sphinx_
+#+end_export

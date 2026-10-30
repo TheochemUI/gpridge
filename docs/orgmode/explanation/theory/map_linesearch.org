@@ -1,0 +1,37 @@
+#+TITLE: Objective precision in GP hyperparameter fits
+#+OPTIONS: toc:nil num:nil
+
+The MAP objective contains a log determinant, a quadratic solve, and prior
+penalties. Their floating-point errors can obscure small changes near a minimum.
+The rgmin adapter uses the Hager--Zhang approximate Wolfe value window for these
+fits, with relative parameter =epsilon = 1e-6=.
+
+For a descent direction =p=, write =phi(a) = F(theta + a p)=. A trial inside
+the value window must satisfy both endpoint slope tests:
+
+#+begin_example
+phi(a) - phi(0) <= epsilon |phi(0)|
+phi'(a) <= (2 c1 - 1) phi'(0)
+|phi'(a)| <= c2 |phi'(0)|
+#+end_example
+
+Here =phi'(0) < 0=, =0 < c1 < 1/2=, and =c1 < c2 < 1=.
+The solver checks finite values and gradients. Approximate Wolfe acceptance
+after coordinate clipping checks slopes along the actual displacement. Gradient stopping uses the
+configured tolerance independently of the value window.
+
+* Guarantees and limits
+
+For an exact quadratic restriction, the upper slope test implies Armijo decrease.
+Strong curvature also makes the secant product positive along a descent line.
+The rgmin Lean and SymPy checks establish these identities and inequalities.
+Sollya checks explicit binary64 examples where cancellation hides a decrease.
+
+For a general nonlinear objective, endpoint derivatives alone cannot prove decrease.
+If each reported value has absolute error at most =eta=, the window bounds the
+true increase by =epsilon |phi(0)| + 2 eta=, using the reported opening value.
+The configured window itself is not an error certificate for a covariance solve.
+
+The acceptance rule follows Hager and Zhang, SIAM Journal on Optimization 16
+(2005), equations 4.1--4.3, with the relative parameter from their numerical
+experiments: [[https://doi.org/10.1137/030601880][doi:10.1137/030601880]].

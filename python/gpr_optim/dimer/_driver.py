@@ -60,8 +60,8 @@ class GPDimer(ObservableDriver):
         Shared GP. If pre-fit (e.g. handed off from a GPNEB run),
         the dimer skips the cold-start SCG fit and warm-starts from
         the inherited theta + observations.
-    orient : (n_atoms, 3) array, optional
-        Initial dimer orientation. Defaults to a deterministic
+    orient : numpy.ndarray, optional
+        Initial dimer orientation, shape ``(n_atoms, 3)``. Defaults to a deterministic
         Gaussian seeded by ``seed``.
     seed : int, default 42
     model_profile : str or GPModelProfile or None
@@ -145,7 +145,7 @@ class GPDimer(ObservableDriver):
         outer relaxation phases. ``max_oracle_calls`` optionally bounds
         the true potential evaluations. Whichever limit is reached first
         ends the search unconverged: ``run`` returns ``False`` and
-        :attr:`termination_reason` names the cause. A diatomic or any
+        ``termination_reason`` names the cause. A diatomic or any
         system without a first-order saddle ends this way too.
 
         The driver invokes the C++ ``atmd::AtomicDimer`` through the

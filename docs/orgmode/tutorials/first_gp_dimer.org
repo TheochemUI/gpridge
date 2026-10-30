@@ -223,5 +223,5 @@ needs an exact internal configuration.
   contribute a new uncertainty arm.
 - =docs/orgmode/explanation/surrogate_loop.org= -- the math behind why
   this works.
-- =docs/orgmode/design/gp_module_layout.org= -- the C++ module
+- =docs/orgmode/development/design/gp_module_layout.org= -- the C++ module
   structure if you want to step into the underlying implementation.

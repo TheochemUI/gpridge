@@ -277,6 +277,8 @@ ForceFn = Callable[
     ],
     float,
 ]
+"""Force callback. It writes forces in place into the third argument and
+returns the total energy."""
 
 # rgpot-style callable: (positions [N,3], atomic_numbers [N], cell [3,3])
 # -> (energy, forces) or 3-tuple or 4-tuple with noise RMS channels.
@@ -286,6 +288,8 @@ RgPotFn = Callable[
     | tuple[float, NDArray[np.float64], float]
     | tuple[float, NDArray[np.float64], float, float],
 ]
+"""rgpot-style callable returning (energy, forces), optionally followed by
+one or two noise RMS channels."""
 
 class PotentialWrapper:
     """Plug-in oracle wrapper.
@@ -296,7 +300,8 @@ class PotentialWrapper:
 
     def __init__(self, fn: ForceFn) -> None: ...
     @staticmethod
-    def from_rgpot(pot: RgPotFn | Any) -> PotentialWrapper: ...
+    def from_rgpot(pot: RgPotFn | Any) -> PotentialWrapper:
+        """Wrap an rgpot ``PotentialBase`` or an rgpot-style callable."""
     def force(
         self,
         positions: NDArray[np.float64],

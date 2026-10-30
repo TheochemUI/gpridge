@@ -836,14 +836,14 @@ constexpr FlagDoc kFlagDocs[] = {
      "reproducible the distributed tile factorization and solves take their "
      "products from the CPU engine."},
     // -- L-BFGS inner relaxation --------------------------------------
-    {"NEB core", "--ci-index-certificate <bool>",
+    {"Trust / certificates", "--ci-index-certificate <bool>",
      "Additional true-PES first-order-saddle certificate on the converged "
      "climbing image. Measure the lowest curvatures and leave a higher-index "
      "stationary point along its offending mode. Default false."},
-    {"NEB core", "--band-midpoint-certificate <bool>",
+    {"Trust / certificates", "--band-midpoint-certificate <bool>",
      "Additional path-resolution certificate: relax segment midpoints and "
      "measure suspected ridges above the climbing image. Default false."},
-    {"NEB core", "--band-leak-bound <bool>",
+    {"Trust / certificates", "--band-leak-bound <bool>",
      "Require the measured chord-discretization leak to meet the force "
      "tolerance. Default false."},
     {"L-BFGS inner relaxation", "--neb-band-engine <kind>",
@@ -1054,7 +1054,7 @@ constexpr FlagDoc kFlagDocs[] = {
      "clears the same bar without having learned more; measured at nimages "
      "18 that stalls acquisition after about five points. Default 0, which "
      "disables the test and keeps the absolute bar alone."},
-    {"NEB core", "--gp-outer-budget-per-image <bool>",
+    {"GP model", "--gp-outer-budget-per-image <bool>",
      "Read --max-iterations as a budget per image rather than per run. The "
      "acquisition oracles about one image per outer iteration, so a band of "
      "n images needs n outers to be covered once; read absolutely the same "
@@ -1238,7 +1238,7 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--gp-anneal-every N",
      "Run the stage on every N-th full fit (0 = on the first and on "
      "evidence against the surrogate)"},
-    {"Certificates", "--ci-stencil-step ANGSTROM",
+    {"Trust / certificates", "--ci-stencil-step ANGSTROM",
      "Central-difference step of the climbing-image index certificate "
      "(0.01, the validation stencil's)"},
     {"GP model", "--gp-variance-subset N",
@@ -1377,9 +1377,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "Skip an IMSPE-triggered refit below this relative tolerance. "
      "Default 0."},
     // -- Oracle / potential ---------------------------------------------
-    {"Oracle", "--list-potentials",
+    {"Oracle / potential", "--list-potentials",
      "List native backends, aliases and build requirements."},
-    {"Oracle", "--potential-config <file>",
+    {"Oracle / potential", "--potential-config <file>",
      "Canonical rgpot PotentialConfig, encoded with Cap'n Proto."},
     {"Oracle / potential", "--potential <name>",
      "One of lj, morse, eam_al, tersoff, cuh2, xtb, gfn2, gfnff, metatomic, "
@@ -1442,14 +1442,14 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Oracle / potential", "--max-wall-seconds S",
      "Independent-restart wall-clock budget; 0 disables restarts. "
      "Default 0."},
-    {"NEB core", "--band-refinements N",
+    {"Trust / certificates", "--band-refinements N",
      "Certificate-driven band refinement passes; a converged band failing the "
      "CI-adjacent MEP certificate is retried at double the image count. 0 "
      "disables. Default 0."},
-    {"NEB core", "--band-certificate-force-scale F",
+    {"Trust / certificates", "--band-certificate-force-scale F",
      "Additional perpendicular true-force threshold (eV/A) at the CI "
      "neighbours. Non-positive disables this requirement. Default 0."},
-    {"NEB core", "--first-attempt-wall-seconds S",
+    {"Trust / certificates", "--first-attempt-wall-seconds S",
      "Wall budget for the coarsest refinement attempt so a grinding band "
      "yields to refinement. 0 uses --max-wall-seconds unchanged. Default 0."},
     {"NEB core", "--saddle-polish-force F",
@@ -1587,14 +1587,24 @@ void printGroupedHelp(const char* progname)
     for (const auto& e: kFlagDocs)
         width = std::max(width, std::strlen(e.spec));
 
-    const char* current_group = nullptr;
+    // One heading per group, in the order groups first appear, so a row
+    // listed away from the rest of its group still prints under it.
+    std::vector<const char*> groups;
     for (const auto& e: kFlagDocs) {
-        if (!current_group || std::strcmp(current_group, e.group) != 0) {
-            current_group = e.group;
-            std::cout << "\n" << colorizer.heading(current_group) << "\n";
+        const bool seen =
+            std::any_of(groups.begin(), groups.end(), [&](const char* g) {
+                return std::strcmp(g, e.group) == 0;
+            });
+        if (!seen) groups.push_back(e.group);
+    }
+    for (const char* group: groups) {
+        std::cout << "\n" << colorizer.heading(group) << "\n";
+        for (const auto& e: kFlagDocs) {
+            if (std::strcmp(e.group, group) != 0) continue;
+            std::cout << "  " << std::left
+                      << std::setw(static_cast<int>(width)) << e.spec << "  "
+                      << e.desc << "\n";
         }
-        std::cout << "  " << std::left << std::setw(static_cast<int>(width))
-                  << e.spec << "  " << e.desc << "\n";
     }
     std::cout << "\n--help, -h" << std::string(width - 8, ' ')
               << "  Show this help message and exit.\n";

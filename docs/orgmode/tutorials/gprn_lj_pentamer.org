@@ -1,0 +1,186 @@
+#+TITLE: First gprn band: Berry pseudorotation of a Lennard-Jones pentamer
+#+OPTIONS: toc:nil num:nil
+
+In this tutorial we run =gprn=, the GP-accelerated nudged elastic band
+driver, on a system that needs no external calculator: five atoms bound
+by the built-in Lennard-Jones oracle. The trigonal bipyramid exchanges
+its two axial atoms with two equatorial ones through a square-pyramidal
+saddle (a Berry pseudorotation). We finish with the barrier, the number
+of oracle calls it cost, and a plot of the energy profile:
+
+#+CAPTION: Energy along the converged GP-OIE band of the pentamer.
+[[file:../../orgmode/_static/gprn_lj5_profile.png]]
+
+* What you need
+
+- A =gprn= built with =-Duse_readcon=true= (see
+  [[file:../howto/installation.org][Installation]]). The commands below call it as =gprn=; put
+  =builddir= on your =PATH= or replace =gprn= with =./builddir/gprn=.
+- Python 3 for the endpoint script, and matplotlib for the plot. The
+  =analysis= pixi environment has both: =pixi shell -e analysis=.
+
+Work in a fresh directory:
+
+#+begin_src bash
+mkdir -p lj-pentamer
+cd lj-pentamer
+#+end_src
+
+* Step 1: write the two endpoints
+
+The reactant is the relaxed bipyramid with its axis along \(z\); the
+product is the same bipyramid with its axis along \(y\), after atoms 0
+and 1 have moved into the equatorial plane and atoms 3 and 4 onto the
+axis. Atom 2 is the pivot and stays put. The oracle uses
+\(\epsilon = 1\) eV and \(\sigma = 1\) Angstrom whatever the element,
+but =gprn= keeps every pair above 0.75 of its covalent-radius sum, so
+the files label the atoms Ne: its 0.87 Angstrom floor sits below the
+1.12 Angstrom pair distance, where argon's 1.59 Angstrom would refuse
+every geometry.
+
+#+begin_src bash
+cat > make_endpoints.py <<'EOF'
+r_ax, r_eq = 0.912939, 0.648996        # relaxed LJ bipyramid, Angstrom
+c, s = r_eq / 2, r_eq * 3 ** 0.5 / 2
+reactant = [(0, 0, r_ax), (0, 0, -r_ax), (r_eq, 0, 0), (-c, s, 0), (-c, -s, 0)]
+product = [(-c, 0, s), (-c, 0, -s), (r_eq, 0, 0), (0, r_ax, 0), (0, -r_ax, 0)]
+
+
+def write(name, atoms):
+    lines = ["LJ5", "Berry pseudorotation endpoint", "30.0 30.0 30.0",
+             "90.0 90.0 90.0", "0 0", "0 0 0", "1", str(len(atoms)),
+             "20.180", "Ne", "Coordinates of Component 1"]
+    for k, (x, y, z) in enumerate(atoms):
+        lines.append(f"{15 + x:.6f} {15 + y:.6f} {15 + z:.6f} 0 {k}")
+    with open(name, "w") as out:
+        out.write("\n".join(lines) + "\n")
+
+
+write("reactant.con", reactant)
+write("product.con", product)
+EOF
+python3 make_endpoints.py
+cat reactant.con
+#+end_src
+
+The last two columns of each atom row are the frozen flag (0: free) and
+the atom index.
+
+* Step 2: run the GP-accelerated band
+
+=--potential lj= selects the Lennard-Jones oracle and seven intermediate
+images give a nine-image band. =--gp-model-profile gprd_zbl= is the
+profile of the published benchmark runs. =--write-con= stores the final
+band, one frame per image with its energy in the frame header.
+
+#+begin_src bash
+gprn --reactant reactant.con --product product.con \
+     --potential lj --nimages 7 --gp-model-profile gprd_zbl \
+     --output neb.h5 --write-con band.con > gprn.log 2>&1
+grep -E '^(Barrier energy|Oracle calls:|Converged:)' gprn.log
+#+end_src
+
+The run takes about 10 s on one core and ends with
+
+#+begin_example
+Oracle calls: 17  (neb=17, dimer=0, certificate=0, transition=0)
+Barrier energy (eV): 0.623237  (forward: E_saddle - E_reactant)
+Converged: yes
+#+end_example
+
+The log above these lines records every outer iteration: which image
+the acquisition picked, the GP's force on the band, and the
+hyperparameter refits.
+
+* Step 3: compare with a true-force band
+
+=--nebmode standard= runs the same band on the oracle alone.
+
+#+begin_src bash
+gprn --reactant reactant.con --product product.con \
+     --potential lj --nimages 7 --nebmode standard \
+     --output neb-standard.h5 > standard.log 2>&1
+grep -E '^(Barrier energy|Oracle calls:|Converged:)' standard.log
+#+end_src
+
+#+begin_example
+Oracle calls: 93  (neb=93, dimer=0, certificate=0, transition=0)
+Barrier energy (eV): 0.623232  (forward: E_saddle - E_reactant)
+Converged: yes
+#+end_example
+
+The two barriers agree to 5e-6 eV. The GP band asked the oracle 17
+times, the true-force band 93 times. The saddle is the square pyramid:
+relaxing the pyramid's base edge and height with the Lennard-Jones
+energy alone gives -8.4806 eV, 0.6232 eV above the bipyramid's -9.1038
+eV.
+
+* Step 4: plot the energy profile
+
+The plot puts each image at its cumulative distance along the band, with
+energies relative to the reactant.
+
+#+begin_src bash :requires matplotlib
+cat > plot_profile.py <<'EOF'
+import json
+import math
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+
+def frames(path):
+    """(energy, free-atom coordinates) per frame of a readcon file."""
+    lines = open(path).read().splitlines()
+    i = 0
+    while i < len(lines):
+        meta = json.loads(lines[i + 1])
+        n_types = int(lines[i + 6].split()[0])
+        counts = [int(c) for c in lines[i + 7].split()[:n_types]]
+        j = i + 9
+        coords = []
+        for count in counts:
+            j += 2  # element symbol, "Coordinates of Component" line
+            for row in lines[j:j + count]:
+                x, y, z, fixed = row.split()[:4]
+                if fixed == "0":
+                    coords += [float(x), float(y), float(z)]
+            j += count
+        yield meta["energy"], coords
+        i = j
+
+
+energies, distance, previous = [], [0.0], None
+for energy, coords in frames("band.con"):
+    energies.append(energy)
+    if previous is not None:
+        distance.append(distance[-1] + math.dist(coords, previous))
+    previous = coords
+relative = [e - energies[0] for e in energies]
+print(f"{len(energies)} images, barrier {max(relative):.4f} eV")
+
+fig, ax = plt.subplots(figsize=(5, 3.2))
+ax.plot(distance, relative, "o-", color="#004D40")
+ax.set_xlabel("Distance along the band (Angstrom)")
+ax.set_ylabel("Energy relative to reactant (eV)")
+fig.tight_layout()
+fig.savefig("profile.png", dpi=150)
+EOF
+python3 plot_profile.py
+#+end_src
+
+#+begin_example
+9 images, barrier 0.6232 eV
+#+end_example
+
+=profile.png= is the figure at the top of this page.
+
+* What to try next
+
+- [[file:../howto/gpneb.org][Run GP-NEB with OIE acquisition]] covers the acquisition and trust
+  options that decide which image the oracle evaluates next.
+- [[file:../reference/cli_reference.org][The command-line reference]] lists every =gprn= flag, and
+  [[file:../reference/config_keys.org][the TOML keys]] give the same settings in a file.
+- [[file:first_gp_dimer.org][The first GP dimer search]] refines a saddle from Python.

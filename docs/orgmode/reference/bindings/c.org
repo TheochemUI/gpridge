@@ -1,0 +1,153 @@
+#+TITLE: C API
+#+OPTIONS: toc:nil num:nil
+
+#+begin_export rst
+C API
+=====
+#+end_export
+
+The C API is one header, =gpr/capi/gpr_optim_c.h=, and the shared library
+=libgpr_optim=. It runs the dimer, NEB and minimizer searches with a C
+callback as the oracle, and exposes the GP model for direct training and
+prediction.
+
+* Tutorial: a Muller-Brown band in C
+
+Build gpridge with Meson and install it (=meson install -C build=), then
+compile the example below. The pkg-config file adds the include path and
+the library.
+
+#+INCLUDE: "../../../../examples/capi_neb_muller_brown.c" src c
+
+#+begin_src bash
+cc examples/capi_neb_muller_brown.c $(pkg-config --cflags --libs gpr_optim) -lm
+./a.out
+#+end_src
+
+The program prints the version and the linear-algebra backend, one line
+per image, and the barrier. On a ScaLAPACK build:
+
+#+begin_example
+gpr_optim 0.3.0, linear algebra: scalapack (reproducible)
+image 0  E =  -146.700
+image 1  E =   -96.180
+image 2  E =   -40.665
+image 3  E =   -45.454
+image 4  E =   -72.498
+image 5  E =   -79.471
+image 6  E =   -72.410
+image 7  E =   -90.233
+image 8  E =  -108.167
+converged 1 after 191 oracle calls, barrier 106.03
+#+end_example
+
+Image 2 sits on the saddle near (-0.82, 0.62), at -40.66, so the barrier
+above minimum A (-146.70) is 106.03; image 5 lies next to the intermediate
+minimum near (-0.05, 0.47), at -80.77. The same file builds and runs in the test suite as
+=example_capi_neb_muller_brown=.
+
+* Reference
+
+** Errors
+
+Every =int= function returns =GPR_SUCCESS= (0) or a negative status; a
+constructor returns =NULL=. A failing call leaves a message in
+=gpr_last_error()= and its status in =gpr_last_status()=, both
+thread-local, so a =NULL= from =gpr_neb_search= still says why. No call
+aborts the process: C++ exceptions stop at the boundary.
+
+| Status                  | Meaning                                                   |
+|-------------------------+-----------------------------------------------------------|
+| =GPR_ERR_NULL_HANDLE=   | A handle argument is =NULL=                               |
+| =GPR_ERR_INVALID_ARG=   | A pointer, size or value is out of range                  |
+| =GPR_ERR_NOT_TRAINED=   | The model has no training data                            |
+| =GPR_ERR_ALLOC=         | Memory allocation failed                                  |
+| =GPR_ERR_SIZE_LIMIT=    | The problem exceeds an index limit (LP64 ScaLAPACK, MKL)   |
+| =GPR_ERR_ORACLE=        | The oracle failed past the bound the search tolerates     |
+| =GPR_ERR_UNSUPPORTED=   | A feature, library, provider or CPU extension is missing  |
+| =GPR_ERR_ABI=           | Header and library ABI versions disagree                  |
+| =GPR_ERR_INTERNAL=      | Any other failure; the message names it                   |
+
+=gpr_status_name(status)= gives the name, =gpr_last_error_copy(buf, n)=
+copies the message into a caller buffer with =snprintf= semantics.
+
+** Oracle failures
+
+A callback reports a failed evaluation by writing a non-finite energy or
+force. The dimer and NEB searches treat it as a rejected trial: no
+training row, a shorter next step. More than eight consecutive failures,
+or a failure the search cannot step around (an endpoint or an image of the initial band, which have no
+measured state to fall back to), returns
+=GPR_ERR_ORACLE=. =gpr_minimize= has no rejected-trial path and returns
+=GPR_ERR_ORACLE= at the first failure. A call to =gpr_potential_force= on
+a handle whose callback fails returns =GPR_ERR_ORACLE= as well.
+
+** Searches
+
+| Entry point                 | Callback              | Outcome                                     |
+|-----------------------------+-----------------------+---------------------------------------------|
+| =gpr_dimer_search_report=   | =gpr_potential_t=     | =gpr_dimer_report_t=: converged, stop reason, curvature, force, calls |
+| =gpr_dimer_search=, =gpr_dimer_search_potential= | =gpr_force_fn=, =gpr_potential_t= | curvature and call counts |
+| =gpr_neb_search=, =gpr_neb_search_potential= | =gpr_oracle_fn=, =gpr_potential_t= | =gpr_neb_t= result handle |
+| =gpr_minimize=              | =gpr_oracle_fn=       | final point, converged flag, calls          |
+
+A dimer search that stops without meeting the force criterion returns
+=GPR_SUCCESS= with =converged= 0; =stop= says why (=GPR_DIMER_STOP_*=). The
+report is versioned by size: set =report.struct_size = sizeof report=. Its
+=max_oracle_calls= field is read as a budget before the search starts.
+=gpr_potential_from_force= turns a =gpr_force_fn= into a potential handle
+for the report entry point.
+
+=gpr_neb_result_convergence_status= distinguishes a band that met the
+force tolerance from one that stopped at the resolution of its model.
+
+** Runtime configuration
+
+These are the =gprd= and =gprn= options of the same names, process-wide;
+set them before a search starts.
+
+| Call                                  | CLI option                          |
+|---------------------------------------+-------------------------------------|
+| =gpr_set_linalg_mode("library")=      | =--linalg-mode library=             |
+| =gpr_set_linalg_threads(n)=           | =--linalg-threads n=                |
+| =gpr_set_training_product("scheme2:int8")= | =--training-product-library scheme2:int8= |
+| =gpr_check_model_package(path)=       | the check =--potential uma= runs    |
+
+=gpr_set_training_product= accepts =""= (native), a =scheme2:= specification
+(=:moduli=N :bits=B :provider=mkl|onednn|builtin|cuda :library=PATH=) or the
+path of a library implementing the v1 training-product ABI. A malformed
+specification is =GPR_ERR_INVALID_ARG=; a library or provider that cannot
+load is =GPR_ERR_UNSUPPORTED=, and the previous selection stays.
+=gpr_backend_name=, =gpr_mpi_*= and =gpr_omp_max_threads= describe the
+build and the process.
+
+** ABI and versioning
+
+=GPR_C_ABI_MAJOR= and =GPR_C_ABI_MINOR= in the header give the ABI it
+declares; =gpr_abi_version= gives the ABI of the loaded library. Call
+=GPR_ABI_CHECK()= once at start: it fails with =GPR_ERR_ABI= when the
+library is older than the header or of another major version. The minor
+version counts additions; a changed struct layout, signature or removed
+symbol raises the major version. ABI 1.1 adds the Section 12 calls, the
+dimer report, the NEB convergence status, =gpr_potential_from_force=,
+=gpr_last_status=, =gpr_last_error_copy=, =gpr_status_name= and four
+status codes, and changes no existing declaration. =abi/gpr_optim_c.symbols=
+records every function; the suite fails when the header, that record and
+the library disagree.
+
+** Ownership and threads
+
+Each =*_create= has a =*_destroy= that accepts =NULL=. Outputs are
+caller-allocated arrays whose sizes the header states. A handle is used by
+one thread at a time; distinct handles may be used concurrently. The
+Section 12 calls are process-wide.
+
+** Building against the library
+
+#+begin_src bash
+pkg-config --cflags --libs gpr_optim     # -I<prefix>/include -L<prefix>/lib -lgpr_optim
+pkg-config --variable=c_abi_minor gpr_optim
+#+end_src
+
+The header compiles as C99 and as C++; the suite builds a C99 test with
+=-Wall -Wextra -Wpedantic -Werror=.

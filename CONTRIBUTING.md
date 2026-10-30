@@ -99,7 +99,7 @@ pixi run -e python bench
 This compiles and runs `scripts/bench_compare.nim`, which creates isolated
 `uv` venvs and a git worktree, builds both branches in parallel, benchmarks
 them sequentially (to avoid CPU contention), then compares with
-[asv-spyglass](https://github.com/airspeed-velocity/asv-spyglass).
+[asv-spyglass](https://github.com/airspeed-velocity/asv_spyglass).
 
 ```bash
 # Compare against a different base branch
@@ -133,18 +133,26 @@ evaluation, optimizer iteration loops):
 
 ## Sphinx Documentation
 
-User-facing documentation lives in `docs/orgmode/` as Org-mode files.
-The C++ API is generated two ways. Doxygen XML is folded into the
-Sphinx book via doxyrest. A sibling doxyYoda HTML tree lands in
-`docs/build/api-cpp/`. gproptim.rgoswami.me is a coming-soon page
-and serves neither.
+User-facing documentation lives in `docs/orgmode/` as Org-mode files,
+arranged as tutorials, how-to guides, explanation, reference and
+development pages, and is published at
+<https://theochemui.github.io/gpridge/>. The C++ API is generated two
+ways. Doxygen XML is folded into the Sphinx site via doxyrest. A sibling
+doxyYoda HTML tree lands in `docs/build/api-cpp/`.
 
 ```bash
-# Convert org → rst, then build Sphinx HTML
-cd docs && emacs --batch --load export.el
+# Full site (org -> rst, Doxygen, Sphinx) + sibling doxyYoda HTML
+pixi run -e docs docbld
+
+# Sphinx only; nitpicky, and any warning fails the build
 pixi run -e docs sphinxbld
 
-# Full book + sibling doxyYoda HTML
-pixi run -e docs setup-doxyrest
-pixi run -e docs docbld
+# Reference pages: TOML keys, CLI flags and the Fortran API
+pixi run -e docs check-docs-reference
 ```
+
+`check-docs-reference` fails when a TOML key, a CLI flag or a public
+Fortran symbol is missing from its reference page;
+`pixi run -e docs gen-config-reference` and
+`pixi run -e docs gen-fortran-reference` regenerate the two generated
+pages.

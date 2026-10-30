@@ -24,7 +24,7 @@ $Cxx.namespace("gpr::schema");
 # Standing project rule: NO environment variables. Every option is a
 # discoverable, documented config field here. To add an option, add a
 # field to the relevant sub-struct (never an env var, never a bare CLI
-# strcmp). See docs/orgmode/design/params_capnp.org for the rationale,
+# strcmp). See docs/orgmode/development/design/params_capnp.org for the rationale,
 # the full migration table, and the extension recipe.
 #
 # Layout: small reusable enums and building-block structs first, then

@@ -45,10 +45,12 @@ configuration is constructed.
 
 The TOML reader maps `[run]`, `[band]`, `[band.lbfgs]`, `[band.mmf]`, `[gp]`,
 `[gp.hssvd]`, `[uncertainty]`, `[acquisition]`, `[trust]`, `[oracle]`,
-and `[oracle.metatomic]` through `schema/params.capnp`. Trace settings belong
-to `[run]`. Unknown enum
+`[oracle.metatomic]` and `[linalg]` through `schema/params.capnp`. Trace
+settings belong to `[run]`. Unknown enum
 names and incompatible value types raise an error. The loader reads the
-supported keys in those tables; unrecognized keys are ignored.
+supported keys in those tables; unrecognized keys are ignored. The
+{doc}`TOML configuration keys <config_keys>` page lists every key with its
+type, gprn flag, default and meaning.
 
 The following `[gp]` fields are applied when supplied. Omission preserves the
 GP initialization value, and an explicit zero remains a supplied value:

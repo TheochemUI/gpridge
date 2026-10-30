@@ -1,0 +1,161 @@
+#+TITLE: The joint energy-force Gaussian process
+#+AUTHOR: Theochem UI
+#+OPTIONS: toc:nil num:t
+
+An oracle call in GPRidge never returns an energy alone: every
+call to the wrapped potential returns \(E(x)\) and the Cartesian
+gradient \(\nabla E(x)\) together (see [[file:../surrogate_loop.org][The surrogate loop]]). The model
+that consumes those observations does not fit three independent
+models for the force components and a fourth for the energy.
+It fits one latent scalar function and treats every observed force
+component as a linear (differential) functional of that same
+function. This page derives the consequence of that choice: the
+energy-force covariance is fixed once the scalar kernel is fixed,
+and the resulting force field is conservative by construction, not
+by penalty.
+
+* One latent function, four covariance blocks
+
+Let \(f\) be the latent scalar process, \(f \sim \mathcal{GP}(0,
+k)\), and identify \(f(x) = E(x)\). Because differentiation is
+linear, \(f(x)\) and \(-\partial_{x_a} f(x)\) are jointly Gaussian
+for a differentiable kernel \(k\), and every covariance between an
+energy observation and a force component reduces to a covariance
+between \(f\) and a partial derivative of \(f\). Writing \(K_{EE}\)
+for the energy-energy block, \(K_{EF}\) for energy-force,
+\(K_{FE}\) for force-energy, and \(K_{FF}\) for force-force,
+
+\[
+K_{EE}(x,y) = k(x,y), \qquad
+K_{EF}(x,y) = -\nabla_y k(x,y),
+\]
+\[
+K_{FE}(x,y) = -\nabla_x k(x,y), \qquad
+K_{FF}(x,y) = \nabla_x \nabla_y^\top k(x,y).
+\]
+
+Every block is a derivative of the *same* scalar function
+\(k(x,y)\); nothing about the force blocks introduces a new
+covariance structure. =scripts/derive_symmetry_adapted_joint_gp.py=
+checks this symbolically
+(function =joint_energy_force_blocks=, theorem
+=theorem_joint_blocks_are_invariant_and_equivariant=): differentiating
+one scalar kernel produces an energy block that is invariant under a
+relabeling of identical atoms and force blocks that transform
+equivariantly under the same relabeling, because both are literally
+partial derivatives of the one invariant scalar.
+
+The script goes one step further (theorem
+=theorem_joint_tensor_is_one_feature_gram=) and shows the full block
+tensor is itself a Gram matrix. For a feature-map kernel
+\(k(x,y)=\phi(x)^\top\phi(y)\), stack the feature and its negated
+Jacobian into one factor,
+
+\[
+\Phi(x) = \begin{pmatrix} \phi(x) \\ -J_\phi(x)^\top \end{pmatrix},
+\]
+
+and the joint block tensor equals \(\Phi(x)\Phi(y)^\top\) exactly.
+A Gram matrix is PSD for any feature map, so the
+joint energy-force covariance is PSD without any separate argument
+about differentiability or block symmetry: it is a Gram matrix
+because the construction is a Gram matrix. That is the
+sense in which =derive_soft_geodesic_energy_force_gp.py= and
+=derive_symmetry_adapted_joint_gp.py= both build every additive term
+as an explicit feature map rather than patching a
+differentiated kernel after the fact (see [[file:soft_geodesic_heat_kernel.org][The soft geodesic
+heat-kernel prior]]).
+
+* Curl-free by construction
+
+A GP posterior draw over \(f\) is, for a smooth kernel, almost
+surely a smooth scalar function. If the model reports the force as
+\(F(x) = -\nabla f(x)\) for that same \(f\), then
+
+\[
+\nabla \times F = \nabla \times (-\nabla f) \equiv 0
+\]
+
+identically, for every draw and for the posterior mean alike: the
+posterior mean force is a finite linear combination of
+\(x\)-derivatives of the kernel, \(\sum_i \alpha_i \, (-\nabla_x
+k(x, x_i))\) type terms, which is still the negative gradient of the
+scalar function \(\sum_i \alpha_i\, k(x,x_i)\). The predicted force
+field has zero curl everywhere the kernel is twice differentiable,
+with no extra term added to enforce it.
+
+Contrast this with training three independent scalar GPs, one per
+Cartesian force component. Nothing in that construction ties
+\(F_x\), \(F_y\), \(F_z\) back to a common potential; three
+independently-fitted, independently-noisy models will not
+generally satisfy \(\nabla \times F = 0\), so the resulting surrogate
+would not correspond to any potential energy surface. The joint
+energy-force GP avoids that failure mode structurally: differentiating
+one scalar function makes the zero-curl property automatic. No
+constraint gets imposed, checked, or projected out afterward.
+
+* The production kernel: SexpatCF over inverse distances
+
+The scalar kernel used in practice is =gpr::SexpatCF=, a squared
+exponential evaluated not on raw Cartesian coordinates but on the
+inverse-distance descriptor \(\phi(x)\) built by
+=gpr::InverseDistanceDescriptor=. Every feature of \(\phi(x)\) is
+\(1/r_{ab}\) for one atom pair \(a,b\) (moving-moving pairs first,
+then moving-frozen pairs), and each pair carries a *pairtype*: a
+C-H pair and a C-C pair are different pairtypes with independently
+fitted ARD length scales.
+
+The kernel is
+
+\[
+k(x,y) = \sigma^2 \exp\!\left(
+  -\tfrac{1}{2} \sum_{\text{pt}} \frac{\big(\phi_{\text{pt}}(x) -
+  \phi_{\text{pt}}(y)\big)^2}{\ell_{\text{pt}}^2}
+\right),
+\]
+
+with \(\sigma^2\) the signal variance (=magnSigma2=) and
+\(\ell_{\text{pt}}\) the per-pairtype length scale
+(=SexpatCF::lengthScale=, one entry per pairtype; internally packed
+in log space so =buildSharedKernel= evaluates \(\exp(\theta_0)\cdot
+\exp(-\tfrac12 \sum_{\text{pt}} \exp(-2\theta_{1+\text{pt}}) \cdot
+d_{\text{pt}})\)). A shorter \(\ell_{\text{pt}}\) lets the model
+resolve sharper curvature along the bond coordinate of one pairtype
+without over-smoothing the rest; that is the practical reason
+SexpatCF carries one length scale per pairtype rather than one
+global length scale.
+
+Because energy and force observations are always expressed in
+Cartesian coordinates, the code applies the derivative-block theorem
+above through the Jacobian of the descriptor map
+(=InverseDistanceDescriptor::computeWithJacobian=,
+\(J(f, 3a+d) = +(x_a-x_b)_d / r_{ab}^3\) for the feature built from
+pair \((a,b)\)). Composing a smooth Jacobian with a Gram-factor
+kernel preserves the Gram structure by the ordinary chain rule, so
+the block tensor built by =ginput2=/=ginput3=/=ginput4= and the
+=calculateGradOfCovMatrixWithDerivatives*= family is exactly
+\(K_{EE}, K_{EF}, K_{FE}, K_{FF}\) as derived above, with \(x\)
+replaced by \(\phi(x)\) throughout. The inverse-distance choice also
+keeps the descriptor finite through linear (collinear) geometries,
+where a bond-angle chart would have a coordinate singularity; see
+theorem =theorem_linear_geometry_descriptor_is_regular= in
+[[file:soft_geodesic_heat_kernel.org][The soft geodesic heat-kernel prior]] for the exact check.
+
+* Verification
+
+All claims on this page are checked without finite differences in
+=scripts/derive_symmetry_adapted_joint_gp.py=:
+
+#+begin_src bash
+pixi run -e symbolic derive-symmetry-adapted-joint-gp
+#+end_src
+
+The script also checks that a molecular permutation-symmetry
+group layers on top of this construction (Reynolds-projecting
+the base kernel keeps every block PSD and the correct
+invariant/equivariant symmetry), and that projecting only an additive
+extra term without also projecting the base kernel is *not*
+sufficient to restore permutation symmetry of the composite
+(=theorem_partial_projection_leaves_composite_wrong=). That result
+matters directly for the additive geodesic term introduced in
+[[file:soft_geodesic_heat_kernel.org][The soft geodesic heat-kernel prior]].

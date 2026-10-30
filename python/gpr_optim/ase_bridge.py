@@ -32,6 +32,7 @@ from gpr_optim._adapters import (
 ase_potential = _ase_potential_fn
 
 OracleFn = Callable[[np.ndarray], Tuple[float, np.ndarray]]
+"""Signature of an oracle. It takes flat positions and returns the energy and the flat gradient."""
 
 
 def require_ase():

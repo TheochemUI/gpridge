@@ -1,0 +1,7 @@
+#+TITLE: Variational atomic environments
+#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+
+#+begin_export rst
+.. include:: ../../atomic_environments.md
+   :parser: myst_parser.sphinx_
+#+end_export
