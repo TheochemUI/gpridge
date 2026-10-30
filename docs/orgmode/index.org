@@ -126,9 +126,8 @@ gpr_optim project).  It provides:
 
 The pages below are the Doxygen XML tree folded into this handbook via
 doxyrest. A standalone doxyYoda HTML tree (inline source, treeview)
-lands at =docs/build/api-cpp/= after =pixi run -e docs docbld=.
-gproptim.rgoswami.me is a coming-soon page and does not serve this book
-or that tree.
+is published beside this site as
+[[https://theochemui.github.io/gpridge/api-cpp/index.html][api-cpp]].
 
 #+begin_export rst
 .. toctree::

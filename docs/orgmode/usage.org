@@ -160,6 +160,7 @@ Observations use row-major matrices where rows = number of observations:
 | ~G~   | ~(n_obs, 3 * n_moving)~     | Gradients (not forces)           |
 
 * C++ API
-The headers are the sibling doxyYoda tree at =docs/build/api-cpp/= after
-=pixi run -e docs docbld=. This book is the install, theory, and Python
-API. Neither is on gproptim.rgoswami.me (coming soon).
+The C++ headers are documented in the C++ API section of this site and,
+with inline sources and a tree view, in the standalone
+[[https://theochemui.github.io/gpridge/api-cpp/index.html][doxyYoda tree]].
+=pixi run -e docs docbld= writes both under =docs/build/=.

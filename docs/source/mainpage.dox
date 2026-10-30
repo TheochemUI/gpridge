@@ -1,11 +1,12 @@
-/*! \mainpage gpr_optim C++ API
-
-The Sphinx book (install, theory, Python API) is unpublished.
-<code>pixi run -e docs docbld</code> writes that book and this tree to
-<code>docs/build/</code> and <code>docs/build/api-cpp/</code>.
-gproptim.rgoswami.me is a coming-soon page and serves neither.
+/*! \mainpage GPRidge C++ API
 
 This tree is the C++ headers under <code>backend/</code>, <code>gpr/</code>,
 <code>data_types/</code>, <code>structures/</code>, and <code>managers/</code>.
+
+The user documentation (installation, tutorials, theory, the command-line
+and TOML references, the Python and Fortran APIs) is at
+<a href="https://theochemui.github.io/gpridge/">theochemui.github.io/gpridge</a>.
+<code>pixi run -e docs docbld</code> writes that site and this tree to
+<code>docs/build/</code> and <code>docs/build/api-cpp/</code>.
 
 */
