@@ -130,8 +130,18 @@ public:
     [[nodiscard]] std::vector<ArchivedRow> fetchAll(
         uint32_t limit = 0) const noexcept
     {
+        return fetchFrom(0, limit);
+    }
+
+    /// Fetch the archived rows from index \p first onward (append order),
+    /// up to \p limit of them (0 = no limit). A session that joins an
+    /// archive already holding rows passes the size() it saw on joining,
+    /// so it reads back only what it appended itself.
+    [[nodiscard]] std::vector<ArchivedRow> fetchFrom(
+        uint64_t first, uint32_t limit = 0) const noexcept
+    {
         std::vector<ArchivedRow> rows;
-        if (open_) rows = fetchLocal(limit);
+        if (open_) rows = fetchLocal(first, limit);
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
         if (process_group_.is_distributed()) {
             uint64_t count = rows.size();
@@ -172,17 +182,19 @@ public:
     }
 
 private:
-    [[nodiscard]] std::vector<ArchivedRow> fetchLocal(uint32_t limit) const
+    [[nodiscard]] std::vector<ArchivedRow> fetchLocal(uint64_t first,
+                                                      uint32_t limit) const
     {
         std::vector<ArchivedRow> rows;
         (void)rkrdb_archive_flush(id_);
         uint64_t count = 0;
         if (rkrdb_archive_count(id_, &count) != RKRDB_OK) return rows;
-        if (limit != 0 && count > limit) count = limit;
+        if (first >= count) return rows;
+        if (limit != 0 && count - first > limit) count = first + limit;
         std::vector<double> pos(3 * natoms_);
         std::vector<double> forces(3 * natoms_);
-        rows.reserve(static_cast<std::size_t>(count));
-        for (uint64_t i = 0; i < count; ++i) {
+        rows.reserve(static_cast<std::size_t>(count - first));
+        for (uint64_t i = first; i < count; ++i) {
             double energy = 0.0;
             if (rkrdb_archive_fetch(id_, i, pos.data(), forces.data(),
                                     static_cast<uint32_t>(natoms_),
