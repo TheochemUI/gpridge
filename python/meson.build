@@ -9,6 +9,11 @@ py.extension_module(
     cpp_args: gpr_optim_args,
     install: true,
     subdir: 'gpr_optim',
+    # libgpr_canonical_tiles sits next to _core in a wheel (meson.build).
+    # The wheel ships the build-tree binary, so the origin must be in the
+    # build RPATH; the build tree itself resolves through $ORIGIN/..
+    build_rpath: gpr_wheel_origin,
+    install_rpath: gpr_wheel_rpath,
     # No limited_api: nanobind 2.10's vectorcall macros need
     # PY_VECTORCALL_ARGUMENTS_OFFSET which is only in the full C API,
     # not the stable limited ABI <3.12. Build per-interpreter ABI.
@@ -24,6 +29,9 @@ py.install_sources(
     'gpr_optim/ase_active_gp.py',
     'gpr_optim/ase_bridge.py',
     'gpr_optim/engine.py',
+    'gpr_optim/errors.py',
+    'gpr_optim/_observers.py',
+    'gpr_optim/_version.py',
     'gpr_optim/pyeon_bridge.py',
     'gpr_optim/session.py',
     'gpr_optim/py.typed',

@@ -16,8 +16,10 @@ from typing import Any, List, Sequence
 
 import numpy as np
 
+from gpr_optim._observers import ObservableDriver
 
-class GPNEB:
+
+class GPNEB(ObservableDriver):
     """GP-accelerated NEB chain driver (ASE images + calculator + GP).
 
     Prefer :class:`~gpr_optim.session.GPNEBSession` when composing steps
@@ -29,6 +31,19 @@ class GPNEB:
     Pass ``gprd_zbl`` for the Baker production board. Acquisition
     stays the historical ``ucb`` default; the recorded board still passes
     :func:`gpr_optim.baker_board.production_baker_high_level_kwargs`.
+
+    Like an ASE optimizer, the driver takes ``logfile`` and ``trajectory``
+    and offers :meth:`attach`; a step is one oracle (true potential)
+    evaluation, because the outer loop runs in C++. Every evaluated
+    geometry, energy and force set reaches the log, the trajectory and
+    the attached observers::
+
+        from ase.io import Trajectory
+
+        with GPNEB(images, oracle=calc, gp=gp, logfile="-",
+                   trajectory="oracle.traj") as neb:
+            neb.attach(lambda: print(neb.last_atoms.get_potential_energy()))
+            neb.run(fmax=0.05)
     """
 
     def __init__(
@@ -57,6 +72,8 @@ class GPNEB:
         dimer_imspe_soft_threshold: float = 0.0,
         theta_shift_skip_tol: float = 0.0,
         theta_shift_skip_auto: bool = False,
+        logfile: Any = None,
+        trajectory: Any = None,
     ):
         from gpr_optim.session import GPNEBSession
 
@@ -84,6 +101,8 @@ class GPNEB:
             dimer_imspe_soft_threshold=dimer_imspe_soft_threshold,
             theta_shift_skip_tol=theta_shift_skip_tol,
             theta_shift_skip_auto=theta_shift_skip_auto,
+            logfile=logfile,
+            trajectory=trajectory,
         )
         # Public mirrors for back-compat attribute access
         self.images = self._session.images
@@ -131,31 +150,7 @@ class GPNEB:
         from gpr_optim.session import GPNEBSession
 
         sess = GPNEBSession.from_matters(initial, final, n_intermediate, **kwargs)
-        return cls(
-            sess.images,
-            oracle=sess.oracle,
-            gp=sess.gp,
-            climb=sess.climb,
-            spring_constant=sess.spring_constant,
-            seed=sess.seed,
-            use_idpp=sess.use_idpp,
-            verbose=sess.verbose,
-            acquisition=sess.acquisition,
-            model_profile=sess.model_profile,
-            geometric_spring=sess.geometric_spring,
-            use_sidpp=sess.use_sidpp,
-            sidpp_alpha=sess.sidpp_alpha,
-            use_mmf=sess.use_mmf,
-            rg_minmode_dimer=sess.rg_minmode_dimer,
-            rgsaddle_library=sess.rgsaddle_library,
-            dimer_max_rot_iter=sess.dimer_max_rot_iter,
-            dimer_eval_image1=sess.dimer_eval_image1,
-            dimer_variance_tau_rel=sess.dimer_variance_tau_rel,
-            dimer_variance_tau_abs=sess.dimer_variance_tau_abs,
-            dimer_imspe_soft_threshold=sess.dimer_imspe_soft_threshold,
-            theta_shift_skip_tol=sess.theta_shift_skip_tol,
-            theta_shift_skip_auto=sess.theta_shift_skip_auto,
-        )
+        return cls._from_session(sess)
 
     @classmethod
     def from_endpoints(cls, reactant, product, n_intermediate: int, **kwargs):
@@ -163,7 +158,16 @@ class GPNEB:
         from gpr_optim.session import GPNEBSession
 
         sess = GPNEBSession.from_endpoints(reactant, product, n_intermediate, **kwargs)
-        return cls(
+        return cls._from_session(sess)
+
+    @property
+    def observers(self):
+        """The session's :class:`~gpr_optim._observers.OracleObservers`."""
+        return self._session.observers
+
+    @classmethod
+    def _from_session(cls, sess):
+        neb = cls(
             sess.images,
             oracle=sess.oracle,
             gp=sess.gp,
@@ -188,6 +192,9 @@ class GPNEB:
             theta_shift_skip_tol=sess.theta_shift_skip_tol,
             theta_shift_skip_auto=sess.theta_shift_skip_auto,
         )
+        # The session opened any log or trajectory; share it, do not reopen.
+        neb._session.observers = sess.observers
+        return neb
 
     @property
     def n_images(self) -> int:

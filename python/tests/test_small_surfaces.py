@@ -33,7 +33,7 @@ def test_label_of_a_backend_other_than_map_or_laplace_slice():
 
 
 def test_baker_board_rejects_an_unknown_override():
-    pytest.importorskip("gpr_optim._core")
+    import gpr_optim._core  # noqa: F401
     from gpr_optim.baker_board import production_baker_gpneb_config
 
     with pytest.raises(AttributeError, match="no field 'not_a_field'"):
@@ -49,7 +49,7 @@ def test_missing_extension_is_reported_against_the_name_that_needed_it(monkeypat
 
 
 def test_calculator_evaluates_an_rgpot_style_potential():
-    pytest.importorskip("gpr_optim._core")
+    import gpr_optim._core  # noqa: F401
     ase = pytest.importorskip("ase")
     from ase import Atoms
 

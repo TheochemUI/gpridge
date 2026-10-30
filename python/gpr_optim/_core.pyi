@@ -9,8 +9,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from enum import IntEnum
+from collections.abc import Callable, Sequence
+from enum import Enum, IntEnum
 from typing import Any
 
 import numpy as np
@@ -18,69 +18,69 @@ from numpy.typing import NDArray
 
 # ---------- Enums ----------------------------------------------------
 
-class DistanceMetricType(IntEnum):
-    MAX_1D_LOG: DistanceMetricType
-    RMSD: DistanceMetricType
-    EMD: DistanceMetricType
+class DistanceMetricType(Enum):
+    MAX_1D_LOG = 0
+    RMSD = 1
+    EMD = 2
 
 class FrozenAndMovingAtoms(IntEnum):
-    MOVING_ATOM: FrozenAndMovingAtoms
-    FROZEN_ATOM: FrozenAndMovingAtoms
+    MOVING_ATOM = 0
+    FROZEN_ATOM = 1
 
 class DebugLevels(IntEnum):
-    DEBUG_L0: DebugLevels
-    DEBUG_L1: DebugLevels
-    DEBUG_L2: DebugLevels
-    DEBUG_L3: DebugLevels
+    DEBUG_L0 = 0
+    DEBUG_L1 = 1
+    DEBUG_L2 = 2
+    DEBUG_L3 = 3
 
 class OptimizationAlgorithms(IntEnum):
-    SCG_opt: OptimizationAlgorithms
-    INLA_opt: OptimizationAlgorithms
+    SCG_opt = 0
+    INLA_opt = 1
 
 class UncertaintyMode(IntEnum):
-    MAP: UncertaintyMode
-    LAPLACE: UncertaintyMode
-    LAPLACE_SLICE: UncertaintyMode
-    EB: UncertaintyMode
-    BMA: UncertaintyMode
-    SVGD: UncertaintyMode
+    MAP = 0
+    LAPLACE = 2
+    LAPLACE_SLICE = 5
+    EB = 3
+    BMA = 1
+    SVGD = 4
 
 class HyperparameterOptimizationMode(IntEnum):
-    SCG: HyperparameterOptimizationMode
-    INLA: HyperparameterOptimizationMode
-    MAP_LBFGS: HyperparameterOptimizationMode
+    SCG = 0
+    INLA = 1
+    MAP_LBFGS = 2
 
 class HyperparameterObjectiveMode(IntEnum):
-    NLML: HyperparameterObjectiveMode
-    LOO: HyperparameterObjectiveMode
-    LOCAL_LOO: HyperparameterObjectiveMode
+    NLML = 0
+    LOO = 1
+    LOCAL_LOO = 2
 
 class GPModelProfile(IntEnum):
-    CHEMGP: GPModelProfile
-    GPRD_ZBL: GPModelProfile
-    EXTENDED: GPModelProfile
+    CHEMGP = 0
+    GPRD_ZBL = 1
+    EXTENDED = 2
 
 class LinalgMode(IntEnum):
-    REPRODUCIBLE: LinalgMode
-    LIBRARY: LinalgMode
+    REPRODUCIBLE = 0
+    LIBRARY = 1
 
 class NEBMode(IntEnum):
-    Standard: NEBMode
-    AIE: NEBMode
-    OIE: NEBMode
-    GP_AIE: NEBMode
-    GP_OIE: NEBMode
+    Standard = 0
+    AIE = 1
+    OIE = 2
+    GP_AIE = 3
+    GP_OIE = 4
 
 class AcquisitionType(IntEnum):
-    MaxForce: AcquisitionType
-    MaxVariance: AcquisitionType
-    UCB: AcquisitionType
-    ThompsonSampling: AcquisitionType
-    IMSPE: AcquisitionType
-    ExpectedImprovement: AcquisitionType
-    PriorityCascade: AcquisitionType
-    TPE: AcquisitionType
-    PSBAX: AcquisitionType
+    MaxForce = 1
+    MaxVariance = 0
+    UCB = 2
+    ThompsonSampling = 3
+    IMSPE = 4
+    ExpectedImprovement = 5
+    PriorityCascade = 6
+    TPE = 7
+    PSBAX = 8
 
 class BandEngineKind(IntEnum):
     """Inner-band stepper.
@@ -90,10 +90,10 @@ class BandEngineKind(IntEnum):
     rgsaddle when rgsaddle_library loads.
     """
 
-    InternalLbfgs: BandEngineKind
-    RgLbfgs: BandEngineKind
-    RgFire: BandEngineKind
-    Rgsaddle: BandEngineKind
+    InternalLbfgs = 0
+    RgLbfgs = 1
+    RgFire = 2
+    Rgsaddle = 3
 
 # ---------- NEB path steps (nanobind; pyeonclient-style) ------------
 
@@ -385,7 +385,54 @@ class GaussianProcessRegression:
         """Owned copy of the posterior mean weights.
 
         Length is ``n_obs * (1 + n_coords)``. The array does not alias model
-        storage. Raises ``ValueError`` when the model has no weight vector.
+        storage. Raises ``NotTrainedError`` (a ``ValueError``) when the
+        model has no weight vector.
+        """
+        ...
+    def get_length_scales(self) -> list[float]:
+        """Fitted Sexpat length scales, one per pair type."""
+        ...
+    def set_length_scales(self, length_scales: Sequence[float]) -> None:
+        """Set the Sexpat length scales, one per pair type."""
+        ...
+    def get_magn_sigma2(self) -> float:
+        """Fitted signal variance of the Sexpat kernel."""
+        ...
+    def set_magn_sigma2(self, magn_sigma2: float) -> None:
+        """Seed the Sexpat signal variance."""
+        ...
+    def get_noise_sigma2(self) -> float:
+        """Fitted likelihood noise variance."""
+        ...
+    def set_noise_sigma2(self, sigma2: float) -> None: ...
+    def set_optimize_noise(self, enabled: bool) -> None:
+        """Let the optimizer move the likelihood noise variance (NLML only)."""
+        ...
+    def get_hyperparameter_objective_mode(self) -> HyperparameterObjectiveMode: ...
+    def set_hyperparameter_objective_mode(
+        self, mode: HyperparameterObjectiveMode
+    ) -> None:
+        """Objective the hyperparameters are fitted on."""
+        ...
+    def set_model_profile(self, profile: GPModelProfile) -> None:
+        """Apply a kernel/prior profile (chemgp, gprd_zbl, extended)."""
+        ...
+    def get_use_ff_prior_mean(self) -> bool: ...
+    def set_use_ff_prior_mean(self, use: bool) -> None:
+        """Subtract the Teng Morse force-field prior mean from the targets."""
+        ...
+    def set_use_zbl_prior_mean(self, use: bool) -> None:
+        """Subtract the ZBL repulsive prior mean from the targets."""
+        ...
+    def set_use_ls_prior(self, use: bool) -> None:
+        """Karvonen length-scale prior on the fit (gprn --ls-prior)."""
+        ...
+    def refresh_full_data_posterior_if_objective_stationary(
+        self, observations: Observation
+    ) -> tuple[bool, float]:
+        """Stationarity check of the fitted objective on new data.
+
+        Returns ``(held_or_stepped, shift_norm)``.
         """
         ...
     @property
@@ -525,19 +572,32 @@ class OCINEBConfig:
 class GPNEBResult:
     """Result of a gp_neb run. The .path holds the converged image chain."""
 
-    converged: bool
-    convergence_status: str
-    oracle_calls: int
-    oracle_calls_endpoints: int
-    oracle_calls_initial: int
-    oracle_calls_outer: int
-    oracle_calls_validation: int
-    oracle_calls_to_convergence: int
-    outer_iterations: int
-    max_energy_image: int
-    barrier_energy: float
-    max_force_history: list[float]
-    path: NEBPath | None
+    @property
+    def converged(self) -> bool: ...
+    @property
+    def convergence_status(self) -> str: ...
+    @property
+    def oracle_calls(self) -> int: ...
+    @property
+    def oracle_calls_endpoints(self) -> int: ...
+    @property
+    def oracle_calls_initial(self) -> int: ...
+    @property
+    def oracle_calls_outer(self) -> int: ...
+    @property
+    def oracle_calls_validation(self) -> int: ...
+    @property
+    def oracle_calls_to_convergence(self) -> int: ...
+    @property
+    def outer_iterations(self) -> int: ...
+    @property
+    def max_energy_image(self) -> int: ...
+    @property
+    def barrier_energy(self) -> float: ...
+    @property
+    def max_force_history(self) -> list[float]: ...
+    @property
+    def path(self) -> NEBPath | None: ...
 
     def image_energies(self) -> NDArray[np.float64]: ...
     def image_positions(self, i: int) -> NDArray[np.float64]: ...
@@ -545,12 +605,18 @@ class GPNEBResult:
 class OCINEBResult:
     """Result of a run_ocineb run: NEB summary plus dimer accounting."""
 
-    neb_result: GPNEBResult
-    dimer_ran: bool
-    dimer_converged: bool
-    dimer_oracle_calls: int
-    mmf_bursts: int
-    barrier_energy: float
+    @property
+    def neb_result(self) -> GPNEBResult: ...
+    @property
+    def dimer_ran(self) -> bool: ...
+    @property
+    def dimer_converged(self) -> bool: ...
+    @property
+    def dimer_oracle_calls(self) -> int: ...
+    @property
+    def mmf_bursts(self) -> int: ...
+    @property
+    def barrier_energy(self) -> float: ...
 
 def gp_neb(
     oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],

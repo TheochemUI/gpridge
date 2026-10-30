@@ -22,6 +22,12 @@ from ctypes.util import find_library
 
 import numpy as np
 
+from gpr_optim.errors import EngineError
+
+# A wheel installs libgpr_engine next to this module (meson.build).
+_PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
+_PACKAGED_NAMES = ("libgpr_engine.so", "libgpr_engine.dylib")
+
 # Acquire reasons, mirroring rgpot_engine_acquire_reason.
 ACQUIRE_VARIANCE = 1
 ACQUIRE_CERTIFY = 2
@@ -55,6 +61,10 @@ def _default_library_path():
     explicit = os.environ.get("GPR_ENGINE_LIBRARY")
     if explicit:
         return explicit
+    for name in _PACKAGED_NAMES:
+        packaged = os.path.join(_PACKAGE_DIR, name)
+        if os.path.isfile(packaged):
+            return packaged
     found = find_library("gpr_engine")
     return found or "libgpr_engine.so"
 
@@ -111,8 +121,9 @@ class ActiveGPEngine:
         reported to the engine as a recoverable failure, which leaves
         the row unlearned rather than corrupting the model.
     library : str, optional
-        Path to ``libgpr_engine.so``. Defaults to ``GPR_ENGINE_LIBRARY``
-        then to the loader's search path.
+        Path to ``libgpr_engine.so``. Defaults to ``GPR_ENGINE_LIBRARY``,
+        then the copy a wheel installs inside the package, then the
+        loader's search path.
     sigma_lo_factor, sigma_hi_factor : float, optional
         The two-sided gate, in multiples of the model's own likelihood
         noise. Below the low factor the model answers; above the high
@@ -158,7 +169,7 @@ class ActiveGPEngine:
                 ctypes.byref(gate), ctypes.sizeof(gate), errbuf, 512
             )
         if not handle:
-            raise RuntimeError(
+            raise EngineError(
                 "rgpot_engine_create failed: " + errbuf.value.decode(errors="replace")
             )
         self._handle = handle
@@ -170,8 +181,9 @@ class ActiveGPEngine:
         self._c_update = _UPDATE_FN(self._note_update)
         callbacks = _Callbacks(None, self._c_oracle, self._c_acquire, self._c_update)
         self._callbacks = callbacks
-        if self._lib.rgpot_engine_set_callbacks(handle, ctypes.byref(callbacks)) != 0:
-            raise RuntimeError("rgpot_engine_set_callbacks rejected the oracle")
+        rc = self._lib.rgpot_engine_set_callbacks(handle, ctypes.byref(callbacks))
+        if rc != 0:
+            raise EngineError("rgpot_engine_set_callbacks rejected the oracle", rc)
 
     def _bind(self):
         lib = self._lib
@@ -252,7 +264,7 @@ class ActiveGPEngine:
         rc = self._lib.rgpot_engine_hint(self._handle, None, 0, error, len(error))
         if rc != 0:
             detail = error.value.decode("utf-8", errors="replace")
-            raise RuntimeError(f"rgpot_engine_hint returned {rc}: {detail}")
+            raise EngineError(f"rgpot_engine_hint returned {rc}: {detail}", rc)
 
     def force(self, positions, atomic_numbers, box=None, *, incorporate=True):
         """Energy, forces and predictive variance at one geometry.
@@ -287,7 +299,7 @@ class ActiveGPEngine:
             None,
         )
         if rc != 0:
-            raise RuntimeError(f"rgpot_engine_force returned {rc}")
+            raise EngineError(f"rgpot_engine_force returned {rc}", rc)
         if incorporate:
             self.incorporate()
         return energy.value, forces, variance.value
