@@ -37,12 +37,16 @@ missing cell produces a warning and a transport box for an isolated molecule.
 Let q_j = sqrt(M) x_j, h = beta hbar/N and beta_N = beta/N. The primitive
 uniform-ring action relative to the same native transition state is
 
-  S_rel = sum_j [ |q_(j+1)-q_j|^2/(2h) + h (V(x_j)-V_TS) ].
+#+begin_example
+S_rel = sum_j [ |q_(j+1)-q_j|^2/(2h) + h (V(x_j)-V_TS) ].
+#+end_example
 
 Its mass-coordinate dynamical matrix is D = Hessian(S)/h, with blocks
 
-  D_jj = M^(-1/2) Hessian(V_j) M^(-1/2) + 2 I/h^2,
-  D_(j,j+1) = -I/h^2,
+#+begin_example
+D_jj = M^(-1/2) Hessian(V_j) M^(-1/2) + 2 I/h^2,
+D_(j,j+1) = -I/h^2,
+#+end_example
 
 including the cyclic closing link. Hessians used for proposing optimization
 steps do not substitute for these physical curvatures.
@@ -59,8 +63,10 @@ Excluding that phase direction, exactly one negative eigenvalue is required.
 Define B_N = sum_j |q_(j+1)-q_j|^2. With the prime excluding the six rigid
 modes and the phase mode, the reference convention is
 
-  Q_inst,vib = N^7 sqrt(2 pi N B_N/(beta hbar^2))
-               product'_k [ beta_N hbar sqrt(|lambda_k|) ]^(-1).
+#+begin_example
+Q_inst,vib = N^7 sqrt(2 pi N B_N/(beta hbar^2))
+             product'_k [ beta_N hbar sqrt(|lambda_k|) ]^(-1).
+#+end_example
 
 The absolute value retains the unstable direction's magnitude; it does not
 turn an arbitrary multiple-index stationary point into a rate saddle.
@@ -74,10 +80,14 @@ Let I_bar be the molecular inertia tensor summed over all beads and divided
 by N. Translation cancels against the matched TST reference. For the same
 reaction channel and symmetry convention,
 
-  log(k_inst/k_TST) = (1/2) log(det(I_bar)/det(I_TS))
-                   + log Q_inst,vib - log Q_TS,vib - S_rel/hbar,
+#+begin_example
+log(k_inst/k_TST) = (1/2) log(det(I_bar)/det(I_TS))
+                 + log Q_inst,vib - log Q_TS,vib - S_rel/hbar,
+#+end_example
 
-  log Q_TS,vib = -sum_(omega_k>0) log[2 sinh(beta hbar omega_k/2)].
+#+begin_example
+log Q_TS,vib = -sum_(omega_k>0) log[2 sinh(beta hbar omega_k/2)].
+#+end_example
 
 The large-argument implementation uses x + log(-expm1(-2x)) for
 log[2 sinh(x)], avoiding exponential overflow. The molecular calculation
@@ -86,15 +96,19 @@ without the corresponding reactant partition function and volume convention.
 
 For a unimolecular rate, the matched primitive reactant partition is
 
-  log Q_R,vib(N) = -sum_a log[2 sinh(N asinh(beta hbar omega_a/(2N)))].
+#+begin_example
+log Q_R,vib(N) = -sum_a log[2 sinh(N asinh(beta hbar omega_a/(2N)))].
+#+end_example
 
 This expression is the exact product over the finite-ring Matsubara
 frequencies of each positive reactant vibration. With the action measured
 relative to that reactant,
 
-  log k = log(g) - log(2 pi beta hbar)
-        + (1/2) log(det(I_bar)/det(I_R))
-        + log Q_inst,vib - log Q_R,vib(N) - S_R/hbar.
+#+begin_example
+log k = log(g) - log(2 pi beta hbar)
+      + (1/2) log(det(I_bar)/det(I_R))
+      + log Q_inst,vib - log Q_R,vib(N) - S_R/hbar.
+#+end_example
 
 The channel multiplicity g is supplied explicitly. Atomic units give k in
 inverse atomic time; converting to inverse picoseconds divides by
@@ -107,8 +121,10 @@ the ring as [q_0,...,q_(m-1),q_(m-1),...,q_0]. It fixes the time phase by
 reflection while retaining the physical unstable direction. With h equal
 to the full-ring time step, its action is
 
-  S = 2 h sum_(j=0)^(m-1) V_j
-      + (1/h) sum_(j=0)^(m-2) |q_(j+1)-q_j|^2.
+#+begin_example
+S = 2 h sum_(j=0)^(m-1) V_j
+    + (1/h) sum_(j=0)^(m-2) |q_(j+1)-q_j|^2.
+#+end_example
 
 The native stationary equation is grad(V_j) + (L q)_j/h^2 = 0, where L is
 the open-chain Laplacian: degree one at the two ends and degree two in the
@@ -129,14 +145,20 @@ projecting out those rigid modes.
 
 The block kernel returns
 
-  log D_normalized = log |det(K_restricted)| - sum_j log det(L_j).
+#+begin_example
+log D_normalized = log |det(K_restricted)| - sum_j log det(L_j).
+#+end_example
 
 For n = N d coordinates and k = 7 constraints,
 
-  log D_normalized = log |det(D_restricted)| + (2 n-k) log h,
+#+begin_example
+log D_normalized = log |det(D_restricted)| + (2 n-k) log h,
+#+end_example
 
-  log product'_a [h sqrt(|lambda_a|)]^(-1)
-      = -(1/2) log D_normalized + (k/2) log h.
+#+begin_example
+log product'_a [h sqrt(|lambda_a|)]^(-1)
+    = -(1/2) log D_normalized + (k/2) log h.
+#+end_example
 
 This supplies the same ring measure without constructing a complete nodal
 Hessian or its eigenspectrum. The explicit phase plane and the phase
@@ -183,9 +205,11 @@ it is distinct from solving the period condition with the spatial method.
 For a quadratic bath with block curvature [[A,B],[B^T,C]], Gaussian
 elimination at Matsubara frequency nu gives
 
-  D_eff(nu) = nu^2 I + A - B (C+nu^2 I)^(-1) B^T
-            = A - B C^(-1) B^T
-              + nu^2 [I + B C^(-1)(C+nu^2 I)^(-1) B^T].
+#+begin_example
+D_eff(nu) = nu^2 I + A - B (C+nu^2 I)^(-1) B^T
+          = A - B C^(-1) B^T
+            + nu^2 [I + B C^(-1)(C+nu^2 I)^(-1) B^T].
+#+end_example
 
 This is the reduced GLE matrix. The bath determinant is retained along
 with the reduced action. Static relaxation alone omits its frequency
@@ -199,11 +223,15 @@ eigenvalues lambda_m = 4 sin^2(pi m/N)/h^2. In the static-relaxation
 convention V = V_ad(x) + 1/2 (y-E^(-1)C^T x)^T E (y-E^(-1)C^T x),
 the active mode curvature is
 
-  A + K_m,     K_m = C [E^(-1) - (E + lambda_m I)^(-1)] C^T.
+#+begin_example
+A + K_m,     K_m = C [E^(-1) - (E + lambda_m I)^(-1)] C^T.
+#+end_example
 
 If E u_l = epsilon_l u_l and c_l = C u_l, then
 
-  K_m = sum_l lambda_m/[epsilon_l (epsilon_l + lambda_m)] c_l c_l^T.
+#+begin_example
+K_m = sum_l lambda_m/[epsilon_l (epsilon_l + lambda_m)] c_l c_l^T.
+#+end_example
 
 This gives K_0 = 0, avoiding a second static relaxation, and tends to
 C E^(-1) C^T at high frequency. The full finite-ring determinant factors
@@ -215,21 +243,27 @@ The frequency-diagonal formula assumes equal time steps and the same harmonic
 bath E and coupling C at every bead. For nonuniform Gaussian links, assemble
 the cyclic Hessian directly. Write link i between nodes i and i+1 as
 
-  S_i = 1/2 x_i^T A_i x_i + 1/2 x_(i+1)^T B_i x_(i+1)
-        - x_i^T L_i x_(i+1).
+#+begin_example
+S_i = 1/2 x_i^T A_i x_i + 1/2 x_(i+1)^T B_i x_(i+1)
+      - x_i^T L_i x_(i+1).
+#+end_example
 
 The ring Hessian has diagonal blocks A_i+B_(i-1), upper cyclic blocks -L_i,
 and lower cyclic blocks -L_i^T. Let U be an orthonormal retained spatial basis
 and V its orthogonal complement; apply Q=I_N tensor [U,V] to the full Hessian:
 
-  Q^T K Q = [ K_aa  K_ab ]
-            [ K_ba  K_bb ].
+#+begin_example
+Q^T K Q = [ K_aa  K_ab ]
+          [ K_ba  K_bb ].
+#+end_example
 
 When K_bb is positive definite, exact Gaussian elimination gives
 
-  K_eff = K_aa - K_ab K_bb^(-1) K_ba,
-  det(K) = det(K_bb) det(K_eff),
-  inertia(K) = inertia(K_bb) + inertia(K_eff).
+#+begin_example
+K_eff = K_aa - K_ab K_bb^(-1) K_ba,
+det(K) = det(K_bb) det(K_eff),
+inertia(K) = inertia(K_bb) + inertia(K_eff).
+#+end_example
 
 For a phase normal wholly in the retained space, the same factorization holds
 after restricting K_eff to the transverse plane. The determinant normalization
