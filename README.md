@@ -270,6 +270,20 @@ link LAMMPS; point `LAMMPC_LIBRARY` at an embed build of lammpc:
       --potential lammps --lammps-params examples/lammps/lj-cut.params \
       --gp-nonperiodic true
 
+Optional CP2K oracle (libcp2k via `libcp2k_engine.so`), shared by `gprd` and
+`gprn`. The plugin is built with `-Duse_capnp=true` and does not link CP2K;
+it loads rgpot's libcp2k shim `libcp2kc_rgpot.so` (rgpot `-Dwith_cp2k=enabled`).
+The default deck is PBE, DZVP-MOLOPT-SR-GTH and GTH-PBE at 650/70 Ry with UKS;
+a `cp2k` arm in `--potential-config` replaces it:
+
+    export CP2KC_LIBRARY=/path/to/libcp2kc_rgpot.so
+    export CP2K_DATA_DIR=/path/to/cp2k/data
+    ./builddir/gprd --pos pos.con --orient dir.dat \
+      --potential cp2k --cp2k-eps-scf 1e-9 --cp2k-max-scf 30
+
+`-Duse_cp2k=enabled` registers `test_cp2k_engine`, a diamond Si8 single point
+through the arm, under that environment.
+
 
 <a id="sec:standalone-gp"></a>
 
