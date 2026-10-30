@@ -403,6 +403,7 @@ foreach quantum_case : [
     ['instanton_rate_posterior', 'InstantonRatePosteriorTest.cpp'],
     ['ring_centroid_spread', 'RingCentroidSpreadTest.cpp'],
     ['harmonic_bead_correction', 'HarmonicBeadCorrectionTest.cpp'],
+    ['ring_bath_kernel', 'RingBathKernelTest.cpp'],
 ]
     quantum_executable = executable(
         'test_quantum_' + quantum_case[0],
