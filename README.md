@@ -221,7 +221,7 @@ use the reproducer's pinned configurations.
 
 An A/B benchmark comparison script compares the current branch against a base
 branch (default: `main`) using [ASV](https://asv.readthedocs.io/) and
-[asv-spyglass](https://github.com/airspeed-velocity/asv-spyglass):
+[asv-spyglass](https://github.com/airspeed-velocity/asv_spyglass):
 
     pixi run -e python bench              # compare HEAD vs main
     pixi run -e python -- nim r scripts/bench_compare.nim develop  # explicit base
@@ -399,10 +399,16 @@ distributed backends (`scalapack`, `slate`) activate MPI automatically
 
 ## Documentation
 
-Documentation is built with Sphinx (Shibuya theme) and includes C++ API
-reference generated via Doxygen + doxyrest:
+The documentation is published at
+[theochemui.github.io/gpridge](https://theochemui.github.io/gpridge/):
+tutorials (a GP dimer in Python, a `gprn` band on the command line),
+how-to guides, the theory, the `gprn`, `gprd` and TOML references, and
+the Python, Fortran and C++ APIs. The C++ headers are also browsable as
+a standalone [Doxygen tree](https://theochemui.github.io/gpridge/api-cpp/index.html).
 
-    pixi run -e docs setup-doxyrest
+The site is built with Sphinx (Shibuya theme) from the org sources under
+`docs/orgmode/`, with the C++ API generated via Doxygen + doxyrest:
+
     pixi run -e docs docbld
     # Serve locally
     pixi run -e docs srv_docs

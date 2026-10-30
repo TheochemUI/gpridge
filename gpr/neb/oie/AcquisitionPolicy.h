@@ -7,7 +7,7 @@
  * @brief TPE-style OIE acquisition over the discrete interior-image axis.
  *
  * Ports the validated prototype refs/tpe_oie_prototype.py to C++, per the
- * design doc docs/orgmode/design/oie_tpe_acquisition.org. The policy scores
+ * design doc docs/orgmode/development/design/oie_tpe_acquisition.org. The policy scores
  * every interior NEB image for either force accuracy or saddle-identity
  * resolution and selects the oracle target by the Tree-structured Parzen
  * Estimator good/bad density ratio (Bergstra 2011, Optuna's TPESampler).

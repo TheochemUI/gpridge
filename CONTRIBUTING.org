@@ -1,55 +1,23 @@
-* Contributing to ~gpr_optim~
-
-Thank you for considering contributing to ~gpr_optim~!  We appreciate your
-interest in making this project better.
-
-** Code of Conduct
+* Contributing
 :PROPERTIES:
-:CUSTOM_ID: sec:code-of-conduct
-:END:
-Please read and adhere to our [[https://github.com/TheochemUI/gpridge/blob/main/CODE_OF_CONDUCT.md][Code of Conduct]] to maintain a safe, welcoming,
-and inclusive environment.
-
-** Types of Contributions
-:PROPERTIES:
-:CUSTOM_ID: sec:contribution-types
-:END:
-We welcome various forms of contributions:
-
-- *Bug Reports*: Feel free to report any bugs you encounter.
-- *Documentation*: Typos, clarity issues, or missing guides---your help is
-  welcome here.
-- *Feature Discussions/Requests*: Got an idea?  Open an issue to discuss its
-  potential.
-- *Code Contributions*: All code contributions are welcome.
-
-** Using Co-Authored-By in Git Commits
-:PROPERTIES:
-:CUSTOM_ID: sec:co-authored
-:END:
-We encourage the use of [[https://docs.github.com/en/github/committing-changes-to-your-project/creating-a-commit-with-multiple-authors][co-authored commits]] for collaborative efforts.
-This helps in giving credit to all contributors for their work.
-
-#+begin_example
-Co-authored-by: name <name@example.com>
-Co-authored-by: another-name <another-name@example.com>
-#+end_example
-
-** Development
-:PROPERTIES:
-:CUSTOM_ID: sec:development
+:CUSTOM_ID: sec:contributing
 :END:
 
-*** Local Development
+We love pull requests from everyone. By participating in this project, you
+agree to abide by the [[https://github.com/TheochemUI/gpridge/blob/main/CODE_OF_CONDUCT.md][code of conduct]].
+
+** Getting Started
 :PROPERTIES:
-:CUSTOM_ID: sec:local-dev
+:CUSTOM_ID: sec:getting-started
 :END:
-Use [[https://prefix.dev/][pixi]] to handle dependencies:
 
 #+begin_src bash
+# Clone and set up
+git clone https://github.com/TheochemUI/gpridge.git
+cd gpridge
 pixi shell
 
-# Build and test (C++)
+# Build and test
 meson setup builddir -Dwith_tests=true
 meson compile -C builddir
 meson test -C builddir
@@ -62,59 +30,54 @@ pixi run -e python build
 pixi run -e python test
 #+end_src
 
-A ~pre-commit~ job is set up on CI to enforce consistent styles.  It is
-advisable to set it up locally as well using [[https://github.com/astral-sh/uv][uv]] for isolation:
+** Submitting Changes
+:PROPERTIES:
+:CUSTOM_ID: sec:submitting
+:END:
+
+*Do* run ~pre-commit~ before actually submitting pull requests!
 
 #+begin_src bash
-# Run before committing
 uvx prek -a
-# Or install the git hook to enforce this
+#+end_src
+
+For best results, consider installing the ~git~ hook as well.
+
+#+begin_src bash
 uvx prek install
 #+end_src
 
-Note that the ~readme~ file is generated from ~README.org~.
+Push to your fork and [[https://github.com/TheochemUI/gpridge/compare][submit a pull request]].
 
-*** Pixi Tasks
+At this point you're waiting on us. We like to at least comment on pull requests
+within four business days (and, typically, three business days). We may suggest
+some changes or improvements or alternatives.
+
+Some things that will increase the chance that your pull request is accepted:
+
+- Write tests.
+- Follow the commit style below.
+- Add a [[https://towncrier.readthedocs.io/][towncrier]] news fragment to ~docs/newsfragments/~.
+
+** Pixi Tasks
 :PROPERTIES:
 :CUSTOM_ID: sec:pixi-tasks
 :END:
 
-| Task       | Command                       | Environment | Description                      |
-|------------+-------------------------------+-------------+----------------------------------|
-| Build      | ~pixi run -e python build~    | ~python~    | Build Python bindings            |
-| Test       | ~pixi run -e python test~     | ~python~    | Run pytest suite                 |
-| Bench      | ~pixi run -e python bench~    | ~python~    | A/B benchmark comparison vs main |
-| Docs       | ~pixi run -e docs docbld~     | ~docs~      | Sphinx book + doxyYoda C++ HTML  |
-| Serve docs | ~pixi run -e docs srv_docs~   | ~docs~      | Build and serve docs locally     |
-
-*** Benchmarking
-:PROPERTIES:
-:CUSTOM_ID: sec:benchmarking
-:END:
-Before submitting performance-related PRs, run the A/B benchmark comparison
-to verify there's no regression:
-
-#+begin_src bash
-pixi run -e python bench
-#+end_src
-
-This compiles and runs ~scripts/bench_compare.nim~, which creates isolated
-~uv~ venvs and a git worktree, builds both branches in parallel, benchmarks
-them sequentially (to avoid CPU contention), then compares with
-[[https://github.com/airspeed-velocity/asv-spyglass][asv-spyglass]].  Results are saved in ~.asv/results/~.
-
-#+begin_src bash
-# Compare against a different base branch
-pixi run -e python -- nim r scripts/bench_compare.nim develop
-
-# Keep venvs and results for debugging
-pixi run -e python -- nim r scripts/bench_compare.nim main --keep-venvs
-#+end_src
+| Task       | Command                      | Environment | Description                      |
+|------------+------------------------------+-------------+----------------------------------|
+| Build      | ~pixi run -e python build~   | ~python~    | Build Python bindings            |
+| Test       | ~pixi run -e python test~    | ~python~    | Run pytest suite                 |
+| Bench      | ~pixi run -e python bench~   | ~python~    | A/B benchmark comparison vs main |
+| Docs       | ~pixi run -e docs docbld~    | ~docs~      | Sphinx book + doxyYoda C++ HTML  |
+| Sphinx     | ~pixi run -e docs sphinxbld~ | ~docs~      | Build Sphinx user docs           |
+| Serve docs | ~pixi run -e docs srv_docs~  | ~docs~      | Build and serve docs locally     |
 
 ** Commit Style
 :PROPERTIES:
 :CUSTOM_ID: sec:commit-style
 :END:
+
 A sample *good commit* is:
 
 #+begin_example
@@ -133,10 +96,36 @@ The commit should clearly have:
 - An /(optional)/ paragraph explaining why the change was done.
 - *Co-authorship* is mandatory if applicable.
 
+** Benchmarking
+:PROPERTIES:
+:CUSTOM_ID: sec:benchmarking
+:END:
+
+Before submitting performance-related PRs, run the A/B benchmark comparison
+to verify there's no regression:
+
+#+begin_src bash
+pixi run -e python bench
+#+end_src
+
+This compiles and runs ~scripts/bench_compare.nim~, which creates isolated
+~uv~ venvs and a git worktree, builds both branches in parallel, benchmarks
+them sequentially (to avoid CPU contention), then compares with
+[[https://github.com/airspeed-velocity/asv_spyglass][asv-spyglass]].
+
+#+begin_src bash
+# Compare against a different base branch
+pixi run -e python -- nim r scripts/bench_compare.nim develop
+
+# Keep venvs and results for debugging
+pixi run -e python -- nim r scripts/bench_compare.nim main --keep-venvs
+#+end_src
+
 ** Code Style
 :PROPERTIES:
-:CUSTOM_ID: sec-code-style
+:CUSTOM_ID: sec:code-style
 :END:
+
 - C++ code is formatted with ~clang-format~ (configuration at ~.clang-format~).
 - Python code follows standard formatting conventions.
 - Nim scripts use standard Nim style (camelCase procs, 2-space indent).
@@ -144,8 +133,9 @@ The commit should clearly have:
 
 ** Performance Guidelines
 :PROPERTIES:
-:CUSTOM_ID: sec-performance
+:CUSTOM_ID: sec:performance
 :END:
+
 When working on performance-critical code (distance computation, gradient
 evaluation, optimizer iteration loops):
 
@@ -155,29 +145,35 @@ evaluation, optimizer iteration loops):
   x2-dependent inverse distances, frozen atom positions)
 - *Avoid heap allocations* inside iteration loops: pre-allocate vectors
   before the loop and reuse with ~.noalias()~
-- *Use* ~.noalias()~ for matrix products where destination doesn't alias
-  source
+- *Use* ~.noalias()~ for matrix products where destination doesn't alias source
 - *Always benchmark* before and after with ~pixi run -e python bench~
 - Add a [[https://towncrier.readthedocs.io/][towncrier]] news fragment under ~docs/newsfragments/~ (category: ~changed~)
 
 ** Sphinx Documentation
 :PROPERTIES:
-:CUSTOM_ID: sec-sphinx-docs
+:CUSTOM_ID: sec:sphinx-docs
 :END:
-User-facing documentation lives in ~docs/orgmode/~ as Org-mode files.
-To build:
+
+User-facing documentation lives in ~docs/orgmode/~ as Org-mode files,
+arranged as tutorials, how-to guides, explanation, reference and
+development pages, and is published at
+[[https://theochemui.github.io/gpridge/]]. The C++ API is generated two
+ways. Doxygen XML is folded into the Sphinx site via doxyrest. A sibling
+doxyYoda HTML tree lands in ~docs/build/api-cpp/~.
 
 #+begin_src bash
-# Convert org → rst, then build Sphinx HTML
-cd docs && emacs --batch --load export.el
-pixi run -e docs sphinxbld
-#+end_src
-
-The C++ API is generated two ways. Doxygen XML is folded into the
-Sphinx book via doxyrest. A sibling doxyYoda HTML tree (inline
-source, treeview) lands in =docs/build/api-cpp/=:
-
-#+begin_src bash
-pixi run -e docs setup-doxyrest
+# Full site (org -> rst, Doxygen, Sphinx) + sibling doxyYoda HTML
 pixi run -e docs docbld
+
+# Sphinx only; nitpicky, and any warning fails the build
+pixi run -e docs sphinxbld
+
+# Reference pages: TOML keys, CLI flags and the Fortran API
+pixi run -e docs check-docs-reference
 #+end_src
+
+~check-docs-reference~ fails when a TOML key, a CLI flag or a public
+Fortran symbol is missing from its reference page;
+~pixi run -e docs gen-config-reference~ and
+~pixi run -e docs gen-fortran-reference~ regenerate the two generated
+pages.

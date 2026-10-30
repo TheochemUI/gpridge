@@ -197,7 +197,7 @@ def test_smoke_compat_reaches_main(extra_argv):
 
 
 def test_gprn_production_baker_board_cli_args():
-    """Classic board flags dump to the values documented in howto_gpneb.
+    """Classic board flags dump to the values documented in howto/gpneb.
 
     Stack: gprd_zbl, max_variance, use-mmf false, nimages 8. This is the
     recorded production board (goalBN / docs), not the residual flux harness.

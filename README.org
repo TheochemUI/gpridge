@@ -206,7 +206,7 @@ CLI flags and a ~params.capnp~ config file (~--config~) is in
 :END:
 An A/B benchmark comparison script compares the current branch against a base
 branch (default: ~main~) using [[https://asv.readthedocs.io/][ASV]] and
-[[https://github.com/airspeed-velocity/asv-spyglass][asv-spyglass]]:
+[[https://github.com/airspeed-velocity/asv_spyglass][asv-spyglass]]:
 
 #+begin_src bash
 pixi run -e python bench              # compare HEAD vs main
@@ -295,11 +295,17 @@ distributed backends (~scalapack~, ~slate~) activate MPI automatically
 :PROPERTIES:
 :CUSTOM_ID: sec:docs
 :END:
-Documentation is built with Sphinx (Shibuya theme) and includes C++ API
-reference generated via Doxygen + doxyrest:
+The documentation is published at
+[[https://theochemui.github.io/gpridge/][theochemui.github.io/gpridge]]:
+tutorials (a GP dimer in Python, a =gprn= band on the command line),
+how-to guides, the theory, the =gprn=, =gprd= and TOML references, and
+the Python, Fortran and C++ APIs. The C++ headers are also browsable as
+a standalone [[https://theochemui.github.io/gpridge/api-cpp/index.html][Doxygen tree]].
+
+The site is built with Sphinx (Shibuya theme) from the org sources under
+=docs/orgmode/=, with the C++ API generated via Doxygen + doxyrest:
 
 #+begin_src bash
-pixi run -e docs setup-doxyrest
 pixi run -e docs docbld
 # Serve locally
 pixi run -e docs srv_docs

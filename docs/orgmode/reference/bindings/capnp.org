@@ -1,0 +1,90 @@
+#+TITLE: Cap'n Proto configuration schema
+#+OPTIONS: toc:nil num:nil
+
+#+begin_export rst
+Cap'n Proto configuration schema
+================================
+#+end_export
+
+=gprn --config= reads one configuration in two encodings: a TOML file, or a
+binary Cap'n Proto message of =schema/params.capnp=. The TOML loader builds
+the same message, so both pass through one reader. =gprd= keeps its own
+dimer schema, =schema/gprd_params.capnp=.
+
+* Tutorial: a TOML run with the linear-algebra options
+
+#+begin_src toml
+[run]
+reactant = "reactant.con"
+product = "product.con"
+
+[band]
+nimages = 8
+mode = "gp_oie"
+
+[linalg]
+mode = "library"                     # --linalg-mode
+threads = 4                          # --linalg-threads
+training_product = "scheme2:fp64"    # --training-product-library
+#+end_src
+
+#+begin_src bash
+gprn --config run.toml --potential lj
+#+end_src
+
+Options on the command line override the file. The startup report shows
+what the run used:
+
+#+begin_example
+[startup] linalg mode=library threads=4
+[training-product] scheme2 fp64 ...
+#+end_example
+
+* Reference
+
+** Versions
+
+=InputParameters.schemaVersion= names the schema revision the writer used;
+the TOML loader stamps =currentSchemaVersion=. A message written before the
+field existed reads as 1. A reader refuses a message whose version is newer
+than its own, with both versions in the error, instead of dropping the new
+fields.
+
+| Version | Change                                                          |
+|---------+-----------------------------------------------------------------|
+|       1 | The schema before =schemaVersion=                               |
+|       2 | =LinearAlgebra.mode=, =threads=, =trainingProductLibrary=       |
+
+** Evolution rules
+
+- A field keeps its ordinal and its type for good.
+- A new field takes the next ordinal of its struct and a default that
+  reproduces the behaviour without it; =currentSchemaVersion= rises by one.
+- A field is never renumbered, retyped or removed. A field that loses its
+  meaning stays, documented as ignored.
+
+=schema/params.capnp.ordinals= and =schema/gprd_params.capnp.ordinals=
+record every field and enumerant. =test_capnp_evolution_params= and
+=test_capnp_evolution_gprd_params= fail on a renumbered, retyped or removed
+member, and on a new member the record lacks. To record an addition:
+
+#+begin_src bash
+python scripts/check_capnp_evolution.py --write schema/params.capnp schema/params.capnp.ordinals
+git diff schema/params.capnp.ordinals    # only added lines
+#+end_src
+
+** The =[linalg]= table
+
+| Key                | Schema field                          | Values                               |
+|--------------------+---------------------------------------+--------------------------------------|
+| =mode=             | =LinearAlgebra.mode=                  | =reproducible= (default), =library=  |
+| =threads=          | =LinearAlgebra.threads=               | at least 1; absent keeps the default |
+| =training_product= | =LinearAlgebra.trainingProductLibrary= | =scheme2:...= or a library path      |
+
+An unknown =mode= or a =threads= below 1 is refused when the file loads.
+
+** Potentials over RPC
+
+The potential protocol (=Potentials.capnp=, =potserv=) belongs to rgpot;
+gpridge consumes it through the rgpot subproject and the engine ABI. See
+[[file:../../howto/rpc.org][RPC]].
