@@ -12,9 +12,9 @@ authors:
   - family-names: Kamath
     given-names: Satish
 title: "GPRidge: shared-observation Gaussian-process searches from reaction paths to first-order saddles"
-version: 0.5.1
+version: 0.5.2
 license: MIT
-date-released: 2026-10-28
+date-released: 2026-10-29
 abstract: |
   A C++ library for Gaussian-process-accelerated minimum-energy paths and
   first-order saddle searches. It coordinates GP-NEB path search and GP-dimer
