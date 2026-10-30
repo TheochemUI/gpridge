@@ -3763,8 +3763,8 @@ bool AtomicDimer::limitTranslationGeometry(const gpr::Coord& R,
                 static_cast<std::size_t>(contact_reference_geometries_.rows()));
             for (Eigen::Index i = 0; i < contact_reference_geometries_.rows();
                  ++i)
-                references.push_back(assemble(
-                    contact_reference_geometries_.row(i).transpose()));
+                references.push_back(
+                    assemble(contact_reference_geometries_.row(i).transpose()));
             floor.calibrateToGeometries(references, cell, moving_count);
         }
         const Eigen::VectorXd constrained =
