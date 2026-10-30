@@ -194,6 +194,7 @@ quantum_standalone = [
     ['arc_tail_newton', 'ArcTailNewtonTest.cpp'],
     ['fixed_time_arc_newton', 'FixedTimeArcNewtonTest.cpp'],
     ['fixed_time_arc_trust_region', 'FixedTimeArcTrustRegionTest.cpp'],
+    ['gp_fixed_time_trust_region', 'GPFixedTimeTrustRegionTest.cpp'],
     ['fixed_time_arc_bounce', 'FixedTimeArcBounceTest.cpp'],
     ['fixed_time_arc_force_gradient_bounce', 'FixedTimeArcForceGradientBounceTest.cpp'],
     ['arc_tail_optimizer', 'ArcTailOptimizerTest.cpp'],
