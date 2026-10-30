@@ -1652,6 +1652,15 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
         VarEG_R.size() != training_channels.size()) {
         return;
     }
+    // The identity K - K (K + eta2 I)^-1 K = eta2 I - eta2^2 (K + eta2 I)^-1
+    // holds only for the eta2 inside the inverse. The inverse diagonal is
+    // formed with the condition-floored noise, so the identity uses it too;
+    // the joint covariance applies the same noise to its mixed blocks.
+    const double statistical_sigma2 =
+        hssvd_basis_.conditionFlooredNoise(likelihood_sigma2);
+    if (!(statistical_sigma2 > 0.0) || !std::isfinite(statistical_sigma2)) {
+        return;
+    }
     // Only the channels this query actually matched are read, so the
     // diagonal is formed for those rows rather than for every observation.
     const Eigen::VectorXd inv_diag = hssvd_basis_.noisyInverseDiagonalEntries(
@@ -1664,10 +1673,10 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
         if (train_channel < 0) continue;
         const double q = inv_diag(query_channel);
         if (!(q > 0.0) || !std::isfinite(q)) continue;
-        double latent =
-            likelihood_sigma2 - likelihood_sigma2 * likelihood_sigma2 * q;
+        double latent = statistical_sigma2 -
+                        statistical_sigma2 * statistical_sigma2 * q;
         if (!std::isfinite(latent)) continue;
-        latent = std::clamp(latent, 0.0, likelihood_sigma2);
+        latent = std::clamp(latent, 0.0, statistical_sigma2);
         VarEG_R(query_channel) = latent;
     }
 }
@@ -1738,7 +1747,13 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
     // C(X,q | y) = eta^2 (K(X,X)+eta^2 I)^-1 K(X,q).
     // A training self block and its mixed blocks must use the same
     // statistical inverse; replacing only the self block can violate
-    // the covariance Cauchy-Schwarz inequality.
+    // the covariance Cauchy-Schwarz inequality. The query block subtracts
+    // K(q,X) (K + f I)^-1 K(X,q) with the condition-floored noise f, and
+    // K - K (K + f I)^-1 K = f I - f^2 (K + f I)^-1, so every training
+    // block carries f as its prefactor. A raw eta^2 < f against the
+    // floored inverse describes a different posterior, whose mixed blocks
+    // exceed the Cauchy-Schwarz bound once a rank-deficient basis raises f.
+    const double statistical_sigma2 = factored_sigma2;
     const auto inverse_cross = [&](const EigenMatrix& positions) {
         EigenMatrix cross;
         if (!assembleHssvdDualFullCrossCovariance(positions, cross, nullptr)) {
@@ -1767,7 +1782,7 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
             for (Eigen::Index col = 0; col < right_channels.size(); ++col)
                 if (right_channels(col) < 0)
                     covariance(row, col) = static_cast<double>(
-                        static_cast<long double>(likelihood_sigma2) *
+                        static_cast<long double>(statistical_sigma2) *
                         action(training_channels(row), col));
     }
     if (!matched_right.empty() &&
@@ -1777,7 +1792,7 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
             for (Eigen::Index row = 0; row < training_channels.size(); ++row)
                 if (training_channels(row) < 0)
                     covariance(row, col) = static_cast<double>(
-                        static_cast<long double>(likelihood_sigma2) *
+                        static_cast<long double>(statistical_sigma2) *
                         action(right_channels(col), row));
     }
     if (matched_left.empty() || matched_right.empty()) return;
@@ -1806,11 +1821,11 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
                 train_row == train_col ? complement_weight : 0.0;
             inverse_entry += correction(local_row, local_col);
             double latent =
-                (train_row == train_col ? likelihood_sigma2 : 0.0) -
-                likelihood_sigma2 * likelihood_sigma2 * inverse_entry;
+                (train_row == train_col ? statistical_sigma2 : 0.0) -
+                statistical_sigma2 * statistical_sigma2 * inverse_entry;
             if (!std::isfinite(latent)) continue;
             if (train_row == train_col)
-                latent = std::clamp(latent, 0.0, likelihood_sigma2);
+                latent = std::clamp(latent, 0.0, statistical_sigma2);
             covariance(row, col) = latent;
         }
     }
