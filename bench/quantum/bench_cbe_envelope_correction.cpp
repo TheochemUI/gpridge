@@ -19,6 +19,9 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <limits>
+#include <random>
+#include <cstdlib>
 
 using namespace gpr::quantum;
 using V = Eigen::VectorXd;
@@ -273,6 +276,17 @@ int main(int argc, char** argv)
         V masses(D);
         for (int a = 0; a < 6; ++a) masses.segment<3>(3 * a).setConstant(amu * (a == 1 ? 12.011 : 1.008));
         const MassMetric metric(masses, physicalSeed.front());
+        // An optional fixed-random perturbation of the seed makes native
+        // reoptimization expensive, to compare native call counts.
+        const double seedSigma = std::getenv("CBE_SEED_SIGMA_BOHR") ? std::stod(std::getenv("CBE_SEED_SIGMA_BOHR")) : 0.;
+        const int gpRounds = std::getenv("CBE_GP_ROUNDS") ? std::stoi(std::getenv("CBE_GP_ROUNDS")) : 1;
+        if (!(seedSigma >= 0) || gpRounds < 1) throw std::invalid_argument("Nonnegative seed perturbation and positive rounds required");
+        {
+            std::mt19937 generator(20261030);
+            std::normal_distribution<double> normal;
+            for (auto& x : physicalSeed)
+                for (Eigen::Index k = 0; k < D; ++k) x(k) += seedSigma * normal(generator);
+        }
         std::vector<V> seed;
         for (const auto& x : physicalSeed) seed.push_back(metric.weighted(x));
         const RingModel ring{1 / (kb * temperature * static_cast<double>(N))};
@@ -367,7 +381,46 @@ int main(int argc, char** argv)
             }
             return M(.5 * (H + H.transpose()));
         };
-        const Solve gpRing = solveRing(gp, ring, seed, metric, 1e-9, 60);
+        Solve gpRing = solveRing(gp, ring, seed, metric, 1e-9, 60);
+        // Rounds before the final batch: measure the native Newton decrement
+        // at the GP beads and, while it exceeds 1e-4, add the batch and refit.
+        nlohmann::json roundLog = nlohmann::json::array();
+        // A round that stops reuses its native batch as the final batch.
+        bool finalBatchRepeatsRound = false;
+        const auto zeroThird = [](const V&, const M&) { return V::Zero(D); };
+        for (int round = 1; round < gpRounds; ++round) {
+            const V gfull = ringGradient(native, ring, gpRing.q);
+            const std::vector<M> Hn = beadHessians(native, gpRing.q);
+            rp::Ring probe;
+            probe.beads = gpRing.q;
+            probe.hessian = ringHessian(Hn, ring);
+            probe.betaN = ring.betaN;
+            probe.excludedModes = rigidModes(gpRing.q, metric);
+            double decrement = std::numeric_limits<double>::infinity();
+            try {
+                std::vector<V> gb;
+                for (Eigen::Index j = 0; j < N; ++j) gb.push_back(gfull.segment(j * D, D));
+                decrement = rp::secondOrderExponent(rp::logRateWeights(probe, zeroThird), ring.betaN, gb);
+            } catch (const std::exception& e) {
+                std::cerr << "round " << round << " native ring is not index one: " << e.what() << std::endl;
+            }
+            roundLog.push_back({{"round", round}, {"native_newton_decrement", decrement},
+                                {"native_ring_gradient_norm", gfull.norm()}, {"gp_ring_converged", gpRing.converged},
+                                {"native_gradients_so_far", nativeGradients}, {"native_hessians_so_far", nativeHessians}});
+            std::cerr << "round " << round << " decrement=" << decrement << " gradient=" << gfull.norm() << std::endl;
+            if (decrement < 1e-4) {
+                finalBatchRepeatsRound = true;
+                break;
+            }
+            std::vector<V> points = gpRing.q;
+            std::vector<PotentialEvaluation> values;
+            for (const auto& q : points) {
+                const auto value = oracle.evaluate(metric.physical(q));
+                values.push_back({value.energy, metric.gradient(value.gradient)});
+            }
+            model.refit(points, values);
+            gpRing = solveRing(gp, ring, gpRing.q, metric, 1e-9, 60);
+        }
         const std::vector<M> gpHessians = beadHessians(gp, gpRing.q);
         Spectrum gpSpectrum;
         double gpU = 0;
@@ -483,6 +536,9 @@ int main(int argc, char** argv)
         const double Fdirectional = Freevaluated + directional + orbitSecond;
 
         auto error = [&](double F) { return F - Fnative; };
+        const std::size_t repeated = finalBatchRepeatsRound ? static_cast<std::size_t>(N) : 0;
+        const std::size_t gpRouteHessians = nativeHessians - nativeRingHessians - thirdDerivativeHessians - repeated;
+        const std::size_t gpRouteGradients = nativeGradients - nativeRingGradients + seedTraining - repeated;
         nlohmann::json result{
             {"temperature_K", temperature}, {"beads", N}, {"training_stride", stride},
             {"training_native_calls", training.size()}, {"seed_training_calls", seedTraining},
@@ -520,6 +576,12 @@ int main(int argc, char** argv)
             {"envelope", {{"first_order_correction", correction}, {"curvature_part", curvatureOnly},
                           {"second_order_exponent", secondExponent},
                           {"phase_tangent_overlap", w.phaseTangentOverlap}}},
+            {"seed_sigma_bohr", seedSigma}, {"gp_rounds_limit", gpRounds}, {"rounds", roundLog},
+            {"native_cost", {{"native_ring_gradients", nativeRingGradients}, {"native_ring_hessians", nativeRingHessians},
+                             {"gp_route_gradients_including_seed_training", gpRouteGradients},
+                             {"gp_route_hessians_including_directional", gpRouteHessians},
+                             {"shared_reference_samples", training.size() - seedTraining},
+                             {"diagnostic_full_third_derivative_hessians", thirdDerivativeHessians}}},
             {"scope", "rate numerator at fixed temperature on the analytic CBE surface; the shared TST "
                       "denominator cancels in every difference"}};
         std::ofstream(output) << result.dump(2) << "\n";
