@@ -206,7 +206,7 @@ CLI flags and a ~params.capnp~ config file (~--config~) is in
 :END:
 An A/B benchmark comparison script compares the current branch against a base
 branch (default: ~main~) using [[https://asv.readthedocs.io/][ASV]] and
-[[https://github.com/airspeed-velocity/asv-spyglass][asv-spyglass]]:
+[[https://github.com/airspeed-velocity/asv_spyglass][asv-spyglass]]:
 
 #+begin_src bash
 pixi run -e python bench              # compare HEAD vs main

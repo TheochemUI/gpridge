@@ -221,7 +221,7 @@ use the reproducer's pinned configurations.
 
 An A/B benchmark comparison script compares the current branch against a base
 branch (default: `main`) using [ASV](https://asv.readthedocs.io/) and
-[asv-spyglass](https://github.com/airspeed-velocity/asv-spyglass):
+[asv-spyglass](https://github.com/airspeed-velocity/asv_spyglass):
 
     pixi run -e python bench              # compare HEAD vs main
     pixi run -e python -- nim r scripts/bench_compare.nim develop  # explicit base

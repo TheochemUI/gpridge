@@ -30,8 +30,8 @@ through =RFFModel= or =KernelInverse= headers.
 
 References:
 
-- https://docs.nvidia.com/cutlass/media/docs/cpp/quickstart.html
-- https://docs.nvidia.com/cutlass/media/docs/cpp/cutlass_3x_backwards_compatibility.html
+- https://docs.nvidia.com/cutlass/latest/media/docs/cpp/quickstart.html
+- https://docs.nvidia.com/cutlass/latest/media/docs/cpp/cutlass_3x_backwards_compatibility.html
 
 * Existing hot paths
 
