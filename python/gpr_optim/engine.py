@@ -126,6 +126,8 @@ class ActiveGPEngine:
     refit_training_revisions : int, optional
         Refit cadence in training-set appends.
 
+    Notes
+    -----
     Passing none of the four leaves the engine on its own defaults.
     """
 

@@ -46,6 +46,29 @@ myst_heading_anchors = 3
 # those sections into field lists instead of definition lists.
 napoleon_numpy_docstring = True
 napoleon_google_docstring = False
+# Read "int, optional", "default 42" and {"a", "b"} as numpy type specs
+# rather than as class names, and map the compiled-module names that the
+# docstrings write unqualified to their documented home in gpr_optim._core.
+napoleon_preprocess_types = True
+napoleon_type_aliases = {
+    name: f"~gpr_optim._core.{name}"
+    for name in (
+        "AcquisitionType",
+        "AtomsConfiguration",
+        "GPModelProfile",
+        "GPNEBConfig",
+        "Observation",
+    )
+}
+
+# Plain-language types of numpy-style docstrings, and the private base
+# class that ase_active_gp selects at import time.
+nitpick_ignore = [
+    ("py:class", "array"),
+    ("py:class", "array-like"),
+    ("py:class", "callable"),
+    ("py:obj", "_CALC_BASE"),
+]
 
 templates_path = ["_templates"]
 exclude_patterns = []
@@ -68,7 +91,7 @@ intersphinx_mapping = {
     "python": ("https://docs.python.org/3", None),
     "numpy": ("https://numpy.org/doc/stable", None),
     "eon": ("https://eondocs.org", None),
-    "ase": ("https://ase-lib.org", None),
+    "ase": ("https://docs.ase-lib.org", None),
 }
 
 # -- Options for HTML output -------------------------------------------------
@@ -141,5 +164,14 @@ def _plain_doxid_reference(app, env, node, contnode):
     return None
 
 
+def _keep_core_module(app, what, name, obj, skip, options):
+    """autoapi skips underscore modules; gpr_optim._core is the public
+    compiled API, typed by _core.pyi, so document it."""
+    if what == "module" and name == "gpr_optim._core":
+        return False
+    return None
+
+
 def setup(app):
     app.connect("missing-reference", _plain_doxid_reference)
+    app.connect("autoapi-skip-member", _keep_core_module)

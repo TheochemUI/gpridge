@@ -130,7 +130,7 @@ class GPDimer:
         outer relaxation phases. ``max_oracle_calls`` optionally bounds
         the true potential evaluations. Whichever limit is reached first
         ends the search unconverged: ``run`` returns ``False`` and
-        :attr:`termination_reason` names the cause. A diatomic or any
+        ``termination_reason`` names the cause. A diatomic or any
         system without a first-order saddle ends this way too.
 
         The driver invokes the C++ ``atmd::AtomicDimer`` through the
