@@ -390,7 +390,6 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
         const double initialFrameNorm = frameNorm(state);
         const V initialMesh = geodesicMeshConstraints(state.path, options.meshWeights);
         double trialStepLimit = options.maximumStep;
-        double observedStep = 0.;
         auto attempt = [&](const std::vector<V>& step,
                            std::size_t maximumBacktracks,
                            const V& meshChange,
@@ -423,7 +422,6 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
                 bool observed = false;
                 try {
                     auto next = measure(q, &observed);
-                    observedStep = displacement;
                     if ((state.evaluation.tailPointsOutward &&
                          !next.evaluation.tailPointsOutward) ||
                         (state.evaluation.turningPointsInward &&
@@ -478,15 +476,13 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
                             endpoint.front() *= radius / endpointRadius;
                             const V meshChange =
                                 geodesicMeshConstraints(endpoint, options.meshWeights) - initialMesh;
-                            observedStep = 0.;
                             accepted = attempt(step, options.maximumBacktracks, meshChange, true);
                         } catch (const std::domain_error&) {
                             accepted = false;
                         }
                         if (!accepted) {
                             ++rejectedProposals;
-                            trialStepLimit = .5 * std::min(trialStepLimit,
-                                observedStep > 0 ? observedStep : maximum);
+                            trialStepLimit = .5 * std::min(trialStepLimit, maximum);
                         }
                     } else
                         break;
