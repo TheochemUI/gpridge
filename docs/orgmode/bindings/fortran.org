@@ -69,14 +69,28 @@ reject that trial and continue; more than eight consecutive failures give
 | Procedure                     | Purpose                                         |
 |-------------------------------+-------------------------------------------------|
 | =gpr_neb_search(oracle, R_initial, R_final, n_images, config, result, stat, errmsg, user_data)= | NEB; =result= is a =NEBResult= |
+| =gpr_neb_search_potential(force, atomic_nrs, R_initial, R_final, n_images, config, result, stat, errmsg, box, user_data)= | NEB over a force callback |
+| =gpr_neb_search_gp(oracle, atoms, R_initial, R_final, n_images, config, result, stat, errmsg, model, user_data)= | GP-OIE / GP-AIE NEB; frozen atoms of =atoms= stay put |
+| =gpr_neb_search_gp_potential(force, atoms, R_initial, R_final, n_images, config, result, stat, errmsg, model, box, user_data)= | The same over a force callback |
+| =gpr_ocineb_search(oracle, atoms, R_initial, R_final, n_images, config, result, stat, errmsg, oci, model, user_data)= | GP band with dimer bursts (=OCINEBConfig=) |
 | =gpr_dimer_search(force, atoms, R_init, orient_init, config, R_saddle, E_saddle, report, stat, errmsg, orient_out, user_data)= | Dimer; =report= is a =DimerReport= |
 | =gpr_minimize(oracle, R_init, atoms, config, R_final, E_final, converged, n_oracle_calls, stat, errmsg, G_final, user_data)= | GP minimizer |
 | =gpr_set_linalg_mode=, =gpr_linalg_mode= | =--linalg-mode=                   |
 | =gpr_set_linalg_threads=      | =--linalg-threads=                              |
 | =gpr_set_training_product=, =gpr_training_product_configured= | =--training-product-library= |
 | =gpr_check_model_package=     | ISA check of an AOTInductor package             |
-| =gpr_check_abi=, =gpr_version_string= | ABI check and version                   |
+| =gpr_check_abi=, =gpr_version_string=, =gpr_version_components=, =gpr_abi_version= | ABI check and versions |
+| =gpr_status_name=, =gpr_last_status=, =gpr_error_message= | Status of the last failing call |
+| =gpr_backend_name=, =gpr_backend_requires_mpi=, =gpr_mpi_initialized=, =gpr_mpi_world_rank=, =gpr_mpi_world_size=, =gpr_omp_max_threads= | Build and process introspection |
 | =GPModel=, =AtomsConfig=      | GP model training and prediction ([[file:../tutorial_fortran.org][tutorial]]) |
+| =NEBResult%report(report, stat, errmsg)=, =NEBResult%max_energy_image()= | =NEBReport= of any NEB run |
+| =GPModel%predict_full=, =GPModel%predict_batch=, =GPModel%model_type= | Mean and variance in one call, many points |
+
+=AtomsConfig(n_atoms)= gives identical moving atoms;
+=AtomsConfig(n_atoms, is_frozen=..., atom_types=..., atomic_nrs=...,
+positions=..., actdist_fro=..., stat=..., errmsg=...)= builds the C
+descriptor of =gpr_atoms_create=, with frozen atoms as a logical array and
+type indices from 0.
 
 Arrays are assumed-shape: the procedures take sizes from the arguments and
 refuse mismatched lengths with =GPR_ERR_INVALID_ARG= before calling the
@@ -105,12 +119,17 @@ The force callback returns forces, not gradients. =user_data= passes any
 
 ** Configuration types
 
-=NEBConfig=, =DimerConfig=, =MinimizeConfig= and =ModelConfig= are
-=bind(C)= copies of the C structs in field order; a default-initialized
-variable equals the C =*_config_defaults()=. =gpr_dimer_config_defaults()=
-returns the library's own defaults, and the suite checks that the two
-agree through the last field. =DimerReport= carries the outcome of a dimer
-search; its =max_oracle_calls= is read as a budget.
+=NEBConfig=, =DimerConfig=, =MinimizeConfig=, =ModelConfig= and
+=OCINEBConfig= are =bind(C)= copies of the C structs in field order. A
+default-initialized variable equals the C =*_config_defaults()=, and
+=NEBConfig()=, =ModelConfig()=, =MinimizeConfig()=, =OCINEBConfig()= and
+=gpr_*_config_defaults()= return the loaded library's own defaults.
+=test_fortran_layout= compares the initializers with the library field by
+field, so a changed C default fails the suite instead of drifting, and
+compares =c_sizeof= and the offset of the last member of every =bind(C)=
+type, =AtomsDescriptor= included, with =sizeof= and =offsetof= from a C
+translation unit. =DimerReport= carries the outcome of a dimer search; its
+=max_oracle_calls= is read as a budget. =NEBReport= is =gpr_neb_report_t=.
 
 ** Module files
 
