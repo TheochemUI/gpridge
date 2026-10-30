@@ -1,0 +1,444 @@
+// SPDX-License-Identifier: MIT
+// Envelope correction of a ring-polymer instanton converged on a GP mean.
+//
+// The native CBE ring and a ring converged on a molecular GP trained at the
+// seed beads are compared through the rate numerator
+//   F = ln L_Q + ln det(I)/2 - ln|det' H|/2 - beta_N U,
+// where I is the inertia tensor of the ring supermolecule and det' excludes
+// the six rigid ring modes and the phase mode. One native batch at the GP
+// beads (energy, gradient, Hessian) then gives three estimates of the native
+// F: GP energies with native Hessians, native energies with native Hessians
+// at the GP ring, and the first-order envelope correction of the GP F.
+#include "gpr/potentials/CbeMethaneOracle.h"
+#include "gpr/quantum/GPLineIntegralNEB.h"
+#include "gpr/quantum/InstantonRatePosterior.h"
+
+#include <nlohmann/json.hpp>
+
+#include <chrono>
+#include <fstream>
+#include <functional>
+#include <iostream>
+
+using namespace gpr::quantum;
+using V = Eigen::VectorXd;
+using M = Eigen::MatrixXd;
+namespace rp = gpr::quantum::ratepost;
+
+namespace {
+constexpr Eigen::Index D = 18;
+
+struct Surface {
+    std::function<double(const V&)> energy;
+    std::function<V(const V&)> gradient;
+    std::function<M(const V&)> hessian;
+};
+
+struct RingModel {
+    double betaN;
+    double spring() const { return 1 / (betaN * betaN); }
+};
+
+double ringEnergy(const Surface& s, const RingModel& r, const std::vector<V>& q)
+{
+    const auto N = q.size();
+    double U = 0;
+    for (std::size_t j = 0; j < N; ++j)
+        U += .5 * r.spring() * (q[(j + 1) % N] - q[j]).squaredNorm() + s.energy(q[j]);
+    return U;
+}
+
+V ringGradient(const Surface& s, const RingModel& r, const std::vector<V>& q)
+{
+    const auto N = static_cast<Eigen::Index>(q.size());
+    V g(N * D);
+    for (Eigen::Index j = 0; j < N; ++j)
+        g.segment(j * D, D) = r.spring() * (2 * q[j] - q[(j + 1) % N] - q[(j + N - 1) % N]) + s.gradient(q[j]);
+    return g;
+}
+
+M ringHessian(const std::vector<M>& beadHessians, const RingModel& r)
+{
+    const auto N = static_cast<Eigen::Index>(beadHessians.size());
+    M H = M::Zero(N * D, N * D);
+    for (Eigen::Index j = 0; j < N; ++j) {
+        H.block(j * D, j * D, D, D) = beadHessians[j] + 2 * r.spring() * M::Identity(D, D);
+        H.block(j * D, ((j + 1) % N) * D, D, D) -= r.spring() * M::Identity(D, D);
+        H.block(j * D, ((j + N - 1) % N) * D, D, D) -= r.spring() * M::Identity(D, D);
+    }
+    return .5 * (H + H.transpose());
+}
+
+std::vector<M> beadHessians(const Surface& s, const std::vector<V>& q)
+{
+    std::vector<M> result;
+    for (const auto& x : q) result.push_back(s.hessian(x));
+    return result;
+}
+
+// Orthonormal global translations and rotations of the ring in mass coordinates.
+M rigidModes(const std::vector<V>& q, const MassMetric& metric)
+{
+    const auto N = static_cast<Eigen::Index>(q.size());
+    const V roots = metric.roots();
+    std::vector<V> x;
+    V centre = V::Zero(3);
+    double mass = 0;
+    for (const auto& p : q) {
+        x.push_back(metric.physical(p));
+        for (int a = 0; a < 6; ++a) {
+            centre += roots(3 * a) * roots(3 * a) * x.back().segment<3>(3 * a);
+            mass += roots(3 * a) * roots(3 * a);
+        }
+    }
+    centre /= mass;
+    M modes = M::Zero(N * D, 6);
+    for (Eigen::Index j = 0; j < N; ++j)
+        for (int a = 0; a < 6; ++a) {
+            const double root = roots(3 * a);
+            const Eigen::Vector3d r = x[j].segment<3>(3 * a) - centre;
+            for (int k = 0; k < 3; ++k) {
+                modes(j * D + 3 * a + k, k) = root;
+                Eigen::Vector3d axis = Eigen::Vector3d::Zero();
+                axis(k) = 1;
+                modes.block(j * D + 3 * a, 3 + k, 3, 1) = root * axis.cross(r);
+            }
+        }
+    Eigen::HouseholderQR<M> qr(modes);
+    return qr.householderQ() * M::Identity(N * D, 6);
+}
+
+// ln det(I)/2 of the ring supermolecule with masses m/N.
+double logInertia(const std::vector<V>& q, const MassMetric& metric)
+{
+    const V roots = metric.roots();
+    const double N = static_cast<double>(q.size());
+    Eigen::Vector3d centre = Eigen::Vector3d::Zero();
+    double mass = 0;
+    std::vector<V> x;
+    for (const auto& p : q) {
+        x.push_back(metric.physical(p));
+        for (int a = 0; a < 6; ++a) {
+            const double m = roots(3 * a) * roots(3 * a) / N;
+            centre += m * x.back().segment<3>(3 * a);
+            mass += m;
+        }
+    }
+    centre /= mass;
+    Eigen::Matrix3d I = Eigen::Matrix3d::Zero();
+    for (const auto& p : x)
+        for (int a = 0; a < 6; ++a) {
+            const double m = roots(3 * a) * roots(3 * a) / N;
+            const Eigen::Vector3d r = p.segment<3>(3 * a) - centre;
+            I += m * (r.squaredNorm() * Eigen::Matrix3d::Identity() - r * r.transpose());
+        }
+    return .5 * std::log(I.determinant());
+}
+
+V logInertiaGradient(const std::vector<V>& q, const MassMetric& metric)
+{
+    const auto N = static_cast<Eigen::Index>(q.size());
+    V g(N * D);
+    const double h = 1e-4;
+    for (Eigen::Index j = 0; j < N; ++j)
+        for (Eigen::Index k = 0; k < D; ++k) {
+            auto p = q, m = q;
+            p[j](k) += h;
+            m[j](k) -= h;
+            g(j * D + k) = (logInertia(p, metric) - logInertia(m, metric)) / (2 * h);
+        }
+    return g;
+}
+
+double orbitLength(const std::vector<V>& q)
+{
+    double L = 0;
+    for (std::size_t j = 0; j < q.size(); ++j) L += (q[(j + 1) % q.size()] - q[j]).norm();
+    return L;
+}
+
+struct Spectrum {
+    double logDetPrime = 0;
+    int negative = 0;
+    Eigen::Index phase = -1;
+    double phaseOverlap = 0;
+};
+
+Spectrum spectrum(const M& H, const std::vector<V>& q, const M& rigid)
+{
+    const auto N = static_cast<Eigen::Index>(q.size());
+    Eigen::HouseholderQR<M> qr(rigid);
+    const M full = qr.householderQ();
+    const M Q = full.rightCols(N * D - rigid.cols());
+    Eigen::SelfAdjointEigenSolver<M> s(Q.transpose() * H * Q);
+    V tangent(N * D);
+    for (Eigen::Index j = 0; j < N; ++j) tangent.segment(j * D, D) = q[(j + 1) % N] - q[(j + N - 1) % N];
+    tangent -= rigid * (rigid.transpose() * tangent);
+    tangent.normalize();
+    const M U = Q * s.eigenvectors();
+    Spectrum result;
+    for (Eigen::Index k = 0; k < U.cols(); ++k) {
+        const double overlap = std::abs(U.col(k).dot(tangent));
+        if (s.eigenvalues()(k) > 0 && overlap > result.phaseOverlap) result.phaseOverlap = overlap, result.phase = k;
+    }
+    for (Eigen::Index k = 0; k < U.cols(); ++k) {
+        if (s.eigenvalues()(k) < 0) ++result.negative;
+        if (k != result.phase) result.logDetPrime += std::log(std::abs(s.eigenvalues()(k)));
+    }
+    return result;
+}
+
+// Newton iteration on the ring with rigid and phase modes held fixed.
+struct Solve {
+    std::vector<V> q;
+    bool converged = false;
+    int iterations = 0;
+    double residual = 0;
+};
+
+Solve solveRing(const Surface& s, const RingModel& r, std::vector<V> q, const MassMetric& metric,
+                double tolerance, int maximum)
+{
+    Solve out;
+    const auto N = static_cast<Eigen::Index>(q.size());
+    for (out.iterations = 0; out.iterations < maximum; ++out.iterations) {
+        const M rigid = rigidModes(q, metric);
+        V g = ringGradient(s, r, q);
+        g -= rigid * (rigid.transpose() * g);
+        out.residual = g.norm();
+        if (out.residual < tolerance) {
+            out.converged = true;
+            break;
+        }
+        const M H = ringHessian(beadHessians(s, q), r);
+        Eigen::HouseholderQR<M> qr(rigid);
+        const M full = qr.householderQ();
+        const M Q = full.rightCols(N * D - 6);
+        Eigen::SelfAdjointEigenSolver<M> e(Q.transpose() * H * Q);
+        V tangent(N * D);
+        for (Eigen::Index j = 0; j < N; ++j) tangent.segment(j * D, D) = q[(j + 1) % N] - q[(j + N - 1) % N];
+        tangent.normalize();
+        const M U = Q * e.eigenvectors();
+        Eigen::Index phase = -1;
+        double best = .5;
+        for (Eigen::Index k = 0; k < U.cols(); ++k)
+            if (std::abs(U.col(k).dot(tangent)) > best) best = std::abs(U.col(k).dot(tangent)), phase = k;
+        V step = V::Zero(N * D);
+        for (Eigen::Index k = 0; k < U.cols(); ++k)
+            if (k != phase) step += U.col(k) * (U.col(k).dot(g) / e.eigenvalues()(k));
+        step *= std::min(1., 2. / step.norm());
+        for (Eigen::Index j = 0; j < N; ++j) q[j] -= step.segment(j * D, D);
+    }
+    out.q = std::move(q);
+    return out;
+}
+
+double numerator(const Surface& s, const RingModel& r, const std::vector<V>& q, const std::vector<M>& H,
+                 const MassMetric& metric, Spectrum* report = nullptr, double* energy = nullptr)
+{
+    const Spectrum sp = spectrum(ringHessian(H, r), q, rigidModes(q, metric));
+    if (report) *report = sp;
+    const double U = ringEnergy(s, r, q);
+    if (energy) *energy = U;
+    return std::log(orbitLength(q)) + logInertia(q, metric) - .5 * sp.logDetPrime - r.betaN * U;
+}
+
+nlohmann::json vec(const V& v) { return std::vector<double>(v.data(), v.data() + v.size()); }
+}  // namespace
+
+int main(int argc, char** argv)
+{
+    try {
+        if (argc != 7)
+            throw std::invalid_argument(
+                "Expected libcbe.so seed-ring.json temperature-K training-stride new-output.json gp-optimizer");
+        gpr::potentials::CbeMethaneOracle oracle(argv[1]);
+        const auto seedJson = nlohmann::json::parse(std::ifstream(argv[2]));
+        const double temperature = std::stod(argv[3]);
+        const int stride = std::stoi(argv[4]);
+        const std::string output = argv[5];
+        if (std::ifstream(output)) throw std::invalid_argument("Output must not exist");
+        const double kb = 3.166811563455557e-6, amu = 1822.888486209;
+        std::vector<V> physicalSeed;
+        for (const auto& row : seedJson.at("positions_bohr")) {
+            V x(D);
+            for (Eigen::Index k = 0; k < D; ++k) x(k) = row.at(k).get<double>();
+            physicalSeed.push_back(x);
+        }
+        const auto N = static_cast<Eigen::Index>(physicalSeed.size());
+        V masses(D);
+        for (int a = 0; a < 6; ++a) masses.segment<3>(3 * a).setConstant(amu * (a == 1 ? 12.011 : 1.008));
+        const MassMetric metric(masses, physicalSeed.front());
+        std::vector<V> seed;
+        for (const auto& x : physicalSeed) seed.push_back(metric.weighted(x));
+        const RingModel ring{1 / (kb * temperature * static_cast<double>(N))};
+
+        std::size_t nativeGradients = 0, nativeHessians = 0;
+        auto nativeHessianPhysical = [&](const V& x) {
+            M H(D, D);
+            const double h = 5e-4;
+            for (Eigen::Index k = 0; k < D; ++k) {
+                V p = x, m = x;
+                p(k) += h;
+                m(k) -= h;
+                H.col(k) = (oracle.evaluate(p).gradient - oracle.evaluate(m).gradient) / (2 * h);
+            }
+            ++nativeHessians;
+            return M(.5 * (H + H.transpose()));
+        };
+        Surface native;
+        native.energy = [&](const V& q) { return oracle.evaluate(metric.physical(q)).energy; };
+        native.gradient = [&](const V& q) {
+            ++nativeGradients;
+            return metric.gradient(oracle.evaluate(metric.physical(q)).gradient);
+        };
+        native.hessian = [&](const V& q) { return metric.hessian(nativeHessianPhysical(metric.physical(q))); };
+
+        const auto start = std::chrono::steady_clock::now();
+        const Solve nativeRing = solveRing(native, ring, seed, metric, 1e-9, 60);
+        const std::size_t nativeRingGradients = nativeGradients, nativeRingHessians = nativeHessians;
+        Spectrum nativeSpectrum;
+        double nativeU = 0;
+        const double Fnative = numerator(native, ring, nativeRing.q, beadHessians(native, nativeRing.q), metric,
+                                         &nativeSpectrum, &nativeU);
+        const double nativeSeconds =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+
+        gpr::AtomsConfiguration configuration;
+        configuration.atoms_mov.type.resize(1, 6);
+        configuration.atoms_mov.type << 0, 1, 0, 0, 0, 0;
+        configuration.atoms_froz_active.type.resize(1, 0);
+        configuration.atoms_froz_active.positions.resize(1, 0);
+        configuration.pairtype.resize(2, 2);
+        configuration.pairtype << 0, 1, 1, -1;
+        configuration.n_pt = 2;
+        configuration.cell[0] = configuration.cell[4] = configuration.cell[8] = 100.;
+        gpr::InputParameters parameters;
+        parameters.sigma2.value = 1e-14;
+        parameters.jitter_sigma2.value = 1e-14;
+        parameters.magnSigma2.value = 1.;
+        parameters.max_iter.value = 100;
+        parameters.report_level.value = 0;
+        parameters.optimization_alg.value = argv[6];
+        LineIntegralGPModel model(parameters, configuration, metric);
+        std::vector<V> training;
+        std::vector<PotentialEvaluation> trainingValues;
+        for (Eigen::Index j = 0; j < N; j += stride) {
+            training.push_back(seed[j]);
+            const auto value = oracle.evaluate(physicalSeed[j]);
+            trainingValues.push_back({value.energy, metric.gradient(value.gradient)});
+        }
+        model.refit(training, trainingValues);
+
+        Surface gp;
+        gp.energy = [&](const V& q) { return model.evaluate({q}).front().energy; };
+        gp.gradient = [&](const V& q) { return model.evaluate({q}).front().gradient; };
+        gp.hessian = [&](const V& q) {
+            auto action = model.prepareHessian(q);
+            if (!action) throw std::runtime_error("GP mean Hessian is unavailable");
+            M H(D, D);
+            for (Eigen::Index k = 0; k < D; ++k) {
+                V column;
+                if (!action(V::Unit(D, k), column)) throw std::runtime_error("GP mean Hessian action failed");
+                H.col(k) = column;
+            }
+            return M(.5 * (H + H.transpose()));
+        };
+        const Solve gpRing = solveRing(gp, ring, seed, metric, 1e-9, 60);
+        const std::vector<M> gpHessians = beadHessians(gp, gpRing.q);
+        Spectrum gpSpectrum;
+        double gpU = 0;
+        const double Fgp = numerator(gp, ring, gpRing.q, gpHessians, metric, &gpSpectrum, &gpU);
+
+        // One native batch at the GP beads.
+        const std::size_t batchHessiansBefore = nativeHessians;
+        std::vector<M> nativeAtGp = beadHessians(native, gpRing.q);
+        V energies(N);
+        std::vector<V> gradients;
+        std::vector<M> curvatures;
+        std::vector<V> gradientResiduals;
+        double nativeEnergyAtGp = 0;
+        for (Eigen::Index j = 0; j < N; ++j) {
+            const auto value = oracle.evaluate(metric.physical(gpRing.q[j]));
+            const auto predicted = model.evaluate({gpRing.q[j]}).front();
+            energies(j) = value.energy - predicted.energy;
+            gradients.push_back(metric.gradient(value.gradient) - predicted.gradient);
+            curvatures.push_back(nativeAtGp[j] - gpHessians[j]);
+            gradientResiduals.push_back(gradients.back());
+            nativeEnergyAtGp += value.energy;
+        }
+        const std::size_t batchHessians = nativeHessians - batchHessiansBefore;
+        const double springs = gpU - [&] {
+            double e = 0;
+            for (const auto& q : gpRing.q) e += gp.energy(q);
+            return e;
+        }();
+        const Spectrum nativeAtGpSpectrum = spectrum(ringHessian(nativeAtGp, ring), gpRing.q, rigidModes(gpRing.q, metric));
+        const double common = std::log(orbitLength(gpRing.q)) + logInertia(gpRing.q, metric) -
+                              .5 * nativeAtGpSpectrum.logDetPrime;
+        const double Fauthor = common - ring.betaN * gpU;
+        const double Freevaluated = common - ring.betaN * (springs + nativeEnergyAtGp);
+
+        rp::Ring data;
+        data.beads = gpRing.q;
+        data.hessian = ringHessian(gpHessians, ring);
+        data.betaN = ring.betaN;
+        data.excludedModes = rigidModes(gpRing.q, metric);
+        data.logFactorGradient = logInertiaGradient(gpRing.q, metric);
+        const auto traceGradient = [&](const V& q, const M& A) {
+            V g(D);
+            const double h = 1e-3;
+            for (Eigen::Index k = 0; k < D; ++k) {
+                V p = q, m = q;
+                p(k) += h;
+                m(k) -= h;
+                g(k) = (A.cwiseProduct(gp.hessian(p)).sum() - A.cwiseProduct(gp.hessian(m)).sum()) / (2 * h);
+            }
+            return g;
+        };
+        const rp::Weights w = rp::logRateWeights(data, traceGradient);
+        const double correction = rp::firstOrder(w, rp::packChannels(energies, gradients), curvatures);
+        const double curvatureOnly = rp::firstOrder(w, rp::packChannels(V::Zero(N), std::vector<V>(N, V::Zero(D))), curvatures);
+        const double secondExponent = rp::secondOrderExponent(w, ring.betaN, gradientResiduals);
+        const double Fenvelope = Fgp + correction;
+
+        auto error = [&](double F) { return F - Fnative; };
+        nlohmann::json result{
+            {"temperature_K", temperature}, {"beads", N}, {"training_stride", stride},
+            {"training_native_calls", training.size()}, {"gp_optimizer", argv[6]},
+            {"gp_hyperparameters_converged", model.hyperparametersConverged()},
+            {"native_ring", {{"converged", nativeRing.converged}, {"iterations", nativeRing.iterations},
+                             {"residual", nativeRing.residual}, {"negative_modes", nativeSpectrum.negative},
+                             {"phase_overlap", nativeSpectrum.phaseOverlap}, {"F", Fnative},
+                             {"native_gradient_calls", nativeRingGradients},
+                             {"native_hessians", nativeRingHessians}, {"seconds", nativeSeconds}}},
+            {"gp_ring", {{"converged", gpRing.converged}, {"iterations", gpRing.iterations},
+                         {"residual", gpRing.residual}, {"negative_modes", gpSpectrum.negative},
+                         {"phase_overlap", gpSpectrum.phaseOverlap}, {"F", Fgp},
+                         {"max_bead_distance_to_native", [&] {
+                              double d = 0;
+                              for (Eigen::Index j = 0; j < N; ++j)
+                                  d = std::max(d, (metric.physical(gpRing.q[j]) - metric.physical(nativeRing.q[j])).norm());
+                              return d;
+                          }()}}},
+            {"native_batch_at_gp_ring", {{"gradient_calls", N}, {"hessians", batchHessians},
+                                         {"max_abs_energy_residual_Ha", energies.cwiseAbs().maxCoeff()}}},
+            {"estimates_error_in_lnk",
+             {{"gp_only", error(Fgp)},
+              {"gp_energies_native_hessians", error(Fauthor)},
+              {"native_energies_native_hessians_at_gp_ring", error(Freevaluated)},
+              {"envelope_first_order", error(Fenvelope)},
+              {"envelope_with_exponent_second_order", error(Fenvelope + secondExponent)}}},
+            {"envelope", {{"first_order_correction", correction}, {"curvature_part", curvatureOnly},
+                          {"second_order_exponent", secondExponent},
+                          {"phase_tangent_overlap", w.phaseTangentOverlap}}},
+            {"scope", "rate numerator at fixed temperature on the analytic CBE surface; the shared TST "
+                      "denominator cancels in every difference"}};
+        std::ofstream(output) << result.dump(2) << "\n";
+        std::cout << result.dump(2) << "\n";
+        return nativeRing.converged && gpRing.converged ? 0 : 2;
+    } catch (const std::exception& e) {
+        std::cerr << "bench_cbe_envelope_correction: " << e.what() << "\n";
+        return 1;
+    }
+}
