@@ -97,10 +97,12 @@ public:
             normals_.push_back(std::move(block));
         }
         M small=M::Zero(size,size);
+        V rowScales=V::Ones(size);
         for(Eigen::Index i=0;i<r;++i){
             for(Eigen::Index j=0;j<r;++j)
                 small(i,j)=(directions_.col(i).array()*directions_.col(j).array()*
                     green(times_[nodes_[i]]-times_[nodes_[j]]).array()).sum();
+            rowScales[i]+=small(i,i);
             small(i,i)+=signs[i];
             for(Eigen::Index j=0;j<n&&codimension_;++j)
                 small.block(i,r,1,codimension_).noalias()+=(directions_.col(i).array()*
@@ -114,12 +116,16 @@ public:
         }
         require(small.allFinite(),"Reduced harmonic response is nonfinite");
         small=(.5*small+.5*small.transpose()).eval();
+        for(Eigen::Index j=0;j<codimension_;++j)rowScales[r+j]=small(r+j,r+j);
+        require(rowScales.allFinite()&&(rowScales.array()>0).all(),
+            "Resolved positive reference Gram diagonals required");
         Eigen::Index negativeSmall=0,zeroSmall=0;
         if(size){
             V scales=V::Ones(size);
             for(Eigen::Index j=0;j<size;++j){
-                const double maximum=small.row(j).cwiseAbs().maxCoeff();
-                if(maximum>0)scales[j]=1/std::sqrt(maximum);
+                // Unsigned Gram scales retain the arithmetic size of both
+                // terms when a physical fluctuation eigenvalue cancels.
+                scales[j]=1/std::sqrt(rowScales[j]);
                 logRatio_-=2*std::log(scales[j]);
             }
             small=(scales.asDiagonal()*small).eval();
