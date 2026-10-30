@@ -1824,7 +1824,7 @@ struct ActiveLearningSession {
     /// geodesic heat prior, without touching per-image local models.
     /// The additive amplitude is evidence-fitted at each ~refitGP~ (a
     /// zero optimum retains the base covariance; see
-    /// docs/orgmode/theory/soft_geodesic_heat_kernel.org and
+    /// docs/orgmode/explanation/theory/soft_geodesic_heat_kernel.org and
     /// scripts/derive_soft_geodesic_energy_force_gp.py).
     bool setBandGeodesicReferencePath(const gpr::Coord& reference_path)
     {

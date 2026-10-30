@@ -1,10 +1,7 @@
-#+TITLE: Changelog
+#+TITLE: Variational atomic environments
 #+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
 
 #+begin_export rst
-Changelog
-=========
-
-.. include:: ../../CHANGELOG.md
+.. include:: ../../atomic_environments.md
    :parser: myst_parser.sphinx_
 #+end_export

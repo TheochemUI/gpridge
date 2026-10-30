@@ -589,7 +589,7 @@ struct GPNEBConfig {
     // stack: the session receives the current band as the reference
     // path each outer, and refits evidence-fit the additive amplitude
     // (zero optimum = exact atomistic fallback). Derivations:
-    // docs/orgmode/theory/soft_geodesic_heat_kernel.org.
+    // docs/orgmode/explanation/theory/soft_geodesic_heat_kernel.org.
     // --gp-geodesic-prior.
     bool use_geodesic_prior = false;
     // Adaptive pruning: drop training observations whose exact block

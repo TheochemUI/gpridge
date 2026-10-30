@@ -1,4 +1,5 @@
 #+TITLE: Objective precision in GP hyperparameter fits
+#+OPTIONS: toc:nil num:nil
 
 The MAP objective contains a log determinant, a quadratic solve, and prior
 penalties. Their floating-point errors can obscure small changes near a minimum.

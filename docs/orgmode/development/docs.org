@@ -15,7 +15,10 @@ pixi run -e docs sphinxbld
 #+end_src
 
 =mkrst= exports =docs/orgmode/**/*.org= into =docs/source/**/*.rst=.
-=sphinxbld= runs the Shibuya-themed Sphinx build.
+A =file:= link to another =.org= page becomes a link to that page's HTML.
+=sphinxbld= runs the Shibuya-themed Sphinx build with =-n -W
+--keep-going=: an unresolved reference or any other warning fails the
+build.
 =doxyhtml= (after =fetch-doxyyoda=) writes Doxygen HTML to
 =docs/doxygen-html/html=. =install-doxyhtml= (or =docbld=) copies that
 tree into =docs/build/api-cpp/=.
@@ -26,11 +29,12 @@ Use one page shape at a time:
 
 | Page type | Reader question | Repo location |
 |-----------+-----------------+---------------|
-| Tutorial | "Can I complete one useful workflow?" | =tutorial*.org=, =tutorials/*.org= |
-| How-to | "How do I perform this specific task?" | =howto*.org=, =howto/*.org= |
+| Tutorial | "Can I complete one useful workflow?" | =tutorials/*.org= |
+| How-to | "How do I perform this specific task?" | =howto/*.org= |
 | Explanation | "Why does this design work?" | =explanation/*.org= |
-| Theory | "Why is this construction mathematically valid?" | =theory/*.org=, each claim machine-checked by a =scripts/derive_*.py= SymPy proof |
-| Reference | "What is the exact API or option?" | AutoAPI, Doxygen, =design/*.org= |
+| Theory | "Why is this construction mathematically valid?" | =explanation/theory/*.org=, each claim machine-checked by a =scripts/derive_*.py= SymPy proof |
+| Reference | "What is the exact API or option?" | =reference/*.org=, AutoAPI, Doxygen |
+| Development | "How is the code organised and changed?" | =development/*.org=, =development/design/*.org= |
 
 Tutorials should be linear and runnable. Do not mix design rationale,
 option catalogs, or performance archaeology into the tutorial body; link
@@ -69,6 +73,16 @@ Documentation examples should track the public API. Executable C++ and
 Python tests pin the highest-risk contracts:
 
 - orgmode remains the source for generated RST.
+- =python scripts/gen_config_reference.py --check= fails when a TOML key
+  read by =managers/io/TomlConfigLoader.cpp= is missing from
+  =docs/orgmode/reference/config_keys.org=; run it without =--check= to
+  regenerate the page.
+- =python scripts/check_cli_reference.py= fails when =docs/cli_reference.md=
+  or =docs/cli_reference_gprd.md= disagrees with the =--help= tables in
+  =main_neb.cpp= and =main.cpp=.
+- =python/tests/test_tutorials.py= runs the Python blocks of the
+  tutorials, and the shell blocks of the =gprn= tutorial when a built
+  =gprn= is on =PATH= or in =GPRN=.
 - ASE tutorials use a calculator instance for =GPDimer= and =GPNEB=.
 - =gprn= Laplace CLI flags remain wired into =GPNEBConfig= and the
   internal GP dispatch path.

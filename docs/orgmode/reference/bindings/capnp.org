@@ -87,4 +87,4 @@ An unknown =mode= or a =threads= below 1 is refused when the file loads.
 
 The potential protocol (=Potentials.capnp=, =potserv=) belongs to rgpot;
 gpridge consumes it through the rgpot subproject and the engine ABI. See
-[[file:../rpc.org][RPC]].
+[[file:../../howto/rpc.org][RPC]].

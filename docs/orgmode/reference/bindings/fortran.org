@@ -76,7 +76,7 @@ reject that trial and continue; more than eight consecutive failures give
 | =gpr_set_training_product=, =gpr_training_product_configured= | =--training-product-library= |
 | =gpr_check_model_package=     | ISA check of an AOTInductor package             |
 | =gpr_check_abi=, =gpr_version_string= | ABI check and version                   |
-| =GPModel=, =AtomsConfig=      | GP model training and prediction ([[file:../tutorial_fortran.org][tutorial]]) |
+| =GPModel=, =AtomsConfig=      | GP model training and prediction ([[file:../../tutorials/fortran.org][tutorial]]) |
 
 Arrays are assumed-shape: the procedures take sizes from the arguments and
 refuse mismatched lengths with =GPR_ERR_INVALID_ARG= before calling the

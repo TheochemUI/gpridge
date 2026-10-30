@@ -1,4 +1,5 @@
-* Molecular instanton reference calculation
+#+TITLE: Molecular instanton reference calculation
+#+OPTIONS: toc:nil num:nil
 The C++ molecular reference calculation evaluates native energies, Cartesian
 energy gradients and physical force-difference Hessians. It checks the
 stationary path and its fluctuation factor separately. The implementation
@@ -32,7 +33,7 @@ Cartesian gradient norm below 1e-7 Ha/Bohr and the requested stationary
 index. CON preserves atom identity and explicit Angstrom/amu units; a
 missing cell produces a warning and a transport box for an isolated molecule.
 
-** Action and the physical fluctuation matrix
+* Action and the physical fluctuation matrix
 Let q_j = sqrt(M) x_j, h = beta hbar/N and beta_N = beta/N. The primitive
 uniform-ring action relative to the same native transition state is
 
@@ -100,7 +101,7 @@ inverse atomic time; converting to inverse picoseconds divides by
 2.4188843265864e-5 ps. This expression applies to the two unimolecular
 proton-transfer benchmarks rather than to a bimolecular standard state.
 
-** Time-reflected native reference path
+* Time-reflected native reference path
 The bond-centred reflection chart stores m = N/2 nodes and reconstructs
 the ring as [q_0,...,q_(m-1),q_(m-1),...,q_0]. It fixes the time phase by
 reflection while retaining the physical unstable direction. With h equal
@@ -119,7 +120,7 @@ the fluctuation prefactor still uses the complete ring and its physical
 Hessians. Dense reference solves are distinct from the reduced bath
 calculation for the extended material.
 
-** Block fluctuation kernel
+* Block fluctuation kernel
 The primitive link has A_j = I/h + h H_j/2,
 rightA_j = I/h + h H_(j+1)/2 and L_j = I/h. These links assemble the same
 complete cyclic action Hessian K = h D. The seven supplied normal vectors
@@ -151,7 +152,7 @@ applies to this prefactor stage. The native electronic Hessian cost remains
 separate. The calculation checks one retained negative direction and removes
 the same six global rigid degrees of freedom.
 
-** Native comparisons
+* Native comparisons
 The CBE surface is the unmodified native potential from i-PI, pinned at
 =a6b350327ce7cb8fdcc17192b1b9af88513b662f=. Its source digest is
 =edfa5325f1ca9db205b6677886a290612a1a3e784c1b21720d17a5ba9c489d00=.
@@ -173,7 +174,7 @@ in the 2025 article's electronic-method description. The native oracle
 therefore requires an explicit dispersion selection and retains every input
 and output. This distinction must remain visible in comparisons.
 
-** Relation to the spatial and bath calculation
+* Relation to the spatial and bath calculation
 The spatial method uses W(E) = integral sqrt(2(V-E)) ds in mass coordinates.
 For the closed orbit, -dW/dE = beta hbar and S = W + beta hbar E.
 An energy fixed from a separate ring calculation is a supplied reference;
@@ -257,7 +258,7 @@ Comparing a small apparent activation energy with a classical barrier
 therefore requires a temperature-dependent rate calculation for the same
 physical observable.
 
-** Sources
+* Sources
 - Zhang et al., JCTC 21, 7517-7534 (2025),
   https://doi.org/10.1021/acs.jctc.5c00673.
 - Native author implementation at
