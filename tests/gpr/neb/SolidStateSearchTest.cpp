@@ -339,4 +339,117 @@ TEST(SolidStateSearchTest, GpDimerConvergesOnThePeriodicWireSaddle)
     EXPECT_NEAR(std::abs(folded), 0.5 * kCell, 0.08);
 }
 
+// An adatom over a fixed Lennard-Jones layer: the band carries only the
+// adatom's three coordinates and the layer enters as fixed contacts. The
+// box is periodic, but the fixed atoms pin the frame, so the adatom's chord
+// is a real displacement and the springs must hold the images apart.
+constexpr int kLayerX = 5;
+constexpr int kLayerY = 4;
+constexpr double kLayerOrigin = 12.0;
+
+double layerSpacing()
+{
+    return std::pow(2.0, 1.0 / 6.0) * kSigma;
+}
+
+std::vector<Eigen::Vector3d> layerAtoms()
+{
+    std::vector<Eigen::Vector3d> atoms;
+    for (int j = 0; j < kLayerY; ++j)
+        for (int i = 0; i < kLayerX; ++i)
+            atoms.emplace_back(kLayerOrigin + i * layerSpacing(),
+                               kLayerOrigin + j * layerSpacing(), 15.0);
+    return atoms;
+}
+
+std::pair<double, Eigen::VectorXd> adatomOracle(const Eigen::VectorXd& x)
+{
+    static const std::vector<Eigen::Vector3d> layer = layerAtoms();
+    double energy = 0.0;
+    Eigen::VectorXd gradient = Eigen::VectorXd::Zero(3);
+    for (const Eigen::Vector3d& atom: layer) {
+        const Eigen::Vector3d d = x.head<3>() - atom;
+        const double r2 = d.squaredNorm();
+        const double sr6 = std::pow(kSigma * kSigma / r2, 3);
+        energy += 4.0 * kEpsilon * (sr6 * sr6 - sr6);
+        gradient -= (24.0 * kEpsilon / r2) * (2.0 * sr6 * sr6 - sr6) * d;
+    }
+    return {energy, gradient};
+}
+
+// Height above the layer that minimizes the energy at in-plane (x, y).
+Eigen::VectorXd relaxedAdatom(double x, double y)
+{
+    double lo = 15.3, hi = 16.6;
+    const double ratio = 0.5 * (std::sqrt(5.0) - 1.0);
+    const auto energy = [&](double z) {
+        Eigen::VectorXd p(3);
+        p << x, y, z;
+        return adatomOracle(p).first;
+    };
+    for (int i = 0; i < 200; ++i) {
+        const double a = hi - ratio * (hi - lo);
+        const double b = lo + ratio * (hi - lo);
+        if (energy(a) < energy(b))
+            hi = b;
+        else
+            lo = a;
+    }
+    Eigen::VectorXd p(3);
+    p << x, y, 0.5 * (lo + hi);
+    return p;
+}
+
+gpr::neb::GPNEBConfig adatomBandConfig(gpr::neb::NEBMode mode)
+{
+    gpr::neb::GPNEBConfig config;
+    config.mode = mode;
+    config.n_atoms = 1;
+    config.atomic_numbers = {10};
+    config.moving_atoms = {1};
+    config.cell = {30.0, 0.0, 0.0, 0.0, 30.0, 0.0, 0.0, 0.0, 30.0};
+    const auto layer = layerAtoms();
+    config.frozen_positions.resize(3 * static_cast<Eigen::Index>(layer.size()));
+    for (std::size_t k = 0; k < layer.size(); ++k)
+        config.frozen_positions.segment<3>(3 * static_cast<Eigen::Index>(k)) =
+            layer[k];
+    config.frozen_atomic_numbers.assign(layer.size(), 10);
+    config.use_idpp = false;
+    config.climbing_image = true;
+    config.climbing_image_converged_only = false;
+    config.max_outer_iter = 400;
+    config.conv_tol = 0.05;
+    config.verbose = false;
+    config.seed = 1;
+    return config;
+}
+
+TEST(SolidStateSearchTest, FixedLayerAdatomBandKeepsItsImagesApart)
+{
+    const double a = layerSpacing();
+    const double row = kLayerOrigin + 1.5 * a;
+    const Eigen::VectorXd reactant = relaxedAdatom(kLayerOrigin + 1.5 * a, row);
+    const Eigen::VectorXd product = relaxedAdatom(kLayerOrigin + 2.5 * a, row);
+    // By symmetry the hop saddle sits over the bridge between the hollows.
+    const Eigen::VectorXd bridge = relaxedAdatom(kLayerOrigin + 2.0 * a, row);
+    const double reference = adatomOracle(bridge).first -
+                             adatomOracle(reactant).first;
+    ASSERT_GT(reference, 1.0);
+
+    const auto result = gpr::neb::gpNEB(
+        adatomOracle, reactant, product, 7,
+        adatomBandConfig(gpr::neb::NEBMode::Standard));
+    ASSERT_NE(result.path, nullptr);
+    EXPECT_TRUE(result.converged);
+    EXPECT_NEAR(result.barrier_energy, reference, 1e-3);
+    // The images advance along the hop: none collapses onto a basin.
+    const int n = result.path->numImages();
+    for (int i = 1; i < n; ++i) {
+        const double advance = result.path->image(i).positions(0) -
+                               result.path->image(i - 1).positions(0);
+        EXPECT_GT(advance, 0.02 * a) << "image " << i;
+        EXPECT_LT(advance, 0.35 * a) << "image " << i;
+    }
+}
+
 }  // namespace
