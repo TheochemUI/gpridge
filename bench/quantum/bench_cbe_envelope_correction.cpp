@@ -429,6 +429,34 @@ int main(int argc, char** argv)
         const double secondExponent = rp::secondOrderExponent(w, ring.betaN, gradientResiduals);
         const double Fenvelope = Fgp + correction;
 
+        // Native-referenced orbit correction: curvature is taken exactly from
+        // native Hessians at the GP beads, and the remaining first-order term
+        // moves the orbit by the native Newton step through the weights built
+        // from the native ring Hessian and native third derivatives.
+        rp::Ring nativeData = data;
+        nativeData.hessian = ringHessian(nativeAtGp, ring);
+        const auto nativeTraceGradient = [&](const V& q, const M& A) {
+            V g(D);
+            const double h = 1e-3;
+            for (Eigen::Index k = 0; k < D; ++k) {
+                V p = q, m = q;
+                p(k) += h;
+                m(k) -= h;
+                g(k) = (A.cwiseProduct(native.hessian(p)).sum() - A.cwiseProduct(native.hessian(m)).sum()) / (2 * h);
+            }
+            return g;
+        };
+        const std::size_t hessiansBeforeThird = nativeHessians;
+        const rp::Weights wn = rp::logRateWeights(nativeData, nativeTraceGradient);
+        const std::size_t thirdDerivativeHessians = nativeHessians - hessiansBeforeThird;
+        // The native ring gradient at the GP beads drives the Newton step.
+        std::vector<V> nativeRingGradient;
+        const V fullNative = ringGradient(native, ring, gpRing.q);
+        for (Eigen::Index j = 0; j < N; ++j) nativeRingGradient.push_back(fullNative.segment(j * D, D));
+        const double orbitFirst = rp::firstOrder(wn, rp::packChannels(V::Zero(N), nativeRingGradient));
+        const double orbitSecond = rp::secondOrderExponent(wn, ring.betaN, nativeRingGradient);
+        const double Fnewton = Freevaluated + orbitFirst + orbitSecond;
+
         auto error = [&](double F) { return F - Fnative; };
         nlohmann::json result{
             {"temperature_K", temperature}, {"beads", N}, {"training_stride", stride},
@@ -456,7 +484,11 @@ int main(int argc, char** argv)
               {"gp_energies_native_hessians", error(Fauthor)},
               {"native_energies_native_hessians_at_gp_ring", error(Freevaluated)},
               {"envelope_first_order", error(Fenvelope)},
-              {"envelope_with_exponent_second_order", error(Fenvelope + secondExponent)}}},
+              {"envelope_with_exponent_second_order", error(Fenvelope + secondExponent)},
+              {"native_curvature_with_orbit_newton_correction", error(Fnewton)}}},
+            {"native_orbit_correction", {{"first_order", orbitFirst}, {"second_order_exponent", orbitSecond},
+                                         {"third_derivative_hessians", thirdDerivativeHessians},
+                                         {"native_ring_gradient_norm_at_gp_beads", fullNative.norm()}}},
             {"envelope", {{"first_order_correction", correction}, {"curvature_part", curvatureOnly},
                           {"second_order_exponent", secondExponent},
                           {"phase_tangent_overlap", w.phaseTangentOverlap}}},
