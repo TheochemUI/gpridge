@@ -24,11 +24,10 @@ if [ -z "$pc" ]; then
     exit 1
 fi
 pcdir=$(dirname "$pc")
-# The installed file names the configured prefix; the staged copy lives
-# below the staging root.
-prefix=$(PKG_CONFIG_PATH=$pcdir pkg-config --variable=prefix gpr_optim)
+# The staged file names the configured prefix; --define-prefix derives the
+# staged one from the file's place below lib/pkgconfig.
 pkgc() {
-    PKG_CONFIG_PATH=$pcdir pkg-config --define-variable=prefix="$stage$prefix" "$@" gpr_optim
+    PKG_CONFIG_PATH=$pcdir pkg-config --define-prefix "$@" gpr_optim
 }
 cflags=$(pkgc --cflags)
 libs=$(pkgc --libs)
@@ -36,8 +35,14 @@ libdir=$(pkgc --variable=libdir)
 includedir=$(pkgc --variable=includedir)
 
 header=$includedir/gpr/capi/gpr_optim_c.h
-test -f "$header"
-cmp "$header" "$src/gpr/capi/gpr_optim_c.h"
+if [ ! -f "$header" ]; then
+    echo "pkg-config includedir has no gpr/capi/gpr_optim_c.h: $header" >&2
+    exit 1
+fi
+if ! cmp "$header" "$src/gpr/capi/gpr_optim_c.h"; then
+    echo "the installed header differs from the source" >&2
+    exit 1
+fi
 
 # The pkg-config ABI variables are the header's.
 abi_major=$(sed -n 's/^#define GPR_C_ABI_MAJOR \([0-9]*\)$/\1/p' "$header")
