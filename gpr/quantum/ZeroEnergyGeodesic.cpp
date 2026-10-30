@@ -391,22 +391,8 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
         const V initialMesh = geodesicMeshConstraints(state.path, options.meshWeights);
         auto attempt = [&](const std::vector<V>& step,
                            std::size_t maximumBacktracks,
+                           const V& meshChange,
                            bool returnAfterObservation = false) {
-            V meshChange = -initialMesh;
-            if (returnAfterObservation) {
-                auto endpoint = state.path;
-                for (std::size_t j = 0; j < endpoint.size(); ++j)
-                    endpoint[j] += step[j];
-                const double endpointRadius = endpoint.front().norm();
-                if (!(endpointRadius > 0) || !std::isfinite(endpointRadius))
-                    return false;
-                endpoint.front() *= radius / endpointRadius;
-                try {
-                    meshChange = geodesicMeshConstraints(endpoint, options.meshWeights) - initialMesh;
-                } catch (const std::domain_error&) {
-                    return false;
-                }
-            }
             double maximum = 0;
             for (const auto& value: step)
                 maximum = std::max(maximum, value.norm());
@@ -457,7 +443,6 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
             return false;
         };
         bool accepted = false;
-        std::vector<V> previousModelStep;
         double modelStepScale = 1.;
         if (potential.propose)
             for (std::size_t modelTrial = 0; modelTrial < 2 && !accepted;
@@ -482,26 +467,25 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
                         maximum = std::max(maximum, step.back().norm());
                     }
                     if (maximum > 0) {
-                        if (!previousModelStep.empty()) {
-                            bool unchanged = true;
-                            for (std::size_t j = 0; j < step.size(); ++j)
-                                unchanged =
-                                    unchanged &&
-                                    (step[j] - previousModelStep[j]).norm() <=
-                                        1e-12 *
-                                            std::max(
-                                                1.,
-                                                previousModelStep[j].norm());
-                            modelStepScale =
-                                unchanged ? .5 * modelStepScale : 1.;
-                        }
-                        previousModelStep = step;
                         for (auto& value: step)
                             value *= modelStepScale;
                         ++proposals;
-                        accepted =
-                            attempt(step, options.maximumBacktracks, true);
-                        if (!accepted) ++rejectedProposals;
+                        try {
+                            auto endpoint = proposed;
+                            const double endpointRadius = endpoint.front().norm();
+                            if (!(endpointRadius > 0) || !std::isfinite(endpointRadius))
+                                throw std::domain_error("Finite model matching cut required");
+                            endpoint.front() *= radius / endpointRadius;
+                            const V meshChange = modelStepScale *
+                                (geodesicMeshConstraints(endpoint, options.meshWeights) - initialMesh);
+                            accepted = attempt(step, options.maximumBacktracks, meshChange, true);
+                        } catch (const std::domain_error&) {
+                            accepted = false;
+                        }
+                        if (!accepted) {
+                            ++rejectedProposals;
+                            modelStepScale *= .5;
+                        }
                     } else
                         break;
                 } else
@@ -584,7 +568,7 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
                 state.failure = error.what();
                 break;
             }
-            accepted = attempt(step, options.maximumBacktracks);
+            accepted = attempt(step, options.maximumBacktracks, -initialMesh);
         }
         if (!accepted) {
             state.failure =
