@@ -183,6 +183,12 @@ public:
     /// Empty means every atom moves.
     void setMovingAtoms(std::vector<char> moving_atoms);
 
+    /// Fixed atoms that pin the frame but are not part of the band
+    /// coordinates (the band carries only the moving atoms). A periodic band
+    /// then keeps its net translation: it is a real displacement against
+    /// the fixed atoms, not a free slide of the crystal.
+    void setExternalFixedAtoms(bool present);
+
     /// Remove whole-molecule rigid motion from an isolated, unfrozen path.
     /// Generic coordinate paths retain their Cartesian geometry by default.
     void setMolecularRigidMotion(bool enabled);
@@ -543,6 +549,7 @@ private:
     std::array<double, 9> cell_{};
     bool periodic_ = false;
     bool molecular_rigid_motion_ = false;
+    bool external_fixed_atoms_ = false;
     gpr::geometry::PairBox periodic_box_{};
     std::vector<char> moving_atoms_;
 

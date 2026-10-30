@@ -414,10 +414,9 @@ bool AtomicDimerTest::limitTranslationAtSeed(const gpr::Coord& seed,
                                              const gpr::Coord& current,
                                              gpr::Coord& proposed)
 {
-    aux::Distance distance;
-    gpr::FieldMatrixd distances;
-    distance.mindist_interatomic(seed, dimer.atoms_config, distances);
-    dimer.seed_min_interatomic_ = distances.minCoeff();
+    gpr::Observation start;
+    start.R = seed;
+    dimer.recordContactReferences(start);
     dimer.ratio_at_limit = 0.4;
     gpr::LBFGSInfo history;
     return dimer.limitTranslation(current, history, proposed);
@@ -503,6 +502,74 @@ TEST_F(AtomicDimerTest, CompressionRetainsTheElementPairFloor)
     }
     EXPECT_NEAR((current.block<1, 3>(0, 0) - current.block<1, 3>(0, 3)).norm(),
                 0.4 * 0.74, 1e-12);
+}
+
+// An Ar-labelled Lennard-Jones dimer (sigma = 1 A) starts at 1.12 A, inside
+// the 1.59 A covalent Ar-Ar onset. The start is a geometry the potential
+// treats as ordinary, so the floor takes its scale from it (0.75 x 1.12 A)
+// and a modest compression is not refused.
+TEST_F(AtomicDimerTest, CompressionOfAnArgonContactFollowsTheStartGeometry)
+{
+    const double contact = std::pow(2.0, 1.0 / 6.0);
+    gpr::Observation middle;
+    middle.R = gpr::Coord::Zero(1, 6);
+    middle.R(0, 5) = contact;
+    middle.E = gpr::FieldMatrixd::Zero(1, 1);
+    middle.G = gpr::Coord::Zero(1, 6);
+    gpr::Coord orientation = gpr::Coord::Zero(1, 6);
+    orientation(0, 5) = 1.0;
+    initializeDimerForStartPathTest(dimer, 0, middle, orientation);
+    dimer.atoms_config.atomicNrs.setConstant(18);
+    ASSERT_GT(gpr::priors::ZBLPriorMean::repulsionOnsetRadius(18, 18), contact);
+    const gpr::Coord seed = middle.R;
+    gpr::Coord proposed = seed;
+    proposed(0, 2) += 0.05;
+    proposed(0, 5) -= 0.05;
+    limitTranslationAtSeed(seed, seed, proposed);
+    EXPECT_NEAR(
+        (proposed.block<1, 3>(0, 0) - proposed.block<1, 3>(0, 3)).norm(),
+        contact - 0.1, 1e-12);
+    gpr::Coord current = seed;
+    for (int i = 0; i < 20; ++i) {
+        proposed = current;
+        proposed(0, 2) += 0.05;
+        proposed(0, 5) -= 0.05;
+        limitTranslationAtSeed(seed, current, proposed);
+        current = proposed;
+    }
+    EXPECT_NEAR((current.block<1, 3>(0, 0) - current.block<1, 3>(0, 3)).norm(),
+                0.75 * contact, 1e-12);
+}
+
+// Seed observations never calibrate the floor: an archive can hold the
+// collapsed contact an earlier search measured (H-H at 0.3 A here), and
+// letting it loosen the floor would admit exactly what the floor blocks.
+TEST_F(AtomicDimerTest, CompressedSeedRowDoesNotLoosenTheContactFloor)
+{
+    gpr::Observation middle;
+    middle.R = gpr::Coord::Zero(1, 6);
+    middle.R(0, 5) = 0.74;
+    middle.E = gpr::FieldMatrixd::Zero(1, 1);
+    middle.G = gpr::Coord::Zero(1, 6);
+    gpr::Coord orientation = gpr::Coord::Zero(1, 6);
+    orientation(0, 5) = 1.0;
+    initializeDimerForStartPathTest(dimer, 0, middle, orientation);
+    gpr::Observation collapsed = middle;
+    collapsed.R(0, 5) = 0.3;
+    dimer.all_obs = collapsed;
+    dimer.N_obs_init = 1;
+    const double onset = gpr::priors::ZBLPriorMean::repulsionOnsetRadius(1, 1);
+    const gpr::Coord seed = middle.R;
+    gpr::Coord current = seed;
+    for (int i = 0; i < 20; ++i) {
+        gpr::Coord proposed = current;
+        proposed(0, 2) += 0.05;
+        proposed(0, 5) -= 0.05;
+        limitTranslationAtSeed(seed, current, proposed);
+        current = proposed;
+    }
+    EXPECT_NEAR((current.block<1, 3>(0, 0) - current.block<1, 3>(0, 3)).norm(),
+                onset, 1e-12);
 }
 
 TEST_F(AtomicDimerTest, TranslationRetractsAClashOntoTheInternalChart)

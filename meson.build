@@ -1783,6 +1783,22 @@ if get_option('with_tests')
         workdir: meson.project_source_root(),
         env: test_env,
     )
+    gprn_lj_env = test_env
+    gprn_lj_env.set('GPRN_BIN', gprn.full_path())
+    test(
+        'test_gprn_lennard_jones',
+        executable(
+            'test_gprn_lennard_jones',
+            files('tests/gpr/GprnLennardJonesTest.cpp'),
+            dependencies: [test_deps],
+            override_options: ['cpp_std=c++20'],
+            link_language: 'cpp',
+        ),
+        workdir: meson.project_source_root(),
+        env: gprn_lj_env,
+        depends: [gprn],
+        timeout: 1800,
+    )
     if get_option('use_readcon') and host_machine.system() == 'linux'
         shutdown_probe = shared_library(
             'native_shutdown_probe',

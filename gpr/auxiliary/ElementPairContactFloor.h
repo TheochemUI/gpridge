@@ -4,6 +4,7 @@
 
 #include <Eigen/Core>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -27,6 +28,15 @@ namespace gpr::geometry {
 /// repulsion switches on (0.75 of the Cordero covalent sum): the shortest
 /// distance real bonding reaches, and the edge of the domain in which the
 /// residual process is the whole model.
+///
+/// The covalent radii describe chemical bonding, not every potential: a
+/// Lennard-Jones solid labelled Ar with sigma = 1 A holds its atoms 1.12 A
+/// apart, inside the 1.59 A Ar-Ar onset. calibrateToGeometries checks the
+/// floor against geometries the potential itself treats as ordinary (the
+/// relaxed endpoints). A pair type whose shortest contact there sits below
+/// its onset takes that contact in place of the covalent sum, keeping the
+/// same onset fraction of it; pair types the endpoints respect keep their
+/// covalent floor.
 class ElementPairContactFloor {
 public:
     ElementPairContactFloor() = default;
@@ -67,12 +77,91 @@ public:
     [[nodiscard]] double floor(std::size_t i, std::size_t j) const noexcept
     {
         double bound = scalar_;
-        if (i < atomic_numbers_.size() && j < atomic_numbers_.size()) {
-            bound =
-                std::max(bound, priors::ZBLPriorMean::repulsionOnsetRadius(
-                                    atomic_numbers_[i], atomic_numbers_[j]));
-        }
+        if (i < atomic_numbers_.size() && j < atomic_numbers_.size())
+            bound = std::max(
+                bound, elementFloor(atomic_numbers_[i], atomic_numbers_[j]));
         return bound;
+    }
+
+    /// Element floor of the pair type (Zi, Zj) without the scalar bound:
+    /// the ZBL repulsion onset, or the calibrated value for a pair type the
+    /// reference geometries showed closer than its onset.
+    [[nodiscard]] double elementFloor(int Zi, int Zj) const noexcept
+    {
+        const std::pair<int, int> key{std::min(Zi, Zj), std::max(Zi, Zj)};
+        for (const auto& entry: calibrated_)
+            if (entry.first == key) return entry.second;
+        return priors::ZBLPriorMean::repulsionOnsetRadius(Zi, Zj);
+    }
+
+    /// Recalibrate the element floors against reference geometries (each
+    /// laid out like the positions minimumRatio takes) that the potential
+    /// treats as ordinary. For each pair type with a moving pair below its
+    /// onset, the shortest such contact replaces the covalent sum, so the
+    /// floor becomes the same onset fraction of that contact. Floors the
+    /// references respect are left alone, as is the scalar bound.
+    void calibrateToGeometries(const std::vector<Eigen::VectorXd>& references,
+                               const std::array<double, 9>& cell,
+                               Eigen::Index moving_count = -1)
+    {
+        if (atomic_numbers_.empty()) return;
+        std::vector<std::pair<std::pair<int, int>, double>> shortest;
+        for (const Eigen::VectorXd& positions: references) {
+            if (positions.size() % 3 != 0 || !positions.allFinite() ||
+                positions.size() / 3 !=
+                    static_cast<Eigen::Index>(atomic_numbers_.size()))
+                continue;
+            const Eigen::Index count = positions.size() / 3;
+            const Eigen::Index moving =
+                moving_count < 0 ? count : std::min(moving_count, count);
+            const PairBox box(cell);
+            for (const auto& pair:
+                 cutoffNeighbors(positions.data(), count, cell,
+                                 box.periodicAxes(), 1.125 * cutoff_)) {
+                if (pair.first == pair.second ||
+                    std::min(pair.first, pair.second) >=
+                        static_cast<std::size_t>(moving))
+                    continue;
+                const int zi = atomic_numbers_[pair.first];
+                const int zj = atomic_numbers_[pair.second];
+                const double onset =
+                    priors::ZBLPriorMean::repulsionOnsetRadius(zi, zj);
+                if (!(onset > 0.0)) continue;
+                const double r =
+                    std::sqrt(box.dist2(positions.segment<3>(3 * pair.first),
+                                        positions.segment<3>(3 * pair.second)));
+                if (!(r > 0.0) || r >= onset) continue;
+                const std::pair<int, int> key{std::min(zi, zj),
+                                              std::max(zi, zj)};
+                auto it = std::find_if(
+                    shortest.begin(), shortest.end(),
+                    [&](const auto& entry) { return entry.first == key; });
+                if (it == shortest.end())
+                    shortest.emplace_back(key, r);
+                else
+                    it->second = std::min(it->second, r);
+            }
+        }
+        for (const auto& [key, contact]: shortest) {
+            const double covalent_sum =
+                priors::ZBLPriorMean::covalentRadius(key.first) +
+                priors::ZBLPriorMean::covalentRadius(key.second);
+            if (!(covalent_sum > 0.0)) continue;
+            const double onset = priors::ZBLPriorMean::repulsionOnsetRadius(
+                key.first, key.second);
+            const double calibrated = onset * contact / covalent_sum;
+            auto it = std::find_if(
+                calibrated_.begin(), calibrated_.end(),
+                [&](const auto& entry) { return entry.first == key; });
+            if (it == calibrated_.end())
+                calibrated_.emplace_back(key, calibrated);
+            else
+                it->second = std::min(it->second, calibrated);
+        }
+        cutoff_ = scalar_;
+        for (std::size_t i = 0; i < atomic_numbers_.size(); ++i)
+            for (std::size_t j = i + 1; j < atomic_numbers_.size(); ++j)
+                cutoff_ = std::max(cutoff_, floor(i, j));
     }
 
     /// Smallest ratio of a pair distance to its floor over the moving pairs,
@@ -208,6 +297,7 @@ private:
     double scalar_ = 0.0;
     double cutoff_ = 0.0;
     std::vector<int> atomic_numbers_;
+    std::vector<std::pair<std::pair<int, int>, double>> calibrated_;
 };
 
 }  // namespace gpr::geometry

@@ -432,6 +432,11 @@ void NEBPath::setMovingAtoms(std::vector<char> moving_atoms)
         pinFixedAtoms(images_[i].positions);
 }
 
+void NEBPath::setExternalFixedAtoms(bool present)
+{
+    external_fixed_atoms_ = present;
+}
+
 void NEBPath::setMolecularRigidMotion(bool enabled)
 {
     molecular_rigid_motion_ = enabled;
@@ -535,8 +540,12 @@ void NEBPath::removeNetTranslation(Eigen::VectorXd& delta) const
     // chord can still carry a net slide; the tangent and the spring live in
     // the translation-free space, matching a band whose projected force has
     // had the same slide removed. Fixed atoms pin the frame, so the slide
-    // is then a real displacement and stays.
-    if (!periodic_ || !allAtomsFree() || delta.size() % 3 != 0) return;
+    // is then a real displacement and stays; that holds as well for fixed
+    // atoms kept outside the band coordinates (a single adatom over a
+    // frozen surface), where removing the mean would erase the whole chord.
+    if (!periodic_ || external_fixed_atoms_ || !allAtomsFree() ||
+        delta.size() % 3 != 0)
+        return;
     const int n_atoms = static_cast<int>(delta.size() / 3);
     if (n_atoms == 0) return;
     Eigen::Vector3d sum = Eigen::Vector3d::Zero();
