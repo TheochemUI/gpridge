@@ -91,6 +91,7 @@ struct ZeroEnergyGeodesicOptions {
     double maximumStep{.1}, meshStiffness{1.};
     std::size_t maximumIterations{64}, maximumBacktracks{12};
     std::vector<double> meshWeights{};
+    bool restoreTurningEnergy{false};
 };
 struct ZeroEnergyGeodesicResult {
     std::vector<Eigen::VectorXd> path;
