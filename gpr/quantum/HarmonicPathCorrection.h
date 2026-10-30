@@ -35,6 +35,7 @@ class HarmonicPathCorrection {
     double period_{}, logRatio_{};
     Eigen::Index dimension_{}, codimension_{};
     HarmonicPointInertia inertia_;
+    std::vector<M> modalGreen_;
     static void require(bool condition,const char* message) {
         if(!condition)throw std::invalid_argument(message);
     }
@@ -48,14 +49,20 @@ class HarmonicPathCorrection {
         }
         return result;
     }
+    V greenNodes(std::size_t first,std::size_t second)const {
+        if(modalGreen_.empty())return green(times_[first]-times_[second]);
+        V result(omega_.size());
+        for(Eigen::Index k=0;k<omega_.size();++k)result[k]=modalGreen_[k](first,second);
+        return result;
+    }
 public:
     // modes maps the positive normal modes into mass-weighted physical
     // coordinates; an empty matrix denotes the identity. Constraint columns
     // use the Euclidean nodal measure and must be jointly orthonormal.
     HarmonicPathCorrection(V frequencies,double period,std::vector<double> times,
         const std::vector<HarmonicPointCurvature>& updates,const M& normal,
-        M modes={},double unresolvedTolerance=1e-12)
-        :omega_(std::move(frequencies)),modes_(std::move(modes)),times_(std::move(times)),period_(period)
+        M modes={},double unresolvedTolerance=1e-12,std::vector<M> modalGreen={})
+        :omega_(std::move(frequencies)),modes_(std::move(modes)),times_(std::move(times)),period_(period),modalGreen_(std::move(modalGreen))
     {
         const auto d=omega_.size(),n=static_cast<Eigen::Index>(times_.size());
         require(d>0&&n>0&&omega_.allFinite()&&(omega_.array()>0).all()&&
@@ -75,6 +82,17 @@ public:
             require(std::isfinite(times_[j])&&times_[j]>=0&&times_[j]<period_&&
                 (!j||times_[j]>times_[j-1]),"Distinct increasing imaginary times inside one period required");
         require(green(0).allFinite(),"Harmonic reference response exceeds numerical range");
+        require(modalGreen_.empty()||modalGreen_.size()==static_cast<std::size_t>(d),
+            "One nodal reference Green matrix per harmonic mode required");
+        for(auto& matrix:modalGreen_){
+            require(matrix.rows()==n&&matrix.cols()==n&&matrix.allFinite()&&
+                (matrix-matrix.transpose()).norm()<=1e-12*std::max(1.,matrix.norm()),
+                "Matching finite symmetric modal Green matrices required");
+            matrix=(.5*matrix+.5*matrix.transpose()).eval();
+            const Eigen::LDLT<M> factor(matrix);
+            require(factor.info()==Eigen::Success&&(factor.vectorD().array()>0).all(),
+                "Modal reference Green matrix must be positive");
+        }
         std::vector<V> columns;std::vector<double> signs;
         Eigen::Index negativeSigns=0;
         for(const auto& update:updates){
@@ -103,18 +121,18 @@ public:
         for(Eigen::Index i=0;i<r;++i){
             for(Eigen::Index j=0;j<r;++j)
                 small(i,j)=(directions_.col(i).array()*directions_.col(j).array()*
-                    green(times_[nodes_[i]]-times_[nodes_[j]]).array()).sum();
+                    greenNodes(nodes_[i],nodes_[j]).array()).sum();
             rowScales[i]+=small(i,i);
             small(i,i)+=signs[i];
             for(Eigen::Index j=0;j<n&&codimension_;++j)
                 small.block(i,r,1,codimension_).noalias()+=(directions_.col(i).array()*
-                    green(times_[nodes_[i]]-times_[j]).array()).matrix().transpose()*normals_[j];
+                    greenNodes(nodes_[i],j).array()).matrix().transpose()*normals_[j];
         }
         if(codimension_){
             small.bottomLeftCorner(codimension_,r)=small.topRightCorner(r,codimension_).transpose();
             for(Eigen::Index i=0;i<n;++i)for(Eigen::Index j=0;j<n;++j)
                 small.bottomRightCorner(codimension_,codimension_).noalias()+=
-                    normals_[i].transpose()*green(times_[i]-times_[j]).asDiagonal()*normals_[j];
+                    normals_[i].transpose()*greenNodes(i,j).asDiagonal()*normals_[j];
         }
         require(small.allFinite(),"Reduced harmonic response is nonfinite");
         small=(.5*small+.5*small.transpose()).eval();
@@ -168,14 +186,14 @@ public:
         for(Eigen::Index i=0;i<r;++i){
             for(Eigen::Index j=0;j<r;++j)gram(i,j)=
                 (directions_.col(i).array()*directions_.col(j).array()*
-                 green(times_[nodes_[i]]-times_[nodes_[j]]).array()).sum();
+                 greenNodes(nodes_[i],nodes_[j]).array()).sum();
             for(Eigen::Index j=0;j<n&&k;++j)cross.row(i).noalias()+=
-                (directions_.col(i).array()*green(times_[nodes_[i]]-times_[j]).array()).matrix().transpose()*normals_[j];
+                (directions_.col(i).array()*greenNodes(nodes_[i],j).array()).matrix().transpose()*normals_[j];
         }
         M projected=M::Zero(r,r);
         if(k){
             for(Eigen::Index i=0;i<n;++i)for(Eigen::Index j=0;j<n;++j)
-                constraint.noalias()+=normals_[i].transpose()*green(times_[i]-times_[j]).asDiagonal()*normals_[j];
+                constraint.noalias()+=normals_[i].transpose()*greenNodes(i,j).asDiagonal()*normals_[j];
             const Eigen::LDLT<M> factor(constraint);
             require(factor.info()==Eigen::Success&&(factor.vectorD().array()>0).all(),
                 "Saddle-section reference constraint Gram matrix must be positive");
@@ -213,10 +231,10 @@ public:
         const auto d=omega_.size(),r=directions_.cols();
         M cross=M::Zero(d,r+codimension_);
         for(Eigen::Index j=0;j<r;++j)
-            cross.col(j)=green(times_[node]-times_[nodes_[j]]).cwiseProduct(directions_.col(j));
+            cross.col(j)=greenNodes(node,nodes_[j]).cwiseProduct(directions_.col(j));
         for(std::size_t j=0;j<times_.size()&&codimension_;++j)
-            cross.rightCols(codimension_).noalias()+=green(times_[node]-times_[j]).asDiagonal()*normals_[j];
-        M response=green(0).asDiagonal();
+            cross.rightCols(codimension_).noalias()+=greenNodes(node,j).asDiagonal()*normals_[j];
+        M response=greenNodes(node,node).asDiagonal();
         if(smallValues_.size()){
             const M projected=cross*smallVectors_;
             response.noalias()-=projected*smallValues_.cwiseInverse().asDiagonal()*projected.transpose();
