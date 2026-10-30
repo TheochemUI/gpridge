@@ -143,7 +143,14 @@ mode; the stencil certificate itself is =gprd='s
 
 Arguments are NumPy =float64= arrays that nanobind's Eigen casters copy
 into Eigen objects; positions and observations are copied once per call,
-which is small beside a search or a fit. Every search and fit releases the
+which is small beside a search or a fit. Matrix fields of the plain data
+classes (=Observation.R=, =E=, =G=, =AtomsConfiguration.positions=, ...)
+read back as NumPy views of the C++ storage: =obs.R[0, 0] = 1.0= changes
+the observation, and a view keeps its object alive. Assigning a field
+copies the array in, so later edits to the source array do not reach
+the object. Reassigning a field with a different size reallocates its
+storage, so take a fresh view afterwards rather than reusing one taken
+before. Every search and fit releases the
 GIL and reacquires it for each oracle call, so other Python threads run
 while the C++ code does.
 
