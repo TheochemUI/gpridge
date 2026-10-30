@@ -2153,6 +2153,14 @@ private:
     bool abort_on_interatomic_collapse_ = false;
     bool converged_above_energy_ceiling_ = false;
     double seed_min_interatomic_ = std::numeric_limits<double>::quiet_NaN();
+    /// Moving-atom geometry the contact floor is calibrated against: the
+    /// dimer's starting midpoint, which the user supplied as ordinary, so an
+    /// element floor it violates describes chemical bonding rather than this
+    /// potential. Seed observations never calibrate it.
+    gpr::Coord contact_reference_geometries_;
+    /// Record the seed distance bound and the contact reference geometry
+    /// from the starting midpoint.
+    void recordContactReferences(const gpr::Observation& middle_point);
     /// Atomic numbers in the contact limiter's coordinate order (moving,
     /// then active frozen); empty when the frame does not resolve them.
     [[nodiscard]] std::vector<int> contactDomainAtomicNumbers(
