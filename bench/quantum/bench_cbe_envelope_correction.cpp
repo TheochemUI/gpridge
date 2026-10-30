@@ -184,12 +184,12 @@ Spectrum spectrum(const M& H, const std::vector<V>& q, const M& rigid)
     Spectrum result;
     for (Eigen::Index k = 0; k < U.cols(); ++k) {
         const double overlap = std::abs(U.col(k).dot(tangent));
-        if (s.eigenvalues()(k) > 0 && overlap > result.phaseOverlap) result.phaseOverlap = overlap, result.phase = k;
+        if (overlap > result.phaseOverlap) result.phaseOverlap = overlap, result.phase = k;
     }
     for (Eigen::Index k = 0; k < std::min<Eigen::Index>(4, U.cols()); ++k)
         result.lowest.push_back(s.eigenvalues()(k));
     for (Eigen::Index k = 0; k < U.cols(); ++k) {
-        if (s.eigenvalues()(k) < 0) ++result.negative;
+        if (k != result.phase && s.eigenvalues()(k) < 0) ++result.negative;
         if (k != result.phase) result.logDetPrime += std::log(std::abs(s.eigenvalues()(k)));
     }
     return result;

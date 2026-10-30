@@ -367,5 +367,14 @@ int main()
     rejects([&] { logRateWeights(ring, {}); }, "missing curvature derivative");
     const Weights w = logRateWeights(ring, one.traceGradient);
     rejects([&] { variance(w, Matrix::Identity(3, 3)); }, "covariance of the wrong size");
+    {
+        // A phase eigenvalue that rounds slightly negative leaves the weights unchanged.
+        Ring shifted = ring;
+        shifted.hessian -= (w.phaseEigenvalue + 1e-12) * w.phaseVector * w.phaseVector.transpose();
+        const Weights ws = logRateWeights(shifted, one.traceGradient);
+        check(ws.phaseEigenvalue < 0, "shifted phase eigenvalue is negative");
+        check((ws.channels - w.channels).cwiseAbs().maxCoeff() < 1e-8 * w.channels.cwiseAbs().maxCoeff(),
+              "a slightly negative phase eigenvalue leaves the weights unchanged");
+    }
     std::cout << checks << " instanton rate posterior checks passed\n";
 }
