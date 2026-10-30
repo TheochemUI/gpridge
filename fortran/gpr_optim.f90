@@ -28,7 +28,7 @@ module gpr_optim
 
   !> C ABI version this module was written against (gpr_optim_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 1
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 2
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -379,7 +379,8 @@ module gpr_optim
   ! Config types (Fortran derived types with defaults)
   ! =====================================================================
 
-  !> GP/TP model configuration
+  !> GP/TP model configuration (gpr_model_config_t). The initializers
+  !> are gpr_model_config_defaults(), which ModelConfig() returns.
   type, public, bind(C) :: ModelConfig
     real(c_double) :: sigma2 = 1.0d-8
     real(c_double) :: jitter_sigma2 = 1.0d-5
@@ -399,7 +400,9 @@ module gpr_optim
     integer(c_int) :: use_ff_prior_mean = 0
   end type
 
-  !> NEB search configuration. Field order matches gpr_neb_config_t.
+  !> NEB search configuration. Field order matches gpr_neb_config_t;
+  !> the initializers are gpr_neb_config_defaults(), which NEBConfig()
+  !> returns.
   type, public, bind(C) :: NEBConfig
     integer(c_int) :: mode = 2  ! GPR_NEB_OIE
     real(c_double) :: conv_tol = 0.05d0
@@ -450,7 +453,8 @@ module gpr_optim
     integer(c_int) :: use_ff_prior_mean = 0
   end type
 
-  !> Minimizer configuration
+  !> Minimizer configuration (gpr_minimize_config_t). The initializers
+  !> are gpr_minimize_config_defaults(), which MinimizeConfig() returns.
   type, public, bind(C) :: MinimizeConfig
     real(c_double) :: trust_radius = 0.1d0
     real(c_double) :: conv_tol = 5.0d-3
@@ -530,6 +534,70 @@ module gpr_optim
     !> E_saddle + energy_zero_level is the absolute saddle energy.
     real(c_double) :: energy_zero_level = 0.0d0
   end type
+
+  !> Outcome of a NEB run (gpr_neb_report_t), from NEBResult%report.
+  type, public, bind(C) :: NEBReport
+    integer(c_size_t) :: struct_size = 0
+    integer(c_int) :: converged = 0
+    integer(c_int) :: convergence_status = GPR_NEB_NOT_CONVERGED
+    !> 1 when a GP surrogate relaxed the band.
+    integer(c_int) :: gp_used = 0
+    integer(c_int) :: max_energy_image = 0
+    integer(c_long) :: oracle_calls = 0
+    integer(c_long) :: oracle_calls_to_convergence = 0
+    !> Every oracle evaluation, band and dimer bursts together.
+    integer(c_long) :: callback_calls = 0
+    integer(c_long) :: outer_iterations = 0
+    integer(c_long) :: hyperparameter_refits = 0
+    real(c_double) :: barrier = 0.0d0
+    real(c_double) :: reverse_barrier = 0.0d0
+    integer(c_int) :: dimer_ran = 0
+    integer(c_int) :: dimer_converged = 0
+    integer(c_long) :: dimer_oracle_calls = 0
+    integer(c_long) :: mmf_bursts = 0
+  end type
+
+  !> OCINEB dimer-burst controls (gpr_ocineb_config_t). The initializers
+  !> are gpr_ocineb_config_defaults(), which OCINEBConfig() returns.
+  type, public, bind(C) :: OCINEBConfig
+    integer(c_int) :: use_mmf = 1
+    real(c_double) :: trigger_force = 0.0d0
+    real(c_double) :: trigger_factor = 0.31d0
+    integer(c_long) :: max_steps = 0
+    real(c_double) :: alignment_cos_tol = 0.85d0
+    real(c_double) :: force_tolerance = 0.05d0
+    integer(c_int) :: dimer_max_phases = 0
+    integer(c_int) :: dimer_max_inner_iter = 0
+    integer(c_int) :: dimer_max_rot_iter = 10
+    integer(c_int) :: dimer_eval_image1 = 1
+    real(c_double) :: perturb_along_tangent = 0.05d0
+    real(c_double) :: max_burst_displacement = 0.0d0
+  end type
+
+  !> The C atoms descriptor (gpr_atoms_config_t). AtomsConfig(n, ...) fills
+  !> it; it is public so its layout can be checked against the header.
+  type, public, bind(C) :: AtomsDescriptor
+    integer(c_int) :: n_atoms_total = 0
+    type(c_ptr) :: is_frozen = c_null_ptr
+    type(c_ptr) :: atom_types = c_null_ptr
+    type(c_ptr) :: atomic_nrs = c_null_ptr
+    type(c_ptr) :: positions = c_null_ptr
+    real(c_double) :: actdist_fro = 0.0d0
+  end type
+
+  ! The configuration types also construct from the loaded library.
+  interface ModelConfig
+    module procedure gpr_model_config_defaults
+  end interface
+  interface NEBConfig
+    module procedure gpr_neb_config_defaults
+  end interface
+  interface MinimizeConfig
+    module procedure gpr_minimize_config_defaults
+  end interface
+  interface OCINEBConfig
+    module procedure gpr_ocineb_config_defaults
+  end interface
 
   ! =====================================================================
   ! Callback interfaces (public: user procedures implement them)
@@ -707,6 +775,162 @@ module gpr_optim
   end interface
 
   ! =====================================================================
+  ! C API bindings: configuration defaults, atoms descriptors, the rest
+  ! of the model and NEB surface, introspection, and ABI 1.2 (private)
+  ! =====================================================================
+
+  interface
+    type(ModelConfig) function c_gpr_model_config_defaults() &
+        bind(C, name='gpr_model_config_defaults')
+      import :: ModelConfig
+    end function
+
+    type(NEBConfig) function c_gpr_neb_config_defaults() &
+        bind(C, name='gpr_neb_config_defaults')
+      import :: NEBConfig
+    end function
+
+    type(MinimizeConfig) function c_gpr_minimize_config_defaults() &
+        bind(C, name='gpr_minimize_config_defaults')
+      import :: MinimizeConfig
+    end function
+
+    type(OCINEBConfig) function c_gpr_ocineb_config_defaults() &
+        bind(C, name='gpr_ocineb_config_defaults')
+      import :: OCINEBConfig
+    end function
+
+    type(c_ptr) function c_gpr_atoms_create(config) &
+        bind(C, name='gpr_atoms_create')
+      import :: c_ptr, AtomsDescriptor
+      type(AtomsDescriptor), intent(in) :: config
+    end function
+
+    integer(c_int) function c_gpr_model_type(model) &
+        bind(C, name='gpr_model_type')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: model
+    end function
+
+    integer(c_int) function c_gpr_model_predict_full(model, R_q, E, G, vE, &
+        vG, n_coords) bind(C, name='gpr_model_predict_full')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: model
+      real(c_double), intent(in) :: R_q(*)
+      real(c_double) :: E, G(*), vE, vG(*)
+      integer(c_int), value :: n_coords
+    end function
+
+    integer(c_int) function c_gpr_model_predict_batch(model, R_q, E, G, vE, &
+        vG, n_queries, n_coords) bind(C, name='gpr_model_predict_batch')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: model
+      real(c_double), intent(in) :: R_q(*)
+      real(c_double) :: E(*), G(*)
+      type(c_ptr), value :: vE, vG
+      integer(c_int), value :: n_queries, n_coords
+    end function
+
+    integer(c_int) function c_gpr_neb_result_max_energy_image(r) &
+        bind(C, name='gpr_neb_result_max_energy_image')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: r
+    end function
+
+    integer(c_int) function c_gpr_neb_result_report(r, report) &
+        bind(C, name='gpr_neb_result_report')
+      import :: c_ptr, c_int, NEBReport
+      type(c_ptr), value :: r
+      type(NEBReport) :: report
+    end function
+
+    type(c_ptr) function c_gpr_neb_search_potential(pot, atomic_nrs, box, &
+        R_i, R_f, n_coords, n_images, config) &
+        bind(C, name='gpr_neb_search_potential')
+      import :: c_ptr, c_int, c_double, NEBConfig
+      type(c_ptr), value :: pot
+      integer(c_int), intent(in) :: atomic_nrs(*)
+      real(c_double), intent(in) :: box(9), R_i(*), R_f(*)
+      integer(c_int), value :: n_coords, n_images
+      type(NEBConfig), intent(in) :: config
+    end function
+
+    type(c_ptr) function c_gpr_neb_search_gp(oracle, user_data, atoms, &
+        model, R_i, R_f, n_coords, n_images, config) &
+        bind(C, name='gpr_neb_search_gp')
+      import :: c_ptr, c_int, c_double, c_funptr, NEBConfig
+      type(c_funptr), value :: oracle
+      type(c_ptr), value :: user_data, atoms, model
+      real(c_double), intent(in) :: R_i(*), R_f(*)
+      integer(c_int), value :: n_coords, n_images
+      type(NEBConfig), intent(in) :: config
+    end function
+
+    type(c_ptr) function c_gpr_neb_search_gp_potential(pot, atoms, box, &
+        model, R_i, R_f, n_coords, n_images, config) &
+        bind(C, name='gpr_neb_search_gp_potential')
+      import :: c_ptr, c_int, c_double, NEBConfig
+      type(c_ptr), value :: pot, atoms, box, model
+      real(c_double), intent(in) :: R_i(*), R_f(*)
+      integer(c_int), value :: n_coords, n_images
+      type(NEBConfig), intent(in) :: config
+    end function
+
+    type(c_ptr) function c_gpr_ocineb_search(oracle, user_data, atoms, &
+        model, R_i, R_f, n_coords, n_images, config, oci) &
+        bind(C, name='gpr_ocineb_search')
+      import :: c_ptr, c_int, c_double, c_funptr, NEBConfig
+      type(c_funptr), value :: oracle
+      type(c_ptr), value :: user_data, atoms, model
+      real(c_double), intent(in) :: R_i(*), R_f(*)
+      integer(c_int), value :: n_coords, n_images
+      type(NEBConfig), intent(in) :: config
+      type(c_ptr), value :: oci
+    end function
+
+    type(c_ptr) function c_gpr_status_name(status) &
+        bind(C, name='gpr_status_name')
+      import :: c_ptr, c_int
+      integer(c_int), value :: status
+    end function
+
+    subroutine c_gpr_version_components(major, minor, patch) &
+        bind(C, name='gpr_version_components')
+      import :: c_int
+      integer(c_int), intent(out) :: major, minor, patch
+    end subroutine
+
+    type(c_ptr) function c_gpr_backend_name() bind(C, name='gpr_backend_name')
+      import :: c_ptr
+    end function
+
+    integer(c_int) function c_gpr_backend_requires_mpi() &
+        bind(C, name='gpr_backend_requires_mpi')
+      import :: c_int
+    end function
+
+    integer(c_int) function c_gpr_mpi_initialized() &
+        bind(C, name='gpr_mpi_initialized')
+      import :: c_int
+    end function
+
+    integer(c_int) function c_gpr_mpi_world_rank() &
+        bind(C, name='gpr_mpi_world_rank')
+      import :: c_int
+    end function
+
+    integer(c_int) function c_gpr_mpi_world_size() &
+        bind(C, name='gpr_mpi_world_size')
+      import :: c_int
+    end function
+
+    integer(c_int) function c_gpr_omp_max_threads() &
+        bind(C, name='gpr_omp_max_threads')
+      import :: c_int
+    end function
+  end interface
+
+  ! =====================================================================
   ! Atoms configuration handle
   ! =====================================================================
 
@@ -727,7 +951,7 @@ module gpr_optim
   end type
 
   interface AtomsConfig
-    module procedure atoms_simple_constructor
+    module procedure atoms_constructor
   end interface
 
   ! =====================================================================
@@ -745,6 +969,9 @@ module gpr_optim
     procedure :: update => gpmodel_update
     procedure :: predict => gpmodel_predict
     procedure :: predict_variance => gpmodel_predict_variance
+    procedure :: predict_full => gpmodel_predict_full
+    procedure :: predict_batch => gpmodel_predict_batch
+    procedure :: model_type => gpmodel_model_type
     procedure :: n_lengthscales => gpmodel_n_lengthscales
     procedure :: get_lengthscales => gpmodel_get_lengthscales
     procedure :: set_lengthscales => gpmodel_set_lengthscales
@@ -786,6 +1013,8 @@ module gpr_optim
     procedure :: convergence_status => neb_convergence_status
     procedure :: outer_iterations => neb_outer_iterations
     procedure :: energies => neb_energies
+    procedure :: max_energy_image => neb_max_energy_image
+    procedure :: report => neb_report
     procedure :: is_valid => neb_is_valid
     procedure :: release => neb_release
     procedure, private :: assign => neb_assign
@@ -803,6 +1032,13 @@ module gpr_optim
 
   ! Version, ABI and errors
   public :: gpr_version_string, gpr_error_message, gpr_check_abi
+  public :: gpr_version_components, gpr_abi_version
+  public :: gpr_status_name, gpr_last_status
+
+  ! Build and runtime introspection
+  public :: gpr_backend_name, gpr_backend_requires_mpi
+  public :: gpr_mpi_initialized, gpr_mpi_world_rank, gpr_mpi_world_size
+  public :: gpr_omp_max_threads
 
   ! Runtime configuration (gprd/gprn --linalg-mode, --linalg-threads,
   ! --training-product-library)
@@ -813,7 +1049,11 @@ module gpr_optim
 
   ! Searches
   public :: gpr_neb_search, gpr_dimer_search, gpr_minimize
-  public :: gpr_dimer_config_defaults
+  public :: gpr_neb_search_potential
+  public :: gpr_neb_search_gp, gpr_neb_search_gp_potential, gpr_ocineb_search
+  public :: gpr_dimer_config_defaults, gpr_model_config_defaults
+  public :: gpr_neb_config_defaults, gpr_minimize_config_defaults
+  public :: gpr_ocineb_config_defaults
 
 contains
 
@@ -821,13 +1061,82 @@ contains
   ! AtomsConfig implementation
   ! ===================================================================
 
-  !> Create a simple atoms configuration (N identical moving atoms)
-  function atoms_simple_constructor(n_atoms) result(self)
+  !> Atoms configuration of n_atoms atoms. Without the optional arrays the
+  !> atoms are identical and all move. is_frozen marks fixed atoms,
+  !> atom_types gives dense type indices (0, 1, ...) for the kernel's pair
+  !> types, atomic_nrs the atomic numbers, positions (3*n_atoms) the
+  !> reference positions, and actdist_fro the radius within which frozen
+  !> atoms enter the GP kernel of the GP NEB searches (0: 30.3 Angstrom).
+  !> A failure returns an invalid handle, with stat and errmsg as in the
+  !> intrinsic statements.
+  function atoms_constructor(n_atoms, is_frozen, atom_types, atomic_nrs, &
+      positions, actdist_fro, stat, errmsg) result(self)
     integer, intent(in) :: n_atoms
+    logical, intent(in), optional :: is_frozen(:)
+    integer, intent(in), optional :: atom_types(:), atomic_nrs(:)
+    real(c_double), intent(in), optional :: positions(:)
+    real(c_double), intent(in), optional :: actdist_fro
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
     type(AtomsConfig) :: self
+    type(AtomsDescriptor) :: descriptor
+    integer(c_int), allocatable, target :: frozen_c(:), types_c(:), z_c(:)
+    real(c_double), allocatable, target :: positions_c(:)
+    integer(c_int) :: rc
 
-    self%handle = c_gpr_atoms_create_simple(int(n_atoms, c_int))
-    if (c_associated(self%handle)) allocate(self%references, source=1)
+    if (.not. (present(is_frozen) .or. present(atom_types) .or. &
+        present(atomic_nrs) .or. present(positions) .or. &
+        present(actdist_fro))) then
+      self%handle = c_gpr_atoms_create_simple(int(n_atoms, c_int))
+    else
+      descriptor%n_atoms_total = int(n_atoms, c_int)
+      if (present(is_frozen)) then
+        if (size(is_frozen) /= n_atoms) then
+          call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+              'AtomsConfig: is_frozen needs n_atoms entries')
+          return
+        end if
+        allocate(frozen_c(n_atoms))
+        frozen_c = merge(1_c_int, 0_c_int, is_frozen)
+        descriptor%is_frozen = c_loc(frozen_c)
+      end if
+      if (present(atom_types)) then
+        if (size(atom_types) /= n_atoms) then
+          call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+              'AtomsConfig: atom_types needs n_atoms entries')
+          return
+        end if
+        types_c = int(atom_types, c_int)
+        descriptor%atom_types = c_loc(types_c)
+      end if
+      if (present(atomic_nrs)) then
+        if (size(atomic_nrs) /= n_atoms) then
+          call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+              'AtomsConfig: atomic_nrs needs n_atoms entries')
+          return
+        end if
+        z_c = int(atomic_nrs, c_int)
+        descriptor%atomic_nrs = c_loc(z_c)
+      end if
+      if (present(positions)) then
+        if (size(positions) /= 3 * n_atoms) then
+          call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+              'AtomsConfig: positions needs 3*n_atoms entries')
+          return
+        end if
+        positions_c = positions
+        descriptor%positions = c_loc(positions_c)
+      end if
+      if (present(actdist_fro)) descriptor%actdist_fro = actdist_fro
+      self%handle = c_gpr_atoms_create(descriptor)
+    end if
+    if (c_associated(self%handle)) then
+      allocate(self%references, source=1)
+      rc = GPR_SUCCESS
+    else
+      rc = failed_status()
+    end if
+    call report_status(rc, stat, errmsg)
   end function
 
   function atoms_n_moving(self) result(n)
@@ -968,6 +1277,60 @@ contains
         int(n_coords, c_int))
     if (present(ierr)) ierr = int(rc)
   end subroutine
+
+  !> Predict energy, gradient and their variances at a query point
+  ! No INTENT on the outputs: an error leaves them unchanged.
+  subroutine gpmodel_predict_full(self, R_query, E_out, G_out, var_E, var_G, &
+      n_coords, ierr)
+    class(GPModel), intent(inout) :: self
+    real(c_double), intent(in) :: R_query(*)
+    real(c_double) :: E_out, G_out(*), var_E, var_G(*)
+    integer, intent(in) :: n_coords
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_model_predict_full(self%handle, R_query, E_out, G_out, var_E, &
+        var_G, int(n_coords, c_int))
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Predict at n_queries points stored one after another in R_queries.
+  !> var_E (n_queries) and var_G (n_queries*n_coords) are optional.
+  subroutine gpmodel_predict_batch(self, R_queries, E_out, G_out, n_queries, &
+      n_coords, ierr, var_E, var_G)
+    class(GPModel), intent(inout) :: self
+    real(c_double), intent(in) :: R_queries(*)
+    real(c_double) :: E_out(*), G_out(*)
+    integer, intent(in) :: n_queries, n_coords
+    integer, intent(out), optional :: ierr
+    real(c_double), intent(inout), optional, target, contiguous :: var_E(:)
+    real(c_double), intent(inout), optional, target, contiguous :: var_G(:)
+    type(c_ptr) :: pvE, pvG
+    integer(c_int) :: rc
+
+    pvE = c_null_ptr
+    pvG = c_null_ptr
+    rc = GPR_SUCCESS
+    if (present(var_E)) then
+      if (size(var_E) < n_queries) rc = GPR_ERR_INVALID_ARG
+      pvE = c_loc(var_E)
+    end if
+    if (present(var_G)) then
+      if (size(var_G) < n_queries * n_coords) rc = GPR_ERR_INVALID_ARG
+      pvG = c_loc(var_G)
+    end if
+    if (rc == GPR_SUCCESS) rc = c_gpr_model_predict_batch(self%handle, &
+        R_queries, E_out, G_out, pvE, pvG, int(n_queries, c_int), &
+        int(n_coords, c_int))
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> GPR_MODEL_GP or GPR_MODEL_TP
+  function gpmodel_model_type(self) result(model_type)
+    class(GPModel), intent(in) :: self
+    integer :: model_type
+    model_type = int(c_gpr_model_type(self%handle))
+  end function
 
   !> Number of kernel lengthscale parameters
   function gpmodel_n_lengthscales(self) result(n)
@@ -1221,6 +1584,25 @@ contains
         n), stat, errmsg)
   end subroutine
 
+  !> 0-based index of the highest-energy image.
+  function neb_max_energy_image(self) result(idx)
+    class(NEBResult), intent(in) :: self
+    integer :: idx
+    idx = int(c_gpr_neb_result_max_energy_image(self%handle))
+  end function
+
+  !> Fill report (gpr_neb_report_t) from the result.
+  subroutine neb_report(self, report, stat, errmsg)
+    class(NEBResult), intent(in) :: self
+    type(NEBReport), intent(inout) :: report
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+
+    report%struct_size = c_sizeof(report)
+    call report_status(c_gpr_neb_result_report(self%handle, report), stat, &
+        errmsg)
+  end subroutine
+
   function neb_is_valid(self) result(valid)
     class(NEBResult), intent(in) :: self
     logical :: valid
@@ -1362,7 +1744,107 @@ contains
     config = c_gpr_dimer_config_defaults()
   end function
 
-  !> Library version string, e.g. "0.3.0".
+  !> gpr_model_config_defaults() of the loaded library.
+  function gpr_model_config_defaults() result(config)
+    type(ModelConfig) :: config
+    config = c_gpr_model_config_defaults()
+  end function
+
+  !> gpr_neb_config_defaults() of the loaded library.
+  function gpr_neb_config_defaults() result(config)
+    type(NEBConfig) :: config
+    config = c_gpr_neb_config_defaults()
+  end function
+
+  !> gpr_minimize_config_defaults() of the loaded library.
+  function gpr_minimize_config_defaults() result(config)
+    type(MinimizeConfig) :: config
+    config = c_gpr_minimize_config_defaults()
+  end function
+
+  !> gpr_ocineb_config_defaults() of the loaded library.
+  function gpr_ocineb_config_defaults() result(config)
+    type(OCINEBConfig) :: config
+    config = c_gpr_ocineb_config_defaults()
+  end function
+
+  !> Version components of the loaded library.
+  subroutine gpr_version_components(major, minor, patch)
+    integer, intent(out) :: major, minor, patch
+    integer(c_int) :: a, b, c
+    call c_gpr_version_components(a, b, c)
+    major = int(a)
+    minor = int(b)
+    patch = int(c)
+  end subroutine
+
+  !> ABI version of the loaded library (GPR_C_ABI_MAJOR/MINOR give this
+  !> module's).
+  subroutine gpr_abi_version(major, minor)
+    integer, intent(out) :: major, minor
+    integer(c_int) :: a, b
+    call c_gpr_abi_version(a, b)
+    major = int(a)
+    minor = int(b)
+  end subroutine
+
+  !> Name of a status code, e.g. "GPR_ERR_ORACLE".
+  function gpr_status_name(status) result(name)
+    integer, intent(in) :: status
+    character(len=:), allocatable :: name
+    name = from_c_string(c_gpr_status_name(int(status, c_int)))
+  end function
+
+  !> Status of the last failing call on this thread; GPR_SUCCESS after a
+  !> call that succeeded.
+  function gpr_last_status() result(status)
+    integer :: status
+    status = int(c_gpr_last_status())
+  end function
+
+  !> Status of a constructor that returned no handle.
+  function failed_status() result(rc)
+    integer(c_int) :: rc
+    rc = c_gpr_last_status()
+    if (rc == GPR_SUCCESS) rc = GPR_ERR_INTERNAL
+  end function
+
+  !> "slate", "scalapack", "kokkos", "cusolver", "stdpar" or "eigen".
+  function gpr_backend_name() result(name)
+    character(len=:), allocatable :: name
+    name = from_c_string(c_gpr_backend_name())
+  end function
+
+  !> True when the linear-algebra backend needs MPI initialized first.
+  function gpr_backend_requires_mpi() result(requires)
+    logical :: requires
+    requires = c_gpr_backend_requires_mpi() /= 0
+  end function
+
+  function gpr_mpi_initialized() result(initialized)
+    logical :: initialized
+    initialized = c_gpr_mpi_initialized() /= 0
+  end function
+
+  !> Rank in MPI_COMM_WORLD, 0 without MPI.
+  function gpr_mpi_world_rank() result(rank)
+    integer :: rank
+    rank = int(c_gpr_mpi_world_rank())
+  end function
+
+  !> Size of MPI_COMM_WORLD, 1 without MPI.
+  function gpr_mpi_world_size() result(size_)
+    integer :: size_
+    size_ = int(c_gpr_mpi_world_size())
+  end function
+
+  !> OpenMP thread budget, 1 without OpenMP.
+  function gpr_omp_max_threads() result(threads)
+    integer :: threads
+    threads = int(c_gpr_omp_max_threads())
+  end function
+
+  !> Library version string, "major.minor.patch".
   function gpr_version_string() result(version)
     character(len=:), allocatable :: version
     version = from_c_string(c_gpr_version())
@@ -1449,7 +1931,6 @@ contains
     character(len=*), intent(inout), optional :: errmsg
     type(c_ptr), intent(in), optional :: user_data
     type(c_ptr) :: ud, handle
-    integer(c_int) :: rc
 
     call result%release()
     if (size(R_final) /= size(R_initial)) then
@@ -1461,15 +1942,179 @@ contains
     if (present(user_data)) ud = user_data
     handle = c_gpr_neb_search(c_funloc(oracle), ud, R_initial, R_final, &
         int(size(R_initial), c_int), int(n_images, c_int), config)
+    call adopt_neb_result(handle, result, stat, errmsg)
+  end subroutine
+
+  !> Take ownership of a NEB result handle; a null handle reports the
+  !> status of the failed call.
+  subroutine adopt_neb_result(handle, result, stat, errmsg)
+    type(c_ptr), intent(in) :: handle
+    type(NEBResult), intent(inout) :: result
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    integer(c_int) :: rc
+
     if (c_associated(handle)) then
       result%handle = handle
       allocate(result%references, source=1)
       rc = GPR_SUCCESS
     else
-      rc = c_gpr_last_status()
-      if (rc == GPR_SUCCESS) rc = GPR_ERR_INTERNAL
+      rc = failed_status()
     end if
     call report_status(rc, stat, errmsg)
+  end subroutine
+
+  !> NEB without a GP over a force callback of n_atoms = size(atomic_nrs)
+  !> atoms (R_initial and R_final have 3*n_atoms values). box (3x3,
+  !> row-major) defaults to zeros, an isolated system.
+  subroutine gpr_neb_search_potential(force, atomic_nrs, R_initial, R_final, &
+      n_images, config, result, stat, errmsg, box, user_data)
+    procedure(gpr_force_interface) :: force
+    integer, intent(in) :: atomic_nrs(:)
+    real(c_double), intent(in) :: R_initial(:), R_final(:)
+    integer, intent(in) :: n_images
+    type(NEBConfig), intent(in) :: config
+    type(NEBResult), intent(inout) :: result
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    real(c_double), intent(in), optional :: box(9)
+    type(c_ptr), intent(in), optional :: user_data
+    real(c_double) :: cell(9)
+    type(c_ptr) :: ud, pot, handle
+
+    call result%release()
+    if (size(R_final) /= size(R_initial) .or. &
+        size(R_initial) /= 3 * size(atomic_nrs)) then
+      call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+          'gpr_neb_search_potential: R_initial, R_final and atomic_nrs ' // &
+          'differ in size')
+      return
+    end if
+    cell = 0.0d0
+    if (present(box)) cell = box
+    ud = c_null_ptr
+    if (present(user_data)) ud = user_data
+    pot = c_gpr_potential_from_force(c_funloc(force), ud)
+    if (.not. c_associated(pot)) then
+      call report_status(failed_status(), stat, errmsg)
+      return
+    end if
+    handle = c_gpr_neb_search_potential(pot, int(atomic_nrs, c_int), cell, &
+        R_initial, R_final, int(size(R_initial), c_int), &
+        int(n_images, c_int), config)
+    call c_gpr_potential_destroy(pot)
+    call adopt_neb_result(handle, result, stat, errmsg)
+  end subroutine
+
+  !> GP-accelerated NEB (gpr_neb_search_gp): R_initial and R_final hold
+  !> every atom of atoms (3*n_atoms values); frozen atoms stay put and the
+  !> oracle sees full-length arrays. config%mode must be GPR_NEB_GP_OIE or
+  !> GPR_NEB_GP_AIE. model defaults to the gprn NEB GP settings.
+  subroutine gpr_neb_search_gp(oracle, atoms, R_initial, R_final, n_images, &
+      config, result, stat, errmsg, model, user_data)
+    procedure(gpr_oracle_interface) :: oracle
+    type(AtomsConfig), intent(in) :: atoms
+    real(c_double), intent(in) :: R_initial(:), R_final(:)
+    integer, intent(in) :: n_images
+    type(NEBConfig), intent(in) :: config
+    type(NEBResult), intent(inout) :: result
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(ModelConfig), intent(in), optional, target :: model
+    type(c_ptr), intent(in), optional :: user_data
+    type(c_ptr) :: ud, pmodel, handle
+
+    call result%release()
+    if (size(R_final) /= size(R_initial)) then
+      call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+          'gpr_neb_search_gp: R_initial and R_final differ in size')
+      return
+    end if
+    ud = c_null_ptr
+    if (present(user_data)) ud = user_data
+    pmodel = c_null_ptr
+    if (present(model)) pmodel = c_loc(model)
+    handle = c_gpr_neb_search_gp(c_funloc(oracle), ud, atoms%get_handle(), &
+        pmodel, R_initial, R_final, int(size(R_initial), c_int), &
+        int(n_images, c_int), config)
+    call adopt_neb_result(handle, result, stat, errmsg)
+  end subroutine
+
+  !> gpr_neb_search_gp over a force callback. The callback receives the
+  !> atomic numbers of atoms; box (3x3, row-major) is absent for an
+  !> isolated system.
+  subroutine gpr_neb_search_gp_potential(force, atoms, R_initial, R_final, &
+      n_images, config, result, stat, errmsg, model, box, user_data)
+    procedure(gpr_force_interface) :: force
+    type(AtomsConfig), intent(in) :: atoms
+    real(c_double), intent(in) :: R_initial(:), R_final(:)
+    integer, intent(in) :: n_images
+    type(NEBConfig), intent(in) :: config
+    type(NEBResult), intent(inout) :: result
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(ModelConfig), intent(in), optional, target :: model
+    real(c_double), intent(in), optional, target :: box(9)
+    type(c_ptr), intent(in), optional :: user_data
+    type(c_ptr) :: ud, pmodel, pbox, pot, handle
+
+    call result%release()
+    if (size(R_final) /= size(R_initial)) then
+      call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+          'gpr_neb_search_gp_potential: R_initial and R_final differ in size')
+      return
+    end if
+    ud = c_null_ptr
+    if (present(user_data)) ud = user_data
+    pmodel = c_null_ptr
+    if (present(model)) pmodel = c_loc(model)
+    pbox = c_null_ptr
+    if (present(box)) pbox = c_loc(box)
+    pot = c_gpr_potential_from_force(c_funloc(force), ud)
+    if (.not. c_associated(pot)) then
+      call report_status(failed_status(), stat, errmsg)
+      return
+    end if
+    handle = c_gpr_neb_search_gp_potential(pot, atoms%get_handle(), pbox, &
+        pmodel, R_initial, R_final, int(size(R_initial), c_int), &
+        int(n_images, c_int), config)
+    call c_gpr_potential_destroy(pot)
+    call adopt_neb_result(handle, result, stat, errmsg)
+  end subroutine
+
+  !> GP-NEB with dimer bursts on the climbing image (gpr_ocineb_search).
+  !> Arguments as gpr_neb_search_gp; oci defaults to OCINEBConfig().
+  subroutine gpr_ocineb_search(oracle, atoms, R_initial, R_final, n_images, &
+      config, result, stat, errmsg, oci, model, user_data)
+    procedure(gpr_oracle_interface) :: oracle
+    type(AtomsConfig), intent(in) :: atoms
+    real(c_double), intent(in) :: R_initial(:), R_final(:)
+    integer, intent(in) :: n_images
+    type(NEBConfig), intent(in) :: config
+    type(NEBResult), intent(inout) :: result
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(OCINEBConfig), intent(in), optional, target :: oci
+    type(ModelConfig), intent(in), optional, target :: model
+    type(c_ptr), intent(in), optional :: user_data
+    type(c_ptr) :: ud, pmodel, poci, handle
+
+    call result%release()
+    if (size(R_final) /= size(R_initial)) then
+      call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+          'gpr_ocineb_search: R_initial and R_final differ in size')
+      return
+    end if
+    ud = c_null_ptr
+    if (present(user_data)) ud = user_data
+    pmodel = c_null_ptr
+    if (present(model)) pmodel = c_loc(model)
+    poci = c_null_ptr
+    if (present(oci)) poci = c_loc(oci)
+    handle = c_gpr_ocineb_search(c_funloc(oracle), ud, atoms%get_handle(), &
+        pmodel, R_initial, R_final, int(size(R_initial), c_int), &
+        int(n_images, c_int), config, poci)
+    call adopt_neb_result(handle, result, stat, errmsg)
   end subroutine
 
   !> GP-accelerated dimer search from R_init along orient_init (both
