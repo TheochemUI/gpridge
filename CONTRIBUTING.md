@@ -99,7 +99,7 @@ pixi run -e python bench
 This compiles and runs `scripts/bench_compare.nim`, which creates isolated
 `uv` venvs and a git worktree, builds both branches in parallel, benchmarks
 them sequentially (to avoid CPU contention), then compares with
-[asv-spyglass](https://github.com/airspeed-velocity/asv-spyglass).
+[asv-spyglass](https://github.com/airspeed-velocity/asv_spyglass).
 
 ```bash
 # Compare against a different base branch
