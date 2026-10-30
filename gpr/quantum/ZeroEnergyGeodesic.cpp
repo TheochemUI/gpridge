@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "ZeroEnergyGeodesic.h"
+#include "GeodesicMeshProjection.h"
 
 #include <Eigen/Eigenvalues>
 #include <Eigen/LU>
@@ -387,6 +388,7 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
                               along * chord.norm() / options.energyTolerance);
         };
         const double initialFrameNorm = frameNorm(state);
+        const V initialMesh = geodesicMeshConstraints(state.path, options.meshWeights);
         auto attempt = [&](const std::vector<V>& step,
                            std::size_t maximumBacktracks,
                            bool returnAfterObservation = false) {
@@ -404,6 +406,12 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
                 const double rawRadius = q.front().norm();
                 if (!(rawRadius > 0) || !std::isfinite(rawRadius)) continue;
                 q.front() *= radius / rawRadius;
+                try {
+                    q = retractGeodesicMesh(q, options.meshWeights,
+                        options.meshTolerance / 16., (1.-scale)*initialMesh);
+                } catch (const std::domain_error&) {
+                    continue;
+                }
                 double displacement = 0;
                 for (std::size_t j = 0; j < q.size(); ++j)
                     displacement =
