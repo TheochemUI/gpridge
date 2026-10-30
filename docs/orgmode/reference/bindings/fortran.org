@@ -16,7 +16,7 @@ takes Fortran procedures as oracles.
 The oracle is a =bind(C)= module procedure with the
 =gpr_oracle_interface= interface; =gpr_neb_search= passes it to the C API.
 
-#+INCLUDE: "../../../examples/fortran_neb_muller_brown.f90" src fortran
+#+INCLUDE: "../../../../examples/fortran_neb_muller_brown.f90" src fortran
 
 #+begin_src bash
 gfortran fortran/gpr_optim.f90 examples/fortran_neb_muller_brown.f90 \
