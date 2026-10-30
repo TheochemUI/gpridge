@@ -541,6 +541,37 @@ TEST_F(AtomicDimerTest, CompressionOfAnArgonContactFollowsTheStartGeometry)
                 0.75 * contact, 1e-12);
 }
 
+// Seed observations never calibrate the floor: an archive can hold the
+// collapsed contact an earlier search measured (H-H at 0.3 A here), and
+// letting it loosen the floor would admit exactly what the floor blocks.
+TEST_F(AtomicDimerTest, CompressedSeedRowDoesNotLoosenTheContactFloor)
+{
+    gpr::Observation middle;
+    middle.R = gpr::Coord::Zero(1, 6);
+    middle.R(0, 5) = 0.74;
+    middle.E = gpr::FieldMatrixd::Zero(1, 1);
+    middle.G = gpr::Coord::Zero(1, 6);
+    gpr::Coord orientation = gpr::Coord::Zero(1, 6);
+    orientation(0, 5) = 1.0;
+    initializeDimerForStartPathTest(dimer, 0, middle, orientation);
+    gpr::Observation collapsed = middle;
+    collapsed.R(0, 5) = 0.3;
+    dimer.all_obs = collapsed;
+    dimer.N_obs_init = 1;
+    const double onset = gpr::priors::ZBLPriorMean::repulsionOnsetRadius(1, 1);
+    const gpr::Coord seed = middle.R;
+    gpr::Coord current = seed;
+    for (int i = 0; i < 20; ++i) {
+        gpr::Coord proposed = current;
+        proposed(0, 2) += 0.05;
+        proposed(0, 5) -= 0.05;
+        limitTranslationAtSeed(seed, current, proposed);
+        current = proposed;
+    }
+    EXPECT_NEAR((current.block<1, 3>(0, 0) - current.block<1, 3>(0, 3)).norm(),
+                onset, 1e-12);
+}
+
 TEST_F(AtomicDimerTest, TranslationRetractsAClashOntoTheInternalChart)
 {
     gpr::Observation middle;
