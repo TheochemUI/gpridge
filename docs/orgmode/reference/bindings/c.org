@@ -17,7 +17,7 @@ Build gpridge with Meson and install it (=meson install -C build=), then
 compile the example below. The pkg-config file adds the include path and
 the library.
 
-#+INCLUDE: "../../../examples/capi_neb_muller_brown.c" src c
+#+INCLUDE: "../../../../examples/capi_neb_muller_brown.c" src c
 
 #+begin_src bash
 cc examples/capi_neb_muller_brown.c $(pkg-config --cflags --libs gpr_optim) -lm
