@@ -81,8 +81,12 @@ Python tests pin the highest-risk contracts:
   or =docs/cli_reference_gprd.md= disagrees with the =--help= tables in
   =main_neb.cpp= and =main.cpp=.
 - =python/tests/test_tutorials.py= runs the Python blocks of the
-  tutorials, and the shell blocks of the =gprn= tutorial when a built
-  =gprn= is on =PATH= or in =GPRN=.
+  tutorials.
+- =scripts/run_org_shell_blocks.py= runs the shell blocks of the =gprn=
+  tutorial against a built =gprn=. A build with =use_readcon=true=
+  registers it as the meson test =tutorial_gprn_lj_pentamer= (suite
+  =docs=), and the docs workflow runs it with the plotting step
+  included.
 - ASE tutorials use a calculator instance for =GPDimer= and =GPNEB=.
 - =gprn= Laplace CLI flags remain wired into =GPNEBConfig= and the
   internal GP dispatch path.

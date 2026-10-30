@@ -1793,6 +1793,22 @@ if get_option('with_tests')
                 timeout: 60,
             )
         endif
+        # The gprn tutorial runs as written: its shell blocks drive this
+        # build's gprn. The plotting block needs matplotlib and is skipped
+        # when the test Python lacks it.
+        test(
+            'tutorial_gprn_lj_pentamer',
+            find_program('python3'),
+            args: [
+                meson.project_source_root() / 'scripts/run_org_shell_blocks.py',
+                meson.project_source_root() / 'docs/orgmode/tutorials/gprn_lj_pentamer.org',
+                '--gprn',
+                gprn,
+            ],
+            env: test_env,
+            suite: 'docs',
+            timeout: 600,
+        )
     endif
 
     run_command(
