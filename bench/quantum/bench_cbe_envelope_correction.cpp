@@ -457,6 +457,31 @@ int main(int argc, char** argv)
         const double orbitSecond = rp::secondOrderExponent(wn, ring.betaN, nativeRingGradient);
         const double Fnewton = Freevaluated + orbitFirst + orbitSecond;
 
+        // The same first-order term from directional third derivatives only:
+        // dq = -H^+ g, and -tr(A_j grad^3 V[dq_j])/2 is a central difference
+        // of the native Hessian along the unit Newton direction of each bead.
+        const std::size_t hessiansBeforeDirectional = nativeHessians;
+        V gNative = fullNative;
+        const V dq = -wn.pseudoInverse * gNative;
+        V geometric = data.logFactorGradient;
+        for (Eigen::Index j = 0; j < N; ++j) {
+            const V link = gpRing.q[(j + 1) % N] - gpRing.q[j];
+            const V previous = gpRing.q[j] - gpRing.q[(j + N - 1) % N];
+            geometric.segment(j * D, D) += (previous / previous.norm() - link / link.norm()) / orbitLength(gpRing.q);
+        }
+        double directional = geometric.dot(dq);
+        for (Eigen::Index j = 0; j < N; ++j) {
+            const V step = dq.segment(j * D, D);
+            const double size = step.norm();
+            if (!(size > 0)) continue;
+            const double h = 1e-3;
+            const V unit = step / size;
+            const M third = (native.hessian(gpRing.q[j] + h * unit) - native.hessian(gpRing.q[j] - h * unit)) / (2 * h);
+            directional -= .5 * size * wn.pseudoInverse.block(j * D, j * D, D, D).cwiseProduct(third).sum();
+        }
+        const std::size_t directionalHessians = nativeHessians - hessiansBeforeDirectional;
+        const double Fdirectional = Freevaluated + directional + orbitSecond;
+
         auto error = [&](double F) { return F - Fnative; };
         nlohmann::json result{
             {"temperature_K", temperature}, {"beads", N}, {"training_stride", stride},
@@ -485,9 +510,12 @@ int main(int argc, char** argv)
               {"native_energies_native_hessians_at_gp_ring", error(Freevaluated)},
               {"envelope_first_order", error(Fenvelope)},
               {"envelope_with_exponent_second_order", error(Fenvelope + secondExponent)},
-              {"native_curvature_with_orbit_newton_correction", error(Fnewton)}}},
+              {"native_curvature_with_orbit_newton_correction", error(Fnewton)},
+              {"native_curvature_with_directional_orbit_correction", error(Fdirectional)}}},
             {"native_orbit_correction", {{"first_order", orbitFirst}, {"second_order_exponent", orbitSecond},
                                          {"third_derivative_hessians", thirdDerivativeHessians},
+                                         {"directional_first_order", directional},
+                                         {"directional_hessians", directionalHessians},
                                          {"native_ring_gradient_norm_at_gp_beads", fullNative.norm()}}},
             {"envelope", {{"first_order_correction", correction}, {"curvature_part", curvatureOnly},
                           {"second_order_exponent", secondExponent},
