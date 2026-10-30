@@ -7,7 +7,10 @@
 #include <barrier>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
+#include <stdexcept>
+#include <string>
 #include <thread>
 
 #include "gpr/potentials/PotentialWrapper.h"
@@ -127,6 +130,32 @@ TEST(RgpotFactory, RejectsAnXtbAliasThatChangesTheConfiguredMethod)
     EXPECT_NO_THROW(pot::applyRgpotConfig(request));
     request.potential = "xtb";
     EXPECT_NO_THROW(pot::applyRgpotConfig(request));
+}
+
+TEST(RgpotFactory, Cp2kReadsItsNativeArmAndNamesAMissingShim)
+{
+    ASSERT_TRUE(pot::rgpotBackendAvailable("cp2k"));
+    EXPECT_EQ(pot::canonicalRgpotName("cp2k"), "cp2k");
+    capnp::MallocMessageBuilder message;
+    auto cp2k = message.initRoot<::PotentialConfig>().initCp2k();
+    cp2k.setEnginePath("/nonexistent/libcp2kc_rgpot.so");
+    pot::RgpotRequest request;
+    request.potential = "cpmd";
+    request.config = configBytes(message);
+    EXPECT_THROW(pot::makeRgpotPotential(request), std::invalid_argument);
+    // The arm reaches CP2KPot, which reports the shim it could not load
+    // instead of failing at the first force call.
+    ::unsetenv("CP2KC_LIBRARY");
+    ::unsetenv("RGPOT_CP2K_ENGINE");
+    request.potential = "cp2k";
+    try {
+        pot::makeRgpotPotential(request);
+        FAIL() << "CP2KPot loaded a shim from a nonexistent path";
+    } catch (const std::runtime_error& error) {
+        EXPECT_NE(std::string(error.what()).find("CP2K unavailable"),
+                  std::string::npos)
+            << error.what();
+    }
 }
 
 #if defined(RGPOT_HAS_UMA) || defined(RGPOT_HAS_METATOMIC)
