@@ -5,7 +5,8 @@
  * saddle point searches on potential energy surfaces.
  *
  * Two tiers:
- *   Tier 1 (high-level): gpr_dimer_search, gpr_neb_search, gpr_minimize
+ *   Tier 1 (high-level): gpr_dimer_search, gpr_neb_search, gpr_minimize,
+ *                        gpr_neb_search_gp, gpr_ocineb_search (ABI 1.2)
  *   Tier 2 (low-level):  gpr_model_* for direct GP/TP access
  *
  * All functions use flat arrays (double*) and opaque handles.
@@ -53,7 +54,7 @@ extern "C" {
 
 /** ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 1
+#define GPR_C_ABI_MINOR 2
 
 /** Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -131,8 +132,10 @@ typedef enum {
     GPR_NEB_STANDARD = 0, /**< All images, no GP acceleration */
     GPR_NEB_AIE = 1,      /**< Legacy AIE (oracle every image, every iter) */
     GPR_NEB_OIE = 2,      /**< One Image Evaluated per outer iteration */
-    GPR_NEB_GP_AIE = 3,   /**< Compatibility spelling for GP-OIE */
-    GPR_NEB_GP_OIE = 4    /**< GP-relaxed one-image evaluation */
+    GPR_NEB_GP_AIE = 3,   /**< GP-relaxed band, oracle at every interior
+                               image. Needs a GP: gpr_neb_search_gp */
+    GPR_NEB_GP_OIE = 4    /**< GP-relaxed band, oracle at the selected
+                               image. Needs a GP: gpr_neb_search_gp */
 } gpr_neb_mode_t;
 
 /** OIE acquisition strategy for image selection. */
@@ -257,7 +260,9 @@ typedef struct {
     const int* atomic_nrs; /**< Per-atom atomic number. NULL => all 1 */
     const double*
         positions;      /**< Reference positions, 3*n_atoms_total. NULL OK */
-    double actdist_fro; /**< Frozen atom activation distance. 0 => all active */
+    double actdist_fro; /**< Radius within which frozen atoms enter the GP
+                             kernel of gpr_neb_search_gp and
+                             gpr_ocineb_search. 0 selects 30.3 Angstrom */
 } gpr_atoms_config_t;
 
 /** Default atoms configuration (everything zeroed/NULL). */
@@ -495,10 +500,14 @@ gpr_dimer_config_t gpr_dimer_config_defaults(void);
  *
  * The layered-chain knobs (uncertainty_mode, use_psis_laplace,
  * use_psis_deterministic, use_delta_method, rff_features,
- * hyperparameter_mode, max_inner_iter_gp, inner_conv_tol) only matter
- * for mode == GPR_NEB_GP_OIE / GPR_NEB_GP_AIE when a GP setup is supplied.
- * The high-level C entry point does not carry GP setup state, so it uses
- * the non-GP OIE branch by default.
+ * hyperparameter_mode, max_inner_iter_gp, inner_conv_tol) and the trust
+ * fields act in the GP modes GPR_NEB_GP_OIE and GPR_NEB_GP_AIE, which run
+ * through gpr_neb_search_gp, gpr_neb_search_gp_potential and
+ * gpr_ocineb_search (ABI 1.2): those entry points carry the atoms and the
+ * GP settings the surrogate is built from. gpr_neb_search and
+ * gpr_neb_search_potential have neither, and refuse a GP mode with
+ * GPR_ERR_INVALID_ARG. n_atoms is ignored by the GP entry points, which
+ * take the atom count from the atoms handle.
  */
 typedef struct {
     gpr_neb_mode_t mode;      /**< Evaluation mode. Default: OIE */
@@ -880,7 +889,9 @@ int gpr_dimer_search_report(gpr_potential_t pot, gpr_atoms_t atoms,
  * ====================================================================== */
 
 /**
- * GP-accelerated NEB path optimization.
+ * NEB path optimization without a GP surrogate: GPR_NEB_STANDARD,
+ * GPR_NEB_AIE and GPR_NEB_OIE. A GP mode (GPR_NEB_GP_OIE, GPR_NEB_GP_AIE)
+ * returns NULL with GPR_ERR_INVALID_ARG; gpr_neb_search_gp runs it.
  *
  * Returns a result handle (NULL on failure). Caller must destroy
  * with gpr_neb_result_destroy().
@@ -899,7 +910,9 @@ gpr_neb_t gpr_neb_search(gpr_oracle_fn oracle, void* user_data,
                          const gpr_neb_config_t* config);
 
 /**
- * Same as gpr_neb_search, but evaluates a PotentialWrapper handle.
+ * Same as gpr_neb_search, but evaluates a PotentialWrapper handle. A GP
+ * mode returns NULL with GPR_ERR_INVALID_ARG; gpr_neb_search_gp_potential
+ * runs it.
  *
  * Use this to attach an rgpot-backed PES wrapped with
  * gpr_potential_from_force_with_uncertainty. atomic_nrs has length
@@ -952,6 +965,140 @@ int gpr_neb_result_all_energies(gpr_neb_t result, double* out, int n_total);
 
 /** Destroy NEB result. Safe to call with NULL. */
 void gpr_neb_result_destroy(gpr_neb_t result);
+
+/* ======================================================================
+ * Section 9b: Tier 1 -- GP-accelerated NEB and OCINEB (ABI 1.2)
+ * ====================================================================== */
+
+/**
+ * Outcome of a NEB run (ABI 1.2), read from any result handle with
+ * gpr_neb_result_report. The caller sets struct_size =
+ * sizeof(gpr_neb_report_t); the library fills only the fields that fit,
+ * so a struct extended at the end stays compatible.
+ */
+typedef struct {
+    size_t struct_size;
+    int converged;          /**< 1 when the band met its criterion */
+    int convergence_status; /**< gpr_neb_status_t */
+    int gp_used;            /**< 1 when a GP surrogate relaxed the band */
+    int max_energy_image;   /**< Index of the highest image */
+    long oracle_calls;      /**< Band oracle evaluations (endpoints, design,
+                                 acquisitions, validation) */
+    long oracle_calls_to_convergence; /**< oracle_calls without the
+                                           post-convergence validation */
+    long callback_calls;        /**< Every oracle evaluation the run made,
+                                     band and dimer bursts together */
+    long outer_iterations;      /**< Outer iterations */
+    long hyperparameter_refits; /**< GP hyperparameter optimizations */
+    double barrier;             /**< E(max image) - E(image 0) */
+    double reverse_barrier;     /**< E(max image) - E(last image) */
+    int dimer_ran;              /**< OCINEB: 1 when a dimer burst ran */
+    int dimer_converged;        /**< OCINEB: 1 when the run converged */
+    long dimer_oracle_calls;    /**< OCINEB: evaluations of the bursts */
+    long mmf_bursts;            /**< OCINEB: number of bursts */
+} gpr_neb_report_t;
+
+/**
+ * Fill report from a result of any NEB entry point (ABI 1.2). report must
+ * not be NULL and report->struct_size must be set; GPR_ERR_NULL_HANDLE for
+ * a NULL result.
+ */
+int gpr_neb_result_report(gpr_neb_t result, gpr_neb_report_t* report);
+
+/**
+ * GP-accelerated NEB (ABI 1.2): the band relaxes on a GP surrogate of the
+ * oracle and the oracle evaluates the images the acquisition selects.
+ *
+ * The coordinates are those of every atom of the atoms handle: R_initial
+ * and R_final have n_coords = 3 * n_atoms_total values and the oracle
+ * receives and returns full-length arrays. Frozen atoms stay at their
+ * R_initial positions; the band moves the other atoms only, and the result
+ * accessors return full-length images. The GP kernel types the atoms by
+ * atom_types and takes the frozen atoms within actdist_fro into its
+ * environment (0 selects the gprn radius, 30.3 Angstrom). The atomic
+ * numbers of the descriptor, when given, key the band's contact floor.
+ *
+ * @param oracle     Energy/gradient callback over all 3 * n_atoms_total
+ *                   coordinates
+ * @param user_data  Opaque pointer passed to oracle
+ * @param atoms      Atom typing and frozen atoms (gpr_atoms_create)
+ * @param model      GP settings; NULL selects those of the gprn NEB driver
+ *                   (sigma2 = jitter_sigma2 = 1e-4, 400 SCG iterations at
+ *                   tolerance 1e-3). A config from gpr_model_config_defaults
+ *                   carries the dimer's sigma2 = 1e-8 instead. optim_alg
+ *                   must be GPR_OPT_SCG; the TP fields are ignored.
+ * @param R_initial  Initial state positions (n_coords)
+ * @param R_final    Final state positions (n_coords)
+ * @param n_coords   3 * n_atoms_total
+ * @param n_images   Number of intermediate images (excluding endpoints)
+ * @param config     NEB configuration; mode must be GPR_NEB_GP_OIE or
+ *                   GPR_NEB_GP_AIE
+ * @return Result handle, NULL on failure (gpr_last_status says why).
+ */
+gpr_neb_t gpr_neb_search_gp(gpr_oracle_fn oracle, void* user_data,
+                            gpr_atoms_t atoms, const gpr_model_config_t* model,
+                            const double* R_initial, const double* R_final,
+                            int n_coords, int n_images,
+                            const gpr_neb_config_t* config);
+
+/**
+ * gpr_neb_search_gp over a PotentialWrapper handle (ABI 1.2). The atomic
+ * numbers passed to the potential are those of the atoms descriptor
+ * (1 when it gave none). box is 9 doubles, row-major 3x3, or NULL for an
+ * isolated system; a periodic box also sets the band's and the kernel's
+ * minimum-image lattice.
+ */
+gpr_neb_t gpr_neb_search_gp_potential(gpr_potential_t pot, gpr_atoms_t atoms,
+                                      const double* box,
+                                      const gpr_model_config_t* model,
+                                      const double* R_initial,
+                                      const double* R_final, int n_coords,
+                                      int n_images,
+                                      const gpr_neb_config_t* config);
+
+/**
+ * OCINEB controls (ABI 1.2): the minimum-mode dimer bursts that drive the
+ * climbing image of a GP band onto the saddle. Start from
+ * gpr_ocineb_config_defaults().
+ */
+typedef struct {
+    int use_mmf;              /**< 1: run the bursts. Default: 1 */
+    double trigger_force;     /**< Band force that hands over to the dimer;
+                                   0 selects trigger_factor. Default: 0 */
+    double trigger_factor;    /**< Hand over once the band force falls to
+                                   this fraction of its value at the first
+                                   eligible outer iteration. Default: 0.31 */
+    long max_steps;           /**< Burst step cap; 0 = condition-driven.
+                                   Default: 0 */
+    double alignment_cos_tol; /**< Minimum |cos| between the dimer axis and
+                                   the band tangent. Default: 0.85 */
+    double force_tolerance;   /**< Dimer force criterion. Default: 0.05 */
+    int dimer_max_phases;     /**< 0 = condition-driven. Default: 0 */
+    int dimer_max_inner_iter; /**< 0 = condition-driven. Default: 0 */
+    int dimer_max_rot_iter;   /**< Rotations per translation. Default: 10 */
+    int dimer_eval_image1;    /**< 1: measure the dimer's second image.
+                                   Default: 1 */
+    double perturb_along_tangent;  /**< Step along the initial mode before
+                                        each burst; 0 = none. Default: 0.05 */
+    double max_burst_displacement; /**< Per-burst displacement cap of the
+                                        climbing image (EMD); 0 = none.
+                                        Default: 0 */
+} gpr_ocineb_config_t;
+
+gpr_ocineb_config_t gpr_ocineb_config_defaults(void);
+
+/**
+ * GP-NEB with interleaved dimer bursts on the climbing image (ABI 1.2),
+ * the band-to-dimer handover of gprn. Arguments as gpr_neb_search_gp, plus
+ * the OCINEB controls; oci NULL selects gpr_ocineb_config_defaults().
+ * gpr_neb_result_report gives the dimer accounting.
+ */
+gpr_neb_t gpr_ocineb_search(gpr_oracle_fn oracle, void* user_data,
+                            gpr_atoms_t atoms, const gpr_model_config_t* model,
+                            const double* R_initial, const double* R_final,
+                            int n_coords, int n_images,
+                            const gpr_neb_config_t* config,
+                            const gpr_ocineb_config_t* oci);
 
 /* ======================================================================
  * Section 10: Tier 1 -- Minimizer
