@@ -1733,11 +1733,57 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
         if (train_col >= 0 && train_col < psi.rows())
             matched_right.push_back(col);
     }
+    if (matched_left.empty() && matched_right.empty()) return;
+
+    // C(X,q | y) = eta^2 (K(X,X)+eta^2 I)^-1 K(X,q).
+    // A training self block and its mixed blocks must use the same
+    // statistical inverse; replacing only the self block can violate
+    // the covariance Cauchy-Schwarz inequality.
+    const auto inverse_cross = [&](const EigenMatrix& positions) {
+        EigenMatrix cross;
+        if (!assembleHssvdDualFullCrossCovariance(positions, cross, nullptr)) {
+            EigenMatrix rows;
+            Eigen::VectorXd indices;
+            aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+                positions, rows, indices);
+            evaluateCovarianceMatrix(R_matrix, rows, R_indices, indices,
+                                     cross, true);
+        }
+        using WideMatrix =
+            Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>;
+        const WideMatrix basis = psi.cast<long double>();
+        const WideMatrix projected = basis.transpose() * cross.cast<long double>();
+        const WideMatrix residual = cross.cast<long double>() - basis * projected;
+        WideMatrix action = basis *
+            noisy_eigenvalues.inverse().cast<long double>().matrix().asDiagonal() *
+            projected;
+        action.noalias() += static_cast<long double>(complement_weight) * residual;
+        return action;
+    };
+    if (!matched_left.empty() &&
+        matched_right.size() < static_cast<std::size_t>(right_channels.size())) {
+        const auto action = inverse_cross(right);
+        for (const auto row: matched_left)
+            for (Eigen::Index col = 0; col < right_channels.size(); ++col)
+                if (right_channels(col) < 0)
+                    covariance(row, col) = static_cast<double>(
+                        static_cast<long double>(likelihood_sigma2) *
+                        action(training_channels(row), col));
+    }
+    if (!matched_right.empty() &&
+        matched_left.size() < static_cast<std::size_t>(training_channels.size())) {
+        const auto action = inverse_cross(left);
+        for (const auto col: matched_right)
+            for (Eigen::Index row = 0; row < training_channels.size(); ++row)
+                if (training_channels(row) < 0)
+                    covariance(row, col) = static_cast<double>(
+                        static_cast<long double>(likelihood_sigma2) *
+                        action(right_channels(col), row));
+    }
     if (matched_left.empty() || matched_right.empty()) return;
 
     // Row selection preserves repeated training channels. The covariance
-    // correction is Psi_L diag(inverse_correction) Psi_R^T; unmatched query
-    // channels retain their cross covariance with the training posterior.
+    // correction is Psi_L diag(inverse_correction) Psi_R^T.
     EigenMatrix weighted_left(matched_left.size(), psi.cols());
     EigenMatrix selected_right(matched_right.size(), psi.cols());
     for (Eigen::Index row = 0; row < weighted_left.rows(); ++row)

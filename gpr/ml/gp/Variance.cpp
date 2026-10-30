@@ -710,8 +710,8 @@ void GaussianProcessRegression::
     // Its entrywise corrections precede contraction with the fitted weights.
     const bool training_pair =
         spectral && mean_weights &&
-        (hssvdTrainingChannelsForQueries(left).array() >= 0).any() &&
-        (hssvdTrainingChannelsForQueries(right).array() >= 0).any();
+        ((hssvdTrainingChannelsForQueries(left).array() >= 0).any() ||
+         (hssvdTrainingChannelsForQueries(right).array() >= 0).any());
     const bool contract = mean_weights && !training_pair;
     aux::AuxiliaryFunctionality layout;
     EigenMatrix left_rows, right_rows;
