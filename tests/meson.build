@@ -314,6 +314,87 @@ capi_c99_test = executable(
 )
 test('test_capi_c99', capi_c99_test, env: test_env, timeout: 300)
 
+# The rest of the C surface, and the GP-accelerated NEB entry points.
+foreach _capi_c : [
+    ['test_capi_surface', 'capi/CapiSurfaceTest.c'],
+    ['test_capi_gp_neb', 'capi/CapiGpNebTest.c'],
+]
+    _capi_c_exe = executable(
+        _capi_c[0],
+        files(_capi_c[1]),
+        dependencies: gpr_optim_dep.partial_dependency(
+            includes: true,
+            links: true,
+            link_args: true,
+        ),
+        c_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'],
+        override_options: ['c_std=c99'],
+        link_language: 'cpp',
+        build_rpath: env_libdir,
+    )
+    test(_capi_c[0], _capi_c_exe, env: test_env, timeout: 600)
+endforeach
+
+# The Fortran bind(C) types against the C structs, as the C compiler lays
+# them out, and the configuration constructors against the library.
+fortran_layout_test = executable(
+    'test_fortran_layout',
+    files(
+        '../fortran/gpr_optim.f90',
+        'fortran/LayoutTest.f90',
+        'fortran/layout_sizes.c',
+    ),
+    dependencies: gpr_optim_dep.partial_dependency(
+        includes: true,
+        links: true,
+        link_args: true,
+    ),
+    fortran_args: ['-std=f2018'],
+    link_language: 'fortran',
+    build_rpath: env_libdir,
+)
+test('test_fortran_layout', fortran_layout_test, env: test_env)
+
+fortran_gp_neb_test = executable(
+    'test_fortran_gp_neb',
+    files('../fortran/gpr_optim.f90', 'fortran/GpNebTest.f90'),
+    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    link_language: 'fortran',
+    build_rpath: env_libdir,
+)
+test('test_fortran_gp_neb', fortran_gp_neb_test, env: test_env, timeout: 600)
+
+# Consumers of the installed library: the C example, a C++ translation unit
+# and the Fortran example built against the staged gpr_optim.pc. A build that
+# installs nothing has no consumer to build.
+if get_option('do_install')
+    cinstall_env = environment(test_thread_env)
+    cinstall_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
+    if conda_prefix != ''
+        cinstall_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+    endif
+    if compiler_runtime_dir != ''
+        cinstall_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
+    endif
+    cinstall_env.set('CC', ' '.join(meson.get_compiler('c').cmd_array()))
+    cinstall_env.set('CXX', ' '.join(cpp_compiler.cmd_array()))
+    cinstall_env.set('FC', ' '.join(meson.get_compiler('fortran').cmd_array()))
+    test(
+        'test_install_consumer',
+        find_program('sh'),
+        args: [
+            meson.project_source_root() / 'tests' / 'cinstall' / 'smoke.sh',
+            find_program('meson').full_path(),
+            meson.project_build_root(),
+            meson.project_source_root(),
+        ],
+        env: cinstall_env,
+        suite: 'install',
+        timeout: 900,
+        is_parallel: false,
+    )
+endif
+
 # The examples the binding pages include run as written.
 example_capi_neb = executable(
     'example_capi_neb_muller_brown',

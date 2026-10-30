@@ -28,12 +28,15 @@
 
 #include "../../structures/Structures.h"
 #include "../AtomicDimer.h"
+#include "../ParameterDefaults.h"
+#include "../auxiliary/MinImage.h"
 #include "../linalg/LinalgThreads.h"
 #include "../linalg/TrainingProduct.h"
 #include "../ml/GaussianProcessRegression.h"
 #include "../ml/StudentTProcessRegression.h"
 #include "../neb/GPNEB.h"
 #include "../neb/LazyPotentialOracle.h"
+#include "../neb/OCINEBController.h"
 #include "../optimization/GPMinimizer.h"
 #include "../potentials/AnalyticalPotentials.h"
 #include "../potentials/AotiPackageIsa.h"
@@ -194,10 +197,50 @@ struct gpr_atoms_s {
     int n_total = 0;
     int n_moving = 0;
     int n_pairtypes = 0;
+    /// Frozen-atom activation radius of the descriptor (0: library default).
+    double actdist_fro = 0.0;
+    /// The descriptor gave atomic numbers (config.atomicNrs is 1 otherwise).
+    bool has_atomic_nrs = false;
+};
+
+// The moving atoms of a full coordinate vector. An empty index keeps every
+// atom, so the band and the caller share one layout.
+struct BandLayout {
+    std::vector<int> moving_index;
+    Eigen::VectorXd full_template;
+
+    bool packed() const { return !moving_index.empty(); }
+
+    Eigen::VectorXd pack(const Eigen::VectorXd& full) const
+    {
+        if (!packed()) return full;
+        Eigen::VectorXd out(3 * static_cast<Eigen::Index>(moving_index.size()));
+        for (std::size_t k = 0; k < moving_index.size(); ++k)
+            out.segment<3>(3 * static_cast<Eigen::Index>(k)) =
+                full.segment<3>(3 * moving_index[k]);
+        return out;
+    }
+
+    Eigen::VectorXd unpack(const Eigen::VectorXd& moving) const
+    {
+        if (!packed()) return moving;
+        Eigen::VectorXd out = full_template;
+        for (std::size_t k = 0; k < moving_index.size(); ++k)
+            out.segment<3>(3 * moving_index[k]) =
+                moving.segment<3>(3 * static_cast<Eigen::Index>(k));
+        return out;
+    }
 };
 
 struct gpr_neb_s {
     gpr::neb::GPNEBResult result;
+    BandLayout layout;
+    bool gp_used = false;
+    long callback_calls = 0;
+    bool dimer_ran = false;
+    bool dimer_converged = false;
+    long dimer_oracle_calls = 0;
+    long mmf_bursts = 0;
 };
 
 struct gpr_potential_s {
@@ -359,6 +402,43 @@ static gpr::InputParameters make_input_params(const gpr_model_config_t* cfg)
     params.optimization_alg.value = "SCG_opt";
 
     return params;
+}
+
+// The atoms configuration a search runs on. The search places moving atoms
+// into the full configuration; a descriptor without reference positions
+// takes them from R_full. The moving and frozen sets carry their
+// positions, as initialize_atoms_config fills them for the Python driver.
+static gpr::AtomsConfiguration search_atoms_config(const gpr_atoms_s& atoms,
+                                                   const double* R_full)
+{
+    const int n_total = atoms.n_total;
+    const int n_moving = atoms.n_moving;
+    gpr::AtomsConfiguration atoms_config = atoms.config;
+    if (atoms_config.positions.size() == 0)
+        atoms_config.positions =
+            Eigen::Map<const gpr::FieldMatrixd>(R_full, 1, 3 * n_total);
+    const gpr::Index_t n_frozen = n_total - n_moving;
+    gpr::FieldMatrixIdx moving_types = atoms_config.atoms_mov.type;
+    atoms_config.atoms_mov.resize(n_moving);
+    atoms_config.atoms_mov.type = moving_types;
+    if (n_frozen > 0) atoms_config.atoms_froz_inactive.resize(n_frozen);
+    gpr::Index_t moving = 0;
+    gpr::Index_t frozen = 0;
+    for (gpr::Index_t i = 0; i < n_total; ++i) {
+        const auto position = gpr::coord::at(atoms_config.positions, i);
+        if (atoms_config.is_frozen(0, i) == FROZEN_ATOM) {
+            gpr::coord::set(atoms_config.atoms_froz_inactive.positions, 0,
+                            frozen, position);
+            atoms_config.atoms_froz_inactive.type(0, frozen) =
+                atoms_config.type(0, i);
+            ++frozen;
+        } else {
+            gpr::coord::set(atoms_config.atoms_mov.positions, 0, moving,
+                            position);
+            ++moving;
+        }
+    }
+    return atoms_config;
 }
 
 // ======================================================================
@@ -685,6 +765,25 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
     return c;
 }
 
+gpr_ocineb_config_t gpr_ocineb_config_defaults(void)
+{
+    const gpr::neb::OCINEBConfig native;
+    gpr_ocineb_config_t c;
+    c.use_mmf = 1; /* the native default is 0; this entry point runs bursts */
+    c.trigger_force = native.trigger_force;
+    c.trigger_factor = native.trigger_factor;
+    c.max_steps = native.max_steps;
+    c.alignment_cos_tol = native.alignment_cos_tol;
+    c.force_tolerance = native.force_tolerance;
+    c.dimer_max_phases = native.dimer_max_phases;
+    c.dimer_max_inner_iter = native.dimer_max_inner_iter;
+    c.dimer_max_rot_iter = native.dimer_max_rot_iter;
+    c.dimer_eval_image1 = native.dimer_eval_image1 ? 1 : 0;
+    c.perturb_along_tangent = native.perturb_along_tangent;
+    c.max_burst_displacement = native.max_burst_displacement;
+    return c;
+}
+
 gpr_minimize_config_t gpr_minimize_config_defaults(void)
 {
     gpr_minimize_config_t c;
@@ -717,9 +816,17 @@ gpr_atoms_t gpr_atoms_create(const gpr_atoms_config_t* config)
         return nullptr;
     }
 
+    if (!(config->actdist_fro >= 0.0) || !std::isfinite(config->actdist_fro)) {
+        (void)fail(GPR_ERR_INVALID_ARG,
+                   "actdist_fro must be finite and non-negative");
+        return nullptr;
+    }
+
     auto atoms = std::make_unique<gpr_atoms_s>();
     atoms->config = make_atoms_config(config);
     atoms->n_total = config->n_atoms_total;
+    atoms->actdist_fro = config->actdist_fro;
+    atoms->has_atomic_nrs = config->atomic_nrs != nullptr;
 
     // Count moving
     atoms->n_moving = 0;
@@ -1422,37 +1529,7 @@ static int gpr_dimer_search_impl(pot::PotentialWrapper wrapper,
         init_obs.G.resize(0, n_coords_mov);
     }
 
-    // The search places moving atoms into the full configuration; a
-    // descriptor without reference positions takes them from R_init.
-    // The moving and frozen sets carry their positions, as
-    // initialize_atoms_config fills them for the Python driver.
-    gpr::AtomsConfiguration atoms_config = atoms->config;
-    if (atoms_config.positions.size() == 0)
-        atoms_config.positions =
-            Eigen::Map<const gpr::FieldMatrixd>(R_init, 1, 3 * n_total);
-    {
-        const gpr::Index_t n_frozen = n_total - n_moving;
-        gpr::FieldMatrixIdx moving_types = atoms_config.atoms_mov.type;
-        atoms_config.atoms_mov.resize(n_moving);
-        atoms_config.atoms_mov.type = moving_types;
-        if (n_frozen > 0) atoms_config.atoms_froz_inactive.resize(n_frozen);
-        gpr::Index_t moving = 0;
-        gpr::Index_t frozen = 0;
-        for (gpr::Index_t i = 0; i < n_total; ++i) {
-            const auto position = gpr::coord::at(atoms_config.positions, i);
-            if (atoms_config.is_frozen(0, i) == FROZEN_ATOM) {
-                gpr::coord::set(atoms_config.atoms_froz_inactive.positions, 0,
-                                frozen, position);
-                atoms_config.atoms_froz_inactive.type(0, frozen) =
-                    atoms_config.type(0, i);
-                ++frozen;
-            } else {
-                gpr::coord::set(atoms_config.atoms_mov.positions, 0, moving,
-                                position);
-                ++moving;
-            }
-        }
-    }
+    gpr::AtomsConfiguration atoms_config = search_atoms_config(*atoms, R_init);
 
     // Create and run dimer
     atmd::AtomicDimer dimer;
@@ -1748,10 +1825,40 @@ static void apply_c_neb_config(const gpr_neb_config_t* config,
     neb_cfg.reparam_tol = config->reparam_tol;
 }
 
+static bool is_gp_neb_mode(int mode)
+{
+    return mode == GPR_NEB_GP_AIE || mode == GPR_NEB_GP_OIE;
+}
+
+static constexpr const char* kGpModeWithoutGp =
+    "the GP modes GPR_NEB_GP_OIE and GPR_NEB_GP_AIE need atoms and GP "
+    "settings; run them with gpr_neb_search_gp, gpr_neb_search_gp_potential "
+    "or gpr_ocineb_search";
+
+// A C oracle as a NEBOracle whose non-finite results throw. calls counts
+// every evaluation.
+static gpr::neb::NEBOracle make_c_neb_oracle(
+    gpr_oracle_fn oracle, void* user_data, int n_coords,
+    const OracleFlag& failed, const std::shared_ptr<long>& calls)
+{
+    return [oracle, user_data, n_coords, failed, calls](
+               const Eigen::VectorXd& pos)
+               -> std::pair<double, Eigen::VectorXd> {
+        double e = 0.0;
+        Eigen::VectorXd g(n_coords);
+        ++*calls;
+        oracle(n_coords, pos.data(), &e, g.data(), user_data);
+        if (!std::isfinite(e) || !g.allFinite())
+            throw_oracle_failure(failed, "non-finite energy or gradient");
+        return {e, g};
+    };
+}
+
 static gpr_neb_t run_c_neb_search(gpr::neb::NEBOracle cpp_oracle,
                                   const double* R_initial,
                                   const double* R_final, int n_coords,
-                                  int n_images, const gpr_neb_config_t* config)
+                                  int n_images, const gpr_neb_config_t* config,
+                                  const std::shared_ptr<long>& calls)
 {
     gpr::neb::GPNEBConfig neb_cfg;
     apply_c_neb_config(config, neb_cfg);
@@ -1765,6 +1872,7 @@ static gpr_neb_t run_c_neb_search(gpr::neb::NEBOracle cpp_oracle,
     auto result = std::make_unique<gpr_neb_s>();
     result->result = gpr::neb::gpNEB(std::move(cpp_oracle), initial,
                                      final_state, n_images, neb_cfg);
+    result->callback_calls = *calls;
     return result.release();
 }
 
@@ -1783,21 +1891,18 @@ gpr_neb_t gpr_neb_search(gpr_oracle_fn oracle, void* user_data,
                    "n_coords and n_images must be positive");
         return nullptr;
     }
+    if (is_gp_neb_mode(config->mode)) {
+        (void)fail(GPR_ERR_INVALID_ARG, kGpModeWithoutGp);
+        return nullptr;
+    }
 
     auto failed = make_oracle_flag();
-    gpr::neb::NEBOracle cpp_oracle =
-        [oracle, user_data, n_coords, failed](
-            const Eigen::VectorXd& pos) -> std::pair<double, Eigen::VectorXd> {
-        double e = 0.0;
-        Eigen::VectorXd g(n_coords);
-        oracle(n_coords, pos.data(), &e, g.data(), user_data);
-        if (!std::isfinite(e) || !g.allFinite())
-            throw_oracle_failure(failed, "non-finite energy or gradient");
-        return {e, g};
-    };
+    auto calls = std::make_shared<long>(0);
+    auto cpp_oracle =
+        make_c_neb_oracle(oracle, user_data, n_coords, failed, calls);
     return run_search(failed, [&] {
         return run_c_neb_search(std::move(cpp_oracle), R_initial, R_final,
-                                n_coords, n_images, config);
+                                n_coords, n_images, config, calls);
     });
     GPR_CATCH_NULL
 }
@@ -1818,6 +1923,10 @@ gpr_neb_t gpr_neb_search_potential(gpr_potential_t pot, const int* atomic_nrs,
                    "n_coords must be a positive multiple of 3");
         return nullptr;
     }
+    if (is_gp_neb_mode(config->mode)) {
+        (void)fail(GPR_ERR_INVALID_ARG, kGpModeWithoutGp);
+        return nullptr;
+    }
 
     const int n_atoms = n_coords / 3;
     std::vector<int> z(atomic_nrs, atomic_nrs + n_atoms);
@@ -1825,13 +1934,353 @@ gpr_neb_t gpr_neb_search_potential(gpr_potential_t pot, const int* atomic_nrs,
     std::memcpy(box_arr.data(), box, sizeof(double) * 9);
     int oracle_calls = 0;
     auto factory = [wrapper = pot->wrapper]() { return wrapper; };
-    auto cpp_oracle = gpr::neb::makeLazyPotentialOracle(
+    auto lazy = gpr::neb::makeLazyPotentialOracle(
         std::move(factory), std::move(z), box_arr, oracle_calls);
+    auto calls = std::make_shared<long>(0);
+    gpr::neb::NEBOracle cpp_oracle =
+        [lazy, calls](const Eigen::VectorXd& positions) {
+            ++*calls;
+            return lazy(positions);
+        };
     return run_search(pot->failed, [&] {
         return run_c_neb_search(std::move(cpp_oracle), R_initial, R_final,
-                                n_coords, n_images, config);
+                                n_coords, n_images, config, calls);
     });
     GPR_CATCH_NULL
+}
+
+// GP settings of the GP-accelerated NEB: those of the gprn NEB driver (the
+// canonical dimer block, then the NEB GP block of makeGpSetup), with the
+// caller's model config replacing the shared fields when given.
+static gpr::InputParameters make_neb_gp_parameters(
+    const gpr_model_config_t* model, const gpr_neb_config_t* config,
+    double actdist_fro)
+{
+    gpr::InputParameters params;
+    gpr::CanonicalDimerDefaultOptions defaults;
+    defaults.report_level = model ? model->report_level : 0;
+    if (actdist_fro > 0.0) defaults.actdist_fro = actdist_fro;
+    gpr::applyCanonicalReadconDimerDefaults(params, defaults);
+
+    params.gp_sigma2.value = 1e-4;
+    params.jitter_sigma2.value = 1e-4;
+    params.sigma2.value = 1e-4;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 400;
+    params.tolerance_func.value = 1e-3;
+    params.tolerance_sol.value = 1e-3;
+    params.lambda_limit.value = 1e16;
+    params.lambda.value = 100.0;
+    params.curvature_mode.value = "exact";
+    params.check_derivative.value = "false";
+    params.scalapack_block_size.value = config->scalapack_block_size;
+    params.scalapack_nprow.value = config->scalapack_nprow;
+
+    if (model) {
+        params.gp_sigma2.value = model->sigma2;
+        params.sigma2.value = model->sigma2;
+        params.jitter_sigma2.value = model->jitter_sigma2;
+        params.magnSigma2.value = model->magn_sigma2;
+        params.constSigma2.value = model->const_sigma2;
+        params.prior_mu.value = model->prior_mu;
+        params.prior_nu.value = model->prior_nu;
+        params.prior_s2.value = model->prior_s2;
+        params.max_iter.value = model->max_iter;
+        params.tolerance_func.value = model->tol_func;
+        params.tolerance_sol.value = model->tol_sol;
+        params.report_level.value = model->report_level;
+    }
+    return params;
+}
+
+static gpr::neb::OCINEBConfig make_ocineb_config(const gpr_ocineb_config_t& c)
+{
+    gpr::neb::OCINEBConfig oci;
+    oci.use_mmf = c.use_mmf != 0;
+    oci.trigger_force = c.trigger_force;
+    oci.trigger_factor = c.trigger_factor;
+    oci.max_steps = c.max_steps;
+    oci.alignment_cos_tol = c.alignment_cos_tol;
+    oci.force_tolerance = c.force_tolerance;
+    oci.dimer_max_phases = c.dimer_max_phases;
+    oci.dimer_max_inner_iter = c.dimer_max_inner_iter;
+    oci.dimer_max_rot_iter = c.dimer_max_rot_iter;
+    oci.dimer_eval_image1 = c.dimer_eval_image1 != 0;
+    oci.perturb_along_tangent = c.perturb_along_tangent;
+    oci.max_burst_displacement = c.max_burst_displacement;
+    return oci;
+}
+
+// Shared body of the GP-accelerated NEB entry points. full_oracle takes
+// and returns 3 * n_atoms_total coordinates; the band moves the moving
+// atoms only. A non-null oci selects OCINEB.
+static gpr_neb_t run_c_gp_neb(gpr::neb::NEBOracle full_oracle,
+                              const gpr_atoms_s& atoms,
+                              const gpr_model_config_t* model,
+                              const double* R_initial, const double* R_final,
+                              int n_images, const gpr_neb_config_t* config,
+                              const std::array<double, 9>& box,
+                              const gpr_ocineb_config_t* oci,
+                              const std::shared_ptr<long>& calls)
+{
+    const int n_total = atoms.n_total;
+    const Eigen::VectorXd full_initial =
+        Eigen::Map<const Eigen::VectorXd>(R_initial, 3 * n_total);
+    const Eigen::VectorXd full_final =
+        Eigen::Map<const Eigen::VectorXd>(R_final, 3 * n_total);
+
+    BandLayout layout;
+    std::vector<int> moving_numbers;
+    std::vector<int> frozen_numbers;
+    Eigen::VectorXd frozen_positions(3 * (n_total - atoms.n_moving));
+    for (int i = 0, k = 0; i < n_total; ++i) {
+        const int z = atoms.config.atomicNrs(0, i);
+        if (atoms.config.is_frozen(0, i) == FROZEN_ATOM) {
+            frozen_positions.segment<3>(3 * k++) =
+                full_initial.segment<3>(3 * i);
+            frozen_numbers.push_back(z);
+        } else {
+            layout.moving_index.push_back(i);
+            moving_numbers.push_back(z);
+        }
+    }
+    if (atoms.n_moving == n_total) layout.moving_index.clear();
+    layout.full_template = full_initial;
+
+    gpr::neb::GPNEBConfig neb_cfg;
+    apply_c_neb_config(config, neb_cfg);
+    neb_cfg.linalg_mode = gpr::linalg::distributedFactorization();
+    neb_cfg.n_atoms = atoms.n_moving;
+    neb_cfg.moving_atoms.assign(static_cast<std::size_t>(atoms.n_moving), 1);
+    neb_cfg.cell = gpr::geometry::micLattice(box.data());
+    // Atomic numbers key the contact floor; without them the band keeps
+    // the endpoint bound.
+    if (atoms.has_atomic_nrs) {
+        neb_cfg.atomic_numbers = moving_numbers;
+        if (layout.packed()) {
+            neb_cfg.frozen_positions = frozen_positions;
+            neb_cfg.frozen_atomic_numbers = frozen_numbers;
+        }
+    }
+    if (model) {
+        neb_cfg.use_zbl_prior_mean =
+            neb_cfg.use_zbl_prior_mean || model->use_zbl_prior_mean != 0;
+        neb_cfg.use_ff_prior_mean =
+            neb_cfg.use_ff_prior_mean || model->use_ff_prior_mean != 0;
+    }
+
+    // The kernel's atoms, the frozen ones at their R_initial positions.
+    gpr_atoms_s reference = atoms;
+    reference.config.positions.resize(0, 0);
+    gpr::AtomsConfiguration gp_atoms =
+        search_atoms_config(reference, full_initial.data());
+    gpr::geometry::copyMicLattice(gp_atoms.cell, box.data());
+    const gpr::InputParameters gp_params =
+        make_neb_gp_parameters(model, config, atoms.actdist_fro);
+    neb_cfg.gp_setup = [gp_params, gp_atoms](gpr::InputParameters& params,
+                                             gpr::AtomsConfiguration& cfg) {
+        params = gp_params;
+        cfg = gp_atoms;
+    };
+
+    // The band evaluates its moving-atom coordinates; the OCINEB dimer
+    // places the frozen atoms itself and evaluates full configurations.
+    gpr::neb::NEBOracle band_oracle = full_oracle;
+    if (layout.packed()) {
+        const Eigen::Index full_size = 3 * static_cast<Eigen::Index>(n_total);
+        band_oracle = [full_oracle, layout, full_size](
+                          const Eigen::VectorXd& positions)
+            -> std::pair<double, Eigen::VectorXd> {
+            if (positions.size() == full_size) return full_oracle(positions);
+            if (positions.size() !=
+                3 * static_cast<Eigen::Index>(layout.moving_index.size()))
+                throw std::invalid_argument(
+                    "GP NEB oracle: coordinates of neither the band nor "
+                    "the full configuration");
+            const auto evaluated = full_oracle(layout.unpack(positions));
+            return {evaluated.first, layout.pack(evaluated.second)};
+        };
+    }
+    const Eigen::VectorXd initial = layout.pack(full_initial);
+    const Eigen::VectorXd final_state = layout.pack(full_final);
+
+    auto result = std::make_unique<gpr_neb_s>();
+    result->gp_used = true;
+    if (oci) {
+        gpr::neb::ActiveLearningSession session;
+        session.gp_setup = neb_cfg.gp_setup;
+        auto oci_result = gpr::neb::runOCINEBRefined(
+            std::move(band_oracle), initial, final_state, n_images, neb_cfg,
+            make_ocineb_config(*oci), session);
+        result->result = std::move(oci_result.neb_result);
+        result->dimer_ran = oci_result.dimer_ran;
+        result->dimer_converged = oci_result.dimer_converged;
+        result->dimer_oracle_calls = oci_result.dimer_oracle_calls;
+        result->mmf_bursts = oci_result.mmf_bursts;
+    } else {
+        result->result = gpr::neb::gpNEB(std::move(band_oracle), initial,
+                                         final_state, n_images, neb_cfg);
+    }
+    result->layout = std::move(layout);
+    result->callback_calls = *calls;
+    return result.release();
+}
+
+// The arguments the GP entry points share: nullptr when they are valid,
+// the reason otherwise.
+static const char* check_gp_neb_args(gpr_atoms_t atoms,
+                                     const gpr_model_config_t* model,
+                                     const double* R_initial,
+                                     const double* R_final, int n_coords,
+                                     int n_images,
+                                     const gpr_neb_config_t* config)
+{
+    if (!atoms || !R_initial || !R_final || !config)
+        return "GP NEB needs non-null atoms, R_initial, R_final and config";
+    if (n_coords != 3 * atoms->n_total)
+        return "n_coords must equal 3 * n_atoms_total of the atoms handle";
+    if (n_images <= 0) return "n_images must be positive";
+    if (atoms->n_moving <= 0) return "the atoms handle has no moving atom";
+    if (!is_gp_neb_mode(config->mode))
+        return "GP NEB needs mode GPR_NEB_GP_OIE or GPR_NEB_GP_AIE";
+    if (model && model->optim_alg != GPR_OPT_SCG)
+        return "the NEB GP optimizes its hyperparameters with GPR_OPT_SCG";
+    if (!all_finite(R_initial, n_coords) || !all_finite(R_final, n_coords))
+        return "R_initial and R_final must be finite";
+    return nullptr;
+}
+
+static gpr_neb_t gp_neb_from_oracle(gpr_oracle_fn oracle, void* user_data,
+                                    gpr_atoms_t atoms,
+                                    const gpr_model_config_t* model,
+                                    const double* R_initial,
+                                    const double* R_final, int n_coords,
+                                    int n_images,
+                                    const gpr_neb_config_t* config,
+                                    const gpr_ocineb_config_t* oci)
+{
+    if (!oracle) {
+        (void)fail(GPR_ERR_INVALID_ARG, "GP NEB needs a non-null oracle");
+        return nullptr;
+    }
+    if (const char* error = check_gp_neb_args(atoms, model, R_initial, R_final,
+                                              n_coords, n_images, config)) {
+        (void)fail(GPR_ERR_INVALID_ARG, error);
+        return nullptr;
+    }
+    auto failed = make_oracle_flag();
+    auto calls = std::make_shared<long>(0);
+    auto cpp_oracle =
+        make_c_neb_oracle(oracle, user_data, n_coords, failed, calls);
+    const std::array<double, 9> no_box{};
+    return run_search(failed, [&] {
+        return run_c_gp_neb(std::move(cpp_oracle), *atoms, model, R_initial,
+                            R_final, n_images, config, no_box, oci, calls);
+    });
+}
+
+gpr_neb_t gpr_neb_search_gp(gpr_oracle_fn oracle, void* user_data,
+                            gpr_atoms_t atoms, const gpr_model_config_t* model,
+                            const double* R_initial, const double* R_final,
+                            int n_coords, int n_images,
+                            const gpr_neb_config_t* config)
+{
+    GPR_TRY
+    return gp_neb_from_oracle(oracle, user_data, atoms, model, R_initial,
+                              R_final, n_coords, n_images, config, nullptr);
+    GPR_CATCH_NULL
+}
+
+gpr_neb_t gpr_ocineb_search(gpr_oracle_fn oracle, void* user_data,
+                            gpr_atoms_t atoms, const gpr_model_config_t* model,
+                            const double* R_initial, const double* R_final,
+                            int n_coords, int n_images,
+                            const gpr_neb_config_t* config,
+                            const gpr_ocineb_config_t* oci)
+{
+    GPR_TRY
+    const gpr_ocineb_config_t defaults = gpr_ocineb_config_defaults();
+    return gp_neb_from_oracle(oracle, user_data, atoms, model, R_initial,
+                              R_final, n_coords, n_images, config,
+                              oci ? oci : &defaults);
+    GPR_CATCH_NULL
+}
+
+gpr_neb_t gpr_neb_search_gp_potential(gpr_potential_t pot, gpr_atoms_t atoms,
+                                      const double* box,
+                                      const gpr_model_config_t* model,
+                                      const double* R_initial,
+                                      const double* R_final, int n_coords,
+                                      int n_images,
+                                      const gpr_neb_config_t* config)
+{
+    GPR_TRY
+    if (!pot) {
+        (void)fail(GPR_ERR_INVALID_ARG, "GP NEB needs a non-null potential");
+        return nullptr;
+    }
+    if (const char* error = check_gp_neb_args(atoms, model, R_initial, R_final,
+                                              n_coords, n_images, config)) {
+        (void)fail(GPR_ERR_INVALID_ARG, error);
+        return nullptr;
+    }
+    std::vector<int> z(static_cast<std::size_t>(atoms->n_total));
+    for (int i = 0; i < atoms->n_total; ++i)
+        z[static_cast<std::size_t>(i)] = atoms->config.atomicNrs(0, i);
+    std::array<double, 9> box_arr{};
+    if (box) std::memcpy(box_arr.data(), box, sizeof(double) * 9);
+    // The lazy oracle keeps a reference to its counter.
+    auto lazy_calls = std::make_shared<int>(0);
+    auto factory = [wrapper = pot->wrapper]() { return wrapper; };
+    auto lazy = gpr::neb::makeLazyPotentialOracle(
+        std::move(factory), std::move(z), box_arr, *lazy_calls);
+    auto calls = std::make_shared<long>(0);
+    gpr::neb::NEBOracle cpp_oracle =
+        [lazy, lazy_calls, calls](const Eigen::VectorXd& positions) {
+            ++*calls;
+            return lazy(positions);
+        };
+    return run_search(pot->failed, [&] {
+        return run_c_gp_neb(std::move(cpp_oracle), *atoms, model, R_initial,
+                            R_final, n_images, config, box_arr, nullptr, calls);
+    });
+    GPR_CATCH_NULL
+}
+
+int gpr_neb_result_report(gpr_neb_t result, gpr_neb_report_t* report)
+{
+    GPR_TRY
+    if (!result) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!report || report->struct_size < offsetof(gpr_neb_report_t, gp_used))
+        return fail(GPR_ERR_INVALID_ARG,
+                    "report must be set with struct_size = "
+                    "sizeof(gpr_neb_report_t)");
+    const auto& r = result->result;
+    gpr_neb_report_t local{};
+    local.struct_size = report->struct_size;
+    local.converged = r.converged ? 1 : 0;
+    local.convergence_status = gpr_neb_result_convergence_status(result);
+    local.gp_used = result->gp_used ? 1 : 0;
+    local.max_energy_image = r.max_energy_image;
+    local.oracle_calls = r.oracle_calls;
+    local.oracle_calls_to_convergence = r.oracle_calls_to_convergence();
+    local.callback_calls = result->callback_calls;
+    local.outer_iterations = r.outer_iterations;
+    local.hyperparameter_refits = r.hyperparameter_refits;
+    local.barrier = r.barrier_energy;
+    local.reverse_barrier = r.reverse_barrier_energy;
+    local.dimer_ran = result->dimer_ran ? 1 : 0;
+    local.dimer_converged = result->dimer_converged ? 1 : 0;
+    local.dimer_oracle_calls = result->dimer_oracle_calls;
+    local.mmf_bursts = result->mmf_bursts;
+    std::memcpy(report, &local, std::min(report->struct_size, sizeof(local)));
+    return GPR_SUCCESS;
+    GPR_CATCH
 }
 
 int gpr_neb_result_converged(gpr_neb_t result)
@@ -1889,9 +2338,12 @@ int gpr_neb_result_image_positions(gpr_neb_t result, int image_idx, double* out,
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
     }
 
-    const auto& pos = result->result.path->image(image_idx).positions;
+    // A band over the moving atoms returns the full layout the caller
+    // passed in.
+    const Eigen::VectorXd pos =
+        result->layout.unpack(result->result.path->image(image_idx).positions);
     int copy_n = std::min(n_coords, static_cast<int>(pos.size()));
-    std::memcpy(out, pos.data(), copy_n * sizeof(double));
+    if (copy_n > 0) std::memcpy(out, pos.data(), copy_n * sizeof(double));
     return GPR_SUCCESS;
     GPR_CATCH
 }
