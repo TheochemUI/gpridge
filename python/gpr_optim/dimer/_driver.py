@@ -17,6 +17,7 @@ from typing import Any, Optional
 
 import numpy as np
 
+from gpr_optim._observers import ObservableDriver
 from gpr_optim.baker_board import (
     resolve_model_profile,
 )
@@ -44,7 +45,7 @@ def _frozen_indices(atoms) -> list[int]:
     return sorted(frozen)
 
 
-class GPDimer:
+class GPDimer(ObservableDriver):
     """GP-accelerated Dimer saddle search.
 
     Parameters
@@ -67,6 +68,15 @@ class GPDimer:
         Forwarded to the dimer's GP via ``set_model_profile``. The
         default ``None`` leaves the library profile. ``gprd_zbl`` is the Baker production board spelling.
         ``None`` leaves the library default.
+    logfile : str, file-like or None
+        One line per oracle call, as an ASE optimizer logs its steps
+        (``"-"`` is stdout).
+    trajectory : str, ase.io.Trajectory or None
+        Receives every oracle-evaluated geometry with energy and forces.
+
+    :meth:`attach` registers observers called every ``interval`` oracle
+    calls. The dimer loop runs in C++, so an oracle evaluation is the
+    step unit; see :mod:`gpr_optim._observers`.
     """
 
     def __init__(
@@ -79,6 +89,8 @@ class GPDimer:
         seed: int = 42,
         verbose: bool = True,
         model_profile: Any = None,
+        logfile: Any = None,
+        trajectory: Any = None,
     ):
         self.atoms = atoms.copy()
         self.oracle = oracle
@@ -107,6 +119,7 @@ class GPDimer:
         self.energy_eV = float("nan")
         self.elapsed_s = float("nan")
         self.termination_reason = "not_run"
+        self._init_observers("GPDimer", logfile, trajectory)
 
     @property
     def warm_started(self) -> bool:
@@ -116,7 +129,9 @@ class GPDimer:
     def _make_force_callback(self):
         from gpr_optim.ase_bridge import dimer_force_fn_from_calculator
 
-        return dimer_force_fn_from_calculator(self.atoms, self.oracle, gp=self.gp)
+        return dimer_force_fn_from_calculator(
+            self.atoms, self.oracle, gp=self.gp, observers=self.observers
+        )
 
     def run(
         self,

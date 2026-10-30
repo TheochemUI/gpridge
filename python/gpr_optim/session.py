@@ -39,6 +39,7 @@ from typing import Any, List, Optional, Sequence
 
 import numpy as np
 
+from gpr_optim._observers import ObservableDriver
 from gpr_optim.ase_bridge import (
     apply_gpneb_result,
     make_atoms_configuration,
@@ -123,7 +124,7 @@ class GPNEBSessionResult:
     oci_result: Any = None
 
 
-class GPNEBSession:
+class GPNEBSession(ObservableDriver):
     """Step-level GP-NEB session: interpolate → prepare → compute → apply.
 
     Holds ASE images + oracle calculator + shared GaussianProcess.
@@ -131,6 +132,10 @@ class GPNEBSession:
     ``model_profile`` is copied onto ``GPNEBConfig`` in :meth:`prepare`.
     The default, ``None``, leaves the library profile. ``gprd_zbl`` is the
     profile named by the Baker production board configs.
+
+    ``logfile``, ``trajectory`` and :meth:`attach` follow ASE optimizers,
+    with one step per oracle (true potential) call; see
+    :mod:`gpr_optim._observers`.
     """
 
     def __init__(
@@ -159,6 +164,8 @@ class GPNEBSession:
         dimer_imspe_soft_threshold: float = 0.0,
         theta_shift_skip_tol: float = 0.0,
         theta_shift_skip_auto: bool = False,
+        logfile: Any = None,
+        trajectory: Any = None,
     ):
         if len(images) < 3:
             raise ValueError(f"NEB needs >= 3 images; got {len(images)}")
@@ -196,6 +203,7 @@ class GPNEBSession:
 
         self.prepared: Optional[PreparedGPNEB] = None
         self.result: Optional[GPNEBSessionResult] = None
+        self._init_observers("GPNEB", logfile, trajectory)
 
     # ---- constructors -------------------------------------------------
 
@@ -330,7 +338,9 @@ class GPNEBSession:
 
         n_atoms = len(self.images[0])
         template = self.images[0].copy()
-        oracle_fn = neb_oracle_from_calculator(template, self.oracle, gp=self.gp)
+        oracle_fn = neb_oracle_from_calculator(
+            template, self.oracle, gp=self.gp, observers=self.observers
+        )
 
         cfg = GPNEBConfig()
         cfg.mode = NEBMode.GP_OIE
@@ -499,31 +509,7 @@ class GPNEBSession:
         """Materialize a high-level :class:`~gpr_optim.neb.GPNEB` sharing state."""
         from gpr_optim.neb import GPNEB
 
-        neb = GPNEB(
-            self.images,
-            oracle=self.oracle,
-            gp=self.gp,
-            climb=self.climb,
-            spring_constant=self.spring_constant,
-            seed=self.seed,
-            use_idpp=self.use_idpp,
-            verbose=self.verbose,
-            acquisition=self.acquisition,
-            model_profile=self.model_profile,
-            geometric_spring=self.geometric_spring,
-            use_sidpp=self.use_sidpp,
-            sidpp_alpha=self.sidpp_alpha,
-            use_mmf=self.use_mmf,
-            rg_minmode_dimer=self.rg_minmode_dimer,
-            rgsaddle_library=self.rgsaddle_library,
-            dimer_max_rot_iter=self.dimer_max_rot_iter,
-            dimer_eval_image1=self.dimer_eval_image1,
-            dimer_variance_tau_rel=self.dimer_variance_tau_rel,
-            dimer_variance_tau_abs=self.dimer_variance_tau_abs,
-            dimer_imspe_soft_threshold=self.dimer_imspe_soft_threshold,
-            theta_shift_skip_tol=self.theta_shift_skip_tol,
-            theta_shift_skip_auto=self.theta_shift_skip_auto,
-        )
+        neb = GPNEB._from_session(self)
         if self.result is not None:
             r = self.result
             neb.converged = r.converged
