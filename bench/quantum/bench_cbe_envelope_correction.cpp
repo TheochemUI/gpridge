@@ -252,9 +252,10 @@ nlohmann::json vec(const V& v) { return std::vector<double>(v.data(), v.data() +
 int main(int argc, char** argv)
 {
     try {
-        if (argc != 7)
+        if (argc != 7 && argc != 8)
             throw std::invalid_argument(
-                "Expected libcbe.so seed-ring.json temperature-K training-stride new-output.json gp-optimizer");
+                "Expected libcbe.so seed-ring.json temperature-K training-stride new-output.json gp-optimizer "
+                "[reference-observations.json]");
         gpr::potentials::CbeMethaneOracle oracle(argv[1]);
         const auto seedJson = nlohmann::json::parse(std::ifstream(argv[2]));
         const double temperature = std::stod(argv[3]);
@@ -334,6 +335,21 @@ int main(int argc, char** argv)
             training.push_back(seed[j]);
             const auto value = oracle.evaluate(physicalSeed[j]);
             trainingValues.push_back({value.energy, metric.gradient(value.gradient)});
+        }
+        const std::size_t seedTraining = training.size();
+        // Native samples retained from the saddle refinement, including its
+        // finite-difference Hessian displacements, as in the GPRidge protocol.
+        if (argc == 8) {
+            const auto reference = nlohmann::json::parse(std::ifstream(argv[7]));
+            for (const auto& sample : reference.at("native_samples")) {
+                V x(D), g(D);
+                for (Eigen::Index k = 0; k < D; ++k) {
+                    x(k) = sample.at("positions_bohr").at(k).get<double>();
+                    g(k) = sample.at("gradient_Ha_Bohr").at(k).get<double>();
+                }
+                training.push_back(metric.weighted(x));
+                trainingValues.push_back({sample.at("energy_Ha").get<double>(), metric.gradient(g)});
+            }
         }
         model.refit(training, trainingValues);
 
@@ -416,7 +432,8 @@ int main(int argc, char** argv)
         auto error = [&](double F) { return F - Fnative; };
         nlohmann::json result{
             {"temperature_K", temperature}, {"beads", N}, {"training_stride", stride},
-            {"training_native_calls", training.size()}, {"gp_optimizer", argv[6]},
+            {"training_native_calls", training.size()}, {"seed_training_calls", seedTraining},
+            {"reference_training_calls", training.size() - seedTraining}, {"gp_optimizer", argv[6]},
             {"gp_hyperparameters_converged", model.hyperparametersConverged()},
             {"native_ring", {{"converged", nativeRing.converged}, {"iterations", nativeRing.iterations},
                              {"residual", nativeRing.residual}, {"negative_modes", nativeSpectrum.negative},
