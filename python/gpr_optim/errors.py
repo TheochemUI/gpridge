@@ -83,8 +83,11 @@ class InvalidArgumentError(GPRidgeError, ValueError):
     status_name = "GPR_ERR_INVALID_ARG"
 
 
-class NotTrainedError(GPRidgeError, RuntimeError):
-    """``GPR_ERR_NOT_TRAINED``: the model has no training data."""
+class NotTrainedError(GPRidgeError, ValueError):
+    """``GPR_ERR_NOT_TRAINED``: the model has no training data.
+
+    A ``ValueError``, as ``get_alpha`` on an untrained model raised before.
+    """
 
     status = -3
     status_name = "GPR_ERR_NOT_TRAINED"

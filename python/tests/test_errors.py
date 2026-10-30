@@ -52,7 +52,7 @@ def test_every_c_status_code_has_one_class():
         (errors.NullHandleError, ValueError),
         (errors.InvalidArgumentError, ValueError),
         (errors.SizeLimitError, ValueError),
-        (errors.NotTrainedError, RuntimeError),
+        (errors.NotTrainedError, ValueError),
         (errors.CholeskyError, RuntimeError),
         (errors.OptimizerError, RuntimeError),
         (errors.NotConvergedError, RuntimeError),

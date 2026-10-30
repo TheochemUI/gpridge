@@ -118,7 +118,7 @@ and =except RuntimeError= handlers keep working:
 | =std::invalid_argument=, =std::domain_error=, a rejected argument | =InvalidArgumentError= (=ValueError=) |
 | =std::length_error= (an LP64 index limit)             | =SizeLimitError= (=ValueError=)     |
 | =std::bad_alloc=                                     | =AllocationError= (=MemoryError=)   |
-| =get_alpha()= on an untrained model                  | =NotTrainedError= (=RuntimeError=)  |
+| =get_alpha()= on an untrained model                  | =NotTrainedError= (=ValueError=)    |
 | =check_abi()= on mismatched stamps                   | =ABIError= (=RuntimeError=)         |
 | any other =std::exception=                           | =InternalError= (=RuntimeError=)    |
 | a failed =libgpr_engine= call (=gpr_optim.engine=)   | =EngineError= (=RuntimeError=); =code= holds the return value |
