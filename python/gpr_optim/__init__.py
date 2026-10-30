@@ -61,6 +61,26 @@ who need direct C++ access; see the ``_core`` module.
 # build a nanobind extension to import it. Hold the failure instead of
 # raising it at import, and re-raise the original on first use of a name
 # that needed it, so a genuinely broken build still says why.
+from gpr_optim._version import resolve_version as _resolve_version
+from gpr_optim.errors import (
+    ABIError,
+    AllocationError,
+    CholeskyError,
+    EngineError,
+    GPRidgeError,
+    InternalError,
+    InvalidArgumentError,
+    NotConvergedError,
+    NotTrainedError,
+    NullHandleError,
+    OptimizerError,
+    OracleError,
+    SizeLimitError,
+    UnsupportedError,
+)
+
+__version__ = _resolve_version()
+
 _core_import_error = None
 try:
     from gpr_optim.baker_board import (
@@ -163,6 +183,22 @@ def __getattr__(name):
 
 
 __all__ = [
+    "__version__",
+    # Exceptions (gpr_optim.errors)
+    "GPRidgeError",
+    "NullHandleError",
+    "InvalidArgumentError",
+    "NotTrainedError",
+    "AllocationError",
+    "CholeskyError",
+    "OptimizerError",
+    "NotConvergedError",
+    "SizeLimitError",
+    "OracleError",
+    "UnsupportedError",
+    "ABIError",
+    "InternalError",
+    "EngineError",
     # New class-based API (preferred)
     "GaussianProcess",
     "Prediction",
