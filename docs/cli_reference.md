@@ -82,9 +82,6 @@ example, precedence rules, and the exact binary field list.
 | `--endpoint-assign-kmax <k>` | double | 1.8 | libira `km_factor` used only by `--midrun-realign`; endpoint assignment itself is pure Kabsch+Hungarian. |
 | `--midrun-realign <bool>` | bool | false | IRA-align each image onto its predecessor at the reparam cadence. GP-transparent. |
 | `--seed <N>` | uint | 42 | RNG seed. |
-| `--linalg-threads <N>` | int | 1 | Dense linear-algebra threads (Eigen, OpenBLAS, OpenMP). |
-| `--linalg-mode <reproducible\|library>` | string | `reproducible` | Distributed factorization. `reproducible` factors, solves and inverts with the tile-ordered kernels at one BLAS thread per tile product, so a run gives the same bits at every rank and `--linalg-threads` count. `library` calls the ScaLAPACK (or SLATE) routines with the BLAS threaded at `--linalg-threads`; its rounding depends on the process grid. The startup line `[startup] linalg mode=... threads=...` reports the selection. |
-| `--oracle-batch-chunk <K>` | int | 0 | Oracle points per batch chunk shared out over the MPI ranks. `0` shares the points of a step out one by one and evaluates every point a rank owns in one call through the potential's batch surface; `K` cuts a step into contiguous chunks of `K` points, one call each, so an engine whose batched forward depends on the batch composition (a UMA band package traced at a fixed batch size) returns the same values at every rank count once `K` is that batch size. |
 | `--geodesic-retraction <bool>` | bool | false | With a geodesic path, retract every band step in the image's internal coordinates (true) or take the Cartesian step (false). Default false. |
 | `--neb-hold-refined-spacing <bool>` | bool | true | A refined band attempt holds the chord-leak equidistribution spacing through spring rest lengths. Off: the resampled band relaxes under the plain springs. |
 
@@ -399,6 +396,9 @@ shifted cutoff convention. Benchmark inputs must use the same convention.
 | `--kernel-threads <N>` | int | 1 | Independent kernel-block threads per MPI rank. Requires linalg-threads 1. Default 1. |
 | `--environment-gpu-library <PATH>` | path | see description | stdpar GPU library for environment GP fitting and prediction. |
 | `--training-product-library <PATH\|scheme2:ENGINE>` | string | native products | {doc}`Scheme II matrix products <training_products>` for Cholesky and HS-SVD training: a GPU library path or `scheme2:fp64` / `scheme2:int8` for the CPU engines, with optional engine settings. |
+| `--linalg-threads <N>` | int | 1 | Dense linear-algebra threads (Eigen, OpenBLAS, OpenMP). |
+| `--linalg-mode <reproducible\|library>` | string | `reproducible` | Distributed factorization. `reproducible` factors, solves and inverts with the tile-ordered kernels at one BLAS thread per tile product, so a run gives the same bits at every rank and `--linalg-threads` count. `library` calls the ScaLAPACK (or SLATE) routines with the BLAS threaded at `--linalg-threads`; its rounding depends on the process grid. The startup line `[startup] linalg mode=... threads=...` reports the selection. |
+| `--oracle-batch-chunk <K>` | int | 0 | Oracle points per batch chunk shared out over the MPI ranks. `0` shares the points of a step out one by one and evaluates every point a rank owns in one call through the potential's batch surface; `K` cuts a step into contiguous chunks of `K` points, one call each, so an engine whose batched forward depends on the batch composition (a UMA band package traced at a fixed batch size) returns the same values at every rank count once `K` is that batch size. |
 
 ## Output / report
 

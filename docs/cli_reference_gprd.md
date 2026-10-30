@@ -50,13 +50,13 @@ The table lists every option the executable accepts, in the order `--help` print
 | `--list-potentials` | none | flag | Print backend availability without loading a model or reading a geometry. |
 | `--potential-config` | `FILE` | path | Unpacked Cap'n Proto `PotentialConfig` from the canonical rgpot schema; its arm must match the selected backend. See <a href="cli_reference_gprn.html#shared-oracle-configuration">shared configuration example</a>. |
 | `--oracle-path` | `engine\|direct` | choice | Select the rgpot engine plugin or the compiled-in backend. When omitted, the available route is selected; UMA and OMol use the engine plugin when it is available. |
-| `--potential-library` | `PATH` | path | engine library to load instead of the name's default (--oracle-path engine) |
-| `--engine-dir` | `DIR` | path | directory holding the engine libraries (--oracle-path engine; else $RGPOT_ENGINE_PATH) |
-| `--device` | `DEV` | string | metatomic/uma device: cpu\|cuda |
-| `--task-name` | `NAME` | string | UMA task head (default omol) |
+| `--potential-library` | `VALUE` | path | engine library to load instead of the name's default (--oracle-path engine) |
+| `--engine-dir` | `VALUE` | path | directory holding the engine libraries (--oracle-path engine; else $RGPOT_ENGINE_PATH) |
+| `--device` | `VALUE` | string | metatomic/uma device: cpu\|cuda |
+| `--task-name` | `VALUE` | string | UMA task head (default omol) |
 | `--uma-charge` | `N` | int | UMA total charge (default 0) |
 | `--uma-spin` | `N` | int | UMA spin multiplicity (default 1) |
-| `--lammps-params` | `FILE` | path | LAMMPS parameters file for --potential lammps: pair_style, pair_coeff, and type lines |
+| `--lammps-params` | `VALUE` | path | LAMMPS parameters file for --potential lammps: pair_style, pair_coeff, and type lines |
 | `--cpmd-scf-max-iter` | `N` | int | SCF steps one CPMD force call may spend; a call that reaches it fails and the search rejects the geometry (default 400) |
 | `--cpmd-scf-convergence` | `TOL` | double | CPMD CONVERGENCE ORBITALS criterion (default 1e-5) |
 | `--mopac-charge` | `N` | int | OpenMOPAC net charge (default 0) |
