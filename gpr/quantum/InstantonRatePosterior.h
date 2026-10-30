@@ -110,11 +110,8 @@ inline Weights logRateWeights(const Ring& ring, const CurvatureTraceGradient& tr
     if (spectrum.info() != Eigen::Success) throw std::runtime_error("Ring Hessian spectrum failed");
     const Vector& lambda = spectrum.eigenvalues();
     const Matrix U = Q * spectrum.eigenvectors();
-    if (!(lambda(0) < 0) || !(lambda(1) > 0) )
-        throw std::domain_error("A ring Hessian of index one is required");
-    result.negativeEigenvalue = lambda(0);
-
-    // The phase mode is the stable mode closest to the cyclic orbit tangent.
+    // The phase mode is the mode closest to the cyclic orbit tangent. Its
+    // eigenvalue is near zero at finite N and may round to either sign.
     Vector tangent(N * d);
     for (Eigen::Index j = 0; j < N; ++j)
         tangent.segment(j * d, d) = ring.beads[(j + 1) % N] - ring.beads[(j + N - 1) % N];
@@ -123,7 +120,7 @@ inline Weights logRateWeights(const Ring& ring, const CurvatureTraceGradient& tr
         tangent -= ring.excludedModes * (ring.excludedModes.transpose() * tangent);
     if (!(tangent.norm() > 0)) throw std::domain_error("The orbit tangent lies in the excluded modes");
     tangent.normalize();
-    for (Eigen::Index k = 1; k < m; ++k) {
+    for (Eigen::Index k = 0; k < m; ++k) {
         const double overlap = std::abs(U.col(k).dot(tangent));
         if (overlap > result.phaseTangentOverlap) {
             result.phaseTangentOverlap = overlap;
@@ -131,13 +128,22 @@ inline Weights logRateWeights(const Ring& ring, const CurvatureTraceGradient& tr
         }
     }
     if (result.phaseTangentOverlap < .9)
-        throw std::domain_error("No stable mode follows the orbit tangent");
+        throw std::domain_error("No ring mode follows the orbit tangent");
     result.phaseEigenvalue = lambda(result.phaseMode);
     result.phaseVector = U.col(result.phaseMode);
+    // Apart from the phase mode, exactly one mode is unstable and the rest
+    // are resolved positive curvatures.
+    const Eigen::Index unstable = result.phaseMode == 0 ? 1 : 0;
+    if (!(lambda(unstable) < 0))
+        throw std::domain_error("A ring Hessian of index one is required");
+    result.negativeEigenvalue = lambda(unstable);
     const double spectralScale = lambda.cwiseAbs().maxCoeff();
-    for (Eigen::Index k = 1; k < m; ++k)
-        if (k != result.phaseMode && !(lambda(k) > 1e-10 * spectralScale))
+    for (Eigen::Index k = unstable + 1; k < m; ++k) {
+        if (k == result.phaseMode) continue;
+        if (lambda(k) < 0) throw std::domain_error("A ring Hessian of index one is required");
+        if (!(lambda(k) > 1e-10 * spectralScale))
             throw std::domain_error("An unresolved zero mode must be supplied as an excluded mode");
+    }
 
     result.pseudoInverse = Matrix::Zero(N * d, N * d);
     for (Eigen::Index k = 0; k < m; ++k)
