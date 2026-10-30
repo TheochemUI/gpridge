@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include <Eigen/Core>
+#include <Eigen/Eigenvalues>
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+namespace gpr::quantum {
+struct HarmonicPointCurvature {
+    std::size_t node{};
+    Eigen::VectorXd direction;
+    double strength{};
+};
+struct HarmonicPointInertia {
+    Eigen::Index positive{}, negative{}, unresolved{};
+};
+
+// The reference is the exact periodic harmonic Green function. Point
+// curvatures include their imaginary-time quadrature weights. Only the
+// update and constraint matrix is factored; the harmonic bath stays implicit.
+class HarmonicPathCorrection {
+    using V=Eigen::VectorXd;
+    using M=Eigen::MatrixXd;
+    V omega_;
+    M modes_, directions_, smallVectors_;
+    V smallValues_;
+    std::vector<double> times_;
+    std::vector<std::size_t> nodes_;
+    std::vector<M> normals_;
+    double period_{}, logRatio_{};
+    Eigen::Index dimension_{}, codimension_{};
+    HarmonicPointInertia inertia_;
+    static void require(bool condition,const char* message) {
+        if(!condition)throw std::invalid_argument(message);
+    }
+    V green(double distance)const {
+        distance=std::abs(distance);
+        V result(omega_.size());
+        for(Eigen::Index k=0;k<omega_.size();++k){
+            const double w=omega_[k];
+            result[k]=(.5/w)*(std::exp(-w*distance)+std::exp(-w*(period_-distance)))/
+                (-std::expm1(-w*period_));
+        }
+        return result;
+    }
+public:
+    // modes maps the positive normal modes into mass-weighted physical
+    // coordinates; an empty matrix denotes the identity. Constraint columns
+    // use the Euclidean nodal measure and must be jointly orthonormal.
+    HarmonicPathCorrection(V frequencies,double period,std::vector<double> times,
+        const std::vector<HarmonicPointCurvature>& updates,const M& normal,
+        M modes={},double unresolvedTolerance=1e-12)
+        :omega_(std::move(frequencies)),modes_(std::move(modes)),times_(std::move(times)),period_(period)
+    {
+        const auto d=omega_.size(),n=static_cast<Eigen::Index>(times_.size());
+        require(d>0&&n>0&&omega_.allFinite()&&(omega_.array()>0).all()&&
+            period_>0&&std::isfinite(period_)&&std::isfinite(unresolvedTolerance)&&
+            unresolvedTolerance>=0,"Positive finite harmonic frequencies and thermal period required");
+        require(n<=std::numeric_limits<Eigen::Index>::max()/d,"Nodal dimension exceeds range");
+        dimension_=n*d;codimension_=normal.cols();
+        require(codimension_<=dimension_&&normal.rows()==dimension_&&normal.allFinite(),
+            "Matching finite nodal constraint columns required");
+        if(codimension_)
+            require((normal.transpose()*normal-M::Identity(codimension_,codimension_)).norm()<=1e-10,
+                "Nodal constraints must be jointly orthonormal");
+        require(!modes_.size()||(modes_.rows()==d&&modes_.cols()==d&&modes_.allFinite()&&
+            (modes_.transpose()*modes_-M::Identity(d,d)).norm()<=1e-10),
+            "Orthonormal harmonic normal modes required");
+        for(Eigen::Index j=0;j<n;++j)
+            require(std::isfinite(times_[j])&&times_[j]>=0&&times_[j]<period_&&
+                (!j||times_[j]>times_[j-1]),"Distinct increasing imaginary times inside one period required");
+        require(green(0).allFinite(),"Harmonic reference response exceeds numerical range");
+        std::vector<V> columns;std::vector<double> signs;
+        Eigen::Index negativeSigns=0;
+        for(const auto& update:updates){
+            require(update.node<times_.size()&&update.direction.size()==d&&
+                update.direction.allFinite()&&std::isfinite(update.strength),
+                "Finite matching point curvature required");
+            if(update.strength==0)continue;
+            require(update.direction.squaredNorm()>0,"A nonzero point curvature needs a resolved direction");
+            V column=modes_.size()?V(modes_.transpose()*update.direction):update.direction;
+            column*=std::sqrt(std::abs(update.strength));
+            require(column.allFinite(),"Point curvature exceeds the harmonic coordinate range");
+            nodes_.push_back(update.node);columns.push_back(std::move(column));
+            signs.push_back(update.strength<0?-1.:1.);negativeSigns+=update.strength<0;
+        }
+        const auto r=static_cast<Eigen::Index>(columns.size()),size=r+codimension_;
+        directions_.resize(d,r);
+        for(Eigen::Index j=0;j<r;++j)directions_.col(j)=columns[j];
+        for(Eigen::Index j=0;j<n;++j){
+            M block=normal.middleRows(j*d,d);
+            if(modes_.size())block=(modes_.transpose()*block).eval();
+            normals_.push_back(std::move(block));
+        }
+        M small=M::Zero(size,size);
+        for(Eigen::Index i=0;i<r;++i){
+            for(Eigen::Index j=0;j<r;++j)
+                small(i,j)=(directions_.col(i).array()*directions_.col(j).array()*
+                    green(times_[nodes_[i]]-times_[nodes_[j]]).array()).sum();
+            small(i,i)+=signs[i];
+            for(Eigen::Index j=0;j<n&&codimension_;++j)
+                small.block(i,r,1,codimension_).noalias()+=(directions_.col(i).array()*
+                    green(times_[nodes_[i]]-times_[j]).array()).matrix().transpose()*normals_[j];
+        }
+        if(codimension_){
+            small.bottomLeftCorner(codimension_,r)=small.topRightCorner(r,codimension_).transpose();
+            for(Eigen::Index i=0;i<n;++i)for(Eigen::Index j=0;j<n;++j)
+                small.bottomRightCorner(codimension_,codimension_).noalias()+=
+                    normals_[i].transpose()*green(times_[i]-times_[j]).asDiagonal()*normals_[j];
+        }
+        require(small.allFinite(),"Reduced harmonic response is nonfinite");
+        small=(.5*small+.5*small.transpose()).eval();
+        Eigen::Index negativeSmall=0,zeroSmall=0;
+        if(size){
+            V scales=V::Ones(size);
+            for(Eigen::Index j=0;j<size;++j){
+                const double maximum=small.row(j).cwiseAbs().maxCoeff();
+                if(maximum>0)scales[j]=1/std::sqrt(maximum);
+                logRatio_-=2*std::log(scales[j]);
+            }
+            small=(scales.asDiagonal()*small).eval();
+            small=(small*scales.asDiagonal()).eval();
+            Eigen::SelfAdjointEigenSolver<M> spectrum(small);
+            if(spectrum.info()!=Eigen::Success||!spectrum.eigenvalues().allFinite())
+                throw std::runtime_error("Reduced harmonic response eigensolve fails");
+            smallVectors_=scales.asDiagonal()*spectrum.eigenvectors();smallValues_=spectrum.eigenvalues();
+            const double scale=std::max(1.,smallValues_.cwiseAbs().maxCoeff());
+            for(double value:smallValues_){
+                if(std::abs(value)<=unresolvedTolerance*scale)++zeroSmall;
+                else{negativeSmall+=value<0;logRatio_+=std::log(std::abs(value));}
+            }
+        }else{smallVectors_.resize(0,0);smallValues_.resize(0);}
+        // Haynsworth inertia for the signed update and the constraint border.
+        inertia_.negative=negativeSigns-negativeSmall-zeroSmall;
+        inertia_.unresolved=zeroSmall;
+        inertia_.positive=dimension_-codimension_-inertia_.negative-zeroSmall;
+        if(inertia_.negative<0||inertia_.positive<0)
+            throw std::runtime_error("Reduced harmonic inertia exceeds the nodal subspace");
+    }
+    const HarmonicPointInertia& inertia()const{return inertia_;}
+    Eigen::Index reducedDimension()const{return smallValues_.size();}
+    Eigen::Index nodalDimension()const{return dimension_;}
+    double logAbsDeterminantRatio()const {
+        if(inertia_.unresolved)throw std::domain_error("An unresolved fluctuation determinant has no logarithm");
+        return logRatio_;
+    }
+    // Response may be indefinite at a saddle. A probability covariance is
+    // returned only after every unstable and unresolved direction is removed.
+    M marginalResponse(std::size_t node)const {
+        require(node<times_.size(),"Harmonic marginal node is outside the path");
+        if(inertia_.unresolved)throw std::domain_error("An unresolved fluctuation response has no inverse");
+        const auto d=omega_.size(),r=directions_.cols();
+        M cross=M::Zero(d,r+codimension_);
+        for(Eigen::Index j=0;j<r;++j)
+            cross.col(j)=green(times_[node]-times_[nodes_[j]]).cwiseProduct(directions_.col(j));
+        for(std::size_t j=0;j<times_.size()&&codimension_;++j)
+            cross.rightCols(codimension_).noalias()+=green(times_[node]-times_[j]).asDiagonal()*normals_[j];
+        M response=green(0).asDiagonal();
+        if(smallValues_.size()){
+            const M projected=cross*smallVectors_;
+            response.noalias()-=projected*smallValues_.cwiseInverse().asDiagonal()*projected.transpose();
+        }
+        if(modes_.size())response=(modes_*response*modes_.transpose()).eval();
+        return M(.5*response+.5*response.transpose());
+    }
+    M marginalCovariance(std::size_t node,double hbar)const {
+        require(hbar>0&&std::isfinite(hbar),"Positive finite hbar required");
+        if(inertia_.negative||inertia_.unresolved)
+            throw std::domain_error("A real Gaussian covariance requires a stable transverse subspace");
+        return hbar*marginalResponse(node);
+    }
+};
+} // namespace gpr::quantum
