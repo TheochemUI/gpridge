@@ -2602,7 +2602,10 @@ inline double conditionFlooredSigma2(const Eigen::VectorXd& Sr, double sigma2,
     if (!(neps > 0.0 && neps < 1.0)) return sigma2;
     const double kappa_target = 1.0 / neps;
     const double s2_max = Sr(0) * Sr(0);  // Sr is descending
-    const double s2_min = Sr(Sr.size() - 1) * Sr(Sr.size() - 1);
+    // The discarded observation-space complement has zero signal in the
+    // retained model. Its minimum eigenvalue controls inverse conditioning.
+    const double s2_min = Sr.size() < nobs
+        ? 0.0 : Sr(Sr.size() - 1) * Sr(Sr.size() - 1);
     const double floor =
         (s2_max - kappa_target * s2_min) / (kappa_target - 1.0);
     return (std::isfinite(floor) && floor > sigma2) ? floor : sigma2;
