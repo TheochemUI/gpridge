@@ -939,9 +939,19 @@ struct ActiveLearningSession {
     /// Non-owning archive hook: every real training append is also
     /// persisted, so adaptive pruning never destroys sampled data and
     /// per-image models can re-select archived rows later.
+    ///
+    /// Re-selection reads back only rows this session appended. An archive
+    /// directory can already hold rows from an earlier search (a standard
+    /// band run in the same directory) or from the surface before an
+    /// oracle transition; those were never part of this session's training
+    /// data, and admitting them into per-image models makes a search depend
+    /// on the history of its working directory.
     void setObservationArchive(ObservationArchive* archive) noexcept
     {
         observation_archive_ = archive;
+        archive_first_row_ = archive ? archive->size() : 0;
+        archive_pool_.clear();
+        archive_pool_snapshot_ = archive_first_row_;
     }
     [[nodiscard]] ObservationArchive* observationArchive() const noexcept
     {
@@ -1719,7 +1729,7 @@ struct ActiveLearningSession {
         if (!observation_archive_) return;
         const uint64_t size = observation_archive_->size();
         if (size == archive_pool_snapshot_) return;
-        archive_pool_ = observation_archive_->fetchAll();
+        archive_pool_ = observation_archive_->fetchFrom(archive_first_row_);
         archive_pool_snapshot_ = size;
     }
 #endif
@@ -2843,6 +2853,8 @@ private:
     /// Size-keyed snapshot of the corpus for per-image re-selection.
     std::vector<ObservationArchive::ArchivedRow> archive_pool_;
     uint64_t archive_pool_snapshot_ = 0;
+    /// Archive rows before this index belong to other searches.
+    uint64_t archive_first_row_ = 0;
 #endif
     bool gp_model_ready_ = false;
     // A changed coordinate map needs its own fit even at unchanged data.
