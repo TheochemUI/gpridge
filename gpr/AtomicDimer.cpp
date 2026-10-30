@@ -3744,7 +3744,7 @@ bool AtomicDimer::limitTranslationGeometry(const gpr::Coord& R,
         std::copy_n(atoms_config.cell, cell.size(), cell.begin());
         const auto& frozen = atoms_config.atoms_froz_active.positions;
         const Eigen::Index moving_count = R.cols() / 3;
-        const gpr::geometry::ElementPairContactFloor floor(
+        gpr::geometry::ElementPairContactFloor floor(
             ratio_at_limit * seed_min_interatomic_,
             contactDomainAtomicNumbers(moving_count, frozen.size() / 3));
         const auto assemble = [&](const Eigen::VectorXd& point) {
@@ -3754,6 +3754,19 @@ bool AtomicDimer::limitTranslationGeometry(const gpr::Coord& R,
                 all_positions.tail(frozen.size()) = frozen.row(0).transpose();
             return all_positions;
         };
+        // The starting midpoint is a geometry the user supplied as ordinary;
+        // an element floor it violates (a Lennard-Jones solid under a
+        // chemical label) takes its scale from it.
+        if (contact_reference_geometries_.cols() == R.cols()) {
+            std::vector<Eigen::VectorXd> references;
+            references.reserve(
+                static_cast<std::size_t>(contact_reference_geometries_.rows()));
+            for (Eigen::Index i = 0; i < contact_reference_geometries_.rows();
+                 ++i)
+                references.push_back(
+                    assemble(contact_reference_geometries_.row(i).transpose()));
+            floor.calibrateToGeometries(references, cell, moving_count);
+        }
         const Eigen::VectorXd constrained =
             gpr::geometry::limitPairDistanceStep(
                 R.row(0).transpose(), R_new.row(0).transpose(), 1.0,
@@ -6352,6 +6365,24 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
                                          "initial rotations");
 }
 
+void AtomicDimer::recordContactReferences(const gpr::Observation& middle_point)
+{
+    seed_min_interatomic_ = std::numeric_limits<double>::quiet_NaN();
+    if (middle_point.R.cols() > 0) {
+        aux::Distance distance;
+        gpr::FieldMatrixd dist;
+        distance.mindist_interatomic(middle_point.R, atoms_config, dist);
+        if (dist.size() > 0) seed_min_interatomic_ = dist.minCoeff();
+    }
+    // Only the starting midpoint calibrates the contact floor. Seed
+    // observations can hold collapsed geometries an earlier search
+    // measured, the very contacts the floor exists to block.
+    if (middle_point.R.rows() > 0)
+        contact_reference_geometries_ = middle_point.R.topRows(1);
+    else
+        contact_reference_geometries_.resize(0, 0);
+}
+
 std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     gpr::Observation& middle_point, gpr::Coord& orient,
     pot::PotentialWrapper& potential)
@@ -6371,14 +6402,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
 
     orient_init_gpr = orient;
     gpr::Coord alignment_reference = orient_init_gpr;
-    seed_min_interatomic_ = std::numeric_limits<double>::quiet_NaN();
     converged_above_energy_ceiling_ = false;
-    if (middle_point.R.cols() > 0) {
-        aux::Distance distance;
-        gpr::FieldMatrixd dist;
-        distance.mindist_interatomic(middle_point.R, atoms_config, dist);
-        if (dist.size() > 0) seed_min_interatomic_ = dist.minCoeff();
-    }
+    recordContactReferences(middle_point);
     const bool path_leashed_recovery =
         hssvd_mode_selection_policy_ ==
             HssvdModeSelectionPolicy::ReferenceConnectedNegative &&

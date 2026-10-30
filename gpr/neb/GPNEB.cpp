@@ -6326,6 +6326,20 @@ NEBBandObjective::NEBBandObjective(NEBPath& path, std::function<bool()> refresh,
         }
         contact_floor_ =
             geometry::ElementPairContactFloor(endpoint_floor, floor_numbers);
+        // The endpoints are geometries the potential treats as ordinary; a
+        // pair type they hold inside its covalent onset (a Lennard-Jones
+        // solid under a chemical label) takes its floor from them.
+        const auto endpoint_frame = [&](const Eigen::VectorXd& moving) {
+            if (!hasFrozenContacts()) return moving;
+            Eigen::VectorXd positions(moving.size() +
+                                      geodesic_.frozen_positions.size());
+            positions << moving, geodesic_.frozen_positions;
+            return positions;
+        };
+        contact_floor_.calibrateToGeometries(
+            {endpoint_frame(path_.image(0).positions),
+             endpoint_frame(path_.image(path_.numImages() - 1).positions)},
+            geodesic_.cell, geodesic_.n_atoms);
     }
 }
 
@@ -9659,18 +9673,26 @@ GPNEBResult runGpOieNeb(
     // refused geometry is a failed measurement, not an abort: it appends
     // no row and is not asked again while an image sits on it.
     std::vector<Eigen::VectorXd> oracle_refused_geometries;
-    const geometry::ElementPairContactFloor acquisition_contact_floor =
-        config.n_atoms > 1 && config.trust_ratio_at_limit > 0.0 &&
-                config.trust_ratio_at_limit < 1.0
-            ? geometry::ElementPairContactFloor(
-                  config.trust_ratio_at_limit *
-                      std::min(geometry::minimumPairDistance(
-                                   path.image(0).positions, config.cell),
-                               geometry::minimumPairDistance(
-                                   path.image(path.numImages() - 1).positions,
-                                   config.cell)),
-                  domain_atomic_numbers)
-            : geometry::ElementPairContactFloor();
+    const geometry::ElementPairContactFloor acquisition_contact_floor = [&] {
+        if (!(config.n_atoms > 1 && config.trust_ratio_at_limit > 0.0 &&
+              config.trust_ratio_at_limit < 1.0))
+            return geometry::ElementPairContactFloor();
+        geometry::ElementPairContactFloor floor(
+            config.trust_ratio_at_limit *
+                std::min(geometry::minimumPairDistance(path.image(0).positions,
+                                                       config.cell),
+                         geometry::minimumPairDistance(
+                             path.image(path.numImages() - 1).positions,
+                             config.cell)),
+            domain_atomic_numbers);
+        // Element floors the endpoints themselves violate describe chemical
+        // bonding, not this potential; the endpoints recalibrate them.
+        floor.calibrateToGeometries(
+            {path.image(0).positions,
+             path.image(path.numImages() - 1).positions},
+            config.cell);
+        return floor;
+    }();
     auto oracleGeometryRefused = [&](const Eigen::VectorXd& positions) {
         return std::any_of(
             oracle_refused_geometries.begin(), oracle_refused_geometries.end(),
@@ -18444,6 +18466,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     path.setConvergenceForceNorm(config.convergence_force_norm);
     path.setPeriodicCell(config.cell);
     if (!config.moving_atoms.empty()) path.setMovingAtoms(config.moving_atoms);
+    path.setExternalFixedAtoms(config.frozen_positions.size() > 0);
     path.setMolecularRigidMotion(config.remove_molecular_rigid_motion &&
                                  config.n_atoms >= 2 &&
                                  config.frozen_positions.size() == 0);
