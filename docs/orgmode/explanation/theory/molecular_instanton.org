@@ -60,7 +60,7 @@ remaining fluctuation spectrum. The calculation records its overlap,
 eigenvalue and curvature relative to the nearest retained eigenvalue.
 Excluding that phase direction, exactly one negative eigenvalue is required.
 
-Define B_N = sum_j |q_(j+1)-q_j|^2. With the prime excluding the six rigid
+Define =B_N = sum_j |q_(j+1)-q_j|^2=. With the prime excluding the six rigid
 modes and the phase mode, the reference convention is
 
 #+begin_example
