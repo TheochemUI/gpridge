@@ -100,6 +100,25 @@ inline ArcTailSearchResult optimizeFixedTimeArc(
     for(std::size_t iteration=0;!state.converged&&iteration<options.maximumIterations;++iteration){
         const auto curvature=potential.searchHessians(state.path);hessians+=n;
         const auto quadratic=action.evaluate(state.path,state.native,duration,curvature);
+        Eigen::MatrixXd normal(n*d,k);
+        for(std::size_t j=0;j<n;++j)normal.middleRows(j*d,d)=constraints.normals[j];
+        const auto inertia=gaussian::restrictedTraceDeterminant(quadratic.fluctuationSegments,
+            Eigen::MatrixXd::Identity(d,d),normal).inertia;
+        if(inertia.negative>1){
+            // Contraction toward the positive reactant reference selects a
+            // one-index branch before solving its nonlinear stationarity.
+            double radius=0;
+            for(std::size_t j=0;j<n;++j)radius=std::max(radius,
+                (state.path[j]-constraints.normals[j]*constraints.target).norm());
+            const double fraction=std::max(.5,1-options.maximumStep/radius);
+            auto candidate=state.path;
+            for(std::size_t j=0;j<n;++j){const V origin=constraints.normals[j]*constraints.target;
+                candidate[j]=origin+fraction*(candidate[j]-origin);}
+            enforce(candidate);auto measured=measure(candidate);
+            measured.acceptedSteps=state.acceptedSteps+1;state=std::move(measured);
+            if(retain)retain(state);
+            continue;
+        }
         ArcTailNewtonStep step;
         try{step=solveFixedTimeArcNewton(quadratic,constraints.normals,constraints.target-coordinate(state.path));}
         catch(const std::exception& error){state.failure=error.what();break;}
