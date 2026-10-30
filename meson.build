@@ -2071,7 +2071,7 @@ if get_option('do_install')
         libraries: ['-L${libdir}', '-lgpr_optim'],
         variables: [
             'c_abi_major=1',
-            'c_abi_minor=1',
+            'c_abi_minor=2',
         ],
     )
 endif
