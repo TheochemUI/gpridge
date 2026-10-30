@@ -1816,6 +1816,38 @@ if get_option('do_install')
     # Public API: flat namespace via #include <gpr_optim/AtomicDimer.h>
     install_subdir('include/gpr_optim', install_dir: get_option('includedir'))
 
+    # The rgpot subproject installs nothing when it is one, but
+    # libgpr_optim names librgpot in DT_NEEDED, so an installed prefix
+    # without it cannot link or load. Ship it under its SONAME, with the
+    # calculator-group MPI library librgpot opens from its own directory.
+    if host_machine.system() == 'linux'
+        # A disabler inside a list disables the whole list, so the MPI
+        # library (a disabler in a build without MPI) joins only when built.
+        _rgpot_soversion = rgpot_proj.get_variable('rgpot_cxx_soversion', '')
+        _rgpot_shipped = []
+        foreach _candidate : [
+            ['rgpot', 'librgpot.so.' + _rgpot_soversion],
+            ['rgpot_mpi_lib', 'librgpot_mpi.so.3'],
+        ]
+            _lib = rgpot_proj.get_variable(_candidate[0], disabler())
+            if not is_disabler(_lib)
+                _rgpot_shipped += [[_lib, _candidate[1]]]
+            endif
+        endforeach
+        foreach _shipped : _rgpot_shipped
+            if _rgpot_soversion != ''
+                custom_target(
+                    _shipped[1].underscorify(),
+                    input: _shipped[0],
+                    output: _shipped[1],
+                    command: ['cp', '@INPUT@', '@OUTPUT@'],
+                    install: true,
+                    install_dir: get_option('libdir'),
+                )
+            endif
+        endforeach
+    endif
+
     # Internal implementation headers needed by forwarding headers.
     # Installed under <prefix>/include/ mirroring the source layout so that
     # relative includes (../gpr/AtomicDimer.h) from forwarding headers resolve.
