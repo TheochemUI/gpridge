@@ -389,6 +389,8 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
         };
         const double initialFrameNorm = frameNorm(state);
         const V initialMesh = geodesicMeshConstraints(state.path, options.meshWeights);
+        double trialStepLimit = options.maximumStep;
+        double observedStep = 0.;
         auto attempt = [&](const std::vector<V>& step,
                            std::size_t maximumBacktracks,
                            const V& meshChange,
@@ -396,8 +398,8 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
             double maximum = 0;
             for (const auto& value: step)
                 maximum = std::max(maximum, value.norm());
-            double scale = maximum > options.maximumStep
-                               ? options.maximumStep / maximum
+            double scale = maximum > trialStepLimit
+                               ? trialStepLimit / maximum
                                : 1.;
             for (std::size_t trial = 0; trial < maximumBacktracks;
                  ++trial, scale *= .5) {
@@ -421,6 +423,7 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
                 bool observed = false;
                 try {
                     auto next = measure(q, &observed);
+                    observedStep = displacement;
                     if ((state.evaluation.tailPointsOutward &&
                          !next.evaluation.tailPointsOutward) ||
                         (state.evaluation.turningPointsInward &&
@@ -443,7 +446,6 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
             return false;
         };
         bool accepted = false;
-        double modelStepScale = 1.;
         if (potential.propose)
             for (std::size_t modelTrial = 0; modelTrial < 2 && !accepted;
                  ++modelTrial) {
@@ -467,8 +469,6 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
                         maximum = std::max(maximum, step.back().norm());
                     }
                     if (maximum > 0) {
-                        for (auto& value: step)
-                            value *= modelStepScale;
                         ++proposals;
                         try {
                             auto endpoint = proposed;
@@ -476,15 +476,17 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
                             if (!(endpointRadius > 0) || !std::isfinite(endpointRadius))
                                 throw std::domain_error("Finite model matching cut required");
                             endpoint.front() *= radius / endpointRadius;
-                            const V meshChange = modelStepScale *
-                                (geodesicMeshConstraints(endpoint, options.meshWeights) - initialMesh);
+                            const V meshChange =
+                                geodesicMeshConstraints(endpoint, options.meshWeights) - initialMesh;
+                            observedStep = 0.;
                             accepted = attempt(step, options.maximumBacktracks, meshChange, true);
                         } catch (const std::domain_error&) {
                             accepted = false;
                         }
                         if (!accepted) {
                             ++rejectedProposals;
-                            modelStepScale *= .5;
+                            trialStepLimit = .5 * std::min(trialStepLimit,
+                                observedStep > 0 ? observedStep : maximum);
                         }
                     } else
                         break;
@@ -492,6 +494,7 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
                     break;
             }
         if (!accepted) {
+            trialStepLimit = options.maximumStep;
             const auto search = potential.searchHessians(state.path);
             hessians += state.path.size();
             auto quadratic = evaluateZeroEnergyGeodesic(
