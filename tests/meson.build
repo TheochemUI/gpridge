@@ -276,6 +276,27 @@ capi_c99_test = executable(
 )
 test('test_capi_c99', capi_c99_test, env: test_env, timeout: 300)
 
+# The rest of the C surface, and the GP-accelerated NEB entry points.
+foreach _capi_c : [
+    ['test_capi_surface', 'capi/CapiSurfaceTest.c'],
+    ['test_capi_gp_neb', 'capi/CapiGpNebTest.c'],
+]
+    _capi_c_exe = executable(
+        _capi_c[0],
+        files(_capi_c[1]),
+        dependencies: gpr_optim_dep.partial_dependency(
+            includes: true,
+            links: true,
+            link_args: true,
+        ),
+        c_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'],
+        override_options: ['c_std=c99'],
+        link_language: 'cpp',
+        build_rpath: env_libdir,
+    )
+    test(_capi_c[0], _capi_c_exe, env: test_env, timeout: 600)
+endforeach
+
 # The examples the binding pages include run as written.
 example_capi_neb = executable(
     'example_capi_neb_muller_brown',
