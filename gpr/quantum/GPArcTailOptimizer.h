@@ -10,6 +10,7 @@ namespace gpr::quantum {
 struct GPArcTailOptions {
     ArcTailSearchOptions native;
     bool fixedTimeQuadrature{false};
+    std::size_t maximumTrainingSites{}, maximumConditionedArchiveSites{};
     std::size_t maximumOuterIterations{64}, innerIterations{64},
         maximumAttempts{8};
     double maximumProposalDisplacement{.05};
@@ -22,6 +23,7 @@ struct GPArcTailResult {
         physicalHessianActions{};
     std::size_t surrogateHessianEvaluations{}, surrogateHessianActions{};
     std::size_t surrogateFiniteDifferenceHessians{};
+    std::size_t fittedObservations{}, conditionedArchiveObservations{};
 };
 
 namespace detail {
@@ -201,8 +203,21 @@ GPArcTailResult optimizeGPArcTail(
         bool accepted = false;
         for (std::size_t attempt = 0; attempt < options.maximumAttempts;
              ++attempt) {
-            model.refit(observedPoints, observedValues);
+            if(options.maximumTrainingSites){
+                if constexpr(requires{model.refitLocal(result.native.path,result.native.native,std::size_t{});})
+                    model.refitLocal(result.native.path,result.native.native,
+                        std::max(options.maximumTrainingSites,result.native.path.size()));
+                else throw std::invalid_argument("The GP model does not support bounded local fitting");
+            }else model.refit(observedPoints, observedValues);
             ++result.refits;
+            if constexpr(requires{model.fittedObservations();})
+                result.fittedObservations=model.fittedObservations();
+            if(options.maximumConditionedArchiveSites){
+                if constexpr(requires{model.conditionArchivedAround(result.native.path,std::size_t{});})
+                    result.conditionedArchiveObservations=model.conditionArchivedAround(
+                        result.native.path,options.maximumConditionedArchiveSites);
+                else throw std::invalid_argument("The GP model does not support archived native conditioning");
+            }
             ArcTailPotential surrogate;
             surrogate.evaluate = [&](const auto& q) {
                 result.surrogateEvaluations += q.size();

@@ -76,8 +76,10 @@ int main(int argc, char** argv)
     const double temperature = std::stod(argv[2]), hbar = std::stod(argv[3]), kB = std::stod(argv[4]);
     const double beta = 1 / (kB * temperature);
     const Matrix A = lambda.asDiagonal(), C = c;
-    const double alpha = lambda.minCoeff();
-    std::cout << std::setprecision(6);
+    // A certified bound must lie strictly below the spectrum: a Ritz value
+    // converging onto alpha leaves no room for the residual block.
+    const double alpha = .99 * lambda.minCoeff();
+    std::cout << std::unitbuf << std::setprecision(6);
     std::cout << "bath dimension " << n << ", lambda in [" << lambda.minCoeff() << ", " << lambda.maxCoeff()
               << "], static relaxation c^T A^-1 c = " << c.dot(lambda.cwiseInverse().cwiseProduct(c)) << "\n";
 
@@ -100,11 +102,11 @@ int main(int argc, char** argv)
             std::cout << "  m  products  alpha  max_rel_width  k1_rel_width  total_rel_width\n";
             for (Eigen::Index m : {1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48}) {
                 const Matrix Q = lanczos(lambda, c, m);
-                for (double a : {alpha, .5 * alpha}) {
+                for (double a : {alpha, .5 * alpha / .99}) {
                     const auto bounded = ringbath::boundKernel(potential, C, Q, A * Q, a, shifts);
                     const Widths w = widths(bounded, exact);
                     std::cout << "  " << std::setw(2) << Q.cols() << "  " << std::setw(8) << Q.cols() << "  "
-                              << (a == alpha ? "exact" : "half ") << "  " << std::setw(12) << w.maximum << "  "
+                              << (a == alpha ? "0.99 " : "0.5  ") << "  " << std::setw(12) << w.maximum << "  "
                               << std::setw(12) << w.k1 << "  " << std::setw(12) << w.total << "\n";
                 }
             }
