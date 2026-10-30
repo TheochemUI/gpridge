@@ -8,7 +8,7 @@ EESSI overlay vs. the default pixi environment
 
 * Two reproducible workflows
 
-~gpr_optim~ ships two pixi manifests that give the same source tree two
+GPRidge ships two pixi manifests that give the same source tree two
 coherent build environments. Both are versioned; either reproduces a
 working ~gprd~ binary and the test suite. Pick the one that matches the
 host:
@@ -53,7 +53,7 @@ EESSI ships a package, drop it from ~eessi/pixi.toml~.
 
 HighFive used to be on the shame list until its conda-forge CMake
 config was found to SONAME-pin downstream binaries to conda HDF5 at
-link time, defeating the EESSI HDF5 story. ~gpr_optim~ now calls the
+link time, defeating the EESSI HDF5 story. GPRidge calls the
 HDF5 C API directly via ~managers/io/H5Dump.{h,cpp}~, so no HDF5
 wrapper library sits in the way.
 

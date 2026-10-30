@@ -2,7 +2,7 @@
 #+AUTHOR: Theochem UI
 #+OPTIONS: toc:nil num:t
 
-An oracle call in =gpr_optim= never returns an energy alone: every
+An oracle call in GPRidge never returns an energy alone: every
 call to the wrapped potential returns \(E(x)\) and the Cartesian
 gradient \(\nabla E(x)\) together (see [[file:../surrogate_loop.org][The surrogate loop]]). The model
 that consumes those observations does not fit three independent
