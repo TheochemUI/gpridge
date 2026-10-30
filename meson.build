@@ -1195,12 +1195,17 @@ core_math_project = subproject(
 # run time: libgpr_canonical_tiles (NEEDED by _core and the engine) and
 # libgpr_engine (dlopened by gpr_optim.engine). Those two go into the
 # package directory next to _core, found through an $ORIGIN RPATH.
+# meson-python packs the build-tree binaries without applying
+# install_rpath, so _core (built one directory below the libraries) also
+# carries the origin as a build_rpath (python/meson.build).
 gpr_wheel_libs = get_option('with_python') and not get_option('do_install')
 gpr_wheel_libdir = get_option('libdir')
+gpr_wheel_origin = ''
 gpr_wheel_rpath = ''
 if gpr_wheel_libs
     gpr_wheel_libdir = import('python').find_installation(pure: false).get_install_dir() / 'gpr_optim'
-    gpr_wheel_rpath = host_machine.system() == 'darwin' ? '@loader_path' : '$ORIGIN'
+    gpr_wheel_origin = host_machine.system() == 'darwin' ? '@loader_path' : '$ORIGIN'
+    gpr_wheel_rpath = gpr_wheel_origin
     if env_libdir != ''
         gpr_wheel_rpath += ':' + env_libdir
     endif
