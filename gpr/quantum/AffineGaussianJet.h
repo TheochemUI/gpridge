@@ -56,7 +56,8 @@ private:
     Eigen::Index n_{}, d_{}, r_{};
     double length2_{}, variance_{}, nlml_{}, spanError_{};
     V anchor_, alpha_;
-    M basis_, normal_, sites_, beta_;
+    M basis_, normal_, sites_, physicalSites_, beta_;
+    double energyNoise_{}, gradientNoise_{};
     Factor tangentFactor_, normalFactor_;
     static void require(bool yes, const char* message)
     {
@@ -84,6 +85,9 @@ public:
                     gradientNoiseVariance >= 0 &&
                     std::isfinite(gradientNoiseVariance),
                 "Finite positive kernel scales and nonnegative noise required");
+        physicalSites_ = sites;
+        energyNoise_ = energyNoiseVariance;
+        gradientNoise_ = gradientNoiseVariance;
         anchor_ = sites.row(0).transpose();
         const M centered = sites.rowwise() - anchor_.transpose();
         const Eigen::JacobiSVD<M> svd(centered.transpose(),
@@ -215,7 +219,28 @@ public:
                           fullGradient * logGradient.transpose() +
                           value * (logGradient * logGradient.transpose() -
                                    normal_ / length2_));
-        if (uncertainty) {
+        Eigen::Index owner=-1;
+        if(uncertainty)for(Eigen::Index i=0;i<n_;++i)
+            if((coordinate.array()==physicalSites_.row(i).transpose().array()).all()){owner=i;break;}
+        if(uncertainty&&owner>=0&&energyNoise_<=variance_&&gradientNoise_<=variance_/length2_){
+            // Conditioning an owned observation gives D-D(K+D)^-1D. This
+            // keeps exact noiseless constraints and avoids subtracting two
+            // prior-scale covariances to resolve an observation-scale result.
+            const auto offset=owner*(r_+1);
+            M selection=M::Zero(n_*(r_+1),r_+1);
+            selection.block(offset,0,r_+1,r_+1).setIdentity();
+            const M response=tangentFactor_.solve(selection);
+            const M inverseGradients=response.block(offset+1,1,r_,r_);
+            V normalSelection=V::Zero(n_);normalSelection[owner]=1.;
+            const M normalResponse=normalFactor_.solve(normalSelection);
+            result.energyVariance=energyNoise_*(1-energyNoise_*response(offset,0));
+            result.gradientVariance.resize(d_);
+            for(Eigen::Index j=0;j<d_;++j){
+                const double inverse=basis_.row(j).dot((inverseGradients*basis_.row(j).transpose()).eval())+
+                    normal_(j,j)*normalResponse(owner,0);
+                result.gradientVariance[j]=gradientNoise_*(1-gradientNoise_*inverse);
+            }
+        }else if (uncertainty) {
             const V normalSolved = normalFactor_.solve(kernels);
             const double normalQuadratic = kernels.dot(normalSolved),
                          l4 = length2_ * length2_;
@@ -245,6 +270,8 @@ public:
         require(std::isfinite(result.energy) && result.gradient.allFinite() &&
                     result.hessian.allFinite(),
                 "Gaussian jet prediction is nonfinite");
+        require(!uncertainty||(std::isfinite(result.energyVariance)&&result.gradientVariance.allFinite()),
+                "Gaussian jet covariance is nonfinite");
         return result;
     }
 };
