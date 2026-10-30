@@ -10,7 +10,7 @@ int main() try {
     const double actionExact=8./15.,rateExact=std::sqrt(30*actionExact/(std::acos(-1.)*hbar))*std::exp(-actionExact/hbar);
     double lastActionError=0,lastRateError=0;
     std::cout<<std::setprecision(17)<<"nodes,action,force,negative,rate,relative_rate_error,end_position,accepted_steps\n";
-    for(const std::size_t n:{33,65,129}){
+    for(const std::size_t n:{33,65,129,257}){
         const double dt=arcDuration/double(n-1);std::vector<V> initial;
         std::vector<double> times;M phase(n,1);
         for(std::size_t j=0;j<n;++j){const double t=dt*j-arcDuration/2;
