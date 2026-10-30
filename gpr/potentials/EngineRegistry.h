@@ -32,6 +32,13 @@ struct EngineRequest {
     int cpmd_scf_max_iter = 400;
     /// --cpmd-scf-convergence: CPMD's CONVERGENCE ORBITALS criterion.
     double cpmd_scf_convergence = 1.0e-5;
+    /// --cp2k-eps-scf: CP2K's &SCF EPS_SCF for the default cp2k deck.
+    double cp2k_eps_scf = 1.0e-9;
+    /// --cp2k-max-scf: CP2K's inner &SCF MAX_SCF. A call whose outer loop
+    /// ends unconverged is a failed evaluation the search rejects.
+    int cp2k_max_scf = 30;
+    /// &OUTER_SCF MAX_SCF of the default cp2k deck; 0 drops the outer loop.
+    int cp2k_outer_max_scf = 10;
     /// --lammps-params: pair style, coefficients and type map for lammps.
     std::string lammps_params_path;
     /// Directory of the running executable, for the default search; empty
@@ -57,7 +64,7 @@ struct OraclePathChoice {
 };
 
 /// True when the registry has an engine that loads through the generic
-/// rgpot_engine_* table (UMA, CPMD, LAMMPS).
+/// rgpot_engine_* table (UMA, CPMD, CP2K, LAMMPS).
 bool engineIsGeneric(const std::string& potential);
 
 /// Pick the route. @p requested is "engine" or "direct" as given on the
