@@ -520,8 +520,7 @@ TEST_F(AtomicDimerTest, CompressionOfAnArgonContactFollowsTheStartGeometry)
     orientation(0, 5) = 1.0;
     initializeDimerForStartPathTest(dimer, 0, middle, orientation);
     dimer.atoms_config.atomicNrs.setConstant(18);
-    ASSERT_GT(gpr::priors::ZBLPriorMean::repulsionOnsetRadius(18, 18),
-              contact);
+    ASSERT_GT(gpr::priors::ZBLPriorMean::repulsionOnsetRadius(18, 18), contact);
     const gpr::Coord seed = middle.R;
     gpr::Coord proposed = seed;
     proposed(0, 2) += 0.05;
