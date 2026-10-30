@@ -432,13 +432,13 @@ TEST(SolidStateSearchTest, FixedLayerAdatomBandKeepsItsImagesApart)
     const Eigen::VectorXd product = relaxedAdatom(kLayerOrigin + 2.5 * a, row);
     // By symmetry the hop saddle sits over the bridge between the hollows.
     const Eigen::VectorXd bridge = relaxedAdatom(kLayerOrigin + 2.0 * a, row);
-    const double reference = adatomOracle(bridge).first -
-                             adatomOracle(reactant).first;
+    const double reference =
+        adatomOracle(bridge).first - adatomOracle(reactant).first;
     ASSERT_GT(reference, 1.0);
 
-    const auto result = gpr::neb::gpNEB(
-        adatomOracle, reactant, product, 7,
-        adatomBandConfig(gpr::neb::NEBMode::Standard));
+    const auto result =
+        gpr::neb::gpNEB(adatomOracle, reactant, product, 7,
+                        adatomBandConfig(gpr::neb::NEBMode::Standard));
     ASSERT_NE(result.path, nullptr);
     EXPECT_TRUE(result.converged);
     EXPECT_NEAR(result.barrier_energy, reference, 1e-3);
