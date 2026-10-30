@@ -18,6 +18,7 @@ from typing import Any
 # bench/fireworks/scripts/baker_firetasks.py. The same token is the
 # classic joint energy-force profile; it is not a rename of that profile.
 PUBLICATION_MODEL_PROFILE = "gprd_zbl"
+"""Model profile token of the published Baker board runs."""
 
 
 def production_baker_gpneb_config(**overrides: Any):
