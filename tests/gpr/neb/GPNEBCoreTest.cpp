@@ -855,7 +855,9 @@ TEST(GPNEBTest, ElementPairContactFloorCalibratesToTheEndpoints)
     floor.calibrateToGeometries({endpoint}, {});
     EXPECT_NEAR(floor.floor(0, 1), 0.75 * contact, 1e-12);
     EXPECT_NEAR(floor.floor(2, 3), 0.75 * (0.76 + 0.66), 1e-12);
-    EXPECT_NEAR(floor.cutoff(), 0.75 * (0.76 + 0.66), 1e-12);
+    // The neighbour search covers every pair type present: the Ar-C onset,
+    // untouched by the endpoints, is now the largest floor.
+    EXPECT_NEAR(floor.cutoff(), 0.75 * (1.06 + 0.76), 1e-12);
     EXPECT_FALSE(floor.violated(endpoint, {}));
     // A compressed Ar-Ar contact the potential still treats as ordinary
     // (r = sigma, zero pair energy) is inside the domain; a collapse is not.
