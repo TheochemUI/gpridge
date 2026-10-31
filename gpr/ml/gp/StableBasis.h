@@ -203,8 +203,10 @@ public:
         double sigma2) const noexcept
     {
         if (Psi_.cols() == Psi_.rows()) return 0.0;
-        const double s2_max =
-            Sr_.size() > 0 && std::isfinite(Sr_(0)) ? Sr_(0) * Sr_(0) : 0.0;
+        // maxCoeff rather than Sr_(0): the bound must not depend on every
+        // factorization path storing the spectrum in descending order.
+        const double s_max = Sr_.size() > 0 ? Sr_.cwiseAbs().maxCoeff() : 0.0;
+        const double s2_max = std::isfinite(s_max) ? s_max * s_max : 0.0;
         const double resolution =
             static_cast<double>(std::max<Eigen::Index>(1, Psi_.rows())) *
             std::numeric_limits<double>::epsilon() * s2_max;
