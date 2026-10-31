@@ -556,8 +556,7 @@ TEST_F(AtomicDimerTest, CompressedSeedRowDoesNotLoosenTheContactFloor)
     initializeDimerForStartPathTest(dimer, 0, middle, orientation);
     gpr::Observation collapsed = middle;
     collapsed.R(0, 5) = 0.3;
-    dimer.all_obs = collapsed;
-    dimer.N_obs_init = 1;
+    seedArchiveForTest(collapsed, 1);
     const double onset = gpr::priors::ZBLPriorMean::repulsionOnsetRadius(1, 1);
     const gpr::Coord seed = middle.R;
     gpr::Coord current = seed;
