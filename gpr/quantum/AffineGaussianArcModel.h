@@ -30,6 +30,7 @@ class AffineGaussianArcModel {
     AffineGaussianArcOptions options_;
     std::vector<V> points_;
     std::vector<PotentialEvaluation> values_;
+    std::vector<std::size_t> fittedOwners_;
     std::unique_ptr<AffineGaussianJet> posterior_;
     std::size_t fittedSites_{}, fitEvaluations_{};
     double fittedLength_{};
@@ -56,6 +57,7 @@ class AffineGaussianArcModel {
         require(!selected.empty(),
                 "At least one native Gaussian observation required");
         posterior_.reset();
+        fittedOwners_.clear();
         fittedSites_ = 0;
         const auto n = selected.size();
         const auto d = metric_.dimension();
@@ -171,6 +173,7 @@ class AffineGaussianArcModel {
             "No positive Gaussian covariance exists within the length bounds");
         posterior_ = std::move(best);
         fittedSites_ = n;
+        fittedOwners_ = selected;
         fittedLength_ = std::exp(bestLog);
     }
 
@@ -325,6 +328,10 @@ public:
     std::size_t fittedObservations() const
     {
         return fittedSites_;
+    }
+    const std::vector<std::size_t>& fittedArchiveIndices() const noexcept
+    {
+        return fittedOwners_;
     }
     std::size_t fitEvaluations() const
     {
