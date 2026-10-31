@@ -3,6 +3,7 @@
 #include "ArcTailOptimizer.h"
 #include "GaussianTwistedRestriction.h"
 #include "ArcTailForceGradient.h"
+#include "IndexTargetedArc.h"
 #include <limits>
 
 namespace gpr::quantum {
@@ -139,7 +140,7 @@ inline ArcTailSearchResult optimizeFixedTimeArc(
         for(std::size_t j=0;j<n;++j)normal.middleRows(j*d,d)=constraints.normals[j];
         const auto inertia=gaussian::restrictedTraceDeterminant(quadratic.fluctuationSegments,
             Eigen::MatrixXd::Identity(d,d),normal).inertia;
-        if(inertia.negative>1){
+        if(inertia.negative>1&&!options.indexOneSearch){
             // Contraction toward the positive reactant reference selects a
             // one-index branch before solving its nonlinear stationarity.
             double radius=0;
@@ -155,14 +156,24 @@ inline ArcTailSearchResult optimizeFixedTimeArc(
             continue;
         }
         ArcTailNewtonStep step;
-        try{step=solveFixedTimeArcNewton(quadratic,constraints.normals,constraints.target-coordinate(state.path));}
+        try{
+            auto search=quadratic;
+            if(options.indexOneSearch&&inertia.negative!=1)
+                search.fluctuationSegments=indexOneArcKernel(quadratic.fluctuationSegments,normal).segments;
+            step=solveFixedTimeArcNewton(search,constraints.normals,constraints.target-coordinate(state.path));
+        }
         catch(const std::exception& error){state.failure=error.what();break;}
         double maximum=0;for(const auto& q:step.displacement)maximum=std::max(maximum,q.norm());
         double scale=maximum>options.maximumStep?options.maximumStep/maximum:1.;bool accepted=false;
         for(std::size_t trial=0;trial<options.maximumBacktracks;++trial,scale*=.5){
             auto candidate=state.path;for(std::size_t j=0;j<n;++j)candidate[j]+=scale*step.displacement[j];
             enforce(candidate);restrict(candidate);auto measured=measure(candidate);
-            if(merit(measured)<merit(state)){measured.acceptedSteps=state.acceptedSteps+1;
+            std::vector<V> displacement;
+            for(std::size_t j=0;j<n;++j)displacement.push_back(candidate[j]-state.path[j]);
+            const bool agreement=options.indexOneSearch&&arcActionChangeAgrees(
+                measured.evaluation.action-state.evaluation.action,
+                quadraticArcActionChange(quadratic,displacement),state.evaluation.action);
+            if(merit(measured)<merit(state)||agreement){measured.acceptedSteps=state.acceptedSteps+1;
                 state=std::move(measured);accepted=true;if(retain)retain(state);break;}}
         if(!accepted){state.failure="Native fixed-time arc residual does not decrease along the search step";break;}
     }
