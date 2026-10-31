@@ -182,6 +182,26 @@ inline MeasuredCurvatureSpectrum analyzeMeasuredCurvature(
     return out;
 }
 
+/// Cartesian Hessian of a complete measured expansion that resolves no
+/// negative curvature. The basis must span the supplied physical space, so
+/// the excluded rigid directions carry zero curvature. Empty when the
+/// expansion is incomplete or invalid, or when its lowest curvature lies
+/// below minus its own resolution.
+inline Eigen::MatrixXd measuredIndexZeroHessian(const Eigen::MatrixXd& basis,
+                                                const Eigen::MatrixXd& physical,
+                                                const Eigen::MatrixXd& action)
+{
+    if (physical.cols() == 0 || basis.rows() != physical.rows() ||
+        basis.cols() != physical.cols())
+        return {};
+    const MeasuredCurvatureSpectrum spectrum =
+        analyzeMeasuredCurvature(basis, action);
+    if (!spectrum.valid || !(spectrum.curvatures(0) >= -spectrum.resolution))
+        return {};
+    return spectrum.modes * spectrum.curvatures.asDiagonal() *
+           spectrum.modes.transpose();
+}
+
 /// Independent part of a measured lowest-mode action at a fixed midpoint.
 /// Two projection passes keep stiff directions out of the retained basis;
 /// a residual within projection roundoff supplies no new measured column.
