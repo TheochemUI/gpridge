@@ -2532,19 +2532,26 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     // growth contracts it; measured agreement with the Hessian permits
     // recovery of the radius when a step reaches its boundary.
     const double maximum_radius = 4.0 * limit;
+    // The model is the stencil Hessian with secant updates along the path;
+    // a walk that leaves this reach of the origin without an index-one
+    // model is no longer refining the refused midpoint.
+    const double reach = kRefinementReachRadii * maximum_radius;
     const gpr::ScaleFreeTrustConfig trust_config;
     double radius = maximum_radius;
+    const double start_force = force;
+    const double force_bound = 3.0 * std::max(start_force, tolerance);
     log_man << "Measured partitioned RFO from the stencil Hessian: " << dof
             << " coordinates, step limit " << limit << ", radius "
             << maximum_radius << ", start energy " << start_energy
             << ", force " << force << ", tolerance " << tolerance
+            << ", force bound " << force_bound << ", reach " << reach
             << ", saddle energy floor "
             << (std::isfinite(saddle_energy_floor_) && E_zero_level.size() > 0
                     ? saddle_energy_floor_ - E_zero_level(0, 0)
                     : std::numeric_limits<double>::quiet_NaN())
             << " (relative to the zero level).\n";
     bool converged = false;
-    bool below_floor = false;
+    bool abandoned = false;
     last_refinement_reached_index_one_ = false;
     Eigen::Index steps = 0;
     Eigen::Index rejected = 0;
@@ -2629,11 +2636,12 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                     << trial.E(0, 0) + E_zero_level(0, 0)
                     << " eV, below the saddle energy floor "
                     << saddle_energy_floor_ << " eV; abandoning the walk.\n";
-            below_floor = true;
+            abandoned = true;
             break;
         }
         const double next =
             forceNormForConvergence(trial.R.row(0), trial.G.row(0));
+        const double distance = (trial.R.row(0).transpose() - origin).norm();
         const Eigen::RowVectorXd cartesian_change =
             trial.G.row(0) - current.G.row(0);
         const Eigen::VectorXd change =
@@ -2649,10 +2657,24 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         // Hessian and its update use mass-weighted coordinates.
         const double agreement = gpr::optim::gradientChangeAgreement(
             cartesian_change, cartesian_prediction);
-        // The quadratic model's energy change over the step, against the
-        // measured one, in the walk's own trace.
+        // Trust-region acceptance on the model's energy change over the
+        // step: the measured change must lie within three quarters of the
+        // prediction plus the energy a converged force makes over the step,
+        // and the force must stay below the bound set at the origin. A
+        // step that fails either halves the radius.
         const double predicted_energy_change =
             gradient.dot(modes * step) + 0.5 * weighted.dot(predicted_change);
+        const double measured_energy_change = trial.E(0, 0) - current.E(0, 0);
+        const double energy_floor = tolerance * displacement.norm();
+        const double energy_error =
+            std::abs(measured_energy_change - predicted_energy_change);
+        const bool energy_agrees =
+            energy_error <=
+            0.75 * std::abs(predicted_energy_change) + energy_floor;
+        const bool energy_close =
+            energy_error <=
+            0.25 * std::abs(predicted_energy_change) + energy_floor;
+        const bool force_within = next <= force_bound;
         log_man << "Measured partitioned RFO step " << iteration + 1
                 << ": accepted " << steps << ", |x-x0| "
                 << (trial.R.row(0).transpose() - origin).norm() << ", dE "
@@ -2663,17 +2685,35 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 << ", mode gradients " << projected(0) << " "
                 << (n > 1 ? projected(1) : 0.0) << ", step "
                 << displacement.norm() << " of radius " << radius
-                << ", agreement " << agreement << "\n";
-        if (next > 3.0 * std::max(force, tolerance)) {
+                << ", agreement " << agreement
+                << (energy_agrees && force_within ? ", accepted"
+                    : !force_within            ? ", rejected on force"
+                                               : ", rejected on energy")
+                << "\n";
+        if (!energy_agrees || !force_within) {
             radius *= 0.5;
             ++rejected;
-            if (radius < 1e-3 * limit) break;
+            if (radius < 1e-3 * limit) {
+                log_man << "Measured partitioned RFO: the radius collapsed "
+                           "after "
+                        << rejected << " rejected steps; abandoning the walk.\n";
+                abandoned = true;
+                break;
+            }
             continue;
+        }
+        if (distance > reach) {
+            log_man << "Measured partitioned RFO: step " << steps + 1
+                    << " lies " << distance
+                    << " from the origin, beyond the reach " << reach
+                    << ", with no index-one model; abandoning the walk.\n";
+            abandoned = true;
+            break;
         }
         // Bofill update of the mass-weighted model from the measured step:
         // Murtagh-Sargent and Powell-symmetric-Broyden, weighted by the
         // angle between the residual and the step.
-        if (displacement.norm() >= 0.9 * radius &&
+        if (displacement.norm() >= 0.9 * radius && energy_close &&
             agreement > trust_config.rho_grow && radius < maximum_radius) {
             radius =
                 std::min(maximum_radius, trust_config.grow_factor * radius);
@@ -2699,7 +2739,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         force = next;
         ++steps;
     }
-    if (steps == 0 || below_floor) return false;
+    if (steps == 0 || abandoned) return false;
     last_refinement_reached_index_one_ = converged;
     retainStructuralObservation(current);
     synchronizeObservedData();

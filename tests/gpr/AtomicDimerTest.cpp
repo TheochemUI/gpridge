@@ -10285,6 +10285,141 @@ void AtomicDimerTest::verifyIndexZeroRefinementClimbs(double gradient,
     EXPECT_LE(calls, static_cast<std::size_t>(4 * dof));
 }
 
+void AtomicDimerTest::verifyRefinementAbandonsALinearDescent(
+    double slope, double floor, std::size_t expected_calls)
+{
+    // A ridge along v with a flat second mode w that only slopes downhill:
+    // E = -a t^2 / 2 + slope s + stiff r^2 / 2. The model agrees with every
+    // step, no index-one model ever appears, and the walk must stop on
+    // its own bounds (the reach, or the saddle energy floor when one is
+    // set) and leave nothing behind.
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.dimer_sep = 1e-3;
+    dimer.transition_param.max_step_length = 0.1;
+    dimer.stop_citeria_dimer.force = 0.025;
+    dimer.atoms_config.atomic_masses = Eigen::Vector3d::Ones();
+    dimer.setSaddleEnergyFloor(floor);
+    const Eigen::Index dof = reference.cols();
+    const Eigen::MatrixXd physical =
+        gpr::optim::physicalCurvatureBasis(reference, dimer.atoms_config);
+    ASSERT_EQ(physical.cols(), 3);
+    const Eigen::VectorXd v = physical.col(0).normalized();
+    const Eigen::VectorXd w = physical.col(1).normalized();
+    const Eigen::VectorXd u = physical.col(2).normalized();
+    constexpr double a = 1.0, stiff = 2.0;
+    std::size_t calls = 0;
+    pot::PotentialWrapper oracle([&](long n, const double* positions,
+                                     const int*, double* forces, double* energy,
+                                     double*, const double*) {
+        ++calls;
+        const Eigen::VectorXd x =
+            Eigen::Map<const Eigen::VectorXd>(positions, 3 * n);
+        const Eigen::VectorXd d = x - reference.row(0).transpose();
+        const double t = v.dot(d), s = w.dot(d), r = u.dot(d);
+        *energy = -0.5 * a * t * t + slope * s + 0.5 * stiff * r * r;
+        Eigen::Map<Eigen::VectorXd>(forces, 3 * n) =
+            -(-a * t * v + slope * w + stiff * r * u);
+    });
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gpr::Coord::Zero(1, dof);
+    midpoint.G.row(0) = slope * w.transpose();
+    dimer.middle_point_final = midpoint;
+    const gpr::Observation start_init = dimer.middle_point_init;
+    const Eigen::MatrixXd hessian =
+        -a * v * v.transpose() + stiff * u * u.transpose();
+    const auto rows = dimer.all_obs.R.rows();
+
+    EXPECT_FALSE(dimer.refineSaddleFromMeasuredHessian(hessian, oracle));
+    EXPECT_FALSE(dimer.lastRefinementReachedIndexOne());
+    EXPECT_EQ(calls, expected_calls);
+    // An abandoned walk retains no row and moves no start point.
+    EXPECT_EQ(dimer.all_obs.R.rows(), rows);
+    EXPECT_EQ(dimer.middle_point_init.R.size(), start_init.R.size());
+    if (start_init.R.size() > 0)
+        EXPECT_TRUE(
+            (dimer.middle_point_init.R.array() == start_init.R.array()).all());
+}
+
+// Radius 0.4 and reach 3.2: the ninth full step lies beyond the reach.
+TEST_F(AtomicDimerTest, RefinementStopsAtItsReachWithoutAnIndexOneModel)
+{
+    verifyRefinementAbandonsALinearDescent(
+        1e-3, std::numeric_limits<double>::quiet_NaN(), 9);
+}
+
+// Each 0.4 step lowers the energy by 0.008; the floor at -0.02 is crossed
+// on the third.
+TEST_F(AtomicDimerTest, RefinementStopsBelowTheSaddleEnergyFloor)
+{
+    verifyRefinementAbandonsALinearDescent(0.02, -0.02, 3);
+}
+
+// The stencil reports a soft negative second mode where the surface rises
+// steeply: E = -a t^2 / 2 + b s + K s^2 / 2 + stiff r^2 / 2 with the model
+// told -eps along w. Full steps along w disagree with the model and are
+// rejected until the radius is small enough for the secant update to learn
+// K; the walk then converges to the index-one saddle at s = -b / K.
+TEST_F(AtomicDimerTest, RefinementCorrectsAWrongSoftCurvature)
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.dimer_sep = 1e-3;
+    dimer.transition_param.max_step_length = 0.1;
+    dimer.stop_citeria_dimer.force = 0.025;
+    dimer.atoms_config.atomic_masses = Eigen::Vector3d::Ones();
+    const Eigen::Index dof = reference.cols();
+    const Eigen::MatrixXd physical =
+        gpr::optim::physicalCurvatureBasis(reference, dimer.atoms_config);
+    ASSERT_EQ(physical.cols(), 3);
+    const Eigen::VectorXd v = physical.col(0).normalized();
+    const Eigen::VectorXd w = physical.col(1).normalized();
+    const Eigen::VectorXd u = physical.col(2).normalized();
+    constexpr double a = 1.0, b = 1e-3, K = 2.0, eps = 0.02, stiff = 2.0;
+    std::size_t calls = 0;
+    pot::PotentialWrapper oracle([&](long n, const double* positions,
+                                     const int*, double* forces, double* energy,
+                                     double*, const double*) {
+        ++calls;
+        const Eigen::VectorXd x =
+            Eigen::Map<const Eigen::VectorXd>(positions, 3 * n);
+        const Eigen::VectorXd d = x - reference.row(0).transpose();
+        const double t = v.dot(d), s = w.dot(d), r = u.dot(d);
+        *energy = -0.5 * a * t * t + b * s + 0.5 * K * s * s +
+                  0.5 * stiff * r * r;
+        Eigen::Map<Eigen::VectorXd>(forces, 3 * n) =
+            -(-a * t * v + (b + K * s) * w + stiff * r * u);
+    });
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gpr::Coord::Zero(1, dof);
+    midpoint.G.row(0) = b * w.transpose();
+    dimer.middle_point_final = midpoint;
+    const Eigen::MatrixXd hessian = -a * v * v.transpose() -
+                                    eps * w * w.transpose() +
+                                    stiff * u * u.transpose();
+
+    ASSERT_TRUE(dimer.refineSaddleFromMeasuredHessian(hessian, oracle));
+    EXPECT_TRUE(dimer.lastRefinementReachedIndexOne());
+    const gpr::Observation point = dimer.middle_point_init;
+    ASSERT_EQ(point.R.rows(), 1);
+    const Eigen::VectorXd d = (point.R.row(0) - reference.row(0)).transpose();
+    EXPECT_NEAR(w.dot(d), -b / K, 0.025 / K + 1e-6);
+    EXPECT_NEAR(v.dot(d), 0.0, 1e-3);
+    EXPECT_LE(dimer.forceNormForConvergence(point.R.row(0), point.G.row(0)),
+              dimer.stop_citeria_dimer.force);
+    // Rejections halve a 0.4 radius a handful of times before the model
+    // learns the curvature; nothing like the 4 * 3N cap is spent.
+    EXPECT_LE(calls, 12u);
+}
+
 TEST_F(AtomicDimerTest, IndexZeroRefinementClimbsToTheSaddle)
 {
     verifyIndexZeroRefinementClimbs(1e-3, 1e-5);
