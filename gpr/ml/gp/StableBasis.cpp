@@ -2687,6 +2687,9 @@ Eigen::VectorXd StableBasisND::noisySelfQuadratic(const Eigen::MatrixXd& rhs,
         const double projected =
             (z.col(j).array().square() * inv_projected).sum();
         const double residual2 = (rhs.col(j) - Psi_ * z.col(j)).squaredNorm();
+        // y^T (K + sigma2 I)^-1 y with the inverse solveNoisy applies to the
+        // targets, so the complement keeps the mean-path weight; posterior
+        // covariance subtractions use covarianceComplementWeight instead.
         quad(j) = projected + residual2 * complementWeight(sigma2);
     }
     return quad;
@@ -2731,7 +2734,10 @@ Eigen::VectorXd StableBasisND::noisyInverseDiagonal(double sigma2) const
         Sr_.array().square() / (Sr_.array().square() + sigma2);
     // diag_i = sum_j psi_ij^2/(s_j^2 + sigma2) + w_c (1 - sum_j psi_ij^2),
     // w_c the complement weight (1/sigma2 when nothing above the resolution
-    // cutoff was dropped).
+    // cutoff was dropped). Leave-one-out scores and the variance
+    // calibration pair this diagonal with alpha from solveNoisy, so both
+    // carry the mean-path weight of one (K + sigma2 I)^-1; joint posterior
+    // covariance uses covarianceComplementWeight.
     const double w_c = complementWeight(sigma2);
     Eigen::VectorXd diag = Eigen::VectorXd::Constant(Psi_.rows(), w_c);
     for (Eigen::Index j = 0; j < Psi_.cols(); ++j) {
