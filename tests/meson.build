@@ -201,6 +201,7 @@ quantum_standalone = [
     ['reference_calibrated_covariance', 'ReferenceCalibratedCovarianceTest.cpp'],
     ['affine_gaussian_jet', 'AffineGaussianJetTest.cpp'],
     ['affine_gaussian_arc_model', 'AffineGaussianArcModelTest.cpp'],
+    ['affine_gaussian_band_coverage', 'AffineGaussianBandCoverageTest.cpp'],
     ['fixed_time_arc_trust_region', 'FixedTimeArcTrustRegionTest.cpp'],
     ['gp_fixed_time_trust_region', 'GPFixedTimeTrustRegionTest.cpp'],
     ['fixed_time_arc_bounce', 'FixedTimeArcBounceTest.cpp'],
