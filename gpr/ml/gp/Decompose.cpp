@@ -1663,15 +1663,26 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
     }
     // Only the channels this query actually matched are read, so the
     // diagonal is formed for those rows rather than for every observation.
-    const Eigen::VectorXd inv_diag = hssvd_basis_.noisyInverseDiagonalEntries(
-        training_channels, likelihood_sigma2);
-    if (inv_diag.size() != training_channels.size()) return;
+    // It carries the covariance complement weight, so the marginal equals
+    // the diagonal of the joint training-row covariance.
+    const Eigen::MatrixXd& psi = hssvd_basis_.leftSingularVectors();
+    const Eigen::VectorXd& singular_values = hssvd_basis_.singularValues();
+    if (psi.cols() != singular_values.size()) return;
+    const double complement_weight =
+        hssvd_basis_.covarianceComplementWeight(statistical_sigma2);
+    const Eigen::ArrayXd inverse_correction =
+        (singular_values.array().square() + statistical_sigma2).inverse() -
+        complement_weight;
 
     for (Eigen::Index query_channel = 0;
          query_channel < training_channels.size(); ++query_channel) {
         const Eigen::Index train_channel = training_channels(query_channel);
-        if (train_channel < 0) continue;
-        const double q = inv_diag(query_channel);
+        if (train_channel < 0 || train_channel >= psi.rows()) continue;
+        const double q =
+            complement_weight +
+            (psi.row(train_channel).array().square().transpose() *
+             inverse_correction)
+                .sum();
         if (!(q > 0.0) || !std::isfinite(q)) continue;
         double latent = statistical_sigma2 -
                         statistical_sigma2 * statistical_sigma2 * q;
@@ -1727,7 +1738,7 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
         return;
     }
     const double complement_weight =
-        hssvd_basis_.complementWeight(factored_sigma2);
+        hssvd_basis_.covarianceComplementWeight(factored_sigma2);
     const Eigen::ArrayXd inverse_correction =
         noisy_eigenvalues.inverse() - complement_weight;
 
