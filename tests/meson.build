@@ -196,6 +196,7 @@ quantum_standalone = [
     ['fixed_time_arc_newton', 'FixedTimeArcNewtonTest.cpp'],
     ['index_targeted_arc', 'IndexTargetedArcTest.cpp'],
     ['gp_index_targeted_arc', 'GPIndexTargetedArcTest.cpp'],
+    ['gp_arc_frozen_prediction', 'GPArcFrozenPredictionTest.cpp'],
     ['positive_arc_action', 'PositiveArcActionTest.cpp'],
     ['reference_calibrated_covariance', 'ReferenceCalibratedCovarianceTest.cpp'],
     ['affine_gaussian_jet', 'AffineGaussianJetTest.cpp'],
