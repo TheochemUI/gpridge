@@ -33,6 +33,7 @@ class AffineGaussianArcModel {
     std::vector<std::size_t> fittedOwners_;
     std::unique_ptr<AffineGaussianJet> posterior_;
     std::size_t fittedSites_{}, fitEvaluations_{};
+    Eigen::Index fittedSpan_{}, fittedTangent_{}, fittedNormal_{};
     double fittedLength_{};
     bool converged_{};
     static void require(bool yes, const char* message)
@@ -59,6 +60,7 @@ class AffineGaussianArcModel {
         posterior_.reset();
         fittedOwners_.clear();
         fittedSites_ = 0;
+        fittedSpan_ = fittedTangent_ = fittedNormal_ = 0;
         const auto n = selected.size();
         const auto d = metric_.dimension();
         M x(n, d), g(n, d);
@@ -171,6 +173,9 @@ class AffineGaussianArcModel {
         require(
             bool(best),
             "No positive Gaussian covariance exists within the length bounds");
+        fittedSpan_ = best->spanDimension();
+        fittedTangent_ = best->tangentFactorDimension();
+        fittedNormal_ = best->normalFactorDimension();
         posterior_ = std::move(best);
         fittedSites_ = n;
         fittedOwners_ = selected;
@@ -347,15 +352,15 @@ public:
     }
     Eigen::Index spanDimension() const
     {
-        return posterior_ ? posterior_->spanDimension() : 0;
+        return fittedSpan_;
     }
     Eigen::Index tangentFactorDimension() const
     {
-        return posterior_ ? posterior_->tangentFactorDimension() : 0;
+        return fittedTangent_;
     }
     Eigen::Index normalFactorDimension() const
     {
-        return posterior_ ? posterior_->normalFactorDimension() : 0;
+        return fittedNormal_;
     }
 };
 }  // namespace gpr::quantum
