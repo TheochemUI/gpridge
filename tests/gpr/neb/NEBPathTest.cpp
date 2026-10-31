@@ -274,6 +274,34 @@ TEST(NEBPathTest, CompleteEnergyProfileUsesEnergyWeightedSpring)
     EXPECT_NEAR(path.nebForce(1)(0), 3.8, 1.0e-15);
 }
 
+TEST(NEBPathTest, SurrogateBandKeepsNominalSpringOnCompleteProfile)
+{
+    // A surrogate-relaxed band is certified by measuring every image at the
+    // geometry the relaxation left; the spring law must not change when the
+    // last predicted row becomes a measured one.
+    gpr::EigenMatrix image_positions(4, 1);
+    image_positions << 0.0, 1.0, 3.0, 6.0;
+    gpr::neb::NEBPath path(image_positions, 2.0);
+    path.setSpringBounds(2.0, 0.2);
+    path.setEnergyWeightedSprings(false);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).gradient = Eigen::VectorXd::Zero(1);
+        path.image(i).energy = 0.0;
+        path.image(i).evaluated = true;
+    }
+    path.image(2).energy = 100.0;
+    path.image(2).evaluated = false;
+    path.computeNEBForces();
+    const double predicted = path.nebForce(1)(0);
+
+    path.image(2).evaluated = true;
+    path.computeNEBForces();
+
+    EXPECT_NEAR(predicted, 2.0, 1.0e-15);
+    EXPECT_NEAR(path.nebForce(1)(0), predicted, 1.0e-15);
+}
+
 TEST(NEBPathTest, ExothermicWeightedSpringUsesLowerEndpointReference)
 {
     gpr::EigenMatrix image_positions(4, 1);
