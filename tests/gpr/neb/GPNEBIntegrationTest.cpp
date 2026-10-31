@@ -333,6 +333,76 @@ TEST(GPNEBTest, GpAieMeasuresEveryInteriorImageInTheOracleBatch)
     EXPECT_GE(result.oracle_calls_outer, 3);
 }
 
+// A band that relaxes on the surrogate is certified on measured rows at the
+// geometry the relaxation left, so its springs must not switch to the
+// energy-weighted taper once every image is measured; a band relaxed on the
+// true potential keeps the taper. The returned band is put on an evenly
+// spaced chord with a single raised image and zero gradients, so the first
+// interior image carries only the parallel spring force: zero under uniform
+// springs, (k_max - k_min) d under the taper. Rest lengths a run may have
+// set are cleared, since they hold k_max on every spring by themselves.
+TEST(GPNEBTest, OnlyTrueSurfaceBandsWeightMeasuredSprings)
+{
+    using namespace gpr::neb;
+    const Eigen::VectorXd initial =
+        makeTwoAtomGPConfig().positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) += 0.3;
+    const auto oracle = [](const Eigen::VectorXd& positions)
+        -> std::pair<double, Eigen::VectorXd> {
+        const Eigen::Vector3d separation =
+            positions.tail<3>() - positions.head<3>();
+        Eigen::VectorXd gradient(6);
+        gradient.head<3>() = -separation;
+        gradient.tail<3>() = separation;
+        return {0.5 * separation.squaredNorm(), gradient};
+    };
+    const std::vector<std::pair<NEBMode, bool>> modes = {
+        {NEBMode::Standard, true}, {NEBMode::AIE, true},
+        {NEBMode::GP_AIE, false},  {NEBMode::GP_OIE, false},
+        {NEBMode::OIE, false},
+    };
+    for (const auto& [mode, weighted]: modes) {
+        SCOPED_TRACE(static_cast<int>(mode));
+        GPNEBConfig config;
+        config.mode = mode;
+        config.n_atoms = 2;
+        config.moving_atoms = {1, 1};
+        config.use_idpp = false;
+        config.max_outer_iter = 1;
+        config.max_inner_iter_gp = 1;
+        config.climbing_image = false;
+        config.conv_tol = 1e-8;
+        config.verbose = false;
+        config.gp_setup = [](gpr::InputParameters& params,
+                             gpr::AtomsConfiguration& atoms) {
+            params = makeTwoAtomGPParams();
+            atoms = makeTwoAtomGPConfig();
+        };
+        ActiveLearningSession session;
+        const auto result =
+            gpNEB(oracle, initial, final_state, 3, config, &session);
+        ASSERT_NE(result.path, nullptr);
+        NEBPath band = *result.path;
+        ASSERT_EQ(band.numImages(), 5);
+        band.setSpringRestLengths({});
+        for (int i = 0; i < band.numImages(); ++i) {
+            band.image(i).positions =
+                initial + (i / 4.0) * (final_state - initial);
+            band.image(i).gradient = Eigen::VectorXd::Zero(initial.size());
+            band.image(i).energy = i == 2 ? 1.0 : 0.0;
+            band.image(i).evaluated = true;
+            band.image(i).is_climbing = false;
+        }
+        band.computeNEBForces();
+        const double spring = band.nebForce(1).norm();
+        if (weighted)
+            EXPECT_GT(spring, 1e-3);
+        else
+            EXPECT_LT(spring, 1e-12);
+    }
+}
+
 /// Muller-Brown oracle that raises at chosen calls and returns a NaN force
 /// at others, counting every call.
 struct FailingMullerBrown {
