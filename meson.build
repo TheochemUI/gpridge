@@ -1848,6 +1848,7 @@ if get_option('do_install')
             'HarmonicPathCorrection.h',
             'FixedTimeArc.h',
             'IndexTargetedArc.h',
+            'ReflectionEvenBand.h',
             'ArcTailForceGradient.h',
             'GPArcTailOptimizer.h',
             'GPBandNodeAcquisition.h',
