@@ -2567,10 +2567,22 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             current.G.row(0).transpose().cwiseQuotient(root);
         const Eigen::VectorXd projected = modes.transpose() * gradient;
         Eigen::VectorXd step(n);
+        // The maximized mode's shift is b0/2 + sqrt(b0^2/4 + g^2), so its
+        // step is -g / (b0/2 - sqrt(b0^2/4 + g^2)). On a nonnegative mode
+        // the difference cancels once g^2 is below b0^2 times the rounding
+        // unit; its rationalized form (b0/2 + sqrt(b0^2/4 + g^2)) / g keeps
+        // the long uphill step that leaves a minimum-like midpoint. With no
+        // gradient along the mode the step takes the radius, signed along
+        // the mode.
         const double b0 = curvature(0);
-        const double up =
-            0.5 * b0 + std::sqrt(0.25 * b0 * b0 + projected(0) * projected(0));
-        step(0) = up != b0 ? -projected(0) / (b0 - up) : 0.0;
+        const double g0 = projected(0);
+        const double root_term = std::sqrt(0.25 * b0 * b0 + g0 * g0);
+        if (b0 < 0.0)
+            step(0) = -g0 / (0.5 * b0 - root_term);
+        else if (g0 != 0.0)
+            step(0) = (0.5 * b0 + root_term) / g0;
+        else
+            step(0) = radius;
         Eigen::MatrixXd augmented = Eigen::MatrixXd::Zero(n, n);
         augmented.diagonal().head(n - 1) = curvature.tail(n - 1);
         augmented.col(n - 1).head(n - 1) = projected.tail(n - 1);
