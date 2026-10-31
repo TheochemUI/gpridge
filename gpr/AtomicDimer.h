@@ -94,6 +94,9 @@ enum class HssvdModeSelectionPolicy : std::uint8_t {
 /// chances, and the outer loop would otherwise repeat the same rejected
 /// observation until the caller kills it.
 inline constexpr gpr::Index_t kMaxStalledDegenerateProbes = 30;
+/// Reach of a measured partitioned-RFO refinement from the refused midpoint,
+/// in units of its largest trust radius (four translation limits).
+inline constexpr double kRefinementReachRadii = 8.0;
 
 [[nodiscard]] inline bool dimerSearchStalled(
     gpr::Index_t consecutive_degenerate_probes) noexcept

@@ -180,6 +180,8 @@ public:
     void verifyMeasuredFallbackConsumesFittedCurvature(
         bool restart, bool runtime_available, bool external = false,
         bool unequal_masses = false);
+    void verifyRefinementAbandonsALinearDescent(double slope, double floor,
+                                              std::size_t expected_calls);
     void verifyIndexZeroRefinementClimbs(double gradient, double tolerance,
                                          double mass = 1.0);
     void verifySoftSecondModeRefinement(bool missing_measurement = false,
