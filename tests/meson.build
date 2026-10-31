@@ -194,6 +194,7 @@ quantum_standalone = [
     ['zero_energy_residual_metric', 'ZeroEnergyResidualMetricTest.cpp'],
     ['arc_tail_newton', 'ArcTailNewtonTest.cpp'],
     ['fixed_time_arc_newton', 'FixedTimeArcNewtonTest.cpp'],
+    ['index_targeted_arc', 'IndexTargetedArcTest.cpp'],
     ['positive_arc_action', 'PositiveArcActionTest.cpp'],
     ['reference_calibrated_covariance', 'ReferenceCalibratedCovarianceTest.cpp'],
     ['affine_gaussian_jet', 'AffineGaussianJetTest.cpp'],
