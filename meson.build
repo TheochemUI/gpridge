@@ -1902,13 +1902,16 @@ if get_option('do_install')
     if host_machine.system() == 'linux'
         # A disabler inside a list disables the whole list, so the MPI
         # library (a disabler in a build without MPI) joins only when built.
+        # rgpot always assigns both names. A disabler passed as an argument
+        # disables the call that receives it, so get_variable takes no
+        # disabler default.
         _rgpot_soversion = rgpot_proj.get_variable('rgpot_cxx_soversion', '')
         _rgpot_shipped = []
         foreach _candidate : [
             ['rgpot', 'librgpot.so.' + _rgpot_soversion],
             ['rgpot_mpi_lib', 'librgpot_mpi.so.3'],
         ]
-            _lib = rgpot_proj.get_variable(_candidate[0], disabler())
+            _lib = rgpot_proj.get_variable(_candidate[0])
             if not is_disabler(_lib)
                 _rgpot_shipped += [[_lib, _candidate[1]]]
             endif
