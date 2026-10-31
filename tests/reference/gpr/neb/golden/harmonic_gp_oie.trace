@@ -49,7 +49,7 @@ outer_idx 2
 oracle_target_image 1
 barrier_estimate -1.72499999999999432e-01
 ci_index -1
-max_oracle_force 2.47627068062628419e+00
+max_oracle_force 2.47487373415292078e+00
 n_uneval 0
 ci_active 0
 cert.n_uneval_zero 1
