@@ -2,6 +2,8 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <optional>
+#include "GPBandNodeAcquisition.h"
 
 #include "ArcTailOptimizer.h"
 #include "FixedTimeArc.h"
@@ -15,6 +17,7 @@ struct GPArcTailOptions {
         maximumAttempts{8};
     double maximumProposalDisplacement{.05};
     double surrogateHessianStep{1e-4};
+    std::size_t maximumLearningBatches{}, learningBatchSize{1};
 };
 struct GPArcTailResult {
     ArcTailSearchResult native;
@@ -24,6 +27,7 @@ struct GPArcTailResult {
     std::size_t surrogateHessianEvaluations{}, surrogateHessianActions{};
     std::size_t surrogateFiniteDifferenceHessians{};
     std::size_t fittedObservations{}, conditionedArchiveObservations{};
+    std::size_t learningBatches{}, learningNativeValues{};
 };
 
 namespace detail {
@@ -143,6 +147,10 @@ GPArcTailResult optimizeGPArcTail(
         throw std::invalid_argument(
             "Native callbacks and positive finite GP arc search scales are "
             "required");
+    if (options.maximumLearningBatches &&
+        (!options.fixedTimeQuadrature || options.native.referenceForceGradient ||
+         options.learningBatchSize == 0))
+        throw std::invalid_argument("Band learning requires primitive fixed-time action and a positive batch size");
     GPArcTailResult result;
     std::vector<Eigen::VectorXd> observedPoints;
     std::vector<PotentialEvaluation> observedValues;
@@ -201,12 +209,24 @@ GPArcTailResult optimizeGPArcTail(
         result.outerIterations = outer + 1;
         double radius = options.maximumProposalDisplacement;
         bool accepted = false;
-        for (std::size_t attempt = 0; attempt < options.maximumAttempts;
-             ++attempt) {
+        using LearningSample = std::pair<Eigen::VectorXd, PotentialEvaluation>;
+        std::vector<std::optional<LearningSample>> latestLearning(initial.size());
+        std::size_t learningBatches = 0;
+        for (std::size_t attempt = 0; attempt < options.maximumAttempts;) {
+            auto fittingPoints = result.native.path;
+            auto fittingValues = result.native.native;
+            if(options.maximumLearningBatches){
+                fittingPoints.clear(); fittingValues.clear();
+                auto append=[&](const auto& point,const auto& value){
+                    if(std::none_of(fittingPoints.begin(),fittingPoints.end(),[&](const auto& q){return sameGPBandPoint(q,point);})){fittingPoints.push_back(point);fittingValues.push_back(value);}
+                };
+                for(std::size_t j=0;j<result.native.path.size();++j)append(result.native.path[j],result.native.native[j]);
+                for(const auto& sample:latestLearning)if(sample)append(sample->first,sample->second);
+            }
             if(options.maximumTrainingSites){
                 if constexpr(requires{model.refitLocal(result.native.path,result.native.native,std::size_t{});})
-                    model.refitLocal(result.native.path,result.native.native,
-                        std::max(options.maximumTrainingSites,result.native.path.size()));
+                    model.refitLocal(fittingPoints,fittingValues,
+                        std::max(options.maximumTrainingSites,fittingPoints.size()));
                 else throw std::invalid_argument("The GP model does not support bounded local fitting");
             }else model.refit(observedPoints, observedValues);
             ++result.refits;
@@ -255,6 +275,28 @@ GPArcTailResult optimizeGPArcTail(
             for (std::size_t j = 0; j < candidate.size(); ++j)
                 candidate[j] += fraction * (proposal.path[j] - candidate[j]);
             const double candidateDuration=result.native.arcDuration+fraction*dt;
+            if(learningBatches<options.maximumLearningBatches){
+                if constexpr(requires{model.posteriorPointVariance(candidate).front().massGradientTrace;}){
+                    const auto uncertainty=model.posteriorPointVariance(candidate);
+                    if(uncertainty.size()!=candidate.size())throw std::runtime_error("Band variance batch dimensions differ");
+                    std::vector<double> trace;
+                    for(const auto& item:uncertainty)trace.push_back(item.massGradientTrace);
+                    Eigen::VectorXd weights=Eigen::VectorXd::Zero(candidate.size());
+                    const auto& links=action.arcWeights();
+                    if(links.size()+1!=candidate.size())throw std::runtime_error("Band acquisition action dimensions differ");
+                    for(std::size_t j=0;j<links.size();++j){const double w=.5*candidateDuration*links[j];weights[j]+=w;weights[j+1]+=w;}
+                    const auto selected=selectGPBandNodes(candidate,trace,weights,observedPoints,options.learningBatchSize);
+                    if(!selected.empty()){
+                        std::vector<Eigen::VectorXd> queries;
+                        for(const auto& item:selected)queries.push_back(candidate[item.node]);
+                        const auto values=observe(queries);
+                        for(std::size_t j=0;j<selected.size();++j)latestLearning[selected[j].node]=LearningSample{queries[j],values[j]};
+                        ++learningBatches;++result.learningBatches;result.learningNativeValues+=queries.size();
+                        publish();
+                        continue;
+                    }
+                }else throw std::invalid_argument("Band learning requires mass-gradient posterior variance");
+            }
             const bool useAgreement=options.native.indexOneSearch&&options.fixedTimeQuadrature;
             double predictedChange=0;
             if(useAgreement){
@@ -283,6 +325,7 @@ GPArcTailResult optimizeGPArcTail(
                 break;
             }
             ++result.rejectedProposals;
+            ++attempt;
             radius *= .5;
         }
         if (!accepted) {
