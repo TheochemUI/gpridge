@@ -464,6 +464,9 @@ struct CliArgs {
     // search stops at force convergence and an independent validation of the
     // returned point carries the index.
     bool dimer_index_recovery = true;
+    // --dimer-energy-floor: absolute energy (eV) of the higher search
+    // endpoint; no first-order saddle between the endpoints lies below it.
+    double dimer_energy_floor = std::numeric_limits<double>::quiet_NaN();
     // --dimer-index-frequency-resolution: wavenumber (cm^-1) below which the
     // in-search index test treats a mode as flat.
     double dimer_index_frequency_resolution = 0.0;
@@ -801,6 +804,17 @@ CliArgs parseCli(int argc, char** argv)
                         "--dimer-project-rotations expects true or false");
                 args.dimer_project_rotations = value == "true";
             }));
+    parser.add(Option("--dimer-energy-floor")
+                   .argName("EV")
+                   .help("absolute energy of the higher search endpoint; a "
+                         "measured partitioned-RFO refinement that steps "
+                         "below it is abandoned for the order-one restart")
+                   .handler([&](std::string_view value) {
+                       args.dimer_energy_floor = parseCliDouble(value);
+                       if (!std::isfinite(args.dimer_energy_floor))
+                           throw std::invalid_argument(
+                               "--dimer-energy-floor expects a finite energy");
+                   }));
     parser.add(Option("--dimer-index-recovery")
                    .argName("BOOL")
                    .help("measure the Hessian index at a force-converged "
@@ -2047,6 +2061,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     // Hessian and weak-mode refinements decide acceptance in execute_search;
     // measuring a projected Hessian first duplicates oracle evaluations.
     dimer.setRejectHigherIndexSurrogateConvergence(cli.dimer_index_recovery);
+    dimer.setSaddleEnergyFloor(cli.dimer_energy_floor);
     dimer.setExternalTerminalCertificate(!cli.oracle_stencil_output.empty());
     dimer.setIndexFrequencyResolution(cli.dimer_index_frequency_resolution);
     // UA-Dimer: rotate against the surrogate's force-variance metric.
@@ -2770,9 +2785,23 @@ static int runGprd(int argc, char** argv)
                 // refinement rows, all within one stencil step of the
                 // midpoint it leaves, stay out of the training set.
                 continued_direction.resize(0);
-                if (!atomic_dimer.refineSaddleFromMeasuredHessian(
-                        verdict.cartesian_hessian, potential))
-                    break;
+                // A refinement that ends without an index-one model, or
+                // steps below the saddle energy floor, has left the saddle
+                // region; the order-one restart from the same stencil
+                // Hessian takes over at the refused midpoint.
+                const bool refined = atomic_dimer.refineSaddleFromMeasuredHessian(
+                    verdict.cartesian_hessian, potential);
+                if (!refined || !atomic_dimer.lastRefinementReachedIndexOne()) {
+                    if (shouldReportProcessStatus())
+                        std::cout << "Soft second mode: the measured "
+                                     "refinement did not reach an index-one "
+                                     "model; order-one restart from the "
+                                     "stencil Hessian.\n";
+                    if (!atomic_dimer.restartFromHigherOrderPoint(
+                            verdict.cartesian_hessian, verdict.kick,
+                            verdict.refinement_rows, potential))
+                        break;
+                }
             } else {
                 // A higher-order restart leaves the continued line.
                 continued_direction.resize(0);
