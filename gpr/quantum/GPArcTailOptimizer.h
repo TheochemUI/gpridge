@@ -256,8 +256,17 @@ GPArcTailResult optimizeGPArcTail(
                 candidate[j] += fraction * (proposal.path[j] - candidate[j]);
             auto next =
                 measure(candidate, result.native.arcDuration + fraction * dt);
+            bool agreement=false;
+            if(options.native.indexOneSearch&&options.fixedTimeQuadrature){
+                const auto predictedCurrent=action.evaluate(result.native.path,
+                    surrogate.evaluate(result.native.path),result.native.arcDuration);
+                const auto predictedNext=action.evaluate(candidate,
+                    surrogate.evaluate(candidate),next.arcDuration);
+                agreement=arcActionChangeAgrees(next.evaluation.action-result.native.evaluation.action,
+                    predictedNext.action-predictedCurrent.action,result.native.evaluation.action);
+            }
             if (merit(next, result.native.arcDuration) <
-                merit(result.native, result.native.arcDuration)) {
+                merit(result.native, result.native.arcDuration)||agreement) {
                 next.acceptedSteps = result.native.acceptedSteps + 1;
                 result.native = std::move(next);
                 accepted = true;
