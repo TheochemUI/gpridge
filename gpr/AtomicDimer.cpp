@@ -2534,6 +2534,15 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     const double maximum_radius = 4.0 * limit;
     const gpr::ScaleFreeTrustConfig trust_config;
     double radius = maximum_radius;
+    log_man << "Measured partitioned RFO from the stencil Hessian: " << dof
+            << " coordinates, step limit " << limit << ", radius "
+            << maximum_radius << ", start energy " << start_energy
+            << ", force " << force << ", tolerance " << tolerance
+            << ", saddle energy floor "
+            << (std::isfinite(saddle_energy_floor_) && E_zero_level.size() > 0
+                    ? saddle_energy_floor_ - E_zero_level(0, 0)
+                    : std::numeric_limits<double>::quiet_NaN())
+            << " (relative to the zero level).\n";
     bool converged = false;
     bool below_floor = false;
     last_refinement_reached_index_one_ = false;
@@ -2625,15 +2634,6 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         }
         const double next =
             forceNormForConvergence(trial.R.row(0), trial.G.row(0));
-        if (next > 3.0 * std::max(force, tolerance)) {
-            radius *= 0.5;
-            ++rejected;
-            if (radius < 1e-3 * limit) break;
-            continue;
-        }
-        // Bofill update of the mass-weighted model from the measured step:
-        // Murtagh-Sargent and Powell-symmetric-Broyden, weighted by the
-        // angle between the residual and the step.
         const Eigen::RowVectorXd cartesian_change =
             trial.G.row(0) - current.G.row(0);
         const Eigen::VectorXd change =
@@ -2649,6 +2649,30 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         // Hessian and its update use mass-weighted coordinates.
         const double agreement = gpr::optim::gradientChangeAgreement(
             cartesian_change, cartesian_prediction);
+        // The quadratic model's energy change over the step, against the
+        // measured one, in the walk's own trace.
+        const double predicted_energy_change =
+            gradient.dot(modes * step) + 0.5 * weighted.dot(predicted_change);
+        log_man << "Measured partitioned RFO step " << iteration + 1
+                << ": accepted " << steps << ", |x-x0| "
+                << (trial.R.row(0).transpose() - origin).norm() << ", dE "
+                << trial.E(0, 0) - start_energy << " (step measured "
+                << trial.E(0, 0) - current.E(0, 0) << ", model "
+                << predicted_energy_change << "), force " << next
+                << ", curvatures " << curvature(0) << " " << curvature(1)
+                << ", mode gradients " << projected(0) << " "
+                << (n > 1 ? projected(1) : 0.0) << ", step "
+                << displacement.norm() << " of radius " << radius
+                << ", agreement " << agreement << "\n";
+        if (next > 3.0 * std::max(force, tolerance)) {
+            radius *= 0.5;
+            ++rejected;
+            if (radius < 1e-3 * limit) break;
+            continue;
+        }
+        // Bofill update of the mass-weighted model from the measured step:
+        // Murtagh-Sargent and Powell-symmetric-Broyden, weighted by the
+        // angle between the residual and the step.
         if (displacement.norm() >= 0.9 * radius &&
             agreement > trust_config.rho_grow && radius < maximum_radius) {
             radius =
