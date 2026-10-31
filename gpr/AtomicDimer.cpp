@@ -2582,7 +2582,9 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         else if (g0 != 0.0)
             step(0) = (0.5 * b0 + root_term) / g0;
         else
-            step(0) = radius;
+            // The step is mass weighted; this length reaches the Cartesian
+            // radius for the heaviest atom before the clamp below.
+            step(0) = radius * root.maxCoeff();
         Eigen::MatrixXd augmented = Eigen::MatrixXd::Zero(n, n);
         augmented.diagonal().head(n - 1) = curvature.tail(n - 1);
         augmented.col(n - 1).head(n - 1) = projected.tail(n - 1);
@@ -6504,6 +6506,10 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         [&](const gpr::Observation& recovery) {
             refit_oracle_midpoint = recovery;
             accepted_oracle_midpoint = recovery;
+            // A measured escape leaves the midpoint whose index-zero
+            // expansion was recorded.
+            measured_index_zero_hessian_.resize(0, 0);
+            measured_index_zero_midpoint_.resize(0, 0);
             if (!dimerGeometriesCoincide(recovery.R, middle_point.R)) {
                 best_oracle_force = forceNormForConvergence(recovery);
                 progress_reference_force = best_oracle_force;
@@ -6660,6 +6666,13 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 negative_curvature && std::isfinite(final_rotation_residual_) &&
                 (!best_is_negative ||
                  final_rotation_residual_ < best_measured_rotation_residual_);
+            // A resolvably negative measured curvature contradicts a recorded
+            // index-zero expansion near this midpoint.
+            if (negative_curvature &&
+                curvature < -latest_mode_curvature_resolution_) {
+                measured_index_zero_hessian_.resize(0, 0);
+                measured_index_zero_midpoint_.resize(0, 0);
+            }
             if (improved) {
                 best_measured_rotation_residual_ = final_rotation_residual_;
                 best_measured_rotation_angle_ = final_rotation_omega_;
@@ -7313,11 +7326,10 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 // negative). The relaxation ends unconverged and the
                 // caller's recovery decides.
                 if (measured_index_zero_hessian_.size() > 0 &&
-                    measured_index_zero_midpoint_.size() ==
-                        middle_point.R.size() &&
-                    std::isfinite(curvature) && curvature >= 0.0 &&
-                    (middle_point.R - measured_index_zero_midpoint_).norm() <
-                        dimer_sep) {
+                    refusalRepeatsIndexZeroExpansion(
+                        middle_point.R, measured_index_zero_midpoint_,
+                        curvature, latest_mode_curvature_resolution_,
+                        dimer_sep)) {
                     log_man << "Final oracle stencil refused a midpoint "
                             << (middle_point.R - measured_index_zero_midpoint_)
                                    .norm()

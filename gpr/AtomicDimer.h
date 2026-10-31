@@ -129,6 +129,24 @@ struct DimerRelaxationCycleCertificate {
     return gpr::optim::coordinatesCoincideAtRoundoff(a, b);
 }
 
+/// A final-stencil refusal repeats a complete index-zero expansion when it
+/// lies within one dimer separation of that expansion's midpoint and its own
+/// measured curvature is not resolvably negative: the forward differences of
+/// both carry that much truncation, so a new expansion measures the same
+/// Hessian.
+[[nodiscard]] inline bool refusalRepeatsIndexZeroExpansion(
+    const gpr::Coord& midpoint, const gpr::Coord& expansion_midpoint,
+    double curvature, double curvature_resolution, double separation) noexcept
+{
+    return midpoint.size() > 0 &&
+           expansion_midpoint.rows() == midpoint.rows() &&
+           expansion_midpoint.cols() == midpoint.cols() &&
+           std::isfinite(curvature) && std::isfinite(curvature_resolution) &&
+           curvature >= -std::abs(curvature_resolution) &&
+           std::isfinite(separation) && separation > 0.0 &&
+           (midpoint - expansion_midpoint).norm() < separation;
+}
+
 /// Terminal certificate for a condition-driven dimer relaxation step.
 /// ~proposed~ is the map image of ~current~. ~preceding~ is the geometry
 /// accepted on the previous inner step (null/empty on the first step).
