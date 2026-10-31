@@ -258,12 +258,16 @@ GPArcTailResult optimizeGPArcTail(
                 measure(candidate, result.native.arcDuration + fraction * dt);
             bool agreement=false;
             if(options.native.indexOneSearch&&options.fixedTimeQuadrature){
-                const auto predictedCurrent=action.evaluate(result.native.path,
-                    surrogate.evaluate(result.native.path),result.native.arcDuration);
-                const auto predictedNext=action.evaluate(candidate,
-                    surrogate.evaluate(candidate),next.arcDuration);
+                auto predictedAction=[&](const auto& q,double duration){
+                    const auto values=surrogate.evaluate(q);
+                    const auto correction=prepareArcTailForceGradient(action,q,duration,
+                        values,surrogate,options.native,surrogate.evaluate);
+                    return evaluateArcTailForceGradient(action,q,values,duration,correction).action;
+                };
+                const auto predictedCurrent=predictedAction(result.native.path,result.native.arcDuration);
+                const auto predictedNext=predictedAction(candidate,next.arcDuration);
                 agreement=arcActionChangeAgrees(next.evaluation.action-result.native.evaluation.action,
-                    predictedNext.action-predictedCurrent.action,result.native.evaluation.action);
+                    predictedNext-predictedCurrent,result.native.evaluation.action);
             }
             if (merit(next, result.native.arcDuration) <
                 merit(result.native, result.native.arcDuration)||agreement) {
