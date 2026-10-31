@@ -10208,7 +10208,8 @@ TEST_F(AtomicDimerTest, SoftSecondModeRefinementReachesTheIndexOneSaddle)
 }
 
 void AtomicDimerTest::verifyIndexZeroRefinementClimbs(double gradient,
-                                                      double tolerance)
+                                                      double tolerance,
+                                                      double mass)
 {
     // A minimum-like midpoint: along the unit vibrational direction v the
     // energy is g t + k t^2 / 2 - q t^4 / 4 (t = v . d), the rest a stiff
@@ -10227,7 +10228,7 @@ void AtomicDimerTest::verifyIndexZeroRefinementClimbs(double gradient,
     dimer.dimer_sep = 1e-3;
     dimer.transition_param.max_step_length = 0.1;
     dimer.stop_citeria_dimer.force = tolerance;
-    dimer.atoms_config.atomic_masses = Eigen::Vector3d::Ones();
+    dimer.atoms_config.atomic_masses = Eigen::Vector3d::Constant(mass);
     const Eigen::Index dof = reference.cols();
     const Eigen::MatrixXd physical =
         gpr::optim::physicalCurvatureBasis(reference, dimer.atoms_config);
@@ -10293,6 +10294,39 @@ TEST_F(AtomicDimerTest, IndexZeroRefinementClimbsToTheSaddle)
 TEST_F(AtomicDimerTest, IndexZeroRefinementClimbsFromAFlatGradient)
 {
     verifyIndexZeroRefinementClimbs(1e-12, 0.025);
+}
+
+// No gradient along the mode and heavy atoms: the mass-weighted step must
+// still reach the Cartesian radius.
+TEST_F(AtomicDimerTest, IndexZeroRefinementClimbsWithoutGradientOnHeavyAtoms)
+{
+    verifyIndexZeroRefinementClimbs(0.0, 0.025, 16.0);
+}
+
+TEST(AtomicDimerIndexZero, RefusalRepeatsOnlyANearbyUnresolvedExpansion)
+{
+    gpr::Coord expansion = gpr::Coord::Zero(1, 6);
+    gpr::Coord near = expansion;
+    near(0, 2) = 0.004;
+    gpr::Coord far = expansion;
+    far(0, 2) = 0.02;
+    constexpr double sep = 0.01, resolution = 1e-3;
+    EXPECT_TRUE(atmd::refusalRepeatsIndexZeroExpansion(near, expansion, 0.008,
+                                                       resolution, sep));
+    // Within the curvature resolution counts as not negative.
+    EXPECT_TRUE(atmd::refusalRepeatsIndexZeroExpansion(near, expansion, -5e-4,
+                                                       resolution, sep));
+    EXPECT_FALSE(atmd::refusalRepeatsIndexZeroExpansion(near, expansion, -5e-3,
+                                                        resolution, sep));
+    EXPECT_FALSE(atmd::refusalRepeatsIndexZeroExpansion(far, expansion, 0.008,
+                                                        resolution, sep));
+    EXPECT_FALSE(atmd::refusalRepeatsIndexZeroExpansion(
+        near, gpr::Coord(), 0.008, resolution, sep));
+    EXPECT_FALSE(atmd::refusalRepeatsIndexZeroExpansion(
+        near, expansion, std::numeric_limits<double>::quiet_NaN(), resolution,
+        sep));
+    EXPECT_FALSE(atmd::refusalRepeatsIndexZeroExpansion(near, expansion, 0.008,
+                                                        resolution, 0.0));
 }
 
 void AtomicDimerTest::verifyDisabledIndexRecoveryMakesNoOracleProbes()

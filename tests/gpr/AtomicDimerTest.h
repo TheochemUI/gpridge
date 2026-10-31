@@ -180,7 +180,8 @@ public:
     void verifyMeasuredFallbackConsumesFittedCurvature(
         bool restart, bool runtime_available, bool external = false,
         bool unequal_masses = false);
-    void verifyIndexZeroRefinementClimbs(double gradient, double tolerance);
+    void verifyIndexZeroRefinementClimbs(double gradient, double tolerance,
+                                         double mass = 1.0);
     void verifySoftSecondModeRefinement(bool missing_measurement = false,
                                         double max_step = 0.01,
                                         double quartic = 0.5);
