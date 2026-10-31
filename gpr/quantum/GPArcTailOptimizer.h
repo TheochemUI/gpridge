@@ -276,7 +276,7 @@ GPArcTailResult optimizeGPArcTail(
                 candidate[j] += fraction * (proposal.path[j] - candidate[j]);
             const double candidateDuration=result.native.arcDuration+fraction*dt;
             if(learningBatches<options.maximumLearningBatches){
-                if constexpr(requires{model.posteriorPointVariance(candidate).front().massGradientTrace;}){
+                if constexpr(requires{action.arcWeights();model.posteriorPointVariance(candidate).front().massGradientTrace;}){
                     const auto uncertainty=model.posteriorPointVariance(candidate);
                     if(uncertainty.size()!=candidate.size())throw std::runtime_error("Band variance batch dimensions differ");
                     std::vector<double> trace;

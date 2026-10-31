@@ -1850,6 +1850,7 @@ if get_option('do_install')
             'IndexTargetedArc.h',
             'ArcTailForceGradient.h',
             'GPArcTailOptimizer.h',
+            'GPBandNodeAcquisition.h',
             'PositiveArcAction.h',
             'AffineGaussianJet.h',
             'AffineGaussianArcModel.h',
