@@ -6707,6 +6707,20 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 measured_rotation_pending =
                     negative_curvature || positive_rotation_progress;
                 if (measured_rotation_pending) continue;
+                if (!can_expand) {
+                    measured_index_zero_hessian_ =
+                        gpr::optim::measuredIndexZeroHessian(
+                            measured_rotation_basis_,
+                            measured_rotation_physical_,
+                            measured_rotation_actions_);
+                    if (measured_index_zero_hessian_.size() > 0) {
+                        measured_index_zero_midpoint_ = middle_point.R;
+                        log_man << "Measured terminal rotation: the complete "
+                                << measured_rotation_basis_.cols()
+                                << "-direction expansion resolves no negative "
+                                   "curvature at this midpoint.\n";
+                    }
+                }
                 retainStructuralObservation(image1);
                 synchronizeObservedData();
             }
@@ -7286,6 +7300,24 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 // point, measured curvature +0.003 against the surrogate's
                 // negative). The relaxation ends unconverged and the
                 // caller's recovery decides.
+                if (measured_index_zero_hessian_.size() > 0 &&
+                    measured_index_zero_midpoint_.size() ==
+                        middle_point.R.size() &&
+                    std::isfinite(curvature) && curvature >= 0.0 &&
+                    (middle_point.R - measured_index_zero_midpoint_).norm() <
+                        dimer_sep) {
+                    log_man << "Final oracle stencil refused a midpoint "
+                            << (middle_point.R - measured_index_zero_midpoint_)
+                                   .norm()
+                            << " from a complete index-zero expansion "
+                               "(dimer separation "
+                            << dimer_sep
+                            << "): stopping the relaxation unconverged with "
+                               "the measured Hessian.\n";
+                    relaxation_termination_reason_ =
+                        DimerRelaxationTerminationReason::MeasuredIndexZero;
+                    break;
+                }
                 if (last_refused_midpoint_.size() == middle_point.R.size() &&
                     dimerGeometriesCoincide(middle_point.R,
                                             last_refused_midpoint_)) {
@@ -7504,6 +7536,8 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
     final_rotation_residual_ = std::numeric_limits<double>::infinity();
     measured_rotation_rounds_ = 0;
     measured_rotation_basis_.resize(0, 0);
+    measured_index_zero_midpoint_.resize(0, 0);
+    measured_index_zero_hessian_.resize(0, 0);
     measured_rotation_stationary_ = false;
     best_measured_rotation_residual_ = std::numeric_limits<double>::infinity();
     best_measured_orientation_.resize(0, 0);
