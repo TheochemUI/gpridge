@@ -2644,7 +2644,25 @@ static int runGprd(int argc, char** argv)
         double continued_length = 0.0;
         double continued_resolution = 0.0;
         for (Eigen::Index round = 0;; ++round) {
-            if (!atomic_dimer.getConverged()) break;
+            if (!atomic_dimer.getConverged()) {
+                // A relaxation that stopped on a measured index-zero midpoint
+                // leaves the complete measured Hessian there. The order-one
+                // refinement that leaves higher-order midpoints climbs its
+                // softest mode from it, within the same restart bound.
+                const Eigen::MatrixXd hessian =
+                    atomic_dimer.getMeasuredIndexZeroHessian();
+                if (hessian.size() == 0 || round >= restarts) break;
+                if (shouldReportProcessStatus())
+                    std::cout << "Measured index-zero midpoint: order-one "
+                                 "refinement from the complete measured "
+                                 "Hessian.\n";
+                continued_direction.resize(0);
+                if (!atomic_dimer.refineSaddleFromMeasuredHessian(hessian,
+                                                                  potential))
+                    break;
+                atomic_dimer.execute(potential);
+                continue;
+            }
             // A midpoint reached by a weak-mode continuation is refused by
             // the four-call weak-pair probe while the pair still carries a
             // second negative curvature; the complete stencil is measured
