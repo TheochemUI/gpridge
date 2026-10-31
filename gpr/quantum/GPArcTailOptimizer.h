@@ -254,10 +254,10 @@ GPArcTailResult optimizeGPArcTail(
             auto candidate = result.native.path;
             for (std::size_t j = 0; j < candidate.size(); ++j)
                 candidate[j] += fraction * (proposal.path[j] - candidate[j]);
-            auto next =
-                measure(candidate, result.native.arcDuration + fraction * dt);
-            bool agreement=false;
-            if(options.native.indexOneSearch&&options.fixedTimeQuadrature){
+            const double candidateDuration=result.native.arcDuration+fraction*dt;
+            const bool useAgreement=options.native.indexOneSearch&&options.fixedTimeQuadrature;
+            double predictedChange=0;
+            if(useAgreement){
                 auto predictedAction=[&](const auto& q,double duration){
                     const auto values=surrogate.evaluate(q);
                     const auto correction=prepareArcTailForceGradient(action,q,duration,
@@ -265,10 +265,15 @@ GPArcTailResult optimizeGPArcTail(
                     return evaluateArcTailForceGradient(action,q,values,duration,correction).action;
                 };
                 const auto predictedCurrent=predictedAction(result.native.path,result.native.arcDuration);
-                const auto predictedNext=predictedAction(candidate,next.arcDuration);
-                agreement=arcActionChangeAgrees(next.evaluation.action-result.native.evaluation.action,
-                    predictedNext-predictedCurrent,result.native.evaluation.action);
+                const auto predictedNext=predictedAction(candidate,candidateDuration);
+                predictedChange=predictedNext-predictedCurrent;
             }
+            // Native observations invalidate a fitted model. The prediction
+            // belongs to the fit that proposed this displacement.
+            auto next=measure(candidate,candidateDuration);
+            const bool agreement=useAgreement&&arcActionChangeAgrees(
+                next.evaluation.action-result.native.evaluation.action,
+                predictedChange,result.native.evaluation.action);
             if (merit(next, result.native.arcDuration) <
                 merit(result.native, result.native.arcDuration)||agreement) {
                 next.acceptedSteps = result.native.acceptedSteps + 1;
