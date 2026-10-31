@@ -183,6 +183,10 @@ GPArcTailResult optimizeGPArcTail(
         for(const auto& point:options.initialNativeTrialPoints)
             if(point.size()!=initial.front().size()||!point.allFinite())
                 throw std::invalid_argument("A resumed native trial must match the finite band metric");
+        if(options.reflectionEvenProposals){
+            if constexpr(requires{action.arcWeights();})
+                validateReflectionEvenBand(options.initialNativeTrialPoints,action.arcWeights(),constraints,options.native.constraintTolerance);
+        }
     }
     auto initialRequiredPoints=options.initialNativePoints;
     auto initialRequiredValues=options.initialNativeValues;
