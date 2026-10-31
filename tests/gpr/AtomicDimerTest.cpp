@@ -10207,7 +10207,8 @@ TEST_F(AtomicDimerTest, SoftSecondModeRefinementReachesTheIndexOneSaddle)
     verifySoftSecondModeRefinement();
 }
 
-void AtomicDimerTest::verifyIndexZeroRefinementClimbs(double gradient)
+void AtomicDimerTest::verifyIndexZeroRefinementClimbs(double gradient,
+                                                      double tolerance)
 {
     // A minimum-like midpoint: along the unit vibrational direction v the
     // energy is g t + k t^2 / 2 - q t^4 / 4 (t = v . d), the rest a stiff
@@ -10215,14 +10216,17 @@ void AtomicDimerTest::verifyIndexZeroRefinementClimbs(double gradient)
     // far inside the tolerance. The index-one saddle is the root of
     // g + k t - q t^3 near t = sqrt(k / q), uphill along v. The measured
     // refinement from the index-zero Hessian at d = 0 must climb to it,
-    // including when g^2 is below k^2 times the rounding unit.
+    // including when g^2 is below k^2 times the rounding unit. Leaving a
+    // minimum raises the force, which the refinement admits up to three
+    // times the tolerance, so the tolerance keeps its production ratio to
+    // the curvature (0.05 eV/A against curvatures of order one).
     initializeRecoveryCommunicator();
     const gpr::Coord reference = triatomicReference();
     initializeTriatomicDimerForHssvdTest(dimer, reference);
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
     dimer.dimer_sep = 1e-3;
     dimer.transition_param.max_step_length = 0.1;
-    dimer.stop_citeria_dimer.force = 1e-5;
+    dimer.stop_citeria_dimer.force = tolerance;
     dimer.atoms_config.atomic_masses = Eigen::Vector3d::Ones();
     const Eigen::Index dof = reference.cols();
     const Eigen::MatrixXd physical =
@@ -10268,9 +10272,13 @@ void AtomicDimerTest::verifyIndexZeroRefinementClimbs(double gradient)
     for (int i = 0; i < 20; ++i)
         saddle -= (gradient + k * saddle - q * saddle * saddle * saddle) /
                   (k - 3.0 * q * saddle * saddle);
-    EXPECT_NEAR(v.dot(d), saddle, 1e-3);
-    EXPECT_NEAR(w.dot(d), 0.0, 1e-3);
-    EXPECT_NEAR(u.dot(d), 0.0, 1e-3);
+    // The curvature at the saddle is k - 3 q t^2 = -1, so a force inside the
+    // tolerance places the end point within the tolerance of the saddle.
+    EXPECT_NEAR(v.dot(d), saddle, tolerance + 1e-3);
+    EXPECT_NEAR(w.dot(d), 0.0, tolerance + 1e-3);
+    EXPECT_NEAR(u.dot(d), 0.0, tolerance + 1e-3);
+    EXPECT_LT(k - 3.0 * q * v.dot(d) * v.dot(d), 0.0)
+        << "the end point is past the inflection, on the saddle side";
     EXPECT_LE(dimer.forceNormForConvergence(point.R.row(0), point.G.row(0)),
               dimer.stop_citeria_dimer.force);
     EXPECT_LE(calls, static_cast<std::size_t>(4 * dof));
@@ -10278,13 +10286,13 @@ void AtomicDimerTest::verifyIndexZeroRefinementClimbs(double gradient)
 
 TEST_F(AtomicDimerTest, IndexZeroRefinementClimbsToTheSaddle)
 {
-    verifyIndexZeroRefinementClimbs(1e-3);
+    verifyIndexZeroRefinementClimbs(1e-3, 1e-5);
 }
 
 // g^2 = 1e-24 against k^2 = 0.25: the shifted difference rounds to zero.
 TEST_F(AtomicDimerTest, IndexZeroRefinementClimbsFromAFlatGradient)
 {
-    verifyIndexZeroRefinementClimbs(1e-12);
+    verifyIndexZeroRefinementClimbs(1e-12, 0.025);
 }
 
 void AtomicDimerTest::verifyDisabledIndexRecoveryMakesNoOracleProbes()
