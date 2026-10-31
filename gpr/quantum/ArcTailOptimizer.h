@@ -18,6 +18,7 @@ struct ArcTailSearchOptions {
     std::size_t maximumHessianRefinements{4};
     // Compiled native solvers read the preceding options prefix.
     bool indexOneSearch{false};
+    bool reflectionEvenPath{false};
 };
 struct ArcTailForceGradientData {
     bool enabled{}, usedFiniteDifferences{};
