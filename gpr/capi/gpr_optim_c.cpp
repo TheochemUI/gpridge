@@ -1376,6 +1376,8 @@ static gpr_dimer_stop_t dimer_stop(atmd::DimerRelaxationTerminationReason r)
             return GPR_DIMER_STOP_MEASURED_NON_DESCENT;
         case R::DegenerateProbe:
             return GPR_DIMER_STOP_DEGENERATE_PROBE;
+        case R::MeasuredIndexZero:
+            return GPR_DIMER_STOP_MEASURED_INDEX_ZERO;
         case R::UninformativeRotation:
             return GPR_DIMER_STOP_UNINFORMATIVE_ROTATION;
         case R::AlignmentLoss:

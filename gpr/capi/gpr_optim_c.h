@@ -848,7 +848,10 @@ typedef enum {
     GPR_DIMER_STOP_INTERATOMIC_COLLAPSE = 7,
     GPR_DIMER_STOP_INVALID_ATOMS = 8,
     GPR_DIMER_STOP_ORACLE_BUDGET = 9,
-    GPR_DIMER_STOP_INVALID_PARAMETERS = 10
+    GPR_DIMER_STOP_INVALID_PARAMETERS = 10,
+    /** ABI 1.2: a stencil refusal next to a complete measured expansion
+        with no negative curvature (an index-zero midpoint). */
+    GPR_DIMER_STOP_MEASURED_INDEX_ZERO = 11
 } gpr_dimer_stop_t;
 
 /**

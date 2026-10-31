@@ -124,7 +124,9 @@ surrogate:
 - =dimer.termination_reason= -- why the search stopped:
   =force_converged=, =iteration_budget= (=steps= reached),
   =oracle_budget= (=max_oracle_calls= reached), =degenerate_probe= (the
-  surrogate cannot move the dimer), or =invalid_parameters=.
+  surrogate cannot move the dimer), =measured_index_zero= (the measured
+  curvatures show no negative mode at the stopping point), or
+  =invalid_parameters=.
 - =dimer.oracle_calls= -- number of expensive oracle evaluations.
 - =gp.n_observations= -- number of oracle-evaluated geometries kept in
   the GP training set.
