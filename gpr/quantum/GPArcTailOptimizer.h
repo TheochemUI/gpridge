@@ -262,6 +262,7 @@ GPArcTailResult optimizeGPArcTail(
                     result);
             };
             auto inner = options.native;
+            inner.reflectionEvenPath=options.reflectionEvenProposals;
             inner.maximumIterations = options.innerIterations;
             const auto proposal = options.fixedTimeQuadrature
                 ? optimizeFixedTimeArc(action, result.native.path, result.native.arcDuration,
@@ -290,7 +291,7 @@ GPArcTailResult optimizeGPArcTail(
             const double candidateDuration=result.native.arcDuration+fraction*dt;
             if(options.reflectionEvenProposals){
                 result.maximumReflectionCorrection=std::max(result.maximumReflectionCorrection,
-                    reflectOutgoingBand(candidate));
+                    projectReflectionEvenBand(candidate));
                 ++result.reflectedProposals;
             }
             if(learningBatches<options.maximumLearningBatches){

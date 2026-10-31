@@ -59,4 +59,23 @@ inline double reflectOutgoingBand(std::vector<Eigen::VectorXd>& path)
     }
     return correction;
 }
+
+inline double projectReflectionEvenBand(std::vector<Eigen::VectorXd>& path)
+{
+    if(path.size()<3||path.size()%2==0)
+        throw std::invalid_argument("An odd closed band is required for reflection projection");
+    const auto d=path.front().size();
+    for(const auto& point:path)
+        if(d==0||point.size()!=d||!point.allFinite())
+            throw std::invalid_argument("Matching finite reflection coordinates required");
+    double correction=0;
+    for(std::size_t j=0;j<path.size()/2;++j){
+        const auto k=path.size()-1-j;
+        const Eigen::VectorXd average=.5*path[j]+.5*path[k];
+        correction=std::max({correction,(average-path[j]).stableNorm(),(average-path[k]).stableNorm()});
+        if(!std::isfinite(correction))throw std::overflow_error("Reflection correction exceeds arithmetic range");
+        path[j]=average;path[k]=average;
+    }
+    return correction;
+}
 } // namespace gpr::quantum
