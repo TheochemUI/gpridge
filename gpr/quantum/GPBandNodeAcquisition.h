@@ -11,7 +11,7 @@ namespace gpr::quantum {
 inline bool sameGPBandPoint(const Eigen::VectorXd& left,
                             const Eigen::VectorXd& right)
 {
-    return left.size() == right.size() &&
+    return left.size() > 0 && left.size() == right.size() &&
            (left - right).cwiseAbs().maxCoeff() <=
                128 * std::numeric_limits<double>::epsilon() *
                    std::max({1., left.cwiseAbs().maxCoeff(),
