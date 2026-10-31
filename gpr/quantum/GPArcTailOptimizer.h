@@ -215,7 +215,9 @@ GPArcTailResult optimizeGPArcTail(
         for (std::size_t attempt = 0; attempt < options.maximumAttempts;) {
             auto fittingPoints = result.native.path;
             auto fittingValues = result.native.native;
-            if(options.maximumLearningBatches){
+            if(options.maximumLearningBatches ||
+               std::any_of(latestLearning.begin(),latestLearning.end(),
+                           [](const auto& sample){return sample.has_value();})){
                 fittingPoints.clear(); fittingValues.clear();
                 auto append=[&](const auto& point,const auto& value){
                     if(std::none_of(fittingPoints.begin(),fittingPoints.end(),[&](const auto& q){return sameGPBandPoint(q,point);})){fittingPoints.push_back(point);fittingValues.push_back(value);}
@@ -324,6 +326,9 @@ GPArcTailResult optimizeGPArcTail(
                 publish();
                 break;
             }
+            // Rejected native bands are mandatory observations in local refits.
+            for(std::size_t j=0;j<next.path.size();++j)
+                latestLearning[j]=LearningSample{next.path[j],next.native[j]};
             ++result.rejectedProposals;
             ++attempt;
             radius *= .5;
