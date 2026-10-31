@@ -16,7 +16,7 @@ they act on optimizer steps in ASE:
 - ``attach(function, interval=1, *args, **kwargs)`` calls
   ``function(*args, **kwargs)`` after every ``interval``-th oracle call;
 - ``logfile`` receives one line per oracle call (``"-"`` is stdout);
-- ``trajectory`` (a path or an open ``ase.io.Trajectory``) receives the
+- ``trajectory`` (a path or an open ``ase.io.Trajectory`` writer) receives the
   evaluated geometry with its energy and forces.
 
 GP-predicted geometries are never reported: they cost no oracle call and
@@ -42,7 +42,7 @@ class OracleObservers:
     logfile : str, file-like or None
         ``"-"`` writes to stdout, a string opens that path for writing,
         an object with ``write`` is used as is, ``None`` disables logging.
-    trajectory : str, ase.io.Trajectory or None
+    trajectory : str, ase.io.trajectory.TrajectoryWriter or None
         A path opens an ASE trajectory for writing; an object with
         ``write`` is used as is.
     """

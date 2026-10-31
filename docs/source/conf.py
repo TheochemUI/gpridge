@@ -67,6 +67,7 @@ nitpick_ignore = [
     ("py:class", "array"),
     ("py:class", "array-like"),
     ("py:class", "callable"),
+    ("py:class", "file-like"),
     ("py:obj", "_CALC_BASE"),
 ]
 
@@ -208,9 +209,10 @@ def _python_alias_reference(app, env, node, contnode):
 
 
 def _keep_core_module(app, what, name, obj, skip, options):
-    """autoapi skips underscore modules; gpr_optim._core is the public
-    compiled API, typed by _core.pyi, so document it."""
-    if what == "module" and name == "gpr_optim._core":
+    """autoapi skips underscore modules. gpr_optim._core is the public
+    compiled API, typed by _core.pyi, and gpr_optim._observers defines the
+    observer surface every driver exposes, so document both."""
+    if what == "module" and name in ("gpr_optim._core", "gpr_optim._observers"):
         return False
     return None
 

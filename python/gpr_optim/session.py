@@ -133,7 +133,8 @@ class GPNEBSession(ObservableDriver):
     The default, ``None``, leaves the library profile. ``gprd_zbl`` is the
     profile named by the Baker production board configs.
 
-    ``logfile``, ``trajectory`` and :meth:`attach` follow ASE optimizers,
+    ``logfile``, ``trajectory`` and
+    :meth:`~gpr_optim._observers.ObservableDriver.attach` follow ASE optimizers,
     with one step per oracle (true potential) call; see
     :mod:`gpr_optim._observers`.
     """

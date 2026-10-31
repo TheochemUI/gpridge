@@ -33,7 +33,7 @@ class GPNEB(ObservableDriver):
     :func:`gpr_optim.baker_board.production_baker_high_level_kwargs`.
 
     Like an ASE optimizer, the driver takes ``logfile`` and ``trajectory``
-    and offers :meth:`attach`; a step is one oracle (true potential)
+    and offers :meth:`~gpr_optim._observers.ObservableDriver.attach`; a step is one oracle (true potential)
     evaluation, because the outer loop runs in C++. Every evaluated
     geometry, energy and force set reaches the log, the trajectory and
     the attached observers::

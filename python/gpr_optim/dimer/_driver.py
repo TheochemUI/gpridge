@@ -66,15 +66,17 @@ class GPDimer(ObservableDriver):
     seed : int, default 42
     model_profile : str or GPModelProfile or None
         Forwarded to the dimer's GP via ``set_model_profile``. The
-        default ``None`` leaves the library profile. ``gprd_zbl`` is the Baker production board spelling.
-        ``None`` leaves the library default.
+        default ``None`` leaves the library profile. ``gprd_zbl`` is the
+        Baker production board spelling.
     logfile : str, file-like or None
         One line per oracle call, as an ASE optimizer logs its steps
         (``"-"`` is stdout).
-    trajectory : str, ase.io.Trajectory or None
+    trajectory : str, ase.io.trajectory.TrajectoryWriter or None
         Receives every oracle-evaluated geometry with energy and forces.
 
-    :meth:`attach` registers observers called every ``interval`` oracle
+    Notes
+    -----
+    :meth:`~gpr_optim._observers.ObservableDriver.attach` registers observers called every ``interval`` oracle
     calls. The dimer loop runs in C++, so an oracle evaluation is the
     step unit; see :mod:`gpr_optim._observers`.
     """
