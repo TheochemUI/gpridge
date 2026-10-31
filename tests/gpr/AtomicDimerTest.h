@@ -34,6 +34,12 @@ public:
     {
         return dimer.evaluateAccurateEnergyAndForce(observation, potential);
     }
+    void seedArchiveForTest(const gpr::Observation& archive,
+                            const gpr::Index_t initial_count)
+    {
+        dimer.all_obs = archive;
+        dimer.N_obs_init = initial_count;
+    }
 
     void defineStartPath(const gpr::Coord& R_latest_conv,
                          const gpr::Coord& orient_latest_conv,
