@@ -342,6 +342,30 @@ public:
     }
 
     /**
+     * @brief Allow the energy-weighted spring taper.
+     *
+     * With the taper allowed (the default) the springs are weighted by
+     * image energy whenever the whole profile is measured, or whenever
+     * none of it is, and sit at ~k_max~ on a mixed profile. A band that
+     * relaxes on a surrogate (measured endpoints, predicted interior)
+     * and is certified on measured rows passes through both states at
+     * the same geometry: the relaxation stops on uniform springs, the
+     * full-band measurement then reads the weighted springs, and the
+     * difference ~(k_+ - k_-) d~ on the basin-side images is reported as
+     * a true NEB force that no surrogate step can remove. Such a band
+     * turns the taper off so that every image carries the same spring
+     * law whichever of its rows are measured.
+     */
+    void setEnergyWeightedSprings(bool on)
+    {
+        energy_weighted_springs_ = on;
+    }
+    bool energyWeightedSprings() const
+    {
+        return energy_weighted_springs_;
+    }
+
+    /**
      * @brief Per-segment spring rest lengths (numImages()-1 entries).
      *
      * When set, the intermediate-image spring force is
@@ -546,6 +570,7 @@ private:
     double spring_constant_min_ = -1.0;        // k_min; if < 0, falls back
                                                // to 0.1 * spring_constant_
     bool use_geometric_spring_ = false;
+    bool energy_weighted_springs_ = true;
     std::array<double, 9> cell_{};
     bool periodic_ = false;
     bool molecular_rigid_motion_ = false;

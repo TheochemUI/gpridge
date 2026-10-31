@@ -18486,6 +18486,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         }
     }
     path.setGeometricSpring(config.use_geometric_spring);
+    // The surrogate bands relax with a predicted interior and are certified
+    // on measured rows at the same geometry; one spring law serves both.
+    path.setEnergyWeightedSprings(config.mode != NEBMode::GP_AIE &&
+                                  config.mode != NEBMode::GP_OIE &&
+                                  config.mode != NEBMode::OIE);
     path.alignMolecularFrames();
     (void)detail::publishOracleSessionPathCheckpoint(config, path);
 

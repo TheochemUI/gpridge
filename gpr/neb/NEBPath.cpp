@@ -807,7 +807,8 @@ void NEBPath::computeNEBForces()
             return std::isfinite(image.energy);
         });
     const bool use_energy_weighting =
-        complete_measured_profile || finite_legacy_profile;
+        energy_weighted_springs_ &&
+        (complete_measured_profile || finite_legacy_profile);
 
     // eOn's weighted-spring strategy scales the stiffness over the full
     // reaction-energy interval, using the lower endpoint as its reference.
