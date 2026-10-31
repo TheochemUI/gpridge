@@ -42,6 +42,7 @@ module gpr_optim
   integer(c_int), parameter, public :: GPR_DIMER_STOP_INVALID_ATOMS          = 8
   integer(c_int), parameter, public :: GPR_DIMER_STOP_ORACLE_BUDGET          = 9
   integer(c_int), parameter, public :: GPR_DIMER_STOP_INVALID_PARAMETERS     = 10
+  integer(c_int), parameter, public :: GPR_DIMER_STOP_MEASURED_INDEX_ZERO    = 11
 
   ! How a NEB converged (gpr_neb_status_t)
   integer(c_int), parameter, public :: GPR_NEB_NOT_CONVERGED     = 0

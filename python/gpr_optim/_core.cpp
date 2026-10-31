@@ -959,6 +959,8 @@ NB_MODULE(_core, m) {
               return "measured_non_descent";
             case R::DegenerateProbe:
               return "degenerate_probe";
+            case R::MeasuredIndexZero:
+              return "measured_index_zero";
             case R::UninformativeRotation:
               return "uninformative_rotation";
             case R::AlignmentLoss:
