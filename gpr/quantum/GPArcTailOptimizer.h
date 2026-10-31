@@ -20,6 +20,8 @@ struct GPArcTailOptions {
     double surrogateHessianStep{1e-4};
     std::size_t maximumLearningBatches{}, learningBatchSize{1};
     bool reflectionEvenProposals{false};
+    std::vector<Eigen::VectorXd> initialNativePoints;
+    std::vector<PotentialEvaluation> initialNativeValues;
 };
 struct GPArcTailResult {
     ArcTailSearchResult native;
@@ -32,6 +34,7 @@ struct GPArcTailResult {
     std::size_t learningBatches{}, learningNativeValues{};
     std::size_t reflectedProposals{};
     double maximumReflectionCorrection{};
+    std::size_t initialNativeObservations{};
 };
 
 namespace detail {
@@ -163,8 +166,20 @@ GPArcTailResult optimizeGPArcTail(
         else throw std::invalid_argument("Reflection search requires explicit imaginary-time links");
     }
     GPArcTailResult result;
-    std::vector<Eigen::VectorXd> observedPoints;
-    std::vector<PotentialEvaluation> observedValues;
+    if(options.initialNativePoints.size()!=options.initialNativeValues.size()||
+       (!options.initialNativePoints.empty()&&initial.empty()))
+        throw std::invalid_argument("Matching initial native observations and a nonempty band required");
+    for(std::size_t i=0;i<options.initialNativePoints.size();++i)
+        if(options.initialNativePoints[i].size()!=initial.front().size()||
+           options.initialNativeValues[i].gradient.size()!=initial.front().size()||
+           !options.initialNativePoints[i].allFinite()||!options.initialNativeValues[i].gradient.allFinite()||
+           !std::isfinite(options.initialNativeValues[i].energy))
+            throw std::invalid_argument("Initial native observations must match the finite band metric");
+    std::vector<Eigen::VectorXd> observedPoints=options.initialNativePoints;
+    std::vector<PotentialEvaluation> observedValues=options.initialNativeValues;
+    bool initialMandatory=!observedPoints.empty();
+    if(initialMandatory)model.addObservations(observedPoints,observedValues);
+    result.initialNativeObservations=observedPoints.size();
     auto observe = [&](const std::vector<Eigen::VectorXd>& q) {
         auto values = potential.evaluate(q);
         if (values.size() != q.size())
@@ -226,7 +241,7 @@ GPArcTailResult optimizeGPArcTail(
         for (std::size_t attempt = 0; attempt < options.maximumAttempts;) {
             auto fittingPoints = result.native.path;
             auto fittingValues = result.native.native;
-            if(options.maximumLearningBatches ||
+            if(options.maximumLearningBatches || initialMandatory ||
                std::any_of(latestLearning.begin(),latestLearning.end(),
                            [](const auto& sample){return sample.has_value();})){
                 fittingPoints.clear(); fittingValues.clear();
@@ -234,6 +249,8 @@ GPArcTailResult optimizeGPArcTail(
                     if(std::none_of(fittingPoints.begin(),fittingPoints.end(),[&](const auto& q){return sameGPBandPoint(q,point);})){fittingPoints.push_back(point);fittingValues.push_back(value);}
                 };
                 for(std::size_t j=0;j<result.native.path.size();++j)append(result.native.path[j],result.native.native[j]);
+                if(initialMandatory)for(std::size_t j=0;j<options.initialNativePoints.size();++j)
+                    append(options.initialNativePoints[j],options.initialNativeValues[j]);
                 for(const auto& sample:latestLearning)if(sample)append(sample->first,sample->second);
             }
             if(options.maximumTrainingSites){
@@ -339,6 +356,7 @@ GPArcTailResult optimizeGPArcTail(
                 merit(result.native, result.native.arcDuration)||agreement) {
                 next.acceptedSteps = result.native.acceptedSteps + 1;
                 result.native = std::move(next);
+                initialMandatory=false;
                 accepted = true;
                 publish();
                 break;
