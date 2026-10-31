@@ -31,6 +31,8 @@
 #define GPR_ML_GP_STABLE_BASIS_H_
 
 #include <Eigen/Core>
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <limits>
 #include <memory>
@@ -180,6 +182,33 @@ public:
         // difference of squared norms, so rounding in a null direction
         // enters as |r|^2 ~ eps^2 and not as eps/sigma2.
         const double d = dropped_s2_max_ + sigma2;
+        return (d > 0.0 && std::isfinite(d)) ? 1.0 / d : 0.0;
+    }
+    /// Complement weight for posterior covariance:
+    /// 1/(max(dropped_s2_max, n eps s2_max) + sigma2).
+    ///
+    /// A dropped eigenvalue below the resolution n eps s2_max is recorded as
+    /// zero, so complementWeight gives it 1/sigma2. That overshoots its exact
+    /// weight 1/(s2 + sigma2) by s2/sigma2 relative, which is O(1) once
+    /// sigma2 sits at the condition floor (itself ~ n eps s2_max). A joint
+    /// covariance K - K* W K* with W above (K + sigma2 I)^-1 in any direction
+    /// is indefinite, and the training-row identity sigma2 I - sigma2^2 W
+    /// pairs a zero complement variance with a nonzero mixed entry. Bounding
+    /// the dropped spectrum by the resolution keeps W <= (K + sigma2 I)^-1:
+    /// every covariance block then conditions the prior
+    /// Psi S^2 Psi^T + (1/w_c - sigma2)(I - Psi Psi^T) >= K on the same
+    /// observations. The bound is fixed by the factorization, not by the
+    /// eigensolver's rounding, so it does not move between evaluations.
+    [[nodiscard]] double covarianceComplementWeight(
+        double sigma2) const noexcept
+    {
+        if (Psi_.cols() == Psi_.rows()) return 0.0;
+        const double s2_max =
+            Sr_.size() > 0 && std::isfinite(Sr_(0)) ? Sr_(0) * Sr_(0) : 0.0;
+        const double resolution =
+            static_cast<double>(std::max<Eigen::Index>(1, Psi_.rows())) *
+            std::numeric_limits<double>::epsilon() * s2_max;
+        const double d = std::max(dropped_s2_max_, resolution) + sigma2;
         return (d > 0.0 && std::isfinite(d)) ? 1.0 / d : 0.0;
     }
     void recordDroppedSpectrum(const Eigen::VectorXd& S);

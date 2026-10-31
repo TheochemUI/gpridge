@@ -75,7 +75,7 @@ Eigen::VectorXd applyStableBasisStatisticalInverse(const StableBasisND& basis,
     const Eigen::VectorXd residual = rhs - psi * z;
     Eigen::VectorXd action =
         psi * (z.array() / (singular.array().square() + sigma2)).matrix();
-    const double weight = basis.complementWeight(sigma2);
+    const double weight = basis.covarianceComplementWeight(sigma2);
     if (weight > 0.0)
         action.noalias() +=
             weight * (residual - psi * (psi.transpose() * residual));
@@ -105,14 +105,15 @@ bool subtractStableBasisProjectedCrossCovariance(
     const Eigen::ArrayXd inv_projected =
         (singular_values.array().square() + sigma2_eff).inverse();
     // (K + sigma2 I)^-1 k* = Psi diag(1/(s^2 + sigma2)) Psi^T k*
-    //                        + (k* - Psi Psi^T k*) / sigma2.
-    // The second term is the complement of the retained basis: every
-    // component below the singular-value cutoff has s^2 <= 1e-6 sigma2 and
-    // its exact weight 1/(s^2 + sigma2) is 1/sigma2 to that relative
-    // accuracy. Dropping it (range-only subtraction) left the training-row
-    // latent variance 1.66x the explicit posterior on the CuH2 fixture,
-    // because the complement carries the k* mass of the near-null
-    // directions that the noise alone resolves.
+    //                        + w_c (k* - Psi Psi^T k*).
+    // The second term is the complement of the retained basis, weighted by
+    // w_c = 1/(s2_drop + sigma2) with s2_drop at least the resolution
+    // n eps s2_max, so it never exceeds the exact weight of a dropped
+    // component and the joint covariance stays positive semidefinite when
+    // sigma2 sits at the condition floor. Dropping it (range-only
+    // subtraction) left the training-row latent variance 1.66x the explicit
+    // posterior on the CuH2 fixture, because the complement carries the k*
+    // mass of the near-null directions that the noise alone resolves.
     if (!(sigma2_eff > 0.0) || !std::isfinite(sigma2_eff)) return false;
     if (contracted_mean) {
         if (Kright.cols() != 1) return false;
@@ -172,7 +173,7 @@ bool subtractStableBasisProjectedCrossCovariance(
     posterior.noalias() -=
         Z.transpose() *
         inv_projected.cast<long double>().matrix().asDiagonal() * Z_other;
-    const double w_c = basis.complementWeight(sigma2_eff);
+    const double w_c = basis.covarianceComplementWeight(sigma2_eff);
     if (w_c > 0.0)
         posterior.noalias() -=
             static_cast<long double>(w_c) * (R.transpose() * R_other);
@@ -217,7 +218,7 @@ bool subtractStableBasisProjectedDiagonal(const StableBasisND& basis,
         (singular.array().square() + sigma2).inverse();
     const EigenMatrix projected = psi.transpose() * cross;
     const EigenMatrix residual = cross - psi * projected;
-    const double complement = basis.complementWeight(sigma2);
+    const double complement = basis.covarianceComplementWeight(sigma2);
     posterior.resize(prior.size(), 1);
     for (Eigen::Index i = 0; i < prior.size(); ++i) {
         long double value =
@@ -947,7 +948,8 @@ GaussianProcessRegression::calculateBackgroundObservationFunctionalVariance(
             projected_variance =
                 (projection.array().square() * inverse.cast<long double>())
                     .sum() +
-                static_cast<long double>(hssvd_basis_.complementWeight(noise)) *
+                static_cast<long double>(
+                    hssvd_basis_.covarianceComplementWeight(noise)) *
                     residual.squaredNorm();
             if (!std::isfinite(projected_variance))
                 return std::numeric_limits<double>::quiet_NaN();
