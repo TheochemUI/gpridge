@@ -251,19 +251,34 @@ public:
         }
         require(selected.size() <= maximumSites,
                 "Training budget cannot exclude a requested native site");
-        std::vector<std::pair<double, std::size_t>> candidates;
-        for (std::size_t i = 0; i < points_.size(); ++i)
-            if (!required[i]) {
-                double distance = std::numeric_limits<double>::infinity();
-                for (const auto& point: q)
-                    distance =
-                        std::min(distance, (point - points_[i]).squaredNorm());
-                candidates.emplace_back(distance, i);
+        // Each distinct current site receives one archived neighbour per
+        // round, so density at one endpoint cannot consume the band budget.
+        using Candidate = std::pair<double, std::size_t>;
+        std::vector<std::vector<Candidate>> neighbours(selected.size());
+        for (std::size_t anchor = 0; anchor < selected.size(); ++anchor) {
+            auto& candidates = neighbours[anchor];
+            for (std::size_t i = 0; i < points_.size(); ++i)
+                if (!required[i])
+                    candidates.emplace_back(
+                        (points_[selected[anchor]] - points_[i]).squaredNorm(),
+                        i);
+            std::stable_sort(candidates.begin(), candidates.end());
+        }
+        std::vector<std::size_t> cursor(neighbours.size(), 0);
+        while (selected.size() < maximumSites && selected.size() < points_.size()) {
+            const auto previous = selected.size();
+            for (std::size_t anchor = 0; anchor < neighbours.size(); ++anchor) {
+                auto& next = cursor[anchor];
+                const auto& candidates = neighbours[anchor];
+                while (next < candidates.size() && required[candidates[next].second])
+                    ++next;
+                if (next == candidates.size()) continue;
+                const auto owner = candidates[next++].second;
+                required[owner] = true;
+                selected.push_back(owner);
+                if (selected.size() == maximumSites) break;
             }
-        std::stable_sort(candidates.begin(), candidates.end());
-        for (const auto& candidate: candidates) {
-            if (selected.size() == maximumSites) break;
-            selected.push_back(candidate.second);
+            if (selected.size() == previous) break;
         }
         fit(selected);
     }
