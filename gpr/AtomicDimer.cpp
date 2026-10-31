@@ -2535,6 +2535,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     const gpr::ScaleFreeTrustConfig trust_config;
     double radius = maximum_radius;
     bool converged = false;
+    bool below_floor = false;
+    last_refinement_reached_index_one_ = false;
     Eigen::Index steps = 0;
     Eigen::Index rejected = 0;
     Eigen::Index expansions = 0;
@@ -2608,6 +2610,19 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         }
         gpr::Observation trial;
         if (!probe(x + displacement, trial)) break;
+        // A first-order saddle between the endpoints lies above both: a
+        // measured energy below the floor has left the saddle region, and
+        // the walk is abandoned rather than handed to the dimer.
+        if (std::isfinite(saddle_energy_floor_) && E_zero_level.size() > 0 &&
+            trial.E(0, 0) + E_zero_level(0, 0) < saddle_energy_floor_) {
+            log_man << "Measured partitioned RFO: step " << steps + 1
+                    << " measured "
+                    << trial.E(0, 0) + E_zero_level(0, 0)
+                    << " eV, below the saddle energy floor "
+                    << saddle_energy_floor_ << " eV; abandoning the walk.\n";
+            below_floor = true;
+            break;
+        }
         const double next =
             forceNormForConvergence(trial.R.row(0), trial.G.row(0));
         if (next > 3.0 * std::max(force, tolerance)) {
@@ -2660,7 +2675,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         force = next;
         ++steps;
     }
-    if (steps == 0) return false;
+    if (steps == 0 || below_floor) return false;
+    last_refinement_reached_index_one_ = converged;
     retainStructuralObservation(current);
     synchronizeObservedData();
     curvature_requires_full_refit_ = true;

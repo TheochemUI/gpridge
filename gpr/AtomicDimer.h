@@ -1970,6 +1970,20 @@ public:
     {
         measured_energy_ceiling_ = ceiling;
     }
+    /// Absolute energy below which no first-order saddle between the search
+    /// endpoints can lie (the higher endpoint energy). A measured
+    /// partitioned-RFO refinement that steps below it is abandoned. NaN
+    /// disables.
+    void setSaddleEnergyFloor(double floor) noexcept
+    {
+        saddle_energy_floor_ = floor;
+    }
+    /// Whether the last measured partitioned-RFO refinement ended on an
+    /// index-one model inside the force tolerance.
+    [[nodiscard]] bool lastRefinementReachedIndexOne() const noexcept
+    {
+        return last_refinement_reached_index_one_;
+    }
     /// Abort the search when a measured midpoint's shortest interatomic
     /// distance drops below ~ratio_at_limit~ times the seed's: the
     /// canonical gprd bound on interatomic distances, applied to the
@@ -2205,6 +2219,8 @@ private:
     [[nodiscard]] std::vector<int> contactDomainAtomicNumbers(
         Eigen::Index moving_count, Eigen::Index frozen_active_count) const;
     double measured_energy_ceiling_ = std::numeric_limits<double>::quiet_NaN();
+    double saddle_energy_floor_ = std::numeric_limits<double>::quiet_NaN();
+    bool last_refinement_reached_index_one_ = false;
     bool preserve_initial_alignment_reference_ = false;
     bool leash_relax_when_close_ = false;
     gpr::Index_t variance_skipped_accurate_calls_ = 0;
