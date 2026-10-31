@@ -26,6 +26,7 @@ The table lists every option the executable accepts, in the order `--help` print
 | `--gp-nonperiodic` | `BOOL` | bool | use an isolated molecular GP and exclude rigid rotations independently of the CON vacuum box |
 | `--dimer-project-rotations` | `BOOL` | bool | exclude molecular rigid rotations from measured dimer orientation searches; default true |
 | `--dimer-index-recovery` | `BOOL` | bool | measure the Hessian index at a force-converged point inside the search and leave a higher-index point; false stops at force convergence; default true |
+| `--dimer-energy-floor` | `EV` | float | absolute energy of the higher search endpoint; a measured partitioned-RFO refinement that steps below it is abandoned for the order-one restart |
 | `--dimer-index-frequency-resolution` | `CM-1` | float | wavenumber below which the in-search index test treats a mode as flat; default 0, the stencil error alone |
 | `--gp-active-posterior` | `BOOL` | bool | fit active corrections to a retained full GP when minimum-mode predictions remain trusted |
 | `--gp-environment-residuals` | `BOOL` | bool | compare pair, SOAP and pair+SOAP active corrections using conditional NLML and whole-geometry LOO |
