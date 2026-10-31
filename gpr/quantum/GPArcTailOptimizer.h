@@ -22,6 +22,7 @@ struct GPArcTailOptions {
     bool reflectionEvenProposals{false};
     std::vector<Eigen::VectorXd> initialNativePoints;
     std::vector<PotentialEvaluation> initialNativeValues;
+    std::vector<Eigen::VectorXd> initialNativeTrialPoints;
 };
 struct GPArcTailResult {
     ArcTailSearchResult native;
@@ -35,6 +36,7 @@ struct GPArcTailResult {
     std::size_t reflectedProposals{};
     double maximumReflectionCorrection{};
     std::size_t initialNativeObservations{};
+    std::size_t resumedNativeTrials{}, acceptedResumedNativeTrials{};
 };
 
 namespace detail {
@@ -175,8 +177,17 @@ GPArcTailResult optimizeGPArcTail(
            !options.initialNativePoints[i].allFinite()||!options.initialNativeValues[i].gradient.allFinite()||
            !std::isfinite(options.initialNativeValues[i].energy))
             throw std::invalid_argument("Initial native observations must match the finite band metric");
-    std::vector<Eigen::VectorXd> observedPoints=options.initialNativePoints;
-    std::vector<PotentialEvaluation> observedValues=options.initialNativeValues;
+    if(!options.initialNativeTrialPoints.empty()){
+        if(!options.fixedTimeQuadrature||options.initialNativeTrialPoints.size()!=initial.size())
+            throw std::invalid_argument("A resumed native trial requires a complete fixed-time band");
+        for(const auto& point:options.initialNativeTrialPoints)
+            if(point.size()!=initial.front().size()||!point.allFinite())
+                throw std::invalid_argument("A resumed native trial must match the finite band metric");
+    }
+    auto initialRequiredPoints=options.initialNativePoints;
+    auto initialRequiredValues=options.initialNativeValues;
+    std::vector<Eigen::VectorXd> observedPoints=initialRequiredPoints;
+    std::vector<PotentialEvaluation> observedValues=initialRequiredValues;
     bool initialMandatory=!observedPoints.empty();
     if(initialMandatory)model.addObservations(observedPoints,observedValues);
     result.initialNativeObservations=observedPoints.size();
@@ -229,6 +240,22 @@ GPArcTailResult optimizeGPArcTail(
         if (retain) retain(result);
     };
     publish();
+    if(!result.native.converged&&!options.initialNativeTrialPoints.empty()){
+        auto trial=measure(options.initialNativeTrialPoints,duration);
+        ++result.resumedNativeTrials;
+        if(trial.converged||merit(trial,duration)<merit(result.native,duration)){
+            trial.acceptedSteps=result.native.acceptedSteps+1;
+            result.native=std::move(trial);
+            initialMandatory=false;
+            ++result.acceptedResumedNativeTrials;
+        }else{
+            initialRequiredPoints.insert(initialRequiredPoints.end(),trial.path.begin(),trial.path.end());
+            initialRequiredValues.insert(initialRequiredValues.end(),trial.native.begin(),trial.native.end());
+            initialMandatory=true;
+            ++result.rejectedProposals;
+        }
+        publish();
+    }
     for (std::size_t outer = 0;
          outer < options.maximumOuterIterations && !result.native.converged;
          ++outer) {
@@ -249,8 +276,8 @@ GPArcTailResult optimizeGPArcTail(
                     if(std::none_of(fittingPoints.begin(),fittingPoints.end(),[&](const auto& q){return sameGPBandPoint(q,point);})){fittingPoints.push_back(point);fittingValues.push_back(value);}
                 };
                 for(std::size_t j=0;j<result.native.path.size();++j)append(result.native.path[j],result.native.native[j]);
-                if(initialMandatory)for(std::size_t j=0;j<options.initialNativePoints.size();++j)
-                    append(options.initialNativePoints[j],options.initialNativeValues[j]);
+                if(initialMandatory)for(std::size_t j=0;j<initialRequiredPoints.size();++j)
+                    append(initialRequiredPoints[j],initialRequiredValues[j]);
                 for(const auto& sample:latestLearning)if(sample)append(sample->first,sample->second);
             }
             if(options.maximumTrainingSites){
