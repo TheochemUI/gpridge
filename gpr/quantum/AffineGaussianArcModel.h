@@ -11,11 +11,13 @@
 
 namespace gpr::quantum {
 struct AffineGaussianArcOptions {
+    enum class ArchiveSelection { Nearest, BalancedBand };
     double signalVariance{1.};
     double energyNoiseVariance{1e-12}, gradientNoiseVariance{1e-12};
     double initialLength{}, minimumLength{}, maximumLength{};
     double logLengthTolerance{1e-5};
     std::size_t maximumFitEvaluations{20};
+    ArchiveSelection archiveSelection{ArchiveSelection::Nearest};
 };
 
 // Coordinates belong to one unwrapped physical chart supplied by the geometry
@@ -251,6 +253,23 @@ public:
         }
         require(selected.size() <= maximumSites,
                 "Training budget cannot exclude a requested native site");
+        if (options_.archiveSelection == AffineGaussianArcOptions::ArchiveSelection::Nearest) {
+            std::vector<std::pair<double, std::size_t>> candidates;
+            for (std::size_t i = 0; i < points_.size(); ++i)
+                if (!required[i]) {
+                    double distance = std::numeric_limits<double>::infinity();
+                    for (const auto& point: q)
+                        distance = std::min(distance, (point - points_[i]).squaredNorm());
+                    candidates.emplace_back(distance, i);
+                }
+            std::stable_sort(candidates.begin(), candidates.end());
+            for (const auto& candidate: candidates) {
+                if (selected.size() == maximumSites) break;
+                selected.push_back(candidate.second);
+            }
+            fit(selected);
+            return;
+        }
         // Each distinct current site receives one archived neighbour per
         // round, so density at one endpoint cannot consume the band budget.
         using Candidate = std::pair<double, std::size_t>;

@@ -12,6 +12,7 @@ int main() try {
   AffineGaussianArcOptions options;
   options.initialLength = options.minimumLength = options.maximumLength = 2.;
   options.maximumFitEvaluations = 1;
+  options.archiveSelection = AffineGaussianArcOptions::ArchiveSelection::BalancedBand;
   std::vector<V> points;
   std::vector<PotentialEvaluation> values;
   for (const double x : {0., 10., 20., .01, .02, .03, 9.9, 19.9}) {
@@ -22,6 +23,13 @@ int main() try {
   const std::vector<V> ring{points[0], points[1], points[2], points[1], points[0]};
   const std::vector<PotentialEvaluation> native{values[0], values[1], values[2],
                                                 values[1], values[0]};
+  auto defaultOptions = options;
+  defaultOptions.archiveSelection = AffineGaussianArcOptions::ArchiveSelection::Nearest;
+  AffineGaussianArcModel nearest(metric, well, defaultOptions);
+  nearest.addObservations(points, values);
+  nearest.refitLocal(ring, native, 6);
+  if (nearest.fittedArchiveIndices() != std::vector<std::size_t>{0, 1, 2, 3, 4, 5})
+    throw std::runtime_error("Nearest selection does not preserve the native search default");
   AffineGaussianArcModel model(metric, well, options);
   model.addObservations(points, values);
   model.refitLocal(ring, native, 6);
