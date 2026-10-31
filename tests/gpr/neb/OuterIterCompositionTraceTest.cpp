@@ -24,8 +24,11 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -413,8 +416,9 @@ gpr::EigenMatrix makeHarmonicBand(int n_images)
     return band;
 }
 
-gpr::neb::GPNEBResult runHarmonicOie(bool uncertainty_aware,
-                                     bool bent_band = false)
+gpr::neb::GPNEBResult runHarmonicOie(
+    bool uncertainty_aware, bool bent_band = false,
+    const std::vector<double>& rest_length_scale = {})
 {
     gpr::neb::ActiveLearningSession session;
     session.gp_setup = [](gpr::InputParameters& params,
@@ -438,6 +442,11 @@ gpr::neb::GPNEBResult runHarmonicOie(bool uncertainty_aware,
 
     gpr::neb::GPNEBConfig cfg = makeHarmonicOieConfig(band, session);
     cfg.uncertainty_aware_projection = uncertainty_aware;
+    // Per-segment rest lengths, in units of the even chord spacing; the band
+    // holds them for the whole run (hold_refined_spacing).
+    const double spacing = (band.row(1) - band.row(0)).norm();
+    for (const double scale: rest_length_scale)
+        cfg.initial_rest_lengths.push_back(scale * spacing);
     const Eigen::VectorXd initial = band.row(0).transpose();
     const Eigen::VectorXd final_state = band.row(band.rows() - 1).transpose();
     return gpr::neb::gpNEB(harmonicOracle(), initial, final_state,
@@ -503,12 +512,22 @@ TEST(UncertaintyAwareBand, RepeatedRunsAreDeterministic)
     }
 }
 
+// The trace's last force is the NEB force of the measured band, springs
+// included, not the perpendicular true force alone. The band holds uneven
+// rest lengths on an even chord, so every interior image carries a parallel
+// spring force k ((d_+ - r_+) - (d_- - r_-)) that the perpendicular force
+// lacks; the margin is half the gap that spring force opens, computed here
+// from the returned geometry independently of computeNEBForces.
 TEST(OuterIterCompositionTraceGolden, FinalForceUsesTheMeasuredBand)
 {
-    auto result = runHarmonicOie(false);
+    const std::vector<double> rest_length_scale = {0.5, 1.0, 1.5, 1.0};
+    auto result =
+        runHarmonicOie(false, /*bent_band=*/false, rest_length_scale);
     ASSERT_NE(result.path, nullptr);
     ASSERT_FALSE(result.composition_trace.empty());
     auto& path = *result.path;
+    ASSERT_EQ(path.springRestLengths().size(), rest_length_scale.size());
+    const double k = gpr::neb::GPNEBConfig{}.spring_constant;
     for (int i = 0; i < path.numImages(); ++i) {
         auto& image = path.image(i);
         const auto [energy, gradient] = harmonicOracle()(image.positions);
@@ -521,6 +540,9 @@ TEST(OuterIterCompositionTraceGolden, FinalForceUsesTheMeasuredBand)
     path.computeNEBForces();
     double measured_max = 0.0;
     double perpendicular_max = 0.0;
+    double expected_max = 0.0;
+    double spring_min = std::numeric_limits<double>::infinity();
+    const auto& rest = path.springRestLengths();
     for (int i = 1; i + 1 < path.numImages(); ++i) {
         measured_max = std::max(measured_max, path.nebForce(i).norm());
         const auto& gradient = path.image(i).gradient;
@@ -528,8 +550,21 @@ TEST(OuterIterCompositionTraceGolden, FinalForceUsesTheMeasuredBand)
         const Eigen::VectorXd perpendicular =
             -gradient + gradient.dot(tangent) * tangent;
         perpendicular_max = std::max(perpendicular_max, perpendicular.norm());
+        const double d_plus =
+            (path.image(i + 1).positions - path.image(i).positions).norm();
+        const double d_minus =
+            (path.image(i).positions - path.image(i - 1).positions).norm();
+        const double spring =
+            k * ((d_plus - rest[static_cast<std::size_t>(i)]) -
+                 (d_minus - rest[static_cast<std::size_t>(i - 1)]));
+        spring_min = std::min(spring_min, std::abs(spring));
+        expected_max =
+            std::max(expected_max, std::hypot(perpendicular.norm(), spring));
     }
-    EXPECT_GT(measured_max, perpendicular_max + 1e-4);
+    ASSERT_GT(spring_min, 0.0);
+    const double margin = 0.5 * (expected_max - perpendicular_max);
+    ASSERT_GT(margin, 0.0);
+    EXPECT_GT(measured_max, perpendicular_max + margin);
     EXPECT_NEAR(result.composition_trace.back().max_oracle_force, measured_max,
                 1e-10);
 }
