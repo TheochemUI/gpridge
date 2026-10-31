@@ -4,6 +4,7 @@
 #include <cmath>
 #include <optional>
 #include "GPBandNodeAcquisition.h"
+#include "ReflectionEvenBand.h"
 
 #include "ArcTailOptimizer.h"
 #include "FixedTimeArc.h"
@@ -18,6 +19,7 @@ struct GPArcTailOptions {
     double maximumProposalDisplacement{.05};
     double surrogateHessianStep{1e-4};
     std::size_t maximumLearningBatches{}, learningBatchSize{1};
+    bool reflectionEvenProposals{false};
 };
 struct GPArcTailResult {
     ArcTailSearchResult native;
@@ -28,6 +30,8 @@ struct GPArcTailResult {
     std::size_t surrogateFiniteDifferenceHessians{};
     std::size_t fittedObservations{}, conditionedArchiveObservations{};
     std::size_t learningBatches{}, learningNativeValues{};
+    std::size_t reflectedProposals{};
+    double maximumReflectionCorrection{};
 };
 
 namespace detail {
@@ -151,6 +155,13 @@ GPArcTailResult optimizeGPArcTail(
         (!options.fixedTimeQuadrature || options.native.referenceForceGradient ||
          options.learningBatchSize == 0))
         throw std::invalid_argument("Band learning requires primitive fixed-time action and a positive batch size");
+    if(options.reflectionEvenProposals){
+        if(!options.fixedTimeQuadrature||options.native.referenceForceGradient)
+            throw std::invalid_argument("Outgoing reflection requires primitive fixed-time proposals");
+        if constexpr(requires{action.arcWeights();})
+            validateReflectionEvenBand(initial,action.arcWeights(),constraints,options.native.constraintTolerance);
+        else throw std::invalid_argument("Reflection search requires explicit imaginary-time links");
+    }
     GPArcTailResult result;
     std::vector<Eigen::VectorXd> observedPoints;
     std::vector<PotentialEvaluation> observedValues;
@@ -277,6 +288,11 @@ GPArcTailResult optimizeGPArcTail(
             for (std::size_t j = 0; j < candidate.size(); ++j)
                 candidate[j] += fraction * (proposal.path[j] - candidate[j]);
             const double candidateDuration=result.native.arcDuration+fraction*dt;
+            if(options.reflectionEvenProposals){
+                result.maximumReflectionCorrection=std::max(result.maximumReflectionCorrection,
+                    reflectOutgoingBand(candidate));
+                ++result.reflectedProposals;
+            }
             if(learningBatches<options.maximumLearningBatches){
                 if constexpr(requires{action.arcWeights();model.posteriorPointVariance(candidate).front().massGradientTrace;}){
                     const auto uncertainty=model.posteriorPointVariance(candidate);
