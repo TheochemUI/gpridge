@@ -1070,7 +1070,7 @@ typedef struct {
                                    eligible outer iteration. Default: 0.31 */
     long max_steps;           /**< Burst step cap; 0 = condition-driven.
                                    Default: 0 */
-    double alignment_cos_tol; /**< Minimum |cos| between the dimer axis and
+    double alignment_cos_tol; /**< Minimum absolute cosine between the dimer axis and
                                    the band tangent. Default: 0.85 */
     double force_tolerance;   /**< Dimer force criterion. Default: 0.05 */
     int dimer_max_phases;     /**< 0 = condition-driven. Default: 0 */
