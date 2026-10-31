@@ -1646,6 +1646,56 @@ TEST(MeasuredCurvatureSpectrum, CompleteIndexZeroExpansionReturnsItsHessian)
     EXPECT_LT((hessian - exact).norm(), 1e-12);
 }
 
+TEST(MeasuredCurvatureSpectrum, IndexZeroHessianFollowsARotatedPhysicalSpan)
+{
+    // The physical span is rotated off the coordinate axes and the measured
+    // basis is a different orthonormal frame of that span; the assembled
+    // Hessian must be the physical block in Cartesian coordinates, with no
+    // curvature along the excluded directions.
+    Eigen::MatrixXd frame(6, 6);
+    for (Eigen::Index i = 0; i < 6; ++i)
+        for (Eigen::Index j = 0; j < 6; ++j)
+            frame(i, j) = std::sin(0.7 * (i + 1) + 1.3 * (j + 1) * (i + 2));
+    const Eigen::HouseholderQR<Eigen::MatrixXd> qr(frame);
+    const Eigen::MatrixXd q = qr.householderQ();
+    const Eigen::MatrixXd physical = q.leftCols(4);
+    Eigen::Matrix4d block;
+    block << 2.0, 0.3, 0.0, 0.1, 0.3, 1.0, 0.2, 0.0, 0.0, 0.2, 0.5, 0.05, 0.1,
+        0.0, 0.05, 0.02;
+    const Eigen::MatrixXd exact = physical * block * physical.transpose();
+    Eigen::Matrix4d turn = Eigen::Matrix4d::Identity();
+    turn.topLeftCorner<2, 2>() << std::cos(0.4), -std::sin(0.4), std::sin(0.4),
+        std::cos(0.4);
+    const Eigen::MatrixXd basis = physical * turn;
+    const Eigen::MatrixXd hessian =
+        gpr::optim::measuredIndexZeroHessian(basis, physical, exact * basis);
+    ASSERT_EQ(hessian.rows(), 6);
+    EXPECT_LT((hessian - exact).norm(), 1e-12);
+    EXPECT_LT((hessian * q.rightCols(2)).norm(), 1e-12);
+}
+
+TEST(MeasuredCurvatureSpectrum, IndexZeroHessianAdmitsCurvatureWithinResolution)
+{
+    // An asymmetric action has a resolution of half its antisymmetric part;
+    // a lowest curvature within that resolution is not a measured negative,
+    // and one beyond it is.
+    const Eigen::MatrixXd physical = Eigen::MatrixXd::Identity(3, 3);
+    Eigen::Matrix3d action = Eigen::Matrix3d::Zero();
+    action.diagonal() << -0.004, 0.5, 1.0;
+    action(1, 2) = 0.01;
+    action(2, 1) = -0.01;
+    const auto spectrum = gpr::optim::analyzeMeasuredCurvature(physical, action);
+    ASSERT_TRUE(spectrum.valid);
+    ASSERT_GT(spectrum.resolution, 0.004);
+    EXPECT_EQ(gpr::optim::measuredIndexZeroHessian(physical, physical, action)
+                  .rows(),
+              3);
+    action(0, 0) = -2.0 * spectrum.resolution;
+    EXPECT_EQ(
+        gpr::optim::measuredIndexZeroHessian(physical, physical, action).size(),
+        0);
+}
+
 TEST(MeasuredCurvatureSpectrum, IncompleteExpansionHasNoIndexZeroHessian)
 {
     const Eigen::MatrixXd physical = Eigen::MatrixXd::Identity(6, 6).leftCols(4);
