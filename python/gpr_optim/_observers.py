@@ -155,7 +155,7 @@ def _snapshot(atoms: Any, energy: float, forces: np.ndarray):
 class ObservableDriver:
     """``attach`` / ``logfile`` / ``trajectory`` surface for a GP driver.
 
-    Subclasses call :meth:`_init_observers` in ``__init__`` and pass
+    Subclasses call ``_init_observers`` in ``__init__`` and pass
     :attr:`observers` to the calculator bridge.
     """
 
