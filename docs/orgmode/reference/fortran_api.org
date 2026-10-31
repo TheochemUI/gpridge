@@ -14,7 +14,7 @@ covers error handling, oracle failures and compiler requirements;
 
 ** ~ModelConfig~
 
-GP/TP model configuration.
+GP/TP model configuration (gpr_model_config_t). The initializers are gpr_model_config_defaults(), which ModelConfig() returns.
 
 =bind(C)=; the components follow the C struct in field order.
 
@@ -39,7 +39,7 @@ integer(c_int) :: use_ff_prior_mean = 0
 
 ** ~NEBConfig~
 
-NEB search configuration. Field order matches gpr_neb_config_t.
+NEB search configuration. Field order matches gpr_neb_config_t; the initializers are gpr_neb_config_defaults(), which NEBConfig() returns.
 
 =bind(C)=; the components follow the C struct in field order.
 
@@ -95,7 +95,7 @@ integer(c_int) :: use_ff_prior_mean = 0
 
 ** ~MinimizeConfig~
 
-Minimizer configuration.
+Minimizer configuration (gpr_minimize_config_t). The initializers are gpr_minimize_config_defaults(), which MinimizeConfig() returns.
 
 =bind(C)=; the components follow the C struct in field order.
 
@@ -186,6 +186,67 @@ integer(c_int) :: max_oracle_calls = 0
 real(c_double) :: energy_zero_level = 0.0d0
 #+end_src
 
+** ~NEBReport~
+
+Outcome of a NEB run (gpr_neb_report_t), from NEBResult%report.
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran
+integer(c_size_t) :: struct_size = 0
+integer(c_int) :: converged = 0
+integer(c_int) :: convergence_status = GPR_NEB_NOT_CONVERGED
+integer(c_int) :: gp_used = 0
+integer(c_int) :: max_energy_image = 0
+integer(c_long) :: oracle_calls = 0
+integer(c_long) :: oracle_calls_to_convergence = 0
+integer(c_long) :: callback_calls = 0
+integer(c_long) :: outer_iterations = 0
+integer(c_long) :: hyperparameter_refits = 0
+real(c_double) :: barrier = 0.0d0
+real(c_double) :: reverse_barrier = 0.0d0
+integer(c_int) :: dimer_ran = 0
+integer(c_int) :: dimer_converged = 0
+integer(c_long) :: dimer_oracle_calls = 0
+integer(c_long) :: mmf_bursts = 0
+#+end_src
+
+** ~OCINEBConfig~
+
+OCINEB dimer-burst controls (gpr_ocineb_config_t). The initializers are gpr_ocineb_config_defaults(), which OCINEBConfig() returns.
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran
+integer(c_int) :: use_mmf = 1
+real(c_double) :: trigger_force = 0.0d0
+real(c_double) :: trigger_factor = 0.31d0
+integer(c_long) :: max_steps = 0
+real(c_double) :: alignment_cos_tol = 0.85d0
+real(c_double) :: force_tolerance = 0.05d0
+integer(c_int) :: dimer_max_phases = 0
+integer(c_int) :: dimer_max_inner_iter = 0
+integer(c_int) :: dimer_max_rot_iter = 10
+integer(c_int) :: dimer_eval_image1 = 1
+real(c_double) :: perturb_along_tangent = 0.05d0
+real(c_double) :: max_burst_displacement = 0.0d0
+#+end_src
+
+** ~AtomsDescriptor~
+
+The C atoms descriptor (gpr_atoms_config_t). AtomsConfig(n, ...) fills it; it is public so its layout can be checked against the header.
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran
+integer(c_int) :: n_atoms_total = 0
+type(c_ptr) :: is_frozen = c_null_ptr
+type(c_ptr) :: atom_types = c_null_ptr
+type(c_ptr) :: atomic_nrs = c_null_ptr
+type(c_ptr) :: positions = c_null_ptr
+real(c_double) :: actdist_fro = 0.0d0
+#+end_src
+
 ** ~AtomsConfig~
 
 Atomic configuration for GP kernel (wraps opaque C handle).
@@ -248,6 +309,9 @@ Gaussian/Student-t process model (wraps opaque C handle).
 | ~%update~ | ~gpmodel_update~ |
 | ~%predict~ | ~gpmodel_predict~ |
 | ~%predict_variance~ | ~gpmodel_predict_variance~ |
+| ~%predict_full~ | ~gpmodel_predict_full~ |
+| ~%predict_batch~ | ~gpmodel_predict_batch~ |
+| ~%model_type~ | ~gpmodel_model_type~ |
 | ~%n_lengthscales~ | ~gpmodel_n_lengthscales~ |
 | ~%get_lengthscales~ | ~gpmodel_get_lengthscales~ |
 | ~%set_lengthscales~ | ~gpmodel_set_lengthscales~ |
@@ -324,6 +388,44 @@ subroutine gpmodel_predict_variance(self, R_query, var_E, var_G, n_coords, ierr)
   real(c_double), intent(out) :: var_G(*)
   integer, intent(in) :: n_coords
   integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%predict_full~
+
+Predict energy, gradient and their variances at a query point No INTENT on the outputs: an error leaves them unchanged.
+
+#+begin_src fortran
+subroutine gpmodel_predict_full(self, R_query, E_out, G_out, var_E, var_G, n_coords, ierr)
+  class(GPModel), intent(inout) :: self
+  real(c_double), intent(in) :: R_query(*)
+  real(c_double) :: E_out, G_out(*), var_E, var_G(*)
+  integer, intent(in) :: n_coords
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%predict_batch~
+
+Predict at n_queries points stored one after another in R_queries. var_E (n_queries) and var_G (n_queries*n_coords) are optional.
+
+#+begin_src fortran
+subroutine gpmodel_predict_batch(self, R_queries, E_out, G_out, n_queries, n_coords, ierr, var_E, var_G)
+  class(GPModel), intent(inout) :: self
+  real(c_double), intent(in) :: R_queries(*)
+  real(c_double) :: E_out(*), G_out(*)
+  integer, intent(in) :: n_queries, n_coords
+  integer, intent(out), optional :: ierr
+  real(c_double), intent(inout), optional, target, contiguous :: var_E(:)
+  real(c_double), intent(inout), optional, target, contiguous :: var_G(:)
+#+end_src
+
+*** ~%model_type~
+
+GPR_MODEL_GP or GPR_MODEL_TP
+
+#+begin_src fortran
+function gpmodel_model_type(self) result(model_type)
+  class(GPModel), intent(in) :: self
+  integer :: model_type
 #+end_src
 
 *** ~%n_lengthscales~
@@ -476,6 +578,8 @@ NEB result (wraps opaque C handle with path data).
 | ~%convergence_status~ | ~neb_convergence_status~ |
 | ~%outer_iterations~ | ~neb_outer_iterations~ |
 | ~%energies~ | ~neb_energies~ |
+| ~%max_energy_image~ | ~neb_max_energy_image~ |
+| ~%report~ | ~neb_report~ |
 | ~%is_valid~ | ~neb_is_valid~ |
 | ~%release~ | ~neb_release~ |
 
@@ -557,6 +661,28 @@ Energies of every image, endpoints included.
 subroutine neb_energies(self, energies, stat, errmsg)
   class(NEBResult), intent(in) :: self
   real(c_double), allocatable, intent(out) :: energies(:)
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
+*** ~%max_energy_image~
+
+0-based index of the highest-energy image.
+
+#+begin_src fortran
+function neb_max_energy_image(self) result(idx)
+  class(NEBResult), intent(in) :: self
+  integer :: idx
+#+end_src
+
+*** ~%report~
+
+Fill report (gpr_neb_report_t) from the result.
+
+#+begin_src fortran
+subroutine neb_report(self, report, stat, errmsg)
+  class(NEBResult), intent(in) :: self
+  type(NEBReport), intent(inout) :: report
   integer, intent(out), optional :: stat
   character(len=*), intent(inout), optional :: errmsg
 #+end_src
@@ -649,7 +775,7 @@ subroutine gpr_leps_energy(r, energy, gradient, ierr)
 
 ** ~gpr_version_string~
 
-Library version string, e.g. "0.3.0".
+Library version string, "major.minor.patch".
 
 #+begin_src fortran
 function gpr_version_string() result(version)
@@ -673,6 +799,95 @@ Check that the loaded library implements the ABI this module binds.
 subroutine gpr_check_abi(stat, errmsg)
   integer, intent(out), optional :: stat
   character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
+** ~gpr_version_components~
+
+Version components of the loaded library.
+
+#+begin_src fortran
+subroutine gpr_version_components(major, minor, patch)
+  integer, intent(out) :: major, minor, patch
+#+end_src
+
+** ~gpr_abi_version~
+
+ABI version of the loaded library (GPR_C_ABI_MAJOR/MINOR give this module's).
+
+#+begin_src fortran
+subroutine gpr_abi_version(major, minor)
+  integer, intent(out) :: major, minor
+#+end_src
+
+** ~gpr_status_name~
+
+Name of a status code, e.g. "GPR_ERR_ORACLE".
+
+#+begin_src fortran
+function gpr_status_name(status) result(name)
+  integer, intent(in) :: status
+  character(len=:), allocatable :: name
+#+end_src
+
+** ~gpr_last_status~
+
+Status of the last failing call on this thread; GPR_SUCCESS after a call that succeeded.
+
+#+begin_src fortran
+function gpr_last_status() result(status)
+  integer :: status
+#+end_src
+
+** ~gpr_backend_name~
+
+"slate", "scalapack", "kokkos", "cusolver", "stdpar" or "eigen".
+
+#+begin_src fortran
+function gpr_backend_name() result(name)
+  character(len=:), allocatable :: name
+#+end_src
+
+** ~gpr_backend_requires_mpi~
+
+True when the linear-algebra backend needs MPI initialized first.
+
+#+begin_src fortran
+function gpr_backend_requires_mpi() result(requires)
+  logical :: requires
+#+end_src
+
+** ~gpr_mpi_initialized~
+
+#+begin_src fortran
+function gpr_mpi_initialized() result(initialized)
+  logical :: initialized
+#+end_src
+
+** ~gpr_mpi_world_rank~
+
+Rank in MPI_COMM_WORLD, 0 without MPI.
+
+#+begin_src fortran
+function gpr_mpi_world_rank() result(rank)
+  integer :: rank
+#+end_src
+
+** ~gpr_mpi_world_size~
+
+Size of MPI_COMM_WORLD, 1 without MPI.
+
+#+begin_src fortran
+function gpr_mpi_world_size() result(size_)
+  integer :: size_
+#+end_src
+
+** ~gpr_omp_max_threads~
+
+OpenMP thread budget, 1 without OpenMP.
+
+#+begin_src fortran
+function gpr_omp_max_threads() result(threads)
+  integer :: threads
 #+end_src
 
 ** ~gpr_set_linalg_mode~
@@ -786,6 +1001,80 @@ subroutine gpr_minimize(oracle, R_init, atoms, config, R_final, E_final, converg
   type(c_ptr), intent(in), optional :: user_data
 #+end_src
 
+** ~gpr_neb_search_potential~
+
+NEB without a GP over a force callback of n_atoms = size(atomic_nrs) atoms (R_initial and R_final have 3*n_atoms values). box (3x3, row-major) defaults to zeros, an isolated system.
+
+#+begin_src fortran
+subroutine gpr_neb_search_potential(force, atomic_nrs, R_initial, R_final, n_images, config, result, stat, errmsg, box, user_data)
+  procedure(gpr_force_interface) :: force
+  integer, intent(in) :: atomic_nrs(:)
+  real(c_double), intent(in) :: R_initial(:), R_final(:)
+  integer, intent(in) :: n_images
+  type(NEBConfig), intent(in) :: config
+  type(NEBResult), intent(inout) :: result
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  real(c_double), intent(in), optional :: box(9)
+  type(c_ptr), intent(in), optional :: user_data
+#+end_src
+
+** ~gpr_neb_search_gp~
+
+GP-accelerated NEB (gpr_neb_search_gp): R_initial and R_final hold every atom of atoms (3*n_atoms values); frozen atoms stay put and the oracle sees full-length arrays. config%mode must be GPR_NEB_GP_OIE or GPR_NEB_GP_AIE. model defaults to the gprn NEB GP settings.
+
+#+begin_src fortran
+subroutine gpr_neb_search_gp(oracle, atoms, R_initial, R_final, n_images, config, result, stat, errmsg, model, user_data)
+  procedure(gpr_oracle_interface) :: oracle
+  type(AtomsConfig), intent(in) :: atoms
+  real(c_double), intent(in) :: R_initial(:), R_final(:)
+  integer, intent(in) :: n_images
+  type(NEBConfig), intent(in) :: config
+  type(NEBResult), intent(inout) :: result
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(ModelConfig), intent(in), optional, target :: model
+  type(c_ptr), intent(in), optional :: user_data
+#+end_src
+
+** ~gpr_neb_search_gp_potential~
+
+gpr_neb_search_gp over a force callback. The callback receives the atomic numbers of atoms; box (3x3, row-major) is absent for an isolated system.
+
+#+begin_src fortran
+subroutine gpr_neb_search_gp_potential(force, atoms, R_initial, R_final, n_images, config, result, stat, errmsg, model, box, user_data)
+  procedure(gpr_force_interface) :: force
+  type(AtomsConfig), intent(in) :: atoms
+  real(c_double), intent(in) :: R_initial(:), R_final(:)
+  integer, intent(in) :: n_images
+  type(NEBConfig), intent(in) :: config
+  type(NEBResult), intent(inout) :: result
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(ModelConfig), intent(in), optional, target :: model
+  real(c_double), intent(in), optional, target :: box(9)
+  type(c_ptr), intent(in), optional :: user_data
+#+end_src
+
+** ~gpr_ocineb_search~
+
+GP-NEB with dimer bursts on the climbing image (gpr_ocineb_search). Arguments as gpr_neb_search_gp; oci defaults to OCINEBConfig().
+
+#+begin_src fortran
+subroutine gpr_ocineb_search(oracle, atoms, R_initial, R_final, n_images, config, result, stat, errmsg, oci, model, user_data)
+  procedure(gpr_oracle_interface) :: oracle
+  type(AtomsConfig), intent(in) :: atoms
+  real(c_double), intent(in) :: R_initial(:), R_final(:)
+  integer, intent(in) :: n_images
+  type(NEBConfig), intent(in) :: config
+  type(NEBResult), intent(inout) :: result
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(OCINEBConfig), intent(in), optional, target :: oci
+  type(ModelConfig), intent(in), optional, target :: model
+  type(c_ptr), intent(in), optional :: user_data
+#+end_src
+
 ** ~gpr_dimer_config_defaults~
 
 gpr_dimer_config_defaults() of the loaded library; equal to a default-initialized DimerConfig.
@@ -793,6 +1082,42 @@ gpr_dimer_config_defaults() of the loaded library; equal to a default-initialize
 #+begin_src fortran
 function gpr_dimer_config_defaults() result(config)
   type(DimerConfig) :: config
+#+end_src
+
+** ~gpr_model_config_defaults~
+
+gpr_model_config_defaults() of the loaded library.
+
+#+begin_src fortran
+function gpr_model_config_defaults() result(config)
+  type(ModelConfig) :: config
+#+end_src
+
+** ~gpr_neb_config_defaults~
+
+gpr_neb_config_defaults() of the loaded library.
+
+#+begin_src fortran
+function gpr_neb_config_defaults() result(config)
+  type(NEBConfig) :: config
+#+end_src
+
+** ~gpr_minimize_config_defaults~
+
+gpr_minimize_config_defaults() of the loaded library.
+
+#+begin_src fortran
+function gpr_minimize_config_defaults() result(config)
+  type(MinimizeConfig) :: config
+#+end_src
+
+** ~gpr_ocineb_config_defaults~
+
+gpr_ocineb_config_defaults() of the loaded library.
+
+#+begin_src fortran
+function gpr_ocineb_config_defaults() result(config)
+  type(OCINEBConfig) :: config
 #+end_src
 
 * Named constants
@@ -820,7 +1145,7 @@ function gpr_dimer_config_defaults() result(config)
 | Name | Value |
 |------+-------|
 | ~GPR_C_ABI_MAJOR~ | 1 |
-| ~GPR_C_ABI_MINOR~ | 1 |
+| ~GPR_C_ABI_MINOR~ | 2 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 
@@ -837,6 +1162,7 @@ function gpr_dimer_config_defaults() result(config)
 | ~GPR_DIMER_STOP_INVALID_ATOMS~ | 8 |
 | ~GPR_DIMER_STOP_ORACLE_BUDGET~ | 9 |
 | ~GPR_DIMER_STOP_INVALID_PARAMETERS~ | 10 |
+| ~GPR_DIMER_STOP_MEASURED_INDEX_ZERO~ | 11 |
 
 ** How a NEB converged (gpr_neb_status_t)
 
