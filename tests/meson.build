@@ -199,6 +199,7 @@ quantum_standalone = [
     ['gp_arc_frozen_prediction', 'GPArcFrozenPredictionTest.cpp'],
     ['gp_band_learning', 'GPBandLearningTest.cpp'],
     ['gp_rejected_band_conditioning', 'GPRejectedBandConditioningTest.cpp'],
+    ['gp_initial_native_conditioning', 'GPInitialNativeConditioningTest.cpp'],
     ['reflection_even_band', 'ReflectionEvenBandTest.cpp'],
     ['reflection_projection', 'ReflectionProjectionTest.cpp'],
     ['positive_arc_action', 'PositiveArcActionTest.cpp'],
