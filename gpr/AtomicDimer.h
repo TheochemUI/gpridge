@@ -223,6 +223,10 @@ enum class DimerRelaxationTerminationReason {
     ForceConverged,
     MeasuredNonDescent,
     DegenerateProbe,
+    /// The final oracle stencil refused a midpoint within one dimer
+    /// separation of a complete measured expansion that resolved no
+    /// negative curvature; getMeasuredIndexZeroHessian() holds that Hessian.
+    MeasuredIndexZero,
     UninformativeRotation,
     AlignmentLoss,
     PhaseBudget,
@@ -738,6 +742,17 @@ public:
     getRelaxationTerminationReason() const noexcept
     {
         return relaxation_termination_reason_;
+    }
+
+    /// Cartesian Hessian of the complete measured expansion at the midpoint
+    /// a MeasuredIndexZero relaxation stopped on, rigid directions zero.
+    /// Empty after any other termination.
+    [[nodiscard]] Eigen::MatrixXd getMeasuredIndexZeroHessian() const
+    {
+        if (relaxation_termination_reason_ !=
+            DimerRelaxationTerminationReason::MeasuredIndexZero)
+            return {};
+        return measured_index_zero_hessian_;
     }
 
     /// Evaluate exactly one GP-surrogate relaxation action without invoking the
@@ -1644,6 +1659,12 @@ private:
     /// same midpoint again is the surrogate's fixed point the oracle
     /// rejects, and no further rows there change it.
     gpr::Coord last_refused_midpoint_;
+    /// Complete measured expansion with no resolved negative curvature: the
+    /// midpoint it was measured at and its Cartesian Hessian. A refusal
+    /// within one dimer separation of that midpoint repeats a measurement
+    /// whose forward differences already carry that much truncation.
+    gpr::Coord measured_index_zero_midpoint_;
+    Eigen::MatrixXd measured_index_zero_hessian_;
     double last_trial_force_variance_ =
         std::numeric_limits<double>::quiet_NaN();
     /// UA-Dimer: remove the axial component of the rotational force in the
