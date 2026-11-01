@@ -10120,6 +10120,7 @@ void AtomicDimerTest::verifySoftSecondModeRefinement(bool missing_measurement,
     initializeTriatomicDimerForHssvdTest(dimer, reference);
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
     dimer.dimer_sep = 1e-3;
+    dimer.max_iter_new_pairs.setZero();
     dimer.transition_param.max_step_length = max_step;
     dimer.stop_citeria_dimer.force = 1e-5;
     dimer.atoms_config.atomic_masses = Eigen::Vector3d::Ones();
@@ -10226,6 +10227,7 @@ void AtomicDimerTest::verifyIndexZeroRefinementClimbs(double gradient,
     initializeTriatomicDimerForHssvdTest(dimer, reference);
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
     dimer.dimer_sep = 1e-3;
+    dimer.max_iter_new_pairs.setZero();
     dimer.transition_param.max_step_length = 0.1;
     dimer.stop_citeria_dimer.force = tolerance;
     dimer.atoms_config.atomic_masses = Eigen::Vector3d::Constant(mass);
@@ -10300,6 +10302,7 @@ void AtomicDimerTest::verifyRefinementAbandonsALinearDescent(
     initializeTriatomicDimerForHssvdTest(dimer, reference);
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
     dimer.dimer_sep = 1e-3;
+    dimer.max_iter_new_pairs.setZero();
     dimer.transition_param.max_step_length = max_step;
     dimer.stop_citeria_dimer.force = 0.025;
     dimer.atoms_config.atomic_masses = Eigen::Vector3d::Ones();
@@ -10368,6 +10371,7 @@ void AtomicDimerTest::verifyRefinementCorrectsAWrongSoftCurvature()
     initializeTriatomicDimerForHssvdTest(dimer, reference);
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
     dimer.dimer_sep = 1e-3;
+    dimer.max_iter_new_pairs.setZero();
     dimer.transition_param.max_step_length = 0.1;
     dimer.stop_citeria_dimer.force = 0.025;
     dimer.atoms_config.atomic_masses = Eigen::Vector3d::Ones();
@@ -10935,6 +10939,7 @@ void AtomicDimerTest::verifyTransverseCurvatureContradictionRefits(
     dimer.profile_phase_timing_ = true;
     dimer.stop_citeria_dimer.force = 0.0514221;
     dimer.dimer_sep = 1e-3;
+    dimer.max_iter_new_pairs.setZero();
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
 
     gpr::Coord axis = gpr::Coord::Zero(1, reference.cols());
@@ -11007,6 +11012,7 @@ void AtomicDimerTest::verifyMeasuredCurvatureIsLocal(bool verify_step)
     setObservedDataAndFitGPR(surrogate.stencilTraining(reference));
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
     dimer.dimer_sep = 1e-3;
+    dimer.max_iter_new_pairs.setZero();
     Eigen::VectorXd direction = Eigen::VectorXd::Zero(reference.cols());
     const Eigen::Vector3d bond =
         (reference.row(0).segment<3>(3) - reference.row(0).head<3>())
@@ -11411,6 +11417,7 @@ void AtomicDimerTest::verifyMeasuredEscapeFloor()
     std::fill_n(dimer.atoms_config.cell, 9, 0.0);
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
     dimer.dimer_sep = 1.0e-2;
+    dimer.max_iter_new_pairs.setZero();
     dimer.ratio_at_limit = 0.0;
     const double separation = std::max(dimer.dimer_sep, 1.0e-3);
     const double floor = separation * 1.0e-3;
@@ -11588,6 +11595,7 @@ void AtomicDimerTest::verifyTransverseRefinementHardCase(double gradient)
     initializeTriatomicDimerForHssvdTest(dimer, reference);
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
     dimer.dimer_sep = 1e-3;
+    dimer.max_iter_new_pairs.setZero();
     dimer.transition_param.max_step_length = 0.1;
     dimer.stop_citeria_dimer.force = 1e-6;
     dimer.atoms_config.atomic_masses = Eigen::Vector3d::Ones();
@@ -11687,6 +11695,7 @@ void AtomicDimerTest::verifyRefinementRejectsInaccurateTrialBelowFloor()
     initializeTriatomicDimerForHssvdTest(dimer, reference);
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
     dimer.dimer_sep = 1e-3;
+    dimer.max_iter_new_pairs.setZero();
     dimer.transition_param.max_step_length = 0.4;
     dimer.stop_citeria_dimer.force = 1e-6;
     dimer.atoms_config.atomic_masses = Eigen::Vector3d::Ones();
