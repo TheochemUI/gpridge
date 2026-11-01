@@ -19,13 +19,13 @@ print("CHECK mass_work", (2*3)*(5/2)+(4*7)*(11/4) == 3*5+7*11);
 print("CHECK unresolved_input_energy", 3 < 6*(2^7+2^7));
 /* 64 significant bits model extended arithmetic without a binary64 square.
    E(t)=e*t^3 supplies exact representable endpoint energies and gradients. */
-for exponent in [|-540, 540|] do {
-    s = round(2^exponent, D, RN);
-    if (exponent < 0) then e = 2^(-1000) else e = 2^1000;
+for step_exponent in [|-540, 540|] do {
+    s = round(2^step_exponent, D, RN);
+    if (step_exponent < 0) then e = 2^(-1000) else e = 2^1000;
     g1 = round(3*e/s, D, RN);
     work = round(g1*s, 64, RN);
     eta = round(round(3*work, 64, RN)-round(6*e, 64, RN), 64, RN);
     correction = round(round(eta/s, 64, RN)/s, 64, RN);
-    print("CHECK scaled_extreme", exponent, correction == 3*e/s^2);
+    print("CHECK scaled_extreme", step_exponent, correction == 3*e/s^2);
 };
 quit;
