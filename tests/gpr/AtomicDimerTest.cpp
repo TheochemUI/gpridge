@@ -11840,9 +11840,9 @@ void AtomicDimerTest::verifyRefinementHonoursEveryOracleProbeBudget()
     const auto model_epoch = dimer.gpr_model->factorEpoch();
     const bool full_refit = dimer.curvature_requires_full_refit_;
 
-    // The wrong soft curvature rejects the first trial. Two steering-mode
-    // measurements are requested at that same origin, but only one fits
-    // within the caller's remaining oracle budget.
+    // The wrong soft curvature rejects the trial and its smaller retry.
+    // The caller's oracle budget prevents any further probe and leaves
+    // the unaccepted starting state unchanged.
     EXPECT_FALSE(dimer.refineSaddleFromMeasuredHessian(model, oracle));
     EXPECT_EQ(totalRecoveryCalls(calls), 2u);
     EXPECT_EQ(dimer.getNumEvaluations(), 2);
