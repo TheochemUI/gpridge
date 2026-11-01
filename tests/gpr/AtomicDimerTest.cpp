@@ -12324,6 +12324,7 @@ protected:
     void prepare(double mass = 1.0, double energy_zero = 0.0,
                  bool fit_model = false)
     {
+        initializeRecoveryCommunicator();
         reference.resize(1, 9);
         reference << 0.0, 0.0, 0.0, 1.2, 0.0, 0.0, 0.2, 1.1, 0.0;
         initializeTriatomicDimerForHssvdTest(dimer, reference);
