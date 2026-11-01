@@ -183,8 +183,8 @@ public:
     void verifyRefinementCorrectsAWrongSoftCurvature();
     void verifyRefinementHonoursEveryOracleProbeBudget();
     void verifyRefinementAbandonsALinearDescent(double slope, double floor,
-                                              std::size_t expected_calls,
-                                              double max_step);
+                                                std::size_t expected_calls,
+                                                double max_step);
     void verifyIndexZeroRefinementClimbs(double gradient, double tolerance,
                                          double mass = 1.0);
     void verifyTransverseRefinementHardCase(double gradient);

@@ -1093,8 +1093,8 @@ void AtomicDimer::logPhaseTimingSummary(double elapsed_seconds)
             << "s across " << fixed_theta_refresh_calls_ << " calls\n";
     log_man << " GP predict: " << gp_predict_seconds_ << "s"
             << " across " << gp_predict_calls_ << " calls\n";
-    log_man << " GP mode: " << gp_mode_seconds_ << "s across "
-            << gp_mode_calls_ << " calls\n";
+    log_man << " GP mode: " << gp_mode_seconds_ << "s across " << gp_mode_calls_
+            << " calls\n";
     log_man << "   mean: " << gp_predict_mean_seconds_ << "s across "
             << gp_predict_mean_calls_ << " calls\n";
     log_man << "   variance: " << gp_predict_variance_seconds_ << "s across "
@@ -2497,7 +2497,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         gpr::Coord geometry(1, positions.size());
         geometry.row(0) = positions.transpose();
         return gpr::optim::massWeightedPhysicalCurvatureBasis(geometry,
-                                                               atoms_config);
+                                                              atoms_config);
     };
     // Probes stay out of the training set; every rank uses the root's
     // measurement, so every rank takes the same steps.
@@ -2538,10 +2538,9 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     const gpr::ScaleFreeTrustConfig trust_config;
     double radius = limit;
     log_man << "Measured partitioned RFO from the stencil Hessian: " << dof
-            << " coordinates, step limit " << limit << ", radius "
-            << radius << ", start energy " << start_energy
-            << ", force " << force << ", tolerance " << tolerance
-            << ", saddle energy floor "
+            << " coordinates, step limit " << limit << ", radius " << radius
+            << ", start energy " << start_energy << ", force " << force
+            << ", tolerance " << tolerance << ", saddle energy floor "
             << (std::isfinite(saddle_energy_floor_) && E_zero_level.size() > 0
                     ? saddle_energy_floor_ - E_zero_level(0, 0)
                     : std::numeric_limits<double>::quiet_NaN())
@@ -2562,7 +2561,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     // Symmetric secant update (Murtagh-Sargent and Powell-symmetric-Broyden,
     // weighted by the angle between the residual and the step) that makes
     // the mass-weighted model map ~s~ onto the measured gradient change ~y~.
-    const auto bofill = [&](const Eigen::VectorXd& s, const Eigen::VectorXd& y) {
+    const auto bofill = [&](const Eigen::VectorXd& s,
+                            const Eigen::VectorXd& y) {
         const Eigen::VectorXd residual = y - model * s;
         const double rs = residual.dot(s);
         const double ss = s.squaredNorm();
@@ -2570,9 +2570,9 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         if (!(ss > 0.0) || !(rr > 0.0)) return;
         const double phi = rs * rs / (rr * ss);
         Eigen::MatrixXd update =
-            (1.0 - phi) * ((residual * s.transpose() + s * residual.transpose()) /
-                               ss -
-                           rs / (ss * ss) * s * s.transpose());
+            (1.0 - phi) *
+            ((residual * s.transpose() + s * residual.transpose()) / ss -
+             rs / (ss * ss) * s * s.transpose());
         if (std::abs(rs) > 0.0)
             update += phi * residual * residual.transpose() / rs;
         if (update.allFinite()) model += 0.5 * (update + update.transpose());
@@ -2620,10 +2620,9 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 gpr::Observation action;
                 if (!probe(x + direction, action)) return false;
                 const Eigen::VectorXd s = direction.cwiseProduct(root);
-                const Eigen::VectorXd y =
-                    (action.G.row(0) - current.G.row(0))
-                        .transpose()
-                        .cwiseQuotient(root);
+                const Eigen::VectorXd y = (action.G.row(0) - current.G.row(0))
+                                              .transpose()
+                                              .cwiseQuotient(root);
                 if (!y.allFinite()) return false;
                 bofill(s, y);
             }
@@ -2702,7 +2701,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         if (!(length > 0.0) || !displacement.allFinite()) break;
         // Clamp in homogeneous coordinates, including the t = 0 hard
         // case, so no unbounded affine step needs to be formed.
-        const bool clamped = homogeneous == 0.0 || length > radius * homogeneous;
+        const bool clamped =
+            homogeneous == 0.0 || length > radius * homogeneous;
         if (clamped) {
             weighted *= radius / length;
             displacement *= radius / length;
@@ -2734,7 +2734,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             0.5 * weighted.dot(predicted_change);
         const double measured_energy_change = trial.E(0, 0) - current.E(0, 0);
         const double energy_floor =
-            tolerance * gpr::forceDualNorm(displacement, convergence_force_norm);
+            tolerance *
+            gpr::forceDualNorm(displacement, convergence_force_norm);
         const double energy_error =
             std::abs(measured_energy_change - predicted_energy_change);
         const double ratio =
@@ -2762,8 +2763,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             // A trial the stored coordinates cannot tell from the current
             // point ends the walk: the radius is below coordinate
             // resolution.
-            if (gpr::optim::coordinatesCoincideAtRoundoff(trial.R,
-                                                          current.R)) {
+            if (gpr::optim::coordinatesCoincideAtRoundoff(trial.R, current.R)) {
                 log_man << "Measured partitioned RFO: the radius collapsed "
                            "to coordinate resolution after "
                         << rejected << " rejected steps; the walk ends.\n";
@@ -2779,8 +2779,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         if (std::isfinite(saddle_energy_floor_) && E_zero_level.size() > 0 &&
             trial.E(0, 0) + E_zero_level(0, 0) < saddle_energy_floor_) {
             log_man << "Measured partitioned RFO: step " << steps + 1
-                    << " measured "
-                    << trial.E(0, 0) + E_zero_level(0, 0)
+                    << " measured " << trial.E(0, 0) + E_zero_level(0, 0)
                     << " eV, below the saddle energy floor "
                     << saddle_energy_floor_ << " eV; abandoning the walk.\n";
             abandoned = true;
@@ -2821,9 +2820,10 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             << (current.R.row(0).transpose() - origin).norm()
             << ", energy change " << current.E(0, 0) - start_energy
             << ", force " << force
-            << (converged    ? ", index-one model."
-                : collapsed  ? ", radius collapsed; the search continues from here."
-                             : ", index one not reached.")
+            << (converged ? ", index-one model."
+                : collapsed
+                    ? ", radius collapsed; the search continues from here."
+                    : ", index one not reached.")
             << "\n";
     return true;
 }

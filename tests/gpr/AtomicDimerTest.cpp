@@ -10388,8 +10388,8 @@ void AtomicDimerTest::verifyRefinementCorrectsAWrongSoftCurvature()
             Eigen::Map<const Eigen::VectorXd>(positions, 3 * n);
         const Eigen::VectorXd d = x - reference.row(0).transpose();
         const double t = v.dot(d), s = w.dot(d), r = u.dot(d);
-        *energy = -0.5 * a * t * t + b * s + 0.5 * K * s * s +
-                  0.5 * stiff * r * r;
+        *energy =
+            -0.5 * a * t * t + b * s + 0.5 * K * s * s + 0.5 * stiff * r * r;
         Eigen::Map<Eigen::VectorXd>(forces, 3 * n) =
             -(-a * t * v + (b + K * s) * w + stiff * r * u);
     });
@@ -11708,8 +11708,7 @@ void AtomicDimerTest::verifyRefinementRejectsInaccurateTrialBelowFloor()
     constexpr double gradient = 1e-3, k = 0.5, q = 50.0, stiff = 2.0;
     const Eigen::MatrixXd transverse =
         Eigen::MatrixXd::Identity(dof, dof) - v * v.transpose();
-    const Eigen::MatrixXd hessian =
-        k * v * v.transpose() + stiff * transverse;
+    const Eigen::MatrixXd hessian = k * v * v.transpose() + stiff * transverse;
     gpr::Observation midpoint;
     midpoint.R = reference;
     midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
@@ -11728,12 +11727,10 @@ void AtomicDimerTest::verifyRefinementRejectsInaccurateTrialBelowFloor()
             reference.row(0).transpose();
         const double t = v.dot(d);
         const Eigen::VectorXd orthogonal = d - t * v;
-        *energy = gradient * t + 0.5 * k * t * t -
-                  0.25 * q * t * t * t * t +
+        *energy = gradient * t + 0.5 * k * t * t - 0.25 * q * t * t * t * t +
                   0.5 * stiff * orthogonal.squaredNorm();
         Eigen::Map<Eigen::VectorXd>(forces, 3 * n) =
-            -((gradient + k * t - q * t * t * t) * v +
-              stiff * orthogonal);
+            -((gradient + k * t - q * t * t * t) * v + stiff * orthogonal);
         if (calls == 1) {
             // The radius is 0.4: the true change is -0.2796 while the
             // local quadratic predicts +0.0404, so the trial contracts.
