@@ -124,7 +124,10 @@ template <typename Oracle, typename BatchOracle>
 OwnedImageState evaluateOwnedOraclePositions(const Eigen::MatrixXd& positions,
                                              const Oracle& oracle,
                                              const BatchOracle* batch_oracle,
-                                             Eigen::Index batch_chunk)
+                                             Eigen::Index batch_chunk,
+                                             const std::pair<double,
+                                                             Eigen::VectorXd>*
+                                                 measured_center = nullptr)
 {
     const Eigen::Index count = positions.cols();
     const Eigen::Index dimension = positions.rows();
@@ -143,24 +146,33 @@ OwnedImageState evaluateOwnedOraclePositions(const Eigen::MatrixXd& positions,
     };
     const pot::OracleBatchLayout layout =
         pot::OracleBatchLayout::world(batch_chunk);
+    // Column zero keeps its original owner and participates in the same
+    // bitwise union as the measured displacement rows.
+    if (measured_center != nullptr && count > 0 && layout.rank == 0)
+        keep(0, measured_center->first, measured_center->second);
     const bool batched = batch_oracle != nullptr && *batch_oracle;
     for (const auto& group: pot::ownedOracleGroups(count, layout)) {
+        std::vector<Eigen::Index> pending;
+        pending.reserve(group.size());
+        for (const Eigen::Index i: group)
+            if (!local.valid[static_cast<std::size_t>(i)]) pending.push_back(i);
+        if (pending.empty()) continue;
         if (batched) {
             try {
                 std::vector<Eigen::VectorXd> owned;
-                owned.reserve(group.size());
-                for (const Eigen::Index i: group)
+                owned.reserve(pending.size());
+                for (const Eigen::Index i: pending)
                     owned.push_back(positions.col(i));
                 const auto rows = (*batch_oracle)(owned);
-                if (rows.size() == group.size()) {
-                    for (std::size_t k = 0; k < group.size(); ++k)
-                        keep(group[k], rows[k].first, rows[k].second);
+                if (rows.size() == pending.size()) {
+                    for (std::size_t k = 0; k < pending.size(); ++k)
+                        keep(pending[k], rows[k].first, rows[k].second);
                 }
             } catch (...) {
             }
             continue;
         }
-        for (const Eigen::Index i: group) {
+        for (const Eigen::Index i: pending) {
             try {
                 const auto [energy, gradient] = oracle(positions.col(i));
                 keep(i, energy, gradient);
