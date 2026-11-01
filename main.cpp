@@ -2785,18 +2785,25 @@ static int runGprd(int argc, char** argv)
                 // refinement rows, all within one stencil step of the
                 // midpoint it leaves, stay out of the training set.
                 continued_direction.resize(0);
-                // A refinement that ends without an index-one model, or
-                // steps below the saddle energy floor, has left the saddle
-                // region; the order-one restart from the same stencil
-                // Hessian takes over at the refused midpoint.
+                // A refinement that steps below the saddle energy floor or
+                // beyond its reach has left the saddle region; the
+                // order-one restart from the same stencil Hessian takes
+                // over at the refused midpoint. A refinement that moved and
+                // ended, with or without an index-one model, hands its end
+                // point to the next search.
                 const bool refined = atomic_dimer.refineSaddleFromMeasuredHessian(
                     verdict.cartesian_hessian, potential);
-                if (!refined || !atomic_dimer.lastRefinementReachedIndexOne()) {
+                if (refined && !atomic_dimer.lastRefinementReachedIndexOne() &&
+                    shouldReportProcessStatus())
+                    std::cout << "Soft second mode: the measured refinement "
+                                 "ended without an index-one model; the "
+                                 "search continues from its end point.\n";
+                if (!refined) {
                     if (shouldReportProcessStatus())
                         std::cout << "Soft second mode: the measured "
-                                     "refinement did not reach an index-one "
-                                     "model; order-one restart from the "
-                                     "stencil Hessian.\n";
+                                     "refinement left the saddle region; "
+                                     "order-one restart from the stencil "
+                                     "Hessian.\n";
                     if (!atomic_dimer.restartFromHigherOrderPoint(
                             verdict.cartesian_hessian, verdict.kick,
                             verdict.refinement_rows, potential))

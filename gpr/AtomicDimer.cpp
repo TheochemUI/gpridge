@@ -2550,6 +2550,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             << " (relative to the zero level).\n";
     bool converged = false;
     bool abandoned = false;
+    bool collapsed = false;
     last_refinement_reached_index_one_ = false;
     Eigen::Index steps = 0;
     Eigen::Index rejected = 0;
@@ -2762,8 +2763,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             if (radius < 1e-3 * limit) {
                 log_man << "Measured partitioned RFO: the radius collapsed "
                            "after "
-                        << rejected << " rejected steps; abandoning the walk.\n";
-                abandoned = true;
+                        << rejected << " rejected steps; the walk ends.\n";
+                collapsed = true;
                 break;
             }
             continue;
@@ -2797,8 +2798,12 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         // measured refresh of the steering modes instead. A boundary step
         // whose energy the model predicts closely, with the gradient change
         // not opposed, grows the radius back.
-        if (agreement < trust_config.rho_shrink) refresh_due = true;
-        if (agreement < 0.0) {
+        // A gradient change over a step shorter than the probe step is
+        // below what the oracle resolves and judges nothing.
+        const bool resolvable = displacement.norm() >= probe_step;
+        if (resolvable && agreement < trust_config.rho_shrink)
+            refresh_due = true;
+        if (resolvable && agreement < 0.0) {
             radius *= trust_config.shrink_factor;
         } else if (displacement.norm() >= 0.9 * radius && energy_close &&
                    radius < maximum_radius) {
@@ -2811,6 +2816,9 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         force = next;
         ++steps;
     }
+    // A walk that left the saddle region, or made no step, leaves the
+    // refused midpoint to the order-one restart. A walk whose radius
+    // collapsed after moving hands its end point to the next search.
     if (steps == 0 || abandoned) return false;
     last_refinement_reached_index_one_ = converged;
     retainStructuralObservation(current);
@@ -2832,7 +2840,9 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             << (current.R.row(0).transpose() - origin).norm()
             << ", energy change " << current.E(0, 0) - start_energy
             << ", force " << force
-            << (converged ? ", index-one model." : ", index one not reached.")
+            << (converged    ? ", index-one model."
+                : collapsed  ? ", radius collapsed; the search continues from here."
+                             : ", index one not reached.")
             << "\n";
     return true;
 }
