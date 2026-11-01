@@ -12517,5 +12517,24 @@ TEST(EndpointHermiteCurvatureTest, InvalidEndpointDataGivesNoCorrection)
                      0.0);
 }
 
+TEST(EndpointHermiteCurvatureTest,
+     EnergyOriginPreservesRawMeasurementResolution)
+{
+    const double extensive_origin = std::ldexp(1.0, 60);
+    ASSERT_DOUBLE_EQ(extensive_origin + 1.0, extensive_origin);
+    EXPECT_DOUBLE_EQ(gpr::optim::endpointHermiteDirectionalCorrection(
+                         Eigen::Vector2d(1.0, 0.0), Eigen::Vector2d::Zero(),
+                         Eigen::Vector2d(3.0, 0.0), 0.0, 0.0, extensive_origin),
+                     0.0);
+
+    const double resolved_origin = std::ldexp(1.0, 20);
+    ASSERT_DOUBLE_EQ((resolved_origin + 14.0) - resolved_origin, 14.0);
+    EXPECT_DOUBLE_EQ(
+        gpr::optim::endpointHermiteDirectionalCorrection(
+            Eigen::Vector2d(2.0, 0.0), Eigen::Vector2d(1.0, 0.0),
+            Eigen::Vector2d(17.0, 10.0), 0.0, 14.0, resolved_origin),
+        6.0);
+}
+
 } /* namespace tests */
 } /* namespace gpr */
