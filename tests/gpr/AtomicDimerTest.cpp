@@ -12719,6 +12719,43 @@ protected:
         EXPECT_FALSE(dimer.getConverged());
     }
 
+    void verifyCollectiveRefusal()
+    {
+        prepare();
+        auto potential = oracle();
+        gpr::Observation raw;
+        ASSERT_TRUE(refineRaw(potential, raw));
+        ASSERT_EQ(raw.R.rows(), 1);
+        const gpr::Observation previous = dimer.finalMidpoint();
+        const auto calls = dimer.getTotalForceCalls();
+        const auto epoch = dimer.getGPRModel()->factorEpoch();
+        int rank = 0, ranks = 1;
+#ifdef GPR_HAVE_MPI
+        int mpi_active = 0;
+        MPI_Initialized(&mpi_active);
+        if (mpi_active) {
+            MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+            MPI_Comm_size(MPI_COMM_WORLD, &ranks);
+        }
+#endif
+        Eigen::MatrixXd local_frame = certified_frame;
+        if (rank == (ranks > 1 ? 1 : 0)) local_frame.resize(0, 0);
+        EXPECT_FALSE(dimer.commitExternallyCertifiedRefinement(
+            raw, hessian, local_frame, true));
+        EXPECT_FALSE(dimer.getConverged());
+        EXPECT_EQ(dimer.finalMidpoint().R, previous.R);
+        EXPECT_EQ(dimer.finalMidpoint().E, previous.E);
+        EXPECT_EQ(dimer.finalMidpoint().G, previous.G);
+        EXPECT_EQ(dimer.getFinalCurvature(), 77.0);
+        EXPECT_EQ(dimer.getTotalForceCalls(), calls);
+        EXPECT_EQ(dimer.getGPRModel()->factorEpoch(), epoch);
+        ASSERT_TRUE(commit(raw, hessian, true));
+        EXPECT_TRUE(dimer.getConverged());
+        EXPECT_EQ(dimer.getFinalCoordOfMidPoint(), raw.R.row(0).transpose());
+        EXPECT_EQ(dimer.getTotalForceCalls(), calls);
+        EXPECT_EQ(dimer.getGPRModel()->factorEpoch(), epoch);
+    }
+
     gpr::Coord reference;
     Eigen::VectorXd uphill, transverse, other;
     Eigen::MatrixXd hessian, certified_frame;
@@ -12758,6 +12795,11 @@ TEST_F(MeasuredRefinementTerminalTest, UnequalMassModeUsesCartesianUnits)
 TEST_F(MeasuredRefinementTerminalTest, PartialRefreshCannotPublishRawCandidate)
 {
     verifyPartialBudget();
+}
+
+TEST_F(MeasuredRefinementTerminalTest, OneRankRefusalPreventsEveryCommit)
+{
+    verifyCollectiveRefusal();
 }
 
 } /* namespace tests */
