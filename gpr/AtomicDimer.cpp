@@ -2533,9 +2533,9 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                                  transition_param.max_step_length > 0.0
                              ? transition_param.max_step_length
                              : std::max(dimer_sep, 1.0e-3);
-    // The Cartesian radius starts at the translation limit. The trust
-    // ratio of measured to modelled energy change contracts and grows it
-    // under the scale-free trust-region thresholds.
+    // The Cartesian radius starts at the translation limit, which bounds
+    // it. The energy-model score contracts and restores it under the
+    // scale-free trust-region thresholds.
     const gpr::ScaleFreeTrustConfig trust_config;
     double radius = limit;
     log_man << "Measured partitioned RFO from the stencil Hessian: " << dof
@@ -2735,12 +2735,18 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         const double energy_floor =
             tolerance *
             gpr::forceDualNorm(displacement, convergence_force_norm);
-        const double energy_error =
-            std::abs(measured_energy_change - predicted_energy_change);
+        // The score is the two-sided defect of the model beyond that
+        // allowance, relative to the predicted change; a signed ratio of
+        // the changes would accept a step whose maximized mode fell while
+        // the transverse modes fell further.
+        const double defect =
+            std::max(0.0, std::abs(measured_energy_change -
+                                   predicted_energy_change) -
+                              energy_floor);
         const double ratio =
-            energy_error <= energy_floor ? 1.0
-            : predicted_energy_change != 0.0
-                ? measured_energy_change / predicted_energy_change
+            defect == 0.0 ? 1.0
+            : std::abs(predicted_energy_change) > 0.0
+                ? 1.0 - defect / std::abs(predicted_energy_change)
                 : 0.0;
         const bool accepted = ratio >= trust_config.rho_shrink;
         log_man << "Measured partitioned RFO step " << trials + 1
@@ -2784,9 +2790,10 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             abandoned = true;
             break;
         }
-        // A clamped step the model predicted well grows the radius.
-        if (clamped && ratio > trust_config.rho_grow) {
-            radius *= trust_config.grow_factor;
+        // A clamped step the model predicted well restores the radius,
+        // up to the translation limit that bounds every midpoint step.
+        if (clamped && ratio > trust_config.rho_grow && radius < limit) {
+            radius = std::min(limit, trust_config.grow_factor * radius);
             ++expansions;
         }
         bofill(weighted, change);

@@ -656,12 +656,12 @@ public:
     /// lowest mode and minimize along all others, with a Bofill update of a
     /// mass-weighted model from each measured gradient, rigid motion
     /// projected at the current geometry, and a Cartesian trust radius
-    /// that starts at the translation limit. The trust ratio of the measured to
-    /// the modelled energy change over the clamped step, under the
-    /// scale-free trust-region thresholds, rejects a step and halves the
-    /// radius or restores the radius after a clamped step; a difference
-    /// inside the energy a converged force makes over the step counts as
-    /// agreement. After a rejected step, and before an index-one model ends
+    /// bounded by the translation limit. The two-sided defect of the
+    /// modelled energy change over the clamped step, beyond the energy a
+    /// force at the convergence threshold makes over the step in the
+    /// configured norm, scores each step under the scale-free trust-region
+    /// thresholds: a low score rejects the step and halves the radius, a
+    /// high score after a clamped step restores it. After a rejected step, and before an index-one model ends
     /// the walk, the model's two lowest modes are measured by one Hessian
     /// action each at the dimer separation. The walk takes the dimer's
     /// outer-iteration limit and oracle budget. It stops once the measured
