@@ -657,9 +657,9 @@ public:
     /// mass-weighted model from each measured gradient. A cubic interpolant
     /// of the endpoint energies and gradients supplies a rank-one correction
     /// to the endpoint curvature along each accepted displacement, with its
-    /// transverse and mixed blocks unchanged. Rigid motion is
-    /// projected at the current geometry, and a Cartesian trust radius
-    /// bounded by the translation limit. The two-sided defect of the
+    /// transverse and mixed blocks unchanged. Rigid motion is projected at
+    /// the current geometry; a Cartesian trust radius bounded by the
+    /// translation limit constrains each step. The two-sided defect of the
     /// modelled energy change over the clamped step, beyond the energy a
     /// force at the convergence threshold makes over the step in the
     /// configured norm, scores each step under the scale-free trust-region
