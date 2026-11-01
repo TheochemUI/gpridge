@@ -37,6 +37,7 @@
 #include "gpr/optimization/RichardsonCurvature.h"
 #include "gpr/optimization/SpectralResidualStep.h"
 #include "gpr/optimization/SpectralTrustRegion.h"
+#include "gpr/optimization/StencilIndex.h"
 
 #ifdef USE_READCON
 #include "readcon-core.h"
@@ -12389,8 +12390,8 @@ protected:
 
     pot::PotentialWrapper oracle()
     {
-        return pot::PotentialWrapper::from_function(
-            [this](int n, const double* positions, const int*, double* forces,
+        return pot::PotentialWrapper(pot::PotentialWrapper::ForceFn(
+            [this](long n, const double* positions, const int*, double* forces,
                    double* energy, double*, const double*) {
                 ++provider_calls;
                 gpr::Coord point(1, 3 * n);
@@ -12401,7 +12402,7 @@ protected:
                 *energy = raw.E(0, 0);
                 Eigen::Map<Eigen::VectorXd>(forces, 3 * n) =
                     -raw.G.row(0).transpose();
-            });
+            }));
     }
 
     bool refineRaw(pot::PotentialWrapper& potential, gpr::Observation& raw)
