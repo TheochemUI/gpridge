@@ -11966,7 +11966,8 @@ void AtomicDimerTest::verifyIndexOneRefinementRefreshHonoursOracleBudget()
     EXPECT_TRUE(dimer.curvature_requires_full_refit_);
 }
 
-TEST_F(AtomicDimerTest, ForceConvergedRefinementStopsPartwayThroughItsRefreshBudget)
+TEST_F(AtomicDimerTest,
+       ForceConvergedRefinementStopsPartwayThroughItsRefreshBudget)
 {
     verifyIndexOneRefinementRefreshHonoursOracleBudget();
 }
