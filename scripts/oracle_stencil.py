@@ -30,6 +30,8 @@ class OracleStencilCalculator(Calculator):
         self.gradients = np.asarray(data["gradients_eV_per_A"], dtype=float)
         dimension = 3 * self.numbers.size
         count = 2 * dimension + 1
+        self.measurement_count = count
+        self.center_reused = data.get("center_reused", False)
         self.recorded_oracle_calls = data["oracle_calls"]
         if (
             self.numbers.ndim != 1
@@ -39,7 +41,9 @@ class OracleStencilCalculator(Calculator):
             or self.positions.shape != (count, dimension)
             or self.energies.shape != (count,)
             or self.gradients.shape != (count, dimension)
-            or self.recorded_oracle_calls != count
+            or type(self.center_reused) is not bool
+            or type(self.recorded_oracle_calls) is not int
+            or self.recorded_oracle_calls != count - int(self.center_reused)
             or not np.isfinite(self.displacement)
             or self.displacement <= 0
             or not np.isfinite(self.wall_s)
