@@ -185,6 +185,7 @@ public:
                                               std::size_t expected_calls);
     void verifyIndexZeroRefinementClimbs(double gradient, double tolerance,
                                          double mass = 1.0);
+    void verifyTransverseRefinementHardCase(double gradient);
     void verifySoftSecondModeRefinement(bool missing_measurement = false,
                                         double max_step = 0.01,
                                         double quartic = 0.5);

@@ -11587,5 +11587,106 @@ TEST_F(AtomicDimerTest, ExecuteRejectsIncorrectAtomsConfiguration)
     verifyExecuteRejectsIncorrectAtoms();
 }
 
+void AtomicDimerTest::verifyTransverseRefinementHardCase(double gradient)
+{
+    initializeRecoveryCommunicator();
+    gpr::Coord reference(1, 9);
+    reference << 1.0, 0.0, 0.0, -0.5, std::sqrt(0.75), 0.0, -0.5,
+        -std::sqrt(0.75), 0.0;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.dimer_sep = 1e-3;
+    dimer.transition_param.max_step_length = 0.1;
+    dimer.stop_citeria_dimer.force = 1e-6;
+    dimer.atoms_config.atomic_masses = Eigen::Vector3d::Ones();
+    const Eigen::Index dof = reference.cols();
+    Eigen::VectorXd v = reference.row(0).transpose();
+    Eigen::VectorXd w = v;
+    Eigen::VectorXd u = Eigen::VectorXd::Zero(dof);
+    for (Eigen::Index atom = 0; atom < 3; ++atom) {
+        w(3 * atom + 1) *= -1.0;
+        u(3 * atom) = reference(0, 3 * atom + 1);
+        u(3 * atom + 1) = reference(0, 3 * atom);
+    }
+    v.normalize();
+    w.normalize();
+    u.normalize();
+    // Breathing and anisotropic stretching stay perpendicular to rigid
+    // motion throughout the transverse walk on this equilateral geometry.
+    const Eigen::MatrixXd physical =
+        gpr::optim::physicalCurvatureBasis(reference, dimer.atoms_config);
+    ASSERT_EQ(physical.cols(), 3);
+    ASSERT_LT((v - physical * (physical.transpose() * v)).norm(), 1e-12);
+    ASSERT_LT((w - physical * (physical.transpose() * w)).norm(), 1e-12);
+    ASSERT_LT((u - physical * (physical.transpose() * u)).norm(), 1e-12);
+    constexpr double a = 1.0, b = 0.02, quartic = 0.1, stiff = 2.0;
+    std::size_t calls = 0;
+    pot::PotentialWrapper oracle([&](long n, const double* positions,
+                                     const int*, double* forces, double* energy,
+                                     double*, const double*) {
+        ++calls;
+        const Eigen::VectorXd x =
+            Eigen::Map<const Eigen::VectorXd>(positions, 3 * n);
+        const Eigen::VectorXd d = x - reference.row(0).transpose();
+        const double t = v.dot(d), s = w.dot(d), r = u.dot(d);
+        *energy = -0.5 * a * t * t + gradient * s - 0.5 * b * s * s +
+                  0.25 * quartic * s * s * s * s + 0.5 * stiff * r * r;
+        Eigen::Map<Eigen::VectorXd>(forces, 3 * n) =
+            -(-a * t * v + (gradient - b * s + quartic * s * s * s) * w +
+              stiff * r * u);
+    });
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gpr::Coord::Zero(1, dof);
+    midpoint.G.row(0) = gradient * w.transpose();
+    dimer.middle_point_final = midpoint;
+    const Eigen::MatrixXd hessian = -a * v * v.transpose() -
+                                    b * w * w.transpose() +
+                                    stiff * u * u.transpose();
+
+    ASSERT_TRUE(dimer.refineSaddleFromMeasuredHessian(hessian, oracle));
+    EXPECT_TRUE(dimer.lastRefinementReachedIndexOne());
+    const gpr::Observation point = dimer.middle_point_init;
+    ASSERT_EQ(point.R.rows(), 1);
+    const Eigen::VectorXd d = (point.R.row(0) - reference.row(0)).transpose();
+    const double s = w.dot(d);
+    EXPECT_NEAR(std::abs(s), std::sqrt(b / quartic), 2e-4);
+    EXPECT_NEAR(v.dot(d), 0.0, 1e-6);
+    EXPECT_NEAR(u.dot(d), 0.0, 1e-6);
+    EXPECT_LE(dimer.forceNormForConvergence(point.R.row(0), point.G.row(0)),
+              dimer.stop_citeria_dimer.force);
+    const double transverse_curvature = -b + 3.0 * quartic * s * s;
+    EXPECT_GT(transverse_curvature, 0.0);
+    const Eigen::MatrixXd endpoint_hessian =
+        -a * v * v.transpose() + transverse_curvature * w * w.transpose() +
+        stiff * u * u.transpose();
+    const Eigen::MatrixXd endpoint_basis =
+        gpr::optim::physicalCurvatureBasis(point.R, dimer.atoms_config);
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
+        endpoint_basis.transpose() * endpoint_hessian * endpoint_basis);
+    ASSERT_EQ(spectrum.info(), Eigen::Success);
+    ASSERT_EQ(spectrum.eigenvalues().size(), 3);
+    EXPECT_LT(spectrum.eigenvalues()(0), -0.5);
+    EXPECT_GT(spectrum.eigenvalues()(1), 0.01);
+    ASSERT_EQ(dimer.orient_init.size(), dof);
+    EXPECT_NEAR(dimer.orient_init.norm(), 1.0, 1e-12);
+    EXPECT_GT(std::abs(dimer.orient_init.row(0).dot(v)), 0.999);
+    EXPECT_LT(std::abs(dimer.orient_init.row(0).dot(w)), 1e-3);
+    const auto measured = totalRecoveryCalls(calls);
+    EXPECT_GT(measured, 0u);
+    EXPECT_LE(measured, 16u);
+}
+
+TEST_F(AtomicDimerTest, TransverseRefinementResolvesTinyGradient)
+{
+    verifyTransverseRefinementHardCase(1e-12);
+}
+
+TEST_F(AtomicDimerTest, TransverseRefinementLeavesZeroGradientIndexTwoPoint)
+{
+    verifyTransverseRefinementHardCase(0.0);
+}
+
 } /* namespace tests */
 } /* namespace gpr */

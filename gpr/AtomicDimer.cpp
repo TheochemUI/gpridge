@@ -2608,22 +2608,29 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         augmented.diagonal().head(n - 1) = curvature.tail(n - 1);
         augmented.col(n - 1).head(n - 1) = projected.tail(n - 1);
         augmented.row(n - 1).head(n - 1) = projected.tail(n - 1).transpose();
-        const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> shift(
-            augmented, Eigen::EigenvaluesOnly);
+        const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> shift(augmented);
         if (shift.info() != Eigen::Success) break;
-        const double down = std::min(shift.eigenvalues()(0), 0.0);
-        for (Eigen::Index k = 1; k < n; ++k) {
-            const double denominator = curvature(k) - down;
-            step(k) =
-                std::abs(denominator) > 0.0 ? -projected(k) / denominator : 0.0;
-        }
+        // The smallest augmented eigenvector represents the transverse
+        // step as v / t. Its homogeneous form retains negative-curvature
+        // directions when t vanishes and avoids subtracting equal shifts.
+        const Eigen::VectorXd downhill = shift.eigenvectors().col(0);
+        const double sign = downhill(n - 1) < 0.0 ? -1.0 : 1.0;
+        const double scale = std::max(1.0, std::abs(step(0)));
+        const double homogeneous = std::abs(downhill(n - 1)) / scale;
+        step(0) = std::abs(downhill(n - 1)) * (step(0) / scale);
+        step.tail(n - 1) = (sign / scale) * downhill.head(n - 1);
         Eigen::VectorXd weighted = basis * (modes * step);
         Eigen::VectorXd displacement = weighted.cwiseQuotient(root);
-        const double length = displacement.norm();
+        const double length = displacement.stableNorm();
         if (!(length > 0.0) || !displacement.allFinite()) break;
-        if (length > radius) {
+        // Clamp in homogeneous coordinates, including the t = 0 hard
+        // case, so no unbounded affine step needs to be formed.
+        if (homogeneous == 0.0 || length > radius * homogeneous) {
             weighted *= radius / length;
             displacement *= radius / length;
+        } else {
+            weighted /= homogeneous;
+            displacement /= homogeneous;
         }
         gpr::Observation trial;
         if (!probe(x + displacement, trial)) break;
