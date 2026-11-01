@@ -49,7 +49,6 @@
 #include "ml/PhaseTimers.h"
 #include "ml/TrustRadius.h"
 #include "optimization/ConsistentForceModel.h"
-#include "optimization/EndpointHermiteCurvature.h"
 #include "optimization/MeasuredCubicStencil.h"
 #include "optimization/MeasuredCurvatureSpectrum.h"
 #include "optimization/PhysicalCurvatureBasis.h"
@@ -2760,25 +2759,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             radius = std::min(limit, trust_config.grow_factor * radius);
             ++expansions;
         }
-        const Eigen::VectorXd measured_step =
-            (trial.R.row(0) - current.R.row(0)).transpose().cwiseProduct(root);
-        bofill(measured_step, change);
-        // The secant fixes the average curvature over the displacement.
-        // A cubic interpolant of both endpoint energies and gradients
-        // supplies its endpoint curvature along that displacement; its
-        // rank-one correction leaves the transverse and mixed blocks alone.
-        const double endpoint_correction =
-            gpr::optim::endpointHermiteDirectionalCorrection(
-                measured_step,
-                current.G.row(0).transpose().cwiseQuotient(root),
-                trial.G.row(0).transpose().cwiseQuotient(root),
-                current.E(0, 0), trial.E(0, 0),
-                E_zero_level.size() > 0 ? E_zero_level(0, 0) : 0.0);
-        if (endpoint_correction != 0.0) {
-            const Eigen::VectorXd direction =
-                measured_step / measured_step.stableNorm();
-            model += endpoint_correction * direction * direction.transpose();
-        }
+        bofill(weighted, change);
         current = trial;
         force = next;
         measured_here = false;
