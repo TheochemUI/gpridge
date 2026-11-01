@@ -2538,13 +2538,11 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     const double reach = kRefinementReachRadii * maximum_radius;
     const gpr::ScaleFreeTrustConfig trust_config;
     double radius = maximum_radius;
-    const double start_force = force;
-    const double force_bound = 3.0 * std::max(start_force, tolerance);
     log_man << "Measured partitioned RFO from the stencil Hessian: " << dof
             << " coordinates, step limit " << limit << ", radius "
             << maximum_radius << ", start energy " << start_energy
             << ", force " << force << ", tolerance " << tolerance
-            << ", force bound " << force_bound << ", reach " << reach
+            << ", reach " << reach
             << ", saddle energy floor "
             << (std::isfinite(saddle_energy_floor_) && E_zero_level.size() > 0
                     ? saddle_energy_floor_ - E_zero_level(0, 0)
@@ -2571,8 +2569,11 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         lowest = basis * modes.col(0);
         // An index-one model with the measured force inside the tolerance
         // ends the refinement; the complete stencil then judges the point.
-        if (steps > 0 && curvature(0) < 0.0 && curvature(1) > 0.0 &&
-            force <= tolerance) {
+        // A second curvature inside the model's roundoff is not positive.
+        const double curvature_roundoff =
+            64.0 * std::numeric_limits<double>::epsilon() * model.norm();
+        if (steps > 0 && curvature(0) < 0.0 &&
+            curvature(1) > curvature_roundoff && force <= tolerance) {
             converged = true;
             break;
         }
@@ -2658,12 +2659,12 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         const double agreement = gpr::optim::gradientChangeAgreement(
             cartesian_change, cartesian_prediction);
         // Trust-region acceptance on the model's energy change over the
-        // step: the measured change must lie within three quarters of the
-        // prediction plus the energy a converged force makes over the step,
-        // and the force must stay below the bound set at the origin. A
-        // step that fails either halves the radius.
+        // clamped step: the measured change must lie within three quarters
+        // of the prediction plus the energy a converged force makes over
+        // the step. A step that fails halves the radius.
         const double predicted_energy_change =
-            gradient.dot(modes * step) + 0.5 * weighted.dot(predicted_change);
+            current.G.row(0).transpose().cwiseQuotient(root).dot(weighted) +
+            0.5 * weighted.dot(predicted_change);
         const double measured_energy_change = trial.E(0, 0) - current.E(0, 0);
         const double energy_floor = tolerance * displacement.norm();
         const double energy_error =
@@ -2674,7 +2675,6 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         const bool energy_close =
             energy_error <=
             0.25 * std::abs(predicted_energy_change) + energy_floor;
-        const bool force_within = next <= force_bound;
         log_man << "Measured partitioned RFO step " << iteration + 1
                 << ": accepted " << steps << ", |x-x0| "
                 << (trial.R.row(0).transpose() - origin).norm() << ", dE "
@@ -2686,11 +2686,9 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 << (n > 1 ? projected(1) : 0.0) << ", step "
                 << displacement.norm() << " of radius " << radius
                 << ", agreement " << agreement
-                << (energy_agrees && force_within ? ", accepted"
-                    : !force_within            ? ", rejected on force"
-                                               : ", rejected on energy")
+                << (energy_agrees ? ", accepted" : ", rejected on energy")
                 << "\n";
-        if (!energy_agrees || !force_within) {
+        if (!energy_agrees) {
             radius *= 0.5;
             ++rejected;
             if (radius < 1e-3 * limit) {
