@@ -10364,7 +10364,7 @@ TEST_F(AtomicDimerTest, RefinementStopsBelowTheSaddleEnergyFloor)
 // told -eps along w. Full steps along w disagree with the model and are
 // rejected until the radius is small enough for the secant update to learn
 // K; the walk then converges to the index-one saddle at s = -b / K.
-TEST_F(AtomicDimerTest, RefinementCorrectsAWrongSoftCurvature)
+void AtomicDimerTest::verifyRefinementCorrectsAWrongSoftCurvature()
 {
     initializeRecoveryCommunicator();
     const gpr::Coord reference = triatomicReference();
@@ -10418,6 +10418,11 @@ TEST_F(AtomicDimerTest, RefinementCorrectsAWrongSoftCurvature)
     // Rejections halve a 0.4 radius a handful of times before the model
     // learns the curvature; nothing like the 4 * 3N cap is spent.
     EXPECT_LE(calls, 12u);
+}
+
+TEST_F(AtomicDimerTest, RefinementCorrectsAWrongSoftCurvature)
+{
+    verifyRefinementCorrectsAWrongSoftCurvature();
 }
 
 TEST_F(AtomicDimerTest, IndexZeroRefinementClimbsToTheSaddle)
