@@ -10288,11 +10288,11 @@ void AtomicDimerTest::verifyIndexZeroRefinementClimbs(double gradient,
 void AtomicDimerTest::verifyRefinementAbandonsALinearDescent(
     double slope, double floor, std::size_t expected_calls)
 {
-    // A ridge along v with a flat second mode w that only slopes downhill:
-    // E = -a t^2 / 2 + slope s + stiff r^2 / 2. The model agrees with every
-    // step, no index-one model ever appears, and the walk must stop on
-    // its own bounds (the reach, or the saddle energy floor when one is
-    // set) and leave nothing behind.
+    // A ridge along v with a soft negative second mode w that slopes
+    // downhill: E = -a t^2 / 2 + slope s - eps s^2 / 2 + stiff r^2 / 2. The
+    // model is exact, so every step is accepted, no index-one model ever
+    // appears, and the walk must stop on its own bounds (the reach, or the
+    // saddle energy floor when one is set) and leave nothing behind.
     initializeRecoveryCommunicator();
     const gpr::Coord reference = triatomicReference();
     initializeTriatomicDimerForHssvdTest(dimer, reference);
@@ -10309,7 +10309,7 @@ void AtomicDimerTest::verifyRefinementAbandonsALinearDescent(
     const Eigen::VectorXd v = physical.col(0).normalized();
     const Eigen::VectorXd w = physical.col(1).normalized();
     const Eigen::VectorXd u = physical.col(2).normalized();
-    constexpr double a = 1.0, stiff = 2.0;
+    constexpr double a = 1.0, eps = 0.01, stiff = 2.0;
     std::size_t calls = 0;
     pot::PotentialWrapper oracle([&](long n, const double* positions,
                                      const int*, double* forces, double* energy,
@@ -10319,9 +10319,10 @@ void AtomicDimerTest::verifyRefinementAbandonsALinearDescent(
             Eigen::Map<const Eigen::VectorXd>(positions, 3 * n);
         const Eigen::VectorXd d = x - reference.row(0).transpose();
         const double t = v.dot(d), s = w.dot(d), r = u.dot(d);
-        *energy = -0.5 * a * t * t + slope * s + 0.5 * stiff * r * r;
+        *energy = -0.5 * a * t * t + slope * s - 0.5 * eps * s * s +
+                  0.5 * stiff * r * r;
         Eigen::Map<Eigen::VectorXd>(forces, 3 * n) =
-            -(-a * t * v + slope * w + stiff * r * u);
+            -(-a * t * v + (slope - eps * s) * w + stiff * r * u);
     });
     gpr::Observation midpoint;
     midpoint.R = reference;
@@ -10330,13 +10331,17 @@ void AtomicDimerTest::verifyRefinementAbandonsALinearDescent(
     midpoint.G.row(0) = slope * w.transpose();
     dimer.middle_point_final = midpoint;
     const gpr::Observation start_init = dimer.middle_point_init;
-    const Eigen::MatrixXd hessian =
-        -a * v * v.transpose() + stiff * u * u.transpose();
+    const Eigen::MatrixXd hessian = -a * v * v.transpose() -
+                                    eps * w * w.transpose() +
+                                    stiff * u * u.transpose();
     const auto rows = dimer.all_obs.R.rows();
 
     EXPECT_FALSE(dimer.refineSaddleFromMeasuredHessian(hessian, oracle));
     EXPECT_FALSE(dimer.lastRefinementReachedIndexOne());
-    EXPECT_EQ(calls, expected_calls);
+    // Full steps land on the reach itself after eight; roundoff decides
+    // whether the eighth or the ninth crosses it.
+    EXPECT_GE(calls, expected_calls - 1);
+    EXPECT_LE(calls, expected_calls);
     // An abandoned walk retains no row and moves no start point.
     EXPECT_EQ(dimer.all_obs.R.rows(), rows);
     EXPECT_EQ(dimer.middle_point_init.R.size(), start_init.R.size());
@@ -10352,8 +10357,8 @@ TEST_F(AtomicDimerTest, RefinementStopsAtItsReachWithoutAnIndexOneModel)
         1e-3, std::numeric_limits<double>::quiet_NaN(), 9);
 }
 
-// Each 0.4 step lowers the energy by 0.008; the floor at -0.02 is crossed
-// on the third.
+// The 0.4 steps lower the energy by 0.0088, 0.0104 and 0.0120; the floor at
+// -0.02 is crossed on the third.
 TEST_F(AtomicDimerTest, RefinementStopsBelowTheSaddleEnergyFloor)
 {
     verifyRefinementAbandonsALinearDescent(0.02, -0.02, 3);
@@ -10415,8 +10420,9 @@ void AtomicDimerTest::verifyRefinementCorrectsAWrongSoftCurvature()
     EXPECT_NEAR(v.dot(d), 0.0, 1e-3);
     EXPECT_LE(dimer.forceNormForConvergence(point.R.row(0), point.G.row(0)),
               dimer.stop_citeria_dimer.force);
-    // Rejections halve a 0.4 radius a handful of times before the model
-    // learns the curvature; nothing like the 4 * 3N cap is spent.
+    // Rejections halve a 0.4 radius a handful of times before a step is
+    // small enough to accept and the secant update learns the curvature;
+    // nothing like the 4 * 3N cap is spent.
     EXPECT_LE(calls, 12u);
 }
 
