@@ -12318,5 +12318,447 @@ TEST(RestrictedPartitionedRfoTest,
     EXPECT_LT(down_residual.norm(), 1e-12);
 }
 
+
+class MeasuredRefinementTerminalTest : public AtomicDimerTest {
+protected:
+    void prepare(double mass = 1.0, double energy_zero = 0.0,
+                 bool fit_model = false)
+    {
+        reference.resize(1, 9);
+        reference << 0.0, 0.0, 0.0, 1.2, 0.0, 0.0, 0.2, 1.1, 0.0;
+        initializeTriatomicDimerForHssvdTest(dimer, reference);
+        for (auto& lattice_vector: dimer.cell_dimensions)
+            lattice_vector.setZero();
+        for (Eigen::Index axis = 0; axis < 3; ++axis)
+            dimer.cell_dimensions[axis](axis) = 30.0;
+        certified_frame.resize(0, 0);
+        dimer.atoms_config.atomic_masses = Eigen::VectorXd::Constant(3, mass);
+        const Eigen::MatrixXd basis = gpr::optim::physicalCurvatureBasis(
+            reference, dimer.atoms_config);
+        ASSERT_EQ(basis.cols(), 3);
+        uphill = basis.col(0);
+        transverse = basis.col(1);
+        other = basis.col(2);
+        hessian = -uphill * uphill.transpose() +
+                  0.02 * transverse * transverse.transpose() +
+                  2.0 * other * other.transpose();
+        dimer.E_zero_level = gpr::FieldMatrixd::Constant(1, 1, energy_zero);
+        dimer.all_obs = gpr::Observation();
+        for (Eigen::Index sample = 0; sample < 4; ++sample) {
+            gpr::Coord point = reference;
+            if (sample > 0)
+                point.row(0) += 0.02 * basis.col(sample - 1).transpose();
+            gpr::Observation measured = rawAt(point);
+            measured.E(0, 0) -= energy_zero;
+            dimer.all_obs.append(measured);
+        }
+        dimer.markObservedDataChanged();
+        if (fit_model) optimizeGPRModelForTest();
+        gpr::Observation origin = rawAt(reference);
+        origin.E(0, 0) -= energy_zero;
+        dimer.middle_point_final = origin;
+        dimer.final_converged_ = false;
+        dimer.curvature_final = 77.0;
+        dimer.orient_final = uphill.transpose();
+        dimer.max_iter_new_pairs.outer = 300;
+        dimer.transition_param.max_step_length = 0.1;
+        dimer.stop_citeria_dimer.force = 0.025;
+        dimer.dimer_sep = 0.001;
+        dimer.setExternalTerminalCertificate(true);
+        dimer.setProjectRigidModesForConvergence(false);
+        dimer.setConvergenceForceNorm(
+            static_cast<int>(ConvergenceNormType::L2_NORM));
+        provider_calls = 0;
+    }
+
+    gpr::Observation rawAt(const gpr::Coord& point) const
+    {
+        const Eigen::VectorXd displacement =
+            (point.row(0) - reference.row(0)).transpose();
+        gpr::Observation raw;
+        raw.R = point;
+        raw.E = gpr::FieldMatrixd::Constant(
+            1, 1, 1.25 + 0.5 * displacement.dot(hessian * displacement) +
+                      0.001 * transverse.dot(displacement));
+        raw.G.resize(1, reference.cols());
+        raw.G.row(0) =
+            (hessian * displacement + 0.001 * transverse).transpose();
+        return raw;
+    }
+
+    pot::PotentialWrapper oracle()
+    {
+        return pot::PotentialWrapper::from_function(
+            [this](int n, const double* positions, const int*, double* forces,
+                   double* energy, double*, const double*) {
+                ++provider_calls;
+                gpr::Coord point(1, 3 * n);
+                point.row(0) =
+                    Eigen::Map<const Eigen::VectorXd>(positions, 3 * n)
+                        .transpose();
+                const gpr::Observation raw = rawAt(point);
+                *energy = raw.E(0, 0);
+                Eigen::Map<Eigen::VectorXd>(forces, 3 * n) =
+                    -raw.G.row(0).transpose();
+            });
+    }
+
+    bool refineRaw(pot::PotentialWrapper& potential, gpr::Observation& raw)
+    {
+        const bool moved = dimer.refineSaddleFromMeasuredHessian(
+            hessian, potential, &raw);
+        certified_frame.resize(0, 0);
+        if (raw.R.rows() == 1 && raw.R.cols() == reference.cols()) {
+            const auto index = gpr::optim::analyzeStencilIndex(
+                hessian, raw.R.row(0).transpose(),
+                gpr::optim::movingAtomicMasses(dimer.atoms_config,
+                                               raw.R.cols() / 3));
+            if (index.valid) certified_frame = index.modes;
+        }
+        return moved;
+    }
+
+    bool commit(const gpr::Observation& raw, const Eigen::MatrixXd& matrix,
+                bool certified)
+    {
+        return dimer.commitExternallyCertifiedRefinement(
+            raw, matrix, certified_frame, certified);
+    }
+
+    void verifyRawCapture()
+    {
+        const double zero = std::ldexp(1.0, 60);
+        prepare(1.0, zero);
+        auto potential = oracle();
+        const gpr::Observation previous_final = dimer.finalMidpoint();
+        const auto rows = dimer.all_obs.R.rows();
+        gpr::Observation raw;
+        ASSERT_TRUE(refineRaw(potential, raw));
+        ASSERT_TRUE(dimer.lastRefinementReachedIndexOne());
+        ASSERT_EQ(raw.R.rows(), 1);
+        ASSERT_EQ(raw.R.cols(), 9);
+        const gpr::Observation expected = rawAt(raw.R);
+        EXPECT_EQ(raw.R, dimer.middle_point_init.R);
+        EXPECT_EQ(raw.E, expected.E);
+        EXPECT_EQ(raw.G, expected.G);
+        EXPECT_NE(raw.E(0, 0), dimer.middle_point_init.E(0, 0) + zero);
+        EXPECT_EQ(dimer.middle_point_init.E(0, 0), raw.E(0, 0) - zero);
+        EXPECT_EQ(dimer.finalMidpoint().R, previous_final.R);
+        EXPECT_EQ(dimer.finalMidpoint().E, previous_final.E);
+        EXPECT_FALSE(commit(raw, hessian, true));
+        EXPECT_EQ(raw.E, expected.E);
+        EXPECT_EQ(dimer.finalMidpoint().R, previous_final.R);
+        EXPECT_FALSE(dimer.getConverged());
+        EXPECT_EQ(dimer.all_obs.R.rows(), rows + 1);
+        EXPECT_EQ(dimer.getNumEvaluations(), totalRecoveryCalls(provider_calls));
+        EXPECT_GE(totalRecoveryCalls(provider_calls), 3u);
+    }
+
+    void verifyCommit()
+    {
+        prepare(9.0, 1.0, true);
+        ASSERT_FALSE(dimer.hasUnconditionedObservations());
+        gpr::Observation before_prediction;
+        before_prediction.R = reference;
+        dimer.getGPRModel()->calculatePotentialDispatched(before_prediction);
+        const auto epoch = dimer.getGPRModel()->factorEpoch();
+        auto potential = oracle();
+        gpr::Observation raw;
+        ASSERT_TRUE(refineRaw(potential, raw));
+        ASSERT_EQ(raw.R.rows(), 1);
+        const auto calls = dimer.getTotalForceCalls();
+        const auto evaluations = dimer.getNumEvaluations();
+        const auto rows = dimer.all_obs.R.rows();
+        const auto revision = dimer.all_obs_revision_;
+        const auto fits = dimer.gp_optimize_calls_;
+        const auto iterations = dimer.getIterations();
+        const auto measured_calls = totalRecoveryCalls(provider_calls);
+        dimer.final_rotation_omega_ = 0.0;
+        dimer.final_rotation_residual_ = 0.0;
+        dimer.measured_rotation_stationary_ = true;
+        dimer.measured_rotation_rounds_ = 5;
+        dimer.measured_rotation_reference_ = raw;
+        dimer.measured_rotation_separation_ = 0.001;
+        dimer.measured_rotation_physical_ = Eigen::MatrixXd::Identity(9, 9);
+        dimer.measured_rotation_basis_ = Eigen::MatrixXd::Identity(9, 9);
+        dimer.measured_rotation_actions_ = hessian;
+        dimer.best_measured_rotation_angle_ = 0.0;
+        dimer.best_measured_rotation_curvature_ = -77.0;
+        dimer.best_measured_image1_ = raw;
+        ASSERT_TRUE(commit(raw, hessian, true));
+        EXPECT_TRUE(dimer.getConverged());
+        EXPECT_EQ(dimer.lastNegativeModeCount(), 1);
+        EXPECT_EQ(dimer.getRelaxationTerminationReason(),
+                  atmd::DimerRelaxationTerminationReason::ForceConverged);
+        EXPECT_EQ(dimer.getFinalCoordOfMidPoint(), raw.R.row(0).transpose());
+        EXPECT_EQ(dimer.finalMidpoint().G, raw.G);
+        EXPECT_EQ(dimer.getFinalEnergy(), raw.E(0, 0) - 1.0);
+        EXPECT_EQ(dimer.getEnergyZeroLevel()(0, 0), 1.0);
+        const Eigen::VectorXd direction =
+            dimer.getFinalOrientation().row(0).transpose();
+        EXPECT_NEAR(direction.norm(), 1.0, 1e-12);
+        EXPECT_NEAR(dimer.getFinalCurvature(),
+                    direction.dot(hessian * direction), 1e-12);
+        EXPECT_LT(dimer.getFinalCurvature(), -0.5);
+        EXPECT_TRUE(std::isnan(dimer.getFinalRotationAngle()));
+        EXPECT_TRUE(std::isinf(dimer.getFinalRotationResidual()));
+        EXPECT_FALSE(dimer.isMinModeAngleCertified());
+        EXPECT_EQ(dimer.measured_rotation_reference_.R.size(), 0);
+        EXPECT_EQ(dimer.measured_rotation_separation_, 0.0);
+        EXPECT_EQ(dimer.measured_rotation_physical_.size(), 0);
+        EXPECT_EQ(dimer.measured_rotation_basis_.size(), 0);
+        EXPECT_EQ(dimer.measured_rotation_actions_.size(), 0);
+        EXPECT_EQ(dimer.measured_rotation_rounds_, 0);
+        EXPECT_FALSE(dimer.measured_rotation_stationary_);
+        EXPECT_TRUE(std::isnan(dimer.best_measured_rotation_angle_));
+        EXPECT_TRUE(std::isnan(dimer.best_measured_rotation_curvature_));
+        EXPECT_EQ(dimer.best_measured_image1_.R.size(), 0);
+        EXPECT_EQ(dimer.getTotalForceCalls(), calls);
+        EXPECT_EQ(dimer.getNumEvaluations(), evaluations);
+        EXPECT_EQ(totalRecoveryCalls(provider_calls), measured_calls);
+        EXPECT_EQ(dimer.getIterations(), iterations);
+        EXPECT_EQ(dimer.all_obs.R.rows(), rows);
+        EXPECT_EQ(dimer.all_obs_revision_, revision);
+        EXPECT_EQ(dimer.gp_optimize_calls_, fits);
+        EXPECT_TRUE(dimer.hasUnconditionedObservations());
+        EXPECT_TRUE(dimer.curvature_requires_full_refit_);
+        EXPECT_FALSE(dimer.hasOptimizedCurrentObservedData());
+        EXPECT_EQ(dimer.getGPRModel()->factorEpoch(), epoch);
+        gpr::Observation after_prediction;
+        after_prediction.R = reference;
+        dimer.getGPRModel()->calculatePotentialDispatched(after_prediction);
+        EXPECT_EQ(after_prediction.E, before_prediction.E);
+        EXPECT_EQ(after_prediction.G, before_prediction.G);
+        EXPECT_EQ(dimer.getGPRModel()->factorEpoch(), epoch);
+    }
+
+    void verifyRefusals()
+    {
+        prepare();
+        auto potential = oracle();
+        gpr::Observation raw;
+        ASSERT_TRUE(refineRaw(potential, raw));
+        ASSERT_EQ(raw.R.rows(), 1);
+        const gpr::Observation final = dimer.finalMidpoint();
+        const auto calls = dimer.getTotalForceCalls();
+        const auto rows = dimer.all_obs.R.rows();
+        const auto epoch = dimer.getGPRModel()->factorEpoch();
+        const auto refuse = [&](const gpr::Observation& point,
+                                const Eigen::MatrixXd& matrix,
+                                bool certified = true) {
+            EXPECT_FALSE(commit(
+                point, matrix, certified));
+            EXPECT_EQ(dimer.finalMidpoint().R, final.R);
+            EXPECT_EQ(dimer.finalMidpoint().E, final.E);
+            EXPECT_EQ(dimer.finalMidpoint().G, final.G);
+            EXPECT_FALSE(dimer.getConverged());
+            EXPECT_EQ(dimer.getTotalForceCalls(), calls);
+            EXPECT_EQ(dimer.all_obs.R.rows(), rows);
+            EXPECT_EQ(dimer.getGPRModel()->factorEpoch(), epoch);
+            EXPECT_TRUE(dimer.hasUnconditionedObservations());
+        };
+        refuse(raw, hessian, false);
+        dimer.setExternalTerminalCertificate(false);
+        refuse(raw, hessian);
+        dimer.setExternalTerminalCertificate(true);
+        dimer.last_refinement_reached_index_one_ = false;
+        refuse(raw, hessian);
+        dimer.last_refinement_reached_index_one_ = true;
+        refuse(raw, hessian - transverse * transverse.transpose());
+        refuse(raw, Eigen::MatrixXd::Identity(9, 9));
+        refuse(raw, Eigen::MatrixXd::Zero(8, 8));
+        Eigen::MatrixXd invalid_hessian = hessian;
+        invalid_hessian(0, 0) = std::numeric_limits<double>::quiet_NaN();
+        refuse(raw, invalid_hessian);
+        gpr::Observation invalid = raw;
+        invalid.R(0, 0) = std::nextafter(invalid.R(0, 0), 1.0);
+        refuse(invalid, hessian);
+        invalid = raw;
+        invalid.E(0, 0) = std::nextafter(invalid.E(0, 0), 2.0);
+        refuse(invalid, hessian);
+        invalid = raw;
+        invalid.G(0, 0) = std::numeric_limits<double>::infinity();
+        refuse(invalid, hessian);
+        const double configured = dimer.stop_citeria_dimer.force;
+        dimer.stop_citeria_dimer.force =
+            dimer.forceNormForConvergence(dimer.middle_point_init);
+        refuse(raw, hessian);
+        dimer.stop_citeria_dimer.force = configured;
+        EXPECT_TRUE(commit(raw, hessian, true));
+    }
+
+    void verifyEnergyBounds()
+    {
+        prepare(1.0, 1.0);
+        auto potential = oracle();
+        gpr::Observation raw;
+        ASSERT_TRUE(refineRaw(potential, raw));
+        ASSERT_EQ(raw.R.rows(), 1);
+        const auto calls = dimer.getTotalForceCalls();
+        dimer.setSaddleEnergyFloor(std::nextafter(
+            raw.E(0, 0), std::numeric_limits<double>::infinity()));
+        EXPECT_FALSE(commit(raw, hessian, true));
+        dimer.setSaddleEnergyFloor(std::numeric_limits<double>::quiet_NaN());
+        dimer.setMeasuredEnergyCeiling(std::nextafter(
+            raw.E(0, 0), -std::numeric_limits<double>::infinity()));
+        EXPECT_FALSE(commit(raw, hessian, true));
+        dimer.setSaddleEnergyFloor(raw.E(0, 0));
+        dimer.setMeasuredEnergyCeiling(raw.E(0, 0));
+        EXPECT_TRUE(commit(raw, hessian, true));
+        EXPECT_EQ(dimer.getTotalForceCalls(), calls);
+    }
+
+    void verifyExplicitFrames()
+    {
+        prepare();
+        auto potential = oracle();
+        gpr::Observation raw;
+        ASSERT_TRUE(refineRaw(potential, raw));
+        ASSERT_EQ(raw.R.rows(), 1);
+        const auto calls = dimer.getTotalForceCalls();
+        for (double value: dimer.atoms_config.cell) EXPECT_EQ(value, 0.0);
+        for (Eigen::Index axis = 0; axis < 3; ++axis)
+            EXPECT_EQ(dimer.cell_dimensions[axis](axis), 30.0);
+        const auto refuse_frame = [&](const Eigen::MatrixXd& frame) {
+            EXPECT_FALSE(dimer.commitExternallyCertifiedRefinement(
+                raw, hessian, frame, true));
+            EXPECT_FALSE(dimer.getConverged());
+            EXPECT_EQ(dimer.getTotalForceCalls(), calls);
+        };
+        refuse_frame(Eigen::MatrixXd());
+        refuse_frame(Eigen::MatrixXd::Zero(8, 3));
+        refuse_frame(Eigen::MatrixXd::Zero(9, 1));
+        Eigen::MatrixXd invalid = certified_frame;
+        invalid.col(1) = invalid.col(0);
+        refuse_frame(invalid);
+        invalid = certified_frame;
+        invalid(0, 0) = std::numeric_limits<double>::quiet_NaN();
+        refuse_frame(invalid);
+        dimer.atoms_config.atomic_masses.resize(2);
+        dimer.atoms_config.atomic_masses.setOnes();
+        EXPECT_FALSE(commit(raw, hessian, true));
+        dimer.atoms_config.atomic_masses = Eigen::VectorXd::Ones(3);
+        for (double mass: {0.0, -1.0,
+                           std::numeric_limits<double>::infinity()}) {
+            dimer.atoms_config.atomic_masses(0) = mass;
+            EXPECT_FALSE(commit(raw, hessian, true));
+        }
+        dimer.atoms_config.atomic_masses.setOnes();
+        EXPECT_TRUE(commit(raw, hessian, true));
+        EXPECT_TRUE(dimer.getConverged());
+        for (double value: dimer.atoms_config.cell) EXPECT_EQ(value, 0.0);
+        for (Eigen::Index axis = 0; axis < 3; ++axis)
+            EXPECT_EQ(dimer.cell_dimensions[axis](axis), 30.0);
+        EXPECT_EQ(dimer.getTotalForceCalls(), calls);
+    }
+
+    void verifyUnequalMasses()
+    {
+        prepare(1.0, 1.0);
+        dimer.atoms_config.atomic_masses << 1.0, 2.0, 16.0;
+        auto potential = oracle();
+        gpr::Observation raw;
+        ASSERT_TRUE(refineRaw(potential, raw));
+        ASSERT_EQ(raw.R.rows(), 1);
+        ASSERT_EQ(certified_frame.cols(), 3);
+        // The independent full stencil supplies the mass-weighted lowest
+        // mode. Its Cartesian image fixes the terminal mode's contract.
+        Eigen::VectorXd expected = certified_frame.col(0);
+        for (Eigen::Index atom = 0; atom < 3; ++atom)
+            expected.segment<3>(3 * atom) /=
+                std::sqrt(dimer.atoms_config.atomic_masses(atom));
+        expected.normalize();
+        const auto calls = dimer.getTotalForceCalls();
+        ASSERT_TRUE(commit(raw, hessian, true));
+        const Eigen::VectorXd direction =
+            dimer.getFinalOrientation().row(0).transpose();
+        EXPECT_NEAR(direction.norm(), 1.0, 1e-12);
+        EXPECT_GT(std::abs(direction.dot(expected)), 1.0 - 1e-10);
+        EXPECT_NEAR(dimer.getFinalCurvature(),
+                    expected.dot(hessian * expected), 1e-12);
+        Eigen::Matrix3d chart;
+        chart << 1.0, 0.5, 0.0, 0.0, 2.0, -0.4, 0.0, 0.0, 0.5;
+        const Eigen::MatrixXd mixed = certified_frame * chart;
+        Eigen::MatrixXd cartesian = mixed;
+        for (Eigen::Index atom = 0; atom < 3; ++atom)
+            cartesian.middleRows(3 * atom, 3) /=
+                std::sqrt(dimer.atoms_config.atomic_masses(atom));
+        const Eigen::MatrixXd coupled =
+            cartesian.transpose() * hessian * cartesian;
+        EXPECT_NE(coupled(0, 1), 0.0);
+        ASSERT_TRUE(dimer.commitExternallyCertifiedRefinement(
+            raw, hessian, mixed, true));
+        const Eigen::VectorXd mixed_direction =
+            dimer.getFinalOrientation().row(0).transpose();
+        EXPECT_GT(std::abs(mixed_direction.dot(expected)), 1.0 - 1e-10);
+        EXPECT_NEAR(dimer.getFinalCurvature(),
+                    expected.dot(hessian * expected), 1e-12);
+        Eigen::MatrixXd weighted_rigid = ::dimer::rigid_motion_basis(raw.R);
+        for (Eigen::Index atom = 0; atom < 3; ++atom)
+            weighted_rigid.middleRows(3 * atom, 3) *=
+                dimer.atoms_config.atomic_masses(atom);
+        EXPECT_LT((weighted_rigid.transpose() * mixed_direction).norm(), 1e-10);
+        EXPECT_EQ(dimer.getTotalForceCalls(), calls);
+        EXPECT_EQ(dimer.getFinalEnergy(), raw.E(0, 0) - 1.0);
+        EXPECT_EQ(dimer.getFinalEnergy() + dimer.getEnergyZeroLevel()(0, 0),
+                  raw.E(0, 0));
+    }
+
+    void verifyPartialBudget()
+    {
+        prepare();
+        dimer.setMaxOracleCalls(2);
+        auto potential = oracle();
+        gpr::Observation raw = rawAt(reference);
+        ASSERT_TRUE(refineRaw(potential, raw));
+        EXPECT_EQ(raw.R.size(), 0);
+        EXPECT_FALSE(dimer.lastRefinementReachedIndexOne());
+        EXPECT_FALSE(commit(raw, hessian, true));
+        EXPECT_EQ(dimer.getNumEvaluations(), 2);
+        EXPECT_EQ(totalRecoveryCalls(provider_calls), 2u);
+        EXPECT_FALSE(dimer.getConverged());
+    }
+
+    gpr::Coord reference;
+    Eigen::VectorXd uphill, transverse, other;
+    Eigen::MatrixXd hessian, certified_frame;
+    std::size_t provider_calls = 0;
+};
+
+TEST_F(MeasuredRefinementTerminalTest, RawCandidatePrecedesEnergyGaugeShift)
+{
+    verifyRawCapture();
+}
+
+TEST_F(MeasuredRefinementTerminalTest, FullCertificateCommitsWithoutModelWork)
+{
+    verifyCommit();
+}
+
+TEST_F(MeasuredRefinementTerminalTest, InvalidCertificatesPreserveFinalState)
+{
+    verifyRefusals();
+}
+
+TEST_F(MeasuredRefinementTerminalTest, AbsoluteEnergyBoundsRemainInclusive)
+{
+    verifyEnergyBounds();
+}
+
+TEST_F(MeasuredRefinementTerminalTest, ExplicitFrameCertifiesBoxedOracleEndpoint)
+{
+    verifyExplicitFrames();
+}
+
+TEST_F(MeasuredRefinementTerminalTest, UnequalMassModeUsesCartesianUnits)
+{
+    verifyUnequalMasses();
+}
+
+TEST_F(MeasuredRefinementTerminalTest, PartialRefreshCannotPublishRawCandidate)
+{
+    verifyPartialBudget();
+}
+
 } /* namespace tests */
 } /* namespace gpr */
