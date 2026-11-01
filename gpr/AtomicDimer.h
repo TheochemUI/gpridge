@@ -733,6 +733,13 @@ public:
     {
         return stop_citeria_dimer.force;
     }
+    /// `gradient` in the norm the convergence test applies at `positions`.
+    [[nodiscard]] double convergenceForceNorm(
+        const Eigen::Ref<const Eigen::RowVectorXd>& positions,
+        const Eigen::Ref<const Eigen::RowVectorXd>& gradient) const
+    {
+        return forceNormForConvergence(positions, gradient);
+    }
 
     /**
      * @brief Return final orientation of the dimer.

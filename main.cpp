@@ -2555,8 +2555,8 @@ bool measureDimerOracleStencil(const CliArgs& cli,
                 along *= dimer.getMaxStepLength() / along.norm();
                 const Eigen::RowVectorXd response =
                     (verdict->cartesian_hessian * along).transpose();
-                soft = dimer.forceNormForConvergence(center.transpose(),
-                                                     response) <=
+                soft = dimer.convergenceForceNorm(center.transpose(),
+                                                  response) <=
                        dimer.getConvergenceForce();
             }
             verdict->soft_higher_order = soft;
