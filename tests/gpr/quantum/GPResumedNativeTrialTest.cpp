@@ -47,8 +47,12 @@ int main()try{
   options.maximumOuterIterations=1;options.innerIterations=0;options.maximumAttempts=1;options.maximumTrainingSites=n;
   ResumeModel rejectedModel;nativeValues=0;
   const auto rejected=optimizeGPArcTail(action,seed,4.,phase,native,rejectedModel,options);
+  // The initial band and the pending trial are each measured once (2n native
+  // values). The outer iteration refits on the rejected trial, but with no
+  // inner iteration its surrogate proposal cannot move, so no further band
+  // reaches the native oracle.
   if(rejected.resumedNativeTrials!=1||rejected.acceptedResumedNativeTrials!=0||rejected.native.acceptedSteps!=0||
-     rejectedModel.fits!=1||!rejectedModel.retainedRejectedTrial||nativeValues!=3*n)
+     rejectedModel.fits!=1||!rejectedModel.retainedRejectedTrial||nativeValues!=2*n)
     throw std::runtime_error("Native rejection, mandatory conditioning or resumed call accounting differs");
   for(std::size_t j=0;j<n;++j)if((rejected.native.path[j]-seed[j]).norm()>1e-14)
     throw std::runtime_error("A rejected pending band replaces the native incumbent");
