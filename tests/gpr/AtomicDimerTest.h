@@ -225,6 +225,7 @@ public:
     void verifyMeasuredEscapeCollectiveOwnership(bool root_moves,
                                                  bool different_energy = false);
     void verifyExecuteRejectsIncorrectAtoms();
+    void verifyRefinementRejectsInaccurateTrialBelowFloor();
 
     atmd::AtomicDimer dimer;
 

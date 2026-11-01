@@ -11688,5 +11688,106 @@ TEST_F(AtomicDimerTest, TransverseRefinementLeavesZeroGradientIndexTwoPoint)
     verifyTransverseRefinementHardCase(0.0);
 }
 
+void AtomicDimerTest::verifyRefinementRejectsInaccurateTrialBelowFloor()
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.dimer_sep = 1e-3;
+    dimer.transition_param.max_step_length = 0.1;
+    dimer.stop_citeria_dimer.force = 1e-6;
+    dimer.atoms_config.atomic_masses = Eigen::Vector3d::Ones();
+    constexpr double floor = -0.1;
+    dimer.setSaddleEnergyFloor(floor);
+    const Eigen::Index dof = reference.cols();
+
+    // Uniform dilation preserves the rigid-motion complement along the
+    // path. The quartic has a minimum-like origin and an index-one saddle
+    // near t = 0.101, with all orthogonal coordinates in a stiff well.
+    Eigen::Vector3d centre = Eigen::Vector3d::Zero();
+    for (Eigen::Index atom = 0; atom < dof / 3; ++atom)
+        centre += reference.row(0).segment<3>(3 * atom).transpose();
+    centre /= static_cast<double>(dof / 3);
+    Eigen::VectorXd breathing = reference.row(0).transpose();
+    for (Eigen::Index atom = 0; atom < dof / 3; ++atom)
+        breathing.segment<3>(3 * atom) -= centre;
+    const Eigen::VectorXd v = breathing.normalized();
+    constexpr double gradient = 1e-3, k = 0.5, q = 50.0, stiff = 2.0;
+    const Eigen::MatrixXd transverse =
+        Eigen::MatrixXd::Identity(dof, dof) - v * v.transpose();
+    const Eigen::MatrixXd hessian =
+        k * v * v.transpose() + stiff * transverse;
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G.resize(1, dof);
+    midpoint.G.row(0) = gradient * v.transpose();
+    dimer.middle_point_final = midpoint;
+    dimer.middle_point_init = midpoint;
+    const auto rows = dimer.all_obs.R.rows();
+    std::size_t calls = 0;
+    pot::PotentialWrapper oracle([&](long n, const double* positions,
+                                     const int*, double* forces, double* energy,
+                                     double*, const double*) {
+        ++calls;
+        const Eigen::VectorXd d =
+            Eigen::Map<const Eigen::VectorXd>(positions, 3 * n) -
+            reference.row(0).transpose();
+        const double t = v.dot(d);
+        const Eigen::VectorXd orthogonal = d - t * v;
+        *energy = gradient * t + 0.5 * k * t * t -
+                  0.25 * q * t * t * t * t +
+                  0.5 * stiff * orthogonal.squaredNorm();
+        Eigen::Map<Eigen::VectorXd>(forces, 3 * n) =
+            -((gradient + k * t - q * t * t * t) * v +
+              stiff * orthogonal);
+        if (calls == 1) {
+            // The radius is 0.4: the true change is -0.2796 while the
+            // local quadratic predicts +0.0404, so the trial contracts.
+            EXPECT_NEAR(d.norm(), 0.4, 1e-12);
+            EXPECT_LT(*energy, floor);
+        }
+        EXPECT_EQ(dimer.all_obs.R.rows(), rows);
+        EXPECT_TRUE(
+            (dimer.middle_point_init.R.array() == reference.array()).all());
+    });
+
+    ASSERT_TRUE(dimer.refineSaddleFromMeasuredHessian(hessian, oracle));
+    EXPECT_TRUE(dimer.lastRefinementReachedIndexOne());
+    const gpr::Observation point = dimer.middle_point_init;
+    ASSERT_EQ(point.R.rows(), 1);
+    const Eigen::VectorXd displacement =
+        (point.R.row(0) - reference.row(0)).transpose();
+    const double t = v.dot(displacement);
+    double saddle = std::sqrt(k / q);
+    for (int iteration = 0; iteration < 10; ++iteration)
+        saddle -= (gradient + k * saddle - q * saddle * saddle * saddle) /
+                  (k - 3.0 * q * saddle * saddle);
+    EXPECT_NEAR(t, saddle, 1e-5);
+    EXPECT_LT((displacement - t * v).norm(), 1e-10);
+    EXPECT_GE(point.E(0, 0), floor);
+    EXPECT_LE(dimer.forceNormForConvergence(point.R.row(0), point.G.row(0)),
+              dimer.stop_citeria_dimer.force);
+    const Eigen::MatrixXd final_hessian =
+        (k - 3.0 * q * t * t) * v * v.transpose() + stiff * transverse;
+    const Eigen::MatrixXd final_basis =
+        gpr::optim::physicalCurvatureBasis(point.R, dimer.atoms_config);
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> final_spectrum(
+        final_basis.transpose() * final_hessian * final_basis);
+    ASSERT_EQ(final_spectrum.info(), Eigen::Success);
+    ASSERT_EQ(final_spectrum.eigenvalues().size(), 3);
+    EXPECT_LT(final_spectrum.eigenvalues()(0), 0.0);
+    EXPECT_GT(final_spectrum.eigenvalues()(1), 0.0);
+    EXPECT_EQ(dimer.all_obs.R.rows(), rows + 1);
+    EXPECT_GT(totalRecoveryCalls(calls), 1u);
+    EXPECT_LE(totalRecoveryCalls(calls), static_cast<std::size_t>(4 * dof));
+}
+
+TEST_F(AtomicDimerTest, RefinementRejectsInaccurateTrialBelowSaddleEnergyFloor)
+{
+    verifyRefinementRejectsInaccurateTrialBelowFloor();
+}
+
 } /* namespace tests */
 } /* namespace gpr */

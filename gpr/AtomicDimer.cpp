@@ -2634,19 +2634,6 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         }
         gpr::Observation trial;
         if (!probe(x + displacement, trial)) break;
-        // A first-order saddle between the endpoints lies above both: a
-        // measured energy below the floor has left the saddle region, and
-        // the walk is abandoned rather than handed to the dimer.
-        if (std::isfinite(saddle_energy_floor_) && E_zero_level.size() > 0 &&
-            trial.E(0, 0) + E_zero_level(0, 0) < saddle_energy_floor_) {
-            log_man << "Measured partitioned RFO: step " << steps + 1
-                    << " measured "
-                    << trial.E(0, 0) + E_zero_level(0, 0)
-                    << " eV, below the saddle energy floor "
-                    << saddle_energy_floor_ << " eV; abandoning the walk.\n";
-            abandoned = true;
-            break;
-        }
         const double next =
             forceNormForConvergence(trial.R.row(0), trial.G.row(0));
         const double distance = (trial.R.row(0).transpose() - origin).norm();
@@ -2706,6 +2693,20 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 break;
             }
             continue;
+        }
+        // A first-order saddle between the endpoints lies above both.
+        // A trial below the floor leaves the saddle region only when its
+        // measured energy agrees with the model; inaccurate trials contract
+        // the radius without moving the accepted point.
+        if (std::isfinite(saddle_energy_floor_) && E_zero_level.size() > 0 &&
+            trial.E(0, 0) + E_zero_level(0, 0) < saddle_energy_floor_) {
+            log_man << "Measured partitioned RFO: step " << steps + 1
+                    << " measured "
+                    << trial.E(0, 0) + E_zero_level(0, 0)
+                    << " eV, below the saddle energy floor "
+                    << saddle_energy_floor_ << " eV; abandoning the walk.\n";
+            abandoned = true;
+            break;
         }
         if (distance > reach) {
             log_man << "Measured partitioned RFO: step " << steps + 1
