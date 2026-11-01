@@ -693,7 +693,8 @@ public:
     /// curvature. This performs no evaluation,
     /// archive write, training admission or posterior fit. Raw energies are
     /// absolute and must roundtrip exactly through the retained energy gauge;
-    /// the retained endpoint remains unconditioned in the GP.
+    /// the retained endpoint remains unconditioned in the GP. With initialized
+    /// MPI this is collective: one rank's refusal prevents every rank's commit.
     bool commitExternallyCertifiedRefinement(
         const gpr::Observation& raw_center,
         const Eigen::MatrixXd& certified_cartesian_hessian,
