@@ -43,3 +43,4 @@ import GprOptim.SuppliedFactorPrecision
 import GprOptim.ProductAccumulator
 import GprOptim.NegativeSchur
 import GprOptim.RotatedComparison
+import GprOptim.RestrictedPrfo
