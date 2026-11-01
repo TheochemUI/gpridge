@@ -2475,6 +2475,15 @@ bool AtomicDimer::restartFromHigherOrderPoint(
 bool AtomicDimer::refineSaddleFromMeasuredHessian(
     const Eigen::MatrixXd& cartesian_hessian, pot::PotentialWrapper& potential)
 {
+    return refineSaddleFromMeasuredHessian(cartesian_hessian, potential,
+                                           nullptr);
+}
+
+bool AtomicDimer::refineSaddleFromMeasuredHessian(
+    const Eigen::MatrixXd& cartesian_hessian, pot::PotentialWrapper& potential,
+    gpr::Observation* raw_candidate)
+{
+    if (raw_candidate != nullptr) *raw_candidate = gpr::Observation();
     last_refinement_reached_index_one_ = false;
     const Eigen::VectorXd origin = getFinalCoordOfMidPoint();
     const Eigen::Index dof = origin.size();
@@ -2504,13 +2513,15 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     // Probes stay out of the training set; every rank uses the root's
     // measurement, so every rank takes the same steps.
     const auto probe = [&](const Eigen::VectorXd& position,
-                           gpr::Observation& out) {
+                           gpr::Observation& out,
+                           gpr::Observation* raw = nullptr) {
         if (oracleBudgetSpent()) return false;
         out = gpr::Observation();
         out.R.resize(1, dof);
         out.R.row(0) = position.transpose();
-        const bool ok = evaluateAccurateProbe(out, potential);
+        const bool ok = evaluateAccurateProbe(out, potential, raw);
         broadcastObservation(out);
+        if (raw != nullptr) broadcastObservation(*raw);
         return ok && out.E.size() == 1 && std::isfinite(out.E(0, 0)) &&
                out.G.rows() == 1 && out.G.cols() == dof && out.G.allFinite();
     };
@@ -2518,6 +2529,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     // same energy gauge as each probe. Keep that measurement at unchanged
     // geometry and use the root's row on every rank.
     gpr::Observation current = middle_point_final;
+    gpr::Observation current_raw;
     broadcastObservation(current);
     const bool measured_origin =
         current.R.rows() == 1 && current.R.cols() == dof &&
@@ -2672,7 +2684,10 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         const Eigen::VectorXd& displacement = proposal.cartesian_step;
         const bool clamped = proposal.boundary;
         gpr::Observation trial;
-        if (!probe(x + displacement, trial)) break;
+        gpr::Observation trial_raw;
+        if (!probe(x + displacement, trial,
+                   raw_candidate != nullptr ? &trial_raw : nullptr))
+            break;
         const double next =
             forceNormForConvergence(trial.R.row(0), trial.G.row(0));
         const Eigen::RowVectorXd cartesian_change =
@@ -2761,6 +2776,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         }
         bofill(weighted, change);
         current = trial;
+        if (raw_candidate != nullptr) current_raw = std::move(trial_raw);
         force = next;
         measured_here = false;
         ++steps;
@@ -2774,6 +2790,9 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     synchronizeObservedData();
     curvature_requires_full_refit_ = true;
     middle_point_init = current;
+    if (raw_candidate != nullptr && converged && force < tolerance &&
+        measuredRefinementHasFullCartesianContext(dof))
+        *raw_candidate = std::move(current_raw);
     if (lowest.size() == dof && lowest.norm() > 0.0) {
         orient_init.resize(1, dof);
         orient_init.row(0) =
@@ -2794,6 +2813,142 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                     ? ", radius collapsed; the search continues from here."
                     : ", index one not reached.")
             << "\n";
+    return true;
+}
+
+bool AtomicDimer::measuredRefinementHasFullCartesianContext(
+    Eigen::Index dimension) const
+{
+    if (dimension < 6 || dimension % 3 != 0 ||
+        atoms_config.positions.rows() != 1 ||
+        atoms_config.positions.cols() != dimension ||
+        !atoms_config.positions.allFinite() ||
+        atoms_config.is_frozen.rows() != 1 ||
+        atoms_config.is_frozen.cols() != dimension / 3 ||
+        (atoms_config.is_frozen.array() != MOVING_ATOM).any() ||
+        atoms_config.atomicNrs.size() != dimension / 3 ||
+        atoms_config.atoms_froz_active.positions.size() != 0 ||
+        atoms_config.atoms_froz_inactive.positions.size() != 0)
+        return false;
+    // The full Cartesian certificate and the packed observation must
+    // describe the same free molecular frame.
+    for (double value: atoms_config.cell)
+        if (!std::isfinite(value) || value != 0.0) return false;
+    for (const auto& lattice_vector: cell_dimensions)
+        for (Eigen::Index axis = 0; axis < 3; ++axis)
+            if (!std::isfinite(lattice_vector(axis)) ||
+                lattice_vector(axis) != 0.0)
+                return false;
+    try {
+        (void)gpr::optim::movingAtomicMasses(atoms_config, dimension / 3);
+    } catch (const std::invalid_argument&) {
+        return false;
+    }
+    return true;
+}
+
+bool AtomicDimer::commitExternallyCertifiedRefinement(
+    const gpr::Observation& raw_center,
+    const Eigen::MatrixXd& certified_cartesian_hessian,
+    bool first_order_certificate)
+{
+    const Eigen::Index dimension = raw_center.R.cols();
+    if (!external_terminal_certificate_ || !first_order_certificate ||
+        !last_refinement_reached_index_one_ || gpr_model == nullptr ||
+        !curvature_requires_full_refit_ || hasOptimizedCurrentObservedData() ||
+        !measuredRefinementHasFullCartesianContext(dimension) ||
+        raw_center.R.rows() != 1 || !raw_center.R.allFinite() ||
+        raw_center.E.rows() != 1 || raw_center.E.cols() != 1 ||
+        !raw_center.E.allFinite() || raw_center.G.rows() != 1 ||
+        raw_center.G.cols() != dimension || !raw_center.G.allFinite() ||
+        E_zero_level.rows() != 1 || E_zero_level.cols() != 1 ||
+        !E_zero_level.allFinite() || middle_point_init.R.rows() != 1 ||
+        middle_point_init.R.cols() != dimension ||
+        middle_point_init.E.rows() != 1 || middle_point_init.E.cols() != 1 ||
+        middle_point_init.G.rows() != 1 ||
+        middle_point_init.G.cols() != dimension ||
+        !(raw_center.R.array() == middle_point_init.R.array()).all() ||
+        !(raw_center.G.array() == middle_point_init.G.array()).all() ||
+        certified_cartesian_hessian.rows() != dimension ||
+        certified_cartesian_hessian.cols() != dimension ||
+        !certified_cartesian_hessian.allFinite())
+        return false;
+
+    gpr::Observation relative_center = raw_center;
+    aux::ProblemSetUp setup;
+    setup.cutOffEnergy(E_zero_level, relative_center.E);
+    if (!relative_center.E.allFinite() ||
+        !(relative_center.E.array() == middle_point_init.E.array()).all() ||
+        !(forceNormForConvergence(relative_center) < stop_citeria_dimer.force) ||
+        (std::isfinite(saddle_energy_floor_) &&
+         raw_center.E(0, 0) < saddle_energy_floor_) ||
+        (std::isfinite(measured_energy_ceiling_) &&
+         raw_center.E(0, 0) > measured_energy_ceiling_))
+        return false;
+
+    const Eigen::VectorXd masses =
+        gpr::optim::movingAtomicMasses(atoms_config, dimension / 3);
+    const auto index = gpr::optim::analyzeStencilIndex(
+        certified_cartesian_hessian, raw_center.R.row(0).transpose(), masses);
+    if (!index.valid || index.curvatures.size() < 2 ||
+        !(index.curvatures(0) < -index.resolution) ||
+        !(index.curvatures(1) > index.resolution))
+        return false;
+    const Eigen::MatrixXd physical = gpr::optim::physicalCurvatureBasis(
+        raw_center.R, atoms_config);
+    const Eigen::MatrixXd symmetric =
+        0.5 * certified_cartesian_hessian +
+        0.5 * certified_cartesian_hessian.transpose();
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
+        physical.transpose() * symmetric * physical);
+    if (spectrum.info() != Eigen::Success ||
+        spectrum.eigenvalues().size() < 2 ||
+        !spectrum.eigenvalues().allFinite() ||
+        !(spectrum.eigenvalues()(0) < 0.0) ||
+        !(spectrum.eigenvalues()(1) > 0.0))
+        return false;
+    Eigen::VectorXd mode = physical * spectrum.eigenvectors().col(0);
+    const double norm = mode.stableNorm();
+    if (!(norm > 0.0) || !std::isfinite(norm)) return false;
+    mode /= norm;
+    if (orient_init.rows() == 1 && orient_init.cols() == dimension &&
+        orient_init.allFinite() && orient_init.row(0).dot(mode) < 0.0)
+        mode = -mode;
+    const double curvature = mode.dot(symmetric * mode);
+    const double resolution = masses.maxCoeff() * index.resolution;
+    if (!mode.allFinite() || !std::isfinite(curvature) ||
+        !std::isfinite(resolution) || !(curvature < -resolution))
+        return false;
+    gpr::Coord orientation(1, dimension);
+    orientation.row(0) = mode.transpose();
+
+    // A full-Hessian certificate commits measured state without claiming
+    // that the retained endpoint has conditioned the surrogate posterior.
+    assignFinalResults(relative_center, {curvature, orientation});
+    latest_mode_curvature_resolution_ = resolution;
+    final_converged_ = true;
+    last_negative_mode_count_ = 1;
+    converged_above_energy_ceiling_ = false;
+    relaxation_termination_reason_ =
+        DimerRelaxationTerminationReason::ForceConverged;
+    final_rotation_omega_ = std::numeric_limits<double>::quiet_NaN();
+    final_rotation_residual_ = std::numeric_limits<double>::infinity();
+    measured_rotation_stationary_ = false;
+    measured_rotation_rounds_ = 0;
+    measured_rotation_reference_ = gpr::Observation();
+    measured_rotation_separation_ = 0.0;
+    measured_rotation_physical_.resize(0, 0);
+    measured_rotation_basis_.resize(0, 0);
+    measured_rotation_actions_.resize(0, 0);
+    best_measured_rotation_residual_ = std::numeric_limits<double>::infinity();
+    best_measured_rotation_angle_ = std::numeric_limits<double>::quiet_NaN();
+    best_measured_rotation_curvature_ = std::numeric_limits<double>::quiet_NaN();
+    best_measured_orientation_.resize(0, 0);
+    best_measured_image1_ = gpr::Observation();
+    measured_index_zero_midpoint_.resize(0, 0);
+    measured_index_zero_hessian_.resize(0, 0);
+    last_certificate_hessian_ = symmetric;
+    last_certificate_positions_ = relative_center.R;
     return true;
 }
 
@@ -6236,6 +6391,14 @@ bool AtomicDimer::evaluateAccurateEnergyAndForce(
 bool AtomicDimer::evaluateAccurateProbe(
     gpr::Observation& obs, pot::PotentialWrapper& general_potential)
 {
+    return evaluateAccurateProbe(obs, general_potential, nullptr);
+}
+
+bool AtomicDimer::evaluateAccurateProbe(
+    gpr::Observation& obs, pot::PotentialWrapper& general_potential,
+    gpr::Observation* raw_observation)
+{
+    if (raw_observation != nullptr) *raw_observation = gpr::Observation();
     aux::ProblemSetUp problem_setup;
     const auto start = std::chrono::steady_clock::now();
     try {
@@ -6262,6 +6425,7 @@ bool AtomicDimer::evaluateAccurateProbe(
                 .count();
         ++accurate_potential_calls_;
     }
+    if (raw_observation != nullptr) *raw_observation = obs;
     problem_setup.cutOffEnergy(E_zero_level, obs.E);
     return obs.E.allFinite() && obs.G.allFinite();
 }

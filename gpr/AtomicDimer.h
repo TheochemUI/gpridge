@@ -50,6 +50,7 @@
 namespace gpr {
 namespace tests {
 class AtomicDimerTest;
+class MeasuredRefinementTerminalTest;
 }
 }  // namespace gpr
 
@@ -499,6 +500,7 @@ public:
     virtual ~AtomicDimer();
 
     friend class gpr::tests::AtomicDimerTest;
+    friend class gpr::tests::MeasuredRefinementTerminalTest;
 
     /* *********************************** */
     /* *** Initializers and executers **** */
@@ -676,6 +678,27 @@ public:
     bool refineSaddleFromMeasuredHessian(
         const Eigen::MatrixXd& cartesian_hessian,
         pot::PotentialWrapper& potential);
+    /// Return the exact raw oracle endpoint for a force-converged index-one
+    /// refinement in a complete, free, nonperiodic Cartesian frame. An empty
+    /// output leaves terminal handling with execute(); the walk is unchanged.
+    bool refineSaddleFromMeasuredHessian(
+        const Eigen::MatrixXd& cartesian_hessian,
+        pot::PotentialWrapper& potential, gpr::Observation* raw_candidate);
+    /// Commit the same endpoint only under the caller's complete Cartesian
+    /// first-order certificate. This performs no evaluation, archive write,
+    /// training admission or posterior fit. Energies in raw_center are absolute.
+    bool commitExternallyCertifiedRefinement(
+        const gpr::Observation& raw_center,
+        const Eigen::MatrixXd& certified_cartesian_hessian,
+        bool first_order_certificate);
+    /// Retained measurements require conditioning before a posterior can
+    /// represent the current observed data. The raw model accessor exposes
+    /// its existing fitted state independently of the measured final point.
+    [[nodiscard]] bool hasUnconditionedObservations() const noexcept
+    {
+        return curvature_requires_full_refit_ ||
+               !hasOptimizedCurrentObservedData();
+    }
     /// The complete stencil cannot certify the weak modes of the converged
     /// midpoint positive. The curvature of the softest weak mode changes
     /// along the flat valley it spans; the search continues from the point
@@ -1074,6 +1097,10 @@ private:
     /// training covariance by every rotation or index-stencil probe.
     bool evaluateAccurateProbe(gpr::Observation& obs,
                                pot::PotentialWrapper& general_potential);
+    bool evaluateAccurateProbe(gpr::Observation& obs,
+                               pot::PotentialWrapper& general_potential,
+                               gpr::Observation* raw_observation);
+    bool measuredRefinementHasFullCartesianContext(Eigen::Index dimension) const;
 
     /// Retain an already measured structural endpoint without a new call.
     void retainStructuralObservation(const gpr::Observation& obs);
