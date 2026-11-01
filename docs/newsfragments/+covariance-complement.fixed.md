@@ -1,0 +1,1 @@
+The joint posterior covariance under the HS-SVD stable basis stays positive semidefinite at near-duplicate points: discarded directions take a complement weight bounded by the basis resolution instead of the inverse noise alone, which overweighted them when the noise sat at its conditioning floor.
