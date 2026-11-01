@@ -11,11 +11,13 @@
 
 namespace gpr::quantum {
 struct AffineGaussianArcOptions {
+    enum class ArchiveSelection { Nearest, BalancedBand };
     double signalVariance{1.};
     double energyNoiseVariance{1e-12}, gradientNoiseVariance{1e-12};
     double initialLength{}, minimumLength{}, maximumLength{};
     double logLengthTolerance{1e-5};
     std::size_t maximumFitEvaluations{20};
+    ArchiveSelection archiveSelection{ArchiveSelection::Nearest};
 };
 
 // Coordinates belong to one unwrapped physical chart supplied by the geometry
@@ -33,6 +35,7 @@ class AffineGaussianArcModel {
     std::vector<std::size_t> fittedOwners_;
     std::unique_ptr<AffineGaussianJet> posterior_;
     std::size_t fittedSites_{}, fitEvaluations_{};
+    Eigen::Index fittedSpan_{}, fittedTangent_{}, fittedNormal_{};
     double fittedLength_{};
     bool converged_{};
     static void require(bool yes, const char* message)
@@ -59,6 +62,7 @@ class AffineGaussianArcModel {
         posterior_.reset();
         fittedOwners_.clear();
         fittedSites_ = 0;
+        fittedSpan_ = fittedTangent_ = fittedNormal_ = 0;
         const auto n = selected.size();
         const auto d = metric_.dimension();
         M x(n, d), g(n, d);
@@ -171,6 +175,9 @@ class AffineGaussianArcModel {
         require(
             bool(best),
             "No positive Gaussian covariance exists within the length bounds");
+        fittedSpan_ = best->spanDimension();
+        fittedTangent_ = best->tangentFactorDimension();
+        fittedNormal_ = best->normalFactorDimension();
         posterior_ = std::move(best);
         fittedSites_ = n;
         fittedOwners_ = selected;
@@ -246,19 +253,51 @@ public:
         }
         require(selected.size() <= maximumSites,
                 "Training budget cannot exclude a requested native site");
-        std::vector<std::pair<double, std::size_t>> candidates;
-        for (std::size_t i = 0; i < points_.size(); ++i)
-            if (!required[i]) {
-                double distance = std::numeric_limits<double>::infinity();
-                for (const auto& point: q)
-                    distance =
-                        std::min(distance, (point - points_[i]).squaredNorm());
-                candidates.emplace_back(distance, i);
+        if (options_.archiveSelection == AffineGaussianArcOptions::ArchiveSelection::Nearest) {
+            std::vector<std::pair<double, std::size_t>> candidates;
+            for (std::size_t i = 0; i < points_.size(); ++i)
+                if (!required[i]) {
+                    double distance = std::numeric_limits<double>::infinity();
+                    for (const auto& point: q)
+                        distance = std::min(distance, (point - points_[i]).squaredNorm());
+                    candidates.emplace_back(distance, i);
+                }
+            std::stable_sort(candidates.begin(), candidates.end());
+            for (const auto& candidate: candidates) {
+                if (selected.size() == maximumSites) break;
+                selected.push_back(candidate.second);
             }
-        std::stable_sort(candidates.begin(), candidates.end());
-        for (const auto& candidate: candidates) {
-            if (selected.size() == maximumSites) break;
-            selected.push_back(candidate.second);
+            fit(selected);
+            return;
+        }
+        // Each distinct current site receives one archived neighbour per
+        // round, so density at one endpoint cannot consume the band budget.
+        using Candidate = std::pair<double, std::size_t>;
+        std::vector<std::vector<Candidate>> neighbours(selected.size());
+        for (std::size_t anchor = 0; anchor < selected.size(); ++anchor) {
+            auto& candidates = neighbours[anchor];
+            for (std::size_t i = 0; i < points_.size(); ++i)
+                if (!required[i])
+                    candidates.emplace_back(
+                        (points_[selected[anchor]] - points_[i]).squaredNorm(),
+                        i);
+            std::stable_sort(candidates.begin(), candidates.end());
+        }
+        std::vector<std::size_t> cursor(neighbours.size(), 0);
+        while (selected.size() < maximumSites && selected.size() < points_.size()) {
+            const auto previous = selected.size();
+            for (std::size_t anchor = 0; anchor < neighbours.size(); ++anchor) {
+                auto& next = cursor[anchor];
+                const auto& candidates = neighbours[anchor];
+                while (next < candidates.size() && required[candidates[next].second])
+                    ++next;
+                if (next == candidates.size()) continue;
+                const auto owner = candidates[next++].second;
+                required[owner] = true;
+                selected.push_back(owner);
+                if (selected.size() == maximumSites) break;
+            }
+            if (selected.size() == previous) break;
         }
         fit(selected);
     }
@@ -347,15 +386,15 @@ public:
     }
     Eigen::Index spanDimension() const
     {
-        return posterior_ ? posterior_->spanDimension() : 0;
+        return fittedSpan_;
     }
     Eigen::Index tangentFactorDimension() const
     {
-        return posterior_ ? posterior_->tangentFactorDimension() : 0;
+        return fittedTangent_;
     }
     Eigen::Index normalFactorDimension() const
     {
-        return posterior_ ? posterior_->normalFactorDimension() : 0;
+        return fittedNormal_;
     }
 };
 }  // namespace gpr::quantum

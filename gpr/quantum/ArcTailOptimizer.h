@@ -12,11 +12,13 @@ struct ArcTailSearchOptions {
     double maximumStep{.1}, maximumDurationFraction{.25};
     std::size_t maximumIterations{64}, maximumBacktracks{12};
     bool requireFullStationarity{true};
-    bool indexOneSearch{false};
     // Match the residual force-gradient action using physical Hessian actions.
     bool referenceForceGradient{true};
     double physicalHessianStep{1e-4};
     std::size_t maximumHessianRefinements{4};
+    // Compiled native solvers read the preceding options prefix.
+    bool indexOneSearch{false};
+    bool reflectionEvenPath{false};
 };
 struct ArcTailForceGradientData {
     bool enabled{}, usedFiniteDifferences{};

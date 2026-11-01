@@ -4,6 +4,7 @@
 #include "GaussianTwistedRestriction.h"
 #include "ArcTailForceGradient.h"
 #include "IndexTargetedArc.h"
+#include "ReflectionEvenBand.h"
 #include <limits>
 
 namespace gpr::quantum {
@@ -65,6 +66,11 @@ inline ArcTailSearchResult optimizeFixedTimeArc(
        !std::isfinite(options.maximumStep)||options.maximumBacktracks<1||
        !(maximumDisplacement>0)||std::isnan(maximumDisplacement))
         throw std::invalid_argument("Finite fixed-time arc controls and callbacks required");
+    if(options.reflectionEvenPath){
+        if(options.referenceForceGradient)
+            throw std::invalid_argument("Reflection projection requires primitive fixed-time action");
+        validateReflectionEvenBand(initial,action.arcWeights(),constraints,options.constraintTolerance);
+    }
     const auto d=initial.front().size();Eigen::MatrixXd gram=Eigen::MatrixXd::Zero(k,k);
     if(d<1||!constraints.target.allFinite())throw std::invalid_argument("Finite fixed-time arc metric required");
     for(std::size_t j=0;j<n;++j){
@@ -78,7 +84,8 @@ inline ArcTailSearchResult optimizeFixedTimeArc(
     auto coordinate=[&](const std::vector<V>& q){V out=V::Zero(k);
         for(std::size_t j=0;j<n;++j)out+=constraints.normals[j].transpose()*q[j];return out;};
     auto enforce=[&](std::vector<V>& q){const V delta=constraints.target-coordinate(q);
-        for(std::size_t j=0;j<n;++j)q[j]+=constraints.normals[j]*delta;};
+        for(std::size_t j=0;j<n;++j)q[j]+=constraints.normals[j]*delta;
+        if(options.reflectionEvenPath)projectReflectionEvenBand(q);};
     std::size_t calls=0,batches=0,hessians=0,physicalActions=0;
     auto ownedEvaluate=[&](const std::vector<V>& q){auto out=potential.evaluate(q);
         ++batches;calls+=q.size();return out;};
