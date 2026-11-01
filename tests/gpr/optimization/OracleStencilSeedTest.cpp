@@ -1,0 +1,305 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <limits>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+#include <unistd.h>
+
+#include "../../../gpr/neb/OracleStencil.h"
+#include "../../../managers/MpiLifetime.h"
+
+namespace {
+
+constexpr int dimension = 6;
+constexpr int probes = 2 * dimension + 1;
+constexpr double step = 0.01;
+
+void initializeMpi()
+{
+    static int argc = 0;
+    static char** argv = nullptr;
+    static gpr::MpiLifetime lifetime(argc, argv);
+}
+
+int globalCalls(int local)
+{
+#ifdef GPR_HAVE_MPI
+    int total = 0;
+    MPI_Allreduce(&local, &total, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+    return total;
+#else
+    return local;
+#endif
+}
+
+Eigen::VectorXd center()
+{
+    Eigen::VectorXd x(dimension);
+    x << 0.125, -0.25, 0.5, -1.0, 0.75, 1.25;
+    return x;
+}
+
+std::pair<double, Eigen::VectorXd> analytic(const Eigen::VectorXd& x)
+{
+    const Eigen::VectorXd stiffness =
+        Eigen::VectorXd::LinSpaced(x.size(), 1.0, x.size());
+    Eigen::VectorXd gradient = stiffness.array() * x.array();
+    return {-97482.92750094149 + 0.5 * x.dot(gradient), gradient};
+}
+
+gpr::neb::CartesianOracleCenter measuredCenter()
+{
+    const auto [energy, gradient] = analytic(center());
+    return {center(), energy, gradient};
+}
+
+int originalColumn(const Eigen::VectorXd& point)
+{
+    const Eigen::VectorXd x = center();
+    if ((point.array() == x.array()).all()) return 0;
+    for (int j = 0; j < dimension; ++j) {
+        for (int side = 0; side < 2; ++side) {
+            Eigen::VectorXd displaced = x;
+            displaced(j) += side == 0 ? step : -step;
+            if ((point.array() == displaced.array()).all())
+                return 2 * j + 1 + side;
+        }
+    }
+    return -1;
+}
+
+void expectSameRows(const gpr::neb::CartesianOracleStencil& first,
+                    const gpr::neb::CartesianOracleStencil& second)
+{
+    ASSERT_EQ(first.positions.rows(), second.positions.rows());
+    ASSERT_EQ(first.positions.cols(), second.positions.cols());
+    ASSERT_EQ(first.observations.energy.size(), second.observations.energy.size());
+    ASSERT_EQ(first.observations.gradient.rows(), second.observations.gradient.rows());
+    ASSERT_EQ(first.observations.gradient.cols(), second.observations.gradient.cols());
+    EXPECT_EQ(first.observations.valid, second.observations.valid);
+    EXPECT_EQ(std::memcmp(first.positions.data(), second.positions.data(),
+                          first.positions.size() * sizeof(double)), 0);
+    EXPECT_EQ(std::memcmp(first.observations.energy.data(),
+                          second.observations.energy.data(),
+                          first.observations.energy.size() * sizeof(double)), 0);
+    EXPECT_EQ(std::memcmp(first.observations.gradient.data(),
+                          second.observations.gradient.data(),
+                          first.observations.gradient.size() * sizeof(double)), 0);
+}
+
+class OracleStencilSeed : public testing::Test {
+protected:
+    void SetUp() override { initializeMpi(); }
+};
+
+TEST_F(OracleStencilSeed, ScalarReusePreservesEveryCartesianMeasurement)
+{
+    const auto layout = pot::OracleBatchLayout::world();
+    int local_calls = 0;
+    const auto oracle = [&](const Eigen::VectorXd& point) {
+        ++local_calls;
+        const int column = originalColumn(point);
+        EXPECT_GE(column, 0);
+        EXPECT_EQ(pot::oracleBatchOwner(column, probes, layout), layout.rank);
+        return analytic(point);
+    };
+    const auto fresh =
+        gpr::neb::evaluateCartesianOracleStencil(center(), step, oracle);
+    EXPECT_EQ(globalCalls(local_calls), probes);
+    EXPECT_FALSE(fresh.center_reused);
+    local_calls = 0;
+    const auto seeded = gpr::neb::evaluateCartesianOracleStencil(
+        center(), step, oracle, measuredCenter());
+    EXPECT_EQ(globalCalls(local_calls), probes - 1);
+    EXPECT_TRUE(seeded.center_reused);
+    EXPECT_TRUE(seeded.complete());
+    EXPECT_EQ(seeded.positions.cols(), probes);
+    expectSameRows(fresh, seeded);
+}
+
+TEST_F(OracleStencilSeed, BatchReusePreservesOriginalOwnersAndGroups)
+{
+    for (const Eigen::Index chunk: {Eigen::Index{0}, Eigen::Index{2}}) {
+        const auto layout = pot::OracleBatchLayout::world(chunk);
+        int scalar_calls = 0;
+        int physical_rows = 0;
+        std::vector<std::vector<Eigen::Index>> observed;
+        const auto oracle = [&](const Eigen::VectorXd& point) {
+            ++scalar_calls;
+            return analytic(point);
+        };
+        const gpr::neb::NEBBatchOracle batch =
+            [&](const std::vector<Eigen::VectorXd>& points) {
+                std::vector<Eigen::Index> columns;
+                std::vector<std::pair<double, Eigen::VectorXd>> values;
+                for (const auto& point: points) {
+                    const int column = originalColumn(point);
+                    EXPECT_GT(column, 0);
+                    EXPECT_EQ(pot::oracleBatchOwner(column, probes, layout),
+                              layout.rank);
+                    columns.push_back(column);
+                    values.push_back(analytic(point));
+                    ++physical_rows;
+                }
+                observed.push_back(std::move(columns));
+                return values;
+            };
+        const auto seeded = gpr::neb::evaluateCartesianOracleStencil(
+            center(), step, oracle, measuredCenter(), &batch, chunk);
+        std::vector<std::vector<Eigen::Index>> expected;
+        for (const auto& group: pot::ownedOracleGroups(probes, layout)) {
+            std::vector<Eigen::Index> pending;
+            for (auto column: group)
+                if (column != 0) pending.push_back(column);
+            if (!pending.empty()) expected.push_back(std::move(pending));
+        }
+        EXPECT_EQ(observed, expected);
+        EXPECT_EQ(globalCalls(physical_rows), probes - 1);
+        EXPECT_EQ(globalCalls(scalar_calls), 0);
+        EXPECT_TRUE(seeded.complete());
+        const auto fresh =
+            gpr::neb::evaluateCartesianOracleStencil(center(), step, analytic);
+        expectSameRows(fresh, seeded);
+    }
+}
+
+TEST_F(OracleStencilSeed, InvalidOrPartialRootMeasurementsUseFreshStencil)
+{
+    std::vector<gpr::neb::CartesianOracleCenter> invalid(7, measuredCenter());
+    invalid[0].position(0) = std::nextafter(invalid[0].position(0), 1.0);
+    invalid[1].position(0) = std::numeric_limits<double>::quiet_NaN();
+    invalid[2].energy = std::numeric_limits<double>::infinity();
+    invalid[3].gradient(0) = std::numeric_limits<double>::quiet_NaN();
+    invalid[4].position.conservativeResize(3);
+    invalid[5].gradient.conservativeResize(3);
+    invalid[6] = {};
+    for (const auto& seed: invalid) {
+        int calls = 0;
+        const auto oracle = [&](const Eigen::VectorXd& point) {
+            ++calls;
+            return analytic(point);
+        };
+        const auto stencil = gpr::neb::evaluateCartesianOracleStencil(
+            center(), step, oracle, seed);
+        EXPECT_FALSE(stencil.center_reused);
+        EXPECT_TRUE(stencil.complete());
+        EXPECT_EQ(globalCalls(calls), probes);
+    }
+}
+
+TEST_F(OracleStencilSeed, RootMeasurementAloneSuppliesUniformReuseDecision)
+{
+    const auto layout = pot::OracleBatchLayout::world();
+    gpr::neb::CartesianOracleCenter seed;
+    if (layout.rank == 0) seed = measuredCenter();
+    int calls = 0;
+    const auto oracle = [&](const Eigen::VectorXd& point) {
+        ++calls;
+        EXPECT_NE(originalColumn(point), 0);
+        return analytic(point);
+    };
+    const auto stencil = gpr::neb::evaluateCartesianOracleStencil(
+        center(), step, oracle, seed);
+    EXPECT_TRUE(stencil.center_reused);
+    EXPECT_TRUE(stencil.complete());
+    EXPECT_EQ(globalCalls(calls), probes - 1);
+    const auto expected = measuredCenter();
+    EXPECT_DOUBLE_EQ(stencil.observations.energy[0], expected.energy);
+    EXPECT_EQ((stencil.observations.gradient.row(0).transpose() -
+               expected.gradient).norm(), 0.0);
+}
+
+TEST_F(OracleStencilSeed, ValidPeerMeasurementsCannotOverrideInvalidRoot)
+{
+    const auto layout = pot::OracleBatchLayout::world();
+    auto seed = measuredCenter();
+    if (layout.rank == 0) seed.position(0) += step;
+    int calls = 0;
+    const auto oracle = [&](const Eigen::VectorXd& point) {
+        ++calls;
+        return analytic(point);
+    };
+    const auto stencil = gpr::neb::evaluateCartesianOracleStencil(
+        center(), step, oracle, seed);
+    EXPECT_FALSE(stencil.center_reused);
+    EXPECT_TRUE(stencil.complete());
+    EXPECT_EQ(globalCalls(calls), probes);
+}
+
+TEST_F(OracleStencilSeed, SerializationMarksOnlyReusedCenters)
+{
+    const auto fresh =
+        gpr::neb::evaluateCartesianOracleStencil(center(), step, analytic);
+    const auto seed = measuredCenter();
+    const auto seeded = gpr::neb::evaluateCartesianOracleStencil(
+        center(), step, analytic, seed);
+    if (pot::OracleBatchLayout::world().rank != 0) return;
+    const std::string path = "/tmp/gpr-oracle-stencil-" +
+                             std::to_string(getpid()) + ".json";
+    const std::vector<int> species{1, 1};
+    const std::array<double, 9> cell{30, 0, 0, 0, 30, 0, 0, 0, 30};
+    const auto serialized = [&](const auto& stencil, int calls) {
+        gpr::neb::writeCartesianOracleStencil(path, stencil, species, cell,
+                                               calls);
+        std::ifstream stream(path);
+        return std::string(std::istreambuf_iterator<char>(stream),
+                           std::istreambuf_iterator<char>());
+    };
+    const auto original = serialized(fresh, probes);
+    EXPECT_EQ(original.find("center_reused"), std::string::npos);
+    const auto reused = serialized(seeded, probes - 1);
+    EXPECT_NE(reused.find("\"schema_version\":1"), std::string::npos);
+    EXPECT_NE(reused.find("\"center_reused\":true"), std::string::npos);
+    EXPECT_NE(reused.find("\"oracle_calls\":12"), std::string::npos);
+    std::ostringstream energy;
+    energy << std::setprecision(17) << seed.energy;
+    EXPECT_NE(reused.find("\"energies_eV\":[" + energy.str()),
+              std::string::npos);
+    EXPECT_EQ(seeded.observations.energy.size(), probes);
+    EXPECT_EQ(std::remove(path.c_str()), 0);
+}
+
+TEST_F(OracleStencilSeed, FailedDisplacementRemainsIncompleteWithRetainedCenter)
+{
+    int calls = 0;
+    const auto oracle = [&](const Eigen::VectorXd& point) {
+        ++calls;
+        if (originalColumn(point) == 1)
+            throw std::runtime_error("displacement refused");
+        return analytic(point);
+    };
+    const auto stencil = gpr::neb::evaluateCartesianOracleStencil(
+        center(), step, oracle, measuredCenter());
+    EXPECT_TRUE(stencil.center_reused);
+    EXPECT_FALSE(stencil.complete());
+    EXPECT_TRUE(stencil.observations.valid[0]);
+    EXPECT_FALSE(stencil.observations.valid[1]);
+    EXPECT_EQ(globalCalls(calls), probes - 1);
+}
+
+TEST_F(OracleStencilSeed, RawCenterSignedZerosSurviveOwnerUnion)
+{
+    auto seed = measuredCenter();
+    seed.energy = -0.0;
+    seed.gradient(0) = -0.0;
+    seed.gradient(1) = 0.0;
+    const auto stencil = gpr::neb::evaluateCartesianOracleStencil(
+        center(), step, analytic, seed);
+    EXPECT_TRUE(stencil.center_reused);
+    EXPECT_TRUE(std::signbit(stencil.observations.energy[0]));
+    EXPECT_TRUE(std::signbit(stencil.observations.gradient(0, 0)));
+    EXPECT_FALSE(std::signbit(stencil.observations.gradient(0, 1)));
+    EXPECT_EQ((stencil.positions.col(0) - seed.position).norm(), 0.0);
+}
+
+}  // namespace
