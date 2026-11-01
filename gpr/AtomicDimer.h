@@ -94,15 +94,6 @@ enum class HssvdModeSelectionPolicy : std::uint8_t {
 /// chances, and the outer loop would otherwise repeat the same rejected
 /// observation until the caller kills it.
 inline constexpr gpr::Index_t kMaxStalledDegenerateProbes = 30;
-/// Reach of a measured partitioned-RFO refinement from the refused midpoint,
-/// in units of its largest trust radius (four translation limits): a bound
-/// on a walk whose model keeps agreeing with the measurements, not its
-/// stopping rule.
-inline constexpr double kRefinementReachRadii = 64.0;
-/// Fewest accepted steps between two measured refreshes of the refinement
-/// model along its two lowest modes; a signed count, since the walk starts
-/// one spacing before its first step.
-inline constexpr Eigen::Index kRefinementRefreshSteps = 2;
 
 [[nodiscard]] inline bool dimerSearchStalled(
     gpr::Index_t consecutive_degenerate_probes) noexcept
@@ -665,20 +656,20 @@ public:
     /// lowest mode and minimize along all others, with a Bofill update of a
     /// mass-weighted model from each measured gradient, rigid motion
     /// projected at the current geometry, and a Cartesian trust radius of
-    /// at most four translation limits. A step whose measured energy
-    /// change disagrees with the model's is rejected and halves the radius;
-    /// a measured gradient change opposite to the model's halves it after
-    /// an accepted step; a boundary step the model predicts closely grows it
-    /// back. Partial gradient-change agreement, and every index-one
-    /// candidate, trigger a measured refresh of the model's two lowest
-    /// modes (one call per mode at the dimer separation); a gradient change
-    /// over a step shorter than that separation judges nothing. The steps
-    /// stop once the refreshed model has index one and the measured force
-    /// is inside the tolerance, when the radius collapses, at the saddle
-    /// energy floor, at `kRefinementReachRadii` radii from the midpoint, or
-    /// after max(4 * 3N, 4 * `kRefinementReachRadii`) steps; the floor and
-    /// the reach return false and leave the midpoint to the order-one
-    /// restart, every other end hands the end point to the next search.
+    /// at most four translation limits. The trust ratio of the measured to
+    /// the modelled energy change over the clamped step, under the
+    /// scale-free trust-region thresholds, rejects a step and halves the
+    /// radius or restores the radius after a clamped step; a difference
+    /// inside the energy a converged force makes over the step counts as
+    /// agreement. After a rejected step, and before an index-one model ends
+    /// the walk, the model's two lowest modes are measured by one Hessian
+    /// action each at the dimer separation. The walk takes the dimer's
+    /// outer-iteration limit and oracle budget. It stops once the measured
+    /// model has index one and the force is inside the tolerance, when the
+    /// radius falls below coordinate resolution, or at the saddle energy
+    /// floor; the floor and a walk without a step return false and leave
+    /// the midpoint to the order-one restart, every other end hands the end
+    /// point to the next search.
     /// One oracle call per step; the probes stay out of the training set,
     /// the end point becomes its only new row, and the next execute starts
     /// from it along the model's lowest mode.
