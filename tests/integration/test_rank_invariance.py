@@ -28,6 +28,8 @@ RANKS = (1, 2, 4)
 # Each launched process writes its own standard output. A serial build run
 # under the launcher is several independent programs sharing one pipe, and
 # their reports interleave; the per-process files keep every report whole.
+# A distributed build reports from its root process alone, so the files of
+# the other processes carry no report and only the reporting ones count.
 _PER_PROCESS = (
     'exec "$@" > "$0/stdout.${OMPI_COMM_WORLD_RANK:-${PMIX_RANK:-${PMI_RANK:-0}}}"'
 )
@@ -42,6 +44,12 @@ def _launch(ranks: int, argv: list[str], cwd: Path, outputs: Path,
                           env=_gprn_env(), **run_kwargs)
     stdouts = [path.read_text() for path in sorted(outputs.glob("stdout.*"))]
     return proc, stdouts
+
+
+def _reports(stdouts: list[str], marker: str) -> list[str]:
+    reports = [out for out in stdouts if marker in out]
+    assert reports, "\n".join(stdouts)
+    return reports
 
 
 def _find_gprd() -> Path | None:
@@ -127,7 +135,8 @@ def _run(tmp_path: Path, ranks: int) -> tuple[list[str], str]:
     proc, stdouts = _launch(ranks, argv, work, work / "stdout", timeout=600)
     assert proc.returncode in (0, 2), proc.stdout + proc.stderr
     assert len(stdouts) == ranks, proc.stdout + proc.stderr
-    return stdouts, band.read_text() if band.exists() else ""
+    return (_reports(stdouts, "Oracle calls (to convergence)"),
+            band.read_text() if band.exists() else "")
 
 
 def _decisions(stdout: str) -> dict[str, str]:
@@ -166,7 +175,7 @@ def _run_dimer(tmp_path: Path, ranks: int) -> list[str]:
                             tmp_path / f"np{ranks}", timeout=600)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert len(stdouts) == ranks, proc.stdout + proc.stderr
-    return stdouts
+    return _reports(stdouts, "Oracle calls (dimer total)")
 
 
 def _dimer_decisions(stdout: str) -> dict[str, str]:
