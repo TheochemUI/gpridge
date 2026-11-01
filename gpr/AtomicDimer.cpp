@@ -2654,9 +2654,9 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             converged = true;
             break;
         }
-        // The two partitions share a scaling chosen on the Cartesian
-        // radius. Restricting the augmented problems preserves their
-        // relative components when the unrestricted step is too long.
+        // Both augmented partitions share a scaling chosen on the
+        // Cartesian radius, retaining their stationarity equations
+        // when the unrestricted step is too long.
         const Eigen::VectorXd gradient =
             basis.transpose() *
             current.G.row(0).transpose().cwiseQuotient(root);
