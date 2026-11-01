@@ -4,9 +4,11 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
+#include "../../../gpr/optimization/PhysicalCurvatureBasis.h"
 #include "../../../gpr/optimization/StencilIndex.h"
 
 namespace {
@@ -601,4 +603,238 @@ TEST(StencilIndexTest, PairRitzProbeIsAnUpperBoundOnTheSecondCurvature)
         EXPECT_GE(probe.upper, -0.3 - 1e-9);
         EXPECT_GE(probe.lower, -2.0 - 1e-9);
     }
+}
+
+namespace {
+
+gpr::Coord physicalBasisGeometry()
+{
+    gpr::Coord positions(1, 12);
+    positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 3.0;
+    return positions;
+}
+
+Eigen::MatrixXd weightedSymmetryDirections(const gpr::Coord& positions,
+                                           const Eigen::VectorXd& masses)
+{
+    Eigen::Vector3d centre = Eigen::Vector3d::Zero();
+    for (Eigen::Index atom = 0; atom < masses.size(); ++atom)
+        centre +=
+            masses(atom) * positions.row(0).segment<3>(3 * atom).transpose();
+    centre /= masses.sum();
+    Eigen::MatrixXd directions = Eigen::MatrixXd::Zero(positions.cols(), 6);
+    for (Eigen::Index atom = 0; atom < masses.size(); ++atom) {
+        const Eigen::Vector3d position =
+            positions.row(0).segment<3>(3 * atom).transpose() - centre;
+        const double root = std::sqrt(masses(atom));
+        for (Eigen::Index axis = 0; axis < 3; ++axis) {
+            directions(3 * atom + axis, axis) = root;
+            directions.block<3, 1>(3 * atom, 3 + axis) =
+                root * Eigen::Vector3d::Unit(axis).cross(position);
+        }
+    }
+    return directions;
+}
+
+void expectOrthonormal(const Eigen::MatrixXd& basis)
+{
+    EXPECT_LT((basis.transpose() * basis -
+               Eigen::MatrixXd::Identity(basis.cols(), basis.cols()))
+                  .norm(),
+              1e-12);
+}
+
+}  // namespace
+
+TEST(PhysicalCurvatureBasis, MovingMassesFollowTheFullFrameMobilityOrder)
+{
+    gpr::AtomsConfiguration config;
+    config.is_frozen.resize(1, 5);
+    config.is_frozen << FROZEN_ATOM, MOVING_ATOM, FROZEN_ATOM, MOVING_ATOM,
+        MOVING_ATOM;
+    config.atomic_masses.resize(5);
+    config.atomic_masses << 31.0, 2.0, 127.0, 12.0, 16.0;
+    const Eigen::VectorXd masses = gpr::optim::movingAtomicMasses(config, 3);
+    ASSERT_EQ(masses.size(), 3);
+    EXPECT_DOUBLE_EQ(masses(0), 2.0);
+    EXPECT_DOUBLE_EQ(masses(1), 12.0);
+    EXPECT_DOUBLE_EQ(masses(2), 16.0);
+    config.atomic_masses.resize(0);
+    EXPECT_EQ(gpr::optim::movingAtomicMasses(config, 3),
+              Eigen::Vector3d::Ones());
+    config.is_frozen.resize(0, 0);
+    config.atomic_masses = masses;
+    EXPECT_EQ(gpr::optim::movingAtomicMasses(config, 3), masses);
+}
+
+TEST(PhysicalCurvatureBasis, RejectsInconsistentMasksAndInvalidInputMasses)
+{
+    gpr::AtomsConfiguration config;
+    config.is_frozen.resize(1, 3);
+    config.is_frozen << MOVING_ATOM, FROZEN_ATOM, MOVING_ATOM;
+    config.atomic_masses = Eigen::Vector3d(2.0, 12.0, 16.0);
+    EXPECT_THROW(gpr::optim::movingAtomicMasses(config, 3),
+                 std::invalid_argument);
+    EXPECT_THROW(gpr::optim::movingAtomicMasses(config, -1),
+                 std::invalid_argument);
+    for (const double mass: {0.0, -1.0, std::numeric_limits<double>::infinity(),
+                             std::numeric_limits<double>::quiet_NaN()}) {
+        config.atomic_masses(1) = mass;
+        EXPECT_THROW(gpr::optim::movingAtomicMasses(config, 2),
+                     std::invalid_argument);
+    }
+    config.atomic_masses = Eigen::Vector3d::Ones();
+    config.is_frozen(0, 1) = 2;
+    EXPECT_THROW(gpr::optim::movingAtomicMasses(config, 2),
+                 std::invalid_argument);
+    config.is_frozen(0, 1) = FROZEN_ATOM;
+    config.atomic_masses = Eigen::Vector2d::Ones();
+    EXPECT_THROW(gpr::optim::movingAtomicMasses(config, 2),
+                 std::invalid_argument);
+    config.is_frozen.resize(0, 0);
+    EXPECT_THROW(gpr::optim::movingAtomicMasses(config, 3),
+                 std::invalid_argument);
+    config.is_frozen.resize(2, 2);
+    config.is_frozen.setConstant(MOVING_ATOM);
+    config.atomic_masses = Eigen::Vector4d::Ones();
+    EXPECT_THROW(gpr::optim::movingAtomicMasses(config, 4),
+                 std::invalid_argument);
+}
+
+TEST(PhysicalCurvatureBasis, UnequalMassDirectionsExcludePhysicalRigidMotion)
+{
+    const gpr::Coord positions = physicalBasisGeometry();
+    gpr::AtomsConfiguration config;
+    config.atomic_masses = Eigen::Vector4d(1.0, 2.0, 12.0, 16.0);
+    const Eigen::MatrixXd basis =
+        gpr::optim::massWeightedPhysicalCurvatureBasis(positions, config);
+    ASSERT_EQ(basis.rows(), 12);
+    ASSERT_EQ(basis.cols(), 6);
+    expectOrthonormal(basis);
+    const Eigen::MatrixXd rigid =
+        weightedSymmetryDirections(positions, config.atomic_masses);
+    EXPECT_LT((basis.transpose() * rigid).norm(), 1e-11);
+}
+
+TEST(PhysicalCurvatureBasis, PeriodicCellsRetainRotationsAndExcludeTranslations)
+{
+    const gpr::Coord positions = physicalBasisGeometry();
+    gpr::AtomsConfiguration config;
+    config.atomic_masses = Eigen::Vector4d(1.0, 2.0, 12.0, 16.0);
+    config.cell[0] = 10.0;
+    config.cell[4] = 11.0;
+    config.cell[8] = 12.0;
+    const Eigen::MatrixXd basis =
+        gpr::optim::massWeightedPhysicalCurvatureBasis(positions, config);
+    ASSERT_EQ(basis.cols(), 9);
+    expectOrthonormal(basis);
+    const Eigen::MatrixXd rigid =
+        weightedSymmetryDirections(positions, config.atomic_masses);
+    EXPECT_LT((basis.transpose() * rigid.leftCols(3)).norm(), 1e-12);
+    EXPECT_LT(
+        (basis * (basis.transpose() * rigid.rightCols(3)) - rigid.rightCols(3))
+            .norm(),
+        1e-11);
+    std::fill_n(config.cell, 9, 0.0);
+    const Eigen::MatrixXd translations_only =
+        gpr::optim::massWeightedPhysicalCurvatureBasis(positions, config,
+                                                       false);
+    EXPECT_LT((basis * basis.transpose() -
+               translations_only * translations_only.transpose())
+                  .norm(),
+              1e-12);
+}
+
+TEST(PhysicalCurvatureBasis, FrozenAnchorsRetainEveryPackedMovingDirection)
+{
+    gpr::AtomsConfiguration config;
+    config.is_frozen.resize(1, 5);
+    config.is_frozen << FROZEN_ATOM, MOVING_ATOM, FROZEN_ATOM, MOVING_ATOM,
+        MOVING_ATOM;
+    config.atomic_masses.resize(5);
+    config.atomic_masses << 31.0, 2.0, 127.0, 12.0, 16.0;
+    const gpr::Coord moving = physicalBasisGeometry().leftCols(9);
+    const Eigen::MatrixXd basis =
+        gpr::optim::massWeightedPhysicalCurvatureBasis(moving, config);
+    EXPECT_EQ(basis, Eigen::MatrixXd::Identity(9, 9));
+    for (bool active: {false, true}) {
+        gpr::AtomsConfiguration anchored;
+        anchored.atomic_masses = Eigen::Vector3d(2.0, 12.0, 16.0);
+        auto& frozen =
+            active ? anchored.atoms_froz_active : anchored.atoms_froz_inactive;
+        frozen.positions = gpr::Coord::Zero(1, 3);
+        EXPECT_EQ(
+            gpr::optim::massWeightedPhysicalCurvatureBasis(moving, anchored),
+            Eigen::MatrixXd::Identity(9, 9));
+    }
+}
+
+TEST(PhysicalCurvatureBasis, PhysicalSpacePreservesCoordinateAndMassUnits)
+{
+    const gpr::Coord positions = physicalBasisGeometry();
+    gpr::AtomsConfiguration config;
+    const Eigen::Vector4d masses(1.0, 2.0, 12.0, 16.0);
+    config.atomic_masses = masses;
+    const Eigen::MatrixXd baseline =
+        gpr::optim::massWeightedPhysicalCurvatureBasis(positions, config);
+    const Eigen::MatrixXd projector = baseline * baseline.transpose();
+    for (const double coordinate_scale: {1e-10, 1.0, 1e10}) {
+        for (const double mass_scale: {0.01, 1.0, 100.0}) {
+            config.atomic_masses = mass_scale * masses;
+            const gpr::Coord scaled = coordinate_scale * positions;
+            const Eigen::MatrixXd basis =
+                gpr::optim::massWeightedPhysicalCurvatureBasis(scaled, config);
+            ASSERT_EQ(basis.cols(), 6);
+            expectOrthonormal(basis);
+            EXPECT_LT((basis * basis.transpose() - projector).norm(), 1e-11);
+        }
+    }
+}
+
+TEST(PhysicalCurvatureBasis,
+     LinearDiatomicRetainsItsStretchForUnitAndUnequalMasses)
+{
+    gpr::Coord positions(1, 6);
+    positions << -1.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    for (bool unit: {false, true}) {
+        gpr::AtomsConfiguration config;
+        if (!unit) config.atomic_masses = Eigen::Vector2d(2.0, 12.0);
+        const Eigen::VectorXd masses =
+            gpr::optim::movingAtomicMasses(config, 2);
+        const Eigen::MatrixXd basis =
+            gpr::optim::massWeightedPhysicalCurvatureBasis(positions, config);
+        ASSERT_EQ(basis.cols(), 1);
+        expectOrthonormal(basis);
+        Eigen::VectorXd stretch = Eigen::VectorXd::Zero(6);
+        stretch(0) = std::sqrt(masses(1));
+        stretch(3) = -std::sqrt(masses(0));
+        stretch.normalize();
+        EXPECT_NEAR(std::abs(stretch.dot(basis.col(0))), 1.0, 1e-12);
+    }
+}
+
+TEST(PhysicalCurvatureBasis, EmptyAndSingleAtomSpacesHaveExplicitDimensions)
+{
+    gpr::AtomsConfiguration config;
+    const Eigen::MatrixXd empty =
+        gpr::optim::massWeightedPhysicalCurvatureBasis(gpr::Coord(0, 0),
+                                                       config);
+    EXPECT_EQ(empty.rows(), 0);
+    EXPECT_EQ(empty.cols(), 0);
+    const Eigen::MatrixXd isolated =
+        gpr::optim::massWeightedPhysicalCurvatureBasis(gpr::Coord::Zero(1, 3),
+                                                       config);
+    EXPECT_EQ(isolated.rows(), 3);
+    EXPECT_EQ(isolated.cols(), 0);
+    EXPECT_THROW(gpr::optim::massWeightedPhysicalCurvatureBasis(
+                     gpr::Coord::Zero(2, 3), config),
+                 std::invalid_argument);
+    EXPECT_THROW(gpr::optim::massWeightedPhysicalCurvatureBasis(
+                     gpr::Coord::Zero(1, 4), config),
+                 std::invalid_argument);
+    gpr::Coord invalid = gpr::Coord::Zero(1, 3);
+    invalid(0, 0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(
+        gpr::optim::massWeightedPhysicalCurvatureBasis(invalid, config),
+        std::invalid_argument);
 }

@@ -17,6 +17,45 @@ namespace gpr::optim {
 
 enum class RigidMotionMetric { Cartesian, MassWeighted };
 
+/// Positive finite masses in the packed moving-coordinate order. With a
+/// mobility mask, input masses describe the full frame and moving entries
+/// are selected in mask order. Empty input masses select unit masses.
+inline Eigen::VectorXd movingAtomicMasses(const gpr::AtomsConfiguration& config,
+                                          Eigen::Index n_moving)
+{
+    if (n_moving < 0)
+        throw std::invalid_argument("moving atom count must be nonnegative");
+    const Eigen::Index atoms = config.is_frozen.size();
+    if (atoms > 0) {
+        if (config.is_frozen.rows() != 1)
+            throw std::invalid_argument("mobility flags require one row");
+        Eigen::Index moving = 0;
+        for (Eigen::Index atom = 0; atom < atoms; ++atom) {
+            const auto flag = config.is_frozen(0, atom);
+            if (flag != MOVING_ATOM && flag != FROZEN_ATOM)
+                throw std::invalid_argument("invalid atom mobility flag");
+            if (flag == MOVING_ATOM) ++moving;
+        }
+        if (moving != n_moving)
+            throw std::invalid_argument(
+                "mobility flags and moving coordinates differ");
+    }
+    const auto& supplied = config.atomic_masses;
+    if (supplied.size() == 0) return Eigen::VectorXd::Ones(n_moving);
+    if (supplied.size() != (atoms > 0 ? atoms : n_moving) ||
+        !supplied.allFinite() || (supplied.array() <= 0.0).any())
+        throw std::invalid_argument(
+            "physical curvature requires one positive finite mass per input "
+            "atom");
+    if (atoms == 0) return supplied;
+    Eigen::VectorXd masses(n_moving);
+    Eigen::Index moving = 0;
+    for (Eigen::Index atom = 0; atom < atoms; ++atom)
+        if (config.is_frozen(0, atom) == MOVING_ATOM)
+            masses(moving++) = supplied(atom);
+    return masses;
+}
+
 /// Cartesian orthonormal basis for the physical vibrational subspace.
 /// If R spans rigid displacements and M contains atomic masses, the Cartesian
 /// image of the mass-weighted vibrational space is ker(R^T M). Congruence on
@@ -57,6 +96,33 @@ inline Eigen::MatrixXd physicalCurvatureBasis(
         basis = qr.householderQ() * basis;
     }
     return basis;
+}
+
+/// Orthonormal physical step directions in mass-weighted coordinates.
+/// Cartesian directions in ker(R^T M) map through sqrt(M) to the complement
+/// of the mass-weighted rigid motions. Frozen anchors retain every moving
+/// coordinate; periodic cells exclude translations and retain rotations.
+inline Eigen::MatrixXd massWeightedPhysicalCurvatureBasis(
+    const gpr::Coord& positions, const gpr::AtomsConfiguration& config,
+    bool exclude_rotations = true)
+{
+    const Eigen::Index dimension = positions.cols();
+    if ((positions.rows() != 1 &&
+         !(positions.rows() == 0 && dimension == 0)) ||
+        dimension % 3 != 0 || !positions.allFinite())
+        throw std::invalid_argument("finite packed Cartesian geometry required");
+    const Eigen::VectorXd masses = movingAtomicMasses(config, dimension / 3);
+    if (dimension == 0) return Eigen::MatrixXd(0, 0);
+    Eigen::MatrixXd basis = physicalCurvatureBasis(
+        positions, config, exclude_rotations, RigidMotionMetric::MassWeighted);
+    if (basis.cols() == 0) return Eigen::MatrixXd(dimension, 0);
+    if (basis.cols() == dimension)
+        return Eigen::MatrixXd::Identity(dimension, dimension);
+    for (Eigen::Index atom = 0; atom < masses.size(); ++atom)
+        basis.middleRows(3 * atom, 3) *= std::sqrt(masses(atom));
+    const Eigen::HouseholderQR<Eigen::MatrixXd> qr(basis);
+    return qr.householderQ() *
+           Eigen::MatrixXd::Identity(dimension, basis.cols());
 }
 
 /// Reproject search directions in their supplied order. Curvature signs
