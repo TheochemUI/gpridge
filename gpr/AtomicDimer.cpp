@@ -2599,53 +2599,56 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             return true;
         };
         if (!resolve()) break;
-        // The walk steers by its two lowest modes. When the last accepted
-        // step showed the model's gradient change disagreeing with the
-        // measurement, measure the Hessian action along each of them here,
-        // one oracle call per mode, and correct the model along those
-        // directions before deciding the next step or the convergence.
-        if (refresh_due && steps - refreshed_at >= kRefinementRefreshSteps) {
-            bool measured_modes = true;
-            for (Eigen::Index k = 0; k < 2 && measured_modes; ++k) {
+        // The walk steers by its two lowest modes. Measuring the Hessian
+        // action along each of them, one oracle call per mode at the dimer
+        // separation, corrects the model along those directions.
+        const auto refresh = [&]() {
+            for (Eigen::Index k = 0; k < 2; ++k) {
                 const Eigen::VectorXd mode = basis * modes.col(k);
                 Eigen::VectorXd direction = mode.cwiseQuotient(root);
                 const double norm = direction.norm();
                 if (!(norm > 0.0)) continue;
                 direction *= probe_step / norm;
                 gpr::Observation action;
-                if (!probe(x + direction, action)) {
-                    measured_modes = false;
-                    break;
-                }
+                if (!probe(x + direction, action)) return false;
                 const Eigen::VectorXd s = direction.cwiseProduct(root);
                 const Eigen::VectorXd y =
                     (action.G.row(0) - current.G.row(0))
                         .transpose()
                         .cwiseQuotient(root);
-                if (!y.allFinite()) {
-                    measured_modes = false;
-                    break;
-                }
+                if (!y.allFinite()) return false;
                 bofill(s, y);
             }
-            if (!measured_modes) break;
             refresh_due = false;
             refreshed_at = steps;
             ++refreshes;
-            if (!resolve()) break;
+            if (!resolve()) return false;
             log_man << "Measured partitioned RFO: refreshed the model along "
                        "its two lowest modes after step "
                     << steps << "; curvatures now " << curvature(0) << " "
                     << curvature(1) << ".\n";
-        }
-        lowest = basis * modes.col(0);
+            return true;
+        };
         // An index-one model with the measured force inside the tolerance
         // ends the refinement; the complete stencil then judges the point.
         // A second curvature inside the model's roundoff is not positive.
-        const double curvature_roundoff =
-            64.0 * std::numeric_limits<double>::epsilon() * model.norm();
-        if (steps > 0 && curvature(0) < 0.0 &&
-            curvature(1) > curvature_roundoff && force <= tolerance) {
+        const auto index_one_candidate = [&]() {
+            const double curvature_roundoff =
+                64.0 * std::numeric_limits<double>::epsilon() * model.norm();
+            return steps > 0 && curvature(0) < 0.0 &&
+                   curvature(1) > curvature_roundoff && force <= tolerance;
+        };
+        // Refresh when the last accepted step showed the model's gradient
+        // change disagreeing with the measurement, and before the model's
+        // index one ends the walk: the two lowest curvatures of a secant
+        // model carried over a long descent are measured, not inferred,
+        // before the complete stencil is spent on the point.
+        if ((refresh_due && steps - refreshed_at >= kRefinementRefreshSteps) ||
+            (index_one_candidate() && refreshed_at != steps)) {
+            if (!refresh()) break;
+        }
+        lowest = basis * modes.col(0);
+        if (index_one_candidate()) {
             converged = true;
             break;
         }
@@ -2787,16 +2790,17 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             abandoned = true;
             break;
         }
-        // Bofill update of the mass-weighted model from the measured step:
-        // Murtagh-Sargent and Powell-symmetric-Broyden, weighted by the
-        // angle between the residual and the step.
-        // Keep the accepted secant for learning while gradient disagreement
-        // contracts the radius used by the next proposal.
-        if (agreement < trust_config.rho_shrink) {
+        // The accepted secant is kept for learning. A measured gradient
+        // change opposite to the model's contracts the radius of the next
+        // proposal; partial agreement, as the hard modes' anharmonic
+        // changes over a step along the soft ones give, calls for a
+        // measured refresh of the steering modes instead. A boundary step
+        // whose energy the model predicts closely, with the gradient change
+        // not opposed, grows the radius back.
+        if (agreement < trust_config.rho_shrink) refresh_due = true;
+        if (agreement < 0.0) {
             radius *= trust_config.shrink_factor;
-            refresh_due = true;
         } else if (displacement.norm() >= 0.9 * radius && energy_close &&
-                   agreement > trust_config.rho_grow &&
                    radius < maximum_radius) {
             radius =
                 std::min(maximum_radius, trust_config.grow_factor * radius);
