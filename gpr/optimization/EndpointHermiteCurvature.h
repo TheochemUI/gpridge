@@ -27,19 +27,24 @@ namespace gpr::optim {
 ///
 /// The uncertainty bound propagates half-ulp quantization of the binary64
 /// energy and gradient inputs and roundoff in the long-double expression.
+/// For relative energies fl(raw_energy-energy_origin), the raw measurement
+/// scale and the subtraction's rounding cell remain in that bound. A common
+/// stored origin cancels from the energy difference, including its common
+/// reference error; it does not grant the raw measurement finer precision.
 /// It does not bound error in the oracle's energy or gradient calculation.
 /// The supplied displacement is fixed. Arithmetic assumes round-to-nearest
 /// and gradual underflow; unresolved, invalid, or unrepresentable data give
 /// zero. Extended long-double range retains extreme binary64 products.
 inline double endpointHermiteDirectionalCorrection(
     const Eigen::VectorXd& step, const Eigen::VectorXd& gradient_start,
-    const Eigen::VectorXd& gradient_end, double energy_start, double energy_end)
+    const Eigen::VectorXd& gradient_end, double energy_start, double energy_end,
+    double energy_origin = 0.0)
 {
     if (step.size() == 0 || gradient_start.size() != step.size() ||
         gradient_end.size() != step.size() || !step.allFinite() ||
         !gradient_start.allFinite() || !gradient_end.allFinite() ||
         !std::isfinite(energy_start) || !std::isfinite(energy_end) ||
-        std::fegetround() != FE_TONEAREST)
+        !std::isfinite(energy_origin) || std::fegetround() != FE_TONEAREST)
         return 0.0;
 
     using Wide = long double;
@@ -70,6 +75,26 @@ inline double endpointHermiteDirectionalCorrection(
             gap = std::max(gap,
                            static_cast<Wide>(above) - static_cast<Wide>(value));
         return upward(0.5L * gap);
+    };
+    const auto energy_quantization = [&](double relative) {
+        const Wide subtraction = input_quantization(relative);
+        if (energy_origin == 0.0) return subtraction;
+        // r=fl(E-o) implies |E| <= |o|+|r|+q(r), where q is the wider
+        // half-ulp cell. q is nondecreasing with magnitude. Evaluate it at
+        // a binary64 upper bound on that magnitude, with every intermediate
+        // bound rounded outward; add q(r) for the zeroing subtraction.
+        const Wide magnitude =
+            add_up(std::abs(static_cast<Wide>(energy_origin)),
+                   add_up(std::abs(static_cast<Wide>(relative)), subtraction));
+        if (!std::isfinite(magnitude) ||
+            magnitude > std::numeric_limits<double>::max())
+            return infinity;
+        double upper = static_cast<double>(magnitude);
+        if (static_cast<Wide>(upper) < magnitude)
+            upper =
+                std::nextafter(upper, std::numeric_limits<double>::infinity());
+        if (!std::isfinite(upper)) return infinity;
+        return add_up(input_quantization(upper), subtraction);
     };
 
     Wide scale = 0.0L;
@@ -123,8 +148,8 @@ inline double endpointHermiteDirectionalCorrection(
     const Wide arithmetic = add_up(multiply_up(gamma, magnitude), underflow);
     const Wide quantization =
         add_up(multiply_up(3.0L, gradient_quantization),
-               multiply_up(6.0L, add_up(input_quantization(energy_start),
-                                        input_quantization(energy_end))));
+               multiply_up(6.0L, add_up(energy_quantization(energy_start),
+                                        energy_quantization(energy_end))));
     const Wide uncertainty = add_up(arithmetic, quantization);
     if (!std::isfinite(eta) || !std::isfinite(uncertainty) ||
         !(std::abs(eta) > uncertainty) || !(scaled_squared_length > 0.0L) ||
