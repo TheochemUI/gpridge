@@ -10352,11 +10352,12 @@ void AtomicDimerTest::verifyRefinementAbandonsALinearDescent(
             (dimer.middle_point_init.R.array() == start_init.R.array()).all());
 }
 
-// The 0.4 steps lower the energy by 0.0088, 0.0104 and 0.0120; the floor at
-// -0.02 is crossed on the third.
+// Along the descent the energy is -0.02 x - 0.005 x^2, so the floor at
+// -0.02 lies at x = 0.83; the 0.1 steps of the translation limit cross it
+// on the ninth.
 TEST_F(AtomicDimerTest, RefinementStopsBelowTheSaddleEnergyFloor)
 {
-    verifyRefinementAbandonsALinearDescent(0.02, -0.02, 3, 0.1);
+    verifyRefinementAbandonsALinearDescent(0.02, -0.02, 9, 0.1);
 }
 
 // The stencil reports a soft negative second mode where the surface rises
