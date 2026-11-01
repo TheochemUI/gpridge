@@ -110,7 +110,10 @@ inline RestrictedPartitionedRfoStep restrictedPartitionedRfoStep(
     const double scale = std::max(diagonal.cwiseAbs().maxCoeff(),
                                   gradient.tail(n - 1).cwiseAbs().maxCoeff());
     Eigen::VectorXd downhill;
-    if (scale == 0.0) {
+    if (gradient.tail(n - 1).isZero(0.0) && curvatures(1) >= 0.0) {
+      downhill = Eigen::VectorXd::Zero(n);
+      downhill(n - 1) = 1.0;
+    } else if (scale == 0.0) {
       downhill = Eigen::VectorXd::Zero(n);
       downhill(0) = 1.0;
     } else {
@@ -131,9 +134,17 @@ inline RestrictedPartitionedRfoStep restrictedPartitionedRfoStep(
     const double tail = downhill(n - 1);
     if (tail == 0.0) {
       value.valid = true;
-      value.hard_case = true;
-      value.hard_direction = Eigen::VectorXd::Zero(n);
-      value.hard_direction.tail(n - 1) = downhill.head(n - 1);
+      bool exact_hard_case = curvatures(1) < 0.0;
+      for (Eigen::Index k = 1; k < n && curvatures(k) == curvatures(1); ++k)
+        if (gradient(k) != 0.0)
+          exact_hard_case = false;
+      if (exact_hard_case) {
+        value.hard_case = true;
+        value.hard_direction = Eigen::VectorXd::Zero(n);
+        value.hard_direction.tail(n - 1) = downhill.head(n - 1);
+      }
+      // Nonzero coupling to the lowest diagonal eigenspace makes
+      // this an unresolved affine coordinate, not an exact hard case.
       return value;
     }
 
@@ -162,8 +173,6 @@ inline RestrictedPartitionedRfoStep restrictedPartitionedRfoStep(
     }
     if (up_tail == 0.0) {
       value.valid = true;
-      value.hard_case = true;
-      value.hard_direction = Eigen::VectorXd::Unit(n, 0);
       return value;
     }
     value.eigen_step.resize(n);
