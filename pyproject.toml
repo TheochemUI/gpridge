@@ -4,7 +4,7 @@ build-backend = "mesonpy"
 
 [project]
 name = "gpr_optim"
-version = "0.5.2"
+version = "0.6.0"
 authors = [
   { name = "Rohit Goswami", email = "rgoswami@ieee.org" },
   { name = "Maxim Masterov" },

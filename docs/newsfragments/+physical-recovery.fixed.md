@@ -1,1 +1,0 @@
-Measured saddle recovery preserves input masses for moving atoms and uses the physical step space for molecular, periodic and anchored systems. Its energy-model allowance follows the selected force norm, and every oracle probe observes the caller's evaluation budget.
