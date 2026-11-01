@@ -11687,7 +11687,7 @@ void AtomicDimerTest::verifyRefinementRejectsInaccurateTrialBelowFloor()
     initializeTriatomicDimerForHssvdTest(dimer, reference);
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
     dimer.dimer_sep = 1e-3;
-    dimer.transition_param.max_step_length = 0.1;
+    dimer.transition_param.max_step_length = 0.4;
     dimer.stop_citeria_dimer.force = 1e-6;
     dimer.atoms_config.atomic_masses = Eigen::Vector3d::Ones();
     constexpr double floor = -0.1;

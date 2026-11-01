@@ -55,6 +55,17 @@ inline Eigen::MatrixXd massWeightedRigidMotions(
     return basis;
 }
 
+/// Orthonormal basis of the mass-weighted coordinates orthogonal to the
+/// rigid motions at `positions`: the left singular vectors of the rigid
+/// basis beyond its numerical rank (five for a linear molecule, six
+/// otherwise).
+inline Eigen::MatrixXd vibrationalComplement(const Eigen::VectorXd& positions,
+                                             const Eigen::VectorXd& masses)
+{
+    const Eigen::MatrixXd rigid = massWeightedRigidMotions(positions, masses);
+    const Eigen::JacobiSVD<Eigen::MatrixXd> svd(rigid, Eigen::ComputeFullU);
+    return svd.matrixU().rightCols(positions.size() - svd.rank());
+}
 /// `columns` holds the Cartesian Hessian actions: column j is the central
 /// difference of the gradient along Cartesian coordinate j.
 inline StencilIndex analyzeStencilIndex(const Eigen::MatrixXd& columns,
@@ -77,12 +88,8 @@ inline StencilIndex analyzeStencilIndex(const Eigen::MatrixXd& columns,
                          ? Eigen::JacobiSVD<Eigen::MatrixXd>(antisymmetric)
                                .singularValues()(0)
                          : 0.0;
-    const Eigen::MatrixXd rigid = massWeightedRigidMotions(positions, masses);
-    const Eigen::JacobiSVD<Eigen::MatrixXd> svd(rigid, Eigen::ComputeFullU);
-    Eigen::Index rank = 0;
-    for (Eigen::Index k = 0; k < svd.singularValues().size(); ++k)
-        if (svd.singularValues()(k) > 1e-8) ++rank;
-    const Eigen::MatrixXd vibrational = svd.matrixU().rightCols(dof - rank);
+    const Eigen::MatrixXd vibrational =
+        vibrationalComplement(positions, masses);
     const Eigen::MatrixXd projected =
         vibrational.transpose() * out.hessian * vibrational;
     const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(

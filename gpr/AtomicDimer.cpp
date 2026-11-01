@@ -2420,11 +2420,17 @@ bool AtomicDimer::restartFromHigherOrderPoint(
             plus_side.E(0, 0) <= minus_side.E(0, 0) ? 1.0 : -1.0;
         bool escaped = false;
         recovery = centre;
-        for (double length = step; !escaped && length > separation * 1e-3;
-             length *= 0.5) {
+        // Halving stops once the trial coincides with the midpoint in the
+        // stored coordinates.
+        for (double length = step; !escaped; length *= 0.5) {
+            bool resolved = false;
             for (double sign: {sign_choice, -sign_choice}) {
                 gpr::Observation trial;
                 trial.R = midpoint.R + sign * length * direction.transpose();
+                if (gpr::optim::coordinatesCoincideAtRoundoff(trial.R,
+                                                              midpoint.R))
+                    continue;
+                resolved = true;
                 evaluateAccurateEnergyAndForce(trial, potential,
                                                /*apply_emd_dedup=*/false);
                 if (trial.E.size() > 0 && trial.G.allFinite() &&
@@ -2449,6 +2455,7 @@ bool AtomicDimer::restartFromHigherOrderPoint(
                     break;
                 }
             }
+            if (!resolved) break;
         }
         if (!escaped) return false;
         broadcastObservation(recovery);
@@ -2488,13 +2495,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             .cwiseProduct(root.cwiseInverse() *
                           root.cwiseInverse().transpose());
     const auto vibrational = [&](const Eigen::VectorXd& positions) {
-        const Eigen::MatrixXd rigid =
-            gpr::optim::massWeightedRigidMotions(positions, masses);
-        const Eigen::JacobiSVD<Eigen::MatrixXd> svd(rigid, Eigen::ComputeFullU);
-        Eigen::Index rank = 0;
-        for (Eigen::Index k = 0; k < svd.singularValues().size(); ++k)
-            if (svd.singularValues()(k) > 1e-8) ++rank;
-        return Eigen::MatrixXd(svd.matrixU().rightCols(dof - rank));
+        return gpr::optim::vibrationalComplement(positions, masses);
     };
     // Probes stay out of the training set; every rank uses the root's
     // measurement, so every rank takes the same steps.
@@ -2528,15 +2529,14 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                                  transition_param.max_step_length > 0.0
                              ? transition_param.max_step_length
                              : std::max(dimer_sep, 1.0e-3);
-    // The Cartesian radius is bounded by four translation limits. The
-    // trust ratio of measured to modelled energy change contracts and
-    // restores it under the scale-free trust-region thresholds.
-    const double maximum_radius = 4.0 * limit;
+    // The Cartesian radius starts at the translation limit. The trust
+    // ratio of measured to modelled energy change contracts and grows it
+    // under the scale-free trust-region thresholds.
     const gpr::ScaleFreeTrustConfig trust_config;
-    double radius = maximum_radius;
+    double radius = limit;
     log_man << "Measured partitioned RFO from the stencil Hessian: " << dof
             << " coordinates, step limit " << limit << ", radius "
-            << maximum_radius << ", start energy " << start_energy
+            << radius << ", start energy " << start_energy
             << ", force " << force << ", tolerance " << tolerance
             << ", saddle energy floor "
             << (std::isfinite(saddle_energy_floor_) && E_zero_level.size() > 0
@@ -2776,11 +2776,9 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             abandoned = true;
             break;
         }
-        // A clamped step the model predicted well restores the radius.
-        if (clamped && ratio > trust_config.rho_grow &&
-            radius < maximum_radius) {
-            radius =
-                std::min(maximum_radius, trust_config.grow_factor * radius);
+        // A clamped step the model predicted well grows the radius.
+        if (clamped && ratio > trust_config.rho_grow) {
+            radius *= trust_config.grow_factor;
             ++expansions;
         }
         bofill(weighted, change);

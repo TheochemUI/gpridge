@@ -728,6 +728,11 @@ public:
     {
         return transition_param.max_step_length;
     }
+    /// Force norm below which the dimer search is converged.
+    [[nodiscard]] double getConvergenceForce() const noexcept
+    {
+        return stop_citeria_dimer.force;
+    }
 
     /**
      * @brief Return final orientation of the dimer.

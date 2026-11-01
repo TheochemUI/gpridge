@@ -2544,14 +2544,14 @@ bool measureDimerOracleStencil(const CliArgs& cli,
             verdict->cartesian_hessian =
                 root.asDiagonal() * certificate.hessian * root.asDiagonal();
             verdict->kick = certificate.escape.cwiseQuotient(root).normalized();
-            // A coarse second negative curvature within twice the
-            // resolution is as flat on the force scale as a weak one: the
-            // force along it stays below the threshold over displacements
-            // much longer than a dimer step.
+            // A second negative curvature is soft, like a weak one, when
+            // the force it makes over one translation limit cannot be shown
+            // to exceed the convergence threshold: a force-driven search
+            // stops anywhere along it.
             verdict->soft_higher_order =
                 certificate.weak_higher_order ||
-                certificate.negative_pair_upper - index.resolution >=
-                    -2.0 * index.resolution;
+                -certificate.negative_pair_upper * dimer.getMaxStepLength() <=
+                    dimer.getConvergenceForce();
         }
         if (shouldReportProcessStatus())
             std::cout << "Cartesian saddle certificate: first_order="
