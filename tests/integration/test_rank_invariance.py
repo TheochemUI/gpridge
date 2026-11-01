@@ -25,6 +25,24 @@ from test_gprn_smoke import GPRN, _gprn_env
 MPIRUN = shutil.which("mpirun") or shutil.which("mpiexec")
 RANKS = (1, 2, 4)
 
+# Each launched process writes its own standard output. A serial build run
+# under the launcher is several independent programs sharing one pipe, and
+# their reports interleave; the per-process files keep every report whole.
+_PER_PROCESS = (
+    'exec "$@" > "$0/stdout.${OMPI_COMM_WORLD_RANK:-${PMIX_RANK:-${PMI_RANK:-0}}}"'
+)
+
+
+def _launch(ranks: int, argv: list[str], cwd: Path, outputs: Path,
+            **run_kwargs) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    outputs.mkdir(parents=True, exist_ok=True)
+    cmd = [MPIRUN, "--oversubscribe", "-np", str(ranks), "bash", "-c",
+           _PER_PROCESS, str(outputs), *argv]
+    proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True,
+                          env=_gprn_env(), **run_kwargs)
+    stdouts = [path.read_text() for path in sorted(outputs.glob("stdout.*"))]
+    return proc, stdouts
+
 
 def _find_gprd() -> Path | None:
     requested = os.environ.get("GPRD_BIN")
@@ -81,17 +99,13 @@ def _frame(atoms: list[tuple[float, float, float]]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _run(tmp_path: Path, ranks: int) -> tuple[str, str]:
+def _run(tmp_path: Path, ranks: int) -> tuple[list[str], str]:
     work = tmp_path / f"np{ranks}"
     work.mkdir()
     (work / "reactant.con").write_text(_frame(_cluster(False)))
     (work / "product.con").write_text(_frame(_cluster(True)))
     band = work / "band.con"
-    cmd = [
-        MPIRUN,
-        "--oversubscribe",
-        "-np",
-        str(ranks),
+    argv = [
         str(GPRN),
         "--reactant",
         str(work / "reactant.con"),
@@ -110,11 +124,10 @@ def _run(tmp_path: Path, ranks: int) -> tuple[str, str]:
         "--write-con",
         str(band),
     ]
-    proc = subprocess.run(
-        cmd, cwd=work, capture_output=True, text=True, timeout=600, env=_gprn_env()
-    )
+    proc, stdouts = _launch(ranks, argv, work, work / "stdout", timeout=600)
     assert proc.returncode in (0, 2), proc.stdout + proc.stderr
-    return proc.stdout, band.read_text() if band.exists() else ""
+    assert len(stdouts) == ranks, proc.stdout + proc.stderr
+    return stdouts, band.read_text() if band.exists() else ""
 
 
 def _decisions(stdout: str) -> dict[str, str]:
@@ -133,32 +146,27 @@ def _decisions(stdout: str) -> dict[str, str]:
 @pytest.mark.skipif(MPIRUN is None, reason="mpirun not available")
 def test_search_decisions_do_not_depend_on_rank_count(tmp_path: Path) -> None:
     results = {np_: _run(tmp_path, np_) for np_ in RANKS}
-    reference_out, reference_band = results[RANKS[0]]
-    reference = _decisions(reference_out)
+    reference_outs, reference_band = results[RANKS[0]]
+    reference = _decisions(reference_outs[0])
     for np_ in RANKS[1:]:
-        out, band = results[np_]
-        assert _decisions(out) == reference, f"np={np_}\n{out}"
+        outs, band = results[np_]
+        for out in outs:
+            assert _decisions(out) == reference, f"np={np_}\n{out}"
         assert band == reference_band, f"final band differs at np={np_}"
 
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 
 
-def _run_dimer(ranks: int) -> str:
+def _run_dimer(tmp_path: Path, ranks: int) -> list[str]:
     """The built-in CuH2 dimer example (gprd without arguments, from the
     repository root where its input/ directory lives): 18 oracle calls in
     about a second, the same smoke run the build step performs."""
-    cmd = [MPIRUN, "--oversubscribe", "-np", str(ranks), str(GPRD)]
-    proc = subprocess.run(
-        cmd,
-        cwd=REPOSITORY,
-        capture_output=True,
-        text=True,
-        timeout=600,
-        env=_gprn_env(),
-    )
+    proc, stdouts = _launch(ranks, [str(GPRD)], REPOSITORY,
+                            tmp_path / f"np{ranks}", timeout=600)
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    return proc.stdout
+    assert len(stdouts) == ranks, proc.stdout + proc.stderr
+    return stdouts
 
 
 def _dimer_decisions(stdout: str) -> dict[str, str]:
@@ -181,8 +189,9 @@ def _dimer_decisions(stdout: str) -> dict[str, str]:
 
 @pytest.mark.skipif(GPRD is None, reason="gprd binary not built")
 @pytest.mark.skipif(MPIRUN is None, reason="mpirun not available")
-def test_dimer_decisions_do_not_depend_on_rank_count() -> None:
-    results = {np_: _run_dimer(np_) for np_ in RANKS}
-    reference = _dimer_decisions(results[RANKS[0]])
+def test_dimer_decisions_do_not_depend_on_rank_count(tmp_path: Path) -> None:
+    results = {np_: _run_dimer(tmp_path, np_) for np_ in RANKS}
+    reference = _dimer_decisions(results[RANKS[0]][0])
     for np_ in RANKS[1:]:
-        assert _dimer_decisions(results[np_]) == reference, f"np={np_}\n{results[np_]}"
+        for out in results[np_]:
+            assert _dimer_decisions(out) == reference, f"np={np_}\n{out}"
