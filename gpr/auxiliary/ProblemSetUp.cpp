@@ -24,7 +24,6 @@
 #include <string>
 #include <vector>
 
-#include "../../managers/MpiLifetime.h"
 #include "../potentials/OracleBatch.h"
 #include "../potentials/PotentialWrapper.h"
 #include "MinImage.h"
@@ -314,9 +313,8 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R_given,
 
                 gpr::Index_t tot_activated_atoms =
                     existing_active + (gpr::Index_t)num_activated_atoms;
-                if (gpr::isReportingProcess())
-                    std::cout << "\n Now we have " << tot_activated_atoms
-                              << " total active atoms\n";
+                std::cout << "\n Now we have " << tot_activated_atoms
+                          << " total active atoms\n";
                 active_atoms->resize(tot_activated_atoms);
                 activated_atomtypes.resize(num_activated_atoms);
 
