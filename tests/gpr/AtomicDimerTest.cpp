@@ -11878,5 +11878,98 @@ TEST_F(AtomicDimerTest, RefinementStopsBeforeAnyOracleProbeExceedsItsBudget)
     verifyRefinementHonoursEveryOracleProbeBudget();
 }
 
+void AtomicDimerTest::verifyIndexOneRefinementRefreshHonoursOracleBudget()
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.dimer_sep = 1e-3;
+    dimer.transition_param.max_step_length = 0.1;
+    dimer.stop_citeria_dimer.force = 0.025;
+    dimer.max_iter_new_pairs.outer = 300;
+    dimer.atoms_config.atomic_masses = Eigen::Vector3d::Ones();
+    ASSERT_EQ(dimer.getNumEvaluations(), 0);
+    dimer.setMaxOracleCalls(2);
+    const Eigen::Index dof = reference.cols();
+    const Eigen::MatrixXd physical =
+        gpr::optim::physicalCurvatureBasis(reference, dimer.atoms_config);
+    ASSERT_EQ(physical.cols(), 3);
+    const Eigen::VectorXd v = physical.col(0).normalized();
+    const Eigen::VectorXd w = physical.col(1).normalized();
+    const Eigen::VectorXd u = physical.col(2).normalized();
+    constexpr double a = 1.0, b = 1e-3, eps = 0.02, stiff = 2.0;
+    const Eigen::MatrixXd hessian = -a * v * v.transpose() +
+                                    eps * w * w.transpose() +
+                                    stiff * u * u.transpose();
+    const double distance =
+        2.0 * b / (eps + std::sqrt(eps * eps + 4.0 * b * b));
+    ASSERT_LT(distance, dimer.transition_param.max_step_length);
+    std::size_t calls = 0;
+    Eigen::MatrixXd queries = Eigen::MatrixXd::Zero(2, dof);
+    pot::PotentialWrapper oracle([&](long n, const double* positions,
+                                     const int*, double* forces, double* energy,
+                                     double*, const double*) {
+        const Eigen::VectorXd x =
+            Eigen::Map<const Eigen::VectorXd>(positions, 3 * n);
+        const auto query = dimer.getNumEvaluations();
+        if (query < 2) queries.row(query) = x.transpose();
+        ++calls;
+        const Eigen::VectorXd displacement = x - reference.row(0).transpose();
+        *energy = b * w.dot(displacement) +
+                  0.5 * displacement.dot(hessian * displacement);
+        Eigen::Map<Eigen::VectorXd>(forces, 3 * n) =
+            -(b * w + hessian * displacement);
+    });
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = b * w.transpose();
+    dimer.middle_point_final = midpoint;
+    const Eigen::Index training_rows = dimer.all_obs.R.rows();
+    const auto model_epoch = dimer.gpr_model->factorEpoch();
+
+    // The exact index-one quadratic accepts its unclamped RFO step. Its
+    // force is inside tolerance, so the model's index requires a measured
+    // steering-mode refresh; the budget permits only the first probe.
+    ASSERT_TRUE(dimer.refineSaddleFromMeasuredHessian(hessian, oracle));
+    ASSERT_EQ(totalRecoveryCalls(calls), 2u);
+    EXPECT_EQ(dimer.getNumEvaluations(), 2);
+#ifdef GPR_HAVE_MPI
+    MPI_Allreduce(MPI_IN_PLACE, queries.data(),
+                  static_cast<int>(queries.size()), MPI_DOUBLE, MPI_SUM,
+                  MPI_COMM_WORLD);
+#endif
+    const Eigen::VectorXd first_displacement =
+        (queries.row(0) - reference.row(0)).transpose();
+    EXPECT_NEAR(first_displacement.norm(), distance, 1e-12);
+    EXPECT_LT((first_displacement + distance * w).norm(), 1e-12);
+    EXPECT_NEAR((queries.row(1) - queries.row(0)).norm(), dimer.dimer_sep,
+                1e-12);
+    const gpr::Observation retained = dimer.middle_point_init;
+    ASSERT_EQ(retained.R.rows(), 1);
+    EXPECT_EQ(retained.R.row(0), queries.row(0));
+    EXPECT_NEAR((retained.R - reference).norm(), distance, 1e-12);
+    EXPECT_NEAR(retained.E(0, 0),
+                -b * distance + 0.5 * eps * distance * distance, 1e-14);
+    EXPECT_LT((retained.G.row(0) - (b - eps * distance) * w.transpose()).norm(),
+              1e-12);
+    EXPECT_LE(
+        dimer.forceNormForConvergence(retained.R.row(0), retained.G.row(0)),
+        dimer.stop_citeria_dimer.force);
+    EXPECT_FALSE(dimer.lastRefinementReachedIndexOne());
+    ASSERT_EQ(dimer.all_obs.R.rows(), training_rows + 1);
+    EXPECT_EQ(dimer.all_obs.R.row(training_rows), retained.R.row(0));
+    EXPECT_EQ(dimer.all_obs.E.row(training_rows), retained.E.row(0));
+    EXPECT_EQ(dimer.all_obs.G.row(training_rows), retained.G.row(0));
+    EXPECT_EQ(dimer.gpr_model->factorEpoch(), model_epoch);
+    EXPECT_TRUE(dimer.curvature_requires_full_refit_);
+}
+
+TEST_F(AtomicDimerTest, ForceConvergedRefinementStopsPartwayThroughItsRefreshBudget)
+{
+    verifyIndexOneRefinementRefreshHonoursOracleBudget();
+}
+
 } /* namespace tests */
 } /* namespace gpr */
