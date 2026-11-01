@@ -656,14 +656,20 @@ public:
     /// lowest mode and minimize along all others, with a Bofill update of a
     /// mass-weighted model from each measured gradient, rigid motion
     /// projected at the current geometry, and a Cartesian trust radius
-    /// bounded by the translation limit. The two-sided defect of the
-    /// modelled energy change over the clamped step, beyond the energy a
-    /// force at the convergence threshold makes over the step in the
-    /// configured norm, scores each step under the scale-free trust-region
-    /// thresholds: a low score rejects the step and halves the radius, a
-    /// high score after a clamped step restores it. After a rejected step, and before an index-one model ends
-    /// the walk, the model's two lowest modes are measured by one Hessian
-    /// action each at the dimer separation. The walk takes the dimer's
+    /// that starts at the translation limit. Each trial is retracted onto
+    /// the linearized internal-coordinate chart at the current geometry,
+    /// as midpoint steps are, so a step along a torsion follows the
+    /// torsion. The two-sided defect of the modelled energy change over
+    /// the step measured, beyond the energy a force at the convergence
+    /// threshold makes over that step in the configured norm, scores each
+    /// step under the scale-free trust-region thresholds: a low score
+    /// rejects the step and halves the radius, a high score after a
+    /// clamped step doubles it. After a rejected step, and before an
+    /// index-one model ends the walk, the model's two lowest modes, and
+    /// every further mode whose curvature lies within `resolution`
+    /// (eV/A^2 amu, the empirical resolution of the measurement that
+    /// produced the Hessian) of zero, are measured by one Hessian action
+    /// each at the dimer separation. The walk takes the dimer's
     /// outer-iteration limit and oracle budget. It stops once the measured
     /// model has index one and the force is inside the tolerance, when the
     /// radius falls below coordinate resolution, or at the saddle energy
@@ -675,7 +681,7 @@ public:
     /// from it along the model's lowest mode.
     bool refineSaddleFromMeasuredHessian(
         const Eigen::MatrixXd& cartesian_hessian,
-        pot::PotentialWrapper& potential);
+        pot::PotentialWrapper& potential, double resolution = 0.0);
     /// The complete stencil cannot certify the weak modes of the converged
     /// midpoint positive. The curvature of the softest weak mode changes
     /// along the flat valley it spans; the search continues from the point
@@ -793,6 +799,16 @@ public:
             DimerRelaxationTerminationReason::MeasuredIndexZero)
             return {};
         return measured_index_zero_hessian_;
+    }
+
+    /// Empirical resolution of that expansion's curvatures (eV/A^2 amu);
+    /// zero after any other termination.
+    [[nodiscard]] double getMeasuredIndexZeroResolution() const
+    {
+        if (relaxation_termination_reason_ !=
+            DimerRelaxationTerminationReason::MeasuredIndexZero)
+            return 0.0;
+        return measured_index_zero_resolution_;
     }
 
     /// Evaluate exactly one GP-surrogate relaxation action without invoking the
@@ -1705,6 +1721,8 @@ private:
     /// whose forward differences already carry that much truncation.
     gpr::Coord measured_index_zero_midpoint_;
     Eigen::MatrixXd measured_index_zero_hessian_;
+    /// Empirical resolution of that expansion's curvatures (eV/A^2 amu).
+    double measured_index_zero_resolution_ = 0.0;
     double last_trial_force_variance_ =
         std::numeric_limits<double>::quiet_NaN();
     /// UA-Dimer: remove the axial component of the rotational force in the

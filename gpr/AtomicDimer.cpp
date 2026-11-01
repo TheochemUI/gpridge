@@ -2473,9 +2473,14 @@ bool AtomicDimer::restartFromHigherOrderPoint(
 }
 
 bool AtomicDimer::refineSaddleFromMeasuredHessian(
-    const Eigen::MatrixXd& cartesian_hessian, pot::PotentialWrapper& potential)
+    const Eigen::MatrixXd& cartesian_hessian, pot::PotentialWrapper& potential,
+    double resolution)
 {
     last_refinement_reached_index_one_ = false;
+    // A model curvature inside the resolution of the measurement that
+    // seeded the model carries no sign of its own.
+    const double unresolved =
+        std::isfinite(resolution) && resolution > 0.0 ? resolution : 0.0;
     const Eigen::VectorXd origin = getFinalCoordOfMidPoint();
     const Eigen::Index dof = origin.size();
     if (dof < 6 || dof % 3 != 0 || cartesian_hessian.rows() != dof ||
@@ -2534,9 +2539,11 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                                  transition_param.max_step_length > 0.0
                              ? transition_param.max_step_length
                              : std::max(dimer_sep, 1.0e-3);
-    // The Cartesian radius starts at the translation limit, which bounds
-    // it. The energy-model score contracts and restores it under the
-    // scale-free trust-region thresholds.
+    // The Cartesian radius starts at the translation limit. Every trial is
+    // measured and scored, so the energy-model score alone governs the
+    // radius under the scale-free trust-region thresholds: a rejected step
+    // halves it, a well-predicted clamped step doubles it. The translation
+    // limit bounds surrogate midpoint steps, whose model is not measured.
     const gpr::ScaleFreeTrustConfig trust_config;
     double radius = limit;
     log_man << "Measured partitioned RFO from the stencil Hessian: " << dof
@@ -2603,7 +2610,11 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         if (!resolve()) break;
         // The walk steers by its two lowest modes. Measuring the Hessian
         // action along each of them, one oracle call per mode at the dimer
-        // separation, corrects the model along those directions.
+        // separation, corrects the model along those directions. Every
+        // further mode whose curvature lies inside the resolution of the
+        // seeding measurement is measured too: a secant model carried over
+        // a long descent holds the sign of such a mode by inference alone,
+        // and an inferred index-one point costs a complete stencil.
         const auto refresh = [&]() {
             // Without a dimer separation there is no displacement to
             // measure a Hessian action at; the secant model stands.
@@ -2612,7 +2623,10 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 measured_here = true;
                 return true;
             }
-            for (Eigen::Index k = 0; k < 2; ++k) {
+            std::vector<Eigen::Index> columns{0, 1};
+            for (Eigen::Index k = 2; k < n; ++k)
+                if (std::abs(curvature(k)) <= unresolved) columns.push_back(k);
+            for (const Eigen::Index k: columns) {
                 const Eigen::VectorXd mode = basis * modes.col(k);
                 Eigen::VectorXd direction = mode.cwiseQuotient(root);
                 const double norm = direction.norm();
@@ -2632,8 +2646,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             ++refreshes;
             if (!resolve()) return false;
             log_man << "Measured partitioned RFO: refreshed the model along "
-                       "its two lowest modes after step "
-                    << steps << "; curvatures now " << curvature(0) << " "
+                    << columns.size() << " modes after step " << steps
+                    << "; curvatures now " << curvature(0) << " "
                     << curvature(1) << ".\n";
             return true;
         };
@@ -2668,11 +2682,21 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         const auto proposal = gpr::optim::restrictedPartitionedRfoStep(
             curvature, projected, cartesian_modes, radius);
         if (!proposal.valid) break;
-        const Eigen::VectorXd weighted = weighted_modes * proposal.eigen_step;
-        const Eigen::VectorXd& displacement = proposal.cartesian_step;
         const bool clamped = proposal.boundary;
+        // The trial is retracted onto the linearized internal-coordinate
+        // chart at the current geometry, as every midpoint step is: a step
+        // along a torsion then follows the torsion rather than its
+        // Cartesian tangent. The model is scored at the point measured.
+        gpr::Coord trial_geometry(1, dof);
+        trial_geometry.row(0) = (x + proposal.cartesian_step).transpose();
+        const bool retracted =
+            retractTranslationGeometry(current.R, trial_geometry);
+        const Eigen::VectorXd displacement =
+            trial_geometry.row(0).transpose() - x;
+        if (!displacement.allFinite() || !(displacement.norm() > 0.0)) break;
+        const Eigen::VectorXd weighted = displacement.cwiseProduct(root);
         gpr::Observation trial;
-        if (!probe(x + displacement, trial)) break;
+        if (!probe(trial_geometry.row(0).transpose(), trial)) break;
         const double next =
             forceNormForConvergence(trial.R.row(0), trial.G.row(0));
         const Eigen::RowVectorXd cartesian_change =
@@ -2721,9 +2745,9 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 << (n > 1 ? projected(1) : 0.0) << ", step "
                 << displacement.norm() << " of radius " << radius
                 << ", RFO scaling " << proposal.scaling
-                << ", hard case " << proposal.hard_case
-                << ", agreement " << agreement << ", ratio " << ratio
-                << (accepted ? ", accepted" : ", rejected") << "\n";
+                << ", hard case " << proposal.hard_case << ", retracted "
+                << retracted << ", agreement " << agreement << ", ratio "
+                << ratio << (accepted ? ", accepted" : ", rejected") << "\n";
         if (!accepted) {
             radius *= trust_config.shrink_factor;
             ++rejected;
@@ -2753,10 +2777,9 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             abandoned = true;
             break;
         }
-        // A clamped step the model predicted well restores the radius,
-        // up to the translation limit that bounds every midpoint step.
-        if (clamped && ratio > trust_config.rho_grow && radius < limit) {
-            radius = std::min(limit, trust_config.grow_factor * radius);
+        // A clamped step the model predicted well doubles the radius.
+        if (clamped && ratio > trust_config.rho_grow) {
+            radius *= trust_config.grow_factor;
             ++expansions;
         }
         bofill(weighted, change);
@@ -6853,6 +6876,11 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                             measured_rotation_actions_);
                     if (measured_index_zero_hessian_.size() > 0) {
                         measured_index_zero_midpoint_ = middle_point.R;
+                        measured_index_zero_resolution_ =
+                            gpr::optim::analyzeMeasuredCurvature(
+                                measured_rotation_basis_,
+                                measured_rotation_actions_)
+                                .resolution;
                         log_man << "Measured terminal rotation: the complete "
                                 << measured_rotation_basis_.cols()
                                 << "-direction expansion resolves no negative "

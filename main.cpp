@@ -2680,8 +2680,9 @@ static int runGprd(int argc, char** argv)
                                  "refinement from the complete measured "
                                  "Hessian.\n";
                 continued_direction.resize(0);
-                if (!atomic_dimer.refineSaddleFromMeasuredHessian(hessian,
-                                                                  potential))
+                if (!atomic_dimer.refineSaddleFromMeasuredHessian(
+                        hessian, potential,
+                        atomic_dimer.getMeasuredIndexZeroResolution()))
                     break;
                 atomic_dimer.execute(potential);
                 continue;
@@ -2800,7 +2801,7 @@ static int runGprd(int argc, char** argv)
                 // ended, with or without an index-one model, hands its end
                 // point to the next search.
                 const bool refined = atomic_dimer.refineSaddleFromMeasuredHessian(
-                    verdict.cartesian_hessian, potential);
+                    verdict.cartesian_hessian, potential, verdict.resolution);
                 if (refined && !atomic_dimer.lastRefinementReachedIndexOne() &&
                     shouldReportProcessStatus())
                     std::cout << "Soft second mode: the measured refinement "
