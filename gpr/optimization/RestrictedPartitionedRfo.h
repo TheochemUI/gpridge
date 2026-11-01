@@ -8,6 +8,7 @@
 #include <cmath>
 #include <limits>
 #include <utility>
+#include <vector>
 
 namespace gpr::optim {
 
@@ -34,6 +35,9 @@ struct RestrictedPartitionedRfoStep {
 /// floating-point resolution; no monotonicity of the Cartesian norm is
 /// required. An exact homogeneous hard case retains a boundary direction,
 /// rather than claiming a finite alpha resolves a vanishing affine coordinate.
+/// Scalar secular arithmetic uses the extended exponent range of long double.
+/// Targets where long double has only binary64 range can decline extreme
+/// inputs.
 inline RestrictedPartitionedRfoStep restrictedPartitionedRfoStep(
     const Eigen::VectorXd &curvatures, const Eigen::VectorXd &gradient,
     const Eigen::MatrixXd &cartesian_modes, double radius) {
@@ -103,49 +107,106 @@ inline RestrictedPartitionedRfoStep restrictedPartitionedRfoStep(
     if (!(c >= 1.0) || !std::isfinite(c))
       return value;
 
-    // Dividing the augmented Hessian by c preserves its eigenvectors
-    // and avoids forming c*g. A common positive normalization bounds
-    // its entries without changing either partition's projective step.
-    const Eigen::VectorXd diagonal = curvatures.tail(n - 1) / c;
-    const double scale = std::max(diagonal.cwiseAbs().maxCoeff(),
-                                  gradient.tail(n - 1).cwiseAbs().maxCoeff());
-    Eigen::VectorXd downhill;
-    if (gradient.tail(n - 1).isZero(0.0) && curvatures(1) >= 0.0) {
-      downhill = Eigen::VectorXd::Zero(n);
-      downhill(n - 1) = 1.0;
-    } else if (scale == 0.0) {
-      downhill = Eigen::VectorXd::Zero(n);
-      downhill(0) = 1.0;
-    } else {
-      Eigen::MatrixXd augmented = Eigen::MatrixXd::Zero(n, n);
-      augmented.diagonal().head(n - 1) = diagonal / scale;
-      augmented.col(n - 1).head(n - 1) = gradient.tail(n - 1) / scale;
-      augmented.row(n - 1).head(n - 1) =
-          (gradient.tail(n - 1) / scale).transpose();
-      const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(augmented);
-      if (spectrum.info() != Eigen::Success)
+    // The lowest arrowhead eigenvalue is mu = b_min - delta. Its
+    // positive gap solves a strictly increasing secular equation:
+    // delta - b_min = sum_i (c*g_i)^2 / (b_i - b_min + delta).
+    // Forming the gap directly retains tiny coupled negative modes
+    // without subtracting equal eigenvalues or deflating their coupling.
+    using Wide = long double;
+    const Wide minimum = static_cast<Wide>(curvatures(1));
+    std::vector<Wide> gaps(static_cast<std::size_t>(n - 1));
+    std::vector<Wide> coupling(static_cast<std::size_t>(n - 1));
+    Wide total_norm = 0.0L;
+    Wide minimum_norm = 0.0L;
+    bool coupled_minimum = false;
+    for (Eigen::Index k = 1; k < n; ++k) {
+      const auto i = static_cast<std::size_t>(k - 1);
+      gaps[i] = static_cast<Wide>(curvatures(k)) - minimum;
+      coupling[i] = static_cast<Wide>(c) * static_cast<Wide>(gradient(k));
+      if (!std::isfinite(coupling[i]))
         return value;
-      downhill = spectrum.eigenvectors().col(0);
-    }
-    if (!downhill.allFinite())
-      return value;
-    if (downhill(n - 1) < 0.0)
-      downhill = -downhill;
-    const double tail = downhill(n - 1);
-    if (tail == 0.0) {
-      value.valid = true;
-      bool exact_hard_case = curvatures(1) < 0.0;
-      for (Eigen::Index k = 1; k < n && curvatures(k) == curvatures(1); ++k)
+      total_norm = std::hypot(total_norm, coupling[i]);
+      if (gaps[i] == 0.0L) {
+        minimum_norm = std::hypot(minimum_norm, coupling[i]);
         if (gradient(k) != 0.0)
-          exact_hard_case = false;
-      if (exact_hard_case) {
-        value.hard_case = true;
-        value.hard_direction = Eigen::VectorXd::Zero(n);
-        value.hard_direction.tail(n - 1) = downhill.head(n - 1);
+          coupled_minimum = true;
       }
-      // Nonzero coupling to the lowest diagonal eigenspace makes
-      // this an unresolved affine coordinate, not an exact hard case.
-      return value;
+    }
+    Eigen::VectorXd tail_step = Eigen::VectorXd::Zero(n - 1);
+    if (!(total_norm == 0.0L && minimum >= 0.0L)) {
+      if (!coupled_minimum) {
+        Wide at_zero = -minimum;
+        for (Eigen::Index k = 1; k < n; ++k) {
+          const auto i = static_cast<std::size_t>(k - 1);
+          if (gaps[i] > 0.0L)
+            at_zero -= coupling[i] * (coupling[i] / gaps[i]);
+        }
+        if (!std::isfinite(at_zero))
+          return value;
+        if (minimum < 0.0L && at_zero >= 0.0L) {
+          value.valid = true;
+          value.hard_case = true;
+          value.hard_direction = Eigen::VectorXd::Unit(n, 1);
+          return value;
+        }
+      }
+      // Omitting higher eigenspaces gives a lower gap bound; treating
+      // every denominator as delta gives an upper bound. The
+      // rationalized negative-curvature root avoids cancellation.
+      const auto gap_bound = [&](Wide norm) {
+        if (norm == 0.0L)
+          return std::max(minimum, 0.0L);
+        const Wide root = std::hypot(0.5L * minimum, norm);
+        return minimum >= 0.0L ? 0.5L * minimum + root
+                               : (norm / (root - 0.5L * minimum)) * norm;
+      };
+      Wide lower_gap = gap_bound(minimum_norm);
+      Wide upper_gap = gap_bound(total_norm);
+      if (!(upper_gap >= lower_gap) || !std::isfinite(upper_gap))
+        return value;
+      if (!(upper_gap > 0.0L)) {
+        value.valid = true;
+        return value;
+      }
+      for (;;) {
+        Wide middle = lower_gap > 0.0L
+                          ? std::sqrt(lower_gap) * std::sqrt(upper_gap)
+                          : 0.5L * upper_gap;
+        if (!(middle > lower_gap && middle < upper_gap))
+          middle = lower_gap + 0.5L * (upper_gap - lower_gap);
+        if (!(middle > lower_gap && middle < upper_gap))
+          break;
+        Wide residual = middle - minimum;
+        for (Eigen::Index k = 1; k < n; ++k) {
+          const auto i = static_cast<std::size_t>(k - 1);
+          residual -= coupling[i] * (coupling[i] / (gaps[i] + middle));
+        }
+        if (!std::isfinite(residual))
+          return value;
+        if (residual > 0.0L) {
+          upper_gap = middle;
+        } else if (residual < 0.0L) {
+          lower_gap = middle;
+        } else {
+          lower_gap = middle;
+          upper_gap = middle;
+          break;
+        }
+      }
+      for (Eigen::Index k = 1; k < n; ++k) {
+        const auto i = static_cast<std::size_t>(k - 1);
+        const Wide denominator = gaps[i] + upper_gap;
+        if (denominator == 0.0L && gradient(k) == 0.0)
+          continue;
+        const Wide coefficient = -static_cast<Wide>(gradient(k)) / denominator;
+        if (!std::isfinite(coefficient) ||
+            std::abs(coefficient) >
+                static_cast<Wide>(std::numeric_limits<double>::max())) {
+          value.valid = true;
+          return value;
+        }
+        tail_step(k - 1) = static_cast<double>(coefficient);
+      }
     }
 
     double up_head = 0.0;
@@ -177,7 +238,7 @@ inline RestrictedPartitionedRfoStep restrictedPartitionedRfoStep(
     }
     value.eigen_step.resize(n);
     value.eigen_step(0) = up_head / (c * up_tail);
-    value.eigen_step.tail(n - 1) = downhill.head(n - 1) / (c * tail);
+    value.eigen_step.tail(n - 1) = tail_step;
     value.valid = true;
     // An unrepresentable affine step cannot supply a finite stored
     // candidate; larger c is still tried.
