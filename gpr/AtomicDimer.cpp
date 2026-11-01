@@ -2772,7 +2772,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 measured_step,
                 current.G.row(0).transpose().cwiseQuotient(root),
                 trial.G.row(0).transpose().cwiseQuotient(root),
-                current.E(0, 0), trial.E(0, 0));
+                current.E(0, 0), trial.E(0, 0),
+                E_zero_level.size() > 0 ? E_zero_level(0, 0) : 0.0);
         if (endpoint_correction != 0.0) {
             const Eigen::VectorXd direction =
                 measured_step / measured_step.stableNorm();
