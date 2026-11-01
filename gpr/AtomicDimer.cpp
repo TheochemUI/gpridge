@@ -2480,9 +2480,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         cartesian_hessian.cols() != dof || !cartesian_hessian.allFinite() ||
         gpr_model == nullptr)
         return false;
-    Eigen::VectorXd masses = Eigen::VectorXd::Ones(dof / 3);
-    if (atoms_config.atomic_masses.size() == dof / 3)
-        masses = atoms_config.atomic_masses;
+    const Eigen::VectorXd masses =
+        gpr::optim::movingAtomicMasses(atoms_config, dof / 3);
     Eigen::VectorXd root(dof);
     for (Eigen::Index k = 0; k < dof; ++k)
         root(k) = std::sqrt(masses(k / 3));
@@ -2495,12 +2494,16 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             .cwiseProduct(root.cwiseInverse() *
                           root.cwiseInverse().transpose());
     const auto vibrational = [&](const Eigen::VectorXd& positions) {
-        return gpr::optim::vibrationalComplement(positions, masses);
+        gpr::Coord geometry(1, positions.size());
+        geometry.row(0) = positions.transpose();
+        return gpr::optim::massWeightedPhysicalCurvatureBasis(geometry,
+                                                               atoms_config);
     };
     // Probes stay out of the training set; every rank uses the root's
     // measurement, so every rank takes the same steps.
     const auto probe = [&](const Eigen::VectorXd& position,
                            gpr::Observation& out) {
+        if (oracleBudgetSpent()) return false;
         out = gpr::Observation();
         out.R.resize(1, dof);
         out.R.row(0) = position.transpose();
@@ -2601,7 +2604,13 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         // action along each of them, one oracle call per mode at the dimer
         // separation, corrects the model along those directions.
         const auto refresh = [&]() {
-            if (!(dimer_sep > 0.0)) return false;
+            // Without a dimer separation there is no displacement to
+            // measure a Hessian action at; the secant model stands.
+            if (!(dimer_sep > 0.0)) {
+                refresh_due = false;
+                measured_here = true;
+                return true;
+            }
             for (Eigen::Index k = 0; k < 2; ++k) {
                 const Eigen::VectorXd mode = basis * modes.col(k);
                 Eigen::VectorXd direction = mode.cwiseQuotient(root);
@@ -2724,7 +2733,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             current.G.row(0).transpose().cwiseQuotient(root).dot(weighted) +
             0.5 * weighted.dot(predicted_change);
         const double measured_energy_change = trial.E(0, 0) - current.E(0, 0);
-        const double energy_floor = tolerance * displacement.norm();
+        const double energy_floor =
+            tolerance * gpr::forceDualNorm(displacement, convergence_force_norm);
         const double energy_error =
             std::abs(measured_energy_change - predicted_energy_change);
         const double ratio =
