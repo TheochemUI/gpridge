@@ -107,10 +107,10 @@ inline Eigen::MatrixXd massWeightedPhysicalCurvatureBasis(
     bool exclude_rotations = true)
 {
     const Eigen::Index dimension = positions.cols();
-    if ((positions.rows() != 1 &&
-         !(positions.rows() == 0 && dimension == 0)) ||
+    if ((positions.rows() != 1 && !(positions.rows() == 0 && dimension == 0)) ||
         dimension % 3 != 0 || !positions.allFinite())
-        throw std::invalid_argument("finite packed Cartesian geometry required");
+        throw std::invalid_argument(
+            "finite packed Cartesian geometry required");
     const Eigen::VectorXd masses = movingAtomicMasses(config, dimension / 3);
     if (dimension == 0) return Eigen::MatrixXd(0, 0);
     Eigen::MatrixXd basis = physicalCurvatureBasis(
