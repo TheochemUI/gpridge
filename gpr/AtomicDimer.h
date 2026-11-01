@@ -100,8 +100,9 @@ inline constexpr gpr::Index_t kMaxStalledDegenerateProbes = 30;
 /// stopping rule.
 inline constexpr double kRefinementReachRadii = 64.0;
 /// Fewest accepted steps between two measured refreshes of the refinement
-/// model along its two lowest modes.
-inline constexpr gpr::Index_t kRefinementRefreshSteps = 2;
+/// model along its two lowest modes; a signed count, since the walk starts
+/// one spacing before its first step.
+inline constexpr Eigen::Index kRefinementRefreshSteps = 2;
 
 [[nodiscard]] inline bool dimerSearchStalled(
     gpr::Index_t consecutive_degenerate_probes) noexcept
@@ -664,11 +665,18 @@ public:
     /// lowest mode and minimize along all others, with a Bofill update of a
     /// mass-weighted model from each measured gradient, rigid motion
     /// projected at the current geometry, and a Cartesian trust radius of
-    /// at most four translation limits. Rejected steps contract the radius;
-    /// measured gradient-change agreement can restore it. The steps stop
-    /// once the model has index one and
-    /// the measured force is inside the tolerance, or after 4 * 3N steps.
-    /// One oracle call per step; the probes stay out of the training set,
+    /// at most four translation limits. A step whose measured energy
+    /// change disagrees with the model's is rejected and halves the radius;
+    /// a measured gradient change opposite to the model's halves it after
+    /// an accepted step; a boundary step the model predicts closely grows it
+    /// back. Partial gradient-change agreement, and every index-one
+    /// candidate, trigger a measured refresh of the model's two lowest
+    /// modes (one call per mode at the dimer separation). The steps stop
+    /// once the refreshed model has index one and the measured force is
+    /// inside the tolerance, at the saddle energy floor, at
+    /// `kRefinementReachRadii` radii from the midpoint, or after
+    /// max(4 * 3N, 4 * `kRefinementReachRadii`) steps. One oracle call per
+    /// step; the probes stay out of the training set,
     /// the end point becomes its only new row, and the next execute starts
     /// from it along the model's lowest mode.
     bool refineSaddleFromMeasuredHessian(
