@@ -10286,19 +10286,22 @@ void AtomicDimerTest::verifyIndexZeroRefinementClimbs(double gradient,
 }
 
 void AtomicDimerTest::verifyRefinementAbandonsALinearDescent(
-    double slope, double floor, std::size_t expected_calls)
+    double slope, double floor, std::size_t expected_calls, double max_step)
 {
     // A ridge along v with a soft negative second mode w that slopes
     // downhill: E = -a t^2 / 2 + slope s - eps s^2 / 2 + stiff r^2 / 2. The
     // model is exact, so every step is accepted, no index-one model ever
     // appears, and the walk must stop on its own bounds (the reach, or the
-    // saddle energy floor when one is set) and leave nothing behind.
+    // saddle energy floor when one is set) and leave nothing behind. The
+    // surface is written in directions fixed at the reference, so the walk
+    // must stay short against the molecule for the rigid-motion projection
+    // at each geometry to match it.
     initializeRecoveryCommunicator();
     const gpr::Coord reference = triatomicReference();
     initializeTriatomicDimerForHssvdTest(dimer, reference);
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
     dimer.dimer_sep = 1e-3;
-    dimer.transition_param.max_step_length = 0.1;
+    dimer.transition_param.max_step_length = max_step;
     dimer.stop_citeria_dimer.force = 0.025;
     dimer.atoms_config.atomic_masses = Eigen::Vector3d::Ones();
     dimer.setSaddleEnergyFloor(floor);
@@ -10350,18 +10353,18 @@ void AtomicDimerTest::verifyRefinementAbandonsALinearDescent(
             (dimer.middle_point_init.R.array() == start_init.R.array()).all());
 }
 
-// Radius 0.4 and reach 3.2: the ninth full step lies beyond the reach.
+// Radius 0.04 and reach 0.32: the ninth full step lies beyond the reach.
 TEST_F(AtomicDimerTest, RefinementStopsAtItsReachWithoutAnIndexOneModel)
 {
     verifyRefinementAbandonsALinearDescent(
-        1e-3, std::numeric_limits<double>::quiet_NaN(), 9);
+        1e-3, std::numeric_limits<double>::quiet_NaN(), 9, 0.01);
 }
 
 // The 0.4 steps lower the energy by 0.0088, 0.0104 and 0.0120; the floor at
 // -0.02 is crossed on the third.
 TEST_F(AtomicDimerTest, RefinementStopsBelowTheSaddleEnergyFloor)
 {
-    verifyRefinementAbandonsALinearDescent(0.02, -0.02, 3);
+    verifyRefinementAbandonsALinearDescent(0.02, -0.02, 3, 0.1);
 }
 
 // The stencil reports a soft negative second mode where the surface rises

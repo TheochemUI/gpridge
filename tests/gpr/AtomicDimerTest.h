@@ -182,7 +182,8 @@ public:
         bool unequal_masses = false);
     void verifyRefinementCorrectsAWrongSoftCurvature();
     void verifyRefinementAbandonsALinearDescent(double slope, double floor,
-                                              std::size_t expected_calls);
+                                              std::size_t expected_calls,
+                                              double max_step);
     void verifyIndexZeroRefinementClimbs(double gradient, double tolerance,
                                          double mass = 1.0);
     void verifyTransverseRefinementHardCase(double gradient);
