@@ -10291,11 +10291,10 @@ void AtomicDimerTest::verifyRefinementAbandonsALinearDescent(
     // A ridge along v with a soft negative second mode w that slopes
     // downhill: E = -a t^2 / 2 + slope s - eps s^2 / 2 + stiff r^2 / 2. The
     // model is exact, so every step is accepted, no index-one model ever
-    // appears, and the walk must stop on its own bounds (the reach, or the
-    // saddle energy floor when one is set) and leave nothing behind. The
-    // surface is written in directions fixed at the reference, so the walk
-    // must stay short against the molecule for the rigid-motion projection
-    // at each geometry to match it.
+    // appears, and the walk must stop on the saddle energy floor and leave
+    // nothing behind. The surface is written in directions fixed at the
+    // reference, so the walk must stay short against the molecule for the
+    // rigid-motion projection at each geometry to match it.
     initializeRecoveryCommunicator();
     const gpr::Coord reference = triatomicReference();
     initializeTriatomicDimerForHssvdTest(dimer, reference);
@@ -10341,23 +10340,13 @@ void AtomicDimerTest::verifyRefinementAbandonsALinearDescent(
 
     EXPECT_FALSE(dimer.refineSaddleFromMeasuredHessian(hessian, oracle));
     EXPECT_FALSE(dimer.lastRefinementReachedIndexOne());
-    // Full steps land on the reach itself after eight; roundoff decides
-    // whether the eighth or the ninth crosses it.
-    EXPECT_GE(calls, expected_calls - 1);
-    EXPECT_LE(calls, expected_calls);
+    EXPECT_EQ(calls, expected_calls);
     // An abandoned walk retains no row and moves no start point.
     EXPECT_EQ(dimer.all_obs.R.rows(), rows);
     EXPECT_EQ(dimer.middle_point_init.R.size(), start_init.R.size());
     if (start_init.R.size() > 0)
         EXPECT_TRUE(
             (dimer.middle_point_init.R.array() == start_init.R.array()).all());
-}
-
-// Radius 0.04 and reach 0.32: the ninth full step lies beyond the reach.
-TEST_F(AtomicDimerTest, RefinementStopsAtItsReachWithoutAnIndexOneModel)
-{
-    verifyRefinementAbandonsALinearDescent(
-        1e-3, std::numeric_limits<double>::quiet_NaN(), 9, 0.01);
 }
 
 // The 0.4 steps lower the energy by 0.0088, 0.0104 and 0.0120; the floor at
@@ -11947,9 +11936,10 @@ void AtomicDimerTest::verifyRefinementReachOnExpandingBreathingMode()
     ASSERT_LT((u - physical * (physical.transpose() * u)).norm(), 1e-12);
     // Descent along the breathing mode dilates the molecule. Its rotational
     // basis changes only by a positive scalar, so the physical complement
-    // stays fixed over the full Cartesian radius 0.4 and reach 3.2.
+    // stays fixed over the full Cartesian radius 0.4 and the whole reach.
     constexpr double a = 1.0, eps = 0.01, slope = -1e-3, stiff = 2.0,
-                     radius = 0.4, reach = 3.2;
+                     radius = 0.4,
+                     reach = atmd::kRefinementReachRadii * radius;
     gpr::Observation midpoint;
     midpoint.R = reference;
     midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
@@ -12001,10 +11991,12 @@ void AtomicDimerTest::verifyRefinementReachOnExpandingBreathingMode()
     EXPECT_FALSE(dimer.refineSaddleFromMeasuredHessian(hessian, oracle));
     EXPECT_FALSE(dimer.lastRefinementReachedIndexOne());
     const auto measured = totalRecoveryCalls(calls);
-    // The eighth full step lands on the reach; roundoff can place it just
-    // outside. The ninth full step lies strictly beyond the reach.
-    EXPECT_GE(measured, 8u);
-    EXPECT_LE(measured, 9u);
+    // The last full step inside the reach lands on it; roundoff can place
+    // it just outside, and the next full step lies strictly beyond it. An
+    // exact model never triggers a measured mode refresh.
+    const auto full_steps = static_cast<std::size_t>(atmd::kRefinementReachRadii);
+    EXPECT_GE(measured, full_steps);
+    EXPECT_LE(measured, full_steps + 1);
     if (!probe_distances.empty())
         EXPECT_GE(probe_distances.back(), reach - 1e-12);
     EXPECT_EQ(totalRecoveryCalls(probe_distances.empty() ? 0u : 1u), 1u);
