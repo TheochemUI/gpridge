@@ -11915,5 +11915,117 @@ TEST_F(AtomicDimerTest, RefinementContractsAfterOppositeGradientChange)
     verifyRefinementContractsAfterGradientDisagreement();
 }
 
+void AtomicDimerTest::verifyRefinementReachOnExpandingBreathingMode()
+{
+    initializeRecoveryCommunicator();
+    gpr::Coord reference(1, 9);
+    reference << 1.0, 0.0, 0.0, -0.5, std::sqrt(0.75), 0.0, -0.5,
+        -std::sqrt(0.75), 0.0;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.dimer_sep = 1e-3;
+    dimer.transition_param.max_step_length = 0.1;
+    dimer.stop_citeria_dimer.force = 0.025;
+    dimer.atoms_config.atomic_masses = Eigen::Vector3d::Ones();
+    const Eigen::Index dof = reference.cols();
+    Eigen::VectorXd w = reference.row(0).transpose();
+    Eigen::VectorXd v = w;
+    Eigen::VectorXd u = Eigen::VectorXd::Zero(dof);
+    for (Eigen::Index atom = 0; atom < 3; ++atom) {
+        v(3 * atom + 1) *= -1.0;
+        u(3 * atom) = reference(0, 3 * atom + 1);
+        u(3 * atom + 1) = reference(0, 3 * atom);
+    }
+    v.normalize();
+    w.normalize();
+    u.normalize();
+    const Eigen::MatrixXd physical =
+        gpr::optim::physicalCurvatureBasis(reference, dimer.atoms_config);
+    ASSERT_EQ(physical.cols(), 3);
+    ASSERT_LT((v - physical * (physical.transpose() * v)).norm(), 1e-12);
+    ASSERT_LT((w - physical * (physical.transpose() * w)).norm(), 1e-12);
+    ASSERT_LT((u - physical * (physical.transpose() * u)).norm(), 1e-12);
+    // Descent along the breathing mode dilates the molecule. Its rotational
+    // basis changes only by a positive scalar, so the physical complement
+    // stays fixed over the full Cartesian radius 0.4 and reach 3.2.
+    constexpr double a = 1.0, eps = 0.01, slope = -1e-3, stiff = 2.0,
+                     radius = 0.4, reach = 3.2;
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gpr::Coord::Zero(1, dof);
+    midpoint.G.row(0) = slope * w.transpose();
+    dimer.middle_point_final = midpoint;
+    dimer.middle_point_init = midpoint;
+    const gpr::Observation archive = dimer.all_obs;
+    const gpr::Coord orientation = dimer.orient_init;
+    const Eigen::MatrixXd hessian = -a * v * v.transpose() -
+                                    eps * w * w.transpose() +
+                                    stiff * u * u.transpose();
+    std::size_t calls = 0;
+    std::vector<double> probe_distances;
+    Eigen::VectorXd previous_position = reference.row(0).transpose();
+    pot::PotentialWrapper oracle([&](long n, const double* positions,
+                                     const int*, double* forces, double* energy,
+                                     double*, const double*) {
+        ++calls;
+        const Eigen::VectorXd x =
+            Eigen::Map<const Eigen::VectorXd>(positions, 3 * n);
+        const Eigen::VectorXd d = x - reference.row(0).transpose();
+        const double t = v.dot(d), s = w.dot(d), r = u.dot(d);
+        *energy = -0.5 * a * t * t + slope * s - 0.5 * eps * s * s +
+                  0.5 * stiff * r * r;
+        Eigen::Map<Eigen::VectorXd>(forces, 3 * n) =
+            -(-a * t * v + (slope - eps * s) * w + stiff * r * u);
+        EXPECT_NEAR((x - previous_position).norm(), radius, 1e-12);
+        previous_position = x;
+        EXPECT_GT(s, 0.0);
+        EXPECT_NEAR(t, 0.0, 1e-12);
+        EXPECT_NEAR(r, 0.0, 1e-12);
+        gpr::Coord geometry(1, dof);
+        geometry.row(0) = x.transpose();
+        const Eigen::MatrixXd current_physical =
+            gpr::optim::physicalCurvatureBasis(geometry, dimer.atoms_config);
+        EXPECT_LT((current_physical * current_physical.transpose() -
+                   physical * physical.transpose())
+                      .norm(),
+                  1e-11);
+        if (!probe_distances.empty())
+            EXPECT_LE(probe_distances.back(), reach + 1e-12);
+        probe_distances.push_back(d.norm());
+        EXPECT_EQ(dimer.all_obs.R.rows(), archive.R.rows());
+        EXPECT_TRUE(
+            (dimer.middle_point_init.R.array() == reference.array()).all());
+    });
+
+    EXPECT_FALSE(dimer.refineSaddleFromMeasuredHessian(hessian, oracle));
+    EXPECT_FALSE(dimer.lastRefinementReachedIndexOne());
+    const auto measured = totalRecoveryCalls(calls);
+    // The eighth full step lands on the reach; roundoff can place it just
+    // outside. The ninth full step lies strictly beyond the reach.
+    EXPECT_GE(measured, 8u);
+    EXPECT_LE(measured, 9u);
+    if (!probe_distances.empty())
+        EXPECT_GE(probe_distances.back(), reach - 1e-12);
+    EXPECT_EQ(totalRecoveryCalls(probe_distances.empty() ? 0u : 1u), 1u);
+    const auto unchanged = [](const auto& actual, const auto& expected) {
+        return actual.rows() == expected.rows() &&
+               actual.cols() == expected.cols() &&
+               (actual.array() == expected.array()).all();
+    };
+    EXPECT_TRUE(unchanged(dimer.all_obs.R, archive.R));
+    EXPECT_TRUE(unchanged(dimer.all_obs.E, archive.E));
+    EXPECT_TRUE(unchanged(dimer.all_obs.G, archive.G));
+    EXPECT_TRUE(unchanged(dimer.middle_point_init.R, midpoint.R));
+    EXPECT_TRUE(unchanged(dimer.middle_point_init.E, midpoint.E));
+    EXPECT_TRUE(unchanged(dimer.middle_point_init.G, midpoint.G));
+    EXPECT_TRUE(unchanged(dimer.orient_init, orientation));
+}
+
+TEST_F(AtomicDimerTest, RefinementBoundsTheFullCartesianReachOnBreathingMode)
+{
+    verifyRefinementReachOnExpandingBreathingMode();
+}
+
 } /* namespace tests */
 } /* namespace gpr */
