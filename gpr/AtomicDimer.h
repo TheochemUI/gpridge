@@ -654,7 +654,10 @@ public:
     /// ridge. Starting from the measured `cartesian_hessian` (eV/A^2),
     /// partitioned rational-function steps on the oracle maximize along the
     /// lowest mode and minimize along all others, with a Bofill update of a
-    /// mass-weighted model from each measured gradient, rigid motion
+    /// mass-weighted model from each measured gradient. A cubic interpolant
+    /// of the endpoint energies and gradients supplies a rank-one correction
+    /// to the endpoint curvature along each accepted displacement, with its
+    /// transverse and mixed blocks unchanged. Rigid motion is
     /// projected at the current geometry, and a Cartesian trust radius
     /// bounded by the translation limit. The two-sided defect of the
     /// modelled energy change over the clamped step, beyond the energy a
