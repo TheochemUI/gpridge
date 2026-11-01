@@ -2528,9 +2528,9 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                                  transition_param.max_step_length > 0.0
                              ? transition_param.max_step_length
                              : std::max(dimer_sep, 1.0e-3);
-    // The Cartesian radius is bounded by four translation limits. Force
-    // growth contracts it; measured agreement with the Hessian permits
-    // recovery of the radius when a step reaches its boundary.
+    // The Cartesian radius is bounded by four translation limits. Energy
+    // model disagreement contracts it; measured energy and gradient
+    // agreement permit recovery when a step reaches its boundary.
     const double maximum_radius = 4.0 * limit;
     // The model is the stencil Hessian with secant updates along the path;
     // a walk that leaves this reach of the origin without an index-one
@@ -2680,7 +2680,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 << (n > 1 ? projected(1) : 0.0) << ", step "
                 << displacement.norm() << " of radius " << radius
                 << ", agreement " << agreement
-                << (energy_agrees ? ", accepted" : ", rejected on energy")
+                << (energy_agrees ? ", model energy agrees" : ", rejected on energy")
                 << "\n";
         if (!energy_agrees) {
             radius *= 0.5;
