@@ -2474,6 +2474,7 @@ bool AtomicDimer::restartFromHigherOrderPoint(
 bool AtomicDimer::refineSaddleFromMeasuredHessian(
     const Eigen::MatrixXd& cartesian_hessian, pot::PotentialWrapper& potential)
 {
+    last_refinement_reached_index_one_ = false;
     const Eigen::VectorXd origin = getFinalCoordOfMidPoint();
     const Eigen::Index dof = origin.size();
     if (dof < 6 || dof % 3 != 0 || cartesian_hessian.rows() != dof ||
@@ -2548,7 +2549,6 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     bool converged = false;
     bool abandoned = false;
     bool collapsed = false;
-    last_refinement_reached_index_one_ = false;
     Eigen::Index steps = 0;
     Eigen::Index rejected = 0;
     Eigen::Index expansions = 0;
