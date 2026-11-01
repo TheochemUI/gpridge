@@ -671,12 +671,15 @@ public:
     /// an accepted step; a boundary step the model predicts closely grows it
     /// back. Partial gradient-change agreement, and every index-one
     /// candidate, trigger a measured refresh of the model's two lowest
-    /// modes (one call per mode at the dimer separation). The steps stop
-    /// once the refreshed model has index one and the measured force is
-    /// inside the tolerance, at the saddle energy floor, at
-    /// `kRefinementReachRadii` radii from the midpoint, or after
-    /// max(4 * 3N, 4 * `kRefinementReachRadii`) steps. One oracle call per
-    /// step; the probes stay out of the training set,
+    /// modes (one call per mode at the dimer separation); a gradient change
+    /// over a step shorter than that separation judges nothing. The steps
+    /// stop once the refreshed model has index one and the measured force
+    /// is inside the tolerance, when the radius collapses, at the saddle
+    /// energy floor, at `kRefinementReachRadii` radii from the midpoint, or
+    /// after max(4 * 3N, 4 * `kRefinementReachRadii`) steps; the floor and
+    /// the reach return false and leave the midpoint to the order-one
+    /// restart, every other end hands the end point to the next search.
+    /// One oracle call per step; the probes stay out of the training set,
     /// the end point becomes its only new row, and the next execute starts
     /// from it along the model's lowest mode.
     bool refineSaddleFromMeasuredHessian(
