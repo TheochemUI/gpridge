@@ -52,6 +52,7 @@
 #include "optimization/MeasuredCubicStencil.h"
 #include "optimization/MeasuredCurvatureSpectrum.h"
 #include "optimization/PhysicalCurvatureBasis.h"
+#include "optimization/RestrictedPartitionedRfo.h"
 #include "optimization/RichardsonCurvature.h"
 #include "optimization/SmoothedCurvatureSpectrum.h"
 #include "optimization/SpectralResidualStep.h"
@@ -2653,63 +2654,23 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             converged = true;
             break;
         }
-        // Partitioned rational-function step (Baker 1986): the lowest mode
-        // is maximized, all others minimized with the shift of their
-        // augmented Hessian, so a negative or flat mode with a small
-        // gradient takes a long downhill step, bounded by the radius.
+        // The two partitions share a scaling chosen on the Cartesian
+        // radius. Restricting the augmented problems preserves their
+        // relative components when the unrestricted step is too long.
         const Eigen::VectorXd gradient =
             basis.transpose() *
             current.G.row(0).transpose().cwiseQuotient(root);
         const Eigen::VectorXd projected = modes.transpose() * gradient;
-        Eigen::VectorXd step(n);
-        // The maximized mode's shift is b0/2 + sqrt(b0^2/4 + g^2), so its
-        // step is -g / (b0/2 - sqrt(b0^2/4 + g^2)). On a nonnegative mode
-        // the difference cancels once g^2 is below b0^2 times the rounding
-        // unit; its rationalized form (b0/2 + sqrt(b0^2/4 + g^2)) / g keeps
-        // the long uphill step that leaves a minimum-like midpoint. With no
-        // gradient along the mode the step takes the radius, signed along
-        // the mode.
-        const double b0 = curvature(0);
-        const double g0 = projected(0);
-        const double root_term = std::sqrt(0.25 * b0 * b0 + g0 * g0);
-        if (b0 < 0.0)
-            step(0) = -g0 / (0.5 * b0 - root_term);
-        else if (g0 != 0.0)
-            step(0) = (0.5 * b0 + root_term) / g0;
-        else
-            // The step is mass weighted; this length reaches the Cartesian
-            // radius for the heaviest atom before the clamp below.
-            step(0) = radius * root.maxCoeff();
-        Eigen::MatrixXd augmented = Eigen::MatrixXd::Zero(n, n);
-        augmented.diagonal().head(n - 1) = curvature.tail(n - 1);
-        augmented.col(n - 1).head(n - 1) = projected.tail(n - 1);
-        augmented.row(n - 1).head(n - 1) = projected.tail(n - 1).transpose();
-        const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> shift(augmented);
-        if (shift.info() != Eigen::Success) break;
-        // The smallest augmented eigenvector represents the transverse
-        // step as v / t. Its homogeneous form retains negative-curvature
-        // directions when t vanishes and avoids subtracting equal shifts.
-        const Eigen::VectorXd downhill = shift.eigenvectors().col(0);
-        const double sign = downhill(n - 1) < 0.0 ? -1.0 : 1.0;
-        const double scale = std::max(1.0, std::abs(step(0)));
-        const double homogeneous = std::abs(downhill(n - 1)) / scale;
-        step(0) = std::abs(downhill(n - 1)) * (step(0) / scale);
-        step.tail(n - 1) = (sign / scale) * downhill.head(n - 1);
-        Eigen::VectorXd weighted = basis * (modes * step);
-        Eigen::VectorXd displacement = weighted.cwiseQuotient(root);
-        const double length = displacement.stableNorm();
-        if (!(length > 0.0) || !displacement.allFinite()) break;
-        // Clamp in homogeneous coordinates, including the t = 0 hard
-        // case, so no unbounded affine step needs to be formed.
-        const bool clamped =
-            homogeneous == 0.0 || length > radius * homogeneous;
-        if (clamped) {
-            weighted *= radius / length;
-            displacement *= radius / length;
-        } else {
-            weighted /= homogeneous;
-            displacement /= homogeneous;
-        }
+        const Eigen::MatrixXd weighted_modes = basis * modes;
+        Eigen::MatrixXd cartesian_modes = weighted_modes;
+        for (Eigen::Index k = 0; k < dof; ++k)
+            cartesian_modes.row(k) /= root(k);
+        const auto proposal = gpr::optim::restrictedPartitionedRfoStep(
+            curvature, projected, cartesian_modes, radius);
+        if (!proposal.valid) break;
+        const Eigen::VectorXd weighted = weighted_modes * proposal.eigen_step;
+        const Eigen::VectorXd& displacement = proposal.cartesian_step;
+        const bool clamped = proposal.boundary;
         gpr::Observation trial;
         if (!probe(x + displacement, trial)) break;
         const double next =
@@ -2759,6 +2720,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 << ", mode gradients " << projected(0) << " "
                 << (n > 1 ? projected(1) : 0.0) << ", step "
                 << displacement.norm() << " of radius " << radius
+                << ", RFO scaling " << proposal.scaling
+                << ", hard case " << proposal.hard_case
                 << ", agreement " << agreement << ", ratio " << ratio
                 << (accepted ? ", accepted" : ", rejected") << "\n";
         if (!accepted) {
