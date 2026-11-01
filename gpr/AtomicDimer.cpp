@@ -16,7 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
-#ifdef GPR_LINALG_SCALAPACK
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_HAVE_MPI)
 #include <mpi.h>
 #endif
 #include <unistd.h>
@@ -2821,111 +2821,129 @@ bool AtomicDimer::commitExternallyCertifiedRefinement(
     const Eigen::MatrixXd& certified_mass_weighted_basis,
     bool first_order_certificate)
 {
-    const Eigen::Index dimension = raw_center.R.cols();
-    const Eigen::Index physical_dimension = certified_mass_weighted_basis.cols();
-    if (!external_terminal_certificate_ || !first_order_certificate ||
-        !last_refinement_reached_index_one_ || gpr_model == nullptr ||
-        !curvature_requires_full_refit_ || hasOptimizedCurrentObservedData() ||
-        dimension < 6 || dimension % 3 != 0 ||
-        raw_center.R.rows() != 1 || !raw_center.R.allFinite() ||
-        raw_center.E.rows() != 1 || raw_center.E.cols() != 1 ||
-        !raw_center.E.allFinite() || raw_center.G.rows() != 1 ||
-        raw_center.G.cols() != dimension || !raw_center.G.allFinite() ||
-        E_zero_level.rows() != 1 || E_zero_level.cols() != 1 ||
-        !E_zero_level.allFinite() || middle_point_init.R.rows() != 1 ||
-        middle_point_init.R.cols() != dimension ||
-        middle_point_init.E.rows() != 1 || middle_point_init.E.cols() != 1 ||
-        middle_point_init.G.rows() != 1 ||
-        middle_point_init.G.cols() != dimension ||
-        !(raw_center.R.array() == middle_point_init.R.array()).all() ||
-        !(raw_center.G.array() == middle_point_init.G.array()).all() ||
-        certified_cartesian_hessian.rows() != dimension ||
-        certified_cartesian_hessian.cols() != dimension ||
-        !certified_cartesian_hessian.allFinite() ||
-        certified_mass_weighted_basis.rows() != dimension ||
-        physical_dimension < 2 || physical_dimension > dimension ||
-        !certified_mass_weighted_basis.allFinite())
-        return false;
+    gpr::Observation relative_center;
+    gpr::Coord orientation;
+    Eigen::MatrixXd symmetric;
+    double curvature = std::numeric_limits<double>::quiet_NaN();
+    double resolution = std::numeric_limits<double>::infinity();
+    const auto prepare = [&]() {
+        const Eigen::Index dimension = raw_center.R.cols();
+        const Eigen::Index physical_dimension = certified_mass_weighted_basis.cols();
+        if (!external_terminal_certificate_ || !first_order_certificate ||
+            !last_refinement_reached_index_one_ || gpr_model == nullptr ||
+            !curvature_requires_full_refit_ || hasOptimizedCurrentObservedData() ||
+            dimension < 6 || dimension % 3 != 0 ||
+            raw_center.R.rows() != 1 || !raw_center.R.allFinite() ||
+            raw_center.E.rows() != 1 || raw_center.E.cols() != 1 ||
+            !raw_center.E.allFinite() || raw_center.G.rows() != 1 ||
+            raw_center.G.cols() != dimension || !raw_center.G.allFinite() ||
+            E_zero_level.rows() != 1 || E_zero_level.cols() != 1 ||
+            !E_zero_level.allFinite() || middle_point_init.R.rows() != 1 ||
+            middle_point_init.R.cols() != dimension ||
+            middle_point_init.E.rows() != 1 || middle_point_init.E.cols() != 1 ||
+            middle_point_init.G.rows() != 1 ||
+            middle_point_init.G.cols() != dimension ||
+            !(raw_center.R.array() == middle_point_init.R.array()).all() ||
+            !(raw_center.G.array() == middle_point_init.G.array()).all() ||
+            certified_cartesian_hessian.rows() != dimension ||
+            certified_cartesian_hessian.cols() != dimension ||
+            !certified_cartesian_hessian.allFinite() ||
+            certified_mass_weighted_basis.rows() != dimension ||
+            physical_dimension < 2 || physical_dimension > dimension ||
+            !certified_mass_weighted_basis.allFinite())
+            return false;
 
-    gpr::Observation relative_center = raw_center;
-    aux::ProblemSetUp setup;
-    setup.cutOffEnergy(E_zero_level, relative_center.E);
-    if (!relative_center.E.allFinite() ||
-        !std::isfinite(relative_center.E(0, 0) + E_zero_level(0, 0)) ||
-        relative_center.E(0, 0) + E_zero_level(0, 0) != raw_center.E(0, 0) ||
-        !(relative_center.E.array() == middle_point_init.E.array()).all() ||
-        !(forceNormForConvergence(relative_center) < stop_citeria_dimer.force) ||
-        (std::isfinite(saddle_energy_floor_) &&
-         raw_center.E(0, 0) < saddle_energy_floor_) ||
-        (std::isfinite(measured_energy_ceiling_) &&
-         raw_center.E(0, 0) > measured_energy_ceiling_))
-        return false;
+        relative_center = raw_center;
+        aux::ProblemSetUp setup;
+        setup.cutOffEnergy(E_zero_level, relative_center.E);
+        if (!relative_center.E.allFinite() ||
+            !std::isfinite(relative_center.E(0, 0) + E_zero_level(0, 0)) ||
+            relative_center.E(0, 0) + E_zero_level(0, 0) != raw_center.E(0, 0) ||
+            !(relative_center.E.array() == middle_point_init.E.array()).all() ||
+            !(forceNormForConvergence(relative_center) < stop_citeria_dimer.force) ||
+            (std::isfinite(saddle_energy_floor_) &&
+             raw_center.E(0, 0) < saddle_energy_floor_) ||
+            (std::isfinite(measured_energy_ceiling_) &&
+             raw_center.E(0, 0) > measured_energy_ceiling_))
+            return false;
 
-    Eigen::VectorXd masses;
-    try {
-        masses = gpr::optim::movingAtomicMasses(atoms_config, dimension / 3);
-    } catch (const std::invalid_argument&) {
-        return false;
-    }
-    Eigen::MatrixXd cartesian_basis = certified_mass_weighted_basis;
-    for (Eigen::Index atom = 0; atom < masses.size(); ++atom)
-        cartesian_basis.middleRows(3 * atom, 3) /= std::sqrt(masses(atom));
-    if (!cartesian_basis.allFinite()) return false;
-    const Eigen::ColPivHouseholderQR<Eigen::MatrixXd> frame_qr(
-        certified_mass_weighted_basis);
-    if (frame_qr.rank() != physical_dimension) return false;
-    const Eigen::MatrixXd gram = certified_mass_weighted_basis.transpose() *
-                                 certified_mass_weighted_basis;
-    if (!gram.allFinite()) return false;
-    const Eigen::LLT<Eigen::MatrixXd> gram_factor(gram);
-    if (gram_factor.info() != Eigen::Success) return false;
-    const Eigen::MatrixXd symmetric =
-        0.5 * certified_cartesian_hessian +
-        0.5 * certified_cartesian_hessian.transpose();
-    const Eigen::MatrixXd reduced =
-        cartesian_basis.transpose() * symmetric * cartesian_basis;
-    if (!reduced.allFinite()) return false;
-    // The supplied chart spans the certifier's complete physical space.
-    // Its mass-weighted Gram matrix keeps the selected mode independent
-    // of normalization and mixing of the supplied chart columns.
-    const Eigen::GeneralizedSelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
-        0.5 * (reduced + reduced.transpose()), gram);
-    if (spectrum.info() != Eigen::Success ||
-        !spectrum.eigenvalues().allFinite())
-        return false;
-    Eigen::MatrixXd physical =
-        frame_qr.householderQ() *
-        Eigen::MatrixXd::Identity(dimension, physical_dimension);
-    for (Eigen::Index atom = 0; atom < masses.size(); ++atom)
-        physical.middleRows(3 * atom, 3) /= std::sqrt(masses(atom));
-    const Eigen::MatrixXd measured = physical.transpose() *
-                                     certified_cartesian_hessian * physical;
-    if (!measured.allFinite()) return false;
-    const Eigen::MatrixXd skew = 0.5 * (measured - measured.transpose());
-    const Eigen::JacobiSVD<Eigen::MatrixXd> error_spectrum(skew);
-    if (!error_spectrum.singularValues().allFinite()) return false;
-    const double weighted_resolution = std::max(
-        error_spectrum.singularValues().maxCoeff(),
-        std::numeric_limits<double>::epsilon() *
-            static_cast<double>(physical_dimension) *
-            spectrum.eigenvalues().cwiseAbs().maxCoeff());
-    if (!(spectrum.eigenvalues()(0) < -weighted_resolution) ||
-        !(spectrum.eigenvalues()(1) > weighted_resolution))
-        return false;
-    Eigen::VectorXd mode = cartesian_basis * spectrum.eigenvectors().col(0);
-    const double norm = mode.stableNorm();
-    if (!(norm > 0.0) || !std::isfinite(norm)) return false;
-    mode /= norm;
-    if (orient_init.rows() == 1 && orient_init.cols() == dimension &&
-        orient_init.allFinite() && orient_init.row(0).dot(mode) < 0.0)
-        mode = -mode;
-    const double curvature = mode.dot(symmetric * mode);
-    const double resolution = masses.maxCoeff() * weighted_resolution;
-    if (!mode.allFinite() || !std::isfinite(curvature) ||
-        !std::isfinite(resolution) || !(curvature < -resolution))
-        return false;
-    gpr::Coord orientation(1, dimension);
-    orientation.row(0) = mode.transpose();
+        Eigen::VectorXd masses;
+        try {
+            masses = gpr::optim::movingAtomicMasses(atoms_config, dimension / 3);
+        } catch (const std::invalid_argument&) {
+            return false;
+        }
+        Eigen::MatrixXd cartesian_basis = certified_mass_weighted_basis;
+        for (Eigen::Index atom = 0; atom < masses.size(); ++atom)
+            cartesian_basis.middleRows(3 * atom, 3) /= std::sqrt(masses(atom));
+        if (!cartesian_basis.allFinite()) return false;
+        const Eigen::ColPivHouseholderQR<Eigen::MatrixXd> frame_qr(
+            certified_mass_weighted_basis);
+        if (frame_qr.rank() != physical_dimension) return false;
+        const Eigen::MatrixXd gram = certified_mass_weighted_basis.transpose() *
+                                     certified_mass_weighted_basis;
+        if (!gram.allFinite()) return false;
+        const Eigen::LLT<Eigen::MatrixXd> gram_factor(gram);
+        if (gram_factor.info() != Eigen::Success) return false;
+        symmetric =
+            0.5 * certified_cartesian_hessian +
+            0.5 * certified_cartesian_hessian.transpose();
+        const Eigen::MatrixXd reduced =
+            cartesian_basis.transpose() * symmetric * cartesian_basis;
+        if (!reduced.allFinite()) return false;
+        // The supplied chart spans the certifier's complete physical space.
+        // Its mass-weighted Gram matrix keeps the selected mode independent
+        // of normalization and mixing of the supplied chart columns.
+        const Eigen::GeneralizedSelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
+            0.5 * (reduced + reduced.transpose()), gram);
+        if (spectrum.info() != Eigen::Success ||
+            !spectrum.eigenvalues().allFinite())
+            return false;
+        Eigen::MatrixXd physical =
+            frame_qr.householderQ() *
+            Eigen::MatrixXd::Identity(dimension, physical_dimension);
+        for (Eigen::Index atom = 0; atom < masses.size(); ++atom)
+            physical.middleRows(3 * atom, 3) /= std::sqrt(masses(atom));
+        const Eigen::MatrixXd measured = physical.transpose() *
+                                         certified_cartesian_hessian * physical;
+        if (!measured.allFinite()) return false;
+        const Eigen::MatrixXd skew = 0.5 * (measured - measured.transpose());
+        const Eigen::JacobiSVD<Eigen::MatrixXd> error_spectrum(skew);
+        if (!error_spectrum.singularValues().allFinite()) return false;
+        const double weighted_resolution = std::max(
+            error_spectrum.singularValues().maxCoeff(),
+            std::numeric_limits<double>::epsilon() *
+                static_cast<double>(physical_dimension) *
+                spectrum.eigenvalues().cwiseAbs().maxCoeff());
+        if (!(spectrum.eigenvalues()(0) < -weighted_resolution) ||
+            !(spectrum.eigenvalues()(1) > weighted_resolution))
+            return false;
+        Eigen::VectorXd mode = cartesian_basis * spectrum.eigenvectors().col(0);
+        const double norm = mode.stableNorm();
+        if (!(norm > 0.0) || !std::isfinite(norm)) return false;
+        mode /= norm;
+        if (orient_init.rows() == 1 && orient_init.cols() == dimension &&
+            orient_init.allFinite() && orient_init.row(0).dot(mode) < 0.0)
+            mode = -mode;
+        curvature = mode.dot(symmetric * mode);
+        resolution = masses.maxCoeff() * weighted_resolution;
+        if (!mode.allFinite() || !std::isfinite(curvature) ||
+            !std::isfinite(resolution) || !(curvature < -resolution))
+            return false;
+        orientation.resize(1, dimension);
+        orientation.row(0) = mode.transpose();
+
+        return true;
+    };
+    int accepted = prepare() ? 1 : 0;
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_HAVE_MPI)
+    int mpi_active = 0;
+    MPI_Initialized(&mpi_active);
+    if (mpi_active && MPI_Allreduce(MPI_IN_PLACE, &accepted, 1, MPI_INT,
+                                    MPI_MIN, MPI_COMM_WORLD) != MPI_SUCCESS)
+        accepted = 0;
+#endif
+    if (accepted == 0) return false;
 
     // A full-Hessian certificate commits measured state without claiming
     // that the retained endpoint has conditioned the surrogate posterior.
