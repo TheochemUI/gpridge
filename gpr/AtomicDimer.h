@@ -678,18 +678,26 @@ public:
     bool refineSaddleFromMeasuredHessian(
         const Eigen::MatrixXd& cartesian_hessian,
         pot::PotentialWrapper& potential);
-    /// Return the exact raw oracle endpoint for a force-converged index-one
-    /// refinement in a complete, free, nonperiodic Cartesian frame. An empty
-    /// output leaves terminal handling with execute(); the walk is unchanged.
+    /// Return the exact raw oracle endpoint in packed moving coordinates
+    /// when an index-one refinement ends strictly inside the force tolerance.
+    /// This measurement carries no physical-frame or terminal certificate;
+    /// the two-argument overload retains the same walk and handoff behavior.
     bool refineSaddleFromMeasuredHessian(
         const Eigen::MatrixXd& cartesian_hessian,
         pot::PotentialWrapper& potential, gpr::Observation* raw_candidate);
-    /// Commit the same endpoint only under the caller's complete Cartesian
-    /// first-order certificate. This performs no evaluation, archive write,
-    /// training admission or posterior fit. Energies in raw_center are absolute.
+    /// Commit the same endpoint under the caller's complete first-order
+    /// certificate and mass-weighted physical frame. The caller establishes
+    /// matching oracle, cell, atom order and complete allowed coordinate space.
+    /// The frame may be nonorthonormal; its mass-weighted Gram matrix selects
+    /// the mode, which is reported as a Cartesian unit direction and Rayleigh
+    /// curvature. This performs no evaluation,
+    /// archive write, training admission or posterior fit. Raw energies are
+    /// absolute and must roundtrip exactly through the retained energy gauge;
+    /// the retained endpoint remains unconditioned in the GP.
     bool commitExternallyCertifiedRefinement(
         const gpr::Observation& raw_center,
         const Eigen::MatrixXd& certified_cartesian_hessian,
+        const Eigen::MatrixXd& certified_mass_weighted_basis,
         bool first_order_certificate);
     /// Retained measurements require conditioning before a posterior can
     /// represent the current observed data. The raw model accessor exposes
@@ -1100,7 +1108,6 @@ private:
     bool evaluateAccurateProbe(gpr::Observation& obs,
                                pot::PotentialWrapper& general_potential,
                                gpr::Observation* raw_observation);
-    bool measuredRefinementHasFullCartesianContext(Eigen::Index dimension) const;
 
     /// Retain an already measured structural endpoint without a new call.
     void retainStructuralObservation(const gpr::Observation& obs);

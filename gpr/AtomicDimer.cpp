@@ -2790,8 +2790,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     synchronizeObservedData();
     curvature_requires_full_refit_ = true;
     middle_point_init = current;
-    if (raw_candidate != nullptr && converged && force < tolerance &&
-        measuredRefinementHasFullCartesianContext(dof))
+    if (raw_candidate != nullptr && converged && force < tolerance)
         *raw_candidate = std::move(current_raw);
     if (lowest.size() == dof && lowest.norm() > 0.0) {
         orient_init.resize(1, dof);
@@ -2816,47 +2815,18 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     return true;
 }
 
-bool AtomicDimer::measuredRefinementHasFullCartesianContext(
-    Eigen::Index dimension) const
-{
-    if (dimension < 6 || dimension % 3 != 0 ||
-        atoms_config.positions.rows() != 1 ||
-        atoms_config.positions.cols() != dimension ||
-        !atoms_config.positions.allFinite() ||
-        atoms_config.is_frozen.rows() != 1 ||
-        atoms_config.is_frozen.cols() != dimension / 3 ||
-        (atoms_config.is_frozen.array() != MOVING_ATOM).any() ||
-        atoms_config.atomicNrs.size() != dimension / 3 ||
-        atoms_config.atoms_froz_active.positions.size() != 0 ||
-        atoms_config.atoms_froz_inactive.positions.size() != 0)
-        return false;
-    // The full Cartesian certificate and the packed observation must
-    // describe the same free molecular frame.
-    for (double value: atoms_config.cell)
-        if (!std::isfinite(value) || value != 0.0) return false;
-    for (const auto& lattice_vector: cell_dimensions)
-        for (Eigen::Index axis = 0; axis < 3; ++axis)
-            if (!std::isfinite(lattice_vector(axis)) ||
-                lattice_vector(axis) != 0.0)
-                return false;
-    try {
-        (void)gpr::optim::movingAtomicMasses(atoms_config, dimension / 3);
-    } catch (const std::invalid_argument&) {
-        return false;
-    }
-    return true;
-}
-
 bool AtomicDimer::commitExternallyCertifiedRefinement(
     const gpr::Observation& raw_center,
     const Eigen::MatrixXd& certified_cartesian_hessian,
+    const Eigen::MatrixXd& certified_mass_weighted_basis,
     bool first_order_certificate)
 {
     const Eigen::Index dimension = raw_center.R.cols();
+    const Eigen::Index physical_dimension = certified_mass_weighted_basis.cols();
     if (!external_terminal_certificate_ || !first_order_certificate ||
         !last_refinement_reached_index_one_ || gpr_model == nullptr ||
         !curvature_requires_full_refit_ || hasOptimizedCurrentObservedData() ||
-        !measuredRefinementHasFullCartesianContext(dimension) ||
+        dimension < 6 || dimension % 3 != 0 ||
         raw_center.R.rows() != 1 || !raw_center.R.allFinite() ||
         raw_center.E.rows() != 1 || raw_center.E.cols() != 1 ||
         !raw_center.E.allFinite() || raw_center.G.rows() != 1 ||
@@ -2871,13 +2841,18 @@ bool AtomicDimer::commitExternallyCertifiedRefinement(
         !(raw_center.G.array() == middle_point_init.G.array()).all() ||
         certified_cartesian_hessian.rows() != dimension ||
         certified_cartesian_hessian.cols() != dimension ||
-        !certified_cartesian_hessian.allFinite())
+        !certified_cartesian_hessian.allFinite() ||
+        certified_mass_weighted_basis.rows() != dimension ||
+        physical_dimension < 2 || physical_dimension > dimension ||
+        !certified_mass_weighted_basis.allFinite())
         return false;
 
     gpr::Observation relative_center = raw_center;
     aux::ProblemSetUp setup;
     setup.cutOffEnergy(E_zero_level, relative_center.E);
     if (!relative_center.E.allFinite() ||
+        !std::isfinite(relative_center.E(0, 0) + E_zero_level(0, 0)) ||
+        relative_center.E(0, 0) + E_zero_level(0, 0) != raw_center.E(0, 0) ||
         !(relative_center.E.array() == middle_point_init.E.array()).all() ||
         !(forceNormForConvergence(relative_center) < stop_citeria_dimer.force) ||
         (std::isfinite(saddle_energy_floor_) &&
@@ -2886,28 +2861,58 @@ bool AtomicDimer::commitExternallyCertifiedRefinement(
          raw_center.E(0, 0) > measured_energy_ceiling_))
         return false;
 
-    const Eigen::VectorXd masses =
-        gpr::optim::movingAtomicMasses(atoms_config, dimension / 3);
-    const auto index = gpr::optim::analyzeStencilIndex(
-        certified_cartesian_hessian, raw_center.R.row(0).transpose(), masses);
-    if (!index.valid || index.curvatures.size() < 2 ||
-        !(index.curvatures(0) < -index.resolution) ||
-        !(index.curvatures(1) > index.resolution))
+    Eigen::VectorXd masses;
+    try {
+        masses = gpr::optim::movingAtomicMasses(atoms_config, dimension / 3);
+    } catch (const std::invalid_argument&) {
         return false;
-    const Eigen::MatrixXd physical = gpr::optim::physicalCurvatureBasis(
-        raw_center.R, atoms_config);
+    }
+    Eigen::MatrixXd cartesian_basis = certified_mass_weighted_basis;
+    for (Eigen::Index atom = 0; atom < masses.size(); ++atom)
+        cartesian_basis.middleRows(3 * atom, 3) /= std::sqrt(masses(atom));
+    if (!cartesian_basis.allFinite()) return false;
+    const Eigen::ColPivHouseholderQR<Eigen::MatrixXd> frame_qr(
+        certified_mass_weighted_basis);
+    if (frame_qr.rank() != physical_dimension) return false;
+    const Eigen::MatrixXd gram = certified_mass_weighted_basis.transpose() *
+                                 certified_mass_weighted_basis;
+    if (!gram.allFinite()) return false;
+    const Eigen::LLT<Eigen::MatrixXd> gram_factor(gram);
+    if (gram_factor.info() != Eigen::Success) return false;
     const Eigen::MatrixXd symmetric =
         0.5 * certified_cartesian_hessian +
         0.5 * certified_cartesian_hessian.transpose();
-    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
-        physical.transpose() * symmetric * physical);
+    const Eigen::MatrixXd reduced =
+        cartesian_basis.transpose() * symmetric * cartesian_basis;
+    if (!reduced.allFinite()) return false;
+    // The supplied chart spans the certifier's complete physical space.
+    // Its mass-weighted Gram matrix keeps the selected mode independent
+    // of normalization and mixing of the supplied chart columns.
+    const Eigen::GeneralizedSelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
+        0.5 * (reduced + reduced.transpose()), gram);
     if (spectrum.info() != Eigen::Success ||
-        spectrum.eigenvalues().size() < 2 ||
-        !spectrum.eigenvalues().allFinite() ||
-        !(spectrum.eigenvalues()(0) < 0.0) ||
-        !(spectrum.eigenvalues()(1) > 0.0))
+        !spectrum.eigenvalues().allFinite())
         return false;
-    Eigen::VectorXd mode = physical * spectrum.eigenvectors().col(0);
+    Eigen::MatrixXd physical =
+        frame_qr.householderQ() *
+        Eigen::MatrixXd::Identity(dimension, physical_dimension);
+    for (Eigen::Index atom = 0; atom < masses.size(); ++atom)
+        physical.middleRows(3 * atom, 3) /= std::sqrt(masses(atom));
+    const Eigen::MatrixXd measured = physical.transpose() *
+                                     certified_cartesian_hessian * physical;
+    if (!measured.allFinite()) return false;
+    const Eigen::MatrixXd skew = 0.5 * (measured - measured.transpose());
+    const Eigen::JacobiSVD<Eigen::MatrixXd> error_spectrum(skew);
+    if (!error_spectrum.singularValues().allFinite()) return false;
+    const double weighted_resolution = std::max(
+        error_spectrum.singularValues().maxCoeff(),
+        std::numeric_limits<double>::epsilon() *
+            static_cast<double>(physical_dimension) *
+            spectrum.eigenvalues().cwiseAbs().maxCoeff());
+    if (!(spectrum.eigenvalues()(0) < -weighted_resolution) ||
+        !(spectrum.eigenvalues()(1) > weighted_resolution))
+        return false;
+    Eigen::VectorXd mode = cartesian_basis * spectrum.eigenvectors().col(0);
     const double norm = mode.stableNorm();
     if (!(norm > 0.0) || !std::isfinite(norm)) return false;
     mode /= norm;
@@ -2915,7 +2920,7 @@ bool AtomicDimer::commitExternallyCertifiedRefinement(
         orient_init.allFinite() && orient_init.row(0).dot(mode) < 0.0)
         mode = -mode;
     const double curvature = mode.dot(symmetric * mode);
-    const double resolution = masses.maxCoeff() * index.resolution;
+    const double resolution = masses.maxCoeff() * weighted_resolution;
     if (!mode.allFinite() || !std::isfinite(curvature) ||
         !std::isfinite(resolution) || !(curvature < -resolution))
         return false;
