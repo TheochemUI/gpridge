@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Theochem
 #pragma once
 
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -15,6 +16,34 @@
 #endif
 
 namespace gpr {
+
+/// One process owns shared status output, including a serial executable
+/// launched through an MPI or Slurm launcher. A live MPI world supplies the
+/// rank; launcher metadata supplies it when the executable does not link MPI.
+inline bool isReportingProcess() noexcept
+{
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+    int initialized = 0, finalized = 0;
+    MPI_Initialized(&initialized);
+    MPI_Finalized(&finalized);
+    if (initialized && !finalized) {
+        int rank = 0;
+        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+        return rank == 0;
+    }
+#endif
+    const char* rank_variables[] = {"OMPI_COMM_WORLD_RANK", "PMIX_RANK",
+                                     "PMI_RANK", "SLURM_PROCID"};
+    for (const char* variable: rank_variables) {
+        const char* value = std::getenv(variable);
+        if (value == nullptr || *value == '\0') continue;
+        const char* end = value + std::strlen(value);
+        unsigned long rank = 0;
+        const auto parsed = std::from_chars(value, end, rank);
+        if (parsed.ec == std::errc{} && parsed.ptr == end) return rank == 0;
+    }
+    return true;
+}
 
 /// Whether the launcher placed every rank of this run on one node: the
 /// Open MPI launcher's world and node-local sizes agree, a Slurm step spans

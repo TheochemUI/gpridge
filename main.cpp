@@ -89,16 +89,7 @@ BasicColorizer<char> colorizer(colorScheme);
 
 bool shouldReportProcessStatus()
 {
-#ifdef GPR_LINALG_SCALAPACK
-    int initialized = 0;
-    MPI_Initialized(&initialized);
-    if (initialized != 0) {
-        int rank = 0;
-        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-        return rank == 0;
-    }
-#endif
-    return true;
+    return gpr::isReportingProcess();
 }
 
 #ifndef USE_CAPNP
