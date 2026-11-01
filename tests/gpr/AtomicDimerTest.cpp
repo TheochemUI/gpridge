@@ -11857,9 +11857,11 @@ void AtomicDimerTest::verifyRefinementHonoursEveryOracleProbeBudget()
     // Keep the geometry while removing its energy witness, so origin
     // acquisition must consult the exhausted budget as well.
     dimer.middle_point_final.E.resize(0, 0);
+    dimer.last_refinement_reached_index_one_ = true;
     const auto measured = totalRecoveryCalls(calls);
     EXPECT_FALSE(dimer.refineSaddleFromMeasuredHessian(model, oracle));
     EXPECT_EQ(totalRecoveryCalls(calls), measured);
+    EXPECT_FALSE(dimer.lastRefinementReachedIndexOne());
     EXPECT_EQ(dimer.getNumEvaluations(), 2);
     EXPECT_EQ(dimer.all_obs.R, training.R);
     EXPECT_EQ(dimer.all_obs.E, training.E);
