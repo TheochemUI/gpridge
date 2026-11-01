@@ -2725,10 +2725,9 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             break;
         const double agreement = gpr::optim::gradientChangeAgreement(
             cartesian_change, cartesian_prediction);
-        // Trust ratio of the measured to the modelled energy change over
-        // the clamped step. A difference inside the energy a converged
-        // force makes over the step is not resolved and counts as
-        // agreement.
+        // Compare measured and modelled energy changes over the clamped
+        // step. Work at the requested force accuracy sets the model-error
+        // allowance through the dual displacement norm.
         const double predicted_energy_change =
             current.G.row(0).transpose().cwiseQuotient(root).dot(weighted) +
             0.5 * weighted.dot(predicted_change);
