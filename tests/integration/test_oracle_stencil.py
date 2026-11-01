@@ -280,3 +280,96 @@ def test_stencil_resolution_leaves_modes_below_the_force_noise_unresolved():
     assert not noisy["is_first_order_saddle"]
     assert noisy["n_unresolved_vibrational_modes"] == 1
     assert noisy_atoms.calc.oracle_calls == 19
+
+
+@pytest.mark.parametrize(
+    "atoms",
+    [
+        Atoms("HF", positions=[[0, 0, 0], [1, 0, 0]], cell=[30, 30, 30]),
+        Atoms("H2O", positions=[[0, 0, 0], [1, 0, 0], [0, 1, 0]], cell=[30, 30, 30]),
+    ],
+)
+def test_reused_center_preserves_full_stencil_spectrum(tmp_path, atoms):
+    _, stencil = measured_stencil(atoms)
+    path = tmp_path / "stencil.json"
+    path.write_text(json.dumps(stencil))
+    fresh = OracleStencilCalculator(path)
+    fresh.attach(atoms)
+    expected = analyze_saddle(atoms)
+    stencil["center_reused"] = True
+    stencil["oracle_calls"] -= 1
+    path.write_text(json.dumps(stencil))
+    reused = OracleStencilCalculator(path)
+    reused.attach(atoms)
+    actual = analyze_saddle(atoms)
+    assert actual.keys() == expected.keys()
+    for field in expected:
+        np.testing.assert_array_equal(actual[field], expected[field])
+    assert reused.center_reused is True
+    assert reused.recorded_oracle_calls == 6 * len(atoms)
+    assert reused.measurement_count == 6 * len(atoms) + 1
+    assert reused.measurements_used == reused.measurement_count
+    assert reused.oracle_calls == 0
+    np.testing.assert_array_equal(reused.positions, fresh.positions)
+    np.testing.assert_array_equal(reused.energies, fresh.energies)
+    np.testing.assert_array_equal(reused.gradients, fresh.gradients)
+
+
+@pytest.mark.parametrize(
+    ("marker", "calls"),
+    [(True, 13), (True, 11), (False, 12), ("true", 12), (1, 12), (0, 13), (None, 13), (True, 12.0)],
+)
+def test_reused_center_requires_boolean_marker_and_exact_call_count(tmp_path, marker, calls):
+    _, stencil = measured_stencil(Atoms("H2", positions=[[0, 0, 0], [1, 0, 0]]))
+    stencil["center_reused"] = marker
+    stencil["oracle_calls"] = calls
+    path = tmp_path / "stencil.json"
+    path.write_text(json.dumps(stencil))
+    with pytest.raises(ValueError, match="measurements or call count"):
+        OracleStencilCalculator(path)
+
+
+@pytest.mark.parametrize("damage", ["coordinate", "gradient_shape", "nonfinite"])
+def test_reused_center_keeps_complete_finite_geometry_requirements(tmp_path, damage):
+    _, stencil = measured_stencil(Atoms("H2", positions=[[0, 0, 0], [1, 0, 0]]))
+    stencil["center_reused"] = True
+    stencil["oracle_calls"] -= 1
+    if damage == "coordinate":
+        stencil["positions_A"][1][2] += 0.001
+    elif damage == "gradient_shape":
+        stencil["gradients_eV_per_A"] = [row[:3] for row in stencil["gradients_eV_per_A"]]
+    else:
+        stencil["gradients_eV_per_A"][0][0] = float("nan")
+    path = tmp_path / "stencil.json"
+    path.write_text(json.dumps(stencil))
+    with pytest.raises(ValueError):
+        OracleStencilCalculator(path)
+
+
+def test_explicit_fresh_marker_requires_every_physical_call(tmp_path):
+    _, stencil = measured_stencil(Atoms("H2", positions=[[0, 0, 0], [1, 0, 0]]))
+    stencil["center_reused"] = False
+    path = tmp_path / "stencil.json"
+    path.write_text(json.dumps(stencil))
+    stored = OracleStencilCalculator(path)
+    assert stored.center_reused is False
+    assert stored.recorded_oracle_calls == stored.measurement_count == 13
+
+
+def test_reused_center_retains_raw_absolute_energy_and_gradient_bits(tmp_path):
+    atoms = Atoms("H2", positions=[[0, 0, 0], [1, 0, 0]])
+    _, stencil = measured_stencil(atoms)
+    stencil["center_reused"] = True
+    stencil["oracle_calls"] -= 1
+    stencil["energies_eV"][0] = -97482.92750094149
+    stencil["gradients_eV_per_A"][0][0] = -0.0
+    path = tmp_path / "stencil.json"
+    path.write_text(json.dumps(stencil))
+    stored = OracleStencilCalculator(path)
+    stored.attach(atoms)
+    assert atoms.get_potential_energy() == stencil["energies_eV"][0]
+    np.testing.assert_array_equal(atoms.get_forces(), -stored.gradients[0].reshape(-1, 3))
+    assert np.signbit(stored.gradients[0, 0])
+    assert not np.signbit(atoms.get_forces()[0, 0])
+    assert stored.measurements_used == 1
+    assert stored.oracle_calls == 0
