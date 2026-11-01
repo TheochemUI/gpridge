@@ -655,8 +655,8 @@ public:
     /// partitioned rational-function steps on the oracle maximize along the
     /// lowest mode and minimize along all others, with a Bofill update of a
     /// mass-weighted model from each measured gradient, rigid motion
-    /// projected at the current geometry, and a Cartesian trust radius of
-    /// at most four translation limits. The trust ratio of the measured to
+    /// projected at the current geometry, and a Cartesian trust radius
+    /// that starts at the translation limit. The trust ratio of the measured to
     /// the modelled energy change over the clamped step, under the
     /// scale-free trust-region thresholds, rejects a step and halves the
     /// radius or restores the radius after a clamped step; a difference
