@@ -2553,12 +2553,10 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     Eigen::Index rejected = 0;
     Eigen::Index expansions = 0;
     Eigen::Index refreshes = 0;
-    // A rejected step proved the model wrong at the current point, and a
-    // point whose force is inside the tolerance is judged by its measured
-    // curvatures: the steering modes are measured there before the next
-    // proposal. The stencil measured them at the origin.
+    // A rejected step proved the model wrong at the current point; the
+    // steering modes are measured there before the next proposal.
     bool refresh_due = false;
-    bool measured_here = true;
+    bool measured_here = false;
     Eigen::VectorXd lowest;
     // Symmetric secant update (Murtagh-Sargent and Powell-symmetric-Broyden,
     // weighted by the angle between the residual and the step) that makes
@@ -2645,11 +2643,9 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                    force <= tolerance;
         };
         // The two lowest curvatures of a secant model carried over a long
-        // descent are measured, not inferred, after a rejected step and at
-        // every point the force alone would call converged: whether such a
-        // point ends the walk or sends it on along a negative second mode
-        // is decided by measurement, not by the secant.
-        if ((refresh_due || force <= tolerance) && !measured_here) {
+        // descent are measured, not inferred, after a rejected step and
+        // before the complete stencil is spent on an index-one point.
+        if ((refresh_due || index_one_candidate()) && !measured_here) {
             if (!refresh()) break;
         }
         lowest = basis * modes.col(0);

@@ -182,7 +182,6 @@ public:
         bool unequal_masses = false);
     void verifyRefinementCorrectsAWrongSoftCurvature();
     void verifyRefinementHonoursEveryOracleProbeBudget();
-    void verifyForceConvergedRefinementRefreshHonoursOracleBudget();
     void verifyRefinementAbandonsALinearDescent(double slope, double floor,
                                                 std::size_t expected_calls,
                                                 double max_step);

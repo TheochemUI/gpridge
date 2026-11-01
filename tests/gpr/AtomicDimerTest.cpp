@@ -10352,14 +10352,12 @@ void AtomicDimerTest::verifyRefinementAbandonsALinearDescent(
             (dimer.middle_point_init.R.array() == start_init.R.array()).all());
 }
 
-// Along the descent the energy is -0.02 x - 0.005 x^2 and the force
-// 0.02 + 0.01 x, so the floor at -0.02 lies at x = 0.83 and the force
-// tolerance 0.025 is left at x = 0.5. The 0.1 steps of the translation
-// limit cross the floor on the ninth; the five accepted points inside the
-// tolerance each measure their two steering modes first: 9 + 2 * 5 calls.
+// Along the descent the energy is -0.02 x - 0.005 x^2, so the floor at
+// -0.02 lies at x = 0.83; the 0.1 steps of the translation limit cross it
+// on the ninth.
 TEST_F(AtomicDimerTest, RefinementStopsBelowTheSaddleEnergyFloor)
 {
-    verifyRefinementAbandonsALinearDescent(0.02, -0.02, 19, 0.1);
+    verifyRefinementAbandonsALinearDescent(0.02, -0.02, 9, 0.1);
 }
 
 // The stencil reports a soft negative second mode where the surface rises
@@ -11840,9 +11838,9 @@ void AtomicDimerTest::verifyRefinementHonoursEveryOracleProbeBudget()
     const auto model_epoch = dimer.gpr_model->factorEpoch();
     const bool full_refit = dimer.curvature_requires_full_refit_;
 
-    // The wrong soft curvature rejects the trial and its smaller retry.
-    // The caller's oracle budget prevents any further probe and leaves
-    // the unaccepted starting state unchanged.
+    // The wrong soft curvature rejects the first trial. Two steering-mode
+    // measurements are requested at that same origin, but only one fits
+    // within the caller's remaining oracle budget.
     EXPECT_FALSE(dimer.refineSaddleFromMeasuredHessian(model, oracle));
     EXPECT_EQ(totalRecoveryCalls(calls), 2u);
     EXPECT_EQ(dimer.getNumEvaluations(), 2);
@@ -11878,96 +11876,6 @@ void AtomicDimerTest::verifyRefinementHonoursEveryOracleProbeBudget()
 TEST_F(AtomicDimerTest, RefinementStopsBeforeAnyOracleProbeExceedsItsBudget)
 {
     verifyRefinementHonoursEveryOracleProbeBudget();
-}
-
-void AtomicDimerTest::verifyForceConvergedRefinementRefreshHonoursOracleBudget()
-{
-    initializeRecoveryCommunicator();
-    const gpr::Coord reference = triatomicReference();
-    initializeTriatomicDimerForHssvdTest(dimer, reference);
-    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
-    dimer.dimer_sep = 1e-3;
-    dimer.transition_param.max_step_length = 0.1;
-    dimer.stop_citeria_dimer.force = 0.025;
-    dimer.max_iter_new_pairs.outer = 300;
-    dimer.atoms_config.atomic_masses = Eigen::Vector3d::Ones();
-    ASSERT_EQ(dimer.getNumEvaluations(), 0);
-    dimer.setMaxOracleCalls(2);
-    const Eigen::Index dof = reference.cols();
-    const Eigen::MatrixXd physical =
-        gpr::optim::physicalCurvatureBasis(reference, dimer.atoms_config);
-    ASSERT_EQ(physical.cols(), 3);
-    const Eigen::VectorXd v = physical.col(0).normalized();
-    const Eigen::VectorXd w = physical.col(1).normalized();
-    const Eigen::VectorXd u = physical.col(2).normalized();
-    constexpr double a = 1.0, b = 1e-3, eps = 0.02, stiff = 2.0;
-    const Eigen::MatrixXd hessian = -a * v * v.transpose() -
-                                    eps * w * w.transpose() +
-                                    stiff * u * u.transpose();
-    std::size_t calls = 0;
-    Eigen::MatrixXd queries = Eigen::MatrixXd::Zero(2, dof);
-    pot::PotentialWrapper oracle([&](long n, const double* positions,
-                                     const int*, double* forces, double* energy,
-                                     double*, const double*) {
-        const Eigen::VectorXd x =
-            Eigen::Map<const Eigen::VectorXd>(positions, 3 * n);
-        const auto query = dimer.getNumEvaluations();
-        if (query < 2)
-            queries.row(static_cast<Eigen::Index>(query)) = x.transpose();
-        ++calls;
-        const Eigen::VectorXd displacement = x - reference.row(0).transpose();
-        *energy = b * w.dot(displacement) +
-                  0.5 * displacement.dot(hessian * displacement);
-        Eigen::Map<Eigen::VectorXd>(forces, 3 * n) =
-            -(b * w + hessian * displacement);
-    });
-    gpr::Observation midpoint;
-    midpoint.R = reference;
-    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
-    midpoint.G = b * w.transpose();
-    dimer.middle_point_final = midpoint;
-    const Eigen::Index training_rows = dimer.all_obs.R.rows();
-    const auto model_epoch = dimer.gpr_model->factorEpoch();
-
-    // The exact quadratic accepts one translation-limit step. Its measured
-    // force is inside tolerance while its two negative curvatures require
-    // a steering-mode refresh; the budget permits only its first probe.
-    ASSERT_TRUE(dimer.refineSaddleFromMeasuredHessian(hessian, oracle));
-    ASSERT_EQ(totalRecoveryCalls(calls), 2u);
-    EXPECT_EQ(dimer.getNumEvaluations(), 2);
-#ifdef GPR_HAVE_MPI
-    MPI_Allreduce(MPI_IN_PLACE, queries.data(),
-                  static_cast<int>(queries.size()), MPI_DOUBLE, MPI_SUM,
-                  MPI_COMM_WORLD);
-#endif
-    const Eigen::VectorXd first_displacement =
-        (queries.row(0) - reference.row(0)).transpose();
-    EXPECT_NEAR(first_displacement.norm(), 0.1, 1e-12);
-    EXPECT_LT((first_displacement + 0.1 * w).norm(), 1e-12);
-    EXPECT_NEAR((queries.row(1) - queries.row(0)).norm(), dimer.dimer_sep,
-                1e-12);
-    const gpr::Observation retained = dimer.middle_point_init;
-    ASSERT_EQ(retained.R.rows(), 1);
-    EXPECT_EQ(retained.R.row(0), queries.row(0));
-    EXPECT_NEAR((retained.R - reference).norm(), 0.1, 1e-12);
-    EXPECT_NEAR(retained.E(0, 0), -2e-4, 1e-14);
-    EXPECT_LT((retained.G.row(0) - 0.003 * w.transpose()).norm(), 1e-12);
-    EXPECT_LE(
-        dimer.forceNormForConvergence(retained.R.row(0), retained.G.row(0)),
-        dimer.stop_citeria_dimer.force);
-    EXPECT_FALSE(dimer.lastRefinementReachedIndexOne());
-    ASSERT_EQ(dimer.all_obs.R.rows(), training_rows + 1);
-    EXPECT_EQ(dimer.all_obs.R.row(training_rows), retained.R.row(0));
-    EXPECT_EQ(dimer.all_obs.E.row(training_rows), retained.E.row(0));
-    EXPECT_EQ(dimer.all_obs.G.row(training_rows), retained.G.row(0));
-    EXPECT_EQ(dimer.gpr_model->factorEpoch(), model_epoch);
-    EXPECT_TRUE(dimer.curvature_requires_full_refit_);
-}
-
-TEST_F(AtomicDimerTest,
-       ForceConvergedRefinementStopsPartwayThroughItsRefreshBudget)
-{
-    verifyForceConvergedRefinementRefreshHonoursOracleBudget();
 }
 
 } /* namespace tests */
