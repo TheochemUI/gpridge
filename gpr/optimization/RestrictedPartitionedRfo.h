@@ -52,17 +52,26 @@ inline RestrictedPartitionedRfoStep restrictedPartitionedRfoStep(
     if (curvatures(k) < curvatures(k - 1))
       return out;
 
+  // Stable and direct Euclidean norms can round to adjacent values at
+  // the radius. The feasible bracket must satisfy both evaluations;
+  // the stable value also handles overflow in the direct sum of squares.
+  const auto cartesian_length = [](const Eigen::VectorXd &step) {
+    const double stable = step.stableNorm();
+    const double direct = step.norm();
+    return std::isfinite(direct) ? std::max(stable, direct) : stable;
+  };
+
   const auto boundary_step = [&](Eigen::VectorXd direction) {
     RestrictedPartitionedRfoStep result;
     Eigen::VectorXd cartesian = cartesian_modes * direction;
-    double length = cartesian.stableNorm();
+    double length = cartesian_length(cartesian);
     if (!(length > 0.0) || !std::isfinite(length) || !cartesian.allFinite())
       return result;
     direction *= radius / length;
     if (!direction.allFinite())
       return result;
     cartesian = cartesian_modes * direction;
-    length = cartesian.stableNorm();
+    length = cartesian_length(cartesian);
     // Reconstruction is checked in the physical metric. A downward
     // rounding of the radial factor keeps a boundary point feasible.
     while (length > radius && std::isfinite(length)) {
@@ -74,7 +83,7 @@ inline RestrictedPartitionedRfoStep restrictedPartitionedRfoStep(
         return result;
       direction = smaller;
       cartesian = cartesian_modes * direction;
-      length = cartesian.stableNorm();
+      length = cartesian_length(cartesian);
     }
     if (!(length > 0.0 && length <= radius) || !direction.allFinite() ||
         !cartesian.allFinite())
@@ -247,7 +256,7 @@ inline RestrictedPartitionedRfoStep restrictedPartitionedRfoStep(
     value.cartesian_step = cartesian_modes * value.eigen_step;
     if (!value.cartesian_step.allFinite())
       return value;
-    value.length = value.cartesian_step.stableNorm();
+    value.length = cartesian_length(value.cartesian_step);
     return value;
   };
 
