@@ -12226,5 +12226,97 @@ TEST(RestrictedPartitionedRfoTest,
     EXPECT_LT((result.cartesian_step - result.eigen_step).norm(), 1e-14);
 }
 
+TEST(RestrictedPartitionedRfoTest, SharesTheDownhillShiftAcrossMultipleModes)
+{
+    const Eigen::Vector3d curvature(-0.7, -0.1, 2.0);
+    const Eigen::Vector3d gradient(0.04, 0.2, -0.3);
+    constexpr double radius = 0.05;
+    const auto result = gpr::optim::restrictedPartitionedRfoStep(
+        curvature, gradient, Eigen::Matrix3d::Identity(), radius);
+    ASSERT_TRUE(result.valid);
+    ASSERT_EQ(result.eigen_step.size(), 3);
+    ASSERT_EQ(result.cartesian_step.size(), 3);
+    EXPECT_TRUE(result.boundary);
+    EXPECT_FALSE(result.hard_case);
+    EXPECT_TRUE(result.eigen_step.allFinite());
+    EXPECT_LE(result.cartesian_step.stableNorm(), radius);
+    EXPECT_NEAR(result.cartesian_step.norm(), radius, 1e-12);
+    EXPECT_LT((result.cartesian_step - result.eigen_step).norm(), 1e-14);
+    ASSERT_GT(result.eigen_step(0), 0.0);
+    ASSERT_LT(result.eigen_step(1), 0.0);
+    ASSERT_GT(result.eigen_step(2), 0.0);
+
+    const double up_shift = curvature(0) + gradient(0) / result.eigen_step(0);
+    const double down_shift = curvature(1) + gradient(1) / result.eigen_step(1);
+    const double other_down_shift =
+        curvature(2) + gradient(2) / result.eigen_step(2);
+    EXPECT_GT(up_shift, 0.0);
+    EXPECT_LT(down_shift, curvature(1));
+    EXPECT_NEAR(down_shift, other_down_shift, 1e-11);
+    const double up_work = gradient(0) * result.eigen_step(0);
+    const double down_work = gradient.tail<2>().dot(result.eigen_step.tail(2));
+    ASSERT_GT(up_work, 0.0);
+    ASSERT_LT(down_work, 0.0);
+    const double up_alpha = up_shift / up_work;
+    const double down_alpha = down_shift / down_work;
+    const double alpha = result.scaling * result.scaling;
+    EXPECT_NEAR(up_alpha, down_alpha, 1e-9 * up_alpha);
+    EXPECT_NEAR(alpha, up_alpha, 1e-9 * up_alpha);
+    EXPECT_NEAR(
+        (curvature(0) - alpha * up_work) * result.eigen_step(0) + gradient(0),
+        0.0, 1e-12);
+    const Eigen::Vector2d down_residual =
+        (curvature.tail<2>().array() - alpha * down_work) *
+            result.eigen_step.tail(2).array() +
+        gradient.tail<2>().array();
+    EXPECT_LT(down_residual.norm(), 1e-12);
+}
+
+TEST(RestrictedPartitionedRfoTest,
+     UncoupledNegativeModeDoesNotHideARegularDownhillRoot)
+{
+    const Eigen::Vector3d curvature(-1.0, -0.02, 2.0);
+    const Eigen::Vector3d gradient(0.004, 0.0, 0.5);
+    constexpr double radius = 0.1;
+    // The secular equation is negative at the uncoupled minimum, so its
+    // lowest root lies below that curvature and has an affine coordinate.
+    ASSERT_LT(-curvature(1) -
+                  gradient(2) * gradient(2) / (curvature(2) - curvature(1)),
+              0.0);
+    const auto result = gpr::optim::restrictedPartitionedRfoStep(
+        curvature, gradient, Eigen::Matrix3d::Identity(), radius);
+    ASSERT_TRUE(result.valid);
+    ASSERT_EQ(result.eigen_step.size(), 3);
+    ASSERT_EQ(result.cartesian_step.size(), 3);
+    EXPECT_TRUE(result.boundary);
+    EXPECT_FALSE(result.hard_case);
+    EXPECT_TRUE(result.eigen_step.allFinite());
+    EXPECT_LE(result.cartesian_step.stableNorm(), radius);
+    EXPECT_NEAR(result.cartesian_step.norm(), radius, 1e-12);
+    EXPECT_LT((result.cartesian_step - result.eigen_step).norm(), 1e-14);
+    ASSERT_GT(result.eigen_step(0), 0.0);
+    EXPECT_DOUBLE_EQ(result.eigen_step(1), 0.0);
+    ASSERT_LT(result.eigen_step(2), 0.0);
+    const double up_shift = curvature(0) + gradient(0) / result.eigen_step(0);
+    const double down_shift = curvature(2) + gradient(2) / result.eigen_step(2);
+    EXPECT_GT(up_shift, 0.0);
+    EXPECT_LT(down_shift, curvature(1));
+    const double up_work = gradient(0) * result.eigen_step(0);
+    const double down_work = gradient.tail<2>().dot(result.eigen_step.tail(2));
+    const double up_alpha = up_shift / up_work;
+    const double down_alpha = down_shift / down_work;
+    const double alpha = result.scaling * result.scaling;
+    EXPECT_NEAR(up_alpha, down_alpha, 1e-9 * up_alpha);
+    EXPECT_NEAR(alpha, up_alpha, 1e-9 * up_alpha);
+    EXPECT_NEAR(
+        (curvature(0) - alpha * up_work) * result.eigen_step(0) + gradient(0),
+        0.0, 1e-12);
+    const Eigen::Vector2d down_residual =
+        (curvature.tail<2>().array() - alpha * down_work) *
+            result.eigen_step.tail(2).array() +
+        gradient.tail<2>().array();
+    EXPECT_LT(down_residual.norm(), 1e-12);
+}
+
 } /* namespace tests */
 } /* namespace gpr */
