@@ -1,0 +1,27 @@
+/* Regular two-mode partition at the configured Cartesian radius. */
+prec = 200!;
+bu = -7/100;
+bd = -1/1000;
+g = 1/250;
+radius = 1/20;
+alo = 603.0561056;
+ahi = 603.0561057;
+ulo = (bu + sqrt(bu^2 + 4*alo*g^2))/2;
+dlo = (bd - sqrt(bd^2 + 4*alo*g^2))/2;
+uhi = (bu + sqrt(bu^2 + 4*ahi*g^2))/2;
+dhi = (bd - sqrt(bd^2 + 4*ahi*g^2))/2;
+sulo = g/(ulo-bu);
+sdlo = g/(dlo-bd);
+suhi = g/(uhi-bu);
+sdhi = g/(dhi-bd);
+print("CHECK bracket_infeasible", sulo^2 + sdlo^2 > radius^2);
+print("CHECK bracket_feasible", suhi^2 + sdhi^2 < radius^2);
+print("CHECK uphill_partition", abs((bu-uhi)*suhi + g) < 1b-180);
+print("CHECK downhill_partition", abs((bd-dhi)*sdhi + g) < 1b-180);
+print("CHECK shared_scaling", abs(uhi/(g*suhi) - dhi/(g*sdhi)) < 1b-170);
+us = round(suhi, D, RN);
+ds = round(sdhi, D, RN);
+r = round(radius, D, RN);
+print("CHECK rounded_cartesian_bound", us^2 + ds^2 < r^2);
+print("CHECK uphill_component", us > 1/50);
+quit;
