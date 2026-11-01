@@ -33,6 +33,7 @@
 #include "gpr/dimer/Dimer.h"
 #include "gpr/optimization/ConsistentForceModel.h"
 #include "gpr/optimization/PhysicalCurvatureBasis.h"
+#include "gpr/optimization/RestrictedPartitionedRfo.h"
 #include "gpr/optimization/RichardsonCurvature.h"
 #include "gpr/optimization/SpectralResidualStep.h"
 #include "gpr/optimization/SpectralTrustRegion.h"
@@ -11970,6 +11971,259 @@ TEST_F(AtomicDimerTest,
        ForceConvergedRefinementStopsPartwayThroughItsRefreshBudget)
 {
     verifyIndexOneRefinementRefreshHonoursOracleBudget();
+}
+
+TEST(RestrictedPartitionedRfoTest, RestrictsBothPartitionsWithOneScaling)
+{
+    const Eigen::Vector2d curvature(-0.07, -0.001);
+    const Eigen::Vector2d gradient(0.004, 0.004);
+    constexpr double radius = 0.05;
+    const auto result = gpr::optim::restrictedPartitionedRfoStep(
+        curvature, gradient, Eigen::Matrix2d::Identity(), radius);
+    ASSERT_TRUE(result.valid);
+    ASSERT_EQ(result.eigen_step.size(), 2);
+    ASSERT_EQ(result.cartesian_step.size(), 2);
+    EXPECT_TRUE(result.boundary);
+    EXPECT_FALSE(result.hard_case);
+    EXPECT_LE(result.cartesian_step.norm(), radius);
+    EXPECT_NEAR(result.cartesian_step.norm(), radius, 1e-12);
+    EXPECT_LT((result.cartesian_step - result.eigen_step).norm(), 1e-14);
+    EXPECT_NEAR(result.eigen_step(0), 0.02871954, 1e-8);
+    EXPECT_NEAR(result.eigen_step(1), -0.04092906, 1e-8);
+
+    // Each partition obeys (b - alpha * g.s) s = -g. The two
+    // independently recovered scalings must describe the same step.
+    const double up_shift = curvature(0) + gradient(0) / result.eigen_step(0);
+    const double down_shift = curvature(1) + gradient(1) / result.eigen_step(1);
+    const double up_alpha = up_shift / (gradient(0) * result.eigen_step(0));
+    const double down_alpha = down_shift / (gradient(1) * result.eigen_step(1));
+    EXPECT_GT(up_shift, 0.0);
+    EXPECT_LT(down_shift, curvature(1));
+    EXPECT_NEAR(up_alpha, down_alpha, 1e-8 * up_alpha);
+    EXPECT_NEAR(up_alpha, result.scaling * result.scaling, 1e-8 * up_alpha);
+    EXPECT_NEAR(up_alpha, 603.0561, 1e-3);
+
+    const double raw_up =
+        2.0 * gradient(0) /
+        (std::hypot(curvature(0), 2.0 * gradient(0)) - curvature(0));
+    const double raw_down =
+        -2.0 * gradient(1) /
+        (std::hypot(curvature(1), 2.0 * gradient(1)) + curvature(1));
+    const double clipped_up = radius * raw_up / std::hypot(raw_up, raw_down);
+    EXPECT_GT(result.eigen_step(0), clipped_up);
+}
+
+TEST(RestrictedPartitionedRfoTest, KeepsAnInteriorUnscaledRfoStep)
+{
+    const Eigen::Vector2d curvature(-2.0, 3.0);
+    const Eigen::Vector2d gradient(0.1, -0.2);
+    constexpr double radius = 0.25;
+    const auto result = gpr::optim::restrictedPartitionedRfoStep(
+        curvature, gradient, Eigen::Matrix2d::Identity(), radius);
+    ASSERT_TRUE(result.valid);
+    ASSERT_EQ(result.eigen_step.size(), 2);
+    EXPECT_FALSE(result.boundary);
+    EXPECT_FALSE(result.hard_case);
+    EXPECT_DOUBLE_EQ(result.scaling, 1.0);
+    const Eigen::Vector2d expected(
+        2.0 * gradient(0) /
+            (std::hypot(curvature(0), 2.0 * gradient(0)) - curvature(0)),
+        -2.0 * gradient(1) /
+            (std::hypot(curvature(1), 2.0 * gradient(1)) + curvature(1)));
+    ASSERT_LT(expected.norm(), radius);
+    EXPECT_LT((result.eigen_step - expected).norm(), 1e-14);
+    EXPECT_LT((result.cartesian_step - expected).norm(), 1e-14);
+}
+
+TEST(RestrictedPartitionedRfoTest, RestrictsTheCartesianNormForUnequalMasses)
+{
+    const Eigen::Vector2d curvature(-0.07, -0.001);
+    const Eigen::Vector2d gradient(0.004, 0.004);
+    constexpr double radius = 0.05;
+    Eigen::MatrixXd modes = Eigen::MatrixXd::Zero(6, 2);
+    const double component = 1.0 / std::sqrt(2.0);
+    modes(0, 0) = modes(3, 0) = component;
+    modes(0, 1) = component;
+    modes(3, 1) = -component;
+    Eigen::MatrixXd cartesian_modes = modes;
+    // The atoms have masses 1 and 9; conversion from mass-weighted
+    // coordinates gives a Cartesian metric with a nonzero cross term.
+    cartesian_modes.bottomRows(3) /= 3.0;
+    ASSERT_NEAR(cartesian_modes.col(0).dot(cartesian_modes.col(1)), 4.0 / 9.0,
+                1e-14);
+    const auto result = gpr::optim::restrictedPartitionedRfoStep(
+        curvature, gradient, cartesian_modes, radius);
+    ASSERT_TRUE(result.valid);
+    ASSERT_EQ(result.eigen_step.size(), 2);
+    ASSERT_EQ(result.cartesian_step.size(), 6);
+    EXPECT_TRUE(result.boundary);
+    EXPECT_FALSE(result.hard_case);
+    EXPECT_LE(result.cartesian_step.norm(), radius);
+    EXPECT_NEAR(result.cartesian_step.norm(), radius, 1e-12);
+    Eigen::VectorXd weighted = result.cartesian_step;
+    weighted.tail(3) *= 3.0;
+    EXPECT_LT((weighted - modes * result.eigen_step).norm(), 1e-13);
+    const double alpha = result.scaling * result.scaling;
+    for (Eigen::Index k = 0; k < 2; ++k) {
+        const double step = result.eigen_step(k);
+        const double shift = curvature(k) + gradient(k) / step;
+        EXPECT_NEAR(shift / (gradient(k) * step), alpha, 1e-8 * alpha);
+    }
+}
+
+TEST(RestrictedPartitionedRfoTest, RetainsTheZeroGradientTransverseHardCase)
+{
+    const Eigen::Vector2d curvature(-1.0, -0.02);
+    const Eigen::Vector2d gradient(0.004, 0.0);
+    constexpr double radius = 0.1;
+    const auto result = gpr::optim::restrictedPartitionedRfoStep(
+        curvature, gradient, Eigen::Matrix2d::Identity(), radius);
+    ASSERT_TRUE(result.valid);
+    ASSERT_EQ(result.eigen_step.size(), 2);
+    EXPECT_TRUE(result.boundary);
+    EXPECT_TRUE(result.hard_case);
+    EXPECT_LE(result.cartesian_step.norm(), radius);
+    EXPECT_NEAR(std::abs(result.eigen_step(1)), radius, 1e-12);
+    EXPECT_NEAR(result.eigen_step(0), 0.0, 1e-14);
+    EXPECT_LT((result.cartesian_step - result.eigen_step).norm(), 1e-14);
+    EXPECT_LT(
+        0.5 * result.eigen_step.dot(curvature.asDiagonal() * result.eigen_step),
+        0.0);
+}
+
+TEST(RestrictedPartitionedRfoTest, ResolvesATinyNegativeModeGradient)
+{
+    const Eigen::Vector2d curvature(-1.0, -0.02);
+    const Eigen::Vector2d gradient(0.004, 1e-12);
+    constexpr double radius = 0.1;
+    const auto result = gpr::optim::restrictedPartitionedRfoStep(
+        curvature, gradient, Eigen::Matrix2d::Identity(), radius);
+    ASSERT_TRUE(result.valid);
+    ASSERT_EQ(result.eigen_step.size(), 2);
+    EXPECT_TRUE(result.boundary);
+    EXPECT_FALSE(result.hard_case);
+    EXPECT_TRUE(result.eigen_step.allFinite());
+    EXPECT_TRUE(std::isfinite(result.scaling));
+    EXPECT_LE(result.cartesian_step.norm(), radius);
+    EXPECT_NEAR(result.cartesian_step.norm(), radius, 1e-12);
+    EXPECT_GT(result.eigen_step(0), 0.0);
+    EXPECT_LT(result.eigen_step(0), gradient(0) / -curvature(0));
+    EXPECT_NEAR(result.eigen_step(1), -radius, 1e-8);
+    const double alpha = result.scaling * result.scaling;
+    for (Eigen::Index k = 0; k < 2; ++k) {
+        const double step = result.eigen_step(k);
+        const double shift = curvature(k) + gradient(k) / step;
+        EXPECT_NEAR(shift / (gradient(k) * step), alpha, 1e-7 * alpha);
+    }
+}
+
+TEST(RestrictedPartitionedRfoTest, RetainsThePositiveUphillHardCase)
+{
+    const Eigen::Vector2d curvature(0.02, 0.1);
+    const Eigen::Vector2d gradient = Eigen::Vector2d::Zero();
+    constexpr double radius = 0.1;
+    const auto result = gpr::optim::restrictedPartitionedRfoStep(
+        curvature, gradient, Eigen::Matrix2d::Identity(), radius);
+    ASSERT_TRUE(result.valid);
+    ASSERT_EQ(result.eigen_step.size(), 2);
+    EXPECT_TRUE(result.boundary);
+    EXPECT_TRUE(result.hard_case);
+    EXPECT_LE(result.cartesian_step.norm(), radius);
+    EXPECT_NEAR(result.eigen_step(0), radius, 1e-12);
+    EXPECT_NEAR(result.eigen_step(1), 0.0, 1e-14);
+    EXPECT_LT((result.cartesian_step - result.eigen_step).norm(), 1e-14);
+    EXPECT_GT(
+        0.5 * result.eigen_step.dot(curvature.asDiagonal() * result.eigen_step),
+        0.0);
+}
+
+TEST(RestrictedPartitionedRfoTest, RejectsInvalidDimensionsAndNonfiniteInputs)
+{
+    const Eigen::Vector2d curvature(-1.0, 1.0);
+    const Eigen::Vector2d gradient(0.01, 0.02);
+    const Eigen::Matrix2d map = Eigen::Matrix2d::Identity();
+    const double infinity = std::numeric_limits<double>::infinity();
+    EXPECT_FALSE(
+        gpr::optim::restrictedPartitionedRfoStep(
+            Eigen::VectorXd(), Eigen::VectorXd(), Eigen::MatrixXd(), 0.1)
+            .valid);
+    EXPECT_FALSE(gpr::optim::restrictedPartitionedRfoStep(
+                     curvature, Eigen::VectorXd::Zero(1), map, 0.1)
+                     .valid);
+    EXPECT_FALSE(gpr::optim::restrictedPartitionedRfoStep(
+                     curvature, gradient, Eigen::MatrixXd::Zero(2, 1), 0.1)
+                     .valid);
+    for (double radius: {0.0, -0.1, infinity})
+        EXPECT_FALSE(gpr::optim::restrictedPartitionedRfoStep(
+                         curvature, gradient, map, radius)
+                         .valid);
+    Eigen::Vector2d bad_curvature = curvature;
+    bad_curvature(0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(gpr::optim::restrictedPartitionedRfoStep(bad_curvature,
+                                                          gradient, map, 0.1)
+                     .valid);
+    Eigen::Vector2d bad_gradient = gradient;
+    bad_gradient(1) = infinity;
+    EXPECT_FALSE(gpr::optim::restrictedPartitionedRfoStep(
+                     curvature, bad_gradient, map, 0.1)
+                     .valid);
+    Eigen::Matrix2d bad_map = map;
+    bad_map(0, 1) = infinity;
+    EXPECT_FALSE(gpr::optim::restrictedPartitionedRfoStep(curvature, gradient,
+                                                          bad_map, 0.1)
+                     .valid);
+}
+
+TEST(RestrictedPartitionedRfoTest, FlatZeroGradientComplementKeepsTheUphillRoot)
+{
+    const Eigen::Vector2d curvature(-1.0, 0.0);
+    const Eigen::Vector2d gradient(0.004, 0.0);
+    constexpr double radius = 0.1;
+    const auto result = gpr::optim::restrictedPartitionedRfoStep(
+        curvature, gradient, Eigen::Matrix2d::Identity(), radius);
+    ASSERT_TRUE(result.valid);
+    ASSERT_EQ(result.eigen_step.size(), 2);
+    ASSERT_EQ(result.cartesian_step.size(), 2);
+    EXPECT_FALSE(result.boundary);
+    EXPECT_FALSE(result.hard_case);
+    EXPECT_DOUBLE_EQ(result.scaling, 1.0);
+    const double uphill =
+        2.0 * gradient(0) /
+        (1.0 + std::sqrt(1.0 + 4.0 * gradient(0) * gradient(0)));
+    EXPECT_NEAR(result.eigen_step(0), uphill, 1e-14);
+    EXPECT_DOUBLE_EQ(result.eigen_step(1), 0.0);
+    EXPECT_LT(result.cartesian_step.norm(), radius);
+    EXPECT_LT((result.cartesian_step - result.eigen_step).norm(), 1e-14);
+    EXPECT_NEAR((curvature(0) - gradient(0) * result.eigen_step(0)) *
+                        result.eigen_step(0) +
+                    gradient(0),
+                0.0, 1e-15);
+}
+
+TEST(RestrictedPartitionedRfoTest,
+     KeepsAnExtremelySmallTransverseGradientOnTheRegularBranch)
+{
+    const Eigen::Vector2d curvature(-1.0, -0.02);
+    const Eigen::Vector2d gradient(0.004, 1e-200);
+    constexpr double radius = 0.1;
+    const auto result = gpr::optim::restrictedPartitionedRfoStep(
+        curvature, gradient, Eigen::Matrix2d::Identity(), radius);
+    ASSERT_TRUE(result.valid);
+    ASSERT_EQ(result.eigen_step.size(), 2);
+    ASSERT_EQ(result.cartesian_step.size(), 2);
+    EXPECT_TRUE(result.boundary);
+    EXPECT_FALSE(result.hard_case);
+    EXPECT_TRUE(result.eigen_step.allFinite());
+    EXPECT_TRUE(result.cartesian_step.allFinite());
+    EXPECT_TRUE(std::isfinite(result.scaling));
+    EXPECT_GT(result.scaling, std::sqrt(-curvature(1) / gradient(1)));
+    EXPECT_GT(result.eigen_step(0), 0.0);
+    EXPECT_LT(result.eigen_step(0), gradient(0) / -curvature(0));
+    EXPECT_LT(result.eigen_step(1), 0.0);
+    EXPECT_NEAR(result.eigen_step(1), -radius, 1e-12);
+    EXPECT_LE(result.cartesian_step.norm(), radius);
+    EXPECT_NEAR(result.cartesian_step.norm(), radius, 1e-12);
+    EXPECT_LT((result.cartesian_step - result.eigen_step).norm(), 1e-14);
 }
 
 } /* namespace tests */
