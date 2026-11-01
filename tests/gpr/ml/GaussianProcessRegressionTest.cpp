@@ -9,6 +9,7 @@
 #include "GaussianProcessRegressionTest.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -1426,6 +1427,72 @@ Eigen::VectorXd pairLocalTheta()
     return theta;
 }
 }  // namespace
+
+TEST_F(GaussianProcessRegressionTest,
+       CovarianceAssemblyTimingFitsInsideItsEnclosingWallTime)
+{
+    const AtomsConfiguration cfg = makePairLocalConfiguration();
+    configurePairLocalModel(*this, cfg, pairLocalTheta());
+    const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, 32, 11);
+    TrainingKernelGeometry geometry;
+    ASSERT_TRUE(prepareTrainingKernelGeometry(set.x, set.x_ind, geometry));
+
+    for (const bool include_constant : {false, true}) {
+        EigenMatrix reference;
+        PhaseTimers::assembly_seconds = 0.0;
+        auto start = std::chrono::steady_clock::now();
+        const bool assembled = evaluateTrainingCovarianceMatrixFromGeometry(
+            geometry, set.x, set.x_ind, reference,
+            /*serial_per_rank=*/true, include_constant);
+        double wall_seconds = std::chrono::duration<double>(
+                                  std::chrono::steady_clock::now() - start)
+                                  .count();
+        ASSERT_TRUE(assembled);
+        ASSERT_TRUE(reference.allFinite());
+        EXPECT_GT(PhaseTimers::assembly_seconds, 0.0);
+        EXPECT_LE(PhaseTimers::assembly_seconds, wall_seconds);
+
+        for (int repeat = 0; repeat < 3; ++repeat) {
+            const auto applications = trainingGeometryApplyCallsForTesting();
+            EigenMatrix actual;
+            PhaseTimers::assembly_seconds = 0.0;
+            start = std::chrono::steady_clock::now();
+            evaluateTrainingCovarianceMatrix(
+                set.x, set.x_ind, actual, /*serial_per_rank=*/true,
+                include_constant);
+            wall_seconds = std::chrono::duration<double>(
+                               std::chrono::steady_clock::now() - start)
+                               .count();
+            EXPECT_EQ(trainingGeometryApplyCallsForTesting(),
+                      applications + 1);
+            EXPECT_GT(PhaseTimers::assembly_seconds, 0.0);
+            EXPECT_LE(PhaseTimers::assembly_seconds, wall_seconds);
+            ASSERT_EQ(actual.rows(), reference.rows());
+            ASSERT_EQ(actual.cols(), reference.cols());
+            EXPECT_EQ(std::memcmp(actual.data(), reference.data(),
+                                  actual.size() * sizeof(double)),
+                      0);
+        }
+    }
+
+    geometry.valid = false;
+    EigenMatrix untouched = EigenMatrix::Constant(2, 2, 3.0);
+    PhaseTimers::assembly_seconds = 0.0;
+    const auto start = std::chrono::steady_clock::now();
+    const bool assembled = evaluateTrainingCovarianceMatrixFromGeometry(
+        geometry, set.x, set.x_ind, untouched, /*serial_per_rank=*/true,
+        /*include_constant=*/true);
+    const double wall_seconds = std::chrono::duration<double>(
+                                    std::chrono::steady_clock::now() - start)
+                                    .count();
+    EXPECT_FALSE(assembled);
+    EXPECT_GE(PhaseTimers::assembly_seconds, 0.0);
+    EXPECT_LE(PhaseTimers::assembly_seconds, wall_seconds);
+    ASSERT_EQ(untouched.rows(), 2);
+    ASSERT_EQ(untouched.cols(), 2);
+    EXPECT_EQ(untouched, EigenMatrix::Constant(2, 2, 3.0));
+    PhaseTimers::assembly_seconds = 0.0;
+}
 
 TEST_F(GaussianProcessRegressionTest, PairLocalTilesOverwriteReusedStorage)
 {
