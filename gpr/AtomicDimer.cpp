@@ -2719,8 +2719,13 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         // Bofill update of the mass-weighted model from the measured step:
         // Murtagh-Sargent and Powell-symmetric-Broyden, weighted by the
         // angle between the residual and the step.
-        if (displacement.norm() >= 0.9 * radius && energy_close &&
-            agreement > trust_config.rho_grow && radius < maximum_radius) {
+        // Keep the accepted secant for learning while gradient disagreement
+        // contracts the radius used by the next proposal.
+        if (agreement < trust_config.rho_shrink) {
+            radius *= trust_config.shrink_factor;
+        } else if (displacement.norm() >= 0.9 * radius && energy_close &&
+                   agreement > trust_config.rho_grow &&
+                   radius < maximum_radius) {
             radius =
                 std::min(maximum_radius, trust_config.grow_factor * radius);
             ++expansions;
