@@ -2554,18 +2554,90 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     Eigen::Index steps = 0;
     Eigen::Index rejected = 0;
     Eigen::Index expansions = 0;
+    Eigen::Index refreshes = 0;
+    Eigen::Index refreshed_at = -kRefinementRefreshSteps;
+    bool refresh_due = false;
     Eigen::VectorXd lowest;
-    for (Eigen::Index iteration = 0; iteration < 4 * dof; ++iteration) {
+    // Symmetric secant update (Murtagh-Sargent and Powell-symmetric-Broyden,
+    // weighted by the angle between the residual and the step) that makes
+    // the mass-weighted model map ~s~ onto the measured gradient change ~y~.
+    const auto bofill = [&](const Eigen::VectorXd& s, const Eigen::VectorXd& y) {
+        const Eigen::VectorXd residual = y - model * s;
+        const double rs = residual.dot(s);
+        const double ss = s.squaredNorm();
+        const double rr = residual.squaredNorm();
+        if (!(ss > 0.0) || !(rr > 0.0)) return;
+        const double phi = rs * rs / (rr * ss);
+        Eigen::MatrixXd update =
+            (1.0 - phi) * ((residual * s.transpose() + s * residual.transpose()) /
+                               ss -
+                           rs / (ss * ss) * s * s.transpose());
+        if (std::abs(rs) > 0.0)
+            update += phi * residual * residual.transpose() / rs;
+        if (update.allFinite()) model += 0.5 * (update + update.transpose());
+    };
+    // The steps and the reach bound each other; a walk on a small system is
+    // not cut short of its reach by a cap that counts atoms.
+    const Eigen::Index iteration_cap = std::max<Eigen::Index>(
+        4 * dof, static_cast<Eigen::Index>(4.0 * kRefinementReachRadii));
+    const double probe_step =
+        std::isfinite(dimer_sep) && dimer_sep > 0.0 ? dimer_sep : 1.0e-3;
+    for (Eigen::Index iteration = 0; iteration < iteration_cap; ++iteration) {
         const Eigen::VectorXd x = current.R.row(0).transpose();
         const Eigen::MatrixXd basis = vibrational(x);
         const Eigen::Index n = basis.cols();
         if (n < 2) break;
-        const Eigen::MatrixXd reduced = basis.transpose() * model * basis;
-        const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
-            0.5 * (reduced + reduced.transpose()));
-        if (spectrum.info() != Eigen::Success) break;
-        const Eigen::VectorXd& curvature = spectrum.eigenvalues();
-        const Eigen::MatrixXd& modes = spectrum.eigenvectors();
+        Eigen::VectorXd curvature;
+        Eigen::MatrixXd modes;
+        const auto resolve = [&]() {
+            const Eigen::MatrixXd reduced = basis.transpose() * model * basis;
+            const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
+                0.5 * (reduced + reduced.transpose()));
+            if (spectrum.info() != Eigen::Success) return false;
+            curvature = spectrum.eigenvalues();
+            modes = spectrum.eigenvectors();
+            return true;
+        };
+        if (!resolve()) break;
+        // The walk steers by its two lowest modes. When the last accepted
+        // step showed the model's gradient change disagreeing with the
+        // measurement, measure the Hessian action along each of them here,
+        // one oracle call per mode, and correct the model along those
+        // directions before deciding the next step or the convergence.
+        if (refresh_due && steps - refreshed_at >= kRefinementRefreshSteps) {
+            bool measured_modes = true;
+            for (Eigen::Index k = 0; k < 2 && measured_modes; ++k) {
+                const Eigen::VectorXd mode = basis * modes.col(k);
+                Eigen::VectorXd direction = mode.cwiseQuotient(root);
+                const double norm = direction.norm();
+                if (!(norm > 0.0)) continue;
+                direction *= probe_step / norm;
+                gpr::Observation action;
+                if (!probe(x + direction, action)) {
+                    measured_modes = false;
+                    break;
+                }
+                const Eigen::VectorXd s = direction.cwiseProduct(root);
+                const Eigen::VectorXd y =
+                    (action.G.row(0) - current.G.row(0))
+                        .transpose()
+                        .cwiseQuotient(root);
+                if (!y.allFinite()) {
+                    measured_modes = false;
+                    break;
+                }
+                bofill(s, y);
+            }
+            if (!measured_modes) break;
+            refresh_due = false;
+            refreshed_at = steps;
+            ++refreshes;
+            if (!resolve()) break;
+            log_man << "Measured partitioned RFO: refreshed the model along "
+                       "its two lowest modes after step "
+                    << steps << "; curvatures now " << curvature(0) << " "
+                    << curvature(1) << ".\n";
+        }
         lowest = basis * modes.col(0);
         // An index-one model with the measured force inside the tolerance
         // ends the refinement; the complete stencil then judges the point.
@@ -2642,7 +2714,6 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         const Eigen::VectorXd change =
             cartesian_change.transpose().cwiseQuotient(root);
         const Eigen::VectorXd predicted_change = model * weighted;
-        const Eigen::VectorXd residual = change - predicted_change;
         const Eigen::RowVectorXd cartesian_prediction =
             predicted_change.cwiseProduct(root).transpose();
         if (!cartesian_change.allFinite() || !cartesian_prediction.allFinite())
@@ -2723,6 +2794,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         // contracts the radius used by the next proposal.
         if (agreement < trust_config.rho_shrink) {
             radius *= trust_config.shrink_factor;
+            refresh_due = true;
         } else if (displacement.norm() >= 0.9 * radius && energy_close &&
                    agreement > trust_config.rho_grow &&
                    radius < maximum_radius) {
@@ -2730,22 +2802,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 std::min(maximum_radius, trust_config.grow_factor * radius);
             ++expansions;
         }
-        const double rs = residual.dot(weighted);
-        const double ss = weighted.squaredNorm();
-        const double rr = residual.squaredNorm();
-        if (ss > 0.0 && rr > 0.0) {
-            const double phi = rs * rs / (rr * ss);
-            Eigen::MatrixXd update =
-                (1.0 - phi) *
-                ((residual * weighted.transpose() +
-                  weighted * residual.transpose()) /
-                     ss -
-                 rs / (ss * ss) * weighted * weighted.transpose());
-            if (std::abs(rs) > 0.0)
-                update += phi * residual * residual.transpose() / rs;
-            if (update.allFinite())
-                model += 0.5 * (update + update.transpose());
-        }
+        bofill(weighted, change);
         current = trial;
         force = next;
         ++steps;
@@ -2766,7 +2823,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     log_man << "Soft second negative mode: measured partitioned RFO from the "
                "stencil Hessian took "
             << steps << " steps (" << rejected << " rejected, " << expansions
-            << " radius expansions), moved "
+            << " radius expansions, " << refreshes
+            << " measured mode refreshes), moved "
             << (current.R.row(0).transpose() - origin).norm()
             << ", energy change " << current.E(0, 0) - start_energy
             << ", force " << force

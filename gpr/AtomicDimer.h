@@ -95,8 +95,13 @@ enum class HssvdModeSelectionPolicy : std::uint8_t {
 /// observation until the caller kills it.
 inline constexpr gpr::Index_t kMaxStalledDegenerateProbes = 30;
 /// Reach of a measured partitioned-RFO refinement from the refused midpoint,
-/// in units of its largest trust radius (four translation limits).
-inline constexpr double kRefinementReachRadii = 8.0;
+/// in units of its largest trust radius (four translation limits): a bound
+/// on a walk whose model keeps agreeing with the measurements, not its
+/// stopping rule.
+inline constexpr double kRefinementReachRadii = 64.0;
+/// Fewest accepted steps between two measured refreshes of the refinement
+/// model along its two lowest modes.
+inline constexpr gpr::Index_t kRefinementRefreshSteps = 2;
 
 [[nodiscard]] inline bool dimerSearchStalled(
     gpr::Index_t consecutive_degenerate_probes) noexcept
