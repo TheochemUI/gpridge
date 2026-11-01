@@ -2528,21 +2528,16 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                                  transition_param.max_step_length > 0.0
                              ? transition_param.max_step_length
                              : std::max(dimer_sep, 1.0e-3);
-    // The Cartesian radius is bounded by four translation limits. Energy
-    // model disagreement contracts it; measured energy and gradient
-    // agreement permit recovery when a step reaches its boundary.
+    // The Cartesian radius is bounded by four translation limits. The
+    // trust ratio of measured to modelled energy change contracts and
+    // restores it under the scale-free trust-region thresholds.
     const double maximum_radius = 4.0 * limit;
-    // The model is the stencil Hessian with secant updates along the path;
-    // a walk that leaves this reach of the origin without an index-one
-    // model is no longer refining the refused midpoint.
-    const double reach = kRefinementReachRadii * maximum_radius;
     const gpr::ScaleFreeTrustConfig trust_config;
     double radius = maximum_radius;
     log_man << "Measured partitioned RFO from the stencil Hessian: " << dof
             << " coordinates, step limit " << limit << ", radius "
             << maximum_radius << ", start energy " << start_energy
             << ", force " << force << ", tolerance " << tolerance
-            << ", reach " << reach
             << ", saddle energy floor "
             << (std::isfinite(saddle_energy_floor_) && E_zero_level.size() > 0
                     ? saddle_energy_floor_ - E_zero_level(0, 0)
@@ -2556,8 +2551,10 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     Eigen::Index rejected = 0;
     Eigen::Index expansions = 0;
     Eigen::Index refreshes = 0;
-    Eigen::Index refreshed_at = -kRefinementRefreshSteps;
+    // A rejected step proved the model wrong at the current point; the
+    // steering modes are measured there before the next proposal.
     bool refresh_due = false;
+    bool measured_here = false;
     Eigen::VectorXd lowest;
     // Symmetric secant update (Murtagh-Sargent and Powell-symmetric-Broyden,
     // weighted by the angle between the residual and the step) that makes
@@ -2577,13 +2574,13 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             update += phi * residual * residual.transpose() / rs;
         if (update.allFinite()) model += 0.5 * (update + update.transpose());
     };
-    // The steps and the reach bound each other; a walk on a small system is
-    // not cut short of its reach by a cap that counts atoms.
-    const Eigen::Index iteration_cap = std::max<Eigen::Index>(
-        4 * dof, static_cast<Eigen::Index>(4.0 * kRefinementReachRadii));
-    const double probe_step =
-        std::isfinite(dimer_sep) && dimer_sep > 0.0 ? dimer_sep : 1.0e-3;
-    for (Eigen::Index iteration = 0; iteration < iteration_cap; ++iteration) {
+    // Each trial is one oracle call, as each outer iteration of the dimer
+    // is; the walk takes the dimer's outer-iteration limit and its oracle
+    // budget.
+    for (Eigen::Index trials = 0;
+         gpr::iterationAllowedByLimit(trials, max_iter_new_pairs.outer) &&
+         !oracleBudgetSpent();
+         ++trials) {
         const Eigen::VectorXd x = current.R.row(0).transpose();
         const Eigen::MatrixXd basis = vibrational(x);
         const Eigen::Index n = basis.cols();
@@ -2604,12 +2601,13 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         // action along each of them, one oracle call per mode at the dimer
         // separation, corrects the model along those directions.
         const auto refresh = [&]() {
+            if (!(dimer_sep > 0.0)) return false;
             for (Eigen::Index k = 0; k < 2; ++k) {
                 const Eigen::VectorXd mode = basis * modes.col(k);
                 Eigen::VectorXd direction = mode.cwiseQuotient(root);
                 const double norm = direction.norm();
                 if (!(norm > 0.0)) continue;
-                direction *= probe_step / norm;
+                direction *= dimer_sep / norm;
                 gpr::Observation action;
                 if (!probe(x + direction, action)) return false;
                 const Eigen::VectorXd s = direction.cwiseProduct(root);
@@ -2621,7 +2619,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 bofill(s, y);
             }
             refresh_due = false;
-            refreshed_at = steps;
+            measured_here = true;
             ++refreshes;
             if (!resolve()) return false;
             log_man << "Measured partitioned RFO: refreshed the model along "
@@ -2632,20 +2630,14 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         };
         // An index-one model with the measured force inside the tolerance
         // ends the refinement; the complete stencil then judges the point.
-        // A second curvature inside the model's roundoff is not positive.
         const auto index_one_candidate = [&]() {
-            const double curvature_roundoff =
-                64.0 * std::numeric_limits<double>::epsilon() * model.norm();
-            return steps > 0 && curvature(0) < 0.0 &&
-                   curvature(1) > curvature_roundoff && force <= tolerance;
+            return steps > 0 && curvature(0) < 0.0 && curvature(1) > 0.0 &&
+                   force <= tolerance;
         };
-        // Refresh when the last accepted step showed the model's gradient
-        // change disagreeing with the measurement, and before the model's
-        // index one ends the walk: the two lowest curvatures of a secant
-        // model carried over a long descent are measured, not inferred,
-        // before the complete stencil is spent on the point.
-        if ((refresh_due && steps - refreshed_at >= kRefinementRefreshSteps) ||
-            (index_one_candidate() && refreshed_at != steps)) {
+        // The two lowest curvatures of a secant model carried over a long
+        // descent are measured, not inferred, after a rejected step and
+        // before the complete stencil is spent on an index-one point.
+        if ((refresh_due || index_one_candidate()) && !measured_here) {
             if (!refresh()) break;
         }
         lowest = basis * modes.col(0);
@@ -2701,7 +2693,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         if (!(length > 0.0) || !displacement.allFinite()) break;
         // Clamp in homogeneous coordinates, including the t = 0 hard
         // case, so no unbounded affine step needs to be formed.
-        if (homogeneous == 0.0 || length > radius * homogeneous) {
+        const bool clamped = homogeneous == 0.0 || length > radius * homogeneous;
+        if (clamped) {
             weighted *= radius / length;
             displacement *= radius / length;
         } else {
@@ -2712,7 +2705,6 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         if (!probe(x + displacement, trial)) break;
         const double next =
             forceNormForConvergence(trial.R.row(0), trial.G.row(0));
-        const double distance = (trial.R.row(0).transpose() - origin).norm();
         const Eigen::RowVectorXd cartesian_change =
             trial.G.row(0) - current.G.row(0);
         const Eigen::VectorXd change =
@@ -2722,15 +2714,12 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             predicted_change.cwiseProduct(root).transpose();
         if (!cartesian_change.allFinite() || !cartesian_prediction.allFinite())
             break;
-        // Compare changes before fitting this secant. Cartesian gradients
-        // keep the agreement in the physical force metric, while the
-        // Hessian and its update use mass-weighted coordinates.
         const double agreement = gpr::optim::gradientChangeAgreement(
             cartesian_change, cartesian_prediction);
-        // Trust-region acceptance on the model's energy change over the
-        // clamped step: the measured change must lie within three quarters
-        // of the prediction plus the energy a converged force makes over
-        // the step. A step that fails halves the radius.
+        // Trust ratio of the measured to the modelled energy change over
+        // the clamped step. A difference inside the energy a converged
+        // force makes over the step is not resolved and counts as
+        // agreement.
         const double predicted_energy_change =
             current.G.row(0).transpose().cwiseQuotient(root).dot(weighted) +
             0.5 * weighted.dot(predicted_change);
@@ -2738,31 +2727,35 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         const double energy_floor = tolerance * displacement.norm();
         const double energy_error =
             std::abs(measured_energy_change - predicted_energy_change);
-        const bool energy_agrees =
-            energy_error <=
-            0.75 * std::abs(predicted_energy_change) + energy_floor;
-        const bool energy_close =
-            energy_error <=
-            0.25 * std::abs(predicted_energy_change) + energy_floor;
-        log_man << "Measured partitioned RFO step " << iteration + 1
+        const double ratio =
+            energy_error <= energy_floor ? 1.0
+            : predicted_energy_change != 0.0
+                ? measured_energy_change / predicted_energy_change
+                : 0.0;
+        const bool accepted = ratio >= trust_config.rho_shrink;
+        log_man << "Measured partitioned RFO step " << trials + 1
                 << ": accepted " << steps << ", |x-x0| "
                 << (trial.R.row(0).transpose() - origin).norm() << ", dE "
                 << trial.E(0, 0) - start_energy << " (step measured "
-                << trial.E(0, 0) - current.E(0, 0) << ", model "
+                << measured_energy_change << ", model "
                 << predicted_energy_change << "), force " << next
                 << ", curvatures " << curvature(0) << " " << curvature(1)
                 << ", mode gradients " << projected(0) << " "
                 << (n > 1 ? projected(1) : 0.0) << ", step "
                 << displacement.norm() << " of radius " << radius
-                << ", agreement " << agreement
-                << (energy_agrees ? ", model energy agrees" : ", rejected on energy")
-                << "\n";
-        if (!energy_agrees) {
-            radius *= 0.5;
+                << ", agreement " << agreement << ", ratio " << ratio
+                << (accepted ? ", accepted" : ", rejected") << "\n";
+        if (!accepted) {
+            radius *= trust_config.shrink_factor;
             ++rejected;
-            if (radius < 1e-3 * limit) {
+            refresh_due = true;
+            // A trial the stored coordinates cannot tell from the current
+            // point ends the walk: the radius is below coordinate
+            // resolution.
+            if (gpr::optim::coordinatesCoincideAtRoundoff(trial.R,
+                                                          current.R)) {
                 log_man << "Measured partitioned RFO: the radius collapsed "
-                           "after "
+                           "to coordinate resolution after "
                         << rejected << " rejected steps; the walk ends.\n";
                 collapsed = true;
                 break;
@@ -2783,30 +2776,9 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             abandoned = true;
             break;
         }
-        if (distance > reach) {
-            log_man << "Measured partitioned RFO: step " << steps + 1
-                    << " lies " << distance
-                    << " from the origin, beyond the reach " << reach
-                    << ", with no index-one model; abandoning the walk.\n";
-            abandoned = true;
-            break;
-        }
-        // The accepted secant is kept for learning. A measured gradient
-        // change opposite to the model's contracts the radius of the next
-        // proposal; partial agreement, as the hard modes' anharmonic
-        // changes over a step along the soft ones give, calls for a
-        // measured refresh of the steering modes instead. A boundary step
-        // whose energy the model predicts closely, with the gradient change
-        // not opposed, grows the radius back.
-        // A gradient change over a step shorter than the probe step is
-        // below what the oracle resolves and judges nothing.
-        const bool resolvable = displacement.norm() >= probe_step;
-        if (resolvable && agreement < trust_config.rho_shrink)
-            refresh_due = true;
-        if (resolvable && agreement < 0.0) {
-            radius *= trust_config.shrink_factor;
-        } else if (displacement.norm() >= 0.9 * radius && energy_close &&
-                   radius < maximum_radius) {
+        // A clamped step the model predicted well restores the radius.
+        if (clamped && ratio > trust_config.rho_grow &&
+            radius < maximum_radius) {
             radius =
                 std::min(maximum_radius, trust_config.grow_factor * radius);
             ++expansions;
@@ -2814,11 +2786,12 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         bofill(weighted, change);
         current = trial;
         force = next;
+        measured_here = false;
         ++steps;
     }
     // A walk that left the saddle region, or made no step, leaves the
-    // refused midpoint to the order-one restart. A walk whose radius
-    // collapsed after moving hands its end point to the next search.
+    // refused midpoint to the order-one restart. Every other end hands
+    // its end point to the next search.
     if (steps == 0 || abandoned) return false;
     last_refinement_reached_index_one_ = converged;
     retainStructuralObservation(current);

@@ -227,8 +227,6 @@ public:
                                                  bool different_energy = false);
     void verifyExecuteRejectsIncorrectAtoms();
     void verifyRefinementRejectsInaccurateTrialBelowFloor();
-    void verifyRefinementContractsAfterGradientDisagreement();
-    void verifyRefinementReachOnExpandingBreathingMode();
 
     atmd::AtomicDimer dimer;
 
