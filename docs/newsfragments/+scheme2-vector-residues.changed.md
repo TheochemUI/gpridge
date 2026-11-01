@@ -1,1 +1,0 @@
-Scheme II forms FP64 and builtin INT8 products with runtime CPU dispatch and vectorizes signed-residue preparation. Its integer bounds, rounding direction, scalar fallback and selected BLAS backend are preserved.

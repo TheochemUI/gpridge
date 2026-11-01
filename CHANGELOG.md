@@ -8,6 +8,78 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
+## [0.6.0](https://github.com/TheochemUI/gpridge/tree/v0.6.0) - 2026-11-01
+
+### Added
+
+- C ABI 1.2 adds `GPR_DIMER_STOP_MEASURED_INDEX_ZERO` (11), mirrored in the Fortran module; the Python termination reason names it `measured_index_zero`.
+- C ABI 1.2: `gpr_neb_search_gp` and `gpr_neb_search_gp_potential` run the
+  GP-OIE and GP-AIE NEB modes from C with an atoms handle and GP settings,
+  `gpr_ocineb_search` adds the climbing-image dimer bursts
+  (`gpr_ocineb_config_t`), and `gpr_neb_result_report` fills a versioned
+  `gpr_neb_report_t` from any NEB result. The Fortran module binds them,
+  `gpr_atoms_create` (frozen atoms, types, atomic numbers), the full and
+  batch GP predictions, `gpr_neb_search_potential`, the status and
+  introspection calls. The suite checks the Fortran `bind(C)` layouts against
+  the C structs and builds the examples against the installed
+  `gpr_optim.pc`.
+- The Python package exports `__version__` and a `GPRidgeError` exception
+  hierarchy; exceptions raised in `_core` are translated into it, and
+  `NotTrainedError` remains a `ValueError`. `GPNEB` and `GPDimer` accept
+  `logfile` and `trajectory` and offer `attach`, as ASE optimizers do, with one
+  step per oracle call.
+- The `gpr/quantum` module adds GP-accelerated imaginary-time path tools:
+  ring-polymer instantons with harmonic bead and bath corrections, compact
+  fixed-time arcs and turning contours for band proposals, affine Gaussian
+  models for conservative native proposals, and information-based selection of
+  band force measurements.
+
+### Changed
+
+- Scheme II forms FP64 and builtin INT8 products with runtime CPU dispatch and vectorizes signed-residue preparation. Its integer bounds, rounding direction, scalar fallback and selected BLAS backend are preserved.
+- The documentation follows tutorials, how-to guides, reference and explanation
+  sections, with a `gprn` tutorial, generated C, Fortran and Python references,
+  and a nitpicky Sphinx build in which every warning fails.
+- The rank-local SVGD objective shares atomic-distance derivative geometry between
+  covariance assembly and likelihood gradients. Particle posteriors are fitted
+  independently for each prediction.
+- `gpr_neb_search` and `gpr_neb_search_potential` refuse `GPR_NEB_GP_OIE` and
+  `GPR_NEB_GP_AIE` with `GPR_ERR_INVALID_ARG`; they ran those modes without a
+  GP surrogate.
+
+### Fixed
+
+- GP training covariance blocks are conditioned on the floored observation noise
+  throughout, mixed energy and force blocks share one statistical inverse,
+  spectral inverse conditioning includes the nullspace, distinct nearby
+  observation geometries are preserved, and residual posterior fits keep their
+  iteration limits.
+- GP-OIE, GP-AIE and OIE bands keep the uniform spring law once every image is measured, so the measured convergence check uses the force the surrogate relaxation converged. A fully measured band could otherwise read the energy-weighted spring difference as residual force and spend one oracle call per outer iteration until its limit. Standard and AIE bands keep energy-weighted springs.
+- Measured saddle recovery preserves input masses for moving atoms and uses the physical step space for molecular, periodic and anchored systems. Its energy-model allowance follows the selected force norm, and every oracle probe observes the caller's evaluation budget.
+- Measured saddle refinement preserves transverse negative-curvature directions at vanishing gradients and contracts inaccurate energy trials before applying the saddle-region floor.
+- Saddle polishing now restricts Newton steps and force acceptance to the system's allowed Cartesian coordinates. Periodic systems retain rotations, fixed atoms remain immobile, and rigid modes are removed only where the configured system has those symmetries.
+- The GP dimer no longer re-measures the terminal Hessian after small surrogate
+  moves. When the measured terminal rotation completes its expansion without a
+  negative curvature, the dimer keeps that Hessian; a later stencil refusal
+  within one dimer separation of the same midpoint stops the relaxation as
+  `MeasuredIndexZero`, and `gprd` leaves the point by the partitioned
+  rational-function refinement it already uses for higher-order midpoints.
+  Before, each 1e-3 A move restarted a complete expansion at two oracle calls
+  per direction until the phase budget ran out.
+- The NEB and dimer contact floors calibrate to the geometry they protect: the
+  band to its endpoint contacts and the dimer to its starting midpoint, not to
+  archived observations of earlier searches, which can hold the collapsed
+  contact the floor exists to block. The band re-selects only its own archived
+  observations, compares pair keys by value, and keeps the chord of a band whose
+  fixed atoms lie outside it.
+- The gprd and gprn drivers build and install without the test suite. A release build with `-Dwith_tests=false` installs both; the new `with_drivers` feature option (auto: on for a top-level build, off as a subproject) leaves them out of library-only builds such as the Python wheel.
+- The joint posterior covariance under the HS-SVD stable basis stays positive semidefinite at near-duplicate points: discarded directions take a complement weight bounded by the basis resolution instead of the inverse noise alone, which overweighted them when the noise sat at its conditioning floor.
+- The measured partitioned-RFO refinement that leaves a higher-order midpoint with a soft second mode is a trust-region walk under the scale-free trust-region thresholds: the ratio of the measured to the modelled energy change over the clamped step rejects a step and halves the radius, or restores the radius after a clamped step, and a difference inside the energy a converged force makes over the step counts as agreement. After a rejected step, and before an index-one model ends the walk, the model's two lowest modes are measured by one Hessian action each at the dimer separation, so the curvatures that steer and end the walk are measured rather than carried by secant updates over a long descent. The walk takes the dimer's outer-iteration limit and oracle budget; it ends when the radius falls below coordinate resolution, handing its end point to the next dimer search, and is abandoned for the order-one restart only when it steps below `--dimer-energy-floor`, the higher endpoint energy below which no first-order saddle between the endpoints lies. The maximized-mode step keeps its length on a nonnegative mode when the gradient there is below the curvature's rounding. Before, steps were accepted whenever the force stayed below three times the previous step's, and a walk from a Grignard midpoint took hundreds of full-radius steps along a model the measurements contradicted, wandered 20 A and ran the four-rank search into its time limit.
+- Wheels and installs carry the libraries `_core` needs: `librgpot` installs with
+  `libgpr_optim`, `_core` has an `$ORIGIN` build RPATH for the packaged library,
+  and `_core.pyi` matches the built module.
+
+
 ## [0.5.2](https://github.com/TheochemUI/gpridge/tree/v0.5.2) - 2026-10-29
 
 ### Changed
