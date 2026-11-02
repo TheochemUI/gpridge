@@ -59,6 +59,7 @@
 #include "optimization/SpectralTrustRegion.h"
 #include "optimization/StationaryCurvature.h"
 #include "optimization/StencilIndex.h"
+#include "potentials/OracleBatch.h"
 #include "potentials/PotentialWrapper.h"
 #include "structures/Structures.h"
 
@@ -6423,6 +6424,42 @@ bool AtomicDimer::evaluateAccurateEnergyAndForce(
         .appended;
 }
 
+bool AtomicDimer::measureCurvatureProbes(
+    const gpr::Coord& positions, pot::PotentialWrapper& potential,
+    gpr::Observation& raw)
+{
+    gpr::Observation measured;
+    measured.R = positions;
+    raw = gpr::Observation();
+    broadcastDenseMatrix(measured.R);
+    const Eigen::Index atoms = atoms_config.is_frozen.size();
+    bool valid = measured.R.rows() > 0 && atoms > 0 &&
+                 atoms_config.atomicNrs.size() == atoms &&
+                 (atoms_config.is_frozen.array() == MOVING_ATOM).all() &&
+                 measured.R.cols() == 3 * atoms && measured.R.allFinite();
+    if (max_oracle_calls_ > 0) {
+        const auto used = getNumEvaluations();
+        valid = valid && used < max_oracle_calls_ &&
+                measured.R.rows() <=
+                    static_cast<Eigen::Index>(max_oracle_calls_ - used);
+    }
+    const auto status = pot::agreeOracleBatchStatus(
+        valid ? pot::OracleBatchStatus::Ok : pot::OracleBatchStatus::Failed,
+        valid ? std::string{}
+              : "curvature probe batch has invalid coordinates or exceeds "
+                "the remaining oracle budget",
+        pot::OracleBatchLayout::world(1));
+    if (status.status != pot::OracleBatchStatus::Ok) return false;
+    std::string failure;
+    if (!acquireAccurateProbe(measured, potential, 1, failure)) {
+        log_man << "Curvature probe batch failed: " << failure << "\n";
+        return false;
+    }
+    raw = std::move(measured);
+    broadcastObservation(raw);
+    return true;
+}
+
 bool AtomicDimer::evaluateAccurateProbe(
     gpr::Observation& obs, pot::PotentialWrapper& general_potential)
 {
@@ -6434,35 +6471,51 @@ bool AtomicDimer::evaluateAccurateProbe(
     gpr::Observation* raw_observation)
 {
     if (raw_observation != nullptr) *raw_observation = gpr::Observation();
+    std::string failure;
+    if (!acquireAccurateProbe(obs, general_potential, oracle_batch_chunk_,
+                             failure)) {
+        recordOracleTrialFailure("probe: " + failure);
+        return false;
+    }
+    consecutive_oracle_failures_ = 0;
+    if (raw_observation != nullptr) *raw_observation = obs;
+    aux::ProblemSetUp problem_setup;
+    problem_setup.cutOffEnergy(E_zero_level, obs.E);
+    return obs.E.allFinite() && obs.G.allFinite();
+}
+
+bool AtomicDimer::acquireAccurateProbe(
+    gpr::Observation& obs, pot::PotentialWrapper& general_potential,
+    Eigen::Index batch_chunk, std::string& failure)
+{
+    failure.clear();
     aux::ProblemSetUp problem_setup;
     const auto start = std::chrono::steady_clock::now();
+    const auto calls_before = num_of_gen_potential_calls;
     try {
         gpr::ScopedPhaseTimer oracle_timer(gpr::PhaseTimers::oracle_seconds);
         problem_setup.calculateGeneralPotential(
             atoms_config, cell_dimensions, obs, general_potential,
-            num_of_gen_potential_calls, oracle_batch_chunk_);
+            num_of_gen_potential_calls, batch_chunk);
     } catch (const std::exception& error) {
         obs.E.setConstant(std::numeric_limits<double>::quiet_NaN());
         obs.G.setConstant(std::numeric_limits<double>::quiet_NaN());
-        recordOracleTrialFailure(std::string("probe: ") + error.what());
+        failure = error.what();
         return false;
     }
     if (!obs.E.allFinite() || !obs.G.allFinite()) {
-        recordOracleTrialFailure("probe: non-finite energy or force");
+        failure = "non-finite energy or force";
         return false;
     }
-    consecutive_oracle_failures_ = 0;
     archiveObservations(obs);
     if (profile_phase_timing_) {
         accurate_potential_seconds_ +=
             std::chrono::duration<double>(std::chrono::steady_clock::now() -
                                           start)
                 .count();
-        ++accurate_potential_calls_;
+        accurate_potential_calls_ += num_of_gen_potential_calls - calls_before;
     }
-    if (raw_observation != nullptr) *raw_observation = obs;
-    problem_setup.cutOffEnergy(E_zero_level, obs.E);
-    return obs.E.allFinite() && obs.G.allFinite();
+    return true;
 }
 
 void AtomicDimer::retainStructuralObservation(const gpr::Observation& obs)
