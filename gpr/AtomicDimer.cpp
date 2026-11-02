@@ -141,7 +141,7 @@ bool mpiWorld(int& rank, int& nprocs)
 {
     rank = 0;
     nprocs = 1;
-#ifdef GPR_LINALG_SCALAPACK
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_HAVE_MPI)
     int mpi_up = 0;
     MPI_Initialized(&mpi_up);
     if (!mpi_up) return false;
@@ -160,7 +160,7 @@ void broadcastDenseMatrix(Matrix& matrix, int root_rank = 0)
     int nprocs = 1;
     if (!mpiWorld(rank, nprocs)) return;
 
-#ifdef GPR_LINALG_SCALAPACK
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_HAVE_MPI)
     int shape[2] = {0, 0};
     if (rank == root_rank) {
         shape[0] = static_cast<int>(matrix.rows());
@@ -190,7 +190,7 @@ bool broadcastBool(bool value, int root_rank = 0)
     int nprocs = 1;
     if (!mpiWorld(rank, nprocs)) return value;
 
-#ifdef GPR_LINALG_SCALAPACK
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_HAVE_MPI)
     int flag = value ? 1 : 0;
     MPI_Bcast(&flag, 1, MPI_INT, root_rank, MPI_COMM_WORLD);
     return flag != 0;
@@ -205,7 +205,7 @@ double broadcastDouble(double value, int root_rank = 0)
     int nprocs = 1;
     if (!mpiWorld(rank, nprocs)) return value;
 
-#ifdef GPR_LINALG_SCALAPACK
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_HAVE_MPI)
     MPI_Bcast(&value, 1, MPI_DOUBLE, root_rank, MPI_COMM_WORLD);
 #endif
     return value;
@@ -217,7 +217,7 @@ void broadcastIndex(gpr::Index_t& value, int root_rank = 0)
     int nprocs = 1;
     if (!mpiWorld(rank, nprocs)) return;
 
-#ifdef GPR_LINALG_SCALAPACK
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_HAVE_MPI)
     long long wire = static_cast<long long>(value);
     MPI_Bcast(&wire, 1, MPI_LONG_LONG, root_rank, MPI_COMM_WORLD);
     value = static_cast<gpr::Index_t>(wire);
