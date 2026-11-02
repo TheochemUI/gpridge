@@ -212,6 +212,44 @@ class Gate:
             hess = None
         return energy, grad, hess
 
+    def mean_pes(self, x, deriv):
+        """Posterior only. No true-surface call.
+
+        The inner Newton converges on this frozen surface. Training happens
+        outside, in the outer residual loop.
+        """
+        x = np.asarray(x, dtype=np.float64).reshape(-1, self.x_s.size)
+        if self.model.n == 0 or not self.model._ready:
+            z = self.to_z(x)
+            energy, grad_z = self._quadratic(z)
+            grad = grad_z * self.sqrt_m
+            hess = None
+            if deriv >= 2:
+                hess = np.broadcast_to(
+                    self.h_z * (self.sqrt_m[:, None] * self.sqrt_m[None, :]),
+                    (x.shape[0], self.x_s.size, self.x_s.size),
+                ).copy()
+            if deriv < 1:
+                return energy, None, None
+            if deriv < 2:
+                hess = None
+            return energy, grad, hess
+        energy, grad, hess, _, _ = self._from_model(x, max(deriv, 0), variance=False)
+        if deriv < 1:
+            return energy, None, None
+        if deriv < 2:
+            hess = None
+        return energy, grad, hess
+
+    def observe_true(self, x):
+        """True energies and gradients at x, then a refit. Returns both."""
+        x = np.asarray(x, dtype=np.float64).reshape(-1, self.x_s.size)
+        energy, grad = self._true_gradient(x)
+        added = self._append(x, energy, grad)
+        if added or not self.model._ready:
+            self._fit()
+        return energy, grad, added
+
     def pes(self, x, deriv):
         """Spectral signature. x (n, d), deriv 0, 1 or 2 -> energy, grad, hess.
 
