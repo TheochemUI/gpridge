@@ -2450,6 +2450,114 @@ WeakPairProbe probeWeakPair(const CliArgs& cli, const atmd::AtomicDimer& dimer,
     return out;
 }
 
+/// Symmetric secant update (Murtagh-Sargent and Powell-symmetric-Broyden,
+/// weighted by the angle between the residual and the step) of a Cartesian
+/// Hessian from a measured displacement ~s~ and gradient change ~y~.
+void bofillUpdate(Eigen::MatrixXd& matrix, const Eigen::VectorXd& s,
+                  const Eigen::VectorXd& y)
+{
+    const Eigen::VectorXd residual = y - matrix * s;
+    const double rs = residual.dot(s);
+    const double ss = s.squaredNorm();
+    const double rr = residual.squaredNorm();
+    if (!(ss > 0.0) || !(rr > 0.0)) return;
+    const double phi = rs * rs / (rr * ss);
+    Eigen::MatrixXd update =
+        (1.0 - phi) * ((residual * s.transpose() + s * residual.transpose()) /
+                           ss -
+                       rs / (ss * ss) * s * s.transpose());
+    if (std::abs(rs) > 0.0) update += phi * residual * residual.transpose() / rs;
+    if (update.allFinite()) matrix += 0.5 * (update + update.transpose());
+}
+
+/// The surrogate's verdict on a converged midpoint, checked by the
+/// four-call weak-pair probe before the complete stencil is spent. The
+/// posterior mean's Hessian proposes the second mode; the probe measures
+/// the Ritz pair of the dimer's mode and that proposal, which by
+/// Courant--Fischer proves a second negative mode when its larger value is
+/// below minus the measurement's asymmetry. A proven midpoint hands the
+/// Hessian, corrected along the two measured directions, to the measured
+/// refinement when the second mode is soft by the stencil's criterion.
+struct SurrogateIndexProbe {
+    bool proposed = false;
+    bool proven = false;
+    bool soft = false;
+    double lower = 0.0;
+    double upper = 0.0;
+    double tolerance = 0.0;
+    int calls = 0;
+    Eigen::MatrixXd cartesian_hessian;
+    gpr::Observation rows;
+};
+
+SurrogateIndexProbe probeSurrogateIndex(const CliArgs& cli,
+                                        atmd::AtomicDimer& dimer,
+                                        const std::array<double, 9>& cell,
+                                        pot::PotentialWrapper& potential)
+{
+    SurrogateIndexProbe out;
+    Eigen::MatrixXd hessian = dimer.gpMeanHessianAtMidpoint();
+    if (hessian.size() == 0) return out;
+    const auto& atoms = dimer.atoms_config;
+    gpr::Coord positions;
+    aux::ProblemSetUp setup;
+    setup.updateConf(dimer.getFinalCoordOfMidPoint().transpose(), atoms,
+                     positions);
+    const Eigen::VectorXd center = positions.row(0).transpose();
+    const Eigen::Index dof = center.size();
+    const Eigen::VectorXd& masses = atoms.atomic_masses;
+    if (hessian.rows() != dof || masses.size() * 3 != dof) return out;
+    Eigen::VectorXd root(dof);
+    for (Eigen::Index k = 0; k < dof; ++k) root(k) = std::sqrt(masses(k / 3));
+    const auto proposal =
+        gpr::optim::analyzeStencilIndex(hessian, center, masses);
+    if (!proposal.valid || proposal.modes.cols() < 2) return out;
+    // The surrogate's second-lowest mode, as a Cartesian direction; the
+    // probe pairs it with the dimer's measured mode.
+    Eigen::VectorXd direction = proposal.modes.col(1).cwiseQuotient(root);
+    if (!(direction.norm() > 0.0) || !direction.allFinite()) return out;
+    direction.normalize();
+    out.proposed = true;
+    const WeakPairProbe probe =
+        probeWeakPair(cli, dimer, cell, potential, direction);
+    out.calls = probe.calls;
+    out.rows = probe.rows;
+    out.lower = probe.ritz.lower;
+    out.upper = probe.ritz.upper;
+    out.tolerance = probe.ritz.asymmetry;
+    if (!probe.ritz.measured || !(probe.ritz.upper < -out.tolerance))
+        return out;
+    out.proven = true;
+    // The two measured Hessian actions correct the surrogate along the
+    // directions the probe displaced.
+    if (probe.ritz.points.cols() == 4 && probe.ritz.gradients.rows() == 4) {
+        for (int pair = 0; pair < 2; ++pair) {
+            const Eigen::VectorXd s =
+                probe.ritz.points.col(2 * pair) - probe.ritz.points.col(2 * pair + 1);
+            const Eigen::VectorXd y = (probe.ritz.gradients.row(2 * pair) -
+                                       probe.ritz.gradients.row(2 * pair + 1))
+                                          .transpose();
+            if (s.allFinite() && y.allFinite()) bofillUpdate(hessian, s, y);
+        }
+    }
+    out.cartesian_hessian = hessian;
+    // The stencil's criterion for a soft second mode: the force the model
+    // makes over one translation limit along it stays inside the
+    // convergence threshold, in the configured norm.
+    const auto corrected = gpr::optim::analyzeStencilIndex(hessian, center, masses);
+    if (corrected.valid && corrected.modes.cols() > 1 &&
+        corrected.curvatures(1) < 0.0) {
+        Eigen::VectorXd along = corrected.modes.col(1).cwiseQuotient(root);
+        if (along.norm() > 0.0) {
+            along *= dimer.getMaxStepLength() / along.norm();
+            const Eigen::RowVectorXd response = (hessian * along).transpose();
+            out.soft = dimer.convergenceForceNorm(center.transpose(), response) <=
+                       dimer.getConvergenceForce();
+        }
+    }
+    return out;
+}
+
 bool measureDimerOracleStencil(const CliArgs& cli,
                                const atmd::AtomicDimer& dimer,
                                const std::array<double, 9>& cell,
@@ -2686,6 +2794,41 @@ static int runGprd(int argc, char** argv)
                     break;
                 atomic_dimer.execute(potential);
                 continue;
+            }
+            // The first converged midpoint is judged by the surrogate before
+            // the complete stencil is spent on it: the posterior mean's
+            // second mode is probed by four calls, and a proven soft second
+            // negative mode seeds the measured refinement from the
+            // corrected surrogate Hessian. The stencil then judges the
+            // refinement's end point, as it would have judged this one.
+            if (round == 0 && restarts > 0 && continued_direction.size() == 0) {
+                const auto surrogate = probeSurrogateIndex(
+                    cli, atomic_dimer, validation_cell, potential);
+                index_check_calls += surrogate.calls;
+                if (surrogate.proposed && shouldReportProcessStatus())
+                    std::cout << "Surrogate index probe: Ritz curvatures "
+                              << std::setprecision(8) << surrogate.lower
+                              << ", " << surrogate.upper << " (tolerance "
+                              << surrogate.tolerance << ") in "
+                              << surrogate.calls << " calls; "
+                              << (surrogate.proven
+                                      ? (surrogate.soft
+                                             ? "soft second negative mode, "
+                                               "measured refinement from the "
+                                               "corrected surrogate Hessian."
+                                             : "second negative mode, "
+                                               "measuring the complete "
+                                               "stencil.")
+                                      : "no second negative mode proven, "
+                                        "measuring the complete stencil.")
+                              << "\n";
+                if (surrogate.proven && surrogate.soft &&
+                    atomic_dimer.refineSaddleFromMeasuredHessian(
+                        surrogate.cartesian_hessian, potential,
+                        surrogate.tolerance)) {
+                    atomic_dimer.execute(potential);
+                    continue;
+                }
             }
             // A midpoint reached by a weak-mode continuation is refused by
             // the four-call weak-pair probe while the pair still carries a
