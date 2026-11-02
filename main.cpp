@@ -2415,7 +2415,7 @@ struct WeakPairProbe {
     gpr::Observation rows;
 };
 
-WeakPairProbe probeWeakPair(const CliArgs& cli, const atmd::AtomicDimer& dimer,
+WeakPairProbe probeWeakPair(const CliArgs& cli, atmd::AtomicDimer& dimer,
                             const std::array<double, 9>& cell,
                             pot::PotentialWrapper& potential,
                             const Eigen::VectorXd& weak_direction)
@@ -2429,34 +2429,19 @@ WeakPairProbe probeWeakPair(const CliArgs& cli, const atmd::AtomicDimer& dimer,
     const gpr::Coord& orientation = dimer.getFinalOrientation();
     if (orientation.rows() < 1 || orientation.cols() != positions.cols())
         return out;
-    std::vector<int> numbers(atoms.atomicNrs.data(),
-                             atoms.atomicNrs.data() + atoms.atomicNrs.size());
-    int local_calls = 0;
+    (void)cell;
+    const auto calls_before = dimer.getTotalForceCalls();
     const auto gradients = [&](const Eigen::MatrixXd& points) {
-        const Eigen::Index dof = points.rows();
-        Eigen::MatrixXd rows(points.cols(), dof);
-        out.rows.R.resize(points.cols(), dof);
-        out.rows.E.resize(points.cols(), 1);
-        out.rows.G.resize(points.cols(), dof);
-        for (Eigen::Index i = 0; i < points.cols(); ++i) {
-            const Eigen::VectorXd point = points.col(i);
-            double energy = 0.0;
-            Eigen::VectorXd forces(dof);
-            ++local_calls;
-            potential.force(numbers.size(), point.data(), numbers.data(),
-                            forces.data(), &energy, nullptr, cell.data());
-            rows.row(i) = -forces.transpose();
-            out.rows.R.row(i) = point.transpose();
-            out.rows.E(i, 0) = energy;
-            out.rows.G.row(i) = rows.row(i);
-        }
-        return rows;
+        if (!dimer.measureCurvatureProbes(points.transpose(), potential,
+                                         out.rows))
+            return Eigen::MatrixXd{};
+        return Eigen::MatrixXd(out.rows.G);
     };
     out.ritz = gpr::optim::probePairRitz(
         positions.row(0).transpose(), atoms.atomic_masses,
         orientation.row(0).transpose(), weak_direction, cli.oracle_stencil_step,
         gradients);
-    out.calls = gpr::neb::reduceOracleProviderCalls(local_calls);
+    out.calls = static_cast<int>(dimer.getTotalForceCalls() - calls_before);
     return out;
 }
 
@@ -2841,7 +2826,6 @@ static int runGprd(int argc, char** argv)
                 const auto probe =
                     probeWeakPair(cli, atomic_dimer, validation_cell, potential,
                                   continued_direction);
-                index_check_calls += probe.calls;
                 const double tolerance =
                     std::max(continued_resolution, probe.ritz.asymmetry);
                 if (probe.ritz.measured && probe.ritz.upper < -tolerance) {

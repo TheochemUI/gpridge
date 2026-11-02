@@ -729,6 +729,17 @@ public:
      */
     [[nodiscard]] inline gpr::Index_t getTotalForceCalls() const;
 
+    /// Measure an all-moving Cartesian probe batch, one geometry per row.
+    /// Every rank participates; the root supplies the positions and each
+    /// point has one owner. Scalar engine calls preserve pointwise values.
+    /// A batch that exceeds the remaining oracle budget makes no calls.
+    /// Successful raw rows retain absolute energies and physical gradients
+    /// in the archive without entering the GP training set. Refusal or an
+    /// owner failure clears raw; every attempted point is still counted.
+    bool measureCurvatureProbes(const gpr::Coord& positions,
+                                pot::PotentialWrapper& potential,
+                                gpr::Observation& raw);
+
     /**
      * @brief Return the total number of force calls
      */
@@ -1109,6 +1120,9 @@ private:
     bool evaluateAccurateProbe(gpr::Observation& obs,
                                pot::PotentialWrapper& general_potential,
                                gpr::Observation* raw_observation);
+    bool acquireAccurateProbe(gpr::Observation& obs,
+                              pot::PotentialWrapper& general_potential,
+                              Eigen::Index batch_chunk, std::string& failure);
 
     /// Retain an already measured structural endpoint without a new call.
     void retainStructuralObservation(const gpr::Observation& obs);
