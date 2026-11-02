@@ -32,7 +32,7 @@
 #include "gpr/ml/PhaseTimers.h"
 #include "gpr/neb/OCINEBController.h"
 #include "gpr/neb/OracleStencil.h"
-#include "gpr/auxiliary/InternalCoordinates.h"
+#include "gpr/auxiliary/ReactiveAtomTypes.h"
 #include "gpr/optimization/FragmentRotations.h"
 #include "gpr/optimization/StencilIndex.h"
 #include "gpr/potentials/AotiPackageIsa.h"
@@ -2521,24 +2521,21 @@ SurrogateIndexProbe probeSurrogateIndex(const CliArgs& cli,
     Eigen::VectorXd root(dof);
     for (Eigen::Index k = 0; k < dof; ++k) root(k) = std::sqrt(masses(k / 3));
     // Candidate soft directions beside the dimer's mode: the turn of the
-    // smaller side of every acyclic bond of the Gabriel graph, the generic
-    // soft modes of a molecule, then the surrogate's second mode. The
-    // surrogate has no data along a spectator torsion and ranks it high;
-    // the geometry names it outright.
+    // smaller side of every acyclic covalent bond, the generic soft modes
+    // of a molecule, then the surrogate's second mode. The surrogate has
+    // no data along a spectator torsion and ranks it high; the chemical
+    // bond graph names it outright. (The Gabriel graph the charts use
+    // joins non-bonded neighbours too and puts every bond on a cycle.)
     std::vector<Eigen::VectorXd> candidates;
     candidates.push_back(orientation.row(0).transpose());
-    const int n_atoms = static_cast<int>(dof / 3);
+    std::vector<int> numbers(atoms.atomicNrs.data(),
+                             atoms.atomicNrs.data() + atoms.atomicNrs.size());
     std::vector<std::pair<int, int>> bonds;
-    try {
-        const auto primitives = gpr::geometry::primitiveTopologyFromGeometry(
-            n_atoms, center,
-            std::vector<char>(static_cast<std::size_t>(n_atoms), 1),
-            gpr::geometry::BondGraphKind::Gabriel, cell);
-        for (const auto& primitive: primitives)
-            if (primitive.kind == gpr::geometry::PrimitiveKind::Bond)
-                bonds.emplace_back(primitive.atoms[0], primitive.atoms[1]);
-    } catch (const std::invalid_argument&) {
-    } catch (const std::runtime_error&) {
+    if (static_cast<Eigen::Index>(numbers.size()) * 3 == dof) {
+        try {
+            bonds = gpr::geometry::covalentBondGraph(center, numbers, cell);
+        } catch (const std::exception&) {
+        }
     }
     const auto rotations =
         gpr::optim::fragmentRotationDirections(center, bonds);
@@ -2567,8 +2564,6 @@ SurrogateIndexProbe probeSurrogateIndex(const CliArgs& cli,
         span.col(static_cast<Eigen::Index>(j)) = candidates[j];
     out.proposed = true;
     out.directions = static_cast<int>(candidates.size()) - 1;
-    std::vector<int> numbers(atoms.atomicNrs.data(),
-                             atoms.atomicNrs.data() + atoms.atomicNrs.size());
     int local_calls = 0;
     const auto gradients = [&](const Eigen::MatrixXd& points) {
         const Eigen::Index count = points.cols();
