@@ -82,9 +82,8 @@ def run(temperature, use_gp, tol_log=1e-3, max_n=128):
     if use_gp:
         gate = Gate(
             raw, sad["x"], sad["energy"], np.zeros(MASSES.size), sad["hess"], MASSES,
-            # The arclength tangent is a derivative of the true residual.
-            # Hessian requests stay on the true surface. Gradients between
-            # those requests are the surrogate.
+            # Continuation sees the posterior Hessian. True calls are energies
+            # and gradients. tau_h is unused.
             tau=1e-5, tau_h=1e-6, budget=48,
         )
         owner = gate

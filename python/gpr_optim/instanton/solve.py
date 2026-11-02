@@ -1,27 +1,23 @@
 # SPDX-License-Identifier: MIT
 """Spectral Hill instanton with an optional gradient-enhanced surrogate.
 
-The Newton search calls the spatial GP. A true Hessian is requested only
-where the posterior RMS gradient standard deviation, divided by the
-length scale, exceeds ``tau_h``, and a true gradient where that standard
-deviation exceeds ``tau``. After the surrogate residual is small, one
-bordered Newton polish on the true potential drives the true residual
-down. The Hessians of that polish are the observations of the circle
-GP in ``circle_hess``, and the Hill determinant is built from the
-posterior mean of that process.
+Newton, continuation and the Hill matrix call ``Gate.pes``. The Hessian
+on that path is the analytic posterior Hessian. True calls inside the
+solve are energies and gradients. One true-Hessian batch is taken at the
+converged orbit and is not a training update.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-from cc_galerkin import cc_grid, cosine_at, dealias_M, newton_cc
+from cc_galerkin import dealias_M, newton_cc
 from hill import hill_log_ratio
 from spectral import (
     CallCounter,
     _eckart_basis,
     _inertia,
-    cosine_path,
+    _unique_fold,
     fluctuation_samples,
     imaginary_mode,
     initial_coefficients,
@@ -29,7 +25,6 @@ from spectral import (
     ts_terms,
 )
 
-from gpr_optim.instanton.circle_hess import posterior_mean
 from gpr_optim.instanton.gate import Gate
 
 
@@ -78,12 +73,6 @@ class TruePotential:
             "displaced_gradients": self.displaced_gradients,
             "gradient_evaluations": self.gradient + self.displaced_gradients,
         }
-
-
-def _add(total, part):
-    for key in ("energy", "gradient", "hessian", "displaced_gradients"):
-        total[key] = total.get(key, 0) + part[key]
-    total["gradient_evaluations"] = total["gradient"] + total["displaced_gradients"]
 
 
 def _seed(temperature, beta, x_ts, h_ts, masses):
@@ -156,38 +145,14 @@ def solve_cbe(raw, masses, temperature, x_ts, e_ts, h_ts, use_gp, tau=1e-5, tau_
         )
     residual = hist[-1]["residual"]
     if use_gp:
-        polish = TruePotential(raw)
-        coeff, hist = newton_cc(
-            coeff, beta, masses, polish.pes, dummy, 1e-9, 3, 0.1, dealias_M(coeff.shape[0])
-        )
-        residual = hist[-1]["residual"]
-        hess = polish.last_h
-        # Raise the cosine bandwidth while the highest coefficient is still
-        # visible against the Hessian. A tail below 1e-8 Hartree/Bohr^2 is
-        # the level at which the CBE Hill grid already reproduced a fresh
-        # finite-difference Hessian to 1e-10.
-        bandwidth = hess.shape[0] - 1
-        theta_h, _, _ = cc_grid(bandwidth, beta)
-        predicted, tail = posterior_mean(beta, theta_h, hess)
-        while tail > 1e-8 and bandwidth < 80:
-            bandwidth *= 2
-            theta_h, _, _ = cc_grid(bandwidth, beta)
-            sites = cosine_at(coeff, theta_h)
-            hess = polish.pes(sites, 2)[2]
-            predicted, tail = posterior_mean(beta, theta_h, hess)
-        tau_grid = np.arange(nq) * beta / nq
-        theta = 2.0 * np.pi * tau_grid / beta
-        predicted, tail = posterior_mean(beta, theta, hess)
-        _add(calls, gate.as_dict())
-        _add(calls, polish.as_dict())
-        calls["observations"] = gate.model.n
-        calls["length_scale"] = gate.model.length_scale
-        calls["sigma2"] = gate.model.sigma2
-        inv = 1.0 / np.sqrt(masses)
-        w = inv[None, :, None] * predicted * inv[None, None, :]
-        frames = cosine_path(coeff, beta, tau_grid)[0]
-        energy, _, _ = raw(frames, 0)
-        calls["energy"] += len(energy)
+        frames_w, frames = fluctuation_samples(coeff, beta, masses, gate.pes, dummy, nq)
+        w = frames_w
+        energy = gate.true_energies(frames)
+        uniq, _, _ = _unique_fold(frames)
+        stats, _, _ = gate.hessian_check(uniq)
+        calls = gate.as_dict()
+        calls["hessian_check"] = stats
+        tail = None
     else:
         frames_w, frames = fluctuation_samples(coeff, beta, masses, pes, dummy, nq)
         w = frames_w
