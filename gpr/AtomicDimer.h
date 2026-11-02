@@ -653,22 +653,17 @@ public:
     /// than a dimer step, so a force-driven search stops anywhere on that
     /// ridge. Starting from the measured `cartesian_hessian` (eV/A^2),
     /// partitioned rational-function steps on the oracle maximize along the
-    /// lowest mode and minimize along all others. The model is carried in
-    /// the internal coordinates of the Gabriel-graph chart at the start
-    /// (the Cartesian Hessian pulled back through the pseudo-inverse of the
-    /// Wilson matrix) and rebuilt as a mass-weighted Cartesian matrix at
-    /// every geometry, so the stiff modes of a fragment follow it as it
-    /// turns; each measured gradient change updates it by Bofill, rigid
-    /// motion is projected at the current geometry, and a Cartesian trust
-    /// radius starts at the translation limit. A radius-cut trial is
-    /// retracted onto the chart, so a step along a torsion follows the
-    /// torsion; an interior step is the model's stationary point and is
-    /// taken as proposed. The two-sided defect of the modelled energy change over
-    /// the step measured, beyond the energy a force at the convergence
-    /// threshold makes over that step in the configured norm, scores each
-    /// step under the scale-free trust-region thresholds: a low score
-    /// rejects the step and halves the radius, a high score after a
-    /// clamped step doubles it. After a rejected step, and before an
+    /// lowest mode and minimize along all others, with a Bofill update of a
+    /// mass-weighted model from each measured gradient, rigid motion
+    /// projected at the current geometry, and a Cartesian trust radius
+    /// that starts at the translation limit. Two defects score a step: the
+    /// two-sided defect of the modelled energy change beyond the energy a
+    /// force at the convergence threshold makes over the step, in the
+    /// configured norm, under the scale-free trust-region thresholds, and
+    /// the defect of the modelled gradient at the trial, g + B s, against
+    /// the measured one, which must stay inside the force tolerance in the
+    /// same norm. Either rejects the step and halves the radius; a step
+    /// both accept after a clamped proposal doubles it. After a rejected step, and before an
     /// index-one model ends the walk, the model's two lowest modes, and
     /// every further mode whose curvature lies within `resolution`
     /// (eV/A^2 amu, the empirical resolution of the measurement that
