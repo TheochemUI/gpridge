@@ -183,6 +183,7 @@ public:
     void verifyRefinementCorrectsAWrongSoftCurvature();
     void verifyRefinementHonoursEveryOracleProbeBudget();
     void verifyIndexOneRefinementRefreshHonoursOracleBudget();
+    void verifyMeasuredRefreshKeepsUnmeasuredCurvature();
     void verifyRefinementAbandonsALinearDescent(double slope, double floor,
                                                 std::size_t expected_calls,
                                                 double max_step);
