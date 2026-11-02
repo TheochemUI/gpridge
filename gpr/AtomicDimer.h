@@ -808,6 +808,12 @@ public:
         return measured_index_zero_resolution_;
     }
 
+    /// Hessian of the fitted posterior mean at the final midpoint, on all
+    /// 3N Cartesian coordinates (eV/A^2), symmetrized; empty without a
+    /// fitted model or a midpoint. No oracle call: the surrogate's own
+    /// curvature, which proposes where a measurement should look.
+    [[nodiscard]] Eigen::MatrixXd gpMeanHessianAtMidpoint();
+
     /// Evaluate exactly one GP-surrogate relaxation action without invoking the
     /// accurate potential. The initialized dimer parameters, model, observation
     /// set, force norm, and trust/globalization policy are all reused.
