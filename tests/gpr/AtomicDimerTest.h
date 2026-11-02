@@ -184,6 +184,7 @@ public:
     void verifyRefinementHonoursEveryOracleProbeBudget();
     void verifyIndexOneRefinementRefreshHonoursOracleBudget();
     void verifyMeasuredRefreshKeepsUnmeasuredCurvature();
+    void verifyOwnedCurvatureProbes(bool check_budget, bool owner_failure);
     void verifyRefinementAbandonsALinearDescent(double slope, double floor,
                                                 std::size_t expected_calls,
                                                 double max_step);
