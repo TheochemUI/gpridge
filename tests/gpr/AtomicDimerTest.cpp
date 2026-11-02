@@ -11974,6 +11974,78 @@ TEST_F(AtomicDimerTest,
     verifyIndexOneRefinementRefreshHonoursOracleBudget();
 }
 
+void AtomicDimerTest::verifyMeasuredRefreshKeepsUnmeasuredCurvature()
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.dimer_sep = 1e-3;
+    dimer.transition_param.max_step_length = 0.05;
+    dimer.stop_citeria_dimer.force = 0.02;
+    dimer.max_iter_new_pairs.outer = 10;
+    dimer.atoms_config.atomic_masses = Eigen::Vector3d::Ones();
+    std::fill_n(dimer.atoms_config.cell, 9, 0.0);
+    dimer.atoms_config.cell[0] = dimer.atoms_config.cell[4] =
+        dimer.atoms_config.cell[8] = 40.0;
+    const Eigen::Index dof = reference.cols();
+    const Eigen::MatrixXd physical =
+        gpr::optim::massWeightedPhysicalCurvatureBasis(reference,
+                                                       dimer.atoms_config);
+    ASSERT_EQ(physical.cols(), 6);
+    Eigen::MatrixXd prior = Eigen::MatrixXd::Identity(6, 6);
+    prior(0, 0) = -10.0;
+    prior(1, 1) = 0.05;
+    prior(2, 2) = 0.1;
+    Eigen::MatrixXd exact = prior;
+    exact(0, 0) = -11.0;
+    exact(0, 2) = exact(2, 0) = 1.0;
+    const Eigen::MatrixXd hessian = physical * exact * physical.transpose();
+    const Eigen::VectorXd gradient = 0.01 * physical.col(1);
+    std::size_t calls = 0;
+    pot::PotentialWrapper oracle([&](long n, const double* positions,
+                                     const int*, double* forces, double* energy,
+                                     double*, const double*) {
+        ++calls;
+        const Eigen::VectorXd x =
+            Eigen::Map<const Eigen::VectorXd>(positions, 3 * n);
+        const Eigen::VectorXd displacement = x - reference.row(0).transpose();
+        *energy = gradient.dot(displacement) +
+                  0.5 * displacement.dot(hessian * displacement);
+        Eigen::Map<Eigen::VectorXd>(forces, 3 * n) =
+            -(gradient + hessian * displacement);
+    });
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gradient.transpose();
+    dimer.middle_point_final = midpoint;
+
+    // The first step lies in a direction the prior already measures.
+    // Its two fresh steering actions identify the exact index-one model;
+    // their completion preserves the positive unmeasured complement.
+    ASSERT_TRUE(dimer.refineSaddleFromMeasuredHessian(
+        physical * prior * physical.transpose(), oracle));
+    EXPECT_TRUE(dimer.lastRefinementReachedIndexOne());
+    EXPECT_EQ(totalRecoveryCalls(calls), 3u);
+    EXPECT_EQ(dimer.getNumEvaluations(), 3);
+    const gpr::Observation retained = dimer.middle_point_init;
+    EXPECT_LE(dimer.forceNormForConvergence(retained),
+              dimer.stop_citeria_dimer.force);
+    EXPECT_NEAR((retained.R - reference).norm(), 0.05, 1e-12);
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(exact);
+    ASSERT_EQ(spectrum.info(), Eigen::Success);
+    EXPECT_LT(spectrum.eigenvalues()(0), 0.0);
+    EXPECT_GT(spectrum.eigenvalues()(1), 0.0);
+    const Eigen::VectorXd mode = physical * spectrum.eigenvectors().col(0);
+    EXPECT_GT(std::abs(dimer.orient_init.row(0).dot(mode)), 0.99);
+}
+
+TEST_F(AtomicDimerTest, MeasuredRefreshKeepsUnmeasuredCurvature)
+{
+    verifyMeasuredRefreshKeepsUnmeasuredCurvature();
+}
+
 TEST(RestrictedPartitionedRfoTest, RestrictsBothPartitionsWithOneScaling)
 {
     const Eigen::Vector2d curvature(-0.07, -0.001);
