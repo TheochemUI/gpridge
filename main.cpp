@@ -2488,6 +2488,8 @@ struct SurrogateIndexProbe {
     int calls = 0;
     Eigen::MatrixXd cartesian_hessian;
     gpr::Observation rows;
+    /// Why no proposal was made, when none was.
+    std::string declined;
 };
 
 SurrogateIndexProbe probeSurrogateIndex(const CliArgs& cli,
@@ -2497,7 +2499,10 @@ SurrogateIndexProbe probeSurrogateIndex(const CliArgs& cli,
 {
     SurrogateIndexProbe out;
     Eigen::MatrixXd hessian = dimer.gpMeanHessianAtMidpoint();
-    if (hessian.size() == 0) return out;
+    if (hessian.size() == 0) {
+        out.declined = "no surrogate Hessian at the midpoint";
+        return out;
+    }
     const auto& atoms = dimer.atoms_config;
     gpr::Coord positions;
     aux::ProblemSetUp setup;
@@ -2506,16 +2511,28 @@ SurrogateIndexProbe probeSurrogateIndex(const CliArgs& cli,
     const Eigen::VectorXd center = positions.row(0).transpose();
     const Eigen::Index dof = center.size();
     const Eigen::VectorXd& masses = atoms.atomic_masses;
-    if (hessian.rows() != dof || masses.size() * 3 != dof) return out;
+    if (hessian.rows() != dof || masses.size() * 3 != dof) {
+        out.declined = "surrogate Hessian of " +
+                       std::to_string(hessian.rows()) + " coordinates against " +
+                       std::to_string(dof) + " positions and " +
+                       std::to_string(masses.size()) + " masses";
+        return out;
+    }
     Eigen::VectorXd root(dof);
     for (Eigen::Index k = 0; k < dof; ++k) root(k) = std::sqrt(masses(k / 3));
     const auto proposal =
         gpr::optim::analyzeStencilIndex(hessian, center, masses);
-    if (!proposal.valid || proposal.modes.cols() < 2) return out;
+    if (!proposal.valid || proposal.modes.cols() < 2) {
+        out.declined = "surrogate spectrum not resolved";
+        return out;
+    }
     // The surrogate's second-lowest mode, as a Cartesian direction; the
     // probe pairs it with the dimer's measured mode.
     Eigen::VectorXd direction = proposal.modes.col(1).cwiseQuotient(root);
-    if (!(direction.norm() > 0.0) || !direction.allFinite()) return out;
+    if (!(direction.norm() > 0.0) || !direction.allFinite()) {
+        out.declined = "surrogate second mode has no Cartesian direction";
+        return out;
+    }
     direction.normalize();
     out.proposed = true;
     const WeakPairProbe probe =
@@ -2805,6 +2822,9 @@ static int runGprd(int argc, char** argv)
                 const auto surrogate = probeSurrogateIndex(
                     cli, atomic_dimer, validation_cell, potential);
                 index_check_calls += surrogate.calls;
+                if (!surrogate.proposed && shouldReportProcessStatus())
+                    std::cout << "Surrogate index probe: " << surrogate.declined
+                              << "; measuring the complete stencil.\n";
                 if (surrogate.proposed && shouldReportProcessStatus())
                     std::cout << "Surrogate index probe: Ritz curvatures "
                               << std::setprecision(8) << surrogate.lower
