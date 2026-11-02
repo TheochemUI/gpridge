@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -12046,6 +12047,242 @@ TEST_F(AtomicDimerTest, MeasuredRefreshKeepsUnmeasuredCurvature)
 {
     verifyMeasuredRefreshKeepsUnmeasuredCurvature();
 }
+
+
+void AtomicDimerTest::verifyOwnedCurvatureProbes(
+    bool check_budget, bool owner_failure)
+{
+    initializeRecoveryCommunicator();
+    int rank = 0;
+    int ranks = 1;
+#ifdef GPR_HAVE_MPI
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &ranks);
+#endif
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    for (auto& lattice_vector: dimer.cell_dimensions)
+        lattice_vector.setZero();
+    for (Eigen::Index axis = 0; axis < 3; ++axis)
+        dimer.cell_dimensions[axis](axis) = 30.0;
+    std::fill_n(dimer.atoms_config.cell, 9, 0.0);
+    dimer.atoms_config.atomic_masses = Eigen::Vector3d::Ones();
+    dimer.E_zero_level = gpr::FieldMatrixd::Constant(1, 1, 0x1p40);
+    dimer.middle_point_init.R = reference;
+    dimer.middle_point_init.E = gpr::FieldMatrixd::Constant(1, 1, -31.25);
+    dimer.middle_point_init.G = gpr::Coord::Constant(1, reference.cols(), 0.0625);
+    dimer.middle_point_final = dimer.middle_point_init;
+    dimer.orient_final = dimer.orient_init;
+    dimer.curvature_final = -0.5;
+    dimer.final_converged_ = true;
+    dimer.last_refinement_reached_index_one_ = true;
+    dimer.all_obs = dimer.middle_point_init;
+    dimer.markObservedDataChanged();
+    dimer.setOracleBatchChunk(0);
+
+    const gpr::Observation training = dimer.all_obs;
+    const gpr::Observation initial = dimer.middle_point_init;
+    const gpr::Observation final = dimer.middle_point_final;
+    const gpr::Coord initial_orientation = dimer.orient_init;
+    const gpr::Coord final_orientation = dimer.orient_final;
+    const auto energy_zero = dimer.E_zero_level;
+    const auto factor_epoch = dimer.gpr_model->factorEpoch();
+    const bool full_refit = dimer.curvature_requires_full_refit_;
+    const auto expect_unchanged = [&]() {
+        EXPECT_EQ(dimer.all_obs.R, training.R);
+        EXPECT_EQ(dimer.all_obs.E, training.E);
+        EXPECT_EQ(dimer.all_obs.G, training.G);
+        EXPECT_EQ(dimer.middle_point_init.R, initial.R);
+        EXPECT_EQ(dimer.middle_point_init.E, initial.E);
+        EXPECT_EQ(dimer.middle_point_init.G, initial.G);
+        EXPECT_EQ(dimer.middle_point_final.R, final.R);
+        EXPECT_EQ(dimer.middle_point_final.E, final.E);
+        EXPECT_EQ(dimer.middle_point_final.G, final.G);
+        EXPECT_EQ(dimer.orient_init, initial_orientation);
+        EXPECT_EQ(dimer.orient_final, final_orientation);
+        EXPECT_EQ(dimer.E_zero_level, energy_zero);
+        EXPECT_EQ(dimer.gpr_model->factorEpoch(), factor_epoch);
+        EXPECT_EQ(dimer.curvature_requires_full_refit_, full_refit);
+        EXPECT_DOUBLE_EQ(dimer.curvature_final, -0.5);
+        EXPECT_TRUE(dimer.final_converged_);
+        EXPECT_TRUE(dimer.last_refinement_reached_index_one_);
+        EXPECT_EQ(dimer.getOracleBatchChunk(), 0);
+    };
+    const auto expect_collective_result = [&](bool actual, bool expected) {
+        int minimum = actual ? 1 : 0;
+        int maximum = minimum;
+#ifdef GPR_HAVE_MPI
+        MPI_Allreduce(MPI_IN_PLACE, &minimum, 1, MPI_INT, MPI_MIN,
+                      MPI_COMM_WORLD);
+        MPI_Allreduce(MPI_IN_PLACE, &maximum, 1, MPI_INT, MPI_MAX,
+                      MPI_COMM_WORLD);
+#endif
+        EXPECT_EQ(minimum, expected ? 1 : 0);
+        EXPECT_EQ(maximum, expected ? 1 : 0);
+        return minimum == (expected ? 1 : 0) &&
+               maximum == (expected ? 1 : 0);
+    };
+
+    gpr::Coord positions(4, reference.cols());
+    for (Eigen::Index row = 0; row < positions.rows(); ++row) {
+        positions.row(row) = reference;
+        positions(row, 0) = static_cast<double>(row + 1);
+    }
+    gpr::Coord proposed = positions;
+    if (rank != 0) {
+        if (rank % 2 == 1)
+            proposed.resize(0, 0);
+        else
+            proposed = gpr::Coord::Constant(
+                1, 1, std::numeric_limits<double>::quiet_NaN());
+    }
+    gpr::Observation expected;
+    expected.R = positions;
+    expected.E.resize(4, 1);
+    expected.G.resize(4, reference.cols());
+    for (Eigen::Index row = 0; row < positions.rows(); ++row) {
+        expected.E(row, 0) = 0x1p20 + 0.125 * positions(row, 0);
+        for (Eigen::Index col = 0; col < positions.cols(); ++col)
+            expected.G(row, col) =
+                col == 2 ? -0.0
+                         : static_cast<double>(col + 1) * positions(row, col);
+    }
+
+    std::size_t scalar_calls = 0;
+    std::size_t batch_calls = 0;
+    std::array<std::size_t, 4> hits{};
+    pot::PotentialWrapper oracle([&](long n, const double* point,
+                                     const int* numbers, double* forces,
+                                     double* energy, double*, const double* box) {
+        ++scalar_calls;
+        EXPECT_EQ(n, 3);
+        if (n != 3) throw std::runtime_error("incorrect probe composition");
+        const int row = static_cast<int>(point[0]) - 1;
+        EXPECT_GE(row, 0);
+        EXPECT_LT(row, 4);
+        if (row < 0 || row >= 4)
+            throw std::runtime_error("incorrect probe geometry");
+        ++hits[static_cast<std::size_t>(row)];
+        for (Eigen::Index col = 0; col < positions.cols(); ++col) {
+            EXPECT_EQ(std::bit_cast<std::uint64_t>(point[col]),
+                      std::bit_cast<std::uint64_t>(positions(row, col)));
+            EXPECT_DOUBLE_EQ(box[col], col % 4 == 0 ? 30.0 : 0.0);
+        }
+        for (long atom = 0; atom < n; ++atom) EXPECT_EQ(numbers[atom], 1);
+        if (owner_failure && row == 1)
+            throw std::runtime_error("refused second probe geometry");
+        *energy = expected.E(row, 0);
+        for (Eigen::Index col = 0; col < positions.cols(); ++col)
+            forces[col] = -expected.G(row, col);
+    });
+    oracle.setForceBatch(pot::PotentialWrapper::ForceBatchFn(
+        [&](long, std::size_t, const double*, const int*, double*, double*,
+            const double*) {
+            ++batch_calls;
+            throw std::runtime_error("curvature probes require scalar calls");
+        }));
+
+    const auto expect_empty = [](const gpr::Observation& raw) {
+        EXPECT_EQ(raw.R.size(), 0);
+        EXPECT_EQ(raw.E.size(), 0);
+        EXPECT_EQ(raw.G.size(), 0);
+    };
+    const auto expect_raw = [&](const gpr::Observation& raw) {
+        ASSERT_EQ(raw.R.rows(), expected.R.rows());
+        ASSERT_EQ(raw.R.cols(), expected.R.cols());
+        ASSERT_EQ(raw.E.rows(), expected.E.rows());
+        ASSERT_EQ(raw.E.cols(), expected.E.cols());
+        ASSERT_EQ(raw.G.rows(), expected.G.rows());
+        ASSERT_EQ(raw.G.cols(), expected.G.cols());
+        for (Eigen::Index row = 0; row < positions.rows(); ++row) {
+            EXPECT_EQ(std::bit_cast<std::uint64_t>(raw.E(row, 0)),
+                      std::bit_cast<std::uint64_t>(expected.E(row, 0)));
+            for (Eigen::Index col = 0; col < positions.cols(); ++col) {
+                EXPECT_EQ(std::bit_cast<std::uint64_t>(raw.R(row, col)),
+                          std::bit_cast<std::uint64_t>(expected.R(row, col)));
+                EXPECT_EQ(std::bit_cast<std::uint64_t>(raw.G(row, col)),
+                          std::bit_cast<std::uint64_t>(expected.G(row, col)));
+            }
+        }
+    };
+
+    ASSERT_EQ(dimer.getNumEvaluations(), 0);
+    gpr::Observation raw = expected;
+    if (check_budget) {
+        dimer.setMaxOracleCalls(3);
+        const bool measured = dimer.measureCurvatureProbes(proposed, oracle, raw);
+        ASSERT_TRUE(expect_collective_result(measured, false));
+        expect_empty(raw);
+        EXPECT_EQ(totalRecoveryCalls(scalar_calls), 0u);
+        EXPECT_EQ(dimer.getNumEvaluations(), 0);
+        expect_unchanged();
+        dimer.setMaxOracleCalls(4);
+        raw = expected;
+    }
+
+    const bool measured = dimer.measureCurvatureProbes(proposed, oracle, raw);
+    ASSERT_TRUE(expect_collective_result(measured, !owner_failure));
+    const std::uint64_t attempts =
+        owner_failure ? (ranks == 1 ? 2u : ranks == 2 ? 3u : 4u) : 4u;
+    EXPECT_EQ(totalRecoveryCalls(scalar_calls), attempts);
+    EXPECT_EQ(dimer.getNumEvaluations(), attempts);
+    EXPECT_EQ(totalRecoveryCalls(batch_calls), 0u);
+    for (std::size_t row = 0; row < hits.size(); ++row) {
+        const std::uint64_t expected_hits =
+            !owner_failure || row < 2 || (row == 2 && ranks > 1) ||
+                    (row == 3 && ranks > 2)
+                ? 1u
+                : 0u;
+        EXPECT_EQ(totalRecoveryCalls(hits[row]), expected_hits);
+    }
+    if (owner_failure)
+        expect_empty(raw);
+    else
+        expect_raw(raw);
+    expect_unchanged();
+
+    if (check_budget) {
+        // Both exhausted and insufficient remaining budgets refuse the batch.
+        for (const gpr::Index_t limit: {4u, 7u}) {
+            dimer.setMaxOracleCalls(limit);
+            raw = expected;
+            const bool more = dimer.measureCurvatureProbes(proposed, oracle, raw);
+            ASSERT_TRUE(expect_collective_result(more, false));
+            expect_empty(raw);
+            EXPECT_EQ(totalRecoveryCalls(scalar_calls), 4u);
+            EXPECT_EQ(dimer.getNumEvaluations(), 4);
+            expect_unchanged();
+        }
+        dimer.setMaxOracleCalls(0);
+        // A single participant's frozen context refuses every participant.
+        if (rank == (ranks > 1 ? 1 : 0))
+            dimer.atoms_config.is_frozen(0, 0) = FROZEN_ATOM;
+        raw = expected;
+        const bool frozen = dimer.measureCurvatureProbes(proposed, oracle, raw);
+        ASSERT_TRUE(expect_collective_result(frozen, false));
+        expect_empty(raw);
+        EXPECT_EQ(totalRecoveryCalls(scalar_calls), 4u);
+        EXPECT_EQ(dimer.getNumEvaluations(), 4);
+        expect_unchanged();
+        dimer.atoms_config.is_frozen(0, 0) = MOVING_ATOM;
+    }
+}
+
+TEST_F(AtomicDimerTest, CurvatureProbesUseOneOwnedScalarAcquisition)
+{
+    verifyOwnedCurvatureProbes(false, false);
+}
+
+TEST_F(AtomicDimerTest, CurvatureProbesReserveWholeBatchBudget)
+{
+    verifyOwnedCurvatureProbes(true, false);
+}
+
+TEST_F(AtomicDimerTest, CurvatureProbeOwnerFailureIsCollective)
+{
+    verifyOwnedCurvatureProbes(false, true);
+}
+
 
 TEST(RestrictedPartitionedRfoTest, RestrictsBothPartitionsWithOneScaling)
 {
