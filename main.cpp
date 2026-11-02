@@ -2795,13 +2795,13 @@ static int runGprd(int argc, char** argv)
                 atomic_dimer.execute(potential);
                 continue;
             }
-            // The first converged midpoint is judged by the surrogate before
-            // the complete stencil is spent on it: the posterior mean's
-            // second mode is probed by four calls, and a proven soft second
+            // A converged midpoint is judged by the surrogate before the
+            // complete stencil is spent on it: the posterior mean's second
+            // mode is probed by four calls, and a proven soft second
             // negative mode seeds the measured refinement from the
-            // corrected surrogate Hessian. The stencil then judges the
-            // refinement's end point, as it would have judged this one.
-            if (round == 0 && restarts > 0 && continued_direction.size() == 0) {
+            // corrected surrogate Hessian. The stencil judges only a
+            // midpoint the probe cannot refuse, within the restart bound.
+            if (round < restarts && continued_direction.size() == 0) {
                 const auto surrogate = probeSurrogateIndex(
                     cli, atomic_dimer, validation_cell, potential);
                 index_check_calls += surrogate.calls;
