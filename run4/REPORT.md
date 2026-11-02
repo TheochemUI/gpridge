@@ -67,6 +67,8 @@ A GP with a zero prior Hessian, trained on the single gradient at that geometry,
 
 Intel Xeon, 8 logical CPUs. MemTotal 49342768 kB. Linux 6.12.94+. Python 3.12.3, NumPy 2.5.4, SciPy 1.18.1, tblite 0.8.0.
 
+The cokriging comparison, with Hessian observations added to training, is in `COKRIGING.md`.
+
 ## Reproduction
 
 ```
