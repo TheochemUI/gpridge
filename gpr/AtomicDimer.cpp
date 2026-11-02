@@ -2624,11 +2624,13 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 measured_here = true;
                 return true;
             }
+            Eigen::MatrixXd measured_basis(dof, 2);
+            Eigen::MatrixXd measured_actions(dof, 2);
             for (Eigen::Index k = 0; k < 2; ++k) {
                 const Eigen::VectorXd mode = basis * modes.col(k);
                 Eigen::VectorXd direction = mode.cwiseQuotient(root);
                 const double norm = direction.norm();
-                if (!(norm > 0.0)) continue;
+                if (!(norm > 0.0) || !std::isfinite(norm)) return false;
                 direction *= dimer_sep / norm;
                 gpr::Observation action;
                 if (!probe(x + direction, action)) return false;
@@ -2636,9 +2638,19 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 const Eigen::VectorXd y = (action.G.row(0) - current.G.row(0))
                                               .transpose()
                                               .cwiseQuotient(root);
-                if (!y.allFinite()) return false;
-                bofill(s, y);
+                const double length = mode.dot(s);
+                if (!y.allFinite() || !(length > 0.0) ||
+                    !std::isfinite(length))
+                    return false;
+                measured_basis.col(k) = mode;
+                measured_actions.col(k) = y / length;
             }
+            // Fresh actions constrain their measured block and cross terms.
+            // The unmeasured block retains its model curvature.
+            Eigen::MatrixXd refreshed = gpr::optim::completeMeasuredHessian(
+                model, measured_basis, measured_actions);
+            if (refreshed.rows() != dof) return false;
+            model = std::move(refreshed);
             refresh_due = false;
             measured_here = true;
             ++refreshes;
