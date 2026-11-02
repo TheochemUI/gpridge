@@ -1169,6 +1169,13 @@ private:
                             bool* measured_boundary = nullptr);
     /// Apply the internal-coordinate retraction without a GP radius.
     bool retractTranslationGeometry(const gpr::Coord& R, gpr::Coord& R_new);
+    /// Retract the step from R to R_new onto the linearized internal-
+    /// coordinate chart at R, after scaling it to the per-primitive
+    /// internal trust radii when `scale_to_internal_trust` holds. False
+    /// leaves R_new as supplied: no chart, no step, or a retraction that
+    /// returns R.
+    bool retractOntoInternalChart(const gpr::Coord& R, gpr::Coord& R_new,
+                                  bool scale_to_internal_trust);
 
     struct InterAtomicTrustDistance {
         double distance = std::numeric_limits<double>::infinity();

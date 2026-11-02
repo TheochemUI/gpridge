@@ -2683,14 +2683,18 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             curvature, projected, cartesian_modes, radius);
         if (!proposal.valid) break;
         const bool clamped = proposal.boundary;
-        // The trial is retracted onto the linearized internal-coordinate
-        // chart at the current geometry, as every midpoint step is: a step
-        // along a torsion then follows the torsion rather than its
-        // Cartesian tangent. The model is scored at the point measured.
+        // An interior step is the model's own stationary point and is
+        // taken as proposed. A step the radius cuts is a direction the
+        // model follows beyond its stationary point, and it is retracted
+        // onto the linearized internal-coordinate chart at the current
+        // geometry, as midpoint steps are, so a step along a torsion
+        // follows the torsion rather than its Cartesian tangent. The model
+        // is scored at the point measured.
         gpr::Coord trial_geometry(1, dof);
         trial_geometry.row(0) = (x + proposal.cartesian_step).transpose();
         const bool retracted =
-            retractTranslationGeometry(current.R, trial_geometry);
+            clamped &&
+            retractOntoInternalChart(current.R, trial_geometry, false);
         const Eigen::VectorXd displacement =
             trial_geometry.row(0).transpose() - x;
         if (!displacement.allFinite() || !(displacement.norm() > 0.0)) break;
@@ -3945,6 +3949,13 @@ bool AtomicDimer::retractTranslation(const gpr::Coord& R, gpr::Coord& R_new,
 bool AtomicDimer::retractTranslationGeometry(const gpr::Coord& R,
                                              gpr::Coord& R_new)
 {
+    return retractOntoInternalChart(R, R_new, true);
+}
+
+bool AtomicDimer::retractOntoInternalChart(const gpr::Coord& R,
+                                           gpr::Coord& R_new,
+                                           bool scale_to_internal_trust)
+{
     if (R.rows() != 1 || R_new.rows() != 1 || R.cols() != R_new.cols() ||
         R.cols() < 6 || R.cols() % 3 != 0 || !R.allFinite() ||
         !R_new.allFinite()) {
@@ -3971,8 +3982,13 @@ bool AtomicDimer::retractTranslationGeometry(const gpr::Coord& R,
         if (primitives.empty()) return false;
         const gpr::geometry::InternalCoordinateSet coords(
             n_atoms, std::move(moving), std::move(primitives), cell);
+        // Surrogate midpoint steps also honour the per-primitive internal
+        // trust radii; a measured and scored step keeps its own radius and
+        // takes the chart retraction alone.
         const Eigen::VectorXd retracted =
-            gpr::geometry::retractRestrictedStep(coords, positions, step);
+            scale_to_internal_trust
+                ? gpr::geometry::retractRestrictedStep(coords, positions, step)
+                : coords.retractLinearized(positions, step);
         if (retracted.size() != positions.size() || !retracted.allFinite())
             return false;
         if ((retracted.array() == positions.array()).all()) return false;
