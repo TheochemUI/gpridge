@@ -2492,20 +2492,85 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     Eigen::VectorXd root(dof);
     for (Eigen::Index k = 0; k < dof; ++k)
         root(k) = std::sqrt(masses(k / 3));
-    // The model lives on all 3N mass-weighted coordinates; each step
-    // projects it onto the vibrational complement of rigid motion at the
-    // current geometry, so the rotation a long walk accumulates against a
-    // basis fixed at the start does not appear as a flat mode.
-    Eigen::MatrixXd model =
-        (0.5 * (cartesian_hessian + cartesian_hessian.transpose()))
-            .cwiseProduct(root.cwiseInverse() *
-                          root.cwiseInverse().transpose());
+    const Eigen::MatrixXd inverse_mass_weight =
+        root.cwiseInverse() * root.cwiseInverse().transpose();
+    const Eigen::MatrixXd cartesian_model =
+        0.5 * (cartesian_hessian + cartesian_hessian.transpose());
     const auto vibrational = [&](const Eigen::VectorXd& positions) {
         gpr::Coord geometry(1, positions.size());
         geometry.row(0) = positions.transpose();
         return gpr::optim::massWeightedPhysicalCurvatureBasis(geometry,
                                                               atoms_config);
     };
+    // The model is carried in the internal coordinates of the chart at the
+    // origin, the bonds, bends and torsions of the Gabriel graph, and is
+    // rebuilt as a mass-weighted matrix on all 3N Cartesian coordinates at
+    // every geometry; each step projects it onto the vibrational complement
+    // of rigid motion there. A Cartesian Hessian carried over a torsion
+    // keeps the stiff modes of the rotated fragment where they were, and
+    // every transverse step it proposes is then wrong. Without a chart
+    // that spans the vibrational space, the Cartesian model stands.
+    const auto build_chart =
+        [&]() -> std::unique_ptr<gpr::geometry::InternalCoordinateSet> {
+        const int n_atoms = static_cast<int>(dof / 3);
+        std::array<double, 9> cell{};
+        std::copy_n(atoms_config.cell, cell.size(), cell.begin());
+        std::vector<char> moving(static_cast<std::size_t>(n_atoms), 1);
+        if (atoms_config.is_frozen.rows() == 1 &&
+            atoms_config.is_frozen.cols() == n_atoms) {
+            for (int atom = 0; atom < n_atoms; ++atom)
+                moving[static_cast<std::size_t>(atom)] =
+                    atoms_config.is_frozen(0, atom) == 0 ? 1 : 0;
+        }
+        try {
+            auto primitives = gpr::geometry::primitiveTopologyFromGeometry(
+                n_atoms, origin, moving, gpr::geometry::BondGraphKind::Gabriel,
+                cell);
+            if (primitives.empty()) return nullptr;
+            return std::make_unique<gpr::geometry::InternalCoordinateSet>(
+                n_atoms, std::move(moving), std::move(primitives), cell);
+        } catch (const std::invalid_argument&) {
+            return nullptr;
+        } catch (const std::runtime_error&) {
+            return nullptr;
+        }
+    };
+    std::unique_ptr<gpr::geometry::InternalCoordinateSet> chart = build_chart();
+    const auto chart_jacobian = [&](const Eigen::VectorXd& positions) {
+        Eigen::MatrixXd jacobian = chart->jacobian(positions);
+        if (jacobian.cols() != dof && jacobian.rows() == dof)
+            jacobian.transposeInPlace();
+        return jacobian;
+    };
+    // Internal model H_q with B^T H_q B the Cartesian model: H_q is the
+    // pull-back of the Cartesian Hessian through the pseudo-inverse of the
+    // Wilson matrix, and a gradient change y maps to (B^+)^T y.
+    Eigen::MatrixXd internal_model;
+    if (chart) {
+        const Eigen::MatrixXd jacobian = chart_jacobian(origin);
+        Eigen::CompleteOrthogonalDecomposition<Eigen::MatrixXd> decomposition(
+            jacobian);
+        const Eigen::MatrixXd inverse = decomposition.pseudoInverse();
+        if (jacobian.cols() == dof && jacobian.allFinite() &&
+            decomposition.rank() >= vibrational(origin).cols()) {
+            internal_model = inverse.transpose() * cartesian_model * inverse;
+        }
+        if (internal_model.size() == 0 || !internal_model.allFinite())
+            chart.reset();
+    }
+    Eigen::MatrixXd model;
+    const auto rebuild = [&](const Eigen::VectorXd& positions) {
+        if (!chart) return;
+        const Eigen::MatrixXd jacobian = chart_jacobian(positions);
+        const Eigen::MatrixXd cartesian =
+            jacobian.transpose() * internal_model * jacobian;
+        model = (0.5 * (cartesian + cartesian.transpose()))
+                    .cwiseProduct(inverse_mass_weight);
+    };
+    if (chart)
+        rebuild(origin);
+    else
+        model = cartesian_model.cwiseProduct(inverse_mass_weight);
     // Probes stay out of the training set; every rank uses the root's
     // measurement, so every rank takes the same steps.
     const auto probe = [&](const Eigen::VectorXd& position,
@@ -2568,10 +2633,10 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     Eigen::VectorXd lowest;
     // Symmetric secant update (Murtagh-Sargent and Powell-symmetric-Broyden,
     // weighted by the angle between the residual and the step) that makes
-    // the mass-weighted model map ~s~ onto the measured gradient change ~y~.
-    const auto bofill = [&](const Eigen::VectorXd& s,
-                            const Eigen::VectorXd& y) {
-        const Eigen::VectorXd residual = y - model * s;
+    // a model map ~s~ onto the measured gradient change ~y~.
+    const auto secant = [](Eigen::MatrixXd& matrix, const Eigen::VectorXd& s,
+                           const Eigen::VectorXd& y) {
+        const Eigen::VectorXd residual = y - matrix * s;
         const double rs = residual.dot(s);
         const double ss = s.squaredNorm();
         const double rr = residual.squaredNorm();
@@ -2583,7 +2648,27 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
              rs / (ss * ss) * s * s.transpose());
         if (std::abs(rs) > 0.0)
             update += phi * residual * residual.transpose() / rs;
-        if (update.allFinite()) model += 0.5 * (update + update.transpose());
+        if (update.allFinite()) matrix += 0.5 * (update + update.transpose());
+    };
+    // The mass-weighted step ~s~ and gradient change ~y~ update the internal
+    // model through the chart at the current point, and the Cartesian
+    // model is rebuilt there; without a chart they update it directly.
+    const auto bofill = [&](const Eigen::VectorXd& s,
+                            const Eigen::VectorXd& y) {
+        if (!chart) {
+            secant(model, s, y);
+            return;
+        }
+        const Eigen::VectorXd position = current.R.row(0).transpose();
+        const Eigen::MatrixXd jacobian = chart_jacobian(position);
+        const Eigen::CompleteOrthogonalDecomposition<Eigen::MatrixXd>
+            decomposition(jacobian);
+        const Eigen::VectorXd internal_step = jacobian * s.cwiseQuotient(root);
+        const Eigen::VectorXd internal_change =
+            decomposition.pseudoInverse().transpose() * y.cwiseProduct(root);
+        if (!internal_step.allFinite() || !internal_change.allFinite()) return;
+        secant(internal_model, internal_step, internal_change);
+        rebuild(position);
     };
     // Each trial is one oracle call, as each outer iteration of the dimer
     // is; the walk takes the dimer's outer-iteration limit and its oracle
@@ -2593,6 +2678,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
          !oracleBudgetSpent();
          ++trials) {
         const Eigen::VectorXd x = current.R.row(0).transpose();
+        rebuild(x);
         const Eigen::MatrixXd basis = vibrational(x);
         const Eigen::Index n = basis.cols();
         if (n < 2) break;
@@ -2690,17 +2776,26 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         // geometry, as midpoint steps are, so a step along a torsion
         // follows the torsion rather than its Cartesian tangent. The model
         // is scored at the point measured.
-        gpr::Coord trial_geometry(1, dof);
-        trial_geometry.row(0) = (x + proposal.cartesian_step).transpose();
-        const bool retracted =
-            clamped &&
-            retractOntoInternalChart(current.R, trial_geometry, false);
-        const Eigen::VectorXd displacement =
-            trial_geometry.row(0).transpose() - x;
+        Eigen::VectorXd trial_position = x + proposal.cartesian_step;
+        bool retracted = false;
+        if (clamped && chart) {
+            try {
+                const Eigen::VectorXd onto =
+                    chart->retractLinearized(x, proposal.cartesian_step);
+                if (onto.size() == dof && onto.allFinite() &&
+                    !(onto.array() == x.array()).all()) {
+                    trial_position = onto;
+                    retracted = true;
+                }
+            } catch (const std::invalid_argument&) {
+            } catch (const std::runtime_error&) {
+            }
+        }
+        const Eigen::VectorXd displacement = trial_position - x;
         if (!displacement.allFinite() || !(displacement.norm() > 0.0)) break;
         const Eigen::VectorXd weighted = displacement.cwiseProduct(root);
         gpr::Observation trial;
-        if (!probe(trial_geometry.row(0).transpose(), trial)) break;
+        if (!probe(trial_position, trial)) break;
         const double next =
             forceNormForConvergence(trial.R.row(0), trial.G.row(0));
         const Eigen::RowVectorXd cartesian_change =
@@ -3949,13 +4044,6 @@ bool AtomicDimer::retractTranslation(const gpr::Coord& R, gpr::Coord& R_new,
 bool AtomicDimer::retractTranslationGeometry(const gpr::Coord& R,
                                              gpr::Coord& R_new)
 {
-    return retractOntoInternalChart(R, R_new, true);
-}
-
-bool AtomicDimer::retractOntoInternalChart(const gpr::Coord& R,
-                                           gpr::Coord& R_new,
-                                           bool scale_to_internal_trust)
-{
     if (R.rows() != 1 || R_new.rows() != 1 || R.cols() != R_new.cols() ||
         R.cols() < 6 || R.cols() % 3 != 0 || !R.allFinite() ||
         !R_new.allFinite()) {
@@ -3982,13 +4070,8 @@ bool AtomicDimer::retractOntoInternalChart(const gpr::Coord& R,
         if (primitives.empty()) return false;
         const gpr::geometry::InternalCoordinateSet coords(
             n_atoms, std::move(moving), std::move(primitives), cell);
-        // Surrogate midpoint steps also honour the per-primitive internal
-        // trust radii; a measured and scored step keeps its own radius and
-        // takes the chart retraction alone.
         const Eigen::VectorXd retracted =
-            scale_to_internal_trust
-                ? gpr::geometry::retractRestrictedStep(coords, positions, step)
-                : coords.retractLinearized(positions, step);
+            gpr::geometry::retractRestrictedStep(coords, positions, step);
         if (retracted.size() != positions.size() || !retracted.allFinite())
             return false;
         if ((retracted.array() == positions.array()).all()) return false;
