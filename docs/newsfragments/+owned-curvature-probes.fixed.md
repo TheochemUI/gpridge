@@ -1,0 +1,1 @@
+Share weak-pair curvature probes across MPI ranks so each geometry is measured once. Probe batches respect the dimer's remaining oracle budget, retain absolute observations, and report an owner's failure collectively.
