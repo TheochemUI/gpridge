@@ -168,7 +168,10 @@ class Gate:
         self._trim()
         if self.model.n == 0:
             return
-        refit_length = force_length or self._length_n == 0 or self._since_length >= max(4, self._length_n // 4)
+        # The length scale is a property of the residual, not of each new row.
+        # Refit it only when the training set doubles. Every other update
+        # reuses that scale and refactorizes once.
+        refit_length = force_length or self._length_n == 0 or self.model.n >= 2 * max(self._length_n, 1)
         if refit_length:
             spread = np.sqrt(np.mean(np.sum(self.model.z**2, axis=1)))
             spread = float(max(spread, 1e-2))

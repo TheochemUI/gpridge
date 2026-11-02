@@ -37,3 +37,118 @@ def posterior_mean(beta, theta_query, hessians):
     predicted = (basis @ series).reshape(theta_query.shape[0], hessians.shape[1], hessians.shape[2])
     tail = float(np.max(np.abs(series[-1]))) if series.shape[0] else 0.0
     return predicted, tail
+
+
+def _fold(theta):
+    """Map an angle to [0, pi]. The Hessian of a cosine orbit is even."""
+    th = np.mod(np.asarray(theta, dtype=np.float64), 2.0 * np.pi)
+    return np.where(th > np.pi, 2.0 * np.pi - th, th)
+
+
+class PathHessianGP:
+    """Even Gaussian process for the Cartesian Hessian along the orbit.
+
+    The coordinate is cos(theta), so theta and -theta share a row. One
+    squared-exponential length scale is shared by every matrix element.
+    Predictive variances are the ordinary posterior variances of that kernel.
+    """
+
+    def __init__(self, jitter=1e-10):
+        self.jitter = float(jitter)
+        self.theta = np.zeros(0)
+        self.values = np.zeros((0, 0))
+        self._ready = False
+
+    @property
+    def n(self):
+        return int(self.theta.shape[0])
+
+    def add(self, theta, hessians):
+        theta = _fold(theta).reshape(-1)
+        hess = np.asarray(hessians, dtype=np.float64)
+        if hess.ndim == 2:
+            hess = hess.reshape(1, hess.shape[0], hess.shape[1])
+        flat = hess.reshape(hess.shape[0], -1)
+        keep_t = []
+        keep_v = []
+        for i, th in enumerate(theta):
+            if self.n and np.min(np.abs(self.theta - th)) < 1e-8:
+                continue
+            if keep_t and np.min(np.abs(np.asarray(keep_t) - th)) < 1e-8:
+                continue
+            keep_t.append(th)
+            keep_v.append(flat[i])
+        if not keep_t:
+            return 0
+        block_t = np.asarray(keep_t, dtype=np.float64)
+        block_v = np.vstack(keep_v)
+        self.theta = np.concatenate([self.theta, block_t]) if self.n else block_t
+        if self.values.size == 0:
+            self.values = block_v
+        else:
+            self.values = np.vstack([self.values, block_v])
+        self._ready = False
+        return block_t.shape[0]
+
+    def _design(self, length):
+        c = np.cos(self.theta)
+        delta = c[:, None] - c[None, :]
+        kern = np.exp(-0.5 * (delta / length) ** 2)
+        kern.flat[:: kern.shape[0] + 1] += self.jitter
+        return kern
+
+    def fit(self, grid=None):
+        if self.n < 2:
+            self.length = 0.5
+            self._factor()
+            return self.length
+        if grid is None:
+            grid = np.geomspace(0.05, 1.5, 8)
+        best = None
+        best_score = -np.inf
+        y = self.values
+        for ell in grid:
+            kern = self._design(float(ell))
+            try:
+                chol = np.linalg.cholesky(kern)
+            except np.linalg.LinAlgError:
+                continue
+            # One solve per matrix element, profiled signal variance.
+            alpha = np.linalg.solve(chol.T, np.linalg.solve(chol, y))
+            quad = np.sum(y * alpha, axis=0)
+            logdet = 2.0 * np.sum(np.log(np.diag(chol)))
+            sigma2 = np.maximum(quad / self.n, 1e-18)
+            score = float(np.sum(-0.5 * self.n * np.log(sigma2) - 0.5 * logdet))
+            if score > best_score:
+                best_score = score
+                best = float(ell)
+        self.length = 0.4 if best is None else best
+        self._factor()
+        return self.length
+
+    def _factor(self):
+        kern = self._design(self.length)
+        self._chol = np.linalg.cholesky(kern)
+        self._alpha = np.linalg.solve(self._chol.T, np.linalg.solve(self._chol, self.values))
+        # sigma^2 per element, for the predictive variance.
+        quad = np.sum(self.values * self._alpha, axis=0)
+        self._sigma2 = np.maximum(quad / self.n, 0.0)
+        self._ready = True
+
+    def predict(self, theta):
+        """Return Hessians (n, d, d) and the RMS posterior std over elements."""
+        query = _fold(theta).reshape(-1)
+        d = int(round(self.values.shape[1] ** 0.5))
+        if not self._ready:
+            self.fit()
+        c_q = np.cos(query)
+        c_t = np.cos(self.theta)
+        delta = c_q[:, None] - c_t[None, :]
+        cross = np.exp(-0.5 * (delta / self.length) ** 2)
+        mean = cross @ self._alpha
+        # Unit-kernel variance, then scaled by each element's sigma^2.
+        solved = np.linalg.solve(self._chol, cross.T)
+        var_unit = np.maximum(1.0 - np.sum(solved * solved, axis=0), 0.0)
+        var = var_unit[:, None] * self._sigma2[None, :]
+        std = np.sqrt(np.mean(var, axis=1))
+        return mean.reshape(query.shape[0], d, d), std
