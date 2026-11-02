@@ -653,13 +653,17 @@ public:
     /// than a dimer step, so a force-driven search stops anywhere on that
     /// ridge. Starting from the measured `cartesian_hessian` (eV/A^2),
     /// partitioned rational-function steps on the oracle maximize along the
-    /// lowest mode and minimize along all others, with a Bofill update of a
-    /// mass-weighted model from each measured gradient, rigid motion
-    /// projected at the current geometry, and a Cartesian trust radius
-    /// that starts at the translation limit. Each trial is retracted onto
-    /// the linearized internal-coordinate chart at the current geometry,
-    /// as midpoint steps are, so a step along a torsion follows the
-    /// torsion. The two-sided defect of the modelled energy change over
+    /// lowest mode and minimize along all others. The model is carried in
+    /// the internal coordinates of the Gabriel-graph chart at the start
+    /// (the Cartesian Hessian pulled back through the pseudo-inverse of the
+    /// Wilson matrix) and rebuilt as a mass-weighted Cartesian matrix at
+    /// every geometry, so the stiff modes of a fragment follow it as it
+    /// turns; each measured gradient change updates it by Bofill, rigid
+    /// motion is projected at the current geometry, and a Cartesian trust
+    /// radius starts at the translation limit. A radius-cut trial is
+    /// retracted onto the chart, so a step along a torsion follows the
+    /// torsion; an interior step is the model's stationary point and is
+    /// taken as proposed. The two-sided defect of the modelled energy change over
     /// the step measured, beyond the energy a force at the convergence
     /// threshold makes over that step in the configured norm, scores each
     /// step under the scale-free trust-region thresholds: a low score
@@ -1169,13 +1173,6 @@ private:
                             bool* measured_boundary = nullptr);
     /// Apply the internal-coordinate retraction without a GP radius.
     bool retractTranslationGeometry(const gpr::Coord& R, gpr::Coord& R_new);
-    /// Retract the step from R to R_new onto the linearized internal-
-    /// coordinate chart at R, after scaling it to the per-primitive
-    /// internal trust radii when `scale_to_internal_trust` holds. False
-    /// leaves R_new as supplied: no chart, no step, or a retraction that
-    /// returns R.
-    bool retractOntoInternalChart(const gpr::Coord& R, gpr::Coord& R_new,
-                                  bool scale_to_internal_trust);
 
     struct InterAtomicTrustDistance {
         double distance = std::numeric_limits<double>::infinity();
