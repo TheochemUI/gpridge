@@ -184,6 +184,7 @@ public:
     void verifyRefinementHonoursEveryOracleProbeBudget();
     void verifyIndexOneRefinementRefreshHonoursOracleBudget();
     void verifyRefinementAbandonsALinearDescent(double slope, double floor,
+                                                std::size_t expected_calls,
                                                 double max_step);
     void verifyIndexZeroRefinementClimbs(double gradient, double tolerance,
                                          double mass = 1.0);
