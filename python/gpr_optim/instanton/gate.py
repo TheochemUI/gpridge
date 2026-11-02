@@ -243,11 +243,16 @@ class Gate:
 
     def observe_true(self, x):
         """True energies and gradients at x, then a refit. Returns both."""
+        energy, grad, added = self.collect_true(x)
+        if added or not self.model._ready:
+            self._fit()
+        return energy, grad, added
+
+    def collect_true(self, x):
+        """True energies and gradients, appended and not yet refit."""
         x = np.asarray(x, dtype=np.float64).reshape(-1, self.x_s.size)
         energy, grad = self._true_gradient(x)
         added = self._append(x, energy, grad)
-        if added or not self.model._ready:
-            self._fit()
         return energy, grad, added
 
     def pes(self, x, deriv):
