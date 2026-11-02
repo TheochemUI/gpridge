@@ -73,7 +73,7 @@ def discover(output: Path) -> None:
     print("PySR", importlib.metadata.version("pysr"))
     rng = np.random.default_rng(42)
     x = np.exp(rng.uniform(np.log(1e-2), np.log(16), size=192))[:, None]
-    # This target is the complement entry of the Bofill update for a=-1.
+    # The complement drift is normalized by its longitudinal residual a.
     residual_sq = 1 + x[:, 0]**2
     phi = 1 / residual_sq
     y = phi * x[:, 0]**2
