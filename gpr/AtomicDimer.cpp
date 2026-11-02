@@ -2691,6 +2691,15 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             if (spectrum.info() != Eigen::Success) return false;
             curvature = spectrum.eigenvalues();
             modes = spectrum.eigenvectors();
+            // The sign of an eigenvector is the solver's choice; a step
+            // along a mode with no gradient component takes it. The entry
+            // of largest magnitude is made positive, so every rank and
+            // every linear-algebra build walks the same side.
+            for (Eigen::Index k = 0; k < modes.cols(); ++k) {
+                Eigen::Index pivot = 0;
+                modes.col(k).cwiseAbs().maxCoeff(&pivot);
+                if (modes(pivot, k) < 0.0) modes.col(k) *= -1.0;
+            }
             return true;
         };
         if (!resolve()) break;
