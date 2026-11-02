@@ -10289,17 +10289,15 @@ void AtomicDimerTest::verifyIndexZeroRefinementClimbs(double gradient,
 }
 
 void AtomicDimerTest::verifyRefinementAbandonsALinearDescent(
-    double slope, double floor, double max_step)
+    double slope, double floor, std::size_t expected_calls, double max_step)
 {
-    // A ridge along the first internal coordinate p of the triatomic's
-    // chart with a soft negative second mode along its second coordinate
-    // s that slopes downhill: E = -a p^2 / 2 + slope s - eps s^2 / 2 +
-    // stiff r^2 / 2 in the changes p, s, r of the chart's first three
-    // coordinates. The walk carries its model in these coordinates and
-    // retracts each radius-cut step onto the chart, so the model is exact
-    // along every step: every step is accepted and doubles the radius,
-    // no index-one model ever appears, and the walk must stop on the
-    // saddle energy floor and leave nothing behind.
+    // A ridge along v with a soft negative second mode w that slopes
+    // downhill: E = -a t^2 / 2 + slope s - eps s^2 / 2 + stiff r^2 / 2. The
+    // model is exact, so every step is accepted, no index-one model ever
+    // appears, and the walk must stop on the saddle energy floor and leave
+    // nothing behind. The surface is written in directions fixed at the
+    // reference, so the walk must stay short against the molecule for the
+    // rigid-motion projection at each geometry to match it.
     initializeRecoveryCommunicator();
     const gpr::Coord reference = triatomicReference();
     initializeTriatomicDimerForHssvdTest(dimer, reference);
@@ -10311,26 +10309,13 @@ void AtomicDimerTest::verifyRefinementAbandonsALinearDescent(
     dimer.atoms_config.atomic_masses = Eigen::Vector3d::Ones();
     dimer.setSaddleEnergyFloor(floor);
     const Eigen::Index dof = reference.cols();
-    const Eigen::VectorXd origin = reference.row(0).transpose();
-    std::array<double, 9> cell{};
-    std::copy_n(dimer.atoms_config.cell, cell.size(), cell.begin());
-    auto primitives = gpr::geometry::primitiveTopologyFromGeometry(
-        3, origin, std::vector<char>(3, 1),
-        gpr::geometry::BondGraphKind::Gabriel, cell);
-    ASSERT_GE(primitives.size(), 3u);
-    const gpr::geometry::InternalCoordinateSet chart(
-        3, std::vector<char>(3, 1), std::move(primitives), cell);
-    const auto jacobian_at = [&](const Eigen::VectorXd& x) {
-        Eigen::MatrixXd jacobian = chart.jacobian(x);
-        if (jacobian.cols() != dof && jacobian.rows() == dof)
-            jacobian.transposeInPlace();
-        return Eigen::MatrixXd(jacobian.topRows(3));
-    };
-    const Eigen::VectorXd q0 = chart.values(origin).head(3);
-    const Eigen::MatrixXd j0 = jacobian_at(origin);
-    ASSERT_EQ(Eigen::FullPivLU<Eigen::MatrixXd>(j0).rank(), 3);
+    const Eigen::MatrixXd physical =
+        gpr::optim::physicalCurvatureBasis(reference, dimer.atoms_config);
+    ASSERT_EQ(physical.cols(), 3);
+    const Eigen::VectorXd v = physical.col(0).normalized();
+    const Eigen::VectorXd w = physical.col(1).normalized();
+    const Eigen::VectorXd u = physical.col(2).normalized();
     constexpr double a = 1.0, eps = 0.01, stiff = 2.0;
-    const Eigen::Vector3d curvatures(-a, -eps, stiff);
     std::size_t calls = 0;
     pot::PotentialWrapper oracle([&](long n, const double* positions,
                                      const int*, double* forces, double* energy,
@@ -10338,46 +10323,24 @@ void AtomicDimerTest::verifyRefinementAbandonsALinearDescent(
         ++calls;
         const Eigen::VectorXd x =
             Eigen::Map<const Eigen::VectorXd>(positions, 3 * n);
-        const Eigen::Vector3d dq = chart.values(x).head(3) - q0;
-        const double p = dq(0), s = dq(1), r = dq(2);
-        *energy = -0.5 * a * p * p + slope * s - 0.5 * eps * s * s +
+        const Eigen::VectorXd d = x - reference.row(0).transpose();
+        const double t = v.dot(d), s = w.dot(d), r = u.dot(d);
+        *energy = -0.5 * a * t * t + slope * s - 0.5 * eps * s * s +
                   0.5 * stiff * r * r;
-        const Eigen::Vector3d internal_gradient(-a * p, slope - eps * s,
-                                                stiff * r);
         Eigen::Map<Eigen::VectorXd>(forces, 3 * n) =
-            -(jacobian_at(x).transpose() * internal_gradient);
+            -(-a * t * v + (slope - eps * s) * w + stiff * r * u);
     });
     gpr::Observation midpoint;
     midpoint.R = reference;
     midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
     midpoint.G = gpr::Coord::Zero(1, dof);
-    midpoint.G.row(0) =
-        (j0.transpose() * Eigen::Vector3d(0.0, slope, 0.0)).transpose();
+    midpoint.G.row(0) = slope * w.transpose();
     dimer.middle_point_final = midpoint;
     const gpr::Observation start_init = dimer.middle_point_init;
-    const Eigen::MatrixXd hessian =
-        j0.transpose() * curvatures.asDiagonal() * j0;
+    const Eigen::MatrixXd hessian = -a * v * v.transpose() -
+                                    eps * w * w.transpose() +
+                                    stiff * u * u.transpose();
     const auto rows = dimer.all_obs.R.rows();
-    // The descent along s crosses the floor where slope s - eps s^2 / 2 =
-    // floor, on the side the energy falls. A unit change of s is a
-    // Cartesian displacement of the pseudo-inverse column's length, and
-    // the radius starts at max_step and doubles after every accepted
-    // clamped step, so the walk crosses on the first step whose cumulative
-    // reach max_step (2^n - 1) covers that Cartesian distance.
-    const double discriminant = slope * slope - 2.0 * eps * floor;
-    ASSERT_GT(discriminant, 0.0);
-    const double s_floor =
-        (slope - (slope < 0.0 ? -1.0 : 1.0) * std::sqrt(discriminant)) / eps;
-    const double cartesian_per_s =
-        Eigen::CompleteOrthogonalDecomposition<Eigen::MatrixXd>(j0)
-            .pseudoInverse()
-            .col(1)
-            .norm();
-    std::size_t expected_calls = 0;
-    while (max_step * (std::pow(2.0, static_cast<double>(expected_calls)) -
-                       1.0) <
-           cartesian_per_s * std::abs(s_floor))
-        ++expected_calls;
 
     EXPECT_FALSE(dimer.refineSaddleFromMeasuredHessian(hessian, oracle));
     EXPECT_FALSE(dimer.lastRefinementReachedIndexOne());
@@ -10390,12 +10353,12 @@ void AtomicDimerTest::verifyRefinementAbandonsALinearDescent(
             (dimer.middle_point_init.R.array() == start_init.R.array()).all());
 }
 
-// Along the descent the energy is -0.02 s - 0.005 s^2 in the lengthening
-// of the chart's second coordinate, so the floor at -0.02 lies at s =
-// 0.83; the radius doubles from 0.1 after every accepted step.
+// Along the descent the energy is -0.02 x - 0.005 x^2, so the floor at
+// -0.02 lies at x = 0.83; the 0.1 steps of the translation limit cross it
+// on the ninth.
 TEST_F(AtomicDimerTest, RefinementStopsBelowTheSaddleEnergyFloor)
 {
-    verifyRefinementAbandonsALinearDescent(-0.02, -0.02, 0.1);
+    verifyRefinementAbandonsALinearDescent(0.02, -0.02, 9, 0.1);
 }
 
 // The stencil reports a soft negative second mode where the surface rises

@@ -2540,11 +2540,12 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                                  transition_param.max_step_length > 0.0
                              ? transition_param.max_step_length
                              : std::max(dimer_sep, 1.0e-3);
-    // The Cartesian radius starts at the translation limit. Every trial is
-    // measured and scored, so the energy-model score alone governs the
-    // radius under the scale-free trust-region thresholds: a rejected step
-    // halves it, a well-predicted clamped step doubles it. The translation
-    // limit bounds surrogate midpoint steps, whose model is not measured.
+    // The Cartesian radius starts at the translation limit, which bounds
+    // it: a Cartesian step longer than that along a torsion stretches the
+    // bonds of the turning fragment at second order, which a quadratic
+    // model carried along the walk does not predict. The energy-model
+    // score contracts and restores it under the scale-free trust-region
+    // thresholds.
     const gpr::ScaleFreeTrustConfig trust_config;
     double radius = limit;
     log_man << "Measured partitioned RFO from the stencil Hessian: " << dof
@@ -2735,18 +2736,13 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             : std::abs(predicted_energy_change) > 0.0
                 ? 1.0 - defect / std::abs(predicted_energy_change)
                 : 0.0;
-        // On a flat mode the energy a step moves is below that allowance
-        // long before the model fails, while the gradient the model
-        // predicts at the trial, g + B s, is first order in the step and
-        // is measured against the force tolerance the walk converges to.
-        // A trial whose measured gradient departs from the prediction by
-        // more than the tolerance, in the configured norm, is a step the
-        // model does not cover, whatever the energy says.
+        // The defect of the modelled gradient at the trial, g + B s, against
+        // the measured one, in the configured norm, is recorded with the
+        // step: on a flat mode it resolves the model where the energy
+        // cannot.
         const double gradient_defect = forceNormForConvergence(
             trial.R.row(0), cartesian_change - cartesian_prediction);
-        const bool gradient_covered = gradient_defect <= tolerance;
-        const bool accepted =
-            ratio >= trust_config.rho_shrink && gradient_covered;
+        const bool accepted = ratio >= trust_config.rho_shrink;
         log_man << "Measured partitioned RFO step " << trials + 1
                 << ": accepted " << steps << ", |x-x0| "
                 << (trial.R.row(0).transpose() - origin).norm() << ", dE "
@@ -2791,10 +2787,10 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             abandoned = true;
             break;
         }
-        // A clamped step the model predicted well, in energy and gradient,
-        // doubles the radius.
-        if (clamped && ratio > trust_config.rho_grow) {
-            radius *= trust_config.grow_factor;
+        // A clamped step the model predicted well restores the radius,
+        // up to the translation limit that bounds every midpoint step.
+        if (clamped && ratio > trust_config.rho_grow && radius < limit) {
+            radius = std::min(limit, trust_config.grow_factor * radius);
             ++expansions;
         }
         bofill(weighted, change);
