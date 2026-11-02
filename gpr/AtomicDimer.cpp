@@ -2490,14 +2490,20 @@ Eigen::MatrixXd AtomicDimer::gpMeanHessianAtMidpoint()
             hessian = block;
     }
     if (hessian.size() == 0) {
+        // The prepared action covers kernels with an analytic contraction;
+        // the dispatched product covers the active posterior and composed
+        // means by a Cartesian stencil of the mean gradient.
         const auto action = gpr_model->prepareMeanHessian(R);
-        if (!action) return {};
         hessian.resize(dof, dof);
         for (Eigen::Index k = 0; k < dof; ++k) {
             Eigen::VectorXd column;
-            if (!action(Eigen::VectorXd::Unit(dof, k), column) ||
-                column.size() != dof || !column.allFinite())
-                return {};
+            const Eigen::VectorXd unit = Eigen::VectorXd::Unit(dof, k);
+            const bool ok = (action && action(unit, column) &&
+                             column.size() == dof && column.allFinite()) ||
+                            (gpr_model->calculateMeanHessianVectorDispatched(
+                                 R, unit, column) &&
+                             column.size() == dof && column.allFinite());
+            if (!ok) return {};
             hessian.col(k) = column;
         }
     }
