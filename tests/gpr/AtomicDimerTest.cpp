@@ -12039,6 +12039,7 @@ void AtomicDimerTest::verifyMeasuredRefreshKeepsUnmeasuredCurvature()
     EXPECT_GT(spectrum.eigenvalues()(1), 0.0);
     const Eigen::VectorXd mode = physical * spectrum.eigenvectors().col(0);
     EXPECT_GT(std::abs(dimer.orient_init.row(0).dot(mode)), 0.99);
+    EXPECT_NEAR(std::abs(dimer.orient_init.row(0).dot(mode)), 1.0, 1e-12);
 }
 
 TEST_F(AtomicDimerTest, MeasuredRefreshKeepsUnmeasuredCurvature)
