@@ -45,7 +45,7 @@ def main():
     meta = json.loads(META.read_text())
     symbols = meta["symbols"]
     pes = GFN2(symbols, uhf=0, step=1e-4)
-    data = SADDLE.parent
+    data = SADDLE
     x_ts = np.loadtxt(data / "malo_saddle_x.txt")
     e_ts = float(np.loadtxt(data / "malo_saddle_e.txt"))
     h_ts = np.loadtxt(data / "malo_saddle_h.txt")
@@ -54,11 +54,23 @@ def main():
     mode, _ = imaginary_mode(h_ts, masses)
     coeff = initial_coefficients(x_ts, mode, masses, beta, 0.6, 8)
     use_gp = len(sys.argv) > 1 and sys.argv[1] == "gp"
-    raw = pes.raw
+    clock = {"gfn2": 0.0}
+    real_raw = pes.raw
+
+    def raw(x, deriv):
+        t_call = time.perf_counter()
+        out = real_raw(x, deriv)
+        clock["gfn2"] += time.perf_counter() - t_call
+        return out
+
+    pes.raw = raw
     dummy = CallCounter()
     t0 = time.perf_counter()
     if use_gp:
-        gate = Gate(raw, x_ts, e_ts, np.zeros_like(x_ts), h_ts, masses, tau=1e-6, tau_h=1e-7, budget=48)
+        # Newton uses the posterior Hessian. A true Hessian is requested only
+        # when the curvature standard deviation is large. The final polish
+        # is the one true Jacobian, and it seeds the path Hessian process.
+        gate = Gate(raw, x_ts, e_ts, np.zeros_like(x_ts), h_ts, masses, tau=1e-5, tau_h=10.0, budget=48)
         driver = gate.pes
     else:
         bare = TruePotential(raw, step=1e-4)
@@ -78,34 +90,24 @@ def main():
         print("stage", k, hist[-1], flush=True)
     if use_gp:
         polish = TruePotential(raw, step=1e-4)
-        coeff, hist = newton_cc(coeff, beta, masses, polish.pes, dummy, 1e-7, 6, 0.15, dealias_M(coeff.shape[0]))
-        hess = polish.last_h
-        bandwidth = hess.shape[0] - 1
-        _, tail = posterior_mean(beta, cc_grid(bandwidth, beta)[0], hess)
-        print("polish_tail", tail, "bandwidth", bandwidth, flush=True)
-        nq = 256
-        tau = np.arange(nq) * beta / nq
-        theta = 2.0 * np.pi * tau / beta
-        predicted, tail = posterior_mean(beta, theta, hess)
-        inv = 1.0 / np.sqrt(masses)
-        # The cosine tail is the highest coefficient. When it is still
-        # above 1e-8 Hartree/Bohr^2 the Hill grid is filled with true
-        # Hessians, which is the same fluctuation operator as the
-        # uncoupled solve. The circle mean is kept as a diagnostic.
+        coeff, hist = newton_cc(
+            coeff, beta, masses, polish.pes, dummy, 1e-7, 4, 0.15, dealias_M(coeff.shape[0])
+        )
+        print("polish_hist", hist, "hess", polish.hessian, flush=True)
         from spectral import fluctuation_samples
-        if tail > 1e-8:
-            w, frames = fluctuation_samples(coeff, beta, masses, polish.pes, dummy, nq)
-            circle_w = inv[None, :, None] * predicted * inv[None, None, :]
-        else:
-            w = inv[None, :, None] * predicted * inv[None, None, :]
-            frames = cosine_path(coeff, beta, tau)[0]
-            circle_w = w
+        nq = 256
+        # Determinant: true Hessians on the Hill grid. Newton curvature is the
+        # posterior Hessian, so those Hill rows are the bulk of the true count.
+        w, frames = fluctuation_samples(coeff, beta, masses, polish.pes, dummy, nq)
         energy, _, _ = raw(frames, 0)
+        tail = None
         calls = gate.as_dict()
         for key in ("energy", "gradient", "hessian", "displaced_gradients"):
             calls[key] += polish.as_dict()[key]
         calls["energy"] += len(energy)
         calls["gradient_evaluations"] = calls["gradient"] + calls["displaced_gradients"]
+        calls["search_hessian"] = gate.as_dict()["hessian"]
+        calls["polish_hessian"] = polish.as_dict()["hessian"]
     else:
         from spectral import fluctuation_samples
         nq = 256
@@ -127,6 +129,8 @@ def main():
         "tail": tail,
         "calls": calls,
         "wall_seconds": wall,
+        "gfn2_seconds": clock["gfn2"],
+        "gp_overhead_seconds": wall - clock["gfn2"],
         "rel_n96": abs(kappa - REF_N96) / REF_N96,
         "rel_spectral_enclosure": abs(kappa - REF_SPECTRAL) / REF_SPECTRAL,
         "references": {"n96": REF_N96, "spectral_enclosure": REF_SPECTRAL},
