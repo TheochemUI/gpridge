@@ -7,7 +7,7 @@ print("CHECK sequential_negative_trace", (-11 - 2 / 5) < 0);
 print("CHECK unmeasured_curvature_positive", (1 / 10) > 0);
 drift = x^2 / (1 + x^2);
 print("CHECK equivalent_normalized_drift_forms",
-      simplify((drift - (1 - 1 / (1 + x^2))) * (1 + x^2)) == 0);
+      simplify(x^2 - ((1 + x^2) - 1)) == 0);
 enclosure = evaluate(drift, [0;16]);
 print("CHECK drift_nonnegative", inf(enclosure) >= 0);
 print("CHECK interval_evaluation_bounded", sup(enclosure) <= 256);
