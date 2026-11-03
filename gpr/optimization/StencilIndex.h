@@ -762,6 +762,95 @@ PairRitzProbe probePairRitz(const Eigen::VectorXd& center,
     return out;
 }
 
+/// Ritz curvatures of the mass-weighted Hessian on the span of several
+/// Cartesian directions, measured by central differences of the gradient,
+/// two calls per retained direction. The directions are orthonormalized
+/// in the mass-weighted metric in the order given and a direction inside
+/// the span of the earlier ones is dropped. By Courant--Fischer the i-th
+/// smallest curvature of the whole Hessian is at most the i-th Ritz
+/// curvature, so a second Ritz curvature below minus the measurement's
+/// asymmetry proves a second negative mode without the complete stencil.
+struct SubspaceRitzProbe {
+    bool measured = false;
+    /// Ascending Ritz curvatures.
+    Eigen::VectorXd values;
+    /// Ritz vectors as unit Cartesian directions, one column per value.
+    Eigen::MatrixXd directions;
+    /// Half the largest asymmetry of the measured block.
+    double asymmetry = 0.0;
+    /// Mass-weighted orthonormal basis measured (dof x m).
+    Eigen::MatrixXd basis;
+    /// The displaced points (columns) and their gradients (rows): the plus
+    /// and the minus displacement of each basis column in turn.
+    Eigen::MatrixXd points;
+    Eigen::MatrixXd gradients;
+};
+
+template <typename Gradients>
+SubspaceRitzProbe probeSubspaceRitz(const Eigen::VectorXd& center,
+                                    const Eigen::VectorXd& masses,
+                                    const Eigen::MatrixXd& candidates,
+                                    double step, const Gradients& gradients)
+{
+    SubspaceRitzProbe out;
+    const Eigen::Index dof = center.size();
+    if (masses.size() * 3 != dof || candidates.rows() != dof ||
+        candidates.cols() == 0 || !(step > 0.0) || !candidates.allFinite())
+        return out;
+    Eigen::VectorXd root(dof);
+    for (Eigen::Index k = 0; k < dof; ++k)
+        root(k) = std::sqrt(masses(k / 3));
+    std::vector<Eigen::VectorXd> kept;
+    for (Eigen::Index c = 0; c < candidates.cols(); ++c) {
+        Eigen::VectorXd y = root.cwiseProduct(candidates.col(c));
+        if (!(y.norm() > 0.0)) continue;
+        y.normalize();
+        for (int pass = 0; pass < 2; ++pass)
+            for (const auto& k: kept) y -= k.dot(y) * k;
+        if (!(y.norm() > 1e-8)) continue;
+        y.normalize();
+        kept.push_back(y);
+    }
+    const Eigen::Index m = static_cast<Eigen::Index>(kept.size());
+    if (m == 0) return out;
+    out.basis.resize(dof, m);
+    out.points.resize(dof, 2 * m);
+    for (Eigen::Index j = 0; j < m; ++j) {
+        out.basis.col(j) = kept[static_cast<std::size_t>(j)];
+        const Eigen::VectorXd x = out.basis.col(j).cwiseQuotient(root);
+        out.points.col(2 * j) = center + step * x;
+        out.points.col(2 * j + 1) = center - step * x;
+    }
+    out.gradients = gradients(out.points);
+    if (out.gradients.rows() != 2 * m || out.gradients.cols() != dof ||
+        !out.gradients.allFinite())
+        return out;
+    // H_mw y_j = M^{-1/2} H x_j by the central difference.
+    Eigen::MatrixXd actions(dof, m);
+    for (Eigen::Index j = 0; j < m; ++j)
+        actions.col(j) =
+            ((out.gradients.row(2 * j) - out.gradients.row(2 * j + 1))
+                 .transpose() /
+             (2.0 * step))
+                .cwiseQuotient(root);
+    const Eigen::MatrixXd block = out.basis.transpose() * actions;
+    const Eigen::MatrixXd symmetric = 0.5 * (block + block.transpose());
+    out.asymmetry = 0.5 * (block - block.transpose()).cwiseAbs().maxCoeff();
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(symmetric);
+    if (spectrum.info() != Eigen::Success) return out;
+    out.values = spectrum.eigenvalues();
+    out.directions.resize(dof, m);
+    for (Eigen::Index j = 0; j < m; ++j) {
+        Eigen::VectorXd direction =
+            (out.basis * spectrum.eigenvectors().col(j)).cwiseQuotient(root);
+        const double norm = direction.norm();
+        out.directions.col(j) = norm > 0.0 ? direction / norm : direction;
+    }
+    out.measured = out.values.allFinite() && out.directions.allFinite() &&
+                   std::isfinite(out.asymmetry);
+    return out;
+}
+
 }  // namespace gpr::optim
 
 #endif

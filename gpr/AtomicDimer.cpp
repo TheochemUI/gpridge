@@ -2473,19 +2473,62 @@ bool AtomicDimer::restartFromHigherOrderPoint(
     return true;
 }
 
-bool AtomicDimer::refineSaddleFromMeasuredHessian(
-    const Eigen::MatrixXd& cartesian_hessian, pot::PotentialWrapper& potential)
+Eigen::MatrixXd AtomicDimer::gpMeanHessianAtMidpoint()
 {
-    return refineSaddleFromMeasuredHessian(cartesian_hessian, potential,
-                                           nullptr);
+    const Eigen::VectorXd origin = getFinalCoordOfMidPoint();
+    const Eigen::Index dof = origin.size();
+    if (dof < 6 || dof % 3 != 0 || gpr_model == nullptr || !origin.allFinite())
+        return {};
+    gpr::Coord R(1, dof);
+    R.row(0) = origin.transpose();
+    Eigen::MatrixXd hessian;
+    gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared;
+    if (gpr_model->prepareMeanHessianVectorHssvd(R, prepared)) {
+        Eigen::MatrixXd block;
+        if (gpr_model->applyMeanHessianBlockHssvd(
+                prepared, Eigen::MatrixXd::Identity(dof, dof), block) &&
+            block.rows() == dof && block.cols() == dof && block.allFinite())
+            hessian = block;
+    }
+    if (hessian.size() == 0) {
+        // The prepared action covers kernels with an analytic contraction;
+        // the dispatched product covers the active posterior and composed
+        // means by a Cartesian stencil of the mean gradient.
+        const auto action = gpr_model->prepareMeanHessian(R);
+        hessian.resize(dof, dof);
+        for (Eigen::Index k = 0; k < dof; ++k) {
+            Eigen::VectorXd column;
+            const Eigen::VectorXd unit = Eigen::VectorXd::Unit(dof, k);
+            const bool ok = (action && action(unit, column) &&
+                             column.size() == dof && column.allFinite()) ||
+                            (gpr_model->calculateMeanHessianVectorDispatched(
+                                 R, unit, column) &&
+                             column.size() == dof && column.allFinite());
+            if (!ok) return {};
+            hessian.col(k) = column;
+        }
+    }
+    return 0.5 * (hessian + hessian.transpose());
 }
 
 bool AtomicDimer::refineSaddleFromMeasuredHessian(
     const Eigen::MatrixXd& cartesian_hessian, pot::PotentialWrapper& potential,
-    gpr::Observation* raw_candidate)
+    double resolution)
+{
+    return refineSaddleFromMeasuredHessian(cartesian_hessian, potential,
+                                           nullptr, resolution);
+}
+
+bool AtomicDimer::refineSaddleFromMeasuredHessian(
+    const Eigen::MatrixXd& cartesian_hessian, pot::PotentialWrapper& potential,
+    gpr::Observation* raw_candidate, double resolution)
 {
     if (raw_candidate != nullptr) *raw_candidate = gpr::Observation();
     last_refinement_reached_index_one_ = false;
+    // A model curvature inside the resolution of the measurement that
+    // seeded the model carries no sign of its own.
+    const double unresolved =
+        std::isfinite(resolution) && resolution > 0.0 ? resolution : 0.0;
     const Eigen::VectorXd origin = getFinalCoordOfMidPoint();
     const Eigen::Index dof = origin.size();
     if (dof < 6 || dof % 3 != 0 || cartesian_hessian.rows() != dof ||
@@ -2497,20 +2540,21 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     Eigen::VectorXd root(dof);
     for (Eigen::Index k = 0; k < dof; ++k)
         root(k) = std::sqrt(masses(k / 3));
-    // The model lives on all 3N mass-weighted coordinates; each step
-    // projects it onto the vibrational complement of rigid motion at the
-    // current geometry, so the rotation a long walk accumulates against a
-    // basis fixed at the start does not appear as a flat mode.
-    Eigen::MatrixXd model =
-        (0.5 * (cartesian_hessian + cartesian_hessian.transpose()))
-            .cwiseProduct(root.cwiseInverse() *
-                          root.cwiseInverse().transpose());
+    const Eigen::MatrixXd inverse_mass_weight =
+        root.cwiseInverse() * root.cwiseInverse().transpose();
+    const Eigen::MatrixXd cartesian_model =
+        0.5 * (cartesian_hessian + cartesian_hessian.transpose());
     const auto vibrational = [&](const Eigen::VectorXd& positions) {
         gpr::Coord geometry(1, positions.size());
         geometry.row(0) = positions.transpose();
         return gpr::optim::massWeightedPhysicalCurvatureBasis(geometry,
                                                               atoms_config);
     };
+    // The model lives on all 3N mass-weighted coordinates; each step
+    // projects it onto the vibrational complement of rigid motion at the
+    // current geometry, so the rotation a long walk accumulates against a
+    // basis fixed at the start does not appear as a flat mode.
+    Eigen::MatrixXd model = cartesian_model.cwiseProduct(inverse_mass_weight);
     // Probes stay out of the training set; every rank uses the root's
     // measurement, so every rank takes the same steps.
     const auto probe = [&](const Eigen::VectorXd& position,
@@ -2548,8 +2592,11 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                              ? transition_param.max_step_length
                              : std::max(dimer_sep, 1.0e-3);
     // The Cartesian radius starts at the translation limit, which bounds
-    // it. The energy-model score contracts and restores it under the
-    // scale-free trust-region thresholds.
+    // it: a Cartesian step longer than that along a torsion stretches the
+    // bonds of the turning fragment at second order, which a quadratic
+    // model carried along the walk does not predict. The energy-model
+    // score contracts and restores it under the scale-free trust-region
+    // thresholds.
     const gpr::ScaleFreeTrustConfig trust_config;
     double radius = limit;
     log_man << "Measured partitioned RFO from the stencil Hessian: " << dof
@@ -2574,10 +2621,10 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     Eigen::VectorXd lowest;
     // Symmetric secant update (Murtagh-Sargent and Powell-symmetric-Broyden,
     // weighted by the angle between the residual and the step) that makes
-    // the mass-weighted model map ~s~ onto the measured gradient change ~y~.
-    const auto bofill = [&](const Eigen::VectorXd& s,
-                            const Eigen::VectorXd& y) {
-        const Eigen::VectorXd residual = y - model * s;
+    // a model map ~s~ onto the measured gradient change ~y~.
+    const auto secant = [](Eigen::MatrixXd& matrix, const Eigen::VectorXd& s,
+                           const Eigen::VectorXd& y) {
+        const Eigen::VectorXd residual = y - matrix * s;
         const double rs = residual.dot(s);
         const double ss = s.squaredNorm();
         const double rr = residual.squaredNorm();
@@ -2589,8 +2636,10 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
              rs / (ss * ss) * s * s.transpose());
         if (std::abs(rs) > 0.0)
             update += phi * residual * residual.transpose() / rs;
-        if (update.allFinite()) model += 0.5 * (update + update.transpose());
+        if (update.allFinite()) matrix += 0.5 * (update + update.transpose());
     };
+    const auto bofill = [&](const Eigen::VectorXd& s,
+                            const Eigen::VectorXd& y) { secant(model, s, y); };
     // Each trial is one oracle call, as each outer iteration of the dimer
     // is; the walk takes the dimer's outer-iteration limit and its oracle
     // budget.
@@ -2611,12 +2660,25 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             if (spectrum.info() != Eigen::Success) return false;
             curvature = spectrum.eigenvalues();
             modes = spectrum.eigenvectors();
+            // The sign of an eigenvector is the solver's choice; a step
+            // along a mode with no gradient component takes it. The entry
+            // of largest magnitude is made positive, so every rank and
+            // every linear-algebra build walks the same side.
+            for (Eigen::Index k = 0; k < modes.cols(); ++k) {
+                Eigen::Index pivot = 0;
+                modes.col(k).cwiseAbs().maxCoeff(&pivot);
+                if (modes(pivot, k) < 0.0) modes.col(k) *= -1.0;
+            }
             return true;
         };
         if (!resolve()) break;
         // The walk steers by its two lowest modes. Measuring the Hessian
         // action along each of them, one oracle call per mode at the dimer
-        // separation, corrects the model along those directions.
+        // separation, corrects the model along those directions. Every
+        // further mode whose curvature lies inside the resolution of the
+        // seeding measurement is measured too: a secant model carried over
+        // a long descent holds the sign of such a mode by inference alone,
+        // and an inferred index-one point costs a complete stencil.
         const auto refresh = [&]() {
             // Without a dimer separation there is no displacement to
             // measure a Hessian action at; the secant model stands.
@@ -2625,9 +2687,15 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 measured_here = true;
                 return true;
             }
-            Eigen::MatrixXd measured_basis(dof, 2);
-            Eigen::MatrixXd measured_actions(dof, 2);
-            for (Eigen::Index k = 0; k < 2; ++k) {
+            std::vector<Eigen::Index> columns{0, 1};
+            for (Eigen::Index k = 2; k < n; ++k)
+                if (std::abs(curvature(k)) <= unresolved) columns.push_back(k);
+            const Eigen::Index measured_count =
+                static_cast<Eigen::Index>(columns.size());
+            Eigen::MatrixXd measured_basis(dof, measured_count);
+            Eigen::MatrixXd measured_actions(dof, measured_count);
+            for (Eigen::Index j = 0; j < measured_count; ++j) {
+                const Eigen::Index k = columns[static_cast<std::size_t>(j)];
                 const Eigen::VectorXd mode = basis * modes.col(k);
                 Eigen::VectorXd direction = mode.cwiseQuotient(root);
                 const double norm = direction.norm();
@@ -2643,8 +2711,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 if (!y.allFinite() || !(length > 0.0) ||
                     !std::isfinite(length))
                     return false;
-                measured_basis.col(k) = mode;
-                measured_actions.col(k) = y / length;
+                measured_basis.col(j) = mode;
+                measured_actions.col(j) = y / length;
             }
             // Fresh actions constrain their measured block and cross terms.
             // The unmeasured block retains its model curvature.
@@ -2657,8 +2725,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             ++refreshes;
             if (!resolve()) return false;
             log_man << "Measured partitioned RFO: refreshed the model along "
-                       "its two lowest modes after step "
-                    << steps << "; curvatures now " << curvature(0) << " "
+                    << columns.size() << " modes after step " << steps
+                    << "; curvatures now " << curvature(0) << " "
                     << curvature(1) << ".\n";
             return true;
         };
@@ -2693,9 +2761,9 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         const auto proposal = gpr::optim::restrictedPartitionedRfoStep(
             curvature, projected, cartesian_modes, radius);
         if (!proposal.valid) break;
+        const bool clamped = proposal.boundary;
         const Eigen::VectorXd weighted = weighted_modes * proposal.eigen_step;
         const Eigen::VectorXd& displacement = proposal.cartesian_step;
-        const bool clamped = proposal.boundary;
         gpr::Observation trial;
         gpr::Observation trial_raw;
         if (!probe(x + displacement, trial,
@@ -2737,6 +2805,12 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             : std::abs(predicted_energy_change) > 0.0
                 ? 1.0 - defect / std::abs(predicted_energy_change)
                 : 0.0;
+        // The defect of the modelled gradient at the trial, g + B s, against
+        // the measured one, in the configured norm, is recorded with the
+        // step: on a flat mode it resolves the model where the energy
+        // cannot.
+        const double gradient_defect = forceNormForConvergence(
+            trial.R.row(0), cartesian_change - cartesian_prediction);
         const bool accepted = ratio >= trust_config.rho_shrink;
         log_man << "Measured partitioned RFO step " << trials + 1
                 << ": accepted " << steps << ", |x-x0| "
@@ -2749,8 +2823,9 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 << (n > 1 ? projected(1) : 0.0) << ", step "
                 << displacement.norm() << " of radius " << radius
                 << ", RFO scaling " << proposal.scaling
-                << ", hard case " << proposal.hard_case
-                << ", agreement " << agreement << ", ratio " << ratio
+                << ", hard case " << proposal.hard_case << ", agreement "
+                << agreement << ", gradient defect " << gradient_defect
+                << ", ratio " << ratio
                 << (accepted ? ", accepted" : ", rejected") << "\n";
         if (!accepted) {
             radius *= trust_config.shrink_factor;
@@ -7105,6 +7180,11 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                             measured_rotation_actions_);
                     if (measured_index_zero_hessian_.size() > 0) {
                         measured_index_zero_midpoint_ = middle_point.R;
+                        measured_index_zero_resolution_ =
+                            gpr::optim::analyzeMeasuredCurvature(
+                                measured_rotation_basis_,
+                                measured_rotation_actions_)
+                                .resolution;
                         log_man << "Measured terminal rotation: the complete "
                                 << measured_rotation_basis_.cols()
                                 << "-direction expansion resolves no negative "
