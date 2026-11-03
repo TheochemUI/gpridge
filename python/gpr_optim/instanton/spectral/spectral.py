@@ -12,6 +12,7 @@ import math
 
 import numpy as np
 
+from cc_galerkin import numerical_rank
 from hill import hill_log_ratio
 
 # The same k_B (Hartree/K) used by the bead ladders being compared.
@@ -167,9 +168,7 @@ def rigid_generators(coeff, beta, masses, nq):
     # generators. Orthonormalize in the Euclidean coefficient metric used by
     # the bordered solve; a non-orthonormal Q is fine after QR.
     q, r = np.linalg.qr(a, mode="reduced")
-    scale = np.max(np.abs(np.diag(r)))
-    rank = int(np.sum(np.abs(np.diag(r)) > 1e-8 * max(scale, 1e-30)))
-    return q[:, :rank]
+    return q[:, : numerical_rank(r, a.shape)]
 
 
 def newton_solve(coeff, beta, masses, pes, counter, nq, tol, max_iter, cap):
@@ -242,11 +241,11 @@ def _eckart_basis(x, masses):
         directions[:, k] = (root[:, None] * e).reshape(-1)
         directions[:, 3 + k] = (root[:, None] * np.cross(ivec[:, k], r)).reshape(-1)
     norms = np.linalg.norm(directions, axis=0)
-    keep = norms > 1e-12
+    # A rotation about the axis of a linear molecule has norm at rounding level.
+    keep = norms > max(directions.shape) * np.finfo(np.float64).eps * norms.max()
     directions = directions[:, keep] / norms[keep]
     q, rr = np.linalg.qr(directions, mode="reduced")
-    scale = np.max(np.abs(np.diag(rr))) if rr.size else 1.0
-    rank = int(np.sum(np.abs(np.diag(rr)) > 1e-8 * scale)) if rr.size else 0
+    rank = numerical_rank(rr, directions.shape)
     log_i = (
         float(np.sum(np.log(np.abs(ieval[ieval > 0])))) if np.any(ieval > 0) else 0.0
     )

@@ -121,9 +121,15 @@ def rigid_generators_cc(coeff, beta, masses, M=None):
         gens.append(integ.reshape(-1))
     a = np.column_stack(gens)
     q, r = np.linalg.qr(a, mode="reduced")
-    scale = np.max(np.abs(np.diag(r))) if r.size else 1.0
-    rank = int(np.sum(np.abs(np.diag(r)) > 1e-8 * max(scale, 1e-30))) if r.size else 0
-    return q[:, :rank]
+    return q[:, : numerical_rank(r, a.shape)]
+
+
+def numerical_rank(r, shape):
+    """Pivots of R above max(m, n) ε times the largest, the numpy.linalg.matrix_rank tolerance on the pivots."""
+    pivots = np.abs(np.diag(r))
+    if not pivots.size:
+        return 0
+    return int(np.sum(pivots > max(shape) * np.finfo(np.float64).eps * pivots.max()))
 
 
 def _bordered_step(jac, residual, q, lam):
