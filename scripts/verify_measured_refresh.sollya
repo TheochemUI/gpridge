@@ -1,0 +1,16 @@
+/* Rational witness for measured-action complement preservation. */
+prec = 256!;
+verbosity = 0!;
+print("CHECK exact_block_opposite_signs", (-11 / 10 - 1) < 0);
+print("CHECK sequential_positive_determinant", (22 / 5 - 1) > 0);
+print("CHECK sequential_negative_trace", (-11 - 2 / 5) < 0);
+print("CHECK unmeasured_curvature_positive", (1 / 10) > 0);
+drift = x^2 / (1 + x^2);
+print("CHECK equivalent_normalized_drift_forms",
+      canonical(x^2 - ((1 + x^2) - 1)) == 0);
+enclosure = evaluate(drift, [0;16]);
+print("CHECK drift_nonnegative", inf(enclosure) >= 0);
+print("CHECK interval_evaluation_bounded", sup(enclosure) <= 256);
+print("CHECK endpoint_invisible_quartic_derivative",
+      simplify(diff(x^2 * (x - 1)^2)) == 4*x^3 - 6*x^2 + 2*x);
+quit;

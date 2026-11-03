@@ -614,7 +614,10 @@ test_array = [  #
     ['test_force_norm', 'gpr/auxiliary/ForceNormTest.cpp'],
     [
         'test_stencil_index',
-        files('gpr/optimization/StencilIndexTest.cpp'),
+        files(
+            'gpr/optimization/StencilIndexTest.cpp',
+            'gpr/optimization/OracleStencilSeedTest.cpp',
+        ),
     ],
     [
         'test_measured_curvature',

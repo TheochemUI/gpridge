@@ -50,6 +50,7 @@
 namespace gpr {
 namespace tests {
 class AtomicDimerTest;
+class MeasuredRefinementTerminalTest;
 }
 }  // namespace gpr
 
@@ -499,6 +500,7 @@ public:
     virtual ~AtomicDimer();
 
     friend class gpr::tests::AtomicDimerTest;
+    friend class gpr::tests::MeasuredRefinementTerminalTest;
 
     /* *********************************** */
     /* *** Initializers and executers **** */
@@ -676,6 +678,36 @@ public:
     bool refineSaddleFromMeasuredHessian(
         const Eigen::MatrixXd& cartesian_hessian,
         pot::PotentialWrapper& potential);
+    /// Return the exact raw oracle endpoint in packed moving coordinates
+    /// when an index-one refinement ends strictly inside the force tolerance.
+    /// This measurement carries no physical-frame or terminal certificate;
+    /// the two-argument overload retains the same walk and handoff behavior.
+    bool refineSaddleFromMeasuredHessian(
+        const Eigen::MatrixXd& cartesian_hessian,
+        pot::PotentialWrapper& potential, gpr::Observation* raw_candidate);
+    /// Commit the same endpoint under the caller's complete first-order
+    /// certificate and mass-weighted physical frame. The caller establishes
+    /// matching oracle, cell, atom order and complete allowed coordinate space.
+    /// The frame may be nonorthonormal; its mass-weighted Gram matrix selects
+    /// the mode, which is reported as a Cartesian unit direction and Rayleigh
+    /// curvature. This performs no evaluation,
+    /// archive write, training admission or posterior fit. Raw energies are
+    /// absolute and must roundtrip exactly through the retained energy gauge;
+    /// the retained endpoint remains unconditioned in the GP. With initialized
+    /// MPI this is collective: one rank's refusal prevents every rank's commit.
+    bool commitExternallyCertifiedRefinement(
+        const gpr::Observation& raw_center,
+        const Eigen::MatrixXd& certified_cartesian_hessian,
+        const Eigen::MatrixXd& certified_mass_weighted_basis,
+        bool first_order_certificate);
+    /// Retained measurements require conditioning before a posterior can
+    /// represent the current observed data. The raw model accessor exposes
+    /// its existing fitted state independently of the measured final point.
+    [[nodiscard]] bool hasUnconditionedObservations() const noexcept
+    {
+        return curvature_requires_full_refit_ ||
+               !hasOptimizedCurrentObservedData();
+    }
     /// The complete stencil cannot certify the weak modes of the converged
     /// midpoint positive. The curvature of the softest weak mode changes
     /// along the flat valley it spans; the search continues from the point
@@ -696,6 +728,17 @@ public:
      * @brief Return the total number of force calls
      */
     [[nodiscard]] inline gpr::Index_t getTotalForceCalls() const;
+
+    /// Measure an all-moving Cartesian probe batch, one geometry per row.
+    /// Every rank participates; the root supplies the positions and each
+    /// point has one owner. Scalar engine calls preserve pointwise values.
+    /// A batch that exceeds the remaining oracle budget makes no calls.
+    /// Successful raw rows retain absolute energies and physical gradients
+    /// in the archive without entering the GP training set. Refusal or an
+    /// owner failure clears raw; every attempted point is still counted.
+    bool measureCurvatureProbes(const gpr::Coord& positions,
+                                pot::PotentialWrapper& potential,
+                                gpr::Observation& raw);
 
     /**
      * @brief Return the total number of force calls
@@ -1074,6 +1117,12 @@ private:
     /// training covariance by every rotation or index-stencil probe.
     bool evaluateAccurateProbe(gpr::Observation& obs,
                                pot::PotentialWrapper& general_potential);
+    bool evaluateAccurateProbe(gpr::Observation& obs,
+                               pot::PotentialWrapper& general_potential,
+                               gpr::Observation* raw_observation);
+    bool acquireAccurateProbe(gpr::Observation& obs,
+                              pot::PotentialWrapper& general_potential,
+                              Eigen::Index batch_chunk, std::string& failure);
 
     /// Retain an already measured structural endpoint without a new call.
     void retainStructuralObservation(const gpr::Observation& obs);
