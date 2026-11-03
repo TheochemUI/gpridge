@@ -15,12 +15,15 @@ Exploratory Data Analysis, 1977, ch. 2). For n = 6 these are (s_3 + s_4)/2
 and s_5 - s_2. Six repeats is the default, the fewest the review asks for.
 
 Identity. The orbits of every repeat are compared bit for bit with those of
-repeat 0 and with the searches of run10/logs (run10_case.py main).
+repeat 0 and with the searches of run10/logs (run10_case.py main). The
+summary keeps the sha256 of every orbit file, so the repository can hold
+the summary without the orbit files of the repeats.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -110,6 +113,11 @@ def same_orbits(a, b):
     )
 
 
+def sha256(path):
+    with open(path, "rb") as handle:
+        return hashlib.sha256(handle.read()).hexdigest()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repeats", type=int, default=6)
@@ -157,14 +165,16 @@ def main():
     identity = {}
     for method in METHODS:
         name = f"search-{method}-orbits.json"
-        first = os.path.join(OUT, "r0", name)
+        files = [os.path.join(OUT, f"r{i}", name) for i in range(args.repeats)]
         main_run = os.path.join(LOGS, name)
+        has_main = os.path.exists(main_run)
         identity[method] = {
-            "repeats_equal_r0": all(
-                same_orbits(first, os.path.join(OUT, f"r{i}", name))
-                for i in range(1, args.repeats)
-            ),
-            "r0_equal_main": os.path.exists(main_run) and same_orbits(first, main_run),
+            "repeats_equal_r0": all(same_orbits(files[0], f) for f in files[1:]),
+            "r0_equal_main": has_main and same_orbits(files[0], main_run),
+            "sha256": {
+                **{f"r{i}": sha256(f) for i, f in enumerate(files)},
+                "main": sha256(main_run) if has_main else None,
+            },
         }
     ratio = (
         stats["gp"]["stages"]["search"]["median"]
