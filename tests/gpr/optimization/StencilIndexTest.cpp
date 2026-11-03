@@ -7,7 +7,10 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
+#include <vector>
 
+#include "../../../gpr/optimization/FragmentRotations.h"
 #include "../../../gpr/optimization/PhysicalCurvatureBasis.h"
 #include "../../../gpr/optimization/StencilIndex.h"
 
@@ -603,6 +606,98 @@ TEST(StencilIndexTest, PairRitzProbeIsAnUpperBoundOnTheSecondCurvature)
         EXPECT_GE(probe.upper, -0.3 - 1e-9);
         EXPECT_GE(probe.lower, -2.0 - 1e-9);
     }
+}
+
+TEST(StencilIndexTest, SubspaceRitzProbeBoundsTheOrderedCurvatures)
+{
+    // Courant--Fischer on a larger span: the i-th Ritz curvature bounds the
+    // i-th curvature from above, two calls per retained direction, and the
+    // eigen-directions themselves reproduce the curvatures.
+    Eigen::MatrixXd basis =
+        Eigen::HouseholderQR<Eigen::MatrixXd>(Eigen::MatrixXd::Random(6, 6))
+            .householderQ();
+    Eigen::VectorXd curvatures(6);
+    curvatures << -2.0, -0.3, 0.1, 0.7, 1.5, 4.0;
+    Eigen::VectorXd masses(2);
+    masses << 1.0, 12.0;
+    Eigen::VectorXd root(6);
+    for (Eigen::Index k = 0; k < 6; ++k)
+        root(k) = std::sqrt(masses(k / 3));
+    const Eigen::MatrixXd mass_weighted =
+        basis * curvatures.asDiagonal() * basis.transpose();
+    const Eigen::MatrixXd hessian =
+        root.asDiagonal() * mass_weighted * root.asDiagonal();
+    const Eigen::VectorXd center = Eigen::VectorXd::Random(6);
+    int calls = 0;
+    const auto gradients = [&](const Eigen::MatrixXd& points) {
+        calls += static_cast<int>(points.cols());
+        return Eigen::MatrixXd(
+            ((hessian * (points.colwise() - center)).transpose()));
+    };
+    for (int trial = 0; trial < 20; ++trial) {
+        const Eigen::MatrixXd candidates = Eigen::MatrixXd::Random(6, 3);
+        calls = 0;
+        const auto probe = gpr::optim::probeSubspaceRitz(
+            center, masses, candidates, 1e-3, gradients);
+        ASSERT_TRUE(probe.measured);
+        ASSERT_EQ(probe.values.size(), 3);
+        EXPECT_EQ(calls, 6);
+        for (Eigen::Index i = 0; i < 3; ++i)
+            EXPECT_GE(probe.values(i), curvatures(i) - 1e-9);
+        EXPECT_LT(probe.asymmetry, 1e-9);
+    }
+    // The two lowest eigen-directions as Cartesian directions, and a
+    // multiple of the first, which the orthonormalization drops.
+    Eigen::MatrixXd exact(6, 3);
+    exact.col(0) = basis.col(0).cwiseQuotient(root);
+    exact.col(1) = basis.col(1).cwiseQuotient(root);
+    exact.col(2) = 2.0 * exact.col(0);
+    calls = 0;
+    const auto probe =
+        gpr::optim::probeSubspaceRitz(center, masses, exact, 1e-3, gradients);
+    ASSERT_TRUE(probe.measured);
+    ASSERT_EQ(probe.values.size(), 2);
+    EXPECT_EQ(calls, 4);
+    EXPECT_NEAR(probe.values(0), -2.0, 1e-9);
+    EXPECT_NEAR(probe.values(1), -0.3, 1e-9);
+    EXPECT_NEAR(std::abs(probe.directions.col(1).normalized().dot(
+                    exact.col(1).normalized())),
+                1.0, 1e-9);
+}
+
+TEST(FragmentRotations, AcyclicBondTurnsItsSmallerSideAndRingsTurnNothing)
+{
+    // Ethane-like: the carbon bond turns one methyl group; a C-H bond has a
+    // single atom on its axis and turns nothing.
+    Eigen::VectorXd ethane(24);
+    ethane << 0.0, 0.0, 0.0, 1.54, 0.0, 0.0,  //
+        -0.5, 1.0, 0.0, -0.5, -0.5, 0.87, -0.5, -0.5, -0.87,  //
+        2.04, 1.0, 0.0, 2.04, -0.5, 0.87, 2.04, -0.5, -0.87;
+    const std::vector<std::pair<int, int>> bonds{
+        {0, 1}, {0, 2}, {0, 3}, {0, 4}, {1, 5}, {1, 6}, {1, 7}};
+    const auto rotations =
+        gpr::optim::fragmentRotationDirections(ethane, bonds);
+    ASSERT_EQ(rotations.directions.cols(), 1);
+    ASSERT_EQ(rotations.bonds.size(), 1u);
+    EXPECT_EQ(rotations.bonds[0].first, 0);
+    EXPECT_EQ(rotations.bonds[0].second, 1);
+    const Eigen::VectorXd d = rotations.directions.col(0);
+    EXPECT_NEAR(d.norm(), 1.0, 1e-12);
+    const Eigen::Vector3d axis(1.0, 0.0, 0.0);
+    for (int i = 0; i < 8; ++i) {
+        const Eigen::Vector3d move = d.segment<3>(3 * i);
+        EXPECT_NEAR(move.dot(axis), 0.0, 1e-12) << "atom " << i;
+        if (i == 0 || i == 1 || i >= 5)
+            EXPECT_NEAR(move.norm(), 0.0, 1e-12) << "atom " << i;
+        else
+            EXPECT_GT(move.norm(), 0.1) << "atom " << i;
+    }
+    // Three carbons in a ring: every bond lies on the ring.
+    Eigen::VectorXd ring(9);
+    ring << 0.0, 0.0, 0.0, 1.5, 0.0, 0.0, 0.75, 1.3, 0.0;
+    const auto none = gpr::optim::fragmentRotationDirections(
+        ring, {{0, 1}, {1, 2}, {2, 0}});
+    EXPECT_EQ(none.directions.cols(), 0);
 }
 
 namespace {
