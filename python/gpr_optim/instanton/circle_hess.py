@@ -33,8 +33,12 @@ def posterior_mean(beta, theta_query, hessians):
     series = integ.copy()
     series[0] /= beta
     series[1:] *= 2.0 / beta
-    basis = np.cos(np.outer(np.asarray(theta_query, dtype=np.float64), np.arange(m_nodes + 1)))
-    predicted = (basis @ series).reshape(theta_query.shape[0], hessians.shape[1], hessians.shape[2])
+    basis = np.cos(
+        np.outer(np.asarray(theta_query, dtype=np.float64), np.arange(m_nodes + 1))
+    )
+    predicted = (basis @ series).reshape(
+        theta_query.shape[0], hessians.shape[1], hessians.shape[2]
+    )
     tail = float(np.max(np.abs(series[-1]))) if series.shape[0] else 0.0
     return predicted, tail
 
@@ -129,7 +133,9 @@ class PathHessianGP:
     def _factor(self):
         kern = self._design(self.length)
         self._chol = np.linalg.cholesky(kern)
-        self._alpha = np.linalg.solve(self._chol.T, np.linalg.solve(self._chol, self.values))
+        self._alpha = np.linalg.solve(
+            self._chol.T, np.linalg.solve(self._chol, self.values)
+        )
         # sigma^2 per element, for the predictive variance.
         quad = np.sum(self.values * self._alpha, axis=0)
         self._sigma2 = np.maximum(quad / self.n, 0.0)

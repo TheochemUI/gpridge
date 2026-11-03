@@ -5,6 +5,7 @@ Fourier basis truncated at |j| <= M. Its primed log-determinant, divided by the
 free-particle Matsubara product and completed by the closed sinh tail of the
 mean curvature, is the N -> infinity limit of the ring-polymer raw term.
 """
+
 import math
 import time
 
@@ -39,6 +40,7 @@ def _matsubara_pair(n, alpha, gamma):
     """
     a2, g2, n2 = alpha * alpha, gamma * gamma, n * n
     denom = (a2 + g2 + n2) ** 2 - 4.0 * a2 * g2
+
     # coth(x) = 1/tanh(x); large arguments saturate at 1
     def coth(x):
         ax = abs(x)
@@ -46,11 +48,16 @@ def _matsubara_pair(n, alpha, gamma):
             return math.copysign(1.0, x) if x != 0 else 1.0
         t = math.tanh(ax)
         return math.copysign(1.0 / t, x) if x != 0 else 1.0 / t
-    num = alpha * (a2 - g2 + n2) * coth(math.pi * gamma) + gamma * (g2 - a2 + n2) * coth(math.pi * alpha)
+
+    num = alpha * (a2 - g2 + n2) * coth(math.pi * gamma) + gamma * (
+        g2 - a2 + n2
+    ) * coth(math.pi * alpha)
     return math.pi * num / (alpha * gamma * denom)
 
 
-def coupling_logdet_tail(w_hat, omega, rotations, beta, modes, nmax=40, matrix_band=None, j_cut=None):
+def coupling_logdet_tail(
+    w_hat, omega, rotations, beta, modes, nmax=40, matrix_band=None, j_cut=None
+):
     """Second-order correction to log det from the Fourier modes of W.
 
     log det(I + G δW) = -1/2 Tr (G δW)² + ..., and Tr GδW = 0 because δW has
@@ -99,16 +106,20 @@ def _exterior_matrix(n, omega, beta, modes, j_cut):
     a2 = fac * omega
     n2 = float(n * n)
     J = float(j_cut)
-    scale = fac ** 2
+    scale = fac**2
     # Two-ended integral, broadcast over curvature pairs.
     m7 = (
-        2.0 * a2[:, None] ** 2 + 2.0 * a2[None, :] ** 2 + 2.0 * a2[:, None] * a2[None, :]
-        - 6.0 * a2[:, None] * n2 - 20.0 * a2[None, :] * n2 + 10.0 * n2 * n2
+        2.0 * a2[:, None] ** 2
+        + 2.0 * a2[None, :] ** 2
+        + 2.0 * a2[:, None] * a2[None, :]
+        - 6.0 * a2[:, None] * n2
+        - 20.0 * a2[None, :] * n2
+        + 10.0 * n2 * n2
     ) / 7.0
     ext = ext + scale * (
-        2.0 / (3.0 * J ** 3)
-        + (6.0 * n2 - 2.0 * a2[:, None] - 2.0 * a2[None, :]) / (5.0 * J ** 5)
-        + m7 / J ** 7
+        2.0 / (3.0 * J**3)
+        + (6.0 * n2 - 2.0 * a2[:, None] - 2.0 * a2[None, :]) / (5.0 * J**5)
+        + m7 / J**7
     )
     return ext
 
@@ -134,7 +145,9 @@ def _full_pair_dot(n, omega, mag2, beta, modes, j_cut):
 
 
 def _green_product(js, n, oa, ob, beta):
-    den = ((2.0 * math.pi * js / beta) ** 2 + oa) * ((2.0 * math.pi * (js - n) / beta) ** 2 + ob)
+    den = ((2.0 * math.pi * js / beta) ** 2 + oa) * (
+        (2.0 * math.pi * (js - n) / beta) ** 2 + ob
+    )
     ok = np.abs(den) > 1e-18
     if not np.any(ok):
         return 0.0
@@ -169,13 +182,17 @@ def _exterior_direct(n, oa, ob, beta, modes, j_cut=None):
     n2 = float(n * n)
     J = float(j_cut)
     m7 = (
-        2.0 * a2 * a2 + 2.0 * g2 * g2 + 2.0 * a2 * g2
-        - 6.0 * a2 * n2 - 20.0 * g2 * n2 + 10.0 * n2 * n2
+        2.0 * a2 * a2
+        + 2.0 * g2 * g2
+        + 2.0 * a2 * g2
+        - 6.0 * a2 * n2
+        - 20.0 * g2 * n2
+        + 10.0 * n2 * n2
     ) / 7.0
     acc += scale * (
-        2.0 / (3.0 * J ** 3)
-        + (6.0 * n2 - 2.0 * a2 - 2.0 * g2) / (5.0 * J ** 5)
-        + m7 / (J ** 7)
+        2.0 / (3.0 * J**3)
+        + (6.0 * n2 - 2.0 * a2 - 2.0 * g2) / (5.0 * J**5)
+        + m7 / (J**7)
     )
     return acc
 
@@ -200,6 +217,7 @@ def _matsubara_pair_negative(n, alpha, gamma):
     # Replace coth(π α) by the continuation. Use complex coth through the positive formula
     # with pure imaginary arguments: coth(i y) = -i cot(y).
     a, g, n2 = alpha, gamma, n * n
+
     # numerator: a ( -a² - (-g²) + n² ) * coth(i π g) + ...
     # α_old = i a, γ_old = i g
     # Use the algebraic expression with coth(i π a) = -i cot(π a)
@@ -210,10 +228,13 @@ def _matsubara_pair_negative(n, alpha, gamma):
         if abs(s) < 1e-14:
             return math.copysign(1e14, c if c != 0 else 1.0)
         return c / s
+
     # From the positive formula with α→ia, γ→ig, then take the real value.
     ia, ig = 1j * a, 1j * g
     a2, g2 = ia * ia, ig * ig
-    num = ia * (a2 - g2 + n2) * (-1j * cot(math.pi * g)) + ig * (g2 - a2 + n2) * (-1j * cot(math.pi * a))
+    num = ia * (a2 - g2 + n2) * (-1j * cot(math.pi * g)) + ig * (g2 - a2 + n2) * (
+        -1j * cot(math.pi * a)
+    )
     denom = ia * ig * ((a2 + g2 + n2) ** 2 - 4.0 * a2 * g2)
     return math.pi * (num / denom).real
 
@@ -291,7 +312,11 @@ def _primed_from_eigh(lam, n_remove):
     order = np.argsort(np.abs(lam))
     dropped = lam[order[:n_remove]]
     kept = lam[order[n_remove:]]
-    return float(np.sum(np.log(np.abs(kept)))), int(np.sum(kept < 0.0)), [float(v) for v in dropped]
+    return (
+        float(np.sum(np.log(np.abs(kept)))),
+        int(np.sum(kept < 0.0)),
+        [float(v) for v in dropped],
+    )
 
 
 def _high_mode_bandwidth(band, d):
@@ -383,8 +408,17 @@ def third_order_logdet_tail(w_hat, omega, rotations, beta, modes, nmax=8, j_marg
     return acc / 3.0
 
 
-def hill_log_ratio(w_samples, beta, n_remove, remove=None, modes=None, coupling_tail=True,
-                   matrix_band=None, core=None, force_dense=False):
+def hill_log_ratio(
+    w_samples,
+    beta,
+    n_remove,
+    remove=None,
+    modes=None,
+    coupling_tail=True,
+    matrix_band=None,
+    core=None,
+    force_dense=False,
+):
     """log(det' L / det' L_free) including the mean-curvature tail.
 
     w_samples: (nq, d, d) samples of the mass-weighted Hessian on a uniform

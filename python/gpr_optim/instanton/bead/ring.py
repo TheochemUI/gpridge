@@ -5,6 +5,7 @@ The phase mode is odd under the fold, so holding the odd coordinates at
 zero is the phase condition. Translations and rotations are bordered out
 of the even sector.
 """
+
 import numpy as np
 
 KB = 3.1668152e-6
@@ -54,7 +55,9 @@ def external_modes(x, masses):
         e = np.zeros(3)
         e[k] = 1.0
         directions[:, k] = (root[:, None] * e[None, :]).reshape(-1)
-        directions[:, 3 + k] = (root[:, None] * np.cross(evecs[:, k][None, :], r)).reshape(-1)
+        directions[:, 3 + k] = (
+            root[:, None] * np.cross(evecs[:, k][None, :], r)
+        ).reshape(-1)
     directions /= np.linalg.norm(directions, axis=0)
     return directions, float(np.sum(np.log(np.clip(evals, 1e-300, None)))), evals
 
@@ -105,7 +108,7 @@ class Ring:
         self.n = 2 * self.m - 2
         self.beta = float(beta)
         self.beta_n = self.beta / self.n
-        self.s = 1.0 / self.beta_n ** 2
+        self.s = 1.0 / self.beta_n**2
         self.mass = np.asarray(mass, dtype=np.float64)
         self.inv = 1.0 / np.sqrt(self.mass)
         self.c = weights(self.m)
@@ -137,7 +140,10 @@ class Ring:
         return float(2.0 * np.sum(self.mass * du * du))
 
     def action(self, energy, e_ts):
-        return float(self.beta_n * np.sum(self.mult * (energy - e_ts)) + 0.5 * self.bn() / self.beta_n)
+        return float(
+            self.beta_n * np.sum(self.mult * (energy - e_ts))
+            + 0.5 * self.bn() / self.beta_n
+        )
 
     def full(self):
         return expand(self.u)
@@ -198,7 +204,7 @@ def _assemble(blocks):
     nb, d, _ = diag.shape
     a = np.zeros((nb * d, nb * d))
     for k in range(nb):
-        a[k * d:(k + 1) * d, k * d:(k + 1) * d] = diag[k]
+        a[k * d : (k + 1) * d, k * d : (k + 1) * d] = diag[k]
         if k + 1 < nb:
             sl = slice(k * d, (k + 1) * d)
             sn = slice((k + 1) * d, (k + 2) * d)
@@ -294,7 +300,7 @@ def analyze(u, energy, gpot, hs, beta, saddle, mass, expect_rank):
     nearest = min(pool, key=abs) if pool else 0.0
     unstable = min(vib_even) if vib_even else float("nan")
     la, _ = projected_logabs(a, q if rank else None)
-    phase_q = vo[:, ip:ip + 1]
+    phase_q = vo[:, ip : ip + 1]
     lb, _ = projected_logabs(b, phase_q)
     sum_log = la + lb
     n_terms = ring.n * ring.d - rank - 1
@@ -302,7 +308,9 @@ def analyze(u, energy, gpot, hs, beta, saddle, mass, expect_rank):
     raw = (rank + 1) * np.log(ring.n) - n_terms * np.log(beta_n) - 0.5 * sum_log
     phase_log = 0.5 * np.log(2.0 * np.pi * bn * ring.n / beta)
     if rank == 6:
-        log_rot = 0.5 * (np.log(8.0 * np.pi) + log_i - 3.0 * np.log(beta_n)) - 3.0 * np.log(ring.n)
+        log_rot = 0.5 * (
+            np.log(8.0 * np.pi) + log_i - 3.0 * np.log(beta_n)
+        ) - 3.0 * np.log(ring.n)
         log_ts_rot = 0.5 * (np.log(8.0 * np.pi) + saddle["log_i"] - 3.0 * np.log(beta))
     else:
         log_rot = 0.0
@@ -318,12 +326,17 @@ def analyze(u, energy, gpot, hs, beta, saddle, mass, expect_rank):
     # pivot that scatters by 1e-12 across the shift is not a vibrational
     # negative mode. Recount vibrational negatives from the classified spectrum
     # below the same cut, and keep the pivot count for the record.
-    vib_neg = int(np.sum(np.asarray(vib_even) < -INERTIA_SHIFT) + np.sum(np.asarray(odd_others) < -INERTIA_SHIFT))
+    vib_neg = int(
+        np.sum(np.asarray(vib_even) < -INERTIA_SHIFT)
+        + np.sum(np.asarray(odd_others) < -INERTIA_SHIFT)
+    )
     cert = {
         "negative_modes_excluding_phase": int(vib_neg),
         "pivot_negatives": int(n_neg),
         "eckart_rank": int(rank),
-        "phase_is_zero_mode": bool(abs(lam) < GAP * abs(nearest)) if nearest != 0 else False,
+        "phase_is_zero_mode": bool(abs(lam) < GAP * abs(nearest))
+        if nearest != 0
+        else False,
         "phase_inside_cut": bool(abs(lam) < PHASE_CUT),
         "eckart_inside_cut": bool(rank == 0 or np.max(np.abs(eckart_eigs)) < PHASE_CUT),
         "gradient": gmax,

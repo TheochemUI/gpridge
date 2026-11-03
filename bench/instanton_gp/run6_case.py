@@ -190,8 +190,14 @@ class SexpatOrbit:
             theta = start
             while True:
                 res = minimize(
-                    objective, theta, method="L-BFGS-B", bounds=bounds,
-                    options={"ftol": float(np.sqrt(ROUND_OFF)), "gtol": float(np.sqrt(ROUND_OFF))},
+                    objective,
+                    theta,
+                    method="L-BFGS-B",
+                    bounds=bounds,
+                    options={
+                        "ftol": float(np.sqrt(ROUND_OFF)),
+                        "gtol": float(np.sqrt(ROUND_OFF)),
+                    },
                 )
                 nfev += int(res.nfev)
                 value = float(res.fun)
@@ -222,7 +228,14 @@ class SexpatOrbit:
         self._chol, _lower = cho_factor(k1, lower=True, check_finite=False)
         self.theta = np.array([best[1][0], np.log(max(jitter, ROUND_OFF))])
         self.nfev = nfev
-        return {"length_scale": ell, "jitter": jitter, "sigma2": sigma2, "cond": float(cond), "nfev": nfev, "n": int(self.x.shape[0])}
+        return {
+            "length_scale": ell,
+            "jitter": jitter,
+            "sigma2": sigma2,
+            "cond": float(cond),
+            "nfev": nfev,
+            "n": int(self.x.shape[0]),
+        }
 
     def _length_bracket(self):
         from run5_case import distance_scales
@@ -258,7 +271,9 @@ class SexpatOrbit:
         self.hess_h.append(np.asarray(hessian, dtype=np.float64).copy())
 
     def _kernel_row(self, x, centers):
-        phi_q, _ = inverse_distance(np.asarray(x, dtype=np.float64).reshape(-1, self.x0.size))
+        phi_q, _ = inverse_distance(
+            np.asarray(x, dtype=np.float64).reshape(-1, self.x0.size)
+        )
         phi_c, _ = inverse_distance(np.asarray(centers, dtype=np.float64))
         ell = max(self.model.length_scale, ROUND_OFF)
         delta = phi_q[:, None, :] - phi_c[None, :, :]
@@ -268,7 +283,10 @@ class SexpatOrbit:
             px = np.asarray(x, dtype=np.float64).reshape(-1, self.x0.size)[:, perm]
             phi_p, _ = inverse_distance(px)
             delta_p = phi_p[:, None, :] - phi_c[None, :, :]
-            k = 0.5 * (k + np.exp(-np.minimum(np.sum(delta_p * delta_p, axis=-1) / ell**2, 80.0)))
+            k = 0.5 * (
+                k
+                + np.exp(-np.minimum(np.sum(delta_p * delta_p, axis=-1) / ell**2, 80.0))
+            )
         return k
 
     def _corrected_hessian(self, x, hq):
@@ -424,7 +442,12 @@ def quartic_amplitude(raw, x_ts, h_ts, masses, beta, step, counts):
                 break
         previous = gamma
         s *= 0.5
-    info = {"lambda": lam, "gamma": None if gamma is None else float(gamma), "tc": float(tc), "omega": float(omega)}
+    info = {
+        "lambda": lam,
+        "gamma": None if gamma is None else float(gamma),
+        "tc": float(tc),
+        "omega": float(omega),
+    }
     if gamma is None or gamma <= 0.0 or omega**2 >= abs(lam):
         amp = _sign_amplitude(raw, x_ts, mode, masses, beta, step, counts)
         info["amplitude"] = amp
@@ -450,7 +473,9 @@ def _sign_amplitude(raw, x_ts, mode, masses, beta, step, counts):
 
     def along(amp):
         coeff = initial_coefficients(x_ts, mode, masses, beta, amp, 2)
-        residual, _, _, _ = galerkin(coeff, beta, masses, raw_pes(raw, counts), CallCounter(), 16, False)
+        residual, _, _, _ = galerkin(
+            coeff, beta, masses, raw_pes(raw, counts), CallCounter(), 16, False
+        )
         return float(np.dot(residual[1], mode))
 
     amp = step
@@ -504,7 +529,9 @@ def newton_until(coeff, beta, masses, pes, tol, b_min):
         # The residual is a force projection. Building the Jacobian here
         # would buy a Hessian at every bead before knowing whether the
         # orbit is already under the tolerance.
-        residual, _, _, _ = galerkin_cc(coeff, beta, masses, pes, CallCounter(), False, m)
+        residual, _, _, _ = galerkin_cc(
+            coeff, beta, masses, pes, CallCounter(), False, m
+        )
         q = rigid_generators_cc(coeff, beta, masses, m)
         r = residual.reshape(-1)
         if q.shape[1]:
@@ -515,7 +542,9 @@ def newton_until(coeff, beta, masses, pes, tol, b_min):
             row["converged"] = True
             hist.append(row)
             return coeff, hist
-        residual, jac, _, _ = galerkin_cc(coeff, beta, masses, pes, CallCounter(), True, m)
+        residual, jac, _, _ = galerkin_cc(
+            coeff, beta, masses, pes, CallCounter(), True, m
+        )
         q = rigid_generators_cc(coeff, beta, masses, m)
         r = residual.reshape(-1)
         if q.shape[1]:
@@ -533,7 +562,9 @@ def newton_until(coeff, beta, masses, pes, tol, b_min):
                 if b_try < b_min:
                     scale *= 0.5
                     continue
-                r_try, _, _, _ = galerkin_cc(trial, beta, masses, pes, CallCounter(), False, m)
+                r_try, _, _, _ = galerkin_cc(
+                    trial, beta, masses, pes, CallCounter(), False, m
+                )
                 rr = r_try.reshape(-1)
                 q_try = rigid_generators_cc(trial, beta, masses, m)
                 if q_try.shape[1]:
@@ -563,7 +594,14 @@ def newton_until(coeff, beta, masses, pes, tol, b_min):
             return coeff, hist
         coeff = trial
         _, b_now = kinetic_integrals(coeff, beta, masses)
-        row.update({"accepted_residual": g_try, "lam": lam, "b_int": float(b_now), "step_scale": scale})
+        row.update(
+            {
+                "accepted_residual": g_try,
+                "lam": lam,
+                "b_int": float(b_now),
+                "step_scale": scale,
+            }
+        )
         hist.append(row)
 
 
@@ -579,7 +617,9 @@ def nodes_of(coeff, beta):
 
 
 def projected_residual(coeff, beta, masses, grad_pes):
-    residual, _, _, _ = galerkin_cc(coeff, beta, masses, grad_pes, CallCounter(), False, dealias_M(coeff.shape[0]))
+    residual, _, _, _ = galerkin_cc(
+        coeff, beta, masses, grad_pes, CallCounter(), False, dealias_M(coeff.shape[0])
+    )
     q = rigid_generators_cc(coeff, beta, masses, dealias_M(coeff.shape[0]))
     r = residual.reshape(-1)
     if q.shape[1]:
@@ -676,15 +716,21 @@ def gp_solve(raw, counts, orbit, coeff, beta, masses, tol, b_min, step):
             "length_scale": info["length_scale"],
             "jitter": info["jitter"],
             "cond": info["cond"],
-            "gradient_evaluations": int(counts["gradient"] + counts["displaced_gradients"]),
+            "gradient_evaluations": int(
+                counts["gradient"] + counts["displaced_gradients"]
+            ),
             "newton_residual": hist[-1].get("residual") if hist else None,
-            "rejected": any(row.get("line_search") in ("rejected", "stalled") for row in hist),
+            "rejected": any(
+                row.get("line_search") in ("rejected", "stalled") for row in hist
+            ),
         }
         history.append(record)
         print("gp", json.dumps(record), flush=True)
         if true_res < tol and b_int >= b_min:
             return coeff, history, True
-        if len(history) >= 2 and true_res >= history[-2]["true_residual"] * (1.0 - np.sqrt(ROUND_OFF)):
+        if len(history) >= 2 and true_res >= history[-2]["true_residual"] * (
+            1.0 - np.sqrt(ROUND_OFF)
+        ):
             return coeff, history, False
         if probed == 0 and added == 0:
             return coeff, history, False
@@ -729,11 +775,13 @@ def grow(coeff, k):
 def _self_check():
     sigma = np.array([3.0, 0.5, 2.0])
     delta = np.array([0.0, 0.0, 0.0])
-    corr = np.array([
-        [1.0, 0.99, 0.0],
-        [0.99, 1.0, 0.0],
-        [0.0, 0.0, 1.0],
-    ])
+    corr = np.array(
+        [
+            [1.0, 0.99, 0.0],
+            [0.99, 1.0, 0.0],
+            [0.0, 0.0, 1.0],
+        ]
+    )
     chosen = select_beads(sigma, delta, corr, eta=1.0)
     # Bead 0 certifies bead 1 by correlation. Bead 2 is independent.
     assert chosen[0] == 0, chosen
@@ -789,11 +837,21 @@ def main():
     beta = 1.0 / (KB * 100.0)
     masses = pes.masses
     amp_info_counts = counts_setup
-    amplitude, mode, amp_info = quartic_amplitude(pes.raw, x_ts, h_s, masses, beta, step, amp_info_counts)
+    amplitude, mode, amp_info = quartic_amplitude(
+        pes.raw, x_ts, h_s, masses, beta, step, amp_info_counts
+    )
     print("amplitude", json.dumps(amp_info), flush=True)
-    perm, perm_rmsd = mode_permutation(x_ts, mode, meta["symbols"], max(amplitude, length))
+    perm, perm_rmsd = mode_permutation(
+        x_ts, mode, meta["symbols"], max(amplitude, length)
+    )
     cperm = None if perm is None else coord_perm_from_atoms(perm)
-    print("permutation", None if perm is None else perm.tolist(), "rmsd", perm_rmsd, flush=True)
+    print(
+        "permutation",
+        None if perm is None else perm.tolist(),
+        "rmsd",
+        perm_rmsd,
+        flush=True,
+    )
     b_min = orbit_length_of(step, mode, x_ts, beta, masses)
     tol = ETA
     seed = initial_coefficients(x_ts, mode, masses, beta, amplitude, 2)
@@ -817,14 +875,22 @@ def main():
 
     t_direct = time.perf_counter()
     bare = TruePotential(pes.raw, step=step)
-    if os.path.exists(os.path.join(tempfile.gettempdir(), "run6_direct.json")) and os.path.exists(os.path.join(tempfile.gettempdir(), "run6_direct.npz")):
-        saved = json.loads(open(os.path.join(tempfile.gettempdir(), "run6_direct.json")).read())
+    if os.path.exists(
+        os.path.join(tempfile.gettempdir(), "run6_direct.json")
+    ) and os.path.exists(os.path.join(tempfile.gettempdir(), "run6_direct.npz")):
+        saved = json.loads(
+            open(os.path.join(tempfile.gettempdir(), "run6_direct.json")).read()
+        )
         coeff = np.load(os.path.join(tempfile.gettempdir(), "run6_direct.npz"))["coeff"]
         direct_stages = saved["stages"]
         direct_kappa = saved["kappa"]
         direct_wall = saved["wall_seconds"]
         bare_calls = saved["calls"]
-        print("direct_reused", None if direct_kappa is None else direct_kappa["kappa"], flush=True)
+        print(
+            "direct_reused",
+            None if direct_kappa is None else direct_kappa["kappa"],
+            flush=True,
+        )
     else:
         coeff = seed.copy()
         direct_stages = []
@@ -870,17 +936,21 @@ def main():
             flush=True,
         )
         np.savez(os.path.join(tempfile.gettempdir(), "run6_direct.npz"), coeff=coeff)
-        open(os.path.join(tempfile.gettempdir(), "run6_direct.json"), "w").write(json.dumps({
-            "stages": direct_stages,
-        "kappa": direct_kappa,
-        "calls": bare.as_dict(),
-        "wall_seconds": direct_wall,
-        "amplitude": amp_info,
-        "electronic_step": step,
-        "bond_length": length,
-        "b_min": b_min,
-        "permutation_rmsd": perm_rmsd,
-    }))
+        open(os.path.join(tempfile.gettempdir(), "run6_direct.json"), "w").write(
+            json.dumps(
+                {
+                    "stages": direct_stages,
+                    "kappa": direct_kappa,
+                    "calls": bare.as_dict(),
+                    "wall_seconds": direct_wall,
+                    "amplitude": amp_info,
+                    "electronic_step": step,
+                    "bond_length": length,
+                    "b_min": b_min,
+                    "permutation_rmsd": perm_rmsd,
+                }
+            )
+        )
 
     t_gp = time.perf_counter()
     counts = {"gradient": 0, "hessian": 0, "displaced_gradients": 0, "energy": 0}
@@ -892,7 +962,9 @@ def main():
     gp_kappa = None
     while k <= 28:
         coeff = grow(coeff, k)
-        coeff, history, ok = gp_solve(pes.raw, counts, orbit, coeff, beta, masses, tol, b_min, step)
+        coeff, history, ok = gp_solve(
+            pes.raw, counts, orbit, coeff, beta, masses, tol, b_min, step
+        )
         true_res = history[-1]["true_residual"]
         b_int = history[-1]["b_int"]
         polished = None

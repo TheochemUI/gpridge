@@ -29,7 +29,11 @@ def water_at(origin, towards):
     direction = np.asarray(towards, dtype=float) - origin
     direction = direction / np.linalg.norm(direction)
     h1 = origin + r * direction
-    aux = np.array([0.0, 0.0, 1.0]) if abs(direction[2]) < 0.9 else np.array([1.0, 0.0, 0.0])
+    aux = (
+        np.array([0.0, 0.0, 1.0])
+        if abs(direction[2]) < 0.9
+        else np.array([1.0, 0.0, 0.0])
+    )
     perp = np.cross(direction, aux)
     perp = perp / np.linalg.norm(perp)
     hdir = np.cos(ang) * direction + np.sin(ang) * perp
@@ -38,7 +42,11 @@ def water_at(origin, towards):
 
 def build(n_water, h_distance_ang):
     symbols = ["H", "C", "O"]
-    coords = [np.array([0.0, 0.0, h_distance_ang]), np.zeros(3), np.array([0.0, 0.0, -1.13])]
+    coords = [
+        np.array([0.0, 0.0, h_distance_ang]),
+        np.zeros(3),
+        np.array([0.0, 0.0, -1.13]),
+    ]
     per = 6
     oxygen = coords[2]
     for i in range(n_water):
@@ -81,7 +89,9 @@ def main():
         hw = 0.5 * (hw + hw.T)
         w, v = np.linalg.eigh(hw)
         gm = grad.reshape(-1) / np.sqrt(pes.masses)
-        coeff = np.array([-(gm @ v[:, i]) / (w[i] if abs(w[i]) > 1e-8 else 1e-8) for i in range(d)])
+        coeff = np.array(
+            [-(gm @ v[:, i]) / (w[i] if abs(w[i]) > 1e-8 else 1e-8) for i in range(d)]
+        )
         # Walk up the most negative mode and down the rest: the sign above already does that.
         delta = (v @ coeff) / np.sqrt(pes.masses)
         peak = float(np.max(np.abs(delta)))
@@ -116,7 +126,9 @@ def main():
         "note": "Mode-following from the rigid probe geometry. An instanton is started only from an index-1 point whose mass-weighted gradient is below 1e-4.",
     }
     if float(np.max(np.abs(grad))) < 1e-4 and int(np.sum(ev < -1e-6)) == 1:
-        out["note"] = "Index-1 and a small gradient. An instanton was not required to establish that."
+        out["note"] = (
+            "Index-1 and a small gradient. An instanton was not required to establish that."
+        )
         out["instanton"] = "not run"
     print(json.dumps(out, indent=2))
 

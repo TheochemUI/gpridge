@@ -30,7 +30,9 @@ from gpr_optim.instanton.solve import solve_cbe  # noqa: E402
 
 DATA = Path(__file__).resolve().parent / "data"
 LIB = Path(__file__).resolve().parent / "libcbe.so"
-OUT = Path(os.environ.get("INSTANTON_GP_OUT", str(Path(__file__).resolve().parent / "out")))
+OUT = Path(
+    os.environ.get("INSTANTON_GP_OUT", str(Path(__file__).resolve().parent / "out"))
+)
 MASSES_NOTE = "set in cbe.py"
 
 
@@ -55,6 +57,7 @@ def prepare():
     e_ts = float(np.loadtxt(DATA / "cbe_saddle_e.txt"))
     h_ts = analytic_hessian(raw, x_ts)[0]
     from gpr_optim.instanton.cbe import MASSES
+
     return raw, MASSES, x_ts, e_ts, h_ts
 
 
@@ -79,8 +82,15 @@ def campaign(replicates=11):
             for i in range(replicates):
                 rec = one(raw, masses, x_ts, e_ts, h_ts, temperature, use_gp)
                 runs.append(rec)
-                print(key, i, f"{rec['wall_seconds']:.3f}", rec["calls"]["hessian"],
-                      f"{rec['kappa']:.8f}", f"{rec['relative_error']:.3e}", flush=True)
+                print(
+                    key,
+                    i,
+                    f"{rec['wall_seconds']:.3f}",
+                    rec["calls"]["hessian"],
+                    f"{rec['kappa']:.8f}",
+                    f"{rec['relative_error']:.3e}",
+                    flush=True,
+                )
             walls = [r["wall_seconds"] for r in runs]
             summary[key] = {
                 "temperature": temperature,
@@ -106,6 +116,10 @@ if __name__ == "__main__":
         raw, masses, x_ts, e_ts, h_ts = prepare()
         temperature = float(sys.argv[2])
         use_gp = sys.argv[3] == "gp"
-        print(json.dumps(one(raw, masses, x_ts, e_ts, h_ts, temperature, use_gp), indent=2))
+        print(
+            json.dumps(
+                one(raw, masses, x_ts, e_ts, h_ts, temperature, use_gp), indent=2
+            )
+        )
     else:
         campaign(int(sys.argv[1]) if len(sys.argv) > 1 else 11)

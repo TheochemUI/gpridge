@@ -26,8 +26,10 @@ def load(library):
     lib.cbe_init.restype = None
     lib.cbe_eval.restype = None
     if _READY:
+
         def raw_again(x, deriv, _lib=lib):
             return _eval(_lib, x, deriv)
+
         return raw_again
     _READY = True
     null = os.open(os.devnull, os.O_WRONLY)

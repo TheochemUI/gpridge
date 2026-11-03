@@ -224,12 +224,14 @@ class Orbit7(SexpatOrbit):
     def add_hvp(self, x, direction, hv, match):
         v = np.asarray(direction, dtype=np.float64).reshape(-1)
         v = v / max(np.linalg.norm(v), ROUND_OFF)
-        self.hvps.append({
-            "x": np.asarray(x, dtype=np.float64).reshape(-1).copy(),
-            "v": v,
-            "hv": np.asarray(hv, dtype=np.float64).reshape(-1).copy(),
-            "match": float(match),
-        })
+        self.hvps.append(
+            {
+                "x": np.asarray(x, dtype=np.float64).reshape(-1).copy(),
+                "v": v,
+                "hv": np.asarray(hv, dtype=np.float64).reshape(-1).copy(),
+                "match": float(match),
+            }
+        )
 
     def directions_at(self, x, match):
         out = []
@@ -245,7 +247,11 @@ class Orbit7(SexpatOrbit):
         x = np.asarray(x, dtype=np.float64).reshape(-1, self.x0.size)
         out = np.array(h, copy=True)
         for q in range(x.shape[0]):
-            rows = [row for row in self.hvps if np.linalg.norm(row["x"] - x[q]) <= row["match"]]
+            rows = [
+                row
+                for row in self.hvps
+                if np.linalg.norm(row["x"] - x[q]) <= row["match"]
+            ]
             if not rows:
                 continue
             acc = out[q]
@@ -300,7 +306,12 @@ def gram_scaling_probe(n):
     chol, _ = cho_factor(k, lower=True, check_finite=False)
     extremes_from_chol(chol)
     tc = time.perf_counter() - t1
-    return {"n": int(n), "eigvalsh_seconds": te, "chol_and_extremes_seconds": tc, "ratio": te / max(tc, 1e-12)}
+    return {
+        "n": int(n),
+        "eigvalsh_seconds": te,
+        "chol_and_extremes_seconds": tc,
+        "ratio": te / max(tc, 1e-12),
+    }
 
 
 def tail_bound(values):
@@ -385,6 +396,7 @@ def hvp_direction(delta_x, force_error, existing, step):
 def displacement_of(coeff, step, beta):
     theta, _, _ = cc_grid(dealias_M(coeff.shape[0]), beta)
     from cc_galerkin import cosine_at
+
     return cosine_at(step.reshape(coeff.shape), theta)
 
 
@@ -396,6 +408,7 @@ def gp_pes(orbit):
         if deriv < 2:
             return energy, grad, None
         return energy, grad, hess
+
     return pes
 
 
@@ -434,7 +447,9 @@ def grad_cross_batch(orbit, x):
     def one(xq):
         phi_q, _pairs = inverse_distance(xq)
         jac_q = feature_jacobian(xq, orbit.model._pairs)
-        _k, dk_a, _dk_b, d2 = orbit._pair(phi_q, jac_q, orbit.model._phi, orbit.model._jac)
+        _k, dk_a, _dk_b, d2 = orbit._pair(
+            phi_q, jac_q, orbit.model._phi, orbit.model._jac
+        )
         n_t = orbit.model.x.shape[0]
         d = xq.shape[1]
         c = np.empty((xq.shape[0], d, n_t * (1 + d)))
@@ -467,14 +482,21 @@ def one_newton(coeff, beta, masses, orbit, tol, b_min, gate, true_grad):
     def pes_true(x, deriv):
         return np.zeros(x.shape[0]), true_grad, None
 
-    residual, _, _, _ = galerkin_cc(coeff, beta, masses, pes_true, CallCounter(), False, m)
+    residual, _, _, _ = galerkin_cc(
+        coeff, beta, masses, pes_true, CallCounter(), False, m
+    )
     q = rigid_generators_cc(coeff, beta, masses, m)
     r = residual.reshape(-1)
     if q.shape[1]:
         r = r - q @ (q.T @ r)
     gmax = float(np.max(np.abs(r.reshape(coeff.shape) / np.sqrt(masses))))
     if gmax < tol:
-        return coeff, {"residual": gmax, "converged": True, "alpha": 0.0}, np.zeros_like(r), False
+        return (
+            coeff,
+            {"residual": gmax, "converged": True, "alpha": 0.0},
+            np.zeros_like(r),
+            False,
+        )
     step = _bordered_step(jac, r, q, 0.0)
     # The quadrature image of the posterior is about beta times the bead
     # standard deviation, and that product sits above the residual tolerance.
@@ -519,7 +541,10 @@ def diagnose(raw, orbit, coeff, beta, masses, step, gate, counts, b_min):
     diff = h_true - h_model[0]
     rel = float(np.linalg.norm(diff) / max(np.linalg.norm(h_true), ROUND_OFF))
     # Direction the unconstrained step moved this bead.
-    move = nodes[worst] - nodes_of(coeff, beta)[min(worst, nodes_of(coeff, beta).shape[0] - 1)]
+    move = (
+        nodes[worst]
+        - nodes_of(coeff, beta)[min(worst, nodes_of(coeff, beta).shape[0] - 1)]
+    )
     if np.linalg.norm(move) < step:
         move = diff @ np.ones(diff.shape[0])
     v = move / max(np.linalg.norm(move), ROUND_OFF)
@@ -574,7 +599,13 @@ def solve_gp(raw, counts, orbit, coeff, beta, masses, step, tol, b_min):
         orbit.assimilate(nodes, energy, grad, dedup)
         true_res = residual_of_gradients(coeff, beta, masses, grad)
         if true_res < tol and kinetic_integrals(coeff, beta, masses)[1] >= b_min:
-            history.append({"true_residual": true_res, "event": "converged", "calls": calls_of(counts)})
+            history.append(
+                {
+                    "true_residual": true_res,
+                    "event": "converged",
+                    "calls": calls_of(counts),
+                }
+            )
             say("gp " + json.dumps(history[-1]))
             return coeff, history, True
         trial, ninfo, proposed, ok = one_newton(
@@ -596,15 +627,33 @@ def solve_gp(raw, counts, orbit, coeff, beta, masses, step, tol, b_min):
             g_s = orbit.predict(nodes, hess=False)[1]
             delta = np.max(np.abs((grad - g_s) / np.sqrt(masses)), axis=1)
             bought, full, chosen = buy_along(
-                raw, counts, orbit, nodes, grad - g_s, delta, gate,
-                displacement_of(coeff, proposed, beta), step,
+                raw,
+                counts,
+                orbit,
+                nodes,
+                grad - g_s,
+                delta,
+                gate,
+                displacement_of(coeff, proposed, beta),
+                step,
             )
-            record.update({"event": "no_step", "bought": bought, "full_hessians": full, "beads": [int(i) for i in chosen]})
+            record.update(
+                {
+                    "event": "no_step",
+                    "bought": bought,
+                    "full_hessians": full,
+                    "beads": [int(i) for i in chosen],
+                }
+            )
             history.append(record)
             say("gp " + json.dumps(record))
             if bought == 0 or (full_without_progress and full == 0):
                 return coeff, history, False
-            if previous_true is not None and true_res >= previous_true * (1.0 - np.sqrt(ROUND_OFF)) and full:
+            if (
+                previous_true is not None
+                and true_res >= previous_true * (1.0 - np.sqrt(ROUND_OFF))
+                and full
+            ):
                 full_without_progress = True
             previous_true = true_res
             if full_without_progress and full:
@@ -639,15 +688,17 @@ def solve_gp(raw, counts, orbit, coeff, beta, masses, step, tol, b_min):
         if accepted is not None:
             trial_s, true_t, energy_t, grad_t, nodes_t, scale = accepted
             new, updated = orbit.assimilate(nodes_t, energy_t, grad_t, dedup)
-            record.update({
-                "event": "trial",
-                "trial_residual": true_t,
-                "alpha": scale,
-                "line_attempts": attempts,
-                "new_points": new,
-                "updated_points": updated,
-                "calls": calls_of(counts),
-            })
+            record.update(
+                {
+                    "event": "trial",
+                    "trial_residual": true_t,
+                    "alpha": scale,
+                    "line_attempts": attempts,
+                    "new_points": new,
+                    "updated_points": updated,
+                    "calls": calls_of(counts),
+                }
+            )
             history.append(record)
             say("gp " + json.dumps(record))
             if true_t < tol and kinetic_integrals(trial_s, beta, masses)[1] >= b_min:
@@ -658,10 +709,24 @@ def solve_gp(raw, counts, orbit, coeff, beta, masses, step, tol, b_min):
         g_s = orbit.predict(nodes, hess=False)[1]
         delta = np.max(np.abs((grad - g_s) / np.sqrt(masses)), axis=1)
         bought, full, chosen = buy_along(
-            raw, counts, orbit, nodes, grad - g_s, delta, gate,
-            displacement_of(coeff, proposed, beta), step,
+            raw,
+            counts,
+            orbit,
+            nodes,
+            grad - g_s,
+            delta,
+            gate,
+            displacement_of(coeff, proposed, beta),
+            step,
         )
-        record.update({"event": "reject", "bought": bought, "full_hessians": full, "line_attempts": attempts})
+        record.update(
+            {
+                "event": "reject",
+                "bought": bought,
+                "full_hessians": full,
+                "line_attempts": attempts,
+            }
+        )
         history.append(record)
         say("gp " + json.dumps(record))
         if bought == 0:
@@ -672,10 +737,15 @@ def solve_gp(raw, counts, orbit, coeff, beta, masses, step, tol, b_min):
 def buy_along(raw, counts, orbit, nodes, force_error, delta, gate, displacement, step):
     sigma = orbit.sigma_mw(nodes, orbit._masses)
     score = np.maximum(sigma / gate, delta / gate)
-    chosen = select_beads(sigma / gate, delta / gate, orbit.energy_correlation(nodes), 1.0)
+    chosen = select_beads(
+        sigma / gate, delta / gate, orbit.energy_correlation(nodes), 1.0
+    )
 
     def already(index):
-        return any(row.get("full") and np.linalg.norm(row["x"] - nodes[index]) <= step for row in orbit.hvps)
+        return any(
+            row.get("full") and np.linalg.norm(row["x"] - nodes[index]) <= step
+            for row in orbit.hvps
+        )
 
     chosen = [i for i in chosen if not already(i)]
     if not chosen:
@@ -697,17 +767,21 @@ def buy_along(raw, counts, orbit, nodes, force_error, delta, gate, displacement,
             _g, hess = true_hessian(raw, nodes[index], step, counts)
             eye = np.eye(d)
             for a in range(d):
-                orbit.hvps.append({
-                    "x": nodes[index].copy(),
-                    "v": eye[a].copy(),
-                    "hv": hess[:, a].copy(),
-                    "match": float(step),
-                    "full": True,
-                })
+                orbit.hvps.append(
+                    {
+                        "x": nodes[index].copy(),
+                        "v": eye[a].copy(),
+                        "hv": hess[:, a].copy(),
+                        "match": float(step),
+                        "full": True,
+                    }
+                )
             full += 1
             bought += 1
             continue
-        direction = hvp_direction(displacement[index], force_error[index], existing, step)
+        direction = hvp_direction(
+            displacement[index], force_error[index], existing, step
+        )
         if direction is None:
             continue
         _, gp, _ = raw((nodes[index] + step * direction)[None, :], 1)
@@ -793,11 +867,15 @@ def gp_ladder(raw, orbit, coeff, beta, masses, step, tol, b_min, k_max):
     while k <= k_max:
         coeff = grow(coeff, k)
         t0 = time.perf_counter()
-        coeff, history, ok = solve_gp(raw, counts, orbit, coeff, beta, masses, step, tol, b_min)
+        coeff, history, ok = solve_gp(
+            raw, counts, orbit, coeff, beta, masses, step, tol, b_min
+        )
         _, b_int = kinetic_integrals(coeff, beta, masses)
         true_res = None
         if history:
-            true_res = history[-1].get("trial_residual", history[-1].get("true_residual"))
+            true_res = history[-1].get(
+                "trial_residual", history[-1].get("true_residual")
+            )
         stage = {
             "K": int(k),
             "true_residual": true_res,
@@ -832,15 +910,28 @@ def main():
     g_s, h_s = true_hessian(pes.raw, x_ts, step, setup)
     beta = 1.0 / (3.1668152e-6 * 100.0)
     masses = pes.masses
-    amplitude, mode, amp_info = quartic_amplitude(pes.raw, x_ts, h_s, masses, beta, step, setup)
-    perm, perm_rmsd = mode_permutation(x_ts, mode, meta["symbols"], max(amplitude, length))
+    amplitude, mode, amp_info = quartic_amplitude(
+        pes.raw, x_ts, h_s, masses, beta, step, setup
+    )
+    perm, perm_rmsd = mode_permutation(
+        x_ts, mode, meta["symbols"], max(amplitude, length)
+    )
     cperm = None if perm is None else coord_perm_from_atoms(perm)
     b_min = orbit_length_of(step, mode, x_ts, beta, masses)
     seed = initial_coefficients(x_ts, mode, masses, beta, amplitude, 2)
-    say("setup " + json.dumps({
-        "step": step, "bond": length, "amplitude": amp_info["amplitude"],
-        "tc": amp_info["tc"], "permutation_rmsd": perm_rmsd, "b_min": b_min,
-    }))
+    say(
+        "setup "
+        + json.dumps(
+            {
+                "step": step,
+                "bond": length,
+                "amplitude": amp_info["amplitude"],
+                "tc": amp_info["tc"],
+                "permutation_rmsd": perm_rmsd,
+                "b_min": b_min,
+            }
+        )
+    )
 
     cause = None
     if not os.environ.get("RUN7_GP_ONLY"):
@@ -854,12 +945,18 @@ def main():
         orbit_d.assimilate(nodes, energy, grad, step)
         orbit_d.fit(warm=None)
         gate0 = force_gate(weights_of(seed, beta), ETA)
-        cause = diagnose(pes.raw, orbit_d, seed.copy(), beta, masses, step, gate0, diag_counts, b_min)
+        cause = diagnose(
+            pes.raw, orbit_d, seed.copy(), beta, masses, step, gate0, diag_counts, b_min
+        )
         cause["diagnostic_calls"] = calls_of(diag_counts)
         say("cause " + json.dumps(cause))
 
-    if os.environ.get("RUN7_GP_ONLY") and os.path.exists(os.path.join(tempfile.gettempdir(), "run7.json")):
-        saved = json.loads(open(os.path.join(tempfile.gettempdir(), "run7.json")).read())
+    if os.environ.get("RUN7_GP_ONLY") and os.path.exists(
+        os.path.join(tempfile.gettempdir(), "run7.json")
+    ):
+        saved = json.loads(
+            open(os.path.join(tempfile.gettempdir(), "run7.json")).read()
+        )
         direct_seconds = saved["direct"]["seconds"]
         direct_calls = saved["direct"]["calls"]
         direct_stages = saved["direct"]["stages"]
@@ -871,7 +968,12 @@ def main():
             pes.raw, seed.copy(), beta, masses, step, ETA, b_min, x_ts, e_ts, h_s
         )
         direct_seconds = time.perf_counter() - t_direct
-        say("direct_done " + json.dumps({"seconds": direct_seconds, "calls": direct_calls, "kappas": kappas}))
+        say(
+            "direct_done "
+            + json.dumps(
+                {"seconds": direct_seconds, "calls": direct_calls, "kappas": kappas}
+            )
+        )
 
     final_k = direct_stages[-1]["K"]
     t_gp = time.perf_counter()
@@ -887,23 +989,54 @@ def main():
         gp_calls["gradient"] += gp_kappa["hill"]["gradient"]
         gp_calls["displaced_gradients"] += gp_kappa["hill"]["displaced_gradients"]
         gp_calls["hessian"] += gp_kappa["hill"]["hessian"]
-        gp_calls["gradient_evaluations"] = gp_calls["gradient"] + gp_calls["displaced_gradients"]
+        gp_calls["gradient_evaluations"] = (
+            gp_calls["gradient"] + gp_calls["displaced_gradients"]
+        )
     summary = {
         "cause": cause,
         "gram_scaling": checked["gram"],
-        "direct": {"seconds": direct_seconds, "calls": direct_calls, "stages": direct_stages, "kappas": kappas},
-        "gp": {"seconds": gp_seconds, "calls": gp_calls, "stages": gp_stages, "kappa": gp_kappa},
+        "direct": {
+            "seconds": direct_seconds,
+            "calls": direct_calls,
+            "stages": direct_stages,
+            "kappas": kappas,
+        },
+        "gp": {
+            "seconds": gp_seconds,
+            "calls": gp_calls,
+            "stages": gp_stages,
+            "kappa": gp_kappa,
+        },
         "hardware": hardware(),
         "final_direct_K": final_k,
         "wall_seconds": time.perf_counter() - t_all,
-        "digits": None if len(kappas) < 2 else {
+        "digits": None
+        if len(kappas) < 2
+        else {
             "relative_change": abs(kappas[-1] - kappas[-2]) / abs(kappas[-1]),
             "tail": tail_bound(kappas),
-            "significant": significant_digits(kappas[-1], tail_bound(kappas) if tail_bound(kappas) is not None else abs(kappas[-1] - kappas[-2])),
+            "significant": significant_digits(
+                kappas[-1],
+                tail_bound(kappas)
+                if tail_bound(kappas) is not None
+                else abs(kappas[-1] - kappas[-2]),
+            ),
         },
     }
-    open(os.path.join(tempfile.gettempdir(), "run7.json"), "w").write(json.dumps(summary))
-    say("FINAL " + json.dumps({"direct_s": direct_seconds, "gp_s": gp_seconds, "kappas": kappas, "gp_calls": gp_calls}))
+    open(os.path.join(tempfile.gettempdir(), "run7.json"), "w").write(
+        json.dumps(summary)
+    )
+    say(
+        "FINAL "
+        + json.dumps(
+            {
+                "direct_s": direct_seconds,
+                "gp_s": gp_seconds,
+                "kappas": kappas,
+                "gp_calls": gp_calls,
+            }
+        )
+    )
 
 
 if __name__ == "__main__":

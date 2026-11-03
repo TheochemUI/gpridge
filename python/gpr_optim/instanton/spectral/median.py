@@ -1,4 +1,5 @@
 """Eleven-run median and the shortest exact binomial interval with coverage at least 95%."""
+
 import math
 
 import numpy as np

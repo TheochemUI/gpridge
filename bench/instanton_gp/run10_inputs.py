@@ -37,7 +37,12 @@ import sys
 import time
 
 # BLAS reads its thread count when numpy first loads it.
-for _name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+for _name in (
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+):
     os.environ.setdefault(_name, "1")
 
 import numpy as np  # noqa: E402
@@ -84,7 +89,7 @@ def internal_basis(x, masses):
     """Orthonormal mass-weighted basis of the complement of the Eckart directions."""
     q, _log_i, _ev = _eckart_basis(x, masses)
     full, _ = np.linalg.qr(np.hstack([q, np.eye(x.size)]))
-    return full[:, q.shape[1]:x.size]
+    return full[:, q.shape[1] : x.size]
 
 
 def refine_saddle(raw, x, masses, step):
@@ -162,8 +167,14 @@ def main():
     _q, log_i_ref, _ = _eckart_basis(x_ts, masses)
     np.savez(
         os.path.join(OUT, "inputs.npz"),
-        x_ts=x_ts, e_ts=np.array(e_ts), g_ts=g_ts, h_ts=h_ts, masses=masses,
-        step=np.array(step), scc_accuracy=np.array(SCC_ACCURACY), beta=np.array(beta),
+        x_ts=x_ts,
+        e_ts=np.array(e_ts),
+        g_ts=g_ts,
+        h_ts=h_ts,
+        masses=masses,
+        step=np.array(step),
+        scc_accuracy=np.array(SCC_ACCURACY),
+        beta=np.array(beta),
     )
     record["finished"] = provenance.now()
     summary = {
@@ -177,12 +188,19 @@ def main():
         "sample_orbit": "run9/logs/paths.json k56",
         "shortest_bond": length,
         "g5": {
-            "value": g5, "h0": length / 4.0, "rows": g5_rows,
-            "gradients": int(g5_calls), "seconds": g5_s,
+            "value": g5,
+            "h0": length / 4.0,
+            "rows": g5_rows,
+            "gradients": int(g5_calls),
+            "seconds": g5_s,
         },
         "noise": {
-            "value": delta, "start_spacing": clean_step, "seed": NOISE_SEED,
-            "rows": noise_rows, "gradients": int(noise_calls), "seconds": noise_s,
+            "value": delta,
+            "start_spacing": clean_step,
+            "seed": NOISE_SEED,
+            "rows": noise_rows,
+            "gradients": int(noise_calls),
+            "seconds": noise_s,
         },
         "step": {
             "value": step,
@@ -209,13 +227,22 @@ def main():
     }
     with open(os.path.join(OUT, "inputs.json"), "w") as handle:
         json.dump(summary, handle, indent=1)
-    print(json.dumps({
-        "g5": g5, "delta": delta, "step": step, "start_spacing": clean_step,
-        "saddle_grad_max": summary["saddle"]["grad_max"],
-        "file_grad_max": summary["saddle"]["file_grad_max"],
-        "d_log_2sinh": ts_ref["log_2sinh"] - ts_file["log_2sinh"],
-        "e_ts": e_ts, "e_minus_file": e_ts - e_file,
-    }, indent=1))
+    print(
+        json.dumps(
+            {
+                "g5": g5,
+                "delta": delta,
+                "step": step,
+                "start_spacing": clean_step,
+                "saddle_grad_max": summary["saddle"]["grad_max"],
+                "file_grad_max": summary["saddle"]["file_grad_max"],
+                "d_log_2sinh": ts_ref["log_2sinh"] - ts_file["log_2sinh"],
+                "e_ts": e_ts,
+                "e_minus_file": e_ts - e_file,
+            },
+            indent=1,
+        )
+    )
 
 
 if __name__ == "__main__":

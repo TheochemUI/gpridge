@@ -33,8 +33,10 @@ def cov_hh_form(delta, u, v, p, q):
     delta = np.asarray(delta, dtype=np.float64)
     r2 = float(np.dot(delta, delta))
     k = float(np.exp(-0.5 * r2))
+
     def dot(a, b):
         return float(np.dot(a, b))
+
     du, dv, dp, dq = dot(delta, u), dot(delta, v), dot(delta, p), dot(delta, q)
     uv, pq = dot(u, v), dot(p, q)
     up, uq = dot(u, p), dot(u, q)
@@ -58,8 +60,17 @@ def cov_f_hform(delta, s, p, q):
     """cov(s·∇_w f(left), pᵀ H_w(right) q) / including k."""
     delta = np.asarray(delta, dtype=np.float64)
     k = float(np.exp(-0.5 * float(np.dot(delta, delta))))
-    ds, dp, dq = float(np.dot(delta, s)), float(np.dot(delta, p)), float(np.dot(delta, q))
-    poly = -ds * dp * dq + float(np.dot(s, p)) * dq + dp * float(np.dot(s, q)) + ds * float(np.dot(p, q))
+    ds, dp, dq = (
+        float(np.dot(delta, s)),
+        float(np.dot(delta, p)),
+        float(np.dot(delta, q)),
+    )
+    poly = (
+        -ds * dp * dq
+        + float(np.dot(s, p)) * dq
+        + dp * float(np.dot(s, q))
+        + ds * float(np.dot(p, q))
+    )
     return k * poly
 
 
@@ -135,12 +146,20 @@ def check_fourth_order(digits=50):
     fd = (4 * fd_h2 - fd_h) / 3
     delta_n = np.array([float(x0[0] - y0[0]), float(x0[1] - y0[1])], dtype=np.float64)
     analytic = cov_hh_form(
-        delta_n, np.array([1.0, 0.0]), np.array([1.0, 0.0]), np.array([1.0, 0.0]), np.array([1.0, 0.0])
+        delta_n,
+        np.array([1.0, 0.0]),
+        np.array([1.0, 0.0]),
+        np.array([1.0, 0.0]),
+        np.array([1.0, 0.0]),
     )
     err = abs(fd - mp.mpf(analytic))
     # The analytic value is evaluated in float64, so the comparison cannot
     # go past ~1e-15. The SymPy residual above is the algebraic check.
-    return {"identity_failed": int(worst_id), "fd_abs": str(err), "fd_ok": bool(err < mp.mpf("1e-12"))}
+    return {
+        "identity_failed": int(worst_id),
+        "fd_abs": str(err),
+        "fd_ok": bool(err < mp.mpf("1e-12")),
+    }
 
 
 class JointEFH:
@@ -180,7 +199,12 @@ class JointEFH:
 
     def add_form(self, index, u, v, value):
         self.forms.append(
-            (int(index), np.asarray(u, dtype=np.float64), np.asarray(v, dtype=np.float64), float(value))
+            (
+                int(index),
+                np.asarray(u, dtype=np.float64),
+                np.asarray(v, dtype=np.float64),
+                float(value),
+            )
         )
         self._ready = False
 
@@ -241,18 +265,21 @@ class JointEFH:
         # Hessian forms against everything.
         for hi, (loc, u, v, _val) in enumerate(self.forms):
             row = n_ef + hi
-            uw, vw = u / ell, v / ell  # z-vectors to w: H_z = H_w / ell^2, u_z·H_z·v_z = (u_z/ell)·H_w·(v_z/ell) / something?
+            uw, vw = (
+                u / ell,
+                v / ell,
+            )  # z-vectors to w: H_z = H_w / ell^2, u_z·H_z·v_z = (u_z/ell)·H_w·(v_z/ell) / something?
             # H_z_ij = d²f/dz_i dz_j = H_w_ij / ell²
-            # u_z·H_z·v_z = (u_z/ell) · H_w · (v_z/ell) * ? 
-            # d/dz = (1/ell) d/dw, so u_z·∇z∇z·v_z = (u_z/ell)·∇w∇w·(v_z/ell) / 1? 
+            # u_z·H_z·v_z = (u_z/ell) · H_w · (v_z/ell) * ?
+            # d/dz = (1/ell) d/dw, so u_z·∇z∇z·v_z = (u_z/ell)·∇w∇w·(v_z/ell) / 1?
             # ∇z_i = (1/ell) ∇w_i, so u_i ∇z_i ∇z_j v_j = u_i v_j / ell²  ∇w_i ∇w_j
             # = (u/ell)·H_w·(v/ell). Yes uw·H_w·vw.
             for a, (ia, pa) in enumerate(ef_rows):
                 dl = w[ia] - w[loc]
                 if pa == 0:
-                    # cov(f(left), uHz v(right)) = cov(f, uw Hw vw) 
+                    # cov(f(left), uHz v(right)) = cov(f, uw Hw vw)
                     # uw·H_w·vw corresponds to Hform in w of vectors uw, vw
-                    # cov_z = cov_w because the ell factors are inside uw,vw? 
+                    # cov_z = cov_w because the ell factors are inside uw,vw?
                     # Observation value is u_z·H_z·v_z = uw·H_w·vw.
                     # cov(f, that) = cov_w(f, uw·Hw·vw) since f is unchanged.
                     cov = cov_e_hform(dl, uw, vw)
@@ -303,13 +330,23 @@ class JointEFH:
         except np.linalg.LinAlgError:
             return -np.inf, None
         alpha = cho_solve((chol, lower), y, check_finite=False)
-        logdet = 2.0 * float(np.sum(np.log(np.diag(chol)))) + 2.0 * float(np.sum(np.log(scale)))
+        logdet = 2.0 * float(np.sum(np.log(np.diag(chol)))) + 2.0 * float(
+            np.sum(np.log(scale))
+        )
         n = y.size
         quad = float(y @ alpha)
         val = -0.5 * quad - 0.5 * logdet - 0.5 * n * np.log(2.0 * np.pi)
         ev = np.linalg.eigvalsh(Ks) if n <= 2000 else None
         cond_s = float(ev[-1] / max(ev[0], 1e-30)) if ev is not None else float(np.nan)
-        return float(val), {"chol": chol, "lower": lower, "alpha_s": alpha, "scale": scale, "cond_scaled": cond_s, "K": K, "nug": nug}
+        return float(val), {
+            "chol": chol,
+            "lower": lower,
+            "alpha_s": alpha,
+            "scale": scale,
+            "cond_scaled": cond_s,
+            "K": K,
+            "nug": nug,
+        }
 
     def fit(self, ell_grid, noise_grid):
         best = -np.inf
@@ -323,7 +360,13 @@ class JointEFH:
                         if val > best:
                             best = val
                             best_pack = pack
-                            best_par = (float(ell), float(se), float(sf), float(sh), val)
+                            best_par = (
+                                float(ell),
+                                float(se),
+                                float(sf),
+                                float(sh),
+                                val,
+                            )
         if best_pack is None:
             raise np.linalg.LinAlgError("cokriging marginal search failed")
         self.length_scale = best_par[0]
@@ -336,7 +379,9 @@ class JointEFH:
         self.cond_scaled = best_pack["cond_scaled"]
         raw = best_pack["K"] + np.diag(best_pack["nug"])
         ev = np.linalg.eigvalsh(0.5 * (raw + raw.T)) if raw.shape[0] <= 2000 else None
-        self.cond = float(ev[-1] / max(ev[0], 1e-30)) if ev is not None else float(np.nan)
+        self.cond = (
+            float(ev[-1] / max(ev[0], 1e-30)) if ev is not None else float(np.nan)
+        )
         self._ready = True
         self._rows_cache = self._rows()
         return best_par
@@ -352,7 +397,9 @@ class JointEFH:
         nq = z.shape[0]
         H = np.zeros((nq, self.d, self.d))
         rows = self._rows_cache
-        alpha = self._alpha_s / self._scale  # because y_s = y/scale, alpha_s = Ks^{-1} y_s, and Ks = S^{-1} K S^{-1}, so K^{-1} y = S^{-1} alpha_s
+        alpha = (
+            self._alpha_s / self._scale
+        )  # because y_s = y/scale, alpha_s = Ks^{-1} y_s, and Ks = S^{-1} K S^{-1}, so K^{-1} y = S^{-1} alpha_s
         # Check: Ks = D^{-1} K D^{-1}, D=diag(scale), y_s = D^{-1} y
         # alpha_s = Ks^{-1} y_s = D K^{-1} D D^{-1} y = D K^{-1} y
         # so K^{-1} y = D^{-1} alpha_s = alpha_s / scale. Yes.
@@ -363,7 +410,7 @@ class JointEFH:
                 r2 = np.sum(dl * dl, axis=-1)
                 kk = np.exp(-0.5 * r2)
                 # cov(Hij_z, f) = cov( (ei/ell)·Hw·(ej/ell) , f) = cov_w(ei_w, ej_w)/1 with ei_w = e_i/ell
-                # cov_e_hform(delta_query_minus_train, p, q) is cov(f(query), p H(train) q) if delta = wq - wtrain? 
+                # cov_e_hform(delta_query_minus_train, p, q) is cov(f(query), p H(train) q) if delta = wq - wtrain?
                 # Our cov_e_hform(delta, p, q) with delta = left - right, cov(f(left), form(right)).
                 # We need cov(form(query), f(train)) = cov(f(train), form(query)) with left=train, right=query.
                 # delta_used = w_train - w_query = -(wq - w)
@@ -399,7 +446,9 @@ class JointEFH:
                         p[i] = 1.0 / ell
                         qv[j] = 1.0 / ell
                         # use -dl as delta
-                        cov = np.array([cov_f_hform(-dl[t], s, p, qv) / ell for t in range(nq)])
+                        cov = np.array(
+                            [cov_f_hform(-dl[t], s, p, qv) / ell for t in range(nq)]
+                        )
                         H[:, i, j] += a * cov
                         if i != j:
                             H[:, j, i] += a * cov
@@ -413,7 +462,9 @@ class JointEFH:
                         qv = np.zeros(self.d)
                         p[i] = 1.0 / ell
                         qv[j] = 1.0 / ell
-                        cov = np.array([cov_hh_form(dl[t], p, qv, uw, vw) for t in range(nq)])
+                        cov = np.array(
+                            [cov_hh_form(dl[t], p, qv, uw, vw) for t in range(nq)]
+                        )
                         H[:, i, j] += a * cov
                         if i != j:
                             H[:, j, i] += a * cov
@@ -443,7 +494,11 @@ class JointEFH:
                 kk = np.exp(-0.5 * np.sum(dl * dl, axis=-1))
                 # cov(Fz_i(q), Fz_p(t)) = k (δ_ip - δ_i δ_p) / ell^2
                 mask = (np.arange(self.d) == comp).astype(float)
-                G += a * (kk[:, None] * (mask[None, :] - dl * dl[:, comp:comp + 1]) / (ell * ell))
+                G += a * (
+                    kk[:, None]
+                    * (mask[None, :] - dl * dl[:, comp : comp + 1])
+                    / (ell * ell)
+                )
             else:
                 loc, u, v, _val = self.forms[idx]
                 dl = wq - w[loc]
@@ -452,7 +507,9 @@ class JointEFH:
                     s = np.zeros(self.d)
                     s[i] = 1.0
                     # cov(Fz_i(q), form(t)) = cov(Fw_i(q), form)/ell with delta = wq - wt
-                    G[:, i] += a * np.array([cov_f_hform(dl[t], s, uw, vw) / ell for t in range(nq)])
+                    G[:, i] += a * np.array(
+                        [cov_f_hform(dl[t], s, uw, vw) / ell for t in range(nq)]
+                    )
         return G
 
 
@@ -464,6 +521,7 @@ def check_posterior_mean(step=1e-6):
     z = rng.normal(size=(3, d))
     # A smooth function with a known Hessian: f = exp(-0.5 ||z||^2 / s^2)
     s = 0.8
+
     def truth(p):
         r2 = np.sum(p * p, axis=-1)
         e = np.exp(-0.5 * r2 / s**2)
@@ -472,6 +530,7 @@ def check_posterior_mean(step=1e-6):
         H = g[..., :, None] * (-p[..., None, :] / s**2)
         H = H + e[..., None, None] * (-np.eye(d) / s**2)
         return e, g, H
+
     e, g, H = truth(z)
     model.add_ef(z, e, g)
     # One projected Hessian observation at the first point.
@@ -492,6 +551,7 @@ def check_posterior_mean(step=1e-6):
     q = np.array([[0.2, -0.1]])
     Hp = model.predict_hessian(q)[0]
     fd = np.zeros((d, d))
+
     # FD the posterior mean of the gradient. We don't have predict_grad; FD energy via a one-column probe.
     # Compare Hp to FD of predicted gradient built from the same alpha by predicting forces.
     # Use truth as a sanity that training interpolates, and FD of predict through energy covariances.
@@ -514,7 +574,9 @@ def check_posterior_mean(step=1e-6):
                 kk = np.exp(-0.5 * r2)
                 # cov(f(query), form(train)) with delta = wq - wtrain? cov_e is cov(f(left), form(right)).
                 # Set left=query, right=train, delta = wq - w.
-                out += alpha[col] * np.array([cov_e_hform(dl[t], uw, vw) for t in range(pts.shape[0])])
+                out += alpha[col] * np.array(
+                    [cov_e_hform(dl[t], uw, vw) for t in range(pts.shape[0])]
+                )
             elif kind == "e":
                 r2 = np.sum(dl * dl, axis=-1)
                 out += alpha[col] * np.exp(-0.5 * r2)
@@ -523,6 +585,7 @@ def check_posterior_mean(step=1e-6):
                 kk = np.exp(-0.5 * r2)
                 out += alpha[col] * (kk * dl[:, comp] / ell)
         return out
+
     for i in range(d):
         for j in range(d):
             pp = q.copy()
@@ -537,7 +600,9 @@ def check_posterior_mean(step=1e-6):
             mp_[0, j] += step
             mm[0, i] -= step
             mm[0, j] -= step
-            fd[i, j] = (pred_energy(pp) - pred_energy(pm) - pred_energy(mp_) + pred_energy(mm))[0] / (4 * step * step)
+            fd[i, j] = (
+                pred_energy(pp) - pred_energy(pm) - pred_energy(mp_) + pred_energy(mm)
+            )[0] / (4 * step * step)
     return float(np.max(np.abs(fd - Hp)))
 
 

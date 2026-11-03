@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """One H+CH4 spectral solve, bare and GP-gated, at 300 K or 150 K."""
+
 import json
 import os
 import sys
@@ -37,12 +38,15 @@ from gpr_optim.instanton.gate import Gate  # noqa: E402
 DATA = Path(__file__).resolve().parent / "data"
 LIB = Path(__file__).resolve().parent / "libcbe.so"
 AMU = 1822.8885
-MASSES = np.repeat(np.array([1.00794, 12.0107, 1.00794, 1.00794, 1.00794, 1.00794]) * AMU, 3)
+MASSES = np.repeat(
+    np.array([1.00794, 12.0107, 1.00794, 1.00794, 1.00794, 1.00794]) * AMU, 3
+)
 REF = {300.0: 9.71242073746, 150.0: 93922.5727066}
 
 
 def load_cbe():
     import ctypes
+
     lib = ctypes.CDLL(str(LIB))
     lib.cbe_init.restype = None
     lib.cbe_eval.restype = None
@@ -213,14 +217,25 @@ def run(temperature, kind, tau, tau_h):
     dummy = CallCounter()
     t0 = time.perf_counter()
     from cc_galerkin import cc_grid, cosine_at
+
     for k, tol, iters, cap in stages:
         coeff = lift(coeff, k) if coeff.shape[0] != k else coeff
-        coeff, hist = newton_cc(coeff, beta, MASSES, pes, dummy, tol, iters, cap, dealias_M(k))
+        coeff, hist = newton_cc(
+            coeff, beta, MASSES, pes, dummy, tol, iters, cap, dealias_M(k)
+        )
         residual = hist[-1]["residual"]
     if kind == "hybrid":
         bare = Bare(raw)
         coeff, hist = newton_cc(
-            coeff, beta, MASSES, bare.pes, dummy, 1e-9, 3, 0.1, dealias_M(coeff.shape[0])
+            coeff,
+            beta,
+            MASSES,
+            bare.pes,
+            dummy,
+            1e-9,
+            3,
+            0.1,
+            dealias_M(coeff.shape[0]),
         )
         residual = hist[-1]["residual"]
         gate.energy += bare.energy
@@ -269,11 +284,18 @@ def run(temperature, kind, tau, tau_h):
         h_true = 0.5 * (acc + np.transpose(acc, (0, 2, 1)))
         num = np.linalg.norm((h_gp - h_true).reshape(len(pts), -1), axis=1)
         den = np.maximum(np.linalg.norm(h_true.reshape(len(pts), -1), axis=1), 1e-12)
-        print("hess rel", float(num.max()), float(np.median(num / den)), "std", float(np.max(std)) if std is not None else None)
+        print(
+            "hess rel",
+            float(num.max()),
+            float(np.median(num / den)),
+            "std",
+            float(np.max(std)) if std is not None else None,
+        )
     if kind == "hybrid":
         # True Hessians on the final half-period nodes, trigonometric
         # interpolant on the Hill grid. The search itself used the GP.
         from cc_galerkin import cc_grid, cosine_at, project_force
+
         theta, _, weights = cc_grid(max(dealias_M(coeff.shape[0]), 40), beta)
         pts = cosine_at(coeff, theta)
         step = 1e-5
@@ -338,10 +360,20 @@ def run(temperature, kind, tau, tau_h):
         kappa = float(np.exp(logk))
         wall = time.perf_counter() - t0
         rel = abs(kappa - REF[temperature]) / REF[temperature]
-        print(json.dumps({
-            "kind": "hybrid", "kappa": kappa, "rel": rel, "action": action,
-            "calls": gate.as_dict(), "wall_seconds": wall, "residual": residual,
-        }, indent=2))
+        print(
+            json.dumps(
+                {
+                    "kind": "hybrid",
+                    "kappa": kappa,
+                    "rel": rel,
+                    "action": action,
+                    "calls": gate.as_dict(),
+                    "wall_seconds": wall,
+                    "residual": residual,
+                },
+                indent=2,
+            )
+        )
         return
     kappa, logk, action = score(coeff, beta, pes, dummy, x_ts, e_ts, h_ts, nq)
     wall = time.perf_counter() - t0

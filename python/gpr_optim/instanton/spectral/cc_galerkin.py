@@ -7,6 +7,7 @@ cosines through degree 2(K-1), so a quadratic product of the path does not
 alias into modes k < K. Endpoint weights are half the interior weights, which
 is the discrete cosine orthogonality on this grid.
 """
+
 import math
 
 import numpy as np
@@ -61,7 +62,9 @@ def galerkin_cc(coeff, beta, masses, pes, counter, want_jacobian, M=None):
     spring = np.zeros_like(coeff)
     if k_count > 1:
         kk = k[1:]
-        spring[1:] = masses[None, :] * (omega * kk)[:, None] ** 2 * (beta / 2.0) * coeff[1:]
+        spring[1:] = (
+            masses[None, :] * (omega * kk)[:, None] ** 2 * (beta / 2.0) * coeff[1:]
+        )
     residual = spring + force
     jac = None
     if want_jacobian:
@@ -145,7 +148,9 @@ def _bordered_step(jac, residual, q, lam):
     return step
 
 
-def newton_cc(coeff, beta, masses, pes, counter, tol, max_iter, cap, M=None, b_floor=0.0):
+def newton_cc(
+    coeff, beta, masses, pes, counter, tol, max_iter, cap, M=None, b_floor=0.0
+):
     """Bordered Newton on the cosine coefficients. Returns coeff, history.
 
     A soft intermolecular Hessian makes J nearly singular and the undamped
@@ -178,7 +183,9 @@ def newton_cc(coeff, beta, masses, pes, counter, tol, max_iter, cap, M=None, b_f
             scale = 1.0
             for _ in range(12):
                 trial = coeff + scale * trial_step.reshape(coeff.shape)
-                r_try, _, _, _ = galerkin_cc(trial, beta, masses, pes, counter, False, M)
+                r_try, _, _, _ = galerkin_cc(
+                    trial, beta, masses, pes, counter, False, M
+                )
                 rr = r_try.reshape(-1)
                 q_try = rigid_generators_cc(trial, beta, masses, M)
                 if q_try.shape[1]:
@@ -206,17 +213,26 @@ def newton_cc(coeff, beta, masses, pes, counter, tol, max_iter, cap, M=None, b_f
                 step = _bordered_step(jac, r, q, lam_try)
                 ok_l, trial_l, scale_l, g_l, lam_l, peak_l = consider(step, lam_try)
                 if ok_l and (not ok or g_l < g_try):
-                    ok, trial, scale, g_try, lam, peak = ok_l, trial_l, scale_l, g_l, lam_l, peak_l
+                    ok, trial, scale, g_try, lam, peak = (
+                        ok_l,
+                        trial_l,
+                        scale_l,
+                        g_l,
+                        lam_l,
+                        peak_l,
+                    )
                 if ok_l and peak_l <= cap:
                     break
                 lam_try *= 10.0
         if not ok:
-            hist.append({
-                "iter": it,
-                "line_search": "rejected",
-                "residual": gmax,
-                "lam": lam,
-            })
+            hist.append(
+                {
+                    "iter": it,
+                    "line_search": "rejected",
+                    "residual": gmax,
+                    "lam": lam,
+                }
+            )
             break
         coeff = trial
         hist[-1]["step_scale"] = scale

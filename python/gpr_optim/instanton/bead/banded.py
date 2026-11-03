@@ -81,7 +81,9 @@ class BandLU:
         if info < 0:
             raise ValueError(f"dgbtrf argument {-info} is invalid")
         if info > 0:
-            raise ZeroDivisionError(f"dgbtrf: U[{info - 1}, {info - 1}] is exactly zero")
+            raise ZeroDivisionError(
+                f"dgbtrf: U[{info - 1}, {info - 1}] is exactly zero"
+            )
         dg = self.lu[kl + ku, :n]
         # scipy's dgbtrf wrapper returns zero-based pivot rows.
         swaps = int(np.sum(self.piv[:n] != np.arange(n)))
@@ -191,7 +193,9 @@ def pinned_step(diag, off, rhs, gauge):
     vals = np.concatenate([vals, g.ravel(), g.ravel()])
     width = d + k - 1
     lu = BandLU(_band(n, width, width, rows, cols, vals), width, width)
-    sol = lu.solve(np.concatenate([np.zeros(k), np.asarray(rhs, dtype=np.float64).reshape(-1)]))
+    sol = lu.solve(
+        np.concatenate([np.zeros(k), np.asarray(rhs, dtype=np.float64).reshape(-1)])
+    )
     return sol[k:]
 
 
@@ -289,7 +293,9 @@ def resample(u, hs, m_new):
     """Spectral resampling of frames and of their Hessians onto m_new frames."""
     m, d = u.shape
     frames = fourier_resample(u, m_new)
-    hess = fourier_resample(np.asarray(hs).reshape(m, d * d), m_new).reshape(m_new, d, d)
+    hess = fourier_resample(np.asarray(hs).reshape(m, d * d), m_new).reshape(
+        m_new, d, d
+    )
     return frames, 0.5 * (hess + np.transpose(hess, (0, 2, 1)))
 
 

@@ -81,10 +81,17 @@ def run(temperature, use_gp, tol_log=1e-3, max_n=128):
     sad = saddle_dict(raw)
     if use_gp:
         gate = Gate(
-            raw, sad["x"], sad["energy"], np.zeros(MASSES.size), sad["hess"], MASSES,
+            raw,
+            sad["x"],
+            sad["energy"],
+            np.zeros(MASSES.size),
+            sad["hess"],
+            MASSES,
             # Continuation sees the posterior Hessian. True calls are energies
             # and gradients. tau_h is unused.
-            tau=1e-5, tau_h=1e-6, budget=48,
+            tau=1e-5,
+            tau_h=1e-6,
+            budget=48,
         )
         owner = gate
         search = Adapter(gate.pes, gate)
@@ -95,8 +102,14 @@ def run(temperature, use_gp, tol_log=1e-3, max_n=128):
     solver = Solver(search, MASSES, sad, expect_rank=6, cap=0.12)
     t0 = time.perf_counter()
     curve = run_temperature_curve(
-        solver, sad["omega"], sad["mode_cart"], [float(temperature)],
-        tol_log=tol_log, max_n=max_n, calibrate=True, log=lambda *_a, **_k: None,
+        solver,
+        sad["omega"],
+        sad["mode_cart"],
+        [float(temperature)],
+        tol_log=tol_log,
+        max_n=max_n,
+        calibrate=True,
+        log=lambda *_a, **_k: None,
     )
     polish_calls = None
     point = curve["points"][0]

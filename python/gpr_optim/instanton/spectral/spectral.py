@@ -7,6 +7,7 @@ bordered Newton method in the coefficient vector. The tunneling factor is the
 N -> infinity limit of the ring-polymer expression: the fluctuation piece is
 the Hill determinant in src/hill.py.
 """
+
 import math
 
 import numpy as np
@@ -31,7 +32,11 @@ class CallCounter:
             self.hessian += n
 
     def as_dict(self):
-        return {"energy": self.energy, "gradient": self.gradient, "hessian": self.hessian}
+        return {
+            "energy": self.energy,
+            "gradient": self.gradient,
+            "hessian": self.hessian,
+        }
 
 
 def cosine_path(coeff, beta, tau):
@@ -100,7 +105,9 @@ def galerkin(coeff, beta, masses, pes, counter, nq, want_jacobian):
     spring = np.zeros_like(coeff)
     if coeff.shape[0] > 1:
         kk = k[1:]
-        spring[1:] = masses[None, :] * (omega * kk)[:, None] ** 2 * (beta / 2.0) * coeff[1:]
+        spring[1:] = (
+            masses[None, :] * (omega * kk)[:, None] ** 2 * (beta / 2.0) * coeff[1:]
+        )
     residual = spring + force
     jac = None
     if want_jacobian:
@@ -240,7 +247,9 @@ def _eckart_basis(x, masses):
     q, rr = np.linalg.qr(directions, mode="reduced")
     scale = np.max(np.abs(np.diag(rr))) if rr.size else 1.0
     rank = int(np.sum(np.abs(np.diag(rr)) > 1e-8 * scale)) if rr.size else 0
-    log_i = float(np.sum(np.log(np.abs(ieval[ieval > 0])))) if np.any(ieval > 0) else 0.0
+    log_i = (
+        float(np.sum(np.log(np.abs(ieval[ieval > 0])))) if np.any(ieval > 0) else 0.0
+    )
     return q[:, :rank], log_i, ieval
 
 
@@ -281,7 +290,9 @@ def fluctuation_samples(coeff, beta, masses, pes, counter, nq):
     return w, x
 
 
-def kappa_of_coefficients(coeff, beta, masses, pes, counter, x_ts, e_ts, h_ts, nq_path, nq_hill, molecular):
+def kappa_of_coefficients(
+    coeff, beta, masses, pes, counter, x_ts, e_ts, h_ts, nq_path, nq_hill, molecular
+):
     kinetic, b_int = kinetic_integrals(coeff, beta, masses)
     tau = np.arange(nq_path) * beta / nq_path
     x, _ = cosine_path(coeff, beta, tau)
@@ -370,9 +381,22 @@ def imaginary_mode(h_ts, masses):
     return cart, float(ev[0])
 
 
-def solve_instanton(pes, x_ts, e_ts, h_ts, masses, temperature, k_max, nq_factor=4,
-                    tol=1e-9, molecular=False, kb=KB_DEFAULT, cap=0.15, max_iter=12,
-                    coeff0=None):
+def solve_instanton(
+    pes,
+    x_ts,
+    e_ts,
+    h_ts,
+    masses,
+    temperature,
+    k_max,
+    nq_factor=4,
+    tol=1e-9,
+    molecular=False,
+    kb=KB_DEFAULT,
+    cap=0.15,
+    max_iter=12,
+    coeff0=None,
+):
     beta = 1.0 / (kb * temperature)
     counter = CallCounter()
     mode, curv = imaginary_mode(h_ts, masses)
@@ -386,7 +410,23 @@ def solve_instanton(pes, x_ts, e_ts, h_ts, masses, temperature, k_max, nq_factor
         # The collapsed saddle is also stationary. Bracket the cosine amplitude
         # where the residual along the unstable mode changes sign.
         nq0 = max(16, nq_factor * 2)
-        grid = (0.02, 0.05, 0.1, 0.15, 0.2, 0.3, 0.45, 0.7, 1.0, 1.4, 2.0, 2.8, 3.6, 4.5, 6.0)
+        grid = (
+            0.02,
+            0.05,
+            0.1,
+            0.15,
+            0.2,
+            0.3,
+            0.45,
+            0.7,
+            1.0,
+            1.4,
+            2.0,
+            2.8,
+            3.6,
+            4.5,
+            6.0,
+        )
         along = []
         for amp_i in grid:
             c = initial_coefficients(x_ts, mode, masses, beta, amp_i, 2)
@@ -420,27 +460,51 @@ def solve_instanton(pes, x_ts, e_ts, h_ts, masses, temperature, k_max, nq_factor
         nq += nq % 2
         coeff_k = np.zeros((k, masses.size))
         coeff_k[: coeff.shape[0]] = coeff
-        coeff_k, hist = newton_solve(coeff_k, beta, masses, pes, counter, nq, tol, max_iter, cap)
+        coeff_k, hist = newton_solve(
+            coeff_k, beta, masses, pes, counter, nq, tol, max_iter, cap
+        )
         # determinant grid finer than the path grid
         nq_hill = max(256, nq * 2, 8 * k)
         nq_hill += nq_hill % 2
         kap = kappa_of_coefficients(
-            coeff_k, beta, masses, pes, counter, x_ts, e_ts, h_ts, nq, nq_hill, molecular
+            coeff_k,
+            beta,
+            masses,
+            pes,
+            counter,
+            x_ts,
+            e_ts,
+            h_ts,
+            nq,
+            nq_hill,
+            molecular,
         )
-        rel = None if kappa_prev is None else abs(kap["kappa"] - kappa_prev) / abs(kap["kappa"])
-        history.append({
-            "modes": k,
-            "residual": hist[-1]["residual"] if hist else None,
-            "kappa": kap["kappa"],
-            "log_kappa": kap["log_kappa"],
-            "relative_change": rel,
-            "hill_modes": kap["hill_modes"],
-            "n_negative_kept": kap["n_negative_kept"],
-            "iterations": hist,
-        })
+        rel = (
+            None
+            if kappa_prev is None
+            else abs(kap["kappa"] - kappa_prev) / abs(kap["kappa"])
+        )
+        history.append(
+            {
+                "modes": k,
+                "residual": hist[-1]["residual"] if hist else None,
+                "kappa": kap["kappa"],
+                "log_kappa": kap["log_kappa"],
+                "relative_change": rel,
+                "hill_modes": kap["hill_modes"],
+                "n_negative_kept": kap["n_negative_kept"],
+                "iterations": hist,
+            }
+        )
         coeff = coeff_k
         kappa_prev = kap["kappa"]
-        if rel is not None and rel < 1e-6 and hist and hist[-1]["residual"] < 1e-8 and k >= 8:
+        if (
+            rel is not None
+            and rel < 1e-6
+            and hist
+            and hist[-1]["residual"] < 1e-8
+            and k >= 8
+        ):
             break
         k += 2
     return {

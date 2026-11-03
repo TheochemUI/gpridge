@@ -114,7 +114,9 @@ def test_gradient_noise_shrinks_a_spacing_that_is_too_large():
 
     def raw(x, deriv):
         x = np.atleast_2d(np.asarray(x, dtype=np.float64))
-        g = np.sin(3.0 * x) + level * np.sqrt(3.0) * rng.uniform(-1.0, 1.0, size=x.shape)
+        g = np.sin(3.0 * x) + level * np.sqrt(3.0) * rng.uniform(
+            -1.0, 1.0, size=x.shape
+        )
         return np.zeros(x.shape[0]), g, None
 
     worst, rows = fdstep.gradient_noise(raw, np.array([[0.3, -0.7]]), 0.5, 2)
