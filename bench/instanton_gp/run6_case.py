@@ -82,13 +82,10 @@ def bond_length(x):
 
 
 def electronic_step(length):
-    """Central-difference step for a Hessian built from analytic gradients.
+    """Historical central-difference step L (6 ε)^{1/3}, ε = 2^{-52}.
 
-    The column error is h²/6 * ||∂³g|| + ε_g / h. With ||∂³g|| ~ S/L³ and a
-    gradient accurate to a relative unit roundoff on the force scale S/L,
-    ε_g ~ u S/L, the two terms balance at h = L (6u)^(1/3). This is the
-    cube-root step because the Hessian is a second derivative. A first
-    derivative of the energy would balance at a square root.
+    Run 8 does not call this helper. Its Hessian step is set from the
+    tblite gradient check of 10^{-6} Eh/Bohr.
     """
     return float(length * (6.0 * ROUND_OFF) ** (1.0 / 3.0))
 

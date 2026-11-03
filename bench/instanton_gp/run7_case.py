@@ -86,16 +86,15 @@ def say(text):
 
 
 def force_gate(weights, eta):
-    """Mass-weighted force std whose quadrature image stays under ``eta``.
+    """Worst-case mass-weighted force std for a quadrature image under ``eta``.
 
-    The Galerkin component is r_k = sum_i w_i cos(k theta_i) g_i. Independent
-    bead errors give std(r) <= ||w||_2 * std(g). Dividing by sqrt(m) is how
-    the solver reports the residual, so the mass-weighted force std has to
-    be at most eta / ||w||_2. Equal weights w = c / sqrt(n) make this
-    eta * sqrt(n) / (c sqrt(n)) wait: ||w||_2 = c, no extra sqrt(n). For an
-    unweighted sum of n similar contributions the same bound is eta/sqrt(n).
+    The reported residual is the max norm of r_k = sum_i w_i cos(k theta_i) g_i.
+    With no assumption that bead errors are independent, |r| <= ||w||_1 * max|g|.
+    The mass-weighted force std therefore has to be at most eta / ||w||_1.
+    ``eta`` is the absolute tolerance already used on that residual.
     """
-    return float(eta / np.sqrt(np.sum(np.asarray(weights, dtype=np.float64) ** 2)))
+    w = np.asarray(weights, dtype=np.float64)
+    return float(eta / np.sum(np.abs(w)))
 
 
 def weights_of(coeff, beta):
@@ -378,7 +377,10 @@ def hvp_direction(delta_x, force_error, existing, step):
     for old in existing:
         v = v - old * float(np.dot(old, v))
     nrm = float(np.linalg.norm(v))
-    if nrm < step:
+    # ``v`` may be a Cartesian displacement (Bohr) or a force (Hartree/Bohr).
+    # Only the displacement was compared with ``step``. A nonzero fallback
+    # direction is usable once it has been orthogonalized.
+    if nrm == 0.0:
         return None
     return v / nrm
 
@@ -593,8 +595,9 @@ def solve_gp(raw, counts, orbit, coeff, beta, masses, step, tol, b_min):
         scale_geom = max(float(np.max(np.abs(coeff))), ROUND_OFF)
         accepted = None
         attempts = 0
-        # Halve until the true residual falls or the step is at roundoff.
-        # A full inexact-Newton step can overshoot once the residual is small.
+        # Halve until the true residual falls, or the step drops below one
+        # unit in the last place of the largest coefficient. ROUND_OFF is
+        # machine epsilon, 2^{-52}.
         while scale * peak > ROUND_OFF * scale_geom:
             trial_s = coeff + (scale * proposed).reshape(coeff.shape)
             _, b_try = kinetic_integrals(trial_s, beta, masses)
@@ -794,7 +797,7 @@ def main():
     checked = _self_check()
     say("self_check " + json.dumps(checked))
     meta = json.loads(open(os.path.join(DATA, "malo.json")).read())
-    pes = GFN2(meta["symbols"], uhf=0, step=1e-4)
+    pes = GFN2(meta["symbols"], uhf=0)
     x_ts = np.loadtxt(os.path.join(DATA, "malo_saddle_x.txt"))
     e_ts = float(np.loadtxt(os.path.join(DATA, "malo_saddle_e.txt")))
     length = bond_length(x_ts)

@@ -1,19 +1,29 @@
 # Constants
 
-The grid rule and the Gram update are the same at every mode count. Nothing is chosen for malonaldehyde.
+The grid rule, the Gram update and the tolerances below are the same at every mode count. The numerical values are the ones in `run8/logs/run.txt`.
 
 | quantity | value | where it comes from |
 |---|---|---|
-| rate tolerance η | 10⁻⁶ | Relative accuracy required of κ, and the true Galerkin residual. |
-| unit roundoff u | 2⁻⁵² | IEEE-754 binary64. |
-| condition ceiling | η / u | Trefethen and Bau, Lecture 12. The nugget is the shift that puts κ₂ on this ceiling. |
-| nugget eigenvalues | 20 matvecs | The nugget only has to land on that ceiling. Twenty products of the Cholesky factor locate the extreme eigenvalues for that placement. Iterating to unit roundoff repeats the product and does not move the rate. |
-| Hill grid | nq = 4K, section modes = K | `hill_log_ratio` keeps Fourier indices \|n\| ≤ nq/4, and those indices couple through the DFT of W(τ) out to frequency nq/2, the Nyquist frequency of the grid. nq/4 ≥ K puts every path mode inside the section. The same expression at every K. A doubling of the grid at fixed section is the quadrature-tail test, not a second rule. |
-| length update | one factor at the accepted length, plus trials at e^{±1/2} | A full length search runs only if a trial raises the log marginal by at least 1 (Kass and Raftery, JASA 1995). If the geometries are unchanged, the Gram is unchanged and only the weights are resolved. |
-| force gate | η / ‖w‖₂ | Independent bead errors. The Clenshaw–Curtis weights make this η/‖w‖₂ rather than η/√n. An approximation is eligible only if its force error is inside this gate. |
-| local window | kernel correlation ≥ e^{-1} | One feature length of the fitted Sexpat kernel. |
-| inducing cover | every geometry within one feature length of an inducing point | The same length. On the K=14 orbit the cover has one point. |
-| Kronecker probe | K_{ij,ab} ≈ s_{ij} B_{ab} | s is the energy entry. The relative Frobenius residual is the part of the joint Gram that does not factor along the bead index. |
-| electronic Hessian step | L (6u)^{1/3} | Central differences of an analytic gradient. L is the median nearest-neighbour distance. |
+| rate tolerance η | 10⁻⁶ | Absolute stop on the mass-weighted Galerkin residual, max \|r / √m\|, and the relative accuracy asked of κ. The force gate uses this same number as an absolute residual tolerance. The residual is in Hartree / Bohr / √m_e. |
+| unit roundoff u | 2⁻⁵³ | IEEE-754 binary64. Higham, Accuracy and Stability of Numerical Algorithms, §2.1. |
+| machine epsilon ε | 2⁻⁵² | Spacing of floating-point numbers on [1, 2). One ulp of a coefficient of size s is ε s. The shared solver stores this as `ROUND_OFF = numpy.finfo(float64).eps`. |
+| Boltzmann constant | 3.166811563×10⁻⁶ Eh/K | CODATA 2018, k/E_h. Tiesinga, Mohr, Newell and Taylor, Rev. Mod. Phys. 93, 025010 (2021). The direct search and the GP search read this one constant, `KB` in `run8_case.py`. |
+| condition target | κ₂ ≤ η / u | Trefethen and Bau, Lecture 12: a condition number κ₂ loses about log10(κ₂) digits, and κ₂ u is the relative error in the solved weights. η / u = 9.007199254×10⁹. |
+| nugget | sufficient diagonal j | λ_max(K) ≤ ‖K‖₁. If Cholesky of K + s I completes, the backward error widens the shift to j_pd = s + γ_n ‖K‖₁, with γ_n = n u / (1 − n u) and n the order of K (Higham, §3.1). Then j = (‖K‖₁ + κ_* j_pd) / (κ_* − 1) with κ_* = η / u, and j is at least u. This places κ₂(K + j I) ≤ η / u under those bounds. The logged `cond` is (‖K‖₁ + j) / max(j − j_pd, u), which equals η / u when j − j_pd exceeds u. |
+| profiled variance floor | max(σ², ε) | The log marginal takes log σ². A vanishing quadratic form is held at machine epsilon so the marginal stays finite. |
+| Hill grid | nq = 4K, section modes = K | `hill_log_ratio` keeps Fourier indices \|n\| ≤ nq/4. Those indices couple through the DFT of W(τ) out to frequency nq/2, the Nyquist frequency of the grid. nq/4 ≥ K puts every path mode inside the section. The same expression at every K. Doubling the grid at fixed section is the quadrature-tail test. |
+| removed Hill eigenvalues | 7, by smallest magnitude | Three translations, three rotations, and the imaginary-time translation of the orbit. The unstable curvature is not among the seven: `ts_terms` drops the six rigid modes of the saddle and then omits the most negative vibration from the 2 sinh product, and the instanton product keeps that negative eigenvalue. The call passes `remove=None`, so the seven are the smallest magnitudes, not an explicit time-tangent basis. |
+| length update | one factor at the accepted length, plus trials at e^{±1/2} | A full L-BFGS length search runs only if a trial raises the log marginal by at least 1 (Kass and Raftery, JASA 1995). Unchanged geometries leave the Gram unchanged, and only the weights are resolved. |
+| L-BFGS tolerances | ftol = gtol = √ε | Used only inside that full length search. √ε ≈ 1.49×10⁻⁸ is far below the marginal gain of 1 that decides whether the search runs. |
+| force gate | η / ‖w‖₁ | The Galerkin image satisfies \|r\| ≤ ‖w‖₁ max\|g\| with no independence assumption. The correlation length on the run 7 orbit was 2.46 bead spacings, so the beads are not independent. ‖w‖₁ equals β for the Clenshaw–Curtis weights. On the K=14 orbit of this run the gate is 3.166811563×10⁻¹⁰. An approximation is eligible only if its mass-weighted force error is inside this gate. |
+| line-search floor | ε × max\|c\| | Halving stops when the trial step is below one ulp of the largest coefficient. Acceptance itself is a strict drop in the true residual. |
+| no-progress test | relative drop below √ε | A full Hessian that leaves the true residual at least previous × (1 − √ε) counts as no progress. √ε is the relative size at which a cancelled residual has lost half its digits. |
+| trust-region slack | (1 + √ε) on the gate | Applied only when the current posterior std is already inside the gate. In this run all 96 Newton steps had σ_now above the gate, so the comparison did not select a scale. |
+| local window | kernel correlation ≥ e⁻¹ | One feature length of the fitted Sexpat kernel. |
+| inducing cover | every geometry within one feature length of an inducing point | The same length. |
+| Kronecker probe | K_{ij,ab} ≈ s_{ij} B_{ab} | s is the energy entry. The relative Frobenius residual is the part of the joint Gram outside a product along the bead index. Eligibility requires a force error, which this probe does not return. |
+| xTB gradient check δ_g | 10⁻⁶ Eh/Bohr | `tblite.interface` default accuracy is 1.0. `tblite.test_interface` compares the analytical gradient with `THR = 1.0e-6` at that accuracy. `GFN2.raw` does not override accuracy. |
+| electronic Hessian step | (3 δ_g / \|g'''\|)^{1/3} | Central difference of an analytic gradient. The error model is h²/6 \|g'''\| + δ_g/h, whose minimum is this step. The provisional third derivative is 1 Eh/L⁴, with L the median nearest-neighbour bond. After the saddle Hessian is known, \|g'''\| ~ ‖H‖₂ / L². The Hessian is rebuilt when the two steps differ by more than the corrected step. On this run L = 2.06457 Bohr, ‖H‖₂ = 1.30158 Eh/Bohr², the provisional step is 0.03792 Bohr and the step used is 0.02142 Bohr. The relative difference is 0.77, so the Hessian at the provisional step is the one in the log. |
 | cosine amplitude | root of the one-mode instanton equation | Expand by e, then bisect to the electronic step. |
 | mirror | least-RMSD element-preserving involution of ± the unstable mode | Identical nuclei. |
+| GFN2 finite-difference attribute | caller-supplied | `raw` returns the tblite energy and gradient. The Hessian step is an argument of the potential that differences the gradient. Run 7 constructs `GFN2` with no step argument. Run 8 stores the derived step on that attribute after passing the provisional step. |
