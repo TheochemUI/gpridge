@@ -383,10 +383,9 @@ bool GaussianProcessRegression::subsetFitUnchanged(
            last.model_profile == model_profile_ &&
            last.hssvd_backend == use_hssvd_backend_ &&
            detail::sameSexpatGeometry(last.atoms_config, atoms_config) &&
-           detail::sameSexpatGeometry(last.kernel_configuration,
-                                      sexpat_cov_func->getConfInfo(),
-                                      last.far_field_radius,
-                                      sexpat_cov_func->farFieldRadius()) &&
+           detail::sameSexpatGeometry(
+               last.kernel_configuration, sexpat_cov_func->getConfInfo(),
+               last.far_field_radius, sexpat_cov_func->farFieldRadius()) &&
            samePriors(last, *sexpat_cov_func) &&
            last.sigma2 == lik_gaussian->getSigma2() &&
            last.theta == sexpat_cov_func->combineParameters() &&
@@ -3737,20 +3736,18 @@ bool GaussianProcessRegression::observationBandInfluence(
         reuse_factor =
             collective && signature.jitter == 0.0 &&
             signature.configured_jitter == jitter_sigma2 &&
-            detail::sameSexpatGeometry(signature.kernel_configuration,
-                                       sexpat_cov_func->getConfInfo(),
-                                       signature.far_field_radius,
-                                       sexpat_cov_func->farFieldRadius());
+            detail::sameSexpatGeometry(
+                signature.kernel_configuration, sexpat_cov_func->getConfInfo(),
+                signature.far_field_radius, sexpat_cov_func->farFieldRadius());
 #else
         const auto& signature = serial_factor_signature_;
         reuse_factor =
             signature.jitter_sigma2 == jitter_sigma2 &&
             !signature.manifold_chart && !signature.geodesic_heat &&
             signature.indices == permuteTrainingVector(x_ind) &&
-            detail::sameSexpatGeometry(signature.kernel_geometry,
-                                       sexpat_cov_func->getConfInfo(),
-                                       signature.far_field_radius,
-                                       sexpat_cov_func->farFieldRadius());
+            detail::sameSexpatGeometry(
+                signature.kernel_geometry, sexpat_cov_func->getConfInfo(),
+                signature.far_field_radius, sexpat_cov_func->farFieldRadius());
 #endif
         reuse_factor =
             reuse_factor && signature.valid &&

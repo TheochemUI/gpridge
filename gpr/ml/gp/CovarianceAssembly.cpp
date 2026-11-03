@@ -101,8 +101,8 @@ bool buildFactoredTrainingGeometry(const AtomsConfiguration& conf_info,
     if (n_conf == 0 || n_coord == 0 || x_loc.cols() < n_coord ||
         conf_info.n_pt == 0)
         return false;
-    const std::vector<int> fpt =
-        InverseDistanceDescriptor::featurePairtypes(conf_info, far_field_radius);
+    const std::vector<int> fpt = InverseDistanceDescriptor::featurePairtypes(
+        conf_info, far_field_radius);
     const Index_t d_feat = static_cast<Index_t>(fpt.size());
     if (d_feat <= 0) return false;
     out.n_pt = conf_info.n_pt;
@@ -1512,8 +1512,7 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                                            sexpat_cov_func->getConfInfo().n_pt);
             unit_length_scale.setOnes();
             aux::Distance distance_calc;
-            distance_calc.setFarFieldRadius(
-                sexpat_cov_func->farFieldRadius());
+            distance_calc.setFarFieldRadius(sexpat_cov_func->farFieldRadius());
             std::vector<FieldMatrixd> dist_pt;
             distance_calc.dist_at_vec(x_loc_0_rows, x_loc_0_cols,
                                       sexpat_cov_func->getConfInfo(),
@@ -1838,10 +1837,9 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
         geometry_prepared =
             prepareTrainingKernelGeometry(x, x_ind, shared_geometry);
     }
-    if (geometry_prepared &&
-        evaluateTrainingCovarianceMatrixFromGeometry(
-            shared_geometry, x, x_ind, cov_matrix, serial_per_rank,
-            include_constant)) {
+    if (geometry_prepared && evaluateTrainingCovarianceMatrixFromGeometry(
+                                 shared_geometry, x, x_ind, cov_matrix,
+                                 serial_per_rank, include_constant)) {
         return;
     }
     ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);

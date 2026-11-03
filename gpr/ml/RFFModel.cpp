@@ -49,8 +49,8 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration&,
     conf_info_.copy(kernel.getConfInfo());
     far_field_radius_ = kernel.farFieldRadius();
 
-    int d_feat = InverseDistanceDescriptor::featureDimension(
-        conf_info_, far_field_radius_);
+    int d_feat = InverseDistanceDescriptor::featureDimension(conf_info_,
+                                                             far_field_radius_);
     Eigen::Index N = training_data.R.rows();
     Eigen::Index D = training_data.R.cols();  // 3 * N_mov
 

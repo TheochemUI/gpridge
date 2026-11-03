@@ -1583,8 +1583,8 @@ Eigen::VectorXi GaussianProcessRegression::hssvdTrainingChannelsForQueries(
         Eigen::VectorXd delta = a - b;
         if (D % 3 == 0)
             delta = geometry::flatMinimumImageDisplacement(&box, a, b);
-        const double scale = std::max(
-            {1.0, a.cwiseAbs().maxCoeff(), b.cwiseAbs().maxCoeff()});
+        const double scale =
+            std::max({1.0, a.cwiseAbs().maxCoeff(), b.cwiseAbs().maxCoeff()});
         const double tolerance = std::max(
             1e-12, 128 * std::numeric_limits<double>::epsilon() * scale);
         return delta.cwiseAbs().maxCoeff() <= tolerance;
@@ -1684,14 +1684,13 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
          query_channel < training_channels.size(); ++query_channel) {
         const Eigen::Index train_channel = training_channels(query_channel);
         if (train_channel < 0 || train_channel >= psi.rows()) continue;
-        const double q =
-            complement_weight +
-            (psi.row(train_channel).array().square().transpose() *
-             inverse_correction)
-                .sum();
+        const double q = complement_weight +
+                         (psi.row(train_channel).array().square().transpose() *
+                          inverse_correction)
+                             .sum();
         if (!(q > 0.0) || !std::isfinite(q)) continue;
-        double latent = statistical_sigma2 -
-                        statistical_sigma2 * statistical_sigma2 * q;
+        double latent =
+            statistical_sigma2 - statistical_sigma2 * statistical_sigma2 * q;
         if (!std::isfinite(latent)) continue;
         latent = std::clamp(latent, 0.0, statistical_sigma2);
         VarEG_R(query_channel) = latent;
@@ -1778,22 +1777,29 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
             Eigen::VectorXd indices;
             aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
                 positions, rows, indices);
-            evaluateCovarianceMatrix(R_matrix, rows, R_indices, indices,
-                                     cross, true);
+            evaluateCovarianceMatrix(R_matrix, rows, R_indices, indices, cross,
+                                     true);
         }
         using WideMatrix =
             Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>;
         const WideMatrix basis = psi.cast<long double>();
-        const WideMatrix projected = basis.transpose() * cross.cast<long double>();
-        const WideMatrix residual = cross.cast<long double>() - basis * projected;
+        const WideMatrix projected =
+            basis.transpose() * cross.cast<long double>();
+        const WideMatrix residual =
+            cross.cast<long double>() - basis * projected;
         WideMatrix action = basis *
-            noisy_eigenvalues.inverse().cast<long double>().matrix().asDiagonal() *
-            projected;
-        action.noalias() += static_cast<long double>(complement_weight) * residual;
+                            noisy_eigenvalues.inverse()
+                                .cast<long double>()
+                                .matrix()
+                                .asDiagonal() *
+                            projected;
+        action.noalias() +=
+            static_cast<long double>(complement_weight) * residual;
         return action;
     };
     if (!matched_left.empty() &&
-        matched_right.size() < static_cast<std::size_t>(right_channels.size())) {
+        matched_right.size() <
+            static_cast<std::size_t>(right_channels.size())) {
         const auto action = inverse_cross(right);
         for (const auto row: matched_left)
             for (Eigen::Index col = 0; col < right_channels.size(); ++col)
@@ -1803,7 +1809,8 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
                         action(training_channels(row), col));
     }
     if (!matched_right.empty() &&
-        matched_left.size() < static_cast<std::size_t>(training_channels.size())) {
+        matched_left.size() <
+            static_cast<std::size_t>(training_channels.size())) {
         const auto action = inverse_cross(left);
         for (const auto col: matched_right)
             for (Eigen::Index row = 0; row < training_channels.size(); ++row)
@@ -2362,10 +2369,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             lik_gaussian == nullptr || sexpat_cov_func->usesManifoldChart() ||
             sexpat_cov_func->usesGeodesicHeatKernel() ||
             signature.configured_jitter != jitter_sigma2 ||
-            !detail::sameSexpatGeometry(signature.kernel_configuration,
-                                        sexpat_cov_func->getConfInfo(),
-                                        signature.far_field_radius,
-                                        sexpat_cov_func->farFieldRadius()))
+            !detail::sameSexpatGeometry(
+                signature.kernel_configuration, sexpat_cov_func->getConfInfo(),
+                signature.far_field_radius, sexpat_cov_func->farFieldRadius()))
             return false;
         const int n_old = static_cast<int>(signature.rows.rows());
         if (n_old <= 0 || n <= n_old || (n - n_old) % obs_tile_size != 0)
@@ -2621,10 +2627,9 @@ bool GaussianProcessRegression::trainingFactorAppendable(
         sexpat_cov_func->usesManifoldChart() ||
         sexpat_cov_func->usesGeodesicHeatKernel() ||
         signature.configured_jitter != jitter_sigma2 ||
-        !detail::sameSexpatGeometry(signature.kernel_configuration,
-                                    sexpat_cov_func->getConfInfo(),
-                                    signature.far_field_radius,
-                                    sexpat_cov_func->farFieldRadius()))
+        !detail::sameSexpatGeometry(
+            signature.kernel_configuration, sexpat_cov_func->getConfInfo(),
+            signature.far_field_radius, sexpat_cov_func->farFieldRadius()))
         return false;
     return observations > signature.observations &&
            signature.theta == sexpat_cov_func->combineParameters();
@@ -2647,10 +2652,9 @@ bool GaussianProcessRegression::trainingFactorAppendable(
         sexpat_cov_func->usesGeodesicHeatKernel() ||
         signature.jitter_sigma2 != jitter_sigma2 ||
         signature.theta != sexpat_cov_func->combineParameters() ||
-        !detail::sameSexpatGeometry(signature.kernel_geometry,
-                                    sexpat_cov_func->getConfInfo(),
-                                    signature.far_field_radius,
-                                    sexpat_cov_func->farFieldRadius()) ||
+        !detail::sameSexpatGeometry(
+            signature.kernel_geometry, sexpat_cov_func->getConfInfo(),
+            signature.far_field_radius, sexpat_cov_func->farFieldRadius()) ||
         L.rows() != rows || L.cols() != rows || C.rows() != rows ||
         C.cols() != rows || signature.indices.size() != rows ||
         signature.constant.size() != rows || signature.noise.size() != rows)
@@ -2739,10 +2743,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         // factor_epoch_ counts a fitted posterior, not an objective
         // evaluation that borrows C and L. Geometry identity, including the
         // active type count, is detail::sameSexpatGeometry.
-        if (!detail::sameSexpatGeometry(signature.kernel_geometry,
-                                        sexpat_cov_func->getConfInfo(),
-                                        signature.far_field_radius,
-                                        sexpat_cov_func->farFieldRadius()))
+        if (!detail::sameSexpatGeometry(
+                signature.kernel_geometry, sexpat_cov_func->getConfInfo(),
+                signature.far_field_radius, sexpat_cov_func->farFieldRadius()))
             return false;
         if (n_old <= 0 || n_rows <= n_old || L.rows() != n_old ||
             L.cols() != n_old || C.rows() != n_old || C.cols() != n_old)

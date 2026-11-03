@@ -50,7 +50,7 @@ public:
     /// Feature dimension for the fixed-reference far-field representation.
     /// A zero radius preserves the inverse-distance descriptor vocabulary.
     static int featureDimension(const AtomsConfiguration& conf_info,
-                                 double far_radius);
+                                double far_radius);
 
     /**
      * @brief Pairtype index for each feature.
@@ -82,7 +82,7 @@ public:
     /// Positive radii use linear frozen-source features in the model's fixed
     /// reference chart, with the same kernel metric as radialPairFeatures.
     static void compute(const Coord& x, const AtomsConfiguration& conf_info,
-                         Eigen::VectorXd& phi, double far_radius);
+                        Eigen::VectorXd& phi, double far_radius);
 
     /**
      * @brief Compute phi(x) and its Jacobian d(phi)/d(x).
