@@ -491,9 +491,10 @@ def raw_pes(raw, counts):
 def newton_until(coeff, beta, masses, pes, tol, b_min):
     """Bordered Newton. Stops on the residual, on no further descent, or on a rejected step.
 
-    There is no iteration count. Backtracking halves the step until it
-    descends or the step is smaller than unit roundoff times the current
-    coefficient scale. Damping λ is searched from ||J|| u up to ||J||.
+    There is no iteration count and no Bohr cap. Backtracking halves the
+    step until it descends or the step is smaller than machine epsilon
+    times the current coefficient scale. Damping λ is searched from
+    ||J|| ε up to ||J||. The residual is evaluated before the Jacobian.
     A trial whose orbit length is below ``b_min`` is the saddle, not the instanton.
     """
     coeff = np.array(coeff, dtype=np.float64, copy=True)
@@ -501,7 +502,10 @@ def newton_until(coeff, beta, masses, pes, tol, b_min):
     m = dealias_M(coeff.shape[0])
     hist = []
     while True:
-        residual, jac, _, _ = galerkin_cc(coeff, beta, masses, pes, CallCounter(), True, m)
+        # The residual is a force projection. Building the Jacobian here
+        # would buy a Hessian at every bead before knowing whether the
+        # orbit is already under the tolerance.
+        residual, _, _, _ = galerkin_cc(coeff, beta, masses, pes, CallCounter(), False, m)
         q = rigid_generators_cc(coeff, beta, masses, m)
         r = residual.reshape(-1)
         if q.shape[1]:
@@ -512,6 +516,12 @@ def newton_until(coeff, beta, masses, pes, tol, b_min):
             row["converged"] = True
             hist.append(row)
             return coeff, hist
+        residual, jac, _, _ = galerkin_cc(coeff, beta, masses, pes, CallCounter(), True, m)
+        q = rigid_generators_cc(coeff, beta, masses, m)
+        r = residual.reshape(-1)
+        if q.shape[1]:
+            r = r - q @ (q.T @ r)
+        gmax = float(np.max(np.abs(r.reshape(coeff.shape) / sqrt_m)))
         _, b_now = kinetic_integrals(coeff, beta, masses)
         scale_geom = max(float(np.max(np.abs(coeff))), ROUND_OFF)
 
