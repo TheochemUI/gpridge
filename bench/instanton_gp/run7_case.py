@@ -734,6 +734,9 @@ def direct_ladder(raw, coeff, beta, masses, step, tol, b_min, x_ts, e_ts, h_ts):
     kappas = []
     stages = []
     k = 2
+    # Four doublings of the 14-mode start (14, 28, 56, 112, 224).
+    # The run 9 driver does not call this ladder. Its ceiling is the
+    # Matsubara index with ω^2 = ||H|| / η.
     while k <= 224:
         coeff = grow(coeff, k)
         t0 = time.perf_counter()
