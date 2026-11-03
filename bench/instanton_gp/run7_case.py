@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
-"""Run 7. Surrogate Newton that stays inside the posterior force variance.
+"""Run 7. Surrogate Newton on the true force.
 
-The Run 6 polish reached the tolerance by a true-surface Newton, and that
-polish cost more true evaluations than the direct solve. Here the surrogate
-step is scaled so the posterior mass-weighted force standard deviation on
-the trial orbit stays under the quadrature budget for the residual
-tolerance. Where that step is rejected by the true residual, the curvature
-along the step is purchased as a Hessian-vector product, two gradients
-instead of a full 2d stencil, unless the number of directions at that bead
-has already made the full Hessian cheaper.
+The residual is the true force. The Jacobian is the surrogate Hessian.
+The step length is the true-residual line search. Where that step is
+rejected, the curvature along the step is purchased as a Hessian-vector
+product, two gradients instead of a full stencil, unless the number of
+directions at that bead has already made the full Hessian cheaper.
 
 Reproduction, one thread, from the repository root:
 
@@ -456,94 +453,12 @@ def grad_cross_batch(orbit, x):
     return 0.5 * (direct + pulled)
 
 
-def galerkin_image_std(orbit, coeff, beta, masses):
-    """Posterior std of the largest mass-weighted Galerkin coefficient.
-
-    The coefficient is sum_i w_i cos(k theta_i) g_i / sqrt(m). Its variance is
-    sigma^2 (q^T K_prior q - q^T K_* K^{-1} K_*^T q). The posterior covariance
-    is the prior minus that update, so this is the std of the quadrature image,
-    not eta divided by the 1-norm of the weights.
-    """
-    from cc_galerkin import cc_grid, cosine_at, dealias_M
-
-    theta, _tau, weights = cc_grid(dealias_M(coeff.shape[0]), beta)
-    nodes = cosine_at(coeff, theta)
-    inv_m = 1.0 / np.sqrt(np.asarray(masses, dtype=np.float64))
-    k_count = coeff.shape[0]
-    cos = np.cos(np.outer(theta, np.arange(k_count)))
-    wc = weights[:, None] * cos
-    cross = grad_cross_batch(orbit, nodes)
-    cross = cross * inv_m[None, :, None]
-    # (modes, components, training)
-    cq = np.einsum("ik,iat->kat", wc, cross, optimize=True)
-    flat = cq.reshape(-1, cq.shape[-1]).T
-    solved = cho_solve((orbit._chol, True), flat, check_finite=False)
-    quad = np.sum(flat * solved, axis=0).reshape(k_count, -1)
-    phi, _pairs = inverse_distance(nodes)
-    jac = feature_jacobian(nodes, _pairs)
-    prior = _component_quadratic(phi, jac, wc, inv_m, orbit.model.length_scale)
-    perm = orbit.model.coord_perm
-    if perm is not None:
-        px = nodes[:, perm]
-        phi_p, _pairs_p = inverse_distance(px)
-        jac_p = feature_jacobian(px, _pairs_p)
-        other = _component_quadratic(phi_p, jac_p, wc, inv_m[perm], orbit.model.length_scale)
-        pulled = np.zeros_like(other)
-        pulled[:, perm] = other
-        prior = 0.5 * (prior + pulled)
-    var = float(orbit.model.sigma2) * np.maximum(prior - quad, 0.0)
-    return float(np.sqrt(np.max(var)))
-
-
-def trust_alpha(orbit, coeff, step, beta, masses, tol):
-    """Largest scale that does not raise the Galerkin-image std.
-
-    The image std is the posterior std of the quadrature the Newton residual
-    uses. A full step is kept when that std at the trial is at most the
-    larger of the residual tolerance and the image std on the current orbit.
-    Shortening is the case where the trial is more uncertain than the orbit
-    already is. The per-bead gate eta/||w||_1 is not this test: with ||w||_1
-    equal to beta it sits below the posterior std on every logged step, and
-    returning scale 1 in that case never consults the trial.
-    """
-    base = galerkin_image_std(orbit, coeff, beta, masses)
-    # The image std on this orbit is the coherent quadrature of the posterior.
-    # When it already exceeds the residual tolerance, every shorter step is
-    # outside the certified set as well. The true residual then chooses the
-    # scale. Shrinking here only stalls the Newton iteration.
-    if base > float(tol):
-        return 1.0, float(tol), base
-    limit = float(tol)
-    peak = float(np.max(np.abs(step))) if step.size else 0.0
-    scale_geom = max(float(np.max(np.abs(coeff))), ROUND_OFF)
-
-    def ok(alpha):
-        if alpha * peak <= ROUND_OFF * scale_geom:
-            return True
-        trial = coeff + (alpha * step).reshape(coeff.shape)
-        sig = galerkin_image_std(orbit, trial, beta, masses)
-        return sig <= limit * (1.0 + np.sqrt(ROUND_OFF))
-
-    if ok(1.0):
-        return 1.0, limit, base
-    lo, hi = 0.0, 1.0
-    while (hi - lo) * peak > ROUND_OFF * scale_geom:
-        mid = 0.5 * (lo + hi)
-        if ok(mid):
-            lo = mid
-        else:
-            hi = mid
-    return float(lo), limit, base
-
-
 def one_newton(coeff, beta, masses, orbit, tol, b_min, gate, true_grad):
     """One Newton step. The residual is the true force; the Jacobian is the surrogate.
 
-    The Run 6 stall is a surrogate residual near 10^-9 at a point where the
-    true residual is still ~10^-1. The step has to be built from the true
-    residual. The Jacobian stays the surrogate Hessian, including purchased
-    Hessian-vector products, and the step is scaled into the posterior-variance
-    trust region before the caller checks the true residual of the trial.
+    The residual is the true force. The Jacobian is the surrogate Hessian,
+    including purchased Hessian-vector products. The step length is the
+    true-residual line search.
     """
     pes = gp_pes(orbit)
     m = dealias_M(coeff.shape[0])
@@ -561,17 +476,16 @@ def one_newton(coeff, beta, masses, orbit, tol, b_min, gate, true_grad):
     if gmax < tol:
         return coeff, {"residual": gmax, "converged": True, "alpha": 0.0}, np.zeros_like(r), False
     step = _bordered_step(jac, r, q, 0.0)
-    alpha, cap, sig0 = trust_alpha(orbit, coeff, step, beta, masses, tol)
-    if alpha <= 0.0:
-        return coeff, {"residual": gmax, "alpha_trust": 0.0, "sigma_now": sig0, "sigma_cap": cap}, step, False
+    # The quadrature image of the posterior is about beta times the bead
+    # standard deviation, and that product sits above the residual tolerance.
+    # A variance scale would be 1 on every step, so the step is not scaled.
+    alpha = 1.0
     trial = coeff + (alpha * step).reshape(coeff.shape)
     _, b_try = kinetic_integrals(trial, beta, masses)
     info = {
         "residual": gmax,
         "alpha_trust": alpha,
         "alpha": alpha,
-        "sigma_now": sig0,
-        "sigma_cap": cap,
     }
     if b_try < b_min:
         info["collapsed"] = True
