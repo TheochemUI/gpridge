@@ -479,6 +479,8 @@ def one_newton(coeff, beta, masses, orbit, tol, b_min, gate, true_grad):
     # The quadrature image of the posterior is about beta times the bead
     # standard deviation, and that product sits above the residual tolerance.
     # A variance scale would be 1 on every step, so the step is not scaled.
+    # sigma_now and sigma_max are the same bead quantity.
+    sig = float(np.max(orbit.sigma_mw(nodes_of(coeff, beta), masses)))
     alpha = 1.0
     trial = coeff + (alpha * step).reshape(coeff.shape)
     _, b_try = kinetic_integrals(trial, beta, masses)
@@ -486,6 +488,8 @@ def one_newton(coeff, beta, masses, orbit, tol, b_min, gate, true_grad):
         "residual": gmax,
         "alpha_trust": alpha,
         "alpha": alpha,
+        "sigma_now": sig,
+        "sigma_cap": sig,
     }
     if b_try < b_min:
         info["collapsed"] = True
@@ -581,7 +585,7 @@ def solve_gp(raw, counts, orbit, coeff, beta, masses, step, tol, b_min):
             "newton": ninfo,
             "gate": gate,
             "true_residual": true_res,
-            "sigma_max": float(np.max(orbit.sigma_mw(nodes, masses))),
+            "sigma_max": ninfo.get("sigma_now"),
         }
         if ninfo.get("converged"):
             record["event"] = "residual_under_tol"
