@@ -79,10 +79,11 @@ NQ_CAP = 8192
 # tblite.interface default accuracy is 1.0. test_interface.py checks the
 # analytical gradient to this absolute tolerance (Hartree/Bohr).
 XTB_GRADIENT_ABS = 1.0e-6
-# At accuracy 1.0 the saddle gradient still moves by 5e-6 when the SCC
-# threshold is tightened, and the grid step in ln κ stays near 2e-5.
-# 0.01 is the decade at which that grid tail falls under LN_TOL.
-SCC_ACCURACY = 0.01
+# At accuracy 1.0 the saddle gradient still moves by about 5e-6 when the
+# SCC threshold is tightened, and the grid step in ln kappa stays near 2e-5.
+# Accuracy 0.01 leaves a sign-changing step near 1e-7. Accuracy 0.001
+# brings the same step to about 1e-8.
+SCC_ACCURACY = 0.001
 LOG = os.path.join(os.path.dirname(__file__), "..", "..", "run9", "logs", "run.txt")
 
 
@@ -965,6 +966,12 @@ def main():
     cperm = None if perm is None else perm_of(perm)
     b_min = orbit_length_of(step, mode, x_ts, beta, masses)
     seed = initial_coefficients(x_ts, mode, masses, beta, amplitude, 2)
+    scc_rows = []
+    for acc in (1.0, 0.1, 0.01, 0.001):
+        probe_pes = GFN2(meta["symbols"], uhf=0, accuracy=acc)
+        _e, g_acc, _h = probe_pes.raw(x_ts.reshape(1, -1), 1)
+        scc_rows.append({"accuracy": acc, "grad_norm": float(np.linalg.norm(g_acc))})
+    say("scc " + json.dumps(scc_rows))
     say("setup " + json.dumps({
         "step0": step0, "step": step, "hess_norm": hess_norm, "bond": length,
         "kb": KB, "amplitude": amp_info["amplitude"], "b_min": b_min, "rmsd": perm_rmsd,
