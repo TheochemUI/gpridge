@@ -25,15 +25,25 @@ from spectral import (
     ts_terms,
 )
 
+from gpr_optim.instanton import fdstep
 from gpr_optim.instanton.gate import Gate
 
 
 class TruePotential:
-    """Finite-difference Hessian on top of an analytic gradient."""
+    """Finite-difference Hessian on top of an analytic gradient.
 
-    def __init__(self, raw, step=1e-5):
+    ``stencil=3`` is the central difference (g(x+h) - g(x-h)) / 2h with
+    error h^2 g'''/6. ``stencil=5`` is
+    (8 (g(x+h) - g(x-h)) - (g(x+2h) - g(x-2h))) / 12h with error
+    h^4 g^(5)/30, at twice the displaced gradients.
+    """
+
+    def __init__(self, raw, step=1e-5, stencil=3):
+        if stencil not in (3, 5):
+            raise ValueError("stencil is 3 or 5")
         self.raw = raw
         self.step = step
+        self.stencil = int(stencil)
         self.energy = 0
         self.gradient = 0
         self.hessian = 0
@@ -52,15 +62,9 @@ class TruePotential:
         self.gradient += len(energy)
         if deriv >= 2:
             n, d = x.shape
-            eye = np.eye(d)
-            acc = np.empty((n, d, d))
-            for axis in range(d):
-                _, gp, _ = self.raw(x + self.step * eye[axis], 1)
-                _, gm, _ = self.raw(x - self.step * eye[axis], 1)
-                acc[:, axis, :] = (gp - gm) / (2.0 * self.step)
-            hess = 0.5 * (acc + np.transpose(acc, (0, 2, 1)))
+            hess = fdstep.hessians(self.raw, x, self.step, self.stencil)
             self.hessian += n
-            self.displaced_gradients += 2 * d * n
+            self.displaced_gradients += (self.stencil - 1) * d * n
             self.last_x = np.array(x, copy=True)
             self.last_h = np.array(hess, copy=True)
         return energy, grad, hess
