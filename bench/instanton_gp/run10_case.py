@@ -245,21 +245,24 @@ class ExactCache:
             return energy, None, None
         return energy, np.vstack([self.store[key][1] for key in keys]), None
 
-    def verify(self, count, seed):
-        """Evaluate ``count`` stored geometries again and compare them bit for bit."""
-        keys = list(self.store)
-        if not keys:
-            return {"checked": 0, "identical": True}
-        rng = np.random.default_rng(seed)
-        pick = rng.choice(len(keys), size=min(int(count), len(keys)), replace=False)
-        x = np.vstack([np.frombuffer(keys[i], dtype=np.float64) for i in pick])
-        energy, grad, _ = self.raw(x, 1)
-        same = all(
-            energy[j] == self.store[keys[i]][0]
-            and np.array_equal(grad[j], self.store[keys[i]][1])
-            for j, i in enumerate(pick)
-        )
-        return {"checked": int(len(pick)), "identical": bool(same)}
+    def verify(self, x):
+        """Evaluate the geometries ``x`` again and compare the stored ones bit for bit."""
+        x = np.ascontiguousarray(np.asarray(x, dtype=np.float64).reshape(-1, self.d))
+        keys = [row.tobytes() for row in x]
+        stored = [i for i, key in enumerate(keys) if key in self.store]
+        same = True
+        if stored:
+            energy, grad, _ = self.raw(x[stored], 1)
+            same = all(
+                energy[j] == self.store[keys[i]][0]
+                and np.array_equal(grad[j], self.store[keys[i]][1])
+                for j, i in enumerate(stored)
+            )
+        return {
+            "checked": len(stored),
+            "missing": len(keys) - len(stored),
+            "identical": bool(same),
+        }
 
     def counts(self):
         return {
@@ -1184,7 +1187,9 @@ def cmd_main(args):
     for method in ("direct", "gp"):
         raw = ExactCache(pool.raw, d)
         ladder, found = search(method, raw, inp, log)
-        found["cache_check"] = raw.verify(8, 0)
+        found["cache_check"] = raw.verify(
+            nodes_of(ladder.saved[found["K_top"]], inp["beta"])
+        )
         save_search(os.path.join(LOGS, f"search-{method}"), ladder, found)
         ladders[method] = ladder
         summary[f"search_{method}"] = {k: v for k, v in found.items() if k != "rows"}
@@ -1247,7 +1252,10 @@ def cmd_main(args):
         T = min(T, (bar - result["probe_terms"]) / len(LADDER_TERMS))
     certs = {"gp": cert, "direct": rate("direct", T)}
     for method, state in rates.items():
-        certs[method]["cache_check"] = state["raw"].verify(8, 1)
+        top = certs[method]
+        top["cache_check"] = state["raw"].verify(
+            frames_at(ladders[method].saved[top["K"]], inp["beta"], top["nq"])
+        )
         np.savez(
             os.path.join(LOGS, f"orbits-{method}.npz"),
             **{f"k{k}": c for k, c in ladders[method].saved.items()},
