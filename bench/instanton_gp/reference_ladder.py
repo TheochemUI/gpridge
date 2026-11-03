@@ -77,7 +77,7 @@ from spectral import _eckart_basis, cosine_path, ts_terms  # noqa: E402
 
 INPUTS = os.path.join(ROOT, "run10", "logs")
 SEED = os.path.join(ROOT, "run9", "logs", "paths.json")
-OUT = os.path.join(HERE, "data", "h2h-analytic.json")
+OUT = os.path.join(HERE, "data", "malo-bead-reference.json")
 LOG = os.path.join(ROOT, "run10", "logs", "reference.txt")
 # R2 = (L(N) - 20 L(2N) + 64 L(4N)) / 45.
 R2_WEIGHTS = (1.0 / 45.0, -20.0 / 45.0, 64.0 / 45.0)

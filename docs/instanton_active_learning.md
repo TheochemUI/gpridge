@@ -46,7 +46,7 @@ A geometry within the resolvable step of a training row, the separation below wh
 ## Rate and error budget
 
 The rate is ln κ from five-point Hessians at h* on a grid of nq frames, through a dense Hill section of M modes.
-The bar B is the error budget of a bead instanton of the same system, computed before the spectral run (`reference_ladder.py`, `data/h2h-analytic.json`).
+The bar B is the error budget of a bead instanton of the same system, computed before the spectral run (`reference_ladder.py`, `data/malo-bead-reference.json`).
 Its rungs double the beads until the Richardson-extrapolated rate reaches its noise floor.
 Its budget adds the extrapolation remainder to the probes of the Hessian step, the charge accuracy and one more Newton step at the top rung.
 Three ladders bound the discretisation of the spectral rate, each to at most T = B/6.
