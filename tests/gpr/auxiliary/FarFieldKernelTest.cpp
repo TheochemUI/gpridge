@@ -3,14 +3,22 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <iostream>
+#include <string>
 #include <vector>
 
+#include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/auxiliary/Distance.h"
 #include "gpr/auxiliary/Gradient.h"
 #include "gpr/covariance_functions/KernelOperator.h"
 #include "gpr/covariance_functions/SexpatCF.h"
+#include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/gp/PairLocalKernel.h"
+#include "gpr/observation_models/LikGaussian.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include "gpr/linalg/DistributedState.h"
+#endif
 
 namespace {
 
@@ -89,6 +97,52 @@ double relative(double left, double right)
 {
     return std::abs(left - right) / std::max(std::abs(right), 1.0e-30);
 }
+
+class FarFieldRegression : public gpr::GaussianProcessRegression {
+public:
+    using GaussianProcessRegression::backend;
+    using GaussianProcessRegression::decomposeCovarianceMatrix;
+};
+
+void configureModel(gpr::GaussianProcessRegression& model,
+                    const gpr::AtomsConfiguration& configuration,
+                    double far_radius)
+{
+    gpr::InputParameters parameters;
+    model.initialize(parameters, configuration);
+    model.setHssvdBackend(false);
+    model.setPrincipledNugget(false);
+    model.setScalapackBlockSize(2);
+    model.setScalapackNprow(1);
+    model.getLikGaussian().setSigma2(0.01);
+    model.getConstantCovarianceFunction().setConstSigma2(0.0);
+    gpr::GPRSetup setup;
+    setup.jitter_sigma2 = 0.0;
+    model.setParameters(setup);
+    auto& kernel = model.getSexpAtCovarianceFunction();
+    kernel.setConfInfo(configuration);
+    kernel.setLengthScale(0.3);
+    kernel.setMagnSigma2(1.0);
+    kernel.setFarFieldRadius(far_radius);
+}
+
+struct StreamedGeometryEnvironment {
+    bool present = std::getenv("GPR_GEOM_FORCE_STREAM") != nullptr;
+    std::string saved =
+        present ? std::getenv("GPR_GEOM_FORCE_STREAM") : "";
+
+    StreamedGeometryEnvironment()
+    {
+        setenv("GPR_GEOM_FORCE_STREAM", "1", 1);
+    }
+    ~StreamedGeometryEnvironment()
+    {
+        if (present)
+            setenv("GPR_GEOM_FORCE_STREAM", saved.c_str(), 1);
+        else
+            unsetenv("GPR_GEOM_FORCE_STREAM");
+    }
+};
 
 }  // namespace
 
@@ -460,4 +514,185 @@ TEST(FarFieldKernel, FixedReferenceAndExclusiveCutoffAreRequired)
     conf.pair_cutoff = 6.0;
     EXPECT_THROW(gpr::radialPairFeatures(reference, conf, 6.0),
                  std::invalid_argument);
+}
+
+TEST(FarFieldKernel, StreamedTrainingGeometryMatchesTheObservationKernel)
+{
+    gpr::AtomsConfiguration configuration;
+    gpr::Coord reference, shifted;
+    silicon(2, configuration, reference, shifted);
+    gpr::Coord positions(3, 3);
+    positions.row(0) = reference;
+    positions.row(1) = shifted;
+    positions.row(2) = 2.0 * shifted - reference;
+    gpr::EigenMatrix complete;
+    Eigen::VectorXd complete_indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        positions, complete, complete_indices);
+    StreamedGeometryEnvironment environment;
+    for (bool pair_local: {false, true}) {
+        SCOPED_TRACE(pair_local);
+        for (bool partial: {false, true}) {
+            SCOPED_TRACE(partial);
+            gpr::GaussianProcessRegression model;
+            configureModel(model, configuration, 2.0);
+            model.setPairLocalTiles(pair_local);
+            const auto& kernel = model.getSexpAtCovarianceFunction();
+            const Eigen::MatrixXd expected =
+                gpr::Sexpat(kernel).jointEnergyGradientCovariance(positions);
+            const Eigen::Index count = partial ? 6 : complete.rows();
+            const gpr::EigenMatrix rows = complete.topRows(count);
+            const Eigen::VectorXd indices = complete_indices.head(count);
+            gpr::TrainingKernelGeometry geometry;
+            ASSERT_TRUE(model.prepareTrainingKernelGeometry(rows, indices,
+                                                            geometry));
+            ASSERT_TRUE(geometry.streamed);
+            gpr::EigenMatrix actual;
+            ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
+                geometry, rows, indices, actual, true, false));
+            EXPECT_LT((actual - expected.topLeftCorner(count, count)).norm(),
+                      2e-12 * (1.0 + expected.norm()));
+        }
+    }
+}
+
+TEST(FarFieldKernel, FitGeometryTracksTheRadiusAndExpansionReference)
+{
+    gpr::AtomsConfiguration configuration;
+    gpr::Coord reference, shifted;
+    silicon(2, configuration, reference, shifted);
+    gpr::Coord positions(2, 3);
+    positions.row(0) = reference;
+    positions.row(1) = shifted;
+    gpr::EigenMatrix rows;
+    Eigen::VectorXd indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        positions, rows, indices);
+    gpr::GaussianProcessRegression model;
+    configureModel(model, configuration, 0.0);
+    auto& kernel = model.getSexpAtCovarianceFunction();
+    ASSERT_NE(model.fitGeometryFor(rows, indices), nullptr);
+    std::size_t builds = model.fitGeometryBuildsForTesting();
+    configuration.atoms_mov.positions(0, 0) += 0.1;
+    kernel.setConfInfo(configuration);
+    ASSERT_NE(model.fitGeometryFor(rows, indices), nullptr);
+    EXPECT_EQ(model.fitGeometryBuildsForTesting(), builds);
+    for (double radius: {2.0, 4.0, 0.0, 2.0}) {
+        SCOPED_TRACE(radius);
+        kernel.setFarFieldRadius(radius);
+        const auto* geometry = model.fitGeometryFor(rows, indices);
+        ASSERT_NE(geometry, nullptr);
+        EXPECT_EQ(model.fitGeometryBuildsForTesting(), ++builds);
+        gpr::EigenMatrix actual;
+        ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
+            *geometry, rows, indices, actual, true, false));
+        const Eigen::MatrixXd expected =
+            gpr::Sexpat(kernel).jointEnergyGradientCovariance(positions);
+        EXPECT_LT((actual - expected).norm(), 2e-12 * (1.0 + expected.norm()));
+        EXPECT_EQ(model.fitGeometryFor(rows, indices), geometry);
+        EXPECT_EQ(model.fitGeometryBuildsForTesting(), builds);
+    }
+    configuration.atoms_mov.positions(0, 0) += 0.4;
+    kernel.setConfInfo(configuration);
+    const auto* geometry = model.fitGeometryFor(rows, indices);
+    ASSERT_NE(geometry, nullptr);
+    EXPECT_EQ(model.fitGeometryBuildsForTesting(), builds + 1);
+    gpr::EigenMatrix actual;
+    ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
+        *geometry, rows, indices, actual, true, false));
+    const Eigen::MatrixXd expected =
+        gpr::Sexpat(kernel).jointEnergyGradientCovariance(positions);
+    EXPECT_LT((actual - expected).norm(), 2e-12 * (1.0 + expected.norm()));
+}
+
+TEST(FarFieldKernel, ChangedRadiusOrReferenceRebuildsTheTrainingFactor)
+{
+    for (bool reference_change: {false, true}) {
+        SCOPED_TRACE(reference_change);
+        gpr::AtomsConfiguration configuration;
+        gpr::Coord reference, shifted;
+        silicon(2, configuration, reference, shifted);
+        gpr::Coord positions(3, 3);
+        positions.row(0) = reference;
+        positions.row(1) = shifted;
+        positions.row(2) = 2.0 * shifted - reference;
+        FarFieldRegression model;
+        configureModel(model, configuration, reference_change ? 2.0 : 0.0);
+        gpr::EigenMatrix prefix;
+        Eigen::VectorXd prefix_indices;
+        aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+            positions.topRows(2), prefix, prefix_indices);
+        ASSERT_TRUE(model.decomposeCovarianceMatrix(prefix, prefix_indices));
+        ASSERT_TRUE(model.trainingFactorAppendable(3));
+        const auto serial_appends = model.incrementalCholeskyUpdatesForTesting();
+        const auto distributed_appends = model.distributedFactorAppendsForTesting();
+        auto& kernel = model.getSexpAtCovarianceFunction();
+        if (reference_change) {
+            configuration.atoms_mov.positions(0, 0) += 0.4;
+            kernel.setConfInfo(configuration);
+        } else {
+            kernel.setFarFieldRadius(2.0);
+        }
+        EXPECT_FALSE(model.trainingFactorAppendable(3));
+        gpr::EigenMatrix rows;
+        Eigen::VectorXd indices;
+        aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+            positions, rows, indices);
+        ASSERT_TRUE(model.decomposeCovarianceMatrix(rows, indices));
+        EXPECT_EQ(model.incrementalCholeskyUpdatesForTesting(), serial_appends);
+        EXPECT_EQ(model.distributedFactorAppendsForTesting(), distributed_appends);
+    }
+}
+
+TEST(FarFieldKernel, DistributedSubsetDistancesUseTheExpansionFeatures)
+{
+    gpr::AtomsConfiguration configuration;
+    gpr::Coord reference, shifted;
+    silicon(2, configuration, reference, shifted);
+    gpr::Coord positions(4, 3);
+    for (Eigen::Index i = 0; i < positions.rows(); ++i)
+        positions.row(i) = reference + double(i) * (shifted - reference);
+    FarFieldRegression model;
+    configureModel(model, configuration, 2.0);
+    model.setPairLocalTiles(false);
+    gpr::EigenMatrix rows;
+    Eigen::VectorXd indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        positions, rows, indices);
+    gpr::TrainingKernelGeometry geometry;
+    ASSERT_TRUE(model.prepareTrainingKernelGeometry(rows, indices, geometry,
+                                                    true));
+    gpr::EigenMatrix actual;
+    ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
+        geometry, rows, indices, actual, true, false));
+    const auto& kernel = model.getSexpAtCovarianceFunction();
+    const Eigen::MatrixXd expected =
+        gpr::Sexpat(kernel).jointEnergyGradientCovariance(positions);
+    EXPECT_LT((actual - expected).norm(), 2e-12 * (1.0 + expected.norm()));
+#ifdef GPR_LINALG_SCALAPACK
+    ASSERT_TRUE(geometry.has_per_rank_subset);
+    auto& distributed = model.backend().distributed();
+    const auto check_subset = [&](const gpr::TrainingKernelGeometrySubset& subset,
+                                  int row_rank, int row_count, int col_rank,
+                                  int col_count) {
+        ASSERT_EQ(subset.shared_distance_neg_per_pt.size(), 1u);
+        aux::Distance distance;
+        distance.setFarFieldRadius(kernel.farFieldRadius());
+        gpr::FieldMatrixd squared;
+        distance.dist_at(positions, positions, configuration,
+                         gpr::FieldMatrixd::Ones(1, 1), squared, false);
+        const auto& stored = subset.shared_distance_neg_per_pt.front();
+        Eigen::Index local_i = 0;
+        for (Eigen::Index i = row_rank; i < positions.rows(); i += row_count) {
+            Eigen::Index local_j = 0;
+            for (Eigen::Index j = col_rank; j < positions.rows(); j += col_count)
+                EXPECT_NEAR(stored(local_i, local_j++), squared(i, j), 2e-13);
+            ++local_i;
+        }
+    };
+    check_subset(geometry.rows_cols, distributed.myrow(), distributed.nprow(),
+                 distributed.mycol(), distributed.npcol());
+    check_subset(geometry.cols_rows, distributed.mycol(), distributed.npcol(),
+                 distributed.myrow(), distributed.nprow());
+#endif
 }

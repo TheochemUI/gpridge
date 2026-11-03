@@ -106,7 +106,136 @@ void fillDenseCutoffDescriptor(const Coord& positions,
                 append(j, moving + i);
 }
 
+void validateFarRadius(double far_radius)
+{
+    if (!std::isfinite(far_radius) || far_radius < 0.0)
+        throw std::invalid_argument(
+            "far-field radius must be finite and nonnegative");
+}
+
+void fillDenseFarFieldDescriptor(const Coord& positions,
+                                 const AtomsConfiguration& configuration,
+                                 double far_radius, Eigen::VectorXd* values,
+                                 EigenMatrix* jacobian, EigenMatrix* hessian,
+                                 const Eigen::VectorXd* direction)
+{
+    if (positions.rows() != 1)
+        throw std::invalid_argument("a descriptor requires one geometry row");
+    const Eigen::Index moving = configuration.atoms_mov.type.size();
+    if (hessian && (!direction || direction->size() != 3 * moving ||
+                    !direction->allFinite()))
+        throw std::invalid_argument(
+            "descriptor Hessian direction has incompatible dimensions");
+    const auto rows = radialPairFeatures(positions, configuration, far_radius);
+    const auto& features = rows.front();
+    const Eigen::Index size = static_cast<Eigen::Index>(features.size());
+    if (values) values->resize(size);
+    if (jacobian) *jacobian = EigenMatrix::Zero(size, 3 * moving);
+    if (hessian) *hessian = EigenMatrix::Zero(size, 3 * moving);
+    for (Eigen::Index index = 0; index < size; ++index) {
+        const auto& feature = features[static_cast<std::size_t>(index)];
+        if (values) (*values)(index) = feature.value;
+        if (jacobian) {
+            jacobian->block<1, 3>(index, 3 * feature.first) =
+                feature.gradient.transpose();
+            if (feature.second < moving)
+                jacobian->block<1, 3>(index, 3 * feature.second) =
+                    -feature.gradient.transpose();
+        }
+        if (hessian) {
+            Eigen::Vector3d relative =
+                direction->segment<3>(3 * feature.first);
+            if (feature.second < moving)
+                relative -= direction->segment<3>(3 * feature.second);
+            const Eigen::RowVector3d derivative =
+                (feature.hessian * relative).transpose();
+            hessian->block<1, 3>(index, 3 * feature.first) = derivative;
+            if (feature.second < moving)
+                hessian->block<1, 3>(index, 3 * feature.second) = -derivative;
+        }
+    }
+}
+
 }  // namespace
+
+int InverseDistanceDescriptor::featureDimension(
+    const AtomsConfiguration& configuration, double far_radius)
+{
+    return static_cast<int>(featurePairtypes(configuration, far_radius).size());
+}
+
+std::vector<int> InverseDistanceDescriptor::featurePairtypes(
+    const AtomsConfiguration& configuration, double far_radius)
+{
+    validateFarRadius(far_radius);
+    if (far_radius == 0.0) return featurePairtypes(configuration);
+    if (configuration.atoms_mov.positions.rows() != 1)
+        throw std::invalid_argument(
+            "far-field descriptor requires one fixed reference geometry");
+    const auto rows = radialPairFeatures(configuration.atoms_mov.positions,
+                                         configuration, far_radius);
+    std::vector<int> types;
+    types.reserve(rows.front().size());
+    for (const auto& feature: rows.front())
+        types.push_back(static_cast<int>(feature.type));
+    return types;
+}
+
+void InverseDistanceDescriptor::compute(
+    const Coord& x, const AtomsConfiguration& configuration,
+    Eigen::VectorXd& phi, double far_radius)
+{
+    validateFarRadius(far_radius);
+    if (far_radius == 0.0) {
+        compute(x, configuration, phi);
+        return;
+    }
+    fillDenseFarFieldDescriptor(x, configuration, far_radius, &phi, nullptr,
+                                nullptr, nullptr);
+}
+
+void InverseDistanceDescriptor::computeWithJacobian(
+    const Coord& x, const AtomsConfiguration& configuration,
+    Eigen::VectorXd& phi, EigenMatrix& J_phi, double far_radius)
+{
+    validateFarRadius(far_radius);
+    if (far_radius == 0.0) {
+        computeWithJacobian(x, configuration, phi, J_phi);
+        return;
+    }
+    fillDenseFarFieldDescriptor(x, configuration, far_radius, &phi, &J_phi,
+                                nullptr, nullptr);
+}
+
+void InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
+    const Coord& x, const AtomsConfiguration& configuration,
+    const Eigen::VectorXd& direction, Eigen::VectorXd& phi, EigenMatrix& J_phi,
+    EigenMatrix& H_phi_direction, double far_radius)
+{
+    validateFarRadius(far_radius);
+    if (far_radius == 0.0) {
+        computeWithJacobianAndDirectionalHessian(
+            x, configuration, direction, phi, J_phi, H_phi_direction);
+        return;
+    }
+    fillDenseFarFieldDescriptor(x, configuration, far_radius, &phi, &J_phi,
+                                &H_phi_direction, &direction);
+}
+
+void InverseDistanceDescriptor::computeDirectionalHessian(
+    const Coord& x, const AtomsConfiguration& configuration,
+    const Eigen::VectorXd& direction, EigenMatrix& H_phi_direction,
+    double far_radius)
+{
+    validateFarRadius(far_radius);
+    if (far_radius == 0.0) {
+        computeDirectionalHessian(x, configuration, direction,
+                                   H_phi_direction);
+        return;
+    }
+    fillDenseFarFieldDescriptor(x, configuration, far_radius, nullptr, nullptr,
+                                &H_phi_direction, &direction);
+}
 
 void InverseDistanceDescriptor::computeDirectionalFeatures(
     const Coord& x, const AtomsConfiguration& configuration,
