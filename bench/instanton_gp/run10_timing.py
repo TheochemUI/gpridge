@@ -4,8 +4,8 @@
 Repeat i runs ``run10_case.py search --serial`` for direct and then gp when i
 is even, and gp and then direct when i is odd, so a drift of the machine
 falls on both methods alike. Each search is a new process with one BLAS and
-OpenMP thread and tblite in that process. Repeat i writes its search JSON
-and npz under run10/logs/timing/r<i>/, and this script writes
+OpenMP thread and tblite in that process. Repeat i writes its search JSON,
+log and orbits under run10/logs/timing/r<i>/, and this script writes
 run10/logs/timing/summary.json and timing.txt.
 
 Statistics. For n sorted samples s_1 ≤ ... ≤ s_n the median is the middle
@@ -33,6 +33,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
 
+import arrays  # noqa: E402
 import provenance  # noqa: E402
 
 LOGS = os.path.join(ROOT, "run10", "logs")
@@ -102,9 +103,9 @@ def run_one(method, out_dir):
 
 
 def same_orbits(a, b):
-    za, zb = np.load(a), np.load(b)
-    keys = sorted(k for k in za.files if not k.startswith("below_eta"))
-    return keys == sorted(k for k in zb.files if not k.startswith("below_eta")) and all(
+    za, zb = arrays.load(a), arrays.load(b)
+    keys = sorted(k for k in za if not k.startswith("below_eta"))
+    return keys == sorted(k for k in zb if not k.startswith("below_eta")) and all(
         np.array_equal(za[k], zb[k]) for k in keys
     )
 
@@ -155,11 +156,12 @@ def main():
         }
     identity = {}
     for method in METHODS:
-        first = os.path.join(OUT, "r0", f"search-{method}.npz")
-        main_run = os.path.join(LOGS, f"search-{method}.npz")
+        name = f"search-{method}-orbits.json"
+        first = os.path.join(OUT, "r0", name)
+        main_run = os.path.join(LOGS, name)
         identity[method] = {
             "repeats_equal_r0": all(
-                same_orbits(first, os.path.join(OUT, f"r{i}", f"search-{method}.npz"))
+                same_orbits(first, os.path.join(OUT, f"r{i}", name))
                 for i in range(1, args.repeats)
             ),
             "r0_equal_main": os.path.exists(main_run) and same_orbits(first, main_run),

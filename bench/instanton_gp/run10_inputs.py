@@ -22,7 +22,7 @@ and 1/2.
 Saddle. data/malo_saddle_x.txt was converged with another evaluator.
 Newton steps on the internal coordinates, with the five-point Hessian at
 h*, run until the gradient stops decreasing. The energy, gradient and
-Hessian of the final point are written to run10/logs/inputs.npz.
+Hessian of the final point are written to run10/logs/inputs-arrays.json.
 
 Reproduction, from the repository root:
 
@@ -54,6 +54,7 @@ sys.path[:0] = [
     HERE,
 ]
 
+import arrays  # noqa: E402
 import provenance  # noqa: E402
 from gpr_optim.instanton import fdstep  # noqa: E402
 from gpr_optim.instanton.gfn2 import GFN2Pool  # noqa: E402
@@ -165,16 +166,18 @@ def main():
     ts_ref = ts_terms(x_ts, h_ts, masses, beta)
     _q, log_i_file, _ = _eckart_basis(x_file, masses)
     _q, log_i_ref, _ = _eckart_basis(x_ts, masses)
-    np.savez(
-        os.path.join(OUT, "inputs.npz"),
-        x_ts=x_ts,
-        e_ts=np.array(e_ts),
-        g_ts=g_ts,
-        h_ts=h_ts,
-        masses=masses,
-        step=np.array(step),
-        scc_accuracy=np.array(SCC_ACCURACY),
-        beta=np.array(beta),
+    arrays.save(
+        os.path.join(OUT, "inputs-arrays.json"),
+        {
+            "x_ts": x_ts,
+            "e_ts": e_ts,
+            "g_ts": g_ts,
+            "h_ts": h_ts,
+            "masses": masses,
+            "step": step,
+            "scc_accuracy": SCC_ACCURACY,
+            "beta": beta,
+        },
     )
     record["finished"] = provenance.now()
     summary = {

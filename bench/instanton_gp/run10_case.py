@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run 10. Spectral instanton of malonaldehyde, GFN2-xTB at 100 K, direct and surrogate searches.
 
-Inputs. run10/logs/inputs.npz and inputs.json (run10_inputs.py) hold the
+Inputs. run10/logs/inputs-arrays.json and inputs.json (run10_inputs.py) hold the
 saddle refined at SCC accuracy a = η, its five-point Hessian at h*, the
 gradient noise δ and β. data/malo-bead-reference.json (reference_ladder.py)
 holds the bead reference for ln κ and the bar B. Both precede every
@@ -123,6 +123,7 @@ sys.path[:0] = [
     HERE,
 ]
 
+import arrays  # noqa: E402
 import provenance  # noqa: E402
 from cc_galerkin import (  # noqa: E402
     _bordered_step,
@@ -185,7 +186,7 @@ class Log:
 
 
 def load():
-    z = np.load(os.path.join(LOGS, "inputs.npz"))
+    z = arrays.load(os.path.join(LOGS, "inputs-arrays.json"))
     meta = json.load(open(os.path.join(LOGS, "inputs.json")))
     ref = json.load(open(REFERENCE))
     if not ref.get("complete"):
@@ -940,10 +941,12 @@ def search(method, raw, inp, log):
 
 
 def save_search(path, ladder, summary):
-    np.savez(
-        path + ".npz",
-        **{f"k{k}": c for k, c in ladder.saved.items()},
-        **{f"below_eta_k{k}": c for k, (c, _g) in ladder.below_eta.items()},
+    arrays.save(
+        path + "-orbits.json",
+        {
+            **{f"k{k}": c for k, c in ladder.saved.items()},
+            **{f"below_eta_k{k}": c for k, (c, _g) in ladder.below_eta.items()},
+        },
     )
     summary = dict(summary)
     summary["below_eta"] = {int(k): g for k, (_c, g) in ladder.below_eta.items()}
@@ -1256,9 +1259,9 @@ def cmd_main(args):
         top["cache_check"] = state["raw"].verify(
             frames_at(ladders[method].saved[top["K"]], inp["beta"], top["nq"])
         )
-        np.savez(
-            os.path.join(LOGS, f"orbits-{method}.npz"),
-            **{f"k{k}": c for k, c in ladders[method].saved.items()},
+        arrays.save(
+            os.path.join(LOGS, f"orbits-{method}.json"),
+            {f"k{k}": c for k, c in ladders[method].saved.items()},
         )
     summary.update({"rate": certs, "rounds": rounds, "probes": probe, "budget": result})
     pool.close()

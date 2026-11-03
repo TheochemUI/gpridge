@@ -21,7 +21,7 @@ and the orbit, nq and M from their certificates and paths.json.
   H  both by the five-point difference at h*
   I  SCC accuracy a = η
   J  the saddle refined at a = η, with its energy and Hessian
-     (run10/logs/inputs.npz)
+     (run10/logs/inputs-arrays.json)
   K  the run 10 surrogate orbit
   L  the certified nq and M of run 10, run 10 as logged
 
@@ -66,6 +66,7 @@ import numpy as np  # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+import arrays  # noqa: E402
 import run10_case as rc  # noqa: E402
 import provenance  # noqa: E402
 import run8_case  # noqa: E402
@@ -189,7 +190,7 @@ def eta_stop(method, cert, raw, inp, log):
     """First orbit under η against the final orbit, at the highest rung that crossed η in Newton."""
     with open(os.path.join(rc.LOGS, f"search-{method}.json")) as handle:
         found = json.load(handle)
-    z = np.load(os.path.join(rc.LOGS, f"search-{method}.npz"))
+    z = arrays.load(os.path.join(rc.LOGS, f"search-{method}-orbits.json"))
     start = {int(row["K"]): row["start"] for row in found["rows"]}
     below = {int(k): float(g) for k, g in found["below_eta"].items()}
     crossed = [k for k in below if start[k] >= inp["eta"]]
@@ -231,7 +232,7 @@ def main():
     with open(os.path.join(rc.LOGS, "summary.json")) as handle:
         run10 = json.load(handle)
     cert10 = run10["rate"]["gp"]
-    orbits10 = np.load(os.path.join(rc.LOGS, "orbits-gp.npz"))
+    orbits10 = arrays.load(os.path.join(rc.LOGS, "orbits-gp.json"))
     orbit10 = orbits10[f"k{cert10['K']}"]
     s8, s9 = setup_line("run8"), setup_line("run9")
     cert8, orbit8 = logged("run8")
