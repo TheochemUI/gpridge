@@ -169,6 +169,10 @@ directory below it) and in a development build tree; =--engine-dir=,
 library is not found, the run stops with an error that lists every place it
 looked; it does not fall back to the backend compiled into the binary.
 =--oracle-path direct= selects that backend explicitly for one more release.
+CPMD and CP2K work the same way through =libcpmd_engine.so= and
+=libcp2k_engine.so=; each plugin in turn loads its calculator (=libcpmdc.so=,
+or the libcp2k shim =libcp2kc_rgpot.so= named by =CP2KC_LIBRARY= or
+=RGPOT_CP2K_ENGINE=).
 Potentials without a generic engine on the rgpot side (metatomic, xtb, lj,
 cuh2, mopac, nwchem, skala) keep the compiled-in backend, and the startup
 report says which path the run used.

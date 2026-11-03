@@ -397,6 +397,8 @@ struct CliArgs {
     int uma_charge = 0;              // --uma-charge
     int cpmd_scf_max_iter = 400;     // --cpmd-scf-max-iter
     double cpmd_scf_convergence = 1e-5;  // --cpmd-scf-convergence
+    int cp2k_max_scf = 30;               // --cp2k-max-scf
+    double cp2k_eps_scf = 1e-9;          // --cp2k-eps-scf
     std::string lammps_params;           // --lammps-params FILE
     int uma_spin = 1;                    // --uma-spin (multiplicity)
     int mopac_charge = 0;                // --mopac-charge
@@ -1384,8 +1386,8 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Oracle / potential", "--potential <name>",
      "One of lj, morse, eam_al, tersoff, cuh2, xtb, gfn2, gfnff, metatomic, "
      "nwchem, "
-     "cpmd, lammps, skala, uma, mopac, depending on build options. Default "
-     "lj."},
+     "cpmd, cp2k, lammps, skala, uma, mopac, depending on build options. "
+     "Default lj."},
     {"Oracle / potential", "--lammps-params <file>",
      "Parameters file for --potential lammps. pair_style, pair_coeff and "
      "type lines name the LAMMPS interaction. Required for lammps."},
@@ -1400,8 +1402,8 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Oracle / potential", "--oracle-path engine|direct",
      "Reach the potential through its rgpot engine plugin (engine) or the "
      "backend compiled into this binary (direct). Default: the engine for "
-     "potentials with a generic engine (UMA, CPMD, LAMMPS), direct for the "
-     "rest."},
+     "potentials with a generic engine (UMA, CPMD, CP2K, LAMMPS), direct "
+     "for the rest."},
     {"Oracle / potential", "--potential-library PATH",
      "Engine library to load instead of the potential name's default "
      "(engine path)."},
@@ -1420,6 +1422,12 @@ constexpr FlagDoc kFlagDocs[] = {
      "fails and the search rejects the geometry. Default 400."},
     {"Oracle / potential", "--cpmd-scf-convergence TOL",
      "CPMD CONVERGENCE ORBITALS criterion. Default 1e-5."},
+    {"Oracle / potential", "--cp2k-max-scf N",
+     "Inner SCF steps per OT cycle of one CP2K force call, inside 10 outer "
+     "cycles; a call that ends unconverged fails and the search rejects "
+     "the geometry. Default 30."},
+    {"Oracle / potential", "--cp2k-eps-scf TOL",
+     "CP2K EPS_SCF criterion of the default cp2k deck. Default 1e-9."},
     {"Oracle / potential", "--metatomic-lebedev N",
      "Opt-in Lebedev-Laikov node set for SO(3) averaging: 0 (off), "
      "6, 14, or 26. Default 0, which leaves the rotation-count path "
@@ -2524,6 +2532,8 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("lammps_params", a.lammps_params);
     add("cpmd_scf_max_iter", std::to_string(a.cpmd_scf_max_iter));
     add("cpmd_scf_convergence", std::to_string(a.cpmd_scf_convergence));
+    add("cp2k_max_scf", std::to_string(a.cp2k_max_scf));
+    add("cp2k_eps_scf", std::to_string(a.cp2k_eps_scf));
     add("metatomic_rotations", std::to_string(a.metatomic_rotations));
     add("metatomic_lebedev", std::to_string(a.metatomic_lebedev));
     add("oracle_ira_align", bstr(a.oracle_ira_align));
@@ -4120,6 +4130,8 @@ static int runGprn(int argc, char** argv)
     engine_request.engine_dir = cli.engine_dir;
     engine_request.cpmd_scf_max_iter = cli.cpmd_scf_max_iter;
     engine_request.cpmd_scf_convergence = cli.cpmd_scf_convergence;
+    engine_request.cp2k_max_scf = cli.cp2k_max_scf;
+    engine_request.cp2k_eps_scf = cli.cp2k_eps_scf;
     engine_request.lammps_params_path = cli.lammps_params;
     // The report prints once per run however many handles the factory opens.
     auto engine_reported = std::make_shared<std::atomic<bool>>(false);

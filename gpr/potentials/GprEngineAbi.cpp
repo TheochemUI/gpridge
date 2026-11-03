@@ -85,6 +85,11 @@ bool oracleFromSpec(::PotentialSpec::Reader spec, std::string& library,
             config = reserialise<::CPMDParams::Reader, ::CPMDParams::Builder>(
                 spec.getCpmd());
             return true;
+        case ::PotentialSpec::CP2K:
+            library = pot::engineLibraryForSpecArm("cp2k");
+            config = reserialise<::CP2KParams::Reader, ::CP2KParams::Builder>(
+                spec.getCp2k());
+            return true;
         case ::PotentialSpec::LAMMPS:
             library = pot::engineLibraryForSpecArm("lammps");
             config =

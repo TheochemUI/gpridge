@@ -31,7 +31,7 @@ namespace pot {
 
 namespace {
 
-enum class Arm { Uma, Metatomic, Cpmd, Lammps, Builtin, None };
+enum class Arm { Uma, Metatomic, Cpmd, Cp2k, Lammps, Builtin, None };
 
 struct Entry {
     const char* name;
@@ -51,6 +51,10 @@ constexpr Entry kTable[] = {
     // The deck is BLYP at 70 Ry. Silicon's channel is LMAX=D and LOC=D,
     // nitrogen's is LMAX=P and LOC=P, both Kleinman-Bylander.
     {"cpmd", Arm::Cpmd, "libcpmd_engine.so", "", true, "CPMDPot"},
+    // PBE with DZVP-MOLOPT-SR-GTH and GTH-PBE at 650/70 Ry, unrestricted
+    // Kohn-Sham. libcp2k_engine.so dlopens the libcp2k shim
+    // libcp2kc_rgpot.so; it does not link CP2K.
+    {"cp2k", Arm::Cp2k, "libcp2k_engine.so", "", true, "CP2KPot"},
     // Pair style, coefficients and the type map come from --lammps-params.
     // liblammps_engine.so dlopens liblammpc.so; it does not link LAMMPS.
     {"lammps", Arm::Lammps, "liblammps_engine.so", "", true, ""},
@@ -369,6 +373,9 @@ bool resolveEngine(const EngineRequest& request, EngineBinding& binding,
                     case Arm::Cpmd:
                         binding.params_arm = "CPMDParams";
                         break;
+                    case Arm::Cp2k:
+                        binding.params_arm = "CP2KParams";
+                        break;
                     case Arm::Lammps:
                         binding.params_arm = "LammpsParams";
                         break;
@@ -465,6 +472,33 @@ bool resolveEngine(const EngineRequest& request, EngineBinding& binding,
             // plugin; libcpmdc.so is the plane-wave engine.
             params.setEnginePath("libcpmdc.so");
             binding.params_arm = "CPMDParams";
+            break;
+        }
+        case Arm::Cp2k: {
+            // The amorphous SiO2 and Si3N4 reference deck: PBE, the
+            // short-range DZVP MOLOPT basis with GTH-PBE pseudopotentials,
+            // a 650 Ry grid at REL_CUTOFF 70, unrestricted Kohn-Sham, and OT
+            // with an outer SCF loop. The request's criterion and inner cap
+            // bound one force call; a call that does not converge is a
+            // reported failure the search rejects.
+            auto params = message.initRoot<::CP2KParams>();
+            params.setFunctional("PBE");
+            params.setBasisSet("DZVP-MOLOPT-SR-GTH");
+            params.setPseudopotential("GTH-PBE");
+            params.setBasisSetFile("BASIS_MOLOPT");
+            params.setPotentialFile("GTH_POTENTIALS");
+            params.setCutoffRy(650.0);
+            params.setRelCutoffRy(70.0);
+            params.setUks(true);
+            params.setPeriodic("XYZ");
+            params.setEpsScf(request.cp2k_eps_scf);
+            params.setMaxScf(request.cp2k_max_scf);
+            params.setOuterMaxScf(request.cp2k_outer_max_scf);
+            params.setOt(true);
+            // CP2KPot dlopens this shim. libcp2k_engine.so is the rgpot
+            // plugin; libcp2kc_rgpot.so links libcp2k.
+            params.setEnginePath("libcp2kc_rgpot.so");
+            binding.params_arm = "CP2KParams";
             break;
         }
         case Arm::Lammps: {
