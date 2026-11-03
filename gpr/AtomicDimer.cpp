@@ -16,7 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
-#ifdef GPR_LINALG_SCALAPACK
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_HAVE_MPI)
 #include <mpi.h>
 #endif
 #include <unistd.h>
@@ -59,6 +59,7 @@
 #include "optimization/SpectralTrustRegion.h"
 #include "optimization/StationaryCurvature.h"
 #include "optimization/StencilIndex.h"
+#include "potentials/OracleBatch.h"
 #include "potentials/PotentialWrapper.h"
 #include "structures/Structures.h"
 
@@ -141,7 +142,7 @@ bool mpiWorld(int& rank, int& nprocs)
 {
     rank = 0;
     nprocs = 1;
-#ifdef GPR_LINALG_SCALAPACK
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_HAVE_MPI)
     int mpi_up = 0;
     MPI_Initialized(&mpi_up);
     if (!mpi_up) return false;
@@ -160,7 +161,7 @@ void broadcastDenseMatrix(Matrix& matrix, int root_rank = 0)
     int nprocs = 1;
     if (!mpiWorld(rank, nprocs)) return;
 
-#ifdef GPR_LINALG_SCALAPACK
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_HAVE_MPI)
     int shape[2] = {0, 0};
     if (rank == root_rank) {
         shape[0] = static_cast<int>(matrix.rows());
@@ -190,7 +191,7 @@ bool broadcastBool(bool value, int root_rank = 0)
     int nprocs = 1;
     if (!mpiWorld(rank, nprocs)) return value;
 
-#ifdef GPR_LINALG_SCALAPACK
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_HAVE_MPI)
     int flag = value ? 1 : 0;
     MPI_Bcast(&flag, 1, MPI_INT, root_rank, MPI_COMM_WORLD);
     return flag != 0;
@@ -205,7 +206,7 @@ double broadcastDouble(double value, int root_rank = 0)
     int nprocs = 1;
     if (!mpiWorld(rank, nprocs)) return value;
 
-#ifdef GPR_LINALG_SCALAPACK
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_HAVE_MPI)
     MPI_Bcast(&value, 1, MPI_DOUBLE, root_rank, MPI_COMM_WORLD);
 #endif
     return value;
@@ -217,7 +218,7 @@ void broadcastIndex(gpr::Index_t& value, int root_rank = 0)
     int nprocs = 1;
     if (!mpiWorld(rank, nprocs)) return;
 
-#ifdef GPR_LINALG_SCALAPACK
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_HAVE_MPI)
     long long wire = static_cast<long long>(value);
     MPI_Bcast(&wire, 1, MPI_LONG_LONG, root_rank, MPI_COMM_WORLD);
     value = static_cast<gpr::Index_t>(wire);
@@ -2475,6 +2476,15 @@ bool AtomicDimer::restartFromHigherOrderPoint(
 bool AtomicDimer::refineSaddleFromMeasuredHessian(
     const Eigen::MatrixXd& cartesian_hessian, pot::PotentialWrapper& potential)
 {
+    return refineSaddleFromMeasuredHessian(cartesian_hessian, potential,
+                                           nullptr);
+}
+
+bool AtomicDimer::refineSaddleFromMeasuredHessian(
+    const Eigen::MatrixXd& cartesian_hessian, pot::PotentialWrapper& potential,
+    gpr::Observation* raw_candidate)
+{
+    if (raw_candidate != nullptr) *raw_candidate = gpr::Observation();
     last_refinement_reached_index_one_ = false;
     const Eigen::VectorXd origin = getFinalCoordOfMidPoint();
     const Eigen::Index dof = origin.size();
@@ -2504,13 +2514,15 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     // Probes stay out of the training set; every rank uses the root's
     // measurement, so every rank takes the same steps.
     const auto probe = [&](const Eigen::VectorXd& position,
-                           gpr::Observation& out) {
+                           gpr::Observation& out,
+                           gpr::Observation* raw = nullptr) {
         if (oracleBudgetSpent()) return false;
         out = gpr::Observation();
         out.R.resize(1, dof);
         out.R.row(0) = position.transpose();
-        const bool ok = evaluateAccurateProbe(out, potential);
+        const bool ok = evaluateAccurateProbe(out, potential, raw);
         broadcastObservation(out);
+        if (raw != nullptr) broadcastObservation(*raw);
         return ok && out.E.size() == 1 && std::isfinite(out.E(0, 0)) &&
                out.G.rows() == 1 && out.G.cols() == dof && out.G.allFinite();
     };
@@ -2518,6 +2530,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     // same energy gauge as each probe. Keep that measurement at unchanged
     // geometry and use the root's row on every rank.
     gpr::Observation current = middle_point_final;
+    gpr::Observation current_raw;
     broadcastObservation(current);
     const bool measured_origin =
         current.R.rows() == 1 && current.R.cols() == dof &&
@@ -2612,11 +2625,13 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 measured_here = true;
                 return true;
             }
+            Eigen::MatrixXd measured_basis(dof, 2);
+            Eigen::MatrixXd measured_actions(dof, 2);
             for (Eigen::Index k = 0; k < 2; ++k) {
                 const Eigen::VectorXd mode = basis * modes.col(k);
                 Eigen::VectorXd direction = mode.cwiseQuotient(root);
                 const double norm = direction.norm();
-                if (!(norm > 0.0)) continue;
+                if (!(norm > 0.0) || !std::isfinite(norm)) return false;
                 direction *= dimer_sep / norm;
                 gpr::Observation action;
                 if (!probe(x + direction, action)) return false;
@@ -2624,9 +2639,19 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 const Eigen::VectorXd y = (action.G.row(0) - current.G.row(0))
                                               .transpose()
                                               .cwiseQuotient(root);
-                if (!y.allFinite()) return false;
-                bofill(s, y);
+                const double length = mode.dot(s);
+                if (!y.allFinite() || !(length > 0.0) ||
+                    !std::isfinite(length))
+                    return false;
+                measured_basis.col(k) = mode;
+                measured_actions.col(k) = y / length;
             }
+            // Fresh actions constrain their measured block and cross terms.
+            // The unmeasured block retains its model curvature.
+            Eigen::MatrixXd refreshed = gpr::optim::completeMeasuredHessian(
+                model, measured_basis, measured_actions);
+            if (refreshed.rows() != dof) return false;
+            model = std::move(refreshed);
             refresh_due = false;
             measured_here = true;
             ++refreshes;
@@ -2672,7 +2697,10 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         const Eigen::VectorXd& displacement = proposal.cartesian_step;
         const bool clamped = proposal.boundary;
         gpr::Observation trial;
-        if (!probe(x + displacement, trial)) break;
+        gpr::Observation trial_raw;
+        if (!probe(x + displacement, trial,
+                   raw_candidate != nullptr ? &trial_raw : nullptr))
+            break;
         const double next =
             forceNormForConvergence(trial.R.row(0), trial.G.row(0));
         const Eigen::RowVectorXd cartesian_change =
@@ -2761,6 +2789,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         }
         bofill(weighted, change);
         current = trial;
+        if (raw_candidate != nullptr) current_raw = std::move(trial_raw);
         force = next;
         measured_here = false;
         ++steps;
@@ -2774,6 +2803,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     synchronizeObservedData();
     curvature_requires_full_refit_ = true;
     middle_point_init = current;
+    if (raw_candidate != nullptr && converged && force < tolerance)
+        *raw_candidate = std::move(current_raw);
     if (lowest.size() == dof && lowest.norm() > 0.0) {
         orient_init.resize(1, dof);
         orient_init.row(0) =
@@ -2794,6 +2825,166 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                     ? ", radius collapsed; the search continues from here."
                     : ", index one not reached.")
             << "\n";
+    return true;
+}
+
+bool AtomicDimer::commitExternallyCertifiedRefinement(
+    const gpr::Observation& raw_center,
+    const Eigen::MatrixXd& certified_cartesian_hessian,
+    const Eigen::MatrixXd& certified_mass_weighted_basis,
+    bool first_order_certificate)
+{
+    gpr::Observation relative_center;
+    gpr::Coord orientation;
+    Eigen::MatrixXd symmetric;
+    double curvature = std::numeric_limits<double>::quiet_NaN();
+    double resolution = std::numeric_limits<double>::infinity();
+    const auto prepare = [&]() {
+        const Eigen::Index dimension = raw_center.R.cols();
+        const Eigen::Index physical_dimension = certified_mass_weighted_basis.cols();
+        if (!external_terminal_certificate_ || !first_order_certificate ||
+            !last_refinement_reached_index_one_ || gpr_model == nullptr ||
+            !curvature_requires_full_refit_ || hasOptimizedCurrentObservedData() ||
+            dimension < 6 || dimension % 3 != 0 ||
+            raw_center.R.rows() != 1 || !raw_center.R.allFinite() ||
+            raw_center.E.rows() != 1 || raw_center.E.cols() != 1 ||
+            !raw_center.E.allFinite() || raw_center.G.rows() != 1 ||
+            raw_center.G.cols() != dimension || !raw_center.G.allFinite() ||
+            E_zero_level.rows() != 1 || E_zero_level.cols() != 1 ||
+            !E_zero_level.allFinite() || middle_point_init.R.rows() != 1 ||
+            middle_point_init.R.cols() != dimension ||
+            middle_point_init.E.rows() != 1 || middle_point_init.E.cols() != 1 ||
+            middle_point_init.G.rows() != 1 ||
+            middle_point_init.G.cols() != dimension ||
+            !(raw_center.R.array() == middle_point_init.R.array()).all() ||
+            !(raw_center.G.array() == middle_point_init.G.array()).all() ||
+            certified_cartesian_hessian.rows() != dimension ||
+            certified_cartesian_hessian.cols() != dimension ||
+            !certified_cartesian_hessian.allFinite() ||
+            certified_mass_weighted_basis.rows() != dimension ||
+            physical_dimension < 2 || physical_dimension > dimension ||
+            !certified_mass_weighted_basis.allFinite())
+            return false;
+
+        relative_center = raw_center;
+        aux::ProblemSetUp setup;
+        setup.cutOffEnergy(E_zero_level, relative_center.E);
+        if (!relative_center.E.allFinite() ||
+            !std::isfinite(relative_center.E(0, 0) + E_zero_level(0, 0)) ||
+            relative_center.E(0, 0) + E_zero_level(0, 0) != raw_center.E(0, 0) ||
+            !(relative_center.E.array() == middle_point_init.E.array()).all() ||
+            !(forceNormForConvergence(relative_center) < stop_citeria_dimer.force) ||
+            (std::isfinite(saddle_energy_floor_) &&
+             raw_center.E(0, 0) < saddle_energy_floor_) ||
+            (std::isfinite(measured_energy_ceiling_) &&
+             raw_center.E(0, 0) > measured_energy_ceiling_))
+            return false;
+
+        Eigen::VectorXd masses;
+        try {
+            masses = gpr::optim::movingAtomicMasses(atoms_config, dimension / 3);
+        } catch (const std::invalid_argument&) {
+            return false;
+        }
+        Eigen::MatrixXd cartesian_basis = certified_mass_weighted_basis;
+        for (Eigen::Index atom = 0; atom < masses.size(); ++atom)
+            cartesian_basis.middleRows(3 * atom, 3) /= std::sqrt(masses(atom));
+        if (!cartesian_basis.allFinite()) return false;
+        const Eigen::ColPivHouseholderQR<Eigen::MatrixXd> frame_qr(
+            certified_mass_weighted_basis);
+        if (frame_qr.rank() != physical_dimension) return false;
+        const Eigen::MatrixXd gram = certified_mass_weighted_basis.transpose() *
+                                     certified_mass_weighted_basis;
+        if (!gram.allFinite()) return false;
+        const Eigen::LLT<Eigen::MatrixXd> gram_factor(gram);
+        if (gram_factor.info() != Eigen::Success) return false;
+        symmetric =
+            0.5 * certified_cartesian_hessian +
+            0.5 * certified_cartesian_hessian.transpose();
+        const Eigen::MatrixXd reduced =
+            cartesian_basis.transpose() * symmetric * cartesian_basis;
+        if (!reduced.allFinite()) return false;
+        // The supplied chart spans the certifier's complete physical space.
+        // Its mass-weighted Gram matrix keeps the selected mode independent
+        // of normalization and mixing of the supplied chart columns.
+        const Eigen::GeneralizedSelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
+            0.5 * (reduced + reduced.transpose()), gram);
+        if (spectrum.info() != Eigen::Success ||
+            !spectrum.eigenvalues().allFinite())
+            return false;
+        Eigen::MatrixXd physical =
+            frame_qr.householderQ() *
+            Eigen::MatrixXd::Identity(dimension, physical_dimension);
+        for (Eigen::Index atom = 0; atom < masses.size(); ++atom)
+            physical.middleRows(3 * atom, 3) /= std::sqrt(masses(atom));
+        const Eigen::MatrixXd measured = physical.transpose() *
+                                         certified_cartesian_hessian * physical;
+        if (!measured.allFinite()) return false;
+        const Eigen::MatrixXd skew = 0.5 * (measured - measured.transpose());
+        const Eigen::JacobiSVD<Eigen::MatrixXd> error_spectrum(skew);
+        if (!error_spectrum.singularValues().allFinite()) return false;
+        const double weighted_resolution = std::max(
+            error_spectrum.singularValues().maxCoeff(),
+            std::numeric_limits<double>::epsilon() *
+                static_cast<double>(physical_dimension) *
+                spectrum.eigenvalues().cwiseAbs().maxCoeff());
+        if (!(spectrum.eigenvalues()(0) < -weighted_resolution) ||
+            !(spectrum.eigenvalues()(1) > weighted_resolution))
+            return false;
+        Eigen::VectorXd mode = cartesian_basis * spectrum.eigenvectors().col(0);
+        const double norm = mode.stableNorm();
+        if (!(norm > 0.0) || !std::isfinite(norm)) return false;
+        mode /= norm;
+        if (orient_init.rows() == 1 && orient_init.cols() == dimension &&
+            orient_init.allFinite() && orient_init.row(0).dot(mode) < 0.0)
+            mode = -mode;
+        curvature = mode.dot(symmetric * mode);
+        resolution = masses.maxCoeff() * weighted_resolution;
+        if (!mode.allFinite() || !std::isfinite(curvature) ||
+            !std::isfinite(resolution) || !(curvature < -resolution))
+            return false;
+        orientation.resize(1, dimension);
+        orientation.row(0) = mode.transpose();
+
+        return true;
+    };
+    int accepted = prepare() ? 1 : 0;
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_HAVE_MPI)
+    int mpi_active = 0;
+    MPI_Initialized(&mpi_active);
+    if (mpi_active && MPI_Allreduce(MPI_IN_PLACE, &accepted, 1, MPI_INT,
+                                    MPI_MIN, MPI_COMM_WORLD) != MPI_SUCCESS)
+        accepted = 0;
+#endif
+    if (accepted == 0) return false;
+
+    // A full-Hessian certificate commits measured state without claiming
+    // that the retained endpoint has conditioned the surrogate posterior.
+    assignFinalResults(relative_center, {curvature, orientation});
+    latest_mode_curvature_resolution_ = resolution;
+    final_converged_ = true;
+    last_negative_mode_count_ = 1;
+    converged_above_energy_ceiling_ = false;
+    relaxation_termination_reason_ =
+        DimerRelaxationTerminationReason::ForceConverged;
+    final_rotation_omega_ = std::numeric_limits<double>::quiet_NaN();
+    final_rotation_residual_ = std::numeric_limits<double>::infinity();
+    measured_rotation_stationary_ = false;
+    measured_rotation_rounds_ = 0;
+    measured_rotation_reference_ = gpr::Observation();
+    measured_rotation_separation_ = 0.0;
+    measured_rotation_physical_.resize(0, 0);
+    measured_rotation_basis_.resize(0, 0);
+    measured_rotation_actions_.resize(0, 0);
+    best_measured_rotation_residual_ = std::numeric_limits<double>::infinity();
+    best_measured_rotation_angle_ = std::numeric_limits<double>::quiet_NaN();
+    best_measured_rotation_curvature_ = std::numeric_limits<double>::quiet_NaN();
+    best_measured_orientation_.resize(0, 0);
+    best_measured_image1_ = gpr::Observation();
+    measured_index_zero_midpoint_.resize(0, 0);
+    measured_index_zero_hessian_.resize(0, 0);
+    last_certificate_hessian_ = symmetric;
+    last_certificate_positions_ = relative_center.R;
     return true;
 }
 
@@ -6233,37 +6424,98 @@ bool AtomicDimer::evaluateAccurateEnergyAndForce(
         .appended;
 }
 
+bool AtomicDimer::measureCurvatureProbes(
+    const gpr::Coord& positions, pot::PotentialWrapper& potential,
+    gpr::Observation& raw)
+{
+    gpr::Observation measured;
+    measured.R = positions;
+    raw = gpr::Observation();
+    broadcastDenseMatrix(measured.R);
+    const Eigen::Index atoms = atoms_config.is_frozen.size();
+    bool valid = measured.R.rows() > 0 && atoms > 0 &&
+                 atoms_config.atomicNrs.size() == atoms &&
+                 (atoms_config.is_frozen.array() == MOVING_ATOM).all() &&
+                 measured.R.cols() == 3 * atoms && measured.R.allFinite();
+    if (max_oracle_calls_ > 0) {
+        const auto used = getNumEvaluations();
+        valid = valid && used < max_oracle_calls_ &&
+                measured.R.rows() <=
+                    static_cast<Eigen::Index>(max_oracle_calls_ - used);
+    }
+    const auto status = pot::agreeOracleBatchStatus(
+        valid ? pot::OracleBatchStatus::Ok : pot::OracleBatchStatus::Failed,
+        valid ? std::string{}
+              : "curvature probe batch has invalid coordinates or exceeds "
+                "the remaining oracle budget",
+        pot::OracleBatchLayout::world(1));
+    if (status.status != pot::OracleBatchStatus::Ok) return false;
+    std::string failure;
+    if (!acquireAccurateProbe(measured, potential, 1, failure)) {
+        log_man << "Curvature probe batch failed: " << failure << "\n";
+        return false;
+    }
+    raw = std::move(measured);
+    broadcastObservation(raw);
+    return true;
+}
+
 bool AtomicDimer::evaluateAccurateProbe(
     gpr::Observation& obs, pot::PotentialWrapper& general_potential)
 {
+    return evaluateAccurateProbe(obs, general_potential, nullptr);
+}
+
+bool AtomicDimer::evaluateAccurateProbe(
+    gpr::Observation& obs, pot::PotentialWrapper& general_potential,
+    gpr::Observation* raw_observation)
+{
+    if (raw_observation != nullptr) *raw_observation = gpr::Observation();
+    std::string failure;
+    if (!acquireAccurateProbe(obs, general_potential, oracle_batch_chunk_,
+                             failure)) {
+        recordOracleTrialFailure("probe: " + failure);
+        return false;
+    }
+    consecutive_oracle_failures_ = 0;
+    if (raw_observation != nullptr) *raw_observation = obs;
+    aux::ProblemSetUp problem_setup;
+    problem_setup.cutOffEnergy(E_zero_level, obs.E);
+    return obs.E.allFinite() && obs.G.allFinite();
+}
+
+bool AtomicDimer::acquireAccurateProbe(
+    gpr::Observation& obs, pot::PotentialWrapper& general_potential,
+    Eigen::Index batch_chunk, std::string& failure)
+{
+    failure.clear();
     aux::ProblemSetUp problem_setup;
     const auto start = std::chrono::steady_clock::now();
+    const auto calls_before = num_of_gen_potential_calls;
     try {
         gpr::ScopedPhaseTimer oracle_timer(gpr::PhaseTimers::oracle_seconds);
         problem_setup.calculateGeneralPotential(
             atoms_config, cell_dimensions, obs, general_potential,
-            num_of_gen_potential_calls, oracle_batch_chunk_);
+            num_of_gen_potential_calls, batch_chunk);
     } catch (const std::exception& error) {
         obs.E.setConstant(std::numeric_limits<double>::quiet_NaN());
         obs.G.setConstant(std::numeric_limits<double>::quiet_NaN());
-        recordOracleTrialFailure(std::string("probe: ") + error.what());
+        failure = error.what();
         return false;
     }
     if (!obs.E.allFinite() || !obs.G.allFinite()) {
-        recordOracleTrialFailure("probe: non-finite energy or force");
+        failure = "non-finite energy or force";
         return false;
     }
-    consecutive_oracle_failures_ = 0;
     archiveObservations(obs);
     if (profile_phase_timing_) {
         accurate_potential_seconds_ +=
             std::chrono::duration<double>(std::chrono::steady_clock::now() -
                                           start)
                 .count();
-        ++accurate_potential_calls_;
+        accurate_potential_calls_ += num_of_gen_potential_calls - calls_before;
     }
-    problem_setup.cutOffEnergy(E_zero_level, obs.E);
-    return obs.E.allFinite() && obs.G.allFinite();
+    return true;
 }
 
 void AtomicDimer::retainStructuralObservation(const gpr::Observation& obs)
