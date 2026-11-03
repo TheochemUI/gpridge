@@ -38,7 +38,15 @@ from scipy.linalg import cho_solve
 
 sys.path[:0] = [
     os.path.join(os.path.dirname(__file__), "..", "..", "python"),
-    os.path.join(os.path.dirname(__file__), "..", "..", "python", "gpr_optim", "instanton", "spectral"),
+    os.path.join(
+        os.path.dirname(__file__),
+        "..",
+        "..",
+        "python",
+        "gpr_optim",
+        "instanton",
+        "spectral",
+    ),
     os.path.dirname(__file__),
 ]
 
@@ -67,6 +75,7 @@ from run7_case import (  # noqa: E402
     true_hessian,
     weights_of,
 )
+
 # CODATA 2018: k / E_h. Tiesinga, Mohr, Newell, Taylor, Rev. Mod. Phys. 93, 025010 (2021).
 KB = 3.166811563e-6
 # Higham, Accuracy and Stability of Numerical Algorithms, §2.1.
@@ -142,6 +151,7 @@ class Orbit8(Orbit7):
         # Machine epsilon, used only as a floor under a vanishing profiled variance.
         from run7_case import ROUND_OFF
         from scipy.linalg import cho_factor
+
         shift = 0.0
         chol = None
         while True:
@@ -202,6 +212,7 @@ class Orbit8(Orbit7):
         self.model._jac = feature_jacobian(self.x, pairs)
         self.model._pairs = pairs
         from scipy.linalg import cho_factor
+
         self._chol, _lower = cho_factor(k1, lower=True, check_finite=False)
 
     def _resolve_alpha(self):
@@ -249,7 +260,11 @@ class Orbit8(Orbit7):
             self._install(ell * factor)
             marg = float(self.model.log_marginal)
             if marg > best[0]:
-                best = (marg, float(self.model.length_scale), dict(self._fit_snapshot()))
+                best = (
+                    marg,
+                    float(self.model.length_scale),
+                    dict(self._fit_snapshot()),
+                )
         if best[0] - base >= 1.0:
             info = super().fit(warm=self.theta)
             return info
@@ -305,7 +320,9 @@ def kronecker_error(k1, n, width):
     for i in range(n):
         for j in range(n):
             sij = float(k1[i * width, j * width])
-            approx[i * width:(i + 1) * width, j * width:(j + 1) * width] = b * (sij / scale0)
+            approx[i * width : (i + 1) * width, j * width : (j + 1) * width] = b * (
+                sij / scale0
+            )
     return float(np.linalg.norm(k1 - approx) / max(np.linalg.norm(k1), 1e-30))
 
 
@@ -339,7 +356,7 @@ def local_force_error(orbit, x, masses):
     local = np.zeros_like(full)
     windows = []
     for q in range(x.shape[0]):
-        phi_q, _ = inverse_distance(x[q:q + 1])
+        phi_q, _ = inverse_distance(x[q : q + 1])
         delta = phi_t - phi_q
         metric = np.sum(delta * delta, axis=-1) / max(ell, 1e-30) ** 2
         corr = np.exp(-np.minimum(metric, 80.0))
@@ -352,7 +369,7 @@ def local_force_error(orbit, x, masses):
         sub.e = orbit.e[idx]
         sub.g = orbit.g[idx]
         sub._install(ell)
-        local[q] = sub.predict(x[q:q + 1], hess=False)[1][0]
+        local[q] = sub.predict(x[q : q + 1], hess=False)[1][0]
     err = np.max(np.abs((local - full) / np.sqrt(masses)), axis=1)
     return float(np.max(err)), float(np.mean(windows))
 
@@ -486,12 +503,14 @@ def sample_orbit(raw, coeff, beta, masses, step, nq, x_ts, e_ts, h_ts):
     w, frames = fluctuation_samples(coeff, beta, masses, bare.pes, CallCounter(), nq)
     energy, _, _ = raw(frames, 0)
     factors = _orbit_factors(coeff, beta, masses, frames, energy, x_ts, e_ts, h_ts)
-    factors.update({
-        "w": w,
-        "nq": int(nq),
-        "seconds": time.perf_counter() - t0,
-        "xtb_gradients": int(getattr(raw, "misses", 0) - misses),
-    })
+    factors.update(
+        {
+            "w": w,
+            "nq": int(nq),
+            "seconds": time.perf_counter() - t0,
+            "xtb_gradients": int(getattr(raw, "misses", 0) - misses),
+        }
+    )
     return factors
 
 
@@ -510,8 +529,11 @@ def ln_kappa(sample, beta, modes):
     # stays in the product.
     hill = hill_log_ratio(sample["w"], beta, 7, modes=int(modes), force_dense=True)
     logk = (
-        hill["raw"] + sample["phase"] + sample["log_rot"]
-        + sample["log_2sinh"] - sample["action"]
+        hill["raw"]
+        + sample["phase"]
+        + sample["log_rot"]
+        + sample["log_2sinh"]
+        - sample["action"]
     )
     return {
         "kappa": float(np.exp(logk)),
@@ -594,10 +616,14 @@ def gp_rungs(raw, orbit, coeff, beta, masses, step, tol, b_min, k_max):
         ref0 = orbit.n_refactor
         res0 = orbit.n_resolve
         t0 = time.perf_counter()
-        coeff, history, ok = solve_gp(raw, counts, orbit, coeff, beta, masses, step, tol, b_min)
+        coeff, history, ok = solve_gp(
+            raw, counts, orbit, coeff, beta, masses, step, tol, b_min
+        )
         true_res = None
         if history:
-            true_res = history[-1].get("trial_residual", history[-1].get("true_residual"))
+            true_res = history[-1].get(
+                "trial_residual", history[-1].get("true_residual")
+            )
         _, b_int = kinetic_integrals(coeff, beta, masses)
         stage = {
             "K": int(k),
@@ -720,7 +746,20 @@ def _mode_sweep(sample, beta, path_k, tol):
     return rows
 
 
-def hill_until(raw, coeff, beta, masses, x_ts, e_ts, h_ts, step, tol, modes_min=14, seed_lns=None, nq_min=None):
+def hill_until(
+    raw,
+    coeff,
+    beta,
+    masses,
+    x_ts,
+    e_ts,
+    h_ts,
+    step,
+    tol,
+    modes_min=14,
+    seed_lns=None,
+    nq_min=None,
+):
     """Double the grid, and on each grid double the section.
 
     A grid is kept once its finest resolved section has a mode tail under
@@ -736,10 +775,17 @@ def hill_until(raw, coeff, beta, masses, x_ts, e_ts, h_ts, step, tol, modes_min=
     nq_at_sign = None
     while nq <= NQ_CAP:
         sample = sample_orbit(raw, coeff, beta, masses, step, nq, x_ts, e_ts, h_ts)
-        say("sample " + json.dumps({
-            "nq": int(nq), "seconds": sample["seconds"],
-            "xtb_gradients": sample["xtb_gradients"], "path_K": k_path,
-        }))
+        say(
+            "sample "
+            + json.dumps(
+                {
+                    "nq": int(nq),
+                    "seconds": sample["seconds"],
+                    "xtb_gradients": sample["xtb_gradients"],
+                    "path_K": k_path,
+                }
+            )
+        )
         swept = _mode_sweep(sample, beta, k_path, tol)
         rows.extend(swept)
         if not swept or swept[-1]["tail"] is None or swept[-1]["tail"] >= tol:
@@ -753,12 +799,24 @@ def hill_until(raw, coeff, beta, masses, x_ts, e_ts, h_ts, step, tol, modes_min=
             if prev * signed < 0.0 and nq_at_sign is None:
                 nq_at_sign = int(nq)
         grid_tail = contraction_tail(section_lns)
-        say("hill_grid " + json.dumps({
-            "modes": swept[-1]["modes"], "nq": int(nq), "kappa": swept[-1]["kappa"],
-            "dln": dln, "signed_dln": signed, "grid_tail": grid_tail,
-            "sign_change": nq_at_sign is not None, "path_K": k_path,
-        }))
-        ready = grid_tail is not None and grid_tail < tol and dln is not None and dln < tol
+        say(
+            "hill_grid "
+            + json.dumps(
+                {
+                    "modes": swept[-1]["modes"],
+                    "nq": int(nq),
+                    "kappa": swept[-1]["kappa"],
+                    "dln": dln,
+                    "signed_dln": signed,
+                    "grid_tail": grid_tail,
+                    "sign_change": nq_at_sign is not None,
+                    "path_K": k_path,
+                }
+            )
+        )
+        ready = (
+            grid_tail is not None and grid_tail < tol and dln is not None and dln < tol
+        )
         # A sign change is a noise floor. One finer grid confirms it.
         needs_confirm = nq_at_sign is not None and int(nq) < 2 * nq_at_sign
         if ready and not needs_confirm:
@@ -773,7 +831,9 @@ def hill_until(raw, coeff, beta, masses, x_ts, e_ts, h_ts, step, tol, modes_min=
     raise RuntimeError("Hill cutoff did not meet the ln-kappa bar")
 
 
-def path_until(raw, saved, beta, masses, x_ts, e_ts, h_ts, step, modes, nq, tol, b_min, k_max):
+def path_until(
+    raw, saved, beta, masses, x_ts, e_ts, h_ts, step, modes, nq, tol, b_min, k_max
+):
     """Path degrees at one Hill cutoff, extended until the ln-κ tail is under tol."""
     keys = sorted(int(k) for k in saved if int(k) >= 14)
     coeff = saved[keys[-1]]
@@ -843,8 +903,19 @@ def certify_rate(raw, saved, beta, masses, x_ts, e_ts, h_ts, step, tol, b_min, k
     path_modes = int(accepted["modes"])
     path_nq = nyquist_nq(path_modes)
     path_rows, coeff = path_until(
-        cached, saved, beta, masses, x_ts, e_ts, h_ts, step,
-        path_modes, path_nq, tol, b_min, k_max,
+        cached,
+        saved,
+        beta,
+        masses,
+        x_ts,
+        e_ts,
+        h_ts,
+        step,
+        path_modes,
+        path_nq,
+        tol,
+        b_min,
+        k_max,
     )
     if int(coeff.shape[0]) != k_path:
         accepted, hill_rows = hill_until(
@@ -852,8 +923,19 @@ def certify_rate(raw, saved, beta, masses, x_ts, e_ts, h_ts, step, tol, b_min, k
         )
         path_modes = int(accepted["modes"])
         path_rows, coeff = path_until(
-            cached, saved, beta, masses, x_ts, e_ts, h_ts, step,
-            path_modes, nyquist_nq(path_modes), tol, b_min, k_max,
+            cached,
+            saved,
+            beta,
+            masses,
+            x_ts,
+            e_ts,
+            h_ts,
+            step,
+            path_modes,
+            nyquist_nq(path_modes),
+            tol,
+            b_min,
+            k_max,
         )
     ln_sum = float(accepted["tail"] + accepted["grid_tail"] + path_rows[-1]["tail"])
     half_width = _half_width(path_rows)
@@ -863,15 +945,34 @@ def certify_rate(raw, saved, beta, masses, x_ts, e_ts, h_ts, step, tol, b_min, k
         if nxt > NQ_CAP:
             break
         accepted, more = hill_until(
-            cached, coeff, beta, masses, x_ts, e_ts, h_ts, step, tol,
+            cached,
+            coeff,
+            beta,
+            masses,
+            x_ts,
+            e_ts,
+            h_ts,
+            step,
+            tol,
             nq_min=nxt,
             seed_lns=accepted.get("grid_lns"),
         )
         hill_rows.extend(more)
         path_modes = int(accepted["modes"])
         path_rows, coeff = path_until(
-            cached, saved, beta, masses, x_ts, e_ts, h_ts, step,
-            path_modes, nyquist_nq(path_modes), tol, b_min, k_max,
+            cached,
+            saved,
+            beta,
+            masses,
+            x_ts,
+            e_ts,
+            h_ts,
+            step,
+            path_modes,
+            nyquist_nq(path_modes),
+            tol,
+            b_min,
+            k_max,
         )
         ln_sum = float(accepted["tail"] + accepted["grid_tail"] + path_rows[-1]["tail"])
         half_width = _half_width(path_rows)
@@ -908,6 +1009,7 @@ def _self_check():
     assert nyquist_nq(112) == 448
     from run5_case import kernel_blocks
     from run7_case import _component_quadratic
+
     rng = np.random.default_rng(0)
     phi = rng.normal(size=(3, 4))
     jac = rng.normal(size=(3, 4, 2))
@@ -928,7 +1030,7 @@ def _self_check():
     k = np.zeros((4, 4))
     for i in range(2):
         for j in range(2):
-            k[i * width:(i + 1) * width, j * width:(j + 1) * width] = s[i, j] * b
+            k[i * width : (i + 1) * width, j * width : (j + 1) * width] = s[i, j] * b
     err = kronecker_error(k, 2, width)
     assert err < 1e-12, err
     return {"nyquist_112": nyquist_nq(112), "kronecker_separable": err}
@@ -939,12 +1041,19 @@ def main():
     open(LOG, "w").write("")
     # solve_gp calls run7.say. Point that printer at this run's log.
     import run7_case
+
     run7_case.say = say
     checked = _self_check()
     say("self_check " + json.dumps(checked))
-    meta = json.loads(open(os.path.join(os.path.dirname(__file__), "data", "malo.json")).read())
-    x_ts = np.loadtxt(os.path.join(os.path.dirname(__file__), "data", "malo_saddle_x.txt"))
-    e_ts = float(np.loadtxt(os.path.join(os.path.dirname(__file__), "data", "malo_saddle_e.txt")))
+    meta = json.loads(
+        open(os.path.join(os.path.dirname(__file__), "data", "malo.json")).read()
+    )
+    x_ts = np.loadtxt(
+        os.path.join(os.path.dirname(__file__), "data", "malo_saddle_x.txt")
+    )
+    e_ts = float(
+        np.loadtxt(os.path.join(os.path.dirname(__file__), "data", "malo_saddle_e.txt"))
+    )
     length = bond_length(x_ts)
     # Provisional step from |∂^4 E| ~ 1 Eh / L^4 and the tblite gradient check.
     step0 = (3.0 * XTB_GRADIENT_ABS * length**4) ** (1.0 / 3.0)
@@ -960,9 +1069,14 @@ def main():
     hess_norm = float(np.linalg.norm(h_s, ord=2))
     beta = 1.0 / (KB * 100.0)
     masses = pes.masses
-    amplitude, mode, amp_info = quartic_amplitude(pes.raw, x_ts, h_s, masses, beta, step, setup)
+    amplitude, mode, amp_info = quartic_amplitude(
+        pes.raw, x_ts, h_s, masses, beta, step, setup
+    )
     from run5_case import coord_perm_from_atoms as perm_of
-    perm, perm_rmsd = mode_permutation(x_ts, mode, meta["symbols"], max(amplitude, length))
+
+    perm, perm_rmsd = mode_permutation(
+        x_ts, mode, meta["symbols"], max(amplitude, length)
+    )
     cperm = None if perm is None else perm_of(perm)
     b_min = orbit_length_of(step, mode, x_ts, beta, masses)
     seed = initial_coefficients(x_ts, mode, masses, beta, amplitude, 2)
@@ -972,10 +1086,21 @@ def main():
         _e, g_acc, _h = probe_pes.raw(x_ts.reshape(1, -1), 1)
         scc_rows.append({"accuracy": acc, "grad_norm": float(np.linalg.norm(g_acc))})
     say("scc " + json.dumps(scc_rows))
-    say("setup " + json.dumps({
-        "step0": step0, "step": step, "hess_norm": hess_norm, "bond": length,
-        "kb": KB, "amplitude": amp_info["amplitude"], "b_min": b_min, "rmsd": perm_rmsd,
-    }))
+    say(
+        "setup "
+        + json.dumps(
+            {
+                "step0": step0,
+                "step": step,
+                "hess_norm": hess_norm,
+                "bond": length,
+                "kb": KB,
+                "amplitude": amp_info["amplitude"],
+                "b_min": b_min,
+                "rmsd": perm_rmsd,
+            }
+        )
+    )
 
     # A Matsubara mode with nu^2 above ||H|| / eta cannot move ln kappa by eta.
     nu_cut = float(np.sqrt(hess_norm / ETA))
@@ -985,7 +1110,10 @@ def main():
         pes.raw, seed.copy(), beta, masses, step, ETA, b_min, k_cap
     )
     direct_seconds = time.perf_counter() - t_direct
-    say("direct_search " + json.dumps({"seconds": direct_seconds, "calls": direct_calls}))
+    say(
+        "direct_search "
+        + json.dumps({"seconds": direct_seconds, "calls": direct_calls})
+    )
     with open(os.path.join(os.path.dirname(LOG), "paths.json"), "w") as handle:
         json.dump({f"k{int(k)}": saved[k].tolist() for k in saved}, handle)
         handle.write("\n")
@@ -995,13 +1123,32 @@ def main():
         pes.raw, saved, beta, masses, x_ts, e_ts, h_s, step, ETA, b_min, k_cap
     )
     kappa_seconds = time.perf_counter() - t_kappa
-    say("certificate " + json.dumps({
-        key: certificate[key] for key in (
-            "kappa", "rel", "ln_sum", "modes", "nq", "hill_tail", "grid_dln", "grid_tail",
-            "grid_nq", "path_K", "path_tail", "half_width", "bar", "pass",
-            "xtb_gradients", "cache_hits",
+    say(
+        "certificate "
+        + json.dumps(
+            {
+                key: certificate[key]
+                for key in (
+                    "kappa",
+                    "rel",
+                    "ln_sum",
+                    "modes",
+                    "nq",
+                    "hill_tail",
+                    "grid_dln",
+                    "grid_tail",
+                    "grid_nq",
+                    "path_K",
+                    "path_tail",
+                    "half_width",
+                    "bar",
+                    "pass",
+                    "xtb_gradients",
+                    "cache_hits",
+                )
+            }
         )
-    }))
+    )
 
     # Benchmark the four Gram strategies on the K=14 orbit, gradients only.
     coeff14 = saved[14]
@@ -1018,11 +1165,22 @@ def main():
     # prediction here; its Gram error is reported and not used for the ladder.
     eligible = [("incremental", 0.0, measured["resolve_seconds"])]
     if measured["local_inside_gate"]:
-        eligible.append(("local", measured["local_force_error"], measured["local_seconds"]))
+        eligible.append(
+            ("local", measured["local_force_error"], measured["local_seconds"])
+        )
     if measured["inducing_inside_gate"]:
-        eligible.append(("inducing", measured["inducing_force_error"], measured["inducing_fit_seconds"]))
+        eligible.append(
+            (
+                "inducing",
+                measured["inducing_force_error"],
+                measured["inducing_fit_seconds"],
+            )
+        )
     winner = min(eligible, key=lambda row: row[2])
-    say("winner " + json.dumps({"name": winner[0], "eligible": [row[0] for row in eligible]}))
+    say(
+        "winner "
+        + json.dumps({"name": winner[0], "eligible": [row[0] for row in eligible]})
+    )
 
     t_gp = time.perf_counter()
     orbit = Orbit8(x_ts, e_ts, g_s, h_s, cperm)
@@ -1031,19 +1189,32 @@ def main():
     )
     gp_seconds = time.perf_counter() - t_gp
     gp_rate = _eval_rate(
-        pes.raw, gp_coeff, beta, masses, x_ts, e_ts, h_s, step,
-        certificate["nq"], certificate["modes"],
+        pes.raw,
+        gp_coeff,
+        beta,
+        masses,
+        x_ts,
+        e_ts,
+        h_s,
+        step,
+        certificate["nq"],
+        certificate["modes"],
     )
     _, b_gp = kinetic_integrals(gp_coeff, beta, masses)
     _, b_direct = kinetic_integrals(saved[max(saved)], beta, masses)
-    say("gp_rate " + json.dumps({
-        "kappa": gp_rate["kappa"],
-        "ln": gp_rate["ln"],
-        "dln": abs(gp_rate["ln"] - certificate["ln"]),
-        "b_gp": float(b_gp),
-        "b_direct": float(b_direct),
-        "b_rel": abs(float(b_gp) - float(b_direct)) / abs(float(b_direct)),
-    }))
+    say(
+        "gp_rate "
+        + json.dumps(
+            {
+                "kappa": gp_rate["kappa"],
+                "ln": gp_rate["ln"],
+                "dln": abs(gp_rate["ln"] - certificate["ln"]),
+                "b_gp": float(b_gp),
+                "b_direct": float(b_direct),
+                "b_rel": abs(float(b_gp) - float(b_direct)) / abs(float(b_direct)),
+            }
+        )
+    )
     summary = {
         "self_check": checked,
         "benchmark": measured,
@@ -1052,7 +1223,9 @@ def main():
         "direct_seconds": direct_seconds,
         "direct_calls": direct_calls,
         "certificate": {
-            key: certificate[key] for key in certificate if key not in ("hill_rows", "path_rows")
+            key: certificate[key]
+            for key in certificate
+            if key not in ("hill_rows", "path_rows")
         },
         "hill_rows": certificate["hill_rows"],
         "path_rows": certificate["path_rows"],
@@ -1065,17 +1238,24 @@ def main():
         "hardware": hardware(),
         "wall_seconds": direct_seconds + kappa_seconds + gp_seconds,
     }
-    open(os.path.join(os.path.dirname(LOG), "summary.json"), "w").write(json.dumps(summary))
-    say("FINAL " + json.dumps({
-        "winner": winner[0],
-        "direct_s": direct_seconds,
-        "gp_s": gp_seconds,
-        "kappa": certificate["kappa"],
-        "rel": certificate["rel"],
-        "modes": certificate["modes"],
-        "path_K": certificate["path_K"],
-        "ln_sum": certificate["ln_sum"],
-    }))
+    open(os.path.join(os.path.dirname(LOG), "summary.json"), "w").write(
+        json.dumps(summary)
+    )
+    say(
+        "FINAL "
+        + json.dumps(
+            {
+                "winner": winner[0],
+                "direct_s": direct_seconds,
+                "gp_s": gp_seconds,
+                "kappa": certificate["kappa"],
+                "rel": certificate["rel"],
+                "modes": certificate["modes"],
+                "path_K": certificate["path_K"],
+                "ln_sum": certificate["ln_sum"],
+            }
+        )
+    )
 
 
 if __name__ == "__main__":

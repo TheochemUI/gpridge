@@ -32,7 +32,14 @@ sys.path.insert(0, str(ROOT / "python"))
 sys.path.insert(0, str(ROOT / "python" / "gpr_optim" / "instanton" / "spectral"))
 
 from cc_galerkin import dealias_M, newton_cc  # noqa: E402
-from spectral import CallCounter, _scatter_fold, _unique_fold, fluctuation_samples, imaginary_mode, initial_coefficients  # noqa: E402
+from spectral import (  # noqa: E402
+    CallCounter,
+    _scatter_fold,
+    _unique_fold,
+    fluctuation_samples,
+    imaginary_mode,
+    initial_coefficients,
+)
 from gpr_optim.instanton.action_opt import minimize_action, polish_hessian  # noqa: E402
 from gpr_optim.instanton.gate import Gate  # noqa: E402
 from gpr_optim.instanton.gfn2 import GFN2  # noqa: E402
@@ -66,14 +73,18 @@ def _gp_solve(raw, pes, x_ts, e_ts, h_ts, masses, beta, coeff, ks, clock, t0):
         tol = 1e-7 if i else 1e-6
         grown = np.zeros((k, coeff.shape[1]))
         grown[: coeff.shape[0]] = coeff
-        info = minimize_action(raw, grown, beta, masses, e_ts, tol, maxiter=80 if k <= 14 else 30)
+        info = minimize_action(
+            raw, grown, beta, masses, e_ts, tol, maxiter=80 if k <= 14 else 30
+        )
         coeff = info["coeff"]
         polish = None
         # Intermediate K only has to stay on the instanton. The true Hessian
         # is spent once, on the last stage, if the gradient search is not
         # already inside the tolerance.
         if i == len(ks) - 1 and info["true_residual"] > tol:
-            coeff, polish, _hist = polish_hessian(raw, coeff, beta, masses, 1e-4, 0.15 if i else 0.25)
+            coeff, polish, _hist = polish_hessian(
+                raw, coeff, beta, masses, 1e-4, 0.15 if i else 0.25
+            )
         stages.append(
             {
                 "K": k,
@@ -88,7 +99,15 @@ def _gp_solve(raw, pes, x_ts, e_ts, h_ts, masses, beta, coeff, ks, clock, t0):
                 "history": info["history"],
             }
         )
-        print("stage", k, info["true_residual"], "b", info["b_int"], file=sys.stderr, flush=True)
+        print(
+            "stage",
+            k,
+            info["true_residual"],
+            "b",
+            info["b_int"],
+            file=sys.stderr,
+            flush=True,
+        )
     nq = 256
     bare = TruePotential(raw, step=1e-4)
     w, frames = fluctuation_samples(coeff, beta, masses, bare.pes, CallCounter(), nq)
@@ -100,14 +119,23 @@ def _gp_solve(raw, pes, x_ts, e_ts, h_ts, masses, beta, coeff, ks, clock, t0):
     # replay. One new gradient batch at the final beads records the model
     # that the Hessian options are judged against.
     gate = Gate(
-        raw, x_ts, e_ts, np.zeros_like(x_ts), h_ts, masses,
-        tau=1e-5, hess_step=1e-4, budget=256,
+        raw,
+        x_ts,
+        e_ts,
+        np.zeros_like(x_ts),
+        h_ts,
+        masses,
+        tau=1e-5,
+        hess_step=1e-4,
+        budget=256,
     )
     uniq, _, _ = _unique_fold(frames)
     gate.observe_true(uniq)
     search_grad = sum(s["gradient"] for s in stages)
     polish_grad = sum((s["polish"]["gradient"] if s["polish"] else 0) for s in stages)
-    polish_disp = sum((s["polish"]["displaced_gradients"] if s["polish"] else 0) for s in stages)
+    polish_disp = sum(
+        (s["polish"]["displaced_gradients"] if s["polish"] else 0) for s in stages
+    )
     polish_hess = sum((s["polish"]["hessian"] if s["polish"] else 0) for s in stages)
     calls = {
         "energy": search_grad + polish_grad + bare.energy + gate.energy,
@@ -123,7 +151,9 @@ def _gp_solve(raw, pes, x_ts, e_ts, h_ts, masses, beta, coeff, ks, clock, t0):
     calls["length_scale"] = gate.model.length_scale if gate.model._ready else None
     options = None
     if os.environ.get("INSTANTON_HESS_OPTIONS") == "1":
-        options = _hess_options(coeff, beta, masses, h_ts, w, frames, energy, x_ts, e_ts, raw_term)
+        options = _hess_options(
+            coeff, beta, masses, h_ts, w, frames, energy, x_ts, e_ts, raw_term
+        )
     wall = time.perf_counter() - t0
     return {
         "use_gp": True,
@@ -143,7 +173,9 @@ def _gp_solve(raw, pes, x_ts, e_ts, h_ts, masses, beta, coeff, ks, clock, t0):
     }
 
 
-def _hess_options(coeff, beta, masses, h_ref, w_true, frames, energy, x_ts, e_ts, raw_true):
+def _hess_options(
+    coeff, beta, masses, h_ref, w_true, frames, energy, x_ts, e_ts, raw_true
+):
     """Score curvature models against the true Hill raw already in hand.
 
     Directional curvatures are v^T H_true v, i.e. what an exact
@@ -153,11 +185,13 @@ def _hess_options(coeff, beta, masses, h_ref, w_true, frames, energy, x_ts, e_ts
 
     n_unique = frames.shape[0] // 2 + 1
     h_true = _scatter_fold(
-        np.array([
-            # w_true is mass-weighted. Recover Cartesian H = S W S.
-            np.diag(np.sqrt(masses)) @ w_true[i] @ np.diag(np.sqrt(masses))
-            for i in range(n_unique)
-        ]),
+        np.array(
+            [
+                # w_true is mass-weighted. Recover Cartesian H = S W S.
+                np.diag(np.sqrt(masses)) @ w_true[i] @ np.diag(np.sqrt(masses))
+                for i in range(n_unique)
+            ]
+        ),
         frames.shape[0],
     )
     # The fold stored in w_true is the full grid. h_true above used only the
@@ -170,7 +204,9 @@ def _hess_options(coeff, beta, masses, h_ref, w_true, frames, energy, x_ts, e_ts
     def raw_of(h_cart):
         inv = 1.0 / np.sqrt(masses)
         ww = inv[None, :, None] * h_cart * inv[None, None, :]
-        return _finite_kappa(coeff, beta, masses, ww, frames, energy, x_ts, e_ts, ref)[3]
+        return _finite_kappa(coeff, beta, masses, ww, frames, energy, x_ts, e_ts, ref)[
+            3
+        ]
 
     def low_rank(k):
         use = order[:k]
@@ -185,7 +221,15 @@ def _hess_options(coeff, beta, masses, h_ref, w_true, frames, energy, x_ts, e_ts
 
     out = []
     # Reference Hessian alone, transported unchanged.
-    out.append({"name": "saddle_hessian", "k": 0, "displaced_gradients": 0, "raw": raw_of(np.broadcast_to(ref, h_true.shape).copy()), "raw_true": raw_true})
+    out.append(
+        {
+            "name": "saddle_hessian",
+            "k": 0,
+            "displaced_gradients": 0,
+            "raw": raw_of(np.broadcast_to(ref, h_true.shape).copy()),
+            "raw_true": raw_true,
+        }
+    )
     for k in (3, 7, 14):
         h_model = low_rank(k)
         n_beads = n_unique
@@ -200,9 +244,12 @@ def _hess_options(coeff, beta, masses, h_ref, w_true, frames, energy, x_ts, e_ts
         )
     # (d) Replace the beads whose Hessian differs most from the reference
     # until the raw error drops below 1e-6. Oracle order, using H_true.
-    diff = np.array([
-        np.linalg.norm(h_true[i] - ref) / max(np.linalg.norm(h_true[i]), 1e-30) for i in range(n_unique)
-    ])
+    diff = np.array(
+        [
+            np.linalg.norm(h_true[i] - ref) / max(np.linalg.norm(h_true[i]), 1e-30)
+            for i in range(n_unique)
+        ]
+    )
     rank = np.argsort(diff)[::-1]
     h_work = np.broadcast_to(ref, h_true.shape).copy()
     spent = []
@@ -228,7 +275,12 @@ def _hess_options(coeff, beta, masses, h_ref, w_true, frames, energy, x_ts, e_ts
     for row in out + spent:
         row["raw_error"] = float(row["raw"] - raw_true)
         row["abs_raw_error"] = abs(row["raw_error"])
-    return {"directional": out, "acquisition": spent, "frobenius_median": float(np.median(diff)), "frobenius_max": float(np.max(diff))}
+    return {
+        "directional": out,
+        "acquisition": spent,
+        "frobenius_median": float(np.median(diff)),
+        "frobenius_max": float(np.max(diff)),
+    }
 
 
 def main():
@@ -273,8 +325,16 @@ def main():
         # Hill grid adds nq/2+1 more. Keep enough rows to cover both.
         budget = 96 if k_max <= 14 else 160
         gate = Gate(
-            raw, x_ts, e_ts, np.zeros_like(x_ts), h_ts, masses,
-            tau=1e-5, tau_h=10.0, hess_step=1e-4, budget=budget,
+            raw,
+            x_ts,
+            e_ts,
+            np.zeros_like(x_ts),
+            h_ts,
+            masses,
+            tau=1e-5,
+            tau_h=10.0,
+            hess_step=1e-4,
+            budget=budget,
         )
         driver = gate.pes
     else:
@@ -293,7 +353,9 @@ def main():
         grown = np.zeros((k, coeff.shape[1]))
         grown[: coeff.shape[0]] = coeff
         coeff = grown
-        coeff, hist = newton_cc(coeff, beta, masses, driver, dummy, tol, iters, cap, dealias_M(k))
+        coeff, hist = newton_cc(
+            coeff, beta, masses, driver, dummy, tol, iters, cap, dealias_M(k)
+        )
         history.append({"K": k, "residual": hist[-1]["residual"], "iters": hist})
         print("stage", k, hist[-1], file=sys.stderr, flush=True)
     nq = 256
@@ -339,8 +401,16 @@ def main():
         k_max = max(ks)
         budget = 96 if k_max <= 14 else 160
         held = Gate(
-            raw, x_ts, e_ts, np.zeros_like(x_ts), h_ts, masses,
-            tau=1e-5, tau_h=10.0, hess_step=1e-4, budget=budget,
+            raw,
+            x_ts,
+            e_ts,
+            np.zeros_like(x_ts),
+            h_ts,
+            masses,
+            tau=1e-5,
+            tau_h=10.0,
+            hess_step=1e-4,
+            budget=budget,
         )
         w_gp, frames_gp = fluctuation_samples(coeff, beta, masses, held.pes, dummy, nq)
         uniq, _, _ = _unique_fold(frames_gp)
@@ -382,7 +452,9 @@ def main():
         "gfn2_seconds": clock["gfn2"],
         "gp_overhead_seconds": wall - clock["gfn2"],
         "rel_n96": None if kappa is None else abs(kappa - REF_N96) / REF_N96,
-        "rel_spectral_enclosure": None if kappa is None else abs(kappa - REF_SPECTRAL) / REF_SPECTRAL,
+        "rel_spectral_enclosure": None
+        if kappa is None
+        else abs(kappa - REF_SPECTRAL) / REF_SPECTRAL,
         "references": {"n96": REF_N96, "spectral_enclosure": REF_SPECTRAL},
         "diag": diag_out,
     }

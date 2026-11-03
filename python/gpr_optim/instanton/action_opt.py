@@ -85,7 +85,9 @@ def minimize_action(raw, coeff, beta, masses, e_ts, tol, maxiter=60):
                 "action": action,
                 "true_residual": gmax,
                 "b_int": b_int,
-                "gradient": int(cosine_at(z.reshape(shape), cc_grid(quad_m, beta)[0]).shape[0]),
+                "gradient": int(
+                    cosine_at(z.reshape(shape), cc_grid(quad_m, beta)[0]).shape[0]
+                ),
             }
         )
 
@@ -95,7 +97,12 @@ def minimize_action(raw, coeff, beta, masses, e_ts, tol, maxiter=60):
         jac=jac,
         method="L-BFGS-B",
         callback=callback,
-        options={"maxiter": int(maxiter), "ftol": 1e-18, "gtol": 1e-12, "maxfun": int(maxiter) * 20},
+        options={
+            "maxiter": int(maxiter),
+            "ftol": 1e-18,
+            "gtol": 1e-12,
+            "maxfun": int(maxiter) * 20,
+        },
     )
     coeff = res.x.reshape(shape)
     action, _rr, gmax, b_int, x, energy, grad = evaluate(res.x)

@@ -12,6 +12,7 @@ condition. At the pitchfork beta_c(N) = 2 N sin(pi/N) / omega the tangent
 turns over and the path is switched onto the collapsed saddle, using the
 saddle's imaginary-frequency eigenvector as the kernel of the bifurcation.
 """
+
 import numpy as np
 
 from ring import (
@@ -74,6 +75,7 @@ class Solver:
         ring = Ring(u, beta, self.mass)
         q, _, rank = ring.even_eckart()
         from ring import solve_even
+
         dy = solve_even(ring, h, -ring.gradient(g), q if rank else None)
         step = ring.from_even(dy)
         peak = float(np.max(np.abs(step)))
@@ -103,7 +105,15 @@ class Solver:
             if gmax < tol:
                 if not want:
                     e, g, h = self.pes.eval(u, hessian=True)
-                return {"u": u, "e": e, "g": g, "h": h, "beta": beta, "hist": hist, "converged": True}
+                return {
+                    "u": u,
+                    "e": e,
+                    "g": g,
+                    "h": h,
+                    "beta": beta,
+                    "hist": hist,
+                    "converged": True,
+                }
             step, peak = self._polish_step(u, beta, e, g, h)
             if not np.isfinite(peak) or peak == 0.0:
                 break
@@ -122,7 +132,15 @@ class Solver:
             e, g, h = self.pes.eval(u, hessian=True)
         gmax = Ring(u, beta, self.mass).max_mw_gradient(g)
         hist.append({"iter": len(hist), "gradient": gmax, "final": True})
-        return {"u": u, "e": e, "g": g, "h": h, "beta": beta, "hist": hist, "converged": bool(gmax < tol)}
+        return {
+            "u": u,
+            "e": e,
+            "g": g,
+            "h": h,
+            "beta": beta,
+            "hist": hist,
+            "converged": bool(gmax < tol),
+        }
 
     def _accept_step(self, u, beta, step, gmax):
         scale = 1.0
@@ -135,11 +153,13 @@ class Solver:
             scale *= 0.5
         return False, u, None, None
 
-    def arclength(self, u, beta, t_y, t_b, scale, u_pred, beta_pred, tol=GRAD_TOL, max_iter=12):
+    def arclength(
+        self, u, beta, t_y, t_b, scale, u_pred, beta_pred, tol=GRAD_TOL, max_iter=12
+    ):
         """Newton on F(u, beta)=0 plus the arclength row. t_y is an even vector."""
         hist = []
         y_pred = _y_of(Ring(u_pred, beta_pred, self.mass))
-        tbw = scale ** 2 * t_b
+        tbw = scale**2 * t_b
         e = g = h = None
         for it in range(max_iter):
             # Fresh Hessian on the first iteration and after a rejection; frozen otherwise.
@@ -152,7 +172,15 @@ class Solver:
             psi = float(t_y @ (y - y_pred) + tbw * (beta - beta_pred))
             hist.append({"iter": it, "gradient": gmax, "psi": psi, "beta": beta})
             if gmax < tol and abs(psi) < 1e-8:
-                return {"u": u, "e": e, "g": g, "h": h, "beta": beta, "hist": hist, "converged": True}
+                return {
+                    "u": u,
+                    "e": e,
+                    "g": g,
+                    "h": h,
+                    "beta": beta,
+                    "hist": hist,
+                    "converged": True,
+                }
             q, _, rank = ring.even_eckart()
             a = ring.even_dense(h)
             n = a.shape[0]
@@ -163,8 +191,8 @@ class Solver:
             mat = np.zeros((dim, dim))
             mat[:n, :n] = a
             if k:
-                mat[:n, n:n + k] = q
-                mat[n:n + k, :n] = q.T
+                mat[:n, n : n + k] = q
+                mat[n : n + k, :n] = q.T
             mat[:n, -1] = fbeta
             mat[-1, :n] = t_y
             mat[-1, -1] = tbw
@@ -208,12 +236,26 @@ class Solver:
         e, g, h = self.pes.eval(u, hessian=True)
         gmax = Ring(u, beta, self.mass).max_mw_gradient(g)
         hist.append({"iter": len(hist), "gradient": gmax, "final": True, "beta": beta})
-        return {"u": u, "e": e, "g": g, "h": h, "beta": beta, "hist": hist, "converged": bool(gmax < tol)}
+        return {
+            "u": u,
+            "e": e,
+            "g": g,
+            "h": h,
+            "beta": beta,
+            "hist": hist,
+            "converged": bool(gmax < tol),
+        }
 
     def certify(self, state):
         out = analyze(
-            state["u"], state["e"], state["g"], state["h"], state["beta"],
-            self.saddle, self.mass, self.expect_rank,
+            state["u"],
+            state["e"],
+            state["g"],
+            state["h"],
+            state["beta"],
+            self.saddle,
+            self.mass,
+            self.expect_rank,
         )
         out["radius"] = _radius(state["u"], self.x_s, self.mass)
         out["T"] = 1.0 / (KB * state["beta"])
@@ -227,15 +269,26 @@ class Solver:
         coarse = self.certify(info)
         if not coarse["certificate"]["native_rate_computed"]:
             return {"c2": 0.0, "state": info, "coarse": coarse, "fine": None}
-        m2 = 2 * u.shape[0] - 1  # N -> about 2N: m' = 2m-1 gives N' = 2(2m-1)-2 = 4m-4 = 2(2m-2)
+        m2 = (
+            2 * u.shape[0] - 1
+        )  # N -> about 2N: m' = 2m-1 gives N' = 2(2m-1)-2 = 4m-4 = 2(2m-2)
         u2 = fourier_resample(u, m2)
         info2 = self.fixed_beta(u2, beta, max_iter=10)
         fine = self.certify(info2) if info2["converged"] else None
         c2 = 0.0
-        if fine and fine["certificate"]["native_rate_computed"] and coarse["log_kappa"] is not None:
+        if (
+            fine
+            and fine["certificate"]["native_rate_computed"]
+            and coarse["log_kappa"] is not None
+        ):
             n1, n2 = coarse["N"], fine["N"]
-            c2 = (coarse["log_kappa"] - fine["log_kappa"]) / (n1 ** -2 - n2 ** -2)
-        return {"c2": float(c2), "state": info2 if fine else info, "coarse": coarse, "fine": fine}
+            c2 = (coarse["log_kappa"] - fine["log_kappa"]) / (n1**-2 - n2**-2)
+        return {
+            "c2": float(c2),
+            "state": info2 if fine else info,
+            "coarse": coarse,
+            "fine": fine,
+        }
 
 
 def branch_switch(solver, omega, mode_cart, m, log=print):
@@ -254,18 +307,37 @@ def branch_switch(solver, omega, mode_cart, m, log=print):
             info = solver.fixed_beta(u0, beta, tol=1e-8, max_iter=10)
             rad = _radius(info["u"], solver.x_s, solver.mass)
             gmax = info["hist"][-1]["gradient"]
-            log(f"  seed factor {factor:.2f} amp {amp:.2f} grad {gmax:.3e} radius {rad:.3e} conv {info['converged']}")
+            log(
+                f"  seed factor {factor:.2f} amp {amp:.2f} grad {gmax:.3e} radius {rad:.3e} conv {info['converged']}"
+            )
             if info["converged"] and rad > 1e-3:
                 polished = solver.fixed_beta(info["u"], beta, tol=GRAD_TOL, max_iter=8)
-                if polished["converged"] and _radius(polished["u"], solver.x_s, solver.mass) > 1e-3:
+                if (
+                    polished["converged"]
+                    and _radius(polished["u"], solver.x_s, solver.mass) > 1e-3
+                ):
                     cert = solver.certify(polished)
                     if cert["certificate"]["native_rate_computed"]:
-                        return polished, cert, {"factor": factor, "amp": amp, "beta_c": beta_c, "m": m}
+                        return (
+                            polished,
+                            cert,
+                            {"factor": factor, "amp": amp, "beta_c": beta_c, "m": m},
+                        )
                     best = polished
         if best is not None and best["converged"]:
             # Gradient converged but the certificate wants more beads. Keep it
             # and let the caller refine N.
-            return best, solver.certify(best), {"factor": factor, "amp": None, "beta_c": beta_c, "m": m, "partial": True}
+            return (
+                best,
+                solver.certify(best),
+                {
+                    "factor": factor,
+                    "amp": None,
+                    "beta_c": beta_c,
+                    "m": m,
+                    "partial": True,
+                },
+            )
     return None, None, {"beta_c": beta_c, "m": m}
 
 
@@ -290,7 +362,7 @@ def march(solver, state, beta_goal, log=print, ds_beta=0.04):
         ring = Ring(u, beta, solver.mass)
         dy, _, _ = tangent_even(ring, h)
         scale = max(abs(beta), 1.0)
-        nrm = float(np.sqrt(np.dot(dy, dy) + scale ** 2))
+        nrm = float(np.sqrt(np.dot(dy, dy) + scale**2))
         t_y = dy / nrm
         t_b = 1.0 / nrm
         if np.sign(beta_goal - beta) != np.sign(t_b):
@@ -319,8 +391,12 @@ def march(solver, state, beta_goal, log=print, ds_beta=0.04):
         beta = info["beta"]
         state = info
         state["u"] = u
-        log(f"  arc beta {beta:.6f} T {1.0/(KB*beta):.3f} grad {info['hist'][-1]['gradient']:.3e}")
-        n_it = sum(1 for rec in info["hist"] if "gradient" in rec and "final" not in rec)
+        log(
+            f"  arc beta {beta:.6f} T {1.0 / (KB * beta):.3f} grad {info['hist'][-1]['gradient']:.3e}"
+        )
+        n_it = sum(
+            1 for rec in info["hist"] if "gradient" in rec and "final" not in rec
+        )
         if info["hist"][-1]["gradient"] < GRAD_TOL and n_it <= 2:
             ds_beta = min(0.20, ds_beta * 1.6)
         elif n_it >= 6:
@@ -346,6 +422,7 @@ def march(solver, state, beta_goal, log=print, ds_beta=0.04):
 def cold_newton(solver, omega, mode_cart, temperature, m, amp=5.0, max_iter=18):
     """Independent Newton from a cosine of the imaginary mode. No path information."""
     from ring import kappa_parabolic
+
     beta = 1.0 / (KB * temperature)
     t_c = omega / (2.0 * np.pi * KB)
     n = 2 * m - 2
@@ -355,19 +432,31 @@ def cold_newton(solver, omega, mode_cart, temperature, m, amp=5.0, max_iter=18):
     rad = _radius(info["u"], solver.x_s, solver.mass)
     if temperature >= t_c or beta < beta_c:
         theta = 0.5 * beta * omega
-        mu = -omega ** 2 + (2.0 * n / beta * np.sin(np.pi / n)) ** 2
+        mu = -(omega**2) + (2.0 * n / beta * np.sin(np.pi / n)) ** 2
         collapsed = rad < 1e-2 and info["hist"][-1]["gradient"] < 1e-8
         kap = kappa_parabolic(beta, omega) if theta < np.pi else float("nan")
         return {
-            "T": temperature, "N": n, "m": m, "branch": "saddle",
-            "converged": bool(collapsed and solver.saddle["gradient"] < GRAD_TOL and mu > 0 and np.isfinite(kap)),
+            "T": temperature,
+            "N": n,
+            "m": m,
+            "branch": "saddle",
+            "converged": bool(
+                collapsed
+                and solver.saddle["gradient"] < GRAD_TOL
+                and mu > 0
+                and np.isfinite(kap)
+            ),
             "gradient": float(info["hist"][-1]["gradient"]),
-            "radius": rad, "kappa": kap if collapsed else None,
+            "radius": rad,
+            "kappa": kap if collapsed else None,
         }
     cert = solver.certify(info) if info["converged"] else None
     ok = bool(cert and cert["certificate"]["native_rate_computed"] and rad > 1e-3)
     return {
-        "T": temperature, "N": n, "m": m, "branch": "instanton",
+        "T": temperature,
+        "N": n,
+        "m": m,
+        "branch": "instanton",
         "converged": ok,
         "gradient": None if cert is None else cert["gradient"],
         "radius": rad,
@@ -376,13 +465,22 @@ def cold_newton(solver, omega, mode_cart, temperature, m, amp=5.0, max_iter=18):
     }
 
 
-def run_temperature_curve(solver, omega, mode_cart, temperatures, tol_log=1e-2, max_n=400, calibrate=True, log=print):
+def run_temperature_curve(
+    solver,
+    omega,
+    mode_cart,
+    temperatures,
+    tol_log=1e-2,
+    max_n=400,
+    calibrate=True,
+    log=print,
+):
     """Certified kappa at each requested temperature, one continued path."""
     temperatures = [float(t) for t in temperatures]
     t_c = omega / (2.0 * np.pi * KB)
     # Start just below the crossover, where the orbit is small and smooth.
     m = m_from_n(n_required(1.0 / (KB * (0.97 * t_c)), omega, 0.0, tol_log))
-    log(f"branch switch m={m} N={2*m-2} Tc={t_c:.6f}")
+    log(f"branch switch m={m} N={2 * m - 2} Tc={t_c:.6f}")
     state, cert, meta = branch_switch(solver, omega, mode_cart, m, log=log)
     if state is None:
         raise RuntimeError("branch switch did not find the instanton")
@@ -395,7 +493,7 @@ def run_temperature_curve(solver, omega, mode_cart, temperatures, tol_log=1e-2, 
         c2 = 0.0
     if tuned is not None:
         state = tuned["state"]
-        log(f"c2 {c2:.6e} N {state['u'].shape[0]*2-2}")
+        log(f"c2 {c2:.6e} N {state['u'].shape[0] * 2 - 2}")
     n_need = min(max_n, n_required(state["beta"], omega, c2, tol_log))
     if (2 * state["u"].shape[0] - 2) < n_need:
         m2 = m_from_n(n_need)
@@ -416,8 +514,10 @@ def run_temperature_curve(solver, omega, mode_cart, temperatures, tol_log=1e-2, 
         m_now = state["u"].shape[0]
         if 2 * m_now - 2 < n_need:
             m2 = m_from_n(n_need)
-            log(f"refine N {2*m_now-2} -> {2*m2-2} at target {t}")
-            state = solver.fixed_beta(fourier_resample(state["u"], m2), state["beta"], max_iter=12)
+            log(f"refine N {2 * m_now - 2} -> {2 * m2 - 2} at target {t}")
+            state = solver.fixed_beta(
+                fourier_resample(state["u"], m2), state["beta"], max_iter=12
+            )
             if not state["converged"]:
                 raise RuntimeError(f"refinement failed approaching {t}")
         log(f"continue to {t} K")
@@ -426,22 +526,30 @@ def run_temperature_curve(solver, omega, mode_cart, temperatures, tol_log=1e-2, 
             # One more refinement and a fixed-beta retry from the cosine-rescaled orbit.
             m2 = m_from_n(min(max_n, max(n_need * 1.5, 2 * state["u"].shape[0] - 2)))
             log(f"retry {t} K at m={m2}")
-            state = solver.fixed_beta(fourier_resample(state["u"], m2), beta_goal, max_iter=16)
+            state = solver.fixed_beta(
+                fourier_resample(state["u"], m2), beta_goal, max_iter=16
+            )
         cert = solver.certify(state)
         # Phase cut failed: the pinning width was optimistic. Double and retry.
         tries = 0
         while not cert["certificate"]["native_rate_computed"] and tries < 3:
             tries += 1
-            m2 = min(m_from_n(max_n), state["u"].shape[0] + max(4, state["u"].shape[0] // 2))
+            m2 = min(
+                m_from_n(max_n), state["u"].shape[0] + max(4, state["u"].shape[0] // 2)
+            )
             if m2 <= state["u"].shape[0]:
                 break
             log(f"certificate false at {t} K ({cert['certificate']}), m -> {m2}")
-            state = solver.fixed_beta(fourier_resample(state["u"], m2), beta_goal, max_iter=14)
+            state = solver.fixed_beta(
+                fourier_resample(state["u"], m2), beta_goal, max_iter=14
+            )
             cert = solver.certify(state) if state["converged"] else cert
         cert["branch"] = "instanton"
         cert["calls"] = solver.pes.snapshot()
         points.append(cert)
-        log(f"  T {t} kappa {cert['kappa']} grad {cert['gradient']} cert {cert['certificate']['native_rate_computed']}")
+        log(
+            f"  T {t} kappa {cert['kappa']} grad {cert['gradient']} cert {cert['certificate']['native_rate_computed']}"
+        )
     for t in above:
         beta = 1.0 / (KB * t)
         n = 2 * m_from_n(n_required(beta, omega, 0.0, tol_log)) - 2
@@ -449,7 +557,7 @@ def run_temperature_curve(solver, omega, mode_cart, temperatures, tol_log=1e-2, 
         # Re-evaluate the saddle gradient once (already known) and score kappa_PB.
         theta = 0.5 * beta * omega
         kap = kappa_parabolic(beta, omega)
-        mu = -omega ** 2 + (2.0 * n / beta * np.sin(np.pi / n)) ** 2
+        mu = -(omega**2) + (2.0 * n / beta * np.sin(np.pi / n)) ** 2
         above_cert = bool(
             solver.saddle["gradient"] < GRAD_TOL
             and solver.saddle["n_imag"] == 1
@@ -457,22 +565,27 @@ def run_temperature_curve(solver, omega, mode_cart, temperatures, tol_log=1e-2, 
             and np.isfinite(kap)
             and theta < np.pi
         )
-        points.append({
-            "T": t,
-            "beta": beta,
-            "kappa": kap,
-            "log_kappa": float(np.log(kap)) if kap > 0 else None,
-            "gradient": solver.saddle["gradient"],
-            "branch": "saddle",
-            "N": n,
-            "m": n // 2 + 1,
-            "radius": 0.0,
-            "phase_eigenvalue": None,
-            "mu_mode1": mu,
-            "theta": theta,
-            "certificate": {"native_rate_computed": above_cert, "saddle_branch": True},
-            "calls": solver.pes.snapshot(),
-        })
+        points.append(
+            {
+                "T": t,
+                "beta": beta,
+                "kappa": kap,
+                "log_kappa": float(np.log(kap)) if kap > 0 else None,
+                "gradient": solver.saddle["gradient"],
+                "branch": "saddle",
+                "N": n,
+                "m": n // 2 + 1,
+                "radius": 0.0,
+                "phase_eigenvalue": None,
+                "mu_mode1": mu,
+                "theta": theta,
+                "certificate": {
+                    "native_rate_computed": above_cert,
+                    "saddle_branch": True,
+                },
+                "calls": solver.pes.snapshot(),
+            }
+        )
         log(f"  T {t} saddle kappa {kap} mu1 {mu:.3e} cert {above_cert}")
     returned = {
         "Tc": t_c,
@@ -508,7 +621,9 @@ def prepare_saddle(pes, x0, mass, expect_rank, log=print):
         gm = g * inv
         coeff = np.zeros_like(w)
         for i, lam in enumerate(w):
-            shift = lam if abs(lam) > 1e-12 else 1e-12 * np.sign(lam if lam != 0 else 1.0)
+            shift = (
+                lam if abs(lam) > 1e-12 else 1e-12 * np.sign(lam if lam != 0 else 1.0)
+            )
             coeff[i] = -(gm @ v[:, i]) / shift
         step = (v @ coeff) * inv
         peak = float(np.max(np.abs(step)))
@@ -535,5 +650,9 @@ def prepare_saddle(pes, x0, mass, expect_rank, log=print):
         "n_imag": int(np.sum(vib < -1e-8)),
         "mode_cart": mode_cart,
         "expect_rank": expect_rank,
-        "frequency_cm": float(np.sign(vib[0]) * np.sqrt(abs(vib[0])) / (2.0 * np.pi * 2.99792458e10 * 2.4188843e-17)),
+        "frequency_cm": float(
+            np.sign(vib[0])
+            * np.sqrt(abs(vib[0]))
+            / (2.0 * np.pi * 2.99792458e10 * 2.4188843e-17)
+        ),
     }

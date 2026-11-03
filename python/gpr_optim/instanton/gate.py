@@ -149,7 +149,11 @@ class Gate:
         # The length scale is a property of the residual, not of each new row.
         # Refit it only when the training set doubles. Every other update
         # reuses that scale and refactorizes once.
-        refit_length = force_length or self._length_n == 0 or self.model.n >= 2 * max(self._length_n, 1)
+        refit_length = (
+            force_length
+            or self._length_n == 0
+            or self.model.n >= 2 * max(self._length_n, 1)
+        )
         if refit_length:
             spread = np.sqrt(np.mean(np.sum(self.model.z**2, axis=1)))
             spread = float(max(spread, 1e-2))
@@ -187,7 +191,9 @@ class Gate:
     def _from_model(self, x, deriv, variance=True):
         z = self.to_z(x)
         hessian = deriv >= 2
-        mean, grad_z, hess_z, std = self.model.posterior(z, hessian=hessian, variance=variance)
+        mean, grad_z, hess_z, std = self.model.posterior(
+            z, hessian=hessian, variance=variance
+        )
         energy_std = None
         if variance:
             energy_std = np.array(self.model._energy_std, copy=True)
@@ -270,7 +276,9 @@ class Gate:
             energy, grad = self._true_gradient(x)
             self._append(x, energy, grad)
             self._fit()
-            return self._refresh(x, energy, grad, np.zeros(x.shape[0], dtype=bool), deriv)
+            return self._refresh(
+                x, energy, grad, np.zeros(x.shape[0], dtype=bool), deriv
+            )
 
         if deriv < 1:
             energy, _, _, _, energy_std = self._from_model(x, 0, variance=True)

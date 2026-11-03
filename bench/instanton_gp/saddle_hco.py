@@ -49,7 +49,11 @@ def build(n_water, h_distance=1.7):
         ang = np.deg2rad(104.5)
         bond = 0.96
         h1 = origin + bond * direction
-        aux = np.array([1.0, 0.0, 0.0]) if abs(direction[0]) < 0.9 else np.array([0.0, 0.0, 1.0])
+        aux = (
+            np.array([1.0, 0.0, 0.0])
+            if abs(direction[0]) < 0.9
+            else np.array([0.0, 0.0, 1.0])
+        )
         perp = np.cross(direction, aux)
         perp = perp / np.linalg.norm(perp)
         hdir = np.cos(ang) * direction + np.sin(ang) * perp
@@ -105,14 +109,16 @@ def prfo(atoms, steps=20, cap=0.08):
             step *= cap / peak
         x = x + step
         hc = float(np.linalg.norm(x.reshape(-1, 3)[0] - x.reshape(-1, 3)[1]))
-        hist.append({
-            "iter": it,
-            "energy_ev": energy,
-            "gmax": gmax,
-            "lowest": float(evals[0]),
-            "n_negative": int(np.sum(evals < -1e-3)),
-            "h_c_distance_A": hc,
-        })
+        hist.append(
+            {
+                "iter": it,
+                "energy_ev": energy,
+                "gmax": gmax,
+                "lowest": float(evals[0]),
+                "n_negative": int(np.sum(evals < -1e-3)),
+                "h_c_distance_A": hc,
+            }
+        )
         if gmax < 0.02 and int(np.sum(evals < -1e-3)) == 1:
             break
     atoms.positions = x.reshape(-1, 3)
@@ -168,7 +174,9 @@ def main():
     signed = []
     for value in raw:
         value = complex(value)
-        signed.append(float(-abs(value.imag) if abs(value.imag) > abs(value.real) else value.real))
+        signed.append(
+            float(-abs(value.imag) if abs(value.imag) > abs(value.real) else value.real)
+        )
     n_imag = int(np.sum(np.array(signed) < -20.0))
     out = {
         "n_water": n_water,

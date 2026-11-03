@@ -82,7 +82,14 @@ class TruePotential:
 def _seed(temperature, beta, x_ts, h_ts, masses):
     if temperature == 150.0:
         from pathlib import Path
-        ring = np.loadtxt(Path(__file__).resolve().parents[3] / "bench" / "instanton_gp" / "data" / "cbe150_n160.txt")
+
+        ring = np.loadtxt(
+            Path(__file__).resolve().parents[3]
+            / "bench"
+            / "instanton_gp"
+            / "data"
+            / "cbe150_n160.txt"
+        )
         # Local import keeps this solver usable for the CBE protocol.
         n = ring.shape[0]
         # Fourier resample onto 64 beads, then cosine coefficients.

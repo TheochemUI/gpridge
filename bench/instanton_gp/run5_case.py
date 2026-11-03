@@ -322,7 +322,9 @@ def cond_from_chol(chol, n_iter=30):
         if nrm == 0.0:
             break
         v = w / nrm
-    lam_min = 1.0 / max(float(v @ cho_solve((chol, True), v, check_finite=False)), ROUND_OFF)
+    lam_min = 1.0 / max(
+        float(v @ cho_solve((chol, True), v, check_finite=False)), ROUND_OFF
+    )
     return hi / max(lam_min, ROUND_OFF)
 
 
@@ -338,7 +340,9 @@ def project_factor(z, energy, grad, ell, j_e, j_g, log_jacobian=None):
     packed = None
     for _ in range(4):
         try:
-            packed = factor_block(z, energy, grad, ell, j_e, j_g, log_jacobian=log_jacobian)
+            packed = factor_block(
+                z, energy, grad, ell, j_e, j_g, log_jacobian=log_jacobian
+            )
         except np.linalg.LinAlgError:
             j_e = min(j_e * KAPPA_CEILING, 1.0 / ROUND_OFF)
             j_g = min(j_g * KAPPA_CEILING, 1.0 / ROUND_OFF)
@@ -374,17 +378,28 @@ def maximize_block(z, energy, grad, maxiter=40):
     def objective(theta):
         try:
             packed = project_factor(
-                z, energy, grad,
-                float(np.exp(theta[0])), float(np.exp(theta[1])), float(np.exp(theta[2])),
+                z,
+                energy,
+                grad,
+                float(np.exp(theta[0])),
+                float(np.exp(theta[1])),
+                float(np.exp(theta[2])),
             )
         except np.linalg.LinAlgError:
             return 1e300
         return -packed["marginal"]
 
-    res = _lbfgs(objective, [np.array([m, log_j_lo, log_j_lo]) for m in mids], bounds, maxiter)
+    res = _lbfgs(
+        objective, [np.array([m, log_j_lo, log_j_lo]) for m in mids], bounds, maxiter
+    )
     theta = np.asarray(res.x, dtype=np.float64)
     packed = project_factor(
-        z, energy, grad, float(np.exp(theta[0])), float(np.exp(theta[1])), float(np.exp(theta[2]))
+        z,
+        energy,
+        grad,
+        float(np.exp(theta[0])),
+        float(np.exp(theta[1])),
+        float(np.exp(theta[2])),
     )
     # One exact condition number at the reported point. If the estimate was low,
     # raise the nuggets once more from the eigenvalues.
@@ -399,7 +414,8 @@ def maximize_block(z, energy, grad, maxiter=40):
         "length_lower": lo,
         "length_upper": hi,
         "length_on_bound": bool(
-            min(abs(theta[0] - np.log(lo)), abs(theta[0] - np.log(hi))) <= np.sqrt(ROUND_OFF)
+            min(abs(theta[0] - np.log(lo)), abs(theta[0] - np.log(hi)))
+            <= np.sqrt(ROUND_OFF)
         ),
         "nfev": int(res.nfev),
         "success": bool(res.success),
@@ -453,7 +469,8 @@ def maximize_length_at_floor(z, energy, grad):
         "success": bool(res.success),
         "kappa_ceiling": KAPPA_CEILING,
         "length_on_bound": bool(
-            min(abs(float(res.x) - np.log(lo)), abs(float(res.x) - np.log(hi))) <= np.sqrt(ROUND_OFF)
+            min(abs(float(res.x) - np.log(lo)), abs(float(res.x) - np.log(hi)))
+            <= np.sqrt(ROUND_OFF)
         ),
     }
     return packed, info
@@ -488,12 +505,18 @@ def historical_library(x_ts, e_ts, h_ts, masses, sites, energy, grad, query, H):
     gate._fit(force_length=True)
     pred = predict_gate(gate, query)
     packed = factor_block(
-        gate.model.z, gate.model.energy, gate.model.gradient,
-        gate.model.length_scale, gate.model.jitter, gate.model.jitter,
+        gate.model.z,
+        gate.model.energy,
+        gate.model.gradient,
+        gate.model.length_scale,
+        gate.model.jitter,
+        gate.model.jitter,
     )
     info = row_from_packed(packed, pred, H, sites.shape[0])
     info["flagged"] = True
-    info["flag_reason"] = "library default nugget 1e-10 and length grid factors 0.2 and 4"
+    info["flag_reason"] = (
+        "library default nugget 1e-10 and length grid factors 0.2 and 4"
+    )
     info["library_length"] = float(gate.model.length_scale)
     info["library_sigma2"] = float(gate.model.sigma2)
     return info
@@ -525,6 +548,7 @@ def ard_lengths(z, energy, grad, j_e, j_g, ell_start):
     for _sweep in range(n_atom):
         start = packed_of(scales)["marginal"]
         for atom in range(n_atom):
+
             def objective(log_s, atom=atom):
                 trial = scales.copy()
                 trial[atom] = float(np.exp(log_s))
@@ -534,7 +558,9 @@ def ard_lengths(z, energy, grad, j_e, j_g, ell_start):
                     return 1e300
 
             res = minimize_scalar(
-                objective, bounds=(np.log(lo), np.log(hi)), method="bounded",
+                objective,
+                bounds=(np.log(lo), np.log(hi)),
+                method="bounded",
                 options={"xatol": float(np.sqrt(ROUND_OFF))},
             )
             scales[atom] = float(np.exp(res.x))
@@ -554,7 +580,9 @@ def install_ard(gate, scales, j_e, j_g):
     g0 = np.array(gate.model.gradient, copy=True)
     ell_c = np.repeat(np.asarray(scales, dtype=np.float64), 3)
     log_jac = z0.shape[0] * float(np.sum(np.log(ell_c)))
-    packed = project_factor(z0 / ell_c, e0, g0 * ell_c, 1.0, j_e, j_g, log_jacobian=log_jac)
+    packed = project_factor(
+        z0 / ell_c, e0, g0 * ell_c, 1.0, j_e, j_g, log_jacobian=log_jac
+    )
     model = ManifoldEnergyForce(z0.shape[1], length_scale=1.0, jitter=float(j_g))
     model.z = z0 / ell_c
     model.energy = e0
@@ -617,6 +645,8 @@ def predict_rows(x_ts, e_ts, h_ts, masses, sites, energy, grad, query):
     packed, info = maximize_block(gate.model.z, gate.model.energy, gate.model.gradient)
     install_factor(gate, packed)
     return gate, packed, info, predict_gate(gate, query)
+
+
 def hessian_from_scaled(model, ratio, query, x_ts, h_ts, masses):
     sm = np.sqrt(masses)
     z = (query - x_ts) * sm * ratio
@@ -737,7 +767,9 @@ class SexpatForceGP:
 
     def __init__(self, jitter=1e-8, coord_perm=None):
         self.jitter = float(jitter)
-        self.coord_perm = None if coord_perm is None else np.asarray(coord_perm, dtype=int)
+        self.coord_perm = (
+            None if coord_perm is None else np.asarray(coord_perm, dtype=int)
+        )
         self.length_scale = None
         self.sigma2 = None
         self.cond = None
@@ -843,7 +875,9 @@ class SexpatForceGP:
 
         def objective(theta):
             try:
-                got, _jitter, _cond = factor_feasible(float(np.exp(theta[0])), float(np.exp(theta[1])))
+                got, _jitter, _cond = factor_feasible(
+                    float(np.exp(theta[0])), float(np.exp(theta[1]))
+                )
             except np.linalg.LinAlgError:
                 return 1e300
             return -got[0]
@@ -853,13 +887,18 @@ class SexpatForceGP:
         nfev = 0
         for start in starts:
             res = minimize(
-                objective, start, method="L-BFGS-B", bounds=bounds,
+                objective,
+                start,
+                method="L-BFGS-B",
+                bounds=bounds,
                 options={"maxiter": 40, "ftol": np.sqrt(ROUND_OFF)},
             )
             nfev += int(res.nfev)
             if best is None or res.fun < best.fun:
                 best = res
-        got, jitter, _cond = factor_feasible(float(np.exp(best.x[0])), float(np.exp(best.x[1])))
+        got, jitter, _cond = factor_feasible(
+            float(np.exp(best.x[0])), float(np.exp(best.x[1]))
+        )
         marg, ell, alpha, sigma2, k1, _jit = got
         self.log_marginal = marg
         self.length_scale = ell
@@ -872,7 +911,8 @@ class SexpatForceGP:
         self.length_lower = lo
         self.length_upper = hi
         self.length_on_bound = bool(
-            min(abs(best.x[0] - np.log(lo)), abs(best.x[0] - np.log(hi))) <= np.sqrt(ROUND_OFF)
+            min(abs(best.x[0] - np.log(lo)), abs(best.x[0] - np.log(hi)))
+            <= np.sqrt(ROUND_OFF)
         )
         return self
 
@@ -996,7 +1036,9 @@ def find_mirror(a, b, symbols):
                 }
                 if best is None or aligned < best["aligned"]:
                     best = row
-                if row["involution"] and (best_inv is None or aligned < best_inv["aligned"]):
+                if row["involution"] and (
+                    best_inv is None or aligned < best_inv["aligned"]
+                ):
                     best_inv = row
     return best, best_inv
 
@@ -1009,7 +1051,9 @@ def coord_perm_from_atoms(atom_perm):
     return coord
 
 
-def sexpat_error(x_train, e_train, g_train, query, H, x_ts, e_ts, h_mean, masses, coord_perm):
+def sexpat_error(
+    x_train, e_train, g_train, query, H, x_ts, e_ts, h_mean, masses, coord_perm
+):
     eq, gq, _hq = quadratic_cart(x_train, x_ts, e_ts, h_mean, masses)
     model = SexpatForceGP(coord_perm=coord_perm)
     model.fit_ml2(x_train, e_train - eq, g_train - gq)
@@ -1056,17 +1100,21 @@ def local_segments(x_ts, e_ts, h_ts, masses, uniq, energy, grad, H, x_ref):
             x_ts, e_ts, h_ts, masses, uniq[sel], energy[sel], grad[sel], uniq[sel]
         )
         pred[sel] = block
-        scales.append({
-            "segment": s,
-            "n": int(sel.size),
-            "arc_start": float(cum[sel[0]]),
-            "arc_end": float(cum[sel[-1]]),
-            "length_scale": float(piece["ell"]),
-            "sigma2": float(piece["sigma2"]),
-            "noise_energy": float(piece["j_e"] * piece["sigma2"]),
-            "noise_gradient_z": float(piece["j_g"] * piece["sigma2"] / piece["ell"] ** 2),
-            "success": info["success"],
-        })
+        scales.append(
+            {
+                "segment": s,
+                "n": int(sel.size),
+                "arc_start": float(cum[sel[0]]),
+                "arc_end": float(cum[sel[-1]]),
+                "length_scale": float(piece["ell"]),
+                "sigma2": float(piece["sigma2"]),
+                "noise_energy": float(piece["j_e"] * piece["sigma2"]),
+                "noise_gradient_z": float(
+                    piece["j_g"] * piece["sigma2"] / piece["ell"] ** 2
+                ),
+                "success": info["success"],
+            }
+        )
     return {
         "correlation_length": ell,
         "arc_length": float(cum[-1]),
@@ -1097,33 +1145,47 @@ def trust_region(x_ts, e_ts, h_ts, masses, uniq, energy, grad, H, x_ref):
         sub = gate_on_rows(x_ts, e_ts, h_ts, masses, uniq[sel], energy[sel], grad[sel])
         # One start: the global solution, projected into this window's bracket.
         lo, hi = distance_scales(sub.model.z)
-        theta0 = np.log([
-            float(np.clip(packed["ell"], lo, hi)),
-            float(np.clip(packed["j_e"], ROUND_OFF, 1.0 / ROUND_OFF)),
-            float(np.clip(packed["j_g"], ROUND_OFF, 1.0 / ROUND_OFF)),
-        ])
+        theta0 = np.log(
+            [
+                float(np.clip(packed["ell"], lo, hi)),
+                float(np.clip(packed["j_e"], ROUND_OFF, 1.0 / ROUND_OFF)),
+                float(np.clip(packed["j_g"], ROUND_OFF, 1.0 / ROUND_OFF)),
+            ]
+        )
         log_j_lo, log_j_hi = np.log(ROUND_OFF), -np.log(ROUND_OFF)
         bounds = [(np.log(lo), np.log(hi)), (log_j_lo, log_j_hi), (log_j_lo, log_j_hi)]
 
         def objective(theta, z=sub.model.z, e=sub.model.energy, g=sub.model.gradient):
             try:
                 got = factor_block(
-                    z, e, g, float(np.exp(theta[0])), float(np.exp(theta[1])), float(np.exp(theta[2]))
+                    z,
+                    e,
+                    g,
+                    float(np.exp(theta[0])),
+                    float(np.exp(theta[1])),
+                    float(np.exp(theta[2])),
                 )
             except np.linalg.LinAlgError:
                 return 1e300
             return -got["marginal"]
 
         res = minimize(
-            objective, theta0, method="L-BFGS-B", bounds=bounds,
+            objective,
+            theta0,
+            method="L-BFGS-B",
+            bounds=bounds,
             options={"maxiter": 8, "ftol": float(np.sqrt(ROUND_OFF))},
         )
         got = factor_block(
-            sub.model.z, sub.model.energy, sub.model.gradient,
-            float(np.exp(res.x[0])), float(np.exp(res.x[1])), float(np.exp(res.x[2])),
+            sub.model.z,
+            sub.model.energy,
+            sub.model.gradient,
+            float(np.exp(res.x[0])),
+            float(np.exp(res.x[1])),
+            float(np.exp(res.x[2])),
         )
         install_factor(sub, got)
-        pred[i:i + 1] = predict_gate(sub, uniq[i:i + 1])
+        pred[i : i + 1] = predict_gate(sub, uniq[i : i + 1])
         lengths.append(float(got["ell"]))
     return {
         "correlation_length": ell,
@@ -1152,7 +1214,9 @@ def gfn1_hessian(numbers, x_ts, step):
         os.dup2(null, 1)
         try:
             calc = Calculator("GFN1-xTB", numbers, point.reshape(-1, 3))
-            return np.asarray(calc.singlepoint().get("gradient"), dtype=np.float64).reshape(-1)
+            return np.asarray(
+                calc.singlepoint().get("gradient"), dtype=np.float64
+            ).reshape(-1)
         finally:
             os.dup2(saved, 1)
             os.close(saved)
@@ -1303,15 +1367,28 @@ def run_coupled(kind, raw, x_ts, e_ts, h_ts, masses, beta, static):
     h_mean = h_ts
     if kind in ("mean_gfn1", "residual_gfn1"):
         h_mean = static["gfn1_hessian"]
-    sexpat_state = {"x": np.zeros((0, x_ts.size)), "e": np.zeros(0), "g": np.zeros((0, x_ts.size))}
+    sexpat_state = {
+        "x": np.zeros((0, x_ts.size)),
+        "e": np.zeros(0),
+        "g": np.zeros((0, x_ts.size)),
+    }
     gate = None
     if kind in ("ml2", "floor", "ard", "residual_gfn1"):
         gate = Gate(
-            raw, x_ts, e_ts, np.zeros(x_ts.size), h_mean, masses, tau=1e-5, hess_step=1e-4, budget=512
+            raw,
+            x_ts,
+            e_ts,
+            np.zeros(x_ts.size),
+            h_mean,
+            masses,
+            tau=1e-5,
+            hess_step=1e-4,
+            budget=512,
         )
 
     def surface(nodes):
         if kind in ("mean_saddle", "mean_gfn1"):
+
             def pes(x, deriv):
                 e, g, h = quadratic_cart(x, x_ts, e_ts, h_mean, masses)
                 if deriv < 1:
@@ -1343,9 +1420,17 @@ def run_coupled(kind, raw, x_ts, e_ts, h_ts, masses, beta, static):
             e, g, _ = raw(nodes, 1)
             calls["gradient"] += int(nodes.shape[0])
             eq, gq, _h = quadratic_cart(nodes, x_ts, e_ts, h_ts, masses)
-            sexpat_state["x"] = np.vstack([sexpat_state["x"], nodes]) if sexpat_state["x"].size else nodes
+            sexpat_state["x"] = (
+                np.vstack([sexpat_state["x"], nodes])
+                if sexpat_state["x"].size
+                else nodes
+            )
             sexpat_state["e"] = np.concatenate([sexpat_state["e"], e - eq])
-            sexpat_state["g"] = np.vstack([sexpat_state["g"], g - gq]) if sexpat_state["g"].size else g - gq
+            sexpat_state["g"] = (
+                np.vstack([sexpat_state["g"], g - gq])
+                if sexpat_state["g"].size
+                else g - gq
+            )
             # Drop near-duplicates so a rejected step does not singularize K.
             keep = _unique_rows(sexpat_state["x"])
             sexpat_state["x"] = sexpat_state["x"][keep]
@@ -1370,19 +1455,41 @@ def run_coupled(kind, raw, x_ts, e_ts, h_ts, masses, beta, static):
             e, g, _ = raw(nodes, 1)
             calls["gradient"] += int(nodes.shape[0])
             whole = Gate(
-                raw, x_ts, e_ts, np.zeros(x_ts.size), h_ts, masses, tau=1e-5, hess_step=1e-4, budget=512
+                raw,
+                x_ts,
+                e_ts,
+                np.zeros(x_ts.size),
+                h_ts,
+                masses,
+                tau=1e-5,
+                hess_step=1e-4,
+                budget=512,
             )
             whole._append(nodes, e, g)
-            base, _info = maximize_block(whole.model.z, whole.model.energy, whole.model.gradient, maxiter=15)
-            cuts = segment_cuts(orbit_arc((nodes - x_ts) * np.sqrt(masses)), float(base["ell"]))
+            base, _info = maximize_block(
+                whole.model.z, whole.model.energy, whole.model.gradient, maxiter=15
+            )
+            cuts = segment_cuts(
+                orbit_arc((nodes - x_ts) * np.sqrt(masses)), float(base["ell"])
+            )
             gates = []
             for s in range(len(cuts) - 1):
                 sel = np.arange(cuts[s], cuts[s + 1])
                 piece = Gate(
-                    raw, x_ts, e_ts, np.zeros(x_ts.size), h_ts, masses, tau=1e-5, hess_step=1e-4, budget=512
+                    raw,
+                    x_ts,
+                    e_ts,
+                    np.zeros(x_ts.size),
+                    h_ts,
+                    masses,
+                    tau=1e-5,
+                    hess_step=1e-4,
+                    budget=512,
                 )
                 piece._append(nodes[sel], e[sel], g[sel])
-                got, _meta = maximize_block(piece.model.z, piece.model.energy, piece.model.gradient, maxiter=15)
+                got, _meta = maximize_block(
+                    piece.model.z, piece.model.energy, piece.model.gradient, maxiter=15
+                )
                 install_factor(piece, got)
                 gates.append((sel, piece))
 
@@ -1419,20 +1526,39 @@ def run_coupled(kind, raw, x_ts, e_ts, h_ts, masses, beta, static):
             calls["gradient"] += int(nodes.shape[0])
             pieces = []
             whole = Gate(
-                raw, x_ts, e_ts, np.zeros(x_ts.size), h_ts, masses, tau=1e-5, hess_step=1e-4, budget=512,
+                raw,
+                x_ts,
+                e_ts,
+                np.zeros(x_ts.size),
+                h_ts,
+                masses,
+                tau=1e-5,
+                hess_step=1e-4,
+                budget=512,
             )
             whole._append(nodes, e, g)
-            base, _info = maximize_block(whole.model.z, whole.model.energy, whole.model.gradient, maxiter=15)
+            base, _info = maximize_block(
+                whole.model.z, whole.model.energy, whole.model.gradient, maxiter=15
+            )
             cum = orbit_arc((nodes - x_ts) * np.sqrt(masses))
             n_nodes = nodes.shape[0]
             for i in range(n_nodes):
                 sel = np.where(np.abs(cum - cum[i]) <= float(base["ell"]))[0]
                 piece = Gate(
-                    raw, x_ts, e_ts, np.zeros(x_ts.size), h_ts, masses,
-                    tau=1e-5, hess_step=1e-4, budget=512,
+                    raw,
+                    x_ts,
+                    e_ts,
+                    np.zeros(x_ts.size),
+                    h_ts,
+                    masses,
+                    tau=1e-5,
+                    hess_step=1e-4,
+                    budget=512,
                 )
                 piece._append(nodes[sel], e[sel], g[sel])
-                got, _meta = maximize_block(piece.model.z, piece.model.energy, piece.model.gradient, maxiter=8)
+                got, _meta = maximize_block(
+                    piece.model.z, piece.model.energy, piece.model.gradient, maxiter=8
+                )
                 install_factor(piece, got)
                 pieces.append(piece)
 
@@ -1440,7 +1566,9 @@ def run_coupled(kind, raw, x_ts, e_ts, h_ts, masses, beta, static):
                 if x.shape[0] != len(pieces):
                     zq = (x - x_ts) * np.sqrt(masses)
                     zt = (nodes - x_ts) * np.sqrt(masses)
-                    nearest = np.argmin(np.linalg.norm(zq[:, None, :] - zt[None, :, :], axis=-1), axis=1)
+                    nearest = np.argmin(
+                        np.linalg.norm(zq[:, None, :] - zt[None, :, :], axis=-1), axis=1
+                    )
                     out_e = np.zeros(x.shape[0])
                     out_g = np.zeros_like(x)
                     out_h = np.zeros((x.shape[0], x.shape[1], x.shape[1]))
@@ -1524,7 +1652,9 @@ def run_coupled(kind, raw, x_ts, e_ts, h_ts, masses, beta, static):
     }
     if converged:
         bare = TruePotential(raw, step=1e-4)
-        w, frames = fluctuation_samples(coeff, beta, masses, bare.pes, CallCounter(), 256)
+        w, frames = fluctuation_samples(
+            coeff, beta, masses, bare.pes, CallCounter(), 256
+        )
         energy, _, _ = raw(frames, 0)
         kappa, logk, action, raw_term = kappa_from_w(
             coeff, beta, masses, w, frames, energy, x_ts, e_ts, h_ts
@@ -1699,22 +1829,32 @@ def main():
         rows.append(payload)
         done.add(name)
         print(json.dumps(payload), flush=True)
-        with open(os.path.join(tempfile.gettempdir(), "run5_rows.jsonl"), "a") as handle:
+        with open(
+            os.path.join(tempfile.gettempdir(), "run5_rows.jsonl"), "a"
+        ) as handle:
             handle.write(json.dumps(payload) + "\n")
 
-    for label, idx in (("library_33", stride), ("library_129", np.arange(uniq.shape[0]))):
+    for label, idx in (
+        ("library_33", stride),
+        ("library_129", np.arange(uniq.shape[0])),
+    ):
         if label in done:
             continue
-        add(label, historical_library(
-            x_ts, e_ts, h_ts, masses, uniq[idx], energy[idx], grad[idx], uniq, H
-        ))
+        add(
+            label,
+            historical_library(
+                x_ts, e_ts, h_ts, masses, uniq[idx], energy[idx], grad[idx], uniq, H
+            ),
+        )
 
     ml2 = {}
     for label, idx in (("ml2_33", stride), ("ml2_129", np.arange(uniq.shape[0]))):
         if label in done:
             continue
         gate = gate_on_rows(x_ts, e_ts, h_ts, masses, uniq[idx], energy[idx], grad[idx])
-        packed, fit_info = maximize_block(gate.model.z, gate.model.energy, gate.model.gradient)
+        packed, fit_info = maximize_block(
+            gate.model.z, gate.model.energy, gate.model.gradient
+        )
         install_factor(gate, packed)
         info = row_from_packed(packed, predict_gate(gate, uniq), H, idx.size, fit_info)
         ml2[label] = packed
@@ -1724,9 +1864,14 @@ def main():
         if label in done:
             continue
         gate = gate_on_rows(x_ts, e_ts, h_ts, masses, uniq[idx], energy[idx], grad[idx])
-        packed, fit_info = maximize_length_at_floor(gate.model.z, gate.model.energy, gate.model.gradient)
+        packed, fit_info = maximize_length_at_floor(
+            gate.model.z, gate.model.energy, gate.model.gradient
+        )
         install_factor(gate, packed)
-        add(label, row_from_packed(packed, predict_gate(gate, uniq), H, idx.size, fit_info))
+        add(
+            label,
+            row_from_packed(packed, predict_gate(gate, uniq), H, idx.size, fit_info),
+        )
 
     for label, idx, parent in (
         ("ard_33", stride, "ml2_33"),
@@ -1736,41 +1881,61 @@ def main():
             continue
         gate = gate_on_rows(x_ts, e_ts, h_ts, masses, uniq[idx], energy[idx], grad[idx])
         scales, packed, gains, stopped, bounds = ard_lengths(
-            gate.model.z, gate.model.energy, gate.model.gradient,
-            ml2[parent]["j_e"], ml2[parent]["j_g"], ml2[parent]["ell"],
+            gate.model.z,
+            gate.model.energy,
+            gate.model.gradient,
+            ml2[parent]["j_e"],
+            ml2[parent]["j_g"],
+            ml2[parent]["ell"],
         )
         install_ard(gate, scales, ml2[parent]["j_e"], ml2[parent]["j_g"])
         pred = gate.mean_pes(uniq, 2)[2]
         cond = condition_number(packed["k1"])[0]
-        add(label, {
-            "cond": cond,
-            "atom_length_scales": [float(v) for v in scales],
-            "sigma2": float(packed["sigma2"]),
-            "jitter_energy": float(ml2[parent]["j_e"]),
-            "jitter_gradient": float(ml2[parent]["j_g"]),
-            "noise_energy": float(ml2[parent]["j_e"] * packed["sigma2"]),
-            "noise_gradient_z": float(ml2[parent]["j_g"] * packed["sigma2"]),
-            "log_marginal": float(packed["marginal"]),
-            "pass_gains": gains,
-            "stopped_on_evidence": bool(stopped),
-            "length_lower": float(bounds[0]),
-            "length_upper": float(bounds[1]),
-            "error": rel_frob(pred, H),
-            "force_calls": int(idx.size),
-            "n": int(idx.size),
-            "flagged": False,
-            "prior": "jeffreys_log",
-            "evidence_threshold": 1.0,
-        })
+        add(
+            label,
+            {
+                "cond": cond,
+                "atom_length_scales": [float(v) for v in scales],
+                "sigma2": float(packed["sigma2"]),
+                "jitter_energy": float(ml2[parent]["j_e"]),
+                "jitter_gradient": float(ml2[parent]["j_g"]),
+                "noise_energy": float(ml2[parent]["j_e"] * packed["sigma2"]),
+                "noise_gradient_z": float(ml2[parent]["j_g"] * packed["sigma2"]),
+                "log_marginal": float(packed["marginal"]),
+                "pass_gains": gains,
+                "stopped_on_evidence": bool(stopped),
+                "length_lower": float(bounds[0]),
+                "length_upper": float(bounds[1]),
+                "error": rel_frob(pred, H),
+                "force_calls": int(idx.size),
+                "n": int(idx.size),
+                "flagged": False,
+                "prior": "jeffreys_log",
+                "evidence_threshold": 1.0,
+            },
+        )
 
     if "sexpat_33" not in done:
-        add("sexpat_33", sexpat_error(
-        uniq[stride], energy[stride], grad[stride], uniq, H, x_ts, e_ts, h_ts, masses, None
-    ))
+        add(
+            "sexpat_33",
+            sexpat_error(
+                uniq[stride],
+                energy[stride],
+                grad[stride],
+                uniq,
+                H,
+                x_ts,
+                e_ts,
+                h_ts,
+                masses,
+                None,
+            ),
+        )
     if "sexpat_129" not in done:
-        add("sexpat_129", sexpat_error(
-        uniq, energy, grad, uniq, H, x_ts, e_ts, h_ts, masses, None
-    ))
+        add(
+            "sexpat_129",
+            sexpat_error(uniq, energy, grad, uniq, H, x_ts, e_ts, h_ts, masses, None),
+        )
 
     best_perm, best_inv = find_mirror(uniq[0], uniq[-1], meta["symbols"])
     mirror = {
@@ -1785,55 +1950,91 @@ def main():
     chosen = best_inv if best_inv is not None else best_perm
     cperm = coord_perm_from_atoms(chosen["perm"])
     mirror["used_perm"] = chosen["perm"].tolist()
-    mirror["used_involution"] = bool(np.all(chosen["perm"][chosen["perm"]] == np.arange(chosen["perm"].size)))
+    mirror["used_involution"] = bool(
+        np.all(chosen["perm"][chosen["perm"]] == np.arange(chosen["perm"].size))
+    )
     if "mirror_permutation" not in done:
         add("mirror_permutation", mirror)
     if "sexpat_sym_33" not in done:
         add(
-        "sexpat_sym_33",
-        sexpat_error(
-            uniq[stride], energy[stride], grad[stride], uniq, H, x_ts, e_ts, h_ts, masses, cperm
-        ),
-    )
+            "sexpat_sym_33",
+            sexpat_error(
+                uniq[stride],
+                energy[stride],
+                grad[stride],
+                uniq,
+                H,
+                x_ts,
+                e_ts,
+                h_ts,
+                masses,
+                cperm,
+            ),
+        )
     if "sexpat_sym_129" not in done:
-        add("sexpat_sym_129", sexpat_error(
-        uniq, energy, grad, uniq, H, x_ts, e_ts, h_ts, masses, cperm
-    ))
+        add(
+            "sexpat_sym_129",
+            sexpat_error(uniq, energy, grad, uniq, H, x_ts, e_ts, h_ts, masses, cperm),
+        )
 
     if "local_arc" not in done:
-        add("local_arc", local_segments(x_ts, e_ts, h_ts, masses, uniq, energy, grad, H, x_ts))
+        add(
+            "local_arc",
+            local_segments(x_ts, e_ts, h_ts, masses, uniq, energy, grad, H, x_ts),
+        )
     if "trust_ell" not in done:
-        add("trust_ell", trust_region(x_ts, e_ts, h_ts, masses, uniq, energy, grad, H, x_ts))
+        add(
+            "trust_ell",
+            trust_region(x_ts, e_ts, h_ts, masses, uniq, energy, grad, H, x_ts),
+        )
 
     _eq, _gq, h_quad = quadratic_cart(uniq, x_ts, e_ts, h_ts, masses)
     _gs, g_saddle, _ = pes.raw(x_ts[None, :], 1)
     if "mean_saddle" not in done:
-        add("mean_saddle", {
-        "force_calls": 0,
-        "saddle_gradient_norm": float(np.linalg.norm(g_saddle)),
-        "error": rel_frob(h_quad, H),
-        "flagged": False,
-    })
+        add(
+            "mean_saddle",
+            {
+                "force_calls": 0,
+                "saddle_gradient_norm": float(np.linalg.norm(g_saddle)),
+                "error": rel_frob(h_quad, H),
+                "flagged": False,
+            },
+        )
     t_gfn1 = time.perf_counter()
     h_gfn1 = gfn1_hessian(pes.numbers, x_ts, pes.step)
     _eq, _gq, h_gfn1_path = quadratic_cart(uniq, x_ts, e_ts, h_gfn1, masses)
     if "mean_gfn1" not in done:
-        add("mean_gfn1", {
-        "force_calls": int(2 * x_ts.size),
-        "step": float(pes.step),
-        "step_flagged": True,
-        "seconds": time.perf_counter() - t_gfn1,
-        "hessian_difference_from_gfn2": float(np.linalg.norm(h_gfn1 - h_ts) / np.linalg.norm(h_ts)),
-        "error": rel_frob(h_gfn1_path, H),
-        "flagged": False,
-    })
-    for label, idx in (("residual_gfn1_33", stride), ("residual_gfn1_129", np.arange(uniq.shape[0]))):
+        add(
+            "mean_gfn1",
+            {
+                "force_calls": int(2 * x_ts.size),
+                "step": float(pes.step),
+                "step_flagged": True,
+                "seconds": time.perf_counter() - t_gfn1,
+                "hessian_difference_from_gfn2": float(
+                    np.linalg.norm(h_gfn1 - h_ts) / np.linalg.norm(h_ts)
+                ),
+                "error": rel_frob(h_gfn1_path, H),
+                "flagged": False,
+            },
+        )
+    for label, idx in (
+        ("residual_gfn1_33", stride),
+        ("residual_gfn1_129", np.arange(uniq.shape[0])),
+    ):
         if label in done:
             continue
-        gate = gate_on_rows(x_ts, e_ts, h_gfn1, masses, uniq[idx], energy[idx], grad[idx])
-        packed, fit_info = maximize_block(gate.model.z, gate.model.energy, gate.model.gradient)
+        gate = gate_on_rows(
+            x_ts, e_ts, h_gfn1, masses, uniq[idx], energy[idx], grad[idx]
+        )
+        packed, fit_info = maximize_block(
+            gate.model.z, gate.model.energy, gate.model.gradient
+        )
         install_factor(gate, packed)
-        add(label, row_from_packed(packed, predict_gate(gate, uniq), H, idx.size, fit_info))
+        add(
+            label,
+            row_from_packed(packed, predict_gate(gate, uniq), H, idx.size, fit_info),
+        )
 
     ranked = []
     for row in rows:

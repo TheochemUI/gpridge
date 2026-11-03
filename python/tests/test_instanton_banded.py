@@ -46,7 +46,9 @@ def _plant(diag, v, s):
     for k, vk in enumerate(v):
         r = s * nbr[k] - out[k] @ vk
         nn = float(vk @ vk)
-        out[k] += (np.outer(r, vk) + np.outer(vk, r)) / nn - float(vk @ r) * np.outer(vk, vk) / nn**2
+        out[k] += (np.outer(r, vk) + np.outer(vk, r)) / nn - float(vk @ r) * np.outer(
+            vk, vk
+        ) / nn**2
     return out
 
 
@@ -172,13 +174,22 @@ def test_rate_matches_the_dense_analysis():
     saddle = {"log_i": 12.5, "vib": vib, "energy": 0.0}
     dense = ring.analyze(u, energy, np.zeros_like(u), hs, beta, saddle, masses, 6)
     band = banded.rate(
-        u, energy, hs, beta, masses, saddle["energy"], ring.ts_sinh_sum(beta, vib), saddle["log_i"]
+        u,
+        energy,
+        hs,
+        beta,
+        masses,
+        saddle["energy"],
+        ring.ts_sinh_sum(beta, vib),
+        saddle["log_i"],
     )
     assert dense["eckart_rank"] == 6
     assert abs(band["phase_eigenvalue"]) < 1e-12 * ring.Ring(u, beta, masses).s
     assert band["logdet_even"] == pytest.approx(dense["logdet_even"], abs=1e-10)
     assert band["logdet_odd"] == pytest.approx(dense["logdet_odd"], abs=1e-10)
-    assert band["log_rot"] == pytest.approx(dense["log_rot"] - dense["log_ts_rot"], abs=1e-12)
+    assert band["log_rot"] == pytest.approx(
+        dense["log_rot"] - dense["log_ts_rot"], abs=1e-12
+    )
     assert band["ln"] == pytest.approx(dense["log_kappa"], abs=1e-10)
 
 
@@ -221,7 +232,9 @@ def test_resample_is_exact_for_a_band_limited_path():
         n = 2 * m - 2
         tau = np.arange(m) * beta / n
         cos = np.cos(2.0 * np.pi * np.outer(tau, np.arange(3)) / beta)
-        return cos @ amp, np.einsum("kj,jab->kab", cos, hamp + np.transpose(hamp, (0, 2, 1)))
+        return cos @ amp, np.einsum(
+            "kj,jab->kab", cos, hamp + np.transpose(hamp, (0, 2, 1))
+        )
 
     u, hs = path(9)
     frames, hess = banded.resample(u, hs, 17)

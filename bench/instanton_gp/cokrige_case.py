@@ -19,7 +19,11 @@ os.environ.setdefault("NUMEXPR_NUM_THREADS", "1")
 
 import numpy as np
 
-from gpr_optim.instanton.cokriging import JointEFH, check_fourth_order, check_posterior_mean
+from gpr_optim.instanton.cokriging import (
+    JointEFH,
+    check_fourth_order,
+    check_posterior_mean,
+)
 from gpr_optim.instanton.gate import Gate
 from gpr_optim.instanton.gfn2 import GFN2
 from gpr_optim.instanton.solve import TruePotential, kappa_from_w
@@ -67,7 +71,9 @@ def quad_hessian(gate, x):
     z = gate.to_z(x)
     hz = gate.h_z
     # Cartesian H = S H_z S, constant saddle piece plus nothing.
-    return (hz * (gate.sqrt_m[:, None] * gate.sqrt_m[None, :]))[None, :, :] * np.ones((z.shape[0], 1, 1))
+    return (hz * (gate.sqrt_m[:, None] * gate.sqrt_m[None, :]))[None, :, :] * np.ones(
+        (z.shape[0], 1, 1)
+    )
 
 
 def modes_of(gate, n_mode):
@@ -81,7 +87,17 @@ def modes_of(gate, n_mode):
 
 
 def fit_baseline(raw, x_ts, e_ts, h_ts, masses, sites):
-    gate = Gate(raw, x_ts, e_ts, np.zeros_like(x_ts), h_ts, masses, tau=1e-5, hess_step=1e-4, budget=512)
+    gate = Gate(
+        raw,
+        x_ts,
+        e_ts,
+        np.zeros_like(x_ts),
+        h_ts,
+        masses,
+        tau=1e-5,
+        hess_step=1e-4,
+        budget=512,
+    )
     gate.observe_true(sites)
     return gate
 
@@ -105,9 +121,32 @@ def variant_b(raw, x_ts, e_ts, h_ts, masses, sites, extra_sites, directions, eps
     return gate, calls
 
 
-def variant_a(raw, x_ts, e_ts, h_ts, masses, sites, full_sites, hvp_sites, directions, eps, h_true_full, h_true_hvp):
+def variant_a(
+    raw,
+    x_ts,
+    e_ts,
+    h_ts,
+    masses,
+    sites,
+    full_sites,
+    hvp_sites,
+    directions,
+    eps,
+    h_true_full,
+    h_true_hvp,
+):
     """Joint model on residuals. full_sites use projected Hessians; hvp_sites use vᵀHv."""
-    gate = Gate(raw, x_ts, e_ts, np.zeros_like(x_ts), h_ts, masses, tau=1e-5, hess_step=1e-4, budget=512)
+    gate = Gate(
+        raw,
+        x_ts,
+        e_ts,
+        np.zeros_like(x_ts),
+        h_ts,
+        masses,
+        tau=1e-5,
+        hess_step=1e-4,
+        budget=512,
+    )
     energy, grad, _ = gate.collect_true(sites)
     # Residual targets.
     z = gate.to_z(sites)
@@ -141,7 +180,9 @@ def variant_a(raw, x_ts, e_ts, h_ts, masses, sites, full_sites, hvp_sites, direc
         loc, zz = attach(point)
         vecs = []
         for direction in hw_modes:
-            vz = direction * sm  # cart unit -> z vector direction*sqrt(m), then normalize
+            vz = (
+                direction * sm
+            )  # cart unit -> z vector direction*sqrt(m), then normalize
             vz = vz / np.linalg.norm(vz)
             vecs.append(vz)
         for a in range(len(vecs)):
@@ -163,10 +204,12 @@ def variant_a(raw, x_ts, e_ts, h_ts, masses, sites, full_sites, hvp_sites, direc
         model.fit(ell, noise)
     except np.linalg.LinAlgError as exc:
         return None, calls, str(exc)
+
     def predict(frames):
         zz = gate.to_z(frames)
         Hz = model.predict_hessian(zz) + gate.h_z
         return Hz * (sm[:, None] * sm[None, :])
+
     return predict, calls, model
 
 
@@ -180,7 +223,9 @@ def variant_c(gate_ef, frames_train, h_true, h_mean, masses, angles):
     n = frames_train.shape[0]
     coef = []
     for i in range(n):
-        Hz = h_true[i] / (sm[:, None] * sm[None, :]) - h_mean[i] / (sm[:, None] * sm[None, :])
+        Hz = h_true[i] / (sm[:, None] * sm[None, :]) - h_mean[i] / (
+            sm[:, None] * sm[None, :]
+        )
         block = basis.T @ Hz @ basis
         coef.append(block[np.triu_indices(4)])
     coef = np.asarray(coef)
@@ -199,6 +244,7 @@ def variant_c(gate_ef, frames_train, h_true, h_mean, masses, angles):
     chol, lower = cho_factor_safe(K)
     alpha = np.linalg.solve(K, coef) if False else None
     from scipy.linalg import cho_solve
+
     alpha = cho_solve((chol, lower), coef, check_finite=False)
     cond = float(np.linalg.cond(K))
 
@@ -221,6 +267,7 @@ def variant_c(gate_ef, frames_train, h_true, h_mean, masses, angles):
 
 def cho_factor_safe(K):
     from scipy.linalg import cho_factor
+
     return cho_factor(K, lower=True, check_finite=False)
 
 
@@ -234,9 +281,19 @@ def short_orbit(raw, x_ts, e_ts, h_ts, masses, beta, make_gate, tol=1e-4):
     for outer in range(4):
         gate = make_gate(coeff, quad)
         coeff, hist = newton_cc(
-            coeff, beta, masses, gate.mean_pes, CallCounter(), tol, 3, 0.25, quad, 0.4 * b0
+            coeff,
+            beta,
+            masses,
+            gate.mean_pes,
+            CallCounter(),
+            tol,
+            3,
+            0.25,
+            quad,
+            0.4 * b0,
         )
         from gpr_optim.instanton.outer import projected_residual, _true_pes
+
         true_res = projected_residual(coeff, beta, masses, _true_pes(raw), quad)
         _k, b_int = kinetic_integrals(coeff, beta, masses)
         history.append(
@@ -271,10 +328,14 @@ def main():
     for k, tol, iters, cap in ((8, 1e-6, 8, 0.25), (14, 1e-7, 6, 0.15)):
         grown = np.zeros((k, coeff.shape[1]))
         grown[: coeff.shape[0]] = coeff
-        coeff, _hist = newton_cc(grown, beta, masses, bare.pes, CallCounter(), tol, iters, cap, dealias_M(k))
+        coeff, _hist = newton_cc(
+            grown, beta, masses, bare.pes, CallCounter(), tol, iters, cap, dealias_M(k)
+        )
     w, frames = fluctuation_samples(coeff, beta, masses, bare.pes, CallCounter(), 256)
     energy, _, _ = bare.pes(frames, 0)
-    kappa, _logk, action, raw_term = kappa_from_w(coeff, beta, masses, w, frames, energy, x_ts, e_ts, h_ts)
+    kappa, _logk, action, raw_term = kappa_from_w(
+        coeff, beta, masses, w, frames, energy, x_ts, e_ts, h_ts
+    )
     uniq, _, _ = _unique_fold(frames)
     H_true, hess_calls = true_hessians(pes.raw, uniq, 1e-4)
     # Angles of the unique half, 0..pi.
@@ -291,32 +352,53 @@ def main():
     err_base_all = rel_frob(predict_baseline(base_all, uniq), H_true)
     # (b) force differences at the two turning points and at the four worst baseline beads.
     worst = np.argsort(
-        [np.linalg.norm(predict_baseline(base_s, uniq[i : i + 1])[0] - H_true[i]) for i in range(uniq.shape[0])]
+        [
+            np.linalg.norm(predict_baseline(base_s, uniq[i : i + 1])[0] - H_true[i])
+            for i in range(uniq.shape[0])
+        ]
     )[::-1][:4]
     extra = np.vstack([turning, uniq[worst]])
-    gate_b, calls_b = variant_b(pes.raw, x_ts, e_ts, h_ts, masses, stride, extra, directions, 0.03)
+    gate_b, calls_b = variant_b(
+        pes.raw, x_ts, e_ts, h_ts, masses, stride, extra, directions, 0.03
+    )
     err_b = rel_frob(predict_baseline(gate_b, uniq), H_true)
     # (a) joint model. Full projected H at turning points, HVPs on the four worst.
     # Build true H slices.
     turn_idx = [0, uniq.shape[0] - 1]
     pred_a, calls_a, model_a = variant_a(
-        pes.raw, x_ts, e_ts, h_ts, masses, stride,
-        uniq[turn_idx], uniq[worst], directions[:3], 0.03,
-        H_true[turn_idx], H_true[worst],
+        pes.raw,
+        x_ts,
+        e_ts,
+        h_ts,
+        masses,
+        stride,
+        uniq[turn_idx],
+        uniq[worst],
+        directions[:3],
+        0.03,
+        H_true[turn_idx],
+        H_true[worst],
     )
     if pred_a is None:
         err_a = None
         cond_a = None
     else:
         err_a = rel_frob(pred_a(uniq), H_true)
-        cond_a = {"cond": model_a.cond, "cond_scaled": model_a.cond_scaled,
-                  "sigma_e": model_a.sigma_e, "sigma_f": model_a.sigma_f, "sigma_h": model_a.sigma_h,
-                  "length_scale": model_a.length_scale}
+        cond_a = {
+            "cond": model_a.cond,
+            "cond_scaled": model_a.cond_scaled,
+            "sigma_e": model_a.sigma_e,
+            "sigma_f": model_a.sigma_f,
+            "sigma_h": model_a.sigma_h,
+            "length_scale": model_a.length_scale,
+        }
     # (c) discrepancy on top of the stride E,F mean, using the same full Hessians at turning+worst.
     h_mean = predict_baseline(base_s, np.vstack([uniq[turn_idx], uniq[worst]]))
     h_obs = np.vstack([H_true[turn_idx], H_true[worst]])
     ang_obs = np.concatenate([angles[turn_idx], angles[worst]])
-    pred_c, cond_c, _ = variant_c(base_s, np.vstack([uniq[turn_idx], uniq[worst]]), h_obs, h_mean, masses, ang_obs)
+    pred_c, cond_c, _ = variant_c(
+        base_s, np.vstack([uniq[turn_idx], uniq[worst]]), h_obs, h_mean, masses, ang_obs
+    )
     # h_base on all uniq is the E,F prediction
     err_c = rel_frob(pred_c(uniq, angles, predict_baseline(base_s, uniq)), H_true)
     wall = time.perf_counter() - t0
@@ -328,17 +410,35 @@ def main():
         "reference_action": action,
         "reference_published": REF_KAPPA,
         "oracle_hessian_force_calls": hess_calls,
-        "baseline_stride": {"beads": int(stride.shape[0]), "force_calls": int(stride.shape[0]), "error": err_base_s,
-                            "length_scale": base_s.model.length_scale},
-        "baseline_all": {"beads": int(uniq.shape[0]), "force_calls": int(uniq.shape[0]), "error": err_base_all,
-                         "length_scale": base_all.model.length_scale},
-        "variant_b": {"force_calls": int(calls_b), "error": err_b, "length_scale": gate_b.model.length_scale},
-        "variant_a": {"force_calls": int(calls_a), "error": err_a, "conditioning": cond_a},
+        "baseline_stride": {
+            "beads": int(stride.shape[0]),
+            "force_calls": int(stride.shape[0]),
+            "error": err_base_s,
+            "length_scale": base_s.model.length_scale,
+        },
+        "baseline_all": {
+            "beads": int(uniq.shape[0]),
+            "force_calls": int(uniq.shape[0]),
+            "error": err_base_all,
+            "length_scale": base_all.model.length_scale,
+        },
+        "variant_b": {
+            "force_calls": int(calls_b),
+            "error": err_b,
+            "length_scale": gate_b.model.length_scale,
+        },
+        "variant_a": {
+            "force_calls": int(calls_a),
+            "error": err_a,
+            "conditioning": cond_a,
+        },
         "variant_c": {"force_calls": int(calls_b), "error": err_c, "cond": cond_c},
         "wall_seconds": wall,
     }
     # The (c) force calls equal the Hessian sites we already paid in the oracle, plus the stride gradients.
-    out["variant_c"]["force_calls"] = int(stride.shape[0] + 2 * masses.size * (len(turn_idx) + len(worst)))
+    out["variant_c"]["force_calls"] = int(
+        stride.shape[0] + 2 * masses.size * (len(turn_idx) + len(worst))
+    )
     print(json.dumps(out))
 
 

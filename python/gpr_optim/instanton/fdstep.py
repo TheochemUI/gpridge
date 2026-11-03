@@ -103,7 +103,7 @@ def ecnoise(values):
             inform[c] = 2
             continue
         for k in range(1, m - 1):
-            trio = sig[k:k + 3, c]
+            trio = sig[k : k + 3, c]
             if np.max(trio) <= ECNOISE_SPREAD * np.min(trio) and both[k, c]:
                 level[c] = sig[k, c]
                 order[c] = k
@@ -145,7 +145,10 @@ def gradient_noise(raw, points, spacing, seed):
     while np.any(todo):
         idx = np.argwhere(todo)
         grad = _line_samples(
-            raw, pts[idx[:, 0]], dirs[idx[:, 0], idx[:, 1]], spacing[idx[:, 0], idx[:, 1]]
+            raw,
+            pts[idx[:, 0]],
+            dirs[idx[:, 0], idx[:, 1]],
+            spacing[idx[:, 0], idx[:, 1]],
         )
         for row, (i, j) in enumerate(idx):
             sig, _order, info = ecnoise(grad[row])
@@ -161,13 +164,15 @@ def gradient_noise(raw, points, spacing, seed):
     for i in range(n):
         found = level[i][inform[i] == 1]
         value = float(np.max(found)) if found.size else math.nan
-        rows.append({
-            "point": i,
-            "noise": value,
-            "detected": int(found.size),
-            "components": d * d,
-            "spacings": sorted({float(s) for s in used[i]}),
-        })
+        rows.append(
+            {
+                "point": i,
+                "noise": value,
+                "detected": int(found.size),
+                "components": d * d,
+                "spacings": sorted({float(s) for s in used[i]}),
+            }
+        )
         if found.size:
             worst = max(worst, value)
     return worst, rows
@@ -213,7 +218,9 @@ def _clean_differences(steps, ladder):
             math.log2(deltas[j] / deltas[j + 1]) if deltas[j + 1] > 0.0 else math.inf
             for j in range(len(deltas) - 1)
         ]
-        fourth = [round(o) == STENCIL_ORDER if math.isfinite(o) else False for o in orders]
+        fourth = [
+            round(o) == STENCIL_ORDER if math.isfinite(o) else False for o in orders
+        ]
         clean = [j for j in range(1, len(deltas) - 1) if fourth[j - 1] and fourth[j]]
         if not clean:
             return None
@@ -222,18 +229,20 @@ def _clean_differences(steps, ladder):
             if j != run[-1] + 1:
                 break
             run.append(j)
-        if all(fourth[run[-1] + 1:]):
+        if all(fourth[run[-1] + 1 :]):
             return None
         clean = run
         g5 = max(32.0 * deltas[j] / steps[j] ** 4 for j in clean)
-        rows.append({
-            "point": i,
-            "steps": steps,
-            "deltas": deltas,
-            "orders": orders,
-            "clean": clean,
-            "g5": g5,
-        })
+        rows.append(
+            {
+                "point": i,
+                "steps": steps,
+                "deltas": deltas,
+                "orders": orders,
+                "clean": clean,
+                "g5": g5,
+            }
+        )
     return rows
 
 

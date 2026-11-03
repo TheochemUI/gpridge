@@ -154,8 +154,11 @@ def retrain_loop(
                 "calls": {
                     "gradient": after["gradient"] - before["gradient"],
                     "hessian": after["hessian"] - before["hessian"],
-                    "displaced_gradients": after["displaced_gradients"] - before["displaced_gradients"],
-                    "gradient_evaluations": (after["gradient"] + after["displaced_gradients"])
+                    "displaced_gradients": after["displaced_gradients"]
+                    - before["displaced_gradients"],
+                    "gradient_evaluations": (
+                        after["gradient"] + after["displaced_gradients"]
+                    )
                     - (before["gradient"] + before["displaced_gradients"]),
                 },
             }
@@ -164,7 +167,9 @@ def retrain_loop(
             break
         worse = records[-2]["true_residual"] if len(records) > 1 else true_res + 1.0
         if (rejected or true_res > 0.9 * worse) and true_res >= tol:
-            coeff = _true_descent(coeff, beta, masses, raw, gate, quad_m, cap, true_res, b_floor)
+            coeff = _true_descent(
+                coeff, beta, masses, raw, gate, quad_m, cap, true_res, b_floor
+            )
             records[-1]["descended"] = True
             records[-1]["true_residual_after_descent"] = projected_residual(
                 coeff, beta, masses, _true_pes(raw), quad_m
@@ -255,7 +260,8 @@ def outer_newton(
                     "gradient": after["gradient"] - before["gradient"],
                     "energy": after["energy"] - before["energy"],
                     "hessian": after["hessian"] - before["hessian"],
-                    "displaced_gradients": after["displaced_gradients"] - before["displaced_gradients"],
+                    "displaced_gradients": after["displaced_gradients"]
+                    - before["displaced_gradients"],
                 },
             }
         )
@@ -299,7 +305,9 @@ def _inexact_true_step(coeff, beta, masses, gate, raw, quad_m, cap, base, b_floo
             gate.true_batches += 1
         return energy, grad, hess
 
-    residual, jac, _, _ = galerkin_cc(coeff, beta, masses, pes, CallCounter(), True, quad_m)
+    residual, jac, _, _ = galerkin_cc(
+        coeff, beta, masses, pes, CallCounter(), True, quad_m
+    )
     q = rigid_generators_cc(coeff, beta, masses, quad_m)
     rr = residual.reshape(-1)
     if q.shape[1]:
@@ -333,7 +341,9 @@ def _inexact_true_step(coeff, beta, masses, gate, raw, quad_m, cap, base, b_floo
 def _true_descent(coeff, beta, masses, raw, gate, quad_m, cap, base, b_floor=0.0):
     """One capped steepest step on the true projected residual."""
     pes = _true_pes(raw)
-    residual, _, _, _ = galerkin_cc(coeff, beta, masses, pes, CallCounter(), False, quad_m)
+    residual, _, _, _ = galerkin_cc(
+        coeff, beta, masses, pes, CallCounter(), False, quad_m
+    )
     n = _nodes(coeff, beta, quad_m).shape[0]
     gate.energy += n
     gate.gradient += n

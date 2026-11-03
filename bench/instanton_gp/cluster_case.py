@@ -132,18 +132,31 @@ def one(use_gp):
     energy = np.full(nq, energy_x)
     # Reference energy is the stationary-point energy, so the action of the
     # collapsed path is the kinetic piece, which is zero.
-    kappa, logk, action, raw_term = _rate(coeff, beta, masses, w, frames, energy, energy_x)
+    kappa, logk, action, raw_term = _rate(
+        coeff, beta, masses, w, frames, energy, energy_x
+    )
     stats = None
     raw_gp = None
     if use_gp:
         gate = Gate(
-            raw, x, energy_x, grad_x * sm, np.zeros_like(h_path[0]), masses,
-            tau=1e-4, hess_step=1e-3, budget=32,
+            raw,
+            x,
+            energy_x,
+            grad_x * sm,
+            np.zeros_like(h_path[0]),
+            masses,
+            tau=1e-4,
+            hess_step=1e-3,
+            budget=32,
         )
         gate.observe_true(x[None, :])
         stats, _true_h, h_gp = gate.hessian_check(x[None, :])
-        w_gp = _mass_weight(np.broadcast_to(h_gp[0], (nq, x.size, x.size)).copy(), masses)
-        _k_gp, _log_gp, _act_gp, raw_gp = _rate(coeff, beta, masses, w_gp, frames, energy, energy_x)
+        w_gp = _mass_weight(
+            np.broadcast_to(h_gp[0], (nq, x.size, x.size)).copy(), masses
+        )
+        _k_gp, _log_gp, _act_gp, raw_gp = _rate(
+            coeff, beta, masses, w_gp, frames, energy, energy_x
+        )
         if raw_gp is None or not np.isfinite(raw_gp):
             raw_gp = None
     search_grad = int(batches["n"])
@@ -178,7 +191,9 @@ def one(use_gp):
         "raw_error": None if raw_gp is None else float(raw_gp - raw_term),
         "residual": residual,
         "n_imaginary": n_imag,
-        "h_c_angstrom": float(np.linalg.norm((x.reshape(-1, 3)[0] - x.reshape(-1, 3)[1]) * BOHR)),
+        "h_c_angstrom": float(
+            np.linalg.norm((x.reshape(-1, 3)[0] - x.reshape(-1, 3)[1]) * BOHR)
+        ),
         "hessian_check": stats,
         "calls": calls,
         "wall_seconds": wall,

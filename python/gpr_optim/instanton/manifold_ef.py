@@ -62,7 +62,10 @@ class ManifoldEnergyForce:
         for i in range(z.shape[0]):
             if self.n and np.min(np.linalg.norm(self.z - z[i], axis=1)) < 1e-8:
                 continue
-            if kept_z and np.min(np.linalg.norm(np.vstack(kept_z) - z[i], axis=1)) < 1e-8:
+            if (
+                kept_z
+                and np.min(np.linalg.norm(np.vstack(kept_z) - z[i], axis=1)) < 1e-8
+            ):
                 continue
             kept_z.append(z[i])
             kept_e.append(energy[i])
@@ -74,7 +77,9 @@ class ManifoldEnergyForce:
         block_g = np.vstack(kept_g)
         self.z = np.vstack([self.z, block_z]) if self.n else block_z
         self.energy = np.concatenate([self.energy, block_e])
-        self.gradient = np.vstack([self.gradient, block_g]) if self.gradient.size else block_g
+        self.gradient = (
+            np.vstack([self.gradient, block_g]) if self.gradient.size else block_g
+        )
         self._ready = False
         return block_z.shape[0]
 
@@ -121,8 +126,14 @@ class ManifoldEnergyForce:
             y = scores[best - 1 : best + 2]
             denom = (x[0] - x[1]) * (x[0] - x[2]) * (x[1] - x[2])
             if denom != 0.0:
-                a = (x[2] * (y[1] - y[0]) + x[1] * (y[0] - y[2]) + x[0] * (y[2] - y[1])) / denom
-                b = (x[2] ** 2 * (y[0] - y[1]) + x[1] ** 2 * (y[2] - y[0]) + x[0] ** 2 * (y[1] - y[2])) / denom
+                a = (
+                    x[2] * (y[1] - y[0]) + x[1] * (y[0] - y[2]) + x[0] * (y[2] - y[1])
+                ) / denom
+                b = (
+                    x[2] ** 2 * (y[0] - y[1])
+                    + x[1] ** 2 * (y[2] - y[0])
+                    + x[0] ** 2 * (y[1] - y[2])
+                ) / denom
                 if a < 0.0:
                     ell = float(np.exp(-b / (2.0 * a)))
                     ell = float(np.clip(ell, grid[0], grid[-1]))
@@ -138,7 +149,8 @@ class ManifoldEnergyForce:
         if (
             self._ready
             and getattr(self, "_factor_n", -1) == self.n
-            and abs(getattr(self, "_factor_ell", 0.0) - self.length_scale) <= 1e-15 * self.length_scale
+            and abs(getattr(self, "_factor_ell", 0.0) - self.length_scale)
+            <= 1e-15 * self.length_scale
         ):
             return
         chol, lower, y, w = self._factors(self.length_scale)
@@ -232,16 +244,16 @@ class ManifoldEnergyForce:
                 cross[:, :, base + 1 : base + 1 + d] = gram
                 c_e[:, base] = kk
                 c_e[:, base + 1 : base + 1 + d] = kk[:, None] * dd
-            rhs = np.concatenate(
-                [cross.reshape(nq * d, nobs).T, c_e.T], axis=1
-            )
+            rhs = np.concatenate([cross.reshape(nq * d, nobs).T, c_e.T], axis=1)
             solved = cho_solve((self._chol, self._lower), rhs, check_finite=False)
             gsol = solved[:, : nq * d].T.reshape(nq, d, nobs)
             quad = np.einsum("qdi,qdi->qd", cross, gsol)
             var_w = np.maximum(1.0 - quad, 0.0)
             std = np.sqrt(np.mean(var_w, axis=1)) / ell
             esol = solved[:, nq * d :].T
-            var_e = self.sigma2 * np.maximum(1.0 - np.einsum("qi,qi->q", c_e, esol), 0.0)
+            var_e = self.sigma2 * np.maximum(
+                1.0 - np.einsum("qi,qi->q", c_e, esol), 0.0
+            )
             self._energy_std = np.sqrt(var_e)
         return mean, grad, hess, std
 
@@ -280,12 +292,14 @@ def _self_test():
     z = rng.normal(size=(6, d))
     # A smooth residual the kernel can represent: one bump.
     centre = np.zeros(d)
+
     def truth(p):
         r2 = np.sum((p - centre) ** 2, axis=-1)
         e = np.exp(-0.5 * r2 / 0.8**2)
         # gradient
         g = e[..., None] * (-(p - centre) / 0.8**2)
         return e, g
+
     e, g = truth(z)
     model.add(z, e, g)
     model.set_length_scale(0.8)

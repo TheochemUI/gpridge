@@ -49,7 +49,12 @@ import sys
 import time
 
 # BLAS reads its thread count when numpy first loads it.
-for _name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+for _name in (
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+):
     os.environ.setdefault(_name, "1")
 
 import numpy as np  # noqa: E402
@@ -93,10 +98,17 @@ def load_inputs():
     z = np.load(os.path.join(INPUTS, "inputs.npz"))
     meta = json.load(open(os.path.join(INPUTS, "inputs.json")))
     return {
-        "x_ts": z["x_ts"], "e_ts": float(z["e_ts"]), "h_ts": z["h_ts"], "masses": z["masses"],
-        "step": float(z["step"]), "accuracy": float(z["scc_accuracy"]), "beta": float(z["beta"]),
+        "x_ts": z["x_ts"],
+        "e_ts": float(z["e_ts"]),
+        "h_ts": z["h_ts"],
+        "masses": z["masses"],
+        "step": float(z["step"]),
+        "accuracy": float(z["scc_accuracy"]),
+        "beta": float(z["beta"]),
         "symbols": json.load(open(os.path.join(HERE, "data", "malo.json")))["symbols"],
-        "eta": float(meta["eta"]), "temperature_K": float(meta["temperature_K"]), "kb": float(meta["kb"]),
+        "eta": float(meta["eta"]),
+        "temperature_K": float(meta["temperature_K"]),
+        "kb": float(meta["kb"]),
     }
 
 
@@ -105,10 +117,15 @@ def saddle_terms(x_ts, e_ts, h_ts, masses, beta):
     q, log_i, _ = _eckart_basis(x_ts, masses)
     inv = 1.0 / np.sqrt(masses)
     p = np.eye(x_ts.size) - q @ q.T
-    top = float(np.max(np.linalg.eigvalsh(p @ (inv[:, None] * h_ts * inv[None, :]) @ p)))
+    top = float(
+        np.max(np.linalg.eigvalsh(p @ (inv[:, None] * h_ts * inv[None, :]) @ p))
+    )
     return {
-        "e_ts": float(e_ts), "log_2sinh": info["log_2sinh"], "log_det_I": float(log_i),
-        "unstable": info["unstable"], "omega_max": math.sqrt(top),
+        "e_ts": float(e_ts),
+        "log_2sinh": info["log_2sinh"],
+        "log_det_I": float(log_i),
+        "unstable": info["unstable"],
+        "omega_max": math.sqrt(top),
     }
 
 
@@ -160,8 +177,13 @@ def ladder(values):
     asymptotic = len(orders) >= 2 and all(round(o) == BEAD_ORDER for o in orders[-2:])
     floor = r2_steps.size >= 2 and abs(r2_steps[-1]) >= abs(r2_steps[-2])
     return {
-        "steps": steps.tolist(), "orders": orders, "r1": r1.tolist(), "r2": r2.tolist(),
-        "r2_steps": r2_steps.tolist(), "asymptotic": bool(asymptotic), "floor": bool(floor),
+        "steps": steps.tolist(),
+        "orders": orders,
+        "r1": r1.tolist(),
+        "r2": r2.tolist(),
+        "r2_steps": r2_steps.tolist(),
+        "asymptotic": bool(asymptotic),
+        "floor": bool(floor),
         "stop": bool(asymptotic and floor),
     }
 
@@ -191,7 +213,9 @@ def main():
     with open(SEED) as handle:
         coeff = np.asarray(json.load(handle)["k56"])
     pool = GFN2Pool(inp["symbols"], accuracy=inp["accuracy"])
-    log(f"beta {beta:.6f}  omega_max {ts['omega_max']:.6e}  N0 {n0}  step {step:.6e}  a {inp['accuracy']:g}")
+    log(
+        f"beta {beta:.6f}  omega_max {ts['omega_max']:.6e}  N0 {n0}  step {step:.6e}  a {inp['accuracy']:g}"
+    )
 
     summary = {
         "description": (
@@ -200,15 +224,23 @@ def main():
             "reference and bar."
         ),
         "system": {
-            "molecule": "malonaldehyde", "symbols": inp["symbols"], "method": "GFN2-xTB",
-            "temperature_K": inp["temperature_K"], "kb": inp["kb"], "beta": beta,
-            "scc_accuracy": inp["accuracy"], "eta": inp["eta"],
+            "molecule": "malonaldehyde",
+            "symbols": inp["symbols"],
+            "method": "GFN2-xTB",
+            "temperature_K": inp["temperature_K"],
+            "kb": inp["kb"],
+            "beta": beta,
+            "scc_accuracy": inp["accuracy"],
+            "eta": inp["eta"],
             "hessian": {"stencil": 5, "step": step},
         },
         "inputs": "run10/logs/inputs.npz",
         "seed": "run9/logs/paths.json k56",
         "saddle": ts,
-        "first_rung": {"N": n0, "rule": "smallest power of two with beta omega_max / N <= 1"},
+        "first_rung": {
+            "N": n0,
+            "rule": "smallest power of two with beta omega_max / N <= 1",
+        },
         "provenance": record,
         "rungs": [],
         "complete": False,
@@ -220,8 +252,19 @@ def main():
     while True:
         t0, c0 = time.perf_counter(), pool.calls
         u, energy, gpot, hs, newton = converge(pool.raw, u, hs, beta, masses, step)
-        rate = banded.rate(u, energy, hs, beta, masses, ts["e_ts"], ts["log_2sinh"], ts["log_det_I"])
-        row = rung_record(rate, u, gpot, beta, masses, newton, pool.calls - c0, time.perf_counter() - t0)
+        rate = banded.rate(
+            u, energy, hs, beta, masses, ts["e_ts"], ts["log_2sinh"], ts["log_det_I"]
+        )
+        row = rung_record(
+            rate,
+            u,
+            gpot,
+            beta,
+            masses,
+            newton,
+            pool.calls - c0,
+            time.perf_counter() - t0,
+        )
         summary["rungs"].append(row)
         lad = ladder([r["ln"] for r in summary["rungs"]])
         summary["ladder"] = lad
@@ -232,13 +275,22 @@ def main():
             f"gradients {row['gradients']}  {row['seconds']:.1f} s"
         )
         if lad["r2_steps"]:
-            log(f"   orders {['%.3f' % o for o in lad['orders']]}  R2 steps {['%.3e' % s for s in lad['r2_steps']]}")
+            log(
+                f"   orders {['%.3f' % o for o in lad['orders']]}  R2 steps {['%.3e' % s for s in lad['r2_steps']]}"
+            )
         if lad["stop"]:
             break
         u, hs = banded.resample(u, hs, n + 1)
         n *= 2
 
-    top = {"N": n, "u": u, "energy": energy, "gpot": gpot, "hs": hs, "ln": summary["rungs"][-1]["ln"]}
+    top = {
+        "N": n,
+        "u": u,
+        "energy": energy,
+        "gpot": gpot,
+        "hs": hs,
+        "ln": summary["rungs"][-1]["ln"],
+    }
     probes = {}
 
     t0, c0 = time.perf_counter(), pool.calls
@@ -248,24 +300,51 @@ def main():
         hs_h = fdstep.hessians(pool.raw, u, h, 5)
         hts_h = fdstep.hessians(pool.raw, inp["x_ts"][None, :], h, 5)[0]
         ts_h = saddle_terms(inp["x_ts"], ts["e_ts"], hts_h, masses, beta)
-        r = banded.rate(u, energy, hs_h, beta, masses, ts_h["e_ts"], ts_h["log_2sinh"], ts_h["log_det_I"])
-        rows.append({"factor": factor, "step": h, "ln": r["ln"], "log_2sinh": ts_h["log_2sinh"],
-                     "minus_run": r["ln"] - top["ln"]})
-        log(f"probe step {factor:g} h*  ln {r['ln']:.12f}  minus run {r['ln'] - top['ln']:+.3e}")
-    probes["step"] = {"rows": rows, "term": max(abs(r["minus_run"]) for r in rows),
-                      "gradients": pool.calls - c0, "seconds": time.perf_counter() - t0}
+        r = banded.rate(
+            u,
+            energy,
+            hs_h,
+            beta,
+            masses,
+            ts_h["e_ts"],
+            ts_h["log_2sinh"],
+            ts_h["log_det_I"],
+        )
+        rows.append(
+            {
+                "factor": factor,
+                "step": h,
+                "ln": r["ln"],
+                "log_2sinh": ts_h["log_2sinh"],
+                "minus_run": r["ln"] - top["ln"],
+            }
+        )
+        log(
+            f"probe step {factor:g} h*  ln {r['ln']:.12f}  minus run {r['ln'] - top['ln']:+.3e}"
+        )
+    probes["step"] = {
+        "rows": rows,
+        "term": max(abs(r["minus_run"]) for r in rows),
+        "gradients": pool.calls - c0,
+        "seconds": time.perf_counter() - t0,
+    }
 
     t0, c0 = time.perf_counter(), pool.calls
     trial = newton_trial(u, gpot, hs, beta, masses)
     e_t, g_t, _ = pool.raw(trial, 1)
     hs_t = fdstep.hessians(pool.raw, trial, step, 5)
-    r = banded.rate(trial, e_t, hs_t, beta, masses, ts["e_ts"], ts["log_2sinh"], ts["log_det_I"])
+    r = banded.rate(
+        trial, e_t, hs_t, beta, masses, ts["e_ts"], ts["log_2sinh"], ts["log_det_I"]
+    )
     probes["newton"] = {
-        "ln": r["ln"], "minus_run": r["ln"] - top["ln"], "term": abs(r["ln"] - top["ln"]),
+        "ln": r["ln"],
+        "minus_run": r["ln"] - top["ln"],
+        "term": abs(r["ln"] - top["ln"]),
         "residual_before": Ring(u, beta, masses).max_mw_gradient(gpot),
         "residual_after": Ring(trial, beta, masses).max_mw_gradient(g_t),
         "step_max": float(np.max(np.abs(trial - u))),
-        "gradients": pool.calls - c0, "seconds": time.perf_counter() - t0,
+        "gradients": pool.calls - c0,
+        "seconds": time.perf_counter() - t0,
     }
     log(f"probe newton  ln {r['ln']:.12f}  minus run {r['ln'] - top['ln']:+.3e}")
     pool.close()
@@ -276,23 +355,48 @@ def main():
     for factor in SCC_PROBES:
         acc = factor * inp["accuracy"]
         probe_pool = GFN2Pool(inp["symbols"], accuracy=acc)
-        x_a, e_a, _g_a, h_a, saddle_hist = refine_saddle(probe_pool.raw, inp["x_ts"], masses, step)
+        x_a, e_a, _g_a, h_a, saddle_hist = refine_saddle(
+            probe_pool.raw, inp["x_ts"], masses, step
+        )
         ts_a = saddle_terms(x_a, e_a, h_a, masses, beta)
-        u_a, en_a, g_a, hs_a, newton_a = converge(probe_pool.raw, u, hs, beta, masses, step)
-        r = banded.rate(u_a, en_a, hs_a, beta, masses, ts_a["e_ts"], ts_a["log_2sinh"], ts_a["log_det_I"])
+        u_a, en_a, g_a, hs_a, newton_a = converge(
+            probe_pool.raw, u, hs, beta, masses, step
+        )
+        r = banded.rate(
+            u_a,
+            en_a,
+            hs_a,
+            beta,
+            masses,
+            ts_a["e_ts"],
+            ts_a["log_2sinh"],
+            ts_a["log_det_I"],
+        )
         calls += probe_pool.calls
         probe_pool.close()
-        rows.append({
-            "factor": factor, "accuracy": acc, "ln": r["ln"], "minus_run": r["ln"] - top["ln"],
-            "saddle_energy_minus_run": ts_a["e_ts"] - ts["e_ts"],
-            "log_2sinh_minus_run": ts_a["log_2sinh"] - ts["log_2sinh"],
-            "ring_shift_max": float(np.max(np.abs(u_a - u))),
-            "residual": Ring(u_a, beta, masses).max_mw_gradient(g_a),
-            "newton": newton_a, "saddle_newton": saddle_hist,
-        })
-        log(f"probe accuracy {acc:g}  ln {r['ln']:.12f}  minus run {r['ln'] - top['ln']:+.3e}")
-    probes["scc"] = {"rows": rows, "term": max(abs(r["minus_run"]) for r in rows),
-                     "gradients": calls, "seconds": time.perf_counter() - t0}
+        rows.append(
+            {
+                "factor": factor,
+                "accuracy": acc,
+                "ln": r["ln"],
+                "minus_run": r["ln"] - top["ln"],
+                "saddle_energy_minus_run": ts_a["e_ts"] - ts["e_ts"],
+                "log_2sinh_minus_run": ts_a["log_2sinh"] - ts["log_2sinh"],
+                "ring_shift_max": float(np.max(np.abs(u_a - u))),
+                "residual": Ring(u_a, beta, masses).max_mw_gradient(g_a),
+                "newton": newton_a,
+                "saddle_newton": saddle_hist,
+            }
+        )
+        log(
+            f"probe accuracy {acc:g}  ln {r['ln']:.12f}  minus run {r['ln'] - top['ln']:+.3e}"
+        )
+    probes["scc"] = {
+        "rows": rows,
+        "term": max(abs(r["minus_run"]) for r in rows),
+        "gradients": calls,
+        "seconds": time.perf_counter() - t0,
+    }
 
     lad = summary["ladder"]
     r2 = lad["r2"][-1]
@@ -302,7 +406,11 @@ def main():
     bar = remainder + amplification * per_rung
     summary["probes"] = probes
     summary["probe_rung"] = top["N"]
-    summary["reference"] = {"ln": r2, "kappa": math.exp(r2), "rungs": [r["N"] for r in summary["rungs"][-3:]]}
+    summary["reference"] = {
+        "ln": r2,
+        "kappa": math.exp(r2),
+        "rungs": [r["N"] for r in summary["rungs"][-3:]],
+    }
     summary["budget"] = {
         "r2_remainder": remainder,
         "step": probes["step"]["term"],
@@ -315,9 +423,11 @@ def main():
     summary["complete"] = True
     record["finished"] = provenance.now()
     write(summary)
-    log(f"reference ln {r2:.12f}  kappa {math.exp(r2):.6f}  bar {bar:.3e}  "
+    log(
+        f"reference ln {r2:.12f}  kappa {math.exp(r2):.6f}  bar {bar:.3e}  "
         f"(remainder {remainder:.3e}, step {probes['step']['term']:.3e}, "
-        f"scc {probes['scc']['term']:.3e}, newton {probes['newton']['term']:.3e})")
+        f"scc {probes['scc']['term']:.3e}, newton {probes['newton']['term']:.3e})"
+    )
 
 
 if __name__ == "__main__":

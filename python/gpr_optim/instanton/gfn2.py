@@ -13,7 +13,12 @@ import os
 import numpy as np
 
 AMU = 1822.8885
-MASS = {"H": 1.00794 * AMU, "D": 2.01410177811 * AMU, "C": 12.0107 * AMU, "O": 15.9994 * AMU}
+MASS = {
+    "H": 1.00794 * AMU,
+    "D": 2.01410177811 * AMU,
+    "C": 12.0107 * AMU,
+    "O": 15.9994 * AMU,
+}
 ZNUM = {"H": 1, "D": 1, "C": 6, "O": 8}
 
 
@@ -44,12 +49,16 @@ class GFN2:
         os.dup2(null, 1)
         try:
             for i, frame in enumerate(x):
-                calc = Calculator("GFN2-xTB", self.numbers, frame, charge=0.0, uhf=self.uhf)
+                calc = Calculator(
+                    "GFN2-xTB", self.numbers, frame, charge=0.0, uhf=self.uhf
+                )
                 calc.set("accuracy", self.accuracy)
                 result = calc.singlepoint()
                 energy[i] = float(result.get("energy"))
                 if deriv >= 1:
-                    grad[i] = np.asarray(result.get("gradient"), dtype=np.float64).reshape(-1)
+                    grad[i] = np.asarray(
+                        result.get("gradient"), dtype=np.float64
+                    ).reshape(-1)
         finally:
             os.dup2(saved, 1)
             os.close(saved)
@@ -89,7 +98,8 @@ class GFN2Pool:
         self.calls = 0
         ctx = mp.get_context("fork")
         self._pool = ctx.Pool(
-            self.workers, initializer=_pool_init,
+            self.workers,
+            initializer=_pool_init,
             initargs=(self.symbols, int(uhf), self.accuracy),
         )
 
@@ -99,7 +109,7 @@ class GFN2Pool:
         self.calls += n
         # multiprocessing.Pool.map's default split: four chunks per worker.
         size = max(1, -(-n // (4 * self.workers)))
-        chunks = [x[i:i + size] for i in range(0, n, size)]
+        chunks = [x[i : i + size] for i in range(0, n, size)]
         out = self._pool.map(_pool_eval, chunks)
         energy = np.concatenate([o[0] for o in out])
         grad = np.concatenate([o[1] for o in out])
