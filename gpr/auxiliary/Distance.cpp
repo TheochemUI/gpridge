@@ -12,6 +12,7 @@
 
 #include "Distance.h"
 
+#include "FarField.h"
 #include "MinImage.h"
 #include "PairCutoff.h"
 #ifdef USE_HIGHWAY
@@ -19,6 +20,7 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <cfloat>
 #include <cmath>
 #include <limits>
@@ -327,6 +329,16 @@ Distance::Distance() { }
 
 Distance::~Distance() { }
 
+void Distance::setFarFieldRadius(double radius)
+{
+    if (!(radius >= 0.0) || !std::isfinite(radius)) {
+        throw std::invalid_argument(
+            "far-field radius must be finite and non-negative");
+    }
+    far_field_radius_ = radius;
+    clearCache();
+}
+
 void Distance::inverseDistancesToPoint(const double* data, Eigen::Index cols,
                                        Eigen::Index off, double fx, double fy,
                                        double fz, Eigen::Index n, double* out,
@@ -579,15 +591,74 @@ double Distance::range_at(const gpr::Coord& positions,
     return distances.size() == 0 ? 0.0 : distances.maxCoeff();
 }
 
+namespace {
+
+void addFarDipole(const double* x1, Eigen::Index x1_cols, Eigen::Index n1,
+                  const double* x2, Eigen::Index x2_cols, Eigen::Index n2,
+                  Eigen::Index atom, const double* frozen,
+                  Eigen::Index n_frozen, const gpr::AtomsConfiguration& conf,
+                  const gpr::FieldMatrixd& s2,
+                  const gpr::geometry::PairBox& box, double radius, double sign,
+                  gpr::FieldMatrixd* total,
+                  std::vector<gpr::FieldMatrixd>* per_type)
+{
+    if (!(radius > 0.0) || n1 == 0 || n_frozen == 0) return;
+    const double* centre = farFieldCentre(conf, atom);
+    const Eigen::Index n_pt = s2.cols();
+    std::vector<std::array<double, 9>> tensor(static_cast<std::size_t>(n_pt));
+    bool any = false;
+    for (Eigen::Index i = 0; i < n_frozen; ++i) {
+        const double* source = frozen + 3 * i;
+        if (!farFromCentre(box, centre, source, radius)) continue;
+        const gpr::Index_t pt = conf.pairtype(conf.atoms_froz_active.type(0, i),
+                                              conf.atoms_mov.type(0, atom));
+        if (pt == static_cast<gpr::Index_t>(EMPTY) ||
+            static_cast<Eigen::Index>(pt) >= n_pt)
+            continue;
+        double r[3];
+        box.displacement(source, centre, r);
+        const double two_s2 = 2.0 * s2(0, static_cast<Eigen::Index>(pt));
+        double block[3][3];
+        for (int a = 0; a < 9; ++a)
+            block[a / 3][a % 3] = tensor[static_cast<std::size_t>(pt)][a];
+        addFarSource(block, r, two_s2);
+        for (int a = 0; a < 9; ++a)
+            tensor[static_cast<std::size_t>(pt)][a] = block[a / 3][a % 3];
+        any = true;
+    }
+    if (!any) return;
+    for (Eigen::Index n = 0; n < n1; ++n) {
+        const double* left = x1 + n * x1_cols + 3 * atom;
+        for (Eigen::Index m = 0; m < n2; ++m) {
+            const double* right = x2 + m * x2_cols + 3 * atom;
+            double delta[3];
+            farFieldDifference(box, centre, left, right, delta);
+            for (Eigen::Index pt = 0; pt < n_pt; ++pt) {
+                const auto& stored = tensor[static_cast<std::size_t>(pt)];
+                double block[3][3];
+                for (int a = 0; a < 9; ++a)
+                    block[a / 3][a % 3] = stored[a];
+                const double quad = sign * farQuadratic(block, delta);
+                if (quad == 0.0) continue;
+                if (total != nullptr) (*total)(n, m) += quad;
+                if (per_type != nullptr)
+                    (*per_type)[static_cast<std::size_t>(pt)](n, m) += quad;
+            }
+        }
+    }
+}
+
+}  // namespace
+
 void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                        const gpr::AtomsConfiguration& conf_info,
                        const gpr::FieldMatrixd& lengthscale,
                        gpr::FieldMatrixd& dist, bool take_sqrt)
 {
-    if (conf_info.pair_cutoff > 0.0) {
+    if (conf_info.pair_cutoff > 0.0 || far_field_radius_ > 0.0) {
         dist = gpr::FieldMatrixd::Zero(x1.rows(), x2.rows());
-        for (const auto& part:
-             gpr::cutoffPairSquaredDistances(x1, x2, conf_info, lengthscale))
+        for (const auto& part: gpr::radialPairSquaredDistances(
+                 x1, x2, conf_info, lengthscale, far_field_radius_))
             dist += part;
         if (take_sqrt) dist = dist.array().sqrt().matrix();
         return;
@@ -697,6 +768,10 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                     conf_info.pairtype(conf_info.atoms_froz_active.type(0, i),
                                        conf_info.atoms_mov.type(0, j));
                 if (!isActivePairtype(pt, s2.cols())) continue;
+                if (far_field_radius_ > 0.0 && n1 > 0 &&
+                    farFromCentre(box, farFieldCentre(conf_info, j), froz_pos,
+                                  far_field_radius_))
+                    continue;
                 double s2_val = s2(0, pt);
                 double two_s2 = 2. * s2_val;
                 const Eigen::Index x2_off_j = 3 * j;
@@ -731,6 +806,11 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
 #endif
                 }
             }
+            if (far_field_radius_ > 0.0) {
+                addFarDipole(x1_data, x1_cols, n1, x2_data, x2_cols, n2, j,
+                             froz_data, N_fro, conf_info, s2, box,
+                             far_field_radius_, 1.0, &dist, nullptr);
+            }
         }
     }
 
@@ -745,8 +825,9 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                            const gpr::FieldMatrixd& lengthscale,
                            std::vector<gpr::FieldMatrixd>& dist)
 {
-    if (conf_info.pair_cutoff > 0.0) {
-        dist = gpr::cutoffPairSquaredDistances(x1, x2, conf_info, lengthscale);
+    if (conf_info.pair_cutoff > 0.0 || far_field_radius_ > 0.0) {
+        dist = gpr::radialPairSquaredDistances(x1, x2, conf_info, lengthscale,
+                                               far_field_radius_);
         for (auto& part: dist)
             part = -part;
         return;
@@ -845,6 +926,10 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                     conf_info.pairtype(conf_info.atoms_froz_active.type(0, i),
                                        conf_info.atoms_mov.type(0, j));
                 if (!isActivePairtype(pt, s2.cols())) continue;
+                if (far_field_radius_ > 0.0 && n1 > 0 &&
+                    farFromCentre(box, farFieldCentre(conf_info, j), froz_pos,
+                                  far_field_radius_))
+                    continue;
                 double s2_val = s2(0, pt);
                 double two_s2 = 2. * s2_val;
                 const Eigen::Index x2_off_j = 3 * j;
@@ -878,6 +963,11 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                     }
 #endif
                 }
+            }
+            if (far_field_radius_ > 0.0) {
+                addFarDipole(x1_data, x1_cols, n1, x2_data, x2_cols, n2, j,
+                             froz_data, N_fro, conf_info, s2, box,
+                             far_field_radius_, -1.0, nullptr, &dist);
             }
         }
     }
@@ -1149,7 +1239,7 @@ void Distance::dist_at_cached(const gpr::Coord& x1, const gpr::Coord& x2,
                               const gpr::FieldMatrixd& lengthscale,
                               gpr::FieldMatrixd& dist)
 {
-    if (conf_info.pair_cutoff > 0.0 ||
+    if (far_field_radius_ > 0.0 || conf_info.pair_cutoff > 0.0 ||
         !cache_.matches(x1, x2, conf_info.cell)) {
         dist_at(x1, x2, conf_info, lengthscale, dist);
         return;
@@ -1165,7 +1255,7 @@ void Distance::dist_at_cached_sq(const gpr::Coord& x1, const gpr::Coord& x2,
                                  const gpr::FieldMatrixd& lengthscale,
                                  gpr::FieldMatrixd& dist_sq)
 {
-    if (conf_info.pair_cutoff > 0.0 ||
+    if (far_field_radius_ > 0.0 || conf_info.pair_cutoff > 0.0 ||
         !cache_.matches(x1, x2, conf_info.cell)) {
         dist_at(x1, x2, conf_info, lengthscale, dist_sq, /*take_sqrt=*/false);
         return;

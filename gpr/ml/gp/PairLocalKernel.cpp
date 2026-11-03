@@ -27,6 +27,13 @@ bool activePairtype(const AtomsConfiguration& configuration, Index_t pt)
 bool buildGeometry(const AtomsConfiguration& configuration,
                    const Eigen::MatrixXd& positions, Geometry& geometry)
 {
+    return buildGeometry(configuration, positions, geometry, 0.0);
+}
+
+bool buildGeometry(const AtomsConfiguration& configuration,
+                   const Eigen::MatrixXd& positions, Geometry& geometry,
+                   double far_radius)
+{
     geometry = Geometry{};
     const Eigen::Index n_mov = configuration.atoms_mov.type.size();
     const Eigen::Index n_fro = configuration.atoms_froz_active.type.size();
@@ -35,6 +42,34 @@ bool buildGeometry(const AtomsConfiguration& configuration,
     if (n_conf <= 0 || n_mov <= 0 || positions.cols() < dof ||
         configuration.n_pt <= 0)
         return false;
+    if (far_radius > 0.0) {
+        const auto rows = radialPairFeatures(positions.leftCols(dof),
+                                             configuration, far_radius);
+        const Eigen::Index features = rows.front().size();
+        geometry.n_conf = n_conf;
+        geometry.dof = dof;
+        geometry.n_pt = configuration.n_pt;
+        geometry.q.resize(n_conf, features);
+        geometry.grad.resize(n_conf, 3 * features);
+        for (const auto& feature: rows.front())
+            geometry.pairs.push_back({feature.first,
+                                      feature.second < n_mov
+                                          ? feature.second
+                                          : -1 - (feature.second - n_mov),
+                                      feature.type});
+        for (Eigen::Index c = 0; c < n_conf; ++c) {
+            if (static_cast<Eigen::Index>(rows[c].size()) != features)
+                throw std::logic_error(
+                    "far-field feature vocabulary changed across rows");
+            for (Eigen::Index f = 0; f < features; ++f) {
+                geometry.q(c, f) = rows[c][f].value;
+                geometry.grad.block(c, 3 * f, 1, 3) =
+                    rows[c][f].gradient.transpose();
+            }
+        }
+        geometry.valid = true;
+        return true;
+    }
     std::vector<Pair> pairs;
     pairs.reserve(
         static_cast<std::size_t>(n_mov * (n_mov - 1) / 2 + n_mov * n_fro));
@@ -591,6 +626,17 @@ bool TiledLayoutSource::prepare(
     const Eigen::VectorXd& left_ind, const Eigen::MatrixXd& right,
     Eigen::Index right_tile, const Eigen::VectorXd& right_ind)
 {
+    return prepare(configuration, theta, left, left_tile, left_ind, right,
+                   right_tile, right_ind, 0.0);
+}
+
+bool TiledLayoutSource::prepare(
+    const AtomsConfiguration& configuration, const Eigen::VectorXd& theta,
+    const Eigen::MatrixXd& left, Eigen::Index left_tile,
+    const Eigen::VectorXd& left_ind, const Eigen::MatrixXd& right,
+    Eigen::Index right_tile, const Eigen::VectorXd& right_ind,
+    double far_radius)
+{
     evaluator_.reset();
     const Eigen::Index dof = 3 * configuration.atoms_mov.type.size();
     if (dof <= 0 || left_tile != dof + 1 || right_tile != dof + 1) return false;
@@ -601,10 +647,12 @@ bool TiledLayoutSource::prepare(
     if (!positionsOf(left, left_tile, dof, left_positions) ||
         !positionsOf(right, right_tile, dof, right_positions))
         return false;
-    if (!buildGeometry(configuration, left_positions, left_)) return false;
+    if (!buildGeometry(configuration, left_positions, left_, far_radius))
+        return false;
     if (&left == &right && left_tile == right_tile) {
         right_ = left_;
-    } else if (!buildGeometry(configuration, right_positions, right_)) {
+    } else if (!buildGeometry(configuration, right_positions, right_,
+                              far_radius)) {
         return false;
     }
     weights_ = weightsFromLogParameters(theta, left_.n_pt);

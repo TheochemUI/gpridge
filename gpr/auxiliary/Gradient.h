@@ -114,6 +114,13 @@ public:
      *                    (cumulative across (dims1, dims2); see INVARIANT)
      * @param derivatives_pt Field of pairtype derivatives
      */
+    /// Same radius convention as Distance::setFarFieldRadius.
+    void setFarFieldRadius(double radius);
+    [[nodiscard]] double farFieldRadius() const
+    {
+        return far_field_radius_;
+    }
+
     void calculateDerivativesDiffDim(
         const gpr::Coord& x1, const gpr::Coord& x2,
         const gpr::AtomsConfiguration& conf_info,
@@ -124,6 +131,8 @@ public:
         gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt);
 
 private:
+    double far_field_radius_ = 0.0;
+
     /**
      * @brief Calculate derivative
      *
@@ -259,6 +268,15 @@ private:
         gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt,
         std::vector<double>& invr2_scratch,
         std::vector<double>& deriv2_scratch);
+
+    void accumulateFarFieldDerivatives(
+        const gpr::Coord& x1, const gpr::Coord& x2,
+        const gpr::AtomsConfiguration& conf_info,
+        const gpr::FieldMatrixd& lengthScale, gpr::Index_t moving,
+        gpr::Index_t direction_x1, gpr::Index_t direction_x2,
+        uint8_t calc_options, gpr::FieldMatrixd& D1, gpr::FieldMatrixd& D2,
+        gpr::FieldMatrixd& D12,
+        gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& derivatives_pt) const;
 
     /**
      * @brief Resize derivative field and filed of pairtype derivatives.

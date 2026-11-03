@@ -354,6 +354,15 @@ public:
         cache_.clear();
     }
 
+    /// Moving-frozen pairs at or beyond radius from atoms_mov.positions use
+    /// the dipole tensor about that fixed model reference. Query coordinates
+    /// use its local minimum-image chart. Zero keeps every pair exact.
+    void setFarFieldRadius(double radius);
+    [[nodiscard]] double farFieldRadius() const
+    {
+        return far_field_radius_;
+    }
+
 private:
     /// Below this many elements the staging pass plus the cross-TU dispatch
     /// cost more than the vector arithmetic saves. Measured: n=10 batches
@@ -432,6 +441,7 @@ private:
         const gpr::FieldMatrixd& lengthscale, gpr::FieldMatrixd& dist);
 
     InverseDistanceCache cache_;
+    double far_field_radius_ = 0.0;
     // Scratch for the x1 inverse distances, batched the same way as x2 so the
     // reciprocal square root is evaluated SIMD-wide instead of once per
     // configuration inside the accumulation loop.
