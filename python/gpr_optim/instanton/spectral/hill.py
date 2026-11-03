@@ -89,8 +89,9 @@ def _exterior_matrix(n, omega, beta, modes, j_cut):
     """Exterior pair sums for every curvature pair, shape (d, d)."""
     if j_cut is None:
         j_cut = max(4000, 8 * int(modes))
-    lo = max(-modes, -modes + n)
     hi = min(modes, modes + n)
+    # For |n| > 2M no pair is interior, and the two ranges must not overlap.
+    lo = min(max(-modes, -modes + n), hi + 1)
     js = np.concatenate((np.arange(-j_cut, lo), np.arange(hi + 1, j_cut + 1)))
     nu = (2.0 * math.pi / beta) ** 2
     left = nu * js[:, None] ** 2 + omega[None, :]
@@ -162,8 +163,9 @@ def _exterior_direct(n, oa, ob, beta, modes, j_cut=None):
     The exterior is accumulated on its own, and the far tails use the
     dimensionless 1/j^4 .. 1/j^10 expansion integrated from a cutoff.
     """
-    lo = max(-modes, -modes + n)
     hi = min(modes, modes + n)
+    # For |n| > 2M no pair is interior, and the two ranges must not overlap.
+    lo = min(max(-modes, -modes + n), hi + 1)
     # Near shell, direct. Beyond j_cut the integrand is the asymptotic series.
     if j_cut is None:
         j_cut = max(4000, 8 * modes)
