@@ -62,7 +62,6 @@ def _mass_weight(hess, masses):
 def _gp_solve(raw, pes, x_ts, e_ts, h_ts, masses, beta, coeff, ks, clock, t0):
     """Gradient search, one Hessian polish if needed, true Hill grid."""
     stages = []
-    total_grad = 0
     for i, k in enumerate(ks):
         tol = 1e-7 if i else 1e-6
         grown = np.zeros((k, coeff.shape[1]))
@@ -151,7 +150,6 @@ def _hess_options(coeff, beta, masses, h_ref, w_true, frames, energy, x_ts, e_ts
     Hessian-vector product would return. The cost column is the number of
     displaced gradients that product takes (two per direction per bead).
     """
-    from hill import hill_log_ratio
 
     n_unique = frames.shape[0] // 2 + 1
     h_true = _scatter_fold(

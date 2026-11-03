@@ -199,8 +199,6 @@ def run(temperature, kind, tau, tau_h):
         stages = [(10, 1e-9, 8, 0.25)]
         nq = 256
     if kind in ("gp", "hybrid"):
-        # Saddle gradient is the linear term of the quadratic mean.
-        g_ts = h_ts @ np.zeros_like(x_ts)
         # The stored saddle is stationary; the analytic gradient is measured once.
         e0, g0, _ = raw(x_ts[None, :], 1)
         gate = Gate(raw, x_ts, e0[0], g0[0], h_ts, MASSES, tau=tau, tau_h=tau_h)
@@ -253,7 +251,6 @@ def run(temperature, kind, tau, tau_h):
         theta, _, _ = cc_grid(dealias_M(coeff.shape[0]), beta)
         pts = cosine_at(coeff, theta)
         # GP Hessian with the gate forced to predict, then true Hessian.
-        saved = gate._disable
         gate._disable = False
         _, _, h_gp, std, _ = None, None, None, None, None
         z = gate.to_z(pts)
@@ -312,7 +309,6 @@ def run(temperature, kind, tau, tau_h):
         print("node recon", float(np.max(np.abs(recon - h_nodes))))
         pick = np.linspace(0, nq - 1, 8).astype(int)
         acc_u = np.empty((len(pick), 18, 18))
-        xu = frames_u if False else None
         # frames are built just below; sample the same tau here.
         tau_u = np.arange(nq) * beta / nq
         xu = cosine_path(coeff, beta, tau_u)[0][pick]

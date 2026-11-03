@@ -1185,7 +1185,6 @@ def _self_test():
     step = 1e-6
     i, j = 0, 1
     base = x[i].copy()
-    e0 = k[i, j]
     fd_a = np.zeros(d)
     for a in range(d):
         xp = base.copy()
@@ -1394,16 +1393,6 @@ def run_coupled(kind, raw, x_ts, e_ts, h_ts, masses, beta, static):
                 out_g = np.zeros_like(x)
                 out_h = np.zeros((x.shape[0], x.shape[1], x.shape[1]))
                 for sel, piece in gates:
-                    if x.shape[0] == nodes.shape[0]:
-                        idx = sel
-                    else:
-                        # Assign by mass-weighted distance to this segment's nodes.
-                        zq = (x - x_ts) * np.sqrt(masses)
-                        zt = (nodes[sel] - x_ts) * np.sqrt(masses)
-                        dist = np.linalg.norm(zq[:, None, :] - zt[None, :, :], axis=-1)
-                        idx = np.where(np.argmin(dist, axis=1) >= 0)[0]
-                        # Each query is claimed by the closest segment below.
-                        idx = np.array([], dtype=int)
                     if x.shape[0] == nodes.shape[0]:
                         block = x[sel]
                         e, g, h = piece.mean_pes(block, deriv if deriv >= 1 else 0)
