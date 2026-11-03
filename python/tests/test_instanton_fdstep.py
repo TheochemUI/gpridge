@@ -111,3 +111,26 @@ def test_optimal_step_balances_the_bound():
 
     assert bound(h) <= bound(0.9 * h) and bound(h) <= bound(1.1 * h)
     assert h == pytest.approx((11.25 * delta / g5) ** 0.2)
+
+
+def test_true_potential_five_point_hessian():
+    from gpr_optim.instanton.solve import TruePotential
+
+    a = np.array([0.5, 1.5, 2.0])
+    raw, hess = _sextic(a)
+    x = np.array([[0.2, -0.4, 0.6], [0.1, 0.3, -0.5]])
+    pot = TruePotential(raw, step=1e-3, stencil=5)
+    _, _, h = pot.pes(x, 2)
+    assert pot.displaced_gradients == 4 * 3 * 2
+    for i in range(2):
+        assert np.max(np.abs(h[i] - hess(x[i]))) < 1e-8
+
+
+def test_true_potential_default_stays_three_point():
+    from gpr_optim.instanton.solve import TruePotential
+
+    raw = _quartic()
+    pot = TruePotential(raw, step=1e-3)
+    pot.pes(np.array([[0.3, -0.7, 1.1]]), 2)
+    assert pot.stencil == 3
+    assert pot.displaced_gradients == 2 * 3
