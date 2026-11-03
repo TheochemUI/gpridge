@@ -49,8 +49,8 @@ TEST(FarFieldRFFModel, MeanAndVarianceUseTheKernelReferenceFeatureMap)
     kernel.setLengthScale(0.01);
     kernel.setFarFieldRadius(4.0);
     gpr::RFFModel model;
-    model.build(kernel, stale_configuration, trainingObservations(), 32,
-                1e-4, 1e-4);
+    model.build(kernel, stale_configuration, trainingObservations(), 32, 1e-4,
+                1e-4);
     ASSERT_TRUE(model.isBuilt());
 
     gpr::Observation query;
@@ -70,8 +70,8 @@ TEST(FarFieldRFFModel, MeanAndVarianceUseTheKernelReferenceFeatureMap)
     shifted.R(0, 0) -= step;
     shifted.R(1, 0) += step;
     model.calculatePotential(shifted);
-    EXPECT_NEAR(query.G(0, 0),
-                (shifted.E(0, 1) - shifted.E(0, 0)) / (2 * step), 1e-8);
+    EXPECT_NEAR(query.G(0, 0), (shifted.E(0, 1) - shifted.E(0, 0)) / (2 * step),
+                1e-8);
 
     model.calculateVariance(query);
     EXPECT_EQ(query.E(0, 0), query.E(0, 1));

@@ -2709,8 +2709,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                                               .transpose()
                                               .cwiseQuotient(root);
                 const double length = mode.dot(s);
-                if (!y.allFinite() || !(length > 0.0) ||
-                    !std::isfinite(length))
+                if (!y.allFinite() || !(length > 0.0) || !std::isfinite(length))
                     return false;
                 measured_basis.col(j) = mode;
                 measured_actions.col(j) = y / length;
@@ -2797,10 +2796,9 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         // allowance, relative to the predicted change; a signed ratio of
         // the changes would accept a step whose maximized mode fell while
         // the transverse modes fell further.
-        const double defect =
-            std::max(0.0, std::abs(measured_energy_change -
-                                   predicted_energy_change) -
-                              energy_floor);
+        const double defect = std::max(
+            0.0, std::abs(measured_energy_change - predicted_energy_change) -
+                     energy_floor);
         const double ratio =
             defect == 0.0 ? 1.0
             : std::abs(predicted_energy_change) > 0.0
@@ -2823,11 +2821,10 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 << ", mode gradients " << projected(0) << " "
                 << (n > 1 ? projected(1) : 0.0) << ", step "
                 << displacement.norm() << " of radius " << radius
-                << ", RFO scaling " << proposal.scaling
-                << ", hard case " << proposal.hard_case << ", agreement "
-                << agreement << ", gradient defect " << gradient_defect
-                << ", ratio " << ratio
-                << (accepted ? ", accepted" : ", rejected") << "\n";
+                << ", RFO scaling " << proposal.scaling << ", hard case "
+                << proposal.hard_case << ", agreement " << agreement
+                << ", gradient defect " << gradient_defect << ", ratio "
+                << ratio << (accepted ? ", accepted" : ", rejected") << "\n";
         if (!accepted) {
             radius *= trust_config.shrink_factor;
             ++rejected;
@@ -2917,19 +2914,22 @@ bool AtomicDimer::commitExternallyCertifiedRefinement(
     double resolution = std::numeric_limits<double>::infinity();
     const auto prepare = [&]() {
         const Eigen::Index dimension = raw_center.R.cols();
-        const Eigen::Index physical_dimension = certified_mass_weighted_basis.cols();
+        const Eigen::Index physical_dimension =
+            certified_mass_weighted_basis.cols();
         if (!external_terminal_certificate_ || !first_order_certificate ||
             !last_refinement_reached_index_one_ || gpr_model == nullptr ||
-            !curvature_requires_full_refit_ || hasOptimizedCurrentObservedData() ||
-            dimension < 6 || dimension % 3 != 0 ||
-            raw_center.R.rows() != 1 || !raw_center.R.allFinite() ||
-            raw_center.E.rows() != 1 || raw_center.E.cols() != 1 ||
-            !raw_center.E.allFinite() || raw_center.G.rows() != 1 ||
-            raw_center.G.cols() != dimension || !raw_center.G.allFinite() ||
-            E_zero_level.rows() != 1 || E_zero_level.cols() != 1 ||
-            !E_zero_level.allFinite() || middle_point_init.R.rows() != 1 ||
+            !curvature_requires_full_refit_ ||
+            hasOptimizedCurrentObservedData() || dimension < 6 ||
+            dimension % 3 != 0 || raw_center.R.rows() != 1 ||
+            !raw_center.R.allFinite() || raw_center.E.rows() != 1 ||
+            raw_center.E.cols() != 1 || !raw_center.E.allFinite() ||
+            raw_center.G.rows() != 1 || raw_center.G.cols() != dimension ||
+            !raw_center.G.allFinite() || E_zero_level.rows() != 1 ||
+            E_zero_level.cols() != 1 || !E_zero_level.allFinite() ||
+            middle_point_init.R.rows() != 1 ||
             middle_point_init.R.cols() != dimension ||
-            middle_point_init.E.rows() != 1 || middle_point_init.E.cols() != 1 ||
+            middle_point_init.E.rows() != 1 ||
+            middle_point_init.E.cols() != 1 ||
             middle_point_init.G.rows() != 1 ||
             middle_point_init.G.cols() != dimension ||
             !(raw_center.R.array() == middle_point_init.R.array()).all() ||
@@ -2947,9 +2947,11 @@ bool AtomicDimer::commitExternallyCertifiedRefinement(
         setup.cutOffEnergy(E_zero_level, relative_center.E);
         if (!relative_center.E.allFinite() ||
             !std::isfinite(relative_center.E(0, 0) + E_zero_level(0, 0)) ||
-            relative_center.E(0, 0) + E_zero_level(0, 0) != raw_center.E(0, 0) ||
+            relative_center.E(0, 0) + E_zero_level(0, 0) !=
+                raw_center.E(0, 0) ||
             !(relative_center.E.array() == middle_point_init.E.array()).all() ||
-            !(forceNormForConvergence(relative_center) < stop_citeria_dimer.force) ||
+            !(forceNormForConvergence(relative_center) <
+              stop_citeria_dimer.force) ||
             (std::isfinite(saddle_energy_floor_) &&
              raw_center.E(0, 0) < saddle_energy_floor_) ||
             (std::isfinite(measured_energy_ceiling_) &&
@@ -2958,7 +2960,8 @@ bool AtomicDimer::commitExternallyCertifiedRefinement(
 
         Eigen::VectorXd masses;
         try {
-            masses = gpr::optim::movingAtomicMasses(atoms_config, dimension / 3);
+            masses =
+                gpr::optim::movingAtomicMasses(atoms_config, dimension / 3);
         } catch (const std::invalid_argument&) {
             return false;
         }
@@ -2974,17 +2977,16 @@ bool AtomicDimer::commitExternallyCertifiedRefinement(
         if (!gram.allFinite()) return false;
         const Eigen::LLT<Eigen::MatrixXd> gram_factor(gram);
         if (gram_factor.info() != Eigen::Success) return false;
-        symmetric =
-            0.5 * certified_cartesian_hessian +
-            0.5 * certified_cartesian_hessian.transpose();
+        symmetric = 0.5 * certified_cartesian_hessian +
+                    0.5 * certified_cartesian_hessian.transpose();
         const Eigen::MatrixXd reduced =
             cartesian_basis.transpose() * symmetric * cartesian_basis;
         if (!reduced.allFinite()) return false;
         // The supplied chart spans the certifier's complete physical space.
         // Its mass-weighted Gram matrix keeps the selected mode independent
         // of normalization and mixing of the supplied chart columns.
-        const Eigen::GeneralizedSelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
-            0.5 * (reduced + reduced.transpose()), gram);
+        const Eigen::GeneralizedSelfAdjointEigenSolver<Eigen::MatrixXd>
+            spectrum(0.5 * (reduced + reduced.transpose()), gram);
         if (spectrum.info() != Eigen::Success ||
             !spectrum.eigenvalues().allFinite())
             return false;
@@ -2993,17 +2995,17 @@ bool AtomicDimer::commitExternallyCertifiedRefinement(
             Eigen::MatrixXd::Identity(dimension, physical_dimension);
         for (Eigen::Index atom = 0; atom < masses.size(); ++atom)
             physical.middleRows(3 * atom, 3) /= std::sqrt(masses(atom));
-        const Eigen::MatrixXd measured = physical.transpose() *
-                                         certified_cartesian_hessian * physical;
+        const Eigen::MatrixXd measured =
+            physical.transpose() * certified_cartesian_hessian * physical;
         if (!measured.allFinite()) return false;
         const Eigen::MatrixXd skew = 0.5 * (measured - measured.transpose());
         const Eigen::JacobiSVD<Eigen::MatrixXd> error_spectrum(skew);
         if (!error_spectrum.singularValues().allFinite()) return false;
-        const double weighted_resolution = std::max(
-            error_spectrum.singularValues().maxCoeff(),
-            std::numeric_limits<double>::epsilon() *
-                static_cast<double>(physical_dimension) *
-                spectrum.eigenvalues().cwiseAbs().maxCoeff());
+        const double weighted_resolution =
+            std::max(error_spectrum.singularValues().maxCoeff(),
+                     std::numeric_limits<double>::epsilon() *
+                         static_cast<double>(physical_dimension) *
+                         spectrum.eigenvalues().cwiseAbs().maxCoeff());
         if (!(spectrum.eigenvalues()(0) < -weighted_resolution) ||
             !(spectrum.eigenvalues()(1) > weighted_resolution))
             return false;
@@ -3054,7 +3056,8 @@ bool AtomicDimer::commitExternallyCertifiedRefinement(
     measured_rotation_actions_.resize(0, 0);
     best_measured_rotation_residual_ = std::numeric_limits<double>::infinity();
     best_measured_rotation_angle_ = std::numeric_limits<double>::quiet_NaN();
-    best_measured_rotation_curvature_ = std::numeric_limits<double>::quiet_NaN();
+    best_measured_rotation_curvature_ =
+        std::numeric_limits<double>::quiet_NaN();
     best_measured_orientation_.resize(0, 0);
     best_measured_image1_ = gpr::Observation();
     measured_index_zero_midpoint_.resize(0, 0);
@@ -6500,9 +6503,9 @@ bool AtomicDimer::evaluateAccurateEnergyAndForce(
         .appended;
 }
 
-bool AtomicDimer::measureCurvatureProbes(
-    const gpr::Coord& positions, pot::PotentialWrapper& potential,
-    gpr::Observation& raw)
+bool AtomicDimer::measureCurvatureProbes(const gpr::Coord& positions,
+                                         pot::PotentialWrapper& potential,
+                                         gpr::Observation& raw)
 {
     gpr::Observation measured;
     measured.R = positions;
@@ -6549,7 +6552,7 @@ bool AtomicDimer::evaluateAccurateProbe(
     if (raw_observation != nullptr) *raw_observation = gpr::Observation();
     std::string failure;
     if (!acquireAccurateProbe(obs, general_potential, oracle_batch_chunk_,
-                             failure)) {
+                              failure)) {
         recordOracleTrialFailure("probe: " + failure);
         return false;
     }
@@ -6560,9 +6563,10 @@ bool AtomicDimer::evaluateAccurateProbe(
     return obs.E.allFinite() && obs.G.allFinite();
 }
 
-bool AtomicDimer::acquireAccurateProbe(
-    gpr::Observation& obs, pot::PotentialWrapper& general_potential,
-    Eigen::Index batch_chunk, std::string& failure)
+bool AtomicDimer::acquireAccurateProbe(gpr::Observation& obs,
+                                       pot::PotentialWrapper& general_potential,
+                                       Eigen::Index batch_chunk,
+                                       std::string& failure)
 {
     failure.clear();
     aux::ProblemSetUp problem_setup;

@@ -51,7 +51,7 @@ namespace gpr {
 namespace tests {
 class AtomicDimerTest;
 class MeasuredRefinementTerminalTest;
-}
+}  // namespace tests
 }  // namespace gpr
 
 namespace atmd {
@@ -603,7 +603,8 @@ public:
     }
     /// Measured eigen-residual of the terminal mode in the convergence
     /// force norm: the gradient difference across the dimer after removing
-    /// its component along the mode. Infinite until a converged phase records it.
+    /// its component along the mode. Infinite until a converged phase records
+    /// it.
     double getFinalRotationResidual() const noexcept
     {
         return final_rotation_residual_;
@@ -663,21 +664,20 @@ public:
     /// force at the convergence threshold makes over the step in the
     /// configured norm, scores each step under the scale-free trust-region
     /// thresholds: a low score rejects the step and halves the radius, a
-    /// high score after a clamped step restores it. After a rejected step, and before an
-    /// index-one model ends the walk, the model's two lowest modes, and
-    /// every further mode whose curvature lies within `resolution`
-    /// (eV/(A^2 amu), the empirical resolution of the measurement that
-    /// produced the Hessian) of zero, are measured by one Hessian action
-    /// each at the dimer separation. The walk takes the dimer's
-    /// outer-iteration limit and oracle budget. It stops once the measured
-    /// model has index one and the force is inside the tolerance, when the
-    /// radius falls below coordinate resolution, or at the saddle energy
-    /// floor; the floor and a walk without a step return false and leave
-    /// the midpoint to the order-one restart, every other end hands the end
-    /// point to the next search.
-    /// One oracle call per step; the probes stay out of the training set,
-    /// the end point becomes its only new row, and the next execute starts
-    /// from it along the model's lowest mode.
+    /// high score after a clamped step restores it. After a rejected step, and
+    /// before an index-one model ends the walk, the model's two lowest modes,
+    /// and every further mode whose curvature lies within `resolution` (eV/(A^2
+    /// amu), the empirical resolution of the measurement that produced the
+    /// Hessian) of zero, are measured by one Hessian action each at the dimer
+    /// separation. The walk takes the dimer's outer-iteration limit and oracle
+    /// budget. It stops once the measured model has index one and the force is
+    /// inside the tolerance, when the radius falls below coordinate resolution,
+    /// or at the saddle energy floor; the floor and a walk without a step
+    /// return false and leave the midpoint to the order-one restart, every
+    /// other end hands the end point to the next search. One oracle call per
+    /// step; the probes stay out of the training set, the end point becomes its
+    /// only new row, and the next execute starts from it along the model's
+    /// lowest mode.
     bool refineSaddleFromMeasuredHessian(
         const Eigen::MatrixXd& cartesian_hessian,
         pot::PotentialWrapper& potential, double resolution = 0.0);

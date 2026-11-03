@@ -143,8 +143,7 @@ void fillDenseFarFieldDescriptor(const Coord& positions,
                     -feature.gradient.transpose();
         }
         if (hessian) {
-            Eigen::Vector3d relative =
-                direction->segment<3>(3 * feature.first);
+            Eigen::Vector3d relative = direction->segment<3>(3 * feature.first);
             if (feature.second < moving)
                 relative -= direction->segment<3>(3 * feature.second);
             const Eigen::RowVector3d derivative =
@@ -181,9 +180,9 @@ std::vector<int> InverseDistanceDescriptor::featurePairtypes(
     return types;
 }
 
-void InverseDistanceDescriptor::compute(
-    const Coord& x, const AtomsConfiguration& configuration,
-    Eigen::VectorXd& phi, double far_radius)
+void InverseDistanceDescriptor::compute(const Coord& x,
+                                        const AtomsConfiguration& configuration,
+                                        Eigen::VectorXd& phi, double far_radius)
 {
     validateFarRadius(far_radius);
     if (far_radius == 0.0) {
@@ -214,8 +213,8 @@ void InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
 {
     validateFarRadius(far_radius);
     if (far_radius == 0.0) {
-        computeWithJacobianAndDirectionalHessian(
-            x, configuration, direction, phi, J_phi, H_phi_direction);
+        computeWithJacobianAndDirectionalHessian(x, configuration, direction,
+                                                 phi, J_phi, H_phi_direction);
         return;
     }
     fillDenseFarFieldDescriptor(x, configuration, far_radius, &phi, &J_phi,
@@ -229,8 +228,7 @@ void InverseDistanceDescriptor::computeDirectionalHessian(
 {
     validateFarRadius(far_radius);
     if (far_radius == 0.0) {
-        computeDirectionalHessian(x, configuration, direction,
-                                   H_phi_direction);
+        computeDirectionalHessian(x, configuration, direction, H_phi_direction);
         return;
     }
     fillDenseFarFieldDescriptor(x, configuration, far_radius, nullptr, nullptr,
