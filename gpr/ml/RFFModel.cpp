@@ -37,7 +37,7 @@ RFFModel::RFFModel(std::shared_ptr<const linalg::MpiCommunicator> communication)
         throw std::invalid_argument("RFF model requires communication");
 }
 
-void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration& conf_info,
+void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration&,
                      const Observation& training_data, int D_rff,
                      double noise_var, double grad_noise_var)
 {
@@ -46,9 +46,11 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration& conf_info,
     detail::requireJointTrainingObservation(training_data, "RFFModel::build");
     D_rff_ = D_rff;
     normal_equation_backend_ = NormalEquationBackend::Eigen;
-    conf_info_.copy(conf_info);
+    conf_info_.copy(kernel.getConfInfo());
+    far_field_radius_ = kernel.farFieldRadius();
 
-    int d_feat = InverseDistanceDescriptor::featureDimension(conf_info);
+    int d_feat = InverseDistanceDescriptor::featureDimension(
+        conf_info_, far_field_radius_);
     Eigen::Index N = training_data.R.rows();
     Eigen::Index D = training_data.R.cols();  // 3 * N_mov
 
@@ -57,8 +59,8 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration& conf_info,
     // variance 1/(2*l^2), giving spectral density N(0, 2/l^2).
     // s2 = 1/l^2, so std_dev = sqrt(2 * s2) = sqrt(2) / l.
     FieldMatrixd& ls = kernel.getLengthScaleRef();
-    std::vector<int> pt =
-        InverseDistanceDescriptor::featurePairtypes(conf_info);
+    std::vector<int> pt = InverseDistanceDescriptor::featurePairtypes(
+        conf_info_, far_field_radius_);
 
     // s2 per pairtype: s2[p] = 1/l_p^2
     Eigen::Index n_pt = ls.size();
@@ -68,9 +70,9 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration& conf_info,
         s2(p) = 1.0 / (l * l);
     }
     // If single lengthscale (non-ARD), replicate to all pairtypes
-    if (n_pt == 1 && conf_info.n_pt > 1) {
+    if (n_pt == 1 && conf_info_.n_pt > 1) {
         double ref = s2(0);
-        s2.resize(conf_info.n_pt);
+        s2.resize(conf_info_.n_pt);
         s2.setConstant(ref);
     }
 
@@ -210,8 +212,8 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration& conf_info,
             Coord xi(1, D);
             xi.row(0) = training_data.R.row(i);
 
-            InverseDistanceDescriptor::computeWithJacobian(xi, conf_info, phi,
-                                                           J_phi);
+            InverseDistanceDescriptor::computeWithJacobian(
+                xi, conf_info_, phi, J_phi, far_field_radius_);
 
             Eigen::VectorXd u = W_ * phi + b_;
             Eigen::VectorXd z = c_ * u.array().cos().matrix();
@@ -390,8 +392,8 @@ void RFFModel::calculatePotential(Observation& image) const
         Coord xi(1, D);
         xi.row(0) = image.R.row(i);
 
-        InverseDistanceDescriptor::computeWithJacobian(xi, conf_info_, phi,
-                                                       J_phi);
+        InverseDistanceDescriptor::computeWithJacobian(
+            xi, conf_info_, phi, J_phi, far_field_radius_);
 
         Eigen::VectorXd u = W_ * phi + b_;
         Eigen::VectorXd z = c_ * u.array().cos().matrix();
@@ -437,8 +439,8 @@ void RFFModel::calculateVariance(Observation& image) const
         Coord xi(1, D);
         xi.row(0) = image.R.row(i);
 
-        InverseDistanceDescriptor::computeWithJacobian(xi, conf_info_, phi,
-                                                       J_phi);
+        InverseDistanceDescriptor::computeWithJacobian(
+            xi, conf_info_, phi, J_phi, far_field_radius_);
 
         Eigen::VectorXd u = W_ * phi + b_;
 
