@@ -4,22 +4,22 @@ This file records run 9.
 Run 10 replaces its acceptance bar, its finite-difference Hessians and its charge accuracy.
 The run 10 record is run10/REPORT.md.
 
-The certified rate is kappa = 7.501983e2.
-The relative error is 1.821e-8.
+The certified rate is kappa = 7.501983 x 10^2.
+The relative error is 1.821 x 10^-8.
 The acceptance test passes.
 
 The acceptance bar is the half-width of the reference rate, (kappa_high - kappa_low) / (2 kappa_mid).
 On this orbit the last two distinct path rates are the K = 28 value and the K = 56 value.
-Their half-width is 2.941e-7.
+Their half-width is 2.941 x 10^-7.
 The remainder of ln kappa adds three pieces.
-The mode tail is 3.056e-10.
-The grid tail is 1.096e-8.
-The path tail is 6.951e-9.
-The three pieces sum to 1.821e-8.
+The mode tail is 3.056 x 10^-10.
+The grid tail is 1.096 x 10^-8.
+The path tail is 6.951 x 10^-9.
+The three pieces sum to 1.821 x 10^-8.
 The sum sits under the half-width, so the certificate passes.
 
-The 150 K half-width is 1.402e-8.
-The 300 K half-width is 7.279e-9.
+The 150 K half-width is 1.402 x 10^-8.
+The 300 K half-width is 7.279 x 10^-9.
 Both half-widths use the formula above on the analytic-gradient ladder.
 The ladder is stored in data/h2h-analytic.json and quoted in the polish constants note.
 This repository does not contain that file.
@@ -44,22 +44,22 @@ The cumulative direct count is 21202 gradients and 356 Hessians.
 ## Grid signs
 
 The signed steps in ln kappa here use self-consistent-charge accuracy 0.001 and 56 modes.
-They run +5.81e-9, then -1.31e-8, then +6.41e-8, then -2.16e-8.
+In order they are +5.81 x 10^-9, -1.31 x 10^-8, +6.41 x 10^-8 and -2.16 x 10^-8.
 Those steps cross grids of 224, 448, 896, 1792 and 3584 points.
 The signs alternate.
 The magnitudes do not shrink by a fixed ratio.
 The series is a noise floor.
-The closing step, from 1792 points to 3584 points, supplies the grid tail of 1.096e-8.
+The closing step, from 1792 points to 3584 points, supplies the grid tail of 1.096 x 10^-8.
 The 3584-point sample is in the log.
 
-The accuracy 0.01 ladder in the run 8 handoff has signed steps -2.42e-7, -1.46e-7 and +8.04e-8.
+The accuracy 0.01 ladder in the run 8 handoff has signed steps -2.42 x 10^-7, -1.46 x 10^-7 and +8.04 x 10^-8.
 The last of those steps flips sign.
-The saddle gradient norm is 4.84e-6 at accuracy 1.
-The saddle gradient norm is 3.11e-7 at accuracy 0.1.
-The saddle gradient norm is 1.71e-8 at accuracy 0.01.
-The saddle gradient norm is 6.25e-9 at accuracy 0.001.
-The Newton tolerance is 1.0e-6.
-Accuracy 0.001 brings the 448-to-896 step from 1.46e-7 down to 1.31e-8.
+The saddle gradient norm is 4.84 x 10^-6 at accuracy 1.
+The saddle gradient norm is 3.11 x 10^-7 at accuracy 0.1.
+The saddle gradient norm is 1.71 x 10^-8 at accuracy 0.01.
+The saddle gradient norm is 6.25 x 10^-9 at accuracy 0.001.
+The Newton tolerance is 10^-6.
+Accuracy 0.001 brings the 448-to-896 step from 1.46 x 10^-7 down to 1.31 x 10^-8.
 That step then sits under the half-width.
 
 ## Search cost
@@ -89,17 +89,17 @@ Fit and refactor time is most of the surrogate wall.
 ## Two orbits
 
 The certificate is the direct orbit at 56 modes and 3584 grid points.
-The surrogate coefficients, evaluated on that same section, differ in ln kappa by 6.87e-8.
-The kinetic lengths differ by a relative 1.94e-8.
+The surrogate coefficients, evaluated on that same section, differ in ln kappa by 6.87 x 10^-8.
+The kinetic lengths differ by a relative 1.94 x 10^-8.
 The logarithm gap sits inside the half-width.
 The surrogate rate lies in the same enclosure.
 
 ## Step length
 
 The logged sigma_now and sigma_max are the same bead posterior standard deviation.
-On this run that deviation runs from 3.9e-4 to 5.0e-2.
+On this run that deviation runs from 3.9 x 10^-4 to 5.0 x 10^-2.
 An image standard deviation would multiply the bead value by the weight sum.
-The weight sum equals beta, 3.158e3.
+The weight sum equals beta, 3.158 x 10^3.
 The step is unscaled.
 The line search accepts a trial only when the true residual falls by more than the square root of machine epsilon.
 
