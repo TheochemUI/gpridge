@@ -666,7 +666,7 @@ public:
     /// high score after a clamped step restores it. After a rejected step, and before an
     /// index-one model ends the walk, the model's two lowest modes, and
     /// every further mode whose curvature lies within `resolution`
-    /// (eV/A^2 amu, the empirical resolution of the measurement that
+    /// (eV/(A^2 amu), the empirical resolution of the measurement that
     /// produced the Hessian) of zero, are measured by one Hessian action
     /// each at the dimer separation. The walk takes the dimer's
     /// outer-iteration limit and oracle budget. It stops once the measured
@@ -842,7 +842,8 @@ public:
         return measured_index_zero_hessian_;
     }
 
-    /// Empirical resolution of that expansion's curvatures (eV/A^2 amu);
+    /// Empirical resolution in the mass-weighted physical space of the walk
+    /// (eV/(A^2 amu));
     /// zero after any other termination.
     [[nodiscard]] double getMeasuredIndexZeroResolution() const
     {
@@ -1774,7 +1775,7 @@ private:
     /// whose forward differences already carry that much truncation.
     gpr::Coord measured_index_zero_midpoint_;
     Eigen::MatrixXd measured_index_zero_hessian_;
-    /// Empirical resolution of that expansion's curvatures (eV/A^2 amu).
+    /// Empirical mass-weighted physical curvature resolution (eV/(A^2 amu)).
     double measured_index_zero_resolution_ = 0.0;
     double last_trial_force_variance_ =
         std::numeric_limits<double>::quiet_NaN();

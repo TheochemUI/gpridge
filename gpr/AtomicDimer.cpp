@@ -50,6 +50,7 @@
 #include "ml/TrustRadius.h"
 #include "optimization/ConsistentForceModel.h"
 #include "optimization/MeasuredCubicStencil.h"
+#include "optimization/MeasuredCurvatureMetric.h"
 #include "optimization/MeasuredCurvatureSpectrum.h"
 #include "optimization/PhysicalCurvatureBasis.h"
 #include "optimization/RestrictedPartitionedRfo.h"
@@ -7181,10 +7182,10 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                     if (measured_index_zero_hessian_.size() > 0) {
                         measured_index_zero_midpoint_ = middle_point.R;
                         measured_index_zero_resolution_ =
-                            gpr::optim::analyzeMeasuredCurvature(
+                            gpr::optim::massWeightedMeasuredCurvatureResolution(
+                                middle_point.R, atoms_config,
                                 measured_rotation_basis_,
-                                measured_rotation_actions_)
-                                .resolution;
+                                measured_rotation_actions_);
                         log_man << "Measured terminal rotation: the complete "
                                 << measured_rotation_basis_.cols()
                                 << "-direction expansion resolves no negative "
