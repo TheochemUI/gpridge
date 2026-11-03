@@ -26,9 +26,10 @@ true Hessians at every node is not accepted.
           the B_i as the direct one is from true Hessians. At the start of
           a rung the Orbit10 surrogate takes in the true energies and
           gradients of the first nodes and fits its length, once a rung.
-          A node within the resolvable step of a final node of the last
-          rung keeps that node's B_i. The others start from the saddle
-          Hessian plus the posterior-mean Hessian. An accepted step
+          A node within the resolvable step (run10_gp.resolvable_step)
+          of a final node of the last rung keeps that node's B_i. The
+          others start from the saddle Hessian plus the posterior-mean
+          Hessian. An accepted step
           updates B_i by PSB on its secant (s_i, y_i) when
           ||y_i - B_i s_i||_∞ > 2δ, more than two gradient errors of δ
           can make. A node that moves farther than the resolvable step no
@@ -140,10 +141,9 @@ from run6_case import (  # noqa: E402
     mode_permutation,
     nodes_of,
     orbit_length_of,
-    resolvable_step,
 )
 from run9_case import _orbit_factors, ln_kappa  # noqa: E402
-from run10_gp import Orbit10, psb  # noqa: E402
+from run10_gp import Orbit10, psb, resolvable_step  # noqa: E402
 from run10_inputs import refine_saddle  # noqa: E402
 from spectral import (  # noqa: E402
     CallCounter,
