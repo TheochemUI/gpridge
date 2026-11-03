@@ -4,11 +4,14 @@
 
 #include "PairCutoff.h"
 
+#include <Eigen/Eigenvalues>
 #include <array>
+#include <limits>
 #include <utility>
 
 #include "../../structures/Structures.h"
 #include "CutoffNeighbors.h"
+#include "FarField.h"
 #include "MinImage.h"
 
 namespace gpr {
@@ -25,6 +28,19 @@ std::vector<CutoffPairFeatures> cutoffPairFeatures(
 std::vector<CutoffPairFeatures> radialPairFeatures(
     const Coord& positions, const AtomsConfiguration& configuration)
 {
+    return radialPairFeatures(positions, configuration, 0.0);
+}
+
+std::vector<CutoffPairFeatures> radialPairFeatures(
+    const Coord& positions, const AtomsConfiguration& configuration,
+    double far_radius)
+{
+    if (!std::isfinite(far_radius) || far_radius < 0.0)
+        throw std::invalid_argument(
+            "far-field radius must be finite and nonnegative");
+    if (far_radius > 0.0 && configuration.pair_cutoff > 0.0)
+        throw std::invalid_argument(
+            "far-field compression and pair cutoff are exclusive");
     const PairCutoff cutoff(configuration.pair_cutoff,
                             configuration.pair_cutoff_width);
     const Eigen::Index moving = configuration.atoms_mov.type.size();
@@ -40,6 +56,65 @@ std::vector<CutoffPairFeatures> radialPairFeatures(
     std::vector<double> points(3 * (moving + frozen));
     std::copy_n(configuration.atoms_froz_active.positions.data(), 3 * frozen,
                 points.data() + 3 * moving);
+    // The vocabulary and the far-field tensor depend only on the model.
+    // Reuse them for every row, including rows that cross the near/far radius.
+    std::vector<std::pair<Eigen::Index, Eigen::Index>> fixed_pairs;
+    CutoffPairFeatures linear_features;
+    if (configuration.pair_cutoff == 0.0) {
+        for (Eigen::Index first = 0; first < moving; ++first) {
+            const double* centre =
+                far_radius > 0.0 ? aux::farFieldCentre(configuration, first)
+                                 : nullptr;
+            std::vector<Eigen::Matrix3d> tensors(
+                far_radius > 0.0 ? configuration.n_pt : 0,
+                Eigen::Matrix3d::Zero());
+            for (Eigen::Index second = first + 1; second < moving + frozen;
+                 ++second) {
+                if (centre && second >= moving) {
+                    Eigen::Vector3d displacement;
+                    box.displacement(points.data() + 3 * second, centre,
+                                     displacement.data());
+                    const double r2 = displacement.squaredNorm();
+                    if (r2 >= far_radius * far_radius) {
+                        const auto type = configuration.pairtype(
+                            configuration.atoms_mov.type(first),
+                            configuration.atoms_froz_active.type(second -
+                                                                 moving));
+                        if (type >= 0 && type < configuration.n_pt)
+                            tensors[type] += displacement *
+                                             displacement.transpose() /
+                                             (r2 * r2 * r2);
+                        continue;
+                    }
+                }
+                fixed_pairs.emplace_back(first, second);
+            }
+            for (Eigen::Index type = 0;
+                 type < static_cast<Eigen::Index>(tensors.size()); ++type) {
+                if (tensors[type].isZero(0.0)) continue;
+                const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> factor(
+                    tensors[type]);
+                if (factor.info() != Eigen::Success)
+                    throw std::runtime_error(
+                        "far-field tensor factorization failed");
+                const double tolerance =
+                    64 * std::numeric_limits<double>::epsilon() *
+                    tensors[type].norm();
+                if (factor.eigenvalues().minCoeff() < -tolerance)
+                    throw std::runtime_error(
+                        "far-field tensor is not positive semidefinite");
+                for (Eigen::Index dim = 0; dim < 3; ++dim) {
+                    // Rounding can put a null eigenvalue just below zero.
+                    const double scale =
+                        std::sqrt(std::max(0.0, factor.eigenvalues()(dim)));
+                    linear_features.push_back(
+                        {first, moving + frozen + 3 * type + dim, type, 0.0,
+                         scale * factor.eigenvectors().col(dim),
+                         Eigen::Matrix3d::Zero()});
+                }
+            }
+        }
+    }
     std::vector<CutoffPairFeatures> result(positions.rows());
     for (Eigen::Index row = 0; row < positions.rows(); ++row) {
         std::copy_n(positions.data() + row * positions.cols(), positions.cols(),
@@ -56,16 +131,13 @@ std::vector<CutoffPairFeatures> radialPairFeatures(
                 if (first == second || first >= moving) continue;
                 pairs.emplace_back(first, second);
             }
+            std::sort(pairs.begin(), pairs.end());
+            pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());
         } else {
-            for (Eigen::Index first = 0; first < moving; ++first)
-                for (Eigen::Index second = first + 1; second < moving + frozen;
-                     ++second)
-                    pairs.emplace_back(first, second);
+            pairs = fixed_pairs;
         }
-        std::sort(pairs.begin(), pairs.end());
-        pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());
         auto& features = result[row];
-        features.reserve(pairs.size());
+        features.reserve(pairs.size() + linear_features.size());
         for (const auto& [first, second]: pairs) {
             const auto first_type = configuration.atoms_mov.type(first);
             const auto second_type =
@@ -92,6 +164,19 @@ std::vector<CutoffPairFeatures> radialPairFeatures(
             features.push_back(
                 {first, second, type, radial.value, gradient, hessian});
         }
+        for (auto feature: linear_features) {
+            Eigen::Vector3d offset;
+            box.displacement(aux::farFieldCentre(configuration, feature.first),
+                             points.data() + 3 * feature.first, offset.data());
+            feature.value = feature.gradient.dot(offset);
+            features.push_back(std::move(feature));
+        }
+        if (!linear_features.empty())
+            std::sort(features.begin(), features.end(),
+                      [](const auto& a, const auto& b) {
+                          return std::make_pair(a.first, a.second) <
+                                 std::make_pair(b.first, b.second);
+                      });
     }
     return result;
 }
@@ -100,15 +185,26 @@ std::vector<FieldMatrixd> cutoffPairSquaredDistances(
     const Coord& left, const Coord& right,
     const AtomsConfiguration& configuration, const FieldMatrixd& lengths)
 {
+    if (!(configuration.pair_cutoff > 0.0))
+        throw std::invalid_argument(
+            "sparse pair features require a finite cutoff");
+    return radialPairSquaredDistances(left, right, configuration, lengths, 0.0);
+}
+
+std::vector<FieldMatrixd> radialPairSquaredDistances(
+    const Coord& left, const Coord& right,
+    const AtomsConfiguration& configuration, const FieldMatrixd& lengths,
+    double far_radius)
+{
     const Eigen::Index coordinates = 3 * configuration.atoms_mov.type.size();
     if (left.cols() < coordinates || right.cols() < coordinates)
         throw std::invalid_argument(
             "pair distance rows do not contain every moving coordinate");
     // Covariance assembly appends observation/channel indices to each row.
-    const auto left_features =
-        cutoffPairFeatures(left.leftCols(coordinates), configuration);
-    const auto right_features =
-        cutoffPairFeatures(right.leftCols(coordinates), configuration);
+    const auto left_features = radialPairFeatures(left.leftCols(coordinates),
+                                                  configuration, far_radius);
+    const auto right_features = radialPairFeatures(right.leftCols(coordinates),
+                                                   configuration, far_radius);
     const Eigen::Index types =
         lengths.size() == 1 ? configuration.n_pt : lengths.size();
     std::vector<FieldMatrixd> result(

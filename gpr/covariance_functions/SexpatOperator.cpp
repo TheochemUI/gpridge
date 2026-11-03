@@ -135,10 +135,10 @@ Eigen::MatrixXd Sexpat::jointEnergyGradientCrossCovariance(
         throw std::invalid_argument(
             "Sexpat joint covariance requires positive pair length scales");
 
-    const auto left_rows =
-        radialPairFeatures(left_positions, primitive_->conf_info);
-    const auto right_rows =
-        radialPairFeatures(right_positions, primitive_->conf_info);
+    const auto left_rows = radialPairFeatures(
+        left_positions, primitive_->conf_info, primitive_->farFieldRadius());
+    const auto right_rows = radialPairFeatures(
+        right_positions, primitive_->conf_info, primitive_->farFieldRadius());
     return assembleRadialPairCovariance(
         left_rows, right_rows, dof,
         Eigen::Map<const Eigen::VectorXd>(lengths.data(), lengths.size()),
@@ -159,7 +159,8 @@ KernelOperator::JointCovarianceTileFunction Sexpat::prepareJointCovarianceTiles(
         !(lengths.array() > 0.0).all())
         throw std::invalid_argument(
             "Sexpat joint covariance requires positive pair length scales");
-    return [rows = radialPairFeatures(positions, primitive_->conf_info),
+    return [rows = radialPairFeatures(positions, primitive_->conf_info,
+                                      primitive_->farFieldRadius()),
             lengths, magnitude = primitive_->magnSigma2,
             dof](Eigen::Index i, Eigen::Index j) -> Eigen::MatrixXd {
         const auto count = static_cast<Eigen::Index>(rows.size());
@@ -210,7 +211,8 @@ KernelOperator::MeanHessianPreparation Sexpat::prepareMeanHessian(
         Eigen::VectorXd energy_weights;
     };
     auto basis = std::make_shared<Basis>();
-    basis->rows = radialPairFeatures(training, primitive->conf_info);
+    basis->rows = radialPairFeatures(training, primitive->conf_info,
+                                     primitive->farFieldRadius());
     basis->energy_weights = weights.head(n);
     basis->gradient_weights.resize(n);
     for (Eigen::Index i = 0; i < n; ++i) {
@@ -247,7 +249,9 @@ KernelOperator::MeanHessianPreparation Sexpat::prepareMeanHessian(
         const Coord query_position = position.transpose();
         auto hessian = std::make_shared<Hessian>();
         hessian->pairs =
-            radialPairFeatures(query_position, primitive->conf_info).front();
+            radialPairFeatures(query_position, primitive->conf_info,
+                               primitive->farFieldRadius())
+                .front();
         const auto& query = hessian->pairs;
         const auto& lengths = primitive->lengthScale;
         std::vector<long double> gradient_coeff(query.size(), 0.0L);
@@ -465,12 +469,12 @@ bool Sexpat::prepareAlphaK(
         alpha_G_flat.size() < num_train * (dof + 1))
         return false;
 
-    if (conf_info.pair_cutoff > 0.0) {
+    if (conf_info.pair_cutoff > 0.0 || primitive_->farFieldRadius() > 0.0) {
         prepared.num_train = num_train;
         prepared.dof = dof;
         prepared.alpha_E.assign(alpha_E.data(), alpha_E.data() + num_train);
-        prepared.cutoff_rows =
-            cutoffPairFeatures(x_train.leftCols(dof), conf_info);
+        prepared.cutoff_rows = radialPairFeatures(
+            x_train.leftCols(dof), conf_info, primitive_->farFieldRadius());
         prepared.cutoff_gradient_weights.resize(num_train);
         for (Eigen::Index i = 0; i < num_train; ++i) {
             auto& weights = prepared.cutoff_gradient_weights[i];
@@ -667,7 +671,8 @@ void Sexpat::predictMeanAlphaKPrepared(
             mu_G_out.rows() < x_test.rows() || mu_G_out.cols() < prepared.dof)
             throw std::invalid_argument(
                 "cutoff prediction output has incompatible dimensions");
-        const auto query = cutoffPairFeatures(x_test, conf_info);
+        const auto query =
+            radialPairFeatures(x_test, conf_info, primitive_->farFieldRadius());
         const auto& lengths = primitive_->lengthScale;
         for (Eigen::Index m = 0; m < x_test.rows(); ++m) {
             std::vector<double> kernel_terms;

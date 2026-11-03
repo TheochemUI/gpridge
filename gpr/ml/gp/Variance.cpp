@@ -430,7 +430,7 @@ Eigen::VectorXd GaussianProcessRegression::observationKernelDiagonal(
     if (use_pair_local_tiles_ && !sexpat_cov_func->usesManifoldChart() &&
         !sexpat_cov_func->usesGeodesicHeatKernel() &&
         pairlocal::buildGeometry(sexpat_cov_func->getConfInfo(), positions,
-                                 geometry) &&
+                                 geometry, sexpat_cov_func->farFieldRadius()) &&
         geometry.dof == positions.cols()) {
         const auto weights = pairlocal::weightsFromLogParameters(
             sexpat_cov_func->combineParameters(), geometry.n_pt);

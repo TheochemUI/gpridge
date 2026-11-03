@@ -580,6 +580,14 @@ public:
 
     inline void setLengthScale(double value);
 
+    /// Frozen atoms at or beyond radius use the dipole tensor. Zero keeps
+    /// the exact inverse-distance pairs.
+    void setFarFieldRadius(double radius);
+    [[nodiscard]] double farFieldRadius() const
+    {
+        return far_field_radius_;
+    }
+
     /// Attach a chart so assembly can wrap this primitive as
     /// Pullback(SE, chart). Sexpat itself stays the inverse-distance kernel.
     void setManifoldChart(
@@ -849,6 +857,7 @@ private:
 private:
     bool initialized;
     double magnSigma2;
+    double far_field_radius_ = 0.0;
     FieldMatrixd lengthScale;
     FieldMatrixd chart_length_scale_;
     AtomsConfiguration conf_info;
