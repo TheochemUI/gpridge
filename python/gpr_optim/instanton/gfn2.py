@@ -57,3 +57,56 @@ class GFN2:
         if deriv < 1:
             return energy, None, None
         return energy, grad, None
+
+
+_WORKER = None
+
+
+def _pool_init(symbols, uhf, accuracy):
+    global _WORKER
+    _WORKER = GFN2(symbols, uhf=uhf, accuracy=accuracy)
+
+
+def _pool_eval(frames):
+    return _WORKER.raw(frames, 1)[:2]
+
+
+class GFN2Pool:
+    """``GFN2.raw`` spread over forked worker processes, one thread each.
+
+    Frames are independent single points, so the result is the serial
+    result in the same order. Used for reference and probe batches; the
+    timed searches call ``GFN2.raw`` in one process.
+    """
+
+    def __init__(self, symbols, uhf=0, accuracy=1.0, workers=None):
+        import multiprocessing as mp
+
+        self.symbols = list(symbols)
+        self.masses = GFN2(self.symbols).masses
+        self.accuracy = float(accuracy)
+        self.workers = int(workers or len(os.sched_getaffinity(0)))
+        self.calls = 0
+        ctx = mp.get_context("fork")
+        self._pool = ctx.Pool(
+            self.workers, initializer=_pool_init,
+            initargs=(self.symbols, int(uhf), self.accuracy),
+        )
+
+    def raw(self, x, deriv):
+        x = np.asarray(x, dtype=np.float64).reshape(-1, len(self.symbols) * 3)
+        n = x.shape[0]
+        self.calls += n
+        # multiprocessing.Pool.map's default split: four chunks per worker.
+        size = max(1, -(-n // (4 * self.workers)))
+        chunks = [x[i:i + size] for i in range(0, n, size)]
+        out = self._pool.map(_pool_eval, chunks)
+        energy = np.concatenate([o[0] for o in out])
+        grad = np.concatenate([o[1] for o in out])
+        if deriv < 1:
+            return energy, None, None
+        return energy, grad, None
+
+    def close(self):
+        self._pool.close()
+        self._pool.join()
