@@ -627,6 +627,10 @@ test_array = [  #
         files('gpr/optimization/MeasuredCurvatureSpectrumTest.cpp'),
     ],
     [
+        'test_measured_index_zero_metric',
+        files('gpr/optimization/MeasuredIndexZeroMetricTest.cpp'),
+    ],
+    [
         'test_measured_cubic',
         files('gpr/optimization/MeasuredCubicStencilTest.cpp'),
     ],
