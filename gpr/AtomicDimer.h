@@ -663,9 +663,12 @@ public:
     /// force at the convergence threshold makes over the step in the
     /// configured norm, scores each step under the scale-free trust-region
     /// thresholds: a low score rejects the step and halves the radius, a
-    /// high score after a clamped step restores it. After a rejected step, and before an index-one model ends
-    /// the walk, the model's two lowest modes are measured by one Hessian
-    /// action each at the dimer separation. The walk takes the dimer's
+    /// high score after a clamped step restores it. After a rejected step, and before an
+    /// index-one model ends the walk, the model's two lowest modes, and
+    /// every further mode whose curvature lies within `resolution`
+    /// (eV/A^2 amu, the empirical resolution of the measurement that
+    /// produced the Hessian) of zero, are measured by one Hessian action
+    /// each at the dimer separation. The walk takes the dimer's
     /// outer-iteration limit and oracle budget. It stops once the measured
     /// model has index one and the force is inside the tolerance, when the
     /// radius falls below coordinate resolution, or at the saddle energy
@@ -677,14 +680,15 @@ public:
     /// from it along the model's lowest mode.
     bool refineSaddleFromMeasuredHessian(
         const Eigen::MatrixXd& cartesian_hessian,
-        pot::PotentialWrapper& potential);
+        pot::PotentialWrapper& potential, double resolution = 0.0);
     /// Return the exact raw oracle endpoint in packed moving coordinates
     /// when an index-one refinement ends strictly inside the force tolerance.
     /// This measurement carries no physical-frame or terminal certificate;
     /// the two-argument overload retains the same walk and handoff behavior.
     bool refineSaddleFromMeasuredHessian(
         const Eigen::MatrixXd& cartesian_hessian,
-        pot::PotentialWrapper& potential, gpr::Observation* raw_candidate);
+        pot::PotentialWrapper& potential, gpr::Observation* raw_candidate,
+        double resolution = 0.0);
     /// Commit the same endpoint under the caller's complete first-order
     /// certificate and mass-weighted physical frame. The caller establishes
     /// matching oracle, cell, atom order and complete allowed coordinate space.
@@ -837,6 +841,22 @@ public:
             return {};
         return measured_index_zero_hessian_;
     }
+
+    /// Empirical resolution of that expansion's curvatures (eV/A^2 amu);
+    /// zero after any other termination.
+    [[nodiscard]] double getMeasuredIndexZeroResolution() const
+    {
+        if (relaxation_termination_reason_ !=
+            DimerRelaxationTerminationReason::MeasuredIndexZero)
+            return 0.0;
+        return measured_index_zero_resolution_;
+    }
+
+    /// Hessian of the fitted posterior mean at the final midpoint, on all
+    /// 3N Cartesian coordinates (eV/A^2), symmetrized; empty without a
+    /// fitted model or a midpoint. No oracle call: the surrogate's own
+    /// curvature, which proposes where a measurement should look.
+    [[nodiscard]] Eigen::MatrixXd gpMeanHessianAtMidpoint();
 
     /// Evaluate exactly one GP-surrogate relaxation action without invoking the
     /// accurate potential. The initialized dimer parameters, model, observation
@@ -1754,6 +1774,8 @@ private:
     /// whose forward differences already carry that much truncation.
     gpr::Coord measured_index_zero_midpoint_;
     Eigen::MatrixXd measured_index_zero_hessian_;
+    /// Empirical resolution of that expansion's curvatures (eV/A^2 amu).
+    double measured_index_zero_resolution_ = 0.0;
     double last_trial_force_variance_ =
         std::numeric_limits<double>::quiet_NaN();
     /// UA-Dimer: remove the axial component of the rotational force in the

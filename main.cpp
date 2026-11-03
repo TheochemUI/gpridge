@@ -32,6 +32,8 @@
 #include "gpr/ml/PhaseTimers.h"
 #include "gpr/neb/OCINEBController.h"
 #include "gpr/neb/OracleStencil.h"
+#include "gpr/auxiliary/ReactiveAtomTypes.h"
+#include "gpr/optimization/FragmentRotations.h"
 #include "gpr/optimization/StencilIndex.h"
 #include "gpr/potentials/AotiPackageIsa.h"
 #include "gpr/potentials/EngineRegistry.h"
@@ -2515,6 +2517,175 @@ bool fullRawRefinementCandidate(const atmd::AtomicDimer& dimer,
                dimer.getConvergenceForce();
 }
 
+/// Symmetric secant update (Murtagh-Sargent and Powell-symmetric-Broyden,
+/// weighted by the angle between the residual and the step) of a Cartesian
+/// Hessian from a measured displacement ~s~ and gradient change ~y~.
+void bofillUpdate(Eigen::MatrixXd& matrix, const Eigen::VectorXd& s,
+                  const Eigen::VectorXd& y)
+{
+    const Eigen::VectorXd residual = y - matrix * s;
+    const double rs = residual.dot(s);
+    const double ss = s.squaredNorm();
+    const double rr = residual.squaredNorm();
+    if (!(ss > 0.0) || !(rr > 0.0)) return;
+    const double phi = rs * rs / (rr * ss);
+    Eigen::MatrixXd update =
+        (1.0 - phi) * ((residual * s.transpose() + s * residual.transpose()) /
+                           ss -
+                       rs / (ss * ss) * s * s.transpose());
+    if (std::abs(rs) > 0.0) update += phi * residual * residual.transpose() / rs;
+    if (update.allFinite()) matrix += 0.5 * (update + update.transpose());
+}
+
+/// The surrogate's verdict on a converged midpoint, checked by the
+/// four-call weak-pair probe before the complete stencil is spent. The
+/// posterior mean's Hessian proposes the second mode; the probe measures
+/// the Ritz pair of the dimer's mode and that proposal, which by
+/// Courant--Fischer proves a second negative mode when its larger value is
+/// below minus the measurement's asymmetry. A proven midpoint hands the
+/// Hessian, corrected along the two measured directions, to the measured
+/// refinement when the second mode is soft by the stencil's criterion.
+struct SurrogateIndexProbe {
+    bool proposed = false;
+    bool proven = false;
+    bool soft = false;
+    double lower = 0.0;
+    double upper = 0.0;
+    double tolerance = 0.0;
+    int calls = 0;
+    /// Directions probed beside the dimer's mode, and how many of them
+    /// are turns about an acyclic bond.
+    int directions = 0;
+    int turning_bonds = 0;
+    Eigen::MatrixXd cartesian_hessian;
+    gpr::Observation rows;
+    /// Why no proposal was made, when none was.
+    std::string declined;
+};
+
+SurrogateIndexProbe probeSurrogateIndex(const CliArgs& cli,
+                                        atmd::AtomicDimer& dimer,
+                                        const std::array<double, 9>& cell,
+                                        pot::PotentialWrapper& potential)
+{
+    SurrogateIndexProbe out;
+    const auto& atoms = dimer.atoms_config;
+    gpr::Coord positions;
+    aux::ProblemSetUp setup;
+    setup.updateConf(dimer.getFinalCoordOfMidPoint().transpose(), atoms,
+                     positions);
+    const Eigen::VectorXd center = positions.row(0).transpose();
+    const Eigen::Index dof = center.size();
+    const Eigen::VectorXd& masses = atoms.atomic_masses;
+    const gpr::Coord& orientation = dimer.getFinalOrientation();
+    if (dof < 6 || masses.size() * 3 != dof || orientation.rows() < 1 ||
+        orientation.cols() != dof) {
+        out.declined = "no midpoint orientation to pair with";
+        return out;
+    }
+    Eigen::VectorXd root(dof);
+    for (Eigen::Index k = 0; k < dof; ++k) root(k) = std::sqrt(masses(k / 3));
+    // Candidate soft directions beside the dimer's mode: the turn of the
+    // smaller side of every acyclic covalent bond, the generic soft modes
+    // of a molecule, then the surrogate's second mode. The surrogate has
+    // no data along a spectator torsion and ranks it high; the chemical
+    // bond graph names it outright. (The Gabriel graph the charts use
+    // joins non-bonded neighbours too and puts every bond on a cycle.)
+    std::vector<Eigen::VectorXd> candidates;
+    candidates.push_back(orientation.row(0).transpose());
+    std::vector<int> numbers(atoms.atomicNrs.data(),
+                             atoms.atomicNrs.data() + atoms.atomicNrs.size());
+    std::vector<std::pair<int, int>> bonds;
+    if (static_cast<Eigen::Index>(numbers.size()) * 3 == dof) {
+        try {
+            bonds = gpr::geometry::covalentBondGraph(center, numbers, cell);
+        } catch (const std::exception&) {
+        }
+    }
+    const auto rotations =
+        gpr::optim::fragmentRotationDirections(center, bonds);
+    for (Eigen::Index j = 0; j < rotations.directions.cols(); ++j)
+        candidates.push_back(rotations.directions.col(j));
+    out.turning_bonds = static_cast<int>(rotations.directions.cols());
+    Eigen::MatrixXd hessian = dimer.gpMeanHessianAtMidpoint();
+    if (hessian.rows() == dof && hessian.cols() == dof) {
+        const auto proposal =
+            gpr::optim::analyzeStencilIndex(hessian, center, masses);
+        if (proposal.valid && proposal.modes.cols() > 1) {
+            const Eigen::VectorXd direction =
+                proposal.modes.col(1).cwiseQuotient(root);
+            if (direction.allFinite() && direction.norm() > 0.0)
+                candidates.push_back(direction.normalized());
+        }
+    } else {
+        hessian.resize(0, 0);
+    }
+    if (candidates.size() < 2) {
+        out.declined = "no turning bond and no surrogate mode to probe";
+        return out;
+    }
+    Eigen::MatrixXd span(dof, static_cast<Eigen::Index>(candidates.size()));
+    for (std::size_t j = 0; j < candidates.size(); ++j)
+        span.col(static_cast<Eigen::Index>(j)) = candidates[j];
+    out.proposed = true;
+    out.directions = static_cast<int>(candidates.size()) - 1;
+    int local_calls = 0;
+    const auto gradients = [&](const Eigen::MatrixXd& points) {
+        const Eigen::Index count = points.cols();
+        Eigen::MatrixXd rows(count, dof);
+        out.rows.R.resize(count, dof);
+        out.rows.E.resize(count, 1);
+        out.rows.G.resize(count, dof);
+        for (Eigen::Index i = 0; i < count; ++i) {
+            const Eigen::VectorXd point = points.col(i);
+            double energy = 0.0;
+            Eigen::VectorXd forces(dof);
+            ++local_calls;
+            potential.force(numbers.size(), point.data(), numbers.data(),
+                            forces.data(), &energy, nullptr, cell.data());
+            rows.row(i) = -forces.transpose();
+            out.rows.R.row(i) = point.transpose();
+            out.rows.E(i, 0) = energy;
+            out.rows.G.row(i) = rows.row(i);
+        }
+        return rows;
+    };
+    const auto probe = gpr::optim::probeSubspaceRitz(
+        center, masses, span, cli.oracle_stencil_step, gradients);
+    out.calls = gpr::neb::reduceOracleProviderCalls(local_calls);
+    if (!probe.measured || probe.values.size() < 2) {
+        out.proposed = false;
+        out.declined = "subspace probe not measured";
+        return out;
+    }
+    out.lower = probe.values(0);
+    out.upper = probe.values(1);
+    out.tolerance = probe.asymmetry;
+    if (!(probe.values(1) < -out.tolerance)) return out;
+    out.proven = true;
+    if (hessian.size() == 0) return out;
+    // Every measured Hessian action corrects the surrogate along the
+    // direction it displaced; the refinement starts from that model.
+    for (Eigen::Index j = 0; j + 1 < probe.points.cols(); j += 2) {
+        const Eigen::VectorXd s = probe.points.col(j) - probe.points.col(j + 1);
+        const Eigen::VectorXd y =
+            (probe.gradients.row(j) - probe.gradients.row(j + 1)).transpose();
+        if (s.allFinite() && y.allFinite()) bofillUpdate(hessian, s, y);
+    }
+    out.cartesian_hessian = hessian;
+    // The stencil's criterion for a soft second mode: the force the model
+    // makes over one translation limit along it stays inside the
+    // convergence threshold, in the configured norm.
+    Eigen::VectorXd along = probe.directions.col(1);
+    if (along.norm() > 0.0) {
+        along *= dimer.getMaxStepLength() / along.norm();
+        const Eigen::RowVectorXd response = (hessian * along).transpose();
+        out.soft = dimer.convergenceForceNorm(center.transpose(), response) <=
+                   dimer.getConvergenceForce();
+    }
+    return out;
+}
+
 bool measureDimerOracleStencil(const CliArgs& cli,
                                const atmd::AtomicDimer& dimer,
                                const std::array<double, 9>& cell,
@@ -2810,11 +2981,53 @@ static int runGprd(int argc, char** argv)
                 continued_direction.resize(0);
                 gpr::Observation raw_candidate;
                 if (!atomic_dimer.refineSaddleFromMeasuredHessian(
-                        hessian, potential, &raw_candidate))
+                        hessian, potential, &raw_candidate,
+                        atomic_dimer.getMeasuredIndexZeroResolution()))
                     break;
                 if (commit_refinement_candidate(raw_candidate)) break;
                 atomic_dimer.execute(potential);
                 continue;
+            }
+            // A converged midpoint is judged by the surrogate before the
+            // complete stencil is spent on it: the posterior mean's second
+            // mode is probed by four calls, and a proven soft second
+            // negative mode seeds the measured refinement from the
+            // corrected surrogate Hessian. The stencil judges only a
+            // midpoint the probe cannot refuse, within the restart bound.
+            if (round < restarts && continued_direction.size() == 0) {
+                const auto surrogate = probeSurrogateIndex(
+                    cli, atomic_dimer, validation_cell, potential);
+                index_check_calls += surrogate.calls;
+                if (!surrogate.proposed && shouldReportProcessStatus())
+                    std::cout << "Surrogate index probe: " << surrogate.declined
+                              << "; measuring the complete stencil.\n";
+                if (surrogate.proposed && shouldReportProcessStatus())
+                    std::cout << "Surrogate index probe: "
+                              << surrogate.directions << " directions ("
+                              << surrogate.turning_bonds
+                              << " turning bonds), lowest Ritz curvatures "
+                              << std::setprecision(8) << surrogate.lower
+                              << ", " << surrogate.upper << " (tolerance "
+                              << surrogate.tolerance << ") in "
+                              << surrogate.calls << " calls; "
+                              << (surrogate.proven
+                                      ? (surrogate.soft
+                                             ? "soft second negative mode, "
+                                               "measured refinement from the "
+                                               "corrected surrogate Hessian."
+                                             : "second negative mode, "
+                                               "measuring the complete "
+                                               "stencil.")
+                                      : "no second negative mode proven, "
+                                        "measuring the complete stencil.")
+                              << "\n";
+                if (surrogate.proven && surrogate.soft &&
+                    atomic_dimer.refineSaddleFromMeasuredHessian(
+                        surrogate.cartesian_hessian, potential,
+                        surrogate.tolerance)) {
+                    atomic_dimer.execute(potential);
+                    continue;
+                }
             }
             // A midpoint reached by a weak-mode continuation is refused by
             // the four-call weak-pair probe while the pair still carries a
@@ -2930,7 +3143,8 @@ static int runGprd(int argc, char** argv)
                 // point to the next search.
                 gpr::Observation raw_candidate;
                 const bool refined = atomic_dimer.refineSaddleFromMeasuredHessian(
-                    verdict.cartesian_hessian, potential, &raw_candidate);
+                    verdict.cartesian_hessian, potential, &raw_candidate,
+                    verdict.resolution);
                 if (refined && commit_refinement_candidate(raw_candidate)) break;
                 if (refined && !atomic_dimer.lastRefinementReachedIndexOne() &&
                     shouldReportProcessStatus())
