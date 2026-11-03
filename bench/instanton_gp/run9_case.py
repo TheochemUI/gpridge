@@ -918,8 +918,9 @@ def main():
     # |∂³g| ~ ||H|| / L^2 once the saddle Hessian is known.
     step = (3.0 * XTB_GRADIENT_ABS * length**2 / hess_norm) ** (1.0 / 3.0)
     pes.step = step
-    if abs(step - step0) / step > 1.0:
-        g_s, h_s = true_hessian(pes.raw, x_ts, step, setup)
+    # The saddle curvature used below is evaluated at this step.
+    g_s, h_s = true_hessian(pes.raw, x_ts, step, setup)
+    hess_norm = float(np.linalg.norm(h_s, ord=2))
     beta = 1.0 / (KB * 100.0)
     masses = pes.masses
     amplitude, mode, amp_info = quartic_amplitude(pes.raw, x_ts, h_s, masses, beta, step, setup)
