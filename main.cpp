@@ -495,6 +495,8 @@ struct CliArgs {
     int uma_spin = 1;                // --uma-spin (multiplicity)
     int cpmd_scf_max_iter = 400;     // --cpmd-scf-max-iter
     double cpmd_scf_convergence = 1e-5;  // --cpmd-scf-convergence
+    int cp2k_max_scf = 30;               // --cp2k-max-scf
+    double cp2k_eps_scf = 1e-9;          // --cp2k-eps-scf
     std::string lammps_params;           // --lammps-params FILE
     int mopac_charge = 0;
     int mopac_spin = 0;
@@ -1123,7 +1125,8 @@ CliArgs parseCli(int argc, char** argv)
     }));
     parser.add(Option("--nn-frozen")
                    .argName("N")
-                   .help("Keep N frozen atoms nearest to any moving atom, at least three "
+                   .help("Keep N frozen atoms nearest to any moving atom, at "
+                         "least three "
                          "that do not lie on one line")
                    .handler([&](std::string_view value) {
                        args.nn_frozen = parseCliInt(value);
@@ -3341,6 +3344,8 @@ static int runGprd(int argc, char** argv)
             request.engine_dir = cli.engine_dir;
             request.cpmd_scf_max_iter = cli.cpmd_scf_max_iter;
             request.cpmd_scf_convergence = cli.cpmd_scf_convergence;
+            request.cp2k_max_scf = cli.cp2k_max_scf;
+            request.cp2k_eps_scf = cli.cp2k_eps_scf;
             request.lammps_params_path = cli.lammps_params;
             // The reporting rank hashes the model on a worker thread while
             // the engine loads it; the other ranks state no digest.

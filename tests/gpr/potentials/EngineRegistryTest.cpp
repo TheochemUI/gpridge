@@ -172,6 +172,75 @@ TEST(EngineRegistry, CpmdUsesTheStrasbourgDeck)
     EXPECT_EQ(pp[1].getLoc(), 1);
 }
 
+TEST(EngineRegistry, Cp2kUsesTheAmorphousReferenceDeck)
+{
+    pot::EngineRequest request;
+    request.potential = "cp2k";
+    pot::EngineBinding binding;
+    std::string err;
+    ASSERT_TRUE(pot::resolveEngine(request, binding, err)) << err;
+    EXPECT_EQ(binding.library, "libcp2k_engine.so");
+    EXPECT_EQ(binding.params_arm, "CP2KParams");
+    EXPECT_TRUE(pot::engineIsGeneric("cp2k"));
+    std::vector<capnp::word> storage;
+    auto params = read<::CP2KParams>(binding.config, storage);
+    EXPECT_EQ(params.getInputTemplate().size(), 0u);
+    EXPECT_EQ(std::string(params.getFunctional().cStr()), "PBE");
+    EXPECT_EQ(std::string(params.getBasisSet().cStr()), "DZVP-MOLOPT-SR-GTH");
+    EXPECT_EQ(std::string(params.getPseudopotential().cStr()), "GTH-PBE");
+    EXPECT_EQ(std::string(params.getBasisSetFile().cStr()), "BASIS_MOLOPT");
+    EXPECT_EQ(std::string(params.getPotentialFile().cStr()), "GTH_POTENTIALS");
+    EXPECT_DOUBLE_EQ(params.getCutoffRy(), 650.0);
+    EXPECT_DOUBLE_EQ(params.getRelCutoffRy(), 70.0);
+    EXPECT_TRUE(params.getUks());
+    EXPECT_EQ(std::string(params.getPeriodic().cStr()), "XYZ");
+    EXPECT_DOUBLE_EQ(params.getEpsScf(), 1.0e-9);
+    EXPECT_EQ(params.getMaxScf(), 30);
+    EXPECT_EQ(params.getOuterMaxScf(), 10);
+    EXPECT_TRUE(params.getOt());
+    EXPECT_EQ(std::string(params.getEnginePath().cStr()), "libcp2kc_rgpot.so");
+}
+
+TEST(EngineRegistry, Cp2kTakesTheScfCapAndCriterionFromTheRequest)
+{
+    pot::EngineRequest request;
+    request.potential = "cp2k";
+    request.cp2k_max_scf = 80;
+    request.cp2k_eps_scf = 1.0e-7;
+    pot::EngineBinding binding;
+    std::string err;
+    ASSERT_TRUE(pot::resolveEngine(request, binding, err)) << err;
+    std::vector<capnp::word> storage;
+    auto params = read<::CP2KParams>(binding.config, storage);
+    EXPECT_EQ(params.getMaxScf(), 80);
+    EXPECT_DOUBLE_EQ(params.getEpsScf(), 1.0e-7);
+}
+
+TEST(EngineRegistry, Cp2kPassesAPotentialConfigArmThrough)
+{
+    capnp::MallocMessageBuilder message;
+    auto cp2k = message.initRoot<::PotentialConfig>().initCp2k();
+    cp2k.setCutoffRy(300.0);
+    cp2k.setRelCutoffRy(40.0);
+    cp2k.setEnginePath("/opt/cp2k/libcp2kc_rgpot.so");
+    const auto words = capnp::messageToFlatArray(message);
+    const auto bytes = words.asBytes();
+    pot::EngineRequest request;
+    request.potential = "cp2k";
+    request.potential_config.assign(bytes.begin(), bytes.end());
+    pot::EngineBinding binding;
+    std::string err;
+    ASSERT_TRUE(pot::resolveEngine(request, binding, err)) << err;
+    EXPECT_EQ(binding.params_arm, "CP2KParams");
+    std::vector<capnp::word> storage;
+    auto params = read<::CP2KParams>(binding.config, storage);
+    EXPECT_DOUBLE_EQ(params.getCutoffRy(), 300.0);
+    EXPECT_DOUBLE_EQ(params.getRelCutoffRy(), 40.0);
+    EXPECT_FALSE(params.getUks());
+    EXPECT_EQ(std::string(params.getEnginePath().cStr()),
+              "/opt/cp2k/libcp2kc_rgpot.so");
+}
+
 TEST(EngineRegistry, LammpsReadsTheParametersFile)
 {
     const auto path =
@@ -261,8 +330,8 @@ TEST(EngineRegistry, ModelsAreRequiredWhereTheEngineLoadsOne)
 TEST(EngineRegistry, EveryNameOpensThroughAnExplicitLibrary)
 {
     ASSERT_FALSE(fakeLibrary().empty()) << "set GPR_FAKE_ENGINE_LIBRARY";
-    for (const char* name: {"uma", "omol", "metatomic", "cpmd", "xtb", "gfn2",
-                            "gfnff", "lj", "cuh2", "mopac"}) {
+    for (const char* name: {"uma", "omol", "metatomic", "cpmd", "cp2k", "xtb",
+                            "gfn2", "gfnff", "lj", "cuh2", "mopac"}) {
         auto request = uma();
         request.potential = name;
         request.library = fakeLibrary();
@@ -284,7 +353,7 @@ TEST(EngineRegistry, NonTorchEnginesDoNotRequireTorchForCudaDevices)
 {
     ASSERT_FALSE(fakeLibrary().empty()) << "set GPR_FAKE_ENGINE_LIBRARY";
     for (const char* name:
-         {"cpmd", "xtb", "gfn2", "gfnff", "lj", "cuh2", "mopac"}) {
+         {"cpmd", "cp2k", "xtb", "gfn2", "gfnff", "lj", "cuh2", "mopac"}) {
         auto request = uma();
         request.potential = name;
         request.library = fakeLibrary();

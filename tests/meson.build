@@ -26,7 +26,9 @@ compiler_runtime = run_command(
     check: false,
 )
 compiler_runtime_dir = ''
-if compiler_runtime.returncode() == 0 and fs.is_file(compiler_runtime.stdout().strip())
+if compiler_runtime.returncode() == 0 and fs.is_file(
+    compiler_runtime.stdout().strip(),
+)
     compiler_runtime_dir = fs.parent(compiler_runtime.stdout().strip())
 endif
 if conda_prefix != ''
@@ -1237,7 +1239,10 @@ foreach abi_minor : [13, 14]
 endforeach
 foreach test : test_array
     runtime_dependencies = []
-    if test.get(0) in ['test_gpr_params_oracle', 'test_gpr_engine_loader_contract']
+    if test.get(0) in [
+        'test_gpr_params_oracle',
+        'test_gpr_engine_loader_contract',
+    ]
         runtime_dependencies += libgpr_engine
     elif test.get(0) in ['test_engine_potential', 'test_engine_registry']
         runtime_dependencies += fake_engine
@@ -1541,6 +1546,29 @@ foreach test : test_array
         endforeach
     endif
 endforeach
+
+# A real CP2K single point through the cp2k engine arm. The shim and CP2K's
+# data directory come from the caller's environment (CP2KC_LIBRARY or
+# RGPOT_CP2K_ENGINE, and CP2K_DATA_DIR).
+if get_option('use_cp2k').enabled()
+    test(
+        'test_cp2k_engine',
+        executable(
+            'test_cp2k_engine',
+            sources: files('gpr/potentials/Cp2kEngineTest.cpp'),
+            dependencies: test_deps,
+            include_directories: gpr_optim_incdirs,
+            link_with: libgpr_optim,
+            cpp_args: test_args,
+            link_language: 'cpp',
+        ),
+        workdir: meson.project_source_root(),
+        env: {'GPR_CP2K_ENGINE': cp2k_engine_lib.full_path()},
+        depends: cp2k_engine_lib,
+        timeout: 1800,
+        suite: 'cp2k',
+    )
+endif
 
 # Tests that run full GP/TP optimization (slow in debug, need extended timeout)
 foreach slow_test : [
