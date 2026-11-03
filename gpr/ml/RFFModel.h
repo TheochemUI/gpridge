@@ -64,7 +64,8 @@ public:
      *
      * @param kernel Trained SexpatCF with optimized magnSigma2 and
      *   lengthScale values.
-     * @param conf_info Atom configuration (for descriptor computation).
+     * @param conf_info Configuration argument retained for callers. The
+     *   kernel configuration defines the descriptor and its reference chart.
      * @param training_data All training observations (R, E, G).
      * @param D_rff Number of random features.
      * @param noise_var Energy-channel noise variance for each joint
@@ -149,6 +150,7 @@ private:
                           // RFF integration in chemgp-core/src/predict.rs).
 
     AtomsConfiguration conf_info_;
+    double far_field_radius_ = 0.0;
 };
 
 }  // namespace gpr
