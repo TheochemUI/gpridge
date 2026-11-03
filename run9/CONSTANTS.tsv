@@ -13,7 +13,7 @@ machine_epsilon	2^-52	Machine epsilon equals 2u. The line-search floor is that e
 kb	3.166811563e-6	CODATA 2018 Boltzmann constant in hartree per kelvin. Tiesinga, Mohr, Newell and Taylor, Rev. Mod. Phys. 93, 025010 (2021).
 xtb_gradient_abs	1e-6	Absolute gradient check in the tblite interface tests, in hartree per bohr.
 fd_step0	0.03791525747086662	(3*delta*L^4)^(1/3) with delta = 1e-6 and L = 2.064572762303456 bohr. The fourth derivative scale is 1 hartree per L^4.
-fd_step	0.021417677787054702	(3*delta*L^2/||H||)^(1/3) with ||H|| = 1.3004878429916673. The saddle Hessian is recomputed at this step.
+fd_step	0.021417677787054702	(3*delta*L^2/||H||)^(1/3) with ||H|| = 1.30156, the norm of the provisional saddle Hessian at fd_step0, inverted from the logged step. The saddle Hessian is then recomputed at this step, where its norm is 1.30049, the value the setup line logs.
 rebuild_ratio	0.7702786384144504	|step-step0|/step equals 0.770. A rebuild test with threshold 1 would have kept the provisional Hessian. This driver rebuilds at the corrected step.
 scc_accuracy	0.001	Saddle gradient norms are 4.839e-6, 3.114e-7, 1.711e-8 and 6.255e-9 at accuracies 1, 0.1, 0.01 and 0.001. The 448-to-896 step falls from 1.458e-7 to 1.307e-8.
 force_bound_norm	1	The worst-case force standard deviation is eta divided by the 1-norm of the weights. Neighboring beads share a kernel, so the bound allows correlation.
