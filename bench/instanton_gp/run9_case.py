@@ -75,6 +75,9 @@ LN_TOL = 1e-7
 # Higham, Accuracy and Stability of Numerical Algorithms, §2.1.
 UNIT_ROUNDOFF = 2.0**-53
 MACHINE_EPS = 2.0**-52
+# Cost backstop on one Hessian quadrature. A 3584-point sample spends about
+# 5×10^4 gradients. 2^13 still admits the next doubling and refuses the one after.
+NQ_CAP = 8192
 # tblite.interface default accuracy is 1.0. test_interface.py checks the
 # analytical gradient to this absolute tolerance (Hartree/Bohr).
 XTB_GRADIENT_ABS = 1.0e-6
@@ -676,18 +679,20 @@ def _eval_rate(raw, coeff, beta, masses, x_ts, e_ts, h_ts, step, nq, modes):
 
 
 def contraction_tail(values):
-    """Geometric remainder from the last two steps, using the magnitude ratio.
+    """Remainder from the last two nonzero steps.
 
-    A sign change whose absolute step is smaller than the one before it is
-    still a contraction. The remainder is |Δ| r / (1-r) with r = |Δ| / |Δ_prev|.
-    A ratio of 1 or more is not a tail.
+    A zero step is the orbit compared with itself and is skipped.
+    r is the magnitude ratio. A ratio of 1 or more is not a tail.
+    The sign of each step is kept in the log and is not used as r.
     """
     if len(values) < 3:
         return None
-    d1 = values[-2] - values[-3]
-    d2 = values[-1] - values[-2]
-    if d1 == 0.0:
-        return 0.0 if d2 == 0.0 else None
+    diffs = [values[i] - values[i - 1] for i in range(1, len(values))]
+    nonzero = [d for d in diffs if d != 0.0]
+    if len(nonzero) < 2:
+        return None
+    d1 = nonzero[-2]
+    d2 = nonzero[-1]
     ratio = abs(d2 / d1)
     if ratio >= 1.0:
         return None
@@ -729,7 +734,8 @@ def hill_until(raw, coeff, beta, masses, x_ts, e_ts, h_ts, step, tol, modes_min=
         nq = max(int(nq), int(nq_min))
     rows = []
     section_lns = [] if seed_lns is None else [float(v) for v in seed_lns]
-    while nq <= 8192:
+    nq_at_sign = None
+    while nq <= NQ_CAP:
         sample = sample_orbit(raw, coeff, beta, masses, step, nq, x_ts, e_ts, h_ts)
         say("sample " + json.dumps({
             "nq": int(nq), "seconds": sample["seconds"],
@@ -741,21 +747,28 @@ def hill_until(raw, coeff, beta, masses, x_ts, e_ts, h_ts, step, tol, modes_min=
             nq *= 2
             continue
         section_lns.append(swept[-1]["ln"])
-        dln = None if len(section_lns) < 2 else abs(section_lns[-1] - section_lns[-2])
+        signed = None if len(section_lns) < 2 else section_lns[-1] - section_lns[-2]
+        dln = None if signed is None else abs(signed)
+        if len(section_lns) >= 3:
+            prev = section_lns[-2] - section_lns[-3]
+            if prev * signed < 0.0 and nq_at_sign is None:
+                nq_at_sign = int(nq)
         grid_tail = contraction_tail(section_lns)
         say("hill_grid " + json.dumps({
             "modes": swept[-1]["modes"], "nq": int(nq), "kappa": swept[-1]["kappa"],
-            "dln": dln, "grid_tail": grid_tail, "path_K": k_path,
+            "dln": dln, "signed_dln": signed, "grid_tail": grid_tail,
+            "sign_change": nq_at_sign is not None, "path_K": k_path,
         }))
-        if (
-            grid_tail is not None and grid_tail < tol
-            and dln is not None and dln < tol
-        ):
+        ready = grid_tail is not None and grid_tail < tol and dln is not None and dln < tol
+        # A sign change is a noise floor. One finer grid confirms it.
+        needs_confirm = nq_at_sign is not None and int(nq) < 2 * nq_at_sign
+        if ready and not needs_confirm:
             accepted = dict(swept[-1])
             accepted["grid_dln"] = dln
             accepted["grid_tail"] = grid_tail
             accepted["grid_nq"] = int(nq)
             accepted["grid_lns"] = list(section_lns)
+            accepted["sign_change"] = nq_at_sign is not None
             return accepted, rows
         nq *= 2
     raise RuntimeError("Hill cutoff did not meet the ln-kappa bar")
