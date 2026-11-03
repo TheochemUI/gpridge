@@ -1,0 +1,29 @@
+constant	value	derivation
+half_width_formula	(high-low)/(2*mid)	The half-width equals (kappa_high - kappa_low) / (2*kappa_mid).
+half_width_150K	1.4020228577706891e-8	Numerator 93922.58677560237 - 93922.58414197013, denominator 2*93922.58545878626. Source file data/h2h-analytic.json, quoted in the polish constants note. This repository lacks that file.
+half_width_300K	7.2790346361332125e-9	Numerator 9.712426595070632 - 9.712426453676454, denominator 2*9.712426524373543. Same analytic-gradient ladder.
+half_width_100K	2.941424135268226e-7	Numerator is the absolute gap of 750.1978133212054 and 750.1982546513261. Denominator is their absolute sum. These are the K=28 and K=56 rates.
+acceptance_bar	2.941424135268226e-7	The bar equals the 100 K half-width. The ln-kappa remainder must sit at or under it.
+ln_sum	1.8212058033966792e-8	Mode tail 3.0557127666764446e-10, plus grid tail 1.0955249240757179e-8, plus path tail 6.951237516541971e-9.
+pass	true	The sum 1.821e-8 sits under the half-width 2.941e-7.
+eta	1e-6	Absolute Galerkin residual tolerance, from run5_case.py. Condition eta/u keeps a relative perturbation at unit roundoff.
+doubling_floor	eta	Doublings stop once the remainder is under eta. Acceptance uses the half-width. The transcript also had a 1.0e-7 floor. Every remainder that ended a loop is under both, and the sign change fixed the 3584-point grid.
+unit_roundoff	2^-53	Higham, Accuracy and Stability of Numerical Algorithms, section 2.1. u = 2^-53.
+machine_epsilon	2^-52	Machine epsilon equals 2u. The line-search floor is that epsilon times the coefficient scale.
+kb	3.166811563e-6	CODATA 2018 Boltzmann constant in hartree per kelvin. Tiesinga, Mohr, Newell and Taylor, Rev. Mod. Phys. 93, 025010 (2021).
+xtb_gradient_abs	1e-6	Absolute gradient check in the tblite interface tests, in hartree per bohr.
+fd_step0	0.03791525747086662	(3*delta*L^4)^(1/3) with delta = 1e-6 and L = 2.064572762303456 bohr. The fourth derivative scale is 1 hartree per L^4.
+fd_step	0.021417677787054702	(3*delta*L^2/||H||)^(1/3) with ||H|| = 1.3004878429916673. The saddle Hessian is recomputed at this step.
+rebuild_ratio	0.7702786384144504	|step-step0|/step equals 0.770. A rebuild test with threshold 1 would have kept the provisional Hessian. This driver rebuilds at the corrected step.
+scc_accuracy	0.001	Saddle gradient norms are 4.839e-6, 3.114e-7, 1.711e-8 and 6.255e-9 at accuracies 1, 0.1, 0.01 and 0.001. The 448-to-896 step falls from 1.458e-7 to 1.307e-8.
+force_bound_norm	1	The worst-case force standard deviation is eta divided by the 1-norm of the weights. Neighboring beads share a kernel, so the bound allows correlation.
+self_check_denominator	2	Weights 1/2, 1, 1/2 have 1-norm 2 and 2-norm sqrt(1.5). The check expects eta/2. The earlier check expected eta/sqrt(1.5) from the 2-norm.
+k_cap	573128	ceil(sqrt(||H||/eta)*beta/(2*pi)) with beta = 3157.750248494972. A Matsubara mode past this index cannot move ln kappa by eta.
+search_stop_K	112	The doubled orbit was already under eta and Newton accepted no step. The Matsubara ceiling is 573128. The measured stop is 112.
+run7_k_limit	224	14*2^4, four doublings of the 14-mode start. direct_ladder in run7_case.py carries that list. This driver leaves that ladder unused.
+path_degree_ceiling	573128	The path extension uses the same Matsubara ceiling. The old literal 1024 is removed.
+nq_cap	8192	2^13. A 3584-point sample spent 4.928e4 gradients and 108 s. The cap admits 7168 points and refuses 14336. This run accepts the 3584-point remainder, inside the cap.
+nq_rule	4*modes	Fourier indices stay at most nq/4. Couplings need the transform out to nq/2. The grid therefore has four points per mode.
+n_remove	7	Three translations, three rotations, and the imaginary-time translation. The unstable curvature stays in the product.
+exp_clamp	80	-ln(u) = 36.7368005696771. The clamp sits above that value. exp(-80) = 1.805e-35, below unit roundoff on a unit diagonal.
+nugget	eta/u	lambda_max is at most the 1-norm of K. Cholesky success at shift s, widened by gamma_n*||K||_1, puts lambda_min at or above -s. The jitter then keeps the condition at most eta/u.
