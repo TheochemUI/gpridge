@@ -1,0 +1,1 @@
+The Hill grid for a spectral instanton is four times the path degree at every mode count, the Nyquist count of the fluctuation section, and the Sexpat factor is reused when the training geometries do not change.

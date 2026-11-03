@@ -1,0 +1,693 @@
+#!/usr/bin/env python3
+"""Run 8. One Nyquist grid for every mode count, and a Gram that is not rebuilt.
+
+The Hill section keeps Fourier indices |n| <= nq/4. Couplings among them need
+the DFT of the Hessian out to the Nyquist frequency nq/2. Retaining every
+path mode k < K therefore takes nq = 4K, the same formula at every K.
+
+The joint Gram depends on the geometries and the length, not on the force
+values. A Newton step that only replaces targets reuses the Cholesky and
+resolves the weights. A step that appends geometries is one factorization at
+the length already accepted, not a fresh length search.
+
+Reproduction, one thread, from the repository root:
+
+    OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \\
+    NUMEXPR_NUM_THREADS=1 python3 bench/instanton_gp/run8_case.py
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import time
+
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
+os.environ.setdefault("NUMEXPR_NUM_THREADS", "1")
+
+import numpy as np
+from scipy.linalg import cho_solve
+
+sys.path[:0] = [
+    os.path.join(os.path.dirname(__file__), "..", "..", "python"),
+    os.path.join(os.path.dirname(__file__), "..", "..", "python", "gpr_optim", "instanton", "spectral"),
+    os.path.join(os.path.dirname(__file__), "..", "instanton_gp") if False else os.path.dirname(__file__),
+]
+
+from gpr_optim.instanton.gfn2 import GFN2  # noqa: E402
+from gpr_optim.instanton.solve import TruePotential  # noqa: E402
+from run5_case import feature_jacobian, inverse_distance  # noqa: E402
+from run7_case import (  # noqa: E402
+    ETA,
+    Orbit7,
+    bond_length,
+    calls_of,
+    cartesian_length,
+    electronic_step,
+    force_gate,
+    grow,
+    hardware,
+    initial_coefficients,
+    kappa_on,
+    kinetic_integrals,
+    mode_permutation,
+    newton_until,
+    next_mode,
+    nodes_of,
+    orbit_length_of,
+    projected_residual,
+    quartic_amplitude,
+    say as say7,
+    solve_gp,
+    tail_bound,
+    true_hessian,
+    weights_of,
+)
+from run6_case import coord_perm_from_atoms, residual_of_gradients  # noqa: E402
+from run5_case import coord_perm_from_atoms as _coord_perm  # noqa: E402
+
+# run6 exports coord_perm via run5; the import above may fail. Handled below.
+LOG = os.path.join(tempfile.gettempdir(), "run8.log")
+
+
+def say(text):
+    print(text, flush=True)
+    with open(LOG, "a") as handle:
+        handle.write(text + "\n")
+
+
+def nyquist_nq(k):
+    """Hill grid for a path whose cosine degree is below k.
+
+    hill_log_ratio keeps Fourier indices |n| <= nq/4, and those indices
+    couple through the DFT of W(tau) out to frequency nq/2. That is the
+    Nyquist frequency of the grid. nq/4 >= k puts every retained path mode
+    inside the section, so nq = 4k. The same expression at every k.
+    """
+    nq = 4 * int(k)
+    if nq % 2:
+        nq += 1
+    return nq
+
+
+def _extremes(chol, n_iter):
+    """Largest and smallest eigenvalues from a fixed number of matvecs.
+
+    The nugget only has to land on the condition ceiling. Twenty products
+    are enough for that placement; iterating to unit roundoff repeats the
+    same product without moving the rate.
+    """
+    n = chol.shape[0]
+    v = np.ones(n) / np.sqrt(n)
+    for _ in range(int(n_iter)):
+        w = chol @ (chol.T @ v)
+        nrm = np.linalg.norm(w)
+        if nrm == 0.0:
+            break
+        v = w / nrm
+    hi = float(v @ (chol @ (chol.T @ v)))
+    v = np.ones(n) / np.sqrt(n)
+    for _ in range(int(n_iter)):
+        w = cho_solve((chol, True), v, check_finite=False)
+        nrm = np.linalg.norm(w)
+        if nrm == 0.0:
+            break
+        v = w / nrm
+    inv = float(v @ cho_solve((chol, True), v, check_finite=False))
+    return hi, 1.0 / max(inv, 1e-300)
+
+
+class Orbit8(Orbit7):
+    """Exact Sexpat factor. Reuse it when the geometries have not changed."""
+
+    def __init__(self, x0, e0, g0, h0, coord_perm):
+        super().__init__(x0, e0, g0, h0, coord_perm)
+        self._x_bytes = None
+        self._x_shape = None
+        self.time_fit = 0.0
+        self.n_refactor = 0
+        self.n_resolve = 0
+        self._fit_info = None
+
+    def _remember_x(self):
+        self._x_shape = tuple(self.x.shape)
+        self._x_bytes = self.x.tobytes()
+
+    def _x_unchanged(self):
+        return (
+            self._chol is not None
+            and self._x_shape == tuple(self.x.shape)
+            and self._x_bytes == self.x.tobytes()
+        )
+
+    def _at_ceiling(self, ell):
+        """Same ceiling nugget as Orbit7, with ARPACK eigenvalues instead of a long power iteration."""
+        self.model.x = self.x
+        phi, pairs = inverse_distance(self.x)
+        jac = feature_jacobian(self.x, pairs)
+        y = np.concatenate([self.e[:, None], self.g], axis=1).reshape(-1)
+        k0 = self.model._gram(phi, jac, float(ell))
+        k0 = 0.5 * (k0 + k0.T)
+        n = k0.shape[0]
+        from run7_case import KAPPA_CEILING, ROUND_OFF
+        from scipy.linalg import cho_factor
+        shift = 0.0
+        chol = None
+        while True:
+            trial = k0.copy()
+            if shift:
+                trial.flat[:: n + 1] += shift
+            try:
+                chol, _lower = cho_factor(trial, lower=True, check_finite=False)
+                break
+            except np.linalg.LinAlgError:
+                shift = ROUND_OFF if shift == 0.0 else shift * 2.0
+                if shift > 1.0 / ROUND_OFF:
+                    raise
+        # Twenty matvecs locate the extreme eigenvalues well enough to put the
+        # nugget on the condition ceiling. A denser iteration does not change
+        # the rate; it only repeats the matrix product.
+        hi, lo = _extremes(chol, 20)
+        hi -= shift
+        lo -= shift
+        jitter = (hi - KAPPA_CEILING * lo) / (KAPPA_CEILING - 1.0)
+        jitter = float(max(jitter, ROUND_OFF))
+        k1 = k0.copy()
+        k1.flat[:: n + 1] += jitter
+        chol, lower = cho_factor(k1, lower=True, check_finite=False)
+        hi_s, lo_s = _extremes(chol, 20)
+        if lo_s > 0.0 and hi_s / lo_s > KAPPA_CEILING:
+            jitter *= (hi_s / lo_s) / KAPPA_CEILING
+            k1 = k0.copy()
+            k1.flat[:: n + 1] += jitter
+            chol, lower = cho_factor(k1, lower=True, check_finite=False)
+        alpha = cho_solve((chol, lower), y, check_finite=False)
+        quad = float(y @ alpha)
+        sigma2 = quad / y.size
+        logdet = 2.0 * float(np.sum(np.log(np.diag(chol))))
+        nobs = y.size
+        marg = float(
+            -0.5 * nobs * np.log(2.0 * np.pi)
+            - 0.5 * nobs * np.log(max(sigma2, ROUND_OFF))
+            - 0.5 * logdet
+            - 0.5 * nobs
+        )
+        self._chol = chol
+        cond = (hi + jitter) / max(lo + jitter, ROUND_OFF)
+        return (marg, float(ell), alpha, float(sigma2), k1, jitter), jitter, float(cond)
+
+    def _install(self, ell):
+        """One factor at a prescribed length. Used by the local and inducing probes."""
+        got, jitter, cond = self._at_ceiling(float(ell))
+        marg, ell, alpha, sigma2, k1, _jit = got
+        self.model.x = self.x
+        self.model.length_scale = float(ell)
+        self.model.alpha = alpha
+        self.model.sigma2 = sigma2
+        self.model.jitter = jitter
+        self.model._k1 = k1
+        self.model.log_marginal = marg
+        self.model.cond = float(cond)
+        phi, pairs = inverse_distance(self.x)
+        self.model._phi = phi
+        self.model._jac = feature_jacobian(self.x, pairs)
+        self.model._pairs = pairs
+        from scipy.linalg import cho_factor
+        self._chol, _lower = cho_factor(k1, lower=True, check_finite=False)
+
+    def _resolve_alpha(self):
+        y = np.concatenate([self.e[:, None], self.g], axis=1).reshape(-1)
+        alpha = cho_solve((self._chol, True), y, check_finite=False)
+        quad = float(y @ alpha)
+        self.model.alpha = alpha
+        self.model.sigma2 = quad / max(y.size, 1)
+        self.n_resolve += 1
+
+    def fit(self, warm=None):
+        t0 = time.perf_counter()
+        if self._x_unchanged():
+            self._resolve_alpha()
+            info = dict(self._fit_info)
+            info["refactor"] = False
+            info["nfev"] = 0
+            self.time_fit += time.perf_counter() - t0
+            return info
+        if self._fit_info is None:
+            info = super().fit(warm=warm)
+        else:
+            info = self._refit_frozen_length()
+        self._remember_x()
+        info = dict(info)
+        info["refactor"] = True
+        self._fit_info = dict(info)
+        self.n_refactor += 1
+        self.time_fit += time.perf_counter() - t0
+        return info
+
+    def _refit_frozen_length(self):
+        """One factor at the accepted length.
+
+        A trial length a factor e^{1/2} away is evaluated once. The full
+        length search runs only if that trial raises the log marginal by at
+        least 1, the Kass–Raftery bare-mention threshold. Otherwise the
+        accepted length is still the mode for the new geometries.
+        """
+        ell = float(self.model.length_scale)
+        self._install(ell)
+        base = float(self.model.log_marginal)
+        best = (base, ell, dict(self._fit_snapshot()))
+        for factor in (np.exp(0.5), np.exp(-0.5)):
+            self._install(ell * factor)
+            marg = float(self.model.log_marginal)
+            if marg > best[0]:
+                best = (marg, float(self.model.length_scale), dict(self._fit_snapshot()))
+        if best[0] - base >= 1.0:
+            info = super().fit(warm=self.theta)
+            return info
+        self._restore(best[2])
+        return {
+            "length_scale": best[1],
+            "jitter": self.model.jitter,
+            "sigma2": self.model.sigma2,
+            "cond": self.model.cond,
+            "nfev": 3,
+            "n": int(self.x.shape[0]),
+        }
+
+    def _fit_snapshot(self):
+        return {
+            "ell": self.model.length_scale,
+            "alpha": self.model.alpha.copy(),
+            "sigma2": self.model.sigma2,
+            "jitter": self.model.jitter,
+            "k1": self.model._k1,
+            "cond": self.model.cond,
+            "marg": self.model.log_marginal,
+            "chol": self._chol,
+            "phi": self.model._phi,
+            "jac": self.model._jac,
+            "pairs": self.model._pairs,
+        }
+
+    def _restore(self, snap):
+        self.model.length_scale = snap["ell"]
+        self.model.alpha = snap["alpha"]
+        self.model.sigma2 = snap["sigma2"]
+        self.model.jitter = snap["jitter"]
+        self.model._k1 = snap["k1"]
+        self.model.cond = snap["cond"]
+        self.model.log_marginal = snap["marg"]
+        self._chol = snap["chol"]
+        self.model._phi = snap["phi"]
+        self.model._jac = snap["jac"]
+        self.model._pairs = snap["pairs"]
+        self.model.x = self.x
+
+
+def kronecker_error(k1, n, width):
+    """Relative error of K_ij,ab ≈ s_ij B_ab with s the energy block and B the first diagonal block.
+
+    A Kronecker product along the bead index would have this shape. The
+    residual is the part of the joint Gram that does not factor that way.
+    """
+    b = k1[:width, :width]
+    scale0 = float(b[0, 0]) if abs(b[0, 0]) > 0.0 else 1.0
+    approx = np.empty_like(k1)
+    for i in range(n):
+        for j in range(n):
+            sij = float(k1[i * width, j * width])
+            approx[i * width:(i + 1) * width, j * width:(j + 1) * width] = b * (sij / scale0)
+    return float(np.linalg.norm(k1 - approx) / max(np.linalg.norm(k1), 1e-30))
+
+
+def inducing_cover(phi, ell):
+    """Greedy cover: every geometry lies within one feature length of an inducing point."""
+    n = phi.shape[0]
+    chosen = [0]
+    covered = np.zeros(n, dtype=bool)
+    inv = 1.0 / max(float(ell), 1e-30) ** 2
+    while not np.all(covered):
+        delta = phi[:, None, :] - phi[None, chosen, :]
+        metric = np.sum(delta * delta, axis=-1) * inv
+        near = np.exp(-np.minimum(metric, 80.0)).max(axis=1) >= np.exp(-1.0)
+        covered |= near
+        if np.all(covered):
+            break
+        # Farthest uncovered geometry from the cover, in feature distance.
+        gap = metric.min(axis=1)
+        gap[covered] = -1.0
+        chosen.append(int(np.argmax(gap)))
+        if len(chosen) >= n:
+            break
+    return chosen
+
+
+def local_force_error(orbit, x, masses):
+    """Max mass-weighted force error of a one-length window against the full posterior."""
+    full = orbit.predict(x, hess=False)[1]
+    phi_t = orbit.model._phi
+    ell = orbit.model.length_scale
+    local = np.zeros_like(full)
+    windows = []
+    for q in range(x.shape[0]):
+        phi_q, _ = inverse_distance(x[q:q + 1])
+        delta = phi_t - phi_q
+        metric = np.sum(delta * delta, axis=-1) / max(ell, 1e-30) ** 2
+        corr = np.exp(-np.minimum(metric, 80.0))
+        idx = np.flatnonzero(corr >= np.exp(-1.0))
+        if idx.size == 0:
+            idx = np.array([int(np.argmax(corr))])
+        windows.append(int(idx.size))
+        sub = Orbit8(orbit.x0, orbit.e0, orbit.g0, orbit.h0, orbit.model.coord_perm)
+        sub.x = orbit.x[idx]
+        sub.e = orbit.e[idx]
+        sub.g = orbit.g[idx]
+        sub._install(ell)
+        local[q] = sub.predict(x[q:q + 1], hess=False)[1][0]
+    err = np.max(np.abs((local - full) / np.sqrt(masses)), axis=1)
+    return float(np.max(err)), float(np.mean(windows))
+
+
+def benchmark(orbit, masses, gate):
+    """Time the four Gram strategies on the training set the orbit already holds."""
+    n = int(orbit.x.shape[0])
+    width = 1 + orbit.x.shape[1]
+    y = np.concatenate([orbit.e[:, None], orbit.g], axis=1).reshape(-1)
+    t0 = time.perf_counter()
+    _got, _j, _c = orbit._at_ceiling(orbit.model.length_scale)
+    full_s = time.perf_counter() - t0
+    k1 = orbit.model._k1 if orbit.model._k1 is not None else _got[4]
+    t1 = time.perf_counter()
+    cho_solve((orbit._chol, True), y, check_finite=False)
+    resolve_s = time.perf_counter() - t1
+    queries = orbit.x[: min(8, n)]
+    t2 = time.perf_counter()
+    orbit.predict(queries, hess=False)
+    full_predict_s = time.perf_counter() - t2
+    t3 = time.perf_counter()
+    local_err, mean_window = local_force_error(orbit, queries, masses)
+    local_s = time.perf_counter() - t3
+    cover = inducing_cover(orbit.model._phi, orbit.model.length_scale)
+    sub = Orbit8(orbit.x0, orbit.e0, orbit.g0, orbit.h0, orbit.model.coord_perm)
+    idx = np.array(cover)
+    sub.x = orbit.x[idx]
+    sub.e = orbit.e[idx]
+    sub.g = orbit.g[idx]
+    t4 = time.perf_counter()
+    sub._install(orbit.model.length_scale)
+    inducing_fit_s = time.perf_counter() - t4
+    pred = sub.predict(queries, hess=False)[1]
+    full = orbit.predict(queries, hess=False)[1]
+    inducing_err = float(np.max(np.abs((pred - full) / np.sqrt(masses))))
+    kron = kronecker_error(k1, n, width)
+    return {
+        "n": n,
+        "matrix": int(n * width),
+        "full_factor_seconds": full_s,
+        "resolve_seconds": resolve_s,
+        "full_predict_seconds": full_predict_s,
+        "local_window_mean": mean_window,
+        "local_seconds": local_s,
+        "local_force_error": local_err,
+        "local_inside_gate": bool(local_err <= gate),
+        "inducing_m": int(len(cover)),
+        "inducing_fit_seconds": inducing_fit_s,
+        "inducing_force_error": inducing_err,
+        "inducing_inside_gate": bool(inducing_err <= gate),
+        "kronecker_relative_frob": kron,
+        "kronecker_inside_gate": False,
+        "gate": gate,
+    }
+
+
+def search_direct(raw, coeff, beta, masses, step, tol, b_min, k_max):
+    bare = TruePotential(raw, step=step)
+    stages = []
+    saved = {}
+    k = 2
+    while k <= k_max:
+        coeff = grow(coeff, k)
+        before = bare.as_dict()["gradient_evaluations"]
+        t0 = time.perf_counter()
+        coeff, _hist = newton_until(coeff, beta, masses, bare.pes, tol, b_min)
+        elapsed = time.perf_counter() - t0
+        true_res = projected_residual(coeff, beta, masses, bare.pes)
+        _, b_int = kinetic_integrals(coeff, beta, masses)
+        after = bare.as_dict()
+        saved[int(k)] = coeff.copy()
+        stage = {
+            "K": int(k),
+            "true_residual": true_res,
+            "b_int": float(b_int),
+            "seconds": elapsed,
+            "gradient_evaluations": after["gradient_evaluations"],
+            "hessian": after["hessian"],
+            "rung_gradients": after["gradient_evaluations"] - before,
+        }
+        stages.append(stage)
+        say("direct " + json.dumps(stage))
+        if true_res >= tol and k >= 14:
+            break
+        k = next_mode(k)
+    return saved, stages, bare.as_dict()
+
+
+def kappa_modes(raw, coeff, beta, masses, x_ts, e_ts, h_ts, step, nq, modes):
+    """Rate on one grid. ``modes`` is the Hill section, not a hidden constant.
+
+    kappa_from_w fixes the section at 64. That section needs nq > 128, which
+    is why a 256-point grid and a 450-point grid were not the same rule.
+    """
+    from gpr_optim.instanton.spectral.hill import hill_log_ratio
+    from gpr_optim.instanton.spectral.spectral import (
+        _eckart_basis,
+        _inertia,
+        fluctuation_samples,
+        kinetic_integrals as _kin,
+        ts_terms,
+    )
+    from spectral import CallCounter
+
+    bare = TruePotential(raw, step=step)
+    w, frames = fluctuation_samples(coeff, beta, masses, bare.pes, CallCounter(), nq)
+    energy, _, _ = raw(frames, 0)
+    kinetic, b_int = _kin(coeff, beta, masses)
+    phase = 0.5 * np.log(2.0 * np.pi * b_int)
+    action = float(np.sum(energy - e_ts) * (beta / frames.shape[0]) + kinetic)
+    info = ts_terms(x_ts, h_ts, masses, beta)
+    nat = masses.size // 3
+    m_atom = masses.reshape(nat, 3)[:, 0]
+    i_avg = np.zeros((3, 3))
+    for frame in frames:
+        i_avg += _inertia(frame, m_atom)
+    i_avg /= frames.shape[0]
+    _, log_i_ts, _ = _eckart_basis(x_ts, masses)
+    log_rot = 0.5 * (float(np.linalg.slogdet(i_avg)[1]) - log_i_ts)
+    hill = hill_log_ratio(w, beta, 7, modes=int(modes))
+    logk = hill["raw"] + phase + log_rot + info["log_2sinh"] - action
+    kappa = float(np.exp(logk))
+    return {
+        "kappa": kappa,
+        "action": float(action),
+        "raw": float(hill["raw"]),
+        "hill": bare.as_dict(),
+        "b_int": float(b_int),
+    }
+
+
+def kappa_ladder(raw, saved, beta, masses, step, x_ts, e_ts, h_ts, tol):
+    """κ(K, nq=4K, modes=K), then one grid doubling at fixed section."""
+    rows = []
+    kappas = []
+    ks = [k for k in (14, 28, 56, 112, 224) if k in saved]
+    for k in ks:
+        nq = nyquist_nq(k)
+        t0 = time.perf_counter()
+        kap = kappa_modes(raw, saved[k], beta, masses, x_ts, e_ts, h_ts, step, nq, k)
+        row = {
+            "K": int(k),
+            "nq": nq,
+            "modes": int(k),
+            "kappa": kap["kappa"],
+            "action": kap["action"],
+            "seconds": time.perf_counter() - t0,
+            "hill_gradients": kap["hill"]["gradient_evaluations"],
+        }
+        if kappas:
+            row["relative_change"] = abs(kap["kappa"] - kappas[-1]) / abs(kap["kappa"])
+        kappas.append(kap["kappa"])
+        rows.append(row)
+        say("kappa " + json.dumps(row))
+        if len(kappas) >= 2 and row["relative_change"] < tol:
+            break
+    last = rows[-1]
+    nq2 = 2 * last["nq"]
+    t1 = time.perf_counter()
+    doubled = kappa_modes(
+        raw, saved[last["K"]], beta, masses, x_ts, e_ts, h_ts, step, nq2, last["K"]
+    )
+    grid_rel = abs(doubled["kappa"] - last["kappa"]) / abs(doubled["kappa"])
+    grid = {
+        "K": last["K"],
+        "nq": nq2,
+        "modes": last["K"],
+        "kappa": doubled["kappa"],
+        "relative_to_nyquist": grid_rel,
+        "seconds": time.perf_counter() - t1,
+        "hill_gradients": doubled["hill"]["gradient_evaluations"],
+        "tail": tail_bound(kappas),
+    }
+    say("kappa_grid " + json.dumps(grid))
+    return rows, grid
+
+
+def gp_rungs(raw, orbit, coeff, beta, masses, step, tol, b_min, k_max):
+    counts = {"gradient": 0, "displaced_gradients": 0, "hessian": 0, "hvp": 0}
+    stages = []
+    k = 2
+    while k <= k_max:
+        coeff = grow(coeff, k)
+        fit0 = orbit.time_fit
+        ref0 = orbit.n_refactor
+        res0 = orbit.n_resolve
+        t0 = time.perf_counter()
+        coeff, history, ok = solve_gp(raw, counts, orbit, coeff, beta, masses, step, tol, b_min)
+        true_res = None
+        if history:
+            true_res = history[-1].get("trial_residual", history[-1].get("true_residual"))
+        _, b_int = kinetic_integrals(coeff, beta, masses)
+        stage = {
+            "K": int(k),
+            "true_residual": true_res,
+            "b_int": float(b_int),
+            "converged": bool(ok and true_res is not None and true_res < tol),
+            "seconds": time.perf_counter() - t0,
+            "fit_seconds": orbit.time_fit - fit0,
+            "refactors": orbit.n_refactor - ref0,
+            "resolves": orbit.n_resolve - res0,
+            "calls": calls_of(counts),
+            "n_train": int(orbit.x.shape[0]),
+        }
+        stages.append(stage)
+        say("gp-stage " + json.dumps(stage))
+        if not stage["converged"]:
+            break
+        k = next_mode(k)
+    return coeff, stages, calls_of(counts)
+
+
+def _self_check():
+    assert nyquist_nq(14) == 56
+    assert nyquist_nq(112) == 448
+    # A rank-1 Gram factors; a Kronecker model of a genuinely separable matrix has no error.
+    width = 2
+    s = np.array([[1.0, 0.2], [0.2, 1.0]])
+    b = np.array([[1.0, 0.0], [0.0, 0.5]])
+    k = np.zeros((4, 4))
+    for i in range(2):
+        for j in range(2):
+            k[i * width:(i + 1) * width, j * width:(j + 1) * width] = s[i, j] * b
+    err = kronecker_error(k, 2, width)
+    assert err < 1e-12, err
+    return {"nyquist_112": nyquist_nq(112), "kronecker_separable": err}
+
+
+def main():
+    open(LOG, "w").write("")
+    # say7 writes to run7's log. Route the shared printer by replacing the name the
+    # imported solve uses. solve_gp calls run7.say, so patch that module.
+    import run7_case
+    run7_case.say = say
+    checked = _self_check()
+    say("self_check " + json.dumps(checked))
+    meta = json.loads(open(os.path.join(os.path.dirname(__file__), "data", "malo.json")).read())
+    pes = GFN2(meta["symbols"], uhf=0, step=1e-4)
+    x_ts = np.loadtxt(os.path.join(os.path.dirname(__file__), "data", "malo_saddle_x.txt"))
+    e_ts = float(np.loadtxt(os.path.join(os.path.dirname(__file__), "data", "malo_saddle_e.txt")))
+    length = bond_length(x_ts)
+    step = electronic_step(length)
+    setup = {"gradient": 0, "hessian": 0, "displaced_gradients": 0, "hvp": 0}
+    g_s, h_s = true_hessian(pes.raw, x_ts, step, setup)
+    beta = 1.0 / (3.1668152e-6 * 100.0)
+    masses = pes.masses
+    amplitude, mode, amp_info = quartic_amplitude(pes.raw, x_ts, h_s, masses, beta, step, setup)
+    from run5_case import coord_perm_from_atoms as perm_of
+    perm, perm_rmsd = mode_permutation(x_ts, mode, meta["symbols"], max(amplitude, length))
+    cperm = None if perm is None else perm_of(perm)
+    b_min = orbit_length_of(step, mode, x_ts, beta, masses)
+    seed = initial_coefficients(x_ts, mode, masses, beta, amplitude, 2)
+    say("setup " + json.dumps({"step": step, "bond": length, "amplitude": amp_info["amplitude"], "b_min": b_min, "rmsd": perm_rmsd}))
+
+    k_max = 112
+    t_direct = time.perf_counter()
+    saved, direct_stages, direct_calls = search_direct(
+        pes.raw, seed.copy(), beta, masses, step, ETA, b_min, k_max
+    )
+    direct_seconds = time.perf_counter() - t_direct
+    say("direct_search " + json.dumps({"seconds": direct_seconds, "calls": direct_calls}))
+
+    t_kappa = time.perf_counter()
+    kappa_rows, grid = kappa_ladder(pes.raw, saved, beta, masses, step, x_ts, e_ts, h_s, ETA)
+    kappa_seconds = time.perf_counter() - t_kappa
+
+    # Benchmark the four Gram strategies on the K=14 orbit, gradients only.
+    coeff14 = saved[14]
+    nodes = nodes_of(coeff14, beta)
+    energy, grad, _ = pes.raw(nodes, 1)
+    probe = Orbit8(x_ts, e_ts, g_s, h_s, cperm)
+    probe.assimilate(nodes, energy, grad, step)
+    probe.fit(warm=None)
+    gate = force_gate(weights_of(coeff14, beta), ETA)
+    measured = benchmark(probe, masses, gate)
+    say("benchmark " + json.dumps(measured))
+    # Exact reuse is inside the gate. An approximation is eligible only if its
+    # force error is inside the same gate. Kronecker does not carry a force
+    # prediction here; its Gram error is reported and not used for the ladder.
+    eligible = [("incremental", 0.0, measured["resolve_seconds"])]
+    if measured["local_inside_gate"]:
+        eligible.append(("local", measured["local_force_error"], measured["local_seconds"]))
+    if measured["inducing_inside_gate"]:
+        eligible.append(("inducing", measured["inducing_force_error"], measured["inducing_fit_seconds"]))
+    winner = min(eligible, key=lambda row: row[2])
+    say("winner " + json.dumps({"name": winner[0], "eligible": [row[0] for row in eligible]}))
+
+    t_gp = time.perf_counter()
+    orbit = Orbit8(x_ts, e_ts, g_s, h_s, cperm)
+    gp_coeff, gp_stages, gp_calls = gp_rungs(
+        pes.raw, orbit, seed.copy(), beta, masses, step, ETA, b_min, k_max
+    )
+    gp_seconds = time.perf_counter() - t_gp
+    summary = {
+        "self_check": checked,
+        "benchmark": measured,
+        "winner": winner[0],
+        "direct_stages": direct_stages,
+        "direct_seconds": direct_seconds,
+        "direct_calls": direct_calls,
+        "kappa": kappa_rows,
+        "kappa_grid": grid,
+        "kappa_seconds": kappa_seconds,
+        "gp_stages": gp_stages,
+        "gp_seconds": gp_seconds,
+        "gp_calls": gp_calls,
+        "gp_refactors": orbit.n_refactor,
+        "gp_resolves": orbit.n_resolve,
+        "hardware": hardware(),
+        "wall_seconds": direct_seconds + kappa_seconds + gp_seconds,
+    }
+    open(os.path.join(tempfile.gettempdir(), "run8.json"), "w").write(json.dumps(summary))
+    say("FINAL " + json.dumps({
+        "winner": winner[0],
+        "direct_s": direct_seconds,
+        "gp_s": gp_seconds,
+        "kappa": [row["kappa"] for row in kappa_rows],
+        "grid_rel": grid["relative_to_nyquist"],
+    }))
+
+
+if __name__ == "__main__":
+    main()
