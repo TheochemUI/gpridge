@@ -19,7 +19,7 @@ ZNUM = {"H": 1, "D": 1, "C": 6, "O": 8}
 
 
 class GFN2:
-    def __init__(self, symbols, uhf=0, step=None):
+    def __init__(self, symbols, uhf=0, step=None, accuracy=1.0):
         self.symbols = list(symbols)
         self.numbers = np.array([ZNUM[s] for s in self.symbols], dtype=np.int32)
         masses = []
@@ -28,6 +28,10 @@ class GFN2:
         self.masses = np.asarray(masses, dtype=np.float64)
         self.uhf = int(uhf)
         self.step = None if step is None else float(step)
+        # tblite's SCC accuracy. The default 1.0 leaves a gradient that
+        # still moves when the threshold is tightened; callers that need a
+        # stable Hessian set a tighter value.
+        self.accuracy = float(accuracy)
         self._calc = None
 
     def raw(self, x, deriv):
@@ -42,6 +46,7 @@ class GFN2:
         try:
             for i, frame in enumerate(x):
                 calc = Calculator("GFN2-xTB", self.numbers, frame, charge=0.0, uhf=self.uhf)
+                calc.set("accuracy", self.accuracy)
                 result = calc.singlepoint()
                 energy[i] = float(result.get("energy"))
                 if deriv >= 1:

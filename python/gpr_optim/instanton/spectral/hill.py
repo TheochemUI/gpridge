@@ -384,7 +384,7 @@ def third_order_logdet_tail(w_hat, omega, rotations, beta, modes, nmax=8, j_marg
 
 
 def hill_log_ratio(w_samples, beta, n_remove, remove=None, modes=None, coupling_tail=True,
-                   matrix_band=None, core=None):
+                   matrix_band=None, core=None, force_dense=False):
     """log(det' L / det' L_free) including the mean-curvature tail.
 
     w_samples: (nq, d, d) samples of the mass-weighted Hessian on a uniform
@@ -407,7 +407,10 @@ def hill_log_ratio(w_samples, beta, n_remove, remove=None, modes=None, coupling_
     # Dense real eigensolve below this dimension; above it the high modes are
     # a banded Cholesky and only the low-mode Schur complement is diagonalised.
     n_real = d * (2 * modes + 1)
-    use_schur = remove is None and n_real >= 7000
+    # A banded Schur complement is not a nested truncation of the dense
+    # section, so a cutoff study that has to compare successive sections
+    # keeps the dense matrix.
+    use_schur = (not force_dense) and remove is None and n_real >= 7000
     band = 2 * modes if matrix_band is None else int(matrix_band)
     if use_schur and matrix_band is None:
         band = min(48, modes)

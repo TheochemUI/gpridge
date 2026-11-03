@@ -71,7 +71,7 @@ from run6_case import (  # noqa: E402
     taylor,
     true_hessian,
 )
-from run5_case import coord_perm_from_atoms  # noqa: E402
+from run5_case import coord_perm_from_atoms, feature_jacobian, inverse_distance  # noqa: E402
 from spectral import CallCounter, fluctuation_samples  # noqa: E402
 
 HERE = os.path.dirname(__file__)
@@ -337,7 +337,7 @@ def significant_digits(value, absolute_bound):
 def _self_check():
     w = np.array([0.5, 1.0, 0.5])
     gate = force_gate(w, 1e-6)
-    assert abs(gate - 1e-6 / np.sqrt(1.5)) < 1e-18
+    assert abs(gate - 1e-6 / 2.0) < 1e-18
     # Rank-1 update installs Hv along v.
     h = np.eye(3)
     v = np.array([1.0, 0.0, 0.0])
@@ -402,16 +402,118 @@ def gp_pes(orbit):
     return pes
 
 
-def trust_alpha(orbit, coeff, step, beta, masses, gate):
-    """Largest scale whose trial nodes do not increase the posterior force std past the gate."""
-    base = nodes_of(coeff, beta)
-    sig0 = float(np.max(orbit.sigma_mw(base, masses)))
-    # The certified set is where the posterior force std is at most the gate.
-    # If the current orbit is already outside that set, a shorter step is not
-    # inside it either. The true residual then accepts or rejects the step.
-    if sig0 > gate:
-        return 1.0, gate, sig0
-    cap = gate
+def _component_quadratic(phi, jac, wc, inv_m, ell):
+    """Prior quadratic form of sum_i wc[i,k] g[i,c] / sqrt(m_c), without sigma^2.
+
+    wc is (n, n_modes). The result is (n_modes, d). This is the contraction of
+    the Sexpat gradient kernel against the quadrature weights. It matches the
+    diagonal blocks of ``kernel_blocks`` without forming the d by d tensor.
+    """
+    n, _n_feat, d = jac.shape
+    u = phi[:, None, :] - phi[None, :, :]
+    inv = 1.0 / float(ell) ** 2
+    metric = inv * np.sum(u * u, axis=-1)
+    kern = np.exp(-np.minimum(metric, 80.0))
+    s_a = np.einsum("api,abp->abi", jac, u, optimize=True)
+    s_b = np.einsum("bpi,abp->abi", jac, u, optimize=True)
+    p_a = inv * s_a
+    p_b = inv * s_b
+    out = np.zeros((wc.shape[1], d))
+    for c in range(d):
+        cross = np.einsum("ap,bp->ab", jac[:, :, c], jac[:, :, c], optimize=True)
+        d2 = kern * (2.0 * inv * cross - 4.0 * p_a[:, :, c] * p_b[:, :, c])
+        out[:, c] = np.sum(wc * (d2 @ wc), axis=0) * (inv_m[c] ** 2)
+    return out
+
+
+def grad_cross_batch(orbit, x):
+    """Cross covariance of every query gradient with the training outputs.
+
+    Shape (n_query, d, n_train * (1+d)). The mirror average matches
+    ``Orbit7._grad_cross``.
+    """
+    x = np.asarray(x, dtype=np.float64).reshape(-1, orbit.x0.size)
+
+    def one(xq):
+        phi_q, _pairs = inverse_distance(xq)
+        jac_q = feature_jacobian(xq, orbit.model._pairs)
+        _k, dk_a, _dk_b, d2 = orbit._pair(phi_q, jac_q, orbit.model._phi, orbit.model._jac)
+        n_t = orbit.model.x.shape[0]
+        d = xq.shape[1]
+        c = np.empty((xq.shape[0], d, n_t * (1 + d)))
+        for t in range(n_t):
+            base = t * (1 + d)
+            c[:, :, base] = dk_a[:, t, :]
+            c[:, :, base + 1 : base + 1 + d] = d2[:, t, :, :]
+        return c
+
+    direct = one(x)
+    perm = orbit.model.coord_perm
+    if perm is None:
+        return direct
+    pulled = np.zeros_like(direct)
+    pulled[:, perm, :] = one(x[:, perm])
+    return 0.5 * (direct + pulled)
+
+
+def galerkin_image_std(orbit, coeff, beta, masses):
+    """Posterior std of the largest mass-weighted Galerkin coefficient.
+
+    The coefficient is sum_i w_i cos(k theta_i) g_i / sqrt(m). Its variance is
+    sigma^2 (q^T K_prior q - q^T K_* K^{-1} K_*^T q). The posterior covariance
+    is the prior minus that update, so this is the std of the quadrature image,
+    not eta divided by the 1-norm of the weights.
+    """
+    from cc_galerkin import cc_grid, cosine_at, dealias_M
+
+    theta, _tau, weights = cc_grid(dealias_M(coeff.shape[0]), beta)
+    nodes = cosine_at(coeff, theta)
+    inv_m = 1.0 / np.sqrt(np.asarray(masses, dtype=np.float64))
+    k_count = coeff.shape[0]
+    cos = np.cos(np.outer(theta, np.arange(k_count)))
+    wc = weights[:, None] * cos
+    cross = grad_cross_batch(orbit, nodes)
+    cross = cross * inv_m[None, :, None]
+    # (modes, components, training)
+    cq = np.einsum("ik,iat->kat", wc, cross, optimize=True)
+    flat = cq.reshape(-1, cq.shape[-1]).T
+    solved = cho_solve((orbit._chol, True), flat, check_finite=False)
+    quad = np.sum(flat * solved, axis=0).reshape(k_count, -1)
+    phi, _pairs = inverse_distance(nodes)
+    jac = feature_jacobian(nodes, _pairs)
+    prior = _component_quadratic(phi, jac, wc, inv_m, orbit.model.length_scale)
+    perm = orbit.model.coord_perm
+    if perm is not None:
+        px = nodes[:, perm]
+        phi_p, _pairs_p = inverse_distance(px)
+        jac_p = feature_jacobian(px, _pairs_p)
+        other = _component_quadratic(phi_p, jac_p, wc, inv_m[perm], orbit.model.length_scale)
+        pulled = np.zeros_like(other)
+        pulled[:, perm] = other
+        prior = 0.5 * (prior + pulled)
+    var = float(orbit.model.sigma2) * np.maximum(prior - quad, 0.0)
+    return float(np.sqrt(np.max(var)))
+
+
+def trust_alpha(orbit, coeff, step, beta, masses, tol):
+    """Largest scale that does not raise the Galerkin-image std.
+
+    The image std is the posterior std of the quadrature the Newton residual
+    uses. A full step is kept when that std at the trial is at most the
+    larger of the residual tolerance and the image std on the current orbit.
+    Shortening is the case where the trial is more uncertain than the orbit
+    already is. The per-bead gate eta/||w||_1 is not this test: with ||w||_1
+    equal to beta it sits below the posterior std on every logged step, and
+    returning scale 1 in that case never consults the trial.
+    """
+    base = galerkin_image_std(orbit, coeff, beta, masses)
+    # The image std on this orbit is the coherent quadrature of the posterior.
+    # When it already exceeds the residual tolerance, every shorter step is
+    # outside the certified set as well. The true residual then chooses the
+    # scale. Shrinking here only stalls the Newton iteration.
+    if base > float(tol):
+        return 1.0, float(tol), base
+    limit = float(tol)
     peak = float(np.max(np.abs(step))) if step.size else 0.0
     scale_geom = max(float(np.max(np.abs(coeff))), ROUND_OFF)
 
@@ -419,11 +521,11 @@ def trust_alpha(orbit, coeff, step, beta, masses, gate):
         if alpha * peak <= ROUND_OFF * scale_geom:
             return True
         trial = coeff + (alpha * step).reshape(coeff.shape)
-        sig = float(np.max(orbit.sigma_mw(nodes_of(trial, beta), masses)))
-        return sig <= cap * (1.0 + np.sqrt(ROUND_OFF))
+        sig = galerkin_image_std(orbit, trial, beta, masses)
+        return sig <= limit * (1.0 + np.sqrt(ROUND_OFF))
 
     if ok(1.0):
-        return 1.0, cap, sig0
+        return 1.0, limit, base
     lo, hi = 0.0, 1.0
     while (hi - lo) * peak > ROUND_OFF * scale_geom:
         mid = 0.5 * (lo + hi)
@@ -431,7 +533,7 @@ def trust_alpha(orbit, coeff, step, beta, masses, gate):
             lo = mid
         else:
             hi = mid
-    return float(lo), cap, sig0
+    return float(lo), limit, base
 
 
 def one_newton(coeff, beta, masses, orbit, tol, b_min, gate, true_grad):
@@ -459,7 +561,7 @@ def one_newton(coeff, beta, masses, orbit, tol, b_min, gate, true_grad):
     if gmax < tol:
         return coeff, {"residual": gmax, "converged": True, "alpha": 0.0}, np.zeros_like(r), False
     step = _bordered_step(jac, r, q, 0.0)
-    alpha, cap, sig0 = trust_alpha(orbit, coeff, step, beta, masses, gate)
+    alpha, cap, sig0 = trust_alpha(orbit, coeff, step, beta, masses, tol)
     if alpha <= 0.0:
         return coeff, {"residual": gmax, "alpha_trust": 0.0, "sigma_now": sig0, "sigma_cap": cap}, step, False
     trial = coeff + (alpha * step).reshape(coeff.shape)
@@ -609,7 +711,10 @@ def solve_gp(raw, counts, orbit, coeff, beta, masses, step, tol, b_min):
             counts["gradient"] += int(len(energy_t))
             true_t = residual_of_gradients(trial_s, beta, masses, grad_t)
             attempts += 1
-            if true_t < true_res:
+            # A relative drop below sqrt(machine epsilon) is not a decrease.
+            # Accepting it makes the line search walk down to unit roundoff
+            # and spend a gradient evaluation on every null step.
+            if true_t < true_res * (1.0 - np.sqrt(ROUND_OFF)):
                 accepted = (trial_s, true_t, energy_t, grad_t, nodes_t, scale)
                 break
             scale *= 0.5
