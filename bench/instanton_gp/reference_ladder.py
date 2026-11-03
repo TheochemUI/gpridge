@@ -67,6 +67,7 @@ sys.path[:0] = [
     HERE,
 ]
 
+import arrays  # noqa: E402
 import provenance  # noqa: E402
 from gpr_optim.instanton import fdstep  # noqa: E402
 from gpr_optim.instanton.bead import banded  # noqa: E402
@@ -95,7 +96,7 @@ def log(text):
 
 
 def load_inputs():
-    z = np.load(os.path.join(INPUTS, "inputs.npz"))
+    z = arrays.load(os.path.join(INPUTS, "inputs-arrays.json"))
     meta = json.load(open(os.path.join(INPUTS, "inputs.json")))
     return {
         "x_ts": z["x_ts"],
@@ -234,7 +235,7 @@ def main():
             "eta": inp["eta"],
             "hessian": {"stencil": 5, "step": step},
         },
-        "inputs": "run10/logs/inputs.npz",
+        "inputs": "run10/logs/inputs-arrays.json",
         "seed": "run9/logs/paths.json k56",
         "saddle": ts,
         "first_rung": {
