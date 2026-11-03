@@ -48,7 +48,11 @@ evaluation at the chosen point, not from a further one.
 Training set. A geometry within the resolvable step of a training row
 replaces that row, geometry and targets together. Run 7 kept the old
 geometry and wrote the new targets onto it, a mismatch of up to ||H|| times
-the step.
+the step. A step s moves the features of row i by ||Δφ|| ≤ σ_max(J_i) ||s||
+to first order, J_i = ∂φ/∂x at the row, and lowers the energy kernel
+between the row and its moved copy by ||Δφ||^2 / ℓ^2 to leading order.
+The resolvable step ℓ sqrt(j) / max_i σ_max(J_i), the largest stretch over
+the training rows, keeps that change under the nugget j at every row.
 
 Curvature. psb is the symmetric update of least Frobenius change with
 B v = y (Powell's symmetric Broyden update; Dennis and Moré, SIAM Rev. 19,
@@ -123,6 +127,12 @@ def predict_from_features(phi_q, jac_q, phi_t, jac_t, alpha, ell):
 def brent_width(theta):
     """2 tol at θ, the width within which Brent's bounded minimiser stops, with xatol = sqrt(ε)."""
     return 2.0 * SQRT_EPS * (abs(theta) + 1.0 / 3.0)
+
+
+def resolvable_step(model):
+    """ℓ sqrt(j) / max_i σ_max(J_i) over the training rows, in Bohr; see the module docstring."""
+    stretch = float(np.max(np.linalg.svd(model._jac, compute_uv=False)[:, 0]))
+    return float(model.length_scale * math.sqrt(model.jitter) / stretch)
 
 
 def psb(b, v, hv):
