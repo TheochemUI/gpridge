@@ -122,9 +122,8 @@ TEST(FarFieldDescriptor, MixedFeatureDerivativesMatchFiniteDifferences)
     gpr::EigenMatrix ja, jb;
     gpr::InverseDistanceDescriptor::computeWithJacobian(plus, conf, a, ja, 4.0);
     gpr::InverseDistanceDescriptor::computeWithJacobian(minus, conf, b, jb,
-                                                       4.0);
-    EXPECT_LT(((ja - jb) / (2 * step) - hessian).cwiseAbs().maxCoeff(),
-              1e-10);
+                                                        4.0);
+    EXPECT_LT(((ja - jb) / (2 * step) - hessian).cwiseAbs().maxCoeff(), 1e-10);
 }
 
 TEST(FarFieldDescriptor, DistantFrozenFeaturesRemainLinearAcrossTheRadius)
@@ -142,7 +141,7 @@ TEST(FarFieldDescriptor, DistantFrozenFeaturesRemainLinearAcrossTheRadius)
     Eigen::VectorXd a, b;
     gpr::EigenMatrix ja, jb, hessian;
     gpr::InverseDistanceDescriptor::computeWithJacobian(reference, conf, a, ja,
-                                                       4.0);
+                                                        4.0);
     gpr::InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
         moved, conf, direction, b, jb, hessian, 4.0);
     ASSERT_EQ(a.size(), 3);

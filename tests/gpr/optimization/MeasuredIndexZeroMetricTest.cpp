@@ -16,7 +16,7 @@ gpr::Coord bentGeometry()
 }
 
 Eigen::MatrixXd weightedCartesianMap(const Eigen::MatrixXd& cartesian,
-                                      const Eigen::VectorXd& masses)
+                                     const Eigen::VectorXd& masses)
 {
     Eigen::MatrixXd weighted = cartesian;
     for (Eigen::Index row = 0; row < weighted.rows(); ++row)
@@ -42,7 +42,8 @@ TEST(MeasuredIndexZeroMetric, HeterogeneousMassesRetainMeasuredAsymmetry)
     const Eigen::MatrixXd actions = basis * block;
     const Eigen::MatrixXd raw = actions * basis.transpose();
     const Eigen::MatrixXd physical =
-        gpr::optim::massWeightedPhysicalCurvatureBasis(positions, configuration);
+        gpr::optim::massWeightedPhysicalCurvatureBasis(positions,
+                                                       configuration);
     const Eigen::MatrixXd projected =
         physical.transpose() *
         weightedCartesianMap(raw, configuration.atomic_masses) * physical;
@@ -50,11 +51,11 @@ TEST(MeasuredIndexZeroMetric, HeterogeneousMassesRetainMeasuredAsymmetry)
         Eigen::Matrix3d::Identity(), projected);
     ASSERT_TRUE(expected.valid);
     ASSERT_GT(expected.resolution, 1e-5);
-    const double resolution = gpr::optim::massWeightedMeasuredCurvatureResolution(
-        positions, configuration, basis, actions);
+    const double resolution =
+        gpr::optim::massWeightedMeasuredCurvatureResolution(
+            positions, configuration, basis, actions);
     EXPECT_NEAR(resolution, expected.resolution, 1e-14);
-    const auto cartesian =
-        gpr::optim::analyzeMeasuredCurvature(basis, actions);
+    const auto cartesian = gpr::optim::analyzeMeasuredCurvature(basis, actions);
     ASSERT_TRUE(cartesian.valid);
     EXPECT_GT(std::abs(resolution - cartesian.resolution), 1e-4);
 
@@ -65,8 +66,8 @@ TEST(MeasuredIndexZeroMetric, HeterogeneousMassesRetainMeasuredAsymmetry)
         physical.transpose() *
         weightedCartesianMap(hessian, configuration.atomic_masses) * physical;
     EXPECT_LT((walk - 0.5 * (projected + projected.transpose())).norm(), 1e-13);
-    const auto symmetric_only = gpr::optim::analyzeMeasuredCurvature(
-        Eigen::Matrix3d::Identity(), walk);
+    const auto symmetric_only =
+        gpr::optim::analyzeMeasuredCurvature(Eigen::Matrix3d::Identity(), walk);
     ASSERT_TRUE(symmetric_only.valid);
     EXPECT_GT(resolution, 1e8 * symmetric_only.resolution);
 }
@@ -94,10 +95,9 @@ TEST(MeasuredIndexZeroMetric, UniformMassRescalesResolution)
             const auto cartesian =
                 gpr::optim::analyzeMeasuredCurvature(basis, actions);
             ASSERT_TRUE(cartesian.valid);
-            EXPECT_NEAR(
-                gpr::optim::massWeightedMeasuredCurvatureResolution(
-                    positions, configuration, basis, actions),
-                cartesian.resolution / mass, 1e-14);
+            EXPECT_NEAR(gpr::optim::massWeightedMeasuredCurvatureResolution(
+                            positions, configuration, basis, actions),
+                        cartesian.resolution / mass, 1e-14);
         }
     }
 }
@@ -111,14 +111,15 @@ TEST(MeasuredIndexZeroMetric, RoundoffUsesTheWalkPhysicalDimension)
     const Eigen::MatrixXd actions =
         Eigen::VectorXd::LinSpaced(9, 0.5, 2.0).asDiagonal();
     const Eigen::MatrixXd physical =
-        gpr::optim::massWeightedPhysicalCurvatureBasis(positions, configuration);
+        gpr::optim::massWeightedPhysicalCurvatureBasis(positions,
+                                                       configuration);
     ASSERT_EQ(physical.cols(), 3);
     const Eigen::MatrixXd projected =
         physical.transpose() *
         weightedCartesianMap(actions, configuration.atomic_masses) * physical;
-    const double expected =
-        std::numeric_limits<double>::epsilon() * physical.cols() *
-        (0.5 * (projected + projected.transpose())).norm();
+    const double expected = std::numeric_limits<double>::epsilon() *
+                            physical.cols() *
+                            (0.5 * (projected + projected.transpose())).norm();
     EXPECT_NEAR(gpr::optim::massWeightedMeasuredCurvatureResolution(
                     positions, configuration, basis, actions),
                 expected, 1e-12 * expected);

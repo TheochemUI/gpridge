@@ -25,8 +25,7 @@ inline double massWeightedMeasuredCurvatureResolution(
     Eigen::MatrixXd cartesian_directions =
         massWeightedPhysicalCurvatureBasis(positions, configuration);
     const Eigen::Index physical_dimension = cartesian_directions.cols();
-    if (physical_dimension == 0)
-        return std::numeric_limits<double>::infinity();
+    if (physical_dimension == 0) return std::numeric_limits<double>::infinity();
     const Eigen::VectorXd masses =
         movingAtomicMasses(configuration, dimension / 3);
     for (Eigen::Index atom = 0; atom < masses.size(); ++atom)
@@ -35,9 +34,9 @@ inline double massWeightedMeasuredCurvatureResolution(
         basis.transpose() * cartesian_directions;
     const Eigen::MatrixXd projected =
         coefficients.transpose() * (basis.transpose() * actions) * coefficients;
-    return analyzeMeasuredCurvature(
-               Eigen::MatrixXd::Identity(physical_dimension, physical_dimension),
-               projected)
+    return analyzeMeasuredCurvature(Eigen::MatrixXd::Identity(
+                                        physical_dimension, physical_dimension),
+                                    projected)
         .resolution;
 }
 

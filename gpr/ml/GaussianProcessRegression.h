@@ -827,9 +827,11 @@ public:
      * formed with all functions.
      *
      * @param x1 First input vector
-     * @param x1_ind Observation type or derivative-channel indices for rows of x1
+     * @param x1_ind Observation type or derivative-channel indices for rows of
+     * x1
      * @param x2 Second input vector
-     * @param x2_ind Observation type or derivative-channel indices for rows of x2
+     * @param x2_ind Observation type or derivative-channel indices for rows of
+     * x2
      * @param C Covariance matrix
      * @param serial_per_rank Assemble a complete local matrix without a
      *                        collective reduction
@@ -1437,10 +1439,10 @@ public:
     /// deviation, and dividing the Cartesian gradient by it amplifies the
     /// standardized gradient targets without bound; the fixed standardized
     /// noise then stops regularizing them. The floor is
-    /// sqrt(jitter) * rms(abs(G_row)) * rms(abs(R_row - mean R)), an energy built
-    /// from the gradient scale (eV/A), the spread of the sampled geometries
-    /// (A) and the model's own relative noise. It raises a collapsing scale
-    /// only. Default off.
+    /// sqrt(jitter) * rms(abs(G_row)) * rms(abs(R_row - mean R)), an energy
+    /// built from the gradient scale (eV/A), the spread of the sampled
+    /// geometries (A) and the model's own relative noise. It raises a
+    /// collapsing scale only. Default off.
     void setOutputScaleFloor(bool enabled) noexcept
     {
         output_scale_floor_ = enabled;

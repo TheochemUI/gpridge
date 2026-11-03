@@ -128,8 +128,7 @@ void configureModel(gpr::GaussianProcessRegression& model,
 
 struct StreamedGeometryEnvironment {
     bool present = std::getenv("GPR_GEOM_FORCE_STREAM") != nullptr;
-    std::string saved =
-        present ? std::getenv("GPR_GEOM_FORCE_STREAM") : "";
+    std::string saved = present ? std::getenv("GPR_GEOM_FORCE_STREAM") : "";
 
     StreamedGeometryEnvironment()
     {
@@ -544,8 +543,8 @@ TEST(FarFieldKernel, StreamedTrainingGeometryMatchesTheObservationKernel)
             const gpr::EigenMatrix rows = complete.topRows(count);
             const Eigen::VectorXd indices = complete_indices.head(count);
             gpr::TrainingKernelGeometry geometry;
-            ASSERT_TRUE(model.prepareTrainingKernelGeometry(rows, indices,
-                                                            geometry));
+            ASSERT_TRUE(
+                model.prepareTrainingKernelGeometry(rows, indices, geometry));
             ASSERT_TRUE(geometry.streamed);
             gpr::EigenMatrix actual;
             ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
@@ -624,8 +623,10 @@ TEST(FarFieldKernel, ChangedRadiusOrReferenceRebuildsTheTrainingFactor)
             positions.topRows(2), prefix, prefix_indices);
         ASSERT_TRUE(model.decomposeCovarianceMatrix(prefix, prefix_indices));
         ASSERT_TRUE(model.trainingFactorAppendable(3));
-        const auto serial_appends = model.incrementalCholeskyUpdatesForTesting();
-        const auto distributed_appends = model.distributedFactorAppendsForTesting();
+        const auto serial_appends =
+            model.incrementalCholeskyUpdatesForTesting();
+        const auto distributed_appends =
+            model.distributedFactorAppendsForTesting();
         auto& kernel = model.getSexpAtCovarianceFunction();
         if (reference_change) {
             configuration.atoms_mov.positions(0, 0) += 0.4;
@@ -640,7 +641,8 @@ TEST(FarFieldKernel, ChangedRadiusOrReferenceRebuildsTheTrainingFactor)
             positions, rows, indices);
         ASSERT_TRUE(model.decomposeCovarianceMatrix(rows, indices));
         EXPECT_EQ(model.incrementalCholeskyUpdatesForTesting(), serial_appends);
-        EXPECT_EQ(model.distributedFactorAppendsForTesting(), distributed_appends);
+        EXPECT_EQ(model.distributedFactorAppendsForTesting(),
+                  distributed_appends);
     }
 }
 
@@ -660,8 +662,8 @@ TEST(FarFieldKernel, DistributedSubsetDistancesUseTheExpansionFeatures)
     aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
         positions, rows, indices);
     gpr::TrainingKernelGeometry geometry;
-    ASSERT_TRUE(model.prepareTrainingKernelGeometry(rows, indices, geometry,
-                                                    true));
+    ASSERT_TRUE(
+        model.prepareTrainingKernelGeometry(rows, indices, geometry, true));
     gpr::EigenMatrix actual;
     ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
         geometry, rows, indices, actual, true, false));
@@ -672,24 +674,27 @@ TEST(FarFieldKernel, DistributedSubsetDistancesUseTheExpansionFeatures)
 #ifdef GPR_LINALG_SCALAPACK
     ASSERT_TRUE(geometry.has_per_rank_subset);
     auto& distributed = model.backend().distributed();
-    const auto check_subset = [&](const gpr::TrainingKernelGeometrySubset& subset,
-                                  int row_rank, int row_count, int col_rank,
-                                  int col_count) {
-        ASSERT_EQ(subset.shared_distance_neg_per_pt.size(), 1u);
-        aux::Distance distance;
-        distance.setFarFieldRadius(kernel.farFieldRadius());
-        gpr::FieldMatrixd squared;
-        distance.dist_at(positions, positions, configuration,
-                         gpr::FieldMatrixd::Ones(1, 1), squared, false);
-        const auto& stored = subset.shared_distance_neg_per_pt.front();
-        Eigen::Index local_i = 0;
-        for (Eigen::Index i = row_rank; i < positions.rows(); i += row_count) {
-            Eigen::Index local_j = 0;
-            for (Eigen::Index j = col_rank; j < positions.rows(); j += col_count)
-                EXPECT_NEAR(stored(local_i, local_j++), squared(i, j), 2e-13);
-            ++local_i;
-        }
-    };
+    const auto check_subset =
+        [&](const gpr::TrainingKernelGeometrySubset& subset, int row_rank,
+            int row_count, int col_rank, int col_count) {
+            ASSERT_EQ(subset.shared_distance_neg_per_pt.size(), 1u);
+            aux::Distance distance;
+            distance.setFarFieldRadius(kernel.farFieldRadius());
+            gpr::FieldMatrixd squared;
+            distance.dist_at(positions, positions, configuration,
+                             gpr::FieldMatrixd::Ones(1, 1), squared, false);
+            const auto& stored = subset.shared_distance_neg_per_pt.front();
+            Eigen::Index local_i = 0;
+            for (Eigen::Index i = row_rank; i < positions.rows();
+                 i += row_count) {
+                Eigen::Index local_j = 0;
+                for (Eigen::Index j = col_rank; j < positions.rows();
+                     j += col_count)
+                    EXPECT_NEAR(stored(local_i, local_j++), squared(i, j),
+                                2e-13);
+                ++local_i;
+            }
+        };
     check_subset(geometry.rows_cols, distributed.myrow(), distributed.nprow(),
                  distributed.mycol(), distributed.npcol());
     check_subset(geometry.cols_rows, distributed.mycol(), distributed.npcol(),
