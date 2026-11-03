@@ -15,7 +15,7 @@ import os
 import sys
 import tempfile
 import time
-from itertools import permutations
+from itertools import permutations, product
 from pathlib import Path
 
 os.environ.setdefault("OMP_NUM_THREADS", "1")
@@ -1007,39 +1007,31 @@ def find_mirror(a, b, symbols):
     aa_c = aa - aa.mean(0)
     best = None
     best_inv = None
-    choices = [list(permutations(groups[s])) for s in ("O", "C", "H")]
-    for po in choices[0]:
-        for pc in choices[1]:
-            for ph in choices[2]:
-                perm = np.arange(len(symbols))
-                for src, dst in zip(groups["O"], po):
-                    perm[src] = dst
-                for src, dst in zip(groups["C"], pc):
-                    perm[src] = dst
-                for src, dst in zip(groups["H"], ph):
-                    perm[src] = dst
-                moved = b.reshape(-1, 3)[perm]
-                raw = float(np.linalg.norm(moved - aa))
-                bb = moved - moved.mean(0)
-                u, _s, vt = np.linalg.svd(bb.T @ aa_c)
-                rot = vt.T @ u.T
-                if np.linalg.det(rot) < 0:
-                    vt = vt.copy()
-                    vt[-1] *= -1
-                    rot = vt.T @ u.T
-                aligned = float(np.linalg.norm(bb @ rot - aa_c))
-                row = {
-                    "perm": perm.copy(),
-                    "raw": raw,
-                    "aligned": aligned,
-                    "involution": bool(np.all(perm[perm] == np.arange(len(perm)))),
-                }
-                if best is None or aligned < best["aligned"]:
-                    best = row
-                if row["involution"] and (
-                    best_inv is None or aligned < best_inv["aligned"]
-                ):
-                    best_inv = row
+    members = list(groups.values())
+    for images in product(*(permutations(m) for m in members)):
+        perm = np.arange(len(symbols))
+        for src, dst in zip(members, images):
+            perm[src] = dst
+        moved = b.reshape(-1, 3)[perm]
+        raw = float(np.linalg.norm(moved - aa))
+        bb = moved - moved.mean(0)
+        u, _s, vt = np.linalg.svd(bb.T @ aa_c)
+        rot = vt.T @ u.T
+        if np.linalg.det(rot) < 0:
+            vt = vt.copy()
+            vt[-1] *= -1
+            rot = vt.T @ u.T
+        aligned = float(np.linalg.norm(bb @ rot - aa_c))
+        row = {
+            "perm": perm.copy(),
+            "raw": raw,
+            "aligned": aligned,
+            "involution": bool(np.all(perm[perm] == np.arange(len(perm)))),
+        }
+        if best is None or aligned < best["aligned"]:
+            best = row
+        if row["involution"] and (best_inv is None or aligned < best_inv["aligned"]):
+            best_inv = row
     return best, best_inv
 
 
