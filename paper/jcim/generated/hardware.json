@@ -1,0 +1,78 @@
+{
+  "deposit": {
+    "processors": [
+      {
+        "cpu": "Intel Xeon Gold 6248R",
+        "cores": "two processors and 48 physical cores per node",
+        "memory": "not recorded",
+        "architecture": "x86-64 by the processor model; uname -m not recorded",
+        "gpu": "not recorded for these nodes",
+        "roles": [
+          "Nodes of this type ran the retained fits and the strong-scaling layouts. The Pt campaign also ran on this node type, two cells at a time on one node."
+        ],
+        "sources": [
+          "deposit analysis/releases/0.5.0/README.org line 9, which names the computer that ran the release campaigns of the reproduction workflow",
+          "deposit analysis/releases/0.5.0/fit-scaling/README.org line 83, the retained fits submitted to partition short with 48 ranks per node",
+          "deposit umaRuns/config, the strong-scaling configuration with SHA-256 ee6094f0d41106b10b07d62397d4ccd21818d2172f1817eac22fc03f4a5b8d59, lines 1-5, the strong-scaling layouts on partition 48cpu_192mem, the node type of short, two Xeon Gold 6248R with 48 physical cores",
+          "gpridge_jcim a1b1629c src/rg_supplement.tex line 1863, the Pt campaign timed on one core of an Intel Xeon Gold 6248R node with two of the four sets sharing the node"
+        ]
+      },
+      {
+        "cpu": "AMD Ryzen 9 9950X",
+        "cores": "one core for each repetition; core count of the machine not recorded",
+        "memory": "not recorded",
+        "architecture": "x86-64 by the processor model; uname -m not recorded",
+        "gpu": "not recorded for these repetitions",
+        "roles": [
+          "The five single-core repetitions of the matched Pt starts ran on one core of an AMD Ryzen 9 9950X."
+        ],
+        "sources": [
+          "deposit analysis/periodic/867b00409/README.org line 22, five repetitions of the matched starts on one core of an Advanced Micro Devices (AMD) Ryzen 9 9950X",
+          "gpridge_jcim a1b1629c src/rg_supplement.tex line 1871, five repetitions each on one core of an AMD Ryzen 9 9950X"
+        ]
+      }
+    ]
+  },
+  "rerun": {
+    "machine": "x86_64",
+    "cpu_model": "Intel(R) Xeon(R) Processor",
+    "logical_cpus": 8,
+    "nproc": 1,
+    "pinned_core": 7,
+    "ram_gib": 47.1,
+    "kernel": "6.12.94+",
+    "gprn_sha256": "44d597311d845e6bb07670405082d32ebde88947e840fd19efec6dbfd455ed5a",
+    "libraries_sha256": {
+      "libgpr_optim.so": "21b5869740ffc4ace202a77ff30aa2f436c0a3e2c97031e5d22e3f35201df727",
+      "libmpi.so.40": "0a2828795604f77175bfb9f99173971fd4c4a8a4ab9ebc0ab0e688367dbc5095",
+      "libtorch_cpu.so": "629d28a5fb24e2c33df077e2d98d5da0c73d0b53e628bb826fd4ba36616b482b",
+      "libc10.so": "bececfaaf6042b3b48a75e74eed9728e9139bcdfca5f2b30437886de4f25c1d9",
+      "libtorch.so": "59a95807d56ca89993351a173839f160ca9c2c6ec6f6b89a5e691d8f1392d3ff"
+    },
+    "thread_environment": {
+      "OMP_NUM_THREADS": "1",
+      "OPENBLAS_NUM_THREADS": "1",
+      "MKL_NUM_THREADS": "1"
+    },
+    "passes": 7,
+    "warmup_passes": 1,
+    "order": "numpy.random.default_rng(pass).permutation over the starts of all four cells",
+    "searches_per_pass": 144,
+    "began_utc": "2026-11-03T15:38:40+00:00",
+    "ended_utc": "2026-11-03T15:47:47+00:00"
+  },
+  "structures": {
+    "heptamer": {
+      "rmsd_angstrom": 0.1619730828393254,
+      "free": 175,
+      "moving": 7,
+      "fixed": 168
+    },
+    "island": {
+      "rmsd_angstrom": 0.20592693942238224,
+      "free": 175,
+      "moving": 2,
+      "fixed": 168
+    }
+  }
+}

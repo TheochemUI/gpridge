@@ -1,0 +1,400 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=0.5in]{geometry}
+
+\usepackage{graphicx}
+
+\usepackage{siunitx}
+
+\usepackage[version=4]{mhchem}
+
+\usepackage[font=small]{caption}
+
+\DeclareSIUnit\angstrom{\text{\AA}}
+
+\setlength{\emergencystretch}{2em}
+
+\graphicspath{{figures/}}
+
+\input{generated/macros.tex}
+
+\begin{document}
+
+\title{GPRidge figures for the Journal of Chemical Information and Modeling}
+
+\author{Rohit Goswami}
+
+\maketitle
+
+\texttt{remake\_figures.py} draws the figures from the records in \texttt{records/} and the rules in \texttt{CONSTANTS.tsv}.
+Each figure is \qty{7}{in} wide and is included at that size.
+Its type therefore prints at the sizes the script sets.
+A printed multiplier is the comparator cost divided by the GPRidge cost, so a value above \num{1} means that the comparator cost more.
+Every timing states its number of samples \(n\).
+The standing rule for a timing claim is \(n \ge \num{6}\) interleaved runs, each in a fresh process, reported as the median and the interquartile range.
+The Pt(111) search times meet it through a rerun.
+The other times are deposit values with \num{3} samples or \num{1}, and no caption draws a timing claim from them.
+
+\begin{figure}[tbp]
+
+\centering
+
+\includegraphics{reaction_geometries.pdf}
+
+\caption{Bonding at retained geometries: (a) the \ce{HCN} isomerization, (b) the ethane \ce{H2} abstraction, (c) the parent Diels\textendash{}Alder cycloaddition and (d) the substituted oxirane ring opening.
+Columns are the reactant, the GPRidge saddle, the product and the comparator endpoint, in the stored endpoint order.
+Bond colour and width follow the Wiberg bond order from a GFN2-xTB single point at each geometry.
+The colour scale runs from \num{0} to \WibergMax{}, the largest order among the bonds drawn in the geometry figures, so single, double and triple bonds stay apart.
+Dotted bonds are below \WibergDot{}, bonds below \WibergOmit{} are omitted, and no bond is drawn between atoms more than \WibergContact{} covalent-radius sums apart.
+Atom numbers follow the input structures.
+Each pair line gives the distance in \unit{\angstrom} over the bond order, and n/r replaces the order for a pair outside the sparse bond-order output.
+The mode and force lines give the negative and unresolved Hessian modes and the largest atomic force from the independent check; the CatLearn structure ended at its time limit without one.}
+
+\end{figure}
+
+\begin{figure}[tbp]
+
+\centering
+
+\includegraphics{reaction_hard_geometries.pdf}
+
+\caption{Bonding at retained Birkholz geometries: (a) the sulfolene cheletropic extrusion, where the Sella endpoint is not a first-order saddle, and (b) the Grignard addition.
+Conventions follow the first bonding figure.}
+
+\end{figure}
+
+\begin{figure}[tbp]
+
+\centering
+
+\includegraphics{reaction_gallery_baker.pdf}
+
+\caption{GPRidge saddle of every Baker reaction, \GalleryColumnsBaker{} to a row, titled with the label the comparison figures use.
+The line below each title gives the fragments of the stored reactant and product from the gallery profile, and the total charge when it is not zero.
+Bonds and labels follow the first bonding figure.
+The labelled pairs are those of the gallery bond table, so the conformational rotations of trans-butadiene and acrolein carry no label.}
+
+\end{figure}
+
+\begin{figure}[tbp]
+
+\centering
+
+\includegraphics{reaction_gallery_birkholz.pdf}
+
+\caption{GPRidge saddle of every Birkholz reaction, \GalleryColumnsBirkholz{} to a row, with the conventions of the Baker gallery.}
+
+\end{figure}
+
+\begin{figure}[tbp]
+
+\centering
+
+\includegraphics{pt_structures.pdf}
+
+\caption{Reactant, climbing image and product of the matched Pt(111) starts.
+Hatched atoms move more than \StepAngstrom{} between the reactant and the product: \PtHeptamerMoving{} heptamer atoms and \PtIslandMoving{} island atoms.
+The \PtHeptamerFixed{} fixed atoms of the bottom layers have no outline, and the \PtHeptamerFree{} free atoms are outlined.
+The view is tilted \TiltDeg{} from the surface normal, and the slab is wrapped so that the moving atoms sit in the middle of the cell.
+Over the free atoms, the root-mean-square displacement of the climbing image from the reactant is \PtHeptamerRmsd{} for the heptamer and \PtIslandRmsd{} for the island.}
+
+\end{figure}
+
+\begin{figure}[tbp]
+
+\centering
+
+\includegraphics{pt_calls.pdf}
+
+\caption{Energy-and-force evaluations of every Pt(111) start on the energy-shifted Morse potential, endpoints included.
+Each marker is one start, and the vertical bars and printed values are medians over the starts each search converges.
+The right-hand counts give the converged starts.
+The cross is the island start on which CI-NEB did not converge, drawn at its recorded count.
+At the median the band takes \PtHeptamerFewer{} times fewer evaluations on the heptamer and \PtIslandFewer{} times fewer on the island.
+The counts are the campaign records.}
+
+\end{figure}
+
+\begin{figure}[tbp]
+
+\centering
+
+\includegraphics{pt_cells.pdf}
+
+\caption{Every start of the two Pt(111) panels, ordered by the CI-NEB evaluations.
+Left: energy-and-force evaluations from the campaign records.
+Right: elapsed search time, the time each search reports in its log, which leaves out process start-up; the process wall time is recorded beside it and is not drawn.
+A marker is the median, and its bar the interquartile range, of \(n = \PtTimedPasses\) timed reruns on one pinned core of the redraw host, after \PtWarmupPasses{} warm-up pass that is not used.
+The redraw host reports the architecture \PtRerunMachine{}, \PtRerunLogicalCpus{} logical processors of the model \PtRerunCpu{} and \PtRerunMemory{} of memory.
+The interquartile range is at most \PtRerunSpreadMax{} of the median, so the bars are short.
+Each pass runs all \PtRerunStarts{} starts with both methods, \PtRerunSearches{} searches in a seeded random order, for \PtRerunRuns{} runs in all, warm-up included.
+The rerun repeats the campaign count on \PtRerunSameCallsCineb{} of \PtRerunStarts{} CI-NEB starts and \PtRerunSameCallsGpridge{} of \PtRerunStarts{} band starts; rings mark the others, which differ by at most \PtRerunCallDriftGpridge{} evaluations.
+Circles are the local pair-baseline band, squares CI-NEB on the measured forces, and the cross marks the island start at which CI-NEB reaches its cap.
+The call counts come from the campaign, which ran on Intel Xeon Gold 6248R nodes.
+The \num{5} single-core repetitions of the deposit ran on one core of an AMD Ryzen 9 9950X and are not drawn here.}
+
+\end{figure}
+
+\begin{figure}[tbp]
+
+\centering
+
+\includegraphics{campaign-calls.pdf}
+
+\caption{Potential evaluations by reaction in repetition \num{1}, split into the search and the independent validation.
+Baker search counts cover CI-NEB, and Birkholz counts cover band preparation and the dimer.
+The validation comprises a finite-difference Hessian and reference-geometry energies.
+Every evaluation uses UMA-S-1.1.
+The panel titles count the first-order saddles the validation confirms.}
+
+\end{figure}
+
+\begin{figure}[tbp]
+
+\centering
+
+\includegraphics{campaign-wall.pdf}
+
+\caption{Complete elapsed time by reaction, on a logarithmic scale.
+A marker is the median and its bar the range of \(n = \CampaignRepetitions\) exclusive-node repetitions.
+Times include setup, band preparation, saddle search, a finite-difference Hessian and reference-energy checks.
+The record keeps the mean, the minimum, the maximum and the sample deviation of the repetitions.
+With \num{3} samples, the middle sample is \num{3} times the mean less the minimum and the maximum, and the recovered samples reproduce the recorded deviation.
+The times are deposit values with fewer than \num{6} samples, so they support no timing claim.}
+
+\end{figure}
+
+\begin{figure}[tbp]
+
+\centering
+
+\includegraphics{method_savings.pdf}
+
+\caption{Paired search costs on the reactions each comparator and GPRidge both accept.
+Circles mark GPRidge, and each comparator has its own marker.
+The printed values are the means over those reactions, and the multiplier is the comparator mean over the GPRidge mean.
+On Baker\textendash{}Chan the CI-NEB, OCI-NEB, CatLearn and ML-FSM pairs share \SavingsBakerCinebReactions{}, \SavingsBakerOcinebReactions{}, \SavingsBakerCatlearnReactions{} and \SavingsBakerMlfsmReactions{} reactions.
+On Birkholz\textendash{}Schlegel the eOn dimer and Sella pairs share \SavingsBirkholzDimerReactions{} and \SavingsBirkholzSellaReactions{}.
+Method labels give full-panel acceptance under the common force and index checks.
+Counts include endpoint evaluations and ML-FSM string construction.
+Search time excludes independent validation, and the Birkholz counts and times exclude the shared band preparation.
+Each cost is one measurement per reaction, \(n = \num{1}\), with repetition \num{1} for GPRidge.
+A count multiplier above \num{1} favours GPRidge.
+The times are deposit values from that single run and support no timing claim.}
+
+\end{figure}
+
+\begin{figure}[tbp]
+
+\centering
+
+\includegraphics{paired_ratios.pdf}
+
+\caption{Per-reaction cost ratios on the reactions each comparator and GPRidge both accept.
+Each point is one reaction at comparator/GPRidge cost on a shared logarithmic scale, and the vertical line is at a ratio of \num{1}.
+Vertical bars mark the median, and the right-hand columns give the median and the number of reactions with a ratio above \num{1}.
+A label names the reaction with the lowest ratio in its lane when that ratio is below \PairedLabelBelow{}.
+Method labels give full-panel acceptance.
+Costs, accepted sets and exclusions are those of the paired-cost figure, and each time is one measurement per reaction, \(n = \num{1}\).
+A count ratio above \num{1} favours GPRidge.
+The times are deposit values from that single run and support no timing claim.}
+
+\end{figure}
+
+\begin{figure}[tbp]
+
+\centering
+
+\includegraphics{performance_profiles.pdf}
+
+\caption{Dolan\textendash{}Mor\'e performance profiles for search force calls (a, c) and elapsed search time (b, d).
+The horizontal coordinate is the cost divided by the least accepted cost on the same reaction.
+Failed checks count as an infinite cost and stay in the denominator.
+Counts include initialization, and time excludes independent validation and the shared Birkholz band preparation.
+Each method has its own colour and dash pattern.
+Each cost is one measurement per reaction, \(n = \num{1}\), with repetition \num{1} for GPRidge.
+The times of (b, d) are deposit values from that single run and support no timing claim.}
+
+\end{figure}
+
+\begin{figure}[tbp]
+
+\centering
+
+\includegraphics{method_acceptance_baker.pdf}
+
+\caption{Baker\textendash{}Chan acceptance against (a) search time and (b) energy and force evaluations.
+The denominator is all \FrontierBakerCases{} reactions for every method.
+Counts include endpoint evaluations and ML-FSM string construction, and independent validation is excluded from both horizontal coordinates.
+The final heights report acceptance under the common force and saddle-index checks.
+Each method has its own colour and dash pattern, and each time is one measurement per reaction, \(n = \num{1}\).
+The times of (a) are deposit values from that single run and support no timing claim.}
+
+\end{figure}
+
+\begin{figure}[tbp]
+
+\centering
+
+\includegraphics{method_acceptance_birkholz.pdf}
+
+\caption{Birkholz\textendash{}Schlegel acceptance against (a) search time and (b) energy and force evaluations for all \FrontierBirkholzCases{} starts.
+The methods start from the retained band maxima, and GPRidge also reuses the band observations.
+Band preparation and the final independent validation are excluded from both horizontal coordinates.
+Each method has its own colour and dash pattern, and each time is one measurement per reaction, \(n = \num{1}\).
+The times of (a) are deposit values from that single run and support no timing claim.}
+
+\end{figure}
+
+\begin{figure}[tbp]
+
+\centering
+
+\includegraphics{method_cost_frontiers.pdf}
+
+\caption{Search cost and acceptance.
+(a, b) Mean force calls and mean search time on the \FrontierBakerCommon{} Baker\textendash{}Chan and \FrontierBirkholzCommon{} Birkholz\textendash{}Schlegel reactions that every plotted saddle-search method accepts.
+A nondominated method has a heavier outline, and a dashed line joins the nondominated methods when there are two or more.
+A marker that a later marker covers is drawn larger, so its edge shows around the covering one, as for CI-NEB under OCI-NEB.
+(c, d) Acceptance on the full panels of \FrontierBakerCases{} and \FrontierBirkholzCases{} reactions, including plain NEB.
+Search costs exclude independent validation and, for Birkholz, band preparation.
+Each point uses one retained run per reaction, \(n = \num{1}\), with repetition \num{1} for GPRidge.
+The mean times are deposit values from that single run, so they and the outlines that use them support no timing claim.}
+
+\end{figure}
+
+\begin{figure}[tbp]
+
+\centering
+
+\includegraphics{reaction_costs_baker.pdf}
+
+\caption{Baker\textendash{}Chan costs by reaction, as comparator/GPRidge search costs: (a) energy and force evaluations and (b) elapsed search time.
+In (a) values above \num{1} favour GPRidge, and in both panels a cross replaces the value where GPRidge or the comparator is not accepted.
+Validation is excluded, while endpoint evaluations and ML-FSM string construction are included.
+Plain NEB has no saddle-refinement stage.
+The colour scale is symmetric in the logarithm of the ratio and ends at \RatioScaleEnd{}, the largest ratio or inverse ratio on either board, so no cell saturates.
+The colourbar shows the scale, and the printed values are the measured ratios.
+Each time of (b) is one deposit measurement per reaction, \(n = \num{1}\), and supports no timing claim.}
+
+\end{figure}
+
+\begin{figure}[tbp]
+
+\centering
+
+\includegraphics{reaction_costs_birkholz.pdf}
+
+\caption{Birkholz\textendash{}Schlegel costs by reaction, with the panels, the colour scale and the cross rule of the Baker\textendash{}Chan costs.
+The comparison excludes shared band preparation and independent validation.
+Each method starts from the retained band maximum, and GPRidge also reuses the band's measured observations.
+Each time of (b) is one deposit measurement per reaction, \(n = \num{1}\), and supports no timing claim.}
+
+\end{figure}
+
+\begin{figure}[tbp]
+
+\centering
+
+\includegraphics{catlearn_failures.pdf}
+
+\caption{Progress of the \CatlearnFailures{} CatLearn searches that reached the time limit of \CatlearnStop~\unit{\second}.
+The solid curve is the measured maximum atomic force at each selected geometry over the force target.
+The dashed curve is the energy uncertainty of the preceding path over its own target.
+The dotted line marks \num{1} in these separate ratios.
+Endpoints are excluded from the curves but included in the observation count.
+The panel titles give the calls and the time of the CatLearn run and of the GPRidge run on the same reaction, each a single deposit run, \(n = \num{1}\), so the times support no timing claim.}
+
+\end{figure}
+
+\begin{figure}[tbp]
+
+\centering
+
+\includegraphics{dimer_force_convergence.pdf}
+
+\caption{Measured maximum atomic force against cumulative search evaluations for the \DimerCases{} Birkholz cases of the trace file: DACP2, Grignard, Oxirane and Oxycope.
+The evaluations include the band-seeding cost.
+Markers are the retained measurements, joined by straight lines, and the forces are the norms stored in the trace file.
+The dashed line is the force threshold stored in the same file.}
+
+\end{figure}
+
+\begin{figure}[tbp]
+
+\centering
+
+\includegraphics{component_breakdown-4x2-components.pdf}
+
+\caption{Where the elapsed time goes at \ComponentRanks{} ranks with \ComponentThreads{} threads each, for the Grignard and oxirane calculations of repetition \ComponentRepetition{}, \(n = \num{1}\).
+(a) Time in each of the \ComponentTimers{} nonoverlapping timer regions: potential evaluations, model updates, surrogate relaxation, independent validation, process start-up, repeated Cartesian stencils, GP mode extraction and the remaining dimer interval.
+Unattributed is the pipeline time outside these regions, and the available timers do not resolve its source.
+(b) The idealized speedup \(1/(1-f)\) if a timer with elapsed-time share \(f\) took no time.
+The bound is computed from \(f\), and no run measured that speedup.
+Shape and fill tell the two calculations apart.
+The times and shares are deposit values from single runs, so neither panel supports a timing claim.}
+
+\end{figure}
+
+\begin{figure}[tbp]
+
+\centering
+
+\includegraphics{pop_efficiency-pop.pdf}
+
+\caption{Parallel efficiency of a retained hyperparameter fit of \PopObservations{} Grignard observations with GPRidge 0.5.0, a \PopRows{}-row covariance and reproducible arithmetic.
+Every layout performs \PopObjectives{} objective evaluations and no potential evaluations.
+(a) Speedup from the median of \(n = \PopRepetitions\) unprofiled repetitions against the single core, for all \PopLayouts{} fit layouts over \PopCoreCounts{} core counts; layouts with the same core count are drawn separately.
+(b) Speedup divided by core count, with the MPI parallel efficiency, load balance and communication efficiency from separate TALP invocations, \(n = \num{1}\).
+TALP factors exist only for the \PopTalpLayouts{} layouts of \num{1} core and of \PopCoresMax{} processes.
+The dotted line marks \PopThreshold{}, the threshold of the POP Centre of Excellence above which an efficiency is acceptable.
+The \PopCoresMax{}-core layouts span \PopNodesMax{} nodes.
+The times behind both panels are deposit values with fewer than \num{6} samples, so they support no timing claim.}
+
+\end{figure}
+
+\begin{figure}[tbp]
+
+\centering
+
+\includegraphics{retained-strong-weak-0.5.0.pdf}
+
+\caption{Strong and dense weak scaling of complete GP fits, which make no potential evaluations.
+(a) A fixed \FitRows{}-row covariance and \FitObjectives{} objective evaluations with reproducible arithmetic.
+The \FitCoresMax{}-core layouts of (a) span \FitNodesMax{} nodes.
+(b) Covariance orders that grow with the number of MPI processes so that \(N^3/P\) stays constant, with library arithmetic and one thread per process.
+Points are medians of \(n = \FitRepetitions\) unprofiled repetitions, and the bars span their minimum and maximum.
+The dashed line is the ideal strong scaling, and the dotted line the constant time per evaluation of constant dense work per process.
+The times are deposit values with fewer than \num{6} samples, so they support no timing claim.}
+
+\end{figure}
+
+\begin{figure}[tbp]
+
+\centering
+
+\includegraphics{band-profile.pdf}
+
+\caption{\ce{HCN} isomerization: the final GPRidge band of the Baker record, repetition \num{1}.
+The line joins the surrogate mean at the final images along the path coordinate.
+Squares are the potential energies of the images that coincide with a training row, and the ringed point is the climbing image, \HcnBarrier{} above the reactant.
+Energies are relative to the reactant.
+Diamonds are the \HcnNear{} potential evaluations within \BandDistance{} of the final path, at their projection onto it, and the \HcnFar{} farther ones are not drawn.}
+
+\end{figure}
+
+\begin{figure}[tbp]
+
+\centering
+
+\includegraphics{band-landscape.pdf}
+
+\caption{\ce{HCN} isomerization in the plane of reaction progress \(s\) and orthogonal deviation \(d\), both based on the root-mean-square deviation from the reactant and the product and given in \unit{\angstrom}.
+Circles are the final band images, filled by the surrogate mean, and diamonds are all the potential evaluations, filled by their energy, on the energy scale of the colourbar.
+Energies are relative to the reactant.
+The ring marks the climbing image and the star the GPRidge saddle that passes the index check.
+The manuscript also draws a Gaussian-process surface fitted afresh in this plane, with variance contours, and the structures at the reactant, saddle and product; this redraw leaves them out.}
+
+\end{figure}
+
+\end{document}
