@@ -40,8 +40,3 @@ showcontent = true
 directory = "fixed"
 name = "Fixed"
 showcontent = true
-
-[[tool.towncrier.type]]
-directory = "feature"
-name = "Feature"
-showcontent = true

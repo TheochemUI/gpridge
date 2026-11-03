@@ -1,1 +1,0 @@
-The spectral instanton now keeps acquiring true forces and Hessians, at the quadrature beads whose posterior uncertainty or true-minus-surrogate force residual exceeds the rate tolerance, until that true residual itself is below 1e-6.
