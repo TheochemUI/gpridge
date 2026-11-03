@@ -76,19 +76,12 @@ The difference of 1.01 s sits outside the rungs.
 | 56 | 15.16 | 20752 | yes | 2.69 | 0.01 | 16186 |
 | 112 | 0.51 | 21202 | no | 39.09 | 38.59 | 16411 |
 
-The gradient ratio on this run is 21202 / 16411 = 1.29.
-The wall ratio is 129.26 s / 47.08 s = 2.75.
-The surrogate search is the slower of the two.
+The direct search uses 1.29 times the gradients of the surrogate search, 21202 against 16411.
+The surrogate search takes 2.75 times the wall time of the direct search, 129.26 s against 47.08 s.
+No speedup is claimed.
 The K = 112 fit takes 38.6 s of a 39.1 s stage.
 The K = 8 stage takes 42.2 s.
 Fit and refactor time is most of the surrogate wall.
-
-On the earlier accuracy 0.01 log, a direct search that returned once the padded orbit was already under the tolerance would have spent 33041 gradients against 5441.
-The quotient 33041/5441 is 6.07, the 6.1 named from that pair.
-The wall ratio there was 90.9 s / 76.3 s = 1.19.
-The quotient 45416/5441 counts a K = 112 rung of empty Hessian purchases.
-This report uses the measured rerun above.
-This rerun changed the saddle Hessian and the charge accuracy, so its counts replace that earlier accounting.
 
 ## Two orbits
 
