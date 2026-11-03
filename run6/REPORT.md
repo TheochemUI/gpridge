@@ -33,7 +33,7 @@ The GP number is the counter after the last surrogate outer at K=14 (11735) plus
 
 The electronic Hessian step is L(6u)^(1/3) = 2.2717507776645966×10⁻⁵ Bohr, with L = 2.064572762303456 Bohr the median nearest-neighbour distance. The initial cosine amplitude is the root of the one-mode instanton equation, 0.44439023451011817 Bohr. The crossover temperature read from the unstable curvature is 286.67 K, so 100 K is below crossover. The mirror is the involution [4, 3, 2, 1, 0, 5, 8, 7, 6], aligned RMSD 1.016×10⁻⁴ Bohr.
 
-Acquisition follows Koistinen, Maras, Vehtari and Jónsson, J. Chem. Phys. 147, 152720 (2017): the bead of largest posterior force uncertainty or true-minus-surrogate force residual, and a second bead only when its conditional variance still exceeds 10⁻⁶. Inside one feature length the Newton curvature is the measured Hessian. The nugget is the shift that puts the Gram on the condition ceiling η/u.
+Acquisition follows Koistinen, Dagbjartsdóttir, Ásgeirsson, Vehtari and Jónsson, J. Chem. Phys. 147, 152720 (2017): the bead of largest posterior force uncertainty or true-minus-surrogate force residual, and a second bead only when its conditional variance still exceeds 10⁻⁶. Inside one feature length the Newton curvature is the measured Hessian. The nugget is the shift that puts the Gram on the condition ceiling η/u.
 
 ## Wall time and hardware
 

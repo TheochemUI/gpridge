@@ -370,8 +370,9 @@ class SexpatOrbit:
 def select_beads(sigma, delta, correlation, eta):
     """Beads whose force error or uncertainty exceeds the tolerance.
 
-    Koistinen, Maras, Vehtari and Jónsson, J. Chem. Phys. 147, 152720 (2017),
-    evaluate the true surface at the image of largest posterior uncertainty.
+    Koistinen, Dagbjartsdóttir, Ásgeirsson, Vehtari and Jónsson, J. Chem.
+    Phys. 147, 152720 (2017), evaluate the true surface at the image of
+    largest posterior uncertainty.
     A second bead is added only when its variance conditional on the beads
     already chosen still exceeds the tolerance. The conditional factor is
     √(1−ρ²) from the prior energy correlation ρ. That is the GP update, not
