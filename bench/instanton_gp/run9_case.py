@@ -1030,6 +1030,20 @@ def main():
         pes.raw, orbit, seed.copy(), beta, masses, step, ETA, b_min, max(saved)
     )
     gp_seconds = time.perf_counter() - t_gp
+    gp_rate = _eval_rate(
+        pes.raw, gp_coeff, beta, masses, x_ts, e_ts, h_s, step,
+        certificate["nq"], certificate["modes"],
+    )
+    _, b_gp = kinetic_integrals(gp_coeff, beta, masses)
+    _, b_direct = kinetic_integrals(saved[max(saved)], beta, masses)
+    say("gp_rate " + json.dumps({
+        "kappa": gp_rate["kappa"],
+        "ln": gp_rate["ln"],
+        "dln": abs(gp_rate["ln"] - certificate["ln"]),
+        "b_gp": float(b_gp),
+        "b_direct": float(b_direct),
+        "b_rel": abs(float(b_gp) - float(b_direct)) / abs(float(b_direct)),
+    }))
     summary = {
         "self_check": checked,
         "benchmark": measured,
