@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: MIT
 """GFN2-xTB energies and gradients through tblite.
 
-``raw`` returns the tblite energy and gradient at the library default
-accuracy of 1.0. It does not form a finite difference. ``step`` is stored
-for a caller that builds a Hessian elsewhere. The run 8 driver passes the
-step derived from the tblite gradient check of 10^{-6} Eh/Bohr.
+``raw`` returns the tblite energy and gradient at the requested SCC
+accuracy (library default 1.0). It does not form a finite difference.
+``step`` is stored for a caller that builds a Hessian elsewhere.
 """
 
 from __future__ import annotations
