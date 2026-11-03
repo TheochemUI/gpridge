@@ -294,7 +294,6 @@ def kappa_of_coefficients(coeff, beta, masses, pes, counter, x_ts, e_ts, h_ts, n
     phase_log = 0.5 * math.log(2.0 * math.pi * b_int)
     w, x_full = fluctuation_samples(coeff, beta, masses, pes, counter, nq_hill)
     n_remove = 1
-    q_remove = None
     log_rot = 0.0
     log_ts = 0.0
     if molecular:
@@ -353,7 +352,6 @@ def _eckart_inertia_only(frame, m_atom):
 
 def initial_coefficients(x_ts, mode, masses, beta, amplitude, k_max):
     """TS plus a mass-weighted imaginary-mode cosine of the given amplitude."""
-    hw = (1.0 / np.sqrt(masses))[:, None] * mode  # not quite
     # `mode` is a Cartesian displacement already normalized by the caller
     coeff = np.zeros((k_max, x_ts.size))
     coeff[0] = x_ts
@@ -409,7 +407,7 @@ def solve_instanton(pes, x_ts, e_ts, h_ts, masses, temperature, k_max, nq_factor
                 r, _, _, _ = galerkin(c, beta, masses, pes, counter, nq0, False)
                 fm = float(np.dot(r[1], mode))
                 if flo * fm <= 0.0:
-                    hi, fhi = mid, fm
+                    hi = mid
                 else:
                     lo, flo = mid, fm
             amp = 0.5 * (lo + hi)

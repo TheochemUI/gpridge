@@ -343,7 +343,7 @@ def analyze(u, energy, gpot, hs, beta, saddle, mass, expect_rank):
     return {
         "gradient": gmax,
         "bn": bn,
-        "action": action,
+        "action": float(action),
         "log_kappa": float(log_k) if np.isfinite(log_k) else None,
         "kappa": kappa,
         "raw": float(raw),
@@ -351,7 +351,6 @@ def analyze(u, energy, gpot, hs, beta, saddle, mass, expect_rank):
         "log_rot": float(log_rot),
         "log_ts_rot": float(log_ts_rot),
         "log_2sinh": float(tst),
-        "action": float(action),
         "logdet_even": float(la),
         "logdet_odd": float(lb),
         "phase_eigenvalue": lam,

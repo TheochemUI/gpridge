@@ -380,7 +380,6 @@ def run_temperature_curve(solver, omega, mode_cart, temperatures, tol_log=1e-2, 
     """Certified kappa at each requested temperature, one continued path."""
     temperatures = [float(t) for t in temperatures]
     t_c = omega / (2.0 * np.pi * KB)
-    beta_ref = 1.0 / (KB * min(0.97 * t_c, max(t for t in temperatures if t < t_c)))
     # Start just below the crossover, where the orbit is small and smooth.
     m = m_from_n(n_required(1.0 / (KB * (0.97 * t_c)), omega, 0.0, tol_log))
     log(f"branch switch m={m} N={2*m-2} Tc={t_c:.6f}")
@@ -443,11 +442,6 @@ def run_temperature_curve(solver, omega, mode_cart, temperatures, tol_log=1e-2, 
         cert["calls"] = solver.pes.snapshot()
         points.append(cert)
         log(f"  T {t} kappa {cert['kappa']} grad {cert['gradient']} cert {cert['certificate']['native_rate_computed']}")
-    # Warm through the pitchfork onto the saddle branch.
-    saddle_state = {
-        "u": np.repeat(solver.x_s[None, :], points[-1]["m"] if points else 4, axis=0),
-        "beta": None,
-    }
     for t in above:
         beta = 1.0 / (KB * t)
         n = 2 * m_from_n(n_required(beta, omega, 0.0, tol_log)) - 2

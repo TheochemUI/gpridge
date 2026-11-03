@@ -75,7 +75,6 @@ OUT = os.path.join(tempfile.gettempdir(), "run6.json")
 def bond_length(x):
     """Median nearest-neighbour distance. The geometric scale of the molecule."""
     pos = np.asarray(x, dtype=np.float64).reshape(-1, 3)
-    n = pos.shape[0]
     dist = np.linalg.norm(pos[:, None, :] - pos[None, :, :], axis=-1)
     np.fill_diagonal(dist, np.inf)
     return float(np.median(np.min(dist, axis=1)))

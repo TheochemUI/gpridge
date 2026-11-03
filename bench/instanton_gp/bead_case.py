@@ -27,7 +27,7 @@ sys.path.insert(0, str(ROOT / "python"))
 sys.path.insert(0, str(ROOT / "python" / "gpr_optim" / "instanton" / "bead"))
 sys.path.insert(0, str(ROOT / "python" / "gpr_optim" / "instanton" / "spectral"))
 
-from continuation import Solver, cold_newton  # noqa: E402
+from continuation import Solver  # noqa: E402
 from gpr_optim.instanton.cbe import MASSES, REFERENCE, analytic_hessian, load  # noqa: E402
 from gpr_optim.instanton.gate import Gate  # noqa: E402
 from gpr_optim.instanton.solve import TruePotential  # noqa: E402

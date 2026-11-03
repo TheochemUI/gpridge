@@ -27,7 +27,6 @@ from cc_galerkin import dealias_M, newton_cc
 from spectral import (
     CallCounter,
     _unique_fold,
-    cosine_path,
     fluctuation_samples,
     imaginary_mode,
     initial_coefficients,
@@ -237,8 +236,7 @@ def short_orbit(raw, x_ts, e_ts, h_ts, masses, beta, make_gate, tol=1e-4):
         coeff, hist = newton_cc(
             coeff, beta, masses, gate.mean_pes, CallCounter(), tol, 3, 0.25, quad, 0.4 * b0
         )
-        from gpr_optim.instanton.outer import _nodes, projected_residual, _true_pes
-        nodes = _nodes(coeff, beta, quad)
+        from gpr_optim.instanton.outer import projected_residual, _true_pes
         true_res = projected_residual(coeff, beta, masses, _true_pes(raw), quad)
         _k, b_int = kinetic_integrals(coeff, beta, masses)
         history.append(

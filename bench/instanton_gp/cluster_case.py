@@ -29,14 +29,8 @@ sys.path.insert(0, os.path.join(_ROOT, "python"))
 sys.path.insert(0, os.path.join(_ROOT, "python", "gpr_optim", "instanton", "spectral"))
 sys.path.insert(0, _ROOT)
 
-from cc_galerkin import dealias_M, newton_cc  # noqa: E402
 from hill import hill_log_ratio  # noqa: E402
 from spectral import (  # noqa: E402
-    CallCounter,
-    _scatter_fold,
-    _unique_fold,
-    fluctuation_samples,
-    initial_coefficients,
     kinetic_integrals,
 )
 from gpr_optim.instanton.gate import Gate  # noqa: E402
@@ -87,9 +81,7 @@ def one(use_gp):
     masses = pes.masses
     beta = 1.0 / (KB * 100.0)
     t0 = time.perf_counter()
-    seed_hessian = 0
     hessian_seed = 0.0
-    hess = np.zeros((x0.size, x0.size))
     e_ref, _, _ = raw(x0[None, :], 0)
     from scipy.optimize import minimize
 

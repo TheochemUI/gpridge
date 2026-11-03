@@ -116,40 +116,6 @@ def check_fourth_order(digits=50):
         r = (xx[0] - yy[0]) ** 2 + (xx[1] - yy[1]) ** 2
         return mp.e ** (-r / 2)
 
-    def d2x(xx, yy):
-        # d²k/dx0²
-        e = step
-        return (kval((xx[0] + e, xx[1]), yy) - 2 * kval(xx, yy) + kval((xx[0] - e, xx[1]), yy)) / e**2
-
-    acc = mp.mpf(0)
-    c = 0
-    for s1 in (1, -1):
-        for s2 in (1, -1):
-            xx = (x0[0] + s1 * step, x0[1])
-            yy = (y0[0] + s2 * step, y0[1])
-            # This stencil is not the mixed derivative. Build it directly.
-            c += 0
-    # Central mixed difference ∂⁴/∂x0²∂y0².
-    e = step
-    terms = []
-    for sx in (1, 0, -1):
-        wx = 1 if sx == 0 else 1
-        cx = 1 if sx == 0 else -2 if False else (1 if abs(sx) == 1 else 0)
-    def d2(f, z, i):
-        zp = list(z)
-        zm = list(z)
-        zp[i] = z[i] + e
-        zm[i] = z[i] - e
-        return (f(tuple(zp)) - 2 * f(z) + f(tuple(zm))) / e**2
-
-    def kxy(xx):
-        return kval(xx[:2], xx[2:])
-
-    point = x0 + y0
-    # d²/dy0² of d²k/dx0²
-    def d2x_at(yy0):
-        return d2x(x0, (yy0, y0[1]))
-
     def d2x_only(xx, yy, h):
         return (
             kval((xx[0] + h, xx[1]), yy)
@@ -557,7 +523,6 @@ def check_posterior_mean(step=1e-6):
                 kk = np.exp(-0.5 * r2)
                 out += alpha[col] * (kk * dl[:, comp] / ell)
         return out
-    e0 = pred_energy(q)
     for i in range(d):
         for j in range(d):
             pp = q.copy()
