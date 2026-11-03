@@ -86,7 +86,8 @@ at the smaller of T and (B − P)/3, the share the probes leave, and the
 probes are repeated once at the new (nq, M). The run passes when U ≤ B,
 its error inside the bar, and |L − L_ref| ≤ U + B, agreement with the
 reference within the two budgets. U is also compared with 1e-7, the bar
-run 9 used. The reference cannot test agreement closer than its own B.
+of run 8 that run 9 replaced. The reference cannot test agreement closer
+than its own B.
 
 Reproduction, from the repository root (eight logical CPUs):
 
@@ -166,8 +167,8 @@ PROBE_TERMS = BUDGET_TERMS[3:]
 # The reference ladder's probes: half and twice the step, one and two decades below a.
 STEP_PROBES = (0.5, 2.0)
 SCC_PROBES = (0.1, 0.01)
-# The run 9 bar, reported beside B.
-RUN9_BAR = 1e-7
+# The run 8 bar, run8_case.LN_TOL, reported beside B. Run 9 replaced it.
+RUN8_BAR = 1e-7
 SEED_DOUBLINGS = 53
 
 
@@ -1116,8 +1117,8 @@ def budget(inp, cert, probe):
         "within_bar": bool(total <= bar),
         "agrees": bool(abs(diff) <= total + bar),
         "pass": bool(total <= bar and abs(diff) <= total + bar),
-        "run9_bar": RUN9_BAR,
-        "within_run9_bar": bool(total <= RUN9_BAR),
+        "run8_bar": RUN8_BAR,
+        "within_run8_bar": bool(total <= RUN8_BAR),
         "kappa": math.exp(cert["ln"]),
         "kappa_rounded": round(math.exp(cert["ln"]), -place),
         "last_place": -place,
