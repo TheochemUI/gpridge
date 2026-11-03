@@ -110,6 +110,19 @@ void addPotentialOptions(Argum::Parser& parser, Args& args, Store store)
                     throw std::invalid_argument(
                         "--cpmd-scf-convergence must be finite and positive");
             }));
+    integer("--cp2k-max-scf", "maximum CP2K inner SCF steps per OT cycle",
+            args.cp2k_max_scf);
+    parser.add(Option("--cp2k-eps-scf")
+                   .argName("TOL")
+                   .help("CP2K EPS_SCF convergence threshold")
+                   .handler([&args](std::string_view value) {
+                       args.cp2k_eps_scf =
+                           Argum::parseFloatingPoint<double>(value);
+                       if (!(args.cp2k_eps_scf > 0) ||
+                           !std::isfinite(args.cp2k_eps_scf))
+                           throw std::invalid_argument(
+                               "--cp2k-eps-scf must be finite and positive");
+                   }));
     parser.add(Option("--oracle-path")
                    .argName("engine|direct")
                    .help("engine plugin or compiled rgpot backend; default "

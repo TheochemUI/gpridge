@@ -1142,6 +1142,25 @@ if get_option('use_capnp')
         install: true,
     )
 endif
+# The CP2K oracle dlopens this plugin. It is the rgpot engine ABI in front of
+# CP2KPot, which itself dlopens libcp2kc_rgpot.so, the libcp2k shim. The
+# gpridge build links neither libcp2k nor MPI.
+if get_option('use_cp2k').enabled() and not get_option('use_capnp')
+    error('use_cp2k=enabled requires -Duse_capnp=true')
+endif
+if get_option('use_cp2k').enabled() and not get_option('with_tests')
+    error('use_cp2k=enabled requires -Dwith_tests=true')
+endif
+cp2k_engine_lib = disabler()
+if get_option('use_capnp')
+    cp2k_engine_lib = shared_library(
+        'cp2k_engine',
+        'gpr/potentials/Cp2kEngineAbi.cc',
+        dependencies: rgpot_dep,
+        cpp_args: gpr_optim_args,
+        install: true,
+    )
+endif
 # liblammps_engine.so is the rgpot engine table in front of lammpc. It
 # dlopens liblammpc.so at create time, so the gpridge build does not need
 # a LAMMPS toolchain. The saddle tests are registered only for

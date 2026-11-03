@@ -57,8 +57,7 @@
 #ifdef RGPOT_HAS_SKALA
 #include "rgpot/SkalaPot/SkalaPot.hpp"
 #endif
-#if defined(GPRN_HAS_MOPAC) && \
-    __has_include("rgpot/MOPACPot/MOPACPot.hpp")
+#if defined(GPRN_HAS_MOPAC) && __has_include("rgpot/MOPACPot/MOPACPot.hpp")
 #define GPR_FACTORY_MOPAC 1
 #include "rgpot/MOPACPot/MOPACPot.hpp"
 #endif
@@ -75,6 +74,10 @@
 #if __has_include("rgpot/CPMDPot/CPMDPot.hpp")
 #define GPR_FACTORY_CPMD 1
 #include "rgpot/CPMDPot/CPMDPot.hpp"
+#endif
+#if __has_include("rgpot/CP2KPot/CP2KPot.hpp")
+#define GPR_FACTORY_CP2K 1
+#include "rgpot/CP2KPot/CP2KPot.hpp"
 #endif
 #endif
 
@@ -250,6 +253,10 @@ Instance expressionLeaf(::PotentialSpec::Reader leaf)
             request.potential = "cpmd";
             config.setCpmd(leaf.getCpmd());
             break;
+        case ::PotentialSpec::CP2K:
+            request.potential = "cp2k";
+            config.setCp2k(leaf.getCp2k());
+            break;
         case ::PotentialSpec::UMA:
             request.potential = "uma";
             config.setUma(leaf.getUma());
@@ -304,7 +311,8 @@ Instance expression(const RgpotRequest&, Parameters& parameters)
 }
 #endif
 
-#if defined(GPR_FACTORY_NWCHEM) || defined(GPR_FACTORY_CPMD)
+#if defined(GPR_FACTORY_NWCHEM) || defined(GPR_FACTORY_CPMD) || \
+    defined(GPR_FACTORY_CP2K)
 template <class Message, class Backend>
 Instance nativeParams(const RgpotRequest&, Parameters& parameters)
 {
@@ -560,6 +568,22 @@ const std::vector<Entry>& entries()
 #else
         {"cpmd", {}, {}, "rgpot CPMD frontend and Cap'n Proto"},
 #endif
+#ifdef GPR_FACTORY_CP2K
+        {"cp2k",
+         {},
+         [](const RgpotRequest& r, Parameters& p) {
+             auto result = nativeParams<::CP2KParams, rgpot::CP2KPot>(r, p);
+             const auto& cp2k = static_cast<rgpot::CP2KPot&>(*result);
+             if (!cp2k.available())
+                 throw std::runtime_error(
+                     "CP2K unavailable: " + cp2k.loadError() +
+                     "; set CP2KC_LIBRARY to libcp2kc_rgpot.so");
+             return result;
+         },
+         "libcp2kc_rgpot.so; native CP2KParams"},
+#else
+        {"cp2k", {}, {}, "rgpot CP2K frontend and Cap'n Proto"},
+#endif
 #ifdef RGPOT_HAS_SKALA
         {"skala",
          {},
@@ -679,8 +703,8 @@ std::string formatPotentialCatalog()
         out << entry.requirement << '\n';
     }
     out << "lammps\tengine plugin\tliblammps_engine.so, --lammps-params\n"
-        << "UMA, CPMD and LAMMPS use the engine path by default; --oracle-path "
-           "direct selects the compiled backend.\n"
+        << "UMA, CPMD, CP2K and LAMMPS use the engine path by default; "
+           "--oracle-path direct selects the compiled backend.\n"
         << "Compiled frontends can require external libraries or model "
            "files.\n";
     return out.str();
