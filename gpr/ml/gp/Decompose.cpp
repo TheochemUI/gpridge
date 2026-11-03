@@ -340,7 +340,7 @@ bool GaussianProcessRegression::buildDualDescriptors(
     if (N_im <= 0) return false;
     const std::vector<int> feat_pt =
         InverseDistanceDescriptor::featurePairtypes(
-            sexpat_cov_func->getConfInfo());
+            sexpat_cov_func->getConfInfo(), sexpat_cov_func->farFieldRadius());
     const auto& ls = sexpat_cov_func->getLengthScaleRef();  // 1 x n_pt
     const Eigen::Index dfeat = static_cast<Eigen::Index>(feat_pt.size());
     if (dfeat <= 0) return false;
@@ -363,7 +363,8 @@ bool GaussianProcessRegression::buildDualDescriptors(
         Eigen::VectorXd q;
         EigenMatrix J;
         InverseDistanceDescriptor::computeWithJacobian(
-            xr, sexpat_cov_func->getConfInfo(), q, J);
+            xr, sexpat_cov_func->getConfInfo(), q, J,
+            sexpat_cov_func->farFieldRadius());
         if (q.size() != dfeat || J.rows() != dfeat || J.cols() != D_cart)
             return false;
         Q.row(i) = q.transpose();
@@ -891,7 +892,8 @@ void GaussianProcessRegression::predictPotentialHssvd(Observation& image1)
         Eigen::VectorXd q;
         EigenMatrix J;
         InverseDistanceDescriptor::computeWithJacobian(
-            xr, sexpat_cov_func->getConfInfo(), q, J);
+            xr, sexpat_cov_func->getConfInfo(), q, J,
+            sexpat_cov_func->farFieldRadius());
         for (Eigen::Index k = 0; k < dfeat; ++k)
             Qtil(i, k) = (q(k) - hssvd_mean_feat_(k)) / hssvd_l_feat_(k);
         Eigen::MatrixXd Js = J;  // dfeat x D
@@ -1026,7 +1028,8 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
     EigenMatrix J;
     EigenMatrix HJ_direction;
     InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
-        xr, sexpat_cov_func->getConfInfo(), direction, q, J, HJ_direction);
+        xr, sexpat_cov_func->getConfInfo(), direction, q, J, HJ_direction,
+        sexpat_cov_func->farFieldRadius());
 
     Eigen::MatrixXd Qtil(1, dfeat);
     Eigen::MatrixXd Dqtil(1, dfeat);
@@ -1073,7 +1076,8 @@ std::vector<int> GaussianProcessRegression::selectHssvdLocalActiveSet(
     Eigen::VectorXd q;
     EigenMatrix J;
     InverseDistanceDescriptor::computeWithJacobian(
-        xr, sexpat_cov_func->getConfInfo(), q, J);
+        xr, sexpat_cov_func->getConfInfo(), q, J,
+        sexpat_cov_func->farFieldRadius());
     if (q.size() != dfeat || J.rows() != dfeat || J.cols() != dof) return {};
 
     Eigen::RowVectorXd qtil(dfeat);
@@ -1122,7 +1126,8 @@ GaussianProcessRegression::selectHssvdLocalActiveSetForPositions(
         Eigen::VectorXd q;
         EigenMatrix J;
         InverseDistanceDescriptor::computeWithJacobian(
-            xr, sexpat_cov_func->getConfInfo(), q, J);
+            xr, sexpat_cov_func->getConfInfo(), q, J,
+            sexpat_cov_func->farFieldRadius());
         if (q.size() != dfeat || J.rows() != dfeat || J.cols() != dof)
             return {};
         for (Eigen::Index k = 0; k < dfeat; ++k) {
@@ -1285,7 +1290,8 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
     Eigen::VectorXd q;
     EigenMatrix J;
     InverseDistanceDescriptor::computeWithJacobian(
-        xr, sexpat_cov_func->getConfInfo(), q, J);
+        xr, sexpat_cov_func->getConfInfo(), q, J,
+        sexpat_cov_func->farFieldRadius());
     if (q.size() != dfeat || J.rows() != dfeat || J.cols() != dof) return false;
 
     Eigen::RowVectorXd qtil(dfeat);
@@ -1511,7 +1517,7 @@ bool GaussianProcessRegression::applyMeanHessianBlockHssvdImpl(
         const Eigen::VectorXd direction = directions.col(column);
         InverseDistanceDescriptor::computeDirectionalHessian(
             prepared.R.row(0), sexpat_cov_func->getConfInfo(), direction,
-            HJ_direction);
+            HJ_direction, sexpat_cov_func->farFieldRadius());
         if (HJ_direction.rows() != prepared.Jtil.rows() ||
             HJ_direction.cols() != directions.rows()) {
             return false;
@@ -1987,7 +1993,8 @@ bool GaussianProcessRegression::assembleHssvdDualCrossCovariance(
         Eigen::VectorXd q;
         EigenMatrix J;
         InverseDistanceDescriptor::computeWithJacobian(
-            xr, sexpat_cov_func->getConfInfo(), q, J);
+            xr, sexpat_cov_func->getConfInfo(), q, J,
+            sexpat_cov_func->farFieldRadius());
         if (q.size() != dfeat || J.rows() != dfeat || J.cols() != dof) {
             Kstar.resize(0, 0);
             if (prior_diag != nullptr) prior_diag->resize(0);
@@ -2356,7 +2363,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             sexpat_cov_func->usesGeodesicHeatKernel() ||
             signature.configured_jitter != jitter_sigma2 ||
             !detail::sameSexpatGeometry(signature.kernel_configuration,
-                                        sexpat_cov_func->getConfInfo()))
+                                        sexpat_cov_func->getConfInfo(),
+                                        signature.far_field_radius,
+                                        sexpat_cov_func->farFieldRadius()))
             return false;
         const int n_old = static_cast<int>(signature.rows.rows());
         if (n_old <= 0 || n <= n_old || (n - n_old) % obs_tile_size != 0)
@@ -2554,6 +2563,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             lik_gaussian != nullptr ? training_noise(n) : Eigen::VectorXd();
         signature.theta = sexpat_cov_func->combineParameters();
         signature.kernel_configuration = sexpat_cov_func->getConfInfo();
+        signature.far_field_radius = sexpat_cov_func->farFieldRadius();
         signature.observations = n_obs;
         signature.configured_jitter = jitter_sigma2;
         signature.jitter = extra_jitter;
@@ -2612,7 +2622,9 @@ bool GaussianProcessRegression::trainingFactorAppendable(
         sexpat_cov_func->usesGeodesicHeatKernel() ||
         signature.configured_jitter != jitter_sigma2 ||
         !detail::sameSexpatGeometry(signature.kernel_configuration,
-                                    sexpat_cov_func->getConfInfo()))
+                                    sexpat_cov_func->getConfInfo(),
+                                    signature.far_field_radius,
+                                    sexpat_cov_func->farFieldRadius()))
         return false;
     return observations > signature.observations &&
            signature.theta == sexpat_cov_func->combineParameters();
@@ -2636,7 +2648,9 @@ bool GaussianProcessRegression::trainingFactorAppendable(
         signature.jitter_sigma2 != jitter_sigma2 ||
         signature.theta != sexpat_cov_func->combineParameters() ||
         !detail::sameSexpatGeometry(signature.kernel_geometry,
-                                    sexpat_cov_func->getConfInfo()) ||
+                                    sexpat_cov_func->getConfInfo(),
+                                    signature.far_field_radius,
+                                    sexpat_cov_func->farFieldRadius()) ||
         L.rows() != rows || L.cols() != rows || C.rows() != rows ||
         C.cols() != rows || signature.indices.size() != rows ||
         signature.constant.size() != rows || signature.noise.size() != rows)
@@ -2690,11 +2704,13 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             signature.manifold_chart = sexpat_cov_func->usesManifoldChart();
             signature.geodesic_heat = sexpat_cov_func->usesGeodesicHeatKernel();
             signature.kernel_geometry = sexpat_cov_func->getConfInfo();
+            signature.far_field_radius = sexpat_cov_func->farFieldRadius();
         } else {
             signature.theta.resize(0);
             signature.manifold_chart = false;
             signature.geodesic_heat = false;
             signature.kernel_geometry = AtomsConfiguration{};
+            signature.far_field_radius = 0.0;
         }
         signature.valid = lik_gaussian != nullptr &&
                           sexpat_cov_func != nullptr && !use_correction_ &&
@@ -2724,7 +2740,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         // evaluation that borrows C and L. Geometry identity, including the
         // active type count, is detail::sameSexpatGeometry.
         if (!detail::sameSexpatGeometry(signature.kernel_geometry,
-                                        sexpat_cov_func->getConfInfo()))
+                                        sexpat_cov_func->getConfInfo(),
+                                        signature.far_field_radius,
+                                        sexpat_cov_func->farFieldRadius()))
             return false;
         if (n_old <= 0 || n_rows <= n_old || L.rows() != n_old ||
             L.cols() != n_old || C.rows() != n_old || C.cols() != n_old)
