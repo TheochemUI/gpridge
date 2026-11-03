@@ -1,0 +1,76 @@
+constant	value	source	derivation
+temperature	100 K	run10_inputs.py	The temperature of the study.
+k_B	3.166811563 x 10^-6 Eh/K	run10_inputs.py	Boltzmann constant in hartree per kelvin, CODATA 2018.
+beta	3157.750 Eh^-1	run10/logs/inputs.json	1/(k_B T).
+masses	H 1.00794 u, C 12.0107 u, O 15.9994 u; 1 u = 1822.8885 m_e	gfn2.py MASS	IUPAC 2005 standard atomic weights (Wieser, Pure Appl. Chem. 78, 2051 (2006)) times m_u/m_e of CODATA 2018 to eight figures. They define the model, a molecule with the natural-abundance mass of each element. The bead reference uses the same masses.
+potential	GFN2-xTB, tblite 0.8.0	gfn2.py GFN2.raw	Charge 0 and uhf 0, the closed-shell ground state. Each geometry gets a new tblite Calculator, so no SCC guess carries over from another geometry. Every setting other than the accuracy is the library default.
+u	2^-53	run10_case.py, run10_gp.py	Unit roundoff of IEEE 754 binary64.
+eps	2^-52	run10_case.py, run10_gp.py	Machine epsilon of IEEE 754 binary64.
+eta	1 x 10^-6 Eh/Bohr	run10_inputs.py	Residual tolerance of the instanton, the accuracy the study asks for. Every other tolerance follows from eta, u and eps or from a measurement on the system.
+a	1 x 10^-6	run10_inputs.py	tblite SCC accuracy. tblite 0.8.0 stops the SCC once the energy change is below 10^-6 a Eh and the density change below 2 x 10^-5 a (xtb_singlepoint), so a scales every threshold. a = eta puts them at eta times the defaults. No property of the molecule enters.
+delta	1.7 x 10^-12 Eh/Bohr	run10/logs/inputs.json noise	Largest ECnoise level of the gradient at a = eta (More and Wild, SIAM J. Sci. Comput. 33, 1292 (2011)), over the saddle and five beads, the 27 columns of a random orthonormal basis at each and all 27 components. ECnoise accepts a level when three consecutive sigma_k agree within a factor of 4, so delta is known to that factor and the two figures here only name the value. h* scales as delta^(1/5), so the step probes at h*/2 and 2h* cover any delta within a factor of 32 of this one.
+ECnoise intervals	8	fdstep.py	m = 8 for deterministic simulations, More and Wild section 6.
+ECnoise spread	4	fdstep.py	Three consecutive sigma_k within a factor of 4, More and Wild section 3.
+ECnoise retry	s/100	fdstep.gradient_noise	A line on which some component reports that the spacing is too large is sampled again at a hundredth of the spacing, the remedy ECNoise.m prints. In run 10 one retry gave a level on all 729 components at each of the six points.
+noise points	the saddle and tau/beta = 0, 1/8, 1/4, 3/8, 1/2	run10_inputs.py	The beads sit on the run 9 K = 56 orbit, the most converged orbit before run 10, at the times of the five Clenshaw-Curtis nodes theta_i = i pi/4 of the first rung, K = 2.
+noise seed	0	run10_inputs.py	Seeds the random orthonormal directions. delta is a maximum over 6 points, 27 directions and 27 components, so the seed selects which directions are sampled and nothing else.
+noise start spacing	7.9 x 10^-3 Bohr	run10/logs/inputs.json noise	The smallest step, over the six G5 ladders, whose observed orders still round to 4; here h0/2^6. It is where ECnoise starts, not where it measures: every one of the 162 lines reported a spacing too large there, and every level comes from the one retry at s/100 = 7.9 x 10^-5 Bohr.
+L	2.029 Bohr	run10/logs/inputs.json	Shortest interatomic distance at the saddle.
+h0	0.507 Bohr	run10_inputs.py	L/4. The outer stencil point 2 h0 moves an atom half the shortest bond. The halving ladder starts there and descends into the fourth-order regime.
+G5	1.2 x 10^2 Eh/Bohr^6	run10/logs/inputs.json g5	Largest 32 Delta_j / h_j^4 over the first run of halving steps whose adjacent observed orders both round to 4, from D(h) - D(h/2) = -h^4 g^(5)/32 + O(h^6) of the five-point stencil.
+stencil	(8 (g(x+h) - g(x-h)) - (g(x+2h) - g(x-2h))) / 12h	fdstep.py	Fourth-order central difference with truncation error h^4 g^(5)/30. Four gradients with errors of at most delta add at most (8 * 2 + 2) delta / 12h = 1.5 delta/h.
+h*	2.74 x 10^-3 Bohr	fdstep.optimal_step	Minimiser of h^4 G5/30 + 1.5 delta/h: h* = (11.25 delta/G5)^(1/5). At h* the two bounds are 2.3 x 10^-10 and 9.2 x 10^-10 Eh/Bohr^2. The run uses the full value in inputs.json.
+rho	1.2 x 10^-10	run10_case.py	beta delta / sqrt(min m). An error of delta in every gradient component moves the Galerkin residual by at most delta sum_i w_i = beta delta, and the mass-weighted max norm divides by the square root of the smallest mass. A residual test below rho is not resolvable.
+saddle	Newton until the gradient stops decreasing	run10_inputs.py	From data/malo_saddle_x.txt with the five-point Hessian at h*. The final largest gradient component is 2.5 x 10^-12 Eh/Bohr.
+N0	64	reference_ladder.py	Smallest power of two with beta omega_max / N0 <= 1, a bead spacing that resolves the period of the fastest saddle mode. Here beta omega_max = 45.4.
+R2	(L(N) - 20 L(2N) + 64 L(4N)) / 45	reference_ladder.py	Two Richardson steps that remove the N^-2 and N^-4 terms of the even expansion of the bead error.
+85/45	1.89	reference_ladder.py	Sum of the absolute R2 weights, the most a per-rung error can be amplified in R2.
+bead stop	last two orders round to 2 and the last R2 step is no smaller than the one before	reference_ladder.py	The R2 sequence has reached its noise floor.
+reference ln kappa	6.5879602	data/malo-bead-reference.json	R2 of the rungs N = 4096, 8192 and 16384. Seven decimals, the place of the bar.
+B	2.8 x 10^-7	data/malo-bead-reference.json	Error budget of the reference: R2 remainder + (85/45) (Hessian step + SCC accuracy + Newton) = 8.7 x 10^-11 + 1.89 (1.2 x 10^-7 + 2.2 x 10^-8 + 2.3 x 10^-10). The probes ran at N = 16384.
+T	4.6 x 10^-8	run10_case.py	B/6, an equal share of the bar for each of the six budget terms.
+T, second round	min(T, (B - P)/3)	run10_case.py	When U > B and the probe terms sum to P < B, the share of the bar the probes leave to the three ladders.
+run 8 bar	1 x 10^-7	run10_case.py RUN8_BAR	LN_TOL of run8_case.py, the bar of run 8. Run 9 replaced it with the half-width of its last two path rates. U is reported against it, and it decides nothing.
+first section	M = 8 on nq = 32	run10_case.section_and_grid	The smallest section with the three values M = 2, 4, 8 that a remainder needs, on the grid nq = 4M.
+grid ladder	nq = 4M, 8M, 16M, ...	run10_case.section_and_grid	At least three grids, the fewest a remainder needs.
+path ladder	K/8, K/4, K/2, K	run10_case.certify	Four rungs, the three steps that the geometric test needs.
+remainder	|d_n| r/(1 - r) or max(|d_n|, |d_{n-1}|)	run10_case.remainder	Geometric tail when the last three steps share a sign and both ratios are below 1, r the larger ratio. Otherwise the noise-floor bound, the larger of the last two steps.
+stall	last three |d_j| do not fall	run10_case.stalled	The ladder is not converging. It stops, and its bound enters U as it stands.
+step probes	h*/2 and 2h*	run10_case.probes	The rate with orbit and saddle Hessians at half and twice the step.
+SCC probes	a/10 and a/100	run10_case.probes	The rate with the SCC accuracy one and two decades tighter, the saddle refined and the orbit converged again at each.
+seed doublings	53	run10_case.Ladder.seed	The amplitude starts at h* and doubles until the residual along the mode changes sign, at most log2(1/u) = 53 times, from h* to h*/u.
+seed bisection	width h*	run10_case.Ladder.seed	The bracket is bisected to the step of the Hessians.
+b_min	orbit length of A = h*	run10_case.Ladder.seed	Below it a trial orbit is the collapsed saddle, not the instanton.
+line search	halve while alpha gmax > rho	run10_case.line_search	alpha gmax is the change in the residual that a step of length alpha predicts. Below rho it cannot be resolved.
+acceptance	fall of more than a relative sqrt(eps)	run10_case.line_search	A trial is accepted once the true residual falls by more than a relative sqrt(eps), so a tie at rounding level does not count as progress. The noise in the residual is the line search's concern: it stops before the predicted change drops below rho. Over both searches the smallest relative fall among the 132 accepted trials is 2.3 x 10^-3, and none of the 60 rejected trials lowered the residual, so any margin from 0 to 2.3 x 10^-3 accepts the same steps.
+top rung	padded residual <= max(rho, residual at K)	run10_case.Ladder.rung	The modes K to 2K - 1 are under the noise.
+PSB threshold	2 delta	run10_case	A secant updates B_i when ||y_i - B_i s_i||_inf > 2 delta, more than the errors of the two gradients in y_i can make.
+Hessian-vector product	four gradients	run10_case.hessian_vector	The five-point stencil along the node's displacement.
+nugget	j = (||K||_1 + kappa j_pd)/(kappa - 1), kappa = eta/u	run10_gp.Orbit10._at_ceiling	The smallest shift whose bound on the 2-norm condition number of K + jI is eta/u, with j_pd = s + g tr(K + sI) from Higham, Accuracy and Stability of Numerical Algorithms, 2nd ed., Theorem 10.3, and g = gamma_{N+1}/(1 - gamma_{N+1}). The trial shift s starts at g tr K and doubles until the Cholesky factor completes.
+length bracket	[median nearest-neighbour feature distance, largest feature separation]	run5_case.distance_scales	A length outside the bracket is shorter than the data spacing or longer than the cloud. At K = 2 the length is 0.047, inside a bracket that ends at 0.245. From K = 4 to 32 the end test returns the upper end, 0.290. At K = 64 and 128 the inner test point is better by 6.7 x 10^-6 and 1.0 x 10^-6 nats, and Brent's search returns a length 0.97 and 1.02 Brent widths below the end after 43 and 45 evaluations. The surrogate sets only the Newton curvature, so the bracket changes the cost of a search. The orbit term of the budget bounds what the converged orbit leaves in the rate.
+Brent width	2 sqrt(eps) (|theta| + 1/3), xatol = sqrt(eps)	run10_gp.brent_width	The width within which SciPy's bounded Brent minimiser stops with xatol = sqrt(eps), the precision to which the minimiser of a smooth function is determined (Gill, Murray and Wright, Practical Optimization, section 8.2.2).
+kernel exponent	no clamp	run10_gp.kernel_blocks	The exponent is not positive, so exp cannot overflow, and below e^-745 it underflows to zero, the correctly rounded value.
+resolvable step	l sqrt(j) / max_i sigma_max(d phi/d x at row i)	run10_gp.resolvable_step	A step s moves the features of row i by at most sigma_max ||s|| to first order and lowers the energy kernel between the row and its moved copy by ||Delta phi||^2/l^2 to leading order. Below this step that change is under the nugget j at every training row. In run 10 the step runs from 2.0 x 10^-5 Bohr at K = 2 to 2.6 x 10^-4 Bohr at K = 128.
+mirror	atom permutation by exhaustive search within each element	run5_case.find_mirror	The involution taking a step along the unstable mode to the opposite step. The two images sit at +- d along the mode, with d = max(seed amplitude, median nearest-neighbour distance), so a wrong permutation misaligns them by about a bond length. The involution found aligns them to 1.0 x 10^-9 Bohr.
+rank tolerance	max(m, n) eps x largest pivot	cc_galerkin.numerical_rank	The numpy.linalg.matrix_rank tolerance, applied to the pivots of R. On every saved orbit the smallest kept pivot is 0.315 of the largest.
+Eckart norm floor	max(m, n) eps x largest norm	spectral._eckart_basis	Drops the rotation of a linear molecule about the line of its nuclei, whose norm is at rounding level. Here the smallest norm is 362.
+zero modes	7	run9_case.ln_kappa	Three translations, three rotations and the time translation of the orbit, the zero modes of the fluctuation operator of a nonlinear molecule.
+dense Hill matrix	force_dense = True	run9_case.ln_kappa	Successive sections stay nested. The banded Schur path of hill_log_ratio and its constants (7000, 48, 36) are not on the run 10 path.
+second-order tail	n <= 40, direct sum to j_cut = max(4000, 8M)	hill.coupling_logdet_tail	Adds the exterior pairs of the 40 lowest Fourier components of W to the Hill determinant; beyond j_cut the pair sum is the series 2/(3J^3) + (6n^2 - 2 alpha^2 - 2 gamma^2)/(5J^5) + m_7/J^7. Every omitted term has an index outside |j| <= M and vanishes as M grows, so these numbers change how fast the sections converge and not their limit. The section ladder measures what remains.
+third-order tail	|n|, |m| <= 8, |j| <= M + 80	hill.third_order_logdet_tail	(1/3) Tr (G delta W)^3 over diagrams with at least one index outside the section. As for the second-order tail, the omitted diagrams vanish as M grows and the section ladder measures what remains.
+component skip	sum|U_n|^2 < 1 x 10^-30	hill.coupling_logdet_tail	Skips a Fourier component with no weight. On the run 10 surrogate orbit the smallest weight of the 80 components is 5.3 x 10^-21 at nq = 64 and 1.3 x 10^-18 at nq = 1024, so no component is skipped.
+channel guard	|nu_j^2 + omega| > 1 x 10^-18	hill.py	Omits the Green function of a channel with zero curvature. Three mean-curvature eigenvalues, the translations, are at most 7.2 x 10^-20 in size, the rounding level u max|W| = 2.0 x 10^-20 times a few. The smallest physical one is 3.8 x 10^-9 and the smallest exterior |nu_j^2 + omega| is 3.6 x 10^-5. Any threshold between 7.2 x 10^-20 and 3.8 x 10^-9 omits the same three channels at j = 0.
+cache check	every node of the top rung; every frame of the certified grid	run10_case.ExactCache.verify	The geometries the results rest on, evaluated again and compared bit for bit. Each search checked the 257 nodes of its top rung, with none missing and all identical. The rate stage checked 2049 and 2049 frames for the surrogate and direct orbits, with none missing and all identical.
+pool chunks	four per worker	gfn2.GFN2Pool.raw	Load balance only. Each geometry gets its own tblite call, so the chunking changes no result.
+timing repeats	6	run10_timing.py	The fewest the run 9 review asks for. Median and interquartile range by Tukey's hinges, (s_3 + s_4)/2 and s_5 - s_2 for six samples.
+removed: exp clamp	-80	run5_case kernels	Replaced: The run 10 kernels evaluate the exponent as it stands.
+removed: length refit	l e^(+-0.5), gain >= 1 nat	run8_case	Replaced: Brent's bounded minimiser over the bracket at every rung.
+removed: nq cap	8192	run9_case	Replaced: The grid ladder runs to its bound.
+removed: SCC accuracy	1 x 10^-3	run9_case	Replaced: a = eta.
+removed: Hessian step	from the tblite test tolerance 10^-6 and 1 Eh/L^4	run8_case, run9_case	Replaced: h* from the measured delta and G5.
+removed: inducing floor	1 x 10^-30	run8_case.inducing_cover	Replaced: Run 10 has no inducing cover.
+removed: acceptance bar	half-width of the K = 28 and K = 56 rates	run9_case	Replaced: B from the bead reference, fixed before the spectral run.
+removed: resolvable step	median stretch of at most 16 rows, round-off floors	run6_case.cartesian_length	Replaced: The largest stretch over every training row, no floor.
+removed: rank tolerances	1 x 10^-8 of the largest pivot, floor 1 x 10^-30, norm floor 1 x 10^-12	cc_galerkin, spectral	Replaced: max(m, n) eps of the largest pivot or norm.
+removed: element list	O, C, H	run5_case.find_mirror	Replaced: Every element of the molecule, in order of first appearance.
+removed: cache sample	8 geometries, seeds 0 and 1	run10_case	Replaced: Every node of the top rung and every frame of the certified grid.
