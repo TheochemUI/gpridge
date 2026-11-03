@@ -1,56 +1,60 @@
 # Run 8
 
-Malonaldehyde, GFN2-xTB, 100 K, one core. The search is the Run 7 true-force Newton. The Hill grid is now the same Nyquist rule at every K, and the Gram is not rebuilt when the geometries are unchanged.
+Malonaldehyde, GFN2-xTB, 100 K, one core. Search times below do not include Hill grids. Grid times are listed on their own rows, for both the direct samples and the check at twice the Nyquist count.
 
-## The rate
+## Corrections to the run 7 write-up
 
-`hill_log_ratio` keeps Fourier indices |n| ≤ nq/4. Couplings among them use the DFT of the Hessian out to nq/2, which is the Nyquist frequency of the grid. A path of degree below K therefore takes nq = 4K and a Hill section of K modes. The old 256-point grid was four times a section fixed at 64 modes. It is not the Nyquist grid of a K=112 path, and it is not the same rule as the 450-point grid. That is the 4% jump.
+These replace statements that the run 7 logs do not support.
 
-With nq = 4K at every K:
+The two K=224 rates on the 450-point grid differ by 8.7×10⁻⁹, not 8.7×10⁻¹². (1082.2532459348633 − 1082.2532365201898) / 1082.2532459348633 = 8.7×10⁻⁹.
 
-| K | nq | modes | κ | relative change |
-|---|---|---|---|---|
-| 14 | 56 | 14 | 721.7787655976957 | |
-| 28 | 112 | 28 | 933.9191496918896 | 0.227 |
-| 56 | 224 | 56 | 1033.584374278231 | 0.0964 |
-| 112 | 448 | 112 | 1057.595961051308 | 0.0227 |
+On the 256-point ladder the successive changes in κ are +5.14×10⁻², −2.55×10⁻³ and −3.31×10⁻³. The last two have the same sign. Their ratio is 1.30, which is not in [0, 1), so there is no geometric tail to add.
 
-The action is −8.928726 at every row. The prefactor is what moves. The last three values have successive differences in the ratio 0.24, so a geometric tail beyond K=112 is about 7.6 in κ, a relative 7×10⁻³. Doubling the grid at fixed section (K=112, nq=896) gives κ = 1069.80476618787, a relative 1.14×10⁻² from the Nyquist grid. Neither change is below 10⁻⁶, and the ratio is still falling, so a Richardson correction would invent digits the samples do not support.
+Only 1039.3 is stable across K=28, 56 and 112 at 256 points. This is not a converged rate. Quoting 1082.25 next to those values would mix a quadrature change into the mode ladder. Neither number is a converged rate.
 
-The rate, to the digits that agree between the K=112 Nyquist value and its doubled grid, is **1.07×10³**. The 10⁻⁶ target is not met. The limiting piece is the Fourier content of the Hessian along the orbit, not the path geometry: the orbit length has already settled at 8.54803.
+The committed cause line records max_sigma_mw = 0.0. No committed log contains 4.89×10⁻³.
 
-## The four Gram methods
+In gp.txt, all 35 Newton steps have alpha_trust = 1 and sigma_now above sigma_cap. The variance trust region did not engage. Acceptance was the true-residual halving.
 
-Measured on the 29 beads of the K=14 orbit. The force gate there is 1.69×10⁻⁹.
+The run 7 direct wall of 270.5 s includes Hill grids. The GP wall of 2047 s does not. They are not a paired timing.
 
-| method | cost on this set | force error | inside the gate |
+The n=400 timing in that handoff has the dense eigensolve faster than the replacement (5.43×10⁻³ s against 0.35 s). The cost of a dense eigensolve at N ≈ 1.2×10⁴ was not measured.
+
+## Grid
+
+The Hill section keeps indices |n| ≤ nq/4, and those indices couple through the DFT of the Hessian out to nq/2. For a path of degree below K the grid is nq = 4K and the section has K modes. The same formula at every K. k_B is the CODATA 2018 value 3.166811563×10⁻⁶ Eh/K. The Hessian step is 0.02142 Bohr, from the tblite gradient check of 10⁻⁶ Eh/Bohr and the saddle Hessian (see CONSTANTS).
+
+| K | nq | κ | relative change |
 |---|---|---|---|
-| full factor | 0.088 s | 0, exact | yes |
-| incremental resolve | 8.3×10⁻⁴ s | 0, exact | yes |
-| local window | 0.75 s, mean window 29 of 29 | 2.0×10⁻¹³ | yes, and not smaller |
-| inducing cover | m = 1, fit 1.9×10⁻³ s | 9.95×10⁻⁵ | no |
-| Kronecker sᵢⱼ Bₐᵦ | | relative Frobenius 0.867 | no |
+| 14 | 56 | 720.1438857144874 | |
+| 28 | 112 | 778.7342161239711 | 7.52×10⁻² |
+| 56 | 224 | 788.7886767810411 | 1.27×10⁻² |
+| 112 | 448 | 789.2917779132382 | 6.37×10⁻⁴ |
 
-One feature length covers every bead of this orbit, so a local window is the full Gram and an inducing cover is a single geometry. The cover cannot carry the force variation along the path. The joint Gram does not factor along the bead index. The eligible methods are the exact ones. The resolve step is about 100 times faster than a refactor on this set, so the ladder uses it.
+The fluctuation determinant drops the seven eigenvalues of smallest magnitude: three translations, three rotations, and the imaginary-time translation. The unstable curvature stays in the instanton product. The transition-state product omits it after the six rigid modes.
 
-## Wall time and gradients
+The action is −8.928746 at every row. Doubling the grid at K=112, still with 112 modes, gives κ = 789.306457785033, a relative change of 1.86×10⁻⁵. The last two mode steps shrink by about a factor 20, so a geometric remainder past K=112 is about 0.026 in κ, a relative 3×10⁻⁵. Neither figure is below 10⁻⁶. The integer that K=56, K=112 and the doubled grid share is **789**.
 
-Search only, same machine. Cumulative.
+## Gram
 
-| K | direct seconds | direct gradients | direct Hessians | GP seconds | GP gradients | GP Hessians |
+On the K=14 beads the force gate is η / ‖w‖₁ = 3.17×10⁻¹⁰. The local window averages 18.875 of the 19 beads, so it is the full set. An inducing cover has 2 points and a force error 1.90×10⁻³, outside the gate. A Kronecker split K_ij,ab ≈ s_ij B_ab has relative Frobenius residual 0.858. The ladder keeps the exact factor and reuses it when the geometries do not change. A resolve of that factor took 3.87×10⁻⁴ s against 0.0158 s to build it, on 19 points.
+
+## Search, same machine
+
+| K | direct s | direct gradients | direct Hessians | GP s | GP gradients | GP Hessians |
 |---|---|---|---|---|---|---|
-| 2 | 1.89 | 1120 | 20 | 8.18 | 85 | 0 |
-| 4 | 4.96 | 4144 | 74 | 46.5 | 265 | 0 |
-| 8 | 6.26 | 7952 | 142 | 210 | 571 | 0 |
-| 14 | 7.99 | 12824 | 229 | 114 | 745 | 0 |
-| 28 | 10.4 | 19208 | 343 | 174 | 973 | 0 |
-| 56 | 20.7 | 31864 | 569 | 70.5 | 1199 | 0 |
-| 112 | 41.8 | 57064 | 1019 | 422 | 1649 | 0 |
-| total | 94.8 | 57064 | 1019 | 1046 | 1649 | 0 |
+| 2 | 2.30 | 1400 | 25 | 2.32 | 115 | 0 |
+| 4 | 5.82 | 4928 | 88 | 10.2 | 3871 | 7 |
+| 8 | 11.1 | 11626 | 207 | 7.70 | 4534 | 7 |
+| 14 | 8.07 | 16498 | 294 | 34.0 | 8594 | 7 |
+| 28 | 10.7 | 22882 | 408 | 39.9 | 12299 | 7 |
+| 56 | 20.9 | 35538 | 634 | 16.8 | 13203 | 7 |
+| 112 | 41.8 | 60738 | 1084 | 22.8 | 14328 | 7 |
+| total | 101.5 | 60738 | 1084 | 133.6 | 14328 | 7 |
 
-The gradient count is lower at every rung, and no Hessian is purchased. The wall time is not. K=56 adds no geometries, so the factor is reused (0.27 s of fit, 70.5 s for the rung, against 20.7 s direct). K=8 and K=112 each build the joint derivative kernel once, and that build is longer than the direct rung: the kernel is a dense n×n×27×27 tensor, and the correlation length is too long for a window or an inducing set to shrink it without leaving the force gate.
+In this run every logged Newton step has alpha_trust = 1 and sigma_now above the gate (96 steps). The variance trust region did not engage. Steps were kept or halved from the true residual alone.
 
-Against the Run 7 total of 2047 s through K=224, the reused factor is what removed the repeated eigensolves. It does not make the remaining kernel assembly as cheap as a GFN2 Hessian.
+The GP search is 14328 gradient evaluations and 7 Hessians, against 60738 and 1084. The wall times are 133.6 s and 101.5 s. One kernel build still dominates the rungs that add geometries. The correlation length covers the bead set, so a window or an inducing set does not shrink that build while staying inside the gate.
 
 ## Reproduction
 

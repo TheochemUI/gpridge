@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: MIT
 """GFN2-xTB energies and gradients through tblite.
 
-Hessians are central differences of the Cartesian gradient. The finite
-difference step is 1e-4 Bohr: a 1e-5 step sits inside the SCF noise of
-this Hamiltonian.
+``raw`` returns the tblite energy and gradient at the library default
+accuracy of 1.0. It does not form a finite difference. ``step`` is stored
+for a caller that builds a Hessian elsewhere. The run 8 driver passes the
+step derived from the tblite gradient check of 10^{-6} Eh/Bohr.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ ZNUM = {"H": 1, "D": 1, "C": 6, "O": 8}
 
 
 class GFN2:
-    def __init__(self, symbols, uhf=0, step=1e-4):
+    def __init__(self, symbols, uhf=0, step=None):
         self.symbols = list(symbols)
         self.numbers = np.array([ZNUM[s] for s in self.symbols], dtype=np.int32)
         masses = []
@@ -26,7 +27,7 @@ class GFN2:
             masses.extend([MASS[symbol]] * 3)
         self.masses = np.asarray(masses, dtype=np.float64)
         self.uhf = int(uhf)
-        self.step = float(step)
+        self.step = None if step is None else float(step)
         self._calc = None
 
     def raw(self, x, deriv):

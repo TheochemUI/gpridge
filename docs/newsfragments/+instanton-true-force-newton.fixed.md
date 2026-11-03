@@ -1,1 +1,0 @@
-The spectral instanton Newton step on the Sexpat surrogate uses the true force as its residual and accepts a step only when that true residual falls, so the surrogate no longer stops at its own stationary point.

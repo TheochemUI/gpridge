@@ -21,7 +21,6 @@ from __future__ import annotations
 import json
 import os
 import sys
-import tempfile
 import time
 
 os.environ.setdefault("OMP_NUM_THREADS", "1")
@@ -46,13 +45,10 @@ from run7_case import (  # noqa: E402
     Orbit7,
     bond_length,
     calls_of,
-    cartesian_length,
-    electronic_step,
     force_gate,
     grow,
     hardware,
     initial_coefficients,
-    kappa_on,
     kinetic_integrals,
     mode_permutation,
     newton_until,
@@ -61,17 +57,20 @@ from run7_case import (  # noqa: E402
     orbit_length_of,
     projected_residual,
     quartic_amplitude,
-    say as say7,
     solve_gp,
     tail_bound,
     true_hessian,
     weights_of,
 )
-from run6_case import coord_perm_from_atoms, residual_of_gradients  # noqa: E402
-from run5_case import coord_perm_from_atoms as _coord_perm  # noqa: E402
-
-# run6 exports coord_perm via run5; the import above may fail. Handled below.
-LOG = os.path.join(tempfile.gettempdir(), "run8.log")
+# CODATA 2018: k / E_h. Tiesinga, Mohr, Newell, Taylor, Rev. Mod. Phys. 93, 025010 (2021).
+KB = 3.166811563e-6
+# Higham, Accuracy and Stability of Numerical Algorithms, §2.1.
+UNIT_ROUNDOFF = 2.0**-53
+MACHINE_EPS = 2.0**-52
+# tblite.interface default accuracy is 1.0. test_interface.py checks the
+# analytical gradient to this absolute tolerance (Hartree/Bohr).
+XTB_GRADIENT_ABS = 1.0e-6
+LOG = os.path.join(os.path.dirname(__file__), "..", "..", "run8", "logs", "run.txt")
 
 
 def say(text):
@@ -92,33 +91,6 @@ def nyquist_nq(k):
     if nq % 2:
         nq += 1
     return nq
-
-
-def _extremes(chol, n_iter):
-    """Largest and smallest eigenvalues from a fixed number of matvecs.
-
-    The nugget only has to land on the condition ceiling. Twenty products
-    are enough for that placement; iterating to unit roundoff repeats the
-    same product without moving the rate.
-    """
-    n = chol.shape[0]
-    v = np.ones(n) / np.sqrt(n)
-    for _ in range(int(n_iter)):
-        w = chol @ (chol.T @ v)
-        nrm = np.linalg.norm(w)
-        if nrm == 0.0:
-            break
-        v = w / nrm
-    hi = float(v @ (chol @ (chol.T @ v)))
-    v = np.ones(n) / np.sqrt(n)
-    for _ in range(int(n_iter)):
-        w = cho_solve((chol, True), v, check_finite=False)
-        nrm = np.linalg.norm(w)
-        if nrm == 0.0:
-            break
-        v = w / nrm
-    inv = float(v @ cho_solve((chol, True), v, check_finite=False))
-    return hi, 1.0 / max(inv, 1e-300)
 
 
 class Orbit8(Orbit7):
@@ -145,7 +117,7 @@ class Orbit8(Orbit7):
         )
 
     def _at_ceiling(self, ell):
-        """Same ceiling nugget as Orbit7, with ARPACK eigenvalues instead of a long power iteration."""
+        """Factor at a jitter sufficient for κ_2 ≤ η/u, u = 2^{-53}."""
         self.model.x = self.x
         phi, pairs = inverse_distance(self.x)
         jac = feature_jacobian(self.x, pairs)
@@ -153,7 +125,8 @@ class Orbit8(Orbit7):
         k0 = self.model._gram(phi, jac, float(ell))
         k0 = 0.5 * (k0 + k0.T)
         n = k0.shape[0]
-        from run7_case import KAPPA_CEILING, ROUND_OFF
+        # Machine epsilon, used only as a floor under a vanishing profiled variance.
+        from run7_case import ROUND_OFF
         from scipy.linalg import cho_factor
         shift = 0.0
         chol = None
@@ -165,26 +138,23 @@ class Orbit8(Orbit7):
                 chol, _lower = cho_factor(trial, lower=True, check_finite=False)
                 break
             except np.linalg.LinAlgError:
-                shift = ROUND_OFF if shift == 0.0 else shift * 2.0
-                if shift > 1.0 / ROUND_OFF:
+                shift = UNIT_ROUNDOFF if shift == 0.0 else shift * 2.0
+                if shift > 1.0 / UNIT_ROUNDOFF:
                     raise
-        # Twenty matvecs locate the extreme eigenvalues well enough to put the
-        # nugget on the condition ceiling. A denser iteration does not change
-        # the rate; it only repeats the matrix product.
-        hi, lo = _extremes(chol, 20)
-        hi -= shift
-        lo -= shift
-        jitter = (hi - KAPPA_CEILING * lo) / (KAPPA_CEILING - 1.0)
-        jitter = float(max(jitter, ROUND_OFF))
+        # ||K||_1 bounds λ_max. A completed Cholesky at `shift` is the
+        # evidence used for λ_min ≥ -shift, widened by the Cholesky backward
+        # error γ_n ||K||_1 (Higham). The resulting jitter is sufficient for
+        # κ_2(K + j I) ≤ η/u. It is not a Rayleigh estimate of λ_min.
+        upper = float(np.max(np.sum(np.abs(k0), axis=0)))
+        nu = n * UNIT_ROUNDOFF
+        gamma = nu / (1.0 - nu)
+        j_pd = shift + gamma * upper
+        kappa_target = ETA / UNIT_ROUNDOFF
+        jitter = (upper + kappa_target * j_pd) / (kappa_target - 1.0)
+        jitter = float(max(jitter, UNIT_ROUNDOFF))
         k1 = k0.copy()
         k1.flat[:: n + 1] += jitter
         chol, lower = cho_factor(k1, lower=True, check_finite=False)
-        hi_s, lo_s = _extremes(chol, 20)
-        if lo_s > 0.0 and hi_s / lo_s > KAPPA_CEILING:
-            jitter *= (hi_s / lo_s) / KAPPA_CEILING
-            k1 = k0.copy()
-            k1.flat[:: n + 1] += jitter
-            chol, lower = cho_factor(k1, lower=True, check_finite=False)
         alpha = cho_solve((chol, lower), y, check_finite=False)
         quad = float(y @ alpha)
         sigma2 = quad / y.size
@@ -197,7 +167,8 @@ class Orbit8(Orbit7):
             - 0.5 * nobs
         )
         self._chol = chol
-        cond = (hi + jitter) / max(lo + jitter, ROUND_OFF)
+        # Sufficient condition number under the 1-norm bound, not a Ritz value.
+        cond = (upper + jitter) / max(jitter - j_pd, UNIT_ROUNDOFF)
         return (marg, float(ell), alpha, float(sigma2), k1, jitter), jitter, float(cond)
 
     def _install(self, ell):
@@ -487,6 +458,10 @@ def kappa_modes(raw, coeff, beta, masses, x_ts, e_ts, h_ts, step, nq, modes):
     i_avg /= frames.shape[0]
     _, log_i_ts, _ = _eckart_basis(x_ts, masses)
     log_rot = 0.5 * (float(np.linalg.slogdet(i_avg)[1]) - log_i_ts)
+    # Seven eigenvalues of smallest magnitude: three translations, three
+    # rotations, and the imaginary-time translation of the orbit. The
+    # unstable curvature stays in this product. ts_terms omits it from the
+    # transition-state product after removing the six rigid modes.
     hill = hill_log_ratio(w, beta, 7, modes=int(modes))
     logk = hill["raw"] + phase + log_rot + info["log_2sinh"] - action
     kappa = float(np.exp(logk))
@@ -581,6 +556,7 @@ def gp_rungs(raw, orbit, coeff, beta, masses, step, tol, b_min, k_max):
 
 
 def _self_check():
+    assert MACHINE_EPS == 2.0 * UNIT_ROUNDOFF
     assert nyquist_nq(14) == 56
     assert nyquist_nq(112) == 448
     # A rank-1 Gram factors; a Kronecker model of a genuinely separable matrix has no error.
@@ -597,22 +573,29 @@ def _self_check():
 
 
 def main():
+    os.makedirs(os.path.dirname(LOG), exist_ok=True)
     open(LOG, "w").write("")
-    # say7 writes to run7's log. Route the shared printer by replacing the name the
-    # imported solve uses. solve_gp calls run7.say, so patch that module.
+    # solve_gp calls run7.say. Point that printer at this run's log.
     import run7_case
     run7_case.say = say
     checked = _self_check()
     say("self_check " + json.dumps(checked))
     meta = json.loads(open(os.path.join(os.path.dirname(__file__), "data", "malo.json")).read())
-    pes = GFN2(meta["symbols"], uhf=0, step=1e-4)
     x_ts = np.loadtxt(os.path.join(os.path.dirname(__file__), "data", "malo_saddle_x.txt"))
     e_ts = float(np.loadtxt(os.path.join(os.path.dirname(__file__), "data", "malo_saddle_e.txt")))
     length = bond_length(x_ts)
-    step = electronic_step(length)
+    # Provisional step from |∂^4 E| ~ 1 Eh / L^4 and the tblite gradient check.
+    step0 = (3.0 * XTB_GRADIENT_ABS * length**4) ** (1.0 / 3.0)
+    pes = GFN2(meta["symbols"], uhf=0, step=step0)
     setup = {"gradient": 0, "hessian": 0, "displaced_gradients": 0, "hvp": 0}
-    g_s, h_s = true_hessian(pes.raw, x_ts, step, setup)
-    beta = 1.0 / (3.1668152e-6 * 100.0)
+    g_s, h_s = true_hessian(pes.raw, x_ts, step0, setup)
+    hess_norm = float(np.linalg.norm(h_s, ord=2))
+    # |∂³g| ~ ||H|| / L^2 once the saddle Hessian is known.
+    step = (3.0 * XTB_GRADIENT_ABS * length**2 / hess_norm) ** (1.0 / 3.0)
+    pes.step = step
+    if abs(step - step0) / step > 1.0:
+        g_s, h_s = true_hessian(pes.raw, x_ts, step, setup)
+    beta = 1.0 / (KB * 100.0)
     masses = pes.masses
     amplitude, mode, amp_info = quartic_amplitude(pes.raw, x_ts, h_s, masses, beta, step, setup)
     from run5_case import coord_perm_from_atoms as perm_of
@@ -620,7 +603,10 @@ def main():
     cperm = None if perm is None else perm_of(perm)
     b_min = orbit_length_of(step, mode, x_ts, beta, masses)
     seed = initial_coefficients(x_ts, mode, masses, beta, amplitude, 2)
-    say("setup " + json.dumps({"step": step, "bond": length, "amplitude": amp_info["amplitude"], "b_min": b_min, "rmsd": perm_rmsd}))
+    say("setup " + json.dumps({
+        "step0": step0, "step": step, "hess_norm": hess_norm, "bond": length,
+        "kb": KB, "amplitude": amp_info["amplitude"], "b_min": b_min, "rmsd": perm_rmsd,
+    }))
 
     k_max = 112
     t_direct = time.perf_counter()
@@ -679,7 +665,7 @@ def main():
         "hardware": hardware(),
         "wall_seconds": direct_seconds + kappa_seconds + gp_seconds,
     }
-    open(os.path.join(tempfile.gettempdir(), "run8.json"), "w").write(json.dumps(summary))
+    open(os.path.join(os.path.dirname(LOG), "summary.json"), "w").write(json.dumps(summary))
     say("FINAL " + json.dumps({
         "winner": winner[0],
         "direct_s": direct_seconds,
