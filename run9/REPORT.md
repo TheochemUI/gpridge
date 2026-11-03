@@ -1,6 +1,8 @@
 # Malonaldehyde instanton at 100 K, run 9
 
-This is the run 9 record. run10/REPORT.md replaces its acceptance bar, its finite-difference Hessians and its charge accuracy.
+This file records run 9.
+Run 10 replaces its acceptance bar, its finite-difference Hessians and its charge accuracy.
+The run 10 record is run10/REPORT.md.
 
 The certified rate is kappa = 7.501983e2.
 The relative error is 1.821e-8.
@@ -41,7 +43,8 @@ The cumulative direct count is 21202 gradients and 356 Hessians.
 
 ## Grid signs
 
-At self-consistent-charge accuracy 0.001 the signed steps in ln kappa, at 56 modes, run +5.81e-9, then -1.31e-8, then +6.41e-8, then -2.16e-8.
+The signed steps in ln kappa here use self-consistent-charge accuracy 0.001 and 56 modes.
+They run +5.81e-9, then -1.31e-8, then +6.41e-8, then -2.16e-8.
 Those steps cross grids of 224, 448, 896, 1792 and 3584 points.
 The signs alternate.
 The magnitudes do not shrink by a fixed ratio.
