@@ -268,18 +268,18 @@ class JointEFH:
             uw, vw = (
                 u / ell,
                 v / ell,
-            )  # z-vectors to w: H_z = H_w / ell^2, u_z·H_z·v_z = (u_z/ell)·H_w·(v_z/ell) / something?
+            )  # z-vectors to w: H_z = H_w / ell^2, so u_z·H_z·v_z = uw·H_w·vw
             # H_z_ij = d²f/dz_i dz_j = H_w_ij / ell²
-            # u_z·H_z·v_z = (u_z/ell) · H_w · (v_z/ell) * ?
-            # d/dz = (1/ell) d/dw, so u_z·∇z∇z·v_z = (u_z/ell)·∇w∇w·(v_z/ell) / 1?
+            # u_z·H_z·v_z = (u_z/ell) · H_w · (v_z/ell), with no factor beyond the two 1/ell
+            # d/dz = (1/ell) d/dw, so u_z·∇z∇z·v_z = (u_z/ell)·∇w∇w·(v_z/ell)
             # ∇z_i = (1/ell) ∇w_i, so u_i ∇z_i ∇z_j v_j = u_i v_j / ell²  ∇w_i ∇w_j
-            # = (u/ell)·H_w·(v/ell). Yes uw·H_w·vw.
+            # = (u/ell)·H_w·(v/ell) = uw·H_w·vw.
             for a, (ia, pa) in enumerate(ef_rows):
                 dl = w[ia] - w[loc]
                 if pa == 0:
                     # cov(f(left), uHz v(right)) = cov(f, uw Hw vw)
                     # uw·H_w·vw corresponds to Hform in w of vectors uw, vw
-                    # cov_z = cov_w because the ell factors are inside uw,vw?
+                    # cov_z = cov_w because the ell factors are inside uw and vw.
                     # Observation value is u_z·H_z·v_z = uw·H_w·vw.
                     # cov(f, that) = cov_w(f, uw·Hw·vw) since f is unchanged.
                     cov = cov_e_hform(dl, uw, vw)
@@ -399,18 +399,18 @@ class JointEFH:
         rows = self._rows_cache
         alpha = (
             self._alpha_s / self._scale
-        )  # because y_s = y/scale, alpha_s = Ks^{-1} y_s, and Ks = S^{-1} K S^{-1}, so K^{-1} y = S^{-1} alpha_s
-        # Check: Ks = D^{-1} K D^{-1}, D=diag(scale), y_s = D^{-1} y
+        )  # because y_s = y/scale, alpha_s = Ks^{-1} y_s, and Ks = D^{-1} K D^{-1}, so K^{-1} y = D^{-1} alpha_s
+        # With D = diag(scale): Ks = D^{-1} K D^{-1} and y_s = D^{-1} y
         # alpha_s = Ks^{-1} y_s = D K^{-1} D D^{-1} y = D K^{-1} y
-        # so K^{-1} y = D^{-1} alpha_s = alpha_s / scale. Yes.
+        # so K^{-1} y = D^{-1} alpha_s = alpha_s / scale.
         for col, (kind, idx, comp) in enumerate(rows):
             a = alpha[col]
             if kind == "e":
                 dl = wq - w[idx]
                 r2 = np.sum(dl * dl, axis=-1)
                 kk = np.exp(-0.5 * r2)
-                # cov(Hij_z, f) = cov( (ei/ell)·Hw·(ej/ell) , f) = cov_w(ei_w, ej_w)/1 with ei_w = e_i/ell
-                # cov_e_hform(delta_query_minus_train, p, q) is cov(f(query), p H(train) q) if delta = wq - wtrain?
+                # cov(Hij_z, f) = cov(ei_w·Hw·ej_w, f) with ei_w = e_i/ell and ej_w = e_j/ell, no further factor
+                # cov_e_hform(wq - w_train, p, q) is cov(f(query), p H(train) q), the reverse of the needed cov(f(train), p H(query) q).
                 # Our cov_e_hform(delta, p, q) with delta = left - right, cov(f(left), form(right)).
                 # We need cov(form(query), f(train)) = cov(f(train), form(query)) with left=train, right=query.
                 # delta_used = w_train - w_query = -(wq - w)
@@ -552,9 +552,9 @@ def check_posterior_mean(step=1e-6):
     Hp = model.predict_hessian(q)[0]
     fd = np.zeros((d, d))
 
-    # FD the posterior mean of the gradient. We don't have predict_grad; FD energy via a one-column probe.
-    # Compare Hp to FD of predicted gradient built from the same alpha by predicting forces.
-    # Use truth as a sanity that training interpolates, and FD of predict through energy covariances.
+    # The check differentiates the posterior-mean energy twice by central differences
+    # and compares the result with predict_hessian. pred_energy rebuilds that mean from
+    # the fitted alpha and the covariance of the query energy with each observation.
     def pred_energy(pts):
         # Rebuild energy prediction = cov(f, obs) · alpha
         # Local implementation using the fitted alpha.
@@ -572,7 +572,7 @@ def check_posterior_mean(step=1e-6):
                 uw, vw = u / ell, v / ell
                 r2 = np.sum(dl * dl, axis=-1)
                 kk = np.exp(-0.5 * r2)
-                # cov(f(query), form(train)) with delta = wq - wtrain? cov_e is cov(f(left), form(right)).
+                # cov(f(query), form(train)) with delta = wq - wtrain, since cov_e is cov(f(left), form(right)).
                 # Set left=query, right=train, delta = wq - w.
                 out += alpha[col] * np.array(
                     [cov_e_hform(dl[t], uw, vw) for t in range(pts.shape[0])]
