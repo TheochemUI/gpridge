@@ -1,0 +1,50 @@
+The figure script reads only the files under records/.
+PROVENANCE.tsv lists every file here with its SHA-256 digest, its origin and its source path.
+The figure test checks each digest against the file.
+
+Most files are members of the deposit, Zenodo 10.5281/zenodo.23776354, version 2026.10.29.
+The deposit archive is gpridge-jcim-repro-2026.10.29.tar.gz, with the SHA-256 digest d34a9b057e8c4eeb818b1feaae129d08f05924f8eaf439d41c1697700c52e2d4.
+A deposit row of PROVENANCE.tsv gives the member path inside that archive.
+Rows marked gpridge_repro 8a0aafa0 come from the reproduction workflow at that commit.
+Rows marked gpridge_jcim a1b1629c come from the manuscript repository at that commit.
+
+Costs come from comparisons/method_comparisons.json, the comparison record the manuscript figures read.
+Each plotted ratio is the comparator cost divided by the GPRidge cost.
+The classical cells are the corrected table from gpridge_repro, analysis/oci-correction-2026-10/corrected/cells.csv.
+Its digest is d9abe5aa9452ffd73f3464555b7a2080193d7191de2a24e2b6374a39d3313931.
+The script checks that the cells of every method sum to the totals in the comparison record.
+
+Wiberg bond orders come from xtb 6.7.1 single points with GFN2 on the geometries in chemistry/structures.
+Each wbo file sits next to its geometry, and its PROVENANCE.tsv row gives the xtb options.
+The main, hard and gallery tables list the pairs that receive a numeric label.
+The figure rules for those orders, with their sources, are rows of CONSTANTS.tsv.
+chemistry/cases.tsv gives the titles of the gallery profiles from gpridge_repro, rewritten in mhchem.
+Stripping that markup gives the profile strings back.
+chemistry/validation.tsv copies the mode counts and the largest force of the six drawn endpoints from their JSON records.
+Each validation row names its record and that record's digest.
+
+band/hcn/band.h5 and band/hcn/band.con contain the measured images of the hydrogen cyanide (HCN) isomerization in the Baker record, repetition 1.
+band/hcn/saddle.con is the GPRidge saddle of that case, the same file as chemistry/structures/01_hcn/gpridge-saddle.con.
+
+campaign_repetitions.csv gives, for each case, the mean, the minimum, the maximum and the sample deviation of three pipeline times.
+With three samples, the middle sample is three times the mean less the minimum and the maximum.
+The script recovers the middle sample that way and checks the recovered samples against the recorded deviation.
+
+Pt structures use the single-core band of the matched starts and the fixed flags in the input files.
+The climbing-image index is the last hi= value in the campaign search log of that matched start, because the single-core log is not in the archive.
+Pt call counts and campaign search times are pt_cells.csv.
+No figure draws the five single-core repetitions of the deposit, so records/ leaves them out.
+
+periodic/rerun contains the Pt rerun on the redraw host, written by rerun_pt.py.
+The rerun ran the 72 matched starts of both cells with both methods, 144 searches per pass, in seven passes.
+The first pass warms the caches, and the figures use the six timed passes.
+Each pass runs the searches in a seeded random order, on one pinned core, with one thread.
+pt_rerun_raw.csv has one row per search, with the elapsed time from the search log and the process wall time.
+pt_rerun_host.json records the host, the binary and library digests and the pass order.
+The run wrote the searches_per_pass key as starts, and that name miscounts, so the record and the script now say searches_per_pass.
+The search logs of the rerun travel with the handoff, outside the tree.
+
+hardware/processors.txt records which runs used which processor.
+For each processor it gives the cores, the memory, the architecture and the GPU, or says that no record gives one.
+The file was written for this redraw, and its source lines cite the manuscript and repository lines it restates.
+The script copies those lines into generated/hardware.json and does not type them itself.

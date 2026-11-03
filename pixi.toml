@@ -44,6 +44,7 @@ analysis = {features = ["analysis"]}
 bench = {features = ["bench", "scalapack"], solve-group = "default"}
 cutlass = {features = ["cutlass"], solve-group = "default"}
 docs = {features = ["docs"]}
+jcim = {features = ["jcim"], no-default-feature = true}
 petmad-assets = {features = ["petmad_assets"]}
 python = {features = ["python"]}
 proofs = {features = ["proofs"]}
@@ -165,6 +166,26 @@ pydseamslib = ">=2.11.1"
 featomic = ">=0.6.7"
 snakemake = ">=8.0"
 readcon = ">=0.17.1, <0.18"
+
+[feature.jcim.dependencies]
+python = ">=3.12,<3.13"
+ase = ">=3.24,<4"
+h5py = ">=3.12,<4"
+matplotlib-base = ">=3.10,<4"
+numpy = ">=2.0,<3"
+pypdf = ">=5.0,<7"
+tectonic = ">=0.15,<0.16"
+
+[feature.jcim.pypi-dependencies]
+chemparseplot = "==1.13.2"
+
+[feature.jcim.activation.env]
+# Packages in the user site directory would shadow the locked ones.
+PYTHONNOUSERSITE = "1"
+
+[feature.jcim.tasks]
+jcim-figures = { cmd = "bash paper/jcim/build.sh" }
+jcim-figures-test = { cmd = "python paper/jcim/test_figures.py", depends-on = ["jcim-figures"] }
 
 [feature.petmad_assets.dependencies]
 python = ">=3.11,<3.13"

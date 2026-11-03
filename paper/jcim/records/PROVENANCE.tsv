@@ -1,0 +1,245 @@
+path	sha256	origin	source
+band/hcn/band.con	b6d60222e871b4afa29f948c1bd57b8ba0bbc8d97c968805a37969857eea9375	deposit	analysis/chemistry/inputs-0.5.0/01_hcn/band.con
+band/hcn/band.h5	0fb5b89ecff3529353b173318d6c00b555278d80522c6c8fee9ecbc45b11d0b9	deposit	results/gpridge-0.5.0-baker-r1/baker/01_hcn/band/band.h5
+band/hcn/saddle.con	614d84d0d49c65cf86cecc83473548e81960c5fc64e2882a49bb7304116c1cee	deposit	analysis/chemistry/inputs-0.5.0/01_hcn/gp.con
+campaign_cases.csv	12d07ff6261e2af0d9c02b69184c289db552853eb4ccfa9a18f7c205f64fa7c4	deposit	analysis/releases/0.5.0/figures/data/campaign_cases.csv
+campaign_repetitions.csv	8ce5f74fbcb2365b7e551b7e7addf5be77198b2fda9b6a57674c4d79cd905126	deposit	analysis/releases/0.5.0/repetitions.csv
+catlearn/history.csv	e9dd045ee4af426c84925adf3b36ceab41e8a16be20c6b31b7775b57f6f0c83e	deposit	analysis/releases/0.5.0/catlearn-diagnostics/history.csv
+catlearn/summary.csv	5184969eb76c4e876b564139966ee43e3b1309a6968775c6187fddd02847f567	deposit	analysis/releases/0.5.0/catlearn-diagnostics/summary.csv
+chemistry/01_hcn/baseline.con	dc18b08e4ae1a5192100cc714ba9033ed605302a684fd6a96123419ba2414803	deposit	analysis/chemistry/inputs-0.5.0/01_hcn/baseline.con
+chemistry/01_hcn/gp.con	614d84d0d49c65cf86cecc83473548e81960c5fc64e2882a49bb7304116c1cee	deposit	analysis/chemistry/inputs-0.5.0/01_hcn/gp.con
+chemistry/01_hcn/product.con	b61e46daa27cbdb29c3f83d45cc37bc3ecb387a42bd4d835d53da696790b4cf3	deposit	analysis/chemistry/inputs-0.5.0/01_hcn/product.con
+chemistry/01_hcn/reactant.con	bb427304a06b1101e95283b71c4dca78226ed71e2730a6dc62003f85fcf88d5d	deposit	analysis/chemistry/inputs-0.5.0/01_hcn/reactant.con
+chemistry/16_oxirane/baseline.con	7abda83317fe334111e107094523bb0e1f0df8f27de75f2e86470f3f0f1ab626	deposit	analysis/chemistry/inputs-0.5.0/16_oxirane/baseline.con
+chemistry/16_oxirane/gp.con	cf8be5f6947c1f70568470c104432ab82509b53420fc8d5c75d353588e643f6a	deposit	analysis/chemistry/inputs-0.5.0/16_oxirane/gp.con
+chemistry/16_oxirane/product.con	f453a0fcbdbf711e7b36ae4c47f7549aaa7891607362bbce845b88c5f8c6b007	deposit	analysis/chemistry/inputs-0.5.0/16_oxirane/product.con
+chemistry/16_oxirane/reactant.con	97985c00d23f259ed77c134d036a4062c8ce8f4e4235a1d9e71367f2cad76385	deposit	analysis/chemistry/inputs-0.5.0/16_oxirane/reactant.con
+chemistry/bonds.csv	91d5e46da84f3426898b6ee7353ed9eec077c8a0ac25d9b6cacddc442fd49bc2	gpridge_repro 8a0aafa0	analysis/chemistry/main-0.5.0/bonds.csv
+chemistry/cases.tsv	63a461eb76ebd03801c62c2189ce798b3bb4ba67a5f36a2afb184f0430ec5a55	authored	titles, subtitles and headings of gpridge_repro 8a0aafa0 analysis/chemistry/profile-gallery-baker-0.5.0.toml, profile-gallery-birkholz-0.5.0.toml, profile-main-0.5.0.toml and profile-si-atlas-0.5.0.toml rewritten in mhchem; stripping the markup gives the profile strings back
+chemistry/gallery_baker.csv	ed3aa66b110cefa668ac396daf1f03712dbb70bbda33c4e615f9073ee5dbd0fd	gpridge_repro 8a0aafa0	analysis/chemistry/gallery-baker-0.5.0/bonds.csv
+chemistry/gallery_birkholz.csv	5977fdbdc7908f4f311d3f4fe822f04f380538890832f3a305d8224caf6e6081	gpridge_repro 8a0aafa0	analysis/chemistry/gallery-birkholz-0.5.0/bonds.csv
+chemistry/hard_bonds.csv	2b397b34103197f0dcd40f7bdbbcbf53f84666f77c4788044ff90275eec0bddc	gpridge_repro 8a0aafa0	analysis/chemistry/si-atlas-0.5.0/bonds.csv
+chemistry/structures/01_c2no2/gpridge-saddle.con	15abf857a60f8d3752b609f9c07db7d13357d14714063a567405822abd758ccc	deposit	results/gpridge-0.5.0-birkholz-r1/birkholz/01_c2no2/saddle/pos.con
+chemistry/structures/01_c2no2/gpridge-saddle.wbo	9d5c41fe4f19e04f20ea3c387f6acc3ff9beb318fd652d0b5581a71348d8205d	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/01_c2no2/product.con	0f9457d7abdd0d0a99496f7aec86ba00cf3265f9c50981ee74a9e83b802640db	deposit	data/birkholz/endpoints/01_c2no2/product.con
+chemistry/structures/01_c2no2/reactant.con	637a707a70225cedc5b4d94649be8287a63bb5695b030c166655253d9e4de80f	deposit	data/birkholz/endpoints/01_c2no2/reactant.con
+chemistry/structures/01_hcn/gpridge-saddle.con	614d84d0d49c65cf86cecc83473548e81960c5fc64e2882a49bb7304116c1cee	deposit	analysis/chemistry/inputs-0.5.0/01_hcn/gp.con
+chemistry/structures/01_hcn/gpridge-saddle.wbo	591c0c4363c942883d3913698c4da43248a60c3a77019eef2b9c545a7b1ebc3b	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/01_hcn/ml-fsm-dimer.con	dc18b08e4ae1a5192100cc714ba9033ed605302a684fd6a96123419ba2414803	deposit	analysis/chemistry/inputs-0.5.0/01_hcn/baseline.con
+chemistry/structures/01_hcn/ml-fsm-dimer.wbo	e6b90215858d97f30d214fc4652bb51523bc43d8478d3c0c8cfc32fd1bc9afd1	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on ml-fsm-dimer.con in the same folder
+chemistry/structures/01_hcn/product.con	b61e46daa27cbdb29c3f83d45cc37bc3ecb387a42bd4d835d53da696790b4cf3	deposit	analysis/chemistry/inputs-0.5.0/01_hcn/product.con
+chemistry/structures/01_hcn/product.wbo	f3a9c99544cc72cb6d1c054d1aed35636b11995d6cffbde3c51ecde0a430802a	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on product.con in the same folder
+chemistry/structures/01_hcn/reactant.con	bb427304a06b1101e95283b71c4dca78226ed71e2730a6dc62003f85fcf88d5d	deposit	analysis/chemistry/inputs-0.5.0/01_hcn/reactant.con
+chemistry/structures/01_hcn/reactant.wbo	e12b549f91a91f68cb845ac85f728187e588b06a81764869ae39b29d8262da0d	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on reactant.con in the same folder
+chemistry/structures/02_c5ht/gpridge-saddle.con	a6ab95245aed239b8357f97451811c368527a86f3036b0021c42368215fe525e	deposit	results/gpridge-0.5.0-birkholz-r1/birkholz/02_c5ht/saddle/pos.con
+chemistry/structures/02_c5ht/gpridge-saddle.wbo	e4b76836adc311675ffb46f131f33868a615698c400924471ecd86e48095a1c6	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/02_c5ht/product.con	c80d925fe2bd04000e4faa0577c46b5093f50a4509ddec868c814ec4a31db6d4	deposit	data/birkholz/endpoints/02_c5ht/product.con
+chemistry/structures/02_c5ht/reactant.con	6e15a60d6b2de488ea271bcc89818849a5d0fc470bbe5c7b993c4f5c7fa3ea66	deposit	data/birkholz/endpoints/02_c5ht/reactant.con
+chemistry/structures/02_hcch/gpridge-saddle.con	4bef8b2690f5e164d50f64d26639d1395da2255da74e9e190ee8177a4d9f9bd4	deposit	results/gpridge-0.5.0-baker-r1/baker/02_hcch/saddle/pos.con
+chemistry/structures/02_hcch/gpridge-saddle.wbo	ddd3a1dfccaec7c6709649b24529fc5293b44bb60d6c314fbbdbc552018702e2	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/02_hcch/product.con	9ab46ae9fa6f2052ba9beccf514e26fddab66068b744bb65589f4f010a38e959	deposit	data/baker/endpoints-irc/02_hcch/product.con
+chemistry/structures/02_hcch/reactant.con	17c40509d09b80c13315fb272e8e427351fa83d264c0a6742de69568b555bbd3	deposit	data/baker/endpoints-irc/02_hcch/reactant.con
+chemistry/structures/03_h2co/gpridge-saddle.con	f81cae1606d59170f42f8fc37252cef85253b3ab5123de89a7809003b41a35a4	deposit	results/gpridge-0.5.0-baker-r1/baker/03_h2co/saddle/pos.con
+chemistry/structures/03_h2co/gpridge-saddle.wbo	804cdae79b8848a48d4c35bd202e0f13497621c00f145f55753db1f99448d05b	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/03_h2co/product.con	946534408c65acacb63a86c262aa2f3a9f2c93c628a54a89f06c1eadcef989e5	deposit	data/baker/endpoints-irc/03_h2co/product.con
+chemistry/structures/03_h2co/reactant.con	7d5c1b0a6fc61923d3844b9551d2ebeae0efd90a9c79a48f696f89c274f2ebd6	deposit	data/baker/endpoints-irc/03_h2co/reactant.con
+chemistry/structures/03_hcn/gpridge-saddle.con	0d629c78871a85f8797f846af05637c396323f4afd96f2502e44a8f3904a5c06	deposit	results/gpridge-0.5.0-birkholz-r1/birkholz/03_hcn/saddle/pos.con
+chemistry/structures/03_hcn/gpridge-saddle.wbo	74001eea594bc69caedcaed1c0362133f547bc4a82e622547dd92d3dddef6b42	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/03_hcn/product.con	780da0d85d954c46abdbf0c69821ca3fb3f14cd60ff42d25336e34da08b025a8	deposit	data/birkholz/endpoints/03_hcn/product.con
+chemistry/structures/03_hcn/reactant.con	e63be5bd89657a4ee4c25154dc0be598632e1baf8641d2c446cd1bd4ae34841b	deposit	data/birkholz/endpoints/03_hcn/reactant.con
+chemistry/structures/04_ch3o/gpridge-saddle.con	ac64f946a88ba6c36c9e6d1fe51bde7aefab6ff024a902a56f14fbe9bf57ff51	deposit	results/gpridge-0.5.0-baker-r1/baker/04_ch3o/saddle/pos.con
+chemistry/structures/04_ch3o/gpridge-saddle.wbo	757c3445bdbc2b63c904d80e68851d83ceaa59888058af70907a50d32e3fff29	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/04_ch3o/product.con	29e47f8adff225ca699b5e64418478a5bbcac78aaaae819a578a7d78a9bf06c5	deposit	data/baker/endpoints-irc/04_ch3o/product.con
+chemistry/structures/04_ch3o/reactant.con	a328b64e7b089cdc4a16aa92cce47064bdf641ef5525cf6ff34babbcbdef5a21	deposit	data/baker/endpoints-irc/04_ch3o/reactant.con
+chemistry/structures/04_cope/gpridge-saddle.con	cf74552e468cc3e8ab251a43617b4ed4e3fbb440f10b1c327fac765a3007505b	deposit	results/gpridge-0.5.0-birkholz-r1/birkholz/04_cope/saddle/pos.con
+chemistry/structures/04_cope/gpridge-saddle.wbo	37b6bc59c3df659d2b20bf9aea574d83ad0e322165432aa20591f9721a4c3821	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/04_cope/product.con	cd18bd13dcb9bfeaecfb05971518f575ae19c6178d097488347ef3ddd0afd81d	deposit	data/birkholz/endpoints/04_cope/product.con
+chemistry/structures/04_cope/reactant.con	c7628ceca798cdf70c5085c0b157aa46bfeee5ccfdc15606bcbb10241e570de3	deposit	data/birkholz/endpoints/04_cope/reactant.con
+chemistry/structures/05_cpht/gpridge-saddle.con	053bbb5cdd7197bdd70cf091ddd6c9bd501479a0fe21552b971ecb7209e6aa06	deposit	results/gpridge-0.5.0-birkholz-r1/birkholz/05_cpht/saddle/pos.con
+chemistry/structures/05_cpht/gpridge-saddle.wbo	23354225edbb69e71e691da05839fa2f136b2c434192b73a2152759d8d2e3a26	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/05_cpht/product.con	822649a805d3cdac18c38ada6bf4bf5521eaa254581a26f047bb02b6bee55504	deposit	data/birkholz/endpoints/05_cpht/product.con
+chemistry/structures/05_cpht/reactant.con	3ee082dcc73d0ec973ad34f86c69354237a6344e518bd4d72598882acca142f0	deposit	data/birkholz/endpoints/05_cpht/reactant.con
+chemistry/structures/05_cyclopropyl/gpridge-saddle.con	0dc1a397fd1970d3e8da868eef8f1c7ff6b1ce5957f7cb9bdb585c59f4eafd3b	deposit	results/gpridge-0.5.0-baker-r1/baker/05_cyclopropyl/saddle/pos.con
+chemistry/structures/05_cyclopropyl/gpridge-saddle.wbo	db8e41b4f6869224238a1a734a3c416fb52f0188d41db45f9e9f1fba28d0d5f5	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/05_cyclopropyl/product.con	454800f4c04b0bd8ae3c7c6d77f5df1ed8ea4cd7448ba0b9f32cee1b1233b1d9	deposit	data/baker/endpoints-irc/05_cyclopropyl/product.con
+chemistry/structures/05_cyclopropyl/reactant.con	94a8ad23929af87edee970c276e4673e784c7a6dd93435a84bc2b98e4ff54832	deposit	data/baker/endpoints-irc/05_cyclopropyl/reactant.con
+chemistry/structures/06_bicyclobutane/gpridge-saddle.con	b6c3bbe1f47bca3a50a37da621555f364efdcaa05c5ce8c2c403960982010d60	deposit	results/gpridge-0.5.0-baker-r1/baker/06_bicyclobutane/saddle/pos.con
+chemistry/structures/06_bicyclobutane/gpridge-saddle.wbo	c3333d5a6f9abd819a0d8d2a1becc1c3f1d7b8cdf9ebda071b54bf13a2ac89c4	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/06_bicyclobutane/product.con	18d7b8f067cce53f00917ebe6b57f6e921e0a46fa3df707ca2b6ab80ebff2070	deposit	data/baker/endpoints-irc/06_bicyclobutane/product.con
+chemistry/structures/06_bicyclobutane/reactant.con	14daef4840f150a9f58fd057b83c021ed9a02425c6fd1f8e09c7868f346661e1	deposit	data/baker/endpoints-irc/06_bicyclobutane/reactant.con
+chemistry/structures/06_cycbut/gpridge-saddle.con	37c2d9333bee22134c3e0280463d0e097acc882be7a20ff808eaec168f1d9c27	deposit	results/gpridge-0.5.0-birkholz-r1/birkholz/06_cycbut/saddle/pos.con
+chemistry/structures/06_cycbut/gpridge-saddle.wbo	d59bed7ae9aeaf730c16098d37dae8c05268b5131eff9a2017819862b1a7032c	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/06_cycbut/product.con	a0cdfbe1033cca8dbb8b122d90015677dde2a3539a0a95bcda1c34bd883e2688	deposit	data/birkholz/endpoints/06_cycbut/product.con
+chemistry/structures/06_cycbut/reactant.con	1fa6b22690d5665be80e20cac4a6334b4cfc5a9b9a34f29bf52b4e305ddd403f	deposit	data/birkholz/endpoints/06_cycbut/reactant.con
+chemistry/structures/07_dacp2/gpridge-saddle.con	7664b9fd7ee976c59fb5036df4c09e3614d28c0334f0a016d86bcfadd3f7bd80	deposit	results/gpridge-0.5.0-birkholz-r1/birkholz/07_dacp2/saddle/pos.con
+chemistry/structures/07_dacp2/gpridge-saddle.wbo	68922173cee5b5a7902ca228261b9cc0710ddbef1fcc33f4308118079a443293	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/07_dacp2/product.con	e1594910df9222ede0b26f196aa98baf9a83bffffeddd99eb30ba3d85623bd20	deposit	data/birkholz/endpoints/07_dacp2/product.con
+chemistry/structures/07_dacp2/reactant.con	10cf9878768982fa66154bfa1faf6f69fb864c7450f8e3c7e4e97a2dfba69dda	deposit	data/birkholz/endpoints/07_dacp2/reactant.con
+chemistry/structures/08_dacp_eth/gpridge-saddle.con	3b556430277eff1fc601027d65f83392a0a84b70e36ee2bba0051bb25b5979ec	deposit	results/gpridge-0.5.0-birkholz-r1/birkholz/08_dacp_eth/saddle/pos.con
+chemistry/structures/08_dacp_eth/gpridge-saddle.wbo	34dbc640c03bda1c0fdfd14b09717abcd4750f984b6d7149293b33180769b6c3	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/08_dacp_eth/product.con	51dafb20cf59a33bd1551ffefad241fca9ae4600d5c6577b92bf7153a35e83b8	deposit	data/birkholz/endpoints/08_dacp_eth/product.con
+chemistry/structures/08_dacp_eth/reactant.con	412d87644b2507d865e7f14ac5880dd23667f50c279e6e18d1f1fd92e037dd63	deposit	data/birkholz/endpoints/08_dacp_eth/reactant.con
+chemistry/structures/08_formyloxyethyl/gpridge-saddle.con	0ffbb384ab3d634eefd24fe26a53f0568317e6da3085d029bea95c64d51c51a6	deposit	results/gpridge-0.5.0-baker-r1/baker/08_formyloxyethyl/saddle/pos.con
+chemistry/structures/08_formyloxyethyl/gpridge-saddle.wbo	930821b0e70dd1c9015a5b35cbaeb16376cbcb8f3e8e8701345a9bb4c187a52d	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/08_formyloxyethyl/product.con	39104861157f5d5bddef12e755199118d2a14bb63bb903800c2f6a89a13feffe	deposit	data/baker/endpoints-irc/08_formyloxyethyl/product.con
+chemistry/structures/08_formyloxyethyl/reactant.con	d9a64941b914e3e013c4aa079b7031fb1df657a6c5a9dc08fa2d0d882fab2048	deposit	data/baker/endpoints-irc/08_formyloxyethyl/reactant.con
+chemistry/structures/09_dfcp/gpridge-saddle.con	ddbce149b7c029d4d1b497f2940628915b2b07ea2af19dbc99ad9c5684c2a286	deposit	results/gpridge-0.5.0-birkholz-r1/birkholz/09_dfcp/saddle/pos.con
+chemistry/structures/09_dfcp/gpridge-saddle.wbo	d77fea29a0021a64834f2ec27426fda3c839f7818670e331cae81009182a9b3a	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/09_dfcp/product.con	26f92a106ce5abfe88cb64b9ed374eb9868ee530a52886c4149836678fc7142a	deposit	data/birkholz/endpoints/09_dfcp/product.con
+chemistry/structures/09_dfcp/reactant.con	7fe2009e3316d78f80c86a9d553ca356137a56e661c5336208e1414785d0e96e	deposit	data/birkholz/endpoints/09_dfcp/reactant.con
+chemistry/structures/09_parentdielsalder/catlearn-last-measured.con	740783b53fae42fa053d228bf72544c5ff08325725a619de7687b840c7616f41	gpridge_repro 8a0aafa0	analysis/chemistry/inputs-gallery-0.5.0/09_parentdielsalder/baseline.con
+chemistry/structures/09_parentdielsalder/catlearn-last-measured.wbo	90211450f85ce024f49dfe0f6c00685bbc73c6dec6f205a0e57d8c538d159e81	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on catlearn-last-measured.con in the same folder
+chemistry/structures/09_parentdielsalder/gpridge-saddle.con	fe70112bd189aebca83973207378217c76668eba3a59ab13de5f11edf73fd365	deposit	results/gpridge-0.5.0-baker-r1/baker/09_parentdielsalder/saddle/pos.con
+chemistry/structures/09_parentdielsalder/gpridge-saddle.wbo	78df0c4bdd825c5f777b9d0fac2f17b8e00a53b6fe168c13aa577e66bc96545e	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/09_parentdielsalder/product.con	a0bc3c5adb463cefaa0c7d3d7e2bef94a64b02b79c4f8f69353d3aaf4b71e1f0	deposit	data/baker/endpoints-irc/09_parentdielsalder/product.con
+chemistry/structures/09_parentdielsalder/product.wbo	a52b855bd0c40cf90ec24892f5a48c20b7d34e3e91a550be6f766bdc92570fc8	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on product.con in the same folder
+chemistry/structures/09_parentdielsalder/reactant.con	c1a9a4c596ca8eeab972a4270cf87daf3a3a866fb175b5da32a5db836083ffa0	deposit	data/baker/endpoints-irc/09_parentdielsalder/reactant.con
+chemistry/structures/09_parentdielsalder/reactant.wbo	fc75ab4050b695156b1a95fee9f23f345605899008e44b0cec86cbbc7f4ee9c7	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on reactant.con in the same folder
+chemistry/structures/10_ene/gpridge-saddle.con	3556c9c98564a66c2d5613466e844b47e14d73702b24074a81785849252f4d9d	deposit	results/gpridge-0.5.0-birkholz-r1/birkholz/10_ene/saddle/pos.con
+chemistry/structures/10_ene/gpridge-saddle.wbo	bf11c06cc94e1a3e58e4f856231a9b08a3b474dc8dcfcb674046443000a7bca7	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/10_ene/product.con	46a43444b37cd8950a9e3dad8f79566c56a6951e332629320087242b06f730b3	deposit	data/birkholz/endpoints/10_ene/product.con
+chemistry/structures/10_ene/reactant.con	a384f7bb15bbb08a1591a4c541be18d344993f0237c723e1cae98e9850406e33	deposit	data/birkholz/endpoints/10_ene/reactant.con
+chemistry/structures/10_tetrazine/gpridge-saddle.con	1ee90a04726e779b5105e52fc12ee1457ece616eecc7765a78f22d7122eecc3a	deposit	results/gpridge-0.5.0-baker-r1/baker/10_tetrazine/saddle/pos.con
+chemistry/structures/10_tetrazine/gpridge-saddle.wbo	98d32c40c0b9645c0356056629666fa8a6827192d5f185d9d1f8d1fc4ce7c06b	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/10_tetrazine/product.con	7f3c3e6477e3ae3e764054b3df734d2c9d43d6cd0b54fa7b0b2b953bbbe3271a	deposit	data/baker/endpoints-irc/10_tetrazine/product.con
+chemistry/structures/10_tetrazine/reactant.con	a3f1c86e34a4db5527454842c3444badfde430b87830e7ee3df363a2f9f3d10c	deposit	data/baker/endpoints-irc/10_tetrazine/reactant.con
+chemistry/structures/11_grignard/gpridge-saddle.con	87ef022c8c7df33efbb462b5e59332dd30b0731d7406a846ec37b8fa7fa41939	deposit	results/gpridge-0.5.0-birkholz-r1/birkholz/11_grignard/saddle/pos.con
+chemistry/structures/11_grignard/gpridge-saddle.wbo	b064d7bb1f06781849f0d1109aeab06f201af3d56ed9c94a2424b2844badcefa	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/11_grignard/product.con	0b3dc8c8e32efd7ae3d4e05765d6d1f7ac351bc590dc3e2a70fb5d67e7e10a64	deposit	data/birkholz/endpoints/11_grignard/product.con
+chemistry/structures/11_grignard/product.wbo	5698f1f3612c387ce07c7b4ef76074c3671c8c415244c2e9eaef7bf35bde518d	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on product.con in the same folder
+chemistry/structures/11_grignard/reactant.con	148ecf15b53f55f7dfb39637ade65d35fed16577311b5e128f338701b7accc43	deposit	data/birkholz/endpoints/11_grignard/reactant.con
+chemistry/structures/11_grignard/reactant.wbo	7eb05888afda3842ec872d1ac288f69e87955e55e1913c358661367e15b1e2d7	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on reactant.con in the same folder
+chemistry/structures/11_grignard/sella-endpoint.con	0f09e3e716a0b044d3869b5f29c7b367eaa4ac83517d5281f5814487115441ce	gpridge_repro 8a0aafa0	analysis/chemistry/inputs-gallery-0.5.0/11_grignard/baseline.con
+chemistry/structures/11_grignard/sella-endpoint.wbo	37f5860aeba50e983562f880b3d090a94eabe5fc2de89a1b75cadfc8df857218	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on sella-endpoint.con in the same folder
+chemistry/structures/11_trans_butadiene/gpridge-saddle.con	cfcb6e13f2671f5e2989cb4e83a7b5bbe0e61e4480a6f8b77c06a0b1c8e4f9c9	deposit	results/gpridge-0.5.0-baker-r1/baker/11_trans_butadiene/saddle/pos.con
+chemistry/structures/11_trans_butadiene/gpridge-saddle.wbo	f1cd8dac8f055755100bf2283da3b43c8a4ea421c8a27e9a7b190b41b25d8d39	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/11_trans_butadiene/product.con	9033c2ed41e8d58d422a69adddc137492423751af200744c877c71223b8afc6c	deposit	data/baker/endpoints-irc/11_trans_butadiene/product.con
+chemistry/structures/11_trans_butadiene/reactant.con	f290b27821b5cd48bf6245765f5a7c732dd7aa7f78ca3e36dac7bf1d9dd7180b	deposit	data/baker/endpoints-irc/11_trans_butadiene/reactant.con
+chemistry/structures/12_ethane_h2_abstraction/ci-neb-endpoint.con	3863a85b418649d4f8339d47d0e3170837e008cc37b3244e622574672134857b	gpridge_repro 8a0aafa0	analysis/chemistry/inputs-gallery-0.5.0/12_ethane_h2_abstraction/baseline.con
+chemistry/structures/12_ethane_h2_abstraction/ci-neb-endpoint.wbo	5607773f5d59c5444bb8847b6a503d473fae245e56e2978ff2c204d2d0f71148	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on ci-neb-endpoint.con in the same folder
+chemistry/structures/12_ethane_h2_abstraction/gpridge-saddle.con	ff54429d45b8d764de2251caa09959fe064f3f1a8b667e76e47f050e4dbae24c	deposit	results/gpridge-0.5.0-baker-r1/baker/12_ethane_h2_abstraction/saddle/pos.con
+chemistry/structures/12_ethane_h2_abstraction/gpridge-saddle.wbo	d51ad158ff8da7dec87a78d42b92b948839f01d7ed640f75c20e438d4bf4e3ee	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/12_ethane_h2_abstraction/product.con	c316387bd737c422954bba856c70eb8ca35711701891e43499c2229ff0c0c43d	deposit	data/baker/endpoints-irc/12_ethane_h2_abstraction/product.con
+chemistry/structures/12_ethane_h2_abstraction/product.wbo	6a0af0168f2b78569e25b80c8fb9f5345797bbc8b94c78f50cc1e153f1cf4375	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on product.con in the same folder
+chemistry/structures/12_ethane_h2_abstraction/reactant.con	8a9169b8d8f73f44c45671b7adb76105da9bdfd291c8eab7ecece1117d02f773	deposit	data/baker/endpoints-irc/12_ethane_h2_abstraction/reactant.con
+chemistry/structures/12_ethane_h2_abstraction/reactant.wbo	1836f6eb395237b5735b5b878cadfa931e0f6f1147c35d866be6b3520fdaa598	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on reactant.con in the same folder
+chemistry/structures/12_h2co/gpridge-saddle.con	ee9087100dbc57c34450798d9e5b41351915a091bd685c45bd180ab220c4f822	deposit	results/gpridge-0.5.0-birkholz-r1/birkholz/12_h2co/saddle/pos.con
+chemistry/structures/12_h2co/gpridge-saddle.wbo	a5480590e4fb1665689a4a225d3128f05a7ba016a4dcda6f653b9bd7ad9d2c39	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/12_h2co/product.con	9fbf7ce505ea1108b538ecbf9cdb5da2665428643dab58cca0fc11f93f1f765d	deposit	data/birkholz/endpoints/12_h2co/product.con
+chemistry/structures/12_h2co/reactant.con	8e016894185af28e8f9470fb8a9d88aa8c2596f40e63aebe748cbf39af550a34	deposit	data/birkholz/endpoints/12_h2co/reactant.con
+chemistry/structures/13_hf_abstraction/gpridge-saddle.con	759014e28b42648eee79bd7fd59ff1b8e74188dd717a6d755387f64d3843119d	deposit	results/gpridge-0.5.0-baker-r1/baker/13_hf_abstraction/saddle/pos.con
+chemistry/structures/13_hf_abstraction/gpridge-saddle.wbo	a1d41ca0edba145cdcca9630bcd899ff8817da9a56b3071214d055bdf706330a	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/13_hf_abstraction/product.con	72edb4b434b88c4879f50be40539393798b76ec54634bdd405bfaa2e5a2c00f2	deposit	data/baker/endpoints-irc/13_hf_abstraction/product.con
+chemistry/structures/13_hf_abstraction/reactant.con	0c22774dacacb00f8c04f8f9c8e8d0fe61432158821612c761ebf08910acc7df	deposit	data/baker/endpoints-irc/13_hf_abstraction/reactant.con
+chemistry/structures/13_hf_eth/gpridge-saddle.con	c48717e01b3719f3d1ff1008b1a2571bcc44d94ac17dc6791abc3b978717fb69	deposit	results/gpridge-0.5.0-birkholz-r1/birkholz/13_hf_eth/saddle/pos.con
+chemistry/structures/13_hf_eth/gpridge-saddle.wbo	a1c1c83e17a0f7ca6d1f71f67443444d55fb1de33e9c83cb726dc11c952fd004	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/13_hf_eth/product.con	f0ff9a73d81d6dc28b0ca0c64e58ce1b2faf559d105e8516ef967b620ebe111b	deposit	data/birkholz/endpoints/13_hf_eth/product.con
+chemistry/structures/13_hf_eth/reactant.con	480abdb7892f5ef50da2e38d46f7fedb06a0ab9f2d490e99b378c1192c3fd164	deposit	data/birkholz/endpoints/13_hf_eth/reactant.con
+chemistry/structures/14_hydro/gpridge-saddle.con	8b7a15d5941a44a7337508034c3402dc5bd00d020e06fc100004e4b33cd755f9	deposit	results/gpridge-0.5.0-birkholz-r1/birkholz/14_hydro/saddle/pos.con
+chemistry/structures/14_hydro/gpridge-saddle.wbo	b6a18564b32ce32a6f8177dfbdc87759d4e3a3baa30d9c3c5eab23a09de87a24	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/14_hydro/product.con	e0e0b0c44c3687e70387950ab8f7b90a6a7f5d877fb4d6f11a5963eae072a315	deposit	data/birkholz/endpoints/14_hydro/product.con
+chemistry/structures/14_hydro/reactant.con	b46cec09ecd6ef6fd0c65dc6c439c076f56d5bf869cacc7ddf35f2e7b3995bd3	deposit	data/birkholz/endpoints/14_hydro/reactant.con
+chemistry/structures/14_vinyl_alcohol/gpridge-saddle.con	04d2e96ad2f7f5ec9f28da5baea50795b075b42b08d01eec6778ec2ae5188db8	deposit	results/gpridge-0.5.0-baker-r1/baker/14_vinyl_alcohol/saddle/pos.con
+chemistry/structures/14_vinyl_alcohol/gpridge-saddle.wbo	a5e4685d87d2080b1ba145c2645c3a40be9921e34084c0fd943a57cc4e78be74	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/14_vinyl_alcohol/product.con	90e8c06cdccce67c6d94a2d0fbb10388f00a3850838d4362270345ab27cda8af	deposit	data/baker/endpoints-irc/14_vinyl_alcohol/product.con
+chemistry/structures/14_vinyl_alcohol/reactant.con	e60f73fe8649996dcec9c5abc5d008c5375b5a027c555ef775b2fad6caf64e9f	deposit	data/baker/endpoints-irc/14_vinyl_alcohol/reactant.con
+chemistry/structures/15_hocl/gpridge-saddle.con	90f4434a7f26ae65e75d4db72c9eb4e1c9888f70b15ae74579f57ba121ac440a	deposit	results/gpridge-0.5.0-baker-r1/baker/15_hocl/saddle/pos.con
+chemistry/structures/15_hocl/gpridge-saddle.wbo	d4573f810dc88e078192b6e60290973aa4c78aa8190aa93643339c1944c7185b	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/15_hocl/product.con	a4067eddd19b21a59942e9697d1becc5f71bdb108a65a52c155fd67a444238da	deposit	data/baker/endpoints-irc/15_hocl/product.con
+chemistry/structures/15_hocl/reactant.con	3dc664017f75613844516ed1dacb79f592df65196edcb751ee9770c37180b272	deposit	data/baker/endpoints-irc/15_hocl/reactant.con
+chemistry/structures/15_meoh/gpridge-saddle.con	10b1ffed75411723b006910f29d29f504de750b15ecff210d657589048414198	deposit	results/gpridge-0.5.0-birkholz-r1/birkholz/15_meoh/saddle/pos.con
+chemistry/structures/15_meoh/gpridge-saddle.wbo	abcd3010a3c5e8b7e49e426550e9bffe23fd9c016c9417b79be260a1769dcc15	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/15_meoh/product.con	02c083159b0b676b8f0c3763e0096e928671b1081857bab7832233c6a7e0d239	deposit	data/birkholz/endpoints/15_meoh/product.con
+chemistry/structures/15_meoh/reactant.con	f7bc6980da2477262698feec3e364762965514888ee61305744b8a90b2fc477d	deposit	data/birkholz/endpoints/15_meoh/reactant.con
+chemistry/structures/16_h2po4_anion/gpridge-saddle.con	c9140db31afa58159fcb3c1c84358cb88b76809d1e71faa4f87b0f17d9a34969	deposit	results/gpridge-0.5.0-baker-r1/baker/16_h2po4_anion/saddle/pos.con
+chemistry/structures/16_h2po4_anion/gpridge-saddle.wbo	679ea0b4be2d55e0f8374400d454cf78c2b918d66e81616839938d2141a34ea0	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/16_h2po4_anion/product.con	92af1ff808d7b48cd1b67b02acfb35845cdd4d9dbb6a93455ffa9859258c54c0	deposit	data/baker/endpoints-irc/16_h2po4_anion/product.con
+chemistry/structures/16_h2po4_anion/reactant.con	4eb283904e3522abdf0313d368b489f6e2151b68b87bcf2371b8eca662a7dd65	deposit	data/baker/endpoints-irc/16_h2po4_anion/reactant.con
+chemistry/structures/16_oxirane/gpridge-saddle.con	cf8be5f6947c1f70568470c104432ab82509b53420fc8d5c75d353588e643f6a	deposit	analysis/chemistry/inputs-0.5.0/16_oxirane/gp.con
+chemistry/structures/16_oxirane/gpridge-saddle.wbo	6cb91dd7abfaa6a541cd81f8cd439bddbe7af9fe553a49015c29929e7a946e2d	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/16_oxirane/product.con	f453a0fcbdbf711e7b36ae4c47f7549aaa7891607362bbce845b88c5f8c6b007	deposit	analysis/chemistry/inputs-0.5.0/16_oxirane/product.con
+chemistry/structures/16_oxirane/product.wbo	2a36d9177737be73dacdaee1e2b58630ec715930c427a3d0dd0c6a3d47f7740c	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on product.con in the same folder
+chemistry/structures/16_oxirane/reactant.con	97985c00d23f259ed77c134d036a4062c8ce8f4e4235a1d9e71367f2cad76385	deposit	analysis/chemistry/inputs-0.5.0/16_oxirane/reactant.con
+chemistry/structures/16_oxirane/reactant.wbo	9eb225a46db0e11e36f4545278c1958d1dc253f231f3a7308fa9f0d98c9ecdc8	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on reactant.con in the same folder
+chemistry/structures/16_oxirane/sella-endpoint.con	7abda83317fe334111e107094523bb0e1f0df8f27de75f2e86470f3f0f1ab626	deposit	analysis/chemistry/inputs-0.5.0/16_oxirane/baseline.con
+chemistry/structures/16_oxirane/sella-endpoint.wbo	8cdd376a3bff561673012d890d943096b4e339d455b57f2035e97cc517cb8008	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on sella-endpoint.con in the same folder
+chemistry/structures/17_claisen/gpridge-saddle.con	e5488ad782d0d6849edec5c6ffbf2141db898d4595860c68d8c54cf3ef947222	deposit	results/gpridge-0.5.0-baker-r1/baker/17_claisen/saddle/pos.con
+chemistry/structures/17_claisen/gpridge-saddle.wbo	8f4e839b985eeaf780ef1a2eeaa2a4b7ff69014959d08eeec5cbdeb5b2a0e9c0	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/17_claisen/product.con	59b3b203849c3f23dc8b3e923dbf1eddc260f4450945ca29d58b9ab187d347c5	deposit	data/baker/endpoints-irc/17_claisen/product.con
+chemistry/structures/17_claisen/reactant.con	516cbadfcceda80953b0523e75a601c835bda954fd2db0f45d0b53516708f409	deposit	data/baker/endpoints-irc/17_claisen/reactant.con
+chemistry/structures/17_oxycope/gpridge-saddle.con	a0efe993338a0181abb78a3ee3ead02043b6f7cd12811a0f62483b35bed09839	deposit	results/gpridge-0.5.0-birkholz-r1/birkholz/17_oxycope/saddle/pos.con
+chemistry/structures/17_oxycope/gpridge-saddle.wbo	1948a9dda08f02ece1e2ba85f1b09d883da9b3eda65de4abc3e394dd73997b2c	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/17_oxycope/product.con	9ebd7c7f55018f7e6931800e156ed9fb8a8f0063e6dab3f3aef5b23973841235	deposit	data/birkholz/endpoints/17_oxycope/product.con
+chemistry/structures/17_oxycope/reactant.con	309b6ae5d5e8e30a25ee9b9ef02d3ae3d4f13e80dc6f4d0e935039301066a07f	deposit	data/birkholz/endpoints/17_oxycope/reactant.con
+chemistry/structures/18_silane/gpridge-saddle.con	f739c91c6088d0a2a2810e485d536dd8baa502d39099f7064ade38ecead2efe1	deposit	results/gpridge-0.5.0-birkholz-r1/birkholz/18_silane/saddle/pos.con
+chemistry/structures/18_silane/gpridge-saddle.wbo	54f04bf05407f5f688991cd124516f4739b2c4cbdf7e3bf96d7c18716468b2cd	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/18_silane/product.con	51f8e325d0141cda47228407c7d8aa13c765b1ac8434d3f5b13c7c28955769fd	deposit	data/birkholz/endpoints/18_silane/product.con
+chemistry/structures/18_silane/reactant.con	c4d46acf9f4482a90b2cd2ffa79a16e9bb9527f8d1ac12bceb29272d23f0d469	deposit	data/birkholz/endpoints/18_silane/reactant.con
+chemistry/structures/18_silylene_insertion/gpridge-saddle.con	248a6ec67cd2fe9595421d8291709516b29a61ec006ad38b0d93dac2422a1dae	deposit	results/gpridge-0.5.0-baker-r1/baker/18_silylene_insertion/saddle/pos.con
+chemistry/structures/18_silylene_insertion/gpridge-saddle.wbo	0b15109655286c57b231e332b936b5c7ff2f7126aa07625e8b8bbb92e9273a55	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/18_silylene_insertion/product.con	5a66752dd8c68ff5c97621b23fa5aa358340104800f7f6cf77be25bdc5048d74	deposit	data/baker/endpoints-irc/18_silylene_insertion/product.con
+chemistry/structures/18_silylene_insertion/reactant.con	a66a4c7fcd4a0f1667dfc5e9b8eb7d0a75d2aa9961ec5328b3b6810cf679e097	deposit	data/baker/endpoints-irc/18_silylene_insertion/reactant.con
+chemistry/structures/19_hnccs/gpridge-saddle.con	a82f7351612e9766e19b414cb23bc1808cefc986c4d365ae363c4cb94dcfe99b	deposit	results/gpridge-0.5.0-baker-r1/baker/19_hnccs/saddle/pos.con
+chemistry/structures/19_hnccs/gpridge-saddle.wbo	694bcdd9a9c9c097d8bf2730611c1cede92849380e4bfc31c767a42f0e53bbc9	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/19_hnccs/product.con	017abd3df3009f8b48a57625c8109c78cd6635912fcc015afb2ca935f76e8ac3	deposit	data/baker/endpoints-irc/19_hnccs/product.con
+chemistry/structures/19_hnccs/reactant.con	0a8cd534cf4c82004960fd704752e914aa6985ed1ed2fde6bbe0301c635e536c	deposit	data/baker/endpoints-irc/19_hnccs/reactant.con
+chemistry/structures/19_sn2/gpridge-saddle.con	a0829b9b3dd7cdd6198dc0d60bc4d243c1afe9241e90a66bab356387e7cc4a3e	deposit	results/gpridge-0.5.0-birkholz-r1/birkholz/19_sn2/saddle/pos.con
+chemistry/structures/19_sn2/gpridge-saddle.wbo	50a49d106e54201574dae22e0b4fec3b19d7757add18947a313c81026c28a78e	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/19_sn2/product.con	d19b4667fd24bcbb79b0d1a96070b68dda2aa09903d0ccfc47c0d2d8e3c023ab	deposit	data/birkholz/endpoints/19_sn2/product.con
+chemistry/structures/19_sn2/reactant.con	bb39976ece0dead7f17ac48f005a9eaf7dc08d857d99fddd3fa53f59410f925d	deposit	data/birkholz/endpoints/19_sn2/reactant.con
+chemistry/structures/20_hconh3_cation/gpridge-saddle.con	be482d142437514970dc86ec19f80001f85d0aba3ab2862d2914eacb3af188d2	deposit	results/gpridge-0.5.0-baker-r1/baker/20_hconh3_cation/saddle/pos.con
+chemistry/structures/20_hconh3_cation/gpridge-saddle.wbo	884a836bfa3870d76186c84480adc0e2f4f90894f60272e9029d75ab2b0f126a	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/20_hconh3_cation/product.con	96430e778e296965fbb829744e10741dc5db2a1a80792bae7a015fbfe3cf317f	deposit	data/baker/endpoints-irc/20_hconh3_cation/product.con
+chemistry/structures/20_hconh3_cation/reactant.con	7ba6a3f1d6bbea1c71f14746bbde337072cd413482e6e3488d1f046652605442	deposit	data/baker/endpoints-irc/20_hconh3_cation/reactant.con
+chemistry/structures/20_sulfolene/gpridge-saddle.con	28ffc5a9ab82bffcfdd6f6119d5af1c709fb5681f135a503411acab4ec168959	deposit	results/gpridge-0.5.0-birkholz-r1/birkholz/20_sulfolene/saddle/pos.con
+chemistry/structures/20_sulfolene/gpridge-saddle.wbo	612eee093546fd405bc183abda8804aa129630db3a167f9fe74e92b97ec1d644	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/20_sulfolene/product.con	cb1d02719247de3751bbda6e70f7f295be2c386fc6e65ab83c2aeaee9456f1d5	deposit	data/birkholz/endpoints/20_sulfolene/product.con
+chemistry/structures/20_sulfolene/product.wbo	add07754f8130a1450e356bbc1e5c35c8407fb42a54e5f731fe4f1c235244853	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on product.con in the same folder
+chemistry/structures/20_sulfolene/reactant.con	f8d2122597a10df560782162fd2eb397e850c66574535450c8572364f4232f38	deposit	data/birkholz/endpoints/20_sulfolene/reactant.con
+chemistry/structures/20_sulfolene/reactant.wbo	39b1198928d631b3df4e8a2177b75a9c5056667401a9f0d0aa3e0ef4cb2f8eba	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on reactant.con in the same folder
+chemistry/structures/20_sulfolene/sella-endpoint.con	823dd3befa73074f882fee1c66f84515c15d8faeb8fb49f6aa67cecb2fea2473	gpridge_repro 8a0aafa0	analysis/chemistry/inputs-gallery-0.5.0/20_sulfolene/baseline.con
+chemistry/structures/20_sulfolene/sella-endpoint.wbo	bc1ae9b1cb5e172064e12f6ff9cafa6989b859d08e8bc7fea92921f6be07bd6b	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on sella-endpoint.con in the same folder
+chemistry/structures/21_acrolein_rot/gpridge-saddle.con	785f22a4721446ae21521fe657d4c0d0e9f178862b1bf0d9b2154dfa39012ee5	deposit	results/gpridge-0.5.0-baker-r1/baker/21_acrolein_rot/saddle/pos.con
+chemistry/structures/21_acrolein_rot/gpridge-saddle.wbo	a58259ab9b2ad57753fc35b595a5e686ca04c0e2706d2472f197d4287b08bba9	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/21_acrolein_rot/product.con	0ce1b4ecf06a1b035e59f5cac5f91f90bdfbefaa5b96fdc1a22900273c318fe7	deposit	data/baker/endpoints-irc/21_acrolein_rot/product.con
+chemistry/structures/21_acrolein_rot/reactant.con	536f68153153dd9c56509e82c78ac1fa1c5c2d6c1514ec4dfa6779a55d381300	deposit	data/baker/endpoints-irc/21_acrolein_rot/reactant.con
+chemistry/structures/22_hconhoh/gpridge-saddle.con	d6524618df1310854659387c6660526c1ce19041475b2878fda09e0a01fb4f47	deposit	results/gpridge-0.5.0-baker-r1/baker/22_hconhoh/saddle/pos.con
+chemistry/structures/22_hconhoh/gpridge-saddle.wbo	f94f1cccc0121fac15b86c90178c47f42a8c32b777538fe80d78bc8d29a9f700	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/22_hconhoh/product.con	7f380c2801964fba942c0106e14e7af0ec6e40cdc2b43ae5de9b5d539a4eca32	deposit	data/baker/endpoints-irc/22_hconhoh/product.con
+chemistry/structures/22_hconhoh/reactant.con	d08ee492f0da5dab3e1228ade100a4854bd93e40505a41a6593dc76e19468c89	deposit	data/baker/endpoints-irc/22_hconhoh/reactant.con
+chemistry/structures/23_hcn_h2/gpridge-saddle.con	432747f4a33d37c420c826957a2b4422dc7a156fc562f7c5b25968cd2d86e794	deposit	results/gpridge-0.5.0-baker-r1/baker/23_hcn_h2/saddle/pos.con
+chemistry/structures/23_hcn_h2/gpridge-saddle.wbo	c3dde011df7edbaf13da1f6bd89e8ead7f31a38ae03a68f14dbf073156f4eb3f	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/23_hcn_h2/product.con	1b766eb81e35680d3ed0fbe28ffaeeff2b08f64f5130d15dd62e6b30d63c5a0b	deposit	data/baker/endpoints-irc/23_hcn_h2/product.con
+chemistry/structures/23_hcn_h2/reactant.con	7da2aae910a348afd14d38289ce9eb2d1ce05f7e180f9de1975a719a9d5171d6	deposit	data/baker/endpoints-irc/23_hcn_h2/reactant.con
+chemistry/structures/24_h2cnh/gpridge-saddle.con	35a7852f4d85ea95e15da3716803bd26089ab0a80e087af2a31f6c26fab27ea7	deposit	results/gpridge-0.5.0-baker-r1/baker/24_h2cnh/saddle/pos.con
+chemistry/structures/24_h2cnh/gpridge-saddle.wbo	56927a41a82e1d948d1ee21f1834469016a7aeec53eeb4d728a208bf9490fd4d	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/24_h2cnh/product.con	0e9666f11e584f06be802dc0408f38944219b56e797517e24ee1f545c71d0962	deposit	data/baker/endpoints-irc/24_h2cnh/product.con
+chemistry/structures/24_h2cnh/reactant.con	15d4f4811c17052e4093d65d9a129b159468683fb40fd3af5be51afb2d75e604	deposit	data/baker/endpoints-irc/24_h2cnh/reactant.con
+chemistry/structures/25_hcnh2/gpridge-saddle.con	dc0934d05659e9c8e59aa9654908f0338eef35758c38808261f9a25eaadd6743	deposit	results/gpridge-0.5.0-baker-r1/baker/25_hcnh2/saddle/pos.con
+chemistry/structures/25_hcnh2/gpridge-saddle.wbo	ec162dbf861c0813e778b2ccb3c642623350bd04f760829639ebdc7cda2463f9	derived	the wbo file of xtb 6.7.1 --gfn 2 --sp --uhf 0, with --chrg from the case profile, on gpridge-saddle.con in the same folder
+chemistry/structures/25_hcnh2/product.con	0f30182abced39f902c7cdda60ef1385e41018b9a162bc8dae725039c1eb67e1	deposit	data/baker/endpoints-irc/25_hcnh2/product.con
+chemistry/structures/25_hcnh2/reactant.con	b4bc0faed50aaf065193d4dc73927416207a5445cc6230dc1ca1ec6c1c016059	deposit	data/baker/endpoints-irc/25_hcnh2/reactant.con
+chemistry/validation.tsv	85a8520166c99371be77e6d9f977951984dbc273b89ed9d96d51d583f29a9a1d	derived	mode counts and largest force of the six drawn endpoints, copied from the JSON records named in its record column under gpridge_repro 8a0aafa0 analysis/chemistry, whose digests it lists
+comparisons/case_labels.csv	40ee1a3e045a6d7dd35bdb7147e8da1df9393af9b17ff8bd3a39ee84d1e3dd96	gpridge_jcim a1b1629c	src/figures/data/case_labels.csv
+comparisons/catlearn/cells.csv	66172b6631082c1c673fabf42e5391c185b1e4eb547d46a6a19e8c9bdb1a7be2	deposit	analysis/releases/0.5.0/comparisons/catlearn/cells.csv
+comparisons/classical/cells.csv	d9abe5aa9452ffd73f3464555b7a2080193d7191de2a24e2b6374a39d3313931	gpridge_repro 8a0aafa0	analysis/oci-correction-2026-10/corrected/cells.csv
+comparisons/method_comparisons.json	146f1dc4ec8a3dd34e8f33db173ba7c3f70d1c64b53f48224ecf1bebeb009d31	gpridge_jcim a1b1629c	src/figures/data/method_comparisons.json
+comparisons/reference/cells.csv	5e1aded1e7537c5d1d4159210e8de244a07779a1505ea5662750c05ceff9b1b7	deposit	analysis/releases/0.5.0/comparisons/reference/cells.csv
+components.csv	e6fbf2746ba266ef54968c12726e32e1210454cf31c14bf52a70035d9bbd0346	deposit	analysis/releases/0.5.0/components.csv
+dimer_force_traces.h5	5e38c10b6145604f9575d3d2c5b8b440dec3ffc8d34fd4cff3cf1ba7c950018d	deposit	analysis/releases/0.5.0/figures/data/dimer_force_traces.h5
+fit-scaling/pop.csv	bb5b949dc663cce5e981807f276aedceaa3bdb807031625e3b132b839fb3e941	deposit	analysis/releases/0.5.0/fit-scaling/pop.csv
+fit-scaling/strong.csv	6a789af56d4d99840e430c3ce3783a7b5812f35c909370b71d00983032f404ed	deposit	analysis/releases/0.5.0/fit-scaling/summary.csv
+fit-scaling/weak.csv	f4feff9fead18578566e191866ff9e66d82711e769c880f0ece27a1ff2d94fcc	deposit	analysis/releases/0.5.0/fit-scaling/weak/summary.csv
+hardware/processors.txt	47b0abcf4592f0767828facaf47ce32708fb74225710829710de34ece0c123d7	authored	written for this redraw; its source lines cite the manuscript and repro lines it restates
+periodic/heptamer/band.con	19291997f7a7ec64ecb4b1da935bd0665ed2c540da1404371dad704eb261996b	deposit	analysis/periodic/867b00409/single-core/b5-heptamer-gpl-1/runs/b5-heptamer-gpl-1/band.con
+periodic/heptamer/climbing_image.txt	7de1555df0c2700329e815b93b32c571c3ea54dc967b89e81ab73b9972b72d1d	derived	the last hi= index in the campaign search log of the matched heptamer start; the single-core log is not in the deposit
+periodic/inputs/heptamer/product.con	c53f56de11dcbbd47789c41d814810410e6fced77e0a449a03a1e4af320bf912	deposit	analysis/periodic/867b00409/single-core/inputs/heptamer/product.con
+periodic/inputs/heptamer/reactant.con	7f1ff2a61e7d2d975e7ea6f991a40ed99b291dc35483282dd9440deab9df75db	deposit	analysis/periodic/867b00409/single-core/inputs/heptamer/reactant.con
+periodic/inputs/island/product.con	256038fd41faeb93ca416d87953ffd4704cba4bc26897aa4c6f28fcebdf5a5be	deposit	analysis/periodic/867b00409/single-core/inputs/island/product.con
+periodic/inputs/island/reactant.con	7e28535cae86e31c2364227144b212139776b19a25e8bc81d1519d808b7ce2ed	deposit	analysis/periodic/867b00409/single-core/inputs/island/reactant.con
+periodic/island/band.con	16f1b17f37dddde465c843bcfdc350ff4b448109fe5a90c891a81307cdaeef3d	deposit	analysis/periodic/867b00409/single-core/b5-island-gpl-1/runs/b5-island-gpl-1/band.con
+periodic/island/climbing_image.txt	1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2	derived	the last hi= index in the campaign search log of the matched island start; the single-core log is not in the deposit
+periodic/pt_cells.csv	07b74b81bd155d381ff5c4da6e44369a8f7b637d0290f01f7777c4c73916f5e9	deposit	analysis/periodic/3ddd83b77/pt_cells.csv
+periodic/rerun/pt_rerun_host.json	33b2ca441231a0a7efcb2431de48a15b77fec7c540dedbedf0423a01961643c9	rerun	written by rerun_pt.py: the host, binary and library digests and the pass order of the Pt rerun
+periodic/rerun/pt_rerun_raw.csv	da56dacb0d1f050fdddace4811720a87fa1a96ab2ac1076b6fcd95641edfea8e	rerun	written by rerun_pt.py: one row per search of the Pt rerun on the redraw host
+record_cells.csv	66e6d381d55ac90b01d18e144895e25e01bdda13540cabb5233db58ad31a5dd7	deposit	analysis/releases/0.5.0/figures/data/record_cells.csv

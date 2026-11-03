@@ -1,0 +1,134 @@
+name	value	unit	basis
+figure_width_in	7.0	in	ACS Author Guidelines, Preparing Graphics, Size: double-column graphics are 300 to 504 pt wide, so 504 pt (7 in) at most
+figure_depth_max_pt	600	pt	ACS Author Guidelines: at most 660 pt deep including the caption, with 12 pt per caption line; five caption lines are reserved
+layout_dpi	300	dpi	the pixel grid on which Matplotlib measures and places text; the figures are vector PDFs, so it shows only as rounding: one pixel is 0.24 pt, under half of line_floor_pt, and the layout checker allows one pixel of contact; 300 dpi is the ACS minimum for colour and halftone images
+line_art_dpi	1200	dpi	ACS Author Guidelines: black and white line art at least 1200 dpi, the finest of the minimum resolutions (greyscale art 600 dpi, colour art 300 dpi)
+layout_tolerance	rule	pt	one dot at line_art_dpi, 72/1200 = 0.06 pt, so a layout error below it moves nothing by a dot at the finest resolution ACS asks for; the layout corrections stop within it, the structure height cap is bisected to within it, and every point of a marker outline lies within it of a sample
+correction_passes	rule	passes	the figure depth, the room around the band landscape data and the turn of the reaction_costs method names are corrected pass by pass until a correction is no larger than a tolerance t; each correction must be at most half the one before, or the build stops, so a first correction of at most S falls to t by pass 1 + ceil(log2(S / t)): 15 for the depth and the room (S = figure_depth_max_pt, which bounds every plot area, t = layout_tolerance) and 9 for the turn (S = 90 degrees, t = half a degree, as a turn is a whole degree); the build stops if the last pass still corrects more
+bisection_steps	rule	steps	the common height cap of the structure boxes is bisected between a box of margins alone and a box as tall as its column is wide until the bracket is no wider than layout_tolerance, ceil(log2(bracket / layout_tolerance)) steps
+outline_samples	rule	points per curve	a curve of a marker outline of degree d whose longest control leg is L pt moves at most d L per unit parameter, so 1 + ceil(d L / (2 layout_tolerance)) evenly spaced samples put neighbours at most 2 layout_tolerance apart and every point of the outline within layout_tolerance of a sample
+line_floor_pt	0.5	pt	ACS Author Guidelines: lines no thinner than 0.5 pt
+type_floor_pt	6.5	pt	manuscript scripts/gen_figures.py line 295, where LEGEND_PT keeps legends above 6.5 pt; stricter than the ACS floor of 4.5 pt
+script_scale	0.7	1	Matplotlib mathtext draws sub- and superscripts at 0.7 of the base size (SHRINK_FACTOR in matplotlib/_mathtext.py)
+type_pt	9.3	pt	type_floor_pt divided by script_scale is 9.29, rounded up to 0.1 pt, so a subscript never falls below the floor
+note_pt	6.5	pt	type_floor_pt; used only for annotations that carry no sub- or superscript
+leading	1.24	1	baseline pitch as a multiple of the type size: the Atkinson Hyperlegible line height, hhea ascender 0.95 em minus descender -0.29 em, which is the height Matplotlib gives every line box, so lines stacked at this pitch never overlap
+data_line_pt	1.0	pt	twice line_floor_pt, so a data line reads heavier than frames, ticks, outlines and reference lines, which are drawn at line_floor_pt
+marker_pt	6.5	pt	type_floor_pt: a marker is as tall as the smallest type beside it
+strip_marker_pt	4.55	pt	marker_pt times script_scale; a strip point is identified by its lane, so its colour is not the only cue
+panel_aspect	0.618	1	plot height over width, the golden section; Tufte, The Visual Display of Quantitative Information (1983), chapter 9, advises plots wider than tall in about this proportion
+category_pitch	rule	pt	type_pt times leading, or the tallest measured label box when a label stacks a subscript under a superscript: one tick-label line per category row of a bar chart or heat map
+strip_lane_pitch	rule	pt	three category_pitch: the points of a strip lane spread over plus or minus strip_half of it, so the gap between neighbouring lanes, half the pitch less one strip_marker_pt, holds one line of type for a point label
+dumbbell_lane_pitch	rule	pt	two lines of note type (note_pt times leading) plus marker_pt plus two label_gap: the value above a marker, the marker and the value below it, each label_gap apart; component_breakdown uses the same pitch for its two markers per timer, stacked label_gap apart
+bar_thickness	rule	pt	note_pt times leading: one line of note type fits inside a bar
+ring_marker_pt	rule	pt	marker_pt divided by script_scale, one step above marker_pt on the same scale; a ring this size drawn around a marker clears it
+figure_depth	rule	pt	each figure is figure_width_in wide; its depth is corrected after the constrained layout is drawn until every plot area has its target height (panel_aspect times its width, or its lane count times its lane pitch); when the panel_aspect targets would pass figure_depth_max_pt they all shrink by one common factor, and lane and equal-scale targets never shrink
+label_room	rule	pt	a label beside a mark inside the axes needs its measured extent plus label_gap; the axis limit moves out until that space is free, and a logarithmic limit then runs out to the next 1-2-5 value
+label_directions	16	directions	search resolution of the point labels: spots on the 16 points of the compass, 22.5 degrees apart, counterclockwise from straight up; a spot is used only if it clears every text and marker by label_gap and stays inside the plot frame
+label_rings	8	rings	point labels: rings half a label height apart, so a label may sit up to three and a half label heights farther out than the first ring; the first free spot wins
+number_directions	24	directions	search resolution of the atom numbers: spots 15 degrees apart; a spot must clear every atom disk and every other number, and of those the one crossing the fewest bonds wins, then the nearer ring, then the one pointing away from the other atoms
+number_rings	4	rings	atom numbers: rings one label height apart, starting label_gap from the atom disk
+heat_label_angle	rule	deg	reaction_costs method names lie flat when the widest clears its column by one word space of type_pt; otherwise they turn by the least whole degree at which the column pitch times its sine reaches type_pt times leading, the pitch at which lines never overlap (the manuscript turns them by 55 degrees)
+panels_per_row	2	panels	figure_width_in (504 pt) holds two panels of at most colourbar_length_pt, the ACS single-column width; used where one panel per case is drawn
+legend_columns	rule	entries	the most columns for which every legend entry, at its measured width plus the Matplotlib handle and spacing defaults, fits figure_width_in
+colourbar_length_pt	240	pt	ACS Author Guidelines: a single-column graphic is at most 240 pt wide
+colourbar_thickness	rule	pt	note_pt times leading
+label_gap	rule	pt	note_pt times leading minus note_pt, the gap between two lines of note type; it separates a label from its mark
+arrow_em	1.0	em	reaction arrow length in mhchem titles, one em of the type size; its stroke is the underline thickness and its head is half the x-height, both from the Atkinson Hyperlegible font tables
+ratio_digits	3	digits	significant figures of a printed ratio, as the manuscript prints them (for example 7.78 and 0.299)
+method_markers	o s D ^ P v X h	marker	Matplotlib filled marker codes in the method order of palette.py (gpridge, cineb, ocineb, catlearn, mlfsm, dimer, sella, plain); in the method comparison figures the shape names the method, so colour is never the only cue
+method_dashes	solid;3.7 1.6;6.4 1.6 1 1.6;1 1.65;6.4 1.6 1 1.6 1 1.6;3.7 1.6;6.4 1.6 1 1.6;7.4 3.2	line widths	on and off lengths in the same order, from the Matplotlib dashed (3.7 1.6), dash-dot (6.4 1.6 1 1.6) and dotted (1 1.65) patterns plus a dash-dot-dot and a doubled dash; methods that share a panel never share a pattern
+ruhi_coral	#FF655D	sRGB	chemparseplot 1.13.2 plot/theme.py RUHI_COLORS
+ruhi_sunshine	#F1DB4B	sRGB	chemparseplot 1.13.2 plot/theme.py RUHI_COLORS
+ruhi_teal	#004D40	sRGB	chemparseplot 1.13.2 plot/theme.py RUHI_COLORS
+ruhi_sky	#1E88E5	sRGB	chemparseplot 1.13.2 plot/theme.py RUHI_COLORS
+ruhi_magenta	#D81B60	sRGB	chemparseplot 1.13.2 plot/theme.py RUHI_COLORS
+manuscript_cineb	#0072B2	sRGB	chemparseplot 1.13.2 plot/benchmark.py METHOD_COLORS, the colours of the manuscript comparison figures
+manuscript_ocineb	#56B4E9	sRGB	chemparseplot 1.13.2 plot/benchmark.py METHOD_COLORS
+manuscript_catlearn	#CC79A7	sRGB	chemparseplot 1.13.2 plot/benchmark.py METHOD_COLORS
+manuscript_mlfsm	#D55E00	sRGB	chemparseplot 1.13.2 plot/benchmark.py METHOD_COLORS
+manuscript_dimer	#E69F00	sRGB	chemparseplot 1.13.2 plot/benchmark.py METHOD_COLORS
+manuscript_sella	#785EF0	sRGB	chemparseplot 1.13.2 plot/benchmark.py METHOD_COLORS
+manuscript_plain	#999999	sRGB	chemparseplot 1.13.2 plot/benchmark.py METHOD_COLORS
+jmol_C	#909090	sRGB	Jmol element colours (jmol.sourceforge.net/jscolors), the start of the element rule
+jmol_O	#FF0D0D	sRGB	Jmol element colours
+jmol_N	#3050F8	sRGB	Jmol element colours
+jmol_S	#FFFF30	sRGB	Jmol element colours
+jmol_P	#FF8000	sRGB	Jmol element colours
+jmol_F	#90E050	sRGB	Jmol element colours
+jmol_Cl	#1FF01F	sRGB	Jmol element colours
+jmol_Br	#A62929	sRGB	Jmol element colours
+jmol_Si	#F0C8A0	sRGB	Jmol element colours
+jmol_Mg	#8AFF00	sRGB	Jmol element colours
+jmol_Pt	#D0D0E0	sRGB	Jmol element colours
+stone_c_l	5.079	dE76	Stone, Szafir and Setlur, 22nd Color and Imaging Conference (2014), doi:10.2352/CIC.2014.22.1.art00045, Table 3, C(50) on L*
+stone_k_l	0.751	dE76 deg	Stone, Szafir and Setlur (2014), Table 3, K(50) on L*
+stone_c_a	5.339	dE76	Stone, Szafir and Setlur (2014), Table 3, C(50) on a*
+stone_k_a	1.541	dE76 deg	Stone, Szafir and Setlur (2014), Table 3, K(50) on a*
+stone_c_b	5.349	dE76	Stone, Szafir and Setlur (2014), Table 3, C(50) on b*
+stone_k_b	2.871	dE76 deg	Stone, Szafir and Setlur (2014), Table 3, K(50) on b*
+mark_visual_angle_deg	0.333	deg	the smallest of the 11 target sizes Stone et al. measured (one third of a degree, about 2.9 mm at 50 cm)
+delta_e_floor	14	dE76	the largest per-axis noticeable difference ND(50, s) = C + K/s at mark_visual_angle_deg, 13.97 on b*, rounded up; a pair this far apart in CIELAB differs by at least one noticeable difference on the weighted scale
+contrast_graphics	3.0	ratio	WCAG 2.1 success criterion 1.4.11, non-text contrast
+contrast_text	4.5	ratio	WCAG 2.1 success criterion 1.4.3, contrast minimum
+blend_step	0.05	1	coarsest of the steps 1/10, 1/20, 1/40 at which neighbouring blends of any two bases differ by less than delta_e_floor; the candidate colours are the Ruhi colours, white, ink and their pairwise blends on this step
+ink_blend_fraction	0.25	1	blend of Ruhi teal towards Ruhi magenta with the least CIELAB chroma on the blend step, a neutral dark ink
+colour_ink	#364048	sRGB	the ink_blend_fraction blend; text, axes and outlines
+wiberg_ramp_start	0.60	1	lightest blend of white towards ink with contrast_graphics on white; the Wiberg scale runs from there (order 0) to ink (wiberg_scale_max)
+colour_scale_entries	256	entries	length of the lookup table of each colour scale, the Matplotlib default; a scale draws only these entries, so the Wiberg ramp check compares each identity colour with every one of them
+colour_gpridge	#004D40	sRGB	Ruhi teal, the GPRidge colour
+colour_cineb	#1576B4	sRGB	method rule: the candidate nearest in dE76 to the manuscript colour that has contrast_graphics on white and lies delta_e_floor from ink, from the Wiberg scale and from every method placed before it, in the order gpridge, cineb, ocineb, catlearn, mlfsm, dimer, sella, plain
+colour_ocineb	#4899C6	sRGB	method rule
+colour_catlearn	#B0718D	sRGB	method rule
+colour_mlfsm	#E37157	sRGB	method rule
+colour_dimer	#9D954A	sRGB	method rule
+colour_sella	#685CB0	sRGB	method rule
+colour_plain	#739D96	sRGB	method rule
+element_H	#FFFFFF	sRGB	white, as in Jmol
+element_C	#AFB3B6	sRGB	element rule: the candidate nearest in dE76 to the Jmol colour that has contrast_graphics against ink (outlines and atom numbers) and lies delta_e_floor from ink, from the Wiberg scale, from every method and from every element placed before it, in the order C, O, N, S, P, F, Cl, Br, Si, Mg, Pt
+element_O	#FF655D	sRGB	element rule
+element_N	#298EE6	sRGB	element rule
+element_S	#F1DB4B	sRGB	element rule
+element_P	#F99A55	sRGB	element rule
+element_F	#B5B848	sRGB	element rule
+element_Cl	#BCC672	sRGB	element rule
+element_Br	#E8686B	sRGB	element rule
+element_Si	#FAF2C0	sRGB	element rule
+element_Mg	#F4E478	sRGB	element rule
+element_Pt	#D2E7FA	sRGB	element rule
+ratio_favours_gpridge	#BC2B74	sRGB	heat-map end above a ratio of 1: of the candidates with contrast_text on white, the one farthest from every method, element and ink colour
+ratio_favours_comparator	#547F44	sRGB	heat-map end below a ratio of 1: of the candidates with contrast_text on white that lie delta_e_floor from every identity colour, the one farthest from ratio_favours_gpridge
+energy_ramp_end	#80594E	sRGB	energy scale end: of the candidates with contrast_text on white that lie delta_e_floor from every identity colour and both heat-map ends, the one farthest from all of them
+energy_ramp_start	0.70	1	lightest blend of white towards energy_ramp_end with contrast_graphics on white; the energy scale runs from there to energy_ramp_end
+ratio_reach_gpridge	0.50	1	reaction_costs: the heat-map scale runs from white at a ratio of 1 to this blend of white towards ratio_favours_gpridge, the darkest on blend_step on which ink keeps contrast_text, so every cell value is printed in ink
+ratio_reach_comparator	0.60	1	the same rule towards ratio_favours_comparator, for ratios below 1
+ratio_scale_limit	rule	log2	reaction_costs: symmetric colour limit at the largest absolute log2 ratio over the finite cells of both boards and both panels, so no cell saturates and the two figures share one scale; a colourbar shows it (this replaces the clamp at 5)
+ratio_ticks	rule	log2	reaction_costs colourbar ticks at powers of 2, every k-th exponent for the smallest k in 1, 2, 4 whose labels do not touch
+log_axis_limits	rule	1	paired_ratios and the other logarithmic axes: limits run outward from the data minimum and maximum to the next value of the series 1, 2, 5, 10, 20, 50 (paired_ratios spans 0.083 to 278, so 0.05 to 500), then out again by label_room; axes of core and rank counts are ticked at the measured counts and their limits move out by label_room only
+log_tick_labels	rule	1	tick labels on the 1-2-5 series, or on every whole mantissa when the axis holds fewer than three 1-2-5 values: the decades that clear each other by one word space of type_pt, then all the 5s, then all the 2s, then the other mantissas, each class kept only if every label in it clears the labels already kept
+covered_marker	rule	pt	method_cost_frontiers: a marker whose centre lies within marker_pt of a marker drawn after it is drawn at ring_marker_pt, so its edge shows around the covering one (CI-NEB under OCI-NEB on Baker–Chan)
+paired_label_below	0.5	ratio	manuscript scripts/gen_paired_ratios.py line 72 (LABEL_BELOW): the lowest ratio of a lane is named when it is below this
+band_observation_distance	0.1	angstrom	manuscript scripts/gen_figures.py line 298 (band_figures distance): the profile draws the oracle evaluations within this distance of the final path and counts the rest
+wiberg_scale_max	rule	1	top of the Wiberg colour scale: the largest order among the bonds drawn in all four geometry figures, printed by the WibergMax macro
+wiberg_tick_step	0.5	1	Wiberg colourbar ticks every wiberg_dot, so the dotted cut-off is a tick
+pop_efficiency_threshold	0.8	1	POP Centre of Excellence, POP metrics (pop-coe.eu/node/69): efficiencies above 0.8 are acceptable, lower values need a closer look
+wiberg_contact	2.5	radius sums	manuscript caption of fig:reaction-chemistry; radii from Cordero et al., Dalton Trans. 2008, 2832
+wiberg_omit	0.1	1	manuscript caption of fig:reaction-chemistry
+wiberg_dot	0.5	1	manuscript caption of fig:reaction-chemistry
+atom_radius_scale	0.5	1	disk radius as a fraction of the Cordero covalent radius, so two atoms at their radius sum leave half the bond as visible stick
+bond_pt_per_order	1.0	pt	line width in points equals the Wiberg order, so the width reads as the order
+dotted_bond_pt	0.5	pt	line_floor_pt; bonds below wiberg_dot are drawn at the floor in the Matplotlib dotted style (lines.dotted_pattern)
+structure_margin	rule	pt	the widest atom-number label of the figure plus label_gap, kept clear around every structure so a number fits beside an edge atom
+validation_hatch	////	hatch	Matplotlib hatch for the independent-validation part of a campaign bar, drawn in the GPRidge colour on white; the search part is solid
+step_atom_hatch	xxxx	hatch	Matplotlib hatch, in ink, for the Pt atoms that move more than step_angstrom; those atoms also get a data_line_pt outline, free atoms a line_floor_pt outline and fixed atoms none
+step_angstrom	0.5	angstrom	manuscript scripts/gen_pt_figures.py line 66
+tilt_deg	40	deg	manuscript scripts/gen_pt_figures.py line 167
+gallery_columns	rule	1	reaction galleries: the column count whose layout, figure_width_in wide and at most figure_depth_max_pt deep, draws its most crowded structure at the largest scale in points per angstrom; ties go to fewer columns
+strip_half	0.25	lane	strip-plot points spread over plus or minus a quarter of the lane pitch, which leaves half the pitch empty between lanes
+median_bar_half	rule	lane	strip_half plus half of strip_marker_pt over strip_lane_pitch, so a median bar reaches the outer edge of the outermost point on both sides
+strip_offsets	golden	1	the k-th point of a lane sits at frac(k times 0.618034) mapped onto plus or minus strip_half, a low-discrepancy sequence with no random seed
+timing_min_n	6	runs	standing rule for timings: at least six timed repetitions, interleaved, warm-up excluded
+timing_median	rule	s	standing rule: the mean of the third and fourth of six sorted samples (numpy.median for n = 6)
+timing_spread	rule	s	interquartile range from numpy.percentile at 25 and 75 with linear interpolation (Hyndman and Fan 1996, definition 7)
+rerun_warmup_passes	1	pass	the first pass of the Pt rerun warms caches and is not used
+rerun_timed_passes	6	pass	timed passes of the Pt rerun, timing_min_n

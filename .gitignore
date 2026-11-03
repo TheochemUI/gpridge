@@ -305,6 +305,8 @@ subprojects/fortcuh2.wrap
 # Environments
 .tmp/
 *.h5
+!paper/jcim/records/dimer_force_traces.h5
+!paper/jcim/records/band/hcn/band.h5
 compile_commands.json
 
 # EESSI overlay (eessi/pixi.toml)

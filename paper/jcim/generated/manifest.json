@@ -1,0 +1,28 @@
+{
+  "figures": [
+    "band-landscape.pdf",
+    "band-profile.pdf",
+    "campaign-calls.pdf",
+    "campaign-wall.pdf",
+    "catlearn_failures.pdf",
+    "component_breakdown-4x2-components.pdf",
+    "dimer_force_convergence.pdf",
+    "method_acceptance_baker.pdf",
+    "method_acceptance_birkholz.pdf",
+    "method_cost_frontiers.pdf",
+    "method_savings.pdf",
+    "paired_ratios.pdf",
+    "performance_profiles.pdf",
+    "pop_efficiency-pop.pdf",
+    "pt_calls.pdf",
+    "pt_cells.pdf",
+    "pt_structures.pdf",
+    "reaction_costs_baker.pdf",
+    "reaction_costs_birkholz.pdf",
+    "reaction_gallery_baker.pdf",
+    "reaction_gallery_birkholz.pdf",
+    "reaction_geometries.pdf",
+    "reaction_hard_geometries.pdf",
+    "retained-strong-weak-0.5.0.pdf"
+  ]
+}
