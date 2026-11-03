@@ -25,17 +25,18 @@ The 100 K half-width above uses this run's path rates in the same formula.
 
 ## Path tail
 
-The K = 112 coefficients append zeros to the K = 56 coefficients.
-Newton accepted no step on that doubling.
-The two orbits share their geometries.
-The zero step is skipped.
-The path tail is the K = 28 to K = 56 remainder, 6.951e-9.
+The K = 112 rung starts from the K = 56 coefficients with zeros appended, the same path.
+Its true residual is 3.34 x 10^-7, 232 times the K = 56 residual of 1.44 x 10^-9.
+At K = 112 the residual also tests the 56 cosine modes above the K = 56 section.
+The K = 56 solve leaves those modes free.
+The residual sits under the run 9 tolerance of 10^-6, so Newton took no step.
+The K = 112 rung kept the K = 56 path unchanged.
+The surrogate path has the same K = 112 residual, 3.34 x 10^-7, against 1.69 x 10^-7 at K = 56.
+The path tail is the K = 28 to K = 56 remainder, 6.95 x 10^-9.
 That path tail, the mode tail and the grid tail are the sum above.
 
-The same K = 112 doubling evaluated the residual before building a Jacobian.
-The residual was already under the tolerance.
+The K = 112 doubling evaluated the residual before building a Jacobian.
 The rung bought 450 gradients and no Hessian.
-The rung moved nothing.
 The cumulative direct count is 21202 gradients and 356 Hessians.
 
 ## Grid signs
