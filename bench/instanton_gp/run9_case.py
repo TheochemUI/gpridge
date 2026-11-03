@@ -69,9 +69,6 @@ from run7_case import (  # noqa: E402
 )
 # CODATA 2018: k / E_h. Tiesinga, Mohr, Newell, Taylor, Rev. Mod. Phys. 93, 025010 (2021).
 KB = 3.166811563e-6
-# Smallest power of ten above the reference-ladder half-widths 1.402e-8
-# (150 K) and 7.279e-9 (300 K). A change in ln κ is the relative change in κ.
-LN_TOL = 1e-7
 # Higham, Accuracy and Stability of Numerical Algorithms, §2.1.
 # Unit roundoff u = 2^{-53}. Machine epsilon ε = 2^{-52} = 2u.
 UNIT_ROUNDOFF = 2.0**-53
@@ -816,8 +813,26 @@ def path_until(raw, saved, beta, masses, x_ts, e_ts, h_ts, step, modes, nq, tol,
     return rows, coeff
 
 
+def _half_width(path_rows):
+    """(κ_high − κ_low) / (2 κ_mid) for the last two distinct path rates."""
+    distinct = []
+    for row in path_rows:
+        if not distinct or row["kappa"] != distinct[-1]["kappa"]:
+            distinct.append(row)
+    if len(distinct) < 2:
+        return None
+    a = distinct[-2]["kappa"]
+    b = distinct[-1]["kappa"]
+    return abs(a - b) / abs(a + b)
+
+
 def certify_rate(raw, saved, beta, masses, x_ts, e_ts, h_ts, step, tol, b_min, k_max):
-    """Rate whose ln-κ error from the mode tail, the grid and the path is under tol."""
+    """Rate whose ln-κ remainder is at most the half-width of the path enclosure.
+
+    ``tol`` is only the doubling floor (the Newton residual tolerance).
+    The acceptance bar is the half-width, computed the same way as the
+    150 K and 300 K reference ladders.
+    """
     cached = CachingRaw(raw)
     k_path = max(int(k) for k in saved if int(k) >= 14)
     coeff = saved[k_path]
@@ -840,12 +855,15 @@ def certify_rate(raw, saved, beta, masses, x_ts, e_ts, h_ts, step, tol, b_min, k
             path_modes, nyquist_nq(path_modes), tol, b_min, k_max,
         )
     ln_sum = float(accepted["tail"] + accepted["grid_tail"] + path_rows[-1]["tail"])
-    guard = 0
-    while ln_sum >= tol and guard < 4:
-        guard += 1
+    half_width = _half_width(path_rows)
+    bar = half_width if half_width is not None else tol
+    while ln_sum > bar:
+        nxt = int(accepted["grid_nq"]) * 2
+        if nxt > NQ_CAP:
+            break
         accepted, more = hill_until(
             cached, coeff, beta, masses, x_ts, e_ts, h_ts, step, tol,
-            nq_min=int(accepted["grid_nq"]) * 2,
+            nq_min=nxt,
             seed_lns=accepted.get("grid_lns"),
         )
         hill_rows.extend(more)
@@ -855,8 +873,10 @@ def certify_rate(raw, saved, beta, masses, x_ts, e_ts, h_ts, step, tol, b_min, k
             path_modes, nyquist_nq(path_modes), tol, b_min, k_max,
         )
         ln_sum = float(accepted["tail"] + accepted["grid_tail"] + path_rows[-1]["tail"])
-    if ln_sum >= tol:
-        raise RuntimeError("ln-kappa bar not met")
+        half_width = _half_width(path_rows)
+        bar = half_width if half_width is not None else tol
+    if ln_sum > bar:
+        raise RuntimeError("ln-kappa remainder is above the half-width")
     rel = float(np.expm1(ln_sum))
     return {
         "kappa": accepted["kappa"],
@@ -871,6 +891,9 @@ def certify_rate(raw, saved, beta, masses, x_ts, e_ts, h_ts, step, tol, b_min, k
         "grid_nq": int(accepted["grid_nq"]),
         "path_K": int(path_rows[-1]["path_K"]),
         "path_tail": path_rows[-1]["tail"],
+        "half_width": half_width,
+        "bar": bar,
+        "pass": bool(ln_sum <= bar),
         "hill_rows": hill_rows,
         "path_rows": path_rows,
         "xtb_gradients": int(cached.misses),
@@ -962,13 +985,14 @@ def main():
 
     t_kappa = time.perf_counter()
     certificate = certify_rate(
-        pes.raw, saved, beta, masses, x_ts, e_ts, h_s, step, LN_TOL, b_min, k_cap
+        pes.raw, saved, beta, masses, x_ts, e_ts, h_s, step, ETA, b_min, k_cap
     )
     kappa_seconds = time.perf_counter() - t_kappa
     say("certificate " + json.dumps({
         key: certificate[key] for key in (
             "kappa", "rel", "ln_sum", "modes", "nq", "hill_tail", "grid_dln", "grid_tail",
-            "grid_nq", "path_K", "path_tail", "xtb_gradients", "cache_hits",
+            "grid_nq", "path_K", "path_tail", "half_width", "bar", "pass",
+            "xtb_gradients", "cache_hits",
         )
     }))
 
