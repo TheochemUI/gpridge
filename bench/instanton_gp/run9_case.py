@@ -73,6 +73,7 @@ KB = 3.166811563e-6
 # (150 K) and 7.279e-9 (300 K). A change in ln κ is the relative change in κ.
 LN_TOL = 1e-7
 # Higham, Accuracy and Stability of Numerical Algorithms, §2.1.
+# Unit roundoff u = 2^{-53}. Machine epsilon ε = 2^{-52} = 2u.
 UNIT_ROUNDOFF = 2.0**-53
 MACHINE_EPS = 2.0**-52
 # Cost backstop on one Hessian quadrature. A 3584-point sample spends about
@@ -774,7 +775,7 @@ def hill_until(raw, coeff, beta, masses, x_ts, e_ts, h_ts, step, tol, modes_min=
     raise RuntimeError("Hill cutoff did not meet the ln-kappa bar")
 
 
-def path_until(raw, saved, beta, masses, x_ts, e_ts, h_ts, step, modes, nq, tol, b_min):
+def path_until(raw, saved, beta, masses, x_ts, e_ts, h_ts, step, modes, nq, tol, b_min, k_max):
     """Path degrees at one Hill cutoff, extended until the ln-κ tail is under tol."""
     keys = sorted(int(k) for k in saved if int(k) >= 14)
     coeff = saved[keys[-1]]
@@ -792,7 +793,9 @@ def path_until(raw, saved, beta, masses, x_ts, e_ts, h_ts, step, modes, nq, tol,
     bare = TruePotential(raw, step=step)
     while rows[-1]["tail"] is None or rows[-1]["tail"] >= tol:
         k = next_mode(int(coeff.shape[0]))
-        if k > 1024:
+        # Same Matsubara ceiling as the direct search: ω_k^2 above ||H||/η
+        # cannot move ln κ by η. There is no separate degree cap.
+        if k > k_max:
             raise RuntimeError("path degree did not meet the ln-kappa bar")
         coeff = grow(np.array(coeff, copy=True), k)
         misses = raw.misses
@@ -813,7 +816,7 @@ def path_until(raw, saved, beta, masses, x_ts, e_ts, h_ts, step, modes, nq, tol,
     return rows, coeff
 
 
-def certify_rate(raw, saved, beta, masses, x_ts, e_ts, h_ts, step, tol, b_min):
+def certify_rate(raw, saved, beta, masses, x_ts, e_ts, h_ts, step, tol, b_min, k_max):
     """Rate whose ln-κ error from the mode tail, the grid and the path is under tol."""
     cached = CachingRaw(raw)
     k_path = max(int(k) for k in saved if int(k) >= 14)
@@ -821,23 +824,20 @@ def certify_rate(raw, saved, beta, masses, x_ts, e_ts, h_ts, step, tol, b_min):
     accepted, hill_rows = hill_until(
         cached, coeff, beta, masses, x_ts, e_ts, h_ts, step, tol
     )
-    # Path degrees are compared at a section of at most 112. Above that the
-    # cosine coefficients of this orbit are below 1e-8 and the eigensolve
-    # no longer changes the path comparison at the bar.
-    path_modes = min(int(accepted["modes"]), 112)
+    path_modes = int(accepted["modes"])
     path_nq = nyquist_nq(path_modes)
     path_rows, coeff = path_until(
         cached, saved, beta, masses, x_ts, e_ts, h_ts, step,
-        path_modes, path_nq, tol, b_min,
+        path_modes, path_nq, tol, b_min, k_max,
     )
     if int(coeff.shape[0]) != k_path:
         accepted, hill_rows = hill_until(
             cached, coeff, beta, masses, x_ts, e_ts, h_ts, step, tol
         )
-        path_modes = min(int(accepted["modes"]), 112)
+        path_modes = int(accepted["modes"])
         path_rows, coeff = path_until(
             cached, saved, beta, masses, x_ts, e_ts, h_ts, step,
-            path_modes, nyquist_nq(path_modes), tol, b_min,
+            path_modes, nyquist_nq(path_modes), tol, b_min, k_max,
         )
     ln_sum = float(accepted["tail"] + accepted["grid_tail"] + path_rows[-1]["tail"])
     guard = 0
@@ -849,10 +849,10 @@ def certify_rate(raw, saved, beta, masses, x_ts, e_ts, h_ts, step, tol, b_min):
             seed_lns=accepted.get("grid_lns"),
         )
         hill_rows.extend(more)
-        path_modes = min(int(accepted["modes"]), 112)
+        path_modes = int(accepted["modes"])
         path_rows, coeff = path_until(
             cached, saved, beta, masses, x_ts, e_ts, h_ts, step,
-            path_modes, nyquist_nq(path_modes), tol, b_min,
+            path_modes, nyquist_nq(path_modes), tol, b_min, k_max,
         )
         ln_sum = float(accepted["tail"] + accepted["grid_tail"] + path_rows[-1]["tail"])
     if ln_sum >= tol:
@@ -947,10 +947,12 @@ def main():
         "kb": KB, "amplitude": amp_info["amplitude"], "b_min": b_min, "rmsd": perm_rmsd,
     }))
 
-    k_max = 112
+    # A Matsubara mode with nu^2 above ||H|| / eta cannot move ln kappa by eta.
+    nu_cut = float(np.sqrt(hess_norm / ETA))
+    k_cap = int(np.ceil(nu_cut * beta / (2.0 * np.pi)))
     t_direct = time.perf_counter()
     saved, direct_stages, direct_calls = search_direct(
-        pes.raw, seed.copy(), beta, masses, step, ETA, b_min, k_max
+        pes.raw, seed.copy(), beta, masses, step, ETA, b_min, k_cap
     )
     direct_seconds = time.perf_counter() - t_direct
     say("direct_search " + json.dumps({"seconds": direct_seconds, "calls": direct_calls}))
@@ -960,7 +962,7 @@ def main():
 
     t_kappa = time.perf_counter()
     certificate = certify_rate(
-        pes.raw, saved, beta, masses, x_ts, e_ts, h_s, step, LN_TOL, b_min
+        pes.raw, saved, beta, masses, x_ts, e_ts, h_s, step, LN_TOL, b_min, k_cap
     )
     kappa_seconds = time.perf_counter() - t_kappa
     say("certificate " + json.dumps({
@@ -994,7 +996,7 @@ def main():
     t_gp = time.perf_counter()
     orbit = Orbit8(x_ts, e_ts, g_s, h_s, cperm)
     gp_coeff, gp_stages, gp_calls = gp_rungs(
-        pes.raw, orbit, seed.copy(), beta, masses, step, ETA, b_min, k_max
+        pes.raw, orbit, seed.copy(), beta, masses, step, ETA, b_min, max(saved)
     )
     gp_seconds = time.perf_counter() - t_gp
     summary = {
