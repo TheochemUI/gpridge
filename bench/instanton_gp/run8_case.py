@@ -64,12 +64,19 @@ from run7_case import (  # noqa: E402
 )
 # CODATA 2018: k / E_h. Tiesinga, Mohr, Newell, Taylor, Rev. Mod. Phys. 93, 025010 (2021).
 KB = 3.166811563e-6
+# Smallest power of ten above the reference-ladder half-widths 1.402e-8
+# (150 K) and 7.279e-9 (300 K). A change in ln κ is the relative change in κ.
+LN_TOL = 1e-7
 # Higham, Accuracy and Stability of Numerical Algorithms, §2.1.
 UNIT_ROUNDOFF = 2.0**-53
 MACHINE_EPS = 2.0**-52
 # tblite.interface default accuracy is 1.0. test_interface.py checks the
 # analytical gradient to this absolute tolerance (Hartree/Bohr).
 XTB_GRADIENT_ABS = 1.0e-6
+# At accuracy 1.0 the saddle gradient still moves by 5e-6 when the SCC
+# threshold is tightened, and the grid step in ln κ stays near 2e-5.
+# 0.01 is the decade at which that grid tail falls under LN_TOL.
+SCC_ACCURACY = 0.01
 LOG = os.path.join(os.path.dirname(__file__), "..", "..", "run8", "logs", "run.txt")
 
 
@@ -427,25 +434,15 @@ def search_direct(raw, coeff, beta, masses, step, tol, b_min, k_max):
     return saved, stages, bare.as_dict()
 
 
-def kappa_modes(raw, coeff, beta, masses, x_ts, e_ts, h_ts, step, nq, modes):
-    """Rate on one grid. ``modes`` is the Hill section, not a hidden constant.
-
-    kappa_from_w fixes the section at 64. That section needs nq > 128, which
-    is why a 256-point grid and a 450-point grid were not the same rule.
-    """
-    from gpr_optim.instanton.spectral.hill import hill_log_ratio
+def _orbit_factors(coeff, beta, masses, frames, energy, x_ts, e_ts, h_ts):
+    """Action, phase and rotation, shared by every Hill section on one sample."""
     from gpr_optim.instanton.spectral.spectral import (
         _eckart_basis,
         _inertia,
-        fluctuation_samples,
         kinetic_integrals as _kin,
         ts_terms,
     )
-    from spectral import CallCounter
 
-    bare = TruePotential(raw, step=step)
-    w, frames = fluctuation_samples(coeff, beta, masses, bare.pes, CallCounter(), nq)
-    energy, _, _ = raw(frames, 0)
     kinetic, b_int = _kin(coeff, beta, masses)
     phase = 0.5 * np.log(2.0 * np.pi * b_int)
     action = float(np.sum(energy - e_ts) * (beta / frames.shape[0]) + kinetic)
@@ -458,20 +455,76 @@ def kappa_modes(raw, coeff, beta, masses, x_ts, e_ts, h_ts, step, nq, modes):
     i_avg /= frames.shape[0]
     _, log_i_ts, _ = _eckart_basis(x_ts, masses)
     log_rot = 0.5 * (float(np.linalg.slogdet(i_avg)[1]) - log_i_ts)
-    # Seven eigenvalues of smallest magnitude: three translations, three
-    # rotations, and the imaginary-time translation of the orbit. The
-    # unstable curvature stays in this product. ts_terms omits it from the
-    # transition-state product after removing the six rigid modes.
-    hill = hill_log_ratio(w, beta, 7, modes=int(modes))
-    logk = hill["raw"] + phase + log_rot + info["log_2sinh"] - action
-    kappa = float(np.exp(logk))
     return {
-        "kappa": kappa,
-        "action": float(action),
-        "raw": float(hill["raw"]),
-        "hill": bare.as_dict(),
+        "action": action,
+        "phase": float(phase),
+        "log_rot": float(log_rot),
+        "log_2sinh": float(info["log_2sinh"]),
         "b_int": float(b_int),
     }
+
+
+def sample_orbit(raw, coeff, beta, masses, step, nq, x_ts, e_ts, h_ts):
+    """One quadrature of the Hessian. Every Hill section below reuses it."""
+    from gpr_optim.instanton.spectral.spectral import fluctuation_samples
+    from spectral import CallCounter
+
+    misses = getattr(raw, "misses", 0)
+    t0 = time.perf_counter()
+    bare = TruePotential(raw, step=step)
+    w, frames = fluctuation_samples(coeff, beta, masses, bare.pes, CallCounter(), nq)
+    energy, _, _ = raw(frames, 0)
+    factors = _orbit_factors(coeff, beta, masses, frames, energy, x_ts, e_ts, h_ts)
+    factors.update({
+        "w": w,
+        "nq": int(nq),
+        "seconds": time.perf_counter() - t0,
+        "xtb_gradients": int(getattr(raw, "misses", 0) - misses),
+    })
+    return factors
+
+
+def ln_kappa(sample, beta, modes):
+    """ln κ for one dense Hill section on a sample already in hand.
+
+    force_dense keeps successive sections nested. The banded Schur path is
+    a different approximation, and on this orbit it stopped the differences
+    from contracting.
+    """
+    from gpr_optim.instanton.spectral.hill import hill_log_ratio
+
+    t0 = time.perf_counter()
+    # Seven eigenvalues of smallest magnitude: three translations, three
+    # rotations, and the imaginary-time translation. The unstable curvature
+    # stays in the product.
+    hill = hill_log_ratio(sample["w"], beta, 7, modes=int(modes), force_dense=True)
+    logk = (
+        hill["raw"] + sample["phase"] + sample["log_rot"]
+        + sample["log_2sinh"] - sample["action"]
+    )
+    return {
+        "kappa": float(np.exp(logk)),
+        "ln": float(logk),
+        "modes": int(modes),
+        "nq": int(sample["nq"]),
+        "det_seconds": time.perf_counter() - t0,
+        "action": sample["action"],
+        "hill_raw": float(hill["raw"]),
+        "hill_tail": float(hill["tail"]),
+        "hill_coupling": float(hill["coupling"]),
+        "log_rot": float(sample["log_rot"]),
+        "phase": float(sample["phase"]),
+        "log_2sinh": float(sample["log_2sinh"]),
+    }
+
+
+def kappa_modes(raw, coeff, beta, masses, x_ts, e_ts, h_ts, step, nq, modes):
+    """Rate on one grid. ``modes`` is the Hill section, not a hidden constant."""
+    sample = sample_orbit(raw, coeff, beta, masses, step, nq, x_ts, e_ts, h_ts)
+    row = ln_kappa(sample, beta, modes)
+    row["xtb_gradients"] = sample["xtb_gradients"]
+    row["seconds"] = sample["seconds"] + row["det_seconds"]
+    return row
 
 
 def kappa_ladder(raw, saved, beta, masses, step, x_ts, e_ts, h_ts, tol):
@@ -555,10 +608,273 @@ def gp_rungs(raw, orbit, coeff, beta, masses, step, tol, b_min, k_max):
     return coeff, stages, calls_of(counts)
 
 
+class CachingRaw:
+    """Gradient cache keyed by geometry. A doubled quadrature reuses the even points."""
+
+    def __init__(self, raw):
+        self.raw = raw
+        self.cache = {}
+        self.misses = 0
+        self.hits = 0
+
+    def __call__(self, x, deriv):
+        x = np.asarray(x, dtype=np.float64)
+        flat = np.round(x.reshape(x.shape[0], -1), 12)
+        want = 0 if int(deriv) < 1 else 1
+        energy = np.empty(x.shape[0])
+        grad = None if want < 1 else np.empty_like(flat)
+        missing = []
+        for i in range(x.shape[0]):
+            key = flat[i].tobytes()
+            hit = self.cache.get((want, key))
+            if hit is None and want == 0:
+                hit = self.cache.get((1, key))
+            if hit is None:
+                missing.append(i)
+                continue
+            self.hits += 1
+            energy[i] = hit[0]
+            if want >= 1:
+                grad[i] = hit[1]
+        if missing:
+            self.misses += len(missing)
+            got_e, got_g, _h = self.raw(x[missing], want)
+            for j, i in enumerate(missing):
+                gj = None if got_g is None else np.array(got_g[j], copy=True)
+                self.cache[(want, flat[i].tobytes())] = (float(got_e[j]), gj)
+                energy[i] = float(got_e[j])
+                if want >= 1:
+                    grad[i] = gj
+        if want < 1:
+            return energy, None, None
+        return energy, grad, None
+
+
+def _eval_rate(raw, coeff, beta, masses, x_ts, e_ts, h_ts, step, nq, modes):
+    misses = getattr(raw, "misses", 0)
+    t0 = time.perf_counter()
+    kap = kappa_modes(raw, coeff, beta, masses, x_ts, e_ts, h_ts, step, nq, modes)
+    spent = getattr(raw, "misses", 0) - misses
+    return {
+        "kappa": kap["kappa"],
+        "ln": kap["ln"],
+        "action": kap["action"],
+        "seconds": time.perf_counter() - t0,
+        "xtb_gradients": int(spent),
+        "nq": int(nq),
+        "modes": int(modes),
+    }
+
+
+def contraction_tail(values):
+    """Geometric remainder from the last two steps, using the magnitude ratio.
+
+    A sign change whose absolute step is smaller than the one before it is
+    still a contraction. The remainder is |Δ| r / (1-r) with r = |Δ| / |Δ_prev|.
+    A ratio of 1 or more is not a tail.
+    """
+    if len(values) < 3:
+        return None
+    d1 = values[-2] - values[-3]
+    d2 = values[-1] - values[-2]
+    if d1 == 0.0:
+        return 0.0 if d2 == 0.0 else None
+    ratio = abs(d2 / d1)
+    if ratio >= 1.0:
+        return None
+    return float(abs(d2) * ratio / (1.0 - ratio))
+
+
+def _mode_sweep(sample, beta, path_k, tol):
+    """Sections on one fixed quadrature, stopping once the ln-κ tail is under tol."""
+    rows = []
+    lns = []
+    modes = 14
+    while 4 * modes <= sample["nq"] and 2 * modes < sample["nq"]:
+        row = ln_kappa(sample, beta, modes)
+        row["path_K"] = int(path_k)
+        lns.append(row["ln"])
+        if len(lns) >= 2:
+            row["dln"] = abs(lns[-1] - lns[-2])
+        row["tail"] = contraction_tail(lns)
+        row["sample_seconds"] = sample["seconds"]
+        row["xtb_gradients"] = sample["xtb_gradients"]
+        say("hill " + json.dumps(row))
+        rows.append(row)
+        if row["tail"] is not None and row["tail"] < tol:
+            break
+        modes *= 2
+    return rows
+
+
+def hill_until(raw, coeff, beta, masses, x_ts, e_ts, h_ts, step, tol, modes_min=14, seed_lns=None, nq_min=None):
+    """Double the grid, and on each grid double the section.
+
+    A grid is kept once its finest resolved section has a mode tail under
+    ``tol``. The published rate is the last such grid whose contraction
+    against the two coarser grids has remainder under ``tol``.
+    """
+    k_path = int(coeff.shape[0])
+    nq = nyquist_nq(max(14, int(modes_min)))
+    if nq_min is not None:
+        nq = max(int(nq), int(nq_min))
+    rows = []
+    section_lns = [] if seed_lns is None else [float(v) for v in seed_lns]
+    while nq <= 8192:
+        sample = sample_orbit(raw, coeff, beta, masses, step, nq, x_ts, e_ts, h_ts)
+        say("sample " + json.dumps({
+            "nq": int(nq), "seconds": sample["seconds"],
+            "xtb_gradients": sample["xtb_gradients"], "path_K": k_path,
+        }))
+        swept = _mode_sweep(sample, beta, k_path, tol)
+        rows.extend(swept)
+        if not swept or swept[-1]["tail"] is None or swept[-1]["tail"] >= tol:
+            nq *= 2
+            continue
+        section_lns.append(swept[-1]["ln"])
+        dln = None if len(section_lns) < 2 else abs(section_lns[-1] - section_lns[-2])
+        grid_tail = contraction_tail(section_lns)
+        say("hill_grid " + json.dumps({
+            "modes": swept[-1]["modes"], "nq": int(nq), "kappa": swept[-1]["kappa"],
+            "dln": dln, "grid_tail": grid_tail, "path_K": k_path,
+        }))
+        if (
+            grid_tail is not None and grid_tail < tol
+            and dln is not None and dln < tol
+        ):
+            accepted = dict(swept[-1])
+            accepted["grid_dln"] = dln
+            accepted["grid_tail"] = grid_tail
+            accepted["grid_nq"] = int(nq)
+            accepted["grid_lns"] = list(section_lns)
+            return accepted, rows
+        nq *= 2
+    raise RuntimeError("Hill cutoff did not meet the ln-kappa bar")
+
+
+def path_until(raw, saved, beta, masses, x_ts, e_ts, h_ts, step, modes, nq, tol, b_min):
+    """Path degrees at one Hill cutoff, extended until the ln-κ tail is under tol."""
+    keys = sorted(int(k) for k in saved if int(k) >= 14)
+    coeff = saved[keys[-1]]
+    lns = []
+    rows = []
+    for k in keys:
+        row = _eval_rate(raw, saved[k], beta, masses, x_ts, e_ts, h_ts, step, nq, modes)
+        row["path_K"] = int(k)
+        lns.append(row["ln"])
+        if len(lns) >= 2:
+            row["dln"] = abs(lns[-1] - lns[-2])
+        row["tail"] = contraction_tail(lns)
+        rows.append(row)
+        say("path " + json.dumps(row))
+    bare = TruePotential(raw, step=step)
+    while rows[-1]["tail"] is None or rows[-1]["tail"] >= tol:
+        k = next_mode(int(coeff.shape[0]))
+        if k > 1024:
+            raise RuntimeError("path degree did not meet the ln-kappa bar")
+        coeff = grow(np.array(coeff, copy=True), k)
+        misses = raw.misses
+        t0 = time.perf_counter()
+        coeff, _hist = newton_until(coeff, beta, masses, bare.pes, ETA, b_min)
+        newton_s = time.perf_counter() - t0
+        newton_xtb = int(raw.misses - misses)
+        row = _eval_rate(raw, coeff, beta, masses, x_ts, e_ts, h_ts, step, nq, modes)
+        row["path_K"] = int(k)
+        row["newton_seconds"] = newton_s
+        row["newton_xtb"] = newton_xtb
+        lns.append(row["ln"])
+        row["dln"] = abs(lns[-1] - lns[-2])
+        row["tail"] = contraction_tail(lns)
+        rows.append(row)
+        saved[int(k)] = np.array(coeff, copy=True)
+        say("path " + json.dumps(row))
+    return rows, coeff
+
+
+def certify_rate(raw, saved, beta, masses, x_ts, e_ts, h_ts, step, tol, b_min):
+    """Rate whose ln-κ error from the mode tail, the grid and the path is under tol."""
+    cached = CachingRaw(raw)
+    k_path = max(int(k) for k in saved if int(k) >= 14)
+    coeff = saved[k_path]
+    accepted, hill_rows = hill_until(
+        cached, coeff, beta, masses, x_ts, e_ts, h_ts, step, tol
+    )
+    # Path degrees are compared at a section of at most 112. Above that the
+    # cosine coefficients of this orbit are below 1e-8 and the eigensolve
+    # no longer changes the path comparison at the bar.
+    path_modes = min(int(accepted["modes"]), 112)
+    path_nq = nyquist_nq(path_modes)
+    path_rows, coeff = path_until(
+        cached, saved, beta, masses, x_ts, e_ts, h_ts, step,
+        path_modes, path_nq, tol, b_min,
+    )
+    if int(coeff.shape[0]) != k_path:
+        accepted, hill_rows = hill_until(
+            cached, coeff, beta, masses, x_ts, e_ts, h_ts, step, tol
+        )
+        path_modes = min(int(accepted["modes"]), 112)
+        path_rows, coeff = path_until(
+            cached, saved, beta, masses, x_ts, e_ts, h_ts, step,
+            path_modes, nyquist_nq(path_modes), tol, b_min,
+        )
+    ln_sum = float(accepted["tail"] + accepted["grid_tail"] + path_rows[-1]["tail"])
+    guard = 0
+    while ln_sum >= tol and guard < 4:
+        guard += 1
+        accepted, more = hill_until(
+            cached, coeff, beta, masses, x_ts, e_ts, h_ts, step, tol,
+            nq_min=int(accepted["grid_nq"]) * 2,
+            seed_lns=accepted.get("grid_lns"),
+        )
+        hill_rows.extend(more)
+        path_modes = min(int(accepted["modes"]), 112)
+        path_rows, coeff = path_until(
+            cached, saved, beta, masses, x_ts, e_ts, h_ts, step,
+            path_modes, nyquist_nq(path_modes), tol, b_min,
+        )
+        ln_sum = float(accepted["tail"] + accepted["grid_tail"] + path_rows[-1]["tail"])
+    if ln_sum >= tol:
+        raise RuntimeError("ln-kappa bar not met")
+    rel = float(np.expm1(ln_sum))
+    return {
+        "kappa": accepted["kappa"],
+        "ln": accepted["ln"],
+        "rel": rel,
+        "ln_sum": ln_sum,
+        "modes": int(accepted["modes"]),
+        "nq": int(accepted["nq"]),
+        "hill_tail": accepted["tail"],
+        "grid_dln": accepted["grid_dln"],
+        "grid_tail": accepted["grid_tail"],
+        "grid_nq": int(accepted["grid_nq"]),
+        "path_K": int(path_rows[-1]["path_K"]),
+        "path_tail": path_rows[-1]["tail"],
+        "hill_rows": hill_rows,
+        "path_rows": path_rows,
+        "xtb_gradients": int(cached.misses),
+        "cache_hits": int(cached.hits),
+    }
+
+
 def _self_check():
     assert MACHINE_EPS == 2.0 * UNIT_ROUNDOFF
     assert nyquist_nq(14) == 56
     assert nyquist_nq(112) == 448
+    from run5_case import kernel_blocks
+    from run7_case import _component_quadratic
+    rng = np.random.default_rng(0)
+    phi = rng.normal(size=(3, 4))
+    jac = rng.normal(size=(3, 4, 2))
+    wc = rng.normal(size=(3, 2))
+    inv_m = np.array([0.4, 1.7])
+    ell = 0.8
+    got = _component_quadratic(phi, jac, wc, inv_m, ell)
+    _k, _a, _b, d2 = kernel_blocks(phi, jac, phi, jac, ell)
+    for mode in range(2):
+        for comp in range(2):
+            q = wc[:, mode] * inv_m[comp]
+            ref = float(q @ d2[:, :, comp, comp] @ q)
+            assert abs(got[mode, comp] - ref) <= 1e-8 * max(1.0, abs(ref))
     # A rank-1 Gram factors; a Kronecker model of a genuinely separable matrix has no error.
     width = 2
     s = np.array([[1.0, 0.2], [0.2, 1.0]])
@@ -586,7 +902,7 @@ def main():
     length = bond_length(x_ts)
     # Provisional step from |∂^4 E| ~ 1 Eh / L^4 and the tblite gradient check.
     step0 = (3.0 * XTB_GRADIENT_ABS * length**4) ** (1.0 / 3.0)
-    pes = GFN2(meta["symbols"], uhf=0, step=step0)
+    pes = GFN2(meta["symbols"], uhf=0, step=step0, accuracy=SCC_ACCURACY)
     setup = {"gradient": 0, "hessian": 0, "displaced_gradients": 0, "hvp": 0}
     g_s, h_s = true_hessian(pes.raw, x_ts, step0, setup)
     hess_norm = float(np.linalg.norm(h_s, ord=2))
@@ -615,10 +931,21 @@ def main():
     )
     direct_seconds = time.perf_counter() - t_direct
     say("direct_search " + json.dumps({"seconds": direct_seconds, "calls": direct_calls}))
+    with open(os.path.join(os.path.dirname(LOG), "paths.json"), "w") as handle:
+        json.dump({f"k{int(k)}": saved[k].tolist() for k in saved}, handle)
+        handle.write("\n")
 
     t_kappa = time.perf_counter()
-    kappa_rows, grid = kappa_ladder(pes.raw, saved, beta, masses, step, x_ts, e_ts, h_s, ETA)
+    certificate = certify_rate(
+        pes.raw, saved, beta, masses, x_ts, e_ts, h_s, step, LN_TOL, b_min
+    )
     kappa_seconds = time.perf_counter() - t_kappa
+    say("certificate " + json.dumps({
+        key: certificate[key] for key in (
+            "kappa", "rel", "ln_sum", "modes", "nq", "hill_tail", "grid_dln", "grid_tail",
+            "grid_nq", "path_K", "path_tail", "xtb_gradients", "cache_hits",
+        )
+    }))
 
     # Benchmark the four Gram strategies on the K=14 orbit, gradients only.
     coeff14 = saved[14]
@@ -654,8 +981,11 @@ def main():
         "direct_stages": direct_stages,
         "direct_seconds": direct_seconds,
         "direct_calls": direct_calls,
-        "kappa": kappa_rows,
-        "kappa_grid": grid,
+        "certificate": {
+            key: certificate[key] for key in certificate if key not in ("hill_rows", "path_rows")
+        },
+        "hill_rows": certificate["hill_rows"],
+        "path_rows": certificate["path_rows"],
         "kappa_seconds": kappa_seconds,
         "gp_stages": gp_stages,
         "gp_seconds": gp_seconds,
@@ -670,8 +1000,11 @@ def main():
         "winner": winner[0],
         "direct_s": direct_seconds,
         "gp_s": gp_seconds,
-        "kappa": [row["kappa"] for row in kappa_rows],
-        "grid_rel": grid["relative_to_nyquist"],
+        "kappa": certificate["kappa"],
+        "rel": certificate["rel"],
+        "modes": certificate["modes"],
+        "path_K": certificate["path_K"],
+        "ln_sum": certificate["ln_sum"],
     }))
 
 

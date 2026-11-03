@@ -12,3 +12,5 @@ The Hessian step uses the tblite gradient
 check of 1e-6 Eh/Bohr.
 The force gate divides the residual tolerance
 by the 1-norm of the quadrature weights.
+The Hill section and its grid double until
+the tail of ln kappa is under 1e-7.
