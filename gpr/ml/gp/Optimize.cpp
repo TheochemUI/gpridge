@@ -383,6 +383,10 @@ bool GaussianProcessRegression::subsetFitUnchanged(
            last.model_profile == model_profile_ &&
            last.hssvd_backend == use_hssvd_backend_ &&
            detail::sameSexpatGeometry(last.atoms_config, atoms_config) &&
+           detail::sameSexpatGeometry(last.kernel_configuration,
+                                      sexpat_cov_func->getConfInfo(),
+                                      last.far_field_radius,
+                                      sexpat_cov_func->farFieldRadius()) &&
            samePriors(last, *sexpat_cov_func) &&
            last.sigma2 == lik_gaussian->getSigma2() &&
            last.theta == sexpat_cov_func->combineParameters() &&
@@ -424,6 +428,8 @@ void GaussianProcessRegression::recordConvergedSubsetFit(
     last.model_profile = model_profile_;
     last.hssvd_backend = use_hssvd_backend_;
     last.atoms_config = atoms_config;
+    last.kernel_configuration = sexpat_cov_func->getConfInfo();
+    last.far_field_radius = sexpat_cov_func->farFieldRadius();
 }
 
 void GaussianProcessRegression::optimize(const Observation& observation)
@@ -3566,7 +3572,10 @@ void GaussianProcessRegression::updateConfiguration(
     const AtomsConfiguration& kernel_conf = sexpat_cov_func != nullptr
                                                 ? sexpat_cov_func->getConfInfo()
                                                 : atoms_config;
-    if (!detail::sameSexpatGeometry(kernel_conf, conf_info) ||
+    const double far_radius =
+        sexpat_cov_func != nullptr ? sexpat_cov_func->farFieldRadius() : 0.0;
+    if (!detail::sameSexpatGeometry(kernel_conf, conf_info, far_radius,
+                                    far_radius) ||
         (atomic_environment_model_ &&
          !sameAtomicEnvironmentGeometry(atoms_config, conf_info))) {
         // Pair features determine every posterior representation, including
@@ -3729,7 +3738,9 @@ bool GaussianProcessRegression::observationBandInfluence(
             collective && signature.jitter == 0.0 &&
             signature.configured_jitter == jitter_sigma2 &&
             detail::sameSexpatGeometry(signature.kernel_configuration,
-                                       sexpat_cov_func->getConfInfo());
+                                       sexpat_cov_func->getConfInfo(),
+                                       signature.far_field_radius,
+                                       sexpat_cov_func->farFieldRadius());
 #else
         const auto& signature = serial_factor_signature_;
         reuse_factor =
@@ -3737,7 +3748,9 @@ bool GaussianProcessRegression::observationBandInfluence(
             !signature.manifold_chart && !signature.geodesic_heat &&
             signature.indices == permuteTrainingVector(x_ind) &&
             detail::sameSexpatGeometry(signature.kernel_geometry,
-                                       sexpat_cov_func->getConfInfo());
+                                       sexpat_cov_func->getConfInfo(),
+                                       signature.far_field_radius,
+                                       sexpat_cov_func->farFieldRadius());
 #endif
         reuse_factor =
             reuse_factor && signature.valid &&

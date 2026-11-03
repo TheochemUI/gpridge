@@ -47,6 +47,11 @@ public:
      */
     static int featureDimension(const AtomsConfiguration& conf_info);
 
+    /// Feature dimension for the fixed-reference far-field representation.
+    /// A zero radius preserves the inverse-distance descriptor vocabulary.
+    static int featureDimension(const AtomsConfiguration& conf_info,
+                                 double far_radius);
+
     /**
      * @brief Pairtype index for each feature.
      *
@@ -61,6 +66,9 @@ public:
     static std::vector<int> featurePairtypes(
         const AtomsConfiguration& conf_info);
 
+    static std::vector<int> featurePairtypes(
+        const AtomsConfiguration& conf_info, double far_radius);
+
     /**
      * @brief Compute phi(x) for a single configuration.
      *
@@ -70,6 +78,11 @@ public:
      */
     static void compute(const Coord& x, const AtomsConfiguration& conf_info,
                         Eigen::VectorXd& phi);
+
+    /// Positive radii use linear frozen-source features in the model's fixed
+    /// reference chart, with the same kernel metric as radialPairFeatures.
+    static void compute(const Coord& x, const AtomsConfiguration& conf_info,
+                         Eigen::VectorXd& phi, double far_radius);
 
     /**
      * @brief Compute phi(x) and its Jacobian d(phi)/d(x).
@@ -87,6 +100,11 @@ public:
     static void computeWithJacobian(const Coord& x,
                                     const AtomsConfiguration& conf_info,
                                     Eigen::VectorXd& phi, EigenMatrix& J_phi);
+
+    static void computeWithJacobian(const Coord& x,
+                                    const AtomsConfiguration& conf_info,
+                                    Eigen::VectorXd& phi, EigenMatrix& J_phi,
+                                    double far_radius);
 
     /// Feature values, directional rates, and pair types in matching order.
     /// Finite cutoffs include only present pairs and contract their Cartesian
@@ -134,6 +152,11 @@ public:
         const Eigen::VectorXd& direction, Eigen::VectorXd& phi,
         EigenMatrix& J_phi, EigenMatrix& H_phi_direction);
 
+    static void computeWithJacobianAndDirectionalHessian(
+        const Coord& x, const AtomsConfiguration& conf_info,
+        const Eigen::VectorXd& direction, Eigen::VectorXd& phi,
+        EigenMatrix& J_phi, EigenMatrix& H_phi_direction, double far_radius);
+
     /**
      * @brief Compute D_direction d(phi)/d(x) for a fixed descriptor point.
      *
@@ -150,6 +173,12 @@ public:
                                           const AtomsConfiguration& conf_info,
                                           const Eigen::VectorXd& direction,
                                           EigenMatrix& H_phi_direction);
+
+    static void computeDirectionalHessian(const Coord& x,
+                                          const AtomsConfiguration& conf_info,
+                                          const Eigen::VectorXd& direction,
+                                          EigenMatrix& H_phi_direction,
+                                          double far_radius);
 };
 
 }  // namespace gpr

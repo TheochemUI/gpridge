@@ -882,6 +882,11 @@ bool GaussianProcessRegression::fittedHyperparameterInformation(
         model_profile_ != density.model_profile ||
         principled_nugget_ != density.principled_nugget ||
         kappa_max_ != density.kappa_max ||
+        !density.kernel ||
+        !detail::sameSexpatGeometry(sexpat_cov_func->getConfInfo(),
+                                   density.kernel->getConfInfo(),
+                                   sexpat_cov_func->farFieldRadius(),
+                                   density.kernel->farFieldRadius()) ||
         !detail::sameSexpatGeometry(atoms_config, density.configuration)) {
         return false;
     }

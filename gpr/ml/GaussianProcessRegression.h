@@ -117,19 +117,20 @@ struct FactoredTrainingGeometry {
 /// assembly uses its compact geometry without allocating these factors.
 struct LazyFactoredTrainingGeometry {
     LazyFactoredTrainingGeometry(const AtomsConfiguration& conf,
-                                 const FieldMatrixd& rows)
-        : configuration(conf), coordinates(rows)
+                                 const FieldMatrixd& rows, double radius = 0.0)
+        : configuration(conf), coordinates(rows), far_field_radius(radius)
     {
     }
     AtomsConfiguration configuration;
     FieldMatrixd coordinates;
+    double far_field_radius = 0.0;
     std::once_flag initialize;
     FactoredTrainingGeometry factors;
 };
 
 [[nodiscard]] bool buildFactoredTrainingGeometry(
     const AtomsConfiguration& conf_info, const FieldMatrixd& x_loc,
-    FactoredTrainingGeometry& out);
+    FactoredTrainingGeometry& out, double far_field_radius = 0.0);
 
 /// Rebuild one block's d1/d2/d12 fields from the factors, in the layout
 /// and sign convention of SexpatCF::buildCrossBlockDerivativesOnly.
@@ -3876,6 +3877,7 @@ private:
     mutable Eigen::VectorXd fit_geometry_cache_indices_;
     mutable AtomsConfiguration fit_geometry_cache_conf_;
     mutable bool fit_geometry_cache_pair_local_ = false;
+    mutable double fit_geometry_cache_far_field_radius_ = 0.0;
     mutable std::array<int, 4> fit_geometry_cache_grid_{};
     mutable std::size_t fit_geometry_builds_for_testing_ = 0;
     const Eigen::VectorXd* active_training_w_ = nullptr;
@@ -4133,6 +4135,7 @@ private:
         Eigen::VectorXd noise;
         Eigen::VectorXd theta;
         AtomsConfiguration kernel_configuration;
+        double far_field_radius = 0.0;
         Eigen::Index observations = 0;
         double configured_jitter = 0.0;
         double jitter = 0.0;
@@ -4161,6 +4164,7 @@ private:
         /// Kernel configuration read by the covariance. Compared with
         /// detail::sameSexpatGeometry, which includes the active type count.
         AtomsConfiguration kernel_geometry{};
+        double far_field_radius = 0.0;
         bool valid = false;
     } serial_factor_signature_;
 
@@ -4321,6 +4325,8 @@ private:
         GPModelProfile model_profile{};
         bool hssvd_backend = false;
         AtomsConfiguration atoms_config;
+        AtomsConfiguration kernel_configuration;
+        double far_field_radius = 0.0;
     };
     // MAP gradient norm at the last fitted theta, evaluated only while the
     // unchanged-subset skip is enabled; NaN when not evaluated.

@@ -591,6 +591,10 @@ test_array = [  #
     ['test_seed_kernel_domain', files('managers/io/SeedKernelDomainTest.cpp')],
     ['test_distance', files('gpr/auxiliary/DistanceTest.cpp')],
     ['test_far_field_kernel', files('gpr/auxiliary/FarFieldKernelTest.cpp')],
+    [
+        'test_far_field_descriptor',
+        files('gpr/auxiliary/FarFieldDescriptorTest.cpp'),
+    ],
     ['test_distance_classes', files('gpr/auxiliary/DistanceClassesTest.cpp')],
     ['test_mlflow_store', files('gpr/auxiliary/MlflowFileStoreTest.cpp')],
     ['test_pair_cutoff', files('gpr/auxiliary/PairCutoffTest.cpp')],
@@ -1529,6 +1533,25 @@ foreach test : test_array
             'test_conditioned_kernel_projection_np4',
             mpiexec,
             args: ['-np', '4', '--oversubscribe', test_executable],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 60,
+        )
+    endif
+    if test.get(0) == 'test_far_field_kernel' and linalg_backend in [
+        'scalapack',
+        'slate',
+    ]
+        test(
+            'test_far_field_kernel_np4',
+            mpiexec,
+            args: [
+                '-np',
+                '4',
+                '--oversubscribe',
+                test_executable,
+                '--gtest_filter=FarFieldKernel.StreamedTrainingGeometryMatchesTheObservationKernel:FarFieldKernel.FitGeometryTracksTheRadiusAndExpansionReference:FarFieldKernel.ChangedRadiusOrReferenceRebuildsTheTrainingFactor:FarFieldKernel.DistributedSubsetDistancesUseTheExpansionFeatures',
+            ],
             workdir: meson.project_source_root(),
             env: test_env,
             timeout: 60,

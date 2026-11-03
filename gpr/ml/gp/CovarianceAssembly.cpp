@@ -91,7 +91,8 @@ linalg::AvailableMemory geometryCacheBudgetBytes(int sharing_ranks)
 
 bool buildFactoredTrainingGeometry(const AtomsConfiguration& conf_info,
                                    const FieldMatrixd& x_loc,
-                                   FactoredTrainingGeometry& out)
+                                   FactoredTrainingGeometry& out,
+                                   double far_field_radius)
 {
     out = FactoredTrainingGeometry{};
     const Index_t n_conf = static_cast<Index_t>(x_loc.rows());
@@ -101,7 +102,7 @@ bool buildFactoredTrainingGeometry(const AtomsConfiguration& conf_info,
         conf_info.n_pt == 0)
         return false;
     const std::vector<int> fpt =
-        InverseDistanceDescriptor::featurePairtypes(conf_info);
+        InverseDistanceDescriptor::featurePairtypes(conf_info, far_field_radius);
     const Index_t d_feat = static_cast<Index_t>(fpt.size());
     if (d_feat <= 0) return false;
     out.n_pt = conf_info.n_pt;
@@ -120,7 +121,7 @@ bool buildFactoredTrainingGeometry(const AtomsConfiguration& conf_info,
         Coord xi(1, n_coord);
         xi.row(0) = x_loc.block(i, 0, 1, n_coord);
         InverseDistanceDescriptor::computeWithJacobian(xi, conf_info, phi,
-                                                       J_phi);
+                                                       J_phi, far_field_radius);
         if (phi.size() != d_feat || J_phi.rows() != d_feat ||
             J_phi.cols() != n_coord || !phi.allFinite() || !J_phi.allFinite()) {
             return false;
@@ -237,7 +238,8 @@ const SexpatCF::CrossBlockGeometry* resolveTrainingBlockGeometry(
         auto& cached = *geom.lazy_factors;
         std::call_once(cached.initialize, [&] {
             (void)buildFactoredTrainingGeometry(
-                cached.configuration, cached.coordinates, cached.factors);
+                cached.configuration, cached.coordinates, cached.factors,
+                cached.far_field_radius);
         });
         factors = &cached.factors;
     }
@@ -1317,10 +1319,12 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
             if (pairLocalCoversGeometry(out)) {
                 out.lazy_factors =
                     std::make_shared<LazyFactoredTrainingGeometry>(
-                        sexpat_cov_func->getConfInfo(), x_loc_0);
+                        sexpat_cov_func->getConfInfo(), x_loc_0,
+                        sexpat_cov_func->farFieldRadius());
             } else if (factored_derivatives) {
                 (void)buildFactoredTrainingGeometry(
-                    sexpat_cov_func->getConfInfo(), x_loc_0, out.factors);
+                    sexpat_cov_func->getConfInfo(), x_loc_0, out.factors,
+                    sexpat_cov_func->farFieldRadius());
             }
             if (std::getenv("GPR_GEOM_DEBUG"))
                 std::fprintf(
@@ -1508,6 +1512,8 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                                            sexpat_cov_func->getConfInfo().n_pt);
             unit_length_scale.setOnes();
             aux::Distance distance_calc;
+            distance_calc.setFarFieldRadius(
+                sexpat_cov_func->farFieldRadius());
             std::vector<FieldMatrixd> dist_pt;
             distance_calc.dist_at_vec(x_loc_0_rows, x_loc_0_cols,
                                       sexpat_cov_func->getConfInfo(),
@@ -1754,7 +1760,9 @@ const TrainingKernelGeometry* GaussianProcessRegression::fitGeometryFor(
         fit_geometry_cache_indices_.size() == x_ind.size() &&
         fit_geometry_cache_indices_ == x_ind &&
         detail::sameSexpatGeometry(fit_geometry_cache_conf_,
-                                   sexpat_cov_func->getConfInfo()))
+                                   sexpat_cov_func->getConfInfo(),
+                                   fit_geometry_cache_far_field_radius_,
+                                   sexpat_cov_func->farFieldRadius()))
         return &fit_geometry_cache_;
     releaseFitGeometry();
     if (!prepareTrainingKernelGeometry(x, x_ind, fit_geometry_cache_,
@@ -1767,6 +1775,7 @@ const TrainingKernelGeometry* GaussianProcessRegression::fitGeometryFor(
     fit_geometry_cache_indices_ = x_ind;
     fit_geometry_cache_conf_ = sexpat_cov_func->getConfInfo();
     fit_geometry_cache_pair_local_ = use_pair_local_tiles_;
+    fit_geometry_cache_far_field_radius_ = sexpat_cov_func->farFieldRadius();
 #ifdef GPR_LINALG_SCALAPACK
     if (fit_geometry_cache_.has_per_rank_subset) {
         const auto& distributed = backend().distributed();
@@ -1784,6 +1793,7 @@ void GaussianProcessRegression::releaseFitGeometry() const noexcept
     fit_geometry_cache_indices_.resize(0);
     fit_geometry_cache_conf_ = AtomsConfiguration{};
     fit_geometry_cache_pair_local_ = false;
+    fit_geometry_cache_far_field_radius_ = 0.0;
     fit_geometry_cache_grid_ = {};
 }
 
