@@ -416,11 +416,12 @@ def search_direct(raw, coeff, beta, masses, step, tol, b_min, k_max):
         coeff = grow(coeff, k)
         before = bare.as_dict()["gradient_evaluations"]
         t0 = time.perf_counter()
-        coeff, _hist = newton_until(coeff, beta, masses, bare.pes, tol, b_min)
+        coeff, hist = newton_until(coeff, beta, masses, bare.pes, tol, b_min)
         elapsed = time.perf_counter() - t0
         true_res = projected_residual(coeff, beta, masses, bare.pes)
         _, b_int = kinetic_integrals(coeff, beta, masses)
         after = bare.as_dict()
+        moved = any("accepted_residual" in row for row in hist)
         saved[int(k)] = coeff.copy()
         stage = {
             "K": int(k),
@@ -430,9 +431,12 @@ def search_direct(raw, coeff, beta, masses, step, tol, b_min, k_max):
             "gradient_evaluations": after["gradient_evaluations"],
             "hessian": after["hessian"],
             "rung_gradients": after["gradient_evaluations"] - before,
+            "moved": bool(moved),
         }
         stages.append(stage)
         say("direct " + json.dumps(stage))
+        if true_res < tol and not moved and k > 2:
+            break
         if true_res >= tol and k >= 14:
             break
         k = next_mode(k)
