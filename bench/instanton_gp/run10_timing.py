@@ -90,7 +90,7 @@ def run_one(method, out_dir):
         method,
         "--serial",
         "--out",
-        out_dir,
+        os.path.relpath(out_dir, ROOT),
     ]
     t0 = time.perf_counter()
     proc = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True)
