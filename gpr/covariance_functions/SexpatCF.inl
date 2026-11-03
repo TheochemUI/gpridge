@@ -29,6 +29,12 @@ inline void SexpatCF::setLengthScale(double value)
     clearDistanceCache();
 }
 
+inline void SexpatCF::setFarFieldRadius(double radius)
+{
+    dist_calculator_.setFarFieldRadius(radius);
+    far_field_radius_ = dist_calculator_.farFieldRadius();
+}
+
 inline void SexpatCF::setConfInfo(const AtomsConfiguration& value)
 {
     clearGeodesicHeatKernel();

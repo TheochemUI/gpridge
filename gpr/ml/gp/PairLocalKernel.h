@@ -60,6 +60,9 @@ struct Geometry {
 [[nodiscard]] bool buildGeometry(const AtomsConfiguration& configuration,
                                  const Eigen::MatrixXd& positions,
                                  Geometry& geometry);
+[[nodiscard]] bool buildGeometry(const AtomsConfiguration& configuration,
+                                 const Eigen::MatrixXd& positions,
+                                 Geometry& geometry, double far_radius);
 
 /// Amplitude and one inverse squared length per pair type from the packed
 /// log parameters [log m, log l_1, ..., log l_P] (a single log length is
@@ -179,6 +182,11 @@ public:
                  Eigen::Index left_tile, const Eigen::VectorXd& left_ind,
                  const Eigen::MatrixXd& right, Eigen::Index right_tile,
                  const Eigen::VectorXd& right_ind);
+    bool prepare(const AtomsConfiguration& configuration,
+                 const Eigen::VectorXd& theta, const Eigen::MatrixXd& left,
+                 Eigen::Index left_tile, const Eigen::VectorXd& left_ind,
+                 const Eigen::MatrixXd& right, Eigen::Index right_tile,
+                 const Eigen::VectorXd& right_ind, double far_radius);
     [[nodiscard]] bool ready() const noexcept
     {
         return evaluator_.has_value();

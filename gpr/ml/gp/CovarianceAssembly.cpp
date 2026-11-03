@@ -1221,8 +1221,8 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
     // them; the block geometry below remains for the others.
     if (use_pair_local_tiles_ && out.shared_coordinates)
         (void)pairlocal::buildGeometry(sexpat_cov_func->getConfInfo(),
-                                       Eigen::MatrixXd(x_loc_0),
-                                       out.pair_local);
+                                       Eigen::MatrixXd(x_loc_0), out.pair_local,
+                                       sexpat_cov_func->farFieldRadius());
 
     // Kff: (0, 0), derivative_options = 0. Distance field left empty;
     // shared tensor populated above.
@@ -2391,7 +2391,7 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
         (void)tiles.prepare(sexpat_cov_func->getConfInfo(),
                             sexpat_cov_func->combineParameters(), x1,
                             obs_tile_size1, tile_ind1, x2, obs_tile_size2,
-                            tile_ind2);
+                            tile_ind2, sexpat_cov_func->farFieldRadius());
     // With both tiles equal to the block size every tile has one owner and
     // contiguous local storage.
     const bool whole_tiles =
