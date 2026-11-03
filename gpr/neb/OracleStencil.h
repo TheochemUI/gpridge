@@ -9,6 +9,7 @@
 #include <iomanip>
 #include <string>
 
+#include "GPNEB.h"
 #include "OieOracleConsensus.h"
 
 namespace gpr::neb {
@@ -20,6 +21,7 @@ struct CartesianOracleStencil {
     detail::OwnedImageState observations;
     double displacement = 0.0;
     double wall_seconds = 0.0;
+    bool center_reused = false;
 
     bool complete() const
     {
@@ -31,6 +33,62 @@ struct CartesianOracleStencil {
     }
 };
 
+/// One raw, full Cartesian oracle measurement in the caller's physical frame.
+/// The caller guarantees the same species, cell, potential and oracle context
+/// as the stencil. Energy is absolute; the gradient has every atomic component
+/// without projection, mass weighting or frozen-atom padding.
+struct CartesianOracleCenter {
+    Eigen::VectorXd position;
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+};
+
+namespace detail {
+
+template <typename Oracle>
+CartesianOracleStencil evaluateCartesianOracleStencilImpl(
+    const Eigen::VectorXd& center, double displacement, const Oracle& oracle,
+    const CartesianOracleCenter* measured_center,
+    const NEBBatchOracle* batch_oracle, Eigen::Index batch_chunk)
+{
+    if (center.size() == 0 || center.size() % 3 != 0 || !center.allFinite() ||
+        !(displacement > 0.0) || !std::isfinite(displacement))
+        throw std::invalid_argument("invalid Cartesian oracle stencil");
+    const auto start = std::chrono::steady_clock::now();
+    const Eigen::VectorXd x = broadcastRootVector(center);
+    CartesianOracleStencil result;
+    result.displacement = displacement;
+    result.positions = x.replicate(1, 2 * x.size() + 1);
+    for (Eigen::Index j = 0; j < x.size(); ++j) {
+        result.positions(j, 2 * j + 1) += displacement;
+        result.positions(j, 2 * j + 2) -= displacement;
+    }
+    if (measured_center != nullptr) {
+        Eigen::VectorXd reuse(1);
+        const bool valid =
+            measured_center->position.size() == x.size() &&
+            measured_center->position.allFinite() &&
+            (measured_center->position.array() == x.array()).all() &&
+            std::isfinite(measured_center->energy) &&
+            measured_center->gradient.size() == x.size() &&
+            measured_center->gradient.allFinite();
+        reuse(0) = valid ? 1.0 : 0.0;
+        result.center_reused = broadcastRootVector(reuse)(0) == 1.0;
+    }
+    std::pair<double, Eigen::VectorXd> retained;
+    if (result.center_reused && measured_center != nullptr)
+        retained = {measured_center->energy, measured_center->gradient};
+    result.observations = evaluateOwnedOraclePositions(
+        result.positions, oracle, batch_oracle, batch_chunk,
+        result.center_reused ? &retained : nullptr);
+    result.wall_seconds = allreduceFinitePositiveMaximum(
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+            .count());
+    return result;
+}
+
+}  // namespace detail
+
 /// Every displacement of the stencil is one point of one oracle step: the
 /// points are shared out over the ranks and each rank's points go through
 /// @p batch_oracle in one call when one is given.
@@ -39,24 +97,22 @@ CartesianOracleStencil evaluateCartesianOracleStencil(
     const Eigen::VectorXd& center, double displacement, const Oracle& oracle,
     const NEBBatchOracle* batch_oracle = nullptr, Eigen::Index batch_chunk = 0)
 {
-    if (center.size() == 0 || center.size() % 3 != 0 || !center.allFinite() ||
-        !(displacement > 0.0) || !std::isfinite(displacement))
-        throw std::invalid_argument("invalid Cartesian oracle stencil");
-    const auto start = std::chrono::steady_clock::now();
-    const Eigen::VectorXd x = detail::broadcastRootVector(center);
-    CartesianOracleStencil result;
-    result.displacement = displacement;
-    result.positions = x.replicate(1, 2 * x.size() + 1);
-    for (Eigen::Index j = 0; j < x.size(); ++j) {
-        result.positions(j, 2 * j + 1) += displacement;
-        result.positions(j, 2 * j + 2) -= displacement;
-    }
-    result.observations = detail::evaluateOwnedOraclePositions(
-        result.positions, oracle, batch_oracle, batch_chunk);
-    result.wall_seconds = detail::allreduceFinitePositiveMaximum(
-        std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
-            .count());
-    return result;
+    return detail::evaluateCartesianOracleStencilImpl(
+        center, displacement, oracle, nullptr, batch_oracle, batch_chunk);
+}
+
+/// Reuse rank zero's exact measured center, retaining all 2*D+1 rows and their
+/// original owners. An invalid, stale or partial root measurement falls back
+/// to measuring the full stencil. Other ranks need not supply a measurement.
+template <typename Oracle>
+CartesianOracleStencil evaluateCartesianOracleStencil(
+    const Eigen::VectorXd& center, double displacement, const Oracle& oracle,
+    const CartesianOracleCenter& measured_center,
+    const NEBBatchOracle* batch_oracle = nullptr, Eigen::Index batch_chunk = 0)
+{
+    return detail::evaluateCartesianOracleStencilImpl(
+        center, displacement, oracle, &measured_center, batch_oracle,
+        batch_chunk);
 }
 
 /// Write measured gradients in eV/A without Hessian projection or mass
@@ -90,7 +146,9 @@ inline void writeCartesianOracleStencil(const std::string& path,
            << (stencil.complete() ? "true" : "false")
            << ",\"displacement_A\":" << stencil.displacement
            << ",\"wall_s\":" << stencil.wall_seconds
-           << ",\"oracle_calls\":" << oracle_calls << ",\"atomic_numbers\":";
+           << ",\"oracle_calls\":" << oracle_calls;
+    if (stencil.center_reused) output << ",\"center_reused\":true";
+    output << ",\"atomic_numbers\":";
     write_array(atomic_numbers.size(),
                 [&](auto i) { return atomic_numbers[i]; });
     output << ",\"cell_A\":";

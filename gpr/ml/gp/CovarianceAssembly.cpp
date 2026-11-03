@@ -1807,7 +1807,6 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix,
     bool serial_per_rank, bool include_constant)
 {
-    ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
     Index_t n = (Index_t)x.rows();
     Eigen::VectorXd uDdim;  // unique derivatives' dimensions
     EigenMatrix Ktemp;
@@ -1823,13 +1822,19 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
     // per training row on the Baker board, which is where the surrogate
     // spent the time it saved on true forces.
     TrainingKernelGeometry shared_geometry;
-    if (sexpat_cov_func != nullptr &&
-        prepareTrainingKernelGeometry(x, x_ind, shared_geometry) &&
+    bool geometry_prepared = false;
+    if (sexpat_cov_func != nullptr) {
+        ScopedPhaseTimer preparation_timer(PhaseTimers::assembly_seconds);
+        geometry_prepared =
+            prepareTrainingKernelGeometry(x, x_ind, shared_geometry);
+    }
+    if (geometry_prepared &&
         evaluateTrainingCovarianceMatrixFromGeometry(
             shared_geometry, x, x_ind, cov_matrix, serial_per_rank,
             include_constant)) {
         return;
     }
+    ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
     if (std::getenv("GPR_GEOM_DEBUG"))
         std::fprintf(stderr, "[geom] legacy assembly n=%lld\n",
                      static_cast<long long>(n));
