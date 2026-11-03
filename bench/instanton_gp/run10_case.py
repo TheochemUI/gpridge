@@ -3,7 +3,7 @@
 
 Inputs. run10/logs/inputs.npz and inputs.json (run10_inputs.py) hold the
 saddle refined at SCC accuracy a = η, its five-point Hessian at h*, the
-gradient noise δ and β. data/h2h-analytic.json (reference_ladder.py)
+gradient noise δ and β. data/malo-bead-reference.json (reference_ladder.py)
 holds the bead reference for ln κ and the bar B. Both precede every
 spectral run.
 
@@ -155,7 +155,7 @@ from spectral import (  # noqa: E402
 )
 
 LOGS = os.path.join(ROOT, "run10", "logs")
-REFERENCE = os.path.join(HERE, "data", "h2h-analytic.json")
+REFERENCE = os.path.join(HERE, "data", "malo-bead-reference.json")
 MACHINE_EPS = 2.0**-52
 UNIT_ROUNDOFF = 2.0**-53
 SQRT_EPS = math.sqrt(MACHINE_EPS)
