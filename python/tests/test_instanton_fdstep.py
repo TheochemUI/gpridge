@@ -83,15 +83,21 @@ def test_ecnoise_recovers_uniform_noise():
     smooth = np.sin(t)[:, None] * np.ones((1, 200))
     # Uniform noise on [-sqrt(3), sqrt(3)] * level has standard deviation level.
     noisy = smooth + level * np.sqrt(3.0) * rng.uniform(-1.0, 1.0, size=smooth.shape)
-    sig, order = fdstep.ecnoise(noisy)
-    assert np.mean(order > 0) > 0.9
+    sig, order, inform = fdstep.ecnoise(noisy)
+    assert np.mean(inform == 1) > 0.9
+    assert np.all((order > 0) == (inform == 1))
     assert 0.5 < float(np.nanmedian(sig)) / level < 2.0
 
 
-def test_ecnoise_reports_no_level_for_a_smooth_line():
+def test_ecnoise_reports_a_spacing_too_large_for_a_smooth_line():
     t = np.linspace(-0.4, 0.4, 9)
-    sig, order = fdstep.ecnoise(np.exp(t))
-    assert order[0] == 0 and np.isnan(sig[0])
+    sig, order, inform = fdstep.ecnoise(np.exp(t))
+    assert inform[0] == 3 and order[0] == 0 and np.isnan(sig[0])
+
+
+def test_ecnoise_reports_a_spacing_too_small_for_a_constant():
+    sig, _order, inform = fdstep.ecnoise(np.full(9, 0.25))
+    assert inform[0] == 2 and np.isnan(sig[0])
 
 
 def test_gradient_noise_is_roundoff_on_a_polynomial():
@@ -100,6 +106,21 @@ def test_gradient_noise_is_roundoff_on_a_polynomial():
     assert worst < 1e-14
     assert rows[0]["components"] == 3 * 3
     assert rows[0]["detected"] > 0
+
+
+def test_gradient_noise_shrinks_a_spacing_that_is_too_large():
+    rng = np.random.default_rng(3)
+    level = 1e-9
+
+    def raw(x, deriv):
+        x = np.atleast_2d(np.asarray(x, dtype=np.float64))
+        g = np.sin(3.0 * x) + level * np.sqrt(3.0) * rng.uniform(-1.0, 1.0, size=x.shape)
+        return np.zeros(x.shape[0]), g, None
+
+    worst, rows = fdstep.gradient_noise(raw, np.array([[0.3, -0.7]]), 0.5, 2)
+    assert rows[0]["detected"] == 4
+    assert min(rows[0]["spacings"]) < 0.5
+    assert 0.5 < worst / level < 4.0
 
 
 def test_optimal_step_balances_the_bound():

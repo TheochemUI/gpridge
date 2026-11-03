@@ -72,8 +72,13 @@ def ecnoise(values):
     σ_k^2 = γ_k / (m + 1 - k) Σ_i (Δ^k f_i)^2 with γ_k = (k!)^2 / (2k)!.
     The level is σ_k at the lowest k where σ_k, σ_{k+1} and σ_{k+2} lie
     within a factor of 4 and the k-th differences take both signs.
-    Returns (σ, k) per component, with σ = nan and k = 0 where no order
-    qualifies.
+    Returns (σ, k, inform) per component. inform follows ECNoise.m: 1 when
+    a level is found, 2 when half the first differences vanish (the spacing
+    is too small), 3 when no order qualifies (the spacing is too large).
+    σ = nan and k = 0 unless inform is 1. ECNoise.m also returns 3 when the
+    values differ by more than a tenth of their magnitude. That test is
+    left out here because gradient components pass through zero along a
+    line, and the difference table removes the smooth part either way.
     """
     f = np.asarray(values, dtype=np.float64)
     if f.ndim == 1:
@@ -82,59 +87,89 @@ def ecnoise(values):
     sig = np.zeros((m + 1, f.shape[1]))
     both = np.zeros((m + 1, f.shape[1]), dtype=bool)
     diff = f.copy()
+    flat = None
     for k in range(1, m + 1):
         diff = np.diff(diff, axis=0)
+        if k == 1:
+            flat = np.sum(diff == 0.0, axis=0) >= (m + 1) / 2.0
         gamma = math.factorial(k) ** 2 / math.factorial(2 * k)
         sig[k] = np.sqrt(gamma * np.mean(diff * diff, axis=0))
         both[k] = np.min(diff, axis=0) * np.max(diff, axis=0) < 0.0
     level = np.full(f.shape[1], np.nan)
     order = np.zeros(f.shape[1], dtype=int)
+    inform = np.full(f.shape[1], 3, dtype=int)
     for c in range(f.shape[1]):
+        if flat[c]:
+            inform[c] = 2
+            continue
         for k in range(1, m - 1):
             trio = sig[k:k + 3, c]
             if np.max(trio) <= ECNOISE_SPREAD * np.min(trio) and both[k, c]:
                 level[c] = sig[k, c]
                 order[c] = k
+                inform[c] = 1
                 break
-    return level, order
+    return level, order, inform
+
+
+def _line_samples(raw, centres, dirs, spacing):
+    """Gradients at centre + (i - m/2) s p, i = 0..m, for each (centre, p, s)."""
+    m = ECNOISE_INTERVALS
+    offs = (np.arange(m + 1) - m / 2.0)[None, :] * spacing[:, None]
+    geo = centres[:, None, :] + offs[:, :, None] * dirs[:, None, :]
+    d = centres.shape[1]
+    _, grad, _ = raw(geo.reshape(-1, d), 1)
+    return grad.reshape(centres.shape[0], m + 1, d)
 
 
 def gradient_noise(raw, points, spacing, seed):
     """Largest ECnoise level of the gradient over points, directions and components.
 
     Each point is sampled along the d columns of a random orthonormal basis,
-    x + (i - m/2) s p for i = 0..m with m = 8 and s = ``spacing``. One batched
-    call evaluates every sample. Components where ECnoise finds no level are
-    counted and left out of the maximum.
+    x + (i - m/2) s p for i = 0..m with m = 8, starting at s = ``spacing``.
+    A line where some component reports "spacing too large" is sampled
+    again at s/100, the remedy ECNoise.m prints, until every component has
+    a level or the spacing no longer moves the coordinates. Components left
+    without a level are counted and kept out of the maximum.
     """
     pts = np.atleast_2d(np.asarray(points, dtype=np.float64))
     n, d = pts.shape
     rng = np.random.default_rng(seed)
     dirs = np.stack([np.linalg.qr(rng.standard_normal((d, d)))[0].T for _ in range(n)])
-    m = ECNOISE_INTERVALS
-    offs = (np.arange(m + 1) - m / 2.0) * float(spacing)
-    geo = pts[:, None, None, :] + offs[None, None, :, None] * dirs[:, :, None, :]
-    _, grad, _ = raw(geo.reshape(-1, d), 1)
-    grad = grad.reshape(n, d, m + 1, d)
+    scale = float(np.max(np.abs(pts)))
+    spacing = np.full((n, d), float(spacing))
+    level = np.full((n, d, d), np.nan)
+    inform = np.full((n, d, d), 3, dtype=int)
+    used = np.zeros((n, d))
+    todo = np.ones((n, d), dtype=bool)
+    while np.any(todo):
+        idx = np.argwhere(todo)
+        grad = _line_samples(
+            raw, pts[idx[:, 0]], dirs[idx[:, 0], idx[:, 1]], spacing[idx[:, 0], idx[:, 1]]
+        )
+        for row, (i, j) in enumerate(idx):
+            sig, _order, info = ecnoise(grad[row])
+            level[i, j] = sig
+            inform[i, j] = info
+            used[i, j] = spacing[i, j]
+        retry = todo & np.any(inform == 3, axis=2)
+        spacing = np.where(retry, spacing / 100.0, spacing)
+        retry &= scale + spacing > scale
+        todo = retry
     rows = []
     worst = 0.0
     for i in range(n):
-        levels = []
-        found = 0
-        for j in range(d):
-            sig, order = ecnoise(grad[i, j])
-            ok = order > 0
-            found += int(np.sum(ok))
-            levels.extend(float(s) for s in sig[ok])
-        level = max(levels) if levels else math.nan
+        found = level[i][inform[i] == 1]
+        value = float(np.max(found)) if found.size else math.nan
         rows.append({
             "point": i,
-            "noise": level,
-            "detected": found,
+            "noise": value,
+            "detected": int(found.size),
             "components": d * d,
+            "spacings": sorted({float(s) for s in used[i]}),
         })
-        if levels:
-            worst = max(worst, level)
+        if found.size:
+            worst = max(worst, value)
     return worst, rows
 
 
