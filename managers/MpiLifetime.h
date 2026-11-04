@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <iostream>
 #include <stdexcept>
 
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
@@ -106,7 +107,16 @@ public:
         if (!owns_) return;
         int finalized = 0;
         MPI_Finalized(&finalized);
-        if (!finalized) MPI_Finalize();
+        if (!finalized) {
+            // Every rank publishes buffered output before a peer can
+            // finalize and return a nonzero status to the launcher.
+            std::cout.flush();
+            std::cerr.flush();
+            std::clog.flush();
+            std::fflush(stdout);
+            std::fflush(stderr);
+            MPI_Finalize();
+        }
         owns_ = false;
 #endif
     }
