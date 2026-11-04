@@ -12125,8 +12125,9 @@ GPNEBResult runGpOieNeb(
                             &training_obs;
                         const gpr::TrustRadius* boundary_trust = &trust;
                         if (session && localEligible(max_drift_image) &&
-                            max_drift_image < static_cast<int>(
-                                                  session->image_models.size())) {
+                            max_drift_image <
+                                static_cast<int>(
+                                    session->image_models.size())) {
                             const auto& local_observations =
                                 session->image_models[max_drift_image]
                                     .observations();
@@ -12147,13 +12148,12 @@ GPNEBResult runGpOieNeb(
                                 std::move(boundary_target);
                         }
                         if (config.verbose && log_rank == 0) {
-                            neb_log()
-                                << "[drift] outer=" << outer
-                                << " boundary image=" << max_drift_image
-                                << " staged="
-                                << static_cast<bool>(
-                                       rejected_proposal_acquisition)
-                                << std::endl;
+                            neb_log() << "[drift] outer=" << outer
+                                      << " boundary image=" << max_drift_image
+                                      << " staged="
+                                      << static_cast<bool>(
+                                             rejected_proposal_acquisition)
+                                      << std::endl;
                         }
                     }
                 }
