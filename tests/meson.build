@@ -480,7 +480,7 @@ else
     gtest_proj = subproject('gtest')
     test_deps += gtest_proj.get_variable('gtest_dep')
     test_deps += gtest_proj.get_variable('gmock_dep')
-    test_deps += gtest_proj.get_variable('gtest_main')
+    test_deps += gtest_proj.get_variable('gtest_main_dep')
 endif
 
 foreach quantum_case : [
@@ -524,7 +524,7 @@ foreach quantum_case : [
 endforeach
 tile_gtest = gtest
 if not tile_gtest.found()
-    tile_gtest = gtest_proj.get_variable('gtest_main')
+    tile_gtest = gtest_proj.get_variable('gtest_main_dep')
 endif
 tile_product_test = executable(
     'test_tile_product',
