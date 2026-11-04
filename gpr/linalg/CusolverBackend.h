@@ -210,7 +210,7 @@ struct DevBuf {
     explicit DevBuf(size_t count)
     {
         check_cuda(cuda_runtime().cudaMalloc(reinterpret_cast<void**>(&ptr),
-                                              count * sizeof(double)),
+                                             count * sizeof(double)),
                    "cudaMalloc");
     }
     ~DevBuf()
@@ -247,7 +247,7 @@ struct DevInt {
     DevInt()
     {
         check_cuda(cuda_runtime().cudaMalloc(reinterpret_cast<void**>(&ptr),
-                                              sizeof(int)),
+                                             sizeof(int)),
                    "cudaMalloc(int)");
     }
     ~DevInt()
@@ -260,7 +260,7 @@ struct DevInt {
     {
         int val;
         check_cuda(cuda_runtime().cudaMemcpy(&val, ptr, sizeof(int),
-                                              cudaMemcpyDeviceToHost),
+                                             cudaMemcpyDeviceToHost),
                    "cudaMemcpy(info)");
         return val;
     }
@@ -273,13 +273,13 @@ struct DevInt {
 inline void h2d(double* dst, const double* src, size_t n)
 {
     check_cuda(cuda_runtime().cudaMemcpy(dst, src, n * sizeof(double),
-                                          cudaMemcpyHostToDevice),
+                                         cudaMemcpyHostToDevice),
                "h2d");
 }
 inline void d2h(double* dst, const double* src, size_t n)
 {
     check_cuda(cuda_runtime().cudaMemcpy(dst, src, n * sizeof(double),
-                                          cudaMemcpyDeviceToHost),
+                                         cudaMemcpyDeviceToHost),
                "d2h");
 }
 
