@@ -160,6 +160,20 @@ def test_budget_stops_the_ladder():
     assert ladder["fluctuation_samples"] == 256
 
 
+def test_unconverged_ladder_keeps_the_larger_estimate():
+    # Order 0.9: neither change halves, so neither estimate is accepted.
+    ladder = richardson_ladder(
+        lambda n: {"log_kappa": 1.0 + n**-0.9}, 8, 1e-9, max_samples=1024
+    )
+    assert ladder["stopped"] == "budget" and not ladder["converged"]
+    last = ladder["rungs"][-1]
+    assert ladder["log_kappa"] == last["richardson"]
+    assert ladder["error_estimate"] == max(
+        abs(last["change"]), abs(last["richardson_change"])
+    )
+    assert abs(ladder["log_kappa"] - 1.0) <= ladder["error_estimate"]
+
+
 def test_non_finite_value_stops_the_ladder():
     ladder = richardson_ladder(
         lambda n: {"log_kappa": float("nan") if n > 16 else 1.0}, 8, 1e-6
