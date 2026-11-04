@@ -305,6 +305,31 @@ def test_converged_section_matches_the_full_section():
     assert len(chosen) == 1 and max(chosen) < 512 // 4
 
 
+def test_parity_split_matches_the_dense_section():
+    # An even W(tau), as on every cosine orbit: the cosine and the sine blocks
+    # give the eigenvalues of the dense section.
+    rng = np.random.default_rng(7)
+    nq, d = 48, 3
+    half = rng.normal(size=(nq // 2 + 1, d, d))
+    half = 0.5 * (half + half.transpose(0, 2, 1)) + 2.0 * np.eye(d)
+    w = np.concatenate((half, half[1:-1][::-1]))
+    for modes in (4, 11):
+        dense = hill_log_ratio(w, 9.0, 0, modes=modes, parity=False)
+        split = hill_log_ratio(w, 9.0, 0, modes=modes)
+        assert dense["solver"] == "real-eigh" and split["solver"] == "real-eigh-parity"
+        assert split["log_ratio"] == pytest.approx(dense["log_ratio"], abs=1e-10)
+        assert split["n_negative_kept"] == dense["n_negative_kept"]
+    w, _ = fluctuation_samples(ORBIT, BETA, ONE, quartic, CallCounter(), 64)
+    dense = hill_log_ratio(w, BETA, 1, parity=False)
+    split = hill_log_ratio(w, BETA, 1)
+    assert split["solver"] == "real-eigh-parity"
+    assert split["raw"] == pytest.approx(dense["raw"], abs=1e-12)
+    np.testing.assert_allclose(split["dropped_abs"], dense["dropped_abs"], atol=1e-12)
+    uneven = w.copy()
+    uneven[1] += 1e-3
+    assert hill_log_ratio(uneven, BETA, 1)["solver"] == "real-eigh"
+
+
 def test_hill_ladder_splits_the_tolerance_over_sections():
     calls = []
 
