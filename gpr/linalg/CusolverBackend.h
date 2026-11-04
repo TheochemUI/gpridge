@@ -33,7 +33,6 @@
 #include <string>
 
 // CUDA type aliases (avoid including CUDA headers)
-using cudaError_t = int;
 using cusolverStatus_t = int;
 using cublasStatus_t = int;
 using cusolverDnHandle_t = void*;
@@ -56,6 +55,11 @@ namespace gpr {
 namespace linalg {
 
 namespace detail {
+
+inline gpulite::CUDART& cuda_runtime()
+{
+    return gpulite::CUDART::instance();
+}
 
 // ---------- Runtime library loader for cuSOLVER ----------
 class CusolverLib {
@@ -160,7 +164,7 @@ private:
 inline void check_cuda(cudaError_t err, const char* msg)
 {
     if (err != 0) {
-        auto name_fn = CUDART_INSTANCE.cudaGetErrorString;
+        auto name_fn = cuda_runtime().cudaGetErrorString;
         const char* errstr = name_fn ? name_fn(err) : "unknown";
         throw std::runtime_error(std::string(msg) + ": " + errstr);
     }
@@ -205,13 +209,13 @@ struct DevBuf {
     DevBuf() = default;
     explicit DevBuf(size_t count)
     {
-        check_cuda(CUDART_INSTANCE.cudaMalloc(reinterpret_cast<void**>(&ptr),
+        check_cuda(cuda_runtime().cudaMalloc(reinterpret_cast<void**>(&ptr),
                                               count * sizeof(double)),
                    "cudaMalloc");
     }
     ~DevBuf()
     {
-        if (ptr) CUDART_INSTANCE.cudaFree(ptr);
+        if (ptr) cuda_runtime().cudaFree(ptr);
     }
     DevBuf(const DevBuf&) = delete;
     DevBuf& operator=(const DevBuf&) = delete;
@@ -222,7 +226,7 @@ struct DevBuf {
     DevBuf& operator=(DevBuf&& o) noexcept
     {
         if (this != &o) {
-            if (ptr) CUDART_INSTANCE.cudaFree(ptr);
+            if (ptr) cuda_runtime().cudaFree(ptr);
             ptr = o.ptr;
             o.ptr = nullptr;
         }
@@ -242,20 +246,20 @@ struct DevInt {
     int* ptr = nullptr;
     DevInt()
     {
-        check_cuda(CUDART_INSTANCE.cudaMalloc(reinterpret_cast<void**>(&ptr),
+        check_cuda(cuda_runtime().cudaMalloc(reinterpret_cast<void**>(&ptr),
                                               sizeof(int)),
                    "cudaMalloc(int)");
     }
     ~DevInt()
     {
-        if (ptr) CUDART_INSTANCE.cudaFree(ptr);
+        if (ptr) cuda_runtime().cudaFree(ptr);
     }
     DevInt(const DevInt&) = delete;
     DevInt& operator=(const DevInt&) = delete;
     int get() const
     {
         int val;
-        check_cuda(CUDART_INSTANCE.cudaMemcpy(&val, ptr, sizeof(int),
+        check_cuda(cuda_runtime().cudaMemcpy(&val, ptr, sizeof(int),
                                               cudaMemcpyDeviceToHost),
                    "cudaMemcpy(info)");
         return val;
@@ -268,13 +272,13 @@ struct DevInt {
 
 inline void h2d(double* dst, const double* src, size_t n)
 {
-    check_cuda(CUDART_INSTANCE.cudaMemcpy(dst, src, n * sizeof(double),
+    check_cuda(cuda_runtime().cudaMemcpy(dst, src, n * sizeof(double),
                                           cudaMemcpyHostToDevice),
                "h2d");
 }
 inline void d2h(double* dst, const double* src, size_t n)
 {
-    check_cuda(CUDART_INSTANCE.cudaMemcpy(dst, src, n * sizeof(double),
+    check_cuda(cuda_runtime().cudaMemcpy(dst, src, n * sizeof(double),
                                           cudaMemcpyDeviceToHost),
                "d2h");
 }
@@ -302,7 +306,7 @@ private:
     DeviceState()
     {
         // Device buffers must be freed before the runtime library is unloaded.
-        (void)CUDART_INSTANCE;
+        (void)cuda_runtime();
     }
 };
 

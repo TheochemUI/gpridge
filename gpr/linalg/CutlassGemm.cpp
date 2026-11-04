@@ -125,9 +125,10 @@ Plugin& plugin()
 
 int cudaDeviceCount() noexcept
 {
-    if (!CUDART_INSTANCE.loaded()) return 0;
+    if (!gpulite::CUDART::loaded()) return 0;
     int device_count = 0;
-    if (CUDART_INSTANCE.cudaGetDeviceCount(&device_count) != cudaSuccess) {
+    if (gpulite::CUDART::instance().cudaGetDeviceCount(&device_count) !=
+        cudaSuccess) {
         return 0;
     }
     return device_count;
@@ -162,7 +163,7 @@ bool availableForLocalRank(int local_rank, int local_nprocs) noexcept
     if (local_rank < 0 || local_nprocs < 1) return false;
     const int device_count = cudaDeviceCount();
     if (device_count <= 0 || local_nprocs > device_count) return false;
-    if (CUDART_INSTANCE.cudaSetDevice(local_rank % device_count) !=
+    if (gpulite::CUDART::instance().cudaSetDevice(local_rank % device_count) !=
         cudaSuccess) {
         return false;
     }

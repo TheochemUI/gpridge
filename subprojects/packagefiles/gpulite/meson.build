@@ -1,5 +1,5 @@
 project('gpulite', 'cpp',
-    version: '1.0.3',
+    version: '1.1.1',
     default_options: ['cpp_std=c++17'],
 )
 
