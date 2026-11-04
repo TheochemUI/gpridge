@@ -10262,10 +10262,12 @@ GPNEBResult runGpOieNeb(
             }
             // Carry the live trust-accepted band by default. Explicit
             // certified climb and force-merit recovery states may replace
-            // it; the interpolation seed is not recovery evidence.
+            // it; the interpolation seed is not recovery evidence. A
+            // pending measured campaign owns its source band until its
+            // acquisition and candidate assessment resolve.
             const bool surrogate_restart_allowed =
                 !measured_reparam_restart_protected &&
-                !pending_band_action.active();
+                !pending_band_action.active() && !pending_fixed_point.active();
             const bool use_drift_climb_restart =
                 surrogate_restart_allowed &&
                 detail::shouldPreferLatestOieClimbRestart(
