@@ -330,6 +330,28 @@ def test_parity_split_matches_the_dense_section():
     assert hill_log_ratio(uneven, BETA, 1)["solver"] == "real-eigh"
 
 
+def test_rounding_level_mean_curvature_is_a_zero_mode():
+    # A zero mean curvature coupled to a stiff one at a Fourier index above M.
+    # A rounding residue in its place must give the tails of an exact zero.
+    nq, beta = 96, 9.0
+    c6 = np.cos(2.0 * np.pi * 6.0 * np.arange(nq) / nq)
+
+    def w_with(z):
+        w = np.zeros((nq, 2, 2))
+        w[:, 0, 0] = 1.0 + 0.1 * c6
+        w[:, 0, 1] = w[:, 1, 0] = 0.01 * c6
+        w[:, 1, 1] = z
+        return w
+
+    exact = hill_log_ratio(w_with(0.0), beta, 0, modes=4)
+    residue = hill_log_ratio(w_with(-1.3e-18), beta, 0, modes=4)
+    assert math.isfinite(residue["raw"])
+    assert residue["coupling"] == pytest.approx(exact["coupling"], abs=1e-12)
+    assert residue["raw"] == pytest.approx(exact["raw"], abs=1e-9)
+    soft = hill_log_ratio(w_with(1e-6), beta, 0, modes=4)
+    assert min(soft["mean_eigenvalues"]) == pytest.approx(1e-6, rel=1e-9)
+
+
 def test_hill_ladder_splits_the_tolerance_over_sections():
     calls = []
 
