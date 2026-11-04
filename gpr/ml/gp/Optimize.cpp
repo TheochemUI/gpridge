@@ -1890,8 +1890,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         std::isfinite(prior_s2) && prior_s2 > 0.0 ? std::sqrt(prior_s2) : 1.0;
     auto run_map_optimizer = [&](auto& optimizer, auto& objective,
                                  auto callback) {
-#ifdef USE_RGMIN
         using Optimizer = std::decay_t<decltype(optimizer)>;
+#ifdef USE_RGMIN
         if constexpr (std::is_same_v<Optimizer, funcmin::RgminOpt>) {
             optimizer.setBox(parameter_lower, parameter_upper);
             optimizer.setPersistentSession(rgmin_warm_start_);
@@ -1905,6 +1905,42 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         std::size_t rgmin_logical_work = 0;
         std::size_t rgmin_physical_work = 0;
         const auto retain_feasible_improvement = [&](bool failed) {
+            if (retain_map_objective_for_testing_) {
+                RetainedMapObjective kept;
+                kept.x = opt_R_matrix;
+                kept.x_ind = opt_R_indices;
+                kept.y = opt_energy_and_gradient;
+                kept.theta = parameters_cf;
+                kept.config = map_objective_config;
+                kept.objective = hyperparameter_objective_mode_;
+                double kept_value = 0.0;
+                kept.gradient = Eigen::VectorXd::Zero(parameters_cf.size());
+                EnergyAndGradient kept_sample(kept_value, kept.gradient);
+                (objective.*callback)(parameters_cf, opt_R_matrix, opt_R_indices,
+                                      opt_energy_and_gradient, kept_sample);
+                funcmin::applyMapPenalty(parameters_cf, map_objective_config,
+                                         kept_sample.energy, &kept.gradient);
+                funcmin::projectMapGradient(map_objective_config, kept.gradient);
+                if (map_objective_config.parameter_lower.size() ==
+                    parameters_cf.size()) {
+                    for (Eigen::Index i = 0; i < parameters_cf.size(); ++i) {
+                        if (parameters_cf(i) <=
+                                map_objective_config.parameter_lower(i) &&
+                            kept.gradient(i) > 0.0)
+                            kept.gradient(i) = 0.0;
+                    }
+                }
+                if (map_objective_config.parameter_upper.size() ==
+                    parameters_cf.size()) {
+                    for (Eigen::Index i = 0; i < parameters_cf.size(); ++i) {
+                        if (parameters_cf(i) >=
+                                map_objective_config.parameter_upper(i) &&
+                            kept.gradient(i) < 0.0)
+                            kept.gradient(i) = 0.0;
+                    }
+                }
+                retained_map_objectives_.push_back(std::move(kept));
+            }
             // Diagnostics measure executed work. The anneal budget follows
             // the single-entry request policy for the local rgmin fit.
             last_fit_evaluations_ = static_cast<std::size_t>(std::max(
@@ -2291,6 +2327,21 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                              scg_opt_settings.common.tolerance_sol));
             }
         }
+#else
+        auto run_builtin_alternative = [&]() {
+            last_scg_fallback_used_ = true;
+            funcmin::MapLBFGS alternative;
+            alternative.setAlgorithmSettings(optimizer_settings);
+            alternative.optimize(opt_R_matrix, opt_R_indices,
+                                 opt_energy_and_gradient, parameters_cf,
+                                 callback, objective, current_barrier_strength,
+                                 lengthscale_rho0, &map_objective_config);
+            if (!alternative.failedOptim) record_fit_gradient();
+            return retain_feasible_improvement(alternative.failedOptim);
+        };
+        if constexpr (kUsesScg<Optimizer>) {
+            if (scg_stalled_) return run_builtin_alternative();
+        }
 #endif
         optimizer.optimize(opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
                            parameters_cf, callback, objective,
@@ -2347,6 +2398,44 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                                "with rgmin L-BFGS.\n";
                 }
                 return run_alternative(gradient_tolerance);
+            }
+        }
+#else
+        if constexpr (kUsesScg<Optimizer>) {
+            const double gradient_tolerance =
+                std::min(scg_opt_settings.common.tolerance_func,
+                         scg_opt_settings.common.tolerance_sol);
+            bool needs_alternative =
+                optimizer.failedOptim || !parameters_cf.allFinite() ||
+                (parameters_cf.array() < parameter_lower.array()).any() ||
+                (parameters_cf.array() > parameter_upper.array()).any();
+            if (!needs_alternative) {
+                double value = 0.0;
+                Eigen::VectorXd gradient(parameters_cf.size());
+                EnergyAndGradient result(value, gradient);
+                (objective.*callback)(parameters_cf, opt_R_matrix, opt_R_indices,
+                                      opt_energy_and_gradient, result);
+                funcmin::applyMapPenalty(parameters_cf, map_objective_config,
+                                         value, &gradient);
+                funcmin::projectMapGradient(map_objective_config, gradient);
+                needs_alternative = !std::isfinite(value) ||
+                                    !gradient.allFinite() ||
+                                    gradient.norm() > gradient_tolerance;
+                if (needs_alternative && report_level >= 1) {
+                    log_man << "SCG stopped with MAP gradient norm "
+                            << gradient.norm() << " above tolerance "
+                            << gradient_tolerance << ".\n";
+                }
+            }
+            if (needs_alternative) {
+                // A requested iteration limit does not establish a solver
+                // stall or change the optimizer sequence of later fits.
+                if (!optimizer.exhaustedIterationBudget) scg_stalled_ = true;
+                if (report_level >= 1) {
+                    log_man << "SCG did not converge; retrying the maximum "
+                               "a posteriori fit with builtin L-BFGS.\n";
+                }
+                return run_builtin_alternative();
             }
         }
 #endif
@@ -4173,6 +4262,58 @@ void GaussianProcessRegression::optimizeChemistryFactorized(
                 << "\n";
     }
     updateModelWithFullData(observation);
+}
+
+bool GaussianProcessRegression::evaluateRetainedMapGradientForTesting(
+    std::size_t index, const Eigen::VectorXd& theta, Eigen::VectorXd* gradient)
+{
+    if (gradient == nullptr || index >= retained_map_objectives_.size())
+        return false;
+    const RetainedMapObjective& kept = retained_map_objectives_[index];
+    if (theta.size() != kept.theta.size() || !theta.allFinite()) return false;
+    TrainingKernelGeometry geometry;
+    const bool ready = prepareTrainingKernelGeometry(kept.x, kept.x_ind,
+                                                     geometry, /*reused=*/true);
+    double value = 0.0;
+    Eigen::VectorXd raw(theta.size());
+    EnergyAndGradient sample(value, raw);
+    if (kept.objective == HyperparameterObjectiveMode::LOO) {
+        if (!ready) return false;
+        evaluateLeaveOneOutEnergyAndGradientFromGeometry(
+            theta, geometry, kept.x, kept.x_ind, kept.y, sample);
+    } else if (kept.objective == HyperparameterObjectiveMode::LOCAL_LOO) {
+        evaluateLocalNeighborhoodLooEnergyAndGradientFromGeometry(
+            theta, geometry, kept.x, kept.x_ind, kept.y, sample);
+    } else if (ready) {
+        evaluateEnergyAndGradientFromGeometry(theta, geometry, kept.x,
+                                              kept.x_ind, kept.y, sample);
+    } else {
+        evaluateEnergyAndGradient(theta, kept.x, kept.x_ind, kept.y, sample);
+    }
+    if (sample.gradient.size() != theta.size()) return false;
+    funcmin::applyMapPenalty(theta, kept.config, sample.energy,
+                             &sample.gradient);
+    funcmin::projectMapGradient(kept.config, sample.gradient);
+    if (sample.gradient.size() != theta.size() || !sample.gradient.allFinite())
+        return false;
+    // Same feasible gradient the builtin L-BFGS stops on: an outward
+    // component on a bound is not a direction the solver can take.
+    if (kept.config.parameter_lower.size() == theta.size()) {
+        for (Eigen::Index i = 0; i < theta.size(); ++i) {
+            if (theta(i) <= kept.config.parameter_lower(i) &&
+                sample.gradient(i) > 0.0)
+                sample.gradient(i) = 0.0;
+        }
+    }
+    if (kept.config.parameter_upper.size() == theta.size()) {
+        for (Eigen::Index i = 0; i < theta.size(); ++i) {
+            if (theta(i) >= kept.config.parameter_upper(i) &&
+                sample.gradient(i) < 0.0)
+                sample.gradient(i) = 0.0;
+        }
+    }
+    *gradient = sample.gradient;
+    return true;
 }
 
 }  // namespace gpr

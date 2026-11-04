@@ -12,6 +12,7 @@
 
 #include "GaussianProcessRegression.h"
 
+#include <atomic>
 #include <cstdio>
 
 #include "../numerics/PortableMath.h"
@@ -172,6 +173,18 @@ void GaussianProcessRegression::selectHyperparameterOptimizer(
         optimizer_state_->optimizer.emplace<funcmin::RgminScg>();
     }
 #else
+    {
+        // selectHyperparameterOptimizer is noexcept, so the one-time
+        // notice is an atomic flag rather than std::call_once.
+        static std::atomic_flag announced;
+        if (!announced.test_and_set(std::memory_order_relaxed)) {
+            log_man << "Hyperparameter optimizer is the builtin solver: "
+                       "rgmin is not linked. Maximum a posteriori L-BFGS "
+                       "stops on min(tolerance_func, tolerance_sol). "
+                       "Scaled conjugate gradient is retried with that "
+                       "L-BFGS.\n";
+        }
+    }
     if (mode == HyperparameterOptimizationMode::MAP_LBFGS) {
         optimizer_state_->optimizer.emplace<funcmin::MapLBFGS>();
     } else {

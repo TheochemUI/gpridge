@@ -427,17 +427,16 @@ struct FirstTrialAcceptedObjectiveValueHolder {
     int objective_value_calls = 0;
     int energy_gradient_calls = 0;
 
+    // From w = 0 the first trial moves unit length, onto the minimizer.
     static double objective(const Eigen::VectorXd& w)
     {
         const double x = w(0);
-        if (std::fabs(x) < 1.0e-15) return 1.0;
-        return (x - 0.5) * (x - 0.5);
+        return (x - 1.0) * (x - 1.0);
     }
 
     static double gradientValue(const Eigen::VectorXd& w)
     {
-        if (std::fabs(w(0)) < 1.0e-15) return -0.5;
-        return 2.0 * (w(0) - 0.5);
+        return 2.0 * (w(0) - 1.0);
     }
 
     double evaluateEnergy(const Eigen::VectorXd& w, const gpr::EigenMatrix&,
@@ -549,17 +548,16 @@ struct NonmonotoneLineSearchHolder {
 struct LineSearchNoObjectiveValueHolder {
     int energy_gradient_calls = 0;
 
+    // From w = 0 the first trial moves unit length, onto the minimizer.
     static double objective(const Eigen::VectorXd& w)
     {
         const double x = w(0);
-        if (std::fabs(x) < 1.0e-15) return 1.0;
-        return (x - 0.5) * (x - 0.5);
+        return (x - 1.0) * (x - 1.0);
     }
 
     static double gradientValue(const Eigen::VectorXd& w)
     {
-        if (std::fabs(w(0)) < 1.0e-15) return -0.5;
-        return 2.0 * (w(0) - 0.5);
+        return 2.0 * (w(0) - 1.0);
     }
 
     void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
@@ -594,6 +592,41 @@ struct OneDimensionalQuadraticHolder {
         eg.energy = objective(w);
         eg.gradient = Eigen::VectorXd::Zero(w.size());
         eg.gradient(0) = 4.0 * (w(0) - 1.0);
+    }
+};
+
+// f = w0 + w1 has no minimizer, so only the iteration budget ends a run.
+struct LinearDescentHolder {
+    int energy_gradient_calls = 0;
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix&,
+                                   const Eigen::VectorXd&,
+                                   const Eigen::VectorXd&,
+                                   gpr::EnergyAndGradient& eg)
+    {
+        ++energy_gradient_calls;
+        eg.energy = w.sum();
+        eg.gradient = Eigen::VectorXd::Ones(w.size());
+    }
+};
+
+// A curved valley. Scaling it by a power of two is exact in floating point.
+struct ScaledValleyHolder {
+    double scale = 1.0;
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix&,
+                                   const Eigen::VectorXd&,
+                                   const Eigen::VectorXd&,
+                                   gpr::EnergyAndGradient& eg)
+    {
+        const double a = w(0) - 1.0;
+        const double b = w(1) - w(0) * w(0);
+        eg.energy = scale * (a * a + 10.0 * b * b);
+        eg.gradient = Eigen::VectorXd::Zero(2);
+        eg.gradient(0) = scale * (2.0 * a - 40.0 * b * w(0));
+        eg.gradient(1) = scale * (20.0 * b);
     }
 };
 
@@ -995,10 +1028,13 @@ void checkMapLbfgsDomainCallbacks()
         EXPECT_LT(objective.value(w), initial_energy);
         EXPECT_FALSE(optimizer.failedOptim);
         EXPECT_GT(objective.combined_evaluations, 0);
-        if constexpr (std::is_base_of_v<MapDomainValueObjective, Objective>)
+        // A feasible first trial is evaluated with the gradient. The energy
+        // callback is what a rejected trial uses, and the reuse objective
+        // asks for it before the gradient.
+        if constexpr (std::is_base_of_v<MapDomainReuseObjective, Objective>) {
             EXPECT_GT(objective.energy_evaluations, 0);
-        if constexpr (std::is_base_of_v<MapDomainReuseObjective, Objective>)
             EXPECT_GT(objective.reused_gradients, 0);
+        }
     }
 }
 
@@ -1584,7 +1620,10 @@ TEST_F(SCGTest, mapLbfgsOptimizerReusesMapObjectiveAndReducesFixtureEnergy)
     gpr::EnergyAndGradient final_eg(final_energy, final_grad);
     data.model.evaluateEnergyAndGradient(data.w, data.x, data.x_ind, data.y,
                                          final_eg);
-    EXPECT_FALSE(map_lbfgs.failedOptim);
+    EXPECT_FALSE(map_lbfgs.failedOptim)
+        << "final gradient " << final_grad.norm() << " initial gradient "
+        << initial_grad.norm() << " final energy " << final_energy
+        << " initial energy " << initial_energy;
     EXPECT_TRUE(std::isfinite(final_energy));
     EXPECT_LT(final_energy, initial_energy);
     EXPECT_LT(final_grad.norm(), initial_grad.norm());
@@ -1910,7 +1949,7 @@ TEST_F(SCGTest, mapLbfgsLineSearchKeepsFirstTrialFullGradient)
     EXPECT_FALSE(map_lbfgs.failedOptim);
     EXPECT_EQ(holder.objective_value_calls, 0);
     EXPECT_EQ(holder.energy_gradient_calls, 2);
-    EXPECT_NEAR(w(0), 0.5, 1.0e-12);
+    EXPECT_NEAR(w(0), 1.0, 1.0e-12);
 }
 
 TEST_F(SCGTest, mapLbfgsFirstTrialUsesObjectiveValueWhenGradientHookExists)
@@ -1939,10 +1978,13 @@ TEST_F(SCGTest, mapLbfgsFirstTrialUsesObjectiveValueWhenGradientHookExists)
     EXPECT_EQ(holder.objective_value_calls, 1);
     EXPECT_EQ(holder.energy_gradient_calls, 1);
     EXPECT_EQ(holder.gradient_after_energy_calls, 1);
-    EXPECT_NEAR(w(0), 0.5, 1.0e-12);
+    EXPECT_NEAR(w(0), 1.0, 1.0e-12);
 }
 
-TEST_F(SCGTest, mapLbfgsLineSearchAcceptsNonmonotoneRecentReference)
+// The search accepts w = 2 against the window maximum 10 although the value
+// rose from 1 to 5. The gradient vanishes there, so the fit converges, and
+// the lowest value, at w = 1, is the point returned.
+TEST_F(SCGTest, mapLbfgsNonmonotoneStopReturnsLowestValue)
 {
     NonmonotoneLineSearchHolder holder;
     Eigen::VectorXd w(1);
@@ -1965,6 +2007,39 @@ TEST_F(SCGTest, mapLbfgsLineSearchAcceptsNonmonotoneRecentReference)
                        /*current barrier strength*/ 0.0);
 
     EXPECT_FALSE(map_lbfgs.failedOptim);
+    EXPECT_TRUE(map_lbfgs.hasInverseHessianApproximation());
+    EXPECT_EQ(holder.objective_value_calls, 0);
+    EXPECT_EQ(holder.energy_gradient_calls, 3);
+    EXPECT_NEAR(w(0), 1.0, 1.0e-12);
+}
+
+// The same path with tolerance_func = 5: the value 5 at w = 2 is within 5 of
+// the lowest value 1, so the two are not told apart and the stop point is
+// returned. tolerance_sol = 0 keeps the gradient test exact.
+TEST_F(SCGTest, mapLbfgsStopWithinFunctionToleranceReturnsTheStopPoint)
+{
+    NonmonotoneLineSearchHolder holder;
+    Eigen::VectorXd w(1);
+    w << 0.0;
+    const Eigen::VectorXd y = Eigen::VectorXd::Zero(0);
+    const Eigen::VectorXd x_ind = Eigen::VectorXd::Zero(0);
+    const gpr::EigenMatrix x(0, 0);
+
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 2;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 5.0;
+    settings.common.tolerance_sol = 0.0;
+
+    funcmin::MapLBFGS map_lbfgs;
+    map_lbfgs.setAlgorithmSettings(settings);
+    map_lbfgs.optimize(x, x_ind, y, w,
+                       &NonmonotoneLineSearchHolder::evaluateEnergyAndGradient,
+                       holder,
+                       /*current barrier strength*/ 0.0);
+
+    EXPECT_FALSE(map_lbfgs.failedOptim);
+    EXPECT_TRUE(map_lbfgs.hasInverseHessianApproximation());
     EXPECT_EQ(holder.objective_value_calls, 0);
     EXPECT_EQ(holder.energy_gradient_calls, 3);
     EXPECT_NEAR(w(0), 2.0, 1.0e-12);
@@ -1995,7 +2070,7 @@ TEST_F(SCGTest,
 
     EXPECT_FALSE(map_lbfgs.failedOptim);
     EXPECT_EQ(holder.energy_gradient_calls, 2);
-    EXPECT_NEAR(w(0), 0.5, 1.0e-12);
+    EXPECT_NEAR(w(0), 1.0, 1.0e-12);
 }
 
 TEST_F(SCGTest, mapLbfgsCachesBbInverseHessianApproximation)
@@ -2032,6 +2107,73 @@ TEST_F(SCGTest, mapLbfgsCachesBbInverseHessianApproximation)
         map_lbfgs.applyInverseHessianApproximation(gradient);
     ASSERT_EQ(predicted_shift.size(), 1);
     EXPECT_NEAR(predicted_shift(0), 1.0, 1.0e-12);
+}
+
+TEST_F(SCGTest, mapLbfgsZeroIterationLimitStopsAfterDefaultBudget)
+{
+    LinearDescentHolder holder;
+    Eigen::VectorXd w = Eigen::VectorXd::Zero(2);
+    const Eigen::VectorXd y = Eigen::VectorXd::Zero(0);
+    const Eigen::VectorXd x_ind = Eigen::VectorXd::Zero(0);
+    const gpr::EigenMatrix x(0, 0);
+
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 0;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 0.0;
+    settings.common.tolerance_sol = 0.0;
+
+    funcmin::MapLBFGS map_lbfgs;
+    map_lbfgs.setAlgorithmSettings(settings);
+    map_lbfgs.optimize(x, x_ind, y, w,
+                       &LinearDescentHolder::evaluateEnergyAndGradient, holder,
+                       /*current barrier strength*/ 0.0);
+
+    // Two parameters give 400 iterations of one evaluation each. The
+    // gradient is constant, so no pair is stored and every step moves unit
+    // length.
+    EXPECT_TRUE(map_lbfgs.failedOptim);
+    EXPECT_FALSE(map_lbfgs.hasInverseHessianApproximation());
+    EXPECT_EQ(holder.energy_gradient_calls, 1 + 400);
+    EXPECT_NEAR(w(0), -400.0 / std::sqrt(2.0), 1.0e-9);
+    EXPECT_NEAR(w(1), -400.0 / std::sqrt(2.0), 1.0e-9);
+}
+
+TEST_F(SCGTest, mapLbfgsIteratesAreInvariantToObjectiveScale)
+{
+    const Eigen::VectorXd y = Eigen::VectorXd::Zero(0);
+    const Eigen::VectorXd x_ind = Eigen::VectorXd::Zero(0);
+    const gpr::EigenMatrix x(0, 0);
+
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 6;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 0.0;
+    settings.common.tolerance_sol = 0.0;
+
+    auto run = [&](double scale) {
+        ScaledValleyHolder holder;
+        holder.scale = scale;
+        Eigen::VectorXd w(2);
+        w << -1.2, 1.0;
+        funcmin::MapLBFGS map_lbfgs;
+        map_lbfgs.setAlgorithmSettings(settings);
+        map_lbfgs.optimize(x, x_ind, y, w,
+                           &ScaledValleyHolder::evaluateEnergyAndGradient,
+                           holder, /*current barrier strength*/ 0.0);
+        return w;
+    };
+
+    // A power-of-two scale is exact, so a scale-free iteration repeats
+    // every iterate bit for bit.
+    const Eigen::VectorXd unit = run(1.0);
+    EXPECT_NE(unit(0), -1.2);
+    for (const double scale: {0x1p-20, 0x1p20}) {
+        SCOPED_TRACE(scale);
+        const Eigen::VectorXd scaled = run(scale);
+        EXPECT_EQ(scaled(0), unit(0));
+        EXPECT_EQ(scaled(1), unit(1));
+    }
 }
 
 TEST_F(SCGTest, setParametersAppliesTrailingLaplaceNoise)

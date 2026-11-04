@@ -63,9 +63,7 @@
 #include "RgminAbi.h"
 #endif
 
-namespace funcmin {
-struct MapObjectiveConfig;
-}
+#include "MapObjective.h"
 
 namespace gpr {
 namespace detail {
@@ -2079,6 +2077,35 @@ public:
     {
         return last_fit_configurations_;
     }
+    /// Keep every maximum a posteriori objective this model minimizes, so a
+    /// test can evaluate its analytic gradient at another theta. Off in
+    /// production. Turning it on drops whatever was kept.
+    void setRetainMapObjectiveForTesting(bool enabled) noexcept
+    {
+        retain_map_objective_for_testing_ = enabled;
+        if (enabled) retained_map_objectives_.clear();
+    }
+    [[nodiscard]] std::size_t retainedMapObjectiveCountForTesting()
+        const noexcept
+    {
+        return retained_map_objectives_.size();
+    }
+    [[nodiscard]] Eigen::VectorXd retainedMapThetaForTesting(
+        std::size_t index) const
+    {
+        if (index >= retained_map_objectives_.size()) return {};
+        return retained_map_objectives_[index].theta;
+    }
+    [[nodiscard]] Eigen::VectorXd retainedMapGradientForTesting(
+        std::size_t index) const
+    {
+        if (index >= retained_map_objectives_.size()) return {};
+        return retained_map_objectives_[index].gradient;
+    }
+    /// Analytic projected gradient of a retained objective at @p theta.
+    [[nodiscard]] bool evaluateRetainedMapGradientForTesting(
+        std::size_t index, const Eigen::VectorXd& theta,
+        Eigen::VectorXd* gradient);
     /// True when the last ~optimize~ started from a theta outside the MAP
     /// amplitude barrier of the rows it fitted; such a fit cannot move and
     /// the caller should re-seed the hyperparameters.
@@ -4333,6 +4360,18 @@ private:
     // MAP gradient norm at the last fitted theta, evaluated only while the
     // unchanged-subset skip is enabled; NaN when not evaluated.
     double last_fit_gradient_norm_ = std::numeric_limits<double>::quiet_NaN();
+    struct RetainedMapObjective {
+        EigenMatrix x;
+        Eigen::VectorXd x_ind;
+        Eigen::VectorXd y;
+        Eigen::VectorXd theta;
+        Eigen::VectorXd gradient;
+        funcmin::MapObjectiveConfig config;
+        HyperparameterObjectiveMode objective =
+            HyperparameterObjectiveMode::NLML;
+    };
+    bool retain_map_objective_for_testing_ = false;
+    std::vector<RetainedMapObjective> retained_map_objectives_;
     bool skip_unchanged_subset_fit_ = false;
     std::size_t unchanged_subset_fit_skips_ = 0;
     ConvergedSubsetFit converged_subset_fit_;

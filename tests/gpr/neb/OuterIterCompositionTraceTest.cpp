@@ -24,6 +24,8 @@
 
 #include <gtest/gtest.h>
 
+#include <Eigen/SVD>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -313,6 +315,9 @@ TEST(OuterIterCompositionTraceGolden, HarmonicGpOie)
     cfg.disable_output_normalization = true;
     cfg.record_composition_trace = true;
 
+#ifndef USE_RGMIN
+    session.gp.setRetainMapObjectiveForTesting(true);
+#endif
     const Eigen::VectorXd initial = initial_path.row(0).transpose();
     const Eigen::VectorXd final_state =
         initial_path.row(initial_path.rows() - 1).transpose();
@@ -331,7 +336,104 @@ TEST(OuterIterCompositionTraceGolden, HarmonicGpOie)
             << "GP-OIE composition record must capture theta";
         EXPECT_GE(rec.outer_idx, 0);
     }
+#ifdef USE_RGMIN
+    // rgmin's iterate sequence is the trace regression.
     assertMatchesGolden("harmonic_gp_oie.trace", result.composition_trace);
+#else
+    // Two solvers that both stop on ||g|| can differ by
+    // ||H^{-1}|| (||g_ret|| + ||g_golden||). The trace tolerance is a
+    // trajectory check, so the builtin path checks the gradient and
+    // that distance instead of the recorded theta.
+    std::vector<gpr::neb::OuterIterCompositionTraceRecord> expected;
+    std::string err;
+    ASSERT_TRUE(gpr::neb::readCompositionTraceFile(
+        goldenPath("harmonic_gp_oie.trace"), expected, &err))
+        << err;
+    ASSERT_EQ(expected.size(), result.composition_trace.size());
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        EXPECT_EQ(result.composition_trace[i].outer_idx, expected[i].outer_idx);
+        EXPECT_EQ(result.composition_trace[i].oracle_target_image,
+                  expected[i].oracle_target_image);
+        EXPECT_EQ(result.composition_trace[i].ci_index, expected[i].ci_index);
+        EXPECT_EQ(result.composition_trace[i].n_uneval, expected[i].n_uneval);
+        EXPECT_EQ(result.composition_trace[i].ci_active, expected[i].ci_active);
+        EXPECT_EQ(result.composition_trace[i].theta.size(),
+                  expected[i].theta.size());
+    }
+    const std::size_t retained =
+        session.gp.retainedMapObjectiveCountForTesting();
+    ASSERT_GE(retained, 1u);
+    // The last retained objective is the fit that produced the last trace
+    // record. The golden record is that same outer, not an earlier one.
+    const std::size_t chosen = retained - 1;
+    const auto& golden_record = expected.back();
+    const Eigen::VectorXd theta_ret =
+        session.gp.retainedMapThetaForTesting(chosen);
+    ASSERT_GE(theta_ret.size(), 1);
+    const double saved_noise = session.gp.getSigma2();
+    const Eigen::VectorXd saved = session.gp.packInlaHyperparameters();
+    auto& kernel = session.gp.getSexpAtCovarianceFunction();
+    kernel.setMagnSigma2(golden_record.theta[0]);
+    if (golden_record.theta.size() >= 3)
+        kernel.setLengthScale(golden_record.theta[2]);
+    if (golden_record.theta.size() >= 2)
+        session.gp.setLikelihoodNoiseVariance(golden_record.theta[1]);
+    const Eigen::VectorXd theta_golden = session.gp.packInlaHyperparameters();
+    session.gp.setParameters(saved);
+    session.gp.setLikelihoodNoiseVariance(saved_noise);
+    ASSERT_EQ(theta_golden.size(), theta_ret.size());
+
+    const auto gradient_at = [&](const Eigen::VectorXd& point,
+                                 Eigen::VectorXd* gradient) {
+        return session.gp.evaluateRetainedMapGradientForTesting(
+            chosen, point, gradient);
+    };
+    const gpr::InputParameters fit = makeTwoAtomGPParams();
+    const double tolerance =
+        std::min(fit.tolerance_func.value, fit.tolerance_sol.value);
+    const Eigen::VectorXd g_stopped =
+        session.gp.retainedMapGradientForTesting(chosen);
+    Eigen::VectorXd g_ret;
+    Eigen::VectorXd g_golden;
+    ASSERT_TRUE(gradient_at(theta_ret, &g_ret));
+    ASSERT_TRUE(gradient_at(theta_golden, &g_golden));
+    // The solver's own projected gradient is the stop. The distance bound
+    // re-evaluates that objective at both thetas. It assumes the Hessian
+    // at the golden theta is positive definite on a neighborhood that
+    // contains both points, so the gradient is monotone there and the
+    // mean-value inequality applies. The central-difference step is the
+    // balance in Nocedal and Wright, section 8.1. A Cholesky-based MAP
+    // gradient is not known to relative error eps, so the step is only
+    // a test probe.
+    EXPECT_LE(g_stopped.norm(), tolerance)
+        << "snapshot " << chosen << " of "
+        << session.gp.retainedMapObjectiveCountForTesting();
+
+    const double unit = std::numeric_limits<double>::epsilon();
+    const double step_scale = std::cbrt(unit);
+    const Eigen::Index n = theta_golden.size();
+    Eigen::MatrixXd hessian = Eigen::MatrixXd::Zero(n, n);
+    for (Eigen::Index j = 0; j < n; ++j) {
+        const double h = step_scale * (1.0 + std::abs(theta_golden(j)));
+        Eigen::VectorXd plus = theta_golden;
+        Eigen::VectorXd minus = theta_golden;
+        plus(j) += h;
+        minus(j) -= h;
+        Eigen::VectorXd g_plus;
+        Eigen::VectorXd g_minus;
+        ASSERT_TRUE(gradient_at(plus, &g_plus));
+        ASSERT_TRUE(gradient_at(minus, &g_minus));
+        hessian.col(j) = (g_plus - g_minus) / (2.0 * h);
+    }
+    hessian = 0.5 * (hessian + hessian.transpose());
+    const Eigen::JacobiSVD<Eigen::MatrixXd> svd(hessian);
+    ASSERT_GT(svd.singularValues().size(), 0);
+    const double smallest = svd.singularValues().minCoeff();
+    ASSERT_GT(smallest, 0.0);
+    const double inverse_norm = 1.0 / smallest;
+    const double separation = (theta_ret - theta_golden).norm();
+    EXPECT_LE(separation, inverse_norm * (g_ret.norm() + g_golden.norm()));
+#endif
 }
 
 // Structural check: the shipped recorder flag and result field exist and are
