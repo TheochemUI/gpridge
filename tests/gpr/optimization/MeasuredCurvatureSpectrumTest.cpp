@@ -4,6 +4,8 @@
 
 #include <gtest/gtest.h>
 
+#include <limits>
+
 #include "../../../gpr/optimization/MeasuredCurvatureSpectrum.h"
 #include "../../../gpr/optimization/PhysicalCurvatureBasis.h"
 #include "../../../gpr/optimization/StencilIndex.h"
@@ -1718,4 +1720,91 @@ TEST(MeasuredCurvatureSpectrum, ResolvedNegativeCurvatureHasNoIndexZeroHessian)
                                                    exact * physical)
                   .size(),
               0);
+}
+
+namespace {
+
+// Two Bofill updates, in the order a sequential probe applies the central
+// differences. The second update keeps its own secant and drops the first.
+Eigen::MatrixXd sequentialBofillPair(const Eigen::MatrixXd& prior,
+                                     const Eigen::MatrixXd& displacements,
+                                     const Eigen::MatrixXd& changes)
+{
+    Eigen::MatrixXd matrix = 0.5 * (prior + prior.transpose());
+    for (Eigen::Index column = 0; column < displacements.cols(); ++column) {
+        const Eigen::VectorXd s = displacements.col(column);
+        const Eigen::VectorXd y = changes.col(column);
+        const Eigen::VectorXd residual = y - matrix * s;
+        const double rs = residual.dot(s);
+        const double ss = s.squaredNorm();
+        const double rr = residual.squaredNorm();
+        if (!(ss > 0.0) || !(rr > 0.0)) continue;
+        const double phi = rs * rs / (rr * ss);
+        Eigen::MatrixXd update =
+            (1.0 - phi) *
+            ((residual * s.transpose() + s * residual.transpose()) / ss -
+             rs / (ss * ss) * s * s.transpose());
+        if (std::abs(rs) > 0.0)
+            update += phi * residual * residual.transpose() / rs;
+        if (update.allFinite()) matrix += 0.5 * (update + update.transpose());
+    }
+    return matrix;
+}
+
+}  // namespace
+
+TEST(MeasuredCurvatureSpectrum, CartesianSecantsMatchBothDirections)
+{
+    Eigen::Matrix<double, 6, 6> generator;
+    generator << 1, 2, 0, -1, 0.5, 0, 0, -3, 1, 0, 0, 2, 4, 0, 0.5, -2, 0, 1,
+        0, 1, 0, 2, -1, 0, 0, 0, 3, 0, -0.25, 1, 1, 0, 0, 0, 2, 0.5;
+    const Eigen::MatrixXd hessian = generator + generator.transpose();
+    Eigen::MatrixXd displacements(6, 2);
+    displacements.col(0) << 0.2, -0.1, 0.05, 0.0, 0.3, -0.2;
+    displacements.col(1) << -0.1, 0.4, 0.2, -0.3, 0.0, 0.1;
+    const Eigen::MatrixXd changes = hessian * displacements;
+    Eigen::MatrixXd prior = Eigen::MatrixXd::Identity(6, 6);
+    prior.diagonal() << 4, -1, 2, 0.5, 3, -2;
+    prior(0, 5) = prior(5, 0) = 0.3;
+
+    const Eigen::MatrixXd sequential =
+        sequentialBofillPair(prior, displacements, changes);
+    EXPECT_GT((sequential * displacements.col(0) - changes.col(0)).norm(), 0.5);
+    EXPECT_LT((sequential * displacements.col(1) - changes.col(1)).norm(),
+              1e-12);
+
+    const Eigen::MatrixXd completed = gpr::optim::completeCartesianSecants(
+        prior, displacements, changes);
+    ASSERT_EQ(completed.rows(), 6);
+    EXPECT_LT((completed * displacements.col(0) - changes.col(0)).norm(),
+              1e-10);
+    EXPECT_LT((completed * displacements.col(1) - changes.col(1)).norm(),
+              1e-10);
+    EXPECT_LT((completed - completed.transpose()).norm(), 1e-12);
+
+    Eigen::ColPivHouseholderQR<Eigen::MatrixXd> factorization(displacements);
+    ASSERT_EQ(factorization.rank(), 2);
+    const Eigen::MatrixXd basis =
+        factorization.householderQ() * Eigen::MatrixXd::Identity(6, 2);
+    const Eigen::MatrixXd complement =
+        Eigen::MatrixXd::Identity(6, 6) - basis * basis.transpose();
+    EXPECT_GT((complement * (sequential - prior) * complement).norm(), 1.0);
+    EXPECT_LT((complement * (completed - prior) * complement).norm(), 1e-10);
+    const Eigen::MatrixXd full =
+        factorization.householderQ() * Eigen::MatrixXd::Identity(6, 6);
+    for (Eigen::Index k = 2; k < 6; ++k) {
+        const Eigen::VectorXd direction = full.col(k);
+        EXPECT_NEAR(direction.dot(completed * direction),
+                    direction.dot(prior * direction), 1e-10);
+    }
+
+    EXPECT_EQ(gpr::optim::completeCartesianSecants(prior, Eigen::MatrixXd(6, 0),
+                                                   Eigen::MatrixXd(6, 0))
+                  .size(),
+              0);
+    Eigen::MatrixXd nonfinite = displacements;
+    nonfinite(0, 0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_EQ(
+        gpr::optim::completeCartesianSecants(prior, nonfinite, changes).size(),
+        0);
 }

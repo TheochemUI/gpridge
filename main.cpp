@@ -34,6 +34,7 @@
 #include "gpr/neb/OracleStencil.h"
 #include "gpr/auxiliary/ReactiveAtomTypes.h"
 #include "gpr/optimization/FragmentRotations.h"
+#include "gpr/optimization/MeasuredCurvatureSpectrum.h"
 #include "gpr/optimization/StencilIndex.h"
 #include "gpr/potentials/AotiPackageIsa.h"
 #include "gpr/potentials/EngineRegistry.h"
@@ -2520,26 +2521,6 @@ bool fullRawRefinementCandidate(const atmd::AtomicDimer& dimer,
                dimer.getConvergenceForce();
 }
 
-/// Symmetric secant update (Murtagh-Sargent and Powell-symmetric-Broyden,
-/// weighted by the angle between the residual and the step) of a Cartesian
-/// Hessian from a measured displacement ~s~ and gradient change ~y~.
-void bofillUpdate(Eigen::MatrixXd& matrix, const Eigen::VectorXd& s,
-                  const Eigen::VectorXd& y)
-{
-    const Eigen::VectorXd residual = y - matrix * s;
-    const double rs = residual.dot(s);
-    const double ss = s.squaredNorm();
-    const double rr = residual.squaredNorm();
-    if (!(ss > 0.0) || !(rr > 0.0)) return;
-    const double phi = rs * rs / (rr * ss);
-    Eigen::MatrixXd update =
-        (1.0 - phi) * ((residual * s.transpose() + s * residual.transpose()) /
-                           ss -
-                       rs / (ss * ss) * s * s.transpose());
-    if (std::abs(rs) > 0.0) update += phi * residual * residual.transpose() / rs;
-    if (update.allFinite()) matrix += 0.5 * (update + update.transpose());
-}
-
 /// The surrogate's verdict on a converged midpoint, checked by the
 /// four-call weak-pair probe before the complete stencil is spent. The
 /// posterior mean's Hessian proposes the second mode; the probe measures
@@ -2667,13 +2648,31 @@ SurrogateIndexProbe probeSurrogateIndex(const CliArgs& cli,
     if (!(probe.values(1) < -out.tolerance)) return out;
     out.proven = true;
     if (hessian.size() == 0) return out;
-    // Every measured Hessian action corrects the surrogate along the
-    // direction it displaced; the refinement starts from that model.
-    for (Eigen::Index j = 0; j + 1 < probe.points.cols(); j += 2) {
-        const Eigen::VectorXd s = probe.points.col(j) - probe.points.col(j + 1);
+    // Every finite central difference corrects the surrogate at once.
+    // A sequential secant update would keep only the last direction and
+    // move the complement of the measured span.
+    const Eigen::Index pairs = probe.points.cols() / 2;
+    Eigen::MatrixXd displacements(hessian.rows(), pairs);
+    Eigen::MatrixXd changes(hessian.rows(), pairs);
+    Eigen::Index kept = 0;
+    const bool paired = probe.points.rows() == hessian.rows() &&
+                        probe.gradients.rows() >= probe.points.cols() &&
+                        probe.gradients.cols() == hessian.rows();
+    for (Eigen::Index pair = 0; pair < pairs && paired; ++pair) {
+        const Eigen::VectorXd s =
+            probe.points.col(2 * pair) - probe.points.col(2 * pair + 1);
         const Eigen::VectorXd y =
-            (probe.gradients.row(j) - probe.gradients.row(j + 1)).transpose();
-        if (s.allFinite() && y.allFinite()) bofillUpdate(hessian, s, y);
+            (probe.gradients.row(2 * pair) - probe.gradients.row(2 * pair + 1))
+                .transpose();
+        if (!s.allFinite() || !y.allFinite()) continue;
+        displacements.col(kept) = s;
+        changes.col(kept) = y;
+        ++kept;
+    }
+    if (kept > 0) {
+        const Eigen::MatrixXd corrected = gpr::optim::completeCartesianSecants(
+            hessian, displacements.leftCols(kept), changes.leftCols(kept));
+        if (corrected.rows() == hessian.rows()) hessian = corrected;
     }
     out.cartesian_hessian = hessian;
     // The stencil's criterion for a soft second mode: the force the model

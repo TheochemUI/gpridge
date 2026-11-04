@@ -307,6 +307,54 @@ inline Eigen::MatrixXd completeMeasuredHessian(const Eigen::MatrixXd& prior,
     return completed.allFinite() ? completed : Eigen::MatrixXd{};
 }
 
+/// Match every Cartesian secant `H s_j = y_j` at once. Columns of
+/// @p displacements are the `s_j` and columns of @p gradient_changes are
+/// the `y_j`. The orthogonal complement of that span keeps @p prior.
+/// A sequential Bofill update matches only the last secant and moves the
+/// complement, so measured central differences cannot be applied that way.
+///
+/// The column space is the rank-revealing QR of the displacements.
+/// Eigen's pivot threshold is relative to the largest pivot. A pivot
+/// below sqrt(eps) is dropped: solving the triangular factor for a
+/// smaller pivot amplifies the matrix-vector roundoff of `y = H s`
+/// past the square root of machine precision (Higham, Accuracy and
+/// Stability of Numerical Algorithms, the relative threshold used for
+/// rank-revealing factorizations). `completeMeasuredHessian` then
+/// checks the resulting basis at sqrt(eps * n).
+inline Eigen::MatrixXd completeCartesianSecants(
+    const Eigen::MatrixXd& prior, const Eigen::MatrixXd& displacements,
+    const Eigen::MatrixXd& gradient_changes)
+{
+    if (prior.rows() == 0 || prior.rows() != prior.cols() ||
+        displacements.rows() != prior.rows() ||
+        gradient_changes.rows() != prior.rows() ||
+        displacements.cols() == 0 ||
+        displacements.cols() != gradient_changes.cols() ||
+        !prior.allFinite() || !displacements.allFinite() ||
+        !gradient_changes.allFinite())
+        return {};
+    Eigen::ColPivHouseholderQR<Eigen::MatrixXd> factorization(displacements);
+    factorization.setThreshold(
+        std::sqrt(std::numeric_limits<double>::epsilon()));
+    const Eigen::Index rank = factorization.rank();
+    if (rank < 1) return {};
+    const Eigen::MatrixXd basis =
+        factorization.householderQ() *
+        Eigen::MatrixXd::Identity(prior.rows(), rank);
+    const Eigen::MatrixXd triangular =
+        factorization.matrixR()
+            .topLeftCorner(rank, rank)
+            .triangularView<Eigen::Upper>();
+    const Eigen::MatrixXd permuted =
+        gradient_changes * factorization.colsPermutation();
+    Eigen::MatrixXd action(prior.rows(), rank);
+    action.transpose() =
+        triangular.transpose().triangularView<Eigen::Lower>().solve(
+            permuted.leftCols(rank).transpose());
+    if (!action.allFinite()) return {};
+    return completeMeasuredHessian(prior, basis, action);
+}
+
 /// Cartesian curvature of a displacement whose harmonic wavenumber is
 /// `wavenumber` (cm^-1): (2 pi c nu)^2 u^T M u / u^T u, in eV/A^2 for masses
 /// in amu. A softer direction is below that frequency resolution whatever
