@@ -2225,6 +2225,8 @@ if get_option('do_install')
             get_option('includedir'),
             '--version',
             meson.project_version(),
+            '--sanitize',
+            get_option('b_sanitize'),
             '--variable',
             'c_abi_major=1',
             '--variable',
