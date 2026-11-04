@@ -1442,7 +1442,8 @@ endif
 build_drivers = (
     get_option('with_tests')
     or _with_drivers_opt.enabled()
-    or (_with_drivers_opt.auto() and not meson.is_subproject())
+    or (_with_drivers_opt.auto()
+    and not meson.is_subproject())
 )
 if build_drivers
     # IRA (Iterative Rotations and Assignments): Fortran library used by
@@ -1529,7 +1530,11 @@ if build_drivers
                     check: true,
                 )
                 ira_includes = ['-I' + ira_src / 'interface']
-                ira_candidates = [ira_bld / 'lib', ira_bld / 'src', ira_src / 'lib']
+                ira_candidates = [
+                    ira_bld / 'lib',
+                    ira_bld / 'src',
+                    ira_src / 'lib',
+                ]
                 ira_lib = disabler()
                 foreach candidate : ira_candidates
                     ira_lib = cpp_compiler.find_library(
