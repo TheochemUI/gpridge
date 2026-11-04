@@ -238,7 +238,7 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
     hssvd_variance_calibration_factor_ = 1.0;
     if (use_hssvd_backend_ && hssvd_basis_valid_ && y.size() > 0 &&
         hssvd_basis_.rank() > 0 && hssvd_basis_.numObs() == y.size()) {
-        const double total_sigma2 = lik_gaussian->getSigma2() + jitter_sigma2;
+        const double total_sigma2 = totalPosteriorNoiseVariance();
         const StableBasisPosteriorWeights weights =
             hssvd_basis_.noisyPosteriorWeights(y, total_sigma2);
         a = hasTrainingPermutation() ? permuteTrainingVector(weights.alpha)
