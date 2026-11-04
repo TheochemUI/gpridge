@@ -58,17 +58,26 @@ TEST_F(TrainingProductTest, RectangularTransposesAndStridedOutputs)
             EXPECT_EQ(output.bottomRows(5).maxCoeff(), 19.0);
             for (int j = 0; j < n; ++j) {
                 for (int i = 0; i < m; ++i) {
-                    __float128 reference = 0, magnitude = 0;
+                    __float128 reference = 0;
+                    double magnitude = 0;
                     for (int p = 0; p < k; ++p) {
-                        const __float128 value =
-                            static_cast<__float128>(ta ? a(p, i) : a(i, p)) *
-                            static_cast<__float128>(tb ? b(j, p) : b(p, j));
-                        reference += value;
-                        magnitude += value < 0 ? -value : value;
+                        // g++ 13.3 with -fsanitize=address,undefined
+                        // compares a negative __float128 against 0 as
+                        // false in this translation unit, so a tolerance
+                        // taken from the quad terms becomes the signed
+                        // sum and a product that matches the quad
+                        // reference fails. The bound is the sum of the
+                        // absolute double products, which is the
+                        // rounding scale of the contracted sum.
+                        const double left = ta ? a(p, i) : a(i, p);
+                        const double right = tb ? b(j, p) : b(p, j);
+                        reference += static_cast<__float128>(left) *
+                                     static_cast<__float128>(right);
+                        magnitude += std::fabs(left * right);
                     }
                     EXPECT_NEAR(c(i, j), static_cast<double>(reference),
                                 16 * std::numeric_limits<double>::epsilon() *
-                                    static_cast<double>(magnitude));
+                                    magnitude);
                 }
             }
         }
