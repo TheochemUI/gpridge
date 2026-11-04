@@ -3,12 +3,11 @@
 # consumer and the Fortran example against the installed gpr_optim.pc.
 #
 # Usage: smoke.sh MESON BUILDDIR SOURCEDIR
-# CC, CXX and FC name the compilers (each may carry a wrapper).
+# CXX and FC name the compilers (each may carry a wrapper).
 set -eu
 meson=$1
 build=$(CDPATH= cd -- "$2" && pwd)
 src=$(CDPATH= cd -- "$3" && pwd)
-cc=${CC:-cc}
 cxx=${CXX:-c++}
 fc=${FC:-gfortran}
 
@@ -59,8 +58,11 @@ export LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 version=$(pkgc --modversion)
 
 # pkg-config flags are split on spaces; the staging path has none.
+# The library is C++. Built with clang and -fsanitize=undefined, it needs
+# the C++ part of the UBSan runtime, which the C driver does not link, so
+# the C example is compiled as C and linked with the C++ driver.
 # shellcheck disable=SC2086
-$cc -std=c99 -Wall -Wextra -Wpedantic -Werror $cflags \
+$cxx -x c -std=c99 -Wall -Wextra -Wpedantic -Werror $cflags \
     "$src/examples/capi_neb_muller_brown.c" $libs -lm \
     -Wl,-rpath,"$libdir" -o "$out/capi_neb_muller_brown"
 "$out/capi_neb_muller_brown" >"$out/capi_neb_muller_brown.log"
