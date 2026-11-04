@@ -19,7 +19,8 @@ difference of its last two members bounds the error of the last one. An
 estimate is used only once it has itself halved over the last doubling, and
 the ladder reports the smaller of the two that qualify. A smooth W is
 reported by the plain value, a c/N error by the extrapolated value, whose
-error then falls as 1/N^2.
+error then falls as 1/N^2. A ladder that stops unconverged reports the
+extrapolated value with the larger of the two estimates.
 """
 
 import math
@@ -103,10 +104,12 @@ def _choose(rungs, tol):
     met = [c for c in (plain, rich) if c[3]]
     if met:
         return min(met, key=lambda c: c[1])
-    known = [c for c in (plain, rich) if c[1] is not None]
-    if not known:
-        return plain
-    return min(known, key=lambda c: c[1])
+    # Neither estimate has halved, so neither is a bound; keep the larger.
+    known = [c[1] for c in (plain, rich) if c[1] is not None]
+    estimate = max(known) if known else None
+    if rich[0] is not None:
+        return (rich[0], estimate, "richardson", False)
+    return (plain[0], estimate, "plain", False)
 
 
 def richardson_ladder(score, n_start, tol, max_samples=None, stamp=None):
