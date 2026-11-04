@@ -14,6 +14,10 @@ under --define-prefix on such a layout; no other variable uses it.
 A libdir or includedir that Meson leaves absolute lies outside the prefix,
 cannot move with it, and is written as it is.
 
+--sanitize takes the value of b_sanitize. Unless it is none, Libs carries the
+same -fsanitize= list, because a sanitized library needs the sanitizer
+runtime in the program that loads it.
+
 With --check-layouts, the script installs rendered files into scratch trees
 for both libdir layouts and fails unless the pkg-config on $PKG_CONFIG, or
 else on PATH, finds the header and the library with and without
@@ -44,6 +48,7 @@ def render(
     includedir: str,
     version: str,
     variables: list[str],
+    sanitize: str = "none",
 ) -> str:
     # The file is installed in libdir/pkgconfig, so libdir is its parent.
     if PurePosixPath(libdir).is_absolute():
@@ -60,6 +65,9 @@ def render(
         else:
             include = top
         include += "/" + tail
+    libs = "-L${libdir} -lgpr_optim"
+    if sanitize not in ("", "none"):
+        libs += f" -fsanitize={sanitize}"
     lines = [f"prefix={top}", f"includedir={include}", "libdir=${pcfiledir}/..", ""]
     if variables:
         lines += [*variables, ""]
@@ -67,7 +75,7 @@ def render(
         "Name: gpr_optim",
         "Description: Gaussian process accelerated saddle searches (C API)",
         f"Version: {version}",
-        "Libs: -L${libdir} -lgpr_optim",
+        f"Libs: {libs}",
         "Cflags: -I${includedir}",
     ]
     return "\n".join(lines) + "\n"
@@ -133,6 +141,7 @@ def main() -> int:
         metavar="NAME=VALUE",
         help="an extra pkg-config variable; repeat for more",
     )
+    parser.add_argument("--sanitize", default="none", metavar="B_SANITIZE")
     parser.add_argument("--output")
     parser.add_argument("--check-layouts", action="store_true")
     args = parser.parse_args()
@@ -148,7 +157,14 @@ def main() -> int:
         if "=" not in variable:
             parser.error(f"--variable {variable!r} is not NAME=VALUE")
     Path(args.output).write_text(
-        render(args.prefix, args.libdir, args.includedir, args.version, args.variable)
+        render(
+            args.prefix,
+            args.libdir,
+            args.includedir,
+            args.version,
+            args.variable,
+            args.sanitize,
+        )
     )
     return 0
 
