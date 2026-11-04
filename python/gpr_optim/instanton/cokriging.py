@@ -145,7 +145,9 @@ def check_fourth_order(digits=50):
         fd_h = mixed(step)
         fd_h2 = mixed(step / 2)
         fd = (4 * fd_h2 - fd_h) / 3
-        delta_n = np.array([float(x0[0] - y0[0]), float(x0[1] - y0[1])], dtype=np.float64)
+        delta_n = np.array(
+            [float(x0[0] - y0[0]), float(x0[1] - y0[1])], dtype=np.float64
+        )
         analytic = cov_hh_form(
             delta_n,
             np.array([1.0, 0.0]),
