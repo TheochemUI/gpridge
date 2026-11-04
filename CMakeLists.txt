@@ -37,7 +37,7 @@ set(GPR_OPTIM_RGPOT_REVISION
     "25e869fbee670bbee11a8eb6a2c8d2d911904a91"
     CACHE STRING "Immutable rgpot revision used by FetchContent")
 set(GPR_OPTIM_READCON_REVISION
-    "16ea8a76ce050b8ea026d1eea4091e8cbaa6c7dd"
+    "ac4f437989dea5aad9f75ff045af09ccf7127eba"
     CACHE STRING "Immutable readcon-core revision used by FetchContent")
 
 foreach(_gpr_revision IN ITEMS GPR_OPTIM_RGPOT_REVISION GPR_OPTIM_READCON_REVISION)
@@ -89,7 +89,7 @@ else()
     # Populate only: no upstream build system or Rust target is configured.
     FetchContent_Populate(gpr_rgsaddle_headers
         GIT_REPOSITORY https://github.com/OmniPotentRPC/rgsaddle.git
-        GIT_TAG 4f062138572a10edaeafd5db1994f644579b7e60
+        GIT_TAG 371dac57a768a81960f728753c90cafdd1701a62
         GIT_SUBMODULES ""
     )
     set(_gpr_rgsaddle_include "${gpr_rgsaddle_headers_SOURCE_DIR}/include")
@@ -179,7 +179,7 @@ if(NOT minimage_FOUND)
         set(MINIMAGE_INSTALL OFF CACHE BOOL "" FORCE)
         FetchContent_Declare(minimage
             GIT_REPOSITORY https://github.com/lode-org/minimage.git
-            GIT_TAG bc7780da85b2cdadb669fd83968ba689e770c358)
+            GIT_TAG 3abded515f2e3d0af40d8816a533a2941b1a36cf)
         FetchContent_MakeAvailable(minimage)
     endif()
 endif()
@@ -196,7 +196,7 @@ if(NOT linkcell_FOUND)
         include(FetchContent)
         FetchContent_Declare(linkcell
             GIT_REPOSITORY https://github.com/d-SEAMS/linkcell.git
-            GIT_TAG b18e2ae733461d63c4379443570d1926ae9dd26f)
+            GIT_TAG 74a513cc41c2730815bcd9110a96286f53ccf353)
         FetchContent_MakeAvailable(linkcell)
     endif()
 endif()
