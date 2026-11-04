@@ -57,4 +57,5 @@ program fortran_neb_muller_brown
   end do
   print '(a, l1, a, f7.2)', 'converged ', path%converged(), &
       ', barrier ', path%barrier()
+  deallocate(energies)
 end program fortran_neb_muller_brown
