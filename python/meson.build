@@ -82,6 +82,7 @@ py.install_sources(
     'gpr_optim/instanton/spectral/cc_galerkin.py',
     'gpr_optim/instanton/spectral/hill.py',
     'gpr_optim/instanton/spectral/median.py',
+    'gpr_optim/instanton/spectral/quadrature.py',
     'gpr_optim/instanton/spectral/spectral.py',
     subdir: 'gpr_optim/instanton/spectral',
 )
