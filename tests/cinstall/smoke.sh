@@ -24,8 +24,8 @@ if [ -z "$pc" ]; then
     exit 1
 fi
 pcdir=$(dirname "$pc")
-# The staged file names the configured prefix; --define-prefix derives the
-# staged one from the file's place below lib/pkgconfig.
+# A consumer of a moved install passes --define-prefix, so the staged file
+# has to resolve under it on this host's libdir layout.
 pkgc() {
     PKG_CONFIG_PATH=$pcdir pkg-config --define-prefix "$@" gpr_optim
 }
@@ -110,5 +110,9 @@ if ! grep -q "gpr_optim $version" "$out/fortran_neb_muller_brown.log"; then
     echo "Fortran example: expected gpr_optim $version" >&2
     exit 1
 fi
+# The staging root has only this host's libdir layout. The generator's own
+# check covers lib/ and lib/<triplet>/, with and without --define-prefix.
+python3 "$src/scripts/gpr_optim_pc.py" --check-layouts
+
 printf 'cinstall smoke ok: gpr_optim %s, C ABI %s.%s\n' "$version" \
     "$abi_major" "$abi_minor"
