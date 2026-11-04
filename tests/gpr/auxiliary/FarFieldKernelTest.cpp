@@ -537,8 +537,10 @@ TEST(FarFieldKernel, StreamedTrainingGeometryMatchesTheObservationKernel)
             configureModel(model, configuration, 2.0);
             model.setPairLocalTiles(pair_local);
             const auto& kernel = model.getSexpAtCovarianceFunction();
-            const Eigen::MatrixXd expected =
+            Eigen::MatrixXd expected =
                 gpr::Sexpat(kernel).jointEnergyGradientCovariance(positions);
+            expected.diagonal() +=
+                model.getLikGaussian().evaluateTrainingVariance(complete);
             const Eigen::Index count = partial ? 6 : complete.rows();
             const gpr::EigenMatrix rows = complete.topRows(count);
             const Eigen::VectorXd indices = complete_indices.head(count);
@@ -585,8 +587,10 @@ TEST(FarFieldKernel, FitGeometryTracksTheRadiusAndExpansionReference)
         gpr::EigenMatrix actual;
         ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
             *geometry, rows, indices, actual, true, false));
-        const Eigen::MatrixXd expected =
+        Eigen::MatrixXd expected =
             gpr::Sexpat(kernel).jointEnergyGradientCovariance(positions);
+        expected.diagonal() +=
+            model.getLikGaussian().evaluateTrainingVariance(rows);
         EXPECT_LT((actual - expected).norm(), 2e-12 * (1.0 + expected.norm()));
         EXPECT_EQ(model.fitGeometryFor(rows, indices), geometry);
         EXPECT_EQ(model.fitGeometryBuildsForTesting(), builds);
@@ -599,8 +603,10 @@ TEST(FarFieldKernel, FitGeometryTracksTheRadiusAndExpansionReference)
     gpr::EigenMatrix actual;
     ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
         *geometry, rows, indices, actual, true, false));
-    const Eigen::MatrixXd expected =
+    Eigen::MatrixXd expected =
         gpr::Sexpat(kernel).jointEnergyGradientCovariance(positions);
+    expected.diagonal() +=
+        model.getLikGaussian().evaluateTrainingVariance(rows);
     EXPECT_LT((actual - expected).norm(), 2e-12 * (1.0 + expected.norm()));
 }
 
@@ -668,8 +674,10 @@ TEST(FarFieldKernel, DistributedSubsetDistancesUseTheExpansionFeatures)
     ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
         geometry, rows, indices, actual, true, false));
     const auto& kernel = model.getSexpAtCovarianceFunction();
-    const Eigen::MatrixXd expected =
+    Eigen::MatrixXd expected =
         gpr::Sexpat(kernel).jointEnergyGradientCovariance(positions);
+    expected.diagonal() +=
+        model.getLikGaussian().evaluateTrainingVariance(rows);
     EXPECT_LT((actual - expected).norm(), 2e-12 * (1.0 + expected.norm()));
 #ifdef GPR_LINALG_SCALAPACK
     ASSERT_TRUE(geometry.has_per_rank_subset);
