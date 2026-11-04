@@ -85,7 +85,7 @@ Eigen::VectorXd applyStableBasisStatisticalInverse(const StableBasisND& basis,
 bool subtractStableBasisProjectedCrossCovariance(
     const StableBasisND& basis, const EigenMatrix& Kstar,
     const EigenMatrix& Kright, const EigenMatrix& prior,
-    const double likelihood_sigma2, EigenMatrix& K_post,
+    const double total_sigma2, EigenMatrix& K_post,
     bool contracted_mean = false, Eigen::Index left_queries = 1,
     Eigen::Index right_queries = 1)
 {
@@ -96,12 +96,12 @@ bool subtractStableBasisProjectedCrossCovariance(
         prior.cols() != Kright.cols())
         return false;
 
-    // Statistical covariance conditions on likelihood noise. Diagonal jitter
-    // stabilizes posterior-mean solves but does not represent uncertainty in
-    // the observed potential. The spectrum-derived condition floor remains
-    // part of the covariance solve because it is determined by machine
-    // precision rather than a configured observation-noise surrogate.
-    const double sigma2_eff = basis.conditionFlooredNoise(likelihood_sigma2);
+    // The covariance inverts the K + sigma2 I whose inverse gives the
+    // posterior weights, with sigma2 the likelihood variance plus the
+    // jitter; any other sigma2 gives the covariance of another posterior
+    // than the mean. The spectrum-derived condition floor raises sigma2
+    // only where machine precision cannot resolve the spectrum.
+    const double sigma2_eff = basis.conditionFlooredNoise(total_sigma2);
     const Eigen::ArrayXd inv_projected =
         (singular_values.array().square() + sigma2_eff).inverse();
     // (K + sigma2 I)^-1 k* = Psi diag(1/(s^2 + sigma2)) Psi^T k*
@@ -121,7 +121,7 @@ bool subtractStableBasisProjectedCrossCovariance(
         // second projection also preserves the algebra when the computed
         // singular vectors are not perfectly orthogonal.
         const Eigen::VectorXd action = applyStableBasisStatisticalInverse(
-            basis, Kright.col(0), likelihood_sigma2);
+            basis, Kright.col(0), total_sigma2);
         if (action.size() != Kstar.rows()) return false;
         K_post = prior;
         K_post.col(0).noalias() -= Kstar.transpose() * action;
@@ -184,13 +184,13 @@ bool subtractStableBasisProjectedCrossCovariance(
 bool subtractStableBasisProjectedCovariance(const StableBasisND& basis,
                                             const EigenMatrix& Kstar,
                                             const EigenMatrix& K_qq,
-                                            const double likelihood_sigma2,
+                                            const double total_sigma2,
                                             EigenMatrix& K_post,
                                             Eigen::Index query_count)
 {
     if (!subtractStableBasisProjectedCrossCovariance(
-            basis, Kstar, Kstar, K_qq, likelihood_sigma2, K_post, false,
-            query_count, query_count))
+            basis, Kstar, Kstar, K_qq, total_sigma2, K_post, false, query_count,
+            query_count))
         return false;
     K_post = 0.5 * (K_post + K_post.transpose()).eval();
     for (Eigen::Index i = 0; i < K_post.rows(); ++i) {
@@ -281,7 +281,7 @@ Eigen::VectorXd GaussianProcessRegression::conditionalBackgroundMeanWeights(
     const Eigen::VectorXd rhs = cross * weights;
     if (spectral)
         return applyStableBasisStatisticalInverse(
-            hssvd_basis_, rhs, lik_gaussian ? lik_gaussian->getSigma2() : 0.0);
+            hssvd_basis_, rhs, totalPosteriorNoiseVariance());
     if (!hasTrainingCholeskyFactor(R_matrix.rows())) return {};
     return unpermuteTrainingVector(backend().back_solve(
         L, backend().forward_solve(L, permuteTrainingVector(rhs))));
@@ -584,10 +584,9 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
         if (Kstar.rows() != hssvd_basis_.numObs() || Kstar.cols() != n ||
             prior_diag.size() != n)
             return false;
-        const double likelihood_sigma2 =
-            lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
+        const double total_sigma2 = totalPosteriorNoiseVariance();
         Eigen::VectorXd projected =
-            hssvd_basis_.noisyRangeSelfQuadratic(Kstar, likelihood_sigma2);
+            hssvd_basis_.noisyRangeSelfQuadratic(Kstar, total_sigma2);
         if (projected.size() != n || !projected.allFinite()) return false;
         Eigen::VectorXd var_e = prior_diag - projected;
         for (Eigen::Index i = 0; i < var_e.size(); ++i) {
@@ -605,8 +604,7 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
         if (!var_e.allFinite()) return false;
         Eigen::VectorXd var_full = Eigen::VectorXd::Zero(n * (D + 1));
         var_full.head(n) = var_e;
-        applyHssvdTrainingRowLatentVariance(query.R, var_full,
-                                            likelihood_sigma2);
+        applyHssvdTrainingRowLatentVariance(query.R, var_full, total_sigma2);
         var_e = var_full.head(n);
         const double s2 = y_scale_ * y_scale_;
         var_e *= s2 * hssvd_variance_calibration_factor_;
@@ -744,7 +742,7 @@ void GaussianProcessRegression::
         training_cross(left, left_rows, left_indices, left_cross, true);
         training_cross(right, right_rows, right_indices, right_cross, true);
         if (contract) right_cross = (right_cross * *mean_weights).eval();
-        const double noise = lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
+        const double noise = totalPosteriorNoiseVariance();
         if (subtractStableBasisProjectedCrossCovariance(
                 hssvd_basis_, left_cross, right_cross, prior, noise, covariance,
                 contract, left.rows(), right.rows())) {
@@ -930,7 +928,7 @@ GaussianProcessRegression::calculateBackgroundObservationFunctionalVariance(
                                      /*serial_per_rank=*/true);
         if (spectral) {
             const double noise = hssvd_basis_.conditionFlooredNoise(
-                lik_gaussian ? lik_gaussian->getSigma2() : 0.0);
+                totalPosteriorNoiseVariance());
             const auto& psi = hssvd_basis_.leftSingularVectors();
             const auto& singular = hssvd_basis_.singularValues();
             if (psi.rows() != cross.rows() || psi.cols() != singular.size() ||
@@ -1076,16 +1074,15 @@ void GaussianProcessRegression::
                                          query_indices, cross_covariance,
                                          /*serial_per_rank=*/true);
             }
-            const double likelihood_sigma2 =
-                lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
+            const double total_sigma2 = totalPosteriorNoiseVariance();
             if (cross_covariance.rows() != hssvd_basis_.numObs() ||
                 cross_covariance.cols() != query_rows.rows() ||
                 !(diagonal_only ? subtractStableBasisProjectedDiagonal(
                                       hssvd_basis_, cross_covariance,
-                                      prior.col(0), likelihood_sigma2, K_post)
+                                      prior.col(0), total_sigma2, K_post)
                                 : subtractStableBasisProjectedCovariance(
                                       hssvd_basis_, cross_covariance, prior,
-                                      likelihood_sigma2, K_post, n_query))) {
+                                      total_sigma2, K_post, n_query))) {
                 K_post = prior;
             } else {
                 used_global_hssvd = true;
@@ -1122,16 +1119,15 @@ void GaussianProcessRegression::
     }
 
     if (used_global_hssvd) {
-        const double likelihood_sigma2 =
-            lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
+        const double total_sigma2 = totalPosteriorNoiseVariance();
         if (diagonal_only) {
             Eigen::VectorXd diagonal = K_post.col(0);
             applyHssvdTrainingRowLatentVariance(positions, diagonal,
-                                                likelihood_sigma2);
+                                                total_sigma2);
             K_post = diagonal;
         } else {
             applyHssvdTrainingRowLatentCovariance(positions, K_post,
-                                                  likelihood_sigma2);
+                                                  total_sigma2);
         }
     }
     if (!diagonal_only) K_post = 0.5 * (K_post + K_post.transpose()).eval();
@@ -1404,13 +1400,11 @@ bool GaussianProcessRegression::
                              local_model.train_indices, query_indices,
                              cross_covariance,
                              /*serial_per_rank=*/true);
-    const double likelihood_sigma2 =
-        lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
     if (cross_covariance.rows() != local_model.basis.numObs() ||
         cross_covariance.cols() != query_rows.rows() ||
         !subtractStableBasisProjectedCovariance(
-            local_model.basis, cross_covariance, prior, likelihood_sigma2,
-            K_post, positions.rows())) {
+            local_model.basis, cross_covariance, prior,
+            totalPosteriorNoiseVariance(), K_post, positions.rows())) {
         return false;
     }
 
