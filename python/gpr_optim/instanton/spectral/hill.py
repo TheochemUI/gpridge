@@ -526,6 +526,12 @@ def hill_log_ratio(
     mean = w_hat[0].real
     mean = 0.5 * (mean + mean.T)
     omega, rotations = np.linalg.eigh(mean)
+    # A mean curvature at the rounding level of this eigensolve is a zero mode
+    # (a translation). Its j = 0 propagator 1/omega would enter every tail
+    # pair (j, 0) with |j| > M: the 1e-18 cutoff of the tail sums is absolute,
+    # and a rounding residue of 1.3e-18 passes it.
+    zero = math.sqrt(np.finfo(np.float64).eps) * float(np.max(np.abs(omega)))
+    omega = np.where(np.abs(omega) <= zero, 0.0, omega)
     tail = 0.0
     for om in omega:
         tail += _sinh_tail(float(om), beta, modes)
