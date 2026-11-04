@@ -1,4 +1,10 @@
 [tool.towncrier]
+# [[[cog
+# from project_version import project_version
+# cog.outl(f'version = "{project_version()}"')
+# ]]]
+version = "0.6.0"
+# [[[end]]]
 directory = "docs/newsfragments"
 filename = "CHANGELOG.md"
 start_string = "<!-- towncrier release notes start -->\n"
