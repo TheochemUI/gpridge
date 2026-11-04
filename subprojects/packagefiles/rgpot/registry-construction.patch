@@ -1,0 +1,43 @@
+diff --git a/CppCore/rgpot/PotHelpers.hpp b/CppCore/rgpot/PotHelpers.hpp
+--- a/CppCore/rgpot/PotHelpers.hpp
++++ b/CppCore/rgpot/PotHelpers.hpp
+@@ -31,9 +31,9 @@
+   static std::atomic<size_t> count; //!< Total number of active instances.
+   static std::atomic<size_t>
+       forceCalls;   //!< Global counter for force evaluations.
+-  static T *head;   //!< Pointer to the head of the linked list.
+-  T *prev;                  //!< Pointer to the previous instance in the list.
+-  T *next;                  //!< Pointer to the next instance in the list.
++  static registry *head; //!< Pointer to the head of the linked list.
++  registry *prev;        //!< Pointer to the previous registry node.
++  registry *next;        //!< Pointer to the next registry node.
+ 
+ protected:
+   /**
+@@ -43,7 +43,7 @@
+     ++count;
+     prev = nullptr;
+     next = head;
+-    head = static_cast<T *>(this);
++    head = this;
+     if (next) {
+       next->prev = head;
+     }
+@@ -57,7 +57,7 @@
+     ++count;
+     prev = nullptr;
+     next = head;
+-    head = static_cast<T *>(this);
++    head = this;
+     if (next) {
+       next->prev = head;
+     }
+@@ -91,7 +91,7 @@
+ 
+ template <typename T> std::atomic<size_t> registry<T>::count{0};
+ template <typename T> std::atomic<size_t> registry<T>::forceCalls{0};
+-template <typename T> T *registry<T>::head = nullptr;
++template <typename T> registry<T> *registry<T>::head = nullptr;
+ 
+ /**
+  * @brief Zeroes the members of a ForceOut structure.
