@@ -310,6 +310,23 @@ def _real_hill_matrix(w_hat, beta, modes, band):
     return 0.5 * (A + A.T)
 
 
+def _parity_indices(d, modes):
+    """Rows of the cosine blocks (c_0, c_1, ...) and of the sine blocks (s_1, ...)."""
+    cos = [np.arange(d)]
+    sin = []
+    for k in range(1, int(modes) + 1):
+        sc, ss = _mode_slices(d, k)
+        cos.append(np.arange(sc.start, sc.stop))
+        sin.append(np.arange(ss.start, ss.stop))
+    return np.concatenate(cos), np.concatenate(sin)
+
+
+def _is_even(w):
+    """W(tau_k) == W(tau_{-k}) exactly, as on the folded grid of a cosine orbit."""
+    nq = w.shape[0]
+    return bool(np.array_equal(w, w[(-np.arange(nq)) % nq]))
+
+
 def _primed_from_eigh(lam, n_remove):
     order = np.argsort(np.abs(lam))
     dropped = lam[order[:n_remove]]
@@ -420,6 +437,7 @@ def hill_log_ratio(
     matrix_band=None,
     core=None,
     force_dense=False,
+    parity=None,
 ):
     """log(det' L / det' L_free) including the mean-curvature tail.
 
@@ -428,6 +446,12 @@ def hill_log_ratio(
     eigenvalues of smallest magnitude when `remove` is None, or by an exact
     bordered projection when `remove` is an orthonormal basis of that kernel,
     shape (n_basis * d, n_remove), in the same Fourier ordering.
+
+    When the samples are even, W(tau) = W(beta - tau) as on a cosine orbit,
+    every Fourier coefficient of W is real and no cosine couples to a sine,
+    so the dense section is two eigenproblems of about half the dimension.
+    `parity=None` takes that split when the samples are exactly even,
+    `parity=False` never.
     """
     w = np.asarray(w_samples, dtype=np.float64)
     nq, d, _ = w.shape
@@ -482,6 +506,16 @@ def hill_log_ratio(
             w_hat, beta, modes, band, n_remove, core_m
         )
         solver = "banded-schur"
+    elif parity is not False and _is_even(w):
+        # The imaginary parts are rounding; dropping them decouples the blocks.
+        real = _real_hill_matrix(w_hat.real, beta, modes, band)
+        cos, sin = _parity_indices(d, modes)
+        lam = np.concatenate((
+            np.linalg.eigvalsh(real[np.ix_(cos, cos)]),
+            np.linalg.eigvalsh(real[np.ix_(sin, sin)]),
+        ))
+        logdet_inst, n_neg, drop_abs = _primed_from_eigh(lam, n_remove)
+        solver = "real-eigh-parity"
     else:
         real = _real_hill_matrix(w_hat, beta, modes, band)
         lam = np.linalg.eigvalsh(real)
