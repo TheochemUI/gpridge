@@ -1,11 +1,13 @@
-[wrap-git]
-directory = readcon-db
-url = https://github.com/lode-org/readcon-db.git
+[wrap-file]
+directory = readcon-db-6fa795d7676a1830389e00278782a71e4b29402e
 # Joint observations retain exact numeric CON and JSON values in compressed runs.
 # The C ABI exposes extension of a trajectory by one parsed frame and an
 # ABI stamp (RKRDB_ABI_VERSION_*, rkrdb_abi_compatible).
-revision = 6fa795d7676a1830389e00278782a71e4b29402e
-depth = 1
+# The archive of commit 6fa795d7 on main, whose Cargo.lock pins every crate by
+# its checksum. The build script passes --locked to cargo when that file exists.
+source_url = https://github.com/lode-org/readcon-db/archive/6fa795d7676a1830389e00278782a71e4b29402e.tar.gz
+source_filename = readcon-db-6fa795d7676a1830389e00278782a71e4b29402e.tar.gz
+source_hash = b77fccefcc7947273350353a27536a22222a6f84fb7ead14f7b42c609b6bc1ec
 
 [provide]
 dependency_names = readcon-db
