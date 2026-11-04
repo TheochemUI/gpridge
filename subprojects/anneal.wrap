@@ -2,7 +2,7 @@
 directory = anneal
 url = https://github.com/HaoZeke/anneal.git
 # The box ensemble is callable from C over rgmin-shaped callbacks.
-revision = 46c8c867d23d6dba75a878a7614144687fb31542
+revision = 64867ffe12a9ca78cbe40d3fd27f2d9c65c13820
 
 [provide]
 dependency_names = anneal-core
