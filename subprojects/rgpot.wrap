@@ -4,4 +4,6 @@ revision = 8d14b196eb1981872403b03ba582c53f28e994b9
 # The UMA potential reports batched evaluation.
 # The C++ layout check compares a table index, because the address of a
 # constexpr array element is not a core constant expression on GCC 13.3.
-diff_files = rgpot/uma-batched-caps.patch, rgpot/meson-eigen-fallback.patch, rgpot/cxx-layout-index.patch
+# The vesin neighbour-list reset fills only allocated buffers, since
+# memset with a null pointer is undefined even for zero bytes.
+diff_files = rgpot/uma-batched-caps.patch, rgpot/meson-eigen-fallback.patch, rgpot/cxx-layout-index.patch, rgpot/vesin-reset-null-pairs.patch
