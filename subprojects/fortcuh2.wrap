@@ -1,5 +1,5 @@
 [wrap-git]
 directory = fortcuh2
 url = https://github.com/TheochemUI/fortran_cuh2_src.git
-revision = v0.0.2
+revision = 7b23063c4ad09ab2d436b7d3a8dd79db2498bba4
 diff_files = fortcuh2-gfortran-runtime.diff
