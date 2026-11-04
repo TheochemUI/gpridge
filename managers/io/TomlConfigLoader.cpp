@@ -13,12 +13,12 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <toml++/toml.hpp>
 #include <utility>
 #include <vector>
 
 #include "gpr/auxiliary/ForceNorm.h"
 #include "schema/params.capnp.h"
-#include "thirdparty/toml.hpp"
 
 namespace gpr::io {
 namespace {

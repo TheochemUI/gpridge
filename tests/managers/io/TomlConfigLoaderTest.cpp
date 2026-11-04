@@ -206,6 +206,34 @@ TEST(TomlConfigLoader, MissingFileThrows)
                  std::runtime_error);
 }
 
+TEST(TomlConfigLoader, NonAsciiBareKeyIsAParseError)
+{
+    // The key is bÞҤd_. The literal is split so that the d does not extend
+    // the \xa4 escape.
+    const auto path = writeTempToml(
+        "b\xc3\x9e\xd2\xa4"
+        "d_\n");
+    capnp::MallocMessageBuilder message;
+    EXPECT_THROW(gpr::io::loadInputParametersFromToml(path, message),
+                 std::runtime_error);
+    std::remove(path.c_str());
+}
+
+TEST(TomlConfigLoader, MalformedValueIsAParseError)
+{
+    // Each input breaks an assertion of the toml++ 3.4.0 parser: two array
+    // elements that start with a terminator, then two incomplete date-times.
+    for (const char* text:
+         {"a=[}", "a=[[[[[[}\"i.i$", "a = 1987-03-16 1#", "a = 1987-03-16T:"}) {
+        SCOPED_TRACE(text);
+        const auto path = writeTempToml(text);
+        capnp::MallocMessageBuilder message;
+        EXPECT_THROW(gpr::io::loadInputParametersFromToml(path, message),
+                     std::runtime_error);
+        std::remove(path.c_str());
+    }
+}
+
 TEST(TomlConfigLoader, EmptyTablesKeepCurrentSchemaDefaults)
 {
     const auto path =
