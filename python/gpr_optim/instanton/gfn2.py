@@ -53,6 +53,8 @@ class GFN2:
                     "GFN2-xTB", self.numbers, frame, charge=0.0, uhf=self.uhf
                 )
                 calc.set("accuracy", self.accuracy)
+                # Fortran buffers the SCF table past the dup2 window above.
+                calc.set("verbosity", 0)
                 result = calc.singlepoint()
                 energy[i] = float(result.get("energy"))
                 if deriv >= 1:
