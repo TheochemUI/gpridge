@@ -2,4 +2,6 @@
 url = https://github.com/OmniPotentRPC/rgpot.git
 revision = 8d14b196eb1981872403b03ba582c53f28e994b9
 # The UMA potential reports batched evaluation.
-diff_files = rgpot/uma-batched-caps.patch, rgpot/meson-eigen-fallback.patch
+# The C++ layout check compares a table index, because the address of a
+# constexpr array element is not a core constant expression on GCC 13.3.
+diff_files = rgpot/uma-batched-caps.patch, rgpot/meson-eigen-fallback.patch, rgpot/cxx-layout-index.patch
