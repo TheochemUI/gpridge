@@ -1633,7 +1633,7 @@ Eigen::VectorXi GaussianProcessRegression::hssvdTrainingChannelsForQueries(
 
 void GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
     const EigenMatrix& query_positions, Eigen::VectorXd& VarEG_R,
-    double total_sigma2) const
+    double total_sigma2, const Eigen::VectorXd* observation_noise) const
 {
     // Under the HS-SVD observation model K_r, latent training covariance is
     //   Sigma = eta2 I - eta2^2 (K_r + eta2 I)^{-1}
@@ -1647,7 +1647,8 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
     const Eigen::VectorXi training_channels =
         hssvdTrainingChannelsForQueries(query_positions);
     if (training_channels.size() == 0 ||
-        VarEG_R.size() != training_channels.size()) {
+        VarEG_R.size() != training_channels.size() ||
+        (observation_noise && observation_noise->size() != VarEG_R.size())) {
         return;
     }
     // The identity K - K (K + eta2 I)^-1 K = eta2 I - eta2^2 (K + eta2 I)^-1
@@ -1686,7 +1687,9 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
                         statistical_sigma2 * statistical_sigma2 * q;
         if (!std::isfinite(latent)) continue;
         latent = std::clamp(latent, 0.0, statistical_sigma2);
-        VarEG_R(query_channel) = latent;
+        VarEG_R(query_channel) =
+            latent +
+            (observation_noise ? (*observation_noise)(query_channel) : 0.0);
     }
 }
 
@@ -1857,6 +1860,8 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
             Kstar.rows() == hssvd_basis_.numObs() &&
             Kstar.cols() == N_im * (D + 1) &&
             prior_diag.size() == Kstar.cols()) {
+            Eigen::VectorXd observation_noise =
+                Eigen::VectorXd::Zero(prior_diag.size());
             {
                 EigenMatrix query_rows;
                 Eigen::VectorXd query_ind;
@@ -1864,7 +1869,8 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
                 aux_layout.assembleMatrixOfRepetitiveCoordinates(
                     image1.R, query_rows, query_ind);
                 if (query_rows.rows() == prior_diag.size()) {
-                    priorFromKernelDiagonal(query_rows, prior_diag);
+                    priorFromKernelDiagonal(query_rows, observation_noise);
+                    prior_diag += observation_noise;
                 }
             }
             const double total_sigma2 = totalPosteriorNoiseVariance();
@@ -1879,8 +1885,8 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
                             VarEG_R(i) =
                                 std::numeric_limits<double>::infinity();
                 }
-                applyHssvdTrainingRowLatentVariance(image1.R, VarEG_R,
-                                                    total_sigma2);
+                applyHssvdTrainingRowLatentVariance(
+                    image1.R, VarEG_R, total_sigma2, &observation_noise);
 
                 const double s2 = y_scale_ * y_scale_;
                 // LOO calibration factor rescales the REPORTED variance only
@@ -1931,7 +1937,10 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
         return;
     }
 
-    priorFromKernelDiagonal(R_mod, prior_diag);
+    Eigen::VectorXd observation_noise =
+        Eigen::VectorXd::Zero(prior_diag.size());
+    priorFromKernelDiagonal(R_mod, observation_noise);
+    prior_diag += observation_noise;
     Eigen::VectorXd VarEG_R = prior_diag - projected;
     clampPosteriorVarianceDiagonal(VarEG_R, prior_diag);
     if (!VarEG_R.allFinite()) {
@@ -1939,7 +1948,8 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
             if (!std::isfinite(VarEG_R(i)))
                 VarEG_R(i) = std::numeric_limits<double>::infinity();
     }
-    applyHssvdTrainingRowLatentVariance(image1.R, VarEG_R, total_sigma2);
+    applyHssvdTrainingRowLatentVariance(image1.R, VarEG_R, total_sigma2,
+                                        &observation_noise);
 
     const double s2 = y_scale_ * y_scale_;
     // LOO calibration factor rescales the REPORTED variance only (see
