@@ -5,7 +5,7 @@ url = https://github.com/OmniPotentRPC/rgmin.git
 # ODE12r integrator behind the rg- band engines, and the no-cap request
 # (a negative maxmove) for the hyperparameter minimizers, with SCG reducing
 # in plain order so it keeps parity with the in-tree trajectory.
-revision = d721485c7973167d3d0b65473103c21ec5a62396
+revision = fb3a852cace852dfc7f60be4b573cff28e96d68f
 
 [provide]
 dependency_names = rgmin
