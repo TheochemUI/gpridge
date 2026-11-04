@@ -3,6 +3,7 @@ project(
     'cpp',
     'c',
     version: '0.6.0',
+    meson_version: '>=1.8.0',
     # buildtype: meson defaults to 'debug', i.e. -O0. The dense assembly
     # and solve are the whole cost of a run, so an unoptimised default
     # does not merely slow the benchmarks, it silently changes what they
