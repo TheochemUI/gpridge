@@ -4,7 +4,7 @@ url = https://github.com/lode-org/readcon-db.git
 # Joint observations retain exact numeric CON and JSON values in compressed runs.
 # The C ABI exposes extension of a trajectory by one parsed frame and an
 # ABI stamp (RKRDB_ABI_VERSION_*, rkrdb_abi_compatible).
-revision = 1e0eb2bc6034c259fe2a789edfae3481de22a944
+revision = 4199499cc796056047361959eb8ec83cf2188932
 depth = 1
 
 [provide]
