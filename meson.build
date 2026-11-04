@@ -1470,18 +1470,42 @@ build_drivers = (
 if build_drivers
     # IRA (Iterative Rotations and Assignments): Fortran library used by
     # gprn for endpoint pre-assignment (product permuted + rotated +
-    # translated onto the reactant frame before interpolation). Mirrors
-    # eOn's client/meson.build wiring: the meson Fortran scanner chokes
-    # on IRA's sources, so the subproject is built via cmake at configure
-    # time and the resulting libira is linked as a plain library.
+    # translated onto the reactant frame before interpolation). Native
+    # subprojects expose their link target so runtime adaptation follows
+    # the library build in the consumer's dependency graph.
     ira_enabled = false
     ira_libdir_used = ''
+    ira_native_library = disabler()
+    ira_generated_library = disabler()
     if get_option('with_ira')
         ira_includes = []
-        ira_dep = dependency('ira', required: false)
+        ira_needs_blas_isolation = get_option('use_openblas') and (
+            get_option('use_rgpot_uma')
+            or get_option('use_rgpot_metatomic')
+        )
+        ira_fallback_options = []
+        if ira_needs_blas_isolation
+            ira_fallback_options += ['default_library=shared']
+        endif
+        ira_libdir = get_option('ira_libdir')
+        ira_incdir = get_option('ira_includedir')
+        ira_dep = disabler()
+        if ira_libdir == '' or ira_incdir == ''
+            ira_dep = dependency(
+                'ira',
+                required: false,
+                fallback: ['ira', 'ira_dep'],
+                default_options: ira_fallback_options,
+            )
+            if ira_dep.found() and ira_dep.type_name() == 'internal'
+                ira_native_project = subproject('ira')
+                ira_native_library = ira_native_project.get_variable('ira_lib')
+                if ira_needs_blas_isolation
+                    ira_libdir_used = fs.parent(ira_native_library.full_path())
+                endif
+            endif
+        endif
         if not ira_dep.found()
-            ira_libdir = get_option('ira_libdir')
-            ira_incdir = get_option('ira_includedir')
             if ira_libdir == '' or ira_incdir == ''
                 ira_src = meson.project_source_root() / 'subprojects' / 'ira'
                 if not fs.is_dir(ira_src / 'src')
@@ -1599,49 +1623,80 @@ if build_drivers
         # the archive, and torch AOTI SIGSEGVs at 0x160. Copy into the
         # build dir and drop that NEEDED; dgemm_ resolves from the
         # static-included archive in libgpr_optim (cblas_* stay hidden).
-        if (
-            get_option('use_openblas')
-            and (
-                get_option('use_rgpot_uma')
-                or get_option('use_rgpot_metatomic')
-            )
-        )
-            _ira_so = ''
-            if ira_libdir_used != '' and fs.is_file(
-                ira_libdir_used / 'libira.so',
-            )
-                _ira_so = ira_libdir_used / 'libira.so'
-            endif
-            if _ira_so == ''
-                error(
-                    'use_openblas=true with UMA/metatomic and IRA needs ' + 'libira.so so DT_NEEDED libopenblas can be dropped. ' + 'Pass -Dira_libdir=... or keep use_openblas=false.',
+        if ira_needs_blas_isolation
+            if not is_disabler(ira_native_library)
+                if not ira_native_library.full_path().endswith('.so')
+                    error(
+                        'use_openblas=true with UMA/metatomic and IRA needs ' + 'a shared IRA fallback; set -Dira:default_library=shared.',
+                    )
+                endif
+                if (
+                    not find_program('patchelf', required: false).found()
+                    or not find_program('readelf', required: false).found()
+                )
+                    error(
+                        'use_openblas=true with UMA/IRA cannot drop libira ' + 'DT_NEEDED libopenblas without patchelf and readelf.',
+                    )
+                endif
+                ira_generated_library = custom_target(
+                    'ira-without-openblas-needed',
+                    input: ira_native_library,
+                    output: 'libira.so',
+                    command: [
+                        find_program('python3'),
+                        files('scripts/strip_openblas_needed.py'),
+                        '@INPUT@',
+                        '@OUTPUT@',
+                        env_libdir,
+                    ],
+                    build_by_default: true,
+                )
+                ira_dep = declare_dependency(
+                    dependencies: ira_dep.partial_dependency(
+                        includes: true,
+                        compile_args: true,
+                    ),
+                    link_with: ira_generated_library,
+                )
+                ira_libdir_used = meson.current_build_dir()
+            else
+                _ira_so = ''
+                if ira_libdir_used != '' and fs.is_file(
+                    ira_libdir_used / 'libira.so',
+                )
+                    _ira_so = ira_libdir_used / 'libira.so'
+                endif
+                if _ira_so == ''
+                    error(
+                        'use_openblas=true with UMA/metatomic and IRA needs ' + 'libira.so so DT_NEEDED libopenblas can be dropped. ' + 'Pass -Dira_libdir=... or keep use_openblas=false.',
+                    )
+                endif
+                _ira_patch_dir = meson.project_build_root() / 'subprojects' / 'ira_stripped'
+                _ira_patch_so = _ira_patch_dir / 'libira.so'
+                _ira_strip = run_command(
+                    find_program('python3'),
+                    meson.project_source_root() / 'scripts' / 'strip_openblas_needed.py',
+                    _ira_so,
+                    _ira_patch_so,
+                    env_libdir,
+                    check: false,
+                )
+                if _ira_strip.returncode() != 0
+                    error(
+                        'use_openblas=true with UMA/IRA cannot drop libira ' + 'DT_NEEDED libopenblas (shared OpenBLAS SIGSEGVs at ' + '0x160 in inner_small_matrix_thread). ' + _ira_strip.stderr().strip() + ' Keep use_openblas=false.',
+                    )
+                endif
+                ira_libdir_used = _ira_patch_dir
+                ira_lib = cpp_compiler.find_library(
+                    'ira',
+                    dirs: [_ira_patch_dir],
+                    required: true,
+                )
+                ira_dep = declare_dependency(
+                    dependencies: ira_lib,
+                    compile_args: ira_includes,
                 )
             endif
-            _ira_patch_dir = meson.project_build_root() / 'subprojects' / 'ira_stripped'
-            _ira_patch_so = _ira_patch_dir / 'libira.so'
-            _ira_strip = run_command(
-                find_program('python3'),
-                meson.project_source_root() / 'scripts' / 'strip_openblas_needed.py',
-                _ira_so,
-                _ira_patch_so,
-                env_libdir,
-                check: false,
-            )
-            if _ira_strip.returncode() != 0
-                error(
-                    'use_openblas=true with UMA/IRA cannot drop libira ' + 'DT_NEEDED libopenblas (shared OpenBLAS SIGSEGVs at ' + '0x160 in inner_small_matrix_thread). ' + _ira_strip.stderr().strip() + ' Keep use_openblas=false.',
-                )
-            endif
-            ira_libdir_used = _ira_patch_dir
-            ira_lib = cpp_compiler.find_library(
-                'ira',
-                dirs: [_ira_patch_dir],
-                required: true,
-            )
-            ira_dep = declare_dependency(
-                dependencies: ira_lib,
-                compile_args: ira_includes,
-            )
         endif
     endif
 
@@ -1824,7 +1879,9 @@ if get_option('with_tests')
             gprd,
             libgpr_optim,
         ]
-        if ira_libdir_used != '' and fs.is_file(ira_libdir_used / 'libira.so')
+        if not is_disabler(ira_generated_library)
+            _hidden_cblas_args += [ira_generated_library]
+        elif ira_libdir_used != '' and fs.is_file(ira_libdir_used / 'libira.so')
             _hidden_cblas_args += [ira_libdir_used / 'libira.so']
         endif
         test(
