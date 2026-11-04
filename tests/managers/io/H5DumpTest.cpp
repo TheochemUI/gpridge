@@ -107,6 +107,19 @@ TEST(H5Dump, RewriteReplacesAndReopenKeepsOtherDatasets)
     std::remove(path.c_str());
 }
 
+TEST(H5Dump, OpenOrCreateMakesAMissingFile)
+{
+    const auto path = temporaryPath();
+    ASSERT_EQ(std::remove(path.c_str()), 0);
+    const std::vector<double> values = {1.5, -2.5};
+    {
+        gpr::io::H5Dumper dump(path, gpr::io::H5Dumper::Mode::OpenOrCreate);
+        dump.dump("/trace/0", values.data(), values.size());
+    }
+    EXPECT_TRUE(sameBits(readDataset(path, "/trace/0"), values));
+    std::remove(path.c_str());
+}
+
 TEST(H5Dump, FailuresThrow)
 {
     H5Eset_auto2(H5E_DEFAULT, nullptr, nullptr);

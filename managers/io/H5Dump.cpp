@@ -70,11 +70,13 @@ H5Dumper::H5Dumper(const std::string& path, Mode mode) : file_(-1)
         file_ =
             H5Fcreate(path.c_str(), H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
     } else {
-        // OpenOrCreate: open an accessible file, otherwise create a fresh
-        // trace.
-        if (H5Fis_accessible(path.c_str(), H5P_DEFAULT) > 0) {
-            file_ = H5Fopen(path.c_str(), H5F_ACC_RDWR, H5P_DEFAULT);
-        } else {
+        // OpenOrCreate: open an existing HDF5 file, otherwise create one.
+        // H5Fis_accessible is HDF5 1.12 and is absent from 1.10, which is
+        // what pkg-config still reports on current Debian and Ubuntu.
+        // A failed open is not an error here; drop it before creating.
+        file_ = H5Fopen(path.c_str(), H5F_ACC_RDWR, H5P_DEFAULT);
+        if (file_ < 0) {
+            H5Eclear2(H5E_DEFAULT);
             file_ = H5Fcreate(path.c_str(), H5F_ACC_TRUNC, H5P_DEFAULT,
                               H5P_DEFAULT);
         }
