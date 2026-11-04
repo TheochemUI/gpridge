@@ -1,16 +1,19 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <vector>
 
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/auxiliary/Distance.h"
 #include "gpr/auxiliary/Gradient.h"
+#include "gpr/auxiliary/PairCutoff.h"
 #include "gpr/covariance_functions/KernelOperator.h"
 #include "gpr/covariance_functions/SexpatCF.h"
 #include "gpr/ml/GaussianProcessRegression.h"
@@ -96,6 +99,83 @@ void silicon(int cells, gpr::AtomsConfiguration& conf, gpr::Coord& reactant,
 double relative(double left, double right)
 {
     return std::abs(left - right) / std::max(std::abs(right), 1.0e-30);
+}
+
+// Higham (2002) Lemma 3.1: a sum of n rounded terms is bounded by
+// gamma_n = n*u/(1-n*u), with u machine epsilon.
+// Each frozen atom writes one 3x3 rank-1 update. The feature list then
+// factors that tensor (3 eigenvalues and 9 eigenvector entries) and the
+// quadratic form adds 3 multiply-adds. The same count covers a Cartesian
+// derivative of that form.
+double assemblyTolerance(double left, double right, Eigen::Index frozen)
+{
+    const double unit = std::numeric_limits<double>::epsilon();
+    const double operations = static_cast<double>(frozen) * 9.0 + 15.0;
+    const double gamma = operations * unit / (1.0 - operations * unit);
+    const double scale = std::max(std::abs(left), std::abs(right));
+    return gamma * std::max(1.0, scale);
+}
+
+double worstRatio(const gpr::FieldMatrixd& left, const gpr::FieldMatrixd& right,
+                  Eigen::Index frozen)
+{
+    double worst = 0.0;
+    for (Eigen::Index n = 0; n < left.rows(); ++n) {
+        for (Eigen::Index m = 0; m < left.cols(); ++m) {
+            const double bound = assemblyTolerance(left(n, m), right(n, m),
+                                                   frozen);
+            worst = std::max(worst, std::abs(left(n, m) - right(n, m)) / bound);
+        }
+    }
+    return worst;
+}
+
+void featureListDerivatives(
+    const gpr::Coord& x1, const gpr::Coord& x2,
+    const gpr::AtomsConfiguration& conf, const gpr::FieldMatrixd& lengths,
+    double far_radius, const gpr::FieldMatrixIdx& dims,
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& fields)
+{
+    const Eigen::Index coordinates = 3 * conf.atoms_mov.type.size();
+    const auto left =
+        gpr::radialPairFeatures(x1.leftCols(coordinates), conf, far_radius);
+    const auto right =
+        gpr::radialPairFeatures(x2.leftCols(coordinates), conf, far_radius);
+    gpr::FieldMatrixd d1 = gpr::FieldMatrixd::Zero(x1.rows(), x2.rows());
+    gpr::FieldMatrixd d2 = gpr::FieldMatrixd::Zero(x1.rows(), x2.rows());
+    gpr::FieldMatrixd d12 = gpr::FieldMatrixd::Zero(x1.rows(), x2.rows());
+    fields.D1.clear();
+    fields.D2.clear();
+    fields.D12.clear();
+    for (Eigen::Index dim = 0; dim < dims.size(); ++dim) {
+        const Eigen::Index coordinate = dims.data()[dim] - 1;
+        for (Eigen::Index i = 0; i < x1.rows(); ++i) {
+            for (Eigen::Index j = 0; j < x2.rows(); ++j) {
+                gpr::forEachCutoffPair(
+                    left[static_cast<std::size_t>(i)],
+                    right[static_cast<std::size_t>(j)],
+                    [&](const gpr::CutoffPairFeature* a,
+                        const gpr::CutoffPairFeature* b) {
+                        const Eigen::Index type = a ? a->type : b->type;
+                        if (lengths.size() != 1 && type >= lengths.size())
+                            return;
+                        const double length =
+                            lengths.data()[lengths.size() == 1 ? 0 : type];
+                        const double inverse = 1.0 / (length * length);
+                        const double delta =
+                            (a ? a->value : 0.0) - (b ? b->value : 0.0);
+                        const double da = a ? a->derivative(coordinate) : 0.0;
+                        const double db = b ? b->derivative(coordinate) : 0.0;
+                        d1(i, j) += 4.0 * inverse * delta * da;
+                        d2(i, j) += -4.0 * inverse * delta * db;
+                        d12(i, j) += -4.0 * inverse * da * db;
+                    });
+            }
+        }
+        fields.D1.push_back(d1);
+        fields.D2.push_back(d2);
+        fields.D12.push_back(d12);
+    }
 }
 
 class FarFieldRegression : public gpr::GaussianProcessRegression {
@@ -326,10 +406,76 @@ TEST(FarFieldKernel, DipoleMatchesTheExactDistanceAndGradient)
     EXPECT_LT(gradient_error, 3.0e-2);
 }
 
+TEST(FarFieldKernel, FeatureListMatchesVectorizedDistancesAndGradients)
+{
+    gpr::AtomsConfiguration conf;
+    gpr::Coord reactant, shifted;
+    silicon(3, conf, reactant, shifted);
+    gpr::FieldMatrixd length(1, 1);
+    length(0, 0) = 1.0;
+    constexpr double kRadius = 6.0;
+    gpr::Coord left(4, 3), right(4, 3);
+    for (Eigen::Index row = 0; row < left.rows(); ++row) {
+        const double scale = 0.05 * static_cast<double>(row + 1);
+        for (int axis = 0; axis < 3; ++axis) {
+            left(row, axis) = reactant(0, axis);
+            right(row, axis) =
+                reactant(0, axis) + scale * (shifted(0, axis) - reactant(0, axis));
+        }
+    }
+    gpr::FieldMatrixd listed = gpr::FieldMatrixd::Zero(left.rows(), right.rows());
+    for (const auto& part: gpr::radialPairSquaredDistances(left, right, conf,
+                                                           length, kRadius))
+        listed += part;
+    aux::Distance distance;
+    distance.setFarFieldRadius(kRadius);
+    gpr::FieldMatrixd vectorized;
+    distance.dist_at(left, right, conf, length, vectorized, false);
+    ASSERT_EQ(listed.rows(), vectorized.rows());
+    ASSERT_EQ(listed.cols(), vectorized.cols());
+    const Eigen::Index frozen = conf.atoms_froz_active.type.size();
+    const double distance_ratio = worstRatio(listed, vectorized, frozen);
+
+    gpr::FieldMatrixIdx dims(1, 3);
+    dims.data()[0] = 1;
+    dims.data()[1] = 2;
+    dims.data()[2] = 3;
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd>> from_features, from_vector;
+    featureListDerivatives(left, right, conf, length, kRadius, dims,
+                           from_features);
+    aux::Gradient gradient;
+    gradient.setFarFieldRadius(kRadius);
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd>> per_type;
+    gradient.calculateDerivativesSameDim(left, right, conf, length, dims,
+                                         D1 | D2 | D12, from_vector, per_type);
+    ASSERT_EQ(from_features.D1.size(), from_vector.D1.size());
+    ASSERT_EQ(from_features.D2.size(), from_vector.D2.size());
+    ASSERT_EQ(from_features.D12.size(), from_vector.D12.size());
+    double gradient_ratio = 0.0;
+    for (std::size_t dim = 0; dim < from_features.D1.size(); ++dim) {
+        gradient_ratio = std::max(
+            gradient_ratio, worstRatio(from_features.D1[dim], from_vector.D1[dim],
+                                       frozen));
+        gradient_ratio = std::max(
+            gradient_ratio, worstRatio(from_features.D2[dim], from_vector.D2[dim],
+                                       frozen));
+        gradient_ratio = std::max(
+            gradient_ratio,
+            worstRatio(from_features.D12[dim], from_vector.D12[dim], frozen));
+    }
+    std::cout << "farfield_path atoms=" << frozen + 1
+              << " distance_ratio=" << distance_ratio
+              << " gradient_ratio=" << gradient_ratio << std::endl;
+    EXPECT_LE(distance_ratio, 1.0);
+    EXPECT_LE(gradient_ratio, 1.0);
+}
+
 TEST(FarFieldKernel, SupercellCost)
 {
     gpr::FieldMatrixd length(1, 1);
     length(0, 0) = 1.0;
+    // An odd count makes the type-7 median the middle sorted sample.
+    constexpr int kSamples = 7;
     for (int cells: {3, 6, 8}) {
         gpr::AtomsConfiguration conf;
         gpr::Coord reactant, shifted;
@@ -346,28 +492,39 @@ TEST(FarFieldKernel, SupercellCost)
         aux::Distance exact, far;
         far.setFarFieldRadius(6.0);
         gpr::FieldMatrixd exact_sq, far_sq;
-        const auto start_exact = std::chrono::steady_clock::now();
-        for (int repeat = 0; repeat < 5; ++repeat)
-            exact.dist_at(left, right, conf, length, exact_sq, false);
-        const auto exact_s = std::chrono::duration<double>(
-                                 std::chrono::steady_clock::now() - start_exact)
-                                 .count();
-        const auto start_far = std::chrono::steady_clock::now();
-        for (int repeat = 0; repeat < 5; ++repeat)
-            far.dist_at(left, right, conf, length, far_sq, false);
-        const auto far_s = std::chrono::duration<double>(
-                               std::chrono::steady_clock::now() - start_far)
-                               .count();
+        std::array<double, kSamples> exact_samples{};
+        std::array<double, kSamples> far_samples{};
+        for (int sample = 0; sample < kSamples; ++sample) {
+            const auto start_exact = std::chrono::steady_clock::now();
+            for (int repeat = 0; repeat < 5; ++repeat)
+                exact.dist_at(left, right, conf, length, exact_sq, false);
+            exact_samples[static_cast<std::size_t>(sample)] =
+                std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                              start_exact)
+                    .count();
+            const auto start_far = std::chrono::steady_clock::now();
+            for (int repeat = 0; repeat < 5; ++repeat)
+                far.dist_at(left, right, conf, length, far_sq, false);
+            far_samples[static_cast<std::size_t>(sample)] =
+                std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                              start_far)
+                    .count();
+        }
+        std::sort(exact_samples.begin(), exact_samples.end());
+        std::sort(far_samples.begin(), far_samples.end());
+        const double exact_median = exact_samples[kSamples / 2];
+        const double far_median = far_samples[kSamples / 2];
         double worst = 0.0;
         for (Eigen::Index n = 0; n < exact_sq.rows(); ++n)
             for (Eigen::Index m = 0; m < exact_sq.cols(); ++m)
                 worst = std::max(worst, relative(far_sq(n, m), exact_sq(n, m)));
         std::cout << "farfield_bench atoms="
                   << conf.atoms_froz_active.type.size() + 1
-                  << " exact_s=" << exact_s << " far_s=" << far_s
-                  << " worst_rel=" << worst << std::endl;
+                  << " exact_median_s=" << exact_median
+                  << " far_median_s=" << far_median << " worst_rel=" << worst
+                  << std::endl;
         EXPECT_LT(worst, 1.0e-2);
-        EXPECT_LT(far_s, exact_s);
+        EXPECT_LT(far_median, exact_median);
     }
 }
 

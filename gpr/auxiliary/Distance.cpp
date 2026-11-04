@@ -655,7 +655,11 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                        const gpr::FieldMatrixd& lengthscale,
                        gpr::FieldMatrixd& dist, bool take_sqrt)
 {
-    if (conf_info.pair_cutoff > 0.0 || far_field_radius_ > 0.0) {
+    // A cutoff still needs the feature list. A far-field radius does not.
+    // The vectorized assembly below skips atoms outside that radius and
+    // adds the dipole. Routing the radius through the feature list made
+    // the 215-atom supercell slower than the exact assembly.
+    if (conf_info.pair_cutoff > 0.0) {
         dist = gpr::FieldMatrixd::Zero(x1.rows(), x2.rows());
         for (const auto& part: gpr::radialPairSquaredDistances(
                  x1, x2, conf_info, lengthscale, far_field_radius_))
@@ -825,7 +829,9 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                            const gpr::FieldMatrixd& lengthscale,
                            std::vector<gpr::FieldMatrixd>& dist)
 {
-    if (conf_info.pair_cutoff > 0.0 || far_field_radius_ > 0.0) {
+    // Same split as dist_at: a cutoff uses the feature list, and a
+    // far-field radius stays on the vectorized assembly.
+    if (conf_info.pair_cutoff > 0.0) {
         dist = gpr::radialPairSquaredDistances(x1, x2, conf_info, lengthscale,
                                                far_field_radius_);
         for (auto& part: dist)

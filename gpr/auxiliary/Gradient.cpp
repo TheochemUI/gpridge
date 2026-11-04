@@ -556,7 +556,9 @@ void Gradient::calculateDerivativesSameDim(
     gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& derivatives,
     gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& derivatives_pt)
 {
-    if (conf_info.pair_cutoff > 0.0 || far_field_radius_ > 0.0) {
+    // A cutoff still needs the feature list. A far-field radius uses the
+    // vectorized assembly, which skips distant atoms and adds the dipole.
+    if (conf_info.pair_cutoff > 0.0) {
         std::vector<std::pair<Eigen::Index, Eigen::Index>> dimensions;
         for (Eigen::Index i = 0; i < dims.size(); ++i)
             dimensions.emplace_back(dims.data()[i] - 1, dims.data()[i] - 1);
@@ -653,7 +655,8 @@ void Gradient::calculateDerivativesDiffDim(
     gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& derivatives,
     gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& derivatives_pt)
 {
-    if (conf_info.pair_cutoff > 0.0 || far_field_radius_ > 0.0) {
+    // Same split as calculateDerivativesSameDim.
+    if (conf_info.pair_cutoff > 0.0) {
         std::vector<std::pair<Eigen::Index, Eigen::Index>> dimensions;
         for (Eigen::Index i = 0; i < dims1.size(); ++i)
             for (Eigen::Index j = 0; j < dims2.size(); ++j)
