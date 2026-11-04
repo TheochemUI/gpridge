@@ -8,6 +8,62 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
+## [0.7.0](https://github.com/TheochemUI/gpridge/tree/v0.7.0) - 2026-11-04
+
+### Added
+
+- `--potential cp2k` reaches CP2K Quickstep through `libcp2k_engine.so`, built with `-Duse_capnp=true`. The plugin hands `CP2KParams` to rgpot's `CP2KPot`, which loads the libcp2k shim `libcp2kc_rgpot.so`. The default deck is PBE with DZVP-MOLOPT-SR-GTH and GTH-PBE at 650/70 Ry, unrestricted, with OT and an outer SCF loop; `--cp2k-eps-scf` (default 1e-9) and `--cp2k-max-scf` (default 30) set its convergence, and a `cp2k` arm of `--potential-config` replaces it. `-Duse_cp2k=enabled` registers `test_cp2k_engine`, a diamond Si8 single point through the arm.
+
+### Changed
+
+- A soft second mode is refined from the least-change completion of every measured secant.
+  That completion leaves the Cartesian complement of those displacements equal to the prior.
+- Cog writes every other copy of the project version from VERSION.
+  Continuous integration rejects a copy that drifts from VERSION.
+- gprd judges a converged midpoint from the surrogate before it spends the complete Cartesian stencil.
+  The four-call probe measures the second mode from the posterior-mean Hessian.
+  A soft second mode seeds the measured refinement.
+  The walk keeps its radius at the translation limit and accepts a step on the energy defect.
+  The probe reads acyclic-bond turns from the covalent bond graph before the first stencil.
+
+### Fixed
+
+- A measured secant takes its rank from the noise in the gradient difference.
+  Each endpoint contributes, so the displacement term is twice unit roundoff times the position, over the step.
+  The gradient error is the force inconsistency the probe measured, and at least the rounding of the largest returned gradient.
+  The pivot has to clear that noise times the condition number of the leading factor.
+  The floor is Higham's gamma tilde at unit roundoff eps/2, with the constant in that factor taken as 1.
+- A static rgmin wrap links with one copy of the Rust runtime.
+  The flag is omitted when the linker rejects it.
+  Apple ld, which links the macOS wheel, rejects it.
+- Builtin maximum a posteriori L-BFGS stops on the same Euclidean gradient tolerance as rgmin.
+  On a bound, an outward component is set to zero before that norm is taken.
+  The trial point is clamped onto the bounds, and the quasi-Newton step uses only the free variables.
+  The first trial moves unit length until a correction pair sets the spectral scale, as in L-BFGS-B.
+  Scaling the objective by a positive constant leaves the iterates unchanged.
+  The line search is nonmonotone Armijo (Grippo, Lampariello and Lucidi 1986) against the largest of the last 10 values.
+  A rejected step is halved.
+  If a curvature step never decreases the objective, the search starts again from the step it shortened.
+  A correction pair is kept only when its curvature passes the L-BFGS-B test against the first-order decrease.
+  A pair that fails is skipped, and the stored pairs stay.
+  Every exit returns the latest point whose value is within tolerance_func of the lowest value seen.
+  A gradient or step stop is reported as converged even when the point returned is an earlier iterate.
+  A zero iteration limit means a budget of 200 times the parameter count, the default of SciPy's quasi-Newton method.
+  Reaching the iteration budget sets the fit as failed and drops the inverse-Hessian cache.
+  Builtin scaled conjugate gradient retries with that L-BFGS, and a stall is remembered for the next fit.
+  A build without rgmin reports the substitution once, through the log.
+- Count covariance assembly once when training delegates to cached geometry.
+  Direct geometry calls and fallback assembly retain their timing scopes.
+- Far-field kernels use the same expansion features in streamed and distributed covariance assembly and HS-SVD prediction; changing the radius or expansion reference rebuilds cached training geometry and factors.
+- Fresh steering-mode measurements update their common Hessian block and couplings
+  without altering the unmeasured block. Each refresh retains its oracle-call count
+  and uses mass-weighted actions at the actual probe displacement.
+- Measured index-zero refinement uses curvature resolution in its mass-weighted physical coordinates, including heterogeneous atomic masses.
+- Share weak-pair curvature probes across MPI ranks so each geometry is measured once. Probe batches respect the dimer's remaining oracle budget, retain absolute observations, and report an owner's failure collectively.
+- The far-field radius uses the vectorized distance and gradient assembly.
+  That assembly skips atoms beyond the radius and adds the dipole.
+
+
 ## [0.6.0](https://github.com/TheochemUI/gpridge/tree/v0.6.0) - 2026-11-01
 
 ### Added

@@ -9,7 +9,7 @@ name = "gpr_optim"
 # version = pathlib.Path("VERSION").read_text().strip()
 # cog.outl('version = "{}"'.format(version))
 # [[[out
-version = "0.6.0"
+version = "0.7.0"
 # [[[end]]]
 authors = [
   { name = "Rohit Goswami", email = "rgoswami@ieee.org" },

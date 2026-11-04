@@ -8,7 +8,7 @@ project(
     # key = "version" + ": '"
     # cog.outl("    " + key + version + "',")
     # [[[out
-    version: '0.6.0',
+    version: '0.7.0',
     # [[[end]]]
     meson_version: '>=1.8.0',
     # buildtype: meson defaults to 'debug', i.e. -O0. The dense assembly

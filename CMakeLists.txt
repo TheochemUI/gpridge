@@ -11,7 +11,7 @@ endif()
 # line = "project(gpr_optim VERSION {} LANGUAGES C CXX Fortran)".format(version)
 # cog.outl(line)
 # [[[out
-project(gpr_optim VERSION 0.6.0 LANGUAGES C CXX Fortran)
+project(gpr_optim VERSION 0.7.0 LANGUAGES C CXX Fortran)
 # [[[end]]]
 
 set(CMAKE_CXX_STANDARD 20)
