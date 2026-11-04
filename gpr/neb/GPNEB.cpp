@@ -12121,6 +12121,8 @@ GPNEBResult runGpOieNeb(
                         boundary_target.image_index = max_drift_image;
                         boundary_target.positions =
                             proposal_positions.segment(drift_offset, drift_dof);
+                        const Eigen::VectorXd raw_boundary_positions =
+                            boundary_target.positions;
                         const gpr::Observation* boundary_observations =
                             &training_obs;
                         const gpr::TrustRadius* boundary_trust = &trust;
@@ -12148,11 +12150,62 @@ GPNEBResult runGpOieNeb(
                                 std::move(boundary_target);
                         }
                         if (config.verbose && log_rank == 0) {
+                            Eigen::VectorXd query_positions =
+                                raw_boundary_positions;
+                            const bool query_clipped =
+                                detail::clipImageToOuterTrust(
+                                    query_positions, *boundary_observations,
+                                    *boundary_trust, trust_threshold);
+                            double nearest_coordinates =
+                                std::numeric_limits<double>::infinity();
+                            double query_nearest_coordinates =
+                                std::numeric_limits<double>::infinity();
+                            for (Eigen::Index row = 0;
+                                 row < training_obs.R.rows(); ++row) {
+                                const Eigen::VectorXd measured =
+                                    training_obs.R.row(row).transpose();
+                                nearest_coordinates = std::min(
+                                    nearest_coordinates,
+                                    (raw_boundary_positions - measured).norm());
+                                query_nearest_coordinates = std::min(
+                                    query_nearest_coordinates,
+                                    (query_positions - measured).norm());
+                            }
                             neb_log() << "[drift] outer=" << outer
                                       << " boundary image=" << max_drift_image
                                       << " staged="
                                       << static_cast<bool>(
                                              rejected_proposal_acquisition)
+                                      << " raw_step="
+                                      << (raw_boundary_positions -
+                                          accepted_positions.segment(
+                                              drift_offset, drift_dof))
+                                             .norm()
+                                      << " certified_step="
+                                      << (path.image(max_drift_image).positions -
+                                          accepted_positions.segment(
+                                              drift_offset, drift_dof))
+                                             .norm()
+                                      << " raw_nearest=" << nearest_coordinates
+                                      << " raw_trust="
+                                      << boundary_trust->distanceToTraining(
+                                             raw_boundary_positions)
+                                      << " clipped=" << query_clipped
+                                      << " query_nearest="
+                                      << query_nearest_coordinates
+                                      << " query_trust="
+                                      << boundary_trust->distanceToTraining(
+                                             query_positions)
+                                      << " query_local_duplicate="
+                                      << detail::hasPosition(
+                                             *boundary_observations,
+                                             query_positions)
+                                      << " query_global_duplicate="
+                                      << detail::hasPosition(training_obs,
+                                                             query_positions)
+                                      << " trust_radius=" << trust_threshold
+                                      << " trust_rows="
+                                      << boundary_observations->R.rows()
                                       << std::endl;
                         }
                     }
@@ -16646,13 +16699,10 @@ GPNEBResult runGpOieNeb(
             acquisition_blocked && outer_oracle_refusal;
         if (oracle_rejected_trial)
             oracle_failures.failed("acquisition", outer_oracle_refusal_text);
-        // Fixed point of the outer map: no acquisition changed the
-        // path or the training set, and every image position matches
-        // the outer's start bitwise, so every subsequent outer
-        // replays this state verbatim (the optimizer is reset at the
-        // inner break, so steps taken and then reverted replay too).
-        // Iterating a fixed point cannot converge; report the honest
-        // non-convergence immediately.
+        // A band without new observations or motion at the training-set
+        // coordinate resolution needs measured-force recovery. Smaller
+        // changes cannot produce a distinct oracle row and therefore do
+        // not establish progress of the outer map.
         // Acquisition and hook bypasses do not evaluate the GP relaxation
         // map. A resolved measured proposal must return to that map before
         // unchanged coordinates can establish another fixed point.
@@ -16673,8 +16723,7 @@ GPNEBResult runGpOieNeb(
                 const Eigen::VectorXd& now = path.image(i).positions;
                 const Eigen::VectorXd& then_pos =
                     outer_start_image_positions[i];
-                state_unchanged = now.size() == then_pos.size() &&
-                                  (now.array() == then_pos.array()).all();
+                state_unchanged = detail::positionsCoincide(now, then_pos);
             }
             if (state_unchanged) {
                 // Prefer CI-certified accept before reparam burn when the
