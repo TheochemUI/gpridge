@@ -699,8 +699,9 @@ StencilIndexCertificate certifyAdaptiveStencilIndex(
 /// directions; the pair is orthonormalized in the mass-weighted metric.
 /// Residual sine at which a Gram-Schmidt direction is dropped.
 /// Higham, Accuracy and Stability of Numerical Algorithms, 2nd ed.,
-/// SIAM 2002, section 3.1 (Lemma 3.1) bounds an inner product of length n
-/// by gamma_n = n*u/(1 - n*u).
+/// Society for Industrial and Applied Mathematics, 2002.
+/// Lemma 3.1 in section 3.1 bounds theta_n by gamma_n = n*u/(1 - n*u).
+/// Equation (3.4) bounds an inner product by gamma_n |x|^T |y|.
 /// The typical residual of about sqrt(n)*u is the rule of thumb in section 2.8.
 /// sqrt(eps) = sqrt(2u) sits above that typical residual.
 inline double orthogonalDropThreshold()
