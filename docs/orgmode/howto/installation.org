@@ -112,7 +112,7 @@ declares solver reuse (=rgmin_solver_rebase=, =rgmin_solver_push_pair=,
 gradients with options and the lowest eigenpair; minor 28 makes
 =rgmin_solver_rebase= also reset the step scale and the acceptance window,
 which the persistent MAP session relies on at every warm start. The pinned
-revision in =subprojects/rgmin.wrap= declares minor 36 with layout revision 2.
+revision in =subprojects/rgmin.wrap= declares minor 36 with layout revision 4.
 
 Three checks enforce this:
 
