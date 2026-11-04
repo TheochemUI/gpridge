@@ -81,6 +81,11 @@ myst-parser = ">=4.0,<5"
 sphinx-copybutton = ">=0.5.2,<0.6"
 sphinxcontrib-bibtex = ">=2.6,<3"
 lychee = ">=0.18,<1"
+towncrier = ">=26.9.0,<27"
+cogapp = ">=3.3.0,<4"
+# conda-forge builds cogapp once per python version, and without this floor
+# pixi takes the python 3.13 build and moves the environment off python 3.14.
+python = ">=3.14"
 
 [feature.docs.tasks.setup-doxyrest]
 description = "Clone doxyrest into subprojects"
