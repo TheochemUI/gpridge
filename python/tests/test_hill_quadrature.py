@@ -11,7 +11,14 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python" / "gpr_optim" / "instanton" / "spectral"))
 
-from quadrature import fixed_count, richardson_ladder, start_count  # noqa: E402
+from hill import hill_log_ratio  # noqa: E402
+from quadrature import (  # noqa: E402
+    fixed_count,
+    richardson_ladder,
+    section_ladder,
+    section_start,
+    start_count,
+)
 from spectral import (  # noqa: E402
     CallCounter,
     FluctuationGrid,
@@ -245,6 +252,79 @@ def test_grid_redraws_after_a_revision():
     richardson_ladder(score, 16, 1e-6, max_samples=64, stamp=grid.stamp)
     # The rung at 64 refits, so 16 and 32 are scored again under the new fit.
     assert scored == [16, 32, 64, 16, 32]
+
+
+def test_section_ladder_bounds_a_spectral_sequence():
+    def score(m):
+        return {"log_kappa": 3.0 + math.exp(-m / 2.0)}
+
+    for m_max in (64, 1024):
+        section = section_ladder(score, 2, m_max, 1e-6)
+        assert section["converged"] and section["modes"] == 64
+        assert abs(section["log_kappa"] - 3.0) <= section["error_estimate"] <= 1e-6
+        assert [row["modes"] for row in section["sections"]] == [2, 4, 8, 16, 32, 64]
+
+
+def test_section_ladder_falls_back_to_the_full_section():
+    def score(m):
+        return {"log_kappa": 1.0 / m}
+
+    # Too few sections below m_max to bound one: only m_max is scored.
+    short = section_ladder(score, 4, 12, 1e-6)
+    assert not short["converged"] and short["modes"] == 12
+    assert short["error_estimate"] is None and len(short["sections"]) == 1
+    slow = section_ladder(score, 2, 48, 1e-9)
+    assert not slow["converged"] and slow["modes"] == 48
+    assert slow["log_kappa"] == score(48)["log_kappa"]
+    with pytest.raises(ValueError):
+        section_ladder(score, 1, 8, 1e-6)
+
+
+def test_converged_section_matches_the_full_section():
+    # The dense Hill section N // 4 against the section ladder on the same samples.
+    first = section_start(ORBIT.shape[0])
+    chosen = set()
+    for nq in (32, 64, 128, 256, 512):
+        w, _ = fluctuation_samples(ORBIT, BETA, ONE, quartic, CallCounter(), nq)
+        full = hill_log_ratio(w, BETA, 1)
+        section = section_ladder(
+            lambda m, w=w: {"log_kappa": hill_log_ratio(w, BETA, 1, modes=m)["raw"]},
+            first,
+            nq // 4,
+            1e-6,
+        )
+        if not section["converged"]:
+            assert section["modes"] == full["modes"]
+            assert section["log_kappa"] == full["raw"]
+            continue
+        assert (
+            abs(section["log_kappa"] - full["raw"]) <= section["error_estimate"] <= 1e-6
+        )
+        chosen.add(section["modes"])
+    # One section for every image count that can bound it.
+    assert len(chosen) == 1 and max(chosen) < 512 // 4
+
+
+def test_hill_ladder_splits_the_tolerance_over_sections():
+    calls = []
+
+    def score(n, modes):
+        m = n // 4 if modes is None else modes
+        calls.append((n, m))
+        return {"log_kappa": 1.0 + 0.3 / n + 10.0 ** (-m)}
+
+    ladder = hill_ladder(score, ORBIT.shape[0], 1e-6, sections=True)
+    assert ladder["converged"] and ladder["tolerance"] == 1e-6
+    assert ladder["error_estimate"] == ladder["image_error"] + ladder["section_error"]
+    assert ladder["error_estimate"] <= 1e-6
+    assert abs(ladder["log_kappa"] - 1.0) <= ladder["error_estimate"]
+    assert ladder["hill_modes"] == 16
+    last = ladder["fluctuation_samples"]
+    assert max(m for n, m in calls if n == last) == 16 < last // 4
+    fixed = hill_ladder(
+        score, ORBIT.shape[0], 1e-6, fluctuation_samples=256, sections=True
+    )
+    assert calls[-1] == (256, 64) and fixed["error_estimate"] is None
 
 
 def test_fixed_count_is_the_previous_driver():

@@ -21,6 +21,13 @@ the ladder reports the smaller of the two that qualify. A smooth W is
 reported by the plain value, a c/N error by the extrapolated value, whose
 error then falls as 1/N^2. A ladder that stops unconverged reports the
 extrapolated value with the larger of the two estimates.
+
+The Hill section |j| <= M is a second, independent truncation. Its error
+depends on W(tau), not on N, and falls faster than any power of 1/M, so a
+section that grows as N // 4 costs O((N d)^3) per rung for no accuracy once
+it has converged. ``section_ladder`` doubles M on the samples of one rung
+until the plain change has halved and is within its tolerance; the section
+then stays fixed while N grows.
 """
 
 import math
@@ -38,6 +45,17 @@ def start_count(k_cosines):
     """
     need = max(2 * (int(k_cosines) - 1) + 1, 8)
     return 4 * -(-need // 4)
+
+
+def section_start(k_cosines):
+    """First Hill section of ``section_ladder`` for an orbit of K cosines.
+
+    A section estimate needs three sections, so the largest is four times the
+    first. Half the section of the first rung, start_count(K) // 8, is the
+    first that the second rung, whose section is at most start_count(K) // 2,
+    can bound.
+    """
+    return max(2, start_count(k_cosines) // 8)
 
 
 def _order(prev, cur):
@@ -174,6 +192,65 @@ def richardson_ladder(score, n_start, tol, max_samples=None, stamp=None):
         "richardson_log_kappa": last["richardson"],
         "rungs": rungs,
         "result": scored[-1][1],
+    }
+
+
+def section_ladder(score, m_start, m_max, tol):
+    """Double the Hill section from ``m_start`` until ln kappa is known to ``tol``.
+
+    ``score(m)`` returns a dict with ``log_kappa`` for the section |j| <= m on
+    fixed samples. The section error has no c/M term to extrapolate, so only
+    the plain change is used, under the halving rule of ``richardson_ladder``.
+    Sections stay at or below ``m_max``, the N // 4 of the image grid. If none
+    qualifies, the result is the section ``m_max``, the section before the
+    ladder, with ``converged`` False and no estimate; the image ladder then
+    sees its error, since that section grows with N.
+    """
+    m_start, m_max = int(m_start), int(m_max)
+    if not tol > 0.0:
+        raise ValueError("tol must be positive")
+    if m_start < 2 or m_max < m_start:
+        raise ValueError("need 2 <= m_start <= m_max")
+    rows = []
+    result = None
+
+    def add(m):
+        nonlocal result
+        result = score(m)
+        value = float(result["log_kappa"])
+        change = value - rows[-1]["log_kappa"] if rows else None
+        rows.append({"modes": m, "log_kappa": value, "change": change})
+        return value
+
+    m = m_start
+    # Fewer than three sections fit below m_max: nothing could qualify.
+    while 4 * m_start <= m_max and m <= m_max:
+        value = add(m)
+        if not math.isfinite(value):
+            break
+        if len(rows) >= 3 and _qualifies(
+            _abs(rows[-2]["change"]), _abs(rows[-1]["change"]), tol
+        ):
+            return {
+                "log_kappa": value,
+                "error_estimate": abs(rows[-1]["change"]),
+                "modes": m,
+                "converged": True,
+                "tolerance": float(tol),
+                "sections": rows,
+                "result": result,
+            }
+        m *= 2
+    if not rows or rows[-1]["modes"] != m_max:
+        add(m_max)
+    return {
+        "log_kappa": rows[-1]["log_kappa"],
+        "error_estimate": None,
+        "modes": m_max,
+        "converged": False,
+        "tolerance": float(tol),
+        "sections": rows,
+        "result": result,
     }
 
 
