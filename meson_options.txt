@@ -7,6 +7,7 @@ option('use_ceres', type: 'boolean', value: false, description: 'Enable Ceres-Op
 option('use_chemfiles', type: 'boolean', value: false, description: 'Use chemfiles for molecular file I/O')
 option('do_install', type: 'boolean', value: true, description: 'Installs the built library')
 option('with_tests', type: 'boolean', value: false, description: 'Builds testsuite')
+option('with_fuzzers', type: 'boolean', value: false, description: 'Build the libFuzzer targets fuzz_toml_config and fuzz_binary_config for the configuration parsers. Requires Clang, use_capnp=true and with_tests=true.')
 option('with_drivers', type: 'feature', value: 'auto', description: 'Build and install the gprd and gprn command-line drivers. auto: on for a top-level build, off when gpridge is a subproject. with_tests=true needs them and rejects disabled.')
 option('with_python', type: 'boolean', value: false, description: 'Build Python bindings')
 option('use_openblas', type: 'boolean', value: false, description: 'Link Eigen against OpenBLAS for accelerated dense LA. With use_rgpot_uma or use_rgpot_metatomic, static-includes libopenblas.a and hides cblas_* so torch AOTI keeps its own cblas_sgemm_batch (shared libopenblas.so interposes and SIGSEGVs at 0x160 in inner_small_matrix_thread). Campaign libira.so DT_NEEDs that DSO; configure copies it and drops the NEEDED. Needs libopenblas.a; missing archive or an unstrippable IRA is a configure error.')
