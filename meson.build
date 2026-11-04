@@ -622,7 +622,29 @@ endif
 
 stdpar_feature = get_option('use_stdpar')
 stdpar_dep = dependency('tbb', required: stdpar_feature)
+stdpar_usable = false
 if stdpar_dep.found()
+    stdpar_usable = cpp_compiler.links(
+        '''
+#include <algorithm>
+#include <execution>
+#include <tbb/task_arena.h>
+int main() {
+    int values[] = {0, 0};
+    tbb::task_arena arena(1);
+    arena.execute([&] {
+        std::for_each(std::execution::par, values, values + 2,
+                      [](int& value) { ++value; });
+    });
+    return values[0] != 1;
+}
+''',
+        name: 'TBB task arena and parallel STL',
+        dependencies: stdpar_dep,
+        required: stdpar_feature,
+    )
+endif
+if stdpar_usable
     gpr_optim_args += ['-DGPR_USE_STDPAR']
     gpr_optim_deps += stdpar_dep
 endif
