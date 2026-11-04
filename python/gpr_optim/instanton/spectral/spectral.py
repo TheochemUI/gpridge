@@ -17,11 +17,23 @@ try:
     # module, after putting this directory on sys.path.
     from .cc_galerkin import numerical_rank
     from .hill import hill_log_ratio
-    from .quadrature import fixed_count, richardson_ladder, start_count
+    from .quadrature import (
+        fixed_count,
+        richardson_ladder,
+        section_ladder,
+        section_start,
+        start_count,
+    )
 except ImportError:
     from cc_galerkin import numerical_rank
     from hill import hill_log_ratio
-    from quadrature import fixed_count, richardson_ladder, start_count
+    from quadrature import (
+        fixed_count,
+        richardson_ladder,
+        section_ladder,
+        section_start,
+        start_count,
+    )
 
 # The same k_B (Hartree/K) used by the bead ladders being compared.
 KB_DEFAULT = 3.1668152e-6
@@ -478,22 +490,61 @@ def hill_ladder(
     fluctuation_samples=None,
     max_fluctuation_samples=None,
     stamp=None,
+    sections=False,
 ):
     """ln kappa of one orbit with the Hill image count chosen for ``kappa_tol``.
 
     ``fluctuation_samples=None`` runs the Richardson ladder of quadrature.py
     from the first rung that samples the K cosines. An integer keeps that
     fixed image count, as before the ladder, and reports no error estimate.
+
+    ``sections=True`` takes ``score(n, modes)`` and picks the Hill section of
+    each rung with ``section_ladder``, so the section stops growing with N
+    once it has converged. ``kappa_tol`` is then split evenly between the
+    image count and the section, and ``error_estimate`` is the sum of the
+    image estimate and the section estimate of the last rung. ``modes=None``
+    is the section N // 4, which the fixed count keeps.
     """
     if fluctuation_samples is not None:
+        if sections:
+            return fixed_count(lambda n: score(n, None), fluctuation_samples)
         return fixed_count(score, fluctuation_samples)
-    return richardson_ladder(
-        score,
+    if not sections:
+        return richardson_ladder(
+            score,
+            start_count(k_cosines),
+            kappa_tol,
+            max_samples=max_fluctuation_samples,
+            stamp=stamp,
+        )
+    half = 0.5 * float(kappa_tol)
+    first = section_start(k_cosines)
+
+    def by_section(n):
+        section = section_ladder(lambda m: score(n, m), first, n // 4, half)
+        return {
+            **section["result"],
+            "log_kappa": section["log_kappa"],
+            "section": _ladder_record(section),
+        }
+
+    ladder = richardson_ladder(
+        by_section,
         start_count(k_cosines),
-        kappa_tol,
+        half,
         max_samples=max_fluctuation_samples,
         stamp=stamp,
     )
+    section = ladder["result"]["section"]
+    image = ladder["error_estimate"]
+    # An unconverged section is N // 4, whose error the image ladder sees.
+    extra = section["error_estimate"] or 0.0
+    ladder["image_error"] = image
+    ladder["section_error"] = section["error_estimate"]
+    ladder["hill_modes"] = section["modes"]
+    ladder["error_estimate"] = None if image is None else image + extra
+    ladder["tolerance"] = float(kappa_tol)
+    return ladder
 
 
 def _ladder_record(ladder):
