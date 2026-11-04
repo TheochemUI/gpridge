@@ -12,6 +12,7 @@
 #ifdef USE_CAPNP
 #include <capnp/message.h>
 #include <capnp/serialize.h>
+#include <kj/array.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -35,13 +36,14 @@ std::string fakeLibrary()
 
 template <typename Params>
 typename Params::Reader read(const std::vector<unsigned char>& bytes,
-                             std::vector<capnp::word>& storage)
+                             kj::Array<capnp::word>& storage)
 {
-    storage.resize(bytes.size() / sizeof(capnp::word));
-    std::memcpy(storage.data(), bytes.data(), bytes.size());
+    // Under clang capnp::word can be neither copied nor moved, so a
+    // std::vector of words cannot be resized.
+    storage = kj::heapArray<capnp::word>(bytes.size() / sizeof(capnp::word));
+    std::memcpy(storage.begin(), bytes.data(), bytes.size());
     static thread_local std::unique_ptr<capnp::FlatArrayMessageReader> reader;
-    reader = std::make_unique<capnp::FlatArrayMessageReader>(
-        kj::ArrayPtr<const capnp::word>(storage.data(), storage.size()));
+    reader = std::make_unique<capnp::FlatArrayMessageReader>(storage.asPtr());
     return reader->getRoot<Params>();
 }
 
@@ -69,7 +71,7 @@ TEST(EngineRegistry, UmaAndOmolShareTheUmaEngineAndParams)
         ASSERT_TRUE(pot::resolveEngine(request, binding, err)) << err;
         EXPECT_EQ(binding.library, "libuma_engine.so");
         EXPECT_EQ(binding.params_arm, "UmaParams");
-        std::vector<capnp::word> storage;
+        kj::Array<capnp::word> storage;
         auto params = read<::UmaParams>(binding.config, storage);
         EXPECT_EQ(std::string(params.getModelPath().cStr()),
                   "/models/16_oxirane.pt2");
@@ -106,7 +108,7 @@ TEST(EngineRegistry, MetatomicAndBuiltinArmsCarryTheirParams)
     std::string err;
     ASSERT_TRUE(pot::resolveEngine(request, binding, err)) << err;
     EXPECT_EQ(binding.library, "libmetatomic_engine.so");
-    std::vector<capnp::word> storage;
+    kj::Array<capnp::word> storage;
     auto mta = read<::MetatomicParams>(binding.config, storage);
     EXPECT_EQ(std::string(mta.getModelPath().cStr()), "/models/pet-mad.pt");
     EXPECT_EQ(std::string(mta.getDevice().cStr()), "cuda:0");
@@ -115,7 +117,7 @@ TEST(EngineRegistry, MetatomicAndBuiltinArmsCarryTheirParams)
     request.potential = "gfnff";
     ASSERT_TRUE(pot::resolveEngine(request, binding, err)) << err;
     EXPECT_EQ(binding.library, "libxtb_engine.so");
-    std::vector<capnp::word> storage2;
+    kj::Array<capnp::word> storage2;
     auto builtin = read<::BuiltinParams>(binding.config, storage2);
     EXPECT_EQ(std::string(builtin.getName().cStr()), "gfnff");
 }
@@ -146,7 +148,7 @@ TEST(EngineRegistry, CpmdUsesTheStrasbourgDeck)
     EXPECT_EQ(binding.library, "libcpmd_engine.so");
     EXPECT_EQ(binding.params_arm, "CPMDParams");
     EXPECT_TRUE(pot::engineIsGeneric("cpmd"));
-    std::vector<capnp::word> storage;
+    kj::Array<capnp::word> storage;
     auto params = read<::CPMDParams>(binding.config, storage);
     EXPECT_EQ(std::string(params.getFunctional().cStr()), "BLYP");
     EXPECT_DOUBLE_EQ(params.getCutOffRy(), 70.0);
@@ -199,7 +201,7 @@ TEST(EngineRegistry, LammpsReadsTheParametersFile)
     EXPECT_EQ(binding.library, "liblammps_engine.so");
     EXPECT_EQ(binding.params_arm, "LammpsParams");
     EXPECT_TRUE(pot::engineIsGeneric("lammps"));
-    std::vector<capnp::word> storage;
+    kj::Array<capnp::word> storage;
     auto params = read<::LammpsParams>(binding.config, storage);
     EXPECT_EQ(std::string(params.getUnitsStyle().cStr()), "metal");
     EXPECT_EQ(std::string(params.getPairStyle().cStr()), "lj/cut 10.0");
@@ -241,7 +243,7 @@ TEST(EngineRegistry, CpmdTakesTheScfCapAndCriterionFromTheRequest)
     pot::EngineBinding binding;
     std::string err;
     ASSERT_TRUE(pot::resolveEngine(request, binding, err)) << err;
-    std::vector<capnp::word> storage;
+    kj::Array<capnp::word> storage;
     auto params = read<::CPMDParams>(binding.config, storage);
     const auto cpmd = params.getInputSections()[2].getCpmd();
     EXPECT_EQ(cpmd.getMaxIter(), 250);
