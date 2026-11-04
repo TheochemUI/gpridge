@@ -698,8 +698,10 @@ StencilIndexCertificate certifyAdaptiveStencilIndex(
 /// second negative mode without the complete stencil. u and v are Cartesian
 /// directions; the pair is orthonormalized in the mass-weighted metric.
 /// Residual sine at which a Gram-Schmidt direction is dropped.
-/// Higham (2002, section 3.1) bounds a sum of n rounded terms by n*u
-/// in the worst case and by about sqrt(n)*u in the typical case.
+/// Higham, Accuracy and Stability of Numerical Algorithms, 2nd ed.,
+/// SIAM 2002, section 3.1 (Lemma 3.1) bounds an inner product of length n
+/// by gamma_n = n*u/(1 - n*u).
+/// The typical residual of about sqrt(n)*u is the rule of thumb in section 2.8.
 /// sqrt(eps) = sqrt(2u) sits above that typical residual.
 inline double orthogonalDropThreshold()
 {
