@@ -144,6 +144,7 @@ depends-on = ["mkrst", "doxybuild", "sphinxbld", "install-doxyhtml"]
 [feature.python.dependencies]
 nanobind = ">=2.10.2,<3"
 meson-python = ">=0.19.0,<0.20"
+tbb-devel = ">=2023.1.0,<2024"
 numpy = ">=2.4.2,<3"
 pip = ">=26.0.1,<27"
 cmake = ">=4.2.3,<5"
