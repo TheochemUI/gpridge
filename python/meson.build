@@ -55,3 +55,33 @@ py.install_sources(
     'gpr_optim/dimer/_driver.py',
     subdir: 'gpr_optim/dimer',
 )
+
+py.install_sources(
+    'gpr_optim/instanton/__init__.py',
+    'gpr_optim/instanton/action_opt.py',
+    'gpr_optim/instanton/cbe.py',
+    'gpr_optim/instanton/circle_hess.py',
+    'gpr_optim/instanton/cokriging.py',
+    'gpr_optim/instanton/fdstep.py',
+    'gpr_optim/instanton/gate.py',
+    'gpr_optim/instanton/gfn2.py',
+    'gpr_optim/instanton/manifold_ef.py',
+    'gpr_optim/instanton/outer.py',
+    'gpr_optim/instanton/solve.py',
+    subdir: 'gpr_optim/instanton',
+)
+py.install_sources(
+    'gpr_optim/instanton/bead/__init__.py',
+    'gpr_optim/instanton/bead/banded.py',
+    'gpr_optim/instanton/bead/continuation.py',
+    'gpr_optim/instanton/bead/ring.py',
+    subdir: 'gpr_optim/instanton/bead',
+)
+py.install_sources(
+    'gpr_optim/instanton/spectral/__init__.py',
+    'gpr_optim/instanton/spectral/cc_galerkin.py',
+    'gpr_optim/instanton/spectral/hill.py',
+    'gpr_optim/instanton/spectral/median.py',
+    'gpr_optim/instanton/spectral/spectral.py',
+    subdir: 'gpr_optim/instanton/spectral',
+)

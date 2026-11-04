@@ -1,0 +1,44 @@
+# Constants
+
+Every number that enters the Run 5 models is either derived below or marked **flagged**. Flagged values are inherited from the reference solver or from a numerical safety cap. They are not tuned to malonaldehyde, and they are not used to choose a winner. The winner is the unflagged row with the smallest median relative Frobenius error on the 129-bead Hessian.
+
+The same formulae apply to any molecule. A length or a nugget that comes out of them changes with the training set because the data change, not because a coefficient was refit by hand.
+
+## Derived
+
+| quantity | value | justification |
+|---|---|---|
+| rate tolerance η | 10⁻⁶ | The acceptance tolerance of this study: κ agrees with the uncoupled spectral rate to a relative 10⁻⁶. |
+| unit roundoff u | 2⁻⁵² | IEEE-754 binary64. |
+| condition ceiling | η / u = 4.503599627370496×10⁹ | A 2-norm condition number κ loses about log₁₀(κ) decimal digits (Trefethen and Bau, *Numerical Linear Algebra*, Lecture 12). binary64 has −log₁₀(u) digits. Requiring κ u ≤ η leaves a relative accuracy η in the solved weights. The posterior Hessian is linear in those weights, so the same ceiling is the numerical tolerance on the Hessian. **Flagged omission:** a rigorous backward-error bound carries an extra factor that grows with the matrix order (Higham). That factor is not included. |
+| hyperparameter prior | flat on log ℓ, log ν_E, log ν_F | Jeffreys prior for a scale parameter, p(θ) ∝ 1/θ (Jeffreys, Proc. R. Soc. A, 1946). In the log coordinate the prior contributes nothing, so type-II maximum likelihood is the maximum of the log marginal likelihood (Rasmussen and Williams, *Gaussian Processes for Machine Learning*, Ch. 5). |
+| signal variance σ² | yᵀ K₁⁻¹ y / n_obs | Closed-form maximizer of that marginal likelihood. The same profile is used for every kernel in this run. |
+| length bracket | median nearest-neighbour distance to the maximum separation, in the coordinate the kernel sees | A shorter length than the data spacing, or a longer length than the cloud, is outside the distances the training set contains. |
+| optimiser starts | the two ends of that bracket and the log midpoint | The bracket itself, not a hand-made grid. Nuggets start at u. |
+| nugget range | [u, 1/u] | Below u a diagonal is not a representable relative perturbation of a unit kernel entry. Above 1/u the unit kernel is lost in the nugget at binary64 precision. |
+| stopping tolerance of Brent and L-BFGS-B | √u on the log parameter or on ftol | Square root of roundoff, the usual scale at which a finite-difference maximizer has exhausted binary64. |
+| ML-II domain | κ₂ ≤ η/u | The log marginal is a binary64 number only inside that ceiling. A proposed nugget below it is raised until a Cholesky condition estimate complies. The reported Gram is checked with exact eigenvalues. |
+| noise floor | smallest common diagonal shift j with κ₂(K₀ + j I) ≤ η/u, and j ≥ u | Eigenvalues of a common shift are λ + j, so j = (λ_max − κ_max λ_min) / (κ_max − 1). The length is re-maximised on that boundary. The ML-II row may use more noise than this if the marginal likelihood wants it. |
+| per-atom lengths | one length per nucleus, shared by its three mass-weighted axes | The three axes of one atom are equivalent under rotation after mass weighting. A separate length per Cartesian direction would select the laboratory frame. |
+| ARD sweep stop | a pass that raises the log marginal by less than 1 | Kass and Raftery, JASA 90, 773 (1995): 2 log B < 2 is not worth more than a bare mention. The safety cap is one sweep per atom and is flagged if it binds. |
+| local segment | arc length equal to the ML-II length ℓ | For k = exp(−½ r²/ℓ²), r = ℓ is the distance at which the prior correlation is e^{−½}. A segment of one bead is merged with its neighbour, because a length is a distance and one point does not have one. |
+| trust region | beads whose along-orbit mass-weighted distance from the query is at most ℓ | The same correlation length. ℓ is the ML-II length of the whole orbit; each window then re-maximises its own marginal likelihood. |
+| quadratic mean | V(q‡) + ½ zᵀ H‡ z, with the linear term absent | Taylor polynomial at a stationary point. The gradient of a saddle is zero by definition. The run records the true gradient norm at the stored geometry. |
+| cheaper mean | GFN1-xTB Hessian at the same geometry | GFN1 is the previous member of the same semiempirical family (Grimme, Bannwarth, Shushkov, JCTC 2017; GFN2 is Bannwarth, Ehlert, Grimme, JCTC 2019). The GP residual is GFN2 minus that quadratic. |
+| Sexpat Hessian step | L (6u)^{1/3}, L = ℓ_φ / median σ_max(dφ/dx) | Central-difference truncation is h²/6 times a fourth derivative of size σ/L⁴. Roundoff in the gradient is u σ/L. Balancing the two fixes h. L converts the inverse-distance length into Bohr by the stretch of the chart. |
+| mirror kernel | ½ [k(x, y) + k(Px, y)] | Normalized average over the order-2 group generated by the element-preserving involution of least Cartesian RMSD between the orbit endpoints. Identical nuclei are indistinguishable; no RMSD cutoff is applied. The RMSD is reported. |
+| dealiasing | M = 2K | Products of Fourier modes below K have degree at most 2(K−1). |
+| removed Hill modes | 7 | Three translations, three rotations, and the unstable mode. |
+| collapse floor | 0 | The uncoupled Newton uses no floor. |
+| temperature, K | 100 K, K = 14 | The comparison specified for this orbit. |
+
+## Flagged
+
+| quantity | value | why it is flagged |
+|---|---|---|
+| library nugget and length grid | relative nugget 10⁻¹⁰; grid from 0.2× to 4× the RMS radius, with floors 0.15 and 8 | Defaults of `ManifoldEnergyForce` and `Gate._fit`. The rows `library_33` and `library_129` reproduce the earlier 0.40-versus-0.76 measurement and are excluded from the winner. |
+| finite-difference step of the electronic Hessian | 10⁻⁴ Bohr | The step used for the reference GFN2 Hessians, including the 129-bead oracle, so the error metric does not move. On hydrogen column 15 of the saddle, the central-difference column at 10⁻⁶ Bohr differs from the 10⁻⁴ column by a relative 0.0070183606869726415, and the column at 10⁻³ differs by 0.16993582264538096. The value inside that plateau is not fixed by the measurement. GFN1 uses the same step so the two Hessians differ by the Hamiltonian. |
+| initial cosine amplitude | 0.6 | Seed of the reference uncoupled solve. |
+| Newton caps and iteration limits | caps 0.25 and 0.15; at most 8 and 6 iterations; tolerances 10⁻⁶ and 10⁻⁷ | The reference continuation in K. Not re-derived here. |
+| L-BFGS-B iteration caps | 40 (static ML-II), 20 (coupled), 15 and 8 (segment and trust refits) | Safety caps so a maximizer cannot run without bound. The run records `success` and `nfev`. A cap that binds is not a converged marginal likelihood. |
+| Boltzmann constant in this solver | 3.1668152×10⁻⁶ Hartree/K | The value already used to build the reference orbit. It is not re-derived from CODATA here. |
