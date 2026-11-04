@@ -5,11 +5,16 @@ import math
 import sys
 from pathlib import Path
 
+import gpr_optim
 import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python" / "gpr_optim" / "instanton" / "spectral"))
+# python/meson.build does not install gpr_optim.instanton, and the editable
+# gpr_optim of the suite maps only installed sources.
+if str(ROOT / "python" / "gpr_optim") not in list(gpr_optim.__path__):
+    gpr_optim.__path__.append(str(ROOT / "python" / "gpr_optim"))
 
 from quadrature import fixed_count, richardson_ladder, start_count  # noqa: E402
 from spectral import (  # noqa: E402
