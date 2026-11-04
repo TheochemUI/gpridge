@@ -142,9 +142,11 @@ def solve_cbe(raw, masses, temperature, x_ts, e_ts, h_ts, use_gp, tau=1e-5, tau_
     """One spectral solve. ``use_gp`` selects the surrogate search.
 
     The Hill image count is chosen by the Richardson ladder of
-    ``spectral.hill_ladder`` for a relative tolerance ``kappa_tol`` on kappa.
+    ``spectral.hill_ladder`` for a relative tolerance ``kappa_tol`` on kappa,
+    and the Hill section of each rung by its section ladder.
     The result carries ``fluctuation_samples`` (the image count),
-    ``fluctuation_error`` (the error estimate of ln kappa) and the ladder.
+    ``fluctuation_error`` (the error estimate of ln kappa), ``hill_modes``
+    (the section) and the ladder.
     An integer ``fluctuation_samples`` fixes the count instead; the count
     before the ladder was 256 at 100 K and 512 at 150 K.
     """
@@ -177,15 +179,15 @@ def solve_cbe(raw, masses, temperature, x_ts, e_ts, h_ts, use_gp, tau=1e-5, tau_
     else:
         grid = FluctuationGrid(coeff, beta, masses, pes, dummy)
 
-    def score(nq):
+    def score(nq, modes):
         w, frames, energy = grid.samples(nq)
         kappa, logk, action, raw_term = kappa_from_w(
-            coeff, beta, masses, w, frames, energy, x_ts, e_ts, h_ts
+            coeff, beta, masses, w, frames, energy, x_ts, e_ts, h_ts, modes=modes
         )
         return {"kappa": kappa, "log_kappa": logk, "action": action, "raw": raw_term}
 
     ladder = hill_ladder(score, coeff.shape[0], kappa_tol, fluctuation_samples,
-                         max_fluctuation_samples, stamp=grid.stamp)
+                         max_fluctuation_samples, stamp=grid.stamp, sections=True)
     if use_gp:
         _, frames, _ = grid.samples(ladder["fluctuation_samples"])
         uniq, _, _ = _unique_fold(frames)
@@ -208,5 +210,6 @@ def solve_cbe(raw, masses, temperature, x_ts, e_ts, h_ts, use_gp, tau=1e-5, tau_
         "temperature": temperature,
         "fluctuation_samples": ladder["fluctuation_samples"],
         "fluctuation_error": ladder["error_estimate"],
+        "hill_modes": ladder.get("hill_modes"),
         "fluctuation": _ladder_record(ladder),
     }
