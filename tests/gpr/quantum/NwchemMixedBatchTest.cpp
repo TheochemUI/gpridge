@@ -126,9 +126,18 @@ Path phase(const Path& base, const std::string& name, bool gated = false)
 std::jthread releaseGate(const Path& root)
 {
     return std::jthread([root] {
-        const auto deadline = std::chrono::steady_clock::now() +
-            std::chrono::milliseconds(250);
-        while (std::chrono::steady_clock::now() < deadline && activity(root).started < 4)
+        // Store is constructed with 2 workers. Each blocks inside the
+        // fixture until this gate writes the release file, so two calls
+        // can be in flight and a wait for four never completes. The 250 ms
+        // timeout then opened the barrier before the second worker entered
+        // and the Hessian and energy-gradient requests never overlapped.
+        // Hold until both workers are inside, using the same 10 s deadline
+        // as waitFor above; if they have not entered, release anyway so
+        // the overlap check fails instead of hanging the process.
+        const auto deadline =
+            std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (std::chrono::steady_clock::now() < deadline &&
+               activity(root).started < 2)
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         write(root / "release", "release\n");
     });
