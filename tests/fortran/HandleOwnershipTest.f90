@@ -52,9 +52,15 @@ contains
 
   subroutine check_array_finalization()
     type(AtomsConfig) :: survivor
+    integer :: item
     block
       type(AtomsConfig) :: group(2), copied(2)
-      group = AtomsConfig(3)
+      ! One constructor per element. A scalar function assigned to the whole
+      ! array is not finalized by gfortran 13, so that form would leave one
+      ! reference behind.
+      do item = 1, size(group)
+        group(item) = AtomsConfig(3)
+      end do
       copied = group
       survivor = copied(2)
       call group(1)%release()

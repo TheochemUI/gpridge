@@ -126,6 +126,7 @@ program search_test
   print '(a, f8.3, a, i0, a)', 'muller-brown barrier ', path%barrier(), &
       ' after ', oracle_calls, ' oracle calls'
   if (abs(path%barrier() - 106.0d0) > 12.0d0) error stop 'barrier'
+  deallocate(energies)
   call path%release()
 
   ! An oracle that never recovers is GPR_ERR_ORACLE with a message.

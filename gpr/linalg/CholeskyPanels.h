@@ -124,6 +124,10 @@ public:
     {
         if (right.rows() != order_)
             throw std::invalid_argument("invalid Cholesky solve dimensions");
+        // Eigen's triangular solver loads coefficient (0, 0) before it looks
+        // at the column count. A matrix with no columns stores a null pointer,
+        // so that load is undefined. There is nothing to solve.
+        if (right.cols() == 0) return;
         Eigen::Index first = 0;
         for (Eigen::Index i = 0; i < panelCount(); ++i) {
             const auto block = panel(i);
@@ -151,6 +155,7 @@ public:
     void solveInPlace(Eigen::MatrixBase<Derived>& right) const
     {
         forwardSolveInPlace(right);
+        if (right.cols() == 0) return;
         Eigen::Index first = order_;
         std::vector<Eigen::MatrixXd> partial;
         for (Eigen::Index i = panelCount(); i > 0;) {

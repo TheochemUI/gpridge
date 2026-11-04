@@ -68,14 +68,24 @@ fi
 # The installed library resolves before the build tree's copy.
 export LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 # A sanitized library needs its runtime loaded before libc. An unsanitized
-# consumer of that library otherwise stops at process start.
+# consumer of that library otherwise stops at process start. The preload
+# applies only to those consumers. The compiler itself is not instrumented,
+# and a leak detector would report the compiler's own allocations.
 libso=$(find "$libdir" -name 'libgpr_optim.so' -print | head -n 1)
+asan_preload=
 if [ -n "$libso" ] && ldd "$libso" | grep -q 'libasan\.so'; then
     asan_rt=$($cc -print-file-name=libasan.so)
     if [ -f "$asan_rt" ]; then
-        export LD_PRELOAD="$asan_rt${LD_PRELOAD:+:$LD_PRELOAD}"
+        asan_preload=$asan_rt
     fi
 fi
+run_sanitized() {
+    if [ -n "$asan_preload" ]; then
+        LD_PRELOAD="$asan_preload${LD_PRELOAD:+:$LD_PRELOAD}" "$@"
+    else
+        "$@"
+    fi
+}
 version=$(pkgc --modversion)
 
 # pkg-config flags are split on spaces; the staging path has none.
@@ -83,7 +93,7 @@ version=$(pkgc --modversion)
 $cc -std=c99 -Wall -Wextra -Wpedantic -Werror $cflags \
     "$src/examples/capi_neb_muller_brown.c" $libs -lm \
     -Wl,-rpath,"$libdir" -o "$out/capi_neb_muller_brown"
-"$out/capi_neb_muller_brown" >"$out/capi_neb_muller_brown.log"
+run_sanitized "$out/capi_neb_muller_brown" >"$out/capi_neb_muller_brown.log"
 head -n 1 "$out/capi_neb_muller_brown.log"
 if ! head -n 1 "$out/capi_neb_muller_brown.log" | grep -q "^gpr_optim $version,"; then
     echo "C example: expected gpr_optim $version" >&2
@@ -112,7 +122,7 @@ EOF
 # shellcheck disable=SC2086
 $cxx -std=c++17 -Wall -Wextra -Werror $cflags "$out/consumer.cpp" $libs \
     -Wl,-rpath,"$libdir" -o "$out/consumer_cxx"
-if [ "$("$out/consumer_cxx")" != "$version 1" ]; then
+if [ "$(run_sanitized "$out/consumer_cxx")" != "$version 1" ]; then
     echo "C++ consumer: unexpected output" >&2
     exit 1
 fi
@@ -125,7 +135,7 @@ fi
         "$src/examples/fortran_neb_muller_brown.f90" $libs -lstdc++ \
         -Wl,-rpath,"$libdir" -o fortran_neb_muller_brown
 )
-"$out/fortran_neb_muller_brown" >"$out/fortran_neb_muller_brown.log"
+run_sanitized "$out/fortran_neb_muller_brown" >"$out/fortran_neb_muller_brown.log"
 if ! grep -q "gpr_optim $version" "$out/fortran_neb_muller_brown.log"; then
     echo "Fortran example: expected gpr_optim $version" >&2
     exit 1
