@@ -2632,30 +2632,16 @@ SurrogateIndexProbe probeSurrogateIndex(const CliArgs& cli,
         span.col(static_cast<Eigen::Index>(j)) = candidates[j];
     out.proposed = true;
     out.directions = static_cast<int>(candidates.size()) - 1;
-    int local_calls = 0;
+    const auto calls_before = dimer.getTotalForceCalls();
     const auto gradients = [&](const Eigen::MatrixXd& points) {
-        const Eigen::Index count = points.cols();
-        Eigen::MatrixXd rows(count, dof);
-        out.rows.R.resize(count, dof);
-        out.rows.E.resize(count, 1);
-        out.rows.G.resize(count, dof);
-        for (Eigen::Index i = 0; i < count; ++i) {
-            const Eigen::VectorXd point = points.col(i);
-            double energy = 0.0;
-            Eigen::VectorXd forces(dof);
-            ++local_calls;
-            potential.force(numbers.size(), point.data(), numbers.data(),
-                            forces.data(), &energy, nullptr, cell.data());
-            rows.row(i) = -forces.transpose();
-            out.rows.R.row(i) = point.transpose();
-            out.rows.E(i, 0) = energy;
-            out.rows.G.row(i) = rows.row(i);
-        }
-        return rows;
+        if (!dimer.measureCurvatureProbes(points.transpose(), potential,
+                                         out.rows))
+            return Eigen::MatrixXd{};
+        return Eigen::MatrixXd(out.rows.G);
     };
     const auto probe = gpr::optim::probeSubspaceRitz(
         center, masses, span, cli.oracle_stencil_step, gradients);
-    out.calls = gpr::neb::reduceOracleProviderCalls(local_calls);
+    out.calls = static_cast<int>(dimer.getTotalForceCalls() - calls_before);
     if (!probe.measured || probe.values.size() < 2) {
         out.proposed = false;
         out.declined = "subspace probe not measured";
@@ -3000,7 +2986,6 @@ static int runGprd(int argc, char** argv)
             if (round < restarts && continued_direction.size() == 0) {
                 const auto surrogate = probeSurrogateIndex(
                     cli, atomic_dimer, validation_cell, potential);
-                index_check_calls += surrogate.calls;
                 if (!surrogate.proposed && shouldReportProcessStatus())
                     std::cout << "Surrogate index probe: " << surrogate.declined
                               << "; measuring the complete stencil.\n";
