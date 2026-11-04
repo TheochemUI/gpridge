@@ -661,6 +661,10 @@ test_array = [  #
     ],
     ['test_matern52', files('gpr/covariance_functions/Matern52Test.cpp')],
     [
+        'test_kernel_properties',
+        files('gpr/covariance_functions/KernelPropertyTest.cpp'),
+    ],
+    [
         'test_stationary_chart_kernel',
         files('gpr/covariance_functions/StationaryChartKernelTest.cpp'),
     ],
@@ -1935,6 +1939,30 @@ if get_option('use_capnp')
         workdir: meson.project_source_root(),
         env: test_env,
     )
+endif
+
+if get_option('with_fuzzers')
+    foreach parser_fuzzer : [
+        ['fuzz_toml_config', '-DGPR_FUZZ_TOML'],
+        ['fuzz_binary_config', '-DGPR_FUZZ_BINARY'],
+    ]
+        executable(
+            parser_fuzzer[0],
+            # The fuzzer includes params.capnp.h, so it is listed to be
+            # generated first, as for test_capnp_neb_loader.
+            sources: [files('fuzz/ConfigParserFuzz.cpp'), gen_capnp_unified[1]],
+            dependencies: [gpr_optim_dep, capnp_rpc_dep],
+            include_directories: gpr_optim_incdirs,
+            link_with: capnp_fileloader,
+            cpp_args: test_args + [
+                parser_fuzzer[1],
+                '-fsanitize=fuzzer',
+                '-fno-omit-frame-pointer',
+            ],
+            link_args: ['-fsanitize=fuzzer'],
+            link_language: 'cpp',
+        )
+    endforeach
 endif
 
 # The public forwarding headers under include/gpr_optim are never compiled by

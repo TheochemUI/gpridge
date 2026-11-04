@@ -52,6 +52,18 @@ gpr_optim_incdirs = [include_directories('include'), include_directories('.')]
 cpp_compiler = meson.get_compiler('cpp')
 fs = import('fs')
 
+if get_option('with_fuzzers')
+    if not get_option('with_tests')
+        error('with_fuzzers=true requires with_tests=true')
+    endif
+    if not get_option('use_capnp')
+        error('with_fuzzers=true requires use_capnp=true')
+    endif
+    if cpp_compiler.get_id() != 'clang'
+        error('with_fuzzers=true requires Clang, which provides libFuzzer')
+    endif
+endif
+
 # A shared allocator gives the library and its consumers one heap registry.
 # Its dependency propagates to executables before the compiler's libc links.
 if get_option('allocator') == 'mimalloc'

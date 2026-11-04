@@ -64,6 +64,9 @@ echo "Description of the change" > docs/newsfragments/+abc1234.topic.changed.md
 * Version
 [[file:version.org][Version]] says where the version is written and how to bump it.
 
+* Correctness
+[[file:correctness.org][Correctness checks]] describes the sanitizer build, the kernel property test, the parser fuzzers and the scikit-learn comparison.
+
 * Benchmarking
 Before submitting performance-related PRs, run the A/B benchmark:
 
@@ -80,4 +83,5 @@ See the [[file:developer/performance.org][Performance Optimisation Guide]] for p
 
    developer/performance
    version
+   correctness
 #+end_export

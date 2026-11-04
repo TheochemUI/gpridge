@@ -367,6 +367,15 @@ TEST(TomlConfigLoader, RejectsUnknownKeysAtEveryFixedSchemaLevel)
     }
 }
 
+TEST(TomlConfigLoader, AcceptsTheRepresentativeFuzzSeed)
+{
+    // The seed sets every fixed table. If the loader rejected one of its keys,
+    // most inputs that the fuzzer derives from the seed would stop there.
+    capnp::MallocMessageBuilder message;
+    EXPECT_NO_THROW(gpr::io::loadInputParametersFromToml(
+        "tests/fuzz/corpus/toml/representative", message));
+}
+
 TEST(TomlConfigLoader, LocalLooUsesTheLocalObjectiveAndRunAcceptsIntegerForce)
 {
     const auto path = writeTempToml(
