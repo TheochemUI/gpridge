@@ -12100,36 +12100,57 @@ GPNEBResult runGpOieNeb(
             if (keep_certified_drift_advance &&
                 !detail::shouldLatchRejectedProposalAcquisition(certified,
                                                                 drift_break)) {
-                // A kernel-support break on the very first step from a
-                // measured image means the model predicts nowhere the
-                // band can go: the point just past the support boundary
-                // is the one to measure, otherwise the image reads as
-                // measured, the band cannot move, and nothing is left to
-                // acquire (plain 23_hcn_h2: 25 outers at 5.5 eV/A).
-                if (drift_diagnostic_kernel && accepted_inner_steps == 0 &&
-                    max_drift_image > 0 &&
+                // An initial drift stop can return a measured boundary
+                // geometry. Its current-chain row needs no acquisition, so
+                // retain a distinct proposal inside the same trust envelope
+                // to extend the model. Kernel-support stops also acquire the
+                // proposal when their boundary row is absent.
+                if (accepted_inner_steps == 0 && max_drift_image > 0 &&
                     max_drift_image < path.numImages() - 1) {
                     const Eigen::Index drift_dof = band_objective.imageDof();
                     const Eigen::Index drift_offset =
                         static_cast<Eigen::Index>(max_drift_image - 1) *
                         drift_dof;
                     if (drift_dof > 0 &&
-                        proposal_positions.size() >= drift_offset + drift_dof) {
-                        const Eigen::VectorXd boundary_point =
+                        proposal_positions.size() >= drift_offset + drift_dof &&
+                        (drift_diagnostic_kernel ||
+                         detail::hasPosition(
+                             training_obs,
+                             path.image(max_drift_image).positions))) {
+                        detail::ProposalAcquisitionTarget boundary_target;
+                        boundary_target.image_index = max_drift_image;
+                        boundary_target.positions =
                             proposal_positions.segment(drift_offset, drift_dof);
-                        const bool boundary_trained =
-                            detail::hasPosition(training_obs, boundary_point);
-                        if (boundary_point.allFinite() && !boundary_trained) {
-                            rejected_proposal_acquisition.image_index =
-                                max_drift_image;
-                            rejected_proposal_acquisition.positions =
-                                boundary_point;
+                        const gpr::Observation* boundary_observations =
+                            &training_obs;
+                        const gpr::TrustRadius* boundary_trust = &trust;
+                        if (session && localEligible(max_drift_image) &&
+                            max_drift_image < static_cast<int>(
+                                                  session->image_models.size())) {
+                            const auto& local_observations =
+                                session->image_models[max_drift_image]
+                                    .observations();
+                            if (local_observations.R.rows() > 0) {
+                                image_trust.setTrainingData(
+                                    local_observations.R);
+                                boundary_observations = &local_observations;
+                                boundary_trust = &image_trust;
+                            }
+                        }
+                        boundary_target = detail::prepareOieBoundaryAcquisition(
+                            std::move(boundary_target), *boundary_observations,
+                            *boundary_trust, trust_threshold);
+                        if (boundary_target &&
+                            !detail::hasPosition(training_obs,
+                                                 boundary_target.positions)) {
+                            rejected_proposal_acquisition =
+                                std::move(boundary_target);
                         }
                         if (config.verbose && log_rank == 0) {
                             neb_log()
                                 << "[drift] outer=" << outer
                                 << " boundary image=" << max_drift_image
-                                << " trained=" << boundary_trained << " staged="
+                                << " staged="
                                 << static_cast<bool>(
                                        rejected_proposal_acquisition)
                                 << std::endl;
