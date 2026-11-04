@@ -1,0 +1,22 @@
+beta 3157.750248  omega_max 1.438594e-02  N0 64  step 2.737771e-03  a 1e-06
+N     64  ln 8.312821698545  residual 1.896e-15  signs -1+1  phase -3.57e-10  gradients 7425  2.5 s
+N    128  ln 7.032190129835  residual 2.284e-15  signs -1+1  phase -5.42e-14  gradients 7605  2.6 s
+N    256  ln 6.699874301996  residual 4.060e-14  signs -1+1  phase -8.02e-15  gradients 14835  5.1 s
+N    512  ln 6.615993083424  residual 9.587e-15  signs -1+1  phase -3.31e-15  gradients 29555  10.1 s
+   orders ['1.946', '1.986']  R2 steps ['-6.029e-05']
+N   1024  ln 6.594971840219  residual 2.337e-14  signs -1+1  phase -4.93e-15  gradients 58995  19.6 s
+   orders ['1.946', '1.986', '1.996']  R2 steps ['-6.029e-05', '-1.134e-06']
+N   2048  ln 6.589713332829  residual 1.011e-13  signs -1+1  phase -5.89e-15  gradients 118900  39.5 s
+   orders ['1.946', '1.986', '1.996', '1.999']  R2 steps ['-6.029e-05', '-1.134e-06', '-1.839e-08']
+N   4096  ln 6.588398506392  residual 4.222e-13  signs -1+1  phase -5.68e-15  gradients 233586  78.0 s
+   orders ['1.946', '1.986', '1.996', '1.999', '2.000']  R2 steps ['-6.029e-05', '-1.134e-06', '-1.839e-08', '2.815e-10']
+N   8192  ln 6.588069787293  residual 1.709e-12  signs -1+1  phase -5.70e-15  gradients 462961  153.0 s
+   orders ['1.946', '1.986', '1.996', '1.999', '2.000', '2.000']  R2 steps ['-6.029e-05', '-1.134e-06', '-1.839e-08', '2.815e-10', '-2.225e-11']
+N  16384  ln 6.587987606799  residual 6.663e-12  signs -1+1  phase -5.62e-15  gradients 934002  308.9 s
+   orders ['1.946', '1.986', '1.996', '1.999', '2.000', '2.000', '2.000']  R2 steps ['-6.029e-05', '-1.134e-06', '-1.839e-08', '2.815e-10', '-2.225e-11', '8.709e-11']
+probe step 0.5 h*  ln 6.587987612909  minus run +6.110e-09
+probe step 2 h*  ln 6.587987482508  minus run -1.243e-07
+probe newton  ln 6.587987606566  minus run -2.329e-10
+probe accuracy 1e-07  ln 6.587987586892  minus run -1.991e-08
+probe accuracy 1e-08  ln 6.587987584608  minus run -2.219e-08
+reference ln 6.587960213237  kappa 726.297865  bar 2.772e-07  (remainder 8.709e-11, step 1.243e-07, scc 2.219e-08, newton 2.329e-10)
