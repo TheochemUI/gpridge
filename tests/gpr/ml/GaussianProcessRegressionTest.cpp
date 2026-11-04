@@ -584,6 +584,74 @@ void configureLikelihoodNoiseFloorModel(
     model.getConstantCovarianceFunction().setConstSigma2(0.0);
 }
 
+/// Median of chi-square(1), Phi^-1(0.75)^2: the reference of the LOO
+/// variance calibration (looVarianceCalibrationFactor).
+constexpr double kChiSquare1Median = 0.4549364231195727;
+
+/// Bounds on the difference between two posteriors that solve with
+/// A = K + eta2 I, the training covariance with the likelihood variance and
+/// the jitter on its diagonal. A solve whose matrix carries a relative
+/// perturbation of at most gamma_n = n u / (1 - n u), for its order n and
+/// the binary64 unit roundoff u, is exact for some A + E. With
+/// e = kappa(A) gamma_n and Cauchy-Schwarz in the A^-1 inner product,
+/// a^T (A + E)^-1 b is then within delta sqrt(a^T A^-1 a) sqrt(b^T A^-1 b)
+/// of a^T A^-1 b, for delta = e / (1 - e). The mean takes a = k and b = y,
+/// the variance a = b = k, and the prior variance k(x, x) bounds
+/// k^T A^-1 k.
+struct PosteriorSolveBound {
+    /// Relative difference of two such solves, 2 delta.
+    double tau = 0.0;
+    /// F = y^T A^-1 y, in training units.
+    double data_fit = 0.0;
+    /// Difference of two LOO variance calibrations, each
+    /// max(1, median_i(z_i^2) / kChiSquare1Median) for alpha = A^-1 y,
+    /// q = diag(A^-1) and z_i^2 = alpha_i^2 / q_i. A solve moves alpha_i by
+    /// delta sqrt(q_i F) and q_i by delta q_i, and z_i^2 <= F, so z_i^2
+    /// moves by at most delta (3 + delta) F / (1 - delta); the median and
+    /// the max move by no more than their arguments.
+    double calibration = 0.0;
+};
+
+PosteriorSolveBound posteriorSolveBound(gpr::GaussianProcessRegression& model)
+{
+    gpr::EigenMatrix covariance;
+    model.evaluateTrainingCovarianceMatrix(model.getRMatrix(),
+                                           model.getRIndices(), covariance,
+                                           /*serial_per_rank=*/true);
+    covariance.diagonal().array() += model.getJitterSigma2();
+    const Eigen::VectorXd eigenvalues =
+        Eigen::SelfAdjointEigenSolver<gpr::EigenMatrix>(covariance,
+                                                        Eigen::EigenvaluesOnly)
+            .eigenvalues();
+    const double nu = static_cast<double>(covariance.rows()) *
+                      std::numeric_limits<double>::epsilon() / 2.0;
+    const double amplified =
+        eigenvalues.maxCoeff() / eigenvalues.minCoeff() * nu / (1.0 - nu);
+    const double delta = amplified / (1.0 - amplified);
+    const Eigen::VectorXd& alpha = model.getAlpha();
+    const double data_fit = alpha.dot(
+        model.symmetricMatrixInTrainingFactorLayout(covariance) * alpha);
+    return {2.0 * delta, data_fit,
+            2.0 * delta * (3.0 + delta) * data_fit /
+                ((1.0 - delta) * kChiSquare1Median)};
+}
+
+/// Energies, then every query's component of each gradient dimension in
+/// turn: the channel order of assembleMatrixOfRepetitiveCoordinates. G is
+/// row-major, so its storage order is not this one.
+Eigen::VectorXd observationChannels(const gpr::Observation& observation)
+{
+    const Eigen::Index queries = observation.G.rows();
+    Eigen::VectorXd channels(observation.E.size() + observation.G.size());
+    channels.head(observation.E.size()) = Eigen::Map<const Eigen::VectorXd>(
+        observation.E.data(), observation.E.size());
+    for (Eigen::Index dimension = 0; dimension < observation.G.cols();
+         ++dimension)
+        channels.segment(observation.E.size() + dimension * queries, queries) =
+            observation.G.col(dimension);
+    return channels;
+}
+
 }  // namespace
 
 GaussianProcessRegressionTest::GaussianProcessRegressionTest()
@@ -4283,8 +4351,7 @@ TEST_F(GaussianProcessRegressionTest,
         observation_covariance.transpose(), 1.0e-12));
 }
 
-TEST_F(GaussianProcessRegressionTest,
-       HssvdStatisticalVarianceExcludesNumericalJitter)
+TEST_F(GaussianProcessRegressionTest, HssvdVarianceConditionsOnTheJitter)
 {
     constexpr double physical_likelihood_sigma2 = 1.0e-5;
     constexpr double training_likelihood_sigma2 = 5.0e-6;
@@ -4303,6 +4370,8 @@ TEST_F(GaussianProcessRegressionTest,
     this->initialize(params, hssvd_conf);
     this->setHssvdBackend(true);
     this->setHssvdDualLapackRrr(true);
+    this->setVarianceConvention(
+        gpr::GaussianProcessRegression::VarianceConvention::Latent);
     this->setHyperparameters(observation, hssvd_conf, false, false, false);
 
     gpr::GPRSetup gpr_parameters;
@@ -4325,6 +4394,8 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_EQ(this->hssvdBasisObservationCountForTesting(),
               observation.R.rows() * (observation.R.cols() + 1));
     ASSERT_TRUE(this->hssvdDualAlphaKPreparedForTesting());
+    ASSERT_EQ(this->hssvdBasisForTesting().rank(),
+              this->hssvdBasisForTesting().numObs());
     ASSERT_DOUBLE_EQ(this->getSigma2(), physical_likelihood_sigma2);
     ASSERT_DOUBLE_EQ(this->getLikGaussian().getSigma2(),
                      training_likelihood_sigma2);
@@ -4342,10 +4413,13 @@ TEST_F(GaussianProcessRegressionTest,
     const double calibration = this->hssvdVarianceCalibrationFactorForTesting();
     ASSERT_TRUE(std::isfinite(calibration));
     ASSERT_GE(calibration, 1.0);
+    const double physical_total_sigma2 =
+        this->getPhysicalTotalDiagonalRegularization();
+    ASSERT_GT(physical_total_sigma2, physical_likelihood_sigma2);
     const double latent_ceiling = std::nextafter(
-        physical_likelihood_sigma2, std::numeric_limits<double>::infinity());
+        physical_total_sigma2, std::numeric_limits<double>::infinity());
     const double reported_ceiling =
-        std::nextafter(calibration * physical_likelihood_sigma2,
+        std::nextafter(calibration * physical_total_sigma2,
                        std::numeric_limits<double>::infinity());
 
     for (Eigen::Index image = 0; image < n_query; ++image) {
@@ -4363,21 +4437,37 @@ TEST_F(GaussianProcessRegressionTest,
     nearby_query(0, 0) += 1.0e-3;
     nearby_query(0, dimensions - 1) -= 1.0e-3;
 
-    gpr::EigenMatrix covariance_with_jitter;
+    gpr::EigenMatrix hssvd_covariance;
     this->calculateObservationPosteriorCovariance(
-        nearby_query, covariance_with_jitter, /*allow_hssvd_local=*/false);
+        nearby_query, hssvd_covariance, /*allow_hssvd_local=*/false);
 
-    this->setJitterSigma2(0.0);
+    this->setHssvdBackend(false);
     this->updateModelWithFullData(observation);
-    gpr::EigenMatrix covariance_without_jitter;
-    this->calculateObservationPosteriorCovariance(nearby_query,
-                                                  covariance_without_jitter,
-                                                  /*allow_hssvd_local=*/false);
+    ASSERT_FALSE(this->hasReusableHssvdPosterior());
+    ASSERT_GT(this->getL().rows(), 0);
+    gpr::EigenMatrix dense_covariance;
+    this->calculateObservationPosteriorCovariance(
+        nearby_query, dense_covariance, /*allow_hssvd_local=*/false);
 
-    ASSERT_EQ(covariance_with_jitter.rows(), covariance_without_jitter.rows());
-    ASSERT_EQ(covariance_with_jitter.cols(), covariance_without_jitter.cols());
-    EXPECT_TRUE(
-        covariance_with_jitter.isApprox(covariance_without_jitter, 1.0e-10));
+    gpr::EigenMatrix query_rows, prior;
+    Eigen::VectorXd query_indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        nearby_query, query_rows, query_indices);
+    this->evaluateCovarianceMatrix(query_rows, query_rows, query_indices,
+                                   query_indices, prior,
+                                   /*serial_per_rank=*/true);
+    const PosteriorSolveBound bound = posteriorSolveBound(*this);
+    const double output_scale2 = this->outputScale() * this->outputScale();
+    ASSERT_EQ(hssvd_covariance.rows(), prior.rows());
+    ASSERT_EQ(dense_covariance.rows(), prior.rows());
+    ASSERT_EQ(hssvd_covariance.cols(), prior.cols());
+    ASSERT_EQ(dense_covariance.cols(), prior.cols());
+    for (Eigen::Index i = 0; i < prior.rows(); ++i)
+        for (Eigen::Index j = 0; j < prior.cols(); ++j)
+            EXPECT_LE(std::abs(hssvd_covariance(i, j) - dense_covariance(i, j)),
+                      bound.tau * output_scale2 *
+                          std::sqrt(prior(i, i) * prior(j, j)))
+                << "channels " << i << ", " << j;
 }
 
 TEST_F(GaussianProcessRegressionTest,
@@ -4524,6 +4614,137 @@ TEST_F(GaussianProcessRegressionTest, HssvdDualPredictionMatchesDenseSexpat)
     ASSERT_EQ(dense_query.G.cols(), hssvd_query.G.cols());
     EXPECT_NEAR((dense_query.E - hssvd_query.E).norm(), 0.0, 1.0e-10);
     EXPECT_NEAR((dense_query.G - hssvd_query.G).norm(), 0.0, 1.0e-10);
+}
+
+TEST_F(GaussianProcessRegressionTest, HssvdDualVarianceMatchesDenseSexpat)
+{
+    gpr::InputParameters params;
+    gpr::EigenMatrix R2 = x1.topRows(2);
+    gpr::AtomsConfiguration hssvd_conf = conf_info;
+    hssvd_conf.atoms_mov.positions = R2.topRows(1);
+
+    gpr::Observation observation_all;
+    observation_all.R = R2;
+    observation_all.E.resize(1, 2);
+    observation_all.E(0, 0) = 0.0;
+    observation_all.E(0, 1) = 370.498489473903e-006;
+    observation_all.G.resize(2, R2.cols());
+    observation_all.G.setZero();
+    observation_all.G(0, 0) = 22.2174753484639e-003;
+    observation_all.G(0, 1) = -22.2402530044595e-003;
+    observation_all.G(0, 2) = 18.5353722102027e-003;
+    observation_all.G(0, 3) = -17.3837548235882e-003;
+    observation_all.G(0, 4) = 21.9137885404279e-003;
+    observation_all.G(0, 5) = -25.8161071576406e-003;
+    observation_all.G(1, 0) = 21.4452456338877e-003;
+    observation_all.G(1, 1) = -33.1231900862804e-003;
+    observation_all.G(1, 2) = 28.3157675762483e-003;
+    observation_all.G(1, 3) = -15.8030003032378e-003;
+    observation_all.G(1, 4) = 20.8628464314946e-003;
+    observation_all.G(1, 5) = -38.3251019392285e-003;
+
+    // The two training configurations, a point between them and a displaced
+    // training configuration.
+    constexpr Eigen::Index training_queries = 2;
+    gpr::EigenMatrix queries(4, R2.cols());
+    queries.topRows(training_queries) = R2;
+    queries.row(2) = 0.5 * (R2.row(0) + R2.row(1));
+    queries(2, 0) += 1.0e-3;
+    queries.row(3) = R2.row(1);
+    queries(3, 2) -= 2.0e-3;
+    gpr::EigenMatrix query_rows;
+    Eigen::VectorXd query_indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        queries, query_rows, query_indices);
+
+    constexpr double jitter_sigma2 = 1.0e-8;
+    // The likelihood variance at 10 and at 1 times the jitter. The basis
+    // keeps every component at both, so the two posteriors differ by
+    // rounding alone, which PosteriorSolveBound bounds.
+    for (const double likelihood_sigma2: {1.0e-7, 1.0e-8}) {
+        auto configure = [&](gpr::GaussianProcessRegression& model) {
+            model.initialize(params, hssvd_conf);
+            model.setDisableOutputNormalization(true);
+            gpr::GPRSetup gpr_parameters;
+            gpr_parameters.jitter_sigma2 = jitter_sigma2;
+            model.setParameters(gpr_parameters);
+            model.getLikGaussian().setSigma2(likelihood_sigma2);
+            model.getConstantCovarianceFunction().setConstSigma2(1.0);
+            model.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1,
+                                                                           2);
+            model.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+                1.01550784341955e+000;
+            model.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+                31.8205633854612e-003;
+            model.getSexpAtCovarianceFunction().setMagnSigma2(
+                8.17015647431529e-006);
+            model.getSexpAtCovarianceFunction().setConfInfo(hssvd_conf);
+        };
+
+        gpr::GaussianProcessRegression dense_model;
+        configure(dense_model);
+        dense_model.setHssvdBackend(false);
+        dense_model.updateModelWithFullData(observation_all);
+        ASSERT_FALSE(dense_model.hasReusableHssvdPosterior());
+
+        gpr::GaussianProcessRegression hssvd_model;
+        configure(hssvd_model);
+        hssvd_model.setHssvdBackend(true);
+        hssvd_model.setHssvdDualLapackRrr(true);
+        hssvd_model.updateModelWithFullData(observation_all);
+        ASSERT_TRUE(hssvd_model.hssvdDualAlphaKPreparedForTesting());
+        const gpr::StableBasisND& basis = hssvd_model.hssvdBasisForTesting();
+        ASSERT_EQ(basis.rank(), basis.numObs());
+
+        const PosteriorSolveBound bound = posteriorSolveBound(dense_model);
+        const double calibration =
+            dense_model.reportedVarianceCalibrationFactor();
+        const double hssvd_calibration =
+            hssvd_model.reportedVarianceCalibrationFactor();
+        EXPECT_LE(std::abs(hssvd_calibration - calibration), bound.calibration)
+            << "likelihood variance " << likelihood_sigma2;
+        gpr::EigenMatrix prior;
+        dense_model.evaluateCovarianceMatrix(query_rows, query_rows,
+                                             query_indices, query_indices,
+                                             prior, /*serial_per_rank=*/true);
+
+        dense_model.setVarianceConvention(
+            gpr::GaussianProcessRegression::VarianceConvention::Latent);
+        hssvd_model.setVarianceConvention(
+            gpr::GaussianProcessRegression::VarianceConvention::Latent);
+        gpr::Observation dense_query, hssvd_query;
+        dense_query.R = queries;
+        hssvd_query.R = queries;
+        dense_model.calculatePotentialDispatched(dense_query);
+        hssvd_model.calculatePotentialDispatched(hssvd_query);
+        const Eigen::VectorXd dense_mean = observationChannels(dense_query);
+        const Eigen::VectorXd hssvd_mean = observationChannels(hssvd_query);
+        dense_model.calculateVarianceDispatched(dense_query);
+        hssvd_model.calculateVarianceDispatched(hssvd_query);
+        // Each model reports its posterior variance times its own
+        // calibration, which the check above compares.
+        const Eigen::VectorXd dense_variance =
+            observationChannels(dense_query) / calibration;
+        const Eigen::VectorXd hssvd_variance =
+            observationChannels(hssvd_query) / hssvd_calibration;
+        ASSERT_EQ(dense_mean.size(), prior.rows());
+        ASSERT_EQ(hssvd_mean.size(), prior.rows());
+        ASSERT_EQ(dense_variance.size(), prior.rows());
+        ASSERT_EQ(hssvd_variance.size(), prior.rows());
+        for (Eigen::Index channel = 0; channel < prior.rows(); ++channel) {
+            const double prior_variance = prior(channel, channel);
+            EXPECT_LE(std::abs(hssvd_mean(channel) - dense_mean(channel)),
+                      bound.tau * std::sqrt(prior_variance * bound.data_fit))
+                << "likelihood variance " << likelihood_sigma2 << ", channel "
+                << channel;
+            EXPECT_LE(
+                std::abs(hssvd_variance(channel) - dense_variance(channel)),
+                bound.tau * prior_variance)
+                << "likelihood variance " << likelihood_sigma2 << ", channel "
+                << channel << ", dense " << dense_variance(channel)
+                << ", HS-SVD " << hssvd_variance(channel);
+        }
+    }
 }
 
 TEST_F(GaussianProcessRegressionTest,

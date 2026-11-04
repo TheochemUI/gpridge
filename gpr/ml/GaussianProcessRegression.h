@@ -3988,6 +3988,15 @@ private:
         return assembleHssvdDualCrossCovariance(positions, Kstar, prior_diag,
                                                 /*energy_only=*/false);
     }
+    /// Diagonal of K + eta2 I that the posterior conditions on, in training
+    /// units: the Gaussian likelihood variance plus the jitter. The dense
+    /// factor and the HS-SVD posterior weights invert this matrix, so every
+    /// HS-SVD variance and covariance path inverts it too; a smaller eta2
+    /// would give the moments of a different posterior than the mean.
+    [[nodiscard]] double totalPosteriorNoiseVariance() const noexcept
+    {
+        return (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2;
+    }
     /// Replace dual/full-prior residuals at queries that coincide with a
     /// training configuration by the HS-SVD model's latent train-row variance
     /// eta2 - eta2^2 diag((K_r+eta2 I)^{-1}). Dual prior minus rank-r
@@ -3995,13 +4004,14 @@ private:
     /// deadlocks joint force readiness once the band is fully observed.
     void applyHssvdTrainingRowLatentVariance(const EigenMatrix& query_positions,
                                              Eigen::VectorXd& VarEG_R,
-                                             double likelihood_sigma2) const;
+                                             double total_sigma2) const;
     void applyHssvdTrainingRowLatentCovariance(
         const EigenMatrix& query_positions, EigenMatrix& covariance,
-        double likelihood_sigma2) const;
-    void applyHssvdTrainingRowLatentCrossCovariance(
-        const EigenMatrix& left, const EigenMatrix& right,
-        EigenMatrix& covariance, double likelihood_sigma2) const;
+        double total_sigma2) const;
+    void applyHssvdTrainingRowLatentCrossCovariance(const EigenMatrix& left,
+                                                    const EigenMatrix& right,
+                                                    EigenMatrix& covariance,
+                                                    double total_sigma2) const;
     [[nodiscard]] Eigen::VectorXi hssvdTrainingChannelsForQueries(
         const EigenMatrix& query_positions) const;
     void calculateVarianceHssvdDual(Observation& image1);
