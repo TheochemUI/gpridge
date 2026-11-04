@@ -933,3 +933,95 @@ TEST(PhysicalCurvatureBasis, EmptyAndSingleAtomSpacesHaveExplicitDimensions)
         gpr::optim::massWeightedPhysicalCurvatureBasis(invalid, config),
         std::invalid_argument);
 }
+TEST(StencilIndexTest, BirkholzSizedMidpointProbeCostsFourCalls)
+{
+    // A 27-atom midpoint has 81 Cartesian coordinates. The complete
+    // stencil evaluates the centre and a central difference on each
+    // coordinate, which is 163 calls. Two retained directions cost four.
+    constexpr int atoms = 27;
+    constexpr int dof = 3 * atoms;
+    constexpr int stencil_calls = 1 + 2 * dof;
+    EXPECT_EQ(stencil_calls, 163);
+    Eigen::VectorXd masses = Eigen::VectorXd::Ones(atoms);
+    Eigen::VectorXd center = Eigen::VectorXd::Zero(dof);
+    Eigen::MatrixXd hessian = Eigen::MatrixXd::Identity(dof, dof);
+    hessian(0, 0) = -1.09;
+    hessian(1, 1) = 5.95;
+    int calls = 0;
+    const auto gradients = [&](const Eigen::MatrixXd& points) {
+        calls += static_cast<int>(points.cols());
+        return Eigen::MatrixXd((hessian * (points.colwise() - center)).transpose());
+    };
+    Eigen::MatrixXd candidates(dof, 2);
+    candidates.setZero();
+    candidates(0, 0) = 1.0;
+    candidates(1, 1) = 1.0;
+    const auto probe = gpr::optim::probeSubspaceRitz(
+        center, masses, candidates, 1e-4, gradients);
+    ASSERT_TRUE(probe.measured);
+    ASSERT_EQ(probe.values.size(), 2);
+    EXPECT_EQ(calls, 4);
+    EXPECT_NEAR(probe.values(0), -1.09, 1e-8);
+    EXPECT_NEAR(probe.values(1), 5.95, 1e-8);
+    std::cout << "birkholz-sized midpoint atoms=" << atoms
+              << " stencil_calls=" << stencil_calls
+              << " probe_calls=" << calls
+              << " ritz=" << probe.values(0) << "," << probe.values(1) << "\n";
+}
+
+TEST(StencilIndexTest, OrthogonalDropKeepsARealSineAndDropsRoundoff)
+{
+    const double drop = std::sqrt(std::numeric_limits<double>::epsilon());
+    Eigen::VectorXd masses = Eigen::VectorXd::Ones(2);
+    Eigen::VectorXd center = Eigen::VectorXd::Zero(6);
+    Eigen::MatrixXd hessian = Eigen::MatrixXd::Identity(6, 6);
+    const auto gradients = [&](const Eigen::MatrixXd& points) {
+        return Eigen::MatrixXd((hessian * (points.colwise() - center)).transpose());
+    };
+    auto candidates = [](double sine) {
+        Eigen::MatrixXd c(6, 2);
+        c.setZero();
+        c(0, 0) = 1.0;
+        const double cosine = std::sqrt(std::max(0.0, 1.0 - sine * sine));
+        c(0, 1) = cosine;
+        c(1, 1) = sine;
+        return c;
+    };
+    const auto tiny = gpr::optim::probeSubspaceRitz(
+        center, masses, candidates(1e-10), 1e-4, gradients);
+    ASSERT_TRUE(tiny.measured);
+    EXPECT_EQ(tiny.values.size(), 1);
+    const auto real = gpr::optim::probeSubspaceRitz(
+        center, masses, candidates(1e-6), 1e-4, gradients);
+    ASSERT_TRUE(real.measured);
+    EXPECT_EQ(real.values.size(), 2);
+    // 1.2e-8 is above the old 1e-8 threshold and below sqrt(eps).
+    EXPECT_GT(1.2e-8, 1e-8);
+    EXPECT_LT(1.2e-8, drop);
+    const auto boundary = gpr::optim::probeSubspaceRitz(
+        center, masses, candidates(1.2e-8), 1e-4, gradients);
+    ASSERT_TRUE(boundary.measured);
+    EXPECT_EQ(boundary.values.size(), 1);
+}
+
+TEST(StencilIndexTest, PairRitzUsesTheSameOrthogonalDrop)
+{
+    Eigen::VectorXd masses = Eigen::VectorXd::Ones(2);
+    Eigen::VectorXd center = Eigen::VectorXd::Zero(6);
+    Eigen::MatrixXd hessian = Eigen::MatrixXd::Identity(6, 6);
+    const auto gradients = [&](const Eigen::MatrixXd& points) {
+        return Eigen::MatrixXd((hessian * points).transpose());
+    };
+    auto run_pair = [&](double sine) {
+        Eigen::VectorXd u = Eigen::VectorXd::Zero(6);
+        u(0) = 1.0;
+        Eigen::VectorXd v = Eigen::VectorXd::Zero(6);
+        const double cosine = std::sqrt(std::max(0.0, 1.0 - sine * sine));
+        v(0) = cosine;
+        v(1) = sine;
+        return gpr::optim::probePairRitz(center, masses, u, v, 1e-4, gradients);
+    };
+    EXPECT_FALSE(run_pair(1e-10).measured);
+    EXPECT_TRUE(run_pair(1e-6).measured);
+    EXPECT_FALSE(run_pair(1.2e-8).measured);
+}

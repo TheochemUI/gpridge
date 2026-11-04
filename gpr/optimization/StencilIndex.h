@@ -697,6 +697,15 @@ StencilIndexCertificate certifyAdaptiveStencilIndex(
 /// Ritz curvature is below minus the finite-difference resolution proves a
 /// second negative mode without the complete stencil. u and v are Cartesian
 /// directions; the pair is orthonormalized in the mass-weighted metric.
+/// Residual sine at which a Gram-Schmidt direction is dropped.
+/// Higham (2002, section 3.1) bounds a sum of n rounded terms by n*u
+/// in the worst case and by about sqrt(n)*u in the typical case.
+/// sqrt(eps) = sqrt(2u) sits above that typical residual.
+inline double orthogonalDropThreshold()
+{
+    return std::sqrt(std::numeric_limits<double>::epsilon());
+}
+
 struct PairRitzProbe {
     bool measured = false;
     double lower = 0.0;
@@ -727,7 +736,7 @@ PairRitzProbe probePairRitz(const Eigen::VectorXd& center,
     yu.normalize();
     Eigen::VectorXd yv = root.cwiseProduct(v);
     yv -= yu.dot(yv) * yu;
-    if (!(yv.norm() > 1e-8)) return out;
+    if (!(yv.norm() > orthogonalDropThreshold())) return out;
     yv.normalize();
     out.points.resize(dof, 4);
     const Eigen::VectorXd xu = yu.cwiseQuotient(root);
@@ -807,7 +816,8 @@ SubspaceRitzProbe probeSubspaceRitz(const Eigen::VectorXd& center,
         y.normalize();
         for (int pass = 0; pass < 2; ++pass)
             for (const auto& k: kept) y -= k.dot(y) * k;
-        if (!(y.norm() > 1e-8)) continue;
+        // See orthogonalDropThreshold for the Higham residual.
+        if (!(y.norm() > orthogonalDropThreshold())) continue;
         y.normalize();
         kept.push_back(y);
     }
