@@ -12171,42 +12171,40 @@ GPNEBResult runGpOieNeb(
                                     query_nearest_coordinates,
                                     (query_positions - measured).norm());
                             }
-                            neb_log() << "[drift] outer=" << outer
-                                      << " boundary image=" << max_drift_image
-                                      << " staged="
-                                      << static_cast<bool>(
-                                             rejected_proposal_acquisition)
-                                      << " raw_step="
-                                      << (raw_boundary_positions -
-                                          accepted_positions.segment(
-                                              drift_offset, drift_dof))
-                                             .norm()
-                                      << " certified_step="
-                                      << (path.image(max_drift_image).positions -
-                                          accepted_positions.segment(
-                                              drift_offset, drift_dof))
-                                             .norm()
-                                      << " raw_nearest=" << nearest_coordinates
-                                      << " raw_trust="
-                                      << boundary_trust->distanceToTraining(
-                                             raw_boundary_positions)
-                                      << " clipped=" << query_clipped
-                                      << " query_nearest="
-                                      << query_nearest_coordinates
-                                      << " query_trust="
-                                      << boundary_trust->distanceToTraining(
-                                             query_positions)
-                                      << " query_local_duplicate="
-                                      << detail::hasPosition(
-                                             *boundary_observations,
-                                             query_positions)
-                                      << " query_global_duplicate="
-                                      << detail::hasPosition(training_obs,
-                                                             query_positions)
-                                      << " trust_radius=" << trust_threshold
-                                      << " trust_rows="
-                                      << boundary_observations->R.rows()
-                                      << std::endl;
+                            neb_log()
+                                << "[drift] outer=" << outer
+                                << " boundary image=" << max_drift_image
+                                << " staged="
+                                << static_cast<bool>(
+                                       rejected_proposal_acquisition)
+                                << " raw_step="
+                                << (raw_boundary_positions -
+                                    accepted_positions.segment(drift_offset,
+                                                               drift_dof))
+                                       .norm()
+                                << " certified_step="
+                                << (path.image(max_drift_image).positions -
+                                    accepted_positions.segment(drift_offset,
+                                                               drift_dof))
+                                       .norm()
+                                << " raw_nearest=" << nearest_coordinates
+                                << " raw_trust="
+                                << boundary_trust->distanceToTraining(
+                                       raw_boundary_positions)
+                                << " clipped=" << query_clipped
+                                << " query_nearest="
+                                << query_nearest_coordinates << " query_trust="
+                                << boundary_trust->distanceToTraining(
+                                       query_positions)
+                                << " query_local_duplicate="
+                                << detail::hasPosition(*boundary_observations,
+                                                       query_positions)
+                                << " query_global_duplicate="
+                                << detail::hasPosition(training_obs,
+                                                       query_positions)
+                                << " trust_radius=" << trust_threshold
+                                << " trust_rows="
+                                << boundary_observations->R.rows() << std::endl;
                         }
                     }
                 }
