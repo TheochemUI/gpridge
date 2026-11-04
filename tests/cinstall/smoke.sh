@@ -23,11 +23,22 @@ if [ -z "$pc" ]; then
     echo "gpr_optim.pc was not installed under $stage" >&2
     exit 1
 fi
-pcdir=$(dirname "$pc")
-# The staged file names the configured prefix; --define-prefix derives the
-# staged one from the file's place below lib/pkgconfig.
+# pkg-config --define-prefix stops at the first directory named lib. A
+# multiarch layout lib/<triplet>/pkgconfig therefore makes the prefix the
+# lib directory, and includedir becomes lib/include. Rewrite prefix to the
+# staged directory that actually holds the header, then read the file's
+# own includedir and libdir.
+staged=$(dirname "$pc")
+while [ "$staged" != / ] && [ ! -f "$staged/include/gpr/capi/gpr_optim_c.h" ]; do
+    staged=$(dirname "$staged")
+done
+if [ ! -f "$staged/include/gpr/capi/gpr_optim_c.h" ]; then
+    echo "installed tree has no gpr/capi/gpr_optim_c.h under $stage" >&2
+    exit 1
+fi
+sed "s|^prefix=.*|prefix=${staged}|" "$pc" >"$out/gpr_optim.pc"
 pkgc() {
-    PKG_CONFIG_PATH=$pcdir pkg-config --define-prefix "$@" gpr_optim
+    PKG_CONFIG_PATH=$out pkg-config "$@" gpr_optim
 }
 cflags=$(pkgc --cflags)
 libs=$(pkgc --libs)
@@ -56,6 +67,15 @@ fi
 
 # The installed library resolves before the build tree's copy.
 export LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# A sanitized library needs its runtime loaded before libc. An unsanitized
+# consumer of that library otherwise stops at process start.
+libso=$(find "$libdir" -name 'libgpr_optim.so' -print | head -n 1)
+if [ -n "$libso" ] && ldd "$libso" | grep -q 'libasan\.so'; then
+    asan_rt=$($cc -print-file-name=libasan.so)
+    if [ -f "$asan_rt" ]; then
+        export LD_PRELOAD="$asan_rt${LD_PRELOAD:+:$LD_PRELOAD}"
+    fi
+fi
 version=$(pkgc --modversion)
 
 # pkg-config flags are split on spaces; the staging path has none.
