@@ -4,6 +4,10 @@
 ``raw`` returns the tblite energy and gradient at the requested SCC
 accuracy (library default 1.0). It does not form a finite difference.
 ``step`` is stored for a caller that builds a Hessian elsewhere.
+
+tblite stops the SCF when the energy change falls below 1e-6 * accuracy
+Hartree and the density change below 2e-5 * accuracy (xtb_singlepoint in
+tblite/xtb/singlepoint.f90). The default accuracy is 1.
 """
 
 from __future__ import annotations
@@ -20,6 +24,20 @@ MASS = {
     "O": 15.9994 * AMU,
 }
 ZNUM = {"H": 1, "D": 1, "C": 6, "O": 8}
+# Hartree per unit of tblite accuracy in the SCF energy test.
+TBLITE_ENERGY_CONVERGENCE = 1.0e-6
+
+
+def scf_accuracy(kappa_tol, beta):
+    """tblite accuracy for a relative tolerance ``kappa_tol`` on kappa.
+
+    ln kappa contains -beta <E - E_ts> over the orbit, so an SCF energy error
+    eps at the images moves ln kappa by up to beta * eps. The accuracy whose
+    energy threshold gives beta * eps = kappa_tol is returned.
+    """
+    if not kappa_tol > 0.0 or not beta > 0.0:
+        raise ValueError("kappa_tol and beta must be positive")
+    return float(kappa_tol) / (float(beta) * TBLITE_ENERGY_CONVERGENCE)
 
 
 class GFN2:
