@@ -9,8 +9,8 @@ hand, so the check compares their version fields and never writes them; it
 reads .zenodo.json only when the file exists. Any other occurrence of the
 version string fails the check, except the meson.build line, those two
 fields, a published changelog heading, and a dependency bound such as
->=1.2. Lock files and the third-party trees under subprojects/ and
-thirdparty/ hold other projects' versions, so the search skips them.
+>=1.2. Lock files, UPSTREAM.md and the third-party trees under subprojects/
+and thirdparty/ give other projects' versions, so the search skips them.
 
 With --write, cog rewrites the blocks. The two citation fields are still
 only compared, and a hand-written copy still fails.
@@ -36,6 +36,7 @@ CITATION_VERSION = re.compile(
 )
 ZENODO = ROOT / ".zenodo.json"
 THIRD_PARTY = ("subprojects/", "thirdparty/")
+UPSTREAM_NOTES = ("UPSTREAM.md",)
 
 
 def tracked_text_files() -> dict[Path, str]:
@@ -116,6 +117,8 @@ def stray_copies(texts: dict[Path, str], version: str) -> list[str]:
     for path, text in sorted(texts.items()):
         name = path.relative_to(ROOT).as_posix()
         if name.startswith(THIRD_PARTY) or name.endswith(".lock"):
+            continue
+        if name in UPSTREAM_NOTES:
             continue
         spans = output_spans(text)
         for match in token.finditer(text):
