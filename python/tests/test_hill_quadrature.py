@@ -5,16 +5,11 @@ import math
 import sys
 from pathlib import Path
 
-import gpr_optim
 import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python" / "gpr_optim" / "instanton" / "spectral"))
-# python/meson.build does not install gpr_optim.instanton, and the editable
-# gpr_optim of the suite maps only installed sources.
-if str(ROOT / "python" / "gpr_optim") not in list(gpr_optim.__path__):
-    gpr_optim.__path__.append(str(ROOT / "python" / "gpr_optim"))
 
 from quadrature import fixed_count, richardson_ladder, start_count  # noqa: E402
 from spectral import (  # noqa: E402
@@ -89,6 +84,17 @@ def scorer(pes):
 def smooth_limit():
     score, _ = scorer(quartic)
     return score(640)["log_kappa"]
+
+
+@pytest.fixture
+def instanton_source(monkeypatch):
+    # python/meson.build does not install gpr_optim.instanton, and the editable
+    # gpr_optim of the suite maps only installed sources. Patched per test:
+    # test_gp_centric_api reloads gpr_optim, which resets __path__.
+    import gpr_optim
+
+    source = str(ROOT / "python" / "gpr_optim")
+    monkeypatch.setattr(gpr_optim, "__path__", [*gpr_optim.__path__, source])
 
 
 def test_start_count_samples_the_cosines():
@@ -262,7 +268,7 @@ def test_fixed_count_is_the_previous_driver():
     assert fixed_count(score, 256)["stopped"] == "fixed"
 
 
-def test_kappa_from_w_default_modes_is_the_old_section():
+def test_kappa_from_w_default_modes_is_the_old_section(instanton_source):
     pytest.importorskip("scipy")
     from gpr_optim.instanton.gfn2 import GFN2
     from gpr_optim.instanton.solve import kappa_from_w
@@ -302,7 +308,7 @@ def test_solve_instanton_reports_fluctuation_samples():
     assert fixed["log_kappa"] == pytest.approx(res["log_kappa"], abs=1e-6)
 
 
-def test_driver_options():
+def test_driver_options(instanton_source):
     from gpr_optim.instanton.solve import solve_cbe
 
     for fn in (solve_cbe, solve_instanton):
@@ -312,7 +318,7 @@ def test_driver_options():
         assert params["max_fluctuation_samples"].default is None
 
 
-def test_scf_accuracy_from_the_kappa_tolerance():
+def test_scf_accuracy_from_the_kappa_tolerance(instanton_source):
     from gpr_optim.instanton.gfn2 import GFN2, TBLITE_ENERGY_CONVERGENCE, scf_accuracy
 
     beta = 1.0 / (3.1668152e-6 * 100.0)
