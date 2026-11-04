@@ -298,16 +298,16 @@ def render(rows) -> str:
         "# managers/io/TomlConfigLoader.cpp, schema/params.capnp and",
         "# docs/cli_reference.md. Edit those and rerun the script.",
         "",
-        "Every key that =gprn --config run.toml= reads, by table. A key that",
-        "is absent keeps the default of its gprn flag, given in the Default",
-        "column, and an explicit flag on the command line overrides the file",
-        "value (see [[file:configuration.org][Configuration files]]). The loader",
-        "rejects keys it does not list here and values of the wrong type.",
+        "Every key that =gprn --config run.toml= reads, by table.",
+        "A key that is absent keeps the default of its gprn flag, given in the"
+        " Default column, and an explicit flag on the command line overrides"
+        " the file value (see [[file:configuration.org][Configuration files]]).",
+        "The loader rejects keys it does not list here and values of the wrong type.",
         "Reading a TOML file needs a build with =use_capnp=true=.",
         "",
-        "=[oracle.parameters]= is not listed key by key: its keys are the",
-        "fields of the rgpot =PotentialConfig= schema in snake case, and an",
-        "unknown field is an error.",
+        "=[oracle.parameters]= is not listed key by key: its keys are the"
+        " fields of the rgpot =PotentialConfig= schema in snake case, and an"
+        " unknown field is an error.",
         "",
     ]
     for table, entries in rows.items():
