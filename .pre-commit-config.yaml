@@ -37,3 +37,18 @@ repos:
       language: python
       pass_filenames: false
       always_run: true
+    - id: version-source
+      name: project version matches VERSION
+      entry: cog
+      language: python
+      additional_dependencies: ['cogapp==3.6.0']
+      args:
+        - --check
+        - "--markers=[[[cog [[[out [[[end]]]"
+        - meson.build
+        - pyproject.toml
+        - CITATION.cff
+        - pixi.toml
+        - CMakeLists.txt
+      pass_filenames: false
+      always_run: true

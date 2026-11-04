@@ -12,7 +12,13 @@ authors:
   - family-names: Kamath
     given-names: Satish
 title: "GPRidge: shared-observation Gaussian-process searches from reaction paths to first-order saddles"
+# [[[cog
+# import pathlib
+# version = pathlib.Path("VERSION").read_text().strip()
+# cog.outl("version: {}".format(version))
+# [[[out
 version: 0.6.0
+# [[[end]]]
 license: MIT
 date-released: 2026-11-01
 abstract: |

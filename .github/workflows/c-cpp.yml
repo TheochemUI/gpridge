@@ -16,6 +16,11 @@ jobs:
       - name: Checkout repository and submodules
         uses: actions/checkout@v4
 
+      - name: Check the project version has not drifted
+        run: |
+          python3 -m pip install --user --disable-pip-version-check cogapp==3.6.0
+          python3 -m cogapp --check --markers="[[[cog [[[out [[[end]]]" meson.build pyproject.toml CITATION.cff pixi.toml CMakeLists.txt
+
       - name: Setup Pixi
         uses: prefix-dev/setup-pixi@v0.9.0
         with:
@@ -60,6 +65,11 @@ jobs:
     steps:
       - name: Checkout repository and submodules
         uses: actions/checkout@v4
+
+      - name: Check the project version has not drifted
+        run: |
+          python3 -m pip install --user --disable-pip-version-check cogapp==3.6.0
+          python3 -m cogapp --check --markers="[[[cog [[[out [[[end]]]" meson.build pyproject.toml CITATION.cff pixi.toml CMakeLists.txt
 
       - name: Setup Pixi
         uses: prefix-dev/setup-pixi@v0.9.0
@@ -111,6 +121,11 @@ jobs:
     steps:
       - name: Checkout repository and submodules
         uses: actions/checkout@v4
+
+      - name: Check the project version has not drifted
+        run: |
+          python3 -m pip install --user --disable-pip-version-check cogapp==3.6.0
+          python3 -m cogapp --check --markers="[[[cog [[[out [[[end]]]" meson.build pyproject.toml CITATION.cff pixi.toml CMakeLists.txt
 
       - name: Setup Pixi
         uses: prefix-dev/setup-pixi@v0.9.0

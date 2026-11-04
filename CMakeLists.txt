@@ -5,7 +5,14 @@ if(TARGET gpr_optim)
     return()
 endif()
 
+# [[[cog
+# import pathlib
+# version = pathlib.Path("VERSION").read_text().strip()
+# line = "project(gpr_optim VERSION {} LANGUAGES C CXX Fortran)".format(version)
+# cog.outl(line)
+# [[[out
 project(gpr_optim VERSION 0.6.0 LANGUAGES C CXX Fortran)
+# [[[end]]]
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

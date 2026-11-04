@@ -2,7 +2,14 @@ project(
     'gpr_optim',
     'cpp',
     'c',
+    # [[[cog
+    # import pathlib
+    # version = pathlib.Path("VERSION").read_text().strip()
+    # key = "version" + ": '"
+    # cog.outl("    " + key + version + "',")
+    # [[[out
     version: '0.6.0',
+    # [[[end]]]
     meson_version: '>=1.8.0',
     # buildtype: meson defaults to 'debug', i.e. -O0. The dense assembly
     # and solve are the whole cost of a run, so an unoptimised default
@@ -1458,7 +1465,8 @@ endif
 build_drivers = (
     get_option('with_tests')
     or _with_drivers_opt.enabled()
-    or (_with_drivers_opt.auto() and not meson.is_subproject())
+    or (_with_drivers_opt.auto()
+    and not meson.is_subproject())
 )
 if build_drivers
     # IRA (Iterative Rotations and Assignments): Fortran library used by

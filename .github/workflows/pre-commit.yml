@@ -12,6 +12,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Check the project version has not drifted
+        run: |
+          python -m pip install --disable-pip-version-check cogapp==3.6.0
+          cog --check --markers="[[[cog [[[out [[[end]]]" meson.build pyproject.toml CITATION.cff pixi.toml CMakeLists.txt
       - uses: pre-commit/action@v3.0.1
 
   large-file-audit:

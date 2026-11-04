@@ -1,6 +1,12 @@
 [workspace]
 name = "gpr_optim"
+# [[[cog
+# import pathlib
+# version = pathlib.Path("VERSION").read_text().strip()
+# cog.outl('version = "{}"'.format(version))
+# [[[out
 version = "0.6.0"
+# [[[end]]]
 description = "Gaussian-process reaction-path and first-order saddle search library"
 authors = ["Rohit Goswami <rog32@hi.is>", "Maxim Masterov", "Satish Kamath"]
 channels = ["conda-forge"]
