@@ -1,7 +1,7 @@
 # gprn CLI reference
 
-`gprn` is the GP-accelerated NEB chain driver, built from `main_neb.cpp`. It
-requires a meson build with tests enabled:
+`gprn` is the GP-accelerated NEB chain driver, built from `main_neb.cpp`.
+It requires a meson build with tests enabled:
 
 ```
 meson setup builddir -Dwith_tests=true -Duse_readcon=true
@@ -9,24 +9,16 @@ meson compile -C builddir
 ./builddir/gprn --reactant r.con --product p.con --potential lj
 ```
 
-Every flag is read from `CliArgs` in `main_neb.cpp` and parsed declaratively
-against an `Argum::Parser` (vendored at `thirdparty/argum.h`, the same
-header-only parser eOn's client uses). Defaults are the field initializers in
-that struct, verified against the source, not guessed. `--help` / `-h` prints
-the same grouping as this reference, generated from the same table this
-document is written from. Boolean flags take an explicit value: `true`, `1`,
-`yes`, or `on` count as true, anything else (including a bare omission of the
-flag) is false; `--no-three-phase-picker` and `--no-seed-full-chain` and
-`--no-trace-band-history` and `--no-prune` are the only flags that force
-`false` without taking a value.
+Every flag is read from `CliArgs` in `main_neb.cpp` and parsed declaratively against an `Argum::Parser` (vendored at `thirdparty/argum.h`, the same header-only parser eOn's client uses).
+Defaults are the field initializers in that struct, verified against the source, not guessed.
+`--help` / `-h` prints the same grouping as this reference, generated from the same table this document is written from.
+Boolean flags take an explicit value: `true`, `1`, `yes`, or `on` count as true, anything else (including a bare omission of the flag) is false; `--no-three-phase-picker` and `--no-seed-full-chain` and `--no-trace-band-history` and `--no-prune` are the only flags that force `false` without taking a value.
 
-The "GP model" section groups every `--gp-*` flag with the acquisition,
-uncertainty, hyperparameter, trust, and training-chain seeding options.
+The "GP model" section groups every `--gp-*` flag with the acquisition, uncertainty, hyperparameter, trust, and training-chain seeding options.
 
-A TOML file passed through `--config` supplies defaults that explicit CLI
-options override. A Cap'n Proto binary file overrides the covered NEB/MMF
-fields after CLI parsing. See `configuration.md` for an
-example, precedence rules, and the exact binary field list.
+A TOML file passed through `--config` supplies defaults that explicit CLI options override.
+A Cap'n Proto binary file overrides the covered NEB/MMF fields after CLI parsing.
+See `configuration.md` for an example, precedence rules, and the exact binary field list.
 
 ## Diagnostics
 
@@ -85,8 +77,7 @@ example, precedence rules, and the exact binary field list.
 | `--geodesic-retraction <bool>` | bool | false | With a geodesic path, retract every band step in the image's internal coordinates (true) or take the Cartesian step (false). Default false. |
 | `--neb-hold-refined-spacing <bool>` | bool | true | A refined band attempt holds the chord-leak equidistribution spacing through spring rest lengths. Off: the resampled band relaxes under the plain springs. |
 
-`--seed-full-chain` lives under "GP model" below (it decides how the GP
-training set is seeded, not how the path is initialized).
+`--seed-full-chain` lives under "GP model" below (it decides how the GP training set is seeded, not how the path is initialized).
 
 ## L-BFGS inner relaxation
 
@@ -107,8 +98,7 @@ training set is seeded, not how the path is initialized).
 
 ## OCINEB / MMF burst
 
-Interleaved NEB and MMF dimer bursts on the climbing-image image; a port of
-eOn's `OCINEBController`.
+Interleaved NEB and MMF dimer bursts on the climbing-image image; a port of eOn's `OCINEBController`.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -131,8 +121,7 @@ eOn's `OCINEBController`.
 
 ## Acquisition / OIE
 
-`--acquisition`, `--uncertainty-mode`, and `--hyperparameter-mode` /
-`--hyperparameter-objective` live under "GP model" below.
+`--acquisition`, `--uncertainty-mode`, and `--hyperparameter-mode` / `--hyperparameter-objective` live under "GP model" below.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -146,9 +135,8 @@ eOn's `OCINEBController`.
 
 ## GP model
 
-These options configure the GP surrogate. The table includes every `--gp-*`
-flag and the controls for acquisition, uncertainty mode, hyperparameters,
-trust metric, and training-chain seeding.
+These options configure the GP surrogate.
+The table includes every `--gp-*` flag and the controls for acquisition, uncertainty mode, hyperparameters, trust metric, and training-chain seeding.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -343,13 +331,12 @@ trust metric, and training-chain seeding.
 
 ### Shared oracle configuration
 
-Both executables use Argum for their common potential options. Run
-`gprn --list-potentials` or `gprd --list-potentials` to see which backends
-were compiled. A compiled frontend can still require an external calculator
-library or a model file.
+Both executables use Argum for their common potential options.
+Run `gprn --list-potentials` or `gprd --list-potentials` to see which backends were compiled.
+A compiled frontend can still require an external calculator library or a model file.
 
-The run configuration carries the canonical rgpot `PotentialConfig`. For
-example, a GP band calculation with the platinum Morse potential can use:
+The run configuration carries the canonical rgpot `PotentialConfig`.
+For example, a GP band calculation with the platinum Morse potential can use:
 
 ```toml
 [run]
@@ -366,9 +353,9 @@ re = 2.897
 cutoff = 9.5
 ```
 
-`gprn --config platinum.toml` translates these settings into the run's
-Cap'n Proto message. Unknown parameter names, invalid types and multiple
-backend arms are errors. Geometry and species remain in the CON files.
+`gprn --config platinum.toml` translates these settings into the run's Cap'n Proto message.
+Unknown parameter names, invalid types and multiple backend arms are errors.
+Geometry and species remain in the CON files.
 
 Both executables also accept the backend message directly:
 
@@ -378,18 +365,19 @@ printf '%s\n' '(morse = (de = 0.7102, a = 1.6047, re = 2.897, cutoff = 9.5))' | 
 gprd --pos start.con --potential morse --potential-config platinum.bin
 ```
 
-This uses the schema's standard binary representation. The same setting
-message supplies an engine's native parameter arm when that engine accepts
-it. Dimer search parameters retain their existing `--config` format.
+This uses the schema's standard binary representation.
+The same setting message supplies an engine's native parameter arm when that engine accepts it.
+Dimer search parameters retain their existing `--config` format.
 
-Native selection includes `lj`, `lj_cluster`, `morse`, `zbl`, `cuh2`, the
-Fortran potentials, xTB, tblite, D3, D4, expressions, MOPAC, NWChem, CPMD,
-Skala, UMA and metatomic when compiled. D3 and D4 are dispersion corrections;
-use them as terms of a suitable total potential. Morse uses an energy shift
-at its cutoff; `lj_cluster` removes periodic wrapping but keeps rgpot's
-shifted cutoff convention. Benchmark inputs must use the same convention.
+Native selection includes `lj`, `lj_cluster`, `morse`, `zbl`, `cuh2`, the Fortran potentials, xTB, tblite, D3, D4, expressions, MOPAC, NWChem, CPMD, Skala, UMA and metatomic when compiled.
+D3 and D4 are dispersion corrections; use them as terms of a suitable total potential.
+Morse uses an energy shift at its cutoff; `lj_cluster` removes periodic wrapping but keeps rgpot's shifted cutoff convention.
+Benchmark inputs must use the same convention.
 
-**NWChem notes (gprd and gprn):** dual-RRR (`--gp-hssvd-dual-lapack-rrr`) is forced off for `--potential nwchem` because `libnwchemc` exports LAPACK symbols that clash with the dual-RRR path. The engine is `dlopen`'d with `RTLD_LOCAL|RTLD_DEEPBIND` so those symbols do not become the process-global `dpotf2` used by ScaLAPACK Cholesky during GP hyperparameter optimization. Oracle failures throw into the CLI and exit with code 2 (not SIGABRT). After a successful NWChem run, MPI is finalized only if it is still active (avoids OpenMPI exit code 14 when the engine already finalized).
+**NWChem notes (gprd and gprn):** dual-RRR (`--gp-hssvd-dual-lapack-rrr`) is forced off for `--potential nwchem` because `libnwchemc` exports LAPACK symbols that clash with the dual-RRR path.
+The engine is `dlopen`'d with `RTLD_LOCAL|RTLD_DEEPBIND` so those symbols do not become the process-global `dpotf2` used by ScaLAPACK Cholesky during GP hyperparameter optimization.
+Oracle failures throw into the CLI and exit with code 2 (not SIGABRT).
+After a successful NWChem run, MPI is finalized only if it is still active (avoids OpenMPI exit code 14 when the engine already finalized).
 
 ## Runtime
 
@@ -425,29 +413,21 @@ shifted cutoff convention. Benchmark inputs must use the same convention.
 | `--mlflow-timeout-seconds SECONDS` | float | 10 | Timeout per MLflow REST request. |
 
 Both `gprn` and `gprd` accept `--oracle-stencil` and `--oracle-stencil-step`.
-The Cartesian stencil contains `6*N + 1` independent oracle measurements for
-`N` atoms. In `gprn`, its calls contribute to `Oracle calls (with validation)`
-and are excluded from `Oracle calls (to convergence)`. In `gprd`, the
-`Cartesian validation stencil` line reports validation calls and wall time
-separately from `Oracle calls (dimer total)`. Each driver uses the same
-potential instance and assigns each stencil position to one MPI rank.
-The native index certificate
-uses its own projected displacement stencil. The JSON retains unprojected
-gradients in eV/Angstrom so `scripts/validate_saddle.py::analyze_saddle` can
-apply its Cartesian finite differences, mass weighting, and rigid-mode
-projection through `scripts/oracle_stencil.py::OracleStencilCalculator`.
+The Cartesian stencil contains `6*N + 1` independent oracle measurements for `N` atoms.
+In `gprn`, its calls contribute to `Oracle calls (with validation)` and are excluded from `Oracle calls (to convergence)`.
+In `gprd`, the `Cartesian validation stencil` line reports validation calls and wall time separately from `Oracle calls (dimer total)`.
+Each driver uses the same potential instance and assigns each stencil position to one MPI rank.
+The native index certificate uses its own projected displacement stencil.
+The JSON retains unprojected gradients in eV/Angstrom so `scripts/validate_saddle.py::analyze_saddle` can apply its Cartesian finite differences, mass weighting, and rigid-mode projection through `scripts/oracle_stencil.py::OracleStencilCalculator`.
 
-For a stencil written to `oracle-stencil.json`, generate the frequency report
-without loading the oracle model or making additional potential evaluations:
+For a stencil written to `oracle-stencil.json`, generate the frequency report without loading the oracle model or making additional potential evaluations:
 
 ```sh
 python scripts/validate_saddle.py --oracle-stencil oracle-stencil.json --json validation.json
 ```
 
-The report includes the imaginary-mode count, forces, frequencies, artifact
-checksum, original measurement count, and additional oracle calls (zero).
-The stencil supplies the geometry, element identities, and cell. If
-`--geometry` is also supplied, it must match those measurements. Use the same
-`--displacement` as `--oracle-stencil-step` when changing the 0.01 Angstrom
-default. Basin descents with `--irc-step` require a live model because they
-request positions outside the measured stencil.
+The report includes the imaginary-mode count, forces, frequencies, artifact checksum, original measurement count, and additional oracle calls (zero).
+The stencil supplies the geometry, element identities, and cell.
+If `--geometry` is also supplied, it must match those measurements.
+Use the same `--displacement` as `--oracle-stencil-step` when changing the 0.01 Angstrom default.
+Basin descents with `--irc-step` require a live model because they request positions outside the measured stencil.
