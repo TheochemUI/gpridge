@@ -103,14 +103,21 @@ int main()
                 for (int j = 0; j < std::max(1, r); ++j)
                     trial(i, j) = std::sin((i + 1.) * (j + 2.)) +
                                   .2 * std::cos(i + 2 * j + .3);
-            const Eigen::HouseholderQR<M> qr(trial);
-            const M basis = (qr.householderQ() * M::Identity(d, r)).eval();
             M x(n, d);
-            for (int i = 0; i < n; ++i) {
-                V coordinate(r);
-                for (int j = 0; j < r; ++j)
-                    coordinate[j] = .4 * std::sin((i + 1.) * (j + 1.) + .3 * j);
-                x.row(i) = (basis * coordinate).transpose();
+            if (r == 0) {
+                // Identity(d, 0) has no storage. Multiplying by it offsets
+                // null.
+                x.setZero();
+            } else {
+                const Eigen::HouseholderQR<M> qr(trial);
+                const M basis = (qr.householderQ() * M::Identity(d, r)).eval();
+                for (int i = 0; i < n; ++i) {
+                    V coordinate(r);
+                    for (int j = 0; j < r; ++j)
+                        coordinate[j] =
+                            .4 * std::sin((i + 1.) * (j + 1.) + .3 * j);
+                    x.row(i) = (basis * coordinate).transpose();
+                }
             }
             V energy(n);
             M gradients(n, d);

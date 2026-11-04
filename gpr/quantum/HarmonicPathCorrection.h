@@ -112,8 +112,11 @@ public:
         directions_.resize(d,r);
         for(Eigen::Index j=0;j<r;++j)directions_.col(j)=columns[j];
         for(Eigen::Index j=0;j<n;++j){
-            M block=normal.middleRows(j*d,d);
-            if(modes_.size())block=(modes_.transpose()*block).eval();
+            // No constraint columns: the block is empty and the matrix has
+            // no storage, so middleRows at a later node would offset null.
+            M block = codimension_ == 0 ? M(d, 0) : normal.middleRows(j * d, d);
+            if (modes_.size() && codimension_)
+                block = (modes_.transpose() * block).eval();
             normals_.push_back(std::move(block));
         }
         M small=M::Zero(size,size);
