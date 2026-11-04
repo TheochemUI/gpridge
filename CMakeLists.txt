@@ -37,7 +37,7 @@ set(GPR_OPTIM_RGPOT_REVISION
     "98b9aae119668dc9d52d1f774ae33f975474eb13"
     CACHE STRING "Immutable rgpot revision used by FetchContent")
 set(GPR_OPTIM_READCON_REVISION
-    "ac4f437989dea5aad9f75ff045af09ccf7127eba"
+    "1465d5344f2dfa2dc64e60d063739e33f58c3745"
     CACHE STRING "Immutable readcon-core revision used by FetchContent")
 
 foreach(_gpr_revision IN ITEMS GPR_OPTIM_RGPOT_REVISION GPR_OPTIM_READCON_REVISION)
