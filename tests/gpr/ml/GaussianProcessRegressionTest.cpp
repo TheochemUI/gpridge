@@ -4329,20 +4329,29 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_GT(variance_calibration, 0.0);
     EXPECT_DOUBLE_EQ(this->reportedVarianceCalibrationFactor(),
                      variance_calibration);
+    // The observation covariance is latent: at most eta2 on a training row,
+    // the likelihood variance here, where the jitter is zero. Under the
+    // default Predictive convention the reported variance adds the
+    // likelihood variance, as the dense posterior does.
+    ASSERT_EQ(this->varianceConvention(),
+              gpr::GaussianProcessRegression::VarianceConvention::Predictive);
     const double observed_row_ceiling =
-        std::nextafter(variance_calibration * likelihood_sigma2,
+        std::nextafter(variance_calibration * 2.0 * likelihood_sigma2,
                        std::numeric_limits<double>::infinity());
     for (Eigen::Index image = 0; image < n_query; ++image) {
-        EXPECT_NEAR(variance_calibration * observation_covariance(image, image),
-                    full_variance.E(0, image), 1.0e-10);
+        EXPECT_NEAR(
+            variance_calibration *
+                (observation_covariance(image, image) + likelihood_sigma2),
+            full_variance.E(0, image), 1.0e-10);
         EXPECT_GE(full_variance.E(0, image), 0.0);
         EXPECT_LE(full_variance.E(0, image), observed_row_ceiling);
         for (Eigen::Index dimension = 0; dimension < n_dimensions;
              ++dimension) {
             const Eigen::Index channel = n_query + dimension * n_query + image;
-            EXPECT_NEAR(
-                variance_calibration * observation_covariance(channel, channel),
-                full_variance.G(image, dimension), 1.0e-10);
+            EXPECT_NEAR(variance_calibration *
+                            (observation_covariance(channel, channel) +
+                             likelihood_sigma2),
+                        full_variance.G(image, dimension), 1.0e-10);
             EXPECT_GE(full_variance.G(image, dimension), 0.0);
             EXPECT_LE(full_variance.G(image, dimension), observed_row_ceiling);
         }
@@ -4708,41 +4717,45 @@ TEST_F(GaussianProcessRegressionTest, HssvdDualVarianceMatchesDenseSexpat)
                                              query_indices, query_indices,
                                              prior, /*serial_per_rank=*/true);
 
-        dense_model.setVarianceConvention(
-            gpr::GaussianProcessRegression::VarianceConvention::Latent);
-        hssvd_model.setVarianceConvention(
-            gpr::GaussianProcessRegression::VarianceConvention::Latent);
-        gpr::Observation dense_query, hssvd_query;
-        dense_query.R = queries;
-        hssvd_query.R = queries;
-        dense_model.calculatePotentialDispatched(dense_query);
-        hssvd_model.calculatePotentialDispatched(hssvd_query);
-        const Eigen::VectorXd dense_mean = observationChannels(dense_query);
-        const Eigen::VectorXd hssvd_mean = observationChannels(hssvd_query);
-        dense_model.calculateVarianceDispatched(dense_query);
-        hssvd_model.calculateVarianceDispatched(hssvd_query);
-        // Each model reports its posterior variance times its own
-        // calibration, which the check above compares.
-        const Eigen::VectorXd dense_variance =
-            observationChannels(dense_query) / calibration;
-        const Eigen::VectorXd hssvd_variance =
-            observationChannels(hssvd_query) / hssvd_calibration;
-        ASSERT_EQ(dense_mean.size(), prior.rows());
-        ASSERT_EQ(hssvd_mean.size(), prior.rows());
-        ASSERT_EQ(dense_variance.size(), prior.rows());
-        ASSERT_EQ(hssvd_variance.size(), prior.rows());
-        for (Eigen::Index channel = 0; channel < prior.rows(); ++channel) {
-            const double prior_variance = prior(channel, channel);
-            EXPECT_LE(std::abs(hssvd_mean(channel) - dense_mean(channel)),
-                      bound.tau * std::sqrt(prior_variance * bound.data_fit))
-                << "likelihood variance " << likelihood_sigma2 << ", channel "
-                << channel;
-            EXPECT_LE(
-                std::abs(hssvd_variance(channel) - dense_variance(channel)),
-                bound.tau * prior_variance)
-                << "likelihood variance " << likelihood_sigma2 << ", channel "
-                << channel << ", dense " << dense_variance(channel)
-                << ", HS-SVD " << hssvd_variance(channel);
+        for (const auto convention:
+             {gpr::GaussianProcessRegression::VarianceConvention::Latent,
+              gpr::GaussianProcessRegression::VarianceConvention::Predictive}) {
+            dense_model.setVarianceConvention(convention);
+            hssvd_model.setVarianceConvention(convention);
+            gpr::Observation dense_query, hssvd_query;
+            dense_query.R = queries;
+            hssvd_query.R = queries;
+            dense_model.calculatePotentialDispatched(dense_query);
+            hssvd_model.calculatePotentialDispatched(hssvd_query);
+            const Eigen::VectorXd dense_mean = observationChannels(dense_query);
+            const Eigen::VectorXd hssvd_mean = observationChannels(hssvd_query);
+            dense_model.calculateVarianceDispatched(dense_query);
+            hssvd_model.calculateVarianceDispatched(hssvd_query);
+            // Each model reports its posterior variance times its own
+            // calibration, which the check above compares.
+            const Eigen::VectorXd dense_variance =
+                observationChannels(dense_query) / calibration;
+            const Eigen::VectorXd hssvd_variance =
+                observationChannels(hssvd_query) / hssvd_calibration;
+            ASSERT_EQ(dense_mean.size(), prior.rows());
+            ASSERT_EQ(hssvd_mean.size(), prior.rows());
+            ASSERT_EQ(dense_variance.size(), prior.rows());
+            ASSERT_EQ(hssvd_variance.size(), prior.rows());
+            for (Eigen::Index channel = 0; channel < prior.rows(); ++channel) {
+                const double prior_variance = prior(channel, channel);
+                EXPECT_LE(
+                    std::abs(hssvd_mean(channel) - dense_mean(channel)),
+                    bound.tau * std::sqrt(prior_variance * bound.data_fit))
+                    << "likelihood variance " << likelihood_sigma2
+                    << ", channel " << channel;
+                EXPECT_LE(
+                    std::abs(hssvd_variance(channel) - dense_variance(channel)),
+                    bound.tau * prior_variance)
+                    << "likelihood variance " << likelihood_sigma2
+                    << ", channel " << channel << ", dense "
+                    << dense_variance(channel) << ", HS-SVD "
+                    << hssvd_variance(channel);
+            }
         }
     }
 }

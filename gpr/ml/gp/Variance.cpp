@@ -604,7 +604,13 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
         if (!var_e.allFinite()) return false;
         Eigen::VectorXd var_full = Eigen::VectorXd::Zero(n * (D + 1));
         var_full.head(n) = var_e;
-        applyHssvdTrainingRowLatentVariance(query.R, var_full, total_sigma2);
+        Eigen::VectorXd energy_noise = Eigen::VectorXd::Zero(n);
+        priorFromKernelDiagonal(R_e, energy_noise);
+        Eigen::VectorXd observation_noise =
+            Eigen::VectorXd::Zero(var_full.size());
+        observation_noise.head(n) = energy_noise;
+        applyHssvdTrainingRowLatentVariance(query.R, var_full, total_sigma2,
+                                            &observation_noise);
         var_e = var_full.head(n);
         const double s2 = y_scale_ * y_scale_;
         var_e *= s2 * hssvd_variance_calibration_factor_;
