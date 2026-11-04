@@ -36,7 +36,8 @@ keywords = ["gpridge", "gaussian process", "nudged elastic band", "dimer", "sadd
 
 [project.optional-dependencies]
 ase = ["ase>=3.23"]
-test = ["pytest>=7", "ase>=3.23", "sympy", "readcon"]
+instanton = ["scipy>=1.10"]
+test = ["pytest>=7", "ase>=3.23", "sympy", "readcon", "scipy>=1.10"]
 
 [project.urls]
 Homepage = "https://github.com/TheochemUI/gpridge"

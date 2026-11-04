@@ -15,12 +15,53 @@ import ctypes
 import importlib.metadata
 import math
 import os
+import subprocess
+import sys
 
 import numpy as np
 
 import gpr_optim
 import gpr_optim._core as core
 from gpr_optim import engine as engine_module
+
+
+def test_instanton_imports_from_the_installed_package(tmp_path):
+    script = """
+from importlib import import_module
+
+modules = (
+    'gpr_optim.instanton',
+    'gpr_optim.instanton.action_opt',
+    'gpr_optim.instanton.cbe',
+    'gpr_optim.instanton.circle_hess',
+    'gpr_optim.instanton.cokriging',
+    'gpr_optim.instanton.fdstep',
+    'gpr_optim.instanton.gate',
+    'gpr_optim.instanton.gfn2',
+    'gpr_optim.instanton.manifold_ef',
+    'gpr_optim.instanton.outer',
+    'gpr_optim.instanton.solve',
+    'gpr_optim.instanton.bead',
+    'gpr_optim.instanton.bead.banded',
+    'gpr_optim.instanton.bead.continuation',
+    'gpr_optim.instanton.bead.ring',
+    'gpr_optim.instanton.spectral',
+    'gpr_optim.instanton.spectral.cc_galerkin',
+    'gpr_optim.instanton.spectral.hill',
+    'gpr_optim.instanton.spectral.median',
+    'gpr_optim.instanton.spectral.spectral',
+)
+for name in modules:
+    assert import_module(name).__name__ == name
+"""
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", script],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_core_imports_and_versions_agree():
