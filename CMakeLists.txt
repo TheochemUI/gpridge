@@ -34,7 +34,7 @@ set(GPR_OPTIM_READCON_SOURCE_DIR "" CACHE PATH
     "Local readcon-core source directory")
 # The pinned rgpot source provides AOTI UmaPot and the rgpot-core ABI stamp.
 set(GPR_OPTIM_RGPOT_REVISION
-    "8d14b196eb1981872403b03ba582c53f28e994b9"
+    "b43dc22faf60726bd18f2bac105395afcf55b703"
     CACHE STRING "Immutable rgpot revision used by FetchContent")
 set(GPR_OPTIM_READCON_REVISION
     "ac4f437989dea5aad9f75ff045af09ccf7127eba"
