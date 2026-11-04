@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.22)
 
 # Guard against multiple inclusion via FetchContent/add_subdirectory
 if(TARGET gpr_optim)
@@ -594,6 +594,8 @@ if(GPR_OPTIM_BUILD_TESTS)
     gpr_add_test(test_distance tests/gpr/auxiliary/DistanceTest.cpp)
     gpr_add_test(test_distance_classes tests/gpr/auxiliary/DistanceClassesTest.cpp)
     gpr_add_test(test_pair_cutoff tests/gpr/auxiliary/PairCutoffTest.cpp)
+    gpr_add_test(test_pair_box_periodicity tests/gpr/auxiliary/PairBoxPeriodicityTest.cpp)
+    gpr_add_test(test_internal_coordinates tests/gpr/auxiliary/InternalCoordinateTest.cpp)
     gpr_add_test(test_far_field_kernel tests/gpr/auxiliary/FarFieldKernelTest.cpp)
     gpr_add_test(test_far_field_descriptor tests/gpr/auxiliary/FarFieldDescriptorTest.cpp)
     gpr_add_test(test_gradient tests/gpr/auxiliary/GradientTest.cpp)
