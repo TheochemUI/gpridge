@@ -89,7 +89,7 @@ else()
     # Populate only: no upstream build system or Rust target is configured.
     FetchContent_Populate(gpr_rgsaddle_headers
         GIT_REPOSITORY https://github.com/OmniPotentRPC/rgsaddle.git
-        GIT_TAG 2411b94cad9760dd4778fd1436b0249b32c3c5ba
+        GIT_TAG 151d488969c872923ac829b546380fc7ed5cfddd
         GIT_SUBMODULES ""
     )
     set(_gpr_rgsaddle_include "${gpr_rgsaddle_headers_SOURCE_DIR}/include")
