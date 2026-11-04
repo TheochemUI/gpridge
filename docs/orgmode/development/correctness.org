@@ -72,7 +72,16 @@ The seeds are under =tests/fuzz/corpus/=.
 With the toml++ commit that =subprojects/tomlplusplus.wrap= pins, the loader reports a parse error for it.
 =toml/date-times= has one value of each TOML date and time type, with a space between the date and the time of the local date-time, so the fuzzer starts from inputs that reach the date and time parser.
 The loader parses that file and then rejects its four keys as unknown.
+=toml/out-of-range-float= is an input that =fuzz_toml_config= found.
+It sets =nimages= to a float of about 7.8e19, beyond the range of =int64_t=.
+The pinned toml++ converts a float for an integer key to =int64_t= before any range check.
+That conversion is undefined for a value beyond the range of =int64_t=.
+The loader therefore checks that the float is finite, whole and within the range of the key.
+Otherwise it throws =gpr::io::ConfigValueRangeError= before any conversion.
+=test_capnp_neb_loader= checks that the loader rejects this seed with that error.
 =binary/word-aligned= is a single zero word, which passes the whole-word size check and reaches the Cap'n Proto decoder.
+The pre-commit hooks for trailing whitespace and final newlines skip =tests/fuzz/corpus/=.
+Each seed therefore keeps its exact bytes.
 
 The fuzzers are part of the sanitizer build above, and they run from the source root:
 
