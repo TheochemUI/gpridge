@@ -5,7 +5,12 @@ if(TARGET gpr_optim)
     return()
 endif()
 
+# [[[cog
+# from project_version import project_version
+# cog.outl(f"project(gpr_optim VERSION {project_version()} LANGUAGES C CXX Fortran)")
+# ]]]
 project(gpr_optim VERSION 0.6.0 LANGUAGES C CXX Fortran)
+# [[[end]]]
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
