@@ -9,12 +9,16 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <initializer_list>
+#include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <toml++/toml.hpp>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -22,6 +26,18 @@
 #include "schema/params.capnp.h"
 
 namespace gpr::io {
+
+ConfigValueRangeError::ConfigValueRangeError(std::string key, Reason reason)
+    : std::invalid_argument(
+          std::string(reason == Reason::NotFinite     ? "Non-finite"
+                      : reason == Reason::NotIntegral ? "Fractional"
+                                                      : "Out-of-range") +
+          " value for integer configuration key: " + key),
+      key_(std::move(key)),
+      reason_(reason)
+{
+}
+
 namespace {
 
 const toml::table* tableAt(const toml::table& parent, std::string_view key)
@@ -50,12 +66,49 @@ void rejectUnknownKeys(const toml::table& table,
     }
 }
 
+// toml++ converts a floating-point node to an integer through int64_t before
+// it compares the value with the range of T, and that conversion is undefined
+// outside [-2^63, 2^63). A number therefore reaches an integer type only after
+// these checks.
+template <class T>
+std::optional<T> checkedValue(const toml::node& node, std::string_view key)
+{
+    if constexpr (!std::is_integral_v<T> || std::is_same_v<T, bool>) {
+        return node.value<T>();
+    } else {
+        using Reason = ConfigValueRangeError::Reason;
+        if (const auto* integer = node.as_integer()) {
+            if (!std::in_range<T>(integer->get()))
+                throw ConfigValueRangeError(std::string(key),
+                                            Reason::OutOfRange);
+            return static_cast<T>(integer->get());
+        }
+        if (const auto* floating = node.as_floating_point()) {
+            const double value = floating->get();
+            if (!std::isfinite(value))
+                throw ConfigValueRangeError(std::string(key),
+                                            Reason::NotFinite);
+            if (std::trunc(value) != value)
+                throw ConfigValueRangeError(std::string(key),
+                                            Reason::NotIntegral);
+            // lowest() is 0 or -2^digits and the first whole number above
+            // max() is 2^digits, so both bounds are exact in binary64.
+            if (value < static_cast<double>(std::numeric_limits<T>::lowest()) ||
+                value >= std::ldexp(1.0, std::numeric_limits<T>::digits))
+                throw ConfigValueRangeError(std::string(key),
+                                            Reason::OutOfRange);
+            return static_cast<T>(value);
+        }
+        return node.value<T>();
+    }
+}
+
 template <class T, class Setter>
 void setIfPresent(const toml::table& table, std::string_view key, Setter setter)
 {
     const auto node = table[key];
     if (!node) return;
-    const auto value = node.template value<T>();
+    const auto value = checkedValue<T>(*node.node(), key);
     if (!value) {
         throw std::invalid_argument(
             "Invalid type or range for configuration key: " + std::string(key));
@@ -606,18 +659,45 @@ void populateTrust(const toml::table& root, gpr::schema::NebParams::Builder neb)
 void populatePotentialStruct(const toml::table& table,
                              capnp::DynamicStruct::Builder output);
 
-capnp::DynamicValue::Reader potentialScalar(const toml::node& node)
+// Cap'n Proto 1.4.0 compares a double with the maximum of a 64-bit integer
+// field after rounding that maximum to binary64, so 2^63 or 2^64 reaches an
+// undefined conversion. A floating-point value for an integer field therefore
+// goes through checkedValue first.
+capnp::DynamicValue::Reader potentialScalar(const toml::node& node,
+                                            capnp::Type type,
+                                            std::string_view key)
 {
     if (const auto* value = node.as_boolean()) return value->get();
     if (const auto* value = node.as_integer()) return value->get();
-    if (const auto* value = node.as_floating_point()) return value->get();
+    if (const auto* value = node.as_floating_point()) {
+        switch (type.which()) {
+            case capnp::schema::Type::INT8:
+                return *checkedValue<int8_t>(node, key);
+            case capnp::schema::Type::INT16:
+                return *checkedValue<int16_t>(node, key);
+            case capnp::schema::Type::INT32:
+                return *checkedValue<int32_t>(node, key);
+            case capnp::schema::Type::INT64:
+                return *checkedValue<int64_t>(node, key);
+            case capnp::schema::Type::UINT8:
+                return *checkedValue<uint8_t>(node, key);
+            case capnp::schema::Type::UINT16:
+                return *checkedValue<uint16_t>(node, key);
+            case capnp::schema::Type::UINT32:
+                return *checkedValue<uint32_t>(node, key);
+            case capnp::schema::Type::UINT64:
+                return *checkedValue<uint64_t>(node, key);
+            default:
+                return value->get();
+        }
+    }
     if (const auto* value = node.as_string())
         return capnp::Text::Reader(value->get());
     throw std::invalid_argument(
         "Potential settings require scalar values, tables or arrays");
 }
 
-void populatePotentialList(const toml::array& values,
+void populatePotentialList(const toml::array& values, std::string_view key,
                            capnp::DynamicList::Builder output)
 {
     for (std::size_t i = 0; i < values.size(); ++i) {
@@ -627,9 +707,11 @@ void populatePotentialList(const toml::array& values,
                                     output[i].as<capnp::DynamicStruct>());
         else if (const auto* list = value.as_array())
             populatePotentialList(
-                *list, output.init(i, list->size()).as<capnp::DynamicList>());
+                *list, key,
+                output.init(i, list->size()).as<capnp::DynamicList>());
         else
-            output.set(i, potentialScalar(value));
+            output.set(i, potentialScalar(
+                              value, output.getSchema().getElementType(), key));
     }
 }
 
@@ -663,10 +745,11 @@ void populatePotentialStruct(const toml::table& table,
                 *nested, output.init(field).as<capnp::DynamicStruct>());
         } else if (const auto* list = value.as_array()) {
             populatePotentialList(
-                *list,
+                *list, key.str(),
                 output.init(field, list->size()).as<capnp::DynamicList>());
         } else {
-            output.set(field, potentialScalar(value));
+            output.set(field,
+                       potentialScalar(value, field.getType(), key.str()));
         }
     }
 }
