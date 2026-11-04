@@ -45,7 +45,7 @@ example, precedence rules, and the exact binary field list.
 | `--product <p.con>` | path | required unless supplied in TOML | Product endpoint geometry. |
 | `--config <run.toml\|params.bin>` | path | none | TOML defaults or binary NEB/MMF overrides; requires a build with `use_capnp=true`. |
 | `--nimages N` | int | 8 | Number of intermediate NEB images (excluding endpoints). `--nimages 8` builds 10 images (8 interior + 2 endpoints). |
-| `--nebmode <mode>` | string | `gp_oie` | One of `standard`, `oie`, `aie`, `gp_aie`, `gp_oie`, `gp_local`. `gp_local` relaxes the band on a pair-additive spline baseline plus a local GP residual and measures one image per outer iteration. Unknown values exit with an error. |
+| `--nebmode <mode>` | string | `gp_oie` | One of `standard`, `oie`, `aie`, `gp_aie`, `gp_oie`, `gp_local`. `gp_local` relaxes the band on a pair-additive spline baseline plus a local GP residual and measures one image per outer iteration. `gp_local` is command-line only: the configuration schema accepts the other five modes and has no keys for the flags marked `gp_local:`. Unknown values exit with an error. |
 | `--climbing-image <bool>` | bool | true | Enable the climbing-image variant. |
 | `--climbing-image-converged-only <bool>` | bool | true | Require force convergence only at the active climbing image; false requires the whole band to converge. |
 | `--ci-activation-tol <eV/A>` | double | 0.5 | Absolute force tolerance that arms CI activation (eOn `ci_after`). |
