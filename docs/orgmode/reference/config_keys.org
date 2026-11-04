@@ -10,6 +10,8 @@ is absent keeps the default of its gprn flag, given in the Default
 column, and an explicit flag on the command line overrides the file
 value (see [[file:configuration.org][Configuration files]]). The loader
 rejects keys it does not list here and values of the wrong type.
+An integer key also takes a whole float such as =7.0=.
+The loader rejects a fraction, an infinity, a NaN or a number outside the range of the key.
 Reading a TOML file needs a build with =use_capnp=true=.
 
 =[oracle.parameters]= is not listed key by key: its keys are the
