@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <initializer_list>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -30,6 +31,23 @@ const toml::table* tableAt(const toml::table& parent, std::string_view key)
     if (const auto* table = node.as_table()) return table;
     throw std::invalid_argument("Expected a table for configuration key: " +
                                 std::string(key));
+}
+
+// The allow-list of each table must name exactly the keys that the populate
+// function reads from it.
+void rejectUnknownKeys(const toml::table& table,
+                       std::initializer_list<std::string_view> allowed,
+                       std::string_view context)
+{
+    for (const auto& entry: table) {
+        const std::string_view key = entry.first.str();
+        if (std::find(allowed.begin(), allowed.end(), key) != allowed.end())
+            continue;
+        throw std::invalid_argument(
+            "Unknown configuration key: " +
+            (context.empty() ? std::string() : std::string(context) + ".") +
+            std::string(key));
+    }
 }
 
 template <class T, class Setter>
@@ -143,6 +161,34 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
 {
     const auto* band = tableAt(root, "band");
     if (!band) return;
+    rejectUnknownKeys(*band,
+                      {"nimages",
+                       "mode",
+                       "converged_force",
+                       "convergence_force_norm",
+                       "max_iterations",
+                       "max_inner_iter",
+                       "spring_constant",
+                       "spring_constant_min",
+                       "geometric_spring",
+                       "climbing_image",
+                       "climbing_image_converged_only",
+                       "ci_activation_tol",
+                       "ci_activation_factor",
+                       "idpp",
+                       "sidpp",
+                       "sidpp_alpha",
+                       "sidpp_geodesic",
+                       "geodesic_image_prior",
+                       "endpoint_assign",
+                       "endpoint_assign_kmax",
+                       "midrun_realign",
+                       "reparam_period",
+                       "reparam_tol",
+                       "eon_inner_mode",
+                       "lbfgs",
+                       "mmf"},
+                      "band");
     setIfPresent<int32_t>(*band, "nimages",
                           [&](const auto& value) { neb.setNImages(value); });
     setIfPresent<std::string>(*band, "mode", [&](const auto& value) {
@@ -227,6 +273,12 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
     setIfPresent<bool>(*band, "eon_inner_mode",
                        [&](const auto& value) { neb.setEonInnerMode(value); });
     if (const auto* table = tableAt(*band, "lbfgs")) {
+        rejectUnknownKeys(
+            *table,
+            {"max_move", "memory", "inverse_curvature", "finite_difference",
+             "auto_scale", "angle_reset", "distance_reset", "sketch_history",
+             "sketch_seed", "sketch_h0_rank", "sketch_h0_eps"},
+            "band.lbfgs");
         auto options = neb.getLbfgs();
         setIfPresent<double>(*table, "max_move", [&](const auto& value) {
             options.setMaxMove(value);
@@ -263,6 +315,13 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
         });
     }
     if (const auto* table = tableAt(*band, "mmf")) {
+        rejectUnknownKeys(
+            *table,
+            {"use_mmf", "rg_minmode_dimer", "trigger_force", "trigger_factor",
+             "max_steps", "ci_stability_count", "angle_tol", "max_phases",
+             "max_inner_iter", "max_rot_iter", "eval_image1", "perturb",
+             "keep_improving", "imspe_soft_threshold"},
+            "band.mmf");
         auto options = neb.getMmf();
         setIfPresent<bool>(*table, "use_mmf", [&](const auto& value) {
             options.setUseMmf(value);
@@ -314,6 +373,15 @@ void populateGp(const toml::table& root,
 {
     const auto* table = tableAt(root, "gp");
     if (!table) return;
+    rejectUnknownKeys(
+        *table,
+        {"gp_sigma2", "jitter_sigma2", "noise_sigma2", "no_output_norm",
+         "zbl_prior_mean", "profile_predict_mean", "profile_energy_split",
+         "profile_gradient_split", "hyperparameter_mode",
+         "hyperparameter_objective", "max_iter", "tol_func", "tol_sol",
+         "ls_prior", "principled_nugget", "kappa_max", "hssvd",
+         "scalapack_block_size", "scalapack_nprow"},
+        "gp");
     auto model = params.getGpr();
     setIfPresent<double>(*table, "gp_sigma2",
                          [&](const auto& value) { model.setGpSigma2(value); });
@@ -369,6 +437,12 @@ void populateGp(const toml::table& root,
     setIfPresent<double>(*table, "kappa_max",
                          [&](const auto& value) { hssvd.setKappaMax(value); });
     if (const auto* options = tableAt(*table, "hssvd")) {
+        rejectUnknownKeys(
+            *options,
+            {"use_solver", "use_objective_contractions", "dual_chop_tol",
+             "dual_randomized_sketch", "dual_lapack_rrr",
+             "local_active_set_size", "local_posterior_active_set_size"},
+            "gp.hssvd");
         setIfPresent<bool>(*options, "use_solver", [&](const auto& value) {
             hssvd.setUseSolver(value);
         });
@@ -421,6 +495,10 @@ void populateUncertainty(const toml::table& root,
 {
     const auto* table = tableAt(root, "uncertainty");
     if (!table) return;
+    rejectUnknownKeys(*table,
+                      {"mode", "variance_arm", "rff_features", "accept_tau",
+                       "accept_tau_relative", "inner_unc_relative"},
+                      "uncertainty");
     auto options = params.getUncertainty();
     setIfPresent<std::string>(*table, "mode", [&](const auto& value) {
         options.setMode(parseUncertaintyModeToml(value));
@@ -447,6 +525,12 @@ void populateAcquisition(const toml::table& root,
 {
     const auto* table = tableAt(root, "acquisition");
     if (!table) return;
+    rejectUnknownKeys(*table,
+                      {"kind", "three_phase_picker", "seed_full_chain",
+                       "oie_evals", "per_image_min_train", "per_image_knn",
+                       "imspe_refit_skip_relative_tol", "theta_shift_skip_tol",
+                       "theta_shift_skip_auto"},
+                      "acquisition");
     setIfPresent<std::string>(*table, "kind", [&](const auto& value) {
         neb.setAcquisition(parseAcquisitionToml(value));
     });
@@ -478,6 +562,11 @@ void populateTrust(const toml::table& root, gpr::schema::NebParams::Builder neb)
 {
     const auto* table = tableAt(root, "trust");
     if (!table) return;
+    rejectUnknownKeys(*table,
+                      {"metric", "use_adaptive", "radius", "adaptive_A",
+                       "adaptive_floor", "t_min", "delta_explore", "half_life",
+                       "ratio_at_limit", "scalefree_trust", "scalefree_tau"},
+                      "trust");
     auto options = neb.getTrust();
     setIfPresent<std::string>(*table, "metric", [&](const auto& value) {
         options.setMetric(parseDistanceMetricToml(value));
@@ -587,6 +676,8 @@ void populateOracle(const toml::table& root,
 {
     const auto* oracle = tableAt(root, "oracle");
     if (!oracle) return;
+    rejectUnknownKeys(*oracle, {"potential", "parameters", "metatomic"},
+                      "oracle");
     setIfPresent<std::string>(*oracle, "potential", [&](const auto& value) {
         params.setPotential(value.c_str());
     });
@@ -595,6 +686,10 @@ void populateOracle(const toml::table& root,
                                 capnp::toDynamic(params.initPotentialConfig()));
     const auto* table = tableAt(*oracle, "metatomic");
     if (!table) return;
+    rejectUnknownKeys(*table,
+                      {"model", "device", "rotations", "so3_probe",
+                       "so3_policy", "uncertainty_threshold"},
+                      "oracle.metatomic");
     setIfPresent<std::string>(*table, "model", [&](const auto& value) {
         params.setModel(value.c_str());
     });
@@ -621,6 +716,11 @@ void populateRun(const toml::table& root,
 {
     const auto* table = tableAt(root, "run");
     if (!table) return;
+    rejectUnknownKeys(*table,
+                      {"reactant", "product", "output", "con_output", "seed",
+                       "max_iterations", "converged_force",
+                       "trace_band_history", "trace_con_output", "use_prune"},
+                      "run");
     setIfPresent<std::string>(*table, "reactant", [&](const auto& value) {
         params.setReactant(value.c_str());
     });
@@ -661,6 +761,8 @@ void populateLinalg(const toml::table& root,
 {
     const auto* table = tableAt(root, "linalg");
     if (!table) return;
+    rejectUnknownKeys(*table, {"mode", "threads", "training_product"},
+                      "linalg");
     auto linalg = params.getLinearAlgebra();
     setIfPresent<std::string>(*table, "mode", [&](const auto& value) {
         if (value == "reproducible")
@@ -693,6 +795,10 @@ void loadInputParametersFromToml(const std::string& path,
         throw std::runtime_error("Could not parse TOML configuration '" + path +
                                  "': " + std::string(error.description()));
     }
+    rejectUnknownKeys(root,
+                      {"band", "gp", "uncertainty", "acquisition", "trust",
+                       "oracle", "run", "linalg"},
+                      "");
     auto params = message.initRoot<gpr::schema::InputParameters>();
     params.setSchemaVersion(gpr::schema::CURRENT_SCHEMA_VERSION);
     auto neb = params.getMethod().initNeb();
