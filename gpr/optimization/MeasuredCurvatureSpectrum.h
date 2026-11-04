@@ -307,23 +307,118 @@ inline Eigen::MatrixXd completeMeasuredHessian(const Eigen::MatrixXd& prior,
     return completed.allFinite() ? completed : Eigen::MatrixXd{};
 }
 
+/// Unit roundoff u = eps/2 = 2^-53. Higham's gamma tilde uses this u,
+/// not machine epsilon.
+inline double measuredSecantUnitRoundoff()
+{
+    return std::numeric_limits<double>::epsilon() / 2.0;
+}
+
+/// Columnwise backward error of Householder QR, relative to the leading
+/// pivot. Higham, Accuracy and Stability of Numerical Algorithms, 2nd ed.,
+/// Theorem 19.4, gives gamma~_k = c k u / (1 - c k u) with a small
+/// integer c. Taking c = 1 is a choice, and the floor can be optimistic
+/// by that integer:
+/// gamma~_nk = n k u / (1 - n k u). The factor is undefined once
+/// n k u >= 1, and the returned 1 trusts no pivot.
+inline double householderColumnPivotFloor(Eigen::Index rows, Eigen::Index cols)
+{
+    const double unit = measuredSecantUnitRoundoff();
+    const double factors = static_cast<double>(std::max(rows, Eigen::Index{0})) *
+                           static_cast<double>(std::max(cols, Eigen::Index{1}));
+    if (!(factors * unit < 1.0)) return 1.0;
+    return (factors * unit) / (1.0 - factors * unit);
+}
+
+/// Dimensionless noise of the measured secants. y = g(x+s) - g(x) is an
+/// exact difference of gradients, so there is no truncation step to
+/// balance. Each endpoint contributes its own error, so an absolute
+/// gradient error eps_g perturbs a secant by about 2 eps_g, and a
+/// displacement s = x+ - x- carries about 2 u ||x|| of cancellation.
+/// The per-secant ratio is
+/// rho = max_j (2 eps_g / ||y_j|| + 2 u ||x|| / ||s_j||).
+/// The recovered action is Y R^{-1}. A relative perturbation rho of the
+/// columns is amplified by kappa(R_k), and the pivot ratio |r_11|/|r_kk|
+/// lower-bounds that condition number (Golub and Van Loan, section 5.4).
+/// Keeping |r_kk|/|r_11| >= rho/eta therefore bounds the relative
+/// curvature error by about eta. An empty position omits the
+/// cancellation term. A non-positive gradient error omits the gradient
+/// term. The caller passes the gradient error it measured.
+inline double measuredSecantNoiseRatio(double gradient_error,
+                                       const Eigen::VectorXd& position,
+                                       const Eigen::MatrixXd& displacements,
+                                       const Eigen::MatrixXd& gradient_changes)
+{
+    const double unit = measuredSecantUnitRoundoff();
+    const double position_norm = position.size() == displacements.rows()
+                                     ? position.norm()
+                                     : 0.0;
+    double rho = 0.0;
+    const Eigen::Index count =
+        std::min(displacements.cols(), gradient_changes.cols());
+    for (Eigen::Index column = 0; column < count; ++column) {
+        const double step = displacements.col(column).norm();
+        const double change = gradient_changes.col(column).norm();
+        double term = 0.0;
+        if (change > 0.0 && gradient_error > 0.0)
+            term += 2.0 * gradient_error / change;
+        if (step > 0.0 && position_norm > 0.0)
+            term += 2.0 * unit * position_norm / step;
+        if (term > rho) rho = term;
+    }
+    return std::isfinite(rho) ? rho : 1.0;
+}
+
+/// Absolute error of each gradient a probe measured. The probe's asymmetry
+/// times its step is the force inconsistency it measured. The potential
+/// returns each force component as a double rounded to nearest, so a
+/// gradient g is known to no better than u ||g|| (Higham 2002, section
+/// 2.2). That precision floors the error, and it is the whole error when
+/// the probe measures no asymmetry. The rows of @p gradients are the
+/// probe's gradients. A non-finite gradient gives NaN, which
+/// completeCartesianSecants rejects.
+inline double measuredSecantGradientError(double asymmetry, double step,
+                                          const Eigen::MatrixXd& gradients)
+{
+    if (!gradients.allFinite())
+        return std::numeric_limits<double>::quiet_NaN();
+    double largest = 0.0;
+    for (Eigen::Index row = 0; row < gradients.rows(); ++row)
+        largest = std::max(largest, gradients.row(row).norm());
+    const double precision = measuredSecantUnitRoundoff() * largest;
+    const double measured =
+        asymmetry > 0.0 && step > 0.0 ? asymmetry * step : 0.0;
+    return std::max(measured, precision);
+}
+
+/// Relative pivot threshold tau = max(gamma~_nk, rho / eta). eta is the
+/// relative accuracy required of the recovered curvature. A non-positive
+/// eta means "above the noise", so eta = 1.
+inline double measuredSecantRankThreshold(
+    double gradient_error, double eta, const Eigen::VectorXd& position,
+    const Eigen::MatrixXd& displacements,
+    const Eigen::MatrixXd& gradient_changes)
+{
+    const double accuracy = eta > 0.0 && std::isfinite(eta) ? eta : 1.0;
+    const double noise = measuredSecantNoiseRatio(
+        gradient_error, position, displacements, gradient_changes);
+    const double floor = householderColumnPivotFloor(displacements.rows(),
+                                                     displacements.cols());
+    return std::max(floor, noise / accuracy);
+}
+
 /// Match every Cartesian secant `H s_j = y_j` at once. Columns of
 /// @p displacements are the `s_j` and columns of @p gradient_changes are
 /// the `y_j`. The orthogonal complement of that span keeps @p prior.
 /// A sequential Bofill update matches only the last secant and moves the
-/// complement, so measured central differences cannot be applied that way.
-///
-/// The column space is the rank-revealing QR of the displacements.
-/// Eigen's pivot threshold is relative to the largest pivot. A pivot
-/// below sqrt(eps) is dropped: solving the triangular factor for a
-/// smaller pivot amplifies the matrix-vector roundoff of `y = H s`
-/// past the square root of machine precision (Higham, Accuracy and
-/// Stability of Numerical Algorithms, the relative threshold used for
-/// rank-revealing factorizations). `completeMeasuredHessian` then
-/// checks the resulting basis at sqrt(eps * n).
+/// complement. @p gradient_error is the absolute error of each gradient
+/// that formed @p gradient_changes. @p position is the geometry whose
+/// cancellation enters the displacement. @p eta is the relative accuracy
+/// required of the curvature; non-positive selects 1.
 inline Eigen::MatrixXd completeCartesianSecants(
     const Eigen::MatrixXd& prior, const Eigen::MatrixXd& displacements,
-    const Eigen::MatrixXd& gradient_changes)
+    const Eigen::MatrixXd& gradient_changes, double gradient_error,
+    const Eigen::VectorXd& position, double eta)
 {
     if (prior.rows() == 0 || prior.rows() != prior.cols() ||
         displacements.rows() != prior.rows() ||
@@ -331,11 +426,13 @@ inline Eigen::MatrixXd completeCartesianSecants(
         displacements.cols() == 0 ||
         displacements.cols() != gradient_changes.cols() ||
         !prior.allFinite() || !displacements.allFinite() ||
-        !gradient_changes.allFinite())
+        !gradient_changes.allFinite() || !std::isfinite(gradient_error) ||
+        (position.size() != 0 &&
+         (position.size() != prior.rows() || !position.allFinite())))
         return {};
     Eigen::ColPivHouseholderQR<Eigen::MatrixXd> factorization(displacements);
-    factorization.setThreshold(
-        std::sqrt(std::numeric_limits<double>::epsilon()));
+    factorization.setThreshold(measuredSecantRankThreshold(
+        gradient_error, eta, position, displacements, gradient_changes));
     const Eigen::Index rank = factorization.rank();
     if (rank < 1) return {};
     const Eigen::MatrixXd basis =

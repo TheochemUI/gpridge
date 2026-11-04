@@ -1773,8 +1773,9 @@ TEST(MeasuredCurvatureSpectrum, CartesianSecantsMatchBothDirections)
     EXPECT_LT((sequential * displacements.col(1) - changes.col(1)).norm(),
               1e-12);
 
+    const Eigen::VectorXd no_position;
     const Eigen::MatrixXd completed = gpr::optim::completeCartesianSecants(
-        prior, displacements, changes);
+        prior, displacements, changes, 0.0, no_position, 1.0);
     ASSERT_EQ(completed.rows(), 6);
     EXPECT_LT((completed * displacements.col(0) - changes.col(0)).norm(),
               1e-10);
@@ -1799,12 +1800,155 @@ TEST(MeasuredCurvatureSpectrum, CartesianSecantsMatchBothDirections)
     }
 
     EXPECT_EQ(gpr::optim::completeCartesianSecants(prior, Eigen::MatrixXd(6, 0),
-                                                   Eigen::MatrixXd(6, 0))
+                                                   Eigen::MatrixXd(6, 0), 0.0,
+                                                   no_position, 1.0)
                   .size(),
               0);
     Eigen::MatrixXd nonfinite = displacements;
     nonfinite(0, 0) = std::numeric_limits<double>::quiet_NaN();
-    EXPECT_EQ(
-        gpr::optim::completeCartesianSecants(prior, nonfinite, changes).size(),
-        0);
+    EXPECT_EQ(gpr::optim::completeCartesianSecants(prior, nonfinite, changes,
+                                                   0.0, no_position, 1.0)
+                  .size(),
+              0);
+}
+
+TEST(MeasuredCurvatureSpectrum, SecantRankThresholdMatchesTheNoise)
+{
+    const double unit = gpr::optim::measuredSecantUnitRoundoff();
+    const double gamma6 = (6.0 * unit) / (1.0 - 6.0 * unit);
+    EXPECT_DOUBLE_EQ(gpr::optim::householderColumnPivotFloor(6, 1), gamma6);
+    const double gamma12 = (12.0 * unit) / (1.0 - 12.0 * unit);
+    EXPECT_DOUBLE_EQ(gpr::optim::householderColumnPivotFloor(6, 2), gamma12);
+    EXPECT_DOUBLE_EQ(
+        gpr::optim::householderColumnPivotFloor(100000000, 100000000), 1.0);
+
+    Eigen::MatrixXd displacements(2, 1);
+    displacements << 3.0, 0.0;
+    Eigen::MatrixXd changes(2, 1);
+    changes << 4.0, 0.0;
+    Eigen::VectorXd position(2);
+    position << 0.0, 5.0;
+    const double gradient_error = 1.0e-6;
+    const double rho = 2.0 * gradient_error / 4.0 + 2.0 * unit * 5.0 / 3.0;
+    EXPECT_DOUBLE_EQ(gpr::optim::measuredSecantNoiseRatio(
+                         gradient_error, position, displacements, changes),
+                     rho);
+    const double floor = gpr::optim::householderColumnPivotFloor(2, 1);
+    EXPECT_DOUBLE_EQ(gpr::optim::measuredSecantRankThreshold(
+                         gradient_error, 1.0, position, displacements, changes),
+                     std::max(floor, rho));
+    EXPECT_DOUBLE_EQ(gpr::optim::measuredSecantRankThreshold(
+                         gradient_error, 0.5, position, displacements, changes),
+                     std::max(floor, rho / 0.5));
+    EXPECT_DOUBLE_EQ(gpr::optim::measuredSecantRankThreshold(
+                         gradient_error, 0.0, position, displacements, changes),
+                     gpr::optim::measuredSecantRankThreshold(
+                         gradient_error, 1.0, position, displacements, changes));
+}
+
+TEST(MeasuredCurvatureSpectrum, NearDependentSecantFollowsTheNoise)
+{
+    Eigen::Matrix<double, 6, 6> generator;
+    generator << 1, 2, 0, -1, 0.5, 0, 0, -3, 1, 0, 0, 2, 4, 0, 0.5, -2, 0, 1,
+        0, 1, 0, 2, -1, 0, 0, 0, 3, 0, -0.25, 1, 1, 0, 0, 0, 2, 0.5;
+    const Eigen::MatrixXd hessian = generator + generator.transpose();
+    Eigen::MatrixXd displacements(6, 2);
+    displacements.col(0) << 0.2, -0.1, 0.05, 0.0, 0.3, -0.2;
+    Eigen::VectorXd independent(6);
+    independent << -0.1, 0.4, 0.2, -0.3, 0.0, 0.1;
+    // One part in 1e10 of an independent direction. The ratio is above
+    // unit roundoff, so a roundoff error model keeps the column, and
+    // below 1e-8, so a gradient error that large drops it.
+    constexpr double dependence = 1.0e-10;
+    displacements.col(1) = displacements.col(0) + dependence * independent;
+    const Eigen::MatrixXd changes = hessian * displacements;
+    Eigen::MatrixXd prior = Eigen::MatrixXd::Identity(6, 6);
+    const Eigen::VectorXd no_position;
+
+    Eigen::ColPivHouseholderQR<Eigen::MatrixXd> roundoff(displacements);
+    roundoff.setThreshold(gpr::optim::measuredSecantRankThreshold(
+        0.0, 1.0, no_position, displacements, changes));
+    EXPECT_EQ(roundoff.rank(), 2);
+
+    const double change_norm = changes.col(0).norm() < changes.col(1).norm()
+                                   ? changes.col(0).norm()
+                                   : changes.col(1).norm();
+    constexpr double drop_ratio = 1.0e-8;
+    const double gradient_error = 0.5 * drop_ratio * change_norm;
+    Eigen::ColPivHouseholderQR<Eigen::MatrixXd> dropped(displacements);
+    dropped.setThreshold(gpr::optim::measuredSecantRankThreshold(
+        gradient_error, 1.0, no_position, displacements, changes));
+    EXPECT_EQ(dropped.rank(), 1);
+
+    const Eigen::MatrixXd kept = gpr::optim::completeCartesianSecants(
+        prior, displacements, changes, gradient_error, no_position, 1.0);
+    ASSERT_EQ(kept.rows(), 6);
+    const double kept_residual =
+        (kept * displacements.col(0) - changes.col(0)).norm();
+    EXPECT_LE(kept_residual, drop_ratio * changes.col(0).norm());
+    const double missed = (changes.col(1) - changes.col(0)).norm();
+    const double dropped_residual =
+        (kept * displacements.col(1) - changes.col(1)).norm();
+    EXPECT_GT(dropped_residual, kept_residual);
+    // H s1 - y1 = (H s0 - y0) + H (s1 - s0) - (y1 - y0), so the residual
+    // stays within the matched-column error plus the action on the step
+    // that was dropped.
+    const Eigen::VectorXd step =
+        displacements.col(1) - displacements.col(0);
+    const double gap = std::abs(dropped_residual - missed);
+    EXPECT_LE(gap, kept_residual + kept.norm() * step.norm());
+}
+
+TEST(MeasuredCurvatureSpectrum, SymmetricProbeKeepsTheForcePrecision)
+{
+    const double unit = gpr::optim::measuredSecantUnitRoundoff();
+    Eigen::MatrixXd rows(2, 3);
+    rows << 3.0, 4.0, 0.0, 0.0, 6.0, 8.0;
+    // Row norms 5 and 10: the larger bounds the rounding of both.
+    EXPECT_DOUBLE_EQ(gpr::optim::measuredSecantGradientError(0.0, 0.01, rows),
+                     10.0 * unit);
+    EXPECT_DOUBLE_EQ(gpr::optim::measuredSecantGradientError(1.0e-3, 0.01, rows),
+                     1.0e-5);
+    Eigen::MatrixXd nonfinite = rows;
+    nonfinite(1, 2) = std::numeric_limits<double>::infinity();
+    EXPECT_TRUE(std::isnan(
+        gpr::optim::measuredSecantGradientError(0.0, 0.01, nonfinite)));
+
+    Eigen::Matrix<double, 6, 6> generator;
+    generator << 1, 2, 0, -1, 0.5, 0, 0, -3, 1, 0, 0, 2, 4, 0, 0.5, -2, 0, 1,
+        0, 1, 0, 2, -1, 0, 0, 0, 3, 0, -0.25, 1, 1, 0, 0, 0, 2, 0.5;
+    const Eigen::MatrixXd hessian = generator + generator.transpose();
+    Eigen::MatrixXd displacements(6, 2);
+    displacements.col(0) << 0.2, -0.1, 0.05, 0.0, 0.3, -0.2;
+    Eigen::VectorXd independent(6);
+    independent << -0.1, 0.4, 0.2, -0.3, 0.0, 0.1;
+    // One part in 1e12 of an independent direction. The pivot ratio, near
+    // 1e-12, is above the Householder floor of about 12 u.
+    displacements.col(1) = displacements.col(0) + 1.0e-12 * independent;
+    const Eigen::MatrixXd changes = hessian * displacements;
+    // Each secant is the difference of two gradients on a background of
+    // norm 1e6. Their rounding is a relative secant error of about
+    // 2 u 1e6 / ||y||, near 1e-10, above that pivot ratio.
+    Eigen::VectorXd background = Eigen::VectorXd::Zero(6);
+    background(2) = 1.0e6;
+    Eigen::MatrixXd gradients(4, 6);
+    for (Eigen::Index pair = 0; pair < 2; ++pair) {
+        gradients.row(2 * pair) =
+            (background + 0.5 * changes.col(pair)).transpose();
+        gradients.row(2 * pair + 1) =
+            (background - 0.5 * changes.col(pair)).transpose();
+    }
+    const double floored =
+        gpr::optim::measuredSecantGradientError(0.0, 0.01, gradients);
+    EXPECT_GT(floored, 0.0);
+    const Eigen::VectorXd no_position;
+
+    Eigen::ColPivHouseholderQR<Eigen::MatrixXd> unfloored(displacements);
+    unfloored.setThreshold(gpr::optim::measuredSecantRankThreshold(
+        0.0, 1.0, no_position, displacements, changes));
+    EXPECT_EQ(unfloored.rank(), 2);
+    Eigen::ColPivHouseholderQR<Eigen::MatrixXd> kept(displacements);
+    kept.setThreshold(gpr::optim::measuredSecantRankThreshold(
+        floored, 1.0, no_position, displacements, changes));
+    EXPECT_EQ(kept.rank(), 1);
 }

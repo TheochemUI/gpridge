@@ -2670,8 +2670,18 @@ SurrogateIndexProbe probeSurrogateIndex(const CliArgs& cli,
         ++kept;
     }
     if (kept > 0) {
+        // The stencil's asymmetry is half the antisymmetric part of the
+        // measured curvature, so asymmetry times the stencil step is the
+        // force inconsistency of these secants. The rounding of the
+        // returned forces floors it, so a probe that measures no asymmetry
+        // still carries the forces' own precision. eta = 1 keeps a pivot
+        // only when it clears that noise. A tighter eta would accept a
+        // correction that the measurement cannot distinguish.
+        const double gradient_error = gpr::optim::measuredSecantGradientError(
+            probe.asymmetry, cli.oracle_stencil_step, probe.gradients);
         const Eigen::MatrixXd corrected = gpr::optim::completeCartesianSecants(
-            hessian, displacements.leftCols(kept), changes.leftCols(kept));
+            hessian, displacements.leftCols(kept), changes.leftCols(kept),
+            gradient_error, center, 1.0);
         if (corrected.rows() == hessian.rows()) hessian = corrected;
     }
     out.cartesian_hessian = hessian;
