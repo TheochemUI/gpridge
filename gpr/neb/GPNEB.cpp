@@ -10015,6 +10015,13 @@ GPNEBResult runGpOieNeb(
     // unchanged. New information resets the set.
     detail::OieFixedPointHistory fixed_point_history;
     auto& fixed_point_signatures = fixed_point_history.resolutions;
+    // Brent's doubling windows retain one band state while detecting a
+    // recurrent outer relaxation without an iteration-count cutoff.
+    Eigen::VectorXd outer_cycle_anchor;
+    std::vector<std::uint64_t> outer_cycle_epoch;
+    Eigen::Vector3d outer_cycle_parameters = Eigen::Vector3d::Zero();
+    std::size_t outer_cycle_power = 1;
+    std::size_t outer_cycle_steps = 0;
     // Fixed-point signatures whose one-shot MMF grant is spent. A stalled
     // outer map (recurring signature, or a fixed point whose
     // redistribution has no measured need or GP support) authorizes one
@@ -16704,7 +16711,8 @@ GPNEBResult runGpOieNeb(
         // Acquisition and hook bypasses do not evaluate the GP relaxation
         // map. A resolved measured proposal must return to that map before
         // unchanged coordinates can establish another fixed point.
-        if (!result.converged && !frozen_sweep && !oracle_rejected_trial &&
+        const bool outer_without_new_information =
+            !result.converged && !frozen_sweep && !oracle_rejected_trial &&
             (acquisition_blocked ||
              (!skip_inner_for_pending_acquisition && !skip_inner_for_handoff &&
               !skip_inner_after_rejected_hook)) &&
@@ -16714,8 +16722,67 @@ GPNEBResult runGpOieNeb(
             // pruning kept the row count level (irc 11_trans_butadiene
             // ocineb: off-band acquisition at image 1, one row pruned,
             // fixed point declared at outer 84).
-            static_cast<long>(result.oracle_calls) ==
-                outer_start_oracle_calls) {
+            static_cast<long>(result.oracle_calls) == outer_start_oracle_calls;
+        if (!outer_without_new_information) {
+            outer_cycle_anchor.resize(0);
+            outer_cycle_epoch.clear();
+            outer_cycle_power = 1;
+            outer_cycle_steps = 0;
+        }
+        if (outer_without_new_information) {
+            const Eigen::VectorXd current_signature =
+                interiorPositionSignature(path);
+            std::vector<std::uint64_t> current_epoch{
+                static_cast<std::uint64_t>(result.oracle_calls),
+                static_cast<std::uint64_t>(training_obs.R.rows()),
+                session ? session->trainingRevision() : 0,
+                gp.factorEpoch(),
+                session ? session->globalModelSurrogateRevision() : 0,
+                static_cast<std::uint64_t>(
+                    detail::activeClimbingMarkerIndex(path) + 1),
+                static_cast<std::uint64_t>(fixed_image + 1),
+                static_cast<std::uint64_t>(ci_active),
+                static_cast<std::uint64_t>(band_stepper.iteration())};
+            if (session) {
+                for (int i = 0;
+                     i < static_cast<int>(session->image_models.size()); ++i) {
+                    current_epoch.push_back(
+                        session->imageModelSurrogateRevision(i));
+                }
+            }
+            const Eigen::Vector3d current_parameters{
+                trust_threshold, band_max_step, measured_variance_calibration};
+            bool band_recurrent = false;
+            if (outer_cycle_anchor.size() != current_signature.size() ||
+                outer_cycle_anchor.size() == 0 ||
+                outer_cycle_epoch != current_epoch ||
+                outer_cycle_parameters != current_parameters) {
+                outer_cycle_anchor = current_signature;
+                outer_cycle_epoch = std::move(current_epoch);
+                outer_cycle_parameters = current_parameters;
+                outer_cycle_power = 1;
+                outer_cycle_steps = 0;
+            } else {
+                ++outer_cycle_steps;
+                const Eigen::Index dof = path.image(1).positions.size();
+                band_recurrent = dof > 0;
+                for (Eigen::Index offset = 0;
+                     offset < current_signature.size() && band_recurrent;
+                     offset += dof) {
+                    band_recurrent = detail::positionsCoincide(
+                        current_signature.segment(offset, dof),
+                        outer_cycle_anchor.segment(offset, dof));
+                }
+                if (!band_recurrent && outer_cycle_steps == outer_cycle_power) {
+                    outer_cycle_anchor = current_signature;
+                    outer_cycle_steps = 0;
+                    const auto largest =
+                        std::numeric_limits<std::size_t>::max();
+                    outer_cycle_power = outer_cycle_power <= largest / 2
+                                            ? 2 * outer_cycle_power
+                                            : largest;
+                }
+            }
             bool state_unchanged = true;
             for (int i = 1; i < path.numImages() - 1 && state_unchanged; ++i) {
                 const Eigen::VectorXd& now = path.image(i).positions;
@@ -16723,7 +16790,12 @@ GPNEBResult runGpOieNeb(
                     outer_start_image_positions[i];
                 state_unchanged = detail::positionsCoincide(now, then_pos);
             }
-            if (state_unchanged) {
+            if (state_unchanged || band_recurrent) {
+                if (band_recurrent && config.verbose && log_rank == 0) {
+                    neb_log() << "[gp_oie] outer=" << outer
+                              << " fixed-point: recurrent band period="
+                              << outer_cycle_steps << std::endl;
+                }
                 // Prefer CI-certified accept before reparam burn when the
                 // climbing image and its adjacent MEP certificate both
                 // support the same true-PES saddle.
