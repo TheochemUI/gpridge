@@ -926,9 +926,13 @@ if not rgmin_opt.disabled()
         rgmin_abi_prefix = '#include <rgmin.h>'
         rgmin_abi_major = ''
         rgmin_abi_minor = ''
+        rgmin_static_fallback = false
         if rgmin_dep.type_name() == 'internal'
             rgmin_sub = subproject('rgmin', required: false)
             if rgmin_sub.found()
+                # The wrap links librgmin.a. minimage is a Rust static
+                # library too, so the link sees two copies of the runtime.
+                rgmin_static_fallback = true
                 rgmin_incdir = rgmin_sub.get_variable('_incdir', [])
                 rgmin_abi_major = rgmin_cpp.get_define(
                     'RGMIN_ABI_VERSION_MAJOR',
@@ -969,6 +973,18 @@ if not rgmin_opt.disabled()
         endif
         gpr_optim_args += ['-DUSE_RGMIN']
         gpr_optim_deps += rgmin_dep
+        # GNU ld rejects the second Rust personality and alloc shim.
+        # Apple ld has no --allow-multiple-definition, so the flag is
+        # added only when this linker accepts it. A shared or
+        # parent-project rgmin is not a second static runtime, and the
+        # macOS wheel keeps the link line it had without this flag.
+        if rgmin_static_fallback and rgmin_cpp.has_link_argument(
+            '-Wl,--allow-multiple-definition',
+        )
+            gpr_optim_deps += declare_dependency(
+                link_args: ['-Wl,--allow-multiple-definition'],
+            )
+        endif
     endif
 endif
 
