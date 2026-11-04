@@ -21,7 +21,7 @@ unknown field is an error.
 | Key | Type | gprn flag | Default | Meaning |
 |-----+------+-----------+---------+---------|
 | ~nimages~ | integer | ~--nimages~ | 8 | Number of intermediate NEB images (excluding endpoints). ~--nimages 8~ builds 10 images (8 interior + 2 endpoints). |
-| ~mode~ | string: ~standard~, ~aie~, ~oie~, ~gp_aie~, ~gp_oie~ | ~--nebmode~ | ~gp_oie~ | One of ~standard~, ~oie~, ~aie~, ~gp_aie~, ~gp_oie~, ~gp_local~. ~gp_local~ relaxes the band on a pair-additive spline baseline plus a local GP residual and measures one image per outer iteration. Unknown values exit with an error. |
+| ~mode~ | string: ~standard~, ~aie~, ~oie~, ~gp_aie~, ~gp_oie~ | ~--nebmode~ | ~gp_oie~ | One of ~standard~, ~oie~, ~aie~, ~gp_aie~, ~gp_oie~, ~gp_local~. ~gp_local~ relaxes the band on a pair-additive spline baseline plus a local GP residual and measures one image per outer iteration. ~gp_local~ is command-line only: the configuration schema accepts the other five modes and has no keys for the flags marked ~gp_local:~. Unknown values exit with an error. |
 | ~converged_force~ | float | ~--converged-force~ | 0.05 | Force tolerance in the selected convergence norm. |
 | ~convergence_force_norm~ | string | ~--convergence-force-norm~ | ~auto~ | ~l2~, ~linf~, or ~max_force_on_atom~. ~auto~ keeps the atomic saddle and Euclidean whole-band defaults. The TOML key is ~band.convergence_force_norm~. |
 | ~max_iterations~ | integer | ~--max-iterations~ | 200 | Maximum outer NEB iterations. |
