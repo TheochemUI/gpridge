@@ -89,7 +89,6 @@ def check_fourth_order(digits=50):
     import mpmath as mp
     import sympy as sp
 
-    mp.mp.dps = max(digits, 60)
     x = sp.symbols("x0:2")
     y = sp.symbols("y0:2")
     delta = [x[i] - y[i] for i in range(2)]
@@ -118,48 +117,50 @@ def check_fourth_order(digits=50):
         )
         if sp.simplify(sp.diff(k, x[i], x[j], y[a], y[b]) - k * poly) != 0:
             worst_id = 1
-    # 50-digit FD of d^4 k / dx0^2 dy0^2 at a generic separation.
-    step = mp.mpf("1e-12")
-    x0 = (mp.mpf("0.3"), mp.mpf("-0.2"))
-    y0 = (mp.mpf("-0.15"), mp.mpf("0.4"))
+    # The h/2 stencil divides by h^4 and loses fewer than 52 decimal digits.
+    # Extra working digits retain the derivative precision through cancellation.
+    with mp.workdps(max(digits, 60) + 4 * 13 + 10):
+        step = mp.mpf("1e-12")
+        x0 = (mp.mpf("0.3"), mp.mpf("-0.2"))
+        y0 = (mp.mpf("-0.15"), mp.mpf("0.4"))
 
-    def kval(xx, yy):
-        r = (xx[0] - yy[0]) ** 2 + (xx[1] - yy[1]) ** 2
-        return mp.e ** (-r / 2)
+        def kval(xx, yy):
+            r = (xx[0] - yy[0]) ** 2 + (xx[1] - yy[1]) ** 2
+            return mp.e ** (-r / 2)
 
-    def d2x_only(xx, yy, h):
-        return (
-            kval((xx[0] + h, xx[1]), yy)
-            - 2 * kval(xx, yy)
-            + kval((xx[0] - h, xx[1]), yy)
-        ) / h**2
+        def d2x_only(xx, yy, h):
+            return (
+                kval((xx[0] + h, xx[1]), yy)
+                - 2 * kval(xx, yy)
+                + kval((xx[0] - h, xx[1]), yy)
+            ) / h**2
 
-    def mixed(h):
-        return (
-            d2x_only(x0, (y0[0] + h, y0[1]), h)
-            - 2 * d2x_only(x0, y0, h)
-            + d2x_only(x0, (y0[0] - h, y0[1]), h)
-        ) / h**2
+        def mixed(h):
+            return (
+                d2x_only(x0, (y0[0] + h, y0[1]), h)
+                - 2 * d2x_only(x0, y0, h)
+                + d2x_only(x0, (y0[0] - h, y0[1]), h)
+            ) / h**2
 
-    fd_h = mixed(step)
-    fd_h2 = mixed(step / 2)
-    fd = (4 * fd_h2 - fd_h) / 3
-    delta_n = np.array([float(x0[0] - y0[0]), float(x0[1] - y0[1])], dtype=np.float64)
-    analytic = cov_hh_form(
-        delta_n,
-        np.array([1.0, 0.0]),
-        np.array([1.0, 0.0]),
-        np.array([1.0, 0.0]),
-        np.array([1.0, 0.0]),
-    )
-    err = abs(fd - mp.mpf(analytic))
-    # The analytic value is evaluated in float64, so the comparison cannot
-    # go past ~1e-15. The SymPy residual above is the algebraic check.
-    return {
-        "identity_failed": int(worst_id),
-        "fd_abs": str(err),
-        "fd_ok": bool(err < mp.mpf("1e-12")),
-    }
+        fd_h = mixed(step)
+        fd_h2 = mixed(step / 2)
+        fd = (4 * fd_h2 - fd_h) / 3
+        delta_n = np.array([float(x0[0] - y0[0]), float(x0[1] - y0[1])], dtype=np.float64)
+        analytic = cov_hh_form(
+            delta_n,
+            np.array([1.0, 0.0]),
+            np.array([1.0, 0.0]),
+            np.array([1.0, 0.0]),
+            np.array([1.0, 0.0]),
+        )
+        err = abs(fd - mp.mpf(analytic))
+        # The analytic value is evaluated in float64, so the comparison cannot
+        # go past ~1e-15. The SymPy residual above is the algebraic check.
+        return {
+            "identity_failed": int(worst_id),
+            "fd_abs": str(err),
+            "fd_ok": bool(err < mp.mpf("1e-12")),
+        }
 
 
 class JointEFH:
