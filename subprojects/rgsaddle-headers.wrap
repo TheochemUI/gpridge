@@ -1,11 +1,9 @@
 [wrap-git]
 directory = rgsaddle-headers
 url = https://github.com/OmniPotentRPC/rgsaddle.git
-# rgsaddle 0.3.2 (ABI minor 23): the ODE12r band stepper and
-# rgsaddle_band_set_exp_precon, the metric applied inside the band
-# projection with the Eq. (11) residual of Makri, Ortner and Kermode as
-# the reported band force, and the climbing-image hand-off, on rgmin 0.5.1.
-revision = v0.3.2
+# The public band API includes preconditioning, spring controls and
+# climbing-image handoff.
+revision = 371dac57a768a81960f728753c90cafdd1701a62
 depth = 1
 patch_directory = rgsaddle-headers
 
