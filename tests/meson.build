@@ -391,7 +391,6 @@ if get_option('do_install')
     if compiler_runtime_dir != ''
         cinstall_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
     endif
-    cinstall_env.set('CC', ' '.join(meson.get_compiler('c').cmd_array()))
     cinstall_env.set('CXX', ' '.join(cpp_compiler.cmd_array()))
     cinstall_env.set('FC', ' '.join(meson.get_compiler('fortran').cmd_array()))
     test(
