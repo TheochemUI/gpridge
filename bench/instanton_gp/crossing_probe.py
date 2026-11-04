@@ -48,7 +48,8 @@ def main():
     beta = 1.0 / (KB * args.temperature)
     d = args.offset
     for item in args.accuracy.split(","):
-        accuracy = None if item == "default" else float(item)
+        # "default" is tblite's library accuracy, which GFN2 stores as 1.
+        accuracy = 1.0 if item == "default" else float(item)
         gfn2 = GFN2(symbols, uhf=0, step=1e-4, accuracy=accuracy)
         bare = TruePotential(gfn2.raw, step=gfn2.step)
         inv = 1.0 / np.sqrt(gfn2.masses)

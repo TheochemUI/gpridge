@@ -64,9 +64,9 @@ REF_N96 = 1590.024210880336
 REF_SPECTRAL = 726.29898562
 
 
-def _finite_kappa(coeff, beta, masses, w, frames, energy, x_ts, e_ts, h_ts):
+def _finite_kappa(coeff, beta, masses, w, frames, energy, x_ts, e_ts, h_ts, modes=None):
     kappa, logk, action, raw_term = kappa_from_w(
-        coeff, beta, masses, w, frames, energy, x_ts, e_ts, h_ts, n_remove=7
+        coeff, beta, masses, w, frames, energy, x_ts, e_ts, h_ts, n_remove=7, modes=modes
     )
     if not np.isfinite(kappa):
         kappa = None
@@ -108,10 +108,10 @@ def _hill_ladder(coeff, beta, masses, pes, counter, x_ts, e_ts, h_ts, kappa_tol,
     """Score ln kappa on nested Hill grids and keep the samples of the finest rung."""
     grid = FluctuationGrid(coeff, beta, masses, pes, counter)
 
-    def score(n):
+    def score(n, modes):
         w_n, frames_n, energy_n = grid.samples(n)
         kappa_n, logk_n, action_n, raw_n = _finite_kappa(
-            coeff, beta, masses, w_n, frames_n, energy_n, x_ts, e_ts, h_ts
+            coeff, beta, masses, w_n, frames_n, energy_n, x_ts, e_ts, h_ts, modes=modes
         )
         return {"kappa": kappa_n, "log_kappa": logk_n, "action": action_n, "raw": raw_n}
 
@@ -122,6 +122,7 @@ def _hill_ladder(coeff, beta, masses, pes, counter, x_ts, e_ts, h_ts, kappa_tol,
         fluctuation_samples,
         max_fluctuation_samples,
         stamp=grid.stamp,
+        sections=True,
     )
     nq = ladder["fluctuation_samples"]
     w, frames, energy = grid.samples(nq)
@@ -262,6 +263,7 @@ def _gp_solve(raw, pes, x_ts, e_ts, h_ts, masses, beta, coeff, ks, clock, t0,
         "scf_accuracy": accuracy,
         "fluctuation_samples": nq,
         "fluctuation_error": ladder["error_estimate"],
+        "hill_modes": ladder.get("hill_modes"),
         "fluctuation": _ladder_record(ladder),
         "wall_seconds": wall,
         "gfn2_seconds": clock["gfn2"],
@@ -543,6 +545,7 @@ def main():
         "scf_accuracy": accuracy,
         "fluctuation_samples": nq,
         "fluctuation_error": ladder["error_estimate"],
+        "hill_modes": ladder.get("hill_modes"),
         "fluctuation": _ladder_record(ladder),
         "wall_seconds": wall,
         "gfn2_seconds": clock["gfn2"],

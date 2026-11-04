@@ -81,7 +81,7 @@ def main():
     accuracy = _accuracy(args.scf_accuracy, args.kappa_tol, beta)
     gfn2 = GFN2(meta["symbols"], uhf=0, step=1e-4, accuracy=accuracy)
     masses = gfn2.masses
-    clock = {"gfn2": 0.0}
+    clock = {"gfn2": 0.0, "kappa": 0.0}
 
     def raw(x, deriv):
         t_call = time.perf_counter()
@@ -92,11 +92,13 @@ def main():
     bare = TruePotential(raw, step=gfn2.step)
     grid = FluctuationGrid(coeff, beta, masses, bare.pes, CallCounter())
 
-    def score(nq):
+    def score(nq, modes=None):
         w, frames, energy = grid.samples(nq)
+        t_kappa = time.perf_counter()
         kappa, logk, action, raw_term = kappa_from_w(
-            coeff, beta, masses, w, frames, energy, x_ts, e_ts, h_ts
+            coeff, beta, masses, w, frames, energy, x_ts, e_ts, h_ts, modes=modes
         )
+        clock["kappa"] += time.perf_counter() - t_kappa
         return {"log_kappa": logk, "action": action, "raw": raw_term}
 
     head = {
@@ -130,6 +132,7 @@ def main():
         args.kappa_tol,
         args.fluctuation_samples,
         args.max_fluctuation_samples,
+        sections=True,
     )
     wall = time.perf_counter() - t0
     calls = bare.as_dict()
@@ -144,8 +147,10 @@ def main():
                 "converged": ladder["converged"],
                 "stopped": ladder["stopped"],
                 "order": ladder["order"],
+                "hill_modes": ladder.get("hill_modes"),
                 "wall_seconds": wall,
                 "gfn2_seconds": clock["gfn2"],
+                "kappa_seconds": clock["kappa"],
                 "hessians": calls["hessian"],
                 "gradient_evaluations": calls["gradient_evaluations"],
                 "ladder": _ladder_record(ladder),
