@@ -84,6 +84,7 @@ def main() -> int:
         "db33c283cf40d0e0e4273043039b7db4166a4105",
         "8d14b196eb1981872403b03ba582c53f28e994b9",
         "b43dc22faf60726bd18f2bac105395afcf55b703",
+        "98b9aae119668dc9d52d1f774ae33f975474eb13",
     )
     if not any(f"revision = {rev}" in text for rev in verified):
         print(
