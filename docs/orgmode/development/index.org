@@ -61,6 +61,9 @@ Add a [[https://towncrier.readthedocs.io/][towncrier]] news fragment to ~docs/ne
 echo "Description of the change" > docs/newsfragments/+abc1234.topic.changed.md
 #+end_src
 
+* Version
+[[file:version.org][Version]] says where the version is written and how to bump it.
+
 * Benchmarking
 Before submitting performance-related PRs, run the A/B benchmark:
 
@@ -77,4 +80,5 @@ hot-path guidelines.
    :hidden:
 
    developer/performance
+   version
 #+end_export
