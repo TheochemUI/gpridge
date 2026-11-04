@@ -1,5 +1,5 @@
 [build-system]
-requires = ["meson-python>=0.17", "nanobind>=2.0"]
+requires = ["meson-python>=0.17", "meson>=1.8", "nanobind>=2.0"]
 build-backend = "mesonpy"
 
 [project]
@@ -93,7 +93,7 @@ environment = { PKG_CONFIG_PATH = "$(brew --prefix openblas)/lib/pkgconfig", CPP
 # without isolation so those tools persist.
 dev = [
     "meson-python>=0.17",
-    "meson>=1.4",
+    "meson>=1.8",
     "ninja",
     "nanobind>=2.0",
     "h5py",
