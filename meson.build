@@ -1489,6 +1489,7 @@ if build_drivers
                 ira_cmake_options = [
                     '-DCMAKE_Fortran_COMPILER=' + ira_fortran.cmd_array()[-1],
                     '-DCMAKE_C_COMPILER=' + ira_c.cmd_array()[-1],
+                    '-DBUILD_SHARED_LIBS=ON',
                 ]
                 if get_option('use_rgpot_uma') or get_option(
                     'use_rgpot_metatomic',
@@ -1528,7 +1529,7 @@ if build_drivers
                     check: true,
                 )
                 ira_includes = ['-I' + ira_src / 'interface']
-                ira_candidates = [ira_bld / 'src', ira_src / 'lib']
+                ira_candidates = [ira_bld / 'lib', ira_bld / 'src', ira_src / 'lib']
                 ira_lib = disabler()
                 foreach candidate : ira_candidates
                     ira_lib = cpp_compiler.find_library(
