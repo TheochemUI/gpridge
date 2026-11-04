@@ -3998,9 +3998,14 @@ private:
     /// eta2 - eta2^2 diag((K_r+eta2 I)^{-1}). Dual prior minus rank-r
     /// projection leaves O(prior) force residual on observed rows and
     /// deadlocks joint force readiness once the band is fully observed.
-    void applyHssvdTrainingRowLatentVariance(const EigenMatrix& query_positions,
-                                             Eigen::VectorXd& VarEG_R,
-                                             double total_sigma2) const;
+    /// observation_noise, in the layout of VarEG_R, is the likelihood
+    /// variance the caller's prior carries on top of the kernel (what
+    /// priorFromKernelDiagonal adds to zero); a matched channel reports its
+    /// latent variance plus that term, as the dense posterior does.
+    void applyHssvdTrainingRowLatentVariance(
+        const EigenMatrix& query_positions, Eigen::VectorXd& VarEG_R,
+        double total_sigma2,
+        const Eigen::VectorXd* observation_noise = nullptr) const;
     void applyHssvdTrainingRowLatentCovariance(
         const EigenMatrix& query_positions, EigenMatrix& covariance,
         double total_sigma2) const;
