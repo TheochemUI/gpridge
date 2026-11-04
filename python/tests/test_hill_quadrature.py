@@ -1,0 +1,305 @@
+"""Image count of the Hill fluctuation determinant (spectral/quadrature.py)."""
+
+import inspect
+import math
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "python" / "gpr_optim" / "instanton" / "spectral"))
+
+from quadrature import fixed_count, richardson_ladder, start_count  # noqa: E402
+from spectral import (  # noqa: E402
+    CallCounter,
+    FluctuationGrid,
+    cosine_path,
+    fluctuation_samples,
+    hill_ladder,
+    kappa_of_coefficients,
+    solve_instanton,
+)
+
+BETA = 9.0
+# Cosine orbit of V = -x^2/2 + x^4/4 at beta = 9, from solve_instanton.
+ORBIT = np.array([[0.0], [0.842444618], [0.0], [-0.0337306215], [0.0], [1.40922256e-3]])
+ONE = np.ones(1)
+TS_X = np.zeros(1)
+TS_H = np.array([[-1.0]])
+PATH_IMAGES = 64
+
+
+def quartic(x, deriv):
+    x = np.asarray(x, dtype=np.float64).reshape(-1, 1)
+    energy = -0.5 * x[:, 0] ** 2 + 0.25 * x[:, 0] ** 4
+    grad = -x + x**3 if deriv >= 1 else None
+    hess = (-1.0 + 3.0 * x**2)[:, :, None] if deriv >= 2 else None
+    return energy, grad, hess
+
+
+def with_defect(delta):
+    """quartic with the Hessian shifted by delta at the image tau = beta / 4.
+
+    The shift sits at one geometry, as an SCF that stops early at one image
+    does, so it has no weight in the N -> infinity limit.
+    """
+    crossing = cosine_path(ORBIT, BETA, np.array([BETA / 4.0]))[0][0, 0]
+
+    def pes(x, deriv):
+        energy, grad, hess = quartic(x, deriv)
+        if hess is not None:
+            hit = np.abs(np.asarray(x).reshape(-1) - crossing) < 1e-12
+            hess = hess.copy()
+            hess[hit] += delta
+        return energy, grad, hess
+
+    return pes
+
+
+def scorer(pes):
+    grid = FluctuationGrid(ORBIT, BETA, ONE, pes, CallCounter())
+
+    def score(nq):
+        return kappa_of_coefficients(
+            ORBIT,
+            BETA,
+            ONE,
+            pes,
+            CallCounter(),
+            TS_X,
+            0.0,
+            TS_H,
+            PATH_IMAGES,
+            nq,
+            False,
+            grid=grid,
+        )
+
+    return score, grid
+
+
+@pytest.fixture(scope="module")
+def smooth_limit():
+    score, _ = scorer(quartic)
+    return score(640)["log_kappa"]
+
+
+def test_start_count_samples_the_cosines():
+    for k in (2, 3, 10, 14, 64, 65):
+        n = start_count(k)
+        assert n % 4 == 0 and n >= 8 and n > 2 * (k - 1)
+        assert n - 4 <= max(2 * (k - 1), 7)
+    assert start_count(64) == 128
+
+
+def test_series_orders_and_estimate():
+    # L(N) = 2 + 3/N + 5/N^2: the plain change falls at order 1, the
+    # extrapolated change at order 2, and the estimate bounds the error.
+    ladder = richardson_ladder(
+        lambda n: {"log_kappa": 2.0 + 3.0 / n + 5.0 / n**2}, 8, 1e-6
+    )
+    assert ladder["converged"] and ladder["estimator"] == "richardson"
+    assert abs(ladder["order"] - 1.0) < 0.01
+    assert abs(ladder["richardson_order"] - 2.0) < 1e-6
+    assert ladder["error_estimate"] <= 1e-6
+    assert abs(ladder["log_kappa"] - 2.0) <= ladder["error_estimate"]
+    # Plain doubling would need N >= 3 / 1e-6.
+    assert ladder["fluctuation_samples"] < 3.0 / 1e-6 / 100
+
+
+def test_point_defect_is_first_order_without_extrapolation(smooth_limit):
+    score, _ = scorer(with_defect(0.01))
+    values = [score(n)["log_kappa"] for n in (80, 160, 320, 640)]
+    changes = np.diff(values)
+    ratios = changes[:-1] / changes[1:]
+    assert np.all(np.abs(ratios - 2.0) < 0.05)
+    assert abs(values[-1] - smooth_limit) > 1e-4
+
+
+def test_point_defect_meets_1e6_at_second_order(smooth_limit):
+    score, grid = scorer(with_defect(0.01))
+    ladder = richardson_ladder(score, start_count(ORBIT.shape[0]), 1e-6)
+    assert ladder["converged"] and ladder["stopped"] == "tolerance"
+    assert ladder["estimator"] == "richardson"
+    assert ladder["error_estimate"] <= 1e-6
+    assert abs(ladder["log_kappa"] - smooth_limit) <= 1e-6
+    assert abs(ladder["order"] - 1.0) < 0.05
+    assert abs(ladder["richardson_order"] - 2.0) < 0.3
+    # The extrapolated change falls about four times per doubling.
+    tail = [abs(r["richardson_change"]) for r in ladder["rungs"][-3:]]
+    assert tail[0] / tail[1] > 3.0 and tail[1] / tail[2] > 3.0
+    # Each image was sampled once over the whole ladder.
+    assert grid.images == ladder["fluctuation_samples"] // 2 + 1
+
+
+def test_smooth_samples_stop_on_the_plain_value(smooth_limit):
+    score, _ = scorer(quartic)
+    ladder = richardson_ladder(score, start_count(ORBIT.shape[0]), 1e-6)
+    assert ladder["converged"] and ladder["estimator"] == "plain"
+    assert ladder["error_estimate"] <= 1e-6
+    assert abs(ladder["log_kappa"] - smooth_limit) <= 1e-6
+    assert ladder["fluctuation_samples"] <= 160
+
+
+def test_noise_stalls_and_is_reported():
+    def score(n):
+        return {"log_kappa": 1.0 + 1.0 / n + 1e-4 * math.sin(1.7 * n)}
+
+    ladder = richardson_ladder(score, 16, 1e-6, max_samples=1 << 20)
+    assert ladder["stopped"] == "stalled" and not ladder["converged"]
+    assert ladder["error_estimate"] > 1e-6
+
+
+def test_budget_stops_the_ladder():
+    ladder = richardson_ladder(
+        lambda n: {"log_kappa": 1.0 / math.sqrt(n)}, 8, 1e-12, max_samples=256
+    )
+    assert ladder["stopped"] == "budget" and not ladder["converged"]
+    assert ladder["fluctuation_samples"] == 256
+
+
+def test_non_finite_value_stops_the_ladder():
+    ladder = richardson_ladder(
+        lambda n: {"log_kappa": float("nan") if n > 16 else 1.0}, 8, 1e-6
+    )
+    assert ladder["stopped"] == "not finite" and not ladder["converged"]
+    assert ladder["fluctuation_samples"] == 32
+
+
+def test_ladder_rejects_bad_arguments():
+    with pytest.raises(ValueError):
+        richardson_ladder(lambda n: {"log_kappa": 0.0}, 8, 0.0)
+    with pytest.raises(ValueError):
+        richardson_ladder(lambda n: {"log_kappa": 0.0}, 10, 1e-6)
+    with pytest.raises(ValueError):
+        richardson_ladder(lambda n: {"log_kappa": 0.0}, 8, 1e-6, max_samples=16)
+
+
+def test_grid_matches_fresh_samples():
+    calls = []
+
+    def pes(x, deriv):
+        calls.append(np.asarray(x).shape[0])
+        return quartic(x, deriv)
+
+    grid = FluctuationGrid(ORBIT, BETA, ONE, pes, CallCounter())
+    for nq in (16, 32, 64):
+        w, x, _ = grid.samples(nq)
+        w_ref, x_ref = fluctuation_samples(ORBIT, BETA, ONE, quartic, CallCounter(), nq)
+        np.testing.assert_allclose(w, w_ref, rtol=0.0, atol=1e-13)
+        np.testing.assert_allclose(x, x_ref, rtol=0.0, atol=1e-13)
+    assert calls == [9, 8, 16]
+    assert grid.images == 33
+
+
+def test_grid_redraws_after_a_revision():
+    state = {"fit": 0}
+
+    def pes(x, deriv):
+        energy, grad, hess = quartic(x, deriv)
+        return energy, grad, hess + state["fit"]
+
+    grid = FluctuationGrid(
+        ORBIT, BETA, ONE, pes, CallCounter(), revision=lambda: state["fit"]
+    )
+    w16, _, _ = grid.samples(16)
+    state["fit"] = 1
+    w32, _, _ = grid.samples(32)
+    np.testing.assert_allclose(w32[::2], w16 + 1.0, atol=1e-13)
+
+    scored = []
+
+    def score(n):
+        scored.append(n)
+        if n == 64:
+            state["fit"] = 2
+        return {"log_kappa": float(np.mean(grid.samples(n)[0]))}
+
+    richardson_ladder(score, 16, 1e-6, max_samples=64, stamp=grid.stamp)
+    # The rung at 64 refits, so 16 and 32 are scored again under the new fit.
+    assert scored == [16, 32, 64, 16, 32]
+
+
+def test_fixed_count_is_the_previous_driver():
+    score, _ = scorer(quartic)
+    old = kappa_of_coefficients(
+        ORBIT,
+        BETA,
+        ONE,
+        quartic,
+        CallCounter(),
+        TS_X,
+        0.0,
+        TS_H,
+        PATH_IMAGES,
+        256,
+        False,
+    )
+    fixed = hill_ladder(score, ORBIT.shape[0], 1e-6, fluctuation_samples=256)
+    assert fixed["fluctuation_samples"] == 256 and fixed["error_estimate"] is None
+    assert fixed["log_kappa"] == pytest.approx(old["log_kappa"], abs=1e-12)
+    assert fixed_count(score, 256)["stopped"] == "fixed"
+
+
+def test_kappa_from_w_default_modes_is_the_old_section():
+    pytest.importorskip("scipy")
+    from gpr_optim.instanton.gfn2 import GFN2
+    from gpr_optim.instanton.solve import kappa_from_w
+
+    data = ROOT / "bench" / "instanton_gp" / "data"
+    x_ts = np.loadtxt(data / "malo_saddle_x.txt")
+    e_ts = float(np.loadtxt(data / "malo_saddle_e.txt"))
+    h_ts = np.loadtxt(data / "malo_saddle_h.txt")
+    masses = GFN2(["O", "C", "C", "C", "O", "H", "H", "H", "H"]).masses
+    beta = 1.0 / (3.1668152e-6 * 100.0)
+    nq = 256
+    vec = np.linalg.eigh(h_ts)[1][:, 0]
+    coeff = np.array([x_ts, 0.3 * vec])
+    x, _ = cosine_path(coeff, beta, np.arange(nq) * beta / nq)
+    tau = np.arange(nq) / nq
+    inv = 1.0 / np.sqrt(masses)
+    w = (inv[:, None] * h_ts * inv[None, :])[None] * (
+        1.0 + 0.1 * np.cos(2 * np.pi * tau)
+    )[:, None, None]
+    energy = e_ts - 1e-3 * np.cos(np.pi * tau) ** 2
+    new = kappa_from_w(coeff, beta, masses, w, x, energy, x_ts, e_ts, h_ts)
+    old = kappa_from_w(coeff, beta, masses, w, x, energy, x_ts, e_ts, h_ts, modes=64)
+    assert new == old
+
+
+def test_solve_instanton_reports_fluctuation_samples():
+    res = solve_instanton(quartic, TS_X, 0.0, TS_H, ONE, 1.0 / BETA, 4, kb=1.0)
+    assert res["fluctuation_samples"] == res["history"][-1]["fluctuation_samples"]
+    assert res["fluctuation_error"] is not None and res["fluctuation_error"] <= 1e-6
+    for row in res["history"]:
+        assert row["fluctuation"]["converged"]
+        assert "result" not in row["fluctuation"]
+    fixed = solve_instanton(
+        quartic, TS_X, 0.0, TS_H, ONE, 1.0 / BETA, 4, kb=1.0, fluctuation_samples=256
+    )
+    assert fixed["fluctuation_samples"] == 256 and fixed["fluctuation_error"] is None
+    assert fixed["log_kappa"] == pytest.approx(res["log_kappa"], abs=1e-6)
+
+
+def test_driver_options():
+    from gpr_optim.instanton.solve import solve_cbe
+
+    for fn in (solve_cbe, solve_instanton):
+        params = inspect.signature(fn).parameters
+        assert params["kappa_tol"].default == 1e-6
+        assert params["fluctuation_samples"].default is None
+        assert params["max_fluctuation_samples"].default is None
+
+
+def test_scf_accuracy_from_the_kappa_tolerance():
+    from gpr_optim.instanton.gfn2 import GFN2, TBLITE_ENERGY_CONVERGENCE, scf_accuracy
+
+    beta = 1.0 / (3.1668152e-6 * 100.0)
+    acc = scf_accuracy(1e-6, beta)
+    assert beta * acc * TBLITE_ENERGY_CONVERGENCE == pytest.approx(1e-6, rel=1e-12)
+    with pytest.raises(ValueError):
+        scf_accuracy(0.0, beta)
+    assert GFN2(["H", "H"]).accuracy == 1.0
+    assert GFN2(["H", "H"], accuracy=acc).accuracy == acc

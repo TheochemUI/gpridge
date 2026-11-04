@@ -12,8 +12,16 @@ import math
 
 import numpy as np
 
-from .cc_galerkin import numerical_rank
-from .hill import hill_log_ratio
+try:
+    # Package import. The Hill tests also load this file as a top-level
+    # module, after putting this directory on sys.path.
+    from .cc_galerkin import numerical_rank
+    from .hill import hill_log_ratio
+    from .quadrature import fixed_count, richardson_ladder, start_count
+except ImportError:
+    from cc_galerkin import numerical_rank
+    from hill import hill_log_ratio
+    from quadrature import fixed_count, richardson_ladder, start_count
 
 # The same k_B (Hartree/K) used by the bead ladders being compared.
 KB_DEFAULT = 3.1668152e-6
@@ -277,7 +285,15 @@ def ts_terms(x_ts, h_ts, masses, beta):
     }
 
 
-def fluctuation_samples(coeff, beta, masses, pes, counter, nq):
+def fluctuation_samples(coeff, beta, masses, pes, counter, nq, grid=None):
+    """Mass-weighted Hessians W and geometries x on the nq-image Hill grid.
+
+    With ``grid`` (a FluctuationGrid of the same orbit) the images already
+    sampled on a coarser nested grid are reused.
+    """
+    if grid is not None:
+        w, x, _ = grid.samples(nq)
+        return w, x
     tau = np.arange(nq) * beta / nq
     x, _ = cosine_path(coeff, beta, tau)
     uniq, _, _ = _unique_fold(x)
@@ -289,8 +305,81 @@ def fluctuation_samples(coeff, beta, masses, pes, counter, nq):
     return w, x
 
 
+class FluctuationGrid:
+    """Hessian samples of one cosine orbit, kept across nested Hill grids.
+
+    Image j of an nq-image grid is tau = j beta / nq, keyed by the reduced
+    fraction j / nq, so the images of a grid are reused by every grid whose
+    count it divides. ``pes(x, 2)`` supplies energy and Hessian. ``revision()``,
+    when given, names the state of ``pes``; a sample taken under an older
+    revision is drawn again. Under doubling, j beta / nq is the same double
+    for j / nq and 2j / 2nq, so a reused image is the image a fresh
+    ``fluctuation_samples`` call would place there, up to the rounding of
+    the cosine sum.
+    """
+
+    def __init__(self, coeff, beta, masses, pes, counter, revision=None):
+        self.coeff = coeff
+        self.beta = beta
+        self.inv = 1.0 / np.sqrt(masses)
+        self.pes = pes
+        self.counter = counter
+        self.revision = revision
+        self._store = {}
+
+    def stamp(self):
+        return self.revision() if self.revision is not None else None
+
+    def samples(self, nq):
+        """W (nq, d, d), x (nq, d) and the energies (nq,) on the nq-image grid."""
+        nq = int(nq)
+        half = nq // 2
+        keys = []
+        for j in range(half + 1):
+            g = math.gcd(j, nq)
+            keys.append((j // g, nq // g))
+        while True:
+            mark = self.stamp()
+            todo = [
+                j
+                for j, key in enumerate(keys)
+                if key not in self._store or self._store[key][0] != mark
+            ]
+            if not todo:
+                break
+            tau = np.asarray(todo, dtype=np.float64) * self.beta / nq
+            x_new, _ = cosine_path(self.coeff, self.beta, tau)
+            e_new, _, h_new = self.pes(x_new, 2)
+            self.counter.add(len(todo), 2)
+            after = self.stamp()
+            for i, j in enumerate(todo):
+                self._store[keys[j]] = (after, x_new[i], float(e_new[i]), h_new[i])
+        x_u = np.array([self._store[key][1] for key in keys])
+        e_u = np.array([self._store[key][2] for key in keys])
+        h_u = np.array([self._store[key][3] for key in keys])
+        h = _scatter_fold(h_u, nq)
+        w = self.inv[None, :, None] * h * self.inv[None, None, :]
+        return w, _scatter_fold(x_u, nq), _scatter_fold(e_u, nq)
+
+    @property
+    def images(self):
+        """Distinct images sampled so far."""
+        return len(self._store)
+
+
 def kappa_of_coefficients(
-    coeff, beta, masses, pes, counter, x_ts, e_ts, h_ts, nq_path, nq_hill, molecular
+    coeff,
+    beta,
+    masses,
+    pes,
+    counter,
+    x_ts,
+    e_ts,
+    h_ts,
+    nq_path,
+    nq_hill,
+    molecular,
+    grid=None,
 ):
     kinetic, b_int = kinetic_integrals(coeff, beta, masses)
     tau = np.arange(nq_path) * beta / nq_path
@@ -302,7 +391,9 @@ def kappa_of_coefficients(
     e = _scatter_fold(e_u, nq_path)
     action = float(np.sum(e - e_ts) * (beta / nq_path) + kinetic)
     phase_log = 0.5 * math.log(2.0 * math.pi * b_int)
-    w, x_full = fluctuation_samples(coeff, beta, masses, pes, counter, nq_hill)
+    w, x_full = fluctuation_samples(
+        coeff, beta, masses, pes, counter, nq_hill, grid=grid
+    )
     n_remove = 1
     log_rot = 0.0
     log_ts = 0.0
@@ -380,6 +471,35 @@ def imaginary_mode(h_ts, masses):
     return cart, float(ev[0])
 
 
+def hill_ladder(
+    score,
+    k_cosines,
+    kappa_tol,
+    fluctuation_samples=None,
+    max_fluctuation_samples=None,
+    stamp=None,
+):
+    """ln kappa of one orbit with the Hill image count chosen for ``kappa_tol``.
+
+    ``fluctuation_samples=None`` runs the Richardson ladder of quadrature.py
+    from the first rung that samples the K cosines. An integer keeps that
+    fixed image count, as before the ladder, and reports no error estimate.
+    """
+    if fluctuation_samples is not None:
+        return fixed_count(score, fluctuation_samples)
+    return richardson_ladder(
+        score,
+        start_count(k_cosines),
+        kappa_tol,
+        max_samples=max_fluctuation_samples,
+        stamp=stamp,
+    )
+
+
+def _ladder_record(ladder):
+    return {key: value for key, value in ladder.items() if key != "result"}
+
+
 def solve_instanton(
     pes,
     x_ts,
@@ -395,7 +515,16 @@ def solve_instanton(
     cap=0.15,
     max_iter=12,
     coeff0=None,
+    kappa_tol=1e-6,
+    fluctuation_samples=None,
+    max_fluctuation_samples=None,
 ):
+    """Cosine instanton and kappa, K = 2, 4, ... up to k_max.
+
+    ``kappa_tol`` is the relative accuracy asked of kappa. It stops the K
+    ladder and is the tolerance of the Hill image ladder at each K.
+    ``fluctuation_samples`` fixes the Hill image count instead.
+    """
     beta = 1.0 / (kb * temperature)
     counter = CallCounter()
     mode, curv = imaginary_mode(h_ts, masses)
@@ -462,44 +591,55 @@ def solve_instanton(
         coeff_k, hist = newton_solve(
             coeff_k, beta, masses, pes, counter, nq, tol, max_iter, cap
         )
-        # determinant grid finer than the path grid
-        nq_hill = max(256, nq * 2, 8 * k)
-        nq_hill += nq_hill % 2
-        kap = kappa_of_coefficients(
-            coeff_k,
-            beta,
-            masses,
-            pes,
-            counter,
-            x_ts,
-            e_ts,
-            h_ts,
-            nq,
-            nq_hill,
-            molecular,
+        grid = FluctuationGrid(coeff_k, beta, masses, pes, counter)
+
+        def score(nq_hill, coeff_k=coeff_k, nq=nq, grid=grid):
+            return kappa_of_coefficients(
+                coeff_k,
+                beta,
+                masses,
+                pes,
+                counter,
+                x_ts,
+                e_ts,
+                h_ts,
+                nq,
+                nq_hill,
+                molecular,
+                grid=grid,
+            )
+
+        ladder = hill_ladder(
+            score,
+            k,
+            kappa_tol,
+            fluctuation_samples,
+            max_fluctuation_samples,
         )
-        rel = (
-            None
-            if kappa_prev is None
-            else abs(kap["kappa"] - kappa_prev) / abs(kap["kappa"])
-        )
+        kap = ladder["result"]
+        log_kappa = float(ladder["log_kappa"])
+        kappa = float(math.exp(log_kappa))
+        rel = None if kappa_prev is None else abs(kappa - kappa_prev) / abs(kappa)
         history.append(
             {
                 "modes": k,
                 "residual": hist[-1]["residual"] if hist else None,
-                "kappa": kap["kappa"],
-                "log_kappa": kap["log_kappa"],
+                "kappa": kappa,
+                "log_kappa": log_kappa,
                 "relative_change": rel,
                 "hill_modes": kap["hill_modes"],
                 "n_negative_kept": kap["n_negative_kept"],
+                "fluctuation_samples": ladder["fluctuation_samples"],
+                "fluctuation_error": ladder["error_estimate"],
+                "fluctuation": _ladder_record(ladder),
                 "iterations": hist,
             }
         )
         coeff = coeff_k
-        kappa_prev = kap["kappa"]
+        kappa_prev = kappa
         if (
             rel is not None
-            and rel < 1e-6
+            and rel < kappa_tol
             and hist
             and hist[-1]["residual"] < 1e-8
             and k >= 8
@@ -510,6 +650,8 @@ def solve_instanton(
         "coefficients": coeff,
         "kappa": history[-1]["kappa"],
         "log_kappa": history[-1]["log_kappa"],
+        "fluctuation_samples": history[-1]["fluctuation_samples"],
+        "fluctuation_error": history[-1]["fluctuation_error"],
         "history": history,
         "calls": counter.as_dict(),
         "beta": beta,
