@@ -1395,13 +1395,23 @@ endif
 
 if get_option('use_capnp')
     subdir('schema')
+    # Always the wrap's toml++, never an installed one: no release has the
+    # parser fixes that the wrap pins.
+    tomlplusplus_dep = subproject('tomlplusplus').get_variable(
+        'tomlplusplus_dep',
+    )
     capnp_fileloader = library(
         'capnp_fileloader',
         'managers/io/CapnProtoManager.cpp',
         'managers/io/CapnProtoNebLoader.cpp',
         'managers/io/TomlConfigLoader.cpp',
         'managers/io/UnifiedConfigMessage.cpp',
-        dependencies: [gpr_optim_deps, capnp_rpc_dep, gpr_optim_dep],
+        dependencies: [
+            gpr_optim_deps,
+            capnp_rpc_dep,
+            gpr_optim_dep,
+            tomlplusplus_dep,
+        ],
         cpp_args: gpr_optim_args,
         link_with: param_capnp,
         link_language: 'cpp',
