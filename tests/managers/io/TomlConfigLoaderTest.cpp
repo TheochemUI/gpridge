@@ -21,6 +21,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <utility>
 
 #include "gpr/neb/GPNEB.h"
 #include "gpr/neb/OCINEBController.h"
@@ -331,6 +332,37 @@ TEST(TomlConfigLoader, RejectsIncompatibleTypesAndIntegerOverflow)
         capnp::MallocMessageBuilder message;
         EXPECT_THROW(gpr::io::loadInputParametersFromToml(path, message),
                      std::invalid_argument);
+        std::remove(path.c_str());
+    }
+}
+
+TEST(TomlConfigLoader, RejectsUnknownKeysAtEveryFixedSchemaLevel)
+{
+    const std::pair<const char*, const char*> cases[] = {
+        {"unexpected = true\n", "unexpected"},
+        {"[band]\nmax_iteration = 3\n", "band.max_iteration"},
+        {"[band.lbfgs]\nmax_moves = 0.1\n", "band.lbfgs.max_moves"},
+        {"[band.mmf]\nmax_phase = 2\n", "band.mmf.max_phase"},
+        {"[gp]\nnoise_variance = 1e-6\n", "gp.noise_variance"},
+        {"[gp.hssvd]\nuse_solvers = true\n", "gp.hssvd.use_solvers"},
+        {"[uncertainty]\nrff_feature = 4\n", "uncertainty.rff_feature"},
+        {"[acquisition]\noie_eval = 1\n", "acquisition.oie_eval"},
+        {"[trust]\nadaptive_a = 1.0\n", "trust.adaptive_a"},
+        {"[oracle]\npotentials = 'morse'\n", "oracle.potentials"},
+        {"[oracle.metatomic]\nrotation = 8\n", "oracle.metatomic.rotation"},
+        {"[run]\nreactants = 'a.con'\n", "run.reactants"},
+        {"[linalg]\nthread = 2\n", "linalg.thread"}};
+    for (const auto& [text, key]: cases) {
+        SCOPED_TRACE(text);
+        const auto path = writeTempToml(text);
+        capnp::MallocMessageBuilder message;
+        try {
+            gpr::io::loadInputParametersFromToml(path, message);
+            ADD_FAILURE() << "the unknown key was accepted";
+        } catch (const std::invalid_argument& error) {
+            EXPECT_EQ(std::string(error.what()),
+                      std::string("Unknown configuration key: ") + key);
+        }
         std::remove(path.c_str());
     }
 }
