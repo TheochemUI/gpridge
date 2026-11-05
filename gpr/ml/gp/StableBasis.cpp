@@ -465,10 +465,8 @@ bool fastAllEigenpairs(const linalg::MpiContext& process_group,
         note_eigen();
         return true;
     }
-    // MRRR (dsyevr) on the OpenBLAS affinity team. That is the driver
-    // the base process uses, and it is faster than dsyevd on this
-    // covariance. dsyevd remains the fallback. Neither call pins the
-    // vendor team to one thread.
+    // MRRR (dsyevr) on the OpenBLAS team for this process. That count is
+    // the requested team. dsyevd remains the fallback.
     const bool valid =
         LapackRrrLib::instance().allEigenpairs(sym, evals, evecs);
     if (valid) {
@@ -523,6 +521,14 @@ bool fastEigenpairsAbove(const linalg::MpiContext& process_group,
 }
 
 }  // namespace
+
+namespace linalg {
+bool covarianceDsyevr(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
+                      Eigen::MatrixXd& evecs)
+{
+    return LapackRrrLib::instance().allEigenpairs(sym, evals, evecs);
+}
+}  // namespace linalg
 
 bool detail::gpuFullKernelEigensolverAvailable() noexcept
 {
