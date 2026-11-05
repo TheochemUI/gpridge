@@ -16,10 +16,13 @@
 #include <unistd.h>
 
 #include <array>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <string>
 #include <utility>
 
@@ -362,6 +365,127 @@ TEST(TomlConfigLoader, RejectsUnknownKeysAtEveryFixedSchemaLevel)
         } catch (const std::invalid_argument& error) {
             EXPECT_EQ(std::string(error.what()),
                       std::string("Unknown configuration key: ") + key);
+        }
+        std::remove(path.c_str());
+    }
+}
+
+TEST(TomlConfigLoader, AcceptsTheRepresentativeFuzzSeed)
+{
+    // The seed sets every fixed table. If the loader rejected one of its keys,
+    // most inputs that the fuzzer derives from the seed would stop there.
+    capnp::MallocMessageBuilder message;
+    EXPECT_NO_THROW(gpr::io::loadInputParametersFromToml(
+        "tests/fuzz/corpus/toml/representative", message));
+}
+
+TEST(TomlConfigLoader, RejectsTheOutOfRangeFloatSeedWithATypedError)
+{
+    // The value of nimages lies beyond the range of int64_t, where converting
+    // a double to an integer is undefined, so the loader must reject it before
+    // any conversion.
+    capnp::MallocMessageBuilder message;
+    try {
+        gpr::io::loadInputParametersFromToml(
+            "tests/fuzz/corpus/toml/out-of-range-float", message);
+        ADD_FAILURE() << "the out-of-range value was accepted";
+    } catch (const gpr::io::ConfigValueRangeError& error) {
+        EXPECT_EQ(error.key(), "nimages");
+        EXPECT_EQ(error.reason(),
+                  gpr::io::ConfigValueRangeError::Reason::OutOfRange);
+        EXPECT_STREQ(
+            error.what(),
+            "Out-of-range value for integer configuration key: nimages");
+    } catch (const std::exception& error) {
+        ADD_FAILURE() << "untyped error: " << error.what();
+    }
+}
+
+TEST(TomlConfigLoader, IntegerKeysTakeWholeFloatsUpToTheirBounds)
+{
+    const std::pair<const char*, int32_t> images[] = {
+        {"2147483647.0", std::numeric_limits<int32_t>::max()},
+        {"-2147483648.0", std::numeric_limits<int32_t>::min()},
+        {"7.0", 7}};
+    for (const auto& [text, expected]: images) {
+        SCOPED_TRACE(text);
+        const auto path =
+            writeTempToml(std::string("[band]\nnimages = ") + text + "\n");
+        capnp::MallocMessageBuilder message;
+        ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+        std::remove(path.c_str());
+        EXPECT_EQ(message.getRoot<gpr::schema::InputParameters>()
+                      .asReader()
+                      .getMethod()
+                      .getNeb()
+                      .getNImages(),
+                  expected);
+    }
+    // 9223372036854774784 and 18446744073709549568 are the largest binary64
+    // values below 2^63 and 2^64.
+    const auto path = writeTempToml(
+        "[band.mmf]\nmax_steps = -9223372036854775808.0\n"
+        "ci_stability_count = 9223372036854774784.0\n"
+        "[band.lbfgs]\nsketch_seed = 18446744073709549568.0\n"
+        "[run]\nseed = 4294967295.0\n"
+        "[oracle.parameters.metatomic]\n"
+        "n_symmetry_rotations = 9223372036854774784.0\n");
+    capnp::MallocMessageBuilder message;
+    ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+    std::remove(path.c_str());
+    const auto params =
+        message.getRoot<gpr::schema::InputParameters>().asReader();
+    const auto neb = params.getMethod().getNeb();
+    EXPECT_EQ(neb.getMmf().getMaxSteps(), std::numeric_limits<int64_t>::min());
+    EXPECT_EQ(neb.getMmf().getCiStabilityCount(), 9223372036854774784);
+    EXPECT_EQ(neb.getLbfgs().getSketchSeed(), 18446744073709549568u);
+    EXPECT_EQ(params.getSeed(), std::numeric_limits<uint32_t>::max());
+    EXPECT_EQ(
+        params.getPotentialConfig().getMetatomic().getNSymmetryRotations(),
+        9223372036854774784);
+}
+
+TEST(TomlConfigLoader, IntegerKeysRejectNumbersTheyCannotHold)
+{
+    using Reason = gpr::io::ConfigValueRangeError::Reason;
+    const struct {
+        const char* text;
+        const char* key;
+        Reason reason;
+    } cases[] = {
+        {"[band]\nnimages = 2147483648.0\n", "nimages", Reason::OutOfRange},
+        {"[band]\nnimages = -2147483649.0\n", "nimages", Reason::OutOfRange},
+        {"[band]\nnimages = 4294967296\n", "nimages", Reason::OutOfRange},
+        {"[band]\nnimages = 7.5\n", "nimages", Reason::NotIntegral},
+        {"[band]\nnimages = inf\n", "nimages", Reason::NotFinite},
+        {"[band]\nnimages = -inf\n", "nimages", Reason::NotFinite},
+        {"[band]\nnimages = nan\n", "nimages", Reason::NotFinite},
+        {"[run]\nseed = -1.0\n", "seed", Reason::OutOfRange},
+        {"[run]\nseed = -0.5\n", "seed", Reason::NotIntegral},
+        {"[band.mmf]\nmax_steps = 9223372036854775808.0\n", "max_steps",
+         Reason::OutOfRange},
+        {"[band.mmf]\nmax_steps = -9223372036854777856.0\n", "max_steps",
+         Reason::OutOfRange},
+        {"[band.lbfgs]\nsketch_seed = 18446744073709551616.0\n", "sketch_seed",
+         Reason::OutOfRange},
+        {"[band.lbfgs]\nsketch_seed = -1\n", "sketch_seed", Reason::OutOfRange},
+        {"[oracle.parameters.metatomic]\n"
+         "n_symmetry_rotations = 9223372036854775808.0\n",
+         "n_symmetry_rotations", Reason::OutOfRange},
+        {"[oracle.parameters.metatomic]\nn_symmetry_rotations = 1.5\n",
+         "n_symmetry_rotations", Reason::NotIntegral}};
+    for (const auto& [text, key, reason]: cases) {
+        SCOPED_TRACE(text);
+        const auto path = writeTempToml(text);
+        capnp::MallocMessageBuilder message;
+        try {
+            gpr::io::loadInputParametersFromToml(path, message);
+            ADD_FAILURE() << "the value was accepted";
+        } catch (const gpr::io::ConfigValueRangeError& error) {
+            EXPECT_EQ(error.key(), key);
+            EXPECT_EQ(error.reason(), reason);
+        } catch (const std::exception& error) {
+            ADD_FAILURE() << "untyped error: " << error.what();
         }
         std::remove(path.c_str());
     }

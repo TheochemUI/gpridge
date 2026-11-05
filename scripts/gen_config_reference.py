@@ -304,6 +304,8 @@ def render(rows) -> str:
         " the file value (see [[file:configuration.org][Configuration files]]).",
         "The loader rejects keys it does not list here and values of the wrong type.",
         "Reading a TOML file needs a build with =use_capnp=true=.",
+        "An integer key also takes a whole float such as =7.0=.",
+        "The loader rejects a fraction, an infinity, a NaN or a number outside the range of the key.",
         "",
         "=[oracle.parameters]= is not listed key by key: its keys are the"
         " fields of the rgpot =PotentialConfig= schema in snake case, and an"
