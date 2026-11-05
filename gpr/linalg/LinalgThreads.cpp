@@ -4,7 +4,12 @@
 #include <Eigen/Core>
 #include <atomic>
 
+#include "LocalExecutor.h"
 #include "TileParallel.h"
+
+#if defined(_OPENMP)
+#include <omp.h>
+#endif
 
 #ifdef __linux__
 #include <sched.h>
@@ -65,11 +70,15 @@ int configuredLinalgThreads() noexcept
 void configureLinalgThreads(int threads)
 {
     if (threads < 1) threads = 1;
-    // Eigen picks its GEMM and TRSM blocking from the thread count, which
-    // changes the summation order inside a product. Reproducible products
-    // run single threaded so that a result does not depend on the thread
-    // count; the library parallelizes across independent tiles instead.
-    // The library routines take the configured count in their BLAS.
+    // Eigen's GEMM blocking follows its thread count and changes the
+    // summation order inside a product. Reproducible products therefore
+    // keep one Eigen and one BLAS thread. The same requested count is the
+    // OpenMP team for the fixed-order Cholesky, the triangular solves, and
+    // the kernel and Hessian assembly loops. Those loops write independent
+    // entries or sum tiles in a fixed order, so a larger team shortens the
+    // work without moving the bits. A second BLAS team would multiply the
+    // OpenMP team and change product rounding, so it stays at one under
+    // the reproducible selection. Library mode hands this count to BLAS.
     const int product_threads =
         distributedFactorization() == DistributedFactorization::Reproducible
             ? 1
@@ -79,6 +88,15 @@ void configureLinalgThreads(int threads)
     openblas_set_num_threads(product_threads);
 #endif
     configured_threads.store(threads, std::memory_order_relaxed);
+#if defined(_OPENMP)
+    omp_set_dynamic(0);
+    // One active level: an assembly worker must not start another team on
+    // top of the factor team. The factor itself runs outside those regions.
+    omp_set_max_active_levels(1);
+    omp_set_num_threads(threads);
+#endif
+    if (LocalExecutor::parallelAvailable())
+        configureKernelThreads(threads);
 }
 
 void configureProductThreads(int threads)

@@ -806,11 +806,13 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     // and a residual below the running Neumaier correction is kept.
     EG_R.resize(KK.cols());
     const auto product_mode = linalg::productMode();
-    for (Eigen::Index col = 0; col < KK.cols(); ++col) {
-        const Eigen::VectorXd column = KK.col(col);
-        EG_R(col) = linalg::evaluateStoredProduct(
-            column.data(), a.data(), static_cast<int>(a.size()), product_mode);
-    }
+    // Columns are the energy and the force components of each test point.
+    // contractPredictionMatrix runs those dots on the OpenMP team when the
+    // measured fork cost says the team is faster. Each dot keeps its own
+    // ascending index order.
+    linalg::contractPredictionMatrix(
+        KK.data(), static_cast<int>(KK.rows()), static_cast<int>(KK.cols()),
+        a.data(), EG_R.data(), product_mode);
 #endif
 
     // E_R = EG_R(1:N_im,1);

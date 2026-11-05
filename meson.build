@@ -525,6 +525,7 @@ gpr_optim_sources = files(
     'gpr/linalg/BackendContext.cpp',
     'gpr/linalg/LocalExecutor.cpp',
     'gpr/linalg/LinalgThreads.cpp',
+    'gpr/linalg/TeamFactor.cpp',
     'gpr/linalg/EnvironmentGpuExecutor.cpp',
     'gpr/capi/gpr_optim_c.cpp',
     'gpr/neb/AcquisitionStrategy.cpp',
