@@ -63,8 +63,20 @@ def weak_cells(threads, rows_per_thread):
     return cells
 
 
+def machine_name():
+    for argv in (["hostname", "-f"], ["uname", "-n"]):
+        try:
+            proc = subprocess.run(argv, text=True, capture_output=True)
+        except FileNotFoundError:
+            continue
+        name = proc.stdout.strip()
+        if proc.returncode == 0 and name:
+            return name
+    return "unknown"
+
+
 def host_lines():
-    lines = []
+    lines = ["hostname " + machine_name()]
     lscpu = subprocess.run(["lscpu"], text=True, capture_output=True)
     if lscpu.returncode == 0:
         for raw in lscpu.stdout.splitlines():
@@ -117,8 +129,10 @@ def main():
     emit(f"HEAD {head}")
     emit(f"TREE {tree}")
     emit(f"CMD {campaign}")
-    for line in host_lines():
-        print(line)
+    host = host_lines()
+    for line in host:
+        emit(line)
+    hostname = host[0].split(" ", 1)[1]
     ladders = [
         ("strong", mixed_cells(sizes, threads)),
         ("weak", weak_cells(threads, args.rows_per_thread)),
@@ -189,7 +203,7 @@ def main():
     print(f"failures {failures}")
     print(f"timed_rows {runs}")
     code = 1 if failures else 0
-    write_summary(root / args.summary, head, tree, campaign, ops, code)
+    write_summary(root / args.summary, head, tree, campaign, ops, code, hostname)
     emit(f"EXIT {code}")
     err.close()
     return code
@@ -200,7 +214,7 @@ def median6(vals):
     return (ordered[2] + ordered[3]) / 2.0
 
 
-def write_summary(path, head, tree, campaign, ops, code):
+def write_summary(path, head, tree, campaign, ops, code, hostname):
     from collections import defaultdict
     clocks = defaultdict(list)
     for kind, n, threads, operation in ops:
@@ -209,6 +223,7 @@ def write_summary(path, head, tree, campaign, ops, code):
         f"HEAD {head}",
         f"TREE {tree}",
         f"CMD {campaign}",
+        f"hostname {hostname}",
         "clock operation",
     ]
     sizes = sorted({n for (_, n, _) in clocks})
