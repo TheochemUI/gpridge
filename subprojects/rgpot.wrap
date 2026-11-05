@@ -4,4 +4,6 @@ revision = 98b9aae119668dc9d52d1f774ae33f975474eb13
 # The UMA potential reports batched evaluation.
 # A fresh neighbor list has length 0 and a null pairs pointer. The debug
 # memset skips that pointer.
-diff_files = rgpot/uma-batched-caps.patch, rgpot/meson-eigen-fallback.patch, rgpot/vesin-null-memset.patch
+# The C++ layout check compares a table index. GCC 13.3 rejects the
+# address of a constexpr array element as a core constant expression.
+diff_files = rgpot/uma-batched-caps.patch, rgpot/meson-eigen-fallback.patch, rgpot/vesin-null-memset.patch, rgpot/cxx-layout-index.patch
