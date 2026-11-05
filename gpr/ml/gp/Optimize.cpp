@@ -28,6 +28,8 @@
 #include <utility>
 
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../../linalg/TeamFactor.h"
+#include "../PhaseTimers.h"
 #include "../../auxiliary/ForceNorm.h"
 #include "Helpers.h"
 #include "KernelGeometryIdentity.h"
@@ -433,6 +435,44 @@ void GaussianProcessRegression::recordConvergedSubsetFit(
 
 void GaussianProcessRegression::optimize(const Observation& observation)
 {
+    const auto optimize_start = std::chrono::steady_clock::now();
+    const double solve0 = linalg::teamSolveWallSeconds();
+    const double factor0 = linalg::teamFactorWallSeconds();
+    const double eigen0 = PhaseTimers::eigensolve_seconds;
+    const double kernel0 = PhaseTimers::assembly_seconds;
+    const double gradient0 = PhaseTimers::gradient_seconds;
+    const double curvature0 = PhaseTimers::curvature_seconds;
+    const double energy0 = PhaseTimers::energy_seconds;
+    const double subset0 = PhaseTimers::subset_seconds;
+    const double cache0 = PhaseTimers::cache_seconds;
+    const double descriptor0 = PhaseTimers::descriptor_seconds;
+    const double posterior0 = PhaseTimers::posterior_seconds;
+    struct ExclusiveOptimize {
+        std::chrono::steady_clock::time_point start;
+        double solve0, factor0, eigen0, kernel0, gradient0, curvature0, energy0,
+            subset0, cache0, descriptor0, posterior0;
+        ~ExclusiveOptimize()
+        {
+            const double wall = std::chrono::duration<double>(
+                                    std::chrono::steady_clock::now() - start)
+                                    .count();
+            const double nested =
+                (linalg::teamSolveWallSeconds() - solve0) +
+                (linalg::teamFactorWallSeconds() - factor0) +
+                (PhaseTimers::eigensolve_seconds - eigen0) +
+                (PhaseTimers::assembly_seconds - kernel0) +
+                (PhaseTimers::gradient_seconds - gradient0) +
+                (PhaseTimers::curvature_seconds - curvature0) +
+                (PhaseTimers::energy_seconds - energy0) +
+                (PhaseTimers::subset_seconds - subset0) +
+                (PhaseTimers::cache_seconds - cache0) +
+                (PhaseTimers::descriptor_seconds - descriptor0) +
+                (PhaseTimers::posterior_seconds - posterior0);
+            PhaseTimers::schedule_seconds += std::max(0.0, wall - nested);
+        }
+    } exclusive_optimize{optimize_start, solve0,     factor0,  eigen0,
+                         kernel0,        gradient0, curvature0, energy0,
+                         subset0,        cache0,    descriptor0, posterior0};
     detail::requireJointTrainingObservation(
         observation, "GaussianProcessRegression::optimize");
     if (atomic_environment_model_) {
@@ -557,8 +597,11 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         // Pre-cache inverse distances: positions are fixed during optimization,
         // only lengthscales change.  This avoids redundant coordinate
         // extractions and norm computations on every iteration.
-        sexpat_cov_func->cacheDistances(optimization_observation.R,
-                                        optimization_observation.R);
+        {
+            ScopedPhaseTimer cache_timer(PhaseTimers::cache_seconds);
+            sexpat_cov_func->cacheDistances(optimization_observation.R,
+                                            optimization_observation.R);
+        }
         Eigen::VectorXd optimized_parameters =
             performHyperparameterOptimization(optimization_observation);
         sexpat_cov_func->clearDistanceCache();

@@ -294,6 +294,12 @@ if get_option('use_openblas')
     else
         openblas_dep = dependency('openblas', required: true)
         gpr_optim_deps += openblas_dep
+        # Eigen's EIGEN_USE_LAPACKE calls the C wrappers. Some OpenBLAS
+        # packages ship those in liblapacke rather than libopenblas.
+        lapacke_dep = cpp_compiler.find_library('lapacke', required: false)
+        if lapacke_dep.found()
+            gpr_optim_deps += lapacke_dep
+        endif
     endif
 endif
 
@@ -527,6 +533,7 @@ gpr_optim_sources = files(
     'gpr/linalg/LocalExecutor.cpp',
     'gpr/linalg/LinalgThreads.cpp',
     'gpr/linalg/TeamFactor.cpp',
+    'gpr/linalg/TeamEigen.cpp',
     'gpr/linalg/EnvironmentGpuExecutor.cpp',
     'gpr/capi/gpr_optim_c.cpp',
     'gpr/neb/AcquisitionStrategy.cpp',
