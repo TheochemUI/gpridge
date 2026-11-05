@@ -551,4 +551,8 @@ TEST(PredictProduct, CompensatedProductKeepsCancelledResiduals)
     const double window_right[] = {1.0, 1.0, 0x1.ffffffffffffep-1,
                                    1.0, 1.0, 1.0};
     EXPECT_EQ(dot(window_left, window_right, 6), 0x1p-300);
+
+    const double overflow_left[] = {0x1p1023, -0x1p1023, 0x1p-537, 0x1p-537};
+    const double overflow_right[] = {0x1p1023, 0x1p1023, 0x1p-538, 0x1p-538};
+    EXPECT_EQ(dot(overflow_left, overflow_right, 4), 0x1p-1074);
 }
