@@ -170,20 +170,27 @@ struct PhaseTimers {
 };
 
 /// Adds the enclosing scope's wall time to one accumulator.
+/// Setup, cache, descriptor, posterior, subset, eigen, kernel, and factor
+/// form one partition: a scope subtracts any of those siblings that grew
+/// inside it, so the eight sums do not cover the same seconds twice.
 class ScopedPhaseTimer {
 public:
     explicit ScopedPhaseTimer(double& accumulator,
                               const char* label = nullptr) noexcept
         : accumulator_(accumulator),
           start_(std::chrono::steady_clock::now()),
-          label_(label)
+          label_(label),
+          partition_(isPartition(accumulator))
     {
+        if (partition_) snapshot();
     }
     ~ScopedPhaseTimer()
     {
-        accumulator_ += std::chrono::duration<double>(
-                            std::chrono::steady_clock::now() - start_)
-                            .count();
+        double wall = std::chrono::duration<double>(
+                          std::chrono::steady_clock::now() - start_)
+                          .count();
+        if (partition_) wall -= children();
+        if (wall > 0.0) accumulator_ += wall;
         PhaseTimers::notePeak(
             label_ != nullptr                                 ? label_
             : &accumulator_ == &PhaseTimers::assembly_seconds ? "assembly"
@@ -198,9 +205,45 @@ public:
     ScopedPhaseTimer& operator=(const ScopedPhaseTimer&) = delete;
 
 private:
+    static double* const* partitionTimers() noexcept
+    {
+        static double* const timers[] = {
+            &PhaseTimers::setup_seconds,      &PhaseTimers::cache_seconds,
+            &PhaseTimers::descriptor_seconds, &PhaseTimers::posterior_seconds,
+            &PhaseTimers::subset_seconds,     &PhaseTimers::eigensolve_seconds,
+            &PhaseTimers::assembly_seconds,   &PhaseTimers::cholesky_seconds};
+        return timers;
+    }
+    static constexpr int partitionCount() noexcept { return 8; }
+    static bool isPartition(const double& accumulator) noexcept
+    {
+        for (int i = 0; i < partitionCount(); ++i)
+            if (partitionTimers()[i] == &accumulator) return true;
+        return false;
+    }
+    void snapshot() noexcept
+    {
+        for (int i = 0; i < partitionCount(); ++i)
+            snap_[i] = *partitionTimers()[i];
+    }
+    double children() const noexcept
+    {
+        // Include this accumulator. Nested scopes already added their
+        // exclusive part; subtracting that growth keeps the outer scope
+        // from recording those seconds again.
+        double nested = 0.0;
+        for (int i = 0; i < partitionCount(); ++i) {
+            const double grew = *partitionTimers()[i] - snap_[i];
+            if (grew > 0.0) nested += grew;
+        }
+        return nested;
+    }
+
     double& accumulator_;
     std::chrono::steady_clock::time_point start_;
     const char* label_;
+    bool partition_ = false;
+    double snap_[8] = {};
 };
 
 /// Times the outermost posterior-variance evaluation on the stack: the

@@ -71,19 +71,13 @@ int configuredLinalgThreads() noexcept
 void configureLinalgThreads(int threads)
 {
     if (threads < 1) threads = 1;
-    // The base process never calls this function, so OpenBLAS keeps the
-    // affinity count. A one-thread OpenMP train uses that same count.
-    // Cutting it to one thread was the serial regression against the base.
-    // A requested team of two or four does not lower the vendor count
-    // either, because a shorter vendor team lost to the one-thread train
-    // at 64 rows. Eigen stays at one thread so it does not multiply the
-    // vendor team. The OpenMP team is the requested count for loops that
-    // sit outside those vendor calls.
-    const int cores = affinityCpuCount();
-    const int blas_threads = cores > 0 ? cores : 1;
+    // The requested count is the vendor team. A request for one thread
+    // leaves one BLAS thread, the same count the base cell sets. A request
+    // for two or four leaves that count, not the affinity width. Eigen
+    // stays at one thread so it does not multiply the vendor team.
     Eigen::setNbThreads(1);
 #ifdef GPR_HAVE_OPENBLAS
-    openblas_set_num_threads(blas_threads);
+    openblas_set_num_threads(threads);
 #endif
     configured_threads.store(threads, std::memory_order_relaxed);
 #if defined(_OPENMP)

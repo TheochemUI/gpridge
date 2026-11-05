@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """One fresh process per cell. Kinds alternate inside each repetition."""
 import argparse
+import math
 import subprocess
 import sys
 from pathlib import Path
@@ -34,10 +35,21 @@ def parse_pred(line):
     toks = line.split()
     if "pred_e" not in toks or "g" not in toks:
         return None
-    energy = float(toks[toks.index("pred_e") + 1])
+    try:
+        energy = float(toks[toks.index("pred_e") + 1])
+    except (ValueError, IndexError):
+        return "nonfinite"
     start = toks.index("g") + 1
-    end = toks.index("q") if "q" in toks else start + 6
-    gradient = [float(x) for x in toks[start:end]]
+    end = toks.index("q") if "q" in toks else len(toks)
+    raw = toks[start:end]
+    if len(raw) != 6:
+        return "dim"
+    try:
+        gradient = [float(x) for x in raw]
+    except ValueError:
+        return "nonfinite"
+    if not math.isfinite(energy) or any(not math.isfinite(x) for x in gradient):
+        return "nonfinite"
     return energy, gradient
 
 
@@ -76,21 +88,31 @@ def main():
                 runs += 1
                 print(f"rep {rep} kind {kind} exit {proc.returncode} {line if line else 'status missing'}")
                 parsed = parse_pred(line) if line else None
-                if parsed is None and kind != "base":
+                if parsed is None or parsed in ("dim", "nonfinite"):
                     failures += 1
-                elif parsed is not None:
+                    print(f"pred_reject kind {kind} n {n} threads {t} cause {parsed}")
+                else:
                     preds.append((kind, n, t, parsed))
             sys.stderr.write(proc.stderr)
     base = {}
     for kind, n, t, pred in preds:
         if kind == "base" and n not in base:
             base[n] = pred
+    needed = {n for kind, n, _t, _pred in preds if kind != "base"}
+    missing = sorted(n for n in needed if n not in base)
+    for n in missing:
+        failures += 1
+        print(f"missing_base n {n}")
     mismatches = 0
     for kind, n, t, pred in preds:
         if kind == "base" or n not in base:
             continue
         energy, gradient = pred
         ref_e, ref_g = base[n]
+        if len(gradient) != len(ref_g):
+            failures += 1
+            print(f"pred_dim kind {kind} n {n} threads {t}")
+            continue
         gap = abs(energy - ref_e)
         for a, b in zip(gradient, ref_g):
             gap = max(gap, abs(a - b))
@@ -102,7 +124,7 @@ def main():
     print(f"pred_tolerance {TOL}")
     print(f"failures {failures}")
     print(f"timed_rows {runs}")
-    return 0
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":
