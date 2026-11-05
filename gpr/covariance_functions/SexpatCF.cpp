@@ -2222,7 +2222,8 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
     // which is the SCG / predict assembly. The local-oracle carve-out
     // stays gated so a distributed factor does not share the team.
 #if defined(USE_OPENMP)
-#pragma omp parallel for collapse(2) schedule(static)
+#pragma omp parallel for collapse(2) schedule(static) \
+    if (n_dims * n_pt >= omp_get_max_threads())
 #elif defined(GPR_OPENMP_LOCAL_ORACLE)
 #pragma omp parallel for collapse(2) \
     schedule(static) if (sexpat_local_oracle_active)
