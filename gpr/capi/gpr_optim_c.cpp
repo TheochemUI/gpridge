@@ -32,7 +32,9 @@
 #include "../auxiliary/MinImage.h"
 #include "../linalg/LinalgThreads.h"
 #include "../linalg/TrainingProduct.h"
+#include "../linalg/TeamFactor.h"
 #include "../ml/GaussianProcessRegression.h"
+#include "../ml/PhaseTimers.h"
 #include "../ml/StudentTProcessRegression.h"
 #include "../neb/GPNEB.h"
 #include "../neb/LazyPotentialOracle.h"
@@ -952,12 +954,29 @@ int gpr_model_train(gpr_model_t model, const double* R, const double* E,
     model->training_data = obs;
     model->n_coords = n_coords;
 
+    gpr_train_phase_reset();
     model->model->setHyperparameters(obs, model->atoms_config);
     model->model->optimize(obs);
     model->trained = true;
 
     return GPR_SUCCESS;
     GPR_CATCH
+}
+
+void gpr_train_phase_reset(void)
+{
+    gpr::PhaseTimers::reset();
+    gpr::linalg::teamSolveWallReset();
+}
+
+void gpr_train_phase_read(double* factor_s, double* solve_s, double* eigen_s,
+                          double* kernel_s, double* hessian_s)
+{
+    if (factor_s) *factor_s = gpr::PhaseTimers::cholesky_seconds;
+    if (solve_s) *solve_s = gpr::linalg::teamSolveWallSeconds();
+    if (eigen_s) *eigen_s = gpr::PhaseTimers::eigensolve_seconds;
+    if (kernel_s) *kernel_s = gpr::PhaseTimers::assembly_seconds;
+    if (hessian_s) *hessian_s = gpr::PhaseTimers::gradient_seconds;
 }
 
 int gpr_model_update(gpr_model_t model, const double* R_new,

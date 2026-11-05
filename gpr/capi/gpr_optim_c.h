@@ -54,7 +54,7 @@ extern "C" {
 
 /** ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 2
+#define GPR_C_ABI_MINOR 3
 
 /** Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -655,6 +655,21 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
  */
 int gpr_model_train(gpr_model_t model, const double* R, const double* E,
                     const double* G, int n_obs, int n_coords);
+
+/**
+ * Zero the train-phase walls. The next train or predict accumulates into
+ * a fresh sample. Any pointer passed to gpr_train_phase_read may be NULL.
+ */
+void gpr_train_phase_reset(void);
+
+/**
+ * Read the walls accumulated since the last reset.
+ * factor is the Cholesky factor, solves are the triangular substitutions,
+ * eigen is the stable-basis symmetric eigensolve, kernel is kernel assembly,
+ * hessian is the hyperparameter gradient.
+ */
+void gpr_train_phase_read(double* factor_s, double* solve_s, double* eigen_s,
+                          double* kernel_s, double* hessian_s);
 
 /**
  * Incremental update: append observations and retrain.
