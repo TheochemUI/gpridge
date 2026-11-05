@@ -2413,6 +2413,15 @@ Eigen::VectorXd StableBasisND::predictEnergyAffine(
     return (A_E * W_) * b;
 }
 
+Eigen::VectorXd StableBasisND::energyAffineDesignRow(
+    const Eigen::MatrixXd& Ustar, const Eigen::MatrixXd& residuals) const
+{
+    Eigen::MatrixXd A_E;
+    designAtAffineEnergy(Ustar, residuals, A_E);
+    if (A_E.rows() < 1) return {};
+    return (A_E * W_).row(0).transpose();
+}
+
 Eigen::MatrixXd StableBasisND::predictGradientAffine(
     const Eigen::MatrixXd& Ustar, const Eigen::MatrixXd& residuals,
     const Eigen::MatrixXd& basis, const Eigen::VectorXd& b) const

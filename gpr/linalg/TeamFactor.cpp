@@ -40,7 +40,7 @@ int teamNow()
 #endif
 }
 
-// Vendor BLAS already holds the affinity count. A second OpenMP fork
+// Vendor BLAS already holds the requested count. A second OpenMP fork
 // around that work is not started. There is no flop cutoff and no saved
 // timing. The argument stays so callers can pass a count without a
 // second policy living in the caller.

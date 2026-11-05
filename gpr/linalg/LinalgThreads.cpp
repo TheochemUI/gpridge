@@ -76,8 +76,9 @@ void configureLinalgThreads(int threads)
     // for two or four leaves that count, not the affinity width. Eigen
     // stays at one thread so it does not multiply the vendor team.
     Eigen::setNbThreads(1);
+    const int vendor = threads;
 #ifdef GPR_HAVE_OPENBLAS
-    openblas_set_num_threads(threads);
+    openblas_set_num_threads(vendor);
 #endif
     configured_threads.store(threads, std::memory_order_relaxed);
 #if defined(_OPENMP)
@@ -85,7 +86,7 @@ void configureLinalgThreads(int threads)
     // One active level: an assembly worker must not start another team on
     // top of the factor team. The factor itself runs outside those regions.
     omp_set_max_active_levels(1);
-    omp_set_num_threads(threads);
+    omp_set_num_threads(vendor);
 #endif
     if (LocalExecutor::parallelAvailable())
         configureKernelThreads(threads);

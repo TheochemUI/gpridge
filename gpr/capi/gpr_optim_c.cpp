@@ -1072,6 +1072,43 @@ int gpr_model_predict(gpr_model_t model, const double* R_query, double* E_out,
     GPR_CATCH
 }
 
+int gpr_model_prediction_factors(gpr_model_t model, const double* R_query,
+                                 int n_coords, double* energy, double* scale,
+                                 double* mean, double* kstar, double* weights,
+                                 int capacity, int* order)
+{
+    GPR_TRY
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!model->trained || model->model == nullptr)
+        return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!R_query || !energy || !scale || !mean || !kstar || !weights || !order)
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (n_coords != model->n_coords || capacity <= 0)
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+
+    gpr::Observation query;
+    query.R = Eigen::Map<const gpr::FieldMatrixd>(R_query, 1, n_coords);
+    model->model->calculatePotentialDispatched(query);
+    if (query.E.size() < 1 || !std::isfinite(query.E(0, 0)))
+        return GPR_FAIL(GPR_ERR_INTERNAL);
+    *energy = query.E(0, 0);
+    Eigen::VectorXd design;
+    Eigen::VectorXd coeff;
+    if (!model->model->hssvdEnergyDesign(query.R, design, coeff))
+        return GPR_FAIL(GPR_ERR_INTERNAL);
+    if (design.size() > capacity) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    const int n = static_cast<int>(design.size());
+    *order = n;
+    *scale = model->model->outputScale();
+    *mean = model->model->outputMean();
+    for (int i = 0; i < n; ++i) {
+        kstar[i] = design(i);
+        weights[i] = coeff(i);
+    }
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
 int gpr_model_predict_variance(gpr_model_t model, const double* R_query,
                                double* var_E_out, double* var_G_out,
                                int n_coords)

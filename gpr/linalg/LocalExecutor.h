@@ -13,6 +13,11 @@
 #include <omp.h>
 #endif
 
+#ifdef GPR_HAVE_OPENBLAS
+extern "C" int openblas_get_num_threads();
+extern "C" void openblas_set_num_threads(int);
+#endif
+
 #ifdef GPR_USE_STDPAR
 #include <tbb/task_arena.h>
 
@@ -42,14 +47,20 @@ public:
         requires std::invocable<Operation&, std::size_t>
     void forEach(std::size_t count, Operation&& operation) const
     {
-        // Eight tasks per thread. Fewer tasks stay on the calling thread
-        // so a short train does not start a team that loses to one thread.
+        // Eight tasks per thread. A shorter count stays on the calling
+        // thread: a team of stripes lost to one thread on this host.
+        // A team that does run holds the vendor count at one so the
+        // stripes do not multiply it, then restores that count.
         if (concurrency_ <= 1 ||
             count < static_cast<std::size_t>(concurrency_) * 8) {
             for (std::size_t index = 0; index < count; ++index)
                 operation(index);
             return;
         }
+#ifdef GPR_HAVE_OPENBLAS
+        const int saved_blas = openblas_get_num_threads();
+        if (saved_blas > 1) openblas_set_num_threads(1);
+#endif
 #ifdef GPR_USE_STDPAR
         std::vector<std::size_t> indices(count);
         std::iota(indices.begin(), indices.end(), std::size_t{0});
@@ -83,6 +94,9 @@ public:
 #else
         for (std::size_t index = 0; index < count; ++index)
             operation(index);
+#endif
+#ifdef GPR_HAVE_OPENBLAS
+        if (saved_blas > 1) openblas_set_num_threads(saved_blas);
 #endif
     }
 

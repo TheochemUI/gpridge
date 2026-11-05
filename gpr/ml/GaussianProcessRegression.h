@@ -2222,6 +2222,11 @@ public:
     {
         return hssvd_basis_;
     }
+    /// Design row and reduced coefficients of one HS-SVD energy prediction.
+    /// The standardized energy is their dot product.
+    [[nodiscard]] bool hssvdEnergyDesign(const FieldMatrixd& query,
+                                         Eigen::VectorXd& design,
+                                         Eigen::VectorXd& coeff) const;
     [[nodiscard]] double hssvdBasisConditionNumberForTesting() const noexcept
     {
         return hssvd_basis_valid_ ? hssvd_basis_.conditionNumber() : 0.0;

@@ -871,6 +871,47 @@ bool GaussianProcessRegression::refreshFullDataPosteriorHssvd()
            hssvd_p_.size() == hssvd_basis_.rank();
 }
 
+bool GaussianProcessRegression::hssvdEnergyDesign(
+    const FieldMatrixd& query, Eigen::VectorXd& design,
+    Eigen::VectorXd& coeff) const
+{
+    if (!use_hssvd_backend_ || !hssvd_basis_valid_ || query.rows() != 1)
+        return false;
+    if (hssvd_dual_kernel_) {
+        if (hssvd_dual_predict_weights_.size() == 0 || R_matrix.rows() == 0)
+            return false;
+        aux::AuxiliaryFunctionality aux;
+        EigenMatrix query_rows;
+        Eigen::VectorXd query_ind;
+        aux.assembleMatrixOfRepetitiveCoordinates(query, query_rows, query_ind);
+        EigenMatrix cross;
+        const_cast<GaussianProcessRegression*>(this)->evaluateCovarianceMatrix(
+            R_matrix, query_rows, R_indices, query_ind, cross,
+            /*serial_per_rank=*/true);
+        if (cross.rows() != hssvd_dual_predict_weights_.size() || cross.cols() < 1)
+            return false;
+        design = cross.col(0);
+        coeff = hssvd_dual_predict_weights_;
+        return true;
+    }
+    if (hssvd_p_.size() == 0 || hssvd_l_feat_.size() == 0) return false;
+    const Eigen::Index dfeat = hssvd_l_feat_.size();
+    Coord xr = query.row(0);
+    Eigen::VectorXd q;
+    EigenMatrix J;
+    InverseDistanceDescriptor::computeWithJacobian(
+        xr, sexpat_cov_func->getConfInfo(), q, J);
+    Eigen::MatrixXd Qtil(1, dfeat);
+    for (Eigen::Index k = 0; k < dfeat; ++k)
+        Qtil(0, k) = (q(k) - hssvd_mean_feat_(k)) / hssvd_l_feat_(k);
+    Eigen::MatrixXd Uq;
+    Eigen::MatrixXd Rq;
+    StableBasisND::projectToAffineSpan(Qtil, hssvd_feature_basis_, Uq, Rq);
+    design = hssvd_basis_.energyAffineDesignRow(Uq, Rq);
+    coeff = hssvd_p_;
+    return design.size() == coeff.size() && design.size() > 0;
+}
+
 void GaussianProcessRegression::predictPotentialHssvd(Observation& image1)
 {
     if (hssvd_dual_kernel_) {
