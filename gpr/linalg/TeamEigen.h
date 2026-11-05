@@ -17,4 +17,9 @@ namespace gpr::linalg {
 bool teamDivideConquerEigen(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
                             Eigen::MatrixXd& evecs);
 
+/// Covariance eigensolve used by the stable basis: LAPACK dsyevr (MRRR),
+/// range all, lower triangle, on the OpenBLAS team already configured.
+bool covarianceDsyevr(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
+                      Eigen::MatrixXd& evecs);
+
 }  // namespace gpr::linalg

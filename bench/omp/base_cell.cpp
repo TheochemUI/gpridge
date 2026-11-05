@@ -1,6 +1,9 @@
 // One-thread train on the base commit. No panel API.
 #include "gpr/capi/gpr_optim_c.h"
 
+extern "C" void openblas_set_num_threads(int);
+extern "C" int openblas_get_num_threads();
+
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -22,6 +25,13 @@ int main(int argc, char** argv)
     const int n = argInt(argc, argv, "--n", 32);
     const int seed = argInt(argc, argv, "--seed", 2183);
     const int steps = argInt(argc, argv, "--steps", -1);
+    openblas_set_num_threads(1);
+    const int blas_now = openblas_get_num_threads();
+    std::fprintf(stderr, "blas_set requested 1 measured %d\n", blas_now);
+    if (blas_now != 1) {
+        std::printf("status 1 fail blas\n");
+        return 1;
+    }
     const int coords = 6;
     std::mt19937 rng(static_cast<unsigned>(seed));
     std::uniform_real_distribution<double> noise(-0.02, 0.02);
@@ -72,8 +82,8 @@ int main(int argc, char** argv)
         trained == 0 ? gpr_model_predict(model, mean.data(), &pred_e, pred_g, coords)
                      : 1;
     const int status = (trained == 0 && predict_ok == 0 && std::isfinite(pred_e)) ? 0 : 1;
-    std::printf("status %d n %d threads 1 library 0 base 1 train %.9f pred_e %.17g g",
-                status, n, train, pred_e);
+    std::printf("status %d n %d threads 1 library 0 base 1 train %.9f blas %d pred_e %.17g g",
+                status, n, train, openblas_get_num_threads(), pred_e);
     for (double v : pred_g) std::printf(" %.17g", v);
     std::printf("\n");
     gpr_model_destroy(model);

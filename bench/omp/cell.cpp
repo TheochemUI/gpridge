@@ -103,6 +103,12 @@ int main(int argc, char** argv)
         std::printf("status 1 fail setup\n");
         return 1;
     }
+    const int blas_now = openblas_get_num_threads();
+    std::fprintf(stderr, "blas_set requested %d measured %d\n", threads, blas_now);
+    if (blas_now != threads) {
+        std::printf("status 1 fail blas\n");
+        return 1;
+    }
     std::vector<double> R, E, G;
     makeData(n, static_cast<unsigned>(seed), R, E, G);
     gpr_atoms_t atoms = gpr_atoms_create_simple(2);
@@ -134,8 +140,10 @@ int main(int argc, char** argv)
     gpr_train_phase_read_leaves(&setup, &descriptor, &posterior, &subset,
                                 &objective, &condition, &cache, &curvature,
                                 &energy_s, &schedule);
-    const double named = factor + solve + eigen + kernel + gradient + curvature +
-                         energy_s + schedule + setup + cache + descriptor +
+    // Disjoint leaves only. Solve, gradient, curvature, energy, and
+    // schedule stay on the line as nested diagnostics and do not enter
+    // the ratio.
+    const double named = factor + eigen + kernel + setup + cache + descriptor +
                          posterior + subset;
     const double coverage = train > 0 ? named / train : 0;
     double pred_e = 0;
@@ -157,12 +165,15 @@ int main(int argc, char** argv)
         std::printf(
             "status %d n %d threads %d library %d converged %d train %.9f "
             "solve %.9f factor %.9f eigen %.9f kernel %.9f gradient %.9f "
-            "curvature %.9f energy_s %.9f schedule %.9f coverage %.9f "
+            "curvature %.9f energy_s %.9f schedule %.9f "
+            "setup %.9f cache %.9f descriptor %.9f posterior %.9f subset %.9f "
+            "coverage %.9f "
             "iters %d reason %s blas %d pred_e %.17g g",
             status, n, threads, library, converged ? 1 : 0, train, solve, factor,
-            eigen, kernel, gradient, curvature, energy_s, schedule, coverage,
-            iters, reason != nullptr ? reason : "unset",
-            openblas_get_num_threads(), pred_e);
+            eigen, kernel, gradient, curvature, energy_s, schedule, setup, cache,
+            descriptor, posterior, subset, coverage, iters,
+            reason != nullptr ? reason : "unset", openblas_get_num_threads(),
+            pred_e);
         for (double v : pred_g) std::printf(" %.17g", v);
         std::printf(" q");
         for (double v : mean) std::printf(" %.17g", v);
