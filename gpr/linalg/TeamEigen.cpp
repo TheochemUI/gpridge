@@ -83,7 +83,9 @@ bool reduceAndSolve(std::vector<double> a, int n, std::vector<double>& evals,
             double* v = panel + kb;
             double* ww = w.data() + kb;
 #if defined(USE_OPENMP)
-#pragma omp parallel for schedule(static)
+            const bool parallel_tiles =
+                trail >= kUpdateTile * omp_get_max_threads();
+#pragma omp parallel for schedule(static) if (parallel_tiles)
 #endif
             for (int i0 = 0; i0 < trail; i0 += kUpdateTile) {
                 const int rows = std::min(kUpdateTile, trail - i0);
