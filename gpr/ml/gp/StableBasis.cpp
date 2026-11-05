@@ -465,20 +465,24 @@ bool fastAllEigenpairs(const linalg::MpiContext& process_group,
         note_eigen();
         return true;
     }
-    // Divide-and-conquer on the OpenMP team. Each trailing entry subtracts
-    // its panel products in ascending order, and the BLAS products inside
-    // the panel stay on one thread, so the eigenpairs match a team of one.
-    // MRRR remains the fallback when that driver is unavailable.
+    // MRRR (dsyevr) on the OpenBLAS affinity team. That is the driver
+    // the base process uses, and it is faster than dsyevd on this
+    // covariance. dsyevd remains the fallback. Neither call pins the
+    // vendor team to one thread.
+    const bool valid =
+        LapackRrrLib::instance().allEigenpairs(sym, evals, evecs);
+    if (valid) {
+        if (driver_name != nullptr) *driver_name = "dsyevr";
+        note_eigen();
+        return true;
+    }
     if (linalg::teamDivideConquerEigen(sym, evals, evecs)) {
         if (driver_name != nullptr) *driver_name = "dsyevd";
         note_eigen();
         return true;
     }
-    const bool valid =
-        LapackRrrLib::instance().allEigenpairs(sym, evals, evecs);
-    if (valid && driver_name != nullptr) *driver_name = "dsyevr";
     note_eigen();
-    return valid;
+    return false;
 }
 
 // Eigenpairs with eigenvalue > min_eval, ascending. cuSOLVER syevd computes the

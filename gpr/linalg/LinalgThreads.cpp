@@ -71,22 +71,19 @@ int configuredLinalgThreads() noexcept
 void configureLinalgThreads(int threads)
 {
     if (threads < 1) threads = 1;
-    // Eigen's GEMM blocking follows its thread count and changes the
-    // summation order inside a product. Reproducible products therefore
-    // keep one Eigen and one BLAS thread. The same requested count is the
-    // OpenMP team for the fixed-order Cholesky, the triangular solves, and
-    // the kernel and Hessian assembly loops. Those loops write independent
-    // entries or sum tiles in a fixed order, so a larger team shortens the
-    // work without moving the bits. A second BLAS team would multiply the
-    // OpenMP team and change product rounding, so it stays at one under
-    // the reproducible selection. Library mode hands this count to BLAS.
-    const int product_threads =
-        distributedFactorization() == DistributedFactorization::Reproducible
-            ? 1
-            : threads;
-    Eigen::setNbThreads(product_threads);
+    // The base process never calls this function, so OpenBLAS keeps the
+    // affinity count. A one-thread OpenMP train uses that same count.
+    // Cutting it to one thread was the serial regression against the base.
+    // A requested team of two or four does not lower the vendor count
+    // either, because a shorter vendor team lost to the one-thread train
+    // at 64 rows. Eigen stays at one thread so it does not multiply the
+    // vendor team. The OpenMP team is the requested count for loops that
+    // sit outside those vendor calls.
+    const int cores = affinityCpuCount();
+    const int blas_threads = cores > 0 ? cores : 1;
+    Eigen::setNbThreads(1);
 #ifdef GPR_HAVE_OPENBLAS
-    openblas_set_num_threads(product_threads);
+    openblas_set_num_threads(blas_threads);
 #endif
     configured_threads.store(threads, std::memory_order_relaxed);
 #if defined(_OPENMP)

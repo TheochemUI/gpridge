@@ -2,6 +2,8 @@
 #include "gpr/capi/gpr_optim_c.h"
 #include "gpr/linalg/TeamFactor.h"
 
+extern "C" int openblas_get_num_threads();
+
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -91,15 +93,15 @@ int main(int argc, char** argv)
     const int threads = argInt(argc, argv, "--threads", 1);
     const int library = argInt(argc, argv, "--library", 0);
     const int seed = argInt(argc, argv, "--seed", 2183);
-    const int steps = argInt(argc, argv, "--steps", 4);
-    const bool converged = argInt(argc, argv, "--converged", 0) != 0;
+    const int steps = argInt(argc, argv, "--steps", -1);
+    const bool converged = steps < 0 || argInt(argc, argv, "--converged", 0) != 0;
     const int coords = 6;
 
     if (gpr_set_linalg_mode("reproducible") != 0 ||
         gpr_set_library_serial(library) != 0 ||
         gpr_set_linalg_threads(threads) != 0) {
         std::printf("status 1 fail setup\n");
-        return 0;
+        return 1;
     }
     std::vector<double> R, E, G;
     makeData(n, static_cast<unsigned>(seed), R, E, G);
@@ -107,8 +109,6 @@ int main(int argc, char** argv)
     gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
     gpr_model_config_t config = gpr_model_config_defaults();
     if (!converged) {
-        // Four steps: one step for each training size on the ladder, so
-        // every size does the same optimizer work.
         config.max_iter = steps;
         config.tol_func = 0;
         config.tol_sol = 0;
@@ -117,7 +117,7 @@ int main(int argc, char** argv)
     if (atoms == nullptr || model == nullptr ||
         gpr_model_init(model, &config, atoms) != 0) {
         std::printf("status 1 fail init\n");
-        return 0;
+        return 1;
     }
     gpr_train_phase_reset();
     const auto t0 = std::chrono::steady_clock::now();
@@ -152,15 +152,20 @@ int main(int argc, char** argv)
         const double ferr = forceError(mean.data(), pred_g);
         const int finite = std::isfinite(pred_e);
         const int status = (trained == 0 && predict_ok == 0 && finite) ? 0 : 1;
+        const int iters = gpr_model_fit_iterations(model);
+        const char* reason = gpr_model_fit_stop_reason(model);
         std::printf(
             "status %d n %d threads %d library %d converged %d train %.9f "
             "solve %.9f factor %.9f eigen %.9f kernel %.9f gradient %.9f "
             "curvature %.9f energy_s %.9f schedule %.9f coverage %.9f "
-            "pred_e %.17g g",
+            "iters %d reason %s blas %d pred_e %.17g g",
             status, n, threads, library, converged ? 1 : 0, train, solve, factor,
             eigen, kernel, gradient, curvature, energy_s, schedule, coverage,
-            pred_e);
+            iters, reason != nullptr ? reason : "unset",
+            openblas_get_num_threads(), pred_e);
         for (double v : pred_g) std::printf(" %.17g", v);
+        std::printf(" q");
+        for (double v : mean) std::printf(" %.17g", v);
         std::printf(" force_err %.9e mhz %.3f\n", ferr, meanCpuMhz());
     } else {
         std::printf("status 1 n %d threads %d library %d converged %d train %.9f "
@@ -169,8 +174,8 @@ int main(int argc, char** argv)
     }
     gpr_model_destroy(model);
     gpr_atoms_destroy(atoms);
-    if (library == 0 && threads == 1 && !converged)
+    if (library == 0 && threads == 1)
         std::fprintf(stderr, "panel_bits %d\n",
                      gpr::linalg::teamPanelBitsIndependent() ? 1 : 0);
-    return 0;
+    return trained == 0 && predict_ok == 0 ? 0 : 1;
 }

@@ -55,6 +55,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     double tmp = 0.;
 
     [[maybe_unused]] uint8_t exit_code = 0;
+    const char* reason = "running";
 
     const MapObjectiveConfig map_cfg =
         objective_config != nullptr
@@ -401,6 +402,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     if (settings.common.max_iter > 0 &&
         iter_counter == settings.common.max_iter) {
         exit_code = 0;
+        reason = "budget";
         this->failedOptim = true;
         this->exhaustedIterationBudget = true;
         if (settings.common.report_level >= 1) {
@@ -424,6 +426,14 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                      static_cast<unsigned>(exit_code), f_new,
                      r.size() > 0 ? r.lpNorm<Eigen::Infinity>() : 0.0);
     }
+
+    if (!this->exhaustedIterationBudget) {
+        if (exit_code == 2) reason = "tolerances";
+        else if (this->failedOptim) reason = "numerical";
+        else reason = "gradient";
+    }
+    this->completedIterations = static_cast<int>(iter_counter);
+    this->stopReason = reason;
 
     if (settings.common.report_level >= 1) log_man << "\n";
 }

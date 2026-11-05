@@ -662,6 +662,11 @@ int gpr_model_train(gpr_model_t model, const double* R, const double* E,
  */
 void gpr_train_phase_reset(void);
 
+/** Iterations the last train ran, or -1 when the model is missing. */
+int gpr_model_fit_iterations(gpr_model_t model);
+/** Stop reason of the last train: tolerances, gradient, budget, numerical. */
+const char* gpr_model_fit_stop_reason(gpr_model_t model);
+
 /**
  * Read the walls accumulated since the last reset.
  * factor is the Cholesky factor, solves are the triangular substitutions,

@@ -42,10 +42,9 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
         return true;
     }
 #if defined(USE_OPENMP)
-    // One BLAS thread. The library serial flag selects Eigen's factor so a
-    // scaling note can time that path beside the panel factor. With the
-    // flag clear, dpotrf (or the fixed-order fallback) writes the same
-    // factor at every OpenMP team size.
+    // The library serial flag selects Eigen's factor so a scaling note
+    // can time that path beside the panel factor. With the flag clear,
+    // dpotrf runs on the affinity team.
     if (!librarySerialKernels()) {
         EigenMatrix lower = EigenMatrix::NullaryExpr(
             C.rows(), C.cols(), [&](Eigen::Index i, Eigen::Index j) {
