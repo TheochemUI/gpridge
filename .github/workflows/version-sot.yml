@@ -1,0 +1,26 @@
+name: Version
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  version-sot:
+    name: Version copies and changelog fragments
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Pixi
+        uses: prefix-dev/setup-pixi@v0.9.0
+        with:
+          environments: docs
+          cache: true
+          cache-write: ${{ github.event_name == 'push' && github.ref_name == 'main' }}
+
+      - name: Check the copies of the meson.build version
+        run: pixi run --locked -e docs python scripts/check_version_sot.py
+
+      - name: Render the changelog fragments
+        run: pixi run --locked -e docs towncrier build --draft
