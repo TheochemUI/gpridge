@@ -2223,15 +2223,12 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
     const auto n_pt = conf_info.n_pt;
     DK_pt.resize(n_dims * n_pt);
 
-    // Project-level OpenMP parallelizes this product on the eigen build,
-    // which is the SCG / predict assembly. The local-oracle carve-out
-    // stays gated so a distributed factor does not share the team.
-#if defined(USE_OPENMP)
+    // The SCG assembly stays on the calling thread. A team around this
+    // product made the one-thread train slower than the base process.
+    // The local-oracle path still uses its own gate.
+#if defined(USE_OPENMP) || defined(GPR_OPENMP_LOCAL_ORACLE)
 #pragma omp parallel for collapse(2) schedule(static) \
-    if (n_dims * n_pt >= 4096)
-#elif defined(GPR_OPENMP_LOCAL_ORACLE)
-#pragma omp parallel for collapse(2) \
-    schedule(static) if (sexpat_local_oracle_active)
+    if (sexpat_local_oracle_active)
 #endif
     for (Index_t n = 0; n < n_dims; ++n) {
         for (Index_t pt = 0; pt < n_pt; ++pt) {

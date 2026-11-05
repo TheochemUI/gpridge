@@ -963,6 +963,19 @@ int gpr_model_train(gpr_model_t model, const double* R, const double* E,
     GPR_CATCH
 }
 
+int gpr_model_fit_iterations(gpr_model_t model)
+{
+    if (model == nullptr || model->model == nullptr) return -1;
+    return model->model->lastFitIterations();
+}
+
+const char* gpr_model_fit_stop_reason(gpr_model_t model)
+{
+    if (model == nullptr || model->model == nullptr) return "missing";
+    const char* reason = model->model->lastFitStopReason();
+    return reason != nullptr ? reason : "unset";
+}
+
 void gpr_train_phase_reset(void)
 {
     gpr::PhaseTimers::reset();

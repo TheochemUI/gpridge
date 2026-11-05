@@ -10,8 +10,20 @@ def median6(vals):
     return (ordered[2] + ordered[3]) / 2.0
 
 
+def prediction(line):
+    toks = line.split()
+    if "pred_e" not in toks or "g" not in toks:
+        return None
+    energy = float(toks[toks.index("pred_e") + 1])
+    start = toks.index("g") + 1
+    stop = toks.index("q") if "q" in toks else start + 6
+    gradient = [float(x) for x in toks[start:stop]]
+    return energy, gradient
+
+
 def main(path):
     trains = defaultdict(list)
+    preds = []
     with open(path) as handle:
         for line in handle:
             if not line.startswith("rep "):
@@ -24,6 +36,25 @@ def main(path):
             threads = int(toks[toks.index("threads") + 1])
             train = float(toks[toks.index("train") + 1])
             trains[(kind, n, threads)].append(train)
+            parsed = prediction(line)
+            if parsed is not None:
+                preds.append((kind, n, parsed))
+    base = {}
+    for kind, n, parsed in preds:
+        if kind == "base" and n not in base:
+            base[n] = parsed
+    mismatches = 0
+    for kind, n, parsed in preds:
+        if kind == "base" or n not in base:
+            continue
+        energy, gradient = parsed
+        ref_e, ref_g = base[n]
+        gap = abs(energy - ref_e)
+        for left, right in zip(gradient, ref_g):
+            gap = max(gap, abs(left - right))
+        if gap > 5e-9:
+            mismatches += 1
+    print(f"pred_mismatches {mismatches}")
     sizes = sorted({n for (_, n, _) in trains})
     for n in sizes:
         panel1 = median6(trains[("panel", n, 1)])

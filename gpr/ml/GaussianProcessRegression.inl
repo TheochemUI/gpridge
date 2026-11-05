@@ -155,7 +155,7 @@ GaussianProcessRegression::applyCovarianceFunction(
         // Per-iteration work buffers are firstprivate. On a distributed
         // reduce the team stays off so the owner ids stay in loop order.
 #if (defined(GPR_OPENMP_LOCAL_ORACLE) || defined(USE_OPENMP)) && defined(_OPENMP)
-#pragma omp parallel for schedule(dynamic) if (assembly_team && uDdim.size() >= 4096)   \
+#pragma omp parallel for schedule(dynamic) if (assembly_team && omp_get_max_threads() > 1 && uDdim.size() >= 4096)   \
     firstprivate(x_loc_1, x_loc_2, dims1, dims2, Kdf, Kdf2, D)  \
     shared(Ktemp, cov_func, x, ind_Ddim, uDdim, x_loc_0, _mpi_blk)
 #endif

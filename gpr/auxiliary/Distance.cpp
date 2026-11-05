@@ -726,7 +726,7 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                                         n1, scratch_invr1_.data(), box);
                 const double* const invr1 = scratch_invr1_.data();
 #ifdef USE_OPENMP
-#pragma omp parallel for schedule(static) if (n1 >= 4096)
+#pragma omp parallel for schedule(static) if (n1 >= 4096 && omp_get_max_threads() > 1)
 #endif
                 for (Eigen::Index n = 0; n < n1; ++n) {
                     const double invr_ij_1 = invr1[n];
@@ -786,7 +786,7 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                                         n1, scratch_invr1_.data(), box);
                 const double* const invr1 = scratch_invr1_.data();
 #ifdef USE_OPENMP
-#pragma omp parallel for schedule(static) if (n1 >= 4096)
+#pragma omp parallel for schedule(static) if (n1 >= 4096 && omp_get_max_threads() > 1)
 #endif
                 for (Eigen::Index n = 0; n < n1; ++n) {
                     const double invr_ij_1 = invr1[n];
@@ -887,7 +887,7 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                                         n1, scratch_invr1_.data(), box);
                 const double* const invr1 = scratch_invr1_.data();
 #ifdef USE_OPENMP
-#pragma omp parallel for schedule(static) if (n1 >= 4096)
+#pragma omp parallel for schedule(static) if (n1 >= 4096 && omp_get_max_threads() > 1)
 #endif
                 for (Eigen::Index n = 0; n < n1; ++n) {
                     const double invr_ij_1 = invr1[n];
@@ -944,7 +944,7 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                                         n1, scratch_invr1_.data(), box);
                 const double* const invr1 = scratch_invr1_.data();
 #ifdef USE_OPENMP
-#pragma omp parallel for schedule(static) if (n1 >= 4096)
+#pragma omp parallel for schedule(static) if (n1 >= 4096 && omp_get_max_threads() > 1)
 #endif
                 for (Eigen::Index n = 0; n < n1; ++n) {
                     const double invr_ij_1 = invr1[n];
@@ -1213,7 +1213,7 @@ void Distance::accumulateCachedSquaredDistances(
         const double* ir2 = cache_.invr_x2[p].data();
 
 #ifdef USE_OPENMP
-#pragma omp parallel for schedule(static) if (n1 >= 4096)
+#pragma omp parallel for schedule(static) if (n1 >= 4096 && omp_get_max_threads() > 1)
 #endif
         for (Eigen::Index n = 0; n < n1; ++n) {
             const double invr_ij_1 = ir1[n];
