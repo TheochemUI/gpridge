@@ -1653,7 +1653,9 @@ TEST_CASE("StableBasisND: LAPACK RRR dual weights match exact posterior action",
 
     constexpr double sigma2 = 2.0e-6;
     constexpr double sv_abs_tol = 0.0;
-    constexpr double sv_chop_tol =
+    // std::sqrt becomes constexpr only in C++26 (P1383R2); clang rejects it
+    // in a constant expression before that.
+    const double sv_chop_tol =
         std::sqrt(std::numeric_limits<double>::epsilon());
     gpr::StableBasisND exact;
     exact.factorizeKernel(K, /*sv_rtol=*/1.0e-13, sv_abs_tol, sv_chop_tol);
