@@ -693,10 +693,11 @@ CliArgs parseCli(int argc, char** argv)
 
     parser.add(Option("--predict-sum")
                    .argName("compensated|scheme1|scheme2|kernel_float")
-                   .help("Predict product. compensated is the Neumaier sum and "
-                         "the default. scheme1 is Ozaki Scheme I, scheme2 is "
-                         "Ozaki Scheme II, and kernel_float is the Scheme II "
-                         "product formed with kernel_float vectors.")
+                   .help("Predict product. compensated sums each TwoProductFMA "
+                         "expansion and rounds once, and is the default. "
+                         "scheme1 is Ozaki Scheme I, scheme2 is Ozaki Scheme "
+                         "II, and kernel_float is the Scheme II product formed "
+                         "with kernel_float vectors.")
                    .handler([](std::string_view value) {
                        const std::string text(value);
                        if (!gpr::linalg::selectPredictProduct(text.c_str())) {

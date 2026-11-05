@@ -15,6 +15,7 @@
 
 #include "../../../gpr/linalg/CertifiedProduct.h"
 #include "../../../gpr/linalg/CompensatedSum.h"
+#include "../../../gpr/linalg/ExactSum.h"
 #include "../../../gpr/linalg/OzakiScheme.h"
 #include "../../../gpr/linalg/OzakiSchemeII.h"
 #include "gpr/auxiliary/PairCutoff.h"
@@ -317,16 +318,17 @@ TEST(PredictProduct, BatchesKeepIndependentLengthsAndCancellation)
 TEST(PredictProduct, BatchedPredictionsPreserveEachSelectedArithmetic)
 {
     using namespace gpr::linalg;
-    PredictProduct rounded(ProductMode::Compensated),
+    PredictProduct compensated(ProductMode::Compensated),
         exact(ProductMode::SchemeII);
-    for (auto* product: {&rounded, &exact}) {
+    for (auto* product: {&compensated, &exact}) {
         product->addProduct(0x1.0000000000001p0, 0x1.ffffffffffffep-1);
         product->addProduct(-1.0, 1.0);
     }
     std::vector<double> values;
-    PredictProduct::evaluateTogether({&rounded, &exact}, values);
+    PredictProduct::evaluateTogether({&compensated, &exact}, values);
     ASSERT_EQ(values.size(), 2);
-    EXPECT_EQ(values[0], 0.0);
+    // Both keep the FMA residual. Summing only fl(a*b) returned 0.
+    EXPECT_EQ(values[0], -0x1p-104);
     EXPECT_EQ(values[1], -0x1p-104);
     PredictProduct::evaluateTogether({}, values);
     EXPECT_TRUE(values.empty());
@@ -496,4 +498,49 @@ TEST(PredictProduct, EmptyKernelFloatBatchIsZero)
     EXPECT_EQ(values[0], 0.0);
     std::cout << "empty_kernel_float=" << stored << " together=" << values[0]
               << std::endl;
+}
+
+TEST(PredictProduct, CompensatedProductKeepsCancelledResiduals)
+{
+    const auto dot = [](const double* left, const double* right, int length) {
+        gpr::linalg::PredictProduct product(
+            gpr::linalg::ProductMode::Compensated);
+        gpr::linalg::ExactSum exact;
+        __float128 wide = 0;
+        for (int i = 0; i < length; ++i) {
+            product.addProduct(left[i], right[i]);
+            exact.addProduct(left[i], right[i]);
+            wide += static_cast<__float128>(left[i]) *
+                    static_cast<__float128>(right[i]);
+        }
+        const double got = product.value();
+        const double scheme =
+            gpr::linalg::schemeIIProductRaw(left, right, length);
+        const double rounded = exact.value();
+        EXPECT_EQ(scheme, rounded);
+        EXPECT_EQ(got, scheme);
+        const double wide64 = static_cast<double>(wide);
+        if (wide64 == scheme) EXPECT_EQ(got, wide64);
+        return got;
+    };
+
+    const double fma_left[] = {0x1.0000000000001p0, -1.0};
+    const double fma_right[] = {0x1.ffffffffffffep-1, 1.0};
+    EXPECT_EQ(dot(fma_left, fma_right, 2), -0x1p-104);
+
+    const double column_left[] = {0x1p54, 1.0, -0x1p54};
+    const double column_right[] = {1.0, 1.0, 1.0};
+    EXPECT_EQ(dot(column_left, column_right, 3), 1.0);
+
+    const double dot53_left[] = {0x1p53, 1.0, -0x1p53};
+    EXPECT_EQ(dot(dot53_left, column_right, 3), 1.0);
+
+    const double low_left[] = {0x1p120, 0x1p-60, -0x1p120};
+    EXPECT_EQ(dot(low_left, column_right, 3), 0x1p-60);
+
+    const double window_left[] = {1.0,       -1.0,     0x1.0000000000001p-119,
+                                  -0x1p-119, 0x1p-223, 0x1p-300};
+    const double window_right[] = {1.0, 1.0, 0x1.ffffffffffffep-1,
+                                   1.0, 1.0, 1.0};
+    EXPECT_EQ(dot(window_left, window_right, 6), 0x1p-300);
 }

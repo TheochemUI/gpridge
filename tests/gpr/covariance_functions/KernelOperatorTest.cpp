@@ -478,7 +478,9 @@ TEST(KernelOperatorTest, FittedMeanUsesSelectedPredictionProduct)
         EXPECT_EQ(predicted.tail(9).squaredNorm(), 0.0) << mode;
     }
     ASSERT_TRUE(gpr::linalg::selectPredictProduct(nullptr));
-    EXPECT_EQ(fitted(training.topRows(1))(0), 0x1p-52);
+    // Compensated mode keeps the TwoProductFMA residual and rounds once.
+    // The rounded-product sum returned 0x1p-52 on this column.
+    EXPECT_EQ(fitted(training.topRows(1))(0), 0x1.ffffffffffffep-53);
 }
 
 TEST(KernelOperatorTest, FittedSexpatHessianOwnsObservationFunctionals)
