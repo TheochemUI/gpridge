@@ -48,7 +48,8 @@ The TOML reader maps `[run]`, `[band]`, `[band.lbfgs]`, `[band.mmf]`, `[gp]`,
 `[oracle.metatomic]` and `[linalg]` through `schema/params.capnp`. Trace
 settings belong to `[run]`. Unknown enum
 names and incompatible value types raise an error. The loader reads the
-supported keys in those tables; unrecognized keys are ignored. The
+supported keys in those tables and rejects any other key there or at the
+top level. The
 {doc}`TOML configuration keys <config_keys>` page lists every key with its
 type, gprn flag, default and meaning.
 
