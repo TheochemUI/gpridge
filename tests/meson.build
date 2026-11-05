@@ -1204,6 +1204,48 @@ executable(
     link_language: 'cpp',
 )
 
+mpfr_dep = dependency('mpfr', required: false)
+predict_residual_cpp_args = test_args
+predict_residual_deps = []
+if mpfr_dep.found()
+    predict_residual_cpp_args += ['-DGPR_HAS_MPFR=1']
+    predict_residual_deps += mpfr_dep
+endif
+
+predict_residual_gate = executable(
+    'test_predict_residual_gate',
+    files('gpr/linalg/PredictProductResidualGate.cpp'),
+    include_directories: gpr_optim_incdirs,
+    dependencies: predict_residual_deps,
+    cpp_args: predict_residual_cpp_args,
+    link_language: 'cpp',
+)
+test(
+    'test_predict_residual_gate',
+    predict_residual_gate,
+    workdir: meson.project_source_root(),
+    timeout: 60,
+)
+
+mpmath_probe = run_command(
+    find_program('python3'),
+    '-c',
+    'import mpmath',
+    check: false,
+)
+if mpmath_probe.returncode() == 0
+    test(
+        'test_predict_residual_mpmath',
+        find_program('python3'),
+        args: [
+            files('gpr/linalg/predict_residual_mpmath.py'),
+            predict_residual_gate,
+        ],
+        workdir: meson.project_source_root(),
+        timeout: 120,
+    )
+endif
+
 escape_runtime_fixture = shared_library(
     'escape_runtime_fixture',
     'gpr/neb/EscapeRuntimeFixture.cpp',
