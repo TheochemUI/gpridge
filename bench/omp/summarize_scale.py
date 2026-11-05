@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reprint type-7 train medians from a scale log."""
+"""Reprint type-7 operation medians from a scale log."""
 
 import sys
 from collections import defaultdict
@@ -36,8 +36,8 @@ def main(path):
                 continue
             n = int(toks[toks.index("n") + 1])
             threads = int(toks[toks.index("threads") + 1])
-            train = float(toks[toks.index("train") + 1])
-            trains[(kind, n, threads)].append(train)
+            clock = float(toks[toks.index("operation") + 1])
+            trains[(kind, n, threads)].append(clock)
             parsed = prediction(line)
             if parsed is not None:
                 preds.append((kind, n, parsed))
@@ -56,6 +56,7 @@ def main(path):
             gap = max(gap, abs(left - right))
         if gap > 5e-9:
             mismatches += 1
+    print("clock operation")
     print(f"pred_mismatches {mismatches}")
     sizes = sorted({n for (_, n, _) in trains})
     for n in sizes:

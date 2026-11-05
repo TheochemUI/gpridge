@@ -1,5 +1,6 @@
 // OpenBLAS factor, the library dsyevr, and one library train plus predict.
 #include "gpr/capi/gpr_optim_c.h"
+#include "gpr/linalg/ExactSum.h"
 #include "gpr/linalg/OzakiSchemeII.h"
 #include "gpr/linalg/TeamEigen.h"
 
@@ -18,6 +19,69 @@ extern "C" int openblas_get_num_threads();
 extern "C" void dpotrf_(char*, int*, double*, int*, int*);
 
 namespace {
+
+void fillSpd(std::vector<double>& s, int n);
+
+struct FactorCheck {
+    double factor_res;
+    double solve_res;
+    double gram_res;
+    int info;
+};
+
+FactorCheck checkFactor(int n)
+{
+    std::vector<double> s(static_cast<std::size_t>(n) * n);
+    fillSpd(s, n);
+    std::vector<double> factor = s;
+    int info = 0;
+    char up = 'L';
+    int nn = n;
+    dpotrf_(&up, &nn, factor.data(), &nn, &info);
+    for (int j = 0; j < n; ++j)
+        for (int i = 0; i < j; ++i)
+            factor[static_cast<std::size_t>(i + j * n)] = 0.0;
+    double factor_res = 0;
+    for (int j = 0; j < n; ++j) {
+        for (int i = j; i < n; ++i) {
+            double acc = 0;
+            for (int k = 0; k <= j; ++k)
+                acc += factor[static_cast<std::size_t>(i + k * n)] *
+                       factor[static_cast<std::size_t>(j + k * n)];
+            factor_res = std::max(
+                factor_res, std::abs(acc - s[static_cast<std::size_t>(i + j * n)]));
+        }
+    }
+    std::vector<double> rhs = s;
+    const char side = 'L';
+    const char lo = 'L';
+    const char nt = 'N';
+    const char diag = 'N';
+    double one = 1;
+    double zero = 0;
+    dtrsm_(&side, &lo, &nt, &diag, &nn, &nn, &one, factor.data(), &nn, rhs.data(),
+           &nn);
+    double solve_res = 0;
+    for (int j = 0; j < n; ++j) {
+        for (int i = 0; i < n; ++i) {
+            double acc = 0;
+            for (int k = 0; k <= i; ++k)
+                acc += factor[static_cast<std::size_t>(i + k * n)] *
+                       rhs[static_cast<std::size_t>(k + j * n)];
+            solve_res = std::max(
+                solve_res, std::abs(acc - s[static_cast<std::size_t>(i + j * n)]));
+        }
+    }
+    std::vector<double> gram(static_cast<std::size_t>(n) * n);
+    char no = 'N';
+    char tr = 'T';
+    dgemm_(&no, &tr, &nn, &nn, &nn, &one, factor.data(), &nn, factor.data(), &nn,
+           &zero, gram.data(), &nn);
+    double gram_res = 0;
+    for (std::size_t i = 0; i < s.size(); ++i)
+        gram_res = std::max(gram_res, std::abs(gram[i] - s[i]));
+    return {factor_res, solve_res, gram_res, info};
+}
 
 void fillSpd(std::vector<double>& s, int n)
 {
@@ -119,6 +183,7 @@ int main()
     double gram_res = 0;
     for (std::size_t i = 0; i < s.size(); ++i)
         gram_res = std::max(gram_res, std::abs(gram[i] - s[i]));
+    const FactorCheck wide = checkFactor(32);
 
     const double x[4] = {0.0, 0.4, 0.9, 1.3};
     const double y[4] = {0.2, 0.5, 0.1, 0.8};
@@ -303,6 +368,10 @@ int main()
     std::printf("blas %d\n", openblas_get_num_threads());
     std::printf("factor_info %d factor_res %.3e solve_res %.3e gram_res %.3e\n",
                 info, factor_res, solve_res, gram_res);
+    std::printf(
+        "wide_n 32 wide_info %d wide_factor_res %.3e wide_solve_res %.3e "
+        "wide_gram_res %.3e\n",
+        wide.info, wide.factor_res, wide.solve_res, wide.gram_res);
     std::printf("dsyevr_ok %d library_dsyevr %d dsyevr_threads %d eigen_res %.3e evals",
                 eigen_ok ? 1 : 0, library_ok ? 1 : 0, dsyevr_threads, eigen_res);
     if (eigen_ok)
@@ -317,11 +386,17 @@ int main()
                              k_col.data(), alpha_out.data(), contract_n)
                        : 0.0;
     const double ozaki_pred = lib_scale * ozaki_dot + lib_mean;
+    gpr::linalg::ExactSum exact;
+    for (int i = 0; i < contract_n; ++i)
+        exact.addProduct(k_col[static_cast<std::size_t>(i)],
+                         alpha_out[static_cast<std::size_t>(i)]);
+    const double exact_pred = lib_scale * exact.value() + lib_mean;
     std::printf(
         "lib_train_ok %d lib_threads %d lib_blas %d lib_n %d "
-        "predict_api %.17g factor_api %.17g ozaki_pred %.17g lib_pred %.17g\n",
+        "predict_api %.17g factor_api %.17g ozaki_pred %.17g exact_pred %.17g "
+        "lib_pred %.17g\n",
         lib_ok ? 1 : 0, team, lib_blas, lib_n, lib_pred, factor_api, ozaki_pred,
-        lib_pred);
+        exact_pred, lib_pred);
     std::printf("lib_scale %.17g lib_mean %.17g lib_contract %.17g lib_order %d\n",
                 lib_scale, lib_mean, contract, contract_n);
     if (contract_n > 0) {
