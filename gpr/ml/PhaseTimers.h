@@ -170,9 +170,12 @@ struct PhaseTimers {
 };
 
 /// Adds the enclosing scope's wall time to one accumulator.
-/// Setup, cache, descriptor, posterior, subset, eigen, kernel, and factor
-/// form one partition: a scope subtracts any of those siblings that grew
-/// inside it, so the eight sums do not cover the same seconds twice.
+/// Setup, cache, descriptor, posterior, subset, eigen, kernel, factor,
+/// gradient, curvature, energy, and schedule form one partition. A scope
+/// subtracts any of those siblings that grew inside it, so the sums do
+/// not cover the same seconds twice. The snapshot array is private to the
+/// calling thread. OpenMP workers do not construct this timer; they join
+/// before the calling thread reads the static accumulators.
 class ScopedPhaseTimer {
 public:
     explicit ScopedPhaseTimer(double& accumulator,
@@ -211,10 +214,12 @@ private:
             &PhaseTimers::setup_seconds,      &PhaseTimers::cache_seconds,
             &PhaseTimers::descriptor_seconds, &PhaseTimers::posterior_seconds,
             &PhaseTimers::subset_seconds,     &PhaseTimers::eigensolve_seconds,
-            &PhaseTimers::assembly_seconds,   &PhaseTimers::cholesky_seconds};
+            &PhaseTimers::assembly_seconds,   &PhaseTimers::cholesky_seconds,
+            &PhaseTimers::gradient_seconds,   &PhaseTimers::curvature_seconds,
+            &PhaseTimers::energy_seconds,     &PhaseTimers::schedule_seconds};
         return timers;
     }
-    static constexpr int partitionCount() noexcept { return 8; }
+    static constexpr int partitionCount() noexcept { return 12; }
     static bool isPartition(const double& accumulator) noexcept
     {
         for (int i = 0; i < partitionCount(); ++i)
@@ -243,7 +248,7 @@ private:
     std::chrono::steady_clock::time_point start_;
     const char* label_;
     bool partition_ = false;
-    double snap_[8] = {};
+    double snap_[12] = {};
 };
 
 /// Times the outermost posterior-variance evaluation on the stack: the

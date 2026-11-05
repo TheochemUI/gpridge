@@ -12,6 +12,10 @@ extern "C" int openblas_get_num_threads();
 #include <string>
 #include <vector>
 
+#ifdef __linux__
+#include <sched.h>
+#endif
+
 namespace {
 
 int argInt(int argc, char** argv, const char* key, int fallback)
@@ -19,6 +23,18 @@ int argInt(int argc, char** argv, const char* key, int fallback)
     for (int i = 1; i + 1 < argc; ++i)
         if (std::strcmp(argv[i], key) == 0) return std::atoi(argv[i + 1]);
     return fallback;
+}
+
+int affinityCpus()
+{
+#ifdef __linux__
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    if (sched_getaffinity(0, sizeof(set), &set) != 0) return 0;
+    return CPU_COUNT(&set);
+#else
+    return 0;
+#endif
 }
 
 double meanCpuMhz()
@@ -96,6 +112,7 @@ int main(int argc, char** argv)
     const int steps = argInt(argc, argv, "--steps", -1);
     const bool converged = steps < 0 || argInt(argc, argv, "--converged", 0) != 0;
     const int coords = 6;
+    const auto op0 = std::chrono::steady_clock::now();
 
     if (gpr_set_linalg_mode("reproducible") != 0 ||
         gpr_set_library_serial(library) != 0 ||
@@ -125,6 +142,9 @@ int main(int argc, char** argv)
         std::printf("status 1 fail init\n");
         return 1;
     }
+    const double init =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - op0)
+            .count();
     gpr_train_phase_reset();
     const auto t0 = std::chrono::steady_clock::now();
     const int trained =
@@ -140,11 +160,12 @@ int main(int argc, char** argv)
     gpr_train_phase_read_leaves(&setup, &descriptor, &posterior, &subset,
                                 &objective, &condition, &cache, &curvature,
                                 &energy_s, &schedule);
-    // Disjoint leaves only. Solve, gradient, curvature, energy, and
-    // schedule stay on the line as nested diagnostics and do not enter
-    // the ratio.
+    // Disjoint leaves. Solve is the vendor triangular-solve wall, kept
+    // outside the phase scopes. Gradient, curvature, energy, and schedule
+    // are partition members. Their sum does not exceed the train wall.
     const double named = factor + eigen + kernel + setup + cache + descriptor +
-                         posterior + subset;
+                         posterior + subset + solve + gradient + curvature +
+                         energy_s + schedule;
     const double coverage = train > 0 ? named / train : 0;
     double pred_e = 0;
     double pred_g[6] = {};
@@ -162,18 +183,26 @@ int main(int argc, char** argv)
         const int status = (trained == 0 && predict_ok == 0 && finite) ? 0 : 1;
         const int iters = gpr_model_fit_iterations(model);
         const char* reason = gpr_model_fit_stop_reason(model);
+        const double predict =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
+                .count() -
+            train;
+        const double operation =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - op0)
+                .count();
         std::printf(
-            "status %d n %d threads %d library %d converged %d train %.9f "
+            "status %d n %d threads %d library %d converged %d "
+            "operation %.9f init %.9f train %.9f predict %.9f "
             "solve %.9f factor %.9f eigen %.9f kernel %.9f gradient %.9f "
             "curvature %.9f energy_s %.9f schedule %.9f "
             "setup %.9f cache %.9f descriptor %.9f posterior %.9f subset %.9f "
             "coverage %.9f "
-            "iters %d reason %s blas %d pred_e %.17g g",
-            status, n, threads, library, converged ? 1 : 0, train, solve, factor,
-            eigen, kernel, gradient, curvature, energy_s, schedule, setup, cache,
-            descriptor, posterior, subset, coverage, iters,
-            reason != nullptr ? reason : "unset", openblas_get_num_threads(),
-            pred_e);
+            "iters %d reason %s blas %d affinity %d pred_e %.17g g",
+            status, n, threads, library, converged ? 1 : 0, operation, init,
+            train, predict, solve, factor, eigen, kernel, gradient, curvature,
+            energy_s, schedule, setup, cache, descriptor, posterior, subset,
+            coverage, iters, reason != nullptr ? reason : "unset",
+            openblas_get_num_threads(), affinityCpus(), pred_e);
         for (double v : pred_g) std::printf(" %.17g", v);
         std::printf(" q");
         for (double v : mean) std::printf(" %.17g", v);
