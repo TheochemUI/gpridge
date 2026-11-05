@@ -2170,13 +2170,16 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
 
     const PrimitiveKernelScope primitive(compose_operators_);
 
-    // thread_local scratch, as in the two-dimension sibling above.
+    // Scratch that the parallel loop only reads or writes must be shared.
+    // thread_local would give each worker an empty copy of the master's
+    // distances and derivatives. Cdm and the gradient calculator stay
+    // thread_local: they are filled before the team starts.
     thread_local std::vector<FieldMatrixd> Cdm;
     thread_local aux::Gradient grad_calculator;
-    thread_local std::vector<FieldMatrixd> dist_pt;
-    thread_local std::vector<FieldMatrixd> DK_pt;
-    thread_local Derivatives<std::vector<FieldMatrixd>> derivatives;
-    thread_local Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
+    std::vector<FieldMatrixd> dist_pt;
+    std::vector<FieldMatrixd> DK_pt;
+    Derivatives<std::vector<FieldMatrixd>> derivatives;
+    Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
     thread_local FieldMatrixd DK;
     // derivatives.* are reserve+push_back'd per dimension, so they must start
     // empty. derivatives_pt.* are sized and zeroed in full by
@@ -2208,19 +2211,19 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
                                                 dims, calc_options, derivatives,
                                                 derivatives_pt);
 
-    // Pre-allocate for thread-safe parallel access
+    // Pre-allocate for thread-safe parallel access. Each (n, pt) writes
+    // one slot. The elementwise product does not reduce, so the team
+    // size does not change a value.
     const auto n_dims = static_cast<Index_t>(dims.size());
     const auto n_pt = conf_info.n_pt;
     DK_pt.resize(n_dims * n_pt);
 
-    // OpenMP carve-out for the local-oracle path. Activated only when
-    // sexpat_local_oracle_active is true (set by the SVGD oracle's
-    // RAII guard in fitSVGDFromScratch); the SCG / MAP distributed
-    // path leaves the flag false and runs serially, so
-    // ScaLAPACK threading cannot contend with this region. Project-
-    // level use_openmp also activates the pragma for the eigen / stdpar
-    // builds where MPI is not in play.
-#if defined(USE_OPENMP) || defined(GPR_OPENMP_LOCAL_ORACLE)
+    // Project-level OpenMP parallelizes this product on the eigen build,
+    // which is the SCG / predict assembly. The local-oracle carve-out
+    // stays gated so a distributed factor does not share the team.
+#if defined(USE_OPENMP)
+#pragma omp parallel for collapse(2) schedule(static)
+#elif defined(GPR_OPENMP_LOCAL_ORACLE)
 #pragma omp parallel for collapse(2) \
     schedule(static) if (sexpat_local_oracle_active)
 #endif

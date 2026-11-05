@@ -28,6 +28,11 @@
 #endif
 #endif
 
+#include "../../linalg/TeamFactor.h"
+#if defined(USE_OPENMP)
+#include <omp.h>
+#endif
+
 #include <Eigen/Cholesky>
 #include <Eigen/Core>
 #include <Eigen/SVD>
@@ -885,6 +890,14 @@ void GaussianProcessRegression::predictPotentialHssvd(Observation& image1)
 
     Eigen::MatrixXd Qtil(N_im, dfeat);
     std::vector<Eigen::MatrixXd> Jtil(static_cast<std::size_t>(N_im));
+    // One image is one test point. Its descriptor and Jacobian do not
+    // read another image, so the team writes disjoint rows.
+    const double descriptor_flops = 40.0 * static_cast<double>(N_im) *
+                                    static_cast<double>(std::max<Eigen::Index>(D, 1));
+    const bool parallel_images = linalg::teamParallelPays(descriptor_flops);
+#if defined(USE_OPENMP)
+#pragma omp parallel for schedule(static) if (parallel_images)
+#endif
     for (Eigen::Index i = 0; i < N_im; ++i) {
         Coord xr = image1.R.row(i);
         Eigen::VectorXd q;
@@ -913,6 +926,13 @@ void GaussianProcessRegression::predictPotentialHssvd(Observation& image1)
     // Applying y_scale_ here too double-counted it whenever output
     // normalization was active (y_scale_ != 1), shrinking the predicted forces
     // by a factor of y_scale_ and derailing the dimer step / trust geometry.
+    const double force_flops = 2.0 * static_cast<double>(N_im) *
+                               static_cast<double>(D) *
+                               static_cast<double>(std::max<Eigen::Index>(dfeat, 1));
+    const bool parallel_forces = linalg::teamParallelPays(force_flops);
+#if defined(USE_OPENMP)
+#pragma omp parallel for schedule(static) if (parallel_forces)
+#endif
     for (Eigen::Index i = 0; i < N_im; ++i) {
         image1.E(0, i) = muE(i);
         const Eigen::MatrixXd& Js = Jtil[static_cast<std::size_t>(i)];

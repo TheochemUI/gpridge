@@ -19,6 +19,7 @@
 #include <Eigen/Cholesky>
 
 #include "CovarianceEquilibration.h"
+#include "TeamFactor.h"
 #include "TrainingCholesky.h"
 
 namespace gpr {
@@ -39,6 +40,19 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
         L = std::move(lower);
         return true;
     }
+#if defined(USE_OPENMP)
+    // Fixed-order panel factor. The OpenMP team parallelizes independent
+    // rows and trailing columns; each entry's operation sequence matches a
+    // team of one, so train/predict bits do not follow Eigen's thread count.
+    EigenMatrix lower = EigenMatrix::NullaryExpr(
+        C.rows(), C.cols(), [&](Eigen::Index i, Eigen::Index j) {
+            return i >= j ? scaling.covariance(C(i, j), i, j) : 0.0;
+        });
+    if (!teamCholeskyLower(lower)) return false;
+    scaling.restoreFactor(lower);
+    L = std::move(lower);
+    return true;
+#else
     Eigen::LLT<EigenMatrix> llt;
     llt.compute(EigenMatrix::NullaryExpr(
         C.rows(), C.cols(), [&](Eigen::Index i, Eigen::Index j) {
@@ -50,6 +64,7 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
     L = llt.matrixL();
     scaling.restoreFactor(L);
     return true;
+#endif
 }
 
 }  // namespace linalg

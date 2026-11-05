@@ -9,6 +9,10 @@
 #include <numeric>
 #include <vector>
 
+#if defined(USE_OPENMP)
+#include <omp.h>
+#endif
+
 #ifdef GPR_USE_STDPAR
 #include <tbb/task_arena.h>
 
@@ -60,6 +64,22 @@ public:
         });
         for (const auto& failure: failures)
             if (failure) std::rethrow_exception(failure);
+#elif defined(USE_OPENMP)
+        std::vector<std::exception_ptr> failures(count);
+#pragma omp parallel for schedule(static) num_threads(concurrency_)
+        for (long index = 0; index < static_cast<long>(count); ++index) {
+            try {
+                operation(static_cast<std::size_t>(index));
+            } catch (...) {
+                failures[static_cast<std::size_t>(index)] =
+                    std::current_exception();
+            }
+        }
+        for (const auto& failure: failures)
+            if (failure) std::rethrow_exception(failure);
+#else
+        for (std::size_t index = 0; index < count; ++index)
+            operation(index);
 #endif
     }
 
