@@ -109,14 +109,20 @@ public:
         const M tangentGradients = gradients * basis_;
         for (Eigen::Index i = 0; i < n_; ++i) {
             values[i * (r_ + 1)] = energies[i];
-            values.segment(i * (r_ + 1) + 1, r_) =
-                tangentGradients.row(i).transpose();
+            // No tangent span: sites_ has no columns and no storage.
+            if (r_ > 0)
+                values.segment(i * (r_ + 1) + 1, r_) =
+                    tangentGradients.row(i).transpose();
             for (Eigen::Index j = 0; j < n_; ++j) {
-                const V delta = (sites_.row(i) - sites_.row(j)).transpose();
+                const double tangentDistance2 =
+                    r_ == 0 ? 0.0
+                            : (sites_.row(i) - sites_.row(j)).squaredNorm();
                 const double k =
-                    variance_ * std::exp(-delta.squaredNorm() / (2 * length2_));
+                    variance_ * std::exp(-tangentDistance2 / (2 * length2_));
                 normal(i, j) = k / length2_;
                 tangent(i * (r_ + 1), j * (r_ + 1)) = k;
+                if (r_ == 0) continue;
+                const V delta = (sites_.row(i) - sites_.row(j)).transpose();
                 tangent.block(i * (r_ + 1), j * (r_ + 1) + 1, 1, r_) =
                     k * delta.transpose() / length2_;
                 tangent.block(i * (r_ + 1) + 1, j * (r_ + 1), r_, 1) =
@@ -181,11 +187,12 @@ public:
         M crossDerivative = M::Zero(r_, cross.size()), kernelDerivative(n_, d_);
         double mean = 0;
         for (Eigen::Index i = 0; i < n_; ++i) {
-            const V delta = r - sites_.row(i).transpose();
+            // sites_ has no storage when the training span is empty.
+            const V delta = r_ == 0 ? V() : V(r - sites_.row(i).transpose());
             const double k =
                 variance_ * std::exp(-delta.squaredNorm() / (2 * length2_));
             kernels[i] = k;
-            const V b = alpha_.segment(i * (r_ + 1) + 1, r_);
+            const V b = r_ == 0 ? V() : V(alpha_.segment(i * (r_ + 1) + 1, r_));
             const double value = alpha_[i * (r_ + 1)] + delta.dot(b) / length2_;
             const M second = delta * delta.transpose() / (length2_ * length2_) -
                              M::Identity(r_, r_) / length2_;
@@ -198,11 +205,15 @@ public:
             hDerivative -= k * delta * beta_.row(i) / (length2_ * length2_);
             hContraction += k * second * beta_.row(i).dot(z) / length2_;
             cross[i * (r_ + 1)] = k;
-            cross.segment(i * (r_ + 1) + 1, r_) = k * delta / length2_;
-            crossDerivative.col(i * (r_ + 1)) = -k * delta / length2_;
-            crossDerivative.block(0, i * (r_ + 1) + 1, r_, r_) = -k * second;
+            if (r_ > 0) {
+                cross.segment(i * (r_ + 1) + 1, r_) = k * delta / length2_;
+                crossDerivative.col(i * (r_ + 1)) = -k * delta / length2_;
+                crossDerivative.block(0, i * (r_ + 1) + 1, r_, r_) =
+                    -k * second;
+            }
             kernelDerivative.row(i) =
-                -k * (basis_ * delta + z).transpose() / length2_;
+                -k * (r_ == 0 ? z : V(basis_ * delta + z)).transpose() /
+                length2_;
         }
         const double value = mean + z.dot(h),
                      attenuation = std::exp(-z.squaredNorm() / (2 * length2_));
@@ -230,14 +241,22 @@ public:
             M selection=M::Zero(n_*(r_+1),r_+1);
             selection.block(offset,0,r_+1,r_+1).setIdentity();
             const M response=tangentFactor_.solve(selection);
-            const M inverseGradients=response.block(offset+1,1,r_,r_);
             V normalSelection=V::Zero(n_);normalSelection[owner]=1.;
             const M normalResponse=normalFactor_.solve(normalSelection);
             result.energyVariance=energyNoise_*(1-energyNoise_*response(offset,0));
             result.gradientVariance.resize(d_);
             for(Eigen::Index j=0;j<d_;++j){
-                const double inverse=basis_.row(j).dot((inverseGradients*basis_.row(j).transpose()).eval())+
-                    normal_(j,j)*normalResponse(owner,0);
+                // No tangent span: basis_ has no columns and no storage, so
+                // row(j) at j > 0 would offset a null pointer.
+                double tangent = 0;
+                if (r_ > 0) {
+                    const M inverseGradients =
+                        response.block(offset + 1, 1, r_, r_);
+                    tangent = basis_.row(j).dot(
+                        (inverseGradients * basis_.row(j).transpose()).eval());
+                }
+                const double inverse =
+                    tangent + normal_(j, j) * normalResponse(owner, 0);
                 result.gradientVariance[j]=gradientNoise_*(1-gradientNoise_*inverse);
             }
         }else if (uncertainty) {

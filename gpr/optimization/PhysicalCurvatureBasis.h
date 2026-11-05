@@ -87,7 +87,11 @@ inline Eigen::MatrixXd physicalCurvatureBasis(
             excluded.middleRows(3 * atom, 3) *= config.atomic_masses(atom);
     }
 
-    const Eigen::Index physical_dimension = dimension - excluded.cols();
+    const Eigen::Index rigid = excluded.cols();
+    // A single atom is spanned by rigid motion, so the vibrational block
+    // has no columns and no storage. bottomRows on that matrix offsets null.
+    if (rigid >= dimension) return Eigen::MatrixXd(dimension, 0);
+    const Eigen::Index physical_dimension = dimension - rigid;
     Eigen::MatrixXd basis =
         Eigen::MatrixXd::Zero(dimension, physical_dimension);
     basis.bottomRows(physical_dimension).setIdentity();

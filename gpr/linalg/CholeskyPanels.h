@@ -124,6 +124,9 @@ public:
     {
         if (right.rows() != order_)
             throw std::invalid_argument("invalid Cholesky solve dimensions");
+        // Zero columns store no data. A later panel's middleRows would
+        // offset that null pointer.
+        if (right.cols() == 0) return;
         Eigen::Index first = 0;
         for (Eigen::Index i = 0; i < panelCount(); ++i) {
             const auto block = panel(i);
@@ -151,6 +154,7 @@ public:
     void solveInPlace(Eigen::MatrixBase<Derived>& right) const
     {
         forwardSolveInPlace(right);
+        if (right.cols() == 0) return;
         Eigen::Index first = order_;
         std::vector<Eigen::MatrixXd> partial;
         for (Eigen::Index i = panelCount(); i > 0;) {
