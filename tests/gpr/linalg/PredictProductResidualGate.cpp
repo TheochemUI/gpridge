@@ -18,8 +18,8 @@
 // inside that bound where schemeIIProductRaw equals ExactSum::value().
 // MPFR at 4096 bits, ties to even, is the same check when GPR_HAS_MPFR.
 //
-// overflow-cancel is the limit. The binary64 products overflow, so the
-// three live arms return NaN. Scheme II and MPFR return 2^-1074.
+// overflow-cancel is a hard row. fl(2^1023*2^1023) overflows, and the exact
+// sum is the binary64 value 2^-1074. predict, stored, and kka match it.
 
 #include <cmath>
 #include <cstdint>
@@ -397,8 +397,8 @@ int main(int argc, char** argv)
         {1.0, 1.0, 0x1.ffffffffffffep-1, 1.0, 1.0, 1.0}));
     cases.push_back(makeCase(
         "overflow-cancel",
-        "OzakiSchemeIITest products that overflow; TwoProduct residual is NaN",
-        Role::Limit, {0x1p1023, -0x1p1023, 0x1p-537, 0x1p-537},
+        "OzakiSchemeIITest products that overflow; exact sum is 2^-1074",
+        Role::Hard, {0x1p1023, -0x1p1023, 0x1p-537, 0x1p-537},
         {0x1p1023, 0x1p1023, 0x1p-538, 0x1p-538}));
     cases.push_back(makeCase(
         "chunk-boundary", "OzakiSchemeIITest length 257 cancellation of 2^54",
@@ -549,7 +549,7 @@ int main(int argc, char** argv)
     int mpfr_faults = 0;
     bool window_split = false;
     bool alternating_split = true;
-    bool overflow_limit = false;
+    bool overflow_cell = false;
     for (const Row& row: rows) {
         const bool named =
             std::strcmp(row.item->id, "ozaki-window-inexact") == 0 ||
@@ -560,8 +560,9 @@ int main(int argc, char** argv)
             ++mpfr_faults;
         }
         if (std::strcmp(row.item->id, "overflow-cancel") == 0 &&
-            !(std::isnan(row.live) && std::isnan(row.stored) &&
-              std::isnan(row.kka) && std::isnan(row.neumaier))) {
+            !(sameBits(row.live, 0x1p-1074) &&
+              sameBits(row.stored, 0x1p-1074) && sameBits(row.kka, 0x1p-1074) &&
+              sameBits(row.scheme, 0x1p-1074))) {
             ++mpfr_faults;
         }
         if (!row.has_mpfr) continue;
@@ -586,13 +587,14 @@ int main(int argc, char** argv)
                                 sameBits(row.kka, row.mpfr_value);
         }
         if (std::strcmp(row.item->id, "overflow-cancel") == 0) {
-            overflow_limit = sameBits(row.mpfr_value, 0x1p-1074) &&
-                             std::isnan(row.live) && std::isnan(row.stored) &&
-                             std::isnan(row.kka);
+            overflow_cell = sameBits(row.mpfr_value, 0x1p-1074) &&
+                            sameBits(row.live, 0x1p-1074) &&
+                            sameBits(row.stored, 0x1p-1074) &&
+                            sameBits(row.kka, 0x1p-1074);
         }
     }
     if (rows.front().has_mpfr &&
-        (!window_split || !alternating_split || !overflow_limit)) {
+        (!window_split || !alternating_split || !overflow_cell)) {
         ++mpfr_faults;
     }
 
