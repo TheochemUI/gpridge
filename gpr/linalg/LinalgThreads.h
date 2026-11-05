@@ -46,14 +46,17 @@ parseDistributedFactorization(std::string_view name) noexcept;
 /// Requested dense numerical budget, independent of nested BLAS controls.
 [[nodiscard]] int configuredLinalgThreads() noexcept;
 
-/// Configure Eigen and the library's own BLAS runtime before concurrent
-/// numerical work. Keeping the call inside the library reaches private
-/// static BLAS symbols without exposing them to an oracle's BLAS runtime.
-/// The count is a process-wide run parameter. Oracle adapters own OpenMP
-/// configuration for their reproducible compiled kernels. Under the
-/// Reproducible factorization products run on one BLAS and Eigen thread and
-/// the count goes to independent tiles; under Library the BLAS and Eigen
-/// runtimes receive the count.
+/// Configure the process thread budget before concurrent numerical work.
+/// Keeping the call inside the library reaches private static BLAS symbols
+/// without exposing them to an oracle's BLAS runtime. The count is a
+/// process-wide run parameter. Under the reproducible factorization, Eigen
+/// and BLAS products stay on one thread (their blocking would change
+/// rounding) and this count is the OpenMP team for fixed-order Cholesky,
+/// triangular solves, and kernel and Hessian assembly. Set it before
+/// constructing models. Under Library the BLAS and Eigen runtimes receive
+/// the count. `OMP_NUM_THREADS` is overwritten with the same count so it
+/// does not fight the team; leave `OPENBLAS_NUM_THREADS` at 1 in
+/// reproducible mode so a BLAS team does not multiply the OpenMP team.
 void configureLinalgThreads(int threads);
 
 /// Thread count of the Eigen and BLAS products alone, leaving the

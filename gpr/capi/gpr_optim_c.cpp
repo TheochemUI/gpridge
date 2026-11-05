@@ -1089,6 +1089,27 @@ int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
         return fail(GPR_ERR_INVALID_ARG, "n_coords mismatch with training");
     }
 
+    // One stacked potential evaluates every test point together. Each
+    // point keeps the descriptor and force dot it would have alone, and
+    // those dots run on the OpenMP team when the measured cost says so.
+    // Variance stays one query at a time.
+    if (var_E_out == nullptr && var_G_out == nullptr) {
+        gpr::Observation stacked;
+        stacked.R = Eigen::Map<const gpr::FieldMatrixd>(R_queries, n_queries,
+                                                        n_coords);
+        model->model->calculatePotentialDispatched(stacked);
+        if (stacked.E.cols() != n_queries || stacked.G.rows() != n_queries ||
+            stacked.G.cols() != n_coords) {
+            return fail(GPR_ERR_INVALID_ARG, "batch predict shape mismatch");
+        }
+        for (int q = 0; q < n_queries; ++q)
+            E_out[q] = stacked.E(0, q);
+        std::memcpy(G_out, stacked.G.data(),
+                    static_cast<std::size_t>(n_queries) * n_coords *
+                        sizeof(double));
+        return GPR_SUCCESS;
+    }
+
     for (int q = 0; q < n_queries; ++q) {
         const double* rq = R_queries + q * n_coords;
 
