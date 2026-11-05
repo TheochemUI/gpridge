@@ -4,4 +4,6 @@ revision = 25e869fbee670bbee11a8eb6a2c8d2d911904a91
 # The vendored schema copies carry the native potential settings of the
 # shared potentials-schema revision the wrap pins, and the UMA potential
 # reports batched evaluation.
-diff_files = rgpot/native-potential-config.patch, rgpot/meson-eigen-fallback.patch, rgpot/registry-construction.patch, rgpot/vesin-null-memset.patch
+# The C++ layout check compares a table index. GCC 13.3 rejects the
+# address of a constexpr array element as a core constant expression.
+diff_files = rgpot/native-potential-config.patch, rgpot/meson-eigen-fallback.patch, rgpot/registry-construction.patch, rgpot/vesin-null-memset.patch, rgpot/cxx-layout-index.patch
