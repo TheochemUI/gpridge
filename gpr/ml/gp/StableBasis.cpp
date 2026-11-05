@@ -15,6 +15,7 @@
 #include <Eigen/SVD>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
@@ -26,6 +27,21 @@
 #include "../../linalg/CusolverEigh.h"
 #include "../../linalg/TrainingProduct.h"
 #include "../PhaseTimers.h"
+
+namespace {
+
+Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> timedSymmetricEigen(
+    const Eigen::MatrixXd& matrix)
+{
+    const auto start = std::chrono::steady_clock::now();
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(matrix);
+    gpr::PhaseTimers::eigensolve_seconds +=
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+            .count();
+    return solver;
+}
+
+}  // namespace
 
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/DistributedState.h"  // col_block_range
@@ -435,9 +451,17 @@ bool fastAllEigenpairs(const linalg::MpiContext& process_group,
                        Eigen::MatrixXd& evecs,
                        const char** driver_name = nullptr)
 {
+    const auto eigen_start = std::chrono::steady_clock::now();
+    const auto note_eigen = [&]() {
+        gpr::PhaseTimers::eigensolve_seconds +=
+            std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                          eigen_start)
+                .count();
+    };
     auto* cusolver = availableGpuEigensolver(process_group);
     if (cusolver && cusolver->allEigenpairs(sym, evals, evecs)) {
         if (driver_name != nullptr) *driver_name = "cusolver_syevd";
+        note_eigen();
         return true;
     }
     // MRRR, not the two-stage path in TwoStageEigen.h. The argument for
@@ -458,6 +482,7 @@ bool fastAllEigenpairs(const linalg::MpiContext& process_group,
     const bool valid =
         LapackRrrLib::instance().allEigenpairs(sym, evals, evecs);
     if (valid && driver_name != nullptr) *driver_name = "dsyevr";
+    note_eigen();
     return valid;
 }
 
@@ -936,7 +961,8 @@ void StableBasisND::factorizeKernel(const Eigen::MatrixXd& kernel,
     }
 
     const Eigen::MatrixXd sym = 0.5 * (kernel + kernel.transpose());
-    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(sym);
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es =
+        timedSymmetricEigen(sym);
     if (es.info() != Eigen::Success || es.eigenvalues().size() == 0) {
         rank_ = 0;
         Psi_.resize(kernel.rows(), 0);
@@ -1023,7 +1049,8 @@ bool StableBasisND::factorizeKernelDistributed(const Eigen::MatrixXd& kernel,
                     ? 1
                     : 0;
             if (eigensystem_ok == 0) {
-                Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(sym);
+                Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es =
+        timedSymmetricEigen(sym);
                 if (es.info() == Eigen::Success &&
                     es.eigenvalues().size() > 0) {
                     evals_asc = es.eigenvalues();
@@ -1234,7 +1261,8 @@ void StableBasisND::factorizeNoisyKernel(const Eigen::MatrixXd& noisy_kernel,
                             noisy_eigvals_, condition_number_);
         return;
     }
-    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(sym);
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es =
+        timedSymmetricEigen(sym);
     if (es.info() != Eigen::Success || es.eigenvalues().size() == 0) {
         rank_ = 0;
         Psi_.resize(noisy_kernel.rows(), 0);
@@ -1348,7 +1376,8 @@ void StableBasisND::factorizeKernelRandomized(const Eigen::MatrixXd& kernel,
         Eigen::MatrixXd T = Q.transpose() * sym * Q;
         T = 0.5 * (T + T.transpose()).eval();
 
-        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(T);
+        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es =
+        timedSymmetricEigen(T);
         if (es.info() != Eigen::Success || es.eigenvalues().size() == 0) {
             rank_ = 0;
             Psi_.resize(n, 0);
@@ -1506,7 +1535,8 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
                                  evecs_asc)) {
         fast_kernel_eigensolver_used_ = true;
     } else {
-        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(projected);
+        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es =
+        timedSymmetricEigen(projected);
         if (es.info() != Eigen::Success || es.eigenvalues().size() == 0) {
             rank_ = 0;
             Psi_.resize(n_old + n_new, 0);

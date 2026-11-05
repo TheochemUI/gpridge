@@ -314,6 +314,24 @@ std::int64_t teamPanelWidth()
     return kPanel;
 }
 
+namespace {
+double& solveWallSeconds()
+{
+    static double seconds = 0.0;
+    return seconds;
+}
+}  // namespace
+
+double teamSolveWallSeconds()
+{
+    return solveWallSeconds();
+}
+
+void teamSolveWallReset()
+{
+    solveWallSeconds() = 0.0;
+}
+
 bool teamParallelPays(double flops)
 {
     return parallelPays(flops);
@@ -342,6 +360,7 @@ void teamSolveLower(const double* lower, std::int64_t lda, bool lower_factor,
                     std::int64_t cols)
 {
     if (n <= 0 || cols <= 0) return;
+    const auto solve_start = std::chrono::steady_clock::now();
     const double flops = static_cast<double>(cols) * static_cast<double>(n) *
                          static_cast<double>(n);
     const bool parallel = cols > 1 && parallelPays(flops);
@@ -355,6 +374,10 @@ void teamSolveLower(const double* lower, std::int64_t lda, bool lower_factor,
         else
             backColumn(lower, lda, column, n);
     }
+    solveWallSeconds() +=
+        std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                      solve_start)
+            .count();
 }
 
 }  // namespace gpr::linalg

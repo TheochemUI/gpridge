@@ -12,6 +12,10 @@ namespace gpr::linalg {
 /// scaling grid. TeamFactor.cpp states that rule.
 [[nodiscard]] std::int64_t teamPanelWidth();
 
+/// Wall time accumulated inside teamSolveLower since the last reset.
+[[nodiscard]] double teamSolveWallSeconds();
+void teamSolveWallReset();
+
 /// True when a measured fork plus the serial work split across the current
 /// Open Multi-Processing team is cheaper than the serial work. A team of one
 /// is never cheaper. The caller must run the same per-entry arithmetic either
