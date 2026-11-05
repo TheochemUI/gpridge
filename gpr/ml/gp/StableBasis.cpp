@@ -25,6 +25,7 @@
 
 #include "../../linalg/BackendContext.h"
 #include "../../linalg/CusolverEigh.h"
+#include "../../linalg/TeamEigen.h"
 #include "../../linalg/TrainingProduct.h"
 #include "../PhaseTimers.h"
 
@@ -464,21 +465,15 @@ bool fastAllEigenpairs(const linalg::MpiContext& process_group,
         note_eigen();
         return true;
     }
-    // MRRR, not the two-stage path in TwoStageEigen.h. The argument for
-    // two-stage was that one-stage reduction spends itself in dsymv, a
-    // matrix-vector product a profile put at 56% of a Baker cell, and
-    // that banding first replaces it with matrix-matrix work. The
-    // argument is sound and the implementation is correct; it simply
-    // loses to what OpenBLAS already does inside dsyevr. Same matrices,
-    // one thread, dsyevr against two-stage: 0.023 vs 0.041 s at n=512,
-    // 0.232 vs 0.420 at 1240, 2.632 vs 8.931 at 3000, 8.407 vs 30.682 at
-    // 4400, 13.193 vs 51.785 at 5200. Not a crossover anywhere in the
-    // range these kernels occupy, and the gap widens with order.
-    //
-    // TwoStageEigen stays built and tested rather than deleted: it is the
-    // fallback for a LAPACK whose dsyevr is not this good, and the
-    // numbers above are the reason it is not the default rather than a
-    // claim about every BLAS.
+    // Divide-and-conquer on the OpenMP team. Each trailing entry subtracts
+    // its panel products in ascending order, and the BLAS products inside
+    // the panel stay on one thread, so the eigenpairs match a team of one.
+    // MRRR remains the fallback when that driver is unavailable.
+    if (linalg::teamDivideConquerEigen(sym, evals, evecs)) {
+        if (driver_name != nullptr) *driver_name = "dsyevd";
+        note_eigen();
+        return true;
+    }
     const bool valid =
         LapackRrrLib::instance().allEigenpairs(sym, evals, evecs);
     if (valid && driver_name != nullptr) *driver_name = "dsyevr";

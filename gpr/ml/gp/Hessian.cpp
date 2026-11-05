@@ -11,6 +11,7 @@
 #include "../../linalg/MpiContext.h"
 #include "../../linalg/ProbeExecutor.h"
 #include "../GaussianProcessRegression.h"
+#include "../../linalg/TeamFactor.h"
 #include "../PhaseTimers.h"
 #include "Helpers.h"
 #ifdef GPR_LINALG_SCALAPACK
@@ -34,6 +35,27 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     const Eigen::VectorXd& y, const Eigen::VectorXd& direction,
     double& curvature, const TrainingKernelGeometry* training_geom)
 {
+    const auto curvature_start = std::chrono::steady_clock::now();
+    const double solve0 = linalg::teamSolveWallSeconds();
+    const double factor0 = linalg::teamFactorWallSeconds();
+    const double eigen0 = PhaseTimers::eigensolve_seconds;
+    const double kernel0 = PhaseTimers::assembly_seconds;
+    struct ExclusiveCurvature {
+        std::chrono::steady_clock::time_point start;
+        double solve0, factor0, eigen0, kernel0;
+        ~ExclusiveCurvature()
+        {
+            const double wall = std::chrono::duration<double>(
+                                    std::chrono::steady_clock::now() - start)
+                                    .count();
+            const double nested =
+                (linalg::teamSolveWallSeconds() - solve0) +
+                (linalg::teamFactorWallSeconds() - factor0) +
+                (PhaseTimers::eigensolve_seconds - eigen0) +
+                (PhaseTimers::assembly_seconds - kernel0);
+            PhaseTimers::curvature_seconds += std::max(0.0, wall - nested);
+        }
+    } exclusive{curvature_start, solve0, factor0, eigen0, kernel0};
     curvature = std::numeric_limits<double>::quiet_NaN();
 
     // Rasmussen-Williams 5.9 is the NLML Hessian. LOO and LOCAL_LOO

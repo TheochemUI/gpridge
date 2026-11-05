@@ -7,14 +7,32 @@
 
 namespace gpr::linalg {
 
-/// Panel width of the blocked factor. The width is the largest power of two
-/// whose panel fits in one core's level-2 cache at the joint order of the
-/// scaling grid. TeamFactor.cpp states that rule.
+/// Column panel of the triangular solve. The width is the largest power of
+/// two whose panel fits in one core's level-2 cache at the joint order of
+/// the scaling grid. TeamFactor.cpp states that rule. The solve bits do not
+/// follow this width: teamPanelBitsIndependent checks that.
 [[nodiscard]] std::int64_t teamPanelWidth();
+
+/// True when a one-thread solve, a one-column panel, and the derived panel
+/// write the same bits on one lower factor. The check is the sweep behind
+/// the claim that the published solve does not depend on the panel width.
+[[nodiscard]] bool teamPanelBitsIndependent();
 
 /// Wall time accumulated inside teamSolveLower since the last reset.
 [[nodiscard]] double teamSolveWallSeconds();
 void teamSolveWallReset();
+void teamAddSolveWall(double seconds);
+
+/// C = B^T B for a column-major B. One BLAS thread per panel. A team of one
+/// calls dgemm once. Row panels of the same width write the same bits, which
+/// teamPanelBitsIndependent's solve check does not cover; the Gram check is
+/// the same idea and lives next to this call.
+void teamSymmetricGram(const double* b, std::int64_t ldb, double* c,
+                       std::int64_t ldc, std::int64_t n);
+
+/// Wall time accumulated inside teamCholeskyLower since the last reset.
+[[nodiscard]] double teamFactorWallSeconds();
+void teamFactorWallReset();
 
 /// True when a measured fork plus the serial work split across the current
 /// Open Multi-Processing team is cheaper than the serial work. A team of one
@@ -23,15 +41,17 @@ void teamSolveWallReset();
 [[nodiscard]] bool teamParallelPays(double flops);
 
 /// Lower Cholesky of a column-major matrix. Only the lower triangle is read
-/// and written. Every entry is updated by the same ascending-panel sequence
-/// at every OpenMP team size, including a team of one, so the factor bits do
-/// not depend on the team. Returns false when a pivot is not positive and
-/// finite; the matrix may then be partly overwritten.
+/// and written. With OpenBLAS the factor is dpotrf on one BLAS thread, so a
+/// team of one and a larger team write the same factor. Without OpenBLAS the
+/// fixed-order kernel is used instead. Returns false when a pivot is not
+/// positive; the matrix may then be partly overwritten.
 bool teamCholeskyLower(double* lower, std::int64_t lda, std::int64_t n);
 
 /// Solves L X = B (lower == true) or L^T X = B, L stored lower-triangular
-/// and column-major. Each right-hand side is independent. Within one side
-/// the substitutions run in solution order, so the bits match a team of one.
+/// and column-major. With OpenBLAS each call is dtrsm on one BLAS thread.
+/// A team splits the right-hand sides into panels of teamPanelWidth. One
+/// thread solves the whole right-hand side in one dtrsm. Those two writes
+/// match. Without OpenBLAS the fixed-order substitution is used instead.
 void teamSolveLower(const double* lower, std::int64_t lda, bool lower_factor,
                     double* rhs, std::int64_t ldb, std::int64_t n,
                     std::int64_t cols);

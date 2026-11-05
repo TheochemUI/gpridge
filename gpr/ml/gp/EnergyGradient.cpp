@@ -36,6 +36,7 @@
 #include <random>
 #include <utility>
 
+#include "../../linalg/TeamFactor.h"
 #include "../PhaseTimers.h"
 
 namespace gpr {
@@ -545,6 +546,29 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     if (!detail::logParametersAreRepresentable(w)) {
         return std::numeric_limits<double>::infinity();
     }
+    const auto energy_start = std::chrono::steady_clock::now();
+    const double solve0 = linalg::teamSolveWallSeconds();
+    const double factor0 = linalg::teamFactorWallSeconds();
+    const double eigen0 = PhaseTimers::eigensolve_seconds;
+    const double kernel0 = PhaseTimers::assembly_seconds;
+    const double curvature0 = PhaseTimers::curvature_seconds;
+    struct ExclusiveEnergy {
+        std::chrono::steady_clock::time_point start;
+        double solve0, factor0, eigen0, kernel0, curvature0;
+        ~ExclusiveEnergy()
+        {
+            const double wall = std::chrono::duration<double>(
+                                    std::chrono::steady_clock::now() - start)
+                                    .count();
+            const double nested = (linalg::teamSolveWallSeconds() - solve0) +
+                                  (linalg::teamFactorWallSeconds() - factor0) +
+                                  (PhaseTimers::eigensolve_seconds - eigen0) +
+                                  (PhaseTimers::assembly_seconds - kernel0) +
+                                  (PhaseTimers::curvature_seconds - curvature0);
+            PhaseTimers::energy_seconds += std::max(0.0, wall - nested);
+        }
+    } exclusive_energy{energy_start, solve0, factor0, eigen0, kernel0,
+                       curvature0};
     // Objective evaluations replace the cached factor independently of the
     // fitted posterior. Its append signature cannot describe that factor.
 #ifdef GPR_LINALG_SCALAPACK

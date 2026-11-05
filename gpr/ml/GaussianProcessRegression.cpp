@@ -986,6 +986,7 @@ void GaussianProcessRegression::setHyperparameters(
     const bool update_sexpat_cf_param, const bool update_const_cf_param,
     const bool update_sqrt_prior_param)
 {
+    ScopedPhaseTimer setup_timer(PhaseTimers::setup_seconds);
     detail::requireJointTrainingObservation(
         all_obs, "GaussianProcessRegression::setHyperparameters",
         /*allow_empty=*/true);

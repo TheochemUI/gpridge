@@ -71,6 +71,15 @@ void configureProductThreads(int threads);
 /// run on the calling thread and the BLAS takes the configured count.
 void configureTileThreads(int threads);
 
+/// When set, the dense factor and the triangular solves use Eigen's
+/// library kernels (LAPACK when BLAS is linked) instead of the OpenMP
+/// panel kernels. One thread is the serial baseline the scaling notes
+/// compare with the panel path. The panel path at one thread is timed
+/// separately. Clearing the flag restores the panel kernels.
+void configureLibrarySerialKernels(bool enabled) noexcept;
+
+[[nodiscard]] bool librarySerialKernels() noexcept;
+
 }  // namespace linalg
 }  // namespace gpr
 
