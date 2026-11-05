@@ -955,9 +955,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "(or priority_cascade), tpe, psbax. Default tpe. Unknown values "
      "exit with an error."},
     {"GP model", "--predict-sum <compensated|scheme1|scheme2|kernel_float>",
-     "Predict product. compensated is the Neumaier sum and the default. "
-     "scheme1 is Ozaki Scheme I, scheme2 is Ozaki Scheme II, and kernel_float "
-     "is the Scheme II product formed with kernel_float vectors."},
+     "Predict product. compensated sums each TwoProductFMA expansion and "
+     "rounds once, and is the default. scheme1 is Ozaki Scheme I, scheme2 is "
+     "Ozaki Scheme II, and kernel_float is the Scheme II product formed with "
+     "kernel_float vectors."},
     {"GP model", "--gp-variance-convention <latent|predictive>",
      "Reported posterior variance: latent (nugget-free, every backend agrees) "
      "or "

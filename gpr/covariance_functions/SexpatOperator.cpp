@@ -760,10 +760,10 @@ void Sexpat::predictMeanAlphaKPrepared(
     // Pair differences for one train point, shared by the two pair passes:
     // the second needs scalar_i, which only the first can finish.
     std::vector<double> uv_scratch(static_cast<size_t>(n_pairs));
-    // Compensated accumulators (see CompSum above): A_p and mu_E sum
-    // k_i*scalar_i terms whose scalar_i carry max|alpha|~1e5 and cancel to an
-    // O(1) result (~6 digits). Pure-double Neumaier summation keeps the
-    // cancelled low-order bits deterministically.
+    // A_p and mu_E sum k_i*scalar_i terms whose scalar_i carry max|alpha|~1e5
+    // and cancel to an O(1) result (~6 digits). Compensated mode sums the
+    // TwoProductFMA expansion exactly and rounds once, so a cancelled product
+    // residual is still present at that rounding.
     std::vector<linalg::PredictProduct> A_p(
         static_cast<size_t>(n_pairs), linalg::PredictProduct(product_mode));
     std::vector<const linalg::PredictProduct*> product_batch;
