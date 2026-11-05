@@ -801,8 +801,9 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     KK = permuteTrainingRows(KK);
 
     // EG_R = KK'*a. Compensated and the named modes share
-    // evaluateStoredProduct, so 2^54 + 1 - 2^54 stays 1 instead of rounding to
-    // 0.
+    // evaluateStoredProduct. Compensated mode sums each TwoProductFMA
+    // expansion with ExactSum and rounds once, so 2^54 + 1 - 2^54 stays 1
+    // and a residual below the running Neumaier correction is kept.
     EG_R.resize(KK.cols());
     const auto product_mode = linalg::productMode();
     for (Eigen::Index col = 0; col < KK.cols(); ++col) {
