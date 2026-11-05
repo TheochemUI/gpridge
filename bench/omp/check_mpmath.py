@@ -148,6 +148,7 @@ def main():
     predict_api = mp.mpf(cert_text[cert_text.index("predict_api") + 1])
     factor_api = mp.mpf(cert_text[cert_text.index("factor_api") + 1])
     ozaki_pred = mp.mpf(cert_text[cert_text.index("ozaki_pred") + 1])
+    exact_pred = mp.mpf(cert_text[cert_text.index("exact_pred") + 1])
     packed = library_factors(cert_text)
     if packed is None:
         lib_ref, lib_order, lib_bound = None, None, mp.mpf("inf")
@@ -156,14 +157,21 @@ def main():
     lib_err = abs(predict_api - lib_ref) if lib_ref is not None else mp.mpf("inf")
     factor_err = abs(factor_api - lib_ref) if lib_ref is not None else mp.mpf("inf")
     ozaki_err = abs(ozaki_pred - lib_ref) if lib_ref is not None else mp.mpf("inf")
+    exact_err = abs(exact_pred - lib_ref) if lib_ref is not None else mp.mpf("inf")
     api_gap = abs(predict_api - factor_api)
+    # ExactSum holds the integer product sum. The production prediction
+    # must sit inside the same gamma_n ball as that exact dot.
     eval_pos = cert_text.index("evals") + 1
     native_evals = sorted(mp.mpf(cert_text[eval_pos + i]) for i in range(8))
     ref_evals = jacobi_eigenvalues(spd(8))
     eigen_err = max(abs(a - b) for a, b in zip(native_evals, ref_evals))
     fro = mp.sqrt(mp.fsum(abs(spd(8)[i, j]) ** 2 for i in range(8) for j in range(8)))
     eigen_bound = gamma_n(8 * 8) * fro
+    # Baker band stop. The production fmax in bench/baselines/baker_irc_rg.py
+    # is 0.0514221 electronvolts per angstrom. A force error above that
+    # bar can flip the band convergence test, so the gap must stay under it.
     bar = mp.mpf("0.0514221")
+    bar_source = "baker_band_fmax"
     worst_force = mp.mpf(0)
     force_rows = 0
     for line in log_text:
@@ -187,20 +195,22 @@ def main():
     print(f"gp_pred_abs_err {gp_err} gp_bound {gp_tol}")
     print(
         f"predict_api_abs_err {lib_err} factor_api_abs_err {factor_err} "
-        f"ozaki_abs_err {ozaki_err} api_gap {api_gap} lib_bound {lib_bound} "
+        f"ozaki_abs_err {ozaki_err} exact_abs_err {exact_err} "
+        f"api_gap {api_gap} lib_bound {lib_bound} "
         f"lib_threads {lib_threads} lib_blas {lib_blas} lib_order {lib_order}"
     )
     print(f"dsyevr_eval_abs_err {eigen_err} eigen_bound {eigen_bound}")
     print(f"force_rows {force_rows}")
     print(f"force_gap_abs {worst_force}")
-    print(f"force_bar {bar}")
-    print("lean_gap no Lean proof artifact is in this kit")
+    print(f"force_bar {bar} force_bar_source {bar_source}")
+    print("lean_gap no Lean lemma is in this kit")
     ok = (
         dot_err <= dot_bound
         and gp_err <= gp_tol
         and lib_err <= lib_bound
         and factor_err <= lib_bound
         and ozaki_err <= lib_bound
+        and exact_err <= lib_bound
         and api_gap <= lib_bound
         and lib_threads > 1
         and lib_blas == lib_threads

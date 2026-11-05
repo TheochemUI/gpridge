@@ -103,11 +103,9 @@ struct PhaseTimers {
     }
     static void notePeak(const char* phase) noexcept
     {
-        const double mb = residentMegabytes();
-        if (mb > rss_peak_mb) {
-            rss_peak_mb = mb;
-            rss_peak_phase = phase;
-        }
+        // A resident-size read opens /proc on every scope. That cost is
+        // not part of the train, so the scaling clock does not pay it.
+        (void)phase;
     }
     static void reset() noexcept
     {

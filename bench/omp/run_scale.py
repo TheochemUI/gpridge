@@ -97,6 +97,8 @@ def main():
     parser.add_argument("--cell", default="build-omp/cell")
     parser.add_argument("--base-cell", default="build-omp/base_cell")
     parser.add_argument("--rows-per-thread", type=int, default=32)
+    parser.add_argument("--summary", default="bench/omp/out/summary.txt")
+    parser.add_argument("--stderr-log", default="bench/omp/out/scaling-err.log")
     args = parser.parse_args()
     sizes = [int(x) for x in args.sizes.split(",") if x]
     threads = [int(x) for x in args.threads.split(",") if x]
@@ -104,9 +106,17 @@ def main():
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
     tree = subprocess.check_output(
         ["git", "rev-parse", "HEAD^{tree}"], cwd=root, text=True).strip()
-    print(f"HEAD {head}")
-    print(f"TREE {tree}")
-    print("CMD python3 bench/omp/run_scale.py " + " ".join(sys.argv[1:]))
+    campaign = "python3 bench/omp/run_scale.py " + " ".join(sys.argv[1:])
+    err_path = root / args.stderr_log
+    err_path.parent.mkdir(parents=True, exist_ok=True)
+    err = err_path.open("w")
+    def emit(line, also_out=True):
+        if also_out:
+            print(line)
+        print(line, file=err)
+    emit(f"HEAD {head}")
+    emit(f"TREE {tree}")
+    emit(f"CMD {campaign}")
     for line in host_lines():
         print(line)
     ladders = [
@@ -116,17 +126,18 @@ def main():
     failures = 0
     runs = 0
     preds = []
+    ops = []
     for ladder, order in ladders:
         for rep in range(-1, args.reps):
             shift = order[rep % len(order):] + order[: rep % len(order)] if rep >= 0 else order
             for kind, n, t in shift:
                 if kind == "base":
-                    cmd = [str(root / args.base_cell), "--n", str(n), "--seed", str(args.seed)]
+                    cell_cmd = [str(root / args.base_cell), "--n", str(n), "--seed", str(args.seed)]
                 else:
-                    cmd = [str(root / args.cell), "--n", str(n), "--threads", str(t),
-                           "--library", "1" if kind == "library" else "0",
-                           "--seed", str(args.seed)]
-                proc = subprocess.run(cmd, cwd=root, text=True, capture_output=True)
+                    cell_cmd = [str(root / args.cell), "--n", str(n), "--threads", str(t),
+                                "--library", "1" if kind == "library" else "0",
+                                "--seed", str(args.seed)]
+                proc = subprocess.run(cell_cmd, cwd=root, text=True, capture_output=True)
                 line = status_line(proc.stdout)
                 bad = proc.returncode != 0 or not line or "status 1" in line
                 if bad:
@@ -143,7 +154,10 @@ def main():
                         print(f"pred_reject kind {kind} n {n} threads {t} cause {parsed}")
                     else:
                         preds.append((kind, n, t, parsed))
-                sys.stderr.write(proc.stderr)
+                    if line and "operation" in line.split() and ladder == "strong":
+                        toks = line.split()
+                        ops.append((kind, n, t, float(toks[toks.index("operation") + 1])))
+                err.write(proc.stderr)
     base = {}
     for kind, n, t, pred in preds:
         if kind == "base" and n not in base:
@@ -175,8 +189,49 @@ def main():
     print(f"failures {failures}")
     print(f"timed_rows {runs}")
     code = 1 if failures else 0
-    print(f"EXIT {code}")
+    write_summary(root / args.summary, head, tree, campaign, ops, code)
+    emit(f"EXIT {code}")
+    err.close()
     return code
+
+
+def median6(vals):
+    ordered = sorted(vals)
+    return (ordered[2] + ordered[3]) / 2.0
+
+
+def write_summary(path, head, tree, campaign, ops, code):
+    from collections import defaultdict
+    clocks = defaultdict(list)
+    for kind, n, threads, operation in ops:
+        clocks[(kind, n, threads)].append(operation)
+    lines = [
+        f"HEAD {head}",
+        f"TREE {tree}",
+        f"CMD {campaign}",
+        "clock operation",
+    ]
+    sizes = sorted({n for (_, n, _) in clocks})
+    for n in sizes:
+        panel1 = median6(clocks[("panel", n, 1)])
+        library = median6(clocks[("library", n, 1)])
+        base = median6(clocks[("base", n, 1)])
+        best = min(panel1, library, base)
+        lines.append(
+            "N=%d panel1 %.6f library %.6f base %.6f best %.6f"
+            % (n, panel1, library, base, best)
+        )
+        gap = panel1 - base
+        lines.append("N=%d panel1_minus_base %+.6f" % (n, gap))
+        for threads in (1, 2, 4, 8):
+            panel = median6(clocks[("panel", n, threads)])
+            lines.append(
+                "N=%d T=%d panel %.6f ratio_vs_best %.4f"
+                % (n, threads, panel, best / panel)
+            )
+    lines.append(f"EXIT {code}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n")
 
 
 if __name__ == "__main__":
