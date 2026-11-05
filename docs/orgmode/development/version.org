@@ -1,0 +1,57 @@
+#+TITLE: Version
+#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+
+#+begin_export rst
+Version
+==========
+#+end_export
+
+The project version comes from one place: the =version= line of the ~project()~ call in =meson.build=.
+The copies in files that can hold a Cog block are generated from that line.
+=CITATION.cff= and =.zenodo.json= hold citation metadata that is edited by hand, so their copies are checked but not generated.
+
+* Bumping the version
+Edit the =meson.build= line, then run this command from the repository root:
+
+#+begin_src bash
+pixi run --locked -e docs python scripts/check_version_sot.py --write
+#+end_src
+
+The script runs [[https://cog.readthedocs.io/en/latest/][Cog]] over every tracked file that has a Cog block.
+Each block calls =scripts/project_version.py=, which parses the =meson.build= line, and Cog replaces the output of the block with the new version.
+The script does not write =CITATION.cff= or =.zenodo.json=, so set their =version= fields by hand.
+It fails until they match the =meson.build= line.
+
+* Copies of the version
+| File                                 | Field                            | Written by       |
+|--------------------------------------+----------------------------------+------------------|
+| =meson.build=                        | =version= in ~project()~         | Hand             |
+| =pyproject.toml=                     | =version= in =[project]=         | Cog              |
+| =CITATION.cff=                       | =version=                        | Hand, checked    |
+| =pixi.toml=                          | =version= in =[workspace]=       | Cog              |
+| =towncrier.toml=                     | =version= in =[tool.towncrier]=  | Cog              |
+| =docs/source/Doxyfile_gproptim.cfg=  | =PROJECT_NUMBER=                 | Cog              |
+| =CMakeLists.txt=                     | =VERSION= in ~project()~         | Cog              |
+| =.zenodo.json=, when it exists       | =version=                        | Hand, checked    |
+
+The builds read the version when they configure.
+Meson writes =gpr_optim_version.h= from ~meson.project_version()~, and CMake writes it from the version in ~project()~.
+Sphinx reads the =pyproject.toml= copy in =docs/source/conf.py=.
+
+* Checking the copies
+The workflow in =.github/workflows/version-sot.yml= runs these two commands on every push and pull request.
+
+#+begin_src bash
+pixi run --locked -e docs python scripts/check_version_sot.py
+pixi run --locked -e docs towncrier build --draft
+#+end_src
+
+=--locked= makes pixi fail when =pixi.lock= does not match =pixi.toml=, instead of solving the environment again.
+Without =--write=, the script runs =cog --check=, which fails when a block would change.
+It also fails when the =version= field of =CITATION.cff=, or of =.zenodo.json= when that file exists, differs from the =meson.build= line.
+Then it searches every tracked file for the version string.
+The search skips lock files and the third-party trees under =subprojects/= and =thirdparty/=, which hold the versions of other projects.
+A match may sit in Cog output, on the =meson.build= line, in the =version= field of =CITATION.cff= or =.zenodo.json=, in a published changelog heading, or after a comparison operator, as in the dependency bound ~>=1.2~.
+Any other match is a hand-written copy and fails the check.
+
+=towncrier build --draft= prints the release notes that the fragments under =docs/newsfragments/= would add for the =towncrier.toml= version, and it writes no file.
