@@ -2124,6 +2124,14 @@ public:
     {
         return last_scg_exhausted_iteration_budget_;
     }
+    [[nodiscard]] int lastFitIterations() const noexcept
+    {
+        return last_fit_iterations_;
+    }
+    [[nodiscard]] const char* lastFitStopReason() const noexcept
+    {
+        return last_fit_stop_reason_;
+    }
     void resetLaplacePosteriorSignatureBuildsForTesting() const noexcept
     {
         laplace_posterior_signature_builds_for_testing_ = 0;
@@ -3653,6 +3661,8 @@ private:
     double kappa_max_ = 0.0;
 
     bool last_scg_exhausted_iteration_budget_ = false;
+    int last_fit_iterations_ = 0;
+    const char* last_fit_stop_reason_ = "unset";
     bool last_scg_fallback_used_ = false;
     /// SCG stopped on its step and objective-change test with the MAP
     /// gradient above tolerance once; the fit starts with L-BFGS from then

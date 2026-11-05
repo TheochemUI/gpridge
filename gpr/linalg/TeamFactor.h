@@ -34,24 +34,22 @@ void teamSymmetricGram(const double* b, std::int64_t ldb, double* c,
 [[nodiscard]] double teamFactorWallSeconds();
 void teamFactorWallReset();
 
-/// True when a measured fork plus the serial work split across the current
-/// Open Multi-Processing team is cheaper than the serial work. A team of one
-/// is never cheaper. The caller must run the same per-entry arithmetic either
-/// way.
+/// False. Vendor BLAS already uses the affinity count, so this function
+/// does not start a second team. The flop argument is ignored. There is
+/// no cutoff and no saved clock.
 [[nodiscard]] bool teamParallelPays(double flops);
 
 /// Lower Cholesky of a column-major matrix. Only the lower triangle is read
-/// and written. With OpenBLAS the factor is dpotrf on one BLAS thread, so a
-/// team of one and a larger team write the same factor. Without OpenBLAS the
-/// fixed-order kernel is used instead. Returns false when a pivot is not
-/// positive; the matrix may then be partly overwritten.
+/// and written. With OpenBLAS the factor is one dpotrf on the affinity
+/// team, the same team the base process leaves in place. Without OpenBLAS
+/// the fixed-order kernel is used instead. Returns false when a pivot is
+/// not positive; the matrix may then be partly overwritten.
 bool teamCholeskyLower(double* lower, std::int64_t lda, std::int64_t n);
 
 /// Solves L X = B (lower == true) or L^T X = B, L stored lower-triangular
-/// and column-major. With OpenBLAS each call is dtrsm on one BLAS thread.
-/// A team splits the right-hand sides into panels of teamPanelWidth. One
-/// thread solves the whole right-hand side in one dtrsm. Those two writes
-/// match. Without OpenBLAS the fixed-order substitution is used instead.
+/// and column-major. With OpenBLAS the published call is one dtrsm on the
+/// affinity team. The sweep still compares panel widths on one BLAS thread.
+/// Without OpenBLAS the fixed-order substitution is used instead.
 void teamSolveLower(const double* lower, std::int64_t lda, bool lower_factor,
                     double* rhs, std::int64_t ldb, std::int64_t n,
                     std::int64_t cols);

@@ -2722,12 +2722,23 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     }
 
     last_scg_exhausted_iteration_budget_ = false;
+    last_fit_iterations_ = 0;
+    last_fit_stop_reason_ = "unset";
     std::visit(
         [&](auto& _popt) {
             using OptType = std::decay_t<decltype(_popt)>;
-            if constexpr (kIsScgLike<OptType>) {
+            if constexpr (std::is_same_v<OptType, funcmin::SCG>) {
                 last_scg_exhausted_iteration_budget_ =
                     _popt.exhaustedIterationBudget;
+                last_fit_iterations_ = _popt.completedIterations;
+                last_fit_stop_reason_ =
+                    _popt.stopReason != nullptr ? _popt.stopReason : "unset";
+            } else if constexpr (kIsScgLike<OptType>) {
+                last_scg_exhausted_iteration_budget_ =
+                    _popt.exhaustedIterationBudget;
+                last_fit_stop_reason_ = _popt.exhaustedIterationBudget
+                                            ? "budget"
+                                            : "library";
             }
         },
         optimizer_state_->optimizer);

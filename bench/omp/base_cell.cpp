@@ -21,7 +21,7 @@ int main(int argc, char** argv)
 {
     const int n = argInt(argc, argv, "--n", 32);
     const int seed = argInt(argc, argv, "--seed", 2183);
-    const int steps = argInt(argc, argv, "--steps", 4);
+    const int steps = argInt(argc, argv, "--steps", -1);
     const int coords = 6;
     std::mt19937 rng(static_cast<unsigned>(seed));
     std::uniform_real_distribution<double> noise(-0.02, 0.02);
@@ -43,14 +43,16 @@ int main(int argc, char** argv)
     gpr_atoms_t atoms = gpr_atoms_create_simple(2);
     gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
     gpr_model_config_t config = gpr_model_config_defaults();
-    config.max_iter = steps;
-    config.tol_func = 0;
-    config.tol_sol = 0;
+    if (steps >= 0) {
+        config.max_iter = steps;
+        config.tol_func = 0;
+        config.tol_sol = 0;
+    }
     config.report_level = 0;
     if (atoms == nullptr || model == nullptr ||
         gpr_model_init(model, &config, atoms) != 0) {
         std::printf("status 1 n %d base 1\n", n);
-        return 0;
+        return 1;
     }
     const auto t0 = std::chrono::steady_clock::now();
     const int trained =
@@ -76,5 +78,5 @@ int main(int argc, char** argv)
     std::printf("\n");
     gpr_model_destroy(model);
     gpr_atoms_destroy(atoms);
-    return 0;
+    return status;
 }

@@ -40,20 +40,14 @@ int teamNow()
 #endif
 }
 
-// No clock and no saved rate. A team is used only when every thread
-// receives at least sixteen mebiflops. Shorter work stays on the serial
-// call, so the team cannot lose to one thread on a short region.
+// Vendor BLAS already holds the affinity count. A second OpenMP fork
+// around that work is not started. There is no flop cutoff and no saved
+// timing. The argument stays so callers can pass a count without a
+// second policy living in the caller.
 bool parallelPays(double flops)
 {
-#if !defined(USE_OPENMP)
     (void)flops;
     return false;
-#else
-    if (flops <= 0.0 || omp_in_parallel()) return false;
-    const int team = teamNow();
-    if (team <= 1) return false;
-    return flops >= static_cast<double>(team) * 16777216.0;
-#endif
 }
 
 bool parallelDtrsm(std::int64_t n, std::int64_t cols)
@@ -72,24 +66,6 @@ int equalShare(int cols)
 }
 
 #ifdef GPR_HAVE_OPENBLAS
-class OneBlasThread {
-public:
-    OneBlasThread()
-    {
-        saved_ = openblas_get_num_threads();
-        if (saved_ != 1) openblas_set_num_threads(1);
-    }
-    ~OneBlasThread()
-    {
-        if (saved_ != 1) openblas_set_num_threads(saved_);
-    }
-    OneBlasThread(const OneBlasThread&) = delete;
-    OneBlasThread& operator=(const OneBlasThread&) = delete;
-
-private:
-    int saved_ = 1;
-};
-
 void dtrsmPanels(const double* lower, int lda, bool lower_factor, double* rhs,
                  int ldb, int n, int cols, int panel, bool parallel)
 {
@@ -175,7 +151,8 @@ bool sweepAgrees()
     omp_set_num_threads(team);
 #endif
     std::vector<double> reference;
-    OneBlasThread guard;
+    const int saved_blas = openblas_get_num_threads();
+    openblas_set_num_threads(1);
     bool agree = cols > share;
     for (int panel : panels) {
         if (!(cols > panel) && panel != cols) agree = false;
@@ -191,6 +168,7 @@ bool sweepAgrees()
 #if defined(USE_OPENMP)
     omp_set_num_threads(saved);
 #endif
+    openblas_set_num_threads(saved_blas);
     std::fprintf(stdout,
                  "panel_sweep n=%d cols=%d widths=%d,%d,%d parallel=1 match=%d\n",
                  n, cols, panels[0], panels[1], panels[2], agree ? 1 : 0);
@@ -262,7 +240,6 @@ bool teamCholeskyLower(double* lower, std::int64_t lda, std::int64_t n)
     bool ok = false;
 #ifdef GPR_HAVE_OPENBLAS
     if (fitsInt(n) && fitsInt(lda)) {
-        OneBlasThread guard;
         int nn = static_cast<int>(n);
         int lda_i = static_cast<int>(lda);
         int info = 0;
@@ -288,7 +265,6 @@ void teamSolveLower(const double* lower, std::int64_t lda, bool lower_factor,
     const auto solve_start = std::chrono::steady_clock::now();
 #ifdef GPR_HAVE_OPENBLAS
     if (fitsInt(n) && fitsInt(lda) && fitsInt(ldb) && fitsInt(cols)) {
-        OneBlasThread guard;
         const bool parallel = parallelDtrsm(n, cols);
         const int panel = equalShare(cols);
         dtrsmPanels(lower, static_cast<int>(lda), lower_factor, rhs,
@@ -311,7 +287,6 @@ void teamSymmetricGram(const double* b, std::int64_t ldb, double* c,
     const auto gram_start = std::chrono::steady_clock::now();
 #ifdef GPR_HAVE_OPENBLAS
     if (fitsInt(n) && fitsInt(ldb) && fitsInt(ldc)) {
-        OneBlasThread guard;
         char trans_a = 'T';
         char trans_b = 'N';
         const double one = 1.0;

@@ -1,17 +1,44 @@
 #!/usr/bin/env python3
-"""Fresh process per cell. Round-robin mixes panel, library, and base."""
+"""One fresh process per cell. Kinds alternate inside each repetition."""
 import argparse
-import itertools
 import subprocess
 import sys
 from pathlib import Path
 
 
-def cells(sizes, threads):
+TOL = 5e-9
+
+
+def mixed_cells(sizes, threads):
     panel = [("panel", n, t) for n in sizes for t in threads]
-    library = [("library", n, 1) for n in sizes]
-    base = [("base", n, 1) for n in sizes]
-    return panel + library + base
+    extras = [("library", n, 1) for n in sizes] + [("base", n, 1) for n in sizes]
+    mixed = []
+    extra_at = 0
+    for cell in panel:
+        mixed.append(cell)
+        if extra_at < len(extras):
+            mixed.append(extras[extra_at])
+            extra_at += 1
+    mixed.extend(extras[extra_at:])
+    return mixed
+
+
+def status_line(stdout):
+    for line in stdout.splitlines():
+        if line.startswith("status "):
+            return line
+    return ""
+
+
+def parse_pred(line):
+    toks = line.split()
+    if "pred_e" not in toks or "g" not in toks:
+        return None
+    energy = float(toks[toks.index("pred_e") + 1])
+    start = toks.index("g") + 1
+    end = toks.index("q") if "q" in toks else start + 6
+    gradient = [float(x) for x in toks[start:end]]
+    return energy, gradient
 
 
 def main():
@@ -19,47 +46,60 @@ def main():
     parser.add_argument("--sizes", default="32,64,128,256")
     parser.add_argument("--threads", default="1,2,4,8")
     parser.add_argument("--reps", type=int, default=6)
-    parser.add_argument("--steps", type=int, default=4)
     parser.add_argument("--seed", type=int, default=2183)
     parser.add_argument("--cell", default="build-omp/cell")
-    parser.add_argument("--base-cell", default="build-base/base_cell")
-    parser.add_argument("--converged-reps", type=int, default=1)
+    parser.add_argument("--base-cell", default="build-omp/base_cell")
     args = parser.parse_args()
     sizes = [int(x) for x in args.sizes.split(",") if x]
     threads = [int(x) for x in args.threads.split(",") if x]
     root = Path(__file__).resolve().parents[2]
-    order = cells(sizes, threads)
+    order = mixed_cells(sizes, threads)
     failures = 0
     runs = 0
+    preds = []
     print("cmd python3 bench/omp/run_scale.py " + " ".join(sys.argv[1:]))
     for rep in range(-1, args.reps):
         shift = order[rep % len(order):] + order[: rep % len(order)] if rep >= 0 else order
         for kind, n, t in shift:
             if kind == "base":
-                cmd = [str(root / args.base_cell), "--n", str(n), "--seed", str(args.seed),
-                       "--steps", str(args.steps)]
+                cmd = [str(root / args.base_cell), "--n", str(n), "--seed", str(args.seed)]
             else:
                 cmd = [str(root / args.cell), "--n", str(n), "--threads", str(t),
                        "--library", "1" if kind == "library" else "0",
-                       "--seed", str(args.seed), "--steps", str(args.steps),
-                       "--converged", "0"]
+                       "--seed", str(args.seed)]
             proc = subprocess.run(cmd, cwd=root, text=True, capture_output=True)
-            line = next((ln for ln in proc.stdout.splitlines() if ln.startswith("status ")), "")
-            if "status 1" in line:
+            line = status_line(proc.stdout)
+            bad = proc.returncode != 0 or not line or "status 1" in line
+            if bad:
                 failures += 1
-            if rep >= 0 and line:
+            if rep >= 0:
                 runs += 1
-                print(f"rep {rep} kind {kind} {line}")
+                print(f"rep {rep} kind {kind} exit {proc.returncode} {line if line else 'status missing'}")
+                parsed = parse_pred(line) if line else None
+                if parsed is None and kind != "base":
+                    failures += 1
+                elif parsed is not None:
+                    preds.append((kind, n, t, parsed))
             sys.stderr.write(proc.stderr)
-    for n in sizes:
-        cmd = [str(root / args.cell), "--n", str(n), "--threads", "1", "--library", "0",
-               "--seed", str(args.seed), "--converged", "1"]
-        proc = subprocess.run(cmd, cwd=root, text=True, capture_output=True)
-        line = next((ln for ln in proc.stdout.splitlines() if ln.startswith("status ")), "")
-        if "status 1" in line:
-            failures += 1
-        print(f"rep 0 kind converged {line}")
-        sys.stderr.write(proc.stderr)
+    base = {}
+    for kind, n, t, pred in preds:
+        if kind == "base" and n not in base:
+            base[n] = pred
+    mismatches = 0
+    for kind, n, t, pred in preds:
+        if kind == "base" or n not in base:
+            continue
+        energy, gradient = pred
+        ref_e, ref_g = base[n]
+        gap = abs(energy - ref_e)
+        for a, b in zip(gradient, ref_g):
+            gap = max(gap, abs(a - b))
+        if gap > TOL:
+            mismatches += 1
+            print(f"pred_gap kind {kind} n {n} threads {t} gap {gap:.3e}")
+    failures += mismatches
+    print(f"pred_mismatches {mismatches}")
+    print(f"pred_tolerance {TOL}")
     print(f"failures {failures}")
     print(f"timed_rows {runs}")
     return 0
