@@ -29,7 +29,9 @@ def main(path):
             if not line.startswith("rep "):
                 continue
             toks = line.split()
-            kind = toks[3]
+            kind = toks[toks.index("kind") + 1]
+            if "ladder" in toks and toks[toks.index("ladder") + 1] != "strong":
+                continue
             if kind not in ("panel", "library", "base"):
                 continue
             n = int(toks[toks.index("n") + 1])

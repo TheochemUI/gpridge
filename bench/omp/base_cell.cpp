@@ -11,6 +11,10 @@ extern "C" int openblas_get_num_threads();
 #include <random>
 #include <vector>
 
+#ifdef __linux__
+#include <sched.h>
+#endif
+
 namespace {
 int argInt(int argc, char** argv, const char* key, int fallback)
 {
@@ -33,6 +37,13 @@ int main(int argc, char** argv)
         return 1;
     }
     const int coords = 6;
+    const auto op0 = std::chrono::steady_clock::now();
+    int affinity = 0;
+#ifdef __linux__
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    if (sched_getaffinity(0, sizeof(set), &set) == 0) affinity = CPU_COUNT(&set);
+#endif
     std::mt19937 rng(static_cast<unsigned>(seed));
     std::uniform_real_distribution<double> noise(-0.02, 0.02);
     const double sigma = 2.5;
@@ -64,6 +75,9 @@ int main(int argc, char** argv)
         std::printf("status 1 n %d base 1\n", n);
         return 1;
     }
+    const double init =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - op0)
+            .count();
     const auto t0 = std::chrono::steady_clock::now();
     const int trained =
         gpr_model_train(model, R.data(), E.data(), G.data(), n, coords);
@@ -81,9 +95,19 @@ int main(int argc, char** argv)
     const int predict_ok =
         trained == 0 ? gpr_model_predict(model, mean.data(), &pred_e, pred_g, coords)
                      : 1;
+    const double predict =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
+            .count() -
+        train;
+    const double operation =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - op0)
+            .count();
     const int status = (trained == 0 && predict_ok == 0 && std::isfinite(pred_e)) ? 0 : 1;
-    std::printf("status %d n %d threads 1 library 0 base 1 train %.9f blas %d pred_e %.17g g",
-                status, n, train, openblas_get_num_threads(), pred_e);
+    std::printf(
+        "status %d n %d threads 1 library 0 base 1 operation %.9f init %.9f "
+        "train %.9f predict %.9f blas %d affinity %d pred_e %.17g g",
+        status, n, operation, init, train, predict, openblas_get_num_threads(),
+        affinity, pred_e);
     for (double v : pred_g) std::printf(" %.17g", v);
     std::printf("\n");
     gpr_model_destroy(model);

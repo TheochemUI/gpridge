@@ -712,6 +712,18 @@ int gpr_model_predict(gpr_model_t model, const double* R_query, double* E_out,
                       double* G_out, int n_coords);
 
 /**
+ * Factors of one trained energy prediction.
+ * energy is the library prediction. scale and mean undo the training
+ * standardization of the kernel contraction. kstar and weights hold that
+ * contraction, in the trained factor order, and order receives their
+ * length. capacity is the buffer length for both arrays.
+ */
+int gpr_model_prediction_factors(gpr_model_t model, const double* R_query,
+                                 int n_coords, double* energy, double* scale,
+                                 double* mean, double* kstar, double* weights,
+                                 int capacity, int* order);
+
+/**
  * Predict variance at a query point.
  */
 int gpr_model_predict_variance(gpr_model_t model, const double* R_query,

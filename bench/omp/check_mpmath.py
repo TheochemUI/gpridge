@@ -71,7 +71,44 @@ def gp_predict():
     for i in range(4):
         d = xs[i] - query
         acc += mp.exp(mp.mpf("-0.5") * d * d) * alpha[i]
-    return acc
+    return acc, k
+
+
+def gp_bound(prediction, kernel):
+    singular = mp.svd_r(kernel, compute_uv=False)
+    cond = max(singular) / min(singular)
+    # A factored solve of an n-by-n kernel moves about n^2 roundoffs,
+    # amplified by the condition of that kernel.
+    return gamma_n(kernel.rows * kernel.rows) * cond * abs(prediction)
+
+
+def unit_roundoff():
+    return mp.mpf(2) ** -53
+
+
+def gamma_n(n):
+    u = unit_roundoff()
+    return (n * u) / (1 - n * u)
+
+
+def library_factors(tokens):
+    order = int(tokens[tokens.index("lib_order") + 1])
+    if order <= 0:
+        return None
+    k0 = tokens.index("lib_kstar") + 1
+    a0 = tokens.index("lib_alpha") + 1
+    scale = mp.mpf(tokens[tokens.index("lib_scale") + 1])
+    center = mp.mpf(tokens[tokens.index("lib_mean") + 1])
+    terms = [
+        mp.mpf(tokens[k0 + i]) * mp.mpf(tokens[a0 + i]) for i in range(order)
+    ]
+    acc = mp.fsum(terms)
+    mag = mp.fsum(abs(term) for term in terms)
+    # A binary64 dot of n terms, one scale, and one add of the mean.
+    bound = gamma_n(order) * mag * abs(scale)
+    bound += unit_roundoff() * abs(scale * acc)
+    bound += unit_roundoff() * abs(scale * acc + center)
+    return scale * acc + center, order, bound
 
 
 def dot_ref():
@@ -104,11 +141,28 @@ def main():
     native_dot = mp.mpf(cert_text[cert_text.index("ddot") + 1])
     dot_err = abs(native_dot - dot_ref())
     native_pred = mp.mpf(cert_text[cert_text.index("gp_pred") + 1])
-    gp_err = abs(native_pred - gp_predict())
+    gp_ref, gp_kernel = gp_predict()
+    gp_err = abs(native_pred - gp_ref)
+    lib_threads = int(cert_text[cert_text.index("lib_threads") + 1])
+    lib_blas = int(cert_text[cert_text.index("lib_blas") + 1])
+    predict_api = mp.mpf(cert_text[cert_text.index("predict_api") + 1])
+    factor_api = mp.mpf(cert_text[cert_text.index("factor_api") + 1])
+    ozaki_pred = mp.mpf(cert_text[cert_text.index("ozaki_pred") + 1])
+    packed = library_factors(cert_text)
+    if packed is None:
+        lib_ref, lib_order, lib_bound = None, None, mp.mpf("inf")
+    else:
+        lib_ref, lib_order, lib_bound = packed
+    lib_err = abs(predict_api - lib_ref) if lib_ref is not None else mp.mpf("inf")
+    factor_err = abs(factor_api - lib_ref) if lib_ref is not None else mp.mpf("inf")
+    ozaki_err = abs(ozaki_pred - lib_ref) if lib_ref is not None else mp.mpf("inf")
+    api_gap = abs(predict_api - factor_api)
     eval_pos = cert_text.index("evals") + 1
     native_evals = sorted(mp.mpf(cert_text[eval_pos + i]) for i in range(8))
     ref_evals = jacobi_eigenvalues(spd(8))
     eigen_err = max(abs(a - b) for a, b in zip(native_evals, ref_evals))
+    fro = mp.sqrt(mp.fsum(abs(spd(8)[i, j]) ** 2 for i in range(8) for j in range(8)))
+    eigen_bound = gamma_n(8 * 8) * fro
     bar = mp.mpf("0.0514221")
     worst_force = mp.mpf(0)
     force_rows = 0
@@ -127,16 +181,32 @@ def main():
         for left, right in zip(grad, oracle):
             worst_force = max(worst_force, abs(left - right))
         force_rows += 1
-    print(f"mpmath_dps 80 ddot_abs_err {dot_err}")
-    print(f"gp_pred_abs_err {gp_err}")
-    print(f"dsyevr_eval_abs_err {eigen_err}")
+    dot_bound = gamma_n(32) * abs(dot_ref())
+    gp_tol = gp_bound(gp_ref, gp_kernel)
+    print(f"mpmath_dps 80 ddot_abs_err {dot_err} ddot_bound {dot_bound}")
+    print(f"gp_pred_abs_err {gp_err} gp_bound {gp_tol}")
+    print(
+        f"predict_api_abs_err {lib_err} factor_api_abs_err {factor_err} "
+        f"ozaki_abs_err {ozaki_err} api_gap {api_gap} lib_bound {lib_bound} "
+        f"lib_threads {lib_threads} lib_blas {lib_blas} lib_order {lib_order}"
+    )
+    print(f"dsyevr_eval_abs_err {eigen_err} eigen_bound {eigen_bound}")
     print(f"force_rows {force_rows}")
     print(f"force_gap_abs {worst_force}")
     print(f"force_bar {bar}")
+    print("lean_gap no Lean proof artifact is in this kit")
     ok = (
-        dot_err < mp.mpf("1e-14")
-        and gp_err < mp.mpf("1e-12")
-        and eigen_err < mp.mpf("1e-8")
+        dot_err <= dot_bound
+        and gp_err <= gp_tol
+        and lib_err <= lib_bound
+        and factor_err <= lib_bound
+        and ozaki_err <= lib_bound
+        and api_gap <= lib_bound
+        and lib_threads > 1
+        and lib_blas == lib_threads
+        and lib_order is not None
+        and lib_order > 1
+        and eigen_err <= eigen_bound
         and worst_force < bar
         and force_rows > 0
     )

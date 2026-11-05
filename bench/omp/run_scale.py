@@ -53,6 +53,41 @@ def parse_pred(line):
     return energy, gradient
 
 
+def weak_cells(threads, rows_per_thread):
+    cells = []
+    for t in threads:
+        n = rows_per_thread * t
+        cells.append(("panel", n, t))
+        cells.append(("library", n, 1))
+        cells.append(("base", n, 1))
+    return cells
+
+
+def host_lines():
+    lines = []
+    lscpu = subprocess.run(["lscpu"], text=True, capture_output=True)
+    if lscpu.returncode == 0:
+        for raw in lscpu.stdout.splitlines():
+            if any(key in raw for key in (
+                "Model name", "Vendor ID", "CPU family", "Model:", "Stepping",
+                "CPU(s):", "Thread(s) per core", "Core(s) per socket",
+                "Socket(s)", "CPU max MHz", "CPU min MHz", "L3",
+            )):
+                lines.append("lscpu " + " ".join(raw.split()))
+    else:
+        lines.append("lscpu missing")
+    try:
+        gpu = subprocess.run(["nvidia-smi", "-L"], text=True, capture_output=True)
+    except FileNotFoundError:
+        gpu = None
+    if gpu is not None and gpu.returncode == 0 and gpu.stdout.strip():
+        lines.append("gpu " + " ".join(gpu.stdout.split()))
+    else:
+        lines.append("gpu none")
+        lines.append("gpu_note no device eigensolve is in this measurement")
+    return lines
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--sizes", default="32,64,128,256")
@@ -61,39 +96,54 @@ def main():
     parser.add_argument("--seed", type=int, default=2183)
     parser.add_argument("--cell", default="build-omp/cell")
     parser.add_argument("--base-cell", default="build-omp/base_cell")
+    parser.add_argument("--rows-per-thread", type=int, default=32)
     args = parser.parse_args()
     sizes = [int(x) for x in args.sizes.split(",") if x]
     threads = [int(x) for x in args.threads.split(",") if x]
     root = Path(__file__).resolve().parents[2]
-    order = mixed_cells(sizes, threads)
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    tree = subprocess.check_output(
+        ["git", "rev-parse", "HEAD^{tree}"], cwd=root, text=True).strip()
+    print(f"HEAD {head}")
+    print(f"TREE {tree}")
+    print("CMD python3 bench/omp/run_scale.py " + " ".join(sys.argv[1:]))
+    for line in host_lines():
+        print(line)
+    ladders = [
+        ("strong", mixed_cells(sizes, threads)),
+        ("weak", weak_cells(threads, args.rows_per_thread)),
+    ]
     failures = 0
     runs = 0
     preds = []
-    print("cmd python3 bench/omp/run_scale.py " + " ".join(sys.argv[1:]))
-    for rep in range(-1, args.reps):
-        shift = order[rep % len(order):] + order[: rep % len(order)] if rep >= 0 else order
-        for kind, n, t in shift:
-            if kind == "base":
-                cmd = [str(root / args.base_cell), "--n", str(n), "--seed", str(args.seed)]
-            else:
-                cmd = [str(root / args.cell), "--n", str(n), "--threads", str(t),
-                       "--library", "1" if kind == "library" else "0",
-                       "--seed", str(args.seed)]
-            proc = subprocess.run(cmd, cwd=root, text=True, capture_output=True)
-            line = status_line(proc.stdout)
-            bad = proc.returncode != 0 or not line or "status 1" in line
-            if bad:
-                failures += 1
-            if rep >= 0:
-                runs += 1
-                print(f"rep {rep} kind {kind} exit {proc.returncode} {line if line else 'status missing'}")
-                parsed = parse_pred(line) if line else None
-                if parsed is None or parsed in ("dim", "nonfinite"):
-                    failures += 1
-                    print(f"pred_reject kind {kind} n {n} threads {t} cause {parsed}")
+    for ladder, order in ladders:
+        for rep in range(-1, args.reps):
+            shift = order[rep % len(order):] + order[: rep % len(order)] if rep >= 0 else order
+            for kind, n, t in shift:
+                if kind == "base":
+                    cmd = [str(root / args.base_cell), "--n", str(n), "--seed", str(args.seed)]
                 else:
-                    preds.append((kind, n, t, parsed))
-            sys.stderr.write(proc.stderr)
+                    cmd = [str(root / args.cell), "--n", str(n), "--threads", str(t),
+                           "--library", "1" if kind == "library" else "0",
+                           "--seed", str(args.seed)]
+                proc = subprocess.run(cmd, cwd=root, text=True, capture_output=True)
+                line = status_line(proc.stdout)
+                bad = proc.returncode != 0 or not line or "status 1" in line
+                if bad:
+                    failures += 1
+                if rep >= 0:
+                    runs += 1
+                    print(
+                        f"rep {rep} ladder {ladder} kind {kind} "
+                        f"exit {proc.returncode} {line if line else 'status missing'}"
+                    )
+                    parsed = parse_pred(line) if line else None
+                    if parsed is None or parsed in ("dim", "nonfinite"):
+                        failures += 1
+                        print(f"pred_reject kind {kind} n {n} threads {t} cause {parsed}")
+                    else:
+                        preds.append((kind, n, t, parsed))
+                sys.stderr.write(proc.stderr)
     base = {}
     for kind, n, t, pred in preds:
         if kind == "base" and n not in base:
@@ -124,7 +174,9 @@ def main():
     print(f"pred_tolerance {TOL}")
     print(f"failures {failures}")
     print(f"timed_rows {runs}")
-    return 1 if failures else 0
+    code = 1 if failures else 0
+    print(f"EXIT {code}")
+    return code
 
 
 if __name__ == "__main__":
