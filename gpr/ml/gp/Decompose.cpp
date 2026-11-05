@@ -89,17 +89,17 @@ void clampPosteriorVarianceDiagonal(Eigen::VectorXd& variance,
 Eigen::VectorXd rangeSelfQuadraticByChannelBlock(const StableBasisND& basis,
                                                  const Eigen::MatrixXd& Kstar,
                                                  Eigen::Index n_energy,
-                                                 double likelihood_sigma2)
+                                                 double total_sigma2)
 {
     if (n_energy <= 0 || n_energy >= Kstar.cols())
-        return basis.noisyRangeSelfQuadratic(Kstar, likelihood_sigma2);
+        return basis.noisyRangeSelfQuadratic(Kstar, total_sigma2);
     const Eigen::MatrixXd energy_block = Kstar.leftCols(n_energy);
     const Eigen::MatrixXd gradient_block =
         Kstar.rightCols(Kstar.cols() - n_energy);
     const Eigen::VectorXd energy =
-        basis.noisyRangeSelfQuadratic(energy_block, likelihood_sigma2);
+        basis.noisyRangeSelfQuadratic(energy_block, total_sigma2);
     const Eigen::VectorXd gradient =
-        basis.noisyRangeSelfQuadratic(gradient_block, likelihood_sigma2);
+        basis.noisyRangeSelfQuadratic(gradient_block, total_sigma2);
     if (energy.size() != n_energy || gradient.size() != Kstar.cols() - n_energy)
         return Eigen::VectorXd();
     Eigen::VectorXd projected(Kstar.cols());
@@ -436,8 +436,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
 
     const double magn = sexpat_cov_func->getMagnSigma2();
     constexpr double hssvd_kernel_target_rel_tol = 1.0e-6;
-    const double total_sigma2 =
-        (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2;
+    const double total_sigma2 = totalPosteriorNoiseVariance();
     const double posterior_shrinkage_tol = hssvd_kernel_target_rel_tol;
     const double hssvd_sv_abs_tol =
         (total_sigma2 > 0.0 && posterior_shrinkage_tol > 0.0 &&
@@ -1222,8 +1221,7 @@ bool GaussianProcessRegression::buildHssvdDualLocalModelFromSelection(
         local_basis.numObs() != local_y.size())
         return false;
 
-    const double total_sigma2 =
-        (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2;
+    const double total_sigma2 = totalPosteriorNoiseVariance();
     const StableBasisPosteriorWeights weights =
         local_basis.noisyPosteriorWeights(local_y, total_sigma2);
     if (weights.alpha.size() != local_y.size()) return false;
@@ -1635,21 +1633,22 @@ Eigen::VectorXi GaussianProcessRegression::hssvdTrainingChannelsForQueries(
 
 void GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
     const EigenMatrix& query_positions, Eigen::VectorXd& VarEG_R,
-    double likelihood_sigma2) const
+    double total_sigma2, const Eigen::VectorXd* observation_noise) const
 {
     // Under the HS-SVD observation model K_r, latent training covariance is
     //   Sigma = eta2 I - eta2^2 (K_r + eta2 I)^{-1}
     // so every channel is in (0, eta2]. Dual variance uses the full dual
     // prior minus a rank-r projection and therefore leaves residual force
     // variance O(prior) even when the query is an exact training geometry.
-    if (!(likelihood_sigma2 > 0.0) || !std::isfinite(likelihood_sigma2)) {
+    if (!(total_sigma2 > 0.0) || !std::isfinite(total_sigma2)) {
         return;
     }
 
     const Eigen::VectorXi training_channels =
         hssvdTrainingChannelsForQueries(query_positions);
     if (training_channels.size() == 0 ||
-        VarEG_R.size() != training_channels.size()) {
+        VarEG_R.size() != training_channels.size() ||
+        (observation_noise && observation_noise->size() != VarEG_R.size())) {
         return;
     }
     // The identity K - K (K + eta2 I)^-1 K = eta2 I - eta2^2 (K + eta2 I)^-1
@@ -1657,7 +1656,7 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
     // formed with the condition-floored noise, so the identity uses it too;
     // the joint covariance applies the same noise to its mixed blocks.
     const double statistical_sigma2 =
-        hssvd_basis_.conditionFlooredNoise(likelihood_sigma2);
+        hssvd_basis_.conditionFlooredNoise(total_sigma2);
     if (!(statistical_sigma2 > 0.0) || !std::isfinite(statistical_sigma2)) {
         return;
     }
@@ -1688,23 +1687,25 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
                         statistical_sigma2 * statistical_sigma2 * q;
         if (!std::isfinite(latent)) continue;
         latent = std::clamp(latent, 0.0, statistical_sigma2);
-        VarEG_R(query_channel) = latent;
+        VarEG_R(query_channel) =
+            latent +
+            (observation_noise ? (*observation_noise)(query_channel) : 0.0);
     }
 }
 
 void GaussianProcessRegression::applyHssvdTrainingRowLatentCovariance(
     const EigenMatrix& query_positions, EigenMatrix& covariance,
-    double likelihood_sigma2) const
+    double total_sigma2) const
 {
     applyHssvdTrainingRowLatentCrossCovariance(query_positions, query_positions,
-                                               covariance, likelihood_sigma2);
+                                               covariance, total_sigma2);
 }
 
 void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
     const EigenMatrix& left, const EigenMatrix& right, EigenMatrix& covariance,
-    double likelihood_sigma2) const
+    double total_sigma2) const
 {
-    if (!(likelihood_sigma2 > 0.0) || !std::isfinite(likelihood_sigma2)) {
+    if (!(total_sigma2 > 0.0) || !std::isfinite(total_sigma2)) {
         return;
     }
     const Eigen::VectorXi training_channels =
@@ -1718,7 +1719,7 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
     }
 
     const double factored_sigma2 =
-        hssvd_basis_.conditionFlooredNoise(likelihood_sigma2);
+        hssvd_basis_.conditionFlooredNoise(total_sigma2);
     const Eigen::MatrixXd& psi = hssvd_basis_.leftSingularVectors();
     const Eigen::VectorXd& singular_values = hssvd_basis_.singularValues();
     if (!(factored_sigma2 > 0.0) || !std::isfinite(factored_sigma2) ||
@@ -1726,10 +1727,9 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
         psi.cols() != singular_values.size()) {
         return;
     }
-    // Stored noisy eigenvalues include the numerical diagonal jitter used to
-    // condition the projection solve. Training-row statistical covariance is
-    // governed by the likelihood noise, so form its shifted spectrum from
-    // the latent singular values instead.
+    // The shifted spectrum comes from the latent singular values and the
+    // floored nugget, as in noisyRangeSelfQuadratic, so the training blocks
+    // and the query block subtract the same inverse.
     const Eigen::ArrayXd noisy_eigenvalues =
         singular_values.array().square() + factored_sigma2;
     if (noisy_eigenvalues.size() != psi.cols() ||
@@ -1860,6 +1860,8 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
             Kstar.rows() == hssvd_basis_.numObs() &&
             Kstar.cols() == N_im * (D + 1) &&
             prior_diag.size() == Kstar.cols()) {
+            Eigen::VectorXd observation_noise =
+                Eigen::VectorXd::Zero(prior_diag.size());
             {
                 EigenMatrix query_rows;
                 Eigen::VectorXd query_ind;
@@ -1867,12 +1869,13 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
                 aux_layout.assembleMatrixOfRepetitiveCoordinates(
                     image1.R, query_rows, query_ind);
                 if (query_rows.rows() == prior_diag.size()) {
-                    priorFromKernelDiagonal(query_rows, prior_diag);
+                    priorFromKernelDiagonal(query_rows, observation_noise);
+                    prior_diag += observation_noise;
                 }
             }
-            const double likelihood_sigma2 = lik_gaussian->getSigma2();
+            const double total_sigma2 = totalPosteriorNoiseVariance();
             Eigen::VectorXd projected = rangeSelfQuadraticByChannelBlock(
-                hssvd_basis_, Kstar, N_im, likelihood_sigma2);
+                hssvd_basis_, Kstar, N_im, total_sigma2);
             if (projected.size() == Kstar.cols() && projected.allFinite()) {
                 Eigen::VectorXd VarEG_R = prior_diag - projected;
                 clampPosteriorVarianceDiagonal(VarEG_R, prior_diag);
@@ -1882,8 +1885,8 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
                             VarEG_R(i) =
                                 std::numeric_limits<double>::infinity();
                 }
-                applyHssvdTrainingRowLatentVariance(image1.R, VarEG_R,
-                                                    likelihood_sigma2);
+                applyHssvdTrainingRowLatentVariance(
+                    image1.R, VarEG_R, total_sigma2, &observation_noise);
 
                 const double s2 = y_scale_ * y_scale_;
                 // LOO calibration factor rescales the REPORTED variance only
@@ -1925,16 +1928,19 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
         return;
     }
 
-    const double likelihood_sigma2 = lik_gaussian->getSigma2();
+    const double total_sigma2 = totalPosteriorNoiseVariance();
     // R_mod is dim-major, so its first N_im rows are the energy channels.
     Eigen::VectorXd projected = rangeSelfQuadraticByChannelBlock(
-        hssvd_basis_, Kstar, N_im, likelihood_sigma2);
+        hssvd_basis_, Kstar, N_im, total_sigma2);
     if (projected.size() != R_mod.rows()) {
         fillConservativeVariance(image1);
         return;
     }
 
-    priorFromKernelDiagonal(R_mod, prior_diag);
+    Eigen::VectorXd observation_noise =
+        Eigen::VectorXd::Zero(prior_diag.size());
+    priorFromKernelDiagonal(R_mod, observation_noise);
+    prior_diag += observation_noise;
     Eigen::VectorXd VarEG_R = prior_diag - projected;
     clampPosteriorVarianceDiagonal(VarEG_R, prior_diag);
     if (!VarEG_R.allFinite()) {
@@ -1942,7 +1948,8 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
             if (!std::isfinite(VarEG_R(i)))
                 VarEG_R(i) = std::numeric_limits<double>::infinity();
     }
-    applyHssvdTrainingRowLatentVariance(image1.R, VarEG_R, likelihood_sigma2);
+    applyHssvdTrainingRowLatentVariance(image1.R, VarEG_R, total_sigma2,
+                                        &observation_noise);
 
     const double s2 = y_scale_ * y_scale_;
     // LOO calibration factor rescales the REPORTED variance only (see
