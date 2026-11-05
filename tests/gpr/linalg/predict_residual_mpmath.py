@@ -7,8 +7,8 @@ Runs the half-ulp gate, then rounds each dot at 1400 decimal digits.
 Hard rows require PredictProduct, evaluateStoredProduct, and the eigen
 KK'*a contraction to match that cell, and the cell to match Scheme II.
 ozaki-window-inexact, alternating-64, and alternating-96 are the rows
-where CompensatedSum::addProduct leaves the cell. overflow-cancel is the
-limit: the three arms return NaN, and mpmath returns 2^-1074.
+where CompensatedSum::addProduct leaves the cell. overflow-cancel is a
+hard row: the exact sum is 2^-1074, and the three arms match it.
 """
 
 from __future__ import annotations
@@ -139,9 +139,10 @@ def main() -> int:
         if case["id"] == "overflow-cancel":
             if not (
                 same(rounded, 2.0**-1074)
-                and math.isnan(predict)
-                and math.isnan(stored)
-                and math.isnan(kka)
+                and same(predict, rounded)
+                and same(stored, rounded)
+                and same(kka, rounded)
+                and same(scheme, rounded)
             ):
                 print("self-check,overflow-cancel,FAIL", file=sys.stderr)
                 faults += 1
