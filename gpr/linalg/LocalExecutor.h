@@ -42,7 +42,10 @@ public:
         requires std::invocable<Operation&, std::size_t>
     void forEach(std::size_t count, Operation&& operation) const
     {
-        if (concurrency_ == 1 || count < 2) {
+        // Eight tasks per thread. Fewer tasks stay on the calling thread
+        // so a short train does not start a team that loses to one thread.
+        if (concurrency_ <= 1 ||
+            count < static_cast<std::size_t>(concurrency_) * 8) {
             for (std::size_t index = 0; index < count; ++index)
                 operation(index);
             return;

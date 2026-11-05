@@ -41,8 +41,8 @@ int teamNow()
 }
 
 // No clock and no saved rate. A team is used only when every thread
-// receives at least one mebiflop. Shorter work stays on the serial call,
-// so the team cannot lose to one thread on a short region.
+// receives at least sixteen mebiflops. Shorter work stays on the serial
+// call, so the team cannot lose to one thread on a short region.
 bool parallelPays(double flops)
 {
 #if !defined(USE_OPENMP)
@@ -52,7 +52,7 @@ bool parallelPays(double flops)
     if (flops <= 0.0 || omp_in_parallel()) return false;
     const int team = teamNow();
     if (team <= 1) return false;
-    return flops >= static_cast<double>(team) * 1048576.0;
+    return flops >= static_cast<double>(team) * 16777216.0;
 #endif
 }
 
