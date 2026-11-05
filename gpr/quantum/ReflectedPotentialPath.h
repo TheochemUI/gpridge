@@ -253,7 +253,9 @@ inline PotentialPathResult assessReflectedPotentialPath(
                 "Finite matching reflected coordinates, physical values and "
                 "gauge blocks required");
         path.segment(j * d, d) = halfMassPath[j];
-        normals.middleRows(j * d, d) = gauge.normals[j];
+        // A zero-column matrix stores no data. middleRows at a nonzero row
+        // would offset that null pointer.
+        if (k > 0) normals.middleRows(j * d, d) = gauge.normals[j];
     }
     if ((normals.transpose() * normals - M::Identity(k, k)).norm() >
         1e-10 * std::max<Eigen::Index>(1, k))
@@ -350,7 +352,9 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
                 "Finite reflected coordinates and matching gauge blocks "
                 "required");
         path.segment(j * d, d) = initial[j];
-        normals.middleRows(j * d, d) = gauge.normals[j];
+        // A zero-column matrix stores no data. middleRows at a nonzero row
+        // would offset that null pointer.
+        if (k > 0) normals.middleRows(j * d, d) = gauge.normals[j];
     }
     if ((normals.transpose() * normals - M::Identity(k, k)).norm() >
         1e-10 * std::max<Eigen::Index>(1, k))
