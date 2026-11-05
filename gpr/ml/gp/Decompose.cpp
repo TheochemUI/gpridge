@@ -427,9 +427,10 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     Eigen::RowVectorXd mean_feat;
     Eigen::MatrixXd Q;
     std::vector<Eigen::MatrixXd> jac;
-    if (descriptor_layout &&
-        !buildDualDescriptors(x, l_feat, mean_feat, Q, jac))
-        return fail();
+    if (descriptor_layout) {
+        ScopedPhaseTimer descriptor_timer(PhaseTimers::descriptor_seconds);
+        if (!buildDualDescriptors(x, l_feat, mean_feat, Q, jac)) return fail();
+    }
     const Eigen::Index dfeat = l_feat.size();
     if (report_level >= 2) {
         log_man << "HS-SVD stable basis: descriptors built configs=" << N_im
@@ -892,8 +893,13 @@ void GaussianProcessRegression::predictPotentialHssvd(Observation& image1)
     std::vector<Eigen::MatrixXd> Jtil(static_cast<std::size_t>(N_im));
     // One image is one test point. Its descriptor and Jacobian do not
     // read another image, so the team writes disjoint rows.
-    const double descriptor_flops = 40.0 * static_cast<double>(N_im) *
-                                    static_cast<double>(std::max<Eigen::Index>(D, 1));
+    // One subtraction and one division per feature, then one division
+    // per feature coordinate. The Jacobian builder is extra work, so this
+    // count is a lower bound taken from the loop that is written here.
+    const double descriptor_flops =
+        static_cast<double>(N_im) *
+        static_cast<double>(std::max<Eigen::Index>(dfeat, 1)) *
+        (2.0 + static_cast<double>(std::max<Eigen::Index>(D, 1)));
     const bool parallel_images = linalg::teamParallelPays(descriptor_flops);
 #if defined(USE_OPENMP)
 #pragma omp parallel for schedule(static) if (parallel_images)

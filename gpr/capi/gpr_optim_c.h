@@ -54,7 +54,7 @@ extern "C" {
 
 /** ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 3
+#define GPR_C_ABI_MINOR 4
 
 /** Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -672,6 +672,22 @@ void gpr_train_phase_read(double* factor_s, double* solve_s, double* eigen_s,
                           double* kernel_s, double* hessian_s);
 
 /**
+ * Read the leaves that sit beside the five train walls.
+ * setup is model preparation, descriptor is the dual-kernel features,
+ * posterior is the weight solve after the eigensolve, subset is the
+ * optimization sample, objective is the marginal likelihood, and
+ * condition is the full-data rebuild. Any pointer may be NULL.
+ * objective and condition wrap other leaves. The disjoint coverage sum
+ * is factor, solve, eigen, kernel, gradient, curvature, energy,
+ * schedule, setup, cache, descriptor, posterior, and subset.
+ */
+void gpr_train_phase_read_leaves(double* setup_s, double* descriptor_s,
+                                 double* posterior_s, double* subset_s,
+                                 double* objective_s, double* condition_s,
+                                 double* cache_s, double* curvature_s,
+                                 double* energy_s, double* schedule_s);
+
+/**
  * Incremental update: append observations and retrain.
  */
 int gpr_model_update(gpr_model_t model, const double* R_new,
@@ -1211,6 +1227,13 @@ const char* gpr_linalg_mode(void);
 
 /** Dense linear-algebra thread count (>= 1). */
 int gpr_set_linalg_threads(int threads);
+
+/**
+ * Nonzero selects Eigen's factor and triangular solves for the next
+ * train. Zero selects the OpenMP panel kernels. The two one-thread
+ * timings are the serial baselines a scaling note reports together.
+ */
+int gpr_set_library_serial(int enabled);
 
 /**
  * Select the product the training matrices use. NULL or "" selects the

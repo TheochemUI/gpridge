@@ -967,16 +967,38 @@ void gpr_train_phase_reset(void)
 {
     gpr::PhaseTimers::reset();
     gpr::linalg::teamSolveWallReset();
+    gpr::linalg::teamFactorWallReset();
 }
 
 void gpr_train_phase_read(double* factor_s, double* solve_s, double* eigen_s,
                           double* kernel_s, double* hessian_s)
 {
-    if (factor_s) *factor_s = gpr::PhaseTimers::cholesky_seconds;
+    const double named_factor = gpr::PhaseTimers::cholesky_seconds;
+    const double team_factor = gpr::linalg::teamFactorWallSeconds();
+    if (factor_s)
+        *factor_s = named_factor > team_factor ? named_factor : team_factor;
     if (solve_s) *solve_s = gpr::linalg::teamSolveWallSeconds();
     if (eigen_s) *eigen_s = gpr::PhaseTimers::eigensolve_seconds;
     if (kernel_s) *kernel_s = gpr::PhaseTimers::assembly_seconds;
     if (hessian_s) *hessian_s = gpr::PhaseTimers::gradient_seconds;
+}
+
+void gpr_train_phase_read_leaves(double* setup_s, double* descriptor_s,
+                                 double* posterior_s, double* subset_s,
+                                 double* objective_s, double* condition_s,
+                                 double* cache_s, double* curvature_s,
+                                 double* energy_s, double* schedule_s)
+{
+    if (setup_s) *setup_s = gpr::PhaseTimers::setup_seconds;
+    if (descriptor_s) *descriptor_s = gpr::PhaseTimers::descriptor_seconds;
+    if (posterior_s) *posterior_s = gpr::PhaseTimers::posterior_seconds;
+    if (subset_s) *subset_s = gpr::PhaseTimers::subset_seconds;
+    if (objective_s) *objective_s = gpr::PhaseTimers::objective_seconds;
+    if (condition_s) *condition_s = gpr::PhaseTimers::condition_seconds;
+    if (cache_s) *cache_s = gpr::PhaseTimers::cache_seconds;
+    if (curvature_s) *curvature_s = gpr::PhaseTimers::curvature_seconds;
+    if (energy_s) *energy_s = gpr::PhaseTimers::energy_seconds;
+    if (schedule_s) *schedule_s = gpr::PhaseTimers::schedule_seconds;
 }
 
 int gpr_model_update(gpr_model_t model, const double* R_new,
@@ -2599,6 +2621,14 @@ int gpr_set_linalg_threads(int threads)
     if (threads < 1)
         return fail(GPR_ERR_INVALID_ARG, "linalg threads must be at least 1");
     gpr::linalg::configureLinalgThreads(threads);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_set_library_serial(int enabled)
+{
+    GPR_TRY
+    gpr::linalg::configureLibrarySerialKernels(enabled != 0);
     return GPR_SUCCESS;
     GPR_CATCH
 }

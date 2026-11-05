@@ -65,6 +65,20 @@ struct PhaseTimers {
     /// Stable-basis symmetric eigensolve. Kept apart from the Cholesky
     /// factor so a train can name which of the two owns the wall.
     static inline double eigensolve_seconds = 0.0;
+    /// Model setup before the optimizer, dual-kernel descriptors, and the
+    /// posterior weights that follow the eigensolve.
+    static inline double setup_seconds = 0.0;
+    static inline double descriptor_seconds = 0.0;
+    static inline double posterior_seconds = 0.0;
+    /// Inverse-distance cache built once before the hyperparameter fit.
+    static inline double cache_seconds = 0.0;
+    /// Directional curvature outside the factor, solve, eigen, and kernel
+    /// walls. Those nested walls stay on their own accumulators.
+    static inline double curvature_seconds = 0.0;
+    /// Objective energy outside factor, solve, eigen, kernel, and curvature.
+    static inline double energy_seconds = 0.0;
+    /// Optimizer outside the named numerical leaves.
+    static inline double schedule_seconds = 0.0;
     /// Energy and gradient allreduces for oracle batches. Excludes model
     /// assembly, factorization, prediction, and their internal MPI calls.
     static inline double communication_seconds = 0.0;
@@ -138,6 +152,13 @@ struct PhaseTimers {
         condition_seconds = 0.0;
         cholesky_seconds = 0.0;
         eigensolve_seconds = 0.0;
+        setup_seconds = 0.0;
+        descriptor_seconds = 0.0;
+        posterior_seconds = 0.0;
+        cache_seconds = 0.0;
+        curvature_seconds = 0.0;
+        energy_seconds = 0.0;
+        schedule_seconds = 0.0;
         predict_seconds = 0.0;
         predict_count = 0;
         oracle_seconds = 0.0;
