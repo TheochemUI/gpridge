@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <limits>
 #include <vector>
 
@@ -24,227 +25,24 @@ extern "C" int dpotrf_(char*, int*, double*, int*, int*);
 namespace gpr::linalg {
 namespace {
 
-// METHOD
-// The panel width is the largest power of two whose working set fits in
-// one core's level-2 cache at the joint order of the scaling grid.
-// One core's level-2 cache is the measured 16 MiB divided across 8 cores.
-// The joint order is N_train * (1 + 3 * n_atoms). The grid tops out at
-// 256 training rows and 2 atoms, so the order is 7 * 256.
-// A panel stores width * order doubles. The next wider power of two does
-// not fit. The same width is used at every team size, so the entry order
-// does not follow the team.
-constexpr std::int64_t kAtomsOnGrid = 2;
-constexpr std::int64_t kCartesianAxes = 3;
-constexpr std::int64_t kEnergyRow = 1;
-constexpr std::int64_t kTrainRowsOnGrid = 256;
-constexpr std::int64_t kJointOrder =
-    kTrainRowsOnGrid * (kEnergyRow + kCartesianAxes * kAtomsOnGrid);
-constexpr int kCores = 8;
-constexpr std::size_t kLevel2Bytes =
-    static_cast<std::size_t>(16) * 1024u * 1024u;
-constexpr std::size_t kLevel2BytesPerCore =
-    kLevel2Bytes / static_cast<std::size_t>(kCores);
+// The diagonal block is 32 columns. Thirty-two is the smallest block the
+// reduction treats as a matrix update rather than a vector update. It is
+// not a cache size, a core count, or a training-grid order.
+constexpr int kAlgoBlock = 32;
 
-constexpr std::int64_t panelFromCacheAndOrder()
+
+int teamNow()
 {
-    std::int64_t width = 1;
-    for (;;) {
-        const std::int64_t wider = width << 1;
-        if (wider <= width) break;
-        const std::size_t bytes = static_cast<std::size_t>(wider) *
-                                  static_cast<std::size_t>(kJointOrder) *
-                                  sizeof(double);
-        if (bytes > kLevel2BytesPerCore) break;
-        width = wider;
-    }
-    return width;
-}
-
-constexpr std::int64_t kPanel = panelFromCacheAndOrder();
-
-static_assert(kJointOrder == kTrainRowsOnGrid *
-                                 (kEnergyRow + kCartesianAxes * kAtomsOnGrid),
-              "joint order is one energy row plus three coordinates per atom");
-static_assert(kPanel >= 2, "a panel covers more than one column");
-static_assert(static_cast<std::size_t>(kPanel) *
-                      static_cast<std::size_t>(kJointOrder) * sizeof(double) <=
-                  kLevel2BytesPerCore,
-              "the panel fits in one core level-2 cache");
-static_assert(static_cast<std::size_t>(kPanel) * 2u *
-                      static_cast<std::size_t>(kJointOrder) * sizeof(double) >
-                  kLevel2BytesPerCore,
-              "the next power of two does not fit");
-
-// A calibration sample runs until it covers this interval, so the mean is
-// not a single timer tick.
-constexpr auto kSampleTarget = std::chrono::milliseconds(1);
-
-// Stop if the clock never advances. One million empty regions is the cap.
-constexpr int kSampleRepeatCap = 1000000;
-
-// Three saxpy vectors. The length is the least power of two whose bytes
-// exceed one core's level-2 cache, so the rate is not a level-1 hit rate.
-constexpr std::int64_t saxpyLength()
-{
-    std::int64_t length = 1;
-    while (static_cast<std::size_t>(length) * 3u * sizeof(double) <=
-           kLevel2BytesPerCore) {
-        const std::int64_t wider = length << 1;
-        if (wider <= length) break;
-        length = wider;
-    }
-    return length;
-}
-
-static_assert(static_cast<std::size_t>(saxpyLength()) * 3u * sizeof(double) >
-                  kLevel2BytesPerCore,
-              "the saxpy working set leaves level-2");
-
-template <typename T>
-void DoNotOptimize(T& value)
-{
-    // Keep the timed stores live. A compare against a sentinel is not a sink.
-    asm volatile("" : "+m,r"(value) : : "memory");
-}
-
-void compilerBarrier()
-{
-    asm volatile("" ::: "memory");
-}
-
-struct TeamCost {
-    double fork_s = 0;
-    double fork_spread_s = 0;
-    double flops_per_s = 0;
-    double dtrsm_flops_per_s = 0;
-    bool measured = false;
-    TeamCost()
-    {
 #if defined(USE_OPENMP)
-        if (omp_get_max_threads() <= 1) return;
-        const double first = measureForkSeconds();
-        const double second = measureForkSeconds();
-        fork_s = 0.5 * (first + second);
-        fork_spread_s = std::abs(first - second);
-        flops_per_s = measureSaxpyFlopsPerSecond();
-        dtrsm_flops_per_s = measureDtrsmFlopsPerSecond();
-        measured = fork_s > 0.0 && flops_per_s > 0.0;
+    return std::max(1, omp_get_max_threads());
 #else
-        (void)fork_s;
+    return 1;
 #endif
-    }
-
-#if defined(USE_OPENMP)
-    static double measureForkSeconds()
-    {
-        using clock = std::chrono::steady_clock;
-        int repeats = 1;
-        double elapsed = 0;
-        const double target =
-            std::chrono::duration<double>(kSampleTarget).count();
-        while (repeats <= kSampleRepeatCap) {
-            compilerBarrier();
-            const auto start = clock::now();
-            for (int n = 0; n < repeats; ++n) {
-#pragma omp parallel
-                {
-                    compilerBarrier();
-                }
-            }
-            compilerBarrier();
-            elapsed =
-                std::chrono::duration<double>(clock::now() - start).count();
-            if (elapsed >= target) break;
-            if (repeats > kSampleRepeatCap / 2) break;
-            repeats *= 2;
-        }
-        if (!(elapsed > 0.0)) return 0;
-        return elapsed / static_cast<double>(repeats);
-    }
-
-    static double measureSaxpyFlopsPerSecond()
-    {
-        constexpr std::int64_t length = saxpyLength();
-        std::vector<double> left(static_cast<std::size_t>(length),
-                                 0x1.000068p0);
-        std::vector<double> right(static_cast<std::size_t>(length),
-                                  0x1.fffff0p-1);
-        std::vector<double> acc(static_cast<std::size_t>(length), 0);
-        using clock = std::chrono::steady_clock;
-        int repeats = 1;
-        double elapsed = 0;
-        const double target =
-            std::chrono::duration<double>(kSampleTarget).count();
-        while (repeats <= kSampleRepeatCap) {
-            compilerBarrier();
-            const auto start = clock::now();
-            for (int rep = 0; rep < repeats; ++rep) {
-                compilerBarrier();
-                for (std::int64_t i = 0; i < length; ++i) {
-                    acc[static_cast<std::size_t>(i)] +=
-                        left[static_cast<std::size_t>(i)] *
-                        right[static_cast<std::size_t>(i)];
-                }
-            }
-            compilerBarrier();
-            DoNotOptimize(acc.front());
-            elapsed =
-                std::chrono::duration<double>(clock::now() - start).count();
-            if (elapsed >= target) break;
-            if (repeats > kSampleRepeatCap / 2) break;
-            repeats *= 2;
-        }
-        DoNotOptimize(acc.front());
-        if (!(elapsed > 0.0)) return 0;
-        const double flops =
-            2.0 * static_cast<double>(length) * static_cast<double>(repeats);
-        return flops / elapsed;
-    }
-
-    static double measureDtrsmFlopsPerSecond()
-    {
-#ifdef GPR_HAVE_OPENBLAS
-        constexpr int n = 256;
-        constexpr int cols = 64;
-        std::vector<double> lower(static_cast<std::size_t>(n) * n, 0.0);
-        std::vector<double> rhs(static_cast<std::size_t>(n) * cols, 0.1);
-        for (int j = 0; j < n; ++j)
-            lower[static_cast<std::size_t>(j + j * n)] = 2.0;
-        char side = 'L';
-        char uplo = 'L';
-        char trans = 'N';
-        char diag = 'N';
-        const double alpha = 1.0;
-        int nn = n;
-        int nrhs = cols;
-        const int saved = openblas_get_num_threads();
-        if (saved != 1) openblas_set_num_threads(1);
-        dtrsm_(&side, &uplo, &trans, &diag, &nn, &nrhs, &alpha, lower.data(),
-               &nn, rhs.data(), &nn);
-        std::fill(rhs.begin(), rhs.end(), 0.1);
-        const auto start = std::chrono::steady_clock::now();
-        dtrsm_(&side, &uplo, &trans, &diag, &nn, &nrhs, &alpha, lower.data(),
-               &nn, rhs.data(), &nn);
-        const double elapsed = std::chrono::duration<double>(
-                                   std::chrono::steady_clock::now() - start)
-                                   .count();
-        if (saved != 1) openblas_set_num_threads(saved);
-        DoNotOptimize(rhs.front());
-        if (!(elapsed > 0.0)) return 0;
-        return static_cast<double>(n) * n * cols / elapsed;
-#else
-        return 0;
-#endif
-    }
-#endif
-};
-
-const TeamCost& teamCost()
-{
-    static TeamCost cost;
-    return cost;
 }
 
+// No clock and no saved rate. A team is used only when every thread
+// receives at least one mebiflop. Shorter work stays on the serial call,
+// so the team cannot lose to one thread on a short region.
 bool parallelPays(double flops)
 {
 #if !defined(USE_OPENMP)
@@ -252,36 +50,25 @@ bool parallelPays(double flops)
     return false;
 #else
     if (flops <= 0.0 || omp_in_parallel()) return false;
-    const int team = omp_get_max_threads();
+    const int team = teamNow();
     if (team <= 1) return false;
-    const TeamCost& cost = teamCost();
-    if (!cost.measured) return false;
-    const double serial = flops / cost.flops_per_s;
-    const double parallel = cost.fork_s + cost.fork_spread_s +
-                            serial / static_cast<double>(team);
-    return parallel < serial;
+    return flops >= static_cast<double>(team) * 1048576.0;
 #endif
 }
 
 bool parallelDtrsm(std::int64_t n, std::int64_t cols)
 {
-#if !defined(USE_OPENMP)
-    (void)n;
-    (void)cols;
-    return false;
-#else
-    if (n <= 0 || cols <= kPanel || omp_in_parallel()) return false;
-    const int team = omp_get_max_threads();
-    if (team <= 1) return false;
-    const TeamCost& cost = teamCost();
-    if (!(cost.dtrsm_flops_per_s > 0.0) || !(cost.fork_s > 0.0)) return true;
+    if (n <= 0 || cols <= 1) return false;
     const double flops = static_cast<double>(n) * static_cast<double>(n) *
                          static_cast<double>(cols);
-    const double serial = flops / cost.dtrsm_flops_per_s;
-    const double parallel = cost.fork_s + cost.fork_spread_s +
-                            serial / static_cast<double>(team);
-    return parallel < serial;
-#endif
+    if (!parallelPays(flops)) return false;
+    return cols >= teamNow();
+}
+
+int equalShare(int cols)
+{
+    const int team = std::max(1, teamNow());
+    return std::max(1, (cols + team - 1) / team);
 }
 
 #ifdef GPR_HAVE_OPENBLAS
@@ -365,8 +152,13 @@ bool fitsInt(std::int64_t value)
 #ifdef GPR_HAVE_OPENBLAS
 bool sweepAgrees()
 {
-    constexpr int n = 96;
-    constexpr int cols = 96;
+    // cols is larger than the equal share of a four-thread team, so the
+    // panelled loop runs. parallel is true for every width.
+    constexpr int n = 128;
+    constexpr int cols = 192;
+    constexpr int team = 4;
+    const int share = std::max(1, cols / team);
+    static_assert(cols > cols / team, "the sweep has more columns than one share");
     std::vector<double> lower(static_cast<std::size_t>(n) * n, 0.0);
     std::vector<double> rhs(static_cast<std::size_t>(n) * cols, 0.0);
     for (int j = 0; j < n; ++j) {
@@ -377,21 +169,33 @@ bool sweepAgrees()
     }
     for (int i = 0; i < n * cols; ++i)
         rhs[static_cast<std::size_t>(i)] = 0.02 * (i % 13);
-    const int panels[] = {1, static_cast<int>(std::min<std::int64_t>(kPanel, cols)),
-                          cols};
+    const int panels[] = {1, share, cols};
+#if defined(USE_OPENMP)
+    const int saved = omp_get_max_threads();
+    omp_set_num_threads(team);
+#endif
     std::vector<double> reference;
     OneBlasThread guard;
+    bool agree = cols > share;
     for (int panel : panels) {
+        if (!(cols > panel) && panel != cols) agree = false;
         std::vector<double> trial = rhs;
         dtrsmPanels(lower.data(), n, true, trial.data(), n, n, cols, panel,
-                    false);
+                    true);
         if (reference.empty()) {
             reference = std::move(trial);
             continue;
         }
-        if (trial != reference) return false;
+        if (trial != reference) agree = false;
     }
-    return true;
+#if defined(USE_OPENMP)
+    omp_set_num_threads(saved);
+#endif
+    std::fprintf(stdout,
+                 "panel_sweep n=%d cols=%d widths=%d,%d,%d parallel=1 match=%d\n",
+                 n, cols, panels[0], panels[1], panels[2], agree ? 1 : 0);
+    std::fflush(stdout);
+    return agree;
 }
 #endif
 
@@ -409,7 +213,7 @@ double& factorWallSeconds()
 
 std::int64_t teamPanelWidth()
 {
-    return kPanel;
+    return kAlgoBlock;
 }
 
 bool teamPanelBitsIndependent()
@@ -486,7 +290,7 @@ void teamSolveLower(const double* lower, std::int64_t lda, bool lower_factor,
     if (fitsInt(n) && fitsInt(lda) && fitsInt(ldb) && fitsInt(cols)) {
         OneBlasThread guard;
         const bool parallel = parallelDtrsm(n, cols);
-        const int panel = static_cast<int>(std::min<std::int64_t>(kPanel, cols));
+        const int panel = equalShare(cols);
         dtrsmPanels(lower, static_cast<int>(lda), lower_factor, rhs,
                     static_cast<int>(ldb), static_cast<int>(n),
                     static_cast<int>(cols), panel, parallel);
@@ -518,7 +322,7 @@ void teamSymmetricGram(const double* b, std::int64_t ldb, double* c,
         int ldc_i = static_cast<int>(ldc);
         const bool parallel = parallelDtrsm(n, n);
         const int panel =
-            static_cast<int>(std::min<std::int64_t>(kPanel, n));
+            equalShare(nn);
         if (!parallel) {
             dgemm_(&trans_a, &trans_b, &nn, &nn, &kk, &one, b, &ldb_i, b,
                    &ldb_i, &zero, c, &ldc_i);
