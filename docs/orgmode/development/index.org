@@ -6,8 +6,8 @@ Contributing
 ============
 #+end_export
 
-We welcome contributions to GPRidge!  Please read the [[https://github.com/TheochemUI/gpridge/blob/main/CODE_OF_CONDUCT.md][Code of Conduct]]
-before participating.
+We welcome contributions to GPRidge!
+Please read the [[https://github.com/TheochemUI/gpridge/blob/main/CODE_OF_CONDUCT.md][Code of Conduct]] before participating.
 
 * Getting Started
 
@@ -71,8 +71,7 @@ Before submitting performance-related PRs, run the A/B benchmark:
 pixi run -e python bench
 #+end_src
 
-See the [[file:developer/performance.org][Performance Optimisation Guide]] for profiling methodology and
-hot-path guidelines.
+See the [[file:developer/performance.org][Performance Optimisation Guide]] for profiling methodology and hot-path guidelines.
 
 #+begin_export rst
 .. toctree::

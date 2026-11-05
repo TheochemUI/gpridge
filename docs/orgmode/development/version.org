@@ -50,7 +50,7 @@ pixi run --locked -e docs towncrier build --draft
 Without =--write=, the script runs =cog --check=, which fails when a block would change.
 It also fails when the =version= field of =CITATION.cff=, or of =.zenodo.json= when that file exists, differs from the =meson.build= line.
 Then it searches every tracked file for the version string.
-The search skips lock files and the third-party trees under =subprojects/= and =thirdparty/=, which hold the versions of other projects.
+Lock files, =UPSTREAM.md= and the third-party trees under =subprojects/= and =thirdparty/= give the versions of other projects, so the search skips them.
 A match may sit in Cog output, on the =meson.build= line, in the =version= field of =CITATION.cff= or =.zenodo.json=, in a published changelog heading, or after a comparison operator, as in the dependency bound ~>=1.2~.
 Any other match is a hand-written copy and fails the check.
 
