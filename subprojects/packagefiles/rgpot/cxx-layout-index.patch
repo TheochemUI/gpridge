@@ -1,0 +1,82 @@
+diff --git a/CppCore/rgpot/abi/CxxLayout.cc b/CppCore/rgpot/abi/CxxLayout.cc
+index 30bbf05b..63e9c4ea 100644
+--- a/CppCore/rgpot/abi/CxxLayout.cc
++++ b/CppCore/rgpot/abi/CxxLayout.cc
+@@ -6,15 +6,13 @@
+ 
+ #if !defined(RGPOT_HAS_CACHE)
+ #if defined(RGPOT_CXX_PLATFORM_LISTED)
+-static_assert(rgpot::abi::find_soversion_entry(rgpot::abi::kCxxPlatformTag) !=
+-                  nullptr,
++static_assert(rgpot::abi::find_soversion_index(rgpot::abi::kCxxPlatformTag) >= 0,
+               "platform marked listed but missing from kCxxSoversionTable");
+ static_assert(rgpot::abi::platform_soversion_ok(),
+               "C++ layout hash changed for this platform; bump kCxxSoversion "
+               "and kCxxSoversionTable");
+ #else
+-static_assert(rgpot::abi::find_soversion_entry(rgpot::abi::kCxxPlatformTag) ==
+-                  nullptr,
++static_assert(rgpot::abi::find_soversion_index(rgpot::abi::kCxxPlatformTag) < 0,
+               "kCxxSoversionTable has this platform; add its listed guard");
+ #pragma message(                                                           \
+     "rgpot: no kCxxSoversionTable entry for " RGPOT_CXX_PLATFORM_TAG        \
+diff --git a/CppCore/rgpot/abi/CxxLayout.hpp b/CppCore/rgpot/abi/CxxLayout.hpp
+index f09954ae..3a513370 100644
+--- a/CppCore/rgpot/abi/CxxLayout.hpp
++++ b/CppCore/rgpot/abi/CxxLayout.hpp
+@@ -212,14 +212,24 @@ constexpr bool cxx_tag_eq(const char *a, const char *b) noexcept {
+   return *a == *b;
+ }
+ 
+-constexpr const CxxSoversionEntry *
+-find_soversion_entry(const char *tag) noexcept {
+-  for (const CxxSoversionEntry &row : kCxxSoversionTable) {
+-    if (cxx_tag_eq(row.tag, tag)) {
+-      return &row;
++// An index, not a pointer. GCC 13 does not treat the address of a
++// constexpr std::array element as a core constant expression, so a
++// static_assert on that pointer is ill-formed. The recorded hash is an
++// integer and is a constant expression.
++constexpr int find_soversion_index(const char *tag) noexcept {
++  for (int i = 0; i < static_cast<int>(kCxxSoversionTable.size()); ++i) {
++    if (cxx_tag_eq(kCxxSoversionTable[static_cast<std::size_t>(i)].tag, tag)) {
++      return i;
+     }
+   }
+-  return nullptr;
++  return -1;
++}
++
++constexpr const CxxSoversionEntry *
++find_soversion_entry(const char *tag) noexcept {
++  const int index = find_soversion_index(tag);
++  return index < 0 ? nullptr
++                   : &kCxxSoversionTable[static_cast<std::size_t>(index)];
+ }
+ 
+ constexpr bool soversion_tags_unique() noexcept {
+@@ -376,17 +386,19 @@ inline constexpr rgpot_cxx_layout_stamp_t header_stamp() noexcept {
+ 
+ /// Recorded no-cache hash for this platform, or 0 when it has no row.
+ constexpr std::uint64_t recorded_layout_hash() noexcept {
+-  const CxxSoversionEntry *row = find_soversion_entry(kCxxPlatformTag);
+-  return row == nullptr ? 0 : row->hash;
++  const int index = find_soversion_index(kCxxPlatformTag);
++  return index < 0 ? 0
++                   : kCxxSoversionTable[static_cast<std::size_t>(index)].hash;
+ }
+ 
+ /// True when this platform has no row, or the row matches `header_stamp`.
+ constexpr bool platform_soversion_ok() noexcept {
+-  const CxxSoversionEntry *row = find_soversion_entry(kCxxPlatformTag);
+-  if (row == nullptr) {
++  const int index = find_soversion_index(kCxxPlatformTag);
++  if (index < 0) {
+     return true;
+   }
+-  return header_stamp().hash == row->hash;
++  return header_stamp().hash ==
++         kCxxSoversionTable[static_cast<std::size_t>(index)].hash;
+ }
+ 
+ /// What the loaded library was built with.
