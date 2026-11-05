@@ -7,9 +7,33 @@
 #ifdef USE_CAPNP
 #include <capnp/message.h>
 
+#include <stdexcept>
 #include <string>
 
 namespace gpr::io {
+
+/// A number that the integer field of a configuration key cannot hold: an
+/// infinity or NaN, a fraction, or a whole number outside the range of the
+/// field. The key is the name within its table, as in the other loader errors.
+class ConfigValueRangeError : public std::invalid_argument {
+public:
+    enum class Reason { NotFinite, NotIntegral, OutOfRange };
+
+    ConfigValueRangeError(std::string key, Reason reason);
+
+    [[nodiscard]] const std::string& key() const noexcept
+    {
+        return key_;
+    }
+    [[nodiscard]] Reason reason() const noexcept
+    {
+        return reason_;
+    }
+
+private:
+    std::string key_;
+    Reason reason_;
+};
 
 /**
  * @brief Parse NEB configuration into the unified Cap'n Proto schema.
@@ -19,6 +43,7 @@ namespace gpr::io {
  * Unset fields retain the schema defaults. An explicit command-line option
  * overrides the file value when the driver applies this message as its
  * baseline. Invalid enum names and incompatible value types throw.
+ * A number that an integer field cannot hold throws ConfigValueRangeError.
  */
 void loadInputParametersFromToml(const std::string& path,
                                  capnp::MallocMessageBuilder& message);
