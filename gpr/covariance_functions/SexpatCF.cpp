@@ -2228,7 +2228,7 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
     // stays gated so a distributed factor does not share the team.
 #if defined(USE_OPENMP)
 #pragma omp parallel for collapse(2) schedule(static) \
-    if (n_dims * n_pt >= omp_get_max_threads())
+    if (n_dims * n_pt >= 4096)
 #elif defined(GPR_OPENMP_LOCAL_ORACLE)
 #pragma omp parallel for collapse(2) \
     schedule(static) if (sexpat_local_oracle_active)
