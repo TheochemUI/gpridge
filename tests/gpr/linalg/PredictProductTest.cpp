@@ -517,8 +517,16 @@ TEST(PredictProduct, CompensatedProductKeepsCancelledResiduals)
         const double scheme =
             gpr::linalg::schemeIIProductRaw(left, right, length);
         const double rounded = exact.value();
+        const double stored = gpr::linalg::evaluateStoredProduct(
+            left, right, length, gpr::linalg::ProductMode::Compensated);
+        double kka = 0.0;
+        gpr::linalg::contractPredictionMatrix(
+            left, length, 1, right, &kka,
+            gpr::linalg::ProductMode::Compensated);
         EXPECT_EQ(scheme, rounded);
         EXPECT_EQ(got, scheme);
+        EXPECT_EQ(stored, scheme);
+        EXPECT_EQ(kka, scheme);
         const double wide64 = static_cast<double>(wide);
         if (wide64 == scheme) EXPECT_EQ(got, wide64);
         return got;

@@ -14,6 +14,7 @@
 
 #include "gpr/linalg/CertifiedProduct.h"
 #include "gpr/linalg/CompensatedSum.h"
+#include "gpr/linalg/ExactSum.h"
 #include "gpr/linalg/OzakiScheme.h"
 #include "gpr/linalg/OzakiSchemeII.h"
 
@@ -292,7 +293,11 @@ double evaluateStoredProduct(const double* left, const double* right,
     }
     if (mode == ProductMode::KernelFloat)
         return kernelFloatProduct(left, right, length);
-    CompensatedSum sum;
+    // Eigen KK'*a and cutoff Sexpat energy. ExactSum stores the
+    // TwoProductFMA split and value() rounds once. CompensatedSum::addProduct
+    // sums that split with Neumaier, which returns 0 for the Ozaki window
+    // residual 2^-300 and moves the alternating-pi dots off the cell.
+    ExactSum sum;
     for (int i = 0; i < length; ++i)
         sum.addProduct(left[i], right[i]);
     return sum.value();
