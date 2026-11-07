@@ -4968,6 +4968,7 @@ TEST(GPNEBTest, ImageNeighborhoodRecoversPrunedRowFromArchive)
 
     const std::string archive_dir =
         ::testing::TempDir() + "/gpneb-archive-roundtrip";
+    std::filesystem::remove_all(archive_dir);
     std::vector<int> z;
     const auto& nrs = session.atoms_config.atomicNrs;
     for (Eigen::Index c = 0; c < nrs.size(); ++c) {
@@ -5034,11 +5035,10 @@ TEST(GPNEBTest, ImageNeighborhoodRecoversPrunedRowFromArchive)
     session.setObservationArchive(nullptr);
 }
 
-// An archive directory can hold rows of an earlier search (gprn writes
-// ./obs-archive beside its output by default, so a standard band run and a
-// GP-OIE run in one directory share it). Those rows never entered this
-// session's training data; per-image models must not re-select them.
-TEST(GPNEBTest, ArchiveReselectionIgnoresRowsOfEarlierSearches)
+// Rows already in the archive are completed oracle evaluations. Joining
+// that archive trains on them. Per-image re-selection must not admit the
+// same geometry a second time once it is an active training row.
+TEST(GPNEBTest, AdoptedArchiveRowTrainsAndIsNotReselected)
 {
     gpr::neb::ActiveLearningSession session;
     session.gp_setup = [](gpr::InputParameters& params,
@@ -5072,6 +5072,8 @@ TEST(GPNEBTest, ArchiveReselectionIgnoresRowsOfEarlierSearches)
     gpr::neb::ObservationArchive archive(archive_dir, z, box);
     ASSERT_EQ(archive.fetchAll().size(), 1u);
     session.setObservationArchive(&archive);
+    ASSERT_EQ(session.training_obs.R.rows(), 1);
+    EXPECT_DOUBLE_EQ(session.training_obs.E(0, 0), -3.0);
     std::vector<Eigen::VectorXd> positions;
     for (int i = 0; i < 2; ++i) {
         Eigen::VectorXd position = base;
@@ -5083,14 +5085,141 @@ TEST(GPNEBTest, ArchiveReselectionIgnoresRowsOfEarlierSearches)
     ASSERT_EQ(archive.fetchAll().size(), 3u);
 
     session.initializePerImage(3);
-    // The image sits on the earlier search's row, inside the admission
-    // radius of its two kept neighbours.
-    session.setImageNeighborhood(1, {0, 1}, &foreign);
+    // The image sits on the adopted row. Its kept neighbours are the two
+    // rows this session appended; the adopted geometry is already active
+    // and is not copied in from the archive.
+    session.setImageNeighborhood(1, {1, 2}, &foreign);
     const auto& model = session.image_models[1];
     EXPECT_TRUE(model.archivedKeys().empty());
     EXPECT_EQ(model.observations().R.rows(), 2);
 
     session.setObservationArchive(nullptr);
+}
+
+// A restarted search opens the archive the interrupted run already
+// filled. Every archived oracle row trains the new session, acquisition
+// does not buy those geometries again, and the continued analytic search
+// matches the uninterrupted run. The harmonic surface and one SCG step
+// make the outer iteration deterministic, so the bands match bit for bit.
+TEST(GPNEBTest, RestartTrainsOnEveryArchivedRowAndMatchesTheRun)
+{
+    const std::string prefix_dir =
+        ::testing::TempDir() + "/gpneb-archive-restart-prefix";
+    const std::string full_dir =
+        ::testing::TempDir() + "/gpneb-archive-restart-full";
+    std::filesystem::remove_all(prefix_dir);
+    std::filesystem::remove_all(full_dir);
+
+    const auto configure = [](gpr::neb::ActiveLearningSession& session,
+                              gpr::neb::GPNEBConfig& config, int outers) {
+        session.gp_setup = [](gpr::InputParameters& parameters,
+                              gpr::AtomsConfiguration& atoms) {
+            parameters = makeTwoAtomGPParams();
+            parameters.max_iter.value = 5;
+            atoms = makeTwoAtomGPConfig();
+        };
+        config.mode = gpr::neb::NEBMode::GP_OIE;
+        config.seed_full_chain = true;
+        config.n_atoms = 2;
+        config.moving_atoms = {1, 1};
+        config.max_outer_iter = outers;
+        config.max_inner_iter_gp = 5;
+        config.conv_tol = 1e-4;
+        config.climbing_image = false;
+        config.verbose = false;
+        config.gp_setup = session.gp_setup;
+    };
+    const auto oracle = [](const Eigen::VectorXd& position) {
+        const Eigen::Vector3d displacement =
+            position.tail<3>() - position.head<3>();
+        const double distance = displacement.norm();
+        Eigen::VectorXd gradient(6);
+        const Eigen::Vector3d direction =
+            distance > 0.0 ? Eigen::Vector3d(displacement / distance)
+                           : Eigen::Vector3d::UnitZ();
+        gradient.tail<3>() = (distance - 3.8) * direction;
+        gradient.head<3>() = -gradient.tail<3>();
+        return std::make_pair(0.5 * std::pow(distance - 3.8, 2), gradient);
+    };
+    const Eigen::VectorXd initial =
+        makeTwoAtomGPConfig().positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) = 5.2;
+    const std::array<double, 9> box = {25.0, 0.0, 0.0, 0.0, 25.0,
+                                       0.0,  0.0, 0.0, 25.0};
+    const std::vector<int> z = {1, 1};
+
+    gpr::neb::ObservationArchive prefix_archive(prefix_dir, z, box);
+    gpr::neb::ActiveLearningSession prefix_session;
+    gpr::neb::GPNEBConfig prefix_config;
+    configure(prefix_session, prefix_config, 0);
+    prefix_session.setObservationArchive(&prefix_archive);
+    (void)gpr::neb::gpNEB(oracle, initial, final_state, 1, prefix_config,
+                          &prefix_session);
+    const auto archived = prefix_archive.fetchAll();
+    const auto n_archived = archived.size();
+    ASSERT_GE(n_archived, 3u);
+    prefix_session.setObservationArchive(nullptr);
+
+    gpr::neb::ObservationArchive full_archive(full_dir, z, box);
+    gpr::neb::ActiveLearningSession uninterrupted;
+    gpr::neb::GPNEBConfig full_config;
+    configure(uninterrupted, full_config, 2);
+    uninterrupted.setObservationArchive(&full_archive);
+    const auto reference = gpr::neb::gpNEB(oracle, initial, final_state, 1,
+                                           full_config, &uninterrupted);
+    ASSERT_NE(reference.path, nullptr);
+    ASSERT_GT(reference.oracle_calls, static_cast<int>(n_archived));
+    uninterrupted.setObservationArchive(nullptr);
+
+    gpr::neb::ActiveLearningSession restarted;
+    gpr::neb::GPNEBConfig restart_config;
+    configure(restarted, restart_config, 2);
+    restarted.initialise();
+    restarted.setObservationArchive(&prefix_archive);
+    ASSERT_EQ(restarted.training_obs.R.rows(),
+              static_cast<Eigen::Index>(n_archived));
+    for (const auto& row: archived) {
+        const int index = gpr::neb::detail::findPositionRow(
+            restarted.training_obs, row.positions);
+        ASSERT_GE(index, 0);
+        EXPECT_DOUBLE_EQ(restarted.training_obs.E(index, 0), row.energy);
+        EXPECT_TRUE(restarted.training_obs.G.row(index).transpose().isApprox(
+            row.gradient, 0.0));
+    }
+    const auto rows_before_continuation = prefix_archive.size();
+
+    int repeated = 0;
+    const auto guarded = [&](const Eigen::VectorXd& position) {
+        for (const auto& row: archived) {
+            if (gpr::neb::detail::positionsCoincide(position, row.positions))
+                ++repeated;
+        }
+        return oracle(position);
+    };
+    const auto continued = gpr::neb::gpNEB(guarded, initial, final_state, 1,
+                                           restart_config, &restarted);
+    EXPECT_EQ(repeated, 0);
+    EXPECT_GT(prefix_archive.size(), rows_before_continuation);
+    ASSERT_NE(continued.path, nullptr);
+    EXPECT_EQ(continued.oracle_calls,
+              reference.oracle_calls - static_cast<int>(n_archived));
+    EXPECT_DOUBLE_EQ(continued.barrier_energy, reference.barrier_energy);
+    EXPECT_DOUBLE_EQ(continued.reverse_barrier_energy,
+                     reference.reverse_barrier_energy);
+    ASSERT_EQ(continued.path->numImages(), reference.path->numImages());
+    for (int image = 0; image < continued.path->numImages(); ++image) {
+        EXPECT_TRUE(continued.path->image(image).positions.isApprox(
+            reference.path->image(image).positions, 0.0))
+            << "image " << image;
+        EXPECT_DOUBLE_EQ(continued.path->image(image).energy,
+                         reference.path->image(image).energy)
+            << "image " << image;
+        EXPECT_TRUE(continued.path->image(image).gradient.isApprox(
+            reference.path->image(image).gradient, 0.0))
+            << "image " << image;
+    }
+    restarted.setObservationArchive(nullptr);
 }
 #endif /* USE_READCON_DB */
 

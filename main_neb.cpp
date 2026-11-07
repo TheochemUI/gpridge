@@ -4722,8 +4722,10 @@ static int runGprn(int argc, char** argv)
                 session_owner = make_session();
 #ifdef USE_READCON_DB
                 if (observation_archive) {
+                    // The previous surface's rows stay in the ledger and
+                    // must not train the replacement session.
                     session_owner->setObservationArchive(
-                        observation_archive.get());
+                        observation_archive.get(), /*adopt_existing=*/false);
                 }
 #endif
                 const int bootstrap_oracle_calls =

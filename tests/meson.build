@@ -1211,6 +1211,11 @@ if mpfr_dep.found()
     predict_residual_cpp_args += ['-DGPR_HAS_MPFR=1']
     predict_residual_deps += mpfr_dep
 endif
+# PredictProduct calls teamParallelPays. With OpenBLAS that file also
+# calls the BLAS entry points, so the standalone target links both.
+if get_option('use_openblas')
+    predict_residual_deps += openblas_dep
+endif
 
 predict_residual_gate = executable(
     'test_predict_residual_gate',
@@ -1218,6 +1223,7 @@ predict_residual_gate = executable(
         'gpr/linalg/PredictProductResidualGate.cpp',
         '../gpr/linalg/PredictProduct.cpp',
         '../gpr/linalg/OzakiScheme.cpp',
+        '../gpr/linalg/TeamFactor.cpp',
     ),
     include_directories: gpr_optim_incdirs,
     dependencies: predict_residual_deps + [dependency('eigen3')],
