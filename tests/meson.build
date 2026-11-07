@@ -63,6 +63,29 @@ test(
     env: test_env,
     timeout: 120,
 )
+dense_directional_test = executable(
+    'test_dense_directional_curvature',
+    'gpr/covariance_functions/DenseDirectionalCurvatureTest.cpp',
+    dependencies: gpr_optim_dep,
+    include_directories: gpr_optim_incdirs,
+    cpp_args: test_args,
+)
+test(
+    'test_dense_directional_curvature',
+    dense_directional_test,
+    suite: 'gp',
+    env: test_env,
+    timeout: 3600,
+)
+# Manual probe. Not a meson test: one channel-block evaluation at D=762
+# is the production cost this change removes.
+directional_curvature_bench = executable(
+    'bench_directional_curvature',
+    '../bench/gp/bench_directional_curvature.cpp',
+    dependencies: gpr_optim_dep,
+    include_directories: gpr_optim_incdirs,
+    cpp_args: test_args,
+)
 
 hyperparameter_iteration_limit_test = executable(
     'test_hyperparameter_iteration_limit',
@@ -477,7 +500,7 @@ else
     gtest_proj = subproject('gtest')
     test_deps += gtest_proj.get_variable('gtest_dep')
     test_deps += gtest_proj.get_variable('gmock_dep')
-    test_deps += gtest_proj.get_variable('gtest_main')
+    test_deps += gtest_proj.get_variable('gtest_main_dep')
 endif
 
 foreach quantum_case : [
@@ -521,7 +544,7 @@ foreach quantum_case : [
 endforeach
 tile_gtest = gtest
 if not tile_gtest.found()
-    tile_gtest = gtest_proj.get_variable('gtest_main')
+    tile_gtest = gtest_proj.get_variable('gtest_main_dep')
 endif
 tile_product_test = executable(
     'test_tile_product',

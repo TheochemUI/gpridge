@@ -41,6 +41,12 @@
 #include "gpr/linalg/ExactSum.h"
 #include "gpr/linalg/OzakiSchemeII.h"
 
+namespace gpr::linalg {
+// This unit links the product kernels without the factor team. The team
+// predicate declines a second fork, so the gate stays on one thread.
+bool teamParallelPays(double) { return false; }
+}  // namespace gpr::linalg
+
 namespace {
 
 using gpr::linalg::CompensatedSum;
