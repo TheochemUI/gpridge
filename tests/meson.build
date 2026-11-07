@@ -477,7 +477,7 @@ else
     gtest_proj = subproject('gtest')
     test_deps += gtest_proj.get_variable('gtest_dep')
     test_deps += gtest_proj.get_variable('gmock_dep')
-    test_deps += gtest_proj.get_variable('gtest_main')
+    test_deps += gtest_proj.get_variable('gtest_main_dep')
 endif
 
 foreach quantum_case : [
