@@ -1635,8 +1635,10 @@ public:
     {
         return use_pair_local_tiles_;
     }
-    /// Complete energy/gradient layouts may assemble directional curvature
-    /// from pair tiles, with one owner per tile on distributed layouts.
+    /// Complete energy/gradient layouts assemble directional curvature from
+    /// pair tiles, including a zero cutoff, with one owner per tile on
+    /// distributed layouts. The switch follows the pair-local tiles unless
+    /// set explicitly. Off, curvature rebuilds every channel-pair block.
     void setPairLocalDirectionalTiles(bool enabled) noexcept
     {
         use_pair_local_directional_tiles_ = enabled;
@@ -3647,7 +3649,11 @@ private:
     bool use_pair_local_tiles_ =
         std::getenv("GPR_PAIR_LOCAL_TILES") == nullptr ||
         std::strcmp(std::getenv("GPR_PAIR_LOCAL_TILES"), "0") != 0;
-    bool use_pair_local_directional_tiles_ = false;
+    // Same gate as the pair-local geometry: a covering layout, cutoff 0
+    // included, uses the directional tiles unless the geometry is disabled.
+    bool use_pair_local_directional_tiles_ =
+        std::getenv("GPR_PAIR_LOCAL_TILES") == nullptr ||
+        std::strcmp(std::getenv("GPR_PAIR_LOCAL_TILES"), "0") != 0;
     LengthScaleTies length_scale_ties_;
     bool use_length_scale_ties_ = true;
     // Only a tied objective may request group contractions. Release

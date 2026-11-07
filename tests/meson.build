@@ -65,6 +65,29 @@ test(
     env: test_env,
     timeout: 120,
 )
+dense_directional_test = executable(
+    'test_dense_directional_curvature',
+    'gpr/covariance_functions/DenseDirectionalCurvatureTest.cpp',
+    dependencies: gpr_optim_dep,
+    include_directories: gpr_optim_incdirs,
+    cpp_args: test_args,
+)
+test(
+    'test_dense_directional_curvature',
+    dense_directional_test,
+    suite: 'gp',
+    env: test_env,
+    timeout: 3600,
+)
+# Manual probe. Not a meson test: one channel-block evaluation at D=762
+# is the production cost this change removes.
+directional_curvature_bench = executable(
+    'bench_directional_curvature',
+    '../bench/gp/bench_directional_curvature.cpp',
+    dependencies: gpr_optim_dep,
+    include_directories: gpr_optim_incdirs,
+    cpp_args: test_args,
+)
 
 hyperparameter_iteration_limit_test = executable(
     'test_hyperparameter_iteration_limit',

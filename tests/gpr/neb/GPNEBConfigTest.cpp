@@ -485,8 +485,8 @@ TEST(GPNEBConfigTest, FiniteCutoffUsesPairDerivativesForCurvature)
             ASSERT_TRUE(gp.assembleDirectionalCovarianceDerivativesFromGeometry(
                 geometry, x, indices, dimensions, direction, first, second,
                 true));
-            EXPECT_EQ(gp.pair_local_directional_tiles_for_testing_,
-                      periodic || cutoff > 0.0 ? 3U : 0U);
+            EXPECT_EQ(gp.pair_local_directional_tiles_for_testing_, 3U)
+                << "periodic=" << periodic << " cutoff=" << cutoff;
             gp.setPairLocalDirectionalTiles(false);
             ASSERT_TRUE(gp.assembleDirectionalCovarianceDerivativesFromGeometry(
                 geometry, x, indices, dimensions, direction, reference_first,

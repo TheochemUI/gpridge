@@ -43,16 +43,21 @@ public:
         return concurrency_;
     }
     [[nodiscard]] static bool parallelAvailable() noexcept;
+    /// Fine work stays serial below eight tasks per thread. Coarse work
+    /// is one directional tile, so a team runs from one task per thread.
+    enum class Grain { Fine, Coarse };
     template <class Operation>
         requires std::invocable<Operation&, std::size_t>
-    void forEach(std::size_t count, Operation&& operation) const
+    void forEach(std::size_t count, Operation&& operation,
+                 Grain grain = Grain::Fine) const
     {
         // Eight tasks per thread. A shorter count stays on the calling
         // thread: a team of stripes lost to one thread on this host.
         // A team that does run holds the vendor count at one so the
         // stripes do not multiply it, then restores that count.
+        const std::size_t tasks_per_thread = grain == Grain::Coarse ? 1 : 8;
         if (concurrency_ <= 1 ||
-            count < static_cast<std::size_t>(concurrency_) * 8) {
+            count < static_cast<std::size_t>(concurrency_) * tasks_per_thread) {
             for (std::size_t index = 0; index < count; ++index)
                 operation(index);
             return;
