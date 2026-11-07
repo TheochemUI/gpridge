@@ -745,6 +745,23 @@ int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
                             double* E_out, double* G_out, double* var_E_out,
                             double* var_G_out, int n_queries, int n_coords);
 
+/**
+ * Hessian of the posterior mean at a query point.
+ *
+ * H_out is row-major (n_coords x n_coords) and symmetrized. The matrix is
+ * assembled from n_coords actions of the model's mean-Hessian operator, so
+ * it is the second derivative of the same mean that gpr_model_predict
+ * differentiates once. Models without a mean-Hessian operator return
+ * GPR_ERR_UNSUPPORTED.
+ *
+ * @param model    Trained model handle
+ * @param R_query  Positions (n_coords)
+ * @param H_out    Hessian (n_coords * n_coords, caller-allocated)
+ * @param n_coords Coordinate dimension used for training
+ */
+int gpr_model_predict_hessian(gpr_model_t model, const double* R_query,
+                              double* H_out, int n_coords);
+
 /* ======================================================================
  * Section 7: Hyperparameter Access (Tier 2)
  * ====================================================================== */

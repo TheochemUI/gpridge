@@ -1166,6 +1166,48 @@ int gpr_model_predict_full(gpr_model_t model, const double* R_query,
     GPR_CATCH
 }
 
+int gpr_model_predict_hessian(gpr_model_t model, const double* R_query,
+                              double* H_out, int n_coords)
+{
+    GPR_TRY
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!model->trained) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!R_query || !H_out || n_coords <= 0)
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (n_coords != model->n_coords) {
+        return fail(GPR_ERR_INVALID_ARG, "n_coords mismatch with training");
+    }
+
+    gpr::Observation query;
+    query.R = Eigen::Map<const gpr::FieldMatrixd>(R_query, 1, n_coords);
+    auto action = model->model->prepareMeanHessian(query.R);
+    if (!action) {
+        return fail(GPR_ERR_UNSUPPORTED,
+                    "mean Hessian operator unavailable for this model");
+    }
+
+    Eigen::MatrixXd hessian(n_coords, n_coords);
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(n_coords);
+    Eigen::VectorXd column;
+    for (int j = 0; j < n_coords; ++j) {
+        direction.setZero();
+        direction(j) = 1.0;
+        if (!action(direction, column) || column.size() != n_coords) {
+            return fail(GPR_ERR_INTERNAL, "mean Hessian action failed");
+        }
+        hessian.col(j) = column;
+    }
+    const Eigen::MatrixXd symmetric =
+        0.5 * (hessian + hessian.transpose());
+    for (int i = 0; i < n_coords; ++i) {
+        for (int j = 0; j < n_coords; ++j) {
+            H_out[static_cast<std::size_t>(i) * n_coords + j] = symmetric(i, j);
+        }
+    }
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
 int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
                             double* E_out, double* G_out, double* var_E_out,
                             double* var_G_out, int n_queries, int n_coords)
