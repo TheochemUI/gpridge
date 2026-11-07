@@ -940,18 +940,52 @@ struct ActiveLearningSession {
     /// persisted, so adaptive pruning never destroys sampled data and
     /// per-image models can re-select archived rows later.
     ///
-    /// Re-selection reads back only rows this session appended. An archive
-    /// directory can already hold rows from an earlier search (a standard
-    /// band run in the same directory) or from the surface before an
-    /// oracle transition; those were never part of this session's training
-    /// data, and admitting them into per-image models makes a search depend
-    /// on the history of its working directory.
-    void setObservationArchive(ObservationArchive* archive) noexcept
+    /// \p adopt_existing loads every finite row already in the archive
+    /// into ~training_obs~ without appending it again. A restarted
+    /// search uses the default: those rows are completed oracle
+    /// evaluations, the model trains on all of them, and acquisition
+    /// does not request the same geometries. Later acquisitions still
+    /// append. Pass false when the rows belong to a different oracle
+    /// surface (an adaptive surface transition); that session reads
+    /// back only the rows it appends itself.
+    void setObservationArchive(ObservationArchive* archive,
+                               bool adopt_existing = true)
     {
         observation_archive_ = archive;
-        archive_first_row_ = archive ? archive->size() : 0;
         archive_pool_.clear();
-        archive_pool_snapshot_ = archive_first_row_;
+        if (!archive) {
+            archive_first_row_ = 0;
+            archive_pool_snapshot_ = 0;
+            return;
+        }
+        if (!adopt_existing) {
+            archive_first_row_ = archive->size();
+            archive_pool_snapshot_ = archive_first_row_;
+            return;
+        }
+        const auto rows = archive->fetchAll();
+        const Eigen::Index preexisting = training_obs.R.rows();
+        const bool saved_dedup = resolution_dedup_enabled_;
+        resolution_dedup_enabled_ = false;
+        for (const auto& row: rows) {
+            if (row.positions.size() == 0 ||
+                row.gradient.size() != row.positions.size() ||
+                !row.positions.allFinite() || !row.gradient.allFinite() ||
+                !std::isfinite(row.energy)) {
+                continue;
+            }
+            const int existing =
+                detail::findPositionRow(training_obs, row.positions);
+            if (existing >= 0 && existing < preexisting) continue;
+            appendObservation(row.positions, row.energy, row.gradient,
+                              ObservationRetention::AlreadyRecorded);
+        }
+        resolution_dedup_enabled_ = saved_dedup;
+        // The adopted rows are this session's corpus, including after a
+        // later prune. Snapshot 0 forces the next re-selection to read
+        // them back; new rows keep appending after them.
+        archive_first_row_ = 0;
+        archive_pool_snapshot_ = 0;
     }
     [[nodiscard]] ObservationArchive* observationArchive() const noexcept
     {
@@ -2853,7 +2887,8 @@ private:
     /// Size-keyed snapshot of the corpus for per-image re-selection.
     std::vector<ObservationArchive::ArchivedRow> archive_pool_;
     uint64_t archive_pool_snapshot_ = 0;
-    /// Archive rows before this index belong to other searches.
+    /// Re-selection starts at this archive index. Zero after the
+    /// existing rows have been adopted into ~training_obs~.
     uint64_t archive_first_row_ = 0;
 #endif
     bool gp_model_ready_ = false;
