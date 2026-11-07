@@ -213,3 +213,27 @@ TEST(LocalExecutorTest, ExistingExecutorsKeepTheirConfiguredLimit)
     EXPECT_EQ(LocalExecutor{}.concurrency(), 1);
     gpr::linalg::configureKernelThreads(original);
 }
+
+TEST(LocalExecutorTest, CoarseGrainRunsOneTaskPerThread)
+{
+    if (!LocalExecutor::parallelAvailable()) return;
+    const LocalExecutor executor(4);
+    std::atomic<int> active{0}, peak{0};
+    executor.forEach(
+        4,
+        [&](std::size_t) {
+            const int count = active.fetch_add(1) + 1;
+            int observed = peak.load();
+            while (observed < count &&
+                   !peak.compare_exchange_weak(observed, count)) {
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+            active.fetch_sub(1);
+        },
+        LocalExecutor::Grain::Coarse);
+    EXPECT_EQ(active.load(), 0);
+    EXPECT_GT(peak.load(), 1);
+    executor.forEach(
+        4, [&](std::size_t) { peak.store(-1); }, LocalExecutor::Grain::Fine);
+    EXPECT_EQ(peak.load(), -1);
+}
