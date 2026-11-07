@@ -142,10 +142,15 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     // paths round the shared kernel differently, and the Q-form curvature
     // amplifies that by 1/sigma^2; routing both through the geometry assembly
     // makes the curvature path-invariant (geometry-passed vs not) to rounding.
+    // Pair tiles reuse the fit's geometry cache. That cache is coordinates,
+    // channels and the kernel geometry; theta, the probe direction and the
+    // Cholesky factor are not stored in it.
     TrainingKernelGeometry local_geom;
-    if (training_geom == nullptr &&
-        prepareTrainingKernelGeometry(x, x_ind, local_geom)) {
-        training_geom = &local_geom;
+    if (training_geom == nullptr) {
+        if (use_pair_local_directional_tiles_ && use_pair_local_tiles_)
+            training_geom = fitGeometryFor(x, x_ind);
+        else if (prepareTrainingKernelGeometry(x, x_ind, local_geom))
+            training_geom = &local_geom;
     }
     if (training_geom != nullptr) {
         derivatives_ready =
