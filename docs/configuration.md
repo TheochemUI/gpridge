@@ -90,7 +90,7 @@ Runtime library paths and some internal execution and diagnostic controls also u
 
 - `RGSADDLE_LIBRARY` locates the rgsaddle library; `--rgsaddle-library` overrides that path.
 - `GPR_EON_RELAX_ENGINE` locates the eOn relaxation library.
-- `GPR_PAIR_LOCAL_TILES`, `GPR_GRADIENT_DENSE`, and `GPR_GEOM_FORCE_STREAM` select kernel assembly or contraction paths.
+- `GPR_PAIR_LOCAL_TILES`, `GPR_GRADIENT_DENSE`, and `GPR_GEOM_FORCE_STREAM` select kernel assembly or contraction paths. `GPR_PAIR_LOCAL_TILES=0` also leaves directional curvature on the channel-pair blocks; otherwise a covering layout, including cutoff 0, uses the pair tiles.
 - `GPR_GRADIENT_CHECK`, `GPR_GRADIENT_PRINT`, `GPR_GEOM_DEBUG`, `GPR_MIDPOINT_DEBUG`, and `GPR_TRAINING_AUDIT` enable checks or diagnostic output.
 
 Record these execution settings when comparing performance.

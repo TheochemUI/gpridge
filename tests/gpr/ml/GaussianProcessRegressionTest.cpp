@@ -5706,6 +5706,9 @@ TEST_F(GaussianProcessRegressionTest, StreamedHssvdGradientUsesFactoredGeometry)
 TEST_F(GaussianProcessRegressionTest,
        StreamedDirectionalGeometryBuildsOnlyOwnedBlocks)
 {
+    // This walk is the channel-pair fallback. Covering layouts take the
+    // pair tiles unless that path is switched off.
+    this->setPairLocalDirectionalTiles(false);
     conf_info.atoms_mov.positions = x1.topRows(1);
     const TrainingGeometryInputs inputs =
         configureTrainingGeometryModel(*this, conf_info);
