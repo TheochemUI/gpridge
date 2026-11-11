@@ -4768,11 +4768,9 @@ static int runGprn(int argc, char** argv)
     gpr::neb::OCINEBOracleCallLedger oracle_call_ledger;
     auto oci = run_oci_session();
     oracle_call_ledger.record(oci);
-    // The force stop is not an index. A float64 central-difference Hessian
-    // at the climbing image has to show exactly one negative eigenvalue
-    // below the stencil resolution and no unresolved mode before the claim.
-    // A miss steps along the soft mode and spends only the outer iterations
-    // and wall time still left.
+    // gpNEB and runOCINEBRefined already applied the shared index gate.
+    // A wall that is still open retries an unconverged band, including an
+    // index refusal, inside the same cap.
     bool index_gate_evaluated = false;
     bool index_gate_passed = false;
     bool index_blocks_claim = false;
@@ -4780,202 +4778,41 @@ static int runGprn(int argc, char** argv)
     int index_gate_negative = 0;
     int index_gate_unresolved = 0;
     double index_gate_resolution = 0.0;
-    int restart_attempt = 0;
-    long outers_spent = oci.neb_result.outer_iterations;
-    Eigen::VectorXd index_refused_at;
-    const auto elapsed_now = [&]() {
-        return std::chrono::duration<double>(std::chrono::steady_clock::now() -
-                                             t_start)
-            .count();
-    };
-    const auto outer_cap = [&](const gpr::neb::OCINEBResult& r) {
-        const int images =
-            r.neb_result.path != nullptr ? r.neb_result.path->numImages()
-                                         : std::max(cli.n_images, 0);
-        long cap = config.max_outer_iter;
-        if (config.outer_budget_per_image && images > 0) {
-            cap = std::min<long>(static_cast<long>(config.max_outer_iter) *
-                                     images,
-                                 std::numeric_limits<int>::max());
-        }
-        return cap;
-    };
-    const auto force_claim = [&](const gpr::neb::OCINEBResult& r) {
-        const bool converged =
-            r.dimer_ran ? r.dimer_converged : r.neb_result.converged;
-        if (!converged || r.neb_result.path == nullptr) return false;
-        const int image = r.neb_result.max_energy_image;
-        const auto& path = *r.neb_result.path;
-        if (image <= 0 || image >= path.numImages() - 1) return false;
-        const bool surrogate = neb_mode != gpr::neb::NEBMode::Standard;
-        return !surrogate || path.image(image).evaluated;
-    };
-    const auto measure_index = [&](const gpr::neb::OCINEBResult& r) {
-        gpr::neb::VibrationalIndexMeasurement measured;
-        const int image = r.neb_result.max_energy_image;
-        const auto& path = *r.neb_result.path;
-        const Eigen::VectorXd& position = path.image(image).positions;
-        const Eigen::Index n_atoms = position.size() / 3;
-        Eigen::VectorXd masses = session_owner->atoms_config.atomic_masses;
-        if (masses.size() != n_atoms) masses = Eigen::VectorXd::Ones(n_atoms);
-        const auto& flags = session_owner->atoms_config.is_frozen;
-        Eigen::VectorXi frozen;
-        const Eigen::VectorXi* frozen_ptr = nullptr;
-        if (flags.size() == n_atoms) {
-            frozen.resize(n_atoms);
-            bool any_frozen = false;
-            for (Eigen::Index atom = 0; atom < n_atoms; ++atom) {
-                const bool moving =
-                    *(flags.data() + atom) == MOVING_ATOM;
-                frozen(atom) = moving ? 0 : 1;
-                any_frozen = any_frozen || !moving;
-            }
-            if (any_frozen) frozen_ptr = &frozen;
-        }
-        Eigen::VectorXd center_gradient;
-        const Eigen::VectorXd* gradient_ptr = nullptr;
-        if (path.image(image).gradient.size() == position.size() &&
-            path.image(image).gradient.allFinite()) {
-            center_gradient = path.image(image).gradient;
-            gradient_ptr = &center_gradient;
-        }
-        try {
-            const int before = gpr::neb::reduceOracleProviderCalls(oracle_calls);
-            gpr::neb::CartesianOracleStencil stencil;
-            if (gradient_ptr != nullptr &&
-                std::isfinite(path.image(image).energy)) {
-                const gpr::neb::CartesianOracleCenter center{
-                    position, path.image(image).energy, center_gradient};
-                stencil = gpr::neb::evaluateCartesianOracleStencil(
-                    position, cli.oracle_stencil_step, oracle, center,
-                    &config.batch_oracle, config.oracle_batch_chunk);
-            } else {
-                stencil = gpr::neb::evaluateCartesianOracleStencil(
-                    position, cli.oracle_stencil_step, oracle,
-                    &config.batch_oracle, config.oracle_batch_chunk);
-            }
-            measured.force_calls =
-                gpr::neb::reduceOracleProviderCalls(oracle_calls) - before;
-            if (!stencil.complete()) {
-                measured.reason = "stencil incomplete";
-                return measured;
-            }
-            const double step = cli.oracle_stencil_step;
-            Eigen::MatrixXd columns(position.size(), position.size());
-            for (Eigen::Index j = 0; j < position.size(); ++j) {
-                columns.col(j) =
-                    (stencil.observations.gradient.row(2 * j + 1) -
-                     stencil.observations.gradient.row(2 * j + 2))
-                        .transpose() /
-                    (2.0 * step);
-            }
-            const double move = cli.lbfgs_max_move > 0.0 ? cli.lbfgs_max_move
-                                                         : step;
-            const int calls = measured.force_calls;
-            measured = gpr::neb::indexFromCartesianColumns(
-                columns, position, masses, move, gradient_ptr, frozen_ptr);
-            measured.force_calls = calls;
-        } catch (const std::exception& error) {
-            measured = {};
-            measured.reason = error.what();
-        }
-        return measured;
-    };
-    for (;;) {
-        if (!force_claim(oci)) {
-            if (!(cli.max_wall_seconds > 0.0) ||
-                elapsed_now() >= cli.max_wall_seconds)
-                break;
+    if (cli.max_wall_seconds > 0.0) {
+        int restart_attempt = 0;
+        const auto settled = [](const gpr::neb::OCINEBResult& r) {
+            const bool converged =
+                r.dimer_ran ? r.dimer_converged : r.neb_result.converged;
+            return converged && !r.neb_result.index_refused;
+        };
+        while (!settled(oci)) {
+            const double elapsed_now =
+                std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                              t_start)
+                    .count();
+            if (elapsed_now >= cli.max_wall_seconds) break;
             ++restart_attempt;
             std::cout << "[gprn] restart " << restart_attempt
                       << ": unconverged with wall remaining (elapsed="
-                      << elapsed_now() << "s of " << cli.max_wall_seconds
+                      << elapsed_now << "s of " << cli.max_wall_seconds
                       << "s)" << std::endl;
             config.acquisition_seed_offset =
                 restart_attempt * (config.max_outer_iter + 1);
             config.attempt_wall_seconds =
-                cli.max_wall_seconds - elapsed_now();
+                cli.max_wall_seconds - elapsed_now;
             oci = run_oci_session();
             oracle_call_ledger.record(oci);
-            outers_spent += oci.neb_result.outer_iterations;
-            continue;
         }
-        const auto measured = measure_index(oci);
-        index_gate_evaluated = true;
-        index_gate_calls += measured.force_calls;
-        index_gate_negative = measured.negative;
-        index_gate_unresolved = measured.unresolved;
-        index_gate_resolution = measured.resolution;
-        const Eigen::VectorXd& claimed =
-            oci.neb_result.path->image(oci.neb_result.max_energy_image)
-                .positions;
-        const bool repeated =
-            index_refused_at.size() == claimed.size() &&
-            (claimed - index_refused_at).norm() <=
-                1.0e-8 * (1.0 + index_refused_at.norm());
-        const bool wall_blocks = cli.max_wall_seconds > 0.0 &&
-                                 elapsed_now() >= cli.max_wall_seconds;
-        const bool outers_left = outers_spent < outer_cap(oci);
-        const bool can_step = measured.step.size() == claimed.size() &&
-                              measured.step.allFinite() && !repeated;
-        const auto action = gpr::neb::decideIndexGate(
-            measured.measured && measured.pass,
-            !wall_blocks && outers_left && can_step);
-        if (action == gpr::neb::IndexGateAction::Accept) {
-            index_gate_passed = true;
-            index_blocks_claim = false;
-            break;
-        }
-        std::cout << "[gprn] vibrational index refused: negative="
-                  << measured.negative << " unresolved=" << measured.unresolved
-                  << " resolution=" << measured.resolution
-                  << " force_calls=" << measured.force_calls;
-        if (!measured.reason.empty()) std::cout << " (" << measured.reason << ")";
-        if (action == gpr::neb::IndexGateAction::Exhausted) {
-            std::cout << "; caps spent" << std::endl;
-            index_gate_passed = false;
-            index_blocks_claim = true;
-            oci.neb_result.converged = false;
-            oci.dimer_converged = false;
-            oci.neb_result.convergence_status =
-                gpr::neb::GPNEBConvergenceStatus::NotConverged;
-            break;
-        }
-        std::cout << "; stepping along the soft mode (outers " << outers_spent
-                  << " of " << outer_cap(oci) << ")" << std::endl;
-        index_refused_at = claimed;
-        {
-            auto& path = *oci.neb_result.path;
-            const int image = oci.neb_result.max_energy_image;
-            path.image(image).positions += measured.step;
-            config.has_initial_path = true;
-            config.initial_path.resize(path.numImages(),
-                                       path.image(0).positions.size());
-            for (int i = 0; i < path.numImages(); ++i)
-                config.initial_path.row(i) =
-                    path.image(i).positions.transpose();
-            config.initial_rest_lengths.clear();
-        }
-        const int saved_max = config.max_outer_iter;
-        const bool saved_per_image = config.outer_budget_per_image;
-        const int saved_refinements = config.band_refinement_max;
-        const int remain =
-            static_cast<int>(std::max<long>(outer_cap(oci) - outers_spent, 1));
-        config.outer_budget_per_image = false;
-        config.band_refinement_max = 0;
-        config.max_outer_iter = remain;
-        if (cli.max_wall_seconds > 0.0)
-            config.attempt_wall_seconds = cli.max_wall_seconds - elapsed_now();
-        ++restart_attempt;
-        config.acquisition_seed_offset =
-            restart_attempt * (saved_max + 1);
-        oci = run_oci_session();
-        oracle_call_ledger.record(oci);
-        outers_spent += oci.neb_result.outer_iterations;
-        config.max_outer_iter = saved_max;
-        config.outer_budget_per_image = saved_per_image;
-        config.band_refinement_max = saved_refinements;
     }
+    index_gate_evaluated = oci.neb_result.index_checked;
+    index_gate_calls = oci.neb_result.index_gate_true_calls;
+    index_gate_negative = oci.neb_result.index_negative;
+    index_gate_unresolved = oci.neb_result.index_unresolved;
+    index_gate_resolution = oci.neb_result.index_resolution;
+    index_blocks_claim = oci.neb_result.index_refused;
+    index_gate_passed = index_gate_evaluated && !index_blocks_claim &&
+                        (oci.dimer_ran ? oci.dimer_converged
+                                       : oci.neb_result.converged);
     auto& result = oci.neb_result;
 
     int writer_rank = 0;
@@ -5027,8 +4864,7 @@ static int runGprn(int argc, char** argv)
                   << " eV/A attempts=" << oci.ci_index_attempts
                   << " calls=" << oci.ci_index_oracle_calls << "\n";
     }
-    oracle_call_ledger.recordCertificate(oci.ci_index_oracle_calls +
-                                         index_gate_calls);
+    oracle_call_ledger.recordCertificate(oci.ci_index_oracle_calls);
     gpr::neb::SaddlePolishResult polish;
     if (cli.saddle_polish_force > 0.0 && oci.neb_result.path &&
         oci.neb_result.converged && !oci.dimer_ran &&
@@ -5068,25 +4904,35 @@ static int runGprn(int argc, char** argv)
             oracle_call_ledger.recordPolish(polish.oracle_calls);
         }
     }
-    // Polish rewrites the reported geometry. The gate has to hold on that
-    // point as well, or the run would claim a saddle it did not measure.
-    if (polish.steps > 0 && force_claim(oci)) {
-        const auto again = measure_index(oci);
-        index_gate_evaluated = true;
-        index_gate_calls += again.force_calls;
-        index_gate_negative = again.negative;
-        index_gate_unresolved = again.unresolved;
-        index_gate_resolution = again.resolution;
-        oracle_call_ledger.recordCertificate(again.force_calls);
-        if (!(again.measured && again.pass)) {
-            index_gate_passed = false;
-            index_blocks_claim = true;
-            oci.neb_result.converged = false;
-            oci.dimer_converged = false;
-            oci.neb_result.convergence_status =
-                gpr::neb::GPNEBConvergenceStatus::NotConverged;
-            std::cout << "[gprn] vibrational index refused after saddle polish"
-                      << std::endl;
+    // Polish rewrites the reported geometry. The same gate has to hold
+    // there, or the run would claim a saddle it did not measure.
+    if (polish.steps > 0 && oci.neb_result.path &&
+        (oci.dimer_ran ? oci.dimer_converged : oci.neb_result.converged)) {
+        const int image = oci.neb_result.max_energy_image;
+        auto& path = *oci.neb_result.path;
+        if (image > 0 && image < path.numImages() - 1 && session_owner) {
+            const auto decision = gpr::neb::decideVibrationalIndex(
+                path.image(image).positions, path.image(image).gradient,
+                &session_owner->atoms_config, &session_owner->gp,
+                path.image(image).posterior_variance,
+                10.0 * std::max(session_owner->gp.getSigma2(), 1e-12),
+                cli.lbfgs_max_move > 0.0 ? cli.lbfgs_max_move
+                                         : cli.oracle_stencil_step,
+                cli.oracle_stencil_step, &oracle, &config.batch_oracle,
+                config.oracle_batch_chunk);
+            gpr::neb::applyVibrationalIndexDecision(
+                oci.neb_result, decision, /*outer_budget=*/0);
+            oracle_call_ledger.recordCertificate(decision.true_calls);
+            index_gate_evaluated = true;
+            index_gate_calls += decision.true_calls;
+            index_gate_negative = decision.negative;
+            index_gate_unresolved = decision.unresolved;
+            index_gate_resolution = decision.resolution;
+            if (oci.neb_result.index_refused || !decision.accept) {
+                index_gate_passed = false;
+                index_blocks_claim = true;
+                oci.dimer_converged = false;
+            }
         }
     }
     const double elapsed_s = std::chrono::duration<double>(
