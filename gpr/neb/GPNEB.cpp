@@ -2142,6 +2142,30 @@ bool shouldSkipOieInnerAfterRejectedHookAttempt(bool hook_ran,
     return hook_converged ? !hook_certified : true;
 }
 
+bool restoreRejectedClimbImage(
+    NEBPath& path, int image_index,
+    const std::vector<Eigen::VectorXd>& kept_positions, double kept_energy,
+    const Eigen::VectorXd& kept_gradient)
+{
+    if (image_index <= 0 || image_index >= path.numImages() - 1) return false;
+    if (static_cast<int>(kept_positions.size()) != path.numImages())
+        return false;
+    if (kept_gradient.size() != path.image(image_index).positions.size())
+        return false;
+    for (int i = 0; i < path.numImages(); ++i) {
+        if (kept_positions[static_cast<std::size_t>(i)].size() !=
+            path.image(i).positions.size())
+            return false;
+        path.image(i).positions = kept_positions[static_cast<std::size_t>(i)];
+    }
+    Image& climb = path.image(image_index);
+    climb.energy = kept_energy;
+    climb.gradient = kept_gradient;
+    climb.evaluated = true;
+    path.computeNEBForces();
+    return true;
+}
+
 bool shouldRetainOieBestClimbSnapshot(bool ci_active, double candidate_force,
                                       double best_climb_force,
                                       bool true_saddle_energy_certificate,
@@ -9907,7 +9931,8 @@ GPNEBResult runGpOieNeb(
     // a sampling rule for state-dependent rewards, without a stationary
     // bandit regret guarantee.
     detail::OieContinuationRewards continuation_rewards;
-    std::mt19937_64 continuation_rng(continuationRngSeed(config.acquisition_seed_offset));
+    std::mt19937_64 continuation_rng(
+        continuationRngSeed(config.acquisition_seed_offset));
     const auto continuationMerit = [&]() {
         return detail::oieContinuationMerit(
             ci_active, config.climbing_image_converged_only, path);
@@ -14056,26 +14081,19 @@ GPNEBResult runGpOieNeb(
             // projection that cannot move, or a geometry the oracle already
             // refused, drops the acquisition.
             if (acquisition_contact_floor.violated(positions, config.cell)) {
-                const Eigen::VectorXd& origin =
-                    path.image(image_idx).positions;
-                const Eigen::VectorXd projected =
-                    acquisition_contact_floor.limitStep(origin, positions,
-                                                        config.cell);
-                const bool moved =
-                    projected.size() == origin.size() && projected.allFinite() &&
-                    (projected - origin).norm() > 1.0e-12;
-                const bool inside =
-                    projected.allFinite() &&
-                    !acquisition_contact_floor.violated(projected, config.cell);
-                if (contactAcquisitionDecision(true, inside, moved) ==
-                    ContactAcquisition::EvaluateProjected) {
+                // Origin is this image's current geometry (the frame the
+                // proposal replaces), not a neighbour and not the proposal.
+                const Eigen::VectorXd& origin = path.image(image_idx).positions;
+                const ContactProjection projected = projectViolatedAcquisition(
+                    acquisition_contact_floor, origin, positions, config.cell);
+                if (projected.decision == ContactAcquisition::EvaluateProjected) {
                     if (log_rank == 0) {
                         neb_log() << "[contact-domain] image=" << image_idx
                                   << " acquisition projected onto the "
                                      "contact floor"
                                   << std::endl;
                     }
-                    positions = projected;
+                    positions = projected.geometry;
                 } else {
                     rememberOracleRefusal(positions);
                     acquisition_refused = true;
@@ -15862,19 +15880,16 @@ GPNEBResult runGpOieNeb(
                 path.image(conv_ci_idx).positions.size()) {
             const double climbed_force = current_ci_oracle_force;
             const double kept_force = best_climb_oracle_force;
-            restorePathPositions(best_climb_positions);
-            Image& climb = path.image(conv_ci_idx);
-            climb.energy = best_climb_ci_energy;
-            climb.gradient = best_climb_ci_gradient;
-            climb.evaluated = true;
-            path.computeNEBForces();
+            (void)detail::restoreRejectedClimbImage(
+                    path, conv_ci_idx, best_climb_positions,
+                    best_climb_ci_energy, best_climb_ci_gradient);
             band_stepper.reset();
+            rejected_climb_held = true;
             adjacent_mep_recovery.clear();
             recovery_stencil_anchor.clear();
             recovery_growth_backtrack_target.clear();
             recordLatestClimbRestartSnapshot(conv_ci_idx,
                                              /*from_drift=*/false);
-            rejected_climb_held = true;
             if (config.verbose && log_rank == 0) {
                 neb_log() << "[gp_oie] outer=" << outer
                           << " force climb rejected " << climbed_force

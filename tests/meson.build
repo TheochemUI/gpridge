@@ -878,6 +878,7 @@ neb_decision_tests = [
     ['test_neb_contact_acquisition', 'gpr/neb/contact_acquisition_test.cpp'],
     ['test_neb_force_climb', 'gpr/neb/force_climb_test.cpp'],
     ['test_neb_continuation_replay', 'gpr/neb/continuation_replay_test.cpp'],
+    ['test_neb_path_trace', 'gpr/neb/path_trace_test.cpp'],
 ]
 foreach pair : neb_decision_tests
     decision_exe = executable(
