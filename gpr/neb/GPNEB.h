@@ -3388,6 +3388,18 @@ struct GPNEBResult {
     bool converged = false;
     GPNEBConvergenceStatus convergence_status =
         GPNEBConvergenceStatus::NotConverged;
+    /// The vibrational-index gate ran on this result.
+    bool index_checked = false;
+    /// A force-quiet point failed the index-1 gate and no budget remains.
+    bool index_refused = false;
+    /// The gate stepped the climbing image; the caller resumes the search.
+    bool index_continue = false;
+    int index_negative = 0;
+    int index_unresolved = 0;
+    double index_resolution = 0.0;
+    /// True-surface force evaluations spent by the gate. Zero when the
+    /// surrogate Hessian decides the index.
+    int index_gate_true_calls = 0;
     // Aggregate count (kept for back-compat). Equal to
     //   oracle_calls_endpoints
     //   + oracle_calls_initial

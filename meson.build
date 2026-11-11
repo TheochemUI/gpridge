@@ -527,6 +527,7 @@ gpr_optim_sources = files(
     'gpr/neb/OuterIterCompositionTrace.cpp',
     'gpr/neb/TrustGuard.cpp',
     'gpr/neb/SaddlePolish.cpp',
+    'gpr/neb/VibrationalIndexGate.cpp',
     'gpr/ml/ARDGridSearch.cpp',
     'gpr/ml/FactorizedLikelihood.cpp',
     'gpr/ml/GaussianProcessRegression.cpp',

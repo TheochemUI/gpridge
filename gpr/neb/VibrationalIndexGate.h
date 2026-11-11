@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 
+#include "gpr/ml/GaussianProcessRegression.h"
+#include "gpr/neb/GPNEB.h"
 #include "gpr/optimization/StencilIndex.h"
 
 namespace gpr::neb {
@@ -171,7 +173,7 @@ inline VibrationalIndexMeasurement indexFromCartesianColumns(
     const Eigen::MatrixXd& columns, const Eigen::VectorXd& positions,
     const Eigen::VectorXd& masses, double move,
     const Eigen::VectorXd* center_gradient = nullptr,
-    const Eigen::VectorXi* frozen = nullptr)
+    const Eigen::VectorXi* frozen = nullptr, bool anchored = false)
 {
     VibrationalIndexMeasurement out;
     const Eigen::Index dof = positions.size();
@@ -184,8 +186,11 @@ inline VibrationalIndexMeasurement indexFromCartesianColumns(
     }
     std::vector<Eigen::Index> moving;
     moving.reserve(static_cast<std::size_t>(dof));
-    bool any_frozen = false;
-    if (frozen != nullptr) {
+    bool any_frozen = anchored;
+    if (anchored) {
+        for (Eigen::Index j = 0; j < dof; ++j) moving.push_back(j);
+    }
+    if (frozen != nullptr && !anchored) {
         if (frozen->size() != masses.size()) {
             out.reason = "frozen flags do not match the atoms";
             return out;
@@ -200,6 +205,10 @@ inline VibrationalIndexMeasurement indexFromCartesianColumns(
         }
     }
     if (!any_frozen) {
+        if (gpr::optim::vibrationalComplement(positions, masses).cols() == 0) {
+            out.reason = "no vibrational coordinates";
+            return out;
+        }
         const auto index =
             gpr::optim::analyzeStencilIndex(columns, positions, masses);
         if (!index.valid) {
@@ -315,6 +324,51 @@ VibrationalIndexMeasurement measureVibrationalIndex(
     measured.force_calls = out.force_calls;
     return measured;
 }
+
+struct VibrationalIndexDecision {
+    bool checked = false;
+    bool accept = false;
+    /// Surrogate read, or the true stencil when the surrogate is ambiguous.
+    const char* source = "none";
+    int true_calls = 0;
+    int negative = 0;
+    int unresolved = 0;
+    double resolution = 0.0;
+    double variance = 0.0;
+    double variance_threshold = 0.0;
+    Eigen::VectorXd step;
+};
+
+/// One index decision for a climbing image.
+/// The GP mean Hessian is free of true-surface calls. A resolved count
+/// whose energy variance is at or below `variance_threshold` is trusted
+/// only when it refuses and `outer_spent` has already reached
+/// `outer_budget`: nothing is left to continue, so a stencil cannot
+/// save a later search. A resolved index-1, a resolved miss that could
+/// still continue, an eigenvalue inside the resolution, a variance
+/// above the threshold, or a missing surrogate falls through to the
+/// true central-difference Hessian, at two force evaluations per
+/// Cartesian coordinate.
+[[nodiscard]] VibrationalIndexDecision decideVibrationalIndex(
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& gradient,
+    const gpr::AtomsConfiguration* atoms, gpr::GaussianProcessRegression* gp,
+    double variance, double variance_threshold, double move,
+    double stencil_step, const NEBOracle* oracle,
+    const NEBBatchOracle* batch = nullptr, Eigen::Index batch_chunk = 0,
+    int outer_spent = 0,
+    int outer_budget = std::numeric_limits<int>::max());
+
+/// Apply `decision` to a force-converged result. A refusal with outer
+/// iterations still below `outer_budget` steps the climbing image and
+/// asks the caller to resume. A refusal with the budget spent clears
+/// convergence and sets `index_refused`.
+void applyVibrationalIndexDecision(GPNEBResult& result,
+                                   const VibrationalIndexDecision& decision,
+                                   int outer_budget);
+
+/// Outer-iteration cap, including the per-image reading.
+[[nodiscard]] int vibrationalIndexOuterBudget(const GPNEBConfig& config,
+                                              int n_images);
 
 }  // namespace gpr::neb
 

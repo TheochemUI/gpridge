@@ -1,0 +1,273 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) gpridge developers
+// See LICENSE for details.
+
+#include "gpr/neb/VibrationalIndexGate.h"
+
+#include <iostream>
+#include <utility>
+
+#include "gpr/neb/OracleStencil.h"
+#include "gpr/optimization/PhysicalCurvatureBasis.h"
+#include "structures/Structures.h"
+
+namespace gpr::neb {
+namespace {
+
+struct Frame {
+    Eigen::VectorXd masses;
+    Eigen::VectorXi frozen;
+    const Eigen::VectorXi* frozen_ptr = nullptr;
+    bool anchored = false;
+    bool usable = false;
+};
+
+Frame frameFor(const Eigen::VectorXd& positions,
+               const gpr::AtomsConfiguration* atoms)
+{
+    Frame frame;
+    const Eigen::Index dof = positions.size();
+    if (dof <= 0 || dof % 3 != 0 || !positions.allFinite()) return frame;
+    const Eigen::Index n_here = dof / 3;
+    frame.masses = Eigen::VectorXd::Ones(n_here);
+    if (atoms == nullptr) {
+        frame.usable = true;
+        return frame;
+    }
+    const Eigen::Index n_total = atoms->is_frozen.size();
+    bool any_frozen = false;
+    if (n_total > 0) {
+        for (Eigen::Index atom = 0; atom < n_total; ++atom) {
+            if (*(atoms->is_frozen.data() + atom) != MOVING_ATOM)
+                any_frozen = true;
+        }
+    }
+    try {
+        if (any_frozen && n_here < n_total) {
+            frame.masses = gpr::optim::movingAtomicMasses(*atoms, n_here);
+            frame.anchored = true;
+        } else if (atoms->atomic_masses.size() == n_here) {
+            frame.masses = atoms->atomic_masses;
+        } else if (n_total == n_here && atoms->atomic_masses.size() == n_total) {
+            frame.masses = atoms->atomic_masses;
+        }
+    } catch (const std::invalid_argument&) {
+        frame.masses = Eigen::VectorXd::Ones(n_here);
+    }
+    if (frame.masses.size() != n_here || !frame.masses.allFinite() ||
+        (frame.masses.array() <= 0.0).any()) {
+        frame.masses = Eigen::VectorXd::Ones(n_here);
+    }
+    if (any_frozen && n_here == n_total) {
+        frame.frozen.resize(n_here);
+        for (Eigen::Index atom = 0; atom < n_here; ++atom) {
+            frame.frozen(atom) =
+                *(atoms->is_frozen.data() + atom) == MOVING_ATOM ? 0 : 1;
+        }
+        frame.frozen_ptr = &frame.frozen;
+    }
+    frame.usable = true;
+    return frame;
+}
+
+Eigen::MatrixXd surrogateHessian(gpr::GaussianProcessRegression& gp,
+                                 const Eigen::VectorXd& positions)
+{
+    const auto apply = gp.prepareMeanHessian(positions.transpose());
+    if (!apply) return {};
+    const Eigen::Index n = positions.size();
+    Eigen::MatrixXd hessian(n, n);
+    Eigen::VectorXd column;
+    for (Eigen::Index j = 0; j < n; ++j) {
+        if (!apply(Eigen::VectorXd::Unit(n, j), column) || column.size() != n ||
+            !column.allFinite())
+            return {};
+        hessian.col(j) = column;
+    }
+    return hessian;
+}
+
+double energyVariance(gpr::GaussianProcessRegression& gp,
+                      const Eigen::VectorXd& positions)
+{
+    gpr::Observation probe;
+    probe.R.resize(1, positions.size());
+    probe.R.row(0) = positions.transpose();
+    gp.calculateVarianceDispatched(probe);
+    return probe.E.size() > 0 ? probe.E(0, 0)
+                              : std::numeric_limits<double>::infinity();
+}
+
+VibrationalIndexDecision fromMeasurement(const VibrationalIndexMeasurement& measured,
+                                         const char* source, int true_calls,
+                                         double variance, double threshold)
+{
+    VibrationalIndexDecision decision;
+    decision.checked = measured.measured;
+    decision.accept = measured.measured && measured.pass;
+    decision.source = source;
+    decision.true_calls = true_calls;
+    decision.negative = measured.negative;
+    decision.unresolved = measured.unresolved;
+    decision.resolution = measured.resolution;
+    decision.variance = variance;
+    decision.variance_threshold = threshold;
+    decision.step = measured.step;
+    return decision;
+}
+
+}  // namespace
+
+VibrationalIndexDecision decideVibrationalIndex(
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& gradient,
+    const gpr::AtomsConfiguration* atoms, gpr::GaussianProcessRegression* gp,
+    double variance, double variance_threshold, double move,
+    double stencil_step, const NEBOracle* oracle, const NEBBatchOracle* batch,
+    Eigen::Index batch_chunk, int outer_spent, int outer_budget)
+{
+    VibrationalIndexDecision decision;
+    const Frame frame = frameFor(positions, atoms);
+    if (!frame.usable) return decision;
+    const Eigen::VectorXd* gradient_ptr =
+        gradient.size() == positions.size() && gradient.allFinite() ? &gradient
+                                                                   : nullptr;
+    auto classify = [&](const Eigen::MatrixXd& columns, const char* source,
+                        int true_calls) {
+        return fromMeasurement(
+            indexFromCartesianColumns(columns, positions, frame.masses, move,
+                                      gradient_ptr, frame.frozen_ptr,
+                                      frame.anchored),
+            source, true_calls, variance, variance_threshold);
+    };
+
+    // A clear surrogate the true stencil could not be run to replace.
+    // Empty until a resolved, low-variance surrogate asks for confirmation.
+    bool hold_surrogate = false;
+    VibrationalIndexDecision held;
+    if (gp != nullptr) {
+        if (!std::isfinite(variance)) variance = energyVariance(*gp, positions);
+        const Eigen::MatrixXd hessian = surrogateHessian(*gp, positions);
+        if (hessian.rows() == positions.size() && hessian.allFinite()) {
+            auto surrogate = classify(hessian, "surrogate", 0);
+            surrogate.variance = variance;
+            const bool variance_clear =
+                std::isfinite(variance) && std::isfinite(variance_threshold) &&
+                variance <= variance_threshold;
+            const bool resolved = surrogate.checked && surrogate.unresolved == 0;
+            if (resolved && variance_clear) {
+                std::cout << "[neb] vibrational index: source=surrogate"
+                          << " negative=" << surrogate.negative
+                          << " unresolved=" << surrogate.unresolved
+                          << " resolution=" << surrogate.resolution
+                          << " variance=" << variance
+                          << " threshold=" << variance_threshold
+                          << " true_calls=0"
+                          << " pass=" << (surrogate.accept ? "yes" : "no")
+                          << "\n";
+                // A resolved miss with the outer budget already spent
+                // cannot be continued. The stencil would only add true
+                // calls, and the point is not reported as a saddle.
+                const bool budget_spent =
+                    outer_budget >= 0 && outer_spent >= outer_budget;
+                if (!surrogate.accept && budget_spent) return surrogate;
+                held = surrogate;
+                hold_surrogate = true;
+            }
+        }
+    }
+
+    if (oracle == nullptr || !(stencil_step > 0.0) ||
+        !std::isfinite(stencil_step)) {
+        if (hold_surrogate) return held;
+        decision.checked = false;
+        return decision;
+    }
+    // A free molecule whose coordinates are pure rigid motion has no
+    // vibrational index. Leave the caller's convergence claim unchanged
+    // and spend no true evaluations.
+    if (!frame.anchored && frame.frozen_ptr == nullptr &&
+        gpr::optim::vibrationalComplement(positions, frame.masses).cols() ==
+            0) {
+        decision.checked = false;
+        return decision;
+    }
+    CartesianOracleStencil stencil;
+    if (gradient_ptr != nullptr) {
+        const CartesianOracleCenter center{positions, 0.0, gradient};
+        stencil = evaluateCartesianOracleStencil(positions, stencil_step,
+                                                 *oracle, center, batch,
+                                                 batch_chunk);
+    } else {
+        stencil = evaluateCartesianOracleStencil(positions, stencil_step,
+                                                 *oracle, batch, batch_chunk);
+    }
+    int true_calls = 0;
+    if (!stencil.complete()) {
+        if (hold_surrogate) return held;
+        return decision;
+    }
+    // The center column is reused when a gradient was supplied. Every
+    // other column is one displaced force evaluation.
+    true_calls = static_cast<int>(stencil.positions.cols() - (gradient_ptr ? 1 : 0));
+    Eigen::MatrixXd columns(positions.size(), positions.size());
+    for (Eigen::Index j = 0; j < positions.size(); ++j) {
+        columns.col(j) = (stencil.observations.gradient.row(2 * j + 1) -
+                          stencil.observations.gradient.row(2 * j + 2))
+                             .transpose() /
+                         (2.0 * stencil_step);
+    }
+    auto truth = classify(columns, "true", true_calls);
+    std::cout << "[neb] vibrational index: source=true"
+              << " negative=" << truth.negative
+              << " unresolved=" << truth.unresolved
+              << " resolution=" << truth.resolution
+              << " true_calls=" << truth.true_calls
+              << " pass=" << (truth.accept ? "yes" : "no") << "\n";
+    return truth;
+}
+
+void applyVibrationalIndexDecision(GPNEBResult& result,
+                                   const VibrationalIndexDecision& decision,
+                                   int outer_budget)
+{
+    if (!result.converged || !result.path) return;
+    result.index_checked = decision.checked;
+    result.index_negative = decision.negative;
+    result.index_unresolved = decision.unresolved;
+    result.index_resolution = decision.resolution;
+    result.index_gate_true_calls += decision.true_calls;
+    result.oracle_calls += decision.true_calls;
+    result.oracle_calls_outer += decision.true_calls;
+    result.index_continue = false;
+    if (!decision.checked) return;
+    if (decision.accept) return;
+    const int image = result.max_energy_image;
+    auto& path = *result.path;
+    const bool interior = image > 0 && image < path.numImages() - 1;
+    const bool budget_left = result.outer_iterations < outer_budget &&
+                             interior &&
+                             decision.step.size() ==
+                                 path.image(image).positions.size() &&
+                             decision.step.allFinite();
+    result.converged = false;
+    result.convergence_status = GPNEBConvergenceStatus::NotConverged;
+    if (!budget_left) {
+        result.index_refused = true;
+        return;
+    }
+    path.image(image).positions += decision.step;
+    path.image(image).evaluated = false;
+    result.index_continue = true;
+}
+
+int vibrationalIndexOuterBudget(const GPNEBConfig& config, int n_images)
+{
+    if (config.outer_budget_per_image && n_images > 0) {
+        const long cap = static_cast<long>(config.max_outer_iter) * n_images;
+        return static_cast<int>(std::min<long>(
+            cap, std::numeric_limits<int>::max()));
+    }
+    return config.max_outer_iter;
+}
+
+}  // namespace gpr::neb

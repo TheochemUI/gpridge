@@ -18,6 +18,7 @@
 
 #include "../auxiliary/MlflowFileStore.h"
 #include "SaddlePolish.h"
+#include "VibrationalIndexGate.h"
 
 #ifdef GPR_HAVE_MPI
 #include <mpi.h>
@@ -5163,6 +5164,61 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
 
     certifyOCINEBResult(result, oracle, initial, final_state, active_n_images,
                         neb_config, oci_config, session);
+    const bool claims =
+        result.dimer_ran ? result.dimer_converged : result.neb_result.converged;
+    if (claims && result.neb_result.path && !result.neb_result.index_refused &&
+        !result.neb_result.index_checked) {
+        const int image = result.neb_result.max_energy_image;
+        NEBPath& path = *result.neb_result.path;
+        if (image > 0 && image < path.numImages() - 1) {
+            const double move = neb_config.lbfgs_max_move > 0.0
+                                    ? neb_config.lbfgs_max_move
+                                    : neb_config.ci_stencil_step;
+            const int budget = vibrationalIndexOuterBudget(
+                neb_config, path.numImages());
+            const auto decision = decideVibrationalIndex(
+                path.image(image).positions, path.image(image).gradient,
+                &session.atoms_config, &session.gp,
+                path.image(image).posterior_variance,
+                10.0 * std::max(session.gp.getSigma2(), 1e-12), move,
+                neb_config.ci_stencil_step > 0.0 ? neb_config.ci_stencil_step
+                                                 : 0.01,
+                &oracle, &neb_config.batch_oracle,
+                neb_config.oracle_batch_chunk,
+                result.neb_result.outer_iterations, budget);
+            applyVibrationalIndexDecision(result.neb_result, decision, budget);
+            if (result.neb_result.index_continue) {
+                GPNEBConfig warm = neb_config;
+                warm.has_initial_path = true;
+                warm.initial_path.resize(path.numImages(),
+                                         path.image(0).positions.size());
+                for (int i = 0; i < path.numImages(); ++i)
+                    warm.initial_path.row(i) =
+                        path.image(i).positions.transpose();
+                warm.initial_rest_lengths.clear();
+                warm.outer_budget_per_image = false;
+                warm.band_refinement_max = 0;
+                warm.max_outer_iter = std::max(
+                    1, budget - result.neb_result.outer_iterations);
+                const int kept_calls = result.neb_result.oracle_calls;
+                const int kept_outers = result.neb_result.outer_iterations;
+                auto resumed = runOCINEB(oracle, initial, final_state,
+                                         active_n_images, warm, oci_config,
+                                         session);
+                resumed.neb_result.oracle_calls += kept_calls;
+                resumed.neb_result.oracle_calls_outer += kept_calls;
+                resumed.neb_result.outer_iterations += kept_outers;
+                resumed.neb_result.index_gate_true_calls +=
+                    result.neb_result.index_gate_true_calls;
+                result = std::move(resumed);
+            }
+            result.dimer_converged =
+                result.neb_result.converged && result.dimer_ran
+                    ? result.dimer_converged
+                    : result.neb_result.converged;
+            if (result.neb_result.index_refused) result.dimer_converged = false;
+        }
+    }
     return result;
 }
 
