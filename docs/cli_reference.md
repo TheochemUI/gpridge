@@ -61,7 +61,7 @@ example, precedence rules, and the exact binary field list.
 | `--neb-eon-inner-mode <bool>` | bool | false | Use the eOn-style inner relaxation loop. |
 | `--geometric-spring <bool>` | bool | false | Use geometric (arc-length aware) spring forces instead of the plain NEB spring. |
 | `--uncertainty-aware-projection <bool>` | bool | false | UA-NEB: remove the tangent component of the band force in the surrogate's Sigma^-1 force-variance metric instead of the Euclidean one (DOI 10.48550/arxiv.2605.24401), so a direction the model has not resolved steers the band less than one it has. Off leaves the projection arithmetic untouched. |
-| `--kernel-support-freezes-band <bool>` | bool | false | Stop the whole band when any image is outside kernel support. The default holds an unsupported image and keeps relaxing the images still inside support. The band stops on its own when every interior image is blocked. |
+| `--kernel-support-freezes-band <bool>` | bool | true | Stop the whole band when any image is outside kernel support. False holds that image and keeps relaxing the images still inside support. |
 | `--oie-fixed-point-measured-step <bool>` | bool | true | OIE fixed-point iteration uses the measured step rather than the predicted one. |
 | `--oie-fixed-point-reparam <bool>` | bool | true | Reparameterize inside the OIE fixed-point loop. |
 | `--oie-hook-reparam <bool>` | bool | true | Reparameterize at the OIE hook point. |
@@ -156,7 +156,7 @@ trust metric, and training-chain seeding.
 | `--predict-sum <compensated\|scheme1\|scheme2\|kernel_float>` | string | `compensated` | Predict product. `compensated` is the Neumaier sum and the default. `scheme1` is Ozaki Scheme I, `scheme2` is Ozaki Scheme II, and `kernel_float` is the Scheme II product formed with kernel_float vectors. |
 | `--gp-variance-convention <latent\|predictive>` | string | `latent` | Reported posterior variance: `latent` (nugget-free) or `predictive` (nugget included). |
 | `--uncertainty-mode <mode>` | string | `map` (when unset) | One of `map`, `laplace`, `laplace-slice` (or `laplace_slice`), `eb`, `svgd`, `bma`. Unknown non-null values exit with an error. |
-| `--hyperparameter-mode <mode>` | string | `inla` (when unset) | One of `map_lbfgs` (or `lbfgs`, `bb`), `scg`, `inla`. |
+| `--hyperparameter-mode <mode>` | string | `rgmin:lbfgs` when unset outside a classic profile; `scg` for classic profiles | One of `map_lbfgs` (or `lbfgs`, `bb`), `scg`, `inla`, and `rgmin:<method>` when rgmin is linked. |
 | `--rgsaddle-library <FILE>` | path | `$RGSADDLE_LIBRARY` | Path to `librgsaddle.so`. Unset, the `RGSADDLE_LIBRARY` environment variable is read. When a path is known, the converged saddle is tested for index 1 by a lowest-mode session on the true surface and the curvature is reported; no path leaves the test off. Also required by the `--neb-band-engine rg-saddle*` engines, `--rgsaddle-refine`, and `--sella-min`. |
 | `--index-test <kind>` | string | `lanczos` | Lowest-mode kind for the rgsaddle index test: `lanczos` or `dimer`. `dimer` is RgMinMode Jonsson/Heyden plane rotation. Needs `--rgsaddle-library`. |
 | `--rgsaddle-refine <bool>` | bool | false | After the band converges, refine its maximum with a partitioned rational function optimization on the true surface (rgsaddle SellaSaddle, order 1). Needs `--rgsaddle-library`. Its oracle cost is reported apart from the search. |
@@ -198,7 +198,7 @@ trust metric, and training-chain seeding.
 | `--gp-adaptive-prune <bool>` | bool | true | Drop training observations whose exact block downdate moves no band energy by one likelihood sigma (`use_adaptive_prune`). Default on; `--gp-adaptive-prune false` restores the unbounded set. A build without readcon-db cannot keep pruned rows and exits 2 unless this is false and `--gp-observation-archive` is `off`. |
 | `--gp-observation-archive <off\|auto\|dir>` | string | `auto` | Persist every oracle evaluation in a readcon-db corpus. `auto` derives a directory beside `--output`. Requires `-Duse_readcon=true` so `use_readcon_db` can enable; without that feature, `auto` is not off and gprn exits 2. |
 | `--gp-adaptive-prune-growth N` | int | 5 | Training-set growth between adaptive-prune passes (`adaptive_prune_growth`); only consulted when `--gp-adaptive-prune` is on. |
-| `--gp-adaptive-prune-max N` | int | 64 | Hard ceiling on training observations at prune points. Rows within one kernel length of the live band are kept. Zero leaves the set unbounded. |
+| `--gp-adaptive-prune-max N` | int | 0 | Hard ceiling on training observations at prune points. Zero leaves the set unbounded. The publication command passes 128. Rows within one kernel length of the live band are kept. |
 | `--gp-resolution-dedup <bool>` | bool | true | Admit an acquisition as a training row only when it is farther from every existing row than the model can resolve. |
 | `--gp-refit-cadence N` | int | 5 | Training-set appends between full hyperparameter refits. |
 | `--gp-outer-budget-per-image <bool>` | bool | false | Read `--max-iterations` as a budget per image rather than per run. |

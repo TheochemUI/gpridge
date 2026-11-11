@@ -1047,6 +1047,32 @@ TEST(GprnCliTest, ExplicitFileGpValuesReachTheInitializationCallback)
 #endif
 #endif
 
+TEST(GprnCliTest, UnsetHyperparameterModeIsRgminLbfgs)
+{
+    // An omitted --hyperparameter-mode on the extended profile must not
+    // select INLA. That Newton Hessian is the stall on the larger cells.
+    // The publication command is rgmin:lbfgs, and that is the unset default.
+    std::array<char*, 5> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+    };
+    const auto cli = parseCli(argv.size(), argv.data());
+    EXPECT_EQ(cli.hyperparameter_mode, nullptr);
+    EXPECT_EQ(cli.model_profile, "extended");
+    LoadedFrame frame;
+    gpr::neb::GPNEBConfig config;
+    applyCliToNebConfig(cli, frame, frame, config);
+    EXPECT_EQ(config.hyperparameter_mode,
+              gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+#ifdef USE_RGMIN
+    EXPECT_TRUE(config.rgmin_method_set);
+    EXPECT_EQ(config.rgmin_method, RGMIN_LBFGS);
+#endif
+}
+
 // An exception that escapes the driver (here the refusal of parallel kernel
 // blocks next to threaded dense algebra) ends the process with its message
 // and exit status 1. Without the handler std::terminate aborts with SIGABRT.
