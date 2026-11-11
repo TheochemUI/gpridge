@@ -7,6 +7,7 @@
 #include <string>
 
 #include "../../../gpr/neb/ConvergenceClaim.h"
+#include "../../../gpr/neb/GPNEB.h"
 
 namespace {
 
@@ -117,6 +118,24 @@ int main()
         expect(!claim.converged, "hcch drift above the bar is not converged");
         expect(claim.message.find("yes") == std::string::npos,
                "hcch drift does not print yes");
+    }
+
+    {
+        Eigen::VectorXd start(6);
+        Eigen::VectorXd finish(6);
+        start << 0, 0, 0, 0, 0, 4;
+        finish << 0, 0, 0, 0, 0, 5;
+        gpr::neb::NEBPath path(start, finish, 1);
+        gpr::neb::GPNEBResult drift;
+        drift.converged = true;
+        gpr::neb::recordSearchReport(drift, path, "drift");
+        expect(drift.stop_reason == "drift",
+               "a drift exit keeps its name when the flag is set");
+        gpr::neb::GPNEBResult force;
+        force.converged = true;
+        gpr::neb::recordSearchReport(force, path, "force");
+        expect(force.stop_reason == "force",
+               "a force exit still names force when the flag is set");
     }
 
     // Band-max scan, the same reduction recordSearchReport does once

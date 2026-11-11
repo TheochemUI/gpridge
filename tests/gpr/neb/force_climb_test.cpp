@@ -58,6 +58,21 @@ int main()
            "the BB block moves the image");
     expect(!path.image(1).evaluated, "the BB block clears the evaluated flag");
 
+    path.image(1).positions = mid;
+    path.image(1).evaluated = true;
+    const bool held_step =
+        gpr::neb::detail::applyOieBbForceCorrectionUnlessClimbHeld(
+            true, path, 1, previous_position, previous_force, current_force,
+            0.05, 1.0);
+    expect(!held_step, "a held climb does not take the BB step");
+    expect((path.image(1).positions - mid).norm() < 1.0e-12,
+           "a held climb keeps its geometry");
+    expect(path.image(1).evaluated, "a held climb stays evaluated");
+    expect(gpr::neb::keepPreviousCiRecord(true),
+           "a held climb keeps the previous record");
+    expect(!gpr::neb::keepPreviousCiRecord(false),
+           "an ordinary step may replace the previous record");
+
     std::cout << "failures=" << g_fails << "\n";
     return g_fails == 0 ? 0 : 1;
 }
