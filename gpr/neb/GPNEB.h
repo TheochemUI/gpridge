@@ -330,7 +330,7 @@ struct GPNEBConfig {
     // Length scales are not the knob here: raising them above chain
     // spacing over-smooths and moves the saddle (see the deliberate
     // exclusion documented on lengthscaleProjectionFloor).
-    bool kernel_support_freezes_band = false;
+    bool kernel_support_freezes_band = true;
     // CI activation requires the live band to pass max(ci_activation_tol,
     // ci_activation_factor * F0) -- the eOn force gate, with the absolute
     // tolerance arm standing alone when F0 (the initial force baseline) is
@@ -612,11 +612,10 @@ struct GPNEBConfig {
     // past 150. The kernel order is this count times (1 + 3 natoms) and
     // the append is two O(m^3) steps, so an unbounded count makes the run
     // quartic in outer iterations and a bounded one makes it linear.
-    // --gp-adaptive-prune-max. 64 is under the climb past 150 where the
-    // factorisation, not the oracle, owns the wall. Rows within one kernel
-    // length of the live band are kept, so the ceiling cannot pull the
-    // support out from under the next step.
-    int adaptive_prune_max_observations = 64;
+    // --gp-adaptive-prune-max. Zero leaves the set unbounded, which is the
+    // published run: that command passes 128 itself. A positive value is
+    // opt-in. Rows within one kernel length of the live band are kept.
+    int adaptive_prune_max_observations = 0;
     // Admit an acquisition as a training row only when it is farther from
     // every existing row than the model can resolve,
     // d = l sqrt(noise/magn) / 2. This is what the dimer path already does,
