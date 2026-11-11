@@ -2224,6 +2224,7 @@ if get_option('do_install')
             'SlateBackend.h',
             'SlateKernels.h',
             'StdParBackend.h',
+            'TeamFactor.h',
             'TileParallel.h',
             'TrainingCholesky.h',
             'TrainingProduct.h',
