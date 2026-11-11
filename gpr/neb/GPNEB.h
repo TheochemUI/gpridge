@@ -3397,8 +3397,8 @@ struct GPNEBResult {
     int index_negative = 0;
     int index_unresolved = 0;
     double index_resolution = 0.0;
-    /// True-surface force evaluations spent by the gate. Zero when the
-    /// surrogate Hessian decides the index.
+    /// True-surface force evaluations spent by the gate. The surrogate
+    /// Hessian does not contribute.
     int index_gate_true_calls = 0;
     // Aggregate count (kept for back-compat). Equal to
     //   oracle_calls_endpoints

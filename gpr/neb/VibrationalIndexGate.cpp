@@ -123,7 +123,7 @@ VibrationalIndexDecision decideVibrationalIndex(
     const gpr::AtomsConfiguration* atoms, gpr::GaussianProcessRegression* gp,
     double variance, double variance_threshold, double move,
     double stencil_step, const NEBOracle* oracle, const NEBBatchOracle* batch,
-    Eigen::Index batch_chunk, int outer_spent, int outer_budget)
+    Eigen::Index batch_chunk)
 {
     VibrationalIndexDecision decision;
     const Frame frame = frameFor(positions, atoms);
@@ -140,45 +140,28 @@ VibrationalIndexDecision decideVibrationalIndex(
             source, true_calls, variance, variance_threshold);
     };
 
-    // A clear surrogate the true stencil could not be run to replace.
-    // Empty until a resolved, low-variance surrogate asks for confirmation.
-    bool hold_surrogate = false;
-    VibrationalIndexDecision held;
+    // The surrogate orders the record. A miss here used to refuse when
+    // the outer budget was spent; that labeled true index-1 saddles as
+    // not converged. It does not accept or refuse.
     if (gp != nullptr) {
         if (!std::isfinite(variance)) variance = energyVariance(*gp, positions);
         const Eigen::MatrixXd hessian = surrogateHessian(*gp, positions);
         if (hessian.rows() == positions.size() && hessian.allFinite()) {
             auto surrogate = classify(hessian, "surrogate", 0);
-            surrogate.variance = variance;
-            const bool variance_clear =
-                std::isfinite(variance) && std::isfinite(variance_threshold) &&
-                variance <= variance_threshold;
-            const bool resolved = surrogate.checked && surrogate.unresolved == 0;
-            if (resolved && variance_clear) {
-                std::cout << "[neb] vibrational index: source=surrogate"
-                          << " negative=" << surrogate.negative
-                          << " unresolved=" << surrogate.unresolved
-                          << " resolution=" << surrogate.resolution
-                          << " variance=" << variance
-                          << " threshold=" << variance_threshold
-                          << " true_calls=0"
-                          << " pass=" << (surrogate.accept ? "yes" : "no")
-                          << "\n";
-                // A resolved miss with the outer budget already spent
-                // cannot be continued. The stencil would only add true
-                // calls, and the point is not reported as a saddle.
-                const bool budget_spent =
-                    outer_budget >= 0 && outer_spent >= outer_budget;
-                if (!surrogate.accept && budget_spent) return surrogate;
-                held = surrogate;
-                hold_surrogate = true;
-            }
+            std::cout << "[neb] vibrational index: source=surrogate"
+                      << " negative=" << surrogate.negative
+                      << " unresolved=" << surrogate.unresolved
+                      << " resolution=" << surrogate.resolution
+                      << " variance=" << variance
+                      << " threshold=" << variance_threshold
+                      << " true_calls=0"
+                      << " pass=" << (surrogate.accept ? "yes" : "no")
+                      << "\n";
         }
     }
 
     if (oracle == nullptr || !(stencil_step > 0.0) ||
         !std::isfinite(stencil_step)) {
-        if (hold_surrogate) return held;
         decision.checked = false;
         return decision;
     }
@@ -202,10 +185,7 @@ VibrationalIndexDecision decideVibrationalIndex(
                                                  *oracle, batch, batch_chunk);
     }
     int true_calls = 0;
-    if (!stencil.complete()) {
-        if (hold_surrogate) return held;
-        return decision;
-    }
+    if (!stencil.complete()) return decision;
     // The center column is reused when a gradient was supplied. Every
     // other column is one displaced force evaluation.
     true_calls = static_cast<int>(stencil.positions.cols() - (gradient_ptr ? 1 : 0));
@@ -216,13 +196,23 @@ VibrationalIndexDecision decideVibrationalIndex(
                              .transpose() /
                          (2.0 * stencil_step);
     }
-    auto truth = classify(columns, "true", true_calls);
+    const auto measured = indexFromCartesianColumns(
+        columns, positions, frame.masses, move, gradient_ptr, frame.frozen_ptr,
+        frame.anchored);
+    auto truth = fromMeasurement(measured, "true", true_calls, variance,
+                                 variance_threshold);
     std::cout << "[neb] vibrational index: source=true"
               << " negative=" << truth.negative
               << " unresolved=" << truth.unresolved
               << " resolution=" << truth.resolution
               << " true_calls=" << truth.true_calls
-              << " pass=" << (truth.accept ? "yes" : "no") << "\n";
+              << " pass=" << (truth.accept ? "yes" : "no")
+              << " eigenvalues=[";
+    for (Eigen::Index i = 0; i < measured.curvatures.size(); ++i) {
+        if (i > 0) std::cout << ",";
+        std::cout << measured.curvatures(i);
+    }
+    std::cout << "]\n";
     return truth;
 }
 
@@ -253,11 +243,22 @@ void applyVibrationalIndexDecision(GPNEBResult& result,
     result.convergence_status = GPNEBConvergenceStatus::NotConverged;
     if (!budget_left) {
         result.index_refused = true;
+        std::cout << "[neb] vibrational index: action=refuse"
+                  << " negative=" << decision.negative
+                  << " unresolved=" << decision.unresolved
+                  << " outer=" << result.outer_iterations
+                  << " budget=" << outer_budget << "\n";
         return;
     }
     path.image(image).positions += decision.step;
     path.image(image).evaluated = false;
     result.index_continue = true;
+    std::cout << "[neb] vibrational index: action=continue"
+              << " negative=" << decision.negative
+              << " unresolved=" << decision.unresolved
+              << " step=" << decision.step.norm()
+              << " outer=" << result.outer_iterations
+              << " budget=" << outer_budget << "\n";
 }
 
 int vibrationalIndexOuterBudget(const GPNEBConfig& config, int n_images)

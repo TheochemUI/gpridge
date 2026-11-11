@@ -17356,8 +17356,7 @@ GPNEBResult runGpOieNeb(
             config.lbfgs_max_move > 0.0 ? config.lbfgs_max_move
                                         : config.ci_stencil_step,
             config.ci_stencil_step > 0.0 ? config.ci_stencil_step : 0.01,
-            &oracle, &config.batch_oracle, config.oracle_batch_chunk,
-            result.outer_iterations, budget);
+            &oracle, &config.batch_oracle, config.oracle_batch_chunk);
         result.path = std::move(path_ptr);
         applyVibrationalIndexDecision(result, decision, budget);
     } else {
@@ -19627,11 +19626,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     GPNEBConfig cfg = config;
     long spent = 0;
     long cap = -1;
+    int carried_oracle = 0;
+    int carried_true = 0;
     Eigen::VectorXd refused_at;
     GPNEBResult result;
     for (int guard = 0; guard < 16; ++guard) {
         result = gpNEBUngated(oracle, initial, final_state, n_images, cfg,
                               session);
+        result.oracle_calls += carried_oracle;
+        result.oracle_calls_outer += carried_oracle;
+        result.index_gate_true_calls += carried_true;
         spent += result.outer_iterations;
         if (result.converged && !result.index_checked && result.path) {
             const int image = result.max_energy_image;
@@ -19654,8 +19658,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     path.image(image).posterior_variance, threshold, move,
                     config.ci_stencil_step > 0.0 ? config.ci_stencil_step
                                                  : 0.01,
-                    &oracle, &config.batch_oracle, config.oracle_batch_chunk,
-                    static_cast<int>(spent), budget);
+                    &oracle, &config.batch_oracle, config.oracle_batch_chunk);
                 applyVibrationalIndexDecision(result, decision, budget);
             }
         }
@@ -19677,6 +19680,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             return result;
         }
         refused_at = claimed;
+        carried_oracle = result.oracle_calls;
+        carried_true = result.index_gate_true_calls;
         resumeFromSteppedPath(cfg, config, result, cap, spent);
     }
     result.converged = false;

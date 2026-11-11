@@ -5184,8 +5184,7 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
                 neb_config.ci_stencil_step > 0.0 ? neb_config.ci_stencil_step
                                                  : 0.01,
                 &oracle, &neb_config.batch_oracle,
-                neb_config.oracle_batch_chunk,
-                result.neb_result.outer_iterations, budget);
+                neb_config.oracle_batch_chunk);
             applyVibrationalIndexDecision(result.neb_result, decision, budget);
             if (result.neb_result.index_continue) {
                 GPNEBConfig warm = neb_config;
