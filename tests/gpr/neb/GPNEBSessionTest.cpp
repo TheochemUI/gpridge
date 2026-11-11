@@ -4790,24 +4790,22 @@ TEST(GPNEBTest, OieLocalRecoveryLeaseDefersOnlyReplaceableFixedPointWork)
         /*oracle_target_selected=*/false));
 }
 
-TEST(GPNEBTest, KernelSupportFreezeIsNotTheDefault)
+TEST(GPNEBTest, KernelSupportFreezesTheBandByDefault)
 {
-    // One image outside prediction support must not stop the images that
-    // are still inside it. The band stops on its own only when every
-    // interior image is blocked. GPNEBConfig::kernel_support_freezes_band
-    // documents that contract; the default has to match it.
+    // The publication command does not pass this flag. The default stays
+    // the whole-band stop. --kernel-support-freezes-band false holds the
+    // blocked image and keeps relaxing the images still inside support.
     const gpr::neb::GPNEBConfig config;
-    EXPECT_FALSE(config.kernel_support_freezes_band);
+    EXPECT_TRUE(config.kernel_support_freezes_band);
 }
 
-TEST(GPNEBTest, ActiveSetCeilingIsOnByDefault)
+TEST(GPNEBTest, ActiveSetCeilingIsOptIn)
 {
-    // The one-sigma prune never drops a row on the measured Baker cells,
-    // so a zero ceiling leaves the active set unbounded. The refit is
-    // cubic in that count and the run becomes quartic in the outer count.
-    // Support rows are kept either way; the ceiling only drops the rest.
+    // The publication command passes 128 itself. A zero default leaves
+    // that command as the only ceiling. --gp-adaptive-prune-max selects
+    // one, and rows within one kernel length of the live band stay.
     const gpr::neb::GPNEBConfig config;
-    EXPECT_EQ(config.adaptive_prune_max_observations, 64);
+    EXPECT_EQ(config.adaptive_prune_max_observations, 0);
 }
 
 TEST(GPNEBTest, KernelSupportUsesEligibleImageModel)
