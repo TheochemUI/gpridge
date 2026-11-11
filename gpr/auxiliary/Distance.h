@@ -13,6 +13,7 @@
 #ifndef GPR_DISTANCE_H_
 #define GPR_DISTANCE_H_
 
+#include <cstdint>
 #include <vector>
 
 #include "../../data_types/Coord.h"
@@ -363,6 +364,36 @@ public:
         return far_field_radius_;
     }
 
+    /// The radial far-field list is opt-in. The direct loop is the default
+    /// at every size. The list is slower than that loop at every size
+    /// measured in docs/verification/far-field-ladder.log, from 63 through
+    /// 32000 atoms. Nothing above 32000 atoms was measured.
+    void setRadialFarFieldList(bool enabled)
+    {
+        radial_far_field_list_ = enabled;
+        clearCache();
+    }
+    [[nodiscard]] bool radialFarFieldList() const
+    {
+        return radial_far_field_list_;
+    }
+
+    /// Entries to the radial-list branch of dist_at and dist_at_vec.
+    /// Stays zero while the direct loop is selected.
+    [[nodiscard]] std::uint64_t radialListEntries() const
+    {
+        return radial_list_entries_;
+    }
+
+    /// True when this call uses the radial assembly. A pair cutoff always
+    /// does. A far-field radius does only after setRadialFarFieldList(true).
+    [[nodiscard]] bool selectsRadialFarField(
+        const gpr::AtomsConfiguration& conf) const
+    {
+        if (conf.pair_cutoff > 0.0) return true;
+        return far_field_radius_ > 0.0 && radial_far_field_list_;
+    }
+
 private:
     /// Below this many elements the staging pass plus the cross-TU dispatch
     /// cost more than the vector arithmetic saves. Measured: n=10 batches
@@ -442,6 +473,8 @@ private:
 
     InverseDistanceCache cache_;
     double far_field_radius_ = 0.0;
+    bool radial_far_field_list_ = false;
+    std::uint64_t radial_list_entries_ = 0;
     // Scratch for the x1 inverse distances, batched the same way as x2 so the
     // reciprocal square root is evaluated SIMD-wide instead of once per
     // configuration inside the accumulation loop.

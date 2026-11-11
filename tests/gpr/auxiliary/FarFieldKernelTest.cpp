@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 
 #include <array>
-#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -89,6 +88,43 @@ void silicon(int cells, gpr::AtomsConfiguration& conf, gpr::Coord& reactant,
     for (int a = 0; a < 3; ++a) {
         reactant(0, a) = hopper[a];
         shifted(0, a) = hopper[a] + hop[a] / 6.0;
+    }
+    conf.atoms_mov.positions = reactant;
+}
+
+void lattice(int atoms, gpr::AtomsConfiguration& conf, gpr::Coord& reactant,
+             gpr::Coord& shifted)
+{
+    const int frozen_n = atoms - 1;
+    int side = 1;
+    while (side * side * side < frozen_n) ++side;
+    conf = gpr::AtomsConfiguration{};
+    conf.n_pt = 1;
+    conf.pairtype = gpr::FieldMatrixi::Zero(1, 1);
+    conf.atoms_mov.type = gpr::FieldMatrixIdx::Zero(1, 1);
+    conf.atoms_froz_active.type = gpr::FieldMatrixIdx::Zero(1, frozen_n);
+    conf.atoms_froz_active.positions.resize(1, 3 * frozen_n);
+    int placed = 0;
+    for (int i = 0; i < side && placed < frozen_n; ++i) {
+        for (int j = 0; j < side && placed < frozen_n; ++j) {
+            for (int k = 0; k < side && placed < frozen_n; ++k, ++placed) {
+                conf.atoms_froz_active.positions(0, 3 * placed) = i * kLattice;
+                conf.atoms_froz_active.positions(0, 3 * placed + 1) =
+                    j * kLattice;
+                conf.atoms_froz_active.positions(0, 3 * placed + 2) =
+                    k * kLattice;
+            }
+        }
+    }
+    const double box = side * kLattice;
+    for (double& entry: conf.cell)
+        entry = 0.0;
+    conf.cell[0] = conf.cell[4] = conf.cell[8] = box;
+    reactant.resize(1, 3);
+    shifted.resize(1, 3);
+    for (int a = 0; a < 3; ++a) {
+        reactant(0, a) = 0.25 * kLattice;
+        shifted(0, a) = reactant(0, a) + kLattice / 6.0;
     }
     conf.atoms_mov.positions = reactant;
 }
@@ -345,29 +381,99 @@ TEST(FarFieldKernel, SupercellCost)
         }
         aux::Distance exact, far;
         far.setFarFieldRadius(6.0);
+        EXPECT_FALSE(far.radialFarFieldList());
+        EXPECT_FALSE(far.selectsRadialFarField(conf));
         gpr::FieldMatrixd exact_sq, far_sq;
-        const auto start_exact = std::chrono::steady_clock::now();
-        for (int repeat = 0; repeat < 5; ++repeat)
-            exact.dist_at(left, right, conf, length, exact_sq, false);
-        const auto exact_s = std::chrono::duration<double>(
-                                 std::chrono::steady_clock::now() - start_exact)
-                                 .count();
-        const auto start_far = std::chrono::steady_clock::now();
-        for (int repeat = 0; repeat < 5; ++repeat)
-            far.dist_at(left, right, conf, length, far_sq, false);
-        const auto far_s = std::chrono::duration<double>(
-                               std::chrono::steady_clock::now() - start_far)
-                               .count();
+        exact.dist_at(left, right, conf, length, exact_sq, false);
+        far.dist_at(left, right, conf, length, far_sq, false);
         double worst = 0.0;
         for (Eigen::Index n = 0; n < exact_sq.rows(); ++n)
             for (Eigen::Index m = 0; m < exact_sq.cols(); ++m)
                 worst = std::max(worst, relative(far_sq(n, m), exact_sq(n, m)));
         std::cout << "farfield_bench atoms="
                   << conf.atoms_froz_active.type.size() + 1
-                  << " exact_s=" << exact_s << " far_s=" << far_s
-                  << " worst_rel=" << worst << std::endl;
+                  << " selected=direct_loop worst_rel=" << worst << std::endl;
         EXPECT_LT(worst, 1.0e-2);
-        EXPECT_LT(far_s, exact_s);
+    }
+}
+
+TEST(FarFieldKernel, DirectLoopIsTheDefault)
+{
+    aux::Distance distance;
+    distance.setFarFieldRadius(6.0);
+    EXPECT_FALSE(distance.radialFarFieldList());
+    for (int cells: {3, 6, 8}) {
+        gpr::AtomsConfiguration conf;
+        gpr::Coord reactant, shifted;
+        silicon(cells, conf, reactant, shifted);
+        EXPECT_FALSE(distance.selectsRadialFarField(conf));
+    }
+    for (Eigen::Index atoms: {8000, 16000, 32000}) {
+        gpr::AtomsConfiguration conf{};
+        conf.atoms_mov.type = gpr::FieldMatrixIdx::Zero(1, 1);
+        conf.atoms_froz_active.type = gpr::FieldMatrixIdx::Zero(1, atoms - 1);
+        EXPECT_FALSE(distance.selectsRadialFarField(conf));
+        distance.setRadialFarFieldList(true);
+        EXPECT_TRUE(distance.selectsRadialFarField(conf));
+        distance.setRadialFarFieldList(false);
+        EXPECT_FALSE(distance.selectsRadialFarField(conf));
+    }
+    distance.setFarFieldRadius(0.0);
+    distance.setRadialFarFieldList(true);
+    gpr::AtomsConfiguration plain{};
+    plain.atoms_mov.type = gpr::FieldMatrixIdx::Zero(1, 1);
+    EXPECT_FALSE(distance.selectsRadialFarField(plain));
+}
+
+TEST(FarFieldKernel, RadialListPathIsTaken)
+{
+    // Same bound SupercellCost asserts. Not loosened.
+    constexpr double kBound = 1.0e-2;
+    gpr::FieldMatrixd length(1, 1);
+    length(0, 0) = 1.0;
+    auto check = [&](gpr::AtomsConfiguration& conf, const gpr::Coord& reactant,
+                     const gpr::Coord& shifted) {
+        gpr::Coord left(8, 3), right(8, 3);
+        for (Eigen::Index row = 0; row < 8; ++row) {
+            const double scale = 0.05 * static_cast<double>(row);
+            for (int a = 0; a < 3; ++a) {
+                left(row, a) = reactant(0, a);
+                right(row, a) =
+                    reactant(0, a) + scale * (shifted(0, a) - reactant(0, a));
+            }
+        }
+        aux::Distance exact, listed;
+        listed.setFarFieldRadius(6.0);
+        const auto before = listed.radialListEntries();
+        gpr::FieldMatrixd exact_sq, direct_sq, list_sq;
+        exact.dist_at(left, right, conf, length, exact_sq, false);
+        listed.dist_at(left, right, conf, length, direct_sq, false);
+        EXPECT_EQ(listed.radialListEntries(), before);
+        EXPECT_FALSE(listed.selectsRadialFarField(conf));
+        listed.setRadialFarFieldList(true);
+        EXPECT_TRUE(listed.selectsRadialFarField(conf));
+        listed.dist_at(left, right, conf, length, list_sq, false);
+        EXPECT_GT(listed.radialListEntries(), before);
+        double worst = 0.0;
+        for (Eigen::Index n = 0; n < exact_sq.size(); ++n)
+            worst = std::max(worst, relative(list_sq.data()[n], exact_sq.data()[n]));
+        const auto atoms = conf.atoms_froz_active.type.size() + 1;
+        std::cout << "farfield_list atoms=" << atoms
+                  << " entries=" << listed.radialListEntries()
+                  << " worst_rel=" << worst << " bound=" << kBound << std::endl;
+        EXPECT_LT(worst, kBound);
+    };
+    for (int cells: {3, 6, 8}) {
+        gpr::AtomsConfiguration conf;
+        gpr::Coord reactant, shifted;
+        silicon(cells, conf, reactant, shifted);
+        check(conf, reactant, shifted);
+    }
+    {
+        gpr::AtomsConfiguration conf;
+        gpr::Coord reactant, shifted;
+        lattice(16000, conf, reactant, shifted);
+        check(conf, reactant, shifted);
     }
 }
 
