@@ -2,12 +2,15 @@
 // Copyright (c) gpridge developers
 // See LICENSE for details.
 
-// A force-quiet climbing image of index 2. Develop's gpNEB and
-// runOCINEBRefined report converged. The shared gate refuses it.
+// A force-quiet climbing image whose true index is 2. Develop's gpNEB
+// and runOCINEBRefined report converged. The shared gate steps along
+// the true soft mode while the outer budget remains, then reports the
+// point not converged once that budget is spent.
 #include <gtest/gtest.h>
 
 #include <cmath>
 #include <iostream>
+#include <sstream>
 #include <string>
 
 #include "../../../data_types/EigenHelpers.h"
@@ -48,10 +51,12 @@ struct Surface {
         // (q0^2 - 1)^2 has a barrier at q0 = 0. q1 is a second negative mode
         // on the plane q1 = 0, which the band never leaves.
         gq(0) = 4.0 * q0 * q0 * q0 - 4.0 * q0;
-        gq(1) = -0.4 * q1 + 2.0 * q1 * q1 * q1;
+        // q1 stays negative out to |q1| ~ 2.9, so one soft-mode step of
+        // the band tolerance cannot reach an index-1 point.
+        gq(1) = -0.1 * q1 + 0.004 * q1 * q1 * q1;
         if (gq.size() > 2) gq(2) = q2;
-        const double energy = std::pow(q0 * q0 - 1.0, 2) - 0.2 * q1 * q1 +
-                              0.5 * std::pow(q1, 4) + 0.5 * q2 * q2;
+        const double energy = std::pow(q0 * q0 - 1.0, 2) - 0.05 * q1 * q1 +
+                              0.001 * std::pow(q1, 4) + 0.5 * q2 * q2;
         return {energy, vibrational * gq};
     }
 };
@@ -116,7 +121,10 @@ gpr::neb::GPNEBConfig bandConfig(const Surface& surface)
     config.climbing_image = true;
     config.climbing_image_converged_only = true;
     config.conv_tol = 0.05;
-    config.max_outer_iter = 1;
+    // One iteration is spent converging on the index-2 image, so the
+    // gate still has a step left. The resumed search then spends the cap.
+    config.max_outer_iter = 2;
+    config.max_inner_iter = 1;
     config.spring_constant = 0.1;
     config.lbfgs_max_move = 0.05;
     config.ci_stencil_step = 1e-3;
@@ -147,6 +155,38 @@ void report(const char* label, const gpr::neb::GPNEBResult& result, int calls)
               << " oracle_calls=" << calls << "\n";
 }
 
+// The gate writes the true eigenvalues and the continue/refuse actions
+// to cout. Hold them, then replay so the test log keeps both.
+struct CoutCapture {
+    std::stringstream buffer;
+    std::streambuf* previous = nullptr;
+    CoutCapture() { previous = std::cout.rdbuf(buffer.rdbuf()); }
+    ~CoutCapture()
+    {
+        std::cout.rdbuf(previous);
+        std::cout << buffer.str();
+    }
+    std::string text() const { return buffer.str(); }
+};
+
+void expectTrueIndexTwoRefusal(const std::string& log,
+                               const gpr::neb::GPNEBResult& result, int calls)
+{
+    EXPECT_FALSE(result.converged);
+    EXPECT_TRUE(result.index_refused);
+    EXPECT_GE(result.index_negative, 2);
+    EXPECT_EQ(result.index_unresolved, 0);
+    // 3 atoms, two evaluations per Cartesian coordinate.
+    EXPECT_GE(result.index_gate_true_calls, 18);
+    EXPECT_GT(calls, result.index_gate_true_calls);
+    EXPECT_NE(log.find("action=continue"), std::string::npos);
+    EXPECT_NE(log.find("action=refuse"), std::string::npos);
+    const auto eigenvalues = log.find("source=true");
+    ASSERT_NE(eigenvalues, std::string::npos);
+    EXPECT_NE(log.find("eigenvalues=["), std::string::npos);
+    EXPECT_NE(log.find("pass=no"), std::string::npos);
+}
+
 }  // namespace
 
 TEST(VibrationalIndexPath, GpNebRefusesAnIndexTwoClimbingImage)
@@ -159,12 +199,16 @@ TEST(VibrationalIndexPath, GpNebRefusesAnIndexTwoClimbingImage)
         return surface.evaluate(x);
     };
     const auto config = bandConfig(surface);
-    const auto result = gpr::neb::gpNEB(oracle, surface.position(-1.0, 0.0),
-                                        surface.position(1.0, 0.0), 1, config);
+    std::string log;
+    gpr::neb::GPNEBResult result;
+    {
+        CoutCapture capture;
+        result = gpr::neb::gpNEB(oracle, surface.position(-1.0, 0.0),
+                                 surface.position(1.0, 0.0), 1, config);
+        log = capture.text();
+    }
     report("gpNEB", result, calls);
-    EXPECT_FALSE(result.converged);
-    EXPECT_TRUE(result.index_refused);
-    EXPECT_GE(result.index_negative, 2);
+    expectTrueIndexTwoRefusal(log, result, calls);
 }
 
 TEST(VibrationalIndexPath, OcinebRefusesAnIndexTwoClimbingImage)
@@ -180,12 +224,16 @@ TEST(VibrationalIndexPath, OcinebRefusesAnIndexTwoClimbingImage)
     session.gp_setup = config.gp_setup;
     gpr::neb::OCINEBConfig oci;
     oci.use_mmf = false;
-    const auto result = gpr::neb::runOCINEBRefined(
-        oracle, surface.position(-1.0, 0.0), surface.position(1.0, 0.0), 1,
-        config, oci, session);
+    std::string log;
+    gpr::neb::OCINEBResult result;
+    {
+        CoutCapture capture;
+        result = gpr::neb::runOCINEBRefined(
+            oracle, surface.position(-1.0, 0.0), surface.position(1.0, 0.0),
+            1, config, oci, session);
+        log = capture.text();
+    }
     report("OCINEB", result.neb_result, calls);
-    EXPECT_FALSE(result.neb_result.converged);
     EXPECT_FALSE(result.dimer_converged);
-    EXPECT_TRUE(result.neb_result.index_refused);
-    EXPECT_GE(result.neb_result.index_negative, 2);
+    expectTrueIndexTwoRefusal(log, result.neb_result, calls);
 }
