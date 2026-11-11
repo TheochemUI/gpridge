@@ -15844,6 +15844,36 @@ GPNEBResult runGpOieNeb(
                 path.forceMagnitude(best_climb_ci_gradient) - config.conv_tol;
             return residual > 0.0 && residual <= config.conv_tol;
         };
+        const bool large_force_climb =
+            walk_not_a_proposal && !walk_reproduced_endpoint && ci_active &&
+            current_ci_oracle_updates_path && have_best_climb_positions &&
+            best_climb_ci_idx == conv_ci_idx &&
+            shouldRejectLargeForceClimb(best_climb_oracle_force,
+                                        current_ci_oracle_force);
+        if (!measured_ci_step_applied && !result.converged &&
+            large_force_climb && conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1 &&
+            best_climb_ci_gradient.size() ==
+                path.image(conv_ci_idx).positions.size()) {
+            const double climbed_force = current_ci_oracle_force;
+            const double kept_force = best_climb_oracle_force;
+            restorePathPositions(best_climb_positions);
+            Image& climb = path.image(conv_ci_idx);
+            climb.energy = best_climb_ci_energy;
+            climb.gradient = best_climb_ci_gradient;
+            climb.evaluated = true;
+            path.computeNEBForces();
+            band_stepper.reset();
+            adjacent_mep_recovery.clear();
+            recovery_stencil_anchor.clear();
+            recovery_growth_backtrack_target.clear();
+            recordLatestClimbRestartSnapshot(conv_ci_idx,
+                                             /*from_drift=*/false);
+            if (config.verbose && log_rank == 0) {
+                neb_log() << "[gp_oie] outer=" << outer
+                          << " force climb rejected " << climbed_force
+                          << " against kept " << kept_force << std::endl;
+            }
+        }
         const bool surrogate_walk_measured_non_descent =
             walk_not_a_proposal && !walk_reproduced_endpoint && ci_active &&
             current_ci_oracle_updates_path && have_best_climb_positions &&
