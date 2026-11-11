@@ -41,3 +41,7 @@ cell,method,seed,stage,success,wall_s,force_calls,note
 11_grignard,gpridge,1,after,0,600.078,,timeout
 11_grignard,sella,1,after,1,91.678,329,converged
 11_grignard,dimer,1,after,1,597.132,2519,converged
+11_grignard,gpridge,2,after,0,600.083,,timeout
+16_oxirane,gpridge,0,after,0,600.095,,timeout
+16_oxirane,sella,0,after,1,46.989,150,converged
+16_oxirane,dimer,0,after,1,406.303,3222,converged
