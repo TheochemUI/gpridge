@@ -4790,6 +4790,16 @@ TEST(GPNEBTest, OieLocalRecoveryLeaseDefersOnlyReplaceableFixedPointWork)
         /*oracle_target_selected=*/false));
 }
 
+TEST(GPNEBTest, KernelSupportFreezeIsNotTheDefault)
+{
+    // One image outside prediction support must not stop the images that
+    // are still inside it. The band stops on its own only when every
+    // interior image is blocked. GPNEBConfig::kernel_support_freezes_band
+    // documents that contract; the default has to match it.
+    const gpr::neb::GPNEBConfig config;
+    EXPECT_FALSE(config.kernel_support_freezes_band);
+}
+
 TEST(GPNEBTest, KernelSupportUsesEligibleImageModel)
 {
     const gpr::AtomsConfiguration atoms = makeTwoAtomGPConfig();
