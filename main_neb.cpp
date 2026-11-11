@@ -41,6 +41,7 @@
 
 #ifdef GPRN_HAS_RGPOT_NWCHEM
 #include <capnp/message.h>
+#include <capnp/serialize.h>
 
 #include "rgpot/rpc/Potentials.capnp.h"
 #endif
