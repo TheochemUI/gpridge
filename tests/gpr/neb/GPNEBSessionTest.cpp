@@ -4800,6 +4800,16 @@ TEST(GPNEBTest, KernelSupportFreezeIsNotTheDefault)
     EXPECT_FALSE(config.kernel_support_freezes_band);
 }
 
+TEST(GPNEBTest, ActiveSetCeilingIsOnByDefault)
+{
+    // The one-sigma prune never drops a row on the measured Baker cells,
+    // so a zero ceiling leaves the active set unbounded. The refit is
+    // cubic in that count and the run becomes quartic in the outer count.
+    // Support rows are kept either way; the ceiling only drops the rest.
+    const gpr::neb::GPNEBConfig config;
+    EXPECT_EQ(config.adaptive_prune_max_observations, 64);
+}
+
 TEST(GPNEBTest, KernelSupportUsesEligibleImageModel)
 {
     const gpr::AtomsConfiguration atoms = makeTwoAtomGPConfig();

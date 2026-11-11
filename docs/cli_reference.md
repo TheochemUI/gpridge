@@ -198,7 +198,7 @@ trust metric, and training-chain seeding.
 | `--gp-adaptive-prune <bool>` | bool | true | Drop training observations whose exact block downdate moves no band energy by one likelihood sigma (`use_adaptive_prune`). Default on; `--gp-adaptive-prune false` restores the unbounded set. A build without readcon-db cannot keep pruned rows and exits 2 unless this is false and `--gp-observation-archive` is `off`. |
 | `--gp-observation-archive <off\|auto\|dir>` | string | `auto` | Persist every oracle evaluation in a readcon-db corpus. `auto` derives a directory beside `--output`. Requires `-Duse_readcon=true` so `use_readcon_db` can enable; without that feature, `auto` is not off and gprn exits 2. |
 | `--gp-adaptive-prune-growth N` | int | 5 | Training-set growth between adaptive-prune passes (`adaptive_prune_growth`); only consulted when `--gp-adaptive-prune` is on. |
-| `--gp-adaptive-prune-max N` | int | 0 | Hard ceiling on training observations at prune points; 0 leaves the set unbounded. |
+| `--gp-adaptive-prune-max N` | int | 64 | Hard ceiling on training observations at prune points. Rows within one kernel length of the live band are kept. Zero leaves the set unbounded. |
 | `--gp-resolution-dedup <bool>` | bool | true | Admit an acquisition as a training row only when it is farther from every existing row than the model can resolve. |
 | `--gp-refit-cadence N` | int | 5 | Training-set appends between full hyperparameter refits. |
 | `--gp-outer-budget-per-image <bool>` | bool | false | Read `--max-iterations` as a budget per image rather than per run. |
