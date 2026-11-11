@@ -1779,6 +1779,39 @@ if build_drivers
     )
 endif
 
+# C and Fortran consumers: cc app.c $(pkg-config --cflags --libs gpr_optim)
+# with #include <gpr/capi/gpr_optim_c.h>. scripts/gpr_optim_pc.py writes
+# the directories relative to the installed file, which keeps them right
+# under pkg-config --define-prefix on a lib/<triplet> libdir as well.
+gpr_optim_pc = disabler()
+if get_option('do_install')
+    gpr_optim_pc = custom_target(
+        'gpr_optim-pc',
+        output: 'gpr_optim.pc',
+        command: [
+            find_program('python3'),
+            files('scripts/gpr_optim_pc.py'),
+            '--prefix',
+            get_option('prefix'),
+            '--libdir',
+            get_option('libdir'),
+            '--includedir',
+            get_option('includedir'),
+            '--version',
+            meson.project_version(),
+            '--variable',
+            'c_abi_major=1',
+            '--variable',
+            'c_abi_minor=2',
+            '--output',
+            '@OUTPUT@',
+        ],
+        install: true,
+        install_dir: get_option('libdir') / 'pkgconfig',
+        build_by_default: true,
+    )
+endif
+
 if get_option('with_tests')
     subdir('tests')
     if conda_prefix != ''
@@ -2300,33 +2333,4 @@ if get_option('do_install')
         install_headers(_paths, subdir: subdir)
     endforeach
 
-    # C and Fortran consumers: cc app.c $(pkg-config --cflags --libs gpr_optim)
-    # with #include <gpr/capi/gpr_optim_c.h>. scripts/gpr_optim_pc.py writes
-    # the directories relative to the installed file, which keeps them right
-    # under pkg-config --define-prefix on a lib/<triplet> libdir as well.
-    custom_target(
-        'gpr_optim-pc',
-        output: 'gpr_optim.pc',
-        command: [
-            find_program('python3'),
-            files('scripts/gpr_optim_pc.py'),
-            '--prefix',
-            get_option('prefix'),
-            '--libdir',
-            get_option('libdir'),
-            '--includedir',
-            get_option('includedir'),
-            '--version',
-            meson.project_version(),
-            '--variable',
-            'c_abi_major=1',
-            '--variable',
-            'c_abi_minor=2',
-            '--output',
-            '@OUTPUT@',
-        ],
-        install: true,
-        install_dir: get_option('libdir') / 'pkgconfig',
-        build_by_default: true,
-    )
 endif
