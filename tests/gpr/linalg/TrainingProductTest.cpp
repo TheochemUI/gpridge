@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <limits>
+#include <quadmath.h>
 
 #include "../../../gpr/linalg/TrainingCholesky.h"
 #include "../../../gpr/linalg/TrainingProduct.h"
@@ -64,7 +65,10 @@ TEST_F(TrainingProductTest, RectangularTransposesAndStridedOutputs)
                             static_cast<__float128>(ta ? a(p, i) : a(i, p)) *
                             static_cast<__float128>(tb ? b(j, p) : b(p, j));
                         reference += value;
-                        magnitude += value < 0 ? -value : value;
+                        // A conditional negation of __float128 is miscompiled
+                        // to the signed term here, which makes the bound
+                        // negative and fails an exact product.
+                        magnitude += fabsq(value);
                     }
                     EXPECT_NEAR(c(i, j), static_cast<double>(reference),
                                 16 * std::numeric_limits<double>::epsilon() *
