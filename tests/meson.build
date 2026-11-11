@@ -404,6 +404,7 @@ if get_option('do_install')
             meson.project_source_root(),
         ],
         env: cinstall_env,
+        depends: gpr_optim_pc,
         suite: 'install',
         timeout: 900,
         is_parallel: false,
