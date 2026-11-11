@@ -1,6 +1,6 @@
 #pragma once
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 /// \file ObservationArchive.h
@@ -28,6 +28,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <cstring>
+#include <fstream>
+#include <iomanip>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -57,7 +60,9 @@ public:
         const std::string& dir, std::vector<int> atomic_numbers,
         const std::array<double, 9>& box,
         linalg::MpiContext process_group = linalg::MpiContext::local())
-        : natoms_(atomic_numbers.size()), process_group_(process_group)
+        : natoms_(atomic_numbers.size()),
+          process_group_(process_group),
+          bits_path_(dir + "/energy-bits")
     {
         ::gpr::readcon_db_abi::requireCompatibleLibrary();
         std::vector<uint32_t> z;
@@ -72,6 +77,7 @@ public:
                                         static_cast<uint32_t>(z.size()), cell3,
                                         &id_);
             open_ = status == RKRDB_OK;
+            if (open_) loadEnergyBits();
         }
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
         if (process_group_.is_distributed())
@@ -117,8 +123,11 @@ public:
         try {
             // GP gradient -> CON forces.
             const Eigen::VectorXd forces = -gradient;
-            return rkrdb_archive_append(id_, positions.data(), forces.data(),
-                                        energy) == RKRDB_OK;
+            if (rkrdb_archive_append(id_, positions.data(), forces.data(),
+                                     energy) != RKRDB_OK)
+                return false;
+            rememberEnergyBits(energy);
+            return true;
         } catch (...) {
             return false;
         }
@@ -207,14 +216,40 @@ private:
             // CON forces -> GP gradient.
             row.gradient = -Eigen::Map<Eigen::VectorXd>(
                 forces.data(), static_cast<Eigen::Index>(forces.size()));
+            if (i < energy_bits_.size()) {
+                const std::uint64_t bits = energy_bits_[static_cast<std::size_t>(i)];
+                std::memcpy(&energy, &bits, sizeof(energy));
+            }
             row.energy = energy;
             rows.push_back(std::move(row));
         }
         return rows;
     }
 
+    void loadEnergyBits()
+    {
+        std::ifstream in(bits_path_);
+        std::string line;
+        while (std::getline(in, line)) {
+            if (line.empty()) continue;
+            energy_bits_.push_back(std::stoull(line, nullptr, 16));
+        }
+    }
+
+    void rememberEnergyBits(double energy)
+    {
+        std::uint64_t bits = 0;
+        std::memcpy(&bits, &energy, sizeof(bits));
+        energy_bits_.push_back(bits);
+        std::ofstream out(bits_path_, std::ios::app);
+        if (!out) return;
+        out << std::hex << bits << "\n";
+    }
+
     std::size_t natoms_ = 0;
     linalg::MpiContext process_group_;
+    std::string bits_path_;
+    std::vector<std::uint64_t> energy_bits_;
     size_t id_ = static_cast<size_t>(-1);
     bool open_ = false;
 };
