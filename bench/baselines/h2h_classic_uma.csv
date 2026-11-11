@@ -38,3 +38,6 @@ cell,method,seed,stage,success,wall_s,force_calls,note
 11_grignard,gpridge,0,after,0,837.431,,signal
 11_grignard,sella,0,after,1,118.014,329,converged
 11_grignard,dimer,0,after,1,244.968,769,converged
+11_grignard,gpridge,1,after,0,600.078,,timeout
+11_grignard,sella,1,after,1,91.678,329,converged
+11_grignard,dimer,1,after,1,597.132,2519,converged
