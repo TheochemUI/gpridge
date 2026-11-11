@@ -328,7 +328,8 @@ VibrationalIndexMeasurement measureVibrationalIndex(
 struct VibrationalIndexDecision {
     bool checked = false;
     bool accept = false;
-    /// Surrogate read, or the true stencil when the surrogate is ambiguous.
+    /// Always "true" when this decision accepts or refuses. The surrogate
+    /// read is logged and does not set this.
     const char* source = "none";
     int true_calls = 0;
     int negative = 0;
@@ -340,23 +341,18 @@ struct VibrationalIndexDecision {
 };
 
 /// One index decision for a climbing image.
-/// The GP mean Hessian is free of true-surface calls. A resolved count
-/// whose energy variance is at or below `variance_threshold` is trusted
-/// only when it refuses and `outer_spent` has already reached
-/// `outer_budget`: nothing is left to continue, so a stencil cannot
-/// save a later search. A resolved index-1, a resolved miss that could
-/// still continue, an eigenvalue inside the resolution, a variance
-/// above the threshold, or a missing surrogate falls through to the
-/// true central-difference Hessian, at two force evaluations per
-/// Cartesian coordinate.
+/// The GP mean Hessian is logged first and costs no true call. It never
+/// accepts or refuses: a resolved miss, a resolved index-1, an
+/// eigenvalue inside the resolution, and a variance above
+/// `variance_threshold` all fall through to the same float64
+/// central-difference Hessian. That stencil is two force evaluations
+/// per Cartesian coordinate. Accept and refuse use only its index.
 [[nodiscard]] VibrationalIndexDecision decideVibrationalIndex(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& gradient,
     const gpr::AtomsConfiguration* atoms, gpr::GaussianProcessRegression* gp,
     double variance, double variance_threshold, double move,
     double stencil_step, const NEBOracle* oracle,
-    const NEBBatchOracle* batch = nullptr, Eigen::Index batch_chunk = 0,
-    int outer_spent = 0,
-    int outer_budget = std::numeric_limits<int>::max());
+    const NEBBatchOracle* batch = nullptr, Eigen::Index batch_chunk = 0);
 
 /// Apply `decision` to a force-converged result. A refusal with outer
 /// iterations still below `outer_budget` steps the climbing image and
