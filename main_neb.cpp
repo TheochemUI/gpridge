@@ -229,7 +229,7 @@ struct CliArgs {
     bool climbing_image_converged_only =
         true;  // --climbing-image-converged-only
     // --kernel-support-freezes-band
-    bool kernel_support_freezes_band = false;
+    bool kernel_support_freezes_band = true;
     double ci_activation_tol = 0.5;  // --ci-activation-tol (eOn ci_after = 0.5)
     double ci_activation_factor =
         0.8;  // --ci-activation-factor (eOn ci_after_rel = 0.8)
@@ -521,7 +521,7 @@ struct CliArgs {
     // readcon-db corpus directory beside --output.
     std::string gp_observation_archive = "auto";
     int gp_adaptive_prune_growth = 5;        // --gp-adaptive-prune-growth
-    int gp_adaptive_prune_max = 64;          // --gp-adaptive-prune-max
+    int gp_adaptive_prune_max = 0;           // --gp-adaptive-prune-max
     bool gp_resolution_dedup = true;         // --gp-resolution-dedup
     int gp_refit_cadence = 5;                // --gp-refit-cadence
     bool gp_outer_budget_per_image = false;  // --gp-outer-budget-per-image
@@ -775,8 +775,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "Euclidean one. Default false."},
     {"NEB core", "--kernel-support-freezes-band <bool>",
      "Stop the whole band when any image is outside kernel support. "
-     "Default false: a blocked image is held and the images still inside "
-     "support keep relaxing. The band stops on its own when every interior "
+     "Default true. False holds the blocked image and keeps relaxing the "
+     "images still inside support; the band still stops when every interior "
      "image is blocked."},
     {"NEB core", "--oie-fixed-point-measured-step <bool>",
      "OIE fixed-point iteration uses the measured step rather than the "
@@ -974,7 +974,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "One of map_lbfgs (or lbfgs, bb), scg, inla. A build that links "
      "rgmin also accepts rgmin_scg and rgmin:<method>, where method is "
      "one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or "
-     "an NLCG rule. Default scg for classic profiles, inla otherwise."},
+     "an NLCG rule. Default scg for classic profiles, rgmin:lbfgs "
+     "otherwise."},
     {"GP model", "--rgsaddle-library <FILE>",
      "Path to librgsaddle.so. When set, the converged saddle is tested "
      "for index 1 by a lowest-mode session on the true surface and the "
@@ -1082,9 +1083,8 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--gp-adaptive-prune-max <n>",
      "Hard ceiling on training observations, enforced at prune points by "
      "dropping least-influential rows until the count is under it. Default "
-     "64. Zero leaves the set unbounded. The kernel order is this count "
-     "times (1 + 3 natoms) and the append costs two O(m^3) steps, so an "
-     "unbounded count makes a run quartic in outer iterations. Rows within "
+     "0, which leaves the set unbounded. The publication command passes "
+     "128. The kernel order is this count times (1 + 3 natoms). Rows within "
      "one kernel length of the live band are kept."},
     {"GP model", "--gp-chem-hyper <bool>",
      "Chemistry-constrained factorized hyperparameter refits: pairtype "
@@ -3672,12 +3672,25 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.gp_variance_subset = cli.gp_variance_subset;
     config.ci_stencil_step = cli.ci_stencil_step;
     // Classic profiles default to SCG while retaining an explicit solver
-    // choice for their joint NLML objective.
-    config.hyperparameter_mode =
-        cli.hyperparameter_mode == nullptr &&
-                gpr::usesClassicJointEnergyForcePrior(config.model_profile)
-            ? gpr::HyperparameterOptimizationMode::SCG
-            : parseHyperparameterMode(cli.hyperparameter_mode);
+    // choice for their joint NLML objective. Every other profile, with the
+    // flag omitted, uses rgmin L-BFGS. INLA's exact Hessian does not return
+    // inside the campaign wall on the larger cells.
+#ifdef USE_RGMIN
+    if (cli.hyperparameter_mode == nullptr &&
+        !gpr::usesClassicJointEnergyForcePrior(config.model_profile)) {
+        config.hyperparameter_mode =
+            gpr::HyperparameterOptimizationMode::RGMIN_OPT;
+        config.rgmin_method = RGMIN_LBFGS;
+        config.rgmin_method_set = true;
+    } else
+#endif
+    {
+        config.hyperparameter_mode =
+            cli.hyperparameter_mode == nullptr &&
+                    gpr::usesClassicJointEnergyForcePrior(config.model_profile)
+                ? gpr::HyperparameterOptimizationMode::SCG
+                : parseHyperparameterMode(cli.hyperparameter_mode);
+    }
 #ifdef USE_RGMIN
     if (cli.hyperparameter_mode != nullptr &&
         std::strncmp(cli.hyperparameter_mode, "rgmin:", 6) == 0) {
