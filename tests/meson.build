@@ -620,6 +620,10 @@ test_array = [  #
     ['test_oracle_batch', 'gpr/potentials/OracleBatchTest.cpp'],
     ['test_force_norm', 'gpr/auxiliary/ForceNormTest.cpp'],
     [
+        'test_vibrational_index_gate',
+        files('gpr/neb/VibrationalIndexGateTest.cpp'),
+    ],
+    [
         'test_stencil_index',
         files(
             'gpr/optimization/StencilIndexTest.cpp',
