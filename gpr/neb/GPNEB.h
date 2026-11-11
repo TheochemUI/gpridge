@@ -2246,6 +2246,15 @@ bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
                                const Eigen::VectorXd& current_force,
                                double conv_tol, double max_step);
 
+// A restored large-force climb must not be stepped with the rejected
+// force. The hold flag refuses the step. An ordinary worsening still
+// reaches applyOieBbForceCorrection.
+bool applyOieBbForceCorrectionUnlessClimbHeld(
+    bool rejected_climb_held, NEBPath& path, int image_idx,
+    const Eigen::VectorXd& previous_position,
+    const Eigen::VectorXd& previous_force,
+    const Eigen::VectorXd& current_force, double conv_tol, double max_step);
+
 [[nodiscard]] bool shouldApplyOieTrueForceBbCorrection(
     bool ci_active, bool current_ci_oracle_updates_path, int current_ci_idx,
     int previous_ci_idx, double current_ci_force, double previous_ci_force,
@@ -3465,6 +3474,12 @@ struct GPNEBResult {
                oracle_calls_outer;
     }
 };
+
+// Keep a drift, cycle, trust, fixed-point, refresh, optimizer, or
+// budget name even when the stored converged flag is set. A force
+// accept still names force or model_noise.
+void recordSearchReport(GPNEBResult& result, const NEBPath& path,
+                        const char* exit_name);
 
 /**
  * @brief Run GP-accelerated NEB.

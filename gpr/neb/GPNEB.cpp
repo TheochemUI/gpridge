@@ -4024,6 +4024,18 @@ bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
     return true;
 }
 
+bool applyOieBbForceCorrectionUnlessClimbHeld(
+    bool rejected_climb_held, NEBPath& path, int image_idx,
+    const Eigen::VectorXd& previous_position,
+    const Eigen::VectorXd& previous_force,
+    const Eigen::VectorXd& current_force, double conv_tol, double max_step)
+{
+    if (!bbCorrectionAllowedAfterClimb(rejected_climb_held)) return false;
+    return applyOieBbForceCorrection(path, image_idx, previous_position,
+                                    previous_force, current_force, conv_tol,
+                                    max_step);
+}
+
 bool shouldApplyOieTrueForceBbCorrection(
     bool ci_active, bool current_ci_oracle_updates_path, int current_ci_idx,
     int previous_ci_idx, double current_ci_force, double previous_ci_force,
@@ -8599,6 +8611,53 @@ std::vector<Eigen::VectorXd> proposeReparametrizedBand(
 
 }  // namespace detail
 
+// Record the force and the exit the driver is allowed to call converged.
+// A force accept names "force" or "model_noise". Every other exit keeps
+// the name the inner loop already used, so a drift stop cannot be
+// relabelled later.
+void recordSearchReport(GPNEBResult& result, const NEBPath& path,
+                        const char* exit_name)
+{
+    // The stored converged flag is not a reason. A drift, cycle, trust,
+    // or fixed-point exit keeps its name when that flag is set, so the
+    // driver can print the real cause and return 2. The inner word
+    // "converged" is the surrogate stop; a true-force accept may still
+    // name "force" after it.
+    std::string exit =
+        (exit_name != nullptr && exit_name[0] != '\0') ? exit_name : "";
+    if (exit == "converged") exit = "surrogate_inner";
+    const bool exit_blocks_force_label =
+        exit == "drift" || exit == "cycle" || exit == "trust_cert" ||
+        exit == "fixed_point" || exit == "refresh_fail" ||
+        exit == "optimizer_stop" || exit == "iteration_budget";
+    if (exit_blocks_force_label) {
+        result.stop_reason = exit;
+    } else if (result.converged) {
+        result.stop_reason =
+            result.convergence_status == GPNEBConvergenceStatus::ModelNoiseFloor
+                ? "model_noise"
+                : "force";
+    } else if (result.stop_reason.empty()) {
+        result.stop_reason = exit.empty() ? "not_converged" : exit;
+    }
+    double band_max = 0.0;
+    bool saw = false;
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        const double force = path.nebForceMagnitude(i);
+        if (!std::isfinite(force)) continue;
+        band_max = saw ? std::max(band_max, force) : force;
+        saw = true;
+    }
+    result.reported_band_max_force =
+        saw ? band_max : std::numeric_limits<double>::infinity();
+    const int hi = result.max_energy_image;
+    if (hi > 0 && hi < path.numImages() - 1 && path.image(hi).evaluated &&
+        path.nebForce(hi).size() > 0) {
+        result.reported_ci_force = path.saddleForce(hi);
+        result.reported_ci_measured = true;
+    }
+}
+
 namespace {
 
 // Post-convergence competing-channel survey (surrogate-only, zero
@@ -9028,52 +9087,6 @@ void resolvePendingFixedPointCampaign(
                 pending_fixed_point.clear();
             }
         }
-    }
-}
-// Record the force and the exit the driver is allowed to call converged.
-// A force accept names "force" or "model_noise". Every other exit keeps
-// the name the inner loop already used, so a drift stop cannot be
-// relabelled later.
-void recordSearchReport(GPNEBResult& result, const NEBPath& path,
-                        const char* exit_name)
-{
-    // The stored converged flag is not a reason. A drift, cycle, trust,
-    // or fixed-point exit keeps its name when that flag is set, so the
-    // driver can print the real cause and return 2. The inner word
-    // "converged" is the surrogate stop; a true-force accept may still
-    // name "force" after it.
-    std::string exit =
-        (exit_name != nullptr && exit_name[0] != '\0') ? exit_name : "";
-    if (exit == "converged") exit = "surrogate_inner";
-    const bool exit_blocks_force_label =
-        exit == "drift" || exit == "cycle" || exit == "trust_cert" ||
-        exit == "fixed_point" || exit == "refresh_fail" ||
-        exit == "optimizer_stop" || exit == "iteration_budget";
-    if (exit_blocks_force_label) {
-        result.stop_reason = exit;
-    } else if (result.converged) {
-        result.stop_reason =
-            result.convergence_status == GPNEBConvergenceStatus::ModelNoiseFloor
-                ? "model_noise"
-                : "force";
-    } else if (result.stop_reason.empty()) {
-        result.stop_reason = exit.empty() ? "not_converged" : exit;
-    }
-    double band_max = 0.0;
-    bool saw = false;
-    for (int i = 1; i < path.numImages() - 1; ++i) {
-        const double force = path.nebForceMagnitude(i);
-        if (!std::isfinite(force)) continue;
-        band_max = saw ? std::max(band_max, force) : force;
-        saw = true;
-    }
-    result.reported_band_max_force =
-        saw ? band_max : std::numeric_limits<double>::infinity();
-    const int hi = result.max_energy_image;
-    if (hi > 0 && hi < path.numImages() - 1 && path.image(hi).evaluated &&
-        path.nebForce(hi).size() > 0) {
-        result.reported_ci_force = path.saddleForce(hi);
-        result.reported_ci_measured = true;
     }
 }
 
@@ -15967,17 +15980,17 @@ GPNEBResult runGpOieNeb(
                           << std::endl;
             }
         }
-        if (bbCorrectionAllowedAfterClimb(rejected_climb_held) &&
-            !measured_ci_step_applied && !result.converged &&
+        if (!measured_ci_step_applied && !result.converged &&
             !config.outer_iter_hook &&
             (ci_gp_min_trap || ci_true_force_worsened) &&
             current_ci_oracle_updates_path && previous_ci_oracle_position &&
             previous_ci_oracle_force && same_previous_ci_oracle &&
             conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1) {
-            if (detail::applyOieBbForceCorrection(
-                    path, conv_ci_idx, *previous_ci_oracle_position,
-                    *previous_ci_oracle_force, current_ci_oracle_force_vector,
-                    config.conv_tol, band_max_step)) {
+            if (detail::applyOieBbForceCorrectionUnlessClimbHeld(
+                    rejected_climb_held, path, conv_ci_idx,
+                    *previous_ci_oracle_position, *previous_ci_oracle_force,
+                    current_ci_oracle_force_vector, config.conv_tol,
+                    band_max_step)) {
                 recordLatestClimbRestartSnapshot(conv_ci_idx,
                                                  /*from_drift=*/false);
                 if (detail::shouldScheduleOiePathMotionReparam(config, true)) {
