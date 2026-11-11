@@ -30,7 +30,7 @@
 #include <limits>
 #include <cstring>
 #include <fstream>
-#include <iomanip>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -217,8 +217,10 @@ private:
             row.gradient = -Eigen::Map<Eigen::VectorXd>(
                 forces.data(), static_cast<Eigen::Index>(forces.size()));
             if (i < energy_bits_.size()) {
-                const std::uint64_t bits = energy_bits_[static_cast<std::size_t>(i)];
-                std::memcpy(&energy, &bits, sizeof(energy));
+                const std::optional<std::uint64_t>& bits =
+                    energy_bits_[static_cast<std::size_t>(i)];
+                if (bits.has_value())
+                    std::memcpy(&energy, &*bits, sizeof(energy));
             }
             row.energy = energy;
             rows.push_back(std::move(row));
@@ -231,25 +233,37 @@ private:
         std::ifstream in(bits_path_);
         std::string line;
         while (std::getline(in, line)) {
-            if (line.empty()) continue;
-            energy_bits_.push_back(std::stoull(line, nullptr, 16));
+            if (line.empty()) {
+                energy_bits_.emplace_back();
+                continue;
+            }
+            energy_bits_.emplace_back(std::stoull(line, nullptr, 16));
         }
     }
 
     void rememberEnergyBits(double energy)
     {
+        std::uint64_t appended = 0;
+        if (rkrdb_archive_appended(id_, &appended) != RKRDB_OK ||
+            appended == 0)
+            return;
+        const std::size_t row = static_cast<std::size_t>(appended - 1);
+        if (energy_bits_.size() <= row) energy_bits_.resize(row + 1);
         std::uint64_t bits = 0;
         std::memcpy(&bits, &energy, sizeof(bits));
-        energy_bits_.push_back(bits);
-        std::ofstream out(bits_path_, std::ios::app);
+        energy_bits_[row] = bits;
+        std::ofstream out(bits_path_, std::ios::trunc);
         if (!out) return;
-        out << std::hex << bits << "\n";
+        for (const std::optional<std::uint64_t>& slot: energy_bits_) {
+            if (slot.has_value()) out << std::hex << *slot;
+            out << '\n';
+        }
     }
 
     std::size_t natoms_ = 0;
     linalg::MpiContext process_group_;
     std::string bits_path_;
-    std::vector<std::uint64_t> energy_bits_;
+    std::vector<std::optional<std::uint64_t>> energy_bits_;
     size_t id_ = static_cast<size_t>(-1);
     bool open_ = false;
 };
