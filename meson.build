@@ -2301,16 +2301,32 @@ if get_option('do_install')
     endforeach
 
     # C and Fortran consumers: cc app.c $(pkg-config --cflags --libs gpr_optim)
-    # with #include <gpr/capi/gpr_optim_c.h>.
-    import('pkgconfig').generate(
-        name: 'gpr_optim',
-        filebase: 'gpr_optim',
-        description: 'Gaussian process accelerated saddle searches (C API)',
-        version: meson.project_version(),
-        libraries: ['-L${libdir}', '-lgpr_optim'],
-        variables: [
+    # with #include <gpr/capi/gpr_optim_c.h>. scripts/gpr_optim_pc.py writes
+    # the directories relative to the installed file, which keeps them right
+    # under pkg-config --define-prefix on a lib/<triplet> libdir as well.
+    custom_target(
+        'gpr_optim-pc',
+        output: 'gpr_optim.pc',
+        command: [
+            find_program('python3'),
+            files('scripts/gpr_optim_pc.py'),
+            '--prefix',
+            get_option('prefix'),
+            '--libdir',
+            get_option('libdir'),
+            '--includedir',
+            get_option('includedir'),
+            '--version',
+            meson.project_version(),
+            '--variable',
             'c_abi_major=1',
+            '--variable',
             'c_abi_minor=2',
+            '--output',
+            '@OUTPUT@',
         ],
+        install: true,
+        install_dir: get_option('libdir') / 'pkgconfig',
+        build_by_default: true,
     )
 endif
