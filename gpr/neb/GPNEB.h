@@ -2049,7 +2049,9 @@ enum class OracleSessionBootstrapScope {
 /// CI-quiet/band-loud, and acquisition-idle residual legs. Idle handoff is
 /// force-certified rather than variance-tuned. An exact adjacent-stencil MEP
 /// failure keeps ownership with the band optimizer because CI-only MMF cannot
-/// repair the measured neighbor residual.
+/// repair the measured neighbor residual. A climbing image whose true force
+/// is already under the final tolerance does not hand off: that geometry is
+/// the result.
 [[nodiscard]] bool shouldRunOciMmfHookOnCurrentTrueCi(
     bool ci_active, int hook_ci_idx, int oracle_idx,
     bool oracle_updates_current_path, int n_images, bool hook_ci_evaluated,

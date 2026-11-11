@@ -1045,8 +1045,9 @@ TEST(GPNEBTest, OciMmfHookRequiresCurrentTrueCiData)
         /*max_chain_energy_variance=*/0.8,
         /*posterior_variance_threshold=*/0.9,
         /*inner_unc_relative=*/0.5));
-    // CI-quiet / band-loud: MMF must refine the CI.
-    EXPECT_TRUE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
+    // CI true force is already under the final tolerance: the band returns
+    // that geometry instead of handing it to another burst.
+    EXPECT_FALSE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
         /*ci_active=*/true, /*hook_ci_idx=*/5, /*oracle_idx=*/5,
         /*oracle_updates_current_path=*/true, /*n_images=*/16,
         /*hook_ci_evaluated=*/true, /*max_force_idx=*/14,

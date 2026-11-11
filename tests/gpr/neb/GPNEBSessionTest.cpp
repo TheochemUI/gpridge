@@ -5378,3 +5378,88 @@ TEST(AbiReportTest, EveryCheckedLibraryHasALineAndTheUnverifiedAreNamed)
     EXPECT_FALSE(libraries[0].verified);
 #endif
 }
+
+// Three-image band whose only interior image sits on the bundled
+// Lennard-Jones minimum. The first true force of that candidate is under
+// the final tolerance, so the search returns it and does not call again.
+TEST(GPNEBTest, BandStopsWhenTheCandidateTrueForceIsUnderTolerance)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = makeTwoAtomGPConfig();
+    };
+
+    // A quadratic barrier along the bond. The interior image is the
+    // maximum, so it is the climbing-image candidate, and its gradient is
+    // already zero.
+    Eigen::VectorXd reactant(6), product(6), saddle(6);
+    reactant << 0.0, 0.0, 0.0, 2.5, 0.0, 0.0;
+    product << 0.0, 0.0, 0.0, 4.5, 0.0, 0.0;
+    saddle << 0.0, 0.0, 0.0, 3.5, 0.0, 0.0;
+    gpr::EigenMatrix initial_path(3, 6);
+    initial_path.row(0) = reactant.transpose();
+    initial_path.row(1) = saddle.transpose();
+    initial_path.row(2) = product.transpose();
+
+    constexpr double tolerance = 0.05;
+    auto gradient_at = [](const Eigen::VectorXd& x) {
+        const double z = x(3) - 3.5;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(x.size());
+        gradient(3) = -z;
+        return gradient;
+    };
+    std::vector<Eigen::VectorXd> calls;
+    auto oracle = [&](const Eigen::VectorXd& x)
+        -> std::pair<double, Eigen::VectorXd> {
+        calls.push_back(x);
+        const double z = x(3) - 3.5;
+        return {-0.5 * z * z, gradient_at(x)};
+    };
+
+    gpr::neb::GPNEBConfig config;
+    config.mode = gpr::neb::NEBMode::GP_OIE;
+    config.has_initial_path = true;
+    config.initial_path = initial_path;
+    config.use_idpp = false;
+    config.climbing_image = true;
+    config.climbing_image_converged_only = true;
+    config.conv_tol = tolerance;
+    config.max_outer_iter = 6;
+    config.verbose = false;
+    config.gp_setup = session.gp_setup;
+    config.ci_index_certificate = false;
+    config.band_midpoint_certificate = false;
+    config.band_refinement_max = 0;
+
+    const auto result =
+        gpr::neb::gpNEB(oracle, reactant, product, 3, config, &session);
+
+    auto max_atom = [](const Eigen::VectorXd& force) {
+        double maximum = 0.0;
+        for (Eigen::Index i = 0; i + 2 < force.size(); i += 3)
+            maximum = std::max(maximum, force.segment<3>(i).norm());
+        return maximum;
+    };
+    int under = -1;
+    for (int i = 0; i < static_cast<int>(calls.size()); ++i) {
+        const bool endpoint = calls[i].isApprox(reactant, 1e-8) ||
+                              calls[i].isApprox(product, 1e-8);
+        if (endpoint) continue;
+        if (max_atom(gradient_at(calls[i])) < tolerance) {
+            under = i;
+            break;
+        }
+    }
+    ASSERT_GE(under, 0);
+    EXPECT_EQ(static_cast<int>(calls.size()), under + 1);
+    EXPECT_TRUE(result.converged);
+    ASSERT_NE(result.path, nullptr);
+    const int image = result.max_energy_image;
+    ASSERT_GT(image, 0);
+    ASSERT_LT(image, result.path->numImages() - 1);
+    EXPECT_TRUE(result.path->image(image).positions.isApprox(calls[under],
+                                                             1e-8));
+    EXPECT_LT(result.path->saddleForce(image), tolerance);
+}

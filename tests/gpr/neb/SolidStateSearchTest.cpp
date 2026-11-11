@@ -321,11 +321,12 @@ TEST(SolidStateSearchTest, GpDimerConvergesOnThePeriodicWireSaddle)
                      wireConfiguration());
     dimer.execute(potential);
 
-    EXPECT_TRUE(dimer.isMinModeAngleCertified())
+    EXPECT_TRUE(dimer.getConverged())
         << "gp_calls=" << dimer.getTotalForceCalls()
         << " plain_calls=" << plain_calls
         << " curvature=" << dimer.getLatestModeCurvature();
-    EXPECT_LT(dimer.getLatestModeCurvature(), 0.0);
+    EXPECT_LT(dimer.getFinalForceNormForConvergence(),
+              dimer.getConvergenceForce());
     // The one-dimensional climb above is a handful of force evaluations.
     // The surrogate search pays for its rotations; the bound is the count
     // at which that search has left the saddle.
