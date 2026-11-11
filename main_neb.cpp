@@ -4780,10 +4780,11 @@ static int runGprn(int argc, char** argv)
     double index_gate_resolution = 0.0;
     if (cli.max_wall_seconds > 0.0) {
         int restart_attempt = 0;
+        // A band that stopped on a climbing image whose measured index
+        // certificate refuted it has not found the saddle. While the wall
+        // remains, restart; the measured rows stay in the session.
         const auto settled = [](const gpr::neb::OCINEBResult& r) {
-            const bool converged =
-                r.dimer_ran ? r.dimer_converged : r.neb_result.converged;
-            return converged && !r.neb_result.index_refused;
+            return gpr::neb::ocinebReportsConverged(r);
         };
         while (!settled(oci)) {
             const double elapsed_now =
@@ -4813,6 +4814,17 @@ static int runGprn(int argc, char** argv)
     index_gate_passed = index_gate_evaluated && !index_blocks_claim &&
                         (oci.dimer_ran ? oci.dimer_converged
                                        : oci.neb_result.converged);
+    // Recorded after the gate's own pass/fail, so that line stays the
+    // vibrational verdict. A refuted CI certificate still withdraws the
+    // converged flags before polish, the exit status, and the written path.
+    const bool index_certificate_refuted =
+        gpr::neb::ciIndexCertificateRefuted(oci);
+    if (index_certificate_refuted) {
+        oci.neb_result.converged = false;
+        oci.neb_result.convergence_status =
+            gpr::neb::GPNEBConvergenceStatus::NotConverged;
+        oci.dimer_converged = false;
+    }
     auto& result = oci.neb_result;
 
     int writer_rank = 0;
@@ -4995,8 +5007,8 @@ static int runGprn(int argc, char** argv)
         (!surrogate_in_play ||
          result.path->image(result.max_energy_image).evaluated);
     const bool overall_converged =
-        (oci.dimer_ran ? oci.dimer_converged : result.converged) &&
-        saddle_oracled && !index_blocks_claim;
+        gpr::neb::ocinebReportsConverged(oci) && saddle_oracled &&
+        !index_blocks_claim && !index_certificate_refuted;
     const bool neb_model_noise_converged =
         !oci.dimer_ran && result.converged &&
         result.convergence_status ==
@@ -5274,8 +5286,10 @@ static int runGprn(int argc, char** argv)
                   << (overall_converged ? (neb_model_noise_converged
                                                ? "yes (model-noise floor)"
                                                : "yes")
-                                        : (index_blocks_claim ? "no (index)"
-                                                              : "no"))
+                                        : (index_blocks_claim ||
+                                                   index_certificate_refuted
+                                               ? "no (index)"
+                                               : "no"))
                   << (oci.dimer_ran ? "  (dimer-refined)" : "") << "\n";
         // The selected force criterion and explicitly requested certificates
         // determine the verdict. Path diagnostics do not alter CI-only

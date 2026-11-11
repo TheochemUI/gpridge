@@ -1356,6 +1356,26 @@ struct OCINEBResult {
     double ci_index_residual2 = 0.0;
 };
 
+/// The opt-in climbing-image index certificate measured this point and
+/// refused it. An unevaluated or unverified certificate is not a
+/// refutation: the curvature was not established.
+inline bool ciIndexCertificateRefuted(const OCINEBResult& result)
+{
+    return result.ci_index_evaluated && result.ci_index_verified &&
+           !result.ci_index_certified;
+}
+
+/// Whether a finished OCINEB attempt may be called converged. A refuted
+/// index certificate is not a saddle, and neither is a vibrational-index
+/// refusal. The band or dimer flag alone does not settle the run.
+inline bool ocinebReportsConverged(const OCINEBResult& result)
+{
+    const bool converged = result.dimer_ran ? result.dimer_converged
+                                            : result.neb_result.converged;
+    return converged && !ciIndexCertificateRefuted(result) &&
+           !result.neb_result.index_refused;
+}
+
 struct OCINEBOracleCallSummary {
     int attempts = 0;
     int endpoints = 0;
