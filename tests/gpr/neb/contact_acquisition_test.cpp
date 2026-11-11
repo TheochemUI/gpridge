@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) gpridge developers
 
+#include <array>
 #include <chrono>
 #include <iostream>
+#include <vector>
 
+#include <Eigen/Core>
+
+#include "../../../gpr/auxiliary/ElementPairContactFloor.h"
 #include "../../../gpr/neb/SearchGuards.h"
+#include "../../../gpr/potentials/AnalyticalPotentials.h"
 
 namespace {
 
@@ -40,20 +46,42 @@ int main()
                ContactAcquisition::Reject,
            "a projection that stays outside the floor is rejected");
 
-    constexpr int kCalls = 1000000;
-    int sink = 0;
+    // Reject, project with the contact bisection, then one extra
+    // oracle call on the projected geometry. The proposal changes on
+    // every repetition. The sink is volatile.
+    gpr::geometry::ElementPairContactFloor floor(0.8, {6, 6});
+    const std::array<double, 9> cell{};
+    Eigen::VectorXd origin(6);
+    origin << 0.0, 0.0, 0.0, 1.5, 0.0, 0.0;
+    volatile double sink = 0.0;
+    constexpr int kReps = 2000;
     const auto t0 = std::chrono::steady_clock::now();
-    for (int i = 0; i < kCalls; ++i) {
-        sink += static_cast<int>(
-            contactAcquisitionDecision(true, true, true));
+    for (int rep = 0; rep < kReps; ++rep) {
+        Eigen::VectorXd proposed = origin;
+        proposed(3) = 0.2 + 1.0e-4 * static_cast<double>(rep % 40);
+        const bool violated = floor.violated(proposed, cell);
+        const Eigen::VectorXd projected =
+            floor.limitStep(origin, proposed, cell);
+        const bool inside = projected.allFinite() &&
+                            !floor.violated(projected, cell);
+        const bool moved = (projected - origin).norm() > 1.0e-12;
+        if (contactAcquisitionDecision(violated, inside, moved) ==
+            ContactAcquisition::EvaluateProjected) {
+            std::vector<double> coords(projected.data(),
+                                       projected.data() + projected.size());
+            const auto evaluated =
+                gpr::potentials::lj_energy_gradient(coords, 1.0, 1.0);
+            sink = sink + evaluated.first + projected(3);
+        } else {
+            sink = sink + 1.0;
+        }
     }
     const double seconds = std::chrono::duration<double>(
                                std::chrono::steady_clock::now() - t0)
                                .count();
-    std::cout << "contact_calls=" << kCalls << " sink=" << sink
-              << " wall_s=" << seconds
-              << " ns_per_call=" << (seconds * 1e9 / kCalls) << "\n";
-    if (sink == -1) std::cout << "unreachable\n";
+    std::cout << "project_oracle reps=" << kReps << " wall_s=" << seconds
+              << " us_per_rep=" << (seconds * 1e6 / kReps) << "\n";
+    if (sink < 0.0) std::cout << "unreachable\n";
     std::cout << "failures=" << g_fails << "\n";
     return g_fails == 0 ? 0 : 1;
 }

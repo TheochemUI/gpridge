@@ -123,20 +123,33 @@ int main()
                "hcch drift does not print yes");
     }
 
-    const auto sample = ethaneBand();
-    const auto t0 = std::chrono::steady_clock::now();
-    constexpr int kCalls = 1000000;
-    int sink = 0;
-    for (int i = 0; i < kCalls; ++i) {
-        sink += static_cast<int>(claimSearchConvergence(sample).converged);
+    // Band-max scan, the same reduction recordSearchReport does once
+    // per search. Inputs change every call. The sink is volatile so
+    // the compiler cannot drop the loop.
+    volatile double band_sink = 0.0;
+    for (int images : {8, 18, 36}) {
+        const int reps = 20000;
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int rep = 0; rep < reps; ++rep) {
+            double band_max = 0.0;
+            bool saw = false;
+            for (int image = 1; image < images - 1; ++image) {
+                const double force =
+                    0.01 * static_cast<double>((rep * 17 + image * 3) % 97);
+                if (!std::isfinite(force)) continue;
+                band_max = saw ? std::max(band_max, force) : force;
+                saw = true;
+            }
+            band_sink = band_sink + (saw ? band_max : 0.0);
+        }
+        const double seconds = std::chrono::duration<double>(
+                                   std::chrono::steady_clock::now() - t0)
+                                   .count();
+        std::cout << "band_scan images=" << images << " reps=" << reps
+                  << " wall_s=" << seconds
+                  << " ns_per_scan=" << (seconds * 1e9 / reps) << "\n";
     }
-    const double seconds = std::chrono::duration<double>(
-                               std::chrono::steady_clock::now() - t0)
-                               .count();
-    std::cout << "claim_calls=" << kCalls << " sink=" << sink
-              << " wall_s=" << seconds
-              << " ns_per_call=" << (seconds * 1e9 / kCalls) << "\n";
-    if (sink == -1) std::cout << "unreachable\n";
+    if (band_sink < 0.0) std::cout << "unreachable\n";
     std::cout << "failures=" << g_fails << "\n";
     return g_fails == 0 ? 0 : 1;
 }

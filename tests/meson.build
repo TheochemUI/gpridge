@@ -871,6 +871,24 @@ test_array = [  #
         files('gpr/potentials/EnginePotentialTest.cpp'),
     ],
 ]
+# Header-level decisions. Each file has its own main, so each is its
+# own meson test rather than another source of test_gpneb.
+neb_decision_tests = [
+    ['test_neb_convergence_claim', 'gpr/neb/convergence_claim_test.cpp'],
+    ['test_neb_contact_acquisition', 'gpr/neb/contact_acquisition_test.cpp'],
+    ['test_neb_force_climb', 'gpr/neb/force_climb_test.cpp'],
+    ['test_neb_continuation_replay', 'gpr/neb/continuation_replay_test.cpp'],
+]
+foreach pair : neb_decision_tests
+    decision_exe = executable(
+        pair[0],
+        pair[1],
+        dependencies: gpr_optim_dep,
+        include_directories: gpr_optim_incdirs,
+        cpp_args: test_args,
+    )
+    test(pair[0], decision_exe, env: test_env, timeout: 120)
+endforeach
 if rgpot_rpc_enabled
     test_array += [
         [
