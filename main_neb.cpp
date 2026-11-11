@@ -521,7 +521,7 @@ struct CliArgs {
     // readcon-db corpus directory beside --output.
     std::string gp_observation_archive = "auto";
     int gp_adaptive_prune_growth = 5;        // --gp-adaptive-prune-growth
-    int gp_adaptive_prune_max = 0;           // --gp-adaptive-prune-max
+    int gp_adaptive_prune_max = 64;          // --gp-adaptive-prune-max
     bool gp_resolution_dedup = true;         // --gp-resolution-dedup
     int gp_refit_cadence = 5;                // --gp-refit-cadence
     bool gp_outer_budget_per_image = false;  // --gp-outer-budget-per-image
@@ -1082,9 +1082,10 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--gp-adaptive-prune-max <n>",
      "Hard ceiling on training observations, enforced at prune points by "
      "dropping least-influential rows until the count is under it. Default "
-     "0, which leaves the set unbounded. The kernel order is this count "
+     "64. Zero leaves the set unbounded. The kernel order is this count "
      "times (1 + 3 natoms) and the append costs two O(m^3) steps, so an "
-     "unbounded count makes a run quartic in outer iterations."},
+     "unbounded count makes a run quartic in outer iterations. Rows within "
+     "one kernel length of the live band are kept."},
     {"GP model", "--gp-chem-hyper <bool>",
      "Chemistry-constrained factorized hyperparameter refits: pairtype "
      "lengthscale ratios from descriptor spreads, global scale + noise "
