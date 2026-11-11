@@ -3,6 +3,7 @@
 // See LICENSE for details.
 
 #include "GPNEB.h"
+#include "SearchGuards.h"
 
 #include "../auxiliary/ForceNorm.h"
 #include "../auxiliary/PairDistanceDomain.h"
@@ -14036,7 +14037,7 @@ GPNEBResult runGpOieNeb(
                         image_acquisition_unavailable.end(),
                         [](char unavailable) { return unavailable != 0; });
         auto appendOracleTarget = [&](int image_idx,
-                                      const Eigen::VectorXd& positions,
+                                      Eigen::VectorXd positions,
                                       bool off_path_position,
                                       bool force_quality = false,
                                       bool posterior_acquisition = false,
@@ -14045,26 +14046,56 @@ GPNEBResult runGpOieNeb(
             if (image_idx <= 0 || image_idx >= path.numImages() - 1) {
                 return;
             }
-            if (!oracleGeometryAdmissible(positions)) {
-                const bool contact_violation =
-                    acquisition_contact_floor.violated(positions, config.cell);
+            // A contact violation is a step through the floor, not a dead
+            // cell. Project onto the floor and evaluate that point. Only a
+            // projection that cannot move, or a geometry the oracle already
+            // refused, drops the acquisition.
+            if (acquisition_contact_floor.violated(positions, config.cell)) {
+                const Eigen::VectorXd& origin =
+                    path.image(image_idx).positions;
+                const Eigen::VectorXd projected =
+                    acquisition_contact_floor.limitStep(origin, positions,
+                                                        config.cell);
+                const bool moved =
+                    projected.size() == origin.size() && projected.allFinite() &&
+                    (projected - origin).norm() > 1.0e-12;
+                const bool inside =
+                    projected.allFinite() &&
+                    !acquisition_contact_floor.violated(projected, config.cell);
+                if (contactAcquisitionDecision(true, inside, moved) ==
+                    ContactAcquisition::EvaluateProjected) {
+                    if (log_rank == 0) {
+                        neb_log() << "[contact-domain] image=" << image_idx
+                                  << " acquisition projected onto the "
+                                     "contact floor"
+                                  << std::endl;
+                    }
+                    positions = projected;
+                } else {
+                    rememberOracleRefusal(positions);
+                    acquisition_refused = true;
+                    if (log_rank == 0) {
+                        neb_log()
+                            << "[contact-domain] image=" << image_idx
+                            << " acquisition rejected before evaluation"
+                            << " min_contact_ratio="
+                            << acquisition_contact_floor.minimumRatio(
+                                   positions, config.cell)
+                            << std::endl;
+                    }
+                    return;
+                }
+            }
+            if (oracleGeometryRefused(positions)) {
                 rememberOracleRefusal(positions);
                 acquisition_refused = true;
-                if (!contact_violation) {
-                    outer_oracle_refusal = true;
-                    outer_oracle_refusal_text =
-                        "acquisition at a geometry the oracle refused";
-                }
+                outer_oracle_refusal = true;
+                outer_oracle_refusal_text =
+                    "acquisition at a geometry the oracle refused";
                 if (log_rank == 0) {
-                    neb_log() << (contact_violation ? "[contact-domain]"
-                                                    : "[oracle-refused]")
-                              << " image=" << image_idx
-                              << " acquisition rejected before evaluation";
-                    if (contact_violation)
-                        neb_log() << " min_contact_ratio="
-                                  << acquisition_contact_floor.minimumRatio(
-                                         positions, config.cell);
-                    neb_log() << std::endl;
+                    neb_log() << "[oracle-refused] image=" << image_idx
+                              << " acquisition rejected before evaluation"
+                              << std::endl;
                 }
                 return;
             }
