@@ -2,6 +2,7 @@
 // Copyright (c) 2022 Theochem @ Haskoli Islands
 // See LICENSE for details.
 
+#include "ContinuationDraw.h"
 #include "GPNEB.h"
 #include "SearchGuards.h"
 
@@ -1992,12 +1993,7 @@ double sampleOieContinuationReward(const OieContinuationArm& arm,
 {
     // Fractional evidence for a bounded reward, with a uniform Beta prior.
     // Every finite history retains positive density throughout (0, 1).
-    std::gamma_distribution<double> success(1.0 + arm.reward_sum, 1.0);
-    std::gamma_distribution<double> failure(
-        1.0 + static_cast<double>(arm.pulls) - arm.reward_sum, 1.0);
-    const double x = success(rng);
-    const double y = failure(rng);
-    return x / (x + y);
+    return drawContinuationReward(arm.pulls, arm.reward_sum, rng);
 }
 
 bool OieContinuationRewards::begin(bool restore, double measured_merit) noexcept
@@ -9901,8 +9897,7 @@ GPNEBResult runGpOieNeb(
     // a sampling rule for state-dependent rewards, without a stationary
     // bandit regret guarantee.
     detail::OieContinuationRewards continuation_rewards;
-    std::mt19937_64 continuation_rng(
-        static_cast<std::uint64_t>(config.acquisition_seed_offset) + 1U);
+    std::mt19937_64 continuation_rng(continuationRngSeed(config.acquisition_seed_offset));
     const auto continuationMerit = [&]() {
         return detail::oieContinuationMerit(
             ci_active, config.climbing_image_converged_only, path);
