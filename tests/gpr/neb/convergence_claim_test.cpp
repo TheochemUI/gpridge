@@ -36,7 +36,6 @@ gpr::neb::ConvergenceClaimInput ethaneBand()
     in.force_bar = 0.0514221;
     in.stop_name = "force";
     in.saddle_oracled = true;
-    in.legacy_result_converged = true;
     return in;
 }
 
@@ -45,13 +44,10 @@ gpr::neb::ConvergenceClaimInput ethaneBand()
 int main()
 {
     using gpr::neb::claimSearchConvergence;
-    using gpr::neb::legacyConvergenceClaim;
 
     {
-        const auto legacy = legacyConvergenceClaim(ethaneBand());
-        expect(legacy.message == "Converged: yes",
-               "parent rule prints bare yes on the ethane band");
         const auto claim = claimSearchConvergence(ethaneBand());
+        expect(claim.converged, "ethane climbing-image state is converged");
         const bool bare = claim.message == "Converged: yes" ||
                           claim.message == "Converged: yes (model-noise floor)";
         expect(!bare, "ethane band is not a bare Converged: yes");

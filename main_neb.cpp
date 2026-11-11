@@ -4974,7 +4974,6 @@ static int runGprn(int argc, char** argv)
     claim_in.force_bar = cli.converged_force;
     claim_in.climbing_image_only = config.climbing_image_converged_only;
     claim_in.saddle_oracled = saddle_oracled;
-    claim_in.legacy_result_converged = result.converged;
     claim_in.band_max_force = result.reported_band_max_force;
     claim_in.ci_true_force = result.reported_ci_force;
     claim_in.ci_force_measured = result.reported_ci_measured;
@@ -4996,13 +4995,14 @@ static int runGprn(int argc, char** argv)
             claim_in.ci_force_measured = true;
         }
     }
+    // A stored success flag is not a stop name. recordSearchReport writes
+    // force or model_noise only for a force accept, and it keeps drift
+    // when that flag is also set. An empty name must not become force.
     if (!result.stop_reason.empty()) {
         claim_in.stop_name = result.stop_reason;
     } else if (result.convergence_status ==
                gpr::neb::GPNEBConvergenceStatus::ModelNoiseFloor) {
         claim_in.stop_name = "model_noise";
-    } else if (result.converged) {
-        claim_in.stop_name = "force";
     } else {
         claim_in.stop_name = "not_converged";
     }

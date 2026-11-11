@@ -10,8 +10,7 @@
 namespace gpr::neb {
 
 /// Inputs to the line the driver prints as `Converged:`.
-/// `legacy_result_converged` is the flag the search stored before this
-/// claim existed. The claim does not treat that flag as proof.
+/// The stored success flag is not an input. The stop name is.
 struct ConvergenceClaimInput {
     double band_max_force = 0.0;
     double ci_true_force = 0.0;
@@ -22,7 +21,6 @@ struct ConvergenceClaimInput {
     /// exit names the search already logs.
     std::string stop_name;
     bool saddle_oracled = false;
-    bool legacy_result_converged = false;
 };
 
 struct ConvergenceClaim {
@@ -39,23 +37,6 @@ inline bool forceUnderBar(double force, double bar)
 {
     return std::isfinite(force) && std::isfinite(bar) && bar > 0.0 &&
            force < bar;
-}
-
-/// Historical driver rule, kept only so a regression test can show the
-/// parent printing `Converged: yes` from the stored flag. Not used by
-/// the driver.
-inline ConvergenceClaim legacyConvergenceClaim(const ConvergenceClaimInput& in)
-{
-    ConvergenceClaim claim;
-    claim.converged = in.legacy_result_converged && in.saddle_oracled;
-    if (!claim.converged) {
-        claim.message = "Converged: no";
-    } else if (in.stop_name == "model_noise") {
-        claim.message = "Converged: yes (model-noise floor)";
-    } else {
-        claim.message = "Converged: yes";
-    }
-    return claim;
 }
 
 inline std::string formatForce(double force)
