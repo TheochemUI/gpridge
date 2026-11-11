@@ -328,8 +328,8 @@ VibrationalIndexMeasurement measureVibrationalIndex(
 struct VibrationalIndexDecision {
     bool checked = false;
     bool accept = false;
-    /// Always "true" when this decision accepts or refuses. The surrogate
-    /// read is logged and does not set this.
+    /// "surrogate" when the mean Hessian decides the point, "true" when
+    /// the float64 stencil does.
     const char* source = "none";
     int true_calls = 0;
     int negative = 0;
@@ -341,12 +341,15 @@ struct VibrationalIndexDecision {
 };
 
 /// One index decision for a climbing image.
-/// The GP mean Hessian is logged first and costs no true call. It never
-/// accepts or refuses: a resolved miss, a resolved index-1, an
-/// eigenvalue inside the resolution, and a variance above
-/// `variance_threshold` all fall through to the same float64
-/// central-difference Hessian. That stencil is two force evaluations
-/// per Cartesian coordinate. Accept and refuse use only its index.
+/// The GP mean Hessian is read first and costs no true call. Posterior
+/// energy variance is compared with `variance_threshold` (the caller's
+/// existing multiple of sigma^2). A resolved index-1 surrogate accepts.
+/// The true stencil, two force evaluations per Cartesian coordinate,
+/// runs only when that variance is above the threshold or the surrogate
+/// reports three or more negative modes. A resolved surrogate with fewer
+/// negatives than that does not spend true calls and does not refuse:
+/// the mean Hessian on the hollow adatom reports two negatives, or none,
+/// at a true index-1 saddle.
 [[nodiscard]] VibrationalIndexDecision decideVibrationalIndex(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& gradient,
     const gpr::AtomsConfiguration* atoms, gpr::GaussianProcessRegression* gp,

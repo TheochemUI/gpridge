@@ -268,13 +268,13 @@ program gp_neb_test
   call gpr_neb_search_gp(full_oracle, atoms, initial, final_state, n_images, &
       gp_config, path, stat, message)
   if (stat /= GPR_SUCCESS) error stop 'GP NEB failed'
-  call check_gp_band('GP-OIE NEB')
+  call check_gp_band('GP-OIE NEB', 21)
 
   oracle_calls = 0
   call gpr_ocineb_search(full_oracle, atoms, initial, final_state, n_images, &
       gp_config, path, stat, message, oci=OCINEBConfig())
   if (stat /= GPR_SUCCESS) error stop 'OCINEB failed'
-  call check_gp_band('OCINEB')
+  call check_gp_band('OCINEB', 28)
 
   ! GP entry points refuse a non-GP mode and a short coordinate array.
   call gpr_neb_search_gp(full_oracle, atoms, initial, final_state, n_images, &
@@ -289,8 +289,9 @@ program gp_neb_test
 
 contains
 
-  subroutine check_gp_band(label)
+  subroutine check_gp_band(label, expected_calls)
     character(len=*), intent(in) :: label
+    integer, intent(in) :: expected_calls
     real(c_double) :: x(3 * n_atoms)
 
     call path%report(report, stat)
@@ -306,6 +307,7 @@ contains
     print '(a, i0, a, i0, a)', '  ', report%mmf_bursts, ' bursts, ', &
         report%dimer_oracle_calls, ' dimer calls'
     if (oracle_calls >= plain_calls) error stop 'GP band no cheaper'
+    if (oracle_calls /= expected_calls) error stop 'GP true-call count'
     if (abs(report%barrier - plain_barrier) > 0.02d0) error stop 'GP barrier'
     call path%image_positions(path%max_energy_image(), x, 3 * n_atoms, stat)
     if (stat /= GPR_SUCCESS) error stop 'GP saddle positions'
