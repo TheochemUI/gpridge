@@ -3,6 +3,7 @@
 // See LICENSE for details.
 
 #include "GPNEB.h"
+#include "VibrationalIndexGate.h"
 
 #include "../auxiliary/ForceNorm.h"
 #include "../auxiliary/PairDistanceDomain.h"
@@ -17334,7 +17335,34 @@ GPNEBResult runGpOieNeb(
         runChannelSurvey(gp, channel_survey_initial_band, path,
                          path.image(0).energy);
     }
-    result.path = std::move(path_ptr);
+    if (result.converged) {
+        const int image = result.max_energy_image;
+        double variance = std::numeric_limits<double>::quiet_NaN();
+        if (image >= 0 && image < path.numImages())
+            variance = path.image(image).posterior_variance;
+        const double threshold = 10.0 * std::max(gp.getSigma2(), 1e-12);
+        const Eigen::VectorXd gradient =
+            image >= 0 && image < path.numImages()
+                ? path.image(image).gradient
+                : Eigen::VectorXd();
+        const Eigen::VectorXd positions =
+            image >= 0 && image < path.numImages()
+                ? path.image(image).positions
+                : Eigen::VectorXd();
+        const int n_images = path.numImages();
+        const int budget = vibrationalIndexOuterBudget(config, n_images);
+        const auto decision = decideVibrationalIndex(
+            positions, gradient, &atoms_config, &gp, variance, threshold,
+            config.lbfgs_max_move > 0.0 ? config.lbfgs_max_move
+                                        : config.ci_stencil_step,
+            config.ci_stencil_step > 0.0 ? config.ci_stencil_step : 0.01,
+            &oracle, &config.batch_oracle, config.oracle_batch_chunk,
+            result.outer_iterations, budget);
+        result.path = std::move(path_ptr);
+        applyVibrationalIndexDecision(result, decision, budget);
+    } else {
+        result.path = std::move(path_ptr);
+    }
     gp.logProfileSplitSummary();
     return std::move(result);
 }
@@ -18576,7 +18604,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
 
 }  // namespace
 
-GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
+GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                   const Eigen::VectorXd& final_state, int n_images,
                   const GPNEBConfig& config, ActiveLearningSession* session)
 {
@@ -19569,6 +19597,92 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                     path.image(path.numImages() - 1).energy;
     result.path = std::move(path_ptr);
 
+    return result;
+}
+
+namespace {
+
+void resumeFromSteppedPath(GPNEBConfig& cfg, const GPNEBConfig& original,
+                           const GPNEBResult& result, long cap, long spent)
+{
+    const NEBPath& path = *result.path;
+    cfg = original;
+    cfg.has_initial_path = true;
+    cfg.initial_path.resize(path.numImages(), path.image(0).positions.size());
+    for (int i = 0; i < path.numImages(); ++i)
+        cfg.initial_path.row(i) = path.image(i).positions.transpose();
+    cfg.initial_rest_lengths.clear();
+    cfg.outer_budget_per_image = false;
+    cfg.band_refinement_max = 0;
+    cfg.max_outer_iter =
+        static_cast<int>(std::max<long>(cap - spent, 1));
+}
+
+}  // namespace
+
+GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
+                  const Eigen::VectorXd& final_state, int n_images,
+                  const GPNEBConfig& config, ActiveLearningSession* session)
+{
+    GPNEBConfig cfg = config;
+    long spent = 0;
+    long cap = -1;
+    Eigen::VectorXd refused_at;
+    GPNEBResult result;
+    for (int guard = 0; guard < 16; ++guard) {
+        result = gpNEBUngated(oracle, initial, final_state, n_images, cfg,
+                              session);
+        spent += result.outer_iterations;
+        if (result.converged && !result.index_checked && result.path) {
+            const int image = result.max_energy_image;
+            NEBPath& path = *result.path;
+            if (image > 0 && image < path.numImages() - 1) {
+                const double move = config.lbfgs_max_move > 0.0
+                                        ? config.lbfgs_max_move
+                                        : config.ci_stencil_step;
+                const int images = path.numImages();
+                const int budget =
+                    vibrationalIndexOuterBudget(config, images);
+                const double threshold =
+                    session != nullptr
+                        ? 10.0 * std::max(session->gp.getSigma2(), 1e-12)
+                        : std::numeric_limits<double>::infinity();
+                const auto decision = decideVibrationalIndex(
+                    path.image(image).positions, path.image(image).gradient,
+                    session != nullptr ? &session->atoms_config : nullptr,
+                    session != nullptr ? &session->gp : nullptr,
+                    path.image(image).posterior_variance, threshold, move,
+                    config.ci_stencil_step > 0.0 ? config.ci_stencil_step
+                                                 : 0.01,
+                    &oracle, &config.batch_oracle, config.oracle_batch_chunk,
+                    static_cast<int>(spent), budget);
+                applyVibrationalIndexDecision(result, decision, budget);
+            }
+        }
+        if (!result.index_continue || !result.path) return result;
+        if (cap < 0)
+            cap = vibrationalIndexOuterBudget(config,
+                                             result.path->numImages());
+        const int image = result.max_energy_image;
+        const Eigen::VectorXd& claimed = result.path->image(image).positions;
+        const bool repeated =
+            refused_at.size() == claimed.size() &&
+            (claimed - refused_at).norm() <=
+                1e-8 * (1.0 + refused_at.norm());
+        if (spent >= cap || repeated) {
+            result.converged = false;
+            result.convergence_status = GPNEBConvergenceStatus::NotConverged;
+            result.index_refused = true;
+            result.index_continue = false;
+            return result;
+        }
+        refused_at = claimed;
+        resumeFromSteppedPath(cfg, config, result, cap, spent);
+    }
+    result.converged = false;
+    result.convergence_status = GPNEBConvergenceStatus::NotConverged;
+    result.index_refused = true;
+    result.index_continue = false;
     return result;
 }
 
