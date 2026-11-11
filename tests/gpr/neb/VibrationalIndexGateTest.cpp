@@ -10,7 +10,9 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "../../../gpr/neb/VibrationalIndexGate.h"
@@ -117,6 +119,35 @@ TEST(VibrationalIndexGate, ForceQuietIndexTwoIsRefusedAndLeft)
     EXPECT_EQ(accepted.unresolved, 0);
     EXPECT_EQ(accepted.step.size(), 0);
     EXPECT_EQ(accepted.force_calls, 2 * ModelSurface::dof);
+}
+
+TEST(VibrationalIndexGate, EmptyMovingSetUsesTheTrueStencil)
+{
+    // A standard-mode session never loads atoms_mov. The band row is still
+    // the full Cartesian geometry. Asking that GP for a surrogate variance
+    // used to throw "moving-atom gradient index is outside the moving-atom
+    // geometry" because derivative channels were read as moving-atom indices.
+    ModelSurface surface;
+    Eigen::VectorXd q = Eigen::VectorXd::Zero(3);
+    q(1) = std::sqrt(0.1);
+    const Eigen::VectorXd saddle = surface.position(q);
+    ASSERT_LT(surface.gradient(saddle).norm(), 1.0e-12);
+
+    gpr::AtomsConfiguration atoms;
+    gpr::GaussianProcessRegression gp;
+    const gpr::neb::NEBOracle oracle =
+        [&](const Eigen::VectorXd& point) {
+            return std::pair<double, Eigen::VectorXd>{0.0, surface.gradient(point)};
+        };
+    const auto decision = gpr::neb::decideVibrationalIndex(
+        saddle, surface.gradient(saddle), &atoms, &gp,
+        std::numeric_limits<double>::quiet_NaN(), 1.0e-6, 0.05, 1.0e-3,
+        &oracle);
+    EXPECT_TRUE(decision.checked);
+    EXPECT_TRUE(decision.accept);
+    EXPECT_STREQ(decision.source, "true");
+    EXPECT_EQ(decision.negative, 1);
+    EXPECT_GT(decision.true_calls, 0);
 }
 
 TEST(VibrationalIndexGate, IndexOneSaddlePassesUnchanged)
