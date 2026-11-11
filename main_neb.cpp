@@ -229,7 +229,7 @@ struct CliArgs {
     bool climbing_image_converged_only =
         true;  // --climbing-image-converged-only
     // --kernel-support-freezes-band
-    bool kernel_support_freezes_band = true;
+    bool kernel_support_freezes_band = false;
     double ci_activation_tol = 0.5;  // --ci-activation-tol (eOn ci_after = 0.5)
     double ci_activation_factor =
         0.8;  // --ci-activation-factor (eOn ci_after_rel = 0.8)
@@ -775,7 +775,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "Euclidean one. Default false."},
     {"NEB core", "--kernel-support-freezes-band <bool>",
      "Stop the whole band when any image is outside kernel support. "
-     "Default true."},
+     "Default false: a blocked image is held and the images still inside "
+     "support keep relaxing. The band stops on its own when every interior "
+     "image is blocked."},
     {"NEB core", "--oie-fixed-point-measured-step <bool>",
      "OIE fixed-point iteration uses the measured step rather than the "
      "predicted one. Default true."},
