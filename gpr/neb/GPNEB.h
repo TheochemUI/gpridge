@@ -3439,6 +3439,17 @@ struct GPNEBResult {
     // Composition-level outer-iter snapshots for golden-trace regression.
     // Populated only when GPNEBConfig::record_composition_trace is set.
     std::vector<OuterIterCompositionTraceRecord> composition_trace;
+    /// Why the search stopped. "force" and "model_noise" are the only
+    /// names that may print `Converged: yes`, and only when the force
+    /// that name claims is under the bar. A drift, cycle, budget, or
+    /// fixed-point exit keeps its own name.
+    std::string stop_reason;
+    /// Band maximum NEB force and true climbing-image force at the
+    /// geometry the driver reports. Infinity when the band has no
+    /// finite interior force, or the climbing image was not measured.
+    double reported_band_max_force = std::numeric_limits<double>::infinity();
+    double reported_ci_force = std::numeric_limits<double>::infinity();
+    bool reported_ci_measured = false;
     // Algorithmic cost: endpoints + initial design + outer-iter
     // acquisitions. Excludes validation pass.
     int oracle_calls_to_convergence() const

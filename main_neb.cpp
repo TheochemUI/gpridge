@@ -61,6 +61,7 @@
 #include "gpr/linalg/CompensatedSum.h"
 #include "gpr/linalg/TrainingProduct.h"
 #include "gpr/ml/PhaseTimers.h"
+#include "gpr/neb/ConvergenceClaim.h"
 #include "gpr/neb/GPNEB.h"
 #include "gpr/neb/LazyPotentialOracle.h"
 #include "gpr/neb/MetatomicSO3Policy.h"
@@ -4966,13 +4967,50 @@ static int runGprn(int argc, char** argv)
         result.max_energy_image < result.path->numImages() &&
         (!surrogate_in_play ||
          result.path->image(result.max_energy_image).evaluated);
+    // The printed verdict is the force the line names. A stored
+    // `result.converged` flag is not that force: a drift exit and a
+    // band whose maximum is still above the bar must not print yes.
+    gpr::neb::ConvergenceClaimInput claim_in;
+    claim_in.force_bar = cli.converged_force;
+    claim_in.climbing_image_only = config.climbing_image_converged_only;
+    claim_in.saddle_oracled = saddle_oracled;
+    claim_in.legacy_result_converged = result.converged;
+    claim_in.band_max_force = result.reported_band_max_force;
+    claim_in.ci_true_force = result.reported_ci_force;
+    claim_in.ci_force_measured = result.reported_ci_measured;
+    if (result.path != nullptr) {
+        double band_max = 0.0;
+        bool saw_band = false;
+        for (int i = 1; i < result.path->numImages() - 1; ++i) {
+            const double force = result.path->nebForceMagnitude(i);
+            if (!std::isfinite(force)) continue;
+            band_max = saw_band ? std::max(band_max, force) : force;
+            saw_band = true;
+        }
+        if (saw_band) claim_in.band_max_force = band_max;
+        const int hi = result.max_energy_image;
+        if (hi > 0 && hi < result.path->numImages() - 1 &&
+            result.path->image(hi).evaluated &&
+            result.path->nebForce(hi).size() > 0) {
+            claim_in.ci_true_force = result.path->saddleForce(hi);
+            claim_in.ci_force_measured = true;
+        }
+    }
+    if (!result.stop_reason.empty()) {
+        claim_in.stop_name = result.stop_reason;
+    } else if (result.convergence_status ==
+               gpr::neb::GPNEBConvergenceStatus::ModelNoiseFloor) {
+        claim_in.stop_name = "model_noise";
+    } else if (result.converged) {
+        claim_in.stop_name = "force";
+    } else {
+        claim_in.stop_name = "not_converged";
+    }
+    const gpr::neb::ConvergenceClaim band_claim =
+        gpr::neb::claimSearchConvergence(claim_in);
     const bool overall_converged =
-        (oci.dimer_ran ? oci.dimer_converged : result.converged) &&
-        saddle_oracled;
-    const bool neb_model_noise_converged =
-        !oci.dimer_ran && result.converged &&
-        result.convergence_status ==
-            gpr::neb::GPNEBConvergenceStatus::ModelNoiseFloor;
+        oci.dimer_ran ? (oci.dimer_converged && saddle_oracled)
+                      : band_claim.converged;
 
     if (writer_rank == 0) {
         std::cout << "Elapsed time: " << elapsed_s << "s\n";
@@ -5233,12 +5271,12 @@ static int runGprn(int argc, char** argv)
                 }
             }
         }
-        std::cout << "Converged: "
-                  << (overall_converged ? (neb_model_noise_converged
-                                               ? "yes (model-noise floor)"
-                                               : "yes")
-                                        : "no")
-                  << (oci.dimer_ran ? "  (dimer-refined)" : "") << "\n";
+        if (oci.dimer_ran) {
+            std::cout << "Converged: " << (overall_converged ? "yes" : "no")
+                      << "  (dimer-refined)\n";
+        } else {
+            std::cout << band_claim.message << "\n";
+        }
         // The selected force criterion and explicitly requested certificates
         // determine the verdict. Path diagnostics do not alter CI-only
         // stopping.

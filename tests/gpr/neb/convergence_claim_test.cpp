@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) gpridge developers
+
+#include <chrono>
+#include <cmath>
+#include <iostream>
+#include <string>
+
+#include "../../../gpr/neb/ConvergenceClaim.h"
+
+namespace {
+
+int g_fails = 0;
+
+void expect(bool ok, const char* name)
+{
+    if (ok) {
+        std::cout << "PASS " << name << "\n";
+    } else {
+        std::cout << "FAIL " << name << "\n";
+        ++g_fails;
+    }
+}
+
+gpr::neb::ConvergenceClaimInput ethaneBand()
+{
+    gpr::neb::ConvergenceClaimInput in;
+    // String ethane, as recorded: the band maximum stays above the bar.
+    // The first outer exits on drift at 12.6827. A later outer is
+    // labelled converged at 0.676508. The saddle certificate force is
+    // under the bar; the band maximum is not.
+    in.band_max_force = 0.408379;
+    in.ci_true_force = 0.03927317174191497;
+    in.ci_force_measured = true;
+    in.climbing_image_only = true;
+    in.force_bar = 0.0514221;
+    in.stop_name = "force";
+    in.saddle_oracled = true;
+    in.legacy_result_converged = true;
+    return in;
+}
+
+}  // namespace
+
+int main()
+{
+    using gpr::neb::claimSearchConvergence;
+    using gpr::neb::legacyConvergenceClaim;
+
+    {
+        const auto legacy = legacyConvergenceClaim(ethaneBand());
+        expect(legacy.message == "Converged: yes",
+               "parent rule prints bare yes on the ethane band");
+        const auto claim = claimSearchConvergence(ethaneBand());
+        const bool bare = claim.message == "Converged: yes" ||
+                          claim.message == "Converged: yes (model-noise floor)";
+        expect(!bare, "ethane band is not a bare Converged: yes");
+        expect(claim.message.find("climbing-image") != std::string::npos,
+               "ethane names the climbing-image criterion");
+        expect(claim.message.find("above") != std::string::npos,
+               "ethane says the band max is above the bar");
+        std::cout << "ethane message: " << claim.message << "\n";
+    }
+    {
+        auto in = ethaneBand();
+        in.stop_name = "drift";
+        in.band_max_force = 12.6827;
+        in.ci_true_force = 12.6827;
+        in.ci_force_measured = true;
+        const auto claim = claimSearchConvergence(in);
+        expect(!claim.converged, "drift exit is not converged");
+        expect(claim.message == "Converged: no (drift)",
+               "drift exit names drift");
+        std::cout << "drift message: " << claim.message << "\n";
+    }
+    {
+        auto in = ethaneBand();
+        in.climbing_image_only = false;
+        in.ci_force_measured = false;
+        in.band_max_force = 0.676508;
+        in.stop_name = "force";
+        const auto claim = claimSearchConvergence(in);
+        expect(!claim.converged, "band force 0.676508 is not under the bar");
+        expect(claim.message.find("Converged: yes") == std::string::npos,
+               "0.676508 does not print yes");
+        std::cout << "slack-band message: " << claim.message << "\n";
+    }
+    {
+        auto in = ethaneBand();
+        in.climbing_image_only = false;
+        in.band_max_force = 0.04;
+        in.ci_true_force = 0.04;
+        in.ci_force_measured = true;
+        in.stop_name = "force";
+        const auto claim = claimSearchConvergence(in);
+        expect(claim.converged, "whole band under the bar converges");
+        expect(claim.message == "Converged: yes",
+               "whole band under the bar prints yes");
+    }
+    {
+        auto in = ethaneBand();
+        in.ci_true_force = 0.02;
+        in.band_max_force = 0.02;
+        in.stop_name = "model_noise";
+        const auto claim = claimSearchConvergence(in);
+        expect(claim.converged, "model-noise stop under the bar converges");
+        expect(claim.message.find("model-noise") != std::string::npos,
+               "model-noise stop names the floor");
+        expect(claim.message.find("above") == std::string::npos,
+               "a quiet band is not described as above the bar");
+    }
+    {
+        // Historical hcch seed 1: kernel drift with the true CI force
+        // still above the bar must not wear a converged label.
+        auto in = ethaneBand();
+        in.stop_name = "drift";
+        in.ci_true_force = 0.0536385;
+        in.band_max_force = 0.0536385;
+        in.force_bar = 0.0514221;
+        const auto claim = claimSearchConvergence(in);
+        expect(!claim.converged, "hcch drift above the bar is not converged");
+        expect(claim.message.find("yes") == std::string::npos,
+               "hcch drift does not print yes");
+    }
+
+    const auto sample = ethaneBand();
+    const auto t0 = std::chrono::steady_clock::now();
+    constexpr int kCalls = 1000000;
+    int sink = 0;
+    for (int i = 0; i < kCalls; ++i) {
+        sink += static_cast<int>(claimSearchConvergence(sample).converged);
+    }
+    const double seconds = std::chrono::duration<double>(
+                               std::chrono::steady_clock::now() - t0)
+                               .count();
+    std::cout << "claim_calls=" << kCalls << " sink=" << sink
+              << " wall_s=" << seconds
+              << " ns_per_call=" << (seconds * 1e9 / kCalls) << "\n";
+    if (sink == -1) std::cout << "unreachable\n";
+    std::cout << "failures=" << g_fails << "\n";
+    return g_fails == 0 ? 0 : 1;
+}

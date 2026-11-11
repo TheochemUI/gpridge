@@ -9009,6 +9009,43 @@ void resolvePendingFixedPointCampaign(
         }
     }
 }
+// Record the force and the exit the driver is allowed to call converged.
+// A force accept names "force" or "model_noise". Every other exit keeps
+// the name the inner loop already used, so a drift stop cannot be
+// relabelled later.
+void recordSearchReport(GPNEBResult& result, const NEBPath& path,
+                        const char* exit_name)
+{
+    if (result.converged) {
+        result.stop_reason =
+            result.convergence_status == GPNEBConvergenceStatus::ModelNoiseFloor
+                ? "model_noise"
+                : "force";
+    } else if (result.stop_reason.empty()) {
+        std::string reason =
+            (exit_name != nullptr && exit_name[0] != '\0') ? exit_name
+                                                           : "not_converged";
+        if (reason == "converged") reason = "surrogate_inner";
+        result.stop_reason = std::move(reason);
+    }
+    double band_max = 0.0;
+    bool saw = false;
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        const double force = path.nebForceMagnitude(i);
+        if (!std::isfinite(force)) continue;
+        band_max = saw ? std::max(band_max, force) : force;
+        saw = true;
+    }
+    result.reported_band_max_force =
+        saw ? band_max : std::numeric_limits<double>::infinity();
+    const int hi = result.max_energy_image;
+    if (hi > 0 && hi < path.numImages() - 1 && path.image(hi).evaluated &&
+        path.nebForce(hi).size() > 0) {
+        result.reported_ci_force = path.saddleForce(hi);
+        result.reported_ci_measured = true;
+    }
+}
+
 // The GP-OIE driver: the outer acquisition loop, the inner GP relaxation, the
 // climbing-image certification and the hook protocol. It shares nothing with
 // the standard and AIE branches beyond the initial path and the values threaded
@@ -10087,6 +10124,9 @@ GPNEBResult runGpOieNeb(
                   std::numeric_limits<int>::max()))
             : config.max_outer_iter;
     detail::OffBandResidualGuard off_band_residual_guard;
+    // Survives the outer loop so a drift, cycle, or budget exit can be
+    // named on the result. A force accept overwrites it below.
+    const char* inner_exit = "iteration_budget";
     for (int outer = 0; outer < outer_budget; ++outer) {
         if (update_frozen_environment()) {
             if (session) {
@@ -11447,7 +11487,7 @@ GPNEBResult runGpOieNeb(
         // guard collapses the inner loop to a no-op (inner stays 0)
         // without moving any image, so the per-image `evaluated`
         // flags persist across sweep rounds.
-        const char* inner_exit =
+        inner_exit =
             config.max_inner_iter_gp > 0 ? "itercap" : "condition";
         // The surrogate's climbing force at the walk's endpoint, read when
         // the acquisition is planned: whether the walk proposed an
@@ -17221,6 +17261,7 @@ GPNEBResult runGpOieNeb(
                                      "new information; stopping unconverged"
                                   << std::endl;
                     }
+                    inner_exit = "fixed_point";
                     break;
                 }
             }
@@ -17331,6 +17372,7 @@ GPNEBResult runGpOieNeb(
         detail::forwardBarrierEnergy(path, result.max_energy_image);
     result.reverse_barrier_energy = path.image(result.max_energy_image).energy -
                                     path.image(path.numImages() - 1).energy;
+    recordSearchReport(result, path, inner_exit);
     if (config.channel_survey && result.converged &&
         !channel_survey_initial_band.empty()) {
         runChannelSurvey(gp, channel_survey_initial_band, path,
@@ -18572,6 +18614,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         detail::forwardBarrierEnergy(path, result.max_energy_image);
     result.reverse_barrier_energy = path.image(result.max_energy_image).energy -
                                     path.image(n_images - 1).energy;
+    recordSearchReport(result, path, result.converged ? "force" : "not_converged");
     result.path = std::move(path_ptr);
     return std::move(result);
 }
@@ -19569,6 +19612,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         detail::forwardBarrierEnergy(path, result.max_energy_image);
     result.reverse_barrier_energy = path.image(result.max_energy_image).energy -
                                     path.image(path.numImages() - 1).energy;
+    recordSearchReport(result, path,
+                       result.converged ? "force" : "not_converged");
     result.path = std::move(path_ptr);
 
     return result;
