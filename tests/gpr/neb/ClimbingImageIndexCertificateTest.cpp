@@ -1592,3 +1592,27 @@ TEST(ClimbingImageIndexCertificate, UnverifiedIndexCannotImposeAnEnergyCeiling)
     EXPECT_EQ(certificate.escapeEnergyCeiling(-8.25),
               std::numeric_limits<double>::infinity());
 }
+
+TEST(ClimbingImageIndexCertificate, RefutedCertificateDoesNotReportConverged)
+{
+    gpr::neb::OCINEBResult result;
+    result.neb_result.converged = true;
+    result.ci_index_evaluated = true;
+    result.ci_index_verified = true;
+    result.ci_index_certified = false;
+    EXPECT_TRUE(gpr::neb::ciIndexCertificateRefuted(result));
+    EXPECT_FALSE(gpr::neb::ocinebReportsConverged(result));
+
+    result.dimer_ran = true;
+    result.dimer_converged = true;
+    EXPECT_FALSE(gpr::neb::ocinebReportsConverged(result));
+
+    result.ci_index_certified = true;
+    EXPECT_FALSE(gpr::neb::ciIndexCertificateRefuted(result));
+    EXPECT_TRUE(gpr::neb::ocinebReportsConverged(result));
+
+    result.ci_index_certified = false;
+    result.ci_index_verified = false;
+    EXPECT_FALSE(gpr::neb::ciIndexCertificateRefuted(result));
+    EXPECT_TRUE(gpr::neb::ocinebReportsConverged(result));
+}
