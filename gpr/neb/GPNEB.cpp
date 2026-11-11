@@ -9013,17 +9013,27 @@ void resolvePendingFixedPointCampaign(
 void recordSearchReport(GPNEBResult& result, const NEBPath& path,
                         const char* exit_name)
 {
-    if (result.converged) {
+    // The stored converged flag is not a reason. A drift, cycle, trust,
+    // or fixed-point exit keeps its name when that flag is set, so the
+    // driver can print the real cause and return 2. The inner word
+    // "converged" is the surrogate stop; a true-force accept may still
+    // name "force" after it.
+    std::string exit =
+        (exit_name != nullptr && exit_name[0] != '\0') ? exit_name : "";
+    if (exit == "converged") exit = "surrogate_inner";
+    const bool exit_blocks_force_label =
+        exit == "drift" || exit == "cycle" || exit == "trust_cert" ||
+        exit == "fixed_point" || exit == "refresh_fail" ||
+        exit == "optimizer_stop" || exit == "iteration_budget";
+    if (exit_blocks_force_label) {
+        result.stop_reason = exit;
+    } else if (result.converged) {
         result.stop_reason =
             result.convergence_status == GPNEBConvergenceStatus::ModelNoiseFloor
                 ? "model_noise"
                 : "force";
     } else if (result.stop_reason.empty()) {
-        std::string reason =
-            (exit_name != nullptr && exit_name[0] != '\0') ? exit_name
-                                                           : "not_converged";
-        if (reason == "converged") reason = "surrogate_inner";
-        result.stop_reason = std::move(reason);
+        result.stop_reason = exit.empty() ? "not_converged" : exit;
     }
     double band_max = 0.0;
     bool saw = false;
