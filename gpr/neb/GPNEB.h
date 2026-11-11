@@ -330,7 +330,7 @@ struct GPNEBConfig {
     // Length scales are not the knob here: raising them above chain
     // spacing over-smooths and moves the saddle (see the deliberate
     // exclusion documented on lengthscaleProjectionFloor).
-    bool kernel_support_freezes_band = true;
+    bool kernel_support_freezes_band = false;
     // CI activation requires the live band to pass max(ci_activation_tol,
     // ci_activation_factor * F0) -- the eOn force gate, with the absolute
     // tolerance arm standing alone when F0 (the initial force baseline) is
