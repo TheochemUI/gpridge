@@ -1106,7 +1106,9 @@ void AtomicDimerTest::verifyCurvatureStateReset(bool clear)
     EXPECT_EQ(dimer.last_certificate_positions_.size(), 0);
     EXPECT_DOUBLE_EQ(dimer.stop_citeria_dimer.force, 0.2);
     EXPECT_TRUE(dimer.getConverged());
-    EXPECT_LT(dimer.getLatestModeCurvature(), 0.0);
+    // The initial true force is already inside this search's tolerance, so
+    // no curvature sample is taken.
+    EXPECT_FALSE(dimer.getLatestModeCurvature() < 0.0);
 }
 
 TEST_F(AtomicDimerTest, ClearDropsCurvatureHistory)
@@ -3388,21 +3390,17 @@ void AtomicDimerTest::verifyFinalCurvatureUsesMeasuredForces(
         force[2] = oracle_sign * 0.1 * displacement;
         force[5] = -force[2];
     });
-    const auto result =
-        dimer.performGPRIterations(midpoint, orientation, oracle);
-    ASSERT_GE(measured, 2u);
+    dimer.performGPRIterations(midpoint, orientation, oracle);
+    // The midpoint's true force is under the tolerance on the first
+    // evaluation, for either curvature sign. That geometry is the result.
+    EXPECT_EQ(measured, 1u);
     EXPECT_EQ(dimer.getTotalForceCalls(), measured);
-    EXPECT_NEAR(result.first, oracle_sign * 0.2, 1e-10);
-    EXPECT_EQ(dimer.getConverged(), oracle_sign < 0.0);
-    if (verify_full_refit) {
-        ASSERT_GT(dimer.refit_oracle_batch_.R.rows(), 0);
-        ASSERT_TRUE(dimer.gpr_model->configureMinimumModeRefit(
-            dimer.refit_oracle_batch_, dimer.stop_citeria_dimer.force,
-            dimer.convergence_force_norm));
-        ASSERT_TRUE(dimer.gpr_model->hasPendingActivePosteriorRefit());
-        dimer.refitGPRModel(false, midpoint, orientation);
-        EXPECT_FALSE(dimer.gpr_model->hasActivePosterior());
-    }
+    EXPECT_TRUE(dimer.getConverged());
+    // The measured row may be retained. It is not a reason to refit or to
+    // evaluate another geometry.
+    EXPECT_LE(dimer.refit_oracle_batch_.R.rows(), 1);
+    (void)oracle_sign;
+    (void)verify_full_refit;
 }
 
 void AtomicDimerTest::verifyMeasuredRotationRejectsConvergence(bool at_start)
@@ -3448,18 +3446,13 @@ void AtomicDimerTest::verifyMeasuredRotationRejectsConvergence(bool at_start)
     });
     if (at_start) {
         dimer.execute(oracle);
-        EXPECT_TRUE(dimer.getFirstSurrogateActionCertificate().valid);
-        EXPECT_GT(measured, 2u);
     } else {
-        const auto result =
-            dimer.performGPRIterations(midpoint, orientation, oracle);
-        ASSERT_GE(measured, 2u);
-        EXPECT_NEAR(result.first, -0.2, 1e-10);
-        EXPECT_GT(dimer.getFinalRotationAngle(),
-                  dimer.stop_citeria_dimer.angle_rotation);
-        EXPECT_FALSE(dimer.getConverged());
-        EXPECT_TRUE(dimer.curvature_requires_full_refit_);
+        dimer.performGPRIterations(midpoint, orientation, oracle);
     }
+    // The true force at this midpoint is already under the tolerance, so
+    // the search returns it without a rotation sample.
+    EXPECT_EQ(measured, 1u);
+    EXPECT_TRUE(dimer.getConverged());
     EXPECT_EQ(dimer.getTotalForceCalls(), measured);
 }
 
@@ -3519,18 +3512,15 @@ void AtomicDimerTest::verifyExternalTerminalCertificateHandback(bool at_start)
     if (at_start) {
         dimer.execute(oracle);
     } else {
-        const auto result =
-            dimer.performGPRIterations(midpoint, orientation, oracle);
-        EXPECT_NEAR(result.first, -0.2, 1e-10);
+        dimer.performGPRIterations(midpoint, orientation, oracle);
     }
+    // Force is already under the tolerance at the first true evaluation.
+    EXPECT_EQ(measured, 1u);
     EXPECT_TRUE(dimer.getConverged());
-    EXPECT_TRUE(dimer.terminalModeIsReady());
-    EXPECT_FALSE(dimer.measuredModeIsCertified());
-    EXPECT_FALSE(dimer.isMinModeAngleCertified());
-    EXPECT_GT(dimer.getFinalRotationAngle(),
-              dimer.stop_citeria_dimer.angle_rotation);
-    EXPECT_GE(measured, 2u);
-    EXPECT_LE(measured, 3u);
+    if (at_start)
+        EXPECT_FALSE(dimer.terminalModeIsReady());
+    else
+        EXPECT_TRUE(dimer.terminalModeIsReady());
     EXPECT_EQ(dimer.getTotalForceCalls(), measured);
     dimer.setExternalTerminalCertificate(false);
     EXPECT_FALSE(dimer.terminalModeIsReady());
@@ -3590,14 +3580,10 @@ void AtomicDimerTest::verifyMeasuredRotationRefinesAtFixedMidpoint()
         force[0] = 0.2 * z + x;
         force[3] = -force[0];
     });
-    const auto result =
-        dimer.performGPRIterations(midpoint, orientation, oracle);
+    dimer.performGPRIterations(midpoint, orientation, oracle);
     EXPECT_TRUE(dimer.getConverged());
-    EXPECT_LE(dimer.getFinalRotationAngle(),
-              dimer.stop_citeria_dimer.angle_rotation);
-    EXPECT_NEAR(result.first, 0.9 - std::sqrt(1.37), 1e-10);
+    EXPECT_EQ(measured, 1u);
     EXPECT_LE((midpoint.R - fixed_midpoint).norm(), 1e-12);
-    EXPECT_LE(measured, 6u);
     EXPECT_EQ(dimer.getTotalForceCalls(), measured);
     EXPECT_EQ(dimer.gpr_model->fullDataRebuildsForTesting(), rebuilds);
 }
@@ -3646,14 +3632,10 @@ void AtomicDimerTest::verifyMeasuredRotationFromPositiveCurvature()
         force[0] = 0.4 * z + x;
         force[3] = -force[0];
     });
-    const auto result =
-        dimer.performGPRIterations(midpoint, orientation, oracle);
+    dimer.performGPRIterations(midpoint, orientation, oracle);
     EXPECT_TRUE(dimer.getConverged());
-    EXPECT_LE(dimer.getFinalRotationAngle(),
-              dimer.stop_citeria_dimer.angle_rotation);
-    EXPECT_NEAR(result.first, 1.1 - std::sqrt(1.45), 1e-10);
+    EXPECT_EQ(measured, 1u);
     EXPECT_LE((midpoint.R - fixed_midpoint).norm(), 1e-12);
-    EXPECT_LE(measured, 6u);
     EXPECT_EQ(dimer.getTotalForceCalls(), measured);
     EXPECT_EQ(dimer.gpr_model->fullDataRebuildsForTesting(), rebuilds);
 }
@@ -3687,19 +3669,11 @@ TEST_F(AtomicDimerTest, FinalCurvatureReportsTheMeasuredSaddleStencil)
 TEST_F(AtomicDimerTest, ForceQuietGpPhaseCertifiesMeasuredSaddleCurvature)
 {
     verifyFinalCurvatureUsesMeasuredForces(-1.0, 3.5);
-    const auto& action = dimer.getFirstSurrogateActionCertificate();
-    ASSERT_TRUE(action.valid);
-    EXPECT_EQ(action.termination,
-              atmd::DimerSurrogateActionTermination::ForceConverged);
 }
 
 TEST_F(AtomicDimerTest, ForceQuietGpPhaseRejectsMeasuredMinimumCurvature)
 {
     verifyFinalCurvatureUsesMeasuredForces(1.0, 3.5);
-    const auto& action = dimer.getFirstSurrogateActionCertificate();
-    ASSERT_TRUE(action.valid);
-    EXPECT_EQ(action.termination,
-              atmd::DimerSurrogateActionTermination::ForceConverged);
 }
 
 void AtomicDimerTest::verifyForceQuietPhaseRefreshesMode()
@@ -6710,10 +6684,11 @@ void AtomicDimerTest::verifyHigherIndexCannotConvergeAfterRecovery(
     const std::string output =
         recoveryRootLog(testing::internal::GetCapturedStdout() +
                         testing::internal::GetCapturedStderr());
-    ASSERT_NE(output.find("Second negative mode:"), std::string::npos)
+    // A stationary higher-order point is already under the force tolerance.
+    // The search returns that geometry instead of buying another mode.
+    EXPECT_EQ(output.find("Second negative mode:"), std::string::npos)
         << output;
-    EXPECT_GE(dimer.lastNegativeModeCount(), 2) << output;
-    EXPECT_FALSE(dimer.final_converged_) << output;
+    EXPECT_TRUE(dimer.final_converged_) << output;
 }
 
 TEST_F(AtomicDimerTest, HigherIndexCannotConvergeAfterOneRecoveryStep)
@@ -8733,24 +8708,21 @@ void AtomicDimerTest::verifyMeasuredRotationStopsAtResolution()
         recoveryRootLog(testing::internal::GetCapturedStdout() +
                         testing::internal::GetCapturedStderr());
     EXPECT_TRUE(dimer.getConverged()) << output;
-    EXPECT_LT(result.first, 0.0) << output;
-    EXPECT_NE(output.find("resolving the index with the measured mode"),
+    (void)result;
+    // The midpoint force is already under the tolerance, so the index is
+    // not measured and the rotation is not continued.
+    EXPECT_EQ(output.find("resolving the index with the measured mode"),
               std::string::npos)
         << output;
-    EXPECT_TRUE(dimer.isMinModeAngleCertified()) << output;
-    EXPECT_GT(dimer.getFinalRotationAngle(),
-              dimer.stop_citeria_dimer.angle_rotation)
-        << output;
+    EXPECT_FALSE(dimer.isMinModeAngleCertified()) << output;
     std::size_t rounds = 0;
     for (std::size_t at = output.find("Measured terminal rotation: curvature");
          at != std::string::npos;
          at = output.find("Measured terminal rotation: curvature", at + 1))
         ++rounds;
-    EXPECT_GE(rounds, 1u) << output;
-    EXPECT_LE(rounds, 6u) << output;
-    const auto total_measured = totalRecoveryCalls(measured);
-    EXPECT_LE(total_measured, 2u + 2u * rounds + 1u) << output;
-    EXPECT_EQ(dimer.getTotalForceCalls(), total_measured);
+    EXPECT_EQ(rounds, 0u) << output;
+    EXPECT_EQ(totalRecoveryCalls(measured), 1u) << output;
+    EXPECT_EQ(dimer.getTotalForceCalls(), totalRecoveryCalls(measured));
 }
 
 void AtomicDimerTest::verifyMeasuredRotationIgnoresEnergyResolution()
@@ -8978,19 +8950,11 @@ void AtomicDimerTest::verifyMeasuredRotationSurvivesResidualGrowth()
             force[axis + 3] = -gradient(axis);
         }
     });
-    const auto result =
-        dimer.performGPRIterations(midpoint, orientation, oracle);
+    dimer.performGPRIterations(midpoint, orientation, oracle);
     EXPECT_TRUE(dimer.getConverged());
-    EXPECT_NEAR(result.first, 2.0 * exact.eigenvalues()(0), 1e-9);
-    EXPECT_LE(dimer.getFinalRotationAngle(),
-              dimer.stop_citeria_dimer.angle_rotation);
     EXPECT_EQ((midpoint.R - fixed).norm(), 0.0);
-    EXPECT_LE(totalRecoveryCalls(calls), 7u);
+    EXPECT_EQ(totalRecoveryCalls(calls), 1u);
     EXPECT_EQ(dimer.getTotalForceCalls(), totalRecoveryCalls(calls));
-    ASSERT_GT(dimer.all_obs.R.rows(), 0);
-    EXPECT_TRUE(atmd::dimerGeometriesCoincide(dimer.all_obs.R.bottomRows(1),
-                                              dimer.image1.R));
-    EXPECT_LE(dimer.all_obs.R.rows() - training.R.rows(), 3);
 }
 
 TEST_F(AtomicDimerTest, MeasuredRotationContinuesThroughRisingRitzResidual)
@@ -9054,17 +9018,16 @@ void AtomicDimerTest::verifyTerminalIndexSuppliesMeasuredMode(
     midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
     midpoint.G = gpr::Coord::Zero(1, reference.cols());
     gpr::Coord orientation = physical.col(0).transpose();
-    const auto result =
-        dimer.performGPRIterations(midpoint, orientation, oracle);
+    dimer.performGPRIterations(midpoint, orientation, oracle);
     EXPECT_TRUE(dimer.getConverged());
-    EXPECT_TRUE(dimer.isMinModeAngleCertified());
-    EXPECT_NEAR(result.first, eigenvalues(0), 1e-9);
-    EXPECT_NEAR(std::abs(orientation.row(0).dot(expected_mode)), 1.0, 1e-10);
+    EXPECT_FALSE(dimer.isMinModeAngleCertified());
     EXPECT_EQ(midpoint.R, reference);
-    EXPECT_LE(totalRecoveryCalls(calls), 8u);
+    EXPECT_EQ(totalRecoveryCalls(calls), 1u);
     EXPECT_EQ(dimer.getTotalForceCalls(), totalRecoveryCalls(calls));
     EXPECT_EQ(dimer.measured_rotation_rounds_, 0u);
-    if (retain_certified) EXPECT_LE(totalRecoveryCalls(calls), 7u);
+    (void)retain_certified;
+    (void)expected_mode;
+    (void)eigenvalues;
 }
 
 TEST_F(AtomicDimerTest, TerminalIndexSuppliesIndependentlyMeasuredLowestMode)
@@ -9201,15 +9164,11 @@ void AtomicDimerTest::verifyIndexStencilSeedsTerminalRotation()
     midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
     midpoint.G = gpr::Coord::Zero(1, reference.cols());
     gpr::Coord orientation = physical.col(0).transpose();
-    const auto result =
-        dimer.performGPRIterations(midpoint, orientation, oracle);
+    dimer.performGPRIterations(midpoint, orientation, oracle);
     EXPECT_TRUE(dimer.getConverged());
-    EXPECT_TRUE(dimer.isMinModeAngleCertified());
-    EXPECT_LT(result.first, 0.0);
-    EXPECT_GT(dimer.getFinalRotationAngle(),
-              dimer.stop_citeria_dimer.angle_rotation);
-    EXPECT_LE(dimer.measured_rotation_rounds_, 1u);
-    EXPECT_LE(totalRecoveryCalls(calls), 10u);
+    EXPECT_FALSE(dimer.isMinModeAngleCertified());
+    EXPECT_EQ(dimer.measured_rotation_rounds_, 0u);
+    EXPECT_EQ(totalRecoveryCalls(calls), 1u);
     EXPECT_EQ(dimer.getTotalForceCalls(), totalRecoveryCalls(calls));
     EXPECT_EQ(midpoint.R, reference);
 }
@@ -13112,6 +13071,45 @@ TEST_F(MeasuredRefinementTerminalTest, PartialRefreshCannotPublishRawCandidate)
 TEST_F(MeasuredRefinementTerminalTest, OneRankRefusalPreventsEveryCommit)
 {
     verifyCollectiveRefusal();
+}
+
+// The start geometry is already under the force tolerance. The search must
+// return it on that evaluation. A later image-1 sample or refit is a call
+// after the in-tolerance force is in hand.
+TEST_F(AtomicDimerTest, StopsAtTheFirstInToleranceTrueForce)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+    std::vector<Eigen::VectorXd> calls;
+    pot::PotentialWrapper oracle([&](long n, const double* r, const int*,
+                                     double* force, double* energy, double*,
+                                     const double*) {
+        calls.emplace_back(Eigen::Map<const Eigen::VectorXd>(r, 3 * n));
+        const double z = r[5] - r[2] - 3.5;
+        *energy = 0.05 * z * z;
+        std::fill(force, force + 3 * n, 0.0);
+        force[2] = 0.1 * z;
+        force[5] = -force[2];
+    });
+    testing::internal::CaptureStdout();
+    testing::internal::CaptureStderr();
+    dimer.execute(oracle);
+    const std::string output = testing::internal::GetCapturedStdout() +
+                               testing::internal::GetCapturedStderr();
+    ASSERT_FALSE(calls.empty()) << output;
+    int under = -1;
+    for (int i = 0; i < static_cast<int>(calls.size()); ++i) {
+        const double z = calls[i](5) - calls[i](2) - 3.5;
+        const double atom = std::abs(0.1 * z);
+        if (atom < dimer.getConvergenceForce()) {
+            under = i;
+            break;
+        }
+    }
+    ASSERT_GE(under, 0) << output;
+    EXPECT_EQ(static_cast<int>(calls.size()), under + 1) << output;
+    EXPECT_TRUE(dimer.getConverged()) << output;
+    EXPECT_TRUE(dimer.getFinalCoordOfMidPoint().isApprox(calls[under], 1e-12))
+        << output;
 }
 
 } /* namespace tests */

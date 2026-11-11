@@ -7698,139 +7698,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         }
         bool final_image1_measured = false;
         if (final_force_converged) {
-            // Curvature and rotation residual belong to the measured stencil
-            // at this midpoint and orientation. Surrogate curvature proposes
-            // the step; the terminal oracle pair determines acceptance.
-            updateLocation(orient, middle_point.R, image1.R);
-            evaluateAccurateEnergyAndForce(image1, potential,
-                                           /*apply_emd_dedup=*/false);
-            broadcastObservation(image1);
-            synchronizeObservedData();
-            final_image1_measured = true;
-            const double surrogate_axis_curvature = curvature;
-            recordMeasuredModeCertificate(middle_point, orient, image1);
-            if (want_second_negative_mode_) {
-                // Resolve the index before rotating a higher-index point to
-                // its lowest mode. The complete measured spectrum also
-                // supplies a mode proposal; its endpoint remains measured
-                // independently for the configured rotation criterion.
-                gpr::Observation recovery;
-                if (!resolve_terminal_index(recovery)) {
-                    if (!dimerGeometriesCoincide(recovery.R, middle_point.R)) {
-                        retain_measured_recovery(recovery);
-                        continue;
-                    }
-                    final_force_converged = false;
-                }
-            }
-            bool measured_mode_converged =
-                recordMeasuredModeCertificate(middle_point, orient, image1);
-            refineMeasuredModeCurvature(middle_point, orient, potential,
-                                        surrogate_axis_curvature);
-            measured_mode_converged = measuredModeIsCertified();
-            if (auto* tracker = gpr::track::activeRun()) {
-                gpr::track::JsonRecord record;
-                record.add("outer", static_cast<long>(outer_iter))
-                    .add("oracle_calls", static_cast<long>(getNumEvaluations()))
-                    .add("surrogate_curvature", surrogate_axis_curvature)
-                    .add("measured_curvature", latest_mode_curvature_)
-                    .add("curvature_resolution",
-                         latest_mode_curvature_resolution_)
-                    .add("certified", measured_mode_converged)
-                    .add("positions",
-                         Eigen::VectorXd(middle_point.R.row(0).transpose()))
-                    .add("orientation",
-                         Eigen::VectorXd(orient.row(0).transpose()));
-                tracker->appendRecord("dimer/mode_certificate", record);
-                const long step = static_cast<long>(outer_iter);
-                tracker->logMetric("dimer.measured_curvature",
-                                   latest_mode_curvature_, step);
-                tracker->logMetric("dimer.curvature_resolution",
-                                   latest_mode_curvature_resolution_, step);
-                tracker->logMetric("dimer.surrogate_curvature",
-                                   surrogate_axis_curvature, step);
-                tracker->logMetric("dimer.mode_certified",
-                                   measured_mode_converged ? 1.0 : 0.0, step);
-                tracker->flush();
-            }
-            curvature = latest_mode_curvature_;
-            rotation_uninformative = alignment_abort_tol_ > 0.0 &&
-                                     !isRotationCurvatureInformative(curvature);
-            const bool terminal_mode_ready = terminalModeIsReady();
-            if (terminal_mode_ready) {
-                gpr::Observation recovery;
-                if (!resolve_terminal_index(recovery)) {
-                    if (!dimerGeometriesCoincide(recovery.R, middle_point.R)) {
-                        retain_measured_recovery(recovery);
-                        continue;
-                    }
-                    final_force_converged = false;
-                }
-            }
-            if (!terminal_mode_ready) {
-                // A refusal at the midpoint the stencil refused last
-                // outer: the surrogate returns to the same point, the two
-                // rows measured there each outer repeat, and nothing
-                // changes (12_ethane's escape dimer: 42 outers at one
-                // point, measured curvature +0.003 against the surrogate's
-                // negative). The relaxation ends unconverged and the
-                // caller's recovery decides.
-                if (measured_index_zero_hessian_.size() > 0 &&
-                    refusalRepeatsIndexZeroExpansion(
-                        middle_point.R, measured_index_zero_midpoint_,
-                        curvature, latest_mode_curvature_resolution_,
-                        dimer_sep)) {
-                    log_man << "Final oracle stencil refused a midpoint "
-                            << (middle_point.R - measured_index_zero_midpoint_)
-                                   .norm()
-                            << " from a complete index-zero expansion "
-                               "(dimer separation "
-                            << dimer_sep
-                            << "): stopping the relaxation unconverged with "
-                               "the measured Hessian.\n";
-                    relaxation_termination_reason_ =
-                        DimerRelaxationTerminationReason::MeasuredIndexZero;
-                    break;
-                }
-                if (last_refused_midpoint_.size() == middle_point.R.size() &&
-                    dimerGeometriesCoincide(middle_point.R,
-                                            last_refused_midpoint_)) {
-                    log_man << "Final oracle stencil refused the same "
-                               "midpoint twice: stopping the relaxation "
-                               "unconverged.\n";
-                    relaxation_termination_reason_ =
-                        DimerRelaxationTerminationReason::DegenerateProbe;
-                    break;
-                }
-                last_refused_midpoint_ = middle_point.R;
-                final_force_converged = false;
-                curvature_requires_full_refit_ = true;
-                measured_rotation_pending =
-                    std::isfinite(curvature) &&
-                    (curvature < 0.0 ||
-                     (std::isfinite(final_rotation_omega_) &&
-                      final_rotation_omega_ >
-                          stop_citeria_dimer.angle_rotation));
-                measured_rotation_rounds_ = 0;
-                measured_rotation_stationary_ = false;
-                best_measured_rotation_residual_ = final_rotation_residual_;
-                best_measured_rotation_angle_ = final_rotation_omega_;
-                best_measured_rotation_curvature_ = curvature;
-                best_measured_orientation_ = orient;
-                best_measured_image1_ = image1;
-                R_previous = middle_point.R;
-                orient_previous = orient;
-                log_man << "Final oracle stencil rejects saddle convergence: "
-                           "measured curvature "
-                        << curvature << ", rotation angle "
-                        << final_rotation_omega_ << " (tolerance "
-                        << stop_citeria_dimer.angle_rotation << "), residual "
-                        << final_rotation_residual_ << " (tolerance "
-                        << stop_citeria_dimer.force
-                        << "); retaining the measured pair for a full refit.\n";
-            }
-        }
-        if (final_force_converged) {
+            // The midpoint's true force is already under the final tolerance.
+            // Return that geometry. An image-1 sample or another refit would
+            // be a force call the search no longer needs.
             R_latest_conv = middle_point.R;
             orient_latest_conv = orient;
             final_converged_ = true;
@@ -7838,7 +7708,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 DimerRelaxationTerminationReason::ForceConverged;
             log_man << "Final convergence obtained after " << outer_iter + 1
                     << " relaxation phases (total number of image evaluations: "
-                    << getNumEvaluations() << ").\n";
+                    << getNumEvaluations()
+                    << "). Returning the measured geometry.\n";
             break;
         }
 
@@ -8028,16 +7899,35 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
     // 1) Evaluate accurate energy E0 and force F0 at the middle point R0
     evaluateAccurateEnergyAndForceAtMidPoint(middle_point, general_potential);
 
-    // Force convergence requests a measured directional-mode certificate.
-    // Negative curvature and the configured rotation tolerance must hold at
-    // the same midpoint; a complete Hessian index check remains independent.
+    // Sella stops on the true force of the geometry it just evaluated.
+    // A midpoint already under the final tolerance is the result: do not
+    // buy an image-1 curvature sample or refit.
     const bool force_converged_at_start =
         isFinalConvergenceReached(middle_point, stop_citeria_dimer.force);
-    gpr::Observation initial_oracle_image;
     if (force_converged_at_start) {
-        log_man << "Force below tolerance at the start (" << getNumEvaluations()
-                << " image evaluations): certifying the lowest mode before "
-                   "stopping.\n";
+        final_converged_ = true;
+        relaxation_termination_reason_ =
+            DimerRelaxationTerminationReason::ForceConverged;
+        log_man << "Final convergence obtained at the start: true force below "
+                   "tolerance ("
+                << getNumEvaluations()
+                << " image evaluations). Returning the measured geometry.\n";
+        eigen_data.first = latest_mode_curvature_;
+        eigen_data.second = orient;
+        assignFinalResults(middle_point, eigen_data);
+        elp_time = std::chrono::steady_clock::now() - start;
+        log_man << "Elapsed time: " << elp_time.count() << "s\n";
+        logPhaseTimingSummary(elp_time.count());
+        if (middle_point_final.E.size() > 0) {
+            std::ostringstream summary;
+            const double energy_zero =
+                (E_zero_level.size() > 0) ? E_zero_level(0, 0) : 0.0;
+            const double energy = getFinalEnergy() + energy_zero;
+            writeDimerCampaignSummary(summary, energy, getConverged(),
+                                      energy_zero);
+            log_man << summary.str();
+        }
+        return;
     }
 
     if (max_iter_init_rot.outer > 0) {
@@ -8047,7 +7937,6 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
         // EMD-deduped.
         evaluateAccurateEnergyAndForce(image1, general_potential,
                                        /*apply_emd_dedup=*/false);
-        if (force_converged_at_start) initial_oracle_image = image1;
 
         // 5) Repeat initial rotations until rotational convergence
         performInitialRotations(middle_point, orient, general_potential);
@@ -8060,66 +7949,7 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
         // EMD-deduped.
         evaluateAccurateEnergyAndForce(image1, general_potential,
                                        /*apply_emd_dedup=*/false);
-        if (force_converged_at_start) initial_oracle_image = image1;
         log_man << "Evaluated image 1 of the dimer for the initial GP model.\n";
-    }
-
-    // The additional-mode policy needs a fitted GP at the candidate, so its
-    // terminal check belongs to the common relaxation path.
-    if (force_converged_at_start && !measuredIndexRecoveryEnabled()) {
-        // Oracle two-point curvature along the rotated mode.
-        updateLocation(orient, middle_point.R, image1.R);
-        // Reuse the measured force when rotation leaves the certificate at
-        // the identical point. The saved row remains independent of any
-        // surrogate prediction assigned to image1 during rotation.
-        if (initial_oracle_image.R.rows() == image1.R.rows() &&
-            initial_oracle_image.R.cols() == image1.R.cols() &&
-            initial_oracle_image.G.allFinite() &&
-            initial_oracle_image.E.allFinite() &&
-            (initial_oracle_image.R.array() == image1.R.array()).all()) {
-            image1 = initial_oracle_image;
-        } else {
-            evaluateAccurateEnergyAndForce(image1, general_potential,
-                                           /*apply_emd_dedup=*/false);
-        }
-        recordMeasuredModeCertificate(middle_point, orient, image1);
-        const bool measured_mode_converged = terminalModeIsReady();
-        const double start_curvature = latest_mode_curvature_;
-        if (measured_mode_converged) {
-            final_converged_ = true;
-            latest_mode_curvature_ = start_curvature;
-            relaxation_termination_reason_ =
-                DimerRelaxationTerminationReason::ForceConverged;
-            log_man << "Final convergence obtained at the start: force below "
-                       "tolerance and measured directional curvature "
-                    << start_curvature << " < 0 (" << getNumEvaluations()
-                    << " image evaluations).\n";
-            eigen_data.first = start_curvature;
-            eigen_data.second = orient;
-            assignFinalResults(middle_point, eigen_data);
-            const double elapsed_seconds =
-                std::chrono::duration<double>(std::chrono::steady_clock::now() -
-                                              start)
-                    .count();
-            log_man << "Elapsed time: " << elapsed_seconds << "s\n";
-            logPhaseTimingSummary(elapsed_seconds);
-            if (middle_point_final.E.size() > 0) {
-                std::ostringstream summary;
-                const double energy_zero =
-                    (E_zero_level.size() > 0) ? E_zero_level(0, 0) : 0.0;
-                double energy = getFinalEnergy() + energy_zero;
-                writeDimerCampaignSummary(summary, energy, getConverged(),
-                                          energy_zero);
-                log_man << summary.str();
-            }
-            return;
-        }
-        curvature_requires_full_refit_ = true;
-        log_man << "Measured mode rejects the force-converged start: curvature "
-                << start_curvature << ", rotation angle "
-                << final_rotation_omega_ << " (tolerance "
-                << stop_citeria_dimer.angle_rotation
-                << "); retaining the measured pair for a full refit.\n";
     }
 
     eigen_data = performGPRIterations(middle_point, orient, general_potential);
