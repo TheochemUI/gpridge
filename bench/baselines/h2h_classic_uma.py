@@ -5,12 +5,16 @@
 The dimer settings are the ones in ``uma_baker24_fsm_ric.py``: mlfsm
 FreezingString with RIC interpolation, Cartesian L-BFGS-B (maxiter 2,
 maxls 3, dmax 0.3 A, 18 minimum nodes), then an ASE dimer of order 1.
-Sella is a local order-1 search from the linear midpoint of the same
-endpoints. gprn is the branch binary (``--potential uma``).
+gprn uses the v0.5.0 Baker publication argv: ``gprd_zbl``, ``rgmin:lbfgs``,
+the 18-image IDPP/SIDPP band, ``--seed-full-chain true``, an active set
+of 128, ``--linalg-mode library``, and 4 ranks with 2 BLAS threads.
+Sella and the ASE dimer then start from the highest-energy image of
+that converged band (primary). The linear midpoint and the FSM peak
+stay as a labelled secondary. The band's force calls are counted on
+gpridge. Competitor rows count only their own PES calls.
 
-Each method is one process, one seed, with a wall cap. Force calls are
-PES evaluations. Large logs stay in ``--scratch``; this script appends
-one CSV row per run.
+Each seed has a wall cap. Large logs stay in ``--scratch``; this script
+appends one CSV row per run.
 
 Invoke under a clean environment, for example::
 
@@ -45,12 +49,15 @@ CSV_FIELDS = (
     "cell",
     "method",
     "seed",
+    "role",
     "success",
     "wall_s",
     "force_calls",
     "note",
     "start",
 )
+# The published Baker band. Birkholz's band in the same argv stops at 0.1 eV/A.
+_BIRKHOLZ_BAND_FMAX = 0.1
 
 _ELAPSED = re.compile(r"Elapsed time:\s*([0-9.]+)s")
 _CALLS = re.compile(r"Oracle calls \(to convergence\):\s*(\d+)")
@@ -83,6 +90,9 @@ def child_env() -> dict:
         "HF_HUB_OFFLINE",
         "HF_HOME",
         "FAIRCHEM_CACHE_DIR",
+        "LD_LIBRARY_PATH",
+        "LD_PRELOAD",
+        "TORCH_NUM_THREADS",
     )
     return {key: os.environ[key] for key in keep if key in os.environ}
 
@@ -105,6 +115,14 @@ def _label_from_package(name: str) -> str:
     return name
 
 
+def baker_endpoint_dir(data_root: Path, label: str) -> Path:
+    """Publication Baker cells use the IRC endpoints. Fall back to the UMA set."""
+    irc = data_root / "baker" / "endpoints-irc" / label
+    if (irc / "reactant.con").is_file() and (irc / "product.con").is_file():
+        return irc
+    return data_root / "baker" / "endpoints-uma" / label
+
+
 def discover_cells(data_root: Path, pt2_dir: Path, only: list[str] | None) -> list[dict]:
     """Pair packaged models with the endpoint files the tree actually has."""
     manifest = _load_manifest(data_root)
@@ -125,7 +143,7 @@ def discover_cells(data_root: Path, pt2_dir: Path, only: list[str] | None) -> li
         matches = [path for name, path in packaged.items() if _label_from_package(name) == label]
         if len(matches) != 1:
             continue
-        baker = data_root / "baker" / "endpoints-uma" / label
+        baker = baker_endpoint_dir(data_root, label)
         birk = data_root / "birkholz" / label
         cell = {"label": label, "pt2": matches[0]}
         if (baker / "reactant.con").is_file() and (baker / "product.con").is_file():
@@ -230,6 +248,151 @@ def _fmax(atoms) -> float:
     return float(np.sqrt((forces**2).sum(axis=1)).max())
 
 
+def gpridge_publication_args(cell, reactant_con, product_con, gprn: Path, seed: int, wall: int, fmax: float) -> list[str]:
+    """The v0.5.0 publication argv, with local paths.
+
+    Baker matches ``results/gpridge-0.5.0-baker-r1/*/band/gprn.argv.json``.
+    Birkholz matches the band argv: force tolerance 0.1 eV/A, freeze on,
+    drift budget off. ``--gp-atomic-environments`` is not in either argv.
+    """
+    birkholz = cell["kind"] == "birkholz"
+    args = [
+        "mpirun",
+        "--bind-to",
+        "none",
+        "-np",
+        "4",
+        str(gprn),
+        "--reactant",
+        str(reactant_con),
+        "--product",
+        str(product_con),
+        "--nebmode",
+        "gp_oie",
+        "--use-mmf",
+        "false",
+        "--nimages",
+        "18",
+        "--converged-force",
+        f"{_BIRKHOLZ_BAND_FMAX:.1f}" if birkholz else f"{fmax:.7f}",
+        "--max-iterations",
+        "200" if birkholz else "1000",
+        "--max-wall-seconds",
+        str(wall),
+        "--climbing-image-converged-only",
+        "true",
+        "--climbing-image",
+        "true",
+        "--ci-index-certificate",
+        "false",
+        "--band-refinements",
+        "0" if birkholz else "1",
+        "--band-certificate-force-scale",
+        "0.0",
+        "--idpp",
+        "true",
+        "--sidpp",
+        "true",
+        "--sidpp-geodesic",
+        "true",
+        "--gp-manifold-chart",
+        "false",
+        "--gp-active-posterior",
+        "true",
+        "--gp-environment-residuals",
+        "false",
+        "--gp-prior-mean-statistic",
+        "max",
+        "--gp-pair-cutoff",
+        "0.0",
+        "--gp-pair-cutoff-width",
+        "0.0",
+        "--potential",
+        "uma",
+        "--model",
+        str(cell["pt2"]),
+        "--task-name",
+        "omol",
+        "--uma-charge",
+        str(cell["charge"]),
+        "--uma-spin",
+        str(cell["mult"]),
+        "--device",
+        "cpu",
+        "--gp-nonperiodic",
+        "true",
+        "--dimer-kappa-beta",
+        "5.0",
+        "--gp-model-profile",
+        "gprd_zbl",
+        "--gp-zbl-prior-mean",
+        "true",
+        "--gp-learn-noise",
+        "false",
+        "--seed-full-chain",
+        "true",
+        "--geometric-spring",
+        "false",
+        "--spring-constant",
+        "5.0",
+        "--ls-prior",
+        "true",
+        "--uncertainty-mode",
+        "map",
+        "--hyperparameter-mode",
+        "rgmin:lbfgs",
+        "--neb-band-engine",
+        "rg-lbfgs",
+        "--gp-adaptive-prune",
+        "true",
+        "--gp-adaptive-prune-max",
+        "128",
+        "--gp-hssvd",
+        "false",
+        "--linalg-threads",
+        "2",
+        "--seed",
+        str(seed),
+        "--gp-observation-archive",
+        "auto",
+        "--write-con",
+        "band.con",
+        "--gp-drift-budget",
+        "false" if birkholz else "true",
+        "--kernel-support-freezes-band",
+        "true" if birkholz else "false",
+        "--band-midpoint-certificate",
+        "false",
+        "--gp-report-level",
+        "1",
+        "--linalg-mode",
+        "library",
+        "--kernel-threads",
+        "1",
+    ]
+    if not birkholz:
+        args[args.index("--band-midpoint-certificate"):args.index("--band-midpoint-certificate")] = [
+            "--mmf-handoff-policy",
+            "gp-band-fallback",
+        ]
+    if cell.get("environment_types"):
+        args.extend(["--gp-environment-types", str(cell["environment_types"])])
+    if birkholz:
+        args.extend(
+            [
+                "--theta-shift-skip-auto",
+                "true",
+                "--gp-anneal-stage",
+                "true",
+                "--gp-anneal-budget",
+                "0",
+                "--gp-anneal-every",
+                "0",
+            ]
+        )
+    return args
+
+
 def run_gpridge(cell, reactant_con, product_con, scratch: Path, gprn: Path, seed: int, wall: int, fmax: float) -> dict:
     work = scratch / "gpridge" / f"seed-{seed}"
     work.mkdir(parents=True, exist_ok=True)
@@ -240,52 +403,19 @@ def run_gpridge(cell, reactant_con, product_con, scratch: Path, gprn: Path, seed
         "stdbuf",
         "-oL",
         "-eL",
-        str(gprn),
-        "--reactant",
-        str(reactant_con),
-        "--product",
-        str(product_con),
-        "--potential",
-        "uma",
-        "--model",
-        str(cell["pt2"]),
-        "--uma-charge",
-        str(cell["charge"]),
-        "--uma-spin",
-        str(cell["mult"]),
-        "--converged-force",
-        f"{fmax:.7f}",
-        "--max-wall-seconds",
-        str(wall),
-        "--seed",
-        str(seed),
-        "--gp-nonperiodic",
-        "true",
-        "--nimages",
-        "18",
-        "--nebmode",
-        "gp_oie",
-        "--uncertainty-mode",
-        "map",
-        "--hyperparameter-mode",
-        "rgmin:lbfgs",
-        "--gp-learn-noise",
-        "false",
-        "--ls-prior",
-        "true",
-        "--gp-adaptive-prune-max",
-        "128",
-        "--use-mmf",
-        "true" if cell["kind"] == "birkholz" else "false",
-        "--write-con",
-        "band.con",
+        *gpridge_publication_args(cell, reactant_con, product_con, gprn, seed, wall, fmax),
     ]
+    env = child_env()
+    env["OMP_NUM_THREADS"] = "2"
+    env["OPENBLAS_NUM_THREADS"] = "2"
+    env["MKL_NUM_THREADS"] = "2"
+    env["TORCH_NUM_THREADS"] = "1"
     t0 = time.monotonic()
     with (work / "stdout.txt").open("w") as stdout, (work / "stderr.txt").open("w") as stderr:
         proc = subprocess.run(
             cmd,
             cwd=work,
-            env=child_env(),
+            env=env,
             stdout=stdout,
             stderr=stderr,
             check=False,
@@ -308,9 +438,11 @@ def run_gpridge(cell, reactant_con, product_con, scratch: Path, gprn: Path, seed
 
 
 def band_maximum(scratch: Path, seed: int):
-    """Geometry gpridge's dimer stage keeps: the retained band's highest image."""
+    """Highest-energy image of a converged gpridge band. None otherwise."""
     work = scratch / "gpridge" / f"seed-{seed}"
     text = (work / "stdout.txt").read_text(errors="replace") if (work / "stdout.txt").is_file() else ""
+    if not _CONVERGED.findall(text) or _CONVERGED.findall(text)[-1] != "yes":
+        return None
     match = re.search(r"Max-energy image index:\s*(\d+)", text)
     band = work / "band.con"
     if match is None or not band.is_file():
@@ -324,13 +456,13 @@ def band_maximum(scratch: Path, seed: int):
     return frames[index]
 
 
-def run_sella(reactant, product, scratch: Path, seed: int, wall: int, fmax: float, charge: int, mult: int, guess=None) -> dict:
+def run_sella(reactant, product, scratch: Path, seed: int, wall: int, fmax: float, charge: int, mult: int, guess=None, start: str = "linear_midpoint") -> dict:
     from sella import Sella
 
     reactant = reactant.copy()
     product = product.copy()
     _seed_everything(seed)
-    work = scratch / "sella" / f"seed-{seed}"
+    work = scratch / "sella" / start / f"seed-{seed}"
     work.mkdir(parents=True, exist_ok=True)
     t0 = time.monotonic()
     deadline = t0 + wall
@@ -364,12 +496,12 @@ def run_sella(reactant, product, scratch: Path, seed: int, wall: int, fmax: floa
     }
 
 
-def _run_dimer_from_guess(guess, scratch: Path, seed: int, wall: int, fmax: float, charge: int, mult: int) -> dict:
+def _run_dimer_from_guess(guess, scratch: Path, seed: int, wall: int, fmax: float, charge: int, mult: int, start: str) -> dict:
     """ASE order-1 dimer from one geometry. No freezing-string search."""
     from ase.mep.dimer import DimerControl, MinModeAtoms, MinModeTranslate
 
     _seed_everything(seed)
-    work = scratch / "dimer" / f"seed-{seed}"
+    work = scratch / "dimer" / start / f"seed-{seed}"
     work.mkdir(parents=True, exist_ok=True)
     t0 = time.monotonic()
     deadline = t0 + wall
@@ -407,7 +539,7 @@ def _run_dimer_from_guess(guess, scratch: Path, seed: int, wall: int, fmax: floa
     }
 
 
-def run_dimer(reactant, product, scratch: Path, seed: int, wall: int, fmax: float, charge: int, mult: int, guess=None) -> dict:
+def run_dimer(reactant, product, scratch: Path, seed: int, wall: int, fmax: float, charge: int, mult: int, guess=None, start: str = "fsm_peak") -> dict:
     """FSM-RIC then ASE dimer, same settings as uma_baker24_fsm_ric.py."""
     from ase.mep.dimer import DimerControl, MinModeAtoms, MinModeTranslate
     from mlfsm.cos import FreezingString
@@ -416,12 +548,12 @@ def run_dimer(reactant, product, scratch: Path, seed: int, wall: int, fmax: floa
     reactant = reactant.copy()
     product = product.copy()
     _seed_everything(seed)
-    work = scratch / "dimer" / f"seed-{seed}"
+    work = scratch / "dimer" / start / f"seed-{seed}"
     work.mkdir(parents=True, exist_ok=True)
     for atoms in (reactant, product):
         _stamp_charge(atoms, charge, mult)
     if guess is not None:
-        return _run_dimer_from_guess(guess, scratch, seed, wall, fmax, charge, mult)
+        return _run_dimer_from_guess(guess, scratch, seed, wall, fmax, charge, mult, start)
     t0 = time.monotonic()
     deadline = t0 + wall
     base = _uma_calculator()
@@ -502,31 +634,96 @@ def _done(csv_path: Path) -> set[tuple]:
     if not csv_path.is_file():
         return set()
     with csv_path.open(newline="") as handle:
-        return {(row["cell"], row["method"], row["seed"]) for row in csv.DictReader(handle)}
+        return {
+            (row["cell"], row["method"], row["seed"], row.get("start", ""))
+            for row in csv.DictReader(handle)
+        }
 
 
 def report(csv_path: Path) -> str:
     with csv_path.open(newline="") as handle:
         rows = list(csv.DictReader(handle))
-    lines = ["cell  method  success  median_wall_s  median_force_calls  n"]
+    lines = [
+        "Band force calls are counted on gpridge. Sella and dimer rows count only their own PES calls.",
+        "cell  method  start  success  median_wall_s  median_force_calls  n",
+    ]
     cells = []
     for row in rows:
         if row["cell"] not in cells:
             cells.append(row["cell"])
     for cell in cells:
         for method in ("gpridge", "sella", "dimer"):
-            group = [row for row in rows if row["cell"] == cell and row["method"] == method]
-            if not group:
-                continue
-            walls = [float(row["wall_s"]) for row in group if row["wall_s"] != ""]
-            calls = [float(row["force_calls"]) for row in group if row["force_calls"] != ""]
-            success = sum(int(row["success"]) for row in group)
-            wall = f"{statistics.median(walls):.3f}" if walls else ""
-            call = f"{statistics.median(calls):.1f}" if calls else ""
-            lines.append(
-                f"{cell}  {method}  {success}/{len(group)}  {wall}  {call}  {len(group)}"
-            )
+            starts = []
+            for row in rows:
+                if row["cell"] == cell and row["method"] == method and row.get("start", "") not in starts:
+                    starts.append(row.get("start", ""))
+            for start in starts:
+                group = [
+                    row
+                    for row in rows
+                    if row["cell"] == cell and row["method"] == method and row.get("start", "") == start
+                ]
+                walls = [float(row["wall_s"]) for row in group if row["wall_s"] != ""]
+                calls = [float(row["force_calls"]) for row in group if row["force_calls"] != ""]
+                success = sum(int(row["success"]) for row in group)
+                wall = f"{statistics.median(walls):.3f}" if walls else ""
+                call = f"{statistics.median(calls):.1f}" if calls else ""
+                lines.append(
+                    f"{cell}  {method}  {start}  {success}/{len(group)}  {wall}  {call}  {len(group)}"
+                )
     return "\n".join(lines) + "\n"
+
+
+def _run_job(cell, reactant, product, reactant_con, product_con, scratch, args, seed, method, role, start, guess, csv_path, done) -> None:
+    key = (cell["label"], method, str(seed), start)
+    if key in done:
+        return
+    print(f"start {cell['label']} {method} {role} {start} seed {seed}", flush=True)
+    t0 = time.monotonic()
+    try:
+        if method == "gpridge":
+            result = run_gpridge(
+                cell, reactant_con, product_con, scratch, Path(args.gprn), seed, args.wall, args.fmax
+            )
+        elif method == "sella":
+            result = run_sella(
+                reactant, product, scratch, seed, args.wall, args.fmax,
+                cell["charge"], cell["mult"], guess, start,
+            )
+        elif method == "dimer":
+            result = run_dimer(
+                reactant, product, scratch, seed, args.wall, args.fmax,
+                cell["charge"], cell["mult"], guess, start,
+            )
+        else:
+            print(f"unknown method {method}", file=sys.stderr)
+            raise SystemExit(1)
+    except Exception as exc:
+        print(f"fail {cell['label']} {method} seed {seed} {type(exc).__name__}", flush=True)
+        result = {
+            "success": 0,
+            "wall_s": time.monotonic() - t0,
+            "force_calls": "",
+            "note": type(exc).__name__,
+        }
+    row = {
+        "cell": cell["label"],
+        "method": method,
+        "seed": seed,
+        "role": role,
+        "success": result["success"],
+        "wall_s": f"{float(result['wall_s']):.3f}",
+        "force_calls": result["force_calls"],
+        "note": result["note"],
+        "start": start,
+    }
+    _append_row(csv_path, row)
+    done.add(key)
+    print(
+        f"done {cell['label']} {method} {start} seed {seed} "
+        f"success={row['success']} wall={row['wall_s']} calls={row['force_calls']} {row['note']}",
+        flush=True,
+    )
 
 
 def run(args: argparse.Namespace) -> int:
@@ -548,61 +745,30 @@ def run(args: argparse.Namespace) -> int:
             print(f"{cell['label']} endpoints: {type(exc).__name__}", file=sys.stderr)
             continue
         for seed in seeds:
-            for method in methods:
-                key = (cell["label"], method, str(seed))
-                if key in done:
-                    continue
-                print(f"start {cell['label']} {method} seed {seed}", flush=True)
-                t0 = time.monotonic()
-                guess = None
-                start = "endpoints"
-                if method != "gpridge" and cell["kind"] == "birkholz":
-                    guess = band_maximum(scratch, seed)
-                    start = "band_maximum" if guess is not None else "no_retained_band"
-                elif method == "sella":
-                    start = "linear_midpoint"
-                elif method == "dimer":
-                    start = "fsm_peak"
-                try:
-                    if method == "gpridge":
-                        result = run_gpridge(
-                            cell, reactant_con, product_con, scratch, Path(args.gprn), seed, args.wall, args.fmax
-                        )
-                    elif method == "sella":
-                        result = run_sella(
-                            reactant, product, scratch, seed, args.wall, args.fmax, cell["charge"], cell["mult"], guess
-                        )
-                    elif method == "dimer":
-                        result = run_dimer(
-                            reactant, product, scratch, seed, args.wall, args.fmax, cell["charge"], cell["mult"], guess
-                        )
-                    else:
-                        print(f"unknown method {method}", file=sys.stderr)
-                        return 1
-                except Exception as exc:
-                    print(f"fail {cell['label']} {method} seed {seed} {type(exc).__name__}", flush=True)
-                    result = {
-                        "success": 0,
-                        "wall_s": time.monotonic() - t0,
-                        "force_calls": "",
-                        "note": type(exc).__name__,
-                    }
-                row = {
-                    "cell": cell["label"],
-                    "method": method,
-                    "seed": seed,
-                    "success": result["success"],
-                    "wall_s": f"{float(result['wall_s']):.3f}",
-                    "force_calls": result["force_calls"],
-                    "note": result["note"],
-                    "start": start,
-                }
-                _append_row(csv_path, row)
-                done.add(key)
-                print(
-                    f"done {cell['label']} {method} seed {seed} "
-                    f"success={row['success']} wall={row['wall_s']} calls={row['force_calls']} {row['note']}",
-                    flush=True,
+            jobs = []
+            if "gpridge" in methods:
+                jobs.append(("gpridge", "band", "endpoints", None))
+            # Primary uses this seed's converged band. Secondary keeps the old starts.
+            # Built after gpridge so a band written in this seed is visible.
+            pending_competitors = [method for method in methods if method in ("sella", "dimer")]
+            for method, role, start, guess in jobs:
+                _run_job(
+                    cell, reactant, product, reactant_con, product_con, scratch, args,
+                    seed, method, role, start, guess, csv_path, done,
+                )
+            if not pending_competitors:
+                continue
+            guess = band_maximum(scratch, seed)
+            for method in pending_competitors:
+                if guess is not None:
+                    _run_job(
+                        cell, reactant, product, reactant_con, product_con, scratch, args,
+                        seed, method, "primary", "band_maximum", guess, csv_path, done,
+                    )
+                secondary = "linear_midpoint" if method == "sella" else "fsm_peak"
+                _run_job(
+                    cell, reactant, product, reactant_con, product_con, scratch, args,
+                    seed, method, "secondary", secondary, None, csv_path, done,
                 )
     if csv_path.is_file():
         print(report(csv_path), flush=True)
