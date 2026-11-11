@@ -2156,6 +2156,8 @@ bool restoreRejectedClimbImage(
         if (kept_positions[static_cast<std::size_t>(i)].size() !=
             path.image(i).positions.size())
             return false;
+    }
+    for (int i = 0; i < path.numImages(); ++i) {
         path.image(i).positions = kept_positions[static_cast<std::size_t>(i)];
     }
     Image& climb = path.image(image_index);
