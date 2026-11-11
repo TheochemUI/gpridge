@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -5094,6 +5095,54 @@ TEST(GPNEBTest, AdoptedArchiveRowTrainsAndIsNotReselected)
     EXPECT_EQ(model.observations().R.rows(), 2);
 
     session.setObservationArchive(nullptr);
+}
+
+// A short energy-bits file plus one append must not paint the new
+// energy onto an earlier row. The check opens a fresh archive, which
+// the restart below does not: that test keeps the same object.
+TEST(GPNEBTest, FreshArchiveKeepsANewEnergyOffEarlierRows)
+{
+    const std::string dir =
+        ::testing::TempDir() + "/gpneb-archive-short-bits";
+    std::filesystem::remove_all(dir);
+    const std::array<double, 9> box = {10.0, 0.0, 0.0, 0.0, 10.0,
+                                       0.0,  0.0, 0.0, 10.0};
+    const std::vector<int> z = {1};
+    Eigen::VectorXd first(3);
+    Eigen::VectorXd second(3);
+    Eigen::VectorXd third(3);
+    first << 0.1, 0.2, 0.3;
+    second << 0.4, 0.5, 0.6;
+    third << 0.7, 0.8, 0.9;
+    const Eigen::VectorXd gradient = Eigen::VectorXd::Zero(3);
+    const double first_energy = 1.0;
+    const double second_energy = 2.0;
+    const double third_energy = 3.0;
+    {
+        gpr::neb::ObservationArchive archive(dir, z, box);
+        ASSERT_TRUE(archive.append(first, first_energy, gradient));
+        ASSERT_TRUE(archive.append(second, second_energy, gradient));
+    }
+    {
+        std::ifstream in(dir + "/energy-bits");
+        std::string line;
+        ASSERT_TRUE(static_cast<bool>(std::getline(in, line)));
+        std::ofstream out(dir + "/energy-bits", std::ios::trunc);
+        out << line << '\n';
+    }
+    {
+        gpr::neb::ObservationArchive fresh(dir, z, box);
+        ASSERT_TRUE(fresh.append(third, third_energy, gradient));
+    }
+    gpr::neb::ObservationArchive again(dir, z, box);
+    const auto rows = again.fetchAll();
+    ASSERT_EQ(rows.size(), 3u);
+    const auto bits = [](double value) {
+        return std::bit_cast<std::uint64_t>(value);
+    };
+    EXPECT_EQ(bits(rows[0].energy), bits(first_energy));
+    EXPECT_EQ(bits(rows[1].energy), bits(second_energy));
+    EXPECT_EQ(bits(rows[2].energy), bits(third_energy));
 }
 
 // A restarted search opens the archive the interrupted run already
