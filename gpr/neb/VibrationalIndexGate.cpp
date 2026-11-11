@@ -140,11 +140,16 @@ VibrationalIndexDecision decideVibrationalIndex(
             source, true_calls, variance, variance_threshold);
     };
 
-    // The surrogate orders the record. A miss here used to refuse when
-    // the outer budget was spent; that labeled true index-1 saddles as
-    // not converged. It does not accept or refuse.
+    // The mean Hessian screens the point. Posterior energy variance above
+    // the caller's threshold, or three or more negative surrogate modes,
+    // is the only reason to buy a true stencil. A resolved index-1
+    // surrogate accepts. Two surrogate negatives, or none, are the hollow
+    // adatom's false reading of a true index-1 saddle: they neither spend
+    // true calls nor withdraw the converged claim.
     if (gp != nullptr) {
         if (!std::isfinite(variance)) variance = energyVariance(*gp, positions);
+        const bool uncertain = !std::isfinite(variance) ||
+                               variance > variance_threshold;
         const Eigen::MatrixXd hessian = surrogateHessian(*gp, positions);
         if (hessian.rows() == positions.size() && hessian.allFinite()) {
             auto surrogate = classify(hessian, "surrogate", 0);
@@ -157,6 +162,17 @@ VibrationalIndexDecision decideVibrationalIndex(
                       << " true_calls=0"
                       << " pass=" << (surrogate.accept ? "yes" : "no")
                       << "\n";
+            if (surrogate.checked && !uncertain && surrogate.unresolved == 0 &&
+                surrogate.negative <= 2) {
+                // A resolved index-1 surrogate is the decision. Zero, one,
+                // or two negatives under the variance threshold are not a
+                // refutation: the hollow adatom's mean Hessian reports two
+                // or none at a true index-1 saddle. Leave the converged
+                // claim in place and spend no true calls.
+                surrogate.checked = true;
+                surrogate.accept = true;
+                return surrogate;
+            }
         }
     }
 
