@@ -49,6 +49,7 @@ CSV_FIELDS = (
     "wall_s",
     "force_calls",
     "note",
+    "start",
 )
 
 _ELAPSED = re.compile(r"Elapsed time:\s*([0-9.]+)s")
@@ -261,7 +262,23 @@ def run_gpridge(cell, reactant_con, product_con, scratch: Path, gprn: Path, seed
         "--gp-nonperiodic",
         "true",
         "--nimages",
-        "8",
+        "18",
+        "--nebmode",
+        "gp_oie",
+        "--uncertainty-mode",
+        "map",
+        "--hyperparameter-mode",
+        "rgmin:lbfgs",
+        "--gp-learn-noise",
+        "false",
+        "--ls-prior",
+        "true",
+        "--gp-adaptive-prune-max",
+        "128",
+        "--use-mmf",
+        "true" if cell["kind"] == "birkholz" else "false",
+        "--write-con",
+        "band.con",
     ]
     t0 = time.monotonic()
     with (work / "stdout.txt").open("w") as stdout, (work / "stderr.txt").open("w") as stderr:
@@ -290,7 +307,24 @@ def run_gpridge(cell, reactant_con, product_con, scratch: Path, gprn: Path, seed
     }
 
 
-def run_sella(reactant, product, scratch: Path, seed: int, wall: int, fmax: float, charge: int, mult: int) -> dict:
+def band_maximum(scratch: Path, seed: int):
+    """Geometry gpridge's dimer stage keeps: the retained band's highest image."""
+    work = scratch / "gpridge" / f"seed-{seed}"
+    text = (work / "stdout.txt").read_text(errors="replace") if (work / "stdout.txt").is_file() else ""
+    match = re.search(r"Max-energy image index:\s*(\d+)", text)
+    band = work / "band.con"
+    if match is None or not band.is_file():
+        return None
+    from ase.io import read
+
+    frames = read(band, index=":")
+    index = int(match.group(1))
+    if not frames or index < 0 or index >= len(frames):
+        return None
+    return frames[index]
+
+
+def run_sella(reactant, product, scratch: Path, seed: int, wall: int, fmax: float, charge: int, mult: int, guess=None) -> dict:
     from sella import Sella
 
     reactant = reactant.copy()
@@ -302,8 +336,11 @@ def run_sella(reactant, product, scratch: Path, seed: int, wall: int, fmax: floa
     deadline = t0 + wall
     base = _uma_calculator()
     calc = _counting(base)
-    mid = reactant.copy()
-    mid.positions = 0.5 * (reactant.positions + product.positions)
+    if guess is None:
+        mid = reactant.copy()
+        mid.positions = 0.5 * (reactant.positions + product.positions)
+    else:
+        mid = guess.copy()
     _stamp_charge(mid, charge, mult)
     mid.calc = calc
     opt = Sella(mid, order=1, logfile=str(work / "sella.log"), max_cpu_threads=1)
@@ -327,7 +364,50 @@ def run_sella(reactant, product, scratch: Path, seed: int, wall: int, fmax: floa
     }
 
 
-def run_dimer(reactant, product, scratch: Path, seed: int, wall: int, fmax: float, charge: int, mult: int) -> dict:
+def _run_dimer_from_guess(guess, scratch: Path, seed: int, wall: int, fmax: float, charge: int, mult: int) -> dict:
+    """ASE order-1 dimer from one geometry. No freezing-string search."""
+    from ase.mep.dimer import DimerControl, MinModeAtoms, MinModeTranslate
+
+    _seed_everything(seed)
+    work = scratch / "dimer" / f"seed-{seed}"
+    work.mkdir(parents=True, exist_ok=True)
+    t0 = time.monotonic()
+    deadline = t0 + wall
+    base = _uma_calculator()
+    calc = _counting(base)
+    atoms = guess.copy()
+    _stamp_charge(atoms, charge, mult)
+    atoms.calc = calc
+    control = DimerControl(
+        initial_eigenmode_method="displacement",
+        displacement_method="gauss",
+        order=1,
+        logfile=str(work / "dimer.log"),
+    )
+    mma = MinModeAtoms(atoms, control)
+    mma.displace()
+    opt = MinModeTranslate(mma, logfile=str(work / "dimer_opt.log"))
+    success = False
+    note = "not_converged"
+    while time.monotonic() < deadline:
+        opt.run(fmax=fmax, steps=1)
+        if opt.converged():
+            success = True
+            note = "converged"
+            break
+    else:
+        note = "timeout"
+    if time.monotonic() >= deadline and not success:
+        note = "timeout"
+    return {
+        "success": int(success),
+        "wall_s": time.monotonic() - t0,
+        "force_calls": calc.n_calls,
+        "note": note,
+    }
+
+
+def run_dimer(reactant, product, scratch: Path, seed: int, wall: int, fmax: float, charge: int, mult: int, guess=None) -> dict:
     """FSM-RIC then ASE dimer, same settings as uma_baker24_fsm_ric.py."""
     from ase.mep.dimer import DimerControl, MinModeAtoms, MinModeTranslate
     from mlfsm.cos import FreezingString
@@ -340,6 +420,8 @@ def run_dimer(reactant, product, scratch: Path, seed: int, wall: int, fmax: floa
     work.mkdir(parents=True, exist_ok=True)
     for atoms in (reactant, product):
         _stamp_charge(atoms, charge, mult)
+    if guess is not None:
+        return _run_dimer_from_guess(guess, scratch, seed, wall, fmax, charge, mult)
     t0 = time.monotonic()
     deadline = t0 + wall
     base = _uma_calculator()
@@ -472,6 +554,15 @@ def run(args: argparse.Namespace) -> int:
                     continue
                 print(f"start {cell['label']} {method} seed {seed}", flush=True)
                 t0 = time.monotonic()
+                guess = None
+                start = "endpoints"
+                if method != "gpridge" and cell["kind"] == "birkholz":
+                    guess = band_maximum(scratch, seed)
+                    start = "band_maximum" if guess is not None else "no_retained_band"
+                elif method == "sella":
+                    start = "linear_midpoint"
+                elif method == "dimer":
+                    start = "fsm_peak"
                 try:
                     if method == "gpridge":
                         result = run_gpridge(
@@ -479,11 +570,11 @@ def run(args: argparse.Namespace) -> int:
                         )
                     elif method == "sella":
                         result = run_sella(
-                            reactant, product, scratch, seed, args.wall, args.fmax, cell["charge"], cell["mult"]
+                            reactant, product, scratch, seed, args.wall, args.fmax, cell["charge"], cell["mult"], guess
                         )
                     elif method == "dimer":
                         result = run_dimer(
-                            reactant, product, scratch, seed, args.wall, args.fmax, cell["charge"], cell["mult"]
+                            reactant, product, scratch, seed, args.wall, args.fmax, cell["charge"], cell["mult"], guess
                         )
                     else:
                         print(f"unknown method {method}", file=sys.stderr)
@@ -504,6 +595,7 @@ def run(args: argparse.Namespace) -> int:
                     "wall_s": f"{float(result['wall_s']):.3f}",
                     "force_calls": result["force_calls"],
                     "note": result["note"],
+                    "start": start,
                 }
                 _append_row(csv_path, row)
                 done.add(key)
