@@ -2870,7 +2870,14 @@ static int runGprd(int argc, char** argv)
     bool oracle_stencil_ok = cli.oracle_stencil_output.empty();
     const auto execute_search = [&](pot::PotentialWrapper& potential) {
         atomic_dimer.execute(potential);
-        if (cli.oracle_stencil_output.empty()) {
+        const bool force_already_under_tolerance =
+            atomic_dimer.getConverged() &&
+            atomic_dimer.getFinalForceNormForConvergence() <
+                atomic_dimer.getConvergenceForce();
+        if (cli.oracle_stencil_output.empty() || force_already_under_tolerance) {
+            // The measured midpoint is the result. A validation stencil or
+            // another relaxation would be a force call after the tolerance
+            // has already been met.
             reportDimerSearch(atomic_dimer);
             return;
         }

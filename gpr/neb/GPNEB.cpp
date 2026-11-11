@@ -1234,6 +1234,12 @@ bool shouldRunOciMmfHookOnCurrentTrueCi(
     if (!ci_active) return false;
     if (hook_ci_idx <= 0 || hook_ci_idx >= n_images - 1) return false;
     if (adjacent_mep_certificate_failed) return false;
+    // The climbing image's true force is already the final tolerance. The
+    // band returns that geometry; another dimer burst would buy forces the
+    // search has finished with.
+    if (std::isfinite(ci_force) && std::isfinite(conv_tol) && conv_tol > 0.0 &&
+        ci_force < conv_tol)
+        return false;
     if (controller_requests_handoff) return true;
     const bool oracle_in_ci_stencil =
         oracle_idx >= hook_ci_idx - 1 && oracle_idx <= hook_ci_idx + 1;
@@ -8575,6 +8581,51 @@ std::vector<Eigen::VectorXd> proposeReparametrizedBand(
     return proposed_positions;
 }
 
+/// True max-atom (or the configured stopping norm) force of an interior
+/// image that this search has already measured. A surrogate gradient and an
+/// endpoint do not qualify: Sella stops on the candidate it has evaluated.
+/// Without a climbing image, the image must also be the energy maximum of
+/// the band, so a low-force image that is not the saddle candidate does not
+/// end the search.
+bool evaluatedTrueForceBelowFinalTolerance(const NEBPath& path, int index,
+                                           double tolerance,
+                                           bool require_energy_bracket)
+{
+    if (!(std::isfinite(tolerance) && tolerance >= 0.0)) return false;
+    if (index <= 0 || index >= path.numImages() - 1) return false;
+    const Image& image = path.image(index);
+    if (!image.evaluated || image.gradient.size() == 0 ||
+        image.gradient.size() != image.positions.size() ||
+        !image.gradient.allFinite() || !image.positions.allFinite() ||
+        !std::isfinite(image.energy))
+        return false;
+    if (require_energy_bracket) {
+        const double left = path.image(0).energy;
+        const double right = path.image(path.numImages() - 1).energy;
+        if (!(std::isfinite(left) && std::isfinite(right) &&
+              image.energy > left && image.energy > right))
+            return false;
+    }
+    const double force = path.saddleForce(index);
+    return std::isfinite(force) && force < tolerance;
+}
+
+/// Highest-energy interior image that already carries a true gradient.
+int bestEvaluatedSaddleCandidate(const NEBPath& path)
+{
+    int best = -1;
+    double best_energy = -std::numeric_limits<double>::infinity();
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        const Image& image = path.image(i);
+        if (!image.evaluated || !std::isfinite(image.energy)) continue;
+        if (image.energy > best_energy) {
+            best_energy = image.energy;
+            best = i;
+        }
+    }
+    return best;
+}
+
 }  // namespace detail
 
 namespace {
@@ -14639,6 +14690,66 @@ GPNEBResult runGpOieNeb(
 
         (void)secondary_idx;  // canonical OIE admits at most one image/round
 
+        // A true force of the climbing image, or of the best evaluated
+        // saddle candidate, is already under the final tolerance. Stop
+        // before the refit and before any further oracle call, and return
+        // that geometry. Sella checks the same way after each true
+        // evaluation.
+        auto acceptMeasuredCandidate = [&](int index, bool require_bracket) {
+            if (!detail::evaluatedTrueForceBelowFinalTolerance(
+                    path, index, config.conv_tol, require_bracket))
+                return false;
+            result.converged = true;
+            result.convergence_status = GPNEBConvergenceStatus::ForceTolerance;
+            converged_worst_idx = index;
+            result.max_energy_image = index;
+            result.outer_iterations = outer + 1;
+            if (config.record_composition_trace) {
+                OuterIterCompositionTraceRecord rec;
+                rec.outer_idx = outer;
+                rec.oracle_target_image = index;
+                rec.max_oracle_force = path.saddleForce(index);
+                rec.ci_active = ci_active;
+                rec.ci_index = ci_active ? index : -1;
+                rec.barrier_estimate = detail::forwardBarrierEnergy(path, index);
+                rec.certificates.force_tolerance = true;
+                rec.certificates.ci_force_ok = true;
+                rec.theta.push_back(
+                    gp.getSexpAtCovarianceFunction().getMagnSigma2());
+                rec.theta.push_back(gp.getSigma2());
+                const auto& length_scales =
+                    gp.getSexpAtCovarianceFunction().getLengthScaleRef();
+                for (Eigen::Index k = 0; k < length_scales.size(); ++k)
+                    rec.theta.push_back(*(length_scales.data() + k));
+                result.composition_trace.push_back(std::move(rec));
+            }
+            if (config.verbose && log_rank == 0) {
+                neb_log() << "[gp_oie] outer=" << outer
+                          << " true force " << path.saddleForce(index)
+                          << " at image " << index
+                          << " is below tolerance " << config.conv_tol
+                          << "; returning that geometry" << std::endl;
+            }
+            return true;
+        };
+        const int measured_candidate =
+            (ci_active && ci_idx > 0 && ci_idx < path.numImages() - 1)
+                ? ci_idx
+                : detail::bestEvaluatedSaddleCandidate(path);
+        if (acceptMeasuredCandidate(measured_candidate,
+                                    !(ci_active && measured_candidate == ci_idx)))
+            break;
+        if (have_best_climb_positions &&
+            std::isfinite(best_climb_ci_energy) &&
+            best_climb_ci_gradient.size() > 0 &&
+            path.forceMagnitude(best_climb_ci_gradient) < config.conv_tol &&
+            detail::restoreOieMeasuredClimb(
+                path, best_climb_positions, best_climb_ci_idx,
+                best_climb_ci_energy, best_climb_ci_gradient) &&
+            acceptMeasuredCandidate(best_climb_ci_idx, false)) {
+            break;
+        }
+
         // Phase 2 secondary oracle: canonical OIE uses the same
         // worst_idx slot for CI refinement.
 
@@ -15872,6 +15983,24 @@ GPNEBResult runGpOieNeb(
             previous_ci_oracle_force = current_ci_oracle_force_vector;
             previous_ci_oracle_index = conv_ci_idx;
         }
+        // The measured climbing step can be the evaluation that crosses
+        // the final tolerance. Return that geometry before the handoff
+        // buys another force.
+        if (!result.converged &&
+            detail::evaluatedTrueForceBelowFinalTolerance(
+                path, conv_ci_idx, config.conv_tol, false)) {
+            result.converged = true;
+            result.convergence_status = GPNEBConvergenceStatus::ForceTolerance;
+            converged_worst_idx = conv_ci_idx;
+            result.max_energy_image = conv_ci_idx;
+            result.outer_iterations = outer + 1;
+            if (config.record_composition_trace) {
+                composition_rec.certificates.ci_force_ok = true;
+                composition_rec.certificates.force_tolerance = true;
+            }
+            push_composition_trace();
+            break;
+        }
         // Per-outer-iter hook: the OCI-NEB MMF dimer burst. The
         // burst target is the current climbing image, which the
         // reassignment above keeps on the highest-energy image.
@@ -16021,6 +16150,21 @@ GPNEBResult runGpOieNeb(
                 session->appendIndexedObservations(hook_stencil_observations);
                 hook_stencil_committed = true;
             };
+            if (hook_converged &&
+                detail::evaluatedTrueForceBelowFinalTolerance(
+                    path, hook_ci_idx, config.conv_tol, false)) {
+                // The burst already measured a climbing image under the
+                // final tolerance. Neighbour forces already on the path stay
+                // there; do not buy another stencil.
+                result.converged = true;
+                result.convergence_status =
+                    GPNEBConvergenceStatus::ForceTolerance;
+                converged_worst_idx = hook_ci_idx;
+                result.max_energy_image = hook_ci_idx;
+                result.outer_iterations = outer + 1;
+                push_composition_trace();
+                break;
+            }
             if (hook_converged) {
                 std::vector<char> hook_image_evaluated(
                     static_cast<std::size_t>(path.numImages()), 0);
@@ -17351,14 +17495,24 @@ GPNEBResult runGpOieNeb(
                 : Eigen::VectorXd();
         const int n_images = path.numImages();
         const int budget = vibrationalIndexOuterBudget(config, n_images);
-        const auto decision = decideVibrationalIndex(
-            positions, gradient, &atoms_config, &gp, variance, threshold,
-            config.lbfgs_max_move > 0.0 ? config.lbfgs_max_move
-                                        : config.ci_stencil_step,
-            config.ci_stencil_step > 0.0 ? config.ci_stencil_step : 0.01,
-            &oracle, &config.batch_oracle, config.oracle_batch_chunk);
+        const bool force_already_under_tolerance =
+            image > 0 && image < n_images - 1 &&
+            path.image(image).evaluated &&
+            std::isfinite(path.saddleForce(image)) &&
+            path.saddleForce(image) < config.conv_tol;
         result.path = std::move(path_ptr);
-        applyVibrationalIndexDecision(result, decision, budget);
+        // The candidate's true force is already the final tolerance. The
+        // index gate's finite-difference stencil would be more force calls,
+        // and a refusal would send the search around again.
+        if (!force_already_under_tolerance) {
+            const auto decision = decideVibrationalIndex(
+                positions, gradient, &atoms_config, &gp, variance, threshold,
+                config.lbfgs_max_move > 0.0 ? config.lbfgs_max_move
+                                            : config.ci_stencil_step,
+                config.ci_stencil_step > 0.0 ? config.ci_stencil_step : 0.01,
+                &oracle, &config.batch_oracle, config.oracle_batch_chunk);
+            applyVibrationalIndexDecision(result, decision, budget);
+        }
     } else {
         result.path = std::move(path_ptr);
     }
@@ -18404,6 +18558,21 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         }
         result.max_force_history.push_back(max_force);
         result.outer_iterations = outer + 1;
+        const int measured_candidate = ci_active
+                                           ? path.highestEnergyImageIndex()
+                                           : detail::bestEvaluatedSaddleCandidate(path);
+        if (detail::evaluatedTrueForceBelowFinalTolerance(
+                path, measured_candidate, config.conv_tol, !ci_active)) {
+            result.converged = true;
+            result.convergence_status = GPNEBConvergenceStatus::ForceTolerance;
+            if (config.verbose)
+                neb_log() << "[gp_local] outer=" << outer
+                          << " true force "
+                          << path.saddleForce(measured_candidate)
+                          << " at image " << measured_candidate
+                          << " is below tolerance; returning that geometry\n";
+            break;
+        }
         if (all_measured && detail::outerConvergenceCertifiedByTolerance(
                                 config, path, ci_active, max_force)) {
             result.converged = true;
@@ -18574,6 +18743,17 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                       << " far_step=" << last_far_step
                       << " far_H=" << (far_hessian_ready ? 1 : 0)
                       << " noracle=" << result.oracle_calls << "\n";
+        }
+        const int measured_after = ci_active
+                                       ? path.highestEnergyImageIndex()
+                                       : detail::bestEvaluatedSaddleCandidate(path);
+        if (detail::evaluatedTrueForceBelowFinalTolerance(
+                path, measured_after, config.conv_tol, !ci_active)) {
+            result.converged = true;
+            result.convergence_status = GPNEBConvergenceStatus::ForceTolerance;
+            result.outer_iterations = outer + 1;
+            result.max_energy_image = measured_after;
+            break;
         }
     }
     restore();
@@ -19213,6 +19393,17 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
         // this gate the Standard/AIE branch needs ~2x more outer iters
         // (gpr AIE 03_h2co: 626 calls vs eOn 298 at conv_tol=0.5).
         double convergence_force = max_force;
+        const int measured_candidate = ci_active
+                                           ? path.highestEnergyImageIndex()
+                                           : detail::bestEvaluatedSaddleCandidate(path);
+        if (detail::evaluatedTrueForceBelowFinalTolerance(
+                path, measured_candidate, config.conv_tol, !ci_active)) {
+            // The best candidate's true force is already the final
+            // tolerance. Do not spend another outer on the rest of the band.
+            result.converged = true;
+            result.convergence_status = GPNEBConvergenceStatus::ForceTolerance;
+            convergence_force = path.saddleForce(measured_candidate);
+        }
         if (config.climbing_image_converged_only && ci_active) {
             // An unevaluated image is still energy 0 with a zero
             // gradient. It must not supply the CI force.
@@ -19640,7 +19831,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         if (result.converged && !result.index_checked && result.path) {
             const int image = result.max_energy_image;
             NEBPath& path = *result.path;
-            if (image > 0 && image < path.numImages() - 1) {
+            if (image > 0 && image < path.numImages() - 1 &&
+                !(path.image(image).evaluated &&
+                  std::isfinite(path.saddleForce(image)) &&
+                  path.saddleForce(image) < config.conv_tol)) {
                 const double move = config.lbfgs_max_move > 0.0
                                         ? config.lbfgs_max_move
                                         : config.ci_stencil_step;

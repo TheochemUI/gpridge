@@ -3424,7 +3424,16 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // The recovery portfolio retains measured evidence from uncertified path
     // modes; the basin and displacement guards reject invalid handbacks.
 
-    if (dimer.getConverged() && !helped_ran_away && !helped_wrong_mode) {
+    // A true midpoint force under the final tolerance is the result, the
+    // way Sella returns the geometry of the evaluation that crossed fmax.
+    // Path-angle evidence is not another force call. A runaway or a point
+    // above the energy ceiling is not that candidate.
+    const double dimer_true_force = dimer.getFinalForceNormForConvergence();
+    const bool dimer_force_under_tolerance =
+        dimer.getConverged() && std::isfinite(dimer_true_force) &&
+        dimer_true_force < forceTolerance();
+    if (dimer.getConverged() && !helped_ran_away && !helped_above_ceiling &&
+        (dimer_force_under_tolerance || !helped_wrong_mode)) {
         // Helped: the dimer reached the saddle-force criterion and certified
         // the saddle on its min-mode angle or path-local mode power. Write the
         // converged configuration back and cache the mode.
@@ -4044,9 +4053,11 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // A certified true-force saddle above both endpoints terminates
     // (the pass-candidate check in the hook guards the one genuine
     // failure ever observed, a below-endpoint side saddle on 08).
-    result.convergedAfterMMF = detail::mmfBurstConvergedAfterAcceptance(
-        result.status, force_certified, helped_angle_certified,
-        result.final_mode_curvature, helped_path_certified);
+    result.convergedAfterMMF =
+        (dimer_force_under_tolerance && result.status == MMFStatus::Helped) ||
+        detail::mmfBurstConvergedAfterAcceptance(
+            result.status, force_certified, helped_angle_certified,
+            result.final_mode_curvature, helped_path_certified);
     result.shouldResetOptimizer =
         !path.image(ci_image_idx).positions.isApprox(savedPositions);
 
