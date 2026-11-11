@@ -146,7 +146,17 @@ VibrationalIndexDecision decideVibrationalIndex(
     // surrogate accepts. Two surrogate negatives, or none, are the hollow
     // adatom's false reading of a true index-1 saddle: they neither spend
     // true calls nor withdraw the converged claim.
-    if (gp != nullptr) {
+    //
+    // The band row is every atom in file order. The kernel reads that row
+    // as atoms_mov. A session that never loaded a geometry (standard and
+    // AIE leave the GP uninitialised) has an empty moving set, and a
+    // derivative channel then indexes past it. Skip the surrogate and
+    // screen on the true surface instead of throwing.
+    const bool surrogate_geometry =
+        gp != nullptr && atoms != nullptr &&
+        atoms->atoms_mov.type.size() > 0 &&
+        3 * atoms->atoms_mov.type.size() == positions.size();
+    if (surrogate_geometry) {
         if (!std::isfinite(variance)) variance = energyVariance(*gp, positions);
         const bool uncertain = !std::isfinite(variance) ||
                                variance > variance_threshold;
