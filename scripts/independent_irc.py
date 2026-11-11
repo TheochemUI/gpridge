@@ -132,9 +132,12 @@ def armijo_descent(fn, x: np.ndarray, force_tol: float, max_steps: int) -> dict:
             trial = x + step * direction
             trial_energy, trial_grad = fn(trial)
             calls += 1
+            # An uphill trial is recorded even though it is not accepted.
+            # The old check sat inside the accept branch, where the energy
+            # has already fallen, so the flag could not become true.
+            if trial_energy > energy + 1.0e-12:
+                rose = True
             if trial_energy <= energy + 1.0e-4 * step * slope:
-                if trial_energy > energy + 1.0e-12:
-                    rose = True
                 x = trial
                 energy = trial_energy
                 grad = trial_grad
@@ -153,7 +156,13 @@ def armijo_descent(fn, x: np.ndarray, force_tol: float, max_steps: int) -> dict:
 
 
 def lbfgs_no_linesearch(fn, x: np.ndarray, steps: int) -> dict:
-    """LBFGS with a unit step and no line search. Energy may rise."""
+    """Simplified model of a no-line-search walker.
+
+    The withdrawn judge kicked 0.01 and ran LBFGS with no line search.
+    This function is not that implementation. It is a two-loop LBFGS
+    that takes a unit step and does not backtrack. The log labels it
+    `simplified-unit-step-lbfgs`.
+    """
     x = np.array(x, dtype=float)
     energy, grad = fn(x)
     calls = 1
@@ -262,6 +271,7 @@ def follow_saddle(name: str, fn, saddle: np.ndarray, minima: list[tuple[str, np.
             f"  sign {sign:+.0f} monotone_force={mono['force']:.3e} "
             f"monotone_rose={mono['energy_rose']} minimum={where} rmsd={dist:.4e} "
             f"arrived={int(arrived)} "
+            f"noline_walker=simplified-unit-step-lbfgs "
             f"noline_rose={bare['energy_rose']} noline_energy={bare['energy']:.6f} "
             f"kick_energy={fn(kick)[0]:.6f} "
             f"x={mono['x'][0]:.6f},{mono['x'][1]:.6f}"
