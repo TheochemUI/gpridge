@@ -61,6 +61,14 @@ inline bool keepPreviousCiRecord(bool rejected_climb_held)
     return rejected_climb_held;
 }
 
+/// The parent held the climb after the stepper reset even when the
+/// restore returned false. A failed restore leaves the flag clear, and
+/// the flag is stored before the reset.
+inline bool holdRejectedClimb(bool restored)
+{
+    return restored;
+}
+
 struct ContactProjection {
     ContactAcquisition decision = ContactAcquisition::Reject;
     Eigen::VectorXd geometry;

@@ -15893,11 +15893,11 @@ GPNEBResult runGpOieNeb(
                 path.image(conv_ci_idx).positions.size()) {
             const double climbed_force = current_ci_oracle_force;
             const double kept_force = best_climb_oracle_force;
-            (void)detail::restoreRejectedClimbImage(
-                    path, conv_ci_idx, best_climb_positions,
-                    best_climb_ci_energy, best_climb_ci_gradient);
+            const bool restored = detail::restoreRejectedClimbImage(
+                path, conv_ci_idx, best_climb_positions, best_climb_ci_energy,
+                best_climb_ci_gradient);
+            rejected_climb_held = holdRejectedClimb(restored);
             band_stepper.reset();
-            rejected_climb_held = true;
             adjacent_mep_recovery.clear();
             recovery_stencil_anchor.clear();
             recovery_growth_backtrack_target.clear();
