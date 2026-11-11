@@ -1,0 +1,13 @@
+method exact=direct_loop far=radial_list repeats=5 radius=6
+boot_id start 27a11257-6836-4be1-beec-347ab4d4a3c3
+ladder kind=silicon label=2 atoms=63 exact_s=2.124856e-03 far_s=6.106761e-02 worst_rel=7.665408e-04 list_faster=0
+ladder kind=silicon label=3 atoms=215 exact_s=9.917972e-03 far_s=7.020804e-02 worst_rel=3.163430e-05 list_faster=0
+ladder kind=silicon label=4 atoms=511 exact_s=2.390531e-02 far_s=8.480693e-02 worst_rel=1.272479e-04 list_faster=0
+ladder kind=silicon label=5 atoms=999 exact_s=4.639332e-02 far_s=1.075235e-01 worst_rel=1.745882e-04 list_faster=0
+ladder kind=silicon label=6 atoms=1727 exact_s=8.025869e-02 far_s=1.485300e-01 worst_rel=1.921723e-04 list_faster=0
+ladder kind=silicon label=8 atoms=4095 exact_s=1.899482e-01 far_s=2.731030e-01 worst_rel=2.026688e-04 list_faster=0
+ladder kind=silicon label=10 atoms=7999 exact_s=3.767409e-01 far_s=4.710609e-01 worst_rel=2.044098e-04 list_faster=0
+ladder kind=lattice label=8000 atoms=8000 exact_s=3.709338e-01 far_s=4.189207e-01 worst_rel=9.448348e-04 list_faster=0
+ladder kind=lattice label=16000 atoms=16000 exact_s=7.563775e-01 far_s=8.423228e-01 worst_rel=2.621504e-03 list_faster=0
+ladder kind=lattice label=32000 atoms=32000 exact_s=1.471361e+00 far_s=1.687657e+00 worst_rel=1.385597e-03 list_faster=0
+boot_id end 27a11257-6836-4be1-beec-347ab4d4a3c3
