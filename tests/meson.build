@@ -624,6 +624,10 @@ test_array = [  #
         files('gpr/neb/VibrationalIndexGateTest.cpp'),
     ],
     [
+        'test_vibrational_index_path',
+        files('gpr/neb/VibrationalIndexPathTest.cpp'),
+    ],
+    [
         'test_stencil_index',
         files(
             'gpr/optimization/StencilIndexTest.cpp',
