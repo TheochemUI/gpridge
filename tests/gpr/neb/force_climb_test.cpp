@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) gpridge developers
 
-#include <chrono>
 #include <iostream>
 
+#include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/SearchGuards.h"
 
 namespace {
@@ -40,18 +40,24 @@ int main()
     expect(!shouldRejectLargeForceClimb(1.2, 1.5),
            "a factor below two is not this rejection");
 
-    constexpr int kCalls = 1000000;
-    int sink = 0;
-    const auto t0 = std::chrono::steady_clock::now();
-    for (int i = 0; i < kCalls; ++i)
-        sink += shouldRejectLargeForceClimb(3.68, 21.02) ? 1 : 0;
-    const double seconds = std::chrono::duration<double>(
-                               std::chrono::steady_clock::now() - t0)
-                               .count();
-    std::cout << "climb_calls=" << kCalls << " sink=" << sink
-              << " wall_s=" << seconds
-              << " ns_per_call=" << (seconds * 1e9 / kCalls) << "\n";
-    if (sink == -1) std::cout << "unreachable\n";
+    Eigen::VectorXd start(6), finish(6), mid(6);
+    start << 0, 0, 0, 0, 0, 4;
+    finish << 0, 0, 0, 0, 0, 5;
+    mid << 1, 0, 0, 0, 0, 4.5;
+    gpr::neb::NEBPath path(start, finish, 1);
+    path.image(1).positions = mid;
+    path.image(1).evaluated = true;
+    Eigen::VectorXd previous_position = Eigen::VectorXd::Zero(6);
+    Eigen::VectorXd previous_force = Eigen::VectorXd::Zero(6);
+    Eigen::VectorXd current_force = Eigen::VectorXd::Zero(6);
+    current_force(0) = -2.0;
+    const bool stepped = gpr::neb::detail::applyOieBbForceCorrection(
+        path, 1, previous_position, previous_force, current_force, 0.05, 1.0);
+    expect(stepped, "the BB block accepts the step");
+    expect((path.image(1).positions - mid).norm() > 1.0e-8,
+           "the BB block moves the image");
+    expect(!path.image(1).evaluated, "the BB block clears the evaluated flag");
+
     std::cout << "failures=" << g_fails << "\n";
     return g_fails == 0 ? 0 : 1;
 }

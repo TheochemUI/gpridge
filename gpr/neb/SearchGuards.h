@@ -9,7 +9,7 @@ namespace gpr::neb {
 
 /// What to do with an acquisition that may sit inside a contact floor.
 /// The parent rejected every violated proposal before evaluation. A
-/// projection that lands inside the floor and actually moves is evaluated
+/// projection that is inside the floor and actually moves is evaluated
 /// instead, so a rearrangement at the boundary does not end the cell.
 enum class ContactAcquisition {
     EvaluateAsProposed,
@@ -41,6 +41,19 @@ inline bool shouldRejectLargeForceClimb(double previous_true_force,
     const double rise = current_true_force - previous_true_force;
     const double factor = current_true_force / previous_true_force;
     return factor >= 2.0 && rise >= 1.0;
+}
+
+/// After a large-force climb is restored, the Barzilai-Borwein
+/// correction must not move that image with the rejected force, and
+/// the previous measured position must stay the previous record.
+inline bool bbCorrectionAllowedAfterClimb(bool rejected_climb_held)
+{
+    return !rejected_climb_held;
+}
+
+inline bool keepPreviousCiRecord(bool rejected_climb_held)
+{
+    return rejected_climb_held;
 }
 
 }  // namespace gpr::neb

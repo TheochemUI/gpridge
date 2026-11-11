@@ -15855,6 +15855,7 @@ GPNEBResult runGpOieNeb(
             best_climb_ci_idx == conv_ci_idx &&
             shouldRejectLargeForceClimb(best_climb_oracle_force,
                                         current_ci_oracle_force);
+        bool rejected_climb_held = false;
         if (!measured_ci_step_applied && !result.converged &&
             large_force_climb && conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1 &&
             best_climb_ci_gradient.size() ==
@@ -15873,6 +15874,7 @@ GPNEBResult runGpOieNeb(
             recovery_growth_backtrack_target.clear();
             recordLatestClimbRestartSnapshot(conv_ci_idx,
                                              /*from_drift=*/false);
+            rejected_climb_held = true;
             if (config.verbose && log_rank == 0) {
                 neb_log() << "[gp_oie] outer=" << outer
                           << " force climb rejected " << climbed_force
@@ -15950,7 +15952,8 @@ GPNEBResult runGpOieNeb(
                           << std::endl;
             }
         }
-        if (!measured_ci_step_applied && !result.converged &&
+        if (bbCorrectionAllowedAfterClimb(rejected_climb_held) &&
+            !measured_ci_step_applied && !result.converged &&
             !config.outer_iter_hook &&
             (ci_gp_min_trap || ci_true_force_worsened) &&
             current_ci_oracle_updates_path && previous_ci_oracle_position &&
@@ -15972,7 +15975,8 @@ GPNEBResult runGpOieNeb(
                 band_stepper.reset();
             }
         }
-        if (current_ci_oracle_updates_path &&
+        if (!keepPreviousCiRecord(rejected_climb_held) &&
+            current_ci_oracle_updates_path &&
             current_ci_oracle_position.size() > 0 &&
             current_ci_oracle_force_vector.size() > 0) {
             previous_ci_oracle_position = current_ci_oracle_position;
