@@ -5807,7 +5807,7 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
     if (atoms_config.atomic_masses.size() == n_atoms)
         masses = atoms_config.atomic_masses;
     gpr::neb::VibrationalIndexMeasurement latest;
-    const auto outcome = gpr::optim::runForceStopCertificate(
+    auto outcome = gpr::optim::runForceStopCertificate(
         [&]() {
             gpr::optim::ForceStopMeasurement measured;
             const Eigen::VectorXd center = getFinalCoordOfMidPoint();
@@ -5854,6 +5854,64 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
             }
             return 1;
         });
+    if (outcome.needs_min_mode_escape && latest.step.size() == dof &&
+        latest.step.norm() > 0.0) {
+        // Same escape the band and the gprd force stop take: leave the
+        // higher-order point along the extra negative mode and certify
+        // the geometry that is reached.
+        double length = latest.step.norm();
+        Eigen::VectorXd direction = latest.step / length;
+        for (int escape = 0;
+             outcome.needs_min_mode_escape &&
+             escape < gpr::optim::forceStopMinModeEscapes();
+             ++escape) {
+            length *= 2.0;
+            gpr::Observation moved;
+            moved.R.resize(1, dof);
+            moved.R.row(0) =
+                (getFinalCoordOfMidPoint() + length * direction).transpose();
+            callGeneralPotentialFromEON(cell_dimensions, moved, potential);
+            ++calls;
+            if (moved.E.size() != 1 || !moved.G.allFinite()) break;
+            middle_point_final = moved;
+            middle_point_init = moved;
+            const auto again = gpr::optim::runForceStopCertificate(
+                [&]() {
+                    gpr::optim::ForceStopMeasurement measured;
+                    const Eigen::VectorXd center = getFinalCoordOfMidPoint();
+                    const auto stencil = gpr::neb::evaluateCartesianOracleStencil(
+                        center, step, oracle);
+                    measured.calls = stencil.complete()
+                                         ? static_cast<int>(stencil.positions.cols())
+                                         : 0;
+                    calls += measured.calls;
+                    if (!stencil.complete()) return measured;
+                    Eigen::MatrixXd columns(center.size(), center.size());
+                    for (Eigen::Index j = 0; j < center.size(); ++j)
+                        columns.col(j) =
+                            (stencil.observations.gradient.row(2 * j + 1) -
+                             stencil.observations.gradient.row(2 * j + 2))
+                                .transpose() /
+                            (2.0 * step);
+                    latest = gpr::neb::indexFromCartesianColumns(
+                        columns, center, masses, step, nullptr);
+                    measured.measured = latest.measured;
+                    measured.first_order = latest.pass;
+                    measured.higher_order = latest.negative > 1;
+                    return measured;
+                },
+                [&]() { return -1; });
+            outcome = again;
+            if (latest.step.size() == dof && latest.step.norm() > 0.0)
+                direction = latest.step / latest.step.norm();
+            if (forceNormForConvergence(moved) < stop_citeria_dimer.force &&
+                outcome.certified) {
+                final_converged_ = true;
+                relaxation_termination_reason_ =
+                    DimerRelaxationTerminationReason::ForceConverged;
+            }
+        }
+    }
     return !outcome.measured || outcome.certified;
 }
 
