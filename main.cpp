@@ -2951,12 +2951,14 @@ static int runGprd(int argc, char** argv)
                                            current.stencil.complete();
                     measured.calls =
                         current.stencil_calls + current.refinement_calls;
-                    if (shouldReportProcessStatus())
+                    if (shouldReportProcessStatus()) {
                         std::cout
                             << "Force tolerance stop: one Cartesian stencil"
                             << " first_order=" << measured.first_order
                             << " higher_order=" << measured.higher_order
                             << ".\n";
+                        std::cout.flush();
+                    }
                     if (measured.first_order)
                         accept(current, have);
                     else
@@ -2982,11 +2984,10 @@ static int runGprd(int argc, char** argv)
                           atomic_dimer.getFinalForceNormForConvergence() <
                               atomic_dimer.getConvergenceForce()))
                         return -1;
-                    // An index-one model inside the force tolerance is the
-                    // certificate. Returning zero tells the shared walker
-                    // not to open another full stencil before the report.
-                    if (atomic_dimer.lastRefinementReachedIndexOne())
-                        return gpr::optim::forceStopRefinementCertified();
+                    // The index-one model is not the certificate. Measure
+                    // the refined geometry. A positive return keeps that
+                    // stencil; zero would accept the model and hide a
+                    // higher-order reading.
                     return 1;
                 });
             if (outcome.certified && outcome.soft_refinements > 0 &&
