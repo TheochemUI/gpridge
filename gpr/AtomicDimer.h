@@ -1811,6 +1811,10 @@ private:
     /// the library's alpha_max. Cleared with the translation history.
     double armijo_alpha_ = 0.0;
     double armijo_beta_ = 0.0;
+    /// Dimer separation this search opened with. The Armijo length is
+    /// not shortened below it. Cleared with the dimer, not with one
+    /// translation's history, so a later step cannot adopt a shrunk value.
+    double armijo_length_floor_ = 0.0;
     bool armijo_unavailable_ = false;
     std::unique_ptr<gpr::neb::RgsaddleClient> armijo_client_;
     /// Non-null only for the measured-force rescue. The surrogate

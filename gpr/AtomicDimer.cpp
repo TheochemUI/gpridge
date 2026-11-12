@@ -592,6 +592,7 @@ void AtomicDimer::clear()
     dimer_sep = 0.;
     armijo_alpha_ = 0.0;
     armijo_beta_ = 0.0;
+    armijo_length_floor_ = 0.0;
     armijo_unavailable_ = false;
     armijo_client_.reset();
     armijo_oracle_ = nullptr;
@@ -3899,13 +3900,16 @@ bool AtomicDimer::translateWithArmijo(const gpr::Observation& middle_point,
     double beta = armijo_beta_;
     // Zeros select the published theta, psi, step caps, force tolerance
     // and iteration bounds. A zero tol_v is kept by the library, which
-    // would drop TOL^v below the published 0.1, and a zero length floor
-    // is kept as no floor. Negatives take those two defaults.
+    // would drop TOL^v below the published 0.1. The length is not
+    // shortened below the separation this search opened with; a negative
+    // floor would take the library's 1e-8 instead.
+    if (!(armijo_length_floor_ > 0.0))
+        armijo_length_floor_ = dimer_sep;
     gpr_rgsaddle_armijo_config_t config{};
     config.version.major = GPR_RGSADDLE_ABI_MAJOR;
     config.version.minor = 36;
     config.tol_v = -1.0;
-    config.length_floor = -1.0;
+    config.length_floor = armijo_length_floor_;
     gpr_rgsaddle_armijo_report_t report{};
     const int status = armijo_client_->armijoStep(
         &config, n_atoms, position.data(), mode.data(), &length, &alpha, &beta,
