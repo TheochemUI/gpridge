@@ -422,6 +422,20 @@ void setUpProblemFromCon(
 #else
     (void)seed_archive_dir;
 #endif
+    if (seed_archive_dir && *seed_archive_dir) {
+        const auto handed = gpr::neb::readForceStopHandoff(
+            seed_archive_dir, Eigen::VectorXd(R_init.row(0).transpose()));
+        if (handed && !handed->deferred) {
+            const int added =
+                gpr::neb::appendForceStopObservations(init_observations, *handed);
+            const bool mode =
+                gpr::neb::seedDimerModeFromForceStop(orient, *handed);
+            if (added > 0 || mode)
+                std::cerr << "Force-stop handoff: observations=" << added
+                          << " mode=" << (mode ? "lowest" : "unchanged")
+                          << std::endl;
+        }
+    }
 
     atomic_dimer.initialize(parameters, init_observations, init_middle_point,
                             orient, atoms_config);
@@ -2699,17 +2713,9 @@ bool measureDimerOracleStencil(const CliArgs& cli,
     const auto oracle = [&](const Eigen::VectorXd& point) {
         if (handed && handed->positions.cols() > 0 &&
             handed->gradients.rows() == handed->positions.cols()) {
-            Eigen::Index nearest = 0;
-            double best = std::numeric_limits<double>::infinity();
-            for (Eigen::Index col = 0; col < handed->positions.cols(); ++col) {
-                const double distance =
-                    (handed->positions.col(col) - point).norm();
-                if (distance < best) {
-                    best = distance;
-                    nearest = col;
-                }
-            }
-            if (best <= 1e-6 * (1.0 + point.norm())) {
+            const Eigen::Index nearest =
+                gpr::optim::forceStopHeldColumn(handed->positions, point);
+            if (nearest >= 0) {
                 const double energy =
                     nearest < static_cast<Eigen::Index>(handed->energies.size())
                         ? handed->energies[static_cast<std::size_t>(nearest)]
