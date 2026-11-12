@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -375,6 +376,29 @@ void applyVibrationalIndexDecision(GPNEBResult& result,
 void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                             const GPNEBConfig& config,
                             const gpr::AtomsConfiguration* atoms);
+
+/// Drop the in-process stencil cache. Tests use this so a previous
+/// geometry cannot satisfy a later count.
+void resetForceStopStencilCache();
+
+/// Write the handed stencil where a following saddle reads it: the
+/// observation archive the saddle opens as its seed archive.
+void writeForceStopHandoff(const std::string& archive_dir,
+                           const GPNEBResult& result);
+
+/// A cached stencil for `center`. Empty when the archive has no handoff
+/// or the geometry differs.
+struct ForceStopHandoffStencil {
+    Eigen::VectorXd center;
+    double step = 0.0;
+    bool higher_order = false;
+    Eigen::MatrixXd positions;
+    Eigen::MatrixXd gradients;
+    std::vector<double> energies;
+};
+
+[[nodiscard]] std::optional<ForceStopHandoffStencil> readForceStopHandoff(
+    const std::string& archive_dir, const Eigen::VectorXd& center);
 
 }  // namespace gpr::neb
 

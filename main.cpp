@@ -32,6 +32,7 @@
 #include "gpr/ml/PhaseTimers.h"
 #include "gpr/neb/OCINEBController.h"
 #include "gpr/neb/OracleStencil.h"
+#include "gpr/neb/VibrationalIndexGate.h"
 #include "gpr/auxiliary/ReactiveAtomTypes.h"
 #include "gpr/optimization/FragmentRotations.h"
 #include "gpr/optimization/StencilIndex.h"
@@ -2695,7 +2696,30 @@ bool measureDimerOracleStencil(const CliArgs& cli,
     std::vector<int> numbers(atoms.atomicNrs.data(),
                              atoms.atomicNrs.data() + atoms.atomicNrs.size());
     int local_calls = 0;
+    const auto handed = gpr::neb::readForceStopHandoff(
+        cli.gp_seed_archive, positions.row(0).transpose());
     const auto oracle = [&](const Eigen::VectorXd& point) {
+        if (handed && handed->positions.cols() > 0 &&
+            handed->gradients.rows() == handed->positions.cols()) {
+            Eigen::Index nearest = 0;
+            double best = std::numeric_limits<double>::infinity();
+            for (Eigen::Index col = 0; col < handed->positions.cols(); ++col) {
+                const double distance =
+                    (handed->positions.col(col) - point).norm();
+                if (distance < best) {
+                    best = distance;
+                    nearest = col;
+                }
+            }
+            if (best <= 1e-6 * (1.0 + point.norm())) {
+                const double energy =
+                    nearest < static_cast<Eigen::Index>(handed->energies.size())
+                        ? handed->energies[static_cast<std::size_t>(nearest)]
+                        : 0.0;
+                return std::pair<double, Eigen::VectorXd>{
+                    energy, handed->gradients.row(nearest).transpose()};
+            }
+        }
         double energy = 0.0;
         Eigen::VectorXd forces(point.size());
         ++local_calls;
