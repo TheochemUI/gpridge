@@ -2874,11 +2874,96 @@ static int runGprd(int argc, char** argv)
             atomic_dimer.getConverged() &&
             atomic_dimer.getFinalForceNormForConvergence() <
                 atomic_dimer.getConvergenceForce();
-        if (cli.oracle_stencil_output.empty() || force_already_under_tolerance) {
-            // The measured midpoint is the result. A validation stencil or
-            // another relaxation would be a force call after the tolerance
-            // has already been met.
+        const gpr::optim::ForceStopStencilPlan force_stop =
+            gpr::optim::planForceStopStencil(!cli.oracle_stencil_output.empty());
+        if (!force_stop.measure_stencil) {
             reportDimerSearch(atomic_dimer);
+            return;
+        }
+        if (force_already_under_tolerance && !force_stop.resume_force_loop) {
+            // The force loop has stopped. One Cartesian stencil certifies
+            // the geometry. More than one negative mode is refined along
+            // those modes only, then certified by one more stencil. The
+            // force loop does not start again.
+            long index_check_calls = 0;
+            const auto species = [&]() {
+                const auto& atoms = atomic_dimer.atoms_config;
+                return std::vector<int>(
+                    atoms.atomicNrs.data(),
+                    atoms.atomicNrs.data() + atoms.atomicNrs.size());
+            };
+            const auto measure_once = [&](StencilVerdict& verdict) {
+                return measureDimerOracleStencil(
+                    cli, atomic_dimer, validation_cell, potential, &verdict);
+            };
+            const auto accept = [&](const StencilVerdict& verdict,
+                                    bool measured) {
+                const bool first_order =
+                    measured && verdict.certified && !verdict.higher_order &&
+                    verdict.stencil.complete();
+                if (!gpr::optim::forceStopStencilCertifies(true, measured,
+                                                          first_order))
+                    return false;
+                oracle_stencil_ok = publishDimerOracleStencil(
+                    cli, verdict.stencil, species(), validation_cell,
+                    verdict.stencil_calls, &verdict);
+                return oracle_stencil_ok;
+            };
+            const auto count_refused = [&](const StencilVerdict& verdict) {
+                index_check_calls += static_cast<long>(verdict.stencil_calls) +
+                                     static_cast<long>(verdict.refinement_calls);
+            };
+            StencilVerdict verdict;
+            const bool measured = measure_once(verdict);
+            if (shouldReportProcessStatus())
+                std::cout << "Force tolerance stop: one Cartesian stencil"
+                          << " first_order=" << (measured && verdict.certified)
+                          << " higher_order=" << verdict.higher_order << ".\n";
+            if (accept(verdict, measured)) {
+                reportDimerSearch(atomic_dimer, index_check_calls);
+                return;
+            }
+            count_refused(verdict);
+            const Eigen::Index dof =
+                atomic_dimer.getFinalCoordOfMidPoint().size();
+            // A higher-order stencil is refined along its soft modes and
+            // measured again. One more pass covers a ridge the first walk
+            // leaves still higher-order (16_oxirane seed 45). The force
+            // loop stays stopped.
+            constexpr int max_soft_refinements = 2;
+            StencilVerdict current = std::move(verdict);
+            bool have = measured;
+            for (int refinement = 0;
+                 force_stop.refine_soft_modes && have && current.higher_order &&
+                 refinement < max_soft_refinements &&
+                 current.cartesian_hessian.rows() == dof &&
+                 current.cartesian_hessian.cols() == dof;
+                 ++refinement) {
+                if (shouldReportProcessStatus())
+                    std::cout << "Force tolerance stop: higher-order stencil; "
+                                 "refining along the soft modes.\n";
+                const bool refined =
+                    atomic_dimer.refineSaddleFromMeasuredHessian(
+                        current.cartesian_hessian, potential, nullptr,
+                        current.resolution);
+                if (!refined) break;
+                if (atomic_dimer.getFinalForceNormForConvergence() <
+                    atomic_dimer.getConvergenceForce())
+                    atomic_dimer.execute(potential);
+                if (!(atomic_dimer.getConverged() &&
+                      atomic_dimer.getFinalForceNormForConvergence() <
+                          atomic_dimer.getConvergenceForce()))
+                    break;
+                StencilVerdict again;
+                have = measure_once(again);
+                if (accept(again, have)) {
+                    reportDimerSearch(atomic_dimer, index_check_calls);
+                    return;
+                }
+                count_refused(again);
+                current = std::move(again);
+            }
+            reportDimerSearch(atomic_dimer, index_check_calls);
             return;
         }
         // The complete stencil is the acceptance measurement. A midpoint it

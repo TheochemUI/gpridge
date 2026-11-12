@@ -933,3 +933,28 @@ TEST(PhysicalCurvatureBasis, EmptyAndSingleAtomSpacesHaveExplicitDimensions)
         gpr::optim::massWeightedPhysicalCurvatureBasis(invalid, config),
         std::invalid_argument);
 }
+
+// 0fa3c694 stopped when the true force was under tolerance and left a
+// requested Cartesian stencil unmeasured, so the process exited uncertified.
+// The force loop stays stopped. The stencil is measured once and certifies
+// a first-order saddle. A higher-order stencil is not certified yet.
+TEST(ForceStopStencil, UnmeasuredRequestedStencilExitsUncertified)
+{
+    const auto requested = gpr::optim::planForceStopStencil(true);
+    EXPECT_TRUE(requested.measure_stencil);
+    EXPECT_FALSE(requested.resume_force_loop);
+    EXPECT_TRUE(requested.refine_soft_modes);
+    EXPECT_FALSE(gpr::optim::forceStopStencilCertifies(
+        /*stencil_requested=*/true, /*measured=*/false,
+        /*first_order=*/false));
+    EXPECT_TRUE(
+        gpr::optim::forceStopStencilCertifies(true, /*measured=*/true,
+                                              /*first_order=*/true));
+    EXPECT_FALSE(
+        gpr::optim::forceStopStencilCertifies(true, /*measured=*/true,
+                                              /*first_order=*/false));
+    const auto bare = gpr::optim::planForceStopStencil(false);
+    EXPECT_FALSE(bare.measure_stencil);
+    EXPECT_FALSE(bare.resume_force_loop);
+    EXPECT_TRUE(gpr::optim::forceStopStencilCertifies(false, false, false));
+}
