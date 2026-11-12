@@ -851,6 +851,35 @@ SubspaceRitzProbe probeSubspaceRitz(const Eigen::VectorXd& center,
     return out;
 }
 
+/// What happens once a true force is already under tolerance.
+/// A requested stencil is measured once and certifies the geometry.
+/// The force loop does not start again. More than one negative mode
+/// allows a single step along a soft mode and one more stencil, not a
+/// second search.
+struct ForceStopStencilPlan {
+    bool measure_stencil = false;
+    bool resume_force_loop = false;
+    bool refine_soft_modes = false;
+};
+
+inline ForceStopStencilPlan planForceStopStencil(bool stencil_requested)
+{
+    ForceStopStencilPlan plan;
+    plan.measure_stencil = stencil_requested;
+    plan.resume_force_loop = false;
+    plan.refine_soft_modes = stencil_requested;
+    return plan;
+}
+
+/// `0fa3c694` left a requested stencil unmeasured and exited uncertified.
+/// Certification requires that stencil, and a first-order result.
+inline bool forceStopStencilCertifies(bool stencil_requested, bool measured,
+                                      bool first_order) noexcept
+{
+    if (!stencil_requested) return true;
+    return measured && first_order;
+}
+
 }  // namespace gpr::optim
 
 #endif

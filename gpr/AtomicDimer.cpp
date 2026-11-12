@@ -3140,6 +3140,15 @@ bool AtomicDimer::restartAlongWeakMode(const Eigen::VectorXd& direction,
         retainMeasuredNegativeSubspace(cartesian_hessian, moved.R);
     if (getFinalOrientation().size() == dof)
         orient_init = getFinalOrientation();
+    // The step is a finished geometry. A force still under tolerance is
+    // the result; the caller measures one stencil there instead of
+    // opening another force loop.
+    middle_point_final = moved;
+    if (forceNormForConvergence(moved) < stop_citeria_dimer.force) {
+        final_converged_ = true;
+        relaxation_termination_reason_ =
+            DimerRelaxationTerminationReason::ForceConverged;
+    }
     log_man << "Weak-mode restart: the complete stencil cannot certify the "
                "weak modes positive; continuing "
             << length << " along the softest one.\n";
