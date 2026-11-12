@@ -478,6 +478,8 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
         outcome.calls = measured.calls;
         outcome.measurements = 1;
         outcome.resume_force_loop = false;
+        outcome.needs_min_mode_escape =
+            measured.measured && measured.higher_order && !outcome.certified;
     } else {
         outcome = gpr::optim::runForceStopCertificate(
             measure_once,
@@ -497,6 +499,46 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                 std::cout << "[neb] force-stop stencil: one soft-mode step\n";
                 return 1;
             });
+        // The soft-mode steps stay inside the negative well. Leave along
+        // the extra negative mode, doubling the displacement, and certify
+        // the point that is reached. A following saddle does this itself.
+        double length = latest.step.norm();
+        Eigen::VectorXd direction =
+            latest.step.size() == climbing.positions.size() && length > 0.0
+                ? latest.step / length
+                : Eigen::VectorXd();
+        for (int escape = 0;
+             outcome.needs_min_mode_escape &&
+             escape < gpr::optim::forceStopMinModeEscapes() &&
+             direction.size() == climbing.positions.size();
+             ++escape) {
+            length *= 2.0;
+            const Eigen::VectorXd trial = climbing.positions + length * direction;
+            const auto sample = oracle(trial);
+            if (!std::isfinite(sample.first) ||
+                sample.second.size() != trial.size() || !sample.second.allFinite())
+                break;
+            climbing.positions = trial;
+            climbing.energy = sample.first;
+            climbing.gradient = sample.second;
+            climbing.evaluated = true;
+            std::cout << "[neb] force-stop stencil: min-mode escape\n";
+            const gpr::optim::ForceStopMeasurement measured = measure_once();
+            outcome.calls += measured.calls + 1;
+            outcome.measurements += 1;
+            outcome.measured = measured.measured;
+            outcome.higher_order = measured.higher_order;
+            outcome.first_order = measured.measured && measured.first_order &&
+                                  !measured.higher_order;
+            outcome.certified = gpr::optim::forceStopStencilCertifies(
+                measured.measured, outcome.first_order);
+            outcome.needs_min_mode_escape =
+                measured.measured && measured.higher_order && !outcome.certified;
+            // Keep the grown length. The new stencil's step is one finite
+            // difference, and resetting to it walks in place.
+            if (latest.step.size() == direction.size() && latest.step.norm() > 0.0)
+                direction = latest.step / latest.step.norm();
+        }
     }
     result.force_stop_certificate_calls = outcome.calls;
     result.oracle_calls += outcome.calls;
