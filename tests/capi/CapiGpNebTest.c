@@ -257,7 +257,7 @@ int main(void)
         CHECK(report.callback_calls == state.calls);
         CHECK(state.nonfinite == 0);
         CHECK(state.calls < plain_calls);
-        CHECK(state.calls == 32);
+        CHECK(state.calls == 38);
         CHECK(fabs(report.barrier - plain_barrier) < 0.02);
         check_saddle(gp, initial, plain_saddle[2]);
         gpr_neb_result_destroy(gp);
@@ -281,7 +281,7 @@ int main(void)
             CHECK(report.callback_calls == state.calls);
             CHECK(state.nonfinite == 0);
             CHECK(state.calls < plain_calls);
-            CHECK(state.calls == 32);
+            CHECK(state.calls == 38);
             CHECK(fabs(report.barrier - plain_barrier) < 0.02);
             check_saddle(gp, initial, plain_saddle[2]);
             gpr_neb_result_destroy(gp);
@@ -311,7 +311,7 @@ int main(void)
             CHECK(state.nonfinite == 0);
             CHECK(report.callback_calls >= report.oracle_calls);
             CHECK(state.calls < plain_calls);
-            CHECK(state.calls == 24);
+            CHECK(state.calls == 30);
             CHECK(fabs(report.barrier - plain_barrier) < 0.02);
             check_saddle(gp, initial, plain_saddle[2]);
             gpr_neb_result_destroy(gp);

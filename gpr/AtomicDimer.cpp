@@ -11,6 +11,8 @@
  */
 
 #include "AtomicDimer.h"
+#include "neb/OracleStencil.h"
+#include "neb/VibrationalIndexGate.h"
 
 #include <Eigen/Eigenvalues>
 #include <algorithm>
@@ -5776,6 +5778,83 @@ void AtomicDimer::callGeneralPotentialFromEON(
         gpr::ScopedPhaseTimer oracle_timer(gpr::PhaseTimers::oracle_seconds);
         potential.force(N, R, atomicNrs, F, U, nullptr /*variance*/, box);
     }
+}
+
+bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
+                                      double step, int& calls)
+{
+    calls = 0;
+    if (!(step > 0.0) || !std::isfinite(step)) return true;
+    const Eigen::VectorXd origin = getFinalCoordOfMidPoint();
+    const Eigen::Index dof = origin.size();
+    if (dof < 6 || dof % 3 != 0 || !origin.allFinite()) return true;
+    const Eigen::Index n_atoms = dof / 3;
+    if (static_cast<Eigen::Index>(atoms_config.atomicNrs.size()) < n_atoms)
+        return true;
+    const double box[9] = {
+        cell_dimensions[0](0), cell_dimensions[0](1), cell_dimensions[0](2),
+        cell_dimensions[1](0), cell_dimensions[1](1), cell_dimensions[1](2),
+        cell_dimensions[2](0), cell_dimensions[2](1), cell_dimensions[2](2)};
+    const int* numbers = atoms_config.atomicNrs.data();
+    const auto oracle = [&](const Eigen::VectorXd& point) {
+        double energy = 0.0;
+        Eigen::VectorXd forces(point.size());
+        potential.force(static_cast<long>(n_atoms), point.data(), numbers,
+                        forces.data(), &energy, nullptr, box);
+        return std::pair<double, Eigen::VectorXd>{energy, -forces};
+    };
+    Eigen::VectorXd masses = Eigen::VectorXd::Ones(n_atoms);
+    if (atoms_config.atomic_masses.size() == n_atoms)
+        masses = atoms_config.atomic_masses;
+    gpr::neb::VibrationalIndexMeasurement latest;
+    const auto outcome = gpr::optim::runForceStopCertificate(
+        [&]() {
+            gpr::optim::ForceStopMeasurement measured;
+            const Eigen::VectorXd center = getFinalCoordOfMidPoint();
+            const auto stencil = gpr::neb::evaluateCartesianOracleStencil(
+                center, step, oracle);
+            measured.calls =
+                stencil.complete()
+                    ? static_cast<int>(stencil.positions.cols())
+                    : 0;
+            calls += measured.calls;
+            if (!stencil.complete()) return measured;
+            Eigen::MatrixXd columns(center.size(), center.size());
+            for (Eigen::Index j = 0; j < center.size(); ++j)
+                columns.col(j) =
+                    (stencil.observations.gradient.row(2 * j + 1) -
+                     stencil.observations.gradient.row(2 * j + 2))
+                        .transpose() /
+                    (2.0 * step);
+            latest = gpr::neb::indexFromCartesianColumns(
+                columns, center, masses, step, nullptr);
+            measured.measured = latest.measured;
+            measured.first_order = latest.pass;
+            measured.higher_order = latest.negative > 1;
+            return measured;
+        },
+        [&]() {
+            if (latest.step.size() != getFinalCoordOfMidPoint().size())
+                return -1;
+            gpr::Observation moved;
+            moved.R.resize(1, latest.step.size());
+            moved.R.row(0) =
+                (getFinalCoordOfMidPoint() + latest.step).transpose();
+            callGeneralPotentialFromEON(cell_dimensions, moved, potential);
+            ++calls;
+            if (moved.E.size() != 1 || !moved.G.allFinite()) return -1;
+            middle_point_final = moved;
+            middle_point_init = moved;
+            if (forceNormForConvergence(moved) < stop_citeria_dimer.force) {
+                final_converged_ = true;
+                relaxation_termination_reason_ =
+                    DimerRelaxationTerminationReason::ForceConverged;
+            } else {
+                final_converged_ = false;
+            }
+            return 1;
+        });
+    return !outcome.measured || outcome.certified;
 }
 
 void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(

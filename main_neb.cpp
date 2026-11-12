@@ -4969,10 +4969,40 @@ static int runGprn(int argc, char** argv)
                                  .count();
     const double search_oracle_seconds = g_oracle_seconds;
     bool oracle_stencil_ok = cli.oracle_stencil_output == nullptr;
-    if (cli.oracle_stencil_output && result.path &&
+    const bool force_stop_stencil = result.force_stop_certificate_calls > 0 &&
+                                    result.force_stop_positions.cols() > 0;
+    if (cli.oracle_stencil_output && force_stop_stencil && writer_rank == 0) {
+        gpr::neb::CartesianOracleStencil stencil;
+        stencil.positions = result.force_stop_positions;
+        stencil.displacement = result.force_stop_displacement;
+        stencil.wall_seconds = result.force_stop_wall_s;
+        stencil.center_reused = result.force_stop_center_reused;
+        stencil.observations.gradient = result.force_stop_gradients;
+        stencil.observations.energy.assign(
+            result.force_stop_energies.data(),
+            result.force_stop_energies.data() + result.force_stop_energies.size());
+        stencil.observations.valid.assign(
+            static_cast<std::size_t>(stencil.positions.cols()), 1);
+        int written = 1;
+        try {
+            gpr::neb::writeCartesianOracleStencil(
+                cli.oracle_stencil_output, stencil, reactant.atomic_numbers,
+                reactant.box, result.force_stop_certificate_calls);
+        } catch (const std::exception& error) {
+            std::cerr << error.what() << '\n';
+            written = 0;
+        }
+        std::cout << "Cartesian validation stencil: calls="
+                  << result.force_stop_certificate_calls
+                  << " wall_s=" << stencil.wall_seconds
+                  << " complete=" << stencil.complete() << '\n';
+        oracle_stencil_ok = written && stencil.complete() &&
+                            result.force_stop_certified;
+    } else if (cli.oracle_stencil_output && result.path &&
         (oci.dimer_ran ? oci.dimer_converged : result.converged) &&
         result.max_energy_image > 0 &&
-        result.max_energy_image < result.path->numImages()) {
+        result.max_energy_image < result.path->numImages() &&
+        !force_stop_stencil) {
         const int calls_before =
             gpr::neb::reduceOracleProviderCalls(oracle_calls);
         const auto stencil = gpr::neb::evaluateCartesianOracleStencil(

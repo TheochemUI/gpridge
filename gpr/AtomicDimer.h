@@ -547,6 +547,12 @@ public:
      * the object of \e Matter class (in a case of coupling with EON)
      */
     void execute(pot::PotentialWrapper& general_potential);
+    /// One Cartesian stencil after the force loop has stopped, then a
+    /// soft-mode refinement when that stencil is higher-order. `calls`
+    /// counts those evaluations. True when the stencil certifies a
+    /// first-order saddle, or when no stencil could be measured.
+    bool certifyStoppedForce(pot::PotentialWrapper& potential, double step,
+                             int& calls);
 
     /**
      * @brief Whether the atoms configuration holds the moving-atom set that
