@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <filesystem>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -186,7 +187,7 @@ void expectHigherOrderStopEscapesToFirstOrder(
 
 }  // namespace
 
-TEST(VibrationalIndexPath, HigherOrderForceStopHandsOffAndMeasuresOnce)
+TEST(VibrationalIndexPath, HigherOrderForceStopDefersToTheSaddle)
 {
     gpr::neb::resetForceStopStencilCache();
     Surface surface;
@@ -207,18 +208,66 @@ TEST(VibrationalIndexPath, HigherOrderForceStopHandsOffAndMeasuresOnce)
     EXPECT_TRUE(result.converged);
     EXPECT_FALSE(result.index_refused);
     EXPECT_TRUE(result.force_stop_hand_off);
+    EXPECT_TRUE(result.force_stop_deferred);
     EXPECT_FALSE(result.force_stop_certified);
     EXPECT_FALSE(result.index_continue);
-    EXPECT_GT(result.force_stop_certificate_calls, 0);
-    // One stencil: 3 atoms, the center gradient reused, two calls per
-    // coordinate. A second and third stencil would be at least twice that.
-    EXPECT_LE(result.force_stop_certificate_calls, 18);
+    // The saddle owns the index. A Cartesian stencil here ends unresolved
+    // and is measured again after the saddle moves.
+    EXPECT_EQ(result.force_stop_certificate_calls, 0);
     const int after_search = calls;
     gpr::neb::NEBOracle neb_oracle = oracle;
     gpr::neb::certifyForceStoppedNeb(result, neb_oracle, config, nullptr);
     EXPECT_EQ(calls, after_search);
     EXPECT_EQ(result.force_stop_certificate_calls, 0);
     EXPECT_TRUE(result.force_stop_hand_off);
+}
+
+TEST(VibrationalIndexPath, HandoffSeedsTheModeAndKeepsTheRows)
+{
+    const auto dir =
+        std::filesystem::temp_directory_path() / "gpridge-force-stop-handoff";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    gpr::neb::GPNEBResult result;
+    result.force_stop_hand_off = true;
+    result.force_stop_inconclusive = true;
+    result.force_stop_positions.resize(3, 2);
+    result.force_stop_positions.col(0) << 0.0, 0.0, 0.0;
+    result.force_stop_positions.col(1) << 0.01, 0.0, 0.0;
+    result.force_stop_gradients.resize(2, 3);
+    result.force_stop_gradients.row(0) << 0.0, 0.0, 0.0;
+    result.force_stop_gradients.row(1) << 0.2, 0.0, 0.0;
+    result.force_stop_energies.resize(2);
+    result.force_stop_energies << -1.0, -0.9;
+    result.force_stop_modes.resize(3, 1);
+    result.force_stop_modes.col(0) << 0.0, 2.0, 0.0;
+    result.force_stop_displacement = 0.01;
+    gpr::neb::writeForceStopHandoff(dir.string(), result);
+    const auto handed = gpr::neb::readForceStopHandoff(
+        dir.string(), result.force_stop_positions.col(0));
+    ASSERT_TRUE(handed.has_value());
+    EXPECT_TRUE(handed->inconclusive);
+    EXPECT_FALSE(handed->deferred);
+    ASSERT_EQ(handed->lowest_modes.cols(), 1);
+    gpr::Coord orient(1, 3);
+    orient << 1.0, 0.0, 0.0;
+    EXPECT_TRUE(gpr::neb::seedDimerModeFromForceStop(orient, *handed));
+    EXPECT_NEAR(orient(0, 0), 0.0, 1e-12);
+    EXPECT_NEAR(orient(0, 1), 1.0, 1e-12);
+    gpr::Observation observations;
+    observations.R.resize(1, 3);
+    observations.E.resize(1, 1);
+    observations.G.resize(1, 3);
+    observations.R.row(0) = result.force_stop_positions.col(0).transpose();
+    observations.E(0, 0) = -1.0;
+    observations.G.row(0) = result.force_stop_gradients.row(0);
+    EXPECT_EQ(gpr::neb::appendForceStopObservations(observations, *handed), 1);
+    EXPECT_EQ(observations.R.rows(), 2);
+    EXPECT_EQ(gpr::neb::appendForceStopObservations(observations, *handed), 0);
+    Eigen::VectorXd moved = result.force_stop_positions.col(0);
+    moved(0) += 1.0;
+    EXPECT_FALSE(gpr::neb::readForceStopHandoff(dir.string(), moved).has_value());
+    std::filesystem::remove_all(dir);
 }
 
 TEST(VibrationalIndexPath, GpNebRefusesAnIndexTwoClimbingImage)

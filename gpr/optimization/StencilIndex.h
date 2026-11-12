@@ -892,14 +892,37 @@ SubspaceRitzProbe probeSubspaceRitz(const Eigen::VectorXd& center,
 /// branch on this value: dimer, min-mode, NEB and OCI-NEB share one plan.
 enum class SaddleSearchFamily { Dimer, MinMode, Neb, OciNeb };
 
+/// What the caller already knows about the stopped geometry. The family
+/// does not change the plan: dimer, min-mode, NEB and OCI-NEB share it,
+/// and a cell name is not an input.
+struct ForceStopStencilQuery {
+    SaddleSearchFamily family = SaddleSearchFamily::Dimer;
+    /// A later saddle stage owns the index. This stage's force stop is
+    /// not the certificate.
+    bool following_stage_owns_certificate = false;
+    /// Finite-difference columns at this geometry were already paid for.
+    bool columns_already_measured = false;
+};
+
 /// What happens once a true force is already under tolerance.
 /// One stencil is measured and certifies the geometry. The force loop
 /// does not start again. More than one negative mode is refined along
 /// the soft modes only, then measured again.
+/// A following saddle does not buy that stencil: the columns measured
+/// on the band end unresolved, and the saddle measures its own stencil
+/// after it moves. Columns already in hand are not requested again.
 struct ForceStopStencilPlan {
     bool measure_stencil = true;
     bool resume_force_loop = false;
     bool refine_soft_modes = true;
+    /// Do not measure. The following saddle certifies the point it reaches.
+    bool defer_certificate = false;
+    /// A prior measurement at this geometry stands. `measure` is not
+    /// called for those columns.
+    bool reuse_columns = false;
+    /// The prior measurement, when it does not certify, is the following
+    /// stage's starting data.
+    bool hand_off = false;
 };
 
 struct ForceStopMeasurement {
@@ -907,6 +930,18 @@ struct ForceStopMeasurement {
     bool first_order = false;
     bool higher_order = false;
     int calls = 0;
+    /// Cartesian Hessian actions, one column per coordinate. Empty when
+    /// the caller only counted the index.
+    Eigen::MatrixXd hessian;
+    /// Lowest Cartesian modes, one column each, lowest curvature first.
+    /// Empty until a stencil produced them.
+    Eigen::MatrixXd lowest_modes;
+    /// Stencil geometries (columns) and gradients (rows) already paid for.
+    Eigen::VectorXd center;
+    Eigen::MatrixXd positions;
+    Eigen::MatrixXd gradients;
+    Eigen::VectorXd energies;
+    double step = 0.0;
 };
 
 struct ForceStopCertificateResult {
@@ -923,7 +958,23 @@ struct ForceStopCertificateResult {
     /// certifies the point it reaches. A following saddle owns the escape
     /// when the band handed the stencil off.
     bool needs_min_mode_escape = false;
+    /// This stage did not measure. The following saddle certifies.
+    bool deferred_to_following_stage = false;
+    /// The measurement was a prior stencil at this geometry. Its columns
+    /// were not requested again.
+    bool reused_columns = false;
+    /// A following saddle receives `handed`.
+    bool hand_off = false;
+    ForceStopMeasurement handed;
 };
+
+/// A measured stencil that is not index-one. Higher-order and unresolved
+/// both qualify: neither certifies the stopped geometry.
+inline bool forceStopMeasurementInconclusiveOrHigher(
+    const ForceStopMeasurement& measured) noexcept
+{
+    return measured.measured && !measured.first_order;
+}
 
 /// How many soft-mode refinements follow a higher-order stencil.
 /// One walk, then a fresh stencil. A second walk was still higher-order
@@ -956,10 +1007,81 @@ inline bool sameStencilGeometry(const Eigen::VectorXd& first,
 /// Min-mode escapes after a higher-order certificate, for every search.
 inline constexpr int forceStopMinModeEscapes() noexcept { return 16; }
 
-inline ForceStopStencilPlan planForceStopStencil(
-    SaddleSearchFamily /*family*/ = SaddleSearchFamily::Dimer)
+inline ForceStopStencilPlan planForceStopStencil(ForceStopStencilQuery query)
 {
-    return {};
+    ForceStopStencilPlan plan;
+    // The family is recorded so a caller can show the plan does not
+    // branch on it. It is not a switch.
+    (void)query.family;
+    if (query.columns_already_measured) {
+        plan.measure_stencil = false;
+        plan.reuse_columns = true;
+        plan.refine_soft_modes = !query.following_stage_owns_certificate;
+        plan.hand_off = query.following_stage_owns_certificate;
+        return plan;
+    }
+    if (query.following_stage_owns_certificate) {
+        // The band stencil on a following saddle is not the certificate.
+        // It ends with unresolved modes and is measured again after the
+        // saddle moves. Hand the climbing image over and measure once,
+        // at the final saddle.
+        plan.measure_stencil = false;
+        plan.refine_soft_modes = false;
+        plan.defer_certificate = true;
+        plan.hand_off = true;
+    }
+    return plan;
+}
+
+inline ForceStopStencilPlan planForceStopStencil(
+    SaddleSearchFamily family = SaddleSearchFamily::Dimer)
+{
+    ForceStopStencilQuery query;
+    query.family = family;
+    return planForceStopStencil(query);
+}
+
+/// True when `query` is a column already stored at `held`. A later
+/// certificate at an unchanged geometry uses the stored gradient.
+inline Eigen::Index forceStopHeldColumn(const Eigen::MatrixXd& held,
+                                        const Eigen::VectorXd& query,
+                                        double relative = 1e-6)
+{
+    if (held.rows() != query.size() || held.cols() == 0 || !query.allFinite())
+        return -1;
+    Eigen::Index nearest = -1;
+    double best = std::numeric_limits<double>::infinity();
+    for (Eigen::Index col = 0; col < held.cols(); ++col) {
+        if (!held.col(col).allFinite()) continue;
+        const double distance = (held.col(col) - query).norm();
+        if (distance < best) {
+            best = distance;
+            nearest = col;
+        }
+    }
+    if (nearest < 0 || !(best <= relative * (1.0 + query.norm()))) return -1;
+    return nearest;
+}
+
+/// Lowest Cartesian modes of a measured Hessian, lowest curvature first.
+inline Eigen::MatrixXd forceStopLowestModes(const Eigen::MatrixXd& columns,
+                                            const Eigen::VectorXd& positions,
+                                            const Eigen::VectorXd& masses,
+                                            Eigen::Index count)
+{
+    const StencilIndex index = analyzeStencilIndex(columns, positions, masses);
+    if (!index.valid || index.modes.cols() == 0 || count <= 0) return {};
+    const Eigen::Index n = std::min(count, index.modes.cols());
+    Eigen::VectorXd root(positions.size());
+    for (Eigen::Index k = 0; k < positions.size(); ++k)
+        root(k) = std::sqrt(masses(k / 3));
+    Eigen::MatrixXd cartesian(positions.size(), n);
+    for (Eigen::Index j = 0; j < n; ++j) {
+        Eigen::VectorXd direction = index.modes.col(j).cwiseQuotient(root);
+        const double norm = direction.norm();
+        cartesian.col(j) = norm > 0.0 ? direction / norm : direction;
+    }
+    return cartesian;
 }
 
 /// An unmeasured stop is uncertified. `0fa3c694` returned there.
@@ -978,28 +1100,78 @@ inline bool forceStopStencilCertifies(bool measured, bool first_order) noexcept
 /// point inside the force tolerance, and a positive call count when the
 /// point has to be measured again. A higher-order result that survives
 /// that walk sets `needs_min_mode_escape`. The force loop is not resumed.
+/// A following saddle defers the stencil. A prior measurement at this
+/// geometry is the hand-off: its columns are not requested again, and an
+/// inconclusive or higher-order reading is given to that saddle.
 template <typename Measure, typename Refine>
-ForceStopCertificateResult runForceStopCertificate(Measure measure,
-                                                  Refine refine)
+ForceStopCertificateResult runForceStopCertificate(
+    Measure measure, Refine refine,
+    ForceStopStencilPlan plan = planForceStopStencil(),
+    const ForceStopMeasurement* prior = nullptr)
 {
-    const ForceStopStencilPlan plan = planForceStopStencil();
     ForceStopCertificateResult out;
     out.resume_force_loop = plan.resume_force_loop;
     const auto finish = [&]() {
-        out.needs_min_mode_escape =
-            out.measured && out.higher_order && !out.certified;
+        out.needs_min_mode_escape = out.measured && out.higher_order &&
+                                    !out.certified && !out.hand_off;
         return out;
     };
+    const bool have_prior =
+        plan.reuse_columns && prior != nullptr && prior->measured;
+    if (plan.defer_certificate && !have_prior) {
+        out.deferred_to_following_stage = true;
+        out.hand_off = true;
+        return out;
+    }
     bool measure_now = true;
     for (int pass = 0;; ++pass) {
         if (measure_now) {
-            const ForceStopMeasurement got = measure();
+            ForceStopMeasurement got;
+            if (pass == 0 && have_prior) {
+                const bool inconclusive =
+                    prior->measured && !prior->first_order &&
+                    !prior->higher_order;
+                const bool hand_reading =
+                    plan.hand_off &&
+                    (inconclusive || prior->higher_order || prior->first_order);
+                // The stored columns are the measurement. A final stage
+                // whose prior is only unresolved still asks `measure` for
+                // new displacements; that callback must not repeat these
+                // columns.
+                if (hand_reading || prior->first_order ||
+                    prior->higher_order) {
+                    got = *prior;
+                    got.calls = 0;
+                    out.reused_columns = true;
+                } else if (plan.measure_stencil) {
+                    got = measure();
+                    out.reused_columns = true;
+                } else {
+                    got = *prior;
+                    got.calls = 0;
+                    out.reused_columns = true;
+                }
+            } else {
+                if (!plan.measure_stencil && pass == 0) return finish();
+                got = measure();
+            }
             out.measured = got.measured;
             out.higher_order = got.higher_order;
             out.first_order =
                 got.measured && got.first_order && !got.higher_order;
             out.measurements += 1;
             out.calls += got.calls;
+            if (pass == 0) out.handed = got;
+            const bool inconclusive =
+                got.measured && !out.first_order && !out.higher_order;
+            if (plan.hand_off && pass == 0 && have_prior &&
+                (inconclusive || got.higher_order)) {
+                out.hand_off = true;
+                out.certified = false;
+                out.handed = got;
+                out.handed.calls = 0;
+                return finish();
+            }
             if (forceStopStencilCertifies(got.measured, out.first_order)) {
                 out.certified = true;
                 return finish();
