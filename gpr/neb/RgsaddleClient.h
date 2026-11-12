@@ -117,6 +117,17 @@ public:
                         int64_t n_excluded, const double* excluded,
                         rgsaddle_hessian_fn hessian, void* user, double* force,
                         rgsaddle_kappa_report_t* report);
+    /// rgsaddle_armijo_step (ABI minor 36). Optional; older libraries
+    /// load without it.
+    [[nodiscard]] bool hasArmijoStep() const noexcept
+    {
+        return loaded() && armijo_step_ != nullptr;
+    }
+    int armijoStep(const rgsaddle_armijo_config_t* config, int64_t n_atoms,
+                   double* position, double* mode, double* length,
+                   double* alpha_prev, double* beta_prev,
+                   rgsaddle_surface_fn surface, void* user,
+                   rgsaddle_armijo_report_t* report);
     [[nodiscard]] uint32_t abiMajor() const noexcept
     {
         return major_;
@@ -160,6 +171,7 @@ private:
     using mmode_free_fn = decltype(&rgsaddle_minmode_free);
     using mmode_force_gate_fn = decltype(&rgsaddle_minmode_set_force_gate);
     using kappa_force_fn = decltype(&rgsaddle_kappa_dimer_force);
+    using armijo_step_fn = decltype(&rgsaddle_armijo_step);
 
     band_create_fn band_create_ = nullptr;
     band_step_fn band_step_ = nullptr;
@@ -187,6 +199,7 @@ private:
     mmode_free_fn mmode_free_ = nullptr;
     mmode_force_gate_fn mmode_force_gate_ = nullptr;
     kappa_force_fn kappa_force_ = nullptr;
+    armijo_step_fn armijo_step_ = nullptr;
 };
 
 /// ActiveGP as dest PointSurface. user is ActiveGpRgsaddleUser*.

@@ -25,6 +25,8 @@ typedef rgsaddle_sella_saddle_config_t gpr_rgsaddle_sella_saddle_config_t;
 typedef rgsaddle_index1_config_t gpr_rgsaddle_index1_config_t;
 typedef rgsaddle_kappa_config_t gpr_rgsaddle_kappa_config_t;
 typedef rgsaddle_kappa_report_t gpr_rgsaddle_kappa_report_t;
+typedef rgsaddle_armijo_config_t gpr_rgsaddle_armijo_config_t;
+typedef rgsaddle_armijo_report_t gpr_rgsaddle_armijo_report_t;
 typedef rgsaddle_hessian_fn gpr_rgsaddle_hessian_fn;
 
 #endif

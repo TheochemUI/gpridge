@@ -1232,6 +1232,13 @@ escape_runtime_fixture = shared_library(
     install: false,
 )
 test_env.set('GPR_TEST_RGSADDLE_LIBRARY', escape_runtime_fixture.full_path())
+armijo_runtime_fixture = shared_library(
+    'armijo_runtime_fixture',
+    'gpr/neb/ArmijoRuntimeFixture.cpp',
+    dependencies: gpr_optim_dep.partial_dependency(includes: true),
+    install: false,
+)
+test_env.set('GPR_TEST_ARMIJO_LIBRARY', armijo_runtime_fixture.full_path())
 fake_engine = shared_library(
     'fake_engine',
     'gpr/potentials/FakeEngine.cpp',
@@ -1265,7 +1272,7 @@ foreach test : test_array
     elif test.get(0) in ['test_engine_potential', 'test_engine_registry']
         runtime_dependencies += fake_engine
     elif test.get(0) == 'test_atomic_dimer'
-        runtime_dependencies += escape_runtime_fixture
+        runtime_dependencies += [escape_runtime_fixture, armijo_runtime_fixture]
     elif test.get(0) == 'test_rgsaddle_client'
         runtime_dependencies += rgsaddle_abi_fixtures
     endif

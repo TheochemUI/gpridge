@@ -8432,7 +8432,7 @@ void AtomicDimerTest::verifyProjectedStepContractsToTheSurrogateSaddle()
     midpoint.R = reference + 0.02 * axis + 0.02 * across;
     dimer.calculateApproximatePotential(midpoint);
     ASSERT_EQ(midpoint.G.cols(), reference.cols());
-    const auto [mode, curvature] =
+    auto [mode, curvature] =
         dimer.estimateLowestModeAndCurvatureFromGP(midpoint.R, &axis);
     ASSERT_EQ(mode.cols(), reference.cols());
     ASSERT_LT(curvature, 0.0);
@@ -8469,7 +8469,7 @@ void AtomicDimerTest::verifyProjectedStepContractsToTheSurrogateSaddle()
     dimer.transition_param.max_step_length = 0.2;
     midpoint.R = reference + 0.02 * axis + 0.02 * across;
     dimer.calculateApproximatePotential(midpoint);
-    const auto [unstable_mode, unstable_curvature] =
+    auto [unstable_mode, unstable_curvature] =
         dimer.estimateLowestModeAndCurvatureFromGP(midpoint.R, &axis);
     ASSERT_LT(unstable_curvature, 0.0);
     ASSERT_GE(dimer.lastNegativeModeCount(), 2);
@@ -8501,7 +8501,7 @@ void AtomicDimerTest::verifyProjectedStepContractsToTheSurrogateSaddle()
     midpoint.R = reference;
     midpoint.R.row(0) += 0.02 * transverse_mode.transpose();
     dimer.calculateApproximatePotential(midpoint);
-    const auto [across_mode, across_curvature] =
+    auto [across_mode, across_curvature] =
         dimer.estimateLowestModeAndCurvatureFromGP(midpoint.R, &axis);
     ASSERT_LT(across_curvature, 0.0);
     dimer.translateDimer(midpoint, across_mode, midpoint, across_curvature,
@@ -13110,6 +13110,127 @@ TEST_F(AtomicDimerTest, StopsAtTheFirstInToleranceTrueForce)
     EXPECT_TRUE(dimer.getConverged()) << output;
     EXPECT_TRUE(dimer.getFinalCoordOfMidPoint().isApprox(calls[under], 1e-12))
         << output;
+}
+
+// The in-tree positive-curvature step leaves the dimer length alone and
+// moves only along the force. rgsaddle_armijo_step shortens the length
+// by min(l exp(-alpha), sqrt(alpha)) and is free to write any coordinate.
+// develop never calls the symbol, so the length and the sentinel stay put.
+void AtomicDimerTest::verifyArmijoStepOwnsTranslationAndDimerLength()
+{
+    const char* library = std::getenv("GPR_TEST_ARMIJO_LIBRARY");
+    ASSERT_NE(library, nullptr) << "GPR_TEST_ARMIJO_LIBRARY is unset";
+
+    struct EnvGuard {
+        bool had = false;
+        std::string previous;
+        EnvGuard()
+        {
+            if (const char* value = std::getenv("RGSADDLE_LIBRARY")) {
+                had = true;
+                previous = value;
+            }
+        }
+        ~EnvGuard()
+        {
+            if (had)
+                setenv("RGSADDLE_LIBRARY", previous.c_str(), 1);
+            else
+                unsetenv("RGSADDLE_LIBRARY");
+        }
+    } env;
+    ASSERT_EQ(setenv("RGSADDLE_LIBRARY", library, 1), 0);
+
+    void* handle = dlopen(library, RTLD_NOW | RTLD_LOCAL);
+    ASSERT_NE(handle, nullptr) << dlerror();
+    struct Close {
+        void* handle;
+        ~Close()
+        {
+            if (handle != nullptr) dlclose(handle);
+        }
+    } close{handle};
+    auto symbol = [&](const char* name) {
+        return dlsym(handle, name);
+    };
+    auto* calls = reinterpret_cast<int (*)()>(symbol("gpr_test_armijo_calls"));
+    auto* reset =
+        reinterpret_cast<void (*)()>(symbol("gpr_test_armijo_reset"));
+    auto* last_alpha = reinterpret_cast<double (*)()>(
+        symbol("gpr_test_armijo_last_alpha"));
+    auto* last_theta = reinterpret_cast<double (*)()>(
+        symbol("gpr_test_armijo_last_theta"));
+    auto* last_psi =
+        reinterpret_cast<double (*)()>(symbol("gpr_test_armijo_last_psi"));
+    auto* last_tol =
+        reinterpret_cast<double (*)()>(symbol("gpr_test_armijo_last_tol_v"));
+    ASSERT_NE(calls, nullptr);
+    ASSERT_NE(reset, nullptr);
+    ASSERT_NE(last_alpha, nullptr);
+    ASSERT_NE(last_theta, nullptr);
+    ASSERT_NE(last_psi, nullptr);
+    ASSERT_NE(last_tol, nullptr);
+    reset();
+
+    gpr::Observation midpoint;
+    midpoint.R = gpr::Coord::Zero(1, 6);
+    midpoint.G = gpr::Coord::Zero(1, 6);
+    midpoint.G(0, 0) = 0.2;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    gpr::Coord orient = gpr::Coord::Zero(1, 6);
+    orient(0, 0) = 1.0;
+    initializeDimerForStartPathTest(dimer, 0, midpoint, orient);
+    ASSERT_DOUBLE_EQ(dimer.dimer_sep, 0.01);
+
+    int oracle_calls = 0;
+    pot::PotentialWrapper oracle([&](long n, const double*, const int*,
+                                     double* force, double* energy, double*,
+                                     const double*) {
+        ++oracle_calls;
+        *energy = 0.1;
+        std::fill(force, force + 3 * n, 0.0);
+        force[0] = -0.2;
+    });
+    dimer.armijo_oracle_ = &oracle;
+
+    gpr::LBFGSInfo history;
+    gpr::Coord step;
+    const double separation = dimer.dimer_sep;
+    dimer.translateDimer(midpoint, orient, midpoint, 1.0, history, step);
+    constexpr double kAlpha = 0.2;
+    const double expected =
+        std::min(separation * std::exp(-kAlpha), std::sqrt(kAlpha));
+    EXPECT_EQ(calls(), 1);
+    EXPECT_GE(oracle_calls, 1);
+    EXPECT_DOUBLE_EQ(last_theta(), 0.0);
+    EXPECT_DOUBLE_EQ(last_psi(), 0.0);
+    EXPECT_LT(last_tol(), 0.0);
+    EXPECT_DOUBLE_EQ(last_alpha(), 0.0);
+    EXPECT_DOUBLE_EQ(dimer.dimer_sep, expected);
+    ASSERT_EQ(step.cols(), 6);
+    EXPECT_DOUBLE_EQ(step(0, 1), 7.5);
+
+    dimer.translateDimer(midpoint, orient, midpoint, 1.0, history, step);
+    EXPECT_EQ(calls(), 2);
+    EXPECT_DOUBLE_EQ(last_alpha(), kAlpha);
+
+    dimer.resetTranslationHistory(history);
+    dimer.translateDimer(midpoint, orient, midpoint, 1.0, history, step);
+    EXPECT_EQ(calls(), 3);
+    EXPECT_DOUBLE_EQ(last_alpha(), 0.0);
+
+    // The surrogate translation is the same call with the oracle unset.
+    // An untrained model may refuse the probe; the symbol is still entered.
+    dimer.armijo_oracle_ = nullptr;
+    const int before = calls();
+    dimer.translateDimer(midpoint, orient, midpoint, 1.0, history, step);
+    EXPECT_GT(calls(), before);
+    dimer.armijo_oracle_ = nullptr;
+}
+
+TEST_F(AtomicDimerTest, ArmijoStepOwnsTranslationAndDimerLength)
+{
+    verifyArmijoStepOwnsTranslationAndDimerLength();
 }
 
 } /* namespace tests */

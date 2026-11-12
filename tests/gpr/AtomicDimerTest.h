@@ -83,6 +83,7 @@ public:
     void verifyCurvatureUncertaintyUsesJointCovariance();
     void verifyFailedContourPreviewRetainsModel();
     void verifyProjectedStepContractsToTheSurrogateSaddle();
+    void verifyArmijoStepOwnsTranslationAndDimerLength();
     void verifyLocalRestartUsesCurrentCurvature();
     void verifyAnalyticSpectrumWithAlignedStencil(bool active_residual);
     void verifyAnalyticRefinementOmitsContourVariance(bool active_residual);
