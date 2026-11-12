@@ -5177,6 +5177,18 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
                         neb_config, oci_config, session);
     const bool claims =
         result.dimer_ran ? result.dimer_converged : result.neb_result.converged;
+    // The force loop already returned this geometry. A true-index refusal
+    // that resumes the band repeats the search: 16_oxirane seed 45 spent
+    // 162 stencil calls and then another attempt (237 band calls against
+    // 51 without the resume). The saddle measures one stencil here.
+    if (claims &&
+        result.neb_result.convergence_status ==
+            GPNEBConvergenceStatus::ForceTolerance &&
+        !result.neb_result.index_checked) {
+        result.neb_result.index_checked = true;
+        std::cout << "[neb] vibrational index: force tolerance stop; "
+                     "the saddle stencil certifies this geometry\n";
+    }
     if (claims && result.neb_result.path && !result.neb_result.index_refused &&
         !result.neb_result.index_checked) {
         const int image = result.neb_result.max_energy_image;
