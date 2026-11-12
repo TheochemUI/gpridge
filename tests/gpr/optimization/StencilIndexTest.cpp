@@ -934,27 +934,102 @@ TEST(PhysicalCurvatureBasis, EmptyAndSingleAtomSpacesHaveExplicitDimensions)
         std::invalid_argument);
 }
 
-// 0fa3c694 stopped when the true force was under tolerance and left a
-// requested Cartesian stencil unmeasured, so the process exited uncertified.
-// The force loop stays stopped. The stencil is measured once and certifies
-// a first-order saddle. A higher-order stencil is not certified yet.
-TEST(ForceStopStencil, UnmeasuredRequestedStencilExitsUncertified)
+namespace {
+
+gpr::optim::ForceStopCertificateResult certificateFor(
+    gpr::optim::SaddleSearchFamily family, bool first_order_on_first,
+    bool higher_order)
 {
-    const auto requested = gpr::optim::planForceStopStencil(true);
-    EXPECT_TRUE(requested.measure_stencil);
-    EXPECT_FALSE(requested.resume_force_loop);
-    EXPECT_TRUE(requested.refine_soft_modes);
-    EXPECT_FALSE(gpr::optim::forceStopStencilCertifies(
-        /*stencil_requested=*/true, /*measured=*/false,
-        /*first_order=*/false));
-    EXPECT_TRUE(
-        gpr::optim::forceStopStencilCertifies(true, /*measured=*/true,
-                                              /*first_order=*/true));
-    EXPECT_FALSE(
-        gpr::optim::forceStopStencilCertifies(true, /*measured=*/true,
-                                              /*first_order=*/false));
-    const auto bare = gpr::optim::planForceStopStencil(false);
-    EXPECT_FALSE(bare.measure_stencil);
-    EXPECT_FALSE(bare.resume_force_loop);
-    EXPECT_TRUE(gpr::optim::forceStopStencilCertifies(false, false, false));
+    // The family selects the same plan. A per-method plan would fail below.
+    const auto plan = gpr::optim::planForceStopStencil(family);
+    EXPECT_TRUE(plan.measure_stencil);
+    EXPECT_FALSE(plan.resume_force_loop);
+    EXPECT_TRUE(plan.refine_soft_modes);
+    EXPECT_FALSE(gpr::optim::forceStopStencilCertifies(false, false));
+    EXPECT_TRUE(gpr::optim::forceStopStencilCertifies(true, true));
+    int measures = 0;
+    int refines = 0;
+    const auto outcome = gpr::optim::runForceStopCertificate(
+        [&]() {
+            gpr::optim::ForceStopMeasurement measured;
+            measured.measured = true;
+            measured.calls = 4;
+            // 0fa3c694 left this measurement out and exited uncertified.
+            // 1105790c resumed the force loop after a higher-order reading.
+            if (measures == 0 && !first_order_on_first) {
+                measured.first_order = false;
+                measured.higher_order = higher_order;
+            } else {
+                measured.first_order = true;
+                measured.higher_order = false;
+            }
+            ++measures;
+            return measured;
+        },
+        [&]() {
+            ++refines;
+            return 1;
+        });
+    EXPECT_FALSE(outcome.resume_force_loop);
+    EXPECT_EQ(plan.resume_force_loop, outcome.resume_force_loop);
+    if (first_order_on_first) {
+        EXPECT_TRUE(outcome.certified);
+        EXPECT_EQ(measures, 1);
+        EXPECT_EQ(refines, 0);
+    } else if (higher_order) {
+        EXPECT_TRUE(outcome.certified);
+        EXPECT_EQ(measures, 2);
+        EXPECT_EQ(refines, 1);
+    } else {
+        EXPECT_FALSE(outcome.certified);
+        EXPECT_EQ(refines, 0);
+    }
+    return outcome;
+}
+
+}  // namespace
+
+// 0fa3c694 stopped on the force and returned with the stencil unmeasured.
+// 1105790c kept the force loop going after a higher-order reading.
+TEST(ForceStopStencil, DimerCertifiesWithoutAFlag)
+{
+    const auto outcome = certificateFor(gpr::optim::SaddleSearchFamily::Dimer,
+                                        /*first_order_on_first=*/false,
+                                        /*higher_order=*/true);
+    EXPECT_TRUE(outcome.certified);
+    EXPECT_EQ(outcome.soft_refinements, 1);
+    EXPECT_FALSE(certificateFor(gpr::optim::SaddleSearchFamily::Dimer, false,
+                                false)
+                     .certified);
+}
+
+TEST(ForceStopStencil, MinModeCertifiesWithoutAFlag)
+{
+    const auto outcome =
+        certificateFor(gpr::optim::SaddleSearchFamily::MinMode, true, false);
+    EXPECT_TRUE(outcome.certified);
+    EXPECT_EQ(outcome.measurements, 1);
+    EXPECT_EQ(outcome.soft_refinements, 0);
+}
+
+TEST(ForceStopStencil, NebCertifiesWithoutAFlag)
+{
+    const auto outcome = certificateFor(gpr::optim::SaddleSearchFamily::Neb,
+                                        false, true);
+    EXPECT_TRUE(outcome.certified);
+    EXPECT_FALSE(outcome.resume_force_loop);
+}
+
+TEST(ForceStopStencil, OciNebCertifiesWithoutAFlag)
+{
+    const auto dimer = gpr::optim::planForceStopStencil(
+        gpr::optim::SaddleSearchFamily::Dimer);
+    const auto oci = gpr::optim::planForceStopStencil(
+        gpr::optim::SaddleSearchFamily::OciNeb);
+    EXPECT_EQ(dimer.measure_stencil, oci.measure_stencil);
+    EXPECT_EQ(dimer.resume_force_loop, oci.resume_force_loop);
+    EXPECT_EQ(dimer.refine_soft_modes, oci.refine_soft_modes);
+    EXPECT_TRUE(certificateFor(gpr::optim::SaddleSearchFamily::OciNeb, false,
+                               true)
+                    .certified);
 }

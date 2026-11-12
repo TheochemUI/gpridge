@@ -851,33 +851,86 @@ SubspaceRitzProbe probeSubspaceRitz(const Eigen::VectorXd& center,
     return out;
 }
 
+/// Every terminal saddle search. The force-stop certificate does not
+/// branch on this value: dimer, min-mode, NEB and OCI-NEB share one plan.
+enum class SaddleSearchFamily { Dimer, MinMode, Neb, OciNeb };
+
 /// What happens once a true force is already under tolerance.
-/// A requested stencil is measured once and certifies the geometry.
-/// The force loop does not start again. More than one negative mode
-/// allows a single step along a soft mode and one more stencil, not a
-/// second search.
+/// One stencil is measured and certifies the geometry. The force loop
+/// does not start again. More than one negative mode is refined along
+/// the soft modes only, then measured again.
 struct ForceStopStencilPlan {
-    bool measure_stencil = false;
+    bool measure_stencil = true;
     bool resume_force_loop = false;
-    bool refine_soft_modes = false;
+    bool refine_soft_modes = true;
 };
 
-inline ForceStopStencilPlan planForceStopStencil(bool stencil_requested)
+struct ForceStopMeasurement {
+    bool measured = false;
+    bool first_order = false;
+    bool higher_order = false;
+    int calls = 0;
+};
+
+struct ForceStopCertificateResult {
+    bool certified = false;
+    bool measured = false;
+    bool first_order = false;
+    bool higher_order = false;
+    int measurements = 0;
+    int soft_refinements = 0;
+    int calls = 0;
+    bool resume_force_loop = false;
+};
+
+/// How many soft-mode refinements follow a higher-order stencil.
+inline constexpr int forceStopSoftRefinementLimit() noexcept { return 2; }
+
+inline ForceStopStencilPlan planForceStopStencil(
+    SaddleSearchFamily /*family*/ = SaddleSearchFamily::Dimer)
 {
-    ForceStopStencilPlan plan;
-    plan.measure_stencil = stencil_requested;
-    plan.resume_force_loop = false;
-    plan.refine_soft_modes = stencil_requested;
-    return plan;
+    return {};
 }
 
-/// `0fa3c694` left a requested stencil unmeasured and exited uncertified.
-/// Certification requires that stencil, and a first-order result.
-inline bool forceStopStencilCertifies(bool stencil_requested, bool measured,
-                                      bool first_order) noexcept
+/// An unmeasured stop is uncertified. `0fa3c694` returned there.
+/// Certification is the measured stencil reporting one negative mode.
+inline bool forceStopStencilCertifies(bool measured, bool first_order) noexcept
 {
-    if (!stencil_requested) return true;
     return measured && first_order;
+}
+
+/// One certificate for every search. `measure` reads one stencil at the
+/// stopped geometry. `refine` moves only along the soft modes of a
+/// higher-order stencil and returns the calls it spent, or a negative
+/// value when it cannot. The force loop is not resumed.
+template <typename Measure, typename Refine>
+ForceStopCertificateResult runForceStopCertificate(Measure measure,
+                                                  Refine refine)
+{
+    const ForceStopStencilPlan plan = planForceStopStencil();
+    ForceStopCertificateResult out;
+    out.resume_force_loop = plan.resume_force_loop;
+    for (int pass = 0;; ++pass) {
+        const ForceStopMeasurement got = measure();
+        out.measured = got.measured;
+        out.higher_order = got.higher_order;
+        out.first_order =
+            got.measured && got.first_order && !got.higher_order;
+        out.measurements += 1;
+        out.calls += got.calls;
+        if (forceStopStencilCertifies(got.measured, out.first_order)) {
+            out.certified = true;
+            return out;
+        }
+        const bool refine_now = plan.refine_soft_modes && got.measured &&
+                                got.higher_order &&
+                                pass < forceStopSoftRefinementLimit();
+        if (!refine_now) return out;
+        const int spent = refine();
+        if (spent < 0) return out;
+        out.soft_refinements += 1;
+        out.calls += spent;
+    }
 }
 
 }  // namespace gpr::optim

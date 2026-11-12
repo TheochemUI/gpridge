@@ -3455,6 +3455,16 @@ struct GPNEBResult {
     // Composition-level outer-iter snapshots for golden-trace regression.
     // Populated only when GPNEBConfig::record_composition_trace is set.
     std::vector<OuterIterCompositionTraceRecord> composition_trace;
+    /// Post-convergence force-stop stencil. Counted as validation, not
+    /// as another force-loop search.
+    int force_stop_certificate_calls = 0;
+    bool force_stop_certified = false;
+    Eigen::MatrixXd force_stop_positions;
+    Eigen::MatrixXd force_stop_gradients;
+    Eigen::VectorXd force_stop_energies;
+    double force_stop_displacement = 0.0;
+    bool force_stop_center_reused = false;
+    double force_stop_wall_s = 0.0;
     // Algorithmic cost: endpoints + initial design + outer-iter
     // acquisitions. Excludes validation pass.
     int oracle_calls_to_convergence() const
