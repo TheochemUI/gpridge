@@ -800,6 +800,12 @@ struct GPNEBConfig {
     /// learned potential needs a step that keeps the gradient's own noise
     /// below the curvature it resolves.
     double ci_stencil_step = 0.01;
+    /// A later saddle stage owns certification. A force-stopped band
+    /// whose one stencil stays higher-order hands the climbing image
+    /// and that stencil to the saddle instead of refusing the band.
+    /// When this is false the band is the final stage and a higher-order
+    /// stencil still refuses the search.
+    bool saddle_stage_follows = false;
     /// Require the relaxed segment midpoints to lie below the climbing image.
     /// This additional path-resolution check can purchase oracle observations.
     bool band_midpoint_certificate = false;
@@ -3459,6 +3465,9 @@ struct GPNEBResult {
     /// as another force-loop search.
     int force_stop_certificate_calls = 0;
     bool force_stop_certified = false;
+    /// Higher-order after the one stencil. The climbing image and the
+    /// measured stencil are the saddle stage's starting point.
+    bool force_stop_hand_off = false;
     Eigen::MatrixXd force_stop_positions;
     Eigen::MatrixXd force_stop_gradients;
     Eigen::VectorXd force_stop_energies;

@@ -3671,6 +3671,9 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.gp_anneal_every = cli.gp_anneal_every;
     config.gp_variance_subset = cli.gp_variance_subset;
     config.ci_stencil_step = cli.ci_stencil_step;
+    // Publishing the stencil means this band is the certificate. Otherwise
+    // a later saddle stage receives a higher-order climbing image.
+    config.saddle_stage_follows = cli.oracle_stencil_output == nullptr;
     // Classic profiles default to SCG while retaining an explicit solver
     // choice for their joint NLML objective. Every other profile, with the
     // flag omitted, uses rgmin L-BFGS. INLA's exact Hessian does not return
@@ -5421,6 +5424,8 @@ static int runGprn(int argc, char** argv)
     // instead of re-ingesting every archived oracle call and refitting
     // from the profile seed.
 #ifdef USE_READCON_DB
+    if (writer_rank == 0 && result.force_stop_hand_off && !archive_dir.empty())
+        gpr::neb::writeForceStopHandoff(archive_dir, result);
     if (writer_rank == 0 && observation_archive && session_owner &&
         !archive_dir.empty()) {
         try {

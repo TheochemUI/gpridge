@@ -4,7 +4,10 @@
 
 #include "gpr/neb/VibrationalIndexGate.h"
 
+#include <fstream>
 #include <iostream>
+#include <map>
+#include <sstream>
 #include <utility>
 
 #include "gpr/neb/OracleStencil.h"
@@ -287,6 +290,100 @@ void applyVibrationalIndexDecision(GPNEBResult& result,
               << " budget=" << outer_budget << "\n";
 }
 
+namespace {
+
+struct StencilRecord {
+    gpr::optim::ForceStopMeasurement measurement;
+    VibrationalIndexMeasurement index;
+    CartesianOracleStencil stencil;
+};
+
+std::map<std::string, StencilRecord> stencil_cache;
+
+std::string geometryKey(const Eigen::VectorXd& center)
+{
+    std::ostringstream out;
+    out.setf(std::ios::fixed);
+    out.precision(8);
+    for (Eigen::Index i = 0; i < center.size(); ++i) {
+        if (i) out << ',';
+        out << center(i);
+    }
+    return out.str();
+}
+
+}  // namespace
+
+void resetForceStopStencilCache() { stencil_cache.clear(); }
+
+void writeForceStopHandoff(const std::string& archive_dir,
+                           const GPNEBResult& result)
+{
+    if (archive_dir.empty() || !result.force_stop_hand_off ||
+        result.force_stop_positions.cols() == 0)
+        return;
+    std::ofstream out(archive_dir + "/force-stop-handoff.bin",
+                      std::ios::binary);
+    if (!out) return;
+    const int magic = 0x46534831;
+    const int dof = static_cast<int>(result.force_stop_positions.rows());
+    const int npts = static_cast<int>(result.force_stop_positions.cols());
+    const int higher = 1;
+    out.write(reinterpret_cast<const char*>(&magic), sizeof magic);
+    out.write(reinterpret_cast<const char*>(&dof), sizeof dof);
+    out.write(reinterpret_cast<const char*>(&npts), sizeof npts);
+    out.write(reinterpret_cast<const char*>(&result.force_stop_displacement),
+              sizeof result.force_stop_displacement);
+    out.write(reinterpret_cast<const char*>(&higher), sizeof higher);
+    out.write(reinterpret_cast<const char*>(result.force_stop_positions.data()),
+              sizeof(double) * result.force_stop_positions.size());
+    out.write(reinterpret_cast<const char*>(result.force_stop_gradients.data()),
+              sizeof(double) * result.force_stop_gradients.size());
+    const int nenergy = static_cast<int>(result.force_stop_energies.size());
+    out.write(reinterpret_cast<const char*>(&nenergy), sizeof nenergy);
+    if (nenergy > 0)
+        out.write(reinterpret_cast<const char*>(result.force_stop_energies.data()),
+                  sizeof(double) * nenergy);
+}
+
+std::optional<ForceStopHandoffStencil> readForceStopHandoff(
+    const std::string& archive_dir, const Eigen::VectorXd& center)
+{
+    if (archive_dir.empty() || center.size() == 0) return std::nullopt;
+    std::ifstream in(archive_dir + "/force-stop-handoff.bin", std::ios::binary);
+    if (!in) return std::nullopt;
+    int magic = 0, dof = 0, npts = 0, higher = 0, nenergy = 0;
+    double step = 0.0;
+    in.read(reinterpret_cast<char*>(&magic), sizeof magic);
+    in.read(reinterpret_cast<char*>(&dof), sizeof dof);
+    in.read(reinterpret_cast<char*>(&npts), sizeof npts);
+    in.read(reinterpret_cast<char*>(&step), sizeof step);
+    in.read(reinterpret_cast<char*>(&higher), sizeof higher);
+    if (!in || magic != 0x46534831 || dof != center.size() || npts <= 0 ||
+        dof <= 0)
+        return std::nullopt;
+    ForceStopHandoffStencil stencil;
+    stencil.step = step;
+    stencil.higher_order = higher != 0;
+    stencil.positions.resize(dof, npts);
+    stencil.gradients.resize(npts, dof);
+    in.read(reinterpret_cast<char*>(stencil.positions.data()),
+            sizeof(double) * stencil.positions.size());
+    in.read(reinterpret_cast<char*>(stencil.gradients.data()),
+            sizeof(double) * stencil.gradients.size());
+    in.read(reinterpret_cast<char*>(&nenergy), sizeof nenergy);
+    if (nenergy > 0) {
+        stencil.energies.resize(static_cast<std::size_t>(nenergy));
+        in.read(reinterpret_cast<char*>(stencil.energies.data()),
+                sizeof(double) * nenergy);
+    }
+    if (!in || stencil.positions.cols() < 1) return std::nullopt;
+    stencil.center = stencil.positions.col(0);
+    if ((stencil.center - center).norm() > 1e-6 * (1.0 + center.norm()))
+        return std::nullopt;
+    return stencil;
+}
+
 void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                             const GPNEBConfig& config,
                             const gpr::AtomsConfiguration* atoms)
@@ -306,30 +403,42 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
     if (!frame.usable) return;
     VibrationalIndexMeasurement latest;
     CartesianOracleStencil stencil;
-    const auto outcome = gpr::optim::runForceStopCertificate(
-        [&]() {
-            gpr::optim::ForceStopMeasurement measured;
-            const Eigen::VectorXd center = climbing.positions;
-            const bool reuse = climbing.gradient.size() == center.size() &&
-                               climbing.gradient.allFinite() &&
-                               std::isfinite(climbing.energy);
-            if (reuse) {
-                const CartesianOracleCenter held{center, climbing.energy,
-                                                 climbing.gradient};
-                stencil = evaluateCartesianOracleStencil(
-                    center, step, oracle, held, &config.batch_oracle,
-                    config.oracle_batch_chunk);
-            } else {
-                stencil = evaluateCartesianOracleStencil(
-                    center, step, oracle, &config.batch_oracle,
-                    config.oracle_batch_chunk);
-            }
-            measured.calls =
-                stencil.complete()
-                    ? static_cast<int>(stencil.positions.cols() -
-                                       (stencil.center_reused ? 1 : 0))
-                    : 0;
-            if (!stencil.complete() || !frame.usable) return measured;
+    const auto measure_once = [&]() {
+        gpr::optim::ForceStopMeasurement measured;
+        const Eigen::VectorXd center = climbing.positions;
+        const std::string key = geometryKey(center);
+        const auto cached = stencil_cache.find(key);
+        if (cached != stencil_cache.end()) {
+            latest = cached->second.index;
+            stencil = cached->second.stencil;
+            measured = cached->second.measurement;
+            measured.calls = 0;
+            std::cout << "[neb] force-stop stencil: cached geometry"
+                      << " negative=" << latest.negative
+                      << " first_order=" << measured.first_order
+                      << " higher_order=" << measured.higher_order << "\n";
+            return measured;
+        }
+        const bool reuse = climbing.gradient.size() == center.size() &&
+                           climbing.gradient.allFinite() &&
+                           std::isfinite(climbing.energy);
+        if (reuse) {
+            const CartesianOracleCenter held{center, climbing.energy,
+                                             climbing.gradient};
+            stencil = evaluateCartesianOracleStencil(
+                center, step, oracle, held, &config.batch_oracle,
+                config.oracle_batch_chunk);
+        } else {
+            stencil = evaluateCartesianOracleStencil(
+                center, step, oracle, &config.batch_oracle,
+                config.oracle_batch_chunk);
+        }
+        measured.calls =
+            stencil.complete()
+                ? static_cast<int>(stencil.positions.cols() -
+                                   (stencil.center_reused ? 1 : 0))
+                : 0;
+        if (stencil.complete() && frame.usable) {
             Eigen::MatrixXd columns(center.size(), center.size());
             for (Eigen::Index j = 0; j < center.size(); ++j)
                 columns.col(j) =
@@ -345,30 +454,50 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
             measured.measured = latest.measured;
             measured.first_order = latest.pass;
             measured.higher_order = latest.negative > 1;
-            std::cout << "[neb] force-stop stencil: negative="
-                      << latest.negative
-                      << " unresolved=" << latest.unresolved
-                      << " calls=" << measured.calls
-                      << " first_order=" << measured.first_order
-                      << " higher_order=" << measured.higher_order << "\n";
-            return measured;
-        },
-        [&]() {
-            if (latest.step.size() != climbing.positions.size() ||
-                !latest.step.allFinite())
-                return -1;
-            climbing.positions += latest.step;
-            const auto sample = oracle(climbing.positions);
-            if (!std::isfinite(sample.first) ||
-                sample.second.size() != climbing.positions.size() ||
-                !sample.second.allFinite())
-                return -1;
-            climbing.energy = sample.first;
-            climbing.gradient = sample.second;
-            climbing.evaluated = true;
-            std::cout << "[neb] force-stop stencil: one soft-mode step\n";
-            return 1;
-        });
+        }
+        std::cout << "[neb] force-stop stencil: negative=" << latest.negative
+                  << " unresolved=" << latest.unresolved
+                  << " calls=" << measured.calls
+                  << " first_order=" << measured.first_order
+                  << " higher_order=" << measured.higher_order << "\n";
+        stencil_cache[key] = StencilRecord{measured, latest, stencil};
+        return measured;
+    };
+    // A following saddle owns a higher-order stencil. Measure it once
+    // and hand the climbing image over; do not step and remeasure, and
+    // do not refuse the band. The final stage still refines, then refuses.
+    gpr::optim::ForceStopCertificateResult outcome;
+    if (config.saddle_stage_follows) {
+        const gpr::optim::ForceStopMeasurement measured = measure_once();
+        outcome.measured = measured.measured;
+        outcome.higher_order = measured.higher_order;
+        outcome.first_order =
+            measured.measured && measured.first_order && !measured.higher_order;
+        outcome.certified = gpr::optim::forceStopStencilCertifies(
+            measured.measured, outcome.first_order);
+        outcome.calls = measured.calls;
+        outcome.measurements = 1;
+        outcome.resume_force_loop = false;
+    } else {
+        outcome = gpr::optim::runForceStopCertificate(
+            measure_once,
+            [&]() {
+                if (latest.step.size() != climbing.positions.size() ||
+                    !latest.step.allFinite())
+                    return -1;
+                climbing.positions += latest.step;
+                const auto sample = oracle(climbing.positions);
+                if (!std::isfinite(sample.first) ||
+                    sample.second.size() != climbing.positions.size() ||
+                    !sample.second.allFinite())
+                    return -1;
+                climbing.energy = sample.first;
+                climbing.gradient = sample.second;
+                climbing.evaluated = true;
+                std::cout << "[neb] force-stop stencil: one soft-mode step\n";
+                return 1;
+            });
+    }
     result.force_stop_certificate_calls = outcome.calls;
     result.oracle_calls += outcome.calls;
     result.oracle_calls_validation += outcome.calls;
@@ -386,11 +515,15 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
     result.index_unresolved = latest.unresolved;
     result.index_resolution = latest.resolution;
     result.index_continue = false;
-    // A higher-order stencil that soft-mode refinement did not repair is
-    // not a saddle. Zero negatives is not that refusal: the force stop
-    // stands, and the certificate simply does not claim index one.
-    result.index_refused =
-        outcome.measured && outcome.higher_order && !outcome.certified;
+    result.force_stop_hand_off =
+        config.saddle_stage_follows && outcome.measured &&
+        outcome.higher_order && !outcome.certified;
+    // The band is the final stage. A higher-order stencil that the soft
+    // refinement did not repair is not a saddle. Zero negatives is not
+    // that refusal. A following saddle keeps the force stop and receives
+    // the climbing image instead.
+    result.index_refused = !result.force_stop_hand_off && outcome.measured &&
+                           outcome.higher_order && !outcome.certified;
     if (result.index_refused) {
         result.converged = false;
         result.convergence_status = GPNEBConvergenceStatus::NotConverged;

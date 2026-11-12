@@ -182,8 +182,44 @@ void expectHigherOrderStopStaysUncertified(const std::string& log,
 
 }  // namespace
 
+TEST(VibrationalIndexPath, HigherOrderForceStopHandsOffAndMeasuresOnce)
+{
+    gpr::neb::resetForceStopStencilCache();
+    Surface surface;
+    int calls = 0;
+    auto oracle = [&](const Eigen::VectorXd& x) {
+        ++calls;
+        return surface.evaluate(x);
+    };
+    auto config = bandConfig(surface);
+    config.saddle_stage_follows = true;
+    gpr::neb::GPNEBResult result;
+    {
+        result = gpr::neb::gpNEB(oracle, surface.position(-1.0, 0.0),
+                                 surface.position(1.0, 0.0), 1, config);
+    }
+    // bb314653 marked this band unconverged and measured the Cartesian
+    // stencil three times, then the wall loop measured it again.
+    EXPECT_TRUE(result.converged);
+    EXPECT_FALSE(result.index_refused);
+    EXPECT_TRUE(result.force_stop_hand_off);
+    EXPECT_FALSE(result.force_stop_certified);
+    EXPECT_FALSE(result.index_continue);
+    EXPECT_GT(result.force_stop_certificate_calls, 0);
+    // One stencil: 3 atoms, the center gradient reused, two calls per
+    // coordinate. A second and third stencil would be at least twice that.
+    EXPECT_LE(result.force_stop_certificate_calls, 18);
+    const int after_search = calls;
+    gpr::neb::NEBOracle neb_oracle = oracle;
+    gpr::neb::certifyForceStoppedNeb(result, neb_oracle, config, nullptr);
+    EXPECT_EQ(calls, after_search);
+    EXPECT_EQ(result.force_stop_certificate_calls, 0);
+    EXPECT_TRUE(result.force_stop_hand_off);
+}
+
 TEST(VibrationalIndexPath, GpNebRefusesAnIndexTwoClimbingImage)
 {
+    gpr::neb::resetForceStopStencilCache();
     Surface surface;
     ASSERT_EQ(surface.vibrational.cols(), 3);
     int calls = 0;
@@ -206,6 +242,7 @@ TEST(VibrationalIndexPath, GpNebRefusesAnIndexTwoClimbingImage)
 
 TEST(VibrationalIndexPath, OcinebRefusesAnIndexTwoClimbingImage)
 {
+    gpr::neb::resetForceStopStencilCache();
     Surface surface;
     int calls = 0;
     auto oracle = [&](const Eigen::VectorXd& x) {
