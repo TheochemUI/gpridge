@@ -5453,7 +5453,10 @@ TEST(GPNEBTest, BandStopsWhenTheCandidateTrueForceIsUnderTolerance)
         }
     }
     ASSERT_GE(under, 0);
-    EXPECT_EQ(static_cast<int>(calls.size()), under + 1);
+    // The force loop stops on that evaluation. One stencil follows it.
+    EXPECT_EQ(static_cast<int>(calls.size()),
+              under + 1 + result.force_stop_certificate_calls);
+    EXPECT_TRUE(result.force_stop_certified);
     EXPECT_TRUE(result.converged);
     ASSERT_NE(result.path, nullptr);
     const int image = result.max_energy_image;

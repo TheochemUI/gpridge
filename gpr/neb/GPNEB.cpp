@@ -17501,9 +17501,8 @@ GPNEBResult runGpOieNeb(
             std::isfinite(path.saddleForce(image)) &&
             path.saddleForce(image) < config.conv_tol;
         result.path = std::move(path_ptr);
-        // The candidate's true force is already the final tolerance. The
-        // index gate's finite-difference stencil would be more force calls,
-        // and a refusal would send the search around again.
+        // A force already under tolerance is certified by gpNEB, once,
+        // for every mode. This gate is the stop that has not reached it.
         if (!force_already_under_tolerance) {
             const auto decision = decideVibrationalIndex(
                 positions, gradient, &atoms_config, &gp, variance, threshold,
@@ -19831,10 +19830,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         if (result.converged && !result.index_checked && result.path) {
             const int image = result.max_energy_image;
             NEBPath& path = *result.path;
-            if (image > 0 && image < path.numImages() - 1 &&
-                !(path.image(image).evaluated &&
-                  std::isfinite(path.saddleForce(image)) &&
-                  path.saddleForce(image) < config.conv_tol)) {
+            const bool force_under =
+                image > 0 && image < path.numImages() - 1 &&
+                path.image(image).evaluated &&
+                std::isfinite(path.saddleForce(image)) &&
+                path.saddleForce(image) < config.conv_tol;
+            if (force_under) {
+                certifyForceStoppedNeb(
+                    result, oracle, config,
+                    session != nullptr ? &session->atoms_config : nullptr);
+            } else if (image > 0 && image < path.numImages() - 1) {
                 const double move = config.lbfgs_max_move > 0.0
                                         ? config.lbfgs_max_move
                                         : config.ci_stencil_step;

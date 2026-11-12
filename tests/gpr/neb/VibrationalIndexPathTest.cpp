@@ -2,9 +2,9 @@
 // Copyright (c) gpridge developers
 // See LICENSE for details.
 
-// A force-quiet climbing image. The search returns that geometry when its
-// true force is already under the final tolerance, without a further
-// index stencil.
+// A force-quiet climbing image stops the force loop. One Cartesian
+// stencil then certifies it. More than one negative mode is not a
+// saddle, and the band is not resumed.
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -168,14 +168,16 @@ struct CoutCapture {
     std::string text() const { return buffer.str(); }
 };
 
-void expectForceQuietCandidateReturned(const std::string& log,
-                                       const gpr::neb::GPNEBResult& result)
+void expectHigherOrderStopStaysUncertified(const std::string& log,
+                                           const gpr::neb::GPNEBResult& result)
 {
-    EXPECT_TRUE(result.converged);
-    EXPECT_FALSE(result.index_refused);
-    EXPECT_EQ(result.index_gate_true_calls, 0);
+    // 0fa3c694 returned this geometry converged and unmeasured.
+    EXPECT_FALSE(result.force_stop_certified);
+    EXPECT_TRUE(result.index_refused);
+    EXPECT_FALSE(result.converged);
+    EXPECT_GT(result.force_stop_certificate_calls, 0);
+    EXPECT_FALSE(result.index_continue);
     EXPECT_EQ(log.find("action=continue"), std::string::npos);
-    EXPECT_EQ(log.find("action=refuse"), std::string::npos);
 }
 
 }  // namespace
@@ -199,7 +201,7 @@ TEST(VibrationalIndexPath, GpNebRefusesAnIndexTwoClimbingImage)
         log = capture.text();
     }
     report("gpNEB", result, calls);
-    expectForceQuietCandidateReturned(log, result);
+    expectHigherOrderStopStaysUncertified(log, result);
 }
 
 TEST(VibrationalIndexPath, OcinebRefusesAnIndexTwoClimbingImage)
@@ -225,5 +227,5 @@ TEST(VibrationalIndexPath, OcinebRefusesAnIndexTwoClimbingImage)
         log = capture.text();
     }
     report("OCINEB", result.neb_result, calls);
-    expectForceQuietCandidateReturned(log, result.neb_result);
+    expectHigherOrderStopStaysUncertified(log, result.neb_result);
 }

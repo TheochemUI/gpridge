@@ -287,6 +287,116 @@ void applyVibrationalIndexDecision(GPNEBResult& result,
               << " budget=" << outer_budget << "\n";
 }
 
+void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
+                            const GPNEBConfig& config,
+                            const gpr::AtomsConfiguration* atoms)
+{
+    if (!result.converged || !result.path) return;
+    const int image = result.max_energy_image;
+    NEBPath& path = *result.path;
+    if (image <= 0 || image >= path.numImages() - 1) return;
+    auto& climbing = path.image(image);
+    if (!climbing.evaluated ||
+        !std::isfinite(path.saddleForce(image)) ||
+        !(path.saddleForce(image) < config.conv_tol))
+        return;
+    const double step =
+        config.ci_stencil_step > 0.0 ? config.ci_stencil_step : 0.01;
+    const Frame frame = frameFor(climbing.positions, atoms);
+    if (!frame.usable) return;
+    VibrationalIndexMeasurement latest;
+    CartesianOracleStencil stencil;
+    const auto outcome = gpr::optim::runForceStopCertificate(
+        [&]() {
+            gpr::optim::ForceStopMeasurement measured;
+            const Eigen::VectorXd center = climbing.positions;
+            const bool reuse = climbing.gradient.size() == center.size() &&
+                               climbing.gradient.allFinite() &&
+                               std::isfinite(climbing.energy);
+            if (reuse) {
+                const CartesianOracleCenter held{center, climbing.energy,
+                                                 climbing.gradient};
+                stencil = evaluateCartesianOracleStencil(
+                    center, step, oracle, held, &config.batch_oracle,
+                    config.oracle_batch_chunk);
+            } else {
+                stencil = evaluateCartesianOracleStencil(
+                    center, step, oracle, &config.batch_oracle,
+                    config.oracle_batch_chunk);
+            }
+            measured.calls =
+                stencil.complete()
+                    ? static_cast<int>(stencil.positions.cols() -
+                                       (stencil.center_reused ? 1 : 0))
+                    : 0;
+            if (!stencil.complete() || !frame.usable) return measured;
+            Eigen::MatrixXd columns(center.size(), center.size());
+            for (Eigen::Index j = 0; j < center.size(); ++j)
+                columns.col(j) =
+                    (stencil.observations.gradient.row(2 * j + 1) -
+                     stencil.observations.gradient.row(2 * j + 2))
+                        .transpose() /
+                    (2.0 * step);
+            const Eigen::VectorXd* gradient =
+                reuse ? &climbing.gradient : nullptr;
+            latest = indexFromCartesianColumns(
+                columns, center, frame.masses, step, gradient,
+                frame.frozen_ptr, frame.anchored);
+            measured.measured = latest.measured;
+            measured.first_order = latest.pass;
+            measured.higher_order = latest.negative > 1;
+            std::cout << "[neb] force-stop stencil: negative="
+                      << latest.negative
+                      << " unresolved=" << latest.unresolved
+                      << " calls=" << measured.calls
+                      << " first_order=" << measured.first_order
+                      << " higher_order=" << measured.higher_order << "\n";
+            return measured;
+        },
+        [&]() {
+            if (latest.step.size() != climbing.positions.size() ||
+                !latest.step.allFinite())
+                return -1;
+            climbing.positions += latest.step;
+            const auto sample = oracle(climbing.positions);
+            if (!std::isfinite(sample.first) ||
+                sample.second.size() != climbing.positions.size() ||
+                !sample.second.allFinite())
+                return -1;
+            climbing.energy = sample.first;
+            climbing.gradient = sample.second;
+            climbing.evaluated = true;
+            std::cout << "[neb] force-stop stencil: one soft-mode step\n";
+            return 1;
+        });
+    result.force_stop_certificate_calls = outcome.calls;
+    result.oracle_calls += outcome.calls;
+    result.oracle_calls_validation += outcome.calls;
+    result.force_stop_certified = outcome.certified;
+    result.force_stop_positions = stencil.positions;
+    result.force_stop_gradients = stencil.observations.gradient;
+    result.force_stop_energies = Eigen::Map<const Eigen::VectorXd>(
+        stencil.observations.energy.data(),
+        static_cast<Eigen::Index>(stencil.observations.energy.size()));
+    result.force_stop_displacement = stencil.displacement;
+    result.force_stop_center_reused = stencil.center_reused;
+    result.force_stop_wall_s = stencil.wall_seconds;
+    result.index_checked = outcome.measured;
+    result.index_negative = latest.negative;
+    result.index_unresolved = latest.unresolved;
+    result.index_resolution = latest.resolution;
+    result.index_continue = false;
+    // A higher-order stencil that soft-mode refinement did not repair is
+    // not a saddle. Zero negatives is not that refusal: the force stop
+    // stands, and the certificate simply does not claim index one.
+    result.index_refused =
+        outcome.measured && outcome.higher_order && !outcome.certified;
+    if (result.index_refused) {
+        result.converged = false;
+        result.convergence_status = GPNEBConvergenceStatus::NotConverged;
+    }
+}
+
 int vibrationalIndexOuterBudget(const GPNEBConfig& config, int n_images)
 {
     if (config.outer_budget_per_image && n_images > 0) {
