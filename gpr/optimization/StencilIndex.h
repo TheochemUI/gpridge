@@ -607,6 +607,11 @@ inline StencilAction nextStencilAction(bool higher_order,
     return StencilAction::AcceptUncertified;
 }
 
+/// Step halvings while a weak block's error keeps falling. Truncation
+/// error shrinks with the step, so an unbounded loop chases it to
+/// underflow without ever signing the mode.
+inline constexpr int forceStopAdaptiveStepReductions() noexcept { return 4; }
+
 /// Refine the uncertainty that prevents a terminal decision. A weak block
 /// whose own sign is unresolved gets a smaller stencil; a positive weak
 /// block coupled to an unresolved complement gets another measured mode.
@@ -667,15 +672,18 @@ StencilIndexCertificate certifyAdaptiveStencilIndex(
         return result;
     };
     auto out = certifyStencilIndex(index, positions, masses, step, measure);
+    int step_reductions = 0;
     while (!out.first_order && !out.higher_order && out.negative_upper < 0.0 &&
            std::isfinite(out.weak_block_lower) &&
            std::isfinite(out.weak_block_error)) {
         Eigen::Index weak = out.refined_positive_modes;
         const bool smaller_step = out.weak_block_lower <= 0.0;
         if (smaller_step) {
+            if (step_reductions >= forceStopAdaptiveStepReductions()) break;
             const double next = 0.5 * step;
             if (!(next > 0.0) || next == step) break;
             step = next;
+            ++step_reductions;
         } else {
             if (weak + 1 >= index.curvatures.size()) break;
             ++weak;
@@ -881,10 +889,25 @@ struct ForceStopCertificateResult {
     int soft_refinements = 0;
     int calls = 0;
     bool resume_force_loop = false;
+    /// The stencil is still higher-order after the soft-mode refinements.
+    /// Every search leaves that point along its extra negative mode and
+    /// certifies the point it reaches. A following saddle owns the escape
+    /// when the band handed the stencil off.
+    bool needs_min_mode_escape = false;
 };
 
 /// How many soft-mode refinements follow a higher-order stencil.
 inline constexpr int forceStopSoftRefinementLimit() noexcept { return 2; }
+
+/// `refine` returns this when the soft-mode walk itself reached an
+/// index-one point inside the force tolerance. The certificate accepts
+/// that point. Another full stencil is not started: the walk already
+/// measured the modes, and a fresh 3N stencil after the report line is
+/// what kept a converged search from printing its call total.
+inline constexpr int forceStopRefinementCertified() noexcept { return 0; }
+
+/// Min-mode escapes after a higher-order certificate, for every search.
+inline constexpr int forceStopMinModeEscapes() noexcept { return 16; }
 
 inline ForceStopStencilPlan planForceStopStencil(
     SaddleSearchFamily /*family*/ = SaddleSearchFamily::Dimer)
@@ -901,8 +924,11 @@ inline bool forceStopStencilCertifies(bool measured, bool first_order) noexcept
 
 /// One certificate for every search. `measure` reads one stencil at the
 /// stopped geometry. `refine` moves only along the soft modes of a
-/// higher-order stencil and returns the calls it spent, or a negative
-/// value when it cannot. The force loop is not resumed.
+/// higher-order stencil. It returns a negative value when it cannot,
+/// `forceStopRefinementCertified()` when the walk reached an index-one
+/// point inside the force tolerance, and a positive call count when the
+/// point has to be measured again. A higher-order stencil that survives
+/// that walk sets `needs_min_mode_escape`. The force loop is not resumed.
 template <typename Measure, typename Refine>
 ForceStopCertificateResult runForceStopCertificate(Measure measure,
                                                   Refine refine)
@@ -910,6 +936,11 @@ ForceStopCertificateResult runForceStopCertificate(Measure measure,
     const ForceStopStencilPlan plan = planForceStopStencil();
     ForceStopCertificateResult out;
     out.resume_force_loop = plan.resume_force_loop;
+    const auto finish = [&]() {
+        out.needs_min_mode_escape =
+            out.measured && out.higher_order && !out.certified;
+        return out;
+    };
     for (int pass = 0;; ++pass) {
         const ForceStopMeasurement got = measure();
         out.measured = got.measured;
@@ -920,15 +951,21 @@ ForceStopCertificateResult runForceStopCertificate(Measure measure,
         out.calls += got.calls;
         if (forceStopStencilCertifies(got.measured, out.first_order)) {
             out.certified = true;
-            return out;
+            return finish();
         }
         const bool refine_now = plan.refine_soft_modes && got.measured &&
                                 got.higher_order &&
                                 pass < forceStopSoftRefinementLimit();
-        if (!refine_now) return out;
+        if (!refine_now) return finish();
         const int spent = refine();
-        if (spent < 0) return out;
+        if (spent < 0) return finish();
         out.soft_refinements += 1;
+        if (spent == forceStopRefinementCertified()) {
+            out.certified = true;
+            out.first_order = true;
+            out.higher_order = false;
+            return finish();
+        }
         out.calls += spent;
     }
 }

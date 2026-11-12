@@ -991,6 +991,62 @@ gpr::optim::ForceStopCertificateResult certificateFor(
 
 // 0fa3c694 stopped on the force and returned with the stencil unmeasured.
 // 1105790c kept the force loop going after a higher-order reading.
+TEST(ForceStopStencil, PersistentHigherOrderRequestsMinModeEscape)
+{
+    int measures = 0;
+    int refines = 0;
+    const auto outcome = gpr::optim::runForceStopCertificate(
+        [&]() {
+            gpr::optim::ForceStopMeasurement measured;
+            measured.measured = true;
+            measured.calls = 3;
+            measured.first_order = false;
+            measured.higher_order = true;
+            ++measures;
+            return measured;
+        },
+        [&]() {
+            ++refines;
+            return 2;
+        });
+    EXPECT_FALSE(outcome.certified);
+    EXPECT_TRUE(outcome.needs_min_mode_escape);
+    EXPECT_TRUE(outcome.higher_order);
+    EXPECT_EQ(refines, gpr::optim::forceStopSoftRefinementLimit());
+    EXPECT_EQ(measures, gpr::optim::forceStopSoftRefinementLimit() + 1);
+    for (const auto family: {gpr::optim::SaddleSearchFamily::Dimer,
+                             gpr::optim::SaddleSearchFamily::MinMode,
+                             gpr::optim::SaddleSearchFamily::Neb,
+                             gpr::optim::SaddleSearchFamily::OciNeb}) {
+        const auto plan = gpr::optim::planForceStopStencil(family);
+        EXPECT_TRUE(plan.measure_stencil);
+        EXPECT_FALSE(plan.resume_force_loop);
+        EXPECT_TRUE(plan.refine_soft_modes);
+    }
+}
+
+TEST(ForceStopStencil, IndexOneRefinementCertifiesWithoutAnotherStencil)
+{
+    int measures = 0;
+    const auto outcome = gpr::optim::runForceStopCertificate(
+        [&]() {
+            gpr::optim::ForceStopMeasurement measured;
+            measured.measured = true;
+            measured.calls = 5;
+            measured.first_order = false;
+            measured.higher_order = true;
+            ++measures;
+            return measured;
+        },
+        [&]() { return gpr::optim::forceStopRefinementCertified(); });
+    EXPECT_TRUE(outcome.certified);
+    EXPECT_TRUE(outcome.first_order);
+    EXPECT_FALSE(outcome.higher_order);
+    EXPECT_FALSE(outcome.needs_min_mode_escape);
+    EXPECT_EQ(measures, 1);
+    EXPECT_EQ(outcome.soft_refinements, 1);
+}
+
 TEST(ForceStopStencil, DimerCertifiesWithoutAFlag)
 {
     const auto outcome = certificateFor(gpr::optim::SaddleSearchFamily::Dimer,

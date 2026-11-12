@@ -168,15 +168,19 @@ struct CoutCapture {
     std::string text() const { return buffer.str(); }
 };
 
-void expectHigherOrderStopStaysUncertified(const std::string& log,
-                                           const gpr::neb::GPNEBResult& result)
+void expectHigherOrderStopEscapesToFirstOrder(
+    const std::string& log, const gpr::neb::GPNEBResult& result)
 {
-    // 0fa3c694 returned this geometry converged and unmeasured.
-    EXPECT_FALSE(result.force_stop_certified);
-    EXPECT_TRUE(result.index_refused);
-    EXPECT_FALSE(result.converged);
-    EXPECT_GT(result.force_stop_certificate_calls, 0);
+    // A final-stage search used to refuse the higher-order stencil after
+    // one soft step, which cannot leave this well. The escape walks the
+    // extra negative mode and the next stencil is index one.
+    EXPECT_TRUE(result.converged);
+    EXPECT_FALSE(result.index_refused);
+    EXPECT_FALSE(result.force_stop_hand_off);
+    EXPECT_TRUE(result.force_stop_certified);
+    EXPECT_EQ(result.index_negative, 1);
     EXPECT_FALSE(result.index_continue);
+    EXPECT_NE(log.find("min-mode escape"), std::string::npos);
     EXPECT_EQ(log.find("action=continue"), std::string::npos);
 }
 
@@ -237,7 +241,7 @@ TEST(VibrationalIndexPath, GpNebRefusesAnIndexTwoClimbingImage)
         log = capture.text();
     }
     report("gpNEB", result, calls);
-    expectHigherOrderStopStaysUncertified(log, result);
+    expectHigherOrderStopEscapesToFirstOrder(log, result);
 }
 
 TEST(VibrationalIndexPath, OcinebRefusesAnIndexTwoClimbingImage)
@@ -264,5 +268,5 @@ TEST(VibrationalIndexPath, OcinebRefusesAnIndexTwoClimbingImage)
         log = capture.text();
     }
     report("OCINEB", result.neb_result, calls);
-    expectHigherOrderStopStaysUncertified(log, result.neb_result);
+    expectHigherOrderStopEscapesToFirstOrder(log, result.neb_result);
 }

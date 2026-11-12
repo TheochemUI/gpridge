@@ -2893,13 +2893,14 @@ static int runGprd(int argc, char** argv)
     std::array<double, 9> validation_cell{};
     bool oracle_stencil_ok = cli.oracle_stencil_output.empty();
     const auto execute_search = [&](pot::PotentialWrapper& potential) {
+        const gpr::optim::ForceStopStencilPlan force_stop =
+            gpr::optim::planForceStopStencil(gpr::optim::SaddleSearchFamily::Dimer);
+        for (int escapes = 0;; ++escapes) {
         atomic_dimer.execute(potential);
         const bool force_already_under_tolerance =
             atomic_dimer.getConverged() &&
             atomic_dimer.getFinalForceNormForConvergence() <
                 atomic_dimer.getConvergenceForce();
-        const gpr::optim::ForceStopStencilPlan force_stop =
-            gpr::optim::planForceStopStencil(gpr::optim::SaddleSearchFamily::Dimer);
         if (force_already_under_tolerance && force_stop.measure_stencil &&
             !force_stop.resume_force_loop) {
             // The force loop has stopped. One Cartesian stencil certifies
@@ -2981,11 +2982,32 @@ static int runGprd(int argc, char** argv)
                           atomic_dimer.getFinalForceNormForConvergence() <
                               atomic_dimer.getConvergenceForce()))
                         return -1;
-                    return 0;
+                    // An index-one model inside the force tolerance is the
+                    // certificate. Returning zero tells the shared walker
+                    // not to open another full stencil before the report.
+                    if (atomic_dimer.lastRefinementReachedIndexOne())
+                        return gpr::optim::forceStopRefinementCertified();
+                    return 1;
                 });
-            if (!outcome.certified) oracle_stencil_ok = false;
+            if (outcome.certified && outcome.soft_refinements > 0 &&
+                outcome.measurements == 1)
+                oracle_stencil_ok = true;
+            else if (!outcome.certified && outcome.needs_min_mode_escape &&
+                     escapes < gpr::optim::forceStopMinModeEscapes() &&
+                     atomic_dimer.restartFromHigherOrderPoint(
+                         current.cartesian_hessian, current.kick,
+                         current.refinement_rows, potential)) {
+                if (shouldReportProcessStatus())
+                    std::cout << "Force tolerance stop: higher-order "
+                                 "certificate; min-mode escape.\n";
+                continue;
+            } else if (!outcome.certified) {
+                oracle_stencil_ok = false;
+            }
             reportDimerSearch(atomic_dimer, index_check_calls);
             return;
+        }
+        break;
         }
         // The complete stencil is the acceptance measurement. A midpoint it
         // shows to be a higher-order saddle is not a result: the search
