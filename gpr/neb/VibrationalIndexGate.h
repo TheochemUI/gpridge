@@ -387,18 +387,34 @@ void writeForceStopHandoff(const std::string& archive_dir,
                            const GPNEBResult& result);
 
 /// A cached stencil for `center`. Empty when the archive has no handoff
-/// or the geometry differs.
+/// or the geometry differs. A deferred handoff carries no columns: the
+/// saddle measures at the geometry it reaches.
 struct ForceStopHandoffStencil {
     Eigen::VectorXd center;
     double step = 0.0;
     bool higher_order = false;
+    bool inconclusive = false;
+    bool deferred = false;
     Eigen::MatrixXd positions;
     Eigen::MatrixXd gradients;
     std::vector<double> energies;
+    /// Lowest Cartesian modes, lowest curvature first.
+    Eigen::MatrixXd lowest_modes;
 };
 
 [[nodiscard]] std::optional<ForceStopHandoffStencil> readForceStopHandoff(
     const std::string& archive_dir, const Eigen::VectorXd& center);
+
+/// Append stencil rows the saddle has not already stored. Returns the
+/// number of rows added. An empty observation takes its width from the
+/// handoff.
+int appendForceStopObservations(gpr::Observation& observations,
+                                const ForceStopHandoffStencil& handoff);
+
+/// Replace `orient`'s single row with the lowest handed mode when that
+/// mode matches the row length. Returns false when there is no mode.
+bool seedDimerModeFromForceStop(gpr::Coord& orient,
+                                const ForceStopHandoffStencil& handoff);
 
 }  // namespace gpr::neb
 

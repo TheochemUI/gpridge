@@ -801,10 +801,11 @@ struct GPNEBConfig {
     /// below the curvature it resolves.
     double ci_stencil_step = 0.01;
     /// A later saddle stage owns certification. A force-stopped band
-    /// whose one stencil stays higher-order hands the climbing image
-    /// and that stencil to the saddle instead of refusing the band.
-    /// When this is false the band is the final stage and a higher-order
-    /// stencil still refuses the search.
+    /// hands the climbing image over and does not buy a Cartesian
+    /// stencil: that stencil ends unresolved and the saddle measures
+    /// the index at the geometry it reaches. When this is false the
+    /// band is the final stage and a higher-order stencil still refuses
+    /// the search.
     bool saddle_stage_follows = false;
     /// Require the relaxed segment midpoints to lie below the climbing image.
     /// This additional path-resolution check can purchase oracle observations.
@@ -3465,12 +3466,18 @@ struct GPNEBResult {
     /// as another force-loop search.
     int force_stop_certificate_calls = 0;
     bool force_stop_certified = false;
-    /// Higher-order after the one stencil. The climbing image and the
-    /// measured stencil are the saddle stage's starting point.
+    /// The climbing image and any measured stencil are the saddle
+    /// stage's starting point. A deferred stop measured nothing.
     bool force_stop_hand_off = false;
+    /// The saddle owns the index. This stage did not measure a stencil.
+    bool force_stop_deferred = false;
+    /// The stencil was measured and did not resolve an index.
+    bool force_stop_inconclusive = false;
     Eigen::MatrixXd force_stop_positions;
     Eigen::MatrixXd force_stop_gradients;
     Eigen::VectorXd force_stop_energies;
+    /// Lowest Cartesian modes of the measured Hessian, lowest first.
+    Eigen::MatrixXd force_stop_modes;
     double force_stop_displacement = 0.0;
     bool force_stop_center_reused = false;
     double force_stop_wall_s = 0.0;

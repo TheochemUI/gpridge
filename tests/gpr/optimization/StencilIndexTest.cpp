@@ -1147,6 +1147,122 @@ TEST(ForceStopStencil, NebCertifiesWithoutAFlag)
     EXPECT_FALSE(outcome.resume_force_loop);
 }
 
+TEST(ForceStopStencil, FollowingStageSkipsTheStencil)
+{
+    for (const auto family: {gpr::optim::SaddleSearchFamily::Dimer,
+                             gpr::optim::SaddleSearchFamily::MinMode,
+                             gpr::optim::SaddleSearchFamily::Neb,
+                             gpr::optim::SaddleSearchFamily::OciNeb}) {
+        gpr::optim::ForceStopStencilQuery query;
+        query.family = family;
+        query.following_stage_owns_certificate = true;
+        const auto plan = gpr::optim::planForceStopStencil(query);
+        EXPECT_FALSE(plan.measure_stencil);
+        EXPECT_TRUE(plan.defer_certificate);
+        EXPECT_TRUE(plan.hand_off);
+        EXPECT_FALSE(plan.refine_soft_modes);
+        EXPECT_FALSE(plan.resume_force_loop);
+        int measures = 0;
+        const auto outcome = gpr::optim::runForceStopCertificate(
+            [&]() {
+                ++measures;
+                return gpr::optim::ForceStopMeasurement{};
+            },
+            [&]() { return 1; }, plan);
+        EXPECT_EQ(measures, 0);
+        EXPECT_EQ(outcome.calls, 0);
+        EXPECT_TRUE(outcome.deferred_to_following_stage);
+        EXPECT_TRUE(outcome.hand_off);
+        EXPECT_FALSE(outcome.certified);
+        EXPECT_FALSE(outcome.needs_min_mode_escape);
+    }
+}
+
+TEST(ForceStopStencil, InconclusiveHandoffIsNotMeasuredAgain)
+{
+    gpr::optim::ForceStopMeasurement prior;
+    prior.measured = true;
+    prior.first_order = false;
+    prior.higher_order = false;
+    prior.calls = 200;
+    prior.lowest_modes = Eigen::MatrixXd::Zero(6, 2);
+    prior.lowest_modes.col(0) << 1.0, 0.0, 0.0, 0.0, 0.0, 0.0;
+    prior.lowest_modes.col(1) << 0.0, 1.0, 0.0, 0.0, 0.0, 0.0;
+    prior.hessian = Eigen::MatrixXd::Identity(6, 6);
+    gpr::optim::ForceStopStencilQuery query;
+    query.following_stage_owns_certificate = true;
+    query.columns_already_measured = true;
+    const auto plan = gpr::optim::planForceStopStencil(query);
+    EXPECT_TRUE(plan.reuse_columns);
+    EXPECT_TRUE(plan.hand_off);
+    EXPECT_FALSE(plan.measure_stencil);
+    EXPECT_FALSE(plan.defer_certificate);
+    int measures = 0;
+    int refines = 0;
+    const auto outcome = gpr::optim::runForceStopCertificate(
+        [&]() {
+            ++measures;
+            return gpr::optim::ForceStopMeasurement{};
+        },
+        [&]() {
+            ++refines;
+            return 1;
+        },
+        plan, &prior);
+    EXPECT_EQ(measures, 0);
+    EXPECT_EQ(refines, 0);
+    EXPECT_EQ(outcome.calls, 0);
+    EXPECT_TRUE(outcome.reused_columns);
+    EXPECT_TRUE(outcome.hand_off);
+    EXPECT_FALSE(outcome.certified);
+    EXPECT_FALSE(outcome.needs_min_mode_escape);
+    ASSERT_EQ(outcome.handed.lowest_modes.cols(), 2);
+    EXPECT_NEAR(outcome.handed.lowest_modes.col(0).norm(), 1.0, 1e-12);
+}
+
+TEST(ForceStopStencil, HigherOrderHandoffDoesNotRefineHere)
+{
+    gpr::optim::ForceStopMeasurement prior;
+    prior.measured = true;
+    prior.first_order = false;
+    prior.higher_order = true;
+    prior.calls = 160;
+    gpr::optim::ForceStopStencilQuery query;
+    query.family = gpr::optim::SaddleSearchFamily::Neb;
+    query.following_stage_owns_certificate = true;
+    query.columns_already_measured = true;
+    const auto neb = gpr::optim::planForceStopStencil(query);
+    query.family = gpr::optim::SaddleSearchFamily::Dimer;
+    const auto dimer = gpr::optim::planForceStopStencil(query);
+    EXPECT_EQ(neb.measure_stencil, dimer.measure_stencil);
+    EXPECT_EQ(neb.hand_off, dimer.hand_off);
+    EXPECT_EQ(neb.reuse_columns, dimer.reuse_columns);
+    int measures = 0;
+    const auto outcome = gpr::optim::runForceStopCertificate(
+        [&]() {
+            ++measures;
+            return prior;
+        },
+        [&]() { return 4; }, neb, &prior);
+    EXPECT_EQ(measures, 0);
+    EXPECT_EQ(outcome.calls, 0);
+    EXPECT_EQ(outcome.soft_refinements, 0);
+    EXPECT_TRUE(outcome.hand_off);
+    EXPECT_TRUE(outcome.higher_order);
+    EXPECT_FALSE(outcome.needs_min_mode_escape);
+}
+
+TEST(ForceStopStencil, HeldColumnIsNotADifferentGeometry)
+{
+    Eigen::MatrixXd held(3, 2);
+    held.col(0) << 0.0, 0.0, 0.0;
+    held.col(1) << 1.0, 0.0, 0.0;
+    EXPECT_EQ(gpr::optim::forceStopHeldColumn(held, held.col(1)), 1);
+    Eigen::VectorXd elsewhere(3);
+    elsewhere << 3.0, 0.0, 0.0;
+    EXPECT_LT(gpr::optim::forceStopHeldColumn(held, elsewhere), 0);
+}
+
 TEST(ForceStopStencil, OciNebCertifiesWithoutAFlag)
 {
     const auto dimer = gpr::optim::planForceStopStencil(
