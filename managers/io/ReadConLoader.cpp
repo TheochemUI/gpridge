@@ -5,7 +5,6 @@
 #include "ReadConLoader.h"
 
 #include <algorithm>
-#include <cmath>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -237,9 +236,10 @@ std::array<double, 9> cellMatrixFromLengthsAndAngles(
 {
     std::array<double, 9> m{};
 
-    // Exactly-90-degree cells keep the bit-exact diagonal box. The
-    // trig path leaves cos(pi/2) leftovers (~1e-15) that would
-    // otherwise look like a MIC lattice.
+    // Exactly-90-degree cells keep the bit-exact diagonal box.
+    // mi_cell_from_con_box evaluates cos(pi/2), and those leftovers
+    // (~1e-16) would stop cellIsVacuumBox from recognising the 25 A
+    // Baker box. minimage does not offer a bit-exact orthogonal branch.
     if (angles[0] == 90.0 && angles[1] == 90.0 && angles[2] == 90.0) {
         m[0] = cell[0];
         m[4] = cell[1];
@@ -247,33 +247,14 @@ std::array<double, 9> cellMatrixFromLengthsAndAngles(
         return m;
     }
 
-    const double alpha = angles[0] * M_PI / 180.0;
-    const double beta = angles[1] * M_PI / 180.0;
-    const double gamma = angles[2] * M_PI / 180.0;
-
-    const double cos_alpha = std::cos(alpha);
-    const double cos_beta = std::cos(beta);
-    const double cos_gamma = std::cos(gamma);
-    const double sin_gamma = std::sin(gamma);
-
-    m[0] = cell[0];
-
-    m[3] = cell[1] * cos_gamma;
-    m[4] = cell[1] * sin_gamma;
-
-    m[6] = cell[2] * cos_beta;
-
-    if (std::abs(sin_gamma) < 1e-12) {
-        m[7] = 0.0;
-        m[8] = cell[2] * sin(beta);
-        return m;
+    mi_cell box{};
+    if (mi_cell_from_con_box(cell.data(), angles.data(), &box) != 0) {
+        const char* msg = mi_last_error();
+        throw std::invalid_argument(msg ? std::string(msg)
+                                        : "minimage: con box failed");
     }
-
-    m[7] = cell[2] * (cos_alpha - cos_beta * cos_gamma) / sin_gamma;
-
-    const double cz_sq = cell[2] * cell[2] - m[6] * m[6] - m[7] * m[7];
-    m[8] = std::sqrt(std::max(0.0, cz_sq));
-    return m;
+    return {box.ax, box.ay, box.az, box.bx, box.by,
+            box.bz, box.cx, box.cy, box.cz};
 }
 
 void setCellDimensionsFromLengthsAndAngles(const std::array<double, 3>& cell,
