@@ -26,13 +26,12 @@
 #include "../../linalg/TrainingProduct.h"
 #include "../PhaseTimers.h"
 
-#if !defined(EIGEN_USE_LAPACKE)
+// LAPACKE names this LAPACKE_dsyevr and does not declare the Fortran symbol.
 extern "C" {
 void dsyevr_(char*, char*, char*, int*, double*, int*, double*, double*, int*,
              int*, double*, int*, double*, double*, int*, int*, double*, int*,
              int*, int*, int*);
 }
-#endif
 
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/DistributedState.h"  // col_block_range
