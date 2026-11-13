@@ -1550,8 +1550,9 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
     bool positive_transverse = false;
     double transverse_resolution = 0.0;
     Eigen::MatrixXd initial_truncation;
-    if (!gpr::optim::curvatureResolvedByStencil(spectrum.eigenvalues()(1),
-                                                anharmonic_scale)) {
+    // The even residual does not bound the central-difference truncation, so
+    // a coarse Ritz value is not a sign certificate. Richardson-refine first.
+    {
         refined_transverse = true;
         Eigen::MatrixXd coarse = action;
         double fine_step = separation;

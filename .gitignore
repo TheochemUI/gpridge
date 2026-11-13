@@ -337,6 +337,13 @@ gpr_trace.txt
 
 # Lean build and dependency tree.
 proofs/lean/.lake/
+formal/lean/.lake/
+formal/rocq/*.vo
+formal/rocq/*.vos
+formal/rocq/*.vok
+formal/rocq/*.glob
+formal/rocq/.*.aux
+**/.nra.cache
 
 # uv-managed lockfile (pixi.lock is the source of truth).
 uv.lock
