@@ -3,8 +3,8 @@
 # remint incomplete cells, resubmit Flux.
 set -eu
 export PATH="${HOME}/.pixi/bin:${HOME}/.local/bin:${PATH}"
-MAIN="${GPR_OPTIM_REPO:-/users/home/rog32/wt/gpr_optim/main}"
-FIX="${GPR_NEW_BUILD_REPO:-/users/home/rog32/wt/gpr_optim/scgfix}"
+MAIN="${GPR_OPTIM_REPO:-$HOME/wt/gpr_optim/main}"
+FIX="${GPR_NEW_BUILD_REPO:-$HOME/wt/gpr_optim/scgfix}"
 LIVE_JOB="${PAPER_JOBID:-1791069}"
 LIB="$FIX/build-scalapack-real/libgpr_optim.so"
 test -x "$FIX/build-scalapack-real/gprd"

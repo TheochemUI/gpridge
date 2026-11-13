@@ -60,7 +60,7 @@ fsm_guess:
   # build environment has the calculator and neither of the others, and a
   # run pointed at it fails at import rather than producing a wrong
   # number. mlfsm 1.0.1 there is the version every recorded summary names.
-  python: /home/rgoswami/var/scratch/2026-08/uma-hcn-fsm-ric/venv/bin/python
+  python: /abs/path/to/fsm-venv/bin/python
 
   # GP-NEB traces to read the cost-to-guess from. One gprn.out per
   # label; the runs themselves come from the Baker matrix.

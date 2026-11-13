@@ -2,9 +2,9 @@
 #SBATCH --job-name=curv
 #SBATCH --nodes=1 --ntasks=1 --cpus-per-task=8 --time=0:40:00
 #SBATCH --partition=any_cpu
-#SBATCH --output=/users/home/rog32/curv-%j.out
-R=/users/home/rog32/wt/gpr_optim/elja-final
-E=/users/home/rog32/wt/gpr_optim/uma-ua/.pixi/envs/scalapack
+#SBATCH --output=curv-%j.out
+R=$HOME/wt/gpr_optim/elja-final
+E=$HOME/wt/gpr_optim/uma-ua/.pixi/envs/scalapack
 export PATH=$HOME/.cxxshim:$E/bin:$PATH
 export LD_LIBRARY_PATH=$R/build-fix:$R/build-fix/subprojects/readcon-core/cargo-target/release:$R/build-fix/subprojects/readcon-db/cargo-target/release:$E/lib:$E/lib/python3.12/site-packages/torch/lib
 export OMP_NUM_THREADS=1

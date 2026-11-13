@@ -25,12 +25,12 @@ configs:
             for) still converge under NLML, so the LOO override is dropped."
 
 paths:
-  repo: "/home/rgoswami/Git/Github/TheochemUI/gpr_optim"
+  repo: "/abs/path/to/gpr_optim"
   build_dir: build-slate-real
   results: results/baker_slate_hssvd_local
 
 # Local IRA-aligned / IRC-derived ipath endpoints for prep_baker.
-nebmmf_repro_root: "/home/rgoswami/Git/Github/epfl/soapneb/eonRuns/resources/icFSM/baker"
+nebmmf_repro_root: "/abs/path/to/nebmmf_repro/eonRuns/resources/icFSM/baker"
 
 # Strong-scaling grid: np=1 reference + np=2,4 (np<=4 shares the np=1 BLACS panel
 # order, so the factorization is grid-stable and np>1 converges to the np=1 saddle).
