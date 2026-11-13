@@ -1,0 +1,17 @@
+diff --git a/third_party/vesin/vesin-single-build.cpp b/third_party/vesin/vesin-single-build.cpp
+index cb640d9c..8dc4a653 100644
+--- a/third_party/vesin/vesin-single-build.cpp
++++ b/third_party/vesin/vesin-single-build.cpp
+@@ -1653,8 +1653,10 @@ void GrowableNeighborList::grow(size_t new_size) {
+ void GrowableNeighborList::reset() {
+ #ifndef NDEBUG
+     auto size = this->neighbors.length;
+-    // set all allocated data to a bit pattern that maps to NaN for double
+-    std::memset(this->neighbors.pairs, 0b11111111, size * sizeof(size_t[2]));
++    // A fresh list has length 0 and a null pairs pointer. memset of a
++    // null pointer is undefined even when the byte count is 0.
++    if (size > 0 && this->neighbors.pairs != nullptr)
++        std::memset(this->neighbors.pairs, 0b11111111, size * sizeof(size_t[2]));
+ 
+     if (this->neighbors.shifts != nullptr) {
+         std::memset(this->neighbors.shifts, 0b11111111, size * sizeof(int32_t[3]));
