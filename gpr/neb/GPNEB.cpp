@@ -10137,6 +10137,10 @@ GPNEBResult runGpOieNeb(
                   std::numeric_limits<int>::max()))
             : config.max_outer_iter;
     detail::OffBandResidualGuard off_band_residual_guard;
+    double logged_prev_predicted_energy =
+        std::numeric_limits<double>::quiet_NaN();
+    double logged_prev_actual_energy =
+        std::numeric_limits<double>::quiet_NaN();
     for (int outer = 0; outer < outer_budget; ++outer) {
         if (update_frozen_environment()) {
             if (session) {
@@ -16555,11 +16559,26 @@ GPNEBResult runGpOieNeb(
                 .add("image_force", image_force)
                 .add("image_variance", image_variance)
                 .add("image_evaluated", image_evaluated);
+            double accepted_step = 0.0;
+            for (double travel: cumulative_inner_travel)
+                if (std::isfinite(travel))
+                    accepted_step = std::max(accepted_step, travel);
+            record.add("trust_radius", trust_threshold)
+                .add("step", accepted_step)
+                .add("step_cap", band_max_step)
+                .add("curvature", band_stepper.lastCurvatureScale())
+                .add("gp_variance", max_chain_var)
+                .add("hook_ran", hook_ran);
+            double predicted_energy = std::numeric_limits<double>::quiet_NaN();
+            double actual_energy = std::numeric_limits<double>::quiet_NaN();
             if (hi > 0 && hi < path.numImages() - 1) {
                 const auto& ci_image = path.image(hi);
                 record.add("ci_positions", ci_image.positions);
-                if (ci_image.evaluated)
+                if (ci_image.evaluated) {
                     record.add("ci_oracle_gradient", ci_image.gradient);
+                    if (std::isfinite(ci_image.energy))
+                        actual_energy = ci_image.energy;
+                }
                 if (session) {
                     gpr::Observation probe = makeProbe(hi);
                     {
@@ -16569,14 +16588,33 @@ GPNEBResult runGpOieNeb(
                     const Eigen::VectorXd gp_gradient =
                         observationGradient(probe);
                     record.add("ci_gp_gradient", gp_gradient);
-                    if (probe.E.size() > 0)
+                    if (probe.E.size() > 0) {
                         record.add("ci_gp_energy", probe.E(0));
+                        if (std::isfinite(probe.E(0)))
+                            predicted_energy = probe.E(0);
+                    }
                     if (ci_image.evaluated &&
                         ci_image.gradient.size() == gp_gradient.size())
                         record.add("ci_gradient_misfit",
                                    (gp_gradient - ci_image.gradient).norm());
                 }
             }
+            const auto energy_change = [](double now, double previous) {
+                if (!std::isfinite(now) || !std::isfinite(previous))
+                    return std::numeric_limits<double>::quiet_NaN();
+                return now - previous;
+            };
+            record.add("predicted_energy", predicted_energy)
+                .add("actual_energy", actual_energy)
+                .add("predicted_energy_change",
+                     energy_change(predicted_energy,
+                                   logged_prev_predicted_energy))
+                .add("actual_energy_change",
+                     energy_change(actual_energy, logged_prev_actual_energy));
+            if (std::isfinite(predicted_energy))
+                logged_prev_predicted_energy = predicted_energy;
+            if (std::isfinite(actual_energy))
+                logged_prev_actual_energy = actual_energy;
             tracker->appendRecord("band/outer", record);
             const long step = static_cast<long>(outer);
             tracker->logMetric("band.ci_true_force", ci_force_now, step);
@@ -17517,6 +17555,26 @@ GPNEBResult runGpOieNeb(
         result.path = std::move(path_ptr);
     }
     gp.logProfileSplitSummary();
+    if (auto* tracker = gpr::track::activeRun(); tracker) {
+        int terminal_rank = 0;
+#ifdef GPR_HAVE_MPI
+        int terminal_mpi_up = 0;
+        MPI_Initialized(&terminal_mpi_up);
+        if (terminal_mpi_up) MPI_Comm_rank(MPI_COMM_WORLD, &terminal_rank);
+#endif
+        if (terminal_rank == 0) {
+            gpr::track::JsonRecord terminal;
+            terminal.add("terminal", true)
+                .add("converged", result.converged)
+                .add("oracle_calls", static_cast<long>(result.oracle_calls))
+                .add("oracle_calls_to_convergence",
+                     static_cast<long>(result.oracle_calls_to_convergence()))
+                .add("hyperparameter_refits",
+                     static_cast<long>(result.hyperparameter_refits));
+            tracker->appendRecord("band/terminal", terminal);
+            tracker->flush();
+        }
+    }
     return std::move(result);
 }
 
