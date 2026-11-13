@@ -2873,9 +2873,26 @@ void executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
                 atoms.atomicNrs.data(),
                 atoms.atomicNrs.data() + atoms.atomicNrs.size());
         };
+        Eigen::VectorXd cached_center;
+        StencilVerdict cached_verdict;
+        bool have_cached_stencil = false;
         const auto measure_once = [&](StencilVerdict& verdict) {
-            return measureDimerOracleStencil(
+            const Eigen::VectorXd center = atomic_dimer.getFinalCoordOfMidPoint();
+            if (have_cached_stencil &&
+                gpr::optim::sameStencilGeometry(center, cached_center)) {
+                verdict = cached_verdict;
+                verdict.stencil_calls = 0;
+                verdict.refinement_calls = 0;
+                return true;
+            }
+            const bool measured = measureDimerOracleStencil(
                 cli, atomic_dimer, validation_cell, potential, &verdict);
+            if (measured && verdict.stencil.complete()) {
+                have_cached_stencil = true;
+                cached_center = center;
+                cached_verdict = verdict;
+            }
+            return measured;
         };
         const auto accept = [&](const StencilVerdict& verdict,
                                 bool measured) {
