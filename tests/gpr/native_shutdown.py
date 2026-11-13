@@ -23,9 +23,16 @@ with tempfile.TemporaryDirectory(prefix="gprn-shutdown-") as temporary:
         )
     markers = root / "exit-handlers"
     markers.mkdir()
-    preload = args.probe
+    # The probe is preloaded ahead of gprn. Under a sanitizer build the
+    # runtime must come first, or ASan aborts before main.
+    preload_parts = []
+    sanitizer = os.environ.get("GPR_SANITIZER_PRELOAD", "")
+    if sanitizer:
+        preload_parts.append(sanitizer)
+    preload_parts.append(args.probe)
     if os.environ.get("LD_PRELOAD"):
-        preload += ":" + os.environ["LD_PRELOAD"]
+        preload_parts.append(os.environ["LD_PRELOAD"])
+    preload = ":".join(preload_parts)
     command = [
         "env",
         f"LD_PRELOAD={preload}",
