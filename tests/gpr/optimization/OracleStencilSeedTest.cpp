@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <limits>
@@ -286,6 +287,41 @@ TEST_F(OracleStencilSeed, SerializationMarksOnlyReusedCenters)
     EXPECT_NE(refined_text.find("\"first_order\":true"), std::string::npos);
     EXPECT_NE(refined_text.find("\"positive_lower\":0.01"), std::string::npos);
     EXPECT_EQ(std::remove(path.c_str()), 0);
+}
+
+// The campaign path is created by the writer. A missing parent used to
+// throw and make a certified search exit 2.
+TEST_F(OracleStencilSeed, MissingParentDirectoryIsCreated)
+{
+    if (pot::OracleBatchLayout::world().rank != 0) return;
+    const auto stencil =
+        gpr::neb::evaluateCartesianOracleStencil(center(), step, analytic);
+    const std::filesystem::path directory =
+        std::filesystem::temp_directory_path() /
+        ("gpr-stencil-parent-" + std::to_string(getpid()));
+    std::filesystem::remove_all(directory);
+    const std::filesystem::path path =
+        directory / "nested" / "oracle-stencil.json";
+    ASSERT_FALSE(std::filesystem::exists(directory));
+    const std::vector<int> species{1, 1};
+    const std::array<double, 9> cell{30, 0, 0, 0, 30, 0, 0, 0, 30};
+    gpr::neb::writeCartesianOracleStencil(path.string(), stencil, species,
+                                          cell, probes);
+    const std::filesystem::path blocked = directory / "not-a-directory";
+    {
+        std::ofstream blocker(blocked);
+        blocker << "x";
+    }
+    EXPECT_THROW(gpr::neb::writeCartesianOracleStencil(
+                     (blocked / "oracle-stencil.json").string(), stencil,
+                     species, cell, probes),
+                 std::runtime_error);
+    std::ifstream stream(path);
+    const std::string text{std::istreambuf_iterator<char>(stream),
+                           std::istreambuf_iterator<char>()};
+    EXPECT_NE(text.find("\"schema_version\":1"), std::string::npos);
+    EXPECT_NE(text.find("\"oracle_calls\":13"), std::string::npos);
+    std::filesystem::remove_all(directory);
 }
 
 TEST_F(OracleStencilSeed, FailedDisplacementRemainsIncompleteWithRetainedCenter)
