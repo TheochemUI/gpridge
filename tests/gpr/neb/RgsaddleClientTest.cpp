@@ -42,11 +42,6 @@ static_assert(
     std::is_same_v<gpr_rgsaddle_kappa_config_t, rgsaddle_kappa_config_t>);
 static_assert(
     std::is_same_v<gpr_rgsaddle_kappa_report_t, rgsaddle_kappa_report_t>);
-static_assert(
-    std::is_same_v<gpr_rgsaddle_armijo_config_t, rgsaddle_armijo_config_t>);
-static_assert(
-    std::is_same_v<gpr_rgsaddle_armijo_report_t, rgsaddle_armijo_report_t>);
-static_assert(RGSADDLE_ABI_MINOR >= 36);
 static_assert(std::is_same_v<gpr_rgsaddle_hessian_fn, rgsaddle_hessian_fn>);
 static_assert(sizeof(rgsaddle_force_gate_t) == sizeof(int32_t));
 static_assert(std::is_same_v<gpr::neb::RgsaddleClient::Band, RgsaddleBand*>);

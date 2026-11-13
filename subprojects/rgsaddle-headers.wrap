@@ -1,10 +1,9 @@
 [wrap-git]
 directory = rgsaddle-headers
 url = https://github.com/OmniPotentRPC/rgsaddle.git
-# ABI minor 36: rgsaddle_armijo_step, one Gould-Ortner-Packwood dimer
-# step (Math. Comp. doi:10.1090/mcom/3096). Zero theta, psi and step
-# caps take the published defaults; a negative tol_v selects TOL^v = 0.1.
-revision = ae1ea37435dec5249cde003b676021c223e7dd87
+# The public band API includes preconditioning, spring controls and
+# climbing-image handoff.
+revision = 31f48d2cb0f196bd28b2ac9774fecdaad8571688
 depth = 1
 patch_directory = rgsaddle-headers
 

@@ -52,7 +52,6 @@ void RgsaddleClient::unload() noexcept
     mmode_free_ = nullptr;
     mmode_force_gate_ = nullptr;
     kappa_force_ = nullptr;
-    armijo_step_ = nullptr;
     major_ = 0;
     minor_ = 0;
 }
@@ -136,9 +135,6 @@ bool RgsaddleClient::load(const std::string& path)
         dlsym(lib_, "rgsaddle_minmode_set_force_gate"));
     kappa_force_ = reinterpret_cast<kappa_force_fn>(
         dlsym(lib_, "rgsaddle_kappa_dimer_force"));
-    // ABI minor 36; optional, older libraries lack it.
-    armijo_step_ = reinterpret_cast<armijo_step_fn>(
-        dlsym(lib_, "rgsaddle_armijo_step"));
     if (band_create_ == nullptr || band_step_ == nullptr ||
         band_pos_ == nullptr || band_set_ == nullptr ||
         band_reset_ == nullptr || band_free_ == nullptr ||
@@ -166,17 +162,6 @@ int RgsaddleClient::kappaDimerForce(const rgsaddle_kappa_config_t* config,
     if (!loaded() || !hasKappaDimer()) return -1;
     return kappa_force_(config, dof, gradient, mode, n_excluded, excluded,
                         hessian, user, force, report);
-}
-
-int RgsaddleClient::armijoStep(const rgsaddle_armijo_config_t* config,
-                               int64_t n_atoms, double* position, double* mode,
-                               double* length, double* alpha_prev,
-                               double* beta_prev, rgsaddle_surface_fn surface,
-                               void* user, rgsaddle_armijo_report_t* report)
-{
-    if (!loaded() || !hasArmijoStep()) return -1;
-    return armijo_step_(config, n_atoms, position, mode, length, alpha_prev,
-                        beta_prev, surface, user, report);
 }
 
 RgsaddleClient::Band RgsaddleClient::bandCreate(

@@ -1020,7 +1020,7 @@ public:
      * @brief Translate the dimer.
      */
     void translateDimer(const gpr::Observation& middle_point,
-                        gpr::Coord& orient,
+                        const gpr::Coord& orient,
                         const gpr::Observation& approx_obs,
                         const double curvature, gpr::LBFGSInfo& trans_info,
                         gpr::Coord& R_new);
@@ -1684,15 +1684,6 @@ private:
                                        gpr::Observation& recovery);
     static rgsaddle_status_t orderOneSurface(
         void* user, gpr_rgsaddle_surface_request_t* request);
-    /// Surface for rgsaddle_armijo_step. The true-surface rescue installs
-    /// armijo_oracle_; every other caller evaluates the surrogate.
-    static rgsaddle_status_t armijoSurface(
-        void* user, gpr_rgsaddle_surface_request_t* request);
-    bool ensureArmijoClient();
-    /// One Gould-Ortner-Packwood step. Updates the centre, the mode and
-    /// dimer_sep. False leaves those unchanged for the in-tree translator.
-    bool translateWithArmijo(const gpr::Observation& middle_point,
-                             gpr::Coord& orient, gpr::Coord& R_new);
     /// Cartesian Hessian of the last refused midpoint: measured columns
     /// completed by the scaled model. Consumed by the order-one escape.
     Eigen::MatrixXd escape_hessian_;
@@ -1807,15 +1798,6 @@ private:
     double kappa_dimer_beta_ = 0.0;
     bool kappa_dimer_refining_ = false;
     std::unique_ptr<gpr::neb::RgsaddleClient> kappa_dimer_client_;
-    /// Previous Armijo translation and rotation lengths. Zero opens at
-    /// the library's alpha_max. Cleared with the translation history.
-    double armijo_alpha_ = 0.0;
-    double armijo_beta_ = 0.0;
-    bool armijo_unavailable_ = false;
-    std::unique_ptr<gpr::neb::RgsaddleClient> armijo_client_;
-    /// Non-null only for the measured-force rescue. The surrogate
-    /// translation leaves it null and evaluates the GP.
-    pot::PotentialWrapper* armijo_oracle_ = nullptr;
 #ifdef USE_RGMIN
     gpr::optim::RgminStep rgmin_trans_;
 #endif

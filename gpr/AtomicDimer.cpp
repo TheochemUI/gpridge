@@ -25,7 +25,6 @@
 
 #include <cstddef>
 #include <cstdio>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -590,11 +589,6 @@ void AtomicDimer::clear()
     stop_citeria_gpr.clear();
 
     dimer_sep = 0.;
-    armijo_alpha_ = 0.0;
-    armijo_beta_ = 0.0;
-    armijo_unavailable_ = false;
-    armijo_client_.reset();
-    armijo_oracle_ = nullptr;
 
     max_iter_init_rot.setZero();
     max_iter_new_pairs.setZero();
@@ -3816,120 +3810,13 @@ void AtomicDimer::resetTranslationHistory(gpr::LBFGSInfo& history)
     // Secants belong to one posterior, active coordinate space and accepted
     // translation sequence, independently of the selected L-BFGS backend.
     history.clear();
-    armijo_alpha_ = 0.0;
-    armijo_beta_ = 0.0;
 #ifdef USE_RGMIN
     rgmin_trans_.forget();
 #endif
 }
 
-rgsaddle_status_t AtomicDimer::armijoSurface(
-    void* user, gpr_rgsaddle_surface_request_t* request)
-{
-    auto* dimer = static_cast<AtomicDimer*>(user);
-    if (dimer == nullptr || request == nullptr || request->n_images != 1 ||
-        request->positions == nullptr || request->energies == nullptr ||
-        request->gradients == nullptr || request->n_atoms < 1)
-        return RGSADDLE_SHAPE;
-    const Eigen::Index dof = 3 * request->n_atoms;
-    gpr::Observation point;
-    point.R.resize(1, dof);
-    for (Eigen::Index k = 0; k < dof; ++k)
-        point.R(0, k) = request->positions[k];
-    try {
-        if (dimer->armijo_oracle_ != nullptr) {
-            aux::ProblemSetUp setup;
-            setup.calculateGeneralPotential(
-                dimer->atoms_config, dimer->cell_dimensions, point,
-                *dimer->armijo_oracle_, dimer->num_of_gen_potential_calls,
-                dimer->oracle_batch_chunk_);
-        } else if (dimer->gpr_model != nullptr) {
-            dimer->calculateApproximatePotential(point);
-        } else {
-            return RGSADDLE_NULL_SURFACE;
-        }
-    } catch (...) {
-        return RGSADDLE_SURFACE_FAILED;
-    }
-    if (point.E.size() < 1 || point.G.rows() < 1 || point.G.cols() != dof ||
-        !point.E.allFinite() || !point.G.allFinite())
-        return RGSADDLE_NON_FINITE;
-    request->energies[0] = point.E(0, 0);
-    for (Eigen::Index k = 0; k < dof; ++k)
-        request->gradients[k] = point.G(0, k);
-    return RGSADDLE_OK;
-}
-
-bool AtomicDimer::ensureArmijoClient()
-{
-    if (armijo_client_ && armijo_client_->hasArmijoStep()) return true;
-    if (armijo_unavailable_) return false;
-    const char* env = std::getenv("RGSADDLE_LIBRARY");
-    const bool named = env != nullptr && env[0] != '\0';
-    auto client = std::make_unique<gpr::neb::RgsaddleClient>();
-    // A named library is the one the process asked for. With none set,
-    // the loader's librgsaddle.so is the default step. That soname does
-    // not turn on the post-convergence index test, which reads the
-    // variable itself.
-    const bool opened =
-        named ? client->load(env) : client->load("librgsaddle.so");
-    if (!opened || !client->hasArmijoStep()) {
-        armijo_unavailable_ = true;
-        return false;
-    }
-    armijo_client_ = std::move(client);
-    return true;
-}
-
-bool AtomicDimer::translateWithArmijo(const gpr::Observation& middle_point,
-                                     gpr::Coord& orient, gpr::Coord& R_new)
-{
-    if (!ensureArmijoClient() || middle_point.R.rows() != 1 ||
-        orient.rows() != 1 || middle_point.R.cols() < 3 ||
-        middle_point.R.cols() != orient.cols() ||
-        middle_point.R.cols() % 3 != 0 || !middle_point.R.allFinite() ||
-        !orient.allFinite() || !(dimer_sep > 0.0) || !std::isfinite(dimer_sep))
-        return false;
-    const Eigen::Index dof = middle_point.R.cols();
-    const int64_t n_atoms = static_cast<int64_t>(dof / 3);
-    Eigen::VectorXd position = middle_point.R.row(0).transpose();
-    Eigen::VectorXd mode = orient.row(0).transpose();
-    double length = dimer_sep;
-    double alpha = armijo_alpha_;
-    double beta = armijo_beta_;
-    // Zeros select the published theta, psi, step caps, force tolerance
-    // and iteration bounds. A zero tol_v is kept by the library, which
-    // would drop TOL^v below the published 0.1, and a zero length floor
-    // is kept as no floor. Negatives take those two defaults.
-    gpr_rgsaddle_armijo_config_t config{};
-    config.version.major = GPR_RGSADDLE_ABI_MAJOR;
-    config.version.minor = 36;
-    config.tol_v = -1.0;
-    config.length_floor = -1.0;
-    gpr_rgsaddle_armijo_report_t report{};
-    const int status = armijo_client_->armijoStep(
-        &config, n_atoms, position.data(), mode.data(), &length, &alpha, &beta,
-        &AtomicDimer::armijoSurface, this, &report);
-    if (status != 0 || !position.allFinite() || !mode.allFinite() ||
-        !(length > 0.0) || !std::isfinite(length))
-        return false;
-    R_new.resize(1, dof);
-    R_new.row(0) = position.transpose();
-    orient.resize(1, dof);
-    orient.row(0) = mode.transpose();
-    dimer_sep = length;
-    armijo_alpha_ = alpha;
-    armijo_beta_ = beta;
-    log_man << "Armijo dimer step: alpha=" << report.alpha
-            << " length=" << report.length << " force=" << report.force
-            << " curvature=" << report.curvature
-            << " rotation_tolerance=" << report.rotation_tolerance
-            << " rotations=" << report.rotations << "\n";
-    return true;
-}
-
 void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
-                                 gpr::Coord& orient,
+                                 const gpr::Coord& orient,
                                  const gpr::Observation& approx_obs,
                                  const double curvature,
                                  gpr::LBFGSInfo& trans_info, gpr::Coord& R_new)
@@ -3953,12 +3840,6 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
             projectedTrustRegionStep(middle_point.R, G01_approx_negative,
                                      transition_param.max_step_length, R_new))
             return;
-        // Spectral trust region above, then this step, then Dimer::translate.
-        // fix/dimer-translation-scaling replaces that fallback with a Newton
-        // plus projected L-BFGS step and does not own this call. Armijo is
-        // the Cartesian Gould step (no rigid projection); the fallback keeps
-        // whatever projection Dimer::translate has.
-        if (translateWithArmijo(middle_point, orient, R_new)) return;
         dimer.translate(middle_point.R, orient, G01_approx_negative, curvature,
                         transition_param, trans_info, R_new);
         return;
@@ -3990,14 +3871,10 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
         if (projectedTrustRegionStep(middle_point.R, G01_approx_negative,
                                      transition_param.max_step_length, R_new))
             return;
-        if (translateWithArmijo(middle_point, orient, R_new)) return;
         dimer.translate(middle_point.R, orient, G01_approx_negative, curvature,
                         transition_param, trans_info, R_new);
         return;
     }
-    // Nonnegative curvature on the kappa path is the same translation.
-    // The kappa force remains the fallback when the library step is absent.
-    if (translateWithArmijo(middle_point, orient, R_new)) return;
     prepareIndexOneProjection(middle_point.R);
     const auto hessian = gpr_model->prepareMeanHessian(middle_point.R);
     std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)> action =
@@ -4049,7 +3926,6 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
             R_new = middle_point.R;
             return;
         }
-        if (translateWithArmijo(middle_point, orient, R_new)) return;
         dimer.translate(middle_point.R, orient, G01_approx_negative, curvature,
                         transition_param, trans_info, R_new);
         return;
@@ -7925,22 +7801,6 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             step_info.num_cg_iter = middle_point.R.cols();
             step_info.num_lbfgs_iter = middle_point.R.cols();
             gpr::Coord R_step;
-            // The rescue translates on the measured surface. The surrogate
-            // phase leaves armijo_oracle_ null and evaluates the GP.
-            struct ArmijoOracleScope {
-                pot::PotentialWrapper*& slot;
-                pot::PotentialWrapper* previous;
-                ArmijoOracleScope(pot::PotentialWrapper*& slot,
-                                  pot::PotentialWrapper& potential)
-                    : slot(slot), previous(slot)
-                {
-                    slot = &potential;
-                }
-                ~ArmijoOracleScope()
-                {
-                    slot = previous;
-                }
-            } armijo_oracle(armijo_oracle_, potential);
             translateDimer(middle_point, orient, middle_point, curvature,
                            step_info, R_step);
             if (R_step.size() == middle_point.R.size() && R_step.allFinite()) {

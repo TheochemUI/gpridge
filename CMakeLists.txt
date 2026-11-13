@@ -89,7 +89,7 @@ else()
     # Populate only: no upstream build system or Rust target is configured.
     FetchContent_Populate(gpr_rgsaddle_headers
         GIT_REPOSITORY https://github.com/OmniPotentRPC/rgsaddle.git
-        GIT_TAG ae1ea37435dec5249cde003b676021c223e7dd87
+        GIT_TAG 151d488969c872923ac829b546380fc7ed5cfddd
         GIT_SUBMODULES ""
     )
     set(_gpr_rgsaddle_include "${gpr_rgsaddle_headers_SOURCE_DIR}/include")
@@ -641,15 +641,10 @@ if(GPR_OPTIM_BUILD_TESTS)
     target_include_directories(escape_runtime_fixture PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR} ${_gpr_rgsaddle_include})
     target_compile_features(escape_runtime_fixture PRIVATE cxx_std_20)
-    add_library(armijo_runtime_fixture SHARED
-        tests/gpr/neb/ArmijoRuntimeFixture.cpp)
-    target_include_directories(armijo_runtime_fixture PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR} ${_gpr_rgsaddle_include})
-    target_compile_features(armijo_runtime_fixture PRIVATE cxx_std_20)
-    add_dependencies(test_atomic_dimer escape_runtime_fixture armijo_runtime_fixture)
+    add_dependencies(test_atomic_dimer escape_runtime_fixture)
     target_link_libraries(test_atomic_dimer PRIVATE ${CMAKE_DL_LIBS})
     set_tests_properties(test_atomic_dimer PROPERTIES
-        ENVIRONMENT "GPR_TEST_RGSADDLE_LIBRARY=$<TARGET_FILE:escape_runtime_fixture>;GPR_TEST_ARMIJO_LIBRARY=$<TARGET_FILE:armijo_runtime_fixture>")
+        ENVIRONMENT "GPR_TEST_RGSADDLE_LIBRARY=$<TARGET_FILE:escape_runtime_fixture>")
     add_library(fake_engine SHARED tests/gpr/potentials/FakeEngine.cpp)
     target_include_directories(fake_engine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(fake_engine PRIVATE cxx_std_20)
