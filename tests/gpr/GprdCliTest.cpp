@@ -1,6 +1,9 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cmath>
+#include <regex>
+#include <sstream>
 #include <string>
 
 #include "../../gpr/dimer/Dimer.h"
@@ -1255,4 +1258,152 @@ TEST(GprdCliTest, EscapingExceptionExitsWithItsMessage)
             gprd_main_for_test(static_cast<int>(argv.size()) - 1, argv.data())),
         ::testing::ExitedWithCode(1),
         "gprd: error: parallel kernel blocks require --linalg-threads 1");
+}
+
+// Develop keeps stencil calls in a counter declared inside the escape loop.
+// A min-mode escape continues that loop and the stencil evaluations are
+// absent from "Oracle calls (dimer total)". The printed total has to equal
+// the wrapping potential's force calls.
+TEST(GprdCliTest, EscapePathDimerTotalCountsEveryForceCall)
+{
+    pot::resetOracleEvaluations();
+    long actual = 0;
+    const double bond = 1.0;
+    pot::PotentialWrapper potential(
+        [&](long, const double* R, const int*, double* F, double* U, double*,
+            const double*) {
+            ++actual;
+            for (int i = 0; i < 9; ++i) F[i] = 0.0;
+            double energy = 0.0;
+            const double stiffness[3] = {-2.0, -1.0, 8.0};
+            const int pairs[3][2] = {{0, 1}, {0, 2}, {1, 2}};
+            for (int pair = 0; pair < 3; ++pair) {
+                const int a = pairs[pair][0];
+                const int b = pairs[pair][1];
+                const double dx = R[3 * b] - R[3 * a];
+                const double dy = R[3 * b + 1] - R[3 * a + 1];
+                const double dz = R[3 * b + 2] - R[3 * a + 2];
+                const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+                const double safe = r > 1e-12 ? r : 1e-12;
+                const double dr = safe - bond;
+                const double quartic = dr * dr * dr * dr;
+                energy += 0.5 * stiffness[pair] * dr * dr + 400.0 * quartic;
+                const double slope =
+                    (stiffness[pair] * dr + 1600.0 * dr * dr * dr) / safe;
+                F[3 * a] += slope * dx;
+                F[3 * a + 1] += slope * dy;
+                F[3 * a + 2] += slope * dz;
+                F[3 * b] -= slope * dx;
+                F[3 * b + 1] -= slope * dy;
+                F[3 * b + 2] -= slope * dz;
+            }
+            if (U) *U = energy;
+        });
+
+    gpr::InputParameters params;
+    params.dimer_sep.value = 0.01;
+    params.method_rot.value = "LBFGS_alg";
+    params.method_trans.value = "LBFGS_alg";
+    params.param_trans.value[0] = 0.1;
+    params.param_trans.value[1] = 0.1;
+    params.T_dimer.value = 1e-6;
+    params.T_anglerot_init.value = 0.0873;
+    params.T_anglerot_gp.value = 0.01;
+    params.initrot_nogp.value = 0;
+    params.num_iter_initrot.value = 1;
+    params.num_iter_rot_gp.value = 1;
+    params.divisor_T_dimer_gp.value = 10;
+    params.disp_max.value = 0.05;
+    params.ratio_at_limit.value = 0.666666666666667;
+    params.num_bigiter.value = 1;
+    params.num_iter.value = 1;
+    params.islarge_num_iter.value = 1;
+    params.eval_image1.value = 0;
+    params.load_file.value = "none";
+    params.save_file.value = "none";
+    params.debug_level.value = 0;
+    params.report_level.value = 0;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 2;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.i_dist.value = 0;
+    params.i_run.value = 0;
+    params.dist_sp.value[0] = 0.02;
+    params.actdist_fro.value = -1;
+    params.es_threshold.value = 1.2;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 5;
+    params.rot_opt.value = "lbfgs";
+    params.use_prune.value = false;
+    params.cell_dimensions.value[0] = 20.0;
+    params.cell_dimensions.value[4] = 20.0;
+    params.cell_dimensions.value[8] = 20.0;
+    params.rotation_removal_projection_threshold.value =
+        std::numeric_limits<double>::infinity();
+
+    gpr::AtomsConfiguration atoms;
+    constexpr gpr::Index_t n_atoms = 3;
+    atoms.positions.resize(1, 9);
+    atoms.positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.5, 0.8660254037844386,
+        0.0;
+    atoms.is_frozen.resize(1, n_atoms);
+    atoms.is_frozen.setConstant(MOVING_ATOM);
+    atoms.id.resize(1, n_atoms);
+    atoms.id << 0, 1, 2;
+    atoms.atomicNrs.resize(1, n_atoms);
+    atoms.atomicNrs.setConstant(1);
+    atoms.type.resize(1, n_atoms);
+    atoms.type.setZero();
+    atoms.atomic_masses = Eigen::Vector3d::Ones();
+    atoms.atoms_mov.resize(n_atoms);
+    atoms.atoms_mov.type.resize(1, n_atoms);
+    atoms.atoms_mov.type.setZero();
+    for (gpr::Index_t i = 0; i < n_atoms; ++i)
+        gpr::coord::set(atoms.atoms_mov.positions, 0, i,
+                        gpr::coord::at(atoms.positions, i));
+    atoms.pairtype.resize(1, 1);
+    atoms.pairtype(0, 0) = 0;
+    atoms.n_pt = 1;
+
+    gpr::Observation init_obs;
+    init_obs.clear();
+    gpr::Observation init_mid;
+    init_mid.R = atoms.positions;
+    gpr::Coord orient = gpr::Coord::Zero(1, 9);
+    orient(0, 0) = 1.0;
+
+    atmd::AtomicDimer dimer;
+    dimer.setHdf5TracePath("gpr_optim_escape_oracle_count_test_out.h5");
+    dimer.initialize(params, init_obs, init_mid, orient, atoms);
+
+    CliArgs cli;
+    cli.oracle_stencil_step = 1e-3;
+    cli.oracle_stencil_output = "/tmp/gprd-escape-oracle-stencil.json";
+    cli.dimer_index_recovery = false;
+    cli.weak_mode_continuations = 0;
+    std::array<double, 9> cell = {20, 0, 0, 0, 20, 0, 0, 0, 20};
+    bool stencil_ok = true;
+    std::stringstream captured;
+    std::streambuf* previous = std::cout.rdbuf(captured.rdbuf());
+    executeDimerSearch(dimer, potential, cli, cell, stencil_ok);
+    std::cout.rdbuf(previous);
+    const std::string text = captured.str();
+    ASSERT_NE(text.find("min-mode escape"), std::string::npos) << text;
+    std::smatch match;
+    ASSERT_TRUE(std::regex_search(
+        text, match, std::regex(R"(Oracle calls \(dimer total\): (\d+))")))
+        << text;
+    EXPECT_EQ(std::stol(match[1].str()), actual);
+    EXPECT_EQ(pot::oracleEvaluations(), actual);
 }
