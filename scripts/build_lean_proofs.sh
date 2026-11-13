@@ -30,7 +30,7 @@ cd "${LEAN_PROJECT}"
 # First-time build: pull Mathlib via lake update + cache its olean
 # files. Subsequent builds skip this step.
 if [[ ! -d ".lake/build" ]]; then
-    echo ":: lake update (first build pulls Mathlib v4.15.0; ~5 min on rg.terra)..."
+    echo ":: lake update (first build pulls Mathlib v4.15.0; ~5 min on a workstation)..."
     lake update
     if command -v lake >/dev/null 2>&1; then
         lake exe cache get >/dev/null 2>&1 || true

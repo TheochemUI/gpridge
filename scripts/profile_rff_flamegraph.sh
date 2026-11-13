@@ -12,7 +12,7 @@
 # breakdown, not the parallel scaling story).
 #
 # Requires:
-#   - perf (linux-tools-common; available on rg.terra)
+#   - perf (linux-tools-common; available on Ubuntu hosts)
 #   - flamegraph.pl (clone https://github.com/brendangregg/FlameGraph
 #     if not on PATH; the script falls back to a stackcollapse pipe)
 set -euo pipefail
@@ -34,7 +34,7 @@ NP="${NP:-1}"
 mkdir -p "${OUT_DIR}"
 
 if ! command -v perf >/dev/null 2>&1; then
-    echo "perf not on PATH. On rg.terra: sudo apt install linux-tools-generic" >&2
+    echo "perf not on PATH. On Ubuntu: sudo apt install linux-tools-generic" >&2
     exit 1
 fi
 

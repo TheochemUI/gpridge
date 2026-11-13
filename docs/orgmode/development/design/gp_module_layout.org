@@ -183,11 +183,11 @@ explicit =using detail::X;= for the helpers they call.
 6. Add the dispatcher entry in =calculatePotentialDispatched=
    (=Predict.cpp=) and =calculateVarianceDispatched= (in the main .cpp).
 
-The bench round-trip on rg.terra d016 must show identical iteration
+The bench round-trip on PET-MAD d016 must show identical iteration
 count and wall time within 1% of the prior baseline.
 
 * History
 
 Sixteen sequential carves landed under =feat/gprn-neb-driver= between
 2026-05-09 and the same day. Each commit was bench-verified on
-=rg.terra= (PET-MAD d016 saddle search, np=8) before the next carve.
+one workstation (PET-MAD d016 saddle search, np=8) before the next carve.
