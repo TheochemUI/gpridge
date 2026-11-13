@@ -56,11 +56,6 @@ PairSplineModel::PairSplineModel(Eigen::Index n_moving,
       h_(spacing > 0.0 ? spacing : 0.25)
 {
     if (!(r_cut_ > r_min_)) r_cut_ = r_min_ + 4.0 * h_;
-    // An orthorhombic periodic cell gets the inline minimum image.
-    const bool diagonal = cell[1] == 0.0 && cell[2] == 0.0 && cell[3] == 0.0 &&
-                          cell[5] == 0.0 && cell[6] == 0.0 && cell[7] == 0.0;
-    orthorhombic_ = diagonal && cell[0] > 0.0 && cell[4] > 0.0 && cell[8] > 0.0;
-    edge_ = {cell[0], cell[4], cell[8]};
     n_basis_ =
         static_cast<Eigen::Index>(std::floor((r_cut_ - r_min_) / h_)) + 4;
     const Eigen::Index m = n_basis_ + 1;
@@ -79,15 +74,6 @@ double PairSplineModel::minimumSeparation(const Eigen::VectorXd& x) const
     const double* xp = x.data();
     const double* fp = frozen_.data();
     auto dist2 = [&](const double* a, const double* b) {
-        if (orthorhombic_) {
-            double r2 = 0.0;
-            for (int k = 0; k < 3; ++k) {
-                double raw = a[k] - b[k];
-                raw -= std::round(raw / edge_[k]) * edge_[k];
-                r2 += raw * raw;
-            }
-            return r2;
-        }
         return box_.dist2(Eigen::Vector3d(a[0], a[1], a[2]),
                           Eigen::Vector3d(b[0], b[1], b[2]));
     };
@@ -197,15 +183,6 @@ void PairSplineModel::rebuildList(const Eigen::VectorXd& x, List& list) const
     // Minimum-image separation xi - xj and the lattice shift that realises it.
     auto separation = [&](const double* xi, const double* xj,
                           Eigen::Vector3d& d, Eigen::Vector3d& shift) {
-        if (orthorhombic_) {
-            for (int a = 0; a < 3; ++a) {
-                const double raw = xi[a] - xj[a];
-                const double n = std::round(raw / edge_[a]);
-                shift[a] = -n * edge_[a];
-                d[a] = raw + shift[a];
-            }
-            return;
-        }
         const Eigen::Vector3d pi(xi[0], xi[1], xi[2]), pj(xj[0], xj[1], xj[2]);
         d = box_.displacement(pj, pi);
         shift = d - (pi - pj);
