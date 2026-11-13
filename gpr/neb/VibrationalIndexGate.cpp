@@ -611,7 +611,8 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                 climbing.evaluated = true;
                 std::cout << "[neb] force-stop stencil: one soft-mode step\n";
                 return 1;
-            });
+            },
+            plan);
         // The soft-mode steps stay inside the negative well. Leave along
         // the extra negative mode, doubling the displacement, and certify
         // the point that is reached. A following saddle does this itself.
