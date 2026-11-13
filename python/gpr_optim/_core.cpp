@@ -1502,6 +1502,8 @@ NB_MODULE(_core, m) {
               &gpr::neb::GPNEBConfig::band_midpoint_certificate)
       .def_rw("ci_index_certificate",
               &gpr::neb::GPNEBConfig::ci_index_certificate)
+      .def_rw("force_stop_certificate",
+              &gpr::neb::GPNEBConfig::force_stop_certificate)
       .def_rw("band_leak_bound", &gpr::neb::GPNEBConfig::band_leak_bound)
       .def_rw("first_attempt_wall_seconds",
               &gpr::neb::GPNEBConfig::first_attempt_wall_seconds)

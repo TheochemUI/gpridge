@@ -128,6 +128,9 @@ gpr::neb::GPNEBConfig bandConfig(const Surface& surface)
     config.spring_constant = 0.1;
     config.lbfgs_max_move = 0.05;
     config.ci_stencil_step = 1e-3;
+    // These tests are about the index certificate, which a search spends
+    // only when it is asked for.
+    config.force_stop_certificate = true;
     const Eigen::VectorXd reactant = surface.position(-1.0, 0.0);
     const Eigen::VectorXd product = surface.position(1.0, 0.0);
     const Eigen::VectorXd saddle = surface.position(0.0, 0.0);
@@ -291,6 +294,96 @@ TEST(VibrationalIndexPath, GpNebRefusesAnIndexTwoClimbingImage)
     }
     report("gpNEB", result, calls);
     expectHigherOrderStopEscapesToFirstOrder(log, result);
+}
+
+// Without the request the band returns the climbing image its force loop
+// stopped on, as a plain band does: nothing is measured after the force
+// stop, on gpNEB or on OCI-NEB, and the index is left to the caller.
+TEST(VibrationalIndexPath, UnrequestedCertificateReturnsAtTheForceStop)
+{
+    Surface surface;
+    auto config = bandConfig(surface);
+    config.force_stop_certificate = false;
+
+    gpr::neb::resetForceStopStencilCache();
+    int calls = 0;
+    auto oracle = [&](const Eigen::VectorXd& x) {
+        ++calls;
+        return surface.evaluate(x);
+    };
+    std::string log;
+    gpr::neb::GPNEBResult band;
+    {
+        CoutCapture capture;
+        band = gpr::neb::gpNEB(oracle, surface.position(-1.0, 0.0),
+                               surface.position(1.0, 0.0), 1, config);
+        log = capture.text();
+    }
+    report("gpNEB unrequested", band, calls);
+    EXPECT_TRUE(band.converged);
+    EXPECT_FALSE(band.index_checked);
+    EXPECT_FALSE(band.index_refused);
+    EXPECT_FALSE(band.index_continue);
+    EXPECT_FALSE(band.force_stop_certified);
+    EXPECT_FALSE(band.force_stop_hand_off);
+    EXPECT_FALSE(band.force_stop_deferred);
+    EXPECT_EQ(band.force_stop_certificate_calls, 0);
+    EXPECT_EQ(band.index_gate_true_calls, 0);
+    EXPECT_EQ(band.oracle_calls_validation, 0);
+    EXPECT_EQ(band.oracle_calls, calls);
+    EXPECT_EQ(log.find("force-stop stencil"), std::string::npos);
+    EXPECT_EQ(log.find("min-mode escape"), std::string::npos);
+    // The explicit entry is inert as well.
+    const int after_search = calls;
+    gpr::neb::NEBOracle neb_oracle = oracle;
+    gpr::neb::certifyForceStoppedNeb(band, neb_oracle, config, nullptr);
+    EXPECT_EQ(calls, after_search);
+    EXPECT_EQ(band.force_stop_certificate_calls, 0);
+
+    // The requested search on the same surface pays for the stencil, so
+    // the unrequested one is strictly cheaper.
+    gpr::neb::resetForceStopStencilCache();
+    auto asked = config;
+    asked.force_stop_certificate = true;
+    int asked_calls = 0;
+    auto asked_oracle = [&](const Eigen::VectorXd& x) {
+        ++asked_calls;
+        return surface.evaluate(x);
+    };
+    gpr::neb::GPNEBResult certified;
+    {
+        CoutCapture capture;
+        certified = gpr::neb::gpNEB(asked_oracle, surface.position(-1.0, 0.0),
+                                    surface.position(1.0, 0.0), 1, asked);
+    }
+    EXPECT_GT(certified.force_stop_certificate_calls, 0);
+    EXPECT_LT(calls, asked_calls);
+
+    gpr::neb::resetForceStopStencilCache();
+    int oci_calls = 0;
+    auto oci_oracle = [&](const Eigen::VectorXd& x) {
+        ++oci_calls;
+        return surface.evaluate(x);
+    };
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = config.gp_setup;
+    gpr::neb::OCINEBConfig oci;
+    oci.use_mmf = false;
+    gpr::neb::OCINEBResult result;
+    {
+        CoutCapture capture;
+        result = gpr::neb::runOCINEBRefined(
+            oci_oracle, surface.position(-1.0, 0.0),
+            surface.position(1.0, 0.0), 1, config, oci, session);
+        log = capture.text();
+    }
+    report("OCINEB unrequested", result.neb_result, oci_calls);
+    EXPECT_TRUE(result.neb_result.converged);
+    EXPECT_FALSE(result.neb_result.index_checked);
+    EXPECT_FALSE(result.neb_result.index_refused);
+    EXPECT_EQ(result.neb_result.force_stop_certificate_calls, 0);
+    EXPECT_EQ(result.neb_result.index_gate_true_calls, 0);
+    EXPECT_EQ(log.find("force-stop stencil"), std::string::npos);
 }
 
 TEST(VibrationalIndexPath, OcinebRefusesAnIndexTwoClimbingImage)

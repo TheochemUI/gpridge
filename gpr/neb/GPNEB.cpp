@@ -17503,7 +17503,8 @@ GPNEBResult runGpOieNeb(
         result.path = std::move(path_ptr);
         // A force already under tolerance is certified by gpNEB, once,
         // for every mode. This gate is the stop that has not reached it.
-        if (!force_already_under_tolerance) {
+        // Both belong to the requested certificate.
+        if (config.force_stop_certificate && !force_already_under_tolerance) {
             const auto decision = decideVibrationalIndex(
                 positions, gradient, &atoms_config, &gp, variance, threshold,
                 config.lbfgs_max_move > 0.0 ? config.lbfgs_max_move
@@ -19827,7 +19828,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         result.oracle_calls_outer += carried_oracle;
         result.index_gate_true_calls += carried_true;
         spent += result.outer_iterations;
-        if (result.converged && !result.index_checked && result.path) {
+        if (config.force_stop_certificate && result.converged &&
+            !result.index_checked && result.path) {
             const int image = result.max_energy_image;
             NEBPath& path = *result.path;
             const bool force_under =

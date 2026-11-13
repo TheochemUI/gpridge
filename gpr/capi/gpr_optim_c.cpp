@@ -1600,12 +1600,17 @@ static int gpr_dimer_search_impl(pot::PotentialWrapper wrapper,
 
     dimer.execute(wrapper);
 
+    // The index certificate is spent on request only: a positive
+    // certificate_step asks for it. Without one the search returns the
+    // midpoint its force loop stopped on.
+    const bool certificate_requested =
+        std::isfinite(report.certificate_step) && report.certificate_step > 0.0;
     int certificate_calls = 0;
-    bool force_stop_certified = true;
-    if (dimer.getConverged() && dimer.getFinalForceNormForConvergence() <
-                                    dimer.getConvergenceForce()) {
-        force_stop_certified =
-            dimer.certifyStoppedForce(wrapper, /*step=*/0.01, certificate_calls);
+    bool force_stop_certified = false;
+    if (certificate_requested && dimer.getConverged() &&
+        dimer.getFinalForceNormForConvergence() < dimer.getConvergenceForce()) {
+        force_stop_certified = dimer.certifyStoppedForce(
+            wrapper, report.certificate_step, certificate_calls);
     }
 
     const auto reason = dimer.getRelaxationTerminationReason();
@@ -1653,13 +1658,16 @@ static int gpr_dimer_search_impl(pot::PotentialWrapper wrapper,
         }
     }
 
-    report.converged =
-        dimer.getConverged() && force_stop_certified ? 1 : 0;
+    report.converged = dimer.getConverged() &&
+                               (!certificate_requested || force_stop_certified)
+                           ? 1
+                           : 0;
     report.stop = dimer_stop(reason);
     report.curvature = dimer.getFinalCurvature();
     report.final_force_norm = dimer.getFinalForceNormForConvergence();
-    report.n_force_calls =
-        static_cast<long>(dimer.getTotalForceCalls()) + certificate_calls;
+    report.n_force_calls = static_cast<long>(dimer.getTotalForceCalls());
+    report.n_certificate_calls = certificate_calls;
+    report.certified = force_stop_certified ? 1 : 0;
     report.n_gp_calls = static_cast<long>(dimer.getTotalGPRForceCalls());
     report.n_iterations = static_cast<long>(dimer.getIterations());
     const auto zero_level = dimer.getEnergyZeroLevel();

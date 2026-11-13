@@ -449,6 +449,10 @@ struct CliArgs {
     double gp_pair_cutoff_width = 0.0;
     double saddle_polish_force = 0.0;  // --saddle-polish-force
     bool ci_index_certificate = gpr::neb::GPNEBConfig{}.ci_index_certificate;
+    // --force-stop-certificate: certify the stopped climbing image with a
+    // Cartesian stencil. Off unless asked; --oracle-stencil asks for it.
+    bool force_stop_certificate =
+        gpr::neb::GPNEBConfig{}.force_stop_certificate;
     bool band_midpoint_certificate =
         gpr::neb::GPNEBConfig{}.band_midpoint_certificate;
     bool hold_refined_spacing = true;         // --neb-hold-refined-spacing
@@ -846,6 +850,12 @@ constexpr FlagDoc kFlagDocs[] = {
      "Additional true-PES first-order-saddle certificate on the converged "
      "climbing image. Measure the lowest curvatures and leave a higher-index "
      "stationary point along its offending mode. Default false."},
+    {"Trust / certificates", "--force-stop-certificate <bool>",
+     "Certify the stopped climbing image: once its true force is under "
+     "tolerance, measure one Cartesian stencil, accept a first-order saddle "
+     "and leave a higher-order point along its extra negative mode. With "
+     "false the search returns at the force stop and the index is a separate "
+     "validation. Default false; --oracle-stencil implies true."},
     {"Trust / certificates", "--band-midpoint-certificate <bool>",
      "Additional path-resolution certificate: relax segment midpoints and "
      "measure suspected ridges above the climbing image. Default false."},
@@ -1995,6 +2005,7 @@ CliArgs parseCli(int argc, char** argv)
     strOpt("--nebmode", a.nebmode);
     boolOpt("--climbing-image", a.climbing_image);
     boolOpt("--ci-index-certificate", a.ci_index_certificate);
+    boolOpt("--force-stop-certificate", a.force_stop_certificate);
     boolOpt("--band-midpoint-certificate", a.band_midpoint_certificate);
     boolOpt("--neb-hold-refined-spacing", a.hold_refined_spacing);
     boolOpt("--band-leak-bound", a.band_leak_bound);
@@ -2551,6 +2562,8 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("band_certificate_force_scale", dstr(a.band_certificate_force_scale));
     add("band_midpoint_certificate", bstr(a.band_midpoint_certificate));
     add("ci_index_certificate", bstr(a.ci_index_certificate));
+    add("force_stop_certificate",
+        bstr(a.force_stop_certificate || a.oracle_stencil_output != nullptr));
     add("band_leak_bound", bstr(a.band_leak_bound));
     add("first_attempt_wall_seconds", dstr(a.first_attempt_wall_seconds));
     add("metatomic_uncertainty", dstr(a.metatomic_uncertainty));
@@ -3481,6 +3494,9 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.oie_hook_reparam = cli.oie_hook_reparam;
     config.lbfgs_max_move = cli.lbfgs_max_move;
     config.ci_index_certificate = cli.ci_index_certificate;
+    // Asking for the stencil file is asking for the certificate.
+    config.force_stop_certificate =
+        cli.force_stop_certificate || cli.oracle_stencil_output != nullptr;
     config.band_midpoint_certificate = cli.band_midpoint_certificate;
     config.hold_refined_spacing = cli.hold_refined_spacing;
     config.band_leak_bound = cli.band_leak_bound;
@@ -3671,9 +3687,9 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.gp_anneal_every = cli.gp_anneal_every;
     config.gp_variance_subset = cli.gp_variance_subset;
     config.ci_stencil_step = cli.ci_stencil_step;
-    // Publishing the stencil means this band is the certificate. Otherwise
-    // a later saddle stage receives a higher-order climbing image.
-    config.saddle_stage_follows = cli.oracle_stencil_output == nullptr;
+    // A requested certificate makes this band the final stage. Without a
+    // request nothing is measured at the force stop, so no hand-off exists.
+    config.saddle_stage_follows = false;
     // Classic profiles default to SCG while retaining an explicit solver
     // choice for their joint NLML objective. Every other profile, with the
     // flag omitted, uses rgmin L-BFGS. INLA's exact Hessian does not return
@@ -4939,7 +4955,8 @@ static int runGprn(int argc, char** argv)
     }
     // Polish rewrites the reported geometry. The same gate has to hold
     // there, or the run would claim a saddle it did not measure.
-    if (polish.steps > 0 && oci.neb_result.path &&
+    if (config.force_stop_certificate && polish.steps > 0 &&
+        oci.neb_result.path &&
         (oci.dimer_ran ? oci.dimer_converged : oci.neb_result.converged)) {
         const int image = oci.neb_result.max_energy_image;
         auto& path = *oci.neb_result.path;

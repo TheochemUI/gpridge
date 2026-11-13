@@ -795,6 +795,14 @@ struct GPNEBConfig {
     /// c1 < 0 <= c2; otherwise the image is displaced along the offending
     /// mode and the band is warm-started again (bounded by 3N attempts).
     bool ci_index_certificate = false;
+    /// Optional certificate of a stopped search. With true, a climbing
+    /// image whose true force is under tolerance is certified by one
+    /// Cartesian stencil, a convergence claim the force did not make is
+    /// gated on the vibrational index, and a higher-order point is left
+    /// along its extra negative mode. With false the search returns at the
+    /// force stop and spends no further evaluation there; the index of the
+    /// returned geometry is then a separate validation.
+    bool force_stop_certificate = false;
     /// Step of the climbing-image index certificate's central-difference
     /// stencil, the validation stencil's step (0.01 A): a stencil on a
     /// learned potential needs a step that keeps the gradient's own noise
