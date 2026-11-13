@@ -1047,6 +1047,77 @@ TEST(ForceStopStencil, IndexOneRefinementCertifiesWithoutAnotherStencil)
     EXPECT_EQ(outcome.soft_refinements, 1);
 }
 
+// A later soft-mode walk that is still higher-order must not buy another
+// full stencil. Develop measured again because every positive refine
+// return asked for one.
+TEST(ForceStopStencil, StillHigherRefinementSkipsTheFullStencil)
+{
+    int measures = 0;
+    const auto outcome = gpr::optim::runForceStopCertificate(
+        [&]() {
+            gpr::optim::ForceStopMeasurement measured;
+            measured.measured = true;
+            measured.calls = 163;
+            measured.first_order = false;
+            measured.higher_order = true;
+            ++measures;
+            return measured;
+        },
+        [&]() { return gpr::optim::forceStopRefinementStillHigher(); });
+    EXPECT_FALSE(outcome.certified);
+    EXPECT_TRUE(outcome.needs_min_mode_escape);
+    EXPECT_TRUE(outcome.higher_order);
+    EXPECT_EQ(measures, 1);
+    EXPECT_EQ(outcome.measurements, 1);
+    EXPECT_EQ(outcome.soft_refinements,
+              gpr::optim::forceStopSoftRefinementLimit());
+    EXPECT_EQ(outcome.calls, 163);
+}
+
+TEST(ForceStopStencil, SoftModeBlockRefusesWithoutAFullStencil)
+{
+    Eigen::VectorXd positions = Eigen::VectorXd::Zero(9);
+    positions(3) = 1.0;
+    positions(7) = 1.0;
+    const Eigen::VectorXd masses = Eigen::VectorXd::Ones(3);
+    Eigen::MatrixXd modes(9, 2);
+    modes.col(0) = Eigen::VectorXd::Unit(9, 0);
+    modes.col(1) = Eigen::VectorXd::Unit(9, 1);
+    const auto curvature = [](double second) {
+        Eigen::MatrixXd hessian = Eigen::MatrixXd::Identity(9, 9);
+        hessian(0, 0) = -2.0;
+        hessian(1, 1) = second;
+        return hessian;
+    };
+    const auto probe = [&](double second) {
+        int calls = 0;
+        const Eigen::MatrixXd hessian = curvature(second);
+        const auto gradients = [&](const Eigen::MatrixXd& points) {
+            calls += static_cast<int>(points.cols());
+            Eigen::MatrixXd samples(points.cols(), points.rows());
+            for (Eigen::Index column = 0; column < points.cols(); ++column)
+                samples.row(column) =
+                    (hessian * points.col(column)).transpose();
+            return samples;
+        };
+        const auto refusal = gpr::optim::refuseSecondNegativeMode(
+            positions, masses, modes, 0.01, gradients);
+        return std::pair<gpr::optim::SoftModeRefusal, int>{refusal, calls};
+    };
+    const auto higher = probe(-1.0);
+    EXPECT_TRUE(higher.first.higher_order);
+    EXPECT_EQ(higher.second, 8);
+    EXPECT_LT(higher.first.second, 0.0);
+    const auto index_one = probe(1.0);
+    EXPECT_FALSE(index_one.first.higher_order);
+    EXPECT_EQ(index_one.second, 8);
+    EXPECT_GT(index_one.first.second, 0.0);
+    Eigen::VectorXd moved = positions;
+    moved(0) += 0.05;
+    EXPECT_FALSE(gpr::optim::sameStencilGeometry(positions, moved));
+    EXPECT_TRUE(gpr::optim::sameStencilGeometry(positions, positions));
+}
+
 TEST(ForceStopStencil, DimerCertifiesWithoutAFlag)
 {
     const auto outcome = certificateFor(gpr::optim::SaddleSearchFamily::Dimer,
