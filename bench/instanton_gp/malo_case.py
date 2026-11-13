@@ -5,7 +5,15 @@ The saddle geometry and the saddle Hessian are the stored arrays. Path
 calls are tblite 0.8.0 GFN2. The coupled search minimises the true action
 with its gradient. One true-Hessian Newton step polishes the last stage
 when that residual is still above the uncoupled tolerance, and the Hill
-matrix uses the true Hessian on the unique half of the 256-point grid.
+matrix uses the true Hessian.
+
+    malo_case.py [bare|gp|diag] [K,K,...] [--kappa-tol T]
+                 [--fluctuation-samples N] [--scf-accuracy derived|default|A]
+
+The Hill image count comes from the Richardson ladder of spectral.hill_ladder
+for the relative tolerance --kappa-tol on kappa, and the tblite SCF accuracy
+from the same tolerance (gfn2.scf_accuracy). --fluctuation-samples 256
+--scf-accuracy default is the run before the ladder.
 
 The reference 1590.024210880336 is the N=96 bead factor on the xtb
 surface; the spectral enclosure on that surface is 726.29898562. Neither
@@ -14,6 +22,7 @@ number is a target of the GP-versus-spectral comparison.
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sys
@@ -34,15 +43,18 @@ sys.path.insert(0, str(ROOT / "python" / "gpr_optim" / "instanton" / "spectral")
 from gpr_optim.instanton.spectral.cc_galerkin import dealias_M, newton_cc  # noqa: E402
 from gpr_optim.instanton.spectral.spectral import (  # noqa: E402
     CallCounter,
+    FluctuationGrid,
+    _ladder_record,
     _scatter_fold,
     _unique_fold,
     fluctuation_samples,
+    hill_ladder,
     imaginary_mode,
     initial_coefficients,
 )
 from gpr_optim.instanton.action_opt import minimize_action, polish_hessian  # noqa: E402
 from gpr_optim.instanton.gate import Gate  # noqa: E402
-from gpr_optim.instanton.gfn2 import GFN2  # noqa: E402
+from gpr_optim.instanton.gfn2 import GFN2, scf_accuracy  # noqa: E402
 from gpr_optim.instanton.solve import TruePotential, kappa_from_w  # noqa: E402
 
 SADDLE = Path(__file__).resolve().parent / "data"
@@ -52,9 +64,9 @@ REF_N96 = 1590.024210880336
 REF_SPECTRAL = 726.29898562
 
 
-def _finite_kappa(coeff, beta, masses, w, frames, energy, x_ts, e_ts, h_ts):
+def _finite_kappa(coeff, beta, masses, w, frames, energy, x_ts, e_ts, h_ts, modes=None):
     kappa, logk, action, raw_term = kappa_from_w(
-        coeff, beta, masses, w, frames, energy, x_ts, e_ts, h_ts, n_remove=7
+        coeff, beta, masses, w, frames, energy, x_ts, e_ts, h_ts, n_remove=7, modes=modes
     )
     if not np.isfinite(kappa):
         kappa = None
@@ -66,7 +78,72 @@ def _mass_weight(hess, masses):
     return inv[None, :, None] * hess * inv[None, None, :]
 
 
-def _gp_solve(raw, pes, x_ts, e_ts, h_ts, masses, beta, coeff, ks, clock, t0):
+def _scf_accuracy(arg, kappa_tol, beta):
+    """tblite accuracy.
+
+    ``default`` is the library value 1. ``derived`` follows kappa_tol.
+    """
+    if arg == "default":
+        return 1.0
+    if arg == "derived":
+        return scf_accuracy(kappa_tol, beta)
+    return float(arg)
+
+
+def _args():
+    ap = argparse.ArgumentParser(
+        description="Malonaldehyde on tblite GFN2, spectral and spectral+GP."
+    )
+    ap.add_argument("mode", nargs="?", default="bare")
+    ap.add_argument("ks", nargs="?", default=None)
+    ap.add_argument("--kappa-tol", type=float, default=1e-6)
+    ap.add_argument("--fluctuation-samples", type=int, default=None)
+    ap.add_argument("--max-fluctuation-samples", type=int, default=None)
+    ap.add_argument("--scf-accuracy", default="derived")
+    return ap.parse_args()
+
+
+def _hill_ladder(coeff, beta, masses, pes, counter, x_ts, e_ts, h_ts, kappa_tol,
+                 fluctuation_samples, max_fluctuation_samples):
+    """Score ln kappa on nested Hill grids and keep the samples of the finest rung."""
+    grid = FluctuationGrid(coeff, beta, masses, pes, counter)
+
+    def score(n, modes):
+        w_n, frames_n, energy_n = grid.samples(n)
+        kappa_n, logk_n, action_n, raw_n = _finite_kappa(
+            coeff, beta, masses, w_n, frames_n, energy_n, x_ts, e_ts, h_ts, modes=modes
+        )
+        return {"kappa": kappa_n, "log_kappa": logk_n, "action": action_n, "raw": raw_n}
+
+    ladder = hill_ladder(
+        score,
+        coeff.shape[0],
+        kappa_tol,
+        fluctuation_samples,
+        max_fluctuation_samples,
+        stamp=grid.stamp,
+        sections=True,
+    )
+    nq = ladder["fluctuation_samples"]
+    w, frames, energy = grid.samples(nq)
+    logk = float(ladder["log_kappa"])
+    kappa = float(np.exp(logk)) if np.isfinite(logk) else None
+    return (
+        ladder,
+        nq,
+        w,
+        frames,
+        energy,
+        kappa,
+        logk,
+        ladder["result"]["action"],
+        ladder["result"]["raw"],
+    )
+
+
+def _gp_solve(raw, pes, x_ts, e_ts, h_ts, masses, beta, coeff, ks, clock, t0,
+              kappa_tol=1e-6, fluctuation_samples=None, max_fluctuation_samples=None,
+              accuracy=1.0):
     """Gradient search, one Hessian polish if needed, true Hill grid."""
     stages = []
     for i, k in enumerate(ks):
@@ -108,12 +185,29 @@ def _gp_solve(raw, pes, x_ts, e_ts, h_ts, masses, beta, coeff, ks, clock, t0):
             file=sys.stderr,
             flush=True,
         )
-    nq = 256
     bare = TruePotential(raw, step=1e-4)
-    w, frames = fluctuation_samples(coeff, beta, masses, bare.pes, CallCounter(), nq)
-    energy, _, _ = bare.pes(frames, 0)
-    kappa, logk, action, raw_term = _finite_kappa(
-        coeff, beta, masses, w, frames, energy, x_ts, e_ts, h_ts
+    (
+        ladder,
+        nq,
+        w,
+        frames,
+        energy,
+        kappa,
+        logk,
+        action,
+        raw_term,
+    ) = _hill_ladder(
+        coeff,
+        beta,
+        masses,
+        bare.pes,
+        CallCounter(),
+        x_ts,
+        e_ts,
+        h_ts,
+        kappa_tol,
+        fluctuation_samples,
+        max_fluctuation_samples,
     )
     # Train the GP on gradients the search already evaluated is not free to
     # replay. One new gradient batch at the final beads records the model
@@ -165,6 +259,12 @@ def _gp_solve(raw, pes, x_ts, e_ts, h_ts, masses, beta, coeff, ks, clock, t0):
         "residual": stages[-1]["true_residual_before_polish"],
         "stages": stages,
         "calls": calls,
+        "kappa_tol": kappa_tol,
+        "scf_accuracy": accuracy,
+        "fluctuation_samples": nq,
+        "fluctuation_error": ladder["error_estimate"],
+        "hill_modes": ladder.get("hill_modes"),
+        "fluctuation": _ladder_record(ladder),
         "wall_seconds": wall,
         "gfn2_seconds": clock["gfn2"],
         "gp_overhead_seconds": wall - clock["gfn2"],
@@ -284,19 +384,21 @@ def _hess_options(
 
 
 def main():
+    args = _args()
     meta = json.loads(META.read_text())
     symbols = meta["symbols"]
-    pes = GFN2(symbols, uhf=0, step=1e-4)
+    beta = 1.0 / (KB * 100.0)
+    accuracy = _scf_accuracy(args.scf_accuracy, args.kappa_tol, beta)
+    pes = GFN2(symbols, uhf=0, step=1e-4, accuracy=accuracy)
     data = SADDLE
     x_ts = np.loadtxt(data / "malo_saddle_x.txt")
     e_ts = float(np.loadtxt(data / "malo_saddle_e.txt"))
     h_ts = np.loadtxt(data / "malo_saddle_h.txt")
     masses = pes.masses
-    beta = 1.0 / (KB * 100.0)
     mode, _ = imaginary_mode(h_ts, masses)
     coeff = initial_coefficients(x_ts, mode, masses, beta, 0.6, 8)
-    diag = len(sys.argv) > 1 and sys.argv[1] == "diag"
-    use_gp = len(sys.argv) > 1 and sys.argv[1] == "gp"
+    diag = args.mode == "diag"
+    use_gp = args.mode == "gp"
     clock = {"gfn2": 0.0}
     real_raw = pes.raw
 
@@ -309,42 +411,32 @@ def main():
     pes.raw = raw
     dummy = CallCounter()
     t0 = time.perf_counter()
-    if use_gp:
-        if len(sys.argv) > 2:
-            ks = [int(v) for v in sys.argv[2].split(",")]
-        else:
-            ks = [8, 14]
-        out = _gp_solve(raw, pes, x_ts, e_ts, h_ts, masses, beta, coeff, ks, clock, t0)
-        print(json.dumps(out))
-        return
-    if use_gp:
-        k_max = 14
-        if len(sys.argv) > 2:
-            k_max = max(int(v) for v in sys.argv[2].split(","))
-        # The orbit at K has dealias_M(K)+1 Clenshaw-Curtis nodes, and the
-        # Hill grid adds nq/2+1 more. Keep enough rows to cover both.
-        budget = 96 if k_max <= 14 else 160
-        gate = Gate(
-            raw,
-            x_ts,
-            e_ts,
-            np.zeros_like(x_ts),
-            h_ts,
-            masses,
-            tau=1e-5,
-            tau_h=10.0,
-            hess_step=1e-4,
-            budget=budget,
-        )
-        driver = gate.pes
-    else:
-        bare = TruePotential(raw, step=1e-4)
-        driver = bare.pes
-        gate = None
-    if len(sys.argv) > 2:
-        ks = [int(v) for v in sys.argv[2].split(",")]
+    if args.ks is not None:
+        ks = [int(v) for v in args.ks.split(",")]
     else:
         ks = [8, 14]
+    if use_gp:
+        out = _gp_solve(
+            raw,
+            pes,
+            x_ts,
+            e_ts,
+            h_ts,
+            masses,
+            beta,
+            coeff,
+            ks,
+            clock,
+            t0,
+            kappa_tol=args.kappa_tol,
+            fluctuation_samples=args.fluctuation_samples,
+            max_fluctuation_samples=args.max_fluctuation_samples,
+            accuracy=accuracy,
+        )
+        print(json.dumps(out))
+        return
+    bare = TruePotential(raw, step=1e-4)
+    driver = bare.pes
     stages = []
     for i, k in enumerate(ks):
         stages.append((k, 1e-7 if i else 1e-6, 6 if i else 8, 0.15 if i else 0.25))
@@ -358,32 +450,33 @@ def main():
         )
         history.append({"K": k, "residual": hist[-1]["residual"], "iters": hist})
         print("stage", k, hist[-1], file=sys.stderr, flush=True)
-    nq = 256
-    if use_gp:
-        after_newton = gate.as_dict()
-        w, frames = fluctuation_samples(coeff, beta, masses, gate.pes, dummy, nq)
-        after_hill = gate.as_dict()
-        energy = gate.true_energies(frames)
-        energy_gp, _, _, _, _ = gate._from_model(frames, 0, variance=False)
-        uniq, _, _ = _unique_fold(frames)
-        stats, true_h, _ = gate.hessian_check(uniq)
-        true_full = _scatter_fold(true_h, nq)
-        w_true = _mass_weight(true_full, masses)
-        calls = gate.as_dict()
-        calls["after_newton"] = after_newton
-        calls["after_hill"] = after_hill
-        calls["hessian_check"] = stats
-        calls["search_hessian"] = 0
-    else:
-        w, frames = fluctuation_samples(coeff, beta, masses, driver, dummy, nq)
-        energy, _, _ = driver(frames, 0)
-        energy_gp = None
-        w_true = None
-        calls = bare.as_dict()
-        stats = None
-    kappa, logk, action, raw_term = _finite_kappa(
-        coeff, beta, masses, w, frames, energy, x_ts, e_ts, h_ts
+    (
+        ladder,
+        nq,
+        w,
+        frames,
+        energy,
+        kappa,
+        logk,
+        action,
+        raw_term,
+    ) = _hill_ladder(
+        coeff,
+        beta,
+        masses,
+        driver,
+        dummy,
+        x_ts,
+        e_ts,
+        h_ts,
+        args.kappa_tol,
+        args.fluctuation_samples,
+        args.max_fluctuation_samples,
     )
+    energy_gp = None
+    w_true = None
+    calls = bare.as_dict()
+    stats = None
     kappa_true_orbit = None
     action_gp = None
     raw_true_orbit = None
@@ -448,6 +541,12 @@ def main():
         "history": history,
         "hessian_check": stats,
         "calls": calls,
+        "kappa_tol": args.kappa_tol,
+        "scf_accuracy": accuracy,
+        "fluctuation_samples": nq,
+        "fluctuation_error": ladder["error_estimate"],
+        "hill_modes": ladder.get("hill_modes"),
+        "fluctuation": _ladder_record(ladder),
         "wall_seconds": wall,
         "gfn2_seconds": clock["gfn2"],
         "gp_overhead_seconds": wall - clock["gfn2"],
