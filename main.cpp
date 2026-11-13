@@ -2499,8 +2499,9 @@ bool publishDimerOracleStencil(
                 recorded = &refinement;
             }
             gpr::neb::writeCartesianOracleStencil(
-                cli.oracle_stencil_output, stencil, numbers, cell, calls,
-                recorded);
+                gpr::neb::oracleStencilDestination(cli.oracle_stencil_output,
+                                                   cli.pos_file),
+                stencil, numbers, cell, calls, recorded);
         } catch (const std::exception& error) {
             std::cerr << error.what() << '\n';
             written = 0;
