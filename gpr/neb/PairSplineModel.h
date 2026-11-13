@@ -167,9 +167,6 @@ private:
     // Moving coordinates followed by the frozen ones, so a pair's partner
     // is one offset whichever kind it is.
     mutable std::vector<double> xall_;
-    // Orthorhombic cells take an inline minimum image in the list build.
-    bool orthorhombic_ = false;
-    std::array<double, 3> edge_{};
     mutable int list_builds_ = 0;
     mutable double list_seconds_ = 0.0;
 
