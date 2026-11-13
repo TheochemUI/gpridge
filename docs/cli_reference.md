@@ -297,6 +297,7 @@ trust metric, and training-chain seeding.
 | `--band-certificate-force-scale <eV/A>` | double | 0.0 | Additional measured path-force threshold. A positive value requires neighbouring images to satisfy it even in CI-only mode; non-positive disables that additional requirement. |
 | `--band-midpoint-certificate <bool>` | bool | false | Require relaxed segment midpoints to lie below the climbing image, using additional oracle measurements when needed. |
 | `--ci-index-certificate <bool>` | bool | false | Measure true-PES curvatures at the converged climbing image and require a verified first-order saddle. |
+| `--force-stop-certificate <bool>` | bool | false | Certify the stopped climbing image: once its true force is under tolerance, measure one Cartesian stencil, accept a first-order saddle and leave a higher-order point along its extra negative mode. With false the search returns at the force stop and the index is a separate validation. `--oracle-stencil` implies true. |
 | `--band-leak-bound <bool>` | bool | false | Require the measured chord-discretization leak to meet the force tolerance. |
 | `--band-refinements N` | int | 0 | Maximum band refinement rounds after the first certified band (`band_refinement_max`); 0 disables refinement. |
 | `--first-attempt-wall-seconds <s>` | double | 0.0 | Wall-clock budget for the first attempt before the driver gives up on it (`first_attempt_wall_seconds`); 0 means no budget. |
