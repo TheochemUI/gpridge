@@ -3792,18 +3792,29 @@ TEST(RichardsonCurvatureTest, ExactForQuarticForceAndCertifiesTheSign)
         gpr::optim::richardsonTruncation(at_h, at_2h);
     EXPECT_NEAR(extrapolated(0), c, 1e-12);
     EXPECT_NEAR(estimate(0), d * h * h, 1e-12);
-    // The stencil's even residual over h is its cubic coefficient scale:
-    // (F(h) + F(-h))/2 - F(0) = b h^2. A curvature below it is not
-    // resolved at one separation; above it, it is.
+    // The even residual is the cubic force scale, not the central-difference
+    // error. φ(t) = t - 100 t³ has even residual 0 and central quotient -3
+    // at h = 0.2, while φ'(0) = +1. |φ'''| = 600, so the error bound is
+    // 600 * h² / 6 = 4, and |-3| does not clear it.
     const double anharmonic_scale =
         (0.5 * (force(h) + force(-h)) - force(0.0)) / h;
     EXPECT_NEAR(anharmonic_scale, b * h + e * h * h * h, 1e-12);
-    EXPECT_FALSE(
-        gpr::optim::curvatureResolvedByStencil(at_h(0), anharmonic_scale));
-    EXPECT_TRUE(gpr::optim::curvatureResolvedByStencil(0.5, anharmonic_scale));
-    EXPECT_TRUE(gpr::optim::curvatureResolvedByStencil(-0.5, anharmonic_scale));
-    EXPECT_FALSE(gpr::optim::curvatureResolvedByStencil(
-        0.2, std::numeric_limits<double>::quiet_NaN()));
+    const auto flipped = [](double s) { return s - 100.0 * s * s * s; };
+    const double flipped_step = 0.2;
+    const double flipped_central =
+        (flipped(flipped_step) - flipped(-flipped_step)) / (2.0 * flipped_step);
+    EXPECT_NEAR(flipped_central, -3.0, 1e-12);
+    EXPECT_NEAR(0.5 * (flipped(flipped_step) + flipped(-flipped_step)) -
+                    flipped(0.0),
+                0.0, 1e-12);
+    EXPECT_FALSE(gpr::optim::curvatureResolvedByThirdDerivative(
+        flipped_central, 600.0, flipped_step));
+    EXPECT_TRUE(
+        gpr::optim::curvatureResolvedByThirdDerivative(0.5, 0.0, h));
+    EXPECT_TRUE(
+        gpr::optim::curvatureResolvedByThirdDerivative(-0.5, 0.0, h));
+    EXPECT_FALSE(gpr::optim::curvatureResolvedByThirdDerivative(
+        0.2, std::numeric_limits<double>::quiet_NaN(), h));
     // One measured side: the forward difference carries c + b h + d h^2
     // and the forward combination returns c for a quadratic force.
     const auto quadratic = [&](double s) { return F0 + c * s + b * s * s; };

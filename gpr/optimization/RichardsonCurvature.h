@@ -66,18 +66,20 @@ inline RefinedCurvatureSign refinedCurvatureSign(
     return RefinedCurvatureSign::Unresolved;
 }
 
-/// A single-separation curvature stands on its own when its magnitude
-/// exceeds the stencil's own anharmonicity scale: the even residual
-/// (F(h) + F(-h))/2 - F(0) = b h^2 of the same three measurements, over
-/// h, is the cubic force coefficient at the separation; a curvature
-/// below it can change sign with the truncation term the second
-/// separation resolves.
-inline bool curvatureResolvedByStencil(double measured,
-                                       double anharmonic_scale) noexcept
+/// One central difference resolves the sign of the curvature only against
+/// an explicit third-derivative bound. If `|φ'''| ≤ third` on `[-step, step]`,
+/// `|(φ(step) - φ(-step)) / (2 step) - φ'(0)| ≤ third * step² / 6`
+/// (`centralCurvature_error`). The even residual
+/// `(φ(step) + φ(-step)) / 2 - φ(0)` is `φ''(0) step² / 2` and does not
+/// bound that error: `φ(t) = t - 100 t³` at `step = 0.2` has even residual 0
+/// and a central quotient of `-3`, while the true curvature is `+1`.
+inline bool curvatureResolvedByThirdDerivative(double measured, double third,
+                                              double step) noexcept
 {
-    if (!std::isfinite(measured)) return false;
-    if (!std::isfinite(anharmonic_scale)) return false;
-    return std::abs(measured) > std::abs(anharmonic_scale);
+    if (!std::isfinite(measured) || !std::isfinite(third) || !(third >= 0.0) ||
+        !(step > 0.0) || !std::isfinite(step))
+        return false;
+    return std::abs(measured) > third * step * step / 6.0;
 }
 
 /// One measured side only (the dimer axis: the midpoint and one image):
