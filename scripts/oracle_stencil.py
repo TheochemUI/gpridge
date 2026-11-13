@@ -19,8 +19,12 @@ class OracleStencilCalculator(Calculator):
         super().__init__()
         self.path = Path(path).resolve(strict=True)
         data = json.loads(self.path.read_text())
-        if data["schema_version"] != 1 or data["complete"] is not True:
+        version = data["schema_version"]
+        if version not in (1, 2) or data["complete"] is not True:
             raise ValueError("unsupported or incomplete Cartesian oracle stencil")
+        # Schema 1 is a central stencil. It carries no refinement evidence,
+        # so a soft mode under the antisymmetry tolerance stays unresolved.
+        self.schema_version = int(version)
         self.displacement = float(data["displacement_A"])
         self.wall_s = float(data["wall_s"])
         self.numbers = np.asarray(data["atomic_numbers"])
@@ -68,7 +72,7 @@ class OracleStencilCalculator(Calculator):
         self.oracle_calls = 0
         self._used = set()
         self.refinement = None
-        if "refinement" in data:
+        if self.schema_version == 2 and "refinement" in data:
             block = data["refinement"]
             positions = np.asarray(block["positions_A"], dtype=float)
             gradients = np.asarray(block["gradients_eV_per_A"], dtype=float)
