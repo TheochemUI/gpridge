@@ -910,6 +910,11 @@ enum class SaddleSearchFamily { Dimer, MinMode, Neb, OciNeb };
 /// and a cell name is not an input.
 struct ForceStopStencilQuery {
     SaddleSearchFamily family = SaddleSearchFamily::Dimer;
+    /// The caller asked for the index certificate. A search that was not
+    /// asked returns the geometry whose true force is under tolerance and
+    /// spends no further evaluation on it; the index of that geometry is
+    /// then a separate validation.
+    bool requested = false;
     /// A later saddle stage owns the index. This stage's force stop is
     /// not the certificate.
     bool following_stage_owns_certificate = false;
@@ -918,8 +923,9 @@ struct ForceStopStencilQuery {
 };
 
 /// What happens once a true force is already under tolerance.
-/// One stencil is measured and certifies the geometry. The force loop
-/// does not start again. More than one negative mode is refined along
+/// Without a request nothing is measured and the force stop is the result.
+/// With one, a stencil is measured and certifies the geometry. The force
+/// loop does not start again. More than one negative mode is refined along
 /// the soft modes only, then measured again.
 /// A following saddle does not buy that stencil: the columns measured
 /// on the band end unresolved, and the saddle measures its own stencil
@@ -1026,6 +1032,11 @@ inline ForceStopStencilPlan planForceStopStencil(ForceStopStencilQuery query)
     // The family is recorded so a caller can show the plan does not
     // branch on it. It is not a switch.
     (void)query.family;
+    if (!query.requested) {
+        plan.measure_stencil = false;
+        plan.refine_soft_modes = false;
+        return plan;
+    }
     if (query.columns_already_measured) {
         plan.measure_stencil = false;
         plan.reuse_columns = true;
@@ -1046,12 +1057,21 @@ inline ForceStopStencilPlan planForceStopStencil(ForceStopStencilQuery query)
     return plan;
 }
 
-inline ForceStopStencilPlan planForceStopStencil(
-    SaddleSearchFamily family = SaddleSearchFamily::Dimer)
+inline ForceStopStencilPlan planForceStopStencil(SaddleSearchFamily family,
+                                                 bool requested)
 {
     ForceStopStencilQuery query;
     query.family = family;
+    query.requested = requested;
     return planForceStopStencil(query);
+}
+
+/// True when the plan spends evaluations on an index certificate at this
+/// stage: a stencil to measure, or stored columns to read.
+inline bool forceStopCertificatePlanned(
+    const ForceStopStencilPlan& plan) noexcept
+{
+    return plan.measure_stencil || plan.reuse_columns;
 }
 
 /// True when `query` is a column already stored at `held`. A later
@@ -1118,8 +1138,7 @@ inline bool forceStopStencilCertifies(bool measured, bool first_order) noexcept
 /// inconclusive or higher-order reading is given to that saddle.
 template <typename Measure, typename Refine>
 ForceStopCertificateResult runForceStopCertificate(
-    Measure measure, Refine refine,
-    ForceStopStencilPlan plan = planForceStopStencil(),
+    Measure measure, Refine refine, ForceStopStencilPlan plan,
     const ForceStopMeasurement* prior = nullptr)
 {
     ForceStopCertificateResult out;

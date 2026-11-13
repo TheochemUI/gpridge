@@ -54,7 +54,7 @@ extern "C" {
 
 /** ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 2
+#define GPR_C_ABI_MINOR 3
 
 /** Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -861,7 +861,9 @@ typedef enum {
  */
 typedef struct {
     size_t struct_size;
-    int converged;            /**< 1 when the force criterion is met */
+    int converged;            /**< 1 when the force criterion is met and,
+                                   with certificate_step > 0, the
+                                   certificate holds */
     gpr_dimer_stop_t stop;    /**< Why the search stopped */
     double curvature;         /**< Curvature along the final orientation */
     double final_force_norm;  /**< Force in the configured norm */
@@ -871,6 +873,17 @@ typedef struct {
     int max_oracle_calls;     /**< Input: budget of oracle calls, 0 = none */
     double energy_zero_level; /**< E_saddle + energy_zero_level is the
                                    absolute saddle energy */
+    double certificate_step;  /**< Input (ABI 1.3): Cartesian displacement
+                                   of the stencil that certifies the
+                                   midpoint the force loop stopped on, in
+                                   the coordinate unit. 0, the default,
+                                   measures nothing: the search returns at
+                                   the force stop */
+    long n_certificate_calls; /**< (ABI 1.3) True oracle evaluations the
+                                   requested certificate spent after the
+                                   force stop; not part of n_force_calls */
+    int certified;            /**< (ABI 1.3) 1 when the requested
+                                   certificate found one negative mode */
 } gpr_dimer_report_t;
 
 /**

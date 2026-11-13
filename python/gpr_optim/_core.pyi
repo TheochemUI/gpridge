@@ -462,6 +462,7 @@ class GPNEBConfig:
     band_certificate_force_scale: float
     band_midpoint_certificate: bool
     ci_index_certificate: bool
+    force_stop_certificate: bool
     band_leak_bound: bool
     first_attempt_wall_seconds: float
     max_inner_iter: int

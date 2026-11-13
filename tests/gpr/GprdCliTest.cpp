@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cmath>
+#include <functional>
 #include <regex>
 #include <sstream>
 #include <string>
@@ -1260,11 +1261,20 @@ TEST(GprdCliTest, EscapingExceptionExitsWithItsMessage)
         "gprd: error: parallel kernel blocks require --linalg-threads 1");
 }
 
-// Develop keeps stencil calls in a counter declared inside the escape loop.
-// A min-mode escape continues that loop and the stencil evaluations are
-// absent from "Oracle calls (dimer total)". The printed total has to equal
-// the wrapping potential's force calls.
-TEST(GprdCliTest, EscapePathDimerTotalCountsEveryForceCall)
+namespace {
+
+/// One gprd search on a three-atom surface whose start is a higher-order
+/// stationary point, with the driver output and the force calls the
+/// wrapped potential counted itself.
+struct EscapeSurfaceRun {
+    std::string text;
+    long actual = 0;
+    long provider = 0;
+    bool stencil_ok = true;
+};
+
+EscapeSurfaceRun runEscapeSurface(
+    const std::function<void(CliArgs&)>& configure, const char* trace)
 {
     pot::resetOracleEvaluations();
     long actual = 0;
@@ -1384,26 +1394,90 @@ TEST(GprdCliTest, EscapePathDimerTotalCountsEveryForceCall)
     orient(0, 0) = 1.0;
 
     atmd::AtomicDimer dimer;
-    dimer.setHdf5TracePath("gpr_optim_escape_oracle_count_test_out.h5");
+    dimer.setHdf5TracePath(trace);
     dimer.initialize(params, init_obs, init_mid, orient, atoms);
 
     CliArgs cli;
     cli.oracle_stencil_step = 1e-3;
-    cli.oracle_stencil_output = "/tmp/gprd-escape-oracle-stencil.json";
     cli.dimer_index_recovery = false;
     cli.weak_mode_continuations = 0;
+    configure(cli);
     std::array<double, 9> cell = {20, 0, 0, 0, 20, 0, 0, 0, 20};
-    bool stencil_ok = true;
+    EscapeSurfaceRun run;
     std::stringstream captured;
     std::streambuf* previous = std::cout.rdbuf(captured.rdbuf());
-    executeDimerSearch(dimer, potential, cli, cell, stencil_ok);
+    executeDimerSearch(dimer, potential, cli, cell, run.stencil_ok);
     std::cout.rdbuf(previous);
-    const std::string text = captured.str();
-    ASSERT_NE(text.find("min-mode escape"), std::string::npos) << text;
+    run.text = captured.str();
+    run.actual = actual;
+    run.provider = pot::oracleEvaluations();
+    return run;
+}
+
+/// The count printed on one "Oracle calls (LABEL): N" line, or -1.
+long printedOracleCalls(const std::string& text, const std::string& label)
+{
     std::smatch match;
-    ASSERT_TRUE(std::regex_search(
-        text, match, std::regex(R"(Oracle calls \(dimer total\): (\d+))")))
-        << text;
-    EXPECT_EQ(std::stol(match[1].str()), actual);
-    EXPECT_EQ(pot::oracleEvaluations(), actual);
+    const std::regex line("Oracle calls \\(" + label + "\\): (\\d+)");
+    return std::regex_search(text, match, line) ? std::stol(match[1].str())
+                                                : -1;
+}
+
+}  // namespace
+
+// Develop kept stencil calls in a counter declared inside the escape loop.
+// A min-mode escape continued that loop and the stencil evaluations were
+// absent from the printed counts. Every force call of the wrapping
+// potential has to appear on one of two lines: the search that reached the
+// reported midpoint, and the stencil that certified it.
+TEST(GprdCliTest, EscapePathCountsEveryForceCall)
+{
+    const auto run = runEscapeSurface(
+        [](CliArgs& cli) {
+            cli.oracle_stencil_output = "/tmp/gprd-escape-oracle-stencil.json";
+        },
+        "gpr_optim_escape_oracle_count_test_out.h5");
+    ASSERT_NE(run.text.find("min-mode escape"), std::string::npos) << run.text;
+    const long search = printedOracleCalls(run.text, "dimer total");
+    ASSERT_GE(search, 0) << run.text;
+    const long printed_certificate =
+        printedOracleCalls(run.text, "certificate");
+    const long certificate = printed_certificate < 0 ? 0 : printed_certificate;
+    EXPECT_EQ(search + certificate, run.actual);
+    EXPECT_EQ(run.provider, run.actual);
+    // The certificate line is one central stencil of the nine coordinates,
+    // with or without its centre. A stencil that refused a midpoint and the
+    // escape it caused are search cost and stay on the search line.
+    EXPECT_LE(certificate, 2 * 9 + 1);
+}
+
+// A search that did not ask for the certificate returns the midpoint its
+// force loop stopped on, as a plain dimer does: no stencil, no soft-mode
+// walk, no escape, and the printed total is the dimer's own force calls.
+TEST(GprdCliTest, UnrequestedCertificateReturnsAtTheForceStop)
+{
+    const auto plain = runEscapeSurface(
+        [](CliArgs& cli) {
+            EXPECT_FALSE(cli.force_stop_certificate);
+            EXPECT_TRUE(cli.oracle_stencil_output.empty());
+        },
+        "gpr_optim_escape_plain_test_out.h5");
+    EXPECT_EQ(plain.text.find("Force tolerance stop"), std::string::npos)
+        << plain.text;
+    EXPECT_EQ(plain.text.find("min-mode escape"), std::string::npos);
+    EXPECT_EQ(plain.text.find("Cartesian validation stencil"),
+              std::string::npos);
+    EXPECT_EQ(printedOracleCalls(plain.text, "certificate"), -1);
+    EXPECT_EQ(printedOracleCalls(plain.text, "dimer total"), plain.actual);
+    EXPECT_EQ(plain.provider, plain.actual);
+    EXPECT_TRUE(plain.stencil_ok);
+
+    // The flag asks for the same certificate the stencil path does, and
+    // that search pays for it.
+    const auto asked = runEscapeSurface(
+        [](CliArgs& cli) { cli.force_stop_certificate = true; },
+        "gpr_optim_escape_flag_test_out.h5");
+    EXPECT_NE(asked.text.find("Force tolerance stop"), std::string::npos)
+        << asked.text;
+    EXPECT_GT(asked.actual, plain.actual);
 }

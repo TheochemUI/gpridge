@@ -62,7 +62,7 @@ size_t gpr_layout_last_offset(int which)
         case LAYOUT_MINIMIZE_CONFIG:
             return offsetof(gpr_minimize_config_t, seed);
         case LAYOUT_DIMER_REPORT:
-            return offsetof(gpr_dimer_report_t, energy_zero_level);
+            return offsetof(gpr_dimer_report_t, certified);
         case LAYOUT_NEB_REPORT:
             return offsetof(gpr_neb_report_t, mmf_bursts);
         case LAYOUT_OCINEB_CONFIG:
