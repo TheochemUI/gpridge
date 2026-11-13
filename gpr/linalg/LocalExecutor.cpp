@@ -32,7 +32,7 @@ LocalExecutor::LocalExecutor(int concurrency) : concurrency_(concurrency)
 
 bool LocalExecutor::parallelAvailable() noexcept
 {
-#ifdef GPR_USE_STDPAR
+#if defined(GPR_USE_STDPAR) || defined(USE_OPENMP)
     return true;
 #else
     return false;

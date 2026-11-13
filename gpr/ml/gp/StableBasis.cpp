@@ -13,6 +13,7 @@
 #include <Eigen/SVD>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
@@ -23,6 +24,7 @@
 #include "../../linalg/BackendContext.h"
 #include "../../linalg/CanonicalEigen.h"
 #include "../../linalg/CusolverEigh.h"
+#include "../../linalg/TeamEigen.h"
 #include "../../linalg/TrainingProduct.h"
 #include "../PhaseTimers.h"
 
@@ -33,6 +35,21 @@ void dsyevr_(char*, char*, char*, int*, double*, int*, double*, double*, int*,
              int*, double*, int*, double*, double*, int*, int*, double*, int*,
              int*, int*, int*);
 }
+
+namespace {
+
+Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> timedSymmetricEigen(
+    const Eigen::MatrixXd& matrix)
+{
+    const auto start = std::chrono::steady_clock::now();
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(matrix);
+    gpr::PhaseTimers::eigensolve_seconds +=
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+            .count();
+    return solver;
+}
+
+}  // namespace
 
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/DistributedState.h"  // col_block_range
@@ -425,30 +442,35 @@ bool fastAllEigenpairs(const linalg::MpiContext& process_group,
                        Eigen::MatrixXd& evecs,
                        const char** driver_name = nullptr)
 {
+    const auto eigen_start = std::chrono::steady_clock::now();
+    const auto note_eigen = [&]() {
+        gpr::PhaseTimers::eigensolve_seconds +=
+            std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                          eigen_start)
+                .count();
+    };
     auto* cusolver = availableGpuEigensolver(process_group);
     if (cusolver && cusolver->allEigenpairs(sym, evals, evecs)) {
         if (driver_name != nullptr) *driver_name = "cusolver_syevd";
+        note_eigen();
         return true;
     }
-    // MRRR, not the two-stage path in TwoStageEigen.h. The argument for
-    // two-stage was that one-stage reduction spends itself in dsymv, a
-    // matrix-vector product a profile put at 56% of a Baker cell, and
-    // that banding first replaces it with matrix-matrix work. The
-    // argument is sound and the implementation is correct; it simply
-    // loses to what OpenBLAS already does inside dsyevr. Same matrices,
-    // one thread, dsyevr against two-stage: 0.023 vs 0.041 s at n=512,
-    // 0.232 vs 0.420 at 1240, 2.632 vs 8.931 at 3000, 8.407 vs 30.682 at
-    // 4400, 13.193 vs 51.785 at 5200. Not a crossover anywhere in the
-    // range these kernels occupy, and the gap widens with order.
-    //
-    // TwoStageEigen stays built and tested rather than deleted: it is the
-    // fallback for a LAPACK whose dsyevr is not this good, and the
-    // numbers above are the reason it is not the default rather than a
-    // claim about every BLAS.
+    // MRRR (dsyevr) on the OpenBLAS team for this process. That count is
+    // the requested team. dsyevd remains the fallback.
     const bool valid =
         LapackRrrLib::instance().allEigenpairs(sym, evals, evecs);
-    if (valid && driver_name != nullptr) *driver_name = "dsyevr";
-    return valid;
+    if (valid) {
+        if (driver_name != nullptr) *driver_name = "dsyevr";
+        note_eigen();
+        return true;
+    }
+    if (linalg::teamDivideConquerEigen(sym, evals, evecs)) {
+        if (driver_name != nullptr) *driver_name = "dsyevd";
+        note_eigen();
+        return true;
+    }
+    note_eigen();
+    return false;
 }
 
 // Eigenpairs with eigenvalue > min_eval, ascending. cuSOLVER syevd computes the
@@ -489,6 +511,14 @@ bool fastEigenpairsAbove(const linalg::MpiContext& process_group,
 }
 
 }  // namespace
+
+namespace linalg {
+bool covarianceDsyevr(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
+                      Eigen::MatrixXd& evecs)
+{
+    return LapackRrrLib::instance().allEigenpairs(sym, evals, evecs);
+}
+}  // namespace linalg
 
 bool detail::gpuFullKernelEigensolverAvailable() noexcept
 {
@@ -926,7 +956,8 @@ void StableBasisND::factorizeKernel(const Eigen::MatrixXd& kernel,
     }
 
     const Eigen::MatrixXd sym = 0.5 * (kernel + kernel.transpose());
-    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(sym);
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es =
+        timedSymmetricEigen(sym);
     if (es.info() != Eigen::Success || es.eigenvalues().size() == 0) {
         rank_ = 0;
         Psi_.resize(kernel.rows(), 0);
@@ -1014,7 +1045,8 @@ bool StableBasisND::factorizeKernelDistributed(const Eigen::MatrixXd& kernel,
                     ? 1
                     : 0;
             if (eigensystem_ok == 0) {
-                Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(sym);
+                Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es =
+        timedSymmetricEigen(sym);
                 if (es.info() == Eigen::Success &&
                     es.eigenvalues().size() > 0) {
                     evals_asc = es.eigenvalues();
@@ -1226,7 +1258,8 @@ void StableBasisND::factorizeNoisyKernel(const Eigen::MatrixXd& noisy_kernel,
                             noisy_eigvals_, condition_number_);
         return;
     }
-    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(sym);
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es =
+        timedSymmetricEigen(sym);
     if (es.info() != Eigen::Success || es.eigenvalues().size() == 0) {
         rank_ = 0;
         Psi_.resize(noisy_kernel.rows(), 0);
@@ -1340,7 +1373,8 @@ void StableBasisND::factorizeKernelRandomized(const Eigen::MatrixXd& kernel,
         Eigen::MatrixXd T = Q.transpose() * sym * Q;
         T = 0.5 * (T + T.transpose()).eval();
 
-        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(T);
+        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es =
+        timedSymmetricEigen(T);
         if (es.info() != Eigen::Success || es.eigenvalues().size() == 0) {
             rank_ = 0;
             Psi_.resize(n, 0);
@@ -1498,7 +1532,8 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
                                  evecs_asc)) {
         fast_kernel_eigensolver_used_ = true;
     } else {
-        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(projected);
+        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es =
+        timedSymmetricEigen(projected);
         if (es.info() != Eigen::Success || es.eigenvalues().size() == 0) {
             rank_ = 0;
             Psi_.resize(n_old + n_new, 0);
@@ -2369,6 +2404,15 @@ Eigen::VectorXd StableBasisND::predictEnergyAffine(
     Eigen::MatrixXd A_E;
     designAtAffineEnergy(Ustar, residuals, A_E);
     return (A_E * W_) * b;
+}
+
+Eigen::VectorXd StableBasisND::energyAffineDesignRow(
+    const Eigen::MatrixXd& Ustar, const Eigen::MatrixXd& residuals) const
+{
+    Eigen::MatrixXd A_E;
+    designAtAffineEnergy(Ustar, residuals, A_E);
+    if (A_E.rows() < 1) return {};
+    return (A_E * W_).row(0).transpose();
 }
 
 Eigen::MatrixXd StableBasisND::predictGradientAffine(

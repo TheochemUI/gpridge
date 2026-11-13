@@ -4,32 +4,98 @@
 #ifndef GPR_LINALG_DENSE_FACTOR_OPERATIONS_H_
 #define GPR_LINALG_DENSE_FACTOR_OPERATIONS_H_
 
+#include <chrono>
+
 #include "../../backend/Macros.h"
+#include "LinalgThreads.h"
+#if defined(USE_OPENMP)
+#include "TeamFactor.h"
+#endif
 
 namespace gpr::linalg {
 
 // Every operation uses the supplied physical factor. Factorization workspaces
 // have no role in solving a system or forming its inverse.
+// Under OpenMP the substitutions are the fixed-order team kernels: one
+// right-hand side per thread, and a single side splits independent rows.
+// The operation order on each entry matches a team of one.
 inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
                                      const Eigen::VectorXd& b)
 {
+#if defined(USE_OPENMP)
+    if (!librarySerialKernels()) {
+        Eigen::VectorXd x = b;
+        teamSolveLower(L, true, x);
+        return x;
+    }
+    const auto solve_start = std::chrono::steady_clock::now();
+    Eigen::VectorXd x = L.triangularView<Eigen::Lower>().solve(b);
+    teamAddSolveWall(std::chrono::duration<double>(
+                         std::chrono::steady_clock::now() - solve_start)
+                         .count());
+    return x;
+#else
     return L.triangularView<Eigen::Lower>().solve(b);
+#endif
 }
 
 inline Eigen::VectorXd back_solve(const EigenMatrix& L,
                                   const Eigen::VectorXd& b)
 {
+#if defined(USE_OPENMP)
+    if (!librarySerialKernels()) {
+        Eigen::VectorXd x = b;
+        teamSolveLower(L, false, x);
+        return x;
+    }
+    const auto solve_start = std::chrono::steady_clock::now();
+    Eigen::VectorXd x =
+        L.transpose().triangularView<Eigen::Upper>().solve(b);
+    teamAddSolveWall(std::chrono::duration<double>(
+                         std::chrono::steady_clock::now() - solve_start)
+                         .count());
+    return x;
+#else
     return L.transpose().triangularView<Eigen::Upper>().solve(b);
+#endif
 }
 
 inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
 {
+#if defined(USE_OPENMP)
+    if (!librarySerialKernels()) {
+        EigenMatrix X = B;
+        teamSolveLower(L, true, X);
+        return X;
+    }
+    const auto solve_start = std::chrono::steady_clock::now();
+    EigenMatrix X = L.triangularView<Eigen::Lower>().solve(B);
+    teamAddSolveWall(std::chrono::duration<double>(
+                         std::chrono::steady_clock::now() - solve_start)
+                         .count());
+    return X;
+#else
     return L.triangularView<Eigen::Lower>().solve(B);
+#endif
 }
 
 inline EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
 {
+#if defined(USE_OPENMP)
+    if (!librarySerialKernels()) {
+        EigenMatrix X = B;
+        teamSolveLower(L, false, X);
+        return X;
+    }
+    const auto solve_start = std::chrono::steady_clock::now();
+    EigenMatrix X = L.transpose().triangularView<Eigen::Upper>().solve(B);
+    teamAddSolveWall(std::chrono::duration<double>(
+                         std::chrono::steady_clock::now() - solve_start)
+                         .count());
+    return X;
+#else
     return L.transpose().triangularView<Eigen::Upper>().solve(B);
+#endif
 }
 
 inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
@@ -41,10 +107,42 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
 
 inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
 {
+#if defined(USE_OPENMP)
+    EigenMatrix L_inv;
+    if (!librarySerialKernels()) {
+        L_inv = EigenMatrix::Identity(L.rows(), L.cols());
+        teamSolveLower(L, true, L_inv);
+    } else {
+        const auto solve_start = std::chrono::steady_clock::now();
+        L_inv = L.triangularView<Eigen::Lower>().solve(
+            EigenMatrix::Identity(L.rows(), L.cols()));
+        teamAddSolveWall(std::chrono::duration<double>(
+                             std::chrono::steady_clock::now() - solve_start)
+                             .count());
+    }
+#else
     EigenMatrix L_inv = L.triangularView<Eigen::Lower>().solve(
         EigenMatrix::Identity(L.rows(), L.cols()));
-    EigenMatrix invC;
+#endif
+    EigenMatrix invC(L.rows(), L.cols());
+#if defined(USE_OPENMP)
+    if (!librarySerialKernels()) {
+        // Row panels of B^T B. One thread uses a single dgemm. The panels
+        // write the same bits, so the Gram does not follow the team.
+        teamSymmetricGram(L_inv.data(), L_inv.outerStride(), invC.data(),
+                          invC.outerStride(), L_inv.rows());
+        return invC;
+    }
+#endif
+    const auto gram_start = std::chrono::steady_clock::now();
     invC.noalias() = L_inv.transpose() * L_inv;
+#if defined(USE_OPENMP)
+    teamAddSolveWall(std::chrono::duration<double>(
+                         std::chrono::steady_clock::now() - gram_start)
+                         .count());
+#else
+    (void)gram_start;
+#endif
     return invC;
 }
 

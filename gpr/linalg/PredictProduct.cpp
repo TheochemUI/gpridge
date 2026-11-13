@@ -14,8 +14,14 @@
 
 #include "gpr/linalg/CertifiedProduct.h"
 #include "gpr/linalg/CompensatedSum.h"
+#include "gpr/linalg/ExactSum.h"
 #include "gpr/linalg/OzakiScheme.h"
 #include "gpr/linalg/OzakiSchemeII.h"
+#include "gpr/linalg/TeamFactor.h"
+
+#if defined(USE_OPENMP)
+#include <omp.h>
+#endif
 
 namespace gpr::linalg {
 namespace {
@@ -250,6 +256,16 @@ void contractPredictionMatrix(const double* column_major, int rows, int cols,
         (cols > 0 && (column_major == nullptr || output == nullptr)) ||
         (rows > 0 && coefficients == nullptr))
         throw std::invalid_argument("invalid prediction contraction");
+    // One column is one energy or one force component of one test point.
+    // Each column is an exact sum of products rounded once, so the column
+    // a thread owns does not depend on the team. Kernel-float launches stay
+    // on the calling thread.
+    const double flops = 2.0 * static_cast<double>(rows) * static_cast<double>(cols);
+    const bool parallel =
+        mode != ProductMode::KernelFloat && teamParallelPays(flops);
+#if defined(USE_OPENMP)
+#pragma omp parallel for schedule(static) if (parallel)
+#endif
     for (int col = 0; col < cols; ++col) {
         output[col] = evaluateStoredProduct(
             column_major + static_cast<std::ptrdiff_t>(col) * rows,
@@ -292,7 +308,11 @@ double evaluateStoredProduct(const double* left, const double* right,
     }
     if (mode == ProductMode::KernelFloat)
         return kernelFloatProduct(left, right, length);
-    CompensatedSum sum;
+    // Eigen KK'*a and cutoff Sexpat energy. ExactSum stores the
+    // TwoProductFMA split and value() rounds once. CompensatedSum::addProduct
+    // sums that split with Neumaier, which returns 0 for the Ozaki window
+    // residual 2^-300 and moves the alternating-pi dots off the cell.
+    ExactSum sum;
     for (int i = 0; i < length; ++i)
         sum.addProduct(left[i], right[i]);
     return sum.value();

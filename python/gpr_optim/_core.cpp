@@ -2171,7 +2171,12 @@ NB_MODULE(_core, m) {
         gpr::linalg::configureLinalgThreads(threads);
       },
       "threads"_a,
-      "Dense linear-algebra thread count (gprn --linalg-threads).");
+      "Dense linear-algebra thread count (gprn --linalg-threads).\n"
+      "Reproducible mode keeps Eigen and BLAS on one product thread and\n"
+      "uses this count as the OpenMP team for fixed-order Cholesky,\n"
+      "triangular solves, and kernel and Hessian assembly. Call it before\n"
+      "constructing models. It also sets the OpenMP team, so do not point\n"
+      "OPENBLAS_NUM_THREADS at a different count afterwards.");
   m.def(
       "set_training_product",
       [](const std::string &spec) {

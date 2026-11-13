@@ -156,6 +156,54 @@ static void test_model_predictions(void)
     gpr_atoms_destroy(atoms);
 }
 
+/* The mean Hessian is the derivative of the mean gradient, and symmetric. */
+static void test_model_hessian(void)
+{
+    const double query[N_COORDS] = {0.0, 0.0, 0.0, 1.2, 0.02, 0.0};
+    const double step = 1.0e-4;
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    gpr_model_t model = trained_model(GPR_MODEL_GP, atoms);
+    gpr_model_t untrained = gpr_model_create(GPR_MODEL_GP);
+    double h[N_COORDS * N_COORDS];
+    double shifted[N_COORDS], e, g_plus[N_COORDS], g_minus[N_COORDS];
+    int i, j;
+
+    CHECK(gpr_model_predict_hessian(model, query, h, N_COORDS) ==
+          GPR_SUCCESS);
+    for (i = 0; i < N_COORDS; ++i) {
+        for (j = 0; j < N_COORDS; ++j) {
+            CHECK(h[i * N_COORDS + j] == h[j * N_COORDS + i]);
+        }
+    }
+    /* Central difference of gpr_model_predict along each coordinate. */
+    for (j = 0; j < N_COORDS; ++j) {
+        memcpy(shifted, query, sizeof(shifted));
+        shifted[j] = query[j] + step;
+        CHECK(gpr_model_predict(model, shifted, &e, g_plus, N_COORDS) ==
+              GPR_SUCCESS);
+        shifted[j] = query[j] - step;
+        CHECK(gpr_model_predict(model, shifted, &e, g_minus, N_COORDS) ==
+              GPR_SUCCESS);
+        for (i = 0; i < N_COORDS; ++i) {
+            const double fd = (g_plus[i] - g_minus[i]) / (2.0 * step);
+            CHECK(close_to(h[i * N_COORDS + j], fd, 1.0e-4));
+        }
+    }
+
+    CHECK(gpr_model_predict_hessian(NULL, query, h, N_COORDS) ==
+          GPR_ERR_NULL_HANDLE);
+    CHECK(gpr_model_predict_hessian(model, NULL, h, N_COORDS) ==
+          GPR_ERR_INVALID_ARG);
+    CHECK(gpr_model_predict_hessian(model, query, h, 3) ==
+          GPR_ERR_INVALID_ARG);
+    CHECK(gpr_model_predict_hessian(untrained, query, h, N_COORDS) ==
+          GPR_ERR_NOT_TRAINED);
+
+    gpr_model_destroy(untrained);
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+
 static void test_model_hyperparameters(void)
 {
     gpr_atoms_t atoms = gpr_atoms_create_simple(2);
@@ -418,6 +466,7 @@ int main(void)
 {
     test_atoms_descriptor();
     test_model_predictions();
+    test_model_hessian();
     test_model_hyperparameters();
     test_tp_prefactor();
     test_analytic_potentials();

@@ -125,7 +125,8 @@ public:
         if (right.rows() != order_)
             throw std::invalid_argument("invalid Cholesky solve dimensions");
         // Eigen's triangular solve always forms coeffRef(0, 0), which binds
-        // a null reference when a panel or the right-hand side is empty.
+        // a null reference when a panel or the right-hand side is empty,
+        // and a later panel's middleRows would offset that null pointer.
         if (order_ == 0 || right.cols() == 0)
             return;
         Eigen::Index first = 0;

@@ -123,6 +123,7 @@ program search_test
       error stop 'convergence status'
   call path%energies(energies, stat)
   if (stat /= GPR_SUCCESS .or. size(energies) /= 9) error stop 'energies'
+  deallocate(energies)
   print '(a, f8.3, a, i0, a)', 'muller-brown barrier ', path%barrier(), &
       ' after ', oracle_calls, ' oracle calls'
   if (abs(path%barrier() - 106.0d0) > 12.0d0) error stop 'barrier'

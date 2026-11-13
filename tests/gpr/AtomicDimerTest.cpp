@@ -10260,7 +10260,12 @@ void AtomicDimerTest::verifyIndexZeroRefinementClimbs(double gradient,
                   (k - 3.0 * q * saddle * saddle);
     // The curvature at the saddle is k - 3 q t^2 = -1, so a force inside the
     // tolerance places the end point within the tolerance of the saddle.
-    EXPECT_NEAR(v.dot(d), saddle, tolerance + 1e-3);
+    // A zero slope makes the two maxima the same saddle. The search may
+    // approach either one.
+    if (gradient == 0.0)
+        EXPECT_NEAR(std::abs(v.dot(d)), std::abs(saddle), tolerance + 1e-3);
+    else
+        EXPECT_NEAR(v.dot(d), saddle, tolerance + 1e-3);
     EXPECT_NEAR(w.dot(d), 0.0, tolerance + 1e-3);
     EXPECT_NEAR(u.dot(d), 0.0, tolerance + 1e-3);
     EXPECT_LT(k - 3.0 * q * v.dot(d) * v.dot(d), 0.0)

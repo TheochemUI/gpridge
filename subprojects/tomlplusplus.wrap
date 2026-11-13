@@ -1,0 +1,12 @@
+[wrap-file]
+directory = tomlplusplus-3c71044e1e1bcfc50391d0d93e63609295ad3e18
+# The archive of commit 3c71044e on master, the default branch. Pull request
+# 305 stops the Unicode classifier from reaching an unreachable branch, and pull
+# request 321 reports malformed arrays and date-times instead of asserting. The
+# latest release, 3.4.0, predates both.
+source_url = https://github.com/marzer/tomlplusplus/archive/3c71044e1e1bcfc50391d0d93e63609295ad3e18.tar.gz
+source_filename = tomlplusplus-3c71044e1e1bcfc50391d0d93e63609295ad3e18.tar.gz
+source_hash = 70b5da4a3adc5ddba987ea04404b03710915e32cbdaff8f979e6c14e25547ced
+
+[provide]
+tomlplusplus = tomlplusplus_dep

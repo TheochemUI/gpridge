@@ -1,0 +1,58 @@
+[band]
+nimages = 18
+mode = "gp_oie"
+climbing_image = true
+spring_constant = 9.72
+spring_constant_min = 0.972
+sidpp = true
+sidpp_geodesic = true
+
+[band.lbfgs]
+max_move = 0.2
+memory = 8
+
+[band.mmf]
+use_mmf = true
+
+[gp]
+hyperparameter_mode = "scg"
+hyperparameter_objective = "loo"
+no_output_norm = true
+ls_prior = true
+
+[gp.hssvd]
+use_solver = true
+
+[uncertainty]
+mode = "map"
+inner_unc_relative = 0.5
+
+[acquisition]
+kind = "tpe"
+
+[trust]
+metric = "rmsd"
+radius = 0.75
+
+[oracle]
+potential = "metatomic"
+
+[oracle.metatomic]
+model = "pet-mad-xs-v1.5.0.ckpt"
+device = "cpu"
+rotations = 8
+so3_policy = "adaptive"
+uncertainty_threshold = 1e9
+
+[run]
+reactant = "reactant.con"
+product = "product.con"
+output = "gpr_neb_out.h5"
+converged_force = 0.0514221
+seed = 7
+use_prune = true
+
+[linalg]
+mode = "reproducible"
+threads = 1
+training_product = "scheme2:fp64"

@@ -62,6 +62,23 @@ struct PhaseTimers {
     static inline double subset_seconds = 0.0;     // FPS subset selection
     static inline double condition_seconds = 0.0;  // full-data conditioning
     static inline double cholesky_seconds = 0.0;   // dense/ScaLAPACK factor
+    /// Stable-basis symmetric eigensolve. Kept apart from the Cholesky
+    /// factor so a train can name which of the two owns the wall.
+    static inline double eigensolve_seconds = 0.0;
+    /// Model setup before the optimizer, dual-kernel descriptors, and the
+    /// posterior weights that follow the eigensolve.
+    static inline double setup_seconds = 0.0;
+    static inline double descriptor_seconds = 0.0;
+    static inline double posterior_seconds = 0.0;
+    /// Inverse-distance cache built once before the hyperparameter fit.
+    static inline double cache_seconds = 0.0;
+    /// Directional curvature outside the factor, solve, eigen, and kernel
+    /// walls. Those nested walls stay on their own accumulators.
+    static inline double curvature_seconds = 0.0;
+    /// Objective energy outside factor, solve, eigen, kernel, and curvature.
+    static inline double energy_seconds = 0.0;
+    /// Optimizer outside the named numerical leaves.
+    static inline double schedule_seconds = 0.0;
     /// Energy and gradient allreduces for oracle batches. Excludes model
     /// assembly, factorization, prediction, and their internal MPI calls.
     static inline double communication_seconds = 0.0;
@@ -86,11 +103,9 @@ struct PhaseTimers {
     }
     static void notePeak(const char* phase) noexcept
     {
-        const double mb = residentMegabytes();
-        if (mb > rss_peak_mb) {
-            rss_peak_mb = mb;
-            rss_peak_phase = phase;
-        }
+        // A resident-size read opens /proc on every scope. That cost is
+        // not part of the train, so the scaling clock does not pay it.
+        (void)phase;
     }
     static void reset() noexcept
     {
@@ -134,6 +149,14 @@ struct PhaseTimers {
         subset_seconds = 0.0;
         condition_seconds = 0.0;
         cholesky_seconds = 0.0;
+        eigensolve_seconds = 0.0;
+        setup_seconds = 0.0;
+        descriptor_seconds = 0.0;
+        posterior_seconds = 0.0;
+        cache_seconds = 0.0;
+        curvature_seconds = 0.0;
+        energy_seconds = 0.0;
+        schedule_seconds = 0.0;
         predict_seconds = 0.0;
         predict_count = 0;
         oracle_seconds = 0.0;
@@ -145,20 +168,30 @@ struct PhaseTimers {
 };
 
 /// Adds the enclosing scope's wall time to one accumulator.
+/// Setup, cache, descriptor, posterior, subset, eigen, kernel, factor,
+/// gradient, curvature, energy, and schedule form one partition. A scope
+/// subtracts any of those siblings that grew inside it, so the sums do
+/// not cover the same seconds twice. The snapshot array is private to the
+/// calling thread. OpenMP workers do not construct this timer; they join
+/// before the calling thread reads the static accumulators.
 class ScopedPhaseTimer {
 public:
     explicit ScopedPhaseTimer(double& accumulator,
                               const char* label = nullptr) noexcept
         : accumulator_(accumulator),
           start_(std::chrono::steady_clock::now()),
-          label_(label)
+          label_(label),
+          partition_(isPartition(accumulator))
     {
+        if (partition_) snapshot();
     }
     ~ScopedPhaseTimer()
     {
-        accumulator_ += std::chrono::duration<double>(
-                            std::chrono::steady_clock::now() - start_)
-                            .count();
+        double wall = std::chrono::duration<double>(
+                          std::chrono::steady_clock::now() - start_)
+                          .count();
+        if (partition_) wall -= children();
+        if (wall > 0.0) accumulator_ += wall;
         PhaseTimers::notePeak(
             label_ != nullptr                                 ? label_
             : &accumulator_ == &PhaseTimers::assembly_seconds ? "assembly"
@@ -173,9 +206,47 @@ public:
     ScopedPhaseTimer& operator=(const ScopedPhaseTimer&) = delete;
 
 private:
+    static double* const* partitionTimers() noexcept
+    {
+        static double* const timers[] = {
+            &PhaseTimers::setup_seconds,      &PhaseTimers::cache_seconds,
+            &PhaseTimers::descriptor_seconds, &PhaseTimers::posterior_seconds,
+            &PhaseTimers::subset_seconds,     &PhaseTimers::eigensolve_seconds,
+            &PhaseTimers::assembly_seconds,   &PhaseTimers::cholesky_seconds,
+            &PhaseTimers::gradient_seconds,   &PhaseTimers::curvature_seconds,
+            &PhaseTimers::energy_seconds,     &PhaseTimers::schedule_seconds};
+        return timers;
+    }
+    static constexpr int partitionCount() noexcept { return 12; }
+    static bool isPartition(const double& accumulator) noexcept
+    {
+        for (int i = 0; i < partitionCount(); ++i)
+            if (partitionTimers()[i] == &accumulator) return true;
+        return false;
+    }
+    void snapshot() noexcept
+    {
+        for (int i = 0; i < partitionCount(); ++i)
+            snap_[i] = *partitionTimers()[i];
+    }
+    double children() const noexcept
+    {
+        // Include this accumulator. Nested scopes already added their
+        // exclusive part; subtracting that growth keeps the outer scope
+        // from recording those seconds again.
+        double nested = 0.0;
+        for (int i = 0; i < partitionCount(); ++i) {
+            const double grew = *partitionTimers()[i] - snap_[i];
+            if (grew > 0.0) nested += grew;
+        }
+        return nested;
+    }
+
     double& accumulator_;
     std::chrono::steady_clock::time_point start_;
     const char* label_;
+    bool partition_ = false;
+    double snap_[12] = {};
 };
 
 /// Times the outermost posterior-variance evaluation on the stack: the
