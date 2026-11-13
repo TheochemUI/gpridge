@@ -2,7 +2,7 @@
 #SBATCH --job-name=tr169
 #SBATCH --nodes=1 --ntasks=1 --cpus-per-task=8 --mem=32G --time=04:00:00
 #SBATCH --partition=any_cpu
-#SBATCH --output=/users/home/rog32/tr169-%j.out
+#SBATCH --output=tr169-%j.out
 set -uo pipefail
 H=$HOME/var/scratch/2026-08/hermes-uma
 source $H/env.sh

@@ -26,7 +26,7 @@ finite-difference probe in SCG.
 * Current SCG Bottleneck
 
 The current implementation in
-[[/home/rgoswami/Git/Github/TheochemUI/gpr_optim/gpr/ml/SCG.inl][gpr/ml/SCG.inl]]
+[[file:../../gpr/ml/SCG.inl][gpr/ml/SCG.inl]]
 computes
 
 #+BEGIN_EXPORT latex
@@ -199,7 +199,7 @@ solves against $C$.
 * Symbolic Verification
 
 The derivation is checked offline in
-[[/home/rgoswami/Git/Github/TheochemUI/gpr_optim/python/tests/test_sympy_scg_exact_curvature.py][python/tests/test_sympy_scg_exact_curvature.py]].
+[[file:../../python/tests/test_sympy_scg_exact_curvature.py][python/tests/test_sympy_scg_exact_curvature.py]].
 
 That test proves three things with SymPy:
 
@@ -342,7 +342,7 @@ The implementation must:
 ** 3. SCG curvature oracle replacement
 
 The SCG step in
-[[/home/rgoswami/Git/Github/TheochemUI/gpr_optim/gpr/ml/SCG.inl][gpr/ml/SCG.inl]]
+[[file:../../gpr/ml/SCG.inl][gpr/ml/SCG.inl]]
 should replace the probe-point block
 
 - build $x_+ = \theta + \sigma p$
@@ -374,7 +374,7 @@ Therefore:
 * Paper Integration Notes
 
 The current manuscript draft in
-[[/home/rgoswami/Git/Github/TeX/gpr_optim_jcim/src/rg_main.org][src/rg_main.org]]
+=src/rg_main.org= of the manuscript repository
 describes SCG as estimating curvature by finite differences. The relevant
 implementation discussion is around the lines that say:
 

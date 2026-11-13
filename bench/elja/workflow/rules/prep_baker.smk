@@ -43,7 +43,7 @@ def _baker_systems():
 # derived endpoints live under {system}/initial/ipath_{000,001}.con.
 _NEBMMF_ROOT = config.get(
     "nebmmf_repro_root",
-    "/users/home/rog32/nebmmf_repro/eonRuns/resources/icFSM/baker",
+    "/abs/path/to/nebmmf_repro/eonRuns/resources/icFSM/baker",
 )
 _FIXTURES_DIR = config.get(
     "baker_fixtures_dir",

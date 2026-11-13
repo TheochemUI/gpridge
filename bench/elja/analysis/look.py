@@ -4,8 +4,8 @@ import math
 import os
 import sys
 
-E = "/users/home/rog32/wt/gpr_optim/uma-ua/.pixi/envs/scalapack"
-R = "/users/home/rog32/wt/gpr_optim/elja-final"
+E = os.path.expanduser("~/wt/gpr_optim/uma-ua/.pixi/envs/scalapack")
+R = os.path.expanduser("~/wt/gpr_optim/elja-final")
 sysname = sys.argv[1]
 
 

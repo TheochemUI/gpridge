@@ -22,8 +22,8 @@ import sys
 import time
 import optuna
 
-H = "/users/home/rog32/var/scratch/2026-08/hermes-uma"
-R = "/users/home/rog32/wt/gpr_optim/elja-final"
+H = os.path.expanduser("~/var/scratch/2026-08/hermes-uma")
+R = os.path.expanduser("~/wt/gpr_optim/elja-final")
 DRIVER = R + "/build-diag2/gprd"
 FAIL_PENALTY = 400.0  # calls-equivalent charge for a non-converged cell
 CALLS = re.compile(r"assemble observations n=(\d+)")

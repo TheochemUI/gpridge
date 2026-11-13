@@ -4,8 +4,8 @@ gres: gpu:1
 runtime_min: 40
 mem_mb: 32000
 cpus_per_task: 8
-prefix: /users/home/rog32/gpr_optim/.pixi/envs/scalapack
+prefix: /abs/path/to/gpr_optim/.pixi/envs/scalapack
 cuda: /opt/ohpc/pub/compiler/cuda/12.2
-kernel_float: /users/home/rog32/var/scratch/2026-10/scheme2-kf/kernel_float
+kernel_float: /abs/path/to/kernel_float
 build: build/means
-repo: /users/home/rog32/wt/gpr_optim/src-4c9662678
+repo: /abs/path/to/gpr_optim
