@@ -11,6 +11,7 @@
  */
 
 #include "AtomicDimer.h"
+#include "linalg/CanonicalEigen.h"
 #include "neb/OracleStencil.h"
 #include "neb/VibrationalIndexGate.h"
 
@@ -343,6 +344,11 @@ Eigen::Index selectHssvdModeIndex(const Eigen::VectorXd& eigenvalues,
 
     Eigen::Index lowest_index = 0;
     eigenvalues.minCoeff(&lowest_index);
+    double scale = 0.0;
+    for (Eigen::Index i = 0; i < eigenvalues.size(); ++i) {
+        if (std::isfinite(eigenvalues(i)))
+            scale = std::max(scale, std::abs(eigenvalues(i)));
+    }
     if (policy == HssvdModeSelectionPolicy::LowestCurvature ||
         eigenvectors.cols() != eigenvalues.size() ||
         eigenvectors.rows() != reference.size() || !reference.allFinite() ||
@@ -353,7 +359,10 @@ Eigen::Index selectHssvdModeIndex(const Eigen::VectorXd& eigenvalues,
     Eigen::Index selected_index = -1;
     double selected_overlap = -1.0;
     for (Eigen::Index i = 0; i < eigenvalues.size(); ++i) {
-        if (!std::isfinite(eigenvalues(i)) || !(eigenvalues(i) < 0.0) ||
+        // A curvature inside the eigensolver's backward error is not a
+        // negative mode. OpenBLAS and the reference LAPACK flip that sign.
+        if (!gpr::linalg::curvatureIsNegative(eigenvalues(i), scale,
+                                              eigenvalues.size()) ||
             !eigenvectors.col(i).allFinite()) {
             continue;
         }
@@ -5593,38 +5602,50 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
         Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(Hsub);
         if (es.info() != Eigen::Success || es.eigenvectors().cols() == 0)
             return empty_mode();
+        // The projected Hessian is solved by whichever LAPACK the build
+        // linked. Canonical pairs make the mode, and the negative count,
+        // the same for OpenBLAS and the reference library.
+        Eigen::VectorXd evals = es.eigenvalues();
+        Eigen::MatrixXd evecs = es.eigenvectors();
+        gpr::linalg::canonicalizeEigenpairs(evals, evecs);
 
-        const Eigen::Index mode_index =
-            selectHssvdModeIndex(es.eigenvalues(), es.eigenvectors(), q0,
-                                 hssvd_mode_selection_policy_);
+        const Eigen::Index mode_index = selectHssvdModeIndex(
+            evals, evecs, q0, hssvd_mode_selection_policy_);
         if (!resolve_full_spectrum)
-            return {rowModeFromVector(Q * es.eigenvectors().col(mode_index)),
-                    es.eigenvalues()(mode_index)};
-        const Eigen::Index negative_mode_count =
-            (es.eigenvalues().array() < 0.0).count();
+            return {rowModeFromVector(Q * evecs.col(mode_index)),
+                    evals(mode_index)};
+        double curvature_scale = 0.0;
+        for (Eigen::Index i = 0; i < evals.size(); ++i)
+            if (std::isfinite(evals(i)))
+                curvature_scale = std::max(curvature_scale, std::abs(evals(i)));
+        Eigen::Index negative_mode_count = 0;
+        for (Eigen::Index i = 0; i < evals.size(); ++i)
+            if (gpr::linalg::curvatureIsNegative(evals(i), curvature_scale,
+                                                 evals.size()))
+                ++negative_mode_count;
         last_negative_mode_count_ = negative_mode_count;
         surrogate_spectrum_.valid = true;
         surrogate_spectrum_.R = R;
-        surrogate_spectrum_.curvatures = es.eigenvalues();
-        surrogate_spectrum_.modes = Q * es.eigenvectors();
+        surrogate_spectrum_.curvatures = evals;
+        surrogate_spectrum_.modes = Q * evecs;
         surrogate_spectrum_.mode_index = mode_index;
         if (request == SurrogateSpectrumRequest::ContourProjection)
             prepareIndexOneProjection(R);
         additional_mode_.resize(0);
         additional_gp_curvature_ = std::numeric_limits<double>::quiet_NaN();
-        if (es.eigenvectors().cols() >= 2) {
+        if (evecs.cols() >= 2) {
             const Eigen::Index transverse_index = mode_index == 0 ? 1 : 0;
-            additional_mode_ = Q * es.eigenvectors().col(transverse_index);
-            additional_gp_curvature_ = es.eigenvalues()(transverse_index);
+            additional_mode_ = Q * evecs.col(transverse_index);
+            additional_gp_curvature_ = evals(transverse_index);
         }
         const double first_nonnegative_curvature =
-            negative_mode_count < es.eigenvalues().size()
-                ? es.eigenvalues()(negative_mode_count)
+            negative_mode_count < evals.size()
+                ? evals(negative_mode_count)
                 : std::numeric_limits<double>::quiet_NaN();
         log_man << "HS-SVD projected Hessian spectrum (dimension="
                 << Hsub.rows() << ", negative_modes=" << negative_mode_count
-                << ", lowest_curvature=" << es.eigenvalues()(0)
-                << ", selected_curvature=" << es.eigenvalues()(mode_index)
+                << ", lowest_curvature=" << evals(0)
+                << ", selected_curvature=" << evals(mode_index)
                 << ", first_nonnegative_curvature="
                 << first_nonnegative_curvature
                 << ", contour_projection_evaluated="
@@ -5632,10 +5653,9 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
                 << ", index_one_clamped=" << index_one_clamped_modes_.size()
                 << ", asserted_negative=" << last_asserted_negative_modes_
                 << ").\n";
-        gpr::Coord mode =
-            rowModeFromVector(Q * es.eigenvectors().col(mode_index));
+        gpr::Coord mode = rowModeFromVector(Q * evecs.col(mode_index));
         if (mode.size() != dof) return empty_mode();
-        return {mode, es.eigenvalues()(mode_index)};
+        return {mode, evals(mode_index)};
     };
 
     const Eigen::Index sub_dim = Q.cols();
