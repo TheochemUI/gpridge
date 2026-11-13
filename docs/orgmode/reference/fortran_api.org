@@ -169,7 +169,7 @@ integer(c_int) :: use_ff_prior_mean = 0
 
 ** ~DimerReport~
 
-Outcome of a dimer search (gpr_dimer_report_t). max_oracle_calls is the one input: a budget of oracle calls, 0 for none.
+Outcome of a dimer search (gpr_dimer_report_t). Two fields are inputs: max_oracle_calls, a budget of oracle calls with 0 for none, and certificate_step, the Cartesian displacement of the stencil that certifies the stopped midpoint, with 0 for no certificate.
 
 =bind(C)=; the components follow the C struct in field order.
 
@@ -184,6 +184,9 @@ integer(c_long) :: n_gp_calls = 0
 integer(c_long) :: n_iterations = 0
 integer(c_int) :: max_oracle_calls = 0
 real(c_double) :: energy_zero_level = 0.0d0
+real(c_double) :: certificate_step = 0.0d0
+integer(c_long) :: n_certificate_calls = 0
+integer(c_int) :: certified = 0
 #+end_src
 
 ** ~NEBReport~
@@ -1145,7 +1148,7 @@ function gpr_ocineb_config_defaults() result(config)
 | Name | Value |
 |------+-------|
 | ~GPR_C_ABI_MAJOR~ | 1 |
-| ~GPR_C_ABI_MINOR~ | 2 |
+| ~GPR_C_ABI_MINOR~ | 3 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 

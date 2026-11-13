@@ -207,6 +207,64 @@ gpr_optim_deps += linkcell_dep
 # link_depends so a map edit relinks libgpr_optim / gprn / gprd.
 openblas_uma_link_depends = []
 
+# Torch runs in this process with UMA or metatomic. Shared libopenblas
+# exports cblas_sgemm_batch. Torch AOTI aoti_torch_cpu_bmm_out ->
+# mkl_gemm_batched binds that symbol and OpenBLAS
+# inner_small_matrix_thread SIGSEGVs at 0x160 on the first UmaPot force.
+# A DT_NEEDED libopenblas is enough, whichever option put it there: a
+# conda or pixi liblapack.so is libopenblas under another name. Such a
+# build static-includes the archive by path and hides cblas_* from
+# .dynsym so libtorch_cpu keeps its own batch GEMM.
+torch_in_process = get_option('use_rgpot_uma') or get_option(
+    'use_rgpot_metatomic',
+)
+openblas_archive = ''
+if torch_in_process
+    _ob_search_dirs = []
+    if env_libdir != ''
+        # A conda/pixi prefix without libopenblas.a must not fall
+        # through to a host archive (often non-PIC, or a different
+        # OpenBLAS). That is the shared-DSO interpose path again.
+        _ob_search_dirs += [env_libdir]
+    else
+        _ob_search_dirs += [
+            '/usr/lib',
+            '/usr/lib64',
+            '/usr/lib/x86_64-linux-gnu',
+        ]
+    endif
+    foreach _dir : _ob_search_dirs
+        if openblas_archive == '' and fs.is_file(_dir / 'libopenblas.a')
+            openblas_archive = _dir / 'libopenblas.a'
+        endif
+    endforeach
+    if openblas_archive == '' and env_libdir != ''
+        _ob_glob = run_command(
+            find_program('python3'),
+            '-c',
+            'import sys; from pathlib import Path; hits = sorted(Path(sys.argv[1]).glob("libopenblas*.a")); print(hits[0] if hits else "")',
+            env_libdir,
+            check: false,
+        )
+        if _ob_glob.returncode() == 0 and _ob_glob.stdout().strip() != ''
+            openblas_archive = _ob_glob.stdout().strip()
+        endif
+    endif
+endif
+# Do not pass --exclude-libs,libopenblas.a: that hides dgesvd_/dgemm_ as
+# well, and those Fortran LAPACK symbols are referenced by
+# libgpr_optim.so. Hide only the CBLAS entries torch AOTI binds.
+openblas_static_dep = disabler()
+if openblas_archive != ''
+    openblas_uma_link_depends = files('scripts/hide-openblas-cblas.map')
+    openblas_static_dep = declare_dependency(
+        link_args: [
+            openblas_archive,
+            '-Wl,--version-script=' + meson.current_source_dir() / 'scripts' / 'hide-openblas-cblas.map',
+        ],
+    )
+endif
+
 if get_option('use_openblas')
     gpr_optim_args += ['-DGPR_HAVE_OPENBLAS']
     # Eigen products and Eigen's eigen-solves go through this OpenBLAS,
@@ -215,52 +273,8 @@ if get_option('use_openblas')
     # to the tolerance. Threaded reductions are kept off in
     # configureLinalgThreads, so the thread count does not change that sum.
     gpr_optim_args += ['-DEIGEN_USE_BLAS', '-DEIGEN_USE_LAPACKE']
-    # Shared libopenblas exports cblas_sgemm_batch. Torch AOTI
-    # aoti_torch_cpu_bmm_out -> mkl_gemm_batched binds that symbol
-    # and OpenBLAS inner_small_matrix_thread SIGSEGVs at 0x160 on the
-    # first UmaPot force. A DT_NEEDED libopenblas is enough; Eigen
-    # LAPACKE_dpotrf/dgesvd is not the faulting call. use_rgpot_uma and
-    # use_rgpot_metatomic both pull torch via with_metatomic.
-    #
-    # -lopenblas prefers libopenblas.so even when a .a exists, which
-    # leaves DT_NEEDED libopenblas.so.0 and still interposes. UMA
-    # builds therefore static-include the archive by path and hide
-    # cblas_* from .dynsym so libtorch_cpu keeps its own batch GEMM.
-    if get_option('use_rgpot_uma') or get_option('use_rgpot_metatomic')
-        _ob_search_dirs = []
-        if env_libdir != ''
-            # A conda/pixi prefix without libopenblas.a must not fall
-            # through to a host archive (often non-PIC, or a different
-            # OpenBLAS). That is the shared-DSO interpose path again.
-            _ob_search_dirs += [env_libdir]
-        else
-            _ob_search_dirs += [
-                '/usr/lib',
-                '/usr/lib64',
-                '/usr/lib/x86_64-linux-gnu',
-            ]
-        endif
-        _ob_a = ''
-        foreach _dir : _ob_search_dirs
-            foreach _cand : ['libopenblas.a', 'libopenblasp-r0.3.33.a']
-                if _ob_a == '' and fs.is_file(_dir / _cand)
-                    _ob_a = _dir / _cand
-                endif
-            endforeach
-        endforeach
-        if _ob_a == '' and env_libdir != ''
-            _ob_glob = run_command(
-                find_program('python3'),
-                '-c',
-                'import sys; from pathlib import Path; hits = sorted(Path(sys.argv[1]).glob("libopenblas*.a")); print(hits[0] if hits else "")',
-                env_libdir,
-                check: false,
-            )
-            if _ob_glob.returncode() == 0 and _ob_glob.stdout().strip() != ''
-                _ob_a = _ob_glob.stdout().strip()
-            endif
-        endif
-        if _ob_a == ''
+    if torch_in_process
+        if openblas_archive == ''
             _ob_hint = '$CONDA_PREFIX/lib'
             if env_libdir != ''
                 _ob_hint = env_libdir
@@ -269,22 +283,17 @@ if get_option('use_openblas')
                 'use_openblas=true with use_rgpot_uma/use_rgpot_metatomic ' + 'needs static libopenblas.a so cblas_sgemm_batch is not ' + 'exported ahead of libtorch_cpu. Shared libopenblas ' + 'SIGSEGVs at 0x160 in inner_small_matrix_thread on the ' + 'first UmaPot force. Install libopenblas.a under ' + _ob_hint + ' or keep use_openblas=false.',
             )
         endif
-        # Do not pass --exclude-libs,libopenblas.a: that hides dgesvd_/
-        # dgemm_ as well, and those Fortran LAPACK symbols are referenced
-        # by libgpr_optim.so. Hide only the CBLAS batch entry that torch
-        # AOTI binds (cblas_sgemm_batch).
-        _ob_map = meson.current_source_dir() / 'scripts' / 'hide-openblas-cblas.map'
-        openblas_uma_link_depends = files('scripts/hide-openblas-cblas.map')
-        gpr_optim_deps += declare_dependency(
-            link_args: [
-                _ob_a,
-                '-Wl,--version-script=' + _ob_map,
-            ],
-        )
+        gpr_optim_deps += openblas_static_dep
     else
         openblas_dep = dependency('openblas', required: true)
         gpr_optim_deps += openblas_dep
     endif
+elif openblas_archive != ''
+    # dsyevr_ and dsbevd_ are ordinary link references, not a dlopen of
+    # whatever liblapack.so the loader finds. With torch in the process
+    # they come from the static archive, so no BLAS DSO is a DT_NEEDED of
+    # the library.
+    gpr_optim_deps += openblas_static_dep
 else
     # dsyevr_ and dsbevd_ are ordinary link references, not a dlopen of
     # whatever liblapack.so the loader finds. A build without OpenBLAS
@@ -1828,7 +1837,7 @@ if get_option('do_install')
             '--variable',
             'c_abi_major=1',
             '--variable',
-            'c_abi_minor=2',
+            'c_abi_minor=3',
             '--output',
             '@OUTPUT@',
         ],

@@ -123,6 +123,17 @@ struct LazyPotentialOracleState {
                 }
             }
         } timer{oracle_seconds};
+        // Adds the change of the process count over its lifetime to the
+        // caller's counter, on a return and on an exception alike: a point
+        // the potential refused was still attempted.
+        struct CountedCalls {
+            int& counter;
+            long before = pot::oracleEvaluations();
+            ~CountedCalls()
+            {
+                counter += static_cast<int>(pot::oracleEvaluations() - before);
+            }
+        };
         if (B > 1 && wrapper.hasForceBatchWithUncertainty()) {
             std::vector<double> R(B * stride);
             std::vector<double> F(R.size(), 0.0);
@@ -134,12 +145,13 @@ struct LazyPotentialOracleState {
             // A native batch cannot report which points it attempted on
             // failure, so the submitted group counts in full. The count
             // itself lives on the potential, for the whole run.
-            const long calls_before = pot::oracleEvaluations();
-            wrapper.forceBatchWithUncertainty(
-                n_atoms, B, R.data(), atomic_numbers.data(), F.data(), U.data(),
-                energy_noise.data(), force_noise.data(), box.data());
-            oracle_call_counter +=
-                static_cast<int>(pot::oracleEvaluations() - calls_before);
+            {
+                const CountedCalls counted{oracle_call_counter};
+                wrapper.forceBatchWithUncertainty(
+                    n_atoms, B, R.data(), atomic_numbers.data(), F.data(),
+                    U.data(), energy_noise.data(), force_noise.data(),
+                    box.data());
+            }
             for (std::size_t b = 0; b < B; ++b) {
                 out[b].first = U[b];
                 out[b].second = -Eigen::Map<const Eigen::VectorXd>(
@@ -150,13 +162,13 @@ struct LazyPotentialOracleState {
                 Eigen::VectorXd forces =
                     Eigen::VectorXd::Zero(points[b].size());
                 double energy = 0.0;
-                const long calls_before = pot::oracleEvaluations();
-                wrapper.forceWithUncertainty(
-                    n_atoms, points[b].data(), atomic_numbers.data(),
-                    forces.data(), &energy, &energy_noise[b], &force_noise[b],
-                    box.data());
-                oracle_call_counter +=
-                    static_cast<int>(pot::oracleEvaluations() - calls_before);
+                {
+                    const CountedCalls counted{oracle_call_counter};
+                    wrapper.forceWithUncertainty(
+                        n_atoms, points[b].data(), atomic_numbers.data(),
+                        forces.data(), &energy, &energy_noise[b],
+                        &force_noise[b], box.data());
+                }
                 out[b] = {energy, -forces};
             }
         }

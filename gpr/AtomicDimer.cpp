@@ -1550,9 +1550,14 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
     bool positive_transverse = false;
     double transverse_resolution = 0.0;
     Eigen::MatrixXd initial_truncation;
-    // The even residual does not bound the central-difference truncation, so
-    // a coarse Ritz value is not a sign certificate. Richardson-refine first.
-    {
+    // A screen, not a certificate: the even residual is the stencil's own
+    // anharmonicity scale and does not bound the central-difference
+    // truncation, which is the third derivative of the force
+    // (curvatureResolvedByThirdDerivative). A coarse value below that scale
+    // is refined here; one above it goes on to the measured complement and,
+    // when a certificate is requested, to the complete stencil.
+    if (!gpr::optim::curvatureResolvedByStencil(spectrum.eigenvalues()(1),
+                                                anharmonic_scale)) {
         refined_transverse = true;
         Eigen::MatrixXd coarse = action;
         double fine_step = separation;

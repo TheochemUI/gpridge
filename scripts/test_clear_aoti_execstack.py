@@ -76,7 +76,8 @@ def main() -> int:
     # Each revision descends from cada5ed3, which descends from 13ccdf98
     # (atomic archive publication) and keeps the UmaPot PT_GNU_STACK
     # clearer: cada5ed3 itself, and bac9eaf2 (139 commits ahead, 0 behind).
-    # db33c283 (the CP2K arm) descends from 25e869fb.
+    # db33c283 (the CP2K arm) descends from 25e869fb, and c481dd39 is
+    # 98b9aae1 plus the soversion index lookup.
     verified = (
         "cada5ed377c6b4796ec82a1beddb40aac3933c9f",
         "bac9eaf268773fb690a134b995dcf78964223744",
@@ -85,6 +86,7 @@ def main() -> int:
         "8d14b196eb1981872403b03ba582c53f28e994b9",
         "b43dc22faf60726bd18f2bac105395afcf55b703",
         "98b9aae119668dc9d52d1f774ae33f975474eb13",
+        "c481dd39c59d3dbb3f547ac557c63dad7441d307",
     )
     if not any(f"revision = {rev}" in text for rev in verified):
         print(
