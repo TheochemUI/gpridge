@@ -125,11 +125,14 @@ Path phase(const Path& base, const std::string& name, bool gated = false)
 }
 std::jthread releaseGate(const Path& root)
 {
+    // The pool has two workers, so a closed gate can hold only two calls.
+    // Waiting for four starts releases on a timeout before the second
+    // worker enters, and Hessian and energy-gradient calls never overlap.
     return std::jthread([root] {
-        const auto deadline = std::chrono::steady_clock::now() +
-            std::chrono::milliseconds(250);
-        while (std::chrono::steady_clock::now() < deadline && activity(root).started < 4)
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        waitFor([&] {
+            const auto state = activity(root);
+            return state.hessian > 0 && state.gradient > 0;
+        });
         write(root / "release", "release\n");
     });
 }
