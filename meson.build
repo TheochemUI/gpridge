@@ -209,6 +209,12 @@ openblas_uma_link_depends = []
 
 if get_option('use_openblas')
     gpr_optim_args += ['-DGPR_HAVE_OPENBLAS']
+    # No EIGEN_USE_BLAS and no EIGEN_USE_LAPACKE. Those macros send Eigen
+    # products and Eigen's eigen-solves through OpenBLAS. A threaded GEMM
+    # changes the summation order, and OpenBLAS dsyevr_ does not match the
+    # reference LAPACK, so the same band or saddle reports a different
+    # oracle-call count. Explicit dsyevr_ / dsbevd_ calls still resolve to
+    # this OpenBLAS and are canonicalized before a decision reads them.
     # Shared libopenblas exports cblas_sgemm_batch. Torch AOTI
     # aoti_torch_cpu_bmm_out -> mkl_gemm_batched binds that symbol
     # and OpenBLAS inner_small_matrix_thread SIGSEGVs at 0x160 on the
@@ -220,7 +226,6 @@ if get_option('use_openblas')
     # leaves DT_NEEDED libopenblas.so.0 and still interposes. UMA
     # builds therefore static-include the archive by path and hide
     # cblas_* from .dynsym so libtorch_cpu keeps its own batch GEMM.
-    gpr_optim_args += ['-DEIGEN_USE_BLAS', '-DEIGEN_USE_LAPACKE']
     if get_option('use_rgpot_uma') or get_option('use_rgpot_metatomic')
         _ob_search_dirs = []
         if env_libdir != ''
@@ -264,6 +269,12 @@ if get_option('use_openblas')
                 'use_openblas=true with use_rgpot_uma/use_rgpot_metatomic ' + 'needs static libopenblas.a so cblas_sgemm_batch is not ' + 'exported ahead of libtorch_cpu. Shared libopenblas ' + 'SIGSEGVs at 0x160 in inner_small_matrix_thread on the ' + 'first UmaPot force. Install libopenblas.a under ' + _ob_hint + ' or keep use_openblas=false.',
             )
         endif
+        # Eigen products stay on Eigen's own kernels. EIGEN_USE_BLAS /
+        # EIGEN_USE_LAPACKE would send GEMM and Eigen's eigen-solves
+        # through OpenBLAS, whose threaded sums and dsyevr_ values move
+        # a band or saddle onto a different oracle-call count than the
+        # reference LAPACK build. The archive is still linked: dsyevr_
+        # and dsbevd_ are ordinary references and resolve to this OpenBLAS.
         # Do not pass --exclude-libs,libopenblas.a: that hides dgesvd_/
         # dgemm_ as well, and those Fortran LAPACK symbols are referenced
         # by libgpr_optim.so. Hide only the CBLAS batch entry that torch

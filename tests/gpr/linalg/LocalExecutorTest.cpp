@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Theochem
 
+#include <Eigen/Core>
 #include <gtest/gtest.h>
 
 #include <array>
@@ -83,7 +84,9 @@ TEST(LocalExecutorTest, ReproducibleModeLeavesTheLibraryBlasSingleThreaded)
 
 TEST(LocalExecutorTest, LibraryModeHandsTheThreadCountToTheLibraryBlas)
 {
-    // The library routines take their parallelism from the BLAS runtime.
+    // The configured count is recorded, but a product stays on one BLAS
+    // thread. A threaded reduction would make the same search report a
+    // different oracle-call count at two thread settings.
     using gpr::linalg::DistributedFactorization;
     const auto mode = gpr::linalg::distributedFactorization();
     const int original = gpr::linalg::configuredLinalgThreads();
@@ -92,8 +95,9 @@ TEST(LocalExecutorTest, LibraryModeHandsTheThreadCountToTheLibraryBlas)
     for (const int threads: {1, 3, 1}) {
         gpr::linalg::configureLinalgThreads(threads);
         EXPECT_EQ(gpr::linalg::configuredLinalgThreads(), threads);
+        EXPECT_EQ(Eigen::nbThreads(), 1);
 #ifdef GPR_HAVE_OPENBLAS
-        EXPECT_EQ(gpr::linalg::blasThreadCount(), threads);
+        EXPECT_EQ(gpr::linalg::blasThreadCount(), 1);
 #else
         EXPECT_EQ(gpr::linalg::blasThreadCount(), 0);
 #endif
