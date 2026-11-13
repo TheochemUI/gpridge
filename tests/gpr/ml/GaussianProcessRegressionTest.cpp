@@ -12386,9 +12386,9 @@ TEST(ActivePosteriorTest, RectangularBackgroundMatchesJointCovariance)
         model.updateModelWithFullData(full);
         Observation selected = full;
         if (subset) {
-            selected.R = full.R(Eigen::seq(0, 2, 2), Eigen::all);
-            selected.E = full.E(Eigen::seq(0, 2, 2), Eigen::all);
-            selected.G = full.G(Eigen::seq(0, 2, 2), Eigen::all);
+            selected.R = full.R(Eigen::seq(0, 2, 2), Eigen::placeholders::all);
+            selected.E = full.E(Eigen::seq(0, 2, 2), Eigen::placeholders::all);
+            selected.G = full.G(Eigen::seq(0, 2, 2), Eigen::placeholders::all);
             model.setVarianceSubsetConfigurationIds({0, 2});
         }
         reference.updateModelWithFullData(selected);

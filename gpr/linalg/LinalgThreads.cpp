@@ -66,35 +66,36 @@ void configureLinalgThreads(int threads)
 {
     if (threads < 1) threads = 1;
     // Eigen picks its GEMM and TRSM blocking from the thread count, which
-    // changes the summation order inside a product. Reproducible products
-    // run single threaded so that a result does not depend on the thread
-    // count; the library parallelizes across independent tiles instead.
-    // The library routines take the configured count in their BLAS.
-    const int product_threads =
-        distributedFactorization() == DistributedFactorization::Reproducible
-            ? 1
-            : threads;
-    Eigen::setNbThreads(product_threads);
+    // changes the summation order inside a product. A threaded OpenBLAS
+    // GEMM does the same. Either one moves a band or saddle search onto a
+    // different oracle-call count, so products stay single threaded under
+    // both selections. The requested count is still recorded; reproducible
+    // mode spends it on independent tiles.
+    Eigen::setNbThreads(1);
 #ifdef GPR_HAVE_OPENBLAS
-    openblas_set_num_threads(product_threads);
+    openblas_set_num_threads(1);
 #endif
     configured_threads.store(threads, std::memory_order_relaxed);
 }
 
 void configureProductThreads(int threads)
 {
-    if (threads < 1) threads = 1;
-    Eigen::setNbThreads(threads);
+    // A restore of the configured count used to hand that count back to
+    // BLAS. Products stay at one thread so the restore cannot reintroduce
+    // a thread-count-dependent reduction.
+    (void)threads;
+    Eigen::setNbThreads(1);
 #ifdef GPR_HAVE_OPENBLAS
-    openblas_set_num_threads(threads);
+    openblas_set_num_threads(1);
 #endif
 }
 
 void configureTileThreads(int threads)
 {
     requested_tile_threads.store(threads, std::memory_order_relaxed);
-    // The library routines thread inside BLAS; tiles stay on the calling
-    // thread so the two do not multiply.
+    // Products are already one thread. Reproducible mode spends the count
+    // on independent tiles. Library mode keeps tiles on the calling thread;
+    // its ScaLAPACK rounding still follows the process grid, not this count.
     setTileThreads(distributedFactorization() ==
                            DistributedFactorization::Reproducible
                        ? threads
