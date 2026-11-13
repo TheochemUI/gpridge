@@ -4,12 +4,40 @@
 
 #include "PotentialWrapper.h"
 
+#include <atomic>
 #include <mutex>
 #include <unordered_map>
 
 #include "rgpot/Potential.hpp"
 
 namespace pot {
+
+namespace {
+std::atomic<long> oracle_evaluations{0};
+thread_local int oracle_evaluation_depth = 0;
+}  // namespace
+
+void resetOracleEvaluations() noexcept
+{
+    oracle_evaluations.store(0, std::memory_order_relaxed);
+}
+
+long oracleEvaluations() noexcept
+{
+    return oracle_evaluations.load(std::memory_order_relaxed);
+}
+
+void pushOracleEvaluations(long evaluations) noexcept
+{
+    if (oracle_evaluation_depth == 0 && evaluations > 0)
+        oracle_evaluations.fetch_add(evaluations, std::memory_order_relaxed);
+    ++oracle_evaluation_depth;
+}
+
+void popOracleEvaluations() noexcept
+{
+    if (oracle_evaluation_depth > 0) --oracle_evaluation_depth;
+}
 
 namespace {
 std::shared_ptr<std::mutex> processSerialMutex()
