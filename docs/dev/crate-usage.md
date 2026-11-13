@@ -43,8 +43,8 @@ not cover the call. Blocked rows name the signature in
 | `gpr/dimer/SphereRotation.h` | rgmin on `RGMIN_MANIFOLD_SPHERE` | Replaced. |
 | `gpr/neb/RgLbfgsEngine.h` | rgmin | Replaced for `--neb-band-engine rg-lbfgs`. |
 | `gpr/neb/GPNEB.cpp` rgsaddle band session | rgsaddle | Replaced when the band engine is one of the rgsaddle kinds. |
-| `gpr/optimization/LBFGS.cpp:twoLoopRecursion` | rgmin | Blocked. `rgmin_solver_search_direction` is `-g` on empty memory and has no caller `H0` and no pair subset. |
-| `gpr/neb/GPNEB.cpp:GlobalLBFGSOptimizer::getStep` and the two inner band L-BFGS loops | rgmin | Blocked. They call `twoLoopRecursion` with a scalar or sketched `H0`. |
+| `gpr/optimization/LBFGS.cpp:twoLoopRecursion` | rgmin `lbfgs_direction` | Left to `improve/api-docs`. That branch replaces it with rgmin `feat/lbfgs-direction` `0e9277d2`. This branch does not edit it. |
+| `gpr/neb/GPNEB.cpp:GlobalLBFGSOptimizer::getStep` and the two inner band L-BFGS loops | rgmin | Left with `twoLoopRecursion`, same as the row above. |
 | `gpr/ml/SCG.h`, `gpr/ml/MapLBFGS.h` | rgmin | Kept for a build with `use_rgmin` disabled. The enabled build does not select them. |
 | `gpr/potentials/RgpotFactory.cpp` | rgpot | Replaced. LJ, Morse, ZBL, xtb, UMA, and the other registered potentials are `rgpot` types. |
 | `gpr/potentials/AnalyticalPotentials.h:lj_energy_gradient`, `muller_brown_energy_gradient`, LEPS | rgpot | Kept. These are the uncutoff cluster LJ and the two analytic surfaces used by the C API and the tests. `rgpot::LJPot` is a cutoff pair potential, and rgpot has no Muller-Brown or LEPS surface. |
