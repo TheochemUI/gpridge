@@ -47,6 +47,10 @@ TEST(StencilIndex, AdaptiveStepsReuseTheRetainedHalfStencil)
             index, Eigen::VectorXd::Zero(9), Eigen::Vector3d::Ones(), 0.01,
             measure);
         EXPECT_EQ(retained.size(), 10);
+        EXPECT_EQ(certificate.refinement_points.cols(),
+                  static_cast<Eigen::Index>(retained.size()));
+        EXPECT_EQ(certificate.refinement_gradients.rows(),
+                  certificate.refinement_points.cols());
         EXPECT_EQ(certificate.first_order, weak > 0.0);
         EXPECT_EQ(certificate.higher_order, weak < 0.0);
         EXPECT_NEAR(certificate.hessian(1, 1), weak, 1e-17);

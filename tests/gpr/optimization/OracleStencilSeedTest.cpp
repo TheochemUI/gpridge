@@ -266,6 +266,23 @@ TEST_F(OracleStencilSeed, SerializationMarksOnlyReusedCenters)
     EXPECT_NE(reused.find("\"energies_eV\":[" + energy.str()),
               std::string::npos);
     EXPECT_EQ(seeded.observations.energy.size(), probes);
+    gpr::neb::CartesianStencilRefinement probes_only;
+    probes_only.positions = seeded.positions.transpose().topRows(2);
+    probes_only.gradients = seeded.observations.gradient.topRows(2);
+    probes_only.negative_upper = -0.2;
+    probes_only.positive_lower = 0.01;
+    probes_only.negative_pair_upper = 0.02;
+    probes_only.first_order = true;
+    probes_only.higher_order = false;
+    gpr::neb::writeCartesianOracleStencil(path, seeded, species, cell,
+                                          probes - 1, &probes_only);
+    std::ifstream refined_stream(path);
+    const std::string refined_text{
+        std::istreambuf_iterator<char>(refined_stream),
+        std::istreambuf_iterator<char>()};
+    EXPECT_NE(refined_text.find("\"refinement\":{"), std::string::npos);
+    EXPECT_NE(refined_text.find("\"first_order\":true"), std::string::npos);
+    EXPECT_NE(refined_text.find("\"positive_lower\":0.01"), std::string::npos);
     EXPECT_EQ(std::remove(path.c_str()), 0);
 }
 

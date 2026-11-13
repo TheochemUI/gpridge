@@ -2418,6 +2418,11 @@ struct StencilVerdict {
     /// refinement from the stencil Hessian.
     bool soft_higher_order = false;
     gpr::Observation refinement_rows;
+    /// Probes retained by certifyAdaptiveStencilIndex. Columns of
+    /// ~refinement_points~ are positions; rows of ~refinement_gradients~
+    /// match them.
+    Eigen::MatrixXd refinement_points;
+    Eigen::MatrixXd refinement_gradients;
     int refinement_calls = 0;
     int stencil_calls = 0;
     /// Finite-difference resolution of the stencil's mass-weighted Hessian.
@@ -2479,8 +2484,23 @@ bool publishDimerOracleStencil(
     int written = 1;
     if (shouldReportProcessStatus()) {
         try {
+            gpr::neb::CartesianStencilRefinement refinement;
+            const gpr::neb::CartesianStencilRefinement* recorded = nullptr;
+            if (verdict != nullptr && verdict->refinement_points.cols() > 0 &&
+                verdict->refinement_gradients.rows() ==
+                    verdict->refinement_points.cols()) {
+                refinement.positions = verdict->refinement_points.transpose();
+                refinement.gradients = verdict->refinement_gradients;
+                refinement.negative_upper = verdict->negative_upper;
+                refinement.positive_lower = verdict->weak_lower_bound;
+                refinement.negative_pair_upper = verdict->negative_pair_upper;
+                refinement.first_order = verdict->certified;
+                refinement.higher_order = verdict->higher_order;
+                recorded = &refinement;
+            }
             gpr::neb::writeCartesianOracleStencil(
-                cli.oracle_stencil_output, stencil, numbers, cell, calls);
+                cli.oracle_stencil_output, stencil, numbers, cell, calls,
+                recorded);
         } catch (const std::exception& error) {
             std::cerr << error.what() << '\n';
             written = 0;
@@ -2780,6 +2800,8 @@ bool measureDimerOracleStencil(const CliArgs& cli,
         };
         const auto certificate = gpr::optim::certifyAdaptiveStencilIndex(
             index, center, masses, h, gradients);
+        verdict->refinement_points = certificate.refinement_points;
+        verdict->refinement_gradients = certificate.refinement_gradients;
         verdict->index_evaluated = true;
         verdict->certified = certificate.first_order;
         verdict->higher_order = certificate.higher_order;

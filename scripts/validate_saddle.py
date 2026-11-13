@@ -609,6 +609,21 @@ def analyze_saddle(
     return report
 
 
+def _live_refinement_evaluator(atoms: Atoms):
+    """Measure mode probes on the same calculator the coarse stencil used."""
+    center = atoms.positions.copy()
+
+    def evaluate(positions):
+        gradients = []
+        for point in np.asarray(positions, dtype=float):
+            atoms.set_positions(np.asarray(point, dtype=float).reshape(-1, 3))
+            gradients.append(-atoms.get_forces().ravel().copy())
+        atoms.set_positions(center)
+        return np.asarray(gradients, dtype=float)
+
+    return evaluate
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
@@ -709,8 +724,19 @@ def main() -> int:
     elif not args.oracle_stencil:
         attach_metatomic(atoms, args.model)
 
+    if args.oracle_stencil:
+        # Stored probes only. Absent refinement stays unresolved; it does not
+        # measure anything the file does not already hold.
+        evaluator = calculator.stored_refinement_evaluator()
+    else:
+        evaluator = _live_refinement_evaluator(atoms)
     report = analyze_saddle(
-        atoms, args.displacement, args.freq_tol, args.irc_step, args.irc_force
+        atoms,
+        args.displacement,
+        args.freq_tol,
+        args.irc_step,
+        args.irc_force,
+        refinement_evaluator=evaluator,
     )
     report.update(
         geometry=args.geometry or str(args.oracle_stencil),
