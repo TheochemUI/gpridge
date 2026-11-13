@@ -2,7 +2,8 @@
 
 #include "CanonicalEigen.h"
 
-#if !defined(EIGEN_USE_LAPACKE)
+// These are the Fortran symbols the build linked. EIGEN_USE_LAPACKE selects
+// Eigen's solvers; it does not declare dgeqrf_/dsbevd_ for this file.
 extern "C" {
 void dgeqrf_(int*, int*, double*, int*, double*, double*, int*, int*);
 void dlarft_(char*, char*, int*, int*, double*, int*, const double*, double*,
@@ -12,7 +13,6 @@ void dlarfb_(char*, char*, char*, char*, int*, int*, int*, const double*, int*,
 void dsbevd_(char*, char*, int*, int*, double*, int*, double*, double*, int*,
              double*, int*, int*, int*, int*);
 }
-#endif
 
 namespace gpr::linalg {
 
