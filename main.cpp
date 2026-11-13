@@ -481,6 +481,10 @@ struct CliArgs {
     // search stops at force convergence and an independent validation of the
     // returned point carries the index.
     bool dimer_index_recovery = true;
+    // --force-stop-certificate: certify the midpoint the force loop stopped
+    // on with a Cartesian stencil. Off unless asked; --oracle-stencil asks
+    // for it. Without it the search returns at the force stop.
+    bool force_stop_certificate = false;
     // --dimer-energy-floor: absolute energy (eV) of the higher search
     // endpoint; no first-order saddle between the endpoints lies below it.
     double dimer_energy_floor = std::numeric_limits<double>::quiet_NaN();
@@ -833,6 +837,22 @@ CliArgs parseCli(int argc, char** argv)
                        if (!std::isfinite(args.dimer_energy_floor))
                            throw std::invalid_argument(
                                "--dimer-energy-floor expects a finite energy");
+                   }));
+    parser.add(Option("--force-stop-certificate")
+                   .argName("BOOL")
+                   .help("certify the midpoint whose true force is under "
+                         "tolerance: measure one Cartesian stencil, accept a "
+                         "first-order saddle and leave a higher-order point "
+                         "along its extra negative mode; false returns at "
+                         "the force stop and leaves the index to a separate "
+                         "validation; default false, implied by "
+                         "--oracle-stencil")
+                   .handler([&](std::string_view value) {
+                       if (value != "true" && value != "false")
+                           throw std::invalid_argument(
+                               "--force-stop-certificate expects true or "
+                               "false");
+                       args.force_stop_certificate = value == "true";
                    }));
     parser.add(Option("--dimer-index-recovery")
                    .argName("BOOL")
@@ -2353,14 +2373,43 @@ int fitSeededObservations(atmd::AtomicDimer& dimer,
                                                                            : 2;
 }
 
+/// The last complete Cartesian stencil of the run: the moving coordinates
+/// it was centred on and the evaluations it cost.
+struct MeasuredStencil {
+    Eigen::VectorXd centre;
+    long calls = 0;
+};
+
+MeasuredStencil& lastMeasuredStencil()
+{
+    static MeasuredStencil last;
+    return last;
+}
+
+/// Evaluations of the stencil centred on the reported midpoint. That
+/// stencil certified the result, so its cost is the validation's. A
+/// stencil that refused a midpoint, a refinement probe and an escape are
+/// search cost and stay in the search total.
+long certificateCalls(const Eigen::VectorXd& reported_midpoint)
+{
+    const MeasuredStencil& last = lastMeasuredStencil();
+    return gpr::optim::sameStencilGeometry(last.centre, reported_midpoint)
+               ? last.calls
+               : 0;
+}
+
 void reportDimerSearch(const atmd::AtomicDimer& atomic_dimer)
 {
     // Final saddle estimate in a parseable block so single-ended campaigns
     // can align it against a reference geometry (IRA) without re-deriving
-    // it from the trajectory. The total is every oracle evaluation of the
-    // run, including stencils the escape loop used to drop.
-    const long oracle_calls = gpr::neb::reduceOracleProviderCalls(
+    // it from the trajectory. The search total is every oracle evaluation
+    // of the run that produced the reported midpoint; the stencil that
+    // certified that midpoint is reported on its own line.
+    const long provider_calls = gpr::neb::reduceOracleProviderCalls(
         static_cast<int>(pot::oracleEvaluations()));
+    const long certificate_calls =
+        certificateCalls(atomic_dimer.getFinalCoordOfMidPoint());
+    const long oracle_calls = provider_calls - certificate_calls;
     if (shouldReportProcessStatus()) {
         const Eigen::VectorXd x_final = atomic_dimer.getFinalCoordOfMidPoint();
         const auto energy_zero = atomic_dimer.getEnergyZeroLevel();
@@ -2369,6 +2418,9 @@ void reportDimerSearch(const atmd::AtomicDimer& atomic_dimer)
             std::cout, atomic_dimer.getFinalEnergy() + zero,
             atomic_dimer.getConverged(), zero);
         std::cout << "Oracle calls (dimer total): " << oracle_calls << "\n";
+        if (certificate_calls > 0)
+            std::cout << "Oracle calls (certificate): " << certificate_calls
+                      << "\n";
         std::cout << "Final midpoint energy (eV): " << std::setprecision(12)
                   << atomic_dimer.getFinalEnergy() << "\n";
         std::cout << "Final midpoint force norm: "
@@ -2866,6 +2918,13 @@ bool measureDimerOracleStencil(const CliArgs& cli,
         verdict->stencil_calls = calls;
     }
     const bool complete = stencil.complete();
+    if (complete) {
+        MeasuredStencil& last = lastMeasuredStencil();
+        last.centre = raw_candidate != nullptr
+                          ? Eigen::VectorXd(raw_candidate->R.row(0).transpose())
+                          : Eigen::VectorXd(dimer.getFinalCoordOfMidPoint());
+        last.calls = calls;
+    }
     const bool written =
         !publish || publishDimerOracleStencil(cli, stencil, numbers, cell,
                                               calls, verdict);
@@ -2883,10 +2942,21 @@ void executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
                         std::array<double, 9>& validation_cell,
                         bool& oracle_stencil_ok)
 {
+    // A stencil of an earlier search in this process certifies nothing here.
+    lastMeasuredStencil() = MeasuredStencil{};
+    // The index certificate is spent on request only. A search that was
+    // not asked returns the midpoint its force loop stopped on.
+    const bool certificate_requested =
+        cli.force_stop_certificate || !cli.oracle_stencil_output.empty();
     const gpr::optim::ForceStopStencilPlan force_stop =
-        gpr::optim::planForceStopStencil(gpr::optim::SaddleSearchFamily::Dimer);
+        gpr::optim::planForceStopStencil(gpr::optim::SaddleSearchFamily::Dimer,
+                                         certificate_requested);
     for (int escapes = 0;; ++escapes) {
     atomic_dimer.execute(potential);
+    if (!gpr::optim::forceStopCertificatePlanned(force_stop)) {
+        reportDimerSearch(atomic_dimer);
+        return;
+    }
     const bool force_already_under_tolerance =
         atomic_dimer.getConverged() &&
         atomic_dimer.getFinalForceNormForConvergence() <
@@ -2988,7 +3058,8 @@ void executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
                 // stencil; zero would accept the model and hide a
                 // higher-order reading.
                 return 1;
-            });
+            },
+            force_stop);
         if (outcome.certified && outcome.soft_refinements > 0 &&
             outcome.measurements == 1)
             oracle_stencil_ok = true;

@@ -5828,6 +5828,10 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
     if (atoms_config.atomic_masses.size() == n_atoms)
         masses = atoms_config.atomic_masses;
     gpr::neb::VibrationalIndexMeasurement latest;
+    // Calling this member is the request for the certificate.
+    const gpr::optim::ForceStopStencilPlan plan =
+        gpr::optim::planForceStopStencil(gpr::optim::SaddleSearchFamily::Dimer,
+                                         /*requested=*/true);
     auto outcome = gpr::optim::runForceStopCertificate(
         [&]() {
             gpr::optim::ForceStopMeasurement measured;
@@ -5874,7 +5878,8 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
                 final_converged_ = false;
             }
             return 1;
-        });
+        },
+        plan);
     if (outcome.needs_min_mode_escape && latest.step.size() == dof &&
         latest.step.norm() > 0.0) {
         // Same escape the band and the gprd force stop take: leave the
@@ -5921,7 +5926,7 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
                     measured.higher_order = latest.negative > 1;
                     return measured;
                 },
-                [&]() { return -1; });
+                [&]() { return -1; }, plan);
             outcome = again;
             if (latest.step.size() == dof && latest.step.norm() > 0.0)
                 direction = latest.step / latest.step.norm();
