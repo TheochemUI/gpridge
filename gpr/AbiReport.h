@@ -30,6 +30,7 @@
 #ifdef USE_READCON_DB
 #include "managers/io/ReadconDbAbi.h"
 #endif
+#include "OptimAbi.h"
 #include "potentials/RgpotAbi.h"
 
 namespace gpr::abi {
@@ -98,6 +99,12 @@ struct LibraryStatus {
                    "no rgpot.h (rgpot built without the Rust core)", "no stamp",
                    false});
 #endif
+    out.push_back(
+        {"gpr_optim", optim_abi::describe(optim_abi::compiledResultLayout()),
+         optim_abi::describe(optim_abi::libraryResultLayout()),
+         optim_abi::resultLayoutMismatch(optim_abi::compiledResultLayout(),
+                                         optim_abi::libraryResultLayout())
+             .empty()});
     return out;
 }
 
@@ -113,6 +120,7 @@ struct LibraryStatus {
 /// naming both stamps on the first mismatch.
 inline void requireAll()
 {
+    optim_abi::requireResultLayout();
 #ifdef USE_RGMIN
     rgmin_abi::requireCompatibleLibrary();
 #endif
