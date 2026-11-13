@@ -92,7 +92,7 @@ program layout_test
   call compare('gpr_minimize_config_t', 4_c_int, c_sizeof(minimize), &
       offset_of(c_loc(minimize), c_loc(minimize%seed)))
   call compare('gpr_dimer_report_t', 5_c_int, c_sizeof(dimer_report), &
-      offset_of(c_loc(dimer_report), c_loc(dimer_report%energy_zero_level)))
+      offset_of(c_loc(dimer_report), c_loc(dimer_report%certified)))
   call compare('gpr_neb_report_t', 6_c_int, c_sizeof(neb_report), &
       offset_of(c_loc(neb_report), c_loc(neb_report%mmf_bursts)))
   call compare('gpr_ocineb_config_t', 7_c_int, c_sizeof(oci), &

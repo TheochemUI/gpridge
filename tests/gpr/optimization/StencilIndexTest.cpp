@@ -936,12 +936,20 @@ TEST(PhysicalCurvatureBasis, EmptyAndSingleAtomSpacesHaveExplicitDimensions)
 
 namespace {
 
+/// The plan of a search that asked for the index certificate.
+gpr::optim::ForceStopStencilPlan requestedPlan(
+    gpr::optim::SaddleSearchFamily family =
+        gpr::optim::SaddleSearchFamily::Dimer)
+{
+    return gpr::optim::planForceStopStencil(family, /*requested=*/true);
+}
+
 gpr::optim::ForceStopCertificateResult certificateFor(
     gpr::optim::SaddleSearchFamily family, bool first_order_on_first,
     bool higher_order)
 {
     // The family selects the same plan. A per-method plan would fail below.
-    const auto plan = gpr::optim::planForceStopStencil(family);
+    const auto plan = requestedPlan(family);
     EXPECT_TRUE(plan.measure_stencil);
     EXPECT_FALSE(plan.resume_force_loop);
     EXPECT_TRUE(plan.refine_soft_modes);
@@ -969,7 +977,8 @@ gpr::optim::ForceStopCertificateResult certificateFor(
         [&]() {
             ++refines;
             return 1;
-        });
+        },
+        plan);
     EXPECT_FALSE(outcome.resume_force_loop);
     EXPECT_EQ(plan.resume_force_loop, outcome.resume_force_loop);
     if (first_order_on_first) {
@@ -1008,7 +1017,8 @@ TEST(ForceStopStencil, PersistentHigherOrderRequestsMinModeEscape)
         [&]() {
             ++refines;
             return 2;
-        });
+        },
+        requestedPlan());
     EXPECT_FALSE(outcome.certified);
     EXPECT_TRUE(outcome.needs_min_mode_escape);
     EXPECT_TRUE(outcome.higher_order);
@@ -1018,11 +1028,65 @@ TEST(ForceStopStencil, PersistentHigherOrderRequestsMinModeEscape)
                              gpr::optim::SaddleSearchFamily::MinMode,
                              gpr::optim::SaddleSearchFamily::Neb,
                              gpr::optim::SaddleSearchFamily::OciNeb}) {
-        const auto plan = gpr::optim::planForceStopStencil(family);
+        const auto plan = requestedPlan(family);
         EXPECT_TRUE(plan.measure_stencil);
         EXPECT_FALSE(plan.resume_force_loop);
         EXPECT_TRUE(plan.refine_soft_modes);
     }
+}
+
+// The certificate is spent on request only. A search that was not asked
+// returns at the force stop: no stencil, no soft-mode walk, no hand-off,
+// whichever family it is and whatever a later stage would own.
+TEST(ForceStopStencil, UnrequestedCertificateMeasuresNothing)
+{
+    for (const auto family: {gpr::optim::SaddleSearchFamily::Dimer,
+                             gpr::optim::SaddleSearchFamily::MinMode,
+                             gpr::optim::SaddleSearchFamily::Neb,
+                             gpr::optim::SaddleSearchFamily::OciNeb}) {
+        for (const bool following: {false, true}) {
+            for (const bool held: {false, true}) {
+                gpr::optim::ForceStopStencilQuery query;
+                query.family = family;
+                query.following_stage_owns_certificate = following;
+                query.columns_already_measured = held;
+                EXPECT_FALSE(query.requested);
+                const auto plan = gpr::optim::planForceStopStencil(query);
+                EXPECT_FALSE(plan.measure_stencil);
+                EXPECT_FALSE(plan.refine_soft_modes);
+                EXPECT_FALSE(plan.defer_certificate);
+                EXPECT_FALSE(plan.reuse_columns);
+                EXPECT_FALSE(plan.hand_off);
+                EXPECT_FALSE(plan.resume_force_loop);
+                EXPECT_FALSE(gpr::optim::forceStopCertificatePlanned(plan));
+                int measures = 0;
+                int refines = 0;
+                const auto outcome = gpr::optim::runForceStopCertificate(
+                    [&]() {
+                        ++measures;
+                        return gpr::optim::ForceStopMeasurement{};
+                    },
+                    [&]() {
+                        ++refines;
+                        return 1;
+                    },
+                    plan);
+                EXPECT_EQ(measures, 0);
+                EXPECT_EQ(refines, 0);
+                EXPECT_EQ(outcome.calls, 0);
+                EXPECT_EQ(outcome.measurements, 0);
+                EXPECT_FALSE(outcome.measured);
+                EXPECT_FALSE(outcome.certified);
+                EXPECT_FALSE(outcome.hand_off);
+                EXPECT_FALSE(outcome.deferred_to_following_stage);
+                EXPECT_FALSE(outcome.needs_min_mode_escape);
+            }
+        }
+    }
+    const auto unasked = gpr::optim::planForceStopStencil(
+        gpr::optim::SaddleSearchFamily::Dimer, /*requested=*/false);
+    EXPECT_FALSE(gpr::optim::forceStopCertificatePlanned(unasked));
+    EXPECT_TRUE(gpr::optim::forceStopCertificatePlanned(requestedPlan()));
 }
 
 TEST(ForceStopStencil, IndexOneRefinementCertifiesWithoutAnotherStencil)
@@ -1038,7 +1102,8 @@ TEST(ForceStopStencil, IndexOneRefinementCertifiesWithoutAnotherStencil)
             ++measures;
             return measured;
         },
-        [&]() { return gpr::optim::forceStopRefinementCertified(); });
+        [&]() { return gpr::optim::forceStopRefinementCertified(); },
+        requestedPlan());
     EXPECT_TRUE(outcome.certified);
     EXPECT_TRUE(outcome.first_order);
     EXPECT_FALSE(outcome.higher_order);
@@ -1063,7 +1128,8 @@ TEST(ForceStopStencil, StillHigherRefinementSkipsTheFullStencil)
             ++measures;
             return measured;
         },
-        [&]() { return gpr::optim::forceStopRefinementStillHigher(); });
+        [&]() { return gpr::optim::forceStopRefinementStillHigher(); },
+        requestedPlan());
     EXPECT_FALSE(outcome.certified);
     EXPECT_TRUE(outcome.needs_min_mode_escape);
     EXPECT_TRUE(outcome.higher_order);
@@ -1118,7 +1184,7 @@ TEST(ForceStopStencil, SoftModeBlockRefusesWithoutAFullStencil)
     EXPECT_TRUE(gpr::optim::sameStencilGeometry(positions, positions));
 }
 
-TEST(ForceStopStencil, DimerCertifiesWithoutAFlag)
+TEST(ForceStopStencil, DimerCertifiesOnRequest)
 {
     const auto outcome = certificateFor(gpr::optim::SaddleSearchFamily::Dimer,
                                         /*first_order_on_first=*/false,
@@ -1130,7 +1196,7 @@ TEST(ForceStopStencil, DimerCertifiesWithoutAFlag)
                      .certified);
 }
 
-TEST(ForceStopStencil, MinModeCertifiesWithoutAFlag)
+TEST(ForceStopStencil, MinModeCertifiesOnRequest)
 {
     const auto outcome =
         certificateFor(gpr::optim::SaddleSearchFamily::MinMode, true, false);
@@ -1139,7 +1205,7 @@ TEST(ForceStopStencil, MinModeCertifiesWithoutAFlag)
     EXPECT_EQ(outcome.soft_refinements, 0);
 }
 
-TEST(ForceStopStencil, NebCertifiesWithoutAFlag)
+TEST(ForceStopStencil, NebCertifiesOnRequest)
 {
     const auto outcome = certificateFor(gpr::optim::SaddleSearchFamily::Neb,
                                         false, true);
@@ -1155,6 +1221,7 @@ TEST(ForceStopStencil, FollowingStageSkipsTheStencil)
                              gpr::optim::SaddleSearchFamily::OciNeb}) {
         gpr::optim::ForceStopStencilQuery query;
         query.family = family;
+        query.requested = true;
         query.following_stage_owns_certificate = true;
         const auto plan = gpr::optim::planForceStopStencil(query);
         EXPECT_FALSE(plan.measure_stencil);
@@ -1190,6 +1257,7 @@ TEST(ForceStopStencil, InconclusiveHandoffIsNotMeasuredAgain)
     prior.lowest_modes.col(1) << 0.0, 1.0, 0.0, 0.0, 0.0, 0.0;
     prior.hessian = Eigen::MatrixXd::Identity(6, 6);
     gpr::optim::ForceStopStencilQuery query;
+    query.requested = true;
     query.following_stage_owns_certificate = true;
     query.columns_already_measured = true;
     const auto plan = gpr::optim::planForceStopStencil(query);
@@ -1229,6 +1297,7 @@ TEST(ForceStopStencil, HigherOrderHandoffDoesNotRefineHere)
     prior.calls = 160;
     gpr::optim::ForceStopStencilQuery query;
     query.family = gpr::optim::SaddleSearchFamily::Neb;
+    query.requested = true;
     query.following_stage_owns_certificate = true;
     query.columns_already_measured = true;
     const auto neb = gpr::optim::planForceStopStencil(query);
@@ -1263,12 +1332,10 @@ TEST(ForceStopStencil, HeldColumnIsNotADifferentGeometry)
     EXPECT_LT(gpr::optim::forceStopHeldColumn(held, elsewhere), 0);
 }
 
-TEST(ForceStopStencil, OciNebCertifiesWithoutAFlag)
+TEST(ForceStopStencil, OciNebCertifiesOnRequest)
 {
-    const auto dimer = gpr::optim::planForceStopStencil(
-        gpr::optim::SaddleSearchFamily::Dimer);
-    const auto oci = gpr::optim::planForceStopStencil(
-        gpr::optim::SaddleSearchFamily::OciNeb);
+    const auto dimer = requestedPlan(gpr::optim::SaddleSearchFamily::Dimer);
+    const auto oci = requestedPlan(gpr::optim::SaddleSearchFamily::OciNeb);
     EXPECT_EQ(dimer.measure_stencil, oci.measure_stencil);
     EXPECT_EQ(dimer.resume_force_loop, oci.resume_force_loop);
     EXPECT_EQ(dimer.refine_soft_modes, oci.refine_soft_modes);

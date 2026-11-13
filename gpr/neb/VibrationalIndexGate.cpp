@@ -461,6 +461,7 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                             const GPNEBConfig& config,
                             const gpr::AtomsConfiguration* atoms)
 {
+    if (!config.force_stop_certificate) return;
     if (!result.converged || !result.path) return;
     const int image = result.max_energy_image;
     NEBPath& path = *result.path;
@@ -476,6 +477,7 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
     if (!frame.usable) return;
     gpr::optim::ForceStopStencilQuery query;
     query.family = gpr::optim::SaddleSearchFamily::Neb;
+    query.requested = config.force_stop_certificate;
     query.following_stage_owns_certificate = config.saddle_stage_follows;
     query.columns_already_measured =
         stencil_cache.find(geometryKey(climbing.positions)) !=

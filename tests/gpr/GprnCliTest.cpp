@@ -125,6 +125,24 @@ TEST(GprnCliTest, AdditionalSaddleCertificatesAreExplicit)
     EXPECT_TRUE(selected.band_midpoint_certificate);
 }
 
+// The force-stop certificate is spent on request only. The library default
+// is off, the driver default follows it, and the flag turns it on.
+TEST(GprnCliTest, ForceStopCertificateIsOffUnlessAsked)
+{
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--force-stop-certificate"),
+        const_cast<char*>("true"),
+    };
+    EXPECT_FALSE(gpr::neb::GPNEBConfig{}.force_stop_certificate);
+    EXPECT_FALSE(parseCli(5, argv.data()).force_stop_certificate);
+    EXPECT_TRUE(parseCli(argv.size(), argv.data()).force_stop_certificate);
+}
+
 TEST(GprnCliTest, AdaptiveHandoffCanLeaseTheFirstGpDimerRefinement)
 {
     EXPECT_EXIT(

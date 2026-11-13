@@ -5179,7 +5179,8 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
         result.dimer_ran ? result.dimer_converged : result.neb_result.converged;
     // A deferred force stop belongs to the saddle. Another true stencil
     // here is the band measurement the hand-off just declined.
-    if (claims && result.neb_result.path && !result.neb_result.index_refused &&
+    if (neb_config.force_stop_certificate && claims &&
+        result.neb_result.path && !result.neb_result.index_refused &&
         !result.neb_result.index_checked &&
         !result.neb_result.force_stop_hand_off) {
         const int image = result.neb_result.max_energy_image;

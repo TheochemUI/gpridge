@@ -28,7 +28,7 @@ module gpr_optim
 
   !> C ABI version this module was written against (gpr_optim_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 2
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 3
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -520,8 +520,10 @@ module gpr_optim
     integer(c_int) :: use_ff_prior_mean = 0
   end type
 
-  !> Outcome of a dimer search (gpr_dimer_report_t). max_oracle_calls is
-  !> the one input: a budget of oracle calls, 0 for none.
+  !> Outcome of a dimer search (gpr_dimer_report_t). Two fields are
+  !> inputs: max_oracle_calls, a budget of oracle calls with 0 for none,
+  !> and certificate_step, the Cartesian displacement of the stencil that
+  !> certifies the stopped midpoint, with 0 for no certificate.
   type, public, bind(C) :: DimerReport
     integer(c_size_t) :: struct_size = 0
     integer(c_int) :: converged = 0
@@ -534,6 +536,14 @@ module gpr_optim
     integer(c_int) :: max_oracle_calls = 0
     !> E_saddle + energy_zero_level is the absolute saddle energy.
     real(c_double) :: energy_zero_level = 0.0d0
+    !> Input: displacement of the certificate stencil; 0 measures nothing
+    !> and the search returns at the force stop.
+    real(c_double) :: certificate_step = 0.0d0
+    !> Oracle evaluations the requested certificate spent; not part of
+    !> n_force_calls.
+    integer(c_long) :: n_certificate_calls = 0
+    !> 1 when the requested certificate found one negative mode.
+    integer(c_int) :: certified = 0
   end type
 
   !> Outcome of a NEB run (gpr_neb_report_t), from NEBResult%report.
