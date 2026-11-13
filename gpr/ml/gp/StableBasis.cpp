@@ -8,8 +8,6 @@
 
 #include "StableBasis.h"
 
-#include <dlfcn.h>
-
 #include <Eigen/Eigenvalues>
 #include <Eigen/QR>
 #include <Eigen/SVD>
@@ -23,9 +21,18 @@
 #include <vector>
 
 #include "../../linalg/BackendContext.h"
+#include "../../linalg/CanonicalEigen.h"
 #include "../../linalg/CusolverEigh.h"
 #include "../../linalg/TrainingProduct.h"
 #include "../PhaseTimers.h"
+
+#if !defined(EIGEN_USE_LAPACKE)
+extern "C" {
+void dsyevr_(char*, char*, char*, int*, double*, int*, double*, double*, int*,
+             int*, double*, int*, double*, double*, int*, int*, double*, int*,
+             int*, int*, int*);
+}
+#endif
 
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/DistributedState.h"  // col_block_range
@@ -129,10 +136,7 @@ double dualKernelSingularCutoff(const Eigen::VectorXd& S, double sv_rtol,
 
 Eigen::Index keptSingularRank(const Eigen::VectorXd& S, double cutoff)
 {
-    Eigen::Index rank = 0;
-    while (rank < S.size() && S(rank) > cutoff)
-        ++rank;
-    return rank;
+    return gpr::linalg::resolvedSingularRank(S, cutoff);
 }
 
 Eigen::Index keptSingularRankWithChop(const Eigen::VectorXd& S, double cutoff,
@@ -216,11 +220,10 @@ double symmetricEigenUpperBound(const Eigen::MatrixXd& sym)
 
 class LapackRrrLib {
 public:
-    using dsyevr_t = void (*)(const char*, const char*, const char*, const int*,
-                              double*, const int*, const double*, const double*,
-                              const int*, const int*, const double*, int*,
-                              double*, double*, const int*, int*, double*,
-                              const int*, int*, const int*, int*);
+    using dsyevr_t = void (*)(char*, char*, char*, int*, double*, int*,
+                              double*, double*, int*, int*, double*, int*,
+                              double*, double*, int*, int*, double*, int*,
+                              int*, int*, int*);
 
     static LapackRrrLib& instance()
     {
@@ -230,7 +233,7 @@ public:
 
     bool available() const noexcept
     {
-        return dsyevr_ != nullptr;
+        return dsyevr_fn_ != nullptr;
     }
 
     bool allEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
@@ -296,12 +299,17 @@ private:
         if (sym.rows() >
             static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
             return false;
-        const char jobz = 'V';
-        const char uplo = 'L';
-        const int n = static_cast<int>(sym.rows());
-        const int lda = std::max(1, n);
-        const double abstol = 0.0;
-        const int ldz = std::max(1, n);
+        char jobz = 'V';
+        char uplo = 'L';
+        char range_arg = range;
+        int n = static_cast<int>(sym.rows());
+        int lda = std::max(1, n);
+        int ldz = std::max(1, n);
+        int il_arg = il;
+        int iu_arg = iu;
+        double vl_arg = vl;
+        double vu_arg = vu;
+        double abstol = 0.0;
         evals.resize(n);
         evecs.resize(n, n);
         std::vector<int> isuppz(static_cast<std::size_t>(std::max(1, 2 * n)));
@@ -314,9 +322,10 @@ private:
         int info = 0;
         double work_query = 0.0;
         int iwork_query = 0;
-        dsyevr_(&jobz, &range, &uplo, &n, a.data(), &lda, &vl, &vu, &il, &iu,
-                &abstol, &m, evals.data(), evecs.data(), &ldz, isuppz.data(),
-                &work_query, &lwork, &iwork_query, &liwork, &info);
+        dsyevr_fn_(&jobz, &range_arg, &uplo, &n, a.data(), &lda, &vl_arg,
+                   &vu_arg, &il_arg, &iu_arg, &abstol, &m, evals.data(),
+                   evecs.data(), &ldz, isuppz.data(), &work_query, &lwork,
+                   &iwork_query, &liwork, &info);
         if (info != 0) return false;
 
         lwork = std::max(1, static_cast<int>(std::ceil(work_query)));
@@ -326,47 +335,28 @@ private:
         a = sym;
         info = 0;
         m = 0;
-        dsyevr_(&jobz, &range, &uplo, &n, a.data(), &lda, &vl, &vu, &il, &iu,
-                &abstol, &m, evals.data(), evecs.data(), &ldz, isuppz.data(),
-                work.data(), &lwork, iwork.data(), &liwork, &info);
-        return info == 0;
+        dsyevr_fn_(&jobz, &range_arg, &uplo, &n, a.data(), &lda, &vl_arg,
+                   &vu_arg, &il_arg, &iu_arg, &abstol, &m, evals.data(),
+                   evecs.data(), &ldz, isuppz.data(), work.data(), &lwork,
+                   iwork.data(), &liwork, &info);
+        if (info != 0 || m < 0 || m > n) return false;
+        if (m > 0)
+            gpr::linalg::canonicalizeEigenpairs(evals.head(m), evecs.leftCols(m));
+        return true;
     }
 
-    void* handle_ = nullptr;
-    dsyevr_t dsyevr_ = nullptr;
+    dsyevr_t dsyevr_fn_ = &::dsyevr_;
 
-    static dsyevr_t resolveDsyevr(void* handle) noexcept
-    {
-        auto* s = reinterpret_cast<dsyevr_t>(dlsym(handle, "dsyevr_"));
-        if (s != nullptr) return s;
-        return reinterpret_cast<dsyevr_t>(dlsym(handle, "dsyevr"));
-    }
-
-    LapackRrrLib()
-    {
-        // Linked LAPACK first (OpenBLAS, MKL, or system). Do not
-        // dlopen libopenblas.so: torch AOTI then binds
-        // cblas_sgemm_batch to inner_small_matrix_thread and UmaPot
-        // SIGSEGVs at 0x160 on the first force.
-        dsyevr_ = resolveDsyevr(RTLD_DEFAULT);
-        if (dsyevr_ != nullptr) return;
-
-        const char* libs[] = {"liblapack.so", "liblapack.so.3", nullptr};
-        for (int i = 0; libs[i] != nullptr; ++i) {
-            handle_ = dlopen(libs[i], RTLD_NOW | RTLD_LOCAL);
-            if (handle_ != nullptr) break;
-        }
-        if (handle_ == nullptr) return;
-        dsyevr_ = resolveDsyevr(handle_);
-    }
+    LapackRrrLib() = default;
 };
 
 // Full ascending eigendecomposition for the rank-N dual-kernel eigensolve --
 // the per-outer HS-SVD bottleneck (gpr_optim-13rv). Tries the dlopen'd cuSOLVER
 // syevd first (GPU, present in build-gpu-scalapack on A100 nodes), then LAPACK
 // MRRR, then the Eigen caller-side fallback. All three return the same
-// ascending all-eigenpairs decomposition; eigenvector signs are arbitrary and
-// cancel in the K = Psi diag Psi^T reconstruction downstream.
+// ascending all-eigenpairs decomposition. LapackRrrLib canonicalizes the
+// sign and the near-tie order, so a reconstruction and a mode that follows
+// one column do not depend on which LAPACK was linked.
 
 namespace {
 // Every rank owns the replicated dual-kernel solve. Sharing one visible GPU
@@ -944,8 +934,9 @@ void StableBasisND::factorizeKernel(const Eigen::MatrixXd& kernel,
         return;
     }
 
-    const Eigen::VectorXd evals_asc = es.eigenvalues();
-    const Eigen::MatrixXd evecs_asc = es.eigenvectors();
+    Eigen::VectorXd evals_asc = es.eigenvalues();
+    Eigen::MatrixXd evecs_asc = es.eigenvectors();
+    gpr::linalg::canonicalizeEigenpairs(evals_asc, evecs_asc);
     const Eigen::Index n = evals_asc.size();
     Eigen::VectorXd S(n);
     for (Eigen::Index i = 0; i < n; ++i) {
@@ -1028,6 +1019,7 @@ bool StableBasisND::factorizeKernelDistributed(const Eigen::MatrixXd& kernel,
                     es.eigenvalues().size() > 0) {
                     evals_asc = es.eigenvalues();
                     evecs_asc = es.eigenvectors();
+                    gpr::linalg::canonicalizeEigenpairs(evals_asc, evecs_asc);
                     eigensystem_ok = 1;
                 }
             }
@@ -1515,6 +1507,7 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
         }
         evals_asc = es.eigenvalues();
         evecs_asc = es.eigenvectors();
+        gpr::linalg::canonicalizeEigenpairs(evals_asc, evecs_asc);
     }
     Eigen::VectorXd Snew(m_small);
     Eigen::MatrixXd Z(m_small, m_small);
