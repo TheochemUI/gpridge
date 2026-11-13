@@ -76,37 +76,14 @@ when it collapses them.
 
 ## rgmin
 
-This request goes to rgmin. `rgmin_solver_search_direction` writes
-`-g` when the session has no pairs. The band and dimer L-BFGS apply a
-scalar `H0`, and sometimes a caller-supplied operator, including on
-empty history. They also form the direction from a subset of the stored
-pairs. Once rgmin takes that `H0`, gpridge deletes
-`gpr/optimization/LBFGS.cpp:twoLoopRecursion` and the callers.
-
-```c
-/* s and y are n_pairs * n, oldest pair first. rho has n_pairs entries;
- * NULL computes 1/(y·s) and refuses a non-positive product.
- * dir has n entries and receives d = -H g.
- * H0 is h0 * I, including when n_pairs == 0. */
-rgmin_status_t rgmin_two_loop(const double *s, const double *y,
-                              const double *rho, size_t n_pairs, size_t n,
-                              const double *grad, double h0, double *dir);
-
-typedef void (*rgmin_h0_fn)(void *user, const double *v, double *out,
-                            size_t n);
-
-/* apply_h0 replaces h0 * I. The pair loop is the same. */
-rgmin_status_t rgmin_two_loop_h0(const double *s, const double *y,
-                                 const double *rho, size_t n_pairs, size_t n,
-                                 const double *grad, rgmin_h0_fn apply_h0,
-                                 void *user, double *dir);
-```
+`improve/api-docs` is replacing `gpr/optimization/LBFGS.cpp:twoLoopRecursion`
+with rgmin `lbfgs_direction` (`feat/lbfgs-direction` `0e9277d2`). This
+branch does not change that function.
 
 ## rgsaddle
 
 No missing entry point for the engines that already load
-`librgsaddle`. The in-tree two-loop above is the blocker for the other
-band steppers, and it belongs on rgmin.
+`librgsaddle`.
 
 ## rgpot
 
@@ -114,3 +91,8 @@ No gap for the production potentials. `RgpotFactory` constructs the
 rgpot types. The C API analytic surfaces (uncutoff cluster LJ,
 Muller-Brown, LEPS) are not rgpot potentials; `rgpot::LJPot` is a
 cutoff pair potential.
+
+`subprojects/packagefiles/rgpot/vesin-empty-reset.patch` is the empty
+pair-list reset. The same fix is on rgpot `fix/vesin-empty-reset`
+`9fe882a4` and is not on rgpot develop yet. Drop the overlay once that
+commit is merged. Leave the patch in place until then.
