@@ -153,7 +153,7 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
     PhaseTimers::objective_rows += x.rows();
     PhaseTimers::objective_channels += y.size();
     if (use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
-        hyperparameter_objective_mode_ != HyperparameterObjectiveMode::LOO) {
+        !isGlobalLooObjective(hyperparameter_objective_mode_)) {
         // The block geometry does not depend on theta: one build serves
         // every evaluation of the fit (16_oxirane: 31 evaluations per
         // refit each rebuilt and streamed the 3403 blocks of the same ten
@@ -372,7 +372,7 @@ double GaussianProcessRegression::evaluateEnergy(const Eigen::VectorXd& w,
         return evaluateLocalNeighborhoodLooEnergy(w, x, x_ind, y);
     }
     if (use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
-        hyperparameter_objective_mode_ != HyperparameterObjectiveMode::LOO) {
+        !isGlobalLooObjective(hyperparameter_objective_mode_)) {
         if (const TrainingKernelGeometry* geom = fitGeometryFor(x, x_ind)) {
             return evaluateEnergyFromGeometry(w, *geom, x, x_ind, y);
         }
@@ -990,7 +990,7 @@ bool GaussianProcessRegression::evaluateGradientAfterEnergyFromGeometry(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind,
     const Eigen::VectorXd& y, Eigen::VectorXd& gradient)
 {
-    if (hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO ||
+    if (isGlobalLooObjective(hyperparameter_objective_mode_) ||
         hyperparameter_objective_mode_ ==
             HyperparameterObjectiveMode::LOCAL_LOO) {
         return false;
@@ -1147,14 +1147,40 @@ void GaussianProcessRegression::
     // scale collapse it guards against survives it. Geometry g owns row
     // g + c * n_geom for stored channel ordinal c.
     Eigen::VectorXd geometry_id(n);
+    Eigen::VectorXd channel_id(n);
     for (Eigen::Index i = 0; i < n; ++i) {
         geometry_id(i) = static_cast<double>(n_geom > 0 ? i % n_geom : i);
+        channel_id(i) = static_cast<double>(n_geom > 0 ? i / n_geom : 0);
     }
     const Eigen::VectorXd geometry_id_factor =
         permuted_factor_layout ? permuteTrainingVector(geometry_id)
                                : geometry_id;
+    const Eigen::VectorXd channel_id_factor =
+        permuted_factor_layout ? permuteTrainingVector(channel_id) : channel_id;
+    // Force-residual LOO leaves out the gradient rows of a geometry and
+    // keeps its energy row in the conditioning set. With no gradient rows
+    // the joint geometry score is the only defined leave-one-out.
+    const bool force_rows_only =
+        hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO_FORCE;
     std::vector<std::vector<Eigen::Index>> loo_groups;
     {
+        std::unordered_map<long long, std::size_t> geom_to_group;
+        for (Eigen::Index i = 0; i < geometry_id_factor.size(); ++i) {
+            if (force_rows_only &&
+                std::llround(channel_id_factor(i)) == 0)
+                continue;
+            const long long gid =
+                static_cast<long long>(std::llround(geometry_id_factor(i)));
+            auto it = geom_to_group.find(gid);
+            if (it == geom_to_group.end()) {
+                geom_to_group.emplace(gid, loo_groups.size());
+                loo_groups.emplace_back(1, i);
+            } else {
+                loo_groups[it->second].push_back(i);
+            }
+        }
+    }
+    if (force_rows_only && loo_groups.empty()) {
         std::unordered_map<long long, std::size_t> geom_to_group;
         for (Eigen::Index i = 0; i < geometry_id_factor.size(); ++i) {
             const long long gid =

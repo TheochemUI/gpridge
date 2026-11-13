@@ -1632,8 +1632,8 @@ bool shouldUseHssvdAnalyticDimerCurvature(const GPNEBConfig& neb_config,
 {
     return neb_config.dimer_analytic_curvature.value_or(
         has_spectral_posterior && (neb_config.use_hssvd_solver ||
-                                   neb_config.hyperparameter_objective ==
-                                       gpr::HyperparameterObjectiveMode::LOO));
+                                   gpr::isGlobalLooObjective(
+                                       neb_config.hyperparameter_objective)));
 }
 
 double resolveOciForceTolerance(const OCINEBConfig& oci_config)

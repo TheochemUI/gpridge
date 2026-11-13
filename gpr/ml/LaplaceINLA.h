@@ -213,6 +213,11 @@ public:
     {
         return static_cast<int>(theta_k_.size());
     }
+    /// Standardised CCD radius. Negative before buildGrid.
+    [[nodiscard]] double gridRadius() const noexcept
+    {
+        return f0_;
+    }
     /// MAP hyperparameter point set by setTheta0. Used by SVGD initFromCCD.
     [[nodiscard]] const Eigen::VectorXd& theta0() const noexcept
     {

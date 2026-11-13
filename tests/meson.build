@@ -729,6 +729,10 @@ test_array = [  #
         files('gpr/ml/BayesianModelAveragingDispatchTest.cpp'),
     ],
     ['test_laplace_inla', files('gpr/ml/LaplaceINLATest.cpp')],
+    [
+        'test_hyperparameter_estimator',
+        files('gpr/ml/HyperparameterEstimatorTest.cpp'),
+    ],
     ['test_tcov_second_order', files('gpr/ml/laplace/TCovSecondOrderTest.cpp')],
     ['test_stein_variational', files('gpr/ml/laplace/SteinVariationalTest.cpp')],
     ['test_slice_sampler', files('gpr/ml/laplace/SliceSamplerTest.cpp')],

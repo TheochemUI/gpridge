@@ -258,6 +258,16 @@ struct ScgOptimizationSettings {
     double map_lengthscale_prior_mu;
     double map_lengthscale_prior_s2;
     double map_lengthscale_prior_nu;
+    /// Log-normal on each length, median rho0, shared log-variance.
+    /// Off leaves the Student-t length prior.
+    bool map_use_lognormal_lengthscale_prior;
+    double map_lengthscale_lognormal_s2;
+    /// Log-normal on the trailing log noise, with its own unit weight so a
+    /// classic profile that zeroes the annealed penalty still keeps the floor.
+    bool map_use_lognormal_noise_prior;
+    double map_noise_prior_mu;
+    double map_noise_prior_s2;
+    Eigen::Index map_noise_index;
     /// Empty selects every parameter; false entries remain fixed during
     /// fitting.
     /// Stop the fit when the step falls below tolerance_sol times one
@@ -291,6 +301,12 @@ struct ScgOptimizationSettings {
         map_lengthscale_prior_mu = 0.;
         map_lengthscale_prior_s2 = 0.;
         map_lengthscale_prior_nu = 0.;
+        map_use_lognormal_lengthscale_prior = false;
+        map_lengthscale_lognormal_s2 = 1.;
+        map_use_lognormal_noise_prior = false;
+        map_noise_prior_mu = 0.;
+        map_noise_prior_s2 = 1.;
+        map_noise_index = -1;
         active_parameters.clear();
     }
 };

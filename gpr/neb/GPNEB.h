@@ -759,6 +759,11 @@ struct GPNEBConfig {
         gpr::HyperparameterOptimizationMode::SCG;
     gpr::HyperparameterObjectiveMode hyperparameter_objective =
         gpr::HyperparameterObjectiveMode::NLML;
+    gpr::HyperparameterEstimator hyperparameter_estimator =
+        gpr::HyperparameterEstimator::MLE;
+    /// True when --hyper-estimator named the estimator. The default MLE
+    /// path is unchanged when the flag is omitted.
+    bool hyperparameter_estimator_explicit = false;
     /// True when the objective was named on the command line. A model
     /// profile (gprd_zbl, chemgp) carries its own default objective; an
     /// explicit request outranks that default instead of being silently

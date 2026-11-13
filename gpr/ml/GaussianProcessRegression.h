@@ -2008,6 +2008,62 @@ public:
         return hyperparameter_objective_mode_;
     }
 
+    /// Select the estimator used by every subsequent fit and by the
+    /// predictive mean and variance the search reads. MLE leaves the
+    /// optimizer, the objective and the uncertainty mode as they are.
+    void setHyperparameterEstimator(HyperparameterEstimator estimator) noexcept
+    {
+        hyperparameter_estimator_ = estimator;
+        integrate_slice_mean_ = false;
+        simplified_laplace_skewness_ = false;
+        switch (estimator) {
+            case HyperparameterEstimator::MLE:
+            case HyperparameterEstimator::MAP:
+            case HyperparameterEstimator::PHYSICS:
+                break;
+            case HyperparameterEstimator::LOO:
+                hyperparameter_objective_mode_ =
+                    HyperparameterObjectiveMode::LOO;
+                break;
+            case HyperparameterEstimator::LOO_FORCE:
+                hyperparameter_objective_mode_ =
+                    HyperparameterObjectiveMode::LOO_FORCE;
+                break;
+            case HyperparameterEstimator::MARGINAL:
+                uncertainty_mode_ = UncertaintyMode::LAPLACE_SLICE;
+                integrate_slice_mean_ = true;
+                break;
+            case HyperparameterEstimator::INLA:
+                uncertainty_mode_ = UncertaintyMode::LAPLACE;
+                break;
+            case HyperparameterEstimator::INLA_SKEW:
+                uncertainty_mode_ = UncertaintyMode::LAPLACE;
+                simplified_laplace_skewness_ = true;
+                break;
+        }
+    }
+    [[nodiscard]] HyperparameterEstimator getHyperparameterEstimator()
+        const noexcept
+    {
+        return hyperparameter_estimator_;
+    }
+    [[nodiscard]] bool integratesSliceMean() const noexcept
+    {
+        return integrate_slice_mean_;
+    }
+    [[nodiscard]] bool usesSimplifiedLaplaceSkewness() const noexcept
+    {
+        return simplified_laplace_skewness_;
+    }
+    [[nodiscard]] double lastHyperparameterSkewness() const noexcept
+    {
+        return last_hyperparameter_skewness_;
+    }
+    [[nodiscard]] int lastEstimatorPosteriorPoints() const noexcept
+    {
+        return last_estimator_posterior_points_;
+    }
+
     /// Rows the hyperparameter optimizer fits on: the farthest-point
     /// subset of this many rows (plus the latest points) when the training
     /// set is larger, the full set otherwise. Nonpositive means every row.
@@ -3619,6 +3675,16 @@ private:
         HyperparameterOptimizationMode::INLA;
     HyperparameterObjectiveMode hyperparameter_objective_mode_ =
         HyperparameterObjectiveMode::NLML;
+    HyperparameterEstimator hyperparameter_estimator_ =
+        HyperparameterEstimator::MLE;
+    bool integrate_slice_mean_ = false;
+    bool simplified_laplace_skewness_ = false;
+    bool map_prior_locked_ = false;
+    double map_signal_variance_ = 1.0;
+    double map_noise_mu_ = 0.0;
+    Eigen::VectorXd map_length_mu_;
+    double last_hyperparameter_skewness_ = 0.0;
+    int last_estimator_posterior_points_ = 0;
     GPModelProfile model_profile_ = GPModelProfile::EXTENDED;
     bool has_been_optimized_ = false;
     bool theta_includes_likelihood_noise_ = false;

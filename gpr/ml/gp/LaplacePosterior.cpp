@@ -9,6 +9,7 @@
 
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../GaussianProcessRegression.h"
+#include "../HyperparameterEstimator.h"
 #include "../LaplaceINLA.h"
 #include "../laplace/ScopedKernelState.h"
 #include "Helpers.h"
@@ -470,6 +471,62 @@ bool GaussianProcessRegression::buildLaplacePosteriorState(
     if (!(Z > 0.0)) return false;
     for (auto& factor: state.factors)
         factor.weight /= Z;
+
+    // Axial nodes are stored as (+e_i, -e_i) pairs after the centre.
+    // The residual -delta_phi is the log posterior ratio to the Gaussian
+    // approximation. Its cubic coefficient is the hyperparameter skewness
+    // the simplified Laplace would use. A Gaussian observation model has a
+    // zero latent third derivative, so that correction does not move the
+    // weights; the axial ratio already carries the hyperparameter skewness.
+    {
+        const double radius = local_laplace.gridRadius();
+        const int axes = (K - 1) / 2;
+        double gamma3_sum = 0.0;
+        int counted = 0;
+        for (int axis = 0; axis < axes; ++axis) {
+            const int plus = 1 + 2 * axis;
+            const int minus = plus + 1;
+            if (plus >= K || minus >= K) break;
+            if (!state.factors[static_cast<std::size_t>(plus)].valid ||
+                !state.factors[static_cast<std::size_t>(minus)].valid)
+                continue;
+            double gamma3 = 0.0;
+            if (!axialResidualSkewness(
+                    -delta_phi[static_cast<std::size_t>(plus)],
+                    -delta_phi[static_cast<std::size_t>(minus)], radius,
+                    gamma3))
+                continue;
+            gamma3_sum += gamma3;
+            ++counted;
+        }
+        last_hyperparameter_skewness_ = counted > 0 ? gamma3_sum / counted : 0.0;
+        last_estimator_posterior_points_ = K;
+        if (simplified_laplace_skewness_) {
+            const double factor = simplifiedLaplaceLatentWeightFactor(
+                gaussianObservationThirdDerivative());
+            if (factor != 1.0) {
+                double mass = 0.0;
+                for (auto& point: state.factors) {
+                    point.weight *= factor;
+                    mass += point.weight;
+                }
+                if (mass > 0.0) {
+                    for (auto& point: state.factors) point.weight /= mass;
+                }
+            }
+            if (report_level >= 1) {
+                log_man << "[inla-skew] points=" << K
+                        << " latent-factor=" << factor
+                        << " mean-axial-gamma3=" << last_hyperparameter_skewness_
+                        << "\n";
+            }
+        } else if (report_level >= 1 &&
+                   uncertainty_mode_ == UncertaintyMode::LAPLACE) {
+            log_man << "[inla] points=" << K
+                    << " mean-axial-gamma3=" << last_hyperparameter_skewness_
+                    << "\n";
+        }
+    }
 
 #ifdef GPR_LINALG_SCALAPACK
     if (signature.mpi_size > 1 &&

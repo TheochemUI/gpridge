@@ -8257,8 +8257,8 @@ void applyConfigToGP(const GPNEBConfig& config,
     // Finite-cutoff models reuse pair derivatives in curvature assembly.
     // A configuration-pair tile has one owner across MPI ranks.
     gp.setPairLocalDirectionalTiles(pair_cutoff > 0.0);
-    const bool objective_requires_hssvd = config.hyperparameter_objective ==
-                                          gpr::HyperparameterObjectiveMode::LOO;
+    const bool objective_requires_hssvd =
+        gpr::isGlobalLooObjective(config.hyperparameter_objective);
 #ifdef USE_RGMIN
     if (config.rgmin_method_set) gp.setRgminMethod(config.rgmin_method);
 #endif
@@ -8348,10 +8348,16 @@ void applyConfigToGP(const GPNEBConfig& config,
             config.hyperparameter_objective) {
         gp.setHyperparameterObjectiveMode(config.hyperparameter_objective);
     }
+    // The estimator is applied after the profile, which resets the
+    // objective, so one setting reaches every image model.
+    if (config.hyperparameter_estimator_explicit)
+        gp.setHyperparameterEstimator(config.hyperparameter_estimator);
     {
         const auto effective = gp.getHyperparameterObjectiveMode();
         const char* name =
             effective == gpr::HyperparameterObjectiveMode::LOO ? "loo"
+            : effective == gpr::HyperparameterObjectiveMode::LOO_FORCE
+                ? "loo-force"
             : effective == gpr::HyperparameterObjectiveMode::LOCAL_LOO
                 ? "local_loo"
                 : "nlml";
@@ -8378,8 +8384,7 @@ void applyConfigToGP(const GPNEBConfig& config,
     // LOO requires the dual basis. Other objectives honor the requested
     // HS-SVD setting independently of the model profile.
     const bool effective_objective_requires_hssvd =
-        gp.getHyperparameterObjectiveMode() ==
-        gpr::HyperparameterObjectiveMode::LOO;
+        gpr::isGlobalLooObjective(gp.getHyperparameterObjectiveMode());
     gp.setHssvdBackend(config.use_hssvd_solver ||
                        effective_objective_requires_hssvd);
     gp.setHssvdObjectiveContractions(config.use_hssvd_objective_contractions ||

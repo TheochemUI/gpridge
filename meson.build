@@ -284,6 +284,13 @@ if get_option('use_openblas')
     else
         openblas_dep = dependency('openblas', required: true)
         gpr_optim_deps += openblas_dep
+        # Reference OpenBLAS builds fold LAPACKE into libopenblas. A split
+        # packaging (Debian/Ubuntu) puts LAPACKE_dsyev and the rest in
+        # liblapacke, and Eigen calls those names under EIGEN_USE_LAPACKE.
+        lapacke_dep = dependency('lapacke', required: false)
+        if lapacke_dep.found()
+            gpr_optim_deps += lapacke_dep
+        endif
     endif
 else
     # dsyevr_ and dsbevd_ are ordinary link references, not a dlopen of

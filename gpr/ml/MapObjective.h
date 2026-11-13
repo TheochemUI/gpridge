@@ -45,6 +45,16 @@ struct MapObjectiveConfig {
     gpr::PriorBase magn_prior;
     bool use_configured_lengthscale_prior = false;
     gpr::PriorBase lengthscale_prior;
+    /// Log-normal lengths: median is rho0_k, variance is the shared
+    /// log-variance. Off keeps the configured or Student-t length prior.
+    bool use_lognormal_lengthscale_prior = false;
+    double lengthscale_lognormal_s2 = 1.0;
+    /// Log-normal on w(noise_index). Weight is one, not the annealed
+    /// prior weight. noise_index < 0 leaves the coordinate in the length loop.
+    bool use_lognormal_noise_prior = false;
+    double noise_prior_mu = 0.0;
+    double noise_prior_s2 = 1.0;
+    Eigen::Index noise_index = -1;
 
     /// Per-pairtype descriptor spread rho0_k (index k aligns with w(k+1),
     /// i.e. lengthscale_rho0(0) anchors w(1), etc.), the data's own natural
@@ -322,6 +332,44 @@ inline bool mapLengthscalePriorActive(const MapObjectiveConfig& cfg) noexcept
            cfg.lengthscale_prior.getS2() > 0.0;
 }
 
+inline bool mapLogNormalLengthscalePriorActive(
+    const MapObjectiveConfig& cfg) noexcept
+{
+    return cfg.use_lognormal_lengthscale_prior &&
+           cfg.lengthscale_lognormal_s2 > 0.0 &&
+           std::isfinite(cfg.lengthscale_lognormal_s2);
+}
+
+inline bool mapLogNormalNoisePriorActive(const MapObjectiveConfig& cfg) noexcept
+{
+    return cfg.use_lognormal_noise_prior && cfg.noise_index >= 0 &&
+           cfg.noise_prior_s2 > 0.0 && std::isfinite(cfg.noise_prior_s2) &&
+           std::isfinite(cfg.noise_prior_mu);
+}
+
+inline bool mapCoordinateIsNoise(const MapObjectiveConfig& cfg,
+                                 Eigen::Index i) noexcept
+{
+    return mapLogNormalNoisePriorActive(cfg) && i == cfg.noise_index;
+}
+
+/// Gaussian penalty on a log-coordinate. `direction` is the component of a
+/// curvature probe; pass zero when only the value and gradient are wanted.
+inline void addLogSpaceGaussianPenalty(double value, double mu, double s2,
+                                       double weight, double& energy,
+                                       double* gradient, double direction,
+                                       double* curvature) noexcept
+{
+    if (!(s2 > 0.0) || !(weight > 0.0) || !std::isfinite(value) ||
+        !std::isfinite(mu) || !std::isfinite(s2))
+        return;
+    const double delta = value - mu;
+    energy += weight * (0.5 * std::log(2.0 * M_PI * s2) +
+                        0.5 * delta * delta / s2);
+    if (gradient != nullptr) *gradient += weight * delta / s2;
+    if (curvature != nullptr) *curvature += weight * direction * direction / s2;
+}
+
 /// Fill MapObjectiveConfig prior fields and weight mode from SCG/MapLBFGS
 /// optimizer settings (populated by Optimize.cpp / unit tests).
 inline void mapConfigFromSettings(const gpr::ScgOptimizationSettings& settings,
@@ -345,6 +393,13 @@ inline void mapConfigFromSettings(const gpr::ScgOptimizationSettings& settings,
         cfg.lengthscale_prior.setS2(settings.map_lengthscale_prior_s2);
         cfg.lengthscale_prior.setNu(settings.map_lengthscale_prior_nu);
     }
+    cfg.use_lognormal_lengthscale_prior =
+        settings.map_use_lognormal_lengthscale_prior;
+    cfg.lengthscale_lognormal_s2 = settings.map_lengthscale_lognormal_s2;
+    cfg.use_lognormal_noise_prior = settings.map_use_lognormal_noise_prior;
+    cfg.noise_prior_mu = settings.map_noise_prior_mu;
+    cfg.noise_prior_s2 = settings.map_noise_prior_s2;
+    cfg.noise_index = settings.map_noise_index;
 }
 
 /// Build the objective once from the observations and initial parameters.
@@ -445,7 +500,17 @@ inline void applyMapPenalty(const Eigen::VectorXd& w,
     }
 
     // --- lengthscale priors on w(i) = log(ell_i), i >= 1 ---
-    if (mapLengthscalePriorActive(cfg)) {
+    if (mapLogNormalLengthscalePriorActive(cfg)) {
+        for (Eigen::Index i = 1; i < w.size(); ++i) {
+            if (mapCoordinateIsNoise(cfg, i)) continue;
+            const double weight =
+                bayes_prior_weight * mapPriorWeight(cfg, i, w.size());
+            double* gradi = gradient != nullptr ? &(*gradient)(i) : nullptr;
+            addLogSpaceGaussianPenalty(w(i), std::log(mapLengthscaleRho0(cfg, i)),
+                                       cfg.lengthscale_lognormal_s2, weight,
+                                       energy, gradi, 0.0, nullptr);
+        }
+    } else if (mapLengthscalePriorActive(cfg)) {
         const bool use_t = cfg.lengthscale_prior.getNu() > 0.0;
         gpr::PriorT prior_t;
         gpr::PriorGaussian prior_g;
@@ -455,6 +520,7 @@ inline void applyMapPenalty(const Eigen::VectorXd& w,
             prior_g.setParameters(cfg.lengthscale_prior);
 
         for (Eigen::Index i = 1; i < w.size(); ++i) {
+            if (mapCoordinateIsNoise(cfg, i)) continue;
             const double ell = std::exp(w(i));
             if (!(ell > 0.0) || !std::isfinite(ell)) continue;
             const double weight =
@@ -487,6 +553,7 @@ inline void applyMapPenalty(const Eigen::VectorXd& w,
         // fallback) makes log(rho0)=0 and r=ell, reproducing the historical
         // formula exactly.
         for (Eigen::Index i = 1; i < w.size(); ++i) {
+            if (mapCoordinateIsNoise(cfg, i)) continue;
             const double rho0 = mapLengthscaleRho0(cfg, i);
             const double r_sq = std::exp(2.0 * w(i)) / (rho0 * rho0);
             const double denom_ls = kMapStudentTNu * kMapStudentTSigmaSq + r_sq;
@@ -505,6 +572,14 @@ inline void applyMapPenalty(const Eigen::VectorXd& w,
                 }
             }
         }
+    }
+
+    if (mapLogNormalNoisePriorActive(cfg) && cfg.noise_index < w.size()) {
+        double* gradi =
+            gradient != nullptr ? &(*gradient)(cfg.noise_index) : nullptr;
+        addLogSpaceGaussianPenalty(w(cfg.noise_index), cfg.noise_prior_mu,
+                                   cfg.noise_prior_s2, 1.0, energy, gradi, 0.0,
+                                   nullptr);
     }
 
     if (cfg.use_magn_ceiling) {
@@ -566,7 +641,17 @@ inline bool applyMapPenaltyGradient(const Eigen::VectorXd& w,
         }
     }
 
-    if (mapLengthscalePriorActive(cfg)) {
+    if (mapLogNormalLengthscalePriorActive(cfg)) {
+        for (Eigen::Index i = 1; i < w.size(); ++i) {
+            if (mapCoordinateIsNoise(cfg, i)) continue;
+            double ignored = 0.0;
+            addLogSpaceGaussianPenalty(
+                w(i), std::log(mapLengthscaleRho0(cfg, i)),
+                cfg.lengthscale_lognormal_s2,
+                bayes_prior_weight * mapPriorWeight(cfg, i, w.size()), ignored,
+                &gradient(i), 0.0, nullptr);
+        }
+    } else if (mapLengthscalePriorActive(cfg)) {
         const bool use_t = cfg.lengthscale_prior.getNu() > 0.0;
         gpr::PriorT prior_t;
         gpr::PriorGaussian prior_g;
@@ -575,6 +660,7 @@ inline bool applyMapPenaltyGradient(const Eigen::VectorXd& w,
         else
             prior_g.setParameters(cfg.lengthscale_prior);
         for (Eigen::Index i = 1; i < w.size(); ++i) {
+            if (mapCoordinateIsNoise(cfg, i)) continue;
             const double ell = std::exp(w(i));
             if (!(ell > 0.0) || !std::isfinite(ell)) continue;
             gpr::FieldMatrixd x(1, 1);
@@ -591,6 +677,7 @@ inline bool applyMapPenaltyGradient(const Eigen::VectorXd& w,
         // +log(rho0) energy term is a constant in w(i) so the gradient is
         // unaffected by it (see applyMapPenalty for the full derivation).
         for (Eigen::Index i = 1; i < w.size(); ++i) {
+            if (mapCoordinateIsNoise(cfg, i)) continue;
             const double rho0 = mapLengthscaleRho0(cfg, i);
             const double r_sq = std::exp(2.0 * w(i)) / (rho0 * rho0);
             const double denom_ls = kMapStudentTNu * kMapStudentTSigmaSq + r_sq;
@@ -600,6 +687,13 @@ inline bool applyMapPenaltyGradient(const Eigen::VectorXd& w,
                     ((2.0 * kMapStudentTNorm) * r_sq / denom_ls - 1.0);
             }
         }
+    }
+
+    if (mapLogNormalNoisePriorActive(cfg) && cfg.noise_index < w.size()) {
+        double ignored = 0.0;
+        addLogSpaceGaussianPenalty(w(cfg.noise_index), cfg.noise_prior_mu,
+                                   cfg.noise_prior_s2, 1.0, ignored,
+                                   &gradient(cfg.noise_index), 0.0, nullptr);
     }
 
     if (cfg.use_magn_ceiling) {
@@ -667,11 +761,22 @@ inline double mapPenaltyDirectionalCurvature(const Eigen::VectorXd& w,
             bayes_prior_weight * half_cauchy_curv * direction(0) * direction(0);
     }
 
-    if (mapLengthscalePriorActive(cfg)) {
+    if (mapLogNormalLengthscalePriorActive(cfg)) {
+        for (Eigen::Index i = 1; i < w.size(); ++i) {
+            if (mapCoordinateIsNoise(cfg, i)) continue;
+            double ignored = 0.0;
+            addLogSpaceGaussianPenalty(
+                w(i), std::log(mapLengthscaleRho0(cfg, i)),
+                cfg.lengthscale_lognormal_s2,
+                bayes_prior_weight * mapPriorWeight(cfg, i, w.size()), ignored,
+                nullptr, direction(i), &barrier_curvature);
+        }
+    } else if (mapLengthscalePriorActive(cfg)) {
         const double mu = cfg.lengthscale_prior.getMu();
         const double s2 = cfg.lengthscale_prior.getS2();
         const double nu = cfg.lengthscale_prior.getNu();
         for (Eigen::Index i = 1; i < w.size(); ++i) {
+            if (mapCoordinateIsNoise(cfg, i)) continue;
             const double ell = std::exp(w(i));
             double curvature = ell * (2.0 * ell - mu) / s2;
             if (nu > 0.0) {
@@ -691,6 +796,7 @@ inline double mapPenaltyDirectionalCurvature(const Eigen::VectorXd& w,
         // +log(rho0) energy term has zero second derivative so it drops out
         // of the curvature entirely.
         for (Eigen::Index i = 1; i < w.size(); ++i) {
+            if (mapCoordinateIsNoise(cfg, i)) continue;
             const double rho0 = mapLengthscaleRho0(cfg, i);
             const double r_sq = std::exp(2.0 * w(i)) / (rho0 * rho0);
             const double denom_ls = kMapStudentTNu * kMapStudentTSigmaSq + r_sq;
@@ -703,6 +809,15 @@ inline double mapPenaltyDirectionalCurvature(const Eigen::VectorXd& w,
                                      ls_curv * direction(i) * direction(i);
             }
         }
+    }
+
+    if (mapLogNormalNoisePriorActive(cfg) && cfg.noise_index < w.size() &&
+        cfg.noise_index < direction.size()) {
+        double ignored = 0.0;
+        addLogSpaceGaussianPenalty(w(cfg.noise_index), cfg.noise_prior_mu,
+                                   cfg.noise_prior_s2, 1.0, ignored, nullptr,
+                                   direction(cfg.noise_index),
+                                   &barrier_curvature);
     }
 
     if (cfg.use_magn_ceiling) {

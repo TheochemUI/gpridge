@@ -36,6 +36,7 @@
 #include "../../linalg/DistributedState.h"
 #endif
 #include "../AnnealStage.h"
+#include "../HyperparameterEstimator.h"
 #include "../FactorizedLikelihood.h"
 #include "../GaussianProcessRegression.h"
 #include "../JointObservation.h"
@@ -88,8 +89,7 @@ struct TrainingGeometryObjective {
                                    const Eigen::VectorXd& y,
                                    EnergyAndGradient& energy_and_gradient)
     {
-        if (gp.getHyperparameterObjectiveMode() ==
-            HyperparameterObjectiveMode::LOO) {
+        if (isGlobalLooObjective(gp.getHyperparameterObjectiveMode())) {
             gp.evaluateLeaveOneOutEnergyAndGradientFromGeometry(
                 w, geometry, x, x_ind, y, energy_and_gradient);
             return;
@@ -108,8 +108,7 @@ struct TrainingGeometryObjective {
                           const Eigen::VectorXd& x_ind,
                           const Eigen::VectorXd& y)
     {
-        if (gp.getHyperparameterObjectiveMode() ==
-            HyperparameterObjectiveMode::LOO) {
+        if (isGlobalLooObjective(gp.getHyperparameterObjectiveMode())) {
             double energy = 0.0;
             Eigen::VectorXd gradient;
             EnergyAndGradient energy_and_gradient(energy, gradient);
@@ -167,8 +166,7 @@ struct CanonicalDistributedMapObjective {
         double energy = std::numeric_limits<double>::quiet_NaN();
         Eigen::VectorXd gradient(w.size());
         EnergyAndGradient local(energy, gradient);
-        if (gp.getHyperparameterObjectiveMode() ==
-            HyperparameterObjectiveMode::LOO) {
+        if (isGlobalLooObjective(gp.getHyperparameterObjectiveMode())) {
             gp.evaluateLeaveOneOutEnergyAndGradientFromGeometry(
                 w, geometry, x, x_ind, y, local);
         } else if (gp.getHyperparameterObjectiveMode() ==
@@ -205,8 +203,7 @@ struct CanonicalDistributedMapObjective {
         const auto process_group = gp.mpiContext();
 
         double energy = 0.0;
-        if (gp.getHyperparameterObjectiveMode() ==
-            HyperparameterObjectiveMode::LOO) {
+        if (isGlobalLooObjective(gp.getHyperparameterObjectiveMode())) {
             Eigen::VectorXd gradient;
             EnergyAndGradient local(energy, gradient);
             gp.evaluateLeaveOneOutEnergyAndGradientFromGeometry(
@@ -1630,6 +1627,36 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     }
     const bool ties_active =
         lengthScaleTiesActive(covariance_parameter_count - 1);
+    if (hyperparameter_estimator_ == HyperparameterEstimator::PHYSICS &&
+        covariance_parameter_count > 1 &&
+        opt_observation.R.rows() <
+            physicsLengthHoldLimit(covariance_parameter_count - 1)) {
+        const Eigen::Index n_len = covariance_parameter_count - 1;
+        priors::CovalentBondPrior bond_prior(atoms_config);
+        const Eigen::VectorXd chemical =
+            bond_prior.lengthScalePerPairtype().cwiseInverse();
+        if (chemical.size() == n_len) {
+            for (Eigen::Index k = 0; k < n_len; ++k) {
+                if (std::isfinite(chemical(k)) && chemical(k) > 0.0)
+                    parameters_cf(1 + k) = std::log(chemical(k));
+            }
+        }
+        if (scg_opt_settings.active_parameters.size() !=
+            static_cast<std::size_t>(parameters_cf.size())) {
+            scg_opt_settings.active_parameters.assign(
+                static_cast<std::size_t>(parameters_cf.size()), true);
+        }
+        for (Eigen::Index k = 0; k < n_len; ++k) {
+            scg_opt_settings
+                .active_parameters[static_cast<std::size_t>(1 + k)] = false;
+        }
+        project_lengthscales_to_domain(parameters_cf);
+        if (report_level >= 1) {
+            log_man << "Physics length scales held at the covalent rule for "
+                    << opt_observation.R.rows() << " geometries; released at "
+                    << physicsLengthHoldLimit(n_len) << ".\n";
+        }
+    }
     // The mask before the ties: which length scales the data identify.
     // An empty mask means every parameter is fitted; the mask is left as
     // it is, since a non-empty mask also marks the active-subspace refit
@@ -1711,6 +1738,84 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         }
     }
 
+    if (hyperparameter_estimator_ == HyperparameterEstimator::MAP &&
+        sexpat_cov_func != nullptr) {
+        const Eigen::Index n_energy = opt_observation.E.size();
+        const double signal = funcmin::mapRobustSignalVarianceAnchor(
+            opt_R_matrix, n_energy, opt_energy_and_gradient, parameters_cf);
+        const bool signal_ok = std::isfinite(signal) && signal > 0.0;
+        if (!map_prior_locked_ ||
+            map_length_mu_.size() != lengthscale_rho0.size()) {
+            if (signal_ok) map_signal_variance_ = signal;
+            map_length_mu_.resize(lengthscale_rho0.size());
+            for (Eigen::Index k = 0; k < lengthscale_rho0.size(); ++k) {
+                const double rho0 = lengthscale_rho0(k);
+                map_length_mu_(k) =
+                    (std::isfinite(rho0) && rho0 > 0.0) ? std::log(rho0) : 0.0;
+            }
+            const double floor_sigma2 = lik_gaussian != nullptr
+                                            ? lik_gaussian->getSigma2()
+                                            : 1e-8;
+            map_noise_mu_ =
+                std::log(std::max(floor_sigma2, 1e-12));
+            map_prior_locked_ = signal_ok || lengthscale_rho0.size() > 0;
+        }
+        if (usesClassicJointEnergyForcePrior(model_profile_)) {
+            // The classic joint prior lives in the kernel log-density. The
+            // optimizer penalty is held at zero below so it is not added twice.
+            PriorBase magn;
+            magn.setMu(std::log(map_signal_variance_));
+            magn.setS2(1.0);
+            sexpat_cov_func->setUseLogNormalMagnPrior(true);
+            sexpat_cov_func->setPriorParametersLogNormal(magn);
+            const Eigen::Index n_len =
+                sexpat_cov_func->getLengthScaleRef().size();
+            Eigen::VectorXd mu =
+                Eigen::VectorXd::Constant(1 + n_len, std::log(map_signal_variance_));
+            std::vector<char> anchored(static_cast<std::size_t>(n_len), 0);
+            for (Eigen::Index k = 0; k < n_len && k < map_length_mu_.size();
+                 ++k) {
+                if (std::isfinite(map_length_mu_(k))) {
+                    mu(1 + k) = map_length_mu_(k);
+                    anchored[static_cast<std::size_t>(k)] = 1;
+                }
+            }
+            sexpat_cov_func->setHierarchicalPrior(mu, /*s2_log=*/1.0);
+            sexpat_cov_func->setHierarchicalAnchorMask(std::move(anchored));
+        } else if (signal_ok) {
+            scg_opt_settings.map_prior_weight_mode = MapPriorWeightMode::Full;
+            scg_opt_settings.map_use_lognormal_magn_prior = true;
+            scg_opt_settings.map_magn_prior_mu = std::log(map_signal_variance_);
+            scg_opt_settings.map_magn_prior_s2 = 1.0;
+            bool lengths_ok = lengthscale_rho0.size() > 0;
+            for (Eigen::Index k = 0; lengths_ok && k < map_length_mu_.size();
+                 ++k)
+                lengths_ok = std::isfinite(map_length_mu_(k));
+            scg_opt_settings.map_use_lognormal_lengthscale_prior = lengths_ok;
+            scg_opt_settings.map_lengthscale_lognormal_s2 = 1.0;
+            if (lengths_ok) {
+                for (Eigen::Index k = 0; k < map_length_mu_.size() &&
+                                         k < lengthscale_rho0.size();
+                     ++k)
+                    lengthscale_rho0(k) = std::exp(map_length_mu_(k));
+            }
+        }
+        const bool learn_noise =
+            lik_gaussian != nullptr && lik_gaussian->getOptimizeSigma2() &&
+            parameters_cf.size() > covariance_parameter_count;
+        scg_opt_settings.map_use_lognormal_noise_prior = learn_noise;
+        scg_opt_settings.map_noise_prior_mu = map_noise_mu_;
+        scg_opt_settings.map_noise_prior_s2 = 1.0;
+        scg_opt_settings.map_noise_index =
+            learn_noise ? parameters_cf.size() - 1 : -1;
+        if (report_level >= 1) {
+            log_man << "MAP prior: signal variance " << map_signal_variance_
+                    << ", length log-medians " << map_length_mu_.transpose()
+                    << ", noise floor log " << map_noise_mu_
+                    << (learn_noise ? " (optimized)" : " (fixed)") << ".\n";
+        }
+    }
+
     // The coordinate box excludes collapsed length scales without adding a
     // reciprocal barrier to the MAP objective. The half-Student-t prior
     // supplies smooth regularisation inside the domain.
@@ -1743,6 +1848,17 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             scg_opt_settings.map_lengthscale_prior_s2 = ls_p.getS2();
             scg_opt_settings.map_lengthscale_prior_nu = ls_p.getNu();
         }
+    }
+    // The refresh copies the kernel's magnitude prior and would drop the
+    // data-scaled log-normal on a profile whose penalty is this objective.
+    if (hyperparameter_estimator_ == HyperparameterEstimator::MAP &&
+        !usesClassicJointEnergyForcePrior(model_profile_) &&
+        map_prior_locked_ && std::isfinite(map_signal_variance_) &&
+        map_signal_variance_ > 0.0) {
+        scg_opt_settings.map_prior_weight_mode = MapPriorWeightMode::Full;
+        scg_opt_settings.map_use_lognormal_magn_prior = true;
+        scg_opt_settings.map_magn_prior_mu = std::log(map_signal_variance_);
+        scg_opt_settings.map_magn_prior_s2 = 1.0;
     }
 
     auto optimizer_settings = scg_opt_settings;
@@ -1797,7 +1913,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         prepareTrainingKernelGeometry(opt_R_matrix, opt_R_indices,
                                       training_geom, /*reused=*/true);
     const bool using_loo_objective =
-        hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO;
+        isGlobalLooObjective(hyperparameter_objective_mode_);
     // Unlike LOO, LOCAL_LOO does not need the training geometry handle
     // (every held-out geometry gets its own small dense solve), so it is
     // deliberately NOT part of the training_geom_ready hard-failure guard
@@ -2926,7 +3042,7 @@ void GaussianProcessRegression::
         EnergyAndGradient& energy_and_gradient)
 {
     const bool loo =
-        hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO;
+        isGlobalLooObjective(hyperparameter_objective_mode_);
     const bool local_loo = hyperparameter_objective_mode_ ==
                            HyperparameterObjectiveMode::LOCAL_LOO;
     if (loo || local_loo) {

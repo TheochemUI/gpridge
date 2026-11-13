@@ -62,6 +62,7 @@
 #include "gpr/linalg/CompensatedSum.h"
 #include "gpr/linalg/TrainingProduct.h"
 #include "gpr/ml/PhaseTimers.h"
+#include "gpr/ml/HyperparameterEstimator.h"
 #include "gpr/neb/GPNEB.h"
 #include "gpr/neb/LazyPotentialOracle.h"
 #include "gpr/neb/MetatomicSO3Policy.h"
@@ -471,6 +472,7 @@ struct CliArgs {
     const char* uncertainty_mode = nullptr;      // --uncertainty-mode
     std::string variance_convention = "latent";  // --gp-variance-convention
     const char* hyperparameter_mode = nullptr;   // --hyperparameter-mode
+    const char* hyper_estimator = nullptr;       // --hyper-estimator
     const char* rgsaddle_library = nullptr;      // --rgsaddle-library
     const char* index_test = nullptr;            // --index-test dimer|lanczos
     bool rgsaddle_refine = false;                // --rgsaddle-refine
@@ -995,6 +997,9 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--hyperparameter-objective <mode>",
      "One of loo (or loocv, loo_cv), local-loo (or local_loo), nlml. "
      "Default nlml when unset."},
+    {"GP model", "--hyper-estimator <name>",
+     "mle, map, loo, loo-force, marginal, inla, inla-skew, or physics. "
+     "Default mle, the type-II fit. One estimator for every search."},
     {"GP model", "--trust-metric <metric>",
      "One of max1dlog (or max_1d_log), rmsd, emd. Default emd (Earth "
      "Mover's Distance, the production certificate)."},
@@ -2135,6 +2140,7 @@ CliArgs parseCli(int argc, char** argv)
     cstrOpt("--uncertainty-mode", a.uncertainty_mode);
     strOpt("--gp-variance-convention", a.variance_convention);
     cstrOpt("--hyperparameter-mode", a.hyperparameter_mode);
+    cstrOpt("--hyper-estimator", a.hyper_estimator);
     cstrOpt("--rgsaddle-library", a.rgsaddle_library);
     cstrOpt("--index-test", a.index_test);
     boolOpt("--rgsaddle-refine", a.rgsaddle_refine);
@@ -3712,6 +3718,16 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
         parseHyperparameterObjectiveMode(cli.hyperparameter_objective);
     config.hyperparameter_objective_explicit =
         cli.hyperparameter_objective != nullptr;
+    if (cli.hyper_estimator != nullptr) {
+        gpr::HyperparameterEstimator estimator;
+        if (!gpr::parseHyperparameterEstimator(cli.hyper_estimator, estimator)) {
+            throw std::invalid_argument(
+                std::string("unknown --hyper-estimator: ") +
+                cli.hyper_estimator);
+        }
+        config.hyperparameter_estimator = estimator;
+        config.hyperparameter_estimator_explicit = true;
+    }
     config.trust_metric = parseTrustMetric(cli.trust_metric);
     config.use_adaptive_trust = cli.use_adaptive_trust;
     config.rho_trust = cli.rho_trust;

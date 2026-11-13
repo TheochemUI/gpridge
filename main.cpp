@@ -21,6 +21,7 @@
 #include "gpr/AtomicDimer.h"
 #include "gpr/AtomicDimerExitStatus.h"
 #include "gpr/Enums.h"
+#include "gpr/ml/HyperparameterEstimator.h"
 #include "gpr/ParameterDefaults.h"
 #include "gpr/auxiliary/MlflowFileStore.h"
 #include "gpr/auxiliary/PairCutoff.h"
@@ -543,6 +544,7 @@ struct CliArgs {
                                       // scg|inla|map_lbfgs|rgmin_scg
     std::string
         hyperparameter_objective;   // --hyperparameter-objective nlml|loo
+    std::string hyper_estimator;    // --hyper-estimator
     bool use_hssvd = true;          // --gp-hssvd: stable-basis GP solver
     bool principled_nugget = true;  // --principled-nugget: shared NEB default
     // --gp-subset-failure-escalation: refit on every row after a failed
@@ -1170,6 +1172,13 @@ CliArgs parseCli(int argc, char** argv)
                    .help("hyperparameter-objective nlml|loo")
                    .handler([&](std::string_view value) {
                        args.hyperparameter_objective = value;
+                   }));
+    parser.add(Option("--hyper-estimator")
+                   .argName("EST")
+                   .help("hyper-estimator "
+                         "mle|map|loo|loo-force|marginal|inla|inla-skew|physics")
+                   .handler([&](std::string_view value) {
+                       args.hyper_estimator = value;
                    }));
 
     parser.add(Option("--variance-accept-tau")
@@ -1946,9 +1955,17 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     if (!cli.hyperparameter_objective.empty()) {
         gp->setHyperparameterObjectiveMode(hyperparameter_objective);
     }
-    const bool objective_requires_hssvd =
-        gp->getHyperparameterObjectiveMode() ==
-        gpr::HyperparameterObjectiveMode::LOO;
+    if (!cli.hyper_estimator.empty()) {
+        gpr::HyperparameterEstimator estimator;
+        if (!gpr::parseHyperparameterEstimator(cli.hyper_estimator,
+                                               estimator)) {
+            throw std::invalid_argument("unknown --hyper-estimator: " +
+                                        cli.hyper_estimator);
+        }
+        gp->setHyperparameterEstimator(estimator);
+    }
+    const bool objective_requires_hssvd = gpr::isGlobalLooObjective(
+        gp->getHyperparameterObjectiveMode());
     gp->setHssvdBackend(cli.use_hssvd || objective_requires_hssvd);
     gp->setPrincipledNugget(cli.principled_nugget);
     gp->setSubsetFailureEscalation(cli.subset_failure_escalation);

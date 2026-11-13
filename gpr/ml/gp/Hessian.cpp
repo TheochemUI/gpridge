@@ -39,7 +39,7 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     // Rasmussen-Williams 5.9 is the NLML Hessian. LOO and LOCAL_LOO
     // energy/gradient already switch in Optimize.cpp; SCG uses the
     // Moller FD probe when this returns false.
-    if (hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO ||
+    if (isGlobalLooObjective(hyperparameter_objective_mode_) ||
         hyperparameter_objective_mode_ ==
             HyperparameterObjectiveMode::LOCAL_LOO) {
         return false;
@@ -286,7 +286,7 @@ bool GaussianProcessRegression::assembleHessianInDirections(
                                   std::numeric_limits<double>::quiet_NaN());
     if (p <= 0 || directions.rows() < p || !directions.allFinite())
         return false;
-    if (hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO ||
+    if (isGlobalLooObjective(hyperparameter_objective_mode_) ||
         hyperparameter_objective_mode_ ==
             HyperparameterObjectiveMode::LOCAL_LOO) {
         return false;

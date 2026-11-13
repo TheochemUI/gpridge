@@ -870,6 +870,10 @@ void GaussianProcessRegression::calculateBackgroundPotentialDispatched(
             calculatePotentialLaplace(image1);
             break;
         case UncertaintyMode::LAPLACE_SLICE:
+            if (integrate_slice_mean_) {
+                calculatePotentialLaplaceSlice(image1);
+                break;
+            }
             // Cheap-mean path. The dimer's mean predict gets called many
             // times per outer iter (rotation/translation steps) but the
             // variance-gated

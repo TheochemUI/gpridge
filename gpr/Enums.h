@@ -65,7 +65,30 @@ enum class HyperparameterOptimizationMode {
 //      geometry is conditioned ONLY on its own kernel-metric neighborhood
 //      (see evaluateLocalNeighborhoodLooEnergyAndGradientFromGeometry) --
 //      embarrassingly parallel small dense solves, no HS-SVD dependency.
-enum class HyperparameterObjectiveMode { NLML, LOO, LOCAL_LOO };
+// LOO_FORCE is the Sundararajan–Keerthi block score on the force rows
+// of each geometry. It is appended so the integer values of NLML, LOO
+// and LOCAL_LOO stay what the C API already publishes.
+enum class HyperparameterObjectiveMode { NLML, LOO, LOCAL_LOO, LOO_FORCE };
+
+// One switch for the hyperparameter estimator used by every search.
+// MLE is the type-II fit already wired through the selected optimizer.
+// The others are opt-in: a search enables one only when it is named.
+enum class HyperparameterEstimator {
+    MLE,
+    MAP,
+    LOO,
+    LOO_FORCE,
+    MARGINAL,
+    INLA,
+    INLA_SKEW,
+    PHYSICS
+};
+
+inline bool isGlobalLooObjective(HyperparameterObjectiveMode mode) noexcept
+{
+    return mode == HyperparameterObjectiveMode::LOO ||
+           mode == HyperparameterObjectiveMode::LOO_FORCE;
+}
 
 }  // namespace gpr
 

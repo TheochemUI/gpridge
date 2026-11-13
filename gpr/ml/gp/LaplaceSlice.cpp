@@ -141,6 +141,12 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
 #endif
 
     const int M_total = std::max(1, slice_laplace_opts_.n_samples);
+    last_estimator_posterior_points_ =
+        M_total + std::max(0, slice_laplace_opts_.n_burnin);
+    if (report_level >= 1 && integrate_slice_mean_) {
+        log_man << "[marginal] samples=" << M_total
+                << " burnin=" << slice_laplace_opts_.n_burnin << "\n";
+    }
     const int M_per_rank =
         (M_total + mpi_size - 1) / mpi_size;  // ceil(M / mpi_size)
 

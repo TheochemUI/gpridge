@@ -705,6 +705,7 @@ gpr_dimer_config_t gpr_dimer_config_defaults(void)
     c.use_zbl_prior_mean = 0;
     c.use_ff_prior_mean = 0;
     c.report_level = 0;
+    c.hyper_estimator = GPR_HYPER_MLE;
     return c;
 }
 
@@ -762,6 +763,7 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
     c.reparam_period = 0;
     c.reparam_tol = -1.0;
     c.use_ff_prior_mean = 0;
+    c.hyper_estimator = GPR_HYPER_MLE;
     return c;
 }
 
@@ -1573,6 +1575,11 @@ static int gpr_dimer_search_impl(pot::PotentialWrapper wrapper,
         }
         gpr->setUseZBLPriorMean(config->use_zbl_prior_mean != 0);
         gpr->setUseFFPriorMean(config->use_ff_prior_mean != 0);
+        if (config->hyper_estimator != GPR_HYPER_MLE) {
+            gpr->setHyperparameterEstimator(
+                static_cast<gpr::HyperparameterEstimator>(
+                    config->hyper_estimator));
+        }
     }
     if (config->variance_accept_tau > 0.0) {
         dimer.setVarianceAcceptTau(config->variance_accept_tau);
@@ -1814,6 +1821,9 @@ static void apply_c_neb_config(const gpr_neb_config_t* config,
     neb_cfg.hyperparameter_objective =
         static_cast<gpr::HyperparameterObjectiveMode>(
             config->hyperparameter_objective);
+    neb_cfg.hyperparameter_estimator =
+        static_cast<gpr::HyperparameterEstimator>(config->hyper_estimator);
+    neb_cfg.hyperparameter_estimator_explicit = config->hyper_estimator != 0;
     neb_cfg.max_inner_iter_gp = config->max_inner_iter_gp;
     neb_cfg.inner_conv_tol = config->inner_conv_tol;
     neb_cfg.trust_metric =

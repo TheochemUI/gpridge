@@ -421,6 +421,7 @@ typedef struct {
     int es_half_life;      /**< Adaptive threshold half-life in observations.
                               Default: 50 */
     int use_ff_prior_mean; /**< Teng Morse FF prior mean. Default: 0 */
+    int hyper_estimator; /**< GPR_HYPER_* . Default: GPR_HYPER_MLE */
 } gpr_dimer_config_t;
 
 /**
@@ -490,8 +491,22 @@ typedef enum { GPR_HOPT_SCG = 0, GPR_HOPT_INLA = 1 } gpr_hyperparameter_mode_t;
  */
 typedef enum {
     GPR_HOBJ_NLML = 0,
-    GPR_HOBJ_LOO = 1
+    GPR_HOBJ_LOO = 1,
+    GPR_HOBJ_LOCAL_LOO = 2,
+    GPR_HOBJ_LOO_FORCE = 3
 } gpr_hyperparameter_objective_t;
+
+/* Hyperparameter estimator. 0 keeps the type-II fit. */
+typedef enum {
+    GPR_HYPER_MLE = 0,
+    GPR_HYPER_MAP = 1,
+    GPR_HYPER_LOO = 2,
+    GPR_HYPER_LOO_FORCE = 3,
+    GPR_HYPER_MARGINAL = 4,
+    GPR_HYPER_INLA = 5,
+    GPR_HYPER_INLA_SKEW = 6,
+    GPR_HYPER_PHYSICS = 7
+} gpr_hyper_estimator_t;
 
 gpr_dimer_config_t gpr_dimer_config_defaults(void);
 
@@ -578,6 +593,7 @@ typedef struct {
     double reparam_tol;    /**< Legacy spacing control, retained for ABI
                               compatibility. Default: -1 */
     int use_ff_prior_mean; /**< Teng Morse FF prior mean. Default: 0 */
+    int hyper_estimator; /**< GPR_HYPER_* . Default: GPR_HYPER_MLE */
 
 } gpr_neb_config_t;
 

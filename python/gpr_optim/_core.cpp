@@ -627,7 +627,20 @@ NB_MODULE(_core, m) {
       "Hyperparameter objective used to score theta.")
       .value("NLML", gpr::HyperparameterObjectiveMode::NLML)
       .value("LOO", gpr::HyperparameterObjectiveMode::LOO)
-      .value("LOCAL_LOO", gpr::HyperparameterObjectiveMode::LOCAL_LOO);
+      .value("LOCAL_LOO", gpr::HyperparameterObjectiveMode::LOCAL_LOO)
+      .value("LOO_FORCE", gpr::HyperparameterObjectiveMode::LOO_FORCE);
+
+  nb::enum_<gpr::HyperparameterEstimator>(
+      m, "HyperparameterEstimator", nb::is_arithmetic(),
+      "Estimator selected by --hyper-estimator. MLE is the type-II fit.")
+      .value("MLE", gpr::HyperparameterEstimator::MLE)
+      .value("MAP", gpr::HyperparameterEstimator::MAP)
+      .value("LOO", gpr::HyperparameterEstimator::LOO)
+      .value("LOO_FORCE", gpr::HyperparameterEstimator::LOO_FORCE)
+      .value("MARGINAL", gpr::HyperparameterEstimator::MARGINAL)
+      .value("INLA", gpr::HyperparameterEstimator::INLA)
+      .value("INLA_SKEW", gpr::HyperparameterEstimator::INLA_SKEW)
+      .value("PHYSICS", gpr::HyperparameterEstimator::PHYSICS);
 
   nb::enum_<gpr::linalg::DistributedFactorization>(
       m, "LinalgMode", nb::is_arithmetic(),
@@ -1375,7 +1388,12 @@ NB_MODULE(_core, m) {
            "predict path (0 disables; layered ON TOP of LAPLACE_SLICE).")
       .def("set_hyperparameter_optimization_mode",
            &gpr::GaussianProcessRegression::setHyperparameterOptimizationMode,
-           "mode"_a, "Select SCG (default) or INLA hyperparameter optimiser.");
+           "mode"_a, "Select SCG (default) or INLA hyperparameter optimiser.")
+      .def("set_hyperparameter_estimator",
+           &gpr::GaussianProcessRegression::setHyperparameterEstimator,
+           "estimator"_a,
+           "Select the shared hyperparameter estimator. MLE leaves the "
+           "current optimizer and objective in place.");
 
   // --- Student-t Process Regression ---
   nb::class_<gpr::StudentTProcessRegression, gpr::GaussianProcessRegression>(
@@ -1577,6 +1595,10 @@ NB_MODULE(_core, m) {
               &gpr::neb::GPNEBConfig::hyperparameter_mode)
       .def_rw("hyperparameter_objective",
               &gpr::neb::GPNEBConfig::hyperparameter_objective)
+      .def_rw("hyperparameter_estimator",
+              &gpr::neb::GPNEBConfig::hyperparameter_estimator)
+      .def_rw("hyperparameter_estimator_explicit",
+              &gpr::neb::GPNEBConfig::hyperparameter_estimator_explicit)
       .def_rw("model_profile", &gpr::neb::GPNEBConfig::model_profile,
               "GP model profile (CHEMGP / GPRD_ZBL / EXTENDED). Production "
               "Baker board uses GPRD_ZBL.")

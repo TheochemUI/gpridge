@@ -87,6 +87,7 @@ The table lists every option the executable accepts, in the order `--help` print
 | `--uncertainty-mode` | `MODE` | string | uncertainty-mode map\|bma\|laplace\|eb\|svgd |
 | `--hyperparameter-mode` | `MODE` | string | hyperparameter-mode scg\|inla\|map_lbfgs\|rgmin_scg\|rgmin:<method> (rgmin needs a build that links it; methods: lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg and the NLCG family) |
 | `--hyperparameter-objective` | `OBJ` | string | hyperparameter-objective nlml\|loo |
+| `--hyper-estimator` | `EST` | string | hyper-estimator mle\|map\|loo\|loo-force\|marginal\|inla\|inla-skew\|physics |
 | `--variance-accept-tau` | `TAU` | float | variance-accept-tau |
 | `--variance-accept-tau-relative` | `TAU` | float | variance-accept-tau-relative |
 | `--theta-shift-skip-tol` | `TOL` | float | theta-shift-skip-tol |
