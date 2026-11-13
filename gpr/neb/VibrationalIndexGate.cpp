@@ -736,6 +736,11 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                 certificate.higher_order;
             result.force_stop_certified =
                 certificate.first_order && !certificate.higher_order;
+            // The coarse stencil may be unresolved. A later bound that
+            // fixes the index replaces that flag, so the summary and the
+            // file do not keep calling a resolved saddle unresolved.
+            if (result.force_stop_certified || certificate.higher_order)
+                result.force_stop_inconclusive = false;
             if (certificate.higher_order && !certificate.first_order &&
                 !result.force_stop_hand_off) {
                 result.index_refused = true;
