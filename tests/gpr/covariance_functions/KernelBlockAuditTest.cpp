@@ -44,6 +44,68 @@ std::shared_ptr<const gpr::geometry::AffineCoordinateChart> chart_of(
         Eigen::VectorXd::Zero(dimension), constraints);
 }
 
+// Value plus the first two derivatives of one scalar. Arithmetic follows
+// the C++ periodized kernel operation for operation, so the second
+// component is that expression's phase Hessian, not a finite-difference
+// stencil.
+struct Dual2 {
+    double v = 0.0;
+    double d = 0.0;
+    double h = 0.0;
+};
+
+Dual2 operator+(Dual2 a, Dual2 b)
+{
+    return {a.v + b.v, a.d + b.d, a.h + b.h};
+}
+Dual2 operator-(Dual2 a, Dual2 b)
+{
+    return {a.v - b.v, a.d - b.d, a.h - b.h};
+}
+Dual2 operator*(Dual2 a, Dual2 b)
+{
+    return {a.v * b.v, a.d * b.v + a.v * b.d,
+            a.h * b.v + 2.0 * a.d * b.d + a.v * b.h};
+}
+Dual2 operator/(Dual2 a, Dual2 b)
+{
+    const double inv = 1.0 / b.v;
+    const double d = (a.d * b.v - a.v * b.d) * inv * inv;
+    const double h =
+        (a.h * b.v - a.v * b.h) * inv * inv - 2.0 * b.d * inv * d;
+    return {a.v * inv, d, h};
+}
+Dual2 dual_exp(Dual2 a)
+{
+    const double e = std::exp(a.v);
+    return {e, e * a.d, e * (a.h + a.d * a.d)};
+}
+Dual2 dual_const(double v)
+{
+    return {v, 0.0, 0.0};
+}
+Dual2 dual_var(double v)
+{
+    return {v, 1.0, 0.0};
+}
+
+// The periodized Matérn 3/2 expression in PathHessianResidualGP.h, with
+// delta the independent phase separation.
+Dual2 periodized_matern32_cpp(Dual2 delta, double length)
+{
+    const double alpha = std::sqrt(3.0) / length;
+    const Dual2 q = dual_exp(dual_const(-alpha));
+    const Dual2 one = dual_const(1.0);
+    const Dual2 denominator = one - q;
+    const Dual2 tail = dual_const(alpha) * q / denominator;
+    const Dual2 left = dual_const(alpha) * delta;
+    const Dual2 right = dual_const(alpha) * (one - delta);
+    const Dual2 numerator =
+        dual_exp(Dual2{0.0, 0.0, 0.0} - left) * (one + left + tail) +
+        dual_exp(Dual2{0.0, 0.0, 0.0} - right) * (one + right + tail);
+    return numerator / (one + q + dual_const(2.0) * tail);
+}
+
 // Eighth-order central stencils. The step is large enough that double
 // roundoff stays under the 1e-12 comparison and small enough that the
 // eighth derivative of these analytic phase kernels does not.
@@ -369,6 +431,17 @@ TEST(KernelBlockAudit, PeriodicPhaseKernels)
                 gpr::quantum::bench::PeriodicHessianKernel::PeriodizedMatern32),
             kernel_block_reference::periodized_matern32(delta, length),
             "periodized matern32");
+        const Dual2 phase = periodized_matern32_cpp(dual_var(delta), length);
+        expect_relative(
+            phase.v,
+            gpr::quantum::bench::periodicHessianKernel(
+                a, b, length,
+                gpr::quantum::bench::PeriodicHessianKernel::PeriodizedMatern32),
+            "periodized dual value");
+        expect_relative(
+            phase.h, kernel_block_reference::periodized_matern32_d2phase(
+                         delta, length),
+            "periodized phase hessian");
 
         const auto se = [&](double phase_a) {
             return gpr::quantum::bench::periodicHessianKernel(
