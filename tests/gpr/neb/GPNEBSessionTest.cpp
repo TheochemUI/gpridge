@@ -5355,11 +5355,15 @@ TEST(AbiReportTest, LinesUseTheStartupReportFormat)
 TEST(AbiReportTest, EveryCheckedLibraryHasALineAndTheUnverifiedAreNamed)
 {
     const auto libraries = gpr::abi::libraries();
-    ASSERT_EQ(libraries.size(), 4u);
+    ASSERT_EQ(libraries.size(), 5u);
     EXPECT_EQ(libraries[0].name, "rgmin");
     EXPECT_EQ(libraries[1].name, "readcon-core");
     EXPECT_EQ(libraries[2].name, "readcon-db");
     EXPECT_EQ(libraries[3].name, "rgpot-core");
+    EXPECT_EQ(libraries[4].name, "gpr_optim");
+    EXPECT_TRUE(libraries[4].verified) << gpr::abi::format(libraries[4]);
+    EXPECT_NE(gpr::abi::format(libraries[4]).find("verified"),
+              std::string::npos);
     for (const auto& line: gpr::abi::reportLines())
         EXPECT_EQ(line.rfind("[startup] abi ", 0), 0u) << line;
 #ifdef GPR_RGPOT_ABI_CHECKED
