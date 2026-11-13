@@ -583,6 +583,7 @@ if host_machine.system() == 'linux'
 endif
 
 test_array = [  #
+    ['test_optim_abi', files('gpr/OptimAbiTest.cpp')],
     [
         'test_conditioned_kernel_projection',
         files('gpr/covariance_functions/ConditionedKernelProjectionTest.cpp'),
