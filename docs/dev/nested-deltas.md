@@ -26,9 +26,11 @@ The serial factor path in `decomposeCovarianceMatrix`:
   squared mass, LAPACK `dpbtrf` factors that band and iterative correction
   against the full matrix is accepted when its residual is at most `1e-10`.
 
-Unmoved query positions reuse the previous mean. The dimer entry
-`adoptBandPosteriorForDimer` records that an attached model already holds the
-band factor and alpha; `AtomicDimer::initialize` calls it for an external GP.
+Unmoved query positions reuse the previous mean and variance. The dimer
+entry `adoptBandPosteriorForDimer` records that an attached model already
+holds the band factor and alpha. `AtomicDimer::initialize` calls it for an
+external GP, and when the handed rows are that factor's energy block it
+marks them optimized so the first refit does not rebuild the factor.
 
 Outer iterations log `nd_moved_1e-4`, `nd_moved_1e-2`, `nd_added`,
 `nd_dtheta`, `nd_gram_k1`, `nd_fac_k1`, `nd_arc_k1`, and the reuse counters,

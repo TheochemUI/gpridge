@@ -14,6 +14,7 @@
 
 #include "../../linalg/CholeskyUpdate.h"
 
+#if !defined(EIGEN_USE_LAPACKE)
 extern "C" {
 void dpbtrf_(const char* uplo, const int* n, const int* kd, double* ab,
              const int* ldab, int* info);
@@ -21,6 +22,46 @@ void dpbtrs_(const char* uplo, const int* n, const int* kd, const int* nrhs,
              const double* ab, const int* ldab, double* b, const int* ldb,
              int* info);
 }
+#endif
+
+namespace {
+
+void factorBandLower(int n, int kd, double* ab, int ldab, int& info)
+{
+    char uplo = 'L';
+#if defined(EIGEN_USE_LAPACKE)
+    lapack_int length = n;
+    lapack_int bandwidth = kd;
+    lapack_int leading = ldab;
+    lapack_int status = 0;
+    dpbtrf_(&uplo, &length, &bandwidth, ab, &leading, &status);
+    info = static_cast<int>(status);
+#else
+    dpbtrf_(&uplo, &n, &kd, ab, &ldab, &info);
+#endif
+}
+
+void solveBandLower(int n, int kd, const double* ab, int ldab, double* rhs,
+                    int& info)
+{
+    char uplo = 'L';
+    const int nrhs = 1;
+#if defined(EIGEN_USE_LAPACKE)
+    lapack_int length = n;
+    lapack_int bandwidth = kd;
+    lapack_int equations = nrhs;
+    lapack_int leading = ldab;
+    lapack_int right_leading = n;
+    lapack_int status = 0;
+    dpbtrs_(&uplo, &length, &bandwidth, &equations, ab, &leading, rhs,
+            &right_leading, &status);
+    info = static_cast<int>(status);
+#else
+    dpbtrs_(&uplo, &n, &kd, &nrhs, ab, &ldab, rhs, &n, &info);
+#endif
+}
+
+}  // namespace
 
 namespace gpr::nested {
 namespace {
@@ -70,11 +111,9 @@ Eigen::VectorXd bandedSolve(const Eigen::MatrixXd& band, int kd,
 {
     const int n = static_cast<int>(rhs.size());
     const int ldab = kd + 1;
-    const int nrhs = 1;
     int info = 0;
     Eigen::VectorXd solution = rhs;
-    dpbtrs_("L", &n, &kd, &nrhs, band.data(), &ldab, solution.data(), &n,
-            &info);
+    solveBandLower(n, kd, band.data(), ldab, solution.data(), info);
     if (ok != nullptr) *ok = info == 0 && solution.allFinite();
     return solution;
 }
@@ -378,7 +417,7 @@ BandedSolve solveBandedCorrected(const Eigen::MatrixXd& matrix,
     if (!packBand(matrix, kd, band)) return result;
     int info = 0;
     const int ldab = kd + 1;
-    dpbtrf_("L", &n, &kd, band.data(), &ldab, &info);
+    factorBandLower(n, kd, band.data(), ldab, info);
     if (info != 0 || !expandBandFactor(band, kd, result.lower)) return result;
     result.bandwidth = bandwidth;
     bool solved = false;

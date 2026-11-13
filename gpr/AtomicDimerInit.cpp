@@ -21,6 +21,28 @@
 
 namespace atmd {
 
+namespace {
+
+bool handedRowsMatchBandFactor(const gpr::GaussianProcessRegression& model,
+                               const gpr::Observation& observations)
+{
+    if (observations.R.rows() <= 0 || observations.R.cols() <= 0 ||
+        !observations.R.allFinite())
+        return false;
+    const auto& design = model.getRMatrix();
+    const Eigen::Index rows = observations.R.rows();
+    const Eigen::Index dimension = observations.R.cols();
+    if (design.rows() != rows * (dimension + 1) ||
+        design.cols() != dimension + 1)
+        return false;
+    if (!(design.block(0, 0, rows, dimension).array() == observations.R.array())
+             .all())
+        return false;
+    return (design.col(dimension).head(rows).array() == 0.0).all();
+}
+
+}  // namespace
+
 void AtomicDimer::initialize(const gpr::InputParameters& parameters,
                              const gpr::Observation& init_observations,
                              const gpr::Observation& init_middle_point,
@@ -204,8 +226,14 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     if (!uses_external_gp_ && gpr_model != nullptr) {
         gpr_model->setLengthscaleFloor(emd_dedup_threshold_);
     }
-    if (uses_external_gp_ && gpr_model != nullptr)
-        (void)gpr_model->adoptBandPosteriorForDimer();
+    if (uses_external_gp_ && gpr_model != nullptr) {
+        const bool adopted = gpr_model->adoptBandPosteriorForDimer();
+        // The attached factor and alpha stay. A first refit would rebuild
+        // them. The handed rows are that factor's design.
+        if (handedRowsMatchBandFactor(*gpr_model, all_obs) &&
+            (adopted || gpr_model->hasReusableHssvdPosterior()))
+            markGPRModelOptimizedForObservedData();
+    }
 
     early_params._use_adaptive_threshold =
         parameters.es_use_adaptive_threshold.value;

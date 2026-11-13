@@ -128,6 +128,7 @@ public:
     void assignFinalResultsForTest(const gpr::Observation& middle_point);
     void clearDimerForTest();
     void verifyCurvatureStateReset(bool clear);
+    void verifyAttachedBandPosteriorIsNotRebuilt();
     void evaluateInitialMidpointForTest(gpr::Observation& midpoint,
                                         pot::PotentialWrapper& potential);
     void verifyInitialRotationResidualFit();

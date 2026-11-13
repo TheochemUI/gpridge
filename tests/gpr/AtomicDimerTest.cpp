@@ -13112,5 +13112,85 @@ TEST_F(AtomicDimerTest, StopsAtTheFirstInToleranceTrueForce)
         << output;
 }
 
+void AtomicDimerTest::verifyAttachedBandPosteriorIsNotRebuilt()
+{
+    gpr::InputParameters params;
+    params.dimer_sep.value = 0.01;
+    params.T_dimer.value = 0.05;
+    params.T_anglerot_init.value = 0.01;
+    params.T_anglerot_gp.value = 0.01;
+    params.magnSigma2.value = 1.0;
+    params.constSigma2.value = 0.0;
+    params.sigma2.value = params.gp_sigma2.value = 1.0e-6;
+    params.jitter_sigma2.value = 0.0;
+    params.prior_mu.value = 0.0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1.0;
+    params.max_iter.value = 0;
+    params.optimization_alg.value = "SCG_opt";
+    params.tolerance_func.value = params.tolerance_sol.value = 0.01;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    gpr::Observation rows;
+    rows.R = gpr::Coord::Zero(2, 6);
+    rows.R(0, 3) = 0.9;
+    rows.R(1, 3) = 1.2;
+    rows.E = gpr::EigenMatrix::Zero(1, 2);
+    rows.E(0, 1) = 0.1;
+    rows.G = gpr::Coord::Zero(2, 6);
+    rows.G(0, 3) = 0.01;
+    rows.G(1, 3) = -0.02;
+    gpr::AtomsConfiguration configuration;
+    configuration.positions = rows.R.topRows(1);
+    configuration.atoms_mov.positions = rows.R.topRows(1);
+    configuration.atoms_mov.type.setZero(1, 2);
+    configuration.type.setZero(1, 2);
+    configuration.atomicNrs.setOnes(1, 2);
+    configuration.is_frozen.setConstant(1, 2, MOVING_ATOM);
+    configuration.id.resize(1, 2);
+    configuration.id << 0, 1;
+    configuration.pairtype = gpr::FieldMatrixi::Zero(1, 1);
+    configuration.n_pt = 1;
+    gpr::Coord orientation = gpr::Coord::Zero(1, 6);
+    orientation(0, 3) = 1.0;
+    gpr::GaussianProcessRegression model;
+    model.initialize(params, configuration);
+    model.setDisableOutputNormalization(true);
+    model.setHssvdBackend(false);
+    model.setHyperparameters(rows, configuration, true, true, true);
+    model.optimize(rows);
+    ASSERT_FALSE(model.failedOptim());
+    ASSERT_TRUE(model.isDecomposedSuccessfully());
+    const auto epoch = model.factorEpoch();
+    gpr::Observation predicted;
+    predicted.R = rows.R.topRows(1);
+    model.calculatePotentialDispatched(predicted);
+
+    gpr::Observation middle;
+    middle.R = rows.R.topRows(1);
+    middle.E = rows.E.leftCols(1);
+    middle.G = rows.G.topRows(1);
+    dimer.attachExternalGP(&model);
+    dimer.initialize(params, rows, middle, orientation, configuration);
+    EXPECT_TRUE(hasOptimizedCurrentObservedDataForTest());
+    EXPECT_EQ(model.factorEpoch(), epoch);
+    dimer.refitGPRModel(false, middle, gpr::Coord(), false);
+    EXPECT_EQ(model.factorEpoch(), epoch);
+
+    gpr::Observation again;
+    again.R = predicted.R;
+    model.calculatePotentialDispatched(again);
+    ASSERT_EQ(again.E.size(), predicted.E.size());
+    EXPECT_DOUBLE_EQ(again.E(0, 0), predicted.E(0, 0));
+    ASSERT_EQ(again.G.cols(), predicted.G.cols());
+    for (Eigen::Index column = 0; column < again.G.cols(); ++column)
+        EXPECT_DOUBLE_EQ(again.G(0, column), predicted.G(0, column));
+}
+
+TEST_F(AtomicDimerTest, AttachedBandPosteriorIsNotRebuilt)
+{
+    verifyAttachedBandPosteriorIsNotRebuilt();
+}
+
 } /* namespace tests */
 } /* namespace gpr */
