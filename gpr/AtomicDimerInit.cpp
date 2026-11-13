@@ -204,6 +204,8 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     if (!uses_external_gp_ && gpr_model != nullptr) {
         gpr_model->setLengthscaleFloor(emd_dedup_threshold_);
     }
+    if (uses_external_gp_ && gpr_model != nullptr)
+        (void)gpr_model->adoptBandPosteriorForDimer();
 
     early_params._use_adaptive_threshold =
         parameters.es_use_adaptive_threshold.value;

@@ -13,6 +13,7 @@
 #include "../PhaseTimers.h"
 #include "Helpers.h"
 #include "LaplacePosteriorTypes.h"
+#include "NestedDelta.h"
 #include "PairLocalKernel.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -324,6 +325,19 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
     // R2 = [repmat(R,D+1,1),reshape(repmat(0:D,n,1),[],1)];
     aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod, R_mod_ind);
 
+    std::vector<char> nested_hits;
+    Observation nested_recalled;
+    if (nestedRecallPredictions(image1, nested_hits, nested_recalled, true)) {
+        const int nested_hit_count = static_cast<int>(
+            std::count(nested_hits.begin(), nested_hits.end(),
+                       static_cast<char>(1)));
+        if (nested_hit_count == static_cast<int>(n)) {
+            image1.E = nested_recalled.E;
+            image1.G = nested_recalled.G;
+            return;
+        }
+    }
+
 #ifndef GPR_LINALG_SCALAPACK
     // KK =
     // gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,n,1),[],1)]);
@@ -396,7 +410,21 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
         for (Index_t r = 0; r < mod_rows; ++r)
             VarEG_R(q_perm[r]) = VarEG_perm(r);
 #else
-        VarEG_R = V - backend().forward_solve_mat_colwise_squared_norm(L, KK);
+        if (nested_banded_active_ && nested_band_channels_ > 0 &&
+            nested_band_kd_ >= 0 && C.rows() == KK.rows()) {
+            VarEG_R.resize(KK.cols());
+            for (Eigen::Index column = 0; column < KK.cols(); ++column) {
+                const auto solved = nested::solveBandedCorrected(
+                    C, KK.col(column), nested_band_channels_, nested_band_kd_,
+                    1e-12);
+                const double explained =
+                    solved.converged ? KK.col(column).dot(solved.x) : 0.0;
+                VarEG_R(column) = V(column) - explained;
+            }
+        } else {
+            VarEG_R =
+                V - backend().forward_solve_mat_colwise_squared_norm(L, KK);
+        }
 #endif
     }
 
@@ -416,6 +444,7 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
     image1.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
                                               Eigen::Dynamic, Eigen::ColMajor>>(
         VarEG_R.data() + n, n, D);
+    nestedStorePredictions(image1, true);
 }
 
 Eigen::VectorXd GaussianProcessRegression::observationKernelDiagonal(

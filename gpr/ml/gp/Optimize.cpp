@@ -3505,8 +3505,10 @@ void GaussianProcessRegression::updateModelWithFullData(
             is_decomposed_succesfully = posterior_refreshed;
         }
         if (!posterior_refreshed) {
+            setNestedPosteriorConditioning(true);
             is_decomposed_succesfully =
                 decomposeCovarianceMatrix(R_matrix, R_indices);
+            setNestedPosteriorConditioning(false);
         }
     };
     condition_on_rows();

@@ -62,6 +62,7 @@ struct PhaseTimers {
     static inline double subset_seconds = 0.0;     // FPS subset selection
     static inline double condition_seconds = 0.0;  // full-data conditioning
     static inline double cholesky_seconds = 0.0;   // dense/ScaLAPACK factor
+    static inline double cross_seconds = 0.0;      // K(x*, X) assembly
     /// Energy and gradient allreduces for oracle batches. Excludes model
     /// assembly, factorization, prediction, and their internal MPI calls.
     static inline double communication_seconds = 0.0;
@@ -134,6 +135,7 @@ struct PhaseTimers {
         subset_seconds = 0.0;
         condition_seconds = 0.0;
         cholesky_seconds = 0.0;
+        cross_seconds = 0.0;
         predict_seconds = 0.0;
         predict_count = 0;
         oracle_seconds = 0.0;

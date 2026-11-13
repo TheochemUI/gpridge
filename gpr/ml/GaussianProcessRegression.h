@@ -2158,6 +2158,68 @@ public:
     {
         return incremental_cholesky_updates_for_testing_;
     }
+    void setNestedDeltaEnabled(bool enabled) noexcept
+    {
+        nested_delta_enabled_ = enabled;
+    }
+    [[nodiscard]] bool nestedDeltaEnabled() const noexcept
+    {
+        return nested_delta_enabled_;
+    }
+    void setNestedPosteriorConditioning(bool enabled) noexcept
+    {
+        nested_posterior_conditioning_ = enabled;
+    }
+    struct NestedDeltaCounters {
+        std::size_t identical = 0;
+        std::size_t moved = 0;
+        std::size_t tiles = 0;
+        std::size_t predict = 0;
+        std::size_t drift = 0;
+        std::size_t banded = 0;
+        std::size_t dense = 0;
+        std::size_t adoptions = 0;
+    };
+    [[nodiscard]] NestedDeltaCounters nestedDeltaCounters() const noexcept
+    {
+        return {nested_identical_reuses_, nested_moved_updates_,
+                nested_tile_reuses_,      nested_predict_reuses_,
+                nested_drift_reuses_,     nested_banded_solves_,
+                nested_dense_factors_,    nested_band_adoptions_};
+    }
+    struct NestedBandMass {
+        double stored_k0 = 0.0;
+        double stored_k1 = 0.0;
+        double stored_k2 = 0.0;
+        double factor_k1 = 0.0;
+        double arc_k1 = 0.0;
+        int channels = 0;
+        int observations = 0;
+    };
+    [[nodiscard]] NestedBandMass nestedBandMass() const;
+    /// The dimer keeps this model's factor and alpha. False when the band
+    /// has not been factored.
+    bool adoptBandPosteriorForDimer() noexcept;
+    [[nodiscard]] const Eigen::VectorXd* nestedTileTheta() const noexcept
+    {
+        return nested_tile_cache_.valid ? &nested_tile_cache_.theta : nullptr;
+    }
+    [[nodiscard]] const Eigen::MatrixXd* nestedTileFeatures() const noexcept
+    {
+        return nested_tile_cache_.valid ? &nested_tile_cache_.features
+                                        : nullptr;
+    }
+    [[nodiscard]] const Eigen::MatrixXd* nestedTileGram() const noexcept
+    {
+        return nested_tile_cache_.valid ? &nested_tile_cache_.gram : nullptr;
+    }
+    void nestedCommitTiles(const Eigen::VectorXd& theta,
+                           const Eigen::MatrixXd& features,
+                           const Eigen::MatrixXd& gram);
+    void nestedAddTileReuses(std::size_t count) noexcept
+    {
+        nested_tile_reuses_ += count;
+    }
     [[nodiscard]] std::size_t inverseDiagonalAppendsForTesting() const noexcept
     {
         return inverse_diagonal_appends_for_testing_;
@@ -4481,6 +4543,40 @@ protected:
     void extendTrainingInverseDiagonal(Eigen::Index old_order,
                                        Eigen::Index new_order);
     std::size_t band_influence_factor_reuses_for_testing_ = 0;
+    bool nested_delta_enabled_ = true;
+    bool nested_posterior_conditioning_ = false;
+    bool nested_banded_active_ = false;
+    int nested_band_kd_ = -1;
+    int nested_band_channels_ = 0;
+    std::size_t nested_identical_reuses_ = 0;
+    std::size_t nested_moved_updates_ = 0;
+    std::size_t nested_tile_reuses_ = 0;
+    std::size_t nested_predict_reuses_ = 0;
+    std::size_t nested_drift_reuses_ = 0;
+    std::size_t nested_banded_solves_ = 0;
+    std::size_t nested_dense_factors_ = 0;
+    std::size_t nested_band_adoptions_ = 0;
+    std::uint64_t nested_factor_stamp_ = 1;
+    std::uint64_t nested_variance_stamp_ = 0;
+    struct NestedTileCache {
+        bool valid = false;
+        Eigen::VectorXd theta;
+        Eigen::MatrixXd features;
+        Eigen::MatrixXd gram;
+    };
+    NestedTileCache nested_tile_cache_;
+    struct NestedQuerySlot {
+        Eigen::VectorXd position;
+        double energy = 0.0;
+        Eigen::VectorXd gradient;
+    };
+    std::vector<NestedQuerySlot> nested_predict_slots_;
+    std::vector<NestedQuerySlot> nested_variance_slots_;
+    Eigen::VectorXd nested_predict_alpha_;
+    bool nestedRecallPredictions(const Observation& query,
+                                 std::vector<char>& hits, Observation& recalled,
+                                 bool variance) const;
+    void nestedStorePredictions(const Observation& query, bool variance);
     mutable std::size_t inverse_diagonal_builds_for_testing_ = 0;
     [[nodiscard]] const Eigen::VectorXd& trainingInverseDiagonalInFactorLayout()
         const;

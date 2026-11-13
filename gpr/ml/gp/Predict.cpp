@@ -9,6 +9,7 @@
 
 #include "../GaussianProcessRegression.h"
 #include "../PhaseTimers.h"
+#include "NestedDelta.h"
 
 #ifdef GPR_PREDICT_VIA_PCG
 #include "../../linalg/IterativeSolver.h"
@@ -561,6 +562,16 @@ void GaussianProcessRegression::calculateMeanPrediction(
     // This function mimics the following MATLAB code
     // b = L\[E_all;G_all(:)];
     const Eigen::VectorXd y_perm = permuteTrainingVector(y);
+    if (nested_banded_active_ && nested_band_channels_ > 0 &&
+        nested_band_kd_ >= 0 && C.rows() == y_perm.size() &&
+        C.cols() == y_perm.size() && L.rows() == y_perm.size()) {
+        const auto solved = nested::solveBandedCorrected(
+            C, y_perm, nested_band_channels_, nested_band_kd_, 1e-12);
+        if (solved.converged && solved.x.size() == y_perm.size()) {
+            b = L.triangularView<Eigen::Lower>().transpose() * solved.x;
+            return;
+        }
+    }
     b = backend().forward_solve(L, y_perm);
 }
 
@@ -602,6 +613,52 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
                 image1.G(i, j) = nan;
         ++num_of_potential_calls;
         return;
+    }
+
+    std::vector<char> nested_hits;
+    Observation nested_recalled;
+    if (nestedRecallPredictions(image1, nested_hits, nested_recalled, false)) {
+        const int nested_hit_count = static_cast<int>(std::count(
+            nested_hits.begin(), nested_hits.end(), static_cast<char>(1)));
+        if (nested_hit_count == N_im) {
+            image1.E = nested_recalled.E;
+            image1.G = nested_recalled.G;
+            nested_predict_reuses_ += static_cast<std::size_t>(N_im);
+            ++num_of_potential_calls;
+            return;
+        }
+        if (nested_hit_count > 0) {
+            Observation misses;
+            std::vector<Index_t> miss_rows;
+            miss_rows.reserve(static_cast<std::size_t>(N_im - nested_hit_count));
+            for (Index_t row = 0; row < N_im; ++row)
+                if (nested_hits[static_cast<std::size_t>(row)] == 0)
+                    miss_rows.push_back(row);
+            misses.R.resize(static_cast<Eigen::Index>(miss_rows.size()), D);
+            for (std::size_t index = 0; index < miss_rows.size(); ++index)
+                misses.R.row(static_cast<Eigen::Index>(index)) =
+                    image1.R.row(miss_rows[index]);
+            calculatePotential(misses);
+            image1.E.resize(1, N_im);
+            image1.G.resize(N_im, D);
+            std::size_t miss_index = 0;
+            for (Index_t row = 0; row < N_im; ++row) {
+                if (nested_hits[static_cast<std::size_t>(row)] != 0) {
+                    image1.E(0, row) = nested_recalled.E(0, row);
+                    image1.G.row(row) = nested_recalled.G.row(row);
+                    continue;
+                }
+                image1.E(0, row) =
+                    misses.E(0, static_cast<Eigen::Index>(miss_index));
+                image1.G.row(row) =
+                    misses.G.row(static_cast<Eigen::Index>(miss_index));
+                ++miss_index;
+            }
+            nested_predict_reuses_ += static_cast<std::size_t>(nested_hit_count);
+            nestedStorePredictions(image1, false);
+            ++num_of_potential_calls;
+            return;
+        }
     }
 
     // HS-SVD cancellation-free force path: predict energy + Cartesian forces
@@ -824,6 +881,7 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
                                               Eigen::Dynamic, Eigen::ColMajor>>(
         EG_R.data() + N_im, N_im, D);
 
+    nestedStorePredictions(image1, false);
     ++num_of_potential_calls;
 }
 

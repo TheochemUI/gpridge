@@ -571,6 +571,7 @@ gpr_optim_sources = files(
     'gpr/ml/gp/AtomicEnvironment.cpp',
     'gpr/ml/gp/StableBasis.cpp',
     'gpr/ml/gp/LowRankSolve.cpp',
+    'gpr/ml/gp/NestedDelta.cpp',
     'gpr/ml/gp/DerivativeSKI.cpp',
     'gpr/ml/gp/IterGP.cpp',
     'gpr/ml/UncertaintyAwareSaddle.cpp',

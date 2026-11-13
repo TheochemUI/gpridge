@@ -10137,6 +10137,12 @@ GPNEBResult runGpOieNeb(
                   std::numeric_limits<int>::max()))
             : config.max_outer_iter;
     detail::OffBandResidualGuard off_band_residual_guard;
+    int nested_prev_train = training_obs.R.rows();
+    std::vector<Eigen::VectorXd> nested_prev_images(path.numImages());
+    for (int image = 0; image < path.numImages(); ++image)
+        nested_prev_images[image] = path.image(image).positions;
+    Eigen::VectorXd nested_prev_theta =
+        gp.getSexpAtCovarianceFunction().combineParameters();
     for (int outer = 0; outer < outer_budget; ++outer) {
         if (update_frozen_environment()) {
             if (session) {
@@ -16791,6 +16797,7 @@ GPNEBResult runGpOieNeb(
                       << " pt_subset=" << gpr::PhaseTimers::subset_seconds
                       << " pt_cond=" << gpr::PhaseTimers::condition_seconds
                       << " pt_chol=" << gpr::PhaseTimers::cholesky_seconds
+                      << " pt_cross=" << gpr::PhaseTimers::cross_seconds
                       << " pt_ginv="
                       << gpr::PhaseTimers::gradient_inverse_seconds
                       << " pt_gacc="
@@ -16802,6 +16809,51 @@ GPNEBResult runGpOieNeb(
                       << " rss_mb=" << detail::residentSetMegabytes()
                       << " rss_peak_mb=" << gpr::PhaseTimers::rss_peak_mb
                       << " rss_peak_phase=" << gpr::PhaseTimers::rss_peak_phase;
+            {
+                int moved_1e4 = 0;
+                int moved_1e2 = 0;
+                if (static_cast<int>(nested_prev_images.size()) ==
+                    path.numImages()) {
+                    for (int image = 0; image < path.numImages(); ++image) {
+                        const double step =
+                            (path.image(image).positions -
+                             nested_prev_images[static_cast<std::size_t>(image)])
+                                .norm();
+                        if (step > 1e-4) ++moved_1e4;
+                        if (step > 1e-2) ++moved_1e2;
+                    }
+                }
+                const auto theta =
+                    gp.getSexpAtCovarianceFunction().combineParameters();
+                double dtheta = 0.0;
+                if (theta.size() == nested_prev_theta.size() &&
+                    theta.size() > 0)
+                    dtheta = (theta - nested_prev_theta).cwiseAbs().maxCoeff();
+                const auto counters = gp.nestedDeltaCounters();
+                const auto mass = gp.nestedBandMass();
+                neb_log() << " nd_moved_1e-4=" << moved_1e4
+                          << " nd_moved_1e-2=" << moved_1e2
+                          << " nd_added="
+                          << (training_obs.R.rows() - nested_prev_train)
+                          << " nd_dtheta=" << dtheta
+                          << " nd_gram_k1=" << mass.stored_k1
+                          << " nd_fac_k1=" << mass.factor_k1
+                          << " nd_arc_k1=" << mass.arc_k1
+                          << " nd_ident=" << counters.identical
+                          << " nd_moved=" << counters.moved
+                          << " nd_tiles=" << counters.tiles
+                          << " nd_pred=" << counters.predict
+                          << " nd_drift=" << counters.drift
+                          << " nd_band=" << counters.banded
+                          << " nd_dense=" << counters.dense
+                          << " nd_adopt=" << counters.adoptions;
+                nested_prev_train = static_cast<int>(training_obs.R.rows());
+                nested_prev_theta = theta;
+                nested_prev_images.resize(path.numImages());
+                for (int image = 0; image < path.numImages(); ++image)
+                    nested_prev_images[static_cast<std::size_t>(image)] =
+                        path.image(image).positions;
+            }
             gpr::PhaseTimers::reset();
             // Return freed heap to the system at the outer boundary: the
             // dense temporaries of a refit (n x n kernel, factors, per-

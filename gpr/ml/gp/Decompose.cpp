@@ -13,6 +13,7 @@
 #include "../PhaseTimers.h"
 #include "Helpers.h"
 #include "KernelGeometryIdentity.h"
+#include "NestedDelta.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 
@@ -926,6 +927,7 @@ void GaussianProcessRegression::predictPotentialHssvd(Observation& image1)
             image1.G(i, c) = g;
         }
     }
+    nestedStorePredictions(image1, false);
     ++num_of_potential_calls;
 }
 
@@ -967,6 +969,7 @@ void GaussianProcessRegression::predictPotentialHssvdDual(Observation& image1)
         image1.E = mu_E_out.transpose();
         image1.G.resize(N_im, D);
         image1.G = mu_G_out;
+        nestedStorePredictions(image1, false);
         ++num_of_potential_calls;
         return;
     }
@@ -989,6 +992,7 @@ void GaussianProcessRegression::predictPotentialHssvdDual(Observation& image1)
     image1.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
                                               Eigen::Dynamic, Eigen::ColMajor>>(
         EG_R.data() + N_im, N_im, D);
+    nestedStorePredictions(image1, false);
     ++num_of_potential_calls;
 }
 
@@ -2720,6 +2724,64 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
                           sexpat_cov_func != nullptr && !use_correction_ &&
                           L.rows() == n_rows && C.rows() == n_rows;
     };
+    const auto& nested_signature = serial_factor_signature_;
+    const bool nested_base =
+        nested_delta_enabled_ && nested_signature.valid && !use_correction_ &&
+        !principled_nugget_ && nested_signature.nugget_coefficient == 0.0 &&
+        lik_gaussian != nullptr && sexpat_cov_func != nullptr &&
+        !sexpat_cov_func->usesManifoldChart() &&
+        !nested_signature.manifold_chart &&
+        !sexpat_cov_func->usesGeodesicHeatKernel() &&
+        !nested_signature.geodesic_heat &&
+        detail::sameSexpatGeometry(
+            nested_signature.kernel_geometry, sexpat_cov_func->getConfInfo(),
+            nested_signature.far_field_radius,
+            sexpat_cov_func->farFieldRadius()) &&
+        nested_signature.rows.rows() == n_rows && L.rows() == n_rows &&
+        L.cols() == n_rows && C.rows() == n_rows && C.cols() == n_rows &&
+        nested_signature.jitter_sigma2 == jitter_sigma2 &&
+        nested_signature.indices.size() == n_rows &&
+        nested_signature.constant.size() == n_rows &&
+        nested_signature.noise.size() == n_rows &&
+        nested_signature.theta.size() != 0 &&
+        (ind_ordered.array() == nested_signature.indices.array()).all() &&
+        (constant_update.array() == nested_signature.constant.array()).all();
+    const Eigen::VectorXd nested_noise =
+        nested_base ? lik_gaussian->evaluateTrainingVariance(x_ordered)
+                    : Eigen::VectorXd();
+    const bool nested_noise_same =
+        nested_base && nested_noise.size() == n_rows &&
+        (nested_noise.array() == nested_signature.noise.array()).all();
+    const bool nested_theta_same =
+        nested_noise_same &&
+        nested_signature.theta == sexpat_cov_func->combineParameters();
+    std::vector<int> nested_moved;
+    bool nested_rows_same = nested_theta_same || nested_noise_same;
+    if (nested_noise_same) {
+        nested_rows_same = true;
+        nested_moved.reserve(static_cast<std::size_t>(n_rows));
+        for (Eigen::Index row = 0; row < n_rows; ++row) {
+            bool same = x_ordered.cols() == nested_signature.rows.cols();
+            if (same) {
+                for (Eigen::Index col = 0; col < x_ordered.cols(); ++col) {
+                    if (x_ordered(row, col) != nested_signature.rows(row, col)) {
+                        same = false;
+                        break;
+                    }
+                }
+            }
+            if (!same) {
+                nested_rows_same = false;
+                nested_moved.push_back(static_cast<int>(row));
+            }
+        }
+    } else {
+        nested_rows_same = false;
+    }
+    if (nested_theta_same && nested_rows_same) {
+        ++nested_identical_reuses_;
+        return true;
+    }
     // Fixed hyperparameters: the new permuted design is the cached one plus
     // k rows. Reuse the leading covariance and extend its Cholesky factor.
     // Woodbury on the inverse is the same block step; the factor is what
@@ -2879,7 +2941,71 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         }
     };
 
+    EigenMatrix nested_C_old;
+    if (nested_noise_same) nested_C_old = C;
     assemble_regularized_C(0.);
+
+    EigenMatrix nested_full = C;
+    nested_full.noalias() += constant_update * constant_update.transpose();
+    if (nested_noise_same) {
+        if (nested_theta_same && !nested_moved.empty() &&
+            static_cast<Eigen::Index>(nested_moved.size()) < n_rows) {
+            EigenMatrix factor = L;
+            if (nested::differenceUpdateLower(factor, nested_C_old, nested_full,
+                                              nested_moved)) {
+                const Eigen::VectorXd probe = Eigen::VectorXd::Ones(n_rows);
+                const Eigen::VectorXd solved =
+                    factor.triangularView<Eigen::Lower>().transpose().solve(
+                        factor.triangularView<Eigen::Lower>().solve(probe));
+                const double mismatch = (nested_full * solved - probe).norm() /
+                                        std::max(1.0, probe.norm());
+                if (mismatch <= 1e-12) {
+                    L = std::move(factor);
+                    C = std::move(nested_full);
+                    nested_banded_active_ = false;
+                    ++nested_factor_stamp_;
+                    ++nested_moved_updates_;
+                    record_serial_signature();
+                    return true;
+                }
+            }
+        }
+        if (nested_rows_same && !nested_theta_same &&
+            nested::factorColumnResidual(L, nested_full) <= 1e-12) {
+            C = std::move(nested_full);
+            ++nested_drift_reuses_;
+            record_serial_signature();
+            return true;
+        }
+    }
+    if (nested_delta_enabled_ && nested_posterior_conditioning_) {
+        const int channels =
+            static_cast<int>(detail::storedObservationChannelCount(x_ind));
+        if (channels > 0 && n_rows % channels == 0) {
+            const int bandwidth = nested::negligibleBandwidth(
+                nested_full, channels, /*max_bandwidth=*/3,
+                /*mass_limit=*/1e-12);
+            if (bandwidth >= 0) {
+                const Eigen::VectorXd probe = Eigen::VectorXd::Ones(n_rows);
+                const auto banded = nested::solveBandedCorrected(
+                    nested_full, probe, channels, bandwidth, 1e-10);
+                if (banded.converged) {
+                    L = banded.lower;
+                    C = std::move(nested_full);
+                    nested_banded_active_ = true;
+                    nested_band_kd_ = bandwidth;
+                    nested_band_channels_ = channels;
+                    ++nested_factor_stamp_;
+                    ++nested_banded_solves_;
+                    if (nested::factorColumnResidual(L, C) <= 1e-12)
+                        record_serial_signature();
+                    else
+                        invalidate_serial_signature();
+                    return true;
+                }
+            }
+        }
+    }
 
     const auto factor_covariance = [&](const EigenMatrix& matrix) {
         return timedCholesky(matrix, L) &&
@@ -2887,6 +3013,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     };
     if (detail::factorCovarianceOrSymmetricPart(C, factor_covariance)) {
         C.noalias() += constant_update * constant_update.transpose();
+        nested_banded_active_ = false;
+        ++nested_factor_stamp_;
+        ++nested_dense_factors_;
         record_serial_signature();
         return true;
     }

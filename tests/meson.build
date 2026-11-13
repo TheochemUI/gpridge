@@ -680,6 +680,7 @@ test_array = [  #
     ],
     ['test_constantcf', files('gpr/covariance_functions/ConstantCFTest.cpp')],
     ['test_dimer', files('gpr/dimer/DimerTest.cpp')],
+    ['test_nested_delta', files('gpr/ml/gp/NestedDeltaTest.cpp')],
     ['test_neb', files('gpr/neb/NEBPathTest.cpp')],
     ['test_local_gp', files('gpr/neb/LocalGPTest.cpp')],
     ['test_pair_spline', files('gpr/neb/PairSplineModelTest.cpp')],

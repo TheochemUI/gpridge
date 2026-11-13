@@ -322,7 +322,9 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
     std::vector<EigenMatrix>* covariance_derivatives,
     const std::vector<Eigen::Index>* derivative_indices,
     const EigenMatrix* contraction_weight, Eigen::VectorXd* contractions,
-    bool do_reduce, bool serial_per_rank)
+    bool do_reduce, bool serial_per_rank,
+    const Eigen::MatrixXd* reuse_gram = nullptr,
+    const std::vector<char>* dirty = nullptr, std::size_t* reused_pairs = nullptr)
 {
     const Index_t n_conf = static_cast<Index_t>(local.n_conf);
     const Index_t tile = static_cast<Index_t>(local.dof) + 1;
@@ -451,6 +453,12 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
             const std::size_t index = rank + position * ranks;
             Index_t i = 0, j = 0;
             tile_pair(index, i, j);
+            if (dirty != nullptr &&
+                static_cast<std::size_t>(i) < dirty->size() &&
+                static_cast<std::size_t>(j) < dirty->size() &&
+                (*dirty)[static_cast<std::size_t>(i)] == 0 &&
+                (*dirty)[static_cast<std::size_t>(j)] == 0)
+                continue;
             evaluator.prepare(i, j);
             evaluator.tile(0, block);
             scatter(block, Ktemp, i, j);
@@ -477,6 +485,29 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
         if (covariance_derivatives != nullptr)
             for (std::size_t k = 1; k < covariance_derivatives->size(); ++k)
                 gather((*covariance_derivatives)[k]);
+    }
+    if ((do_reduce || serial_per_rank) && reuse_gram != nullptr &&
+        dirty != nullptr && reuse_gram->rows() == n &&
+        reuse_gram->cols() == n &&
+        dirty->size() == static_cast<std::size_t>(n_conf)) {
+        std::size_t reused = 0;
+        for (Index_t i = 0; i < n_conf; ++i) {
+            for (Index_t j = 0; j <= i; ++j) {
+                if ((*dirty)[static_cast<std::size_t>(i)] != 0 ||
+                    (*dirty)[static_cast<std::size_t>(j)] != 0)
+                    continue;
+                ++reused;
+                for (Index_t c = 0; c < tile; ++c) {
+                    for (Index_t cc = 0; cc < tile; ++cc) {
+                        Ktemp(c * n_conf + i, cc * n_conf + j) =
+                            (*reuse_gram)(c * n_conf + i, cc * n_conf + j);
+                        Ktemp(cc * n_conf + j, c * n_conf + i) =
+                            (*reuse_gram)(cc * n_conf + j, c * n_conf + i);
+                    }
+                }
+            }
+        }
+        if (reused_pairs != nullptr) *reused_pairs = reused;
     }
     if (covariance_derivatives != nullptr)
         covariance_derivatives->front() = Ktemp;
@@ -515,10 +546,46 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
         if (weights.valid) {
             if (replicated != nullptr) *replicated = do_reduce;
             ++gpr.pair_local_assemblies_for_testing_;
-            return assemblePairLocalCovariance(
+            const bool plain = covariance_derivatives == nullptr &&
+                               contractions == nullptr &&
+                               supplied_theta == nullptr &&
+                               gpr.nestedDeltaEnabled();
+            const Eigen::MatrixXd* reuse_gram = nullptr;
+            std::vector<char> dirty;
+            const auto* cached_theta = gpr.nestedTileTheta();
+            const auto* cached_features = gpr.nestedTileFeatures();
+            const auto& tiles = geom.pair_local;
+            if (plain && cached_theta != nullptr && cached_features != nullptr &&
+                gpr.nestedTileGram() != nullptr &&
+                cached_theta->size() == theta_local.size() &&
+                (cached_theta->array() == theta_local.array()).all() &&
+                cached_features->rows() == tiles.n_conf &&
+                cached_features->cols() == tiles.q.cols() &&
+                gpr.nestedTileGram()->rows() == tiles.n_conf * (tiles.dof + 1)) {
+                dirty.assign(static_cast<std::size_t>(tiles.n_conf), 0);
+                for (Eigen::Index row = 0; row < tiles.n_conf; ++row) {
+                    bool same = true;
+                    for (Eigen::Index col = 0; col < tiles.q.cols(); ++col) {
+                        if ((*cached_features)(row, col) != tiles.q(row, col)) {
+                            same = false;
+                            break;
+                        }
+                    }
+                    if (!same) dirty[static_cast<std::size_t>(row)] = 1;
+                }
+                reuse_gram = gpr.nestedTileGram();
+            }
+            std::size_t reused_pairs = 0;
+            const bool assembled = assemblePairLocalCovariance(
                 workspace, geom.pair_local, weights, Ktemp,
                 covariance_derivatives, derivative_indices, contraction_weight,
-                contractions, do_reduce, serial_per_rank);
+                contractions, do_reduce, serial_per_rank, reuse_gram,
+                dirty.empty() ? nullptr : &dirty, &reused_pairs);
+            if (assembled && plain) {
+                gpr.nestedAddTileReuses(reused_pairs);
+                gpr.nestedCommitTiles(theta_local, tiles.q, Ktemp);
+            }
+            return assembled;
         }
         if (std::getenv("GPR_GEOM_DEBUG"))
             std::fprintf(stderr,
@@ -2271,6 +2338,7 @@ void GaussianProcessRegression::evaluateCovarianceMatrix(
     const EigenMatrix& x1, const EigenMatrix& x2, const Eigen::VectorXd& x1_ind,
     const Eigen::VectorXd& x2_ind, EigenMatrix& C, bool serial_per_rank) const
 {
+    ScopedPhaseTimer cross_timer(PhaseTimers::cross_seconds);
     Index_t n = (Index_t)x1.rows();
     Index_t n1 = (Index_t)x2.rows();
     EigenMatrix Ktemp;
