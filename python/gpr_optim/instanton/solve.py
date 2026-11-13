@@ -15,10 +15,12 @@ from .spectral.cc_galerkin import dealias_M, newton_cc
 from .spectral.hill import hill_log_ratio
 from .spectral.spectral import (
     CallCounter,
+    FluctuationGrid,
     _eckart_basis,
     _inertia,
+    _ladder_record,
     _unique_fold,
-    fluctuation_samples,
+    hill_ladder,
     imaginary_mode,
     initial_coefficients,
     kinetic_integrals,
@@ -104,10 +106,10 @@ def _seed(temperature, beta, x_ts, h_ts, masses):
         coeff = np.zeros((24, beads.shape[1]))
         coeff[0] = f[0].real
         coeff[1:24] = 2.0 * f[1:24].real
-        return coeff, [(24, 1e-10, 6, 0.15), (40, 1e-10, 4, 0.1)], 512
+        return coeff, [(24, 1e-10, 6, 0.15), (40, 1e-10, 4, 0.1)]
     mode, _ = imaginary_mode(h_ts, masses)
     coeff = initial_coefficients(x_ts, mode, masses, beta, 0.23, 10)
-    return coeff, [(10, 1e-9, 8, 0.25)], 256
+    return coeff, [(10, 1e-9, 8, 0.25)]
 
 
 def _lift(coeff, k):
@@ -116,7 +118,8 @@ def _lift(coeff, k):
     return out
 
 
-def kappa_from_w(coeff, beta, masses, w, x, energy, x_ts, e_ts, h_ts, n_remove=7):
+def kappa_from_w(coeff, beta, masses, w, x, energy, x_ts, e_ts, h_ts, n_remove=7, modes=None):
+    """kappa from the Hill grid samples. ``modes=None`` is the Hill default N // 4."""
     kinetic, b_int = kinetic_integrals(coeff, beta, masses)
     phase = 0.5 * np.log(2.0 * np.pi * b_int)
     action = float(np.sum(energy - e_ts) * (beta / x.shape[0]) + kinetic)
@@ -129,15 +132,26 @@ def kappa_from_w(coeff, beta, masses, w, x, energy, x_ts, e_ts, h_ts, n_remove=7
     i_avg /= x.shape[0]
     _, log_i_ts, _ = _eckart_basis(x_ts, masses)
     log_rot = 0.5 * (float(np.linalg.slogdet(i_avg)[1]) - log_i_ts)
-    hill = hill_log_ratio(w, beta, n_remove, modes=64)
+    hill = hill_log_ratio(w, beta, n_remove, modes=modes)
     logk = hill["raw"] + phase + log_rot + info["log_2sinh"] - action
     return float(np.exp(logk)), float(logk), action, float(hill["raw"])
 
 
-def solve_cbe(raw, masses, temperature, x_ts, e_ts, h_ts, use_gp, tau=1e-5, tau_h=1e-6):
-    """One spectral solve. ``use_gp`` selects the surrogate search."""
+def solve_cbe(raw, masses, temperature, x_ts, e_ts, h_ts, use_gp, tau=1e-5, tau_h=1e-6,
+              kappa_tol=1e-6, fluctuation_samples=None, max_fluctuation_samples=None):
+    """One spectral solve. ``use_gp`` selects the surrogate search.
+
+    The Hill image count is chosen by the Richardson ladder of
+    ``spectral.hill_ladder`` for a relative tolerance ``kappa_tol`` on kappa,
+    and the Hill section of each rung by its section ladder.
+    The result carries ``fluctuation_samples`` (the image count),
+    ``fluctuation_error`` (the error estimate of ln kappa), ``hill_modes``
+    (the section) and the ladder.
+    An integer ``fluctuation_samples`` fixes the count instead; the count
+    before the ladder was 256 at 100 K and 512 at 150 K.
+    """
     beta = 1.0 / (3.1668152e-6 * temperature)
-    coeff, stages, nq = _seed(temperature, beta, x_ts, h_ts, masses)
+    coeff, stages = _seed(temperature, beta, x_ts, h_ts, masses)
     dummy = CallCounter()
     calls = {}
     tail = None
@@ -156,30 +170,46 @@ def solve_cbe(raw, masses, temperature, x_ts, e_ts, h_ts, use_gp, tau=1e-5, tau_
         )
     residual = hist[-1]["residual"]
     if use_gp:
-        frames_w, frames = fluctuation_samples(coeff, beta, masses, gate.pes, dummy, nq)
-        w = frames_w
-        energy = gate.true_energies(frames)
+
+        def hill_pes(xs, deriv):
+            _, _, hess = gate.pes(xs, 2)
+            return gate.true_energies(xs), None, hess
+
+        grid = FluctuationGrid(coeff, beta, masses, hill_pes, dummy, revision=lambda: gate.fits)
+    else:
+        grid = FluctuationGrid(coeff, beta, masses, pes, dummy)
+
+    def score(nq, modes):
+        w, frames, energy = grid.samples(nq)
+        kappa, logk, action, raw_term = kappa_from_w(
+            coeff, beta, masses, w, frames, energy, x_ts, e_ts, h_ts, modes=modes
+        )
+        return {"kappa": kappa, "log_kappa": logk, "action": action, "raw": raw_term}
+
+    ladder = hill_ladder(score, coeff.shape[0], kappa_tol, fluctuation_samples,
+                         max_fluctuation_samples, stamp=grid.stamp, sections=True)
+    if use_gp:
+        _, frames, _ = grid.samples(ladder["fluctuation_samples"])
         uniq, _, _ = _unique_fold(frames)
         stats, _, _ = gate.hessian_check(uniq)
         calls = gate.as_dict()
         calls["hessian_check"] = stats
         tail = None
     else:
-        frames_w, frames = fluctuation_samples(coeff, beta, masses, pes, dummy, nq)
-        w = frames_w
-        energy, _, _ = pes(frames, 0)
         calls = bare.as_dict()
-    kappa, logk, action, raw_term = kappa_from_w(
-        coeff, beta, masses, w, frames, energy, x_ts, e_ts, h_ts
-    )
+    logk = float(ladder["log_kappa"])
     return {
-        "kappa": kappa,
+        "kappa": float(np.exp(logk)),
         "log_kappa": logk,
-        "action": action,
-        "raw": raw_term,
+        "action": ladder["result"]["action"],
+        "raw": ladder["result"]["raw"],
         "residual": residual,
         "calls": calls,
         "tail": tail,
         "use_gp": use_gp,
         "temperature": temperature,
+        "fluctuation_samples": ladder["fluctuation_samples"],
+        "fluctuation_error": ladder["error_estimate"],
+        "hill_modes": ladder.get("hill_modes"),
+        "fluctuation": _ladder_record(ladder),
     }
