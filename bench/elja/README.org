@@ -29,8 +29,8 @@ same endpoint is reached.
 
 1. Clone the repo to =$HOME/gpr_optim= (matches =config.paths.repo=).
 2. Build the benchmark binaries once: =pixi run -e scalapack ninja -C build-slate-real gprd gprn=.
-3. Stage =bench_data/petmad/= (pos, orient, params, model) per the
-   =Elja_Bench_Infrastructure_2026_05_10= vault note.
+3. Stage =bench_data/petmad/= (pos, orient, params, model); its
+   =manifest.json= lists the files and their digests.
 4. Install this orchestrator's pixi env: =cd bench/elja && pixi install=.
 
 * Usage
@@ -127,7 +127,7 @@ Override per-rule in =resources:= if a specific config needs more.
 
 The wrapper prefers gprd's own =Elapsed time:= line over the external
 =date= timer (=wall_internal_s= vs =wall_external_s= in the JSON).
-=wall_internal_s= excludes pixi/torch warmup; use it for paper / vault
+=wall_internal_s= excludes pixi/torch warmup; use it for paper
 tables.
 
 For dimer runs, =evals= is parsed from the legacy "image evaluations"

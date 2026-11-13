@@ -117,7 +117,7 @@ the same joint GP posterior and do not define separate oracle modes.
 
 * Campaign execution
 
-Campaigns run directly on =rg.terra= with one deterministic GPU provider and
+Campaigns run directly on the GPU workstation with one deterministic GPU provider and
 one system at a time.  Each system has a 120 s cap.  A 250 s diagnostic is
 valid only while its convergence trace shows measured progress; it is not a
 passing runtime.

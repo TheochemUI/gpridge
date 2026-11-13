@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# FireWorks GPU worker on rg.terra — pulls category baker_gpu rockets.
+# FireWorks GPU worker on the workstation — pulls category baker_gpu rockets.
 set -euo pipefail
 REPO="${GPR_OPTIM_ROOT:-$HOME/Git/Github/TheochemUI/gpr_optim}"
 export PATH="${HOME}/.pixi/bin:${PATH}"

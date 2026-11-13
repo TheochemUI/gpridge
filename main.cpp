@@ -645,9 +645,8 @@ struct CliArgs {
     // theta_MAP +/- sigma_j e_j on the principal axes of H^{-1}, the
     // standard INLA Gaussian-mode quadrature (Rue 2009 sec 3.2;
     // GPstuff INLA mode 0). Bench-validated np-reproducible at
-    // PET-MAD d016, fixing the np-fragility of random IS draws (vault
-    // note INLA_Delta_Design_2026_05.org). SymPy proof of the
-    // delta-method LOTV identity:
+    // PET-MAD d016, fixing the np-fragility of random IS draws. SymPy
+    // proof of the delta-method LOTV identity:
     // python/tests/test_sympy_inla_delta.py.
     bool use_psis_deterministic =
         true;  // --use-psis-deterministic {true|false}
@@ -670,8 +669,7 @@ struct CliArgs {
     // MAP cross-cov + matvec with a Bayesian linear regression in a
     // D_rff-dimensional random cosine feature space. Per-call cost
     // drops from O(N (D+1)) to O(D_rff D) (constant in N). Layered
-    // ON TOP of EMD pruning + LAPLACE_SLICE INLA-Delta -- see vault
-    // note RFF_LayeredPredict_2026_05.org. Default 0 (RFF off,
+    // ON TOP of EMD pruning + LAPLACE_SLICE INLA-Delta. Default 0 (RFF off,
     // bit-identical to main).
     int rff_features = 0;              // --rff-features <D_rff>
     bool profile_dimer_times = false;  // --profile-dimer-times [true|false]

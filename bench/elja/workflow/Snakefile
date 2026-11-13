@@ -7,7 +7,7 @@ Snakemake's slurm executor. Each job runs build/gprd with the requested
 uncertainty + hyperparameter mode at the requested mpirun rank count, parses
 wall / image evals / endpoint from the run log, and emits a JSON record. A
 final aggregator rule collapses the JSON records into a CSV + markdown table
-suitable for paper / vault.
+suitable for a paper.
 
 Run locally for dry-validation:
     pixi run validate

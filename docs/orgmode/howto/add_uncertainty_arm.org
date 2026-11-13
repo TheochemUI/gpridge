@@ -120,7 +120,7 @@ escape hatch.
 Build on the remote builder and run the d016 fixture at np=8:
 
 #+begin_src bash
-ssh rg.terra 'cd gpr_optim && \
+ssh BUILD_HOST 'cd gpr_optim && \
     GPR_SCALAPACK_PETMAD_RANKS="8" \
     pixi run -e scalapack bash scripts/bench_scalapack_real_scaling.sh'
 #+end_src

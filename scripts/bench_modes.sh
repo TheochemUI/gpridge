@@ -3,7 +3,7 @@
 # PET-MAD d016 at np=8 and np=16.
 #
 # Skips CuH2 LAPLACE (the LAPLACE TCOV correction wanders on small-data
-# CuH2 -- documented in vault note + paper; users should pick EB or
+# CuH2 -- documented in the paper; users should pick EB or
 # SVGD for small training sets).
 #
 # Outputs under bench_data/modes/. Drives gprd via mpirun with the
@@ -141,7 +141,7 @@ for sys in cuh2 petmad; do
 done
 
 # LAPLACE only on PET-MAD (cuh2 hits the multimodal NLML failure
-# documented in test_sympy_laplace.py V8; see vault).
+# documented in test_sympy_laplace.py V8).
 for np in 8 16; do
     run_one petmad laplace "${np}"
 done
@@ -152,8 +152,7 @@ done
 # Cholesky -- replacing the K = 25 Cholesky per CCD predict. Above
 # ~20 predicts per outer dimer iter the slice arm wins on wall;
 # below that CCD wins. Bench captures the actual crossover under
-# variance-gated acquisition. See vault note
-# Slice_Sampling_Laplace_Design_2026_05.org for the cost analysis.
+# variance-gated acquisition.
 # Skipped on cuh2 for the same V8 reason as CCD-LAPLACE.
 for np in 8 16; do
     run_one petmad laplace-slice "${np}"
