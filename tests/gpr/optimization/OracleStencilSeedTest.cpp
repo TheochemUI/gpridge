@@ -280,6 +280,8 @@ TEST_F(OracleStencilSeed, SerializationMarksOnlyReusedCenters)
     const std::string refined_text{
         std::istreambuf_iterator<char>(refined_stream),
         std::istreambuf_iterator<char>()};
+    EXPECT_NE(refined_text.find("\"schema_version\":2"), std::string::npos);
+    EXPECT_EQ(refined_text.find("\"schema_version\":1"), std::string::npos);
     EXPECT_NE(refined_text.find("\"refinement\":{"), std::string::npos);
     EXPECT_NE(refined_text.find("\"first_order\":true"), std::string::npos);
     EXPECT_NE(refined_text.find("\"positive_lower\":0.01"), std::string::npos);
