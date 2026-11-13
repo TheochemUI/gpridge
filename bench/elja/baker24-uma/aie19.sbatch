@@ -2,14 +2,14 @@
 #SBATCH --job-name=aie-19
 #SBATCH --nodes=1 --ntasks=1 --cpus-per-task=18 --time=2:00:00
 #SBATCH --partition=any_cpu
-#SBATCH --output=/users/home/rog32/aie19-%j.out
+#SBATCH --output=aie19-%j.out
 #
 # Same working configuration, run six cells at a time instead of one.
 # Width is held to six because the refit is memory-bandwidth bound: a
 # 24-wide run was measured at about 4x slower per cell with only four
 # cells resident, so more width buys nothing and costs the per-cell cap.
-R=/users/home/rog32/wt/gpr_optim/elja-final
-E=/users/home/rog32/wt/gpr_optim/uma-ua/.pixi/envs/scalapack
+R=$HOME/wt/gpr_optim/elja-final
+E=$HOME/wt/gpr_optim/uma-ua/.pixi/envs/scalapack
 export PATH=$HOME/.cxxshim:$E/bin:$PATH
 export LD_LIBRARY_PATH=$R/build-fix:$R/build-fix/subprojects/readcon-core/cargo-target/release:$R/build-fix/subprojects/readcon-db/cargo-target/release:$E/lib:$E/lib/python3.12/site-packages/torch/lib
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1

@@ -192,7 +192,7 @@
         "fortran": {
           "default_suffix": "f90",
           "exelist": [
-            "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/bin/x86_64-conda-linux-gnu-gfortran"
+            ".pixi/envs/scalapack/bin/x86_64-conda-linux-gnu-gfortran"
           ],
           "file_suffixes": [
             "f90",
@@ -207,7 +207,7 @@
           "full_version": "GNU Fortran (conda-forge gcc 15.2.0-19) 15.2.0",
           "id": "gcc",
           "linker_exelist": [
-            "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/bin/x86_64-conda-linux-gnu-gfortran"
+            ".pixi/envs/scalapack/bin/x86_64-conda-linux-gnu-gfortran"
           ],
           "linker_id": "ld.bfd",
           "version": "15.2.0"
@@ -282,7 +282,7 @@
         "fortran": {
           "default_suffix": "f90",
           "exelist": [
-            "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/bin/x86_64-conda-linux-gnu-gfortran"
+            ".pixi/envs/scalapack/bin/x86_64-conda-linux-gnu-gfortran"
           ],
           "file_suffixes": [
             "f90",
@@ -297,7 +297,7 @@
           "full_version": "GNU Fortran (conda-forge gcc 15.2.0-19) 15.2.0",
           "id": "gcc",
           "linker_exelist": [
-            "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/bin/x86_64-conda-linux-gnu-gfortran"
+            ".pixi/envs/scalapack/bin/x86_64-conda-linux-gnu-gfortran"
           ],
           "linker_id": "ld.bfd",
           "version": "15.2.0"
@@ -351,12 +351,12 @@
         "-ffunction-sections",
         "-pipe",
         "-isystem",
-        "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/include",
+        ".pixi/envs/scalapack/include",
         "-DNDEBUG",
         "-D_FORTIFY_SOURCE=2",
         "-O2",
         "-isystem",
-        "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/include"
+        ".pixi/envs/scalapack/include"
       ],
       "c_link_args": [
         "-Wl,-O2",
@@ -367,9 +367,9 @@
         "-Wl,--disable-new-dtags",
         "-Wl,--gc-sections",
         "-Wl,--allow-shlib-undefined",
-        "-Wl,-rpath,/home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib",
-        "-Wl,-rpath-link,/home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib",
-        "-L/home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib",
+        "-Wl,-rpath,.pixi/envs/scalapack/lib",
+        "-Wl,-rpath-link,.pixi/envs/scalapack/lib",
+        "-L.pixi/envs/scalapack/lib",
         "-march=nocona",
         "-mtune=haswell",
         "-ftree-vectorize",
@@ -380,17 +380,17 @@
         "-ffunction-sections",
         "-pipe",
         "-isystem",
-        "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/include",
+        ".pixi/envs/scalapack/include",
         "-DNDEBUG",
         "-D_FORTIFY_SOURCE=2",
         "-O2",
         "-isystem",
-        "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/include"
+        ".pixi/envs/scalapack/include"
       ],
       "c_std": "none",
       "cmake_prefix_path": [
-        "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack",
-        "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/x86_64-conda-linux-gnu/sysroot/usr"
+        ".pixi/envs/scalapack",
+        ".pixi/envs/scalapack/x86_64-conda-linux-gnu/sysroot/usr"
       ],
       "cpp_args": [
         "-fvisibility-inlines-hidden",
@@ -405,12 +405,12 @@
         "-ffunction-sections",
         "-pipe",
         "-isystem",
-        "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/include",
+        ".pixi/envs/scalapack/include",
         "-DNDEBUG",
         "-D_FORTIFY_SOURCE=2",
         "-O2",
         "-isystem",
-        "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/include"
+        ".pixi/envs/scalapack/include"
       ],
       "cpp_debugstl": false,
       "cpp_eh": "default",
@@ -424,9 +424,9 @@
         "-Wl,--disable-new-dtags",
         "-Wl,--gc-sections",
         "-Wl,--allow-shlib-undefined",
-        "-Wl,-rpath,/home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib",
-        "-Wl,-rpath-link,/home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib",
-        "-L/home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib",
+        "-Wl,-rpath,.pixi/envs/scalapack/lib",
+        "-Wl,-rpath-link,.pixi/envs/scalapack/lib",
+        "-L.pixi/envs/scalapack/lib",
         "-fvisibility-inlines-hidden",
         "-fmessage-length=0",
         "-march=nocona",
@@ -439,12 +439,12 @@
         "-ffunction-sections",
         "-pipe",
         "-isystem",
-        "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/include",
+        ".pixi/envs/scalapack/include",
         "-DNDEBUG",
         "-D_FORTIFY_SOURCE=2",
         "-O2",
         "-isystem",
-        "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/include"
+        ".pixi/envs/scalapack/include"
       ],
       "cpp_rtti": true,
       "cpp_std": "c++17",
@@ -498,8 +498,8 @@
         "-ffunction-sections",
         "-pipe",
         "-isystem",
-        "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/include",
-        "-I/home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/include"
+        ".pixi/envs/scalapack/include",
+        "-I.pixi/envs/scalapack/include"
       ],
       "fortran_link_args": [
         "-Wl,-O2",
@@ -510,9 +510,9 @@
         "-Wl,--disable-new-dtags",
         "-Wl,--gc-sections",
         "-Wl,--allow-shlib-undefined",
-        "-Wl,-rpath,/home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib",
-        "-Wl,-rpath-link,/home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib",
-        "-L/home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib",
+        "-Wl,-rpath,.pixi/envs/scalapack/lib",
+        "-Wl,-rpath-link,.pixi/envs/scalapack/lib",
+        "-L.pixi/envs/scalapack/lib",
         "-march=nocona",
         "-mtune=haswell",
         "-ftree-vectorize",
@@ -523,8 +523,8 @@
         "-ffunction-sections",
         "-pipe",
         "-isystem",
-        "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/include",
-        "-I/home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/include"
+        ".pixi/envs/scalapack/include",
+        "-I.pixi/envs/scalapack/include"
       ],
       "fortran_std": "none",
       "genvslite": "vs2022",
@@ -610,79 +610,79 @@
     "linker": "ldd (GNU libc) 2.43",
     "runtime_libraries": [
       "\tlinux-vdso.so.1 (0x00007fc856440000)",
-      "\tlibcapnp_fileloader.so => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-nwchem-rel/libcapnp_fileloader.so (0x00007fc856331000)",
-      "\tliblennard_jones.so => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-nwchem-rel/subprojects/rgpot/CppCore/rgpot/LennardJones/liblennard_jones.so (0x00007fc85632c000)",
-      "\tlibcuh2.so => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-nwchem-rel/subprojects/rgpot/CppCore/rgpot/CuH2/libcuh2.so (0x00007fc856326000)",
-      "\tlibgpr_optim.so => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-nwchem-rel/libgpr_optim.so (0x00007fc855e00000)",
+      "\tlibcapnp_fileloader.so => build-terra-nwchem-rel/libcapnp_fileloader.so (0x00007fc856331000)",
+      "\tliblennard_jones.so => build-terra-nwchem-rel/subprojects/rgpot/CppCore/rgpot/LennardJones/liblennard_jones.so (0x00007fc85632c000)",
+      "\tlibcuh2.so => build-terra-nwchem-rel/subprojects/rgpot/CppCore/rgpot/CuH2/libcuh2.so (0x00007fc856326000)",
+      "\tlibgpr_optim.so => build-terra-nwchem-rel/libgpr_optim.so (0x00007fc855e00000)",
       "\tlibdl.so.2 => /usr/lib/libdl.so.2 (0x00007fc8562fd000)",
-      "\tlibmpi.so.40 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/libmpi.so.40 (0x00007fc855a00000)",
+      "\tlibmpi.so.40 => .pixi/envs/scalapack/lib/libmpi.so.40 (0x00007fc855a00000)",
       "\tlibpthread.so.0 => /usr/lib/libpthread.so.0 (0x00007fc8562f8000)",
-      "\tlibstdc++.so.6 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/libstdc++.so.6 (0x00007fc855600000)",
-      "\tlibcapnp-rpc-1.4.0.so => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/libcapnp-rpc-1.4.0.so (0x00007fc8558e8000)",
-      "\tlibcapnp-1.4.0.so => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/libcapnp-1.4.0.so (0x00007fc855552000)",
+      "\tlibstdc++.so.6 => .pixi/envs/scalapack/lib/libstdc++.so.6 (0x00007fc855600000)",
+      "\tlibcapnp-rpc-1.4.0.so => .pixi/envs/scalapack/lib/libcapnp-rpc-1.4.0.so (0x00007fc8558e8000)",
+      "\tlibcapnp-1.4.0.so => .pixi/envs/scalapack/lib/libcapnp-1.4.0.so (0x00007fc855552000)",
       "\tlibm.so.6 => /usr/lib/libm.so.6 (0x00007fc85541f000)",
-      "\tlibgcc_s.so.1 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/libgcc_s.so.1 (0x00007fc8562c9000)",
+      "\tlibgcc_s.so.1 => .pixi/envs/scalapack/lib/libgcc_s.so.1 (0x00007fc8562c9000)",
       "\tlibc.so.6 => /usr/lib/libc.so.6 (0x00007fc855200000)",
       "\t/lib64/ld-linux-x86-64.so.2 => /usr/lib64/ld-linux-x86-64.so.2 (0x00007fc856442000)",
-      "\tlibparam_capnp.so => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-nwchem-rel/schema/libparam_capnp.so (0x00007fc8562af000)",
-      "\tlibfortcuh2.so => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-nwchem-rel/subprojects/rgpot/CppCore/rgpot/CuH2/../../../../fortcuh2/libfortcuh2.so (0x00007fc8562a0000)",
-      "\tlibopenblas.so.0 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/libopenblas.so.0 (0x00007fc852ba0000)",
-      "\tlibhwy.so.1 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/libhwy.so.1 (0x00007fc85628f000)",
-      "\tlibceres.so.4 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/libceres.so.4 (0x00007fc852400000)",
-      "\tlibhdf5.so.310 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/libhdf5.so.310 (0x00007fc851e00000)",
-      "\tlibucc.so.1 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/libucc.so.1 (0x00007fc855dba000)",
-      "\tlibopen-pal.so.80 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/libopen-pal.so.80 (0x00007fc852a6c000)",
-      "\tlibfabric.so.1 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/libfabric.so.1 (0x00007fc852253000)",
-      "\tlibucp.so.0 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/libucp.so.0 (0x00007fc851d17000)",
-      "\tlibucs.so.0 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/libucs.so.0 (0x00007fc852a01000)",
-      "\tlibucm.so.0 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/libucm.so.0 (0x00007fc855d9f000)",
-      "\tlibuct.so.0 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/libuct.so.0 (0x00007fc8558a9000)",
-      "\tlibnl-route-3.so.200 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/libnl-route-3.so.200 (0x00007fc851c82000)",
-      "\tlibnl-3.so.200 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/libnl-3.so.200 (0x00007fc855884000)",
+      "\tlibparam_capnp.so => build-terra-nwchem-rel/schema/libparam_capnp.so (0x00007fc8562af000)",
+      "\tlibfortcuh2.so => build-terra-nwchem-rel/subprojects/rgpot/CppCore/rgpot/CuH2/../../../../fortcuh2/libfortcuh2.so (0x00007fc8562a0000)",
+      "\tlibopenblas.so.0 => .pixi/envs/scalapack/lib/libopenblas.so.0 (0x00007fc852ba0000)",
+      "\tlibhwy.so.1 => .pixi/envs/scalapack/lib/libhwy.so.1 (0x00007fc85628f000)",
+      "\tlibceres.so.4 => .pixi/envs/scalapack/lib/libceres.so.4 (0x00007fc852400000)",
+      "\tlibhdf5.so.310 => .pixi/envs/scalapack/lib/libhdf5.so.310 (0x00007fc851e00000)",
+      "\tlibucc.so.1 => .pixi/envs/scalapack/lib/libucc.so.1 (0x00007fc855dba000)",
+      "\tlibopen-pal.so.80 => .pixi/envs/scalapack/lib/libopen-pal.so.80 (0x00007fc852a6c000)",
+      "\tlibfabric.so.1 => .pixi/envs/scalapack/lib/libfabric.so.1 (0x00007fc852253000)",
+      "\tlibucp.so.0 => .pixi/envs/scalapack/lib/libucp.so.0 (0x00007fc851d17000)",
+      "\tlibucs.so.0 => .pixi/envs/scalapack/lib/libucs.so.0 (0x00007fc852a01000)",
+      "\tlibucm.so.0 => .pixi/envs/scalapack/lib/libucm.so.0 (0x00007fc855d9f000)",
+      "\tlibuct.so.0 => .pixi/envs/scalapack/lib/libuct.so.0 (0x00007fc8558a9000)",
+      "\tlibnl-route-3.so.200 => .pixi/envs/scalapack/lib/libnl-route-3.so.200 (0x00007fc851c82000)",
+      "\tlibnl-3.so.200 => .pixi/envs/scalapack/lib/libnl-3.so.200 (0x00007fc855884000)",
       "\tlibrt.so.1 => /usr/lib/librt.so.1 (0x00007fc856284000)",
       "\tlibutil.so.1 => /usr/lib/libutil.so.1 (0x00007fc85627f000)",
-      "\tlibevent_core-2.1.so.7 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/libevent_core-2.1.so.7 (0x00007fc8529c9000)",
-      "\tlibevent_pthreads-2.1.so.7 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/libevent_pthreads-2.1.so.7 (0x00007fc85627a000)",
-      "\tlibhwloc.so.15 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/libhwloc.so.15 (0x00007fc851c22000)",
-      "\tlibpmix.so.2 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/libpmix.so.2 (0x00007fc851800000)",
-      "\tlibkj-async-1.4.0.so => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/libkj-async-1.4.0.so (0x00007fc851b20000)",
-      "\tlibkj-1.4.0.so => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/libkj-1.4.0.so (0x00007fc851a8d000)",
-      "\tlibgfortran.so.5 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/libgfortran.so.5 (0x00007fc851400000)",
-      "\tlibglog.so.2 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/./libglog.so.2 (0x00007fc851a35000)",
-      "\tlibspqr.so.4 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/./libspqr.so.4 (0x00007fc851796000)",
-      "\tlibmetis.so => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/./libmetis.so (0x00007fc85138e000)",
-      "\tlibcholmod.so.5 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/./libcholmod.so.5 (0x00007fc851000000)",
-      "\tlibcrypto.so.3 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/./libcrypto.so.3 (0x00007fc850800000)",
-      "\tlibcurl.so.4 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/./libcurl.so.4 (0x00007fc8512a6000)",
-      "\tlibsz.so.2 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/./libsz.so.2 (0x00007fc855d91000)",
-      "\tlibz.so.1 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/./libz.so.1 (0x00007fc8529ae000)",
-      "\tlibrdmacm.so.1 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/./librdmacm.so.1 (0x00007fc852232000)",
-      "\tlibefa.so.1 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/./libefa.so.1 (0x00007fc852221000)",
-      "\tlibibverbs.so.1 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/./libibverbs.so.1 (0x00007fc851773000)",
-      "\tlibatomic.so.1 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/./libatomic.so.1 (0x00007fc852215000)",
-      "\tlibxml2.so.16 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/./libxml2.so.16 (0x00007fc850ebc000)",
-      "\tlibquadmath.so.0 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/./libquadmath.so.0 (0x00007fc85125e000)",
-      "\tlibgflags.so.2.3 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/././libgflags.so.2.3 (0x00007fc850e90000)",
-      "\tlibsuitesparseconfig.so.7 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/./libsuitesparseconfig.so.7 (0x00007fc8529a8000)",
-      "\tlibamd.so.3 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/./libamd.so.3 (0x00007fc852205000)",
-      "\tlibcolamd.so.3 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/./libcolamd.so.3 (0x00007fc851a2c000)",
-      "\tlibcamd.so.3 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/./libcamd.so.3 (0x00007fc851765000)",
-      "\tlibccolamd.so.3 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/./libccolamd.so.3 (0x00007fc851759000)",
-      "\tlibgomp.so.1 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/./libgomp.so.1 (0x00007fc850e3a000)",
-      "\tlibnghttp2.so.14 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/././libnghttp2.so.14 (0x00007fc8507d4000)",
-      "\tlibssh2.so.1 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/././libssh2.so.1 (0x00007fc850786000)",
-      "\tlibssl.so.3 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/././libssl.so.3 (0x00007fc85068a000)",
-      "\tlibgssapi_krb5.so.2 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/././libgssapi_krb5.so.2 (0x00007fc850636000)",
-      "\tlibzstd.so.1 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/././libzstd.so.1 (0x00007fc85051d000)",
-      "\tlibiconv.so.2 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/././libiconv.so.2 (0x00007fc85040b000)",
-      "\tlibicuuc.so.78 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/././libicuuc.so.78 (0x00007fc850000000)",
-      "\tlibkrb5.so.3 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/./././libkrb5.so.3 (0x00007fc850332000)",
-      "\tlibk5crypto.so.3 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/./././libk5crypto.so.3 (0x00007fc851245000)",
-      "\tlibcom_err.so.3 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/./././libcom_err.so.3 (0x00007fc85123f000)",
-      "\tlibkrb5support.so.0 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/./././libkrb5support.so.0 (0x00007fc850e2c000)",
-      "\tlibkeyutils.so.1 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/./././libkeyutils.so.1 (0x00007fc851238000)",
+      "\tlibevent_core-2.1.so.7 => .pixi/envs/scalapack/lib/libevent_core-2.1.so.7 (0x00007fc8529c9000)",
+      "\tlibevent_pthreads-2.1.so.7 => .pixi/envs/scalapack/lib/libevent_pthreads-2.1.so.7 (0x00007fc85627a000)",
+      "\tlibhwloc.so.15 => .pixi/envs/scalapack/lib/libhwloc.so.15 (0x00007fc851c22000)",
+      "\tlibpmix.so.2 => .pixi/envs/scalapack/lib/libpmix.so.2 (0x00007fc851800000)",
+      "\tlibkj-async-1.4.0.so => .pixi/envs/scalapack/lib/libkj-async-1.4.0.so (0x00007fc851b20000)",
+      "\tlibkj-1.4.0.so => .pixi/envs/scalapack/lib/libkj-1.4.0.so (0x00007fc851a8d000)",
+      "\tlibgfortran.so.5 => .pixi/envs/scalapack/lib/libgfortran.so.5 (0x00007fc851400000)",
+      "\tlibglog.so.2 => .pixi/envs/scalapack/lib/./libglog.so.2 (0x00007fc851a35000)",
+      "\tlibspqr.so.4 => .pixi/envs/scalapack/lib/./libspqr.so.4 (0x00007fc851796000)",
+      "\tlibmetis.so => .pixi/envs/scalapack/lib/./libmetis.so (0x00007fc85138e000)",
+      "\tlibcholmod.so.5 => .pixi/envs/scalapack/lib/./libcholmod.so.5 (0x00007fc851000000)",
+      "\tlibcrypto.so.3 => .pixi/envs/scalapack/lib/./libcrypto.so.3 (0x00007fc850800000)",
+      "\tlibcurl.so.4 => .pixi/envs/scalapack/lib/./libcurl.so.4 (0x00007fc8512a6000)",
+      "\tlibsz.so.2 => .pixi/envs/scalapack/lib/./libsz.so.2 (0x00007fc855d91000)",
+      "\tlibz.so.1 => .pixi/envs/scalapack/lib/./libz.so.1 (0x00007fc8529ae000)",
+      "\tlibrdmacm.so.1 => .pixi/envs/scalapack/lib/./librdmacm.so.1 (0x00007fc852232000)",
+      "\tlibefa.so.1 => .pixi/envs/scalapack/lib/./libefa.so.1 (0x00007fc852221000)",
+      "\tlibibverbs.so.1 => .pixi/envs/scalapack/lib/./libibverbs.so.1 (0x00007fc851773000)",
+      "\tlibatomic.so.1 => .pixi/envs/scalapack/lib/./libatomic.so.1 (0x00007fc852215000)",
+      "\tlibxml2.so.16 => .pixi/envs/scalapack/lib/./libxml2.so.16 (0x00007fc850ebc000)",
+      "\tlibquadmath.so.0 => .pixi/envs/scalapack/lib/./libquadmath.so.0 (0x00007fc85125e000)",
+      "\tlibgflags.so.2.3 => .pixi/envs/scalapack/lib/././libgflags.so.2.3 (0x00007fc850e90000)",
+      "\tlibsuitesparseconfig.so.7 => .pixi/envs/scalapack/lib/./libsuitesparseconfig.so.7 (0x00007fc8529a8000)",
+      "\tlibamd.so.3 => .pixi/envs/scalapack/lib/./libamd.so.3 (0x00007fc852205000)",
+      "\tlibcolamd.so.3 => .pixi/envs/scalapack/lib/./libcolamd.so.3 (0x00007fc851a2c000)",
+      "\tlibcamd.so.3 => .pixi/envs/scalapack/lib/./libcamd.so.3 (0x00007fc851765000)",
+      "\tlibccolamd.so.3 => .pixi/envs/scalapack/lib/./libccolamd.so.3 (0x00007fc851759000)",
+      "\tlibgomp.so.1 => .pixi/envs/scalapack/lib/./libgomp.so.1 (0x00007fc850e3a000)",
+      "\tlibnghttp2.so.14 => .pixi/envs/scalapack/lib/././libnghttp2.so.14 (0x00007fc8507d4000)",
+      "\tlibssh2.so.1 => .pixi/envs/scalapack/lib/././libssh2.so.1 (0x00007fc850786000)",
+      "\tlibssl.so.3 => .pixi/envs/scalapack/lib/././libssl.so.3 (0x00007fc85068a000)",
+      "\tlibgssapi_krb5.so.2 => .pixi/envs/scalapack/lib/././libgssapi_krb5.so.2 (0x00007fc850636000)",
+      "\tlibzstd.so.1 => .pixi/envs/scalapack/lib/././libzstd.so.1 (0x00007fc85051d000)",
+      "\tlibiconv.so.2 => .pixi/envs/scalapack/lib/././libiconv.so.2 (0x00007fc85040b000)",
+      "\tlibicuuc.so.78 => .pixi/envs/scalapack/lib/././libicuuc.so.78 (0x00007fc850000000)",
+      "\tlibkrb5.so.3 => .pixi/envs/scalapack/lib/./././libkrb5.so.3 (0x00007fc850332000)",
+      "\tlibk5crypto.so.3 => .pixi/envs/scalapack/lib/./././libk5crypto.so.3 (0x00007fc851245000)",
+      "\tlibcom_err.so.3 => .pixi/envs/scalapack/lib/./././libcom_err.so.3 (0x00007fc85123f000)",
+      "\tlibkrb5support.so.0 => .pixi/envs/scalapack/lib/./././libkrb5support.so.0 (0x00007fc850e2c000)",
+      "\tlibkeyutils.so.1 => .pixi/envs/scalapack/lib/./././libkeyutils.so.1 (0x00007fc851238000)",
       "\tlibresolv.so.2 => /usr/lib/libresolv.so.2 (0x00007fc850e18000)",
-      "\tlibicudata.so.78 => /home/rgoswami/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack/lib/./././libicudata.so.78 (0x00007fc84e000000)"
+      "\tlibicudata.so.78 => .pixi/envs/scalapack/lib/./././libicudata.so.78 (0x00007fc84e000000)"
     ]
   },
   "cell_policy": {
@@ -714,7 +714,7 @@
     "OPENBLAS_NUM_THREADS": "8"
   },
   "executable": {
-    "path": "/users/home/rog32/hermes-campaign-e5f0b05a/overlay/gprd",
+    "path": "~/hermes-campaign-e5f0b05a/overlay/gprd",
     "sha256": "120c278ddd1a53ad1d8dff46e902c533c04ae84feef60fb8672ee21b8d200456",
     "size": 5175616
   },
@@ -725,7 +725,7 @@
     }
   },
   "inputs": {
-    "path": "/users/home/rog32/hermes-campaign-e5f0b05a/manifests/hermes-inputs-pubcfg.json",
+    "path": "~/hermes-campaign-e5f0b05a/manifests/hermes-inputs-pubcfg.json",
     "sha256": "fae0c1a6da107ce5d6e39c3f7a1d905cbcf05f13cdf9432d2d4b404a3fd27b56",
     "size": 282748
   },
@@ -740,19 +740,19 @@
   },
   "runtime_artifacts": {
     "container_image": {
-      "path": "/users/home/rog32/gprd8.sif",
+      "path": "~/gprd8.sif",
       "sha256": "a3f4ff01b358ebe8ee8103d6a1b31051f06faa54c71874eb5a9cf6f90ad7a47e",
       "size": 566075392
     },
     "libgpr_optim": {
-      "path": "/users/home/rog32/hermes-campaign-e5f0b05a/overlay/libgpr_optim.so",
+      "path": "~/hermes-campaign-e5f0b05a/overlay/libgpr_optim.so",
       "sha256": "fbe8af9f25c5b8849e36a99237944cebca9dc1ac477a13fed61553172871c4fc",
       "size": 5359488
     }
   },
   "schema": "gpr-optim-campaign-v3",
   "scorer": {
-    "path": "/users/home/rog32/hermes-campaign-e5f0b05a/source/bench/repro/campaign_integrity.py",
+    "path": "~/hermes-campaign-e5f0b05a/source/bench/repro/campaign_integrity.py",
     "sha256": "f2fa4e6d769bfc07e84be6604f24898dd79dbfbe53058f0b899ff3808f74719a",
     "size": 102967
   },

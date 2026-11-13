@@ -8,12 +8,12 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=32G
 #SBATCH --time=01:00:00
-#SBATCH --output=/users/home/rog32/wt/gpr_optim/scgfix/ledger-rebuild-%j.out
-#SBATCH --error=/users/home/rog32/wt/gpr_optim/scgfix/ledger-rebuild-%j.err
+#SBATCH --output=wt/gpr_optim/scgfix/ledger-rebuild-%j.out
+#SBATCH --error=wt/gpr_optim/scgfix/ledger-rebuild-%j.err
 set -euo pipefail
 export PATH="/usr/bin:/bin:${HOME}/.pixi/bin:${HOME}/.cargo/bin:${HOME}/.local/bin:${PATH}"
-MAIN="${GPR_OPTIM_REPO:-/users/home/rog32/wt/gpr_optim/main}"
-FIX="${GPR_NEW_BUILD_REPO:-/users/home/rog32/wt/gpr_optim/scgfix}"
+MAIN="${GPR_OPTIM_REPO:-$HOME/wt/gpr_optim/main}"
+FIX="${GPR_NEW_BUILD_REPO:-$HOME/wt/gpr_optim/scgfix}"
 git -C "$FIX" fetch origin
 git -C "$FIX" checkout -f --detach origin/main
 ln -sfn "$MAIN/.pixi" "$FIX/.pixi"

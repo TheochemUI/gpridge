@@ -102,7 +102,7 @@ systems:
   baker_25_hcnh2:                 {kind: neb, reactant: ../baker_neb_fixtures/25_hcnh2/reactant.con,                 product: ../baker_neb_fixtures/25_hcnh2/product.con,                 nimages: 18, converged_force: 0.0514221, max_iterations: 200, idpp: true, use_mmf: true, potential: metatomic, model: bench_data/petmad/pet-mad-s-v1.5.0.pt}
 
 paths:
-  repo: "/home/rgoswami/Git/Github/TheochemUI/gpr_optim"
+  repo: "/abs/path/to/gpr_optim"
   build_dir: "build-terra-current"
   results: "results_flux_baker24"
   pixi_env: "gpu-scalapack"

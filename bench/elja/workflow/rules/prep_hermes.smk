@@ -31,7 +31,7 @@ def _hermes_systems():
 
 _HERMES_ZIP = config.get(
     "hermes_zip",
-    "/users/home/rog32/gprd_zbl/data/sella_si_data.zip",
+    "/abs/path/to/gprd_zbl/data/sella_si_data.zip",
 )
 _PARAMS_TOML = config.get(
     "hermes_params_toml",

@@ -1,6 +1,6 @@
 {
   "construction": "both endpoints are the two ends of the path through the reference saddle",
-  "derived_from": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/baker/reference_saddles",
+  "derived_from": "bench_data/baker/reference_saddles",
   "direction_rule": "the end nearer the reference reactant is the reactant",
   "labels": [
     {

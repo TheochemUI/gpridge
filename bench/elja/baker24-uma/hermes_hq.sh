@@ -8,7 +8,7 @@
 # allocation instead, so a tail of slow cells does not strand the
 # remainder.
 set -euo pipefail
-H=/users/home/rog32/var/scratch/2026-08/hermes-uma
+H=$HOME/var/scratch/2026-08/hermes-uma
 ENVFILE=${ENVFILE:-$H/env_lsprior.sh}
 MANIFEST=${MANIFEST:-$H/manifest/cells.tsv}
 ARM=${ARM:-gp_dimer_lsprior}

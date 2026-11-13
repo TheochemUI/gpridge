@@ -48,7 +48,7 @@ systems:
     model: bench_data/petmad/pet-mad-s-v1.5.0.pt
 
 paths:
-  repo: "/home/rgoswami/Git/Github/TheochemUI/gpr_optim"
+  repo: "/abs/path/to/gpr_optim"
   build_dir: "build-terra-current"
   results: "results_flux_smoke"
   pixi_env: "gpu-scalapack"

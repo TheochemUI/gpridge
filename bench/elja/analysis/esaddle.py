@@ -2,8 +2,8 @@ import subprocess
 import re
 import os
 
-E = "/users/home/rog32/wt/gpr_optim/uma-ua/.pixi/envs/scalapack"
-CLS = "/users/home/rog32/var/scratch/2026-08/uma-baker24-classical"
+E = os.path.expanduser("~/wt/gpr_optim/uma-ua/.pixi/envs/scalapack")
+CLS = os.path.expanduser("~/var/scratch/2026-08/uma-baker24-classical")
 FB = os.path.expanduser("~/uma_fixboard")
 FB2 = os.path.expanduser("~/uma_rest")
 

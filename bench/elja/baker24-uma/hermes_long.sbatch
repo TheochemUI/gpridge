@@ -6,7 +6,7 @@
 #SBATCH --mem=64G
 #SBATCH --time=06:00:00
 #SBATCH --partition=any_cpu
-#SBATCH --output=/users/home/rog32/hermlong-%j.out
+#SBATCH --output=hermlong-%j.out
 set -uo pipefail
 H=$HOME/var/scratch/2026-08/hermes-uma
 source $H/env.sh
