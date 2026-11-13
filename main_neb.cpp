@@ -3858,6 +3858,7 @@ static int runGprn(int argc, char** argv)
     setenv("RAYON_NUM_THREADS", "1", /*overwrite=*/0);
 
     gpr::MpiLifetime mpi_lifetime(argc, argv);
+    pot::resetOracleEvaluations();
 
     auto cli = parseCli(argc, argv);
     gpr::linalg::configureDistributedFactorization(cli.linalg_mode);
@@ -5007,13 +5008,16 @@ static int runGprn(int argc, char** argv)
         result.max_energy_image < result.path->numImages() &&
         !force_stop_stencil) {
         const int calls_before =
-            gpr::neb::reduceOracleProviderCalls(oracle_calls);
+            gpr::neb::reduceOracleProviderCalls(
+                static_cast<int>(pot::oracleEvaluations()));
         const auto stencil = gpr::neb::evaluateCartesianOracleStencil(
             result.path->image(result.max_energy_image).positions,
             cli.oracle_stencil_step, oracle, &config.batch_oracle,
             config.oracle_batch_chunk);
         const int validation_calls =
-            gpr::neb::reduceOracleProviderCalls(oracle_calls) - calls_before;
+            gpr::neb::reduceOracleProviderCalls(
+                static_cast<int>(pot::oracleEvaluations())) -
+            calls_before;
         oracle_call_ledger.recordValidation(validation_calls);
         int written = 1;
         if (writer_rank == 0) {
@@ -5035,7 +5039,8 @@ static int runGprn(int argc, char** argv)
         oracle_stencil_ok = written && stencil.complete();
     }
     const auto oracle_summary = oracle_call_ledger.reconcile(
-        gpr::neb::reduceOracleProviderCalls(oracle_calls));
+        gpr::neb::reduceOracleProviderCalls(
+            static_cast<int>(pot::oracleEvaluations())));
     const int oracle_to_conv = oracle_summary.to_convergence;
     const int total_oracle = oracle_summary.total;
     // A run is only converged if the transition state it REPORTS was

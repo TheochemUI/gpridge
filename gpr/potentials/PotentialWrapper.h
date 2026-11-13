@@ -35,6 +35,25 @@ class PotentialBase;
 
 namespace pot {
 
+/// One count of oracle evaluations for the whole process. It is not a
+/// variable of any search loop: every potential evaluation, including
+/// stencils, refinement probes and escape-path stencils, adds to it.
+/// Nested wrappers count the outermost evaluation once.
+void resetOracleEvaluations() noexcept;
+[[nodiscard]] long oracleEvaluations() noexcept;
+void pushOracleEvaluations(long evaluations) noexcept;
+void popOracleEvaluations() noexcept;
+
+struct OracleEvaluationScope {
+    explicit OracleEvaluationScope(long evaluations)
+    {
+        pushOracleEvaluations(evaluations);
+    }
+    ~OracleEvaluationScope() { popOracleEvaluations(); }
+    OracleEvaluationScope(const OracleEvaluationScope&) = delete;
+    OracleEvaluationScope& operator=(const OracleEvaluationScope&) = delete;
+};
+
 /**
  * @brief Type-erased wrapper around any potential that provides a force()
  * interface.
@@ -97,6 +116,7 @@ public:
                               double* F, double* U, double* energy_noise_rms,
                               double* force_noise_rms, const double* box)
     {
+        const OracleEvaluationScope scope(1);
         m_force_with_uncertainty(N, R, atomicNrs, F, U, energy_noise_rms,
                                  force_noise_rms, box);
     }
@@ -158,6 +178,7 @@ public:
                     const int* atomicNrs, double* F, double* U,
                     const double* box)
     {
+        const OracleEvaluationScope scope(static_cast<long>(B));
         if (m_force_batch_with_uncertainty) {
             m_force_batch_with_uncertainty(N, B, R, atomicNrs, F, U, nullptr,
                                            nullptr, box);
@@ -188,6 +209,7 @@ public:
                                    double* energy_noise, double* force_noise,
                                    const double* box)
     {
+        const OracleEvaluationScope scope(static_cast<long>(B));
         if (m_force_batch_with_uncertainty) {
             m_force_batch_with_uncertainty(N, B, R, atomicNrs, F, U,
                                            energy_noise, force_noise, box);

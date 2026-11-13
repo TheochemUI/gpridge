@@ -132,11 +132,14 @@ struct LazyPotentialOracleState {
                           R.data() + b * stride);
             }
             // A native batch cannot report which points it attempted on
-            // failure, so the submitted group counts in full.
-            oracle_call_counter += static_cast<int>(B);
+            // failure, so the submitted group counts in full. The count
+            // itself lives on the potential, for the whole run.
+            const long calls_before = pot::oracleEvaluations();
             wrapper.forceBatchWithUncertainty(
                 n_atoms, B, R.data(), atomic_numbers.data(), F.data(), U.data(),
                 energy_noise.data(), force_noise.data(), box.data());
+            oracle_call_counter +=
+                static_cast<int>(pot::oracleEvaluations() - calls_before);
             for (std::size_t b = 0; b < B; ++b) {
                 out[b].first = U[b];
                 out[b].second = -Eigen::Map<const Eigen::VectorXd>(
@@ -147,11 +150,13 @@ struct LazyPotentialOracleState {
                 Eigen::VectorXd forces =
                     Eigen::VectorXd::Zero(points[b].size());
                 double energy = 0.0;
-                ++oracle_call_counter;
+                const long calls_before = pot::oracleEvaluations();
                 wrapper.forceWithUncertainty(
                     n_atoms, points[b].data(), atomic_numbers.data(),
                     forces.data(), &energy, &energy_noise[b], &force_noise[b],
                     box.data());
+                oracle_call_counter +=
+                    static_cast<int>(pot::oracleEvaluations() - calls_before);
                 out[b] = {energy, -forces};
             }
         }
