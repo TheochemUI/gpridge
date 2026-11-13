@@ -13,8 +13,10 @@ namespace linalg {
 /// Reproducible runs the tile-ordered kernels: every product inside a tile
 /// runs on one thread in a fixed order, so the results carry the same bits
 /// at every rank and thread count. Library calls the ScaLAPACK (or SLATE)
-/// routines, whose rounding depends on the process grid and on the BLAS
-/// thread count.
+/// routines. In-process Eigen and BLAS products stay on one thread in both
+/// selections: a threaded reduction changes the summation order, and that
+/// changes band and saddle oracle counts between thread counts and between
+/// OpenBLAS and a reference LAPACK.
 enum class DistributedFactorization { Reproducible, Library };
 
 /// Process-wide selection; Reproducible unless configured otherwise.
@@ -50,22 +52,22 @@ parseDistributedFactorization(std::string_view name) noexcept;
 /// numerical work. Keeping the call inside the library reaches private
 /// static BLAS symbols without exposing them to an oracle's BLAS runtime.
 /// The count is a process-wide run parameter. Oracle adapters own OpenMP
-/// configuration for their reproducible compiled kernels. Under the
-/// Reproducible factorization products run on one BLAS and Eigen thread and
-/// the count goes to independent tiles; under Library the BLAS and Eigen
-/// runtimes receive the count.
+/// configuration for their reproducible compiled kernels. Products run on
+/// one BLAS and Eigen thread under both selections, so the rounding of a
+/// product does not follow this count. Under Reproducible the count goes
+/// to independent tiles.
 void configureLinalgThreads(int threads);
 
 /// Thread count of the Eigen and BLAS products alone, leaving the
-/// configured count (configuredLinalgThreads) unchanged. A library-mode call
-/// that runs on the tile kernels sets one product thread for its duration
-/// and restores the configured count after it.
+/// configured count (configuredLinalgThreads) unchanged. Products stay on
+/// one thread: the argument is accepted and ignored, so a caller that
+/// restores "the configured count" cannot turn a threaded reduction back on.
 void configureProductThreads(int threads);
 
 /// Threads one rank devotes to independent tile products of the canonical
 /// factorization and solves. Each product runs on one thread, so the values
 /// do not depend on this count. Under the Library factorization the tiles
-/// run on the calling thread and the BLAS takes the configured count.
+/// stay on the calling thread as well.
 void configureTileThreads(int threads);
 
 }  // namespace linalg
