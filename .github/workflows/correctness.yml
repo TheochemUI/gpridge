@@ -1,0 +1,85 @@
+name: Correctness
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  sanitizers-and-fuzzers:
+    name: Kernel and parser checks under sanitizers
+    runs-on: ubuntu-latest
+    env:
+      ASAN_OPTIONS: halt_on_error=1:detect_leaks=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+      # A short smoke run per parser; longer runs use the same targets and
+      # corpora, see docs/orgmode/development/correctness.org.
+      FUZZ_SECONDS: "60"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Pixi
+        uses: prefix-dev/setup-pixi@v0.9.0
+        with:
+          activate-environment: true
+          cache: true
+          cache-write: ${{ github.event_name == 'push' && github.ref_name == 'main' }}
+
+      - name: Configure the sanitizer and fuzzer build
+        env:
+          CC: clang
+          CXX: clang++
+        run: |
+          meson setup build-sanitize \
+            --buildtype=debugoptimized \
+            -Db_lundef=false \
+            -Db_sanitize=address,undefined \
+            -Ddo_install=false \
+            -Dsimd_baseline= \
+            -Duse_anneal=disabled \
+            -Duse_capnp=true \
+            -Duse_featomic=disabled \
+            -Duse_hdf5=false \
+            -Duse_highway=disabled \
+            -Duse_lammps=disabled \
+            -Duse_readcon=false \
+            -Duse_rgmin=disabled \
+            -Duse_stdpar=disabled \
+            -Dwith_fuzzers=true \
+            -Dwith_ira=false \
+            -Dwith_tests=true \
+            -Drgpot:with_rpc=true
+
+      - name: Build the kernel and parser targets
+        run: |
+          meson compile -C build-sanitize \
+            test_kernel_properties \
+            test_capnp_neb_loader \
+            test_rgpot_factory \
+            fuzz_toml_config \
+            fuzz_binary_config
+
+      - name: Run the kernel and parser tests
+        run: |
+          meson test -C build-sanitize --no-rebuild --print-errorlogs \
+            test_kernel_properties \
+            test_capnp_neb_loader \
+            test_rgpot_factory
+
+      - name: Fuzz the TOML configuration parser
+        run: |
+          mkdir -p build-sanitize/fuzz-corpus/toml
+          ./build-sanitize/tests/fuzz_toml_config \
+            -max_total_time="$FUZZ_SECONDS" \
+            -print_final_stats=1 \
+            build-sanitize/fuzz-corpus/toml \
+            tests/fuzz/corpus/toml
+
+      - name: Fuzz the binary configuration parser
+        run: |
+          mkdir -p build-sanitize/fuzz-corpus/binary
+          ./build-sanitize/tests/fuzz_binary_config \
+            -max_total_time="$FUZZ_SECONDS" \
+            -print_final_stats=1 \
+            build-sanitize/fuzz-corpus/binary \
+            tests/fuzz/corpus/binary

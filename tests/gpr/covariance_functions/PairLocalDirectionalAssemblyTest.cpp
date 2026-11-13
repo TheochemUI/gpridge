@@ -67,12 +67,16 @@ int main()
                     const V direction = V::LinSpaced(
                         parameters.size() + (noise ? 1 : 0), -.7, .45);
                     M directFirst, directSecond, first, second;
+                    // The default is the pair tiles. The reference is the
+                    // channel-pair assembly, including cutoff 0.
+                    model.setPairLocalDirectionalTiles(false);
                     check(
                         model
                             .assembleDirectionalCovarianceDerivativesFromGeometry(
                                 geometry, x, indices, dimensions, direction,
                                 directFirst, directSecond, true));
                     model.setPairLocalDirectionalTiles(true);
+                    model.pair_local_directional_tiles_for_testing_ = 0;
                     check(
                         model
                             .assembleDirectionalCovarianceDerivativesFromGeometry(

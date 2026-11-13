@@ -9,18 +9,35 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
+#include <initializer_list>
+#include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <toml++/toml.hpp>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
 #include "gpr/auxiliary/ForceNorm.h"
 #include "schema/params.capnp.h"
-#include "thirdparty/toml.hpp"
 
 namespace gpr::io {
+
+ConfigValueRangeError::ConfigValueRangeError(std::string key, Reason reason)
+    : std::invalid_argument(
+          std::string(reason == Reason::NotFinite     ? "Non-finite"
+                      : reason == Reason::NotIntegral ? "Fractional"
+                                                      : "Out-of-range") +
+          " value for integer configuration key: " + key),
+      key_(std::move(key)),
+      reason_(reason)
+{
+}
+
 namespace {
 
 const toml::table* tableAt(const toml::table& parent, std::string_view key)
@@ -32,12 +49,66 @@ const toml::table* tableAt(const toml::table& parent, std::string_view key)
                                 std::string(key));
 }
 
+// The allow-list of each table must name exactly the keys that the populate
+// function reads from it.
+void rejectUnknownKeys(const toml::table& table,
+                       std::initializer_list<std::string_view> allowed,
+                       std::string_view context)
+{
+    for (const auto& entry: table) {
+        const std::string_view key = entry.first.str();
+        if (std::find(allowed.begin(), allowed.end(), key) != allowed.end())
+            continue;
+        throw std::invalid_argument(
+            "Unknown configuration key: " +
+            (context.empty() ? std::string() : std::string(context) + ".") +
+            std::string(key));
+    }
+}
+
+// toml++ converts a floating-point node to an integer through int64_t before
+// it compares the value with the range of T, and that conversion is undefined
+// outside [-2^63, 2^63). A number therefore reaches an integer type only after
+// these checks.
+template <class T>
+std::optional<T> checkedValue(const toml::node& node, std::string_view key)
+{
+    if constexpr (!std::is_integral_v<T> || std::is_same_v<T, bool>) {
+        return node.value<T>();
+    } else {
+        using Reason = ConfigValueRangeError::Reason;
+        if (const auto* integer = node.as_integer()) {
+            if (!std::in_range<T>(integer->get()))
+                throw ConfigValueRangeError(std::string(key),
+                                            Reason::OutOfRange);
+            return static_cast<T>(integer->get());
+        }
+        if (const auto* floating = node.as_floating_point()) {
+            const double value = floating->get();
+            if (!std::isfinite(value))
+                throw ConfigValueRangeError(std::string(key),
+                                            Reason::NotFinite);
+            if (std::trunc(value) != value)
+                throw ConfigValueRangeError(std::string(key),
+                                            Reason::NotIntegral);
+            // lowest() is 0 or -2^digits and the first whole number above
+            // max() is 2^digits, so both bounds are exact in binary64.
+            if (value < static_cast<double>(std::numeric_limits<T>::lowest()) ||
+                value >= std::ldexp(1.0, std::numeric_limits<T>::digits))
+                throw ConfigValueRangeError(std::string(key),
+                                            Reason::OutOfRange);
+            return static_cast<T>(value);
+        }
+        return node.value<T>();
+    }
+}
+
 template <class T, class Setter>
 void setIfPresent(const toml::table& table, std::string_view key, Setter setter)
 {
     const auto node = table[key];
     if (!node) return;
-    const auto value = node.template value<T>();
+    const auto value = checkedValue<T>(*node.node(), key);
     if (!value) {
         throw std::invalid_argument(
             "Invalid type or range for configuration key: " + std::string(key));
@@ -143,6 +214,34 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
 {
     const auto* band = tableAt(root, "band");
     if (!band) return;
+    rejectUnknownKeys(*band,
+                      {"nimages",
+                       "mode",
+                       "converged_force",
+                       "convergence_force_norm",
+                       "max_iterations",
+                       "max_inner_iter",
+                       "spring_constant",
+                       "spring_constant_min",
+                       "geometric_spring",
+                       "climbing_image",
+                       "climbing_image_converged_only",
+                       "ci_activation_tol",
+                       "ci_activation_factor",
+                       "idpp",
+                       "sidpp",
+                       "sidpp_alpha",
+                       "sidpp_geodesic",
+                       "geodesic_image_prior",
+                       "endpoint_assign",
+                       "endpoint_assign_kmax",
+                       "midrun_realign",
+                       "reparam_period",
+                       "reparam_tol",
+                       "eon_inner_mode",
+                       "lbfgs",
+                       "mmf"},
+                      "band");
     setIfPresent<int32_t>(*band, "nimages",
                           [&](const auto& value) { neb.setNImages(value); });
     setIfPresent<std::string>(*band, "mode", [&](const auto& value) {
@@ -227,6 +326,12 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
     setIfPresent<bool>(*band, "eon_inner_mode",
                        [&](const auto& value) { neb.setEonInnerMode(value); });
     if (const auto* table = tableAt(*band, "lbfgs")) {
+        rejectUnknownKeys(
+            *table,
+            {"max_move", "memory", "inverse_curvature", "finite_difference",
+             "auto_scale", "angle_reset", "distance_reset", "sketch_history",
+             "sketch_seed", "sketch_h0_rank", "sketch_h0_eps"},
+            "band.lbfgs");
         auto options = neb.getLbfgs();
         setIfPresent<double>(*table, "max_move", [&](const auto& value) {
             options.setMaxMove(value);
@@ -263,6 +368,13 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
         });
     }
     if (const auto* table = tableAt(*band, "mmf")) {
+        rejectUnknownKeys(
+            *table,
+            {"use_mmf", "rg_minmode_dimer", "trigger_force", "trigger_factor",
+             "max_steps", "ci_stability_count", "angle_tol", "max_phases",
+             "max_inner_iter", "max_rot_iter", "eval_image1", "perturb",
+             "keep_improving", "imspe_soft_threshold"},
+            "band.mmf");
         auto options = neb.getMmf();
         setIfPresent<bool>(*table, "use_mmf", [&](const auto& value) {
             options.setUseMmf(value);
@@ -314,6 +426,15 @@ void populateGp(const toml::table& root,
 {
     const auto* table = tableAt(root, "gp");
     if (!table) return;
+    rejectUnknownKeys(
+        *table,
+        {"gp_sigma2", "jitter_sigma2", "noise_sigma2", "no_output_norm",
+         "zbl_prior_mean", "profile_predict_mean", "profile_energy_split",
+         "profile_gradient_split", "hyperparameter_mode",
+         "hyperparameter_objective", "max_iter", "tol_func", "tol_sol",
+         "ls_prior", "principled_nugget", "kappa_max", "hssvd",
+         "scalapack_block_size", "scalapack_nprow"},
+        "gp");
     auto model = params.getGpr();
     setIfPresent<double>(*table, "gp_sigma2",
                          [&](const auto& value) { model.setGpSigma2(value); });
@@ -369,6 +490,12 @@ void populateGp(const toml::table& root,
     setIfPresent<double>(*table, "kappa_max",
                          [&](const auto& value) { hssvd.setKappaMax(value); });
     if (const auto* options = tableAt(*table, "hssvd")) {
+        rejectUnknownKeys(
+            *options,
+            {"use_solver", "use_objective_contractions", "dual_chop_tol",
+             "dual_randomized_sketch", "dual_lapack_rrr",
+             "local_active_set_size", "local_posterior_active_set_size"},
+            "gp.hssvd");
         setIfPresent<bool>(*options, "use_solver", [&](const auto& value) {
             hssvd.setUseSolver(value);
         });
@@ -421,6 +548,10 @@ void populateUncertainty(const toml::table& root,
 {
     const auto* table = tableAt(root, "uncertainty");
     if (!table) return;
+    rejectUnknownKeys(*table,
+                      {"mode", "variance_arm", "rff_features", "accept_tau",
+                       "accept_tau_relative", "inner_unc_relative"},
+                      "uncertainty");
     auto options = params.getUncertainty();
     setIfPresent<std::string>(*table, "mode", [&](const auto& value) {
         options.setMode(parseUncertaintyModeToml(value));
@@ -447,6 +578,12 @@ void populateAcquisition(const toml::table& root,
 {
     const auto* table = tableAt(root, "acquisition");
     if (!table) return;
+    rejectUnknownKeys(*table,
+                      {"kind", "three_phase_picker", "seed_full_chain",
+                       "oie_evals", "per_image_min_train", "per_image_knn",
+                       "imspe_refit_skip_relative_tol", "theta_shift_skip_tol",
+                       "theta_shift_skip_auto"},
+                      "acquisition");
     setIfPresent<std::string>(*table, "kind", [&](const auto& value) {
         neb.setAcquisition(parseAcquisitionToml(value));
     });
@@ -478,6 +615,11 @@ void populateTrust(const toml::table& root, gpr::schema::NebParams::Builder neb)
 {
     const auto* table = tableAt(root, "trust");
     if (!table) return;
+    rejectUnknownKeys(*table,
+                      {"metric", "use_adaptive", "radius", "adaptive_A",
+                       "adaptive_floor", "t_min", "delta_explore", "half_life",
+                       "ratio_at_limit", "scalefree_trust", "scalefree_tau"},
+                      "trust");
     auto options = neb.getTrust();
     setIfPresent<std::string>(*table, "metric", [&](const auto& value) {
         options.setMetric(parseDistanceMetricToml(value));
@@ -517,18 +659,45 @@ void populateTrust(const toml::table& root, gpr::schema::NebParams::Builder neb)
 void populatePotentialStruct(const toml::table& table,
                              capnp::DynamicStruct::Builder output);
 
-capnp::DynamicValue::Reader potentialScalar(const toml::node& node)
+// Cap'n Proto 1.4.0 compares a double with the maximum of a 64-bit integer
+// field after rounding that maximum to binary64, so 2^63 or 2^64 reaches an
+// undefined conversion. A floating-point value for an integer field therefore
+// goes through checkedValue first.
+capnp::DynamicValue::Reader potentialScalar(const toml::node& node,
+                                            capnp::Type type,
+                                            std::string_view key)
 {
     if (const auto* value = node.as_boolean()) return value->get();
     if (const auto* value = node.as_integer()) return value->get();
-    if (const auto* value = node.as_floating_point()) return value->get();
+    if (const auto* value = node.as_floating_point()) {
+        switch (type.which()) {
+            case capnp::schema::Type::INT8:
+                return *checkedValue<int8_t>(node, key);
+            case capnp::schema::Type::INT16:
+                return *checkedValue<int16_t>(node, key);
+            case capnp::schema::Type::INT32:
+                return *checkedValue<int32_t>(node, key);
+            case capnp::schema::Type::INT64:
+                return *checkedValue<int64_t>(node, key);
+            case capnp::schema::Type::UINT8:
+                return *checkedValue<uint8_t>(node, key);
+            case capnp::schema::Type::UINT16:
+                return *checkedValue<uint16_t>(node, key);
+            case capnp::schema::Type::UINT32:
+                return *checkedValue<uint32_t>(node, key);
+            case capnp::schema::Type::UINT64:
+                return *checkedValue<uint64_t>(node, key);
+            default:
+                return value->get();
+        }
+    }
     if (const auto* value = node.as_string())
         return capnp::Text::Reader(value->get());
     throw std::invalid_argument(
         "Potential settings require scalar values, tables or arrays");
 }
 
-void populatePotentialList(const toml::array& values,
+void populatePotentialList(const toml::array& values, std::string_view key,
                            capnp::DynamicList::Builder output)
 {
     for (std::size_t i = 0; i < values.size(); ++i) {
@@ -538,9 +707,11 @@ void populatePotentialList(const toml::array& values,
                                     output[i].as<capnp::DynamicStruct>());
         else if (const auto* list = value.as_array())
             populatePotentialList(
-                *list, output.init(i, list->size()).as<capnp::DynamicList>());
+                *list, key,
+                output.init(i, list->size()).as<capnp::DynamicList>());
         else
-            output.set(i, potentialScalar(value));
+            output.set(i, potentialScalar(
+                              value, output.getSchema().getElementType(), key));
     }
 }
 
@@ -574,10 +745,11 @@ void populatePotentialStruct(const toml::table& table,
                 *nested, output.init(field).as<capnp::DynamicStruct>());
         } else if (const auto* list = value.as_array()) {
             populatePotentialList(
-                *list,
+                *list, key.str(),
                 output.init(field, list->size()).as<capnp::DynamicList>());
         } else {
-            output.set(field, potentialScalar(value));
+            output.set(field,
+                       potentialScalar(value, field.getType(), key.str()));
         }
     }
 }
@@ -587,6 +759,8 @@ void populateOracle(const toml::table& root,
 {
     const auto* oracle = tableAt(root, "oracle");
     if (!oracle) return;
+    rejectUnknownKeys(*oracle, {"potential", "parameters", "metatomic"},
+                      "oracle");
     setIfPresent<std::string>(*oracle, "potential", [&](const auto& value) {
         params.setPotential(value.c_str());
     });
@@ -595,6 +769,10 @@ void populateOracle(const toml::table& root,
                                 capnp::toDynamic(params.initPotentialConfig()));
     const auto* table = tableAt(*oracle, "metatomic");
     if (!table) return;
+    rejectUnknownKeys(*table,
+                      {"model", "device", "rotations", "so3_probe",
+                       "so3_policy", "uncertainty_threshold"},
+                      "oracle.metatomic");
     setIfPresent<std::string>(*table, "model", [&](const auto& value) {
         params.setModel(value.c_str());
     });
@@ -621,6 +799,11 @@ void populateRun(const toml::table& root,
 {
     const auto* table = tableAt(root, "run");
     if (!table) return;
+    rejectUnknownKeys(*table,
+                      {"reactant", "product", "output", "con_output", "seed",
+                       "max_iterations", "converged_force",
+                       "trace_band_history", "trace_con_output", "use_prune"},
+                      "run");
     setIfPresent<std::string>(*table, "reactant", [&](const auto& value) {
         params.setReactant(value.c_str());
     });
@@ -661,6 +844,8 @@ void populateLinalg(const toml::table& root,
 {
     const auto* table = tableAt(root, "linalg");
     if (!table) return;
+    rejectUnknownKeys(*table, {"mode", "threads", "training_product"},
+                      "linalg");
     auto linalg = params.getLinearAlgebra();
     setIfPresent<std::string>(*table, "mode", [&](const auto& value) {
         if (value == "reproducible")
@@ -693,6 +878,10 @@ void loadInputParametersFromToml(const std::string& path,
         throw std::runtime_error("Could not parse TOML configuration '" + path +
                                  "': " + std::string(error.description()));
     }
+    rejectUnknownKeys(root,
+                      {"band", "gp", "uncertainty", "acquisition", "trust",
+                       "oracle", "run", "linalg"},
+                      "");
     auto params = message.initRoot<gpr::schema::InputParameters>();
     params.setSchemaVersion(gpr::schema::CURRENT_SCHEMA_VERSION);
     auto neb = params.getMethod().initNeb();

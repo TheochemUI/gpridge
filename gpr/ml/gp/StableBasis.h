@@ -512,6 +512,9 @@ public:
     Eigen::VectorXd predictEnergyAffine(const Eigen::MatrixXd& Ustar,
                                         const Eigen::MatrixXd& residuals,
                                         const Eigen::VectorXd& b) const;
+    // One row of A_E W. The standardized energy is this row dotted with b.
+    Eigen::VectorXd energyAffineDesignRow(const Eigen::MatrixXd& Ustar,
+                                          const Eigen::MatrixXd& residuals) const;
     Eigen::MatrixXd predictGradientAffine(const Eigen::MatrixXd& Ustar,
                                           const Eigen::MatrixXd& residuals,
                                           const Eigen::MatrixXd& basis,

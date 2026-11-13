@@ -54,7 +54,7 @@ extern "C" {
 
 /** ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 3
+#define GPR_C_ABI_MINOR 5
 
 /** Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -657,6 +657,42 @@ int gpr_model_train(gpr_model_t model, const double* R, const double* E,
                     const double* G, int n_obs, int n_coords);
 
 /**
+ * Zero the train-phase walls. The next train or predict accumulates into
+ * a fresh sample. Any pointer passed to gpr_train_phase_read may be NULL.
+ */
+void gpr_train_phase_reset(void);
+
+/** Iterations the last train ran, or -1 when the model is missing. */
+int gpr_model_fit_iterations(gpr_model_t model);
+/** Stop reason of the last train: tolerances, gradient, budget, numerical. */
+const char* gpr_model_fit_stop_reason(gpr_model_t model);
+
+/**
+ * Read the walls accumulated since the last reset.
+ * factor is the Cholesky factor, solves are the triangular substitutions,
+ * eigen is the stable-basis symmetric eigensolve, kernel is kernel assembly,
+ * hessian is the hyperparameter gradient.
+ */
+void gpr_train_phase_read(double* factor_s, double* solve_s, double* eigen_s,
+                          double* kernel_s, double* hessian_s);
+
+/**
+ * Read the leaves that sit beside the five train walls.
+ * setup is model preparation, descriptor is the dual-kernel features,
+ * posterior is the weight solve after the eigensolve, subset is the
+ * optimization sample, objective is the marginal likelihood, and
+ * condition is the full-data rebuild. Any pointer may be NULL.
+ * objective and condition wrap other leaves. The disjoint coverage sum
+ * is factor, solve, eigen, kernel, gradient, curvature, energy,
+ * schedule, setup, cache, descriptor, posterior, and subset.
+ */
+void gpr_train_phase_read_leaves(double* setup_s, double* descriptor_s,
+                                 double* posterior_s, double* subset_s,
+                                 double* objective_s, double* condition_s,
+                                 double* cache_s, double* curvature_s,
+                                 double* energy_s, double* schedule_s);
+
+/**
  * Incremental update: append observations and retrain.
  */
 int gpr_model_update(gpr_model_t model, const double* R_new,
@@ -674,6 +710,18 @@ int gpr_model_update(gpr_model_t model, const double* R_new,
  */
 int gpr_model_predict(gpr_model_t model, const double* R_query, double* E_out,
                       double* G_out, int n_coords);
+
+/**
+ * Factors of one trained energy prediction.
+ * energy is the library prediction. scale and mean undo the training
+ * standardization of the kernel contraction. kstar and weights hold that
+ * contraction, in the trained factor order, and order receives their
+ * length. capacity is the buffer length for both arrays.
+ */
+int gpr_model_prediction_factors(gpr_model_t model, const double* R_query,
+                                 int n_coords, double* energy, double* scale,
+                                 double* mean, double* kstar, double* weights,
+                                 int capacity, int* order);
 
 /**
  * Predict variance at a query point.
@@ -696,6 +744,23 @@ int gpr_model_predict_full(gpr_model_t model, const double* R_query,
 int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
                             double* E_out, double* G_out, double* var_E_out,
                             double* var_G_out, int n_queries, int n_coords);
+
+/**
+ * Hessian of the posterior mean at a query point.
+ *
+ * H_out is row-major (n_coords x n_coords) and symmetrized. The matrix is
+ * assembled from n_coords actions of the model's mean-Hessian operator, so
+ * it is the second derivative of the same mean that gpr_model_predict
+ * differentiates once. Models without a mean-Hessian operator return
+ * GPR_ERR_UNSUPPORTED.
+ *
+ * @param model    Trained model handle
+ * @param R_query  Positions (n_coords)
+ * @param H_out    Hessian (n_coords * n_coords, caller-allocated)
+ * @param n_coords Coordinate dimension used for training
+ */
+int gpr_model_predict_hessian(gpr_model_t model, const double* R_query,
+                              double* H_out, int n_coords);
 
 /* ======================================================================
  * Section 7: Hyperparameter Access (Tier 2)
@@ -873,16 +938,16 @@ typedef struct {
     int max_oracle_calls;     /**< Input: budget of oracle calls, 0 = none */
     double energy_zero_level; /**< E_saddle + energy_zero_level is the
                                    absolute saddle energy */
-    double certificate_step;  /**< Input (ABI 1.3): Cartesian displacement
+    double certificate_step;  /**< Input (ABI 1.5): Cartesian displacement
                                    of the stencil that certifies the
                                    midpoint the force loop stopped on, in
                                    the coordinate unit. 0, the default,
                                    measures nothing: the search returns at
                                    the force stop */
-    long n_certificate_calls; /**< (ABI 1.3) True oracle evaluations the
+    long n_certificate_calls; /**< (ABI 1.5) True oracle evaluations the
                                    requested certificate spent after the
                                    force stop; not part of n_force_calls */
-    int certified;            /**< (ABI 1.3) 1 when the requested
+    int certified;            /**< (ABI 1.5) 1 when the requested
                                    certificate found one negative mode */
 } gpr_dimer_report_t;
 
@@ -1209,6 +1274,13 @@ const char* gpr_linalg_mode(void);
 
 /** Dense linear-algebra thread count (>= 1). */
 int gpr_set_linalg_threads(int threads);
+
+/**
+ * Nonzero selects Eigen's factor and triangular solves for the next
+ * train. Zero selects the OpenMP panel kernels. The two one-thread
+ * timings are the serial baselines a scaling note reports together.
+ */
+int gpr_set_library_serial(int enabled);
 
 /**
  * Select the product the training matrices use. NULL or "" selects the

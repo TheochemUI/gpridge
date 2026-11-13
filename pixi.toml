@@ -1,6 +1,11 @@
 [workspace]
 name = "gpr_optim"
+# [[[cog
+# from project_version import project_version
+# cog.outl(f'version = "{project_version()}"')
+# ]]]
 version = "0.6.0"
+# [[[end]]]
 description = "Gaussian-process reaction-path and first-order saddle search library"
 authors = ["Rohit Goswami <rog32@hi.is>", "Maxim Masterov", "Satish Kamath"]
 channels = ["conda-forge"]
@@ -81,6 +86,11 @@ myst-parser = ">=4.0,<5"
 sphinx-copybutton = ">=0.5.2,<0.6"
 sphinxcontrib-bibtex = ">=2.6,<3"
 lychee = ">=0.18,<1"
+towncrier = ">=26.9.0,<27"
+cogapp = ">=3.3.0,<4"
+# conda-forge builds cogapp once per python version, and without this floor
+# pixi takes the python 3.13 build and moves the environment off python 3.14.
+python = ">=3.14"
 
 [feature.docs.tasks.setup-doxyrest]
 description = "Clone doxyrest into subprojects"
@@ -161,6 +171,7 @@ polars = ">=1,<2"
 pyyaml = ">=6,<7"
 h5py = ">=3.15.1,<4"
 click = ">=8.1,<9"
+scikit-learn = ">=1.9.1,<2"
 
 [feature.python.pypi-dependencies]
 pycapnp = "==2.1.0"
