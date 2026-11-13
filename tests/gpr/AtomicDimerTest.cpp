@@ -3799,6 +3799,13 @@ TEST(RichardsonCurvatureTest, ExactForQuarticForceAndCertifiesTheSign)
     const double anharmonic_scale =
         (0.5 * (force(h) + force(-h)) - force(0.0)) / h;
     EXPECT_NEAR(anharmonic_scale, b * h + e * h * h * h, 1e-12);
+    // The screen compares against that scale and nothing else.
+    EXPECT_FALSE(
+        gpr::optim::curvatureResolvedByStencil(at_h(0), anharmonic_scale));
+    EXPECT_TRUE(gpr::optim::curvatureResolvedByStencil(0.5, anharmonic_scale));
+    EXPECT_TRUE(gpr::optim::curvatureResolvedByStencil(-0.5, anharmonic_scale));
+    EXPECT_FALSE(gpr::optim::curvatureResolvedByStencil(
+        0.2, std::numeric_limits<double>::quiet_NaN()));
     const auto flipped = [](double s) { return s - 100.0 * s * s * s; };
     const double flipped_step = 0.2;
     const double flipped_central =
@@ -3807,6 +3814,9 @@ TEST(RichardsonCurvatureTest, ExactForQuarticForceAndCertifiesTheSign)
     EXPECT_NEAR(0.5 * (flipped(flipped_step) + flipped(-flipped_step)) -
                     flipped(0.0),
                 0.0, 1e-12);
+    // The screen passes this stencil: its even residual is zero. Only the
+    // third-derivative bound refuses the wrong sign.
+    EXPECT_TRUE(gpr::optim::curvatureResolvedByStencil(flipped_central, 0.0));
     EXPECT_FALSE(gpr::optim::curvatureResolvedByThirdDerivative(
         flipped_central, 600.0, flipped_step));
     EXPECT_TRUE(

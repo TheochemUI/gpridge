@@ -66,6 +66,20 @@ inline RefinedCurvatureSign refinedCurvatureSign(
     return RefinedCurvatureSign::Unresolved;
 }
 
+/// Screen for refining a single-separation curvature: its magnitude against
+/// the stencil's own anharmonicity scale, the even residual
+/// (F(h) + F(-h))/2 - F(0) = b h^2 of the same three measurements over h.
+/// This is not a sign certificate. The even residual is F''(0) h^2 / 2 and
+/// vanishes on a symmetric direction whatever the truncation is; the
+/// certificate is curvatureResolvedByThirdDerivative.
+inline bool curvatureResolvedByStencil(double measured,
+                                       double anharmonic_scale) noexcept
+{
+    if (!std::isfinite(measured)) return false;
+    if (!std::isfinite(anharmonic_scale)) return false;
+    return std::abs(measured) > std::abs(anharmonic_scale);
+}
+
 /// One central difference resolves the sign of the curvature only against
 /// an explicit third-derivative bound. If `|φ'''| ≤ third` on `[-step, step]`,
 /// `|(φ(step) - φ(-step)) / (2 step) - φ'(0)| ≤ third * step² / 6`
