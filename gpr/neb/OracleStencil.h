@@ -129,7 +129,8 @@ struct CartesianStencilRefinement {
 };
 
 /// Write measured gradients in eV/A without Hessian projection or mass
-/// weighting. A refinement record is written beside the central stencil so a
+/// weighting. Schema 1 is the central-difference stencil. Schema 2 is that
+/// stencil plus the refinement probes and the bounds they support, so a
 /// later reader can reach the same index without another oracle call.
 inline void writeCartesianOracleStencil(
     const std::string& path, const CartesianOracleStencil& stencil,
@@ -155,8 +156,12 @@ inline void writeCartesianOracleStencil(
         }
         output << ']';
     };
-    output << "{\"schema_version\":1,\"complete\":"
-           << (stencil.complete() ? "true" : "false")
+    const bool write_refinement =
+        refinement != nullptr && refinement->positions.rows() > 0 &&
+        refinement->positions.cols() == refinement->gradients.cols() &&
+        refinement->positions.rows() == refinement->gradients.rows();
+    output << "{\"schema_version\":" << (write_refinement ? 2 : 1)
+           << ",\"complete\":" << (stencil.complete() ? "true" : "false")
            << ",\"displacement_A\":" << stencil.displacement
            << ",\"wall_s\":" << stencil.wall_seconds
            << ",\"oracle_calls\":" << oracle_calls;
@@ -173,9 +178,7 @@ inline void writeCartesianOracleStencil(
                 [&](auto i) { return stencil.observations.energy[i]; });
     output << ",\"gradients_eV_per_A\":";
     write_rows(stencil.observations.gradient);
-    if (refinement != nullptr && refinement->positions.rows() > 0 &&
-        refinement->positions.cols() == refinement->gradients.cols() &&
-        refinement->positions.rows() == refinement->gradients.rows()) {
+    if (write_refinement) {
         output << ",\"refinement\":{\"positions_A\":";
         write_rows(refinement->positions);
         output << ",\"gradients_eV_per_A\":";

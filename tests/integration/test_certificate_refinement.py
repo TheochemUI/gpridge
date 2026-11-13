@@ -1,9 +1,9 @@
 """The driver, analyze_saddle and validate_saddle share one index verdict.
 
 A soft positive mode inside the antisymmetric residual is not index one
-until the refinement probes are part of the evidence. Without those probes
-the verdict stays unresolved. With them, the live analysis and the file
-reader agree, and the reader makes no new oracle call.
+until the refinement probes are part of the evidence. Schema 2 carries
+those probes. Schema 1 is the central stencil, so the same probes do not
+count and the mode stays unresolved. The reader makes no new oracle call.
 """
 
 import json
@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 from ase import Atoms
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
@@ -102,6 +103,7 @@ def test_driver_analysis_and_validator_agree_on_stored_probes(tmp_path, monkeypa
 
     atoms.set_positions([[0, 0, 0], [1, 0, 0], [0.2, 0.9, 0]])
     stencil = _central_stencil(atoms)
+    stencil["schema_version"] = 2
     stencil["refinement"] = {
         "positions_A": probes.tolist(),
         "gradients_eV_per_A": gradients_of(probes).tolist(),
@@ -114,6 +116,7 @@ def test_driver_analysis_and_validator_agree_on_stored_probes(tmp_path, monkeypa
     path = tmp_path / "oracle-stencil.json"
     path.write_text(json.dumps(stencil))
     stored = OracleStencilCalculator(path)
+    assert stored.schema_version == 2
     assert stored.refinement["first_order"] is True
 
     monkeypatch.setattr(sys, "argv", ["validate_saddle", "--oracle-stencil", str(path)])
@@ -124,10 +127,30 @@ def test_driver_analysis_and_validator_agree_on_stored_probes(tmp_path, monkeypa
     assert verdict["n_unresolved_vibrational_modes"] == 0
     assert verdict["oracle_stencil"]["additional_oracle_calls"] == 0
 
+    # Schema 1 is the central stencil. The same probes are not evidence there.
+    legacy = dict(stencil)
+    legacy["schema_version"] = 1
+    legacy_path = tmp_path / "schema1.json"
+    legacy_path.write_text(json.dumps(legacy))
+    ignored = OracleStencilCalculator(legacy_path)
+    assert ignored.schema_version == 1
+    assert ignored.refinement is None
+    monkeypatch.setattr(
+        sys, "argv", ["validate_saddle", "--oracle-stencil", str(legacy_path)]
+    )
+    assert main() == 0
+    legacy_verdict = json.loads(capsys.readouterr().out)
+    assert legacy_verdict["n_imaginary"] == 1
+    assert legacy_verdict["n_unresolved_vibrational_modes"] >= 1
+    assert legacy_verdict["is_first_order_saddle"] is False
+    assert legacy_verdict["oracle_stencil"]["additional_oracle_calls"] == 0
+
     # Before the probes are stored, the same central stencil is refused.
-    del stencil["refinement"]
+    bare_stencil = dict(stencil)
+    bare_stencil["schema_version"] = 1
+    del bare_stencil["refinement"]
     bare = tmp_path / "bare.json"
-    bare.write_text(json.dumps(stencil))
+    bare.write_text(json.dumps(bare_stencil))
     monkeypatch.setattr(sys, "argv", ["validate_saddle", "--oracle-stencil", str(bare)])
     assert main() == 0
     refused = json.loads(capsys.readouterr().out)
@@ -135,3 +158,10 @@ def test_driver_analysis_and_validator_agree_on_stored_probes(tmp_path, monkeypa
     assert refused["n_unresolved_vibrational_modes"] >= 1
     assert refused["is_first_order_saddle"] is False
     assert refused["oracle_stencil"]["additional_oracle_calls"] == 0
+
+    unknown = dict(stencil)
+    unknown["schema_version"] = 3
+    unknown_path = tmp_path / "schema3.json"
+    unknown_path.write_text(json.dumps(unknown))
+    with pytest.raises(ValueError, match="unsupported"):
+        OracleStencilCalculator(unknown_path)
