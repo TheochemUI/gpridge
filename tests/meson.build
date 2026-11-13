@@ -834,6 +834,7 @@ test_array = [  #
     ],
     ['test_cusolver_eigh', files('gpr/linalg/CusolverEighTest.cpp')],
     ['test_two_stage_eigen', files('gpr/linalg/TwoStageEigenTest.cpp')],
+    ['test_lapack_saddle_count', files('gpr/linalg/LapackSaddleCountTest.cpp')],
     ['test_arrowhead_eigen', files('gpr/linalg/ArrowheadEigenTest.cpp')],
     ['test_irc_driver', files('gpr/irc/IRCDriverTest.cpp')],
     [

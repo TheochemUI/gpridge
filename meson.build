@@ -280,6 +280,21 @@ if get_option('use_openblas')
         openblas_dep = dependency('openblas', required: true)
         gpr_optim_deps += openblas_dep
     endif
+else
+    # dsyevr_ and dsbevd_ are ordinary link references, not a dlopen of
+    # whatever liblapack.so the loader finds. A build without OpenBLAS
+    # takes the reference LAPACK.
+    _ref_lapack = cpp_compiler.find_library('lapack', required: false)
+    _ref_blas = cpp_compiler.find_library('blas', required: false)
+    if not _ref_lapack.found()
+        error(
+            'use_openblas=false needs the reference LAPACK (liblapack and libblas) for dsyevr_ and dsbevd_.',
+        )
+    endif
+    gpr_optim_deps += _ref_lapack
+    if _ref_blas.found()
+        gpr_optim_deps += _ref_blas
+    endif
 endif
 
 linalg_backend = get_option('linalg_backend')
