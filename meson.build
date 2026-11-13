@@ -660,6 +660,11 @@ environment_runtime_link_args = [
     '-Wl,-u,__cxa_finalize',
     '-Wl,-u,__pthread_key_create',
     '-Wl,-u,_environ',
+    # libasan intercepts the fixture's libc calls, so --as-needed drops
+    # libc and crtbegin's __cxa_finalize is left undefined.
+    '-Wl,--no-as-needed',
+    '-lc',
+    '-lpthread',
 ]
 stdpar_gpu_compiler = find_program(
     'nvc++',
