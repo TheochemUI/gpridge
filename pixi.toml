@@ -307,7 +307,7 @@ coq-all = { depends-on = ["coq-kernel", "coq-deriv", "coq-posterior", "coq-appro
 
 # Lean 4 / lake. Mirror of the install-mpip pattern: bash script
 # downloads elan into .pixi/lean-tools/, no system writes; lake build
-# pulls Mathlib v4.15.0 on first invocation (~5 min on rg.terra),
+# pulls Mathlib v4.15.0 on first invocation (~5 min on a workstation),
 # subsequent builds are incremental. Network access required for
 # install + first build.
 install-lean = { cmd = "bash scripts/install_lean_pixi.sh" }
@@ -441,7 +441,7 @@ nanobind = ">=2.10.2,<3"
 meson-python = ">=0.19.0,<0.20"
 pip = ">=26.0.1,<27"
 # Conda-forge C/C++ toolchain. Without an explicit gxx the env relies
-# on the system g++, which exists on rg.terra (Arch login) but not on
+# on the system g++, which exists on an Arch workstation but not on
 # stripped HPC compute nodes (e.g. elja's any_cpu Slurm partition).
 # Pin the runtime gcc the conda-forge openmpi feature was built
 # against, then install the matching C and C++ frontends.

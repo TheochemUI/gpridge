@@ -1,5 +1,5 @@
-# GPU FireWorker on rg.terra (RTX 5070). Pulls Baker gprn rockets.
-name: rgam5terra-gpu
+# GPU FireWorker on a workstation (RTX 5070). Pulls Baker gprn rockets.
+name: baker-gpu-worker
 category: baker_gpu
 # Must be a JSON *string* for FWorker.from_file (not a YAML mapping).
 query: '{}'

@@ -6,7 +6,7 @@
 # do not cite its results as the recorded best board.
 #
 # Full Baker 24 under Flux-in-Slurm (terra pilot / Elja-capable).
-# Model: pet-mad-s (vault 2026-06-13: xs PES too rough for GP-OIE Baker).
+# Model: pet-mad-s (the xs PES is too rough for GP-OIE Baker).
 # max_iterations: 200 (CLI default scale; 70 was Phase-1 thrash cap).
 # Paths default to terra; override --config paths.repo=... on Elja.
 #

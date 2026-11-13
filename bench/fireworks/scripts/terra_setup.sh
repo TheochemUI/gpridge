@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-time / idempotent FireWorks + Mongo + pixi GPU build on rg.terra.
+# One-time / idempotent FireWorks + Mongo + pixi GPU build on the workstation.
 set -euo pipefail
 REPO="${GPR_OPTIM_ROOT:-$HOME/Git/Github/TheochemUI/gpr_optim}"
 FW_CFG="$REPO/bench/fireworks/config"
