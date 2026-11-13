@@ -1,4 +1,8 @@
-[wrap-git]
-url = https://github.com/lode-org/readcon-core.git
+[wrap-file]
+directory = readcon-core-1465d5344f2dfa2dc64e60d063739e33f58c3745
 # CON 3.1, physical units, indexed trajectories and parallel frame boundaries.
-revision = 1465d5344f2dfa2dc64e60d063739e33f58c3745
+# The archive of commit 1465d534, whose Cargo.lock pins every crate by its
+# checksum. The build script passes --locked to cargo when that file exists.
+source_url = https://github.com/lode-org/readcon-core/archive/1465d5344f2dfa2dc64e60d063739e33f58c3745.tar.gz
+source_filename = readcon-core-1465d5344f2dfa2dc64e60d063739e33f58c3745.tar.gz
+source_hash = d4b17e5bb0e21e03d4a343d862dab003e1a6430604c420761d5bc492fdb744b4
