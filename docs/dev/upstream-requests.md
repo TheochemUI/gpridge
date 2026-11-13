@@ -76,10 +76,12 @@ when it collapses them.
 
 ## rgmin
 
-`rgmin_solver_search_direction` writes `-g` when the session has no
-pairs. The band and dimer L-BFGS apply a scalar `H0`, and sometimes a
-caller-supplied operator, including on empty history. They also form
-the direction from a subset of the stored pairs.
+This request goes to rgmin. `rgmin_solver_search_direction` writes
+`-g` when the session has no pairs. The band and dimer L-BFGS apply a
+scalar `H0`, and sometimes a caller-supplied operator, including on
+empty history. They also form the direction from a subset of the stored
+pairs. Once rgmin takes that `H0`, gpridge deletes
+`gpr/optimization/LBFGS.cpp:twoLoopRecursion` and the callers.
 
 ```c
 /* s and y are n_pairs * n, oldest pair first. rho has n_pairs entries;
