@@ -67,6 +67,31 @@ class OracleStencilCalculator(Calculator):
             raise ValueError("measurements do not form a complete Cartesian stencil")
         self.oracle_calls = 0
         self._used = set()
+        self.refinement = None
+        if "refinement" in data:
+            block = data["refinement"]
+            positions = np.asarray(block["positions_A"], dtype=float)
+            gradients = np.asarray(block["gradients_eV_per_A"], dtype=float)
+            if (
+                positions.ndim != 2
+                or gradients.shape != positions.shape
+                or positions.shape[1] != dimension
+                or positions.shape[0] == 0
+                or not np.isfinite(positions).all()
+                or not np.isfinite(gradients).all()
+                or type(block["first_order"]) is not bool
+                or type(block["higher_order"]) is not bool
+            ):
+                raise ValueError("invalid stored index-refinement probes")
+            self.refinement = {
+                "positions": positions,
+                "gradients": gradients,
+                "negative_upper": float(block["negative_upper"]),
+                "positive_lower": float(block["positive_lower"]),
+                "negative_pair_upper": float(block["negative_pair_upper"]),
+                "first_order": block["first_order"],
+                "higher_order": block["higher_order"],
+            }
 
     @property
     def measurements_used(self):
@@ -103,6 +128,45 @@ class OracleStencilCalculator(Calculator):
             "forces": -self.gradients[index].reshape(-1, 3).copy(),
         }
         self._used.add(index)
+
+    def stored_refinement_evaluator(self):
+        """Serve the driver's stored probes. None when the file has none.
+
+        A missing block leaves the coarse stencil unresolved. A block that
+        does not contain a requested probe is incomplete evidence.
+        """
+        if self.refinement is None:
+            return None
+        positions = np.vstack((self.positions, self.refinement["positions"]))
+        gradients = np.vstack((self.gradients, self.refinement["gradients"]))
+        # The driver's Eigen modes and this reader's LAPACK modes agree to
+        # far less than a stencil step. A reused axis sample can also sit in
+        # both the central stencil and the refinement block.
+        tolerance = max(self._tolerance, 1e-8)
+
+        def evaluate(requested):
+            rows = []
+            for point in np.asarray(requested, dtype=float):
+                flat = np.asarray(point, dtype=float).ravel()
+                matches = np.flatnonzero(
+                    np.max(np.abs(positions - flat), axis=1) <= tolerance
+                )
+                if len(matches) == 0:
+                    raise ValueError(
+                        "stored refinement does not contain the requested probe"
+                    )
+                chosen = gradients[matches]
+                if (
+                    len(matches) > 1
+                    and np.max(np.abs(chosen - chosen[:1])) > tolerance
+                ):
+                    raise ValueError(
+                        "stored refinement probes disagree at one geometry"
+                    )
+                rows.append(chosen[0].copy())
+            return np.asarray(rows, dtype=float)
+
+        return evaluate
 
     def close(self):
         """Match the lifecycle of a live oracle without owning a native handle."""

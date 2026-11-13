@@ -3481,6 +3481,16 @@ struct GPNEBResult {
     double force_stop_displacement = 0.0;
     bool force_stop_center_reused = false;
     double force_stop_wall_s = 0.0;
+    /// Mode probes from certifyAdaptiveStencilIndex, rows of positions and
+    /// gradients, plus the bounds that fixed the index. Empty when that
+    /// refinement was not run.
+    Eigen::MatrixXd force_stop_refinement_positions;
+    Eigen::MatrixXd force_stop_refinement_gradients;
+    double force_stop_negative_upper = 0.0;
+    double force_stop_positive_lower = 0.0;
+    double force_stop_negative_pair_upper = 0.0;
+    bool force_stop_refinement_recorded = false;
+    bool force_stop_refinement_higher_order = false;
     // Algorithmic cost: endpoints + initial design + outer-iter
     // acquisitions. Excludes validation pass.
     int oracle_calls_to_convergence() const
