@@ -2,7 +2,7 @@
   "context": {
     "date": "2026-04-14T00:44:21+02:00",
     "host_name": "rgx1gen11",
-    "executable": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench-pixi-release/benchmarks/bench_distance",
+    "executable": "bench-pixi-release/benchmarks/bench_distance",
     "num_cpus": 12,
     "mhz_per_cpu": 5200,
     "cpu_scaling_enabled": true,
