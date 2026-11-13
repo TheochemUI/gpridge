@@ -35,6 +35,7 @@ real(c_double) :: tp_hyperprior_a = 1.0d-20
 real(c_double) :: tp_hyperprior_b = 1.0d-20
 integer(c_int) :: use_zbl_prior_mean = 0
 integer(c_int) :: use_ff_prior_mean = 0
+integer(c_int) :: use_rgpot_prior_mean = 0
 #+end_src
 
 ** ~NEBConfig~
@@ -91,6 +92,7 @@ integer(c_int) :: lbfgs_distance_reset = 1
 integer(c_int) :: reparam_period = 0
 real(c_double) :: reparam_tol = -1.0d0
 integer(c_int) :: use_ff_prior_mean = 0
+integer(c_int) :: use_rgpot_prior_mean = 0
 #+end_src
 
 ** ~MinimizeConfig~
@@ -165,6 +167,7 @@ real(c_double) :: es_t_min = 0.15d0
 real(c_double) :: es_delta_explore = 0.35d0
 integer(c_int) :: es_half_life = 50
 integer(c_int) :: use_ff_prior_mean = 0
+integer(c_int) :: use_rgpot_prior_mean = 0
 #+end_src
 
 ** ~DimerReport~

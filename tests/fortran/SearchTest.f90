@@ -110,6 +110,9 @@ program search_test
       error stop 'es_half_life default'
   if (library_defaults%use_ff_prior_mean /= dimer_config%use_ff_prior_mean) &
       error stop 'use_ff_prior_mean default'
+  if (library_defaults%use_rgpot_prior_mean /= &
+      dimer_config%use_rgpot_prior_mean) &
+      error stop 'use_rgpot_prior_mean default'
 
   ! Muller-Brown NEB from minimum A to minimum B.
   neb_config%mode = GPR_NEB_STANDARD

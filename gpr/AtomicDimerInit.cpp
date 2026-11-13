@@ -167,6 +167,7 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
         gpr_model->setModelProfile(self_owned_model_profile_);
         gpr_model->setUseZBLPriorMean(self_owned_use_zbl_prior_mean_);
         gpr_model->setUseFFPriorMean(self_owned_use_ff_prior_mean_);
+        gpr_model->setUseRgpotPriorMean(self_owned_use_rgpot_prior_mean_);
     }
 
     transition_param.step_length = parameters.param_trans.value[0];

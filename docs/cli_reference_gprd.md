@@ -124,6 +124,7 @@ The table lists every option the executable accepts, in the order `--help` print
 | `--gp-output-scale-floor` | `[BOOL]` | bool | floor the output standardization scale at the energy the gradient data imply [true\|false] (default=false) |
 | `--gp-zbl-prior-mean` | `[BOOL]` | bool | gp-zbl-prior-mean [true\|false] (bare=true) |
 | `--gp-ff-prior-mean` | `[BOOL]` | bool | gp-ff-prior-mean [true\|false] (bare=true); Teng Morse force-field prior, default off |
+| `--gp-rgpot-prior-mean` | `[BOOL]` | bool | gp-rgpot-prior-mean [true\|false] (bare=true); rgpot Lennard-Jones prior mean, default off |
 | `--gp-pair-cutoff` | `ANGSTROM` | float | Sexpat cutoff radius; zero keeps unbounded pairs |
 | `--gp-pair-cutoff-width` | `ANGSTROM` | float | C2 shell width; zero selects min(1 A, cutoff / 5) |
 | `--gp-learn-noise` | `[BOOL]` | bool | gp-learn-noise [true\|false] (bare=true); learn the likelihood noise under the NLML objective |

@@ -296,6 +296,7 @@ typedef struct {
     double tp_hyperprior_b; /**< TP inverse-gamma scale. Default: 1e-20 */
     int use_zbl_prior_mean; /**< Residual ZBL GP prior mean. Default: 0 */
     int use_ff_prior_mean;  /**< Teng Morse FF prior mean. Default: 0 */
+    int use_rgpot_prior_mean; /**< rgpot Lennard-Jones prior mean. Default: 0 */
 } gpr_model_config_t;
 
 gpr_model_config_t gpr_model_config_defaults(void);
@@ -421,6 +422,7 @@ typedef struct {
     int es_half_life;      /**< Adaptive threshold half-life in observations.
                               Default: 50 */
     int use_ff_prior_mean; /**< Teng Morse FF prior mean. Default: 0 */
+    int use_rgpot_prior_mean; /**< rgpot Lennard-Jones prior mean. Default: 0 */
 } gpr_dimer_config_t;
 
 /**
@@ -578,6 +580,7 @@ typedef struct {
     double reparam_tol;    /**< Legacy spacing control, retained for ABI
                               compatibility. Default: -1 */
     int use_ff_prior_mean; /**< Teng Morse FF prior mean. Default: 0 */
+    int use_rgpot_prior_mean; /**< rgpot Lennard-Jones prior mean. Default: 0 */
 
 } gpr_neb_config_t;
 

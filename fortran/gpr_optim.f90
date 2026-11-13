@@ -399,6 +399,7 @@ module gpr_optim
     real(c_double) :: tp_hyperprior_b = 1.0d-20
     integer(c_int) :: use_zbl_prior_mean = 0
     integer(c_int) :: use_ff_prior_mean = 0
+    integer(c_int) :: use_rgpot_prior_mean = 0
   end type
 
   !> NEB search configuration. Field order matches gpr_neb_config_t;
@@ -452,6 +453,7 @@ module gpr_optim
     integer(c_int) :: reparam_period = 0
     real(c_double) :: reparam_tol = -1.0d0
     integer(c_int) :: use_ff_prior_mean = 0
+    integer(c_int) :: use_rgpot_prior_mean = 0
   end type
 
   !> Minimizer configuration (gpr_minimize_config_t). The initializers
@@ -518,6 +520,7 @@ module gpr_optim
     real(c_double) :: es_delta_explore = 0.35d0
     integer(c_int) :: es_half_life = 50
     integer(c_int) :: use_ff_prior_mean = 0
+    integer(c_int) :: use_rgpot_prior_mean = 0
   end type
 
   !> Outcome of a dimer search (gpr_dimer_report_t). max_oracle_calls is

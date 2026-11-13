@@ -267,6 +267,7 @@ bool GaussianProcessRegression::atomicEnvironmentPosteriorBuilt() const
                lik_gaussian->geometryNoiseRevision() &&
            atomic_environment_zbl_mean_ == use_zbl_prior_mean_ &&
            atomic_environment_ff_mean_ == use_ff_prior_mean_ &&
+           atomic_environment_rgpot_mean_ == use_rgpot_prior_mean_ &&
            atomic_environment_prior_mean_statistic_ == prior_mean_statistic_;
 }
 
@@ -514,6 +515,7 @@ void GaussianProcessRegression::fitAtomicEnvironmentModel(
     atomic_environment_noise_revision_ = lik_gaussian->geometryNoiseRevision();
     atomic_environment_zbl_mean_ = use_zbl_prior_mean_;
     atomic_environment_ff_mean_ = use_ff_prior_mean_;
+    atomic_environment_rgpot_mean_ = use_rgpot_prior_mean_;
     atomic_environment_prior_mean_statistic_ = prior_mean_statistic_;
     if (report_level >= 1 && context.rank == 0)
         log_man << "Atomic environment posterior: configurations=" << count

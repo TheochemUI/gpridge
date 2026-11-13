@@ -33,6 +33,7 @@
 #include "../../../gpr/ml/gp/Helpers.h"
 #include "../../../gpr/observation_models/LikGaussian.h"
 #include "../../../gpr/prior/CovalentBondPrior.h"
+#include "../../../gpr/prior/RgpotLjPriorMean.h"
 #include "../../../gpr/prior/ZBLPriorMean.h"
 #include "gpr/StartupReport.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
@@ -1150,6 +1151,56 @@ TEST_F(GaussianProcessRegressionTest,
                 std::abs(expected.energy) * 1.0e-12);
     EXPECT_TRUE(query.G.isApprox(expected.gradient,
                                  expected.gradient.norm() * 1.0e-12));
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       RgpotLjPriorMeanPredictsTheScaledKernelForZeroResidualTargets)
+{
+    const gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    gpr::priors::RgpotLjPriorMean prior(cfg);
+    ASSERT_TRUE(prior.active());
+    const std::vector<double> distances{0.50, 0.80, 1.20};
+    gpr::Observation obs;
+    obs.R.resize(3, 6);
+    obs.E.resize(3, 1);
+    obs.G.resize(3, 6);
+    for (Eigen::Index row = 0; row < 3; ++row) {
+        obs.R.row(row) = h2ZblPositions(distances[static_cast<std::size_t>(row)]);
+        double energy = 0.0;
+        double gradient[6];
+        const double sigma = gpr::priors::RgpotLjPriorMean::atomSigma(1);
+        const double sigmas[2] = {sigma, sigma};
+        ASSERT_EQ(rgpot_lj_arithmetic_gradient(sigmas, -1.0, 2,
+                                               obs.R.row(row).data(), &energy,
+                                               gradient),
+                  0);
+        obs.E(row, 0) = energy;
+        for (int k = 0; k < 6; ++k) obs.G(row, k) = gradient[k];
+    }
+    prior.fitScale(obs.R, obs.E.rows(), obs.E.col(0));
+    ASSERT_NEAR(prior.scale(), 1.0, 1.0e-12);
+
+    gpr::InputParameters params;
+    this->initialize(params, cfg);
+    this->setUseRgpotPriorMean(true);
+    this->setDisableOutputNormalization(true);
+    this->setHyperparameters(obs, cfg);
+    this->updateModelWithFullData(obs);
+
+    gpr::Observation query;
+    query.R.resize(1, 6);
+    query.R.row(0) = h2ZblPositions(0.70);
+    query.E.resize(1, 1);
+    query.E.setZero();
+    query.G.resize(1, 6);
+    query.G.setZero();
+    this->calculatePotentialDispatched(query);
+
+    const auto expected = prior.evaluate(query.R.row(0));
+    EXPECT_NEAR(query.E(0, 0), expected.energy,
+                std::abs(expected.energy) * 1.0e-8 + 1.0e-10);
+    EXPECT_NEAR((query.G - expected.gradient).norm(), 0.0,
+                expected.gradient.norm() * 1.0e-8 + 1.0e-10);
 }
 
 TEST_F(GaussianProcessRegressionTest,

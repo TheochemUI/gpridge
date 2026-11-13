@@ -42,6 +42,7 @@
 #include "../covariance_functions/SexpatCF.h"
 #include "../observation_models/LikGaussian.h"
 #include "../prior/MorsePriorMean.h"
+#include "../prior/RgpotLjPriorMean.h"
 #include "../prior/PopulationPrior.h"
 #include "../prior/ZBLPriorMean.h"
 #include "BayesianModelAveraging.h"  // for BMAPrediction (out-param of runBMAGrid)
@@ -1682,6 +1683,20 @@ public:
     [[nodiscard]] bool getUseFFPriorMean() const noexcept
     {
         return use_ff_prior_mean_;
+    }
+
+    /// Heterogeneous Lennard-Jones prior from rgpot's pair kernel, scaled
+    /// by the Kennedy–O'Hagan coefficient of the training energies. Default
+    /// off. When the scale engages it takes the residual, ahead of the
+    /// Morse and ZBL means, so the three are not stacked.
+    void setUseRgpotPriorMean(bool use)
+    {
+        use_rgpot_prior_mean_ = use;
+        configureRgpotPriorMean(atoms_config);
+    }
+    [[nodiscard]] bool getUseRgpotPriorMean() const noexcept
+    {
+        return use_rgpot_prior_mean_;
     }
 
     void setLogTrainingGeometry(bool enabled) noexcept
@@ -3353,6 +3368,7 @@ private:
     std::uint64_t atomic_environment_noise_revision_ = 0;
     bool atomic_environment_zbl_mean_ = false;
     bool atomic_environment_ff_mean_ = false;
+    bool atomic_environment_rgpot_mean_ = false;
     PriorMeanStatistic atomic_environment_prior_mean_statistic_ =
         PriorMeanStatistic::Mean;
     void fitAtomicEnvironmentModel(const Observation& observations,
@@ -3892,7 +3908,10 @@ private:
     std::unique_ptr<priors::ZBLPriorMean> zbl_prior_mean_;
     bool use_ff_prior_mean_ = false;
     std::unique_ptr<priors::MorsePriorMean> ff_prior_mean_;
+    bool use_rgpot_prior_mean_ = false;
+    std::unique_ptr<priors::RgpotLjPriorMean> rgpot_prior_mean_;
     void configureZBLPriorMean(const AtomsConfiguration& conf_info);
+    void configureRgpotPriorMean(const AtomsConfiguration& conf_info);
     void configureFFPriorMean(const AtomsConfiguration& conf_info);
     [[nodiscard]] bool zblPriorMeanActive() const noexcept
     {
@@ -3903,11 +3922,20 @@ private:
     {
         return use_ff_prior_mean_ && ff_prior_mean_ && ff_prior_mean_->active();
     }
-    /// Morse/FF takes precedence so both-on does not stack nuclear + chemical.
+    [[nodiscard]] bool rgpotPriorEngaged() const noexcept
+    {
+        return use_rgpot_prior_mean_ && rgpot_prior_mean_ &&
+               rgpot_prior_mean_->engaged();
+    }
+    /// The engaged rgpot scale takes the residual; otherwise Morse, then
+    /// ZBL. One mean, never a stack.
     [[nodiscard]] bool priorMeanActive() const noexcept
     {
-        return ffPriorMeanActive() || zblPriorMeanActive();
+        return rgpotPriorEngaged() || ffPriorMeanActive() ||
+               zblPriorMeanActive();
     }
+    [[nodiscard]] std::vector<priors::PriorHessianPair> activePriorHessianPairs(
+        const Eigen::RowVectorXd& positions) const;
     void subtractPriorMeanFromTargets(const Coord& positions,
                                       Eigen::Index energy_count,
                                       Eigen::VectorXd& targets) const;

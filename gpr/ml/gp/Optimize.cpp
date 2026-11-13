@@ -3594,6 +3594,7 @@ void GaussianProcessRegression::updateConfiguration(
     if (changed_pair_hierarchy) configureLengthScaleTies(conf_info);
     configureZBLPriorMean(conf_info);
     configureFFPriorMean(conf_info);
+    configureRgpotPriorMean(conf_info);
 
     if (sexpat_cov_func != nullptr) {
         sexpat_cov_func->setConfInfo(conf_info);

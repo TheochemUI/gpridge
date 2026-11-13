@@ -2136,6 +2136,10 @@ public:
     {
         self_owned_use_ff_prior_mean_ = use;
     }
+    void setSelfOwnedUseRgpotPriorMean(bool use) noexcept
+    {
+        self_owned_use_rgpot_prior_mean_ = use;
+    }
     [[nodiscard]] double getAlignmentAbortTol() const noexcept
     {
         return alignment_abort_tol_;
@@ -2300,6 +2304,7 @@ private:
         gpr::GPModelProfile::EXTENDED;
     bool self_owned_use_zbl_prior_mean_ = false;
     bool self_owned_use_ff_prior_mean_ = false;
+    bool self_owned_use_rgpot_prior_mean_ = false;
     double alignment_abort_tol_ = 0.0;
     bool abort_on_degenerate_probes_ = false;
     gpr::Index_t max_oracle_calls_ = 0;

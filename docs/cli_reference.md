@@ -263,6 +263,7 @@ trust metric, and training-chain seeding.
 | `--gp-prior-mean-statistic <mean\|max>` | string | mean | Statistic of the residual training energies the GP reverts to away from its data. mean lets a surrogate relaxation find lower energy along every coordinate the rows never varied; max makes such extrapolation uphill so the band relaxes where the data supports it. Default mean. |
 | `--gp-additive-pair-residuals <bool>` | bool | false | Compare an additive two-body correction (one squared exponential per pair type on the inverse distance, summed over pairs) alone and on top of the pair correction in every active refit. One measured row then moves every pair of its type. Default false. |
 | `--gp-ff-prior-mean <bool>` | bool | false | Use a Morse force-field prior mean for the GP. |
+| `--gp-rgpot-prior-mean <bool>` | bool | false | Use the rgpot Lennard-Jones prior mean. |
 | `--gp-population-prior FILE` | path | unset | Population prior table of log length scales per element pair. |
 | `--gp-reactive-types <bool>` | bool | true | Give atoms whose covalent bond set differs between reactant and product their own reactive atom type, so reactive pairs learn their own length scales while spectator pairs keep theirs. |
 

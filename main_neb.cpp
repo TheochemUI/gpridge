@@ -507,6 +507,7 @@ struct CliArgs {
     bool output_scale_floor = false;     // --gp-output-scale-floor
     bool use_zbl_prior_mean = false;     // --gp-zbl-prior-mean
     bool use_ff_prior_mean = false;      // --gp-ff-prior-mean
+    bool use_rgpot_prior_mean = false;   // --gp-rgpot-prior-mean
     bool gp_learn_noise = false;         // --gp-learn-noise (NLML only)
     double gp_robust_nu = 0.0;           // --gp-robust-nu (0 = Gaussian)
     bool gp_fit_step_stop = true;        // --gp-fit-step-stop
@@ -1011,6 +1012,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "Use the switched ZBL residual prior mean. Default false."},
     {"GP model", "--gp-ff-prior-mean <bool>",
      "Use a Morse force-field prior mean for the GP. Default false."},
+    {"GP model", "--gp-rgpot-prior-mean <bool>",
+     "Use the rgpot Lennard-Jones prior mean. Default false."},
     {"GP model", "--gp-population-prior <file>",
      "Population prior table of log length scales per element pair."},
     {"GP model", "--gp-reactive-types <bool>",
@@ -2169,6 +2172,7 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--gp-pair-cutoff-width", a.gp_pair_cutoff_width);
     boolOpt("--gp-zbl-prior-mean", a.use_zbl_prior_mean);
     boolOpt("--gp-ff-prior-mean", a.use_ff_prior_mean);
+    boolOpt("--gp-rgpot-prior-mean", a.use_rgpot_prior_mean);
     boolOpt("--gp-learn-noise", a.gp_learn_noise);
     doubleOpt("--gp-robust-nu", a.gp_robust_nu);
     boolOpt("--gp-fit-step-stop", a.gp_fit_step_stop);
@@ -2583,6 +2587,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("output_scale_floor", bstr(a.output_scale_floor));
     add("use_zbl_prior_mean", bstr(a.use_zbl_prior_mean));
     add("use_ff_prior_mean", bstr(a.use_ff_prior_mean));
+    add("use_rgpot_prior_mean", bstr(a.use_rgpot_prior_mean));
     add("gp_learn_noise", bstr(a.gp_learn_noise));
     add("gp_robust_nu", dstr(a.gp_robust_nu));
     add("gp_fit_step_stop", bstr(a.gp_fit_step_stop));
@@ -3629,6 +3634,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.output_scale_floor = cli.output_scale_floor;
     config.use_zbl_prior_mean = cli.use_zbl_prior_mean;
     config.use_ff_prior_mean = cli.use_ff_prior_mean;
+    config.use_rgpot_prior_mean = cli.use_rgpot_prior_mean;
     config.learn_likelihood_noise = cli.gp_learn_noise;
     config.robust_nu = cli.gp_robust_nu;
     config.fit_step_stop = cli.gp_fit_step_stop;

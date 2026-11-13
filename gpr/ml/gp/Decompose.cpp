@@ -1002,12 +1002,8 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
         return false;
     ++hssvd_hessian_vector_calls_for_testing_;
     const auto add_physical_prior = [&]() {
-        if (ffPriorMeanActive())
-            hessian_vector += priors::MorsePriorMean::applyHessianPairs(
-                ff_prior_mean_->hessianPairs(R.row(0)), direction);
-        else if (zblPriorMeanActive())
-            hessian_vector += priors::ZBLPriorMean::applyHessianPairs(
-                zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+        hessian_vector += priors::applyPriorHessianPairs(
+            activePriorHessianPairs(R.row(0)), direction);
         return hessian_vector.allFinite();
     };
     if (hssvd_dual_kernel_ ||
@@ -1364,10 +1360,7 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
     prepared.energy_kernel_weight_sum = energy_kernel_weight_sum;
     prepared.force_kernel_residual_dot_sum = force_kernel_residual_dot_sum;
     prepared.y_scale = y_scale_;
-    if (ffPriorMeanActive())
-        prepared.prior_hessian_pairs = ff_prior_mean_->hessianPairs(R.row(0));
-    else if (zblPriorMeanActive())
-        prepared.prior_hessian_pairs = zbl_prior_mean_->hessianPairs(R.row(0));
+    prepared.prior_hessian_pairs = activePriorHessianPairs(R.row(0));
     prepared.valid = true;
     return true;
 }

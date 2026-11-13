@@ -84,11 +84,11 @@ program layout_test
   call compare('gpr_atoms_config_t', 0_c_int, c_sizeof(atoms), &
       offset_of(c_loc(atoms), c_loc(atoms%actdist_fro)))
   call compare('gpr_model_config_t', 1_c_int, c_sizeof(model), &
-      offset_of(c_loc(model), c_loc(model%use_ff_prior_mean)))
+      offset_of(c_loc(model), c_loc(model%use_rgpot_prior_mean)))
   call compare('gpr_dimer_config_t', 2_c_int, c_sizeof(dimer), &
-      offset_of(c_loc(dimer), c_loc(dimer%use_ff_prior_mean)))
+      offset_of(c_loc(dimer), c_loc(dimer%use_rgpot_prior_mean)))
   call compare('gpr_neb_config_t', 3_c_int, c_sizeof(neb), &
-      offset_of(c_loc(neb), c_loc(neb%use_ff_prior_mean)))
+      offset_of(c_loc(neb), c_loc(neb%use_rgpot_prior_mean)))
   call compare('gpr_minimize_config_t', 4_c_int, c_sizeof(minimize), &
       offset_of(c_loc(minimize), c_loc(minimize%seed)))
   call compare('gpr_dimer_report_t', 5_c_int, c_sizeof(dimer_report), &
@@ -134,6 +134,8 @@ program layout_test
       call drift('ModelConfig%use_zbl_prior_mean')
   if (model%use_ff_prior_mean /= library_model%use_ff_prior_mean) &
       call drift('ModelConfig%use_ff_prior_mean')
+  if (model%use_rgpot_prior_mean /= library_model%use_rgpot_prior_mean) &
+      call drift('ModelConfig%use_rgpot_prior_mean')
 
   ! NEBConfig: the initializers against gpr_neb_config_defaults().
   library_neb = gpr_neb_config_defaults()
@@ -231,6 +233,8 @@ program layout_test
       call drift('NEBConfig%reparam_tol')
   if (neb%use_ff_prior_mean /= library_neb%use_ff_prior_mean) &
       call drift('NEBConfig%use_ff_prior_mean')
+  if (neb%use_rgpot_prior_mean /= library_neb%use_rgpot_prior_mean) &
+      call drift('NEBConfig%use_rgpot_prior_mean')
 
   ! MinimizeConfig: the initializers against gpr_minimize_config_defaults().
   library_minimize = gpr_minimize_config_defaults()
@@ -376,6 +380,8 @@ program layout_test
       call drift('DimerConfig%es_half_life')
   if (dimer%use_ff_prior_mean /= library_dimer%use_ff_prior_mean) &
       call drift('DimerConfig%use_ff_prior_mean')
+  if (dimer%use_rgpot_prior_mean /= library_dimer%use_rgpot_prior_mean) &
+      call drift('DimerConfig%use_rgpot_prior_mean')
   if (drifted /= 0) error stop 'Fortran defaults differ from the library'
 
   ! The constructors return the values gpr_optim_c.h documents.
@@ -389,6 +395,7 @@ program layout_test
   if (neb%lbfgs_max_move /= 0.1d0) error stop 'NEBConfig lbfgs_max_move'
   if (neb%reparam_tol /= -1.0d0) error stop 'NEBConfig reparam_tol'
   if (neb%use_ff_prior_mean /= 0) error stop 'NEBConfig use_ff_prior_mean'
+  if (neb%use_rgpot_prior_mean /= 0) error stop 'NEBConfig use_rgpot_prior_mean'
   neb = gpr_neb_config_defaults()
   if (neb%lbfgs_memory /= 20) error stop 'gpr_neb_config_defaults'
 
@@ -399,6 +406,7 @@ program layout_test
   if (model%max_iter /= 400) error stop 'ModelConfig max_iter'
   if (model%tp_hyperprior_b /= 1.0d-20) error stop 'ModelConfig tp_hyperprior_b'
   if (model%use_ff_prior_mean /= 0) error stop 'ModelConfig use_ff_prior_mean'
+  if (model%use_rgpot_prior_mean /= 0) error stop 'ModelConfig use_rgpot_prior_mean'
 
   minimize = MinimizeConfig()
   if (minimize%conv_tol /= 5.0d-3) error stop 'MinimizeConfig conv_tol'

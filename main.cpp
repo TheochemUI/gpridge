@@ -577,6 +577,7 @@ struct CliArgs {
     bool output_scale_floor = false;   // --gp-output-scale-floor
     bool use_zbl_prior_mean = false;   // --gp-zbl-prior-mean
     bool use_ff_prior_mean = false;    // --gp-ff-prior-mean
+    bool use_rgpot_prior_mean = false; // --gp-rgpot-prior-mean
     bool learn_noise = false;          // --gp-learn-noise (NLML only)
     double robust_nu = 0.0;            // --gp-robust-nu (0 = Gaussian)
     // Two-sided log-Gaussian length-scale prior. The band path enables this
@@ -1538,6 +1539,18 @@ CliArgs parseCli(int argc, char** argv)
                                args.use_ff_prior_mean = false;
                        }
                    }));
+    parser.add(Option("--gp-rgpot-prior-mean")
+                   .argName("[BOOL]")
+                   .help("gp-rgpot-prior-mean [true|false] (bare=true); "
+                         "rgpot Lennard-Jones prior mean, default off")
+                   .handler([&](std::optional<std::string_view> v) {
+                       args.use_rgpot_prior_mean = true;
+                       if (v.has_value()) {
+                           auto s = *v;
+                           if (s == "false" || s == "0")
+                               args.use_rgpot_prior_mean = false;
+                       }
+                   }));
     parser.add(Option("--gp-pair-cutoff")
                    .argName("ANGSTROM")
                    .help("Sexpat cutoff radius; zero keeps unbounded pairs")
@@ -1913,6 +1926,7 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     gp->setOutputScaleFloor(cli.output_scale_floor);
     gp->setUseZBLPriorMean(cli.use_zbl_prior_mean);
     gp->setUseFFPriorMean(cli.use_ff_prior_mean);
+    gp->setUseRgpotPriorMean(cli.use_rgpot_prior_mean);
     gp->setUseLsPrior(cli.ls_prior);
     gp->setUseLogNormalMagnPrior(cli.lognormal_magn_prior);
     if (!cli.gp_population_prior.empty()) {

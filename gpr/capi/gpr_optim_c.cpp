@@ -577,6 +577,7 @@ gpr_model_config_t gpr_model_config_defaults(void)
     c.tp_hyperprior_b = 1e-20;
     c.use_zbl_prior_mean = 0;
     c.use_ff_prior_mean = 0;
+    c.use_rgpot_prior_mean = 0;
     return c;
 }
 
@@ -704,6 +705,7 @@ gpr_dimer_config_t gpr_dimer_config_defaults(void)
     c.use_delta_method = 0;        // false; opt-in for INLA-Delta variance
     c.use_zbl_prior_mean = 0;
     c.use_ff_prior_mean = 0;
+    c.use_rgpot_prior_mean = 0;
     c.report_level = 0;
     return c;
 }
@@ -736,6 +738,7 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
     c.use_delta_method = 0;
     c.use_zbl_prior_mean = 0;
     c.use_ff_prior_mean = 0;
+    c.use_rgpot_prior_mean = 0;
     c.rff_features = 0;
     c.scalapack_block_size = 0;
     c.scalapack_nprow = 0;
@@ -762,6 +765,7 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
     c.reparam_period = 0;
     c.reparam_tol = -1.0;
     c.use_ff_prior_mean = 0;
+    c.use_rgpot_prior_mean = 0;
     return c;
 }
 
@@ -917,6 +921,7 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
     model->model->initialize(params, model->atoms_config);
     model->model->setUseZBLPriorMean(config->use_zbl_prior_mean != 0);
     model->model->setUseFFPriorMean(config->use_ff_prior_mean != 0);
+    model->model->setUseRgpotPriorMean(config->use_rgpot_prior_mean != 0);
     model->initialized = true;
     model->trained = false;
 
@@ -1573,6 +1578,7 @@ static int gpr_dimer_search_impl(pot::PotentialWrapper wrapper,
         }
         gpr->setUseZBLPriorMean(config->use_zbl_prior_mean != 0);
         gpr->setUseFFPriorMean(config->use_ff_prior_mean != 0);
+        gpr->setUseRgpotPriorMean(config->use_rgpot_prior_mean != 0);
     }
     if (config->variance_accept_tau > 0.0) {
         dimer.setVarianceAcceptTau(config->variance_accept_tau);
@@ -1805,6 +1811,7 @@ static void apply_c_neb_config(const gpr_neb_config_t* config,
     neb_cfg.use_delta_method = (config->use_delta_method != 0);
     neb_cfg.use_zbl_prior_mean = (config->use_zbl_prior_mean != 0);
     neb_cfg.use_ff_prior_mean = (config->use_ff_prior_mean != 0);
+    neb_cfg.use_rgpot_prior_mean = (config->use_rgpot_prior_mean != 0);
     neb_cfg.rff_features = config->rff_features;
     neb_cfg.scalapack_block_size = config->scalapack_block_size;
     neb_cfg.scalapack_nprow = config->scalapack_nprow;
@@ -2084,6 +2091,8 @@ static gpr_neb_t run_c_gp_neb(gpr::neb::NEBOracle full_oracle,
             neb_cfg.use_zbl_prior_mean || model->use_zbl_prior_mean != 0;
         neb_cfg.use_ff_prior_mean =
             neb_cfg.use_ff_prior_mean || model->use_ff_prior_mean != 0;
+        neb_cfg.use_rgpot_prior_mean =
+            neb_cfg.use_rgpot_prior_mean || model->use_rgpot_prior_mean != 0;
     }
 
     // The kernel's atoms, the frozen ones at their R_initial positions.

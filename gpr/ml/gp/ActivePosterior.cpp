@@ -2496,10 +2496,7 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
         }
     }
     if (prepared && add_physical_prior) {
-        const auto prior_pairs =
-            ffPriorMeanActive()    ? ff_prior_mean_->hessianPairs(R.row(0))
-            : zblPriorMeanActive() ? zbl_prior_mean_->hessianPairs(R.row(0))
-                                   : std::vector<priors::PriorHessianPair>{};
+        const auto prior_pairs = activePriorHessianPairs(R.row(0));
         if (!prior_pairs.empty())
             prepared = [mean = std::move(prepared), prior_pairs](
                            const Eigen::VectorXd& direction,
@@ -2561,12 +2558,8 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         if (sexpat_cov_func->meanHessianVector(training, weights,
                                                R.row(0).transpose(), direction,
                                                hessian_vector)) {
-            if (ffPriorMeanActive())
-                hessian_vector += priors::applyPriorHessianPairs(
-                    ff_prior_mean_->hessianPairs(R.row(0)), direction);
-            else if (zblPriorMeanActive())
-                hessian_vector += priors::applyPriorHessianPairs(
-                    zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+            hessian_vector += priors::applyPriorHessianPairs(
+                activePriorHessianPairs(R.row(0)), direction);
             return hessian_vector.allFinite();
         }
     }
@@ -2587,12 +2580,8 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
              (residual_action && residual_action(direction, residual))) &&
             background_action && background_action(direction, hessian_vector)) {
             hessian_vector += residual;
-            if (ffPriorMeanActive())
-                hessian_vector += priors::applyPriorHessianPairs(
-                    ff_prior_mean_->hessianPairs(R.row(0)), direction);
-            else if (zblPriorMeanActive())
-                hessian_vector += priors::applyPriorHessianPairs(
-                    zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+            hessian_vector += priors::applyPriorHessianPairs(
+                activePriorHessianPairs(R.row(0)), direction);
             return hessian_vector.allFinite();
         }
     }

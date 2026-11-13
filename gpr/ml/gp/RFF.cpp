@@ -52,7 +52,7 @@ void GaussianProcessRegression::buildRFFModel(const Observation& training_data,
     // is added back in calculatePotentialRFF. Without this the RFF model
     // could not be used under the ZBL prior mean at all.
     Observation residual = training_data;
-    if (zblPriorMeanActive()) {
+    if (priorMeanActive()) {
         for (Eigen::Index r = 0; r < residual.R.rows(); ++r) {
             double e_mean = 0.0;
             Eigen::VectorXd g_mean;

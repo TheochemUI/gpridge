@@ -1247,6 +1247,12 @@ NB_MODULE(_core, m) {
            "Subtract the Teng Morse force-field prior mean from the targets.")
       .def("get_use_ff_prior_mean",
            &gpr::GaussianProcessRegression::getUseFFPriorMean)
+      .def("set_use_rgpot_prior_mean",
+           &gpr::GaussianProcessRegression::setUseRgpotPriorMean, "use"_a,
+           "Subtract the scaled rgpot Lennard-Jones prior mean from the "
+           "targets.")
+      .def("get_use_rgpot_prior_mean",
+           &gpr::GaussianProcessRegression::getUseRgpotPriorMean)
       .def(
           "refresh_full_data_posterior_if_objective_stationary",
           [](gpr::GaussianProcessRegression &gp, const gpr::Observation &obs) {
