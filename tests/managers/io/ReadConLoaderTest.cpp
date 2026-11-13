@@ -233,6 +233,56 @@ TEST(ReadConLoaderTest, CellLengthsAndAnglesExpandToFullMatrix)
     EXPECT_NE(parameters.cell_dimensions.value[8], 6.0);
 }
 
+// The length-angle expansion gpridge used to evaluate itself, for the
+// cells minimage accepts. A vanishing sin(gamma) is not a cell.
+std::array<double, 9> historicalConBox(const std::array<double, 3>& cell,
+                                       const std::array<double, 3>& angles)
+{
+    const double alpha = angles[0] * M_PI / 180.0;
+    const double beta = angles[1] * M_PI / 180.0;
+    const double gamma = angles[2] * M_PI / 180.0;
+    const double cos_alpha = std::cos(alpha);
+    const double cos_beta = std::cos(beta);
+    const double cos_gamma = std::cos(gamma);
+    const double sin_gamma = std::sin(gamma);
+    std::array<double, 9> m{};
+    m[0] = cell[0];
+    m[3] = cell[1] * cos_gamma;
+    m[4] = cell[1] * sin_gamma;
+    m[6] = cell[2] * cos_beta;
+    m[7] = cell[2] * (cos_alpha - cos_beta * cos_gamma) / sin_gamma;
+    const double cz_sq = cell[2] * cell[2] - m[6] * m[6] - m[7] * m[7];
+    m[8] = std::sqrt(std::max(0.0, cz_sq));
+    return m;
+}
+
+TEST(ReadConLoaderTest, TriclinicLengthsMatchMinimageAndTheOldExpansion)
+{
+    gpr::InputParameters parameters;
+    const std::array<double, 3> cell = {4.0, 5.0, 6.0};
+    const std::array<double, 3> angles = {90.0, 100.0, 110.0};
+    gpr::io::setCellDimensionsFromLengthsAndAngles(cell, angles, parameters);
+
+    mi_cell box{};
+    ASSERT_EQ(mi_cell_from_con_box(cell.data(), angles.data(), &box), 0);
+    const double from_library[9] = {box.ax, box.ay, box.az, box.bx, box.by,
+                                    box.bz, box.cx, box.cy, box.cz};
+    for (int i = 0; i < 9; ++i)
+        EXPECT_EQ(parameters.cell_dimensions.value[i], from_library[i]);
+
+    const auto historical = historicalConBox(cell, angles);
+    for (int i = 0; i < 9; ++i)
+        EXPECT_NEAR(parameters.cell_dimensions.value[i], historical[i], 1e-14);
+}
+
+TEST(ReadConLoaderTest, DegenerateConAngleIsRefused)
+{
+    gpr::InputParameters parameters;
+    EXPECT_THROW(gpr::io::setCellDimensionsFromLengthsAndAngles(
+                     {4.0, 5.0, 6.0}, {90.0, 90.0, 0.0}, parameters),
+                 std::invalid_argument);
+}
+
 TEST(ReadConLoaderTest, OrthogonalAnglesStayBitExactDiagonal)
 {
     gpr::InputParameters parameters;
