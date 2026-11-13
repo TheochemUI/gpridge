@@ -449,7 +449,7 @@ void setUpProblemFromCon(
 struct CliArgs {
     std::string pos_file;  // --pos pos.con
     std::string oracle_stencil_output;
-    double oracle_stencil_step = 0.01;
+    double oracle_stencil_step = gpr::optim::defaultStencilStep();
     /// Continuations the search may take from a midpoint whose weak modes
     /// the complete stencil cannot certify positive.
     int weak_mode_continuations = 3;
