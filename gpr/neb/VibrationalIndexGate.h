@@ -341,10 +341,27 @@ struct VibrationalIndexDecision {
     Eigen::VectorXd step;
 };
 
+/// Ratio of posterior energy variance to fitted noise variance above which
+/// the surrogate index of a climbing image is not trusted.
+inline constexpr double indexGateVarianceToNoise() noexcept { return 10.0; }
+
+/// Noise variance a noise-free fit is credited with in that comparison.
+inline constexpr double indexGateNoiseFloor() noexcept { return 1e-12; }
+
+/// Posterior energy variance above which decideVibrationalIndex measures
+/// the true stencil: an order of magnitude over the fitted noise.
+[[nodiscard]] inline double indexGateVarianceThreshold(
+    double noise_variance) noexcept
+{
+    return indexGateVarianceToNoise() *
+           std::max(noise_variance, indexGateNoiseFloor());
+}
+
 /// One index decision for a climbing image.
 /// The GP mean Hessian is read first and costs no true call. Posterior
-/// energy variance is compared with `variance_threshold` (the caller's
-/// existing multiple of sigma^2). A resolved index-1 surrogate accepts.
+/// energy variance is compared with `variance_threshold`
+/// (indexGateVarianceThreshold of the fitted noise). A resolved index-1
+/// surrogate accepts.
 /// The true stencil, two force evaluations per Cartesian coordinate,
 /// runs only when that variance is above the threshold or the surrogate
 /// reports three or more negative modes. A resolved surrogate with fewer

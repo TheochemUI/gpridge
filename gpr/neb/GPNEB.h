@@ -46,6 +46,7 @@
 #include "gpr/auxiliary/InternalCoordinates.h"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/optimization/SketchedHessianH0.h"
+#include "gpr/optimization/StencilIndex.h"
 #include "structures/Structures.h"  // gpr::UncertaintyMode
 
 namespace gpr {
@@ -804,10 +805,8 @@ struct GPNEBConfig {
     /// returned geometry is then a separate validation.
     bool force_stop_certificate = false;
     /// Step of the climbing-image index certificate's central-difference
-    /// stencil, the validation stencil's step (0.01 A): a stencil on a
-    /// learned potential needs a step that keeps the gradient's own noise
-    /// below the curvature it resolves.
-    double ci_stencil_step = 0.01;
+    /// stencil, the validation stencil's step.
+    double ci_stencil_step = gpr::optim::defaultStencilStep();
     /// A later saddle stage owns certification. A force-stopped band
     /// hands the climbing image over and does not buy a Cartesian
     /// stencil: that stencil ends unresolved and the saddle measures

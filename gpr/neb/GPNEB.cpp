@@ -17524,7 +17524,7 @@ GPNEBResult runGpOieNeb(
         double variance = std::numeric_limits<double>::quiet_NaN();
         if (image >= 0 && image < path.numImages())
             variance = path.image(image).posterior_variance;
-        const double threshold = 10.0 * std::max(gp.getSigma2(), 1e-12);
+        const double threshold = indexGateVarianceThreshold(gp.getSigma2());
         const Eigen::VectorXd gradient =
             image >= 0 && image < path.numImages()
                 ? path.image(image).gradient
@@ -17549,7 +17549,7 @@ GPNEBResult runGpOieNeb(
                 positions, gradient, &atoms_config, &gp, variance, threshold,
                 config.lbfgs_max_move > 0.0 ? config.lbfgs_max_move
                                             : config.ci_stencil_step,
-                config.ci_stencil_step > 0.0 ? config.ci_stencil_step : 0.01,
+                gpr::optim::stencilStepOrDefault(config.ci_stencil_step),
                 &oracle, &config.batch_oracle, config.oracle_batch_chunk);
             applyVibrationalIndexDecision(result, decision, budget);
         }
@@ -19881,7 +19881,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     int carried_true = 0;
     Eigen::VectorXd refused_at;
     GPNEBResult result;
-    for (int guard = 0; guard < 16; ++guard) {
+    for (int guard = 0; guard < gpr::optim::forceStopMinModeEscapes();
+         ++guard) {
         result = gpNEBUngated(oracle, initial, final_state, n_images, cfg,
                               session);
         result.oracle_calls += carried_oracle;
@@ -19910,15 +19911,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     vibrationalIndexOuterBudget(config, images);
                 const double threshold =
                     session != nullptr
-                        ? 10.0 * std::max(session->gp.getSigma2(), 1e-12)
+                        ? indexGateVarianceThreshold(session->gp.getSigma2())
                         : std::numeric_limits<double>::infinity();
                 const auto decision = decideVibrationalIndex(
                     path.image(image).positions, path.image(image).gradient,
                     session != nullptr ? &session->atoms_config : nullptr,
                     session != nullptr ? &session->gp : nullptr,
                     path.image(image).posterior_variance, threshold, move,
-                    config.ci_stencil_step > 0.0 ? config.ci_stencil_step
-                                                 : 0.01,
+                    gpr::optim::stencilStepOrDefault(config.ci_stencil_step),
                     &oracle, &config.batch_oracle, config.oracle_batch_chunk);
                 applyVibrationalIndexDecision(result, decision, budget);
             }
