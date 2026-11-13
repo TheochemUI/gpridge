@@ -1,0 +1,46 @@
+name: Formal proofs
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  lean:
+    name: Lean 4 and Mathlib
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build the Lean development
+        uses: leanprover/lean-action@v1
+        with:
+          build-dir: formal/lean
+
+      - name: Reject unfinished proofs
+        run: |
+          if grep -RIn --include='*.lean' -E '\bsorry\b|\badmit\b' \
+              formal/lean/GprFormal formal/lean/GprFormal.lean; then
+            echo "Lean sources contain sorry or admit"
+            exit 1
+          fi
+
+  rocq:
+    name: Rocq and Flocq
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rocq and Flocq
+        run: sudo apt-get update && sudo apt-get install -y coq libcoq-flocq
+
+      - name: Compile the floating-point bound
+        run: coqc -q formal/rocq/CentralDiff.v
+
+      - name: Reject admitted proofs
+        run: |
+          if grep -nE '\bAdmitted\b|\badmit\b' formal/rocq/*.v; then
+            echo "Rocq sources contain Admitted or admit"
+            exit 1
+          fi
