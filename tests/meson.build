@@ -671,6 +671,10 @@ test_array = [  #
     ],
     ['test_matern52', files('gpr/covariance_functions/Matern52Test.cpp')],
     [
+        'test_kernel_block_audit',
+        files('gpr/covariance_functions/KernelBlockAuditTest.cpp'),
+    ],
+    [
         'test_stationary_chart_kernel',
         files('gpr/covariance_functions/StationaryChartKernelTest.cpp'),
     ],
