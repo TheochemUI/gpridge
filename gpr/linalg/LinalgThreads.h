@@ -48,14 +48,17 @@ parseDistributedFactorization(std::string_view name) noexcept;
 /// Requested dense numerical budget, independent of nested BLAS controls.
 [[nodiscard]] int configuredLinalgThreads() noexcept;
 
-/// Configure Eigen and the library's own BLAS runtime before concurrent
-/// numerical work. Keeping the call inside the library reaches private
-/// static BLAS symbols without exposing them to an oracle's BLAS runtime.
-/// The count is a process-wide run parameter. Oracle adapters own OpenMP
-/// configuration for their reproducible compiled kernels. Products run on
-/// one BLAS and Eigen thread under both selections, so the rounding of a
-/// product does not follow this count. Under Reproducible the count goes
-/// to independent tiles.
+/// Configure the process thread budget before concurrent numerical work.
+/// Keeping the call inside the library reaches private static BLAS symbols
+/// without exposing them to an oracle's BLAS runtime. The count is a
+/// process-wide run parameter; set it before constructing models. Eigen
+/// and BLAS products run on one thread under both selections, because
+/// their blocking follows the thread count and would change the rounding
+/// of a product. The count is the OpenMP team of the fixed-order
+/// Cholesky, the triangular solves, and the kernel and Hessian assembly,
+/// and under Reproducible it is also spent on independent tiles. The
+/// OpenMP runtime receives the same count, so `OMP_NUM_THREADS` does not
+/// fight the team.
 void configureLinalgThreads(int threads);
 
 /// Thread count of the Eigen and BLAS products alone, leaving the
@@ -69,6 +72,15 @@ void configureProductThreads(int threads);
 /// do not depend on this count. Under the Library factorization the tiles
 /// stay on the calling thread as well.
 void configureTileThreads(int threads);
+
+/// When set, the dense factor and the triangular solves use Eigen's
+/// library kernels (LAPACK when BLAS is linked) instead of the OpenMP
+/// panel kernels. One thread is the serial baseline the scaling notes
+/// compare with the panel path. The panel path at one thread is timed
+/// separately. Clearing the flag restores the panel kernels.
+void configureLibrarySerialKernels(bool enabled) noexcept;
+
+[[nodiscard]] bool librarySerialKernels() noexcept;
 
 }  // namespace linalg
 }  // namespace gpr

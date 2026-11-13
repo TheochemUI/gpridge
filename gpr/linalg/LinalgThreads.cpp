@@ -4,7 +4,12 @@
 #include <Eigen/Core>
 #include <atomic>
 
+#include "LocalExecutor.h"
 #include "TileParallel.h"
+
+#if defined(_OPENMP)
+#include <omp.h>
+#endif
 
 #ifdef __linux__
 #include <sched.h>
@@ -19,6 +24,7 @@ namespace gpr::linalg {
 namespace {
 std::atomic<int> configured_threads{1};
 std::atomic<int> requested_tile_threads{1};
+std::atomic<bool> library_serial_kernels{false};
 std::atomic<DistributedFactorization> factorization{
     DistributedFactorization::Reproducible};
 std::atomic<std::uint64_t> factorization_generation{0};
@@ -76,6 +82,15 @@ void configureLinalgThreads(int threads)
     openblas_set_num_threads(1);
 #endif
     configured_threads.store(threads, std::memory_order_relaxed);
+#if defined(_OPENMP)
+    omp_set_dynamic(0);
+    // One active level: an assembly worker must not start another team on
+    // top of the factor team. The factor itself runs outside those regions.
+    omp_set_max_active_levels(1);
+    omp_set_num_threads(threads);
+#endif
+    if (LocalExecutor::parallelAvailable())
+        configureKernelThreads(threads);
 }
 
 void configureProductThreads(int threads)
@@ -88,6 +103,16 @@ void configureProductThreads(int threads)
 #ifdef GPR_HAVE_OPENBLAS
     openblas_set_num_threads(1);
 #endif
+}
+
+void configureLibrarySerialKernels(bool enabled) noexcept
+{
+    library_serial_kernels.store(enabled, std::memory_order_relaxed);
+}
+
+bool librarySerialKernels() noexcept
+{
+    return library_serial_kernels.load(std::memory_order_relaxed);
 }
 
 void configureTileThreads(int threads)

@@ -19,6 +19,8 @@
 #include <Eigen/Cholesky>
 
 #include "CovarianceEquilibration.h"
+#include "LinalgThreads.h"
+#include "TeamFactor.h"
 #include "TrainingCholesky.h"
 
 namespace gpr {
@@ -39,6 +41,21 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
         L = std::move(lower);
         return true;
     }
+#if defined(USE_OPENMP)
+    // The library serial flag selects Eigen's factor so a scaling note
+    // can time that path beside the panel factor. With the flag clear,
+    // dpotrf runs on the affinity team.
+    if (!librarySerialKernels()) {
+        EigenMatrix lower = EigenMatrix::NullaryExpr(
+            C.rows(), C.cols(), [&](Eigen::Index i, Eigen::Index j) {
+                return i >= j ? scaling.covariance(C(i, j), i, j) : 0.0;
+            });
+        if (!teamCholeskyLower(lower)) return false;
+        scaling.restoreFactor(lower);
+        L = std::move(lower);
+        return true;
+    }
+#endif
     Eigen::LLT<EigenMatrix> llt;
     llt.compute(EigenMatrix::NullaryExpr(
         C.rows(), C.cols(), [&](Eigen::Index i, Eigen::Index j) {

@@ -9,6 +9,15 @@
 #include <numeric>
 #include <vector>
 
+#if defined(USE_OPENMP)
+#include <omp.h>
+#endif
+
+#ifdef GPR_HAVE_OPENBLAS
+extern "C" int openblas_get_num_threads();
+extern "C" void openblas_set_num_threads(int);
+#endif
+
 #ifdef GPR_USE_STDPAR
 #include <tbb/task_arena.h>
 
@@ -34,15 +43,29 @@ public:
         return concurrency_;
     }
     [[nodiscard]] static bool parallelAvailable() noexcept;
+    /// Fine work stays serial below eight tasks per thread. Coarse work
+    /// is one directional tile, so a team runs from one task per thread.
+    enum class Grain { Fine, Coarse };
     template <class Operation>
         requires std::invocable<Operation&, std::size_t>
-    void forEach(std::size_t count, Operation&& operation) const
+    void forEach(std::size_t count, Operation&& operation,
+                 Grain grain = Grain::Fine) const
     {
-        if (concurrency_ == 1 || count < 2) {
+        // Eight tasks per thread. A shorter count stays on the calling
+        // thread: a team of stripes lost to one thread on this host.
+        // A team that does run holds the vendor count at one so the
+        // stripes do not multiply it, then restores that count.
+        const std::size_t tasks_per_thread = grain == Grain::Coarse ? 1 : 8;
+        if (concurrency_ <= 1 ||
+            count < static_cast<std::size_t>(concurrency_) * tasks_per_thread) {
             for (std::size_t index = 0; index < count; ++index)
                 operation(index);
             return;
         }
+#ifdef GPR_HAVE_OPENBLAS
+        const int saved_blas = openblas_get_num_threads();
+        if (saved_blas > 1) openblas_set_num_threads(1);
+#endif
 #ifdef GPR_USE_STDPAR
         std::vector<std::size_t> indices(count);
         std::iota(indices.begin(), indices.end(), std::size_t{0});
@@ -60,6 +83,25 @@ public:
         });
         for (const auto& failure: failures)
             if (failure) std::rethrow_exception(failure);
+#elif defined(USE_OPENMP)
+        std::vector<std::exception_ptr> failures(count);
+#pragma omp parallel for schedule(static) num_threads(concurrency_)
+        for (long index = 0; index < static_cast<long>(count); ++index) {
+            try {
+                operation(static_cast<std::size_t>(index));
+            } catch (...) {
+                failures[static_cast<std::size_t>(index)] =
+                    std::current_exception();
+            }
+        }
+        for (const auto& failure: failures)
+            if (failure) std::rethrow_exception(failure);
+#else
+        for (std::size_t index = 0; index < count; ++index)
+            operation(index);
+#endif
+#ifdef GPR_HAVE_OPENBLAS
+        if (saved_blas > 1) openblas_set_num_threads(saved_blas);
 #endif
     }
 

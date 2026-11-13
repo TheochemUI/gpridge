@@ -3,12 +3,11 @@
 # consumer and the Fortran example against the installed gpr_optim.pc.
 #
 # Usage: smoke.sh MESON BUILDDIR SOURCEDIR
-# CC, CXX and FC name the compilers (each may carry a wrapper).
+# CXX and FC name the compilers (each may carry a wrapper).
 set -eu
 meson=$1
 build=$(CDPATH= cd -- "$2" && pwd)
 src=$(CDPATH= cd -- "$3" && pwd)
-cc=${CC:-cc}
 cxx=${CXX:-c++}
 fc=${FC:-gfortran}
 
@@ -24,8 +23,8 @@ if [ -z "$pc" ]; then
     exit 1
 fi
 pcdir=$(dirname "$pc")
-# The staged file names the configured prefix; --define-prefix derives the
-# staged one from the file's place below lib/pkgconfig.
+# A consumer of a moved install passes --define-prefix, so the staged file
+# has to resolve under it on this host's libdir layout.
 pkgc() {
     PKG_CONFIG_PATH=$pcdir pkg-config --define-prefix "$@" gpr_optim
 }
@@ -86,8 +85,11 @@ done
 version=$(pkgc --modversion)
 
 # pkg-config flags are split on spaces; the staging path has none.
+# The library is C++. Built with clang and -fsanitize=undefined, it needs
+# the C++ part of the UBSan runtime, which the C driver does not link, so
+# the C example is compiled as C and linked with the C++ driver.
 # shellcheck disable=SC2086
-$cc -std=c99 -Wall -Wextra -Wpedantic -Werror $cflags \
+$cxx -x c -std=c99 -Wall -Wextra -Wpedantic -Werror $cflags \
     "$src/examples/capi_neb_muller_brown.c" $libs -lm $rpath_link \
     -Wl,-rpath,"$libdir" -o "$out/capi_neb_muller_brown"
 "$out/capi_neb_muller_brown" >"$out/capi_neb_muller_brown.log"
@@ -137,5 +139,9 @@ if ! grep -q "gpr_optim $version" "$out/fortran_neb_muller_brown.log"; then
     echo "Fortran example: expected gpr_optim $version" >&2
     exit 1
 fi
+# The staging root has only this host's libdir layout. The generator's own
+# check covers lib/ and lib/<triplet>/, with and without --define-prefix.
+python3 "$src/scripts/gpr_optim_pc.py" --check-layouts
+
 printf 'cinstall smoke ok: gpr_optim %s, C ABI %s.%s\n' "$version" \
     "$abi_major" "$abi_minor"

@@ -27,6 +27,7 @@
 
 #include <Eigen/Core>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -36,6 +37,7 @@
 #include <stdexcept>
 #include <string>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace gpr {
@@ -956,21 +958,39 @@ GaussianProcessRegression::tryPairLocalDirectionalCovariance(
     if (!weights.valid || direction.size() < theta.size() ||
         !direction.allFinite())
         return false;
-    pairlocal::TileEvaluator evaluator(geom.pair_local, weights);
+    // Weights and the probe direction are read here. The cached geometry
+    // holds coordinates only; these matrices are not stored.
     const Eigen::VectorXd kernel_direction = direction.head(theta.size());
     first.setZero(geom.n, geom.n);
     second.setZero(geom.n, geom.n);
-    Eigen::MatrixXd block_first, block_second;
+    std::vector<std::pair<Eigen::Index, Eigen::Index>> owned_pairs;
+    owned_pairs.reserve(static_cast<std::size_t>(configurations) *
+                        static_cast<std::size_t>(configurations + 1) / 2);
     std::size_t tile_index = 0;
     for (Eigen::Index i = 0; i < configurations; ++i)
         for (Eigen::Index j = 0; j <= i; ++j) {
             if (tile_index++ % static_cast<std::size_t>(ranks) !=
                 static_cast<std::size_t>(rank))
                 continue;
+            owned_pairs.emplace_back(i, j);
+        }
+    // One configuration pair writes a disjoint (D+1)^2 tile. n = 10 has
+    // 55 pairs, below the fine-grain team threshold, and each pair is the
+    // whole probe, so the coarse grain is what scales the team.
+    std::atomic<int> failed{0};
+    backend().local().forEach(
+        owned_pairs.size(),
+        [&](std::size_t task) {
+            if (failed.load(std::memory_order_relaxed) != 0) return;
+            const auto [i, j] = owned_pairs[task];
+            pairlocal::TileEvaluator evaluator(geom.pair_local, weights);
+            Eigen::MatrixXd block_first, block_second;
             evaluator.prepare(i, j);
             evaluator.directional(kernel_direction, block_first, block_second);
-            if (!block_first.allFinite() || !block_second.allFinite())
-                return false;
+            if (!block_first.allFinite() || !block_second.allFinite()) {
+                failed.store(1, std::memory_order_relaxed);
+                return;
+            }
             for (Eigen::Index r = 0; r < tile; ++r)
                 for (Eigen::Index c = 0; c < tile; ++c) {
                     const Eigen::Index row = r * configurations + i;
@@ -982,8 +1002,10 @@ GaussianProcessRegression::tryPairLocalDirectionalCovariance(
                         second(column, row) = block_second(r, c);
                     }
                 }
-            ++pair_local_directional_tiles_for_testing_;
-        }
+        },
+        linalg::LocalExecutor::Grain::Coarse);
+    if (failed.load(std::memory_order_relaxed) != 0) return false;
+    pair_local_directional_tiles_for_testing_ += owned_pairs.size();
     return true;
 }
 

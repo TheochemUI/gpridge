@@ -2,6 +2,9 @@ project(
     'gpr_optim',
     'cpp',
     'c',
+    # The version comes from this line, which must keep this form:
+    # scripts/project_version.py parses it, and
+    # scripts/check_version_sot.py --write copies it into the cog blocks.
     version: '0.6.0',
     meson_version: '>=1.8.0',
     # buildtype: meson defaults to 'debug', i.e. -O0. The dense assembly
@@ -48,6 +51,18 @@ gpr_optim_link_with = []
 gpr_optim_incdirs = [include_directories('include'), include_directories('.')]
 cpp_compiler = meson.get_compiler('cpp')
 fs = import('fs')
+
+if get_option('with_fuzzers')
+    if not get_option('with_tests')
+        error('with_fuzzers=true requires with_tests=true')
+    endif
+    if not get_option('use_capnp')
+        error('with_fuzzers=true requires use_capnp=true')
+    endif
+    if cpp_compiler.get_id() != 'clang'
+        error('with_fuzzers=true requires Clang, which provides libFuzzer')
+    endif
+endif
 
 # A shared allocator gives the library and its consumers one heap registry.
 # Its dependency propagates to executables before the compiler's libc links.
@@ -287,6 +302,12 @@ if get_option('use_openblas')
     else
         openblas_dep = dependency('openblas', required: true)
         gpr_optim_deps += openblas_dep
+        # Eigen's EIGEN_USE_LAPACKE calls the C wrappers. Some OpenBLAS
+        # packages ship those in liblapacke rather than libopenblas.
+        lapacke_dep = cpp_compiler.find_library('lapacke', required: false)
+        if lapacke_dep.found()
+            gpr_optim_deps += lapacke_dep
+        endif
     endif
 elif openblas_archive != ''
     # dsyevr_ and dsbevd_ are ordinary link references, not a dlopen of
@@ -541,6 +562,8 @@ gpr_optim_sources = files(
     'gpr/linalg/BackendContext.cpp',
     'gpr/linalg/LocalExecutor.cpp',
     'gpr/linalg/LinalgThreads.cpp',
+    'gpr/linalg/TeamFactor.cpp',
+    'gpr/linalg/TeamEigen.cpp',
     'gpr/linalg/EnvironmentGpuExecutor.cpp',
     'gpr/capi/gpr_optim_c.cpp',
     'gpr/neb/AcquisitionStrategy.cpp',
@@ -1473,13 +1496,23 @@ endif
 
 if get_option('use_capnp')
     subdir('schema')
+    # Always the wrap's toml++, never an installed one: no release has the
+    # parser fixes that the wrap pins.
+    tomlplusplus_dep = subproject('tomlplusplus').get_variable(
+        'tomlplusplus_dep',
+    )
     capnp_fileloader = library(
         'capnp_fileloader',
         'managers/io/CapnProtoManager.cpp',
         'managers/io/CapnProtoNebLoader.cpp',
         'managers/io/TomlConfigLoader.cpp',
         'managers/io/UnifiedConfigMessage.cpp',
-        dependencies: [gpr_optim_deps, capnp_rpc_dep, gpr_optim_dep],
+        dependencies: [
+            gpr_optim_deps,
+            capnp_rpc_dep,
+            gpr_optim_dep,
+            tomlplusplus_dep,
+        ],
         cpp_args: gpr_optim_args,
         link_with: param_capnp,
         link_language: 'cpp',
@@ -1833,10 +1866,12 @@ if get_option('do_install')
             get_option('includedir'),
             '--version',
             meson.project_version(),
+            '--sanitize',
+            get_option('b_sanitize'),
             '--variable',
             'c_abi_major=1',
             '--variable',
-            'c_abi_minor=3',
+            'c_abi_minor=5',
             '--output',
             '@OUTPUT@',
         ],

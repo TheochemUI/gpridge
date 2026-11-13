@@ -53,8 +53,12 @@ contains
   subroutine check_array_finalization()
     type(AtomsConfig) :: survivor
     block
-      type(AtomsConfig) :: group(2), copied(2)
-      group = AtomsConfig(3)
+      type(AtomsConfig) :: group(2), copied(2), fresh
+      ! gfortran does not finalize a function result assigned to an array,
+      ! so that assignment leaves one reference. Bind the result to a scalar,
+      ! which is finalized, then share it.
+      fresh = AtomsConfig(3)
+      group = fresh
       copied = group
       survivor = copied(2)
       call group(1)%release()

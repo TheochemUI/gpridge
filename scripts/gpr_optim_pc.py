@@ -1,4 +1,3 @@
-# Copyright (c) gpridge developers
 #!/usr/bin/env python3
 """Write gpr_optim.pc with its directories relative to the file itself.
 

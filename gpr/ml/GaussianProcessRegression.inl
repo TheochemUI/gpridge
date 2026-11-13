@@ -135,35 +135,36 @@ GaussianProcessRegression::applyCovarianceFunction(
         // different theta_k and a collective would deadlock.
         // ownsBlock: see gpr/ml/BlockOwnership.h (one owner per block
         // when reducing; all ranks when serial_per_rank).
-        int _mpi_blk = 0;
+        // Block ids are taken with fetch_add. A single thread issues them
+        // in loop order, which is the distributed owner map. A team runs
+        // only when every rank owns every block (one process, or the
+        // local oracle), so a scrambled id still selects the block.
+        std::atomic<int> _mpi_blk{0};
+        const bool assembly_team = serial_per_rank || _mpi_np == 1;
 
         extractCoordinatesByIndex(x, ind_Ddim, 0, x_loc_0);
 
-        if (ownsBlock(_mpi_blk++, _mpi_rank, _mpi_np, serial_per_rank)) {
+        if (ownsBlock(_mpi_blk.fetch_add(1), _mpi_rank, _mpi_np,
+                      serial_per_rank)) {
             cov_func.calculateCovarianceMatrix(x_loc_0, x_loc_0, tmp_cov);
             Ktemp.block(0, 0, tmp_cov.rows(), tmp_cov.cols()) = tmp_cov;
         }
 
-        // OpenMP carve-out for the local-oracle path (serial_per_rank=true).
         // Parallelism is over the per-pairtype outer index n. Each (n, *)
-        // tuple writes to disjoint blocks of Ktemp via assignBlockToMatrix
-        // and reads only from cov_func's already-populated distance cache
-        // (no writes to dist_calculator_ during this phase). Per-iteration
-        // work buffers (x_loc_1, x_loc_2, Kdf, Kdf2, D, dims1, dims2) are
-        // declared firstprivate so each thread gets its own; the hoisted
-        // outer-scope copies stay valid for the non-OpenMP fallback.
-        // Disabled when serial_per_rank=false: the block counter
-        // side-effects _mpi_blk++, which is not race-free.
-#if defined(GPR_OPENMP_LOCAL_ORACLE) && defined(_OPENMP)
-#pragma omp parallel for schedule(dynamic) if (serial_per_rank) \
+        // tuple writes to disjoint blocks of Ktemp via assignBlockToMatrix.
+        // Per-iteration work buffers are firstprivate. On a distributed
+        // reduce the team stays off so the owner ids stay in loop order.
+#if (defined(GPR_OPENMP_LOCAL_ORACLE) || defined(USE_OPENMP)) && defined(_OPENMP)
+#pragma omp parallel for schedule(dynamic) if (assembly_team && omp_get_max_threads() > 1 && uDdim.size() >= 4096)   \
     firstprivate(x_loc_1, x_loc_2, dims1, dims2, Kdf, Kdf2, D)  \
-    shared(Ktemp, cov_func, x, ind_Ddim, uDdim, x_loc_0)
+    shared(Ktemp, cov_func, x, ind_Ddim, uDdim, x_loc_0, _mpi_blk)
 #endif
         for (Index_t n = 0; n < uDdim.size(); ++n) {
             dims1(0, 0) = uDdim[n];
             extractCoordinatesByIndex(x, ind_Ddim, uDdim[n], x_loc_1);
 
-            if (ownsBlock(_mpi_blk++, _mpi_rank, _mpi_np, serial_per_rank)) {
+            if (ownsBlock(_mpi_blk.fetch_add(1), _mpi_rank, _mpi_np,
+                          serial_per_rank)) {
                 cov_func.ginput4(x_loc_1, x_loc_0, dims1, Kdf);
                 cov_func.ginput2(x_loc_1, x_loc_1, dims1, D);
 
@@ -176,7 +177,7 @@ GaussianProcessRegression::applyCovarianceFunction(
             }
 
             for (Index_t m = n + 1; m < uDdim.size(); ++m) {
-                if (ownsBlock(_mpi_blk++, _mpi_rank, _mpi_np,
+                if (ownsBlock(_mpi_blk.fetch_add(1), _mpi_rank, _mpi_np,
                               serial_per_rank)) {
                     dims2(0, 0) = uDdim[m];
                     extractCoordinatesByIndex(x, ind_Ddim, uDdim[m], x_loc_2);
@@ -2657,94 +2658,123 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
         second.resize(x.rows(), x.rows());
         second.setZero();
 
-        int mpi_blk = 0;
-
-        FieldMatrixd block_first, block_second, block_kernel;
-        SexpatCF::CrossBlockGeometry streamed_scratch;
-        for (const auto& block: geom.blocks) {
-            const bool own =
-                ownsBlock(mpi_blk++, mpi_rank, mpi_np, serial_per_rank);
-            if (!own) continue;
-            const SexpatCF::CrossBlockGeometry* block_geometry =
-                resolveTrainingBlockGeometry(*sexpat_cov_func, geom, block,
-                                             streamed_scratch);
-            if (block_geometry == nullptr) return false;
-            ++geom.directional_geometry_blocks_for_testing;
-            const FieldMatrixd* kernel = &shared_kernel;
-            const std::vector<FieldMatrixd>* distances =
-                &geom.shared_distance_neg_per_pt;
-            if (!geom.shared_coordinates && block.derivative_options != 0) {
-                distances = &block_geometry->distance;
-                if (!sexpat_cov_func->buildSharedKernel(*distances, theta,
-                                                        block_kernel))
-                    return false;
-                kernel = &block_kernel;
-            }
-
-            bool ok = false;
-            if (block.derivative_options == 0) {
-                ok = sexpat_cov_func
-                         ->calculateDirectionalCovarianceMatrixFromGeometry(
-                             *kernel, *distances, theta, direction, block_first,
-                             block_second);
-            } else if (block.derivative_options ==
-                       OptionsForGradCalculation::D1) {
-                ok =
-                    sexpat_cov_func
-                        ->calculateDirectionalCovarianceMatrixWithDerivativesFromGeometry(
-                            *block_geometry, *kernel, *distances, theta,
-                            direction, block_first, block_second);
-            } else {
-                ok =
-                    sexpat_cov_func
-                        ->calculateDirectionalCovarianceMatrixWithDerivatives2FromGeometry(
-                            *block_geometry, *kernel, *distances, theta,
-                            direction, block_first, block_second);
-            }
-            if (!ok || block_first.size() == 0 || block_second.size() == 0)
-                return false;
-
-            if (block.block_n == 0 && block.block_m == 0 &&
-                block.derivative_options == 0) {
-                if (block_first.rows() > first.rows() ||
-                    block_first.cols() > first.cols() ||
-                    block_second.rows() > second.rows() ||
-                    block_second.cols() > second.cols()) {
-                    return false;
-                }
-                first.block(0, 0, block_first.rows(), block_first.cols()) =
-                    block_first;
-                second.block(0, 0, block_second.rows(), block_second.cols()) =
-                    block_second;
-            } else if (block.block_n != 0 && block.block_m == 0) {
-                assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n, 0,
-                                    block_first, first);
-                assignBlockToMatrix(ind_Ddim, ind_Ddim, 0, block.block_n,
-                                    block_first, first,
-                                    /*transpose_field=*/true);
-                assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n, 0,
-                                    block_second, second);
-                assignBlockToMatrix(ind_Ddim, ind_Ddim, 0, block.block_n,
-                                    block_second, second,
-                                    /*transpose_field=*/true);
-            } else if (block.block_n == block.block_m) {
-                assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n,
-                                    block.block_n, block_first, first);
-                assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n,
-                                    block.block_n, block_second, second);
-            } else {
-                assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n,
-                                    block.block_m, block_first, first);
-                assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_m,
-                                    block.block_n, block_first, first,
-                                    /*transpose_field=*/true);
-                assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n,
-                                    block.block_m, block_second, second);
-                assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_m,
-                                    block.block_n, block_second, second,
-                                    /*transpose_field=*/true);
-            }
+        std::vector<std::size_t> owned;
+        owned.reserve(geom.blocks.size());
+        for (std::size_t index = 0; index < geom.blocks.size(); ++index) {
+            if (ownsBlock(static_cast<long>(index), mpi_rank, mpi_np,
+                          serial_per_rank))
+                owned.push_back(index);
         }
+        std::vector<uint8_t> block_ok(owned.size(), 1);
+        std::atomic<std::size_t> resolved{0};
+        const std::size_t workers = std::max<std::size_t>(
+            1, std::min(owned.size(),
+                        static_cast<std::size_t>(
+                            backend().local().concurrency())));
+        if (!owned.empty()) {
+            backend().local().forEach(workers, [&](std::size_t worker) {
+                FieldMatrixd block_first, block_second, block_kernel;
+                SexpatCF::CrossBlockGeometry streamed_scratch;
+                for (std::size_t task = worker; task < owned.size();
+                     task += workers) {
+                    const auto& block = geom.blocks[owned[task]];
+                    const SexpatCF::CrossBlockGeometry* block_geometry =
+                        resolveTrainingBlockGeometry(*sexpat_cov_func, geom,
+                                                     block, streamed_scratch);
+                    if (block_geometry == nullptr) {
+                        block_ok[task] = 0;
+                        return;
+                    }
+                    resolved.fetch_add(1, std::memory_order_relaxed);
+                    const FieldMatrixd* kernel = &shared_kernel;
+                    const std::vector<FieldMatrixd>* distances =
+                        &geom.shared_distance_neg_per_pt;
+                    if (!geom.shared_coordinates &&
+                        block.derivative_options != 0) {
+                        distances = &block_geometry->distance;
+                        if (!sexpat_cov_func->buildSharedKernel(
+                                *distances, theta, block_kernel)) {
+                            block_ok[task] = 0;
+                            return;
+                        }
+                        kernel = &block_kernel;
+                    }
+
+                    bool ok = false;
+                    if (block.derivative_options == 0) {
+                        ok = sexpat_cov_func
+                                 ->calculateDirectionalCovarianceMatrixFromGeometry(
+                                     *kernel, *distances, theta, direction,
+                                     block_first, block_second);
+                    } else if (block.derivative_options ==
+                               OptionsForGradCalculation::D1) {
+                        ok =
+                            sexpat_cov_func
+                                ->calculateDirectionalCovarianceMatrixWithDerivativesFromGeometry(
+                                    *block_geometry, *kernel, *distances, theta,
+                                    direction, block_first, block_second);
+                    } else {
+                        ok =
+                            sexpat_cov_func
+                                ->calculateDirectionalCovarianceMatrixWithDerivatives2FromGeometry(
+                                    *block_geometry, *kernel, *distances, theta,
+                                    direction, block_first, block_second);
+                    }
+                    if (!ok || block_first.size() == 0 ||
+                        block_second.size() == 0) {
+                        block_ok[task] = 0;
+                        return;
+                    }
+
+                    if (block.block_n == 0 && block.block_m == 0 &&
+                        block.derivative_options == 0) {
+                        if (block_first.rows() > first.rows() ||
+                            block_first.cols() > first.cols() ||
+                            block_second.rows() > second.rows() ||
+                            block_second.cols() > second.cols()) {
+                            block_ok[task] = 0;
+                            return;
+                        }
+                        first.block(0, 0, block_first.rows(),
+                                    block_first.cols()) = block_first;
+                        second.block(0, 0, block_second.rows(),
+                                     block_second.cols()) = block_second;
+                    } else if (block.block_n != 0 && block.block_m == 0) {
+                        assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n,
+                                            0, block_first, first);
+                        assignBlockToMatrix(ind_Ddim, ind_Ddim, 0,
+                                            block.block_n, block_first, first,
+                                            /*transpose_field=*/true);
+                        assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n,
+                                            0, block_second, second);
+                        assignBlockToMatrix(ind_Ddim, ind_Ddim, 0,
+                                            block.block_n, block_second, second,
+                                            /*transpose_field=*/true);
+                    } else if (block.block_n == block.block_m) {
+                        assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n,
+                                            block.block_n, block_first, first);
+                        assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n,
+                                            block.block_n, block_second,
+                                            second);
+                    } else {
+                        assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n,
+                                            block.block_m, block_first, first);
+                        assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_m,
+                                            block.block_n, block_first, first,
+                                            /*transpose_field=*/true);
+                        assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n,
+                                            block.block_m, block_second,
+                                            second);
+                        assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_m,
+                                            block.block_n, block_second, second,
+                                            /*transpose_field=*/true);
+                    }
+                }
+            });
+        }
+        geom.directional_geometry_blocks_for_testing += resolved.load();
+        if (std::find(block_ok.begin(), block_ok.end(), 0) != block_ok.end())
+            return false;
 
         return true;
     }();
