@@ -56,12 +56,39 @@ fi
 
 # The installed library resolves before the build tree's copy.
 export LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+# A staged install drops the run paths of the build tree, and the staged
+# libraries depend on libraries outside the stage (a pip-installed torch
+# lives under site-packages). A consumer of the stage names those
+# directories itself: -rpath-link for the link, since a conda linker is a
+# cross linker and does not read LD_LIBRARY_PATH for it, and
+# LD_LIBRARY_PATH for the run. They are the absolute run paths the build
+# tree's own libraries carry. The paths have no spaces.
+rpath_link=
+for lib in "$build"/libgpr_optim.so "$build"/librgpot.so*; do
+    [ -f "$lib" ] || continue
+    for dir in $(readelf -d "$lib" 2>/dev/null |
+        sed -n 's/.*(R\(UN\)\{0,1\}PATH).*\[\(.*\)\]/\2/p' | tr ':' ' '); do
+        case $dir in
+        /*)
+            [ -d "$dir" ] || continue
+            case " $rpath_link " in
+            *" -Wl,-rpath-link,$dir "*) ;;
+            *)
+                rpath_link="$rpath_link -Wl,-rpath-link,$dir"
+                LD_LIBRARY_PATH="$LD_LIBRARY_PATH:$dir"
+                ;;
+            esac
+            ;;
+        esac
+    done
+done
 version=$(pkgc --modversion)
 
 # pkg-config flags are split on spaces; the staging path has none.
 # shellcheck disable=SC2086
 $cc -std=c99 -Wall -Wextra -Wpedantic -Werror $cflags \
-    "$src/examples/capi_neb_muller_brown.c" $libs -lm \
+    "$src/examples/capi_neb_muller_brown.c" $libs -lm $rpath_link \
     -Wl,-rpath,"$libdir" -o "$out/capi_neb_muller_brown"
 "$out/capi_neb_muller_brown" >"$out/capi_neb_muller_brown.log"
 head -n 1 "$out/capi_neb_muller_brown.log"
@@ -90,7 +117,7 @@ int main()
 }
 EOF
 # shellcheck disable=SC2086
-$cxx -std=c++17 -Wall -Wextra -Werror $cflags "$out/consumer.cpp" $libs \
+$cxx -std=c++17 -Wall -Wextra -Werror $cflags "$out/consumer.cpp" $libs $rpath_link \
     -Wl,-rpath,"$libdir" -o "$out/consumer_cxx"
 if [ "$("$out/consumer_cxx")" != "$version 1" ]; then
     echo "C++ consumer: unexpected output" >&2
@@ -102,7 +129,7 @@ fi
     cd "$out"
     # shellcheck disable=SC2086
     $fc "$src/fortran/gpr_optim.f90" \
-        "$src/examples/fortran_neb_muller_brown.f90" $libs -lstdc++ \
+        "$src/examples/fortran_neb_muller_brown.f90" $libs -lstdc++ $rpath_link \
         -Wl,-rpath,"$libdir" -o fortran_neb_muller_brown
 )
 "$out/fortran_neb_muller_brown" >"$out/fortran_neb_muller_brown.log"
