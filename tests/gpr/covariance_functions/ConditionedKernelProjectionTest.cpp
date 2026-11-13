@@ -83,6 +83,25 @@ TEST(CholeskyPanels, PreserveVectorAndMatrixSolvesAcrossPanelBoundaries)
     }
 }
 
+TEST(CholeskyPanels, EmptyRightHandSideDoesNotTouchANullCoefficient)
+{
+    Eigen::MatrixXd lower = Eigen::MatrixXd::Identity(4, 4);
+    lower(1, 0) = 0.25;
+    const auto factor = gpr::linalg::CholeskyPanels::fromLower(lower);
+    Eigen::MatrixXd empty_columns(4, 0);
+    factor.forwardSolveInPlace(empty_columns);
+    factor.solveInPlace(empty_columns);
+    EXPECT_EQ(empty_columns.rows(), 4);
+    EXPECT_EQ(empty_columns.cols(), 0);
+
+    const auto none = gpr::linalg::CholeskyPanels::fromLower(Eigen::MatrixXd());
+    Eigen::MatrixXd empty_factor(0, 2);
+    none.forwardSolveInPlace(empty_factor);
+    none.solveInPlace(empty_factor);
+    EXPECT_EQ(empty_factor.rows(), 0);
+    EXPECT_EQ(empty_factor.cols(), 2);
+}
+
 TEST(ConditionedKernelProjection, CompactFactorsKeepPredictionLocal)
 {
     class Kernel final : public gpr::KernelOperator {
