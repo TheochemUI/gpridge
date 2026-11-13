@@ -65,6 +65,29 @@ test(
     env: test_env,
     timeout: 120,
 )
+dense_directional_test = executable(
+    'test_dense_directional_curvature',
+    'gpr/covariance_functions/DenseDirectionalCurvatureTest.cpp',
+    dependencies: gpr_optim_dep,
+    include_directories: gpr_optim_incdirs,
+    cpp_args: test_args,
+)
+test(
+    'test_dense_directional_curvature',
+    dense_directional_test,
+    suite: 'gp',
+    env: test_env,
+    timeout: 3600,
+)
+# Manual probe. Not a meson test: one channel-block evaluation at D=762
+# is the production cost this change removes.
+directional_curvature_bench = executable(
+    'bench_directional_curvature',
+    '../bench/gp/bench_directional_curvature.cpp',
+    dependencies: gpr_optim_dep,
+    include_directories: gpr_optim_incdirs,
+    cpp_args: test_args,
+)
 
 hyperparameter_iteration_limit_test = executable(
     'test_hyperparameter_iteration_limit',
@@ -391,7 +414,6 @@ if get_option('do_install')
     if compiler_runtime_dir != ''
         cinstall_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
     endif
-    cinstall_env.set('CC', ' '.join(meson.get_compiler('c').cmd_array()))
     cinstall_env.set('CXX', ' '.join(cpp_compiler.cmd_array()))
     cinstall_env.set('FC', ' '.join(meson.get_compiler('fortran').cmd_array()))
     test(
@@ -674,6 +696,10 @@ test_array = [  #
     [
         'test_kernel_block_audit',
         files('gpr/covariance_functions/KernelBlockAuditTest.cpp'),
+    ],
+    [
+        'test_kernel_properties',
+        files('gpr/covariance_functions/KernelPropertyTest.cpp'),
     ],
     [
         'test_stationary_chart_kernel',
@@ -1230,6 +1256,59 @@ executable(
     cpp_args: test_args,
     link_language: 'cpp',
 )
+
+mpfr_dep = dependency('mpfr', required: false)
+predict_residual_cpp_args = test_args
+predict_residual_deps = []
+if mpfr_dep.found()
+    predict_residual_cpp_args += ['-DGPR_HAS_MPFR=1']
+    predict_residual_deps += mpfr_dep
+endif
+# PredictProduct calls teamParallelPays. With OpenBLAS that file also
+# calls the BLAS entry points, so the standalone target links both.
+if get_option('use_openblas')
+    predict_residual_deps += openblas_dep
+endif
+
+predict_residual_gate = executable(
+    'test_predict_residual_gate',
+    files(
+        'gpr/linalg/PredictProductResidualGate.cpp',
+        '../gpr/linalg/PredictProduct.cpp',
+        '../gpr/linalg/OzakiScheme.cpp',
+        '../gpr/linalg/TeamFactor.cpp',
+    ),
+    include_directories: gpr_optim_incdirs,
+    dependencies: predict_residual_deps + [dependency('eigen3')],
+    cpp_args: predict_residual_cpp_args,
+    link_args: ['-ldl'],
+    link_language: 'cpp',
+)
+test(
+    'test_predict_residual_gate',
+    predict_residual_gate,
+    workdir: meson.project_source_root(),
+    timeout: 60,
+)
+
+mpmath_probe = run_command(
+    find_program('python3'),
+    '-c',
+    'import mpmath',
+    check: false,
+)
+if mpmath_probe.returncode() == 0
+    test(
+        'test_predict_residual_mpmath',
+        find_program('python3'),
+        args: [
+            files('gpr/linalg/predict_residual_mpmath.py'),
+            predict_residual_gate,
+        ],
+        workdir: meson.project_source_root(),
+        timeout: 120,
+    )
+endif
 
 escape_runtime_fixture = shared_library(
     'escape_runtime_fixture',
@@ -1951,6 +2030,30 @@ if get_option('use_capnp')
         workdir: meson.project_source_root(),
         env: test_env,
     )
+endif
+
+if get_option('with_fuzzers')
+    foreach parser_fuzzer : [
+        ['fuzz_toml_config', '-DGPR_FUZZ_TOML'],
+        ['fuzz_binary_config', '-DGPR_FUZZ_BINARY'],
+    ]
+        executable(
+            parser_fuzzer[0],
+            # The fuzzer includes params.capnp.h, so it is listed to be
+            # generated first, as for test_capnp_neb_loader.
+            sources: [files('fuzz/ConfigParserFuzz.cpp'), gen_capnp_unified[1]],
+            dependencies: [gpr_optim_dep, capnp_rpc_dep],
+            include_directories: gpr_optim_incdirs,
+            link_with: capnp_fileloader,
+            cpp_args: test_args + [
+                parser_fuzzer[1],
+                '-fsanitize=fuzzer',
+                '-fno-omit-frame-pointer',
+            ],
+            link_args: ['-fsanitize=fuzzer'],
+            link_language: 'cpp',
+        )
+    endforeach
 endif
 
 # The public forwarding headers under include/gpr_optim are never compiled by

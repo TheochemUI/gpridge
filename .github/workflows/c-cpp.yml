@@ -46,6 +46,7 @@ jobs:
                                -Duse_anneal=enabled \
                                -Duse_hdf5=True \
                                -Duse_capnp=True \
+                               -Duse_readcon=true \
                                -Drgpot:with_rpc=true \
                                --buildtype="release" \
                                --reconfigure

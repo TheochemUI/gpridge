@@ -64,6 +64,7 @@
 #if defined(USE_CAPNP) && __has_include("rgpot/rpc/Potentials.capnp.h")
 #include <capnp/dynamic.h>
 #include <capnp/serialize.h>
+#include <kj/array.h>
 
 #include "rgpot/rpc/Potentials.capnp.h"
 #define GPR_FACTORY_SCHEMA 1
@@ -95,11 +96,12 @@ public:
         if (request.config.size() % sizeof(capnp::word) != 0)
             throw std::invalid_argument(
                 "PotentialConfig must contain complete Cap'n Proto words");
-        words_.resize(request.config.size() / sizeof(capnp::word));
-        std::memcpy(words_.data(), request.config.data(),
+        words_ = kj::heapArray<capnp::word>(request.config.size() /
+                                            sizeof(capnp::word));
+        std::memcpy(words_.begin(), request.config.data(),
                     request.config.size());
-        reader_ = std::make_unique<capnp::FlatArrayMessageReader>(
-            kj::arrayPtr(words_.data(), words_.size()));
+        reader_ =
+            std::make_unique<capnp::FlatArrayMessageReader>(words_.asPtr());
         root_ = reader_->getRoot<::PotentialConfig>();
         if (root_.hasCommon())
             throw std::invalid_argument(
@@ -199,7 +201,9 @@ public:
 private:
     const std::set<std::string>& overrides_;
 #ifdef GPR_FACTORY_SCHEMA
-    std::vector<capnp::word> words_;
+    // Under clang capnp::word can be neither copied nor moved, so a
+    // std::vector of words cannot be resized.
+    kj::Array<capnp::word> words_;
     std::unique_ptr<capnp::FlatArrayMessageReader> reader_;
     ::PotentialConfig::Reader root_;
     capnp::DynamicStruct::Reader values_;

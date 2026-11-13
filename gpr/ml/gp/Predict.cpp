@@ -170,6 +170,7 @@ bool GaussianProcessRegression::usesRankOwnedMixturePosterior() const noexcept
 void GaussianProcessRegression::refreshPosteriorWeights(
     const Eigen::VectorXd& y)
 {
+    ScopedPhaseTimer posterior_timer(PhaseTimers::posterior_seconds);
     full_cartesian_training_dimension_ = -1;
     if (sexpat_cov_func != nullptr && R_matrix.rows() == y.size() &&
         R_indices.size() == R_matrix.rows()) {
@@ -238,7 +239,7 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
     hssvd_variance_calibration_factor_ = 1.0;
     if (use_hssvd_backend_ && hssvd_basis_valid_ && y.size() > 0 &&
         hssvd_basis_.rank() > 0 && hssvd_basis_.numObs() == y.size()) {
-        const double total_sigma2 = lik_gaussian->getSigma2() + jitter_sigma2;
+        const double total_sigma2 = totalPosteriorNoiseVariance();
         const StableBasisPosteriorWeights weights =
             hssvd_basis_.noisyPosteriorWeights(y, total_sigma2);
         a = hasTrainingPermutation() ? permuteTrainingVector(weights.alpha)
@@ -801,15 +802,18 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     KK = permuteTrainingRows(KK);
 
     // EG_R = KK'*a. Compensated and the named modes share
-    // evaluateStoredProduct, so 2^54 + 1 - 2^54 stays 1 instead of rounding to
-    // 0.
+    // evaluateStoredProduct. Compensated mode sums each TwoProductFMA
+    // expansion with ExactSum and rounds once, so 2^54 + 1 - 2^54 stays 1
+    // and a residual below the running Neumaier correction is kept.
     EG_R.resize(KK.cols());
     const auto product_mode = linalg::productMode();
-    for (Eigen::Index col = 0; col < KK.cols(); ++col) {
-        const Eigen::VectorXd column = KK.col(col);
-        EG_R(col) = linalg::evaluateStoredProduct(
-            column.data(), a.data(), static_cast<int>(a.size()), product_mode);
-    }
+    // Columns are the energy and the force components of each test point.
+    // contractPredictionMatrix runs those dots on the OpenMP team when the
+    // measured fork cost says the team is faster. Each dot keeps its own
+    // ascending index order.
+    linalg::contractPredictionMatrix(
+        KK.data(), static_cast<int>(KK.rows()), static_cast<int>(KK.cols()),
+        a.data(), EG_R.data(), product_mode);
 #endif
 
     // E_R = EG_R(1:N_im,1);

@@ -38,6 +38,11 @@ public:
     /// curvature). A warm-start cap uses this as a completed bounded
     /// step rather than a reason to retry the full budget.
     bool exhaustedIterationBudget;
+    /// Iterations completed on the last optimize call.
+    int completedIterations = 0;
+    /// Why the last optimize call stopped: tolerances, gradient, budget,
+    /// or numerical.
+    const char* stopReason = "unset";
     /// True when the warm start handed to ~optimize~ sat outside the MAP
     /// amplitude barrier of the rows being fitted (the ceiling follows the
     /// signal-variance anchor, so a theta fitted on another row set can

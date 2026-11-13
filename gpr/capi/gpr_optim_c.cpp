@@ -32,7 +32,9 @@
 #include "../auxiliary/MinImage.h"
 #include "../linalg/LinalgThreads.h"
 #include "../linalg/TrainingProduct.h"
+#include "../linalg/TeamFactor.h"
 #include "../ml/GaussianProcessRegression.h"
+#include "../ml/PhaseTimers.h"
 #include "../ml/StudentTProcessRegression.h"
 #include "../neb/GPNEB.h"
 #include "../neb/LazyPotentialOracle.h"
@@ -952,12 +954,64 @@ int gpr_model_train(gpr_model_t model, const double* R, const double* E,
     model->training_data = obs;
     model->n_coords = n_coords;
 
+    gpr_train_phase_reset();
     model->model->setHyperparameters(obs, model->atoms_config);
     model->model->optimize(obs);
     model->trained = true;
 
     return GPR_SUCCESS;
     GPR_CATCH
+}
+
+int gpr_model_fit_iterations(gpr_model_t model)
+{
+    if (model == nullptr || model->model == nullptr) return -1;
+    return model->model->lastFitIterations();
+}
+
+const char* gpr_model_fit_stop_reason(gpr_model_t model)
+{
+    if (model == nullptr || model->model == nullptr) return "missing";
+    const char* reason = model->model->lastFitStopReason();
+    return reason != nullptr ? reason : "unset";
+}
+
+void gpr_train_phase_reset(void)
+{
+    gpr::PhaseTimers::reset();
+    gpr::linalg::teamSolveWallReset();
+    gpr::linalg::teamFactorWallReset();
+}
+
+void gpr_train_phase_read(double* factor_s, double* solve_s, double* eigen_s,
+                          double* kernel_s, double* hessian_s)
+{
+    const double named_factor = gpr::PhaseTimers::cholesky_seconds;
+    const double team_factor = gpr::linalg::teamFactorWallSeconds();
+    if (factor_s)
+        *factor_s = named_factor > team_factor ? named_factor : team_factor;
+    if (solve_s) *solve_s = gpr::linalg::teamSolveWallSeconds();
+    if (eigen_s) *eigen_s = gpr::PhaseTimers::eigensolve_seconds;
+    if (kernel_s) *kernel_s = gpr::PhaseTimers::assembly_seconds;
+    if (hessian_s) *hessian_s = gpr::PhaseTimers::gradient_seconds;
+}
+
+void gpr_train_phase_read_leaves(double* setup_s, double* descriptor_s,
+                                 double* posterior_s, double* subset_s,
+                                 double* objective_s, double* condition_s,
+                                 double* cache_s, double* curvature_s,
+                                 double* energy_s, double* schedule_s)
+{
+    if (setup_s) *setup_s = gpr::PhaseTimers::setup_seconds;
+    if (descriptor_s) *descriptor_s = gpr::PhaseTimers::descriptor_seconds;
+    if (posterior_s) *posterior_s = gpr::PhaseTimers::posterior_seconds;
+    if (subset_s) *subset_s = gpr::PhaseTimers::subset_seconds;
+    if (objective_s) *objective_s = gpr::PhaseTimers::objective_seconds;
+    if (condition_s) *condition_s = gpr::PhaseTimers::condition_seconds;
+    if (cache_s) *cache_s = gpr::PhaseTimers::cache_seconds;
+    if (curvature_s) *curvature_s = gpr::PhaseTimers::curvature_seconds;
+    if (energy_s) *energy_s = gpr::PhaseTimers::energy_seconds;
+    if (schedule_s) *schedule_s = gpr::PhaseTimers::schedule_seconds;
 }
 
 int gpr_model_update(gpr_model_t model, const double* R_new,
@@ -1014,6 +1068,43 @@ int gpr_model_predict(gpr_model_t model, const double* R_query, double* E_out,
     *E_out = query.E(0, 0);
     std::memcpy(G_out, query.G.data(), n_coords * sizeof(double));
 
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_model_prediction_factors(gpr_model_t model, const double* R_query,
+                                 int n_coords, double* energy, double* scale,
+                                 double* mean, double* kstar, double* weights,
+                                 int capacity, int* order)
+{
+    GPR_TRY
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!model->trained || model->model == nullptr)
+        return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!R_query || !energy || !scale || !mean || !kstar || !weights || !order)
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (n_coords != model->n_coords || capacity <= 0)
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+
+    gpr::Observation query;
+    query.R = Eigen::Map<const gpr::FieldMatrixd>(R_query, 1, n_coords);
+    model->model->calculatePotentialDispatched(query);
+    if (query.E.size() < 1 || !std::isfinite(query.E(0, 0)))
+        return GPR_FAIL(GPR_ERR_INTERNAL);
+    *energy = query.E(0, 0);
+    Eigen::VectorXd design;
+    Eigen::VectorXd coeff;
+    if (!model->model->hssvdEnergyDesign(query.R, design, coeff))
+        return GPR_FAIL(GPR_ERR_INTERNAL);
+    if (design.size() > capacity) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    const int n = static_cast<int>(design.size());
+    *order = n;
+    *scale = model->model->outputScale();
+    *mean = model->model->outputMean();
+    for (int i = 0; i < n; ++i) {
+        kstar[i] = design(i);
+        weights[i] = coeff(i);
+    }
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -1075,6 +1166,48 @@ int gpr_model_predict_full(gpr_model_t model, const double* R_query,
     GPR_CATCH
 }
 
+int gpr_model_predict_hessian(gpr_model_t model, const double* R_query,
+                              double* H_out, int n_coords)
+{
+    GPR_TRY
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!model->trained) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!R_query || !H_out || n_coords <= 0)
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (n_coords != model->n_coords) {
+        return fail(GPR_ERR_INVALID_ARG, "n_coords mismatch with training");
+    }
+
+    gpr::Observation query;
+    query.R = Eigen::Map<const gpr::FieldMatrixd>(R_query, 1, n_coords);
+    auto action = model->model->prepareMeanHessian(query.R);
+    if (!action) {
+        return fail(GPR_ERR_UNSUPPORTED,
+                    "mean Hessian operator unavailable for this model");
+    }
+
+    Eigen::MatrixXd hessian(n_coords, n_coords);
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(n_coords);
+    Eigen::VectorXd column;
+    for (int j = 0; j < n_coords; ++j) {
+        direction.setZero();
+        direction(j) = 1.0;
+        if (!action(direction, column) || column.size() != n_coords) {
+            return fail(GPR_ERR_INTERNAL, "mean Hessian action failed");
+        }
+        hessian.col(j) = column;
+    }
+    const Eigen::MatrixXd symmetric =
+        0.5 * (hessian + hessian.transpose());
+    for (int i = 0; i < n_coords; ++i) {
+        for (int j = 0; j < n_coords; ++j) {
+            H_out[static_cast<std::size_t>(i) * n_coords + j] = symmetric(i, j);
+        }
+    }
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
 int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
                             double* E_out, double* G_out, double* var_E_out,
                             double* var_G_out, int n_queries, int n_coords)
@@ -1087,6 +1220,27 @@ int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
     }
     if (n_coords != model->n_coords) {
         return fail(GPR_ERR_INVALID_ARG, "n_coords mismatch with training");
+    }
+
+    // One stacked potential evaluates every test point together. Each
+    // point keeps the descriptor and force dot it would have alone, and
+    // those dots run on the OpenMP team when the measured cost says so.
+    // Variance stays one query at a time.
+    if (var_E_out == nullptr && var_G_out == nullptr) {
+        gpr::Observation stacked;
+        stacked.R = Eigen::Map<const gpr::FieldMatrixd>(R_queries, n_queries,
+                                                        n_coords);
+        model->model->calculatePotentialDispatched(stacked);
+        if (stacked.E.cols() != n_queries || stacked.G.rows() != n_queries ||
+            stacked.G.cols() != n_coords) {
+            return fail(GPR_ERR_INVALID_ARG, "batch predict shape mismatch");
+        }
+        for (int q = 0; q < n_queries; ++q)
+            E_out[q] = stacked.E(0, q);
+        std::memcpy(G_out, stacked.G.data(),
+                    static_cast<std::size_t>(n_queries) * n_coords *
+                        sizeof(double));
+        return GPR_SUCCESS;
     }
 
     for (int q = 0; q < n_queries; ++q) {
@@ -2577,6 +2731,14 @@ int gpr_set_linalg_threads(int threads)
     if (threads < 1)
         return fail(GPR_ERR_INVALID_ARG, "linalg threads must be at least 1");
     gpr::linalg::configureLinalgThreads(threads);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_set_library_serial(int enabled)
+{
+    GPR_TRY
+    gpr::linalg::configureLibrarySerialKernels(enabled != 0);
     return GPR_SUCCESS;
     GPR_CATCH
 }

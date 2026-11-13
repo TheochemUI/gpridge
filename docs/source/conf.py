@@ -13,8 +13,8 @@ project = "GPRidge"
 copyright = "2022--present, GPRidge developers"
 author = "Rohit Goswami, Maxim Masterov, Satish Kamath"
 
-# The version lives in pyproject.toml; meson.build and CITATION.cff carry
-# the same string and the release script keeps them in step.
+# pyproject.toml carries a cog copy of the meson.build version, which
+# scripts/check_version_sot.py checks.
 _PYPROJECT = Path(__file__).resolve().parents[2] / "pyproject.toml"
 release = re.search(
     r'^version\s*=\s*"([^"]+)"', _PYPROJECT.read_text(), re.M

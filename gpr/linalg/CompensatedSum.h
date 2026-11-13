@@ -8,6 +8,8 @@
 #include <memory>
 #include <vector>
 
+#include "ExactSum.h"
+
 namespace gpr::linalg {
 
 enum class ProductMode { Compensated, SchemeI, SchemeII, KernelFloat };
@@ -33,8 +35,8 @@ inline ProductMode productMode()
 bool kernelFloatProductAvailable();
 
 // User-facing choice for --predict-sum. Null, empty, and compensated clear the
-// variable so the product stays the Neumaier sum. Unknown names are refused,
-// and so is kernel_float on a host without its device library.
+// variable so the product stays the TwoProductFMA sum. Unknown names are
+// refused, and so is kernel_float on a host without its device library.
 inline bool selectPredictProduct(const char* value)
 {
     if (value == nullptr || value[0] == '\0' ||
@@ -55,9 +57,10 @@ inline bool selectPredictProduct(const char* value)
 inline constexpr const char* kPredictSumOption =
     "--predict-sum <compensated|scheme1|scheme2|kernel_float>";
 inline constexpr const char* kPredictSumHelp =
-    "Predict product. compensated is the Neumaier sum and the default. "
-    "scheme1 is Ozaki Scheme I, scheme2 is Ozaki Scheme II, and kernel_float "
-    "is the Scheme II product formed with kernel_float vectors.";
+    "Predict product. compensated sums each TwoProductFMA expansion and "
+    "rounds once, and is the default. scheme1 is Ozaki Scheme I, scheme2 is "
+    "Ozaki Scheme II, and kernel_float is the Scheme II product formed with "
+    "kernel_float vectors.";
 
 double evaluateStoredProduct(const double* left, const double* right,
                              int length, ProductMode mode);
@@ -107,16 +110,20 @@ struct CompensatedSum {
     }
 };
 
-// Mean contractions use Neumaier sums of rounded binary64 products by default.
-// Alternative modes retain the operands until value(). The mode is fixed for
-// the accumulator's lifetime; no environment lookup occurs inside the sum.
+// Compensated mode sums the TwoProductFMA expansion (rounded product and
+// FMA residual, the same split as CompensatedSum::addProduct) in ExactSum
+// and rounds once. A Neumaier sum of that expansion keeps -2^-104 and drops
+// a residual that sits far below the running correction; it also moves the
+// alternating-pi dots off the certified cell. Other modes retain the
+// operands until value(). The mode is fixed for the accumulator's lifetime;
+// no environment lookup occurs inside the sum.
 class PredictProduct {
     struct StoredTerms {
         std::vector<double> left;
         std::vector<double> right;
     };
     ProductMode mode_;
-    CompensatedSum compensated_;
+    ExactSum exact_;
     std::unique_ptr<StoredTerms> terms_;
 
 public:
@@ -129,7 +136,7 @@ public:
     explicit PredictProduct(ProductMode mode = productMode()) : mode_(mode) { }
     PredictProduct(const PredictProduct& other)
         : mode_(other.mode_),
-          compensated_(other.compensated_),
+          exact_(other.exact_),
           terms_(other.terms_ ? std::make_unique<StoredTerms>(*other.terms_)
                               : nullptr)
     {
@@ -138,7 +145,7 @@ public:
     {
         if (this != &other) {
             mode_ = other.mode_;
-            compensated_ = other.compensated_;
+            exact_ = other.exact_;
             terms_ = other.terms_ ? std::make_unique<StoredTerms>(*other.terms_)
                                   : nullptr;
         }
@@ -150,7 +157,7 @@ public:
     void addProduct(double left, double right)
     {
         if (mode_ == ProductMode::Compensated) {
-            compensated_.add(left * right);
+            exact_.addProduct(left, right);
         } else {
             if (!terms_) terms_ = std::make_unique<StoredTerms>();
             terms_->left.push_back(left);
@@ -160,7 +167,7 @@ public:
 
     void clear()
     {
-        compensated_ = {};
+        exact_ = {};
         if (terms_) {
             terms_->left.clear();
             terms_->right.clear();
@@ -169,7 +176,7 @@ public:
 
     double value() const
     {
-        if (!terms_ || terms_->left.empty()) return compensated_.value();
+        if (!terms_ || terms_->left.empty()) return exact_.value();
         return evaluateStoredProduct(terms_->left.data(), terms_->right.data(),
                                      static_cast<int>(terms_->left.size()),
                                      mode_);

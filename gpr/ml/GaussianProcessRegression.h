@@ -1635,8 +1635,10 @@ public:
     {
         return use_pair_local_tiles_;
     }
-    /// Complete energy/gradient layouts may assemble directional curvature
-    /// from pair tiles, with one owner per tile on distributed layouts.
+    /// Complete energy/gradient layouts assemble directional curvature from
+    /// pair tiles, including a zero cutoff, with one owner per tile on
+    /// distributed layouts. The switch follows the pair-local tiles unless
+    /// set explicitly. Off, curvature rebuilds every channel-pair block.
     void setPairLocalDirectionalTiles(bool enabled) noexcept
     {
         use_pair_local_directional_tiles_ = enabled;
@@ -2127,6 +2129,14 @@ public:
     {
         return last_scg_exhausted_iteration_budget_;
     }
+    [[nodiscard]] int lastFitIterations() const noexcept
+    {
+        return last_fit_iterations_;
+    }
+    [[nodiscard]] const char* lastFitStopReason() const noexcept
+    {
+        return last_fit_stop_reason_;
+    }
     void resetLaplacePosteriorSignatureBuildsForTesting() const noexcept
     {
         laplace_posterior_signature_builds_for_testing_ = 0;
@@ -2214,6 +2224,11 @@ public:
     {
         return hssvd_basis_;
     }
+    /// Design row and reduced coefficients of one HS-SVD energy prediction.
+    /// The standardized energy is their dot product.
+    [[nodiscard]] bool hssvdEnergyDesign(const FieldMatrixd& query,
+                                         Eigen::VectorXd& design,
+                                         Eigen::VectorXd& coeff) const;
     [[nodiscard]] double hssvdBasisConditionNumberForTesting() const noexcept
     {
         return hssvd_basis_valid_ ? hssvd_basis_.conditionNumber() : 0.0;
@@ -3634,7 +3649,11 @@ private:
     bool use_pair_local_tiles_ =
         std::getenv("GPR_PAIR_LOCAL_TILES") == nullptr ||
         std::strcmp(std::getenv("GPR_PAIR_LOCAL_TILES"), "0") != 0;
-    bool use_pair_local_directional_tiles_ = false;
+    // Same gate as the pair-local geometry: a covering layout, cutoff 0
+    // included, uses the directional tiles unless the geometry is disabled.
+    bool use_pair_local_directional_tiles_ =
+        std::getenv("GPR_PAIR_LOCAL_TILES") == nullptr ||
+        std::strcmp(std::getenv("GPR_PAIR_LOCAL_TILES"), "0") != 0;
     LengthScaleTies length_scale_ties_;
     bool use_length_scale_ties_ = true;
     // Only a tied objective may request group contractions. Release
@@ -3656,6 +3675,8 @@ private:
     double kappa_max_ = 0.0;
 
     bool last_scg_exhausted_iteration_budget_ = false;
+    int last_fit_iterations_ = 0;
+    const char* last_fit_stop_reason_ = "unset";
     bool last_scg_fallback_used_ = false;
     /// SCG stopped on its step and objective-change test with the MAP
     /// gradient above tolerance once; the fit starts with L-BFGS from then
@@ -3988,20 +4009,35 @@ private:
         return assembleHssvdDualCrossCovariance(positions, Kstar, prior_diag,
                                                 /*energy_only=*/false);
     }
+    /// Diagonal of K + eta2 I that the posterior conditions on, in training
+    /// units: the Gaussian likelihood variance plus the jitter. The dense
+    /// factor and the HS-SVD posterior weights invert this matrix, so every
+    /// HS-SVD variance and covariance path inverts it too; a smaller eta2
+    /// would give the moments of a different posterior than the mean.
+    [[nodiscard]] double totalPosteriorNoiseVariance() const noexcept
+    {
+        return (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2;
+    }
     /// Replace dual/full-prior residuals at queries that coincide with a
     /// training configuration by the HS-SVD model's latent train-row variance
     /// eta2 - eta2^2 diag((K_r+eta2 I)^{-1}). Dual prior minus rank-r
     /// projection leaves O(prior) force residual on observed rows and
     /// deadlocks joint force readiness once the band is fully observed.
-    void applyHssvdTrainingRowLatentVariance(const EigenMatrix& query_positions,
-                                             Eigen::VectorXd& VarEG_R,
-                                             double likelihood_sigma2) const;
+    /// observation_noise, in the layout of VarEG_R, is the likelihood
+    /// variance the caller's prior carries on top of the kernel (what
+    /// priorFromKernelDiagonal adds to zero); a matched channel reports its
+    /// latent variance plus that term, as the dense posterior does.
+    void applyHssvdTrainingRowLatentVariance(
+        const EigenMatrix& query_positions, Eigen::VectorXd& VarEG_R,
+        double total_sigma2,
+        const Eigen::VectorXd* observation_noise = nullptr) const;
     void applyHssvdTrainingRowLatentCovariance(
         const EigenMatrix& query_positions, EigenMatrix& covariance,
-        double likelihood_sigma2) const;
-    void applyHssvdTrainingRowLatentCrossCovariance(
-        const EigenMatrix& left, const EigenMatrix& right,
-        EigenMatrix& covariance, double likelihood_sigma2) const;
+        double total_sigma2) const;
+    void applyHssvdTrainingRowLatentCrossCovariance(const EigenMatrix& left,
+                                                    const EigenMatrix& right,
+                                                    EigenMatrix& covariance,
+                                                    double total_sigma2) const;
     [[nodiscard]] Eigen::VectorXi hssvdTrainingChannelsForQueries(
         const EigenMatrix& query_positions) const;
     void calculateVarianceHssvdDual(Observation& image1);
