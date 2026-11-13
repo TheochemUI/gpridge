@@ -92,6 +92,11 @@ inline StencilIndex analyzeStencilIndex(const Eigen::MatrixXd& columns,
         vibrationalComplement(positions, masses);
     const Eigen::MatrixXd projected =
         vibrational.transpose() * out.hessian * vibrational;
+    // A molecule whose rigid motions already span every coordinate has an
+    // empty vibrational block. LAPACKE's DSYEV rejects that 0-by-0 problem
+    // (LDA = 0). Leave the index invalid, which is what a failed solve
+    // reports, without calling the solver.
+    if (projected.rows() == 0) return out;
     const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
         0.5 * (projected + projected.transpose()));
     if (spectrum.info() != Eigen::Success) return out;
