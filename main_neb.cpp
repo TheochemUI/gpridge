@@ -4972,10 +4972,21 @@ static int runGprn(int argc, char** argv)
                                  std::chrono::steady_clock::now() - t_start)
                                  .count();
     const double search_oracle_seconds = g_oracle_seconds;
-    bool oracle_stencil_ok = cli.oracle_stencil_output == nullptr;
     const bool force_stop_stencil = result.force_stop_certificate_calls > 0 &&
                                     result.force_stop_positions.cols() > 0;
-    if (cli.oracle_stencil_output && force_stop_stencil && writer_rank == 0) {
+    // A measured force-stop stencil is written even when --oracle-stencil
+    // was omitted, beside the HDF5 output. An explicit path is kept, and
+    // only an explicit path asks for a stencil that was not already measured.
+    std::string stencil_path_storage;
+    const char* stencil_path = cli.oracle_stencil_output;
+    if ((stencil_path == nullptr || stencil_path[0] == '\0') &&
+        force_stop_stencil) {
+        stencil_path_storage = gpr::neb::oracleStencilDestination(
+            "", cli.output != nullptr ? cli.output : "");
+        stencil_path = stencil_path_storage.c_str();
+    }
+    bool oracle_stencil_ok = stencil_path == nullptr;
+    if (stencil_path != nullptr && force_stop_stencil) {
         gpr::neb::CartesianOracleStencil stencil;
         stencil.positions = result.force_stop_positions;
         stencil.displacement = result.force_stop_displacement;
@@ -4988,37 +4999,52 @@ static int runGprn(int argc, char** argv)
         stencil.observations.valid.assign(
             static_cast<std::size_t>(stencil.positions.cols()), 1);
         int written = 1;
-        try {
-            gpr::neb::CartesianStencilRefinement refinement;
-            const gpr::neb::CartesianStencilRefinement* recorded = nullptr;
-            if (result.force_stop_refinement_recorded &&
-                result.force_stop_refinement_positions.rows() > 0 &&
-                result.force_stop_refinement_positions.rows() ==
-                    result.force_stop_refinement_gradients.rows()) {
-                refinement.positions = result.force_stop_refinement_positions;
-                refinement.gradients = result.force_stop_refinement_gradients;
-                refinement.negative_upper = result.force_stop_negative_upper;
-                refinement.positive_lower = result.force_stop_positive_lower;
-                refinement.negative_pair_upper =
-                    result.force_stop_negative_pair_upper;
-                refinement.first_order = result.force_stop_certified;
-                refinement.higher_order =
-                    result.force_stop_refinement_higher_order;
-                recorded = &refinement;
+        if (writer_rank == 0) {
+            try {
+                gpr::neb::CartesianStencilRefinement refinement;
+                const gpr::neb::CartesianStencilRefinement* recorded = nullptr;
+                if (result.force_stop_refinement_recorded &&
+                    result.force_stop_refinement_positions.rows() > 0 &&
+                    result.force_stop_refinement_positions.rows() ==
+                        result.force_stop_refinement_gradients.rows()) {
+                    refinement.positions =
+                        result.force_stop_refinement_positions;
+                    refinement.gradients =
+                        result.force_stop_refinement_gradients;
+                    refinement.negative_upper =
+                        result.force_stop_negative_upper;
+                    refinement.positive_lower =
+                        result.force_stop_positive_lower;
+                    refinement.negative_pair_upper =
+                        result.force_stop_negative_pair_upper;
+                    refinement.first_order = result.force_stop_certified &&
+                                             !result.force_stop_inconclusive;
+                    refinement.higher_order =
+                        result.force_stop_refinement_higher_order;
+                    recorded = &refinement;
+                }
+                gpr::neb::writeCartesianOracleStencil(
+                    stencil_path, stencil, reactant.atomic_numbers,
+                    reactant.box, result.force_stop_certificate_calls,
+                    recorded);
+            } catch (const std::exception& error) {
+                std::cerr << error.what() << '\n';
+                written = 0;
             }
-            gpr::neb::writeCartesianOracleStencil(
-                cli.oracle_stencil_output, stencil, reactant.atomic_numbers,
-                reactant.box, result.force_stop_certificate_calls, recorded);
-        } catch (const std::exception& error) {
-            std::cerr << error.what() << '\n';
-            written = 0;
+            std::cout << "Cartesian validation stencil: calls="
+                      << result.force_stop_certificate_calls
+                      << " wall_s=" << stencil.wall_seconds
+                      << " complete=" << stencil.complete() << '\n';
         }
-        std::cout << "Cartesian validation stencil: calls="
-                  << result.force_stop_certificate_calls
-                  << " wall_s=" << stencil.wall_seconds
-                  << " complete=" << stencil.complete() << '\n';
+#ifdef GPR_LINALG_SCALAPACK
+        if (mpi_active) MPI_Bcast(&written, 1, MPI_INT, 0, MPI_COMM_WORLD);
+#endif
+        // A higher-order stencil still fails the run. An unresolved
+        // stencil is written and does not, once the file is complete:
+        // the index gate above is what certifies that search.
         oracle_stencil_ok = written && stencil.complete() &&
-                            result.force_stop_certified;
+                            (result.force_stop_certified ||
+                             result.force_stop_inconclusive);
     } else if (cli.oracle_stencil_output && result.path &&
         (oci.dimer_ran ? oci.dimer_converged : result.converged) &&
         result.max_energy_image > 0 &&
