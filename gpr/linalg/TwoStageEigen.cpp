@@ -1,5 +1,19 @@
 #include "TwoStageEigen.h"
 
+#include "CanonicalEigen.h"
+
+#if !defined(EIGEN_USE_LAPACKE)
+extern "C" {
+void dgeqrf_(int*, int*, double*, int*, double*, double*, int*, int*);
+void dlarft_(char*, char*, int*, int*, double*, int*, const double*, double*,
+             int*);
+void dlarfb_(char*, char*, char*, char*, int*, int*, int*, const double*, int*,
+             const double*, int*, double*, int*, double*, int*);
+void dsbevd_(char*, char*, int*, int*, double*, int*, double*, double*, int*,
+             double*, int*, int*, int*, int*);
+}
+#endif
+
 namespace gpr::linalg {
 
 namespace {
@@ -14,13 +28,12 @@ namespace {
 /// so this is not a tuning knob and is not exposed as one.
 constexpr int kSemiBandwidth = 64;
 
-int queryGeqrfWork(TwoStageEigenLib::dgeqrf_t f, int m, int n, double* a,
-                   int lda, double* tau)
+int queryGeqrfWork(int m, int n, double* a, int lda, double* tau)
 {
     double q = 0.0;
     int lwork = -1;
     int info = 0;
-    f(&m, &n, a, &lda, tau, &q, &lwork, &info);
+    dgeqrf_(&m, &n, a, &lda, tau, &q, &lwork, &info);
     if (info != 0) return -1;
     return std::max(1, static_cast<int>(q));
 }
@@ -38,9 +51,10 @@ bool TwoStageEigenLib::allEigenpairs(const Eigen::MatrixXd& sym,
     if (n_idx < min_order) return false;
     if (n_idx > static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
         return false;
-    const int n = static_cast<int>(n_idx);
+    int n = static_cast<int>(n_idx);
     // A band wider than the matrix is just the dense problem again.
-    const int kd = std::min(kSemiBandwidth, std::max(1, n - 1));
+    // LAPACK takes these integers by pointer, so they are not const.
+    int kd = std::min(kSemiBandwidth, std::max(1, n - 1));
 
     Eigen::MatrixXd a = sym;
     // Q1 accumulates stage-one reflectors so stage-three can carry the
@@ -52,15 +66,15 @@ bool TwoStageEigenLib::allEigenpairs(const Eigen::MatrixXd& sym,
     std::vector<double> tfac;
 
     for (int j = 0; j + kd < n; j += kd) {
-        const int rows = n - (j + kd);  // rows strictly below the band
-        const int cols = std::min(kd, n - j - kd);
+        int rows = n - (j + kd);  // rows strictly below the band
+        int cols = std::min(kd, n - j - kd);
         if (rows <= 0 || cols <= 0) break;
 
         double* panel =
             a.data() + static_cast<std::ptrdiff_t>(j) * n + (j + kd);
-        const int lda = n;
+        int lda = n;
 
-        int lw = queryGeqrfWork(dgeqrf_, rows, cols, panel, lda, tau.data());
+        int lw = queryGeqrfWork(rows, cols, panel, lda, tau.data());
         if (lw < 0) return false;
         work.resize(static_cast<std::size_t>(lw));
         int info = 0;
@@ -70,9 +84,9 @@ bool TwoStageEigenLib::allEigenpairs(const Eigen::MatrixXd& sym,
         // One triangular factor for the whole panel; both sides and the Q1
         // accumulation reuse it.
         tfac.assign(static_cast<std::size_t>(cols) * cols, 0.0);
-        const char F = 'F', C = 'C';
-        dlarft_(&F, &C, &rows, &cols, panel, &lda, tau.data(), tfac.data(),
-                &cols);
+        char F = 'F', C = 'C';
+        ::dlarft_(&F, &C, &rows, &cols, panel, &lda, tau.data(), tfac.data(),
+                  &cols);
 
         // The reflector acts on index set S = [j+kd, n). The similarity
         // A <- Q^T A Q therefore touches every entry with a row or a
@@ -83,20 +97,20 @@ bool TwoStageEigenLib::allEigenpairs(const Eigen::MatrixXd& sym,
         // semi-bandwidth, which is what the final panel is for any order
         // that is not a multiple of it; skipping that gap leaves a block
         // untransformed and the eigenvalues wrong in the third decimal.
-        const int off = j + cols;
-        const int span = n - off;  // columns (left apply) / rows (right)
+        int off = j + cols;
+        int span = n - off;  // columns (left apply) / rows (right)
         double* lblk =
             a.data() + static_cast<std::ptrdiff_t>(off) * n + (j + kd);
         double* rblk = a.data() + static_cast<std::ptrdiff_t>(j + kd) * n + off;
-        const char L = 'L', R = 'R', T = 'T', N = 'N';
+        char L = 'L', R = 'R', T = 'T', N = 'N';
         // dlarfb's workspace is ldwork x k, ldwork being C's n for a left
         // apply and its m for a right one. n x cols covers every call here.
         work.resize(static_cast<std::size_t>(n) * cols);
 
-        dlarfb_(&L, &T, &F, &C, &rows, &span, &cols, panel, &lda, tfac.data(),
-                &cols, lblk, &lda, work.data(), &span);
-        dlarfb_(&R, &N, &F, &C, &span, &rows, &cols, panel, &lda, tfac.data(),
-                &cols, rblk, &lda, work.data(), &span);
+        ::dlarfb_(&L, &T, &F, &C, &rows, &span, &cols, panel, &lda, tfac.data(),
+                  &cols, lblk, &lda, work.data(), &span);
+        ::dlarfb_(&R, &N, &F, &C, &span, &rows, &cols, panel, &lda, tfac.data(),
+                  &cols, rblk, &lda, work.data(), &span);
 
         // Two one-sided applications leave asymmetry at roundoff; the
         // band extraction below reads one triangle, so make the two
@@ -106,12 +120,12 @@ bool TwoStageEigenLib::allEigenpairs(const Eigen::MatrixXd& sym,
 
         // Carry the same reflectors into Q1.
         double* q1c = q1.data() + static_cast<std::ptrdiff_t>(j + kd) * n;
-        dlarfb_(&R, &N, &F, &C, &n, &rows, &cols, panel, &lda, tfac.data(),
-                &cols, q1c, &lda, work.data(), &n);
+        ::dlarfb_(&R, &N, &F, &C, &n, &rows, &cols, panel, &lda, tfac.data(),
+                  &cols, q1c, &lda, work.data(), &n);
     }
 
     // Lower-triangular band storage: AB(i - j, j) = A(i, j), j <= i <= j+kd.
-    const int ldab = kd + 1;
+    int ldab = kd + 1;
     std::vector<double> ab(static_cast<std::size_t>(ldab) * n, 0.0);
     for (int j = 0; j < n; ++j) {
         const int hi = std::min(j + kd, n - 1);
@@ -122,25 +136,28 @@ bool TwoStageEigenLib::allEigenpairs(const Eigen::MatrixXd& sym,
 
     evals.resize(n);
     Eigen::MatrixXd z(n, n);
-    const char jobz = 'V', uplo = 'L';
+    char jobz = 'V', uplo = 'L';
     int lwork = -1, liwork = -1, info = 0;
     double wq = 0.0;
     int iwq = 0;
-    dsbevd_(&jobz, &uplo, &n, &kd, ab.data(), &ldab, evals.data(), z.data(), &n,
-            &wq, &lwork, &iwq, &liwork, &info);
+    ::dsbevd_(&jobz, &uplo, &n, &kd, ab.data(), &ldab, evals.data(), z.data(),
+              &n, &wq, &lwork, &iwq, &liwork, &info);
     if (info != 0) return false;
     lwork = std::max(1, static_cast<int>(wq));
     liwork = std::max(1, iwq);
     std::vector<double> dwork(static_cast<std::size_t>(lwork));
     std::vector<int> iwork(static_cast<std::size_t>(liwork));
-    dsbevd_(&jobz, &uplo, &n, &kd, ab.data(), &ldab, evals.data(), z.data(), &n,
-            dwork.data(), &lwork, iwork.data(), &liwork, &info);
+    ::dsbevd_(&jobz, &uplo, &n, &kd, ab.data(), &ldab, evals.data(), z.data(),
+              &n, dwork.data(), &lwork, iwork.data(), &liwork, &info);
     if (info != 0) return false;
 
     // Stage three. dsbevd returns eigenvalues ascending, so the product
-    // inherits that ordering and matches the one-stage contract.
+    // inherits that ordering and matches the one-stage contract. The
+    // signs and any near-tie order are then fixed, so a reference LAPACK
+    // and OpenBLAS hand the caller the same basis.
     evecs.noalias() = q1 * z;
     if (!evals.allFinite() || !evecs.allFinite()) return false;
+    canonicalizeEigenpairs(evals, evecs);
     return true;
 }
 
