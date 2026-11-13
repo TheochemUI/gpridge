@@ -4989,9 +4989,26 @@ static int runGprn(int argc, char** argv)
             static_cast<std::size_t>(stencil.positions.cols()), 1);
         int written = 1;
         try {
+            gpr::neb::CartesianStencilRefinement refinement;
+            const gpr::neb::CartesianStencilRefinement* recorded = nullptr;
+            if (result.force_stop_refinement_recorded &&
+                result.force_stop_refinement_positions.rows() > 0 &&
+                result.force_stop_refinement_positions.rows() ==
+                    result.force_stop_refinement_gradients.rows()) {
+                refinement.positions = result.force_stop_refinement_positions;
+                refinement.gradients = result.force_stop_refinement_gradients;
+                refinement.negative_upper = result.force_stop_negative_upper;
+                refinement.positive_lower = result.force_stop_positive_lower;
+                refinement.negative_pair_upper =
+                    result.force_stop_negative_pair_upper;
+                refinement.first_order = result.force_stop_certified;
+                refinement.higher_order =
+                    result.force_stop_refinement_higher_order;
+                recorded = &refinement;
+            }
             gpr::neb::writeCartesianOracleStencil(
                 cli.oracle_stencil_output, stencil, reactant.atomic_numbers,
-                reactant.box, result.force_stop_certificate_calls);
+                reactant.box, result.force_stop_certificate_calls, recorded);
         } catch (const std::exception& error) {
             std::cerr << error.what() << '\n';
             written = 0;

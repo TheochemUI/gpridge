@@ -258,6 +258,12 @@ struct StencilIndexCertificate {
     double weak_step = 0.0;
     /// Converts the Cartesian curvature rate to eV/(A^3 amu).
     double weak_inverse_mass = 1.0;
+    /// Probes this certificate measured along unresolved modes. Columns of
+    /// ~refinement_points~ are Cartesian positions; rows of
+    /// ~refinement_gradients~ are the matching raw gradients. Empty when the
+    /// coarse stencil already decided the index.
+    Eigen::MatrixXd refinement_points;
+    Eigen::MatrixXd refinement_gradients;
 };
 
 /// A second comparison bound in the eigenbasis of the weak block. For
@@ -700,7 +706,12 @@ StencilIndexCertificate certifyAdaptiveStencilIndex(
             result.row(j) = retained_gradients.row(slots[j]);
         return result;
     };
+    const auto stamp = [&](StencilIndexCertificate& cert) {
+        cert.refinement_points = retained_points;
+        cert.refinement_gradients = retained_gradients;
+    };
     auto out = certifyStencilIndex(index, positions, masses, step, measure);
+    stamp(out);
     int step_reductions = 0;
     while (!out.first_order && !out.higher_order && out.negative_upper < 0.0 &&
            std::isfinite(out.weak_block_lower) &&
@@ -719,11 +730,13 @@ StencilIndexCertificate certifyAdaptiveStencilIndex(
         }
         auto refined =
             certifyStencilIndex(index, positions, masses, step, measure, weak);
+        stamp(refined);
         if (refined.first_order || refined.higher_order) return refined;
         if (smaller_step && !(refined.weak_block_error < out.weak_block_error))
             break;
         out = std::move(refined);
     }
+    stamp(out);
     return out;
 }
 

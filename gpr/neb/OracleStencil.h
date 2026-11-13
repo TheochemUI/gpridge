@@ -115,13 +115,26 @@ CartesianOracleStencil evaluateCartesianOracleStencil(
         batch_chunk);
 }
 
+/// Mode-direction probes and the bounds they support. Rows are Cartesian
+/// geometries and raw gradients, in the same frame as the central stencil.
+/// Absent when the coarse stencil already fixed the index.
+struct CartesianStencilRefinement {
+    Eigen::MatrixXd positions;
+    Eigen::MatrixXd gradients;
+    double negative_upper = 0.0;
+    double positive_lower = 0.0;
+    double negative_pair_upper = 0.0;
+    bool first_order = false;
+    bool higher_order = false;
+};
+
 /// Write measured gradients in eV/A without Hessian projection or mass
-/// weighting.
-inline void writeCartesianOracleStencil(const std::string& path,
-                                        const CartesianOracleStencil& stencil,
-                                        const std::vector<int>& atomic_numbers,
-                                        const std::array<double, 9>& cell,
-                                        int oracle_calls)
+/// weighting. A refinement record is written beside the central stencil so a
+/// later reader can reach the same index without another oracle call.
+inline void writeCartesianOracleStencil(
+    const std::string& path, const CartesianOracleStencil& stencil,
+    const std::vector<int>& atomic_numbers, const std::array<double, 9>& cell,
+    int oracle_calls, const CartesianStencilRefinement* refinement = nullptr)
 {
     std::ofstream output(path);
     output << std::setprecision(17);
@@ -160,6 +173,21 @@ inline void writeCartesianOracleStencil(const std::string& path,
                 [&](auto i) { return stencil.observations.energy[i]; });
     output << ",\"gradients_eV_per_A\":";
     write_rows(stencil.observations.gradient);
+    if (refinement != nullptr && refinement->positions.rows() > 0 &&
+        refinement->positions.cols() == refinement->gradients.cols() &&
+        refinement->positions.rows() == refinement->gradients.rows()) {
+        output << ",\"refinement\":{\"positions_A\":";
+        write_rows(refinement->positions);
+        output << ",\"gradients_eV_per_A\":";
+        write_rows(refinement->gradients);
+        output << ",\"negative_upper\":" << refinement->negative_upper
+               << ",\"positive_lower\":" << refinement->positive_lower
+               << ",\"negative_pair_upper\":" << refinement->negative_pair_upper
+               << ",\"first_order\":"
+               << (refinement->first_order ? "true" : "false")
+               << ",\"higher_order\":"
+               << (refinement->higher_order ? "true" : "false") << '}';
+    }
     output << "}\n";
     output.close();
     if (!output)

@@ -12,6 +12,7 @@
 
 #include "gpr/neb/OracleStencil.h"
 #include "gpr/optimization/PhysicalCurvatureBasis.h"
+#include "gpr/optimization/StencilIndex.h"
 #include "structures/Structures.h"
 
 namespace gpr::neb {
@@ -683,6 +684,66 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
     if (result.index_refused) {
         result.converged = false;
         result.convergence_status = GPNEBConvergenceStatus::NotConverged;
+    }
+    // The same adaptive certificate the dimer uses. A final-stage band
+    // records its probes so the written stencil carries the index evidence.
+    // A following saddle owns that measurement and must not repeat it.
+    if (!config.saddle_stage_follows && !result.force_stop_deferred &&
+        stencil.complete() && frame.usable &&
+        frame.masses.size() * 3 == climbing.positions.size()) {
+        Eigen::MatrixXd columns(climbing.positions.size(),
+                                climbing.positions.size());
+        for (Eigen::Index j = 0; j < columns.cols(); ++j)
+            columns.col(j) =
+                (stencil.observations.gradient.row(2 * j + 1) -
+                 stencil.observations.gradient.row(2 * j + 2))
+                    .transpose() /
+                (2.0 * step);
+        const auto index = gpr::optim::analyzeStencilIndex(
+            columns, climbing.positions, frame.masses);
+        int probes = 0;
+        const auto gradients = [&](const Eigen::MatrixXd& points) {
+            probes += static_cast<int>(points.cols());
+            Eigen::MatrixXd measured(points.cols(), points.rows());
+            for (Eigen::Index j = 0; j < points.cols(); ++j) {
+                const auto sample = oracle(points.col(j));
+                if (!std::isfinite(sample.first) ||
+                    sample.second.size() != points.rows() ||
+                    !sample.second.allFinite())
+                    return Eigen::MatrixXd();
+                measured.row(j) = sample.second.transpose();
+            }
+            return measured;
+        };
+        const auto certificate = gpr::optim::certifyAdaptiveStencilIndex(
+            index, climbing.positions, frame.masses, step, gradients);
+        result.force_stop_certificate_calls += probes;
+        result.oracle_calls += probes;
+        result.oracle_calls_validation += probes;
+        if (certificate.refinement_points.cols() > 0 &&
+            certificate.refinement_gradients.rows() ==
+                certificate.refinement_points.cols()) {
+            result.force_stop_refinement_positions =
+                certificate.refinement_points.transpose();
+            result.force_stop_refinement_gradients =
+                certificate.refinement_gradients;
+            result.force_stop_negative_upper = certificate.negative_upper;
+            result.force_stop_positive_lower = certificate.positive_lower;
+            result.force_stop_negative_pair_upper =
+                certificate.negative_pair_upper;
+            result.force_stop_refinement_recorded = true;
+            result.force_stop_refinement_higher_order =
+                certificate.higher_order;
+            result.force_stop_certified =
+                certificate.first_order && !certificate.higher_order;
+            if (certificate.higher_order && !certificate.first_order &&
+                !result.force_stop_hand_off) {
+                result.index_refused = true;
+                result.converged = false;
+                result.convergence_status =
+                    GPNEBConvergenceStatus::NotConverged;
+            }
+        }
     }
 }
 
