@@ -2,7 +2,10 @@
 
 #include "CanonicalEigen.h"
 
-#if !defined(EIGEN_USE_LAPACKE)
+// Eigen 3.4's lapacke.h declares LAPACKE_* wrappers, not these Fortran
+// symbols. EIGEN_USE_LAPACKE must not hide the declarations the calls below
+// need; a compatible second declaration is harmless when a newer Eigen
+// header already provides one.
 extern "C" {
 void dgeqrf_(int*, int*, double*, int*, double*, double*, int*, int*);
 void dlarft_(char*, char*, int*, int*, double*, int*, const double*, double*,
@@ -12,7 +15,6 @@ void dlarfb_(char*, char*, char*, char*, int*, int*, int*, const double*, int*,
 void dsbevd_(char*, char*, int*, int*, double*, int*, double*, double*, int*,
              double*, int*, int*, int*, int*);
 }
-#endif
 
 namespace gpr::linalg {
 
