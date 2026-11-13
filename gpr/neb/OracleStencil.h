@@ -5,9 +5,11 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <string>
+#include <system_error>
 
 #include "GPNEB.h"
 #include "OieOracleConsensus.h"
@@ -128,15 +130,43 @@ struct CartesianStencilRefinement {
     bool higher_order = false;
 };
 
+/// Explicit --oracle-stencil path, or oracle-stencil.json beside the run's
+/// output (the HDF5 path for a band, the geometry for a dimer). The parent
+/// directory is created by the writer, so a search persists the stencil
+/// without a directory prepared ahead of time.
+inline std::string oracleStencilDestination(const std::string& requested,
+                                            const std::string& anchor)
+{
+    if (!requested.empty()) return requested;
+    std::filesystem::path directory = ".";
+    if (!anchor.empty()) {
+        const std::filesystem::path file(anchor);
+        if (file.has_parent_path() && !file.parent_path().empty())
+            directory = file.parent_path();
+    }
+    return (directory / "oracle-stencil.json").string();
+}
+
 /// Write measured gradients in eV/A without Hessian projection or mass
 /// weighting. Schema 1 is the central-difference stencil. Schema 2 is that
 /// stencil plus the refinement probes and the bounds they support, so a
 /// later reader can reach the same index without another oracle call.
+/// Parent directories of @p path are created.
 inline void writeCartesianOracleStencil(
     const std::string& path, const CartesianOracleStencil& stencil,
     const std::vector<int>& atomic_numbers, const std::array<double, 9>& cell,
     int oracle_calls, const CartesianStencilRefinement* refinement = nullptr)
 {
+    const std::filesystem::path destination(path);
+    if (destination.has_parent_path() && !destination.parent_path().empty()) {
+        std::error_code mkdir_error;
+        std::filesystem::create_directories(destination.parent_path(),
+                                            mkdir_error);
+        if (mkdir_error)
+            throw std::runtime_error(
+                "cannot write Cartesian oracle stencil: " + path + ": " +
+                mkdir_error.message());
+    }
     std::ofstream output(path);
     output << std::setprecision(17);
     const auto write_array = [&](Eigen::Index count, auto value) {
@@ -194,7 +224,8 @@ inline void writeCartesianOracleStencil(
     output << "}\n";
     output.close();
     if (!output)
-        throw std::runtime_error("cannot write Cartesian oracle stencil");
+        throw std::runtime_error("cannot write Cartesian oracle stencil: " +
+                                 path);
 }
 
 }  // namespace gpr::neb
