@@ -1,0 +1,29 @@
+// Minimax polynomial for exp on the Cody–Waite reduced interval.
+// remez(1, n, I, 1/exp(x)) minimises ||p/exp(x) - 1||_inf
+// (Sollya manual, command remez: f = 1 and w = 1/g is relative error for g).
+// Coefficients are rounded to binary64. supnorm certifies the rounded polynomial.
+
+prec = 200;
+f = exp(x);
+d = [-log(2)/2; log(2)/2];
+print("RANGE", inf(d), sup(d));
+canonical = on!;
+display = decimal!;
+
+for n from 8 to 16 do {
+  q = remez(1, n, d, 1/f, 1b-30);
+  qr = roundcoefficients(q, [|D ...|]);
+  s = supnorm(qr, f, d, relative, 1b-24);
+  print("POLY", n, inf(s), sup(s));
+  if sup(s) < 1e-14 then {
+    print("ADOPT_POLY", n, inf(s), sup(s));
+    print("POLY_BEGIN");
+    for k from 0 to n do {
+      print(coeff(qr, k));
+    };
+    print("POLY_END");
+    quit;
+  };
+};
+print("NO_POLY");
+quit;
