@@ -1994,11 +1994,36 @@ if get_option('with_tests')
             '--probe',
             shutdown_probe,
         ]
+        shutdown_env = test_env
+        # LD_PRELOAD of the probe puts it ahead of libasan. Preload the
+        # sanitizer runtimes first, and only for a sanitizer build.
+        sanitizer = get_option('b_sanitize')
+        if sanitizer != 'none'
+            sanitizer_preload = []
+            if sanitizer.contains('address')
+                sanitizer_preload += run_command(
+                    cpp_compiler.cmd_array() + ['-print-file-name=libasan.so'],
+                    check: true,
+                ).stdout().strip()
+            endif
+            if sanitizer.contains('undefined')
+                sanitizer_preload += run_command(
+                    cpp_compiler.cmd_array() + ['-print-file-name=libubsan.so'],
+                    check: true,
+                ).stdout().strip()
+            endif
+            if sanitizer_preload.length() > 0
+                shutdown_env.set(
+                    'GPR_SANITIZER_PRELOAD',
+                    ':'.join(sanitizer_preload),
+                )
+            endif
+        endif
         test(
             'test_gprn_shutdown',
             find_program('python3'),
             args: shutdown_args,
-            env: test_env,
+            env: shutdown_env,
             timeout: 60,
         )
         if linalg_backend in ['scalapack', 'slate']
@@ -2011,7 +2036,7 @@ if get_option('with_tests')
                     '--ranks',
                     '4',
                 ],
-                env: test_env,
+                env: shutdown_env,
                 timeout: 60,
             )
         endif
