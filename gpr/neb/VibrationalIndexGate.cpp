@@ -472,7 +472,7 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
         !(path.saddleForce(image) < config.conv_tol))
         return;
     const double step =
-        config.ci_stencil_step > 0.0 ? config.ci_stencil_step : 0.01;
+        gpr::optim::stencilStepOrDefault(config.ci_stencil_step);
     const Frame frame = frameFor(climbing.positions, atoms);
     if (!frame.usable) return;
     gpr::optim::ForceStopStencilQuery query;

@@ -5195,9 +5195,8 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
                 path.image(image).positions, path.image(image).gradient,
                 &session.atoms_config, &session.gp,
                 path.image(image).posterior_variance,
-                10.0 * std::max(session.gp.getSigma2(), 1e-12), move,
-                neb_config.ci_stencil_step > 0.0 ? neb_config.ci_stencil_step
-                                                 : 0.01,
+                indexGateVarianceThreshold(session.gp.getSigma2()), move,
+                gpr::optim::stencilStepOrDefault(neb_config.ci_stencil_step),
                 &oracle, &neb_config.batch_oracle,
                 neb_config.oracle_batch_chunk);
             applyVibrationalIndexDecision(result.neb_result, decision, budget);
@@ -5313,9 +5312,8 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
                 cert = certifyClimbingImageIndex(
                     oracle, session, image.positions, image.energy,
                     image.gradient,
-                    neb_config.ci_stencil_step > 0.0
-                        ? neb_config.ci_stencil_step
-                        : 0.01,
+                    gpr::optim::stencilStepOrDefault(
+                        neb_config.ci_stencil_step),
                     neb_config.lbfgs_max_move, neb_config.conv_tol,
                     &neb_config.batch_oracle, neb_config.oracle_batch_chunk);
             } catch (const OracleSessionRestartRequested&) {
@@ -5403,9 +5401,8 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
                         image.gradient, cert.polish_force_target,
                         std::max(1, neb_config.n_atoms),
                         neb_config.lbfgs_max_move,
-                        neb_config.ci_stencil_step > 0.0
-                            ? neb_config.ci_stencil_step
-                            : 0.01);
+                        gpr::optim::stencilStepOrDefault(
+                            neb_config.ci_stencil_step));
                 } catch (const OracleSessionRestartRequested&) {
                     throw;
                 } catch (const std::exception& error) {
