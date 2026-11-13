@@ -5000,6 +5000,11 @@ static int runGprn(int argc, char** argv)
             static_cast<std::size_t>(stencil.positions.cols()), 1);
         int written = 1;
         if (writer_rank == 0) {
+            // oracle_calls in the file is the central stencil. Refinement
+            // probes are schema 2 and stay in the validation total.
+            const int central_calls =
+                static_cast<int>(stencil.positions.cols()) -
+                (stencil.center_reused ? 1 : 0);
             try {
                 gpr::neb::CartesianStencilRefinement refinement;
                 const gpr::neb::CartesianStencilRefinement* recorded = nullptr;
@@ -5017,22 +5022,20 @@ static int runGprn(int argc, char** argv)
                         result.force_stop_positive_lower;
                     refinement.negative_pair_upper =
                         result.force_stop_negative_pair_upper;
-                    refinement.first_order = result.force_stop_certified &&
-                                             !result.force_stop_inconclusive;
+                    refinement.first_order = result.force_stop_certified;
                     refinement.higher_order =
                         result.force_stop_refinement_higher_order;
                     recorded = &refinement;
                 }
                 gpr::neb::writeCartesianOracleStencil(
                     stencil_path, stencil, reactant.atomic_numbers,
-                    reactant.box, result.force_stop_certificate_calls,
-                    recorded);
+                    reactant.box, central_calls, recorded);
             } catch (const std::exception& error) {
                 std::cerr << error.what() << '\n';
                 written = 0;
             }
             std::cout << "Cartesian validation stencil: calls="
-                      << result.force_stop_certificate_calls
+                      << central_calls
                       << " wall_s=" << stencil.wall_seconds
                       << " complete=" << stencil.complete() << '\n';
         }
@@ -5397,13 +5400,19 @@ static int runGprn(int argc, char** argv)
         const bool discretization_ok = !discretization_required ||
                                        !oci.band_certificate_evaluated ||
                                        oci.band_certificate_holds;
-        const bool certified =
+        const bool otherwise_certified =
             overall_converged && discretization_ok &&
             (!config.band_midpoint_certificate ||
              (oci.band_midpoint_evaluated && oci.band_midpoint_holds)) &&
             (!config.ci_index_certificate || !config.climbing_image ||
              (oci.ci_index_evaluated && oci.ci_index_verified &&
               oci.ci_index_certified));
+        const bool stencil_measured = result.force_stop_certificate_calls > 0 &&
+                                      result.force_stop_positions.cols() > 0;
+        const auto certificate = gpr::neb::saddleCertificateReport(
+            otherwise_certified, stencil_measured, result.force_stop_certified,
+            result.force_stop_inconclusive);
+        const bool certified = certificate.certified;
         if (tracking_run) {
             // The oracle-call breakdown the summary prints, as metrics the
             // campaign compares across cells: search calls by phase, the
@@ -5447,11 +5456,11 @@ static int runGprn(int argc, char** argv)
             t.logMetric("search.ci_index_oracle_calls",
                         oci.ci_index_oracle_calls);
             t.setTag("search.converged", overall_converged ? "yes" : "no");
-            t.setTag("search.certified", certified ? "yes" : "no");
+            t.setTag("search.certified", certificate.label);
             t.flush();
         }
-        std::cout << "Certified: " << (certified ? "yes" : "no");
-        if (!certified) {
+        std::cout << "Certified: " << certificate.label;
+        if (!certified && std::strcmp(certificate.label, "unresolved") != 0) {
             std::cout << "  (";
             if (!overall_converged)
                 std::cout << "not converged";

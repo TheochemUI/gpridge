@@ -21,6 +21,8 @@ def test_resolved_negative_mode_does_not_resolve_the_saddle_index(soft_stiffness
 
     assert report["n_imaginary"] == 1
     assert report["n_unresolved_vibrational_modes"] == 1
+    assert report["index"] == "unresolved"
+    assert report["certified"] is False
     assert not report["is_first_order_saddle"]
     assert report["max_force_eV_per_A"] == 0.0
     assert atoms.calc.oracle_calls == 19

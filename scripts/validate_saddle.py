@@ -572,6 +572,16 @@ def analyze_saddle(
             (vibration_freqs < -frequency_tolerance).sum()
         ),
         "n_imaginary": n_imag,
+        "index": (
+            "first_order"
+            if first_order
+            else "unresolved"
+            if np.any(unresolved)
+            else "higher_order"
+            if n_imag > 1
+            else "not_first_order"
+        ),
+        "certified": bool(first_order),
         "is_first_order_saddle": bool(first_order),
         "frequencies_cm_inv": [float(x) for x in freqs],
         "smallest_5": [float(x) for x in sorted(freqs, key=lambda v: abs(v))[:5]],
