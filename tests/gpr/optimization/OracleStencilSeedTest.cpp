@@ -289,6 +289,42 @@ TEST_F(OracleStencilSeed, SerializationMarksOnlyReusedCenters)
     EXPECT_EQ(std::remove(path.c_str()), 0);
 }
 
+TEST_F(OracleStencilSeed, UnresolvedStencilIsNotCertified)
+{
+    const auto unresolved =
+        gpr::neb::saddleCertificateReport(true, true, false, true);
+    EXPECT_STREQ(unresolved.label, "unresolved");
+    EXPECT_FALSE(unresolved.certified);
+    EXPECT_STREQ(gpr::neb::stencilIndexLabel(false, false), "unresolved");
+
+    const auto certified =
+        gpr::neb::saddleCertificateReport(true, true, true, false);
+    EXPECT_STREQ(certified.label, "yes");
+    EXPECT_TRUE(certified.certified);
+
+    gpr::neb::CartesianStencilRefinement refinement;
+    refinement.positions = Eigen::MatrixXd::Zero(1, 6);
+    refinement.gradients = Eigen::MatrixXd::Zero(1, 6);
+    refinement.first_order = false;
+    refinement.higher_order = false;
+    const auto stencil =
+        gpr::neb::evaluateCartesianOracleStencil(center(), step, analytic);
+    if (pot::OracleBatchLayout::world().rank != 0) return;
+    const std::filesystem::path path =
+        std::filesystem::temp_directory_path() /
+        ("gpr-unresolved-stencil-" + std::to_string(getpid()) + ".json");
+    gpr::neb::writeCartesianOracleStencil(path.string(), stencil, {1, 1},
+                                          {30, 0, 0, 0, 30, 0, 0, 0, 30},
+                                          probes, &refinement);
+    std::ifstream stream(path);
+    const std::string text{std::istreambuf_iterator<char>(stream),
+                           std::istreambuf_iterator<char>()};
+    EXPECT_NE(text.find("\"index\":\"unresolved\""), std::string::npos);
+    EXPECT_NE(text.find("\"first_order\":false"), std::string::npos);
+    EXPECT_EQ(text.find("\"first_order\":true"), std::string::npos);
+    std::filesystem::remove(path);
+}
+
 // The campaign path is created by the writer. A missing parent used to
 // throw and make a certified search exit 2.
 TEST_F(OracleStencilSeed, MissingParentDirectoryIsCreated)

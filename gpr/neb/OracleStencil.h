@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -147,6 +148,30 @@ inline std::string oracleStencilDestination(const std::string& requested,
     return (directory / "oracle-stencil.json").string();
 }
 
+/// An unresolved force-stop stencil exits 0 and must not read as certified.
+/// label is "unresolved", "yes", or "no". certified is true only for "yes".
+struct SaddleCertificateReport {
+    const char* label = "no";
+    bool certified = false;
+};
+
+inline SaddleCertificateReport saddleCertificateReport(
+    bool otherwise_certified, bool stencil_measured, bool force_stop_certified,
+    bool inconclusive)
+{
+    if (stencil_measured && inconclusive && !force_stop_certified)
+        return {"unresolved", false};
+    if (otherwise_certified) return {"yes", true};
+    return {"no", false};
+}
+
+inline const char* stencilIndexLabel(bool first_order, bool higher_order)
+{
+    if (first_order && !higher_order) return "first_order";
+    if (higher_order && !first_order) return "higher_order";
+    return "unresolved";
+}
+
 /// Write measured gradients in eV/A without Hessian projection or mass
 /// weighting. Schema 1 is the central-difference stencil. Schema 2 is that
 /// stencil plus the refinement probes and the bounds they support, so a
@@ -213,13 +238,16 @@ inline void writeCartesianOracleStencil(
         write_rows(refinement->positions);
         output << ",\"gradients_eV_per_A\":";
         write_rows(refinement->gradients);
+        const char* index = stencilIndexLabel(refinement->first_order,
+                                               refinement->higher_order);
         output << ",\"negative_upper\":" << refinement->negative_upper
                << ",\"positive_lower\":" << refinement->positive_lower
                << ",\"negative_pair_upper\":" << refinement->negative_pair_upper
-               << ",\"first_order\":"
-               << (refinement->first_order ? "true" : "false")
+               << ",\"index\":\"" << index << "\",\"first_order\":"
+               << (std::strcmp(index, "first_order") == 0 ? "true" : "false")
                << ",\"higher_order\":"
-               << (refinement->higher_order ? "true" : "false") << '}';
+               << (std::strcmp(index, "higher_order") == 0 ? "true" : "false")
+               << '}';
     }
     output << "}\n";
     output.close();
