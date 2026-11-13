@@ -209,7 +209,7 @@ struct CliArgs {
     const char* reactant_file = nullptr;        // --reactant r.con
     const char* product_file = nullptr;         // --product p.con
     const char* oracle_stencil_output = nullptr;
-    double oracle_stencil_step = 0.01;
+    double oracle_stencil_step = gpr::optim::defaultStencilStep();
     // TOML supplies defaults; binary config overrides its NEB/MMF subset.
     const char* config_file = nullptr;  // --config run.toml | params.bin
 #ifdef USE_CAPNP
@@ -546,7 +546,8 @@ struct CliArgs {
     int gp_anneal_replicas = 4;           // --gp-anneal-replicas
     int gp_anneal_every = 0;              // --gp-anneal-every (0 = on evidence)
     int gp_variance_subset = 0;           // --gp-variance-subset (0 = full)
-    double ci_stencil_step = 0.01;        // --ci-stencil-step
+    double ci_stencil_step =
+        gpr::optim::defaultStencilStep();  // --ci-stencil-step
     double gp_opt_tol = 1e-3;             // --gp-opt-tol (SCG func+sol)
     int gp_report_level = 0;              // --gp-report-level (0 quiet,
                                           // 1 warnings, 2 fit summaries,

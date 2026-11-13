@@ -647,6 +647,18 @@ inline StencilAction nextStencilAction(bool higher_order,
     return StencilAction::AcceptUncertified;
 }
 
+/// Cartesian displacement of a central-difference stencil when the caller
+/// names none, in the coordinate unit. A stencil on a learned potential
+/// needs a step that keeps the noise of the gradient below the curvature
+/// it resolves; 0.01 A does so for the potentials the drivers support.
+inline constexpr double defaultStencilStep() noexcept { return 0.01; }
+
+/// The requested stencil step, or the default when none was requested.
+inline constexpr double stencilStepOrDefault(double requested) noexcept
+{
+    return requested > 0.0 ? requested : defaultStencilStep();
+}
+
 /// Step halvings while a weak block's error keeps falling. Truncation
 /// error shrinks with the step, so an unbounded loop chases it to
 /// underflow without ever signing the mode.
