@@ -3,6 +3,7 @@ directory=ira
 url=https://github.com/HaoZeke/IterativeRotationsAssignments.git
 revision = e17babaa5e877a9bbd1bb13069730ec19988c57f
 depth=1
+diff_files = ira/ira-unify-basis-bounds.patch
 
 [provide]
 ira=ira_dep
