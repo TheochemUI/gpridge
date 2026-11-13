@@ -1,4 +1,4 @@
-# FireWorks driver for Baker GP-OCI-OIE-NEB on rg.terra (GPU)
+# FireWorks driver for Baker GP-OCI-OIE-NEB on a GPU workstation
 
 Uses [FireWorks](https://materialsproject.github.io/fireworks/) instead of ad-hoc SSH loops.
 
@@ -10,7 +10,7 @@ The benchmark identity and pass criteria are defined in
 | file | role |
 |------|------|
 | `config/my_launchpad.yaml` | MongoDB LaunchPad (Terra localhost:27017) |
-| `config/my_fworker.yaml` | GPU worker (`rgam5terra-gpu`, category `baker_gpu`) |
+| `config/my_fworker.yaml` | GPU worker (`baker-gpu-worker`, category `baker_gpu`) |
 | `config/FW_config.yaml` | Default paths for `lpad` / `rlaunch` |
 | `scripts/baker_firetasks.py` | `GprnBakerNebTask` Firetask |
 | `scripts/add_baker24_workflow.py` | Add 24-cell workflow (pass1/pass2) |
@@ -25,7 +25,7 @@ versioned Baker baseline. GP-OIE uses MAP+SCG+LOO, HS-SVD, TPE acquisition,
 and deterministic provider execution. Fixed-point and hook reparameterization
 default off because they are not part of the reference OCINEB calculation.
 
-## Operator flow (on rg.terra)
+## Operator flow (on the workstation)
 
 ```bash
 # once

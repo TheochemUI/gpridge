@@ -2,13 +2,13 @@
 # Continuous strong-scaling bench loop for the d016 PET-MAD saddle search.
 # Runs np=1, 4, 8 every cycle, appending one row per (cycle, rank count)
 # to ${GPR_SCALING_HIST:-/tmp/scaling_history.tsv} so the strong-scaling
-# wall time can be tracked across commits and rg.terra load conditions.
+# wall time can be tracked across commits and workstation load conditions.
 #
 # Cycle does git fetch + reset + incremental rebuild + bench. Roughly
-# 7 minutes per cycle on rg.terra depending on how much the rebuild
+# 7 minutes per cycle on a 32-thread workstation depending on how much the rebuild
 # has to do.
 #
-# Usage (run on rg.terra from anywhere):
+# Usage (run on the build host from anywhere):
 #   setsid bash scripts/bench_strong_scaling_loop.sh </dev/null \
 #     >${GPR_SCALING_LOG:-/tmp/scaling_loop.log} 2>&1 & disown
 #

@@ -7,7 +7,7 @@
 #
 # After install, build the GprOptim Lean package via lake from
 # proofs/lean/. lakefile.toml pulls Mathlib v4.15.0 as a require; the
-# first build seeds Mathlib's cache (~5 minutes on rg.terra) and
+# first build seeds Mathlib's cache (~5 minutes on a workstation) and
 # every subsequent build is incremental.
 set -euo pipefail
 

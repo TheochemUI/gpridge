@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build PET-MAD-capable gprn on rg.terra (readcon + metatomic). Runtime CUDA via gpu-scalapack LD + --device cuda.
+# Build PET-MAD-capable gprn on the GPU workstation (readcon + metatomic). Runtime CUDA via gpu-scalapack LD + --device cuda.
 set -euo pipefail
 export PATH="${HOME}/.local/bin:${HOME}/.pixi/bin:${PATH}"
 export RUSTFLAGS=

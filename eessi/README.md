@@ -11,14 +11,6 @@ Pixi 0.67+ only recognizes `pixi.toml`/`pyproject.toml` as manifest
 filenames, so the overlay cannot be a sibling `pixi-eessi.toml`. The
 subdirectory layout (`eessi/pixi.toml`) is the in-tree equivalent.
 
-Companion notes in the obsidian vault:
-
-- `Software/HPC/eon_eessi_overlay_session.org` (the parent pattern for eOn)
-- `Software/HPC/cvmfsexec_arch_linux_eessi_mount_debug.org` (the three
-  gotchas `bootstrap_eessi.sh` automates)
-- `Software/eOn/packaging-strategy-spack-easybuild-eessi.org` (upstream
-  packaging plan)
-
 ## Where every dependency comes from
 
 The default `pixi.toml` conda-forge env vs. this overlay:
@@ -77,7 +69,7 @@ pixi run probe
 #   EESSI subdir:   x86_64/intel/haswell
 #   gcc:            gcc (GCC) 14.2.0
 #   ...
-# expected on rg.terra (Zen 2):
+# expected on a Zen 2 workstation:
 #   EESSI subdir:   x86_64/amd/zen2
 #   gcc:            gcc (GCC) 14.2.0
 #   ...

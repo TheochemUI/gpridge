@@ -13,7 +13,7 @@ else
 fi
 # UO-OACISS GitHub doesn't tag releases; pin to a master SHA for
 # reproducibility. The uoregon.edu tarballs are versioned but the cert
-# chain isn't trusted on rg.terra. Clone the github mirror with
+# chain isn't trusted on every host. Clone the github mirror with
 # submodules so perfstubs (vendored as a submodule) is available.
 COMMIT="${GPR_TAU_COMMIT:-3eebb781f6c648bebace81cf09380c779b065949}"
 VERSION="${GPR_TAU_VERSION:-master-${COMMIT:0:8}}"
