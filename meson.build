@@ -1662,7 +1662,7 @@ if build_drivers
             if not is_disabler(ira_native_library)
                 if not ira_native_library.full_path().endswith('.so')
                     error(
-                        'A static OpenBLAS with UMA/metatomic and IRA needs ' + 'a shared IRA fallback; set -Dira:default_library=shared.',
+                        'use_openblas=true with UMA/metatomic and IRA needs ' + 'a shared IRA fallback; set -Dira:default_library=shared.',
                     )
                 endif
                 if (
@@ -1670,7 +1670,7 @@ if build_drivers
                     or not find_program('readelf', required: false).found()
                 )
                     error(
-                        'A static OpenBLAS with UMA/IRA cannot drop libira ' + 'DT_NEEDED libopenblas without patchelf and readelf.',
+                        'use_openblas=true with UMA/IRA cannot drop libira ' + 'DT_NEEDED libopenblas without patchelf and readelf.',
                     )
                 endif
                 ira_generated_library = custom_target(
@@ -1703,7 +1703,7 @@ if build_drivers
                 endif
                 if _ira_so == ''
                     error(
-                        'A static OpenBLAS with UMA/metatomic and IRA needs ' + 'libira.so so DT_NEEDED libopenblas can be dropped. ' + 'Pass -Dira_libdir=... or keep use_openblas=false.',
+                        'use_openblas=true with UMA/metatomic and IRA needs ' + 'libira.so so DT_NEEDED libopenblas can be dropped. ' + 'Pass -Dira_libdir=... or keep use_openblas=false.',
                     )
                 endif
                 _ira_patch_dir = meson.project_build_root() / 'subprojects' / 'ira_stripped'
@@ -1718,7 +1718,7 @@ if build_drivers
                 )
                 if _ira_strip.returncode() != 0
                     error(
-                        'A static OpenBLAS with UMA/IRA cannot drop libira ' + 'DT_NEEDED libopenblas (shared OpenBLAS SIGSEGVs at ' + '0x160 in inner_small_matrix_thread). ' + _ira_strip.stderr().strip() + ' Keep use_openblas=false.',
+                        'use_openblas=true with UMA/IRA cannot drop libira ' + 'DT_NEEDED libopenblas (shared OpenBLAS SIGSEGVs at ' + '0x160 in inner_small_matrix_thread). ' + _ira_strip.stderr().strip() + ' Keep use_openblas=false.',
                     )
                 endif
                 ira_libdir_used = _ira_patch_dir
