@@ -11,6 +11,8 @@ import tomllib
 from importlib import metadata
 from pathlib import Path
 
+import pytest
+
 import gpr_optim
 from gpr_optim import _version
 
@@ -27,11 +29,16 @@ def test_version_matches_pyproject_and_meson():
 
 
 def test_without_core_the_metadata_version_is_used(monkeypatch):
+    try:
+        installed = metadata.version("gpr_optim")
+    except metadata.PackageNotFoundError:
+        pytest.skip("gpr_optim is not installed")
+
     def no_core(name):
         raise ImportError(name)
 
     monkeypatch.setattr(_version.importlib, "import_module", no_core)
-    assert _version.resolve_version() == metadata.version("gpr_optim")
+    assert _version.resolve_version() == installed
 
 
 def test_without_core_or_metadata_the_version_is_unknown(monkeypatch):
