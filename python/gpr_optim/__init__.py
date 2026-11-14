@@ -42,8 +42,10 @@ Example::
 
     # NEB: builds + fits gp. Omitting model_profile leaves the library
     # profile. This example keeps the layered chain above, so it names extended.
-    images = [read('reactant.con')] + [read('reactant.con').copy()
-                                        for _ in range(8)] + [read('product.con')]
+    # format='readcon-con' is required: a bare .con name does not select it.
+    images = [read('reactant.con', format='readcon-con')] + [
+        read('reactant.con', format='readcon-con').copy() for _ in range(8)
+    ] + [read('product.con', format='readcon-con')]
     neb = GPNEB(images, oracle=petmad, gp=gp, climb=True,
                 model_profile='extended')
     neb.interpolate('idpp')

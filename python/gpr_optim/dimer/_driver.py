@@ -71,8 +71,10 @@ class GPDimer(ObservableDriver):
     logfile : str, file-like or None
         One line per oracle call, as an ASE optimizer logs its steps
         (``"-"`` is stdout).
-    trajectory : str, ase.io.trajectory.TrajectoryWriter or None
-        Receives every oracle-evaluated geometry with energy and forces.
+    trajectory : str or None
+        A path is a readcon trajectory. Every oracle-evaluated geometry
+        is appended with its energy and forces. An object with a
+        ``write`` method may be passed instead.
 
     Notes
     -----

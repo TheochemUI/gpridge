@@ -140,6 +140,22 @@ converged_force = {fmax}
 BOX_A = 25.0  # gprn's cell-less .con fallback; both drivers share it.
 
 
+def _con_io():
+    import importlib
+
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        nested = parent / "scripts" / "con_io.py"
+        if nested.is_file():
+            folder = str(nested.parent)
+            if folder not in sys.path:
+                sys.path.insert(0, folder)
+            break
+    else:
+        raise ImportError("scripts/con_io.py was not found")
+    return importlib.import_module("con_io")
+
+
 def with_box(atoms):
     """Copy with the 25 A diagonal cell: the endpoint cons omit the
     cell, and eOn's minimum-image interpolation divides by it."""
@@ -166,8 +182,7 @@ def idpp_midpoint_and_tangent(reactant, product, nimages: int):
 
 
 def mint(args: argparse.Namespace) -> None:
-    from ase.io import read, write
-
+    io = _con_io()
     endpoints = Path(args.endpoints_dir)
     out_root = Path(args.out_root)
     labels = args.labels or BAKER_LABELS
@@ -182,13 +197,17 @@ def mint(args: argparse.Namespace) -> None:
                 f"{label}: endpoint con files missing under {endpoints / label}"
             )
 
-        reactant = with_box(read(reactant_con, format="eon"))
-        product = with_box(read(product_con, format="eon"))
+        found = {
+            path.name: frame.to_ase()
+            for path, frame in io.select_endpoint_frames(endpoints / label)
+        }
+        reactant = with_box(found["reactant.con"])
+        product = with_box(found["product.con"])
 
         ocineb = out_root / label / "eon_ocineb"
         ocineb.mkdir(parents=True, exist_ok=True)
-        write(ocineb / "reactant.con", reactant, format="eon")
-        write(ocineb / "product.con", product, format="eon")
+        io.write_atoms(ocineb / "reactant.con", reactant)
+        io.write_atoms(ocineb / "product.con", product)
         (ocineb / "config.ini").write_text(
             config_ini(
                 "nudged_elastic_band",
@@ -205,8 +224,8 @@ def mint(args: argparse.Namespace) -> None:
         idimer = out_root / label / "eon_idimer"
         idimer.mkdir(parents=True, exist_ok=True)
         midpoint, tangent = idpp_midpoint_and_tangent(reactant, product, args.images)
-        write(idimer / "pos.con", reactant, format="eon")
-        write(idimer / "displacement.con", with_box(midpoint), format="eon")
+        io.write_atoms(idimer / "pos.con", reactant)
+        io.write_atoms(idimer / "displacement.con", with_box(midpoint))
         np.savetxt(idimer / "mode.dat", tangent)
         (idimer / "config.ini").write_text(
             config_ini(
