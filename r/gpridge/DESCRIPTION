@@ -1,0 +1,22 @@
+Package: gpridge
+Type: Package
+Title: Gaussian Process Saddle Searches
+Version: 0.6.0
+Authors@R: c(
+    person("Rohit", "Goswami", email = "rgoswami@ieee.org",
+           role = c("aut", "cre")),
+    person("Theochem", role = "cph"))
+Description: Calls the installed gpr_optim C library to train a Gaussian
+    process on energies and gradients and to run dimer and nudged elastic
+    band searches. The solvers stay in libgpr_optim. This package passes
+    arguments across the C API and returns the library's results, including
+    the thread-local error text as an R condition.
+License: MIT + file LICENSE
+Encoding: UTF-8
+SystemRequirements: pkg-config, libgpr_optim (>= 0.6.0)
+NeedsCompilation: yes
+Depends: R (>= 4.0.0)
+Suggests:
+    testthat (>= 3.0.0)
+Config/testthat/edition: 3
+RoxygenNote: 7.3.1

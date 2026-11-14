@@ -1,0 +1,6 @@
+^src/Makevars$
+^config\.log$
+^config\.status$
+^\.gitignore$
+^.*\.Rproj$
+^\.Rproj\.user$

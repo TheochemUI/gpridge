@@ -147,6 +147,79 @@ jobs:
           done
           cargo test --locked
 
+  r-package:
+    name: R package
+    runs-on: ubuntu-latest
+    needs: c-cpp
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: R and the Fortran runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y r-base r-base-dev r-cran-testthat \
+            gfortran liblapack3 libblas3 libgfortran5 pkg-config binutils
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: gpr-optim-prefix
+          path: cinstall-root
+
+      - name: R CMD build and R CMD check --as-cran
+        run: |
+          set -eux
+          pc=$(find cinstall-root -name gpr_optim.pc -print -quit)
+          test -n "${pc}"
+          export PKG_CONFIG_PATH="$(dirname "${pc}")"
+          libdir=$(pkg-config --define-prefix --variable=libdir gpr_optim)
+          export LD_LIBRARY_PATH="${libdir}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+          for dir in $(readelf -d "${libdir}"/libgpr_optim.so | sed -n 's/.*(R\(UN\)\{0,1\}PATH).*\[\(.*\)\]/\2/p' | tr ':' ' '); do
+            case ${dir} in
+              /*) export LD_LIBRARY_PATH="${LD_LIBRARY_PATH}:${dir}" ;;
+            esac
+          done
+          R CMD build r/gpridge
+          R CMD check --as-cran gpridge_*.tar.gz
+
+  julia-package:
+    name: Julia package
+    runs-on: ubuntu-latest
+    needs: c-cpp
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fortran runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gfortran liblapack3 libblas3 libgfortran5 pkg-config binutils
+
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: "1.10"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: gpr-optim-prefix
+          path: cinstall-root
+
+      - name: Pkg.test
+        working-directory: julia/GPRidge.jl
+        run: |
+          set -eux
+          pc=$(find "${GITHUB_WORKSPACE}/cinstall-root" -name gpr_optim.pc -print -quit)
+          test -n "${pc}"
+          export PKG_CONFIG_PATH="$(dirname "${pc}")"
+          libdir=$(pkg-config --define-prefix --variable=libdir gpr_optim)
+          export LD_LIBRARY_PATH="${libdir}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+          for dir in $(readelf -d "${libdir}"/libgpr_optim.so | sed -n 's/.*(R\(UN\)\{0,1\}PATH).*\[\(.*\)\]/\2/p' | tr ':' ' '); do
+            case ${dir} in
+              /*) export LD_LIBRARY_PATH="${LD_LIBRARY_PATH}:${dir}" ;;
+            esac
+          done
+          julia --project=. -e 'using Pkg; Pkg.test()'
+
   conda:
     name: conda-forge recipe
     runs-on: ubuntu-latest
