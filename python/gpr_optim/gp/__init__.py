@@ -24,7 +24,6 @@ Everything in gpr_optim builds from `GaussianProcess`. It is:
 
 Example::
 
-    from ase.io import read
     from metatomic.torch.ase_calculator import MetatomicCalculator
     from gpr_optim.gp import GaussianProcess
 

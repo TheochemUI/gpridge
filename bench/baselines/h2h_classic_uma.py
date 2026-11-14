@@ -38,6 +38,23 @@ import sys
 import time
 from pathlib import Path
 
+
+def _con_io():
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        nested = parent / "scripts" / "con_io.py"
+        if nested.is_file():
+            folder = str(nested.parent)
+            if folder not in sys.path:
+                sys.path.insert(0, folder)
+            break
+    else:
+        raise ImportError("scripts/con_io.py was not found")
+    import importlib
+
+    return importlib.import_module("con_io")
+
+
 FMAX_DEFAULT = 0.0514221
 WALL_DEFAULT = 600
 NAMED_CELLS = (
@@ -173,13 +190,19 @@ def discover_cells(data_root: Path, pt2_dir: Path, only: list[str] | None) -> li
 
 def _endpoints(cell: dict, scratch: Path):
     """Return reactant and product Atoms, and .con paths gprn can read."""
-    from ase.io import read, write
-
+    io = _con_io()
     if cell["kind"] == "baker":
-        reactant = read(cell["reactant"])
-        product = read(cell["product"])
-        return reactant, product, cell["reactant"], cell["product"]
-    frames = read(cell["xyz"], index=":")
+        found = {
+            path.name: frame.to_ase()
+            for path, frame in io.select_endpoint_frames(cell["reactant"].parent)
+        }
+        return (
+            found["reactant.con"],
+            found["product.con"],
+            cell["reactant"],
+            cell["product"],
+        )
+    frames = io.read_structure(cell["xyz"], index=":")
     if len(frames) < 2:
         raise RuntimeError(f"{cell['label']}: initial.xyz needs two frames")
     reactant, product = frames[0], frames[1]
@@ -190,8 +213,8 @@ def _endpoints(cell: dict, scratch: Path):
         atoms.set_pbc(False)
     reactant_con = dest / "reactant.con"
     product_con = dest / "product.con"
-    write(reactant_con, reactant, format="eon")
-    write(product_con, product, format="eon")
+    io.write_atoms(reactant_con, reactant)
+    io.write_atoms(product_con, product)
     return reactant, product, reactant_con, product_con
 
 
@@ -447,13 +470,11 @@ def band_maximum(scratch: Path, seed: int):
     band = work / "band.con"
     if match is None or not band.is_file():
         return None
-    from ase.io import read
-
-    frames = read(band, index=":")
     index = int(match.group(1))
-    if not frames or index < 0 or index >= len(frames):
+    try:
+        return _con_io().read_frame_atoms(band, index)
+    except IndexError:
         return None
-    return frames[index]
 
 
 def run_sella(reactant, product, scratch: Path, seed: int, wall: int, fmax: float, charge: int, mult: int, guess=None, start: str = "linear_midpoint") -> dict:

@@ -13,7 +13,6 @@ from pathlib import Path
 import sys
 
 from ase.data import covalent_radii
-from ase.io import read
 import h5py
 import numpy as np
 from scipy.linalg import cho_factor, cho_solve
@@ -156,6 +155,24 @@ def fit_components(matrices, targets, train_rows, test_rows, block_size, noise):
     }
 
 
+def _con_io():
+    import con_io
+
+    return con_io
+
+
+def _install_con_io() -> None:
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        nested = parent / "scripts" / "con_io.py"
+        if nested.is_file():
+            folder = str(nested.parent)
+            if folder not in sys.path:
+                sys.path.insert(0, folder)
+            return
+    raise ImportError("scripts/con_io.py was not found")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("band", type=Path)
@@ -173,7 +190,9 @@ def main():
         help="compare SOAP with no species, neighbor species, and central species",
     )
     args = parser.parse_args()
-    endpoints = [read(args.reactant), read(args.product)]
+    _install_con_io()
+    io = _con_io()
+    endpoints = [io.read_structure(args.reactant), io.read_structure(args.product)]
     with h5py.File(args.band) as h:
         n = int(h["training/n_rows"][0])
         dof = int(h["training/dof"][0])

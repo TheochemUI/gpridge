@@ -43,6 +43,22 @@ from relax_baker_endpoints_uma import (  # noqa: E402
 )
 
 
+def _con_io():
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        nested = parent / "scripts" / "con_io.py"
+        if nested.is_file():
+            folder = str(nested.parent)
+            if folder not in sys.path:
+                sys.path.insert(0, folder)
+            break
+    else:
+        raise ImportError("scripts/con_io.py was not found")
+    import importlib
+
+    return importlib.import_module("con_io")
+
+
 def sha256_of(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -61,20 +77,28 @@ def assemble_one(
     model: str,
     task: str,
 ) -> dict:
-    from ase.io import read, write
-
+    io = _con_io()
     fwd = irc_dir / label / "irc_forward.con"
     rev = irc_dir / label / "irc_reverse.con"
     if not (fwd.is_file() and rev.is_file()):
         return {"label": label, "error": "IRC ends missing"}
 
     charge, spin = BAKER_CHARGE_SPIN.get(label, DEFAULT_CHARGE_SPIN)
-    ends = {"forward": read(str(fwd)), "reverse": read(str(rev))}
+    ends = {
+        "forward": io.read_structure(fwd),
+        "reverse": io.read_structure(rev),
+    }
 
     # Direction is inherited, not invented: whichever end sits closer to
     # the reference reactant is the reactant, so a forward barrier stays
     # the forward barrier of the same reaction.
-    ref_r = read(str(ref_dir / label / "reactant.con"))
+    reference = {
+        path.name: frame.to_ase()
+        for path, frame in io.select_endpoint_frames(ref_dir / label)
+    }
+    if "reactant.con" not in reference:
+        return {"label": label, "error": "reference reactant missing"}
+    ref_r = reference["reactant.con"]
     d = {
         k: kabsch_rmsd(v.get_positions(), ref_r.get_positions())
         for k, v in ends.items()
@@ -86,7 +110,7 @@ def assemble_one(
     for ext in (".xyz", ".con"):
         cand = saddle_dir / f"{label}{ext}"
         if cand.is_file():
-            saddle = read(str(cand))
+            saddle = io.read_structure(cand)
             break
     if saddle is None:
         return {"label": label, "error": "no reference saddle"}
@@ -122,8 +146,8 @@ def assemble_one(
 
     dest = out_dir / label
     dest.mkdir(parents=True, exist_ok=True)
-    write(str(dest / "reactant.con"), ends[react_key])
-    write(str(dest / "product.con"), ends[prod_key])
+    io.write_atoms(dest / "reactant.con", ends[react_key])
+    io.write_atoms(dest / "product.con", ends[prod_key])
     rec["reactant_sha256"] = sha256_of(dest / "reactant.con")
     rec["product_sha256"] = sha256_of(dest / "product.con")
     return rec

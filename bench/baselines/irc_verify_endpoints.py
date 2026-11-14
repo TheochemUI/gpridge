@@ -155,6 +155,22 @@ def relax_from(atoms, calc, fmax: float, steps: int):
     return atoms, float(abs(atoms.get_forces()).max()), int(opt.get_number_of_steps())
 
 
+def _con_io():
+    import importlib
+
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        nested = parent / "scripts" / "con_io.py"
+        if nested.is_file():
+            folder = str(nested.parent)
+            if folder not in sys.path:
+                sys.path.insert(0, folder)
+            break
+    else:
+        raise ImportError("scripts/con_io.py was not found")
+    return importlib.import_module("con_io")
+
+
 def verify_one(
     label: str,
     saddle: Path,
@@ -172,10 +188,9 @@ def verify_one(
     handoff: float,
     write_dir: Path | None,
 ) -> dict:
-    from ase.io import read
-
+    io = _con_io()
     charge, spin = BAKER_CHARGE_SPIN.get(label, DEFAULT_CHARGE_SPIN)
-    ts = read(str(saddle))
+    ts = io.read_structure(saddle)
     ts.info.update({"charge": charge, "spin": spin})
     base = uma_calculator(model, task)
     calc = counting_calculator(base)
@@ -212,11 +227,9 @@ def verify_one(
             walker, got_fmax, iters = relax_from(walker, calc, fmax, steps)
             travelled = float("nan")
         if write_dir is not None:
-            from ase.io import write as ase_write
-
             d = write_dir / label
             d.mkdir(parents=True, exist_ok=True)
-            ase_write(str(d / f"irc_{name}.con"), walker)
+            io.write_atoms(d / f"irc_{name}.con", walker)
         ends[name] = {
             "positions": walker.get_positions(),
             "fmax": got_fmax,
@@ -240,7 +253,14 @@ def verify_one(
         if not rel.is_file():
             out["endpoints"][which] = {"error": "relaxed geometry missing"}
             continue
-        got = read(str(rel)).get_positions()
+        stored = {
+            path.name: frame
+            for path, frame in io.select_endpoint_frames(relaxed_dir / label)
+        }
+        if f"{which}.con" not in stored:
+            out["endpoints"][which] = {"error": "relaxed geometry missing"}
+            continue
+        got = np.asarray(stored[f"{which}.con"].xyz)
         d = {k: kabsch_rmsd(ends[k]["positions"], got) for k in ends}
         nearest = min(d, key=d.get)
         out["endpoints"][which] = {

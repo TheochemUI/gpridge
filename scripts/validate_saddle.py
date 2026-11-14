@@ -46,7 +46,7 @@ References (all DOIs validated via ookcite, 2026-05-25):
 Inputs:
     --oracle-stencil native Cartesian measurements; supplies geometry, species,
                     cell, energies, and forces without loading a model
-    --geometry      ASE-readable file (.con, .xyz, .traj, ...)
+    --geometry      readcon file (.con via format readcon-con, .xyz via chemfiles)
     --model         metatomic .pt model or UMA .pt2 package path
     --uma-engine    rgpot libuma_engine shared library; selects the UMA oracle
     --displacement  per-atom Cartesian step for FD Hessian (default 0.01 A)
@@ -65,7 +65,7 @@ Usage:
 The h5: scheme reads a single image from an HDF5 chain dump:
     h5:<path>:<image_index>   where the path layout exposes
     /<group>/<index>/positions and /<group>/<index>/atomic_numbers, matching
-    main_neb's H5Dumper convention. Pure-ase paths take precedence.
+    main_neb's H5Dumper convention.
 """
 
 from __future__ import annotations
@@ -78,13 +78,36 @@ from pathlib import Path
 
 import numpy as np
 from ase import Atoms
-from ase.io import read
 from ase.units import _e, _amu, _c
 
 # Conversion: sqrt(eV / (A^2 * amu)) -> cm^-1.
 # omega [1/s] = sqrt(k [eV/A^2] * eV->J / amu->kg) / A->m
 # nu [cm^-1] = omega / (2 pi c [cm/s])
 EV_PER_ANG2_AMU_TO_INV_CM = np.sqrt(_e * 1e20 / _amu) / (2.0 * np.pi * _c * 100.0)
+
+
+def _con_io():
+    import sys
+    from pathlib import Path
+
+    here = Path(__file__).resolve()
+    folder = None
+    for parent in here.parents:
+        if (parent / "con_io.py").is_file():
+            folder = parent
+            break
+        nested = parent / "scripts" / "con_io.py"
+        if nested.is_file():
+            folder = nested.parent
+            break
+    if folder is None:
+        raise ImportError("scripts/con_io.py was not found")
+    text = str(folder)
+    if text not in sys.path:
+        sys.path.insert(0, text)
+    import con_io
+
+    return con_io
 
 
 def load_geometry(spec: str, reference: str | None = None) -> Atoms:
@@ -111,7 +134,7 @@ def load_geometry(spec: str, reference: str | None = None) -> Atoms:
                 "h5: geometries need --reference <reactant.con or sp.con>"
                 " to supply atomic species + simulation cell"
             )
-        atoms = read(reference)
+        atoms = _con_io().read_structure(reference)
         if len(atoms) != positions.shape[0]:
             raise SystemExit(
                 f"atom-count mismatch: reference has {len(atoms)} atoms,"
@@ -119,7 +142,7 @@ def load_geometry(spec: str, reference: str | None = None) -> Atoms:
             )
         atoms.set_positions(positions)
         return atoms
-    return read(spec)
+    return _con_io().read_structure(spec)
 
 
 def attach_metatomic(atoms: Atoms, model_path: str) -> Atoms:

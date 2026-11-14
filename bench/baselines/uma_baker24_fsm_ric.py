@@ -32,6 +32,22 @@ from pathlib import Path
 import numpy as np
 
 
+def _con_io():
+    import importlib
+
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        nested = parent / "scripts" / "con_io.py"
+        if nested.is_file():
+            folder = str(nested.parent)
+            if folder not in sys.path:
+                sys.path.insert(0, folder)
+            break
+    else:
+        raise ImportError("scripts/con_io.py was not found")
+    return importlib.import_module("con_io")
+
+
 def counting_calculator(base):
     """Wrap an ASE calculator; count each real calculate() call."""
     from ase.calculators.calculator import Calculator, all_changes
@@ -160,9 +176,7 @@ def run_cell(
     e_reactant = energies[0]
     e_product = energies[-1]
 
-    from ase.io import write as ase_write
-
-    ase_write(cell_dir / "ts.xyz", mma.atoms)
+    _con_io().write_atoms(cell_dir / "ts.con", mma.atoms)
 
     from mlfsm import __version__ as mlfsm_version
 
