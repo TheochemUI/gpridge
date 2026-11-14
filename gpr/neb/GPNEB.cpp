@@ -18900,6 +18900,20 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         const double far_moved_last = 0.0;
         (void)far_moved_last;
         restore();
+        // The baseline evaluation refreshes the reactant slot's neighbour
+        // list and pair cache. It used to run only while logging, so
+        // --quiet kept that list stale and the band took another path.
+        Eigen::VectorXd g_model;
+        double far_model_error = 0.0, local_model_error = 0.0;
+        (void)surrogate(image.positions, g_model);
+        if (df > 0)
+            far_model_error = (gather(g_model, far_dofs) -
+                               gather(image.gradient, far_dofs))
+                                  .norm();
+        if (d > 0)
+            local_model_error = (gather(g_model, local_dofs) -
+                                 gather(image.gradient, local_dofs))
+                                    .norm();
         if (config.verbose) {
             // Largest per-atom true force of the measured image and whether
             // that atom belongs to the local subspace.
@@ -18911,17 +18925,6 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                     worst_atom_force = f;
                     worst_atom = g / per;
                 }
-            }
-            Eigen::VectorXd g_model;
-            double far_model_error = 0.0, local_model_error = 0.0;
-            {
-                (void)surrogate(image.positions, g_model);
-                far_model_error = (gather(g_model, far_dofs) -
-                                   gather(image.gradient, far_dofs))
-                                      .norm();
-                local_model_error = (gather(g_model, local_dofs) -
-                                     gather(image.gradient, local_dofs))
-                                        .norm();
             }
             neb_log()
                 << "[gp_local] outer=" << outer << " image=" << target

@@ -247,7 +247,8 @@ TEST(GPNEBTest, StandardNEB)
 
 namespace {
 
-gpr::neb::GPNEBResult mullerBrownBand(gpr::neb::NEBMode mode, bool sweep)
+gpr::neb::GPNEBResult mullerBrownBand(gpr::neb::NEBMode mode, bool sweep,
+                                       bool verbose = false)
 {
     Eigen::VectorXd min1(2), min2(2);
     min1 << gpr::potentials::MULLER_BROWN_MINIMA[0][0],
@@ -264,7 +265,7 @@ gpr::neb::GPNEBResult mullerBrownBand(gpr::neb::NEBMode mode, bool sweep)
     config.climbing_image_converged_only = false;
     config.gp_local_sweep = sweep;
     config.gp_local_trust = 0.1;
-    config.verbose = false;
+    config.verbose = verbose;
     return gpr::neb::gpNEB(mb_oracle, min1, min2, 7, config);
 }
 
@@ -328,6 +329,94 @@ TEST(BandForceStall, RestoresOnceThenStopsWhenTheMaxForceDoesNotFall)
         (void)gpr::neb::observeMaxBandForce(stall, 0.2, tol, window);
     EXPECT_EQ(gpr::neb::observeMaxBandForce(stall, 0.2, tol, window),
               gpr::neb::BandStallAction::Stop);
+}
+
+TEST(GPNEBTest, QuietDoesNotChangeTheLocalBand)
+{
+    // --quiet only discards the log. The same band, one run with the
+    // log and one without, has to take the same calls to the same barrier.
+    auto run = [](bool verbose) {
+        return mullerBrownBand(gpr::neb::NEBMode::GP_LOCAL, false, verbose);
+    };
+    const auto quiet = run(false);
+    const auto logged = run(true);
+    EXPECT_EQ(quiet.oracle_calls, logged.oracle_calls);
+    EXPECT_EQ(quiet.converged, logged.converged);
+    EXPECT_DOUBLE_EQ(quiet.barrier_energy, logged.barrier_energy);
+}
+
+TEST(GPNEBTest, QuietDoesNotChangeAPeriodicPairBand)
+{
+    // A pair baseline plus a substrate the endpoints share. Logging used
+    // to evaluate that baseline while printing, which rebuilt a neighbour
+    // list and rewrote a pair cache, and the quiet search then diverged.
+    constexpr int n_atoms = 6;
+    constexpr int dim = 3 * n_atoms;
+    constexpr double box = 14.0;
+    Eigen::VectorXd reactant = Eigen::VectorXd::Zero(dim);
+    Eigen::VectorXd product = Eigen::VectorXd::Zero(dim);
+    for (int i = 0; i < n_atoms; ++i) {
+        reactant(3 * i) = 2.0 + 2.2 * static_cast<double>(i % 3);
+        reactant(3 * i + 1) = 3.0 + 3.5 * static_cast<double>(i / 3);
+        reactant(3 * i + 2) = 4.0;
+        product.segment<3>(3 * i) = reactant.segment<3>(3 * i);
+    }
+    // Smaller than half the neighbour-list skin, so a log line that
+    // rebuilds image 0's list at an interior image is reused for the
+    // reactant instead of being rebuilt.
+    product(0) += 0.3;
+    auto mic = [](double d) { return d - box * std::nearbyint(d / box); };
+    auto oracle = [=](const Eigen::VectorXd& x)
+        -> std::pair<double, Eigen::VectorXd> {
+        constexpr double depth = 1.0;
+        constexpr double alpha = 1.4;
+        constexpr double re = 2.4;
+        constexpr double cutoff = 6.0;
+        double energy = 0.0;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(dim);
+        for (int i = 0; i < n_atoms; ++i) {
+            for (int j = i + 1; j < n_atoms; ++j) {
+                const double dx = mic(x(3 * j) - x(3 * i));
+                const double dy = mic(x(3 * j + 1) - x(3 * i + 1));
+                const double dz = mic(x(3 * j + 2) - x(3 * i + 2));
+                const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+                if (!(r > 0.2) || r >= cutoff) continue;
+                const double ex = std::exp(-alpha * (r - re));
+                energy += depth * (1.0 - ex) * (1.0 - ex);
+                const double dedr = 2.0 * depth * alpha * ex * (1.0 - ex);
+                const double s = dedr / r;
+                gradient(3 * i) -= s * dx;
+                gradient(3 * i + 1) -= s * dy;
+                gradient(3 * i + 2) -= s * dz;
+                gradient(3 * j) += s * dx;
+                gradient(3 * j + 1) += s * dy;
+                gradient(3 * j + 2) += s * dz;
+            }
+        }
+        return {energy, gradient};
+    };
+    auto run = [&](bool verbose) {
+        gpr::neb::GPNEBConfig config;
+        config.mode = gpr::neb::NEBMode::GP_LOCAL;
+        config.cell = {box, 0, 0, 0, box, 0, 0, 0, box};
+        config.max_outer_iter = 40;
+        config.conv_tol = 0.2;
+        config.spring_constant = 1.0;
+        config.spring_constant_min = 1.0;
+        config.lbfgs_max_move = 0.2;
+        config.climbing_image = true;
+        config.climbing_image_converged_only = false;
+        config.use_idpp = false;
+        config.use_sidpp = false;
+        config.gp_local_pair_cutoff = 6.0;
+        config.verbose = verbose;
+        return gpr::neb::gpNEB(oracle, reactant, product, 5, config);
+    };
+    const auto quiet = run(false);
+    const auto logged = run(true);
+    EXPECT_EQ(quiet.oracle_calls, logged.oracle_calls);
+    EXPECT_EQ(quiet.converged, logged.converged);
+    EXPECT_DOUBLE_EQ(quiet.barrier_energy, logged.barrier_energy);
 }
 
 TEST(GPNEBTest, LocalGpBandConvergesWithFewerCallsThanStandard)
