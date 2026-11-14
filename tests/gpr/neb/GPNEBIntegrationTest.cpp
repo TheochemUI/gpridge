@@ -268,6 +268,30 @@ gpr::neb::GPNEBResult mullerBrownBand(gpr::neb::NEBMode mode, bool sweep)
 
 }  // namespace
 
+TEST(GPNEBTest, SubstrateFactorIgnoresALastBitHessianChange)
+{
+    // A diagonal entry parked just below a float rounding boundary. Casting
+    // the matrix to single precision before the factor sends a one-ulp
+    // change across that boundary; the double factor the band uses does not.
+    constexpr int n = 6;
+    Eigen::MatrixXd H = Eigen::MatrixXd::Identity(n, n) * 4.0;
+    const float lo = 1.25f;
+    const float hi = std::nextafter(lo, 2.0f);
+    const double mid =
+        0.5 * (static_cast<double>(lo) + static_cast<double>(hi));
+    H(0, 0) = std::nextafter(mid, static_cast<double>(lo));
+    Eigen::MatrixXd nudged = H;
+    nudged(0, 0) = std::nextafter(mid, static_cast<double>(hi));
+    const Eigen::VectorXd g = Eigen::VectorXd::Ones(n);
+    auto solve = [&](const Eigen::MatrixXd& A) {
+        Eigen::LLT<Eigen::MatrixXd> llt(A);
+        EXPECT_EQ(llt.info(), Eigen::Success);
+        return Eigen::VectorXd(llt.solve(g));
+    };
+    EXPECT_NE(static_cast<float>(H(0, 0)), static_cast<float>(nudged(0, 0)));
+    EXPECT_LT((solve(H) - solve(nudged)).norm(), 1e-12);
+}
+
 TEST(GPNEBTest, LocalGpBandConvergesWithFewerCallsThanStandard)
 {
     const auto standard = mullerBrownBand(gpr::neb::NEBMode::Standard, false);

@@ -17748,10 +17748,10 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     // One Cholesky factor of the reactant's substrate Hessian seeds the
     // quasi-Newton inverse on the far block of every image; the band
     // L-BFGS pairs supply the rest. The factor is shifted when indefinite
-    // and refreshed with the baseline; it is held in single precision,
-    // which halves the memory each solve streams and is ample for an
-    // initial inverse Hessian.
-    Eigen::LLT<Eigen::MatrixXf> far_llt;
+    // and refreshed with the baseline. It stays in double: a float Cholesky
+    // rounds each entry onto a boundary a last-bit change in the pair
+    // Hessian can cross, and the climb then leaves the basin.
+    Eigen::LLT<Eigen::MatrixXd> far_llt;
     bool far_hessian_ready = false;
     double far_hessian_shift = 0.0;
     int far_factorisations = 0;
@@ -17759,7 +17759,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     // get their own factor at their own geometry, refreshed once they move
     // past gp_local_far_refresh.
     std::vector<char> own_far_factor(static_cast<std::size_t>(n_images), 0);
-    std::vector<Eigen::LLT<Eigen::MatrixXf>> image_far_llt(
+    std::vector<Eigen::LLT<Eigen::MatrixXd>> image_far_llt(
         static_cast<std::size_t>(n_images));
     std::vector<Eigen::VectorXd> image_far_at(
         static_cast<std::size_t>(n_images));
@@ -17770,11 +17770,11 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     std::vector<Eigen::MatrixXd> image_far_hessian(
         static_cast<std::size_t>(n_images));
     auto shifted_llt = [&](Eigen::MatrixXd H,
-                           Eigen::LLT<Eigen::MatrixXf>& llt) {
+                           Eigen::LLT<Eigen::MatrixXd>& llt) {
         double shift = 0.0;
         for (int attempt = 0; attempt < 10; ++attempt) {
             if (shift > 0.0) H.diagonal().array() += shift;
-            llt.compute(H.cast<float>());
+            llt.compute(H);
             ++far_factorisations;
             if (llt.info() == Eigen::Success) return true;
             shift = shift > 0.0 ? shift : 0.5;
@@ -17827,7 +17827,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         double shift = 0.0;
         for (int attempt = 0; attempt < 10; ++attempt) {
             if (shift > 0.0) H.diagonal().array() += shift;
-            far_llt.compute(H.cast<float>());
+            far_llt.compute(H);
             ++far_factorisations;
             if (far_llt.info() == Eigen::Success) {
                 far_hessian_ready = true;
@@ -18275,14 +18275,14 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             }
             // The factors of this round: the substrate Hessian plus the
             // stiffness the tangents add, set before the first band step.
-            const Eigen::LLT<Eigen::MatrixXf>* round_far_llt = &far_llt;
-            Eigen::LLT<Eigen::MatrixXf> stiffened_far_llt;
-            std::vector<Eigen::LLT<Eigen::MatrixXf>> stiffened_image_far_llt(
+            const Eigen::LLT<Eigen::MatrixXd>* round_far_llt = &far_llt;
+            Eigen::LLT<Eigen::MatrixXd> stiffened_far_llt;
+            std::vector<Eigen::LLT<Eigen::MatrixXd>> stiffened_image_far_llt(
                 static_cast<std::size_t>(n_images));
             std::vector<char> image_stiffened(
                 static_cast<std::size_t>(n_images), 0);
             auto round_image_far_llt =
-                [&](int i) -> const Eigen::LLT<Eigen::MatrixXf>& {
+                [&](int i) -> const Eigen::LLT<Eigen::MatrixXd>& {
                 const auto s = static_cast<std::size_t>(i);
                 return image_stiffened[s] ? stiffened_image_far_llt[s]
                                           : image_far_llt[s];
@@ -18313,12 +18313,12 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 if (!far_hessian_ready) return out;
                 // One triangular solve for the far blocks of every image on
                 // the shared factor; images with their own factor solve alone.
-                Eigen::MatrixXf q_far(df, n_active);
+                Eigen::MatrixXd q_far(df, n_active);
                 for (Eigen::Index a = 0; a < n_active; ++a)
                     for (std::size_t k = 0; k < far_dofs.size(); ++k)
                         q_far(static_cast<Eigen::Index>(k), a) =
-                            static_cast<float>(q(a * band_dof + far_dofs[k]));
-                Eigen::MatrixXf sol = round_far_llt->solve(q_far);
+                            q(a * band_dof + far_dofs[k]);
+                Eigen::MatrixXd sol = round_far_llt->solve(q_far);
                 for (Eigen::Index a = 0; a < n_active; ++a) {
                     if (own[static_cast<std::size_t>(a)]) {
                         const int i = active[static_cast<std::size_t>(a)];
