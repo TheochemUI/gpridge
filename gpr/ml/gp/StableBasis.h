@@ -730,6 +730,16 @@ private:
     double condition_number_ = 0.0;
 };
 
+/// Posterior cross covariance K(q, q') - k*^T (K + sigma2 I)^{-1} k*'
+/// on a stable basis. A negative diagonal no larger than one ulp of the
+/// prior diagonal is the cancelled zero of an in-range query.
+bool subtractStableBasisProjectedCrossCovariance(
+    const StableBasisND& basis, const Eigen::MatrixXd& Kstar,
+    const Eigen::MatrixXd& Kright, const Eigen::MatrixXd& prior,
+    double total_sigma2, Eigen::MatrixXd& K_post,
+    bool contracted_mean = false, Eigen::Index left_queries = 1,
+    Eigen::Index right_queries = 1);
+
 }  // namespace gpr
 
 #endif  // GPR_ML_GP_STABLE_BASIS_H_

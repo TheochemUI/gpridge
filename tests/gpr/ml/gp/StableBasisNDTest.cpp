@@ -2172,3 +2172,32 @@ TEST_CASE("TwoStageEigen: reproduces the one-stage decomposition",
         evec2.transpose() * evec2 - Eigen::MatrixXd::Identity(n, n);
     CHECK(gram.cwiseAbs().maxCoeff() < 1e-10);
 }
+
+TEST_CASE("StableBasis cross covariance cancels an in-range query",
+          "[hssvd][variance]")
+{
+    Eigen::MatrixXd training(16, 1);
+    for (int i = 0; i < training.rows(); ++i)
+        training(i, 0) = -1.5 + 0.2 * i;
+    gpr::StableBasisND basis;
+    basis.factorize(training, Eigen::VectorXd::Constant(1, 0.8), 1.0,
+                    /*max_degree=*/2, /*gradient_enhanced=*/false);
+    const Eigen::MatrixXd& psi = basis.leftSingularVectors();
+    REQUIRE(psi.cols() >= 1);
+    REQUIRE(psi.cols() < psi.rows());
+    Eigen::MatrixXd cross = psi.col(0);
+    const double sigma2 = 1e-8;
+    const double noise = basis.conditionFlooredNoise(sigma2);
+    const double singular = basis.singularValues()(0);
+    Eigen::MatrixXd prior(1, 1);
+    prior(0, 0) = 1.0 / (singular * singular + noise);
+    Eigen::MatrixXd posterior;
+    REQUIRE(gpr::subtractStableBasisProjectedCrossCovariance(
+        basis, cross, cross, prior, sigma2, posterior));
+    const double ulp =
+        std::numeric_limits<double>::epsilon() * std::abs(prior(0, 0));
+    // The query is a retained basis column, so the posterior diagonal is
+    // the cancelled zero. A double product without the ulp snap is negative.
+    CHECK(posterior(0, 0) >= 0.0);
+    CHECK(posterior(0, 0) <= ulp);
+}
