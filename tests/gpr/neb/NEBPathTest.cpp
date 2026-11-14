@@ -1627,6 +1627,67 @@ TEST(NEBPathTest, SpringCoordinatesWithoutTangentComponentCarryNoSpring)
     EXPECT_NEAR(path.nebForce(1)(1), -gradient(1), 1e-14);
 }
 
+namespace {
+
+// Three interior images on the x axis of E = slope x + k y^2 / 2, with
+// image 1 moved off the axis by `offset`. No springs act.
+gpr::neb::NEBPath slopedBand(double slope, double curvature, double spacing,
+                             double offset)
+{
+    Eigen::VectorXd initial(2), final_state(2);
+    initial << 0.0, 0.0;
+    final_state << 4.0 * spacing, 0.0;
+    gpr::neb::NEBPath path(initial, final_state, 3, 0.0);
+    path.setSpringBounds(0.0, 0.0);
+    path.setEnergyWeightedSprings(false);
+    path.image(1).positions(1) = offset;
+    for (int i = 0; i < path.numImages(); ++i) {
+        const double x = path.image(i).positions(0);
+        const double y = path.image(i).positions(1);
+        path.image(i).energy = slope * x + 0.5 * curvature * y * y;
+        path.image(i).gradient.resize(2);
+        path.image(i).gradient << slope, curvature * y;
+    }
+    return path;
+}
+
+}  // namespace
+
+TEST(NEBPathTest, TangentStiffnessIsTheParallelGradientOverTheChord)
+{
+    const double slope = 0.6, curvature = 0.25, spacing = 0.35;
+    auto rising = slopedBand(slope, curvature, spacing, 0.0);
+    EXPECT_NEAR(rising.tangentStiffness(1), slope / spacing, 1e-14);
+    EXPECT_NEAR(rising.tangentStiffness(2), slope / spacing, 1e-14);
+    // A falling profile takes the backward chord and gives the same sign.
+    auto falling = slopedBand(-slope, curvature, spacing, 0.0);
+    EXPECT_NEAR(falling.tangentStiffness(1), slope / spacing, 1e-14);
+    // A climbing image reflects the parallel force and carries it twice.
+    rising.image(2).is_climbing = true;
+    EXPECT_NEAR(rising.tangentStiffness(2), 2.0 * slope / spacing, 1e-14);
+    EXPECT_DOUBLE_EQ(rising.tangentStiffness(0), 0.0);
+    EXPECT_DOUBLE_EQ(rising.tangentStiffness(4), 0.0);
+}
+
+TEST(NEBPathTest, TangentStiffnessAddsToTheCurvatureAcrossThePath)
+{
+    // The force of image 1 across the path falls with its own offset at
+    // the rate curvature + slope / spacing: three times the curvature of
+    // the surface here, which is what a Newton step on the surface alone
+    // would miss.
+    const double slope = 0.6, curvature = 0.25, spacing = 0.35;
+    const double offset = 1e-5;
+    auto up = slopedBand(slope, curvature, spacing, offset);
+    auto down = slopedBand(slope, curvature, spacing, -offset);
+    up.computeNEBForces();
+    down.computeNEBForces();
+    const double rate =
+        (up.nebForce(1)(1) - down.nebForce(1)(1)) / (2.0 * offset);
+    auto on_axis = slopedBand(slope, curvature, spacing, 0.0);
+    EXPECT_NEAR(-rate, curvature + on_axis.tangentStiffness(1), 1e-8);
+    EXPECT_GT(on_axis.tangentStiffness(1), 2.0 * curvature);
+}
+
 TEST(NEBPathTest, SpringCoordinatesRejectRepeatedAndForeignIndices)
 {
     auto path = spectatorBand(2.0);

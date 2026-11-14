@@ -676,14 +676,11 @@ void NEBPath::initializeSIDPPGeodesic(int n_atoms,
     }
 }
 
-Eigen::VectorXd NEBPath::tangent(int i) const
+bool NEBPath::rawTangent(int i, Eigen::VectorXd& tau, Eigen::VectorXd& tau_plus,
+                         double& own_weight) const
 {
     // Improved tangent estimate (Henkelman & Jonsson, JCP 113, 2000)
-    if (i <= 0 || i >= numImages() - 1) {
-        return Eigen::VectorXd::Zero(images_[0].positions.size());
-    }
-
-    Eigen::VectorXd tau_plus =
+    tau_plus =
         segmentDisplacement(images_[i].positions, images_[i + 1].positions);
     Eigen::VectorXd tau_minus;
     if (molecularRigidMotion()) {
@@ -704,9 +701,47 @@ Eigen::VectorXd NEBPath::tangent(int i) const
 
     // A quiet NaN must not reach std::abs: that raises an invalid
     // floating-point exception when traps are on. The explicit branch
-    // returns a sized zero tangent and does not compare the energies.
+    // reports no tangent and does not compare the energies.
     if (!std::isfinite(e_i) || !std::isfinite(e_plus) ||
         !std::isfinite(e_minus)) {
+        return false;
+    }
+
+    // The image's own position enters the forward chord with weight -1
+    // and the backward chord with weight +1; own_weight is their sum under
+    // the weights the chords carry in the tangent.
+    if (e_plus > e_i && e_i > e_minus) {
+        tau = tau_plus;
+        own_weight = -1.0;
+    } else if (e_plus < e_i && e_i < e_minus) {
+        tau = tau_minus;
+        own_weight = 1.0;
+    } else {
+        double dE_max =
+            std::max(std::abs(e_plus - e_i), std::abs(e_minus - e_i));
+        double dE_min =
+            std::min(std::abs(e_plus - e_i), std::abs(e_minus - e_i));
+
+        if (e_plus > e_minus) {
+            tau = dE_max * tau_plus + dE_min * tau_minus;
+            own_weight = dE_min - dE_max;
+        } else {
+            tau = dE_min * tau_plus + dE_max * tau_minus;
+            own_weight = dE_max - dE_min;
+        }
+    }
+    return true;
+}
+
+Eigen::VectorXd NEBPath::tangent(int i) const
+{
+    if (i <= 0 || i >= numImages() - 1) {
+        return Eigen::VectorXd::Zero(images_[0].positions.size());
+    }
+
+    Eigen::VectorXd tau, tau_plus;
+    double own_weight = 0.0;
+    if (!rawTangent(i, tau, tau_plus, own_weight)) {
         return Eigen::VectorXd::Zero(images_[i].positions.size());
     }
 
@@ -715,38 +750,36 @@ Eigen::VectorXd NEBPath::tangent(int i) const
     // at a strict extremum with symmetric |dE| and anti-parallel
     // position deltas; without the fallback Eigen normalize() produces
     // NaN and poisons F_perp downstream.
-    auto safe_normalize = [&](Eigen::VectorXd tau) -> Eigen::VectorXd {
-        double n = tau.norm();
-        if (n > 1e-10) {
-            tau /= n;
-            return tau;
-        }
-        Eigen::VectorXd fb = tau_plus;
-        double nf = fb.norm();
-        if (nf > 1e-10) {
-            fb /= nf;
-        }
-        return fb;
-    };
-
-    if (e_plus > e_i && e_i > e_minus) {
-        return safe_normalize(tau_plus);
-    } else if (e_plus < e_i && e_i < e_minus) {
-        return safe_normalize(tau_minus);
-    } else {
-        double dE_max =
-            std::max(std::abs(e_plus - e_i), std::abs(e_minus - e_i));
-        double dE_min =
-            std::min(std::abs(e_plus - e_i), std::abs(e_minus - e_i));
-
-        Eigen::VectorXd tau;
-        if (e_plus > e_minus) {
-            tau = dE_max * tau_plus + dE_min * tau_minus;
-        } else {
-            tau = dE_min * tau_plus + dE_max * tau_minus;
-        }
-        return safe_normalize(tau);
+    double n = tau.norm();
+    if (n > 1e-10) {
+        tau /= n;
+        return tau;
     }
+    Eigen::VectorXd fb = tau_plus;
+    double nf = fb.norm();
+    if (nf > 1e-10) {
+        fb /= nf;
+    }
+    return fb;
+}
+
+double NEBPath::tangentStiffness(int i) const
+{
+    if (i <= 0 || i >= numImages() - 1) return 0.0;
+    Eigen::VectorXd tau, tau_plus;
+    double own_weight = 0.0;
+    if (!rawTangent(i, tau, tau_plus, own_weight)) return 0.0;
+    const Eigen::VectorXd& gradient = images_[i].gradient;
+    const double length = tau.norm();
+    if (!(length > 1e-10) || gradient.size() != tau.size() ||
+        !gradient.allFinite())
+        return 0.0;
+    // d(tau_hat)/dx_i = own_weight / |t| (I - tau_hat tau_hat^T), and the
+    // band force holds (g . tau_hat) tau_hat once, or twice on a climbing
+    // image.
+    const double parallel = gradient.dot(tau) / length;
+    const double reflections = images_[i].is_climbing ? 2.0 : 1.0;
+    return -reflections * parallel * own_weight / length;
 }
 
 void NEBPath::setForceVariance(int i, const Eigen::VectorXd& variance)
