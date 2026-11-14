@@ -659,6 +659,36 @@ inline StencilAction nextStencilAction(bool higher_order,
 /// it resolves; 0.01 A does so for the potentials the drivers support.
 inline constexpr double defaultStencilStep() noexcept { return 0.01; }
 
+/// Displacement at which a harmonic curvature produces a force equal to
+/// the force tolerance. `curvature` is the absolute Cartesian curvature
+/// (eV/A^2) the search has already measured; the result is in the same
+/// length unit as the coordinates.
+inline double stencilStepForForceTolerance(double force_tolerance,
+                                           double curvature) noexcept
+{
+    if (!(force_tolerance > 0.0) || !(curvature > 0.0) ||
+        !std::isfinite(force_tolerance) || !std::isfinite(curvature))
+        return 0.0;
+    return force_tolerance / curvature;
+}
+
+/// One Richardson halving. A measured truncation larger than the curvature
+/// the step was built to resolve means the step is past the harmonic
+/// scale; half of it is the next probe. A truncation that already fits,
+/// or a step that cannot shrink, is returned unchanged.
+inline double shrinkStencilStep(double step, double curvature,
+                                double truncation) noexcept
+{
+    if (!(step > 0.0) || !(curvature > 0.0) || !std::isfinite(step) ||
+        !std::isfinite(curvature))
+        return step;
+    if (!std::isfinite(truncation) || std::abs(truncation) <= curvature)
+        return step;
+    const double next = 0.5 * step;
+    if (!(next > 0.0) || next == step) return step;
+    return next;
+}
+
 /// The requested stencil step, or the default when none was requested.
 inline constexpr double stencilStepOrDefault(double requested) noexcept
 {

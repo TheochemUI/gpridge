@@ -984,6 +984,22 @@ NB_MODULE(_core, m) {
           },
           "Why the search stopped, as a short name.")
       .def(
+          "certify_indexed_saddle",
+          [](atmd::AtomicDimer &self, pot::PotentialWrapper &potential) {
+            // The oracle calls back into Python. Keep the GIL: the wrapper
+            // acquires it itself when the caller has released it, and a
+            // release here faults that re-entry after a finished search.
+            int calls = 0;
+            const bool certified = self.certifyIndexedSaddle(potential, calls);
+            return nb::make_tuple(certified, calls);
+          },
+          "potential"_a,
+          "Index certificate after a force stop.\n\n"
+          "The stencil step is the force tolerance divided by the measured\n"
+          "curvature, shrunk until the directional truncation fits. A\n"
+          "higher-order point is left along its extra negative mode. Returns\n"
+          "(certified, calls).")
+      .def(
           "restart_along_weak_mode",
           [](atmd::AtomicDimer &self, const Eigen::VectorXd &direction,
              double length, const gpr::Observation &measured_rows,

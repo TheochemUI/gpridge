@@ -171,6 +171,18 @@ TEST(VibrationalIndexGate, IndexOneSaddlePassesUnchanged)
     EXPECT_LT((saddle - surface.position(q)).norm(), 1.0e-15);
 }
 
+TEST(VibrationalIndexGate, SecondNegativeModeIsHigherOrderDespiteAnUnsignedMode)
+{
+    // The soft mode is inside the resolution. Two modes are still signed
+    // and negative, so the index is higher-order and the escape is not hidden.
+    EXPECT_EQ(gpr::neb::labelSaddleIndex(2, 1),
+              gpr::neb::SaddleIndexLabel::HigherOrder);
+    EXPECT_EQ(gpr::neb::labelSaddleIndex(1, 1),
+              gpr::neb::SaddleIndexLabel::Unresolved);
+    EXPECT_EQ(gpr::neb::labelSaddleIndex(1, 0),
+              gpr::neb::SaddleIndexLabel::FirstOrder);
+}
+
 TEST(VibrationalIndexGate, StencilResolutionLeavesAModeUnresolved)
 {
     const auto unresolved_pair =

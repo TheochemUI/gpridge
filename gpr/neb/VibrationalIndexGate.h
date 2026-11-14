@@ -30,6 +30,25 @@ inline IndexGateAction decideIndexGate(bool pass, bool cap_remains)
     return cap_remains ? IndexGateAction::Continue : IndexGateAction::Exhausted;
 }
 
+/// How a signed spectrum is reported. A second negative mode is
+/// higher-order even when other modes sit inside the stencil resolution:
+/// those modes are refined on their own and do not hide the escape.
+/// An unresolved mode still blocks a first-order certificate.
+enum class SaddleIndexLabel {
+    FirstOrder,
+    HigherOrder,
+    Unresolved,
+    NotFirstOrder
+};
+
+inline SaddleIndexLabel labelSaddleIndex(int negative, int unresolved) noexcept
+{
+    if (negative > 1) return SaddleIndexLabel::HigherOrder;
+    if (unresolved > 0) return SaddleIndexLabel::Unresolved;
+    if (negative == 1) return SaddleIndexLabel::FirstOrder;
+    return SaddleIndexLabel::NotFirstOrder;
+}
+
 /// Counts of vibrational eigenvalues against a stencil resolution.
 /// A mode is negative when its curvature is strictly below -resolution,
 /// positive when strictly above +resolution, and unresolved otherwise.

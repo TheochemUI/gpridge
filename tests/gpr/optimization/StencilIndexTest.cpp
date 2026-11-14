@@ -1321,6 +1321,14 @@ TEST(ForceStopStencil, HigherOrderHandoffDoesNotRefineHere)
     EXPECT_FALSE(outcome.needs_min_mode_escape);
 }
 
+TEST(StencilStep, ForceToleranceOverCurvatureAndTruncationShrink)
+{
+    EXPECT_NEAR(gpr::optim::stencilStepForForceTolerance(0.05, 2.0), 0.025, 1e-15);
+    EXPECT_DOUBLE_EQ(gpr::optim::stencilStepForForceTolerance(0.05, -2.0), 0.0);
+    EXPECT_DOUBLE_EQ(gpr::optim::shrinkStencilStep(0.4, 0.1, 0.5), 0.2);
+    EXPECT_DOUBLE_EQ(gpr::optim::shrinkStencilStep(0.4, 0.1, 0.05), 0.4);
+}
+
 TEST(ForceStopStencil, HeldColumnIsNotADifferentGeometry)
 {
     Eigen::MatrixXd held(3, 2);

@@ -610,6 +610,12 @@ public:
     /// first-order saddle, or when no stencil could be measured.
     bool certifyStoppedForce(pot::PotentialWrapper& potential, double step,
                              int& calls);
+    /// Force-stop certificate on the shared path. The stencil step is the
+    /// force tolerance divided by the measured curvature, shrunk until the
+    /// directional truncation fits that curvature. A higher-order stencil
+    /// leaves along its extra negative mode. True when the point that
+    /// remains is a certified first-order saddle.
+    bool certifyIndexedSaddle(pot::PotentialWrapper& potential, int& calls);
 
     /**
      * @brief Whether the atoms configuration holds the moving-atom set that

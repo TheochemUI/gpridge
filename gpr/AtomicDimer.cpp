@@ -14,6 +14,7 @@
 #include "linalg/CanonicalEigen.h"
 #include "neb/OracleStencil.h"
 #include "neb/VibrationalIndexGate.h"
+#include "optimization/RichardsonCurvature.h"
 
 #include <Eigen/Eigenvalues>
 #include <algorithm>
@@ -6019,6 +6020,85 @@ void AtomicDimer::callGeneralPotentialFromEON(
         gpr::ScopedPhaseTimer oracle_timer(gpr::PhaseTimers::oracle_seconds);
         potential.force(N, R, atomicNrs, F, U, nullptr /*variance*/, box);
     }
+}
+
+bool AtomicDimer::certifyIndexedSaddle(pot::PotentialWrapper& potential,
+                                       int& calls)
+{
+    calls = 0;
+    if (!getConverged()) return false;
+    const double curvature = std::abs(getFinalCurvature());
+    double step =
+        gpr::optim::stencilStepForForceTolerance(getConvergenceForce(), curvature);
+    if (!(step > 0.0)) return false;
+    const Eigen::VectorXd origin = getFinalCoordOfMidPoint();
+    if (origin.size() >= 6 && origin.size() % 3 == 0) {
+        // A harmonic length larger than the molecule is not a local stencil.
+        double extent = 0.0;
+        const Eigen::Index n = origin.size() / 3;
+        for (Eigen::Index i = 0; i < n; ++i) {
+            for (Eigen::Index j = i + 1; j < n; ++j) {
+                extent = std::max(
+                    extent, (origin.segment<3>(3 * i) - origin.segment<3>(3 * j))
+                                .norm());
+            }
+        }
+        // The Richardson pair evaluates 2h, which has to stay inside the
+        // molecule or the probe is not a local curvature.
+        if (extent > 0.0 && 2.0 * step > extent) step = 0.5 * extent;
+    }
+    if (orient_final.rows() != 1 ||
+        orient_final.cols() != origin.size() || !orient_final.allFinite() ||
+        !origin.allFinite())
+        return false;
+    Eigen::VectorXd direction = orient_final.row(0).transpose();
+    const double norm = direction.norm();
+    if (!(norm > 0.0)) return false;
+    direction /= norm;
+
+    const Eigen::Index n_atoms = origin.size() / 3;
+    if (static_cast<Eigen::Index>(atoms_config.atomicNrs.size()) < n_atoms)
+        return false;
+    const double box[9] = {
+        cell_dimensions[0](0), cell_dimensions[0](1), cell_dimensions[0](2),
+        cell_dimensions[1](0), cell_dimensions[1](1), cell_dimensions[1](2),
+        cell_dimensions[2](0), cell_dimensions[2](1), cell_dimensions[2](2)};
+    const int* numbers = atoms_config.atomicNrs.data();
+    const auto axial = [&](double h) {
+        Eigen::VectorXd plus = origin + h * direction;
+        Eigen::VectorXd minus = origin - h * direction;
+        double energy = 0.0;
+        Eigen::VectorXd g_plus(origin.size());
+        Eigen::VectorXd g_minus(origin.size());
+        potential.force(static_cast<long>(n_atoms), plus.data(), numbers,
+                        g_plus.data(), &energy, nullptr, box);
+        potential.force(static_cast<long>(n_atoms), minus.data(), numbers,
+                        g_minus.data(), &energy, nullptr, box);
+        calls += 2;
+        if (!g_plus.allFinite() || !g_minus.allFinite() || !(h > 0.0))
+            return std::numeric_limits<double>::quiet_NaN();
+        return direction.dot(g_plus - g_minus) / (2.0 * h);
+    };
+    // The proposal is the force-tolerance length of the measured mode.
+    // A truncation larger than that curvature is past the harmonic scale,
+    // so the next probe is the Richardson half-step. Stop when the
+    // truncation fits, or when the step cannot shrink.
+    for (;;) {
+        const double at_h = axial(step);
+        const double at_2h = axial(2.0 * step);
+        const double truncation = std::abs(
+            gpr::optim::richardsonTruncation(Eigen::VectorXd::Constant(1, at_h),
+                                             Eigen::VectorXd::Constant(1, at_2h))(0));
+        const double next = gpr::optim::shrinkStencilStep(step, curvature, truncation);
+        if (!(next > 0.0) || next == step) break;
+        step = next;
+    }
+    const int probed = calls;
+    int stencil_calls = 0;
+    const bool certified = certifyStoppedForce(potential, step, stencil_calls);
+    calls = probed + std::max(stencil_calls, 0);
+    num_of_gen_potential_calls += static_cast<gpr::Index_t>(std::max(calls, 0));
+    return certified;
 }
 
 bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,

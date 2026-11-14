@@ -230,6 +230,12 @@ class GPDimer(ObservableDriver):
 
         t0 = time.time()
         dimer.execute(potential)
+        if bool(dimer.get_converged()):
+            # The force stop is not the index. The shared certificate
+            # measures at the force-tolerance length of the mode the dimer
+            # followed and leaves a higher-order point along the extra
+            # negative mode.
+            dimer.certify_indexed_saddle(potential)
         self.elapsed_s = time.time() - t0
 
         final_coord = np.asarray(

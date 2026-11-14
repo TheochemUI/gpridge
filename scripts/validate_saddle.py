@@ -595,13 +595,17 @@ def analyze_saddle(
             (vibration_freqs < -frequency_tolerance).sum()
         ),
         "n_imaginary": n_imag,
+        # A second signed negative mode is higher-order even when another
+        # mode is still inside the stencil floor. That matches
+        # gpr::neb::labelSaddleIndex: the unsigned mode is refined on its
+        # own and does not hide the escape.
         "index": (
-            "first_order"
-            if first_order
+            "higher_order"
+            if n_imag > 1
             else "unresolved"
             if np.any(unresolved)
-            else "higher_order"
-            if n_imag > 1
+            else "first_order"
+            if first_order
             else "not_first_order"
         ),
         "certified": bool(first_order),
