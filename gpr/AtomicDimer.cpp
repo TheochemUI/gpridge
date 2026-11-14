@@ -778,6 +778,12 @@ void AtomicDimer::updateVarianceSubsetFootprint(const std::vector<bool>& pool,
 
 void AtomicDimer::optimizeGPRModel()
 {
+#ifdef USE_RGMIN
+    // The previous fit's curvature pairs are the opening Hessian when the
+    // new rows stay inside the trust. Measured contradictions drop the
+    // record inside the posterior check; this only asks for it.
+    gpr_model->setRgminWarmStart(true);
+#endif
     if (gpr_model->getSexpAtCovarianceFunction().usesManifoldChart()) {
         refreshGPRModelFixedTheta();
         markGPRModelOptimizedForObservedData();
