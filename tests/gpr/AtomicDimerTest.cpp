@@ -13186,5 +13186,21 @@ TEST(MeasuredRadiusClipTest, ResolvedClipDoesNotRequestAnOracle)
         true, std::numeric_limits<double>::quiet_NaN(), 1.0));
 }
 
+TEST(ResolvedLostProgressTest, ResolvedForceDoesNotRequestAnotherOracle)
+{
+    EXPECT_EQ(atmd::resolvedPointKeepsTheSurrogateWalk(
+                  atmd::DimerResidualGlobalizationAction::OracleTrustedTrial,
+                  9.4e-5, 1.79),
+              atmd::DimerResidualGlobalizationAction::AcceptTrial);
+    EXPECT_EQ(atmd::resolvedPointKeepsTheSurrogateWalk(
+                  atmd::DimerResidualGlobalizationAction::OracleTrustedTrial,
+                  12.3, 0.88),
+              atmd::DimerResidualGlobalizationAction::OracleTrustedTrial);
+    EXPECT_EQ(atmd::resolvedPointKeepsTheSurrogateWalk(
+                  atmd::DimerResidualGlobalizationAction::AcceptBacktrackedTrial,
+                  9.4e-5, 1.79),
+              atmd::DimerResidualGlobalizationAction::AcceptBacktrackedTrial);
+}
+
 } /* namespace tests */
 } /* namespace gpr */
