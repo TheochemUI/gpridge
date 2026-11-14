@@ -15,7 +15,8 @@ dnf install -y \
     pkgconf-pkg-config \
     clang-devel \
     curl \
-    ca-certificates
+    ca-certificates \
+    gcc-toolset-14-libtsan-devel
 
 if ! /root/.cargo/bin/rustc --version 2>/dev/null | grep -q ' 1\.88\.'; then
     curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
