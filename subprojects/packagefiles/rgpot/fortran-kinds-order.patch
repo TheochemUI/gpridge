@@ -1,0 +1,37 @@
+--- CppCore/rgpot/fortran/meson.build	2026-11-14 13:25:07.105330415 +0000
++++ CppCore/rgpot/fortran/meson.build	2026-11-14 13:24:48.497270068 +0000
+@@ -41,7 +41,6 @@
+     'rgpot_fehe.f90',
+     'rgpot_fehe_capi.f90',
+     'rgpot_ferror.f90',
+-    'rgpot_kinds.f90',
+     'rgpot_lenosky.f90',
+     'rgpot_lenosky_capi.f90',
+     'rgpot_neighbors.f90',
+@@ -72,6 +71,17 @@
+     depend_files: files('sw_centred_body.inc'),
+ )
+ 
++# rgpot_kinds is its own target so the generated rgpot_sw.f90, which meson
++# cannot scan for module dependencies before the copy exists, does not
++# compile before rgpot_kinds.mod is written.
++rgpot_kinds_mod = static_library(
++    'rgpot_kinds_mod',
++    files('rgpot_kinds.f90'),
++    fortran_args: _fpot_args,
++    pic: true,
++    install: false,
++)
++
+ # C++ faces over the bind(c) entries.
+ fortran_pots_cpp_sources = files('FortranPots.cc')
+ 
+@@ -83,6 +93,8 @@
+     fortran_pots_sources,
+     'water_h_image.cc',
+     dependencies: [],
++    include_directories: rgpot_kinds_mod.private_dir_include(),
++    link_with: rgpot_kinds_mod,
+     fortran_args: _fpot_args,
+     # Same uncontracted products as the cluster kernel. The scan is the
+     # only copy; fusing a product here would move the H-water image.
