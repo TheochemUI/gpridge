@@ -7,6 +7,7 @@ directory = readcon-db-c64e9ce6e6cdcad41b8bf25ad2cf81da8bb814c5
 source_url = https://github.com/lode-org/readcon-db/archive/c64e9ce6e6cdcad41b8bf25ad2cf81da8bb814c5.tar.gz
 source_filename = readcon-db-c64e9ce6e6cdcad41b8bf25ad2cf81da8bb814c5.tar.gz
 source_hash = b38de143f14f2e0c0bd7871123e0c0ecb227a357f5547b87a4f82ec4873e093b
+diff_files = readcon-db/global-dynamic-tls.patch
 
 [provide]
 dependency_names = readcon-db

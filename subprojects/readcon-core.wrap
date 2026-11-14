@@ -6,3 +6,4 @@ directory = readcon-core-8c2d9984c40aedfb2e0084fedefaa02e930957f2
 source_url = https://github.com/lode-org/readcon-core/archive/8c2d9984c40aedfb2e0084fedefaa02e930957f2.tar.gz
 source_filename = readcon-core-8c2d9984c40aedfb2e0084fedefaa02e930957f2.tar.gz
 source_hash = 080f62ff07b9b10a175b956f56c07d18095a867d5b26ab83867ae77f6d556a29
+diff_files = readcon-core/global-dynamic-tls.patch
