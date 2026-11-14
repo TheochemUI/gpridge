@@ -18560,7 +18560,11 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         const int measured_candidate = ci_active
                                            ? path.highestEnergyImageIndex()
                                            : detail::bestEvaluatedSaddleCandidate(path);
-        if (detail::evaluatedTrueForceBelowFinalTolerance(
+        // One quiet image is not a finished band. An interior image that
+        // has never been measured at its current geometry is still a
+        // surrogate, and the returned path would report it unevaluated.
+        if (all_measured &&
+            detail::evaluatedTrueForceBelowFinalTolerance(
                 path, measured_candidate, config.conv_tol, !ci_active)) {
             result.converged = true;
             result.convergence_status = GPNEBConvergenceStatus::ForceTolerance;
@@ -18746,7 +18750,11 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         const int measured_after = ci_active
                                        ? path.highestEnergyImageIndex()
                                        : detail::bestEvaluatedSaddleCandidate(path);
-        if (detail::evaluatedTrueForceBelowFinalTolerance(
+        bool all_current = true;
+        for (int i = 1; i < n_images - 1; ++i)
+            if (!measured_current(i)) all_current = false;
+        if (all_current &&
+            detail::evaluatedTrueForceBelowFinalTolerance(
                 path, measured_after, config.conv_tol, !ci_active)) {
             result.converged = true;
             result.convergence_status = GPNEBConvergenceStatus::ForceTolerance;
