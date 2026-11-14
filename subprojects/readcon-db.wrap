@@ -1,13 +1,12 @@
 [wrap-file]
-directory = readcon-db-4199499cc796056047361959eb8ec83cf2188932
-# Joint observations retain exact numeric CON and JSON values in compressed runs.
-# The C ABI exposes extension of a trajectory by one parsed frame and an
-# ABI stamp (RKRDB_ABI_VERSION_*, rkrdb_abi_compatible).
-# The archive of commit 4199499c, whose Cargo.lock pins every crate by its
+directory = readcon-db-c64e9ce6e6cdcad41b8bf25ad2cf81da8bb814c5
+# readcon-db at fix/ingest-species-count, pinned to readcon-core 0.23.2.
+# Select.exact_composition is rkrdb_select_campaign's formula argument.
+# The archive of commit c64e9ce6, whose Cargo.lock pins every crate by its
 # checksum. The build script passes --locked to cargo when that file exists.
-source_url = https://github.com/lode-org/readcon-db/archive/4199499cc796056047361959eb8ec83cf2188932.tar.gz
-source_filename = readcon-db-4199499cc796056047361959eb8ec83cf2188932.tar.gz
-source_hash = f127c8ca43fe99f99f73ea23f41b54db0efb430f52d2855ed71e242928bca4bc
+source_url = https://github.com/lode-org/readcon-db/archive/c64e9ce6e6cdcad41b8bf25ad2cf81da8bb814c5.tar.gz
+source_filename = readcon-db-c64e9ce6e6cdcad41b8bf25ad2cf81da8bb814c5.tar.gz
+source_hash = b38de143f14f2e0c0bd7871123e0c0ecb227a357f5547b87a4f82ec4873e093b
 
 [provide]
 dependency_names = readcon-db

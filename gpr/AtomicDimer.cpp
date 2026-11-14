@@ -68,6 +68,7 @@
 #include "structures/Structures.h"
 
 #ifdef USE_READCON
+#include "managers/io/ReadConLoader.h"
 #include "managers/io/ReadconAbi.h"
 #include "readcon-core.h"
 #endif
@@ -453,6 +454,20 @@ readcon::RKRConFrame* buildDimerTraceFrame(
     (void)readcon::rkr_frame_builder_set_energy(builder, energy);
     (void)readcon::rkr_frame_builder_set_frame_index(
         builder, static_cast<uint64_t>(idx));
+    (void)readcon::rkr_frame_builder_set_string_metadata(builder, "role",
+                                                        phase.c_str());
+    const bool have_forces =
+        obs.G.rows() > 0 && obs.G.cols() >= 3 * natoms && obs.G.row(0).allFinite();
+    if (have_forces) {
+        std::vector<double> flat(static_cast<std::size_t>(3 * natoms));
+        for (Eigen::Index k = 0; k < 3 * natoms; ++k)
+            flat[static_cast<std::size_t>(k)] = obs.G(0, k);
+        const double fmax = gpr::io::maxAtomicForce(
+            flat.data(), static_cast<std::size_t>(natoms));
+        if (std::isfinite(fmax))
+            (void)readcon::rkr_frame_builder_set_scalar_metadata(builder, "fmax",
+                                                                fmax);
+    }
 
     bool ok = true;
     for (Eigen::Index a = 0; a < natoms && ok; ++a) {
@@ -468,10 +483,18 @@ readcon::RKRConFrame* buildDimerTraceFrame(
         if (atoms_config.id.size() > a) {
             atom_id = static_cast<uint64_t>(atoms_config.id(0, a));
         }
-        if (readcon::rkr_frame_add_atom(builder, dimerTraceElementSymbol(z),
-                                        obs.R(0, 3 * a), obs.R(0, 3 * a + 1),
-                                        obs.R(0, 3 * a + 2), frozen, atom_id,
-                                        1.0) != 0) {
+        double force_buf[3];
+        const double* force = nullptr;
+        if (have_forces) {
+            force_buf[0] = obs.G(0, 3 * a);
+            force_buf[1] = obs.G(0, 3 * a + 1);
+            force_buf[2] = obs.G(0, 3 * a + 2);
+            force = force_buf;
+        }
+        if (gpr::io::addAtomWithOptionalForce(
+                builder, dimerTraceElementSymbol(z), obs.R(0, 3 * a),
+                obs.R(0, 3 * a + 1), obs.R(0, 3 * a + 2), frozen, atom_id, 1.0,
+                force) != 0) {
             ok = false;
         }
     }
@@ -5266,11 +5289,13 @@ void AtomicDimer::writeHDF5(const gpr::Observation& middle_point,
 void AtomicDimer::setTraceCorpus(const std::string& db_path)
 {
     trace_corpus_.reset();
+    trace_con_path_.clear();
     // A mismatched library is an error, not a skipped corpus.
     ::gpr::readcon_db_abi::requireCompatibleLibrary();
     try {
         std::filesystem::create_directories(db_path);
         trace_corpus_ = std::make_unique<readcon_db::Corpus>(db_path.c_str());
+        trace_con_path_ = db_path + "/trace.con";
     } catch (const std::exception& e) {
         std::cerr << "[dimer] trace corpus open skipped: " << e.what() << "\n";
         trace_corpus_.reset();
@@ -5293,6 +5318,16 @@ void AtomicDimer::writeTraceFrame(const gpr::Observation& obs,
             uint32_t n_frames = 0;
             const int st = rkrdb_extend_trajectory_frame(
                 trace_corpus_->id(), traj, frame, "dimer-trace", &n_frames);
+            if (!trace_con_path_.empty()) {
+                readcon::RKRConFrameWriter* writer =
+                    readcon::create_writer_from_path_append_c(
+                        trace_con_path_.c_str());
+                if (writer) {
+                    const readcon::RKRConFrame* frames[] = {frame};
+                    (void)readcon::rkr_writer_extend(writer, frames, 1);
+                    readcon::free_rkr_writer(writer);
+                }
+            }
             readcon::free_rkr_frame(frame);
             if (st != RKRDB_OK) {
                 std::cerr << "[dimer] trace corpus extend skipped\n";
