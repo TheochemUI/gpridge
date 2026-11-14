@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Theochem @ Háskóli Íslands
+# Copyright (c) gpridge developers
 # See LICENSE for details.
 
 """Import check and a short Muller-Brown GP-dimer run.
