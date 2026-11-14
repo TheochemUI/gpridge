@@ -83,11 +83,14 @@ when it collapses them.
 ## rgmin
 
 `rgmin_lbfgs_direction` is the two-loop `twoLoopRecursion` calls when
-`USE_RGMIN` is on. The pin is `fix/highs-capi-callback-060` `c3e8205a`
-(ABI minor 43), which is `fb53d7fb` plus the CI fixes on that branch
-and is not on rgmin develop. The C session is created with energy
+`USE_RGMIN` is on. The pin is `fix/highs-capi-callback-060` `e7e66b60`
+(ABI minor 43), which is `c3e8205a` plus the unlimited-fit SCG plateau
+stop and is not on rgmin develop. The C session is created with energy
 acceptance. A MAP fit requests no energy acceptance so its roundoff
-window stays in force, and it does not select the capped eOn step. Pairs go in through
+window stays in force, and it does not select the capped eOn step.
+The SCG plateau stop runs only when `maxiter` is 0. gpridge's SCG
+callers pass the settings budget, 400 unless a test sets another
+value, and a damping limit below `1e100`. Pairs go in through
 `rgmin_lbfgs_pairs_push_rho`. A declined pair is omitted. A failed call
 throws `rgmin_last_error()` and does not run another two-loop.
 `rgmin_solver_set_highs_callback` takes the C function and user pointer
