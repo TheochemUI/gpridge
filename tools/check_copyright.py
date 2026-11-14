@@ -51,7 +51,14 @@ def vendored(rel: str) -> bool:
 def offenders(root: str) -> list[str]:
     found = []
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [name for name in dirnames if name not in SKIP_DIRS]
+        # build-soft and other local build trees hold installed copies of
+        # headers. Those copies are not source, and a stale notice there is
+        # not a source-tree failure.
+        dirnames[:] = [
+            name
+            for name in dirnames
+            if name not in SKIP_DIRS and not name.startswith("build")
+        ]
         for name in filenames:
             path = os.path.join(dirpath, name)
             rel = os.path.relpath(path, root).replace(os.sep, "/")
