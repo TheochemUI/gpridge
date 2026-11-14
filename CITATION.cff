@@ -4,17 +4,18 @@ authors:
   - family-names: Goswami
     given-names: Rohit
     orcid: https://orcid.org/0000-0002-2393-8056
-    affiliation: "University of Iceland"
+    affiliation: "SURF B.V., Amsterdam; Science Institute, University of Iceland"
     email: "rgoswami@ieee.org"
   - family-names: Masterov
     given-names: Maxim
-    affiliation: "SURFSara"
+    affiliation: "SURF B.V., Amsterdam"
   - family-names: Kamath
     given-names: Satish
+    affiliation: "SURF B.V., Amsterdam"
 title: "GPRidge: shared-observation Gaussian-process searches from reaction paths to first-order saddles"
 version: 0.6.0
 license: MIT
-date-released: 2026-11-01
+date-released: 2026-11-14
 abstract: |
   A C++ library for Gaussian-process-accelerated minimum-energy paths and
   first-order saddle searches. It coordinates GP-NEB path search and GP-dimer
@@ -36,32 +37,44 @@ preferred-citation:
     - family-names: Goswami
       given-names: Rohit
       orcid: https://orcid.org/0000-0002-2393-8056
+    - family-names: Masterov
+      given-names: Maxim
+    - family-names: Kamath
+      given-names: Satish
+    - family-names: "Pe\xF1a-Torres"
+      given-names: Alejandro
+      orcid: https://orcid.org/0000-0001-8745-2912
     - family-names: "J\xF3nsson"
       given-names: Hannes
-  title: "Adaptive Pruning for Increased Robustness and Reduced Computational Overhead in Gaussian Process Accelerated Saddle Point Searches"
-  journal: "ChemPhysChem"
-  doi: "10.1002/cphc.202500730"
+      orcid: https://orcid.org/0000-0001-8285-5421
+  title: "Efficient Implementation of Gaussian Process Regression Accelerated Saddle Point Searches with Application to Molecular Reactions"
+  journal: "Journal of Chemical Theory and Computation"
+  volume: 21
+  issue: 16
+  start: 7935
+  end: 7943
+  doi: "10.1021/acs.jctc.5c00866"
   year: 2025
-  month: 11
+  month: 8
+  date-published: 2025-08-11
 references:
   - type: article
     authors:
       - family-names: Goswami
         given-names: Rohit
         orcid: https://orcid.org/0000-0002-2393-8056
-      - family-names: Masterov
-        given-names: Maxim
-      - family-names: Kamath
-        given-names: Satish
-      - family-names: Pena-Torres
-        given-names: Alejandro
       - family-names: "J\xF3nsson"
         given-names: Hannes
-    title: "Efficient Implementation of Gaussian Process Regression Accelerated Saddle Point Searches with Application to Molecular Reactions"
-    journal: "Journal of Chemical Theory and Computation"
-    doi: "10.1021/acs.jctc.5c00866"
-    year: 2025
-    month: 7
+        orcid: https://orcid.org/0000-0001-8285-5421
+    title: "Adaptive Pruning for Increased Robustness and Reduced Computational Overhead in Gaussian Process Accelerated Saddle Point Searches"
+    journal: "ChemPhysChem"
+    volume: 27
+    issue: 4
+    start: e202500730
+    doi: "10.1002/cphc.202500730"
+    year: 2026
+    month: 2
+    date-published: 2026-02-23
   - type: article
     authors:
       - family-names: Goswami
@@ -71,3 +84,36 @@ references:
     doi: "10.48550/arXiv.2510.21368"
     year: 2025
     month: 10
+  - type: data
+    authors:
+      - family-names: Goswami
+        given-names: Rohit
+        orcid: https://orcid.org/0000-0002-2393-8056
+        affiliation: "SURF B.V., Amsterdam; Science Institute, University of Iceland"
+      - family-names: Masterov
+        given-names: Maxim
+        affiliation: "SURF B.V., Amsterdam"
+      - family-names: Kamath
+        given-names: Satish
+        affiliation: "SURF B.V., Amsterdam"
+      - family-names: "Pe\xF1a-Torres"
+        given-names: Alejandro
+        orcid: https://orcid.org/0000-0001-8745-2912
+        affiliation: "Icelandic Research e-Infrastructure (IREI), University of Iceland; Science Institute, University of Iceland"
+      - family-names: Vishart
+        given-names: Andreas Lynge
+        affiliation: "Department of Energy Conversion and Storage, Technical University of Denmark (DTU)"
+      - family-names: Bligaard
+        given-names: Thomas
+        affiliation: "Department of Energy Conversion and Storage, Technical University of Denmark (DTU)"
+      - family-names: "J\xF3nsson"
+        given-names: Hannes
+        orcid: https://orcid.org/0000-0001-8285-5421
+        affiliation: "Faculty of Physical Sciences, University of Iceland; Science Institute, University of Iceland"
+    title: "GPRidge: reproducible Gaussian process saddle searches and performance comparisons"
+    doi: "10.5281/zenodo.23776354"
+    year: 2026
+    month: 10
+    date-published: 2026-10-29
+    version: "2026.10.29"
+    data-type: dataset
