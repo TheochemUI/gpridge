@@ -1517,6 +1517,38 @@ bool GaussianProcessRegression::applyMeanHessianVectorHssvd(
     return hessian_vector.allFinite();
 }
 
+Eigen::MatrixXd hssvdHermiteCartesianAction(
+    const Eigen::MatrixXd& jacobian, const Eigen::MatrixXd& residuals,
+    const Eigen::MatrixXd& force_weights,
+    const Eigen::VectorXd& energy_kernel_weights,
+    const Eigen::VectorXd& force_kernel_weights,
+    const Eigen::VectorXd& force_residual_dots, double energy_kernel_weight_sum,
+    double force_kernel_residual_dot_sum, const Eigen::MatrixXd& directions)
+{
+    const Eigen::MatrixXd vq = jacobian * directions;
+    const Eigen::MatrixXd rv = residuals * vq;
+    Eigen::MatrixXd desc_hv = -2.0 * energy_kernel_weight_sum * vq;
+    const Eigen::VectorXd energy_coeff = 4.0 * energy_kernel_weights;
+    const Eigen::MatrixXd weighted_rv =
+        (rv.array().colwise() * energy_coeff.array()).matrix();
+    desc_hv.noalias() += residuals.transpose() * weighted_rv;
+
+    const Eigen::MatrixXd gv = force_weights * vq;
+    const Eigen::VectorXd force_g_scale = -4.0 * force_kernel_weights;
+    const Eigen::VectorXd force_rv_scale =
+        8.0 * force_kernel_weights.array() * force_residual_dots.array();
+    const Eigen::MatrixXd force_g_coeff =
+        (rv.array().colwise() * force_g_scale.array()).matrix();
+    const Eigen::MatrixXd force_r_coeff =
+        (gv.array().colwise() * force_g_scale.array() +
+         rv.array().colwise() * force_rv_scale.array())
+            .matrix();
+    desc_hv.noalias() += force_weights.transpose() * force_g_coeff;
+    desc_hv.noalias() += residuals.transpose() * force_r_coeff;
+    desc_hv.noalias() += -4.0 * force_kernel_residual_dot_sum * vq;
+    return jacobian.transpose() * desc_hv;
+}
+
 bool GaussianProcessRegression::applyMeanHessianBlockHssvd(
     const PreparedHssvdHessianVector& prepared,
     const Eigen::MatrixXd& directions, Eigen::MatrixXd& hessian_block) const
@@ -1543,40 +1575,13 @@ bool GaussianProcessRegression::applyMeanHessianBlockHssvdImpl(
         prepared.length_scales.size() != prepared.Jtil.rows())
         return false;
 
-    // Hermite weights can cancel across many observations. Keep the
-    // directional products and their accumulation extended until the
-    // Cartesian result is formed, preserving the symmetric linear action.
-    const HessianAccumMatrix jacobian = prepared.Jtil.cast<long double>();
-    const HessianAccumMatrix residuals = prepared.residuals.cast<long double>();
-    const HessianAccumMatrix force_weights =
-        prepared.force_jacobian_weights.cast<long double>();
-    const HessianAccumMatrix vq = jacobian * directions.cast<long double>();
-    const HessianAccumMatrix rv = residuals * vq;
-    HessianAccumMatrix desc_hv = -2.0L * prepared.energy_kernel_weight_sum * vq;
-    const auto energy_coeff =
-        (4.0L * prepared.energy_kernel_weights.cast<long double>()).eval();
-    const HessianAccumMatrix weighted_rv =
-        (rv.array().colwise() * energy_coeff.array()).matrix();
-    desc_hv.noalias() += residuals.transpose() * weighted_rv;
-
-    const HessianAccumMatrix gv = force_weights * vq;
-    const auto force_g_scale =
-        (-4.0L * prepared.force_kernel_weights.cast<long double>()).eval();
-    const auto force_rv_scale =
-        (8.0L * prepared.force_kernel_weights.cast<long double>().array() *
-         prepared.force_residual_dots.cast<long double>().array())
-            .eval();
-    const HessianAccumMatrix force_g_coeff =
-        (rv.array().colwise() * force_g_scale.array()).matrix();
-    const HessianAccumMatrix force_r_coeff =
-        (gv.array().colwise() * force_g_scale.array() +
-         rv.array().colwise() * force_rv_scale.array())
-            .matrix();
-    desc_hv.noalias() += force_weights.transpose() * force_g_coeff;
-    desc_hv.noalias() += residuals.transpose() * force_r_coeff;
-    desc_hv.noalias() += -4.0L * prepared.force_kernel_residual_dot_sum * vq;
-
-    HessianAccumMatrix cartesian = jacobian.transpose() * desc_hv;
+    // The products are double GEMMs. An extended-precision product of the
+    // full Jacobian on every inner spectrum was the search host time.
+    Eigen::MatrixXd cartesian = hssvdHermiteCartesianAction(
+        prepared.Jtil, prepared.residuals, prepared.force_jacobian_weights,
+        prepared.energy_kernel_weights, prepared.force_kernel_weights,
+        prepared.force_residual_dots, prepared.energy_kernel_weight_sum,
+        prepared.force_kernel_residual_dot_sum, directions);
     for (Eigen::Index column = 0; column < directions.cols(); ++column) {
         EigenMatrix HJ_direction;
         const Eigen::VectorXd direction = directions.col(column);
@@ -1590,10 +1595,9 @@ bool GaussianProcessRegression::applyMeanHessianBlockHssvdImpl(
         for (Eigen::Index k = 0; k < HJ_direction.rows(); ++k)
             HJ_direction.row(k) /= prepared.length_scales(k);
         cartesian.col(column).noalias() +=
-            HJ_direction.transpose().cast<long double>() *
-            prepared.desc_grad.transpose().cast<long double>();
+            HJ_direction.transpose() * prepared.desc_grad.transpose();
     }
-    hessian_block = (cartesian * prepared.y_scale).cast<double>();
+    hessian_block = cartesian * prepared.y_scale;
     if (!prepared.prior_hessian_pairs.empty())
         hessian_block += priors::applyPriorHessianPairs(
             prepared.prior_hessian_pairs, directions);

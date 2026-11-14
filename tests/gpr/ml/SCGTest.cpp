@@ -2813,7 +2813,84 @@ TEST_F(SCGTest, RgminSolversRetainTheSuppliedMapObjective)
     funcmin::RgminOpt lbfgs_optimizer;
     checkSuppliedMapObjective(lbfgs_optimizer);
 }
+
+struct FlatObjectiveHolder {
+    int calls = 0;
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix&,
+                                   const Eigen::VectorXd&,
+                                   const Eigen::VectorXd&,
+                                   gpr::EnergyAndGradient& eg)
+    {
+        ++calls;
+        // Linear and consistent: the slope never falls, and a step changes
+        // the objective by far less than tolerance_func.
+        eg.energy = 10.0 - 1e-6 * w.sum();
+        eg.gradient = Eigen::VectorXd::Constant(w.size(), -1e-6);
+    }
+
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
+                                      const gpr::EigenMatrix&,
+                                      const Eigen::VectorXd&,
+                                      const Eigen::VectorXd&, double& value)
+    {
+        value = 0.0;
+        return true;
+    }
+};
+
+TEST_F(SCGTest, FiniteBudgetLbfgsStopsOnAFlatObjective)
+{
+    FlatObjectiveHolder objective;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 40;
+    settings.common.tolerance_func = 1e-3;
+    settings.common.tolerance_sol = 1e-8;
+    settings.common.report_level = 1;
+    funcmin::RgminOpt optimizer;
+    optimizer.setAlgorithmSettings(settings);
+    Eigen::VectorXd theta = Eigen::VectorXd::Constant(2, 1.0);
+    const gpr::EigenMatrix x = gpr::EigenMatrix::Zero(1, 1);
+    const Eigen::VectorXd index = Eigen::VectorXd::Zero(1);
+    const Eigen::VectorXd y = Eigen::VectorXd::Zero(1);
+    optimizer.optimize(x, index, y, theta,
+                       &FlatObjectiveHolder::evaluateEnergyAndGradient,
+                       objective, 0.0);
+    EXPECT_FALSE(optimizer.failedOptim);
+    EXPECT_LT(objective.calls, settings.common.max_iter);
+}
+
 #endif
+
+TEST_F(SCGTest, HermiteCartesianActionCancelsOppositeWeights)
+{
+    Eigen::MatrixXd jacobian(1, 1);
+    jacobian << 1.0;
+    constexpr int n = 64;
+    Eigen::MatrixXd residuals = Eigen::MatrixXd::Ones(n, 1);
+    Eigen::MatrixXd force_weights = Eigen::MatrixXd::Zero(n, 1);
+    Eigen::VectorXd energy = Eigen::VectorXd::Zero(n);
+    const double cancelled = 1.0e6;
+    for (int i = 0; i < n; i += 2) {
+        energy(i) = cancelled;
+        energy(i + 1) = -cancelled;
+    }
+    energy(n - 1) += 1.0;
+    const double weight_sum = energy.sum();
+    Eigen::VectorXd force_kernel = Eigen::VectorXd::Zero(n);
+    Eigen::VectorXd force_dots = Eigen::VectorXd::Zero(n);
+    Eigen::MatrixXd direction(1, 1);
+    direction << 1.0;
+    const Eigen::MatrixXd action = gpr::hssvdHermiteCartesianAction(
+        jacobian, residuals, force_weights, energy, force_kernel, force_dots,
+        weight_sum, 0.0, direction);
+    // desc = -2 * sum + 4 * sum for a unit Jacobian and unit residuals.
+    const double expected = 2.0 * weight_sum;
+    const double ulp = std::numeric_limits<double>::epsilon() * cancelled * n;
+    ASSERT_EQ(action.size(), 1);
+    EXPECT_NEAR(action(0, 0), expected, ulp);
+}
 
 TEST_F(SCGTest, FullObservationOptimizationPredicateTracksSubsetCap)
 {

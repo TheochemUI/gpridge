@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <limits>
 
 #include "RgminObjective.h"
 
@@ -259,6 +260,11 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     }
     rgmin::Report report{};
     bool step_converged = false;
+    bool have_previous_objective = false;
+    double previous_objective = 0.0;
+    double previous_grad_norm = 0.0;
+    double objective_min = std::numeric_limits<double>::infinity();
+    double objective_max = -std::numeric_limits<double>::infinity();
     try {
         for (std::size_t iteration = 0;
              ctrl.max_iterations == 0 || iteration < ctrl.max_iterations;
@@ -285,6 +291,32 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 report.grad_norm <= ctrl.gtol) {
                 break;
             }
+            if (have_previous_objective) {
+                objective_min = std::min(objective_min, report.value);
+                objective_max = std::max(objective_max, report.value);
+                // Same flat-objective test as SCG: a step inside
+                // tolerance_func of the range already seen, whose gradient
+                // does not fall, repeats. A finite iteration budget still
+                // spends every step on that plateau.
+                const bool objective_flat =
+                    std::abs(report.value - previous_objective) <
+                    settings.common.tolerance_func *
+                        (1.0 + (objective_max - objective_min));
+                const double gradient_band =
+                    previous_grad_norm *
+                    std::sqrt(std::numeric_limits<double>::epsilon());
+                const bool gradient_not_falling =
+                    report.grad_norm + gradient_band >= previous_grad_norm;
+                if (objective_flat && gradient_not_falling) {
+                    step_converged = true;
+                    break;
+                }
+            }
+            previous_objective = report.value;
+            previous_grad_norm = report.grad_norm;
+            have_previous_objective = true;
+            objective_min = std::min(objective_min, report.value);
+            objective_max = std::max(objective_max, report.value);
             if (wbuf == previous) break;
             if (method == rgmin::Method::Lbfgs && !prev_grad.empty()) {
                 // The accepted point's evaluation is retained by the
