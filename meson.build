@@ -1376,6 +1376,20 @@ if gpr_wheel_libs
     if env_libdir != ''
         gpr_wheel_rpath += ':' + env_libdir
     endif
+    # Several Rust staticlibs (rgmin, readcon, minimage, linkcell, anneal)
+    # each carry a copy of the Rust allocator and, for two of them, mimalloc's
+    # mi_version. A shared wheel library links those archives into one DSO.
+    # They are built with one rustc, so the duplicates are the same runtime.
+    if host_machine.system() == 'darwin'
+        # ld64 dropped -multiply_defined. ld-classic still honors it.
+        gpr_optim_deps += declare_dependency(
+            link_args: ['-Wl,-ld_classic,-multiply_defined,suppress'],
+        )
+    else
+        gpr_optim_deps += declare_dependency(
+            link_args: ['-Wl,--allow-multiple-definition'],
+        )
+    endif
 endif
 
 # Private Eigen instantiations keep canonical arithmetic independent of
