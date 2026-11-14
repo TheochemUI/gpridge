@@ -402,8 +402,9 @@ fortran_gp_neb_test = executable(
 )
 test('test_fortran_gp_neb', fortran_gp_neb_test, env: test_env, timeout: 600)
 
-# Consumers of the installed library: the C example, a C++ translation unit
-# and the Fortran example built against the staged gpr_optim.pc. A build that
+# Consumers of the installed library: the C examples, a C++ translation
+# unit and the Fortran example built against the staged gpr_optim.pc, plus
+# the same C examples through the staged CMake package. A build that
 # installs nothing has no consumer to build.
 if get_option('do_install')
     cinstall_env = environment(test_thread_env)
@@ -426,7 +427,7 @@ if get_option('do_install')
             meson.project_source_root(),
         ],
         env: cinstall_env,
-        depends: gpr_optim_pc,
+        depends: [gpr_optim_pc, gpr_optim_cmake],
         suite: 'install',
         timeout: 900,
         is_parallel: false,
