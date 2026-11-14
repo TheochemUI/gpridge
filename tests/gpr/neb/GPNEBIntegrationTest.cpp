@@ -23,6 +23,7 @@
 #endif
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../gpr/ml/TrustRadius.h"
+#include "../../../gpr/neb/BandStall.h"
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/SubstrateFactor.h"
 #include "../../../gpr/neb/OCINEBController.h"
@@ -297,6 +298,34 @@ TEST(GPNEBTest, SubstrateFactorIgnoresALastBitForcePerturbation)
     const double band =
         std::sqrt(std::numeric_limits<double>::epsilon()) * step.norm();
     EXPECT_LT(gap, band) << "gap " << gap << " band " << band;
+}
+
+TEST(BandForceStall, RestoresOnceThenStopsWhenTheMaxForceDoesNotFall)
+{
+    // A five-image band with four polished coordinates waits four outers,
+    // the larger of the interior count and the polished subspace.
+    EXPECT_EQ(gpr::neb::bandStallWindow(5, 4), 4);
+    EXPECT_EQ(gpr::neb::bandStallWindow(5, 0), 3);
+
+    gpr::neb::BandForceStall stall;
+    stall.have = true;
+    const double tol = 0.001;
+    const int window = 4;
+    EXPECT_EQ(gpr::neb::observeMaxBandForce(stall, 0.2, tol, window),
+              gpr::neb::BandStallAction::Continue);
+    for (int i = 0; i < window - 1; ++i) {
+        EXPECT_EQ(gpr::neb::observeMaxBandForce(stall, 0.2, tol, window),
+                  gpr::neb::BandStallAction::Continue);
+    }
+    EXPECT_EQ(gpr::neb::observeMaxBandForce(stall, 0.2, tol, window),
+              gpr::neb::BandStallAction::Restore);
+    // A real drop of one force tolerance clears the quiet count.
+    EXPECT_EQ(gpr::neb::observeMaxBandForce(stall, 0.2 - 2.0 * tol, tol, window),
+              gpr::neb::BandStallAction::Continue);
+    for (int i = 0; i < window - 1; ++i)
+        (void)gpr::neb::observeMaxBandForce(stall, 0.2, tol, window);
+    EXPECT_EQ(gpr::neb::observeMaxBandForce(stall, 0.2, tol, window),
+              gpr::neb::BandStallAction::Stop);
 }
 
 TEST(GPNEBTest, LocalGpBandConvergesWithFewerCallsThanStandard)
