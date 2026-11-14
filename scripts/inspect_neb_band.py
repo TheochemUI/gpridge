@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["click>=8.1", "h5py>=3.10", "numpy>=1.26", "ase>=3.23"]
+# dependencies = ["click>=8.1", "h5py>=3.10", "numpy>=1.26", "readcon>=0.23.2"]
 # ///
 """Inspect a gpr_optim NEB HDF5 band without applying convergence thresholds."""
 
@@ -178,34 +178,69 @@ def _write_csv(path: Path, header: list[str], rows: list[list[Any]]) -> None:
         writer.writerows(rows)
 
 
+def _reference_frame(reference: Path):
+    import readcon
+
+    name = reference.name.lower()
+    if name.endswith(".con") or name.endswith(".convel"):
+        return readcon.read_con(str(reference))[0]
+    return readcon.read_chemfiles(str(reference))[0]
+
+
 def _symbols_from_reference(reference: Path | None, n_atoms: int) -> list[str]:
     if reference is None:
         return ["X"] * n_atoms
-    from ase.io import read
-
-    atoms = read(reference)
-    symbols = atoms.get_chemical_symbols()
+    symbols = [atom.symbol for atom in _reference_frame(reference).atoms]
     if len(symbols) != n_atoms:
         raise ValueError(f"reference has {len(symbols)} atoms, band contains {n_atoms}")
     return symbols
 
 
-def write_xyz(path: Path, band: NebBand, symbols: list[str]) -> None:
-    with path.open("w", encoding="utf-8") as handle:
-        for image_id, energy, positions in zip(
-            band.image_ids, band.energies, band.positions, strict=True
-        ):
-            handle.write(f"{len(symbols)}\n")
-            handle.write(f"image={image_id} energy_eV={energy:.16g}\n")
-            for symbol, xyz in zip(symbols, positions, strict=True):
-                handle.write(f"{symbol} {xyz[0]:.16g} {xyz[1]:.16g} {xyz[2]:.16g}\n")
+def write_band(path: Path, band: NebBand, symbols: list[str]) -> None:
+    """Write the band as CON. Energies and the gradient column are kept.
+
+    The HDF5 ``gradient`` array is stored in the forces section, with
+    metadata ``vector=gradient``, so a later ``read_con`` recovers the
+    same vectors and the frame energy.
+    """
+    import readcon
+
+    frames = []
+    for image_id, energy, positions, gradients in zip(
+        band.image_ids, band.energies, band.positions, band.gradients, strict=True
+    ):
+        atoms = [
+            readcon.Atom(
+                symbol,
+                float(xyz[0]),
+                float(xyz[1]),
+                float(xyz[2]),
+                atom_id=index,
+                fx=float(grad[0]),
+                fy=float(grad[1]),
+                fz=float(grad[2]),
+            )
+            for index, (symbol, xyz, grad) in enumerate(
+                zip(symbols, positions, gradients, strict=True)
+            )
+        ]
+        frame = readcon.ConFrame(
+            cell=[0.0, 0.0, 0.0],
+            angles=[90.0, 90.0, 90.0],
+            atoms=atoms,
+        )
+        frame.set_energy(float(energy))
+        frame.set_neb_bead(int(image_id))
+        frame.set_string_metadata("vector", "gradient")
+        frames.append(frame)
+    readcon.write_con(str(path), frames)
 
 
 def write_reports(
     band: NebBand,
     out_dir: Path,
     reference: Path | None = None,
-    write_xyz_file: bool = True,
+    write_con_file: bool = True,
 ) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     summary = summarize_band(band)
@@ -282,9 +317,9 @@ def write_reports(
         ],
         pair_rows,
     )
-    if write_xyz_file:
+    if write_con_file:
         symbols = _symbols_from_reference(reference, band.positions.shape[1])
-        write_xyz(out_dir / "band.xyz", band, symbols)
+        write_band(out_dir / "band.con", band, symbols)
     return summary
 
 
@@ -293,16 +328,16 @@ def write_reports(
 @click.option("--group", default="converged", show_default=True)
 @click.option("--out-dir", type=click.Path(path_type=Path), required=True)
 @click.option("--reference", type=click.Path(path_type=Path), default=None)
-@click.option("--write-xyz/--no-write-xyz", default=True, show_default=True)
+@click.option("--write-con/--no-write-con", default=True, show_default=True)
 def main(
     h5_path: Path,
     group: str,
     out_dir: Path,
     reference: Path | None,
-    write_xyz: bool,
+    write_con: bool,
 ) -> None:
     band = load_neb_band(h5_path, group)
-    summary = write_reports(band, out_dir, reference, write_xyz)
+    summary = write_reports(band, out_dir, reference, write_con)
     click.echo(json.dumps(summary, sort_keys=True))
 
 

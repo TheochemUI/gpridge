@@ -30,15 +30,13 @@ def h5pos(f, idx):
 
 
 def xyz(p):
-    L = open(p).read().split("\n")
-    n = int(L[0].split()[0])
-    sy = []
-    co = []
-    for row in L[2 : 2 + n]:
-        w = row.split()
-        sy.append(w[0])
-        co.append(tuple(float(x) for x in w[1:4]))
-    return sy, co
+    """Symbols and coordinates of the first frame, via readcon."""
+    import readcon
+
+    frame = readcon.read_chemfiles(p)[0]
+    symbols = [atom.symbol for atom in frame.atoms]
+    coords = [tuple(float(value) for value in row) for row in frame.xyz]
+    return symbols, coords
 
 
 def spec(co):
@@ -49,29 +47,34 @@ def spec(co):
     return sorted(d)
 
 
-for sysname in sorted(os.listdir(os.path.expanduser("~/uma_fixboard"))):
-    log = os.path.expanduser("~/uma_fixboard/%s/run.log" % sysname)
-    h5 = os.path.expanduser("~/uma_fixboard/%s/gpr_neb_out.h5" % sysname)
-    ref = os.path.join(R, "bench_data/baker/reference_saddles", sysname + ".xyz")
-    if not (os.path.exists(h5) and os.path.exists(ref)):
-        continue
-    try:
-        idx = int(
-            re.search(r"Max-energy image index: (\d+)", open(log).read()).group(1)
+def main():
+    for sysname in sorted(os.listdir(os.path.expanduser("~/uma_fixboard"))):
+        log = os.path.expanduser("~/uma_fixboard/%s/run.log" % sysname)
+        h5 = os.path.expanduser("~/uma_fixboard/%s/gpr_neb_out.h5" % sysname)
+        ref = os.path.join(R, "bench_data/baker/reference_saddles", sysname + ".xyz")
+        if not (os.path.exists(h5) and os.path.exists(ref)):
+            continue
+        try:
+            idx = int(
+                re.search(r"Max-energy image index: (\d+)", open(log).read()).group(1)
+            )
+        except Exception:
+            continue
+        g = h5pos(h5, idx)
+        if not g:
+            continue
+        sy, c = xyz(ref)
+        if len(g) != len(c):
+            print("%-22s ATOM COUNT %d vs %d" % (sysname, len(g), len(c)))
+            continue
+        a, b = spec(g), spec(c)
+        md = max(abs(x - y) for x, y in zip(a, b))
+        rms = math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)) / len(a))
+        print(
+            "%-22s natoms=%-3d dist-spectrum rms=%.4f max=%.4f  %s"
+            % (sysname, len(g), rms, md, "SAME" if md < 0.15 else "DIFFERENT")
         )
-    except Exception:
-        continue
-    g = h5pos(h5, idx)
-    if not g:
-        continue
-    sy, c = xyz(ref)
-    if len(g) != len(c):
-        print("%-22s ATOM COUNT %d vs %d" % (sysname, len(g), len(c)))
-        continue
-    a, b = spec(g), spec(c)
-    md = max(abs(x - y) for x, y in zip(a, b))
-    rms = math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)) / len(a))
-    print(
-        "%-22s natoms=%-3d dist-spectrum rms=%.4f max=%.4f  %s"
-        % (sysname, len(g), rms, md, "SAME" if md < 0.15 else "DIFFERENT")
-    )
+
+
+if __name__ == "__main__":
+    main()

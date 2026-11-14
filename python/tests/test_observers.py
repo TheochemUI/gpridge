@@ -15,7 +15,6 @@ ase = pytest.importorskip("ase")
 
 from ase import Atoms  # noqa: E402
 from ase.calculators.emt import EMT  # noqa: E402
-from ase.io import Trajectory, read  # noqa: E402
 
 from gpr_optim._observers import OracleObservers  # noqa: E402
 from gpr_optim.ase_bridge import neb_oracle_from_calculator  # noqa: E402
@@ -57,20 +56,20 @@ def test_dash_logs_to_stdout(capsys):
 
 
 def test_paths_open_and_close_a_log_and_a_trajectory(tmp_path):
+    readcon = pytest.importorskip("readcon")
     log = tmp_path / "oracle.log"
     traj = tmp_path / "oracle.traj"
     observers = OracleObservers("GPNEB", logfile=str(log), trajectory=str(traj))
     evaluated = [_evaluate(observers, bond) for bond in (2.3, 2.5, 2.7)]
     observers.close()
     observers.close()
-    frames = read(str(traj), index=":")
-    assert len(frames) == 3
-    for frame, atoms in zip(frames, evaluated):
-        np.testing.assert_allclose(frame.positions, atoms.positions)
-        assert frame.get_potential_energy() == pytest.approx(
-            atoms.get_potential_energy()
-        )
-        np.testing.assert_allclose(frame.get_forces(), atoms.get_forces())
+    trajectory = readcon.ConTrajectory(str(traj), write_index=False)
+    assert len(trajectory) == 3
+    for frame, atoms in zip(trajectory, evaluated):
+        back = frame.to_ase()
+        np.testing.assert_allclose(back.positions, atoms.positions)
+        assert frame.energy == pytest.approx(atoms.get_potential_energy())
+        np.testing.assert_allclose(frame.forces_array(), atoms.get_forces())
     assert len(log.read_text().splitlines()) == 4
 
 
@@ -90,14 +89,22 @@ def test_a_con_path_writes_a_readcon_trajectory(tmp_path):
 
 
 def test_an_open_trajectory_is_used_and_left_open(tmp_path):
-    path = tmp_path / "open.traj"
-    traj = Trajectory(str(path), "w")
+    readcon = pytest.importorskip("readcon")
+    from gpr_optim._observers import ConTrajectoryWriter
+
+    path = tmp_path / "open.con"
+    traj = ConTrajectoryWriter(str(path))
     observers = OracleObservers("GPNEB", trajectory=traj)
-    _evaluate(observers, 2.4)
+    evaluated = _evaluate(observers, 2.4)
     observers.close()
-    traj.write(_cu2(3.0))
+    extra = _cu2(3.0)
+    extra.calc = EMT()
+    traj.write(extra)
     traj.close()
-    assert len(read(str(path), index=":")) == 2
+    frames = readcon.read_con(str(path))
+    assert len(frames) == 2
+    assert frames[0].energy == pytest.approx(evaluated.get_potential_energy())
+    np.testing.assert_allclose(frames[0].forces_array(), evaluated.get_forces())
 
 
 def test_attach_honours_the_interval_and_arguments():
@@ -187,11 +194,15 @@ def test_neb_shares_the_session_observers_through_its_constructors(tmp_path):
 
 
 def test_neb_reports_oracle_calls(tmp_path):
-    traj = tmp_path / "neb.traj"
+    readcon = pytest.importorskip("readcon")
+    traj = tmp_path / "neb.con"
     gp = GaussianProcess(uncertainty="map")
     with GPNEB(
         _images(), oracle=EMT(), gp=gp, verbose=False, trajectory=str(traj)
     ) as neb:
         neb.run(fmax=0.5, steps=2)
     assert neb.nsteps == gp.n_observations > 0
-    assert len(read(str(traj), index=":")) == neb.nsteps
+    frames = readcon.read_con(str(traj))
+    assert len(frames) == neb.nsteps
+    assert frames[0].energy is not None
+    assert frames[0].forces_array() is not None

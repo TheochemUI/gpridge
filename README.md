@@ -131,8 +131,12 @@ from gpr_optim import (
     production_baker_nimages,
 )
 
-reactant = read("bench_data/baker/endpoints/01_hcn/reactant.con")
-product = read("bench_data/baker/endpoints/01_hcn/product.con")
+reactant = read(
+    "bench_data/baker/endpoints/01_hcn/reactant.con", format="readcon-con"
+)
+product = read(
+    "bench_data/baker/endpoints/01_hcn/product.con", format="readcon-con"
+)
 oracle = MetatomicCalculator("bench_data/petmad/pet-mad-s-v1.5.0.pt")
 gp = GaussianProcess(uncertainty="map")
 
