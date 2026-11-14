@@ -6,6 +6,7 @@ url = https://github.com/OmniPotentRPC/rgmin.git
 # (a negative maxmove) for the hyperparameter minimizers, with SCG reducing
 # in plain order so it keeps parity with the in-tree trajectory.
 revision = fb3a852cace852dfc7f60be4b573cff28e96d68f
+diff_files = rgmin/lbfgs-direction.patch
 
 [provide]
 dependency_names = rgmin

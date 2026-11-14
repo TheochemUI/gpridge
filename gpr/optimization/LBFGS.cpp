@@ -12,6 +12,10 @@
 
 #include "LBFGS.h"
 
+#ifdef USE_RGMIN
+#include <rgmin.h>
+#endif
+
 #include <cmath>
 #include <utility>
 #include <vector>
@@ -55,12 +59,67 @@ Eigen::VectorXd twoLoopRecursion(const std::deque<Eigen::VectorXd>& s_hist,
         [H0](const Eigen::VectorXd& v) -> Eigen::VectorXd { return H0 * v; });
 }
 
+#ifdef USE_RGMIN
+namespace {
+
+extern "C" int32_t gprLbfgsApplyH0(void* user, const double* v, double* out,
+                                   std::size_t n)
+{
+    const auto* apply = static_cast<
+        const std::function<Eigen::VectorXd(const Eigen::VectorXd&)>*>(user);
+    const Eigen::Map<const Eigen::VectorXd> in(v, static_cast<Eigen::Index>(n));
+    const Eigen::VectorXd applied = (*apply)(in);
+    if (static_cast<std::size_t>(applied.size()) != n) return 1;
+    for (std::size_t i = 0; i < n; ++i)
+        out[i] = applied[static_cast<Eigen::Index>(i)];
+    return 0;
+}
+
+}  // namespace
+#endif
+
 Eigen::VectorXd twoLoopRecursion(
     const std::deque<Eigen::VectorXd>& s_hist,
     const std::deque<Eigen::VectorXd>& y_hist,
     const std::deque<double>& rho_hist, const Eigen::VectorXd& force,
     const std::function<Eigen::VectorXd(const Eigen::VectorXd&)>& apply_H0)
 {
+#ifdef USE_RGMIN
+    const auto n = static_cast<std::size_t>(force.size());
+    if (n > 0 && s_hist.size() == y_hist.size() &&
+        s_hist.size() == rho_hist.size()) {
+        rgmin_lbfgs_pairs_t* pairs =
+            rgmin_lbfgs_pairs_create(n, s_hist.size());
+        if (pairs != nullptr) {
+            bool pushed = true;
+            for (std::size_t k = 0; k < s_hist.size(); ++k) {
+                if (static_cast<std::size_t>(s_hist[k].size()) != n ||
+                    static_cast<std::size_t>(y_hist[k].size()) != n) {
+                    pushed = false;
+                    break;
+                }
+                int32_t stored = 0;
+                if (rgmin_lbfgs_pairs_push(pairs, s_hist[k].data(),
+                                           y_hist[k].data(), rho_hist[k], n,
+                                           &stored) != RGMIN_SUCCESS ||
+                    stored == 0) {
+                    pushed = false;
+                    break;
+                }
+            }
+            Eigen::VectorXd direction(force.size());
+            const auto status =
+                pushed ? rgmin_lbfgs_direction(pairs, force.data(), nullptr,
+                                               gprLbfgsApplyH0,
+                                               const_cast<void*>(static_cast<const void*>(
+                                                   &apply_H0)),
+                                               direction.data(), n)
+                       : RGMIN_INVALID_PARAMETER;
+            rgmin_lbfgs_pairs_free(pairs);
+            if (status == RGMIN_SUCCESS) return direction;
+        }
+    }
+#endif
     const std::size_t m = s_hist.size();
     Eigen::VectorXd q = -force;
     std::vector<double> alpha(m, 0.0);
