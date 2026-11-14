@@ -14,6 +14,7 @@
 #include <nanobind/eigen/dense.h>
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
+#include <nanobind/stl/array.h>
 #include <nanobind/stl/function.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
@@ -1453,7 +1454,15 @@ NB_MODULE(_core, m) {
       .value("AIE", gpr::neb::NEBMode::AIE)
       .value("OIE", gpr::neb::NEBMode::OIE)
       .value("GP_AIE", gpr::neb::NEBMode::GP_AIE)
-      .value("GP_OIE", gpr::neb::NEBMode::GP_OIE);
+      .value("GP_OIE", gpr::neb::NEBMode::GP_OIE)
+      .value("GP_LOCAL", gpr::neb::NEBMode::GP_LOCAL);
+
+  nb::enum_<ConvergenceNormType>(
+      m, "ConvergenceNorm", nb::is_arithmetic(),
+      "Norm of the band force that the convergence test reads.")
+      .value("L2", ConvergenceNormType::L2_NORM)
+      .value("LINF", ConvergenceNormType::LINF_NORM)
+      .value("MAX_FORCE_ON_ATOM", ConvergenceNormType::MAX_FORCE_ON_ATOM);
 
   nb::enum_<gpr::neb::GPNEBConfig::BandEngineKind>(
       m, "BandEngineKind", nb::is_arithmetic(),
@@ -1629,6 +1638,80 @@ NB_MODULE(_core, m) {
       .def_rw("use_ls_prior", &gpr::neb::GPNEBConfig::use_ls_prior)
       .def_rw("principled_nugget", &gpr::neb::GPNEBConfig::principled_nugget)
       .def_rw("kappa_max", &gpr::neb::GPNEBConfig::kappa_max)
+      .def_rw("convergence_force_norm",
+              &gpr::neb::GPNEBConfig::convergence_force_norm,
+              "Norm of the band force the convergence test reads; None keeps "
+              "the mode's own (gprn --convergence-force-norm).")
+      .def_rw("spring_constant_min",
+              &gpr::neb::GPNEBConfig::spring_constant_min,
+              "Lower spring constant of the energy-weighted springs; equal "
+              "to spring_constant for uniform springs.")
+      .def_rw("cell", &gpr::neb::GPNEBConfig::cell,
+              "Periodic cell as nine numbers, the rows a, b, c. Zeros keep "
+              "an isolated system; a nonzero cell applies the minimum image "
+              "to every chord and pair distance of the band.")
+      .def_rw("atomic_numbers", &gpr::neb::GPNEBConfig::atomic_numbers,
+              "Atomic numbers of the band's atoms, in band order.")
+      .def_rw("frozen_positions", &gpr::neb::GPNEBConfig::frozen_positions,
+              "Flat positions of the atoms the band does not move. The band "
+              "coordinates hold the moving atoms only; the fixed ones pin "
+              "the frame and enter the contact floor and the pair model of "
+              "the local mode.")
+      .def_rw("frozen_atomic_numbers",
+              &gpr::neb::GPNEBConfig::frozen_atomic_numbers,
+              "Atomic numbers of the atoms in frozen_positions.")
+      .def_prop_rw(
+          "moving_atoms",
+          [](const gpr::neb::GPNEBConfig &c) {
+            return std::vector<bool>(c.moving_atoms.begin(),
+                                     c.moving_atoms.end());
+          },
+          [](gpr::neb::GPNEBConfig &c, const std::vector<bool> &moves) {
+            c.moving_atoms.assign(moves.begin(), moves.end());
+          },
+          "One flag per band atom: False keeps the atom at its reactant "
+          "coordinate. Empty means every band atom moves.")
+      .def_rw("gp_local_fraction", &gpr::neb::GPNEBConfig::gp_local_fraction)
+      .def_rw("gp_local_radius", &gpr::neb::GPNEBConfig::gp_local_radius)
+      .def_rw("gp_local_window", &gpr::neb::GPNEBConfig::gp_local_window)
+      .def_rw("gp_local_trust", &gpr::neb::GPNEBConfig::gp_local_trust)
+      .def_rw("gp_local_inner_max", &gpr::neb::GPNEBConfig::gp_local_inner_max)
+      .def_rw("gp_local_refit_iters",
+              &gpr::neb::GPNEBConfig::gp_local_refit_iters)
+      .def_rw("gp_local_inner_tol_factor",
+              &gpr::neb::GPNEBConfig::gp_local_inner_tol_factor)
+      .def_rw("gp_local_phase", &gpr::neb::GPNEBConfig::gp_local_phase)
+      .def_rw("gp_local_refit_every",
+              &gpr::neb::GPNEBConfig::gp_local_refit_every)
+      .def_rw("gp_local_noise", &gpr::neb::GPNEBConfig::gp_local_noise)
+      .def_rw("gp_local_pair_cutoff",
+              &gpr::neb::GPNEBConfig::gp_local_pair_cutoff)
+      .def_rw("gp_local_pair_spacing",
+              &gpr::neb::GPNEBConfig::gp_local_pair_spacing)
+      .def_rw("gp_local_far_trust", &gpr::neb::GPNEBConfig::gp_local_far_trust)
+      .def_rw("gp_local_far_refresh",
+              &gpr::neb::GPNEBConfig::gp_local_far_refresh)
+      .def_rw("gp_local_initial_sweep",
+              &gpr::neb::GPNEBConfig::gp_local_initial_sweep)
+      .def_rw("gp_local_batch", &gpr::neb::GPNEBConfig::gp_local_batch)
+      .def_rw("gp_local_batch_growth",
+              &gpr::neb::GPNEBConfig::gp_local_batch_growth)
+      .def_rw("gp_local_batch_max", &gpr::neb::GPNEBConfig::gp_local_batch_max)
+      .def_rw("gp_local_sweep_images",
+              &gpr::neb::GPNEBConfig::gp_local_sweep_images)
+      .def_rw("gp_local_jacobi", &gpr::neb::GPNEBConfig::gp_local_jacobi)
+      .def_rw("gp_local_grow_radius",
+              &gpr::neb::GPNEBConfig::gp_local_grow_radius)
+      .def_rw("gp_local_safeguard", &gpr::neb::GPNEBConfig::gp_local_safeguard)
+      .def_rw("gp_local_keep_memory",
+              &gpr::neb::GPNEBConfig::gp_local_keep_memory)
+      .def_rw("gp_local_residual", &gpr::neb::GPNEBConfig::gp_local_residual)
+      .def_rw("gp_local_pair_split",
+              &gpr::neb::GPNEBConfig::gp_local_pair_split)
+      .def_rw("gp_local_pair_tail_refresh",
+              &gpr::neb::GPNEBConfig::gp_local_pair_tail_refresh)
+      .def_rw("gp_local_cycles", &gpr::neb::GPNEBConfig::gp_local_cycles)
+      .def_rw("gp_local_sweep", &gpr::neb::GPNEBConfig::gp_local_sweep)
       .def_rw("gp_setup", &gpr::neb::GPNEBConfig::gp_setup,
               "Callback void(InputParameters&, AtomsConfiguration&) that "
               "populates the (parameters, atoms_config) pair gpNEB needs to "

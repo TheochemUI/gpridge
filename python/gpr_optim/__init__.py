@@ -98,6 +98,7 @@ try:
         AtomsConfiguration,
         AcquisitionType,
         BandEngineKind,
+        ConvergenceNorm,
         DebugLevels,
         DistanceMetricType,
         FrozenAndMovingAtoms,
@@ -165,7 +166,7 @@ try:
     # Public class-based API
     from gpr_optim.surrogate import Surrogate
     from gpr_optim.gp import GaussianProcess, Prediction
-    from gpr_optim.neb import GPNEB
+    from gpr_optim.neb import GPNEB, GPLocalBand
     from gpr_optim.dimer import GPDimer
 
     # Legacy GPRCalculator stays for now (some code paths still reference
@@ -208,6 +209,7 @@ __all__ = [
     "GaussianProcess",
     "Prediction",
     "GPDimer",
+    "GPLocalBand",
     "GPNEB",
     "GPNEBSession",
     "Surrogate",
@@ -232,6 +234,7 @@ __all__ = [
     "production_baker_gpneb_config",
     "production_baker_high_level_kwargs",
     "production_baker_nimages",
+    "ConvergenceNorm",
     "NEBMode",
     "NEBPath",
     "OCINEBConfig",
