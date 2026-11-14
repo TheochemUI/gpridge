@@ -189,6 +189,32 @@ public:
     /// the fixed atoms, not a free slide of the crystal.
     void setExternalFixedAtoms(bool present);
 
+    /**
+     * @brief Band coordinates that carry the springs; empty means all.
+     *
+     * With a non-empty set the spring of a segment measures the
+     * displacement of these coordinates alone and acts along the tangent
+     * restricted to them. The perpendicular projection keeps the full
+     * tangent. The restricted direction has a positive projection on the
+     * tangent, so a stationary band still has zero perpendicular force and
+     * balanced springs on every image: the path is the same nudged elastic
+     * band, with its images spaced by the motion of these coordinates.
+     *
+     * A spring acts along the tangent, where the true force is projected
+     * out. A spectator mode softer than the spring constant (the free
+     * layers of a slab sliding rigidly over its fixed layers) that enters
+     * the tangent is then held by nothing but the spring, which drives it.
+     * Restricting the springs to the coordinates the reaction moves leaves
+     * such modes to the true force alone.
+     *
+     * Spring rest lengths, when set, are lengths in the same measure.
+     */
+    void setSpringCoordinates(std::vector<Eigen::Index> coordinates);
+    const std::vector<Eigen::Index>& springCoordinates() const
+    {
+        return spring_coordinates_;
+    }
+
     /// Remove whole-molecule rigid motion from an isolated, unfrozen path.
     /// Generic coordinate paths retain their Cartesian geometry by default.
     void setMolecularRigidMotion(bool enabled);
@@ -575,6 +601,7 @@ private:
     bool periodic_ = false;
     bool molecular_rigid_motion_ = false;
     bool external_fixed_atoms_ = false;
+    std::vector<Eigen::Index> spring_coordinates_;
     gpr::geometry::PairBox periodic_box_{};
     std::vector<char> moving_atoms_;
 

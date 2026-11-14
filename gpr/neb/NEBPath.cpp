@@ -437,6 +437,24 @@ void NEBPath::setExternalFixedAtoms(bool present)
     external_fixed_atoms_ = present;
 }
 
+void NEBPath::setSpringCoordinates(std::vector<Eigen::Index> coordinates)
+{
+    const Eigen::Index n_coordinates =
+        images_.empty() ? Eigen::Index(0) : images_.front().positions.size();
+    std::sort(coordinates.begin(), coordinates.end());
+    if (std::adjacent_find(coordinates.begin(), coordinates.end()) !=
+        coordinates.end()) {
+        throw std::invalid_argument(
+            "NEBPath spring coordinates must be distinct");
+    }
+    if (!coordinates.empty() &&
+        (coordinates.front() < 0 || coordinates.back() >= n_coordinates)) {
+        throw std::invalid_argument(
+            "NEBPath spring coordinates must index the band coordinates");
+    }
+    spring_coordinates_ = std::move(coordinates);
+}
+
 void NEBPath::setMolecularRigidMotion(bool enabled)
 {
     molecular_rigid_motion_ = enabled;
@@ -901,8 +919,20 @@ void NEBPath::computeNEBForces()
                 images_[i - 1].positions, images_[i].positions);
             removeNetTranslation(delta_plus);
             removeNetTranslation(delta_minus);
-            const double d_plus = delta_plus.norm();
-            const double d_minus = delta_minus.norm();
+            // The springs measure the whole chord, or the displacement of
+            // the spring coordinates alone when a set is given.
+            const bool restricted_springs = !spring_coordinates_.empty();
+            const auto spring_length = [&](const Eigen::VectorXd& delta) {
+                double sum = 0.0;
+                for (const auto k: spring_coordinates_)
+                    sum += delta(k) * delta(k);
+                return std::sqrt(sum);
+            };
+            const double d_plus = restricted_springs ? spring_length(delta_plus)
+                                                     : delta_plus.norm();
+            const double d_minus = restricted_springs
+                                       ? spring_length(delta_minus)
+                                       : delta_minus.norm();
             double F_spring;
             if (static_cast<int>(spring_rest_lengths_.size()) == n - 1) {
                 // Rest lengths: uniform k_max, each segment pulled toward
@@ -929,7 +959,20 @@ void NEBPath::computeNEBForces()
                 F_spring = k_plus * d_plus - k_minus * d_minus;
             }
 
-            neb_forces_[i] = F_perp + F_spring * tau;
+            if (restricted_springs) {
+                // The spring acts along the tangent restricted to its
+                // coordinates; a tangent with no component there leaves
+                // nothing for the spring to act on.
+                neb_forces_[i] = F_perp;
+                const double restricted = spring_length(tau);
+                if (restricted > 0.0) {
+                    const double scale = F_spring / restricted;
+                    for (const auto k: spring_coordinates_)
+                        neb_forces_[i](k) += scale * tau(k);
+                }
+            } else {
+                neb_forces_[i] = F_perp + F_spring * tau;
+            }
         }
         projectPhysicalVector(images_[i].positions, neb_forces_[i]);
         maskFixedForce(neb_forces_[i]);
