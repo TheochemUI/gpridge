@@ -466,6 +466,33 @@ test(
     env: test_env,
     timeout: 300,
 )
+example_capi_local = executable(
+    'example_capi_local_band',
+    files('../examples/capi_local_band.c'),
+    dependencies: gpr_optim_dep.partial_dependency(
+        includes: true,
+        links: true,
+        link_args: true,
+    ),
+    c_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'],
+    override_options: ['c_std=c99'],
+    link_language: 'cpp',
+    build_rpath: env_libdir,
+)
+test('example_capi_local_band', example_capi_local, env: test_env, timeout: 120)
+example_fortran_local = executable(
+    'example_fortran_local_band',
+    files('../fortran/gpr_optim.f90', '../examples/fortran_local_band.f90'),
+    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    link_language: 'fortran',
+    build_rpath: env_libdir,
+)
+test(
+    'example_fortran_local_band',
+    example_fortran_local,
+    env: test_env,
+    timeout: 120,
+)
 
 # Cap'n Proto schema evolution: no field renumbered, retyped or removed.
 foreach _schema : ['params', 'gprd_params']
@@ -481,6 +508,18 @@ foreach _schema : ['params', 'gprd_params']
         ],
     )
 endforeach
+
+# abidiff compares two built libraries. With no arguments the script
+# exits 2; that is the check that the usage gate is present.
+test(
+    'test_abidiff_capi_usage',
+    find_program('sh'),
+    args: [
+        '-c',
+        'sh ' + meson.project_source_root() / 'scripts' / 'abidiff_capi.sh' +
+        '; test $? -eq 2',
+    ],
+)
 
 # The header, the recorded symbol list and the built library agree.
 test(
@@ -770,6 +809,7 @@ test_array = [  #
     ['test_capi_lifecycle', files('gpr/capi/CapiLifecycleTest.cpp')],
     ['test_capi_potential', files('gpr/capi/CapiPotentialTest.cpp')],
     ['test_capi_search', files('gpr/capi/CapiSearchTest.cpp')],
+    ['test_capi_audit', files('gpr/capi/CapiAuditTest.cpp')],
     [
         'test_cache_free_fit_cost',
         files('gpr/ml/laplace/CacheFreeFitCostTest.cpp'),

@@ -57,6 +57,8 @@ napoleon_type_aliases = {
         "AtomsConfiguration",
         "GPModelProfile",
         "GPNEBConfig",
+        "GPNEBResult",
+        "NEBMode",
         "Observation",
     )
 }

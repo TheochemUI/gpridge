@@ -129,6 +129,9 @@ class GPLocalBand:
         self.energies: Optional[np.ndarray] = None
         self.converged = False
         self.oracle_calls = 0
+        self.certified = False
+        self.index = 0
+        self.n_certificate_calls = 0
         self.barrier: Optional[float] = None
         self.max_energy_image: Optional[int] = None
         self.result: Any = None
@@ -240,6 +243,9 @@ class GPLocalBand:
         self.result = result
         self.converged = bool(result.converged)
         self.oracle_calls = int(result.oracle_calls)
+        self.certified = bool(result.certified)
+        self.index = int(result.index)
+        self.n_certificate_calls = int(result.n_certificate_calls)
         self.barrier = float(result.barrier_energy)
         self.max_energy_image = int(result.max_energy_image)
         self.energies = np.asarray(result.image_energies(), dtype=np.float64)
@@ -253,3 +259,58 @@ class GPLocalBand:
             f"GPLocalBand(moving={self._moving.size}, fixed={self._frozen.size}, "
             f"n_images={self.n_images}, converged={self.converged})"
         )
+
+
+def search_local(
+    oracle,
+    initial,
+    final,
+    n_images: int = 8,
+    *,
+    fmax: float = 0.05,
+    steps: int = 50,
+    config=None,
+):
+    """Run the local band, the Python binding of ``gpr_neb_search_local``.
+
+    Parameters
+    ----------
+    oracle:
+        ``callable(positions) -> (energy, gradient)``. ``positions`` and
+        the gradient are 1-D arrays of the moving coordinates, in Angstrom
+        and eV/Angstrom.
+    initial, final:
+        Endpoint coordinates, the same length.
+    n_images:
+        Images between the endpoints.
+    fmax:
+        Force tolerance in eV/Angstrom. Ignored when ``config`` is given.
+    steps:
+        Outer-iteration budget. Ignored when ``config`` is given.
+    config:
+        A ``GPNEBConfig``. The mode is set to ``NEBMode.GP_LOCAL``.
+
+    Returns
+    -------
+    GPNEBResult
+        ``certified`` is the band certificate flag, ``index`` its
+        negative-mode count, and ``n_certificate_calls`` the oracle
+        evaluations that certificate spent. That count is not part of
+        ``oracle_calls_to_convergence``.
+    """
+    from gpr_optim._core import GPNEBConfig, NEBMode, gp_neb
+
+    coordinates = np.asarray(initial, dtype=np.float64).reshape(-1)
+    product = np.asarray(final, dtype=np.float64).reshape(-1)
+    if coordinates.size != product.size or coordinates.size == 0:
+        raise ValueError("initial and final must be non-empty and the same length")
+    if n_images < 1:
+        raise ValueError("n_images must be at least 1")
+    if config is None:
+        config = GPNEBConfig()
+        config.conv_tol = float(fmax)
+        config.max_outer_iter = int(steps)
+        config.n_atoms = int(coordinates.size // 3)
+        config.verbose = False
+    config.mode = NEBMode.GP_LOCAL
+    return gp_neb(oracle, coordinates, product, int(n_images), config)

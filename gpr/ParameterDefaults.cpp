@@ -65,6 +65,38 @@ void applyCanonicalReadconDimerDefaults(
         kRotationRemovalProjectionThreshold;
 }
 
+CanonicalDimerDefaultOptions gprdUnflaggedDimerOptions()
+{
+    CanonicalDimerDefaultOptions options;
+    // gprd --report-level. The canonical helper's own default is 1.
+    options.report_level = 2;
+    return options;
+}
+
+void applyGprdDimerDefaults(InputParameters& parameters,
+                            const CanonicalDimerDefaultOptions& options)
+{
+    applyCanonicalReadconDimerDefaults(parameters, options);
+    parameters.gp_sigma2.value = 1e-5;
+    // Principled bounded nugget. Outputs are standardized to unit signal
+    // variance, so 1e-4 bounds cond(K). sigma2 is the separate noise
+    // channel; it is not gp_sigma2.
+    parameters.jitter_sigma2.value = 1e-4;
+    parameters.sigma2.value = 1e-7;
+    parameters.magnSigma2.value = 0.0;
+    parameters.constSigma2.value = 0.0;
+    parameters.prior_mu.value = 0;
+    parameters.prior_nu.value = 20;
+    parameters.prior_s2.value = 1;
+    parameters.optimization_alg.value = "SCG_opt";
+    parameters.max_iter.value = 400;
+    parameters.tolerance_func.value = 1e-3;
+    parameters.tolerance_sol.value = 1e-3;
+    parameters.lambda_limit.value = 1e16;
+    parameters.lambda.value = 100.0;
+    parameters.check_derivative.value = "false";
+}
+
 bool defaultDimerImage1EachPhase(
     const bool use_hssvd, const bool /*use_hssvd_analytic_curvature*/) noexcept
 {
