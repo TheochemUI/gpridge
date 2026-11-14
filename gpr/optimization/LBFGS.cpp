@@ -17,6 +17,7 @@
 #endif
 
 #include <cmath>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -86,43 +87,56 @@ Eigen::VectorXd twoLoopRecursion(
 {
 #ifdef USE_RGMIN
     const auto n = static_cast<std::size_t>(force.size());
-    if (n > 0 && s_hist.size() == y_hist.size() &&
-        s_hist.size() == rho_hist.size()) {
-        rgmin_lbfgs_pairs_t* pairs =
-            rgmin_lbfgs_pairs_create(n, s_hist.size());
-        if (pairs != nullptr) {
-            bool pushed = true;
-            for (std::size_t k = 0; k < s_hist.size(); ++k) {
-                if (static_cast<std::size_t>(s_hist[k].size()) != n ||
-                    static_cast<std::size_t>(y_hist[k].size()) != n) {
-                    pushed = false;
-                    break;
-                }
-                int32_t stored = 0;
-                // push_rho declines s·y <= 0 and a rho that is not finite
-                // and positive. That is success with *stored == 0. The
-                // declined pair stays out of the direction.
-                if (rgmin_lbfgs_pairs_push_rho(pairs, s_hist[k].data(),
-                                               y_hist[k].data(), rho_hist[k], n,
-                                               &stored) != RGMIN_SUCCESS) {
-                    pushed = false;
-                    break;
-                }
-                (void)stored;
-            }
-            Eigen::VectorXd direction(force.size());
-            const auto status =
-                pushed ? rgmin_lbfgs_direction(pairs, force.data(), nullptr,
-                                               gprLbfgsApplyH0,
-                                               const_cast<void*>(static_cast<const void*>(
-                                                   &apply_H0)),
-                                               direction.data(), n)
-                       : RGMIN_INVALID_PARAMETER;
-            rgmin_lbfgs_pairs_free(pairs);
-            if (status == RGMIN_SUCCESS) return direction;
-        }
+    auto raise_rgmin = []() {
+        const char* msg = rgmin_last_error();
+        const std::string text =
+            msg != nullptr && msg[0] != '\0' ? msg : "rgmin L-BFGS direction failed";
+        throw std::runtime_error(text);
+    };
+    if (n == 0 || s_hist.size() != y_hist.size() ||
+        s_hist.size() != rho_hist.size()) {
+        throw std::runtime_error(
+            "rgmin L-BFGS direction: history does not match the force");
     }
-#endif
+    rgmin_lbfgs_pairs_t* pairs = rgmin_lbfgs_pairs_create(n, s_hist.size());
+    if (pairs == nullptr) raise_rgmin();
+    for (std::size_t k = 0; k < s_hist.size(); ++k) {
+        const auto len = static_cast<std::size_t>(s_hist[k].size());
+        if (static_cast<std::size_t>(y_hist[k].size()) != len) {
+            rgmin_lbfgs_pairs_free(pairs);
+            throw std::runtime_error(
+                "rgmin L-BFGS direction: a pair is not one length");
+        }
+        int32_t stored = 0;
+        // push_rho declines s·y <= 0 and a rho that is not finite and
+        // positive. That is success with *stored == 0. A length other
+        // than the handle dimension fails and leaves rgmin_last_error.
+        if (rgmin_lbfgs_pairs_push_rho(pairs, s_hist[k].data(), y_hist[k].data(),
+                                       rho_hist[k], len, &stored) !=
+            RGMIN_SUCCESS) {
+            const char* msg = rgmin_last_error();
+            const std::string text = msg != nullptr ? msg : "";
+            rgmin_lbfgs_pairs_free(pairs);
+            throw std::runtime_error(
+                text.empty() ? "rgmin_lbfgs_pairs_push_rho failed" : text);
+        }
+        (void)stored;
+    }
+    Eigen::VectorXd direction(force.size());
+    const auto status = rgmin_lbfgs_direction(
+        pairs, force.data(), nullptr, gprLbfgsApplyH0,
+        const_cast<void*>(static_cast<const void*>(&apply_H0)),
+        direction.data(), n);
+    if (status != RGMIN_SUCCESS) {
+        const char* msg = rgmin_last_error();
+        const std::string text = msg != nullptr ? msg : "";
+        rgmin_lbfgs_pairs_free(pairs);
+        throw std::runtime_error(
+            text.empty() ? "rgmin_lbfgs_direction failed" : text);
+    }
+    rgmin_lbfgs_pairs_free(pairs);
+    return direction;
+#else
     const std::size_t m = s_hist.size();
     Eigen::VectorXd q = -force;
     std::vector<double> alpha(m, 0.0);
@@ -137,6 +151,7 @@ Eigen::VectorXd twoLoopRecursion(
         z += s_hist[i] * (alpha[i] - beta);
     }
     return z;
+#endif
 }
 
 LBFGS::LBFGS()
