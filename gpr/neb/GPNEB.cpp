@@ -17807,6 +17807,12 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     };
     std::vector<Eigen::Matrix3d> shell_block_inv(
         static_cast<std::size_t>(n_atoms), Eigen::Matrix3d::Identity());
+    // The shared substrate factor plus one tangent stiffness. A later round
+    // with the same Hessian and the same stiffness reuses the factor.
+    int far_hessian_epoch = 0;
+    int cached_stiff_epoch = -1;
+    double cached_stiffness = std::numeric_limits<double>::quiet_NaN();
+    Eigen::LLT<Eigen::MatrixXd> cached_stiffened_llt;
     auto factor_far_hessian = [&]() {
         far_hessian_ready = false;
         if (!pair || !pair->ready() || df <= 0) return;
@@ -17835,6 +17841,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 far_hessian_ready = true;
                 far_hessian_shift = shift;
                 far_hessian = std::move(H);
+                ++far_hessian_epoch;
                 return;
             }
             shift = shift > 0.0 ? shift : 0.5;
@@ -18280,7 +18287,6 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             // The factors of this round: the substrate Hessian plus the
             // stiffness the tangents add, set before the first band step.
             const Eigen::LLT<Eigen::MatrixXd>* round_far_llt = &far_llt;
-            Eigen::LLT<Eigen::MatrixXd> stiffened_far_llt;
             std::vector<Eigen::LLT<Eigen::MatrixXd>> stiffened_image_far_llt(
                 static_cast<std::size_t>(n_images));
             std::vector<char> image_stiffened(
@@ -18465,10 +18471,19 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                         image_stiffened[s] = 1;
                 }
                 if (shared_stiffness > 0.0) {
-                    Eigen::MatrixXd H = far_hessian;
-                    H.diagonal().array() += shared_stiffness;
-                    if (shifted_llt(std::move(H), stiffened_far_llt))
-                        round_far_llt = &stiffened_far_llt;
+                    if (cached_stiff_epoch == far_hessian_epoch &&
+                        cached_stiffness == shared_stiffness &&
+                        cached_stiffened_llt.info() == Eigen::Success) {
+                        round_far_llt = &cached_stiffened_llt;
+                    } else {
+                        Eigen::MatrixXd H = far_hessian;
+                        H.diagonal().array() += shared_stiffness;
+                        if (shifted_llt(std::move(H), cached_stiffened_llt)) {
+                            cached_stiff_epoch = far_hessian_epoch;
+                            cached_stiffness = shared_stiffness;
+                            round_far_llt = &cached_stiffened_llt;
+                        }
+                    }
                 }
             }
             // The local phase runs while the substrate force is the smaller
