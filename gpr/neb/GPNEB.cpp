@@ -18631,78 +18631,76 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             return ci_active ? path.highestEnergyImageIndex()
                              : detail::bestEvaluatedSaddleCandidate(path);
         };
-        int measured_candidate = saddle_candidate();
-        if (detail::evaluatedTrueForceBelowFinalTolerance(
-                path, measured_candidate, config.conv_tol, !ci_active)) {
-            // A returned band carries an oracle result at every interior
-            // image. The images that moved since their measurement are
-            // measured where they stand before the band returns; the
-            // candidate is already measured and does not move.
+        // The band returns once its candidate is measured under the final
+        // tolerance. A returned band carries an oracle result at every
+        // interior image, so the images that moved since their
+        // measurement are measured where they stand first; the candidate
+        // is already measured and does not move. The measured neighbours
+        // can change the tangent at the candidate, so its force is read
+        // again.
+        const auto returns_on_candidate = [&]() {
+            if (!detail::evaluatedTrueForceBelowFinalTolerance(
+                    path, saddle_candidate(), config.conv_tol, !ci_active))
+                return false;
             std::vector<int> stale;
             for (int i = 1; i < n_images - 1; ++i)
                 if (!measured_current(i)) stale.push_back(i);
+            if (stale.empty()) return true;
+            std::vector<Eigen::VectorXd> points;
+            for (const int i: stale)
+                points.push_back(path.image(i).positions);
+            const auto t_measure = std::chrono::steady_clock::now();
+            std::vector<char> measured;
+            std::string failure;
+            auto res = evaluateTrialPoints(
+                points, oracle, nullptr, {},
+                config.oracle_session_restart_requested, &config.batch_oracle,
+                config.oracle_batch_chunk, measured, failure);
+            result.oracle_calls += static_cast<int>(points.size());
+            result.oracle_calls_outer += static_cast<int>(points.size());
+            measure_seconds += std::chrono::duration<double>(
+                                   std::chrono::steady_clock::now() - t_measure)
+                                   .count();
             bool complete = true;
-            if (!stale.empty()) {
-                std::vector<Eigen::VectorXd> points;
-                for (const int i: stale)
-                    points.push_back(path.image(i).positions);
-                const auto t_measure = std::chrono::steady_clock::now();
-                std::vector<char> measured;
-                std::string failure;
-                auto res = evaluateTrialPoints(
-                    points, oracle, nullptr, {},
-                    config.oracle_session_restart_requested,
-                    &config.batch_oracle, config.oracle_batch_chunk, measured,
-                    failure);
-                result.oracle_calls += static_cast<int>(points.size());
-                result.oracle_calls_outer += static_cast<int>(points.size());
-                measure_seconds +=
-                    std::chrono::duration<double>(
-                        std::chrono::steady_clock::now() - t_measure)
-                        .count();
-                for (std::size_t k = 0; k < stale.size(); ++k) {
-                    const int i = stale[k];
-                    auto& mk = meas[static_cast<std::size_t>(i)];
-                    if (measured.size() <= k || !measured[k]) {
-                        // A refused geometry returns the image to its
-                        // measurement; an image never measured leaves the
-                        // band incomplete and the search goes on.
-                        if (mk.have)
-                            path.image(i).positions = mk.positions;
-                        else
-                            complete = false;
-                        continue;
-                    }
-                    Image& img = path.image(i);
-                    mk.have = true;
-                    mk.positions = img.positions;
-                    mk.energy = res[k].energy;
-                    mk.gradient = res[k].gradient;
-                    ++mk.count;
-                    img.energy = res[k].energy;
-                    img.gradient = res[k].gradient;
-                    img.evaluated = true;
-                    record(img.positions, img.energy, img.gradient, i);
+            for (std::size_t k = 0; k < stale.size(); ++k) {
+                const int i = stale[k];
+                auto& mk = meas[static_cast<std::size_t>(i)];
+                if (measured.size() <= k || !measured[k]) {
+                    // A refused geometry returns the image to its
+                    // measurement; an image never measured leaves the
+                    // band incomplete and the search goes on.
+                    if (mk.have)
+                        path.image(i).positions = mk.positions;
+                    else
+                        complete = false;
+                    continue;
                 }
-                restore();
-                measured_candidate = saddle_candidate();
+                Image& img = path.image(i);
+                mk.have = true;
+                mk.positions = img.positions;
+                mk.energy = res[k].energy;
+                mk.gradient = res[k].gradient;
+                ++mk.count;
+                img.energy = res[k].energy;
+                img.gradient = res[k].gradient;
+                img.evaluated = true;
+                record(img.positions, img.energy, img.gradient, i);
             }
-            // The measured neighbours can change the tangent at the
-            // candidate, so its force is read again.
-            if (complete &&
-                detail::evaluatedTrueForceBelowFinalTolerance(
-                    path, measured_candidate, config.conv_tol, !ci_active)) {
-                result.converged = true;
-                result.convergence_status =
-                    GPNEBConvergenceStatus::ForceTolerance;
-                if (config.verbose)
-                    neb_log()
-                        << "[gp_local] outer=" << outer << " true force "
-                        << path.saddleForce(measured_candidate) << " at image "
-                        << measured_candidate
-                        << " is below tolerance; returning that geometry\n";
-                break;
-            }
+            restore();
+            return complete &&
+                   detail::evaluatedTrueForceBelowFinalTolerance(
+                       path, saddle_candidate(), config.conv_tol, !ci_active);
+        };
+        if (returns_on_candidate()) {
+            const int measured_candidate = saddle_candidate();
+            result.converged = true;
+            result.convergence_status = GPNEBConvergenceStatus::ForceTolerance;
+            if (config.verbose)
+                neb_log() << "[gp_local] outer=" << outer << " true force "
+                          << path.saddleForce(measured_candidate)
+                          << " at image " << measured_candidate
+                          << " is below tolerance; returning that geometry\n";
+            break;
         }
         if (all_measured && detail::outerConvergenceCertifiedByTolerance(
                                 config, path, ci_active, max_force)) {
@@ -18875,15 +18873,11 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                       << " far_H=" << (far_hessian_ready ? 1 : 0)
                       << " noracle=" << result.oracle_calls << "\n";
         }
-        const int measured_after = ci_active
-                                       ? path.highestEnergyImageIndex()
-                                       : detail::bestEvaluatedSaddleCandidate(path);
-        if (detail::evaluatedTrueForceBelowFinalTolerance(
-                path, measured_after, config.conv_tol, !ci_active)) {
+        if (returns_on_candidate()) {
             result.converged = true;
             result.convergence_status = GPNEBConvergenceStatus::ForceTolerance;
             result.outer_iterations = outer + 1;
-            result.max_energy_image = measured_after;
+            result.max_energy_image = saddle_candidate();
             break;
         }
     }
