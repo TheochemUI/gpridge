@@ -204,6 +204,10 @@ minimage_dep = dependency(
     'minimage',
     version: '>=0.2.0',
     fallback: ['minimage', 'minimage_dep'],
+    default_options: [
+        'with_tests=false',
+        'with_examples=false',
+    ],
 )
 gpr_optim_deps += minimage_dep
 linkcell_dep = dependency(
@@ -961,7 +965,13 @@ endif
 
 if get_option('use_readcon')
     gpr_optim_args += ['-DUSE_READCON']
-    readcon_proj = subproject('readcon-core')
+    readcon_proj = subproject(
+        'readcon-core',
+        default_options: [
+            'with_tests=false',
+            'with_examples=false',
+        ],
+    )
     readcon_dep = readcon_proj.get_variable('readcon_dep')
     gpr_optim_deps += readcon_dep
 endif
