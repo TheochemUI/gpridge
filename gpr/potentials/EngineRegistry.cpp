@@ -475,6 +475,7 @@ bool resolveEngine(const EngineRequest& request, EngineBinding& binding,
             break;
         }
         case Arm::Cp2k: {
+#ifdef GPR_SCHEMA_HAS_CP2K_CONFIG
             // The amorphous SiO2 and Si3N4 reference deck: PBE, the
             // short-range DZVP MOLOPT basis with GTH-PBE pseudopotentials,
             // a 650 Ry grid at REL_CUTOFF 70, unrestricted Kohn-Sham, and OT
@@ -500,6 +501,10 @@ bool resolveEngine(const EngineRequest& request, EngineBinding& binding,
             params.setEnginePath("libcp2kc_rgpot.so");
             binding.params_arm = "CP2KParams";
             break;
+#else
+            err = "this rgpot schema has no CP2KParams arm";
+            return false;
+#endif
         }
         case Arm::Lammps: {
             if (request.lammps_params_path.empty()) {

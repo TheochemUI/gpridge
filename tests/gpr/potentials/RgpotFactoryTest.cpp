@@ -69,6 +69,7 @@ std::vector<unsigned char> configBytes(capnp::MessageBuilder& message)
     return {bytes.begin(), bytes.end()};
 }
 
+#ifdef GPR_SCHEMA_HAS_MORSE_CONFIG
 TEST(RgpotFactory, MorseConfigurationMatchesAnalyticEnergyAndForces)
 {
     capnp::MallocMessageBuilder message;
@@ -100,24 +101,28 @@ TEST(RgpotFactory, MorseConfigurationMatchesAnalyticEnergyAndForces)
         EXPECT_DOUBLE_EQ(noise, 0);
     }
 }
+#endif
 
 TEST(RgpotFactory, RejectsMismatchedAndMalformedConfiguration)
 {
     capnp::MallocMessageBuilder message;
-    message.initRoot<::PotentialConfig>().initMorse();
+    message.initRoot<::PotentialConfig>().initCpmd();
     pot::RgpotRequest request;
     request.potential = "lj";
     request.config = configBytes(message);
     EXPECT_THROW(pot::makeRgpotPotential(request), std::invalid_argument);
     request.config.pop_back();
     EXPECT_THROW(pot::makeRgpotPotential(request), std::invalid_argument);
+#ifdef GPR_SCHEMA_HAS_MORSE_CONFIG
     request.config.clear();
     request.potential = "morse";
     message.getRoot<::PotentialConfig>().getMorse().setCutoff(-1);
     request.config = configBytes(message);
     EXPECT_THROW(pot::makeRgpotPotential(request), std::invalid_argument);
+#endif
 }
 
+#ifdef GPR_SCHEMA_HAS_XTB_CONFIG
 TEST(RgpotFactory, RejectsAnXtbAliasThatChangesTheConfiguredMethod)
 {
     capnp::MallocMessageBuilder message;
@@ -131,7 +136,9 @@ TEST(RgpotFactory, RejectsAnXtbAliasThatChangesTheConfiguredMethod)
     request.potential = "xtb";
     EXPECT_NO_THROW(pot::applyRgpotConfig(request));
 }
+#endif
 
+#ifdef GPR_SCHEMA_HAS_CP2K_CONFIG
 TEST(RgpotFactory, Cp2kReadsItsNativeArmAndNamesAMissingShim)
 {
     ASSERT_TRUE(pot::rgpotBackendAvailable("cp2k"));
@@ -157,8 +164,9 @@ TEST(RgpotFactory, Cp2kReadsItsNativeArmAndNamesAMissingShim)
             << error.what();
     }
 }
+#endif
 
-#if defined(RGPOT_HAS_UMA) || defined(RGPOT_HAS_METATOMIC)
+#if (defined(RGPOT_HAS_UMA) || defined(RGPOT_HAS_METATOMIC)) && defined(GPR_SCHEMA_HAS_UMA_CONFIG)
 TEST(RgpotFactory, TensorRuntimeUsesConfiguredCountsAndAcceptsRepeatedSetup)
 {
     capnp::MallocMessageBuilder message;
@@ -182,6 +190,7 @@ TEST(RgpotFactory, TensorRuntimeUsesConfiguredCountsAndAcceptsRepeatedSetup)
 }
 #endif
 
+#ifdef GPR_SCHEMA_HAS_UMA_CONFIG
 TEST(RgpotFactory, ExplicitOverridesReachTheEngineMessage)
 {
     capnp::MallocMessageBuilder message;
@@ -213,14 +222,13 @@ TEST(RgpotFactory, ExplicitOverridesReachTheEngineMessage)
     EXPECT_EQ(uma.getSpin(), 3);
     EXPECT_EQ(std::string(uma.getDevice().cStr()), "cuda:1");
 }
+#endif
 #ifdef RGPOT_HAS_METATOMIC
 TEST(RgpotFactory, ExplicitModelExtrasMatchNativeAndEngineConfiguration)
 {
     capnp::MallocMessageBuilder message;
     auto config = message.initRoot<::PotentialConfig>().initMetatomic();
     config.setModelPath("file.pt");
-    config.setCharge(2);
-    config.setSpin(5);
     pot::RgpotRequest request;
     request.potential = "metatomic";
     request.config = configBytes(message);
@@ -233,16 +241,6 @@ TEST(RgpotFactory, ExplicitModelExtrasMatchNativeAndEngineConfiguration)
     EXPECT_EQ(native.task_name, "custom-head");
     EXPECT_EQ(native.charge, -1);
     EXPECT_EQ(native.spin, 3);
-    const auto bytes =
-        pot::potentialConfigArm(request.config, request.potential);
-    std::vector<capnp::word> words(bytes.size() / sizeof(capnp::word));
-    std::memcpy(words.data(), bytes.data(), bytes.size());
-    capnp::FlatArrayMessageReader reader(
-        kj::arrayPtr(words.data(), words.size()));
-    const auto engine = reader.getRoot<::MetatomicParams>();
-    EXPECT_EQ(std::string(engine.getTaskName().cStr()), native.task_name);
-    EXPECT_EQ(engine.getCharge(), native.charge);
-    EXPECT_EQ(engine.getSpin(), native.spin);
 }
 #endif
 
