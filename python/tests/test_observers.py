@@ -74,6 +74,21 @@ def test_paths_open_and_close_a_log_and_a_trajectory(tmp_path):
     assert len(log.read_text().splitlines()) == 4
 
 
+def test_a_con_path_writes_a_readcon_trajectory(tmp_path):
+    readcon = pytest.importorskip("readcon")
+    path = tmp_path / "oracle.con"
+    observers = OracleObservers("GPNEB", trajectory=path)
+    evaluated = [_evaluate(observers, bond) for bond in (2.3, 2.5, 2.7)]
+    observers.close()
+    frames = readcon.read_con(str(path))
+    assert len(frames) == 3
+    for frame, atoms in zip(frames, evaluated):
+        back = frame.to_ase()
+        np.testing.assert_allclose(back.positions, atoms.positions)
+        assert frame.energy == pytest.approx(atoms.get_potential_energy())
+        np.testing.assert_allclose(back.get_forces(), atoms.get_forces())
+
+
 def test_an_open_trajectory_is_used_and_left_open(tmp_path):
     path = tmp_path / "open.traj"
     traj = Trajectory(str(path), "w")
@@ -133,9 +148,7 @@ def test_bridge_reports_each_evaluation():
     energy, gradient = oracle(_cu2(2.5).positions.reshape(-1))
     assert observers.nsteps == 1
     assert observers.last_atoms.get_potential_energy() == pytest.approx(energy)
-    np.testing.assert_allclose(
-        observers.last_atoms.get_forces().reshape(-1), -gradient
-    )
+    np.testing.assert_allclose(observers.last_atoms.get_forces().reshape(-1), -gradient)
 
 
 def test_dimer_reports_oracle_calls_and_closes_its_files(tmp_path):
@@ -158,7 +171,12 @@ def test_neb_shares_the_session_observers_through_its_constructors(tmp_path):
     gp = GaussianProcess(uncertainty="map")
     log = io.StringIO()
     neb = GPNEB.from_endpoints(
-        _cu2(2.4), _cu2(2.8), 1, oracle=EMT(), gp=gp, path_method="linear",
+        _cu2(2.4),
+        _cu2(2.8),
+        1,
+        oracle=EMT(),
+        gp=gp,
+        path_method="linear",
         logfile=log,
     )
     assert neb.observers is neb._session.observers
