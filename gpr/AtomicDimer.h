@@ -678,8 +678,8 @@ public:
     /// separation. With a positive `resolution` the walk was seeded by a
     /// complete stencil and ends at one, so an index-one model is then tested
     /// by the stencil's own four-point difference along the two steering modes
-    /// (eight calls): the walk ends when that difference resolves the pair as
-    /// index one and continues otherwise. The walk takes the dimer's
+    /// (eight calls): the walk ends when the upper curvature of that pair is
+    /// positive beyond its truncation error and continues otherwise. The walk takes the dimer's
     /// outer-iteration limit and oracle budget. It stops once the measured
     /// model has index one and the force is inside the tolerance, when the
     /// radius falls below coordinate resolution, or at the saddle energy floor;
