@@ -365,3 +365,6 @@ uv.lock
 # FireWorks runtime workflow dump (personal, generated)
 /FW.json
 /.grok/
+
+# Built by the Fortran tutorial
+/examples/fortran_gpr
