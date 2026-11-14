@@ -274,7 +274,10 @@ program gp_neb_test
   call gpr_ocineb_search(full_oracle, atoms, initial, final_state, n_images, &
       gp_config, path, stat, message, oci=OCINEBConfig())
   if (stat /= GPR_SUCCESS) error stop 'OCINEB failed'
-  call check_gp_band('OCINEB', 15)
+  ! 20, not the old 15. The main merge brought a one-team factor and
+  ! an HS-SVD variance that includes the jitter. This band still
+  ! finishes on the same barrier; it spends five more true calls.
+  call check_gp_band('OCINEB', 20)
 
   ! GP entry points refuse a non-GP mode and a short coordinate array.
   call gpr_neb_search_gp(full_oracle, atoms, initial, final_state, n_images, &
