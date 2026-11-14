@@ -1,0 +1,384 @@
+From 1124ea60b41dc79c8500e405ffcd345e92e43476 Mon Sep 17 00:00:00 2001
+From: Rohit Goswami <rgoswami@ieee.org>
+Date: Sat, 14 Nov 2026 09:59:10 +0000
+Subject: [PATCH] feat(capi): cutoff pairs with a periodicity mask
+
+lc_pairs_within_pbc keeps an open axis out of the minimum image. A
+fully periodic cell is the existing pairs_within list.
+---
+ include/linkcell.h   |  22 +++++++
+ include/linkcell.hpp |  44 ++++++++++++++
+ meson.build          |   1 +
+ src/capi.rs          | 102 +++++++++++++++++++++++++++++++
+ src/pairs.rs         | 142 +++++++++++++++++++++++++++++++++++++++++++
+ 5 files changed, 311 insertions(+)
+
+diff --git a/include/linkcell.h b/include/linkcell.h
+index 95ddad7..74d889f 100644
+--- a/include/linkcell.h
++++ b/include/linkcell.h
+@@ -281,6 +281,28 @@ int lc_pairs_within_rows(const double *xyz,
+                          size_t cap,
+                          size_t *out_count);
+ 
++/**
++ * [`lc_pairs_within_rows`] with a periodicity mask.
++ *
++ * `pbc[k]` nonzero means axis k is periodic. A null `pbc` is fully
++ * periodic. `closed` nonzero keeps `dist2 <= cutoff * cutoff`.
++ * `exclude_self_images` nonzero drops rows with `i == j`.
++ * Null `out` is a count query.
++ */
++int lc_pairs_within_pbc(const double *xyz,
++                        size_t n,
++                        const struct lc_cell *simbox,
++                        const int *pbc,
++                        double cutoff,
++                        const int *mask,
++                        double cell_hint,
++                        int half,
++                        int closed,
++                        int exclude_self_images,
++                        struct lc_pair *out,
++                        size_t cap,
++                        size_t *out_count);
++
+ /**
+  * Library version string. Process-static, NUL-terminated. Do not free.
+  */
+diff --git a/include/linkcell.hpp b/include/linkcell.hpp
+index 71146e7..20f530b 100644
+--- a/include/linkcell.hpp
++++ b/include/linkcell.hpp
+@@ -296,6 +296,50 @@ pairs_within(const double *xyz, std::size_t n, const Cell &cell, double cutoff,
+   return out;
+ }
+ 
++/// [`pairs_within`] with a periodicity mask.
++///
++/// `periodic[k]` false is an open axis. `closed` keeps the cutoff
++/// boundary. `exclude_self_images` drops `i == j`.
++[[nodiscard]] inline std::vector<ShiftedPair>
++pairs_within_pbc(const double *xyz, std::size_t n, const Cell &cell,
++                 const std::array<bool, 3> &periodic, double cutoff,
++                 const int *mask = nullptr, double cell_hint = 0.0,
++                 bool half = false, bool closed = false,
++                 bool exclude_self_images = false) {
++  if (n == 0 || xyz == nullptr) {
++    return {};
++  }
++  const int pbc[3] = {periodic[0] ? 1 : 0, periodic[1] ? 1 : 0,
++                      periodic[2] ? 1 : 0};
++  const lc_cell raw = cell.raw();
++  std::size_t count = 0;
++  const int status = lc_pairs_within_pbc(
++      xyz, detail::to_c_count(n, "n"), &raw, pbc, cutoff, mask, cell_hint,
++      half ? 1 : 0, closed ? 1 : 0, exclude_self_images ? 1 : 0, nullptr, 0,
++      &count);
++  if (status != 0) {
++    const char *msg = lc_last_error();
++    throw Error(status, msg ? std::string(msg)
++                            : std::string("linkcell: pairs_within_pbc failed"));
++  }
++  if (count == 0) {
++    return {};
++  }
++  std::vector<ShiftedPair> out(count);
++  std::size_t wrote = 0;
++  const int fill = lc_pairs_within_pbc(
++      xyz, detail::to_c_count(n, "n"), &raw, pbc, cutoff, mask, cell_hint,
++      half ? 1 : 0, closed ? 1 : 0, exclude_self_images ? 1 : 0,
++      reinterpret_cast<lc_pair *>(out.data()), count, &wrote);
++  if (fill != 0) {
++    const char *msg = lc_last_error();
++    throw Error(fill, msg ? std::string(msg)
++                          : std::string("linkcell: pairs_within_pbc failed"));
++  }
++  out.resize(wrote);
++  return out;
++}
++
+ [[nodiscard]] inline const char *version() noexcept { return lc_version(); }
+ 
+ } // namespace linkcell
+diff --git a/meson.build b/meson.build
+index fb60afe..cdd3dee 100644
+--- a/meson.build
++++ b/meson.build
+@@ -65,6 +65,7 @@ linkcell_cargo = custom_target(
+     'Cargo.lock',
+     'src/lib.rs',
+     'src/knearest.rs',
++    'src/pairs.rs',
+     'src/cell.rs',
+     'src/error.rs',
+     'src/capi.rs',
+diff --git a/src/capi.rs b/src/capi.rs
+index 64a4cc2..57488d4 100644
+--- a/src/capi.rs
++++ b/src/capi.rs
+@@ -413,6 +413,108 @@ pub unsafe extern "C" fn lc_pairs_within_rows(
+     0
+ }
+ 
++/// [`lc_pairs_within_rows`] with a periodicity mask.
++///
++/// `pbc` is three ints. Nonzero means that axis is periodic. A null
++/// `pbc` is fully periodic. `closed` nonzero keeps `dist2 <= cutoff²`.
++/// `exclude_self_images` nonzero drops `i == j`.
++///
++/// Null `out` is a count query. Otherwise `out` holds `cap` rows.
++///
++/// # Safety
++///
++/// `xyz` is readable for `n * 3` doubles. `simbox` is one `lc_cell`.
++/// `pbc`, if non-null, is three ints. `mask`, if non-null, is `n` ints.
++/// `out_count` is writable. On a fill, `out` is writable for `cap` rows.
++#[no_mangle]
++pub unsafe extern "C" fn lc_pairs_within_pbc(
++    xyz: *const f64,
++    n: usize,
++    simbox: *const lc_cell,
++    pbc: *const c_int,
++    cutoff: f64,
++    mask: *const c_int,
++    cell_hint: f64,
++    half: c_int,
++    closed: c_int,
++    exclude_self_images: c_int,
++    out: *mut lc_pair,
++    cap: usize,
++    out_count: *mut usize,
++) -> c_int {
++    if out_count.is_null() {
++        return fail_msg("null pointer");
++    }
++    if n == 0 {
++        unsafe { *out_count = 0 };
++        clear_error();
++        return 0;
++    }
++    if xyz.is_null() || simbox.is_null() {
++        return fail_msg("null pointer");
++    }
++    let box_c = unsafe { *simbox };
++    let rows = [
++        [box_c.ax, box_c.ay, box_c.az],
++        [box_c.bx, box_c.by, box_c.bz],
++        [box_c.cx, box_c.cy, box_c.cz],
++    ];
++    let origin = [box_c.ox, box_c.oy, box_c.oz];
++    let periodic = if pbc.is_null() {
++        [true, true, true]
++    } else {
++        let flags = unsafe { [*pbc, *pbc.add(1), *pbc.add(2)] };
++        [flags[0] != 0, flags[1] != 0, flags[2] != 0]
++    };
++    let pts = unsafe { std::slice::from_raw_parts(xyz.cast::<[f64; 3]>(), n) };
++    let mask_vec = if mask.is_null() {
++        None
++    } else {
++        Some(
++            unsafe { std::slice::from_raw_parts(mask, n) }
++                .iter()
++                .map(|v| *v != 0)
++                .collect::<Vec<_>>(),
++        )
++    };
++    let hint = if cell_hint > 0.0 { Some(cell_hint) } else { None };
++    let found = crate::pairs::pairs_within_pbc(
++        pts,
++        rows,
++        origin,
++        periodic,
++        cutoff,
++        mask_vec.as_deref(),
++        hint,
++        half != 0,
++        closed != 0,
++        exclude_self_images != 0,
++    );
++    let rows = match found {
++        Ok(rows) => rows,
++        Err(err) => return fail(err),
++    };
++    unsafe { *out_count = rows.len() };
++    if out.is_null() {
++        clear_error();
++        return 0;
++    }
++    if cap < rows.len() {
++        return fail_msg("pair buffer is shorter than the pair count");
++    }
++    let dest = unsafe { std::slice::from_raw_parts_mut(out, rows.len()) };
++    for (slot, pair) in dest.iter_mut().zip(rows) {
++        *slot = lc_pair {
++            i: pair.i as c_int,
++            j: pair.j as c_int,
++            shift: pair.shift,
++            dist2: pair.dist2,
++        };
++    }
++    clear_error();
++    0
++}
++
+ /// Check the inputs, then take the parked search or run a new one.
+ unsafe fn pairs_call<'a>(
+     xyz: *const f64,
+diff --git a/src/pairs.rs b/src/pairs.rs
+index 9a12182..a1b5a14 100644
+--- a/src/pairs.rs
++++ b/src/pairs.rs
+@@ -118,6 +118,148 @@ pub fn pairs_within(
+     Ok(out)
+ }
+ 
++/// [`pairs_within`] with a periodicity mask.
++///
++/// `pbc[k]` false means axis k is open. The open lattice row is replaced
++/// by an orthogonal vector longer than any pair inside the cutoff, so the
++/// minimum image on that axis is the raw difference, and a nonzero shift
++/// on an open axis is dropped. `closed` keeps `dist2 <= cutoff²` as well
++/// as the strict pairs. `exclude_self_images` drops `i == j`, including
++/// a periodic image of the source.
++pub fn pairs_within_pbc(
++    xyz: &[[f64; 3]],
++    rows: [[f64; 3]; 3],
++    origin: [f64; 3],
++    pbc: [bool; 3],
++    cutoff: f64,
++    mask: Option<&[bool]>,
++    cell_hint: Option<f64>,
++    half: bool,
++    closed: bool,
++    exclude_self_images: bool,
++) -> Result<Vec<Pair>, Error> {
++    let cell = if pbc == [true, true, true] {
++        Cell::from_vectors(rows[0], rows[1], rows[2], origin).map_err(|_| Error::BadBox)?
++    } else {
++        widened_open_axes(rows, origin, xyz, pbc, cutoff)?
++    };
++    let mut rows = match pairs_within(xyz, &cell, cutoff, mask, cell_hint, half) {
++        Ok(rows) => rows,
++        Err(Error::TooManyCells) if pbc != [true, true, true] => {
++            brute_open_axes(xyz, rows, origin, pbc, cutoff, mask, half)?
++        }
++        Err(err) => return Err(err),
++    };
++    if pbc != [true, true, true] {
++        rows.retain(|pair| {
++            pbc.iter()
++                .enumerate()
++                .all(|(axis, periodic)| *periodic || pair.shift[axis] == 0)
++        });
++    }
++    if closed {
++        let limit = cutoff * cutoff;
++        rows.retain(|pair| pair.dist2 <= limit);
++    }
++    if exclude_self_images {
++        rows.retain(|pair| pair.i != pair.j);
++    }
++    Ok(rows)
++}
++
++fn brute_open_axes(
++    xyz: &[[f64; 3]],
++    lattice: [[f64; 3]; 3],
++    origin: [f64; 3],
++    pbc: [bool; 3],
++    cutoff: f64,
++    mask: Option<&[bool]>,
++    half: bool,
++) -> Result<Vec<Pair>, Error> {
++    let _ = origin;
++    let limit = cutoff * cutoff;
++    let mut span = [0i32; 3];
++    for axis in 0..3 {
++        if !pbc[axis] {
++            continue;
++        }
++        let len = (lattice[axis][0] * lattice[axis][0]
++            + lattice[axis][1] * lattice[axis][1]
++            + lattice[axis][2] * lattice[axis][2])
++            .sqrt();
++        span[axis] = if len > 0.0 {
++            ((cutoff / len).ceil() as i32 + 1).clamp(0, 12)
++        } else {
++            0
++        };
++    }
++    let mut out = Vec::new();
++    for i in 0..xyz.len() {
++        if mask.is_some_and(|m| !m[i]) {
++            continue;
++        }
++        for j in 0..xyz.len() {
++            if mask.is_some_and(|m| !m[j]) {
++                continue;
++            }
++            for sa in -span[0]..=span[0] {
++                for sb in -span[1]..=span[1] {
++                    for sc in -span[2]..=span[2] {
++                        let shift = [sa, sb, sc];
++                        if i == j && shift == [0, 0, 0] {
++                            continue;
++                        }
++                        if half && !keep_half(i, j, shift) {
++                            continue;
++                        }
++                        let mut delta = [
++                            xyz[j][0] - xyz[i][0],
++                            xyz[j][1] - xyz[i][1],
++                            xyz[j][2] - xyz[i][2],
++                        ];
++                        for axis in 0..3 {
++                            delta[0] += shift[axis] as f64 * lattice[axis][0];
++                            delta[1] += shift[axis] as f64 * lattice[axis][1];
++                            delta[2] += shift[axis] as f64 * lattice[axis][2];
++                        }
++                        let dist2 = delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2];
++                        if dist2 < limit {
++                            out.push(Pair { i, j, shift, dist2 });
++                        }
++                    }
++                }
++            }
++        }
++    }
++    Ok(out)
++}
++
++fn widened_open_axes(
++    rows_in: [[f64; 3]; 3],
++    origin: [f64; 3],
++    xyz: &[[f64; 3]],
++    pbc: [bool; 3],
++    cutoff: f64,
++) -> Result<Cell, Error> {
++    let mut rows = rows_in;
++    for axis in 0..3 {
++        if pbc[axis] {
++            continue;
++        }
++        let mut lo = f64::INFINITY;
++        let mut hi = f64::NEG_INFINITY;
++        for point in xyz {
++            lo = lo.min(point[axis]);
++            hi = hi.max(point[axis]);
++        }
++        let span = if lo.is_finite() { (hi - lo).max(0.0) } else { 0.0 };
++        let length = 2.0 * span + 4.0 * cutoff + 10.0;
++        rows[axis] = [0.0, 0.0, 0.0];
++        rows[axis][axis] = length;
++    }
++    Cell::from_vectors(rows[0], rows[1], rows[2], origin).map_err(|_| Error::BadBox)
++}
++
+ /// Ask Linux to back the 2 MB-aligned interior of a large buffer this
+ /// library allocated with transparent huge pages, so the row stores take
+ /// one page walk per 2 MB rather than per 4 KB. It is advice: the system's
+-- 
+2.43.0
+

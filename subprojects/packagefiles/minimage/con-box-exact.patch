@@ -1,0 +1,321 @@
+From 4cb1dbc6730a96edc4db3887d82427c54dd4e16c Mon Sep 17 00:00:00 2001
+From: Rohit Goswami <rgoswami@ieee.org>
+Date: Sat, 14 Nov 2026 09:59:10 +0000
+Subject: [PATCH] feat(capi): exact right angles and the unique-image radius
+
+An angle that compares equal to 90 degrees writes a zero cosine, so
+an orthogonal CON box is the diagonal of its lengths. The radius is
+half the shortest altitude of the periodic rows.
+---
+ cbindgen.toml      |   2 +
+ include/minimage.h |  28 ++++++++++
+ src/capi.rs        |  76 ++++++++++++++++++++++++++
+ src/cell.rs        | 132 +++++++++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 238 insertions(+)
+
+diff --git a/cbindgen.toml b/cbindgen.toml
+index e84e863..8868a5f 100644
+--- a/cbindgen.toml
++++ b/cbindgen.toml
+@@ -98,6 +98,8 @@ include = [
+     "mi_cell_from_ase",
+     "mi_cell_from_con",
+     "mi_cell_from_con_box",
++    "mi_cell_from_con_box_exact",
++    "mi_unique_image_radius",
+     "mi_cell_from_lammps",
+     "mi_cell_from_lammps_bounds",
+     "mi_cell_from_vectors",
+diff --git a/include/minimage.h b/include/minimage.h
+index 193ba3e..509e0fd 100644
+--- a/include/minimage.h
++++ b/include/minimage.h
+@@ -152,6 +152,22 @@ int mi_cell_from_con_box(const double *boxl,
+                          const double *angles_deg,
+                          struct mi_cell *out);
+ 
++/**
++ * Fill `out` from CON lengths and angles in degrees.
++ *
++ * An angle that compares equal to 90 degrees writes +0.0 wherever
++ * `mi_cell_from_con_box` would have written cos of that angle, and
++ * +1.0 for its sine. An orthogonal box is the diagonal of its lengths.
++ *
++ * # Safety
++ *
++ * `boxl` and `angles_deg` are three readable doubles. `out` is one
++ * writable `mi_cell`.
++ */
++int mi_cell_from_con_box_exact(const double *boxl,
++                               const double *angles_deg,
++                               struct mi_cell *out);
++
+ /**
+  * Fill `out` from LAMMPS `xlo xhi ylo yhi zlo zhi` and tilts.
+  */
+@@ -203,6 +219,18 @@ int mi_cell_from_vectors(const double *a,
+  */
+ int mi_cell_from_vesin(const double *box_rows, struct mi_cell *out);
+ 
++/**
++ * Radius inside which a pair displacement has one nearest image.
++ *
++ * A zero lattice row is an open axis. `*out` is zero when no row is
++ * periodic.
++ *
++ * # Safety
++ *
++ * `simbox` is one `mi_cell`. `out` is one writable double.
++ */
++int mi_unique_image_radius(const struct mi_cell *simbox, double *out);
++
+ /**
+  * Minimum-image displacement from `p` to `q` into `dr`.
+  *
+diff --git a/src/capi.rs b/src/capi.rs
+index e9d1a19..3761e2a 100644
+--- a/src/capi.rs
++++ b/src/capi.rs
+@@ -348,6 +348,82 @@ pub unsafe extern "C" fn mi_cell_from_con_box(
+     )
+ }
+ 
++/// Fill `out` from CON lengths and angles, with an exact right angle.
++///
++/// An angle that compares equal to 90 degrees writes `+0.0` wherever
++/// [`mi_cell_from_con_box`] would have written `cos` of that angle, and
++/// `+1.0` for its sine. An orthogonal box is then the diagonal of its
++/// lengths.
++///
++/// # Safety
++///
++/// Same contract as [`mi_cell_from_con_box`].
++#[no_mangle]
++pub unsafe extern "C" fn mi_cell_from_con_box_exact(
++    boxl: *const f64,
++    angles_deg: *const f64,
++    out: *mut mi_cell,
++) -> c_int {
++    if boxl.is_null() || angles_deg.is_null() || out.is_null() {
++        return fail_msg("null CON box");
++    }
++    let boxl = unsafe { [*boxl, *boxl.add(1), *boxl.add(2)] };
++    let angles = unsafe { [*angles_deg, *angles_deg.add(1), *angles_deg.add(2)] };
++    // A missing CON cell is `0 0 0` with right angles. It is the zero
++    // matrix, and it is not an invertible Cell.
++    if angles == [90.0, 90.0, 90.0]
++        && boxl.iter().all(|v| v.is_finite() && *v >= 0.0)
++        && boxl.iter().any(|v| *v == 0.0)
++    {
++        unsafe {
++            *out = mi_cell {
++                ax: boxl[0],
++                ay: 0.0,
++                az: 0.0,
++                bx: 0.0,
++                by: boxl[1],
++                bz: 0.0,
++                cx: 0.0,
++                cy: 0.0,
++                cz: boxl[2],
++                ox: 0.0,
++                oy: 0.0,
++                oz: 0.0,
++            };
++        }
++        clear_error();
++        return 0;
++    }
++    write_cell(
++        Cell::from_con_box_exact(boxl, angles)
++            .map(|c| Cell::from_vectors(c.a(), c.b(), c.c(), c.origin()))
++            .and_then(|r| r),
++        out,
++    )
++}
++
++/// Radius inside which a pair displacement has one nearest image.
++///
++/// A zero lattice row is an open axis. `*out` is zero when no row is
++/// periodic. The value does not know about a vacuum-box convention.
++///
++/// # Safety
++///
++/// `simbox` is one `mi_cell`. `out` is one writable double.
++#[no_mangle]
++pub unsafe extern "C" fn mi_unique_image_radius(simbox: *const mi_cell, out: *mut f64) -> c_int {
++    if simbox.is_null() || out.is_null() {
++        return fail_msg("null unique-image radius");
++    }
++    let cell = unsafe { *simbox };
++    let radius = Cell::unique_image_radius(cell.columns());
++    unsafe {
++        *out = radius;
++    }
++    clear_error();
++    0
++}
++
+ /// Fill `out` from a vesin 3x3 box (rows a, b, c).
+ ///
+ /// # Safety
+diff --git a/src/cell.rs b/src/cell.rs
+index 047d25b..b5d4ced 100644
+--- a/src/cell.rs
++++ b/src/cell.rs
+@@ -280,6 +280,50 @@ impl Cell {
+         Self::from_rows(a, b, [cx, cy, cz2.sqrt()], [0.0, 0.0, 0.0])
+     }
+ 
++    /// [`Self::from_con_box`] with an exact right angle.
++    ///
++    /// An angle that compares equal to 90 degrees contributes `+0.0`
++    /// for its cosine and `+1.0` for its sine, so an orthogonal box is
++    /// the diagonal of its lengths. Any other angle uses `cos` and
++    /// `sin` of the degree value, as [`Self::from_con_box`] does.
++    pub fn from_con_box_exact(boxl: [f64; 3], angles_deg: [f64; 3]) -> Result<Self, Error> {
++        let [lx, ly, lz] = boxl;
++        // A missing CON cell is `0 0 0` with right angles: the zero
++        // matrix, not an error. A negative length is still not a box.
++        if angles_deg == [90.0, 90.0, 90.0] {
++            if lx < 0.0 || ly < 0.0 || lz < 0.0 {
++                return Err(Error::BadBox);
++            }
++            return Self::from_rows([lx, 0.0, 0.0], [0.0, ly, 0.0], [0.0, 0.0, lz], [0.0, 0.0, 0.0]);
++        }
++        if !(lx > 0.0 && ly > 0.0 && lz > 0.0) {
++            return Err(Error::BadBox);
++        }
++        let trig = |deg: f64| -> (f64, f64) {
++            if deg == 90.0 {
++                (0.0, 1.0)
++            } else {
++                let rad = deg.to_radians();
++                (rad.cos(), rad.sin())
++            }
++        };
++        let (cos_a, _) = trig(angles_deg[0]);
++        let (cos_b, _) = trig(angles_deg[1]);
++        let (cos_g, sin_g) = trig(angles_deg[2]);
++        if sin_g.abs() < 1e-18 {
++            return Err(Error::BadBox);
++        }
++        let a = [lx, 0.0, 0.0];
++        let b = [ly * cos_g, ly * sin_g, 0.0];
++        let cx = lz * cos_b;
++        let cy = lz * (cos_a - cos_b * cos_g) / sin_g;
++        let cz2 = lz * lz - cx * cx - cy * cy;
++        if cz2 <= 0.0 {
++            return Err(Error::BadBox);
++        }
++        Self::from_rows(a, b, [cx, cy, cz2.sqrt()], [0.0, 0.0, 0.0])
++    }
++
+     /// vesin box: rows are lattice vectors a, b, c, origin zero.
+     pub fn from_vesin(rows: [[f64; 3]; 3]) -> Result<Self, Error> {
+         Self::from_ase(rows)
+@@ -353,6 +397,59 @@ impl Cell {
+         self.origin
+     }
+ 
++    /// Radius inside which a pair displacement has one nearest image.
++    ///
++    /// `rows` are lattice vectors a, b, c. A zero row is an open axis
++    /// and does not enter the minimum. The value is half the shortest
++    /// altitude of the periodic rows: the cell volume over the area of
++    /// the other two rows for a bulk cell, the in-plane spacing for a
++    /// slab, or the row length for a wire. Zero when no row is periodic.
++    pub fn unique_image_radius(rows: [[f64; 3]; 3]) -> f64 {
++        let periodic = [
++            rows[0].iter().any(|v| *v != 0.0),
++            rows[1].iter().any(|v| *v != 0.0),
++            rows[2].iter().any(|v| *v != 0.0),
++        ];
++        if !periodic.iter().any(|p| *p) {
++            return 0.0;
++        }
++        let mut radius = f64::INFINITY;
++        for row in 0..3 {
++            if !periodic[row] {
++                continue;
++            }
++            let mut v = rows[row];
++            let mut basis = [[0.0; 3]; 2];
++            let mut n_basis = 0usize;
++            for other in 0..3 {
++                if other == row || !periodic[other] {
++                    continue;
++                }
++                let mut u = rows[other];
++                for b in &basis[..n_basis] {
++                    let dot = u[0] * b[0] + u[1] * b[1] + u[2] * b[2];
++                    u[0] -= dot * b[0];
++                    u[1] -= dot * b[1];
++                    u[2] -= dot * b[2];
++                }
++                let norm = (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]).sqrt();
++                if norm > 0.0 {
++                    basis[n_basis] = [u[0] / norm, u[1] / norm, u[2] / norm];
++                    n_basis += 1;
++                }
++            }
++            for b in &basis[..n_basis] {
++                let dot = v[0] * b[0] + v[1] * b[1] + v[2] * b[2];
++                v[0] -= dot * b[0];
++                v[1] -= dot * b[1];
++                v[2] -= dot * b[2];
++            }
++            let height = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
++            radius = radius.min(0.5 * height);
++        }
++        if radius.is_finite() { radius } else { 0.0 }
++    }
++
+     /// Perpendicular widths of the three faces.
+     pub fn widths(&self) -> [f64; 3] {
+         self.widths
+@@ -901,6 +998,41 @@ mod cartesian_tests {
+         assert!(c.fractional_matches_cartesian());
+     }
+ 
++    #[test]
++    fn right_angle_box_is_the_diagonal() {
++        let c = Cell::from_con_box_exact([25.0, 25.0, 25.0], [90.0, 90.0, 90.0]).unwrap();
++        assert_eq!(c.a(), [25.0, 0.0, 0.0]);
++        assert_eq!(c.b(), [0.0, 25.0, 0.0]);
++        assert_eq!(c.c(), [0.0, 0.0, 25.0]);
++    }
++
++    #[test]
++    fn unique_image_radius_is_half_the_row_spacing() {
++        assert!((Cell::unique_image_radius([
++            [10.862, 0.0, 0.0],
++            [0.0, 10.862, 0.0],
++            [0.0, 0.0, 10.862],
++        ]) - 5.431)
++            .abs()
++            < 1e-12);
++        let s = 3.0_f64.sqrt();
++        assert!((Cell::unique_image_radius([
++            [4.0, 0.0, 0.0],
++            [-2.0, 2.0 * s, 0.0],
++            [0.0, 0.0, 10.0],
++        ]) - s)
++            .abs()
++            < 1e-12);
++        assert!((Cell::unique_image_radius([[4.0, 0.0, 0.0], [0.0, 6.0, 0.0], [0.0, 0.0, 0.0]])
++            - 2.0)
++            .abs()
++            < 1e-12);
++        assert_eq!(
++            Cell::unique_image_radius([[0.0; 3], [0.0; 3], [0.0; 3]]),
++            0.0
++        );
++    }
++
+     #[test]
+     fn restricted_shear_fractional_is_cartesian() {
+         let c = Cell::from_vectors(
+-- 
+2.43.0
+
