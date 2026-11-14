@@ -586,6 +586,85 @@ struct RoundedQuadratic {
     }
 };
 
+TEST(RgminOptTest, UnsetMemoryUsesTheRgminLbfgsPairCap)
+{
+    // The unset cap is rgmin's published default, not a local literal.
+    // A fit records that cap on the session: leaving memory at 0 used
+    // to store 0 and keep a separate fallback for the warm-start record.
+    EXPECT_EQ(funcmin::RgminOpt{}.lbfgsPairCap(),
+              rgmin::OptimizeControl{}.memory);
+    EXPECT_GT(rgmin::OptimizeControl{}.memory, 0u);
+    funcmin::RgminOpt configured;
+    configured.setMemory(0);
+    EXPECT_EQ(configured.lbfgsPairCap(), rgmin::OptimizeControl{}.memory);
+    configured.setMemory(4);
+    EXPECT_EQ(configured.lbfgsPairCap(), 4u);
+
+    ObjectiveInputs inputs;
+    TrackedObjective objective;
+    funcmin::RgminOpt optimizer;
+    optimizer.setInitialLogMove(0.0);
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 1;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 1e-12;
+    settings.common.tolerance_sol = 1e-12;
+    optimizer.setAlgorithmSettings(settings);
+    Eigen::VectorXd theta = Eigen::Vector2d(2.0, -3.0);
+    optimizer.optimize(inputs.x, inputs.empty, inputs.empty, theta,
+                       &TrackedObjective::evaluate, objective, 0.0,
+                       inputs.empty, &inputs.config);
+    EXPECT_EQ(optimizer.appliedLbfgsMemoryForTesting(),
+              rgmin::OptimizeControl{}.memory);
+}
+
+struct Rosenbrock {
+    void evaluate(const Eigen::VectorXd& w, const gpr::EigenMatrix&,
+                  const Eigen::VectorXd&, const Eigen::VectorXd&,
+                  gpr::EnergyAndGradient& result)
+    {
+        const double x = w(0);
+        const double y = w(1);
+        const double a = 1.0 - x;
+        const double b = y - x * x;
+        result.energy = a * a + 100.0 * b * b;
+        result.gradient =
+            Eigen::Vector2d(-2.0 * a - 400.0 * x * b, 200.0 * b);
+    }
+};
+
+TEST(RgminOptTest, ConfiguredMemoryCapsTheWarmStartRecord)
+{
+    ObjectiveInputs inputs;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 80;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 1e-10;
+    settings.common.tolerance_sol = 1e-10;
+    Rosenbrock objective;
+    funcmin::RgminOpt optimizer;
+    optimizer.setPersistentSession(true);
+    optimizer.setInitialLogMove(0.0);
+    optimizer.setMemory(3);
+    optimizer.setAlgorithmSettings(settings);
+    Eigen::VectorXd theta = Eigen::Vector2d(-1.2, 1.0);
+    optimizer.optimize(inputs.x, inputs.empty, inputs.empty, theta,
+                       &Rosenbrock::evaluate, objective, 0.0, inputs.empty,
+                       &inputs.config);
+    ASSERT_FALSE(optimizer.failedOptim);
+    ASSERT_EQ(optimizer.appliedLbfgsMemoryForTesting(), 3u);
+    // The next fit opens at the solution. The new gradient is then small,
+    // so the record stays inside the opening trust and the transplanted
+    // pair count is the cap rather than a dropped history.
+    optimizer.optimize(inputs.x, inputs.empty, inputs.empty, theta,
+                       &Rosenbrock::evaluate, objective, 0.0, inputs.empty,
+                       &inputs.config);
+    EXPECT_FALSE(optimizer.failedOptim);
+    EXPECT_EQ(optimizer.warmStarts(), 1u);
+    // Three pairs, not the old unset fallback and not an unbounded record.
+    EXPECT_EQ(optimizer.warmPairs(), 3u);
+}
+
 TEST(RgminOptTest, ResolvesStationarityWhenRoundedValuesObscureTheDecrease)
 {
     ObjectiveInputs inputs;
