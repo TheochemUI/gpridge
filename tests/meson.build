@@ -740,6 +740,7 @@ test_array = [  #
             'gpr/neb/GPNEBIntegrationTest.cpp',
             'gpr/neb/GPNEBOieTest.cpp',
             'gpr/neb/GPNEBSessionTest.cpp',
+            'gpr/neb/DecisionBandTest.cpp',
             'gpr/neb/OCINEBControllerTest.cpp',
             'gpr/neb/ParameterDefaultsTest.cpp',
         ),
