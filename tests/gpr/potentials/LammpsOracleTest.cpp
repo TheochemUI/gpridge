@@ -304,7 +304,17 @@ TEST(LammpsOracle, NebConvergesOnTheKnownBarrier)
     std::string line;
     std::vector<double> xs;
     std::vector<int> flags;
+    bool coordinates = false;
     while (std::getline(con, line)) {
+        if (line.rfind("Coordinates of", 0) == 0) {
+            coordinates = true;
+            continue;
+        }
+        if (line.find(" of Component") != std::string::npos) {
+            coordinates = false;
+            continue;
+        }
+        if (!coordinates) continue;
         std::istringstream row(line);
         double x = 0, y = 0, z = 0;
         int fixed = -1;
