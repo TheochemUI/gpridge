@@ -17627,6 +17627,15 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         std::fill(local_atoms.begin(), local_atoms.end(), 0);
         for (const auto k: local_dofs)
             local_atoms[static_cast<std::size_t>(k / per)] = 1;
+        // The springs space the images by the local coordinates and act on
+        // them alone. The substrate holds modes far softer than a spring
+        // (free layers sliding over fixed ones); it follows the true force
+        // and carries no spring. Rest lengths are measured on the whole
+        // chord, so a band that holds them keeps the whole chord.
+        if (d > 0 && df > 0 && path.springRestLengths().empty())
+            path.setSpringCoordinates(local_dofs);
+        else
+            path.setSpringCoordinates({});
     };
     // The phase set moves in the local phase of a round: the local atoms
     // and their neighbours within the grow radius. Its shell atoms keep a
