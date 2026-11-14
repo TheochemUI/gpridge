@@ -42,6 +42,14 @@ if ! cmp "$header" "$src/gpr/capi/gpr_optim_c.h"; then
     echo "the installed header differs from the source" >&2
     exit 1
 fi
+if [ ! -f "$includedir/gpr_optim/GPNEB.h" ]; then
+    echo "installed prefix has no gpr_optim/GPNEB.h" >&2
+    exit 1
+fi
+if [ ! -f "$includedir/gpr/neb/GPNEB.h" ]; then
+    echo "installed prefix has no gpr/neb/GPNEB.h" >&2
+    exit 1
+fi
 
 # The pkg-config ABI variables are the header's.
 abi_major=$(sed -n 's/^#define GPR_C_ABI_MAJOR \([0-9]*\)$/\1/p' "$header")
