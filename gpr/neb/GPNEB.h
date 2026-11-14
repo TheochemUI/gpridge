@@ -907,6 +907,10 @@ struct GPNEBConfig {
     // Measure every image after each polish instead of one image per
     // outer iteration.
     bool gp_local_sweep = false;
+    // Internal. A local band that stopped above the tolerance is searched
+    // once more with substrate atoms sprung by the pair-model load. Not a
+    // user setting: the first search leaves it false.
+    bool gp_local_carry_springs = false;
     double lbfgs_max_move = 0.1;  // GP-OIE band L-BFGS max per-atom
                                   // Cartesian displacement, Angstrom.
                                   // Unweighted: not eOn's mass-weighted

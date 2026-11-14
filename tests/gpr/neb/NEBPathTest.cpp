@@ -1614,6 +1614,57 @@ TEST(NEBPathTest, EverySpringCoordinateReproducesTheWholeChord)
               (std::vector<Eigen::Index>{0, 1}));
 }
 
+TEST(NEBPathTest, SpringWeightScalesTheForceAndDropsOutAtZero)
+{
+    const double k = 2.0;
+    auto full = spectatorBand(k);
+    full.setSpringCoordinates({0, 1}, {1.0, 1.0});
+    full.computeNEBForces();
+    auto plain = spectatorBand(k);
+    plain.computeNEBForces();
+    EXPECT_NEAR((full.nebForce(1) - plain.nebForce(1)).norm(), 0.0, 1e-14);
+    EXPECT_TRUE(full.springWeights().empty());
+
+    // Weight 0 on the spectator is the spring on the reaction coordinate.
+    auto dropped = spectatorBand(k);
+    dropped.setSpringCoordinates({1, 0}, {0.0, 1.0});
+    dropped.computeNEBForces();
+    auto reaction = spectatorBand(k);
+    reaction.setSpringCoordinates({0});
+    reaction.computeNEBForces();
+    EXPECT_NEAR((dropped.nebForce(1) - reaction.nebForce(1)).norm(), 0.0,
+                1e-14);
+    EXPECT_EQ(dropped.springCoordinates(), (std::vector<Eigen::Index>{0, 1}));
+    ASSERT_EQ(dropped.springWeights().size(), 2u);
+    EXPECT_DOUBLE_EQ(dropped.springWeights()[0], 1.0);
+    EXPECT_DOUBLE_EQ(dropped.springWeights()[1], 0.0);
+
+    // A fractional spectator weight sits between those two forces.
+    const double w = 0.25;
+    auto scaled = spectatorBand(k);
+    scaled.setSpringCoordinates({0, 1}, {1.0, w});
+    scaled.computeNEBForces();
+    Eigen::Vector2d chord(2.0 - 0.8, -0.2 - 0.3);
+    const Eigen::Vector2d tau = chord.normalized();
+    const Eigen::Vector2d gradient(0.7, -0.4);
+    const Eigen::Vector2d perpendicular = -gradient + gradient.dot(tau) * tau;
+    const double d_plus = std::sqrt(1.2 * 1.2 + w * 0.5 * 0.5);
+    const double d_minus = std::sqrt(0.8 * 0.8 + w * 0.3 * 0.3);
+    const double spring = k * (d_plus - d_minus);
+    const double restricted =
+        std::sqrt(tau(0) * tau(0) + w * tau(1) * tau(1));
+    EXPECT_NEAR(scaled.nebForce(1)(0),
+                perpendicular(0) + spring * tau(0) / restricted, 1e-12);
+    EXPECT_NEAR(scaled.nebForce(1)(1),
+                perpendicular(1) + spring * w * tau(1) / restricted, 1e-12);
+    EXPECT_GT(std::abs(scaled.nebForce(1)(1) - reaction.nebForce(1)(1)), 1e-6);
+    EXPECT_GT(std::abs(plain.nebForce(1)(1) - scaled.nebForce(1)(1)), 1e-6);
+    EXPECT_THROW(scaled.setSpringCoordinates({0, 1}, {1.0}),
+                 std::invalid_argument);
+    EXPECT_THROW(scaled.setSpringCoordinates({0}, {-1.0}),
+                 std::invalid_argument);
+}
+
 TEST(NEBPathTest, SpringCoordinatesWithoutTangentComponentCarryNoSpring)
 {
     auto path = spectatorBand(2.0);

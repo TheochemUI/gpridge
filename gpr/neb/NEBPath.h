@@ -209,10 +209,19 @@ public:
      *
      * Spring rest lengths, when set, are lengths in the same measure.
      */
-    void setSpringCoordinates(std::vector<Eigen::Index> coordinates);
+    /// `weights` parallels `coordinates`. A weight is the share of the
+    /// configured spring that coordinate carries: 1 is the full spring,
+    /// 0 leaves the coordinate out of the length and the force. Empty
+    /// weights are 1 on every listed coordinate.
+    void setSpringCoordinates(std::vector<Eigen::Index> coordinates,
+                              std::vector<double> weights = {});
     const std::vector<Eigen::Index>& springCoordinates() const
     {
         return spring_coordinates_;
+    }
+    const std::vector<double>& springWeights() const
+    {
+        return spring_weights_;
     }
 
     /// Remove whole-molecule rigid motion from an isolated, unfrozen path.
@@ -624,6 +633,8 @@ private:
     bool molecular_rigid_motion_ = false;
     bool external_fixed_atoms_ = false;
     std::vector<Eigen::Index> spring_coordinates_;
+    /// Empty means every spring coordinate carries weight 1.
+    std::vector<double> spring_weights_;
     gpr::geometry::PairBox periodic_box_{};
     std::vector<char> moving_atoms_;
 
