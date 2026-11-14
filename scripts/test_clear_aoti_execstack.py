@@ -87,6 +87,8 @@ def main() -> int:
         "b43dc22faf60726bd18f2bac105395afcf55b703",
         "98b9aae119668dc9d52d1f774ae33f975474eb13",
         "c481dd39c59d3dbb3f547ac557c63dad7441d307",
+        # develop: fixed-shape UmaPot, still carries aoti_execstack.hpp.
+        "e75577bdbabb82b956d400e677308a2a389a4d72",
     )
     if not any(f"revision = {rev}" in text for rev in verified):
         print(
