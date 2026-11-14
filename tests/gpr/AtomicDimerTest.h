@@ -187,7 +187,8 @@ public:
     void verifyOwnedCurvatureProbes(bool check_budget, bool owner_failure);
     void verifyRefinementAbandonsALinearDescent(double slope, double floor,
                                                 std::size_t expected_calls,
-                                                double max_step);
+                                                double max_step,
+                                                bool complete_stencil = false);
     void verifyIndexZeroRefinementClimbs(double gradient, double tolerance,
                                          double mass = 1.0);
     void verifyTransverseRefinementHardCase(double gradient);
