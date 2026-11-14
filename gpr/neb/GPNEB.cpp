@@ -18034,6 +18034,52 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             pair->observe(image.positions, image.energy, image.gradient, i);
     }
     refit_models();
+    // Only the retry after a stalled local band carries these springs.
+    // A search that converges on the atoms that move between the endpoints
+    // never reaches here, so its calls stay the ones that search made.
+    // A substrate atom the local move pushes against its own endpoint
+    // displacement, by more than the tolerance, then carries the fraction
+    // of the configured spring equal to that push over the displacement,
+    // and never more than the whole spring. An atom the endpoints agree
+    // on has nothing to oppose, and one loaded below the tolerance stays
+    // free, so a relaxed substrate is not pinned to the chord.
+    if (config.gp_local_carry_springs && pair && pair->ready() && atomic &&
+        !path.springCoordinates().empty() && path.springRestLengths().empty() &&
+        config.spring_constant > 0.0 && config.conv_tol > 0.0) {
+        const Eigen::VectorXd& reactant = path.image(0).positions;
+        const Eigen::VectorXd& product = path.image(n_images - 1).positions;
+        Eigen::VectorXd moved = reactant;
+        for (const auto k: local_dofs) moved(k) = product(k);
+        Eigen::VectorXd g_reactant, g_moved;
+        const int spare = n_images;
+        (void)pair->energy(reactant, &g_reactant, spare);
+        (void)pair->energy(moved, &g_moved, spare);
+        if (g_reactant.size() == band_dof && g_moved.size() == band_dof &&
+            g_reactant.allFinite() && g_moved.allFinite()) {
+            const Eigen::VectorXd induced = g_moved - g_reactant;
+            std::vector<Eigen::Index> coords = path.springCoordinates();
+            std::vector<double> weights(coords.size(), 1.0);
+            for (Eigen::Index atom = 0; atom < n_atoms; ++atom) {
+                if (local_atoms[static_cast<std::size_t>(atom)]) continue;
+                const Eigen::Vector3d displacement =
+                    (product - reactant).segment(3 * atom, 3);
+                const double length = displacement.norm();
+                if (!(length > 0.0)) continue;
+                const double opposing =
+                    -induced.segment(3 * atom, 3).dot(displacement) / length;
+                if (!(opposing > config.conv_tol)) continue;
+                const double weight = std::min(
+                    1.0, opposing / (config.spring_constant * length));
+                if (!(weight > 0.0)) continue;
+                for (int axis = 0; axis < 3; ++axis) {
+                    coords.push_back(3 * atom + axis);
+                    weights.push_back(weight);
+                }
+            }
+            if (coords.size() != path.springCoordinates().size())
+                path.setSpringCoordinates(std::move(coords), std::move(weights));
+        }
+    }
     const double max_move =
         config.lbfgs_max_move > 0.0 ? config.lbfgs_max_move : 0.2;
 
@@ -19309,13 +19355,30 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
     if (config.mode == NEBMode::GP_LOCAL && !config.gp_local_sweep) {
         result = runGpLocalOie(oracle, config, path_ptr, path, result, ci_active);
         if (result.converged) return result;
-        // The surrogate stopped above the force tolerance. Its band force
-        // is then stationary under the pair model, whose springs act only
-        // on the atoms that move between the endpoints, so a substrate
-        // rearrangement the endpoints share is invisible to those springs.
-        // The plain band on the same chord, with the springs on every
-        // atom, is the same model of the path with that restriction
-        // lifted. Finish there and keep the surrogate's calls.
+        // The surrogate stopped above the force tolerance. Its springs
+        // followed only the atoms that move between the endpoints, so a
+        // substrate atom the pair model says is loaded by that motion was
+        // left free. Search the same chord once more with those atoms
+        // sprung. A search that already carried them, and still stopped,
+        // finishes on the plain band.
+        if (!config.gp_local_carry_springs) {
+            GPNEBConfig carried = config;
+            carried.gp_local_carry_springs = true;
+            carried.has_initial_path = false;
+            GPNEBResult second = gpNEBUngated(oracle, initial, final_state,
+                                              n_images, carried, session);
+            second.oracle_calls_endpoints += result.oracle_calls_endpoints;
+            second.oracle_calls_initial += result.oracle_calls_initial;
+            second.oracle_calls_outer += result.oracle_calls_outer;
+            second.oracle_calls_validation += result.oracle_calls_validation;
+            second.oracle_calls = second.oracle_calls_endpoints +
+                                  second.oracle_calls_initial +
+                                  second.oracle_calls_outer +
+                                  second.oracle_calls_validation;
+            return second;
+        }
+        // The plain band on the same chord springs every atom. Finish
+        // there and keep the surrogate's calls.
         GPNEBConfig plain = config;
         plain.mode = NEBMode::Standard;
         plain.has_initial_path = false;
