@@ -20,6 +20,24 @@ sys.path.insert(0, str(ROOT / "scripts"))
 readcon = pytest.importorskip("readcon")
 ase = pytest.importorskip("ase")
 
+
+def _require_chemfiles():
+    """Skip when this readcon build has no chemfiles reader.
+
+    ``pip install 'readcon[chemfiles]'`` provides it. A wheel test
+    environment without that extra skips these cases instead of failing.
+    """
+    reader = getattr(readcon, "read_chemfiles", None)
+    if reader is None:
+        pytest.skip("readcon chemfiles extra is not installed")
+    try:
+        reader(__file__)
+    except RuntimeError as exc:
+        if "chemfiles" in str(exc).lower():
+            pytest.skip("readcon chemfiles extra is not installed")
+    except Exception:
+        return
+
 import con_io  # noqa: E402
 from ase import Atoms  # noqa: E402
 from ase.calculators.emt import EMT  # noqa: E402
@@ -97,6 +115,7 @@ def test_a_second_frame_appends_and_iter_con_reads_it(tmp_path):
 
 
 def test_xyz_round_trip_keeps_positions_and_later_energy(tmp_path):
+    _require_chemfiles()
     xyz = tmp_path / "mol.xyz"
     xyz.write_text("2\nplain\nCu 0 0 0\nCu 2.2 0 0\n", encoding="utf-8")
     atoms = con_io.read_structure(xyz)
@@ -192,6 +211,7 @@ def test_validate_saddle_load_geometry_reads_con(tmp_path):
 
 
 def test_hermes_xyz_becomes_a_centered_con(tmp_path):
+    _require_chemfiles()
     hermes = _load(
         ROOT / "bench" / "elja" / "workflow" / "scripts" / "make_hermes_inputs.py",
         "make_hermes_inputs",
@@ -209,6 +229,7 @@ def test_hermes_xyz_becomes_a_centered_con(tmp_path):
 
 
 def test_h2h_endpoints_round_trip_baker_and_birkholz(tmp_path):
+    _require_chemfiles()
     h2h = _load(ROOT / "bench" / "baselines" / "h2h_classic_uma.py", "h2h_classic_uma")
     label = tmp_path / "baker" / "01"
     label.mkdir(parents=True)
@@ -251,6 +272,7 @@ def test_baker_positions_come_from_con_trajectory(tmp_path):
 
 
 def test_reference_xyz_readers_match_readcon(tmp_path):
+    _require_chemfiles()
     look = _load(ROOT / "bench" / "elja" / "analysis" / "look.py", "elja_look")
     dump = _load(ROOT / "bench" / "elja" / "analysis" / "iradump.py", "elja_iradump")
     xyz = tmp_path / "ref.xyz"

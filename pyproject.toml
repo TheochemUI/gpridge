@@ -40,7 +40,8 @@ keywords = ["gpridge", "gaussian process", "nudged elastic band", "dimer", "sadd
 ase = ["ase>=3.23"]
 instanton = ["scipy>=1.10"]
 test = [
-    "pytest>=7", "ase>=3.23", "sympy", "readcon>=0.23.2,<0.24", "scipy>=1.10",
+    "pytest>=7", "ase>=3.23", "sympy", "readcon[chemfiles]>=0.23.2,<0.24",
+    "readcon_db", "scipy>=1.10",
     "PyYAML>=6,<7", "h5py>=3.15.1,<4", "click>=8.1,<9", "polars>=1,<2",
     "featomic>=0.6.7", "pydseamslib>=2.11.1",
     "pycapnp>=2.1.0", "snakemake>=8.0",
@@ -83,7 +84,7 @@ dist = ['--include-subprojects']
 build = "cp311-* cp312-* cp313-*"
 skip = "*-musllinux_* *-win* pp* *_i686"
 test-command = "python -m gpr_optim.wheel_smoke && pytest {project}/python/tests/test_wheel.py -q --tb=short && pytest {project}/python/tests -q --tb=line --ignore={project}/python/tests/test_adapters.py"
-test-requires = ["pytest", "numpy", "scipy", "sympy", "ase", "readcon"]
+test-requires = ["pytest", "numpy", "scipy", "sympy", "ase", "click", "readcon[chemfiles]>=0.23.2,<0.24", "readcon_db"]
 
 [tool.cibuildwheel.config-settings]
 setup-args = "-Dsimd_baseline="
