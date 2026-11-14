@@ -168,6 +168,22 @@ void sexpatCancelledMean(double& energy, double& gradient, double& opposite)
 
 }  // namespace
 
+// One product path. use_openblas keeps Eigen products on OpenBLAS
+// (EIGEN_USE_BLAS and EIGEN_USE_LAPACKE): Eigen's own GEMM is a different
+// summation and moves the oxirane saddle force next to the tolerance.
+// A build without OpenBLAS does not set that flag. The guard fails when
+// the two disagree.
+TEST(PredictProduct, OpenBlasProductPathMatchesTheBuild)
+{
+#if defined(GPR_HAVE_OPENBLAS) && !defined(EIGEN_USE_BLAS)
+    FAIL() << "OpenBLAS is linked but Eigen products left that path";
+#elif !defined(GPR_HAVE_OPENBLAS) && defined(EIGEN_USE_BLAS)
+    FAIL() << "EIGEN_USE_BLAS is set without the OpenBLAS build";
+#else
+    SUCCEED();
+#endif
+}
+
 TEST(PredictProduct, SelectorMatchesCompensatedAndNamesEachMode)
 {
     // 2^54 + 1 - 2^54. A plain dot returns 0. The compensated sum returns 1.
