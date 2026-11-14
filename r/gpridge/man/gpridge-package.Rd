@@ -23,7 +23,7 @@ headers and the library through pkg-config (`PKG_CONFIG_PATH`).
 
 Other contributors:
 \itemize{
-  \item Theochem [copyright holder]
+  \item gpridge developers [copyright holder]
 }
 
 }

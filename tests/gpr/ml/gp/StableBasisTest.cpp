@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 //
 // C++ validation of the HS-SVD StableBasis1D port: mirrors
 // scripts/hssvd_prototype.py -- cond(K_direct) ~ 1e18 collapses to cond(Psi)

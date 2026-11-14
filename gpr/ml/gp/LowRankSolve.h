@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 //
 // Low-rank solver for the gradient-enhanced GP: pivoted partial Cholesky of the
 // (PSD, numerically low-rank) training kernel K + a Woodbury noisy solve. This

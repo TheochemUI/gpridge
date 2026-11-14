@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem
+// Copyright (c) gpridge developers
 
 // The residue and reconstruction loops round, floor and select on every
 // entry. GCC vectorizes those only when it may assume that floating-point

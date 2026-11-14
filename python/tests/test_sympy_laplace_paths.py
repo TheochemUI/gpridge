@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Theochem @ Haskoli Islands
+# Copyright (c) gpridge developers
 # See LICENSE for details.
 """
 Symbolic derivation of the optimal compute path for the Laplace-INLA CCD
