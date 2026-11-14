@@ -1,0 +1,7 @@
+# Local stand-in for the conda-forge pinning that defines c_stdlib.
+# conda-forge's own CI injects this; rattler-build reads this file when
+# the recipe is built from the repository.
+c_stdlib:
+  - sysroot
+c_stdlib_version:
+  - "2.28"

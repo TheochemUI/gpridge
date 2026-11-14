@@ -1,0 +1,82 @@
+# conda-forge staged-recipes style (rattler-build recipe.yaml).
+# Builds libgpr_optim, its pkg-config and CMake packages, and the Python
+# module. Local only: rattler-build build, never an upload.
+
+context:
+  name: gpridge
+  version: "0.6.0"
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  # Recipe lives in packaging/conda; the path is the repository root.
+  path: ../..
+
+build:
+  number: 0
+  script:
+    - bash packaging/conda/build.sh
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ compiler('fortran') }}
+    - meson >=1.8
+    - ninja
+    - cmake
+    - pkg-config
+    - git
+    - rust
+  host:
+    # Classifiers stop at 3.13. A newer host Python installs the extension
+    # against headers this nanobind wrap does not know.
+    - python >=3.11,<3.14
+    - nanobind >=2.0
+    - numpy
+    - eigen
+    - openblas
+    - liblapacke
+    - libgomp
+    - pkg-config
+  run:
+    - python
+    - numpy
+    - libgomp
+
+tests:
+  - package_contents:
+      lib:
+        - gpr_optim
+      include:
+        - gpr/capi/gpr_optim_c.h
+      files:
+        - lib/pkgconfig/gpr_optim.pc
+        - lib/cmake/gpr_optim/gpr_optimConfig.cmake
+        - lib/cmake/gpr_optim/gpr_optimConfigVersion.cmake
+  - python:
+      imports:
+        - gpr_optim
+      pip_check: false
+  - script: run_test.sh
+    requirements:
+      run:
+        - ${{ compiler('c') }}
+        - pkg-config
+    files:
+      recipe:
+        - smoke.c
+
+about:
+  homepage: https://github.com/TheochemUI/gpridge
+  repository: https://github.com/TheochemUI/gpridge
+  license: MIT
+  license_file: LICENSE
+  summary: Gaussian-process accelerated saddle searches (C library and Python)
+
+extra:
+  recipe-maintainers:
+    - HaoZeke
