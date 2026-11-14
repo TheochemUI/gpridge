@@ -1092,6 +1092,25 @@ if not anneal_opt.disabled() and is_variable('rgmin_dep') and rgmin_dep.found()
         else
             gpr_optim_deps += anneal_dep
         endif
+        if get_option('with_tests')
+            # The wrap registers cargo-tests at 300 s, which dies while a
+            # cold run is still compiling. A warm run of this crate is
+            # about six minutes and a cold one is longer. Patching the
+            # wrap's meson.build dirties that checkout, and anneal's
+            # causal-pair test refuses a dirty tree, so the longer run is
+            # registered here. Leave -Danneal:with_tests false; the wrap's
+            # own test is the 300 s one.
+            test(
+                'anneal-cargo-tests',
+                find_program('cargo', required: true),
+                args: [
+                    'test',
+                    '--manifest-path',
+                    meson.current_source_dir() / 'subprojects' / 'anneal' / 'Cargo.toml',
+                ],
+                timeout: 900,
+            )
+        endif
     endif
 elif anneal_opt.enabled()
     error('use_anneal=enabled needs use_rgmin')
