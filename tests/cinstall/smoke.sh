@@ -1,6 +1,7 @@
 #!/bin/sh
-# Install gpr_optim into a staging root and build the C example, a C++
+# Install gpr_optim into a staging root and build the C examples, a C++
 # consumer and the Fortran example against the installed gpr_optim.pc.
+# The same C examples are built again with find_package(gpr_optim).
 #
 # Usage: smoke.sh MESON BUILDDIR SOURCEDIR
 # CXX and FC name the compilers (each may carry a wrapper).
@@ -147,9 +148,70 @@ if ! grep -q "gpr_optim $version" "$out/fortran_neb_muller_brown.log"; then
     echo "Fortran example: expected gpr_optim $version" >&2
     exit 1
 fi
-# The staging root has only this host's libdir layout. The generator's own
-# check covers lib/ and lib/<triplet>/, with and without --define-prefix.
+# The other C examples, linked the same way as the Muller-Brown one.
+for srcfile in "$src"/examples/capi_*.c; do
+    name=$(basename "$srcfile" .c)
+    if [ "$name" = "capi_neb_muller_brown" ]; then
+        continue
+    fi
+    # shellcheck disable=SC2086
+    $cxx -x c -std=c99 -Wall -Wextra -Wpedantic -Werror $cflags \
+        "$srcfile" $libs -lm $rpath_link \
+        -Wl,-rpath,"$libdir" -o "$out/$name"
+    "$out/$name" >"$out/$name.log"
+    head -n 1 "$out/$name.log"
+done
+
+# CMake package next to the .pc file. libdir/pkgconfig -> libdir/cmake/gpr_optim.
+cmake_dir=$(CDPATH= cd -- "$(dirname "$pc")/../cmake/gpr_optim" && pwd)
+if [ ! -f "$cmake_dir/gpr_optimConfig.cmake" ] ||
+    [ ! -f "$cmake_dir/gpr_optimConfigVersion.cmake" ]; then
+    echo "installed prefix has no CMake package under $cmake_dir" >&2
+    exit 1
+fi
+if ! grep -q "set(gpr_optim_C_ABI_MAJOR ${abi_major})" \
+    "$cmake_dir/gpr_optimConfig.cmake" ||
+    ! grep -q "set(gpr_optim_C_ABI_MINOR ${abi_minor})" \
+        "$cmake_dir/gpr_optimConfig.cmake"; then
+    echo "gpr_optimConfig.cmake ABI differs from the header's $abi_major.$abi_minor" >&2
+    exit 1
+fi
+cmake_src=$out/cmake-consumer
+mkdir -p "$cmake_src"
+cat >"$cmake_src/CMakeLists.txt" <<EOF
+cmake_minimum_required(VERSION 3.16)
+project(gpr_optim_capi_examples C)
+find_package(gpr_optim REQUIRED CONFIG)
+file(GLOB capi_sources "$src/examples/capi_*.c")
+foreach(srcfile IN LISTS capi_sources)
+  get_filename_component(name "\${srcfile}" NAME_WE)
+  add_executable(\${name} \${srcfile})
+  target_compile_features(\${name} PRIVATE c_std_99)
+  target_compile_options(\${name} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  target_link_libraries(\${name} PRIVATE gpr_optim::gpr_optim m)
+endforeach()
+EOF
+cmake -S "$cmake_src" -B "$out/cmake-build" \
+    -Dgpr_optim_DIR="$cmake_dir" \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_C_COMPILER="${CC:-cc}"
+cmake --build "$out/cmake-build"
+for bin in "$out"/cmake-build/capi_*; do
+    [ -x "$bin" ] || continue
+    "$bin" >"$bin.cmake.log"
+    head -n 1 "$bin.cmake.log"
+done
+if ! head -n 1 "$out/cmake-build/capi_neb_muller_brown.cmake.log" |
+    grep -q "^gpr_optim $version,"; then
+    echo "CMake C example: expected gpr_optim $version" >&2
+    exit 1
+fi
+grep -q '^converged 1 ' "$out/cmake-build/capi_neb_muller_brown.cmake.log"
+
+# The staging root has only this host's libdir layout. The generators' own
+# checks cover lib/ and lib/<triplet>/, with and without --define-prefix.
 python3 "$src/scripts/gpr_optim_pc.py" --check-layouts
+python3 "$src/scripts/gpr_optim_cmake.py" --check-layouts
 
 printf 'cinstall smoke ok: gpr_optim %s, C ABI %s.%s\n' "$version" \
     "$abi_major" "$abi_minor"

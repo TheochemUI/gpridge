@@ -19,7 +19,9 @@
 #ifdef GPR_HAVE_OPENBLAS
 extern "C" void openblas_set_num_threads(int);
 extern "C" int openblas_get_num_threads();
-extern "C" int dpotrf_(char*, int*, double*, int*, int*);
+// Eigen 5's lapacke.h declares the Fortran subroutine as void. info is the
+// status argument; the return type is not part of the ABI.
+extern "C" void dpotrf_(char*, int*, double*, int*, int*);
 #endif
 
 namespace gpr::linalg {

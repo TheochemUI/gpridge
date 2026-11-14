@@ -1916,7 +1916,11 @@ endif
 # with #include <gpr/capi/gpr_optim_c.h>. scripts/gpr_optim_pc.py writes
 # the directories relative to the installed file, which keeps them right
 # under pkg-config --define-prefix on a lib/<triplet> libdir as well.
+# scripts/gpr_optim_cmake.py writes the matching CMake package config
+# under libdir/cmake/gpr_optim, also relative to the installed file, so
+# find_package(gpr_optim) follows a staged or relocated prefix.
 gpr_optim_pc = disabler()
+gpr_optim_cmake = disabler()
 if get_option('do_install')
     gpr_optim_pc = custom_target(
         'gpr_optim-pc',
@@ -1943,6 +1947,37 @@ if get_option('do_install')
         ],
         install: true,
         install_dir: get_option('libdir') / 'pkgconfig',
+        build_by_default: true,
+    )
+    gpr_optim_cmake = custom_target(
+        'gpr_optim-cmake',
+        output: ['gpr_optimConfig.cmake', 'gpr_optimConfigVersion.cmake'],
+        command: [
+            find_program('python3'),
+            files('scripts/gpr_optim_cmake.py'),
+            '--prefix',
+            get_option('prefix'),
+            '--libdir',
+            get_option('libdir'),
+            '--includedir',
+            get_option('includedir'),
+            '--version',
+            meson.project_version(),
+            '--abi-major',
+            '1',
+            '--abi-minor',
+            '7',
+            '--sanitize',
+            get_option('b_sanitize'),
+            '--cxx-runtime',
+            host_machine.system() == 'darwin' ? 'c++' : 'stdc++',
+            '--config',
+            '@OUTPUT0@',
+            '--version-file',
+            '@OUTPUT1@',
+        ],
+        install: true,
+        install_dir: get_option('libdir') / 'cmake' / 'gpr_optim',
         build_by_default: true,
     )
 endif
