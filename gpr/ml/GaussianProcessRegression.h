@@ -1988,11 +1988,10 @@ public:
     /// Curvature pairs the last rgmin fit transplanted from that record.
     [[nodiscard]] std::size_t rgminWarmPairsForTesting() const noexcept;
     /// Transplant the previous fit's record into the next fit (default
-    /// false: every fit opens a fresh session at the previous optimum with
-    /// the cold opening step). The record is the accepted steps of the last
-    /// converged fit as curvature pairs, taken only when the move they
-    /// propose for the new gradient stays within the opening trust, and
-    /// dropped when measured rows contradict the posterior
+    /// true). The record is the accepted steps of the last converged fit
+    /// as curvature pairs, taken only when the move they propose for the
+    /// new gradient stays within the opening trust, and dropped when
+    /// measured rows contradict the posterior
     /// (measuredRowsAgreeWithPosterior;
     /// funcmin::RgminOpt::setPersistentSession).
     void setRgminWarmStart(bool keep) noexcept
@@ -4347,7 +4346,10 @@ private:
     bool subset_failure_escalation_ = true;
     double rgmin_initial_log_move_ = 1.0;
     bool rgmin_initial_log_move_whole_session_ = true;
-    bool rgmin_warm_start_ = false;
+    // On: a fit whose new rows the previous curvature still describes
+    // transplants that record. Measured rows worth a nat or more drop it
+    // (measuredRowsAgreeWithPosterior) and the next fit opens cold.
+    bool rgmin_warm_start_ = true;
     std::size_t last_fit_configurations_ = 0;
 
     // The objective and result of the last converged subset fit. A later fit
