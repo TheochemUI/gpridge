@@ -7,6 +7,7 @@
 
 #include "../auxiliary/ForceNorm.h"
 #include "../auxiliary/PairDistanceDomain.h"
+#include "../numerics/DecisionBand.h"
 #include "../ml/PhaseTimers.h"
 #include "IDPP.h"
 #include "OCINEBController.h"
@@ -1095,8 +1096,10 @@ bool posteriorVarianceWithinNoiseFloor(double variance, double noise_variance)
     if (variance < 0.0 && std::isfinite(variance)) {
         variance = 0.0;
     }
+    // A variance one last bit above the likelihood floor is still the
+    // floor. Acquiring it does not change a certificate.
     return variance >= 0.0 && std::isfinite(variance) &&
-           variance <= noise_variance;
+           gpr::numerics::withinThreshold(variance, noise_variance);
 }
 
 bool chainPosteriorVarianceWithinNoiseFloor(
@@ -4180,7 +4183,7 @@ bool isImageWithinTrainingTrust(const Eigen::VectorXd& positions,
         return false;
     }
     const double distance = trust.distanceToTraining(positions);
-    return std::isfinite(distance) && distance <= trust_threshold;
+    return gpr::numerics::withinThreshold(distance, trust_threshold);
 }
 
 bool imageWithinSurrogateTrust(const Eigen::VectorXd& positions,
@@ -4209,7 +4212,7 @@ bool clipImageToOuterTrust(Eigen::VectorXd& positions,
         return false;
     }
     const double dist = trust.distanceToTraining(positions);
-    if (!std::isfinite(dist) || dist <= trust_threshold) return false;
+    if (gpr::numerics::withinThreshold(dist, trust_threshold)) return false;
 
     const std::vector<int> nearest = trust.kNearestIndices(positions, 1);
     if (nearest.empty()) return false;
@@ -4266,8 +4269,11 @@ bool imageWithinPredictionKernelSupport(
     kernel_distance.dist_at(probe_row, observations.R, atoms_config,
                             length_scale, kernel_distance_matrix);
     for (Eigen::Index c = 0; c < kernel_distance_matrix.cols(); ++c) {
-        if (std::isfinite(kernel_distance_matrix(0, c)) &&
-            kernel_distance_matrix(0, c) <= 1.0) {
+        // Correlation distance 1 is the support boundary. A last-bit
+        // step past it is still inside: leaving opens a kernel-drift
+        // acquisition.
+        if (gpr::numerics::withinThreshold(kernel_distance_matrix(0, c),
+                                           1.0)) {
             return true;
         }
     }
@@ -4295,7 +4301,7 @@ bool imageWithinPredictionKernelSupport(
     gpr::FieldMatrixd distances;
     kernel.correlationDistances(probe, observations.R, atoms_config, distances);
     for (Eigen::Index j = 0; j < distances.cols(); ++j) {
-        if (std::isfinite(distances(0, j)) && distances(0, j) <= 1.0) {
+        if (gpr::numerics::withinThreshold(distances(0, j), 1.0)) {
             return true;
         }
     }
@@ -4611,7 +4617,7 @@ bool cumulativeTrustTravelExceeded(
             continue;
         }
         const double total = accumulated + step;
-        if (!std::isfinite(total) || total > trust_threshold) return true;
+        if (gpr::numerics::exceedsThreshold(total, trust_threshold)) return true;
     }
     return false;
 }
@@ -4635,7 +4641,7 @@ int selectUnobservedAcquisitionIndex(
         if (!std::isfinite(scores[i])) continue;
         if (positions[i].size() == 0) continue;
         if (hasPosition(training_obs, positions[i])) continue;
-        if (scores[i] > best_score) {
+        if (gpr::numerics::clearlyGreater(scores[i], best_score)) {
             best_score = scores[i];
             best_idx = i;
         }
@@ -4656,7 +4662,7 @@ int selectExpectedImprovementImage(const std::vector<double>& energies,
         std::min({energies.size(), energy_variances.size(), eligible.size()}));
     double mu_best = -std::numeric_limits<double>::infinity();
     for (int i = 1; i < n; ++i) {
-        if (std::isfinite(energies[i]) && energies[i] > mu_best) {
+        if (gpr::numerics::clearlyGreater(energies[i], mu_best)) {
             mu_best = energies[i];
         }
     }
@@ -4667,7 +4673,7 @@ int selectExpectedImprovementImage(const std::vector<double>& energies,
         const double sigma = std::sqrt(std::max(0.0, energy_variances[i]));
         const double score =
             expectedImprovementScore(energies[i], mu_best, sigma);
-        if (score > best_score) {
+        if (gpr::numerics::clearlyGreater(score, best_score)) {
             best_score = score;
             best_idx = i;
         }
@@ -4683,7 +4689,7 @@ bool shouldStopOieInnerForExpectedImprovement(int accepted_inner_steps,
     const double certified_ei_ceiling =
         std::sqrt(energy_variance_threshold / (2.0 * M_PI));
     return accepted_inner_steps > 0 && ei_image > 0 &&
-           std::isfinite(ei_score) && ei_score > certified_ei_ceiling;
+           gpr::numerics::exceedsThreshold(ei_score, certified_ei_ceiling);
 }
 
 ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
@@ -4727,7 +4733,7 @@ ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
         if (!std::isfinite(scores[i])) continue;
         Eigen::VectorXd positions = unobservedProposalAt(i);
         if (positions.size() == 0) continue;
-        if (scores[i] > best_score) {
+        if (gpr::numerics::clearlyGreater(scores[i], best_score)) {
             best_score = scores[i];
             target.image_index = i;
             target.positions = std::move(positions);
@@ -4764,7 +4770,7 @@ ProposalAcquisitionTarget selectRestrictedVarianceAcquisitionTarget(
         const double rank = std::isfinite(variance)
                                 ? variance
                                 : std::numeric_limits<double>::infinity();
-        if (rank > best_rank) {
+        if (gpr::numerics::clearlyGreater(rank, best_rank)) {
             best_rank = rank;
             target.image_index = i;
             target.positions = std::move(positions);
@@ -5718,7 +5724,7 @@ bool OieOracleTargetPlanner::clearsNoiseFloor(int idx) const
     if (!(acquisition_noise_floor_ > 0.0)) return true;
     if (idx < 0 || idx >= static_cast<int>(per_image_var_.size())) return true;
     const double variance = per_image_var_[idx];
-    return std::isfinite(variance) && variance > acquisition_noise_floor_;
+    return gpr::numerics::exceedsThreshold(variance, acquisition_noise_floor_);
 }
 
 int OieOracleTargetPlanner::firstUnobservedInterior() const
@@ -5746,7 +5752,7 @@ int OieOracleTargetPlanner::bestVarianceTarget(int max_var_idx) const
         const double variance = i < static_cast<int>(per_image_var_.size())
                                     ? per_image_var_[i]
                                     : -std::numeric_limits<double>::infinity();
-        if (std::isfinite(variance) && variance > best) {
+        if (gpr::numerics::clearlyGreater(variance, best)) {
             best = variance;
             best_idx = i;
         }
@@ -5869,7 +5875,7 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
                 i < static_cast<int>(per_image_var_.size())
                     ? per_image_var_[i]
                     : -std::numeric_limits<double>::infinity();
-            if (std::isfinite(variance) && variance > best) {
+            if (gpr::numerics::clearlyGreater(variance, best)) {
                 best = variance;
                 best_idx = i;
             }
@@ -7419,8 +7425,8 @@ PsBaxActionProposal proposePsBaxActionAcquisition(
         }
         const Eigen::VectorXd& positions =
             action_positions[static_cast<std::size_t>(image)];
-        if (std::isfinite(force_variance) &&
-            force_variance > best_force_variance &&
+        if (gpr::numerics::clearlyGreater(force_variance,
+                                           best_force_variance) &&
             !hasPosition(training_obs, positions)) {
             best_force_variance = force_variance;
             result.target.image_index = image;
@@ -10725,6 +10731,8 @@ GPNEBResult runGpOieNeb(
                             image.gradient =
                                 observationGradient(global_potential[i]);
                         }
+                        gpr::numerics::perturbPosterior(image.energy,
+                                                        image.gradient);
                     });
                 if (!valid) {
                     max_inner = std::numeric_limits<double>::infinity();
@@ -11932,8 +11940,9 @@ GPNEBResult runGpOieNeb(
             }
             const bool drift_break =
                 !config.eon_inner_mode &&
-                ((config.use_drift_budget && trust_threshold > 0.0 &&
-                  max_cumulative_drift > trust_threshold &&
+                ((config.use_drift_budget &&
+                  gpr::numerics::exceedsThreshold(max_cumulative_drift,
+                                                  trust_threshold) &&
                   max_drift_image > 0) ||
                  (config.use_drift_budget && cumulative_travel_break) ||
                  kernel_stops_band);
@@ -11941,8 +11950,8 @@ GPNEBResult runGpOieNeb(
                 drift_diagnostic_image = max_drift_image;
                 drift_diagnostic_distance = max_cumulative_drift;
                 drift_diagnostic_radius =
-                    trust_threshold > 0.0 &&
-                    max_cumulative_drift > trust_threshold &&
+                    gpr::numerics::exceedsThreshold(max_cumulative_drift,
+                                                    trust_threshold) &&
                     max_drift_image > 0;
                 drift_diagnostic_cycle = cumulative_travel_break;
                 drift_diagnostic_kernel = kernel_stops_band;
@@ -12384,9 +12393,10 @@ GPNEBResult runGpOieNeb(
                                    acquisition_noise_floor)
                                    ? 1
                                    : 0)
-                            : (detail::sanitizePosteriorVariance(
-                                   acquisition_energy_var[i]) >
-                                       acquisition_noise_floor
+                            : (gpr::numerics::exceedsThreshold(
+                                   detail::sanitizePosteriorVariance(
+                                       acquisition_energy_var[i]),
+                                   acquisition_noise_floor)
                                    ? 1
                                    : 0);
                     double variance_margin = detail::sanitizePosteriorVariance(
@@ -12500,7 +12510,9 @@ GPNEBResult runGpOieNeb(
                     ei_eligible[i] =
                         !detail::hasPosition(training_obs,
                                              path.image(i).positions) &&
-                        detail::sanitizePosteriorVariance(ei_var[i]) > ei_noise;
+                        gpr::numerics::exceedsThreshold(
+                            detail::sanitizePosteriorVariance(ei_var[i]),
+                            ei_noise);
                 }
                 const int ei_img = detail::selectExpectedImprovementImage(
                     ei_energy, ei_var, ei_eligible);
@@ -12508,8 +12520,8 @@ GPNEBResult runGpOieNeb(
                 if (ei_img > 0 && ei_img < path.numImages() - 1) {
                     double mu_best = -std::numeric_limits<double>::infinity();
                     for (int i = 1; i < path.numImages() - 1; ++i) {
-                        if (std::isfinite(ei_energy[i]) &&
-                            ei_energy[i] > mu_best) {
+                        if (gpr::numerics::clearlyGreater(ei_energy[i],
+                                                           mu_best)) {
                             mu_best = ei_energy[i];
                         }
                     }
@@ -12835,7 +12847,7 @@ GPNEBResult runGpOieNeb(
                 for (int i = 1; i < n_im - 1; ++i) {
                     const double score = per_image_gradient_var[i];
                     acquisition_score[i] = score;
-                    if (std::isfinite(score) && score > best_score) {
+                    if (gpr::numerics::clearlyGreater(score, best_score)) {
                         best_score = score;
                         max_var_idx = i;
                     }
@@ -12878,7 +12890,7 @@ GPNEBResult runGpOieNeb(
                     imspe_chain_trace = reduction->target_variance;
                     const double score = reduction->variance_reduction;
                     acquisition_score[i] = score;
-                    if (std::isfinite(score) && score > best_score) {
+                    if (gpr::numerics::clearlyGreater(score, best_score)) {
                         best_score = score;
                         max_var_idx = i;
                     }
@@ -12892,7 +12904,8 @@ GPNEBResult runGpOieNeb(
                 // posterior mean); mu_best = max over chain.
                 double mu_best = -std::numeric_limits<double>::infinity();
                 for (int i = 1; i < n_im - 1; ++i) {
-                    if (path.image(i).energy > mu_best)
+                    if (gpr::numerics::clearlyGreater(path.image(i).energy,
+                                                       mu_best))
                         mu_best = path.image(i).energy;
                 }
                 for (int i = 1; i < n_im - 1; ++i) {
@@ -12902,7 +12915,7 @@ GPNEBResult runGpOieNeb(
                     const double score =
                         detail::expectedImprovementScore(mu, mu_best, sigma);
                     acquisition_score[i] = score;
-                    if (std::isfinite(score) && score > best_score) {
+                    if (gpr::numerics::clearlyGreater(score, best_score)) {
                         best_score = score;
                         max_var_idx = i;
                     }
@@ -12925,7 +12938,7 @@ GPNEBResult runGpOieNeb(
                     const double score =
                         f_neb + kappa * std::sqrt(std::max(0.0, v_triplet));
                     acquisition_score[i] = score;
-                    if (std::isfinite(score) && score > best_score) {
+                    if (gpr::numerics::clearlyGreater(score, best_score)) {
                         best_score = score;
                         max_var_idx = i;
                     }
@@ -13722,8 +13735,9 @@ GPNEBResult runGpOieNeb(
             for (int i = 1; i < n_im_tpe - 1; ++i) {
                 const bool clears_noise_floor =
                     !(tpe_noise_floor > 0.0) ||
-                    detail::sanitizePosteriorVariance(per_image_var[i]) >
-                        tpe_noise_floor;
+                    gpr::numerics::exceedsThreshold(
+                        detail::sanitizePosteriorVariance(per_image_var[i]),
+                        tpe_noise_floor);
                 // Unobserved only — never re-target current true rows.
                 const bool informative =
                     !image_evaluated[static_cast<std::size_t>(i)] &&
@@ -13734,8 +13748,8 @@ GPNEBResult runGpOieNeb(
             }
             tpe_objective = oie::tpeObjectiveForSaddleState(
                 ci_active, ci_candidate_posterior_confident,
-                std::isfinite(current_chain_certificate_deficit) &&
-                    current_chain_certificate_deficit <= 1.0);
+                gpr::numerics::withinThreshold(
+                    current_chain_certificate_deficit, 1.0));
             tpe_objective_evaluated = true;
             const oie::AcquisitionPolicy tpe_policy(std::move(tpe_eligible),
                                                     tpe_objective);
@@ -13760,8 +13774,9 @@ GPNEBResult runGpOieNeb(
                 ei_energy[i] = path.image(i).energy;
                 ei_eligible[i] =
                     !image_observed_current[static_cast<std::size_t>(i)] &&
-                    detail::sanitizePosteriorVariance(per_image_var[i]) >
-                        ei_noise;
+                    gpr::numerics::exceedsThreshold(
+                        detail::sanitizePosteriorVariance(per_image_var[i]),
+                        ei_noise);
             }
             if (ei_acquisition_image <= 0) {
                 ei_acquisition_image = detail::selectExpectedImprovementImage(
@@ -19424,6 +19439,7 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                 double energy = 0.0;
                 Eigen::VectorXd grad;
                 local_gp->predict(image.positions, energy, grad);
+                gpr::numerics::perturbPosterior(energy, grad);
                 image.energy = energy;
                 image.gradient.setZero(band_dof);
                 for (std::size_t k = 0; k < local_dofs.size(); ++k)
