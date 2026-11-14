@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cmath>
 #include <random>
 
@@ -169,4 +170,91 @@ TEST(PairSplineModel, HessianAndPartialEnergyMatchTheFullModel)
                            model.partialEnergy(x, mask, nullptr);
     EXPECT_NEAR(de_full, de_part, 1e-10);
     EXPECT_NEAR(gp_part(1), gp_full(1), 1e-10);
+}
+
+TEST(PairSplineModel, LinkCellListMatchesTheDirectPairSum)
+{
+    Cluster cluster;
+    gpr::neb::PairSplineModel model(cluster.n_moving, cluster.frozen,
+                                    cluster.cell, 2.0, kCut, 0.2);
+    std::mt19937 rng(8);
+    for (int n = 0; n < 8; ++n) {
+        Eigen::VectorXd x =
+            cluster.sample(rng, cluster.n_moving, cluster.frozen);
+        Eigen::VectorXd g;
+        model.observe(x, cluster.energy(x, g), g);
+    }
+    ASSERT_TRUE(model.fit());
+    Eigen::VectorXd x = cluster.sample(rng, cluster.n_moving, cluster.frozen);
+    Eigen::VectorXd g_model;
+    model.energy(x, &g_model);
+    Eigen::VectorXd g_ref = Eigen::VectorXd::Zero(x.size());
+    const Eigen::Index nf = cluster.frozen.size() / 3;
+    for (Eigen::Index i = 0; i < cluster.n_moving; ++i) {
+        const Eigen::Vector3d xi = x.segment<3>(3 * i);
+        auto add = [&](const Eigen::Vector3d& xj, Eigen::Index j, bool frozen) {
+            const Eigen::Vector3d d = cluster.box.displacement(xj, xi);
+            const double r = d.norm();
+            if (r < 2.0 || r >= kCut) return;
+            double phi, dphi, d2;
+            model.radial(r, phi, dphi, d2);
+            const Eigen::Vector3d g = (dphi / r) * d;
+            g_ref.segment<3>(3 * i) += g;
+            if (!frozen) g_ref.segment<3>(3 * j) -= g;
+        };
+        for (Eigen::Index j = i + 1; j < cluster.n_moving; ++j)
+            add(x.segment<3>(3 * j), j, false);
+        for (Eigen::Index j = 0; j < nf; ++j)
+            add(cluster.frozen.segment<3>(3 * j), j, true);
+    }
+    EXPECT_LT((g_model - g_ref).lpNorm<Eigen::Infinity>(), 1e-9);
+
+    // A dilute cell makes the direct double loop the cost and the cell
+    // list the neighbour work. Several forced rebuilds have to beat it.
+    constexpr int n_moving = 240;
+    constexpr int n_frozen = 80;
+    std::array<double, 9> cell = {80, 0, 0, 0, 80, 0, 0, 0, 80};
+    std::mt19937 dilute_rng(19);
+    std::uniform_real_distribution<double> u(0.0, 80.0);
+    Eigen::VectorXd frozen(3 * n_frozen), moving(3 * n_moving);
+    for (int i = 0; i < frozen.size(); ++i)
+        frozen[i] = u(dilute_rng);
+    for (int i = 0; i < moving.size(); ++i)
+        moving[i] = u(dilute_rng);
+    gpr::neb::PairSplineModel dilute(n_moving, frozen, cell, 1.0, 4.0, 0.5);
+    dilute.setTailSplit(0.0, 0.0);
+    // One observation so the radial table exists and energy walks the list.
+    Eigen::VectorXd g0 = Eigen::VectorXd::Zero(moving.size());
+    dilute.observe(moving, 0.0, g0);
+    ASSERT_TRUE(dilute.fit());
+    const double before = dilute.listSeconds();
+    const int builds_before = dilute.listBuilds();
+    Eigen::VectorXd gsum = Eigen::VectorXd::Zero(moving.size());
+    for (int rep = 0; rep < 6; ++rep) {
+        moving[0] += 0.6;  // past half the skin, so the list is rebuilt
+        Eigen::VectorXd g;
+        gsum += Eigen::VectorXd::Constant(moving.size(), dilute.energy(moving, &g));
+    }
+    EXPECT_TRUE(gsum.allFinite());
+    EXPECT_EQ(dilute.listBuilds() - builds_before, 6);
+    const double listed = dilute.listSeconds() - before;
+    gpr::geometry::PairBox box(cell);
+    const auto t0 = std::chrono::steady_clock::now();
+    double touch = 0.0;
+    for (int rep = 0; rep < 6; ++rep) {
+        for (int i = 0; i < n_moving; ++i) {
+            const Eigen::Vector3d xi = moving.segment<3>(3 * i);
+            for (int j = i + 1; j < n_moving; ++j)
+                touch += box.dist2(xi, moving.segment<3>(3 * j));
+            for (int j = 0; j < n_frozen; ++j)
+                touch += box.dist2(xi, frozen.segment<3>(3 * j));
+        }
+    }
+    const double brute = std::chrono::duration<double>(
+                             std::chrono::steady_clock::now() - t0)
+                             .count();
+    EXPECT_TRUE(std::isfinite(touch));
+    // The direct double loop is the cost this list replaces. A list that
+    // still walks every pair does not clear twice that loop.
+    EXPECT_LT(listed * 2.0, brute) << "list " << listed << " direct " << brute;
 }
