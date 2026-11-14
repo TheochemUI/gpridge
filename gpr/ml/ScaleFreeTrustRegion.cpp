@@ -38,6 +38,13 @@ double medianPairwiseDistance(const EigenMatrix& R_train)
     return median;
 }
 
+void ScaleFreeTrustRegion::raiseCeiling(double ceiling)
+{
+    if (!(std::isfinite(ceiling) && ceiling > 0.0)) return;
+    if (!std::isfinite(cfg_.radius_ceiling) || ceiling > cfg_.radius_ceiling)
+        cfg_.radius_ceiling = ceiling;
+}
+
 void ScaleFreeTrustRegion::initFromTrainingSpread(double median_pairwise_spread)
 {
     spread_ =

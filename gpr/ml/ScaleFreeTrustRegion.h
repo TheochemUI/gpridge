@@ -63,6 +63,9 @@ public:
     /// Anchor the radius to tau * spread, clamped to [floor, ceiling].
     void initFromTrainingSpread(double median_pairwise_spread);
 
+    /// Raise the ceiling. A later spread initialization can then reach it.
+    void raiseCeiling(double ceiling);
+
     double radius() const
     {
         return radius_;
