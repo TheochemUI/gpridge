@@ -3,7 +3,7 @@
 # (--device cuda) using the gpu-scalapack build. Launched via the
 # explicit slurm executor on an A100 partition with --gres=gpu:1, one
 # queued job per cell (the snakemake slurm profile deadlocks on this
-# host, gpr_optim-7um2, so the campaign uses --executor slurm directly
+# host, so the campaign uses --executor slurm directly
 # with --default-resources, not --workflow-profile).
 ---
 

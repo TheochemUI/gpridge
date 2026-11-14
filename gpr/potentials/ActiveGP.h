@@ -15,7 +15,7 @@
 
 namespace pot {
 
-/// Learn-on-the-fly surrogate that IS a potential (gpr_optim-trg7).
+/// Learn-on-the-fly surrogate that IS a potential.
 ///
 /// A caller that can hold a potential can hold this: force() answers
 /// from the Gaussian process when the posterior is resolved and

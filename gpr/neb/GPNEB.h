@@ -552,7 +552,7 @@ struct GPNEBConfig {
     // Residual-GP prior mean: train on E/G minus the ZBL repulsive pair prior
     // and add it back at prediction. The kernel and HS-SVD basis are unchanged.
     bool use_zbl_prior_mean = false;
-    // Teng/Bao Morse force-field prior mean. Default off (gpr_optim-0nwl).
+    // Teng/Bao Morse force-field prior mean. Default off.
     bool use_ff_prior_mean = false;
     // Learn the likelihood noise sigma2 as an SCG hyperparameter
     // (Empirical Bayes on the joint [E,F] misfit scale). Honored under
@@ -3175,7 +3175,7 @@ private:
     std::unique_ptr<gpr::optim::SketchedHessianH0> sketched_h0_;
 };
 
-/// Extracted inner-band engine (gpr_optim-s4pz). The live GP-OIE burst
+/// Extracted inner-band engine. The live GP-OIE burst
 /// stays in gpNEB(); this type is the BandRelaxationEngine surface the
 /// inner L-BFGS already is. Delegates to GlobalLBFGSOptimizer so the
 /// existing step/reset/sketch contract is bit-identical.

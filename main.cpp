@@ -1912,7 +1912,7 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
         // posterior for every mode (MAP included). Above the design
         // cutoff it replaces the exact eigensolve; below it is dormant
         // (bit-identical). Set outside the laplace-slice branch so the
-        // MAP campaign large-rank cells (gpr_optim-13rv) use it too.
+        // MAP campaign large-rank cells use it too.
         gp->setRFFFeaturesRequested(cli.rff_features);
     }
 

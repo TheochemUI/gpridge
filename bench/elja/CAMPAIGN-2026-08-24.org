@@ -120,9 +120,9 @@ in that environment and is a larger change.
 | CI-only acceptance required a this-outer oracle the schedule never issued | =5f0162cf6=, guard =a200cef68= |
 | classic acquisition had both routes closed at once          | =46ecac3de=      |
 | the length-scale prior was never reachable from the dimer   | =c27e370e1=      |
-| the board enumerated model filenames, so =01_hcn= never ran   | =gpr_optim-wsym=   |
-| the classical reference campaign froze at 9/24 in an OCINEB gate | =gpr_optim-6ybq= |
-| Hermes cells exceed a 5400 s budget against a 14400 s runner default | =gpr_optim-xs25= |
+| the board enumerated model filenames, so =01_hcn= never ran   | open               |
+| the classical reference campaign froze at 9/24 in an OCINEB gate | open             |
+| Hermes cells exceed a 5400 s budget against a 14400 s runner default | open             |
 
 The dimer campaign also runs with the ZBL prior mean off and no model
 profile, both of which the band production stack sets. See =tuning/=.
