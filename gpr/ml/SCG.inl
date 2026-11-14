@@ -168,6 +168,12 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     p = -r;
     double objective_min = f_old;
     double objective_max = f_old;
+    // Consecutive accepted steps, inside the objective tolerance, whose
+    // gradient never fell below the norm at the start of this flat period.
+    // Møller restarts steepest descent after as many successes as there
+    // are parameters, so a full period with no gradient reduction repeats.
+    std::size_t flat_cycle = 0;
+    double flat_grad = 0.0;
 
     if (settings.common.report_level >= 1) log_man << "\n";
 
@@ -342,20 +348,34 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 this->failedOptim = false;
                 break;
             }
-            // Unlimited SCG has no iteration budget. An accepted step that
-            // leaves the objective inside its tolerance and does not reduce
-            // the gradient is a plateau; another step repeats it.
+            // Unlimited SCG has no iteration budget. One accepted step
+            // whose gradient does not fall can be the conjugacy update
+            // the next step uses. Møller restarts after as many successes
+            // as there are parameters, so a whole period that never
+            // reduces the gradient, while the objective stays inside its
+            // tolerance and the step is still large, repeats. A last-bit
+            // gradient change is the probe rounding, not a decrease.
             if (objective_converged && !solution_converged &&
                 settings.common.max_iter == 0) {
                 const double old_norm = r.norm();
                 const double new_norm = r_new.norm();
-                const double band =
-                    old_norm * std::sqrt(std::numeric_limits<double>::epsilon());
-                if (new_norm + band >= old_norm) {
-                    exit_code = 2;
-                    this->failedOptim = false;
-                    break;
+                const double reference = flat_cycle == 0 ? old_norm : flat_grad;
+                const double band = reference *
+                                    std::sqrt(std::numeric_limits<double>::epsilon());
+                if (new_norm + band >= reference) {
+                    if (flat_cycle == 0) flat_grad = old_norm;
+                    ++flat_cycle;
+                    if (w.size() > 0 &&
+                        flat_cycle >= static_cast<std::size_t>(w.size())) {
+                        exit_code = 2;
+                        this->failedOptim = false;
+                        break;
+                    }
+                } else {
+                    flat_cycle = 0;
                 }
+            } else {
+                flat_cycle = 0;
             }
             {
                 // The observed objective range sets the relative change scale
