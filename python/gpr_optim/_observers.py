@@ -17,9 +17,9 @@ they act on optimizer steps in ASE:
   ``function(*args, **kwargs)`` after every ``interval``-th oracle call;
 - ``logfile`` receives one line per oracle call (``"-"`` is stdout);
 - ``trajectory`` receives the evaluated geometry with its energy and
-  forces: a path ending in ``.con`` is written with readcon, one frame per
-  oracle call, readable by readcon, eOn and the drivers; another path opens
-  an ASE trajectory; an object with ``write`` is used as is.
+  forces. A path is a readcon trajectory, one frame per oracle call,
+  readable by readcon, eOn and the drivers. An object with ``write``
+  is used as is.
 
 GP-predicted geometries are never reported: they cost no oracle call and
 are not ground truth.
@@ -48,17 +48,17 @@ class ConTrajectoryWriter:
 
         self._readcon = readcon
         self.path = path
-        self._handle = open(path, "w")
+        self._append = False
 
     def write(self, atoms: Any) -> None:
         frame = self._readcon.ConFrame.from_ase(atoms)
         if atoms.calc is not None:
             frame.set_energy(float(atoms.get_potential_energy()))
-        self._handle.write(self._readcon.write_con_string([frame]))
-        self._handle.flush()
+        self._readcon.write_con(self.path, [frame], append=self._append)
+        self._append = True
 
     def close(self) -> None:
-        self._handle.close()
+        return None
 
 
 class OracleObservers:
@@ -72,8 +72,8 @@ class OracleObservers:
         ``"-"`` writes to stdout, a string opens that path for writing,
         an object with ``write`` is used as is, ``None`` disables logging.
     trajectory : str, path, writer or None
-        A path ending in ``.con`` opens a readcon trajectory; another path
-        opens an ASE trajectory; an object with ``write`` is used as is.
+        A path opens a readcon trajectory. An object with ``write`` is
+        used as is.
     """
 
     def __init__(self, name: str, logfile: Any = None, trajectory: Any = None):
@@ -102,14 +102,8 @@ class OracleObservers:
             return None
         if isinstance(trajectory, os.PathLike):
             trajectory = os.fspath(trajectory)
-        if isinstance(trajectory, str) and trajectory.endswith(".con"):
-            handle = ConTrajectoryWriter(trajectory)
-            self._owned.append(handle)
-            return handle
         if isinstance(trajectory, str):
-            from ase.io import Trajectory
-
-            handle = Trajectory(trajectory, "w")
+            handle = ConTrajectoryWriter(trajectory)
             self._owned.append(handle)
             return handle
         return trajectory
@@ -119,12 +113,12 @@ class OracleObservers:
     ) -> None:
         """Call ``function(*args, **kwargs)`` every ``interval`` oracle calls.
 
-        As in ASE, an object with a ``write`` method (an open
-        ``Trajectory``) may stand in for the function. Its ``write`` is
-        called with the evaluated ``Atoms`` (energy and forces attached)
-        followed by ``args``, because the drivers do not move the caller's
-        ``Atoms`` during a run. Plain callables read the same geometry
-        from :attr:`last_atoms`.
+        As in ASE, an object with a ``write`` method may stand in for
+        the function. Its ``write`` is called with the evaluated
+        ``Atoms`` (energy and forces attached) followed by ``args``,
+        because the drivers do not move the caller's ``Atoms`` during a
+        run. Plain callables read the same geometry from
+        :attr:`last_atoms`.
         """
         interval = int(interval)
         if interval < 1:

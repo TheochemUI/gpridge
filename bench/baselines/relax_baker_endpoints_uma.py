@@ -125,6 +125,22 @@ def relax_rgmin(atoms, fmax: float, steps: int) -> tuple[int, str]:
     return int(report["steps"]), "rgmin.LBFGS"
 
 
+def _con_io():
+    import importlib
+
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        nested = parent / "scripts" / "con_io.py"
+        if nested.is_file():
+            folder = str(nested.parent)
+            if folder not in sys.path:
+                sys.path.insert(0, folder)
+            break
+    else:
+        raise ImportError("scripts/con_io.py was not found")
+    return importlib.import_module("con_io")
+
+
 def relax_one(
     con_in: Path,
     con_out: Path,
@@ -136,10 +152,10 @@ def relax_one(
     steps: int,
     minimizer: str = "rgmin",
 ) -> dict:
-    from ase.io import read, write
     from ase.optimize import LBFGS
 
-    atoms = read(str(con_in))
+    io = _con_io()
+    atoms = io.read_structure(con_in)
     # A wrong multiplicity is a different surface, so the parity check
     # runs before any force is evaluated.
     try:
@@ -183,7 +199,7 @@ def relax_one(
                 fmax_final = float(abs(atoms.get_forces()).max())
                 optimiser = "LBFGS+FIRE+LBFGS"
     rmsd = kabsch_rmsd(pinned_positions, atoms.get_positions())
-    write(str(con_out), atoms)
+    io.write_atoms(con_out, atoms)
     return {
         "input": str(con_in),
         "input_sha256": sha256_of(con_in),
