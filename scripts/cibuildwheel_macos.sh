@@ -1,7 +1,7 @@
 #!/bin/bash
 # OpenBLAS, libomp and libclang for the macOS wheel, and rustc 1.88.
-# The cargo wrapper runs in the crate directory so the vendored
-# .cargo/config.toml is the one cargo reads.
+# The cargo wrapper runs in the crate directory and uses the sdist's
+# subprojects/cargo-home, so the fetch does not touch the network.
 set -euo pipefail
 
 brew install openblas libomp llvm
@@ -25,7 +25,16 @@ for arg in "\$@"; do
 done
 if [ -n "\$manifest" ]; then
     cd "\$(dirname "\$manifest")" || exit 1
+    root=\$(pwd)
+    while [ "\$root" != "/" ]; do
+        if [ -d "\$root/subprojects/cargo-home" ]; then
+            export CARGO_HOME="\$root/subprojects/cargo-home"
+            break
+        fi
+        root=\$(dirname "\$root")
+    done
 fi
+export CARGO_HOME="\${CARGO_HOME:-\${HOME}/.cargo}"
 exec "\${HOME}/.cargo/bin/cargo" "\$@"
 EOF
 chmod 755 "${HOME}/.local/bin/cargo"
