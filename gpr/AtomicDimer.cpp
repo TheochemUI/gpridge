@@ -2811,10 +2811,17 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                             << refined.error << "); "
                             << (refused ? "the second is negative, the "
                                           "walk continues.\n"
-                                        : "the walk ends.\n");
+                                        : "the second is not negative.\n");
                     if (refused) pair_refused = true;
                 }
             }
+            // The model now holds the measured actions of the pair with
+            // their cross terms, and its second curvature can lie below
+            // the curvature measured along the earlier direction. The
+            // walk ends only when that model is still index one: a pair
+            // measured positive along an inexact direction has ended the
+            // walk where the complete stencil still found a negative
+            // second mode.
             if (!pair_refused && index_one_candidate()) {
                 converged = true;
                 break;
