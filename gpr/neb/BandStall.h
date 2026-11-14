@@ -32,15 +32,16 @@ struct BandForceStall {
 
 /// Outers the max force may sit still before the climb is stalled.
 ///
-/// Every interior image, and every polished degree of freedom, is one
-/// step of that window. The count is the band's own size: a short band
-/// with no polished subspace waits one step per interior image, and a
-/// local subspace waits one step per polished coordinate.
+/// The window is the longer of two band sizes. Every ordered pair of
+/// images is one step, since the worst force can sit on any image and
+/// be handed to any other. A polished subspace that is longer than that
+/// waits one step per polished coordinate instead.
 inline int bandStallWindow(int n_images, int polished_dofs) noexcept
 {
-    const int interior = n_images > 2 ? n_images - 2 : 1;
+    const int images = n_images > 1 ? n_images : 1;
+    const int pairs = images * (images - 1);
     const int polished = polished_dofs > 0 ? polished_dofs : 0;
-    return std::max(interior, std::max(polished, 1));
+    return std::max(pairs, std::max(polished, 1));
 }
 
 /// Remember `image` when it is the highest on the band and lower than the
