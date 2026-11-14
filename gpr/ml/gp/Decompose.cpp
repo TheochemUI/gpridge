@@ -1517,6 +1517,47 @@ bool GaussianProcessRegression::applyMeanHessianVectorHssvd(
     return hessian_vector.allFinite();
 }
 
+namespace {
+
+/// dest += left.transpose() * right.
+/// The products stay in double. The running sum is extended precision: a
+/// double GEMM of cancelling Hermite rows leaves an antisymmetric residual
+/// larger than the symmetry of this linear action, and an extended sum of
+/// those products does not.
+void extendedTransposeAdd(Eigen::MatrixXd& dest, const Eigen::MatrixXd& left,
+                          const Eigen::MatrixXd& right)
+{
+    const Eigen::Index n = left.rows();
+    const Eigen::Index m = left.cols();
+    const Eigen::Index k = right.cols();
+    if (n == 0 || m == 0 || k == 0) return;
+    const double term =
+        left.cwiseAbs().maxCoeff() * right.cwiseAbs().maxCoeff();
+    // A double sum of n products is off by at most n * eps * |term|.
+    // The two cross terms of this action are required to agree to 1e-10,
+    // the symmetry of the extended-precision accumulation. A GEMM whose
+    // error bound is already inside that agreement is the fast path.
+    const double roundoff = static_cast<double>(n) *
+                            std::numeric_limits<double>::epsilon() * term;
+    if (!(roundoff > 1e-10)) {
+        dest.noalias() += left.transpose() * right;
+        return;
+    }
+    Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic> sum(m, k);
+    sum.setZero();
+    for (Eigen::Index i = 0; i < n; ++i) {
+        for (Eigen::Index col = 0; col < k; ++col) {
+            const double coeff = right(i, col);
+            for (Eigen::Index row = 0; row < m; ++row)
+                sum(row, col) +=
+                    static_cast<long double>(left(i, row) * coeff);
+        }
+    }
+    dest += sum.cast<double>();
+}
+
+}  // namespace
+
 Eigen::MatrixXd hssvdHermiteCartesianAction(
     const Eigen::MatrixXd& jacobian, const Eigen::MatrixXd& residuals,
     const Eigen::MatrixXd& force_weights,
@@ -1531,7 +1572,7 @@ Eigen::MatrixXd hssvdHermiteCartesianAction(
     const Eigen::VectorXd energy_coeff = 4.0 * energy_kernel_weights;
     const Eigen::MatrixXd weighted_rv =
         (rv.array().colwise() * energy_coeff.array()).matrix();
-    desc_hv.noalias() += residuals.transpose() * weighted_rv;
+    extendedTransposeAdd(desc_hv, residuals, weighted_rv);
 
     const Eigen::MatrixXd gv = force_weights * vq;
     const Eigen::VectorXd force_g_scale = -4.0 * force_kernel_weights;
@@ -1543,8 +1584,8 @@ Eigen::MatrixXd hssvdHermiteCartesianAction(
         (gv.array().colwise() * force_g_scale.array() +
          rv.array().colwise() * force_rv_scale.array())
             .matrix();
-    desc_hv.noalias() += force_weights.transpose() * force_g_coeff;
-    desc_hv.noalias() += residuals.transpose() * force_r_coeff;
+    extendedTransposeAdd(desc_hv, force_weights, force_g_coeff);
+    extendedTransposeAdd(desc_hv, residuals, force_r_coeff);
     desc_hv.noalias() += -4.0 * force_kernel_residual_dot_sum * vq;
     return jacobian.transpose() * desc_hv;
 }
