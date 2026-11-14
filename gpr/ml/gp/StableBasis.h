@@ -576,6 +576,16 @@ public:
     {
         return last_kernel_factorize_driver_;
     }
+    /// Full DSYEVR calls. A repeated kernel and a bordered extension of a
+    /// cached spectrum do not increment this.
+    [[nodiscard]] int lapackRrrFullSolvesForTesting() const noexcept
+    {
+        return lapack_rrr_full_solves_;
+    }
+    [[nodiscard]] int lapackRrrExtensionsForTesting() const noexcept
+    {
+        return lapack_rrr_extensions_;
+    }
     bool usedLapackRrrValueRangeForTesting() const noexcept
     {
         return usedLapackRrrValueRange();
@@ -727,6 +737,11 @@ private:
     bool lapack_rrr_value_range_used_ = false;
     bool fast_kernel_eigensolver_used_ = false;
     const char* last_kernel_factorize_driver_ = "unset";
+    int lapack_rrr_full_solves_ = 0;
+    int lapack_rrr_extensions_ = 0;
+    Eigen::MatrixXd cached_spectrum_matrix_;
+    Eigen::VectorXd cached_spectrum_evals_;
+    Eigen::MatrixXd cached_spectrum_evecs_;
     double condition_number_ = 0.0;
 };
 
