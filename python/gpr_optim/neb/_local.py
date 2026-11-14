@@ -140,9 +140,7 @@ class GPLocalBand:
         atoms = self._atoms_at(band_coordinates)
         atoms.calc = self.calculator
         energy = float(atoms.get_potential_energy())
-        forces = np.asarray(
-            atoms.get_forces(apply_constraint=False), dtype=np.float64
-        )
+        forces = np.asarray(atoms.get_forces(apply_constraint=False), dtype=np.float64)
         return energy, (-forces[self._moving]).reshape(-1).copy()
 
     def config(self, fmax: float, steps: int, norm: Optional[str]) -> Any:
@@ -157,9 +155,7 @@ class GPLocalBand:
         cfg.atomic_numbers = [int(z) for z in self._numbers[self._moving]]
         cfg.moving_atoms = [True] * int(self._moving.size)
         cfg.frozen_positions = (
-            np.asarray(self._template.get_positions(), dtype=np.float64)[
-                self._frozen
-            ]
+            np.asarray(self._template.get_positions(), dtype=np.float64)[self._frozen]
             .reshape(-1)
             .copy()
         )
@@ -215,8 +211,7 @@ class GPLocalBand:
         self.max_energy_image = int(result.max_energy_image)
         self.energies = np.asarray(result.image_energies(), dtype=np.float64)
         self.images = [
-            self._atoms_at(result.image_positions(i))
-            for i in range(self.n_images + 2)
+            self._atoms_at(result.image_positions(i)) for i in range(self.n_images + 2)
         ]
         return self.converged
 
