@@ -55,6 +55,21 @@ def _assert_round_trip(frame, atoms):
     assert back.get_chemical_symbols() == atoms.get_chemical_symbols()
 
 
+def test_write_con_read_con_round_trips_a_known_force(tmp_path):
+    force = np.array([[0.25, -0.5, 0.125], [-0.25, 0.5, -0.125]])
+    atoms = [
+        readcon.Atom("Cu", 0.0, 0.0, 0.0, atom_id=0, fx=force[0, 0], fy=force[0, 1], fz=force[0, 2]),
+        readcon.Atom("H", 1.1, 0.0, 0.0, atom_id=1, fx=force[1, 0], fy=force[1, 1], fz=force[1, 2]),
+    ]
+    frame = readcon.ConFrame(cell=[10.0, 10.0, 10.0], angles=[90.0, 90.0, 90.0], atoms=atoms)
+    frame.set_energy(-1.5)
+    path = tmp_path / "known.con"
+    readcon.write_con(str(path), [frame])
+    restored = readcon.read_con(str(path))[0]
+    np.testing.assert_allclose(restored.forces_array(), force)
+    assert restored.energy == pytest.approx(-1.5)
+
+
 def test_write_atoms_keeps_energy_and_forces(tmp_path):
     atoms = _cu()
     path = tmp_path / "frame.con"
@@ -160,7 +175,8 @@ def test_inspect_neb_band_writes_energy_and_gradient_forces(tmp_path):
     inspector.write_reports(band, tmp_path / "out", reference, True)
     frames = readcon.read_con(str(tmp_path / "out" / "band.con"))
     assert [frame.energy for frame in frames] == pytest.approx([-1.5, -1.2])
-    np.testing.assert_allclose(frames[1].forces_array(), gradients[1])
+    # The stored column is the energy gradient. Forces are its negative.
+    np.testing.assert_allclose(frames[1].forces_array(), -gradients[1])
     assert frames[1].neb_bead == 1
     assert [atom.symbol for atom in frames[0].atoms] == ["Cu", "Cu"]
 

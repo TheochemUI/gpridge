@@ -179,9 +179,9 @@ def gradient_noise(raw, points, spacing, seed):
 
 
 def fifth_derivative(raw, points, h0):
-    """Largest |g^(5)| over points from a halving ladder of five-point Hessians.
+    """Largest abs(g^(5)) over points from a halving ladder of five-point Hessians.
 
-    Steps are h_j = h0 / 2^j. At each point Δ_j = max |D(h_j) - D(h_{j+1})|
+    Steps are h_j = h0 / 2^j. At each point Δ_j = max abs(D(h_j) - D(h_{j+1}))
     and the observed order is o_j = log2(Δ_j / Δ_{j+1}). Δ_j is clean when
     o_{j-1} and o_j both round to 4, the order of the stencil. Halving stops
     once every point has a run of clean differences followed by an order
