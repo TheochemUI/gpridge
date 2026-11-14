@@ -341,7 +341,23 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 exit_code = 2;
                 this->failedOptim = false;
                 break;
-            } else {
+            }
+            // Unlimited SCG has no iteration budget. An accepted step that
+            // leaves the objective inside its tolerance and does not reduce
+            // the gradient is a plateau; another step repeats it.
+            if (objective_converged && !solution_converged &&
+                settings.common.max_iter == 0) {
+                const double old_norm = r.norm();
+                const double new_norm = r_new.norm();
+                const double band =
+                    old_norm * std::sqrt(std::numeric_limits<double>::epsilon());
+                if (new_norm + band >= old_norm) {
+                    exit_code = 2;
+                    this->failedOptim = false;
+                    break;
+                }
+            }
+            {
                 // The observed objective range sets the relative change scale
                 // independently of any additive likelihood constant.
                 // Update variables for new position

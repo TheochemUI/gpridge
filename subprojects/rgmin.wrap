@@ -5,6 +5,7 @@ url = https://github.com/OmniPotentRPC/rgmin.git
 # caller's rho and H0. feat/lbfgs-direction 0e9277d is a different line:
 # it is not based on fb3a852, and it recomputes rho.
 revision = aa9495dcfee8f186b821230ec02ecca7560855ea
+diff_files = rgmin/scg-plateau-stop.patch
 
 [provide]
 dependency_names = rgmin
