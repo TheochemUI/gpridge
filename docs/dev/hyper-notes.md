@@ -130,9 +130,10 @@ different binary: Grignard saddle 545 calls and oxirane saddle 280 calls,
 both ending first order. Neither pair is the baseline below. The baseline
 is the `mle` column measured on this binary.
 
-Rows below are only stages whose log has finished. `exit 2` is `gprn`'s
-not-converged status. An empty cell has not been run to completion on this
-tree.
+Rows below are only stages whose log has finished. Exit 2 is the driver's
+non-success status: `gprn` uses it when the search does not converge, and
+`gprd` used it when the Cartesian stencil did not certify a first-order
+saddle. An empty cell has not been run to completion on this tree.
 
 | cell | stage | estimator | oracle calls | GP/host s | wall s | exit | certificate |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -141,10 +142,17 @@ tree.
 | 16_oxirane | band | mle | 47 to convergence | 55.7496 | 68.0 | 0 | holds, leak 0.638153, residual 0.116923, tol 0.1 eV/Å |
 | 16_oxirane | saddle | mle | 483 dimer total |  | 95.3 | 0 | final first_order=1 higher_order=0 (an earlier stencil was first_order=0) |
 | 11_grignard | band | map | 54 on the convergence line | 1852.27 | 1876.3 | 2 | FAILS, leak 0.0282933, residual 8.75901, tol 0.1 eV/Å; Converged: no |
+| 11_grignard | saddle | map | 1540 dimer total |  | 31074.6 | 0 | final first_order=1 higher_order=0 (an earlier stencil was first_order=0) |
+| 16_oxirane | band | map | 82 to convergence | 251.453 | 276.6 | 0 | holds, leak 0.269872, residual 0.15234, tol 0.1 eV/Å |
+| 16_oxirane | saddle | map | 176 dimer total |  | 57.1 | 2 | first_order=0 higher_order=0; Cartesian stencil does not certify a first-order saddle |
 
 `map` on the Grignard band spends one inner relaxation on 159698 accepted
-steps and does not converge. It uses more oracle calls than `mle` and loses
-the band certificate. It is not a default.
+steps and does not converge. Against `mle` it uses more band calls on both
+cells (54 vs 41, 82 vs 47). The Grignard saddle keeps a final first-order
+stencil and uses 1540 dimer calls against 760. The oxirane saddle uses 176
+dimer calls against 483 and loses the first-order certificate. The oxirane
+band index test logged `Index-1: no`; those 10 calls are not in the 82.
+`map` is not a default.
 
 ### First five outer iterations
 
@@ -165,9 +173,13 @@ An outer with no `[gp_oie]` line is omitted rather than filled in.
 | 11_grignard | map | 1 | 33 | 26.2919 | 72.0966 | 1 |
 | 11_grignard | map | 3 | 35 | 13.2418 | 37.395 | 0 |
 | 11_grignard | map | 4 | 36 | 10.6461 | 29.0239 | 0 |
+| 16_oxirane | map | 0 | 21 | 11.0924 | 20.9491 | 1 |
+| 16_oxirane | map | 2 | 28 | 8.46271 | 29.5867 | 1 |
+| 16_oxirane | map | 3 | 32 | 19.0709 | 40.6284 | 1 |
 
 Grignard `mle` has no `[gp_oie]` line for outer 1. Oxirane `mle` has none
-for outers 1 and 4. Grignard `map` has none for outer 2.
+for outers 1 and 4. Grignard `map` has none for outer 2. Oxirane `map` has
+none for outers 1 and 4.
 
 Saddle rows are `Outer relaxation iteration` and the `Current Max is` line
 that precedes it. Oxirane `mle` logs only outers 0, 1, and 2 before the
@@ -184,11 +196,21 @@ steps as well.
 | 16_oxirane | mle | 0 | 2 | 0.0812404 |
 | 16_oxirane | mle | 1 | 3 | 0.117872 |
 | 16_oxirane | mle | 2 | 4 | 0.0877136 |
+| 11_grignard | map | 0 | 1 | 10.6893 |
+| 11_grignard | map | 1 | 2 | 4.61863 |
+| 11_grignard | map | 2 | 3 | 2.38541 |
+| 11_grignard | map | 3 | 4 | 3.56045 |
+| 11_grignard | map | 4 | 5 | 1.51515 |
+| 16_oxirane | map | 0 | 2 | 0.080438 |
+| 16_oxirane | map | 1 | 3 | 0.191228 |
+| 16_oxirane | map | 2 | 4 | 1.13998 |
 
-The default estimator stays `mle`. No finished estimator has cut oracle
-calls on every measured cell and kept a first-order certificate. The
-Grignard `map` saddle and the remaining estimators (`loo`, `loo-force`,
-`marginal`, `inla`, `physics`, and `map` on oxirane) are not in the table.
+Oxirane `map`, like oxirane `mle`, logs only outers 0, 1, and 2 before the
+force-tolerance path. The dimer totals count the later measured steps.
+
+The default estimator stays `mle`. `map` is finished on both cells and does
+not cut calls on every stage while keeping a first-order saddle. `loo`,
+`loo-force`, `marginal`, `inla`, and `physics` are not in the table yet.
 
 ## References
 
