@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.abspath("../../subprojects/doxyrest/sphinx"))
 
 # -- Project information -----------------------------------------------------
 project = "GPRidge"
-copyright = "2022--present, GPRidge developers"
+copyright = "Copyright (c) gpridge developers"
 author = "Rohit Goswami, Maxim Masterov, Satish Kamath"
 
 # The version line of project() in meson.build is the source of the version.
