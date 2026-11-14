@@ -1,11 +1,11 @@
 [wrap-file]
-directory = readcon-db-74d10e75d068a677e00eea0ed7169bd4592bcbd4
-# readcon-db at feat/global-dynamic-tls, pinned to readcon-core 0.23.2.
-# Select.exact_composition is rkrdb_select_campaign's formula argument.
-# The cdylib is built without initial-exec TLS.
-source_url = https://github.com/lode-org/readcon-db/archive/74d10e75d068a677e00eea0ed7169bd4592bcbd4.tar.gz
-source_filename = readcon-db-74d10e75d068a677e00eea0ed7169bd4592bcbd4.tar.gz
-source_hash = 63fea1b32edb5890883a372d2d95153d86f68a8c9da093054d99ca485ccb63cf
+directory = readcon-db-8c09078ef55210d5272bb0ca812c3d2ad25be2c8
+# fix/ingest-species-count. The cdylib turns on mimalloc
+# local_dynamic_tls. Select.exact_composition is rkrdb_select_campaign's
+# formula argument.
+source_url = https://github.com/lode-org/readcon-db/archive/8c09078ef55210d5272bb0ca812c3d2ad25be2c8.tar.gz
+source_filename = readcon-db-8c09078ef55210d5272bb0ca812c3d2ad25be2c8.tar.gz
+source_hash = 4985e7c77b00a8579632e5fb9673f08ed7cb7e6be311c727fafa6981f28cce0f
 
 [provide]
 dependency_names = readcon-db
