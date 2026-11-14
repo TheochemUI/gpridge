@@ -95,7 +95,7 @@ The flags shared with `gprn` have the same meaning there; see `cli_reference.md`
 | `--uncertainty-mode` | `MODE` | string | uncertainty-mode map\|bma\|laplace\|eb\|svgd |
 | `--hyperparameter-mode` | `MODE` | string | hyperparameter-mode scg\|inla\|map_lbfgs\|rgmin_scg\|rgmin:<method> (rgmin needs a build that links it; methods: lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg and the NLCG family) |
 | `--hyperparameter-objective` | `OBJ` | string | hyperparameter-objective nlml\|loo |
-| `--descriptor-metric` | `RANK` | int | descriptor-metric rank of U in diag(l^-2)+U S U^T; default 0, which keeps ARD |
+| `--descriptor-metric` | `RANK` | int | descriptor-metric rank of U in diag(l^-2)+U S U^T; default 0 keeps ARD |
 | `--variance-accept-tau` | `TAU` | float | variance-accept-tau |
 | `--variance-accept-tau-relative` | `TAU` | float | variance-accept-tau-relative |
 | `--theta-shift-skip-tol` | `TOL` | float | theta-shift-skip-tol |

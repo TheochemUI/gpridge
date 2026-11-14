@@ -18,6 +18,7 @@
 #include "../../auxiliary/Gradient.h"
 #include "../../auxiliary/InverseDistanceDescriptor.h"
 #include "../../covariance_functions/SexpatCF.h"
+#include "../../numerics/DecisionBand.h"
 #include "../../structures/Structures.h"
 #include "../GaussianProcessRegression.h"
 
@@ -90,6 +91,59 @@ void oneConfiguration(const RowMatrix& positions, Eigen::Index row,
 }
 
 }  // namespace
+
+Eigen::MatrixXd activeSubspaceBasis(const FeatureColumns& frame,
+                                  const Eigen::MatrixXd& cartesian_gradients,
+                                  int rank)
+{
+    if (!frame.ok || rank < 1 || frame.q_left.rows() < 1 ||
+        cartesian_gradients.rows() != frame.q_left.rows()) {
+        return {};
+    }
+    const Eigen::Index dimension = frame.q_left.cols();
+    const Eigen::Index dof = cartesian_gradients.cols();
+    const Eigen::Index configs = frame.q_left.rows();
+    if (dimension < 1 || dof < 1 ||
+        static_cast<Eigen::Index>(frame.j_left.size()) < dof) {
+        return {};
+    }
+    Eigen::MatrixXd covariance = Eigen::MatrixXd::Zero(dimension, dimension);
+    Eigen::MatrixXd jacobian(dimension, dof);
+    for (Eigen::Index config = 0; config < configs; ++config) {
+        for (Eigen::Index coord = 0; coord < dof; ++coord) {
+            const Eigen::MatrixXd& slice =
+                frame.j_left[static_cast<std::size_t>(coord)];
+            if (slice.rows() != configs || slice.cols() != dimension) return {};
+            jacobian.col(coord) = slice.row(config).transpose();
+        }
+        const Eigen::VectorXd force = cartesian_gradients.row(config).transpose();
+        if (!force.allFinite() || !jacobian.allFinite()) continue;
+        // Minimum-norm descriptor gradient: J^T v ≈ ∇_x E.
+        Eigen::JacobiSVD<Eigen::MatrixXd> svd(
+            jacobian.transpose(), Eigen::ComputeThinU | Eigen::ComputeThinV);
+        const Eigen::VectorXd descriptor_gradient = svd.solve(force);
+        if (!descriptor_gradient.allFinite() ||
+            descriptor_gradient.squaredNorm() == 0.0) {
+            continue;
+        }
+        covariance.noalias() +=
+            descriptor_gradient * descriptor_gradient.transpose();
+    }
+    if (covariance.squaredNorm() == 0.0) return {};
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(covariance);
+    if (solver.info() != Eigen::Success) return {};
+    const Eigen::Index available =
+        std::min<Eigen::Index>(rank, solver.eigenvectors().cols());
+    Eigen::MatrixXd basis = Eigen::MatrixXd::Zero(dimension, rank);
+    // SelfAdjointEigenSolver orders eigenvalues ascending.
+    for (Eigen::Index column = 0; column < available; ++column) {
+        basis.col(column) = solver.eigenvectors().col(
+            solver.eigenvectors().cols() - 1 - column);
+    }
+    for (Eigen::Index column = available; column < rank; ++column)
+        basis(column % dimension, column) = 1.0;
+    return basis;
+}
 
 bool lowRankMetricActive(const Eigen::MatrixXd& U,
                          const Eigen::MatrixXd& S) noexcept
@@ -788,20 +842,27 @@ void GaussianProcessRegression::fitDescriptorMetric(
     const int rank = static_cast<int>(
         std::min<Eigen::Index>(descriptor_metric_rank_, dimension));
     if (rank < 1) return;
-    if (descriptor_metric_.U.rows() != dimension ||
-        descriptor_metric_.U.cols() != rank) {
-        Eigen::MatrixXd centered =
-            frame.q_left.rowwise() - frame.q_left.colwise().mean();
-        Eigen::JacobiSVD<Eigen::MatrixXd> svd(
-            centered, Eigen::ComputeThinV);
-        Eigen::MatrixXd basis = Eigen::MatrixXd::Zero(dimension, rank);
-        const Eigen::Index available = std::min<Eigen::Index>(rank, svd.matrixV().cols());
-        basis.leftCols(available) = svd.matrixV().leftCols(available);
-        for (Eigen::Index column = available; column < rank; ++column) {
-            basis(column % dimension, column) = 1.0;
+    const bool new_subspace = descriptor_metric_.U.rows() != dimension ||
+                              descriptor_metric_.U.cols() != rank ||
+                              !lowRankMetricActive(descriptor_metric_.U,
+                                                   descriptor_metric_.S);
+    if (new_subspace) {
+        Eigen::MatrixXd gradients = observation.G;
+        Eigen::MatrixXd basis = activeSubspaceBasis(frame, gradients, rank);
+        if (basis.rows() != dimension || basis.cols() != rank) {
+            Eigen::MatrixXd centered =
+                frame.q_left.rowwise() - frame.q_left.colwise().mean();
+            Eigen::JacobiSVD<Eigen::MatrixXd> svd(centered,
+                                                  Eigen::ComputeThinV);
+            basis = Eigen::MatrixXd::Zero(dimension, rank);
+            const Eigen::Index available =
+                std::min<Eigen::Index>(rank, svd.matrixV().cols());
+            basis.leftCols(available) = svd.matrixV().leftCols(available);
+            for (Eigen::Index column = available; column < rank; ++column)
+                basis(column % dimension, column) = 1.0;
         }
         descriptor_metric_.U = stiefelRetract(basis, StiefelRetraction::Qr);
-        descriptor_metric_.S = 1e-4 * Eigen::MatrixXd::Identity(rank, rank);
+        descriptor_metric_.S = Eigen::MatrixXd::Zero(rank, rank);
         descriptor_metric_.momentum_U =
             Eigen::MatrixXd::Zero(dimension, rank);
         descriptor_metric_.momentum_S = Eigen::MatrixXd::Zero(rank, rank);
@@ -837,11 +898,6 @@ void GaussianProcessRegression::fitDescriptorMetric(
         }
         return;
     }
-    if (!lowRankMetricActive(descriptor_metric_.U, descriptor_metric_.S)) {
-        descriptor_metric_.S =
-            1e-4 * Eigen::MatrixXd::Identity(rank, rank);
-        descriptor_metric_.momentum_S = Eigen::MatrixXd::Zero(rank, rank);
-    }
     // The baseline is the ARD kernel. A metric kept from the previous
     // archive is judged against that, and is not cleared merely because a
     // further step fails to move it.
@@ -849,17 +905,77 @@ void GaussianProcessRegression::fitDescriptorMetric(
     const double baseline =
         evaluateEnergy(parameters, design, channels, targets);
     if (!std::isfinite(baseline)) return;
+    // Same band the search uses for a posterior-derived comparison. A
+    // smaller gap is the rounding of the evidence, not a better model.
+    const double evidence_margin = gpr::numerics::posteriorIndeterminateBand(
+        std::max(1.0, std::abs(baseline)));
 #ifndef GPR_HAVE_RGMIN_MANIFOLD
     constexpr SpdGeometry geometry = SpdGeometry::LogEuclidean;
 #endif
     double last = baseline;
     bool improved = false;
-    if (lowRankMetricActive(descriptor_metric_.U, descriptor_metric_.S)) {
+    if (!lowRankMetricActive(descriptor_metric_.U, descriptor_metric_.S)) {
+        const Eigen::VectorXd lengths = sexpat_cov_func->getLengthScaleRef();
+        const std::vector<int> feature_types =
+            InverseDistanceDescriptor::featurePairtypes(
+                atoms_config, sexpat_cov_func->farFieldRadius());
+        std::vector<double> ratios;
+        const Eigen::Index configs = frame.q_left.rows();
+        const Eigen::Index stride = std::max<Eigen::Index>(1, configs / 12);
+        for (Eigen::Index i = 0; i < configs; i += stride) {
+            for (Eigen::Index j = i + stride; j < configs; j += stride) {
+                const Eigen::VectorXd delta =
+                    frame.q_left.row(i).transpose() -
+                    frame.q_left.row(j).transpose();
+                double ard = 0.0;
+                for (Eigen::Index feature = 0; feature < delta.size();
+                     ++feature) {
+                    double length = 1.0;
+                    if (feature < static_cast<Eigen::Index>(feature_types.size())) {
+                        const int type =
+                            feature_types[static_cast<std::size_t>(feature)];
+                        if (type >= 0 && type < lengths.size() &&
+                            lengths(type) > 0.0) {
+                            length = lengths(type);
+                        }
+                    }
+                    ard += std::pow(delta(feature) / length, 2.0);
+                }
+                const double projected =
+                    (descriptor_metric_.U.transpose() * delta).squaredNorm();
+                if (projected > 1e-18 && ard > 0.0) ratios.push_back(ard / projected);
+            }
+        }
+        double scale = 1.0;
+        if (!ratios.empty()) {
+            const auto middle = ratios.begin() + static_cast<std::ptrdiff_t>(ratios.size() / 2);
+            std::nth_element(ratios.begin(), middle, ratios.end());
+            if (*middle > 0.0 && std::isfinite(*middle)) scale = *middle;
+        }
+        Eigen::MatrixXd best_S = scale * Eigen::MatrixXd::Identity(rank, rank);
+        for (const double factor: {0.1, 0.3, 1.0, 3.0, 10.0}) {
+            descriptor_metric_.S =
+                (factor * scale) * Eigen::MatrixXd::Identity(rank, rank);
+            sexpat_cov_func->setLowRankMetric(descriptor_metric_.U,
+                                              descriptor_metric_.S);
+            const double trial =
+                evaluateEnergy(parameters, design, channels, targets);
+            if (std::isfinite(trial) && trial < last - evidence_margin) {
+                last = trial;
+                improved = true;
+                best_S = descriptor_metric_.S;
+            }
+        }
+        descriptor_metric_.S = best_S;
+        if (!improved) last = baseline;
+        sexpat_cov_func->setLowRankMetric(descriptor_metric_.U,
+                                          descriptor_metric_.S);
+    } else {
         sexpat_cov_func->setLowRankMetric(descriptor_metric_.U,
                                           descriptor_metric_.S);
         const double warm =
             evaluateEnergy(parameters, design, channels, targets);
-        if (std::isfinite(warm) && warm < baseline - 1e-8) {
+        if (std::isfinite(warm) && warm < baseline - evidence_margin) {
             last = warm;
             improved = true;
         }
@@ -990,7 +1106,7 @@ void GaussianProcessRegression::fitDescriptorMetric(
             sexpat_cov_func->setLowRankMetric(U_new, S_new);
             const double trial =
                 evaluateEnergy(parameters, design, channels, targets);
-            if (std::isfinite(trial) && trial < last - 1e-8) {
+            if (std::isfinite(trial) && trial < last - evidence_margin) {
                 DescriptorMetricPoint transported = descriptor_metric_;
 #ifdef GPR_HAVE_RGMIN_MANIFOLD
                 if (!rgminTransport(descriptor_metric_.U, descriptor_metric_.S,
@@ -1023,7 +1139,7 @@ void GaussianProcessRegression::fitDescriptorMetric(
         }
         if (!accepted) break;
     }
-    if (!improved || !(last < baseline - 1e-8)) {
+    if (!improved || !(last < baseline - evidence_margin)) {
         sexpat_cov_func->clearLowRankMetric();
         descriptor_metric_.S.setZero();
     } else {

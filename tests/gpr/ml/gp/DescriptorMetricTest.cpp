@@ -35,6 +35,23 @@ gpr::Coord pairPositions()
 
 }  // namespace
 
+TEST(DescriptorMetric, ActiveSubspaceFollowsTheObservedGradient)
+{
+    gpr::FeatureColumns frame;
+    frame.ok = true;
+    frame.q_left = Eigen::MatrixXd::Zero(2, 3);
+    frame.j_left.assign(1, Eigen::MatrixXd::Zero(2, 3));
+    frame.j_left[0].col(0).setOnes();
+    Eigen::MatrixXd gradients(2, 1);
+    gradients << 1.0, -2.0;
+    const Eigen::MatrixXd basis = gpr::activeSubspaceBasis(frame, gradients, 1);
+    ASSERT_EQ(basis.rows(), 3);
+    ASSERT_EQ(basis.cols(), 1);
+    EXPECT_NEAR(std::abs(basis(0, 0)), 1.0, 1e-8);
+    EXPECT_NEAR(basis(1, 0), 0.0, 1e-8);
+    EXPECT_NEAR(basis(2, 0), 0.0, 1e-8);
+}
+
 TEST(DescriptorMetric, QrRetractionIsOrthonormalWithPositiveDiagonal)
 {
     Eigen::MatrixXd seed = Eigen::MatrixXd::Random(6, 2);

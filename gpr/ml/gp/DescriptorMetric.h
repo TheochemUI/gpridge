@@ -61,6 +61,14 @@ struct FeatureColumns {
     bool ok = false;
 };
 
+// Leading eigenvectors of the observed-gradient outer product in
+// descriptor space. Each column of `cartesian_gradients` is one Cartesian
+// coordinate and each row is one configuration. An empty result means the
+// gradients do not determine a subspace.
+[[nodiscard]] Eigen::MatrixXd activeSubspaceBasis(
+    const FeatureColumns& frame, const Eigen::MatrixXd& cartesian_gradients,
+    int rank);
+
 [[nodiscard]] FeatureColumns descriptorFeatures(
     const Eigen::Ref<const Eigen::Matrix<double, Eigen::Dynamic,
                                           Eigen::Dynamic, Eigen::RowMajor>>&

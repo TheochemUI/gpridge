@@ -75,10 +75,13 @@ mean of the identified lengths supplies the diagonal of `M` for that
 average. The next outer fit reuses `U`, `S` and the transported momentum
 when the feature dimension still matches.
 
-`--descriptor-metric` defaults to 0 on `gprn` and `gprd`, which keeps the
-ARD kernel. Rank 3 is a negative result on the published Baker cells: it
-moves several searches by far more than the run-to-run spread, so it stays
-off. The C API adds `gpr_descriptor_metric_options_t` and
-`gpr_descriptor_metric_t` with `struct_size` (ABI minor 8 on this tree).
-Python `set_descriptor_metric` / `descriptor_metric` and the Fortran
-`set_descriptor_metric` type-bound procedure call the same option.
+`U` is the leading eigenvectors of the observed-gradient outer product in
+descriptor space. `S` is a scale along that subspace, accepted when it
+lowers the negative log marginal likelihood by more than `sqrt(eps)` times
+the magnitude of that evidence. `--descriptor-metric` stays at 0. Rank 3 is
+a negative result: once `S` is kept, several Baker cells move by far more
+than the run-to-run spread. The C API adds
+`gpr_descriptor_metric_options_t` and `gpr_descriptor_metric_t` with
+`struct_size` (ABI minor 8 on this tree). Python `set_descriptor_metric` /
+`descriptor_metric` and the Fortran `set_descriptor_metric` type-bound
+procedure call the same option.
