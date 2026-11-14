@@ -3653,6 +3653,7 @@ private:
     HyperparameterObjectiveMode hyperparameter_objective_mode_ =
         HyperparameterObjectiveMode::NLML;
     int descriptor_metric_rank_ = 0;
+    Eigen::Index descriptor_metric_fit_rows_ = -1;
     bool descriptor_metric_completion_ = false;
     bool descriptor_metric_completion_accepted_ = false;
     DescriptorMetricPoint descriptor_metric_;

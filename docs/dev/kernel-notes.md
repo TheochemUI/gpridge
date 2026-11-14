@@ -75,8 +75,10 @@ mean of the identified lengths supplies the diagonal of `M` for that
 average. The next outer fit reuses `U`, `S` and the transported momentum
 when the feature dimension still matches.
 
-`--descriptor-metric` is off unless it is set. The C API adds
-`gpr_descriptor_metric_options_t` and `gpr_descriptor_metric_t` with
-`struct_size` (ABI 1.3). Python `set_descriptor_metric` /
-`descriptor_metric` and the Fortran `set_descriptor_metric` type-bound
-procedure call the same option.
+`--descriptor-metric` defaults to 0 on `gprn` and `gprd`, which keeps the
+ARD kernel. Rank 3 is a negative result on the published Baker cells: it
+moves several searches by far more than the run-to-run spread, so it stays
+off. The C API adds `gpr_descriptor_metric_options_t` and
+`gpr_descriptor_metric_t` with `struct_size` (ABI minor 8 on this tree).
+Python `set_descriptor_metric` / `descriptor_metric` and the Fortran
+`set_descriptor_metric` type-bound procedure call the same option.

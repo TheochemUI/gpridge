@@ -10,6 +10,9 @@
 #include <Eigen/SVD>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <fstream>
 #include <limits>
 
 #include "../../auxiliary/Gradient.h"
@@ -761,6 +764,7 @@ void GaussianProcessRegression::setDescriptorMetricRank(int rank) noexcept
     if (rank < 0) rank = 0;
     if (rank > 3) rank = 3;
     descriptor_metric_rank_ = rank;
+    descriptor_metric_fit_rows_ = -1;
     if (!sexpat_cov_func) return;
     sexpat_cov_func->setLowRankFeatureCapture(rank > 0);
     if (rank == 0) sexpat_cov_func->clearLowRankMetric();
@@ -823,6 +827,25 @@ void GaussianProcessRegression::fitDescriptorMetric(
             parameters(i + 1) = std::log(length(i));
         setParameters(parameters);
     }
+    if (descriptor_metric_fit_rows_ >= 0 &&
+        observation.R.rows() <= descriptor_metric_fit_rows_) {
+        if (lowRankMetricActive(descriptor_metric_.U, descriptor_metric_.S)) {
+            sexpat_cov_func->setLowRankMetric(descriptor_metric_.U,
+                                              descriptor_metric_.S);
+        } else {
+            sexpat_cov_func->clearLowRankMetric();
+        }
+        return;
+    }
+    if (!lowRankMetricActive(descriptor_metric_.U, descriptor_metric_.S)) {
+        descriptor_metric_.S =
+            1e-4 * Eigen::MatrixXd::Identity(rank, rank);
+        descriptor_metric_.momentum_S = Eigen::MatrixXd::Zero(rank, rank);
+    }
+    // The baseline is the ARD kernel. A metric kept from the previous
+    // archive is judged against that, and is not cleared merely because a
+    // further step fails to move it.
+    sexpat_cov_func->clearLowRankMetric();
     const double baseline =
         evaluateEnergy(parameters, design, channels, targets);
     if (!std::isfinite(baseline)) return;
@@ -831,30 +854,105 @@ void GaussianProcessRegression::fitDescriptorMetric(
 #endif
     double last = baseline;
     bool improved = false;
+    if (lowRankMetricActive(descriptor_metric_.U, descriptor_metric_.S)) {
+        sexpat_cov_func->setLowRankMetric(descriptor_metric_.U,
+                                          descriptor_metric_.S);
+        const double warm =
+            evaluateEnergy(parameters, design, channels, targets);
+        if (std::isfinite(warm) && warm < baseline - 1e-8) {
+            last = warm;
+            improved = true;
+        }
+    }
     for (int step = 0; step < 6; ++step) {
         sexpat_cov_func->setLowRankMetric(descriptor_metric_.U,
                                           descriptor_metric_.S);
-        Eigen::MatrixXd kernel;
-        if (!assembleJointKernel(*sexpat_cov_func, observation.R, kernel)) break;
-        const double noise =
-            (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2;
-        kernel.diagonal().array() += noise;
-        if (const_cov_fun) {
-            const Eigen::Index configs = observation.R.rows();
-            kernel.block(0, 0, configs, configs).array() +=
-                const_cov_fun->getConstSigma2();
-        }
-        Eigen::VectorXd alpha;
-        Eigen::MatrixXd inverse;
-        const double value = negativeLogMarginalLikelihood(
-            kernel, targets, &alpha, &inverse);
-        if (!std::isfinite(value) || alpha.size() != targets.size()) break;
-        const Eigen::MatrixXd weight =
-            0.5 * (alpha * alpha.transpose() - inverse);
         Eigen::MatrixXd gU, gS;
-        if (!metricEuclideanGradient(*sexpat_cov_func, observation.R, frame,
-                                     weight, gU, gS)) {
-            break;
+        bool have_gradient = false;
+        pairlocal::Geometry tile_geometry;
+        if (pairlocal::buildGeometry(atoms_config, observation.R, tile_geometry,
+                                     sexpat_cov_func->farFieldRadius()) &&
+            tile_geometry.n_conf == observation.R.rows()) {
+            const double scored =
+                evaluateEnergy(parameters, design, channels, targets);
+            const Eigen::Index tile = tile_geometry.dof + 1;
+            const Eigen::Index n = tile_geometry.n_conf * tile;
+            if (std::isfinite(scored) && L.rows() == n && b.size() == n) {
+                const Eigen::VectorXd solved =
+                    backend().back_solve(L, b);
+                const Eigen::MatrixXd inverse = backend().back_solve_mat(
+                    L, backend().forward_solve_mat(
+                           L, Eigen::MatrixXd::Identity(n, n)));
+                const pairlocal::Weights weights =
+                    pairlocal::weightsFromLogParameters(
+                        sexpat_cov_func->combineParameters(),
+                        tile_geometry.n_pt);
+                if (weights.valid && solved.size() == n &&
+                    inverse.rows() == n) {
+                    pairlocal::TileEvaluator evaluator(tile_geometry, weights);
+                    evaluator.adoptMetric(&descriptor_metric_.U,
+                                          &descriptor_metric_.S);
+                    gU = Eigen::MatrixXd::Zero(descriptor_metric_.U.rows(),
+                                               descriptor_metric_.U.cols());
+                    gS = Eigen::MatrixXd::Zero(descriptor_metric_.S.rows(),
+                                               descriptor_metric_.S.cols());
+                    Eigen::MatrixXd tile_weight(tile, tile);
+                    const auto channel_of = [&](Eigen::Index row) {
+                        if (!has_training_permutation_ ||
+                            row >= static_cast<Eigen::Index>(
+                                       training_permutation_.inv_perm.size()))
+                            return row;
+                        return static_cast<Eigen::Index>(
+                            training_permutation_.inv_perm[static_cast<std::size_t>(
+                                row)]);
+                    };
+                    for (Eigen::Index i = 0; i < tile_geometry.n_conf; ++i) {
+                        for (Eigen::Index j = 0; j < tile_geometry.n_conf;
+                             ++j) {
+                            for (Eigen::Index c = 0; c < tile; ++c) {
+                                const Eigen::Index left =
+                                    channel_of(c * tile_geometry.n_conf + i);
+                                for (Eigen::Index cc = 0; cc < tile; ++cc) {
+                                    const Eigen::Index right = channel_of(
+                                        cc * tile_geometry.n_conf + j);
+                                    tile_weight(c, cc) =
+                                        0.5 * (solved(left) * solved(right) -
+                                               inverse(left, right));
+                                }
+                            }
+                            evaluator.prepare(i, j);
+                            evaluator.accumulateMetricDerivative(
+                                tile_weight, gU, gS);
+                        }
+                    }
+                    gS = 0.5 * (gS + gS.transpose());
+                    have_gradient = gU.allFinite() && gS.allFinite();
+                }
+            }
+        }
+        if (!have_gradient) {
+            Eigen::MatrixXd kernel;
+            if (!assembleJointKernel(*sexpat_cov_func, observation.R, kernel))
+                break;
+            const double noise =
+                (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2;
+            kernel.diagonal().array() += noise;
+            if (const_cov_fun) {
+                const Eigen::Index configs = observation.R.rows();
+                kernel.block(0, 0, configs, configs).array() +=
+                    const_cov_fun->getConstSigma2();
+            }
+            Eigen::VectorXd alpha;
+            Eigen::MatrixXd inverse;
+            const double value = negativeLogMarginalLikelihood(
+                kernel, targets, &alpha, &inverse);
+            if (!std::isfinite(value) || alpha.size() != targets.size()) break;
+            const Eigen::MatrixXd weight =
+                0.5 * (alpha * alpha.transpose() - inverse);
+            if (!metricEuclideanGradient(*sexpat_cov_func, observation.R, frame,
+                                         weight, gU, gS)) {
+                break;
+            }
         }
         Eigen::MatrixXd direction_U, direction_S;
 #ifdef GPR_HAVE_RGMIN_MANIFOLD
@@ -931,6 +1029,23 @@ void GaussianProcessRegression::fitDescriptorMetric(
     } else {
         sexpat_cov_func->setLowRankMetric(descriptor_metric_.U,
                                           descriptor_metric_.S);
+    }
+    descriptor_metric_fit_rows_ = observation.R.rows();
+    if (const char* dump = std::getenv("GPR_METRIC_DUMP")) {
+        std::ofstream fit(std::string(dump) + "/fit.txt", std::ios::app);
+        if (fit) {
+            fit.setf(std::ios::scientific);
+            fit.precision(17);
+            const double smax = descriptor_metric_.S.size() == 0
+                                    ? 0.0
+                                    : descriptor_metric_.S.cwiseAbs().maxCoeff();
+            fit << "rows " << observation.R.rows() << " improved "
+                << (improved ? 1 : 0) << " active "
+                << (sexpat_cov_func->lowRankMetricActive() ? 1 : 0)
+                << " baseline " << baseline << " last " << last << " smax "
+                << smax << " lengths "
+                << sexpat_cov_func->getLengthScaleRef().transpose() << '\n';
+        }
     }
     const bool observed_channels =
         channels.size() == targets.size() && observation.R.cols() > 0 &&

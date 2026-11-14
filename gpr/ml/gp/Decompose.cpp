@@ -759,6 +759,9 @@ bool GaussianProcessRegression::assembleHssvdDualTrainingKernelDistributed(
         (void)tiles.prepare(sexpat_cov_func->getConfInfo(),
                             sexpat_cov_func->combineParameters(), x_tiled,
                             tile_size, tile_ind);
+        if (sexpat_cov_func->lowRankMetricActive())
+            tiles.adoptMetric(&sexpat_cov_func->lowRankU(),
+                              &sexpat_cov_func->lowRankS());
     for (Index_t obs_i = 0; obs_i < n_tiles; ++obs_i) {
         const int row_start = static_cast<int>(obs_i * tile_size);
         const EigenMatrix x_tile_i = x_tiled.middleRows(row_start, tile_size);
@@ -2355,6 +2358,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             (void)tiles.prepare(sexpat_cov_func->getConfInfo(),
                                 sexpat_cov_func->combineParameters(), x_tiled,
                                 obs_tile_size, tile_ind);
+            if (sexpat_cov_func->lowRankMetricActive())
+                tiles.adoptMetric(&sexpat_cov_func->lowRankU(),
+                                  &sexpat_cov_func->lowRankS());
 
         for (Index_t obs_i = first_obs; obs_i < n_obs; ++obs_i) {
             const int row_start = static_cast<int>(obs_i * obs_tile_size);

@@ -10,6 +10,7 @@
 #include "gpr/auxiliary/InverseDistanceDescriptor.h"
 #include "gpr/covariance_functions/SexpatCF.h"
 #include "gpr/ml/gp/DescriptorMetric.h"
+#include "gpr/ml/gp/PairLocalKernel.h"
 
 namespace {
 
@@ -301,4 +302,130 @@ TEST(DescriptorMetric, BackfillUsesThePosteriorAndTheLowRankMarginal)
     gpr::backfillLengthScales(length, variance, types, U, S);
     EXPECT_NEAR(length(0), 1.0, 1e-12);
     EXPECT_GT(length(1), 0.2);
+}
+
+TEST(DescriptorMetric, BackfillWritesTheLiveLengthScales)
+{
+    gpr::SexpatCF kernel;
+    kernel.setConfInfo(twoAtoms());
+    kernel.getLengthScaleRef().resize(1, 2);
+    Eigen::VectorXd parameters(3);
+    parameters << 0.0, std::log(1.0), std::log(0.2);
+    kernel.setParameters(parameters);
+    EXPECT_NEAR(kernel.getLengthScaleRef()(0), 1.0, 1e-12);
+    EXPECT_NEAR(kernel.getLengthScaleRef()(1), 0.2, 1e-12);
+    Eigen::VectorXd length(2);
+    length << kernel.getLengthScaleRef()(0), kernel.getLengthScaleRef()(1);
+    Eigen::VectorXd variance(2);
+    variance << 0.01, 4.0;
+    Eigen::MatrixXd U(3, 1);
+    U << 0.0, 1.0, 0.0;
+    Eigen::MatrixXd S(1, 1);
+    S << 3.0;
+    gpr::backfillLengthScales(length, variance, {0, 1, 1}, U, S);
+    EXPECT_NEAR(kernel.getLengthScaleRef()(1), 0.2, 1e-12);
+    parameters(1) = std::log(length(0));
+    parameters(2) = std::log(length(1));
+    kernel.setParameters(parameters);
+    EXPECT_NEAR(kernel.getLengthScaleRef()(0), length(0), 1e-12);
+    EXPECT_NEAR(kernel.getLengthScaleRef()(1), length(1), 1e-12);
+    EXPECT_GT(length(1), 0.2);
+}
+
+TEST(DescriptorMetric, OffDiagonalMetricChangesTheProductionPosterior)
+{
+    gpr::pairlocal::Geometry train;
+    ASSERT_TRUE(gpr::pairlocal::buildGeometry(twoAtoms(), pairPositions(), train,
+                                              0.0));
+    gpr::Coord query(1, pairPositions().cols());
+    query.row(0) << 0.02, -0.03, 0.01, 1.05, 0.2, -0.04;
+    gpr::pairlocal::Geometry query_geometry;
+    ASSERT_TRUE(gpr::pairlocal::buildGeometry(twoAtoms(), query, query_geometry,
+                                              0.0));
+    Eigen::VectorXd theta(2);
+    theta << 0.0, std::log(0.7);
+    const gpr::pairlocal::Weights weights =
+        gpr::pairlocal::weightsFromLogParameters(theta, train.n_pt);
+    ASSERT_TRUE(weights.valid);
+    const Eigen::Index tile = train.dof + 1;
+    const Eigen::Index n = train.n_conf * tile;
+    auto assemble = [&](const Eigen::MatrixXd* U, const Eigen::MatrixXd* S,
+                        Eigen::MatrixXd& joint, Eigen::VectorXd& cross) {
+        gpr::pairlocal::TileEvaluator evaluator(train, weights);
+        if (U != nullptr) evaluator.adoptMetric(U, S);
+        joint.setZero(n, n);
+        Eigen::MatrixXd block;
+        for (Eigen::Index i = 0; i < train.n_conf; ++i) {
+            for (Eigen::Index j = 0; j < train.n_conf; ++j) {
+                evaluator.prepare(i, j);
+                evaluator.tile(0, block);
+                for (Eigen::Index c = 0; c < tile; ++c)
+                    for (Eigen::Index cc = 0; cc < tile; ++cc)
+                        joint(c * train.n_conf + i, cc * train.n_conf + j) =
+                            block(c, cc);
+            }
+        }
+        joint.diagonal().array() += 1e-8;
+        gpr::pairlocal::TileEvaluator cross_tile(query_geometry, train, weights);
+        if (U != nullptr) cross_tile.adoptMetric(U, S);
+        cross.setZero(n);
+        cross_tile.prepare(0, 0);
+        cross_tile.tile(0, block);
+        for (Eigen::Index c = 0; c < tile; ++c)
+            cross(c * train.n_conf + 0) = block(0, c);
+        cross_tile.prepare(0, 1);
+        cross_tile.tile(0, block);
+        for (Eigen::Index c = 0; c < tile; ++c)
+            cross(c * train.n_conf + 1) = block(0, c);
+    };
+    Eigen::VectorXd y = Eigen::VectorXd::Zero(n);
+    y(0) = 0.4;
+    y(1) = -0.3;
+    Eigen::MatrixXd plain_joint, metric_joint;
+    Eigen::VectorXd plain_cross, metric_cross;
+    assemble(nullptr, nullptr, plain_joint, plain_cross);
+    Eigen::MatrixXd U(train.pairs.size(), 1);
+    U.setZero();
+    U(0, 0) = 1.0;
+    Eigen::MatrixXd S(1, 1);
+    S << 4.0;
+    assemble(&U, &S, metric_joint, metric_cross);
+    const double plain_mean =
+        plain_cross.dot(plain_joint.ldlt().solve(y));
+    const double metric_mean =
+        metric_cross.dot(metric_joint.ldlt().solve(y));
+    EXPECT_GT(std::abs(metric_mean - plain_mean), 1e-8);
+
+    gpr::pairlocal::TileEvaluator check(train, weights);
+    check.adoptMetric(&U, &S);
+    check.prepare(0, 1);
+    Eigen::MatrixXd weight =
+        Eigen::MatrixXd::Random(tile, static_cast<Eigen::Index>(tile));
+    weight = 0.5 * (weight + weight.transpose());
+    Eigen::MatrixXd gU = Eigen::MatrixXd::Zero(U.rows(), U.cols());
+    Eigen::MatrixXd gS = Eigen::MatrixXd::Zero(1, 1);
+    check.accumulateMetricDerivative(weight, gU, gS);
+    const double eps = 1e-6;
+    const double direction = 0.3;
+    auto contracted = [&](const Eigen::MatrixXd& U_at, double S_at) {
+        Eigen::MatrixXd trial_S(1, 1);
+        trial_S << S_at;
+        gpr::pairlocal::TileEvaluator trial(train, weights);
+        trial.adoptMetric(&U_at, &trial_S);
+        trial.prepare(0, 1);
+        Eigen::MatrixXd block;
+        trial.tile(0, block);
+        return (weight.array() * block.array()).sum();
+    };
+    const double scale_fd =
+        (contracted(U, S(0, 0) + eps) - contracted(U, S(0, 0) - eps)) /
+        (2.0 * eps);
+    EXPECT_NEAR(gS(0, 0), scale_fd, 1e-5);
+    Eigen::MatrixXd step = Eigen::MatrixXd::Zero(U.rows(), 1);
+    step(0, 0) = direction;
+    const double frame_fd =
+        (contracted(U + eps * step, S(0, 0)) -
+         contracted(U - eps * step, S(0, 0))) /
+        (2.0 * eps);
+    EXPECT_NEAR((gU.array() * step.array()).sum(), frame_fd, 1e-5);
 }

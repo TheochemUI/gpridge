@@ -246,6 +246,21 @@ void TileEvaluator::prepare(Eigen::Index i, Eigen::Index j)
     g_ = gt_.colwise().sum().transpose();
     h_ = ht_.colwise().sum().transpose();
     kernel_ = weights_.magnitude * numerics::exp(-s_t_.sum());
+    factor_ = 1.0;
+    extra_ = 0.0;
+    g_low_.setZero(geometry_.dof);
+    h_low_.setZero(geometry_.dof);
+    low_hess_.setZero(geometry_.dof, geometry_.dof);
+    if (!metric_) return;
+    const Eigen::VectorXd dz =
+        (metric_Z_left_.row(i) - metric_Z_right_.row(j)).transpose();
+    const Eigen::VectorXd v = metric_A_ * dz;
+    extra_ = dz.dot(v);
+    g_low_.noalias() = 2.0 * metric_P_left_[static_cast<std::size_t>(i)].transpose() * v;
+    h_low_.noalias() = 2.0 * metric_P_right_[static_cast<std::size_t>(j)].transpose() * v;
+    low_hess_.noalias() = 2.0 * metric_P_left_[static_cast<std::size_t>(i)].transpose() *
+                          metric_A_ * metric_P_right_[static_cast<std::size_t>(j)];
+    factor_ = std::exp(-extra_);
 }
 
 void TileEvaluator::tile(Eigen::Index parameter, Eigen::MatrixXd& out) const
@@ -287,7 +302,10 @@ void TileEvaluator::tile(Eigen::Index parameter, Eigen::MatrixXd& out) const
         }
     };
     add_pair_products(value, 2.0 * kernel_, -1);
-    if (parameter == 0) return;
+    if (parameter == 0) {
+        applyMetric(out, true, 0.0);
+        return;
+    }
     const auto add_length = [&](const Eigen::Index t) {
         out += (2.0 * s_t_(t)) * value;
         out.block(0, 1, 1, dof) += (-2.0 * kernel_) * ht_.row(t);
@@ -303,6 +321,11 @@ void TileEvaluator::tile(Eigen::Index parameter, Eigen::MatrixXd& out) const
             add_length(t);
     } else {
         add_length(parameter - 1);
+    }
+    if (parameter != 0) {
+        const double length_term =
+            weights_.scalar_length ? 2.0 * s_t_.sum() : 2.0 * s_t_(parameter - 1);
+        applyMetric(out, false, length_term);
     }
 }
 
@@ -368,6 +391,12 @@ void TileEvaluator::directional(const Eigen::VectorXd& direction,
         add(first, a - 2.0 * d);
         add(second, c - 4.0 * a * d + 4.0 * d * d);
     }
+    if (metric_) {
+        Eigen::MatrixXd correction;
+        metricCorrection(correction);
+        first = factor_ * first + a * correction;
+        second = factor_ * second + c * correction;
+    }
 }
 
 void TileEvaluator::contract(const double* W, Eigen::Index row_stride,
@@ -413,6 +442,21 @@ void TileEvaluator::contract(const double* W, Eigen::Index row_stride,
         out(0) = kernel_ * (entry(0, 0) + 2.0 * sigma_sum);
         for (Eigen::Index t = 0; t < n_pt; ++t)
             out(1 + lengthIndex(t)) += kernel_ * (-4.0 * sigma_t(t));
+        if (metric_) {
+            Eigen::MatrixXd correction;
+            metricCorrection(correction);
+            double form = 0.0;
+            for (Eigen::Index c = 0; c < correction.rows(); ++c)
+                for (Eigen::Index cc = 0; cc <= c; ++cc)
+                    form += entry(c, cc) * correction(c, cc);
+            out(0) = factor_ * out(0) + form;
+            if (weights_.scalar_length) {
+                out(1) = factor_ * out(1) + 2.0 * s_t_.sum() * form;
+            } else {
+                for (Eigen::Index t = 0; t < n_pt; ++t)
+                    out(1 + t) = factor_ * out(1 + t) + 2.0 * s_t_(t) * form;
+            }
+        }
         return;
     }
     using Strided = Eigen::Map<const Eigen::MatrixXd, 0,
@@ -442,6 +486,22 @@ void TileEvaluator::contract(const double* W, Eigen::Index row_stride,
             kernel_ * (-2.0 * row_ht + 2.0 * col_gt + 2.0 * gt_.row(t).dot(p) +
                        2.0 * q.dot(ht_.row(t)) - 4.0 * sigma_t(t));
         out(1 + lengthIndex(t)) += derivative;
+    }
+    if (metric_) {
+        Eigen::MatrixXd correction;
+        metricCorrection(correction);
+        double form = 0.0;
+        for (Eigen::Index c = 0; c < correction.rows(); ++c)
+            for (Eigen::Index cc = 0; cc < correction.cols(); ++cc)
+                form += entry(c, cc) * correction(c, cc);
+        const Eigen::VectorXd ard = out;
+        out(0) = factor_ * ard(0) + form;
+        if (weights_.scalar_length) {
+            out(1) = factor_ * ard(1) + 2.0 * s_t_.sum() * form;
+        } else {
+            for (Eigen::Index t = 0; t < n_pt; ++t)
+                out(1 + t) = factor_ * ard(1 + t) + 2.0 * s_t_(t) * form;
+        }
     }
 }
 
@@ -482,6 +542,21 @@ void TileEvaluator::quadratic(const double* alpha_i, const double* alpha_j,
             kernel_ * (2.0 * gt_.row(t).dot(ai) * right -
                        2.0 * left * ht_.row(t).dot(aj) - 4.0 * mixed_t(t));
         out(1 + lengthIndex(t)) += derivative;
+    }
+    if (metric_) {
+        Eigen::MatrixXd correction;
+        metricCorrection(correction);
+        const Eigen::Map<const Eigen::VectorXd> left_tile(alpha_i, dof + 1);
+        const Eigen::Map<const Eigen::VectorXd> right_tile(alpha_j, dof + 1);
+        const double form = left_tile.dot(correction * right_tile);
+        const Eigen::VectorXd ard = out;
+        out(0) = factor_ * ard(0) + form;
+        if (weights_.scalar_length) {
+            out(1) = factor_ * ard(1) + 2.0 * s_t_.sum() * form;
+        } else {
+            for (Eigen::Index t = 0; t < n_pt; ++t)
+                out(1 + t) = factor_ * ard(1 + t) + 2.0 * s_t_(t) * form;
+        }
     }
 }
 
@@ -540,6 +615,25 @@ void TileEvaluator::action(const double* vector, bool transpose,
                  4.0 * products.row(t));
         }
     }
+    if (metric_) {
+        Eigen::MatrixXd correction;
+        metricCorrection(correction);
+        Eigen::VectorXd full(dof + 1);
+        full(0) = vector[0];
+        full.tail(dof) = gradient;
+        Eigen::VectorXd extra(dof + 1);
+        if (transpose) extra.noalias() = correction.transpose() * full;
+        else extra.noalias() = correction * full;
+        const Eigen::MatrixXd ard = out;
+        out.row(0) = factor_ * ard.row(0) + extra.transpose();
+        if (weights_.scalar_length) {
+            out.row(1) = factor_ * ard.row(1) + (2.0 * s_t_.sum()) * extra.transpose();
+        } else {
+            for (Eigen::Index t = 0; t < groups; ++t)
+                out.row(1 + t) =
+                    factor_ * ard.row(1 + t) + (2.0 * s_t_(t)) * extra.transpose();
+        }
+    }
 }
 
 void TileEvaluator::diagonals(Eigen::MatrixXd& out) const
@@ -576,6 +670,160 @@ void TileEvaluator::diagonals(Eigen::MatrixXd& out) const
                 kernel_ * (2.0 * gt_(t, n) * h_(n) + 2.0 * g_(n) * ht_(t, n) -
                            4.0 * pair_diag(t, n));
     }
+    if (metric_) {
+        Eigen::MatrixXd correction;
+        metricCorrection(correction);
+        const Eigen::MatrixXd ard = out;
+        for (Eigen::Index n = 0; n < dof + 1; ++n)
+            out(0, n) = factor_ * ard(0, n) + correction(n, n);
+        if (weights_.scalar_length) {
+            for (Eigen::Index n = 0; n < dof + 1; ++n)
+                out(1, n) = factor_ * ard(1, n) +
+                            (2.0 * s_t_.sum()) * correction(n, n);
+        } else {
+            for (Eigen::Index t = 0; t < n_pt; ++t)
+                for (Eigen::Index n = 0; n < dof + 1; ++n)
+                    out(1 + t, n) = factor_ * ard(1 + t, n) +
+                                    (2.0 * s_t_(t)) * correction(n, n);
+        }
+    }
+}
+
+void TileEvaluator::adoptMetric(const Eigen::MatrixXd* U,
+                               const Eigen::MatrixXd* S)
+{
+    metric_ = false;
+    factor_ = 1.0;
+    if (U == nullptr || S == nullptr || U->size() == 0 || S->size() == 0)
+        return;
+    if (U->cols() != S->rows() || S->rows() != S->cols() || !U->allFinite() ||
+        !S->allFinite())
+        return;
+    if (S->cwiseAbs().maxCoeff() == 0.0) return;
+    if (U->rows() != static_cast<Eigen::Index>(geometry_.pairs.size())) return;
+    metric_A_ = 0.5 * (*S + S->transpose());
+    metric_Z_left_ = geometry_.q * (*U);
+    metric_Z_right_ = (&right_ == &geometry_) ? metric_Z_left_ : right_.q * (*U);
+    const Eigen::Index rank = U->cols();
+    const Eigen::Index dof = geometry_.dof;
+    const auto project = [&](const Geometry& geom,
+                             std::vector<Eigen::MatrixXd>& projected) {
+        projected.assign(static_cast<std::size_t>(geom.n_conf),
+                         Eigen::MatrixXd::Zero(rank, dof));
+        for (Eigen::Index config = 0; config < geom.n_conf; ++config) {
+            Eigen::MatrixXd& P =
+                projected[static_cast<std::size_t>(config)];
+            for (Eigen::Index feature = 0; feature < U->rows(); ++feature) {
+                const Pair& pair =
+                    geom.pairs[static_cast<std::size_t>(feature)];
+                const Eigen::RowVector3d slope =
+                    geom.grad.block(config, 3 * feature, 1, 3);
+                P.block(0, 3 * pair.first, rank, 3).noalias() +=
+                    U->row(feature).transpose() * slope;
+                if (pair.second >= 0) {
+                    P.block(0, 3 * pair.second, rank, 3).noalias() -=
+                        U->row(feature).transpose() * slope;
+                }
+            }
+        }
+    };
+    project(geometry_, metric_P_left_);
+    if (&right_ == &geometry_) metric_P_right_ = metric_P_left_;
+    else project(right_, metric_P_right_);
+    metric_ = true;
+}
+
+void TileEvaluator::metricCorrection(Eigen::MatrixXd& correction) const
+{
+    const Eigen::Index dof = geometry_.dof;
+    correction.setZero(dof + 1, dof + 1);
+    if (!metric_) return;
+    const double phi = factor_ * kernel_;
+    correction.block(0, 1, 1, dof) = phi * h_low_.transpose();
+    correction.block(1, 0, dof, 1) = -phi * g_low_;
+    correction.block(1, 1, dof, dof).noalias() = -phi * g_ * h_low_.transpose();
+    correction.block(1, 1, dof, dof).noalias() -= phi * g_low_ * h_.transpose();
+    correction.block(1, 1, dof, dof).noalias() -=
+        phi * g_low_ * h_low_.transpose();
+    correction.block(1, 1, dof, dof).noalias() += phi * low_hess_;
+}
+
+void TileEvaluator::applyMetric(Eigen::MatrixXd& ard, bool covariance,
+                                double length_term) const
+{
+    if (!metric_) return;
+    Eigen::MatrixXd correction;
+    metricCorrection(correction);
+    ard = factor_ * ard + (covariance ? 1.0 : length_term) * correction;
+}
+
+void TileEvaluator::accumulateMetricDerivative(const Eigen::MatrixXd& weight,
+                                               Eigen::MatrixXd& gU,
+                                               Eigen::MatrixXd& gS) const
+{
+    if (!metric_ || i_ < 0 || j_ < 0) return;
+    const Eigen::Index dof = geometry_.dof;
+    const Eigen::Index features = metric_Z_left_.cols() == 0
+                                      ? 0
+                                      : metric_P_left_.empty()
+                                            ? 0
+                                            : metric_Z_left_.cols();
+    if (features == 0 || weight.rows() != dof + 1 || weight.cols() != dof + 1)
+        return;
+    Eigen::MatrixXd full;
+    tile(0, full);
+    const double dotT = (weight.array() * full.array()).sum();
+    const Eigen::VectorXd delta =
+        (geometry_.q.row(i_) - right_.q.row(j_)).transpose();
+    const Eigen::VectorXd dz =
+        (metric_Z_left_.row(i_) - metric_Z_right_.row(j_)).transpose();
+    const Eigen::VectorXd v = metric_A_ * dz;
+    gU.noalias() += (-dotT) * (2.0 * delta * v.transpose());
+    gS.noalias() += (-dotT) * (dz * dz.transpose());
+
+    const double phi = factor_ * kernel_;
+    const Eigen::VectorXd w_ef = weight.block(0, 1, 1, dof).transpose();
+    const Eigen::VectorXd w_fe = weight.block(1, 0, dof, 1);
+    const Eigen::MatrixXd force = weight.block(1, 1, dof, dof);
+    const Eigen::VectorXd adj_h =
+        w_ef - force.transpose() * g_ - force.transpose() * g_low_;
+    const Eigen::VectorXd adj_g = -w_fe - force * h_ - force * h_low_;
+    Eigen::VectorXd adj_v = 2.0 * metric_P_left_[static_cast<std::size_t>(i_)] * adj_g +
+                            2.0 * metric_P_right_[static_cast<std::size_t>(j_)] * adj_h;
+    Eigen::MatrixXd adj_Pi = 2.0 * v * adj_g.transpose();
+    Eigen::MatrixXd adj_Pj = 2.0 * v * adj_h.transpose();
+    Eigen::MatrixXd adj_A =
+        2.0 * metric_P_left_[static_cast<std::size_t>(i_)] * force *
+        metric_P_right_[static_cast<std::size_t>(j_)].transpose();
+    adj_Pi.noalias() += 2.0 * metric_A_ *
+                        metric_P_right_[static_cast<std::size_t>(j_)] *
+                        force.transpose();
+    adj_Pj.noalias() += 2.0 * metric_A_ *
+                        metric_P_left_[static_cast<std::size_t>(i_)] * force;
+    adj_A.noalias() += adj_v * dz.transpose();
+    const Eigen::VectorXd adj_dz = metric_A_ * adj_v;
+    gU.noalias() += phi * (delta * adj_dz.transpose());
+    gS.noalias() += phi * adj_A;
+
+    const auto reverse = [&](const Geometry& geom, const Eigen::MatrixXd& adjP,
+                             Eigen::Index config) {
+        for (Eigen::Index feature = 0; feature < delta.size(); ++feature) {
+            const Pair& pair = geom.pairs[static_cast<std::size_t>(feature)];
+            const Eigen::Vector3d slope =
+                geom.grad.block(config, 3 * feature, 1, 3).transpose();
+            gU.row(feature) +=
+                phi * (adjP.block(0, 3 * pair.first, adjP.rows(), 3) * slope)
+                          .transpose();
+            if (pair.second >= 0) {
+                gU.row(feature) -=
+                    phi * (adjP.block(0, 3 * pair.second, adjP.rows(), 3) * slope)
+                              .transpose();
+            }
+        }
+    };
+    reverse(geometry_, adj_Pi, i_);
+    reverse(right_, adj_Pj, j_);
+    gS = 0.5 * (gS + gS.transpose());
 }
 
 bool TiledLayoutSource::channelOrder(const Eigen::VectorXd& tile_ind,

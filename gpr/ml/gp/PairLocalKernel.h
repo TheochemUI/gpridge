@@ -140,6 +140,17 @@ public:
     /// where the kernel nugget scales the diagonal.
     void diagonals(Eigen::MatrixXd& out) const;
 
+    /// Rank-k factor U S U^T added to the pair quadratic form. Empty or a
+    /// zero S leaves every tile on the ARD kernel. The factor is cached as
+    /// Z = q U and P = U^T J, so each tile is a rank-k update.
+    void adoptMetric(const Eigen::MatrixXd* U, const Eigen::MatrixXd* S);
+
+    /// Euclidean gradient of weight : tile with respect to U and S.
+    /// `weight` is the (1+D) tile of 1/2 (alpha alpha^T - K^{-1}).
+    void accumulateMetricDerivative(const Eigen::MatrixXd& weight,
+                                    Eigen::MatrixXd& gU,
+                                    Eigen::MatrixXd& gS) const;
+
 private:
     const Geometry& geometry_;  ///< the left (row) configurations
     const Geometry& right_;     ///< the right (column) configurations
@@ -153,6 +164,19 @@ private:
     Eigen::VectorXd coef_;     ///< per pair: 2 w_f d_f
     Eigen::VectorXd g_, h_;    ///< dof
     Eigen::MatrixXd gt_, ht_;  ///< derivative groups x dof
+    bool metric_ = false;
+    double factor_ = 1.0;
+    double extra_ = 0.0;
+    Eigen::MatrixXd metric_A_;
+    Eigen::MatrixXd metric_Z_left_;
+    Eigen::MatrixXd metric_Z_right_;
+    std::vector<Eigen::MatrixXd> metric_P_left_;
+    std::vector<Eigen::MatrixXd> metric_P_right_;
+    Eigen::VectorXd g_low_, h_low_;
+    Eigen::MatrixXd low_hess_;
+    void metricCorrection(Eigen::MatrixXd& correction) const;
+    void applyMetric(Eigen::MatrixXd& ard, bool covariance,
+                     double length_term) const;
     [[nodiscard]] Eigen::Index groupIndex(Eigen::Index type) const noexcept
     {
         return derivative_groups_.empty()
@@ -207,6 +231,13 @@ private:
     Geometry right_;
     Weights weights_;
     std::optional<TileEvaluator> evaluator_;
+public:
+    /// The same factor adoptMetric installs on a tile evaluator.
+    void adoptMetric(const Eigen::MatrixXd* U, const Eigen::MatrixXd* S)
+    {
+        if (evaluator_) evaluator_->adoptMetric(U, S);
+    }
+private:
     std::vector<Eigen::Index> left_order_;
     std::vector<Eigen::Index> right_order_;
     Eigen::MatrixXd block_;

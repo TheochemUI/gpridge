@@ -436,6 +436,9 @@ Eigen::VectorXd GaussianProcessRegression::observationKernelDiagonal(
             sexpat_cov_func->combineParameters(), geometry.n_pt);
         if (weights.valid) {
             pairlocal::TileEvaluator evaluator(geometry, weights);
+            if (sexpat_cov_func->lowRankMetricActive())
+                evaluator.adoptMetric(&sexpat_cov_func->lowRankU(),
+                                      &sexpat_cov_func->lowRankS());
             EigenMatrix entries;
             const double constant =
                 const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;

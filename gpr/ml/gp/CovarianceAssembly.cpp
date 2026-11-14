@@ -332,7 +332,8 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
     std::vector<EigenMatrix>* covariance_derivatives,
     const std::vector<Eigen::Index>* derivative_indices,
     const EigenMatrix* contraction_weight, Eigen::VectorXd* contractions,
-    bool do_reduce, bool serial_per_rank)
+    bool do_reduce, bool serial_per_rank, const Eigen::MatrixXd* metric_U,
+    const Eigen::MatrixXd* metric_S)
 {
     const Index_t n_conf = static_cast<Index_t>(local.n_conf);
     const Index_t tile = static_cast<Index_t>(local.dof) + 1;
@@ -379,6 +380,7 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
             owned, std::memory_order_relaxed);
         workspace.local().forEach(workers, [&](std::size_t worker) {
             pairlocal::TileEvaluator evaluator(local, weights);
+            evaluator.adoptMetric(metric_U, metric_S);
             Eigen::VectorXd part;
             for (std::size_t position = worker; position < owned;
                  position += workers) {
@@ -443,6 +445,7 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
         owned, static_cast<std::size_t>(workspace.local().concurrency()));
     workspace.local().forEach(workers, [&](std::size_t worker) {
         pairlocal::TileEvaluator evaluator(local, weights);
+        evaluator.adoptMetric(metric_U, metric_S);
         Eigen::MatrixXd block;
         const auto scatter = [&](const Eigen::MatrixXd& values,
                                  EigenMatrix& destination, Index_t i,
@@ -528,7 +531,11 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
             return assemblePairLocalCovariance(
                 workspace, geom.pair_local, weights, Ktemp,
                 covariance_derivatives, derivative_indices, contraction_weight,
-                contractions, do_reduce, serial_per_rank);
+                contractions, do_reduce, serial_per_rank,
+                sexpat_cf.lowRankMetricActive() ? &sexpat_cf.lowRankU()
+                                                : nullptr,
+                sexpat_cf.lowRankMetricActive() ? &sexpat_cf.lowRankS()
+                                                : nullptr);
         }
         if (std::getenv("GPR_GEOM_DEBUG"))
             std::fprintf(stderr,
@@ -992,6 +999,9 @@ GaussianProcessRegression::tryPairLocalDirectionalCovariance(
             if (failed.load(std::memory_order_relaxed) != 0) return;
             const auto [i, j] = owned_pairs[task];
             pairlocal::TileEvaluator evaluator(geom.pair_local, weights);
+            if (sexpat_cov_func->lowRankMetricActive())
+                evaluator.adoptMetric(&sexpat_cov_func->lowRankU(),
+                                      &sexpat_cov_func->lowRankS());
             Eigen::MatrixXd block_first, block_second;
             evaluator.prepare(i, j);
             evaluator.directional(kernel_direction, block_first, block_second);
@@ -2122,6 +2132,9 @@ GaussianProcessRegression::assembleTrainingCovarianceDistributedFromGeometry(
                  static_cast<std::size_t>(backend().local().concurrency()));
     backend().local().forEach(workers, [&](std::size_t worker) {
         pairlocal::TileEvaluator evaluator(geom.pair_local, weights);
+        if (sexpat_cov_func->lowRankMetricActive())
+            evaluator.adoptMetric(&sexpat_cov_func->lowRankU(),
+                                  &sexpat_cov_func->lowRankS());
         Eigen::MatrixXd block;
         EigenMatrix values(tile, tile);
         for (std::size_t k = worker; k < owned.size(); k += workers) {
@@ -2431,6 +2444,9 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
                             sexpat_cov_func->combineParameters(), x1,
                             obs_tile_size1, tile_ind1, x2, obs_tile_size2,
                             tile_ind2, sexpat_cov_func->farFieldRadius());
+        if (sexpat_cov_func->lowRankMetricActive())
+            tiles.adoptMetric(&sexpat_cov_func->lowRankU(),
+                              &sexpat_cov_func->lowRankS());
     // With both tiles equal to the block size every tile has one owner and
     // contiguous local storage.
     const bool whole_tiles =
