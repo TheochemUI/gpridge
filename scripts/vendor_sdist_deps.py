@@ -574,8 +574,12 @@ def fetch_wheel_crates() -> int:
 
 
 def _wheel_features(crate: Path) -> str:
+    # Defaults the wraps pass to ``cargo rustc`` for a wheel. rgmin's
+    # option is capi,highs; readcon's cdylib build adds local_dynamic_tls.
     if crate.name.startswith("readcon-"):
         return "local_dynamic_tls"
+    if crate.name == "rgmin" or crate.name.startswith("rgmin-"):
+        return "capi,highs"
     return _features_for(crate)
 
 
