@@ -49,6 +49,9 @@ def morse():
 def endpoints():
     reactant = read(INPUTS / "reactant.con", format="eon")
     product = read(INPUTS / "product.con", format="eon")
+    # The eon reader leaves pbc False; the files describe a periodic slab.
+    reactant.pbc = True
+    product.pbc = True
     return reactant, product
 
 
