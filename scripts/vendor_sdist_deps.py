@@ -248,6 +248,12 @@ WHEEL_PLATFORMS = (
 )
 # Top-level trees the compiler never reads. Vendor crates are pruned
 # separately, from the cargo resolve.
+# rgpot registers test('c_symbols') outside with_tests, and files()
+# requires docs/check_c_symbols.py at configure time. The directory is
+# a handful of notes, not the xckernel fixtures under CppCore/tests.
+KEEP_PREFIXES = (
+    Path("rgpot/docs"),
+)
 JUNK_DIRS = {
     "docs",
     "doc",
@@ -379,9 +385,15 @@ def prune_unneeded_trees() -> None:
     for dirpath, dirnames, _filenames in os.walk(sub, topdown=True):
         # ``src/tests`` and ``src/doc`` are crate modules. cargo still
         # parses them, so only top-level junk directories go.
-        inside_src = "src" in Path(dirpath).relative_to(sub).parts
+        rel_dir = Path(dirpath).relative_to(sub)
+        inside_src = "src" in rel_dir.parts
         for name in list(dirnames):
-            if inside_src or name not in JUNK_DIRS:
+            rel = rel_dir / name
+            kept = any(
+                rel == keep or keep.is_relative_to(rel) or rel.is_relative_to(keep)
+                for keep in KEEP_PREFIXES
+            )
+            if inside_src or kept or name not in JUNK_DIRS:
                 continue
             path = Path(dirpath) / name
             print(f"removing {path.relative_to(ROOT)}", flush=True)
