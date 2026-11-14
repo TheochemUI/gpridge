@@ -268,7 +268,9 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     double previous_objective = 0.0;
     std::size_t flat_steps = 0;
     double flat_best_grad = std::numeric_limits<double>::infinity();
-    const std::size_t flat_window = ctrl.memory > 0 ? ctrl.memory : 10;
+    // ctrl.memory is already the resolved pair cap, including rgmin's
+    // default when the caller left memory at 0.
+    const std::size_t flat_window = ctrl.memory;
     double objective_min = std::numeric_limits<double>::infinity();
     double objective_max = -std::numeric_limits<double>::infinity();
     try {
