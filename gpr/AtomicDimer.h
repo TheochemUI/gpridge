@@ -255,6 +255,20 @@ enum class DimerProposalGlobalizationAction {
            !posteriorForceResolved(proposed_force_variance, action_scale);
 }
 
+/// A lost-progress rule measures the trial so the next fit can move.
+/// When the posterior force is already resolved, that measurement repeats
+/// a force the model has, and the surrogate walk continues instead.
+[[nodiscard]] inline DimerResidualGlobalizationAction
+resolvedPointKeepsTheSurrogateWalk(DimerResidualGlobalizationAction action,
+                                   double proposed_force_variance,
+                                   double action_scale) noexcept
+{
+    if (action == DimerResidualGlobalizationAction::OracleTrustedTrial &&
+        posteriorForceResolved(proposed_force_variance, action_scale))
+        return DimerResidualGlobalizationAction::AcceptTrial;
+    return action;
+}
+
 /// Early-stop distance from the configured threshold and the kernel length
 /// scale. The length scale replaces the configured distance only when the
 /// predicted-versus-measured force error and energy error are each within
