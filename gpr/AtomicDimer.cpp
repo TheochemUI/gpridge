@@ -5146,15 +5146,18 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                 const double slope = proposal_residual_slope();
                 if (!std::isfinite(slope) ||
                     !std::isfinite(proposed_residual)) {
-                    residual_action =
-                        DimerResidualGlobalizationAction::OracleTrustedTrial;
+                    residual_action = resolvedPointKeepsTheSurrogateWalk(
+                        DimerResidualGlobalizationAction::OracleTrustedTrial,
+                        proposed_force_variance, posterior_action_force_scale);
                 } else if (slope < 0.0) {
                     backtrack = backtrackDimerRelaxationForResidualDecrease(
                         middle_point.R,
                         middle_point.R + 0.5 * (R_new - middle_point.R),
                         current_residual, evaluate_residual);
-                    residual_action = selectDimerResidualGlobalizationAction(
-                        curvature, current_residual, backtrack.accepted);
+                    residual_action = resolvedPointKeepsTheSurrogateWalk(
+                        selectDimerResidualGlobalizationAction(
+                            curvature, current_residual, backtrack.accepted),
+                        proposed_force_variance, posterior_action_force_scale);
                 } else {
                     log_man << "Trusted global dimer step has nonnegative "
                                "force-residual slope "
