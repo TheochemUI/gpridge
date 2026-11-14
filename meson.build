@@ -1148,6 +1148,53 @@ if get_option('use_rgpot_nwchem')
 endif
 rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
 rgpot_rpc_enabled = rgpot_proj.get_variable('rgpot_has_rpc')
+# e75577bd's UMA loader accepts the published fixed-shape packages. That
+# schema's PotentialConfig does not carry every arm this tree can name
+# (Morse, xTB, UMA, CP2K). Compile those call sites only when the arm is
+# present, so the same sources build against a schema that has them.
+_rgpot_schema = meson.project_source_root() / 'subprojects' / 'rgpot' / 'CppCore' / 'rgpot' / 'rpc' / 'Potentials.capnp'
+_rgpot_schema_arms = run_command(
+    find_program('python3'),
+    '-c',
+    '''
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text()
+def block(name):
+    marker = "struct " + name + " {"
+    start = text.find(marker)
+    if start < 0:
+        return ""
+    end = text.find(chr(10) + "struct ", start + len(marker))
+    return text[start:] if end < 0 else text[start:end]
+def live(body, token):
+    for line in body.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("#") or stripped.startswith("//"):
+            continue
+        if token in stripped and "@" in stripped:
+            return True
+    return False
+config = block("PotentialConfig")
+spec = block("PotentialSpec")
+flags = []
+if live(config, "morse"):
+    flags.append("MORSE")
+if live(config, "xtb"):
+    flags.append("XTB")
+if live(config, "uma"):
+    flags.append("UMA")
+if "struct CP2KParams" in text and live(spec, "cp2k"):
+    flags.append("CP2K")
+print(" ".join(flags))
+''',
+    _rgpot_schema,
+    check: true,
+).stdout().strip().split()
+foreach _arm : _rgpot_schema_arms
+    if _arm != ''
+        gpr_optim_args += ['-DGPR_SCHEMA_HAS_' + _arm + '_CONFIG']
+    endif
+endforeach
 if get_option('use_capnp') and not rgpot_rpc_enabled
     error(
         'use_capnp=true requires rgpot RPC schemas; reconfigure with -Drgpot:with_rpc=true',
@@ -1234,7 +1281,8 @@ if get_option('use_cp2k').enabled() and not get_option('with_tests')
     error('use_cp2k=enabled requires -Dwith_tests=true')
 endif
 cp2k_engine_lib = disabler()
-if get_option('use_capnp')
+_cp2k_header = meson.project_source_root() / 'subprojects' / 'rgpot' / 'CppCore' / 'rgpot' / 'CP2KPot' / 'CP2KPot.hpp'
+if get_option('use_capnp') and 'CP2K' in _rgpot_schema_arms and fs.is_file(_cp2k_header)
     cp2k_engine_lib = shared_library(
         'cp2k_engine',
         'gpr/potentials/Cp2kEngineAbi.cc',

@@ -118,12 +118,14 @@ public:
                                             "' does not match --potential " +
                                             request.potential);
             values_ = dynamic.get(*field).as<capnp::DynamicStruct>();
+#ifdef GPR_SCHEMA_HAS_XTB_CONFIG
             if (arm == "xtb" && request.potential != "xtb" &&
                 request.potential != root_.getXtb().getMethod().cStr())
                 throw std::invalid_argument(
                     "xTB method conflicts with --potential alias; use "
                     "--potential xtb to select the method from "
                     "PotentialConfig");
+#endif
             if (arm == "metatomic" && root_.getMetatomic().getOutputs().size())
                 throw std::invalid_argument(
                     "The metatomic oracle requests energy and its forces; "
@@ -156,6 +158,14 @@ public:
             upper = false;
         }
         if (field == "De") field = "de";
+        // A schema arm that does not carry this key keeps the caller's
+        // fallback. e75577bd's MetatomicParams has no length unit, charge,
+        // spin, or task name.
+        KJ_IF_MAYBE (found, values_.getSchema().findFieldByName(field.c_str())) {
+            (void)found;
+        } else {
+            return fallback;
+        }
         auto value = values_.get(field.c_str());
         T result;
         if constexpr (std::is_same_v<T, std::string>) {
@@ -752,8 +762,13 @@ void applyRgpotConfig(RgpotRequest& request)
             auto native = root.get(*field).as<capnp::DynamicStruct>();
             const auto set = [&](const char* key, const char* field_name,
                                  auto value) {
-                if (request.overrides.contains(key))
-                    native.set(field_name, value);
+                if (!request.overrides.contains(key)) return;
+                // e75577bd's MetatomicParams has no charge, spin, or task
+                // name. Skip an override the pinned schema cannot store.
+                KJ_IF_MAYBE (found, native.getSchema().findFieldByName(
+                                        field_name)) {
+                    native.set(*found, value);
+                }
             };
             if (name == "uma" || name == "metatomic") {
                 set("model_path", "modelPath",

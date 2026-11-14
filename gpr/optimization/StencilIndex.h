@@ -94,11 +94,17 @@ inline StencilIndex analyzeStencilIndex(const Eigen::MatrixXd& columns,
         vibrational.transpose() * out.hessian * vibrational;
     // A molecule whose rigid motions already span every coordinate has an
     // empty vibrational block. LAPACKE's DSYEV rejects that 0-by-0 problem
-    // (LDA = 0). Leave the index invalid, which is what a failed solve
-    // reports, without calling the solver.
-    if (projected.rows() == 0) return out;
-    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
-        0.5 * (projected + projected.transpose()));
+    // (LDA = 0), and Eigen's solver reads off a 0x0 temporary. A non-finite
+    // projection is not a spectrum either. Leave the index invalid, which
+    // is what a failed solve reports, without calling the solver.
+    if (projected.rows() == 0 || projected.cols() == 0 ||
+        !projected.allFinite())
+        return out;
+    // Materialize before the solver. Passing the expression straight in
+    // makes Eigen's norm reduction read off the end of a temporary.
+    const Eigen::MatrixXd symmetric =
+        0.5 * (projected + projected.transpose());
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(symmetric);
     if (spectrum.info() != Eigen::Success) return out;
     out.curvatures = spectrum.eigenvalues();
     out.modes = vibrational * spectrum.eigenvectors();

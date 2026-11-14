@@ -2,5 +2,6 @@
 url = https://github.com/OmniPotentRPC/rgpot.git
 revision = e75577bdbabb82b956d400e677308a2a389a4d72
 # UmaPot reads a fixed edge count from package shapes. The vesin null
-# reset is already on this revision.
-diff_files = rgpot/uma-batched-caps.patch, rgpot/meson-eigen-fallback.patch
+# reset is already on this revision. The extra patches compile the
+# schema arms this tree still names.
+diff_files = rgpot/uma-batched-caps.patch, rgpot/meson-eigen-fallback.patch, rgpot/in-tree-prefix-include.patch, rgpot/optional-engine-import.patch
