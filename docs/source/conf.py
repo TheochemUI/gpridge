@@ -13,12 +13,18 @@ project = "GPRidge"
 copyright = "2022--present, GPRidge developers"
 author = "Rohit Goswami, Maxim Masterov, Satish Kamath"
 
-# pyproject.toml carries a cog copy of the meson.build version, which
-# scripts/check_version_sot.py checks.
-_PYPROJECT = Path(__file__).resolve().parents[2] / "pyproject.toml"
-release = re.search(
-    r'^version\s*=\s*"([^"]+)"', _PYPROJECT.read_text(), re.M
-).group(1)
+# The version line of project() in meson.build is the source of the version.
+_MESON = Path(__file__).resolve().parents[2] / "meson.build"
+_found = re.findall(
+    r"^[ \t]*version: '([0-9]+\.[0-9]+\.[0-9]+)',[ \t]*$",
+    _MESON.read_text(encoding="utf-8"),
+    re.M,
+)
+if len(_found) != 1:
+    raise SystemExit(
+        f"meson.build must contain one project version line, found {_found!r}"
+    )
+release = _found[0]
 version = ".".join(release.split(".")[:2])
 
 # -- General configuration ---------------------------------------------------
