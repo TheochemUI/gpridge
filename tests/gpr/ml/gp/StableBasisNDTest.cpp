@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "gpr/linalg/CanonicalEigen.h"
 #include "gpr/linalg/TwoStageEigen.h"
 #include "gpr/ml/gp/StableBasis.h"
 
@@ -1741,6 +1742,62 @@ TEST_CASE("StableBasisND: LAPACK RRR factorization is repeatable bit for bit",
     CHECK(sv_max_abs_diff == 0.0);
     CHECK(psi_max_abs_diff == 0.0);
     CHECK(first.conditionNumber() == Catch::Approx(1.0).margin(1e-10));
+}
+
+TEST_CASE("StableBasisND: a bordered kernel reuses the cached spectrum",
+          "[hssvd][dual][lapack]")
+{
+    // One new row at fixed entries of the leading block is the training
+    // kernel after an appended observation. The extension must keep the
+    // singular vectors a fresh DSYEVR factorization would keep.
+    constexpr Eigen::Index n = 24;
+    std::mt19937 rng(20261114);
+    std::normal_distribution<double> nd(0.0, 1.0);
+    Eigen::MatrixXd A(n, n);
+    for (Eigen::Index i = 0; i < n; ++i)
+        for (Eigen::Index j = 0; j < n; ++j)
+            A(i, j) = nd(rng);
+    Eigen::MatrixXd base = A * A.transpose();
+    base.diagonal().array() += 1.0e-3;
+    base = (0.5 * (base + base.transpose())).eval();
+
+    Eigen::VectorXd border(n + 1);
+    for (Eigen::Index i = 0; i < n + 1; ++i) border(i) = 0.1 * nd(rng);
+    Eigen::MatrixXd grown(n + 1, n + 1);
+    grown.setZero();
+    grown.topLeftCorner(n, n) = base;
+    grown.col(n) = border;
+    grown.row(n) = border.transpose();
+    grown(n, n) = 1.0 + std::abs(border(n));
+    grown = (0.5 * (grown + grown.transpose())).eval();
+
+    gpr::StableBasisND prefix;
+    REQUIRE(prefix.factorizeKernelLapackRrr(base, /*sv_rtol=*/0.0));
+    const int solves_after_prefix = prefix.lapackRrrFullSolvesForTesting();
+    REQUIRE(solves_after_prefix == 1);
+
+    REQUIRE(prefix.factorizeKernelLapackRrr(grown, /*sv_rtol=*/0.0));
+    CHECK(prefix.lapackRrrExtensionsForTesting() == 1);
+    CHECK(prefix.lapackRrrFullSolvesForTesting() == solves_after_prefix);
+
+    gpr::StableBasisND fresh;
+    REQUIRE(fresh.factorizeKernelLapackRrr(grown, /*sv_rtol=*/0.0));
+    REQUIRE(prefix.rank() == fresh.rank());
+    REQUIRE(prefix.rank() == n + 1);
+    const double scale = grown.cwiseAbs().maxCoeff();
+    const double tol =
+        1024.0 * std::sqrt(static_cast<double>(n + 1)) *
+        gpr::linalg::symmetricBackwardError(n + 1, scale);
+    const double sv_diff =
+        (prefix.singularValues() - fresh.singularValues()).cwiseAbs().maxCoeff();
+    const Eigen::MatrixXd prefix_proj =
+        prefix.leftSingularVectors() * prefix.leftSingularVectors().transpose();
+    const Eigen::MatrixXd fresh_proj =
+        fresh.leftSingularVectors() * fresh.leftSingularVectors().transpose();
+    const double proj_diff = (prefix_proj - fresh_proj).norm();
+    INFO("sv_diff=" << sv_diff << " proj_diff=" << proj_diff << " tol=" << tol);
+    CHECK(sv_diff <= tol);
+    CHECK(proj_diff <= tol);
 }
 
 TEST_CASE("StableBasisND: LAPACK RRR uses value range for noise-damped tail",
