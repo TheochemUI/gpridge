@@ -31,6 +31,11 @@ cmake = import('cmake')
 
 gpr_optim_deps = []
 gpr_optim_args = []
+# Shared objects are dlopened (the Python extension, after NumPy has
+# already mapped OpenBLAS). initial-exec TLS in those objects is taken
+# from glibc's static surplus and fails with "cannot allocate memory in
+# static TLS block". global-dynamic allocates TLS at load instead.
+gpr_optim_args += ['-ftls-model=global-dynamic']
 # gpr_version() reports the project version, so the two cannot drift. A
 # header rather than a compile argument: a version change rebuilds one file.
 configure_file(
