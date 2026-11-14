@@ -28,7 +28,7 @@ module gpr_optim
 
   !> C ABI version this module was written against (gpr_optim_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 6
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 7
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -611,6 +611,28 @@ module gpr_optim
     real(c_double) :: certificate_step = 0.0d0
   end type
 
+  !> Initial path of a periodic band (gpr_periodic_band_initial_t).
+  integer(c_int), parameter, public :: GPR_PERIODIC_BAND_LINEAR = 0
+  integer(c_int), parameter, public :: GPR_PERIODIC_BAND_IDPP = 1
+  integer(c_int), parameter, public :: GPR_PERIODIC_BAND_SIDPP = 2
+  !> convergence_norm value that keeps the mode's own norm.
+  integer(c_int), parameter, public :: GPR_PERIODIC_NORM_UNSET = -1
+
+  !> Periodic local band (gpr_periodic_band_config_t). The initializers
+  !> are gpr_periodic_band_config_defaults(), which PeriodicBandConfig()
+  !> returns. The local knobs stay on LocalBandConfig.
+  type, public, bind(C) :: PeriodicBandConfig
+    real(c_double) :: fmax = 0.05d0
+    real(c_double) :: spring_constant = 5.0d0
+    real(c_double) :: max_move = 0.2d0
+    integer(c_int) :: steps = 1000
+    integer(c_int) :: climb = 1
+    integer(c_int) :: initial = GPR_PERIODIC_BAND_LINEAR
+    integer(c_int) :: seed = 42
+    integer(c_int) :: verbose = 0
+    integer(c_int) :: convergence_norm = GPR_PERIODIC_NORM_UNSET
+  end type
+
   !> OCINEB dimer-burst controls (gpr_ocineb_config_t). The initializers
   !> are gpr_ocineb_config_defaults(), which OCINEBConfig() returns.
   type, public, bind(C) :: OCINEBConfig
@@ -654,6 +676,9 @@ module gpr_optim
   end interface
   interface LocalBandConfig
     module procedure gpr_local_band_config_defaults
+  end interface
+  interface PeriodicBandConfig
+    module procedure gpr_periodic_band_config_defaults
   end interface
 
   ! =====================================================================
@@ -828,6 +853,33 @@ module gpr_optim
       real(c_double), intent(in) :: R_i(*), R_f(*)
       integer(c_int), value :: n_coords, n_images
       type(c_ptr), value :: config, local
+    end function
+
+    type(PeriodicBandConfig) function c_gpr_periodic_band_config_defaults() &
+        bind(C, name='gpr_periodic_band_config_defaults')
+      import :: PeriodicBandConfig
+    end function
+
+    type(c_ptr) function c_gpr_neb_search_periodic(oracle, user_data, atoms, &
+        box, R_i, R_f, n_coords, n_images, periodic, local) &
+        bind(C, name='gpr_neb_search_periodic')
+      import :: c_ptr, c_int, c_double, c_funptr, PeriodicBandConfig, &
+          LocalBandConfig
+      type(c_funptr), value :: oracle
+      type(c_ptr), value :: user_data, atoms, box
+      real(c_double), intent(in) :: R_i(*), R_f(*)
+      integer(c_int), value :: n_coords, n_images
+      type(c_ptr), value :: periodic, local
+    end function
+
+    type(c_ptr) function c_gpr_neb_search_periodic_potential(pot, atomic_nrs, &
+        box, atoms, R_i, R_f, n_coords, n_images, periodic, local) &
+        bind(C, name='gpr_neb_search_periodic_potential')
+      import :: c_ptr, c_int, c_double, PeriodicBandConfig, LocalBandConfig
+      type(c_ptr), value :: pot, atomic_nrs, box, atoms
+      real(c_double), intent(in) :: R_i(*), R_f(*)
+      integer(c_int), value :: n_coords, n_images
+      type(c_ptr), value :: periodic, local
     end function
 
     integer(c_int) function c_gpr_neb_result_convergence_status(r) &
@@ -1142,11 +1194,13 @@ module gpr_optim
   public :: gpr_neb_search, gpr_dimer_search, gpr_minimize
   public :: gpr_neb_search_potential
   public :: gpr_neb_search_local, gpr_neb_search_local_potential
+  public :: gpr_neb_search_periodic, gpr_neb_search_periodic_potential
   public :: gpr_neb_request_index_certificate
   public :: gpr_neb_search_gp, gpr_neb_search_gp_potential, gpr_ocineb_search
   public :: gpr_dimer_config_defaults, gpr_model_config_defaults
   public :: gpr_neb_config_defaults, gpr_minimize_config_defaults
   public :: gpr_ocineb_config_defaults, gpr_local_band_config_defaults
+  public :: gpr_periodic_band_config_defaults
 
 contains
 
@@ -2155,6 +2209,102 @@ contains
     type(LocalBandConfig) :: config
     config = c_gpr_local_band_config_defaults()
   end function
+
+  function gpr_periodic_band_config_defaults() result(config)
+    type(PeriodicBandConfig) :: config
+    config = c_gpr_periodic_band_config_defaults()
+  end function
+
+  !> Periodic local band (gpr_neb_search_periodic), the binding of
+  !> GPLocalBand. periodic and local default to the library defaults.
+  !> atoms and box are as for gpr_neb_search_local. The search does not
+  !> certify; gpr_neb_request_index_certificate, called first, does.
+  subroutine gpr_neb_search_periodic(oracle, R_initial, R_final, n_images, &
+      result, stat, errmsg, periodic, local, atoms, box, user_data)
+    procedure(gpr_oracle_interface) :: oracle
+    real(c_double), intent(in) :: R_initial(:), R_final(:)
+    integer, intent(in) :: n_images
+    type(NEBResult), intent(inout) :: result
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(PeriodicBandConfig), intent(in), optional, target :: periodic
+    type(LocalBandConfig), intent(in), optional, target :: local
+    type(AtomsConfig), intent(in), optional :: atoms
+    real(c_double), intent(in), optional, target :: box(9)
+    type(c_ptr), intent(in), optional :: user_data
+    type(c_ptr) :: ud, handle, patoms, pbox, pperiodic, plocal
+
+    call result%release()
+    if (size(R_final) /= size(R_initial)) then
+      call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+          'gpr_neb_search_periodic: R_initial and R_final differ in size')
+      return
+    end if
+    ud = c_null_ptr
+    if (present(user_data)) ud = user_data
+    patoms = c_null_ptr
+    if (present(atoms)) patoms = atoms%get_handle()
+    pbox = c_null_ptr
+    if (present(box)) pbox = c_loc(box)
+    pperiodic = c_null_ptr
+    if (present(periodic)) pperiodic = c_loc(periodic)
+    plocal = c_null_ptr
+    if (present(local)) plocal = c_loc(local)
+    handle = c_gpr_neb_search_periodic(c_funloc(oracle), ud, patoms, pbox, &
+        R_initial, R_final, int(size(R_initial), c_int), &
+        int(n_images, c_int), pperiodic, plocal)
+    call adopt_neb_result(handle, result, stat, errmsg)
+  end subroutine
+
+  !> gpr_neb_search_periodic over a force callback.
+  subroutine gpr_neb_search_periodic_potential(force, atomic_nrs, R_initial, &
+      R_final, n_images, result, stat, errmsg, periodic, local, atoms, box, &
+      user_data)
+    procedure(gpr_force_interface) :: force
+    integer, intent(in) :: atomic_nrs(:)
+    real(c_double), intent(in) :: R_initial(:), R_final(:)
+    integer, intent(in) :: n_images
+    type(NEBResult), intent(inout) :: result
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(PeriodicBandConfig), intent(in), optional, target :: periodic
+    type(LocalBandConfig), intent(in), optional, target :: local
+    type(AtomsConfig), intent(in), optional :: atoms
+    real(c_double), intent(in), optional, target :: box(9)
+    type(c_ptr), intent(in), optional :: user_data
+    type(c_ptr) :: ud, pot, handle, patoms, pbox, pperiodic, plocal
+    integer(c_int), allocatable, target :: z(:)
+
+    call result%release()
+    if (size(R_final) /= size(R_initial)) then
+      call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+          'gpr_neb_search_periodic_potential: R_initial and R_final differ ' // &
+          'in size')
+      return
+    end if
+    ud = c_null_ptr
+    if (present(user_data)) ud = user_data
+    pot = c_gpr_potential_from_force(c_funloc(force), ud)
+    if (.not. c_associated(pot)) then
+      call report_status(failed_status(), stat, errmsg)
+      return
+    end if
+    allocate(z(size(atomic_nrs)))
+    z = int(atomic_nrs, c_int)
+    patoms = c_null_ptr
+    if (present(atoms)) patoms = atoms%get_handle()
+    pbox = c_null_ptr
+    if (present(box)) pbox = c_loc(box)
+    pperiodic = c_null_ptr
+    if (present(periodic)) pperiodic = c_loc(periodic)
+    plocal = c_null_ptr
+    if (present(local)) plocal = c_loc(local)
+    handle = c_gpr_neb_search_periodic_potential(pot, c_loc(z), pbox, patoms, &
+        R_initial, R_final, int(size(R_initial), c_int), &
+        int(n_images, c_int), pperiodic, plocal)
+    call c_gpr_potential_destroy(pot)
+    call adopt_neb_result(handle, result, stat, errmsg)
+  end subroutine
 
   !> Take ownership of a NEB result handle; a null handle reports the
   !> status of the failed call.

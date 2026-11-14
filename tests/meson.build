@@ -493,6 +493,76 @@ test(
     env: test_env,
     timeout: 120,
 )
+example_capi_periodic = executable(
+    'example_capi_periodic_band',
+    files('../examples/capi_periodic_band.c'),
+    dependencies: gpr_optim_dep.partial_dependency(
+        includes: true,
+        links: true,
+        link_args: true,
+    ),
+    c_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'],
+    override_options: ['c_std=c99'],
+    link_language: 'cpp',
+    build_rpath: env_libdir,
+)
+test('example_capi_periodic_band', example_capi_periodic, env: test_env, timeout: 180)
+example_fortran_periodic = executable(
+    'example_fortran_periodic_band',
+    files('../fortran/gpr_optim.f90', '../examples/fortran_periodic_band.f90'),
+    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    link_language: 'fortran',
+    build_rpath: env_libdir,
+)
+test(
+    'example_fortran_periodic_band',
+    example_fortran_periodic,
+    env: test_env,
+    timeout: 180,
+)
+periodic_band_c = executable(
+    'test_capi_periodic_band',
+    files('capi/CapiPeriodicBandTest.c', 'capi/periodic_case.c'),
+    dependencies: gpr_optim_dep.partial_dependency(
+        includes: true,
+        links: true,
+        link_args: true,
+    ),
+    c_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'],
+    override_options: ['c_std=c99'],
+    link_language: 'cpp',
+    build_rpath: env_libdir,
+)
+test(
+    'test_capi_periodic_band',
+    periodic_band_c,
+    workdir: meson.project_source_root(),
+    env: test_env,
+    timeout: 600,
+)
+periodic_band_f = executable(
+    'test_fortran_periodic_band',
+    files(
+        '../fortran/gpr_optim.f90',
+        'fortran/PeriodicBandTest.f90',
+        'capi/periodic_case.c',
+    ),
+    dependencies: gpr_optim_dep.partial_dependency(
+        includes: true,
+        links: true,
+        link_args: true,
+    ),
+    fortran_args: ['-std=f2018'],
+    link_language: 'fortran',
+    build_rpath: env_libdir,
+)
+test(
+    'test_fortran_periodic_band',
+    periodic_band_f,
+    workdir: meson.project_source_root(),
+    env: test_env,
+    timeout: 600,
+)
 
 # Cap'n Proto schema evolution: no field renumbered, retyped or removed.
 foreach _schema : ['params', 'gprd_params']

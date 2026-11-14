@@ -678,6 +678,23 @@ class OCINEBResult:
     @property
     def barrier_energy(self) -> float: ...
 
+class PeriodicBandDefaults:
+    """Defaults of the periodic local band, shared with the C API."""
+
+    n_images: int
+    fmax: float
+    steps: int
+    max_move: float
+    spring_constant: float
+    climb: bool
+    seed: int
+    verbose: bool
+    config: GPNEBConfig
+
+def periodic_band_defaults() -> PeriodicBandDefaults:
+    """The periodic local band defaults."""
+    ...
+
 def gp_neb(
     oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
     initial: NDArray[np.float64],

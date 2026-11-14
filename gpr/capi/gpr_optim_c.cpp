@@ -37,6 +37,7 @@
 #include "../ml/PhaseTimers.h"
 #include "../ml/StudentTProcessRegression.h"
 #include "../neb/GPNEB.h"
+#include "../neb/PeriodicBand.h"
 #include "../neb/LazyPotentialOracle.h"
 #include "../neb/OCINEBController.h"
 #include "../optimization/GPMinimizer.h"
@@ -903,6 +904,23 @@ gpr_local_band_config_t gpr_local_band_config_defaults(void)
     c.sweep = native.gp_local_sweep ? 1 : 0;
     c.force_stop_certificate = native.force_stop_certificate ? 1 : 0;
     c.certificate_step = 0.0;
+    return c;
+}
+
+gpr_periodic_band_config_t gpr_periodic_band_config_defaults(void)
+{
+    const gpr::neb::PeriodicBandDefaults native =
+        gpr::neb::PeriodicBandDefaults::make();
+    gpr_periodic_band_config_t c;
+    c.fmax = native.fmax;
+    c.spring_constant = native.spring_constant;
+    c.max_move = native.max_move;
+    c.steps = native.steps;
+    c.climb = native.climb ? 1 : 0;
+    c.initial = static_cast<int>(gpr::neb::PeriodicBandInitial::Linear);
+    c.seed = native.seed;
+    c.verbose = native.verbose ? 1 : 0;
+    c.convergence_norm = -1;
     return c;
 }
 
@@ -2033,6 +2051,8 @@ int gpr_dimer_search_potential(gpr_potential_t pot, gpr_atoms_t atoms,
 // Section 9: NEB Search
 // ======================================================================
 
+static void consume_index_certificate(gpr::neb::GPNEBConfig& neb_cfg);
+
 static void apply_c_neb_config(const gpr_neb_config_t* config,
                                gpr::neb::GPNEBConfig& neb_cfg)
 {
@@ -2096,6 +2116,11 @@ static void apply_c_neb_config(const gpr_neb_config_t* config,
     neb_cfg.lbfgs_distance_reset = (config->lbfgs_distance_reset != 0);
     neb_cfg.reparam_period = config->reparam_period;
     neb_cfg.reparam_tol = config->reparam_tol;
+    consume_index_certificate(neb_cfg);
+}
+
+static void consume_index_certificate(gpr::neb::GPNEBConfig& neb_cfg)
+{
     if (g_index_certificate.enable) {
         neb_cfg.force_stop_certificate = true;
         if (g_index_certificate.step > 0.0)
@@ -2268,18 +2293,14 @@ static const char* resolve_local_configs(
 }
 
 // Shared body of the local-band entry points. full_oracle takes the
-// coordinate length the caller passed.
-static gpr_neb_t run_c_local_band(gpr::neb::NEBOracle full_oracle,
-                                  const gpr_atoms_s* atoms, const double* box,
-                                  const double* R_initial, const double* R_final,
-                                  int n_coords, int n_images,
-                                  const gpr_neb_config_t* config,
-                                  const gpr_local_band_config_t* local,
-                                  const std::shared_ptr<long>& calls)
+// coordinate length the caller passed. neb_cfg is complete, including
+// the local knobs and the certificate request.
+static gpr_neb_t run_configured_local_band(
+    gpr::neb::NEBOracle full_oracle, const gpr_atoms_s* atoms,
+    const double* box, const double* R_initial, const double* R_final,
+    int n_coords, int n_images, gpr::neb::GPNEBConfig neb_cfg,
+    const std::shared_ptr<long>& calls)
 {
-    gpr::neb::GPNEBConfig neb_cfg;
-    apply_c_neb_config(config, neb_cfg);
-    apply_local_band_config(*local, neb_cfg);
     neb_cfg.linalg_mode = gpr::linalg::distributedFactorization();
     if (box) neb_cfg.cell = gpr::geometry::micLattice(box);
 
@@ -2353,6 +2374,22 @@ static gpr_neb_t run_c_local_band(gpr::neb::NEBOracle full_oracle,
     result->layout = std::move(layout);
     result->callback_calls = *calls;
     return result.release();
+}
+
+static gpr_neb_t run_c_local_band(gpr::neb::NEBOracle full_oracle,
+                                  const gpr_atoms_s* atoms, const double* box,
+                                  const double* R_initial, const double* R_final,
+                                  int n_coords, int n_images,
+                                  const gpr_neb_config_t* config,
+                                  const gpr_local_band_config_t* local,
+                                  const std::shared_ptr<long>& calls)
+{
+    gpr::neb::GPNEBConfig neb_cfg;
+    apply_c_neb_config(config, neb_cfg);
+    apply_local_band_config(*local, neb_cfg);
+    return run_configured_local_band(std::move(full_oracle), atoms, box,
+                                     R_initial, R_final, n_coords, n_images,
+                                     std::move(neb_cfg), calls);
 }
 
 gpr_neb_t gpr_neb_search_local(gpr_oracle_fn oracle, void* user_data,
@@ -2473,6 +2510,172 @@ gpr_neb_t gpr_neb_search_local_potential(
     return run_search(pot->failed, [&] {
         return run_c_local_band(std::move(cpp_oracle), atoms, box, R_initial,
                                 R_final, n_coords, n_images, neb, loc, calls);
+    });
+    GPR_CATCH_NULL
+}
+
+static const char* check_periodic_band(const gpr_periodic_band_config_t& band)
+{
+    if (!std::isfinite(band.fmax) || !(band.fmax > 0.0))
+        return "fmax must be finite and positive";
+    if (band.steps < 1) return "steps must be at least 1";
+    if (!std::isfinite(band.spring_constant) || !(band.spring_constant > 0.0))
+        return "spring_constant must be finite and positive";
+    if (!std::isfinite(band.max_move) || !(band.max_move > 0.0))
+        return "max_move must be finite and positive";
+    if (band.initial < GPR_PERIODIC_BAND_LINEAR ||
+        band.initial > GPR_PERIODIC_BAND_SIDPP)
+        return "initial must be linear, idpp or sidpp";
+    if (band.convergence_norm < -1 || band.convergence_norm > GPR_NORM_MAX_ATOM)
+        return "convergence_norm must be -1 or a gpr_conv_norm_t";
+    return nullptr;
+}
+
+static void apply_periodic_band_config(const gpr_periodic_band_config_t& band,
+                                       gpr::neb::GPNEBConfig& cfg)
+{
+    cfg.conv_tol = band.fmax;
+    cfg.max_outer_iter = band.steps;
+    cfg.spring_constant = band.spring_constant;
+    cfg.spring_constant_min = band.spring_constant;
+    cfg.climbing_image = band.climb != 0;
+    cfg.lbfgs_max_move = band.max_move;
+    cfg.use_idpp = band.initial == GPR_PERIODIC_BAND_IDPP;
+    cfg.use_sidpp = band.initial == GPR_PERIODIC_BAND_SIDPP;
+    cfg.seed = band.seed;
+    cfg.verbose = band.verbose != 0;
+    if (band.convergence_norm >= 0) {
+        cfg.convergence_force_norm =
+            static_cast<ConvergenceNormType>(band.convergence_norm);
+    }
+}
+
+// The geometry checks shared with gpr_neb_search_local. nullptr when valid.
+static const char* check_local_geometry(gpr_atoms_t atoms,
+                                        const double* R_initial,
+                                        const double* R_final, int n_coords,
+                                        int n_images)
+{
+    if (n_images <= 0 || n_coords <= 0 || n_coords % 3 != 0)
+        return "n_coords must be a positive multiple of 3 and n_images "
+               "must be positive";
+    if (atoms && n_coords != 3 * atoms->n_total)
+        return "n_coords must equal 3 * n_atoms_total of the atoms handle";
+    if (atoms && atoms->n_moving <= 0)
+        return "the atoms handle has no moving atom";
+    if (!all_finite(R_initial, n_coords) || !all_finite(R_final, n_coords))
+        return "R_initial and R_final must be finite";
+    return nullptr;
+}
+
+static gpr_neb_t run_periodic_band(gpr::neb::NEBOracle full_oracle,
+                                   const gpr_atoms_s* atoms, const double* box,
+                                   const double* R_initial,
+                                   const double* R_final, int n_coords,
+                                   int n_images,
+                                   const gpr_periodic_band_config_t* periodic,
+                                   const gpr_local_band_config_t* local,
+                                   const std::shared_ptr<long>& calls)
+{
+    const gpr_periodic_band_config_t band =
+        periodic ? *periodic : gpr_periodic_band_config_defaults();
+    const gpr_local_band_config_t knobs =
+        local ? *local : gpr_local_band_config_defaults();
+    if (const char* error = check_periodic_band(band))
+        throw std::invalid_argument(error);
+    if (!std::isfinite(knobs.certificate_step) || knobs.certificate_step < 0.0)
+        throw std::invalid_argument(
+            "certificate_step must be finite and non-negative");
+    gpr::neb::GPNEBConfig neb_cfg = gpr::neb::periodicBandConfig();
+    apply_periodic_band_config(band, neb_cfg);
+    apply_local_band_config(knobs, neb_cfg);
+    consume_index_certificate(neb_cfg);
+    return run_configured_local_band(std::move(full_oracle), atoms, box,
+                                     R_initial, R_final, n_coords, n_images,
+                                     std::move(neb_cfg), calls);
+}
+
+gpr_neb_t gpr_neb_search_periodic(gpr_oracle_fn oracle, void* user_data,
+                                  gpr_atoms_t atoms, const double* box,
+                                  const double* R_initial, const double* R_final,
+                                  int n_coords, int n_images,
+                                  const gpr_periodic_band_config_t* periodic,
+                                  const gpr_local_band_config_t* local)
+{
+    GPR_TRY
+    if (!oracle || !R_initial || !R_final) {
+        (void)fail(GPR_ERR_INVALID_ARG,
+                   "gpr_neb_search_periodic needs a non-null oracle, "
+                   "R_initial and R_final");
+        return nullptr;
+    }
+    if (const char* error = check_local_geometry(atoms, R_initial, R_final,
+                                                 n_coords, n_images)) {
+        (void)fail(GPR_ERR_INVALID_ARG, error);
+        return nullptr;
+    }
+    auto failed = make_oracle_flag();
+    auto calls = std::make_shared<long>(0);
+    auto cpp_oracle =
+        make_c_neb_oracle(oracle, user_data, n_coords, failed, calls);
+    return run_search(failed, [&] {
+        return run_periodic_band(std::move(cpp_oracle), atoms, box, R_initial,
+                                 R_final, n_coords, n_images, periodic, local,
+                                 calls);
+    });
+    GPR_CATCH_NULL
+}
+
+gpr_neb_t gpr_neb_search_periodic_potential(
+    gpr_potential_t pot, const int* atomic_nrs, const double* box,
+    gpr_atoms_t atoms, const double* R_initial, const double* R_final,
+    int n_coords, int n_images, const gpr_periodic_band_config_t* periodic,
+    const gpr_local_band_config_t* local)
+{
+    GPR_TRY
+    if (!pot || !R_initial || !R_final) {
+        (void)fail(GPR_ERR_INVALID_ARG,
+                   "gpr_neb_search_periodic_potential needs a non-null "
+                   "potential, R_initial and R_final");
+        return nullptr;
+    }
+    if (!atoms && !atomic_nrs) {
+        (void)fail(GPR_ERR_INVALID_ARG,
+                   "gpr_neb_search_periodic_potential needs atomic numbers");
+        return nullptr;
+    }
+    if (const char* error = check_local_geometry(atoms, R_initial, R_final,
+                                                 n_coords, n_images)) {
+        (void)fail(GPR_ERR_INVALID_ARG, error);
+        return nullptr;
+    }
+    const int n_atoms = n_coords / 3;
+    std::vector<int> z;
+    if (atoms && atoms->has_atomic_nrs) {
+        z.resize(static_cast<std::size_t>(atoms->n_total));
+        for (int i = 0; i < atoms->n_total; ++i)
+            z[static_cast<std::size_t>(i)] = atoms->config.atomicNrs(0, i);
+    } else if (atomic_nrs) {
+        z.assign(atomic_nrs, atomic_nrs + n_atoms);
+    } else {
+        z.assign(static_cast<std::size_t>(n_atoms), 1);
+    }
+    std::array<double, 9> box_arr{};
+    if (box) std::memcpy(box_arr.data(), box, sizeof(double) * 9);
+    int oracle_calls = 0;
+    auto factory = [wrapper = pot->wrapper]() { return wrapper; };
+    auto lazy = gpr::neb::makeLazyPotentialOracle(
+        std::move(factory), std::move(z), box_arr, oracle_calls);
+    auto calls = std::make_shared<long>(0);
+    gpr::neb::NEBOracle cpp_oracle =
+        [lazy, calls](const Eigen::VectorXd& positions) {
+            ++*calls;
+            return lazy(positions);
+        };
+    return run_search(pot->failed, [&] {
+        return run_periodic_band(std::move(cpp_oracle), atoms, box, R_initial,
+                                 R_final, n_coords, n_images, periodic, local,
+                                 calls);
     });
     GPR_CATCH_NULL
 }
