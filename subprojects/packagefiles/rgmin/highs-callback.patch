@@ -1,0 +1,14 @@
+diff --git a/src/ffi.rs b/src/ffi.rs
+index 0a8f245..455b2e2 100644
+--- a/src/ffi.rs
++++ b/src/ffi.rs
+@@ -2212,7 +2212,8 @@ pub unsafe extern "C" fn rgmin_solver_set_highs_callback(
+     }
+     #[cfg(feature = "highs")]
+     {
+-        let _ = unsafe { (*solver).solver.set_highs_callback(cb, user) };
++        let bound = cb.map(|function| unsafe { crate::HighsCallback::new(function, user) });
++        let _ = unsafe { (*solver).solver.set_highs_callback(bound) };
+         0
+     }
+     #[cfg(not(feature = "highs"))]
