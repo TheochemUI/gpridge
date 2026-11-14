@@ -284,6 +284,28 @@ public:
     }
 
     /**
+     * @brief Stiffness the tangent adds to image i across the path.
+     *
+     * The band force of an image, ~-g + (g . tau) tau~, depends on the
+     * image's own position through its tangent as well as through the
+     * gradient. With the unnormalised tangent ~t = a tau_plus + b tau_minus~
+     * the derivative of the force with respect to that position is
+     * ~-(H + s (I - tau tau^T))~ up to terms that vanish with the
+     * perpendicular force, where ~s = -(g . tau) (b - a) / |t|~. On a rising
+     * profile the tangent is the forward chord (a = 1, b = 0) and on a
+     * falling one the backward chord (a = 0, b = 1), so
+     * ~s = |g . tau| / |t|~: the image is held across the path by the
+     * parallel gradient over the chord length in addition to the curvature
+     * of the surface. A climbing image carries the term twice. The value
+     * is negative where the gradient opposes the energy ordering, and zero
+     * for endpoints, non-finite energies and a vanishing tangent.
+     *
+     * A relaxation that preconditions with the Hessian alone overshoots
+     * every mode softer than this stiffness.
+     */
+    [[nodiscard]] double tangentStiffness(int i) const;
+
+    /**
      * @brief Improved (energy-weighted) tangent at image i,
      *        normalised. Used by the OCINEB controller to seed
      *        the dimer's initial mode at the CI image when no
@@ -619,6 +641,11 @@ private:
      * @brief Compute normalized tangent at image i.
      */
     Eigen::VectorXd tangent(int i) const;
+    /// Unnormalised improved tangent of interior image i, its forward
+    /// chord, and the weight with which the image's own position enters
+    /// the tangent. False when an energy is not finite.
+    bool rawTangent(int i, Eigen::VectorXd& tau, Eigen::VectorXd& tau_plus,
+                    double& own_weight) const;
 };
 
 }  // namespace neb
