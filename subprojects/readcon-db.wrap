@@ -1,8 +1,9 @@
 [wrap-file]
 directory = readcon-db-8c09078ef55210d5272bb0ca812c3d2ad25be2c8
-# fix/ingest-species-count. The cdylib turns on mimalloc
-# local_dynamic_tls. Select.exact_composition is rkrdb_select_campaign's
-# formula argument.
+# fix/ingest-species-count. local-dynamic-staticlib.patch gives the
+# static archive the same mimalloc local-dynamic TLS as the cdylib.
+# Select.exact_composition is rkrdb_select_campaign's formula argument.
+diff_files = readcon-db/local-dynamic-staticlib.patch
 source_url = https://github.com/lode-org/readcon-db/archive/8c09078ef55210d5272bb0ca812c3d2ad25be2c8.tar.gz
 source_filename = readcon-db-8c09078ef55210d5272bb0ca812c3d2ad25be2c8.tar.gz
 source_hash = 4985e7c77b00a8579632e5fb9673f08ed7cb7e6be311c727fafa6981f28cce0f
