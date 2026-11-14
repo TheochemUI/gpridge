@@ -1,13 +1,11 @@
 [wrap-file]
-directory = readcon-db-c64e9ce6e6cdcad41b8bf25ad2cf81da8bb814c5
-# readcon-db at fix/ingest-species-count, pinned to readcon-core 0.23.2.
+directory = readcon-db-74d10e75d068a677e00eea0ed7169bd4592bcbd4
+# readcon-db at feat/global-dynamic-tls, pinned to readcon-core 0.23.2.
 # Select.exact_composition is rkrdb_select_campaign's formula argument.
-# The archive of commit c64e9ce6, whose Cargo.lock pins every crate by its
-# checksum. The build script passes --locked to cargo when that file exists.
-source_url = https://github.com/lode-org/readcon-db/archive/c64e9ce6e6cdcad41b8bf25ad2cf81da8bb814c5.tar.gz
-source_filename = readcon-db-c64e9ce6e6cdcad41b8bf25ad2cf81da8bb814c5.tar.gz
-source_hash = b38de143f14f2e0c0bd7871123e0c0ecb227a357f5547b87a4f82ec4873e093b
-diff_files = readcon-db/global-dynamic-tls.patch
+# The cdylib is built without initial-exec TLS.
+source_url = https://github.com/lode-org/readcon-db/archive/74d10e75d068a677e00eea0ed7169bd4592bcbd4.tar.gz
+source_filename = readcon-db-74d10e75d068a677e00eea0ed7169bd4592bcbd4.tar.gz
+source_hash = 63fea1b32edb5890883a372d2d95153d86f68a8c9da093054d99ca485ccb63cf
 
 [provide]
 dependency_names = readcon-db
