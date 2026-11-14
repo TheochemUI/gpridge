@@ -148,8 +148,12 @@ def frames(path):
                 if fixed == "0":
                     coords += [float(x), float(y), float(z)]
             j += count
+        # A later section, such as forces, sits between this frame's
+        # coordinates and the next frame's metadata line.
+        while j < len(lines) and not lines[j].startswith("{"):
+            j += 1
         yield meta["energy"], coords
-        i = j
+        i = len(lines) if j >= len(lines) else j - 1
 
 
 energies, distance, previous = [], [0.0], None
