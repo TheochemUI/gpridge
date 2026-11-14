@@ -269,11 +269,6 @@ resolvedPointKeepsTheSurrogateWalk(DimerResidualGlobalizationAction action,
     return action;
 }
 
-/// Early-stop distance from the configured threshold and the kernel length
-/// scale. The length scale replaces the configured distance only when the
-/// predicted-versus-measured force error and energy error are each within
-/// their own scale. A missing comparison, or an error past its scale,
-/// leaves the configured distance unchanged.
 /// Displacement on which the curvature changes the force by one posterior
 /// standard deviation. A shorter step is inside the noise of the model.
 [[nodiscard]] inline double posteriorResolvedStep(double force_sigma,
@@ -285,17 +280,26 @@ resolvedPointKeepsTheSurrogateWalk(DimerResidualGlobalizationAction action,
 }
 
 /// Radius after a rejected trial. The shrink is undone up to the posterior
-/// resolution, and never past the displacement that failed.
+/// resolution only when the force error is inside that posterior and the
+/// resolution lies strictly inside the step that failed. A failed step that
+/// is already shorter than one posterior standard deviation was refused by
+/// the oracle, so the shrink stands. An error past the posterior is a step
+/// the model did not cover, and that shrink stands too.
 [[nodiscard]] inline double rejectedTrialRadius(double shrunk,
                                                 double displacement,
                                                 double force_sigma,
-                                                double curvature) noexcept
+                                                double curvature,
+                                                double prediction_error) noexcept
 {
+    if (!(std::isfinite(prediction_error) && prediction_error >= 0.0 &&
+          std::isfinite(force_sigma) && force_sigma > 0.0 &&
+          prediction_error <= force_sigma))
+        return shrunk;
     const double resolved = posteriorResolvedStep(force_sigma, curvature);
     if (!(std::isfinite(shrunk) && shrunk >= 0.0)) return shrunk;
     if (!(std::isfinite(displacement) && displacement > shrunk)) return shrunk;
-    if (!(resolved > shrunk)) return shrunk;
-    return std::min(resolved, displacement);
+    if (!(resolved > shrunk && resolved < displacement)) return shrunk;
+    return resolved;
 }
 
 [[nodiscard]] inline double modelAgreementTrustDistance(
@@ -876,6 +880,13 @@ public:
     [[nodiscard]] double getConvergenceForce() const noexcept
     {
         return stop_citeria_dimer.force;
+    }
+    /// Replace the configured true-PES force criterion and the live stop.
+    void setConvergenceForce(double force)
+    {
+        if (!(std::isfinite(force) && force > 0.0)) return;
+        configured_force_criterion_ = force;
+        stop_citeria_dimer.force = force;
     }
     /// `gradient` in the norm the convergence test applies at `positions`.
     [[nodiscard]] double convergenceForceNorm(
