@@ -1,7 +1,8 @@
 [wrap-git]
 url = https://github.com/OmniPotentRPC/rgpot.git
-revision = 68df95cd818e50b21aa1d6daffb32a3b3197ab08
-# e75577bd's fixed-shape UmaPot, plus PotentialConfig.morse. The vesin
-# null reset is already on that base. The extra patches compile the
-# schema arms this tree still names.
+revision = 69274a29d3c6f3785d8b2fb1b58f28c582b507bd
+# fix/schema-ordinal-ledger. PotentialConfig follows potentials-schema
+# 7fa9046: the xtb, tblite, uma, lj and morse arms keep the names in that
+# ledger. A prefix inside this source tree is still skipped; the pin only
+# relativizes a prefix inside rgpot itself.
 diff_files = rgpot/uma-batched-caps.patch, rgpot/meson-eigen-fallback.patch, rgpot/in-tree-prefix-include.patch, rgpot/optional-engine-import.patch, rgpot/fortran-kinds-order.patch
