@@ -309,6 +309,17 @@ struct TrainingKernelGeometry {
 /// mean the posterior reverts to away from the data.
 enum class PriorMeanStatistic { Mean, Maximum };
 
+/// Cartesian action of the HS-SVD Hermite weights on \p directions.
+/// Equal-and-opposite energy weights cancel; the result is within one
+/// ulp of the cancelled weight scale of the exact residual.
+[[nodiscard]] Eigen::MatrixXd hssvdHermiteCartesianAction(
+    const Eigen::MatrixXd& jacobian, const Eigen::MatrixXd& residuals,
+    const Eigen::MatrixXd& force_weights,
+    const Eigen::VectorXd& energy_kernel_weights,
+    const Eigen::VectorXd& force_kernel_weights,
+    const Eigen::VectorXd& force_residual_dots, double energy_kernel_weight_sum,
+    double force_kernel_residual_dot_sum, const Eigen::MatrixXd& directions);
+
 class GaussianProcessRegression {
 public:
     struct ProfileSplitTotals {
