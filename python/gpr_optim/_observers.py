@@ -71,7 +71,7 @@ class OracleObservers:
     logfile : str, file-like or None
         ``"-"`` writes to stdout, a string opens that path for writing,
         an object with ``write`` is used as is, ``None`` disables logging.
-    trajectory : str, path, writer or None
+    trajectory : str or None
         A path opens a readcon trajectory. An object with ``write`` is
         used as is.
     """
