@@ -25,6 +25,7 @@
 #include <future>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <sstream>
@@ -89,6 +90,9 @@
 #include "gpr/StartupReport.h"
 #include "gpr/potentials/RgpotAbi.h"
 #include "managers/io/ReadConLoader.h"  // brings in structures/Structures.h
+#ifdef USE_READCON_DB
+#include "readcon-db.h"
+#endif
 #include "managers/io/SeedKernel.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -2749,6 +2753,15 @@ struct LoadedFrame {
     bool any_fixed = false;           // frame carries fixed atoms
     std::array<double, 9> box{};      // row-major 3x3
     bool has_cell = false;            // CON declared a MIC lattice
+    // Present only when the file has a finite energy and a force on every
+    // atom. A geometry-only endpoint leaves this empty and the search buys
+    // the evaluation.
+    double energy = std::numeric_limits<double>::quiet_NaN();
+    Eigen::VectorXd forces;
+    bool has_energy_forces = false;
+    // False after a rotation or re-pairing: the stored forces no longer
+    // belong to the coordinates the band will use.
+    bool forces_follow_positions = true;
 };
 
 #ifdef USE_READCON
@@ -2785,6 +2798,15 @@ LoadedFrame loadCon(const char* path)
     for (Eigen::Index i = 0; i < n_atoms; ++i)
         out.atomic_numbers[static_cast<size_t>(i)] =
             static_cast<int>(atoms_config.atomicNrs(0, i));
+
+    const auto stored = gpr::io::frameEnergyForces(frame, *cf);
+    if (stored.complete) {
+        out.energy = stored.energy;
+        out.forces = Eigen::Map<const Eigen::VectorXd>(
+            stored.forces.data(),
+            static_cast<Eigen::Index>(stored.forces.size()));
+        out.has_energy_forces = true;
+    }
 
     out.atom_ids.resize(static_cast<size_t>(n_atoms));
     out.moving_atoms.resize(static_cast<size_t>(n_atoms), 1);
@@ -3232,6 +3254,64 @@ constexpr const char* kElementSymbols[] = {
     "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U",  "Np", "Pu", "Am",
     "Cm", "Bk", "Cf", "Es", "Fm", "Md", "No", "Lr"};
 
+// Flat gradient onto the template atom count. A moving-only gradient is
+// written on the mobile atoms and the fixed atoms get a zero force.
+bool placeImageForces(const Eigen::VectorXd& gradient, const readcon::CFrame& tmpl,
+                      std::vector<double>& out)
+{
+    const auto n_atoms = tmpl.num_atoms;
+    int n_moving = 0;
+    for (std::size_t a = 0; a < n_atoms; ++a)
+        if (!tmpl.atoms[a].is_fixed) ++n_moving;
+    out.assign(3 * n_atoms, 0.0);
+    if (gradient.size() == static_cast<Eigen::Index>(3 * n_atoms)) {
+        for (Eigen::Index k = 0; k < gradient.size(); ++k)
+            out[static_cast<std::size_t>(k)] = gradient[k];
+        return gradient.allFinite();
+    }
+    if (n_moving > 0 &&
+        gradient.size() == static_cast<Eigen::Index>(3 * n_moving)) {
+        int moving = 0;
+        for (std::size_t a = 0; a < n_atoms; ++a) {
+            if (tmpl.atoms[a].is_fixed) continue;
+            out[3 * a] = gradient[3 * moving];
+            out[3 * a + 1] = gradient[3 * moving + 1];
+            out[3 * a + 2] = gradient[3 * moving + 2];
+            ++moving;
+        }
+        return gradient.allFinite();
+    }
+    out.clear();
+    return false;
+}
+
+#ifdef USE_READCON_DB
+// The .con stays the file the campaign reads. The corpus is the same
+// frames, queryable by composition, beside that file.
+std::unique_ptr<readcon_db::Corpus> openTraceCorpus(const char* con_path)
+{
+    try {
+        const auto dir = std::filesystem::path(con_path).string() + ".corpus";
+        std::filesystem::create_directories(dir);
+        return std::make_unique<readcon_db::Corpus>(dir.c_str());
+    } catch (const std::exception& error) {
+        std::cerr << "trace corpus skipped: " << error.what() << "\n";
+        return nullptr;
+    }
+}
+
+void appendTraceFrame(readcon_db::Corpus* corpus, std::uint64_t traj,
+                      readcon::RKRConFrame* frame, const char* source)
+{
+    if (!corpus || !frame) return;
+    std::uint32_t count = 0;
+    if (rkrdb_extend_trajectory_frame(corpus->id(), traj, frame, source,
+                                      &count) != RKRDB_OK) {
+        std::cerr << "trace corpus extend skipped\n";
+    }
+}
+#endif
+
 // Multi-frame readcon spec-v2 path writer: one frame per image, cell +
 // per-atom metadata cloned from the reactant .con, per-frame JSON
 // metadata line carrying energy / neb_band / neb_bead so downstream
@@ -3264,6 +3344,9 @@ void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
         std::cerr << "write-con: could not open " << path << "\n";
         return;
     }
+#ifdef USE_READCON_DB
+    auto corpus = openTraceCorpus(path);
+#endif
 
     const double cell[3] = {tmpl->cell[0], tmpl->cell[1], tmpl->cell[2]};
     const double angles[3] = {tmpl->angles[0], tmpl->angles[1],
@@ -3307,10 +3390,23 @@ void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
         // The writer regenerates the JSON line from builder metadata and
         // emits the spec-v3 units object itself; the header-line argument
         // is ignored, so the energy goes in through the metadata call.
-        char meta[192];
+        std::vector<double> forces;
+        const bool have_forces = placeImageForces(im.gradient, *tmpl, forces);
+        const double fmax =
+            have_forces ? gpr::io::maxAtomicForce(forces.data(), n_atoms)
+                        : std::numeric_limits<double>::quiet_NaN();
+        const char* role = "intermediate";
+        if (i == 0)
+            role = "reactant";
+        else if (i + 1 == n_images)
+            role = "product";
+        else if (im.is_climbing)
+            role = "climbing";
+        char meta[256];
         std::snprintf(meta, sizeof meta,
-                      "{\"energy\": %.17g, \"neb_band\": 0, \"neb_bead\": %d}",
-                      im.energy, i);
+                      "{\"energy\": %.17g, \"neb_band\": 0, \"neb_bead\": %d, "
+                      "\"role\": \"%s\"}",
+                      im.energy, i, role);
         readcon::RKRConFrameBuilder* builder = readcon::rkr_frame_new(
             cell, angles, "Generated by gprn", meta, "", "");
         if (!builder) {
@@ -3319,6 +3415,14 @@ void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
         }
         (void)readcon::rkr_frame_builder_set_metadata_json(builder, meta);
         (void)readcon::rkr_frame_builder_set_energy(builder, im.energy);
+        (void)readcon::rkr_frame_builder_set_neb_band(builder, 0);
+        (void)readcon::rkr_frame_builder_set_neb_bead(
+            builder, static_cast<std::uint64_t>(i));
+        (void)readcon::rkr_frame_builder_set_string_metadata(builder, "role",
+                                                            role);
+        if (have_forces && std::isfinite(fmax))
+            (void)readcon::rkr_frame_builder_set_scalar_metadata(builder, "fmax",
+                                                                fmax);
         // Tracked spec-v2 atom ids: image_ids carries the original
         // per-atom identity through the endpoint assignment and any
         // mid-run realignment, so the written file restores the
@@ -3335,10 +3439,12 @@ void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
             const char* symbol =
                 (z >= 1 && z <= 103) ? kElementSymbols[z] : "X";
             const uint64_t atom_id = ids_row ? (*ids_row)[a] : atom.atom_id;
-            if (readcon::rkr_frame_add_atom(builder, symbol, placed[3 * a],
-                                            placed[3 * a + 1],
-                                            placed[3 * a + 2], atom.is_fixed,
-                                            atom_id, atom.mass) != 0) {
+            const double* force =
+                have_forces ? forces.data() + 3 * a : nullptr;
+            if (gpr::io::addAtomWithOptionalForce(
+                    builder, symbol, placed[3 * a], placed[3 * a + 1],
+                    placed[3 * a + 2], atom.is_fixed, atom_id, atom.mass,
+                    force) != 0) {
                 ok = false;
             }
         }
@@ -3353,6 +3459,9 @@ void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
         }
         const readcon::RKRConFrame* frames[] = {frame};
         if (readcon::rkr_writer_extend(writer, frames, 1) != 0) ok = false;
+#ifdef USE_READCON_DB
+        appendTraceFrame(corpus.get(), 1, frame, "band");
+#endif
         readcon::free_rkr_frame(frame);
     }
     if (!ok) std::cerr << "write-con: failed writing " << path << "\n";
@@ -3393,6 +3502,9 @@ void writeTraceCon(const char* path, const gpr::neb::GPNEBResult& result,
         std::cerr << "trace-con: could not open " << path << "\n";
         return;
     }
+#ifdef USE_READCON_DB
+    auto corpus = openTraceCorpus(path);
+#endif
 
     const double cell[3] = {tmpl->cell[0], tmpl->cell[1], tmpl->cell[2]};
     const double angles[3] = {tmpl->angles[0], tmpl->angles[1],
@@ -3418,10 +3530,22 @@ void writeTraceCon(const char* path, const gpr::neb::GPNEBResult& result,
             const double fnorm = i < static_cast<int>(rec.neb_force_norm.size())
                                      ? rec.neb_force_norm[i]
                                      : 0.0;
-            char meta[256];
+            Eigen::VectorXd gradient;
+            if (i < static_cast<int>(rec.gradients.size())) {
+                const auto& stored = rec.gradients[static_cast<std::size_t>(i)];
+                gradient = Eigen::Map<const Eigen::VectorXd>(
+                    stored.data(), static_cast<Eigen::Index>(stored.size()));
+            }
+            std::vector<double> forces;
+            const bool have_forces = placeImageForces(gradient, *tmpl, forces);
+            const double fmax =
+                have_forces ? gpr::io::maxAtomicForce(forces.data(), n_atoms)
+                            : std::numeric_limits<double>::quiet_NaN();
+            char meta[320];
             std::snprintf(meta, sizeof meta,
                           "{\"energy\": %.17g, "
                           "\"neb_band\": %d, \"neb_bead\": %d, "
+                          "\"role\": \"trace\", "
                           "\"posterior_energy_variance\": %.17g, "
                           "\"neb_force_norm\": %.17g}",
                           energy, rec.outer, i, var, fnorm);
@@ -3433,15 +3557,26 @@ void writeTraceCon(const char* path, const gpr::neb::GPNEBResult& result,
             }
             (void)readcon::rkr_frame_builder_set_metadata_json(builder, meta);
             (void)readcon::rkr_frame_builder_set_energy(builder, energy);
+            (void)readcon::rkr_frame_builder_set_neb_band(
+                builder, static_cast<std::uint64_t>(rec.outer));
+            (void)readcon::rkr_frame_builder_set_neb_bead(
+                builder, static_cast<std::uint64_t>(i));
+            (void)readcon::rkr_frame_builder_set_string_metadata(builder, "role",
+                                                                "trace");
+            if (have_forces && std::isfinite(fmax))
+                (void)readcon::rkr_frame_builder_set_scalar_metadata(
+                    builder, "fmax", fmax);
             for (std::size_t a = 0; a < n_atoms && ok; ++a) {
                 const auto& atom = tmpl->atoms[a];
                 const auto z = atom.atomic_number;
                 const char* symbol =
                     (z >= 1 && z <= 103) ? kElementSymbols[z] : "X";
-                if (readcon::rkr_frame_add_atom(builder, symbol, pos[3 * a],
-                                                pos[3 * a + 1], pos[3 * a + 2],
-                                                atom.is_fixed, atom.atom_id,
-                                                atom.mass) != 0) {
+                const double* force =
+                    have_forces ? forces.data() + 3 * a : nullptr;
+                if (gpr::io::addAtomWithOptionalForce(
+                        builder, symbol, pos[3 * a], pos[3 * a + 1],
+                        pos[3 * a + 2], atom.is_fixed, atom.atom_id, atom.mass,
+                        force) != 0) {
                     ok = false;
                 }
             }
@@ -3457,6 +3592,9 @@ void writeTraceCon(const char* path, const gpr::neb::GPNEBResult& result,
             }
             const readcon::RKRConFrame* frames[] = {frame};
             if (readcon::rkr_writer_extend(writer, frames, 1) != 0) ok = false;
+#ifdef USE_READCON_DB
+            appendTraceFrame(corpus.get(), 1, frame, "band-trace");
+#endif
             readcon::free_rkr_frame(frame);
         }
     }
@@ -4002,6 +4140,7 @@ static int runGprn(int argc, char** argv)
             // Identity correspondence with a non-trivial rigid frame: apply
             // the Kabsch rotation + translation; atom identity is preserved.
             product.positions = assign.aligned;
+            product.forces_follow_positions = false;
             if (reactant.has_cell) {
                 std::cout << "Endpoint assignment: product unwrapped onto the "
                              "reactant minimum image (identity atom "
@@ -4025,6 +4164,7 @@ static int runGprn(int argc, char** argv)
             // Genuine re-pairing: the minimum-total-distance assignment moved
             // atoms onto different partners (a scrambled input ordering).
             product.positions = assign.aligned;
+            product.forces_follow_positions = false;
             product.atomic_numbers = reactant.atomic_numbers;
             std::vector<uint64_t> permuted_ids(product.atom_ids.size());
             for (size_t i = 0; i < assign.permutation.size(); ++i)
@@ -4089,6 +4229,8 @@ static int runGprn(int argc, char** argv)
                     frame.atomic_numbers[static_cast<std::size_t>(index)]);
                 ids.push_back(frame.atom_ids[static_cast<std::size_t>(index)]);
             }
+            if (frame.has_energy_forces)
+                frame.forces = pack_positions(frame.forces);
             frame.positions = pack_positions(frame.positions);
             frame.atomic_numbers = std::move(numbers);
             frame.atom_ids = std::move(ids);
@@ -4742,6 +4884,17 @@ static int runGprn(int argc, char** argv)
     if (cli.max_wall_seconds > 0.0) {
         config.attempt_wall_seconds = cli.max_wall_seconds;
     }
+    auto seed_con_endpoint = [&](const LoadedFrame& frame) {
+        if (!frame.has_energy_forces || !frame.forces_follow_positions) return;
+        if (frame.forces.size() != frame.positions.size() ||
+            !frame.forces.allFinite() || !std::isfinite(frame.energy))
+            return;
+        session_owner->appendObservation(frame.positions, frame.energy,
+                                         frame.forces);
+    };
+    seed_con_endpoint(reactant);
+    seed_con_endpoint(product);
+
     int oracle_session_transition_calls = 0;
     auto run_oci_session = [&]() -> gpr::neb::OCINEBResult {
         for (;;) {

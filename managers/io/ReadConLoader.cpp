@@ -10,6 +10,11 @@
 #include <map>
 #include <sstream>
 #include <stdexcept>
+#ifdef USE_READCON_DB
+#include <filesystem>
+
+#include "readcon-db.h"
+#endif
 
 #include "../../data_types/EigenHelpers.h"
 #include "../../gpr/Enums.h"
@@ -327,10 +332,6 @@ void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
         std::cerr << "ReadConLoader: frame declares a velocities section; "
                      "the GP drivers are static (dimer / NEB) and the "
                      "velocity data is not used\n";
-    if (frame.has_forces)
-        std::cerr << "ReadConLoader: frame declares a forces section; the "
-                     "stored forces are not used (the oracle re-evaluates "
-                     "every geometry)\n";
 
     R_init = atoms_config.positions;
     setCellDimensionsFromLengthsAndAngles(
@@ -381,6 +382,34 @@ void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
     }
 
     initializeAtomsConfiguration(R_init, parameters, atomtypes, atoms_config);
+}
+#endif
+
+#ifdef USE_READCON_DB
+std::size_t ingestConDirectory(const std::string& corpus_dir,
+                               const std::string& tree)
+{
+    namespace fs = std::filesystem;
+    fs::create_directories(corpus_dir);
+    readcon_db::Corpus corpus(corpus_dir.c_str());
+    std::vector<fs::path> files;
+    for (const auto& entry: fs::recursive_directory_iterator(tree)) {
+        if (!entry.is_regular_file()) continue;
+        if (entry.path().extension() != ".con") continue;
+        files.push_back(entry.path());
+    }
+    std::sort(files.begin(), files.end());
+    std::size_t ingested = 0;
+    for (const auto& file: files) {
+        uint32_t n = 0;
+        const int status = rkrdb_append_trajectory(
+            corpus.id(), static_cast<uint64_t>(ingested + 1),
+            file.string().c_str(), &n);
+        if (status != RKRDB_OK || n == 0)
+            throw std::runtime_error("ingest failed for " + file.string());
+        ++ingested;
+    }
+    return ingested;
 }
 #endif
 
