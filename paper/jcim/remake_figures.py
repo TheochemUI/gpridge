@@ -178,6 +178,10 @@ COMPARATORS = {
     "birkholz": ("dimer", "sella"),
 }
 METRICS = {"search_calls": "search force calls", "search_wall_s": "search time"}
+# Metrics a board does not compare across methods: the comparator clocks of
+# this board were not measured on the rank and thread layout of the GPRidge
+# runs, so the profile and ratio panels leave them out.
+UNCOMPARED = {"birkholz": ("search_wall_s",)}
 # Cordero et al., Dalton Trans. 2008, 2832-2838.
 COVALENT_RADII = {
     "H": 0.31,
@@ -2010,16 +2014,29 @@ def figure_paired(record: dict) -> dict:
     everything = []
     for board in COMPARATORS:
         for metric in METRICS:
+            if metric in UNCOMPARED.get(board, ()):
+                continue
             profile = record["performance_profiles"][board][metric]
             for method in COMPARATORS[board]:
                 everything += [r for _, r in accepted_ratio(profile, method)]
     lo, hi = series_floor(min(everything)), series_ceil(max(everything))
     rows, named = [], []
+    panel = 0
+    bottom = {
+        col: max(
+            row
+            for row, board in enumerate(COMPARATORS)
+            if metric not in UNCOMPARED.get(board, ())
+        )
+        for col, metric in enumerate(METRICS)
+    }
     for row, board in enumerate(COMPARATORS):
         accepted = record["cost_frontiers"][board]["acceptance"]
         cases = record["cost_frontiers"][board]["cases"]
         methods = COMPARATORS[board]
         for col, metric in enumerate(METRICS):
+            if metric in UNCOMPARED.get(board, ()):
+                continue
             ax = fig.add_subplot(grid[row, col])
             rule = ax.axvline(1.0, color=INK, lw=LINE, zorder=1)
             profile = record["performance_profiles"][board][metric]
@@ -2056,8 +2073,9 @@ def figure_paired(record: dict) -> dict:
             log_axis(ax, "x", [lo, hi], lo=lo, hi=hi)
             lanes(ax, [f"{NAMES[m]} ({accepted[m]}/{cases})" for m in methods])
             what = "force calls" if metric == "search_calls" else "search time"
-            ax.set_title(f"{LETTERS[2 * row + col]}) {BOARDS[board]}, {what}")
-            if row == 1:
+            ax.set_title(f"{LETTERS[panel]}) {BOARDS[board]}, {what}")
+            panel += 1
+            if row == bottom[col]:
                 unit = (
                     "force calls" if metric == "search_calls" else "search time, n = 1"
                 )
@@ -2114,9 +2132,13 @@ def figure_profiles(record: dict) -> None:
     fig = new_figure(DEPTH / 2)
     axes = fig.subplots(2, 2)
     shown = []
+    panel = 0
     for row, board in enumerate(COMPARATORS):
         for col, metric in enumerate(METRICS):
             ax = axes[row, col]
+            if metric in UNCOMPARED.get(board, ()):
+                ax.remove()
+                continue
             profile = record["performance_profiles"][board][metric]
             n = len(profile["labels"])
             top = 1.0
@@ -2151,7 +2173,8 @@ def figure_profiles(record: dict) -> None:
                 )
             ax.set_ylim(0, 1)
             what = METRICS[metric] if metric == "search_calls" else "search time, n = 1"
-            ax.set_title(f"{LETTERS[2 * row + col]}) {BOARDS[board]}, {what}")
+            ax.set_title(f"{LETTERS[panel]}) {BOARDS[board]}, {what}")
+            panel += 1
             ax.set_xlabel("Cost / least accepted cost on the reaction")
             ax.set_ylabel("Fraction of all reactions")
     legend(fig, [method_line(m) for m in shown])
