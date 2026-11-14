@@ -195,6 +195,7 @@ TEST(NestedDeltaGp, CachedPathsMatchFullRecompute)
     gpr::GaussianProcessRegression fresh;
     configureModel(cached, configuration, 0.6);
     configureModel(fresh, configuration, 0.6);
+    cached.setNestedDeltaEnabled(true);
     fresh.setNestedDeltaEnabled(false);
     cached.updateModelWithFullData(observation);
     fresh.updateModelWithFullData(observation);
@@ -249,6 +250,7 @@ TEST(NestedDeltaGp, BandedPosteriorAgreesWithDenseSolve)
     gpr::GaussianProcessRegression dense;
     configureModel(banded, configuration, 0.05);
     configureModel(dense, configuration, 0.05);
+    banded.setNestedDeltaEnabled(true);
     dense.setNestedDeltaEnabled(false);
     banded.updateModelWithFullData(observation);
     dense.updateModelWithFullData(observation);

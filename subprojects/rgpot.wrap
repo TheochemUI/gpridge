@@ -1,5 +1,5 @@
 [wrap-git]
 url = https://github.com/OmniPotentRPC/rgpot.git
-revision = c481dd39c59d3dbb3f547ac557c63dad7441d307
+revision = e75577bdbabb82b956d400e677308a2a389a4d72
 # The UMA potential reports batched evaluation.
-diff_files = rgpot/uma-batched-caps.patch, rgpot/meson-eigen-fallback.patch, rgpot/vesin-empty-reset.patch
+diff_files = rgpot/uma-batched-caps.patch, rgpot/meson-eigen-fallback.patch

@@ -116,12 +116,16 @@ public:
                                             "' does not match --potential " +
                                             request.potential);
             values_ = dynamic.get(*field).as<capnp::DynamicStruct>();
+#ifdef RGPOT_HAS_XTB
+            // PotentialConfig.xtb is commented out of the schema at rgpot
+            // e75577bd, so this check exists only when that arm is built.
             if (arm == "xtb" && request.potential != "xtb" &&
                 request.potential != root_.getXtb().getMethod().cStr())
                 throw std::invalid_argument(
                     "xTB method conflicts with --potential alias; use "
                     "--potential xtb to select the method from "
                     "PotentialConfig");
+#endif
             if (arm == "metatomic" && root_.getMetatomic().getOutputs().size())
                 throw std::invalid_argument(
                     "The metatomic oracle requests energy and its forces; "

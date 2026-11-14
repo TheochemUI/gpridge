@@ -71,8 +71,16 @@ H5Dumper::H5Dumper(const std::string& path, Mode mode) : file_(-1)
             H5Fcreate(path.c_str(), H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
     } else {
         // OpenOrCreate: open an accessible file, otherwise create a fresh
-        // trace.
+        // trace. H5Fis_accessible arrived in HDF5 1.12; 1.10 reports the
+        // same fact by whether a read-only open succeeds.
+#if defined(H5_VERSION_GE) && H5_VERSION_GE(1, 12, 0)
         if (H5Fis_accessible(path.c_str(), H5P_DEFAULT) > 0) {
+#else
+        const hid_t probe =
+            H5Fopen(path.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
+        if (probe >= 0) {
+            H5Fclose(probe);
+#endif
             file_ = H5Fopen(path.c_str(), H5F_ACC_RDWR, H5P_DEFAULT);
         } else {
             file_ = H5Fcreate(path.c_str(), H5F_ACC_TRUNC, H5P_DEFAULT,

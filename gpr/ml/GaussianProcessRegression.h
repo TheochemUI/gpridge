@@ -4543,7 +4543,7 @@ protected:
     void extendTrainingInverseDiagonal(Eigen::Index old_order,
                                        Eigen::Index new_order);
     std::size_t band_influence_factor_reuses_for_testing_ = 0;
-    bool nested_delta_enabled_ = true;
+    bool nested_delta_enabled_ = false;
     bool nested_posterior_conditioning_ = false;
     bool nested_banded_active_ = false;
     int nested_band_kd_ = -1;
