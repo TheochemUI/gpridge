@@ -1,14 +1,11 @@
 [wrap-git]
 directory = rgmin
 url = https://github.com/OmniPotentRPC/rgmin.git
-# feat/lbfgs-direction-060, ABI minor 43, not on rgmin develop.
+# fix/highs-capi-callback-060, ABI minor 43, not on rgmin develop.
 # rgmin_lbfgs_direction is unchanged. The caller-rho push is
-# rgmin_lbfgs_pairs_push_rho; the plain push is the 0.6.0 call.
-revision = 029006303aa6d400cfc96765c1c8b43c7c060b1e
-# The pin's C callback passes (fn, user) into a method that takes
-# HighsCallback. Bind them so the highs feature gpridge already
-# requests still compiles. This does not change the L-BFGS direction.
-diff_files = rgmin/highs-callback.patch
+# rgmin_lbfgs_pairs_push_rho. rgmin_solver_set_highs_callback wraps
+# the C function in HighsCallback::new inside rgmin.
+revision = fb53d7fba31c376c6605c829d99817565bbc0008
 
 [provide]
 dependency_names = rgmin
