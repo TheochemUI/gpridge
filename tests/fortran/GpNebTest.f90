@@ -274,7 +274,10 @@ program gp_neb_test
   call gpr_ocineb_search(full_oracle, atoms, initial, final_state, n_images, &
       gp_config, path, stat, message, oci=OCINEBConfig())
   if (stat /= GPR_SUCCESS) error stop 'OCINEB failed'
-  call check_gp_band('OCINEB', 29)
+  ! The moving set is the adatom alone. Its rigid basis spans the three
+  ! coordinates, so the force-stop certificate does not diagonalize an
+  ! empty vibrational Hessian and does not buy those probes.
+  call check_gp_band('OCINEB', 21)
 
   ! GP entry points refuse a non-GP mode and a short coordinate array.
   call gpr_neb_search_gp(full_oracle, atoms, initial, final_state, n_images, &

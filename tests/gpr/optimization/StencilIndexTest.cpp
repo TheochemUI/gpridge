@@ -6,7 +6,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <limits>
+#include <string>
+#include <unistd.h>
 #include <utility>
 #include <vector>
 
@@ -1275,4 +1278,37 @@ TEST(ForceStopStencil, OciNebCertifiesWithoutAFlag)
     EXPECT_TRUE(certificateFor(gpr::optim::SaddleSearchFamily::OciNeb, false,
                                true)
                     .certified);
+}
+
+// One atom has three translations and no rotation, so the rigid basis
+// already spans its coordinates. The vibrational complement is empty.
+// Asking LAPACK for that 0x0 spectrum is dsyev(n = 0, lda = 0).
+TEST(StencilIndex, SingleAtomDoesNotAskLapackForAnEmptySpectrum)
+{
+    Eigen::VectorXd positions(3);
+    positions << 0.1, -0.2, 0.3;
+    Eigen::VectorXd masses(1);
+    masses << 12.0;
+    EXPECT_EQ(gpr::optim::vibrationalComplement(positions, masses).cols(), 0);
+    const Eigen::MatrixXd columns = Eigen::MatrixXd::Identity(3, 3);
+
+    int pipefd[2];
+    ASSERT_EQ(pipe(pipefd), 0);
+    const int saved = dup(STDERR_FILENO);
+    ASSERT_GE(saved, 0);
+    ASSERT_EQ(dup2(pipefd[1], STDERR_FILENO), STDERR_FILENO);
+    const auto index =
+        gpr::optim::analyzeStencilIndex(columns, positions, masses);
+    std::fflush(stderr);
+    ASSERT_EQ(dup2(saved, STDERR_FILENO), STDERR_FILENO);
+    close(pipefd[1]);
+    close(saved);
+    char buf[1024];
+    const ssize_t nread = read(pipefd[0], buf, sizeof(buf) - 1);
+    close(pipefd[0]);
+    ASSERT_GE(nread, 0);
+    buf[nread] = '\0';
+    EXPECT_EQ(std::string(buf).find("DSYEV"), std::string::npos) << buf;
+    EXPECT_FALSE(index.valid);
+    EXPECT_EQ(index.curvatures.size(), 0);
 }

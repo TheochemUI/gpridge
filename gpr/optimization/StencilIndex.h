@@ -90,6 +90,12 @@ inline StencilIndex analyzeStencilIndex(const Eigen::MatrixXd& columns,
                          : 0.0;
     const Eigen::MatrixXd vibrational =
         vibrationalComplement(positions, masses);
+    // A single atom, or any geometry whose rigid motions already span the
+    // coordinates, has no vibrational direction. The projected Hessian is
+    // 0x0, and a LAPACK dsyev of that empty problem is an illegal parameter
+    // (n = 0, lda = 0), not an index.
+    if (vibrational.cols() == 0)
+        return out;
     const Eigen::MatrixXd projected =
         vibrational.transpose() * out.hessian * vibrational;
     const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
