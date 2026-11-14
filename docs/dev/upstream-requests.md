@@ -83,11 +83,11 @@ when it collapses them.
 ## rgmin
 
 `rgmin_lbfgs_direction` is the two-loop `twoLoopRecursion` calls when
-`USE_RGMIN` is on. It is not on rgmin `fb3a852` (ABI minor 36). The
-patch is `subprojects/packagefiles/rgmin/lbfgs-direction.patch` and
-bumps the minor to 37. A pair the curvature gate declines stays on
-the in-tree loop. `rgmin_solver_search_direction` is a different
-entry: its `H0` is the solver's gamma, not the caller's.
+`USE_RGMIN` is on. The pin is `feat/lbfgs-direction-060` `02900630`
+(ABI minor 43). Pairs go in through `rgmin_lbfgs_pairs_push_rho`. A
+declined pair is omitted and the direction stays the crate's.
+`rgmin_solver_search_direction` is a different entry: its `H0` is the
+solver's gamma, not the caller's.
 
 ## rgsaddle
 

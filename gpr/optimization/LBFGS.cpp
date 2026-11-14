@@ -99,13 +99,16 @@ Eigen::VectorXd twoLoopRecursion(
                     break;
                 }
                 int32_t stored = 0;
-                if (rgmin_lbfgs_pairs_push(pairs, s_hist[k].data(),
-                                           y_hist[k].data(), rho_hist[k], n,
-                                           &stored) != RGMIN_SUCCESS ||
-                    stored == 0) {
+                // push_rho declines s·y <= 0 and a rho that is not finite
+                // and positive. That is success with *stored == 0. The
+                // declined pair stays out of the direction.
+                if (rgmin_lbfgs_pairs_push_rho(pairs, s_hist[k].data(),
+                                               y_hist[k].data(), rho_hist[k], n,
+                                               &stored) != RGMIN_SUCCESS) {
                     pushed = false;
                     break;
                 }
+                (void)stored;
             }
             Eigen::VectorXd direction(force.size());
             const auto status =
