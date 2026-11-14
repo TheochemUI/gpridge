@@ -1,0 +1,40 @@
+#!/bin/sh
+# Find libgpr_optim with pkg-config and write src/Makevars.
+set -eu
+
+cd "$(dirname "$0")"
+PKG_CONFIG="${PKG_CONFIG:-pkg-config}"
+
+if ! command -v "$PKG_CONFIG" >/dev/null 2>&1; then
+    echo "pkg-config is required to find libgpr_optim" >&2
+    exit 1
+fi
+if ! "$PKG_CONFIG" --exists gpr_optim; then
+    echo "gpr_optim.pc was not found. Set PKG_CONFIG_PATH to its directory." >&2
+    exit 1
+fi
+
+cflags=$("$PKG_CONFIG" --define-prefix --cflags gpr_optim)
+libs=$("$PKG_CONFIG" --define-prefix --libs gpr_optim)
+libdir=$("$PKG_CONFIG" --define-prefix --variable=libdir gpr_optim)
+
+# libgpr_optim needs librgpot from the same directory. Link it directly and
+# record that directory so both load without an extra linker path.
+rgpot=""
+for name in librgpot.so.6 librgpot.so librgpot.dylib; do
+    if [ -f "${libdir}/${name}" ]; then
+        rgpot="${libdir}/${name}"
+        break
+    fi
+done
+if [ -n "$rgpot" ]; then
+    libs="${libs} ${rgpot} -Wl,-rpath,${libdir}"
+fi
+
+{
+    printf 'PKG_CPPFLAGS = %s\n' "$cflags"
+    printf 'PKG_LIBS = %s\n' "$libs"
+} > src/Makevars
+
+echo "gpr_optim $("$PKG_CONFIG" --define-prefix --modversion gpr_optim)"
+exit 0
