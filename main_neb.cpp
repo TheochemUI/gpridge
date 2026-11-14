@@ -438,6 +438,7 @@ struct CliArgs {
         gpr::neb::GPNEBConfig{}.band_certificate_force_scale;
     bool gp_manifold_chart = false;  // --gp-manifold-chart
     bool gp_nonperiodic = false;
+    bool gp_seed_con_forces = false;
     bool remove_molecular_rigid_motion = false;  // --molecular-rigid-motion
     double gp_frozen_activation_distance =
         0.0;  // --gp-frozen-activation-distance
@@ -1113,6 +1114,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "Use an isolated molecular GP and band independently of the CON vacuum "
      "box. Exclude molecular rigid rotations in dimer searches. Default "
      "false."},
+    {"GP model", "--gp-seed-con-forces <bool>",
+     "Seed training from a finite energy and a complete force section "
+     "already stored in the input CON. Default false: the oracle evaluates "
+     "that geometry, which is what a geometry-only CON does."},
     {"GP model", "--molecular-rigid-motion <bool>",
      "Remove whole-molecule translation and rotation from the tangents, "
      "spring lengths, forces and trial steps of an isolated, fully free "
@@ -2162,6 +2167,7 @@ CliArgs parseCli(int argc, char** argv)
     flagFalse("--no-seed-full-chain", a.seed_full_chain);
     strOpt("--gp-model-profile", a.model_profile);
     boolOpt("--gp-nonperiodic", a.gp_nonperiodic);
+    boolOpt("--gp-seed-con-forces", a.gp_seed_con_forces);
     boolOpt("--molecular-rigid-motion", a.remove_molecular_rigid_motion);
     doubleOpt("--gp-frozen-activation-distance",
               a.gp_frozen_activation_distance);
@@ -4885,6 +4891,7 @@ static int runGprn(int argc, char** argv)
         config.attempt_wall_seconds = cli.max_wall_seconds;
     }
     auto seed_con_endpoint = [&](const LoadedFrame& frame) {
+        if (!cli.gp_seed_con_forces) return;
         if (!frame.has_energy_forces || !frame.forces_follow_positions) return;
         if (frame.forces.size() != frame.positions.size() ||
             !frame.forces.allFinite() || !std::isfinite(frame.energy))
