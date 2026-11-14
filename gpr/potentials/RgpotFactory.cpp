@@ -267,10 +267,12 @@ Instance expressionLeaf(::PotentialSpec::Reader leaf)
             request.potential = "cpmd";
             config.setCpmd(leaf.getCpmd());
             break;
+#ifdef GPR_SCHEMA_HAS_CP2K_CONFIG
         case ::PotentialSpec::CP2K:
             request.potential = "cp2k";
             config.setCp2k(leaf.getCp2k());
             break;
+#endif
         case ::PotentialSpec::UMA:
             request.potential = "uma";
             config.setUma(leaf.getUma());

@@ -2158,6 +2158,25 @@ if get_option('use_capnp')
         workdir: meson.project_source_root(),
         env: test_env,
     )
+    # Morse, xtb, tblite, uma and lj through the TOML loader. rgpot names
+    # the arm it receives. A raw discriminant fails that check.
+    test(
+        'test_potential_config_ordinal',
+        executable(
+            'test_potential_config_ordinal',
+            sources: [
+                files('gpr/potentials/PotentialConfigOrdinalTest.cpp'),
+                gen_capnp_unified[1],
+            ],
+            dependencies: [test_deps, capnp_rpc_dep],
+            include_directories: gpr_optim_incdirs,
+            link_with: [libgpr_optim, capnp_fileloader, param_capnp],
+            cpp_args: test_args,
+            link_language: 'cpp',
+        ),
+        workdir: meson.project_source_root(),
+        env: test_env,
+    )
 endif
 
 if get_option('with_fuzzers')
