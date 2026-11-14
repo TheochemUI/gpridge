@@ -58,6 +58,27 @@ protected:
     void* handle_ = nullptr;
 };
 
+// A process that does not already map libreadcon_core.so loads it as a
+// dependency of libgpr_engine.so. initial-exec TLS survives one dlopen
+// from the surplus and fails the next with "cannot allocate memory in
+// static TLS block". eOn opens the engine that way, and that is how UMA
+// is loaded.
+TEST(GprEngineLoaderDlopen, SucceedsTwiceWithReadcon)
+{
+    const std::string path = enginePath();
+    if (path.empty()) {
+        GTEST_SKIP() << "set GPR_ENGINE_LIBRARY to the built libgpr_engine.so";
+    }
+    dlerror();
+    void* first = dlopen(path.c_str(), RTLD_NOW | RTLD_GLOBAL);
+    ASSERT_NE(first, nullptr) << dlerror();
+    dlclose(first);
+    dlerror();
+    void* second = dlopen(path.c_str(), RTLD_NOW | RTLD_GLOBAL);
+    ASSERT_NE(second, nullptr) << dlerror();
+    dlclose(second);
+}
+
 TEST_F(GprEngineLoaderContract, ExportsTheSymbolsEonResolves)
 {
     // Exactly the four GenericEngineLoader looks up, in its order.
