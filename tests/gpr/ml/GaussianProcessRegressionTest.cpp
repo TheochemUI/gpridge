@@ -4453,7 +4453,9 @@ TEST_F(GaussianProcessRegressionTest, HssvdVarianceConditionsOnTheJitter)
     this->setHssvdBackend(false);
     this->updateModelWithFullData(observation);
     ASSERT_FALSE(this->hasReusableHssvdPosterior());
-    ASSERT_GT(this->getL().rows(), 0);
+    // The ScaLAPACK backend keeps the factor in its distributed cache and
+    // leaves the dense member empty; the model owns a factor either way.
+    ASSERT_TRUE(this->hasTrainingCholeskyFactor(n_query * (1 + dimensions)));
     gpr::EigenMatrix dense_covariance;
     this->calculateObservationPosteriorCovariance(
         nearby_query, dense_covariance, /*allow_hssvd_local=*/false);
