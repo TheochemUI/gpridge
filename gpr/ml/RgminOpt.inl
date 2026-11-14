@@ -304,15 +304,11 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                     std::abs(report.value - previous_objective) <
                     settings.common.tolerance_func *
                         (1.0 + (objective_max - objective_min));
-                const double gradient_band =
-                    previous_grad_norm *
-                    std::sqrt(std::numeric_limits<double>::epsilon());
-                const bool gradient_not_falling =
-                    report.grad_norm + gradient_band >= previous_grad_norm;
-                // One flat step is a line-search pause. The plateau is the
-                // memory already full of steps that neither improve the
-                // objective nor reduce the gradient.
-                if (objective_flat && gradient_not_falling)
+                // The gradient jitters by more than an ulp while the objective
+                // is already flat, so a falling-gradient test never fills
+                // the window. The memory of flat steps is the plateau.
+                (void)previous_grad_norm;
+                if (objective_flat)
                     ++flat_steps;
                 else
                     flat_steps = 0;
