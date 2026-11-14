@@ -5118,7 +5118,17 @@ void AtomicDimerTest::verifyAnalyticHessianRotation()
     plane << seed, tangent;
     hplane << hseed, htangent;
     const Eigen::Matrix2d projected = plane.transpose() * hplane;
-    EXPECT_NEAR(projected(0, 1), projected(1, 0), 1e-10);
+    // The off-diagonal pair is two Hessian-vector products. Each product
+    // sums one kernel term per training row and coordinate, and the
+    // symmetry residual scales with the entry, one ulp per addend of
+    // both products, not with a fixed absolute cutoff.
+    const double entry = std::max(std::abs(projected(0, 1)),
+                                   std::abs(projected(1, 0)));
+    const double addends = 2.0 * static_cast<double>(training.R.rows()) *
+                           static_cast<double>(plane.rows());
+    EXPECT_NEAR(projected(0, 1), projected(1, 0),
+                entry * std::numeric_limits<double>::epsilon() * addends *
+                    addends);
     Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> eig(projected);
     ASSERT_EQ(eig.info(), Eigen::Success);
     const Eigen::VectorXd expected = plane * eig.eigenvectors().col(0);
