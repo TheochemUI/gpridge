@@ -302,10 +302,12 @@ TEST(GPNEBTest, SubstrateFactorIgnoresALastBitForcePerturbation)
 
 TEST(BandForceStall, RestoresOnceThenStopsWhenTheMaxForceDoesNotFall)
 {
-    // A five-image band with four polished coordinates waits four outers,
-    // the larger of the interior count and the polished subspace.
-    EXPECT_EQ(gpr::neb::bandStallWindow(5, 4), 4);
-    EXPECT_EQ(gpr::neb::bandStallWindow(5, 0), 3);
+    // Five images have twenty ordered pairs. Four polished coordinates
+    // are shorter than that, so the window is the pairs; a polished
+    // subspace longer than the pairs waits one step per coordinate.
+    EXPECT_EQ(gpr::neb::bandStallWindow(5, 4), 20);
+    EXPECT_EQ(gpr::neb::bandStallWindow(5, 0), 20);
+    EXPECT_EQ(gpr::neb::bandStallWindow(5, 27), 27);
 
     gpr::neb::BandForceStall stall;
     stall.have = true;
