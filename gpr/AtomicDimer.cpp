@@ -2539,7 +2539,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
 
 bool AtomicDimer::refineSaddleFromMeasuredHessian(
     const Eigen::MatrixXd& cartesian_hessian, pot::PotentialWrapper& potential,
-    gpr::Observation* raw_candidate, double resolution)
+    gpr::Observation* raw_candidate, double resolution, bool complete_stencil)
 {
     if (raw_candidate != nullptr) *raw_candidate = gpr::Observation();
     last_refinement_reached_index_one_ = false;
@@ -2609,12 +2609,17 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                                  transition_param.max_step_length > 0.0
                              ? transition_param.max_step_length
                              : std::max(dimer_sep, 1.0e-3);
-    // The Cartesian radius starts at the translation limit, which bounds
-    // it: a Cartesian step longer than that along a torsion stretches the
-    // bonds of the turning fragment at second order, which a quadratic
-    // model carried along the walk does not predict. The energy-model
-    // score contracts and restores it under the scale-free trust-region
-    // thresholds.
+    // The Cartesian radius starts at the translation limit. A Cartesian
+    // step longer than that along a torsion stretches the bonds of the
+    // turning fragment at second order, which a quadratic model carried
+    // along the walk does not predict; the measured energy then departs
+    // from the model. The energy-model score contracts and restores the
+    // radius under the scale-free trust-region thresholds. That stretch
+    // is set by how far each atom of the fragment moves, not by how many
+    // atoms move. On an inferred model the limit bounds the whole step.
+    // For a Hessian measured on every coordinate it bounds the largest
+    // atomic displacement of the step, so the radius may reach the
+    // length at which the most displaced atom moves by the limit.
     const gpr::ScaleFreeTrustConfig trust_config;
     double radius = limit;
     log_man << "Measured partitioned RFO from the stencil Hessian: " << dof
@@ -2839,12 +2844,46 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         Eigen::MatrixXd cartesian_modes = weighted_modes;
         for (Eigen::Index k = 0; k < dof; ++k)
             cartesian_modes.row(k) /= root(k);
-        const auto proposal = gpr::optim::restrictedPartitionedRfoStep(
+        auto proposal = gpr::optim::restrictedPartitionedRfoStep(
             curvature, projected, cartesian_modes, radius);
         if (!proposal.valid) break;
+        // Length of a step along the proposal at which its most displaced
+        // atom moves by the translation limit.
+        const auto atomic_cap = [&](const Eigen::VectorXd& step) {
+            double largest = 0.0;
+            for (Eigen::Index atom = 0; atom < dof / 3; ++atom)
+                largest = std::max(largest, step.segment(3 * atom, 3).norm());
+            const double length = step.norm();
+            return largest > 0.0 && std::isfinite(largest)
+                       ? limit * length / largest
+                       : limit;
+        };
+        double radius_cap = limit;
+        if (complete_stencil) {
+            radius_cap = atomic_cap(proposal.cartesian_step);
+            if (proposal.cartesian_step.norm() > radius_cap) {
+                // The direction changed and an atom would pass the limit.
+                radius = radius_cap;
+                proposal = gpr::optim::restrictedPartitionedRfoStep(
+                    curvature, projected, cartesian_modes, radius);
+                if (!proposal.valid) break;
+                radius_cap =
+                    std::min(radius_cap, atomic_cap(proposal.cartesian_step));
+            }
+        }
         const bool clamped = proposal.boundary;
         const Eigen::VectorXd weighted = weighted_modes * proposal.eigen_step;
         const Eigen::VectorXd& displacement = proposal.cartesian_step;
+        // Work at the requested force accuracy sets the model-error
+        // allowance of the energy score through the dual displacement
+        // norm.
+        const Eigen::VectorXd predicted_change = model * weighted;
+        const double predicted_energy_change =
+            current.G.row(0).transpose().cwiseQuotient(root).dot(weighted) +
+            0.5 * weighted.dot(predicted_change);
+        const double energy_floor =
+            tolerance *
+            gpr::forceDualNorm(displacement, convergence_force_norm);
         gpr::Observation trial;
         gpr::Observation trial_raw;
         if (!probe(x + displacement, trial,
@@ -2856,7 +2895,6 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             trial.G.row(0) - current.G.row(0);
         const Eigen::VectorXd change =
             cartesian_change.transpose().cwiseQuotient(root);
-        const Eigen::VectorXd predicted_change = model * weighted;
         const Eigen::RowVectorXd cartesian_prediction =
             predicted_change.cwiseProduct(root).transpose();
         if (!cartesian_change.allFinite() || !cartesian_prediction.allFinite())
@@ -2864,15 +2902,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         const double agreement = gpr::optim::gradientChangeAgreement(
             cartesian_change, cartesian_prediction);
         // Compare measured and modelled energy changes over the clamped
-        // step. Work at the requested force accuracy sets the model-error
-        // allowance through the dual displacement norm.
-        const double predicted_energy_change =
-            current.G.row(0).transpose().cwiseQuotient(root).dot(weighted) +
-            0.5 * weighted.dot(predicted_change);
+        // step.
         const double measured_energy_change = trial.E(0, 0) - current.E(0, 0);
-        const double energy_floor =
-            tolerance *
-            gpr::forceDualNorm(displacement, convergence_force_norm);
         // The score is the two-sided defect of the model beyond that
         // allowance, relative to the predicted change; a signed ratio of
         // the changes would accept a step whose maximized mode fell while
@@ -2935,11 +2966,16 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             abandoned = true;
             break;
         }
-        // A clamped step the model predicted well restores the radius,
-        // up to the translation limit that bounds every midpoint step.
-        if (clamped && ratio > trust_config.rho_grow && radius < limit) {
-            radius = std::min(limit, trust_config.grow_factor * radius);
-            ++expansions;
+        // A clamped step the model predicted well restores the radius up
+        // to the bound of this walk: the translation limit, or the length
+        // at which the most displaced atom moves by it.
+        if (clamped && ratio > trust_config.rho_grow) {
+            const double next_radius =
+                std::min(radius_cap, trust_config.grow_factor * radius);
+            if (next_radius > radius) {
+                radius = next_radius;
+                ++expansions;
+            }
         }
         bofill(weighted, change);
         current = trial;

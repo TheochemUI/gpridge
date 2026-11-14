@@ -3043,7 +3043,7 @@ void executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
                                  "modes.\n";
                 if (!atomic_dimer.refineSaddleFromMeasuredHessian(
                         current.cartesian_hessian, potential, nullptr,
-                        current.resolution))
+                        current.resolution, /*complete_stencil=*/true))
                     return -1;
                 if (atomic_dimer.getFinalForceNormForConvergence() <
                     atomic_dimer.getConvergenceForce())
@@ -3173,7 +3173,8 @@ void executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
             gpr::Observation raw_candidate;
             if (!atomic_dimer.refineSaddleFromMeasuredHessian(
                     hessian, potential, &raw_candidate,
-                    atomic_dimer.getMeasuredIndexZeroResolution()))
+                    atomic_dimer.getMeasuredIndexZeroResolution(),
+                    /*complete_stencil=*/true))
                 break;
             if (commit_refinement_candidate(raw_candidate)) break;
             atomic_dimer.execute(potential);
@@ -3330,7 +3331,7 @@ void executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
             gpr::Observation raw_candidate;
             const bool refined = atomic_dimer.refineSaddleFromMeasuredHessian(
                 verdict.cartesian_hessian, potential, &raw_candidate,
-                verdict.resolution);
+                verdict.resolution, /*complete_stencil=*/true);
             if (refined && commit_refinement_candidate(raw_candidate)) break;
             if (refined && !atomic_dimer.lastRefinementReachedIndexOne() &&
                 shouldReportProcessStatus())
