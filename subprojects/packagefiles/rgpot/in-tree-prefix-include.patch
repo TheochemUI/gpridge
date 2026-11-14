@@ -1,0 +1,15 @@
+diff --git a/engines/meson.build b/engines/meson.build
+index 76e21902..91dd7cbe 100644
+--- a/engines/meson.build
++++ b/engines/meson.build
+@@ -283,7 +283,9 @@ if python3_engines.found()
+         gromacs_inc = _gmx_inc.stdout().strip()
+     endif
+ endif
+-if gromacs_inc != '' and cppc.has_header(
++# A prefix inside the consumer source tree makes include_directories()
++# reject the path before the header check. Skip it; the test is optional.
++if gromacs_inc != '' and not gromacs_inc.startswith(meson.global_source_root()) and cppc.has_header(
+     'gromacs/math/units.h',
+     include_directories: include_directories(gromacs_inc),
+ )
