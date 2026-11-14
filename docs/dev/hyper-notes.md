@@ -105,22 +105,90 @@ marginal likelihood with the same steps is not a win.
 
 The campaign is the published argv. For the band that is
 `results/gpridge-0.5.0-*/<set>/<cell>/band/gprn.argv.json`, run as written.
-The only added flag is `--hyper-estimator` when an estimator is under test.
-Birkholz certificates are the saddle stage, `gprd.argv.json` in
-`<cell>/saddle/`, which reads the band's observation archive.
+The only added flag is `--hyper-estimator`. Birkholz certificates are the
+saddle stage, `gprd.argv.json` in `<cell>/saddle/`. The saddle reads the
+observation archive written by the band just run. Its `--pos` and `--orient`
+are the highest-energy bead of that band and the tangent from the
+neighboring beads. `params.bin` is the published file. The force tolerance
+in that file is 0.0514221 eV/Å and was not changed. Scratch paths in the
+argv are rewritten onto this machine; no other flag is added or removed.
+`gprd` does not print `GP/host time`. The saddle `wall s` column is the
+process wall clock. A blank GP/host cell means the log has no such line.
+
+The binary is this branch, parent `80eed9493`, built with
+`-Dwith_tests=true -Duse_readcon=true -Duse_anneal=enabled
+-Duse_highway=enabled -Duse_rgpot_uma=true -Duse_openblas=true
+-Duse_capnp=true`. `librgsaddle.so` is the capi build and is opened through
+`RGSADDLE_LIBRARY`. The Grignard saddle log contains `Kappa dimer
+refinement`, so the kappa dimer ran. `OMP_NUM_THREADS`,
+`OPENBLAS_NUM_THREADS`, and `MKL_NUM_THREADS` are 1. The argv's own
+`--linalg-threads 2` and `--kernel-threads 1` are left as published.
 
 The develop reference given for the saddle at seed 42 is Grignard 724 oracle
-calls and oxirane 747, both first order. This workspace did not remeasure
-those saddles. The unpacked 0.5.0 logs are a different binary: Grignard
-saddle 545 calls and oxirane saddle 280 calls, both ending first order.
-Those archive counts are not the develop baseline.
+calls and oxirane 747, both first order. The unpacked 0.5.0 logs are a
+different binary: Grignard saddle 545 calls and oxirane saddle 280 calls,
+both ending first order. Neither pair is the baseline below. The baseline
+is the `mle` column measured on this binary.
 
-No cell was run with this tree. The table is empty. The default estimator
-stays `mle` because no measured cell showed fewer oracle calls with a
-first-order certificate.
+Rows below are only stages whose log has finished. `exit 2` is `gprn`'s
+not-converged status. An empty cell has not been run to completion on this
+tree.
 
-| cell | stage | estimator | oracle calls | wall s | certificate |
-| --- | --- | --- | --- | --- | --- |
+| cell | stage | estimator | oracle calls | GP/host s | wall s | exit | certificate |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 11_grignard | band | mle | 41 to convergence | 90.1683 | 110.5 | 0 | holds, leak 0.0307474, residual 0.108094, tol 0.1 eV/Å |
+| 11_grignard | saddle | mle | 760 dimer total |  | 339.0 | 0 | final first_order=1 higher_order=0 (an earlier stencil was first_order=0) |
+| 16_oxirane | band | mle | 47 to convergence | 55.7496 | 68.0 | 0 | holds, leak 0.638153, residual 0.116923, tol 0.1 eV/Å |
+| 16_oxirane | saddle | mle | 483 dimer total |  | 95.3 | 0 | final first_order=1 higher_order=0 (an earlier stencil was first_order=0) |
+| 11_grignard | band | map | 54 on the convergence line | 1852.27 | 1876.3 | 2 | FAILS, leak 0.0282933, residual 8.75901, tol 0.1 eV/Å; Converged: no |
+
+`map` on the Grignard band spends one inner relaxation on 159698 accepted
+steps and does not converge. It uses more oracle calls than `mle` and loses
+the band certificate. It is not a default.
+
+### First five outer iterations
+
+Band rows are the `[gp_oie] outer=` line. `calls` is that line's
+`oracle_calls`. `Fmax` is `ci_true_Fmax`. `error` is `measured_error`.
+An outer with no `[gp_oie]` line is omitted rather than filled in.
+
+| cell | estimator | outer | calls | Fmax | error | ci_oracle |
+| --- | --- | --- | --- | --- | --- | --- |
+| 11_grignard | mle | 0 | 23 | 5.9076 | 15.7536 | 1 |
+| 11_grignard | mle | 2 | 26 | 3.99651 | 10.2225 | 1 |
+| 11_grignard | mle | 3 | 27 | 3.48197 | 7.62198 | 1 |
+| 11_grignard | mle | 4 | 28 | 7.14276 | 13.6841 | 1 |
+| 16_oxirane | mle | 0 | 23 | 7.64412 | 10.4775 | 1 |
+| 16_oxirane | mle | 2 | 26 | 3.52595 | 7.26007 | 1 |
+| 16_oxirane | mle | 3 | 27 | 3.50934 | 10.7109 | 0 |
+| 11_grignard | map | 0 | 21 | 18.6388 | 45.493 | 1 |
+| 11_grignard | map | 1 | 33 | 26.2919 | 72.0966 | 1 |
+| 11_grignard | map | 3 | 35 | 13.2418 | 37.395 | 0 |
+| 11_grignard | map | 4 | 36 | 10.6461 | 29.0239 | 0 |
+
+Grignard `mle` has no `[gp_oie]` line for outer 1. Oxirane `mle` has none
+for outers 1 and 4. Grignard `map` has none for outer 2.
+
+Saddle rows are `Outer relaxation iteration` and the `Current Max is` line
+that precedes it. Oxirane `mle` logs only outers 0, 1, and 2 before the
+force-tolerance path; the dimer total of 483 counts the later measured
+steps as well.
+
+| cell | estimator | outer | calls | current max |
+| --- | --- | --- | --- | --- |
+| 11_grignard | mle | 0 | 2 | 0.0983752 |
+| 11_grignard | mle | 1 | 4 | 0.0993437 |
+| 11_grignard | mle | 2 | 6 | 0.133431 |
+| 11_grignard | mle | 3 | 8 | 0.101969 |
+| 11_grignard | mle | 4 | 10 | 0.103473 |
+| 16_oxirane | mle | 0 | 2 | 0.0812404 |
+| 16_oxirane | mle | 1 | 3 | 0.117872 |
+| 16_oxirane | mle | 2 | 4 | 0.0877136 |
+
+The default estimator stays `mle`. No finished estimator has cut oracle
+calls on every measured cell and kept a first-order certificate. The
+Grignard `map` saddle and the remaining estimators (`loo`, `loo-force`,
+`marginal`, `inla`, `physics`, and `map` on oxirane) are not in the table.
 
 ## References
 
