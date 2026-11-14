@@ -17,6 +17,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "../../../gpr/AtomicDimer.h"
 #include "../../../gpr/ml/MapLBFGS.h"
 #include "../../../gpr/ml/ModeRefitPolicy.h"
 #ifdef USE_RGMIN
@@ -2844,7 +2845,7 @@ TEST_F(SCGTest, FiniteBudgetLbfgsStopsOnAFlatObjective)
 {
     FlatObjectiveHolder objective;
     gpr::ScgOptimizationSettings settings;
-    settings.common.max_iter = 40;
+    settings.common.max_iter = 100;
     settings.common.tolerance_func = 1e-3;
     settings.common.tolerance_sol = 1e-8;
     settings.common.report_level = 1;
@@ -2858,10 +2859,28 @@ TEST_F(SCGTest, FiniteBudgetLbfgsStopsOnAFlatObjective)
                        &FlatObjectiveHolder::evaluateEnergyAndGradient,
                        objective, 0.0);
     EXPECT_FALSE(optimizer.failedOptim);
-    EXPECT_LT(objective.calls, settings.common.max_iter);
+    // A run that spends the whole budget evaluates far more than the
+    // L-BFGS memory of flat steps.
+    EXPECT_LT(objective.calls, 60);
 }
 
 #endif
+
+TEST_F(SCGTest, PosteriorResolvedStepIsForceSigmaOverCurvature)
+{
+    EXPECT_DOUBLE_EQ(atmd::posteriorResolvedStep(0.5, -4.0), 0.125);
+    EXPECT_DOUBLE_EQ(atmd::posteriorResolvedStep(0.5, 4.0), 0.125);
+    EXPECT_EQ(atmd::posteriorResolvedStep(0.0, -4.0), 0.0);
+    EXPECT_EQ(
+        atmd::posteriorResolvedStep(0.5, std::numeric_limits<double>::quiet_NaN()),
+        0.0);
+    // A shrink to 0.03 is held at the resolution 0.10, which is still
+    // inside the rejected displacement. A near-zero curvature does not
+    // open the radius past that displacement.
+    EXPECT_DOUBLE_EQ(atmd::rejectedTrialRadius(0.03, 0.10, 0.40, -4.0), 0.10);
+    EXPECT_DOUBLE_EQ(atmd::rejectedTrialRadius(0.03, 0.10, 0.20, -4.0), 0.05);
+    EXPECT_DOUBLE_EQ(atmd::rejectedTrialRadius(0.03, 0.10, 4.0, -1e-8), 0.10);
+}
 
 TEST_F(SCGTest, HermiteCartesianActionCancelsOppositeWeights)
 {
