@@ -3173,9 +3173,11 @@ void AtomicDimerTest::verifyMeasuredTrustBoundaryRequestsOracle()
     const double displacement = (action.trial_positions - midpoint.R).norm();
     EXPECT_GT(displacement, 0.0);
     EXPECT_LE(displacement, dimer.measured_trial_trust_->radius() + 1e-12);
-    EXPECT_EQ(action.proposal_action,
+    // The clip lands on a row the fit already resolves. The radius does
+    // not by itself request an oracle; an unresolved clip still does.
+    EXPECT_NE(action.proposal_action,
               atmd::DimerProposalGlobalizationAction::OracleTrustedTrial);
-    EXPECT_EQ(action.residual_action,
+    EXPECT_NE(action.residual_action,
               atmd::DimerResidualGlobalizationAction::OracleTrustedTrial);
 }
 
@@ -13152,6 +13154,36 @@ TEST_F(AtomicDimerTest, StopsAtTheFirstInToleranceTrueForce)
     EXPECT_TRUE(dimer.getConverged()) << output;
     EXPECT_TRUE(dimer.getFinalCoordOfMidPoint().isApprox(calls[under], 1e-12))
         << output;
+}
+
+TEST(ModelAgreementTrustDistanceTest, LengthScaleOpensOnlyInsideBothScales)
+{
+    EXPECT_DOUBLE_EQ(
+        atmd::modelAgreementTrustDistance(0.4, 1.2, 0.0, 0.05, 0.0, 0.05),
+        1.2);
+    EXPECT_DOUBLE_EQ(
+        atmd::modelAgreementTrustDistance(0.4, 1.2, 0.05, 0.05, 0.0, 0.05),
+        1.2);
+    EXPECT_DOUBLE_EQ(
+        atmd::modelAgreementTrustDistance(0.4, 1.2, 0.05 + 1e-9, 0.05, 0.0,
+                                          0.05),
+        0.4);
+    EXPECT_DOUBLE_EQ(
+        atmd::modelAgreementTrustDistance(0.4, 1.2, 0.0, 0.05, 0.06, 0.05),
+        0.4);
+    EXPECT_DOUBLE_EQ(atmd::modelAgreementTrustDistance(
+                         0.4, 1.2, std::numeric_limits<double>::quiet_NaN(),
+                         0.05, 0.0, 0.05),
+                     0.4);
+}
+
+TEST(MeasuredRadiusClipTest, ResolvedClipDoesNotRequestAnOracle)
+{
+    EXPECT_FALSE(atmd::measuredRadiusClipRequestsOracle(true, 0.00021, 1.345));
+    EXPECT_TRUE(atmd::measuredRadiusClipRequestsOracle(true, 12.3, 0.88));
+    EXPECT_FALSE(atmd::measuredRadiusClipRequestsOracle(false, 12.3, 0.88));
+    EXPECT_TRUE(atmd::measuredRadiusClipRequestsOracle(
+        true, std::numeric_limits<double>::quiet_NaN(), 1.0));
 }
 
 } /* namespace tests */

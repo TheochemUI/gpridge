@@ -4382,6 +4382,45 @@ bool AtomicDimer::retractTranslationGeometry(const gpr::Coord& R,
     }
 }
 
+double AtomicDimer::shortestKernelLengthScale() const noexcept
+{
+    if (gpr_model == nullptr) return std::numeric_limits<double>::quiet_NaN();
+    const auto& scales =
+        gpr_model->getSexpAtCovarianceFunction().getLengthScaleRef();
+    double shortest = std::numeric_limits<double>::infinity();
+    for (Eigen::Index i = 0; i < scales.size(); ++i) {
+        const double value = scales(i);
+        if (std::isfinite(value) && value > 0.0)
+            shortest = std::min(shortest, value);
+    }
+    return std::isfinite(shortest) ? shortest
+                                   : std::numeric_limits<double>::quiet_NaN();
+}
+
+void AtomicDimer::recordPredictedMeasuredAgreement(
+    const gpr::Observation& predicted, const gpr::Observation& measured)
+{
+    if (predicted.E.size() == 0 || measured.E.size() == 0 ||
+        predicted.G.rows() < 1 || measured.G.rows() < 1 ||
+        predicted.G.cols() != measured.G.cols() || measured.R.rows() < 1)
+        return;
+    const double energy_error = std::abs(predicted.E(0, 0) - measured.E(0, 0));
+    gpr::Coord error(1, measured.G.cols());
+    error.row(0) = measured.G.row(0) - predicted.G.row(0);
+    const double force_error =
+        forceNormForConvergence(measured.R.row(0), error.row(0));
+    const double force_scale = dimerPosteriorActionForceScale(
+        forceNormForConvergence(measured), stop_citeria_dimer.force);
+    const double length_scale = shortestKernelLengthScale();
+    if (!std::isfinite(energy_error) || !std::isfinite(force_error) ||
+        !std::isfinite(force_scale) || !std::isfinite(length_scale))
+        return;
+    model_force_error_ = force_error;
+    model_force_scale_ = force_scale;
+    model_energy_error_ = energy_error;
+    model_energy_scale_ = force_scale * length_scale;
+}
+
 AtomicDimer::InterAtomicTrustDistance
 AtomicDimer::evaluateInterAtomicTrustDistance(const gpr::Coord& R_new,
                                               const gpr::Coord& R_all) const
@@ -4429,6 +4468,12 @@ AtomicDimer::evaluateInterAtomicTrustDistance(const gpr::Coord& R_new,
         }
         default:
             throw("Shouldn't be here");
+    }
+    if (early_params._dist_metric == DistanceMetricType::EMD ||
+        early_params._dist_metric == DistanceMetricType::RMSD) {
+        trust.threshold = modelAgreementTrustDistance(
+            trust.threshold, shortestKernelLengthScale(), model_force_error_,
+            model_force_scale_, model_energy_error_, model_energy_scale_);
     }
     trust.distance = dist.minCoeff();
     return trust;
@@ -4899,13 +4944,17 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // Convergence and posterior resolution use the configured physical
         // force norm. The Euclidean translated residual is the smooth merit
         // for line search; it grows with the number of active coordinates.
-        // The measured trust radius can change only through a true-force
-        // observation. A clipped proposal supplies that observation instead
-        // of continuing a surrogate walk along the fixed boundary.
+        // A clip onto the measured-trial radius is an oracle only while
+        // the clipped point is unresolved. A resolved clip is a step the
+        // model already covers, and measuring it pins the walk on the
+        // sphere of the last radius.
         const bool measured_boundary =
             measured_translation_boundary || measured_retraction_boundary;
+        const bool boundary_requests_oracle = measuredRadiusClipRequestsOracle(
+            measured_boundary, proposed_force_variance,
+            posterior_action_force_scale);
         DimerProposalGlobalizationAction proposal_action =
-            measured_boundary
+            boundary_requests_oracle
                 ? DimerProposalGlobalizationAction::OracleTrustedTrial
                 : selectDimerProposalGlobalizationAction(
                       curvature, force_now, local_force_tolerance,
@@ -5152,7 +5201,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             }
         }
         record_first_action(
-            measured_boundary
+            boundary_requests_oracle
                 ? DimerSurrogateActionTermination::MeasuredTrustBoundary
                 : DimerSurrogateActionTermination::Continue,
             curvature, proposal_action, residual_action, R_new);
@@ -5174,7 +5223,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                     << ", latent_force_variance=" << latent_force_variance
                     << ", variance_calibration="
                     << reported_variance_calibration
-                    << ", measured_boundary=" << measured_boundary
+                    << ", measured_boundary=" << boundary_requests_oracle
                     << ", force_variance_tolerance="
                     << posterior_action_force_scale *
                            posterior_action_force_scale
@@ -7651,7 +7700,10 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // Refit trust uses measured data at the trial, including a trial
         // rejected by the accepted-center policy. Surrogate-filled values
         // cannot establish agreement with the true surface.
-        if (midpoint_oracle_certified) refit_oracle_midpoint = middle_point;
+        if (midpoint_oracle_certified) {
+            recordPredictedMeasuredAgreement(predicted_endpoint, middle_point);
+            refit_oracle_midpoint = middle_point;
+        }
 
         const double trial_oracle_force = forceNormForConvergence(middle_point);
         bool energy_ceiling_rejected = false;
@@ -7932,6 +7984,34 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                         measured_trial_trust_->radius(),
                         measured_trial_trust_->config().rho_grow);
                     measured_trial_trust_->updateRadiusFromRhoValue(rho);
+                    const double energy_error =
+                        predicted_endpoint.E.size() > 0 &&
+                                middle_point.E.size() > 0
+                            ? std::abs(predicted_endpoint.E(0, 0) -
+                                       middle_point.E(0, 0))
+                            : std::numeric_limits<double>::quiet_NaN();
+                    const double length_scale = shortestKernelLengthScale();
+                    const double energy_scale =
+                        std::isfinite(change_force_scale) &&
+                                std::isfinite(length_scale)
+                            ? change_force_scale * length_scale
+                            : std::numeric_limits<double>::quiet_NaN();
+                    const double model_reach = modelAgreementTrustDistance(
+                        transition_param.max_step_length, length_scale,
+                        change_error_norm, change_force_scale, energy_error,
+                        energy_scale);
+                    // Open the radius to the length scale only after a
+                    // descent the posterior already resolves. A short
+                    // non-descent must not pin the ceiling, or the next
+                    // clip sits on that sphere and is measured again.
+                    const bool descended =
+                        std::isfinite(actual_reduction) && actual_reduction > 0.0;
+                    if (calibrated && descended && std::isfinite(model_reach) &&
+                        model_reach > measured_trial_trust_->radius()) {
+                        measured_trial_trust_->raiseCeiling(model_reach);
+                        measured_trial_trust_->initFromTrainingSpread(
+                            model_reach);
+                    }
                     setMeasuredTrialAnchor(middle_point.R);
                     log_man << "Measured trial trust: accepted displacement "
                             << displacement << ", agreement " << rho
