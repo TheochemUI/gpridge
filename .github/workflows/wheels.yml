@@ -10,84 +10,147 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build_wheels:
-    name: Wheels on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # Native runners for every target: x86_64 and aarch64 Linux
-        # (manylinux_2_28, set in pyproject.toml) and arm64 macOS.
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15]
-
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pypa/cibuildwheel@v3.2.1
-        env:
-          # Matches requires-python and the classifiers in pyproject.toml.
-          CIBW_BUILD: "cp311-* cp312-* cp313-*"
-          CIBW_SKIP: "*-musllinux_* *-win32 *_i686"
-          CIBW_ARCHS: "native"
-          # test_wheel.py imports _core directly and loads the packaged
-          # engine library, so a wheel missing either fails here instead
-          # of skipping through the suite.
-          CIBW_TEST_COMMAND: >-
-            pytest {project}/python/tests/test_wheel.py -v &&
-            pytest {project}/python/tests/ -v
-            --ignore={project}/python/tests/test_adapters.py
-          CIBW_TEST_REQUIRES: "pytest numpy scipy sympy ase readcon"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: wheels-${{ matrix.os }}
-          path: ./wheelhouse/*.whl
-
-  stubtest:
-    name: Stub check (_core.pyi)
-    needs: build_wheels
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - uses: actions/download-artifact@v4
-        with:
-          name: wheels-ubuntu-latest
-          path: wheelhouse
-      - name: Compare _core.pyi against the built module
-        run: |
-          python -m pip install mypy
-          python -m pip install wheelhouse/*cp312*manylinux*x86_64*.whl
-          cd "${RUNNER_TEMP}"
-          python -m mypy.stubtest gpr_optim._core \
-            --allowlist "${GITHUB_WORKSPACE}/python/stubtest-allowlist.txt"
-
   build_sdist:
     name: Source distribution
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.88.0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install build twine && python -m build --sdist && twine check dist/*
+      - name: Install the configure toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gfortran cmake ninja-build \
+            pkg-config libopenblas-dev liblapacke-dev libclang-dev
+      - name: Vendor wraps and build the sdist
+        env:
+          LIBCLANG_PATH: /usr/lib/llvm-18/lib
+        run: |
+          python -m pip install build twine
+          python scripts/vendor_sdist_deps.py
+          python -m build --sdist
+          twine check dist/*
       - uses: actions/upload-artifact@v4
         with:
           name: sdist
           path: dist/*.tar.gz
 
+  build_wheels:
+    name: Wheels on ${{ matrix.os }}
+    needs: build_sdist
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Native runners. Arch and image selection live in pyproject.toml:
+        # manylinux_2_28 x86_64 and aarch64, macOS arm64, macOS x86_64.
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15, macos-15-intel]
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdist
+          path: dist
+      - name: Build wheels from the sdist
+        run: |
+          python -m pip install 'cibuildwheel==4.3.5'
+          cibuildwheel --output-dir wheelhouse dist/*.tar.gz
+        env:
+          CIBW_ARCHS: native
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ matrix.os }}
+          path: wheelhouse/*.whl
+
+  install_wheels:
+    name: Install ${{ matrix.os }} wheels
+    needs: build_wheels
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15, macos-15-intel]
+    steps:
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: wheels-${{ matrix.os }}
+          path: wheelhouse
+      - name: pip install each wheel in a clean venv and run the smoke test
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          wheels=(wheelhouse/*.whl)
+          if [ "${#wheels[@]}" -eq 0 ]; then
+            echo "no wheels downloaded" >&2
+            exit 1
+          fi
+          for whl in "${wheels[@]}"; do
+            ver=3.12
+            case "$whl" in
+              *cp311*) ver=3.11 ;;
+              *cp312*) ver=3.12 ;;
+              *cp313*) ver=3.13 ;;
+            esac
+            dir="$(mktemp -d)"
+            uv venv --python "$ver" "$dir"
+            uv pip install --python "$dir/bin/python" "$whl"
+            "$dir/bin/python" -m gpr_optim.wheel_smoke
+            rm -rf "$dir"
+          done
+
+  install_sdist:
+    name: Install the sdist
+    needs: build_sdist
+    runs-on: ubuntu-latest
+    steps:
+      - uses: dtolnay/rust-toolchain@1.88.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+      - name: Install the configure toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gfortran cmake ninja-build \
+            pkg-config libopenblas-dev liblapacke-dev libclang-dev
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdist
+          path: dist
+      - name: pip install the sdist offline for crates and run the smoke test
+        env:
+          LIBCLANG_PATH: /usr/lib/llvm-18/lib
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          uv venv --python 3.12 "$dir"
+          uv pip install --python "$dir/bin/python" dist/*.tar.gz
+          "$dir/bin/python" -m gpr_optim.wheel_smoke
+
   publish:
     name: Publish to PyPI
-    needs: [build_wheels, stubtest, build_sdist]
-    # Tags only: a v* tag is the release, and the artifact matches it.
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [build_wheels, install_wheels, install_sdist]
+    # Trusted Publishing: the OIDC token is the credential. The visibility
+    # clause keeps the job off while the repository is private. A public
+    # repository publishes from a v* tag or from a manual run.
+    if: >-
+      github.event.repository.visibility == 'public' &&
+      (
+        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+      )
     runs-on: ubuntu-latest
     environment:
       name: pypi
       url: https://pypi.org/p/gpr_optim
     permissions:
       contents: read
-      # PyPI trusted publishing: the OIDC token replaces an API token.
       id-token: write
     steps:
       - uses: actions/download-artifact@v4

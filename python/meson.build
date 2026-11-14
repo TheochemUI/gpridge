@@ -32,6 +32,7 @@ py.install_sources(
     'gpr_optim/errors.py',
     'gpr_optim/_observers.py',
     'gpr_optim/_version.py',
+    'gpr_optim/wheel_smoke.py',
     'gpr_optim/pyeon_bridge.py',
     'gpr_optim/session.py',
     'gpr_optim/py.typed',

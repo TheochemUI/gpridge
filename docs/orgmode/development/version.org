@@ -26,7 +26,7 @@ It fails until they match the =meson.build= line.
 | File                                 | Field                            | Written by       |
 |--------------------------------------+----------------------------------+------------------|
 | =meson.build=                        | =version= in ~project()~         | Hand             |
-| =pyproject.toml=                     | =version= in =[project]=         | Cog              |
+| =pyproject.toml=                     | dynamic field, no static copy   | meson-python     |
 | =CITATION.cff=                       | =version=                        | Hand, checked    |
 | =pixi.toml=                          | =version= in =[workspace]=       | Cog              |
 | =towncrier.toml=                     | =version= in =[tool.towncrier]=  | Cog              |
@@ -36,7 +36,8 @@ It fails until they match the =meson.build= line.
 
 The builds read the version when they configure.
 Meson writes =gpr_optim_version.h= from ~meson.project_version()~, and CMake writes it from the version in ~project()~.
-Sphinx reads the =pyproject.toml= copy in =docs/source/conf.py=.
+The Python sdist and wheels take the same line: =pyproject.toml= lists =version= under =dynamic=, and meson-python reads it while it builds.
+Sphinx reads the =meson.build= line in =docs/source/conf.py=.
 
 * Checking the copies
 The workflow in =.github/workflows/version-sot.yml= runs these two commands on every push and pull request.
