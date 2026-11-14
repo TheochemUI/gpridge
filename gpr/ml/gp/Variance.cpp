@@ -892,10 +892,13 @@ GaussianProcessRegression::calculateBackgroundObservationFunctionalVariance(
 {
     ensurePosteriorFactorForPrediction();
     const bool spectral = canUseHssvdVariance();
-    if (spectral &&
-        (hssvdTrainingChannelsForQueries(positions).array() >= 0).any()) {
-        // Coincident channels use the statistical-noise identity, whose
-        // entrywise corrections must precede the functional contraction.
+    if (spectral) {
+        // The functional is w^T K w of the joint posterior. The rank
+        // truncation, its second residual projection, and the training-row
+        // latent identity are applied to that matrix before the contraction.
+        // A separate projection leaves an in-range component in the
+        // complement and skips the identity, which moves a curvature
+        // uncertainty off w^T K w by a few nanounits.
         EigenMatrix covariance;
         calculateBackgroundObservationPosteriorCovariance(positions, covariance,
                                                           false);
@@ -927,44 +930,15 @@ GaussianProcessRegression::calculateBackgroundObservationFunctionalVariance(
             variance_subset_factor_, rhs);
         projected_variance = solved.cast<long double>().squaredNorm();
         ++variance_subset_queries_;
-    } else if (spectral || hasTrainingCholeskyFactor(R_matrix.rows())) {
-        if (!spectral ||
-            !assembleHssvdDualFullCrossCovariance(positions, cross, nullptr))
-            evaluateCovarianceMatrix(R_matrix, rows, R_indices, indices, cross,
-                                     /*serial_per_rank=*/true);
-        if (spectral) {
-            const double noise = hssvd_basis_.conditionFlooredNoise(
-                totalPosteriorNoiseVariance());
-            const auto& psi = hssvd_basis_.leftSingularVectors();
-            const auto& singular = hssvd_basis_.singularValues();
-            if (psi.rows() != cross.rows() || psi.cols() != singular.size() ||
-                !(noise > 0.0) || !std::isfinite(noise))
-                return std::numeric_limits<double>::quiet_NaN();
-            using WideVector = Eigen::Matrix<long double, Eigen::Dynamic, 1>;
-            const WideVector weighted =
-                cross.cast<long double>() * weights.cast<long double>();
-            const WideVector projection =
-                psi.transpose().cast<long double>() * weighted;
-            const WideVector residual =
-                weighted - psi.cast<long double>() * projection;
-            const Eigen::ArrayXd inverse =
-                (singular.array().square() + noise).inverse();
-            projected_variance =
-                (projection.array().square() * inverse.cast<long double>())
-                    .sum() +
-                static_cast<long double>(
-                    hssvd_basis_.covarianceComplementWeight(noise)) *
-                    residual.squaredNorm();
-            if (!std::isfinite(projected_variance))
-                return std::numeric_limits<double>::quiet_NaN();
-        } else {
-            const Eigen::VectorXd rhs =
-                (cross.cast<long double>() * weights.cast<long double>())
-                    .cast<double>();
-            const Eigen::VectorXd solved =
-                backend().forward_solve(L, permuteTrainingVector(rhs));
-            projected_variance = solved.cast<long double>().squaredNorm();
-        }
+    } else if (hasTrainingCholeskyFactor(R_matrix.rows())) {
+        evaluateCovarianceMatrix(R_matrix, rows, R_indices, indices, cross,
+                                 /*serial_per_rank=*/true);
+        const Eigen::VectorXd rhs =
+            (cross.cast<long double>() * weights.cast<long double>())
+                .cast<double>();
+        const Eigen::VectorXd solved =
+            backend().forward_solve(L, permuteTrainingVector(rhs));
+        projected_variance = solved.cast<long double>().squaredNorm();
     }
     return static_cast<double>((prior_variance - projected_variance) *
                                outputVarianceScaleSquared());
