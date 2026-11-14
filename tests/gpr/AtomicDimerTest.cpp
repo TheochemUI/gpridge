@@ -13202,5 +13202,59 @@ TEST(ResolvedLostProgressTest, ResolvedForceDoesNotRequestAnotherOracle)
               atmd::DimerResidualGlobalizationAction::AcceptBacktrackedTrial);
 }
 
+TEST_F(AtomicDimerTest, FrozenFrameKeepsTheMovingMassesAndTheTranslation)
+{
+    verifyFrozenFrameKeepsTheMovingMasses();
+}
+
+void AtomicDimerTest::verifyFrozenFrameKeepsTheMovingMasses()
+{
+    // Two moving atoms and one frozen atom. The only negative curvature is
+    // their shared translation. A free-molecule index removes that direction,
+    //     and a mass vector the length of the whole frame must not be replaced
+    // by ones.
+    gpr::AtomsConfiguration config;
+    config.positions.resize(1, 9);
+    config.positions << 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    config.is_frozen.resize(1, 3);
+    config.is_frozen << FROZEN_ATOM, MOVING_ATOM, MOVING_ATOM;
+    config.atomicNrs.resize(1, 3);
+    config.atomicNrs << 1, 1, 1;
+    config.atomic_masses.resize(3);
+    config.atomic_masses << 16.0, 4.0, 4.0;
+    dimer.setAtomsConfiguration(config);
+    dimer.cell_dimensions[0] = Eigen::Vector3d(20.0, 0.0, 0.0);
+    dimer.cell_dimensions[1] = Eigen::Vector3d(0.0, 20.0, 0.0);
+    dimer.cell_dimensions[2] = Eigen::Vector3d(0.0, 0.0, 20.0);
+    dimer.middle_point_final.R.resize(1, 6);
+    dimer.middle_point_final.R << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+
+    Eigen::VectorXd translation(6);
+    translation << 1.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    translation.normalize();
+    const Eigen::MatrixXd hessian =
+        Eigen::MatrixXd::Identity(6, 6) - 2.0 * translation * translation.transpose();
+    const Eigen::VectorXd reference = dimer.middle_point_final.R.row(0).transpose();
+    pot::PotentialWrapper potential(pot::PotentialWrapper::ForceFn(
+        [&](long n, const double* positions, const int*, double* forces,
+            double* energy, double*, const double*) {
+            if (n != 3) {
+                *energy = std::numeric_limits<double>::quiet_NaN();
+                return;
+            }
+            Eigen::VectorXd displacement(6);
+            for (int i = 0; i < 6; ++i)
+                displacement(i) = positions[3 + i] - reference(i);
+            const Eigen::VectorXd gradient = hessian * displacement;
+            *energy = 0.5 * displacement.dot(gradient);
+            forces[0] = forces[1] = forces[2] = 0.0;
+            for (int i = 0; i < 6; ++i) forces[3 + i] = -gradient(i);
+        }));
+
+    int calls = 0;
+    EXPECT_TRUE(dimer.certifyStoppedForce(potential, 1e-3, calls));
+    EXPECT_GT(calls, 12);
+}
+
 } /* namespace tests */
 } /* namespace gpr */

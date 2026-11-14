@@ -6163,9 +6163,41 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
         }
         return std::pair<double, Eigen::VectorXd>{energy, gradient};
     };
+    // The stored row is the moving block. A frozen atom fixes that frame,
+    // so the index uses the moving masses and does not remove the rigid
+    // motion of a free molecule a second time.
     Eigen::VectorXd masses = Eigen::VectorXd::Ones(n_atoms);
-    if (atoms_config.atomic_masses.size() == n_atoms)
-        masses = atoms_config.atomic_masses;
+    bool anchored = false;
+    const Eigen::VectorXi* frozen_ptr = nullptr;
+    Eigen::VectorXi frozen_flags;
+    const Eigen::Index n_total = atoms_config.is_frozen.size();
+    bool any_frozen = false;
+    for (Eigen::Index atom = 0; atom < n_total; ++atom) {
+        if (*(atoms_config.is_frozen.data() + atom) != MOVING_ATOM)
+            any_frozen = true;
+    }
+    try {
+        if (any_frozen && n_atoms < n_total) {
+            masses = gpr::optim::movingAtomicMasses(atoms_config, n_atoms);
+            anchored = true;
+        } else if (any_frozen && n_atoms == n_total) {
+            frozen_flags.resize(n_atoms);
+            for (Eigen::Index atom = 0; atom < n_atoms; ++atom) {
+                frozen_flags(atom) =
+                    *(atoms_config.is_frozen.data() + atom) == MOVING_ATOM
+                        ? 0
+                        : 1;
+            }
+            frozen_ptr = &frozen_flags;
+            if (atoms_config.atomic_masses.size() == n_atoms)
+                masses = atoms_config.atomic_masses;
+        } else if (atoms_config.atomic_masses.size() == n_atoms) {
+            masses = atoms_config.atomic_masses;
+        }
+    } catch (const std::invalid_argument&) {
+        masses = Eigen::VectorXd::Ones(n_atoms);
+        anchored = any_frozen && n_atoms < n_total;
+    }
     gpr::neb::VibrationalIndexMeasurement latest;
     // Calling this member is the request for the certificate.
     const gpr::optim::ForceStopStencilPlan plan =
@@ -6191,7 +6223,7 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
                         .transpose() /
                     (2.0 * step);
             latest = gpr::neb::indexFromCartesianColumns(
-                columns, center, masses, step, nullptr);
+                columns, center, masses, step, nullptr, frozen_ptr, anchored);
             measured.measured = latest.measured;
             measured.first_order = latest.pass;
             measured.higher_order = latest.negative > 1;
@@ -6259,7 +6291,8 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
                                 .transpose() /
                             (2.0 * step);
                     latest = gpr::neb::indexFromCartesianColumns(
-                        columns, center, masses, step, nullptr);
+                        columns, center, masses, step, nullptr, frozen_ptr,
+                        anchored);
                     measured.measured = latest.measured;
                     measured.first_order = latest.pass;
                     measured.higher_order = latest.negative > 1;
