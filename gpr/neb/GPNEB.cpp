@@ -2,6 +2,7 @@
 // Copyright (c) 2022 Theochem @ Haskoli Islands
 // See LICENSE for details.
 
+#include "BandStall.h"
 #include "GPNEB.h"
 #include "SubstrateFactor.h"
 #include "VibrationalIndexGate.h"
@@ -18159,6 +18160,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     double last_far_step = 0.0;
     double last_far_force = 0.0;
     (void)far_trust_step;
+    BandForceStall band_stall;
+    const int stall_window = bandStallWindow(n_images, static_cast<int>(d));
     for (int outer = 0; outer < outer_budget; ++outer) {
         // 1. Models: baseline refit every outer, residual model rebuilt on
         //    the schedule and otherwise appended.
@@ -18950,6 +18953,61 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             result.max_energy_image = saddle_candidate();
             break;
         }
+        if (config.band_stall) {
+            noteLowestCertifiedClimb(band_stall, path, path.highestEnergyImageIndex());
+            double measured_max = 0.0;
+            for (int i = 1; i < n_images - 1; ++i)
+                measured_max = std::max(measured_max, path.nebForceMagnitude(i));
+            const BandStallAction action = observeMaxBandForce(
+                band_stall, measured_max, config.conv_tol, stall_window);
+            if (action != BandStallAction::Continue) {
+                restoreCertifiedClimb(path, band_stall);
+                for (int i = 0; i < n_images; ++i) {
+                    const Image& img = path.image(i);
+                    auto& mk = meas[static_cast<std::size_t>(i)];
+                    if (!img.evaluated) {
+                        mk.have = false;
+                        continue;
+                    }
+                    mk.have = true;
+                    mk.positions = img.positions;
+                    mk.energy = img.energy;
+                    mk.gradient = img.gradient;
+                }
+                band_s_hist.clear();
+                band_y_hist.clear();
+                band_rho_hist.clear();
+                raw.clear();
+                for (int i = 0; i < n_images; ++i) {
+                    const Image& img = path.image(i);
+                    if (!img.evaluated) continue;
+                    raw.push_back({img.positions, img.energy, img.gradient, i});
+                }
+                rebuild_gp();
+                double restored_max = 0.0;
+                for (int i = 1; i < n_images - 1; ++i)
+                    restored_max = std::max(restored_max, path.nebForceMagnitude(i));
+                band_stall.best_force = restored_max;
+                if (config.verbose)
+                    neb_log() << "[band] stall outer=" << outer
+                              << " action="
+                              << (action == BandStallAction::Stop ? "stop" : "restore")
+                              << " image=" << band_stall.image
+                              << " E=" << band_stall.energy
+                              << " F=" << restored_max
+                              << " window=" << stall_window << "\n";
+                if (action == BandStallAction::Stop) {
+                    result.outer_iterations = outer + 1;
+                    if (detail::evaluatedTrueForceBelowFinalTolerance(
+                            path, band_stall.image, config.conv_tol, !ci_active)) {
+                        result.converged = true;
+                        result.convergence_status =
+                            GPNEBConvergenceStatus::ForceTolerance;
+                    }
+                    break;
+                }
+            }
+        }
     }
     restore();
     if (config.verbose) {
@@ -19563,6 +19621,9 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
         }
         return steps;
     };
+    BandForceStall band_stall;
+    const int stall_window =
+        bandStallWindow(path.numImages(), static_cast<int>(local_dofs.size()));
     for (int outer = 0; outer < outer_budget; ++outer) {
         if (local_gp) {
             for (int i = 1; i < path.numImages() - 1; ++i)
@@ -19917,6 +19978,44 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
         // Recompute NEB forces with updated energies/gradients
         path.computeNEBForces();
         result.outer_iterations = outer + 1;
+        if (config.band_stall) {
+            noteLowestCertifiedClimb(band_stall, path,
+                                    path.highestEnergyImageIndex());
+            double measured_max = 0.0;
+            for (int i = 1; i < path.numImages() - 1; ++i)
+                measured_max =
+                    std::max(measured_max, path.nebForceMagnitude(i));
+            const BandStallAction action = observeMaxBandForce(
+                band_stall, measured_max, config.conv_tol, stall_window);
+            if (action != BandStallAction::Continue) {
+                restoreCertifiedClimb(path, band_stall);
+                ndl_band_optimizer.reset();
+                double restored_max = 0.0;
+                for (int i = 1; i < path.numImages() - 1; ++i)
+                    restored_max =
+                        std::max(restored_max, path.nebForceMagnitude(i));
+                band_stall.best_force = restored_max;
+                if (config.verbose)
+                    neb_log() << "[band] stall outer=" << outer
+                              << " action="
+                              << (action == BandStallAction::Stop ? "stop"
+                                                                 : "restore")
+                              << " image=" << band_stall.image
+                              << " E=" << band_stall.energy
+                              << " F=" << restored_max
+                              << " window=" << stall_window << "\n";
+                if (action == BandStallAction::Stop) {
+                    if (detail::evaluatedTrueForceBelowFinalTolerance(
+                            path, band_stall.image, config.conv_tol,
+                            !ci_active)) {
+                        result.converged = true;
+                        result.convergence_status =
+                            GPNEBConvergenceStatus::ForceTolerance;
+                    }
+                    break;
+                }
+            }
+        }
 
         // Composition-level snapshot for Standard / AIE / model-free OIE.
         // Captures post-step decision state for this outer. (The accepting

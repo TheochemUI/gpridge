@@ -829,6 +829,11 @@ struct GPNEBConfig {
     /// the force tolerance as well (stricter than the eight-image reference
     /// band, which carries the same leak); the leak is always reported.
     bool band_leak_bound = false;
+    /// Re-climb the lowest certified image when the max band force makes
+    /// no progress of one force tolerance. The quiet window is the larger
+    /// of the interior image count and the polished subspace. On by default
+    /// for every band mode.
+    bool band_stall = true;
     // -- GP_LOCAL: local Cartesian polish between true-force band steps --
     // Atoms whose endpoint displacement reaches this fraction of the largest
     // endpoint displacement form the polished set.
