@@ -2,10 +2,11 @@
 directory = rgmin
 url = https://github.com/OmniPotentRPC/rgmin.git
 # fix/highs-capi-callback-060, ABI minor 43, not on rgmin develop.
+# c3e8205 is fb53d7fb plus the CI fixes on that branch.
 # rgmin_lbfgs_direction is unchanged. The caller-rho push is
 # rgmin_lbfgs_pairs_push_rho. rgmin_solver_set_highs_callback wraps
 # the C function in HighsCallback::new inside rgmin.
-revision = fb53d7fba31c376c6605c829d99817565bbc0008
+revision = c3e8205a3b8b43ee23055f136e1d064515dd6588
 
 [provide]
 dependency_names = rgmin

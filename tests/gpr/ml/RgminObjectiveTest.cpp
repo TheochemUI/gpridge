@@ -665,6 +665,9 @@ TEST(RgminOptTest, ConfiguredMemoryCapsTheWarmStartRecord)
     EXPECT_EQ(optimizer.warmPairs(), 3u);
 }
 
+// The value at the opening is rounded below the origin. The fit requests
+// the roundoff window. A 0.6 session left on its energy-acceptance default
+// stays at the opening.
 TEST(RgminOptTest, ResolvesStationarityWhenRoundedValuesObscureTheDecrease)
 {
     ObjectiveInputs inputs;

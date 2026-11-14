@@ -83,9 +83,11 @@ when it collapses them.
 ## rgmin
 
 `rgmin_lbfgs_direction` is the two-loop `twoLoopRecursion` calls when
-`USE_RGMIN` is on. The pin is `fix/highs-capi-callback-060` `fb53d7fb`
-(ABI minor 43), which is `feat/lbfgs-direction-060` plus the C callback
-fix and is not on rgmin develop. Pairs go in through
+`USE_RGMIN` is on. The pin is `fix/highs-capi-callback-060` `c3e8205a`
+(ABI minor 43), which is `fb53d7fb` plus the CI fixes on that branch
+and is not on rgmin develop. The C session is created with energy
+acceptance. A MAP fit requests no energy acceptance so its roundoff
+window stays in force, and it does not select the capped eOn step. Pairs go in through
 `rgmin_lbfgs_pairs_push_rho`. A declined pair is omitted. A failed call
 throws `rgmin_last_error()` and does not run another two-loop.
 `rgmin_solver_set_highs_callback` takes the C function and user pointer
