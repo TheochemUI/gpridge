@@ -25,9 +25,26 @@ fi
 install -d /usr/local/bin
 cat > /usr/local/bin/cargo << 'EOF'
 #!/bin/sh
+# Meson runs cargo with the build directory as cwd, so a crate's
+# .cargo/config.toml (the vendor source replacement) is not on the
+# directory walk. Run from the manifest directory, where that file is.
 export PATH="/root/.cargo/bin:${PATH}"
 export RUSTUP_HOME="${RUSTUP_HOME:-/root/.rustup}"
 export CARGO_HOME="${CARGO_HOME:-/root/.cargo}"
+manifest=""
+prev=""
+for arg in "$@"; do
+    if [ "$prev" = "--manifest-path" ]; then
+        manifest=$arg
+    fi
+    case "$arg" in
+        --manifest-path=*) manifest=${arg#--manifest-path=} ;;
+    esac
+    prev=$arg
+done
+if [ -n "$manifest" ]; then
+    cd "$(dirname "$manifest")" || exit 1
+fi
 exec /root/.cargo/bin/cargo "$@"
 EOF
 cat > /usr/local/bin/rustc << 'EOF'
