@@ -89,8 +89,9 @@ def main() -> int:
         "c481dd39c59d3dbb3f547ac557c63dad7441d307",
         # develop: fixed-shape UmaPot, still carries aoti_execstack.hpp.
         "e75577bdbabb82b956d400e677308a2a389a4d72",
-        # e75577bd plus PotentialConfig.morse at ordinal 6. UmaPot is unchanged.
-        "68df95cd818e50b21aa1d6daffb32a3b3197ab08",
+        # fix/schema-ordinal-ledger. UmaPot still carries aoti_execstack.hpp,
+        # and PotentialConfig uses the potentials-schema 7fa9046 arm names.
+        "69274a29d3c6f3785d8b2fb1b58f28c582b507bd",
     )
     if not any(f"revision = {rev}" in text for rev in verified):
         print(
