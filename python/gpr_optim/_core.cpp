@@ -37,6 +37,7 @@
 #include "gpr/ml/StudentTProcessRegression.h"
 #include "gpr/neb/AcquisitionStrategy.h"
 #include "gpr/neb/GPNEB.h"
+#include "gpr/neb/PeriodicBand.h"
 #include "gpr/neb/IDPP.h"
 #include "gpr/neb/NEBPath.h"
 #include "gpr/neb/OCINEBController.h"
@@ -1717,6 +1718,24 @@ NB_MODULE(_core, m) {
               "populates the (parameters, atoms_config) pair gpNEB needs to "
               "initialize() the GP for the GP-OIE branch. When unset (None), "
               "GP-OIE uses the acquisition branch without an internal GP.");
+
+  nb::class_<gpr::neb::PeriodicBandDefaults>(
+      m, "PeriodicBandDefaults",
+      "Defaults of the periodic local band, shared with the C API.")
+      .def_ro("n_images", &gpr::neb::PeriodicBandDefaults::n_images)
+      .def_ro("fmax", &gpr::neb::PeriodicBandDefaults::fmax)
+      .def_ro("steps", &gpr::neb::PeriodicBandDefaults::steps)
+      .def_ro("max_move", &gpr::neb::PeriodicBandDefaults::max_move)
+      .def_ro("spring_constant",
+              &gpr::neb::PeriodicBandDefaults::spring_constant)
+      .def_ro("climb", &gpr::neb::PeriodicBandDefaults::climb)
+      .def_ro("seed", &gpr::neb::PeriodicBandDefaults::seed)
+      .def_ro("verbose", &gpr::neb::PeriodicBandDefaults::verbose)
+      .def_ro("config", &gpr::neb::PeriodicBandDefaults::config,
+              "GPNEBConfig of a periodic band before the geometry is attached.");
+  m.def("periodic_band_defaults", &gpr::neb::PeriodicBandDefaults::make,
+        "The periodic local band defaults. GPLocalBand and "
+        "gpr_periodic_band_config_defaults read this record.");
 
   // Image / NEBPath / path-init free functions: step-level surface
   // (mirrors eOn pyeonclient bind_neb.cpp: construct path, init IDPP/SIDPP,

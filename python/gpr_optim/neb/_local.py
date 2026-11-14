@@ -48,13 +48,17 @@ class GPLocalBand:
     calculator:
         ASE calculator of the true potential (the oracle).
     n_images:
-        Number of images between the endpoints.
+        Number of images between the endpoints. ``None`` selects
+        :func:`gpr_optim._core.periodic_band_defaults`.
     spring_constant:
-        Spring constant in eV/A^2; the springs are uniform.
+        Spring constant in eV/A^2; the springs are uniform. ``None``
+        selects the shared default.
     climb:
-        Let the highest image climb to the saddle.
+        Let the highest image climb to the saddle. ``None`` selects the
+        shared default.
     max_move:
-        Largest displacement of an atom in one band step, in A.
+        Largest displacement of an atom in one band step, in A. ``None``
+        selects the shared default.
     initial:
         ``"linear"`` interpolates between the endpoints; ``"idpp"`` and
         ``"sidpp"`` start from the image-dependent pair potential path.
@@ -75,16 +79,29 @@ class GPLocalBand:
         product: Any,
         calculator: Any,
         *,
-        n_images: int = 8,
-        spring_constant: float = 5.0,
-        climb: bool = True,
-        max_move: float = 0.2,
+        n_images: Optional[int] = None,
+        spring_constant: Optional[float] = None,
+        climb: Optional[bool] = None,
+        max_move: Optional[float] = None,
         initial: str = "linear",
         periodic: Optional[bool] = None,
-        seed: int = 42,
-        verbose: bool = False,
+        seed: Optional[int] = None,
+        verbose: Optional[bool] = None,
         **options: Any,
     ) -> None:
+        defaults = _periodic_defaults()
+        if n_images is None:
+            n_images = defaults.n_images
+        if spring_constant is None:
+            spring_constant = defaults.spring_constant
+        if climb is None:
+            climb = defaults.climb
+        if max_move is None:
+            max_move = defaults.max_move
+        if seed is None:
+            seed = defaults.seed
+        if verbose is None:
+            verbose = defaults.verbose
         if len(reactant) != len(product):
             raise ValueError("reactant and product hold different atom counts")
         numbers = np.asarray(reactant.get_atomic_numbers())
@@ -181,10 +198,9 @@ class GPLocalBand:
 
     def config(self, fmax: float, steps: int, norm: Optional[str]) -> Any:
         """The ``GPNEBConfig`` of a run; fields in ``options`` are set last."""
-        from gpr_optim._core import ConvergenceNorm, GPNEBConfig, NEBMode
+        from gpr_optim._core import ConvergenceNorm
 
-        cfg = GPNEBConfig()
-        cfg.mode = NEBMode.GP_LOCAL
+        cfg = _periodic_defaults().config
         cfg.conv_tol = float(fmax)
         cfg.max_outer_iter = int(steps)
         cfg.n_atoms = int(self._moving.size)
@@ -201,11 +217,9 @@ class GPLocalBand:
         cfg.spring_constant = self.spring_constant
         cfg.spring_constant_min = self.spring_constant
         cfg.climbing_image = self.climb
-        cfg.climbing_image_converged_only = False
         cfg.lbfgs_max_move = self.max_move
         cfg.use_idpp = self.initial == "idpp"
         cfg.use_sidpp = self.initial == "sidpp"
-        cfg.remove_molecular_rigid_motion = False
         cfg.seed = self.seed
         cfg.verbose = self.verbose
         if norm is not None:
@@ -221,7 +235,10 @@ class GPLocalBand:
     # -- run ------------------------------------------------------------
 
     def run(
-        self, fmax: float = 0.05, steps: int = 1000, norm: Optional[str] = None
+        self,
+        fmax: Optional[float] = None,
+        steps: Optional[int] = None,
+        norm: Optional[str] = None,
     ) -> bool:
         """Relax the band until every image meets ``fmax`` (eV/A).
 
@@ -229,8 +246,14 @@ class GPLocalBand:
         ``norm`` selects the norm of the band force that ``fmax`` bounds
         (``"l2"`` over the moving atoms, ``"linf"``, or
         ``"max_force_on_atom"``); ``None`` keeps the library's choice.
+        ``fmax`` and ``steps`` default to the shared periodic-band record.
         Returns whether the band converged.
         """
+        defaults = _periodic_defaults()
+        if fmax is None:
+            fmax = defaults.fmax
+        if steps is None:
+            steps = defaults.steps
         from gpr_optim._core import gp_neb
 
         result = gp_neb(
@@ -259,6 +282,13 @@ class GPLocalBand:
             f"GPLocalBand(moving={self._moving.size}, fixed={self._frozen.size}, "
             f"n_images={self.n_images}, converged={self.converged})"
         )
+
+
+def _periodic_defaults():
+    """The one record of the periodic-band defaults, shared with the C API."""
+    from gpr_optim._core import periodic_band_defaults
+
+    return periodic_band_defaults()
 
 
 def search_local(

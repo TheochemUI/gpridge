@@ -60,6 +60,20 @@ local knobs. The band report's =certified=, =index= and
 
 The suite builds and runs this program as =example_capi_local_band=.
 
+* Periodic band
+
+=gpr_neb_search_periodic= is that local band on a slab: uniform springs, a
+linear path, and the whole band under the force tolerance, which is how
+=GPLocalBand= runs. =gpr_periodic_band_config_defaults()= is that record.
+The local knobs stay on =gpr_local_band_config_t=, and the cell is the
+=box= argument. The search does not certify. Call
+=gpr_neb_request_index_certificate= first when the index is wanted; the
+report then carries =certified=, =index= and =n_certificate_calls=.
+
+#+INCLUDE: "../../../../examples/capi_periodic_band.c" src c
+
+The suite builds and runs this program as =example_capi_periodic_band=.
+
 * Reference
 
 ** Errors
@@ -105,6 +119,8 @@ a handle whose callback fails returns =GPR_ERR_ORACLE= as well.
 | =gpr_dimer_search=, =gpr_dimer_search_potential= | =gpr_force_fn=, =gpr_potential_t= | curvature and call counts |
 | =gpr_neb_search=, =gpr_neb_search_potential= | =gpr_oracle_fn=, =gpr_potential_t= | =gpr_neb_t= result handle |
 | =gpr_neb_search_gp=, =gpr_neb_search_gp_potential= | =gpr_oracle_fn=, =gpr_potential_t= | =gpr_neb_t=; GP-OIE or GP-AIE band |
+| =gpr_neb_search_local=, =gpr_neb_search_local_potential= | =gpr_oracle_fn=, =gpr_potential_t= | =gpr_neb_t=; local band |
+| =gpr_neb_search_periodic=, =gpr_neb_search_periodic_potential= | =gpr_oracle_fn=, =gpr_potential_t= | =gpr_neb_t=; periodic local band |
 | =gpr_ocineb_search=         | =gpr_oracle_fn=       | =gpr_neb_t=; GP band with dimer bursts      |
 | =gpr_minimize=              | =gpr_oracle_fn=       | final point, converged flag, calls          |
 

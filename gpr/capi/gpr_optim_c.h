@@ -7,7 +7,8 @@
  * Two tiers:
  *   Tier 1 (high-level): gpr_dimer_search, gpr_neb_search, gpr_minimize,
  *                        gpr_neb_search_gp, gpr_ocineb_search (ABI 1.2),
- *                        gpr_neb_search_local (ABI 1.6)
+ *                        gpr_neb_search_local (ABI 1.6),
+ *                        gpr_neb_search_periodic (ABI 1.7)
  *   Tier 2 (low-level):  gpr_model_* for direct GP/TP access
  *
  * All functions use flat arrays (double*) and opaque handles.
@@ -55,7 +56,7 @@ extern "C" {
 
 /** ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 6
+#define GPR_C_ABI_MINOR 7
 
 /** Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -650,6 +651,38 @@ typedef struct {
 gpr_local_band_config_t gpr_local_band_config_defaults(void);
 
 /**
+ * How a periodic band builds its initial path (ABI 1.7).
+ * GPLocalBand's "linear", "idpp" and "sidpp".
+ */
+typedef enum {
+    GPR_PERIODIC_BAND_LINEAR = 0,
+    GPR_PERIODIC_BAND_IDPP = 1,
+    GPR_PERIODIC_BAND_SIDPP = 2
+} gpr_periodic_band_initial_t;
+
+/**
+ * Periodic local band (ABI 1.7): the choices GPLocalBand makes on top of
+ * gpr_local_band_config_t. Start from gpr_periodic_band_config_defaults().
+ * Lengths are Angstrom, fmax is eV/Angstrom. convergence_norm -1 keeps the
+ * mode's own norm; otherwise it is a gpr_conv_norm_t. The local knobs and
+ * the certificate stay on gpr_local_band_config_t and
+ * gpr_neb_request_index_certificate: this struct does not repeat them.
+ */
+typedef struct {
+    double fmax;             /**< Force tolerance. Default: 0.05 */
+    double spring_constant;  /**< Uniform spring, eV/A^2. Default: 5 */
+    double max_move;         /**< Per-atom step cap. Default: 0.2 */
+    int steps;               /**< Outer-iteration budget. Default: 1000 */
+    int climb;               /**< 1: the highest image climbs. Default: 1 */
+    int initial;             /**< gpr_periodic_band_initial_t. Default: linear */
+    unsigned int seed;       /**< Default: 42 */
+    int verbose;             /**< Default: 0 */
+    int convergence_norm;    /**< -1, or a gpr_conv_norm_t. Default: -1 */
+} gpr_periodic_band_config_t;
+
+gpr_periodic_band_config_t gpr_periodic_band_config_defaults(void);
+
+/**
  * Ask the next NEB search on this thread to certify the stopped band
  * (ABI 1.6). enable 0 is the default. step 0 selects the library stencil
  * step; a negative step is GPR_ERR_INVALID_ARG. The request is consumed
@@ -1095,6 +1128,32 @@ gpr_neb_t gpr_neb_search_local_potential(
     gpr_potential_t pot, const int* atomic_nrs, const double* box,
     gpr_atoms_t atoms, const double* R_initial, const double* R_final,
     int n_coords, int n_images, const gpr_neb_config_t* config,
+    const gpr_local_band_config_t* local);
+
+/**
+ * Periodic local band (ABI 1.7), the C binding of GPLocalBand.
+ *
+ * Same arguments and the same opaque result as gpr_neb_search_local.
+ * periodic NULL selects gpr_periodic_band_config_defaults() (uniform
+ * springs, a linear path, the whole band under fmax, max_move 0.2).
+ * local NULL selects gpr_local_band_config_defaults(). A non-NULL box
+ * is the periodic cell, 9 doubles, rows a, b, c; NULL is isolated.
+ * atoms NULL means every coordinate moves. The search does not certify;
+ * gpr_neb_request_index_certificate, called before it, does, and the
+ * report's certified, index and n_certificate_calls record the outcome.
+ */
+gpr_neb_t gpr_neb_search_periodic(gpr_oracle_fn oracle, void* user_data,
+                                  gpr_atoms_t atoms, const double* box,
+                                  const double* R_initial, const double* R_final,
+                                  int n_coords, int n_images,
+                                  const gpr_periodic_band_config_t* periodic,
+                                  const gpr_local_band_config_t* local);
+
+/** gpr_neb_search_periodic over a PotentialWrapper (ABI 1.7). */
+gpr_neb_t gpr_neb_search_periodic_potential(
+    gpr_potential_t pot, const int* atomic_nrs, const double* box,
+    gpr_atoms_t atoms, const double* R_initial, const double* R_final,
+    int n_coords, int n_images, const gpr_periodic_band_config_t* periodic,
     const gpr_local_band_config_t* local);
 
 /**
