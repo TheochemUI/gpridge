@@ -16,7 +16,8 @@ import gpr_optim._core as core  # noqa: F401
 
 ase = pytest.importorskip("ase")
 from ase.calculators.morse import MorsePotential  # noqa: E402
-from ase.io import read  # noqa: E402
+
+readcon = pytest.importorskip("readcon")
 
 from gpr_optim import ConvergenceNorm, GPLocalBand, GPNEBConfig, NEBMode  # noqa: E402
 
@@ -47,11 +48,8 @@ def morse():
 
 
 def endpoints():
-    reactant = read(INPUTS / "reactant.con", format="eon")
-    product = read(INPUTS / "product.con", format="eon")
-    # The eon reader leaves pbc False; the files describe a periodic slab.
-    reactant.pbc = True
-    product.pbc = True
+    reactant = readcon.read_first_frame(str(INPUTS / "reactant.con")).to_ase()
+    product = readcon.read_first_frame(str(INPUTS / "product.con")).to_ase()
     return reactant, product
 
 
@@ -79,6 +77,7 @@ def test_local_mode_and_its_fields_are_bound():
 def test_band_holds_the_moving_atoms_and_pins_the_fixed_ones():
     reactant, product = endpoints()
     band = GPLocalBand(reactant, product, morse())
+    assert band.periodic
     cfg = band.config(fmax=0.01, steps=10, norm="l2")
     assert cfg.mode == NEBMode.GP_LOCAL
     assert cfg.n_atoms == 175
@@ -91,7 +90,10 @@ def test_band_holds_the_moving_atoms_and_pins_the_fixed_ones():
 def test_local_band_reaches_the_saddle_of_the_true_force_band():
     reactant, product = endpoints()
 
-    local = GPLocalBand(reactant, product, morse(), n_images=8)
+    local = GPLocalBand.from_con(
+        INPUTS / "reactant.con", INPUTS / "product.con", morse(), n_images=8
+    )
+    assert local.periodic
     assert local.run(fmax=0.01, steps=400, norm="l2")
     assert len(local.images) == 10
     # The fixed atoms of every image sit where the reactant has them.

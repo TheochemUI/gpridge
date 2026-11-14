@@ -58,6 +58,12 @@ class GPLocalBand:
     initial:
         ``"linear"`` interpolates between the endpoints; ``"idpp"`` and
         ``"sidpp"`` start from the image-dependent pair potential path.
+    periodic:
+        Apply the minimum image in the endpoints' cell, in the band and in
+        every geometry handed to the calculator. ``None`` follows the
+        endpoints' ``pbc``. :meth:`from_con` reads ``.con`` endpoints with
+        readcon, which keeps the file's cell, periodicity and fixed atoms;
+        ASE's eOn reader leaves ``pbc`` False for the same file.
     options:
         Further ``GPNEBConfig`` fields by name, for example
         ``gp_local_pair_cutoff``.
@@ -74,6 +80,7 @@ class GPLocalBand:
         climb: bool = True,
         max_move: float = 0.2,
         initial: str = "linear",
+        periodic: Optional[bool] = None,
         seed: int = 42,
         verbose: bool = False,
         **options: Any,
@@ -106,6 +113,14 @@ class GPLocalBand:
         self.climb = bool(climb)
         self.max_move = float(max_move)
         self.initial = initial
+        self.periodic = (
+            bool(np.any(reactant.pbc)) if periodic is None else bool(periodic)
+        )
+        if self.periodic and not np.any(reactant.cell.array):
+            raise ValueError("a periodic band needs a nonzero cell")
+        # The calculator sees the same boundary conditions as the band.
+        self._template.pbc = self.periodic
+        self._product.pbc = self.periodic
         self.seed = int(seed)
         self.verbose = bool(verbose)
         self.options = dict(options)
@@ -118,6 +133,24 @@ class GPLocalBand:
         self.max_energy_image: Optional[int] = None
         self.result: Any = None
 
+    @classmethod
+    def from_con(
+        cls, reactant: Any, product: Any, calculator: Any, **kwargs: Any
+    ) -> "GPLocalBand":
+        """Band between two ``.con`` files read with readcon.
+
+        The first frame of each file is the endpoint; the fixed-atom flags
+        become ``FixAtoms`` constraints and the cell is periodic.
+        """
+        import readcon
+
+        return cls(
+            readcon.read_first_frame(str(reactant)).to_ase(),
+            readcon.read_first_frame(str(product)).to_ase(),
+            calculator,
+            **kwargs,
+        )
+
     # -- pieces ---------------------------------------------------------
 
     def _band_coordinates(self, atoms: Any) -> np.ndarray:
@@ -127,7 +160,7 @@ class GPLocalBand:
             .copy()
         )
 
-    def _atoms_at(self, band_coordinates: Sequence[float]) -> Any:
+    def _atoms_at(self, band_coordinates: Sequence[float] | np.ndarray) -> Any:
         atoms = self._template.copy()
         positions = np.asarray(atoms.get_positions(), dtype=np.float64)
         positions[self._moving] = np.asarray(
@@ -160,7 +193,7 @@ class GPLocalBand:
             .copy()
         )
         cfg.frozen_atomic_numbers = [int(z) for z in self._numbers[self._frozen]]
-        if np.any(self._template.pbc):
+        if self.periodic:
             cfg.cell = [float(x) for x in self._template.cell.array.reshape(-1)]
         cfg.spring_constant = self.spring_constant
         cfg.spring_constant_min = self.spring_constant
