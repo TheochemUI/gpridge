@@ -1,0 +1,227 @@
+# SPDX-License-Identifier: MIT
+# See LICENSE for details.
+
+"""Band between two endpoints of an extended system with fixed atoms.
+
+:class:`GPLocalBand` runs ``NEBMode.GP_LOCAL``: the band relaxes on a
+pair-additive spline baseline of the whole system plus a Gaussian-process
+residual over the atoms that carry the path motion, and one image is
+measured on the true potential per round. The mode needs no model setup
+and stops when every image meets the force criterion on measured forces.
+
+The band holds the moving atoms only. Atoms fixed in both endpoints stay
+where the reactant has them; they pin the frame and enter the pair model.
+"""
+
+from __future__ import annotations
+
+from typing import Any, List, Optional, Sequence
+
+import numpy as np
+
+_NORMS = ("l2", "linf", "max_force_on_atom")
+
+
+def _fixed_indices(atoms: Any) -> set:
+    """Indices that an ASE ``FixAtoms`` constraint holds."""
+    fixed = set()
+    for constraint in getattr(atoms, "constraints", ()) or ():
+        indices = getattr(constraint, "index", None)
+        if indices is None:
+            raise ValueError(
+                "GPLocalBand reads FixAtoms constraints only; "
+                f"got {type(constraint).__name__}"
+            )
+        fixed.update(int(i) for i in np.atleast_1d(indices))
+    return fixed
+
+
+class GPLocalBand:
+    """Periodic band with fixed atoms, relaxed with the local band mode.
+
+    Parameters
+    ----------
+    reactant, product:
+        ASE ``Atoms`` with the same atoms in the same order and the same
+        cell. An atom is held fixed when a ``FixAtoms`` constraint holds it
+        in both endpoints.
+    calculator:
+        ASE calculator of the true potential (the oracle).
+    n_images:
+        Number of images between the endpoints.
+    spring_constant:
+        Spring constant in eV/A^2; the springs are uniform.
+    climb:
+        Let the highest image climb to the saddle.
+    max_move:
+        Largest displacement of an atom in one band step, in A.
+    initial:
+        ``"linear"`` interpolates between the endpoints; ``"idpp"`` and
+        ``"sidpp"`` start from the image-dependent pair potential path.
+    options:
+        Further ``GPNEBConfig`` fields by name, for example
+        ``gp_local_pair_cutoff``.
+    """
+
+    def __init__(
+        self,
+        reactant: Any,
+        product: Any,
+        calculator: Any,
+        *,
+        n_images: int = 8,
+        spring_constant: float = 5.0,
+        climb: bool = True,
+        max_move: float = 0.2,
+        initial: str = "linear",
+        seed: int = 42,
+        verbose: bool = False,
+        **options: Any,
+    ) -> None:
+        if len(reactant) != len(product):
+            raise ValueError("reactant and product hold different atom counts")
+        numbers = np.asarray(reactant.get_atomic_numbers())
+        if not np.array_equal(numbers, product.get_atomic_numbers()):
+            raise ValueError("reactant and product order their atoms differently")
+        if not np.allclose(reactant.cell.array, product.cell.array):
+            raise ValueError("reactant and product have different cells")
+        if initial not in ("linear", "idpp", "sidpp"):
+            raise ValueError("initial must be linear, idpp or sidpp")
+        if n_images < 1:
+            raise ValueError("n_images must be at least 1")
+
+        fixed = _fixed_indices(reactant) & _fixed_indices(product)
+        self._moving = np.array(
+            [i for i in range(len(reactant)) if i not in fixed], dtype=int
+        )
+        if self._moving.size == 0:
+            raise ValueError("every atom is fixed in both endpoints")
+        self._frozen = np.array(sorted(fixed), dtype=int)
+        self._template = reactant.copy()
+        self._product = product.copy()
+        self._numbers = numbers
+        self.calculator = calculator
+        self.n_images = int(n_images)
+        self.spring_constant = float(spring_constant)
+        self.climb = bool(climb)
+        self.max_move = float(max_move)
+        self.initial = initial
+        self.seed = int(seed)
+        self.verbose = bool(verbose)
+        self.options = dict(options)
+
+        self.images: List[Any] = []
+        self.energies: Optional[np.ndarray] = None
+        self.converged = False
+        self.oracle_calls = 0
+        self.barrier: Optional[float] = None
+        self.max_energy_image: Optional[int] = None
+        self.result: Any = None
+
+    # -- pieces ---------------------------------------------------------
+
+    def _band_coordinates(self, atoms: Any) -> np.ndarray:
+        return (
+            np.asarray(atoms.get_positions(), dtype=np.float64)[self._moving]
+            .reshape(-1)
+            .copy()
+        )
+
+    def _atoms_at(self, band_coordinates: Sequence[float]) -> Any:
+        atoms = self._template.copy()
+        positions = np.asarray(atoms.get_positions(), dtype=np.float64)
+        positions[self._moving] = np.asarray(
+            band_coordinates, dtype=np.float64
+        ).reshape(-1, 3)
+        atoms.set_positions(positions, apply_constraint=False)
+        return atoms
+
+    def _oracle(self, band_coordinates):
+        atoms = self._atoms_at(band_coordinates)
+        atoms.calc = self.calculator
+        energy = float(atoms.get_potential_energy())
+        forces = np.asarray(
+            atoms.get_forces(apply_constraint=False), dtype=np.float64
+        )
+        return energy, (-forces[self._moving]).reshape(-1).copy()
+
+    def config(self, fmax: float, steps: int, norm: Optional[str]) -> Any:
+        """The ``GPNEBConfig`` of a run; fields in ``options`` are set last."""
+        from gpr_optim._core import ConvergenceNorm, GPNEBConfig, NEBMode
+
+        cfg = GPNEBConfig()
+        cfg.mode = NEBMode.GP_LOCAL
+        cfg.conv_tol = float(fmax)
+        cfg.max_outer_iter = int(steps)
+        cfg.n_atoms = int(self._moving.size)
+        cfg.atomic_numbers = [int(z) for z in self._numbers[self._moving]]
+        cfg.moving_atoms = [True] * int(self._moving.size)
+        cfg.frozen_positions = (
+            np.asarray(self._template.get_positions(), dtype=np.float64)[
+                self._frozen
+            ]
+            .reshape(-1)
+            .copy()
+        )
+        cfg.frozen_atomic_numbers = [int(z) for z in self._numbers[self._frozen]]
+        if np.any(self._template.pbc):
+            cfg.cell = [float(x) for x in self._template.cell.array.reshape(-1)]
+        cfg.spring_constant = self.spring_constant
+        cfg.spring_constant_min = self.spring_constant
+        cfg.climbing_image = self.climb
+        cfg.climbing_image_converged_only = False
+        cfg.lbfgs_max_move = self.max_move
+        cfg.use_idpp = self.initial == "idpp"
+        cfg.use_sidpp = self.initial == "sidpp"
+        cfg.remove_molecular_rigid_motion = False
+        cfg.seed = self.seed
+        cfg.verbose = self.verbose
+        if norm is not None:
+            if norm not in _NORMS:
+                raise ValueError(f"norm must be one of {', '.join(_NORMS)}")
+            cfg.convergence_force_norm = getattr(ConvergenceNorm, norm.upper())
+        for name, value in self.options.items():
+            if not hasattr(cfg, name):
+                raise AttributeError(f"GPNEBConfig has no field {name}")
+            setattr(cfg, name, value)
+        return cfg
+
+    # -- run ------------------------------------------------------------
+
+    def run(
+        self, fmax: float = 0.05, steps: int = 1000, norm: Optional[str] = None
+    ) -> bool:
+        """Relax the band until every image meets ``fmax`` (eV/A).
+
+        ``steps`` bounds the rounds, each of which measures one image.
+        ``norm`` selects the norm of the band force that ``fmax`` bounds
+        (``"l2"`` over the moving atoms, ``"linf"``, or
+        ``"max_force_on_atom"``); ``None`` keeps the library's choice.
+        Returns whether the band converged.
+        """
+        from gpr_optim._core import gp_neb
+
+        result = gp_neb(
+            self._oracle,
+            self._band_coordinates(self._template),
+            self._band_coordinates(self._product),
+            self.n_images,
+            self.config(fmax, steps, norm),
+        )
+        self.result = result
+        self.converged = bool(result.converged)
+        self.oracle_calls = int(result.oracle_calls)
+        self.barrier = float(result.barrier_energy)
+        self.max_energy_image = int(result.max_energy_image)
+        self.energies = np.asarray(result.image_energies(), dtype=np.float64)
+        self.images = [
+            self._atoms_at(result.image_positions(i))
+            for i in range(self.n_images + 2)
+        ]
+        return self.converged
+
+    def __repr__(self) -> str:
+        return (
+            f"GPLocalBand(moving={self._moving.size}, fixed={self._frozen.size}, "
+            f"n_images={self.n_images}, converged={self.converged})"
+        )

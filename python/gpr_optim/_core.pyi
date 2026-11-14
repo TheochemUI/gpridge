@@ -70,6 +70,12 @@ class NEBMode(IntEnum):
     OIE = 2
     GP_AIE = 3
     GP_OIE = 4
+    GP_LOCAL = 5
+
+class ConvergenceNorm(IntEnum):
+    L2 = 0
+    LINF = 1
+    MAX_FORCE_ON_ATOM = 2
 
 class AcquisitionType(IntEnum):
     MaxForce = 1
@@ -546,6 +552,41 @@ class GPNEBConfig:
     use_ls_prior: bool
     principled_nugget: bool
     kappa_max: float
+    convergence_force_norm: ConvergenceNorm | None
+    spring_constant_min: float
+    cell: list[float]
+    atomic_numbers: list[int]
+    frozen_positions: NDArray[np.float64]
+    frozen_atomic_numbers: list[int]
+    moving_atoms: list[bool]
+    gp_local_fraction: float
+    gp_local_radius: float
+    gp_local_window: int
+    gp_local_trust: float
+    gp_local_inner_max: int
+    gp_local_refit_iters: int
+    gp_local_inner_tol_factor: float
+    gp_local_phase: bool
+    gp_local_refit_every: int
+    gp_local_noise: float
+    gp_local_pair_cutoff: float
+    gp_local_pair_spacing: float
+    gp_local_far_trust: float
+    gp_local_far_refresh: float
+    gp_local_initial_sweep: bool
+    gp_local_batch: int
+    gp_local_batch_growth: int
+    gp_local_batch_max: int
+    gp_local_sweep_images: int
+    gp_local_jacobi: bool
+    gp_local_grow_radius: float
+    gp_local_safeguard: bool
+    gp_local_keep_memory: bool
+    gp_local_residual: bool
+    gp_local_pair_split: float
+    gp_local_pair_tail_refresh: float
+    gp_local_cycles: int
+    gp_local_sweep: bool
     gp_setup: Callable[..., None] | None
 
     def __init__(self) -> None: ...

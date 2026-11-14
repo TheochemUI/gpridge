@@ -63,8 +63,9 @@ enum class NEBMode {
     OIE,       // One Image Evaluated per iteration (GP-accelerated)
     GP_AIE,    // GP inner relaxation, then oracle every interior image.
     GP_OIE,  // GP inner relaxation, then one oracle eval at the selected image.
-    GP_LOCAL,  // True-force band steps; a Cartesian GP over the atoms that
-               // carry the path motion polishes them between oracle sweeps.
+    GP_LOCAL,  // Band relaxed on a pair-additive spline baseline of the
+               // whole system plus a Cartesian GP residual over the atoms
+               // that carry the path motion; one image measured per round.
 };
 
 /**
