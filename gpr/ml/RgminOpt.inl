@@ -94,7 +94,11 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                            : std::min(settings.common.tolerance_func,
                                       settings.common.tolerance_sol);
     ctrl.istep = inertial ? 0.1 : 1.0;
-    ctrl.memory = memory;
+    // A zero memory is "use rgmin's default", not a one-pair history.
+    // OptimizeControl::memory is that default; the C ABI maps 0 to the
+    // same cap. The warm-start record below uses this value, so the
+    // host and the solver keep one history length.
+    ctrl.memory = lbfgsPairCap();
     // A log-space step of norm log(2) bounds every multiplicative change
     // in covariance amplitude and length scales between one half and two.
     // A negative value asks rgmin for no step cap at all: the coordinates
@@ -245,7 +249,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     }
     retained_s.clear();
     retained_y.clear();
-    const std::size_t pair_cap = ctrl.memory > 0 ? ctrl.memory : 10;
+    const std::size_t pair_cap = ctrl.memory;
 
     // A cold session's first step moves at most initial_log_move: the
     // Euclidean cap bounds the displacement of every method, and the line
