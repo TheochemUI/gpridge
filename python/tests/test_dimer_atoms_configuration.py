@@ -174,6 +174,19 @@ def test_default_parameters_define_a_dimer():
         assert params["num_bigiter"] > 0
 
 
+def test_default_outer_phases_come_from_the_canonical_parameters():
+    """The Python driver does not keep a second outer-phase budget."""
+    from gpr_optim._core import canonical_dimer_parameters
+    from gpr_optim.dimer._driver import dimer_run_parameters
+
+    for verbose in (False, True):
+        canonical = canonical_dimer_parameters(1 if verbose else 0)
+        params = dimer_run_parameters(0.0514221, None, verbose=verbose)
+        assert params["num_bigiter"] == canonical["num_bigiter"]
+        assert params["T_dimer"] == 0.0514221
+    assert dimer_run_parameters(0.05, 7, verbose=False)["num_bigiter"] == 7
+
+
 def test_canonical_dimer_parameters_complete_the_zero_defaults():
     from gpr_optim._api import default_parameters
     from gpr_optim._core import _validate_parameters, canonical_dimer_parameters

@@ -45,6 +45,26 @@ def _frozen_indices(atoms) -> list[int]:
     return sorted(frozen)
 
 
+def dimer_run_parameters(fmax: float, steps: Optional[int], *, verbose: bool):
+    """Parameters for one dimer search.
+
+    The outer-phase budget is ``canonical_dimer_parameters`` unless
+    ``steps`` is set. That dict is filled from the C++ canonical config,
+    so Python does not keep a second default.
+    """
+    from gpr_optim._api import default_parameters
+    from gpr_optim._core import canonical_dimer_parameters
+
+    params = default_parameters()
+    params.update(canonical_dimer_parameters(1 if verbose else 0))
+    params["T_dimer"] = float(fmax)
+    if steps is not None:
+        params["num_bigiter"] = int(steps)
+    params["sigma2"] = 1e-7
+    params["jitter_sigma2"] = 0.0
+    return params
+
+
 class GPDimer(ObservableDriver):
     """GP-accelerated Dimer saddle search.
 
@@ -140,21 +160,27 @@ class GPDimer(ObservableDriver):
     def run(
         self,
         fmax: float = 0.05,
-        steps: int = 200,
+        steps: Optional[int] = None,
         max_oracle_calls: Optional[int] = None,
     ) -> bool:
         """Run dimer until convergence or a limit.
 
-        ``fmax`` is the force criterion (eV/A) and ``steps`` bounds the
-        outer relaxation phases. ``max_oracle_calls`` optionally bounds
-        the true potential evaluations. Whichever limit is reached first
-        ends the search unconverged: ``run`` returns ``False`` and
-        ``termination_reason`` names the cause. A diatomic or any
-        system without a first-order saddle ends this way too.
+        ``fmax`` is the force criterion (eV/A). ``steps`` overrides the
+        outer-phase budget. The default is the canonical budget from
+        ``canonical_dimer_parameters`` (the C++ config gprd uses), not a
+        second number kept in Python. ``max_oracle_calls`` optionally
+        bounds the true potential evaluations. Whichever limit is reached
+        first ends the search unconverged: ``run`` returns ``False`` and
+        ``termination_reason`` names the cause. A diatomic or any system
+        without a first-order saddle ends this way too.
 
         The driver invokes the C++ ``atmd::AtomicDimer`` through the
         nanobind binding, seeds it with the shared GP observations, and
         applies the GP's layered-chain config to the dimer's internal model.
+
+        A force stop does not measure the index. ``resume_after_index``
+        runs that stencil only when a certificate has already read
+        ``higher_order`` or ``unresolved``.
 
         Returns
         -------
@@ -165,20 +191,10 @@ class GPDimer(ObservableDriver):
             Observation,
             PotentialWrapper,
         )
-        from gpr_optim._api import default_parameters
         from gpr_optim.ase_bridge import make_atoms_configuration
-        from gpr_optim._core import canonical_dimer_parameters
 
         n_atoms = len(self.atoms)
-        params = default_parameters()
-        # default_parameters() leaves the dimer separation, the rotation and
-        # translation methods and every tolerance at zero; the search needs
-        # the settings gprd runs with.
-        params.update(canonical_dimer_parameters(1 if self.verbose else 0))
-        params["T_dimer"] = float(fmax)
-        params["num_bigiter"] = int(steps)
-        params["sigma2"] = 1e-7
-        params["jitter_sigma2"] = 0.0
+        params = dimer_run_parameters(fmax, steps, verbose=self.verbose)
 
         # The dimer's coordinates, observations and orientation cover the
         # moving atoms only; the potential still sees every atom.
@@ -230,14 +246,42 @@ class GPDimer(ObservableDriver):
 
         t0 = time.time()
         dimer.execute(potential)
-        if bool(dimer.get_converged()):
-            # The force stop is not the index. The shared certificate
-            # measures at the force-tolerance length of the mode the dimer
-            # followed and leaves a higher-order point along the extra
-            # negative mode.
-            dimer.certify_indexed_saddle(potential)
+        self._dimer = dimer
+        self._potential = potential
         self.elapsed_s = time.time() - t0
+        self._write_back(dimer)
 
+        # Refit the shared GP on the post-Dimer observation set so
+        # downstream NEB stages and free-energy analyses see a
+        # fully-trained surrogate.
+        if self.gp.n_observations > 0:
+            self.gp.fit()
+
+        return self.converged
+
+    def resume_after_index(self, index: str) -> bool:
+        """Continue only when a certificate read higher-order or unresolved.
+
+        A first-order certificate does not spend another stencil. The
+        continuation is the shared force-stop certificate: the step is the
+        force tolerance over the measured curvature, and a higher-order
+        point is left along its extra negative mode.
+        """
+        if index not in ("higher_order", "unresolved"):
+            return self.converged
+        dimer = getattr(self, "_dimer", None)
+        potential = getattr(self, "_potential", None)
+        if dimer is None or potential is None or not self.converged:
+            return self.converged
+        started = time.time()
+        dimer.certify_indexed_saddle(potential)
+        self.elapsed_s = float(self.elapsed_s) + (time.time() - started)
+        self._write_back(dimer)
+        return self.converged
+
+    def _write_back(self, dimer) -> None:
+        moving = self._moving
+        n_moving = len(moving)
         final_coord = np.asarray(
             dimer.get_final_coord_of_mid_point(), dtype=np.float64
         ).reshape(-1)
@@ -252,7 +296,6 @@ class GPDimer(ObservableDriver):
                 "AtomicDimer returned a final coordinate vector with "
                 f"{final_coord.size} entries for {n_moving} moving atoms"
             )
-
         for attr, target in (
             ("oracle_calls", "get_total_force_calls"),
             ("outer_iterations", "get_iterations"),
@@ -266,14 +309,6 @@ class GPDimer(ObservableDriver):
             if callable(reason)
             else ("force_converged" if self.converged else "unspecified")
         )
-
-        # Refit the shared GP on the post-Dimer observation set so
-        # downstream NEB stages and free-energy analyses see a
-        # fully-trained surrogate.
-        if self.gp.n_observations > 0:
-            self.gp.fit()
-
-        return self.converged
 
     def __repr__(self) -> str:
         if np.isfinite(self.energy_eV):
