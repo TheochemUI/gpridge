@@ -24,6 +24,7 @@
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../gpr/ml/TrustRadius.h"
 #include "../../../gpr/neb/GPNEB.h"
+#include "../../../gpr/neb/SubstrateFactor.h"
 #include "../../../gpr/neb/OCINEBController.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
 #include "../../../managers/io/ReadConLoader.h"
@@ -268,28 +269,34 @@ gpr::neb::GPNEBResult mullerBrownBand(gpr::neb::NEBMode mode, bool sweep)
 
 }  // namespace
 
-TEST(GPNEBTest, SubstrateFactorIgnoresALastBitHessianChange)
+TEST(GPNEBTest, SubstrateFactorIgnoresALastBitForcePerturbation)
 {
-    // A diagonal entry parked just below a float rounding boundary. Casting
-    // the matrix to single precision before the factor sends a one-ulp
-    // change across that boundary; the double factor the band uses does not.
-    constexpr int n = 6;
-    Eigen::MatrixXd H = Eigen::MatrixXd::Identity(n, n) * 4.0;
-    const float lo = 1.25f;
+    // The force component sits on a float rounding boundary, so a one-ulp
+    // step crosses it. A float Cholesky of this Hessian moves the step by
+    // about one single-precision ulp; the double factor the band uses does
+    // not. The bound is the double posterior band of the step.
+    constexpr int n = 8;
+    Eigen::MatrixXd H = Eigen::MatrixXd::Zero(n, n);
+    for (int i = 0; i < n; ++i) H(i, i) = 1.0;
+    for (int i = 0; i + 1 < n; ++i) H(i, i + 1) = H(i + 1, i) = 0.1;
+    const float lo = 1.0f;
     const float hi = std::nextafter(lo, 2.0f);
     const double mid =
         0.5 * (static_cast<double>(lo) + static_cast<double>(hi));
-    H(0, 0) = std::nextafter(mid, static_cast<double>(lo));
-    Eigen::MatrixXd nudged = H;
-    nudged(0, 0) = std::nextafter(mid, static_cast<double>(hi));
-    const Eigen::VectorXd g = Eigen::VectorXd::Ones(n);
-    auto solve = [&](const Eigen::MatrixXd& A) {
-        Eigen::LLT<Eigen::MatrixXd> llt(A);
-        EXPECT_EQ(llt.info(), Eigen::Success);
-        return Eigen::VectorXd(llt.solve(g));
-    };
-    EXPECT_NE(static_cast<float>(H(0, 0)), static_cast<float>(nudged(0, 0)));
-    EXPECT_LT((solve(H) - solve(nudged)).norm(), 1e-12);
+    Eigen::VectorXd force = Eigen::VectorXd::Ones(n);
+    force(0) = std::nextafter(mid, static_cast<double>(lo));
+    Eigen::VectorXd nudged = force;
+    nudged(0) = std::nextafter(mid, static_cast<double>(hi));
+    ASSERT_NE(static_cast<float>(force(0)), static_cast<float>(nudged(0)));
+
+    const Eigen::VectorXd step = gpr::neb::substrateStep(H, force);
+    const Eigen::VectorXd stepped = gpr::neb::substrateStep(H, nudged);
+    ASSERT_EQ(step.size(), n);
+    ASSERT_EQ(stepped.size(), n);
+    const double gap = (step - stepped).norm();
+    const double band =
+        std::sqrt(std::numeric_limits<double>::epsilon()) * step.norm();
+    EXPECT_LT(gap, band) << "gap " << gap << " band " << band;
 }
 
 TEST(GPNEBTest, LocalGpBandConvergesWithFewerCallsThanStandard)
