@@ -678,17 +678,16 @@ public:
     /// separation. With a positive `resolution` the walk was seeded by a
     /// complete stencil and ends at one, so an index-one model is then tested
     /// by the stencil's own four-point difference along the two steering modes
-    /// (eight calls): a second curvature that is negative beyond its truncation
-    /// error keeps the walk going. The walk takes the dimer's outer-iteration
-    /// limit and oracle budget. It stops once the measured model has index one
-    /// and the force is inside the tolerance, when the radius falls below
-    /// coordinate resolution,
-    /// or at the saddle energy floor; the floor and a walk without a step
-    /// return false and leave the midpoint to the order-one restart, every
-    /// other end hands the end point to the next search. One oracle call per
-    /// step; the probes stay out of the training set, the end point becomes its
-    /// only new row, and the next execute starts from it along the model's
-    /// lowest mode.
+    /// (eight calls): the walk ends when that difference resolves the pair as
+    /// index one and continues otherwise. The walk takes the dimer's
+    /// outer-iteration limit and oracle budget. It stops once the measured
+    /// model has index one and the force is inside the tolerance, when the
+    /// radius falls below coordinate resolution, or at the saddle energy floor;
+    /// the floor and a walk without a step return false and leave the midpoint
+    /// to the order-one restart, every other end hands the end point to the
+    /// next search. One oracle call per step; the probes stay out of the
+    /// training set, the end point becomes its only new row, and the next
+    /// execute starts from it along the model's lowest mode.
     bool refineSaddleFromMeasuredHessian(
         const Eigen::MatrixXd& cartesian_hessian,
         pot::PotentialWrapper& potential, double resolution = 0.0);
