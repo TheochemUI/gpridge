@@ -177,6 +177,34 @@ certifyDimerRelaxationCycle(const gpr::Coord& current,
     return cert;
 }
 
+/// The surrogate trust-region step repeated. Its displacement and curvature
+/// agree to the HS-SVD singular-value cutoff (``sqrt(eps)``), so another
+/// inner iteration applies the same proposal. The geometry need not yet
+/// coincide: a limited step can translate for several iterations before a
+/// coordinate cycle closes, and each of those iterations rebuilds the same
+/// posterior.
+[[nodiscard]] inline bool repeatedProjectedTrustStep(
+    const gpr::Coord& step, double curvature, const gpr::Coord& previous_step,
+    double previous_curvature) noexcept
+{
+    if (step.rows() != previous_step.rows() ||
+        step.cols() != previous_step.cols() || step.size() == 0 ||
+        !step.allFinite() || !previous_step.allFinite() ||
+        !std::isfinite(curvature) || !std::isfinite(previous_curvature))
+        return false;
+    const double step_norm = step.norm();
+    const double previous_norm = previous_step.norm();
+    if (!(step_norm > 0.0) || !(previous_norm > 0.0)) return false;
+    // The same cutoff the stable basis uses to separate singular values.
+    // A step inside it is not a new direction of that basis.
+    const double cutoff = std::sqrt(std::numeric_limits<double>::epsilon());
+    const double scale = std::max(
+        {1.0, step_norm, previous_norm, std::abs(curvature),
+         std::abs(previous_curvature)});
+    return std::abs(curvature - previous_curvature) <= cutoff * scale &&
+           (step - previous_step).norm() <= cutoff * scale;
+}
+
 /// A trusted negative-curvature MMF proposal must reduce the translated-force
 /// residual. Non-finite residuals terminate in every curvature regime. The
 /// strict comparison supplies condition-driven terminality without an

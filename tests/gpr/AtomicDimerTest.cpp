@@ -5623,6 +5623,22 @@ TEST(DimerRelaxationCycleCertificateTest, PeriodOneAtCoordinateResolution)
     EXPECT_TRUE(cert.retain_current);
 }
 
+TEST(DimerRelaxationCycleCertificateTest, RepeatedTrustStepStopsBeforeTheCycleCloses)
+{
+    // A limited step the surrogate repeats. The geometries are still
+    // distinct, so the coordinate cycle has not closed, and another
+    // iteration would rebuild the same posterior.
+    gpr::Coord step(1, 3);
+    step << 0.05, 0.0, 0.0;
+    EXPECT_TRUE(atmd::repeatedProjectedTrustStep(step, -13.1458, step, -13.1458));
+    gpr::Coord shifted = step;
+    shifted(0) += 1.0e-4;
+    EXPECT_FALSE(
+        atmd::repeatedProjectedTrustStep(shifted, -13.1458, step, -13.1458));
+    EXPECT_FALSE(
+        atmd::repeatedProjectedTrustStep(step, -11.0, step, -13.1458));
+}
+
 TEST(DimerRelaxationCycleCertificateTest, PeriodTwoSelectsLowerForceMember)
 {
     // Baker03-style two-state relaxation: distances 0.0681049 <-> 0.0703296.
