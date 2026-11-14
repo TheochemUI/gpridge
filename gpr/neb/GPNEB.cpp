@@ -19307,7 +19307,29 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
     // Callers without gp_setup use the acquisition branch below.
     // ------------------------------------------------------------------
     if (config.mode == NEBMode::GP_LOCAL && !config.gp_local_sweep) {
-        return runGpLocalOie(oracle, config, path_ptr, path, result, ci_active);
+        result = runGpLocalOie(oracle, config, path_ptr, path, result, ci_active);
+        if (result.converged) return result;
+        // The surrogate stopped above the force tolerance. Its band force
+        // is then stationary under the pair model, whose springs act only
+        // on the atoms that move between the endpoints, so a substrate
+        // rearrangement the endpoints share is invisible to those springs.
+        // The plain band on the same chord, with the springs on every
+        // atom, is the same model of the path with that restriction
+        // lifted. Finish there and keep the surrogate's calls.
+        GPNEBConfig plain = config;
+        plain.mode = NEBMode::Standard;
+        plain.has_initial_path = false;
+        GPNEBResult finished =
+            gpNEBUngated(oracle, initial, final_state, n_images, plain, session);
+        finished.oracle_calls_endpoints += result.oracle_calls_endpoints;
+        finished.oracle_calls_initial += result.oracle_calls_initial;
+        finished.oracle_calls_outer += result.oracle_calls_outer;
+        finished.oracle_calls_validation += result.oracle_calls_validation;
+        finished.oracle_calls = finished.oracle_calls_endpoints +
+                                finished.oracle_calls_initial +
+                                finished.oracle_calls_outer +
+                                finished.oracle_calls_validation;
+        return finished;
     }
     if (isGpOieMode(config.mode) && config.gp_setup) {
         return runGpOieNeb(oracle, config, session, path_ptr, path, result,
