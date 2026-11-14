@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 //
 // Marchildon & Zingg principled-nugget conditioning (arXiv:2307.05855):

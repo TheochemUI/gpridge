@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT
- * Copyright (c) 2022 Theochem @ Haskoli Islands
+ * Copyright (c) gpridge developers
  *
  * C API for gpr_optim: Gaussian Process Regression for accelerated
  * saddle point searches on potential energy surfaces.

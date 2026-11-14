@@ -39,7 +39,7 @@ Create =gpr/ml/gp/FOO.cpp=:
 
 #+begin_src cpp
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Háskóli Íslands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 // FOO uncertainty arm: <one-paragraph description>.

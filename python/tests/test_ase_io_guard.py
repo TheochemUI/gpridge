@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Theochem @ Háskóli Íslands
+# Copyright (c) gpridge developers
 # See LICENSE for details.
 
 """Fail when ASE's own trajectory or an unscoped ase.io call comes back.

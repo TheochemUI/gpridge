@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 //
 // IterGP (Wenger et al., NeurIPS 2022, DOI 10.48550/arxiv.2205.15449).
 // The guarantee under test is one-sided: a run that has not converged must

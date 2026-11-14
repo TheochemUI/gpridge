@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem
+// Copyright (c) gpridge developers
 
 #ifndef GPR_LINALG_COVARIANCE_EQUILIBRATION_H_
 #define GPR_LINALG_COVARIANCE_EQUILIBRATION_H_

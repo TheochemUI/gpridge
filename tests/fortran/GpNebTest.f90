@@ -1,5 +1,5 @@
 ! SPDX-License-Identifier: MIT
-! Copyright (c) 2026 Theochem @ Haskoli Islands
+! Copyright (c) gpridge developers
 !
 ! The Fortran surface added with C ABI 1.2 and the calls bound with it: an
 ! LJ adatom hops between neighbouring hollows of a frozen 5 x 4 layer

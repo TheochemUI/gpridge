@@ -4,7 +4,7 @@
 # dependencies = ["numpy>=1.26", "scipy>=1.11"]
 # ///
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Theochem @ Haskoli Islands
+# Copyright (c) gpridge developers
 #
 # HS-SVD stable basis for the GRADIENT-ENHANCED, d-DIMENSIONAL Gaussian kernel --
 # the prototype that gates the C++ multi-D + gradient port. It proves that the

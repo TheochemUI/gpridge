@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 //
 // Deterministic A/B of the GP posterior-weight solve: the Cholesky path
 // (dense LLT of the gradient-enhanced kernel K + sigma2 I) vs the HS-SVD

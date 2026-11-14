@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Theochem @ Haskoli Islands
+# Copyright (c) gpridge developers
 # See LICENSE for details.
 
 """The surrogate driven by ASE, through nothing but ASE's own interfaces.

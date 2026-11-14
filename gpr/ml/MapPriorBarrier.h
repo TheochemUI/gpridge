@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2022 Theochem
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 #ifndef GPR_ML_MAP_PRIOR_BARRIER_H_

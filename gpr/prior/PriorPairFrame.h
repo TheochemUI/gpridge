@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 //
 // The atoms a pair prior mean sees. A band carries the moving atoms of its
 // frame only, so a pair prior evaluates the moving atoms against each other

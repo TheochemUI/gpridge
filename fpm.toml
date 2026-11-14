@@ -12,7 +12,7 @@ version = "0.6.0"
 license = "MIT"
 author = "Rohit Goswami"
 maintainer = "rgoswami@ieee.org"
-copyright = "Copyright (c) 2022 Theochem @ Haskoli Islands"
+copyright = "Copyright (c) gpridge developers"
 description = "Fortran bindings to the gpridge C API"
 homepage = "https://github.com/TheochemUI/gpridge"
 

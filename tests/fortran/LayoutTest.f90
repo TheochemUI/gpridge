@@ -1,5 +1,5 @@
 ! SPDX-License-Identifier: MIT
-! Copyright (c) 2026 Theochem @ Haskoli Islands
+! Copyright (c) gpridge developers
 !
 ! Every bind(C) type of the module has the size of its C struct and the
 ! offset of its last member, as the C compiler lays them out
