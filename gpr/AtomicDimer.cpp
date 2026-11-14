@@ -2632,6 +2632,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     Eigen::Index rejected = 0;
     Eigen::Index expansions = 0;
     Eigen::Index refreshes = 0;
+    Eigen::Index pair_checks = 0;
+    bool pair_refused = false;
     // A rejected step proved the model wrong at the current point; the
     // steering modes are measured there before the next proposal.
     bool refresh_due = false;
@@ -2761,8 +2763,63 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         }
         lowest = basis * modes.col(0);
         if (index_one_candidate()) {
-            converged = true;
-            break;
+            // A walk seeded by a complete stencil ends at a complete
+            // stencil, which signs a weak mode by a four-point difference
+            // along it. The walk meets a zero of its second curvature
+            // first, where a one-sided action cannot sign it. The same
+            // four-point difference along the two steering modes costs
+            // eight calls, and a second curvature it finds negative
+            // beyond its truncation error keeps the walk going instead of
+            // spending the stencil on a point the stencil would refuse.
+            if (unresolved > 0.0 && dimer_sep > 0.0) {
+                Eigen::MatrixXd steering(dof, 2);
+                steering.col(0) = basis * modes.col(0);
+                steering.col(1) = basis * modes.col(1);
+                bool sampled = true;
+                const auto sample = [&](const Eigen::MatrixXd& points) {
+                    Eigen::MatrixXd rows(points.cols(), dof);
+                    for (Eigen::Index j = 0; sampled && j < points.cols();
+                         ++j) {
+                        gpr::Observation at;
+                        sampled = probe(points.col(j), at);
+                        if (sampled) rows.row(j) = at.G.row(0);
+                    }
+                    return sampled ? rows : Eigen::MatrixXd();
+                };
+                const auto refined = gpr::optim::refineWeakModes(
+                    x, masses, steering, dimer_sep, sample);
+                if (!sampled) break;
+                if (refined.valid && refined.curvatures.size() == 2 &&
+                    refined.action.allFinite()) {
+                    Eigen::MatrixXd measured =
+                        gpr::optim::completeMeasuredHessian(model, steering,
+                                                            refined.action);
+                    if (measured.rows() == dof && measured.allFinite()) {
+                        model = std::move(measured);
+                        measured_here = true;
+                        ++pair_checks;
+                        if (!resolve()) break;
+                        lowest = basis * modes.col(0);
+                    }
+                    const bool refused =
+                        std::isfinite(refined.error) &&
+                        refined.curvatures(1) < -std::max(refined.error, 0.0);
+                    log_man << "Measured partitioned RFO: four-point "
+                               "curvatures of the steering pair after step "
+                            << steps << " are " << refined.curvatures(0) << " "
+                            << refined.curvatures(1) << " (error "
+                            << refined.error << "); "
+                            << (refused ? "the second is negative, the "
+                                          "walk continues.\n"
+                                        : "the walk ends.\n");
+                    if (refused) pair_refused = true;
+                }
+            }
+            if (!pair_refused && index_one_candidate()) {
+                converged = true;
+                break;
+            }
+            pair_refused = false;
         }
         // Both augmented partitions share a scaling chosen on the
         // Cartesian radius, retaining their stationarity equations
@@ -2906,7 +2963,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                "stencil Hessian took "
             << steps << " steps (" << rejected << " rejected, " << expansions
             << " radius expansions, " << refreshes
-            << " measured mode refreshes), moved "
+            << " measured mode refreshes, " << pair_checks
+            << " four-point pair checks), moved "
             << (current.R.row(0).transpose() - origin).norm()
             << ", energy change " << current.E(0, 0) - start_energy
             << ", force " << force
