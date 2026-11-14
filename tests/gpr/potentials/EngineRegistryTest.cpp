@@ -184,7 +184,7 @@ TEST(EngineRegistry, Cp2kUsesTheAmorphousReferenceDeck)
     EXPECT_EQ(binding.library, "libcp2k_engine.so");
     EXPECT_EQ(binding.params_arm, "CP2KParams");
     EXPECT_TRUE(pot::engineIsGeneric("cp2k"));
-    std::vector<capnp::word> storage;
+    kj::Array<capnp::word> storage;
     auto params = read<::CP2KParams>(binding.config, storage);
     EXPECT_EQ(params.getInputTemplate().size(), 0u);
     EXPECT_EQ(std::string(params.getFunctional().cStr()), "PBE");
@@ -212,7 +212,7 @@ TEST(EngineRegistry, Cp2kTakesTheScfCapAndCriterionFromTheRequest)
     pot::EngineBinding binding;
     std::string err;
     ASSERT_TRUE(pot::resolveEngine(request, binding, err)) << err;
-    std::vector<capnp::word> storage;
+    kj::Array<capnp::word> storage;
     auto params = read<::CP2KParams>(binding.config, storage);
     EXPECT_EQ(params.getMaxScf(), 80);
     EXPECT_DOUBLE_EQ(params.getEpsScf(), 1.0e-7);
@@ -234,7 +234,7 @@ TEST(EngineRegistry, Cp2kPassesAPotentialConfigArmThrough)
     std::string err;
     ASSERT_TRUE(pot::resolveEngine(request, binding, err)) << err;
     EXPECT_EQ(binding.params_arm, "CP2KParams");
-    std::vector<capnp::word> storage;
+    kj::Array<capnp::word> storage;
     auto params = read<::CP2KParams>(binding.config, storage);
     EXPECT_DOUBLE_EQ(params.getCutoffRy(), 300.0);
     EXPECT_DOUBLE_EQ(params.getRelCutoffRy(), 40.0);
