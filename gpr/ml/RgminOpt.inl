@@ -371,8 +371,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             // (tolerance_sol times one plus the parameter norm): a move
             // below the shift that would trigger the next refit ends the
             // fit as converged.
-            if (settings.stationarity_step_stop ||
-                settings.common.max_iter == 0) {
+            if (settings.stationarity_step_stop) {
                 double step_sq = 0.0, norm_sq = 0.0;
                 for (std::size_t k = 0; k < wbuf.size(); ++k) {
                     const double d = wbuf[k] - previous[k];
@@ -381,9 +380,6 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 }
                 const double step_tolerance =
                     settings.common.tolerance_sol * (1.0 + std::sqrt(norm_sq));
-                // A zero iteration limit would otherwise follow last-bit
-                // parameter moves forever. A step inside the solution
-                // tolerance is the end of that fit.
                 if (step_tolerance > 0.0 &&
                     std::sqrt(step_sq) <= step_tolerance) {
                     step_converged = true;
