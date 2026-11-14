@@ -962,7 +962,7 @@ bool SexpatCF::buildCrossBlockGeometry(const Coord& x1, const Coord& x2,
 
     if (derivative_options == 0) {
         noteLowRankCoordinates(geometry, dims1, dims2);
-    geometry.valid = true;
+        geometry.valid = true;
         return true;
     }
 
@@ -981,7 +981,7 @@ bool SexpatCF::buildCrossBlockGeometry(const Coord& x1, const Coord& x2,
             return false;
         }
         noteLowRankCoordinates(geometry, dims1, dims2);
-    geometry.valid = true;
+        geometry.valid = true;
         return true;
     }
 
@@ -1063,7 +1063,7 @@ bool SexpatCF::buildCrossBlockDerivativesOnly(
     // evaluateCrossBlockGeometryShared / WithSharedKernel.
     if (derivative_options == 0) {
         noteLowRankCoordinates(geometry, dims1, dims2);
-    geometry.valid = true;
+        geometry.valid = true;
         return true;
     }
 
@@ -1097,7 +1097,7 @@ bool SexpatCF::buildCrossBlockDerivativesOnly(
             return false;
         }
         noteLowRankCoordinates(geometry, dims1, dims2);
-    geometry.valid = true;
+        geometry.valid = true;
         return true;
     }
 
