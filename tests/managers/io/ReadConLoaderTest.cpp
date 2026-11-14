@@ -7,9 +7,18 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <limits>
 #include <set>
 #include <unordered_map>
 #include <vector>
+#ifdef USE_READCON
+#include "readcon-core.hpp"
+#endif
+#ifdef USE_READCON_DB
+#include "readcon-db.h"
+#endif
 
 #include "../../../gpr/Enums.h"
 #include "../../../gpr/auxiliary/MinImage.h"
@@ -619,6 +628,116 @@ TEST(ReadconAbiTest, MismatchedStampsAreRefusedWithBothNamed)
             << message;
     }
 }
+
+TEST(ReadConLoaderTest, ForcesRoundTripAndTheBandIsRereadByTrajectory)
+{
+    const auto dir =
+        std::filesystem::temp_directory_path() / "gpr-readcon-band-roundtrip";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    const auto path = dir / "band.con";
+    const double cell[3] = {12.0, 12.0, 12.0};
+    const double angles[3] = {90.0, 90.0, 90.0};
+    const double force[3] = {0.1, -0.2, 0.3};
+    readcon::RKRConFrameBuilder* builder = readcon::rkr_frame_new(
+        cell, angles, "round trip", nullptr, "", "");
+    ASSERT_NE(builder, nullptr);
+    ASSERT_EQ(readcon::rkr_frame_builder_set_energy(builder, -1.25), 0);
+    ASSERT_EQ(readcon::rkr_frame_builder_set_neb_band(builder, 0), 0);
+    ASSERT_EQ(readcon::rkr_frame_builder_set_neb_bead(builder, 1), 0);
+    ASSERT_EQ(readcon::rkr_frame_builder_set_string_metadata(builder, "role",
+                                                            "intermediate"),
+              0);
+    ASSERT_EQ(readcon::rkr_frame_builder_set_scalar_metadata(
+                  builder, "fmax", gpr::io::maxAtomicForce(force, 1)),
+              0);
+    ASSERT_EQ(gpr::io::addAtomWithOptionalForce(builder, "H", 0.0, 0.0, 0.0,
+                                                false, 0, 1.008, force),
+              0);
+    readcon::RKRConFrame* written = readcon::rkr_frame_builder_build(builder);
+    ASSERT_NE(written, nullptr);
+    readcon::RKRConFrameWriter* writer =
+        readcon::create_writer_from_path_c(path.string().c_str());
+    ASSERT_NE(writer, nullptr);
+    const readcon::RKRConFrame* batch[] = {written};
+    ASSERT_EQ(readcon::rkr_writer_extend(writer, batch, 1), 0);
+    readcon::free_rkr_writer(writer);
+    readcon::free_rkr_frame(written);
+
+    const readcon::Trajectory trajectory(path, false);
+    ASSERT_EQ(trajectory.size(), 1u);
+    const readcon::ConFrame frame = trajectory.at(0);
+    EXPECT_NEAR(frame.energy(), -1.25, 1e-12);
+    EXPECT_NEAR(frame.fmax(), gpr::io::maxAtomicForce(force, 1), 1e-12);
+    EXPECT_EQ(frame.neb_bead(), 1u);
+    EXPECT_EQ(frame.neb_band(), 0u);
+    readcon::CFrame* parsed = readcon::rkr_frame_to_c_frame(frame.get_handle());
+    ASSERT_NE(parsed, nullptr);
+    const auto measured = gpr::io::frameEnergyForces(frame.get_handle(), *parsed);
+    readcon::free_c_frame(parsed);
+    ASSERT_TRUE(measured.complete);
+    EXPECT_NEAR(measured.forces[0], 0.1, 1e-12);
+    EXPECT_NEAR(measured.forces[1], -0.2, 1e-12);
+    EXPECT_NEAR(measured.forces[2], 0.3, 1e-12);
+    std::filesystem::remove_all(dir);
+}
+
+#ifdef USE_READCON_DB
+TEST(ReadConLoaderTest, CorpusSelectsTheIngestedComposition)
+{
+    const auto dir =
+        std::filesystem::temp_directory_path() / "gpr-readcon-ingest";
+    std::filesystem::remove_all(dir);
+    const auto tree = dir / "tree";
+    std::filesystem::create_directories(tree / "h");
+    std::filesystem::create_directories(tree / "he");
+    const auto write = [](const std::filesystem::path& path, const char* symbol,
+                          double mass) {
+        const double cell[3] = {10.0, 10.0, 10.0};
+        const double angles[3] = {90.0, 90.0, 90.0};
+        const double force[3] = {0.0, 0.0, 0.1};
+        readcon::RKRConFrameBuilder* builder = readcon::rkr_frame_new(
+            cell, angles, "ingest", nullptr, "", "");
+        ASSERT_NE(builder, nullptr);
+        ASSERT_EQ(readcon::rkr_frame_builder_set_energy(builder, -0.5), 0);
+        ASSERT_EQ(gpr::io::addAtomWithOptionalForce(builder, symbol, 0.0, 0.0,
+                                                    0.0, false, 0, mass, force),
+                  0);
+        readcon::RKRConFrame* frame = readcon::rkr_frame_builder_build(builder);
+        ASSERT_NE(frame, nullptr);
+        readcon::RKRConFrameWriter* writer =
+            readcon::create_writer_from_path_c(path.string().c_str());
+        ASSERT_NE(writer, nullptr);
+        const readcon::RKRConFrame* batch[] = {frame};
+        ASSERT_EQ(readcon::rkr_writer_extend(writer, batch, 1), 0);
+        readcon::free_rkr_writer(writer);
+        readcon::free_rkr_frame(frame);
+    };
+    write(tree / "h" / "a.con", "H", 1.008);
+    write(tree / "he" / "a.con", "He", 4.0026);
+    const auto corpus = dir / "corpus";
+    ASSERT_EQ(gpr::io::ingestConDirectory(corpus.string(), tree.string()), 2u);
+    readcon_db::Corpus db(corpus.string().c_str(), true);
+    char formula[64];
+    ASSERT_EQ(rkrdb_frame_formula(db.id(), 1, 0, formula, sizeof formula),
+              RKRDB_OK);
+    ASSERT_EQ(rkrdb_select_campaign(
+                  db.id(), -1, nullptr, 0, std::numeric_limits<std::uint32_t>::max(),
+                  formula,
+                                   0.0, 0.0, 0, 0.0, 0.0, 0, nullptr, 0, 0, 1,
+                                   0),
+              RKRDB_OK);
+    EXPECT_EQ(rkrdb_result_count(db.id()), 1);
+    const auto baker = std::filesystem::path("bench_data/baker/endpoints-irc/01_hcn");
+    if (std::filesystem::is_directory(baker)) {
+        const auto baker_corpus = dir / "baker";
+        EXPECT_GE(gpr::io::ingestConDirectory(baker_corpus.string(),
+                                              baker.string()),
+                  2u);
+    }
+    std::filesystem::remove_all(dir);
+}
+#endif
 #endif
 
 }  // namespace

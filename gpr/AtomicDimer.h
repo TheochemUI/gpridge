@@ -1460,6 +1460,7 @@ private:
 #ifdef USE_READCON_DB
     gpr::neb::ObservationArchive* observation_archive_ = nullptr;
     std::unique_ptr<readcon_db::Corpus> trace_corpus_;
+    std::string trace_con_path_;
 #endif
 
     /**

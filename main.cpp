@@ -282,6 +282,13 @@ void setUpProblemFromCon(
     // atoms_froz_inactive; keep the helper-based path.
     gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms_config, R_init,
                                              parameters);
+    const auto con_measurement = gpr::io::frameEnergyForces(frame, *cf);
+    Eigen::VectorXd con_forces;
+    if (con_measurement.complete) {
+        con_forces = Eigen::Map<const Eigen::VectorXd>(
+            con_measurement.forces.data(),
+            static_cast<Eigen::Index>(con_measurement.forces.size()));
+    }
 
     if (environment_types_path) {
         gpr::io::loadEnvironmentAtomTypes(environment_types_path, atoms_config,
@@ -359,8 +366,20 @@ void setUpProblemFromCon(
     // updateConf reads this row as packed moving coordinates. The loader
     // keeps every atom so a band can pair the frame.
     if (atoms_config.atoms_mov.positions.size() > 0 &&
-        R_init.cols() != atoms_config.atoms_mov.positions.cols())
+        R_init.cols() != atoms_config.atoms_mov.positions.cols()) {
+        if (con_forces.size() == R_init.cols()) {
+            Eigen::VectorXd packed(atoms_config.atoms_mov.positions.cols());
+            int moving = 0;
+            const int n_atoms = static_cast<int>(atoms_config.is_frozen.size());
+            for (int i = 0; i < n_atoms && moving < packed.size() / 3; ++i) {
+                if (atoms_config.is_frozen(0, i) != MOVING_ATOM) continue;
+                packed.segment<3>(3 * moving) = con_forces.segment<3>(3 * i);
+                ++moving;
+            }
+            con_forces = std::move(packed);
+        }
         R_init = atoms_config.atoms_mov.positions;
+    }
 
     gpr::Observation init_observations;
     gpr::Observation init_middle_point;
@@ -422,6 +441,33 @@ void setUpProblemFromCon(
 #else
     (void)seed_archive_dir;
 #endif
+    if (con_measurement.complete && con_forces.size() == R_init.cols() &&
+        con_forces.allFinite()) {
+        bool already = false;
+        for (Eigen::Index row = 0; row < init_observations.R.rows(); ++row) {
+            if (init_observations.R.cols() == con_forces.size() &&
+                (init_observations.R.row(row).transpose().array() ==
+                 R_init.row(0).transpose().array())
+                    .all()) {
+                already = true;
+                break;
+            }
+        }
+        if (!already) {
+            const Eigen::Index row = init_observations.R.rows();
+            init_observations.R.conservativeResize(row + 1, R_init.cols());
+            init_observations.E.conservativeResize(row + 1, 1);
+            init_observations.G.conservativeResize(row + 1, R_init.cols());
+            init_observations.R.row(row) = R_init.row(0);
+            init_observations.E(row, 0) = con_measurement.energy;
+            init_observations.G.row(row) = con_forces.transpose();
+        }
+        if (init_middle_point.E.size() == 0) {
+            init_middle_point.E =
+                gpr::FieldMatrixd::Constant(1, 1, con_measurement.energy);
+            init_middle_point.G = con_forces.transpose();
+        }
+    }
     if (seed_archive_dir && *seed_archive_dir) {
         const auto handed = gpr::neb::readForceStopHandoff(
             seed_archive_dir, Eigen::VectorXd(R_init.row(0).transpose()));
