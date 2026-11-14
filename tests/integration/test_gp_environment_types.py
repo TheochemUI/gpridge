@@ -13,6 +13,11 @@ env = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(env)
 
 
+def require_descriptor(descriptor):
+    if "soap" in descriptor and importlib.util.find_spec("featomic") is None:
+        raise unittest.SkipTest("featomic is not installed")
+
+
 class EnvironmentTypesTest(unittest.TestCase):
     def test_equivalent_hydrogens_share_a_type_and_oh_is_separate(self):
         frame = Atoms(
@@ -20,6 +25,7 @@ class EnvironmentTypesTest(unittest.TestCase):
         )
         for descriptor in ("knn", "soap", "knn+soap"):
             with self.subTest(descriptor=descriptor):
+                require_descriptor(descriptor)
                 types, _ = env.environment_types([frame], descriptor=descriptor)
                 self.assertEqual(types[0], types[1])
                 self.assertNotEqual(types[0], types[2])
@@ -41,6 +47,7 @@ class EnvironmentTypesTest(unittest.TestCase):
         product.positions[[0, 2]] = product.positions[[2, 0]]
         for descriptor in ("knn", "soap", "knn+soap"):
             with self.subTest(descriptor=descriptor):
+                require_descriptor(descriptor)
                 types, report = env.environment_types(
                     [reactant, product], descriptor=descriptor
                 )
@@ -60,6 +67,7 @@ class EnvironmentTypesTest(unittest.TestCase):
         wrapped.positions[0, 0] += 4
         for descriptor in ("knn", "soap", "knn+soap"):
             with self.subTest(descriptor=descriptor):
+                require_descriptor(descriptor)
                 features = env.describe_environments(
                     [surface, wrapped], descriptor=descriptor
                 )
@@ -75,6 +83,7 @@ class EnvironmentTypesTest(unittest.TestCase):
         order = [2, 3, 0, 1]
         for descriptor in ("knn", "soap", "knn+soap"):
             with self.subTest(descriptor=descriptor):
+                require_descriptor(descriptor)
                 values = env.describe_environments(
                     [frame, rotated], descriptor=descriptor
                 )
@@ -112,6 +121,7 @@ class EnvironmentTypesTest(unittest.TestCase):
         frame = Atoms("H4", positions=[[0, 0, 0], [0.74, 0, 0], [8, 0, 0], [9.4, 0, 0]])
         for descriptor in ("knn", "knn+soap"):
             with self.subTest(descriptor=descriptor):
+                require_descriptor(descriptor)
                 types, _ = env.environment_types([frame], descriptor=descriptor)
                 self.assertEqual(types[0], types[1])
                 self.assertEqual(types[2], types[3])

@@ -76,6 +76,7 @@ def _write_record(path: Path, rc: int = 0) -> None:
 
 
 def test_aggregate_keeps_parse_errors_as_failed_rows(tmp_path):
+    pytest.importorskip("polars")
     aggregate = _load_aggregate()
     good = tmp_path / "good.json"
     bad = tmp_path / "bad.json"
@@ -95,6 +96,7 @@ def test_aggregate_keeps_parse_errors_as_failed_rows(tmp_path):
 
 
 def test_aggregate_runs_with_snakemake_script_prelude(tmp_path):
+    pytest.importorskip("polars")
     record = tmp_path / "run.json"
     out_csv = tmp_path / "summary.csv"
     out_md = tmp_path / "summary.md"
