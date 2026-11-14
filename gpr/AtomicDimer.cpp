@@ -7895,6 +7895,11 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                         << last_trial_force_variance_ << " gives "
                         << trial_variance_calibration_ << ".\n";
             }
+            const double trial_force_sigma =
+                std::isfinite(last_trial_force_variance_) &&
+                        last_trial_force_variance_ > 0.0
+                    ? std::sqrt(last_trial_force_variance_)
+                    : 0.0;
             last_trial_force_variance_ =
                 std::numeric_limits<double>::quiet_NaN();
             if (!final_force_converged && trial_moved &&
@@ -7914,6 +7919,15 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                     (middle_point.R - accepted_oracle_midpoint.R).norm();
                 shrinkMeasuredTrialTrust(displacement,
                                          accepted_oracle_midpoint.R);
+                if (measured_trial_trust_) {
+                    const double held = rejectedTrialRadius(
+                        measured_trial_trust_->radius(), displacement,
+                        trial_force_sigma, curvature);
+                    if (held > measured_trial_trust_->radius()) {
+                        measured_trial_trust_->raiseCeiling(held);
+                        measured_trial_trust_->initFromTrainingSpread(held);
+                    }
+                }
                 log_man << "Measured trial trust: rejected displacement "
                         << displacement << ", radius "
                         << measured_trial_trust_->radius() << ".\n";

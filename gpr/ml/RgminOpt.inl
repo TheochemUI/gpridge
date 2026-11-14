@@ -263,6 +263,8 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     bool have_previous_objective = false;
     double previous_objective = 0.0;
     double previous_grad_norm = 0.0;
+    std::size_t flat_steps = 0;
+    const std::size_t flat_window = ctrl.memory > 0 ? ctrl.memory : 10;
     double objective_min = std::numeric_limits<double>::infinity();
     double objective_max = -std::numeric_limits<double>::infinity();
     try {
@@ -307,7 +309,14 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                     std::sqrt(std::numeric_limits<double>::epsilon());
                 const bool gradient_not_falling =
                     report.grad_norm + gradient_band >= previous_grad_norm;
-                if (objective_flat && gradient_not_falling) {
+                // One flat step is a line-search pause. The plateau is the
+                // memory already full of steps that neither improve the
+                // objective nor reduce the gradient.
+                if (objective_flat && gradient_not_falling)
+                    ++flat_steps;
+                else
+                    flat_steps = 0;
+                if (flat_steps >= flat_window) {
                     step_converged = true;
                     break;
                 }
