@@ -30,6 +30,7 @@ The flags shared with `gprn` have the same meaning there; see `cli_reference.md`
 | `--mlflow-timeout-seconds` | `SECONDS` | float | timeout per MLflow REST request |
 | `--gp-environment-types` | `FILE` | path | fixed environment types: atom index, atomic number, and type per row |
 | `--gp-nonperiodic` | `BOOL` | bool | use an isolated molecular GP and exclude rigid rotations independently of the CON vacuum box |
+| `--gp-seed-con-forces` | `BOOL` | bool | seed training from a finite energy and a complete force section already stored in the input CON; default false, so the oracle evaluates that geometry |
 | `--dimer-project-rotations` | `BOOL` | bool | exclude molecular rigid rotations from measured dimer orientation searches; default true |
 | `--force-stop-certificate` | `BOOL` | bool | certify the midpoint whose true force is under tolerance: measure one Cartesian stencil, accept a first-order saddle and leave a higher-order point along its extra negative mode; false returns at the force stop and leaves the index to a separate validation; default false, implied by `--oracle-stencil` |
 | `--dimer-index-recovery` | `BOOL` | bool | measure the Hessian index at a force-converged point inside the search and leave a higher-index point; false stops at force convergence; default true |

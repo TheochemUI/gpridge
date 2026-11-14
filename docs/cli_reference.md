@@ -195,6 +195,7 @@ The table includes every `--gp-*` flag and the controls for acquisition, uncerta
 | `--scalapack-nprow N` | int | 0 | ScaLAPACK process-grid row count; 0 uses the backend default. |
 | `--gp-local-tier <bool>` | bool | false | Run the per-image local tier under the classic joint profiles: each interior image predicts from its own model of its k nearest rows, and the global model is promoted to a prior-mean-aware random-feature regulariser once every interior image is local, so the exact global model stops growing with the training set. Default false. |
 | `--gp-nonperiodic <bool>` | bool | false | Use an isolated molecular GP and band independently of the CON vacuum box. Exclude molecular rigid rotations in dimer searches. Default false. |
+| `--gp-seed-con-forces <bool>` | bool | false | Seed training from a finite energy and a complete force section already stored in the input CON. Default false: the oracle evaluates that geometry. |
 | `--molecular-rigid-motion <bool>` | bool | false | Remove whole-molecule translation and rotation from the tangents, spring lengths, forces and trial steps of an isolated, fully free molecular band. |
 | `--gp-pair-cutoff <angstrom>` | float | 0 | Compact Sexpat pair features with Vesin cutoff lists. Zero keeps unbounded inverse distances for a molecule and, in a periodic cell, cuts at half the shortest lattice-row spacing, past which the minimum image changes. Default 0. |
 | `--gp-pair-cutoff-width <angstrom>` | float | 0 | C2 switching-shell width. Zero selects min(1 A, cutoff / 5). Default 0. |
