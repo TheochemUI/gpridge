@@ -368,7 +368,7 @@ private:
 };
 
 // Full ascending eigendecomposition for the rank-N dual-kernel eigensolve --
-// the per-outer HS-SVD bottleneck (gpr_optim-13rv). Tries the dlopen'd cuSOLVER
+// the per-outer HS-SVD bottleneck. Tries the dlopen'd cuSOLVER
 // syevd first (GPU, present in build-gpu-scalapack on A100 nodes), then LAPACK
 // MRRR, then the Eigen caller-side fallback. All three return the same
 // ascending all-eigenpairs decomposition. LapackRrrLib canonicalizes the
@@ -1523,7 +1523,7 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
     // The structure is still there to be used; successive bordering is
     // just the wrong way to use it at this width, and a block
     // divide-and-conquer that never forms the accumulated basis densely
-    // is the right one. See gpr_optim-dn6a.
+    // is the right one.
     const char* append_driver = "serial_floor";
     if (dispatchAllEigenpairs(backend(), projected, evals_asc, evecs_asc,
                               &append_driver)) {

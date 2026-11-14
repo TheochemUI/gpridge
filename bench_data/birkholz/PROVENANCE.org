@@ -36,7 +36,7 @@ Each system directory carries:
 | =mult=          | spin multiplicity                                   |
 
 The two frames in one file matter: staging reactant and product as
-separate files hangs the string (=gpr_optim-8rno=).
+separate files hangs the string.
 
 * Why this set
 

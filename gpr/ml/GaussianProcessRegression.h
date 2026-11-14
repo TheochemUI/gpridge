@@ -2494,7 +2494,7 @@ public:
     /// Stacks the query rows, assembles one cross-covariance, writes
     /// each query's energy and gradient. Empty or mixed-D lists are a
     /// no-op. Sequential calculatePotentialDispatched on the same
-    /// queries must match (gpr_optim-53b5 item 3).
+    /// queries must match.
     void calculatePotentialBatch(std::vector<Observation*> queries);
 
     /// One dispatched variance predict for B same-composition queries.
@@ -4406,7 +4406,7 @@ private:
     // supplies BOTH the predict mean and variance (the dispatchers
     // intercept on this flag). False below the cutoff, so small-rank
     // systems keep the exact path bit-identical -- the artifact-free
-    // guarantee the cutoff buys (gpr_optim-13rv). Reset every
+    // guarantee the cutoff buys. Reset every
     // updateModelWithFullData so a system that drops back below the
     // cutoff reverts to exact.
     bool rff_replaces_exact_ = false;

@@ -5,7 +5,7 @@
 // Tests for the runtime-dlopen'd cuSOLVER syevd eigensolver (CusolverEigh).
 //
 // This wrapper GPU-accelerates the rank-N dual-kernel HS-SVD eigensolve, the
-// per-outer campaign bottleneck (gpr_optim-13rv). It is dlopen-based: where the
+// per-outer campaign bottleneck. It is dlopen-based: where the
 // CUDA runtime + a device are present (build-gpu-scalapack on an A100 node)
 // available() is true and allEigenpairs() runs on the GPU; on a CPU-only host
 // Without a device, available() is false and allEigenpairs()

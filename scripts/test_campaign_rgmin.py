@@ -3,7 +3,7 @@
 
 The INLA dest Newton/RFO finder is a no-op unless gprd/gprn actually
 link dest. A Terra GPU setup or ScaLAPACK --wipe that omits the flag
-leaves the in-tree BFGS arm (gpr_optim-w486).
+leaves the in-tree BFGS arm.
 """
 
 from __future__ import annotations
