@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Put the wheel's Meson wraps on disk so an sdist builds without the network.
+"""Put the wheel's Meson wraps and crate cache on disk so an sdist builds offline.
 
 ``python -m build --sdist`` configures with the setup args in
 ``pyproject.toml`` and then runs ``meson dist --include-subprojects``.
 That archive contains only the subprojects the configure step actually
 used. A wrap-git checkout is a git worktree, and ``meson dist`` packs a
-git worktree with ``git archive``, which drops uncommitted patch files
-and anything ``cargo vendor`` added. After the wraps are downloaded and
-the crates are vendored, this script deletes every ``.git`` under
-``subprojects/`` so the dist copies the patched tree and the vendor
-directory instead.
+git worktree with ``git archive``, which drops uncommitted patches.
+This script downloads the wraps, deletes every ``.git`` under
+``subprojects/`` so the dist copies the patched tree, and fills
+``subprojects/cargo-home`` with the crates the wheel targets resolve.
+``scripts/pack_cargo_home.py`` copies that gitignored cache into the
+archive.
 
 Run this from the repository root before ``python -m build --sdist``.
 The download needs a network. The sdist it prepares does not.
@@ -19,6 +20,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -254,16 +256,14 @@ WHEEL_PLATFORMS = (
 KEEP_PREFIXES = (
     Path("rgpot/docs"),
 )
+# ``tests``, ``examples`` and ``benches`` stay. Cargo refuses to load a
+# manifest whose ``[[test]]`` / ``[[example]]`` / ``[[bench]]`` path is
+# missing, even for ``cargo rustc --lib``.
 JUNK_DIRS = {
     "docs",
     "doc",
     "paper",
     "papers",
-    "bench",
-    "benches",
-    "benchmarks",
-    "tests",
-    "examples",
     "fuzz",
     "experiments",
     "proofs",
@@ -383,6 +383,9 @@ def prune_unneeded_trees() -> None:
         print(f"removing {cache.relative_to(ROOT)}", flush=True)
         shutil.rmtree(cache)
     for dirpath, dirnames, _filenames in os.walk(sub, topdown=True):
+        if Path(dirpath) == CARGO_HOME_DIR or CARGO_HOME_DIR in Path(dirpath).parents:
+            dirnames.clear()
+            continue
         # ``src/tests`` and ``src/doc`` are crate modules. cargo still
         # parses them, so only top-level junk directories go.
         rel_dir = Path(dirpath).relative_to(sub)
@@ -495,6 +498,186 @@ def _path_vendor_dirs(crate: Path) -> set[str]:
     return names
 
 
+CARGO_HOME_DIR = ROOT / "subprojects" / "cargo-home"
+_TARGET_PATH = re.compile(r'path = "((?:examples|tests|benches)/[^"]+)"')
+
+
+def stub_manifest_targets(crate: Path) -> None:
+    """Cargo parses example, test and bench paths even for ``cargo rustc --lib``."""
+    manifest = crate / "Cargo.toml"
+    if not manifest.is_file():
+        return
+    try:
+        data = tomllib.loads(manifest.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError:
+        return
+    rels: list[str] = []
+    for key, folder in (("example", "examples"), ("test", "tests"), ("bench", "benches")):
+        for item in data.get(key, []):
+            if not isinstance(item, dict) or "name" not in item:
+                continue
+            rels.append(str(item.get("path") or f"{folder}/{item['name']}.rs"))
+    rels.extend(_TARGET_PATH.findall(manifest.read_text(encoding="utf-8", errors="replace")))
+    for rel in rels:
+        dest = crate / rel
+        if dest.exists():
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text("fn main() {}\n", encoding="utf-8")
+        print(f"stubbed {dest.relative_to(ROOT)}", flush=True)
+
+
+def fetch_wheel_crates() -> int:
+    """Download the wheel targets into one cargo home and drop vendor copies.
+
+    A vendor directory that replaces crates.io has to carry every locked
+    crate, including Windows import libraries. ``cargo fetch --target``
+    for the wheel targets does not. The wheel's cargo wrapper points
+    ``CARGO_HOME`` at ``subprojects/cargo-home``, and the dist script
+    copies that directory into the sdist.
+    """
+    home = CARGO_HOME_DIR
+    if home.exists():
+        shutil.rmtree(home)
+    home.mkdir(parents=True)
+    env = cargo_env()
+    env.pop("CARGO_NET_OFFLINE", None)
+    env["CARGO_HOME"] = str(home)
+    roots = cargo_roots()
+    for crate in roots:
+        config = crate / ".cargo" / "config.toml"
+        if config.is_file() and "vendored-sources" in config.read_text(encoding="utf-8"):
+            config.unlink()
+        stub_manifest_targets(crate)
+        cmd = ["cargo", "fetch", "--locked", "--manifest-path", str(crate / "Cargo.toml")]
+        print("+", " ".join(cmd), flush=True)
+        subprocess.run(cmd, cwd=crate, env=env, check=True)
+        keep = _path_vendor_dirs(crate)
+        vendor = crate / "vendor"
+        if vendor.is_dir():
+            for child in list(vendor.iterdir()):
+                if child.name in keep:
+                    continue
+                if child.is_dir():
+                    shutil.rmtree(child)
+                else:
+                    child.unlink()
+            if not any(vendor.iterdir()):
+                shutil.rmtree(vendor)
+        print(f"fetched {crate.relative_to(ROOT)}", flush=True)
+    prune_cargo_home(home, roots)
+    extracted = home / "registry" / "src"
+    if extracted.is_dir():
+        shutil.rmtree(extracted)
+    print(f"cargo home {home.relative_to(ROOT)}", flush=True)
+    return len(roots)
+
+
+def _wheel_features(crate: Path) -> str:
+    if crate.name.startswith("readcon-"):
+        return "local_dynamic_tls"
+    return _features_for(crate)
+
+
+def prune_cargo_home(home: Path, roots: list[Path]) -> None:
+    """Drop cached crates the wheel targets never resolve.
+
+    ``cargo fetch`` downloads every lockfile package, including Windows
+    import libraries and unused features. The metadata resolve for the
+    four wheel platforms is the set ``cargo --offline`` actually looks up.
+    """
+    env = cargo_env()
+    env["CARGO_NET_OFFLINE"] = "true"
+    env["CARGO_HOME"] = str(home)
+    needed: set[str] = set()
+    for crate in roots:
+        features = _wheel_features(crate)
+        for platform in WHEEL_PLATFORMS:
+            cmd = [
+                "cargo",
+                "metadata",
+                "--offline",
+                "--locked",
+                "--format-version",
+                "1",
+                "--manifest-path",
+                str(crate / "Cargo.toml"),
+                "--filter-platform",
+                platform,
+            ]
+            if features:
+                cmd.extend(["--features", features])
+            proc = subprocess.run(cmd, env=env, check=True, capture_output=True, text=True)
+            data = json.loads(proc.stdout)
+            for pkg in data["packages"]:
+                needed.add(f"{pkg['name']}-{pkg['version']}")
+    removed = 0
+    for crate_file in (home / "registry" / "cache").glob("*/*.crate"):
+        if crate_file.name[:-len(".crate")] in needed:
+            continue
+        crate_file.unlink()
+        removed += 1
+    print(f"pruned {removed} cached crates the wheel resolve does not use", flush=True)
+
+
+def stub_windows_import_libs() -> None:
+    """Shrink the Windows GNU import libraries cargo still looks up.
+
+    ``pc-windows-gnu`` crates are static import libraries. None of the
+    wheel targets link them, but replacing crates.io with the vendor
+    directory makes cargo require the packages to exist. Empty files
+    with matching checksums satisfy that lookup.
+    """
+    import hashlib
+
+    base = ROOT / "subprojects"
+    if not base.is_dir():
+        return
+    for vendor in base.rglob("vendor"):
+        if not vendor.is_dir() or vendor.name != "vendor":
+            continue
+        if any(part == "vendor" for part in vendor.relative_to(base).parts[:-1]):
+            continue
+        for crate in vendor.iterdir():
+            if "pc-windows-gnu" not in crate.name or not crate.is_dir():
+                continue
+            checksum = crate / ".cargo-checksum.json"
+            if not checksum.is_file():
+                continue
+            data = json.loads(checksum.read_text(encoding="utf-8"))
+            files = data.get("files", {})
+            changed = False
+            for rel in list(files):
+                if not (rel.startswith("lib/") and rel.endswith(".a")):
+                    continue
+                path = crate / rel
+                if not path.is_file() or path.stat().st_size <= 1:
+                    continue
+                payload = b"\n"
+                path.write_bytes(payload)
+                files[rel] = hashlib.sha256(payload).hexdigest()
+                changed = True
+            if changed:
+                data["files"] = files
+                checksum.write_text(
+                    json.dumps(data, separators=(",", ":")),
+                    encoding="utf-8",
+                )
+                print(f"stubbed import libs in {crate.relative_to(ROOT)}", flush=True)
+
+
+def drop_cpp_test_trees() -> None:
+    """C++ test trees meson only enters with with_tests/with_examples."""
+    for rel in (
+        "rgpot/CppCore/tests",
+        "rgpot/CppCore/examples",
+    ):
+        path = ROOT / "subprojects" / rel
+        if path.is_dir():
+            print(f"removing {path.relative_to(ROOT)}", flush=True)
+            shutil.rmtree(path)
+
+
 def prune_unused_crates() -> None:
     """Drop vendored crates the wheel's feature set never compiles."""
     for crate in cargo_roots():
@@ -530,10 +713,9 @@ def main() -> int:
     download_wraps()
     stamp_wrap_revisions()
     warn_unlocked()
-    count = vendor_crates()
-    drop_unused_vendors({(crate / "vendor").resolve() for crate in cargo_roots()})
-    prune_unused_crates()
+    count = fetch_wheel_crates()
     prune_unneeded_trees()
+    drop_cpp_test_trees()
     prune_core_math()
     strip_vcs_and_build_trees()
     if count == 0:
