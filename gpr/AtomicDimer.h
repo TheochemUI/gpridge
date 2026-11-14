@@ -232,6 +232,49 @@ enum class DimerProposalGlobalizationAction {
     return std::max(current_residual, force_tolerance);
 }
 
+/// The posterior force is resolved when its variance is below the squared
+/// action scale. A non-finite variance is not resolved.
+[[nodiscard]] inline bool posteriorForceResolved(
+    double proposed_force_variance, double action_scale) noexcept
+{
+    if (!(std::isfinite(proposed_force_variance) &&
+          proposed_force_variance >= 0.0))
+        return false;
+    if (!(std::isfinite(action_scale) && action_scale > 0.0)) return false;
+    return proposed_force_variance < action_scale * action_scale;
+}
+
+/// A clip onto the measured-trial radius is an oracle only while the
+/// clipped point is still unresolved. A resolved clip is already inside
+/// the model, so the surrogate keeps the bounded step.
+[[nodiscard]] inline bool measuredRadiusClipRequestsOracle(
+    bool clipped, double proposed_force_variance,
+    double action_scale) noexcept
+{
+    return clipped &&
+           !posteriorForceResolved(proposed_force_variance, action_scale);
+}
+
+/// Early-stop distance from the configured threshold and the kernel length
+/// scale. The length scale replaces the configured distance only when the
+/// predicted-versus-measured force error and energy error are each within
+/// their own scale. A missing comparison, or an error past its scale,
+/// leaves the configured distance unchanged.
+[[nodiscard]] inline double modelAgreementTrustDistance(
+    double configured, double length_scale, double force_error,
+    double force_scale, double energy_error, double energy_scale) noexcept
+{
+    if (!(std::isfinite(configured) && configured > 0.0)) return configured;
+    if (!(std::isfinite(length_scale) && length_scale > 0.0)) return configured;
+    const auto within = [](double error, double scale) noexcept {
+        return std::isfinite(scale) && scale > 0.0 && std::isfinite(error) &&
+               error >= 0.0 && error <= scale;
+    };
+    if (!within(force_error, force_scale) || !within(energy_error, energy_scale))
+        return configured;
+    return std::max(configured, length_scale);
+}
+
 enum class DimerOracleProgressAction {
     ContinueBurst,
     RestoreBestAndHandBack,
@@ -1245,6 +1288,9 @@ private:
         double threshold = 0.0;
     };
 
+    [[nodiscard]] double shortestKernelLengthScale() const noexcept;
+    void recordPredictedMeasuredAgreement(const gpr::Observation& predicted,
+                                          const gpr::Observation& measured);
     [[nodiscard]] InterAtomicTrustDistance evaluateInterAtomicTrustDistance(
         const gpr::Coord& R_new, const gpr::Coord& R_all) const;
     [[nodiscard]] bool projectInterAtomicTrustBoundary(
@@ -1796,6 +1842,10 @@ private:
     double measured_index_zero_resolution_ = 0.0;
     double last_trial_force_variance_ =
         std::numeric_limits<double>::quiet_NaN();
+    double model_force_error_ = std::numeric_limits<double>::quiet_NaN();
+    double model_force_scale_ = std::numeric_limits<double>::quiet_NaN();
+    double model_energy_error_ = std::numeric_limits<double>::quiet_NaN();
+    double model_energy_scale_ = std::numeric_limits<double>::quiet_NaN();
     /// UA-Dimer: remove the axial component of the rotational force in the
     /// surrogate's Sigma^{-1} force-variance metric rather than the Euclidean
     /// one (DOI 10.48550/arxiv.2605.24401). Costs one extra variance probe
