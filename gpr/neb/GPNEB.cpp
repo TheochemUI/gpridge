@@ -17749,6 +17749,11 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     std::vector<Eigen::VectorXd> image_far_at(
         static_cast<std::size_t>(n_images));
     std::vector<char> image_far_ok(static_cast<std::size_t>(n_images), 0);
+    // The Hessians behind the factors, kept so that a round can refactor
+    // them with the stiffness its tangents add (NEBPath::tangentStiffness).
+    Eigen::MatrixXd far_hessian;
+    std::vector<Eigen::MatrixXd> image_far_hessian(
+        static_cast<std::size_t>(n_images));
     auto shifted_llt = [&](Eigen::MatrixXd H,
                            Eigen::LLT<Eigen::MatrixXf>& llt) {
         double shift = 0.0;
@@ -17774,11 +17779,11 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             stale = moved > config.gp_local_far_refresh;
         }
         if (stale) {
+            auto& H = image_far_hessian[static_cast<std::size_t>(i)];
+            H = pair->hessian(x, far_dofs, i);
             image_far_ok[static_cast<std::size_t>(i)] =
-                shifted_llt(pair->hessian(x, far_dofs, i),
-                            image_far_llt[static_cast<std::size_t>(i)])
-                    ? 1
-                    : 0;
+                shifted_llt(H, image_far_llt[static_cast<std::size_t>(i)]) ? 1
+                                                                           : 0;
             at = x;
         }
         return image_far_ok[static_cast<std::size_t>(i)] != 0;
@@ -17812,6 +17817,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             if (far_llt.info() == Eigen::Success) {
                 far_hessian_ready = true;
                 far_hessian_shift = shift;
+                far_hessian = std::move(H);
                 return;
             }
             shift = shift > 0.0 ? shift : 0.5;
@@ -18252,6 +18258,20 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                     image_far_ready(i))
                     own[static_cast<std::size_t>(a)] = 1;
             }
+            // The factors of this round: the substrate Hessian plus the
+            // stiffness the tangents add, set before the first band step.
+            const Eigen::LLT<Eigen::MatrixXf>* round_far_llt = &far_llt;
+            Eigen::LLT<Eigen::MatrixXf> stiffened_far_llt;
+            std::vector<Eigen::LLT<Eigen::MatrixXf>> stiffened_image_far_llt(
+                static_cast<std::size_t>(n_images));
+            std::vector<char> image_stiffened(
+                static_cast<std::size_t>(n_images), 0);
+            auto round_image_far_llt =
+                [&](int i) -> const Eigen::LLT<Eigen::MatrixXf>& {
+                const auto s = static_cast<std::size_t>(i);
+                return image_stiffened[s] ? stiffened_image_far_llt[s]
+                                          : image_far_llt[s];
+            };
             auto apply_h0 = [&](const Eigen::VectorXd& q) {
                 Eigen::VectorXd out = h0_local * q;
                 for (Eigen::Index a = 0; a < n_active; ++a) {
@@ -18283,13 +18303,11 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                     for (std::size_t k = 0; k < far_dofs.size(); ++k)
                         q_far(static_cast<Eigen::Index>(k), a) =
                             static_cast<float>(q(a * band_dof + far_dofs[k]));
-                Eigen::MatrixXf sol = far_llt.solve(q_far);
+                Eigen::MatrixXf sol = round_far_llt->solve(q_far);
                 for (Eigen::Index a = 0; a < n_active; ++a) {
                     if (own[static_cast<std::size_t>(a)]) {
                         const int i = active[static_cast<std::size_t>(a)];
-                        sol.col(a) =
-                            image_far_llt[static_cast<std::size_t>(i)].solve(
-                                q_far.col(a));
+                        sol.col(a) = round_image_far_llt(i).solve(q_far.col(a));
                     }
                     for (std::size_t k = 0; k < far_dofs.size(); ++k)
                         out(a * band_dof + far_dofs[k]) =
@@ -18398,6 +18416,42 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 full_y_hist.clear();
                 full_rho_hist.clear();
             };
+            // The band force of an image depends on its own position
+            // through the tangent as well as the gradient: across the path
+            // it is held by the parallel gradient over the chord length on
+            // top of the curvature of the surface. A substrate mode softer
+            // than that (free layers sliding over fixed ones) would take
+            // the Newton step of the bare Hessian several times too far,
+            // so the factors of this round carry the tangent stiffness:
+            // the largest over the images on the shared factor, each
+            // image's own on its own factor.
+            if (far_hessian_ready && n_active > 0 && far_hessian.rows() == df) {
+                refresh();
+                double shared_stiffness = 0.0;
+                for (Eigen::Index a = 0; a < n_active; ++a) {
+                    const int i = active[static_cast<std::size_t>(a)];
+                    const double stiffness = path.tangentStiffness(i);
+                    if (!(stiffness > 0.0) || !std::isfinite(stiffness))
+                        continue;
+                    if (!own[static_cast<std::size_t>(a)]) {
+                        shared_stiffness =
+                            std::max(shared_stiffness, stiffness);
+                        continue;
+                    }
+                    const auto s = static_cast<std::size_t>(i);
+                    if (image_far_hessian[s].rows() != df) continue;
+                    Eigen::MatrixXd H = image_far_hessian[s];
+                    H.diagonal().array() += stiffness;
+                    if (shifted_llt(std::move(H), stiffened_image_far_llt[s]))
+                        image_stiffened[s] = 1;
+                }
+                if (shared_stiffness > 0.0) {
+                    Eigen::MatrixXd H = far_hessian;
+                    H.diagonal().array() += shared_stiffness;
+                    if (shifted_llt(std::move(H), stiffened_far_llt))
+                        round_far_llt = &stiffened_far_llt;
+                }
+            }
             // The local phase runs while the substrate force is the smaller
             // part and the local force keeps falling by three per cent a
             // step; the full band takes over otherwise.
