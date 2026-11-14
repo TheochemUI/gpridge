@@ -1,8 +1,21 @@
 diff --git a/src/scg.rs b/src/scg.rs
-index b0a733a..bd93759 100644
+index b0a733a..0d72ef1 100644
 --- a/src/scg.rs
 +++ b/src/scg.rs
-@@ -376,16 +376,33 @@ where
+@@ -261,6 +261,12 @@ where
+     let mut gamma = 0.0;
+ 
+     let mut step = 0;
++    // Consecutive accepted steps, inside the objective tolerance, whose
++    // gradient never fell below the norm at the start of this flat period.
++    // Møller restarts steepest descent after nparams successes, so a full
++    // period with no gradient reduction repeats.
++    let mut flat_cycle: usize = 0;
++    let mut flat_grad = f64::INFINITY;
+     while control.maxiter == 0 || step < control.maxiter {
+         let gnorm = l2_ordered(&grad);
+         if let Some(status) = control.halt(gnorm, grad.len()) {
+@@ -376,16 +382,47 @@ where
              let objective_converged =
                  (f_new - f_old).abs() < params.tol_func * (1.0 + (objective_max - objective_min));
              w = trial;
@@ -18,22 +31,36 @@ index b0a733a..bd93759 100644
 +                    status: scg_stop(control, grad_norm, grad_new.len()),
                  });
              }
-+            // A zero iteration limit has no other stop. An accepted step
-+            // that leaves the objective inside its tolerance and does not
-+            // reduce the gradient is a plateau: the next step repeats it.
-+            // A last-bit gradient change is the probe rounding, not a decrease.
-+            if objective_converged && !solution_converged {
++            // A zero iteration limit has no other stop. One accepted step
++            // whose gradient does not fall can be the conjugacy update
++            // that the next step uses. Møller restarts after n successes,
++            // so a whole period that never reduces the gradient, while the
++            // objective stays inside its tolerance and the step is still
++            // large, repeats. A last-bit gradient change is the probe
++            // rounding, not a decrease.
++            if control.maxiter == 0 && objective_converged && !solution_converged {
 +                let old_norm = l2_ordered(&grad);
-+                let band = old_norm * f64::EPSILON.sqrt();
-+                if grad_norm + band >= old_norm {
-+                    return Ok(Report {
-+                        value: f_new,
-+                        coords: w,
-+                        steps: step + 1,
-+                        grad_norm,
-+                        status: scg_stop(control, grad_norm, grad_new.len()),
-+                    });
++                let reference = if flat_cycle == 0 { old_norm } else { flat_grad };
++                let band = reference * f64::EPSILON.sqrt();
++                if grad_norm + band >= reference {
++                    if flat_cycle == 0 {
++                        flat_grad = old_norm;
++                    }
++                    flat_cycle += 1;
++                    if flat_cycle >= nparams {
++                        return Ok(Report {
++                            value: f_new,
++                            coords: w,
++                            steps: step + 1,
++                            grad_norm,
++                            status: scg_stop(control, grad_norm, grad_new.len()),
++                        });
++                    }
++                } else {
++                    flat_cycle = 0;
 +                }
++            } else {
++                flat_cycle = 0;
 +            }
              f_old = f_new;
              grad_old = std::mem::replace(&mut grad, grad_new);
