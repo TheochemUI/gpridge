@@ -26,6 +26,7 @@
 #include "GeodesicHeatEnergyForceKernel.h"
 #include "KernelOperator.h"
 #include "ManifoldEnergyForceKernel.h"
+#include "gpr/ml/gp/DescriptorMetric.h"
 #include "gpr/linalg/MpiContext.h"
 
 namespace gpr {
@@ -261,6 +262,11 @@ public:
         std::vector<FieldMatrixd> d2;
         std::vector<FieldMatrixd> d12;
         bool valid = false;
+        // Cartesian coordinates of the two derivative slots, or -1 when
+        // that side is the energy channel. The low-rank metric reads these
+        // when it adds U S U^T to the squared distance.
+        int low_rank_left = -1;
+        int low_rank_right = -1;
     };
 
     /**
@@ -694,6 +700,26 @@ public:
 
     inline void clear();
 
+    /// Rank-k factor of M = diag(l^{-2}) + U S U^T. An empty factor leaves
+    /// the squared-exponential inverse-distance kernel unchanged.
+    void setLowRankMetric(const Eigen::MatrixXd& U, const Eigen::MatrixXd& S);
+    void clearLowRankMetric() noexcept;
+    [[nodiscard]] bool lowRankMetricActive() const noexcept;
+    void setLowRankFeatureCapture(bool enabled) noexcept;
+    [[nodiscard]] bool lowRankFeatureCapture() const noexcept
+    {
+        return low_rank_capture_;
+    }
+    void setLowRankFeatureFrame(const Coord& left, const Coord& right) const;
+    [[nodiscard]] const Eigen::MatrixXd& lowRankU() const noexcept
+    {
+        return low_rank_U_;
+    }
+    [[nodiscard]] const Eigen::MatrixXd& lowRankS() const noexcept
+    {
+        return low_rank_S_;
+    }
+
     inline void setPriorParametersGaussian(const PriorBase& prior);
 
     inline void setPriorParametersSqrtt(const PriorBase& prior);
@@ -849,6 +875,17 @@ private:
                                 FieldMatrixd& second) const;
     void noteManifoldGeometryRows(Eigen::Index left_rows,
                                   Eigen::Index right_rows) const noexcept;
+    void applyLowRankLocal(const Coord& x1, const Coord& x2, FieldMatrixd& dist,
+                           int left_coord, int right_coord, FieldMatrixd* d1,
+                           FieldMatrixd* d2, FieldMatrixd* d12) const;
+    void addLowRankToSquaredDistance(FieldMatrixd& squared) const;
+    void addLowRankToDerivatives(int left_coord, int right_coord,
+                                 FieldMatrixd* d1, FieldMatrixd* d2,
+                                 FieldMatrixd* d12) const;
+    void noteLowRankCoordinates(CrossBlockGeometry& geometry,
+                                const FieldMatrixIdx& dims1,
+                                const FieldMatrixIdx& dims2) const;
+
     [[nodiscard]] FieldMatrixd inverseDistanceCovarianceBlock(
         const Eigen::MatrixXd& left_positions,
         const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,
@@ -901,6 +938,11 @@ private:
     // One rate per pairtype keyed to the per-case data scale; empty => off.
     bool use_pc_lengthscale_prior_ = false;
     Eigen::VectorXd pc_lambda_;  // per-pairtype PC-prior rate lambda_k
+
+    bool low_rank_capture_ = false;
+    Eigen::MatrixXd low_rank_U_;
+    Eigen::MatrixXd low_rank_S_;
+    mutable FeatureColumns low_rank_frame_;
 };
 
 } /* namespace gpr */

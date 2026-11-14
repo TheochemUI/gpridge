@@ -1545,6 +1545,86 @@ int gpr_model_set_sigma2(gpr_model_t model, double value)
     GPR_CATCH
 }
 
+int gpr_model_set_descriptor_metric(
+    gpr_model_t model, const gpr_descriptor_metric_options_t* options)
+{
+    GPR_TRY
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!model->initialized || !options ||
+        options->struct_size < sizeof(size_t)) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    int rank = 0;
+    int complete = 0;
+    if (options->struct_size >=
+        offsetof(gpr_descriptor_metric_options_t, rank) + sizeof(int)) {
+        rank = options->rank;
+    }
+    if (options->struct_size >=
+        offsetof(gpr_descriptor_metric_options_t, complete_blocks) +
+            sizeof(int)) {
+        complete = options->complete_blocks;
+    }
+    model->model->setDescriptorMetricRank(rank);
+    model->model->setDescriptorMetricCompletion(complete != 0);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_model_get_descriptor_metric(gpr_model_t model,
+                                    gpr_descriptor_metric_t* metric)
+{
+    GPR_TRY
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!model->initialized || !metric ||
+        metric->struct_size < sizeof(size_t)) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    const auto& point = model->model->descriptorMetric();
+    const auto& lengths =
+        model->model->getSexpAtCovarianceFunction().getLengthScaleRef();
+    if (metric->struct_size >=
+        offsetof(gpr_descriptor_metric_t, rank) + sizeof(int)) {
+        metric->rank = model->model->descriptorMetricRank();
+    }
+    if (metric->struct_size >=
+        offsetof(gpr_descriptor_metric_t, n_features) + sizeof(int)) {
+        metric->n_features = static_cast<int>(point.U.rows());
+    }
+    if (metric->struct_size >=
+        offsetof(gpr_descriptor_metric_t, n_length_scales) + sizeof(int)) {
+        metric->n_length_scales = static_cast<int>(lengths.size());
+    }
+    if (metric->struct_size >=
+        offsetof(gpr_descriptor_metric_t, completion_accepted) + sizeof(int)) {
+        metric->completion_accepted =
+            model->model->descriptorMetricCompletionAccepted() ? 1 : 0;
+    }
+    if (metric->struct_size >=
+            offsetof(gpr_descriptor_metric_t, length_scale_capacity) +
+                sizeof(int) &&
+        metric->length_scales != nullptr) {
+        const int n = std::min(metric->length_scale_capacity,
+                               static_cast<int>(lengths.size()));
+        for (int i = 0; i < n; ++i)
+            metric->length_scales[i] = *(lengths.data() + i);
+    }
+    if (metric->struct_size >=
+            offsetof(gpr_descriptor_metric_t, u_capacity) + sizeof(int) &&
+        metric->U != nullptr) {
+        const int n = std::min(metric->u_capacity, static_cast<int>(point.U.size()));
+        for (int i = 0; i < n; ++i) metric->U[i] = point.U.data()[i];
+    }
+    if (metric->struct_size >=
+            offsetof(gpr_descriptor_metric_t, s_capacity) + sizeof(int) &&
+        metric->S != nullptr) {
+        const int n = std::min(metric->s_capacity, static_cast<int>(point.S.size()));
+        for (int i = 0; i < n; ++i) metric->S[i] = point.S.data()[i];
+    }
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
 int gpr_model_get_jitter(gpr_model_t model, double* out)
 {
     GPR_TRY

@@ -759,6 +759,8 @@ struct GPNEBConfig {
 #endif
     gpr::HyperparameterOptimizationMode hyperparameter_mode =
         gpr::HyperparameterOptimizationMode::SCG;
+    // Rank of the descriptor-space factor U. Zero keeps the ARD kernel.
+    int descriptor_metric_rank = 0;
     gpr::HyperparameterObjectiveMode hyperparameter_objective =
         gpr::HyperparameterObjectiveMode::NLML;
     /// True when the objective was named on the command line. A model

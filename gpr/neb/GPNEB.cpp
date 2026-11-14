@@ -8271,6 +8271,7 @@ void applyConfigToGP(const GPNEBConfig& config,
     if (config.rgmin_method_set) gp.setRgminMethod(config.rgmin_method);
 #endif
     gp.setHyperparameterOptimizationMode(config.hyperparameter_mode);
+    gp.setDescriptorMetricRank(config.descriptor_metric_rank);
     gp.setHyperparameterObjectiveMode(config.hyperparameter_objective);
     gp.setUncertaintyMode(config.uncertainty_mode);
     gp.setVarianceConvention(config.variance_convention);

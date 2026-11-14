@@ -214,6 +214,13 @@ module gpr_optim
       real(c_double), intent(out) :: out(*)
     end function
 
+    integer(c_int) function c_gpr_model_set_descriptor_metric(model, options) &
+        bind(C, name='gpr_model_set_descriptor_metric')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: model
+      type(c_ptr), value :: options
+    end function
+
     integer(c_int) function c_gpr_model_set_lengthscales(model, values, n) &
         bind(C, name='gpr_model_set_lengthscales')
       import :: c_ptr, c_int, c_double
@@ -383,6 +390,14 @@ module gpr_optim
 
   !> GP/TP model configuration (gpr_model_config_t). The initializers
   !> are gpr_model_config_defaults(), which ModelConfig() returns.
+  !> Descriptor metric options. Set struct_size before the call;
+  !> set_descriptor_metric does that.
+  type, public, bind(C) :: DescriptorMetricOptions
+    integer(c_size_t) :: struct_size = 0
+    integer(c_int) :: rank = 0
+    integer(c_int) :: complete_blocks = 0
+  end type
+
   type, public, bind(C) :: ModelConfig
     real(c_double) :: sigma2 = 1.0d-8
     real(c_double) :: jitter_sigma2 = 1.0d-5
@@ -1117,6 +1132,7 @@ module gpr_optim
     procedure :: n_lengthscales => gpmodel_n_lengthscales
     procedure :: get_lengthscales => gpmodel_get_lengthscales
     procedure :: set_lengthscales => gpmodel_set_lengthscales
+    procedure :: set_descriptor_metric => gpmodel_set_descriptor_metric
     procedure :: get_magn_sigma2 => gpmodel_get_magn_sigma2
     procedure :: set_magn_sigma2 => gpmodel_set_magn_sigma2
     procedure :: get_sigma2 => gpmodel_get_sigma2
@@ -1494,6 +1510,25 @@ contains
     integer(c_int) :: rc
 
     rc = c_gpr_model_get_lengthscales(self%handle, out)
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Rank of U in diag(l^-2) + U S U^T. Zero keeps ARD.
+  subroutine gpmodel_set_descriptor_metric(self, rank, complete_blocks, ierr)
+    class(GPModel), intent(inout) :: self
+    integer, intent(in) :: rank
+    logical, intent(in), optional :: complete_blocks
+    integer, intent(out), optional :: ierr
+    type(DescriptorMetricOptions), target :: options
+    integer(c_int) :: rc
+
+    options%struct_size = c_sizeof(options)
+    options%rank = int(rank, c_int)
+    options%complete_blocks = 0
+    if (present(complete_blocks)) then
+      if (complete_blocks) options%complete_blocks = 1
+    end if
+    rc = c_gpr_model_set_descriptor_metric(self%handle, c_loc(options))
     if (present(ierr)) ierr = int(rc)
   end subroutine
 

@@ -1315,6 +1315,26 @@ NB_MODULE(_core, m) {
             return out;
           },
           "Fitted Sexpat length scales, one per pair type.")
+      .def(
+          "set_descriptor_metric",
+          [](gpr::GaussianProcessRegression &gp, int rank, bool complete) {
+            gp.setDescriptorMetricRank(rank);
+            gp.setDescriptorMetricCompletion(complete);
+          },
+          "rank"_a, "complete_blocks"_a = false,
+          "Fit M = diag(l^-2) + U S U^T. Rank 0 keeps ARD.")
+      .def(
+          "descriptor_metric",
+          [](const gpr::GaussianProcessRegression &gp) {
+            const auto &point = gp.descriptorMetric();
+            py::dict out;
+            out["rank"] = gp.descriptorMetricRank();
+            out["completion_accepted"] = gp.descriptorMetricCompletionAccepted();
+            out["U"] = point.U;
+            out["S"] = point.S;
+            return out;
+          },
+          "Fitted Stiefel factor U and SPD factor S.")
       .def("get_jitter", &gpr::GaussianProcessRegression::getJitterSigma2,
            "Configured numerical diagonal jitter variance. This is the value "
            "stored on the model: the constructor default until initialize() "

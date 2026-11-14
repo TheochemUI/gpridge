@@ -486,6 +486,7 @@ struct CliArgs {
     bool sella_min = false;                      // --sella-min
     const char* hyperparameter_objective =
         nullptr;                         // --hyperparameter-objective
+    int descriptor_metric_rank = 0;      // --descriptor-metric
     bool use_psis_laplace = false;       // --use-psis-laplace
     bool use_psis_deterministic = true;  // --use-psis-deterministic
     bool use_delta_method = false;       // --use-delta-method
@@ -1012,6 +1013,9 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--hyperparameter-objective <mode>",
      "One of loo (or loocv, loo_cv), local-loo (or local_loo), nlml. "
      "Default nlml when unset."},
+    {"GP model", "--descriptor-metric <rank>",
+     "Rank of U in diag(l^-2) + U S U^T on the inverse-distance "
+     "features. 0 keeps the ARD kernel. Default 0."},
     {"GP model", "--trust-metric <metric>",
      "One of max1dlog (or max_1d_log), rmsd, emd. Default emd (Earth "
      "Mover's Distance, the production certificate)."},
@@ -2162,6 +2166,7 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--rgsaddle-refine", a.rgsaddle_refine);
     boolOpt("--sella-min", a.sella_min);
     cstrOpt("--hyperparameter-objective", a.hyperparameter_objective);
+    intOpt("--descriptor-metric", a.descriptor_metric_rank);
     strOpt("--trust-metric", a.trust_metric);
     boolOpt("--seed-full-chain", a.seed_full_chain);
     flagFalse("--no-seed-full-chain", a.seed_full_chain);
@@ -3877,6 +3882,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
                 ? gpr::HyperparameterOptimizationMode::SCG
                 : parseHyperparameterMode(cli.hyperparameter_mode);
     }
+    config.descriptor_metric_rank = cli.descriptor_metric_rank;
 #ifdef USE_RGMIN
     if (cli.hyperparameter_mode != nullptr &&
         std::strncmp(cli.hyperparameter_mode, "rgmin:", 6) == 0) {

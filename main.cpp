@@ -596,6 +596,7 @@ struct CliArgs {
                                       // scg|inla|map_lbfgs|rgmin_scg
     std::string
         hyperparameter_objective;   // --hyperparameter-objective nlml|loo
+    int descriptor_metric_rank = 0;  // --descriptor-metric 0..3
     bool use_hssvd = true;          // --gp-hssvd: stable-basis GP solver
     bool principled_nugget = true;  // --principled-nugget: shared NEB default
     // --gp-subset-failure-escalation: refit on every row after a failed
@@ -1251,6 +1252,13 @@ CliArgs parseCli(int argc, char** argv)
                    .help("hyperparameter-objective nlml|loo")
                    .handler([&](std::string_view value) {
                        args.hyperparameter_objective = value;
+                   }));
+    parser.add(Option("--descriptor-metric")
+                   .argName("RANK")
+                   .help("descriptor-metric rank of U in diag(l^-2)+U S U^T; "
+                         "0 keeps ARD")
+                   .handler([&](std::string_view value) {
+                       args.descriptor_metric_rank = parseCliInt(value);
                    }));
 
     parser.add(Option("--variance-accept-tau")
@@ -2073,6 +2081,9 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     }
 
     applyHyperparameterMode(cli, dimer);
+    if (dimer.getGPRModel()) {
+        dimer.getGPRModel()->setDescriptorMetricRank(cli.descriptor_metric_rank);
+    }
 }
 
 /// Start the dimer's kernel from the band that placed the guess: the

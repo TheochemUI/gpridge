@@ -781,6 +781,7 @@ test_array = [  #
         files('gpr/optimization/MeasuredCubicStencilTest.cpp'),
     ],
     ['test_sexpatcf', files('gpr/covariance_functions/SexpatCFTest.cpp')],
+    ['test_descriptor_metric', files('gpr/ml/gp/DescriptorMetricTest.cpp')],
     ['test_atomic_inducing', files('gpr/ml/AtomicInducingPosteriorTest.cpp')],
     [
         'test_atomic_environment_model',

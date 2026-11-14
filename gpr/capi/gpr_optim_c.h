@@ -56,7 +56,7 @@ extern "C" {
 
 /** ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 7
+#define GPR_C_ABI_MINOR 8
 
 /** Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -896,6 +896,42 @@ int gpr_model_get_sigma2(gpr_model_t model, double* out);
 /** Set a positive finite physical output-noise variance and refresh a trained
  *  model's noise-dependent posterior state. */
 int gpr_model_set_sigma2(gpr_model_t model, double value);
+
+/**
+ * Descriptor-metric options (ABI 1.3). The caller sets struct_size. Rank 0
+ * keeps the ARD kernel. complete_blocks asks the fit to accept a low-rank
+ * fill of an unmeasured block only when the observed prediction stays
+ * within 1e-8 relative.
+ */
+typedef struct {
+    size_t struct_size;
+    int rank;
+    int complete_blocks;
+} gpr_descriptor_metric_options_t;
+
+/**
+ * Fitted metric (ABI 1.3). The caller sets struct_size and the buffer
+ * capacities. The library writes min(capacity, stored) entries and does
+ * not read past struct_size.
+ */
+typedef struct {
+    size_t struct_size;
+    int rank;
+    int n_features;
+    int n_length_scales;
+    int completion_accepted;
+    double* length_scales;
+    int length_scale_capacity;
+    double* U;
+    int u_capacity;
+    double* S;
+    int s_capacity;
+} gpr_descriptor_metric_t;
+
+int gpr_model_set_descriptor_metric(
+    gpr_model_t model, const gpr_descriptor_metric_options_t* options);
+int gpr_model_get_descriptor_metric(gpr_model_t model,
+                                    gpr_descriptor_metric_t* metric);
 
 /** Get the initialized model's numerical diagonal jitter variance. */
 int gpr_model_get_jitter(gpr_model_t model, double* out);

@@ -13,6 +13,7 @@
 #include "SexpatCF.h"
 
 #include "../auxiliary/MinImage.h"
+#include "../ml/gp/DescriptorMetric.h"
 #include "../linalg/TileParallel.h"
 #include "../numerics/PortableMath.h"
 #include "KernelOperator.h"
@@ -457,6 +458,128 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
     return lpg;
 }
 
+void SexpatCF::setLowRankMetric(const Eigen::MatrixXd& U,
+                                const Eigen::MatrixXd& S)
+{
+    if (U.size() == 0 || S.size() == 0 || U.cols() != S.rows() ||
+        S.rows() != S.cols() || !U.allFinite() || !S.allFinite()) {
+        clearLowRankMetric();
+        return;
+    }
+    low_rank_U_ = U;
+    low_rank_S_ = 0.5 * (S + S.transpose());
+}
+
+void SexpatCF::clearLowRankMetric() noexcept
+{
+    low_rank_U_.resize(0, 0);
+    low_rank_S_.resize(0, 0);
+}
+
+bool SexpatCF::lowRankMetricActive() const noexcept
+{
+    return gpr::lowRankMetricActive(low_rank_U_, low_rank_S_);
+}
+
+void SexpatCF::setLowRankFeatureCapture(bool enabled) noexcept
+{
+    low_rank_capture_ = enabled;
+    if (!enabled) low_rank_frame_ = FeatureColumns{};
+}
+
+void SexpatCF::setLowRankFeatureFrame(const Coord& left,
+                                      const Coord& right) const
+{
+    if (!low_rank_capture_ && !lowRankMetricActive()) {
+        low_rank_frame_ = FeatureColumns{};
+        return;
+    }
+    low_rank_frame_ =
+        descriptorFeatures(left, right, conf_info, far_field_radius_);
+}
+
+void SexpatCF::noteLowRankCoordinates(CrossBlockGeometry& geometry,
+                                      const FieldMatrixIdx& dims1,
+                                      const FieldMatrixIdx& dims2) const
+{
+    geometry.low_rank_left = -1;
+    geometry.low_rank_right = -1;
+    if (geometry.derivative_options == 0 || dims1.size() != 1) return;
+    geometry.low_rank_left = static_cast<int>(dims1(0, 0)) - 1;
+    if (geometry.derivative_options == OptionsForGradCalculation::D1) return;
+    if (dims2.size() == 1)
+        geometry.low_rank_right = static_cast<int>(dims2(0, 0)) - 1;
+}
+
+void SexpatCF::applyLowRankLocal(const Coord& x1, const Coord& x2,
+                                 FieldMatrixd& dist, int left_coord,
+                                 int right_coord, FieldMatrixd* d1,
+                                 FieldMatrixd* d2, FieldMatrixd* d12) const
+{
+    if (!gpr::lowRankMetricActive(low_rank_U_, low_rank_S_)) return;
+    const FeatureColumns frame =
+        descriptorFeatures(x1, x2, conf_info, far_field_radius_);
+    if (!frame.ok || frame.q_left.rows() != dist.rows() ||
+        frame.q_right.rows() != dist.cols()) {
+        return;
+    }
+    Eigen::MatrixXd extra;
+    lowRankSquaredDistance(frame, low_rank_U_, low_rank_S_, extra);
+    dist += extra;
+    Eigen::MatrixXd extra_d1, extra_d2, extra_d12;
+    lowRankDerivativeTerms(frame, left_coord, right_coord, low_rank_U_,
+                           low_rank_S_, d1 != nullptr ? &extra_d1 : nullptr,
+                           d2 != nullptr ? &extra_d2 : nullptr,
+                           d12 != nullptr ? &extra_d12 : nullptr);
+    if (d1 != nullptr && extra_d1.rows() == d1->rows() &&
+        extra_d1.cols() == d1->cols()) {
+        *d1 += extra_d1;
+    }
+    if (d2 != nullptr && extra_d2.rows() == d2->rows() &&
+        extra_d2.cols() == d2->cols()) {
+        *d2 += extra_d2;
+    }
+    if (d12 != nullptr && extra_d12.rows() == d12->rows() &&
+        extra_d12.cols() == d12->cols()) {
+        *d12 += extra_d12;
+    }
+}
+
+void SexpatCF::addLowRankToSquaredDistance(FieldMatrixd& squared) const
+{
+    if (!lowRankMetricActive() || !low_rank_frame_.ok ||
+        low_rank_frame_.q_left.rows() != squared.rows() ||
+        low_rank_frame_.q_right.rows() != squared.cols()) {
+        return;
+    }
+    Eigen::MatrixXd extra;
+    lowRankSquaredDistance(low_rank_frame_, low_rank_U_, low_rank_S_, extra);
+    squared += extra;
+}
+
+void SexpatCF::addLowRankToDerivatives(int left_coord, int right_coord,
+                                       FieldMatrixd* d1, FieldMatrixd* d2,
+                                       FieldMatrixd* d12) const
+{
+    if (!lowRankMetricActive() || !low_rank_frame_.ok) return;
+    const Eigen::Index rows =
+        d1 != nullptr ? d1->rows() : (d2 != nullptr ? d2->rows() : 0);
+    const Eigen::Index cols =
+        d1 != nullptr ? d1->cols() : (d2 != nullptr ? d2->cols() : 0);
+    if (rows != low_rank_frame_.q_left.rows() ||
+        cols != low_rank_frame_.q_right.rows()) {
+        return;
+    }
+    Eigen::MatrixXd extra_d1, extra_d2, extra_d12;
+    lowRankDerivativeTerms(low_rank_frame_, left_coord, right_coord, low_rank_U_,
+                           low_rank_S_, d1 != nullptr ? &extra_d1 : nullptr,
+                           d2 != nullptr ? &extra_d2 : nullptr,
+                           d12 != nullptr ? &extra_d12 : nullptr);
+    if (d1 != nullptr) *d1 += extra_d1;
+    if (d2 != nullptr) *d2 += extra_d2;
+    if (d12 != nullptr) *d12 += extra_d12;
+}
+
 void SexpatCF::calculateCovarianceMatrix(const Coord& x1, Coord& x2,
                                          FieldMatrixd& C)
 {
@@ -478,6 +601,10 @@ void SexpatCF::calculateCovarianceMatrix(const Coord& x1, Coord& x2,
     // Fused path: get squared distances directly, skip sqrt + square roundtrip
     dist_calculator_.dist_at_cached_sq(x1, x2, conf_info, lengthScale,
                                        dist_field);
+    if (lowRankMetricActive()) {
+        setLowRankFeatureFrame(x1, x2);
+        addLowRankToSquaredDistance(dist_field);
+    }
 
     // dist_field contains squared distances; apply exp(-0.5 * d_sq)
     C.resize(dist_field.rows(), dist_field.cols());
@@ -834,7 +961,8 @@ bool SexpatCF::buildCrossBlockGeometry(const Coord& x1, const Coord& x2,
     };
 
     if (derivative_options == 0) {
-        geometry.valid = true;
+        noteLowRankCoordinates(geometry, dims1, dims2);
+    geometry.valid = true;
         return true;
     }
 
@@ -852,7 +980,8 @@ bool SexpatCF::buildCrossBlockGeometry(const Coord& x1, const Coord& x2,
         if (!copy_pairtype_fields(derivatives_pt.D1, geometry.d1)) {
             return false;
         }
-        geometry.valid = true;
+        noteLowRankCoordinates(geometry, dims1, dims2);
+    geometry.valid = true;
         return true;
     }
 
@@ -879,6 +1008,7 @@ bool SexpatCF::buildCrossBlockGeometry(const Coord& x1, const Coord& x2,
         return false;
     }
 
+    noteLowRankCoordinates(geometry, dims1, dims2);
     geometry.valid = true;
     return true;
 }
@@ -932,7 +1062,8 @@ bool SexpatCF::buildCrossBlockDerivativesOnly(
     // .distance field intentionally left empty -- caller provides it via
     // evaluateCrossBlockGeometryShared / WithSharedKernel.
     if (derivative_options == 0) {
-        geometry.valid = true;
+        noteLowRankCoordinates(geometry, dims1, dims2);
+    geometry.valid = true;
         return true;
     }
 
@@ -965,7 +1096,8 @@ bool SexpatCF::buildCrossBlockDerivativesOnly(
         if (!copy_pairtype_fields(derivatives_pt.D1, geometry.d1)) {
             return false;
         }
-        geometry.valid = true;
+        noteLowRankCoordinates(geometry, dims1, dims2);
+    geometry.valid = true;
         return true;
     }
 
@@ -990,6 +1122,7 @@ bool SexpatCF::buildCrossBlockDerivativesOnly(
         !copy_pairtype_fields(derivatives_pt.D12, geometry.d12)) {
         return false;
     }
+    noteLowRankCoordinates(geometry, dims1, dims2);
     geometry.valid = true;
     return true;
 }
@@ -1023,9 +1156,10 @@ bool SexpatCF::evaluateCrossBlockGeometry(const CrossBlockGeometry& geometry,
         const auto& q = geometry.distance[0];
         if (q.rows() != rows || q.cols() != cols) return false;
         const double inv_length_sq = numerics::exp(-2.0 * theta(1));
-        out =
-            (numerics::exp(theta(0)) * (-0.5 * inv_length_sq * q.array()).exp())
-                .matrix();
+        FieldMatrixd scaled = inv_length_sq * q;
+        addLowRankToSquaredDistance(scaled);
+        out = (numerics::exp(theta(0)) * (-0.5 * scaled.array()).exp())
+                  .matrix();
         switch (geometry.derivative_options) {
             case 0:
                 return true;
@@ -1034,7 +1168,12 @@ bool SexpatCF::evaluateCrossBlockGeometry(const CrossBlockGeometry& geometry,
                     geometry.d1[0].cols() != cols) {
                     return false;
                 }
-                out.array() *= -0.5 * inv_length_sq * geometry.d1[0].array();
+                {
+                    FieldMatrixd d1_total = inv_length_sq * geometry.d1[0];
+                    addLowRankToDerivatives(geometry.low_rank_left, -1,
+                                            &d1_total, nullptr, nullptr);
+                    out.array() *= -0.5 * d1_total.array();
+                }
                 return true;
             case OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
                 OptionsForGradCalculation::D12:
@@ -1047,10 +1186,16 @@ bool SexpatCF::evaluateCrossBlockGeometry(const CrossBlockGeometry& geometry,
                     geometry.d12[0].cols() != cols) {
                     return false;
                 }
-                out.array() *=
-                    (-0.5 * inv_length_sq * geometry.d12[0].array() +
-                     0.25 * inv_length_sq * inv_length_sq *
-                         geometry.d1[0].array() * geometry.d2[0].array());
+                {
+                    FieldMatrixd d1_total = inv_length_sq * geometry.d1[0];
+                    FieldMatrixd d2_total = inv_length_sq * geometry.d2[0];
+                    FieldMatrixd d12_total = inv_length_sq * geometry.d12[0];
+                    addLowRankToDerivatives(geometry.low_rank_left,
+                                            geometry.low_rank_right, &d1_total,
+                                            &d2_total, &d12_total);
+                    out.array() *= (-0.5 * d12_total.array() +
+                                    0.25 * d1_total.array() * d2_total.array());
+                }
                 return true;
         }
         return false;
@@ -1103,12 +1248,15 @@ bool SexpatCF::evaluateCrossBlockGeometry(const CrossBlockGeometry& geometry,
         }
     }
 
+    addLowRankToSquaredDistance(q);
     out = (numerics::exp(theta(0)) * (-0.5 * q.array()).exp()).matrix();
     switch (geometry.derivative_options) {
         case 0:
             return true;
         case OptionsForGradCalculation::D1:
             if (geometry.d1.empty()) return false;
+            addLowRankToDerivatives(geometry.low_rank_left, -1, &d1, nullptr,
+                                    nullptr);
             out.array() *= -0.5 * d1.array();
             return true;
         case OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
@@ -1117,6 +1265,8 @@ bool SexpatCF::evaluateCrossBlockGeometry(const CrossBlockGeometry& geometry,
                 geometry.d12.empty()) {
                 return false;
             }
+            addLowRankToDerivatives(geometry.low_rank_left,
+                                    geometry.low_rank_right, &d1, &d2, &d12);
             out.array() *=
                 (-0.5 * d12.array() + 0.25 * d1.array() * d2.array());
             return true;
@@ -1151,9 +1301,10 @@ bool SexpatCF::evaluateCrossBlockGeometryShared(
         const auto& q = shared_distance_neg_per_pt[0];
         if (q.rows() != rows || q.cols() != cols) return false;
         const double inv_length_sq = numerics::exp(-2.0 * theta(1));
-        out =
-            (numerics::exp(theta(0)) * (-0.5 * inv_length_sq * q.array()).exp())
-                .matrix();
+        FieldMatrixd scaled = inv_length_sq * q;
+        addLowRankToSquaredDistance(scaled);
+        out = (numerics::exp(theta(0)) * (-0.5 * scaled.array()).exp())
+                  .matrix();
         switch (geometry.derivative_options) {
             case 0:
                 return true;
@@ -1162,7 +1313,12 @@ bool SexpatCF::evaluateCrossBlockGeometryShared(
                     geometry.d1[0].cols() != cols) {
                     return false;
                 }
-                out.array() *= -0.5 * inv_length_sq * geometry.d1[0].array();
+                {
+                    FieldMatrixd d1_total = inv_length_sq * geometry.d1[0];
+                    addLowRankToDerivatives(geometry.low_rank_left, -1,
+                                            &d1_total, nullptr, nullptr);
+                    out.array() *= -0.5 * d1_total.array();
+                }
                 return true;
             case OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
                 OptionsForGradCalculation::D12:
@@ -1175,10 +1331,16 @@ bool SexpatCF::evaluateCrossBlockGeometryShared(
                     geometry.d12[0].cols() != cols) {
                     return false;
                 }
-                out.array() *=
-                    (-0.5 * inv_length_sq * geometry.d12[0].array() +
-                     0.25 * inv_length_sq * inv_length_sq *
-                         geometry.d1[0].array() * geometry.d2[0].array());
+                {
+                    FieldMatrixd d1_total = inv_length_sq * geometry.d1[0];
+                    FieldMatrixd d2_total = inv_length_sq * geometry.d2[0];
+                    FieldMatrixd d12_total = inv_length_sq * geometry.d12[0];
+                    addLowRankToDerivatives(geometry.low_rank_left,
+                                            geometry.low_rank_right, &d1_total,
+                                            &d2_total, &d12_total);
+                    out.array() *= (-0.5 * d12_total.array() +
+                                    0.25 * d1_total.array() * d2_total.array());
+                }
                 return true;
         }
         return false;
@@ -1233,12 +1395,15 @@ bool SexpatCF::evaluateCrossBlockGeometryShared(
         }
     }
 
+    addLowRankToSquaredDistance(q);
     out = (numerics::exp(theta(0)) * (-0.5 * q.array()).exp()).matrix();
     switch (geometry.derivative_options) {
         case 0:
             return true;
         case OptionsForGradCalculation::D1:
             if (geometry.d1.empty()) return false;
+            addLowRankToDerivatives(geometry.low_rank_left, -1, &d1, nullptr,
+                                    nullptr);
             out.array() *= -0.5 * d1.array();
             return true;
         case OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
@@ -1247,6 +1412,8 @@ bool SexpatCF::evaluateCrossBlockGeometryShared(
                 geometry.d12.empty()) {
                 return false;
             }
+            addLowRankToDerivatives(geometry.low_rank_left,
+                                    geometry.low_rank_right, &d1, &d2, &d12);
             out.array() *=
                 (-0.5 * d12.array() + 0.25 * d1.array() * d2.array());
             return true;
@@ -1314,6 +1481,7 @@ bool SexpatCF::buildSharedKernel(
         const double inv_length_sq = numerics::exp(-2.0 * log_length);
         kernel_out.noalias() += inv_length_sq * q_pt;
     }
+    addLowRankToSquaredDistance(kernel_out);
     scaledExpOfHalfNegative(kernel_out.data(), kernel_out.size(),
                             numerics::exp(theta(0)));
     return true;
@@ -1394,6 +1562,8 @@ bool SexpatCF::evaluateCrossBlockGeometryWithSharedKernel(
             if (geometry.d1.empty()) return false;
             // Kdf: -0.5 * (sum_pt inv_l^2 * d1[pt]) * kernel  (the
             // -0.5*inv_l^2 factor is already inside d1 via the accumulate).
+            addLowRankToDerivatives(geometry.low_rank_left, -1, &d1, nullptr,
+                                    nullptr);
             out = shared_kernel;
             out.array() *= -0.5 * d1.array();
             return true;
@@ -1403,6 +1573,8 @@ bool SexpatCF::evaluateCrossBlockGeometryWithSharedKernel(
                 geometry.d12.empty()) {
                 return false;
             }
+            addLowRankToDerivatives(geometry.low_rank_left,
+                                    geometry.low_rank_right, &d1, &d2, &d12);
             out = shared_kernel;
             out.array() *=
                 (-0.5 * d12.array() + 0.25 * d1.array() * d2.array());
@@ -2117,6 +2289,8 @@ void SexpatCF::calculateGradOfCovMatrix(const Coord& x1, Coord& x2,
     }
 
     dist_calculator_.dist_at_cached_sq(x1, x2, conf_info, lengthScale, dist);
+    const FieldMatrixd diagonal_distance = dist;
+    applyLowRankLocal(x1, x2, dist, -1, -1, nullptr, nullptr, nullptr);
 
     // K = magnSigma2 * exp(-0.5 * dist²). Same untruncated k as ginput.
     K = (magnSigma2 * (-0.5 * dist.array()).exp()).matrix();
@@ -2131,7 +2305,7 @@ void SexpatCF::calculateGradOfCovMatrix(const Coord& x1, Coord& x2,
         // the petmad tile fixture pins the positive sign: the negated
         // block makes the reported gradient the exact negative of the
         // finite difference of the energy this class itself computes.
-        DK_l = (K.array() * dist.array()).matrix();
+        DK_l = (K.array() * diagonal_distance.array()).matrix();
         DKff.push_back(std::move(DK_l));
     } else {
         dist_calculator_.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
@@ -2664,6 +2838,12 @@ void SexpatCF::ginput2(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
     grad_calculator.calculateDerivativesSameDim(x1, x2, conf_info, lengthScale,
                                                 dims, calc_options, derivatives,
                                                 derivatives_pt);
+    if (dims.size() == 1 && !derivatives.D1.empty() && !derivatives.D2.empty() &&
+        !derivatives.D12.empty()) {
+        const int coord = static_cast<int>(dims(0, 0)) - 1;
+        applyLowRankLocal(x1, x2, dist, coord, coord, &derivatives.D1[0],
+                          &derivatives.D2[0], &derivatives.D12[0]);
+    }
 
     // dist already stores squared distances here. thread_local exp buffer
     // reused across calls (RowMajor matches dist's storage).
@@ -2741,6 +2921,18 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
             x1, x2, conf_info, lengthScale, dims1, dims2, calc_options,
             Directions::y, derivatives, derivatives_pt);
         active = &derivatives;
+    } else if (lowRankMetricActive()) {
+        derivatives.D1 = precomputed->D1;
+        derivatives.D2 = precomputed->D2;
+        derivatives.D12 = precomputed->D12;
+        active = &derivatives;
+    }
+    if (active == &derivatives && dims1.size() == 1 && dims2.size() == 1 &&
+        derivatives.D1.size() > 0 && derivatives.D2.size() > 0 &&
+        derivatives.D12.size() > 0) {
+        applyLowRankLocal(x1, x2, dist, static_cast<int>(dims1(0, 0)) - 1,
+                          static_cast<int>(dims2(0, 0)) - 1, &derivatives.D1[0],
+                          &derivatives.D2[0], &derivatives.D12[0]);
     }
 
     // dist already stores squared distances here. thread_local exp buffer
@@ -2812,6 +3004,10 @@ void SexpatCF::ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
     grad_calculator.calculateDerivativesSameDim(x1, x2, conf_info, lengthScale,
                                                 dims, calc_options, derivatives,
                                                 derivatives_pt);
+    if (dims.size() == 1 && !derivatives.D1.empty()) {
+        applyLowRankLocal(x1, x2, dist, static_cast<int>(dims(0, 0)) - 1, -1,
+                          &derivatives.D1[0], nullptr, nullptr);
+    }
 
     // Pre-compute the common exponential factor. thread_local buffer reused
     // across calls (RowMajor matches dist's storage).

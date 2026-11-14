@@ -1539,6 +1539,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                       << opt_observation.G.row(row) << '\n';
         }
     }
+    if (descriptor_metric_rank_ > 0 && sexpat_cov_func) {
+        sexpat_cov_func->setLowRankFeatureCapture(true);
+    }
     last_scg_fallback_used_ = false;
     last_failed_fit_improved_ = false;
     last_failed_fit_evaluable_ = true;
@@ -2807,6 +2810,10 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     captureFittedHyperparameterDensity(
         opt_observation.R, opt_energy_and_gradient, parameters_cf,
         map_objective_config, objective_frame.target_scale, true);
+    if (descriptor_metric_rank_ > 0) {
+        fitDescriptorMetric(opt_observation, opt_R_matrix, opt_R_indices,
+                            opt_energy_and_gradient, parameters_cf);
+    }
     leaveOptimizationObjectiveFrame(objective_frame, &parameters_cf);
     return parameters_cf;
 }

@@ -2004,6 +2004,24 @@ public:
     {
         hyperparameter_objective_mode_ = mode;
     }
+    /// Rank of U in M = diag(l^{-2}) + U S U^T. Zero leaves the ARD kernel.
+    void setDescriptorMetricRank(int rank) noexcept;
+    [[nodiscard]] int descriptorMetricRank() const noexcept
+    {
+        return descriptor_metric_rank_;
+    }
+    void setDescriptorMetricCompletion(bool enabled) noexcept
+    {
+        descriptor_metric_completion_ = enabled;
+    }
+    [[nodiscard]] bool descriptorMetricCompletionAccepted() const noexcept
+    {
+        return descriptor_metric_completion_accepted_;
+    }
+    [[nodiscard]] const DescriptorMetricPoint& descriptorMetric() const noexcept
+    {
+        return descriptor_metric_;
+    }
     [[nodiscard]] HyperparameterObjectiveMode getHyperparameterObjectiveMode()
         const noexcept
     {
@@ -3634,6 +3652,15 @@ private:
         HyperparameterOptimizationMode::INLA;
     HyperparameterObjectiveMode hyperparameter_objective_mode_ =
         HyperparameterObjectiveMode::NLML;
+    int descriptor_metric_rank_ = 0;
+    bool descriptor_metric_completion_ = false;
+    bool descriptor_metric_completion_accepted_ = false;
+    DescriptorMetricPoint descriptor_metric_;
+    void fitDescriptorMetric(const Observation& observation,
+                             const EigenMatrix& design,
+                             const Eigen::VectorXd& channels,
+                             const Eigen::VectorXd& targets,
+                             Eigen::VectorXd& parameters);
     GPModelProfile model_profile_ = GPModelProfile::EXTENDED;
     bool has_been_optimized_ = false;
     bool theta_includes_likelihood_noise_ = false;

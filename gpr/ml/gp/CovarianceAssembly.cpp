@@ -246,11 +246,19 @@ const SexpatCF::CrossBlockGeometry* resolveTrainingBlockGeometry(
         factors = &cached.factors;
     }
     if (factors->valid) {
-        return buildCrossBlockDerivativesFactored(
-                   *factors, block.block_n, block.block_m,
-                   block.derivative_options, scratch)
-                   ? &scratch
-                   : nullptr;
+        if (!buildCrossBlockDerivativesFactored(
+                *factors, block.block_n, block.block_m, block.derivative_options,
+                scratch)) {
+            return nullptr;
+        }
+        scratch.low_rank_left =
+            block.block_n <= 0 ? -1 : static_cast<int>(block.block_n) - 1;
+        scratch.low_rank_right =
+            block.derivative_options == OptionsForGradCalculation::D1 ||
+                    block.block_m <= 0
+                ? -1
+                : static_cast<int>(block.block_m) - 1;
+        return &scratch;
     }
     const FieldMatrixd* x1 = dim_block(block.block_n);
     const FieldMatrixd* x2 = dim_block(block.block_m);
@@ -1216,6 +1224,7 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
     x_loc_2.setZero();
 
     extractCoordinatesByIndex(x, x_ind, 0, x_loc_0);
+    sexpat_cov_func->setLowRankFeatureFrame(x_loc_0, x_loc_0);
 
     const Eigen::Index coordinate_dimensions =
         3 * sexpat_cov_func->getConfInfo().atoms_mov.type.size();

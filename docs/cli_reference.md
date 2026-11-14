@@ -150,6 +150,7 @@ The table includes every `--gp-*` flag and the controls for acquisition, uncerta
 | `--rgsaddle-refine <bool>` | bool | false | After the band converges, refine its maximum with a partitioned rational function optimization on the true surface (rgsaddle SellaSaddle, order 1). Needs `--rgsaddle-library`. Its oracle cost is reported apart from the search. |
 | `--sella-min <bool>` | bool | false | After the index test, settle with rgsaddle SellaMin on the true surface. Needs `--rgsaddle-library`. |
 | `--hyperparameter-objective <mode>` | string | `nlml` (when unset) | One of `loo` (or `loocv`, `loo_cv`), `local-loo` (or `local_loo`), `nlml`. |
+| `--descriptor-metric <rank>` | int | `0` | Rank of `U` in `diag(l^-2) + U S U^T` on the inverse-distance features. `0` keeps the ARD kernel. |
 | `--trust-metric <metric>` | string | `emd` | One of `max1dlog` (or `max_1d_log`), `rmsd`, `emd`. Earth Mover's Distance is the production default (see [GP-OIE trust controls](https://theochemui.github.io/gpridge/howto/gpneb.html#gp-oie-trust-controls)); `max1dlog` is the retired Koistinen 2017 metric. |
 | `--seed-full-chain <bool>` / `--no-seed-full-chain` | bool | false | Seed GP training data from the full initial chain rather than only the endpoints. |
 | `--gp-model-profile <profile>` | string | `extended` | One of `chemgp` (or `chem_gp`, `CHEMGP`), `gprd_zbl` (or `gprd-zbl`, `GPRD_ZBL`, `zbl`); any other value falls back to `extended`. |
