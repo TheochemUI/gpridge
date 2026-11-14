@@ -7922,7 +7922,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 if (measured_trial_trust_) {
                     const double held = rejectedTrialRadius(
                         measured_trial_trust_->radius(), displacement,
-                        trial_force_sigma, curvature);
+                        trial_force_sigma, curvature, prediction_error);
                     if (held > measured_trial_trust_->radius()) {
                         measured_trial_trust_->raiseCeiling(held);
                         measured_trial_trust_->initFromTrainingSpread(held);

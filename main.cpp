@@ -732,6 +732,8 @@ struct CliArgs {
         false;                        // --profile-gradient-split [true|false]
     int eval_image1_each_phase = -1;  // --eval-image1-each-phase {true|false}
     std::string convergence_force_norm;  // --convergence-force-norm <norm>
+    // 0 leaves T_dimer from the parameter file or the built-in default.
+    double converged_force = 0.0;  // --converged-force <eV/A>
     // ---- Tracking (MLflow) ----
     std::string mlflow_store;
     std::string mlflow_tracking_uri;
@@ -1426,6 +1428,18 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.convergence_force_norm = value;
                    }));
+    parser.add(
+        Option("--converged-force")
+            .argName("EV_PER_A")
+            .help("true-PES force norm that ends the search, in eV/A; "
+                  "overrides T_dimer")
+            .handler([&](std::string_view value) {
+                args.converged_force = parseCliDouble(value);
+                if (!(std::isfinite(args.converged_force) &&
+                      args.converged_force > 0.0))
+                    throw std::invalid_argument(
+                        "converged-force must be finite and positive");
+            }));
 
     parser.add(
         Option("--gp-hssvd")
@@ -2109,6 +2123,8 @@ static bool applySeedKernel(const char* seed_archive_dir,
 
 void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
 {
+    if (cli.converged_force > 0.0)
+        dimer.setConvergenceForce(cli.converged_force);
     dimer.setOracleBatchChunk(cli.oracle_batch_chunk);
     if (!cli.convergence_force_norm.empty()) {
         try {
