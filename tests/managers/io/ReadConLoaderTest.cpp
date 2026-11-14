@@ -273,7 +273,7 @@ TEST(ReadConLoaderTest, TriclinicLengthsMatchMinimageAndTheOldExpansion)
     gpr::io::setCellDimensionsFromLengthsAndAngles(cell, angles, parameters);
 
     mi_cell box{};
-    ASSERT_EQ(mi_cell_from_con_box(cell.data(), angles.data(), &box), 0);
+    ASSERT_EQ(mi_cell_from_con_box_exact(cell.data(), angles.data(), &box), 0);
     const double from_library[9] = {box.ax, box.ay, box.az, box.bx, box.by,
                                     box.bz, box.cx, box.cy, box.cz};
     for (int i = 0; i < 9; ++i)

@@ -15,7 +15,7 @@ not cover the call. Blocked rows name the signature in
 | Place | Crate | Status |
 | --- | --- | --- |
 | `gpr/auxiliary/MinImage.h:PairBox::displacement` | minimage `mi_displacement_euclidean`, `mi_displacement_euclidean_pbc` | Replaced. A zero cell stays the Cartesian difference and does not call `mi_*`. |
-| `gpr/auxiliary/MinImage.h:uniqueImageRadius` | minimage | Kept. No `mi_*` query returns the inscribed-sphere radius of the periodic rows. |
+| `gpr/auxiliary/MinImage.h:uniqueImageRadius` | minimage `mi_unique_image_radius` | Replaced. The 25 Å vacuum box still returns zero before the call: that gate is the Baker convention. |
 | `gpr/auxiliary/MinImage.h:cellIsVacuumBox`, `cellIsMicLattice`, `zeroOpenAxes` | minimage | Kept. The 25 Å Baker vacuum box is an oracle convention, not a lattice. Open axes are zero rows because that is how every distance consumer reads a periodicity mask. |
 | `gpr/auxiliary/Distance.cpp:inverseDistancesToPoint`, `inverseDistancesBetween`, `dist_at`, `dist_at_vec` | minimage via `PairBox` | Replaced. |
 | `gpr/auxiliary/Distance.cpp:mindist_interatomic` | minimage via `PairBox`; linkcell `knearest` | Kept for the search. Distances are `mi_*`. `lc_knearest` has no periodicity mask and counts a periodic image of the source atom, which this minimum does not. |
@@ -23,15 +23,14 @@ not cover the call. Blocked rows name the signature in
 | `gpr/auxiliary/InternalCoordinates.cpp` bond, angle, and torsion lengths | minimage via `PairBox` | Replaced. |
 | `gpr/auxiliary/FarField.h:farFieldDifference` | minimage via `PairBox` | Replaced. |
 | `gpr/auxiliary/PairCutoff.cpp:radialPairFeatures` | linkcell via `cutoffNeighbors`, then minimage for the vector | Replaced. |
-| `gpr/auxiliary/CutoffNeighbors.cpp:cutoffNeighbors` | linkcell `pairs_within` when every axis is periodic | Replaced for a full cell. |
-| `gpr/auxiliary/CutoffNeighbors.cpp:cutoffNeighbors` | linkcell | Blocked for an open axis. `pairs_within` takes a full `lc_cell`. The open-axis list is the vesin ABI already linked from rgpot. `lc_vesin_neighbors` forwards that case by dlopening `libvesin.so` instead of the linked library. |
+| `gpr/auxiliary/CutoffNeighbors.cpp:cutoffNeighbors` | linkcell `lc_pairs_within_pbc` | Replaced. An open axis is a periodicity mask. The list is the same enumeration the cutoff test checks. |
 | `gpr/neb/PairSplineModel.cpp:minimumSeparation`, `rebuildList` | minimage via `PairBox` | Replaced. The orthorhombic `std::round` wrap is gone. Off a half-edge the two agree within 1e-14. At a negative half-edge the squared length still agrees and the vector is minimage's negative image. |
 | `gpr/neb/IDPP.cpp:pairOffset`, `idppEnergy` | minimage via `PairBox` | Replaced. |
 | `gpr/neb/NEBPath.cpp` band tangents and springs | minimage via `PairBox` | Replaced for the displacement. The spring law stays here. |
 | `gpr/covariance_functions/AdditivePairKernel.cpp` | minimage via `PairBox` | Replaced. |
 | `gpr/ml/gp/PairLocalKernel.cpp` | minimage via `PairBox` | Replaced. |
 | `gpr/auxiliary/IRAAlign.cpp` | minimage via `PairBox` | Replaced for the displacement. The alignment is not a minimage job. |
-| `managers/io/ReadConLoader.cpp:cellMatrixFromLengthsAndAngles` | minimage `mi_cell_from_con_box` | Replaced for a non-orthogonal CON box. Kept for angles that compare equal to 90: `mi_cell_from_con_box` evaluates `cos(pi/2)` and those leftovers fail `cellIsVacuumBox`. |
+| `managers/io/ReadConLoader.cpp:cellMatrixFromLengthsAndAngles` | minimage `mi_cell_from_con_box_exact` | Replaced. An angle that compares equal to 90 degrees is an exact zero cosine, so the 25 Å Baker box stays a diagonal. |
 | `managers/io/ReadConLoader.cpp:loadAtomsConfigurationFromFrame` | readcon-core | Replaced. Positions, masses, ids, and the cell come from `CFrame`. |
 | `main.cpp` and `main_neb.cpp:loadCon` | readcon-core `rkr_read_first_frame` | Replaced. There is no second CON parser. |
 | `main_neb.cpp` CON writers | readcon-core `rkr_writer_extend` | Replaced. |
@@ -43,8 +42,8 @@ not cover the call. Blocked rows name the signature in
 | `gpr/dimer/SphereRotation.h` | rgmin on `RGMIN_MANIFOLD_SPHERE` | Replaced. |
 | `gpr/neb/RgLbfgsEngine.h` | rgmin | Replaced for `--neb-band-engine rg-lbfgs`. |
 | `gpr/neb/GPNEB.cpp` rgsaddle band session | rgsaddle | Replaced when the band engine is one of the rgsaddle kinds. |
-| `gpr/optimization/LBFGS.cpp:twoLoopRecursion` | rgmin `lbfgs_direction` | Left to `improve/api-docs`. That branch replaces it with rgmin `feat/lbfgs-direction` `0e9277d2`. This branch does not edit it. |
-| `gpr/neb/GPNEB.cpp:GlobalLBFGSOptimizer::getStep` and the two inner band L-BFGS loops | rgmin | Left with `twoLoopRecursion`, same as the row above. |
+| `gpr/optimization/LBFGS.cpp:twoLoopRecursion` | rgmin `rgmin_lbfgs_direction` | Replaced when `USE_RGMIN` is on. The direction is the same two-loop: `q` starts at `-g` and `H0` is the caller's. A pair the curvature gate declines stays on the in-tree loop. |
+| `gpr/neb/GPNEB.cpp:GlobalLBFGSOptimizer::getStep` and the two inner band L-BFGS loops | rgmin | Replaced. They call `twoLoopRecursion`. |
 | `gpr/ml/SCG.h`, `gpr/ml/MapLBFGS.h` | rgmin | Kept for a build with `use_rgmin` disabled. The enabled build does not select them. |
 | `gpr/potentials/RgpotFactory.cpp` | rgpot | Replaced. LJ, Morse, ZBL, xtb, UMA, and the other registered potentials are `rgpot` types. |
 | `gpr/potentials/AnalyticalPotentials.h:lj_energy_gradient`, `muller_brown_energy_gradient`, LEPS | rgpot | Kept. These are the uncutoff cluster LJ and the two analytic surfaces used by the C API and the tests. `rgpot::LJPot` is a cutoff pair potential, and rgpot has no Muller-Brown or LEPS surface. |

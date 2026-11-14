@@ -112,27 +112,17 @@ inline bool copyMicLattice(double dest[9], const double src[9]) noexcept
 [[nodiscard]] inline double uniqueImageRadius(const double cell[9]) noexcept
 {
     if (!cellIsMicLattice(cell)) return 0.0;
-    const std::array<bool, 3> periodic = cellPeriodicAxes(cell);
-    double radius = std::numeric_limits<double>::infinity();
+    mi_cell box{};
     for (int row = 0; row < 3; ++row) {
-        if (!periodic[row]) continue;
-        Eigen::Vector3d v(cell[3 * row], cell[3 * row + 1], cell[3 * row + 2]);
-        Eigen::Vector3d basis[2];
-        int n_basis = 0;
-        for (int other = 0; other < 3; ++other) {
-            if (other == row || !periodic[other]) continue;
-            Eigen::Vector3d u(cell[3 * other], cell[3 * other + 1],
-                              cell[3 * other + 2]);
-            for (int k = 0; k < n_basis; ++k)
-                u -= u.dot(basis[k]) * basis[k];
-            const double norm = u.norm();
-            if (norm > 0.0) basis[n_basis++] = u / norm;
-        }
-        for (int k = 0; k < n_basis; ++k)
-            v -= v.dot(basis[k]) * basis[k];
-        radius = std::min(radius, 0.5 * v.norm());
+        const double* src = cell + 3 * row;
+        double* dst = row == 0 ? &box.ax : row == 1 ? &box.bx : &box.cx;
+        dst[0] = src[0];
+        dst[1] = src[1];
+        dst[2] = src[2];
     }
-    return std::isfinite(radius) ? radius : 0.0;
+    double radius = 0.0;
+    if (mi_unique_image_radius(&box, &radius) != 0) return 0.0;
+    return radius;
 }
 
 [[nodiscard]] inline double uniqueImageRadius(

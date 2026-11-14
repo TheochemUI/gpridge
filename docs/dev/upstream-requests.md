@@ -6,10 +6,14 @@ crates was patched from this tree. Pinned revisions are the wraps in
 
 ## minimage
 
+`mi_cell_from_con_box_exact` and `mi_unique_image_radius` are the
+calls gpridge makes. They are not on minimage `3abded51`. The patch
+is `subprojects/packagefiles/minimage/con-box-exact.patch`.
+
 `mi_cell_from_con_box` evaluates `cos` of the angles. An angle that
 compares equal to 90 does not come back as an exact zero, so the 25 Å
-Baker box would no longer match `cellIsVacuumBox`. gpridge keeps that
-one branch.
+Baker box would no longer match `cellIsVacuumBox`. The exact entry
+writes `+0.0` for that cosine.
 
 ```c
 /* Angles in degrees, alpha, beta, gamma.
@@ -36,11 +40,13 @@ the C ABI (`mi_pbc_cell_from_ase`, `mi_displacement_euclidean_pbc`).
 
 ## linkcell
 
-`lc_pairs_within` and `lc_knearest` take a full cell. A slab is not a
-full cell. The cutoff is strict (`dist2 < cutoff * cutoff`), and a
-k-nearest row can be a periodic image of the source atom. The spline
-skin and `mindist_interatomic` keep `dist2 <= reach^2` and never pair
-an atom with itself.
+`lc_pairs_within_pbc` is the cutoff list gpridge calls, including an
+open axis. It is not on linkcell `74a513cc`. The patch is
+`subprojects/packagefiles/linkcell/pairs-pbc.patch`.
+
+`lc_knearest` still takes a full cell, and a k-nearest row can be a
+periodic image of the source atom. `mindist_interatomic` keeps the
+minimage displacement and never pairs an atom with itself.
 
 ```c
 /* pbc[k] nonzero means axis k is periodic.
@@ -76,9 +82,12 @@ when it collapses them.
 
 ## rgmin
 
-`improve/api-docs` is replacing `gpr/optimization/LBFGS.cpp:twoLoopRecursion`
-with rgmin `lbfgs_direction` (`feat/lbfgs-direction` `0e9277d2`). This
-branch does not change that function.
+`rgmin_lbfgs_direction` is the two-loop `twoLoopRecursion` calls when
+`USE_RGMIN` is on. It is not on rgmin `fb3a852` (ABI minor 36). The
+patch is `subprojects/packagefiles/rgmin/lbfgs-direction.patch` and
+bumps the minor to 37. A pair the curvature gate declines stays on
+the in-tree loop. `rgmin_solver_search_direction` is a different
+entry: its `H0` is the solver's gamma, not the caller's.
 
 ## rgsaddle
 

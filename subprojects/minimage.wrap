@@ -2,6 +2,7 @@
 url = https://github.com/lode-org/minimage.git
 revision = 3abded515f2e3d0af40d8816a533a2941b1a36cf
 depth = 1
+diff_files = minimage/con-box-exact.patch
 
 [provide]
 minimage = minimage_dep
