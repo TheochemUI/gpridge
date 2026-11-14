@@ -2698,7 +2698,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         // seeding measurement is measured too: a secant model carried over
         // a long descent holds the sign of such a mode by inference alone,
         // and an inferred index-one point costs a complete stencil.
-        const auto refresh = [&]() {
+        const auto refresh = [&](bool steering_pair) {
             // Without a dimer separation there is no displacement to
             // measure a Hessian action at; the secant model stands.
             if (!(dimer_sep > 0.0)) {
@@ -2706,9 +2706,13 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 measured_here = true;
                 return true;
             }
-            std::vector<Eigen::Index> columns{0, 1};
+            std::vector<Eigen::Index> columns;
+            if (steering_pair) columns = {0, 1};
             for (Eigen::Index k = 2; k < n; ++k)
                 if (std::abs(curvature(k)) <= unresolved) columns.push_back(k);
+            // Nothing to measure: the caller measures the steering pair
+            // itself and no further mode is unresolved.
+            if (columns.empty()) return true;
             const Eigen::Index measured_count =
                 static_cast<Eigen::Index>(columns.size());
             Eigen::MatrixXd measured_basis(dof, measured_count);
@@ -2757,8 +2761,12 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         // The two lowest curvatures of a secant model carried over a long
         // descent are measured, not inferred, after a rejected step and
         // before the complete stencil is spent on an index-one point.
+        // A stencil-seeded walk measures its steering pair by the
+        // four-point difference below before it ends, so the one-sided
+        // actions along that pair are left out then.
+        const bool pair_check = unresolved > 0.0 && dimer_sep > 0.0;
         if ((refresh_due || index_one_candidate()) && !measured_here) {
-            if (!refresh()) break;
+            if (!refresh(refresh_due || !pair_check)) break;
         }
         lowest = basis * modes.col(0);
         if (index_one_candidate()) {
@@ -2774,7 +2782,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             // secant model holds the other modes by inference.
             bool pair_measured = false;
             bool pair_index_one = false;
-            if (unresolved > 0.0 && dimer_sep > 0.0) {
+            if (pair_check) {
                 Eigen::MatrixXd steering(dof, 2);
                 steering.col(0) = basis * modes.col(0);
                 steering.col(1) = basis * modes.col(1);
