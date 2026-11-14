@@ -279,27 +279,42 @@ resolvedPointKeepsTheSurrogateWalk(DimerResidualGlobalizationAction action,
     return force_sigma / std::abs(curvature);
 }
 
-/// Radius after a rejected trial. The shrink is undone up to the posterior
-/// resolution only when the force error is inside that posterior and the
-/// resolution lies strictly inside the step that failed. A failed step that
-/// is already shorter than one posterior standard deviation was refused by
-/// the oracle, so the shrink stands. An error past the posterior is a step
-/// the model did not cover, and that shrink stands too.
-[[nodiscard]] inline double rejectedTrialRadius(double shrunk,
-                                                double displacement,
-                                                double force_sigma,
-                                                double curvature,
-                                                double prediction_error) noexcept
+/// Radius after a rejected trial.
+///
+/// The rho = 0 shrink is undone toward the posterior resolution when that
+/// resolution lies inside the failed step, by the fraction of the posterior
+/// the force-change error used (``force_sigma / prediction_error``, at most
+/// one). When the resolution lies beyond the step, the failed displacement
+/// is still inside one posterior standard deviation of curvature, so the
+/// shrink is undone all the way when three posterior facts hold together:
+/// the measured force increase is at most one standard deviation, the
+/// curvature's own force change over the step covers that increase
+/// (``|curvature| * displacement >= force_increase``), and the step did not
+/// leave a larger residual on a transverse mode than on the modes it moved.
+/// A transverse residual the radius did not bound is not a reason to put
+/// the radius back, and a worsening the curvature does not cover is not
+/// either.
+[[nodiscard]] inline double rejectedTrialRadius(
+    double shrunk, double displacement, double force_sigma, double curvature,
+    double prediction_error, double force_increase = std::numeric_limits<double>::quiet_NaN(),
+    bool transverse_residual_exceeds_step = false) noexcept
 {
-    if (!(std::isfinite(prediction_error) && prediction_error >= 0.0 &&
-          std::isfinite(force_sigma) && force_sigma > 0.0 &&
-          prediction_error <= force_sigma))
-        return shrunk;
-    const double resolved = posteriorResolvedStep(force_sigma, curvature);
     if (!(std::isfinite(shrunk) && shrunk >= 0.0)) return shrunk;
     if (!(std::isfinite(displacement) && displacement > shrunk)) return shrunk;
-    if (!(resolved > shrunk && resolved < displacement)) return shrunk;
-    return resolved;
+    if (!(std::isfinite(prediction_error) && prediction_error >= 0.0 &&
+          std::isfinite(force_sigma) && force_sigma > 0.0))
+        return shrunk;
+    const double resolved = posteriorResolvedStep(force_sigma, curvature);
+    if (resolved > displacement && !transverse_residual_exceeds_step &&
+        std::isfinite(force_increase) && force_increase >= 0.0 &&
+        force_increase <= force_sigma &&
+        std::abs(curvature) * displacement >= force_increase)
+        return displacement;
+    if (!(resolved > shrunk && resolved <= displacement)) return shrunk;
+    const double agreed = prediction_error > 0.0
+                              ? std::min(1.0, force_sigma / prediction_error)
+                              : 1.0;
+    return shrunk + (resolved - shrunk) * agreed;
 }
 
 [[nodiscard]] inline double modelAgreementTrustDistance(
