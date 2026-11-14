@@ -10276,7 +10276,8 @@ void AtomicDimerTest::verifyIndexZeroRefinementClimbs(double gradient,
 }
 
 void AtomicDimerTest::verifyRefinementAbandonsALinearDescent(
-    double slope, double floor, std::size_t expected_calls, double max_step)
+    double slope, double floor, std::size_t expected_calls, double max_step,
+    bool complete_stencil)
 {
     // A ridge along v with a soft negative second mode w that slopes
     // downhill: E = -a t^2 / 2 + slope s - eps s^2 / 2 + stiff r^2 / 2. The
@@ -10329,7 +10330,12 @@ void AtomicDimerTest::verifyRefinementAbandonsALinearDescent(
                                     stiff * u * u.transpose();
     const auto rows = dimer.all_obs.R.rows();
 
-    EXPECT_FALSE(dimer.refineSaddleFromMeasuredHessian(hessian, oracle));
+    const bool refined =
+        complete_stencil
+            ? dimer.refineSaddleFromMeasuredHessian(hessian, oracle, nullptr,
+                                                    0.0, true)
+            : dimer.refineSaddleFromMeasuredHessian(hessian, oracle);
+    EXPECT_FALSE(refined);
     EXPECT_FALSE(dimer.lastRefinementReachedIndexOne());
     EXPECT_EQ(calls, expected_calls);
     // An abandoned walk retains no row and moves no start point.
@@ -10346,6 +10352,16 @@ void AtomicDimerTest::verifyRefinementAbandonsALinearDescent(
 TEST_F(AtomicDimerTest, RefinementStopsBelowTheSaddleEnergyFloor)
 {
     verifyRefinementAbandonsALinearDescent(0.02, -0.02, 9, 0.1);
+}
+
+// On the same descent a walk told that its Hessian is a complete stencil
+// bounds the largest atomic displacement of a step by the translation
+// limit. The soft mode moves more than one atom, so the radius grows past
+// 0.1 and the floor is crossed on the seventh call instead of the ninth of
+// the capped walk.
+TEST_F(AtomicDimerTest, CompleteStencilRefinementBoundsTheAtomicDisplacement)
+{
+    verifyRefinementAbandonsALinearDescent(0.02, -0.02, 7, 0.1, true);
 }
 
 // The stencil reports a soft negative second mode where the surface rises
