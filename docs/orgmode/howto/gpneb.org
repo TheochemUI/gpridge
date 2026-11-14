@@ -23,8 +23,8 @@ from gpr_optim.gp import GaussianProcess
 from gpr_optim.neb import GPNEB
 from gpr_optim.dimer import GPDimer
 
-reactant = read("reactant.con")
-product = read("product.con")
+reactant = read("reactant.con", format="readcon-con")
+product = read("product.con", format="readcon-con")
 images = [reactant] + [reactant.copy() for _ in range(7)] + [product]
 
 gp = GaussianProcess(
