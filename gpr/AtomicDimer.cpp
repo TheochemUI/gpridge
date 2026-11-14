@@ -4671,6 +4671,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     gpr::Coord orient_cycle_preceding;
     double force_cycle_preceding = std::numeric_limits<double>::infinity();
     bool translation_restarted_at_current_point = false;
+    gpr::Coord previous_inner_step;
+    double previous_inner_curvature = std::numeric_limits<double>::quiet_NaN();
 
     // A stationary-curvature target tightens final force acceptance within
     // the local root basin. Its smaller value does not turn local steps
@@ -4855,6 +4857,26 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                            "oracle acquisition.\n";
                 break;
             }
+            const gpr::Coord inner_step = R_new - middle_point.R;
+            if (previous_inner_step.size() != 0 &&
+                repeatedProjectedTrustStep(inner_step, curvature,
+                                           previous_inner_step,
+                                           previous_inner_curvature)) {
+                record_first_action(
+                    DimerSurrogateActionTermination::GeometryCycle, curvature,
+                    DimerProposalGlobalizationAction::AcceptTrustedTrial,
+                    DimerResidualGlobalizationAction::AcceptTrial,
+                    middle_point.R);
+                R_previous = middle_point.R;
+                orient_previous = orient;
+                log_man << "Stopped the relaxation phase after "
+                        << inner_iter + 1
+                        << " inner iterations: the projected trust step "
+                           "repeated at the stable-basis cutoff.\n";
+                break;
+            }
+            previous_inner_step = inner_step;
+            previous_inner_curvature = curvature;
         }
 
         // STOPPING CRITERION FOR INTER-ATOMIC DISTANCES
