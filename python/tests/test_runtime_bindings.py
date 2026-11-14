@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import ast
 import math
-import tomllib
+import re
 from pathlib import Path
 
 import numpy as np
@@ -85,8 +85,12 @@ def test_training_product_selection_and_errors():
 
 
 def test_introspection():
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
-    assert core.__version__ == project["version"]
+    found = re.findall(
+        r"^[ \t]*version: '([0-9]+\.[0-9]+\.[0-9]+)',[ \t]*$",
+        (ROOT / "meson.build").read_text(encoding="utf-8"),
+        re.MULTILINE,
+    )
+    assert found == [core.__version__]
     assert core.backend_name() in {
         "eigen",
         "scalapack",
