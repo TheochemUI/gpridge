@@ -18,7 +18,8 @@ enum {
     LAYOUT_MINIMIZE_CONFIG = 4,
     LAYOUT_DIMER_REPORT = 5,
     LAYOUT_NEB_REPORT = 6,
-    LAYOUT_OCINEB_CONFIG = 7
+    LAYOUT_OCINEB_CONFIG = 7,
+    LAYOUT_LOCAL_BAND = 8
 };
 
 size_t gpr_layout_sizeof(int which);
@@ -43,6 +44,8 @@ size_t gpr_layout_sizeof(int which)
             return sizeof(gpr_neb_report_t);
         case LAYOUT_OCINEB_CONFIG:
             return sizeof(gpr_ocineb_config_t);
+        case LAYOUT_LOCAL_BAND:
+            return sizeof(gpr_local_band_config_t);
         default:
             return 0;
     }
@@ -64,9 +67,11 @@ size_t gpr_layout_last_offset(int which)
         case LAYOUT_DIMER_REPORT:
             return offsetof(gpr_dimer_report_t, certified);
         case LAYOUT_NEB_REPORT:
-            return offsetof(gpr_neb_report_t, mmf_bursts);
+            return offsetof(gpr_neb_report_t, n_certificate_calls);
         case LAYOUT_OCINEB_CONFIG:
             return offsetof(gpr_ocineb_config_t, max_burst_displacement);
+        case LAYOUT_LOCAL_BAND:
+            return offsetof(gpr_local_band_config_t, certificate_step);
         default:
             return 0;
     }

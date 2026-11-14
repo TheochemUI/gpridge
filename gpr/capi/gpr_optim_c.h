@@ -6,7 +6,8 @@
  *
  * Two tiers:
  *   Tier 1 (high-level): gpr_dimer_search, gpr_neb_search, gpr_minimize,
- *                        gpr_neb_search_gp, gpr_ocineb_search (ABI 1.2)
+ *                        gpr_neb_search_gp, gpr_ocineb_search (ABI 1.2),
+ *                        gpr_neb_search_local (ABI 1.6)
  *   Tier 2 (low-level):  gpr_model_* for direct GP/TP access
  *
  * All functions use flat arrays (double*) and opaque handles.
@@ -18,8 +19,8 @@
  *
  * The header is C99 and C++ compatible. Every entry point catches C++
  * exceptions at the boundary: a failure returns a status code (or NULL for
- * constructors) and leaves a message in gpr_last_error(); no call aborts
- * the host process.
+ * constructors) and leaves a message in gpr_last_error_message(); no call
+ * aborts the host process.
  *
  * Thread safety: a handle is used by one thread at a time; distinct handles
  * may be used from different threads at once. gpr_last_error() is
@@ -54,7 +55,7 @@ extern "C" {
 
 /** ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 5
+#define GPR_C_ABI_MINOR 6
 
 /** Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -77,6 +78,12 @@ int gpr_abi_check(int header_major, int header_minor);
 
 /** Thread-local error message from last failing call. Never NULL. */
 const char* gpr_last_error(void);
+
+/**
+ * The same string as gpr_last_error (ABI 1.6). Never NULL. Fortran and
+ * the other bindings call this name.
+ */
+const char* gpr_last_error_message(void);
 
 /**
  * Copy the thread-local error message into buf (capacity bytes, always
@@ -134,8 +141,11 @@ typedef enum {
     GPR_NEB_OIE = 2,      /**< One Image Evaluated per outer iteration */
     GPR_NEB_GP_AIE = 3,   /**< GP-relaxed band, oracle at every interior
                                image. Needs a GP: gpr_neb_search_gp */
-    GPR_NEB_GP_OIE = 4    /**< GP-relaxed band, oracle at the selected
+    GPR_NEB_GP_OIE = 4,   /**< GP-relaxed band, oracle at the selected
                                image. Needs a GP: gpr_neb_search_gp */
+    GPR_NEB_GP_LOCAL = 5  /**< Local band: pair-additive baseline of the
+                               whole system plus a Cartesian GP residual
+                               on the atoms that move. gpr_neb_search_local */
 } gpr_neb_mode_t;
 
 /** OIE acquisition strategy for image selection. */
@@ -305,36 +315,39 @@ gpr_model_config_t gpr_model_config_defaults(void);
  */
 typedef struct {
     double dimer_sep; /**< Dimer half-length. Default: 0.01 */
-    double T_dimer;   /**< Force convergence threshold. Default: 0.01 */
+    double T_dimer;   /**< Force convergence threshold. Default: 0.1,
+                           the unflagged gprd value */
     gpr_conv_norm_t conv_norm; /**< Force norm type. Default: L2 */
 
     /* Rotation */
     double T_anglerot_init; /**< Initial rotation angle threshold, radians in
                                  (0, pi). Default: 0.0873 (5 degrees) */
-    int num_iter_initrot;   /**< Max initial rotations (0=skip). Default: 0 */
+    int num_iter_initrot;   /**< Max initial rotations (0=skip). Default: 6 */
     double T_anglerot_gp; /**< GP rotation angle threshold, radians in (0, pi).
-                               Default: 0.2 */
-    int num_iter_rot_gp;  /**< Max rotations per translation. Default: 10 */
+                               Default: 0.01 */
+    int num_iter_rot_gp;  /**< Max rotations per translation. 0 selects the
+                               gprd rotation path. Default: 0 */
     int initrot_nogp;     /**< 1: initial rotations without GP. Default: 0 */
 
     /* Translation */
     double step_length;     /**< Translation step size. Default: 0.1 */
-    double max_step_length; /**< Max translation step. Default: 0.2 */
+    double max_step_length; /**< Max translation step. Default: 0.05 */
     double disp_max; /**< Max displacement from nearest obs. Default: 0.5 */
     double
-        ratio_at_limit; /**< Inter-atomic distance ratio limit. Default: 0.4 */
+        ratio_at_limit; /**< Inter-atomic distance ratio limit. Default: 2/3 */
 
     /* Iterations */
-    int num_bigiter; /**< Max outer iterations. Default: 100 */
-    int num_iter;    /**< Max inner iterations per outer. Default: 500 */
-    int num_bigiter_initloc; /**< Outer iters from initial location. Default: 1
+    int num_bigiter; /**< Max outer iterations. Default: 300 */
+    int num_iter;    /**< Max inner iterations per outer. Default: 200 */
+    int num_bigiter_initloc; /**< Outer iters from initial location. Default: 0
                               */
     int num_bigiter_initparam; /**< Outer iters with data-init params. Default:
-                                  2 */
-    int islarge_num_iter;      /**< 1 if num_iter >> needed. Default: 1 */
+                                  0 */
+    int islarge_num_iter;      /**< Positive when num_iter exceeds what the
+                                    accurate surface needs. Default: 2 */
     int eval_image1; /**< Evaluate image 1 after relaxation. Default: 0 */
     int divisor_T_dimer_gp; /**< Adaptive GP threshold divisor (0=off). Default:
-                               0 */
+                               10 */
 
     /* Pruning */
     int use_prune;          /**< Deprecated: the observation-pruning
@@ -345,7 +358,7 @@ typedef struct {
     int start_prune_at;     /**< Deprecated: accepted for file compat, ignored.
                                Default: 10 */
     int nprune_vals;        /**< Deprecated: accepted for file compat, ignored.
-                               Default: 3 */
+                               Default: 4 */
     double prune_threshold; /**< Deprecated: accepted for file compat, ignored.
                                Default: 0.5 */
 
@@ -354,8 +367,9 @@ typedef struct {
     double cell[9];
 
     /* GP model settings (if 0/default, uses library defaults) */
-    double gp_sigma2; /**< GP noise. Default: 1e-8 */
-    double gp_jitter; /**< GP jitter. Default: 1e-5 */
+    double gp_sigma2; /**< gp_sigma2 channel. Default: 1e-5. The separate
+                           sigma2 nugget stays on the gprd block (1e-7). */
+    double gp_jitter; /**< GP jitter. Default: 1e-4 */
     int gp_max_iter;  /**< GP SCG iterations. Default: 400 */
 
     /* Uncertainty quantification mode for the dimer GP predict path.
@@ -409,7 +423,8 @@ typedef struct {
     int use_delta_method;       /**< Default: 0 (false) */
     int use_zbl_prior_mean;     /**< Residual ZBL GP prior mean. Default: 0 */
 
-    int report_level;              /**< 0=silent, 1=summary. Default: 0 */
+    int report_level;              /**< 0=silent, 1=summary, 2=verbose.
+                                        Default: 2, the unflagged gprd value */
     int es_use_adaptive_threshold; /**< 0=fixed EMD threshold, 1=adaptive.
                                       Default: 0 */
     double es_threshold;  /**< Fixed EMD/RMSD trust threshold. Default: 1.2 */
@@ -582,6 +597,66 @@ typedef struct {
 } gpr_neb_config_t;
 
 gpr_neb_config_t gpr_neb_config_defaults(void);
+
+/**
+ * Local-band knobs (ABI 1.6), the gp_local_* fields of the C++ config.
+ * Start from gpr_local_band_config_defaults(). Lengths are Angstrom.
+ * force_stop_certificate asks for the band index certificate;
+ * certificate_step is the stencil displacement, and 0 keeps the library
+ * step. gpr_neb_search_local is the entry point: gpr_neb_search rejects
+ * GPR_NEB_GP_LOCAL.
+ */
+typedef struct {
+    double fraction;          /**< Endpoint-displacement fraction. Default: 0.1 */
+    double radius;            /**< Neighbour radius, 0 keeps the fraction. Default: 0 */
+    int window;               /**< Retained local observations. Default: 16 */
+    double trust;             /**< Polish trust radius. Default: 0.3 */
+    int inner_max;            /**< Quasi-Newton iterations per polish. Default: 20 */
+    int refit_iters;          /**< Marginal-likelihood iterations, 0 keeps the seed.
+                                   Default: 0 */
+    double inner_tol_factor; /**< Polish exit, multiple of conv_tol. Default: 0.5 */
+    int phase;                /**< 1: finish local atoms after the substrate. Default: 1 */
+    int refit_every;          /**< Rebuild the residual every this many outers.
+                                   0 never rebuilds. Default: 4 */
+    double noise;             /**< Energy and gradient noise. Default: 1e-3 */
+    double pair_cutoff;       /**< Pair spline cutoff, 0 disables it. Default: 9.5 */
+    double pair_spacing;      /**< Knot spacing, 0 derives it. Default: 0 */
+    double far_trust;         /**< Substrate step trust. Default: 0.5 */
+    double far_refresh;       /**< Displacement that refreshes the substrate Hessian.
+                                   Default: 0.05 */
+    int initial_sweep;        /**< 1: measure the seeded interior first. Default: 1 */
+    int batch;                /**< Images measured per round. Default: 1 */
+    int batch_growth;         /**< Rounds per extra batch image, 0 holds it. Default: 8 */
+    int batch_max;            /**< Largest batch. Default: 3 */
+    int sweep_images;         /**< Bands this small measure every image. Default: 0 */
+    int jacobi;               /**< 1: scale the local block by the baseline Hessian.
+                                   Default: 0 */
+    double grow_radius;       /**< Radius that grows a stalled local set, 0 never.
+                                   Default: 3 */
+    int safeguard;            /**< 1: halve a step that raises the surrogate force.
+                                   Default: 1 */
+    int keep_memory;          /**< 1: keep quasi-Newton memory across outers. Default: 1 */
+    int residual;             /**< 1: add the local GP residual. Default: 1 */
+    double pair_split;        /**< Pairs beyond this distance are held linear.
+                                   0 evaluates every pair. Default: 7 */
+    double pair_tail_refresh; /**< Resum the held pairs after this move. Default: 0 */
+    int cycles;               /**< Substrate and polish cycles per outer. Default: 2 */
+    int sweep;                /**< 1: measure every image after each polish. Default: 0 */
+    int force_stop_certificate; /**< 1: certify the stopped band. Default: 0 */
+    double certificate_step;    /**< Stencil step. 0 selects the library step.
+                                     Default: 0 */
+} gpr_local_band_config_t;
+
+gpr_local_band_config_t gpr_local_band_config_defaults(void);
+
+/**
+ * Ask the next NEB search on this thread to certify the stopped band
+ * (ABI 1.6). enable 0 is the default. step 0 selects the library stencil
+ * step; a negative step is GPR_ERR_INVALID_ARG. The request is consumed
+ * by that search. gpr_neb_search_local also honours
+ * gpr_local_band_config_t::force_stop_certificate.
+ */
+int gpr_neb_request_index_certificate(int enable, double step);
 
 /**
  * Minimizer configuration.
@@ -991,6 +1066,38 @@ gpr_neb_t gpr_neb_search(gpr_oracle_fn oracle, void* user_data,
                          const gpr_neb_config_t* config);
 
 /**
+ * Local band (ABI 1.6). The result is the same opaque handle as the other
+ * NEB entries; destroy it with gpr_neb_result_destroy. A failure returns
+ * NULL and leaves the reason in gpr_last_error_message().
+ *
+ * atoms NULL means every coordinate moves and n_coords is 3 times the
+ * atom count. A non-NULL atoms handle is the gpr_neb_search_gp layout:
+ * R_initial and R_final hold every atom, frozen atoms stay at R_initial,
+ * and the band moves the others. box is 9 doubles, row-major, or NULL
+ * for an isolated system. config NULL selects gpr_neb_config_defaults();
+ * local NULL selects gpr_local_band_config_defaults(). The mode is
+ * GPR_NEB_GP_LOCAL either way.
+ */
+gpr_neb_t gpr_neb_search_local(gpr_oracle_fn oracle, void* user_data,
+                               gpr_atoms_t atoms, const double* box,
+                               const double* R_initial, const double* R_final,
+                               int n_coords, int n_images,
+                               const gpr_neb_config_t* config,
+                               const gpr_local_band_config_t* local);
+
+/**
+ * gpr_neb_search_local over a PotentialWrapper (ABI 1.6). With atoms
+ * NULL, atomic_nrs has length n_coords/3 and names the moving atoms.
+ * With atoms set, the descriptor's atomic numbers are used and
+ * atomic_nrs may be NULL.
+ */
+gpr_neb_t gpr_neb_search_local_potential(
+    gpr_potential_t pot, const int* atomic_nrs, const double* box,
+    gpr_atoms_t atoms, const double* R_initial, const double* R_final,
+    int n_coords, int n_images, const gpr_neb_config_t* config,
+    const gpr_local_band_config_t* local);
+
+/**
  * Same as gpr_neb_search, but evaluates a PotentialWrapper handle. A GP
  * mode returns NULL with GPR_ERR_INVALID_ARG; gpr_neb_search_gp_potential
  * runs it.
@@ -1077,6 +1184,13 @@ typedef struct {
     int dimer_converged;        /**< OCINEB: 1 when the run converged */
     long dimer_oracle_calls;    /**< OCINEB: evaluations of the bursts */
     long mmf_bursts;            /**< OCINEB: number of bursts */
+    int certified;              /**< (ABI 1.6) 1 when the band index
+                                     certificate holds */
+    int index;                  /**< (ABI 1.6) Negative-mode count of that
+                                     certificate. 0 when none was stored */
+    long n_certificate_calls;   /**< (ABI 1.6) True oracle evaluations the
+                                     certificate spent. Not part of
+                                     oracle_calls_to_convergence */
 } gpr_neb_report_t;
 
 /**

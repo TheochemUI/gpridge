@@ -2019,7 +2019,18 @@ NB_MODULE(_core, m) {
       .def_prop_ro("oracle_calls_to_convergence",
                    [](const gpr::neb::GPNEBResult &self) {
                      return self.oracle_calls_to_convergence();
-                   })
+                   },
+                   "Oracle evaluations of the search. The index certificate "
+                   "is not included; that count is n_certificate_calls.")
+      .def_ro("certified", &gpr::neb::GPNEBResult::force_stop_certified,
+              "True when the band index certificate holds.")
+      .def_ro("index", &gpr::neb::GPNEBResult::index_negative,
+              "Negative-mode count of the band index certificate. 0 when "
+              "none was stored.")
+      .def_ro("n_certificate_calls",
+              &gpr::neb::GPNEBResult::force_stop_certificate_calls,
+              "True oracle evaluations the band index certificate spent. "
+              "Not part of oracle_calls_to_convergence.")
       .def_ro("outer_iterations", &gpr::neb::GPNEBResult::outer_iterations)
       .def_ro("max_energy_image", &gpr::neb::GPNEBResult::max_energy_image)
       .def_ro("barrier_energy", &gpr::neb::GPNEBResult::barrier_energy)

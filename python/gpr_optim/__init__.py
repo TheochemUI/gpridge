@@ -166,7 +166,7 @@ try:
     # Public class-based API
     from gpr_optim.surrogate import Surrogate
     from gpr_optim.gp import GaussianProcess, Prediction
-    from gpr_optim.neb import GPNEB, GPLocalBand
+    from gpr_optim.neb import GPNEB, GPLocalBand, search_local
     from gpr_optim.dimer import GPDimer
 
     # Legacy GPRCalculator stays for now (some code paths still reference
@@ -210,6 +210,7 @@ __all__ = [
     "Prediction",
     "GPDimer",
     "GPLocalBand",
+    "search_local",
     "GPNEB",
     "GPNEBSession",
     "Surrogate",

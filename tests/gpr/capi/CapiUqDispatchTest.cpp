@@ -105,7 +105,8 @@ TEST(CapiUqDispatch, DimerConfigDefaultsAreMapAndNoGate)
     EXPECT_EQ(c.use_delta_method, 0);
     EXPECT_EQ(c.use_zbl_prior_mean, 0);
     EXPECT_EQ(c.use_ff_prior_mean, 0);
-    EXPECT_EQ(c.report_level, 0);
+    // Unflagged gprd. The shared default block is the source.
+    EXPECT_EQ(c.report_level, 2);
 }
 
 TEST(CapiUqDispatch, ModelConfigDefaultsDisableZblPriorMean)

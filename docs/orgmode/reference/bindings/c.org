@@ -46,13 +46,28 @@ above minimum A (-146.70) is 106.03; image 5 lies next to the intermediate
 minimum near (-0.05, 0.47), at -80.77. The same file builds and runs in the test suite as
 =example_capi_neb_muller_brown=.
 
+* Local band
+
+=gpr_neb_search_local= runs =GPR_NEB_GP_LOCAL=. The result is the same
+opaque handle as the other band entries. A failure returns =NULL= and
+leaves the reason in =gpr_last_error_message()=, which is the same string
+as =gpr_last_error()=. =gpr_local_band_config_defaults()= supplies the
+local knobs. The band report's =certified=, =index= and
+=n_certificate_calls= describe the index certificate;
+=n_certificate_calls= is not part of =oracle_calls_to_convergence=.
+
+#+INCLUDE: "../../../../examples/capi_local_band.c" src c
+
+The suite builds and runs this program as =example_capi_local_band=.
+
 * Reference
 
 ** Errors
 
 Every =int= function returns =GPR_SUCCESS= (0) or a negative status; a
 constructor returns =NULL=. A failing call leaves a message in
-=gpr_last_error()= and its status in =gpr_last_status()=, both
+=gpr_last_error_message()= (the same string as =gpr_last_error()=) and
+its status in =gpr_last_status()=, both
 thread-local, so a =NULL= from =gpr_neb_search= still says why. No call
 aborts the process: C++ exceptions stop at the boundary.
 
