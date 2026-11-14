@@ -4,4 +4,4 @@ revision = 68df95cd818e50b21aa1d6daffb32a3b3197ab08
 # e75577bd's fixed-shape UmaPot, plus PotentialConfig.morse. The vesin
 # null reset is already on that base. The extra patches compile the
 # schema arms this tree still names.
-diff_files = rgpot/uma-batched-caps.patch, rgpot/meson-eigen-fallback.patch, rgpot/in-tree-prefix-include.patch, rgpot/optional-engine-import.patch
+diff_files = rgpot/uma-batched-caps.patch, rgpot/meson-eigen-fallback.patch, rgpot/in-tree-prefix-include.patch, rgpot/optional-engine-import.patch, rgpot/fortran-kinds-order.patch
