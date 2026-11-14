@@ -52,6 +52,10 @@ gpr_optim_incdirs = [include_directories('include'), include_directories('.')]
 cpp_compiler = meson.get_compiler('cpp')
 fs = import('fs')
 
+# The wheel sdist carries subprojects/cargo-home, which is gitignored.
+# scripts/vendor_sdist_deps.py fills it; this copies it into the archive.
+meson.add_dist_script('scripts/pack_cargo_home.py')
+
 if get_option('with_fuzzers')
     if not get_option('with_tests')
         error('with_fuzzers=true requires with_tests=true')

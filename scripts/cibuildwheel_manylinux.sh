@@ -36,7 +36,6 @@ cat > /usr/local/bin/cargo << 'EOF'
 # directory walk. Run from the manifest directory, where that file is.
 export PATH="/root/.cargo/bin:${PATH}"
 export RUSTUP_HOME="${RUSTUP_HOME:-/root/.rustup}"
-export CARGO_HOME="${CARGO_HOME:-/root/.cargo}"
 manifest=""
 prev=""
 for arg in "$@"; do
@@ -50,7 +49,16 @@ for arg in "$@"; do
 done
 if [ -n "$manifest" ]; then
     cd "$(dirname "$manifest")" || exit 1
+    root=$(pwd)
+    while [ "$root" != "/" ]; do
+        if [ -d "$root/subprojects/cargo-home" ]; then
+            export CARGO_HOME="$root/subprojects/cargo-home"
+            break
+        fi
+        root=$(dirname "$root")
+    done
 fi
+export CARGO_HOME="${CARGO_HOME:-/root/.cargo}"
 exec /root/.cargo/bin/cargo "$@"
 EOF
 cat > /usr/local/bin/rustc << 'EOF'
