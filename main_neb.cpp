@@ -3310,11 +3310,32 @@ void appendTraceFrame(readcon_db::Corpus* corpus, std::uint64_t traj,
                       readcon::RKRConFrame* frame, const char* source)
 {
     if (!corpus || !frame) return;
-    std::uint32_t count = 0;
-    if (rkrdb_extend_trajectory_frame(corpus->id(), traj, frame, source,
-                                      &count) != RKRDB_OK) {
-        std::cerr << "trace corpus extend skipped\n";
+    (void)source;
+    // The corpus parses the CON text. Passing the live frame handle
+    // across the two readcon-core copies aborts in the hash table.
+    const auto staging =
+        std::filesystem::temp_directory_path() /
+        ("gpr-neb-trace-" + std::to_string(traj) + "-" +
+         std::to_string(reinterpret_cast<std::uintptr_t>(frame)) + ".con");
+    const std::string staging_path = staging.string();
+    readcon::RKRConFrameWriter* writer =
+        readcon::create_writer_from_path_c(staging_path.c_str());
+    int st = RKRDB_ERR;
+    if (writer) {
+        const readcon::RKRConFrame* frames[] = {frame};
+        const bool wrote = readcon::rkr_writer_extend(writer, frames, 1) ==
+                           readcon::RKR_STATUS_SUCCESS;
+        // Close before the corpus reads the path. The writer flushes on free.
+        readcon::free_rkr_writer(writer);
+        if (wrote) {
+            std::uint32_t count = 0;
+            st = rkrdb_extend_trajectory(corpus->id(), traj, staging_path.c_str(),
+                                         &count);
+        }
     }
+    std::error_code remove_ec;
+    std::filesystem::remove(staging, remove_ec);
+    if (st != RKRDB_OK) std::cerr << "trace corpus extend skipped\n";
 }
 #endif
 
