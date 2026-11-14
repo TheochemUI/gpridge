@@ -1148,10 +1148,9 @@ if get_option('use_rgpot_nwchem')
 endif
 rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
 rgpot_rpc_enabled = rgpot_proj.get_variable('rgpot_has_rpc')
-# e75577bd's UMA loader accepts the published fixed-shape packages. That
-# schema's PotentialConfig does not carry every arm this tree can name
-# (Morse, xTB, UMA, CP2K). Compile those call sites only when the arm is
-# present, so the same sources build against a schema that has them.
+# e3675151 keeps e75577bd's fixed-shape UmaPot and restores
+# PotentialConfig.morse. xTB, UMA and CP2K are still absent from that
+# union. Compile those call sites only when the arm is present.
 _rgpot_schema = meson.project_source_root() / 'subprojects' / 'rgpot' / 'CppCore' / 'rgpot' / 'rpc' / 'Potentials.capnp'
 _rgpot_schema_arms = run_command(
     find_program('python3'),
