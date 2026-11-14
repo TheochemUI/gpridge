@@ -197,11 +197,11 @@ def _symbols_from_reference(reference: Path | None, n_atoms: int) -> list[str]:
 
 
 def write_band(path: Path, band: NebBand, symbols: list[str]) -> None:
-    """Write the band as CON. Energies and the gradient column are kept.
+    """Write the band as CON, with the frame energy and the forces.
 
-    The HDF5 ``gradient`` array is stored in the forces section, with
-    metadata ``vector=gradient``, so a later ``read_con`` recovers the
-    same vectors and the frame energy.
+    The HDF5 ``gradient`` column is the energy gradient, dE/dR. The
+    force on each atom is the negative of that gradient, and that is
+    what the forces section stores.
     """
     import readcon
 
@@ -216,9 +216,9 @@ def write_band(path: Path, band: NebBand, symbols: list[str]) -> None:
                 float(xyz[1]),
                 float(xyz[2]),
                 atom_id=index,
-                fx=float(grad[0]),
-                fy=float(grad[1]),
-                fz=float(grad[2]),
+                fx=float(-grad[0]),
+                fy=float(-grad[1]),
+                fz=float(-grad[2]),
             )
             for index, (symbol, xyz, grad) in enumerate(
                 zip(symbols, positions, gradients, strict=True)
@@ -231,7 +231,6 @@ def write_band(path: Path, band: NebBand, symbols: list[str]) -> None:
         )
         frame.set_energy(float(energy))
         frame.set_neb_bead(int(image_id))
-        frame.set_string_metadata("vector", "gradient")
         frames.append(frame)
     readcon.write_con(str(path), frames)
 
