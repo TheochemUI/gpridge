@@ -151,12 +151,12 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         }
     }
     session = std::make_unique<rgmin::Solver>(method, ctrl.to_control(), dim);
-    // A 0.6 session is created with energy acceptance. That mode does not
-    // consult the roundoff window below, so a rise inside the window is
-    // refused and the fit stays at its start. The 0.5 session default was
-    // no energy acceptance, which is the mode the window is defined for.
-    // This is not the capped eOn step: its default length is 0.2, and a
-    // hyperparameter move is not an atomic displacement.
+    // The roundoff window below is now consulted under every acceptance.
+    // The fit still requests no energy acceptance: that is the mode the
+    // window was defined for, and a 0.6 session is created with energy
+    // acceptance otherwise. This is not the capped eOn step: its default
+    // length is 0.2, and a hyperparameter move is not an atomic
+    // displacement.
     session->set_accept(RGMIN_ACCEPT_NONE);
     // Hyperparameters are not atoms: clear the per-atom cap rgmin installs
     // on a Cartesian session by default.
@@ -304,6 +304,16 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             if (!std::isfinite(report.value) ||
                 !std::isfinite(report.grad_norm) ||
                 report.grad_norm <= ctrl.gtol) {
+                break;
+            }
+            // An unlimited session (max_iterations == 0) is a caller-driven
+            // step loop. rgmin then reports StepTolerance after max(n, 2)
+            // accepted steps whose value stays inside the roundoff window
+            // and whose gradient norm stays inside sqrt(eps) of the step
+            // that opened the run. That step is taken; the fit ends.
+            if (ctrl.max_iterations == 0 &&
+                report.stop == RGMIN_STOP_STEP_TOLERANCE) {
+                step_converged = true;
                 break;
             }
             if (have_previous_objective) {
