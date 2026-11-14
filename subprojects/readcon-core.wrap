@@ -1,7 +1,7 @@
 [wrap-file]
-directory = readcon-core-3718da2a49378e0ab0677d5a0288ffbb3cf85db7
-# readcon-core 0.23.2 plus feat/global-dynamic-tls. The cdylib is built
-# without initial-exec TLS, so dlopen of libgpr_engine.so can load it twice.
-source_url = https://github.com/lode-org/readcon-core/archive/3718da2a49378e0ab0677d5a0288ffbb3cf85db7.tar.gz
-source_filename = readcon-core-3718da2a49378e0ab0677d5a0288ffbb3cf85db7.tar.gz
-source_hash = 44106458f023758b28cfd30d9545dc97ce33c08d326ac42ab46bc6f2d28118d0
+directory = readcon-core-524d878f93539f19e442490c934b53e2d96758db
+# feat/release-0.23.0. The cdylib uses mimalloc's stable
+# local_dynamic_tls feature, so it does not need -Z tls-model.
+source_url = https://github.com/lode-org/readcon-core/archive/524d878f93539f19e442490c934b53e2d96758db.tar.gz
+source_filename = readcon-core-524d878f93539f19e442490c934b53e2d96758db.tar.gz
+source_hash = feaeb33df49e58bea962f3639d0c3593adcec3156bd2a0b140d6327b849f8d3d
