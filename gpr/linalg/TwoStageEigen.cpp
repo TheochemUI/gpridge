@@ -3,11 +3,12 @@
 #include "CanonicalEigen.h"
 
 // These are the Fortran symbols the build linked. EIGEN_USE_LAPACKE selects
-// Eigen's solvers; it does not declare dgeqrf_/dsbevd_ for this file.
+// Eigen's solvers and, from Eigen 5, also declares these entries. dlarft's
+// reflector matrix is const there; the Fortran ABI is unchanged.
 extern "C" {
 void dgeqrf_(int*, int*, double*, int*, double*, double*, int*, int*);
-void dlarft_(char*, char*, int*, int*, double*, int*, const double*, double*,
-             int*);
+void dlarft_(char*, char*, int*, int*, const double*, int*, const double*,
+             double*, int*);
 void dlarfb_(char*, char*, char*, char*, int*, int*, int*, const double*, int*,
              const double*, int*, double*, int*, double*, int*);
 void dsbevd_(char*, char*, int*, int*, double*, int*, double*, double*, int*,
