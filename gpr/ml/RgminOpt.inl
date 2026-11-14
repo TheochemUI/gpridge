@@ -262,8 +262,8 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     bool step_converged = false;
     bool have_previous_objective = false;
     double previous_objective = 0.0;
-    double previous_grad_norm = 0.0;
     std::size_t flat_steps = 0;
+    double flat_best_grad = std::numeric_limits<double>::infinity();
     const std::size_t flat_window = ctrl.memory > 0 ? ctrl.memory : 10;
     double objective_min = std::numeric_limits<double>::infinity();
     double objective_max = -std::numeric_limits<double>::infinity();
@@ -297,30 +297,35 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 objective_min = std::min(objective_min, report.value);
                 objective_max = std::max(objective_max, report.value);
                 // Same flat-objective test as SCG: a step inside
-                // tolerance_func of the range already seen, whose gradient
-                // does not fall, repeats. A finite iteration budget still
-                // spends every step on that plateau.
+                // tolerance_func of the range already seen. On that stretch
+                // the gradient jitters, so the plateau is a run with no new
+                // gradient low. A finite iteration budget still spends every
+                // step on that plateau.
                 const double flat_scale =
                     settings.common.tolerance_func *
                     (1.0 + (objective_max - objective_min));
                 const bool objective_flat =
                     std::abs(report.value - previous_objective) < flat_scale;
-                // A drop inside the same scale is the jitter of a finished
-                // objective. A larger drop is still progress, and resetting
-                // on an ulp would never fill the window.
-                const bool gradient_not_falling =
-                    report.grad_norm + flat_scale >= previous_grad_norm;
-                if (objective_flat && gradient_not_falling)
-                    ++flat_steps;
-                else
+                // On a flat objective the gradient jitters by more than one
+                // step-to-step difference. A new low, lower than the best
+                // gradient of this flat stretch by the same flat scale, is
+                // still progress. Oscillation inside that band is the plateau.
+                if (!objective_flat) {
                     flat_steps = 0;
+                    flat_best_grad = report.grad_norm;
+                } else if (report.grad_norm < flat_best_grad - flat_scale) {
+                    flat_steps = 0;
+                    flat_best_grad = report.grad_norm;
+                } else {
+                    ++flat_steps;
+                    flat_best_grad = std::min(flat_best_grad, report.grad_norm);
+                }
                 if (flat_steps >= flat_window) {
                     step_converged = true;
                     break;
                 }
             }
             previous_objective = report.value;
-            previous_grad_norm = report.grad_norm;
             have_previous_objective = true;
             objective_min = std::min(objective_min, report.value);
             objective_max = std::max(objective_max, report.value);
