@@ -2767,11 +2767,12 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             // along it. The walk meets a zero of its second curvature
             // first, where a one-sided action cannot sign it. The same
             // four-point difference along the two steering modes costs
-            // eight calls. The walk ends when the upper curvature of
-            // the pair is positive beyond its truncation error, and
-            // continues otherwise, so the stencil is not spent on a
-            // point it would refuse. The measurement decides: the
-            // secant model holds the other modes by inference.
+            // eight calls. The walk ends when it resolves the pair as
+            // index one, the second curvature positive beyond its
+            // truncation error, and continues otherwise, so the stencil
+            // is not spent on a point it would refuse. The measurement
+            // decides: the secant model holds the other modes by
+            // inference.
             bool pair_measured = false;
             bool pair_index_one = false;
             if (unresolved > 0.0 && dimer_sep > 0.0) {
@@ -2797,22 +2798,18 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                     std::isfinite(refined.error)) {
                     pair_measured = true;
                     ++pair_checks;
-                    // Only the upper curvature of the pair is judged. The
-                    // secant model need not hold the unstable mode among
-                    // its two lowest after a long walk, and the complete
-                    // stencil finds that mode itself.
                     pair_index_one =
+                        refined.curvatures(0) < 0.0 &&
                         refined.curvatures(1) > std::max(refined.error, 0.0);
-                    log_man << "Measured partitioned RFO: four-point "
-                               "curvatures of the steering pair after step "
-                            << steps << " are " << refined.curvatures(0) << " "
-                            << refined.curvatures(1) << " (error "
-                            << refined.error << "); "
-                            << (pair_index_one
-                                    ? "the upper one is positive, the walk "
-                                      "ends.\n"
-                                    : "the upper one is not resolved positive, "
-                                      "the walk continues.\n");
+                    log_man
+                        << "Measured partitioned RFO: four-point "
+                           "curvatures of the steering pair after step "
+                        << steps << " are " << refined.curvatures(0) << " "
+                        << refined.curvatures(1) << " (error " << refined.error
+                        << "); "
+                        << (pair_index_one ? "index one, the walk ends.\n"
+                                           : "not resolved as index one, the "
+                                             "walk continues.\n");
                     if (!pair_index_one) {
                         Eigen::MatrixXd measured =
                             gpr::optim::completeMeasuredHessian(model, steering,
