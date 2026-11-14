@@ -115,6 +115,7 @@ The flags shared with `gprn` have the same meaning there; see `cli_reference.md`
 | `--dimer-hssvd-analytic-curvature` | `[BOOL]` | bool | dimer-hssvd-analytic-curvature [true\|false] (bare=1) |
 | `--eval-image1-each-phase` | `BOOL` | bool | eval-image1-each-phase {true\|false} |
 | `--convergence-force-norm` | `NORM` | string | `l2`, `linf`, or `max_force_on_atom` selects the force norm used for convergence checks. |
+| `--converged-force` | `EV_PER_A` | float | true-PES force norm that ends the search, in eV/A; overrides `T_dimer` |
 | `--gp-hssvd` | `[BOOL]` | bool | gp-hssvd (stable-basis GP solver); bare or [true\|false] |
 | `--principled-nugget` | `[BOOL]` | bool | scale-aware kernel diagonal regularization; [true\|false] (default=true) |
 | `--gp-subset-failure-escalation` | `[BOOL]` | bool | refit on every retained row after a hyperparameter fit on the farthest-point subset fails to converge; false keeps the subset estimator and escalates only when its objective is not evaluable [true\|false] (default=true) |
