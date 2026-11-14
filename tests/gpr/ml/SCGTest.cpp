@@ -13,9 +13,13 @@
 #include <cstdlib>
 #include <iomanip>
 #include <limits>
+#include <random>
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
+
+#include "gpr/linalg/CanonicalEigen.h"
+#include "gpr/ml/gp/StableBasis.h"
 
 #include "../../../gpr/AtomicDimer.h"
 #include "../../../gpr/ml/MapLBFGS.h"
@@ -3737,6 +3741,57 @@ TEST_F(SCGTest, RgminScgParityRequiresRgAbi)
     SUCCEED();
 }
 #endif /* USE_RGMIN */
+
+TEST(ArrowheadSpectrum, BorderedKernelMatchesAFreshSolve)
+{
+    // One appended row whose leading block is the cached kernel. A full
+    // DSYEVR of the border must keep the same singular values and the
+    // same column space; anything looser changes the HS-SVD basis.
+    constexpr Eigen::Index n = 24;
+    std::mt19937 rng(20261114);
+    std::normal_distribution<double> normal(0.0, 1.0);
+    Eigen::MatrixXd factor(n, n);
+    for (Eigen::Index i = 0; i < n; ++i)
+        for (Eigen::Index j = 0; j < n; ++j)
+            factor(i, j) = normal(rng);
+    Eigen::MatrixXd base = factor * factor.transpose();
+    base.diagonal().array() += 1.0e-3;
+    base = (0.5 * (base + base.transpose())).eval();
+
+    Eigen::VectorXd border(n + 1);
+    for (Eigen::Index i = 0; i < n + 1; ++i) border(i) = 0.1 * normal(rng);
+    Eigen::MatrixXd grown = Eigen::MatrixXd::Zero(n + 1, n + 1);
+    grown.topLeftCorner(n, n) = base;
+    grown.col(n) = border;
+    grown.row(n) = border.transpose();
+    grown(n, n) = 1.0 + std::abs(border(n));
+    grown = (0.5 * (grown + grown.transpose())).eval();
+
+    gpr::StableBasisND prefix;
+    ASSERT_TRUE(prefix.factorizeKernelLapackRrr(base, /*sv_rtol=*/0.0));
+    const int solves = prefix.lapackRrrFullSolvesForTesting();
+    ASSERT_EQ(solves, 1);
+    ASSERT_TRUE(prefix.factorizeKernelLapackRrr(grown, /*sv_rtol=*/0.0));
+    EXPECT_EQ(prefix.lapackRrrExtensionsForTesting(), 1);
+    EXPECT_EQ(prefix.lapackRrrFullSolvesForTesting(), solves);
+
+    gpr::StableBasisND fresh;
+    ASSERT_TRUE(fresh.factorizeKernelLapackRrr(grown, /*sv_rtol=*/0.0));
+    ASSERT_EQ(prefix.rank(), fresh.rank());
+    ASSERT_EQ(prefix.rank(), n + 1);
+    const double scale = grown.cwiseAbs().maxCoeff();
+    const double tol = 1024.0 * std::sqrt(static_cast<double>(n + 1)) *
+                       gpr::linalg::symmetricBackwardError(n + 1, scale);
+    const double sv_diff =
+        (prefix.singularValues() - fresh.singularValues()).cwiseAbs().maxCoeff();
+    const Eigen::MatrixXd prefix_proj =
+        prefix.leftSingularVectors() * prefix.leftSingularVectors().transpose();
+    const Eigen::MatrixXd fresh_proj =
+        fresh.leftSingularVectors() * fresh.leftSingularVectors().transpose();
+    const double proj_diff = (prefix_proj - fresh_proj).norm();
+    EXPECT_LE(sv_diff, tol) << sv_diff << " tol " << tol;
+    EXPECT_LE(proj_diff, tol) << proj_diff << " tol " << tol;
+}
 
 } /* namespace tests */
 } /* namespace gpr */
