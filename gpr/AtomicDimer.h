@@ -274,6 +274,30 @@ resolvedPointKeepsTheSurrogateWalk(DimerResidualGlobalizationAction action,
 /// predicted-versus-measured force error and energy error are each within
 /// their own scale. A missing comparison, or an error past its scale,
 /// leaves the configured distance unchanged.
+/// Displacement on which the curvature changes the force by one posterior
+/// standard deviation. A shorter step is inside the noise of the model.
+[[nodiscard]] inline double posteriorResolvedStep(double force_sigma,
+                                                  double curvature) noexcept
+{
+    if (!(std::isfinite(force_sigma) && force_sigma > 0.0)) return 0.0;
+    if (!(std::isfinite(curvature) && curvature != 0.0)) return 0.0;
+    return force_sigma / std::abs(curvature);
+}
+
+/// Radius after a rejected trial. The shrink is undone up to the posterior
+/// resolution, and never past the displacement that failed.
+[[nodiscard]] inline double rejectedTrialRadius(double shrunk,
+                                                double displacement,
+                                                double force_sigma,
+                                                double curvature) noexcept
+{
+    const double resolved = posteriorResolvedStep(force_sigma, curvature);
+    if (!(std::isfinite(shrunk) && shrunk >= 0.0)) return shrunk;
+    if (!(std::isfinite(displacement) && displacement > shrunk)) return shrunk;
+    if (!(resolved > shrunk)) return shrunk;
+    return std::min(resolved, displacement);
+}
+
 [[nodiscard]] inline double modelAgreementTrustDistance(
     double configured, double length_scale, double force_error,
     double force_scale, double energy_error, double energy_scale) noexcept
