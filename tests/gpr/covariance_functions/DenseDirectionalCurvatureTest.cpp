@@ -9,11 +9,11 @@
 
 namespace {
 
-bool agrees(double relative, const char* what)
+bool agrees(double relative, const char* what, double bound = 1e-10)
 {
-    const bool ok = std::isfinite(relative) && relative <= 1e-10;
-    std::cout << what << " relative " << relative << (ok ? " ok" : " FAIL")
-              << '\n';
+    const bool ok = std::isfinite(relative) && relative <= bound;
+    std::cout << what << " relative " << relative << " bound " << bound
+              << (ok ? " ok" : " FAIL") << '\n';
     return ok;
 }
 
@@ -105,8 +105,21 @@ int main()
             gpr::tests::relativeMaxAbs(tile_gradient, dense_gradient);
         const double curvature_gap =
             gpr::tests::relativeMaxAbs(tile_curvature, dense_curvature);
-        const bool ok = agrees(gradient_gap, "NLML gradient") &&
-                        agrees(curvature_gap, "directional curvature");
+        // The two assemblies sum the same pair terms of a covariance entry
+        // in different orders, so an entry differs by the rounding of that
+        // sum: sqrt(pairs) units in the last place of the kernel magnitude.
+        // The curvature contracts those entries with the inverse covariance,
+        // whose scale is one over the noise variance. That product is the
+        // resolution of the comparison; the bound is no tighter.
+        const double pair_terms =
+            0.5 * static_cast<double>(kAtoms) * static_cast<double>(kAtoms - 1);
+        const double curvature_bound =
+            std::sqrt(pair_terms) * std::numeric_limits<double>::epsilon() *
+            tiles.getSexpAtCovarianceFunction().getMagnSigma2() /
+            tiles.getLikGaussian().getSigma2();
+        const bool ok =
+            agrees(gradient_gap, "NLML gradient") &&
+            agrees(curvature_gap, "directional curvature", curvature_bound);
         return ok ? 0 : 1;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
