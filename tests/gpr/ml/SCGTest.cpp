@@ -2943,21 +2943,39 @@ TEST_F(SCGTest, PosteriorResolvedStepIsForceSigmaOverCurvature)
     EXPECT_EQ(
         atmd::posteriorResolvedStep(0.5, std::numeric_limits<double>::quiet_NaN()),
         0.0);
-    // Error inside the posterior and the resolution strictly inside the
-    // failed step: hold at the resolution. A resolution at or beyond that
-    // step, an error past the posterior, or a near-zero curvature leaves
-    // the shrink in place. Restoring the failed displacement is the hold
-    // that reopens a refused step.
+    // Error inside the posterior and the resolution inside the failed step:
+    // undo the shrink up to the resolution. Error past the posterior undoes
+    // only the fraction sigma/error.
     EXPECT_DOUBLE_EQ(
         atmd::rejectedTrialRadius(0.03, 0.20, 0.40, -4.0, 0.20), 0.10);
     EXPECT_DOUBLE_EQ(
-        atmd::rejectedTrialRadius(0.03, 0.10, 0.20, -4.0, 0.10), 0.05);
+        atmd::rejectedTrialRadius(0.03, 0.20, 0.20, -4.0, 0.10), 0.05);
     EXPECT_DOUBLE_EQ(
-        atmd::rejectedTrialRadius(0.03, 0.10, 0.40, -4.0, 0.20), 0.03);
+        atmd::rejectedTrialRadius(0.03, 0.20, 0.20, -4.0, 0.40), 0.04);
+    // Resolution beyond the step, and the curvature does not cover the
+    // worsening: the shrink stands. A near-zero curvature does not reopen
+    // the failed displacement either.
     EXPECT_DOUBLE_EQ(
-        atmd::rejectedTrialRadius(0.03, 0.10, 4.0, -1e-8, 1.0), 0.03);
-    EXPECT_DOUBLE_EQ(
-        atmd::rejectedTrialRadius(0.03, 0.20, 0.20, -4.0, 0.30), 0.03);
+        atmd::rejectedTrialRadius(0.03, 0.10, 0.40, -1.0, 0.20, 0.50), 0.03);
+    EXPECT_NEAR(
+        atmd::rejectedTrialRadius(0.03, 0.10, 4.0, -1e-8, 1.0, 0.2), 0.03,
+        1e-9);
+    // Worsening inside one sigma and |curvature| * displacement covers it,
+    // and the step carried its own residual: put the radius back.
+    // 0.033, 0.067, sigma 1.5, curvature -14, error 3, increase 0.74.
+    EXPECT_NEAR(atmd::rejectedTrialRadius(0.033, 0.067, 1.5, -14.0, 3.0, 0.74,
+                                          false),
+                0.067, 1e-12);
+    // The same coverage on a step that left a larger residual on a
+    // transverse mode than on the modes it moved: the radius did not bound
+    // that residual, so the shrink stands. 0.0125, 0.025, sigma 0.207,
+    // curvature -7.58, error 0.391, increase 0.061.
+    EXPECT_NEAR(atmd::rejectedTrialRadius(0.0125, 0.02507, 0.207, -7.582, 0.391,
+                                          0.061, true),
+                0.0125, 1e-12);
+    EXPECT_NEAR(atmd::rejectedTrialRadius(0.0125, 0.02507, 0.207, -7.582, 0.391,
+                                          0.061, false),
+                0.02507, 1e-12);
 }
 
 TEST_F(SCGTest, HermiteCartesianActionCancelsOppositeWeights)
