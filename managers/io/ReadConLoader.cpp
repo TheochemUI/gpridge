@@ -239,21 +239,10 @@ void initializeAtomsConfiguration(
 std::array<double, 9> cellMatrixFromLengthsAndAngles(
     const std::array<double, 3>& cell, const std::array<double, 3>& angles)
 {
-    std::array<double, 9> m{};
-
-    // Exactly-90-degree cells keep the bit-exact diagonal box.
-    // mi_cell_from_con_box evaluates cos(pi/2), and those leftovers
-    // (~1e-16) would stop cellIsVacuumBox from recognising the 25 A
-    // Baker box. minimage does not offer a bit-exact orthogonal branch.
-    if (angles[0] == 90.0 && angles[1] == 90.0 && angles[2] == 90.0) {
-        m[0] = cell[0];
-        m[4] = cell[1];
-        m[8] = cell[2];
-        return m;
-    }
-
+    // An angle that compares equal to 90 is an exact zero cosine, so
+    // the 25 A Baker box stays the diagonal cellIsVacuumBox recognises.
     mi_cell box{};
-    if (mi_cell_from_con_box(cell.data(), angles.data(), &box) != 0) {
+    if (mi_cell_from_con_box_exact(cell.data(), angles.data(), &box) != 0) {
         const char* msg = mi_last_error();
         throw std::invalid_argument(msg ? std::string(msg)
                                         : "minimage: con box failed");
