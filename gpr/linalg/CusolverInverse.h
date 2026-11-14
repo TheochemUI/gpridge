@@ -15,7 +15,7 @@
  * linear-regression normal equations. Routing that small dense solve onto
  * the GPU is what makes the RFF path cheap for the large-molecule cells
  * (dim ~ 60, design rows ~ 7000+) whose exact dual-kernel eigensolve is
- * the campaign bottleneck (gpr_optim-13rv): RFF collapses the rank-6000
+ * the campaign bottleneck: RFF collapses the rank-6000
  * eigensolve to a D_rff-sized Cholesky, and this operator puts that
  * Cholesky on the A100.
  *

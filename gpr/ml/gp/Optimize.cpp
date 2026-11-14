@@ -3507,7 +3507,7 @@ void GaussianProcessRegression::updateModelWithFullData(
 
     // RFF scale cutoff. Above n_design >= 2*D_rff the exact dual-kernel
     // eigensolve (O(rank^3) per outer; the rank-6000 hermes_123
-    // bottleneck, gpr_optim-13rv) is replaced by the RFF Bayesian linear
+    // bottleneck) is replaced by the RFF Bayesian linear
     // regression (O(N D D_rff + D_rff^3), self-contained on the raw
     // targets via its own BLR precision). The RFF model then supplies
     // BOTH the predict mean and variance, so the eigensolve is skipped

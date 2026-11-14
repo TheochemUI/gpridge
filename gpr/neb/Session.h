@@ -916,8 +916,8 @@ struct ActiveLearningSession {
 
     /// SCG refit cadence: full hyperparameter refits run every this
     /// many training-set appends, for every model profile. Default 5
-    /// is the Baker-measured value; ActiveGP makes the knob explicit
-    /// (gpr_optim-53b5 item 4). Zero means refit on every refresh.
+    /// is the Baker-measured value; ActiveGP makes the knob explicit.
+    /// Zero means refit on every refresh.
     void setRefitTrainingRevisions(std::uint64_t revisions) noexcept
     {
         refit_training_revisions_ = revisions;

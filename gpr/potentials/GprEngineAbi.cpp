@@ -3,7 +3,7 @@
 // See LICENSE for details.
 //
 // libgpr_engine.so: the learning GP behind the generic rgpot engine C
-// ABI (gpr_optim-trg7). A host that can dlopen a potential plugin --
+// ABI. A host that can dlopen a potential plugin --
 // eOn through GenericEngineLoader, ASE through the rgpot bindings --
 // gets learn-on-the-fly with no loop ownership and no knowledge of
 // the GP: it supplies the oracle through the callbacks struct and

@@ -19,7 +19,7 @@ class ActiveLearningSession;
 
 namespace pot {
 
-/// Frozen-or-live GP surface as a PotentialWrapper (gpr_optim-ls8r).
+/// Frozen-or-live GP surface as a PotentialWrapper.
 ///
 /// Mean energy and gradient come from the cached factorization. Energy
 /// variance uses tryGateEnergyVariance (cheap Pmat) and falls back to
