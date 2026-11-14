@@ -3031,7 +3031,7 @@ TEST_F(SCGTest, optInLeaveOneOutObjectiveRoutesThroughOptimizer)
     EXPECT_NEAR(data.model.hssvdBasisConditionNumberForTesting(), 1.0, 1.0e-8);
     EXPECT_FALSE(data.model.failedOptim());
 
-    // WR 5.9 is the NLML Hessian. LOO must not consume it (gpr_optim-8gil).
+    // WR 5.9 is the NLML Hessian. LOO must not consume it.
     double loo_curvature = 0.0;
     ASSERT_FALSE(data.model.evaluateDirectionalCurvature(
         data.x_ind, data.x, data.y, data.w, loo_curvature));

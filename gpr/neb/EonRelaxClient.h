@@ -17,8 +17,7 @@ class GprMeanPotential;
 namespace gpr {
 namespace neb {
 
-/// dlopen client for the eOn tier-2 relaxation engine
-/// (gpr_optim-u243, peel step 3 of gpr_optim-11yy): the host hands a
+/// dlopen client for the eOn tier-2 relaxation engine: the host hands a
 /// band and a surface callback to eOn, which owns NudgedElasticBand /
 /// MinModeSaddleSearch. The GP stays the surface; the saddle
 /// mechanics leave the tree.

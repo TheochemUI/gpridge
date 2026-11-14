@@ -6,8 +6,6 @@ and that existing smoke command lines continue to reach main() logic
 
 These tests drive the *real built native binaries* via subprocess only.
 No production CLI code (main*.cpp etc) may be touched until these are red.
-
-See: gpr_optim-sdvs, gpr_optim-e97k (plan), acceptance in task.
 """
 
 from __future__ import annotations

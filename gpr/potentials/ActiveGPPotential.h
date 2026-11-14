@@ -13,7 +13,7 @@
 namespace pot {
 
 /// The learning surrogate as an rgpot potential wrapping an rgpot
-/// potential (gpr_optim-trg7).
+/// potential.
 ///
 /// ActiveGP already carries the learn-on-the-fly semantics, but it
 /// takes its oracle as a raw callback and answers on a raw-pointer

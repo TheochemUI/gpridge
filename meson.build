@@ -1440,7 +1440,7 @@ gpr_optim_dep = declare_dependency(
 
 # libgpr_engine.so: the learning GP behind the generic rgpot engine C
 # ABI, so eOn (GenericEngineLoader) and ASE (rgpot bindings) can hold
-# the surrogate as an ordinary potential (gpr_optim-trg7).
+# the surrogate as an ordinary potential.
 # The engine's PotentialSpec schema is carried by rgpot's dependency.
 gpr_engine_deps = gpr_optim_deps
 

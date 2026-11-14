@@ -10,7 +10,7 @@
  * on the GPR critical path: the rank-N dual-kernel HS-SVD eigensolve that
  * StableBasisND runs once per outer iteration. For the large-molecule cells
  * (dim ~ 60, design rows ~ 7000, rank ~ 6000) that eigensolve is the campaign
- * bottleneck (gpr_optim-13rv) and dominates wall time; cusolverDnDsyevd moves
+ * bottleneck and dominates wall time; cusolverDnDsyevd moves
  * it onto the A100 with no change to the math (same all-eigenpairs ascending
  * decomposition as Eigen SelfAdjointEigenSolver / LAPACK dsyevr range 'A').
  *
