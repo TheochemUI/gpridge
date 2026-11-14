@@ -3,6 +3,7 @@
 // See LICENSE for details.
 
 #include "GPNEB.h"
+#include "SubstrateFactor.h"
 #include "VibrationalIndexGate.h"
 
 #include "../auxiliary/ForceNorm.h"
@@ -17774,7 +17775,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         double shift = 0.0;
         for (int attempt = 0; attempt < 10; ++attempt) {
             if (shift > 0.0) H.diagonal().array() += shift;
-            llt.compute(H);
+            llt = factorSubstrate(H);
             ++far_factorisations;
             if (llt.info() == Eigen::Success) return true;
             shift = shift > 0.0 ? shift : 0.5;
@@ -17827,7 +17828,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         double shift = 0.0;
         for (int attempt = 0; attempt < 10; ++attempt) {
             if (shift > 0.0) H.diagonal().array() += shift;
-            far_llt.compute(H);
+            far_llt = factorSubstrate(H);
             ++far_factorisations;
             if (far_llt.info() == Eigen::Success) {
                 far_hessian_ready = true;
