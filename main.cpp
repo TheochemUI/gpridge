@@ -240,7 +240,7 @@ void setUpProblemFromCon(
     const char* seed_archive_dir = nullptr,
     const char* environment_types_path = nullptr, bool check_gradient = false,
     bool gp_nonperiodic = false, const char* curvature_mode = nullptr,
-    int report_level_override = -1)
+    int report_level_override = -1, bool seed_con_forces = false)
 {
     // Load parameters
 #ifdef USE_CAPNP
@@ -441,8 +441,8 @@ void setUpProblemFromCon(
 #else
     (void)seed_archive_dir;
 #endif
-    if (con_measurement.complete && con_forces.size() == R_init.cols() &&
-        con_forces.allFinite()) {
+    if (seed_con_forces && con_measurement.complete &&
+        con_forces.size() == R_init.cols() && con_forces.allFinite()) {
         bool already = false;
         for (Eigen::Index row = 0; row < init_observations.R.rows(); ++row) {
             if (init_observations.R.cols() == con_forces.size() &&
@@ -521,6 +521,7 @@ struct CliArgs {
     bool gp_fit_full_data = false;
     bool gp_fit_check_gradient = false;
     bool gp_nonperiodic = false;
+    bool gp_seed_con_forces = false;
     bool dimer_project_rotations = true;
     // --dimer-index-recovery: measure the Hessian index at a force-converged
     // point inside the search and leave a higher-index point. With false the
@@ -853,6 +854,18 @@ CliArgs parseCli(int argc, char** argv)
                          "and type per row")
                    .handler([&](std::string_view value) {
                        args.gp_environment_types = value;
+                   }));
+    parser.add(Option("--gp-seed-con-forces")
+                   .argName("BOOL")
+                   .help("seed training from a finite energy and a complete "
+                         "force section already stored in the input CON. "
+                         "Default false: the oracle evaluates that geometry, "
+                         "which is what a geometry-only CON does.")
+                   .handler([&](std::string_view value) {
+                       if (value != "true" && value != "false")
+                           throw std::invalid_argument(
+                               "--gp-seed-con-forces expects true or false");
+                       args.gp_seed_con_forces = value == "true";
                    }));
     parser.add(Option("--gp-nonperiodic")
                    .argName("BOOL")
@@ -3524,7 +3537,8 @@ static int runGprd(int argc, char** argv)
             &archive_box, nullableCStr(cli.gp_seed_archive),
             nullableCStr(cli.gp_environment_types), cli.gp_fit_check_gradient,
             cli.gp_nonperiodic, nullableCStr(cli.curvature_mode),
-            cli.report_level_provided ? cli.report_level : -1);
+            cli.report_level_provided ? cli.report_level : -1,
+            cli.gp_seed_con_forces);
         std::copy_n(parameters.cell_dimensions.value, validation_cell.size(),
                     validation_cell.begin());
         applyGpCliOptions(cli, atomic_dimer);
