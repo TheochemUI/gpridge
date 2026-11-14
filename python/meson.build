@@ -48,6 +48,7 @@ py.install_sources(
 py.install_sources(
     'gpr_optim/neb/__init__.py',
     'gpr_optim/neb/_driver.py',
+    'gpr_optim/neb/_local.py',
     subdir: 'gpr_optim/neb',
 )
 py.install_sources(
