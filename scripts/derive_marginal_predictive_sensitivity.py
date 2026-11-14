@@ -4,7 +4,7 @@
 # dependencies = ["sympy>=1.12", "numpy>=1.26"]
 # ///
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Theochem @ Haskoli Islands
+# Copyright (c) gpridge developers
 """Predictive-mean sensitivity and a local hyperparameter variance correction.
 
 For a fixed training target y and hyperparameters theta,

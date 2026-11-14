@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT
- * Copyright (c) 2026 Theochem @ Haskoli Islands
+ * Copyright (c) gpridge developers
  * See LICENSE for details.
  *
  * The C API calls the search tests leave out, from a C99 translation unit:

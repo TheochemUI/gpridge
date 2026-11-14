@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 //
 // End-to-end gprn searches on Lennard-Jones toy systems (sigma = 1 A). The
 // binary runs in its own process (GPRN_BIN), so each search starts from a

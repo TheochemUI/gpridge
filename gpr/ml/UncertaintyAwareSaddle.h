@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 //
 // UA-NEB and UA-Dimer: geometry-preserving saddle search under anisotropic
 // force uncertainty. Yu and Wang, DOI 10.48550/arxiv.2605.24401.

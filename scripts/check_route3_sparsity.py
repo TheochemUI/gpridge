@@ -4,7 +4,7 @@
 # dependencies = ["numpy>=1.26"]
 # ///
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Theochem @ Haskoli Islands
+# Copyright (c) gpridge developers
 """Route 3 premise check: is the inverse Cholesky of the SE kernel actually sparse?
 
 Schaefer-Katzfuss-Owhadi sparse Cholesky (doi:10.1137/20M1336254) gives

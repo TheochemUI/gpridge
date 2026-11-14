@@ -5,7 +5,7 @@ Version: 0.6.0
 Authors@R: c(
     person("Rohit", "Goswami", email = "rgoswami@ieee.org",
            role = c("aut", "cre")),
-    person("Theochem", role = "cph"))
+    person("gpridge developers", role = "cph"))
 Description: Calls the installed gpr_optim C library to train a Gaussian
     process on energies and gradients and to run dimer and nudged elastic
     band searches. The solvers stay in libgpr_optim. This package passes

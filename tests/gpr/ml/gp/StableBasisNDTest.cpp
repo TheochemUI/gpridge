@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 //
 // Catch2 validation of the gradient-enhanced, d-dimensional HS-SVD stable basis
 // StableBasisND (mirrors scripts/hssvd_gradient_prototype.py). Covers: cond

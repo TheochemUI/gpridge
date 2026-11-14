@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem
+// Copyright (c) gpridge developers
 #pragma once
 
 // C ABI of libgpr_scheme2_cuda.so, the device half of the INT8 Scheme II

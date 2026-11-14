@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem
+// Copyright (c) gpridge developers
 #pragma once
 
 // Ozaki Scheme II for the predict contraction: scale each term to an integer

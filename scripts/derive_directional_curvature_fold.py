@@ -4,7 +4,7 @@
 # dependencies = ["sympy>=1.12", "numpy>=1.26"]
 # ///
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Theochem @ Haskoli Islands
+# Copyright (c) gpridge developers
 """Derive the HS-SVD eigenbasis fold of the directional NLML curvature.
 
 The MAP optimizer's exact NLML Hessian (cacheObjectiveStationarityHessian ->

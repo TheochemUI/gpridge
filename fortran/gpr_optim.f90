@@ -1,5 +1,5 @@
 ! SPDX-License-Identifier: MIT
-! Copyright (c) 2022 Theochem @ Haskoli Islands
+! Copyright (c) gpridge developers
 !
 ! Ergonomic Fortran module for gpr_optim.
 ! Wraps the C API with derived types, type-bound procedures, and finalizers.

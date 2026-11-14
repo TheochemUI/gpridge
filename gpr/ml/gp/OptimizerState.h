@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 #ifndef GPR_ML_GP_OPTIMIZER_STATE_H_

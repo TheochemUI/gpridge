@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Theochem @ Haskoli Islands
+# Copyright (c) gpridge developers
 # See LICENSE for details.
 """
 Generate figures for the JCIM paper comparing uncertainty-quantification
