@@ -5,6 +5,10 @@ url = https://github.com/OmniPotentRPC/rgmin.git
 # rgmin_lbfgs_direction is unchanged. The caller-rho push is
 # rgmin_lbfgs_pairs_push_rho; the plain push is the 0.6.0 call.
 revision = 029006303aa6d400cfc96765c1c8b43c7c060b1e
+# The pin's C callback passes (fn, user) into a method that takes
+# HighsCallback. Bind them so the highs feature gpridge already
+# requests still compiles. This does not change the L-BFGS direction.
+diff_files = rgmin/highs-callback.patch
 
 [provide]
 dependency_names = rgmin
