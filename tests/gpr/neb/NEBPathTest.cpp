@@ -1527,4 +1527,113 @@ TEST(NEBPathTest, MolecularTangentsForcesAndSpacingAreFrameCovariant)
     EXPECT_NEAR(path.maxSpacingDeviation(), 0.0, 1e-12);
 }
 
+namespace {
+
+// Four images in the plane: coordinate 0 carries the reaction, coordinate 1
+// is a spectator. The energies rise along the band, so every interior
+// tangent is the forward chord and no image climbs.
+gpr::neb::NEBPath spectatorBand(double spring_constant)
+{
+    Eigen::VectorXd initial(2), final_state(2);
+    initial << 0.0, 0.0;
+    final_state << 3.0, 0.0;
+    gpr::neb::NEBPath path(initial, final_state, 2, spring_constant);
+    path.setSpringBounds(spring_constant, spring_constant);
+    path.setEnergyWeightedSprings(false);
+    path.image(1).positions << 0.8, 0.3;
+    path.image(2).positions << 2.0, -0.2;
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = static_cast<double>(i);
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+    path.image(1).gradient << 0.7, -0.4;
+    path.image(2).gradient << -0.2, 0.9;
+    return path;
+}
+
+}  // namespace
+
+TEST(NEBPathTest, SpringCoordinatesCarryTheSpringAndSpectatorsTheTrueForce)
+{
+    const double k = 2.0;
+    auto path = spectatorBand(k);
+    path.setSpringCoordinates({0});
+    path.computeNEBForces();
+
+    // Image 1: the tangent is the whole forward chord, the spring reads
+    // the reaction coordinate alone and pushes along it alone.
+    Eigen::Vector2d chord(2.0 - 0.8, -0.2 - 0.3);
+    const Eigen::Vector2d tau = chord.normalized();
+    const Eigen::Vector2d gradient(0.7, -0.4);
+    const Eigen::Vector2d perpendicular = -gradient + gradient.dot(tau) * tau;
+    const double spring = k * ((2.0 - 0.8) - (0.8 - 0.0));
+    EXPECT_NEAR(path.nebForce(1)(0), perpendicular(0) + spring, 1e-14);
+    EXPECT_NEAR(path.nebForce(1)(1), perpendicular(1), 1e-14);
+
+    // The default spring reads the whole chord and pushes the spectator.
+    auto whole = spectatorBand(k);
+    whole.computeNEBForces();
+    const double whole_spring =
+        k * (chord.norm() - Eigen::Vector2d(0.8, 0.3).norm());
+    EXPECT_NEAR(whole.nebForce(1)(1), perpendicular(1) + whole_spring * tau(1),
+                1e-14);
+    EXPECT_GT(std::abs(whole.nebForce(1)(1) - path.nebForce(1)(1)), 1e-2);
+}
+
+TEST(NEBPathTest, SpringCoordinatesBalanceOnTheirOwnDisplacement)
+{
+    auto path = spectatorBand(2.0);
+    // Equal steps of the reaction coordinate, unequal whole chords, and a
+    // gradient along the tangent: the band is stationary on the spring
+    // coordinates and is not on the whole chord.
+    path.image(1).positions << 1.0, 0.3;
+    path.image(2).positions << 2.0, -0.2;
+    const Eigen::Vector2d tau =
+        Eigen::Vector2d(2.0 - 1.0, -0.2 - 0.3).normalized();
+    path.image(1).gradient = 0.6 * tau;
+    path.setSpringCoordinates({0});
+    path.computeNEBForces();
+    EXPECT_NEAR(path.nebForce(1).norm(), 0.0, 1e-14);
+
+    path.setSpringCoordinates({});
+    path.computeNEBForces();
+    EXPECT_GT(path.nebForce(1).norm(), 1e-2);
+}
+
+TEST(NEBPathTest, EverySpringCoordinateReproducesTheWholeChord)
+{
+    auto restricted = spectatorBand(2.0);
+    auto whole = spectatorBand(2.0);
+    restricted.setSpringCoordinates({1, 0});
+    restricted.computeNEBForces();
+    whole.computeNEBForces();
+    for (int i = 1; i <= 2; ++i)
+        EXPECT_NEAR((restricted.nebForce(i) - whole.nebForce(i)).norm(), 0.0,
+                    1e-14);
+    EXPECT_EQ(restricted.springCoordinates(),
+              (std::vector<Eigen::Index>{0, 1}));
+}
+
+TEST(NEBPathTest, SpringCoordinatesWithoutTangentComponentCarryNoSpring)
+{
+    auto path = spectatorBand(2.0);
+    // The forward chord of image 1 has no component on coordinate 1.
+    path.image(1).positions << 0.8, 0.3;
+    path.image(2).positions << 2.0, 0.3;
+    path.setSpringCoordinates({1});
+    path.computeNEBForces();
+    const Eigen::Vector2d gradient(0.7, -0.4);
+    EXPECT_NEAR(path.nebForce(1)(0), 0.0, 1e-14);
+    EXPECT_NEAR(path.nebForce(1)(1), -gradient(1), 1e-14);
+}
+
+TEST(NEBPathTest, SpringCoordinatesRejectRepeatedAndForeignIndices)
+{
+    auto path = spectatorBand(2.0);
+    EXPECT_THROW(path.setSpringCoordinates({0, 0}), std::invalid_argument);
+    EXPECT_THROW(path.setSpringCoordinates({2}), std::invalid_argument);
+    EXPECT_THROW(path.setSpringCoordinates({-1}), std::invalid_argument);
+    EXPECT_TRUE(path.springCoordinates().empty());
+}
+
 }  // namespace
