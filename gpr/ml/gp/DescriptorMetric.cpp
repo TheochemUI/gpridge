@@ -18,6 +18,17 @@
 #include "../../structures/Structures.h"
 #include "../GaussianProcessRegression.h"
 
+#ifdef USE_RGMIN
+#include <rgmin.h>
+// ABI 41 declares the manifold handle. fb3a852 is minor 36 and keeps the
+// local retraction below; a header that declares the handle takes the
+// rgmin step instead.
+#if defined(RGMIN_ABI_VERSION_MINOR) && RGMIN_ABI_VERSION_MINOR >= 41
+#include <rgmin/optimize.hpp>
+#define GPR_HAVE_RGMIN_MANIFOLD 1
+#endif
+#endif
+
 namespace gpr {
 namespace {
 
@@ -653,6 +664,96 @@ bool metricEuclideanGradient(SexpatCF& kernel, const Coord& positions,
     return gU.allFinite() && gS.allFinite();
 }
 
+#ifdef GPR_HAVE_RGMIN_MANIFOLD
+void packMetricPoint(const Eigen::MatrixXd& U, const Eigen::MatrixXd& S,
+                     std::vector<double>& packed)
+{
+    const Eigen::Index n = U.rows();
+    const Eigen::Index k = U.cols();
+    packed.resize(static_cast<std::size_t>(n * k + k * k));
+    std::copy(U.data(), U.data() + n * k, packed.begin());
+    std::copy(S.data(), S.data() + k * k, packed.begin() + n * k);
+}
+
+void unpackMetricPoint(const std::vector<double>& packed, Eigen::Index n,
+                       Eigen::Index k, Eigen::MatrixXd& U, Eigen::MatrixXd& S)
+{
+    U.resize(n, k);
+    S.resize(k, k);
+    std::copy(packed.begin(), packed.begin() + n * k, U.data());
+    std::copy(packed.begin() + n * k, packed.end(), S.data());
+}
+
+#endif
+
+#ifdef GPR_HAVE_RGMIN_MANIFOLD
+// Stiefel QR times log-Euclidean SPD. The L-BFGS direction is the
+// Euclidean two-loop product, so the step is the handle's own
+// retraction of -t times its Riemannian gradient, not that direction.
+rgmin::Manifold metricProduct(Eigen::Index n, Eigen::Index k)
+{
+    auto frame = rgmin::Manifold::stiefel(static_cast<std::size_t>(n),
+                                          static_cast<std::size_t>(k),
+                                          RGMIN_STIEFEL_QR);
+    auto spd = rgmin::Manifold::spd(static_cast<std::size_t>(k),
+                                    RGMIN_SPD_LOG_EUCLIDEAN);
+    return rgmin::Manifold::product(frame, spd);
+}
+
+bool rgminRiemannianGradient(const Eigen::MatrixXd& U, const Eigen::MatrixXd& S,
+                             const Eigen::MatrixXd& gU, const Eigen::MatrixXd& gS,
+                             Eigen::MatrixXd& rU, Eigen::MatrixXd& rS)
+{
+    try {
+        const auto product = metricProduct(U.rows(), U.cols());
+        std::vector<double> x, egrad, rgrad(product.len());
+        packMetricPoint(U, S, x);
+        packMetricPoint(gU, symmetrize(gS), egrad);
+        product.egrad_to_rgrad(x.data(), egrad.data(), rgrad.data());
+        unpackMetricPoint(rgrad, U.rows(), U.cols(), rU, rS);
+    } catch (const std::exception&) {
+        return false;
+    }
+    return rU.allFinite() && rS.allFinite();
+}
+
+bool rgminRetract(const Eigen::MatrixXd& U, const Eigen::MatrixXd& S,
+                  const Eigen::MatrixXd& rU, const Eigen::MatrixXd& rS,
+                  double step, Eigen::MatrixXd& U_new, Eigen::MatrixXd& S_new)
+{
+    try {
+        const auto product = metricProduct(U.rows(), U.cols());
+        std::vector<double> x, tangent, y(product.len());
+        packMetricPoint(U, S, x);
+        packMetricPoint(rU, rS, tangent);
+        for (double& entry: tangent) entry *= -step;
+        product.retract(x.data(), tangent.data(), y.data());
+        unpackMetricPoint(y, U.rows(), U.cols(), U_new, S_new);
+    } catch (const std::exception&) {
+        return false;
+    }
+    return U_new.allFinite() && S_new.allFinite();
+}
+
+bool rgminTransport(const Eigen::MatrixXd& U, const Eigen::MatrixXd& S,
+                    const Eigen::MatrixXd& U_new, const Eigen::MatrixXd& S_new,
+                    Eigen::MatrixXd& momentum_U, Eigen::MatrixXd& momentum_S)
+{
+    try {
+        const auto product = metricProduct(U.rows(), U.cols());
+        std::vector<double> from, to, tangent, out(product.len());
+        packMetricPoint(U, S, from);
+        packMetricPoint(U_new, S_new, to);
+        packMetricPoint(momentum_U, momentum_S, tangent);
+        product.transport(from.data(), to.data(), tangent.data(), out.data());
+        unpackMetricPoint(out, U.rows(), U.cols(), momentum_U, momentum_S);
+    } catch (const std::exception&) {
+        return false;
+    }
+    return momentum_U.allFinite() && momentum_S.allFinite();
+}
+#endif
+
 }  // namespace
 
 void GaussianProcessRegression::setDescriptorMetricRank(int rank) noexcept
@@ -725,7 +826,9 @@ void GaussianProcessRegression::fitDescriptorMetric(
     const double baseline =
         evaluateEnergy(parameters, design, channels, targets);
     if (!std::isfinite(baseline)) return;
+#ifndef GPR_HAVE_RGMIN_MANIFOLD
     constexpr SpdGeometry geometry = SpdGeometry::LogEuclidean;
+#endif
     double last = baseline;
     bool improved = false;
     for (int step = 0; step < 6; ++step) {
@@ -753,10 +856,16 @@ void GaussianProcessRegression::fitDescriptorMetric(
                                      weight, gU, gS)) {
             break;
         }
-        const Eigen::MatrixXd direction_U =
-            stiefelProject(descriptor_metric_.U, gU);
-        const Eigen::MatrixXd direction_S = spdRiemannianGradient(
-            descriptor_metric_.S, gS, geometry);
+        Eigen::MatrixXd direction_U, direction_S;
+#ifdef GPR_HAVE_RGMIN_MANIFOLD
+        if (!rgminRiemannianGradient(descriptor_metric_.U, descriptor_metric_.S,
+                                     gU, gS, direction_U, direction_S))
+            break;
+#else
+        direction_U = stiefelProject(descriptor_metric_.U, gU);
+        direction_S =
+            spdRiemannianGradient(descriptor_metric_.S, gS, geometry);
+#endif
         const double norm = std::sqrt(direction_U.squaredNorm() +
                                        direction_S.squaredNorm());
         if (!(norm > 0.0) || !std::isfinite(norm)) break;
@@ -764,17 +873,41 @@ void GaussianProcessRegression::fitDescriptorMetric(
             std::min(descriptor_metric_.trust_radius, 0.5) / norm;
         bool accepted = false;
         for (int attempt = 0; attempt < 6; ++attempt) {
+#ifdef GPR_HAVE_RGMIN_MANIFOLD
+            Eigen::MatrixXd U_new, S_new;
+            if (!rgminRetract(descriptor_metric_.U, descriptor_metric_.S,
+                              direction_U, direction_S, step_length, U_new,
+                              S_new)) {
+                step_length *= 0.5;
+                descriptor_metric_.trust_radius *= 0.5;
+                continue;
+            }
+#else
             const Eigen::MatrixXd U_new = stiefelRetract(
                 descriptor_metric_.U - step_length * direction_U,
                 StiefelRetraction::Qr);
             const Eigen::MatrixXd S_new = spdRetract(
                 descriptor_metric_.S, -direction_S, step_length, geometry);
+#endif
             sexpat_cov_func->setLowRankMetric(U_new, S_new);
             const double trial =
                 evaluateEnergy(parameters, design, channels, targets);
             if (std::isfinite(trial) && trial < last - 1e-8) {
                 DescriptorMetricPoint transported = descriptor_metric_;
+#ifdef GPR_HAVE_RGMIN_MANIFOLD
+                if (!rgminTransport(descriptor_metric_.U, descriptor_metric_.S,
+                                    U_new, S_new, transported.momentum_U,
+                                    transported.momentum_S)) {
+                    transported.momentum_U =
+                        Eigen::MatrixXd::Zero(U_new.rows(), U_new.cols());
+                    transported.momentum_S =
+                        Eigen::MatrixXd::Zero(S_new.rows(), S_new.cols());
+                }
+                transported.U = U_new;
+                transported.S = S_new;
+#else
                 parallelTransportMomentum(transported, U_new, S_new, geometry);
+#endif
                 transported.momentum_U =
                     0.5 * transported.momentum_U + direction_U;
                 transported.momentum_S =

@@ -89,6 +89,30 @@ bumps the minor to 37. A pair the curvature gate declines stays on
 the in-tree loop. `rgmin_solver_search_direction` is a different
 entry: its `H0` is the solver's gamma, not the caller's.
 
+`feat/manifold-api` `ab25b486c7adceecb3ffc171737ba403507731a3` (ABI minor
+41, on top of develop `49216bbc`) adds `rgmin_manifold_handle_t`, created
+with `rgmin_manifold_stiefel`, `rgmin_manifold_spd` and
+`rgmin_manifold_product`, and the C++ wrapper `rgmin::Manifold`. A header
+that declares that minor uses those calls for the descriptor-metric step:
+the Euclidean gradient is turned into the Riemannian gradient, the handle
+retracts `-t` times that gradient, and momentum is moved with the handle's
+transport. The step is not an `rgmin::Solver` iteration. The measured
+build stays on develop's rgmin pin. That header has no manifold handle,
+and the fit keeps the local QR retraction and the log-Euclidean
+congruence step.
+
+Gaps that are still open:
+
+- The handle is not wired into `Solver`. A fit that wants L-BFGS, SR1 or a
+  trust region on Stiefel times SPD still has to loop.
+- `rgmin_lbfgs_direction` is the Euclidean two-loop product. It is not
+  paired with an SPD handle.
+- `rgmin_manifold_log` refuses any handle that contains a Stiefel factor,
+  so there is no Stiefel logarithm.
+- ABI 41 sits on `49216bbc`, which does not export
+  `rgmin_minimize_scg_with_options` or `Solver::set_objective_roundoff`.
+  Those are what the GP hyperparameter fit uses.
+
 ## rgsaddle
 
 No missing entry point for the engines that already load
