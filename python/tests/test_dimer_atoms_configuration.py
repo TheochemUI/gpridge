@@ -261,6 +261,39 @@ def test_resume_after_index_reconstructs_frozen_atoms_for_the_oracle():
     assert np.array_equal(atoms.get_positions(), before)
 
 
+def test_resume_after_index_refits_the_observations_it_appends():
+    """The certificate callback appends rows. The shared GP has to be refit.
+
+    ``run`` fits after the search. The continuation uses that same callback,
+    so a later stage would otherwise train on the pre-certificate set.
+    """
+    from gpr_optim import GaussianProcess
+    from gpr_optim.dimer import GPDimer
+
+    gp = GaussianProcess(uncertainty="map")
+    fits = []
+    real_fit = gp.fit
+
+    def counting_fit(*args, **kwargs):
+        fits.append(gp.n_observations)
+        return real_fit(*args, **kwargs)
+
+    gp.fit = counting_fit
+    dimer = GPDimer(
+        _h2_with_bystander([2]),
+        oracle=_DoubleWell.make(),
+        gp=gp,
+        verbose=False,
+    )
+    assert dimer.run(fmax=0.05, steps=30) is True
+    fitted = len(fits)
+    observed = gp.n_observations
+    dimer.resume_after_index("higher_order")
+    assert gp.n_observations > observed
+    assert len(fits) == fitted + 1
+    assert fits[-1] == gp.n_observations
+
+
 def test_gp_dimer_refuses_a_constraint_it_cannot_honour():
     from ase.constraints import FixBondLength
     from gpr_optim import GaussianProcess

@@ -265,7 +265,8 @@ class GPDimer(ObservableDriver):
         A first-order certificate does not spend another stencil. The
         continuation is the shared force-stop certificate: the step is the
         force tolerance over the measured curvature, and a higher-order
-        point is left along its extra negative mode.
+        point is left along its extra negative mode. New oracle rows are
+        refit into the shared GP, as after ``run``.
         """
         if index not in ("higher_order", "unresolved"):
             return self.converged
@@ -273,10 +274,15 @@ class GPDimer(ObservableDriver):
         potential = getattr(self, "_potential", None)
         if dimer is None or potential is None or not self.converged:
             return self.converged
+        observed = self.gp.n_observations
         started = time.time()
         dimer.certify_indexed_saddle(potential)
         self.elapsed_s = float(self.elapsed_s) + (time.time() - started)
         self._write_back(dimer)
+        # The certificate callback appends the same way the search does.
+        # run() refits afterwards; leave the shared model on that set too.
+        if self.gp.n_observations > observed:
+            self.gp.fit()
         return self.converged
 
     def _write_back(self, dimer) -> None:
