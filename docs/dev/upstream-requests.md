@@ -85,7 +85,8 @@ when it collapses them.
 `rgmin_lbfgs_direction` is the two-loop `twoLoopRecursion` calls when
 `USE_RGMIN` is on. The pin is `feat/lbfgs-direction-060` `02900630`
 (ABI minor 43). Pairs go in through `rgmin_lbfgs_pairs_push_rho`. A
-declined pair is omitted and the direction stays the crate's.
+declined pair is omitted. A failed call throws `rgmin_last_error()`
+and does not run another two-loop.
 `rgmin_solver_search_direction` is a different entry: its `H0` is the
 solver's gamma, not the caller's.
 

@@ -19,6 +19,7 @@
 #endif
 #include <fstream>
 #include <iterator>
+#include <stdexcept>
 #include <string>
 
 #include "../../../gpr/neb/GPNEB.h"
@@ -2089,6 +2090,28 @@ TEST(RgLbfgsEngineTest, SketchHistoryMatchesHostTwoLoopOnSketchedPairs)
     EXPECT_FALSE(band.last_step.isApprox(full, 1e-8))
         << "sketched dest two-loop still used every dest pair";
 }
+
+#ifdef USE_RGMIN
+TEST(TwoLoopRecursion, LengthMismatchSurfacesRgminLastError)
+{
+    Eigen::VectorXd force(2);
+    force << 1.0, -0.5;
+    std::deque<Eigen::VectorXd> s_hist{Eigen::VectorXd::Ones(3)};
+    std::deque<Eigen::VectorXd> y_hist{Eigen::VectorXd::Ones(3)};
+    std::deque<double> rho_hist{1.0};
+    try {
+        gpr::optim::twoLoopRecursion(
+            s_hist, y_hist, rho_hist, force,
+            [](const Eigen::VectorXd& v) { return v; });
+        FAIL() << "a rejected pair must not run an in-tree two-loop";
+    } catch (const std::runtime_error& err) {
+        const char* detail = rgmin_last_error();
+        ASSERT_NE(detail, nullptr);
+        EXPECT_NE(detail[0], '\0');
+        EXPECT_EQ(std::string(err.what()), detail);
+    }
+}
+#endif
 
 TEST(RgLbfgsEngineTest, PetscTaoLmvmNotTheAseOracle)
 {
