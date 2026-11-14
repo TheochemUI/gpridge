@@ -17,6 +17,7 @@ The download needs a network. The sdist it prepares does not.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -232,15 +233,296 @@ def strip_vcs_and_build_trees() -> None:
             shutil.rmtree(target)
 
 
+# Features the wheel's Meson custom targets pass to cargo. An empty
+# string means the crate's default features.
+CRATE_FEATURES = {
+    "anneal": "capi",
+    "linkcell": "capi",
+    "minimage": "capi",
+}
+WHEEL_PLATFORMS = (
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+)
+# Top-level trees the compiler never reads. Vendor crates are pruned
+# separately, from the cargo resolve.
+JUNK_DIRS = {
+    "docs",
+    "doc",
+    "paper",
+    "papers",
+    "bench",
+    "benches",
+    "benchmarks",
+    "tests",
+    "examples",
+    "fuzz",
+    "experiments",
+    "proofs",
+    "ci",
+    ".github",
+    "branding",
+    "results",
+    "pytest",
+}
+
+
+def _wrap_directory_and_revision(wrap: Path) -> tuple[str, str | None]:
+    directory = wrap.stem
+    revision = None
+    for line in wrap.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if stripped.startswith("directory") and "=" in stripped:
+            directory = stripped.split("=", 1)[1].strip()
+        elif stripped.startswith("revision") and "=" in stripped:
+            revision = stripped.split("=", 1)[1].strip()
+    return directory, revision
+
+
+def refresh_stale_wraps() -> None:
+    """Drop a checkout whose wrap revision changed, and old readcon trees.
+
+    Meson treats an existing directory as final, so a revised wrap-git
+    pin would otherwise keep the previous checkout.
+    """
+    sub = ROOT / "subprojects"
+    current: set[str] = set()
+    for wrap in sub.glob("*.wrap"):
+        text = wrap.read_text(encoding="utf-8")
+        if "[wrap-redirect]" in text:
+            continue
+        directory, revision = _wrap_directory_and_revision(wrap)
+        current.add(directory)
+        dest = sub / directory
+        if revision is None or not dest.is_dir():
+            continue
+        stamp = dest / ".gpridge-wrap-revision"
+        recorded = stamp.read_text(encoding="utf-8").strip() if stamp.is_file() else ""
+        if recorded != revision:
+            print(f"refresh {directory} ({recorded or 'unrecorded'} -> {revision})", flush=True)
+            shutil.rmtree(dest)
+    for child in list(sub.iterdir()):
+        if not child.is_dir():
+            continue
+        if child.name in {"packagefiles", "packagecache"}:
+            continue
+        if child.name.startswith(("readcon-core-", "readcon-db-")) and child.name not in current:
+            print(f"removing stale {child.name}", flush=True)
+            shutil.rmtree(child)
+
+
+def stamp_wrap_revisions() -> None:
+    sub = ROOT / "subprojects"
+    for wrap in sub.glob("*.wrap"):
+        text = wrap.read_text(encoding="utf-8")
+        if "[wrap-redirect]" in text:
+            continue
+        directory, revision = _wrap_directory_and_revision(wrap)
+        if revision is None:
+            continue
+        dest = sub / directory
+        if dest.is_dir():
+            (dest / ".gpridge-wrap-revision").write_text(revision + "\n", encoding="utf-8")
+
+
+def _rm(path: Path) -> None:
+    if path.is_dir():
+        shutil.rmtree(path)
+    elif path.exists():
+        path.unlink()
+
+
+def prune_core_math() -> None:
+    """Keep the three functions the library compiles, not the test corpora."""
+    base = ROOT / "subprojects" / "core-math"
+    src = base / "src"
+    if not src.is_dir():
+        return
+    keep = {
+        src / "binary64" / "exp",
+        src / "binary64" / "log",
+        src / "binary64" / "lgamma",
+    }
+    for child in list(src.iterdir()):
+        if child.name != "binary64":
+            _rm(child)
+    binary64 = src / "binary64"
+    if binary64.is_dir():
+        for child in list(binary64.iterdir()):
+            if child.name not in {"exp", "log", "lgamma"}:
+                _rm(child)
+    for path in list(src.rglob("*")):
+        if not path.is_file():
+            continue
+        if path.suffix == ".wc" or path.name.endswith("_mpfr.c") or path.name.startswith("check_"):
+            path.unlink()
+    print("pruned core-math to exp, log and lgamma", flush=True)
+
+
+def prune_unneeded_trees() -> None:
+    """Drop docs, benchmarks and tests from the wraps the sdist will carry.
+
+    Junk sits under nested trees too (``rgpot/CppCore/tests`` holds the
+    xckernel fixtures). A name match anywhere under ``subprojects/`` is
+    enough: the wheel configure turns tests and examples off, and cargo
+    does not compile a crate's tests or benches.
+    """
+    sub = ROOT / "subprojects"
+    if not sub.is_dir():
+        return
+    cache = sub / "packagecache"
+    if cache.is_dir():
+        print(f"removing {cache.relative_to(ROOT)}", flush=True)
+        shutil.rmtree(cache)
+    for dirpath, dirnames, _filenames in os.walk(sub, topdown=True):
+        # ``src/tests`` and ``src/doc`` are crate modules. cargo still
+        # parses them, so only top-level junk directories go.
+        inside_src = "src" in Path(dirpath).relative_to(sub).parts
+        for name in list(dirnames):
+            if inside_src or name not in JUNK_DIRS:
+                continue
+            path = Path(dirpath) / name
+            print(f"removing {path.relative_to(ROOT)}", flush=True)
+            shutil.rmtree(path)
+            dirnames.remove(name)
+
+
+def _features_for(crate: Path) -> str:
+    for key, features in CRATE_FEATURES.items():
+        if crate.name == key or crate.name.startswith(key + "-"):
+            return features
+    return ""
+
+
+def _needed_crates(crate: Path) -> set[tuple[str, str]]:
+    env = cargo_env()
+    env["CARGO_NET_OFFLINE"] = "true"
+    # The vendor config makes cargo treat path dependencies that live in
+    # vendor/ as registry crates and then demand a checksum they do not have.
+    # Metadata only needs the resolve, which the cargo cache from `cargo
+    # vendor` already holds.
+    config = crate / ".cargo" / "config.toml"
+    hidden = crate / ".cargo" / "config.toml.prune-hide"
+    moved = False
+    if config.is_file():
+        config.rename(hidden)
+        moved = True
+    needed: set[tuple[str, str]] = set()
+    features = _features_for(crate)
+    try:
+        return _needed_crates_query(crate, env, features, needed)
+    finally:
+        if moved:
+            hidden.rename(config)
+
+
+def _needed_crates_query(
+    crate: Path,
+    env: dict[str, str],
+    features: str,
+    needed: set[tuple[str, str]],
+) -> set[tuple[str, str]]:
+    for platform in WHEEL_PLATFORMS:
+        cmd = [
+            "cargo",
+            "metadata",
+            "--locked",
+            "--format-version",
+            "1",
+            "--filter-platform",
+            platform,
+            "--manifest-path",
+            str(crate / "Cargo.toml"),
+        ]
+        if features:
+            cmd.extend(["--features", features])
+        proc = subprocess.run(
+            cmd,
+            cwd=crate,
+            env=env,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if proc.returncode != 0:
+            raise SystemExit(
+                f"{' '.join(cmd)} failed:\n{proc.stderr}"
+            )
+        data = json.loads(proc.stdout)
+        packages = {pkg["id"]: (pkg["name"], pkg["version"]) for pkg in data["packages"]}
+        nodes = {node["id"]: node for node in data["resolve"]["nodes"]}
+        stack = [data["resolve"]["root"]]
+        seen: set[str] = set()
+        while stack:
+            current = stack.pop()
+            if current in seen:
+                continue
+            seen.add(current)
+            needed.add(packages[current])
+            for dep in nodes[current].get("deps", []):
+                kinds = {item.get("kind") for item in dep.get("dep_kinds", [])}
+                if kinds and kinds <= {"dev"}:
+                    continue
+                stack.append(dep["pkg"])
+    return needed
+
+
+def _path_vendor_dirs(crate: Path) -> set[str]:
+    """Directories Cargo.toml names as path dependencies under vendor/."""
+    names: set[str] = set()
+    for manifest in crate.rglob("Cargo.toml"):
+        if "vendor" in manifest.relative_to(crate).parts:
+            continue
+        text = manifest.read_text(encoding="utf-8", errors="replace")
+        for token in text.split("vendor/"):
+            name = token.split('"', 1)[0].split("'", 1)[0].strip().rstrip("/")
+            if name and "/" not in name and " " not in name:
+                names.add(name)
+    return names
+
+
+def prune_unused_crates() -> None:
+    """Drop vendored crates the wheel's feature set never compiles."""
+    for crate in cargo_roots():
+        vendor = crate / "vendor"
+        if not vendor.is_dir():
+            continue
+        try:
+            resolved = _needed_crates(crate)
+        except SystemExit as exc:
+            print(f"keeping {crate.relative_to(ROOT)} vendor: {exc}", flush=True)
+            continue
+        needed = {f"{name}-{version}" for name, version in resolved}
+        needed |= _path_vendor_dirs(crate)
+        removed = 0
+        for child in list(vendor.iterdir()):
+            if not child.is_dir() or child.name in needed:
+                continue
+            shutil.rmtree(child)
+            removed += 1
+        print(
+            f"pruned {removed} unused crates from {crate.relative_to(ROOT)}",
+            flush=True,
+        )
+
+
 def main() -> int:
     os.chdir(ROOT)
+    refresh_stale_wraps()
     download_wraps()
+    stamp_wrap_revisions()
     setup_wheel_build()
     # A configure can pull a wrap that was not on disk yet.
     download_wraps()
+    stamp_wrap_revisions()
     warn_unlocked()
     count = vendor_crates()
     drop_unused_vendors({(crate / "vendor").resolve() for crate in cargo_roots()})
+    prune_unused_crates()
+    prune_unneeded_trees()
+    prune_core_math()
     strip_vcs_and_build_trees()
     if count == 0:
         print("no Cargo.lock files under subprojects/", file=sys.stderr)

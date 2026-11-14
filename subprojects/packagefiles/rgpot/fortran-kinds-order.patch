@@ -1,5 +1,6 @@
---- CppCore/rgpot/fortran/meson.build
-+++ CppCore/rgpot/fortran/meson.build
+diff --git a/CppCore/rgpot/fortran/meson.build b/CppCore/rgpot/fortran/meson.build
+--- a/CppCore/rgpot/fortran/meson.build
++++ b/CppCore/rgpot/fortran/meson.build
 @@ -45,7 +45,6 @@
      'rgpot_lenosky.f90',
      'rgpot_lenosky_capi.f90',
