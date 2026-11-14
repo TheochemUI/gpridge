@@ -23,7 +23,12 @@ if ! /root/.cargo/bin/rustc --version 2>/dev/null | grep -q ' 1\.88\.'; then
         | sh -s -- -y --default-toolchain 1.88.0 --profile minimal
 fi
 
+# anneal's meson file requires cbindgen >= 0.29 at configure time. Without
+# it use_anneal=auto silently drops the stage.
+/root/.cargo/bin/cargo install cbindgen --version 0.29.4
+
 install -d /usr/local/bin
+ln -sfn /root/.cargo/bin/cbindgen /usr/local/bin/cbindgen
 cat > /usr/local/bin/cargo << 'EOF'
 #!/bin/sh
 # Meson runs cargo with the build directory as cwd, so a crate's
