@@ -97,8 +97,28 @@ its own plateau inside the one-shot, so SCG keeps passing the settings
 budget. `RgminLbfgs` passes 0 through as zero one-shot iterations.
 Callers pass the settings budget, 400 unless a test sets another
 value, and a damping limit below `1e100`. Pairs go in through
-`rgmin_lbfgs_pairs_push_rho`. A declined pair is omitted. A failed call
-throws `rgmin_last_error()` and does not run another two-loop.
+`rgmin_lbfgs_pairs_push_rho`. A failed call throws
+`rgmin_last_error()` and does not run another two-loop. A pair the
+relative gate declines is not dropped: the direction is the reference
+recursion, which keeps every finite positive `s·y` and the caller's
+`rho`.
+
+For Saddle, on rgmin, not pushed: `LbfgsPairs::push_rho` at `4d516643`
+still runs `stored_pair`, which declines `s·y <= 1e-8 ||s|| ||y||`
+before it stores the caller's `rho`. The 0.5 handle
+(`rgmin_lbfgs_pairs_push` with a `rho` argument, `aa9495dc`) stored
+that `rho` whenever it was finite, and its direction started at
+`q = -g` with index-order dots `sum_i a_i b_i` and no trailing
+negation. That is the recursion `twoLoopRecursion` holds the rhos
+for. The 0.6 direction starts at `+g`, dots with `vecops::dot` (an
+eight-partial tree), and negates at the end. For a pair the gate
+keeps, those associations agree to about one ulp. For a pair it
+drops, the update loses that pair. Pt island `product_44` separates
+at outer step 4 by `1e-7` in `F_last` (`0.0795507` versus
+`0.0795506`) and the worst image then flips. `push_rho` should keep
+a caller-supplied finite positive `rho` whenever `s·y` is finite and
+positive, and the two-loop dots should be the index-order sum. The
+`1e-8` gate belongs to `push`, where rgmin itself accepts the pair.
 `rgmin_solver_set_highs_callback` takes the C function and user pointer
 and wraps them in `HighsCallback::new` inside rgmin, so gpridge does not
 patch that entry.
