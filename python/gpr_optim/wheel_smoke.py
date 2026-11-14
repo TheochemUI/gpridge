@@ -6,9 +6,9 @@
 
 ``python -m gpr_optim.wheel_smoke`` is the install test for an sdist or a
 wheel. It uses the atomic dimer directly, so the base install is enough;
-ASE is not required. One atom is frozen and the moving atom's ``x, y``
-lie on the Muller-Brown surface, with a spring holding the pair apart
-along ``z``.
+ASE is not required. Two atoms move. The second atom's ``x, y`` lie on
+the Muller-Brown surface, a spring holds the pair apart along ``z``, and
+another spring holds the first atom near the origin.
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ from gpr_optim._api import preset_parameters
 from gpr_optim._core import (
     AtomicDimer,
     AtomsConfiguration,
-    FrozenAndMovingAtoms,
     Observation,
     PotentialWrapper,
     initialize_atoms_config,
@@ -54,9 +53,9 @@ def _configuration(positions: np.ndarray) -> AtomsConfiguration:
     cfg.atomic_nrs = np.ones((1, n), dtype=np.int32)
     cfg.atomic_masses = np.ones(n, dtype=np.float64)
     cfg.id = np.arange(n, dtype=np.uint32).reshape(1, -1)
-    frozen = np.zeros((1, n), dtype=np.uint8)
-    frozen[0, 0] = int(FrozenAndMovingAtoms.FROZEN_ATOM)
-    cfg.is_frozen = frozen
+    # Both atoms move. A frozen atom leaves the moving-atom pair index
+    # outside the moving-atom geometry the gradient kernel checks.
+    cfg.is_frozen = np.zeros((1, n), dtype=np.uint8)
     initialize_atoms_config(
         cfg,
         np.zeros(n, dtype=np.uint32),
@@ -69,23 +68,27 @@ def _configuration(positions: np.ndarray) -> AtomsConfiguration:
 
 def run() -> tuple[int, float, str]:
     """Run a few dimer steps. Returns oracle calls, energy and stop reason."""
-    # The moving atom starts next to the Muller-Brown saddle near (0.212, 0.293).
+    # Atom 1 starts next to the Muller-Brown saddle near (0.212, 0.293).
+    # Atom 0 is held near the origin by a spring so the pair stays apart.
     positions = np.array(
         [[0.0, 0.0, 0.0], [0.212486, 0.293, 2.0]],
         dtype=np.float64,
     )
     spring = 25.0
+    anchor = 50.0
 
     def potential(pos, _atomic_numbers, forces, _box) -> float:
         xy = np.asarray(pos[1, :2], dtype=np.float64)
         energy, gradient = muller_brown(xy)
-        dz = float(pos[1, 2] - pos[0, 2] - 2.0)
-        energy += 0.5 * spring * dz * dz
+        bond = float(pos[1, 2] - pos[0, 2] - 2.0)
+        energy += 0.5 * spring * bond * bond
+        energy += 0.5 * anchor * float(np.dot(pos[0], pos[0]))
         forces[:] = 0.0
+        forces[0] = -anchor * np.asarray(pos[0], dtype=np.float64)
+        forces[0, 2] += spring * bond
         forces[1, 0] = -gradient[0]
         forces[1, 1] = -gradient[1]
-        forces[1, 2] = -spring * dz
-        forces[0, 2] = spring * dz
+        forces[1, 2] = -spring * bond
         return float(energy)
 
     ncoords = positions.size
@@ -97,8 +100,8 @@ def run() -> tuple[int, float, str]:
     middle.R = positions.reshape(1, -1).copy()
     middle.E = np.zeros((0, 1))
     middle.G = np.zeros((0, ncoords))
-    # One moving atom: the orientation is its three Cartesian components.
-    orient = np.array([[1.0, 0.0, 0.0]], dtype=np.float64)
+    orient = np.array([[1.0, 0.0, 0.0, -1.0, 0.0, 0.0]], dtype=np.float64)
+    orient /= np.linalg.norm(orient)
 
     params = preset_parameters("fast")
     params["num_bigiter"] = 1
@@ -112,12 +115,19 @@ def run() -> tuple[int, float, str]:
     dimer.set_max_oracle_calls(16)
     dimer.execute(PotentialWrapper(potential))
     calls = int(dimer.get_total_force_calls())
-    energy = float(dimer.get_final_energy())
+    # get_final_energy is relative to the zero level taken from the first
+    # evaluation, so a run that stops at its start reports 0. The absolute
+    # energy is the Muller-Brown value.
+    relative = float(dimer.get_final_energy())
+    zero = float(dimer.get_energy_zero_level())
+    energy = relative + zero
     reason = str(dimer.get_termination_reason())
     if calls <= 0:
         raise RuntimeError(f"Muller-Brown GP-dimer made no oracle calls ({reason})")
-    if not math.isfinite(energy):
-        raise RuntimeError(f"Muller-Brown GP-dimer energy is not finite ({energy})")
+    if not math.isfinite(energy) or abs(energy) < 1.0:
+        raise RuntimeError(
+            f"Muller-Brown GP-dimer energy {energy} is not a surface value ({reason})"
+        )
     return calls, energy, reason
 
 
