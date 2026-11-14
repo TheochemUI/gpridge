@@ -42,9 +42,15 @@ def resolve(inc: str, includer_dir: str) -> str | None:
 
 
 def closure() -> set[str]:
-    """Every in-repo header reachable from the public shims."""
+    """Every in-repo header reachable from the public shims.
+
+    ``gpr/neb/GPNEB.h`` is a root of its own: the public shim includes it,
+    and an install that ships the shim without this header does not compile.
+    """
     seen: set[str] = set()
     stack = sorted(glob.glob("include/gpr_optim/*.h"))
+    if os.path.isfile("gpr/neb/GPNEB.h"):
+        stack.append("gpr/neb/GPNEB.h")
     while stack:
         path = stack.pop()
         if path in seen:

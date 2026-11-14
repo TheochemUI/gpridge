@@ -529,11 +529,13 @@ struct CliArgs {
     int nwchem_charge = 0;        // --nwchem-charge
     int nwchem_multiplicity = 1;  // --nwchem-multiplicity
     std::string curvature_mode;   // --curvature-mode exact|finite_difference
-    double actdist_fro =
-        30.3;  // --actdist-fro <A>: frozen-atom activation radius
-    bool evict_frozen = false;  // --evict-frozen: non-monotonic radius window
-    int nn_frozen = 0;          // --nn-frozen <N>: fixed-N nearest frozen set
-    bool nn_auto = true;     // --radius-only disables radius-seeded NN default
+    // The same record gpr_dimer_config_defaults() reads, so a flag left
+    // unset cannot drift from the C API.
+    double actdist_fro = gpr::gprdUnflaggedDimerOptions().actdist_fro;
+    bool evict_frozen =
+        gpr::gprdUnflaggedDimerOptions().evict_frozen != 0;
+    int nn_frozen = gpr::gprdUnflaggedDimerOptions().nn_frozen;
+    bool nn_auto = gpr::gprdUnflaggedDimerOptions().nn_auto != 0;
     int linalg_threads = 1;  // --linalg-threads
     gpr::linalg::DistributedFactorization linalg_mode =
         gpr::linalg::DistributedFactorization::Reproducible;  // --linalg-mode
@@ -609,7 +611,8 @@ struct CliArgs {
     int gp_anneal_replicas = 4;          // --gp-anneal-replicas
     int gp_anneal_every = 0;             // --gp-anneal-every (0 = on evidence)
     int gp_variance_subset = 0;  // --gp-variance-subset (-1 = footprint)
-    int report_level = 2;        // --report-level <N>
+    int report_level =
+        gpr::gprdUnflaggedDimerOptions().report_level;  // --report-level <N>
     bool report_level_provided = false;
     double dimer_imspe_soft_threshold = 0.0;  // --dimer-imspe-soft-threshold
     int dimer_imspe_history_size =
@@ -3450,32 +3453,14 @@ static int runGprd(int argc, char** argv)
     if (!cli.pos_file.empty()) {
 #ifdef USE_READCON
         gpr::InputParameters parameters;
-        gpr::CanonicalDimerDefaultOptions dimer_defaults;
+        gpr::CanonicalDimerDefaultOptions dimer_defaults =
+            gpr::gprdUnflaggedDimerOptions();
         dimer_defaults.report_level = cli.report_level;
         dimer_defaults.actdist_fro = cli.actdist_fro;
         dimer_defaults.evict_frozen = cli.evict_frozen ? 1 : 0;
         dimer_defaults.nn_frozen = cli.nn_frozen;
         dimer_defaults.nn_auto = cli.nn_auto ? 1 : 0;
-        gpr::applyCanonicalReadconDimerDefaults(parameters, dimer_defaults);
-        parameters.gp_sigma2.value = 1e-5;
-        // Principled bounded nugget (was 0.0 + data-dependent rescue ladder,
-        // which floated cond(K) -> max|alpha| over 1e5-1e8). Outputs are
-        // standardized to unit signal variance, so 1e-4 is a scale-free
-        // relative nugget bounding cond ~1/eps. Mirrors main_neb.cpp (gprn).
-        parameters.jitter_sigma2.value = 1e-4;
-        parameters.sigma2.value = 1e-7;
-        parameters.magnSigma2.value = 0.0;
-        parameters.constSigma2.value = 0.0;
-        parameters.prior_mu.value = 0;
-        parameters.prior_nu.value = 20;
-        parameters.prior_s2.value = 1;
-        parameters.optimization_alg.value = "SCG_opt";
-        parameters.max_iter.value = 400;
-        parameters.tolerance_func.value = 1e-3;
-        parameters.tolerance_sol.value = 1e-3;
-        parameters.lambda_limit.value = 1e16;
-        parameters.lambda.value = 100.0;
-        parameters.check_derivative.value = "false";
+        gpr::applyGprdDimerDefaults(parameters, dimer_defaults);
 
 #ifndef USE_CAPNP
         if (hasBinaryConfigExtension(nullableCStr(cli.config_file))) {
