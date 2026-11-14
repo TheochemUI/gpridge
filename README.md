@@ -436,40 +436,51 @@ The site is built with Sphinx (Shibuya theme) from the org sources under
 
 # Citation
 
-If you use this software please cite the following references [1,2,3]:
+If you use this software please cite the following references [1,2,3,4]:
 
-**[1]** R. Goswami and H. Jónsson, "Adaptive Pruning for Increased Robustness
-and Reduced Computational Overhead in Gaussian Process Accelerated Saddle Point
-Searches," *ChemPhysChem*, Nov. 2025, doi: [10.1002/cphc.202500730](https://doi.org/10.1002/cphc.202500730).
-
-**[2]** R. Goswami, M. Masterov, S. Kamath, A. Pena-Torres, and H. Jónsson,
+**[1]** R. Goswami, M. Masterov, S. Kamath, A. Peña-Torres, and H. Jónsson,
 "Efficient Implementation of Gaussian Process Regression Accelerated Saddle
 Point Searches with Application to Molecular Reactions," *J. Chem. Theory
-Comput.*, Jul. 2025, doi: [10.1021/acs.jctc.5c00866](https://doi.org/10.1021/acs.jctc.5c00866).
+Comput.* **21**, 7935 (2025), doi: [10.1021/acs.jctc.5c00866](https://doi.org/10.1021/acs.jctc.5c00866).
+
+**[2]** R. Goswami and H. Jónsson, "Adaptive Pruning for Increased Robustness
+and Reduced Computational Overhead in Gaussian Process Accelerated Saddle Point
+Searches," *ChemPhysChem* **27**, e202500730 (2026), doi: [10.1002/cphc.202500730](https://doi.org/10.1002/cphc.202500730).
 
 **[3]** R. Goswami, "Efficient exploration of chemical kinetics," Oct. 2025,
 arXiv: [arXiv:2510.21368](https://doi.org/10.48550/arXiv.2510.21368).
+
+**[4]** R. Goswami, M. Masterov, S. Kamath, A. Peña-Torres, A. L. Vishart,
+T. Bligaard, and H. Jónsson, "GPRidge: reproducible Gaussian process saddle
+searches and performance comparisons," Zenodo, 2026,
+doi: [10.5281/zenodo.23776354](https://doi.org/10.5281/zenodo.23776354).
+
+    @article{goswami2025efficient,
+      author  = {Goswami, Rohit and Masterov, Maxim and Kamath, Satish
+                 and Pe{\~n}a-Torres, Alejandro and J{\'o}nsson, Hannes},
+      title   = {Efficient Implementation of {G}aussian Process Regression
+                 Accelerated Saddle Point Searches with Application to
+                 Molecular Reactions},
+      journal = {Journal of Chemical Theory and Computation},
+      year    = {2025},
+      month   = aug,
+      volume  = {21},
+      number  = {16},
+      pages   = {7935--7943},
+      doi     = {10.1021/acs.jctc.5c00866}
+    }
 
     @article{goswami2025adaptive,
       author  = {Goswami, Rohit and J{\'o}nsson, Hannes},
       title   = {Adaptive Pruning for Increased Robustness and Reduced Computational
                  Overhead in {G}aussian Process Accelerated Saddle Point Searches},
       journal = {ChemPhysChem},
-      year    = {2025},
-      month   = nov,
+      year    = {2026},
+      month   = feb,
+      volume  = {27},
+      number  = {4},
+      pages   = {e202500730},
       doi     = {10.1002/cphc.202500730}
-    }
-
-    @article{goswami2025efficient,
-      author  = {Goswami, Rohit and Masterov, Maxim and Kamath, Satish
-                 and Pena-Torres, Alejandro and J{\'o}nsson, Hannes},
-      title   = {Efficient Implementation of {G}aussian Process Regression
-                 Accelerated Saddle Point Searches with Application to
-                 Molecular Reactions},
-      journal = {Journal of Chemical Theory and Computation},
-      year    = {2025},
-      month   = jul,
-      doi     = {10.1021/acs.jctc.5c00866}
     }
 
     @phdthesis{goswami2025kinetics,
@@ -479,6 +490,19 @@ arXiv: [arXiv:2510.21368](https://doi.org/10.48550/arXiv.2510.21368).
       month  = oct,
       doi    = {10.48550/arXiv.2510.21368},
       note   = {arXiv:2510.21368}
+    }
+
+    @misc{goswami2026gpridgedata,
+      author       = {Goswami, Rohit and Masterov, Maxim and Kamath, Satish and
+                      Pe{\~n}a-Torres, Alejandro and Vishart, Andreas Lynge and
+                      Bligaard, Thomas and J{\'o}nsson, Hannes},
+      title        = {{GPRidge}: reproducible {G}aussian process saddle searches
+                      and performance comparisons},
+      year         = {2026},
+      month        = oct,
+      doi          = {10.5281/zenodo.23776354},
+      howpublished = {Zenodo},
+      note         = {Dataset, version 2026.10.29}
     }
 
 
