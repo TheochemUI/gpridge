@@ -5986,41 +5986,89 @@ void AtomicDimer::callGeneralPotentialFromEON(
     const gpr::vector3_reg (&cell_dimensions)[3], gpr::Observation& mid_point,
     pot::PotentialWrapper& potential)
 {
-    long N;
-    const double* R;
-    const int* atomicNrs;
-    double* F;
-    double* U;
     const double box[9] = {
         cell_dimensions[0](0), cell_dimensions[0](1), cell_dimensions[0](2),
         cell_dimensions[1](0), cell_dimensions[1](1), cell_dimensions[1](2),
         cell_dimensions[2](0), cell_dimensions[2](1), cell_dimensions[2](2)};
 
-    // One energy per configuration, gradient same shape as coordinates
-    mid_point.E.resize(mid_point.R.rows(), 1);
-    mid_point.G.resize(mid_point.R.rows(), mid_point.R.cols());
+    const Eigen::Index num_im = mid_point.R.rows();
+    const Eigen::Index dim = mid_point.R.cols();
+    mid_point.E.resize(num_im, 1);
+    mid_point.G.resize(num_im, dim);
 
-    // Total number of moving atoms
-    N = gpr::coord::numPoints(mid_point.R);
-
-    // Position at middle point
-    R = mid_point.R.data();
-
-    // Force at middle point
-    F = mid_point.G.data();
-
-    // Energy at middle point
-    U = mid_point.E.data();
-
-    // Atom types live in atomicNrs; is_frozen is the mobility mask.
-    atomicNrs = atoms_config.atomicNrs.data();
-
-    // Call for the potential calculations
-    {
+    // No mobility mask: the stored row is already the full geometry.
+    if (atoms_config.is_frozen.size() == 0) {
+        const long N = gpr::coord::numPoints(mid_point.R);
         gpr::ScopedPhaseTimer oracle_timer(gpr::PhaseTimers::oracle_seconds);
-        potential.force(N, R, atomicNrs, F, U, nullptr /*variance*/, box);
+        potential.force(N, mid_point.R.data(), atoms_config.atomicNrs.data(),
+                        mid_point.G.data(), mid_point.E.data(),
+                        nullptr /*variance*/, box);
+        return;
+    }
+
+    // The escape writes this observation back as the dimer midpoint. Expand
+    // frozen atoms the way the search does, and keep the callback's force
+    // sign: this entry point does not negate the way calculateGeneralPotential
+    // does.
+    gpr::Coord full;
+    aux::ProblemSetUp().updateConf(mid_point.R, atoms_config, full);
+    const Eigen::Index num_atoms = atoms_config.is_frozen.size();
+    const Eigen::Index full_dim = full.cols();
+    for (Eigen::Index row = 0; row < num_im; ++row) {
+        double energy = 0.0;
+        Eigen::VectorXd forces(full_dim);
+        {
+            gpr::ScopedPhaseTimer oracle_timer(gpr::PhaseTimers::oracle_seconds);
+            potential.force(static_cast<long>(num_atoms), full.row(row).data(),
+                            atoms_config.atomicNrs.data(), forces.data(),
+                            &energy, nullptr /*variance*/, box);
+        }
+        mid_point.E(row, 0) = energy;
+        gpr::Index_t moving = 0;
+        for (Eigen::Index atom = 0; atom < num_atoms; ++atom) {
+            if (*(atoms_config.is_frozen.data() + atom) != MOVING_ATOM)
+                continue;
+            mid_point.G(row, 3 * moving) = forces(3 * atom);
+            mid_point.G(row, 3 * moving + 1) = forces(3 * atom + 1);
+            mid_point.G(row, 3 * moving + 2) = forces(3 * atom + 2);
+            ++moving;
+        }
     }
 }
+
+namespace {
+
+// Moving coordinates in, full-frame energy gradient out. The search expands
+// frozen atoms in calculateGeneralPotential before the oracle; a direct
+// potential.force on the moving block hands Python the wrong length.
+bool gradientOnMoving(const gpr::AtomsConfiguration& atoms_config,
+                      const gpr::vector3_reg (&cell)[3],
+                      pot::PotentialWrapper& potential,
+                      Eigen::Index batch_chunk, const Eigen::VectorXd& moving,
+                      double& energy, Eigen::VectorXd& gradient)
+{
+    if (moving.size() == 0 || moving.size() % 3 != 0 || !moving.allFinite())
+        return false;
+    gpr::Observation obs;
+    obs.R.resize(1, moving.size());
+    obs.R.row(0) = moving.transpose();
+    gpr::Index_t counted = 0;
+    try {
+        aux::ProblemSetUp setup;
+        setup.calculateGeneralPotential(atoms_config, cell, obs, potential,
+                                        counted, batch_chunk);
+    } catch (const std::exception&) {
+        return false;
+    }
+    if (obs.E.rows() != 1 || obs.G.cols() != moving.size() ||
+        !obs.E.allFinite() || !obs.G.row(0).allFinite())
+        return false;
+    energy = obs.E(0, 0);
+    gradient = obs.G.row(0).transpose();
+    return true;
+}
+
+}  // namespace
 
 bool AtomicDimer::certifyIndexedSaddle(pot::PotentialWrapper& potential,
                                        int& calls)
@@ -6056,26 +6104,19 @@ bool AtomicDimer::certifyIndexedSaddle(pot::PotentialWrapper& potential,
     if (!(norm > 0.0)) return false;
     direction /= norm;
 
-    const Eigen::Index n_atoms = origin.size() / 3;
-    if (static_cast<Eigen::Index>(atoms_config.atomicNrs.size()) < n_atoms)
-        return false;
-    const double box[9] = {
-        cell_dimensions[0](0), cell_dimensions[0](1), cell_dimensions[0](2),
-        cell_dimensions[1](0), cell_dimensions[1](1), cell_dimensions[1](2),
-        cell_dimensions[2](0), cell_dimensions[2](1), cell_dimensions[2](2)};
-    const int* numbers = atoms_config.atomicNrs.data();
     const auto axial = [&](double h) {
-        Eigen::VectorXd plus = origin + h * direction;
-        Eigen::VectorXd minus = origin - h * direction;
-        double energy = 0.0;
-        Eigen::VectorXd g_plus(origin.size());
-        Eigen::VectorXd g_minus(origin.size());
-        potential.force(static_cast<long>(n_atoms), plus.data(), numbers,
-                        g_plus.data(), &energy, nullptr, box);
-        potential.force(static_cast<long>(n_atoms), minus.data(), numbers,
-                        g_minus.data(), &energy, nullptr, box);
+        double energy_plus = 0.0;
+        double energy_minus = 0.0;
+        Eigen::VectorXd g_plus;
+        Eigen::VectorXd g_minus;
+        const bool plus_ok = gradientOnMoving(
+            atoms_config, cell_dimensions, potential, oracle_batch_chunk_,
+            origin + h * direction, energy_plus, g_plus);
+        const bool minus_ok = gradientOnMoving(
+            atoms_config, cell_dimensions, potential, oracle_batch_chunk_,
+            origin - h * direction, energy_minus, g_minus);
         calls += 2;
-        if (!g_plus.allFinite() || !g_minus.allFinite() || !(h > 0.0))
+        if (!plus_ok || !minus_ok || !(h > 0.0))
             return std::numeric_limits<double>::quiet_NaN();
         return direction.dot(g_plus - g_minus) / (2.0 * h);
     };
@@ -6110,19 +6151,17 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
     const Eigen::Index dof = origin.size();
     if (dof < 6 || dof % 3 != 0 || !origin.allFinite()) return true;
     const Eigen::Index n_atoms = dof / 3;
-    if (static_cast<Eigen::Index>(atoms_config.atomicNrs.size()) < n_atoms)
-        return true;
-    const double box[9] = {
-        cell_dimensions[0](0), cell_dimensions[0](1), cell_dimensions[0](2),
-        cell_dimensions[1](0), cell_dimensions[1](1), cell_dimensions[1](2),
-        cell_dimensions[2](0), cell_dimensions[2](1), cell_dimensions[2](2)};
-    const int* numbers = atoms_config.atomicNrs.data();
     const auto oracle = [&](const Eigen::VectorXd& point) {
         double energy = 0.0;
-        Eigen::VectorXd forces(point.size());
-        potential.force(static_cast<long>(n_atoms), point.data(), numbers,
-                        forces.data(), &energy, nullptr, box);
-        return std::pair<double, Eigen::VectorXd>{energy, -forces};
+        Eigen::VectorXd gradient;
+        if (!gradientOnMoving(atoms_config, cell_dimensions, potential,
+                              oracle_batch_chunk_, point, energy, gradient)) {
+            return std::pair<double, Eigen::VectorXd>{
+                std::numeric_limits<double>::quiet_NaN(),
+                Eigen::VectorXd::Constant(
+                    point.size(), std::numeric_limits<double>::quiet_NaN())};
+        }
+        return std::pair<double, Eigen::VectorXd>{energy, gradient};
     };
     Eigen::VectorXd masses = Eigen::VectorXd::Ones(n_atoms);
     if (atoms_config.atomic_masses.size() == n_atoms)

@@ -236,6 +236,31 @@ def test_gp_dimer_leaves_fixed_atoms_exactly_where_they_were():
     assert np.array_equal(atoms.get_positions(), before)
 
 
+def test_resume_after_index_reconstructs_frozen_atoms_for_the_oracle():
+    """A frozen bystander stays in the frame the certificate sends to Python.
+
+    The dimer stores moving coordinates only. The search expands them
+    before the oracle. The index continuation has to do the same, or
+    set_positions rejects the short vector.
+    """
+    from gpr_optim import GaussianProcess
+    from gpr_optim.dimer import GPDimer
+
+    atoms = _h2_with_bystander([2])
+    before = atoms.get_positions().copy()
+    dimer = GPDimer(
+        atoms,
+        oracle=_DoubleWell.make(),
+        gp=GaussianProcess(uncertainty="map"),
+        verbose=False,
+    )
+    assert dimer.run(fmax=0.05, steps=30) is True
+    frozen = dimer.atoms.get_positions()[2].copy()
+    dimer.resume_after_index("higher_order")
+    assert np.array_equal(dimer.atoms.get_positions()[2], frozen)
+    assert np.array_equal(atoms.get_positions(), before)
+
+
 def test_gp_dimer_refuses_a_constraint_it_cannot_honour():
     from ase.constraints import FixBondLength
     from gpr_optim import GaussianProcess
