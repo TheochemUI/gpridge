@@ -689,5 +689,53 @@ TEST(RgminOptTest, ResolvesStationarityWhenRoundedValuesObscureTheDecrease)
     EXPECT_LE(objective.calls, 4);
 }
 
+// Recorded Baker 03_h2co GFN2 training row and the fitted kernel. An
+// unlimited L-BFGS step loop whose accepted steps stay inside the 1e-6
+// roundoff window, with a gradient that does not leave the sqrt(eps)
+// band, used to walk forever in steps of about 7e-11. The plateau stop
+// ends that loop. A missed stop throws from the objective so the test
+// fails instead of hanging.
+struct H2coPlateau {
+    static constexpr double training_energy = -193.31848842;
+    int calls = 0;
+
+    void evaluate(const Eigen::VectorXd& w, const gpr::EigenMatrix&,
+                  const Eigen::VectorXd&, const Eigen::VectorXd&,
+                  gpr::EnergyAndGradient& result)
+    {
+        ++calls;
+        if (calls > 40)
+            throw std::runtime_error("H2CO rotation refit did not stop");
+        // Drift is above a 1e-12 flat test and inside the 1e-6 window
+        // of the recorded energy, so only the plateau stop can end it.
+        result.energy = training_energy - 1e-8 * static_cast<double>(calls);
+        result.gradient = Eigen::VectorXd::Constant(w.size(), 1e-4);
+    }
+};
+
+TEST(RgminOptTest, H2coRotationRefitStopsOnTheUnlimitedPlateau)
+{
+    ObjectiveInputs inputs;
+    H2coPlateau objective;
+    funcmin::RgminOpt optimizer;
+    optimizer.setMethod(rgmin::Method::Lbfgs);
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 0;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 1e-12;
+    settings.common.tolerance_sol = 1e-12;
+    optimizer.setAlgorithmSettings(settings);
+    // magnSigma2 and the four length scales from the recorded kernel.
+    Eigen::VectorXd theta(5);
+    theta << 2.6123578526975808, 0.27391010377022407, 0.30741059854346164,
+        0.37450407247530498, 0.40754666699319597;
+    optimizer.optimize(inputs.x, inputs.empty, inputs.empty, theta,
+                       &H2coPlateau::evaluate, objective, 0.0, inputs.empty,
+                       &inputs.config);
+    EXPECT_FALSE(optimizer.failedOptim);
+    EXPECT_LE(objective.calls, 40);
+    EXPECT_GT(objective.calls, 0);
+}
+
 }  // namespace
 #endif  // USE_RGMIN

@@ -83,13 +83,19 @@ when it collapses them.
 ## rgmin
 
 `rgmin_lbfgs_direction` is the two-loop `twoLoopRecursion` calls when
-`USE_RGMIN` is on. The pin is `fix/highs-capi-callback-060` `e7e66b60`
-(ABI minor 43), which is `c3e8205a` plus the unlimited-fit SCG plateau
-stop and is not on rgmin develop. The C session is created with energy
-acceptance. A MAP fit requests no energy acceptance so its roundoff
-window stays in force, and it does not select the capped eOn step.
-The SCG plateau stop runs only when `maxiter` is 0. gpridge's SCG
-callers pass the settings budget, 400 unless a test sets another
+`USE_RGMIN` is on. The pin is `fix/highs-capi-callback-060` `4d516643`
+(ABI minor 43), which carries the roundoff window under every
+acceptance and the L-BFGS/SCG plateau stop, and is not on rgmin
+develop. A one-shot `maxiter` of 0 is zero iterations. The L-BFGS
+plateau runs only in a `Solver::step` loop whose session budget is 0,
+after `max(n, 2)` accepted steps inside the roundoff window and the
+`sqrt(eps)` gradient band, and reports `RGMIN_STOP_STEP_TOLERANCE`.
+A MAP fit still requests no energy acceptance and does not select the
+capped eOn step. `RgminOpt` keeps that step loop and ends the fit on
+that stop. `rgmin_minimize_scg` still reads 0 as unlimited and stops
+its own plateau inside the one-shot, so SCG keeps passing the settings
+budget. `RgminLbfgs` passes 0 through as zero one-shot iterations.
+Callers pass the settings budget, 400 unless a test sets another
 value, and a damping limit below `1e100`. Pairs go in through
 `rgmin_lbfgs_pairs_push_rho`. A declined pair is omitted. A failed call
 throws `rgmin_last_error()` and does not run another two-loop.
