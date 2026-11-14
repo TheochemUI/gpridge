@@ -1,0 +1,116 @@
+diff --git a/src/scg.rs b/src/scg.rs
+index b0a733a..bd93759 100644
+--- a/src/scg.rs
++++ b/src/scg.rs
+@@ -376,16 +376,33 @@ where
+             let objective_converged =
+                 (f_new - f_old).abs() < params.tol_func * (1.0 + (objective_max - objective_min));
+             w = trial;
++            let grad_norm = l2_ordered(&grad_new);
+             if solution_converged && objective_converged {
+-                let grad_norm = l2_ordered(&grad_new);
+                 return Ok(Report {
+                     value: f_new,
+                     coords: w,
+                     steps: step + 1,
+                     grad_norm,
+-                    status: scg_stop(control, grad_norm, grad.len()),
++                    status: scg_stop(control, grad_norm, grad_new.len()),
+                 });
+             }
++            // A zero iteration limit has no other stop. An accepted step
++            // that leaves the objective inside its tolerance and does not
++            // reduce the gradient is a plateau: the next step repeats it.
++            // A last-bit gradient change is the probe rounding, not a decrease.
++            if objective_converged && !solution_converged {
++                let old_norm = l2_ordered(&grad);
++                let band = old_norm * f64::EPSILON.sqrt();
++                if grad_norm + band >= old_norm {
++                    return Ok(Report {
++                        value: f_new,
++                        coords: w,
++                        steps: step + 1,
++                        grad_norm,
++                        status: scg_stop(control, grad_norm, grad_new.len()),
++                    });
++                }
++            }
+             f_old = f_new;
+             grad_old = std::mem::replace(&mut grad, grad_new);
+             if crate::vecops::dot_ordered(grad.view(), grad.view()) < f64::EPSILON {
+diff --git a/tests/scg.rs b/tests/scg.rs
+index c1261a0..43ce51e 100644
+--- a/tests/scg.rs
++++ b/tests/scg.rs
+@@ -214,3 +214,71 @@ fn barrier_wall_raises_damping_instead_of_dying() {
+     assert!(report.coords[0] < 1.0, "stayed interior");
+     assert!(report.value < 1e-3, "value {}", report.value);
+ }
++
++/// Constant value, constant nonzero gradient. The comparison ratio is zero,
++/// so the objective test passes while the step stays large and the gradient
++/// never falls. An unlimited SCG used to repeat that step without returning.
++struct Plateau {
++    calls: std::sync::atomic::AtomicUsize,
++}
++
++impl Objective<f64> for Plateau {
++    fn dim(&self) -> usize {
++        2
++    }
++    fn bounds(&self) -> &Bounds<f64> {
++        free_bounds(2)
++    }
++    fn eval(&self, _x: ArrayView1<f64>) -> f64 {
++        let n = self.calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++        if n > 40 {
++            f64::NAN
++        } else {
++            0.0
++        }
++    }
++}
++
++impl Gradient<f64> for Plateau {
++    fn dim(&self) -> usize {
++        2
++    }
++    fn grad(&self, _x: ArrayView1<f64>) -> Array1<f64> {
++        array![1.0, 0.0]
++    }
++}
++
++impl DifferentiableObjective<f64> for Plateau {
++    fn value_and_gradient(&self, x: ArrayView1<f64>) -> (f64, Array1<f64>) {
++        (self.eval(x), self.grad(x))
++    }
++}
++
++#[test]
++fn flat_objective_with_no_iteration_limit_returns() {
++    let mut ctrl = control();
++    ctrl.maxiter = 0;
++    ctrl.gtol = 0.0;
++    let problem = Plateau {
++        calls: std::sync::atomic::AtomicUsize::new(0),
++    };
++    let report = minimize_scg(
++        &problem,
++        array![0.0, 0.0],
++        &ctrl,
++        &ScgParams {
++            tol_sol: 1e-2,
++            tol_func: 1e-2,
++            ..ScgParams::default()
++        },
++        Conjugacy::PolakRibiere,
++        Restart::Never,
++    )
++    .expect("a plateau must stop before the objective turns non-finite");
++    assert!(
++        problem.calls.load(std::sync::atomic::Ordering::Relaxed) < 40,
++        "stopped after {} evaluations",
++        problem.calls.load(std::sync::atomic::Ordering::Relaxed)
++    );
++    assert!(report.steps < 40, "steps {}", report.steps);
++}
