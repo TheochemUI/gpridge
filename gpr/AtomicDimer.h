@@ -665,13 +665,18 @@ public:
     /// lowest mode and minimize along all others, with a Bofill update of a
     /// mass-weighted model from each measured gradient, rigid motion
     /// projected at the current geometry, and a Cartesian trust radius
-    /// bounded by the translation limit. The two-sided defect of the
+    /// that starts at the translation limit. The two-sided defect of the
     /// modelled energy change over the clamped step, beyond the energy a
     /// force at the convergence threshold makes over the step in the
     /// configured norm, scores each step under the scale-free trust-region
     /// thresholds: a low score rejects the step and halves the radius, a
-    /// high score after a clamped step restores it. After a rejected step, and
-    /// before an index-one model ends the walk, the model's two lowest modes,
+    /// high score after a clamped step restores it. The translation limit
+    /// bounds the whole step on an inferred model. With `complete_stencil`,
+    /// for a Hessian measured on every coordinate, it bounds the largest
+    /// atomic displacement of the step, so the radius may reach the length at
+    /// which the most displaced atom moves by the limit.
+    /// After a rejected step, and before an index-one model ends the walk,
+    /// the model's two lowest modes,
     /// and every further mode whose curvature lies within `resolution` (eV/(A^2
     /// amu), the empirical resolution of the measurement that produced the
     /// Hessian) of zero, are measured by one Hessian action each at the dimer
@@ -699,7 +704,7 @@ public:
     bool refineSaddleFromMeasuredHessian(
         const Eigen::MatrixXd& cartesian_hessian,
         pot::PotentialWrapper& potential, gpr::Observation* raw_candidate,
-        double resolution = 0.0);
+        double resolution = 0.0, bool complete_stencil = false);
     /// Commit the same endpoint under the caller's complete first-order
     /// certificate and mass-weighted physical frame. The caller establishes
     /// matching oracle, cell, atom order and complete allowed coordinate space.
