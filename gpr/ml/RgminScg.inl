@@ -47,6 +47,8 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     }
 
     rgmin_control_t ctrl{};
+    // rgmin_minimize_scg still reads 0 as unlimited and stops its own
+    // plateau inside that one-shot. A positive budget is the caller's.
     ctrl.maxiter = static_cast<size_t>(settings.common.max_iter);
     // Rust run_scg also stops on ||g||_2 < gtol; SCG.inl does not.
     // Leave gtol inert so only ScgParams.tol_sol / tol_func apply.

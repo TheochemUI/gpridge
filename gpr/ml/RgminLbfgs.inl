@@ -94,7 +94,9 @@ void RgminLbfgs::minimize(Eigen::VectorXd& x, EvalGrad eval_grad)
     Ctx ctx{eval_grad};
 
     rgmin_control_t ctrl{};
-    ctrl.maxiter = maxiter == 0 ? 1 : maxiter;
+    // A one-shot budget of 0 is zero iterations. An unlimited fit is
+    // RgminOpt's step loop, which is where the plateau stop runs.
+    ctrl.maxiter = maxiter;
     ctrl.gtol = gtol;
     ctrl.istep = 1.0;
     ctrl.memory = memory;
