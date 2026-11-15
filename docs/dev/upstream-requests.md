@@ -83,10 +83,11 @@ when it collapses them.
 ## rgmin
 
 `rgmin_lbfgs_direction` is the two-loop `twoLoopRecursion` calls when
-`USE_RGMIN` is on. The pin is `fix/highs-capi-callback-060` `4d516643`
-(ABI minor 43), which carries the roundoff window under every
-acceptance and the L-BFGS/SCG plateau stop, and is not on rgmin
-develop. A one-shot `maxiter` of 0 is zero iterations. The L-BFGS
+`USE_RGMIN` is on. The pin is `fix/highs-capi-callback-060` `4ee5151`
+(ABI minor 43). It contains `6b8a9fc3` and the SCG plateau stop
+`67e5b64` in `run_scg`, plus the docs section for that stop, and is
+not on rgmin develop. It still carries the roundoff window under every
+acceptance and the L-BFGS plateau stop. A one-shot `maxiter` of 0 is zero iterations. The L-BFGS
 plateau runs only in a `Solver::step` loop whose session budget is 0,
 after `max(n, 2)` accepted steps inside the roundoff window and the
 `sqrt(eps)` gradient band, and reports `RGMIN_STOP_STEP_TOLERANCE`.
@@ -103,7 +104,7 @@ relative gate declines is not dropped: the direction is the reference
 recursion, which keeps every finite positive `s·y` and the caller's
 `rho`.
 
-For Saddle, on rgmin, not pushed: `LbfgsPairs::push_rho` at `4d516643`
+For Saddle, already sent, not pushed: `LbfgsPairs::push_rho` at `4d516643`
 still runs `stored_pair`, which declines `s·y <= 1e-8 ||s|| ||y||`
 before it stores the caller's `rho`. The 0.5 handle
 (`rgmin_lbfgs_pairs_push` with a `rho` argument, `aa9495dc`) stored

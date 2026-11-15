@@ -2,13 +2,13 @@
 directory = rgmin
 url = https://github.com/OmniPotentRPC/rgmin.git
 # fix/highs-capi-callback-060, ABI minor 43, not on rgmin develop.
-# 4d516643 carries the roundoff window under every acceptance and the
-# L-BFGS/SCG plateau stop. A one-shot maxiter of 0 is zero iterations.
-# The L-BFGS plateau runs only in a step loop whose session budget is 0.
-# rgmin_lbfgs_direction is unchanged. The caller-rho push is
+# 4ee5151 contains 6b8a9fc3 and the SCG plateau stop 67e5b64 in
+# run_scg, and adds the docs section for that stop. A one-shot
+# maxiter of 0 is zero iterations. The L-BFGS plateau runs only in a
+# step loop whose session budget is 0. The caller-rho push is
 # rgmin_lbfgs_pairs_push_rho. rgmin_solver_set_highs_callback wraps
 # the C function in HighsCallback::new inside rgmin.
-revision = 4d516643e6d7f7850be3e2759bb6ab08fe6ce730
+revision = 4ee5151f437380ae0f47ea18d289e9e9d0117157
 
 [provide]
 dependency_names = rgmin
