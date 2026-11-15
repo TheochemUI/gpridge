@@ -41,8 +41,14 @@ namespace gpr::optim {
 /// here is the permutation-aware Kabsch RMSD to the relaxed minima.
 struct EndpointConnectivityReport {
     bool reported = false;
+    /// Permutation-aware Kabsch RMSD of each L-BFGS end lies in one
+    /// relaxed-endpoint ball and the two ends lie in different balls.
     bool connected = false;
-    /// A walk stopped above the force tolerance. That is not a mismatch.
+    /// The two L-BFGS ends have the bond graphs of the two relaxed
+    /// endpoints, one each.
+    bool graph_connected = false;
+    /// The L-BFGS end still has a negative vibrational eigenvalue below
+    /// minus the stencil resolution, after a step off that mode.
     bool ambiguous = false;
     double separation = std::numeric_limits<double>::quiet_NaN();
     double reactant_ball = std::numeric_limits<double>::quiet_NaN();
@@ -73,6 +79,11 @@ struct EndpointConnectivityReport {
     /// the requested tolerance, or the tighter one below when a walk
     /// had stopped outside both harmonic balls.
     double comparison_tolerance = std::numeric_limits<double>::quiet_NaN();
+    /// Bond graphs: sorted "i-j" pairs inside 1.2 times the Cordero radii.
+    std::string reactant_bonds;
+    std::string product_bonds;
+    std::string forward_bonds;
+    std::string reverse_bonds;
 };
 
 /// Relaxed endpoints for one run. A later saddle on the same deposits
@@ -116,6 +127,57 @@ inline double atomicMassAmu(int atomic_number) noexcept
         case 35: return 79.904;
         default: return 1.0;
     }
+}
+
+/// Cordero et al., Dalton Trans. 2008, angstrom. An unlisted element
+/// contributes no edges.
+inline double corderoRadius(int atomic_number) noexcept
+{
+    switch (atomic_number) {
+        case 1: return 0.31;
+        case 6: return 0.76;
+        case 7: return 0.71;
+        case 8: return 0.66;
+        case 9: return 0.57;
+        case 14: return 1.11;
+        case 15: return 1.07;
+        case 16: return 1.05;
+        case 17: return 1.02;
+        case 35: return 1.20;
+        default: return 0.0;
+    }
+}
+
+/// Bonds as sorted index pairs. The cutoff is 1.2 times the sum of the
+/// Cordero radii. Atom order is the file order, which the walk keeps.
+inline std::string bondGraph(const Eigen::VectorXd& positions,
+                             const std::vector<int>& atomic_numbers)
+{
+    std::vector<std::string> edges;
+    const int n = static_cast<int>(atomic_numbers.size());
+    if (positions.size() != 3 * n) return {};
+    for (int i = 0; i < n; ++i) {
+        const double ri = corderoRadius(atomic_numbers[static_cast<std::size_t>(i)]);
+        if (!(ri > 0.0)) continue;
+        for (int j = i + 1; j < n; ++j) {
+            const double rj =
+                corderoRadius(atomic_numbers[static_cast<std::size_t>(j)]);
+            if (!(rj > 0.0)) continue;
+            const double cutoff = 1.2 * (ri + rj);
+            const double dx = positions(3 * i) - positions(3 * j);
+            const double dy = positions(3 * i + 1) - positions(3 * j + 1);
+            const double dz = positions(3 * i + 2) - positions(3 * j + 2);
+            if (dx * dx + dy * dy + dz * dz <= cutoff * cutoff)
+                edges.push_back(std::to_string(i) + "-" + std::to_string(j));
+        }
+    }
+    std::sort(edges.begin(), edges.end());
+    std::ostringstream out;
+    for (std::size_t i = 0; i < edges.size(); ++i) {
+        if (i != 0) out << ",";
+        out << edges[i];
+    }
+    return out.str();
 }
 
 inline Eigen::VectorXd massesFromAtomicNumbers(const std::vector<int>& numbers)
@@ -278,7 +340,13 @@ inline std::string formatEndpointConnectivity(
          << " reverse_calls=" << report.reverse_calls
          << " walk_separation_A=" << report.walk_separation
          << " comparison_force=" << report.comparison_tolerance
-         << " calls=" << report.calls;
+         << " calls=" << report.calls
+         << " ball=" << (report.connected ? "yes" : "no")
+         << " graph=" << (report.graph_connected ? "yes" : "no")
+         << "\n  reactant_bonds=" << report.reactant_bonds
+         << "\n  product_bonds=" << report.product_bonds
+         << "\n  forward_bonds=" << report.forward_bonds
+         << "\n  reverse_bonds=" << report.reverse_bonds;
     return line.str();
 }
 
@@ -513,6 +581,8 @@ struct RelaxedPoint {
     Eigen::VectorXd position;
     double max_force = std::numeric_limits<double>::infinity();
     bool converged = false;
+    /// A negative vibrational eigenvalue remains after the step-off.
+    bool negative_remains = false;
 };
 
 inline RelaxedPoint relaxWithLbfgs(MinimizerState& state, Eigen::VectorXd x,
@@ -881,10 +951,11 @@ EndpointConnectivityReport reportEndpointConnectivity(
         out = endpoint_detail::relaxWithLbfgs(
             state, out.position, force_tolerance, max_steps, hessian_step,
             std::max(reach, hessian_step), vibrational);
-        for (int pass = 0; pass < vibrational && out.converged && !state.failed;
-             ++pass) {
-            const auto spec =
-                spectrumAt(out.position, masses, hessian_step, gradient_at);
+        // The L-BFGS geometry is the end. A negative mode is stepped off
+        // and relaxed again. Ambiguous means that mode is still there.
+        EndpointSpectrum spec;
+        for (int pass = 0; pass < vibrational && !state.failed; ++pass) {
+            spec = spectrumAt(out.position, masses, hessian_step, gradient_at);
             if (!spec.ok || !(spec.lowest < -spec.resolution)) break;
             Eigen::VectorXd direction =
                 projectOutRigidMotions(out.position, spec.cartesian_lowest);
@@ -908,7 +979,12 @@ EndpointConnectivityReport reportEndpointConnectivity(
             out = endpoint_detail::relaxWithLbfgs(
                 state, out.position + side * leave * direction, force_tolerance,
                 max_steps, leave, std::max(reach, leave), vibrational);
+            spec = EndpointSpectrum{};
         }
+        if (!spec.ok && !state.failed)
+            spec = spectrumAt(out.position, masses, hessian_step, gradient_at);
+        out.negative_remains =
+            spec.ok && spec.lowest < -spec.resolution;
         return out;
     };
 
@@ -946,10 +1022,26 @@ EndpointConnectivityReport reportEndpointConnectivity(
         forward.position, reverse.position, atomic_numbers);
     report.comparison_tolerance = force_tolerance;
     report.reported = true;
-    if (!forward.converged || !reverse.converged) {
-        report.ambiguous = true;
-        return report;
-    }
+    report.ambiguous = forward.negative_remains || reverse.negative_remains;
+    report.reactant_bonds = bondGraph(relaxed_reactant, atomic_numbers);
+    report.product_bonds = bondGraph(relaxed_product, atomic_numbers);
+    report.forward_bonds = bondGraph(forward.position, atomic_numbers);
+    report.reverse_bonds = bondGraph(reverse.position, atomic_numbers);
+    const bool forward_reactant_graph =
+        report.forward_bonds == report.reactant_bonds &&
+        report.forward_bonds != report.product_bonds;
+    const bool forward_product_graph =
+        report.forward_bonds == report.product_bonds &&
+        report.forward_bonds != report.reactant_bonds;
+    const bool reverse_reactant_graph =
+        report.reverse_bonds == report.reactant_bonds &&
+        report.reverse_bonds != report.product_bonds;
+    const bool reverse_product_graph =
+        report.reverse_bonds == report.product_bonds &&
+        report.reverse_bonds != report.reactant_bonds;
+    report.graph_connected = forward_reactant_graph != forward_product_graph &&
+                             reverse_reactant_graph != reverse_product_graph &&
+                             forward_reactant_graph != reverse_reactant_graph;
     const auto matched = [&](const EndpointConnectivityReport& current) {
         const bool forward_reactant = insideEndpointBall(
             current.forward_reactant, current.forward_product,
