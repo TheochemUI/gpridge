@@ -5609,6 +5609,10 @@ static int runGprn(int argc, char** argv)
                                                ? "no (index)"
                                                : "no"))
                   << (oci.dimer_ran ? "  (dimer-refined)" : "") << "\n";
+        if (std::isfinite(result.returned_true_force)) {
+            std::cout << "True force (eV/A): " << result.returned_true_force
+                      << "\n";
+        }
         // The selected force criterion and explicitly requested certificates
         // determine the verdict. Path diagnostics do not alter CI-only
         // stopping.

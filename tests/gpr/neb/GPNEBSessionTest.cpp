@@ -2408,6 +2408,50 @@ TEST(GPNEBTest, MeasuredClimbingStepKeepsNoRadiusAfterMarginalProgress)
     EXPECT_EQ(radius, 1.0);
 }
 
+// Baker 03_h2co on 2f0a1320c. The accepting step logged true_force=0.127
+// and stepped_force=0.0443 against tolerance 0.0514221. The stop read the
+// stepped gradient stored on the image and declared convergence. The
+// geometry that was returned still had the oracle row at 0.127.
+TEST(GPNEBTest, StopUsesTheOracleForceAtTheReturnedGeometry)
+{
+    constexpr double tolerance = 0.0514221;
+    constexpr double true_force = 0.127;
+    constexpr double stepped_force = 0.0443;
+    Eigen::VectorXd reactant = Eigen::VectorXd::Zero(6);
+    Eigen::VectorXd product = Eigen::VectorXd::Zero(6);
+    product(3) = 1.0;
+    gpr::neb::NEBPath path(reactant, product, 1, 0.0);
+    Eigen::VectorXd returned = reactant;
+    returned(3) = 0.4;
+    path.image(1).positions = returned;
+    path.image(1).energy = 1.0;
+    path.image(1).evaluated = true;
+    path.image(1).gradient = Eigen::VectorXd::Zero(6);
+    path.image(1).gradient(0) = stepped_force;
+    path.image(0).energy = 0.0;
+    path.image(2).energy = 0.0;
+
+    gpr::Observation measured;
+    Eigen::VectorXd oracle = Eigen::VectorXd::Zero(6);
+    oracle(0) = true_force;
+    gpr::neb::detail::appendObservationRow(measured, returned, 1.0, oracle);
+
+    double reported = 0.0;
+    EXPECT_FALSE(gpr::neb::detail::measuredForceBelowFinalTolerance(
+        path, 1, tolerance, false, measured, &reported));
+    EXPECT_DOUBLE_EQ(reported, true_force);
+    EXPECT_DOUBLE_EQ(path.saddleForce(1), true_force);
+
+    measured.G.row(0).setZero();
+    measured.G(0, 0) = stepped_force;
+    path.image(1).gradient.setZero();
+    path.image(1).gradient(0) = true_force;
+    EXPECT_TRUE(gpr::neb::detail::measuredForceBelowFinalTolerance(
+        path, 1, tolerance, false, measured, &reported));
+    EXPECT_DOUBLE_EQ(reported, stepped_force);
+    EXPECT_DOUBLE_EQ(path.saddleForce(1), stepped_force);
+}
+
 TEST(GPNEBTest, ImageRefitsKeepPairParametersSeparateFromChartAndNoise)
 {
     gpr::neb::ActiveLearningSession session;
