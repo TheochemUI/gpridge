@@ -105,8 +105,8 @@ derived from the ZBL repulsion-onset radii, with the scalar floor retained as
 a lower bound when configured. It checks the complete Cartesian step against
 every periodic image that could enter the contact range, so a step cannot
 cross a floor and land at a feasible endpoint. Candidate pairs come from
-=cutoffNeighbors=: linkcell supplies fully periodic lists and Vesin supplies
-lists when the cell has open axes. The feasibility metric uses MinImage.
+=cutoffNeighbors=: a fully open cell uses linkcell =pairs_open=, and a
+periodicity mask uses =pairs_within_pbc=. The feasibility metric uses MinImage.
 This acquisition-domain constraint does not modify energies or forces
 returned by the potential, but it does restrict the geometries the search can
 visit. Derivative stencils retain the coordinates at which the derivative is
