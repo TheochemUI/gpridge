@@ -1015,7 +1015,7 @@ bool publishOracleSessionPathCheckpoint(const GPNEBConfig& config,
         checkpoint.positions.row(i) = path.image(i).positions.transpose();
     }
     if (focal_image_index <= 0 || focal_image_index >= path.numImages() - 1) {
-        focal_image_index = path.highestEnergyImageIndex();
+        focal_image_index = climbingStopImage(path);
     }
     checkpoint.focal_image_index = focal_image_index;
     config.oracle_session_path_checkpoint(checkpoint);
@@ -2488,7 +2488,7 @@ bool bandPathCertificateHolds(const NEBPath& path, double band_force_scale)
     if (!(std::isfinite(band_force_scale) && band_force_scale > 0.0)) {
         return true;
     }
-    const int ci = path.highestEnergyImageIndex();
+    const int ci = climbingStopImage(path);
     if (ci <= 0 || ci >= path.numImages() - 1) return true;
     double worst = 0.0;
     for (const int j: {ci - 1, ci + 1}) {
@@ -2553,7 +2553,7 @@ BandDiscretizationCertificate bandDiscretizationCertificateReport(
         out.holds = true;
         return out;
     }
-    const int ci = path.highestEnergyImageIndex();
+    const int ci = climbingStopImage(path);
     if (ci <= 0 || ci >= path.numImages() - 1) {
         out.holds = true;
         return out;
@@ -2764,7 +2764,7 @@ EigenMatrix insertMidpointsAroundClimbingImage(
     const NEBPath& path, std::vector<double>* rest_lengths, int subdivisions)
 {
     const int n = path.numImages();
-    const int ci = path.highestEnergyImageIndex();
+    const int ci = climbingStopImage(path);
     const int m = std::max(1, subdivisions);
     if (n < 3 || ci <= 0 || ci >= n - 1) return EigenMatrix();
     const Eigen::Index dof = path.image(0).positions.size();
@@ -3045,7 +3045,10 @@ bool outerConvergenceCertifiedByTolerance(const GPNEBConfig& config,
 
     if (config.climbing_image_converged_only && ci_active &&
         modelNoiseRaisesConvergenceTolerance(config)) {
-        const int ci_idx = path.highestEnergyImageIndex();
+        // A climbing marker names the bead whose force was inverted.
+        // Without one, the certificate stays on the highest-energy image.
+        const int ci_idx = climbingStopImage(path);
+        if (ci_idx <= 0 || ci_idx >= path.numImages() - 1) return false;
         return hasTruePesSaddleEnergyCertificate(path, ci_idx, config.conv_tol);
     }
     return true;
@@ -8740,7 +8743,7 @@ void runChannelSurvey(gpr::GaussianProcessRegression& gp,
                                   : std::numeric_limits<double>::quiet_NaN();
     };
 
-    const int certified_col = certified_path.highestEnergyImageIndex();
+    const int certified_col = detail::climbingStopImage(certified_path);
     const Eigen::VectorXd certified_col_positions =
         certified_path.image(certified_col).positions;
     constexpr int kMaxSteps = 300;
@@ -18875,6 +18878,10 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         result.max_force_history.push_back(max_force);
         result.outer_iterations = outer + 1;
         const auto saddle_candidate = [&]() {
+            // The stop names the bead that is climbing. The energy
+            // maximum can be a different bead after the surrogate step.
+            if (ci_active && config.climbing_image_converged_only)
+                return detail::activeClimbingMarkerIndex(path);
             return ci_active ? path.highestEnergyImageIndex()
                              : detail::bestEvaluatedSaddleCandidate(path);
         };
@@ -18949,8 +18956,15 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                           << " is below tolerance; returning that geometry\n";
             break;
         }
+        double stop_force = max_force;
+        if (ci_active && config.climbing_image_converged_only) {
+            const int climbing = saddle_candidate();
+            stop_force = (climbing > 0 && climbing < n_images - 1)
+                             ? path.saddleForce(climbing)
+                             : std::numeric_limits<double>::infinity();
+        }
         if (all_measured && detail::outerConvergenceCertifiedByTolerance(
-                                config, path, ci_active, max_force)) {
+                                config, path, ci_active, stop_force)) {
             result.converged = true;
             result.convergence_status =
                 detail::convergenceStatusForCurrentTolerance(config);
@@ -19202,7 +19216,13 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                   << " far_factorisations=" << far_factorisations
                   << " pair_spacing=" << pair_spacing << "\n";
     }
-    result.max_energy_image = path.highestEnergyImageIndex();
+    if (ci_active && config.climbing_image_converged_only) {
+        const int climbing = detail::activeClimbingMarkerIndex(path);
+        result.max_energy_image =
+            climbing > 0 ? climbing : path.highestEnergyImageIndex();
+    } else {
+        result.max_energy_image = path.highestEnergyImageIndex();
+    }
     result.barrier_energy =
         detail::forwardBarrierEnergy(path, result.max_energy_image);
     result.reverse_barrier_energy = path.image(result.max_energy_image).energy -
@@ -19866,26 +19886,31 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
         // this gate the Standard/AIE branch needs ~2x more outer iters
         // (gpr AIE 03_h2co: 626 calls vs eOn 298 at conv_tol=0.5).
         double convergence_force = max_force;
-        const int measured_candidate = ci_active
-                                           ? path.highestEnergyImageIndex()
-                                           : detail::bestEvaluatedSaddleCandidate(path);
+        const bool climb_only =
+            config.climbing_image_converged_only && ci_active;
+        // The installed marker, not the current energy maximum. The
+        // maximum can move onto a quieter neighbour while the bead that
+        // is climbing is still above --converged-force.
+        const int climbing_image =
+            climb_only ? detail::activeClimbingMarkerIndex(path) : -1;
+        const int measured_candidate =
+            climb_only ? climbing_image
+                       : (ci_active ? path.highestEnergyImageIndex()
+                                    : detail::bestEvaluatedSaddleCandidate(
+                                          path));
         if (detail::evaluatedTrueForceBelowFinalTolerance(
                 path, measured_candidate, config.conv_tol, !ci_active)) {
-            // The best candidate's true force is already the final
+            // The climbing bead's true force is already the final
             // tolerance. Do not spend another outer on the rest of the band.
             result.converged = true;
             result.convergence_status = GPNEBConvergenceStatus::ForceTolerance;
             convergence_force = path.saddleForce(measured_candidate);
         }
-        if (config.climbing_image_converged_only && ci_active) {
-            // An unevaluated image is still energy 0 with a zero
-            // gradient. It must not supply the CI force.
-            const int hi =
-                model_free_one_image && detail::hasUnevaluatedInterior(path)
-                    ? detail::highestEvaluatedInteriorImageIndex(path)
-                    : path.highestEnergyImageIndex();
-            if (hi > 0 && hi < path.numImages() - 1) {
-                convergence_force = path.saddleForce(hi);
+        if (climb_only) {
+            if (climbing_image > 0 && climbing_image < path.numImages() - 1) {
+                convergence_force = path.saddleForce(climbing_image);
+            } else {
+                convergence_force = std::numeric_limits<double>::infinity();
             }
         }
         result.max_force_history.push_back(convergence_force);
@@ -19922,7 +19947,11 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                 rec.max_oracle_force = max_force;
                 rec.n_uneval = 0;
                 rec.ci_active = ci_active;
-                rec.ci_index = ci_active ? path.highestEnergyImageIndex() : -1;
+                rec.ci_index =
+                    ci_active ? (climbing_image > 0
+                                     ? climbing_image
+                                     : path.highestEnergyImageIndex())
+                              : -1;
                 {
                     const int hi = path.highestEnergyImageIndex();
                     rec.barrier_estimate =
@@ -20070,7 +20099,8 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // controller): it gates triggering via stability + adaptive
                 // threshold and writes the dimer-refined saddle back to the CI.
                 if (config.outer_iter_hook && session && ci_active) {
-                    const int hook_ci_idx = path.highestEnergyImageIndex();
+                    const int hook_ci_idx =
+                        detail::activeClimbingMarkerIndex(path);
                     if (hook_ci_idx > 0 && hook_ci_idx < path.numImages() - 1) {
                         path.computeNEBForces();
                         bool hook_converged = false;
@@ -20251,7 +20281,9 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
             rec.max_oracle_force = post_max_force;
             rec.n_uneval = 0;
             rec.ci_active = ci_active;
-            rec.ci_index = ci_active ? path.highestEnergyImageIndex() : -1;
+            const int trace_ci =
+                ci_active ? detail::activeClimbingMarkerIndex(path) : -1;
+            rec.ci_index = trace_ci;
             {
                 const int hi = path.highestEnergyImageIndex();
                 rec.barrier_estimate = detail::forwardBarrierEnergy(path, hi);
@@ -20262,15 +20294,15 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
             rec.certificates.mep_force_ok = (post_max_force < model_tol);
             rec.certificates.ci_force_ok =
                 (!ci_active ||
-                 (ci_active &&
-                  path.saddleForce(path.highestEnergyImageIndex()) <
-                      model_tol));
+                 (trace_ci > 0 && path.saddleForce(trace_ci) < model_tol));
+            const double trace_stop_force =
+                (config.climbing_image_converged_only && ci_active)
+                    ? (trace_ci > 0 ? path.saddleForce(trace_ci)
+                                    : std::numeric_limits<double>::infinity())
+                    : post_max_force;
             rec.certificates.force_tolerance =
                 detail::outerConvergenceCertifiedByTolerance(
-                    config, path, ci_active,
-                    (config.climbing_image_converged_only && ci_active)
-                        ? path.saddleForce(path.highestEnergyImageIndex())
-                        : post_max_force);
+                    config, path, ci_active, trace_stop_force);
             result.composition_trace.push_back(std::move(rec));
         }
     }
@@ -20289,6 +20321,10 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
             detail::highestEvaluatedInteriorImageIndex(path);
         result.max_energy_image =
             evaluated_hi > 0 ? evaluated_hi : path.highestEnergyImageIndex();
+    } else if (config.climbing_image_converged_only && ci_active) {
+        const int climbing = detail::activeClimbingMarkerIndex(path);
+        result.max_energy_image =
+            climbing > 0 ? climbing : path.highestEnergyImageIndex();
     } else {
         result.max_energy_image = path.highestEnergyImageIndex();
     }
