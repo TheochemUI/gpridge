@@ -1420,6 +1420,16 @@ bool driftAdvanceOutsidePosterior(double force_error,
     return !(reported > 0.0);
 }
 
+bool keptDriftOutsidePosterior(bool kept_advance, bool measured_on_band,
+                               double force_error,
+                               double reported_force_variance, Eigen::Index dof,
+                               double noise_variance)
+{
+    return kept_advance && measured_on_band &&
+           driftAdvanceOutsidePosterior(force_error, reported_force_variance,
+                                        dof, noise_variance);
+}
+
 double gradientFidelityTrustRadius(const GPNEBConfig& config, double radius,
                                    double fidelity)
 {
@@ -10233,9 +10243,13 @@ GPNEBResult runGpOieNeb(
     double logged_prev_actual_energy =
         std::numeric_limits<double>::quiet_NaN();
     for (int outer = 0; outer < outer_budget; ++outer) {
-        // Set when this outer's drift was checked by an oracle gradient
-        // whose squared error exceeds the posterior that proposed the step.
+        // Set when this outer kept a certified drift and the oracle
+        // gradient at that geometry has a squared error outside the
+        // posterior that proposed the step. A drift the certifier already
+        // refused is back on the last accepted band; rewinding that band
+        // to the outer start would drop the steps this outer kept.
         bool drift_left_posterior = false;
+        bool kept_certified_drift = false;
         if (update_frozen_environment()) {
             if (session) {
                 session->refitGP(true);
@@ -12373,6 +12387,7 @@ GPNEBResult runGpOieNeb(
                 band_objective.setPositions(certified_drift_positions);
                 (void)band_objective.refresh(false);
                 band_stepper.reset();
+                kept_certified_drift = true;
                 inner_exit = "drift";
                 break;
             }
@@ -14538,11 +14553,17 @@ GPNEBResult runGpOieNeb(
                         detail::measuredVarianceCalibration(
                             measured_variance_error, fidelity_force_variance,
                             rho_pred_gradient.size(), gp.getSigma2());
-                    drift_left_posterior =
-                        std::strcmp(inner_exit, "drift") == 0 &&
-                        detail::driftAdvanceOutsidePosterior(
-                            measured_variance_error, fidelity_force_variance,
-                            rho_pred_gradient.size(), gp.getSigma2());
+                    const bool measured_on_band =
+                        !oracle_positions_batch.empty() &&
+                        oracle_indices[0] > 0 &&
+                        oracle_indices[0] < path.numImages() &&
+                        detail::positionsCoincide(
+                            oracle_positions_batch[0],
+                            path.image(oracle_indices[0]).positions);
+                    drift_left_posterior = detail::keptDriftOutsidePosterior(
+                        kept_certified_drift, measured_on_band,
+                        measured_variance_error, fidelity_force_variance,
+                        rho_pred_gradient.size(), gp.getSigma2());
                 }
                 for (std::size_t k = 0; k < oracle_positions_batch.size();
                      ++k) {
