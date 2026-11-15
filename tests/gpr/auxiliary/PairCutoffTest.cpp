@@ -4,7 +4,7 @@
 
 #include <gtest/gtest.h>
 
-#include <dlfcn.h>
+#include <linkcell.h>
 
 #include <cstdint>
 #include <limits>
@@ -82,10 +82,9 @@ TEST(CutoffNeighborsTest, ImagePairsMatchLatticeEnumeration)
 // The band contact check asks for this list on every trial step: one
 // image, an open cell, and a cutoff of about a bond length. Padding that
 // cell into a periodic box rebuilt the partner stencil 267 times across
-// 400 moves. An open cell has no images, so those trials build none.
-// The count is `lc_stencil_builds` from the linkcell that serves the open
-// cell. A build without that symbol still has to return the Cartesian
-// half list; it cannot time the search, because a wall-clock bound flakes.
+// 400 moves. The first open list builds the occupied-bin stencil. Those
+// 400 moves stay inside it, so `lc_stencil_builds` does not move. The
+// list is still the strict Cartesian half; a wall-clock bound flakes.
 TEST(CutoffNeighborsTest, OpenBoundaryDoesNotRebuildThePartnerStencil)
 {
     constexpr int count = 27;
@@ -111,10 +110,9 @@ TEST(CutoffNeighborsTest, OpenBoundaryDoesNotRebuildThePartnerStencil)
             }
         return n;
     };
-    using Builds = std::uint64_t (*)();
-    const auto builds = reinterpret_cast<Builds>(
-        dlsym(RTLD_DEFAULT, "lc_stencil_builds"));
-    const std::uint64_t before = builds ? builds() : 0;
+    (void)gpr::geometry::cutoffNeighbors(
+        positions.data(), count, cell, {false, false, false}, cutoff);
+    const std::uint64_t before = lc_stencil_builds();
     for (int call = 0; call < calls; ++call) {
         positions[0] = 0.4 * (call % 3) + 1e-3 * call;
         const auto pairs = gpr::geometry::cutoffNeighbors(
@@ -125,7 +123,7 @@ TEST(CutoffNeighborsTest, OpenBoundaryDoesNotRebuildThePartnerStencil)
             EXPECT_EQ(pair.shift, (std::array<int, 3>{0, 0, 0}));
         }
     }
-    if (builds) EXPECT_EQ(builds(), before);
+    EXPECT_EQ(lc_stencil_builds(), before);
 }
 
 TEST(CutoffNeighborsTest, CutoffIsStrictAndZeroShiftSelfPairsAreAbsent)

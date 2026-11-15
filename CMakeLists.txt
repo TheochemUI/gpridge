@@ -201,7 +201,7 @@ if(NOT linkcell_FOUND)
         include(FetchContent)
         FetchContent_Declare(linkcell
             GIT_REPOSITORY https://github.com/d-SEAMS/linkcell.git
-            GIT_TAG 74a513cc41c2730815bcd9110a96286f53ccf353)
+            GIT_TAG 6e9ab441f1ed516e43166f1c62187fb8e604da83)
         FetchContent_MakeAvailable(linkcell)
     endif()
 endif()
@@ -505,7 +505,8 @@ if(GPR_OPTIM_ALLOCATOR STREQUAL "mimalloc")
     target_compile_definitions(gpr_optim PUBLIC USE_MIMALLOC)
 endif()
 target_link_libraries(gpr_optim PRIVATE ${CMAKE_DL_LIBS})
-# Periodic cutoff lists use linkcell; open axes use the potential's Vesin ABI.
+# Cutoff lists use linkcell: pairs_open when every axis is open,
+# pairs_within_pbc for a periodicity mask.
 # Name the compiled target so consumer link steps can locate its shared
 # library even when gpr_optim is shared and the dependency is private.
 target_link_libraries(gpr_optim PRIVATE linkcell::cpp linkcell::linkcell)
