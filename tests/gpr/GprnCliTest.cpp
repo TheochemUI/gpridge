@@ -1164,6 +1164,33 @@ TEST(GprnCliTest, AnnealStageIsCompiledByDefault)
 #endif
 }
 
+TEST(GprnCliTest, IrcCertificateIsOnUnlessSkipped)
+{
+    std::array<char*, 5> defaults = {
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+    };
+    EXPECT_TRUE(parseCli(static_cast<int>(defaults.size()), defaults.data())
+                    .irc_certificate);
+
+    std::array<char*, 7> off = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--irc-certificate"),
+        const_cast<char*>("off"),
+    };
+    EXPECT_FALSE(
+        parseCli(static_cast<int>(off.size()), off.data()).irc_certificate);
+
+    off.back() = const_cast<char*>("on");
+    EXPECT_TRUE(
+        parseCli(static_cast<int>(off.size()), off.data()).irc_certificate);
+}
+
 TEST(GprnCliTest, CanonicalArgvIsThePublicationBand)
 {
     const auto sections = canonicalArgvSections();
@@ -1215,6 +1242,8 @@ TEST(GprnCliTest, CanonicalArgvIsThePublicationBand)
     EXPECT_EQ(birkholz.max_iterations, 200);
     EXPECT_TRUE(birkholz.gp_anneal_stage);
     EXPECT_FALSE(baker.gp_anneal_stage);
+    EXPECT_TRUE(baker.irc_certificate);
+    EXPECT_TRUE(birkholz.irc_certificate);
 
     LoadedFrame frame;
     gpr::neb::GPNEBConfig config;

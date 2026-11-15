@@ -33,7 +33,18 @@ The old forward/reverse RMSDs above are unaligned Cartesian RMSD. The bond graph
 3. The descent stops when a trial no longer lowers the energy, or the force is under 0.0514221 eV/Å, or the number of accepted steps reaches `max(3N−6, reach / 0.01)`, or the IRC's own wall is spent. It does **not** treat "force still large" as a finished IRC. A walk stopped by that wall is `unresolved`: the ball and graph fields still print, and the search row is not withdrawn.
 4. rgmin L-BFGS from that point, same solver, tolerance 0.0514221 eV/Å, initial step equal to the last accepted descent step, `maxmove` equal to the longer saddle-to-endpoint reach, memory `3N−6`, at most `reach / 0.01` steps. The search wall and the IRC wall are separate clocks of length `--max-wall-seconds`, and the log prints `Search time` and `IRC time` on their own lines.
 5. If that relaxation still has a vibrational eigenvalue below minus the stencil resolution, the geometry is kicked along that mode by `0.0514221 / |λ|` toward the side with lower energy and L-BFGS is run again.
-6. The match rule is unchanged.
+6. The match rule is unchanged. `--irc-certificate off` does not run this walk: the log prints `ball=skipped graph=skipped` and the process continues from the converged search.
+
+The walk below is the Newton step on the canonical argv (force 0.0514221 eV/Å, one thread, archive off). Grignard and oxirane include `--gp-environment-types` and the anneal stage. Search call counts are unchanged from the `F_max / λ_max` binary.
+
+| Cell | search calls | saddle λ (eV/Å²) | IRC calls | IRC time | ball | graph |
+|---|---|---|---|---|---|---|
+| 13_hf | 33 | −10.573 | 77+198 | 8.0 s | yes | yes |
+| 12_ethane | 86 | −0.0159 | 133+206 | 7.9 s | no | no |
+| 11_grignard | 45 | −0.107 | 579+275 | 498 s | no | yes |
+| 16_oxirane | 59 | −1.227 | 213+279 | 180 s | no | yes |
+
+HF's ends are 0.010 Å from the product and 0.0045 Å from the reactant. Ethane's returned image is the force-quiet shoulder (barrier 2.968 eV); the forward end is a third bond graph and the reverse end has the reactant graph, 1.02 Å from that minimum. Grignard's reverse end is 0.35 Å from the reactant and its forward end has the product graph, 1.73 Å out. Oxirane's reverse end is 0.14 Å from the product.
 
 The table below is the earlier `F_max / λ_max` walk, kept because it is the measurement that showed the stall. `λ_max` is the stiffest vibrational eigenvalue, so that length is a few thousandths of an angstrom when the force is soft, and the walk spends the reach/stencil cap. The step rule above replaces it. The four geometries were not re-walked for this table.
 

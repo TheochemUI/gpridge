@@ -464,6 +464,9 @@ struct CliArgs {
         gpr::neb::GPNEBConfig{}.band_midpoint_certificate;
     bool hold_refined_spacing = true;         // --neb-hold-refined-spacing
     bool band_leak_bound = false;             // --band-leak-bound
+    // --irc-certificate. On by default. Off skips the walk and prints
+    // ball=skipped graph=skipped so the process can exit at convergence.
+    bool irc_certificate = true;
     bool gp_reactive_types = true;            // --gp-reactive-types
     int saddle_polish_max_steps = 8;          // --saddle-polish-max-steps
     double first_attempt_wall_seconds = 0.0;  // --first-attempt-wall-seconds
@@ -870,6 +873,10 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Trust / certificates", "--band-leak-bound <bool>",
      "Require the measured chord-discretization leak to meet the force "
      "tolerance. Default false."},
+    {"Trust / certificates", "--irc-certificate <bool>",
+     "Walk both ways from the converged saddle and compare the ends with "
+     "the reactant and the product. Default on. Off prints "
+     "ball=skipped graph=skipped and does not run the walk."},
     {"L-BFGS inner relaxation", "--neb-band-engine <kind>",
      "Inner-band stepper: rg-lbfgs (production default when rgmin "
      "is linked), rg-fire (rgmin FIRE2), rg-saddle (dest "
@@ -2022,6 +2029,7 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--band-midpoint-certificate", a.band_midpoint_certificate);
     boolOpt("--neb-hold-refined-spacing", a.hold_refined_spacing);
     boolOpt("--band-leak-bound", a.band_leak_bound);
+    boolOpt("--irc-certificate", a.irc_certificate);
     boolOpt("--gp-reactive-types", a.gp_reactive_types);
     boolOpt("--climbing-image-converged-only", a.climbing_image_converged_only);
     boolOpt("--kernel-support-freezes-band", a.kernel_support_freezes_band);
@@ -2579,6 +2587,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("force_stop_certificate",
         bstr(a.force_stop_certificate || a.oracle_stencil_output != nullptr));
     add("band_leak_bound", bstr(a.band_leak_bound));
+    add("irc_certificate", bstr(a.irc_certificate));
     add("first_attempt_wall_seconds", dstr(a.first_attempt_wall_seconds));
     add("metatomic_uncertainty", dstr(a.metatomic_uncertainty));
     add("uncertainty_mode", cstr(a.uncertainty_mode));
@@ -5609,6 +5618,15 @@ static int runGprn(int argc, char** argv)
                                        !oci.band_certificate_evaluated ||
                                        oci.band_certificate_holds;
         std::cout << "Search time: " << elapsed_s << "s\n" << std::flush;
+        gpr::optim::EndpointConnectivityReport endpoint_report;
+        double irc_seconds = 0.0;
+        if (!cli.irc_certificate) {
+            // The search has converged. Do not start the walk.
+            endpoint_report.skipped = true;
+            std::cout << gpr::optim::formatEndpointConnectivity(endpoint_report)
+                      << "\n";
+            std::cout << "IRC time: 0s\n" << std::flush;
+        } else {
         const auto irc_start = std::chrono::steady_clock::now();
         std::function<bool()> irc_budget;
         const std::function<bool()>* irc_stop = nullptr;
@@ -5624,7 +5642,6 @@ static int runGprn(int argc, char** argv)
             };
             irc_stop = &irc_budget;
         }
-        gpr::optim::EndpointConnectivityReport endpoint_report;
         if (result.path && result.max_energy_image > 0 &&
             result.max_energy_image < result.path->numImages()) {
             const Eigen::VectorXd& saddle =
@@ -5653,15 +5670,17 @@ static int runGprn(int argc, char** argv)
                           << "\n";
             }
         }
-        const double irc_seconds = std::chrono::duration<double>(
-                                       std::chrono::steady_clock::now() -
-                                       irc_start)
-                                       .count();
+        irc_seconds = std::chrono::duration<double>(
+                          std::chrono::steady_clock::now() - irc_start)
+                          .count();
         std::cout << "IRC time: " << irc_seconds << "s\n" << std::flush;
+        }
         // A walk that did not converge does not withdraw a saddle the
         // force and index certificates already accepted. A finished walk
-        // that is not one of the relaxed endpoints does.
-        const bool endpoints_reject = endpoint_report.reported &&
+        // that is not one of the relaxed endpoints does. A skipped
+        // certificate does not either.
+        const bool endpoints_reject = !endpoint_report.skipped &&
+                                      endpoint_report.reported &&
                                       !endpoint_report.unresolved &&
                                       !endpoint_report.ambiguous &&
                                       !endpoint_report.connected;
