@@ -26,6 +26,32 @@ std::vector<CutoffPair> cutoffNeighbors(const double* positions,
     if (!positions)
         throw std::invalid_argument("neighbor positions are required");
 
+    // An open boundary has no images. The band contact check asks for this
+    // list on every trial step of every image, each time at a new geometry.
+    // Padding that geometry into a periodic link-cell box and rebuilding
+    // the partner stencil is the host-time clock (0.30 ms a list, against
+    // a few dozen FLOPs of Cartesian pairs). The rows are the half list
+    // linkcell returns for half=1 and closed=0: i < j, zero shift, and a
+    // squared distance strictly below cutoff^2.
+    if (!periodic[0] && !periodic[1] && !periodic[2]) {
+        const double limit = cutoff * cutoff;
+        std::vector<CutoffPair> pairs;
+        pairs.reserve(count);
+        for (std::size_t i = 0; i < count; ++i) {
+            const double xi = positions[3 * i];
+            const double yi = positions[3 * i + 1];
+            const double zi = positions[3 * i + 2];
+            for (std::size_t j = i + 1; j < count; ++j) {
+                const double dx = positions[3 * j] - xi;
+                const double dy = positions[3 * j + 1] - yi;
+                const double dz = positions[3 * j + 2] - zi;
+                if (dx * dx + dy * dy + dz * dz < limit)
+                    pairs.push_back({i, j, {0, 0, 0}});
+            }
+        }
+        return pairs;
+    }
+
     lc_cell raw{};
     raw.ax = cell[0];
     raw.ay = cell[1];
