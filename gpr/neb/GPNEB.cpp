@@ -1401,6 +1401,25 @@ double measuredVarianceCalibration(double force_error,
     return std::max(1.0, force_error * force_error / reported);
 }
 
+bool driftAdvanceOutsidePosterior(double force_error,
+                                  double reported_force_variance,
+                                  Eigen::Index dof, double noise_variance)
+{
+    if (!std::isfinite(force_error) || !(force_error > 0.0)) return false;
+    if (measuredVarianceCalibration(force_error, reported_force_variance, dof,
+                                    noise_variance) > 1.0) {
+        return true;
+    }
+    if (!std::isfinite(reported_force_variance)) return false;
+    const double noise = std::isfinite(noise_variance) && noise_variance > 0.0
+                             ? noise_variance
+                             : 0.0;
+    const double reported =
+        reported_force_variance +
+        static_cast<double>(std::max<Eigen::Index>(dof, 0)) * noise;
+    return !(reported > 0.0);
+}
+
 double gradientFidelityTrustRadius(const GPNEBConfig& config, double radius,
                                    double fidelity)
 {
@@ -10214,6 +10233,9 @@ GPNEBResult runGpOieNeb(
     double logged_prev_actual_energy =
         std::numeric_limits<double>::quiet_NaN();
     for (int outer = 0; outer < outer_budget; ++outer) {
+        // Set when this outer's drift was checked by an oracle gradient
+        // whose squared error exceeds the posterior that proposed the step.
+        bool drift_left_posterior = false;
         if (update_frozen_environment()) {
             if (session) {
                 session->refitGP(true);
@@ -14516,6 +14538,11 @@ GPNEBResult runGpOieNeb(
                         detail::measuredVarianceCalibration(
                             measured_variance_error, fidelity_force_variance,
                             rho_pred_gradient.size(), gp.getSigma2());
+                    drift_left_posterior =
+                        std::strcmp(inner_exit, "drift") == 0 &&
+                        detail::driftAdvanceOutsidePosterior(
+                            measured_variance_error, fidelity_force_variance,
+                            rho_pred_gradient.size(), gp.getSigma2());
                 }
                 for (std::size_t k = 0; k < oracle_positions_batch.size();
                      ++k) {
@@ -14637,6 +14664,51 @@ GPNEBResult runGpOieNeb(
                 detail::throwIfOracleSessionRestartRequested(
                     config.oracle_session_restart_requested);
             }
+        }
+
+        // The inner loop already kept this drift. The oracle gradient at
+        // the point it reached has a squared error larger than the
+        // posterior's own expected squared error, so the mean that walked
+        // there is not a force to follow. Keep the row (it is already in
+        // the training set, and the refit below conditions on it) and put
+        // the band back on the geometry the outer started from.
+        if (drift_left_posterior) {
+            const gpr::Observation& obs =
+                session ? session->training_obs : training_obs;
+            for (int i = 0; i < path.numImages(); ++i) {
+                if (i >= static_cast<int>(outer_start_image_positions.size()))
+                    break;
+                path.image(i).positions =
+                    outer_start_image_positions[static_cast<std::size_t>(i)];
+                path.image(i).evaluated = false;
+                const bool restored =
+                    detail::restoreObservedImageIfPresent(obs, path.image(i));
+                if (!restored) {
+                    path.image(i).energy =
+                        std::numeric_limits<double>::quiet_NaN();
+                    if (path.image(i).gradient.size() ==
+                        path.image(i).positions.size()) {
+                        path.image(i).gradient.setZero();
+                    }
+                }
+                if (i < static_cast<int>(image_observed_current.size())) {
+                    image_observed_current[static_cast<std::size_t>(i)] =
+                        restored ? 1 : 0;
+                }
+                if (i < static_cast<int>(image_evaluated.size())) {
+                    image_evaluated[static_cast<std::size_t>(i)] =
+                        path.image(i).evaluated ? 1 : 0;
+                }
+            }
+            path.computeNEBForces();
+            band_stepper.reset();
+            oracle_updates_current_path = false;
+            current_ci_oracle_updates_path = false;
+            neb_log() << "[gp_oie] outer=" << outer
+                      << " drift outside posterior (error "
+                      << measured_variance_error << " variance "
+                      << measured_variance_reported
+                      << "); restored the pre-drift band\n";
         }
 
         if (recovery_growth_trial.measured) {
