@@ -1853,15 +1853,21 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
     // per training row on the Baker board, which is where the surrogate
     // spent the time it saved on true forces.
     TrainingKernelGeometry shared_geometry;
-    bool geometry_prepared = false;
+    const TrainingKernelGeometry* shared = nullptr;
     if (sexpat_cov_func != nullptr) {
         ScopedPhaseTimer preparation_timer(PhaseTimers::assembly_seconds);
-        geometry_prepared =
-            prepareTrainingKernelGeometry(x, x_ind, shared_geometry);
+        // The cached blocks serve every later evaluation at this design,
+        // including the gradient at the same theta.
+        shared = fitGeometryFor(x, x_ind);
+        if (shared == nullptr &&
+            prepareTrainingKernelGeometry(x, x_ind, shared_geometry)) {
+            shared = &shared_geometry;
+        }
     }
-    if (geometry_prepared && evaluateTrainingCovarianceMatrixFromGeometry(
-                                 shared_geometry, x, x_ind, cov_matrix,
-                                 serial_per_rank, include_constant)) {
+    if (shared != nullptr &&
+        evaluateTrainingCovarianceMatrixFromGeometry(
+            *shared, x, x_ind, cov_matrix, serial_per_rank,
+            include_constant)) {
         return;
     }
     ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
