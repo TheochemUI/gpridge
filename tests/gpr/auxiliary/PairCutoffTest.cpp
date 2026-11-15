@@ -126,6 +126,26 @@ TEST(CutoffNeighborsTest, OpenBoundaryDoesNotRebuildThePartnerStencil)
     EXPECT_EQ(lc_stencil_builds(), before);
 }
 
+// A 300 Å cell and a 1 Å cutoff ask for 300 bins on each axis. That mesh
+// is past the library's cell cap, which reports the mesh as too fine.
+// Doubling the bin edge keeps the pairs inside the cutoff.
+TEST(CutoffNeighborsTest, FineCutoffOnALargeCellReturnsTheClosePairs)
+{
+    const std::array<double, 9> cell{300.0, 0.0, 0.0, 0.0, 300.0,
+                                     0.0, 0.0, 0.0, 300.0};
+    const double points[] = {0.0, 0.0, 0.0, 0.4, 0.0, 0.0,
+                             10.0, 0.0, 0.0, 10.2, 0.0, 0.0};
+    const auto pairs = gpr::geometry::cutoffNeighbors(
+        points, 4, cell, {true, true, true}, 1.0);
+    ASSERT_EQ(pairs.size(), 2u);
+    std::set<std::pair<std::size_t, std::size_t>> seen;
+    for (const auto& pair: pairs) {
+        EXPECT_EQ(pair.shift, (std::array<int, 3>{0, 0, 0}));
+        seen.emplace(pair.first, pair.second);
+    }
+    EXPECT_EQ(seen, (std::set<std::pair<std::size_t, std::size_t>>{{0, 1}, {2, 3}}));
+}
+
 TEST(CutoffNeighborsTest, CutoffIsStrictAndZeroShiftSelfPairsAreAbsent)
 {
     const std::array<double, 9> cell{2.0, 0.0, 0.0, 0.0, 2.0,
