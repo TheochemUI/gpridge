@@ -2839,6 +2839,20 @@ struct OffBandResidualGuard {
 
 bool restoreObservedImageIfPresent(const gpr::Observation& obs, Image& image);
 
+/// Copy the oracle row measured at this image's current positions onto the
+/// image. A gradient stored from another geometry is not that force.
+bool adoptMeasuredOracleRow(NEBPath& path, int index,
+                            const gpr::Observation& measured, double* force);
+
+/// True when the oracle row at the image's current positions is at or below
+/// `tolerance` in the path's stopping norm. No row at those positions is not
+/// a pass: the stored gradient may belong to a step that was not returned.
+bool measuredForceBelowFinalTolerance(NEBPath& path, int index,
+                                      double tolerance,
+                                      bool require_energy_bracket,
+                                      const gpr::Observation& measured,
+                                      double* force);
+
 /// Refresh one image for surrogate relaxation or for measured-band assessment.
 bool refreshOieImage(Image& image, const gpr::Observation& observations,
                      bool preserve_evaluated,
@@ -3459,6 +3473,9 @@ struct GPNEBResult {
     int fixed_theta_refreshes = 0;
     int outer_iterations = 0;
     int max_energy_image = 0;
+    /// Oracle force, in the stopping norm, at the geometry in
+    /// `max_energy_image`. Quiet NaN until that geometry has a row.
+    double returned_true_force = std::numeric_limits<double>::quiet_NaN();
     // Forward barrier: E_saddle - E_reactant (image[0]).
     double barrier_energy = 0.0;
     // Reverse barrier: E_saddle - E_product (image[N-1]). For
