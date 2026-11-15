@@ -783,6 +783,10 @@ test_array = [  #
         ),
     ],
     [
+        'test_endpoint_connectivity',
+        files('gpr/optimization/EndpointConnectivityTest.cpp'),
+    ],
+    [
         'test_measured_curvature',
         files('gpr/optimization/MeasuredCurvatureSpectrumTest.cpp'),
     ],
