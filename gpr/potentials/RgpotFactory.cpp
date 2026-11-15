@@ -76,7 +76,7 @@
 #define GPR_FACTORY_CPMD 1
 #include "rgpot/CPMDPot/CPMDPot.hpp"
 #endif
-#if __has_include("rgpot/CP2KPot/CP2KPot.hpp")
+#if __has_include("rgpot/CP2KPot/CP2KPot.hpp") && defined(RGPOT_HAS_CP2K)
 #define GPR_FACTORY_CP2K 1
 #include "rgpot/CP2KPot/CP2KPot.hpp"
 #endif
