@@ -147,14 +147,19 @@ def row_from_log(path: Path) -> dict:
     argv = argv_from(text)
     labelled = tags(argv)
     cell_name = labelled["cell"]
-    connectivity = grab(text, r"Endpoint connectivity:\s*(\S+)")
+    connectivity = grab(text, r"Endpoint connectivity:\s*(.+)")
     curvature = ""
     ball = ""
     graph = ""
+    # unavailable has no certificate line. skipped names ball and graph
+    # and does not print a curvature. Every other label carries the
+    # saddle curvature and the ball/graph verdict, including na.
     if connectivity != "unavailable":
-        curvature = grab(text, rf"saddle_curvature={NUMBER}")
-        ball = grab(text, r"\bball=(yes|no)")
-        graph = grab(text, r"\bgraph=(yes|no)")
+        verdict = r"(yes|no|na|unresolved|skipped)"
+        ball = grab(text, rf"\bball={verdict}")
+        graph = grab(text, rf"\bgraph={verdict}")
+        if connectivity != "skipped":
+            curvature = grab(text, rf"saddle_curvature={NUMBER}")
     mem_gib = float(launch["mem_kib"]) / (1024.0 * 1024.0)
     return {
         "cell": cell_name.split("_", 1)[0],
