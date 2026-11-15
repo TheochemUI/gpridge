@@ -433,28 +433,6 @@ int appendForceStopObservations(gpr::Observation& observations,
 bool seedDimerModeFromForceStop(gpr::Coord& orient,
                                 const ForceStopHandoffStencil& handoff);
 
-/// Lowest curvature of the surrogate Hessian at a climbing image, and
-/// the posterior standard deviation of that curvature. The deviation is
-/// the GP's directional force variance divided by the stencil step, the
-/// same scale the index certificate uses for a curvature. A stop is
-/// allowed only when the curvature lies below minus that deviation.
-struct ClimbingCurvatureTrust {
-    bool formed = false;
-    double lowest = std::numeric_limits<double>::quiet_NaN();
-    double posterior_sd = std::numeric_limits<double>::quiet_NaN();
-    Eigen::VectorXd mode;
-
-    [[nodiscard]] bool resolvedNegative() const
-    {
-        return formed && std::isfinite(lowest) && std::isfinite(posterior_sd) &&
-               lowest + posterior_sd < 0.0;
-    }
-};
-
-[[nodiscard]] ClimbingCurvatureTrust climbingImageCurvatureTrust(
-    gpr::GaussianProcessRegression& gp, const Eigen::VectorXd& positions,
-    const gpr::AtomsConfiguration* atoms, double stencil_step);
-
 }  // namespace gpr::neb
 
 #endif
