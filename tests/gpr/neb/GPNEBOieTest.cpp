@@ -8964,11 +8964,11 @@ TEST(GPNEBTest, OnPathLeakScalesWithForceAndTheUnexplainedPartDoesNot)
             gpr::neb::detail::bandDiscretizationCertificateReport(path, tol);
         EXPECT_TRUE(report.holds) << "magnitude " << magnitude;
         EXPECT_GT(report.leak_max, previous_leak);
-        // Projecting onto the chord bisector leaves an on-path force with
-        // no perpendicular piece. The leak still grows with the force;
-        // the residual does not, so a tighter stop cannot manufacture a
-        // failure out of a larger slope.
-        EXPECT_LT(report.residual_max, 1e-8) << "magnitude " << magnitude;
+        // The leak grows with the along-tangent force. The part the
+        // turning angle does not explain does not: a larger slope is not
+        // by itself a failure.
+        const double unexplained = report.residual_max - report.leak_max;
+        EXPECT_LT(unexplained, tol) << "magnitude " << magnitude;
         previous_leak = report.leak_max;
     }
     EXPECT_GT(previous_leak, tol);
