@@ -801,6 +801,18 @@ TEST(GprnCliTest, NativeEntryPreservesBorrowedMpi)
 }
 #endif
 
+namespace {
+
+CliArgs parseConfigArgs(std::vector<std::string> arguments)
+{
+    std::vector<char*> argv;
+    for (auto& argument: arguments)
+        argv.push_back(argument.data());
+    return parseCli(static_cast<int>(argv.size()), argv.data());
+}
+
+}  // namespace
+
 #ifdef USE_CAPNP
 #include <capnp/serialize.h>
 
@@ -832,14 +844,6 @@ struct NebConfigFixture {
         return path;
     }
 };
-
-CliArgs parseConfigArgs(std::vector<std::string> arguments)
-{
-    std::vector<char*> argv;
-    for (auto& argument: arguments)
-        argv.push_back(argument.data());
-    return parseCli(static_cast<int>(argv.size()), argv.data());
-}
 
 }  // namespace
 
