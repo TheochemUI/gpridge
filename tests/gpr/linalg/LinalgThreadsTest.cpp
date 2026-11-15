@@ -205,9 +205,17 @@ int checkPanelSolves()
 
 int main()
 {
+    int failures = 0;
+    if (!gpr::linalg::openBlasCoretypeNeedsPin(nullptr) ||
+        !gpr::linalg::openBlasCoretypeNeedsPin("COOPERLAKE") ||
+        gpr::linalg::openBlasCoretypeNeedsPin(
+            gpr::linalg::kOpenBlasCoretype)) {
+        std::cerr << "FAIL: OpenBLAS coretype pin\n";
+        ++failures;
+    }
     std::srand(7);
     const Results reference = evaluate(1);
-    int failures = checkTileParallel() + checkPanelSolves();
+    failures += checkTileParallel() + checkPanelSolves();
     for (int threads: {2, 4, 8}) {
         std::srand(7);
         const Results other = evaluate(threads);

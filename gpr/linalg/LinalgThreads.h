@@ -54,7 +54,10 @@ parseDistributedFactorization(std::string_view name) noexcept;
 /// process-wide run parameter; set it before constructing models. Eigen
 /// and BLAS products run on one thread under both selections, because
 /// their blocking follows the thread count and would change the rounding
-/// of a product. The count is the OpenMP team of the fixed-order
+/// of a product. OpenBLAS DYNAMIC_ARCH picks that kernel from the CPU,
+/// and the same binary then takes a different oracle count (Haswell
+/// against Cooperlake on one argv). Drivers restart onto HASWELL, the
+/// x86-64-v3 baseline. The count is the OpenMP team of the fixed-order
 /// Cholesky, the triangular solves, and the kernel and Hessian assembly,
 /// and under Reproducible it is also spent on independent tiles. The
 /// OpenMP runtime receives the same count, so `OMP_NUM_THREADS` does not
@@ -81,6 +84,18 @@ void configureTileThreads(int threads);
 void configureLibrarySerialKernels(bool enabled) noexcept;
 
 [[nodiscard]] bool librarySerialKernels() noexcept;
+
+/// OpenBLAS kernel that matches the x86-64-v3 baseline (AVX2 + FMA).
+inline constexpr const char* kOpenBlasCoretype = "HASWELL";
+
+/// True when this process was not started on that kernel. The OpenBLAS
+/// choice is fixed when the library initializes, which is before main, so
+/// the driver re-executes itself with the variable set.
+[[nodiscard]] bool openBlasCoretypeNeedsPin(const char* env_value) noexcept;
+
+/// Re-exec this process with OPENBLAS_CORETYPE=HASWELL when it was not
+/// already started that way. A failed exec leaves the host kernel in place.
+void pinOpenBlasCoretype(char** argv);
 
 }  // namespace linalg
 }  // namespace gpr
