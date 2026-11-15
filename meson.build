@@ -1381,7 +1381,10 @@ if get_option('use_cp2k').enabled() and not get_option('with_tests')
 endif
 cp2k_engine_lib = disabler()
 _cp2k_header = meson.project_source_root() / 'subprojects' / 'rgpot' / 'CppCore' / 'rgpot' / 'CP2KPot' / 'CP2KPot.hpp'
-if get_option('use_capnp') and 'CP2K' in _rgpot_schema_arms and fs.is_file(_cp2k_header)
+# The schema arm is present on the pinned rgpot even when libcp2k is
+# absent. CP2KPot is compiled into librgpot only when has_cp2k is true.
+_rgpot_has_cp2k = rgpot_proj.get_variable('has_cp2k', false)
+if get_option('use_capnp') and 'CP2K' in _rgpot_schema_arms and fs.is_file(_cp2k_header) and _rgpot_has_cp2k
     cp2k_engine_lib = shared_library(
         'cp2k_engine',
         'gpr/potentials/Cp2kEngineAbi.cc',
