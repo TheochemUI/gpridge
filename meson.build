@@ -295,12 +295,11 @@ endif
 
 if get_option('use_openblas')
     gpr_optim_args += ['-DGPR_HAVE_OPENBLAS']
-    # Eigen products and Eigen's eigen-solves go through this OpenBLAS,
-    # the same path as develop. Eigen's own GEMM is a different summation
-    # and it lengthens the oxirane band and leaves the saddle force next
-    # to the tolerance. Threaded reductions are kept off in
-    # configureLinalgThreads, so the thread count does not change that sum.
-    gpr_optim_args += ['-DEIGEN_USE_BLAS', '-DEIGEN_USE_LAPACKE']
+    # OpenBLAS stays linked for the thread count and for ScaLAPACK. The GP
+    # factor, the triangular solve, the hyperparameter gradient and the
+    # stable-basis eigensolve do not call it. Eigen's own blocked product
+    # and factor are one summation, so OPENBLAS_CORETYPE cannot change an
+    # oracle count. Threaded reductions stay off in configureLinalgThreads.
     if torch_in_process
         if openblas_archive == ''
             _ob_hint = '$CONDA_PREFIX/lib'

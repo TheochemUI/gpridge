@@ -8,17 +8,15 @@ namespace gpr::linalg {
 
 /// Ascending eigenpairs of a symmetric matrix.
 ///
-/// With OpenBLAS this reduces the matrix by a blocked Householder
-/// tridiagonalization. The trailing update runs on the OpenMP team in fixed
-/// row tiles, and each tile is one BLAS product. A team of one walks the
-/// same tiles, so the pairs do not follow the team size. Without OpenBLAS,
-/// Eigen's symmetric eigensolver is used. Returns false when the order is
-/// not square or a LAPACK call fails.
+/// Eigen's blocked Householder tridiagonalization, compiled without a BLAS
+/// kernel. The pairs do not follow the OpenBLAS microkernel or the thread
+/// count. Returns false when the order is not square or the solver fails.
 bool teamDivideConquerEigen(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
                             Eigen::MatrixXd& evecs);
 
-/// Covariance eigensolve used by the stable basis: LAPACK dsyevr (MRRR),
-/// range all, lower triangle, on the OpenBLAS team already configured.
+/// Covariance eigensolve used by the stable basis. Eigen's symmetric
+/// eigensolver, range all, lower triangle. The pairs do not follow the
+/// OpenBLAS microkernel.
 bool covarianceDsyevr(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
                       Eigen::MatrixXd& evecs);
 
