@@ -6,6 +6,8 @@
 // decomposeCovarianceMatrixScalapack assembles the training kernel
 // directly into the BLACS block-cyclic buffer consumed by pdpotrf.
 
+#include <cstdio>
+
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../auxiliary/InverseDistanceDescriptor.h"
 #include "../../auxiliary/MinImage.h"
@@ -3067,6 +3069,11 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     // progressively larger jitter as a numerical safeguard.
     double rescue_jitter = std::max(jitter_sigma2, 1e-10);
     for (int attempt = 0; attempt < 5; ++attempt) {
+        // The quiet default used to retry an indefinite factor with no
+        // trace. The extra factorizations are the stall, when they happen.
+        std::fprintf(stderr,
+                     "[chol-rescue] n=%lld attempt=%d jitter=%.3g\n",
+                     static_cast<long long>(C.rows()), attempt, rescue_jitter);
         assemble_regularized_C(rescue_jitter);
         if (timedCholesky(C, L) &&
             backend().cholesky_rank_update(L, constant_update)) {
