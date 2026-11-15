@@ -92,6 +92,9 @@ def main() -> int:
         # fix/schema-ordinal-ledger. UmaPot still carries aoti_execstack.hpp,
         # and PotentialConfig uses the potentials-schema 7fa9046 arm names.
         "69274a29d3c6f3785d8b2fb1b58f28c582b507bd",
+        # develop eb357630 descends from e75577bd and still ships
+        # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
+        "eb3576308e9d31df8ebfc573c206ebe3da69805d",
     )
     if not any(f"revision = {rev}" in text for rev in verified):
         print(
