@@ -16986,6 +16986,54 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       RepeatedVarianceProbeReusesTheFactorSolveBitForBit)
+{
+    const Observation training = makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, training, conf_info, true, 0.05,
+                                       0.05);
+    this->setHssvdBackend(false);
+    this->updateModelWithFullData(training);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+
+    Observation query;
+    query.R = training.R;
+    query.R.row(1).array() += 0.02;
+    this->calculateVarianceDispatched(query);
+    EXPECT_EQ(this->varianceSolveCacheHitsForTesting(), 0U);
+    const Observation first = query;
+    this->calculateVarianceDispatched(query);
+    EXPECT_EQ(this->varianceSolveCacheHitsForTesting(), 1U);
+    ASSERT_EQ(query.E.size(), first.E.size());
+    ASSERT_EQ(query.G.size(), first.G.size());
+    for (Eigen::Index i = 0; i < query.E.size(); ++i)
+        EXPECT_EQ(std::memcmp(&query.E.data()[i], &first.E.data()[i],
+                              sizeof(double)),
+                  0);
+    for (Eigen::Index i = 0; i < query.G.size(); ++i)
+        EXPECT_EQ(std::memcmp(&query.G.data()[i], &first.G.data()[i],
+                              sizeof(double)),
+                  0);
+
+    GaussianProcessRegression fresh;
+    configureLikelihoodNoiseFloorModel(fresh, training, conf_info, true, 0.05,
+                                       0.05);
+    fresh.setHssvdBackend(false);
+    fresh.updateModelWithFullData(training);
+    Observation independent;
+    independent.R = first.R;
+    fresh.calculateVarianceDispatched(independent);
+    for (Eigen::Index i = 0; i < independent.E.size(); ++i)
+        EXPECT_EQ(std::memcmp(&independent.E.data()[i], &first.E.data()[i],
+                              sizeof(double)),
+                  0);
+
+    query.R(0, 0) = std::nextafter(query.R(0, 0), 1.0);
+    const auto hits = this->varianceSolveCacheHitsForTesting();
+    this->calculateVarianceDispatched(query);
+    EXPECT_EQ(this->varianceSolveCacheHitsForTesting(), hits);
+}
+
+TEST_F(GaussianProcessRegressionTest,
        SameThetaReusesTheFactorAndAgreesWithAFreshObjective)
 {
     const TrainingGeometryInputs inputs =
