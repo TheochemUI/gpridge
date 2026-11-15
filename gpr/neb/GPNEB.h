@@ -1755,9 +1755,12 @@ enum class OieRelaxationRestartSource {
                                                       double force_tol,
                                                       bool bound_leak = false);
 
-/// The quantities behind bandDiscretizationCertificateHolds, for reporting:
-/// the larger chord leak and the larger chord-perpendicular residual over
-/// the two climbing-image neighbours, and which neighbour set them.
+/// The quantities behind bandDiscretizationCertificateHolds, for reporting.
+/// leak_max and residual_max belong to the same neighbour: the one whose
+/// unexplained perpendicular force (residual - leak) is larger. The leak
+/// is |F_along| tan(phi/2) on the chord bisector, so it scales with the
+/// slope left at that neighbour when the climb stops; the decision is
+/// residual - leak against the tolerance, not the leak against it.
 struct BandDiscretizationCertificate {
     bool evaluated = false;  ///< a climbing image with two neighbours existed
     bool holds = false;

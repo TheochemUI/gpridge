@@ -8905,69 +8905,73 @@ TEST(GPNEBTest, BandDiscretizationCertificateExplainsCurvatureLeak)
         off_path, /*force_tol=*/0.05));
 }
 
-TEST(GPNEBTest, BandDiscretizationCertificateUsesTheAtomForceNorm)
+TEST(GPNEBTest, BandDiscretizationCertificateReportsTheFailingNeighbour)
 {
-    // Two atoms travel the same circular arc, so the search norm is the
-    // largest per-atom force. Each atom carries a unit force along the
-    // true tangent, and one atom carries an extra perpendicular force of
-    // 0.2 eV/A. That extra force is above a 0.05 tolerance and is not the
-    // chord leak. The collective projection |F·tau| is the full-vector
-    // dot product, several times either atom's force; a leak built from
-    // it, compared with the max cartesian component, still sits under
-    // leak + tolerance and would accept the neighbour.
-    const double delta = 0.5;
-    const double radius = 2.0;
-    const int n_images = 7;
-    const int dof = 6;
-    auto place = [&](int i) {
-        const double t = (i - n_images / 2) * delta;
-        Eigen::VectorXd p = Eigen::VectorXd::Zero(dof);
-        const double x = radius * std::sin(t);
-        const double y = radius * (1.0 - std::cos(t));
-        p(0) = x;
-        p(1) = y;
-        p(3) = x;
-        p(4) = y;
-        return p;
-    };
-    gpr::neb::NEBPath path(place(0), place(n_images - 1), n_images - 2, 0.1);
-    for (int i = 0; i < n_images; ++i) {
-        const double t = (i - n_images / 2) * delta;
-        path.image(i).positions = place(i);
-        path.image(i).energy = -(t * t);
-        Eigen::VectorXd along = Eigen::VectorXd::Zero(dof);
-        along(0) = std::cos(t);
-        along(1) = std::sin(t);
-        along(3) = std::cos(t);
-        along(4) = std::sin(t);
-        Eigen::VectorXd radial = Eigen::VectorXd::Zero(dof);
-        radial(3) = -std::sin(t);
-        radial(4) = std::cos(t);
-        path.image(i).gradient = -(along + 0.2 * radial);
+    // One neighbour sits on a sharp kink with a force along the chord
+    // bisector: its leak is large and its residual is zero. The other is
+    // straight and carries a perpendicular force above the tolerance, so
+    // its own leak cannot explain it. Pairing the larger leak with the
+    // larger residual would make residual < leak + tol while the
+    // certificate fails. The reported pair is the neighbour that fails.
+    const int dof = 2;
+    Eigen::VectorXd a(dof), b(dof);
+    a << 0.0, 0.0;
+    b << 4.0, 0.0;
+    gpr::neb::NEBPath path(a, b, 3, 0.1);
+    // Images 0..4. Climbing image 2 is the energy peak. Image 1 is
+    // pulled off the line so the chords there turn; image 3 stays
+    // colinear.
+    for (int i = 0; i < 5; ++i) {
+        Eigen::VectorXd p(dof);
+        p << static_cast<double>(i), (i == 1) ? 1.0 : 0.0;
+        path.image(i).positions = p;
+        path.image(i).energy = (i == 2) ? 1.0 : 0.0;
+        path.image(i).gradient = Eigen::VectorXd::Zero(dof);
         path.image(i).evaluated = true;
     }
+    // Force at the kink along the bisector, magnitude 3. Force at the
+    // straight neighbour perpendicular to the band, magnitude 0.2.
+    {
+        Eigen::VectorXd along = path.image(2).positions - path.image(0).positions;
+        along.normalize();
+        path.image(1).gradient = -3.0 * along;
+    }
+    path.image(3).gradient(1) = 0.2;
     path.computeNEBForces();
-    const int ci = path.highestEnergyImageIndex();
-    ASSERT_GT(ci, 0);
-    ASSERT_LT(ci, path.numImages() - 1);
-    const int neighbour = ci - 1;
-    Eigen::VectorXd tangent = path.tangentAt(neighbour);
-    ASSERT_GT(tangent.norm(), 0.0);
-    tangent /= tangent.norm();
-    const Eigen::VectorXd force = -path.image(neighbour).gradient;
-    const double collective = force.dot(tangent);
-    const Eigen::VectorXd perpendicular = force - collective * tangent;
-    const double legacy_leak =
-        gpr::neb::detail::chordTangentPerpendicularLeak(path, neighbour,
-                                                        collective);
-    const double legacy_residual = perpendicular.lpNorm<Eigen::Infinity>();
+    ASSERT_EQ(path.highestEnergyImageIndex(), 2);
     const double tol = 0.05;
-    EXPECT_GT(legacy_leak + tol, legacy_residual);
-    const auto report = gpr::neb::detail::bandDiscretizationCertificateReport(
-        path, tol);
+    const auto report =
+        gpr::neb::detail::bandDiscretizationCertificateReport(path, tol);
     EXPECT_TRUE(report.evaluated);
     EXPECT_FALSE(report.holds);
+    EXPECT_EQ(report.worst_image, 3);
     EXPECT_GT(report.residual_max, report.leak_max + tol);
+}
+
+TEST(GPNEBTest, OnPathLeakScalesWithForceAndTheUnexplainedPartDoesNot)
+{
+    // The printed leak is |F_along| tan(phi/2), so it grows when the
+    // neighbour's slope does. An image whose force is parallel to the
+    // true tangent of a circular arc stays explained at every magnitude:
+    // residual - leak does not grow with the force, and the certificate
+    // holds even when the leak exceeds the tolerance.
+    const double delta = 0.4;
+    const double tol = 0.05;
+    double previous_leak = 0.0;
+    for (double magnitude: {1.0, 8.0}) {
+        gpr::neb::NEBPath path = makeArcBand(2.0, delta, magnitude, 0.0);
+        const auto report =
+            gpr::neb::detail::bandDiscretizationCertificateReport(path, tol);
+        EXPECT_TRUE(report.holds) << "magnitude " << magnitude;
+        EXPECT_GT(report.leak_max, previous_leak);
+        // Projecting onto the chord bisector leaves an on-path force with
+        // no perpendicular piece. The leak still grows with the force;
+        // the residual does not, so a tighter stop cannot manufacture a
+        // failure out of a larger slope.
+        EXPECT_LT(report.residual_max, 1e-8) << "magnitude " << magnitude;
+        previous_leak = report.leak_max;
+    }
+    EXPECT_GT(previous_leak, tol);
 }
 
 TEST(GPNEBTest, BandDiscretizationCertificateRefusesLeakAboveTolerance)
