@@ -2513,6 +2513,32 @@ bool bandPathCertificateHolds(const NEBPath& path, double band_force_scale)
     return worst <= band_force_scale;
 }
 
+// Direction the tan(phi/2) identity projects onto: the bisector of the
+// two unit chords. The energy-weighted NEB tangent is a different vector,
+// and the perpendicular piece it leaves behind grows with the force, so a
+// tighter stopping force makes the certificate look worse on the same path.
+Eigen::VectorXd chordAlongDirection(const NEBPath& path, int image_idx)
+{
+    if (image_idx <= 0 || image_idx >= path.numImages() - 1) {
+        return Eigen::VectorXd();
+    }
+    Eigen::VectorXd forward = path.image(image_idx + 1).positions -
+                              path.image(image_idx).positions;
+    Eigen::VectorXd backward = path.image(image_idx).positions -
+                               path.image(image_idx - 1).positions;
+    const double nf = forward.norm();
+    const double nb = backward.norm();
+    if (!(nf > 0.0) || !(nb > 0.0) || forward.size() != backward.size()) {
+        return Eigen::VectorXd();
+    }
+    forward /= nf;
+    backward /= nb;
+    Eigen::VectorXd along = forward + backward;
+    const double n = along.norm();
+    if (!(n > 0.0)) return forward;
+    return along / n;
+}
+
 double chordTangentPerpendicularLeak(const NEBPath& path, int image_idx,
                                      double tangential_force)
 {
@@ -2563,7 +2589,7 @@ BandDiscretizationCertificate bandDiscretizationCertificateReport(
         if (j <= 0 || j >= path.numImages() - 1) continue;
         const auto& image = path.image(j);
         if (image.gradient.size() == 0 || !image.gradient.allFinite()) continue;
-        Eigen::VectorXd tangent = path.tangentAt(j);
+        Eigen::VectorXd tangent = chordAlongDirection(path, j);
         Eigen::VectorXd force = -image.gradient;
         const double tangent_norm = tangent.norm();
         double tangential_force = 0.0;
@@ -2578,6 +2604,12 @@ BandDiscretizationCertificate bandDiscretizationCertificateReport(
         // a many-atom band it is several times the per-atom force, so a
         // leak built from it hides a neighbour whose own perpendicular
         // force is above the tolerance the climbing image just met.
+        // The leak itself is |F_along| tan(phi/2), so it moves with the
+        // slope left at the neighbour when the climb stops. A tighter
+        // stopping force can raise it. The decision is this neighbour's
+        // residual minus its own leak, not the larger leak on one
+        // neighbour against the larger residual on the other, and not
+        // the leak against the tolerance.
         const auto norm = path.convergenceForceNorm(force.size());
         const double residual = gpr::forceNorm(force, norm);
         const double along =
@@ -2603,11 +2635,13 @@ BandDiscretizationCertificate bandDiscretizationCertificateReport(
         // spacing after four of them) without changing the barrier.
         const bool image_ok =
             residual <= leak + force_tol && (!bound_leak || leak <= force_tol);
-        if (leak > out.leak_max || residual > out.residual_max) {
+        const double unexplained = residual - leak;
+        if (out.worst_image < 0 ||
+            unexplained > out.residual_max - out.leak_max) {
             out.worst_image = j;
+            out.leak_max = leak;
+            out.residual_max = residual;
         }
-        out.leak_max = std::max(out.leak_max, leak);
-        out.residual_max = std::max(out.residual_max, residual);
         if (!image_ok) out.holds = false;
     }
     return out;
