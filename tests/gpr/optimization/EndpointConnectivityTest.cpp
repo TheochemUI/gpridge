@@ -320,6 +320,41 @@ TEST(EndpointConnectivity, SkippedCertificatePrintsSkippedFields)
     EXPECT_NE(text.find("graph=skipped"), std::string::npos) << text;
 }
 
+// A wall stop during steepest descent leaves the end away from the
+// kick. The recorded energy has to be the energy of that geometry.
+TEST(EndpointConnectivity, StoppedDescentEnergyMatchesTheWrittenEnd)
+{
+    DoubleWell surface;
+    // Endpoint settling and the saddle stencil stay near the deposits
+    // or within one stencil of the saddle. Arm on that stencil, then
+    // stop once a descent step has left it, before L-BFGS replaces the
+    // end.
+    bool armed = false;
+    int left_saddle = 0;
+    const std::function<bool()> stop = [&]() { return left_saddle >= 1; };
+    const auto report = gpr::optim::reportEndpointConnectivity(
+        surface.geometry(1.0), surface.masses, 0.005, surface.geometry(0.0),
+        surface.geometry(2.0), surface.numbers,
+        [&](const Eigen::VectorXd& x) {
+            const double q = x(6);
+            if (armed && std::abs(q - 1.0) > 0.05 && q > 0.2 && q < 1.8)
+                ++left_saddle;
+            if (std::abs(q - 1.0) < 0.02) armed = true;
+            return surface(x);
+        },
+        nullptr, 0.01, &stop);
+    ASSERT_TRUE(report.reported) << gpr::optim::formatEndpointConnectivity(report);
+    ASSERT_TRUE(report.unresolved);
+    ASSERT_EQ(report.forward_position.size(), 9);
+    ASSERT_GT(std::abs(report.forward_position(6) - 1.0), 0.05);
+    const double at_end = surface(report.forward_position).first;
+    EXPECT_EQ(report.forward_energy, at_end);
+    if (report.reverse_position.size() == 9 &&
+        std::abs(report.reverse_position(6) - 1.0) > 0.05) {
+        EXPECT_EQ(report.reverse_energy, surface(report.reverse_position).first);
+    }
+}
+
 TEST(EndpointConnectivity, ExpiredBudgetPrintsUnresolved)
 {
     DoubleWell surface;
