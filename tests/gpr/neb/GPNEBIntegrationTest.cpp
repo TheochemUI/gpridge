@@ -781,4 +781,58 @@ TEST(GPNEBTest, GpBandClimbStopsOnTheClimbingBeadNotTheEnergyMaximum)
     expectClimbStopWaitsForTheClimbingBead(gpr::neb::NEBMode::GP_LOCAL);
 }
 
+// After the step the climbing bead is under the tolerance and a different
+// bead is the energy maximum, still above it. The stop is the climbing
+// bead's force. It does not wait for that maximum, and it does not
+// measure the band again.
+TEST(GPNEBTest, ClimbStopsWhenTheClimbingBeadIsAlreadyUnderTolerance)
+{
+    constexpr double tolerance = 0.05;
+    auto evaluations = std::make_shared<int>(0);
+    auto stepped_evaluations = std::make_shared<int>(0);
+    const gpr::neb::NEBOracle oracle =
+        [evaluations, stepped_evaluations](const Eigen::VectorXd& x)
+            -> std::pair<double, Eigen::VectorXd> {
+        ++*evaluations;
+        const int bead = static_cast<int>(std::lround(x(0)));
+        const bool stepped = std::abs(x(1)) > 1e-8;
+        if (stepped) ++*stepped_evaluations;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(x.size());
+        if (bead <= 0 || bead >= 3) return {0.0, gradient};
+        if (!stepped) {
+            gradient(1) = 0.20;
+            return {bead == 1 ? 5.0 : 4.0, gradient};
+        }
+        if (bead == 1) {
+            gradient(1) = 0.02;
+            return {1.0, gradient};
+        }
+        gradient(1) = 0.20;
+        return {6.0, gradient};
+    };
+    gpr::neb::GPNEBConfig config = splitClimbConfig(gpr::neb::NEBMode::Standard);
+    config.force_stop_certificate = false;
+    const int before = *evaluations;
+    const auto result = gpr::neb::gpNEB(
+        oracle, config.initial_path.row(0).transpose(),
+        config.initial_path.row(config.initial_path.rows() - 1).transpose(),
+        config.initial_path.rows(), config);
+    ASSERT_NE(result.path, nullptr);
+    int climbing = -1;
+    for (int i = 1; i < result.path->numImages() - 1; ++i) {
+        if (result.path->image(i).is_climbing) climbing = i;
+    }
+    const int highest = result.path->highestEnergyImageIndex();
+    EXPECT_TRUE(result.converged);
+    EXPECT_EQ(climbing, 1);
+    EXPECT_EQ(highest, 2);
+    EXPECT_EQ(result.max_energy_image, climbing);
+    EXPECT_LT(result.path->saddleForce(climbing), tolerance);
+    EXPECT_GE(result.path->saddleForce(highest), tolerance);
+    // One measurement of the two interior beads after the step. A second
+    // pass would be the search continuing past the converged climb.
+    EXPECT_EQ(*stepped_evaluations, 2) << "oracle calls " << (*evaluations - before);
+    EXPECT_EQ(result.oracle_calls_validation, 0);
+}
+
 }  // namespace
