@@ -11,6 +11,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <limits>
@@ -74,11 +75,11 @@ Fixture readFixture(const std::string& path)
 // becomes non-finite and that loop has to stop as a failure.
 //
 // Finite-difference SCG spends a curvature probe and a trial on each
-// accepted step, after the opening evaluation. The stop returns once a
-// period of n parameters has stayed flat, which is 1 + 2n evaluations.
-// The objective is cut n evaluations later, one per parameter, so the
-// cut is past that return and still inside the walk. For this fixture
-// n is 5 and the cut is 16.
+// accepted step, after the opening evaluation. The stop's period is
+// max(n, 2). For this fixture n is 5, so the period is 5 and the return
+// is 1 + 2*5 evaluations. The objective is cut n evaluations later, one
+// per parameter, so the cut is past that return and still inside the
+// walk. The cut is 16.
 struct Plateau {
     Eigen::VectorXd origin;
     double energy0 = 0.0;
@@ -126,7 +127,8 @@ TEST(H2coRotationFit, unlimitedScgReturnsBeforeThePlateauRepeats)
     plateau.origin = fixture.theta;
     plateau.energy0 = fixture.energy;
     const int n = static_cast<int>(fixture.theta.size());
-    const int period_evaluations = 1 + 2 * n;
+    const int period = std::max(n, 2);
+    const int period_evaluations = 1 + 2 * period;
     plateau.cutoff = period_evaluations + n;
 
     gpr::ScgOptimizationSettings settings;
@@ -147,4 +149,37 @@ TEST(H2coRotationFit, unlimitedScgReturnsBeforeThePlateauRepeats)
     EXPECT_FALSE(scg.failedOptim);
     EXPECT_LT(plateau.calls, plateau.cutoff);
     EXPECT_GT(plateau.calls, 1);
+}
+
+// One equal-value step of a one-parameter fit is the overshoot, not a
+// repeated period. The objective stays finite through that step (the
+// opening evaluation, its curvature probe, and its trial) and is cut on
+// the next evaluation. A period of n = 1 returns inside the finite
+// region. A period of max(n, 2) is still walking when the value becomes
+// non-finite.
+TEST(H2coRotationFit, oneFlatStepDoesNotStopAOneParameterFit)
+{
+    Plateau plateau;
+    plateau.origin = Eigen::VectorXd::Zero(1);
+    plateau.energy0 = 0.0;
+    const int one_step_evaluations = 1 + 2 * 1;
+    plateau.cutoff = one_step_evaluations;
+
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 0;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 1.0e-2;
+    settings.common.tolerance_sol = 1.0e-8;
+    settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
+
+    funcmin::SCG scg;
+    scg.setAlgorithmSettings(settings);
+    Eigen::VectorXd theta = plateau.origin;
+    const gpr::EigenMatrix inputs(0, 0);
+    const Eigen::VectorXd empty(0);
+    scg.optimize(inputs, empty, empty, theta,
+                 &Plateau::evaluateEnergyAndGradient, plateau, 0.0);
+
+    EXPECT_TRUE(scg.failedOptim);
+    EXPECT_GT(plateau.calls, one_step_evaluations);
 }

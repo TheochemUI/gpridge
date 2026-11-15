@@ -350,11 +350,14 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             }
             // Unlimited SCG has no iteration budget. One accepted step
             // whose gradient does not fall can be the conjugacy update
-            // the next step uses. Møller restarts after as many successes
-            // as there are parameters, so a whole period that never
-            // reduces the gradient, while the objective stays inside its
-            // tolerance and the step is still large, repeats. A last-bit
-            // gradient change is the probe rounding, not a decrease.
+            // the next step uses, and on a one-parameter fit that single
+            // equal-value step is the overshoot, not a repeated period.
+            // Møller restarts after as many successes as there are
+            // parameters, so the repeated walk is a whole period of
+            // max(n, 2) steps that never reduce the gradient, while the
+            // objective stays inside its tolerance and the step is still
+            // large. A last-bit gradient change is the probe rounding,
+            // not a decrease.
             if (objective_converged && !solution_converged &&
                 settings.common.max_iter == 0) {
                 const double old_norm = r.norm();
@@ -365,8 +368,10 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 if (new_norm + band >= reference) {
                     if (flat_cycle == 0) flat_grad = old_norm;
                     ++flat_cycle;
-                    if (w.size() > 0 &&
-                        flat_cycle >= static_cast<std::size_t>(w.size())) {
+                    const std::size_t n =
+                        static_cast<std::size_t>(std::max(w.size(), Eigen::Index{0}));
+                    const std::size_t period = std::max(n, std::size_t{2});
+                    if (n > 0 && flat_cycle >= period) {
                         exit_code = 2;
                         this->failedOptim = false;
                         break;
