@@ -168,17 +168,16 @@ void sexpatCancelledMean(double& energy, double& gradient, double& opposite)
 
 }  // namespace
 
-// One product path. use_openblas keeps Eigen products on OpenBLAS
-// (EIGEN_USE_BLAS and EIGEN_USE_LAPACKE): Eigen's own GEMM is a different
-// summation and moves the oxirane saddle force next to the tolerance.
-// A build without OpenBLAS does not set that flag. The guard fails when
-// the two disagree.
-TEST(PredictProduct, OpenBlasProductPathMatchesTheBuild)
+// OpenBLAS GEMM and Eigen's own product disagree in the hyperparameter
+// Newton step. On the published ethane band that last-digit gap changes
+// the inner exit and the oracle count. The shared path therefore does
+// not compile with EIGEN_USE_BLAS. OpenBLAS stays linked for the
+// explicit LAPACK symbols.
+TEST(PredictProduct, GpAlgebraDoesNotContractThroughVendorBlas)
 {
-#if defined(GPR_HAVE_OPENBLAS) && !defined(EIGEN_USE_BLAS)
-    FAIL() << "OpenBLAS is linked but Eigen products left that path";
-#elif !defined(GPR_HAVE_OPENBLAS) && defined(EIGEN_USE_BLAS)
-    FAIL() << "EIGEN_USE_BLAS is set without the OpenBLAS build";
+#ifdef EIGEN_USE_BLAS
+    FAIL() << "EIGEN_USE_BLAS is set; band oracle counts follow the BLAS "
+              "library";
 #else
     SUCCEED();
 #endif
