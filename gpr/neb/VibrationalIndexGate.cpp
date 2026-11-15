@@ -765,4 +765,46 @@ int vibrationalIndexOuterBudget(const GPNEBConfig& config, int n_images)
     return config.max_outer_iter;
 }
 
+ClimbingCurvatureTrust climbingImageCurvatureTrust(
+    gpr::GaussianProcessRegression& gp, const Eigen::VectorXd& positions,
+    const gpr::AtomsConfiguration* atoms, double stencil_step)
+{
+    ClimbingCurvatureTrust out;
+    const Frame frame = frameFor(positions, atoms);
+    if (!frame.usable) return out;
+    const Eigen::MatrixXd hessian = surrogateHessian(gp, positions);
+    if (hessian.rows() != positions.size() || !hessian.allFinite()) return out;
+    const Eigen::MatrixXd basis =
+        gpr::optim::vibrationalComplement(positions, frame.masses);
+    if (basis.cols() == 0) return out;
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(
+        basis.transpose() * hessian * basis);
+    if (solver.info() != Eigen::Success || !solver.eigenvalues().allFinite())
+        return out;
+    out.formed = true;
+    out.lowest = solver.eigenvalues()(0);
+    out.mode = basis * solver.eigenvectors().col(0);
+    const double norm = out.mode.norm();
+    if (norm > 0.0) out.mode /= norm;
+    gpr::Observation probe;
+    probe.R.resize(1, positions.size());
+    probe.R.row(0) = positions.transpose();
+    gp.calculateVarianceDispatched(probe);
+    const double step = stencil_step > 0.0 && std::isfinite(stencil_step)
+                            ? stencil_step
+                            : gpr::optim::defaultStencilStep();
+    if (probe.G.rows() < 1 || probe.G.cols() != positions.size() ||
+        !probe.G.row(0).allFinite()) {
+        out.posterior_sd = std::numeric_limits<double>::infinity();
+        return out;
+    }
+    double directional = 0.0;
+    for (Eigen::Index j = 0; j < positions.size(); ++j) {
+        const double variance = probe.G(0, j);
+        if (variance > 0.0) directional += out.mode(j) * out.mode(j) * variance;
+    }
+    out.posterior_sd = std::sqrt(directional) / step;
+    return out;
+}
+
 }  // namespace gpr::neb

@@ -63,6 +63,10 @@ struct EndpointConnectivityReport {
     double deposited_reverse_product = std::numeric_limits<double>::quiet_NaN();
     double forward_force = std::numeric_limits<double>::quiet_NaN();
     double reverse_force = std::numeric_limits<double>::quiet_NaN();
+    /// Oracle calls spent on each IRC, steepest descent through the
+    /// L-BFGS polish and the negative-mode check.
+    int forward_calls = 0;
+    int reverse_calls = 0;
     int calls = 0;
     double walk_separation = std::numeric_limits<double>::quiet_NaN();
     /// Force at which the walks and the endpoints were compared. Equals
@@ -270,6 +274,8 @@ inline std::string formatEndpointConnectivity(
          << " deposited_reverse_product_A=" << report.deposited_reverse_product
          << "\n  forward_force=" << report.forward_force
          << " reverse_force=" << report.reverse_force
+         << " forward_calls=" << report.forward_calls
+         << " reverse_calls=" << report.reverse_calls
          << " walk_separation_A=" << report.walk_separation
          << " comparison_force=" << report.comparison_tolerance
          << " calls=" << report.calls;
@@ -814,12 +820,13 @@ EndpointConnectivityReport reportEndpointConnectivity(
         // A step of length force/λ_max is stable on the stiffest
         // resolved mode. If that step raises the energy, the rise
         // 1/2 k s^2 gives the curvature the step actually met, and
-        // force/k is the step that curvature allows.
+        // force/k is the step that curvature allows. The descent
+        // stops when a step no longer lowers the energy. The force
+        // there is not the end of the IRC.
         const double stiff = std::max(saddle_spectrum.lambda_max,
                                        std::abs(saddle_spectrum.curvature));
-        for (int step = 0; step < max_steps && !state.failed &&
-                           !(out.max_force < force_tolerance);
-             ++step) {
+        for (int step = 0; step < max_steps && !state.failed; ++step) {
+            if (out.max_force < force_tolerance) break;
             Eigen::VectorXd direction(dof);
             for (Eigen::Index k = 0; k < dof; ++k)
                 direction(k) = -gradient(k) / masses(k / 3);
@@ -868,13 +875,49 @@ EndpointConnectivityReport reportEndpointConnectivity(
             }
             if (!accepted) break;
         }
-        out.converged = out.max_force < force_tolerance &&
-                        out.position.allFinite();
+        // The descent has slowed. Finish on the true surface with
+        // rgmin's L-BFGS, then leave a negative mode the force test
+        // would have kept.
+        out = endpoint_detail::relaxWithLbfgs(
+            state, out.position, force_tolerance, max_steps, hessian_step,
+            std::max(reach, hessian_step), vibrational);
+        for (int pass = 0; pass < vibrational && out.converged && !state.failed;
+             ++pass) {
+            const auto spec =
+                spectrumAt(out.position, masses, hessian_step, gradient_at);
+            if (!spec.ok || !(spec.lowest < -spec.resolution)) break;
+            Eigen::VectorXd direction =
+                projectOutRigidMotions(out.position, spec.cartesian_lowest);
+            if (!(direction.norm() > 0.0)) break;
+            direction.normalize();
+            const double leave =
+                force_tolerance /
+                std::max(std::abs(spec.lowest), spec.resolution);
+            double energy_plus = 0.0;
+            double energy_minus = 0.0;
+            Eigen::VectorXd probe(dof);
+            if (!state.oracle(out.position + leave * direction, energy_plus,
+                              probe) ||
+                !state.oracle(out.position - leave * direction, energy_minus,
+                              probe)) {
+                state.failed = true;
+                break;
+            }
+            state.calls += 2;
+            const double side = energy_plus < energy_minus ? 1.0 : -1.0;
+            out = endpoint_detail::relaxWithLbfgs(
+                state, out.position + side * leave * direction, force_tolerance,
+                max_steps, leave, std::max(reach, leave), vibrational);
+        }
         return out;
     };
 
+    const int forward_before = state.calls;
     const auto forward = irc(1.0);
+    report.forward_calls = state.calls - forward_before;
+    const int reverse_before = state.calls;
     const auto reverse = irc(-1.0);
+    report.reverse_calls = state.calls - reverse_before;
     report.calls = state.calls;
     if (state.failed || !forward.position.allFinite() ||
         !reverse.position.allFinite() || forward.position.size() != dof ||
