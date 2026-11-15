@@ -1,0 +1,81 @@
+# Default gprn configuration on develop, plus the UMA measurement overrides.
+#
+# With the extended model profile and rgmin available, an omitted
+# --hyperparameter-mode is rgmin L-BFGS and an omitted --neb-band-engine
+# is rg-lbfgs. HS-SVD stays on, the adaptive prune has no observation
+# cap, and the anneal stage stays off. The anneal subproject is part of
+# the default build so that stage can be requested.
+#
+# Measurement overrides, and only these, differ from the compiled defaults:
+#   --gp-observation-archive off
+#   --max-wall-seconds 600
+#   --converged-force 0.0514221
+#   --potential uma
+# One thread is already the default (--linalg-threads 1, --kernel-threads 1).
+# Device cpu and task omol are the CLI defaults.
+#
+# Each cell adds --reactant, --product, --model, --uma-charge and --uma-spin
+# from bench/terra/uma_baker_birkholz.json, and rewrites the endpoint cell
+# to that file's box. The package sha256 in the json is the checkpoint.
+--nebmode
+gp_oie
+--nimages
+8
+--max-iterations
+200
+--climbing-image
+true
+--climbing-image-converged-only
+true
+--use-mmf
+false
+--idpp
+false
+--sidpp
+true
+--sidpp-geodesic
+false
+--seed
+42
+--potential
+uma
+--device
+cpu
+--task-name
+omol
+--gp-model-profile
+extended
+--hyperparameter-mode
+rgmin:lbfgs
+--neb-band-engine
+rg-lbfgs
+--gp-hssvd
+true
+--gp-adaptive-prune
+true
+--gp-adaptive-prune-max
+0
+--gp-anneal-stage
+false
+--ls-prior
+true
+--geometric-spring
+false
+--seed-full-chain
+false
+--gp-learn-noise
+false
+--gp-zbl-prior-mean
+false
+--linalg-mode
+reproducible
+--linalg-threads
+1
+--kernel-threads
+1
+--gp-observation-archive
+off
+--max-wall-seconds
+600
+--converged-force
+0.0514221
