@@ -1,0 +1,12 @@
+# Study environment for the global search-factor tuning. The Optuna
+# database does not live in this tree.
+[workspace]
+name = "gpridge-tune"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+[dependencies]
+python = ">=3.11,<3.13"
+numpy = ">=2.0,<3"
+optuna = ">=4.0,<5"
+ase = ">=3.26,<4"

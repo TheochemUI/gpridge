@@ -48,6 +48,7 @@
 #include "gpr/auxiliary/InternalCoordinates.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/ml/GaussianProcessRegression.h"
+#include "gpr/SearchFactors.h"
 #include "structures/Structures.h"
 
 namespace gpr {
@@ -1224,7 +1225,8 @@ struct ActiveLearningSession {
             return -1.0;
         const double l_min = ls.minCoeff();
         if (!std::isfinite(l_min) || !(l_min > 0.0)) return -1.0;
-        const double d = 0.5 * l_min * std::sqrt(noise / magn);
+        const double d = gpr::searchFactors().resolution * l_min *
+                         std::sqrt(noise / magn);
         return std::isfinite(d) ? d : -1.0;
     }
 
@@ -2754,7 +2756,9 @@ struct ActiveLearningSession {
             // kernel: the contradiction evidence accumulated since the last
             // fit. A broad posterior that explains its rows carries no
             // evidence against theta, so its spread alone requests no fit.
-            if (acquired_evidence_nats_ + evidence >= 1.0) return false;
+            if (acquired_evidence_nats_ + evidence >=
+                gpr::searchFactors().refit_evidence_nats)
+                return false;
         } else if (std::max(force_error, force_sd) >= force_tolerance) {
             // Statistical agreement with a broad posterior cannot certify
             // the force resolution. Unresolved rows retain the kernel-refit
@@ -2793,7 +2797,7 @@ struct ActiveLearningSession {
     bool acquiredEvidenceRequestsRefit(double batch_nats) noexcept
     {
         const double total = acquired_evidence_nats_ + batch_nats;
-        if (total >= 1.0) return true;
+        if (total >= gpr::searchFactors().refit_evidence_nats) return true;
         acquired_evidence_nats_ = total;
         return false;
     }

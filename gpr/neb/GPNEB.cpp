@@ -2,6 +2,7 @@
 // Copyright (c) gpridge developers
 // See LICENSE for details.
 
+#include "gpr/SearchFactors.h"
 #include "BandStall.h"
 #include "GPNEB.h"
 #include "SubstrateFactor.h"
@@ -1938,7 +1939,7 @@ OieLowerBarrierAction selectOieLowerBarrierAction(
     }
     if (std::isfinite(posterior_spread) && posterior_spread >= 0.0 &&
         current_barrier - best_climb_barrier >
-            std::sqrt(2.0) * posterior_spread) {
+            gpr::searchFactors().barrierSpread() * posterior_spread) {
         return OieLowerBarrierAction::RestoreCertifiedBest;
     }
     if (!(best_climb_barrier > current_barrier)) {
@@ -4274,8 +4275,9 @@ bool imageWithinPredictionKernelSupport(
         // Correlation distance 1 is the support boundary. A last-bit
         // step past it is still inside: leaving opens a kernel-drift
         // acquisition.
-        if (gpr::numerics::withinThreshold(kernel_distance_matrix(0, c),
-                                           1.0)) {
+        if (gpr::numerics::withinThreshold(
+                kernel_distance_matrix(0, c),
+                gpr::searchFactors().kernel_support)) {
             return true;
         }
     }
@@ -4303,7 +4305,8 @@ bool imageWithinPredictionKernelSupport(
     gpr::FieldMatrixd distances;
     kernel.correlationDistances(probe, observations.R, atoms_config, distances);
     for (Eigen::Index j = 0; j < distances.cols(); ++j) {
-        if (gpr::numerics::withinThreshold(distances(0, j), 1.0)) {
+        if (gpr::numerics::withinThreshold(
+                distances(0, j), gpr::searchFactors().kernel_support)) {
             return true;
         }
     }

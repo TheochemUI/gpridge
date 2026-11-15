@@ -831,6 +831,7 @@ test_array = [  #
     ['test_neb_acquisition_policy', files('gpr/neb/AcquisitionPolicyTest.cpp')],
     ['test_neb_ps_bax_acquisition', files('gpr/neb/PsBaxAcquisitionTest.cpp')],
     ['test_scalefree_trust', files('gpr/neb/ScaleFreeTrustRegionTest.cpp')],
+    ['test_search_factors', files('gpr/SearchFactorsTest.cpp')],
     ['test_neb_idpp', files('gpr/neb/IDPPTest.cpp')],
     [
         'test_band_relaxation_engine',

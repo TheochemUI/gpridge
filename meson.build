@@ -525,6 +525,7 @@ gpr_optim_sources = files(
     'gpr/OptimAbi.cpp',
     'gpr/AtomicDimerInit.cpp',
     'gpr/ParameterDefaults.cpp',
+    'gpr/SearchFactors.cpp',
     'gpr/potentials/PotentialWrapper.cpp',
     'gpr/potentials/ActiveGP.cpp',
     'gpr/potentials/ActiveGPPotential.cpp',

@@ -11,6 +11,7 @@
  */
 
 #include "AtomicDimer.h"
+#include "SearchFactors.h"
 #include "linalg/CanonicalEigen.h"
 #include "neb/OracleStencil.h"
 #include "neb/VibrationalIndexGate.h"
@@ -1258,7 +1259,9 @@ bool AtomicDimer::measuredModeIsCertified() const noexcept
     // certified negative (17_claisen: -0.007 at the escape dimer's end,
     // the validation stencil found no negative mode).
     if (!std::isfinite(latest_mode_curvature_) ||
-        !(latest_mode_curvature_ < -latest_mode_curvature_resolution_))
+        !(latest_mode_curvature_ <
+          -gpr::searchFactors().rotation_resolution *
+              latest_mode_curvature_resolution_))
         return false;
     const bool angle_certified =
         std::isfinite(angle_tolerance) &&
@@ -1276,7 +1279,9 @@ bool AtomicDimer::terminalModeIsReady() const noexcept
     return measuredModeIsCertified() ||
            (external_terminal_certificate_ &&
             std::isfinite(latest_mode_curvature_) &&
-            latest_mode_curvature_ < -latest_mode_curvature_resolution_);
+            latest_mode_curvature_ <
+                -gpr::searchFactors().rotation_resolution *
+                    latest_mode_curvature_resolution_);
 }
 
 void AtomicDimer::refineMeasuredModeCurvature(const gpr::Observation& midpoint,
@@ -6414,7 +6419,8 @@ double AtomicDimer::effectiveEmdDedupThreshold() const
         std::isfinite(noise) && noise > 0.0) {
         const double l_min = ls.minCoeff();
         if (std::isfinite(l_min) && l_min > 0.0) {
-            const double d = 0.5 * l_min * std::sqrt(noise / magn);
+            const double d = gpr::searchFactors().resolution * l_min *
+                             std::sqrt(noise / magn);
             if (std::isfinite(d) && d > 0.0) d_min = d;
         }
     }

@@ -27,6 +27,7 @@
 #include <unordered_set>
 #include <utility>
 
+#include "../../SearchFactors.h"
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../linalg/TeamFactor.h"
 #include "../../numerics/DecisionBand.h"
@@ -1315,7 +1316,7 @@ GaussianProcessRegression::measuredRowsAgreeWithPosterior(
     if (max_force_error) *max_force_error = worst_error;
     if (max_force_sd) *max_force_sd = worst_sd;
     if (evidence_nats) *evidence_nats = evidence;
-    if (evidence >= 1.0) {
+    if (evidence >= gpr::searchFactors().refit_evidence_nats) {
 #ifdef USE_RGMIN
         // Rows the posterior cannot explain move the marginal likelihood by
         // more than their expected log predictive density: the next fit

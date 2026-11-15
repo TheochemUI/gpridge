@@ -49,6 +49,7 @@
 
 #include "gpr/Enums.h"
 #include "gpr/ParameterDefaults.h"
+#include "gpr/SearchFactors.h"
 #include "gpr/auxiliary/ChainRealign.h"
 #include "gpr/auxiliary/IRAAlign.h"
 #include "gpr/auxiliary/LebedevLaikov.h"
@@ -1369,6 +1370,12 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Trust / certificates", "--unc-convergence <u>",
      "Uncertainty convergence override; negative keeps the engine "
      "default. Default -1."},
+    {"Trust / certificates", "--search-factors <file>",
+     "Dimensionless factors that multiply model-derived quantities. "
+     "The file is key=value lines. Absent keys keep the derivations: "
+     "resolution 1/2, kernel support of one length, one nat of refit "
+     "evidence, a barrier gap of sqrt(2) posterior spreads, and a "
+     "rotation stop of one curvature resolution."},
     {"Trust / certificates", "--ucb-kappa <k>",
      "UCB acquisition kappa override; negative keeps the engine "
      "default. Default -1."},
@@ -2278,6 +2285,15 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--trust-t-min", a.trust_t_min);
     doubleOpt("--inner-unc-relative", a.inner_unc_relative);
     doubleOpt("--unc-convergence", a.unc_convergence);
+    parser.add(Option("--search-factors")
+                   .argName("FILE")
+                   .handler([&a](std::string_view value) {
+                       gpr::loadSearchFactors(std::string(value));
+                       if (gpr::searchFactors().unc_convergence >= 0.0) {
+                           a.unc_convergence =
+                               gpr::searchFactors().unc_convergence;
+                       }
+                   }));
     boolOpt("--restricted-variance-acquisition",
             a.restricted_variance_acquisition);
     doubleOpt("--ucb-kappa", a.ucb_kappa);
