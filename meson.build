@@ -1271,8 +1271,11 @@ if get_option('with_tests') and _rgpot_builds_potserv
 endif
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
 if get_option('do_install')
-    # rgpot-lj is an installed driver, not a test binary.
+    # rgpot-lj is an installed driver, not a test binary. The LJ engines
+    # install as well, and no target the consumer already builds links them.
     cinstall_targets += rgpot_proj.get_variable('rgpot_lj')
+    cinstall_targets += rgpot_proj.get_variable('lj_engine')
+    cinstall_targets += rgpot_proj.get_variable('native_lj_engine')
     if host_machine.system() == 'linux'
         # The rgpot subproject installs nothing when it is one, but
         # libgpr_optim names librgpot in DT_NEEDED, so an installed prefix
