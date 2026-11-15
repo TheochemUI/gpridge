@@ -3,6 +3,8 @@
 
 #include <Eigen/Core>
 #include <atomic>
+#include <cstdlib>
+#include <cstring>
 
 #include "LocalExecutor.h"
 #include "TileParallel.h"
@@ -13,6 +15,7 @@
 
 #ifdef __linux__
 #include <sched.h>
+#include <unistd.h>
 #endif
 
 #ifdef GPR_HAVE_OPENBLAS
@@ -137,6 +140,22 @@ int affinityCpuCount() noexcept
 #else
     return 0;
 #endif
+}
+
+bool openBlasCoretypeNeedsPin(const char* env_value) noexcept
+{
+    return env_value == nullptr ||
+           std::strcmp(env_value, kOpenBlasCoretype) != 0;
+}
+
+void pinOpenBlasCoretype(char** argv)
+{
+    if (!openBlasCoretypeNeedsPin(std::getenv("OPENBLAS_CORETYPE"))) return;
+    if (setenv("OPENBLAS_CORETYPE", kOpenBlasCoretype, 1) != 0) return;
+#ifdef __linux__
+    execv("/proc/self/exe", argv);
+#endif
+    (void)argv;
 }
 
 int blasThreadCount() noexcept
