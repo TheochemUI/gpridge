@@ -16985,6 +16985,26 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_LE((this->L * this->L.transpose() - fresh.C).norm(), tolerance);
 }
 
+TEST_F(GaussianProcessRegressionTest, LibraryModeFullFactorAndVarianceStayFinite)
+{
+    const Observation training = makeLikelihoodNoiseFloorObservation(x1);
+    const auto restore = gpr::linalg::distributedFactorization();
+    gpr::linalg::configureDistributedFactorization(
+        gpr::linalg::DistributedFactorization::Library);
+    configureLikelihoodNoiseFloorModel(*this, training, conf_info, true, 0.05,
+                                       0.05);
+    this->setHssvdBackend(false);
+    this->updateModelWithFullData(training);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    Observation query;
+    query.R = training.R;
+    query.R.row(1).array() += 0.02;
+    this->calculateVarianceDispatched(query);
+    EXPECT_TRUE(query.E.allFinite());
+    EXPECT_TRUE(query.G.allFinite());
+    gpr::linalg::configureDistributedFactorization(restore);
+}
+
 TEST_F(GaussianProcessRegressionTest,
        RepeatedVarianceProbeReusesTheFactorSolveBitForBit)
 {

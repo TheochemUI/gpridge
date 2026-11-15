@@ -60,8 +60,28 @@ inline Eigen::VectorXd back_solve(const EigenMatrix& L,
 #endif
 }
 
+#ifdef GPR_HAVE_OPENBLAS
+extern "C" void dtrsm_(const char*, const char*, const char*, const char*,
+                       const int*, const int*, const double*, const double*,
+                       const int*, double*, const int*);
+#endif
+
 inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
 {
+#ifdef GPR_HAVE_OPENBLAS
+    if (varianceUsesLibrarySolve() && L.rows() > 0 && B.cols() > 0) {
+        EigenMatrix X = B;
+        char side = 'L', uplo = 'L', trans = 'N', diag = 'N';
+        int rows = static_cast<int>(X.rows());
+        int cols = static_cast<int>(X.cols());
+        int lda = static_cast<int>(L.outerStride());
+        int ldb = static_cast<int>(X.outerStride());
+        double alpha = 1.0;
+        dtrsm_(&side, &uplo, &trans, &diag, &rows, &cols, &alpha, L.data(),
+               &lda, X.data(), &ldb);
+        return X;
+    }
+#endif
 #if defined(USE_OPENMP)
     if (!librarySerialKernels()) {
         EigenMatrix X = B;

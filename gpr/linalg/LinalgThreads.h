@@ -83,6 +83,28 @@ void configureLibrarySerialKernels(bool enabled) noexcept;
 
 [[nodiscard]] bool librarySerialKernels() noexcept;
 
+/// Full-data conditioning factors with dpotrf while this scope is live and
+/// the process is in library mode. Objective factorizations stay on Eigen.
+struct FullGramLibraryFactorScope {
+    FullGramLibraryFactorScope() noexcept;
+    ~FullGramLibraryFactorScope();
+    FullGramLibraryFactorScope(const FullGramLibraryFactorScope&) = delete;
+    FullGramLibraryFactorScope& operator=(const FullGramLibraryFactorScope&) =
+        delete;
+};
+[[nodiscard]] bool fullGramUsesLibraryFactor() noexcept;
+
+/// Posterior-variance triangular solves use dtrsm while this scope is live
+/// and the process is in library mode.
+struct VarianceLibrarySolveScope {
+    VarianceLibrarySolveScope() noexcept;
+    ~VarianceLibrarySolveScope();
+    VarianceLibrarySolveScope(const VarianceLibrarySolveScope&) = delete;
+    VarianceLibrarySolveScope& operator=(const VarianceLibrarySolveScope&) =
+        delete;
+};
+[[nodiscard]] bool varianceUsesLibrarySolve() noexcept;
+
 }  // namespace linalg
 }  // namespace gpr
 

@@ -116,6 +116,58 @@ bool librarySerialKernels() noexcept
     return library_serial_kernels.load(std::memory_order_relaxed);
 }
 
+int& fullGramLibraryFactorDepth() noexcept
+{
+    static thread_local int depth = 0;
+    return depth;
+}
+
+FullGramLibraryFactorScope::FullGramLibraryFactorScope() noexcept
+{
+    ++fullGramLibraryFactorDepth();
+}
+
+FullGramLibraryFactorScope::~FullGramLibraryFactorScope()
+{
+    --fullGramLibraryFactorDepth();
+}
+
+bool fullGramUsesLibraryFactor() noexcept
+{
+#ifdef GPR_HAVE_OPENBLAS
+    return fullGramLibraryFactorDepth() > 0 &&
+           distributedFactorization() == DistributedFactorization::Library;
+#else
+    return false;
+#endif
+}
+
+int& varianceLibrarySolveDepth() noexcept
+{
+    static thread_local int depth = 0;
+    return depth;
+}
+
+VarianceLibrarySolveScope::VarianceLibrarySolveScope() noexcept
+{
+    ++varianceLibrarySolveDepth();
+}
+
+VarianceLibrarySolveScope::~VarianceLibrarySolveScope()
+{
+    --varianceLibrarySolveDepth();
+}
+
+bool varianceUsesLibrarySolve() noexcept
+{
+#ifdef GPR_HAVE_OPENBLAS
+    return varianceLibrarySolveDepth() > 0 &&
+           distributedFactorization() == DistributedFactorization::Library;
+#else
+    return false;
+#endif
+}
+
 void configureTileThreads(int threads)
 {
     requested_tile_threads.store(threads, std::memory_order_relaxed);

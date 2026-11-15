@@ -517,6 +517,7 @@ void GaussianProcessRegression::removeKernelNuggetFromDiagonal(
 bool GaussianProcessRegression::tryGateEnergyVariance(
     const Observation& query, Eigen::RowVectorXd& energy_variance)
 {
+    gpr::linalg::VarianceLibrarySolveScope library_solve;
     ScopedVarianceTimer variance_timer;
     energy_variance.resize(0);
     const Index_t n = query.R.rows();

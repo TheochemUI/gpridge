@@ -3564,6 +3564,7 @@ void GaussianProcessRegression::updateModelWithFullData(
             is_decomposed_succesfully = posterior_refreshed;
         }
         if (!posterior_refreshed) {
+            gpr::linalg::FullGramLibraryFactorScope library_factor;
             is_decomposed_succesfully =
                 decomposeCovarianceMatrix(R_matrix, R_indices);
         }

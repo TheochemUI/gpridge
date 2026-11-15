@@ -26,11 +26,32 @@
 namespace gpr {
 namespace linalg {
 
+#ifdef GPR_HAVE_OPENBLAS
+extern "C" void dpotrf_(const char*, const int*, double*, const int*, int*);
+#endif
+
 inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
 {
     if (C.rows() != C.cols()) return false;
     CovarianceEquilibration scaling;
     if (!scaling.compute(C.diagonal())) return false;
+#ifdef GPR_HAVE_OPENBLAS
+    if (fullGramUsesLibraryFactor()) {
+        EigenMatrix lower = EigenMatrix::NullaryExpr(
+            C.rows(), C.cols(), [&](Eigen::Index i, Eigen::Index j) {
+                return i >= j ? scaling.covariance(C(i, j), i, j) : 0.0;
+            });
+        char uplo = 'L';
+        int n = static_cast<int>(lower.rows());
+        int lda = static_cast<int>(lower.outerStride());
+        int info = 0;
+        dpotrf_(&uplo, &n, lower.data(), &lda, &info);
+        if (info != 0) return false;
+        scaling.restoreFactor(lower);
+        L = std::move(lower);
+        return true;
+    }
+#endif
     if (trainingCholeskySelected(C.rows())) {
         EigenMatrix lower = EigenMatrix::NullaryExpr(
             C.rows(), C.cols(), [&](Eigen::Index i, Eigen::Index j) {
