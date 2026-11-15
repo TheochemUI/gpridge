@@ -72,10 +72,18 @@ Fixture readFixture(const std::string& path)
 // above tolerance_sol until damping has climbed for more successes than
 // the parameter count. After the old loop is still iterating, the value
 // becomes non-finite and that loop has to stop as a failure.
+//
+// Finite-difference SCG spends a curvature probe and a trial on each
+// accepted step, after the opening evaluation. The stop returns once a
+// period of n parameters has stayed flat, which is 1 + 2n evaluations.
+// The objective is cut n evaluations later, one per parameter, so the
+// cut is past that return and still inside the walk. For this fixture
+// n is 5 and the cut is 16.
 struct Plateau {
     Eigen::VectorXd origin;
     double energy0 = 0.0;
     int calls = 0;
+    int cutoff = 0;
 
     void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
                                    const gpr::EigenMatrix&,
@@ -84,7 +92,7 @@ struct Plateau {
                                    gpr::EnergyAndGradient& eg)
     {
         ++calls;
-        if (calls > 16) {
+        if (calls > cutoff) {
             eg.energy = std::numeric_limits<double>::quiet_NaN();
             eg.gradient = Eigen::VectorXd::Constant(
                 w.size(), std::numeric_limits<double>::quiet_NaN());
@@ -117,6 +125,9 @@ TEST(H2coRotationFit, unlimitedScgReturnsBeforeThePlateauRepeats)
     Plateau plateau;
     plateau.origin = fixture.theta;
     plateau.energy0 = fixture.energy;
+    const int n = static_cast<int>(fixture.theta.size());
+    const int period_evaluations = 1 + 2 * n;
+    plateau.cutoff = period_evaluations + n;
 
     gpr::ScgOptimizationSettings settings;
     settings.common.max_iter = 0;
@@ -134,6 +145,6 @@ TEST(H2coRotationFit, unlimitedScgReturnsBeforeThePlateauRepeats)
                  &Plateau::evaluateEnergyAndGradient, plateau, 0.0);
 
     EXPECT_FALSE(scg.failedOptim);
-    EXPECT_LT(plateau.calls, 16);
+    EXPECT_LT(plateau.calls, plateau.cutoff);
     EXPECT_GT(plateau.calls, 1);
 }
