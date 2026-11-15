@@ -2572,26 +2572,29 @@ BandDiscretizationCertificate bandDiscretizationCertificateReport(
             tangential_force = force.dot(tangent);
             force -= tangential_force * tangent;
         }
-        const double residual = force.lpNorm<Eigen::Infinity>();
-        if (!std::isfinite(residual)) continue;
+        // The search stops on path.forceMagnitude (max per-atom force when
+        // the coordinates are atomic). The residual and the leak have to
+        // be that same norm: |F·tau| is the full-vector projection, and on
+        // a many-atom band it is several times the per-atom force, so a
+        // leak built from it hides a neighbour whose own perpendicular
+        // force is above the tolerance the climbing image just met.
+        const auto norm = path.convergenceForceNorm(force.size());
+        const double residual = gpr::forceNorm(force, norm);
+        const double along =
+            gpr::forceNorm(tangential_force * tangent, norm);
+        if (!std::isfinite(residual) || !std::isfinite(along)) continue;
         out.evaluated = true;
         // An image on the MEP carries a true force parallel to the true
-        // tangent; seen through the chord tangent that force leaks a vector
-        // of 2-norm exactly |F_along| tan(phi/2) into the chord-perpendicular
-        // residual, so every component of that residual is bounded by the
-        // leak plus the per-component convergence tolerance. Anything above
-        // it is a perpendicular force the discretization cannot explain: the
-        // image is off the path, so the band is under-resolved at the ridge.
-        // The leak itself is the chord discretization error of the
-        // perpendicular force, O(h) in the image spacing and O(h^2) next to
-        // the saddle where |F_along| ~ |lambda_1| h; a band certified to
-        // force_tol needs that error below force_tol too, otherwise the
-        // residual it admits is set by the spike it is meant to detect (a
-        // neighbour 2 eV below its climbing image carries |F_along| of
-        // several eV/A and a turning angle near pi/2, so leak + tol admits
-        // any perpendicular force). Every quantity is measured on this band.
-        const double leak =
-            chordTangentPerpendicularLeak(path, j, tangential_force);
+        // tangent. Seen through the chord tangent that force leaks
+        // tan(phi/2) of its along-chord part into the perpendicular
+        // residual, in whatever norm measured both. Anything above the
+        // leak plus the convergence tolerance is a perpendicular force
+        // the discretization cannot explain. The leak itself is O(h) in
+        // the image spacing. Bounding the leak by the tolerance is
+        // optional: a neighbour 2 eV below its climbing image carries a
+        // large along-chord force and a turning angle near pi/2, and
+        // leak + tol would then admit any perpendicular force.
+        const double leak = chordTangentPerpendicularLeak(path, j, along);
         // The residual must be explained by the band's own geometry. The
         // leak itself is bounded only on request: the reference CI-NEB is an
         // eight-image band with the same leak at its climbing-image

@@ -1740,11 +1740,14 @@ enum class OieRelaxationRestartSource {
                                                    int image_idx,
                                                    double tangential_force);
 
-/// Constant-free band-resolution certificate: both CI-adjacent images carry
-/// a chord-perpendicular true-force residual (max component) no larger than
-/// the chord discretization leak plus the per-component convergence
-/// tolerance. Replaces the measured
-/// band_certificate_force_scale tier when that scale is non-positive.
+/// Constant-free band-resolution certificate. Both neighbours of the
+/// climbing image carry a chord-perpendicular true force, in the same
+/// norm the search stops on, no larger than the chord-discretization
+/// leak in that norm plus the convergence tolerance. The leak is
+/// tan(phi/2) times the along-chord force: a force parallel to the true
+/// tangent projects onto the chord as cos(phi/2) along and sin(phi/2)
+/// across. Replaces the measured band_certificate_force_scale tier when
+/// that scale is non-positive.
 /// @p bound_leak adds the condition leak <= force_tol at both neighbours:
 /// stricter than the reference CI-NEB, whose eight-image band carries the
 /// same leak, so it is off unless asked for (--band-leak-bound).
