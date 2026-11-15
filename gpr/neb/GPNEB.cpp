@@ -2513,32 +2513,6 @@ bool bandPathCertificateHolds(const NEBPath& path, double band_force_scale)
     return worst <= band_force_scale;
 }
 
-// Direction the tan(phi/2) identity projects onto: the bisector of the
-// two unit chords. The energy-weighted NEB tangent is a different vector,
-// and the perpendicular piece it leaves behind grows with the force, so a
-// tighter stopping force makes the certificate look worse on the same path.
-Eigen::VectorXd chordAlongDirection(const NEBPath& path, int image_idx)
-{
-    if (image_idx <= 0 || image_idx >= path.numImages() - 1) {
-        return Eigen::VectorXd();
-    }
-    Eigen::VectorXd forward = path.image(image_idx + 1).positions -
-                              path.image(image_idx).positions;
-    Eigen::VectorXd backward = path.image(image_idx).positions -
-                               path.image(image_idx - 1).positions;
-    const double nf = forward.norm();
-    const double nb = backward.norm();
-    if (!(nf > 0.0) || !(nb > 0.0) || forward.size() != backward.size()) {
-        return Eigen::VectorXd();
-    }
-    forward /= nf;
-    backward /= nb;
-    Eigen::VectorXd along = forward + backward;
-    const double n = along.norm();
-    if (!(n > 0.0)) return forward;
-    return along / n;
-}
-
 double chordTangentPerpendicularLeak(const NEBPath& path, int image_idx,
                                      double tangential_force)
 {
@@ -2589,7 +2563,7 @@ BandDiscretizationCertificate bandDiscretizationCertificateReport(
         if (j <= 0 || j >= path.numImages() - 1) continue;
         const auto& image = path.image(j);
         if (image.gradient.size() == 0 || !image.gradient.allFinite()) continue;
-        Eigen::VectorXd tangent = chordAlongDirection(path, j);
+        Eigen::VectorXd tangent = path.tangentAt(j);
         Eigen::VectorXd force = -image.gradient;
         const double tangent_norm = tangent.norm();
         double tangential_force = 0.0;
