@@ -138,7 +138,7 @@ TEST(RgpotFactory, RejectsAnXtbAliasThatChangesTheConfiguredMethod)
 }
 #endif
 
-#ifdef GPR_SCHEMA_HAS_CP2K_CONFIG
+#if defined(GPR_SCHEMA_HAS_CP2K_CONFIG) && defined(RGPOT_HAS_CP2K)
 TEST(RgpotFactory, Cp2kReadsItsNativeArmAndNamesAMissingShim)
 {
     ASSERT_TRUE(pot::rgpotBackendAvailable("cp2k"));
