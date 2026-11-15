@@ -116,7 +116,21 @@ eight-partial tree), and negates at the end. For a pair the gate
 keeps, those associations agree to about one ulp. For a pair it
 drops, the update loses that pair. Pt island `product_44` separates
 at outer step 4 by `1e-7` in `F_last` (`0.0795507` versus
-`0.0795506`) and the worst image then flips. `push_rho` should keep
+`0.0795506`) and the worst image then flips. The same association
+moves two cells of the paper's 0.5.0 UMA band argv (gp_oie, 18 images,
+`rg-lbfgs`, `rgmin:lbfgs`, seed 42, one thread, `OPENBLAS_CORETYPE`
+Cooperlake). Develop `d8476290e` at `aa9495dc` and this pin both
+certify all 26. Baker `19_hnccs` matches through outer 0, including
+the length scales. At outer 1 the max GP force differs in the last
+printed digit (`37.1853` versus `37.1852`) while those scales still
+match. At outer 5 the band takes 32 inner steps versus 31, and the
+pin then uses 93 calls against 74. Both certify, at 0.718336 eV and
+0.71775 eV. Birkholz `11_grignard` also matches through outer 0. The
+next band relaxation converges in 118 steps on image 14 and in 114
+steps on image 15. The certified barriers are 1.61453 eV in 45 calls
+and 1.55653 eV in 49 calls. `src/lbfgs` is unchanged from `4d516643`
+to `4ee5151`, so this split is the 0.6 two-loop against `aa9495dc`,
+not the SCG plateau stop. `push_rho` should keep
 a caller-supplied finite positive `rho` whenever `s·y` is finite and
 positive, and the two-loop dots should be the index-order sum. The
 `1e-8` gate belongs to `push`, where rgmin itself accepts the pair.
