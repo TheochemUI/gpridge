@@ -1905,6 +1905,19 @@ refreshOieClimbingImageMarkerAndResetHistory(bool ci_active, NEBPath& path,
 
 [[nodiscard]] int activeClimbingMarkerIndex(const NEBPath& path);
 
+/// Bead the climbing-image stop names.
+///
+/// The installed marker is the image whose parallel force is inverted.
+/// A step can move the energy maximum onto a neighbour while that
+/// marker is unchanged. With no marker, the highest-energy image
+/// remains the candidate.
+[[nodiscard]] inline int climbingStopImage(const NEBPath& path)
+{
+    const int climbing = activeClimbingMarkerIndex(path);
+    if (climbing > 0 && climbing < path.numImages() - 1) return climbing;
+    return path.highestEnergyImageIndex();
+}
+
 [[nodiscard]] int selectOieClimbingImageIndex(bool ci_active,
                                               const NEBPath& path);
 

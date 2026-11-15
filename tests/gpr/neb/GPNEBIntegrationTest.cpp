@@ -674,4 +674,111 @@ TEST(GPNEBTest, RepeatedBandFailuresStopPastTheBound)
     }
 }
 
+// A straight band whose interior beads carry a force across the path.
+// The first evaluation puts the higher energy and the climb on bead 1.
+// Any later geometry, the one the band step actually reaches, keeps that
+// bead climbing in the marker but moves the energy maximum onto bead 2,
+// whose physical force is already under the tolerance. The climbing
+// bead's force is not.
+gpr::neb::NEBOracle splitClimbOracle()
+{
+    return [](const Eigen::VectorXd& x)
+               -> std::pair<double, Eigen::VectorXd> {
+        const int bead = static_cast<int>(std::lround(x(0)));
+        const bool stepped = std::abs(x(1)) > 1e-8;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(x.size());
+        if (bead <= 0 || bead >= 3) return {0.0, gradient};
+        if (!stepped) {
+            gradient(1) = 0.20;
+            return {bead == 1 ? 5.0 : 4.0, gradient};
+        }
+        if (bead == 1) {
+            gradient(1) = 0.20;
+            return {1.0, gradient};
+        }
+        gradient(1) = 0.02;
+        return {6.0, gradient};
+    };
+}
+
+gpr::neb::GPNEBConfig splitClimbConfig(gpr::neb::NEBMode mode)
+{
+    gpr::EigenMatrix band(4, 3);
+    band.row(0) << 0.0, 0.0, 0.0;
+    band.row(1) << 1.0, 0.0, 0.0;
+    band.row(2) << 2.0, 0.0, 0.0;
+    band.row(3) << 3.0, 0.0, 0.0;
+    gpr::neb::GPNEBConfig config;
+    config.mode = mode;
+    config.has_initial_path = true;
+    config.initial_path = band;
+    config.use_idpp = false;
+    config.use_sidpp = false;
+    config.climbing_image = true;
+    config.climbing_image_converged_only = true;
+    config.convergence_force_norm = std::nullopt;
+    config.conv_tol = 0.05;
+    config.ci_activation_tol = 1.0;
+    config.ci_activation_factor = 0.0;
+    config.spring_constant = 1e-8;
+    config.spring_constant_min = 1e-8;
+    config.lbfgs_finite_difference = 0.0;
+    config.lbfgs_auto_scale = false;
+    config.lbfgs_inverse_curvature = 0.01;
+    config.lbfgs_max_move = 0.05;
+    config.band_stall = false;
+    config.verbose = false;
+    config.n_atoms = 1;
+    config.remove_molecular_rigid_motion = false;
+    // The true-surface stop is read on the outer after the step. The GP
+    // band reassigns the marker at the start of the next outer, so that
+    // search is allowed only the outer on which the two beads differ.
+    config.max_outer_iter = mode == gpr::neb::NEBMode::GP_LOCAL ? 1 : 2;
+    if (mode == gpr::neb::NEBMode::GP_LOCAL) {
+        config.gp_local_sweep = false;
+        config.gp_local_sweep_images = 4;
+        config.gp_local_inner_max = 4;
+        config.gp_local_trust = 0.05;
+        config.gp_local_phase = false;
+    }
+    return config;
+}
+
+void expectClimbStopWaitsForTheClimbingBead(gpr::neb::NEBMode mode)
+{
+    constexpr double tolerance = 0.05;
+    const gpr::neb::GPNEBConfig config = splitClimbConfig(mode);
+    const auto result = gpr::neb::gpNEB(
+        splitClimbOracle(), config.initial_path.row(0).transpose(),
+        config.initial_path.row(config.initial_path.rows() - 1).transpose(),
+        config.initial_path.rows(), config);
+    ASSERT_NE(result.path, nullptr);
+    int climbing = -1;
+    for (int i = 1; i < result.path->numImages() - 1; ++i) {
+        if (result.path->image(i).is_climbing) climbing = i;
+    }
+    const int highest = result.path->highestEnergyImageIndex();
+    EXPECT_FALSE(result.converged)
+        << "stopped on image " << result.max_energy_image
+        << " while the highest-energy image is " << highest
+        << " and the climbing image is " << climbing;
+    if (!result.converged) return;
+    EXPECT_EQ(result.max_energy_image, climbing);
+    ASSERT_GT(climbing, 0);
+    EXPECT_LT(result.path->saddleForce(result.max_energy_image), tolerance);
+    EXPECT_GE(result.path->saddleForce(climbing), tolerance);
+}
+
+// Bead 1 climbs. After one step bead 2 is higher and already under the
+// force tolerance, while bead 1 is not. auto is the max-atom norm.
+TEST(GPNEBTest, TrueSurfaceClimbStopsOnTheClimbingBeadNotTheEnergyMaximum)
+{
+    expectClimbStopWaitsForTheClimbingBead(gpr::neb::NEBMode::Standard);
+}
+
+TEST(GPNEBTest, GpBandClimbStopsOnTheClimbingBeadNotTheEnergyMaximum)
+{
+    expectClimbStopWaitsForTheClimbingBead(gpr::neb::NEBMode::GP_LOCAL);
+}
+
 }  // namespace
