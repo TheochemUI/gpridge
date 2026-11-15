@@ -4,9 +4,11 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <limits>
 #include <set>
 #include <tuple>
+#include <vector>
 
 #include "gpr/auxiliary/CutoffNeighbors.h"
 #include "gpr/auxiliary/Distance.h"
@@ -73,6 +75,58 @@ TEST(CutoffNeighborsTest, ImagePairsMatchLatticeEnumeration)
             EXPECT_EQ(actual, expected);
         }
     }
+}
+
+// The band contact check asks for this list on every trial step: one
+// image, an open cell, and a cutoff of about a bond length. Each geometry
+// is new, so a padded link-cell stencil rebuilds its partner list. Four
+// hundred such lists were 121 ms (0.30 ms each) before the open-boundary
+// walk. An open boundary has no images; the list is the strict Cartesian
+// pairs, and the same four hundred lists have to come back in 20 ms.
+TEST(CutoffNeighborsTest, OpenBoundaryImageListStaysUnderAMillisecond)
+{
+    constexpr int count = 27;
+    constexpr int calls = 400;
+    std::vector<double> positions(3 * count);
+    for (int i = 0; i < count; ++i) {
+        positions[3 * i] = 0.4 * (i % 3);
+        positions[3 * i + 1] = 0.5 * ((i / 3) % 3);
+        positions[3 * i + 2] = 0.6 * (i / 9);
+    }
+    const std::array<double, 9> cell{};
+    constexpr double cutoff = 1.2825;
+    const auto cartesian = [&](const std::vector<double>& xyz) {
+        std::size_t n = 0;
+        for (int i = 0; i < count; ++i)
+            for (int j = i + 1; j < count; ++j) {
+                double squared = 0.0;
+                for (int k = 0; k < 3; ++k) {
+                    const double delta = xyz[3 * j + k] - xyz[3 * i + k];
+                    squared += delta * delta;
+                }
+                if (squared < cutoff * cutoff) ++n;
+            }
+        return n;
+    };
+    const auto started = std::chrono::steady_clock::now();
+    std::size_t fingerprint = 0;
+    for (int call = 0; call < calls; ++call) {
+        positions[0] = 0.4 * (call % 3) + 1e-3 * call;
+        const auto pairs = gpr::geometry::cutoffNeighbors(
+            positions.data(), count, cell, {false, false, false}, cutoff);
+        ASSERT_EQ(pairs.size(), cartesian(positions));
+        for (const auto& pair: pairs)
+            fingerprint += pair.first + 3 * pair.second;
+    }
+    const auto elapsed = std::chrono::steady_clock::now() - started;
+    EXPECT_GT(fingerprint, 0u);
+    const auto pairs = gpr::geometry::cutoffNeighbors(
+        positions.data(), count, cell, {false, false, false}, cutoff);
+    for (const auto& pair: pairs) {
+        EXPECT_LT(pair.first, pair.second);
+        EXPECT_EQ(pair.shift, (std::array<int, 3>{0, 0, 0}));
+    }
+    EXPECT_LT(elapsed, std::chrono::milliseconds(20));
 }
 
 TEST(CutoffNeighborsTest, CutoffIsStrictAndZeroShiftSelfPairsAreAbsent)
