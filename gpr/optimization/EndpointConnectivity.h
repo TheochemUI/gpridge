@@ -327,6 +327,24 @@ inline Eigen::MatrixXd cartesianRigidMotions(const Eigen::VectorXd& positions)
     return basis;
 }
 
+/// Component of `displacement` orthogonal to rigid translation and rotation
+/// at `positions`. The rank is the numerical rank of that basis.
+inline Eigen::VectorXd projectOutRigidMotions(const Eigen::VectorXd& positions,
+                                              Eigen::VectorXd displacement)
+{
+    if (displacement.size() != positions.size() || positions.size() < 3 ||
+        !displacement.allFinite())
+        return displacement;
+    const Eigen::MatrixXd rigid = cartesianRigidMotions(positions);
+    const Eigen::JacobiSVD<Eigen::MatrixXd> svd(
+        rigid, Eigen::ComputeThinU | Eigen::ComputeThinV);
+    const Eigen::Index rank = svd.rank();
+    if (rank <= 0) return displacement;
+    const Eigen::MatrixXd span = svd.matrixU().leftCols(rank);
+    displacement -= span * (span.transpose() * displacement);
+    return displacement;
+}
+
 /// Lowest mass-weighted curvature and its Cartesian direction, plus the
 /// smallest positive Cartesian vibrational eigenvalue (eV/A^2).
 struct EndpointSpectrum {
@@ -336,6 +354,7 @@ struct EndpointSpectrum {
     /// Unit Cartesian direction of the lowest Cartesian vibrational eigenvalue.
     Eigen::VectorXd cartesian_lowest;
     double lambda_min = std::numeric_limits<double>::quiet_NaN();
+    double lambda_max = std::numeric_limits<double>::quiet_NaN();
     double lowest = std::numeric_limits<double>::quiet_NaN();
     double resolution = 0.0;
 };
@@ -392,10 +411,9 @@ inline EndpointSpectrum spectrumAt(
     const double floor = std::max(out.resolution, 0.0);
     for (Eigen::Index i = 0; i < cartesian_solver.eigenvalues().size(); ++i) {
         const double value = cartesian_solver.eigenvalues()(i);
-        if (value > floor) {
+        if (value > floor && !std::isfinite(out.lambda_min))
             out.lambda_min = value;
-            break;
-        }
+        if (std::isfinite(value)) out.lambda_max = value;
     }
     out.ok = true;
     return out;
@@ -606,7 +624,13 @@ EndpointConnectivityReport reportEndpointConnectivity(
     // then walking it again is what puts a quartic well under the force
     // tolerance; the force test stops the loop earlier.
     const int vibrational = std::max(1, static_cast<int>(dof) - 6);
-    const int max_steps = 4 * vibrational;
+    // One Hessian step per length of the longer endpoint reach. The force
+    // test stops earlier; the bound is the distance the walk can be asked
+    // to travel, in the same steps that measured the curvature.
+    const int max_steps = std::max(
+        vibrational,
+        static_cast<int>(std::ceil(std::max(reach, hessian_step) /
+                                   hessian_step)));
 
     const bool cache_hit =
         cache != nullptr && cache->ready &&
@@ -642,13 +666,15 @@ EndpointConnectivityReport reportEndpointConnectivity(
                  ++pass) {
                 spec = spectrumAt(point.position, masses, hessian_step,
                                   gradient_at);
-                if (!spec.ok || !(spec.lowest < -spec.resolution) ||
-                    !(spec.cartesian_lowest.norm() > 0.0))
-                    break;
+                if (!spec.ok || !(spec.lowest < -spec.resolution)) break;
+                Eigen::VectorXd direction = projectOutRigidMotions(
+                    point.position, spec.cartesian_lowest);
+                if (!(direction.norm() > 0.0)) break;
+                direction.normalize();
                 const double alpha =
                     force_tolerance /
                     std::max(std::abs(spec.lowest), spec.resolution);
-                const Eigen::VectorXd kick = alpha * spec.cartesian_lowest;
+                const Eigen::VectorXd kick = alpha * direction;
                 double energy_plus = 0.0;
                 double energy_minus = 0.0;
                 Eigen::VectorXd gradient(dof);
@@ -748,60 +774,107 @@ EndpointConnectivityReport reportEndpointConnectivity(
 
     const auto saddle_spectrum =
         spectrumAt(saddle, masses, hessian_step, gradient_at);
-    if (!saddle_spectrum.ok || !(saddle_spectrum.curvature < 0.0) ||
+    // A negative eigenvalue inside the stencil resolution is not an
+    // imaginary mode. Rigid translation and rotation are removed before
+    // the step: a mass-weighted mode can still carry them in Cartesian,
+    // and stepping along that part leaves the IRC.
+    if (!saddle_spectrum.ok ||
+        !(saddle_spectrum.curvature < -saddle_spectrum.resolution) ||
         state.failed) {
         report.calls = state.calls;
         return report;
     }
-    double alpha = force_tolerance / std::abs(saddle_spectrum.curvature);
-    Eigen::VectorXd kick = alpha * saddle_spectrum.cartesian;
-    const double kick_rmsd =
-        kick.norm() / std::sqrt(static_cast<double>(n_atoms));
-    if (half_separation > 0.0 && kick_rmsd > half_separation)
-        kick *= half_separation / kick_rmsd;
+    Eigen::VectorXd mode =
+        projectOutRigidMotions(saddle, saddle_spectrum.cartesian);
+    if (!(mode.norm() > 0.0)) {
+        report.calls = state.calls;
+        return report;
+    }
+    mode.normalize();
+    double alpha =
+        force_tolerance / std::abs(saddle_spectrum.curvature);
+    if (half_separation > 0.0) {
+        const double kick_rmsd =
+            (alpha * mode).norm() / std::sqrt(static_cast<double>(n_atoms));
+        if (kick_rmsd > half_separation) alpha *= half_separation / kick_rmsd;
+    }
 
-    const auto descend = [&](double sign, double tolerance, int steps) {
-        const double alpha_scale =
-            tolerance / std::max(force_tolerance, tolerance);
-        const Eigen::VectorXd step = alpha_scale * kick;
-        Eigen::VectorXd x = saddle + sign * step;
+    const auto irc = [&](double sign) {
+        endpoint_detail::RelaxedPoint out;
+        out.position = saddle + sign * alpha * mode;
         double energy = 0.0;
         Eigen::VectorXd gradient(dof);
-        if (!state.oracle(x, energy, gradient)) {
+        if (!state.oracle(out.position, energy, gradient)) {
             state.failed = true;
-            return endpoint_detail::RelaxedPoint{};
+            return out;
         }
         ++state.calls;
-        // The kick sits on the tolerance contour. A force already under
-        // the tolerance there has not left the ridge.
-        int pushed = 0;
-        while (!state.failed &&
-               gpr::forceNorm(gradient,
-                              ConvergenceNormType::MAX_FORCE_ON_ATOM) <
-                   tolerance &&
-               pushed < static_cast<int>(n_atoms)) {
-            x += sign * step;
-            if (!state.oracle(x, energy, gradient)) {
-                state.failed = true;
-                break;
+        out.max_force = gpr::forceNorm(
+            gradient, ConvergenceNormType::MAX_FORCE_ON_ATOM);
+        // A step of length force/λ_max is stable on the stiffest
+        // resolved mode. If that step raises the energy, the rise
+        // 1/2 k s^2 gives the curvature the step actually met, and
+        // force/k is the step that curvature allows.
+        const double stiff = std::max(saddle_spectrum.lambda_max,
+                                       std::abs(saddle_spectrum.curvature));
+        for (int step = 0; step < max_steps && !state.failed &&
+                           !(out.max_force < force_tolerance);
+             ++step) {
+            Eigen::VectorXd direction(dof);
+            for (Eigen::Index k = 0; k < dof; ++k)
+                direction(k) = -gradient(k) / masses(k / 3);
+            if (!(direction.norm() > 0.0)) break;
+            direction.normalize();
+            double step_length =
+                stiff > saddle_spectrum.resolution && out.max_force > 0.0
+                    ? out.max_force / stiff
+                    : hessian_step;
+            bool accepted = false;
+            for (int trial_index = 0; trial_index < vibrational &&
+                                       step_length > 0.0;
+                 ++trial_index) {
+                const Eigen::VectorXd trial =
+                    out.position + step_length * direction;
+                double trial_energy = 0.0;
+                Eigen::VectorXd trial_gradient(dof);
+                if (!state.oracle(trial, trial_energy, trial_gradient)) {
+                    state.failed = true;
+                    break;
+                }
+                ++state.calls;
+                if (trial_energy < energy) {
+                    out.position = trial;
+                    energy = trial_energy;
+                    gradient = std::move(trial_gradient);
+                    out.max_force = gpr::forceNorm(
+                        gradient, ConvergenceNormType::MAX_FORCE_ON_ATOM);
+                    accepted = true;
+                    break;
+                }
+                const double rise = trial_energy - energy;
+                if (!(rise > 0.0)) break;
+                const double curvature =
+                    2.0 * rise / (step_length * step_length);
+                if (!(curvature > saddle_spectrum.resolution)) break;
+                const double newton = out.max_force / curvature;
+                if (!(newton > 0.0) || !(newton < step_length)) {
+                    if (step_length > hessian_step) {
+                        step_length = hessian_step;
+                        continue;
+                    }
+                    break;
+                }
+                step_length = newton;
             }
-            ++state.calls;
-            ++pushed;
-            const double moved =
-                permutationAwareRmsd(saddle, x, atomic_numbers);
-            if (std::isfinite(moved) && half_separation > 0.0 &&
-                moved > half_separation)
-                break;
+            if (!accepted) break;
         }
-        if (state.failed) return endpoint_detail::RelaxedPoint{};
-        return endpoint_detail::relaxWithLbfgs(
-            state, x, tolerance, steps,
-            step.norm() > 0.0 ? step.norm() : hessian_step,
-            std::max(reach, step.norm()), vibrational);
+        out.converged = out.max_force < force_tolerance &&
+                        out.position.allFinite();
+        return out;
     };
 
-    const auto forward = descend(1.0, force_tolerance, max_steps);
-    const auto reverse = descend(-1.0, force_tolerance, max_steps);
+    const auto forward = irc(1.0);
+    const auto reverse = irc(-1.0);
     report.calls = state.calls;
     if (state.failed || !forward.position.allFinite() ||
         !reverse.position.allFinite() || forward.position.size() != dof ||
@@ -853,114 +926,8 @@ EndpointConnectivityReport reportEndpointConnectivity(
                forward_reactant != reverse_reactant;
     };
     report.connected = matched(report);
-    if (report.connected) return report;
-
-    // A walk outside both balls is not yet evidence of a third basin.
-    // The harmonic ball is the residual of the resolved λ_min. Along a
-    // softer or anharmonic direction the same max-atom tolerance can
-    // stop a walk that still belongs to one of the endpoints. The
-    // comparison force is the one at which the stiffest resolved
-    // ball is no larger than the stencil that measured λ_min, and no
-    // larger than half the endpoint separation.
-    // Both walks and both endpoints are relaxed to it, then compared
-    // again. A pass that does not reach the force keeps the rejection:
-    // an unfinished tighter walk is not a connection.
-    const double length =
-        half_separation > 0.0 ? std::min(hessian_step, half_separation)
-                              : hessian_step;
-    // The softest resolved curvature would demand a force the flat
-    // direction never meets (bicyclobutane: λ = 0.24 gives 0.001 eV/Å,
-    // and the descent stalls above it). The stiffest resolved curvature
-    // still puts its own harmonic ball at the stencil, and that force
-    // is the one a repeated descent from the saddle can reach.
-    double stiffer = 0.0;
-    if (report.lambda_reactant > 0.0 && std::isfinite(report.lambda_reactant))
-        stiffer = report.lambda_reactant;
-    if (report.lambda_product > 0.0 && std::isfinite(report.lambda_product))
-        stiffer = std::max(stiffer, report.lambda_product);
-    // The ball is two residuals, and it is placed at half the stencil
-    // so the geometries being compared sit inside the neighborhood the
-    // Hessian was measured in, not on the edge of that step.
-    const double tighter = stiffer * length / 4.0;
-    if (!(tighter > 0.0) || !std::isfinite(tighter) ||
-        !(tighter < force_tolerance))
-        return report;
-
-    // First continue from where the loose tolerance stopped. A shelf
-    // whose force sits between the two tolerances finishes on that
-    // call. A flat spot whose line search will not move is descended
-    // again from the saddle, where the tighter force is applied from
-    // the first step.
-    const auto polish = [&](const Eigen::VectorXd& start) {
-        return endpoint_detail::relaxWithLbfgs(
-            state, start, tighter, 40 * vibrational, hessian_step,
-            std::max(reach, hessian_step), vibrational);
-    };
-    auto forward_again = polish(forward.position);
-    auto reverse_again = polish(reverse.position);
-    auto reactant_again = polish(relaxed_reactant);
-    auto product_again = polish(relaxed_product);
-    if (!state.failed &&
-        !(forward_again.converged && reverse_again.converged)) {
-        forward_again = descend(1.0, tighter, 40 * vibrational);
-        reverse_again = descend(-1.0, tighter, 40 * vibrational);
-    }
-    report.calls = state.calls;
-    if (state.failed || !reactant_again.converged || !product_again.converged ||
-        !forward_again.converged || !reverse_again.converged)
-        return report;
-
-    const auto reactant_spectrum =
-        spectrumAt(reactant_again.position, masses, hessian_step, gradient_at);
-    const auto product_spectrum =
-        spectrumAt(product_again.position, masses, hessian_step, gradient_at);
-    if (!reactant_spectrum.ok || !product_spectrum.ok || state.failed)
-        return report;
-    relaxed_reactant = reactant_again.position;
-    relaxed_product = product_again.position;
-    report.lambda_reactant = reactant_spectrum.lambda_min;
-    report.lambda_product = product_spectrum.lambda_min;
-    report.lowest_reactant = reactant_spectrum.lowest;
-    report.lowest_product = product_spectrum.lowest;
-    report.resolution_reactant = reactant_spectrum.resolution;
-    report.resolution_product = product_spectrum.resolution;
-    report.separation = permutationAwareRmsd(
-        relaxed_reactant, relaxed_product, atomic_numbers);
-    const double half =
-        report.separation > 0.0 ? 0.5 * report.separation : 0.0;
-    report.reactant_ball =
-        endpointMatchBall(tighter, report.lambda_reactant, half);
-    report.product_ball =
-        endpointMatchBall(tighter, report.lambda_product, half);
-    report.forward_force = forward_again.max_force;
-    report.reverse_force = reverse_again.max_force;
-    report.forward_reactant = permutationAwareRmsd(
-        relaxed_reactant, forward_again.position, atomic_numbers);
-    report.forward_product = permutationAwareRmsd(
-        relaxed_product, forward_again.position, atomic_numbers);
-    report.reverse_reactant = permutationAwareRmsd(
-        relaxed_reactant, reverse_again.position, atomic_numbers);
-    report.reverse_product = permutationAwareRmsd(
-        relaxed_product, reverse_again.position, atomic_numbers);
-    report.deposited_forward_reactant = permutationAwareRmsd(
-        reactant, forward_again.position, atomic_numbers);
-    report.deposited_forward_product = permutationAwareRmsd(
-        product, forward_again.position, atomic_numbers);
-    report.deposited_reverse_reactant = permutationAwareRmsd(
-        reactant, reverse_again.position, atomic_numbers);
-    report.deposited_reverse_product = permutationAwareRmsd(
-        product, reverse_again.position, atomic_numbers);
-    report.walk_separation = permutationAwareRmsd(
-        forward_again.position, reverse_again.position, atomic_numbers);
-    report.comparison_tolerance = tighter;
-    report.connected = matched(report);
-    if (cache != nullptr && cache->ready) {
-        cache->relaxed_reactant = relaxed_reactant;
-        cache->relaxed_product = relaxed_product;
-        cache->lambda_reactant = report.lambda_reactant;
-        cache->lambda_product = report.lambda_product;
-    }
     return report;
+
 }
 
 #else
