@@ -216,7 +216,7 @@ needs an exact internal configuration.
   Check that the analytical potential is being asked at finite
   positions (the toy potential is undefined at zero separation).
 - Errors from the compiled library derive from =gpr_optim.GPRidgeError=
-  (see the [[file:../bindings/python.org][Python bindings]] page), and
+  (see the [[file:../reference/bindings/python.org][Python bindings]] page), and
   still from =ValueError= or =RuntimeError=, so either kind of handler
   catches them.
 

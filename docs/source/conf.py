@@ -167,6 +167,24 @@ html_sidebars = {
 # CNAME file to _static's html_extra_path and move this to that host.
 html_baseurl = "https://theochemui.github.io/gpridge/"
 
+# Anonymous checks cannot see this private repository, the Pages site is
+# not published yet, and several publishers refuse a link checker.
+# Lychee uses the same exclusions (.lychee.toml).
+linkcheck_ignore = [
+    r"^http://host:port/?$",
+    r"^https?://libit\.sourceforge\.net/",
+    r"^https://doi\.org/",
+    r"^https://theochemui\.github\.io/gpridge",
+    r"^https://gpridge\.rgoswami\.me",
+    r"^https://github\.com/[Tt]heochemUI/gpridge",
+    r"^https://github\.com/[Tt]heochemui/gpr_optim/(issues|pull|tree)/",
+    r"^https://github\.com/HaoZeke/gpridge_repro",
+    r"^https?://(localhost|127\.0\.0\.1|0\.0\.0\.0|example\.com)",
+]
+linkcheck_timeout = 20
+linkcheck_retries = 3
+linkcheck_rate_limit_timeout = 30.0
+
 
 def _plain_doxid_reference(app, env, node, contnode):
     """doxyrest links a type name to the member doxygen resolved it to, and
