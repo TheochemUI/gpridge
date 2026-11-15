@@ -5,4 +5,4 @@ revision = eb3576308e9d31df8ebfc573c206ebe3da69805d
 # static-archive nm fix. PotentialConfig follows potentials-schema
 # 190fee6. A prefix inside this source tree is still skipped; the pin
 # only relativizes a prefix inside rgpot itself.
-diff_files = rgpot/uma-batched-caps.patch, rgpot/meson-eigen-fallback.patch, rgpot/in-tree-prefix-include.patch, rgpot/optional-engine-import.patch, rgpot/fortran-kinds-order.patch
+diff_files = rgpot/uma-batched-caps.patch, rgpot/meson-eigen-fallback.patch, rgpot/in-tree-prefix-include.patch, rgpot/fortran-kinds-order.patch
