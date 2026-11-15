@@ -51,6 +51,20 @@ if [ ! -f "$includedir/gpr/neb/GPNEB.h" ]; then
     echo "installed prefix has no gpr/neb/GPNEB.h" >&2
     exit 1
 fi
+# The library compiles against subprojects/anneal/include/anneal-core.h.
+# Install copies the build output subprojects/anneal/anneal-core.h, and
+# the staged header has to be that same file.
+anneal_header=$src/subprojects/anneal/include/anneal-core.h
+if [ -d "$build/subprojects/anneal" ] && [ -f "$anneal_header" ]; then
+    if [ ! -f "$includedir/anneal-core.h" ]; then
+        echo "installed prefix has no anneal-core.h; the header is $anneal_header" >&2
+        exit 1
+    fi
+    if ! cmp -s "$includedir/anneal-core.h" "$anneal_header"; then
+        echo "installed anneal-core.h differs from include/anneal-core.h" >&2
+        exit 1
+    fi
+fi
 
 # The pkg-config ABI variables are the header's.
 abi_major=$(sed -n 's/^#define GPR_C_ABI_MAJOR \([0-9]*\)$/\1/p' "$header")
