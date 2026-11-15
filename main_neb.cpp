@@ -65,6 +65,7 @@
 #include "gpr/linalg/TeamFactor.h"
 #include "gpr/ml/PhaseTimers.h"
 #include "gpr/neb/GPNEB.h"
+#include "gpr/optimization/EndpointConnectivity.h"
 #include "gpr/neb/LazyPotentialOracle.h"
 #include "gpr/neb/MetatomicSO3Policy.h"
 #include "gpr/neb/NEBPath.h"
@@ -5607,8 +5608,42 @@ static int runGprn(int argc, char** argv)
         const bool discretization_ok = !discretization_required ||
                                        !oci.band_certificate_evaluated ||
                                        oci.band_certificate_holds;
+        gpr::optim::EndpointConnectivityReport endpoint_report;
+        if (result.path && result.max_energy_image > 0 &&
+            result.max_energy_image < result.path->numImages()) {
+            const Eigen::VectorXd& saddle =
+                result.path->image(result.max_energy_image).positions;
+            const Eigen::VectorXd& end_reactant = result.path->image(0).positions;
+            const Eigen::VectorXd& end_product =
+                result.path->image(result.path->numImages() - 1).positions;
+            const std::vector<int>& numbers =
+                saddle.size() ==
+                        3 * static_cast<Eigen::Index>(reactant.atomic_numbers.size())
+                    ? reactant.atomic_numbers
+                    : config.atomic_numbers;
+            if (saddle.allFinite() && end_reactant.size() == saddle.size() &&
+                end_product.size() == saddle.size() &&
+                static_cast<Eigen::Index>(numbers.size()) * 3 == saddle.size()) {
+                gpr::optim::RelaxedEndpointCache endpoint_cache;
+                endpoint_report = gpr::optim::reportEndpointConnectivity(
+                    saddle, gpr::optim::massesFromAtomicNumbers(numbers),
+                    config.conv_tol, end_reactant, end_product, numbers,
+                    [&](const Eigen::VectorXd& position) {
+                        return oracle(position);
+                    },
+                    &endpoint_cache);
+                std::cout << gpr::optim::formatEndpointConnectivity(endpoint_report)
+                          << "\n";
+            }
+        }
+        // A walk that did not converge does not withdraw a saddle the
+        // force and index certificates already accepted. A finished walk
+        // that is not one of the relaxed endpoints does.
+        const bool endpoints_reject = endpoint_report.reported &&
+                                      !endpoint_report.ambiguous &&
+                                      !endpoint_report.connected;
         const bool otherwise_certified =
-            overall_converged && discretization_ok &&
+            overall_converged && discretization_ok && !endpoints_reject &&
             (!config.band_midpoint_certificate ||
              (oci.band_midpoint_evaluated && oci.band_midpoint_holds)) &&
             (!config.ci_index_certificate || !config.climbing_image ||
@@ -5673,6 +5708,8 @@ static int runGprn(int argc, char** argv)
                 std::cout << "not converged";
             else if (!discretization_ok)
                 std::cout << "band under-resolved at the ridge";
+            else if (endpoints_reject)
+                std::cout << "endpoint walks are not the reactant and the product";
             else if (oci.band_midpoint_evaluated && !oci.band_midpoint_holds)
                 std::cout << "a segment midpoint tops the climbing image";
             else
