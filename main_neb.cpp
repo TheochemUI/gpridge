@@ -5672,6 +5672,19 @@ static int runGprn(int argc, char** argv)
                     irc_stop);
                 std::cout << gpr::optim::formatEndpointConnectivity(endpoint_report)
                           << "\n";
+                if (endpoint_report.reported && writer_rank == 0) {
+                    const std::string irc_dir =
+                        archive_dir.empty() ? std::string(".") : archive_dir;
+                    const std::string irc_path = irc_dir + "/irc_certificate.txt";
+                    if (!gpr::optim::writeIrcCertificate(
+                            irc_path, endpoint_report, numbers)) {
+                        std::cout << "IRC certificate record failed: " << irc_path
+                                  << "\n";
+                    } else {
+                        std::cout << "IRC certificate record: " << irc_path
+                                  << "\n";
+                    }
+                }
             }
         }
         irc_seconds = std::chrono::duration<double>(
@@ -5682,11 +5695,17 @@ static int runGprn(int argc, char** argv)
         // A walk that did not converge does not withdraw a saddle the
         // force and index certificates already accepted. A finished walk
         // that is not one of the relaxed endpoints does. A skipped
-        // certificate does not either.
+        // certificate does not either. Neither does an inapplicable
+        // test: identical bond graphs leave the balls to decide, and
+        // endpoints the labelled distance cannot separate leave the
+        // graph to decide. When neither test applies, the saddle stays.
+        const bool endpoint_test_applies = endpoint_report.graph_applicable ||
+                                           endpoint_report.ball_applicable;
         const bool endpoints_reject = !endpoint_report.skipped &&
                                       endpoint_report.reported &&
                                       !endpoint_report.unresolved &&
                                       !endpoint_report.ambiguous &&
+                                      endpoint_test_applies &&
                                       !endpoint_report.connected;
         const bool otherwise_certified =
             overall_converged && discretization_ok && !endpoints_reject &&

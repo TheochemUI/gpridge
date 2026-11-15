@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <functional>
 #include <utility>
 #include <vector>
@@ -352,4 +353,295 @@ TEST(EndpointConnectivity, WalksToOneBasinAreNotAConnection)
         surface.numbers, [&](const Eigen::VectorXd& x) { return surface(x); });
     EXPECT_TRUE(report.reported) << gpr::optim::formatEndpointConnectivity(report);
     EXPECT_FALSE(report.connected) << gpr::optim::formatEndpointConnectivity(report);
+}
+
+// Both wells keep the O–H bond (the hydrogen moves 0.5 Å, inside the
+// Cordero cutoff). The graphs match, so the distance balls decide.
+TEST(EndpointConnectivity, SameGraphRotamerLetsTheBallDecide)
+{
+    DoubleWell surface;
+    // 1.1 Å is inside the O–H Cordero cutoff, so both wells share a graph.
+    // A shorter well makes the barrier curvature fall out of the
+    // vibrational complement and the saddle is not reported.
+    surface.right = 1.1;
+    const Eigen::VectorXd reactant = surface.geometry(surface.left);
+    const Eigen::VectorXd product = surface.geometry(surface.right);
+    const std::string reactant_bonds =
+        gpr::optim::bondGraph(reactant, surface.numbers);
+    const std::string product_bonds =
+        gpr::optim::bondGraph(product, surface.numbers);
+    ASSERT_FALSE(reactant_bonds.empty());
+    ASSERT_EQ(reactant_bonds, product_bonds);
+
+    const double tolerance = 0.005;
+    const auto report = gpr::optim::reportEndpointConnectivity(
+        surface.geometry(0.5 * (surface.left + surface.right)), surface.masses,
+        tolerance, reactant, product, surface.numbers,
+        [&](const Eigen::VectorXd& x) { return surface(x); });
+    const std::string text = gpr::optim::formatEndpointConnectivity(report);
+    EXPECT_TRUE(report.reported) << text;
+    EXPECT_FALSE(report.ambiguous) << text;
+    EXPECT_FALSE(report.unresolved) << text;
+    EXPECT_FALSE(report.graph_applicable) << text;
+    EXPECT_EQ(report.reactant_bonds, report.product_bonds) << text;
+    EXPECT_EQ(report.forward_bonds, report.reactant_bonds) << text;
+    EXPECT_EQ(report.reverse_bonds, report.reactant_bonds) << text;
+    EXPECT_LT(report.forward_force, tolerance) << text;
+    EXPECT_LT(report.reverse_force, tolerance) << text;
+    EXPECT_TRUE(report.ball_matched) << text;
+    EXPECT_TRUE(report.connected) << text;
+    EXPECT_NE(text.find("ball=yes"), std::string::npos) << text;
+    EXPECT_NE(text.find("graph=na"), std::string::npos) << text;
+    EXPECT_EQ(text.find("graph=no"), std::string::npos) << text;
+    EXPECT_EQ(text.find("graph=yes"), std::string::npos) << text;
+    EXPECT_STREQ(gpr::optim::endpointConnectivityLabel(report), "connected");
+}
+
+// Degenerate rearrangement. The two hydrogens exchange one bonding
+// site and one distant site. Swapping their labels maps one minimum
+// onto the other, so a permutation-aware distance is zero and the
+// half-separation ball has no interior. The bond graph keeps the file
+// order, and those two graphs differ. The ball has to use that same
+// order: rigid alignment only. The walks then sit in two real balls.
+struct LabelSwap {
+    std::vector<int> numbers{8, 1, 1};
+    Eigen::VectorXd masses = Eigen::VectorXd::Ones(3);
+    double height = 2.0;
+    double pin = 20.0;
+    double near_x = -0.90;
+    double far_x = 1.65;
+    double hydrogen_y = 0.45;
+
+    double comX() const { return near_x + far_x; }
+
+    Eigen::VectorXd geometry(int which) const
+    {
+        const double mid = 0.5 * comX();
+        const double x1 = which < 0 ? near_x : (which > 0 ? far_x : mid);
+        const double x2 = which < 0 ? far_x : (which > 0 ? near_x : mid);
+        Eigen::VectorXd x(9);
+        x << 0.0, 0.0, 0.0, x1, hydrogen_y, 0.0, x2, hydrogen_y, 0.0;
+        return x;
+    }
+
+    std::pair<double, Eigen::VectorXd> operator()(const Eigen::VectorXd& x) const
+    {
+        const double x1 = x(3);
+        const double x2 = x(6);
+        const double s = x1 - x2;
+        const double s_left = near_x - far_x;
+        const double s_right = far_x - near_x;
+        const double f = (s - s_left) * (s - s_right);
+        const double c = x1 + x2 - comX();
+        const double energy =
+            pin * (x(0) * x(0) + x(1) * x(1) + x(2) * x(2)) +
+            pin * ((x(4) - hydrogen_y) * (x(4) - hydrogen_y) + x(5) * x(5)) +
+            pin * ((x(7) - hydrogen_y) * (x(7) - hydrogen_y) + x(8) * x(8)) +
+            pin * c * c + height * f * f;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(9);
+        gradient(0) = 2.0 * pin * x(0);
+        gradient(1) = 2.0 * pin * x(1);
+        gradient(2) = 2.0 * pin * x(2);
+        gradient(4) = 2.0 * pin * (x(4) - hydrogen_y);
+        gradient(5) = 2.0 * pin * x(5);
+        gradient(7) = 2.0 * pin * (x(7) - hydrogen_y);
+        gradient(8) = 2.0 * pin * x(8);
+        // s_left + s_right is zero, so d/ds (height f^2) = 4 height f s.
+        const double along = 4.0 * height * f * s;
+        const double center = 2.0 * pin * c;
+        gradient(3) = along + center;
+        gradient(6) = -along + center;
+        return {energy, gradient};
+    }
+};
+
+TEST(EndpointConnectivity, DegenerateLabelSwapUsesFixedAtomLabels)
+{
+    LabelSwap surface;
+    const Eigen::VectorXd reactant = surface.geometry(-1);
+    const Eigen::VectorXd product = surface.geometry(1);
+    const std::string reactant_bonds =
+        gpr::optim::bondGraph(reactant, surface.numbers);
+    const std::string product_bonds =
+        gpr::optim::bondGraph(product, surface.numbers);
+    ASSERT_FALSE(reactant_bonds.empty());
+    ASSERT_NE(reactant_bonds, product_bonds);
+    const double permuted = gpr::optim::permutationAwareRmsd(
+        reactant, product, surface.numbers);
+    EXPECT_NEAR(permuted, 0.0, 1e-8);
+    EXPECT_GT((reactant - product).norm(), permuted);
+
+    const double tolerance = 0.005;
+    const auto report = gpr::optim::reportEndpointConnectivity(
+        surface.geometry(0), surface.masses, tolerance, reactant, product,
+        surface.numbers, [&](const Eigen::VectorXd& x) { return surface(x); });
+    const std::string text = gpr::optim::formatEndpointConnectivity(report);
+    EXPECT_TRUE(report.reported) << text;
+    EXPECT_FALSE(report.ambiguous) << text;
+    EXPECT_FALSE(report.unresolved) << text;
+    EXPECT_LT(report.forward_force, tolerance) << text;
+    EXPECT_LT(report.reverse_force, tolerance) << text;
+    EXPECT_NE(report.reactant_bonds, report.product_bonds) << text;
+    const bool ends_split =
+        (report.forward_bonds == report.reactant_bonds &&
+         report.reverse_bonds == report.product_bonds) ||
+        (report.forward_bonds == report.product_bonds &&
+         report.reverse_bonds == report.reactant_bonds);
+    EXPECT_TRUE(ends_split) << text;
+    EXPECT_TRUE(report.graph_connected) << text;
+    EXPECT_TRUE(report.connected) << text;
+    EXPECT_NE(text.find("ball=yes"), std::string::npos) << text;
+    EXPECT_EQ(text.find("ball=no"), std::string::npos) << text;
+    EXPECT_EQ(text.find("ball=na"), std::string::npos) << text;
+    EXPECT_NE(text.find("graph=yes"), std::string::npos) << text;
+    EXPECT_STREQ(gpr::optim::endpointConnectivityLabel(report), "connected");
+}
+
+// The reactant well at x=0 and a higher well at x=0.9 share the O–H
+// bond. The product well at x=2.4 has broken it. The saddle the walk
+// starts from sits between 0.9 and 2.4, so one end is the conformer,
+// outside the harmonic ball of the deposited reactant at x=0.
+struct ConformerWell {
+    std::vector<int> numbers{8, 6, 1};
+    Eigen::VectorXd masses = Eigen::VectorXd::Ones(3);
+    double height = 8.0;
+    double pin = 20.0;
+    double bond = 1.5;
+    double reactant = 0.0;
+    double conformer = 0.9;
+    double product = 2.4;
+
+    Eigen::VectorXd geometry(double reaction) const
+    {
+        Eigen::VectorXd x(9);
+        x << 0.0, 0.0, 0.0, 0.0, bond, 0.0, reaction, 0.0, 0.0;
+        return x;
+    }
+
+    std::pair<double, Eigen::VectorXd> operator()(const Eigen::VectorXd& x) const
+    {
+        const double q = x(6);
+        const double u = q - reactant;
+        const double v = q - conformer;
+        const double w = q - product;
+        const double f = q * v * w;
+        const double df = v * w + q * w + q * v;
+        const double energy =
+            pin * (x(0) * x(0) + x(1) * x(1) + x(2) * x(2)) +
+            pin * (x(3) * x(3) + (x(4) - bond) * (x(4) - bond) + x(5) * x(5)) +
+            pin * (x(7) * x(7) + x(8) * x(8)) + height * f * f;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(9);
+        gradient(0) = 2.0 * pin * x(0);
+        gradient(1) = 2.0 * pin * x(1);
+        gradient(2) = 2.0 * pin * x(2);
+        gradient(3) = 2.0 * pin * x(3);
+        gradient(4) = 2.0 * pin * (x(4) - bond);
+        gradient(5) = 2.0 * pin * x(5);
+        gradient(6) = 2.0 * height * f * df;
+        gradient(7) = 2.0 * pin * x(7);
+        gradient(8) = 2.0 * pin * x(8);
+        (void)u;
+        return {energy, gradient};
+    }
+};
+
+TEST(EndpointConnectivity, ConformerOutsideTheBallKeepsTheGraph)
+{
+    ConformerWell surface;
+    const Eigen::VectorXd reactant = surface.geometry(surface.reactant);
+    const Eigen::VectorXd product = surface.geometry(surface.product);
+    const std::string reactant_bonds =
+        gpr::optim::bondGraph(reactant, surface.numbers);
+    const std::string product_bonds =
+        gpr::optim::bondGraph(product, surface.numbers);
+    const std::string conformer_bonds =
+        gpr::optim::bondGraph(surface.geometry(surface.conformer), surface.numbers);
+    ASSERT_FALSE(reactant_bonds.empty());
+    ASSERT_EQ(conformer_bonds, reactant_bonds);
+    ASSERT_NE(reactant_bonds, product_bonds);
+
+    // Critical points of q(q-0.9)(q-2.4). The barrier between the
+    // conformer and the product is the one the walk starts on.
+    const double saddle_q = 1.8;
+    const double tolerance = 0.005;
+    const auto report = gpr::optim::reportEndpointConnectivity(
+        surface.geometry(saddle_q), surface.masses, tolerance, reactant, product,
+        surface.numbers, [&](const Eigen::VectorXd& x) { return surface(x); });
+    const std::string text = gpr::optim::formatEndpointConnectivity(report);
+    EXPECT_TRUE(report.reported) << text;
+    EXPECT_FALSE(report.ambiguous) << text;
+    EXPECT_TRUE(report.graph_applicable) << text;
+    EXPECT_TRUE(report.graph_connected) << text;
+    const double reactant_side =
+        std::min(report.forward_reactant, report.reverse_reactant);
+    EXPECT_GT(reactant_side, report.reactant_ball) << text;
+    EXPECT_TRUE(report.connected) << text;
+    EXPECT_NE(text.find("graph=yes"), std::string::npos) << text;
+    EXPECT_NE(text.find("ball=no"), std::string::npos) << text;
+    EXPECT_STREQ(gpr::optim::endpointConnectivityLabel(report), "connected");
+}
+
+// Same saddle as the conformer test, but the deposited product is the
+// conformer, so it shares the reactant's graph. The far walk breaks
+// that bond and matches neither deposit. Identical endpoint graphs
+// make the graph test na; the far end is outside both balls, so the
+// distance test does not connect it either.
+TEST(EndpointConnectivity, FarEndOutsideBothBallsIsNotConnected)
+{
+    ConformerWell surface;
+    const Eigen::VectorXd reactant = surface.geometry(surface.reactant);
+    const Eigen::VectorXd product = surface.geometry(surface.conformer);
+    ASSERT_EQ(gpr::optim::bondGraph(reactant, surface.numbers),
+              gpr::optim::bondGraph(product, surface.numbers));
+    const auto report = gpr::optim::reportEndpointConnectivity(
+        surface.geometry(1.8), surface.masses, 0.005, reactant, product,
+        surface.numbers, [&](const Eigen::VectorXd& x) { return surface(x); });
+    const std::string text = gpr::optim::formatEndpointConnectivity(report);
+    EXPECT_TRUE(report.reported) << text;
+    EXPECT_FALSE(report.graph_applicable) << text;
+    EXPECT_FALSE(report.ball_matched) << text;
+    EXPECT_FALSE(report.connected) << text;
+    EXPECT_NE(text.find("graph=na"), std::string::npos) << text;
+    EXPECT_NE(text.find("ball=no"), std::string::npos) << text;
+}
+
+TEST(EndpointConnectivity, ReplayFromWrittenSaddleMatchesBitwise)
+{
+    DoubleWell surface;
+    const double tolerance = 0.005;
+    const Eigen::VectorXd saddle = surface.geometry(1.0);
+    const Eigen::VectorXd reactant = surface.geometry(0.0);
+    const Eigen::VectorXd product = surface.geometry(2.0);
+    const auto once = gpr::optim::reportEndpointConnectivity(
+        saddle, surface.masses, tolerance, reactant, product, surface.numbers,
+        [&](const Eigen::VectorXd& x) { return surface(x); });
+    ASSERT_TRUE(once.reported) << gpr::optim::formatEndpointConnectivity(once);
+    ASSERT_EQ(once.forward_position.size(), saddle.size());
+    ASSERT_EQ(once.mode.size(), saddle.size());
+    const std::filesystem::path path =
+        std::filesystem::temp_directory_path() / "irc_certificate_replay.txt";
+    ASSERT_TRUE(gpr::optim::writeIrcCertificate(path.string(), once, surface.numbers));
+    gpr::optim::IrcCertificateRecord saved;
+    ASSERT_TRUE(gpr::optim::readIrcCertificate(path.string(), saved));
+    ASSERT_EQ(saved.saddle.size(), saddle.size());
+    ASSERT_EQ(saved.forward.size(), once.forward_position.size());
+    for (Eigen::Index i = 0; i < saddle.size(); ++i) {
+        EXPECT_EQ(saved.saddle(i), saddle(i)) << i;
+        EXPECT_EQ(saved.mode(i), once.mode(i)) << i;
+        EXPECT_EQ(saved.forward(i), once.forward_position(i)) << i;
+        EXPECT_EQ(saved.reverse(i), once.reverse_position(i)) << i;
+    }
+    EXPECT_EQ(saved.forward_steps, once.forward_steps);
+    EXPECT_EQ(saved.reverse_steps, once.reverse_steps);
+    const auto twice = gpr::optim::reportEndpointConnectivity(
+        saved.saddle, surface.masses, tolerance, reactant, product,
+        surface.numbers, [&](const Eigen::VectorXd& x) { return surface(x); });
+    ASSERT_TRUE(twice.reported) << gpr::optim::formatEndpointConnectivity(twice);
+    ASSERT_EQ(twice.forward_position.size(), once.forward_position.size());
+    for (Eigen::Index i = 0; i < once.forward_position.size(); ++i) {
+        EXPECT_EQ(once.forward_position(i), twice.forward_position(i)) << i;
+        EXPECT_EQ(once.reverse_position(i), twice.reverse_position(i)) << i;
+        EXPECT_EQ(once.mode(i), twice.mode(i)) << i;
+    }
+    std::filesystem::remove(path);
 }
