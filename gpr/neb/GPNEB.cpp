@@ -8631,6 +8631,57 @@ bool evaluatedTrueForceBelowFinalTolerance(const NEBPath& path, int index,
     return std::isfinite(force) && force < tolerance;
 }
 
+bool adoptMeasuredOracleRow(NEBPath& path, int index,
+                            const gpr::Observation& measured, double* force)
+{
+    if (index <= 0 || index >= path.numImages() - 1) return false;
+    Image& image = path.image(index);
+    if (!image.positions.allFinite()) return false;
+    const int row = findRestorableObservationRow(measured, image);
+    if (row < 0 || row >= measured.E.rows() || measured.E.cols() < 1) {
+        return false;
+    }
+    const double energy = measured.E(row, 0);
+    const Eigen::VectorXd gradient = measured.G.row(row).transpose();
+    if (!std::isfinite(energy) || gradient.size() != image.positions.size() ||
+        !gradient.allFinite()) {
+        return false;
+    }
+    image.energy = energy;
+    image.gradient = gradient;
+    image.evaluated = true;
+    const double magnitude = path.forceMagnitude(gradient);
+    if (force != nullptr) *force = magnitude;
+    return std::isfinite(magnitude);
+}
+
+bool measuredForceBelowFinalTolerance(NEBPath& path, int index,
+                                      double tolerance,
+                                      bool require_energy_bracket,
+                                      const gpr::Observation& measured,
+                                      double* force)
+{
+    double magnitude = std::numeric_limits<double>::infinity();
+    if (!adoptMeasuredOracleRow(path, index, measured, &magnitude)) {
+        if (force != nullptr) {
+            *force = std::numeric_limits<double>::infinity();
+        }
+        return false;
+    }
+    if (force != nullptr) *force = magnitude;
+    if (!(std::isfinite(tolerance) && tolerance >= 0.0)) return false;
+    if (require_energy_bracket) {
+        const double left = path.image(0).energy;
+        const double right = path.image(path.numImages() - 1).energy;
+        const double energy = path.image(index).energy;
+        if (!(std::isfinite(left) && std::isfinite(right) &&
+              std::isfinite(energy) && energy > left && energy > right)) {
+            return false;
+        }
+    }
+    return std::isfinite(magnitude) && magnitude <= tolerance;
+}
+
 /// Highest-energy interior image that already carries a true gradient.
 int bestEvaluatedSaddleCandidate(const NEBPath& path)
 {
@@ -14730,9 +14781,12 @@ GPNEBResult runGpOieNeb(
         // that geometry. Sella checks the same way after each true
         // evaluation.
         auto acceptMeasuredCandidate = [&](int index, bool require_bracket) {
-            if (!detail::evaluatedTrueForceBelowFinalTolerance(
-                    path, index, config.conv_tol, require_bracket))
+            double force = std::numeric_limits<double>::infinity();
+            if (!detail::measuredForceBelowFinalTolerance(
+                    path, index, config.conv_tol, require_bracket, training_obs,
+                    &force))
                 return false;
+            result.returned_true_force = force;
             result.converged = true;
             result.convergence_status = GPNEBConvergenceStatus::ForceTolerance;
             converged_worst_idx = index;
@@ -14759,7 +14813,7 @@ GPNEBResult runGpOieNeb(
             }
             if (config.verbose && log_rank == 0) {
                 neb_log() << "[gp_oie] outer=" << outer
-                          << " true force " << path.saddleForce(index)
+                          << " true force " << force
                           << " at image " << index
                           << " is below tolerance " << config.conv_tol
                           << "; returning that geometry" << std::endl;
@@ -15134,13 +15188,17 @@ GPNEBResult runGpOieNeb(
             (void)detail::restoreObservedImageIfPresent(
                 training_obs, path.image(conv_ci_idx));
         }
-        // Saddle convergence uses the maximum atomic force on the true PES.
-        // The climbing reflection preserves the global L2 norm but can
-        // redistribute that force among atoms and Cartesian components.
-        double ci_force_now = (conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1 &&
-                               path.nebForce(conv_ci_idx).size() > 0)
-                                  ? path.saddleForce(conv_ci_idx)
-                                  : std::numeric_limits<double>::infinity();
+        // Saddle convergence uses the oracle force at the climbing image's
+        // current positions. A gradient left behind by a step that this
+        // image no longer occupies is not that force.
+        double ci_force_now = std::numeric_limits<double>::infinity();
+        if (conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1) {
+            double measured = std::numeric_limits<double>::infinity();
+            if (detail::adoptMeasuredOracleRow(path, conv_ci_idx, training_obs,
+                                               &measured)) {
+                ci_force_now = measured;
+            }
+        }
         continuation_rewards.observe(continuationMerit());
         // CI-image GP fixed-point trap: the climbing image's own GP
         // NEB force has fallen below inner_conv_tol while its true
@@ -16020,20 +16078,25 @@ GPNEBResult runGpOieNeb(
         // The measured climbing step can be the evaluation that crosses
         // the final tolerance. Return that geometry before the handoff
         // buys another force.
-        if (!result.converged &&
-            detail::evaluatedTrueForceBelowFinalTolerance(
-                path, conv_ci_idx, config.conv_tol, false)) {
-            result.converged = true;
-            result.convergence_status = GPNEBConvergenceStatus::ForceTolerance;
-            converged_worst_idx = conv_ci_idx;
-            result.max_energy_image = conv_ci_idx;
-            result.outer_iterations = outer + 1;
-            if (config.record_composition_trace) {
-                composition_rec.certificates.ci_force_ok = true;
-                composition_rec.certificates.force_tolerance = true;
+        if (!result.converged) {
+            double stepped_returned = std::numeric_limits<double>::infinity();
+            if (detail::measuredForceBelowFinalTolerance(
+                    path, conv_ci_idx, config.conv_tol, false, training_obs,
+                    &stepped_returned)) {
+                result.returned_true_force = stepped_returned;
+                result.converged = true;
+                result.convergence_status =
+                    GPNEBConvergenceStatus::ForceTolerance;
+                converged_worst_idx = conv_ci_idx;
+                result.max_energy_image = conv_ci_idx;
+                result.outer_iterations = outer + 1;
+                if (config.record_composition_trace) {
+                    composition_rec.certificates.ci_force_ok = true;
+                    composition_rec.certificates.force_tolerance = true;
+                }
+                push_composition_trace();
+                break;
             }
-            push_composition_trace();
-            break;
         }
         // Per-outer-iter hook: the OCI-NEB MMF dimer burst. The
         // burst target is the current climbing image, which the
@@ -16184,9 +16247,12 @@ GPNEBResult runGpOieNeb(
                 session->appendIndexedObservations(hook_stencil_observations);
                 hook_stencil_committed = true;
             };
+            double hook_returned = std::numeric_limits<double>::infinity();
             if (hook_converged &&
-                detail::evaluatedTrueForceBelowFinalTolerance(
-                    path, hook_ci_idx, config.conv_tol, false)) {
+                detail::measuredForceBelowFinalTolerance(
+                    path, hook_ci_idx, config.conv_tol, false, training_obs,
+                    &hook_returned)) {
+                result.returned_true_force = hook_returned;
                 // The burst already measured a climbing image under the
                 // final tolerance. Neighbour forces already on the path stay
                 // there; do not buy another stencil.
@@ -17513,6 +17579,42 @@ GPNEBResult runGpOieNeb(
         }
     } else {
         result.max_energy_image = path.highestEnergyImageIndex();
+    }
+    // The stop is the oracle force at the geometry that is returned. A
+    // stored gradient from a step that this image no longer occupies does
+    // not pass, and neither does a different image chosen after the stop.
+    if (result.converged) {
+        double force = std::numeric_limits<double>::infinity();
+        const int returned = result.max_energy_image;
+        const double returned_tol =
+            result.convergence_status == GPNEBConvergenceStatus::ModelNoiseFloor
+                ? detail::effectiveModelNoiseTolerance(config)
+                : config.conv_tol;
+        const bool returned_ok = detail::measuredForceBelowFinalTolerance(
+            path, returned, returned_tol, false, training_obs, &force);
+        const double returned_force = force;
+        if (returned_ok) {
+            result.returned_true_force = force;
+        } else if (converged_worst_idx > 0 &&
+                   converged_worst_idx != returned &&
+                   detail::measuredForceBelowFinalTolerance(
+                       path, converged_worst_idx, returned_tol, false,
+                       training_obs, &force)) {
+            result.max_energy_image = converged_worst_idx;
+            result.returned_true_force = force;
+            neb_log() << "[gp_oie] true force " << force << " at image "
+                      << converged_worst_idx
+                      << " is the returned geometry; image " << returned
+                      << " is above tolerance " << returned_tol << std::endl;
+        } else {
+            neb_log() << "[gp_oie] true force " << returned_force
+                      << " at the returned image " << returned
+                      << " is above tolerance " << returned_tol
+                      << "; not converged" << std::endl;
+            result.returned_true_force = returned_force;
+            result.converged = false;
+            result.convergence_status = GPNEBConvergenceStatus::NotConverged;
+        }
     }
     // Non-converged exits report from the ANCHOR band -- the best
     // state the run has MEASURED on the true PES -- never from
