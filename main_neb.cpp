@@ -5608,6 +5608,22 @@ static int runGprn(int argc, char** argv)
         const bool discretization_ok = !discretization_required ||
                                        !oci.band_certificate_evaluated ||
                                        oci.band_certificate_holds;
+        std::cout << "Search time: " << elapsed_s << "s\n" << std::flush;
+        const auto irc_start = std::chrono::steady_clock::now();
+        std::function<bool()> irc_budget;
+        const std::function<bool()>* irc_stop = nullptr;
+        if (cli.max_wall_seconds > 0.0) {
+            // The search wall has already been spent. The IRC gets the
+            // same length of time again, measured from the moment the
+            // search returns, and stops with the fields printed.
+            const double budget = cli.max_wall_seconds;
+            irc_budget = [irc_start, budget]() {
+                return std::chrono::duration<double>(
+                           std::chrono::steady_clock::now() - irc_start)
+                           .count() >= budget;
+            };
+            irc_stop = &irc_budget;
+        }
         gpr::optim::EndpointConnectivityReport endpoint_report;
         if (result.path && result.max_energy_image > 0 &&
             result.max_energy_image < result.path->numImages()) {
@@ -5631,15 +5647,22 @@ static int runGprn(int argc, char** argv)
                     [&](const Eigen::VectorXd& position) {
                         return oracle(position);
                     },
-                    &endpoint_cache);
+                    &endpoint_cache, gpr::optim::defaultStencilStep(),
+                    irc_stop);
                 std::cout << gpr::optim::formatEndpointConnectivity(endpoint_report)
                           << "\n";
             }
         }
+        const double irc_seconds = std::chrono::duration<double>(
+                                       std::chrono::steady_clock::now() -
+                                       irc_start)
+                                       .count();
+        std::cout << "IRC time: " << irc_seconds << "s\n" << std::flush;
         // A walk that did not converge does not withdraw a saddle the
         // force and index certificates already accepted. A finished walk
         // that is not one of the relaxed endpoints does.
         const bool endpoints_reject = endpoint_report.reported &&
+                                      !endpoint_report.unresolved &&
                                       !endpoint_report.ambiguous &&
                                       !endpoint_report.connected;
         const bool otherwise_certified =

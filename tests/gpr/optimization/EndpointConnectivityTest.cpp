@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <utility>
 #include <vector>
 
@@ -280,6 +281,53 @@ TEST(EndpointConnectivity, StiffValleyReachesBothMinima)
               report.reactant_ball);
     EXPECT_LT(std::min(report.forward_product, report.reverse_product),
               report.product_ball);
+}
+
+// λ_max is the stiff transverse pin. force/λ_max therefore creeps, and
+// one direction spends on the order of reach/stencil oracle calls.
+// The step that belongs to the descent is slope/k along -g/m, so the
+// same valley is crossed in far fewer calls and still reaches both wells.
+TEST(EndpointConnectivity, StiffTransverseCurvatureDoesNotSpendTheReach)
+{
+    DoubleWell surface;
+    surface.right = 6.0;
+    surface.height = 4.0;
+    surface.pin = 80.0;
+    const double tolerance = 0.05;
+    const double saddle_q = 0.5 * (surface.left + surface.right);
+    const double reach =
+        (surface.geometry(saddle_q) - surface.geometry(surface.left)).norm();
+    const int cap = static_cast<int>(std::ceil(reach / 0.01));
+    const auto report = gpr::optim::reportEndpointConnectivity(
+        surface.geometry(saddle_q), surface.masses, tolerance,
+        surface.geometry(surface.left), surface.geometry(surface.right),
+        surface.numbers, [&](const Eigen::VectorXd& x) { return surface(x); });
+    EXPECT_TRUE(report.connected) << gpr::optim::formatEndpointConnectivity(report);
+    EXPECT_LT(report.forward_force, tolerance);
+    EXPECT_LT(report.reverse_force, tolerance);
+    EXPECT_LT(report.forward_calls, cap / 5) << report.forward_calls;
+    EXPECT_LT(report.reverse_calls, cap / 5) << report.reverse_calls;
+}
+
+TEST(EndpointConnectivity, ExpiredBudgetPrintsUnresolved)
+{
+    DoubleWell surface;
+    int seen = 0;
+    const std::function<bool()> stop = [&]() { return seen > 20; };
+    const auto report = gpr::optim::reportEndpointConnectivity(
+        surface.geometry(1.0), surface.masses, 0.005, surface.geometry(0.0),
+        surface.geometry(2.0), surface.numbers,
+        [&](const Eigen::VectorXd& x) {
+            ++seen;
+            return surface(x);
+        },
+        nullptr, 0.01, &stop);
+    EXPECT_TRUE(report.unresolved);
+    EXPECT_FALSE(report.connected);
+    EXPECT_STREQ(gpr::optim::endpointConnectivityLabel(report), "unresolved");
+    const std::string text = gpr::optim::formatEndpointConnectivity(report);
+    EXPECT_NE(text.find("ball=unresolved"), std::string::npos) << text;
+    EXPECT_NE(text.find("graph=unresolved"), std::string::npos) << text;
 }
 
 TEST(EndpointConnectivity, WalksToOneBasinAreNotAConnection)
