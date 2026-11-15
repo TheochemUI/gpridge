@@ -295,11 +295,15 @@ endif
 
 if get_option('use_openblas')
     gpr_optim_args += ['-DGPR_HAVE_OPENBLAS']
-    # OpenBLAS stays linked for the thread count and for ScaLAPACK. The GP
-    # factor, the triangular solve, the hyperparameter gradient and the
-    # stable-basis eigensolve do not call it. Eigen's own blocked product
-    # and factor are one summation, so OPENBLAS_CORETYPE cannot change an
-    # oracle count. Threaded reductions stay off in configureLinalgThreads.
+    # OpenBLAS stays linked for ScaLAPACK and for the thread count.
+    # EIGEN_USE_BLAS / EIGEN_USE_LAPACKE are not set. That is the
+    # fix/build-determinism result (d10772a42; it is not in develop
+    # 6df202d77): the macros route the hyperparameter product through
+    # OpenBLAS, and the Newton step then changes the oracle count.
+    # The GP factor, triangular solve and stable-basis eigenpairs are
+    # Eigen's own decompositions, not dpotrf_/dsyevr_ and not a dlopen
+    # of liblapack.so, so the OpenBLAS kernel cannot change them either.
+    # Threaded reductions stay off in configureLinalgThreads.
     if torch_in_process
         if openblas_archive == ''
             _ob_hint = '$CONDA_PREFIX/lib'
