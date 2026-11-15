@@ -2539,6 +2539,10 @@ public:
     {
         return factor_epoch_;
     }
+    [[nodiscard]] std::size_t varianceSolveCacheHitsForTesting() const noexcept
+    {
+        return variance_solve_cache_hits_for_testing_;
+    }
 
     /// Laplace-mixture predictive variance (law of total variance over the
     /// CCD grid centred at theta*). Same shape contract as calculateVariance:
@@ -3799,6 +3803,23 @@ private:
     mutable std::size_t serial_factor_reuses_for_testing_ = 0;
     mutable std::size_t active_energy_variance_solves_for_testing_ = 0;
     std::uint64_t factor_epoch_ = 0;
+    struct CachedVarianceSolve {
+        std::uint64_t epoch = 0;
+        double output_scale = 0.0;
+        double calibration = 0.0;
+        VarianceConvention convention = VarianceConvention::Predictive;
+        UncertaintyMode mode = UncertaintyMode::MAP;
+        bool active = false;
+        bool hssvd = false;
+        bool rff = false;
+        Eigen::MatrixXd positions;
+        Eigen::MatrixXd energy;
+        Eigen::MatrixXd gradient;
+    };
+    std::vector<CachedVarianceSolve> variance_solve_cache_;
+    std::size_t variance_solve_cache_hits_for_testing_ = 0;
+    [[nodiscard]] bool recallCachedVarianceSolve(Observation& query);
+    void storeCachedVarianceSolve(const Observation& query);
     void invalidateObjectiveStationarityHessian() noexcept
     {
         objective_stationarity_hessian_chol_U_.resize(0, 0);

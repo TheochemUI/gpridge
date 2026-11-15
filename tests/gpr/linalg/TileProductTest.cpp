@@ -279,3 +279,51 @@ TEST(TileProduct, PackedOperandsKeepEveryBitWithOffsetStridedResults)
         }
     }
 }
+
+TEST(TileProduct, InPlaceFactorMatchesTheZeroFilledCopy)
+{
+    Eigen::setNbThreads(1);
+    std::uint64_t state = 0x19c3a75e4b21d80ULL;
+    for (const int order: {1, 7, 33, 96}) {
+        Eigen::MatrixXd spd(order, order);
+        fill(spd, state, 1);
+        spd = spd * spd.transpose();
+        spd.diagonal().array() += order;
+        Eigen::MatrixXd copied = Eigen::MatrixXd::Zero(order, order);
+        copied.triangularView<Eigen::Lower>() = spd.triangularView<Eigen::Lower>();
+        Eigen::LLT<Eigen::Ref<Eigen::MatrixXd>, Eigen::Lower> reference(copied);
+        ASSERT_EQ(reference.info(), Eigen::Success);
+
+        Eigen::MatrixXd in_place = Eigen::MatrixXd::Zero(order, order);
+        in_place.triangularView<Eigen::Lower>() =
+            spd.triangularView<Eigen::Lower>();
+        // Nonzero upper entries must survive: the lower factor does not read
+        // them, and the old copy wrote only the lower triangle back.
+        for (int j = 0; j < order; ++j)
+            for (int i = 0; i < j; ++i) in_place(i, j) = 7.0 + i + j;
+        ASSERT_TRUE(gpr::linalg::portable_tiles::factorLowerGeneral(
+            in_place.data(), in_place.outerStride(), order));
+        for (int j = 0; j < order; ++j) {
+            for (int i = j; i < order; ++i)
+                ASSERT_EQ(bits(in_place(i, j)), bits(copied(i, j)))
+                    << order << " " << i << " " << j;
+            for (int i = 0; i < j; ++i)
+                ASSERT_EQ(bits(in_place(i, j)), bits(7.0 + i + j));
+        }
+
+        Eigen::MatrixXd strided(order + 3, order);
+        strided.setConstant(-1.0);
+        strided.topRows(order).triangularView<Eigen::Lower>() =
+            spd.triangularView<Eigen::Lower>();
+        strided.topRows(order).triangularView<Eigen::StrictlyUpper>().setConstant(
+            3.0);
+        ASSERT_TRUE(gpr::linalg::portable_tiles::factorLowerGeneral(
+            strided.data(), strided.outerStride(), order));
+        for (int j = 0; j < order; ++j)
+            for (int i = j; i < order; ++i)
+                ASSERT_EQ(bits(strided(i, j)), bits(copied(i, j)));
+        for (int j = 0; j < order; ++j)
+            for (int i = 0; i < j; ++i)
+                ASSERT_EQ(bits(strided(i, j)), bits(3.0));
+    }
+}
