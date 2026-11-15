@@ -33,11 +33,12 @@ from cells import SPLIT_SEED, Cell, assign_splits, load_cells
 
 CAP_S = 600.0
 FORCE = 0.0514221
+# GP-surrogate factors only. Trust radius, L-BFGS memory and dimer
+# rotation stay at the rgmin and rgsaddle defaults and are not sampled.
 NATURAL = {
     "resolution": 0.5,
     "kernel_support": 1.0,
     "refit_evidence_nats": 1.0,
-    "barrier_spread": 2.0**0.5,
     "unc_convergence": None,
 }
 # Search domain around the derivations. These bounds are not defaults.
@@ -45,7 +46,6 @@ SPACE = {
     "resolution": (0.125, 2.0, "log"),
     "kernel_support": (0.5, 2.0, "linear"),
     "refit_evidence_nats": (0.25, 4.0, "log"),
-    "barrier_spread": (0.5, 2.5, "linear"),
     "unc_convergence": (0.005, 0.5, "log"),
 }
 DERIVATION = {
@@ -80,26 +80,52 @@ def parse_log(text: str) -> tuple[bool, int | None]:
     return converged, calls
 
 
-def run_cell(
-    gprn: Path,
-    cell: Cell,
-    model: Path,
-    factors: Path | None,
-    work: Path,
-    oracle_path: str,
-    library_path: str,
-) -> dict:
-    work.mkdir(parents=True, exist_ok=True)
-    log_path = work / "run.log"
+def recorded_command(
+    gprn: Path, cell: Cell, data: Path, factors: Path | None, work: Path
+) -> list[str]:
+    """Recorded baker24_irc_gp_oie argv, with this cell's geometry and package.
+
+    Charge and spin come from the package (the terra table), not from a
+    cell argv that records spin 1 for a doublet. Trust radius, L-BFGS
+    memory and dimer rotation are absent, so rgmin and rgsaddle keep
+    their defaults. Archive is off, the wall cap is 600 s, and the
+    device is cpu.
+    """
+    if cell.board == "baker":
+        geometry = data / "baker" / "endpoints-irc" / cell.label
+        model = data / "uma" / "baker24_fr" / f"{cell.label}.pt2"
+    else:
+        geometry = data / "birkholz" / "endpoints" / cell.label
+        model = data / "uma" / "birkholz_fr" / f"{cell.label}.pt2"
     command = [
         "timeout",
         "--signal=TERM",
         str(int(CAP_S) + 30),
         str(gprn),
         "--reactant",
-        str(cell.reactant),
+        str(geometry / "reactant.con"),
         "--product",
-        str(cell.product),
+        str(geometry / "product.con"),
+        "--nebmode",
+        "gp_oie",
+        "--use-mmf",
+        "false",
+        "--nimages",
+        "18",
+        "--converged-force",
+        f"{FORCE}",
+        "--max-iterations",
+        "1000",
+        "--max-wall-seconds",
+        f"{CAP_S}",
+        "--climbing-image",
+        "true",
+        "--idpp",
+        "true",
+        "--sidpp",
+        "true",
+        "--sidpp-geodesic",
+        "true",
         "--potential",
         "uma",
         "--model",
@@ -112,17 +138,55 @@ def run_cell(
         str(cell.charge),
         "--uma-spin",
         str(cell.spin),
-        "--converged-force",
-        f"{FORCE}",
+        "--gp-model-profile",
+        "gprd_zbl",
+        "--gp-zbl-prior-mean",
+        "true",
+        "--gp-learn-noise",
+        "false",
+        "--seed-full-chain",
+        "true",
+        "--geometric-spring",
+        "false",
+        "--ls-prior",
+        "true",
+        "--hyperparameter-mode",
+        "scg",
+        "--gp-adaptive-prune",
+        "true",
+        "--gp-adaptive-prune-max",
+        "0",
+        "--neb-band-engine",
+        "internal-lbfgs",
+        "--linalg-threads",
+        "1",
+        "--gp-hssvd",
+        "true",
+        "--seed",
+        "42",
         "--gp-observation-archive",
         "off",
-        "--max-wall-seconds",
-        f"{CAP_S}",
-        "--oracle-path",
-        oracle_path,
+        "--output",
+        str(work / "gpr_neb_out.h5"),
+        "--write-con",
+        str(work / "neb.con"),
     ]
     if factors is not None:
         command.extend(["--search-factors", str(factors)])
+    return command
+
+
+def run_cell(
+    gprn: Path,
+    cell: Cell,
+    data: Path,
+    factors: Path | None,
+    work: Path,
+    library_path: str,
+) -> dict:
+    work.mkdir(parents=True, exist_ok=True)
+    log_path = work / "run.log"
+    command = recorded_command(gprn, cell, data, factors, work)
     env = os.environ.copy()
     env["OMP_NUM_THREADS"] = "1"
     env["OPENBLAS_NUM_THREADS"] = "1"
@@ -202,21 +266,19 @@ def stage_cells(cells: list[Cell], dest: Path) -> list[Cell]:
 def evaluate(
     gprn: Path,
     cells: list[Cell],
-    models: Path,
+    data: Path,
     factors: Path | None,
     work: Path,
     jobs: int,
-    oracle_path: str,
     library_path: str,
 ) -> list[dict]:
     def one(cell: Cell) -> dict:
         return run_cell(
             gprn,
             cell,
-            models / f"{cell.label}.pt2",
+            data,
             factors,
             work / cell.label,
-            oracle_path,
             library_path,
         )
 
@@ -242,7 +304,7 @@ def make_study(storage: str, name: str, sampler, pruner=None, directions=None):
     return optuna.create_study(**kwargs)
 
 
-def objective_factory(gprn, train, models, root, oracle_path, library_path, kind: str):
+def objective_factory(gprn, train, data, root, library_path, kind: str):
     def objective(trial: optuna.Trial):
         values = suggest(trial)
         factors = root / f"trial-{trial.number}.factors"
@@ -256,10 +318,9 @@ def objective_factory(gprn, train, models, root, oracle_path, library_path, kind
             row = run_cell(
                 gprn,
                 cell,
-                models / f"{cell.label}.pt2",
+                data,
                 factors,
                 root / f"trial-{trial.number}" / cell.label,
-                oracle_path,
                 library_path,
             )
             rows.append(row)
@@ -301,7 +362,7 @@ def observed_slices(study: optuna.Study) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gprn", type=Path, required=True)
-    parser.add_argument("--models", type=Path, required=True)
+    parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--storage", required=True)
     parser.add_argument("--jobs", type=int, default=2)
@@ -340,18 +401,14 @@ def main() -> None:
     if args.phase == "split":
         print(f"train {len(train)} heldout {len(held)}")
         return
-    cells = stage_cells(cells, args.work / "staged")
-    train = [cell for cell in cells if cell.split == "train"]
-    held = [cell for cell in cells if cell.split == "heldout"]
     if args.phase == "baseline":
         rows = evaluate(
             args.gprn,
             cells,
-            args.models,
+            args.data,
             None,
             args.work / "baseline",
             args.jobs,
-            args.oracle_path,
             args.library_path,
         )
         (args.work / "baseline.json").write_text(json.dumps(rows, indent=2))
@@ -369,7 +426,7 @@ def main() -> None:
         )
         study.optimize(
             objective_factory(
-                args.gprn, train, args.models, args.work / "tpe", args.oracle_path, args.library_path, "tpe"
+                args.gprn, train, args.data, args.work / "tpe", args.library_path, "tpe"
             ),
             n_trials=args.tpe_trials,
         )
@@ -378,7 +435,7 @@ def main() -> None:
         study = make_study(storage, "cmaes", CmaEsSampler(seed=SPLIT_SEED))
         study.optimize(
             objective_factory(
-                args.gprn, train, args.models, args.work / "cma", args.oracle_path, args.library_path, "cma"
+                args.gprn, train, args.data, args.work / "cma", args.library_path, "cma"
             ),
             n_trials=args.cma_trials,
         )
@@ -392,7 +449,7 @@ def main() -> None:
         )
         study.optimize(
             objective_factory(
-                args.gprn, train, args.models, args.work / "nsga", args.oracle_path, args.library_path, "nsga"
+                args.gprn, train, args.data, args.work / "nsga", args.library_path, "nsga"
             ),
             n_trials=args.nsga_trials,
         )
