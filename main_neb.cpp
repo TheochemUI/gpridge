@@ -62,6 +62,7 @@
 #endif
 #include "gpr/linalg/CompensatedSum.h"
 #include "gpr/linalg/TrainingProduct.h"
+#include "gpr/linalg/TeamFactor.h"
 #include "gpr/ml/PhaseTimers.h"
 #include "gpr/neb/GPNEB.h"
 #include "gpr/neb/LazyPotentialOracle.h"
@@ -5338,6 +5339,10 @@ static int runGprn(int argc, char** argv)
         // the mean and variance predictions, and the residual model.
         std::cout << "communication_seconds="
                   << gpr::PhaseTimers::communication_seconds << "\n";
+        std::cout << "GP kernel times: factor "
+                  << gpr::linalg::teamFactorWallSeconds() << "s, solve "
+                  << gpr::linalg::teamSolveWallSeconds() << "s, eigenpairs "
+                  << gpr::PhaseTimers::eigensolve_seconds << "s\n";
         std::cout << "GP phase times: objective "
                   << gpr::PhaseTimers::objective_seconds << "s across "
                   << gpr::PhaseTimers::objective_count
