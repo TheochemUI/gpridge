@@ -1,81 +1,149 @@
-# Default gprn configuration on develop, plus the UMA measurement overrides.
+# GPRidge 0.5.0 band argv, repetition 1.
 #
-# With the extended model profile and rgmin available, an omitted
-# --hyperparameter-mode is rgmin L-BFGS and an omitted --neb-band-engine
-# is rg-lbfgs. HS-SVD stays on, the adaptive prune has no observation
-# cap, and the anneal stage stays off. The anneal subproject is part of
-# the default build so that stage can be requested.
+# Source: gpridge-jcim-repro-2026.10.29.tar.gz
+#   results/gpridge-0.5.0-baker-r1/baker/<cell>/band/gprn.argv.json
+#   results/gpridge-0.5.0-birkholz-r1/birkholz/<cell>/band/gprn.argv.json
 #
-# Measurement overrides, and only these, differ from the compiled defaults:
+# The older umaRuns/provenance/baker24_irc_gp_oie recipe (SCG, internal
+# L-BFGS) is not this argv.
+#
+# Measurement overrides, and only these, differ from the released files:
+#   --linalg-threads 1          (the release reserved 2)
+#   --kernel-threads 1          (already 1 in the release)
 #   --gp-observation-archive off
 #   --max-wall-seconds 600
-#   --converged-force 0.0514221
-#   --potential uma
-# One thread is already the default (--linalg-threads 1, --kernel-threads 1).
-# Device cpu and task omol are the CLI defaults.
+#   --converged-force 0.0514221 (the Birkholz release used 0.1)
 #
-# Each cell adds --reactant, --product, --model, --uma-charge and --uma-spin
-# from bench/terra/uma_baker_birkholz.json, and rewrites the endpoint cell
-# to that file's box. The package sha256 in the json is the checkpoint.
+# Reactant, product, model, charge, spin, the Birkholz environment-type
+# file and the Baker oracle-stencil path are per cell. Mlflow tags are
+# run bookkeeping and are not part of the search.
+#
+# @set shared is every flag the two released band argv agree on, with the
+# overrides above already applied. @set baker and @set birkholz are the
+# flags that differ between those two files.
+
+@set
+shared
+
 --nebmode
 gp_oie
---nimages
-8
---max-iterations
-200
---climbing-image
-true
---climbing-image-converged-only
-true
 --use-mmf
 false
---idpp
+--nimages
+18
+--converged-force
+0.0514221
+--climbing-image-converged-only
+true
+--climbing-image
+true
+--ci-index-certificate
 false
+--band-certificate-force-scale
+0.0
+--idpp
+true
 --sidpp
 true
 --sidpp-geodesic
+true
+--gp-manifold-chart
 false
---seed
-42
+--gp-active-posterior
+true
+--gp-environment-residuals
+false
+--gp-prior-mean-statistic
+max
+--gp-pair-cutoff
+0.0
+--gp-pair-cutoff-width
+0.0
 --potential
 uma
---device
-cpu
 --task-name
 omol
+--device
+cpu
+--gp-nonperiodic
+true
+--dimer-kappa-beta
+5.0
 --gp-model-profile
-extended
+gprd_zbl
+--gp-zbl-prior-mean
+true
+--gp-learn-noise
+false
+--seed-full-chain
+true
+--geometric-spring
+false
+--spring-constant
+5.0
+--ls-prior
+true
+--uncertainty-mode
+map
 --hyperparameter-mode
 rgmin:lbfgs
 --neb-band-engine
 rg-lbfgs
---gp-hssvd
-true
 --gp-adaptive-prune
 true
 --gp-adaptive-prune-max
-0
---gp-anneal-stage
+128
+--gp-hssvd
 false
---ls-prior
-true
---geometric-spring
-false
---seed-full-chain
-false
---gp-learn-noise
-false
---gp-zbl-prior-mean
-false
---linalg-mode
-reproducible
 --linalg-threads
 1
---kernel-threads
-1
+--seed
+42
 --gp-observation-archive
 off
 --max-wall-seconds
 600
---converged-force
-0.0514221
+--band-midpoint-certificate
+false
+--gp-report-level
+1
+--linalg-mode
+library
+--kernel-threads
+1
+
+@set
+baker
+
+--max-iterations
+1000
+--band-refinements
+1
+--gp-drift-budget
+true
+--kernel-support-freezes-band
+false
+--mmf-handoff-policy
+gp-band-fallback
+--oracle-stencil-step
+0.01
+
+@set
+birkholz
+
+--max-iterations
+200
+--band-refinements
+0
+--theta-shift-skip-auto
+true
+--gp-anneal-stage
+true
+--gp-anneal-budget
+0
+--gp-anneal-every
+0
+--gp-drift-budget
+false
+--kernel-support-freezes-band
+true

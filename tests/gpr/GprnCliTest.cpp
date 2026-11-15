@@ -2,6 +2,7 @@
 
 #include <array>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -1119,19 +1120,33 @@ TEST(GprnCliTest, EscapingExceptionExitsWithItsMessage)
 
 namespace {
 
-std::vector<std::string> canonicalArgvTokens()
+std::map<std::string, std::vector<std::string>> canonicalArgvSections()
 {
     std::ifstream input("bench/uma/canonical_argv");
     EXPECT_TRUE(input) << "bench/uma/canonical_argv";
-    std::vector<std::string> tokens;
+    std::map<std::string, std::vector<std::string>> sections;
+    std::string section = "shared";
     std::string line;
     while (std::getline(input, line)) {
         if (line.empty() || line[0] == '#') continue;
+        if (line == "@set") {
+            std::getline(input, section);
+            continue;
+        }
         std::istringstream words(line);
         std::string word;
-        while (words >> word) tokens.push_back(word);
+        while (words >> word) sections[section].push_back(word);
     }
-    return tokens;
+    return sections;
+}
+
+std::string flagValue(const std::vector<std::string>& tokens,
+                      const std::string& name)
+{
+    for (std::size_t i = 0; i + 1 < tokens.size(); ++i) {
+        if (tokens[i] == name) return tokens[i + 1];
+    }
+    return {};
 }
 
 }  // namespace
@@ -1145,84 +1160,68 @@ TEST(GprnCliTest, AnnealStageIsCompiledByDefault)
 #endif
 }
 
-TEST(GprnCliTest, CanonicalArgvMatchesTheDefaultConfig)
+TEST(GprnCliTest, CanonicalArgvIsThePublicationBand)
 {
-    const std::vector<std::string> tokens = canonicalArgvTokens();
-    ASSERT_FALSE(tokens.empty());
-    std::vector<std::string> arguments = {"gprn", "--reactant", "r.con",
-                                          "--product", "p.con"};
-    arguments.insert(arguments.end(), tokens.begin(), tokens.end());
-    const CliArgs bare = parseConfigArgs(
-        {"gprn", "--reactant", "r.con", "--product", "p.con"});
-    const CliArgs canonical = parseConfigArgs(arguments);
+    const auto sections = canonicalArgvSections();
+    ASSERT_TRUE(sections.count("shared"));
+    ASSERT_TRUE(sections.count("baker"));
+    ASSERT_TRUE(sections.count("birkholz"));
+    const auto& shared = sections.at("shared");
+    EXPECT_EQ(flagValue(shared, "--nebmode"), "gp_oie");
+    EXPECT_EQ(flagValue(shared, "--nimages"), "18");
+    EXPECT_EQ(flagValue(shared, "--hyperparameter-mode"), "rgmin:lbfgs");
+    EXPECT_EQ(flagValue(shared, "--neb-band-engine"), "rg-lbfgs");
+    EXPECT_EQ(flagValue(shared, "--seed"), "42");
+    EXPECT_EQ(flagValue(shared, "--gp-hssvd"), "false");
+    EXPECT_EQ(flagValue(shared, "--gp-adaptive-prune-max"), "128");
+    EXPECT_EQ(flagValue(shared, "--linalg-mode"), "library");
+    EXPECT_EQ(flagValue(shared, "--linalg-threads"), "1");
+    EXPECT_EQ(flagValue(shared, "--kernel-threads"), "1");
+    EXPECT_EQ(flagValue(shared, "--gp-observation-archive"), "off");
+    EXPECT_EQ(flagValue(shared, "--max-wall-seconds"), "600");
+    EXPECT_EQ(flagValue(shared, "--converged-force"), "0.0514221");
+    EXPECT_EQ(flagValue(sections.at("baker"), "--max-iterations"), "1000");
+    EXPECT_EQ(flagValue(sections.at("baker"), "--band-refinements"), "1");
+    EXPECT_EQ(flagValue(sections.at("birkholz"), "--max-iterations"), "200");
+    EXPECT_EQ(flagValue(sections.at("birkholz"), "--gp-anneal-stage"), "true");
+    EXPECT_EQ(flagValue(sections.at("birkholz"), "--band-refinements"), "0");
 
-    EXPECT_EQ(canonical.nebmode, bare.nebmode);
-    EXPECT_EQ(canonical.n_images, bare.n_images);
-    EXPECT_EQ(canonical.max_iterations, bare.max_iterations);
-    EXPECT_EQ(canonical.climbing_image, bare.climbing_image);
-    EXPECT_EQ(canonical.climbing_image_converged_only,
-              bare.climbing_image_converged_only);
-    EXPECT_EQ(canonical.use_mmf, bare.use_mmf);
-    EXPECT_EQ(canonical.use_idpp, bare.use_idpp);
-    EXPECT_EQ(canonical.use_sidpp, bare.use_sidpp);
-    EXPECT_EQ(canonical.sidpp_geodesic, bare.sidpp_geodesic);
-    EXPECT_EQ(canonical.seed, bare.seed);
-    EXPECT_EQ(canonical.device, bare.device);
-    EXPECT_EQ(canonical.task_name, bare.task_name);
-    EXPECT_EQ(canonical.model_profile, bare.model_profile);
-    EXPECT_EQ(canonical.band_engine, bare.band_engine);
-    EXPECT_EQ(canonical.use_hssvd_solver, bare.use_hssvd_solver);
-    EXPECT_EQ(canonical.gp_adaptive_prune, bare.gp_adaptive_prune);
-    EXPECT_EQ(canonical.gp_adaptive_prune_max, bare.gp_adaptive_prune_max);
-    EXPECT_EQ(canonical.gp_anneal_stage, bare.gp_anneal_stage);
-    EXPECT_EQ(canonical.ls_prior, bare.ls_prior);
-    EXPECT_EQ(canonical.use_geometric_spring, bare.use_geometric_spring);
-    EXPECT_EQ(canonical.seed_full_chain, bare.seed_full_chain);
-    EXPECT_EQ(canonical.gp_learn_noise, bare.gp_learn_noise);
-    EXPECT_EQ(canonical.use_zbl_prior_mean, bare.use_zbl_prior_mean);
-    EXPECT_EQ(canonical.linalg_mode, bare.linalg_mode);
-    EXPECT_EQ(canonical.linalg_threads, bare.linalg_threads);
-    EXPECT_EQ(canonical.kernel_threads, bare.kernel_threads);
-    EXPECT_EQ(canonical.linalg_threads, 1);
-    EXPECT_EQ(canonical.kernel_threads, 1);
-    EXPECT_FALSE(canonical.gp_anneal_stage);
-    EXPECT_EQ(canonical.gp_adaptive_prune_max, 0);
-    EXPECT_TRUE(canonical.use_hssvd_solver);
-
-    EXPECT_EQ(canonical.gp_observation_archive, "off");
-    EXPECT_EQ(bare.gp_observation_archive, "auto");
-    EXPECT_DOUBLE_EQ(canonical.max_wall_seconds, 600.0);
-    EXPECT_DOUBLE_EQ(bare.max_wall_seconds, 0.0);
-    EXPECT_DOUBLE_EQ(canonical.converged_force, 0.0514221);
-    EXPECT_DOUBLE_EQ(bare.converged_force, 0.05);
-    EXPECT_EQ(canonical.potential, "uma");
-    EXPECT_EQ(bare.potential, "lj");
+    auto parse_set = [&](const std::string& set_name) {
+        std::vector<std::string> arguments = {"gprn", "--reactant", "r.con",
+                                              "--product", "p.con"};
+        arguments.insert(arguments.end(), shared.begin(), shared.end());
+        const auto& extra = sections.at(set_name);
+        arguments.insert(arguments.end(), extra.begin(), extra.end());
+        return parseConfigArgs(arguments);
+    };
+    const CliArgs baker = parse_set("baker");
+    const CliArgs birkholz = parse_set("birkholz");
+    EXPECT_EQ(baker.n_images, 18);
+    EXPECT_STREQ(baker.hyperparameter_mode, "rgmin:lbfgs");
+    EXPECT_EQ(baker.band_engine, "rg-lbfgs");
+    EXPECT_EQ(baker.seed, 42);
+    EXPECT_FALSE(baker.use_hssvd_solver);
+    EXPECT_EQ(baker.gp_adaptive_prune_max, 128);
+    EXPECT_EQ(baker.linalg_threads, 1);
+    EXPECT_EQ(baker.kernel_threads, 1);
+    EXPECT_EQ(baker.gp_observation_archive, "off");
+    EXPECT_DOUBLE_EQ(baker.max_wall_seconds, 600.0);
+    EXPECT_DOUBLE_EQ(baker.converged_force, 0.0514221);
+    EXPECT_EQ(baker.max_iterations, 1000);
+    EXPECT_EQ(birkholz.max_iterations, 200);
+    EXPECT_TRUE(birkholz.gp_anneal_stage);
+    EXPECT_FALSE(baker.gp_anneal_stage);
 
     LoadedFrame frame;
-    gpr::neb::GPNEBConfig bare_config;
-    gpr::neb::GPNEBConfig canonical_config;
-    applyCliToNebConfig(bare, frame, frame, bare_config);
-    applyCliToNebConfig(canonical, frame, frame, canonical_config);
-    EXPECT_EQ(canonical_config.hyperparameter_mode,
-              bare_config.hyperparameter_mode);
-    EXPECT_EQ(canonical_config.band_engine, bare_config.band_engine);
-    EXPECT_EQ(canonical_config.model_profile, bare_config.model_profile);
-    EXPECT_EQ(canonical_config.use_hssvd_solver,
-              bare_config.use_hssvd_solver);
-    EXPECT_EQ(canonical_config.gp_anneal_stage, bare_config.gp_anneal_stage);
-    EXPECT_EQ(canonical_config.adaptive_prune_max_observations,
-              bare_config.adaptive_prune_max_observations);
+    gpr::neb::GPNEBConfig config;
+    applyCliToNebConfig(baker, frame, frame, config);
 #ifdef USE_RGMIN
-    EXPECT_EQ(bare_config.hyperparameter_mode,
+    EXPECT_EQ(config.hyperparameter_mode,
               gpr::HyperparameterOptimizationMode::RGMIN_OPT);
-    EXPECT_EQ(bare_config.rgmin_method, RGMIN_LBFGS);
-    EXPECT_EQ(canonical_config.rgmin_method, bare_config.rgmin_method);
-    EXPECT_EQ(bare_config.band_engine,
+    EXPECT_EQ(config.rgmin_method, RGMIN_LBFGS);
+    EXPECT_EQ(config.band_engine,
               gpr::neb::GPNEBConfig::BandEngineKind::RgLbfgs);
-#else
-    EXPECT_EQ(bare_config.hyperparameter_mode,
-              gpr::HyperparameterOptimizationMode::SCG);
-    EXPECT_EQ(bare_config.band_engine,
-              gpr::neb::GPNEBConfig::BandEngineKind::InternalLbfgs);
 #endif
+    EXPECT_FALSE(config.use_hssvd_solver);
+    EXPECT_EQ(config.adaptive_prune_max_observations, 128);
 }
