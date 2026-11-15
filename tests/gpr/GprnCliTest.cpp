@@ -1,6 +1,10 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
 
 #define main gprn_main_for_test
 #include "../../main_neb.cpp"
@@ -1111,4 +1115,114 @@ TEST(GprnCliTest, EscapingExceptionExitsWithItsMessage)
             gprn_main_for_test(static_cast<int>(argv.size()) - 1, argv.data())),
         ::testing::ExitedWithCode(1),
         "gprn: error: parallel kernel blocks require --linalg-threads 1");
+}
+
+namespace {
+
+std::vector<std::string> canonicalArgvTokens()
+{
+    std::ifstream input("bench/uma/canonical_argv");
+    EXPECT_TRUE(input) << "bench/uma/canonical_argv";
+    std::vector<std::string> tokens;
+    std::string line;
+    while (std::getline(input, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        std::istringstream words(line);
+        std::string word;
+        while (words >> word) tokens.push_back(word);
+    }
+    return tokens;
+}
+
+}  // namespace
+
+TEST(GprnCliTest, AnnealStageIsCompiledByDefault)
+{
+#ifdef USE_ANNEAL
+    SUCCEED();
+#else
+    FAIL() << "use_anneal is enabled in meson_options.txt";
+#endif
+}
+
+TEST(GprnCliTest, CanonicalArgvMatchesTheDefaultConfig)
+{
+    const std::vector<std::string> tokens = canonicalArgvTokens();
+    ASSERT_FALSE(tokens.empty());
+    std::vector<std::string> arguments = {"gprn", "--reactant", "r.con",
+                                          "--product", "p.con"};
+    arguments.insert(arguments.end(), tokens.begin(), tokens.end());
+    const CliArgs bare = parseConfigArgs(
+        {"gprn", "--reactant", "r.con", "--product", "p.con"});
+    const CliArgs canonical = parseConfigArgs(arguments);
+
+    EXPECT_EQ(canonical.nebmode, bare.nebmode);
+    EXPECT_EQ(canonical.n_images, bare.n_images);
+    EXPECT_EQ(canonical.max_iterations, bare.max_iterations);
+    EXPECT_EQ(canonical.climbing_image, bare.climbing_image);
+    EXPECT_EQ(canonical.climbing_image_converged_only,
+              bare.climbing_image_converged_only);
+    EXPECT_EQ(canonical.use_mmf, bare.use_mmf);
+    EXPECT_EQ(canonical.use_idpp, bare.use_idpp);
+    EXPECT_EQ(canonical.use_sidpp, bare.use_sidpp);
+    EXPECT_EQ(canonical.sidpp_geodesic, bare.sidpp_geodesic);
+    EXPECT_EQ(canonical.seed, bare.seed);
+    EXPECT_EQ(canonical.device, bare.device);
+    EXPECT_EQ(canonical.task_name, bare.task_name);
+    EXPECT_EQ(canonical.model_profile, bare.model_profile);
+    EXPECT_EQ(canonical.band_engine, bare.band_engine);
+    EXPECT_EQ(canonical.use_hssvd_solver, bare.use_hssvd_solver);
+    EXPECT_EQ(canonical.gp_adaptive_prune, bare.gp_adaptive_prune);
+    EXPECT_EQ(canonical.gp_adaptive_prune_max, bare.gp_adaptive_prune_max);
+    EXPECT_EQ(canonical.gp_anneal_stage, bare.gp_anneal_stage);
+    EXPECT_EQ(canonical.ls_prior, bare.ls_prior);
+    EXPECT_EQ(canonical.use_geometric_spring, bare.use_geometric_spring);
+    EXPECT_EQ(canonical.seed_full_chain, bare.seed_full_chain);
+    EXPECT_EQ(canonical.gp_learn_noise, bare.gp_learn_noise);
+    EXPECT_EQ(canonical.use_zbl_prior_mean, bare.use_zbl_prior_mean);
+    EXPECT_EQ(canonical.linalg_mode, bare.linalg_mode);
+    EXPECT_EQ(canonical.linalg_threads, bare.linalg_threads);
+    EXPECT_EQ(canonical.kernel_threads, bare.kernel_threads);
+    EXPECT_EQ(canonical.linalg_threads, 1);
+    EXPECT_EQ(canonical.kernel_threads, 1);
+    EXPECT_FALSE(canonical.gp_anneal_stage);
+    EXPECT_EQ(canonical.gp_adaptive_prune_max, 0);
+    EXPECT_TRUE(canonical.use_hssvd_solver);
+
+    EXPECT_EQ(canonical.gp_observation_archive, "off");
+    EXPECT_EQ(bare.gp_observation_archive, "auto");
+    EXPECT_DOUBLE_EQ(canonical.max_wall_seconds, 600.0);
+    EXPECT_DOUBLE_EQ(bare.max_wall_seconds, 0.0);
+    EXPECT_DOUBLE_EQ(canonical.converged_force, 0.0514221);
+    EXPECT_DOUBLE_EQ(bare.converged_force, 0.05);
+    EXPECT_EQ(canonical.potential, "uma");
+    EXPECT_EQ(bare.potential, "lj");
+
+    LoadedFrame frame;
+    gpr::neb::GPNEBConfig bare_config;
+    gpr::neb::GPNEBConfig canonical_config;
+    applyCliToNebConfig(bare, frame, frame, bare_config);
+    applyCliToNebConfig(canonical, frame, frame, canonical_config);
+    EXPECT_EQ(canonical_config.hyperparameter_mode,
+              bare_config.hyperparameter_mode);
+    EXPECT_EQ(canonical_config.band_engine, bare_config.band_engine);
+    EXPECT_EQ(canonical_config.model_profile, bare_config.model_profile);
+    EXPECT_EQ(canonical_config.use_hssvd_solver,
+              bare_config.use_hssvd_solver);
+    EXPECT_EQ(canonical_config.gp_anneal_stage, bare_config.gp_anneal_stage);
+    EXPECT_EQ(canonical_config.adaptive_prune_max_observations,
+              bare_config.adaptive_prune_max_observations);
+#ifdef USE_RGMIN
+    EXPECT_EQ(bare_config.hyperparameter_mode,
+              gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+    EXPECT_EQ(bare_config.rgmin_method, RGMIN_LBFGS);
+    EXPECT_EQ(canonical_config.rgmin_method, bare_config.rgmin_method);
+    EXPECT_EQ(bare_config.band_engine,
+              gpr::neb::GPNEBConfig::BandEngineKind::RgLbfgs);
+#else
+    EXPECT_EQ(bare_config.hyperparameter_mode,
+              gpr::HyperparameterOptimizationMode::SCG);
+    EXPECT_EQ(bare_config.band_engine,
+              gpr::neb::GPNEBConfig::BandEngineKind::InternalLbfgs);
+#endif
 }
