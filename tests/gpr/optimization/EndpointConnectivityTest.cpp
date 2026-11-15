@@ -136,112 +136,114 @@ TEST(EndpointConnectivity, DepositedShiftPastPointThreeStillConnects)
     EXPECT_LT(again.calls, calls_after_cache);
 }
 
-// HF abstraction, the stall: one walk is on the product. The other
-// reaches a shelf whose max-atom force is under the search tolerance
-// and whose RMSD is outside the harmonic ball of λ_min. The shelf
-// still slopes into the reactant, so the same minimizer at the tighter
-// force λ_min * stencil / 2 finishes in that well. A fixed widening of
-// the ball is not what admits it.
-struct Shelf {
+// HF abstraction. The deposited reactant is a force-quiet saddle: the
+// gradient is zero and the curvature along z is negative, above the
+// stencil resolution. The IRC from the reaction saddle reaches the
+// true well. Leaving that negative mode is what makes the deposit the
+// same point.
+struct DepositSaddle {
     std::vector<int> numbers{8, 6, 1};
     Eigen::VectorXd masses = Eigen::VectorXd::Ones(3);
     double height = 40.0;
-    double shelf = 0.4;
     double pin = 20.0;
     double bond = 1.5;
-    double left = 0.0;
-    double right = 2.0;
-    bool third_well = false;
+    double curvature = 4.0;
+    double well = 0.4;
 
-    Eigen::VectorXd geometry(double reaction) const
+    Eigen::VectorXd geometry(double reaction, double bend) const
     {
         Eigen::VectorXd x(9);
-        x << 0.0, 0.0, 0.0, 0.0, bond, 0.0, reaction, 0.0, 0.0;
+        // `bend` stretches the bond: atom 0 and atom 1 move by equal
+        // and opposite amounts along y.
+        x << 0.0, -0.5 * bend, 0.0, 0.0, bond + 0.5 * bend, 0.0, reaction, 0.0,
+            0.0;
         return x;
     }
 
     std::pair<double, Eigen::VectorXd> operator()(const Eigen::VectorXd& x) const
     {
         const double q = x(6);
-        double energy = pin * (x(0) * x(0) + x(1) * x(1) + x(2) * x(2)) +
-                        pin * (x(3) * x(3) + (x(4) - bond) * (x(4) - bond) +
-                               x(5) * x(5)) +
-                        pin * (x(7) * x(7) + x(8) * x(8));
+        const double s = x(4) - x(1) - bond;
+        const double quartic = curvature / (2.0 * well * well);
+        const double f = q * (q - 2.0);
+        const double ds = -curvature * s + 4.0 * quartic * s * s * s;
+        double energy = pin * (x(0) * x(0) + x(2) * x(2)) +
+                        pin * (x(3) * x(3) + x(5) * x(5)) + pin * x(7) * x(7) +
+                        height * f * f - 0.5 * curvature * s * s +
+                        quartic * s * s * s * s;
         Eigen::VectorXd gradient = Eigen::VectorXd::Zero(9);
         gradient(0) = 2.0 * pin * x(0);
-        gradient(1) = 2.0 * pin * x(1);
         gradient(2) = 2.0 * pin * x(2);
+        gradient(1) = -ds;
         gradient(3) = 2.0 * pin * x(3);
-        gradient(4) = 2.0 * pin * (x(4) - bond);
+        gradient(4) = ds;
         gradient(5) = 2.0 * pin * x(5);
+        const double fp = (q - 2.0) + q;
+        gradient(6) = 2.0 * height * f * fp;
         gradient(7) = 2.0 * pin * x(7);
-        gradient(8) = 2.0 * pin * x(8);
-        // A narrow barrier at q = 1, so the imaginary-mode kick lands on
-        // a shelf whose force is under the search tolerance. The first
-        // minimizer call then returns without taking a step. The shelf
-        // still slopes into the reactant, and the tighter comparison
-        // force is below the shelf force, so that call finishes the
-        // descent. A third well on the shelf is its own minimum.
-        const double barrier = 80.0;
-        const double top = 1.0;
-        if (std::abs(q - top) <= 0.03) {
-            energy += -0.5 * barrier * (q - top) * (q - top);
-            gradient(6) = -barrier * (q - top);
-        } else if (q < top) {
-            const double edge = top - 0.03;
-            if (third_well && q >= 0.35) {
-                const double center = 0.55;
-                energy += 4.0 * (q - center) * (q - center) - 5.0;
-                gradient(6) = 8.0 * (q - center);
-            } else if (q <= 0.2) {
-                energy += 0.5 * 4.0 * q * q;
-                gradient(6) = 4.0 * q;
-            } else if (third_well) {
-                energy += 2.0 * (q - 0.28) * (q - 0.28);
-                gradient(6) = 4.0 * (q - 0.28);
-            } else {
-                energy += -0.5 * barrier * 0.03 * 0.03 + shelf * (q - edge);
-                gradient(6) = shelf;
-                if (q < 0.15) {
-                    energy += 0.5 * 4.0 * q * q - shelf * (q - edge);
-                    gradient(6) = 4.0 * q;
-                }
-            }
-        } else {
-            energy += 0.5 * 4.0 * (q - right) * (q - right);
-            gradient(6) = 4.0 * (q - right);
-        }
         return {energy, gradient};
     }
 };
 
-TEST(EndpointConnectivity, SoftShelfReachesTheReactantAtTheTighterForce)
+TEST(EndpointConnectivity, DepositedSaddleIsLeftForTheMinimum)
 {
-    Shelf surface;
-    const double tolerance = 2.0;
+    DepositSaddle surface;
+    const double tolerance = 0.005;
+    const auto deposit = gpr::optim::spectrumAt(
+        surface.geometry(0.0, 0.0), surface.masses, 0.01,
+        [&](const Eigen::VectorXd& x, Eigen::VectorXd& gradient) {
+            const auto sample = surface(x);
+            gradient = sample.second;
+            return true;
+        });
+    ASSERT_TRUE(deposit.ok);
+    EXPECT_LT(deposit.lowest, -deposit.resolution);
     const auto report = gpr::optim::reportEndpointConnectivity(
-        surface.geometry(1.0), surface.masses, tolerance,
-        surface.geometry(surface.left), surface.geometry(surface.right),
+        surface.geometry(1.0, surface.well), surface.masses, tolerance,
+        surface.geometry(0.0, 0.0), surface.geometry(2.0, surface.well),
         surface.numbers, [&](const Eigen::VectorXd& x) { return surface(x); });
     EXPECT_TRUE(report.reported) << gpr::optim::formatEndpointConnectivity(report);
     EXPECT_FALSE(report.ambiguous) << gpr::optim::formatEndpointConnectivity(report);
-    EXPECT_LT(report.comparison_tolerance, surface.shelf);
-    EXPECT_LT(report.forward_force, report.comparison_tolerance);
-    EXPECT_LT(report.reverse_force, report.comparison_tolerance);
-    EXPECT_GT(0.5 / std::sqrt(3.0), 2.0 * tolerance / report.lambda_reactant);
     EXPECT_TRUE(report.connected) << gpr::optim::formatEndpointConnectivity(report);
+    EXPECT_LT(report.forward_force, tolerance);
+    EXPECT_LT(report.reverse_force, tolerance);
 }
 
-TEST(EndpointConnectivity, ShelfThatIsItsOwnMinimumStaysRejected)
+// A pure rotation is not an IRC step. HOCl's imaginary mode is about
+// half rigid motion in Cartesian; stepping along that part leaves the
+// reaction coordinate.
+TEST(EndpointConnectivity, RigidRotationIsRemovedFromTheImaginaryMode)
 {
-    Shelf surface;
-    surface.third_well = true;
+    Eigen::VectorXd positions(9);
+    positions << 0.0, 0.0, 0.0, 0.0, 1.5, 0.0, 1.2, 0.0, 0.0;
+    Eigen::VectorXd rotation = Eigen::VectorXd::Zero(9);
+    // Rotation about z: (-y, x, 0) on each atom.
+    for (int atom = 0; atom < 3; ++atom) {
+        rotation(3 * atom) = -positions(3 * atom + 1);
+        rotation(3 * atom + 1) = positions(3 * atom);
+    }
+    const Eigen::VectorXd projected =
+        gpr::optim::projectOutRigidMotions(positions, rotation);
+    EXPECT_LT(projected.norm(), 1e-8 * (1.0 + rotation.norm()));
+
+    DoubleWell surface;
+    const auto spec = gpr::optim::spectrumAt(
+        surface.geometry(1.0), surface.masses, 0.01,
+        [&](const Eigen::VectorXd& x, Eigen::VectorXd& gradient) {
+            const auto sample = surface(x);
+            gradient = sample.second;
+            return true;
+        });
+    ASSERT_TRUE(spec.ok);
+    const Eigen::VectorXd internal = gpr::optim::projectOutRigidMotions(
+        surface.geometry(1.0), spec.cartesian);
+    const Eigen::VectorXd rigid_part = spec.cartesian - internal;
+    EXPECT_LT(rigid_part.norm(), internal.norm());
     const auto report = gpr::optim::reportEndpointConnectivity(
-        surface.geometry(1.0), surface.masses, 2.0,
-        surface.geometry(surface.left), surface.geometry(surface.right),
-        surface.numbers, [&](const Eigen::VectorXd& x) { return surface(x); });
-    EXPECT_TRUE(report.reported) << gpr::optim::formatEndpointConnectivity(report);
-    EXPECT_FALSE(report.connected) << gpr::optim::formatEndpointConnectivity(report);
+        surface.geometry(1.0), surface.masses, 0.005, surface.geometry(0.0),
+        surface.geometry(2.0), surface.numbers,
+        [&](const Eigen::VectorXd& x) { return surface(x); });
+    EXPECT_TRUE(report.connected) << gpr::optim::formatEndpointConnectivity(report);
 }
 
 TEST(EndpointConnectivity, WalksToOneBasinAreNotAConnection)
