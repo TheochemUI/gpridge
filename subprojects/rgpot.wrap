@@ -1,8 +1,8 @@
 [wrap-git]
 url = https://github.com/OmniPotentRPC/rgpot.git
-revision = 69274a29d3c6f3785d8b2fb1b58f28c582b507bd
-# fix/schema-ordinal-ledger. PotentialConfig follows potentials-schema
-# 7fa9046: the xtb, tblite, uma, lj and morse arms keep the names in that
-# ledger. A prefix inside this source tree is still skipped; the pin only
-# relativizes a prefix inside rgpot itself.
-diff_files = rgpot/uma-batched-caps.patch, rgpot/meson-eigen-fallback.patch, rgpot/in-tree-prefix-include.patch, rgpot/optional-engine-import.patch, rgpot/optional-engine-install.patch, rgpot/fortran-kinds-order.patch
+revision = eb3576308e9d31df8ebfc573c206ebe3da69805d
+# develop: subproject-guarded engine install and the abi_symbols
+# static-archive nm fix. PotentialConfig follows potentials-schema
+# 190fee6. A prefix inside this source tree is still skipped; the pin
+# only relativizes a prefix inside rgpot itself.
+diff_files = rgpot/uma-batched-caps.patch, rgpot/meson-eigen-fallback.patch, rgpot/in-tree-prefix-include.patch, rgpot/optional-engine-import.patch, rgpot/fortran-kinds-order.patch
