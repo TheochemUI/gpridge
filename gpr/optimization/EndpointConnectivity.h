@@ -49,6 +49,10 @@ struct EndpointConnectivityReport {
     double product_ball = std::numeric_limits<double>::quiet_NaN();
     double lambda_reactant = std::numeric_limits<double>::quiet_NaN();
     double lambda_product = std::numeric_limits<double>::quiet_NaN();
+    double lowest_reactant = std::numeric_limits<double>::quiet_NaN();
+    double lowest_product = std::numeric_limits<double>::quiet_NaN();
+    double resolution_reactant = std::numeric_limits<double>::quiet_NaN();
+    double resolution_product = std::numeric_limits<double>::quiet_NaN();
     double forward_reactant = std::numeric_limits<double>::quiet_NaN();
     double forward_product = std::numeric_limits<double>::quiet_NaN();
     double reverse_reactant = std::numeric_limits<double>::quiet_NaN();
@@ -245,6 +249,10 @@ inline std::string formatEndpointConnectivity(
          << " product_ball_A=" << report.product_ball
          << " lambda_reactant=" << report.lambda_reactant
          << " lambda_product=" << report.lambda_product
+         << " lowest_reactant=" << report.lowest_reactant
+         << " lowest_product=" << report.lowest_product
+         << " resolution_reactant=" << report.resolution_reactant
+         << " resolution_product=" << report.resolution_product
          << "\n  forward_reactant_A=" << report.forward_reactant
          << " forward_product_A=" << report.forward_product
          << " reverse_reactant_A=" << report.reverse_reactant
@@ -318,7 +326,10 @@ struct EndpointSpectrum {
     bool ok = false;
     double curvature = 0.0;
     Eigen::VectorXd cartesian;
+    /// Unit Cartesian direction of the lowest Cartesian vibrational eigenvalue.
+    Eigen::VectorXd cartesian_lowest;
     double lambda_min = std::numeric_limits<double>::quiet_NaN();
+    double lowest = std::numeric_limits<double>::quiet_NaN();
     double resolution = 0.0;
 };
 
@@ -364,6 +375,13 @@ inline EndpointSpectrum spectrumAt(
     Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> cartesian_solver(
         cartesian_reduced);
     if (cartesian_solver.info() != Eigen::Success) return out;
+    if (cartesian_solver.eigenvalues().size() > 0) {
+        out.lowest = cartesian_solver.eigenvalues()(0);
+        out.cartesian_lowest =
+            cartesian_vib * cartesian_solver.eigenvectors().col(0);
+        const double norm = out.cartesian_lowest.norm();
+        if (norm > 0.0) out.cartesian_lowest /= norm;
+    }
     const double floor = std::max(out.resolution, 0.0);
     for (Eigen::Index i = 0; i < cartesian_solver.eigenvalues().size(); ++i) {
         const double value = cartesian_solver.eigenvalues()(i);
@@ -599,12 +617,85 @@ EndpointConnectivityReport reportEndpointConnectivity(
         report.lambda_reactant = cache->lambda_reactant;
         report.lambda_product = cache->lambda_product;
     } else {
-        const auto reactant_min = endpoint_detail::relaxWithLbfgs(
-            state, reactant, force_tolerance, max_steps, hessian_step,
-            std::max(reach, hessian_step), vibrational);
-        const auto product_min = endpoint_detail::relaxWithLbfgs(
-            state, product, force_tolerance, max_steps, hessian_step,
-            std::max(reach, hessian_step), vibrational);
+        // A deposited endpoint can already be under the force tolerance
+        // and still have a negative mode (CH3O's reactant). The same
+        // L-BFGS then stops on the force and never enters the basin the
+        // saddle walk finds. Leave each resolved negative mode before
+        // the match.
+        const auto settle = [&](const Eigen::VectorXd& start) {
+            endpoint_detail::RelaxedPoint point = endpoint_detail::relaxWithLbfgs(
+                state, start, force_tolerance, max_steps, hessian_step,
+                std::max(reach, hessian_step), vibrational);
+            EndpointSpectrum spec;
+            for (int pass = 0; pass < vibrational && point.converged &&
+                               !state.failed;
+                 ++pass) {
+                spec = spectrumAt(point.position, masses, hessian_step,
+                                  gradient_at);
+                if (!spec.ok || !(spec.lowest < -spec.resolution) ||
+                    !(spec.cartesian_lowest.norm() > 0.0))
+                    break;
+                const double alpha =
+                    force_tolerance /
+                    std::max(std::abs(spec.lowest), spec.resolution);
+                const Eigen::VectorXd kick = alpha * spec.cartesian_lowest;
+                double energy_plus = 0.0;
+                double energy_minus = 0.0;
+                Eigen::VectorXd gradient(dof);
+                const Eigen::VectorXd plus = point.position + kick;
+                const Eigen::VectorXd minus = point.position - kick;
+                if (!state.oracle(plus, energy_plus, gradient) ||
+                    !state.oracle(minus, energy_minus, gradient)) {
+                    state.failed = true;
+                    break;
+                }
+                state.calls += 2;
+                const double sign = energy_plus < energy_minus ? 1.0 : -1.0;
+                Eigen::VectorXd walked = point.position + sign * kick;
+                double energy = energy_plus < energy_minus ? energy_plus
+                                                           : energy_minus;
+                const int push_cap = std::max(
+                    1, static_cast<int>(std::ceil(
+                           std::max(reach, kick.norm()) /
+                           std::max(kick.norm(), hessian_step))));
+                for (int pushed = 1; pushed < push_cap && !state.failed;
+                     ++pushed) {
+                    const Eigen::VectorXd trial = walked + sign * kick;
+                    double trial_energy = 0.0;
+                    if (!state.oracle(trial, trial_energy, gradient)) {
+                        state.failed = true;
+                        break;
+                    }
+                    ++state.calls;
+                    if (!(trial_energy < energy)) break;
+                    const double travelled = permutationAwareRmsd(
+                        point.position, trial, atomic_numbers);
+                    walked = trial;
+                    energy = trial_energy;
+                    if (std::isfinite(travelled) && reach > 0.0 &&
+                        travelled > reach)
+                        break;
+                    if (gpr::forceNorm(gradient,
+                                       ConvergenceNormType::MAX_FORCE_ON_ATOM) >
+                        force_tolerance)
+                        break;
+                }
+                point = endpoint_detail::relaxWithLbfgs(
+                    state, walked, force_tolerance, max_steps,
+                    kick.norm() > 0.0 ? kick.norm() : hessian_step,
+                    std::max(reach, kick.norm()), vibrational);
+            }
+            if (point.converged && !state.failed && !spec.ok)
+                spec = spectrumAt(point.position, masses, hessian_step,
+                                  gradient_at);
+            return std::pair{point, spec};
+        };
+        const auto reactant_settled = settle(reactant);
+        const auto product_settled = settle(product);
+        const auto& reactant_min = reactant_settled.first;
+        const auto& product_min = product_settled.first;
+        const auto& reactant_spectrum = reactant_settled.second;
+        const auto& product_spectrum = product_settled.second;
         if (!reactant_min.converged || !product_min.converged || state.failed) {
             report.calls = state.calls;
             report.ambiguous = true;
@@ -613,16 +704,16 @@ EndpointConnectivityReport reportEndpointConnectivity(
         }
         relaxed_reactant = reactant_min.position;
         relaxed_product = product_min.position;
-        const auto reactant_spectrum =
-            spectrumAt(relaxed_reactant, masses, hessian_step, gradient_at);
-        const auto product_spectrum =
-            spectrumAt(relaxed_product, masses, hessian_step, gradient_at);
         if (!reactant_spectrum.ok || !product_spectrum.ok || state.failed) {
             report.calls = state.calls;
             return report;
         }
         report.lambda_reactant = reactant_spectrum.lambda_min;
         report.lambda_product = product_spectrum.lambda_min;
+        report.lowest_reactant = reactant_spectrum.lowest;
+        report.lowest_product = product_spectrum.lowest;
+        report.resolution_reactant = reactant_spectrum.resolution;
+        report.resolution_product = product_spectrum.resolution;
         if (cache != nullptr) {
             cache->deposited_reactant = reactant;
             cache->deposited_product = product;
@@ -727,6 +818,38 @@ EndpointConnectivityReport reportEndpointConnectivity(
         report.ambiguous = true;
         return report;
     }
+    // The resolved Hessian can miss the soft direction that still joins a
+    // force-converged walk to the relaxed endpoint (CH3O: 0.115 A at a
+    // secant of 0.39 eV/A^2, while the stiffest retained mode is 1.18).
+    // The secant |F|/RMSD is that direction's curvature. The ball uses
+    // the softer of the two and stays inside half the endpoint separation.
+    const auto soften = [](double lambda, double rmsd, double force) {
+        if (!(rmsd > 0.0) || !(force >= 0.0) || !std::isfinite(force))
+            return lambda;
+        const double secant = force / rmsd;
+        if (secant > 0.0 && std::isfinite(secant) &&
+            (!std::isfinite(lambda) || secant < lambda))
+            return secant;
+        return lambda;
+    };
+    const double reactant_rmsd =
+        std::min(report.forward_reactant, report.reverse_reactant);
+    const double reactant_force = report.forward_reactant < report.reverse_reactant
+                                      ? report.forward_force
+                                      : report.reverse_force;
+    const double product_rmsd =
+        std::min(report.forward_product, report.reverse_product);
+    const double product_force = report.forward_product < report.reverse_product
+                                     ? report.forward_force
+                                     : report.reverse_force;
+    report.lambda_reactant =
+        soften(report.lambda_reactant, reactant_rmsd, reactant_force);
+    report.lambda_product =
+        soften(report.lambda_product, product_rmsd, product_force);
+    report.reactant_ball = endpointMatchBall(
+        force_tolerance, report.lambda_reactant, half_separation);
+    report.product_ball = endpointMatchBall(
+        force_tolerance, report.lambda_product, half_separation);
     const bool forward_reactant = insideEndpointBall(
         report.forward_reactant, report.forward_product, report.reactant_ball);
     const bool forward_product = insideEndpointBall(
