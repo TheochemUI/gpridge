@@ -19,6 +19,9 @@
 
 #include "backend/Macros.h"
 #include "gpr/linalg/EigenBackend.h"
+
+#include <fstream>
+#include <iterator>
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/TeamEigen.h"
 
@@ -114,12 +117,46 @@ std::string childDigest(const char* coretype)
 
 }  // namespace
 
+void requirePublicationArgv()
+{
+    std::ifstream input("bench/uma/canonical_argv");
+    if (!input) {
+        std::cerr << "FAIL: bench/uma/canonical_argv\n";
+        std::exit(1);
+    }
+    std::string text((std::istreambuf_iterator<char>(input)),
+                     std::istreambuf_iterator<char>());
+    const char* required[] = {
+        "--nebmode\ngp_oie",
+        "--nimages\n18",
+        "--hyperparameter-mode\nrgmin:lbfgs",
+        "--neb-band-engine\nrg-lbfgs",
+        "--seed\n42",
+        "--gp-hssvd\nfalse",
+        "--linalg-threads\n1",
+        "--kernel-threads\n1",
+        "--gp-observation-archive\noff",
+        "--max-wall-seconds\n600",
+        "--converged-force\n0.0514221",
+        "--gp-adaptive-prune-max\n128",
+        "--linalg-mode\nlibrary",
+    };
+    for (const char* needle : required) {
+        if (text.find(needle) == std::string::npos) {
+            std::cerr << "FAIL: canonical argv is not the 0.5.0 band argv ("
+                      << needle << ")\n";
+            std::exit(1);
+        }
+    }
+}
+
 int main(int argc, char** argv)
 {
     if (argc > 1 && std::strcmp(argv[1], "--digest") == 0) {
         std::cout << std::hex << digest() << "\n";
         return digest() == 0 ? 1 : 0;
     }
+    requirePublicationArgv();
     const std::array<const char*, 3> cores = {"HASWELL", "SKYLAKEX",
                                               "COOPERLAKE"};
     std::string first;
