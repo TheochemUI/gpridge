@@ -31,6 +31,11 @@ namespace gpr::linalg {
 /// limits belong to the application that owns the process.
 void configureKernelThreads(int threads);
 
+/// Recompute the default team from the requested kernel threads and the
+/// configured linalg threads: the larger of the two when a parallel
+/// runtime is built in. configureLinalgThreads calls this.
+void refreshKernelTeam();
+
 /// Bounded host execution of independent outputs, without MPI calls or
 /// numerical reductions. Each callback owns its output storage. Exceptions
 /// reach the calling thread after workers join, in increasing work-index order.

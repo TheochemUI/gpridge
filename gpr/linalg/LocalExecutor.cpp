@@ -3,19 +3,34 @@
 
 #include "LocalExecutor.h"
 
+#include <algorithm>
 #include <atomic>
 #include <stdexcept>
 
+#include "LinalgThreads.h"
+
 namespace gpr::linalg {
 namespace {
+std::atomic<int> requested_kernel_threads{1};
 std::atomic<int> default_concurrency{1};
-}
+}  // namespace
 
 void configureKernelThreads(int threads)
 {
     const LocalExecutor validated(threads);
-    default_concurrency.store(validated.concurrency(),
-                              std::memory_order_relaxed);
+    requested_kernel_threads.store(validated.concurrency(),
+                                   std::memory_order_relaxed);
+    refreshKernelTeam();
+}
+
+void refreshKernelTeam()
+{
+    // The linalg count is the assembly team; --kernel-threads can widen it
+    // but its default of one must not shrink it.
+    int team = requested_kernel_threads.load(std::memory_order_relaxed);
+    if (LocalExecutor::parallelAvailable())
+        team = std::max(team, configuredLinalgThreads());
+    default_concurrency.store(team, std::memory_order_relaxed);
 }
 
 LocalExecutor::LocalExecutor()
