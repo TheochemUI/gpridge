@@ -5232,42 +5232,6 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                         << ", accepted=" << backtrack.residual << ").\n";
             }
         }
-        if (gpr::policy::decisionTraceEnabled()) {
-            const double tol = stop_citeria_dimer.force;
-            const double sigma = std::sqrt(std::max(0.0, proposed_force_variance));
-            const double step = (R_new - middle_point.R).norm();
-            const double length = shortestKernelLengthScale();
-            const char* action = "trust";
-            if (residual_action ==
-                DimerResidualGlobalizationAction::OracleTrustedTrial)
-                action = "oracle";
-            else if (residual_action ==
-                     DimerResidualGlobalizationAction::AcceptBacktrackedTrial)
-                action = "backtrack";
-            gpr::policy::DecisionRecord row;
-            row.kind = "dimer_trust";
-            row.action = action;
-            row.sigma_over_tol = tol > 0.0 ? sigma / tol
-                                           : std::numeric_limits<double>::quiet_NaN();
-            row.residual_over_tol =
-                tol > 0.0 ? force_now / tol
-                          : std::numeric_limits<double>::quiet_NaN();
-            row.sigma_over_scale =
-                posterior_action_force_scale > 0.0
-                    ? sigma / posterior_action_force_scale
-                    : std::numeric_limits<double>::quiet_NaN();
-            row.step_over_length =
-                length > 0.0 ? step / length
-                             : std::numeric_limits<double>::quiet_NaN();
-            row.curvature_resolution =
-                std::isfinite(curvature) && length > 0.0 &&
-                        posterior_action_force_scale > 0.0
-                    ? std::abs(curvature) * length / posterior_action_force_scale
-                    : std::numeric_limits<double>::quiet_NaN();
-            row.evidence_nats = std::numeric_limits<double>::quiet_NaN();
-            row.outcome = std::numeric_limits<double>::quiet_NaN();
-            gpr::policy::traceDecision(row);
-        }
         record_first_action(
             boundary_requests_oracle
                 ? DimerSurrogateActionTermination::MeasuredTrustBoundary
