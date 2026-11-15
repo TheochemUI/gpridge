@@ -309,6 +309,16 @@ TEST(EndpointConnectivity, StiffTransverseCurvatureDoesNotSpendTheReach)
     EXPECT_LT(report.reverse_calls, cap / 5) << report.reverse_calls;
 }
 
+TEST(EndpointConnectivity, SkippedCertificatePrintsSkippedFields)
+{
+    gpr::optim::EndpointConnectivityReport report;
+    report.skipped = true;
+    EXPECT_STREQ(gpr::optim::endpointConnectivityLabel(report), "skipped");
+    const std::string text = gpr::optim::formatEndpointConnectivity(report);
+    EXPECT_NE(text.find("ball=skipped"), std::string::npos) << text;
+    EXPECT_NE(text.find("graph=skipped"), std::string::npos) << text;
+}
+
 TEST(EndpointConnectivity, ExpiredBudgetPrintsUnresolved)
 {
     DoubleWell surface;
