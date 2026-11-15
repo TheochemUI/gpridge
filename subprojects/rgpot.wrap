@@ -5,4 +5,4 @@ revision = 69274a29d3c6f3785d8b2fb1b58f28c582b507bd
 # 7fa9046: the xtb, tblite, uma, lj and morse arms keep the names in that
 # ledger. A prefix inside this source tree is still skipped; the pin only
 # relativizes a prefix inside rgpot itself.
-diff_files = rgpot/uma-batched-caps.patch, rgpot/meson-eigen-fallback.patch, rgpot/in-tree-prefix-include.patch, rgpot/optional-engine-import.patch, rgpot/fortran-kinds-order.patch
+diff_files = rgpot/uma-batched-caps.patch, rgpot/meson-eigen-fallback.patch, rgpot/in-tree-prefix-include.patch, rgpot/optional-engine-import.patch, rgpot/optional-engine-install.patch, rgpot/fortran-kinds-order.patch
