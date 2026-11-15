@@ -28,6 +28,7 @@
 #include <utility>
 
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../../policy/DecisionTrace.h"
 #include "../../linalg/TeamFactor.h"
 #include "../../numerics/DecisionBand.h"
 #include "../PhaseTimers.h"
@@ -1315,6 +1316,17 @@ GaussianProcessRegression::measuredRowsAgreeWithPosterior(
     if (max_force_error) *max_force_error = worst_error;
     if (max_force_sd) *max_force_sd = worst_sd;
     if (evidence_nats) *evidence_nats = evidence;
+    if (gpr::policy::decisionTraceEnabled()) {
+        gpr::policy::DecisionRecord row;
+        row.kind = "hyperparameter_evidence";
+        row.action = evidence >= 1.0 ? "refit" : "hold";
+        row.evidence_nats = evidence;
+        row.error_over_sigma =
+            worst_sd > 0.0 ? worst_error / worst_sd
+                           : std::numeric_limits<double>::quiet_NaN();
+        row.outcome = evidence;
+        gpr::policy::traceDecision(row);
+    }
     if (evidence >= 1.0) {
 #ifdef USE_RGMIN
         // Rows the posterior cannot explain move the marginal likelihood by

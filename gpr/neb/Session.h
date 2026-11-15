@@ -30,6 +30,8 @@
 #define GPR_NEB_SESSION_H_
 
 #include <Eigen/Dense>
+
+#include "../policy/DecisionTrace.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -2718,8 +2720,22 @@ struct ActiveLearningSession {
             const std::uint64_t growth =
                 never_fitted ? refit_training_revisions_
                              : (training_revision_ - fitted_training_revision_);
-            if (kernel_requires_refit_ || never_fitted ||
-                growth >= refit_training_revisions_) {
+            const bool refit_now = kernel_requires_refit_ || never_fitted ||
+                                   growth >= refit_training_revisions_;
+            if (gpr::policy::decisionTraceEnabled()) {
+                gpr::policy::DecisionRecord row;
+                row.kind = "neb_refit";
+                row.action = refit_now ? "refit" : "hold";
+                row.evidence_nats = acquired_evidence_nats_;
+                row.residual_over_tol =
+                    refit_training_revisions_ > 0
+                        ? static_cast<double>(growth) /
+                              static_cast<double>(refit_training_revisions_)
+                        : std::numeric_limits<double>::quiet_NaN();
+                row.outcome = std::numeric_limits<double>::quiet_NaN();
+                gpr::policy::traceDecision(row);
+            }
+            if (refit_now) {
                 refitGP(/*reinit_seeds=*/false);
                 return;
             }

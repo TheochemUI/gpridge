@@ -522,6 +522,7 @@ gpr_optim_sources = files(
     'gpr/numerics/PortableMath.cpp',
     'backend/DistributionFunctions.cpp',
     'gpr/AtomicDimer.cpp',
+    'gpr/policy/DecisionTrace.cpp',
     'gpr/OptimAbi.cpp',
     'gpr/AtomicDimerInit.cpp',
     'gpr/ParameterDefaults.cpp',

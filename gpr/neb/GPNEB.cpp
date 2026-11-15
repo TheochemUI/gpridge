@@ -8,6 +8,7 @@
 #include "VibrationalIndexGate.h"
 
 #include "../auxiliary/ForceNorm.h"
+#include "../policy/DecisionTrace.h"
 #include "../auxiliary/PairDistanceDomain.h"
 #include "../numerics/DecisionBand.h"
 #include "../ml/PhaseTimers.h"
@@ -11222,6 +11223,20 @@ GPNEBResult runGpOieNeb(
                 detail::effectiveModelNoiseTolerance(config),
                 gp.getPhysicalTotalDiagonalRegularization(),
                 currentBandObservationMask());
+            if (gpr::policy::decisionTraceEnabled()) {
+                gpr::policy::DecisionRecord row;
+                row.kind = "neb_acquire";
+                row.action = pre_inner_readiness->force_resolved ? "trust"
+                                                                 : "oracle";
+                const double ratio = pre_inner_readiness->max_force_ratio;
+                row.sigma_over_tol =
+                    ratio > 0.0 && std::isfinite(ratio)
+                        ? std::sqrt(ratio)
+                        : std::numeric_limits<double>::quiet_NaN();
+                row.sigma_over_scale = ratio;
+                row.outcome = std::numeric_limits<double>::quiet_NaN();
+                gpr::policy::traceDecision(row);
+            }
             if (!pre_inner_readiness->force_resolved) {
                 current_band_acquisition_image =
                     pre_inner_readiness->acquisition_image;

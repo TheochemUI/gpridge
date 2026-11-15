@@ -12,6 +12,7 @@
 
 #include "AtomicDimer.h"
 #include "linalg/CanonicalEigen.h"
+#include "policy/DecisionTrace.h"
 #include "neb/OracleStencil.h"
 #include "neb/VibrationalIndexGate.h"
 
@@ -5231,6 +5232,42 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                         << ", accepted=" << backtrack.residual << ").\n";
             }
         }
+        if (gpr::policy::decisionTraceEnabled()) {
+            const double tol = stop_citeria_dimer.force;
+            const double sigma = std::sqrt(std::max(0.0, proposed_force_variance));
+            const double step = (R_new - middle_point.R).norm();
+            const double length = shortestKernelLengthScale();
+            const char* action = "trust";
+            if (residual_action ==
+                DimerResidualGlobalizationAction::OracleTrustedTrial)
+                action = "oracle";
+            else if (residual_action ==
+                     DimerResidualGlobalizationAction::AcceptBacktrackedTrial)
+                action = "backtrack";
+            gpr::policy::DecisionRecord row;
+            row.kind = "dimer_trust";
+            row.action = action;
+            row.sigma_over_tol = tol > 0.0 ? sigma / tol
+                                           : std::numeric_limits<double>::quiet_NaN();
+            row.residual_over_tol =
+                tol > 0.0 ? force_now / tol
+                          : std::numeric_limits<double>::quiet_NaN();
+            row.sigma_over_scale =
+                posterior_action_force_scale > 0.0
+                    ? sigma / posterior_action_force_scale
+                    : std::numeric_limits<double>::quiet_NaN();
+            row.step_over_length =
+                length > 0.0 ? step / length
+                             : std::numeric_limits<double>::quiet_NaN();
+            row.curvature_resolution =
+                std::isfinite(curvature) && length > 0.0 &&
+                        posterior_action_force_scale > 0.0
+                    ? std::abs(curvature) * length / posterior_action_force_scale
+                    : std::numeric_limits<double>::quiet_NaN();
+            row.evidence_nats = std::numeric_limits<double>::quiet_NaN();
+            row.outcome = std::numeric_limits<double>::quiet_NaN();
+            gpr::policy::traceDecision(row);
+        }
         record_first_action(
             boundary_requests_oracle
                 ? DimerSurrogateActionTermination::MeasuredTrustBoundary
@@ -7930,10 +7967,31 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                     : 0.0;
             last_trial_force_variance_ =
                 std::numeric_limits<double>::quiet_NaN();
-            if (!final_force_converged && trial_moved &&
+            const bool trial_needs_refit =
+                !final_force_converged && trial_moved &&
                 dimerOracleTrialNeedsRefit(reference_force, trial_oracle_force,
                                            measured_change, prediction_error,
-                                           stop_citeria_dimer.force)) {
+                                           stop_citeria_dimer.force);
+            if (gpr::policy::decisionTraceEnabled()) {
+                const double tol = stop_citeria_dimer.force;
+                gpr::policy::DecisionRecord row;
+                row.kind = "dimer_oracle_outcome";
+                row.action = trial_needs_refit ? "refit" : "hold";
+                row.sigma_over_tol =
+                    tol > 0.0 ? trial_force_sigma / tol
+                              : std::numeric_limits<double>::quiet_NaN();
+                row.residual_over_tol =
+                    tol > 0.0 ? trial_oracle_force / tol
+                              : std::numeric_limits<double>::quiet_NaN();
+                row.error_over_sigma =
+                    trial_force_sigma > 0.0 ? prediction_error / trial_force_sigma
+                                            : std::numeric_limits<double>::quiet_NaN();
+                row.outcome =
+                    tol > 0.0 ? prediction_error / tol
+                              : std::numeric_limits<double>::quiet_NaN();
+                gpr::policy::traceDecision(row);
+            }
+            if (trial_needs_refit) {
                 log_man << "GP trial requires refit: measured force "
                         << trial_oracle_force << " exceeds " << reference_force
                         << ", prediction error " << prediction_error
