@@ -17,11 +17,12 @@ struct CutoffPair {
     std::array<int, 3> shift;
 };
 
-/// Half list of periodic image pairs. Displacements belong to the caller's
+/// Half list of pairs inside a cutoff. Displacements belong to the caller's
 /// geometry convention; this function only supplies topology and image labels.
-/// Each call owns its allocation. Periodic lists use linkcell; an open axis
-/// uses Vesin. The command-line searches default to one neighbour thread
-/// per rank; RAYON_NUM_THREADS controls linkcell's pool.
+/// Each call owns its allocation. A fully open cell calls linkcell
+/// `pairs_open`. Any periodic axis calls `pairs_within_pbc`. The command-line
+/// searches default to one neighbour thread per rank; RAYON_NUM_THREADS
+/// controls linkcell's pool.
 std::vector<CutoffPair> cutoffNeighbors(const double* positions,
                                         std::size_t count,
                                         const std::array<double, 9>& cell,
