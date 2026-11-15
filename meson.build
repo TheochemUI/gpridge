@@ -1072,6 +1072,11 @@ if not rgmin_opt.disabled()
     endif
 endif
 
+# Installed files no test links. The install consumer runs
+# `meson install --no-rebuild`, so these have to be in its depends or
+# install stops on the first one that was never built.
+cinstall_targets = []
+
 # The global stage before the local MAP fit: anneal's box ensemble over
 # the hyperparameter box, driven through the rgmin callbacks.
 anneal_opt = get_option('use_anneal')
@@ -1090,12 +1095,19 @@ if not anneal_opt.disabled() and is_variable('rgmin_dep') and rgmin_dep.found()
     )
     if anneal_dep.found()
         gpr_optim_args += ['-DUSE_ANNEAL']
+        anneal_project = subproject('anneal')
+        # The library compiles against include/anneal-core.h. Install copies
+        # the other cbindgen output, subprojects/anneal/anneal-core.h, which
+        # nothing else builds.
+        cinstall_targets += [
+            anneal_project.get_variable('anneal_header_build'),
+            anneal_project.get_variable('anneal_header_intree'),
+        ]
         if get_option('default_library') == 'static' and anneal_dep.type_name() == 'internal'
             # A static libgpr_optim is a thin archive, and ar refuses to
             # absorb the cargo-built archive the dependency hands over as a
             # source. The archive stays a link argument; the generated header
             # joins the sources and the archive gates the library's link.
-            anneal_project = subproject('anneal')
             gpr_optim_sources += anneal_project.get_variable(
                 'anneal_header_intree',
             )
@@ -1258,6 +1270,44 @@ if get_option('with_tests') and _rgpot_builds_potserv
     )
 endif
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
+if get_option('do_install')
+    # rgpot-lj is an installed driver, not a test binary.
+    cinstall_targets += rgpot_proj.get_variable('rgpot_lj')
+    if host_machine.system() == 'linux'
+        # The rgpot subproject installs nothing when it is one, but
+        # libgpr_optim names librgpot in DT_NEEDED, so an installed prefix
+        # without it cannot link or load. Ship it under its SONAME, with the
+        # calculator-group MPI library librgpot opens from its own directory.
+        # A disabler inside a list disables the whole list, so the MPI
+        # library (a disabler in a build without MPI) joins only when built.
+        # rgpot always assigns both names. A disabler passed as an argument
+        # disables the call that receives it, so get_variable takes no
+        # disabler default.
+        _rgpot_soversion = rgpot_proj.get_variable('rgpot_cxx_soversion', '')
+        _rgpot_shipped = []
+        foreach _candidate : [
+            ['rgpot', 'librgpot.so.' + _rgpot_soversion],
+            ['rgpot_mpi_lib', 'librgpot_mpi.so.3'],
+        ]
+            _lib = rgpot_proj.get_variable(_candidate[0])
+            if not is_disabler(_lib)
+                _rgpot_shipped += [[_lib, _candidate[1]]]
+            endif
+        endforeach
+        foreach _shipped : _rgpot_shipped
+            if _rgpot_soversion != ''
+                cinstall_targets += custom_target(
+                    _shipped[1].underscorify(),
+                    input: _shipped[0],
+                    output: _shipped[1],
+                    command: ['cp', '@INPUT@', '@OUTPUT@'],
+                    install: true,
+                    install_dir: get_option('libdir'),
+                )
+            endif
+        endforeach
+    endif
+endif
 # The rgpot-core C ABI gpr_optim is written against: major 1, minor 0 or a
 # newer minor (the minor that introduced the stamp). Keep in step with
 # GPR_RGPOT_ABI_* in gpr/potentials/RgpotAbi.h. Builds of rgpot without the
@@ -2261,41 +2311,6 @@ gprd_deps = gpr_optim_deps
 if get_option('do_install')
     # Public API: flat namespace via #include <gpr_optim/AtomicDimer.h>
     install_subdir('include/gpr_optim', install_dir: get_option('includedir'))
-
-    # The rgpot subproject installs nothing when it is one, but
-    # libgpr_optim names librgpot in DT_NEEDED, so an installed prefix
-    # without it cannot link or load. Ship it under its SONAME, with the
-    # calculator-group MPI library librgpot opens from its own directory.
-    if host_machine.system() == 'linux'
-        # A disabler inside a list disables the whole list, so the MPI
-        # library (a disabler in a build without MPI) joins only when built.
-        # rgpot always assigns both names. A disabler passed as an argument
-        # disables the call that receives it, so get_variable takes no
-        # disabler default.
-        _rgpot_soversion = rgpot_proj.get_variable('rgpot_cxx_soversion', '')
-        _rgpot_shipped = []
-        foreach _candidate : [
-            ['rgpot', 'librgpot.so.' + _rgpot_soversion],
-            ['rgpot_mpi_lib', 'librgpot_mpi.so.3'],
-        ]
-            _lib = rgpot_proj.get_variable(_candidate[0])
-            if not is_disabler(_lib)
-                _rgpot_shipped += [[_lib, _candidate[1]]]
-            endif
-        endforeach
-        foreach _shipped : _rgpot_shipped
-            if _rgpot_soversion != ''
-                custom_target(
-                    _shipped[1].underscorify(),
-                    input: _shipped[0],
-                    output: _shipped[1],
-                    command: ['cp', '@INPUT@', '@OUTPUT@'],
-                    install: true,
-                    install_dir: get_option('libdir'),
-                )
-            endif
-        endforeach
-    endif
 
     # Internal implementation headers needed by forwarding headers.
     # Installed under <prefix>/include/ mirroring the source layout so that
