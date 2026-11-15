@@ -1809,6 +1809,7 @@ foreach slow_test : [
         ),
     ],
     ['test_scg', files('gpr/ml/SCGTest.cpp')],
+    ['test_h2co_rotation_fit', files('gpr/ml/H2coRotationFitTest.cpp')],
     ['test_dimer_integration', files('gpr/DimerIntegrationTest.cpp')],
     ['test_solid_state_search', files('gpr/neb/SolidStateSearchTest.cpp')],
     [
