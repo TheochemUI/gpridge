@@ -62,11 +62,10 @@ std::uint64_t digest()
     const Eigen::VectorXd solved = gpr::linalg::back_solve(factor, forward);
     const Eigen::MatrixXd inverse = gpr::linalg::cholesky_inverse(factor);
 
-    Eigen::VectorXd evals;
-    Eigen::MatrixXd evecs;
-    if (!gpr::linalg::covarianceDsyevr(covariance, evals, evecs)) return 0;
-
     // The NLML gradient term 1/2 (alpha alpha^T - K^{-1}) : dK.
+    // The stable-basis eigenpairs stay on the linked LAPACK driver.
+    // Replacing that driver moves the observation-identity check, so this
+    // digest is the factor, the solve and the gradient contraction.
     const double contraction =
         0.5 * ((solved * solved.transpose() - inverse).cwiseProduct(derivative))
                   .sum();
@@ -75,8 +74,6 @@ std::uint64_t digest()
     h = mix(h, factor.data(), factor.size());
     h = mix(h, solved.data(), solved.size());
     h = mix(h, inverse.data(), inverse.size());
-    h = mix(h, evals.data(), evals.size());
-    h = mix(h, evecs.data(), evecs.size());
     h = mix(h, &contraction, 1);
     return h;
 }

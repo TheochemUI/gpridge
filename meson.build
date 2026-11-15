@@ -300,9 +300,9 @@ if get_option('use_openblas')
     # fix/build-determinism result (d10772a42; it is not in develop
     # 6df202d77): the macros route the hyperparameter product through
     # OpenBLAS, and the Newton step then changes the oracle count.
-    # The GP factor, triangular solve and stable-basis eigenpairs are
-    # Eigen's own decompositions, not dpotrf_/dsyevr_ and not a dlopen
-    # of liblapack.so, so the OpenBLAS kernel cannot change them either.
+    # The GP factor, triangular solve and hyperparameter gradient use
+    # Eigen's own blocked kernels. The stable-basis eigenpairs stay on
+    # the LAPACK the build linked, not a dlopen of liblapack.so.
     # Threaded reductions stay off in configureLinalgThreads.
     if torch_in_process
         if openblas_archive == ''
