@@ -432,6 +432,20 @@ if get_option('do_install')
         timeout: 900,
         is_parallel: false,
     )
+    # A build with the LAMMPS engine off (use_lammps=auto and the library
+    # not built, or use_lammps=disabled) must not require that library, or
+    # any engines/<name>/ product that was not built, at install time.
+    # This exits 1 on a tree that still lists the missing file.
+    test(
+        'test_optional_engine_install',
+        find_program('python3'),
+        args: [
+            meson.project_source_root() / 'tests' / 'cinstall' / 'optional_engine_install.py',
+            meson.project_build_root(),
+        ],
+        suite: 'install',
+        timeout: 60,
+    )
 endif
 
 # The examples the binding pages include run as written.

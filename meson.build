@@ -1274,11 +1274,10 @@ if get_option('with_tests') and _rgpot_builds_potserv
 endif
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
 if get_option('do_install')
-    # rgpot-lj is an installed driver, not a test binary. The LJ engines
-    # install as well, and no target the consumer already builds links them.
-    cinstall_targets += rgpot_proj.get_variable('rgpot_lj')
-    cinstall_targets += rgpot_proj.get_variable('lj_engine')
-    cinstall_targets += rgpot_proj.get_variable('native_lj_engine')
+    # rgpot-lj and the engines under engines/<name>/ are installed by
+    # scripts/install_built_engines.py, and only when the build produced
+    # them. They are not install targets here, and the consumer does not
+    # depend on them: a link that produced nothing must not fail install.
     if host_machine.system() == 'linux'
         # The rgpot subproject installs nothing when it is one, but
         # libgpr_optim names librgpot in DT_NEEDED, so an installed prefix
@@ -1355,13 +1354,20 @@ endif
 # The CPMD oracle dlopens this plugin. It is the rgpot engine ABI in front of
 # CPMDPot, which itself dlopens libcpmdc.so. A build without Cap'n Proto cannot
 # serialise CPMDParams, so the plugin is absent there.
+# Optional engine plugins are not install targets. meson install
+# --no-rebuild errors when an install:true output is missing, which is
+# the case for use_lammps=auto until liblammps_engine.so has been built,
+# and for every engines/<name>/ product the link did not produce.
+# scripts/install_built_engines.py copies a library only when the file
+# is already in the build tree.
+cpmd_engine_lib = disabler()
 if get_option('use_capnp')
-    shared_library(
+    cpmd_engine_lib = shared_library(
         'cpmd_engine',
         'gpr/potentials/CpmdEngineAbi.cc',
         dependencies: rgpot_dep,
         cpp_args: gpr_optim_args,
-        install: true,
+        install: false,
     )
 endif
 # The CP2K oracle dlopens this plugin. It is the rgpot engine ABI in front of
@@ -1381,7 +1387,7 @@ if get_option('use_capnp') and 'CP2K' in _rgpot_schema_arms and fs.is_file(_cp2k
         'gpr/potentials/Cp2kEngineAbi.cc',
         dependencies: rgpot_dep,
         cpp_args: gpr_optim_args,
-        install: true,
+        install: false,
     )
 endif
 # liblammps_engine.so is the rgpot engine table in front of lammpc. It
@@ -1412,7 +1418,27 @@ if build_lammps_engine
             declare_dependency(link_args: ['-ldl']),
         ],
         cpp_args: gpr_optim_args,
-        install: true,
+        # enabled asks for the plugin, so the consumer builds it before
+        # install. auto does not: a build that never produced the library
+        # must still install.
+        install: false,
+    )
+endif
+if get_option('do_install')
+    if not is_disabler(cpmd_engine_lib)
+        cinstall_targets += cpmd_engine_lib
+    endif
+    if not is_disabler(cp2k_engine_lib)
+        cinstall_targets += cp2k_engine_lib
+    endif
+    if use_lammps_opt.enabled() and not is_disabler(lammps_engine_lib)
+        cinstall_targets += lammps_engine_lib
+    endif
+    meson.add_install_script(
+        find_program('python3'),
+        files('scripts/install_built_engines.py'),
+        get_option('libdir'),
+        get_option('bindir'),
     )
 endif
 # GP cutoff lists and potential frontends share rgpot's Vesin ABI.
