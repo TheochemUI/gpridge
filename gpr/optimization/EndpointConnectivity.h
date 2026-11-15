@@ -53,6 +53,8 @@ struct EndpointConnectivityReport {
     /// The IRC stopped before the walk finished. A converged search is
     /// not withdrawn: the ball and the graph are unresolved, not a miss.
     bool unresolved = false;
+    /// `--irc-certificate off`. The walk is not run.
+    bool skipped = false;
     double separation = std::numeric_limits<double>::quiet_NaN();
     double reactant_ball = std::numeric_limits<double>::quiet_NaN();
     double product_ball = std::numeric_limits<double>::quiet_NaN();
@@ -108,6 +110,7 @@ struct RelaxedEndpointCache {
 inline const char* endpointConnectivityLabel(
     const EndpointConnectivityReport& report) noexcept
 {
+    if (report.skipped) return "skipped";
     if (report.unresolved) return "unresolved";
     if (!report.reported) return "unavailable";
     if (report.ambiguous) return "ambiguous";
@@ -320,6 +323,10 @@ inline std::string formatEndpointConnectivity(
     std::ostringstream line;
     line << std::setprecision(8);
     line << "Endpoint connectivity: " << endpointConnectivityLabel(report);
+    if (report.skipped) {
+        line << "\n  ball=skipped graph=skipped";
+        return line.str();
+    }
     if (!report.reported) return line.str();
     line << "\n  separation_A=" << report.separation
          << " reactant_ball_A=" << report.reactant_ball
