@@ -12,11 +12,43 @@ src=$(CDPATH= cd -- "$3" && pwd)
 cxx=${CXX:-c++}
 fc=${FC:-gfortran}
 
-# A reinstall overwrites the staging root in place.
+# A clean staging root, so a library left by an earlier install of a
+# different configuration is not mistaken for this install.
 stage=$build/cinstall-root
 out=$build/cinstall-out
+rm -rf "$stage"
 mkdir -p "$stage" "$out"
 "$meson" install -C "$build" --no-rebuild --quiet --destdir "$stage"
+
+# Optional engines are staged only when the build produced them.
+# liblammps_engine.so is absent when use_lammps is auto and that target
+# was never built. engines/<name>/ products follow the same rule.
+stage_matches_build() {
+    built=$1
+    name=$(basename "$built")
+    staged=$(find "$stage" -name "$name" -print -quit)
+    if [ -f "$built" ]; then
+        if [ -z "$staged" ]; then
+            echo "built $name was not installed" >&2
+            exit 1
+        fi
+    elif [ -n "$staged" ]; then
+        echo "installed $name but it was not built" >&2
+        exit 1
+    fi
+}
+stage_matches_build "$build/liblammps_engine.so"
+stage_matches_build "$build/libcpmd_engine.so"
+stage_matches_build "$build/libcp2k_engine.so"
+stage_matches_build "$build/subprojects/rgpot/engines/rgpot-lj"
+engines_build=$build/subprojects/rgpot/engines
+if [ -d "$engines_build" ]; then
+    # No pipe: stage_matches_build exits the script, and a pipe would
+    # swallow that status.
+    for built in $(find "$engines_build" -type d -name '*.p' -prune -o -type f -name '*.so' -print); do
+        stage_matches_build "$built"
+    done
+fi
 
 pc=$(find "$stage" -name gpr_optim.pc -print | head -n 1)
 if [ -z "$pc" ]; then
