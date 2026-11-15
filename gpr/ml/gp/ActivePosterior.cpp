@@ -816,6 +816,28 @@ SpeciesEnvironmentKernel::LengthScales environmentMotionScales(
 }
 #endif
 
+void subtractCholeskyCross(linalg::BackendContext& execution,
+                            const EigenMatrix& factor, const EigenMatrix& left,
+                            const EigenMatrix& right, EigenMatrix& covariance)
+{
+    if (right.cols() < left.cols()) {
+        EigenMatrix solved = execution.forward_solve_mat(factor, right);
+        solved = execution.back_solve_mat(factor, solved);
+        covariance.noalias() -= left.transpose() * solved;
+    } else if (left.cols() < right.cols()) {
+        EigenMatrix solved = execution.forward_solve_mat(factor, left);
+        solved = execution.back_solve_mat(factor, solved);
+        covariance.noalias() -= solved.transpose() * right;
+    } else {
+        EigenMatrix joined(left.rows(), left.cols() + right.cols());
+        joined.leftCols(left.cols()) = left;
+        joined.rightCols(right.cols()) = right;
+        const EigenMatrix solved = execution.forward_solve_mat(factor, joined);
+        covariance.noalias() -= solved.leftCols(left.cols()).transpose() *
+                                solved.rightCols(right.cols());
+    }
+}
+
 }  // namespace
 
 struct GaussianProcessRegression::ActivePosteriorState {
@@ -2880,6 +2902,111 @@ double GaussianProcessRegression::calculateActivePosteriorFunctionalVariance(
                 .cast<double>();
     }
     return state.posterior.predictCovariance(prior, cross.transpose())(0, 0);
+}
+
+bool GaussianProcessRegression::tryActivePosteriorEnergyVariance(
+    const EigenMatrix& positions, Eigen::VectorXd& energy_variance)
+{
+    energy_variance.resize(0);
+    requireActivePosteriorBackground();
+    const auto& state = *active_posterior_;
+    const Eigen::Index n = positions.rows();
+    const Eigen::Index dimensions = positions.cols();
+    if (n <= 0 || dimensions <= 0 || !positions.allFinite() ||
+        dimensions != state.observations.R.cols() ||
+        state.observations.R.rows() <= 0)
+        return false;
+    // On the conditioning rows the joint path uses the stable noise identity.
+    // Anywhere else only the energy columns are consumed.
+    if (positions.rows() == state.observations.R.rows() &&
+        (positions.array() == state.observations.R.array()).all())
+        return false;
+    if (canUseHssvdVariance() || !hasTrainingCholeskyFactor(R_matrix.rows()) ||
+        variance_subset_configurations_ > 0 ||
+        !variance_subset_forced_ids_.empty())
+        return false;
+#ifdef GPR_LINALG_SCALAPACK
+    if (training_cholesky_is_distributed_) return false;
+#endif
+    const Eigen::Index channels = dimensions + 1;
+    const Eigen::Index active_rows = state.observations.R.rows();
+    if (state.posterior.channels() != active_rows * channels) return false;
+
+    EigenMatrix energy_rows(n, dimensions + 1);
+    energy_rows.leftCols(dimensions) = positions;
+    energy_rows.col(dimensions).setZero();
+    const Eigen::VectorXd energy_index = Eigen::VectorXd::Zero(n);
+
+    EigenMatrix energy_gram;
+    evaluateCovarianceMatrix(energy_rows, energy_rows, energy_index,
+                             energy_index, energy_gram,
+                             /*serial_per_rank=*/true);
+    if (energy_gram.rows() != n || energy_gram.cols() != n ||
+        !energy_gram.allFinite())
+        return false;
+    const Eigen::VectorXd prior_diag = energy_gram.diagonal();
+
+    EigenMatrix training_energy;
+    evaluateCovarianceMatrix(R_matrix, energy_rows, R_indices, energy_index,
+                             training_energy, /*serial_per_rank=*/true);
+    training_energy = permuteTrainingRows(training_energy);
+    if (training_energy.rows() != R_matrix.rows() ||
+        training_energy.cols() != n || !training_energy.allFinite() ||
+        !hasTrainingCholeskyFactor(training_energy.rows()))
+        return false;
+    Eigen::VectorXd variance =
+        prior_diag - backend().forward_solve_mat_colwise_squared_norm(
+                         L, training_energy);
+    if (variance.size() != n || !variance.allFinite()) return false;
+    for (Eigen::Index i = 0; i < n; ++i) {
+        const double scale = std::max(1.0, std::abs(prior_diag(i)));
+        const double roundoff = std::numeric_limits<double>::epsilon() * scale;
+        if (variance(i) < 0.0 && std::abs(variance(i)) <= roundoff)
+            variance(i) = 0.0;
+    }
+    variance *= outputVarianceScaleSquared();
+
+    aux::AuxiliaryFunctionality layout;
+    EigenMatrix active_rows_rep;
+    Eigen::VectorXd active_index;
+    layout.assembleMatrixOfRepetitiveCoordinates(state.observations.R,
+                                                 active_rows_rep, active_index);
+    EigenMatrix cross;
+    evaluateCovarianceMatrix(energy_rows, active_rows_rep, energy_index,
+                             active_index, cross, /*serial_per_rank=*/true);
+    EigenMatrix training_active;
+    evaluateCovarianceMatrix(R_matrix, active_rows_rep, R_indices, active_index,
+                             training_active, /*serial_per_rank=*/true);
+    training_active = permuteTrainingRows(training_active);
+    if (cross.rows() != n || cross.cols() != active_rows * channels ||
+        training_active.rows() != training_energy.rows() ||
+        training_active.cols() != cross.cols() || !cross.allFinite() ||
+        !training_active.allFinite())
+        return false;
+    subtractCholeskyCross(backend(), L, training_energy, training_active,
+                          cross);
+    cross *= outputVarianceScaleSquared();
+
+    if (state.kernel) {
+        variance += state.kernel->energyDiagonal(positions);
+        for (Eigen::Index channel = -1; channel < dimensions; ++channel) {
+            const Eigen::Index column0 = (channel + 1) * active_rows;
+            cross.block(0, column0, n, active_rows) +=
+                state.kernel->covarianceBlock(positions, state.observations.R,
+                                              -1, channel);
+        }
+    }
+    if (!variance.allFinite() || !cross.allFinite()) return false;
+    variance = state.posterior.predictVariance(variance, cross);
+    if (variance_convention_ == VarianceConvention::Predictive) {
+        variance +=
+            likelihoodDiagonal(energy_rows) * outputVarianceScaleSquared();
+    }
+    variance *= reportedVarianceCalibrationFactor();
+    if (variance.size() != n || !variance.allFinite()) return false;
+    ++active_energy_variance_solves_for_testing_;
+    energy_variance = std::move(variance);
+    return true;
 }
 
 void GaussianProcessRegression::calculateActivePosteriorVariance(

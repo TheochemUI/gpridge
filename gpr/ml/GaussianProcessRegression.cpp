@@ -1598,6 +1598,7 @@ void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
                    "Object of Gausian likelihood is not allocated!");
 #endif
 
+    last_objective_theta_.resize(0);
     sexpat_cov_func->setParameters(w);
     const_cov_fun->setParameters(w);
     lik_gaussian->setParameters(w);
