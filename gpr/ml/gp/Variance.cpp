@@ -339,15 +339,10 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
                                      hasTrainingCholeskyFactor(R_matrix.rows());
     if (!has_training_factor) {
         VarEG_R = V;
-    } else if (use_precision_) {
-#ifdef GPR_LINALG_SCALAPACK
-        evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK);
-        KK = permuteTrainingRows(KK);
-#endif
-        const EigenMatrix precision = backend().cholesky_inverse(L);
-        const EigenMatrix applied = precision * KK;
-        VarEG_R = V - KK.cwiseProduct(applied).colwise().sum().transpose();
     } else {
+        // Var = diag(K) - ||L^{-1} K_*||^2. One triangular solve of every
+        // consumed column. The precision form K_*^T (L L^T)^{-1} K_* is the
+        // same quadratic and is not materialized.
         // VarEG_R = diag(Cov) - sum((L\KK)'.*(L\KK)',2)
 #ifdef GPR_LINALG_SCALAPACK
         // assembleCrossCovarianceDistributed assumes both x1_ind and x2_ind
@@ -554,8 +549,16 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
     // A Cartesian MAP posterior needs only the query energy columns of its
     // joint training covariance. Descriptor charts and mixture posteriors
     // provide their marginal through their corresponding full operators.
-    if (active_posterior_ ||
-        (sexpat_cov_func && sexpat_cov_func->usesManifoldChart()) ||
+    if (active_posterior_) {
+        Eigen::VectorXd energy;
+        if (tryActivePosteriorEnergyVariance(query.R, energy) &&
+            energy.size() == n) {
+            energy_variance = energy.transpose();
+            return energy_variance.allFinite();
+        }
+        return joint_marginal();
+    }
+    if ((sexpat_cov_func && sexpat_cov_func->usesManifoldChart()) ||
         (rff_replaces_exact_ && rff_model_.isBuilt()) ||
         uncertainty_mode_ != UncertaintyMode::MAP)
         return joint_marginal();

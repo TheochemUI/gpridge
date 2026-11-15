@@ -375,12 +375,40 @@ double GaussianProcessRegression::evaluateEnergy(const Eigen::VectorXd& w,
     if (use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
         hyperparameter_objective_mode_ != HyperparameterObjectiveMode::LOO) {
         if (const TrainingKernelGeometry* geom = fitGeometryFor(x, x_ind)) {
-            return evaluateEnergyFromGeometry(w, *geom, x, x_ind, y);
+            const double energy =
+                evaluateEnergyFromGeometry(w, *geom, x, x_ind, y);
+            if (std::isfinite(energy)) last_objective_theta_ = w;
+            return energy;
         }
     }
 
     setParameters(w);
-    return evaluateEnergy(x, x_ind, y);
+    const double energy = evaluateEnergy(x, x_ind, y);
+    if (std::isfinite(energy)) last_objective_theta_ = w;
+    return energy;
+}
+
+bool GaussianProcessRegression::evaluateGradientAfterEnergy(
+    const Eigen::VectorXd& w, const EigenMatrix& x,
+    const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
+    Eigen::VectorXd& gradient)
+{
+    if (hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO ||
+        hyperparameter_objective_mode_ ==
+            HyperparameterObjectiveMode::LOCAL_LOO) {
+        return false;
+    }
+    if (last_objective_theta_.size() != w.size() ||
+        last_objective_theta_ != w || !is_decomposed_succesfully ||
+        !is_training_cov_matrix_evaluated || y.size() != x.rows()) {
+        return false;
+    }
+#ifndef GPR_LINALG_SCALAPACK
+    if (L.rows() != y.size() || L.cols() != y.size()) return false;
+#endif
+    gradient.resize(w.size());
+    evaluateGradient(x, x_ind, y, gradient);
+    return gradient.size() == w.size() && gradient.allFinite();
 }
 
 double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
@@ -1639,11 +1667,18 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
     // Both objective entry points use the same derivative assembly. A local
     // handle follows the current atom configuration and observation indices.
     TrainingKernelGeometry geometry;
-    const bool geometry_ready =
-        use_training_geometry_handle_ &&
-        prepareTrainingKernelGeometry(x, x_ind, geometry, /*reused=*/true);
-    evaluateGradientWithGeometry(x, x_ind, y, gradient,
-                                 geometry_ready ? &geometry : nullptr);
+    const TrainingKernelGeometry* handle = nullptr;
+    if (use_training_geometry_handle_) {
+        // Distances do not depend on theta. The fit's first evaluation
+        // builds them; the gradient at that same theta applies them.
+        handle = fitGeometryFor(x, x_ind);
+        if (handle == nullptr &&
+            prepareTrainingKernelGeometry(x, x_ind, geometry,
+                                          /*reused=*/true)) {
+            handle = &geometry;
+        }
+    }
+    evaluateGradientWithGeometry(x, x_ind, y, gradient, handle);
 }
 
 void GaussianProcessRegression::evaluateGradientWithGeometry(
