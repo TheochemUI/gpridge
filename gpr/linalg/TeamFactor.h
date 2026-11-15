@@ -23,10 +23,8 @@ namespace gpr::linalg {
 void teamSolveWallReset();
 void teamAddSolveWall(double seconds);
 
-/// C = B^T B for a column-major B. One BLAS thread per panel. A team of one
-/// calls dgemm once. Row panels of the same width write the same bits, which
-/// teamPanelBitsIndependent's solve check does not cover; the Gram check is
-/// the same idea and lives next to this call.
+/// C = B^T B for a column-major B. The product is Eigen's blocked product,
+/// compiled without a BLAS kernel, so the bits do not follow OPENBLAS_CORETYPE.
 void teamSymmetricGram(const double* b, std::int64_t ldb, double* c,
                        std::int64_t ldc, std::int64_t n);
 
@@ -40,16 +38,14 @@ void teamFactorWallReset();
 [[nodiscard]] bool teamParallelPays(double flops);
 
 /// Lower Cholesky of a column-major matrix. Only the lower triangle is read
-/// and written. With OpenBLAS the factor is one dpotrf on the affinity
-/// team, the same team the base process leaves in place. Without OpenBLAS
-/// the fixed-order kernel is used instead. Returns false when a pivot is
-/// not positive; the matrix may then be partly overwritten.
+/// and written. The factor is Eigen's blocked Cholesky, compiled without a
+/// BLAS kernel. Returns false when a pivot is not positive; the matrix may
+/// then be partly overwritten.
 bool teamCholeskyLower(double* lower, std::int64_t lda, std::int64_t n);
 
 /// Solves L X = B (lower == true) or L^T X = B, L stored lower-triangular
-/// and column-major. With OpenBLAS the published call is one dtrsm on the
-/// affinity team. The sweep still compares panel widths on one BLAS thread.
-/// Without OpenBLAS the fixed-order substitution is used instead.
+/// and column-major. The substitution is Eigen's blocked triangular solve,
+/// compiled without a BLAS kernel.
 void teamSolveLower(const double* lower, std::int64_t lda, bool lower_factor,
                     double* rhs, std::int64_t ldb, std::int64_t n,
                     std::int64_t cols);

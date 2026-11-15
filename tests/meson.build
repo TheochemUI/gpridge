@@ -1028,6 +1028,22 @@ if linalg_backend not in ['scalapack', 'slate']
     test_array += [
         ['test_kernel_inverse', files('gpr/linalg/KernelInverseTest.cpp')],
     ]
+    fixed_order_coretype_exe = executable(
+        'test_fixed_order_coretype',
+        sources: files('gpr/linalg/FixedOrderCoretypeTest.cpp'),
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+        link_language: 'cpp',
+    )
+    test(
+        'test_fixed_order_coretype',
+        fixed_order_coretype_exe,
+        workdir: meson.project_source_root(),
+        env: test_env,
+        timeout: 300,
+    )
 endif
 
 if linalg_backend in ['scalapack', 'slate']
