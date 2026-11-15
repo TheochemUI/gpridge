@@ -14713,6 +14713,55 @@ GPNEBResult runGpOieNeb(
 
         (void)secondary_idx;  // canonical OIE admits at most one image/round
 
+        // A force-quiet image is a saddle only when its lowest curvature
+        // is resolved negative against the GP posterior spread. Otherwise
+        // measure the oracle along that mode and keep searching.
+        auto curvatureResolvedForStop = [&](int index) {
+            if (index <= 0 || index >= path.numImages() - 1 ||
+                !path.image(index).evaluated)
+                return true;
+            const auto trust = climbingImageCurvatureTrust(
+                gp, path.image(index).positions, &atoms_config,
+                gpr::optim::stencilStepOrDefault(config.ci_stencil_step));
+            if (!trust.formed || trust.resolvedNegative()) return true;
+            int queried = 0;
+            const double step =
+                gpr::optim::stencilStepOrDefault(config.ci_stencil_step);
+            if (trust.mode.size() == path.image(index).positions.size() &&
+                trust.mode.allFinite()) {
+                for (const double side : {1.0, -1.0}) {
+                    const Eigen::VectorXd probe =
+                        path.image(index).positions + side * step * trust.mode;
+                    if (detail::hasPosition(training_obs, probe)) continue;
+                    try {
+                        const auto measured =
+                            detail::evaluateOieOraclePosition(probe, oracle);
+                        if (!std::isfinite(measured.first) ||
+                            measured.second.size() != probe.size())
+                            continue;
+                        if (session)
+                            session->appendObservation(index, probe, measured.first,
+                                                       measured.second);
+                        else
+                            appendObservation(training_obs, probe, measured.first,
+                                              measured.second);
+                        ++queried;
+                    } catch (const std::exception&) {
+                    }
+                }
+            }
+            result.oracle_calls += queried;
+            result.oracle_calls_outer += queried;
+            result.converged = false;
+            result.convergence_status = GPNEBConvergenceStatus::NotConverged;
+            if (config.verbose && log_rank == 0) {
+                neb_log() << "[gp_oie] curvature " << trust.lowest
+                          << " is not resolved against posterior sd "
+                          << trust.posterior_sd << "; queried " << queried
+                          << " along the mode" << std::endl;
+            }
+            return false;
+        };
         // A true force of the climbing image, or of the best evaluated
         // saddle candidate, is already under the final tolerance. Stop
         // before the refit and before any further oracle call, and return
@@ -14722,6 +14771,7 @@ GPNEBResult runGpOieNeb(
             if (!detail::evaluatedTrueForceBelowFinalTolerance(
                     path, index, config.conv_tol, require_bracket))
                 return false;
+            if (!curvatureResolvedForStop(index)) return false;
             result.converged = true;
             result.convergence_status = GPNEBConvergenceStatus::ForceTolerance;
             converged_worst_idx = index;
@@ -15244,7 +15294,8 @@ GPNEBResult runGpOieNeb(
                 conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1 &&
                     path.image(conv_ci_idx).evaluated,
                 ci_true_saddle_energy_ok, belowPathCeiling(conv_ci_idx),
-                ci_force_now, model_noise_tol)) {
+                ci_force_now, model_noise_tol) &&
+            curvatureResolvedForStop(conv_ci_idx)) {
             result.converged = true;
             result.convergence_status =
                 detail::convergenceStatusForCurrentTolerance(config);
@@ -15398,7 +15449,8 @@ GPNEBResult runGpOieNeb(
                          detail::bandPerpendicularForceConverged(
                              path, model_noise_tol)) &&
                         std::isfinite(rest_ci_f) &&
-                        rest_ci_f < model_noise_tol) {
+                        rest_ci_f < model_noise_tol &&
+                        curvatureResolvedForStop(best_climb_ci_idx)) {
                         result.converged = true;
                         result.convergence_status =
                             detail::convergenceStatusForCurrentTolerance(
@@ -15534,7 +15586,8 @@ GPNEBResult runGpOieNeb(
                     detail::hasTruePesSaddleEnergyCertificate(path, conv_ci_idx,
                                                               config.conv_tol),
                     belowPathCeiling(conv_ci_idx), ci_force_now,
-                    model_noise_tol)) {
+                    model_noise_tol) &&
+                curvatureResolvedForStop(conv_ci_idx)) {
                 result.converged = true;
                 result.convergence_status =
                     detail::convergenceStatusForCurrentTolerance(config);
@@ -15695,7 +15748,8 @@ GPNEBResult runGpOieNeb(
             } else if (adj_perp_ok &&
                        lower_barrier_action ==
                            detail::OieLowerBarrierAction::KeepCurrent &&
-                       belowPathCeiling(conv_ci_idx)) {
+                       belowPathCeiling(conv_ci_idx) &&
+                       curvatureResolvedForStop(conv_ci_idx)) {
                 result.converged = true;
                 result.convergence_status =
                     detail::convergenceStatusForCurrentTolerance(config);
@@ -15719,7 +15773,8 @@ GPNEBResult runGpOieNeb(
             const bool mep_ok = max_oracle_force < model_noise_tol;
             const bool ci_ok = !ci_active || ci_force_now < model_noise_tol;
             if (mep_ok && ci_ok && belowPathCeiling(conv_ci_idx) &&
-                (!ci_active || ci_true_saddle_energy_ok)) {
+                (!ci_active || ci_true_saddle_energy_ok) &&
+                curvatureResolvedForStop(conv_ci_idx)) {
                 result.converged = true;
                 result.convergence_status =
                     detail::convergenceStatusForCurrentTolerance(config);
@@ -16011,7 +16066,8 @@ GPNEBResult runGpOieNeb(
         // buys another force.
         if (!result.converged &&
             detail::evaluatedTrueForceBelowFinalTolerance(
-                path, conv_ci_idx, config.conv_tol, false)) {
+                path, conv_ci_idx, config.conv_tol, false) &&
+            curvatureResolvedForStop(conv_ci_idx)) {
             result.converged = true;
             result.convergence_status = GPNEBConvergenceStatus::ForceTolerance;
             converged_worst_idx = conv_ci_idx;

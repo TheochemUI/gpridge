@@ -190,6 +190,49 @@ void expectHigherOrderStopEscapesToFirstOrder(
 
 }  // namespace
 
+// A force-quiet shallow minimum is not a saddle. The band used to
+// stop on the force. It may stop only when the lowest curvature is
+// resolved negative against the GP posterior spread, so this surface
+// keeps the search going.
+TEST(VibrationalIndexPath, ShallowFalseMaximumDoesNotStopTheSearch)
+{
+    gpr::neb::resetForceStopStencilCache();
+    Surface surface;
+    // Replace the evaluation: a shallow well at the climbing image, no
+    // negative curvature at all.
+    int calls = 0;
+    auto oracle = [&](const Eigen::VectorXd& x) {
+        ++calls;
+        const Eigen::VectorXd q =
+            surface.vibrational.transpose() * (x - surface.reference);
+        const double q0 = q(0);
+        Eigen::VectorXd gq = Eigen::VectorXd::Zero(q.size());
+        gq(0) = 0.02 * q0;
+        if (gq.size() > 1) gq(1) = q(1);
+        if (gq.size() > 2) gq(2) = q(2);
+        return std::pair<double, Eigen::VectorXd>{
+            0.01 * q0 * q0 + 0.5 * q(1) * q(1) +
+                (q.size() > 2 ? 0.5 * q(2) * q(2) : 0.0),
+            surface.vibrational * gq};
+    };
+    auto config = bandConfig(surface);
+    config.force_stop_certificate = false;
+    config.max_outer_iter = 1;
+    config.verbose = true;
+    std::string log;
+    gpr::neb::GPNEBResult result;
+    {
+        CoutCapture capture;
+        result = gpr::neb::gpNEB(oracle, surface.position(-1.0, 0.0),
+                                 surface.position(1.0, 0.0), 1, config);
+        log = capture.text();
+    }
+    EXPECT_NE(log.find("not resolved against posterior sd"), std::string::npos)
+        << log;
+    EXPECT_FALSE(result.converged) << log;
+    EXPECT_GT(calls, 1);
+}
+
 TEST(VibrationalIndexPath, HigherOrderForceStopDefersToTheSaddle)
 {
     gpr::neb::resetForceStopStencilCache();
