@@ -1165,6 +1165,7 @@ EndpointConnectivityReport reportEndpointConnectivity(
                 if (!descends) break;
                 out.position = trial;
                 energy = trial_energy;
+                out.energy = energy;
                 const double slope_trial = -trial_gradient.dot(direction);
                 gradient = std::move(trial_gradient);
                 out.max_force = gpr::forceNorm(
@@ -1351,6 +1352,9 @@ EndpointConnectivityReport reportEndpointConnectivity(
         ++state.calls;
         return energy;
     };
+    // Fill only energies the walk did not already take at that
+    // geometry. A later oracle call can be refused by the wall, and
+    // must not wipe an energy the accepted step recorded.
     if (!std::isfinite(report.reactant_energy))
         report.reactant_energy = energy_of(relaxed_reactant);
     if (!std::isfinite(report.product_energy))
