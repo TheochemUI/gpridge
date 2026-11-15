@@ -145,6 +145,7 @@ saddle. An empty cell has not been run to completion on this tree.
 | 11_grignard | saddle | map | 1540 dimer total |  | 31074.6 | 0 | final first_order=1 higher_order=0 (an earlier stencil was first_order=0) |
 | 16_oxirane | band | map | 82 to convergence | 251.453 | 276.6 | 0 | holds, leak 0.269872, residual 0.15234, tol 0.1 eV/Å |
 | 16_oxirane | saddle | map | 176 dimer total |  | 57.1 | 2 | first_order=0 higher_order=0; Cartesian stencil does not certify a first-order saddle |
+| 11_grignard | band | loo | 22 on the convergence line | 31835.6 | 31856.5 | 2 | FAILS, leak 0.0282933, residual 8.75901, tol 0.1 eV/Å; Converged: no |
 
 `map` on the Grignard band spends one inner relaxation on 159698 accepted
 steps and does not converge. Against `mle` it uses more band calls on both
@@ -153,6 +154,13 @@ stencil and uses 1540 dimer calls against 760. The oxirane saddle uses 176
 dimer calls against 483 and loses the first-order certificate. The oxirane
 band index test logged `Index-1: no`; those 10 calls are not in the 82.
 `map` is not a default.
+
+`loo` on the Grignard band makes two hyperparameter refits and one outer
+iteration, then stops. The published `--max-wall-seconds` is 899.06582371.
+The process elapsed time is 31846.3 s because those fits do not return
+inside the cap. The convergence line says 22 calls (endpoints 2, initial
+18, outer 2). That is fewer calls than `mle`'s 41, and the band certificate
+fails. `loo` is not a default.
 
 ### First five outer iterations
 
@@ -176,10 +184,12 @@ An outer with no `[gp_oie]` line is omitted rather than filled in.
 | 16_oxirane | map | 0 | 21 | 11.0924 | 20.9491 | 1 |
 | 16_oxirane | map | 2 | 28 | 8.46271 | 29.5867 | 1 |
 | 16_oxirane | map | 3 | 32 | 19.0709 | 40.6284 | 1 |
+| 11_grignard | loo | 0 | 22 | 5.657 | 17.1103 | 1 |
 
 Grignard `mle` has no `[gp_oie]` line for outer 1. Oxirane `mle` has none
 for outers 1 and 4. Grignard `map` has none for outer 2. Oxirane `map` has
-none for outers 1 and 4.
+none for outers 1 and 4. Grignard `loo` has a `[gp_oie]` line only for
+outer 0.
 
 Saddle rows are `Outer relaxation iteration` and the `Current Max is` line
 that precedes it. Oxirane `mle` logs only outers 0, 1, and 2 before the
@@ -209,8 +219,10 @@ Oxirane `map`, like oxirane `mle`, logs only outers 0, 1, and 2 before the
 force-tolerance path. The dimer totals count the later measured steps.
 
 The default estimator stays `mle`. `map` is finished on both cells and does
-not cut calls on every stage while keeping a first-order saddle. `loo`,
-`loo-force`, `marginal`, `inla`, and `physics` are not in the table yet.
+not cut calls on every stage while keeping a first-order saddle. `loo` has
+finished only the Grignard band, which does not converge. `loo` on the
+Grignard saddle, `loo` on oxirane, and `loo-force`, `marginal`, `inla`, and
+`physics` are not in the table yet.
 
 ## References
 
