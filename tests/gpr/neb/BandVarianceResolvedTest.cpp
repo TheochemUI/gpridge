@@ -36,6 +36,10 @@ double measuredVarianceCalibration(double force_error,
 bool driftAdvanceOutsidePosterior(double force_error,
                                   double reported_force_variance,
                                   Eigen::Index dof, double noise_variance);
+bool keptDriftOutsidePosterior(bool kept_advance, bool measured_on_band,
+                               double force_error,
+                               double reported_force_variance, Eigen::Index dof,
+                               double noise_variance);
 }  // namespace gpr::neb::detail
 
 namespace {
@@ -157,4 +161,17 @@ TEST(BandVarianceResolved, DriftOutsideThePosteriorIsNotKept)
     const double nan = std::numeric_limits<double>::quiet_NaN();
     EXPECT_FALSE(driftAdvanceOutsidePosterior(nan, 25.7981, 24, 0.0));
     EXPECT_FALSE(driftAdvanceOutsidePosterior(0.0, 25.7981, 24, 0.0));
+}
+
+// On 70ec7b050 every drift exit is kept, including one the certifier
+// already refused and one whose oracle row is not the band. The restore
+// runs only for a certified drift measured on that band whose squared
+// force error exceeds the posterior trace. Ethane outer 4 is that case.
+TEST(BandVarianceResolved, RefusedOrOffBandDriftIsNotRewound)
+{
+    using gpr::neb::detail::keptDriftOutsidePosterior;
+    EXPECT_TRUE(keptDriftOutsidePosterior(true, true, 6.49795, 25.7976, 24, 0.0));
+    EXPECT_FALSE(keptDriftOutsidePosterior(false, true, 6.49795, 25.7976, 24, 0.0));
+    EXPECT_FALSE(keptDriftOutsidePosterior(true, false, 6.49795, 25.7976, 24, 0.0));
+    EXPECT_FALSE(keptDriftOutsidePosterior(true, true, 0.1, 0.04, 6, 0.0));
 }
