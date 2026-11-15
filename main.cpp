@@ -3807,6 +3807,7 @@ static int runGprd(int argc, char** argv)
 
 int main(int argc, char** argv)
 {
+    gpr::linalg::pinOpenBlasCoretype(argv);
     // An exception that escapes the driver ends the run with its message
     // and exit status 1, not std::terminate's abort and core dump.
     try {
