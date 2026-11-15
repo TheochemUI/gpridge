@@ -246,6 +246,42 @@ TEST(EndpointConnectivity, RigidRotationIsRemovedFromTheImaginaryMode)
     EXPECT_TRUE(report.connected) << gpr::optim::formatEndpointConnectivity(report);
 }
 
+// A long, low barrier. The transverse curvature is larger than the
+// barrier, so force/λ_max does not cross it before steepest descent
+// stalls. rgmin's L-BFGS has to finish each end inside its ball.
+TEST(EndpointConnectivity, StiffValleyReachesBothMinima)
+{
+    DoubleWell surface;
+    surface.right = 6.0;
+    surface.height = 4.0;
+    const double tolerance = 0.05;
+    const double saddle = 0.5 * (surface.left + surface.right);
+    const auto spec = gpr::optim::spectrumAt(
+        surface.geometry(saddle), surface.masses, 0.01,
+        [&](const Eigen::VectorXd& x, Eigen::VectorXd& gradient) {
+            const auto sample = surface(x);
+            gradient = sample.second;
+            return true;
+        });
+    ASSERT_TRUE(spec.ok);
+    ASSERT_LT(spec.curvature, -spec.resolution) << spec.curvature;
+    const auto report = gpr::optim::reportEndpointConnectivity(
+        surface.geometry(saddle), surface.masses, tolerance,
+        surface.geometry(surface.left), surface.geometry(surface.right),
+        surface.numbers, [&](const Eigen::VectorXd& x) { return surface(x); });
+    EXPECT_TRUE(report.reported) << gpr::optim::formatEndpointConnectivity(report);
+    EXPECT_FALSE(report.ambiguous) << gpr::optim::formatEndpointConnectivity(report);
+    EXPECT_TRUE(report.connected) << gpr::optim::formatEndpointConnectivity(report);
+    EXPECT_LT(report.forward_force, tolerance);
+    EXPECT_LT(report.reverse_force, tolerance);
+    EXPECT_GT(report.forward_calls, 0);
+    EXPECT_GT(report.reverse_calls, 0);
+    EXPECT_LT(std::min(report.forward_reactant, report.reverse_reactant),
+              report.reactant_ball);
+    EXPECT_LT(std::min(report.forward_product, report.reverse_product),
+              report.product_ball);
+}
+
 TEST(EndpointConnectivity, WalksToOneBasinAreNotAConnection)
 {
     DoubleWell surface;
