@@ -29,14 +29,6 @@
 #include "../../linalg/TrainingProduct.h"
 #include "../PhaseTimers.h"
 
-// Eigen 3.4's lapacke.h does not declare the Fortran dsyevr_ entry. Keep
-// the declaration when EIGEN_USE_LAPACKE selects that header.
-extern "C" {
-void dsyevr_(char*, char*, char*, int*, double*, int*, double*, double*, int*,
-             int*, double*, int*, double*, double*, int*, int*, double*, int*,
-             int*, int*, int*);
-}
-
 namespace {
 
 Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> timedSymmetricEigen(
@@ -238,11 +230,6 @@ double symmetricEigenUpperBound(const Eigen::MatrixXd& sym)
 
 class LapackRrrLib {
 public:
-    using dsyevr_t = void (*)(char*, char*, char*, int*, double*, int*,
-                              double*, double*, int*, int*, double*, int*,
-                              double*, double*, int*, int*, double*, int*,
-                              int*, int*, int*);
-
     static LapackRrrLib& instance()
     {
         static LapackRrrLib lib;
@@ -251,7 +238,7 @@ public:
 
     bool available() const noexcept
     {
-        return dsyevr_fn_ != nullptr;
+        return true;
     }
 
     bool allEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
@@ -312,58 +299,38 @@ private:
              int il, int iu, Eigen::VectorXd& evals, Eigen::MatrixXd& evecs,
              int& m) const
     {
-        if (!available()) return false;
+        (void)il;
+        (void)iu;
         if (sym.rows() != sym.cols()) return false;
         if (sym.rows() >
             static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
             return false;
-        char jobz = 'V';
-        char uplo = 'L';
-        char range_arg = range;
-        int n = static_cast<int>(sym.rows());
-        int lda = std::max(1, n);
-        int ldz = std::max(1, n);
-        int il_arg = il;
-        int iu_arg = iu;
-        double vl_arg = vl;
-        double vu_arg = vu;
-        double abstol = 0.0;
-        evals.resize(n);
-        evecs.resize(n, n);
-        std::vector<int> isuppz(static_cast<std::size_t>(std::max(1, 2 * n)));
-
-        // DSYEVR's workspace query returns allocation sizes without reading A.
-        // Populate the matrix only for the eigensolve.
-        Eigen::MatrixXd a(n, n);
-        int lwork = -1;
-        int liwork = -1;
-        int info = 0;
-        double work_query = 0.0;
-        int iwork_query = 0;
-        dsyevr_fn_(&jobz, &range_arg, &uplo, &n, a.data(), &lda, &vl_arg,
-                   &vu_arg, &il_arg, &iu_arg, &abstol, &m, evals.data(),
-                   evecs.data(), &ldz, isuppz.data(), &work_query, &lwork,
-                   &iwork_query, &liwork, &info);
-        if (info != 0) return false;
-
-        lwork = std::max(1, static_cast<int>(std::ceil(work_query)));
-        liwork = std::max(1, iwork_query);
-        std::vector<double> work(static_cast<std::size_t>(lwork));
-        std::vector<int> iwork(static_cast<std::size_t>(liwork));
-        a = sym;
-        info = 0;
-        m = 0;
-        dsyevr_fn_(&jobz, &range_arg, &uplo, &n, a.data(), &lda, &vl_arg,
-                   &vu_arg, &il_arg, &iu_arg, &abstol, &m, evals.data(),
-                   evecs.data(), &ldz, isuppz.data(), work.data(), &lwork,
-                   iwork.data(), &liwork, &info);
-        if (info != 0 || m < 0 || m > n) return false;
-        if (m > 0)
-            gpr::linalg::canonicalizeEigenpairs(evals.head(m), evecs.leftCols(m));
+        const int n = static_cast<int>(sym.rows());
+        // Eigen's blocked reduction, compiled without a BLAS kernel. A range
+        // keeps the same half-open (vl, vu] cut the LAPACK driver used.
+        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(
+            sym.selfadjointView<Eigen::Lower>());
+        if (solver.info() != Eigen::Success) return false;
+        const Eigen::VectorXd& all_evals = solver.eigenvalues();
+        const Eigen::MatrixXd& all_evecs = solver.eigenvectors();
+        std::vector<int> keep;
+        keep.reserve(static_cast<std::size_t>(n));
+        for (int i = 0; i < n; ++i) {
+            const double value = all_evals(i);
+            if (range == 'A' || (value > vl && value <= vu))
+                keep.push_back(i);
+        }
+        m = static_cast<int>(keep.size());
+        evals.resize(m);
+        evecs.resize(n, m);
+        for (int column = 0; column < m; ++column) {
+            evals(column) = all_evals(keep[static_cast<std::size_t>(column)]);
+            evecs.col(column) =
+                all_evecs.col(keep[static_cast<std::size_t>(column)]);
+        }
+        if (m > 0) gpr::linalg::canonicalizeEigenpairs(evals, evecs);
         return true;
     }
-
-    dsyevr_t dsyevr_fn_ = &::dsyevr_;
 
     LapackRrrLib() = default;
 };
@@ -456,12 +423,12 @@ bool fastAllEigenpairs(const linalg::MpiContext& process_group,
         note_eigen();
         return true;
     }
-    // MRRR (dsyevr) on the OpenBLAS team for this process. That count is
-    // the requested team. dsyevd remains the fallback.
+    // Eigen's symmetric eigensolver. The pairs do not follow the OpenBLAS
+    // microkernel. The divide-and-conquer routine is the same solver.
     const bool valid =
         LapackRrrLib::instance().allEigenpairs(sym, evals, evecs);
     if (valid) {
-        if (driver_name != nullptr) *driver_name = "dsyevr";
+        if (driver_name != nullptr) *driver_name = "eigen";
         note_eigen();
         return true;
     }
@@ -507,7 +474,7 @@ bool fastEigenpairsAbove(const linalg::MpiContext& process_group,
     }
     const bool valid =
         LapackRrrLib::instance().eigenpairsAbove(sym, min_eval, evals, evecs);
-    if (valid && driver_name != nullptr) *driver_name = "dsyevr";
+    if (valid && driver_name != nullptr) *driver_name = "eigen";
     return valid;
 }
 

@@ -68,6 +68,55 @@ void solveLeft(const double* factor, double* rhs, std::ptrdiff_t order,
         diagonal.triangularView<Eigen::Upper>().solveInPlace(result);
 }
 
+bool factorLowerGeneral(double* matrix, std::ptrdiff_t stride,
+                        std::ptrdiff_t order)
+{
+    if (order < 0 || (order > 0 && (matrix == nullptr || stride < order)))
+        return false;
+    if (order == 0) return true;
+    using Stride = Eigen::OuterStride<>;
+    Eigen::Map<Eigen::MatrixXd, 0, Stride> mapped(matrix, order, order,
+                                                  Stride(stride));
+    Eigen::MatrixXd dense = Eigen::MatrixXd::Zero(order, order);
+    dense.triangularView<Eigen::Lower>() = mapped.triangularView<Eigen::Lower>();
+    Eigen::LLT<Eigen::Ref<Eigen::MatrixXd>, Eigen::Lower> factor(dense);
+    if (factor.info() != Eigen::Success) return false;
+    mapped.triangularView<Eigen::Lower>() = factor.matrixL();
+    return true;
+}
+
+void solveLeftGeneral(const double* factor, std::ptrdiff_t factor_stride,
+                      bool lower_factor, double* rhs,
+                      std::ptrdiff_t rhs_stride, std::ptrdiff_t order,
+                      std::ptrdiff_t columns)
+{
+    if (order <= 0 || columns <= 0 || factor == nullptr || rhs == nullptr)
+        return;
+    using Stride = Eigen::OuterStride<>;
+    const Eigen::Map<const Eigen::MatrixXd, 0, Stride> triangular(
+        factor, order, order, Stride(factor_stride));
+    Eigen::Map<Eigen::MatrixXd, 0, Stride> result(rhs, order, columns,
+                                                  Stride(rhs_stride));
+    if (lower_factor)
+        triangular.triangularView<Eigen::Lower>().solveInPlace(result);
+    else
+        triangular.transpose()
+            .triangularView<Eigen::Upper>()
+            .solveInPlace(result);
+}
+
+void assignTransposeGram(const double* b, std::ptrdiff_t b_stride, double* c,
+                         std::ptrdiff_t c_stride, std::ptrdiff_t order)
+{
+    if (order <= 0 || b == nullptr || c == nullptr) return;
+    using Stride = Eigen::OuterStride<>;
+    const Eigen::Map<const Eigen::MatrixXd, 0, Stride> left(
+        b, order, order, Stride(b_stride));
+    Eigen::Map<Eigen::MatrixXd, 0, Stride> gram(c, order, order,
+                                                Stride(c_stride));
+    gram.noalias() = left.transpose() * left;
+}
+
 void solveRightUpper(const double* factor, double* rhs, std::ptrdiff_t rows,
                      std::ptrdiff_t order)
 {
