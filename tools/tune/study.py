@@ -307,6 +307,7 @@ def make_study(storage: str, name: str, sampler, pruner=None, directions=None):
 def objective_factory(gprn, train, data, root, library_path, kind: str):
     def objective(trial: optuna.Trial):
         values = suggest(trial)
+        root.mkdir(parents=True, exist_ok=True)
         factors = root / f"trial-{trial.number}.factors"
         write_factors(factors, values)
         calls = 0.0
