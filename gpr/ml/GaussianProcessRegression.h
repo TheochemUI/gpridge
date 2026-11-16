@@ -4272,8 +4272,8 @@ private:
         /// The append border is the same cross operator as a full factor, so
         /// a geodesic summand extends when the saved factor already includes
         /// it. A chart, or a geodesic flag that differs from the saved
-        /// factor, still rebuilds. Anchor, weight, and reference are not
-        /// stored: they cannot admit an append.
+        /// factor, still rebuilds. Immutable chart and heat-kernel identities
+        /// bind the factor to its anchor, weight, and reference path.
         bool manifold_chart = false;
         bool geodesic_heat = false;
         std::shared_ptr<const geometry::InternalCoordinateChart> chart_identity;
