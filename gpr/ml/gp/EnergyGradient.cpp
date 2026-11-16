@@ -667,10 +667,14 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             status == DistributedCovarianceStatus::Assembled;
     }
 #endif
-    if (!covariance_valid || (!distributed_covariance &&
-                              !evaluateTrainingCovarianceMatrixFromGeometry(
-                                  geom, x, x_ind, C, /*serial_per_rank=*/false,
-                                  /*include_constant=*/false))) {
+    const bool placed =
+        covariance_valid && !distributed_covariance &&
+        evaluateTrainingCovarianceInFactorOrderFromGeometry(geom, x, x_ind, C);
+    if (!covariance_valid ||
+        (!distributed_covariance && !placed &&
+         !evaluateTrainingCovarianceMatrixFromGeometry(
+             geom, x, x_ind, C, /*serial_per_rank=*/false,
+             /*include_constant=*/false))) {
         if (profile_energy_split) {
             const double covariance_seconds =
                 reduce_max_seconds(elapsed_seconds(covariance_start));
@@ -681,7 +685,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     if (distributed_covariance) {
         C.resize(0, 0);
     } else {
-        if (hasTrainingPermutation())
+        if (!placed && hasTrainingPermutation())
             C = gpr::permuteSymmetricMatrix(C, training_permutation_);
         if (jitter_sigma2 > 0.) C.diagonal().array() += jitter_sigma2;
     }

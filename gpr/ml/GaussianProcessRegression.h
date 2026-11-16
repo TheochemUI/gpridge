@@ -774,6 +774,22 @@ public:
         return training_geometry_apply_calls_for_testing_;
     }
 
+    /// Noisy training covariance, constant excluded, written directly in
+    /// the factor's observation-tiled order: each pair-local tile entry and
+    /// each diagonal term lands where permuteSymmetricMatrix would move it,
+    /// with the same values. False when the rows have no pair-local
+    /// geometry or no tiled permutation; @p cov_matrix is then unspecified.
+    [[nodiscard]] bool evaluateTrainingCovarianceInFactorOrder(
+        const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+        EigenMatrix& cov_matrix);
+    [[nodiscard]] bool evaluateTrainingCovarianceInFactorOrderFromGeometry(
+        const TrainingKernelGeometry& geom, const EigenMatrix& x,
+        const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix);
+    [[nodiscard]] std::size_t factorOrderAssembliesForTesting() const noexcept
+    {
+        return factor_order_assemblies_for_testing_;
+    }
+
     /// Compute the cached objective-stationarity skip predicate:
     /// ||H^{-1} g_new||, where H is an observed-information Hessian at
     /// the reference theta and g_new is the augmented-set NLML gradient
@@ -3893,6 +3909,7 @@ private:
     mutable std::size_t
         distributed_training_covariance_assemblies_for_testing_ = 0;
     mutable std::size_t training_geometry_apply_calls_for_testing_ = 0;
+    mutable std::size_t factor_order_assemblies_for_testing_ = 0;
     // Warm-start cache for the INLA mode finder. Saved at the exit of a
     // successful computeInlaPosteriorMode and reused as the dest Newton/RFO
     // seed on the next call. Dest rebuilds the Hessian each step; the
