@@ -35,6 +35,7 @@ struct GprnRun {
     int oracle_calls = -1;
     // Coordinates of the last moving atom in every image of the written band.
     std::vector<std::array<double, 3>> moving_atom;
+    std::string band_bytes;
 };
 
 std::string conText(const std::vector<Atom>& atoms, const char* mass,
@@ -106,6 +107,12 @@ GprnRun runGprn(const std::string& name, const std::string& reactant,
     // Coordinate rows carry five fields; the fourth is the fixed flag
     // (0 moves). A later Forces section repeats that shape, so only the
     // coordinate block of each frame is read.
+    {
+        std::ifstream raw(dir / "band.con", std::ios::binary);
+        std::ostringstream bytes;
+        bytes << raw.rdbuf();
+        run.band_bytes = bytes.str();
+    }
     std::ifstream band(dir / "band.con");
     std::vector<std::array<double, 3>> last_moving;
     bool coordinates = false;
@@ -240,6 +247,26 @@ TEST(GprnLennardJones, ArgonPentamerAcquiresAndConverges)
         << run.output;
     EXPECT_TRUE(run.converged) << run.output;
     EXPECT_NEAR(run.barrier, kPentamerBarrier, 1e-3) << run.output;
+}
+
+// Two processes given the same argv make the same oracle calls and write
+// the same band, byte for byte.
+TEST(GprnLennardJones, RepeatedSearchWritesTheSameBand)
+{
+    ASSERT_NE(std::getenv("GPRN_BIN"), nullptr);
+    const auto [reactant, product] = pentamerEndpoints();
+    const std::string argv =
+        "--gp-model-profile chemgp --max-iterations 60 "
+        "--gp-observation-archive off --linalg-threads 1 --kernel-threads 1";
+    const auto first = runGprn("pentamer-repeat", conText(reactant, "39.948", "Ar"),
+                               conText(product, "39.948", "Ar"), argv);
+    const auto second = runGprn("pentamer-repeat", conText(reactant, "39.948", "Ar"),
+                                conText(product, "39.948", "Ar"), argv);
+    ASSERT_EQ(first.status, 0) << first.output;
+    ASSERT_EQ(second.status, 0) << second.output;
+    ASSERT_FALSE(first.band_bytes.empty()) << first.output;
+    EXPECT_EQ(first.oracle_calls, second.oracle_calls);
+    EXPECT_EQ(first.band_bytes, second.band_bytes);
 }
 
 // The default model profile on the pentamer converges to the Berry saddle,
