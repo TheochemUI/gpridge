@@ -110,15 +110,24 @@ int main()
         std::cout << "1D kink: element " << got << " monodromy " << reference << " on " << mesh.nodes() << " nodes\n";
         check(std::abs(got - reference) < 1e-6 * std::abs(reference), "1D kink matches the monodromy");
 
+        // det(M - I) of the 4 x 4 monodromy cancels between entries near e^(beta w),
+        // so the coupled reference uses a shorter period, where double precision
+        // holds it, and must agree with itself on doubling the steps.
+        const double beta2 = 8, width2 = .25;
         const auto V2 = [&](double t) {
-            const double s = bump(t);
+            const double s = sech2((t - beta2 / 2) / width2);
             return Matrix((Matrix(2, 2) << .36 + 3 * s, .8 * s, .8 * s, 1.21 + 1.5 * s).finished());
         };
         const Matrix R2 = (Matrix(2, 2) << .36, 0, 0, 1.21).finished();
-        const double reference2 = logMonodromy(2, beta, V2, 200000) - logMonodromy(2, beta, [&](double) { return R2; }, 200000);
-        const double got2 = ratioOn(mesh, 2, V2, R2);
-        std::cout << "2D coupled kink: element " << got2 << " monodromy " << reference2 << "\n";
-        check(std::abs(got2 - reference2) < 1e-6 * std::abs(reference2), "coupled kink matches the monodromy");
+        const auto reference2At = [&](int steps) {
+            return logMonodromy(2, beta2, V2, steps) - logMonodromy(2, beta2, [&](double) { return R2; }, steps);
+        };
+        const double reference2 = reference2At(200000), doubled = reference2At(400000);
+        check(std::abs(reference2 - doubled) < 1e-9, "the coupled monodromy reference is converged");
+        const double got2 = ratioOn(kinkMesh(beta2, {beta2 / 2}, 4 * width2, .05, .5, 10), 2, V2, R2);
+        std::cout << "2D coupled kink: element " << got2 << " monodromy " << reference2 << " (doubled steps " << doubled
+                  << ")\n";
+        check(std::abs(got2 - reference2) < 1e-7 * std::abs(reference2), "coupled kink matches the monodromy");
     }
 
     // Zero mode removed by bordering equals lim det(J + eps M) / eps.
