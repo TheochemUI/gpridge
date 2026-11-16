@@ -34,19 +34,21 @@ stays enabled.
 
 * Prepare the source archive
 
-The following example uses the existing candidate tag =v0.7.0-rc.1=.
-Use the selected release tag when reproducing a release. From the checkout,
-fetch its tags and download the corresponding source archive into a source cache:
+The example selects the nearest release or candidate tag reachable from the
+checked-out revision. Set =gpr_tag= to the required published tag when
+reproducing a particular release. Fetch the tags and download the matching
+source archive into a source cache:
 
 #+begin_src bash
 git fetch origin --tags
-mkdir -p build/easybuild-sources
-gh api repos/TheochemUI/gpridge/tarball/v0.7.0-rc.1 \
-    > build/easybuild-sources/gpridge-v0.7.0-rc.1.tar.gz
+gpr_tag=$(git describe --tags --abbrev=0)
+gpr_sources="$PWD/build/easybuild-sources"
+gpr_archive="$gpr_sources/gpridge-$gpr_tag.tar.gz"
+gpr_recipe="$gpr_sources/GPRidge-${gpr_tag#v}-foss-2026.1.eb"
+mkdir -p "$gpr_sources"
+gh api "repos/TheochemUI/gpridge/tarball/$gpr_tag" > "$gpr_archive"
 python3 easybuild/generate_easyconfig.py \
-    --tag v0.7.0-rc.1 \
-    --archive build/easybuild-sources/gpridge-v0.7.0-rc.1.tar.gz \
-    --output build/easybuild-sources/GPRidge-0.7.0-rc.1-foss-2026.1.eb
+    --tag "$gpr_tag" --archive "$gpr_archive" --output "$gpr_recipe"
 #+end_src
 
 The printed JSON identifies the checked tag, source commit, project version,
@@ -62,9 +64,10 @@ and CPU target selection. Supply an installation prefix owned by the project
 or user and let eb-local validate its native scratch workspace:
 
 #+begin_src bash
+gpr_recipe=/path/to/the/generated/easyconfig.eb
+gpr_sources=/path/to/transferred/sources
 eb-local --project /path/to/project/software \
-    /path/to/sources/GPRidge-0.7.0-rc.1-foss-2026.1.eb \
-    --robot --rpath --sourcepath=/path/to/sources
+    "$gpr_recipe" --robot --rpath --sourcepath="$gpr_sources"
 #+end_src
 
 The recipe builds the registered Rust test executables before running the
