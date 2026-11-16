@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: MIT
+#include "gpr/quantum/ElementFluctuation.h"
+
+#include <cmath>
+#include <iostream>
+#include <string>
+
+using namespace gpr::quantum::elementfluct;
+namespace {
+int checks = 0;
+void check(bool value, const std::string& what)
+{
+    ++checks;
+    if (!value) throw std::runtime_error("Element fluctuation: " + what);
+}
+
+double logRatio(const Mesh& mesh, Eigen::Index d, const std::function<Matrix(double)>& h,
+                const std::function<Matrix(double)>& reference)
+{
+    const Nodes nodes = meshNodes(mesh);
+    const auto p = assemble(mesh, d, [&](Eigen::Index g) { return h(nodes.tau(g)); });
+    const auto r = assemble(mesh, d, [&](Eigen::Index g) { return reference(nodes.tau(g)); });
+    return logDeterminant(p.operatorMatrix).logAbs - logDeterminant(r.operatorMatrix).logAbs;
+}
+
+// log |det(M - I)| of the 2d-dimensional monodromy of u'' = V(tau) u over one period, RK4.
+double logMonodromy(Eigen::Index d, double period, const std::function<Matrix(double)>& V, int steps)
+{
+    const Eigen::Index n = 2 * d;
+    Matrix Y = Matrix::Identity(n, n);
+    const double h = period / steps;
+    const auto rhs = [&](double t, const Matrix& y) {
+        Matrix f(n, n);
+        f.topRows(d) = y.bottomRows(d);
+        f.bottomRows(d) = V(t) * y.topRows(d);
+        return f;
+    };
+    for (int s = 0; s < steps; ++s) {
+        const double t = s * h;
+        const Matrix k1 = rhs(t, Y), k2 = rhs(t + h / 2, Y + h / 2 * k1), k3 = rhs(t + h / 2, Y + h / 2 * k2),
+                     k4 = rhs(t + h, Y + h * k3);
+        Y += h / 6 * (k1 + 2 * k2 + 2 * k3 + k4);
+    }
+    return std::log(std::abs((Y - Matrix::Identity(n, n)).determinant()));
+}
+
+double sech2(double x)
+{
+    const double c = std::cosh(x);
+    return 1 / (c * c);
+}
+}  // namespace
+
+int main()
+{
+    std::cout << std::unitbuf;
+    // Gauss-Lobatto rule: exact for degree 2p - 1, exact derivative of degree p.
+    for (int p : {2, 5, 12}) {
+        const Lobatto r = lobatto(p);
+        check(std::abs(r.weights.sum() - 2) < 1e-13, "weights sum to the interval length");
+        const double integral = (r.weights.array() * r.nodes.array().pow(2 * p - 2)).sum();
+        check(std::abs(integral - 2. / (2 * p - 1)) < 1e-13, "rule integrates degree 2p - 2 exactly");
+        const Vector f = r.nodes.array().pow(p), df = p * r.nodes.array().pow(p - 1);
+        check((r.derivative * f - df).cwiseAbs().maxCoeff() < 1e-10 * p * p, "derivative matrix is exact for degree p");
+    }
+
+    // Constant curvature: the periodic ratio is [sinh(beta w / 2) / sinh(beta W / 2)]^2 per mode.
+    struct Case {
+        double beta, w, W;
+        Eigen::Index elements;
+        int order;
+    };
+    for (const Case c : {Case{12, 1.3, .7, 16, 10}, Case{300, .87, .38, 96, 12}}) {
+        const double exact = 2 * (std::log(std::sinh(c.beta * c.w / 2)) - std::log(std::sinh(c.beta * c.W / 2)));
+        const double got = logRatio(uniformMesh(c.beta, c.elements, c.order), 1,
+                                    [&](double) { return Matrix::Constant(1, 1, c.w * c.w); },
+                                    [&](double) { return Matrix::Constant(1, 1, c.W * c.W); });
+        std::cout << "beta w " << c.beta * c.w << ": element " << got << " exact " << exact << "\n";
+        check(std::abs(got - exact) < 1e-9 * std::abs(exact), "constant curvature matches the sinh ratio");
+        // Three uncoupled modes add.
+        const Vector w2 = (Vector(3) << c.w * c.w, 1.7, .2).finished(), W2 = (Vector(3) << c.W * c.W, 1.1, .3).finished();
+        double exact3 = 0;
+        for (int a = 0; a < 3; ++a)
+            exact3 += 2 * (std::log(std::sinh(c.beta * std::sqrt(w2(a)) / 2)) - std::log(std::sinh(c.beta * std::sqrt(W2(a)) / 2)));
+        const double got3 = logRatio(uniformMesh(c.beta, c.elements, c.order), 3,
+                                     [&](double) { return Matrix(w2.asDiagonal()); },
+                                     [&](double) { return Matrix(W2.asDiagonal()); });
+        check(std::abs(got3 - exact3) < 1e-9 * std::abs(exact3), "uncoupled modes add");
+        // A mesh graded on an arbitrary point gives the same answer.
+        const double graded = logRatio(kinkMesh(c.beta, {c.beta / 3}, c.beta / 20, c.beta / 200, c.beta / c.elements, c.order),
+                                       1, [&](double) { return Matrix::Constant(1, 1, c.w * c.w); },
+                                       [&](double) { return Matrix::Constant(1, 1, c.W * c.W); });
+        check(std::abs(graded - exact) < 1e-9 * std::abs(exact), "a graded mesh gives the same ratio");
+    }
+
+    // A kink-shaped curvature against the periodic Gel'fand-Yaglom monodromy.
+    {
+        const double beta = 20, W = .6, a = 3, width = .4;
+        const auto bump = [&](double t) { return sech2((t - beta / 2) / width); };
+        const auto V1 = [&](double t) { return Matrix::Constant(1, 1, W * W + a * bump(t)); };
+        const auto R1 = [&](double) { return Matrix::Constant(1, 1, W * W); };
+        const double reference = logMonodromy(1, beta, V1, 200000) - logMonodromy(1, beta, R1, 200000);
+        const Mesh mesh = kinkMesh(beta, {beta / 2}, 4 * width, .2, 2., 10);
+        const double got = logRatio(mesh, 1, V1, R1);
+        std::cout << "1D kink: element " << got << " monodromy " << reference << " on " << mesh.nodes() << " nodes\n";
+        check(std::abs(got - reference) < 1e-8 * std::abs(reference), "1D kink matches the monodromy");
+
+        const auto V2 = [&](double t) {
+            const double s = bump(t);
+            return Matrix((Matrix(2, 2) << .36 + 3 * s, .8 * s, .8 * s, 1.21 + 1.5 * s).finished());
+        };
+        const auto R2 = [&](double) { return Matrix((Matrix(2, 2) << .36, 0, 0, 1.21).finished()); };
+        const double reference2 = logMonodromy(2, beta, V2, 200000) - logMonodromy(2, beta, R2, 200000);
+        const double got2 = logRatio(mesh, 2, V2, R2);
+        std::cout << "2D coupled kink: element " << got2 << " monodromy " << reference2 << "\n";
+        check(std::abs(got2 - reference2) < 1e-8 * std::abs(reference2), "coupled kink matches the monodromy");
+    }
+
+    // Zero mode removed by bordering equals lim det(J + eps M) / eps.
+    {
+        const double beta = 9, k = 2 * std::numbers::pi / beta;
+        const auto u = [&](double t) { return 2 + std::cos(k * t); };
+        const auto V = [&](double t) { return -k * k * std::cos(k * t) / u(t); };
+        const Mesh mesh = uniformMesh(beta, 12, 10);
+        const Nodes nodes = meshNodes(mesh);
+        const Pencil p = assemble(mesh, 1, [&](Eigen::Index g) { return Matrix::Constant(1, 1, V(nodes.tau(g))); });
+        Vector zero(nodes.tau.size());
+        for (Eigen::Index g = 0; g < zero.size(); ++g) zero(g) = u(nodes.tau(g));
+        const PrimedLogDet primed = primedLogDeterminant(p, zero);
+        check(std::abs(primed.norm - 4.5 * beta) < 1e-10 * beta, "B is the mass-weighted norm of the zero mode");
+        const double eps = 1e-7;
+        const LogDet shifted = logDeterminant(Sparse(p.operatorMatrix + eps * p.mass));
+        std::cout << "bordered " << primed.logAbs << " limit " << shifted.logAbs - std::log(eps) << "\n";
+        check(shifted.negative == 0, "the positive zero mode is the lowest");
+        check(std::abs(primed.logAbs - (shifted.logAbs - std::log(eps))) < 1e-5, "bordering equals the shifted limit");
+    }
+    std::cout << checks << " element fluctuation checks passed\n";
+}
