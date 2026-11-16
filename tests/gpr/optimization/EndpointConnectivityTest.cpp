@@ -8,7 +8,9 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <functional>
+#include <sstream>
 #include <utility>
 #include <vector>
 
@@ -888,4 +890,40 @@ TEST(EndpointConnectivity, ModelHessianSkipsTheConfirmedStencil)
     ASSERT_EQ(rejected.second.mode.size(), measured.second.mode.size());
     for (Eigen::Index i = 0; i < measured.second.mode.size(); ++i)
         EXPECT_EQ(rejected.second.mode(i), measured.second.mode(i)) << i;
+
+    // One confirmed direction is not an index. The measured spectrum
+    // still publishes its lowest eigenvalue; the model direction does not.
+    const std::string measured_text =
+        gpr::optim::formatEndpointConnectivity(measured.second);
+    const std::string confirmed_text =
+        gpr::optim::formatEndpointConnectivity(confirmed.second);
+    const std::string rejected_text =
+        gpr::optim::formatEndpointConnectivity(rejected.second);
+    EXPECT_NE(measured_text.find("saddle_curvature="), std::string::npos);
+    EXPECT_EQ(measured_text.find("index not measured"), std::string::npos);
+    EXPECT_EQ(confirmed_text.find("saddle_curvature="), std::string::npos);
+    EXPECT_NE(
+        confirmed_text.find(
+            "Saddle index: descent direction verified; index not measured"),
+        std::string::npos);
+    EXPECT_TRUE(measured.second.saddle_index_measured);
+    EXPECT_FALSE(confirmed.second.saddle_index_measured);
+    EXPECT_TRUE(rejected.second.saddle_index_measured);
+    EXPECT_LT(confirmed.second.directional_curvature, 0.0);
+    const std::filesystem::path record =
+        std::filesystem::temp_directory_path() / "irc_certificate_index.txt";
+    ASSERT_TRUE(gpr::optim::writeIrcCertificate(
+        record.string(), confirmed.second, surface.numbers));
+    std::ifstream in(record);
+    std::stringstream body;
+    body << in.rdbuf();
+    EXPECT_NE(body.str().find("descent direction verified; index not measured"),
+              std::string::npos);
+    gpr::optim::IrcCertificateRecord saved;
+    ASSERT_TRUE(gpr::optim::readIrcCertificate(record.string(), saved));
+    ASSERT_EQ(saved.mode.size(), confirmed.second.mode.size());
+    for (Eigen::Index i = 0; i < saved.mode.size(); ++i)
+        EXPECT_EQ(saved.mode(i), confirmed.second.mode(i)) << i;
+    std::filesystem::remove(record);
+    EXPECT_EQ(rejected_text.find("index not measured"), std::string::npos);
 }
