@@ -26,6 +26,9 @@ allocation where these network requests are permitted. The Cargo cache and
 cbindgen installation live under the allocation's EasyBuild build directory.
 They do not populate a home-directory Cargo cache. The native compiler drives
 Rust linking, and LLVM supplies libclang for header bindings.
+Cargo uses the host certificate bundle for dependency downloads. A site
+bundle can be selected with =CARGO_HTTP_CAINFO=; certificate verification
+stays enabled.
 
 * Prepare the source archive
 
@@ -76,3 +79,4 @@ provenance; a successful native installation also needs its build and test logs.
 - [[https://docs.easybuild.io/version-specific/generic-easyblocks/][EasyBuild generic easyblocks]].
 - [[https://doc.rust-lang.org/cargo/guide/cargo-home.html][Cargo home and cache layout]].
 - [[https://doc.rust-lang.org/cargo/commands/cargo-fetch.html][Locked dependency fetching]].
+- [[https://doc.rust-lang.org/cargo/reference/config.html#httpcainfo][Cargo certificate bundle configuration]].
