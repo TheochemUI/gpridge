@@ -64,6 +64,7 @@
 #include "gpr/linalg/TrainingProduct.h"
 #include "gpr/linalg/TeamFactor.h"
 #include "gpr/ml/PhaseTimers.h"
+#include "gpr/ml/TileOrder.h"
 #include "gpr/neb/GPNEB.h"
 #include "gpr/optimization/EndpointConnectivity.h"
 #include "gpr/neb/LazyPotentialOracle.h"
@@ -497,6 +498,7 @@ struct CliArgs {
     int rff_features = 0;                // --rff-features
     bool gp_local_tier = false;          // --gp-local-tier
     bool use_hssvd_solver = true;        // --gp-hssvd
+    const char* gp_tile_order = nullptr; // --gp-tile-order
     bool use_hssvd_objective_contractions =
         true;  // --gp-hssvd-objective-contractions
     // Spectrum-rank truncation: the fixture kernel carries 99.9
@@ -1119,6 +1121,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "false."},
     {"GP model", "--gp-hssvd <bool>",
      "Use the HS-SVD stable-basis solver. Default true."},
+    {"GP model", "--gp-tile-order <natural|hilbert|morton|peano>",
+     "Curve that orders the configuration tiles of the training Gram, in "
+     "the kernel's length-scaled inverse-distance features. Default hilbert."},
     {"GP model", "--gp-nonperiodic <bool>",
      "Use an isolated molecular GP and band independently of the CON vacuum "
      "box. Exclude molecular rigid rotations in dimer searches. Default "
@@ -1793,6 +1798,7 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.use_delta_method = neb_cfg.use_delta_method;
     a.rff_features = neb_cfg.rff_features;
     a.use_hssvd_solver = neb_cfg.use_hssvd_solver;
+    a.gp_tile_order = gpr::tileOrderCurveName(neb_cfg.tile_order_curve);
     a.use_hssvd_objective_contractions =
         neb_cfg.use_hssvd_objective_contractions;
     a.hssvd_dual_chop_tol = neb_cfg.hssvd_dual_chop_tol;
@@ -2222,6 +2228,7 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--gp-outer-budget-per-image", a.gp_outer_budget_per_image);
     doubleOpt("--gp-variance-spread-factor", a.gp_variance_spread_factor);
     boolOpt("--gp-hssvd", a.use_hssvd_solver);
+    cstrOpt("--gp-tile-order", a.gp_tile_order);
     boolOpt("--gp-hssvd-objective-contractions",
             a.use_hssvd_objective_contractions);
     doubleOpt("--gp-hssvd-dual-chop-tol", a.hssvd_dual_chop_tol);
@@ -2603,6 +2610,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("rff_features", std::to_string(a.rff_features));
     add("gp_local_tier", bstr(a.gp_local_tier));
     add("use_hssvd_solver", bstr(a.use_hssvd_solver));
+    add("gp_tile_order", cstr(a.gp_tile_order));
     add("use_hssvd_objective_contractions",
         bstr(a.use_hssvd_objective_contractions));
     add("hssvd_dual_chop_tol", dstr(a.hssvd_dual_chop_tol));
@@ -3809,6 +3817,9 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.rff_features = cli.rff_features;
     config.local_tier_classic = cli.gp_local_tier;
     config.use_hssvd_solver = cli.use_hssvd_solver;
+    if (cli.gp_tile_order != nullptr &&
+        !gpr::parseTileOrderCurve(cli.gp_tile_order, config.tile_order_curve))
+        rejectFlagValue("--gp-tile-order", cli.gp_tile_order);
     config.use_hssvd_objective_contractions =
         cli.use_hssvd_objective_contractions;
     config.hssvd_dual_chop_tol = cli.hssvd_dual_chop_tol;

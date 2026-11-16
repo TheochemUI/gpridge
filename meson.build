@@ -602,6 +602,7 @@ gpr_optim_sources = files(
     'gpr/ml/GaussianProcessRegression.cpp',
     'gpr/ml/ObservationAcquisition.cpp',
     'gpr/ml/RgminObjective.cpp',
+    'gpr/ml/TileOrder.cpp',
     'gpr/ml/gp/BMA.cpp',
     'gpr/ml/gp/CovarianceAssembly.cpp',
     'gpr/ml/gp/Decompose.cpp',
@@ -2539,6 +2540,7 @@ if get_option('do_install')
             'SCG.inl',
             'ScaleFreeTrustRegion.h',
             'StudentTProcessRegression.h',
+            'TileOrder.h',
             'TrustRadius.h',
         ],
         'gpr/ml/gp': [

@@ -8294,6 +8294,7 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setVarianceConvention(config.variance_convention);
     gp.setHutchinsonProbes(config.hutch_num_probes);
     gp.setHssvdBackend(config.use_hssvd_solver || objective_requires_hssvd);
+    gp.setTileOrderCurve(config.tile_order_curve);
     gp.setHssvdObjectiveContractions(config.use_hssvd_objective_contractions ||
                                      objective_requires_hssvd);
     gp.setHssvdDualChopTolerance(config.hssvd_dual_chop_tol);

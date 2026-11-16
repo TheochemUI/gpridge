@@ -181,8 +181,12 @@ inline StructuredPermutation buildStructuredPermutation(
     return p;
 }
 
+/// @p tile_order lists the geometry rows in the order their tiles appear.
+/// An empty order, or one that does not cover every geometry row once, is
+/// insertion order.
 inline StructuredPermutation buildObservationTiledPermutation(
-    const Eigen::VectorXd& ind_Ddim)
+    const Eigen::VectorXd& ind_Ddim,
+    const std::vector<Eigen::Index>& tile_order = {})
 {
     StructuredPermutation p;
     const Index_t n = static_cast<Index_t>(ind_Ddim.size());
@@ -203,7 +207,21 @@ inline StructuredPermutation buildObservationTiledPermutation(
         return p;
     }
 
-    for (Index_t row = 0; row < block_rows; ++row) {
+    bool ordered = static_cast<Index_t>(tile_order.size()) == block_rows;
+    if (ordered) {
+        std::vector<char> seen(static_cast<std::size_t>(block_rows), 0);
+        for (const Eigen::Index row: tile_order) {
+            if (row < 0 || row >= static_cast<Eigen::Index>(block_rows) ||
+                seen[static_cast<std::size_t>(row)]) {
+                ordered = false;
+                break;
+            }
+            seen[static_cast<std::size_t>(row)] = 1;
+        }
+    }
+    for (Index_t tile = 0; tile < block_rows; ++tile) {
+        const Index_t row =
+            ordered ? static_cast<Index_t>(tile_order[tile]) : tile;
         for (Index_t block = 0; block < n_blocks; ++block) {
             p.perm.push_back(block * block_rows + row);
         }

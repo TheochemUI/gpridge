@@ -231,7 +231,7 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
                                          /*serial_per_rank=*/true,
                                          /*include_constant=*/false);
     }
-    prepareTrainingPermutationLocal(x_ind);
+    prepareTrainingPermutationLocal(x, x_ind);
     Eigen::VectorXd constant_update =
         detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind);
     EigenMatrix C_factor = C_local;
@@ -650,7 +650,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     // (dist_at + per-pair derivatives) was paid once in
     // prepareTrainingKernelGeometry and is just elementwise-applied here.
     const auto covariance_start = std::chrono::steady_clock::now();
-    prepareTrainingPermutation(x_ind);
+    prepareTrainingPermutation(x, x_ind);
     const Eigen::VectorXd constant_update = permuteTrainingVector(
         detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind));
     bool distributed_covariance = false;
@@ -1095,7 +1095,7 @@ void GaussianProcessRegression::
     }
     const Eigen::Index n_geom = channels.rowsPerChannel();
 
-    prepareTrainingPermutation(x_ind);
+    prepareTrainingPermutation(x, x_ind);
     EigenMatrix noisy_cov;
     if (!evaluateTrainingCovarianceMatrixFromGeometry(
             geom, x, x_ind, noisy_cov, /*serial_per_rank=*/false)) {
@@ -1548,7 +1548,7 @@ double GaussianProcessRegression::evaluateLocalNeighborhoodLooEnergy(
 
     // Directional consumers reuse the training permutation, so the objective
     // refreshes its factor layout for the supplied observation rows.
-    prepareTrainingPermutation(x_ind);
+    prepareTrainingPermutation(x, x_ind);
 
     const detail::ObservationChannelLayout channels(x_ind);
     const Eigen::Index n_blocks = channels.channelCount();
@@ -1729,7 +1729,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     // if-statement for sake of unit tests. Otherwise, the matrix C will not be
     // allocated.
     if (!is_training_cov_matrix_evaluated) {
-        prepareTrainingPermutation(x_ind);
+        prepareTrainingPermutation(x, x_ind);
         evaluateTrainingCovarianceMatrix(x, x_ind, C);
         if (hasTrainingPermutation())
             C = gpr::permuteSymmetricMatrix(C, training_permutation_);

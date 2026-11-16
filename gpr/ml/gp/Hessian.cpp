@@ -409,7 +409,7 @@ bool GaussianProcessRegression::assembleHessianInDirections(
         if (!use_hssvd_curvature && total_sigma2 > 0.0) {
             TrainingKernelGeometry geom;
             if (prepareTrainingKernelGeometry(x, x_ind, geom)) {
-                prepareTrainingPermutation(x_ind);
+                prepareTrainingPermutation(x, x_ind);
                 EigenMatrix noisy_cov;
                 if (evaluateTrainingCovarianceMatrixFromGeometry(
                         geom, x, x_ind, noisy_cov,

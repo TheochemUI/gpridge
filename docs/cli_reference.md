@@ -157,6 +157,7 @@ The table includes every `--gp-*` flag and the controls for acquisition, uncerta
 | `--gp-learn-noise <bool>` | bool | false | Learn the likelihood noise as a hyperparameter. Only takes effect under the NLML hyperparameter objective. |
 | `--gp-no-output-norm <bool>` | bool | false | Disable output (energy/force target) normalization. |
 | `--gp-hssvd <bool>` | bool | true | Use the HS-SVD stable-basis solver. |
+| `--gp-tile-order <natural\|hilbert\|morton\|peano>` | string | `hilbert` | Curve that orders the configuration tiles of the training Gram, in the kernel's length-scaled inverse-distance features. A design extended by trailing geometries keeps its order so the factor can be extended. `natural` keeps insertion order. |
 | `--gp-hssvd-objective-contractions <bool>` | bool | true | Use HS-SVD contractions in the hyperparameter objective. |
 | `--gp-hssvd-dual-chop-tol <tol>` | double | 1e-6 | Spectrum-rank truncation tolerance for the dual HS-SVD basis. |
 | `--gp-hssvd-dual-randomized-sketch N` | int | 0 | Randomized sketch size for the dual eigendecomposition; 0 disables sketching. |

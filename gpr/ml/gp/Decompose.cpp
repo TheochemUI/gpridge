@@ -850,7 +850,7 @@ bool GaussianProcessRegression::refreshFullDataPosteriorHssvd()
     // reusing a stale SCG factor.
     hssvd_objective_trace_via_cholesky_ = false;
 
-    prepareTrainingPermutation(R_indices);
+    prepareTrainingPermutation(R_matrix, R_indices);
     if (!factorizeStableBasisFromTraining(R_matrix, R_indices)) return false;
     if (!hssvd_dual_kernel_) return false;
     maybeDiagnoseHssvd();
@@ -2841,7 +2841,7 @@ bool GaussianProcessRegression::reuseSerialFactorIfCurrent(
 bool GaussianProcessRegression::decomposeCovarianceMatrix(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
-    prepareTrainingPermutation(x_ind);
+    prepareTrainingPermutation(x, x_ind);
     const auto timedCholesky = [&](const EigenMatrix& matrix,
                                    EigenMatrix& factor) {
         ++full_cholesky_factorizations_for_testing_;

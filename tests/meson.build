@@ -917,6 +917,7 @@ test_array = [  #
     ['test_rff', files('gpr/ml/RandomFourierFeaturesTest.cpp')],
     ['test_rff_model', files('gpr/ml/RFFModelTest.cpp')],
     ['test_far_field_rff', files('gpr/ml/FarFieldRFFModelTest.cpp')],
+    ['test_tile_order', files('gpr/ml/TileOrderTest.cpp')],
     ['test_trust', files('gpr/ml/TrustRadiusTest.cpp')],
     ['test_principled_nugget', files('gpr/ml/PrincipledNuggetTest.cpp')],
     ['test_block_ownership', files('gpr/ml/BlockOwnershipTest.cpp')],

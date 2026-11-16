@@ -45,6 +45,7 @@
 #include "gpr/auxiliary/ElementPairContactFloor.h"
 #include "gpr/auxiliary/InternalCoordinates.h"
 #include "gpr/linalg/LinalgThreads.h"
+#include "gpr/ml/TileOrder.h"
 #include "gpr/optimization/SketchedHessianH0.h"
 #include "gpr/optimization/StencilIndex.h"
 #include "structures/Structures.h"  // gpr::UncertaintyMode
@@ -721,6 +722,7 @@ struct GPNEBConfig {
     // HS-SVD eigen-form solver backend (#87).
     bool use_hssvd_solver = true;
     bool use_hssvd_objective_contractions = true;
+    gpr::TileOrderCurve tile_order_curve = gpr::TileOrderCurve::Hilbert;
     // chop_tol and dual_lapack_rrr struct defaults are conservative;
     // gprn CLI sets chop_tol=1e-6 and dual_lapack_rrr=true by default
     // (dual route: nobs x nobs instead of N x N, 30% wall saving).

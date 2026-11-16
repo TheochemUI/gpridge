@@ -377,6 +377,89 @@ void GaussianProcessRegression::prepareTrainingPermutationLocal(
         x_ind.size();
 }
 
+void GaussianProcessRegression::prepareTrainingPermutation(
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind)
+{
+#ifdef GPR_LINALG_SCALAPACK
+    (void)x;
+    prepareTrainingPermutation(x_ind);
+#else
+    prepareTrainingPermutationLocal(x, x_ind);
+#endif
+}
+
+void GaussianProcessRegression::prepareTrainingPermutationLocal(
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind)
+{
+    if (x_ind.size() == 0) {
+        prepareTrainingPermutationLocal(x_ind);
+        return;
+    }
+    training_permutation_ =
+        buildObservationTiledPermutation(x_ind, trainingTileOrder(x, x_ind));
+    has_training_permutation_ =
+        static_cast<Eigen::Index>(training_permutation_.perm.size()) ==
+        x_ind.size();
+}
+
+std::vector<Eigen::Index> GaussianProcessRegression::trainingTileOrder(
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind)
+{
+    const detail::ObservationChannelLayout channels(x_ind);
+    const Eigen::Index geometries = channels.rowsPerChannel();
+    if (tile_order_curve_ == TileOrderCurve::Natural ||
+        sexpat_cov_func == nullptr || !channels.valid() || geometries <= 0 ||
+        x.rows() != x_ind.size())
+        return {};
+    const AtomsConfiguration& configuration = sexpat_cov_func->getConfInfo();
+    const Eigen::Index dimensions = 3 * configuration.atoms_mov.type.size();
+    if (dimensions <= 0 || x.cols() < dimensions ||
+        !channels.repeatsCoordinates(x, dimensions))
+        return {};
+    const auto rows = x.topLeftCorner(geometries, dimensions);
+
+    // Only an extended factor keeps the cached tiles. A refactor orders the
+    // design as a fresh model would.
+    const Eigen::Index known = tile_order_geometries_.rows();
+    if (trainingFactorAppendable(geometries) &&
+        tile_order_cached_curve_ == tile_order_curve_ && known > 0 &&
+        known <= geometries && tile_order_geometries_.cols() == dimensions &&
+        static_cast<Eigen::Index>(tile_order_.size()) == known &&
+        (rows.topRows(known).array() == tile_order_geometries_.array()).all()) {
+        std::vector<Eigen::Index> order = tile_order_;
+        for (Eigen::Index row = known; row < geometries; ++row)
+            order.push_back(row);
+        tile_order_geometries_ = rows;
+        tile_order_ = order;
+        return order;
+    }
+
+    const double far_radius = sexpat_cov_func->farFieldRadius();
+    const std::vector<int> pairtypes =
+        InverseDistanceDescriptor::featurePairtypes(configuration, far_radius);
+    const FieldMatrixd& length = sexpat_cov_func->getLengthScaleRef();
+    const Eigen::Index n_length = length.size();
+    const auto features = static_cast<Eigen::Index>(pairtypes.size());
+    if (features == 0 || n_length == 0) return {};
+    Eigen::MatrixXd points(geometries, features);
+    Eigen::VectorXd phi;
+    for (Eigen::Index g = 0; g < geometries; ++g) {
+        const Coord geometry = rows.row(g);
+        InverseDistanceDescriptor::compute(geometry, configuration, phi,
+                                           far_radius);
+        if (phi.size() != features) return {};
+        for (Eigen::Index f = 0; f < features; ++f) {
+            const Eigen::Index pt = n_length == 1 ? 0 : pairtypes[f];
+            if (pt < 0 || pt >= n_length) return {};
+            points(g, f) = phi(f) / length.data()[pt];
+        }
+    }
+    tile_order_ = spaceFillingOrder(points, tile_order_curve_);
+    tile_order_geometries_ = rows;
+    tile_order_cached_curve_ = tile_order_curve_;
+    return tile_order_;
+}
+
 bool GaussianProcessRegression::hasTrainingPermutation() const
 {
     return has_training_permutation_;

@@ -48,6 +48,7 @@
 #include "ModeRefitPolicy.h"
 #include "ObservationAcquisition.h"
 #include "RFFModel.h"  // RFFModel for the layered RFF predict path
+#include "TileOrder.h"
 #include "gp/PairLocalKernel.h"
 #include "gpr/Enums.h"
 #include "gpr/linalg/BackendContext.h"
@@ -1344,6 +1345,16 @@ public:
     [[nodiscard]] int getHutchinsonProbes() const noexcept
     {
         return hutch_num_probes_;
+    }
+
+    /// Curve that orders the configuration tiles of the training Gram.
+    void setTileOrderCurve(TileOrderCurve curve) noexcept
+    {
+        tile_order_curve_ = curve;
+    }
+    [[nodiscard]] TileOrderCurve tileOrderCurve() const noexcept
+    {
+        return tile_order_curve_;
     }
 
     // Select the HS-SVD eigen-form solver backend (#87). Cholesky baselines
@@ -2869,6 +2880,17 @@ protected:
 
     void prepareTrainingPermutation(const Eigen::VectorXd& x_ind);
     void prepareTrainingPermutationLocal(const Eigen::VectorXd& x_ind);
+    /// Tiles follow tileOrderCurve() over the geometries of @p x.
+    void prepareTrainingPermutation(const EigenMatrix& x,
+                                    const Eigen::VectorXd& x_ind);
+    void prepareTrainingPermutationLocal(const EigenMatrix& x,
+                                         const Eigen::VectorXd& x_ind);
+    /// Geometry rows of @p x in tile order. A design that extends the
+    /// previous one by trailing geometries keeps the previous order and
+    /// appends the new rows, so an appended block stays the trailing block
+    /// of the factor.
+    [[nodiscard]] std::vector<Eigen::Index> trainingTileOrder(
+        const EigenMatrix& x, const Eigen::VectorXd& x_ind);
     [[nodiscard]] EigenMatrix permuteTrainingRows(
         const EigenMatrix& input) const;
     [[nodiscard]] Eigen::VectorXd permuteTrainingVector(
@@ -4507,6 +4529,11 @@ protected:
                                 // repetitive rows in R_matrix
     StructuredPermutation training_permutation_;
     bool has_training_permutation_ = false;
+    TileOrderCurve tile_order_curve_ = TileOrderCurve::Hilbert;
+    // The order belongs to these geometries under that curve.
+    TileOrderCurve tile_order_cached_curve_ = TileOrderCurve::Natural;
+    EigenMatrix tile_order_geometries_;
+    std::vector<Eigen::Index> tile_order_;
     Eigen::VectorXd
         energy_and_gradient;  // Vector of combined energy and gradients
     // --- Members for Dynamic History Sizing ---

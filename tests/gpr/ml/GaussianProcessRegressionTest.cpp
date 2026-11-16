@@ -9,6 +9,7 @@
 #include "GaussianProcessRegressionTest.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -16,6 +17,7 @@
 #include <cstring>
 #include <future>
 #include <limits>
+#include <numeric>
 #include <random>
 #include <sstream>
 #include <stdexcept>
@@ -16990,6 +16992,97 @@ TEST_F(GaussianProcessRegressionTest,
     const double tolerance = conditioningTolerance(fresh.L, scale);
     EXPECT_LE((this->C - fresh.C).norm(), tolerance);
     EXPECT_LE((this->L * this->L.transpose() - fresh.C).norm(), tolerance);
+}
+
+namespace {
+
+class TileOrderedRegression : public ExposedRegression {
+public:
+    using gpr::GaussianProcessRegression::trainingTileOrder;
+    using gpr::GaussianProcessRegression::training_permutation_;
+
+    gpr::EigenMatrix naturalCovariance() const
+    {
+        const Eigen::Index n = C.rows();
+        gpr::EigenMatrix natural(n, n);
+        for (Eigen::Index i = 0; i < n; ++i)
+            for (Eigen::Index j = 0; j < n; ++j)
+                natural(training_permutation_.perm[i],
+                        training_permutation_.perm[j]) = C(i, j);
+        return natural;
+    }
+};
+
+void configureTileOrderModel(ExposedRegression& gp,
+                             const gpr::AtomsConfiguration& conf)
+{
+    gpr::GPRSetup setup;
+    setup.jitter_sigma2 = 0.0;
+    gp.setParameters(setup);
+    gp.setHssvdBackend(false);
+    gp.getLikGaussian().setSigma2(1.0e-8);
+    gp.getConstantCovarianceFunction().setConstSigma2(1.0);
+    gp.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    gp.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) = 0.05;
+    gp.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) = 0.02;
+    gp.getSexpAtCovarianceFunction().setMagnSigma2(1.0e-3);
+    gp.getSexpAtCovarianceFunction().setConfInfo(conf);
+}
+
+}  // namespace
+
+TEST_F(GaussianProcessRegressionTest,
+       CurveTileOrderKeepsTheTrailingAppendAndTheFreshCovariance)
+{
+    const Eigen::Index D = x1.cols();
+    const Eigen::Index geometries = 4;
+    const std::array<double, geometries> shifts{0.0, 0.6, 0.15, 0.45};
+    const auto design = [&](Eigen::Index count, gpr::EigenMatrix& x,
+                            Eigen::VectorXd& x_ind) {
+        x.resize((D + 1) * count, D);
+        x_ind.resize((D + 1) * count);
+        for (Eigen::Index channel = 0; channel <= D; ++channel)
+            for (Eigen::Index k = 0; k < count; ++k) {
+                x.row(channel * count + k) = x1.row(0);
+                x(channel * count + k, 0) += shifts[k];
+                x(channel * count + k, 4) -= 0.5 * shifts[k];
+                x_ind(channel * count + k) = static_cast<double>(channel);
+            }
+    };
+    gpr::EigenMatrix prefix, full;
+    Eigen::VectorXd prefix_index, full_index;
+    design(geometries - 1, prefix, prefix_index);
+    design(geometries, full, full_index);
+
+    TileOrderedRegression appended;
+    configureTileOrderModel(appended, conf_info);
+    ASSERT_EQ(appended.tileOrderCurve(), gpr::TileOrderCurve::Hilbert);
+    const std::vector<Eigen::Index> prefix_order =
+        appended.trainingTileOrder(prefix, prefix_index);
+    std::vector<Eigen::Index> insertion(prefix_order.size());
+    std::iota(insertion.begin(), insertion.end(), Eigen::Index{0});
+    ASSERT_NE(prefix_order, insertion);
+
+    ASSERT_TRUE(appended.decomposeCovarianceMatrix(prefix, prefix_index));
+    appended.resetIncrementalCholeskyCountersForTesting();
+    ASSERT_TRUE(appended.decomposeCovarianceMatrix(full, full_index));
+    EXPECT_EQ(appended.incrementalCholeskyUpdatesForTesting(), 1U);
+    EXPECT_EQ(appended.fullCholeskyFactorizationsForTesting(), 0U);
+
+    TileOrderedRegression fresh;
+    configureTileOrderModel(fresh, conf_info);
+    ASSERT_TRUE(fresh.decomposeCovarianceMatrix(full, full_index));
+    const gpr::EigenMatrix expected = fresh.naturalCovariance();
+    const double scale = std::max(appended.C.norm(), fresh.C.norm());
+    const double tolerance = conditioningTolerance(fresh.L, scale);
+    EXPECT_LE((appended.naturalCovariance() - expected).norm(), tolerance);
+    const gpr::EigenMatrix product = appended.L * appended.L.transpose();
+    gpr::EigenMatrix natural_product(product.rows(), product.cols());
+    const auto& perm = appended.training_permutation_.perm;
+    for (Eigen::Index i = 0; i < product.rows(); ++i)
+        for (Eigen::Index j = 0; j < product.cols(); ++j)
+            natural_product(perm[i], perm[j]) = product(i, j);
+    EXPECT_LE((natural_product - expected).norm(), tolerance);
 }
 
 TEST_F(GaussianProcessRegressionTest,
