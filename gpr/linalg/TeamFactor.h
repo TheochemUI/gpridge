@@ -23,6 +23,10 @@ namespace gpr::linalg {
 void teamSolveWallReset();
 void teamAddSolveWall(double seconds);
 
+/// The three kernels below run on configuredLinalgThreads() workers of the
+/// tile pool. Each worker owns whole blocks of Eigen's own blocking, so the
+/// bits do not follow the thread count.
+
 /// C = B^T B for a column-major B. The product is Eigen's blocked product,
 /// compiled without a BLAS kernel, so the bits do not follow OPENBLAS_CORETYPE.
 void teamSymmetricGram(const double* b, std::int64_t ldb, double* c,
