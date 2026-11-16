@@ -377,6 +377,34 @@ private:
     std::chrono::steady_clock::time_point start_;
 };
 
+/// Times one surrogate prediction into predict_seconds and predict_count.
+/// The model's dispatchers and the drivers that wrap them both open one;
+/// only the outermost scope counts.
+class ScopedPredictTimer {
+public:
+    ScopedPredictTimer() noexcept
+        : outermost_(depth_++ == 0), start_(std::chrono::steady_clock::now())
+    {
+        if (outermost_) ++PhaseTimers::predict_count;
+    }
+    ~ScopedPredictTimer()
+    {
+        --depth_;
+        if (outermost_)
+            PhaseTimers::predict_seconds +=
+                std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                              start_)
+                    .count();
+    }
+    ScopedPredictTimer(const ScopedPredictTimer&) = delete;
+    ScopedPredictTimer& operator=(const ScopedPredictTimer&) = delete;
+
+private:
+    static inline int depth_ = 0;
+    bool outermost_ = false;
+    std::chrono::steady_clock::time_point start_;
+};
+
 }  // namespace gpr
 
 #endif  // GPR_ML_PHASE_TIMERS_H_
