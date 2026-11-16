@@ -16,7 +16,9 @@ for this preparation step. Existing outputs with different content are preserved
 
 The recipe uses the verified EESSI 2026.06 tool family: foss 2026.1, Rust 1.94.1,
 LLVM 21.1.8, Meson 1.10.2, Ninja 1.13.2, CMake 4.2.1, pkgconf 2.5.1,
-Eigen 3.4.1 and HDF5 2.1.1. The toolchain supplies FlexiBLAS. The GPRidge
+Eigen 3.4.1, HDF5 2.1.1 and googlebenchmark 1.9.5. Enabling tests also
+builds the benchmark executables, so their library is a build dependency.
+The toolchain supplies FlexiBLAS. The GPRidge
 OpenBLAS switch stays off so its backend libraries are not linked directly.
 The default Eigen build and the ScaLAPACK build have separate recipes.
 

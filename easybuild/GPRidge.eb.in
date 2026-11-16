@@ -22,6 +22,7 @@ builddependencies = [
     ('Rust', '1.94.1'),
     ('LLVM', '21.1.8'),
     ('pkgconf', '2.5.1'),
+    ('googlebenchmark', '1.9.5'),
 ]
 dependencies = [('Eigen', '3.4.1'), ('HDF5', '2.1.1')]
 
