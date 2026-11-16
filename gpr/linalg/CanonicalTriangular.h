@@ -53,6 +53,7 @@
 #include "DistributedState.h"
 #include "FixedOrderKernels.h"
 #include "MemoryBudget.h"
+#include "TeamFactor.h"
 #include "TileParallel.h"
 #include "TrainingProduct.h"
 #include "schemeii/SchemeII.h"
@@ -307,6 +308,7 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
                  const int* desc_t, double* B, const int* desc_b, int n,
                  int ncols, bool lower_rhs)
 {
+    KernelWall wall(KernelWall::Kind::Solve);
     if (n <= 0 || ncols <= 0) return;
     const TileGeometry g = geometryOf(st, desc_t);
     if (desc_b[4] != g.nb || desc_b[5] != g.nb)
@@ -1121,6 +1123,7 @@ inline void choleskyInverseLower(
     std::vector<double>& inverse,
     std::optional<const double*> upper = std::nullopt)
 {
+    KernelWall wall(KernelWall::Kind::Solve);
     const TileGeometry g = geometryOf(st, desc);
     const std::size_t local_size =
         static_cast<std::size_t>(desc[8]) * g.localColumns(n);
@@ -1635,6 +1638,7 @@ inline bool potrfLowerExact(DistributedState& st, const schemeii::Context& ctx,
 inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
                        int n_factored = 0)
 {
+    KernelWall wall(KernelWall::Kind::Factor);
     if (n <= 0) return true;
     if (const auto exact = schemeIIContext())
         return potrfLowerExact(st, *exact, A, desc, n, n_factored);
