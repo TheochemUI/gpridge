@@ -65,6 +65,7 @@ run to another backend.
 
    howto/installation
    howto/hpc
+   howto/easybuild
    howto/eessi_overlay
    howto/gpneb
    howto/tprocess
