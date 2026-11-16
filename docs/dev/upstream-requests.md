@@ -40,8 +40,8 @@ the C ABI (`mi_pbc_cell_from_ase`, `mi_displacement_euclidean_pbc`).
 
 ## linkcell
 
-The cutoff list is on the pinned linkcell `6e9ab441`. A fully open cell
-calls `pairs_open` (`lc_pairs_open`). A periodicity mask calls
+The cutoff list is on the pinned linkcell `2441fd8`, main after PR #7.
+A fully open cell calls `pairs_open` (`lc_pairs_open`). A periodicity mask calls
 `pairs_within_pbc` (`lc_pairs_within_pbc`). Nothing in that crate is
 patched from this tree.
 
