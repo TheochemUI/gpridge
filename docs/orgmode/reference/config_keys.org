@@ -90,7 +90,7 @@ The loader rejects a fraction, an infinity, a NaN or a number outside the range 
 | ~profile_predict_mean~ | bool | ~--profile-predict-mean~ | false | Time-split the mean prediction path. |
 | ~profile_energy_split~ | bool | ~--profile-energy-split~ | false | Time-split the energy prediction path. |
 | ~profile_gradient_split~ | bool | ~--profile-gradient-split~ | false | Time-split the gradient prediction path. |
-| ~hyperparameter_mode~ | string: ~map_lbfgs~, ~lbfgs~, ~bb~, ~scg~, ~inla~, ~rgmin:<method>~ | ~--hyperparameter-mode~ | ~rgmin:lbfgs~ when unset outside a classic profile; ~scg~ for classic profiles | One of ~map_lbfgs~ (or ~lbfgs~, ~bb~), ~scg~, ~inla~, and ~rgmin:<method>~ when rgmin is linked. |
+| ~hyperparameter_mode~ | string: ~map_lbfgs~, ~lbfgs~, ~bb~, ~scg~, ~inla~ | ~--hyperparameter-mode~ | ~rgmin:lbfgs~ when unset outside a classic profile; ~scg~ for classic profiles | One of ~map_lbfgs~ (or ~lbfgs~, ~bb~), ~scg~, ~inla~, and ~rgmin:<method>~ when rgmin is linked. |
 | ~hyperparameter_objective~ | string: ~loo~, ~loocv~, ~loo_cv~, ~blockLoo~, ~block_loo~, ~local-loo~, ~local_loo~, ~nlml~ | ~--hyperparameter-objective~ | ~nlml~ (when unset) | One of ~loo~ (or ~loocv~, ~loo_cv~), ~local-loo~ (or ~local_loo~), ~nlml~. |
 | ~max_iter~ | integer | none | 400 | Iteration limit of the hyperparameter optimizer. Applied when present. |
 | ~tol_func~ | float | none | ~--gp-opt-tol~ | Function tolerance of the hyperparameter optimizer. An explicit ~--gp-opt-tol~ replaces it. |
