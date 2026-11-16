@@ -1758,7 +1758,7 @@ enum class OieRelaxationRestartSource {
 /// The quantities behind bandDiscretizationCertificateHolds, for reporting.
 /// leak_max and residual_max belong to the same neighbour: the one whose
 /// unexplained perpendicular force (residual - leak) is larger. The leak
-/// is |F_along| tan(phi/2) on the band tangent, so it scales with the
+/// is abs(F_along) tan(phi/2) on the band tangent, so it scales with the
 /// slope left at that neighbour when the climb stops; the decision is
 /// residual - leak against the tolerance, not the leak against it.
 struct BandDiscretizationCertificate {
