@@ -36,6 +36,7 @@ configopts = ' '.join([
 # foss supplies FlexiBLAS; its backend libraries are not direct link inputs.
 # The allocation's build directory owns the Cargo cache and build tools.
 local_native_environment = r'''set -euo pipefail;
+unset CONDA_PREFIX;
 export CARGO_HOME="%(builddir)s/cargo-home";
 export PATH="%(builddir)s/native-tools/bin:$PATH";
 export CARGO_BUILD_JOBS="${SLURM_CPUS_PER_TASK:-4}";

@@ -102,6 +102,7 @@ class NativeRecipeTest(unittest.TestCase):
         recipe = self.recipe("eigen")
         for phase in ("preconfigopts", "prebuildopts", "pretestopts", "preinstallopts"):
             with self.subTest(phase=phase):
+                self.assertIn("unset CONDA_PREFIX", recipe[phase])
                 self.assertIn('CARGO_HOME="%(builddir)s/cargo-home"', recipe[phase])
                 subprocess.run(
                     ["bash", "-n", "-c", recipe[phase] + " true"], check=True
