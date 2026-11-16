@@ -215,6 +215,29 @@ TileEvaluator::TileEvaluator(const Geometry& left, const Geometry& right,
     ht_.setZero(group_count, left.dof);
 }
 
+void Geometry::ensureDistanceBlocks() const
+{
+    const Eigen::Index n = n_conf;
+    const Eigen::Index features = static_cast<Eigen::Index>(pairs.size());
+    if (n <= 0 || features <= 0 || q.rows() != n || q.cols() != features)
+        return;
+    const std::size_t slots = static_cast<std::size_t>(n) * static_cast<std::size_t>(n);
+    if (distance_d_.size() == slots && !distance_d_.empty() &&
+        distance_d_.front().size() == features)
+        return;
+    distance_d_.assign(slots, Eigen::VectorXd());
+    distance_block_reuses_ = 0;
+    for (Eigen::Index i = 0; i < n; ++i) {
+        for (Eigen::Index j = 0; j < n; ++j) {
+            Eigen::VectorXd& difference =
+                distance_d_[static_cast<std::size_t>(i * n + j)];
+            difference.resize(features);
+            for (Eigen::Index f = 0; f < features; ++f)
+                difference(f) = q(i, f) - q(j, f);
+        }
+    }
+}
+
 void TileEvaluator::prepare(Eigen::Index i, Eigen::Index j)
 {
     i_ = i;
@@ -224,10 +247,25 @@ void TileEvaluator::prepare(Eigen::Index i, Eigen::Index j)
     ht_.setZero();
     const Eigen::Index n_pairs =
         static_cast<Eigen::Index>(geometry_.pairs.size());
+    const bool same_geometry = &geometry_ == &right_;
+    const Eigen::VectorXd* cached = nullptr;
+    if (same_geometry && geometry_.n_conf > 0 &&
+        geometry_.distance_d_.size() ==
+            static_cast<std::size_t>(geometry_.n_conf) *
+                static_cast<std::size_t>(geometry_.n_conf) &&
+        i >= 0 && j >= 0 && i < geometry_.n_conf && j < geometry_.n_conf) {
+        const Eigen::VectorXd& slot =
+            geometry_.distance_d_[static_cast<std::size_t>(i * geometry_.n_conf + j)];
+        if (slot.size() == n_pairs) {
+            cached = &slot;
+            ++geometry_.distance_block_reuses_;
+        }
+    }
     for (Eigen::Index f = 0; f < n_pairs; ++f) {
         const Pair& pair = geometry_.pairs[static_cast<std::size_t>(f)];
         const double w = weights_.inverse_square(pair.type);
-        const double d = geometry_.q(i, f) - right_.q(j, f);
+        const double d = cached != nullptr ? (*cached)(f)
+                                           : geometry_.q(i, f) - right_.q(j, f);
         s_t_(groupIndex(pair.type)) += w * d * d;
         const double coef = 2.0 * w * d;
         coef_(f) = coef;

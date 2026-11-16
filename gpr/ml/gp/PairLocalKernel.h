@@ -50,6 +50,16 @@ struct Geometry {
     Eigen::MatrixXd q;     ///< n_conf x F
     Eigen::MatrixXd grad;  ///< n_conf x 3F
     bool valid = false;
+    /// q_i - q_j for every configuration pair, filled once. Later kernel
+    /// evaluations read these differences; the weighted sums stay in the
+    /// same order as a fresh subtraction.
+    void ensureDistanceBlocks() const;
+    [[nodiscard]] std::size_t distanceBlockReuses() const noexcept
+    {
+        return distance_block_reuses_;
+    }
+    mutable std::vector<Eigen::VectorXd> distance_d_;
+    mutable std::size_t distance_block_reuses_ = 0;
 };
 
 /// Builds the geometry from the moving-atom coordinates of every

@@ -1021,6 +1021,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     pairlocal::weightsFromLogParameters(
                         grad_geom_theta, grad_geom_handle->pair_local.n_pt);
                 if (weights.valid) {
+                    grad_geom_handle->pair_local.ensureDistanceBlocks();
                     pairlocal::TileEvaluator evaluator(
                         grad_geom_handle->pair_local, weights,
                         pair_derivative_groups);
@@ -1469,6 +1470,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         pairlocal::weightsFromLogParameters(
                             grad_geom_theta, grad_geom_handle->pair_local.n_pt);
                     if (weights.valid) {
+                        grad_geom_handle->pair_local.ensureDistanceBlocks();
                         pairlocal::TileEvaluator evaluator(
                             grad_geom_handle->pair_local, weights,
                             pair_derivative_groups);
@@ -2119,6 +2121,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         pairlocal::weightsFromLogParameters(
                             grad_geom_theta, grad_geom_handle->pair_local.n_pt);
                     if (weights.valid) {
+                        grad_geom_handle->pair_local.ensureDistanceBlocks();
                         pairlocal::TileEvaluator evaluator(
                             grad_geom_handle->pair_local, weights,
                             pair_derivative_groups);

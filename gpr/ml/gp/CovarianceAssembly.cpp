@@ -327,6 +327,7 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
     bool do_reduce, bool serial_per_rank,
     const std::vector<Index_t>* placement = nullptr)
 {
+    local.ensureDistanceBlocks();
     const Index_t n_conf = static_cast<Index_t>(local.n_conf);
     const Index_t tile = static_cast<Index_t>(local.dof) + 1;
     const Index_t n = n_conf * tile;
@@ -1014,6 +1015,7 @@ GaussianProcessRegression::tryPairLocalDirectionalCovariance(
     // One configuration pair writes a disjoint (D+1)^2 tile. n = 10 has
     // 55 pairs, below the fine-grain team threshold, and each pair is the
     // whole probe, so the coarse grain is what scales the team.
+    geom.pair_local.ensureDistanceBlocks();
     std::atomic<int> failed{0};
     backend().local().forEach(
         owned_pairs.size(),
@@ -2154,6 +2156,7 @@ GaussianProcessRegression::assembleTrainingCovarianceDistributedFromGeometry(
     const std::size_t workers =
         std::min(owned.size(),
                  static_cast<std::size_t>(backend().local().concurrency()));
+    geom.pair_local.ensureDistanceBlocks();
     backend().local().forEach(workers, [&](std::size_t worker) {
         pairlocal::TileEvaluator evaluator(geom.pair_local, weights);
         Eigen::MatrixXd block;

@@ -416,6 +416,43 @@ TEST(PairCutoffTest, CachedGeometryMatchesJointCovariance)
     }
 }
 
+TEST(PairCutoffTest, DistanceBlocksAreReusedAcrossPreparations)
+{
+    const auto conf = configuration();
+    gpr::Coord rows(3, 6);
+    rows.row(0) = positions(3.8);
+    rows.row(1) = positions(4.7);
+    rows.row(2) = positions(5.2);
+    gpr::pairlocal::Geometry geometry;
+    ASSERT_TRUE(gpr::pairlocal::buildGeometry(conf, rows, geometry));
+    geometry.ensureDistanceBlocks();
+    Eigen::VectorXd theta(4);
+    theta << std::log(1.2), std::log(0.3), std::log(0.4), std::log(0.5);
+    const auto weights = gpr::pairlocal::weightsFromLogParameters(theta, 3);
+    gpr::pairlocal::TileEvaluator evaluator(geometry, weights);
+    evaluator.prepare(2, 1);
+    Eigen::MatrixXd first;
+    evaluator.tile(0, first);
+    EXPECT_EQ(geometry.distanceBlockReuses(), 1u);
+    evaluator.prepare(2, 1);
+    Eigen::MatrixXd second;
+    evaluator.tile(0, second);
+    EXPECT_EQ(geometry.distanceBlockReuses(), 2u);
+    ASSERT_EQ(first.size(), second.size());
+    EXPECT_EQ(std::memcmp(first.data(), second.data(),
+                          static_cast<std::size_t>(first.size()) * sizeof(double)),
+              0);
+    gpr::pairlocal::Geometry fresh;
+    ASSERT_TRUE(gpr::pairlocal::buildGeometry(conf, rows, fresh));
+    gpr::pairlocal::TileEvaluator live(fresh, weights);
+    live.prepare(2, 1);
+    Eigen::MatrixXd reference;
+    live.tile(0, reference);
+    EXPECT_EQ(std::memcmp(first.data(), reference.data(),
+                          static_cast<std::size_t>(first.size()) * sizeof(double)),
+              0);
+}
+
 TEST(PairCutoffTest,
      PairLocalTilesMatchPeriodicFrozenKernelAndLengthDerivatives)
 {
