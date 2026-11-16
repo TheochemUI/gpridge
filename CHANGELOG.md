@@ -8,6 +8,137 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
+## [0.7.0](https://github.com/TheochemUI/gpridge/tree/v0.7.0) - 2026-11-15
+
+### Added
+
+- Python sdists and wheels take their version from `meson.build` when they are built.
+  `scripts/vendor_sdist_deps.py` downloads the wraps that configure uses and vendors their Cargo crates, and the wheel build does not fetch those crates.
+  cibuildwheel builds manylinux x86_64 and aarch64 wheels and macOS arm64 and x86_64 wheels. Publishing to PyPI is a separate tag or manual job and stays off until the repository is public.
+- R and Julia packages call the C API in `gpr/capi/gpr_optim_c.h`.
+  The R package is `r/gpridge` and the Julia package is `julia/GPRidge.jl`.
+  Neither package reimplements the solvers.
+- The band report carries `certified`, `index` and `n_certificate_calls` in the C API and the Fortran binding.
+  `n_certificate_calls` counts the index certificate and is not part of the search count `oracle_calls_to_convergence`.
+  `gpr_neb_request_index_certificate` asks the next search on the thread to run it.
+- The local band is a C entry, `gpr_neb_search_local`, with the same opaque result handle as the other band searches.
+  A failure leaves its reason in `gpr_last_error_message`.
+  Fortran `gpr_neb_search_local` and Python `gpr_optim.neb.search_local` call that path, and `GPR_NEB_GP_LOCAL` names the mode.
+- The periodic local band mode runs from Python.
+  `NEBMode.GP_LOCAL` and the `gp_local_*` options, the cell, the fixed atoms and the convergence force norm are fields of `GPNEBConfig`, and `gpr_optim.GPLocalBand` takes two ASE endpoints with `FixAtoms` constraints and a calculator.
+  On the Pt(111) heptamer pair of the periodic example with ASE's Morse calculator it converges in 20 calls against 442 for the true-force band, with barriers 1.6e-5 eV apart.
+- The periodic local band runs from C and Fortran.
+  `gpr_neb_search_periodic` and `gpr_neb_search_periodic_potential` take the same handle as the other band entries, `gpr_periodic_band_config_defaults` is the `GPLocalBand` record (uniform springs, a linear path, the whole band under the force tolerance), and the local knobs stay on `gpr_local_band_config_t`.
+  The search does not certify; `gpr_neb_request_index_certificate` does, and the report's `certified`, `index` and `n_certificate_calls` record it.
+  On the Pt(111) heptamer pair the C and Fortran bands match the Python path.
+- `--potential cp2k` reaches CP2K Quickstep through `libcp2k_engine.so`, built with `-Duse_capnp=true`. The plugin hands `CP2KParams` to rgpot's `CP2KPot`, which loads the libcp2k shim `libcp2kc_rgpot.so`. The default deck is PBE with DZVP-MOLOPT-SR-GTH and GTH-PBE at 650/70 Ry, unrestricted, with OT and an outer SCF loop; `--cp2k-eps-scf` (default 1e-9) and `--cp2k-max-scf` (default 30) set its convergence, and a `cp2k` arm of `--potential-config` replaces it. `-Duse_cp2k=enabled` registers `test_cp2k_engine`, a diamond Si8 single point through the arm.
+- `python/gpr_optim/instanton` and the drivers in `bench/instanton_gp` add a spectral instanton for thermal rate constants.
+  The orbit is a cosine series.
+  Newton's method solves the projected Galerkin residual at Clenshaw-Curtis nodes.
+  ln κ comes from five-point Hessians through a dense Hill section.
+  A Sexpat surrogate can supply the Newton curvature.
+  Every trial step is still evaluated with true gradients at every node.
+  `bench/instanton_gp/run10_case.py` certifies ln κ of malonaldehyde with GFN2-xTB at 100 K against the error budget of a half-ring bead instanton (`bench/instanton_gp/reference_ladder.py`).
+  The wheel does not install the package.
+
+### Developer
+
+- A C program that links a library built with clang and `-fsanitize=undefined` needs the C++ driver, which links the C++ part of the UBSan runtime.
+  The install smoke test now links its C example with the C++ driver.
+- Meson fetches readcon-core and readcon-db as the source archives of their pinned commits.
+  It checks each archive against a SHA-256 hash, as it does for toml++.
+  The `Cargo.lock` of each archive pins every crate by its checksum, and cargo builds with `--locked`.
+  The Cap'n Proto check of `c-cpp.yml` builds with `-Duse_readcon=true`.
+  CI therefore compiles readcon-core and runs the tests that read `.con` files.
+  Meson unpacks each archive into a directory named after its commit, such as `subprojects/readcon-core-<commit>/`.
+- The Fortran Muller-Brown example and the Fortran search and handle ownership tests no longer leak under LeakSanitizer.
+  gfortran does not finalize a function result that a defined assignment copies into an array, so the ownership test now assigns the `AtomsConfig` constructor result to a scalar first.
+- The project version comes from the `version` line of `project()` in `meson.build`.
+  `scripts/check_version_sot.py --write` copies it into `pixi.toml`, `towncrier.toml`, `CMakeLists.txt` and the Doxygen project number.
+  Python packages read the version dynamically through meson-python.
+  A new CI job fails when one of these copies, the `CITATION.cff` version or the `.zenodo.json` version disagrees with `meson.build`, or when another file carries a copy of the version.
+- `test_kernel_properties` compares the derivative blocks of the squared-exponential, Matérn 5/2 and Sexpat kernels with finite differences.
+  `-Dwith_fuzzers=true` builds a libFuzzer target with Clang for each configuration file format, `.toml` and Cap'n Proto.
+  A Python test compares the dense GP posterior with scikit-learn and the HS-SVD posterior with the dense one, and a CI job runs the kernel and parser tests and both fuzzers under AddressSanitizer and UndefinedBehaviorSanitizer.
+
+### Changed
+
+- A `.toml` configuration file with a key that gprn does not read, such as a misspelled option, now fails to load with an error that names the key.
+  Before, the loader ignored such a key and the option kept its default.
+- Covering derivative GPs, including cutoff 0 and a self-owned dimer, evaluate exact-NLML directional curvature from pair tiles. The fit cache keeps coordinates only.
+- Pair-spline separations and non-orthogonal CON cells use minimage. An exactly orthogonal CON box stays a diagonal matrix so the 25 Å vacuum box is unchanged.
+- The Hill section of each image rung in `solve_cbe` is chosen by `quadrature.section_ladder`, which doubles it until its own change has halved within half of `kappa_tol`, instead of growing as N // 4; the image ladder takes the other half, `fluctuation_error` is the sum of the two estimates, the result carries `hill_modes`, and a fixed `fluctuation_samples` keeps N // 4.
+- The index certificate of a stopped search is opt-in. `gprd`, `gprn`, the
+  library band entry and the C dimer entry return the geometry whose true
+  force is under tolerance and spend no further evaluation there.
+  `--force-stop-certificate true`, `GPNEBConfig::force_stop_certificate` or
+  a positive `gpr_dimer_report_t::certificate_step` (C ABI 1.5) asks for the
+  Cartesian stencil; `--oracle-stencil` implies it.
+  `gprd` prints the stencil that certified the reported midpoint on its own
+  `Oracle calls (certificate)` line, apart from `Oracle calls (dimer total)`.
+- `solve_cbe` and `solve_instanton` take `kappa_tol`, `fluctuation_samples` (a fixed Hill image count, the previous behaviour) and `max_fluctuation_samples`, and return `fluctuation_samples`, `fluctuation_error` and the ladder under `fluctuation`. `kappa_from_w` takes `modes`, default N // 4, which is the previous 64 at 256 images. `GFN2` takes `accuracy`, and `gfn2.scf_accuracy` derives it from the kappa tolerance; `bench/instanton_gp/malo_case.py` uses both by default.
+
+### Fixed
+
+- A `.toml` configuration file that gives an integer key a float it cannot hold fails to load.
+  The error names the key and says whether the value is not finite, has a fraction or is out of range.
+  Before, a float such as `nimages = 7.8e19` reached an undefined conversion to `int64_t` in toml++.
+  The loader throws `gpr::io::ConfigValueRangeError`, which derives from `std::invalid_argument`.
+  A float for an integer field of `[oracle.parameters]` gets the same check before Cap'n Proto converts it.
+  A whole float within the range of the key, such as `nimages = 7.0`, loads.
+- A `.toml` configuration file with an array element that starts with a terminator, such as the `}` in `a=[}`, or with an incomplete date-time, such as `1987-03-16 1#`, gets a parse error.
+  toml++ 3.4.0 did not expect either, so a build with assertions aborted on it and a build without them had undefined behavior.
+- A bare key with non-ASCII letters in a `.toml` configuration file, such as `bÞҤd_`, gets a parse error instead of reaching an unreachable branch in the toml++ Unicode classifier.
+  toml++ now comes from a wrap that pins the source archive of a commit on the toml++ master branch that fixes the classifier, in place of the vendored toml++ 3.4.0 header.
+- A build with `b_sanitize` now writes the same `-fsanitize=` list into the `Libs` field of `gpr_optim.pc`.
+  A program that links the sanitized library through pkg-config then links the sanitizer runtime as well.
+- A build without `NDEBUG` no longer passes a null pointer to `memset` when the vesin copy in rgpot resets an empty neighbour list.
+  UndefinedBehaviorSanitizer reported that call as a null pointer passed to an argument declared never to be null.
+- An rgpot potential is no longer cast to its derived type before the constructor of that type runs.
+  UndefinedBehaviorSanitizer reported the cast as a downcast of an object that was still a `PotentialBase`.
+- Code that works on an empty Eigen matrix no longer offsets the null data pointer of that matrix or forms a reference from it.
+  Such a matrix can come from a reflected path whose gauge has no constraints, a harmonic path correction without constraint columns or an affine Gaussian jet of rank 0.
+  It can also come from the curvature basis of a single atom or from a Cholesky solve with an empty right-hand side.
+  UndefinedBehaviorSanitizer reported each case.
+- Compensated `--predict-sum` sums each TwoProductFMA expansion in `ExactSum` and rounds once.
+  Classic Sexpat alpha-K energy and force, cutoff Sexpat energy, and eigen `KK'*a` follow that product.
+  `CompensatedSum::addProduct` still sums the same split with Neumaier, and that sum leaves the Ozaki window and the alternating-pi cells.
+- Count covariance assembly once when training delegates to cached geometry.
+  Direct geometry calls and fallback assembly retain their timing scopes.
+- Exact products whose binary64 rounding overflows stay in the long accumulator, so a cancelling pair plus the representable remainder `2^-1074` rounds to that value.
+- Far-field kernels use the same expansion features in streamed and distributed covariance assembly and HS-SVD prediction; changing the radius or expansion reference rebuilds cached training geometry and factors.
+- Fortran local and periodic band searches reject atomic-number arrays that do not match the coordinates before calling the potential.
+- Fresh steering-mode measurements update their common Hessian block and couplings
+  without altering the unmeasured block. Each refresh retains its oracle-call count
+  and uses mass-weighted actions at the actual probe displacement.
+- HS-SVD now conditions the posterior variance and covariance on the jitter as well as on the likelihood variance, at the MAP hyperparameters and in each component of the Laplace and EB mixtures.
+  Its posterior mean and the dense solver already did.
+  Before, the variance described a posterior with less noise than the mean.
+  With a jitter of 1e-6, the HS-SVD variance at a query fell short of the dense one by up to 0.77% at a likelihood variance of 1e-4 and by up to 47.5% at 1e-6.
+- Keep non-finite distances out of trust-boundary projection, stop overflowing cumulative travel, and retain the disabled drift-budget behavior for non-positive radii.
+- Measured index-zero refinement uses curvature resolution in its mass-weighted physical coordinates, including heterogeneous atomic masses.
+- Meson installs `GPNEB.h` and the headers its install closure includes.
+  `#include <gpr_optim/GPNEB.h>` resolves against an installed prefix.
+- Share weak-pair curvature probes across MPI ranks so each geometry is measured once. Probe batches respect the dimer's remaining oracle budget, retain absolute observations, and report an owner's failure collectively.
+- The configuration key reference now says that `band.mode` cannot be `gp_local`, a mode that only the command line accepts.
+- The local band mode (`--nebmode gp_local`) converges on slabs whose free layers slide over fixed ones.
+  A band over fixed atoms keeps its net translation, so every substrate coordinate enters the tangent.
+  The springs of the mode now space the images by the local coordinates and act on them alone (`NEBPath::setSpringCoordinates`), and each round factors the substrate Hessian together with the stiffness the tangent adds across the path, the parallel gradient over the chord length (`NEBPath::tangentStiffness`).
+  With the bare Hessian a full-band step moved the rigid slide of the free slab several times too far: on the Pt(111) heptamer of OptBench two of 13 starts no longer converged and one island start reached another saddle.
+- The potential factory compiles with clang.
+  With clang, a `capnp::word` can be neither copied nor moved, so a `std::vector` of words cannot be resized, and the factory now keeps a Cap'n Proto potential configuration in a `kj::Array<capnp::word>`.
+- The spectral instanton no longer scores the Hill fluctuation determinant on a fixed 256 images (512 at 150 K), whose error on GFN2 is first order in 1/N; the image count now doubles under Richardson extrapolation until the relative tolerance `kappa_tol` on kappa (default 1e-6) is met, and the error estimate is reported.
+- With the HS-SVD solver and the default `Predictive` variance convention, the variance at a training configuration now includes the likelihood variance.
+  The dense solver includes it there, as HS-SVD does at every other point.
+  Before, HS-SVD reported the latent variance alone there.
+- `gpr_dimer_config_defaults` and an unflagged `gprd` now read one parameter block, `applyGprdDimerDefaults`.
+  The C search starts from that block, so the method names, the noise channels and the iteration limits cannot drift from the CLI.
+- `pkg-config --define-prefix` now finds the headers and the library of an install whose libdir is `lib/<triplet>`, such as the Debian and Ubuntu default `lib/x86_64-linux-gnu`.
+  `gpr_optim.pc` gives `includedir` and `libdir` relative to its own directory.
+- A Morse, xtb, tblite, uma or lj setting loaded from TOML is the PotentialConfig arm of that name, and rgpot receives that arm.
+- gprn again loads a platinum `potential.toml` whose `[oracle.parameters.morse]` table sets `de`, `a`, `re` and `cutoff`, and evaluates that Morse potential.
+
+
 ## [0.6.0](https://github.com/TheochemUI/gpridge/tree/v0.6.0) - 2026-11-01
 
 ### Added
