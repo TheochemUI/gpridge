@@ -74,10 +74,20 @@ bool factorLowerGeneral(double* matrix, std::ptrdiff_t stride,
     if (order < 0 || (order > 0 && (matrix == nullptr || stride < order)))
         return false;
     if (order == 0) return true;
+    // A contiguous column-major buffer is factored in place. Eigen's lower
+    // LLT reads and writes only that triangle, so a zero-filled copy is the
+    // same factor and an extra allocation.
+    if (stride == order) {
+        Eigen::Map<Eigen::MatrixXd> mapped(matrix, order, order);
+        Eigen::LLT<Eigen::Ref<Eigen::MatrixXd>, Eigen::Lower> factor(mapped);
+        return factor.info() == Eigen::Success;
+    }
     using Stride = Eigen::OuterStride<>;
     Eigen::Map<Eigen::MatrixXd, 0, Stride> mapped(matrix, order, order,
                                                   Stride(stride));
-    Eigen::MatrixXd dense = Eigen::MatrixXd::Zero(order, order);
+    thread_local Eigen::MatrixXd dense;
+    dense.resize(order, order);
+    dense.setZero();
     dense.triangularView<Eigen::Lower>() = mapped.triangularView<Eigen::Lower>();
     Eigen::LLT<Eigen::Ref<Eigen::MatrixXd>, Eigen::Lower> factor(dense);
     if (factor.info() != Eigen::Success) return false;
