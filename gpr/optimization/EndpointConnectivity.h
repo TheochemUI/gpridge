@@ -10,12 +10,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <fstream>
 #include <functional>
 #include <iomanip>
 #include <limits>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -35,6 +37,14 @@ extern "C" void openblas_set_num_threads(int);
 #endif
 
 namespace gpr::optim {
+
+/// One geometry the oracle has already answered. A later request at
+/// these coordinates, bit for bit, uses this energy and gradient.
+struct KnownOracleRow {
+    Eigen::VectorXd position;
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+};
 
 /// Downhill ends of a saddle, compared with the endpoints after those
 /// endpoints have been relaxed on the same surface.
@@ -660,6 +670,62 @@ struct MinimizerState {
     int calls = 0;
 };
 
+/// Oracle rows held by coordinate bits. A second request for a geometry
+/// already answered returns that energy and gradient and is not another
+/// evaluation. A neighbour, even one ulp away, is a different row.
+struct OracleMemory {
+    struct Key {
+        Eigen::VectorXd position;
+        bool operator==(const Key& other) const
+        {
+            return position.size() == other.position.size() &&
+                   std::memcmp(position.data(), other.position.data(),
+                               sizeof(double) * static_cast<std::size_t>(
+                                                    position.size())) == 0;
+        }
+    };
+    struct KeyHash {
+        std::size_t operator()(const Key& key) const noexcept
+        {
+            const auto* bytes = reinterpret_cast<const unsigned char*>(
+                key.position.data());
+            const std::size_t n =
+                sizeof(double) * static_cast<std::size_t>(key.position.size());
+            std::size_t hash = 14695981039346656037ull;
+            for (std::size_t i = 0; i < n; ++i) {
+                hash ^= bytes[i];
+                hash *= 1099511628211ull;
+            }
+            return hash;
+        }
+    };
+    struct Row {
+        double energy = 0.0;
+        Eigen::VectorXd gradient;
+    };
+    std::unordered_map<Key, Row, KeyHash> rows;
+
+    bool recall(const Eigen::VectorXd& position, double& energy,
+                Eigen::VectorXd& gradient) const
+    {
+        const auto found = rows.find(Key{position});
+        if (found == rows.end()) return false;
+        energy = found->second.energy;
+        gradient = found->second.gradient;
+        return true;
+    }
+
+    void add(const Eigen::VectorXd& position, double energy,
+             const Eigen::VectorXd& gradient)
+    {
+        if (position.size() == 0 || gradient.size() != position.size() ||
+            !position.allFinite() || !gradient.allFinite() ||
+            !std::isfinite(energy))
+            return;
+        rows.emplace(Key{position}, Row{energy, gradient});
+    }
+};
+
 inline rgmin_status_t minimizerValueGradient(void* user,
                                              const DLManagedTensorVersioned* x,
                                              double* value,
@@ -687,7 +753,6 @@ inline rgmin_status_t minimizerValueGradient(void* user,
         state->last_energy = energy;
         state->last_gradient = std::move(force);
         state->have = true;
-        ++state->calls;
     }
     *value = state->last_energy;
     auto* destination = reinterpret_cast<double*>(
@@ -746,7 +811,6 @@ inline RelaxedPoint relaxWithLbfgs(MinimizerState& state, Eigen::VectorXd x,
         rgmin_solver_free(solver);
         return out;
     }
-    ++state.calls;
     state.have = true;
     state.last_x = x;
     state.last_energy = energy;
@@ -794,7 +858,8 @@ EndpointConnectivityReport reportEndpointConnectivity(
     const Eigen::VectorXd& product, const std::vector<int>& atomic_numbers,
     Oracle oracle, RelaxedEndpointCache* cache = nullptr,
     double hessian_step = defaultStencilStep(),
-    const std::function<bool()>* stop = nullptr)
+    const std::function<bool()>* stop = nullptr,
+    const std::vector<KnownOracleRow>* known = nullptr)
 {
     EndpointConnectivityReport report;
     const Eigen::Index dof = saddle.size();
@@ -821,17 +886,27 @@ EndpointConnectivityReport reportEndpointConnectivity(
 
     endpoint_detail::MinimizerState state;
     state.n = dof;
+    endpoint_detail::OracleMemory memory;
+    if (known != nullptr) {
+        for (const KnownOracleRow& row : *known)
+            memory.add(row.position, row.energy, row.gradient);
+    }
     state.oracle = [&](const Eigen::VectorXd& position, double& energy,
                        Eigen::VectorXd& gradient) {
         if (stop != nullptr && (*stop)()) {
             state.stopped = true;
             return false;
         }
+        if (memory.recall(position, energy, gradient)) return true;
         const auto sample = oracle(position);
         energy = sample.first;
         gradient = sample.second;
-        return std::isfinite(energy) && gradient.size() == position.size() &&
-               gradient.allFinite();
+        if (!(std::isfinite(energy) && gradient.size() == position.size() &&
+              gradient.allFinite()))
+            return false;
+        memory.add(position, energy, gradient);
+        ++state.calls;
+        return true;
     };
     const auto gradient_at = [&](const Eigen::VectorXd& position,
                                  Eigen::VectorXd& gradient) {
@@ -840,7 +915,6 @@ EndpointConnectivityReport reportEndpointConnectivity(
             if (!state.stopped) state.failed = true;
             return false;
         }
-        ++state.calls;
         return true;
     };
 
@@ -912,7 +986,6 @@ EndpointConnectivityReport reportEndpointConnectivity(
                     else state.failed = true;
                     break;
                 }
-                state.calls += 2;
                 const double sign = energy_plus < energy_minus ? 1.0 : -1.0;
                 Eigen::VectorXd walked = point.position + sign * kick;
                 double energy = energy_plus < energy_minus ? energy_plus
@@ -930,7 +1003,6 @@ EndpointConnectivityReport reportEndpointConnectivity(
                         else state.failed = true;
                         break;
                     }
-                    ++state.calls;
                     if (!(trial_energy < energy)) break;
                     const double travelled = permutationAwareRmsd(
                         point.position, trial, atomic_numbers);
@@ -1083,7 +1155,6 @@ EndpointConnectivityReport reportEndpointConnectivity(
             else state.failed = true;
             return out;
         }
-        ++state.calls;
         out.energy = energy;
         out.max_force = gpr::forceNorm(
             gradient, ConvergenceNormType::MAX_FORCE_ON_ATOM);
@@ -1139,7 +1210,6 @@ EndpointConnectivityReport reportEndpointConnectivity(
                     else state.failed = true;
                     break;
                 }
-                ++state.calls;
                 const double curvature =
                     2.0 * (trial_energy - energy + slope * step_length) /
                     (step_length * step_length);
@@ -1223,7 +1293,6 @@ EndpointConnectivityReport reportEndpointConnectivity(
                 else state.failed = true;
                 break;
             }
-            state.calls += 2;
             const double side = energy_plus < energy_minus ? 1.0 : -1.0;
             const int before_leave = out.steps;
             out = endpoint_detail::relaxWithLbfgs(
@@ -1349,7 +1418,6 @@ EndpointConnectivityReport reportEndpointConnectivity(
         Eigen::VectorXd gradient(dof);
         if (!state.oracle(position, energy, gradient))
             return std::numeric_limits<double>::quiet_NaN();
-        ++state.calls;
         return energy;
     };
     // Fill only energies the walk did not already take at that
@@ -1375,7 +1443,8 @@ EndpointConnectivityReport reportEndpointConnectivity(
     const Eigen::VectorXd&, const Eigen::VectorXd&, double,
     const Eigen::VectorXd&, const Eigen::VectorXd&, const std::vector<int>&,
     Oracle, RelaxedEndpointCache* = nullptr, double = defaultStencilStep(),
-    const std::function<bool()>* = nullptr)
+    const std::function<bool()>* = nullptr,
+    const std::vector<KnownOracleRow>* = nullptr)
 {
     return {};
 }
