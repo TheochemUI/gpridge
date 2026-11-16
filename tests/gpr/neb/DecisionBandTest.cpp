@@ -63,3 +63,10 @@ TEST(DecisionBand, TinyDriftDoesNotOpenATrustBreak)
     EXPECT_TRUE(gpr::numerics::withinThreshold(1.0 + 1e-12, 1.0));
     EXPECT_FALSE(gpr::numerics::withinThreshold(1.0 + 1e-6, 1.0));
 }
+
+TEST(DecisionBand, OverflowingTravelExceedsAFiniteTrustRadius)
+{
+    const double maximum = std::numeric_limits<double>::max();
+    EXPECT_TRUE(gpr::neb::detail::cumulativeTrustTravelExceeded(
+        {maximum}, {maximum}, maximum));
+}

@@ -4228,7 +4228,8 @@ bool clipImageToOuterTrust(Eigen::VectorXd& positions,
         return false;
     }
     const double dist = trust.distanceToTraining(positions);
-    if (gpr::numerics::withinThreshold(dist, trust_threshold)) return false;
+    if (!std::isfinite(dist) ||
+        gpr::numerics::withinThreshold(dist, trust_threshold)) return false;
 
     const std::vector<int> nearest = trust.kNearestIndices(positions, 1);
     if (nearest.empty()) return false;
@@ -4633,7 +4634,8 @@ bool cumulativeTrustTravelExceeded(
             continue;
         }
         const double total = accumulated + step;
-        if (gpr::numerics::exceedsThreshold(total, trust_threshold)) return true;
+        if (!std::isfinite(total) ||
+            gpr::numerics::exceedsThreshold(total, trust_threshold)) return true;
     }
     return false;
 }
@@ -12007,7 +12009,7 @@ GPNEBResult runGpOieNeb(
             }
             const bool drift_break =
                 !config.eon_inner_mode &&
-                ((config.use_drift_budget &&
+                ((config.use_drift_budget && trust_threshold > 0.0 &&
                   gpr::numerics::exceedsThreshold(max_cumulative_drift,
                                                   trust_threshold) &&
                   max_drift_image > 0) ||
