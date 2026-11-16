@@ -1861,7 +1861,15 @@ double GaussianProcessRegression::kernelNuggetCoefficient(
     if (!principled_nugget_) return 0.0;
     const double kappa =
         kappa_max_ > 1.0 ? kappa_max_ : detail::principledKappaMaxDefault();
-    return detail::computePrincipledNugget(observations, 0, kappa, false);
+    // lambda_max of a unit-diagonal correlation is at most its order, so the
+    // Marchildon–Zingg shift sized for a larger order still bounds every
+    // smaller one. The active-set ceiling is that larger order: it does not
+    // move when a geometry is appended, and the factor's leading block stays
+    // the one already factored. Past the ceiling the shift follows the live
+    // order, which is the only way the bound survives an unbounded set.
+    Eigen::Index basis = observations;
+    if (nugget_observation_ceiling_ > basis) basis = nugget_observation_ceiling_;
+    return detail::computePrincipledNugget(basis, 0, kappa, false);
 }
 
 void GaussianProcessRegression::applyKernelNugget(
