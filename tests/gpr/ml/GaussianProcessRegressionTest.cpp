@@ -1677,6 +1677,79 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       FactorAssemblesTheTiledCovarianceWithoutAPermutedCopy)
+{
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    configurePairLocalModel(*this, cfg, pairLocalTheta());
+    for (const bool nugget: {false, true}) {
+        SCOPED_TRACE(::testing::Message() << "principled nugget " << nugget);
+        // A fresh design per case, so no cached factor can stand in.
+        const PairLocalTrainingSet set =
+            makePairLocalTrainingSet(cfg, 6, nugget ? 29 : 23);
+        this->setPrincipledNugget(nugget);
+        this->prepareTrainingPermutation(set.x_ind);
+        ASSERT_TRUE(this->hasTrainingPermutation());
+
+        gpr::EigenMatrix reference;
+        this->evaluateTrainingCovarianceMatrix(set.x, set.x_ind, reference,
+                                               /*serial_per_rank=*/false,
+                                               /*include_constant=*/false);
+        reference =
+            gpr::permuteSymmetricMatrix(reference, this->training_permutation_);
+        gpr::EigenMatrix placed;
+        ASSERT_TRUE(this->evaluateTrainingCovarianceInFactorOrder(
+            set.x, set.x_ind, placed));
+        ASSERT_EQ(placed.rows(), reference.rows());
+        ASSERT_EQ(placed.cols(), reference.cols());
+        EXPECT_EQ(std::memcmp(placed.data(), reference.data(),
+                              reference.size() * sizeof(double)),
+                  0);
+        if (!nugget) {
+            gpr::EigenMatrix unplaced;
+            this->setPrincipledNugget(true);
+            this->evaluateTrainingCovarianceMatrix(set.x, set.x_ind, unplaced,
+                                                   false, false);
+            this->setPrincipledNugget(false);
+            const Eigen::VectorXd nugget_diagonal = gpr::permuteSymmetricMatrix(
+                                 unplaced, this->training_permutation_)
+                                 .diagonal();
+            ASSERT_TRUE((nugget_diagonal.array() !=
+                         reference.diagonal().array())
+                            .any())
+                << "the principled nugget leaves the diagonal unchanged";
+        }
+
+        // The factor reads the tiled matrix as assembled, and stores the
+        // covariance the permuted copy produced.
+        const auto placements = this->factorOrderAssembliesForTesting();
+        this->resetIncrementalCholeskyCountersForTesting();
+        ASSERT_TRUE(this->decomposeCovarianceMatrix(set.x, set.x_ind));
+        EXPECT_EQ(this->factorOrderAssembliesForTesting(), placements + 1);
+        EXPECT_EQ(this->fullCholeskyFactorizationsForTesting(), 1U);
+        const Eigen::VectorXd constant =
+            this->permuteTrainingVector(gpr::detail::constantCovarianceUpdate(
+                &this->getConstantCovarianceFunction(), set.x_ind));
+        reference.noalias() += constant * constant.transpose();
+        ASSERT_EQ(this->C.rows(), reference.rows());
+        EXPECT_EQ(std::memcmp(this->C.data(), reference.data(),
+                              reference.size() * sizeof(double)),
+                  0);
+
+        TrainingKernelGeometry geometry;
+        ASSERT_TRUE(
+            this->prepareTrainingKernelGeometry(set.x, set.x_ind, geometry));
+        const auto objective_placements =
+            this->factorOrderAssembliesForTesting();
+        EXPECT_TRUE(std::isfinite(this->evaluateEnergyFromGeometry(
+            this->getSexpAtCovarianceFunction().combineParameters(), geometry,
+            set.x, set.x_ind, set.y)));
+        EXPECT_EQ(this->factorOrderAssembliesForTesting(),
+                  objective_placements + 1);
+    }
+    this->setPrincipledNugget(false);
+}
+
+TEST_F(GaussianProcessRegressionTest,
        GroupedPairDerivativesMatchIndependentGeometry)
 {
     const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
