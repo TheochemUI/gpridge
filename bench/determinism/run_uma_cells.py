@@ -75,7 +75,15 @@ def read_cells(path: Path) -> list[str]:
 
 def argv_path(root: Path, cell: str) -> Path:
     suite, name = cell.split("/", 1)
-    return root / "results" / f"gpridge-0.5.0-{suite}-r1" / suite / name / "band" / "gprn.argv.json"
+    return (
+        root
+        / "results"
+        / f"gpridge-0.5.0-{suite}-r1"
+        / suite
+        / name
+        / "band"
+        / "gprn.argv.json"
+    )
 
 
 def rewrite(argv: list[str], root: Path, out_dir: Path) -> list[str]:
@@ -137,7 +145,9 @@ def environment(gprn: Path, prefix: Path) -> dict[str, str]:
     ]
     env = os.environ.copy()
     env["LD_LIBRARY_PATH"] = ":".join(str(p) for p in libs)
-    env["RGPOT_ENGINE_PATH"] = str(gprn.parent / "subprojects/rgpot/CppCore/rgpot/UmaPot")
+    env["RGPOT_ENGINE_PATH"] = str(
+        gprn.parent / "subprojects/rgpot/CppCore/rgpot/UmaPot"
+    )
     env["HDF5_DISABLE_VERSION_CHECK"] = "1"
     for key in THREAD_VARS:
         env[key] = "1"
@@ -156,12 +166,16 @@ def main() -> int:
     ap.add_argument(
         "--zenodo",
         type=Path,
-        default=Path(os.environ.get("GPRIDGE_ZENODO_EXTRACT", "/var/tmp/zenodo/extract")),
+        default=Path(
+            os.environ.get("GPRIDGE_ZENODO_EXTRACT", "/var/tmp/zenodo/extract")
+        ),
     )
     ap.add_argument(
         "--prefix",
         type=Path,
-        default=Path(os.environ.get("GPRIDGE_TORCH_PREFIX", Path.cwd() / ".pixi/envs/scalapack")),
+        default=Path(
+            os.environ.get("GPRIDGE_TORCH_PREFIX", Path.cwd() / ".pixi/envs/scalapack")
+        ),
     )
     args = ap.parse_args()
 
@@ -190,7 +204,9 @@ def main() -> int:
         (out_dir / "cmd.json").write_text(json.dumps(cmd, indent=2))
         t0 = time.monotonic()
         with open(out_dir / "gprn.log", "w") as log:
-            rc = subprocess.run(cmd, cwd=out_dir, env=env, stdout=log, stderr=subprocess.STDOUT).returncode
+            rc = subprocess.run(
+                cmd, cwd=out_dir, env=env, stdout=log, stderr=subprocess.STDOUT
+            ).returncode
         wall = time.monotonic() - t0
         text = (out_dir / "gprn.log").read_text(errors="replace")
         got = parse(text)
