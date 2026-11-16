@@ -305,16 +305,19 @@ bool factorLowerGeneral(double* matrix, std::ptrdiff_t stride,
     if (order < 0 || (order > 0 && (matrix == nullptr || stride < order)))
         return false;
     if (order == 0) return true;
+    const auto factorise = [&](DenseRef lower) {
+        if (run == nullptr) {
+            Eigen::LLT<DenseRef, Eigen::Lower> factor(lower);
+            return factor.info() == Eigen::Success;
+        }
+        return blockedLowerLLT(lower, Items(run, run_context)) == -1;
+    };
     // A contiguous column-major buffer is factored in place. Eigen's lower
     // LLT reads and writes only that triangle, so a zero-filled copy is the
     // same factor and an extra allocation.
     if (stride == order) {
         Eigen::Map<Eigen::MatrixXd> mapped(matrix, order, order);
-        DenseRef factor(mapped);
-        if (run != nullptr)
-            return blockedLowerLLT(factor, Items(run, run_context)) == -1;
-        Eigen::LLT<DenseRef, Eigen::Lower> serial(factor);
-        return serial.info() == Eigen::Success;
+        return factorise(mapped);
     }
     using Stride = Eigen::OuterStride<>;
     Eigen::Map<Eigen::MatrixXd, 0, Stride> mapped(matrix, order, order,
@@ -324,14 +327,7 @@ bool factorLowerGeneral(double* matrix, std::ptrdiff_t stride,
     dense.setZero();
     dense.triangularView<Eigen::Lower>() =
         mapped.triangularView<Eigen::Lower>();
-    if (run == nullptr) {
-        Eigen::LLT<DenseRef, Eigen::Lower> factor(dense);
-        if (factor.info() != Eigen::Success) return false;
-        mapped.triangularView<Eigen::Lower>() = factor.matrixL();
-        return true;
-    }
-    DenseRef factor(dense);
-    if (blockedLowerLLT(factor, Items(run, run_context)) != -1) return false;
+    if (!factorise(dense)) return false;
     mapped.triangularView<Eigen::Lower>() =
         dense.triangularView<Eigen::Lower>();
     return true;
