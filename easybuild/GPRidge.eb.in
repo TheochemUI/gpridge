@@ -40,6 +40,15 @@ unset CONDA_PREFIX;
 export CARGO_HOME="%(builddir)s/cargo-home";
 export PATH="%(builddir)s/native-tools/bin:$PATH";
 export CARGO_BUILD_JOBS="${SLURM_CPUS_PER_TASK:-4}";
+gpr_native_ca_bundle=;
+for gpr_native_ca in "${CARGO_HTTP_CAINFO:-}" "${SSL_CERT_FILE:-}" "${CURL_CA_BUNDLE:-}" /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/cert.pem; do
+    if test -n "$gpr_native_ca" && test -r "$gpr_native_ca"; then
+        gpr_native_ca_bundle=$gpr_native_ca;
+        break;
+    fi;
+done;
+test -n "$gpr_native_ca_bundle";
+export CARGO_HTTP_CAINFO="$gpr_native_ca_bundle";
 gpr_native_llvm_libdir=$("$EBROOTLLVM/bin/llvm-config" --libdir);
 test -d "$gpr_native_llvm_libdir";
 export LIBCLANG_PATH="$gpr_native_llvm_libdir";
