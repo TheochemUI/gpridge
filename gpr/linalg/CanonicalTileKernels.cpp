@@ -34,9 +34,12 @@ constexpr Index kMinParallelOrder = 48;
 
 class Items {
 public:
-    Items(ParallelItems run, void* context) : run_(run), context_(context) {}
+    Items(ParallelItems run, void* context) : run_(run), context_(context) { }
 
-    [[nodiscard]] bool parallel() const noexcept { return run_ != nullptr; }
+    [[nodiscard]] bool parallel() const noexcept
+    {
+        return run_ != nullptr;
+    }
 
     template <class F>
     void operator()(Index count, F& fn) const
@@ -47,9 +50,9 @@ public:
                 fn(i);
             return;
         }
-        run_(context_, count,
-             [](void* f, std::ptrdiff_t i) { (*static_cast<F*>(f))(i); },
-             &fn);
+        run_(
+            context_, count,
+            [](void* f, std::ptrdiff_t i) { (*static_cast<F*>(f))(i); }, &fn);
     }
 
 private:
@@ -66,12 +69,11 @@ private:
 std::vector<Index> alignedStarts(Index extent, Index unit)
 {
     const Index units = (extent + unit - 1) / unit;
-    const Index per_range = std::max<Index>(
-        kMinRangeBlocks, (units + kMaxItems - 1) / kMaxItems);
+    const Index per_range =
+        std::max<Index>(kMinRangeBlocks, (units + kMaxItems - 1) / kMaxItems);
     const Index width = per_range * unit;
     std::vector<Index> starts;
-    for (Index start = 0; start == 0 || start + width <= extent;
-         start += width)
+    for (Index start = 0; start == 0 || start + width <= extent; start += width)
         starts.push_back(start);
     starts.push_back(extent);
     return starts;
@@ -101,14 +103,15 @@ void solvePanelRows(const DenseBlock& A11, DenseBlock& A21, const Items& items)
 // general_matrix_matrix_triangular_product (Lower) for that call, with the
 // same blocking, packing and kernel calls; the column blocks of its
 // diagonal kernel, and the rectangle left of each row block, are items.
-void rankUpdateLower(DenseBlock& A22, const DenseBlock& A21,
-                     const Items& items)
+void rankUpdateLower(DenseBlock& A22, const DenseBlock& A21, const Items& items)
 {
     namespace ei = Eigen::internal;
-    using LhsMapper = ei::const_blas_data_mapper<double, Index, Eigen::ColMajor>;
-    using RhsMapper = ei::const_blas_data_mapper<double, Index, Eigen::RowMajor>;
-    using ResMapper =
-        ei::blas_data_mapper<double, Index, Eigen::ColMajor, Eigen::Unaligned, 1>;
+    using LhsMapper =
+        ei::const_blas_data_mapper<double, Index, Eigen::ColMajor>;
+    using RhsMapper =
+        ei::const_blas_data_mapper<double, Index, Eigen::RowMajor>;
+    using ResMapper = ei::blas_data_mapper<double, Index, Eigen::ColMajor,
+                                           Eigen::Unaligned, 1>;
     using BufferMapper =
         ei::blas_data_mapper<double, Index, Eigen::ColMajor, Eigen::Unaligned>;
     using Aligned = std::vector<double, Eigen::aligned_allocator<double>>;
@@ -130,17 +133,16 @@ void rankUpdateLower(DenseBlock& A22, const DenseBlock& A21,
     const LhsMapper lhs(A21.data(), A21.outerStride());
     const RhsMapper rhs(A21.data(), A21.outerStride());
     const ResMapper res(A22.data(), A22.outerStride());
-    ei::gemm_pack_lhs<double, Index, LhsMapper, Traits::mr,
-                      Traits::LhsProgress, typename Traits::LhsPacket4Packing,
-                      Eigen::ColMajor>
+    ei::gemm_pack_lhs<double, Index, LhsMapper, Traits::mr, Traits::LhsProgress,
+                      typename Traits::LhsPacket4Packing, Eigen::ColMajor>
         pack_lhs;
     ei::gemm_pack_rhs<double, Index, RhsMapper, Traits::nr, Eigen::RowMajor>
         pack_rhs;
     ei::gebp_kernel<double, double, Index, ResMapper, Traits::mr, Traits::nr,
                     false, false>
         gebp;
-    ei::gebp_kernel<double, double, Index, BufferMapper, Traits::mr,
-                    Traits::nr, false, false>
+    ei::gebp_kernel<double, double, Index, BufferMapper, Traits::mr, Traits::nr,
+                    false, false>
         gebp_buffer;
     const double alpha = -1.0;
 
@@ -170,8 +172,8 @@ void rankUpdateLower(DenseBlock& A22, const DenseBlock& A21,
             const double* packed_a = blockA.data() + (task.i2 / mc) * kc * mc;
             if (task.j < 0) {
                 gebp(res.getSubMapper(task.i2, 0), packed_a, blockB.data(),
-                     task.mc, actual_kc, std::min(size, task.i2), alpha, -1,
-                     -1, 0, 0);
+                     task.mc, actual_kc, std::min(size, task.i2), alpha, -1, -1,
+                     0, 0);
                 return;
             }
             // tribb_kernel, one column block of the diagonal block.
@@ -225,8 +227,7 @@ Index blockedLowerLLT(DenseRef& m, const Items& items)
 }
 
 template <class Triangular, class Rhs>
-void solveColumns(const Triangular& triangular, Rhs& result,
-                  const Items& items)
+void solveColumns(const Triangular& triangular, Rhs& result, const Items& items)
 {
     if (!items.parallel() || triangular.rows() < kMinParallelOrder ||
         result.cols() < 2 * kMinRangeBlocks * Traits::nr) {
@@ -324,7 +325,8 @@ bool factorLowerGeneral(double* matrix, std::ptrdiff_t stride,
     thread_local Eigen::MatrixXd dense;
     dense.resize(order, order);
     dense.setZero();
-    dense.triangularView<Eigen::Lower>() = mapped.triangularView<Eigen::Lower>();
+    dense.triangularView<Eigen::Lower>() =
+        mapped.triangularView<Eigen::Lower>();
     if (!factorise(dense)) return false;
     mapped.triangularView<Eigen::Lower>() =
         dense.triangularView<Eigen::Lower>();
@@ -332,10 +334,9 @@ bool factorLowerGeneral(double* matrix, std::ptrdiff_t stride,
 }
 
 void solveLeftGeneral(const double* factor, std::ptrdiff_t factor_stride,
-                      bool lower_factor, double* rhs,
-                      std::ptrdiff_t rhs_stride, std::ptrdiff_t order,
-                      std::ptrdiff_t columns, ParallelItems run,
-                      void* run_context)
+                      bool lower_factor, double* rhs, std::ptrdiff_t rhs_stride,
+                      std::ptrdiff_t order, std::ptrdiff_t columns,
+                      ParallelItems run, void* run_context)
 {
     if (order <= 0 || columns <= 0 || factor == nullptr || rhs == nullptr)
         return;
@@ -358,8 +359,8 @@ void assignTransposeGram(const double* b, std::ptrdiff_t b_stride, double* c,
 {
     if (order <= 0 || b == nullptr || c == nullptr) return;
     using Stride = Eigen::OuterStride<>;
-    const Eigen::Map<const Eigen::MatrixXd, 0, Stride> left(
-        b, order, order, Stride(b_stride));
+    const Eigen::Map<const Eigen::MatrixXd, 0, Stride> left(b, order, order,
+                                                            Stride(b_stride));
     Eigen::Map<Eigen::MatrixXd, 0, Stride> gram(c, order, order,
                                                 Stride(c_stride));
     if (run == nullptr || order < kMinParallelOrder) {
