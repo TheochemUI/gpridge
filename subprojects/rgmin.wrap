@@ -9,6 +9,7 @@ url = https://github.com/OmniPotentRPC/rgmin.git
 # rgmin_lbfgs_pairs_push_rho. rgmin_solver_set_highs_callback wraps
 # the C function in HighsCallback::new inside rgmin.
 revision = 4ee5151f437380ae0f47ea18d289e9e9d0117157
+diff_files = rgmin/scale-cap-comparison.patch
 
 [provide]
 dependency_names = rgmin
