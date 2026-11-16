@@ -1286,8 +1286,7 @@ EscapeSurfaceRun runEscapeSurface(
             ++actual;
             for (int i = 0; i < 9; ++i) F[i] = 0.0;
             double energy = 0.0;
-            const double stiffness[3] = {-2.0, first_order ? 1.0 : -1.0,
-                                         8.0};
+            const double stiffness[3] = {-2.0, first_order ? 1.0 : -1.0, 8.0};
             const int pairs[3][2] = {{0, 1}, {0, 2}, {1, 2}};
             for (int pair = 0; pair < 3; ++pair) {
                 const int a = pairs[pair][0];
@@ -1488,7 +1487,8 @@ TEST(GprdCliTest, AcceptedStencilIsPublishedOnlyByItsMeasurement)
 {
     const auto run = runEscapeSurface(
         [](CliArgs& cli) {
-            cli.oracle_stencil_output = "/tmp/gprd-single-publication-stencil.json";
+            cli.oracle_stencil_output =
+                "/tmp/gprd-single-publication-stencil.json";
         },
         "gpr_optim_single_stencil_publication_test_out.h5", true);
     const auto accepted = run.text.rfind(
