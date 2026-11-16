@@ -48,6 +48,67 @@
 namespace gpr {
 namespace tests {
 
+#ifdef GPR_LINALG_SCALAPACK
+constexpr bool serialFactorPlacement = false;
+#else
+constexpr bool serialFactorPlacement = true;
+#endif
+
+Eigen::MatrixXd conditioningFactor(const GaussianProcessRegression& model,
+                                   const Eigen::MatrixXd& dense)
+{
+#ifdef GPR_LINALG_SCALAPACK
+    (void)dense;
+    return model.wholeRankCachedCholeskyFactor();
+#else
+    (void)model;
+    return dense;
+#endif
+}
+
+double conditioningTolerance(const Eigen::MatrixXd& factor, double scale)
+{
+    if (factor.rows() == 0 || factor.rows() != factor.cols())
+        throw std::invalid_argument("conditioning needs a nonempty square factor");
+    const double floor = std::numeric_limits<double>::min();
+    const double largest =
+        std::max(factor.diagonal().cwiseAbs().maxCoeff(), floor);
+    const double smallest =
+        std::max(factor.diagonal().cwiseAbs().minCoeff(), floor);
+    // kappa(L L^T) is (L_max/L_min)^2. A dense residual is O(n) units in
+    // last place of that condition.
+    const double kappa = (largest / smallest) * (largest / smallest);
+    return static_cast<double>(std::max<Eigen::Index>(factor.rows(), 1)) *
+           kappa * std::numeric_limits<double>::epsilon() *
+           std::max(1.0, scale);
+}
+
+std::size_t fullFactorBuilds(const GaussianProcessRegression& model)
+{
+    return model.fullCholeskyFactorizationsForTesting() +
+           model.distributedTrainingCovarianceAssemblyCallsForTesting();
+}
+
+EigenMatrix diagnosticTrainingCovariance(
+    GaussianProcessRegression& model, const EigenMatrix& dense,
+    const EigenMatrix& rows, const Eigen::VectorXd& indices)
+{
+#ifdef GPR_LINALG_SCALAPACK
+    (void)dense;
+    EigenMatrix covariance;
+    model.evaluateTrainingCovarianceMatrix(rows, indices, covariance,
+                                           /*serial_per_rank=*/true);
+    covariance = model.symmetricMatrixInTrainingFactorLayout(covariance);
+    covariance.diagonal().array() += model.getJitterSigma2();
+    return covariance;
+#else
+    (void)model;
+    (void)rows;
+    (void)indices;
+    return dense;
+#endif
+}
+
 namespace {
 
 template <typename CovFunc>
@@ -1696,13 +1757,19 @@ TEST_F(GaussianProcessRegressionTest,
         reference =
             gpr::permuteSymmetricMatrix(reference, this->training_permutation_);
         gpr::EigenMatrix placed;
-        ASSERT_TRUE(this->evaluateTrainingCovarianceInFactorOrder(
-            set.x, set.x_ind, placed));
-        ASSERT_EQ(placed.rows(), reference.rows());
-        ASSERT_EQ(placed.cols(), reference.cols());
-        EXPECT_EQ(std::memcmp(placed.data(), reference.data(),
-                              reference.size() * sizeof(double)),
-                  0);
+        const bool directly_placed = this->evaluateTrainingCovarianceInFactorOrder(
+            set.x, set.x_ind, placed);
+        EXPECT_EQ(directly_placed, serialFactorPlacement);
+        if (serialFactorPlacement) {
+            ASSERT_TRUE(directly_placed);
+            ASSERT_EQ(placed.rows(), reference.rows());
+            ASSERT_EQ(placed.cols(), reference.cols());
+            EXPECT_EQ(std::memcmp(placed.data(), reference.data(),
+                                  reference.size() * sizeof(double)),
+                      0);
+        } else {
+            EXPECT_FALSE(directly_placed);
+        }
         if (!nugget) {
             gpr::EigenMatrix unplaced;
             this->setPrincipledNugget(true);
@@ -1722,17 +1789,27 @@ TEST_F(GaussianProcessRegressionTest,
         // covariance the permuted copy produced.
         const auto placements = this->factorOrderAssembliesForTesting();
         this->resetIncrementalCholeskyCountersForTesting();
+        const auto factor_builds = fullFactorBuilds(*this);
         ASSERT_TRUE(this->decomposeCovarianceMatrix(set.x, set.x_ind));
-        EXPECT_EQ(this->factorOrderAssembliesForTesting(), placements + 1);
-        EXPECT_EQ(this->fullCholeskyFactorizationsForTesting(), 1U);
+        EXPECT_EQ(this->factorOrderAssembliesForTesting(),
+                  placements + (serialFactorPlacement ? 1U : 0U));
+        EXPECT_EQ(fullFactorBuilds(*this), factor_builds + 1);
         const Eigen::VectorXd constant =
             this->permuteTrainingVector(gpr::detail::constantCovarianceUpdate(
                 &this->getConstantCovarianceFunction(), set.x_ind));
         reference.noalias() += constant * constant.transpose();
-        ASSERT_EQ(this->C.rows(), reference.rows());
-        EXPECT_EQ(std::memcmp(this->C.data(), reference.data(),
-                              reference.size() * sizeof(double)),
-                  0);
+        if (serialFactorPlacement) {
+            ASSERT_EQ(this->C.rows(), reference.rows());
+            EXPECT_EQ(std::memcmp(this->C.data(), reference.data(),
+                                  reference.size() * sizeof(double)),
+                      0);
+        } else {
+            const EigenMatrix factor = conditioningFactor(*this, this->L);
+            ASSERT_EQ(factor.rows(), reference.rows());
+            ASSERT_GT(factor.rows(), 0);
+            const double tolerance = conditioningTolerance(factor, reference.norm());
+            EXPECT_LE((factor * factor.transpose() - reference).norm(), tolerance);
+        }
 
         TrainingKernelGeometry geometry;
         ASSERT_TRUE(
@@ -1743,7 +1820,7 @@ TEST_F(GaussianProcessRegressionTest,
             this->getSexpAtCovarianceFunction().combineParameters(), geometry,
             set.x, set.x_ind, set.y)));
         EXPECT_EQ(this->factorOrderAssembliesForTesting(),
-                  objective_placements + 1);
+                  objective_placements + (serialFactorPlacement ? 1U : 0U));
     }
     this->setPrincipledNugget(false);
 }
@@ -16950,32 +17027,6 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_GT(this->getPhysicalTotalDiagonalRegularization(), 1.0e-5);
 }
 
-Eigen::MatrixXd conditioningFactor(const GaussianProcessRegression& model,
-                                   const Eigen::MatrixXd& dense)
-{
-#ifdef GPR_LINALG_SCALAPACK
-    return model.wholeRankCachedCholeskyFactor();
-#else
-    (void)model;
-    return dense;
-#endif
-}
-
-double conditioningTolerance(const Eigen::MatrixXd& factor, double scale)
-{
-    const double floor = std::numeric_limits<double>::min();
-    const double largest =
-        std::max(factor.diagonal().cwiseAbs().maxCoeff(), floor);
-    const double smallest =
-        std::max(factor.diagonal().cwiseAbs().minCoeff(), floor);
-    // kappa(L L^T) is (L_max/L_min)^2. A dense residual is O(n) units in
-    // last place of that condition.
-    const double kappa = (largest / smallest) * (largest / smallest);
-    return static_cast<double>(std::max<Eigen::Index>(factor.rows(), 1)) *
-           kappa * std::numeric_limits<double>::epsilon() *
-           std::max(1.0, scale);
-}
-
 TEST_F(GaussianProcessRegressionTest,
        BatchedVarianceSolveAgreesWithTheInverseForm)
 {
@@ -17080,9 +17131,18 @@ TEST_F(GaussianProcessRegressionTest, GeodesicAppendAgreesWithAFreshFactor)
     ASSERT_TRUE(this->getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
     ASSERT_TRUE(this->decomposeCovarianceMatrix(prefix, prefix_index));
     this->resetIncrementalCholeskyCountersForTesting();
+    const auto builds_before_append = fullFactorBuilds(*this);
+    const auto distributed_appends = this->distributedFactorAppendsForTesting();
     ASSERT_TRUE(this->decomposeCovarianceMatrix(x1, x1_ind));
-    EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), 1U);
-    EXPECT_EQ(this->fullCholeskyFactorizationsForTesting(), 0U);
+    EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(),
+              serialFactorPlacement ? 1U : 0U);
+    EXPECT_EQ(this->distributedFactorAppendsForTesting(), distributed_appends);
+    EXPECT_EQ(fullFactorBuilds(*this),
+              builds_before_append + (serialFactorPlacement ? 0U : 1U));
+    const EigenMatrix updated_factor = conditioningFactor(*this, this->L);
+    const EigenMatrix updated_covariance =
+        diagnosticTrainingCovariance(*this, this->C, x1, x1_ind);
+    ASSERT_GT(updated_factor.rows(), 0);
 
     ExposedRegression fresh;
     fresh.setParameters(setup);
@@ -17096,11 +17156,15 @@ TEST_F(GaussianProcessRegressionTest, GeodesicAppendAgreesWithAFreshFactor)
     fresh.getSexpAtCovarianceFunction().setConfInfo(conf_info);
     fresh.getSexpAtCovarianceFunction().setGeodesicHeatReferencePath(path, 0.3);
     ASSERT_TRUE(fresh.decomposeCovarianceMatrix(x1, x1_ind));
-    ASSERT_EQ(this->C.rows(), fresh.C.rows());
-    const double scale = std::max(this->C.norm(), fresh.C.norm());
-    const double tolerance = conditioningTolerance(conditioningFactor(fresh, fresh.L), scale);
-    EXPECT_LE((this->C - fresh.C).norm(), tolerance);
-    EXPECT_LE((this->L * this->L.transpose() - fresh.C).norm(), tolerance);
+    const EigenMatrix fresh_factor = conditioningFactor(fresh, fresh.L);
+    const EigenMatrix fresh_covariance =
+        diagnosticTrainingCovariance(fresh, fresh.C, x1, x1_ind);
+    ASSERT_EQ(updated_covariance.rows(), fresh_covariance.rows());
+    ASSERT_EQ(updated_factor.rows(), fresh_covariance.rows());
+    const double scale = std::max(updated_covariance.norm(), fresh_covariance.norm());
+    const double tolerance = conditioningTolerance(fresh_factor, scale);
+    EXPECT_LE((updated_covariance - fresh_covariance).norm(), tolerance);
+    EXPECT_LE((updated_factor * updated_factor.transpose() - fresh_covariance).norm(), tolerance);
 }
 
 TEST_F(GaussianProcessRegressionTest,
@@ -17168,22 +17232,23 @@ TEST_F(GaussianProcessRegressionTest,
     this->evaluateEnergyAndGradient(inputs.w, x1, x1_ind, inputs.y, reference);
     const auto builds_after_reference = PhaseTimers::geometry_builds;
     EXPECT_EQ(builds_after_reference - builds_before, 1u);
-    const auto factorizations = this->fullCholeskyFactorizationsForTesting();
+    const auto factorizations = fullFactorBuilds(*this);
     ASSERT_GE(factorizations, 1U);
     ASSERT_TRUE(std::isfinite(reference.energy));
     ASSERT_EQ(reference.gradient.size(), inputs.w.size());
 
     const double reused_energy =
         this->evaluateEnergy(inputs.w, x1, x1_ind, inputs.y);
-    EXPECT_EQ(this->fullCholeskyFactorizationsForTesting(), factorizations);
-    EXPECT_EQ(this->serialFactorReusesForTesting(), 1U);
+    EXPECT_EQ(fullFactorBuilds(*this), factorizations);
+    EXPECT_EQ(this->serialFactorReusesForTesting(),
+              serialFactorPlacement ? 1U : 0U);
     EXPECT_EQ(PhaseTimers::geometry_builds, builds_after_reference);
     EXPECT_DOUBLE_EQ(reused_energy, reference.energy);
 
     Eigen::VectorXd reused_gradient;
     ASSERT_TRUE(this->evaluateGradientAfterEnergy(inputs.w, x1, x1_ind,
                                                   inputs.y, reused_gradient));
-    EXPECT_EQ(this->fullCholeskyFactorizationsForTesting(), factorizations);
+    EXPECT_EQ(fullFactorBuilds(*this), factorizations);
     EXPECT_EQ(PhaseTimers::geometry_builds, builds_after_reference);
     const double tolerance = conditioningTolerance(
         conditioningFactor(*this, this->L),
@@ -17233,20 +17298,29 @@ TEST_F(GaussianProcessRegressionTest,
         ASSERT_TRUE(model.decomposeCovarianceMatrix(
             append ? prefix : x1, append ? prefix_index : x1_ind));
         model.resetIncrementalCholeskyCountersForTesting();
+        const auto builds_before_change = fullFactorBuilds(model);
         model.getSexpAtCovarianceFunction().setGeodesicHeatReferencePath(path,
                                                                          0.6);
         fresh.getSexpAtCovarianceFunction().setGeodesicHeatReferencePath(path,
                                                                          0.6);
         ASSERT_TRUE(model.decomposeCovarianceMatrix(x1, x1_ind));
+        const EigenMatrix changed_factor = conditioningFactor(model, model.L);
+        const EigenMatrix changed_covariance =
+            diagnosticTrainingCovariance(model, model.C, x1, x1_ind);
+        ASSERT_GT(changed_factor.rows(), 0);
         ASSERT_TRUE(fresh.decomposeCovarianceMatrix(x1, x1_ind));
+        const EigenMatrix fresh_factor = conditioningFactor(fresh, fresh.L);
+        const EigenMatrix fresh_covariance =
+            diagnosticTrainingCovariance(fresh, fresh.C, x1, x1_ind);
         EXPECT_EQ(model.serialFactorReusesForTesting(), 0U);
         EXPECT_EQ(model.incrementalCholeskyUpdatesForTesting(), 0U);
-        EXPECT_EQ(model.fullCholeskyFactorizationsForTesting(), 1U);
-        ASSERT_EQ(model.C.rows(), fresh.C.rows());
-        for (Eigen::Index column = 0; column < model.C.cols(); ++column) {
-            for (Eigen::Index row = column; row < model.C.rows(); ++row) {
-                EXPECT_DOUBLE_EQ(model.C(row, column), fresh.C(row, column));
-                EXPECT_DOUBLE_EQ(model.L(row, column), fresh.L(row, column));
+        EXPECT_EQ(fullFactorBuilds(model), builds_before_change + 1);
+        ASSERT_EQ(changed_covariance.rows(), fresh_covariance.rows());
+        ASSERT_EQ(changed_factor.rows(), fresh_factor.rows());
+        for (Eigen::Index column = 0; column < changed_covariance.cols(); ++column) {
+            for (Eigen::Index row = column; row < changed_covariance.rows(); ++row) {
+                EXPECT_DOUBLE_EQ(changed_covariance(row, column), fresh_covariance(row, column));
+                EXPECT_DOUBLE_EQ(changed_factor(row, column), fresh_factor(row, column));
             }
         }
     }
