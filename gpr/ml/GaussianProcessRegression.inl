@@ -154,9 +154,12 @@ GaussianProcessRegression::applyCovarianceFunction(
         // tuple writes to disjoint blocks of Ktemp via assignBlockToMatrix.
         // Per-iteration work buffers are firstprivate. On a distributed
         // reduce the team stays off so the owner ids stay in loop order.
-#if (defined(GPR_OPENMP_LOCAL_ORACLE) || defined(USE_OPENMP)) && defined(_OPENMP)
-#pragma omp parallel for schedule(dynamic) if (assembly_team && omp_get_max_threads() > 1 && uDdim.size() >= 4096)   \
-    firstprivate(x_loc_1, x_loc_2, dims1, dims2, Kdf, Kdf2, D)  \
+#if (defined(GPR_OPENMP_LOCAL_ORACLE) || defined(USE_OPENMP)) && \
+    defined(_OPENMP)
+#pragma omp parallel for schedule(                                 \
+        dynamic) if (assembly_team && omp_get_max_threads() > 1 && \
+                         uDdim.size() >= 4096)                     \
+    firstprivate(x_loc_1, x_loc_2, dims1, dims2, Kdf, Kdf2, D)     \
     shared(Ktemp, cov_func, x, ind_Ddim, uDdim, x_loc_0, _mpi_blk)
 #endif
         for (Index_t n = 0; n < uDdim.size(); ++n) {
@@ -2662,9 +2665,8 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
         std::vector<uint8_t> block_ok(owned.size(), 1);
         std::atomic<std::size_t> resolved{0};
         const std::size_t workers = std::max<std::size_t>(
-            1, std::min(owned.size(),
-                        static_cast<std::size_t>(
-                            backend().local().concurrency())));
+            1, std::min(owned.size(), static_cast<std::size_t>(
+                                          backend().local().concurrency())));
         if (!owned.empty()) {
             backend().local().forEach(workers, [&](std::size_t worker) {
                 FieldMatrixd block_first, block_second, block_kernel;
@@ -2696,10 +2698,11 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
 
                     bool ok = false;
                     if (block.derivative_options == 0) {
-                        ok = sexpat_cov_func
-                                 ->calculateDirectionalCovarianceMatrixFromGeometry(
-                                     *kernel, *distances, theta, direction,
-                                     block_first, block_second);
+                        ok =
+                            sexpat_cov_func
+                                ->calculateDirectionalCovarianceMatrixFromGeometry(
+                                    *kernel, *distances, theta, direction,
+                                    block_first, block_second);
                     } else if (block.derivative_options ==
                                OptionsForGradCalculation::D1) {
                         ok =

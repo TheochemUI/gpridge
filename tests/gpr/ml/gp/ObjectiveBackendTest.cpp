@@ -20,8 +20,8 @@ namespace {
 
 class ProbeGP : public gpr::GaussianProcessRegression {
 public:
-    using gpr::GaussianProcessRegression::C;
     using gpr::GaussianProcessRegression::backend;
+    using gpr::GaussianProcessRegression::C;
     using gpr::GaussianProcessRegression::evaluateGradientWithGeometry;
     using gpr::GaussianProcessRegression::L;
     using gpr::GaussianProcessRegression::trainingSolver;
@@ -215,7 +215,8 @@ TEST(ObjectiveBackend,
     ASSERT_EQ(krylov.gp.lastObjectiveBackend(),
               gpr::GaussianProcessRegression::ObjectiveBackend::Dense);
     EXPECT_EQ(krylov.gp.objectivePlan().order, -1);
-    ASSERT_EQ(krylov.gp.wholeRankCachedCholeskyFactor().rows(), krylov.y.size());
+    ASSERT_EQ(krylov.gp.wholeRankCachedCholeskyFactor().rows(),
+              krylov.y.size());
 #else
     ASSERT_EQ(krylov.gp.lastObjectiveBackend(),
               gpr::GaussianProcessRegression::ObjectiveBackend::Krylov);
@@ -259,8 +260,10 @@ TEST(ObjectiveBackend, PlanFollowsNoiseAndToleranceAtOneOrder)
     const Evaluation loose_again = evaluate(loose);
     EXPECT_DOUBLE_EQ(tight_again.energy, tight_first.energy);
     EXPECT_DOUBLE_EQ(loose_again.energy, loose_first.energy);
-    EXPECT_TRUE((tight_again.gradient.array() == tight_first.gradient.array()).all());
-    EXPECT_TRUE((loose_again.gradient.array() == loose_first.gradient.array()).all());
+    EXPECT_TRUE(
+        (tight_again.gradient.array() == tight_first.gradient.array()).all());
+    EXPECT_TRUE(
+        (loose_again.gradient.array() == loose_first.gradient.array()).all());
     EXPECT_EQ(tight.gp.lastObjectiveBackend(),
               gpr::GaussianProcessRegression::ObjectiveBackend::Dense);
     EXPECT_EQ(loose.gp.lastObjectiveBackend(),
