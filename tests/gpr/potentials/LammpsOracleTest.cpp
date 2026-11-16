@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 // LAMMPS as the gpridge oracle. The force test compares liblammps_engine.so
@@ -22,6 +22,7 @@
 #include "gpr/potentials/EnginePotential.h"
 #include "gpr/potentials/EngineRegistry.h"
 #include "readcon-core.h"
+#include "readcon-core.hpp"
 
 namespace {
 
@@ -303,7 +304,17 @@ TEST(LammpsOracle, NebConvergesOnTheKnownBarrier)
     std::string line;
     std::vector<double> xs;
     std::vector<int> flags;
+    bool coordinates = false;
     while (std::getline(con, line)) {
+        if (line.rfind("Coordinates of", 0) == 0) {
+            coordinates = true;
+            continue;
+        }
+        if (line.find(" of Component") != std::string::npos) {
+            coordinates = false;
+            continue;
+        }
+        if (!coordinates) continue;
         std::istringstream row(line);
         double x = 0, y = 0, z = 0;
         int fixed = -1;
@@ -390,25 +401,24 @@ TEST(LammpsOracle, SingleComponentPathKeepsFrozenAtomsAndEnergy)
                                 (dir / "path.con").string()});
     ASSERT_TRUE(proc.code == 0 || proc.code == 2) << proc.out << proc.err;
 
-    uintptr_t n_frames = 0;
-    readcon::RKRConFrame** frames = readcon::rkr_read_all_frames(
-        (dir / "path.con").string().c_str(), &n_frames);
-    ASSERT_NE(frames, nullptr) << proc.out;
-    ASSERT_GE(n_frames, 3u) << proc.out;
-    for (uintptr_t i = 0; i < n_frames; ++i) {
-        EXPECT_TRUE(std::isfinite(readcon::rkr_frame_energy(frames[i])))
-            << proc.out;
-        EXPECT_NE(readcon::rkr_frame_neb_bead(frames[i]),
-                  static_cast<uint64_t>(-1));
-        EXPECT_EQ(readcon::rkr_frame_neb_band(frames[i]), 0u);
-        char* meta = readcon::rkr_frame_metadata_json(frames[i]);
+    const readcon::Trajectory band(dir / "path.con", false);
+    ASSERT_GE(band.size(), 3u) << proc.out;
+    for (std::size_t i = 0; i < band.size(); ++i) {
+        const readcon::ConFrame frame = band.at(i);
+        const readcon::RKRConFrame* raw = frame.get_handle();
+        EXPECT_TRUE(std::isfinite(readcon::rkr_frame_energy(raw))) << proc.out;
+        EXPECT_TRUE(std::isfinite(readcon::rkr_frame_fmax(raw))) << proc.out;
+        EXPECT_NE(readcon::rkr_frame_neb_bead(raw), static_cast<uint64_t>(-1));
+        EXPECT_EQ(readcon::rkr_frame_neb_band(raw), 0u);
+        char* meta = readcon::rkr_frame_metadata_json(raw);
         ASSERT_NE(meta, nullptr);
         const std::string json(meta);
         readcon::rkr_free_string(meta);
         EXPECT_NE(json.find("\"energy\""), std::string::npos) << json;
         EXPECT_NE(json.find("\"neb_bead\""), std::string::npos) << json;
+        EXPECT_NE(json.find("\"role\""), std::string::npos) << json;
 
-        readcon::CFrame* cf = readcon::rkr_frame_to_c_frame(frames[i]);
+        readcon::CFrame* cf = readcon::rkr_frame_to_c_frame(raw);
         ASSERT_NE(cf, nullptr);
         ASSERT_EQ(cf->num_atoms, 3u);
         int frozen = 0;
@@ -427,6 +437,5 @@ TEST(LammpsOracle, SingleComponentPathKeepsFrozenAtomsAndEnergy)
         EXPECT_EQ(moving, 1);
         readcon::free_c_frame(cf);
     }
-    readcon::free_rkr_frame_array(frames, n_frames);
     std::filesystem::remove_all(dir);
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 #ifndef GPR_NEB_PAIRSPLINEMODEL_H_
@@ -155,6 +155,7 @@ private:
     Eigen::Index n_moving_;
     Eigen::VectorXd frozen_;
     gpr::geometry::PairBox box_;
+    std::array<double, 9> cell_{};
     double r_min_;
     double r_cut_;
     double h_;
@@ -167,11 +168,13 @@ private:
     // Moving coordinates followed by the frozen ones, so a pair's partner
     // is one offset whichever kind it is.
     mutable std::vector<double> xall_;
-    // Orthorhombic cells take an inline minimum image in the list build.
-    bool orthorhombic_ = false;
-    std::array<double, 3> edge_{};
     mutable int list_builds_ = 0;
     mutable double list_seconds_ = 0.0;
+    // 0 unknown, 1 cell list, 2 direct pairs. Chosen on the first periodic
+    // rebuild: the cell list only when it returns the same pairs and the
+    // same minimum-image shifts, and its neighbourhood is smaller than
+    // half the cell. The direct list otherwise.
+    mutable int list_method_ = 0;
 
 public:
     int listBuilds() const noexcept

@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 #include "ReadConLoader.h"
 
 #include <algorithm>
-#include <cmath>
 #include <fstream>
 #include <iostream>
 #include <map>
 #include <sstream>
 #include <stdexcept>
+#ifdef USE_READCON_DB
+#include <filesystem>
+
+#include "readcon-db.h"
+#endif
 
 #include "../../data_types/EigenHelpers.h"
 #include "../../gpr/Enums.h"
@@ -235,45 +239,16 @@ void initializeAtomsConfiguration(
 std::array<double, 9> cellMatrixFromLengthsAndAngles(
     const std::array<double, 3>& cell, const std::array<double, 3>& angles)
 {
-    std::array<double, 9> m{};
-
-    // Exactly-90-degree cells keep the bit-exact diagonal box. The
-    // trig path leaves cos(pi/2) leftovers (~1e-15) that would
-    // otherwise look like a MIC lattice.
-    if (angles[0] == 90.0 && angles[1] == 90.0 && angles[2] == 90.0) {
-        m[0] = cell[0];
-        m[4] = cell[1];
-        m[8] = cell[2];
-        return m;
+    // An angle that compares equal to 90 is an exact zero cosine, so
+    // the 25 A Baker box stays the diagonal cellIsVacuumBox recognises.
+    mi_cell box{};
+    if (mi_cell_from_con_box_exact(cell.data(), angles.data(), &box) != 0) {
+        const char* msg = mi_last_error();
+        throw std::invalid_argument(msg ? std::string(msg)
+                                        : "minimage: con box failed");
     }
-
-    const double alpha = angles[0] * M_PI / 180.0;
-    const double beta = angles[1] * M_PI / 180.0;
-    const double gamma = angles[2] * M_PI / 180.0;
-
-    const double cos_alpha = std::cos(alpha);
-    const double cos_beta = std::cos(beta);
-    const double cos_gamma = std::cos(gamma);
-    const double sin_gamma = std::sin(gamma);
-
-    m[0] = cell[0];
-
-    m[3] = cell[1] * cos_gamma;
-    m[4] = cell[1] * sin_gamma;
-
-    m[6] = cell[2] * cos_beta;
-
-    if (std::abs(sin_gamma) < 1e-12) {
-        m[7] = 0.0;
-        m[8] = cell[2] * sin(beta);
-        return m;
-    }
-
-    m[7] = cell[2] * (cos_alpha - cos_beta * cos_gamma) / sin_gamma;
-
-    const double cz_sq = cell[2] * cell[2] - m[6] * m[6] - m[7] * m[7];
-    m[8] = std::sqrt(std::max(0.0, cz_sq));
-    return m;
+    return {box.ax, box.ay, box.az, box.bx, box.by,
+            box.bz, box.cx, box.cy, box.cz};
 }
 
 void setCellDimensionsFromLengthsAndAngles(const std::array<double, 3>& cell,
@@ -346,10 +321,6 @@ void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
         std::cerr << "ReadConLoader: frame declares a velocities section; "
                      "the GP drivers are static (dimer / NEB) and the "
                      "velocity data is not used\n";
-    if (frame.has_forces)
-        std::cerr << "ReadConLoader: frame declares a forces section; the "
-                     "stored forces are not used (the oracle re-evaluates "
-                     "every geometry)\n";
 
     R_init = atoms_config.positions;
     setCellDimensionsFromLengthsAndAngles(
@@ -400,6 +371,34 @@ void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
     }
 
     initializeAtomsConfiguration(R_init, parameters, atomtypes, atoms_config);
+}
+#endif
+
+#ifdef USE_READCON_DB
+std::size_t ingestConDirectory(const std::string& corpus_dir,
+                               const std::string& tree)
+{
+    namespace fs = std::filesystem;
+    fs::create_directories(corpus_dir);
+    readcon_db::Corpus corpus(corpus_dir.c_str());
+    std::vector<fs::path> files;
+    for (const auto& entry: fs::recursive_directory_iterator(tree)) {
+        if (!entry.is_regular_file()) continue;
+        if (entry.path().extension() != ".con") continue;
+        files.push_back(entry.path());
+    }
+    std::sort(files.begin(), files.end());
+    std::size_t ingested = 0;
+    for (const auto& file: files) {
+        uint32_t n = 0;
+        const int status = rkrdb_append_trajectory(
+            corpus.id(), static_cast<uint64_t>(ingested + 1),
+            file.string().c_str(), &n);
+        if (status != RKRDB_OK || n == 0)
+            throw std::runtime_error("ingest failed for " + file.string());
+        ++ingested;
+    }
+    return ingested;
 }
 #endif
 

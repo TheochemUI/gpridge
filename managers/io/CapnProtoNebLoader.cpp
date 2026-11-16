@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 // Reader adapters share the same mappings for binary and TOML configuration.

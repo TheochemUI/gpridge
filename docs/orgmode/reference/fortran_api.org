@@ -123,31 +123,31 @@ Dimer search configuration. Field order matches gpr_dimer_config_t; the initiali
 
 #+begin_src fortran
 real(c_double) :: dimer_sep = 0.01d0
-real(c_double) :: T_dimer = 0.01d0
+real(c_double) :: T_dimer = 0.1d0
 integer(c_int) :: conv_norm = 0
 real(c_double) :: T_anglerot_init = 0.0873d0
-integer(c_int) :: num_iter_initrot = 0
-real(c_double) :: T_anglerot_gp = 0.2d0
-integer(c_int) :: num_iter_rot_gp = 10
+integer(c_int) :: num_iter_initrot = 6
+real(c_double) :: T_anglerot_gp = 0.01d0
+integer(c_int) :: num_iter_rot_gp = 0
 integer(c_int) :: initrot_nogp = 0
 real(c_double) :: step_length = 0.1d0
-real(c_double) :: max_step_length = 0.2d0
+real(c_double) :: max_step_length = 0.05d0
 real(c_double) :: disp_max = 0.5d0
-real(c_double) :: ratio_at_limit = 0.4d0
-integer(c_int) :: num_bigiter = 100
-integer(c_int) :: num_iter = 500
-integer(c_int) :: num_bigiter_initloc = 1
-integer(c_int) :: num_bigiter_initparam = 2
-integer(c_int) :: islarge_num_iter = 1
+real(c_double) :: ratio_at_limit = 2.0d0 / 3.0d0
+integer(c_int) :: num_bigiter = 300
+integer(c_int) :: num_iter = 200
+integer(c_int) :: num_bigiter_initloc = 0
+integer(c_int) :: num_bigiter_initparam = 0
+integer(c_int) :: islarge_num_iter = 2
 integer(c_int) :: eval_image1 = 0
-integer(c_int) :: divisor_T_dimer_gp = 0
+integer(c_int) :: divisor_T_dimer_gp = 10
 integer(c_int) :: use_prune = 0
 integer(c_int) :: start_prune_at = 10
-integer(c_int) :: nprune_vals = 3
+integer(c_int) :: nprune_vals = 4
 real(c_double) :: prune_threshold = 0.5d0
 real(c_double) :: cell(9) = 0.0d0
-real(c_double) :: gp_sigma2 = 1.0d-8
-real(c_double) :: gp_jitter = 1.0d-5
+real(c_double) :: gp_sigma2 = 1.0d-5
+real(c_double) :: gp_jitter = 1.0d-4
 integer(c_int) :: gp_max_iter = 400
 integer(c_int) :: uncertainty_mode = 0
 real(c_double) :: variance_accept_tau = 0.0d0
@@ -156,7 +156,7 @@ integer(c_int) :: use_psis_laplace = 0
 integer(c_int) :: use_psis_deterministic = 1
 integer(c_int) :: use_delta_method = 0
 integer(c_int) :: use_zbl_prior_mean = 0
-integer(c_int) :: report_level = 0
+integer(c_int) :: report_level = 2
 integer(c_int) :: es_use_adaptive_threshold = 0
 real(c_double) :: es_threshold = 1.2d0
 real(c_double) :: es_adaptive_A = 1.3d0
@@ -212,6 +212,66 @@ integer(c_int) :: dimer_ran = 0
 integer(c_int) :: dimer_converged = 0
 integer(c_long) :: dimer_oracle_calls = 0
 integer(c_long) :: mmf_bursts = 0
+integer(c_int) :: certified = 0
+integer(c_int) :: index = 0
+integer(c_long) :: n_certificate_calls = 0
+#+end_src
+
+** ~LocalBandConfig~
+
+Local-band knobs (gpr_local_band_config_t). The initializers are gpr_local_band_config_defaults(), which LocalBandConfig() returns.
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran
+real(c_double) :: fraction = 0.1d0
+real(c_double) :: radius = 0.0d0
+integer(c_int) :: window = 16
+real(c_double) :: trust = 0.3d0
+integer(c_int) :: inner_max = 20
+integer(c_int) :: refit_iters = 0
+real(c_double) :: inner_tol_factor = 0.5d0
+integer(c_int) :: phase = 1
+integer(c_int) :: refit_every = 4
+real(c_double) :: noise = 1.0d-3
+real(c_double) :: pair_cutoff = 9.5d0
+real(c_double) :: pair_spacing = 0.0d0
+real(c_double) :: far_trust = 0.5d0
+real(c_double) :: far_refresh = 0.05d0
+integer(c_int) :: initial_sweep = 1
+integer(c_int) :: batch = 1
+integer(c_int) :: batch_growth = 8
+integer(c_int) :: batch_max = 3
+integer(c_int) :: sweep_images = 0
+integer(c_int) :: jacobi = 0
+real(c_double) :: grow_radius = 3.0d0
+integer(c_int) :: safeguard = 1
+integer(c_int) :: keep_memory = 1
+integer(c_int) :: residual = 1
+real(c_double) :: pair_split = 7.0d0
+real(c_double) :: pair_tail_refresh = 0.0d0
+integer(c_int) :: cycles = 2
+integer(c_int) :: sweep = 0
+integer(c_int) :: force_stop_certificate = 0
+real(c_double) :: certificate_step = 0.0d0
+#+end_src
+
+** ~PeriodicBandConfig~
+
+Periodic local band (gpr_periodic_band_config_t). The initializers are gpr_periodic_band_config_defaults(), which PeriodicBandConfig() returns. The local knobs stay on LocalBandConfig.
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran
+real(c_double) :: fmax = 0.05d0
+real(c_double) :: spring_constant = 5.0d0
+real(c_double) :: max_move = 0.2d0
+integer(c_int) :: steps = 1000
+integer(c_int) :: climb = 1
+integer(c_int) :: initial = GPR_PERIODIC_BAND_LINEAR
+integer(c_int) :: seed = 42
+integer(c_int) :: verbose = 0
+integer(c_int) :: convergence_norm = GPR_PERIODIC_NORM_UNSET
 #+end_src
 
 ** ~OCINEBConfig~
@@ -794,6 +854,15 @@ function gpr_error_message() result(message)
   character(len=:), allocatable :: message
 #+end_src
 
+** ~gpr_last_error_message~
+
+Same string as gpr_error_message. This is the C name.
+
+#+begin_src fortran
+function gpr_last_error_message() result(message)
+  character(len=:), allocatable :: message
+#+end_src
+
 ** ~gpr_check_abi~
 
 Check that the loaded library implements the ABI this module binds.
@@ -1022,6 +1091,96 @@ subroutine gpr_neb_search_potential(force, atomic_nrs, R_initial, R_final, n_ima
   type(c_ptr), intent(in), optional :: user_data
 #+end_src
 
+** ~gpr_neb_search_local~
+
+Local band (gpr_neb_search_local). config and local default to the library defaults. atoms, when present, is the full system and frozen atoms stay at R_initial; without it every coordinate moves. box is absent for an isolated system. A failure leaves the reason in gpr_last_error_message().
+
+#+begin_src fortran
+subroutine gpr_neb_search_local(oracle, R_initial, R_final, n_images, result, stat, errmsg, config, local, atoms, box, user_data)
+  procedure(gpr_oracle_interface) :: oracle
+  real(c_double), intent(in) :: R_initial(:), R_final(:)
+  integer, intent(in) :: n_images
+  type(NEBResult), intent(inout) :: result
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(NEBConfig), intent(in), optional, target :: config
+  type(LocalBandConfig), intent(in), optional, target :: local
+  type(AtomsConfig), intent(in), optional :: atoms
+  real(c_double), intent(in), optional, target :: box(9)
+  type(c_ptr), intent(in), optional :: user_data
+#+end_src
+
+** ~gpr_neb_search_local_potential~
+
+gpr_neb_search_local over a force callback. atomic_nrs names the atoms when atoms is absent.
+
+#+begin_src fortran
+subroutine gpr_neb_search_local_potential(force, atomic_nrs, R_initial, R_final, n_images, result, stat, errmsg, config, local, atoms, box, user_data)
+  procedure(gpr_force_interface) :: force
+  integer, intent(in) :: atomic_nrs(:)
+  real(c_double), intent(in) :: R_initial(:), R_final(:)
+  integer, intent(in) :: n_images
+  type(NEBResult), intent(inout) :: result
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(NEBConfig), intent(in), optional, target :: config
+  type(LocalBandConfig), intent(in), optional, target :: local
+  type(AtomsConfig), intent(in), optional :: atoms
+  real(c_double), intent(in), optional, target :: box(9)
+  type(c_ptr), intent(in), optional :: user_data
+#+end_src
+
+** ~gpr_neb_search_periodic~
+
+Periodic local band (gpr_neb_search_periodic), the binding of GPLocalBand. periodic and local default to the library defaults. atoms and box are as for gpr_neb_search_local. The search does not certify; gpr_neb_request_index_certificate, called first, does.
+
+#+begin_src fortran
+subroutine gpr_neb_search_periodic(oracle, R_initial, R_final, n_images, result, stat, errmsg, periodic, local, atoms, box, user_data)
+  procedure(gpr_oracle_interface) :: oracle
+  real(c_double), intent(in) :: R_initial(:), R_final(:)
+  integer, intent(in) :: n_images
+  type(NEBResult), intent(inout) :: result
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(PeriodicBandConfig), intent(in), optional, target :: periodic
+  type(LocalBandConfig), intent(in), optional, target :: local
+  type(AtomsConfig), intent(in), optional :: atoms
+  real(c_double), intent(in), optional, target :: box(9)
+  type(c_ptr), intent(in), optional :: user_data
+#+end_src
+
+** ~gpr_neb_search_periodic_potential~
+
+gpr_neb_search_periodic over a force callback.
+
+#+begin_src fortran
+subroutine gpr_neb_search_periodic_potential(force, atomic_nrs, R_initial, R_final, n_images, result, stat, errmsg, periodic, local, atoms, box, user_data)
+  procedure(gpr_force_interface) :: force
+  integer, intent(in) :: atomic_nrs(:)
+  real(c_double), intent(in) :: R_initial(:), R_final(:)
+  integer, intent(in) :: n_images
+  type(NEBResult), intent(inout) :: result
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(PeriodicBandConfig), intent(in), optional, target :: periodic
+  type(LocalBandConfig), intent(in), optional, target :: local
+  type(AtomsConfig), intent(in), optional :: atoms
+  real(c_double), intent(in), optional, target :: box(9)
+  type(c_ptr), intent(in), optional :: user_data
+#+end_src
+
+** ~gpr_neb_request_index_certificate~
+
+Ask the next band search on this thread for the index certificate. step 0 keeps the library stencil step.
+
+#+begin_src fortran
+subroutine gpr_neb_request_index_certificate(enable, step, stat, errmsg)
+  logical, intent(in) :: enable
+  real(c_double), intent(in) :: step
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
 ** ~gpr_neb_search_gp~
 
 GP-accelerated NEB (gpr_neb_search_gp): R_initial and R_final hold every atom of atoms (3*n_atoms values); frozen atoms stay put and the oracle sees full-length arrays. config%mode must be GPR_NEB_GP_OIE or GPR_NEB_GP_AIE. model defaults to the gprn NEB GP settings.
@@ -1123,6 +1282,20 @@ function gpr_ocineb_config_defaults() result(config)
   type(OCINEBConfig) :: config
 #+end_src
 
+** ~gpr_local_band_config_defaults~
+
+#+begin_src fortran
+function gpr_local_band_config_defaults() result(config)
+  type(LocalBandConfig) :: config
+#+end_src
+
+** ~gpr_periodic_band_config_defaults~
+
+#+begin_src fortran
+function gpr_periodic_band_config_defaults() result(config)
+  type(PeriodicBandConfig) :: config
+#+end_src
+
 * Named constants
 
 ** Error codes
@@ -1148,7 +1321,7 @@ function gpr_ocineb_config_defaults() result(config)
 | Name | Value |
 |------+-------|
 | ~GPR_C_ABI_MAJOR~ | 1 |
-| ~GPR_C_ABI_MINOR~ | 3 |
+| ~GPR_C_ABI_MINOR~ | 7 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 
@@ -1198,6 +1371,7 @@ function gpr_ocineb_config_defaults() result(config)
 | ~GPR_NEB_OIE~ | 2 |
 | ~GPR_NEB_GP_AIE~ | 3 |
 | ~GPR_NEB_GP_OIE~ | 4 |
+| ~GPR_NEB_GP_LOCAL~ | 5 |
 
 ** Acquisition strategies (gpr_acquisition_t)
 
@@ -1248,3 +1422,17 @@ function gpr_ocineb_config_defaults() result(config)
 | ~GPR_DIST_MAX_1D_LOG~ | 0 |
 | ~GPR_DIST_RMSD~ | 1 |
 | ~GPR_DIST_EMD~ | 2 |
+
+** Initial path of a periodic band (gpr_periodic_band_initial_t)
+
+| Name | Value |
+|------+-------|
+| ~GPR_PERIODIC_BAND_LINEAR~ | 0 |
+| ~GPR_PERIODIC_BAND_IDPP~ | 1 |
+| ~GPR_PERIODIC_BAND_SIDPP~ | 2 |
+
+** convergence_norm value that keeps the mode's own norm
+
+| Name | Value |
+|------+-------|
+| ~GPR_PERIODIC_NORM_UNSET~ | -1 |

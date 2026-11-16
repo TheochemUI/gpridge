@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Háskóli Íslands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 #include "SaddlePolish.h"
 
@@ -231,7 +231,7 @@ BandMidpointCertificate certifyBandMidpoints(ActiveLearningSession& session,
     // answered there.
     BandMidpointCertificate out;
     const int n = path.numImages();
-    const int ci = path.highestEnergyImageIndex();
+    const int ci = detail::climbingStopImage(path);
     if (n < 3 || ci <= 0 || ci >= n - 1) return out;
     const double e_ci = path.image(ci).energy;
     if (!std::isfinite(e_ci)) return out;
@@ -457,7 +457,7 @@ BandMidpointCertificate certifyBandMidpointsMeasured(
            mid.worst_segment >= 0 && mid.worst_position.size() > 0 &&
            mid.worst_position.allFinite() &&
            !already_measured(mid.worst_position)) {
-        const int ci = path.highestEnergyImageIndex();
+        const int ci = detail::climbingStopImage(path);
         const double e_ci = path.image(ci).energy;
         const auto [e_true, g_true] =
             detail::evaluateOieOraclePosition(mid.worst_position, oracle);
@@ -514,7 +514,7 @@ BandMidpointCertificate certifyBandMidpointsMeasured(
         }
         if (target < 0) break;
         verified[static_cast<std::size_t>(target)] = 1;
-        const int ci = path.highestEnergyImageIndex();
+        const int ci = detail::climbingStopImage(path);
         const double e_ci = path.image(ci).energy;
         const Eigen::VectorXd x =
             mid.segment_position[static_cast<std::size_t>(target)];

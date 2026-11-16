@@ -246,7 +246,7 @@ def kappa_parabolic(beta, omega):
 
 
 def projected_logabs(a, q):
-    """log|det| of A on the orthogonal complement of the columns of Q."""
+    """log abs(det) of A on the orthogonal complement of the columns of Q."""
     n = a.shape[0]
     k = 0 if q is None else q.shape[1]
     if k == 0:

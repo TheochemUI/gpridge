@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 #include "ScaleFreeTrustRegion.h"
@@ -36,6 +36,13 @@ double medianPairwiseDistance(const EigenMatrix& R_train)
         median = 0.5 * (lo + median);
     }
     return median;
+}
+
+void ScaleFreeTrustRegion::raiseCeiling(double ceiling)
+{
+    if (!(std::isfinite(ceiling) && ceiling > 0.0)) return;
+    if (!std::isfinite(cfg_.radius_ceiling) || ceiling > cfg_.radius_ceiling)
+        cfg_.radius_ceiling = ceiling;
 }
 
 void ScaleFreeTrustRegion::initFromTrainingSpread(double median_pairwise_spread)

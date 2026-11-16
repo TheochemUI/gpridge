@@ -54,11 +54,12 @@ parseDistributedFactorization(std::string_view name) noexcept;
 /// process-wide run parameter; set it before constructing models. Eigen
 /// and BLAS products run on one thread under both selections, because
 /// their blocking follows the thread count and would change the rounding
-/// of a product. The count is the OpenMP team of the fixed-order
-/// Cholesky, the triangular solves, and the kernel and Hessian assembly,
-/// and under Reproducible it is also spent on independent tiles. The
-/// OpenMP runtime receives the same count, so `OMP_NUM_THREADS` does not
-/// fight the team.
+/// of a product. The GP factor, the triangular solve and the
+/// hyperparameter gradient use Eigen's own blocked kernels, so the
+/// OpenBLAS microkernel is not part of that sum. The count is the OpenMP
+/// team of the kernel and Hessian assembly, and under Reproducible it is
+/// also spent on independent tiles. The OpenMP runtime receives the same
+/// count, so `OMP_NUM_THREADS` does not fight the team.
 void configureLinalgThreads(int threads);
 
 /// Thread count of the Eigen and BLAS products alone, leaving the

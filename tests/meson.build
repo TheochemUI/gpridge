@@ -402,8 +402,9 @@ fortran_gp_neb_test = executable(
 )
 test('test_fortran_gp_neb', fortran_gp_neb_test, env: test_env, timeout: 600)
 
-# Consumers of the installed library: the C example, a C++ translation unit
-# and the Fortran example built against the staged gpr_optim.pc. A build that
+# Consumers of the installed library: the C examples, a C++ translation
+# unit and the Fortran example built against the staged gpr_optim.pc, plus
+# the same C examples through the staged CMake package. A build that
 # installs nothing has no consumer to build.
 if get_option('do_install')
     cinstall_env = environment(test_thread_env)
@@ -426,10 +427,24 @@ if get_option('do_install')
             meson.project_source_root(),
         ],
         env: cinstall_env,
-        depends: gpr_optim_pc,
+        depends: [gpr_optim_pc, gpr_optim_cmake] + cinstall_targets,
         suite: 'install',
         timeout: 900,
         is_parallel: false,
+    )
+    # A build with the LAMMPS engine off (use_lammps=auto and the library
+    # not built, or use_lammps=disabled) must not require that library, or
+    # any engines/<name>/ product that was not built, at install time.
+    # This exits 1 on a tree that still lists the missing file.
+    test(
+        'test_optional_engine_install',
+        find_program('python3'),
+        args: [
+            meson.project_source_root() / 'tests' / 'cinstall' / 'optional_engine_install.py',
+            meson.project_build_root(),
+        ],
+        suite: 'install',
+        timeout: 60,
     )
 endif
 
@@ -466,6 +481,103 @@ test(
     env: test_env,
     timeout: 300,
 )
+example_capi_local = executable(
+    'example_capi_local_band',
+    files('../examples/capi_local_band.c'),
+    dependencies: gpr_optim_dep.partial_dependency(
+        includes: true,
+        links: true,
+        link_args: true,
+    ),
+    c_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'],
+    override_options: ['c_std=c99'],
+    link_language: 'cpp',
+    build_rpath: env_libdir,
+)
+test('example_capi_local_band', example_capi_local, env: test_env, timeout: 120)
+example_fortran_local = executable(
+    'example_fortran_local_band',
+    files('../fortran/gpr_optim.f90', '../examples/fortran_local_band.f90'),
+    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    link_language: 'fortran',
+    build_rpath: env_libdir,
+)
+test(
+    'example_fortran_local_band',
+    example_fortran_local,
+    env: test_env,
+    timeout: 120,
+)
+example_capi_periodic = executable(
+    'example_capi_periodic_band',
+    files('../examples/capi_periodic_band.c'),
+    dependencies: gpr_optim_dep.partial_dependency(
+        includes: true,
+        links: true,
+        link_args: true,
+    ),
+    c_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'],
+    override_options: ['c_std=c99'],
+    link_language: 'cpp',
+    build_rpath: env_libdir,
+)
+test('example_capi_periodic_band', example_capi_periodic, env: test_env, timeout: 180)
+example_fortran_periodic = executable(
+    'example_fortran_periodic_band',
+    files('../fortran/gpr_optim.f90', '../examples/fortran_periodic_band.f90'),
+    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    link_language: 'fortran',
+    build_rpath: env_libdir,
+)
+test(
+    'example_fortran_periodic_band',
+    example_fortran_periodic,
+    env: test_env,
+    timeout: 180,
+)
+periodic_band_c = executable(
+    'test_capi_periodic_band',
+    files('capi/CapiPeriodicBandTest.c', 'capi/periodic_case.c'),
+    dependencies: gpr_optim_dep.partial_dependency(
+        includes: true,
+        links: true,
+        link_args: true,
+    ),
+    c_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'],
+    override_options: ['c_std=c99'],
+    link_language: 'cpp',
+    build_rpath: env_libdir,
+)
+test(
+    'test_capi_periodic_band',
+    periodic_band_c,
+    workdir: meson.project_source_root(),
+    env: test_env,
+    timeout: 600,
+)
+periodic_band_f = executable(
+    'test_fortran_periodic_band',
+    files(
+        '../fortran/gpr_optim.f90',
+        'fortran/PeriodicBandTest.f90',
+        'capi/periodic_case.c',
+    ),
+    dependencies: gpr_optim_dep.partial_dependency(
+        includes: true,
+        links: true,
+        link_args: true,
+    ),
+    fortran_args: ['-std=f2018'],
+    link_language: 'fortran',
+    build_rpath: env_libdir,
+)
+test(
+    'test_fortran_periodic_band',
+    periodic_band_f,
+    workdir: meson.project_source_root(),
+    env: test_env,
+    timeout: 600,
+)
 
 # Cap'n Proto schema evolution: no field renumbered, retyped or removed.
 foreach _schema : ['params', 'gprd_params']
@@ -481,6 +593,18 @@ foreach _schema : ['params', 'gprd_params']
         ],
     )
 endforeach
+
+# abidiff compares two built libraries. With no arguments the script
+# exits 2; that is the check that the usage gate is present.
+test(
+    'test_abidiff_capi_usage',
+    find_program('sh'),
+    args: [
+        '-c',
+        'sh ' + meson.project_source_root() / 'scripts' / 'abidiff_capi.sh' +
+        '; test $? -eq 2',
+    ],
+)
 
 # The header, the recorded symbol list and the built library agree.
 test(
@@ -659,6 +783,10 @@ test_array = [  #
         ),
     ],
     [
+        'test_endpoint_connectivity',
+        files('gpr/optimization/EndpointConnectivityTest.cpp'),
+    ],
+    [
         'test_measured_curvature',
         files('gpr/optimization/MeasuredCurvatureSpectrumTest.cpp'),
     ],
@@ -740,6 +868,7 @@ test_array = [  #
             'gpr/neb/GPNEBIntegrationTest.cpp',
             'gpr/neb/GPNEBOieTest.cpp',
             'gpr/neb/GPNEBSessionTest.cpp',
+            'gpr/neb/DecisionBandTest.cpp',
             'gpr/neb/OCINEBControllerTest.cpp',
             'gpr/neb/ParameterDefaultsTest.cpp',
         ),
@@ -769,6 +898,7 @@ test_array = [  #
     ['test_capi_lifecycle', files('gpr/capi/CapiLifecycleTest.cpp')],
     ['test_capi_potential', files('gpr/capi/CapiPotentialTest.cpp')],
     ['test_capi_search', files('gpr/capi/CapiSearchTest.cpp')],
+    ['test_capi_audit', files('gpr/capi/CapiAuditTest.cpp')],
     [
         'test_cache_free_fit_cost',
         files('gpr/ml/laplace/CacheFreeFitCostTest.cpp'),
@@ -916,6 +1046,22 @@ if linalg_backend not in ['scalapack', 'slate']
     test_array += [
         ['test_kernel_inverse', files('gpr/linalg/KernelInverseTest.cpp')],
     ]
+    fixed_order_coretype_exe = executable(
+        'test_fixed_order_coretype',
+        sources: files('gpr/linalg/FixedOrderCoretypeTest.cpp'),
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+        link_language: 'cpp',
+    )
+    test(
+        'test_fixed_order_coretype',
+        fixed_order_coretype_exe,
+        workdir: meson.project_source_root(),
+        env: test_env,
+        timeout: 300,
+    )
 endif
 
 if linalg_backend in ['scalapack', 'slate']
@@ -1697,6 +1843,7 @@ foreach slow_test : [
         ),
     ],
     ['test_scg', files('gpr/ml/SCGTest.cpp')],
+    ['test_h2co_rotation_fit', files('gpr/ml/H2coRotationFitTest.cpp')],
     ['test_dimer_integration', files('gpr/DimerIntegrationTest.cpp')],
     ['test_solid_state_search', files('gpr/neb/SolidStateSearchTest.cpp')],
     [
@@ -2024,6 +2171,47 @@ if get_option('use_capnp')
         workdir: meson.project_source_root(),
         env: test_env,
     )
+    # The published Pt potential.toml. Without PotentialConfig.morse the load
+    # aborts in the Cap'n Proto field lookup, before the force call.
+    test(
+        'test_pt_morse_toml',
+        executable(
+            'test_pt_morse_toml',
+            sources: [
+                files('gpr/potentials/PtMorseTomlTest.cpp'),
+                gen_capnp_unified[1],
+            ],
+            dependencies: [test_deps, capnp_rpc_dep],
+            include_directories: gpr_optim_incdirs,
+            # The test calls InputParameters accessors, whose schema blob
+            # lives in param_capnp. A shared capnp_fileloader does not
+            # re-export it to this executable.
+            link_with: [libgpr_optim, capnp_fileloader, param_capnp],
+            cpp_args: test_args,
+            link_language: 'cpp',
+        ),
+        workdir: meson.project_source_root(),
+        env: test_env,
+    )
+    # Morse, xtb, tblite, uma and lj through the TOML loader. rgpot names
+    # the arm it receives. A raw discriminant fails that check.
+    test(
+        'test_potential_config_ordinal',
+        executable(
+            'test_potential_config_ordinal',
+            sources: [
+                files('gpr/potentials/PotentialConfigOrdinalTest.cpp'),
+                gen_capnp_unified[1],
+            ],
+            dependencies: [test_deps, capnp_rpc_dep],
+            include_directories: gpr_optim_incdirs,
+            link_with: [libgpr_optim, capnp_fileloader, param_capnp],
+            cpp_args: test_args,
+            link_language: 'cpp',
+        ),
+        workdir: meson.project_source_root(),
+        env: test_env,
+    )
 endif
 
 if get_option('with_fuzzers')
@@ -2071,6 +2259,14 @@ if python_for_checks.found()
         python_for_checks,
         args: [
             meson.project_source_root() / 'scripts' / 'check_single_source_tree.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
+        'test_copyright',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'tools' / 'check_copyright.py',
         ],
         workdir: meson.project_source_root(),
     )

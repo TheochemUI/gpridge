@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Theochem
+# Copyright (c) gpridge developers
 """mpmath regression for the three compensated predict paths.
 
 Runs the half-ulp gate, then rounds each dot at 1400 decimal digits.

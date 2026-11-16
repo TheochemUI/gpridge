@@ -10,15 +10,21 @@ sys.path.insert(0, os.path.abspath("../../subprojects/doxyrest/sphinx"))
 
 # -- Project information -----------------------------------------------------
 project = "GPRidge"
-copyright = "2022--present, GPRidge developers"
+copyright = "Copyright (c) gpridge developers"
 author = "Rohit Goswami, Maxim Masterov, Satish Kamath"
 
-# pyproject.toml carries a cog copy of the meson.build version, which
-# scripts/check_version_sot.py checks.
-_PYPROJECT = Path(__file__).resolve().parents[2] / "pyproject.toml"
-release = re.search(
-    r'^version\s*=\s*"([^"]+)"', _PYPROJECT.read_text(), re.M
-).group(1)
+# The version line of project() in meson.build is the source of the version.
+_MESON = Path(__file__).resolve().parents[2] / "meson.build"
+_found = re.findall(
+    r"^[ \t]*version: '([0-9]+\.[0-9]+\.[0-9]+)',[ \t]*$",
+    _MESON.read_text(encoding="utf-8"),
+    re.M,
+)
+if len(_found) != 1:
+    raise SystemExit(
+        f"meson.build must contain one project version line, found {_found!r}"
+    )
+release = _found[0]
 version = ".".join(release.split(".")[:2])
 
 # -- General configuration ---------------------------------------------------
@@ -57,6 +63,8 @@ napoleon_type_aliases = {
         "AtomsConfiguration",
         "GPModelProfile",
         "GPNEBConfig",
+        "GPNEBResult",
+        "NEBMode",
         "Observation",
     )
 }
@@ -158,6 +166,24 @@ html_sidebars = {
 # record yet; once a CNAME record points at theochemui.github.io, add a
 # CNAME file to _static's html_extra_path and move this to that host.
 html_baseurl = "https://theochemui.github.io/gpridge/"
+
+# Anonymous checks cannot see this private repository, the Pages site is
+# not published yet, and several publishers refuse a link checker.
+# Lychee uses the same exclusions (.lychee.toml).
+linkcheck_ignore = [
+    r"^http://host:port/?$",
+    r"^https?://libit\.sourceforge\.net/",
+    r"^https://doi\.org/",
+    r"^https://theochemui\.github\.io/gpridge",
+    r"^https://gpridge\.rgoswami\.me",
+    r"^https://github\.com/[Tt]heochemUI/gpridge",
+    r"^https://github\.com/[Tt]heochemui/gpr_optim/(issues|pull|tree)/",
+    r"^https://github\.com/HaoZeke/gpridge_repro",
+    r"^https?://(localhost|127\.0\.0\.1|0\.0\.0\.0|example\.com)",
+]
+linkcheck_timeout = 20
+linkcheck_retries = 3
+linkcheck_rate_limit_timeout = 30.0
 
 
 def _plain_doxid_reference(app, env, node, contnode):

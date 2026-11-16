@@ -1,6 +1,11 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <fstream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
 
 #define main gprn_main_for_test
 #include "../../main_neb.cpp"
@@ -796,6 +801,18 @@ TEST(GprnCliTest, NativeEntryPreservesBorrowedMpi)
 }
 #endif
 
+namespace {
+
+CliArgs parseConfigArgs(std::vector<std::string> arguments)
+{
+    std::vector<char*> argv;
+    for (auto& argument: arguments)
+        argv.push_back(argument.data());
+    return parseCli(static_cast<int>(argv.size()), argv.data());
+}
+
+}  // namespace
+
 #ifdef USE_CAPNP
 #include <capnp/serialize.h>
 
@@ -827,14 +844,6 @@ struct NebConfigFixture {
         return path;
     }
 };
-
-CliArgs parseConfigArgs(std::vector<std::string> arguments)
-{
-    std::vector<char*> argv;
-    for (auto& argument: arguments)
-        argv.push_back(argument.data());
-    return parseCli(static_cast<int>(argv.size()), argv.data());
-}
 
 }  // namespace
 
@@ -1111,4 +1120,141 @@ TEST(GprnCliTest, EscapingExceptionExitsWithItsMessage)
             gprn_main_for_test(static_cast<int>(argv.size()) - 1, argv.data())),
         ::testing::ExitedWithCode(1),
         "gprn: error: parallel kernel blocks require --linalg-threads 1");
+}
+
+namespace {
+
+std::map<std::string, std::vector<std::string>> canonicalArgvSections()
+{
+    std::ifstream input("bench/uma/canonical_argv");
+    EXPECT_TRUE(input) << "bench/uma/canonical_argv";
+    std::map<std::string, std::vector<std::string>> sections;
+    std::string section = "shared";
+    std::string line;
+    while (std::getline(input, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        if (line == "@set") {
+            std::getline(input, section);
+            continue;
+        }
+        std::istringstream words(line);
+        std::string word;
+        while (words >> word) sections[section].push_back(word);
+    }
+    return sections;
+}
+
+std::string flagValue(const std::vector<std::string>& tokens,
+                      const std::string& name)
+{
+    for (std::size_t i = 0; i + 1 < tokens.size(); ++i) {
+        if (tokens[i] == name) return tokens[i + 1];
+    }
+    return {};
+}
+
+}  // namespace
+
+TEST(GprnCliTest, AnnealStageIsCompiledByDefault)
+{
+#ifdef USE_ANNEAL
+    SUCCEED();
+#else
+    FAIL() << "use_anneal is enabled in meson_options.txt";
+#endif
+}
+
+TEST(GprnCliTest, IrcCertificateIsOnUnlessSkipped)
+{
+    std::array<char*, 5> defaults = {
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+    };
+    EXPECT_TRUE(parseCli(static_cast<int>(defaults.size()), defaults.data())
+                    .irc_certificate);
+
+    std::array<char*, 7> off = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--irc-certificate"),
+        const_cast<char*>("off"),
+    };
+    EXPECT_FALSE(
+        parseCli(static_cast<int>(off.size()), off.data()).irc_certificate);
+
+    off.back() = const_cast<char*>("on");
+    EXPECT_TRUE(
+        parseCli(static_cast<int>(off.size()), off.data()).irc_certificate);
+}
+
+TEST(GprnCliTest, CanonicalArgvIsThePublicationBand)
+{
+    const auto sections = canonicalArgvSections();
+    ASSERT_TRUE(sections.count("shared"));
+    ASSERT_TRUE(sections.count("baker"));
+    ASSERT_TRUE(sections.count("birkholz"));
+    const auto& shared = sections.at("shared");
+    EXPECT_EQ(flagValue(shared, "--nebmode"), "gp_oie");
+    EXPECT_EQ(flagValue(shared, "--nimages"), "18");
+    EXPECT_EQ(flagValue(shared, "--hyperparameter-mode"), "rgmin:lbfgs");
+    EXPECT_EQ(flagValue(shared, "--neb-band-engine"), "rg-lbfgs");
+    EXPECT_EQ(flagValue(shared, "--seed"), "42");
+    EXPECT_EQ(flagValue(shared, "--gp-hssvd"), "false");
+    EXPECT_EQ(flagValue(shared, "--gp-adaptive-prune-max"), "128");
+    EXPECT_EQ(flagValue(shared, "--linalg-mode"), "library");
+    EXPECT_EQ(flagValue(shared, "--linalg-threads"), "1");
+    EXPECT_EQ(flagValue(shared, "--kernel-threads"), "1");
+    EXPECT_EQ(flagValue(shared, "--gp-observation-archive"), "off");
+    EXPECT_EQ(flagValue(shared, "--max-wall-seconds"), "600");
+    EXPECT_EQ(flagValue(shared, "--converged-force"), "0.0514221");
+    EXPECT_EQ(flagValue(sections.at("baker"), "--max-iterations"), "1000");
+    EXPECT_EQ(flagValue(sections.at("baker"), "--band-refinements"), "1");
+    EXPECT_EQ(flagValue(sections.at("birkholz"), "--max-iterations"), "200");
+    EXPECT_EQ(flagValue(sections.at("birkholz"), "--gp-anneal-stage"), "true");
+    EXPECT_EQ(flagValue(sections.at("birkholz"), "--band-refinements"), "0");
+
+    auto parse_set = [&](const std::string& set_name) {
+        std::vector<std::string> arguments = {"gprn", "--reactant", "r.con",
+                                              "--product", "p.con"};
+        arguments.insert(arguments.end(), shared.begin(), shared.end());
+        const auto& extra = sections.at(set_name);
+        arguments.insert(arguments.end(), extra.begin(), extra.end());
+        return parseConfigArgs(arguments);
+    };
+    const CliArgs baker = parse_set("baker");
+    const CliArgs birkholz = parse_set("birkholz");
+    EXPECT_EQ(baker.n_images, 18);
+    EXPECT_STREQ(baker.hyperparameter_mode, "rgmin:lbfgs");
+    EXPECT_EQ(baker.band_engine, "rg-lbfgs");
+    EXPECT_EQ(baker.seed, 42);
+    EXPECT_FALSE(baker.use_hssvd_solver);
+    EXPECT_EQ(baker.gp_adaptive_prune_max, 128);
+    EXPECT_EQ(baker.linalg_threads, 1);
+    EXPECT_EQ(baker.kernel_threads, 1);
+    EXPECT_EQ(baker.gp_observation_archive, "off");
+    EXPECT_DOUBLE_EQ(baker.max_wall_seconds, 600.0);
+    EXPECT_DOUBLE_EQ(baker.converged_force, 0.0514221);
+    EXPECT_EQ(baker.max_iterations, 1000);
+    EXPECT_EQ(birkholz.max_iterations, 200);
+    EXPECT_TRUE(birkholz.gp_anneal_stage);
+    EXPECT_FALSE(baker.gp_anneal_stage);
+    EXPECT_TRUE(baker.irc_certificate);
+    EXPECT_TRUE(birkholz.irc_certificate);
+
+    LoadedFrame frame;
+    gpr::neb::GPNEBConfig config;
+    applyCliToNebConfig(baker, frame, frame, config);
+#ifdef USE_RGMIN
+    EXPECT_EQ(config.hyperparameter_mode,
+              gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+    EXPECT_EQ(config.rgmin_method, RGMIN_LBFGS);
+    EXPECT_EQ(config.band_engine,
+              gpr::neb::GPNEBConfig::BandEngineKind::RgLbfgs);
+#endif
+    EXPECT_FALSE(config.use_hssvd_solver);
+    EXPECT_EQ(config.adaptive_prune_max_observations, 128);
 }

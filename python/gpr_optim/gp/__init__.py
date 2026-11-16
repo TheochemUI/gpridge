@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Theochem @ Háskóli Íslands
+# Copyright (c) gpridge developers
 # See LICENSE for details.
 
 """GaussianProcess: the first-class GP surrogate object.
@@ -24,7 +24,6 @@ Everything in gpr_optim builds from `GaussianProcess`. It is:
 
 Example::
 
-    from ase.io import read
     from metatomic.torch.ase_calculator import MetatomicCalculator
     from gpr_optim.gp import GaussianProcess
 

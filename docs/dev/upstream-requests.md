@@ -1,0 +1,158 @@
+# Upstream requests
+
+Signatures gpridge would call, and does not have. Nothing in those
+crates was patched from this tree. Pinned revisions are the wraps in
+`subprojects/`.
+
+## minimage
+
+`mi_cell_from_con_box_exact` and `mi_unique_image_radius` are the
+calls gpridge makes. They are not on minimage `3abded51`. The patch
+is `subprojects/packagefiles/minimage/con-box-exact.patch`.
+
+`mi_cell_from_con_box` evaluates `cos` of the angles. An angle that
+compares equal to 90 does not come back as an exact zero, so the 25 Å
+Baker box would no longer match `cellIsVacuumBox`. The exact entry
+writes `+0.0` for that cosine.
+
+```c
+/* Angles in degrees, alpha, beta, gamma.
+ * When an angle compares equal to 90.0, every entry it would have
+ * filled with cos or a product of cos is +0.0, and each diagonal
+ * entry is the corresponding length bit for bit.
+ * Same status convention as mi_cell_from_con_box. */
+int mi_cell_from_con_box_exact(const double *boxl,
+                               const double *angles_deg,
+                               struct mi_cell *out);
+```
+
+`uniqueImageRadius` is the half-altitude of the periodic rows. There is
+no query for it.
+
+```c
+/* Writes the radius inside which a pair displacement has one nearest
+ * image. Zero when the cell is not a periodic lattice. */
+int mi_unique_image_radius(const struct mi_cell *simbox, double *out);
+```
+
+`minimage.hpp` has no type for `mi_pbc_cell`. Slabs and wires stay on
+the C ABI (`mi_pbc_cell_from_ase`, `mi_displacement_euclidean_pbc`).
+
+## linkcell
+
+`lc_pairs_within_pbc` is the cutoff list gpridge calls, including an
+open axis. It is not on linkcell `74a513cc`. The patch is
+`subprojects/packagefiles/linkcell/pairs-pbc.patch`.
+
+`lc_knearest` still takes a full cell, and a k-nearest row can be a
+periodic image of the source atom. `mindist_interatomic` keeps the
+minimage displacement and never pairs an atom with itself.
+
+```c
+/* pbc[k] nonzero means axis k is periodic.
+ * closed nonzero keeps dist2 <= cutoff * cutoff.
+ * exclude_self_images nonzero drops rows with i == j, including
+ * nonzero shifts.
+ * out == NULL is a count query. *n_out is the number of rows. */
+int lc_pairs_within_pbc(const double *xyz, size_t n, const lc_cell *cell,
+                        const int pbc[3], double cutoff, int closed,
+                        int exclude_self_images, const int *mask,
+                        double cell_hint, int half, lc_pair *out,
+                        size_t cap, size_t *n_out);
+
+/* out and out_d2 have length n * k. Unused index slots are -1.
+ * exclude_self_images nonzero does not return a periodic image of
+ * the source. */
+int lc_knearest_pbc(const double *xyz, size_t n, const lc_cell *cell,
+                    const int pbc[3], size_t k, int exclude_self_images,
+                    const int *mask, double cell_hint, int *out,
+                    double *out_d2);
+```
+
+`lc_vesin_neighbors` forwards an open axis by dlopening `libvesin.so`.
+gpridge already links vesin from rgpot, so the open-axis list calls
+that ABI directly.
+
+## readcon-core
+
+No gap. CON reads and writes go through `rkr_read_first_frame`,
+`rkr_frame_to_c_frame`, and `rkr_writer_extend`. Per-axis fixed flags
+are on `CAtom`; gpridge's configuration is all-or-nothing and says so
+when it collapses them.
+
+## rgmin
+
+`rgmin_lbfgs_direction` is the two-loop `twoLoopRecursion` calls when
+`USE_RGMIN` is on. The pin is `fix/highs-capi-callback-060` `4ee5151`
+(ABI minor 43). It contains `6b8a9fc3` and the SCG plateau stop
+`67e5b64` in `run_scg`, plus the docs section for that stop, and is
+not on rgmin develop. It still carries the roundoff window under every
+acceptance and the L-BFGS plateau stop. A one-shot `maxiter` of 0 is zero iterations. The L-BFGS
+plateau runs only in a `Solver::step` loop whose session budget is 0,
+after `max(n, 2)` accepted steps inside the roundoff window and the
+`sqrt(eps)` gradient band, and reports `RGMIN_STOP_STEP_TOLERANCE`.
+A MAP fit still requests no energy acceptance and does not select the
+capped eOn step. `RgminOpt` keeps that step loop and ends the fit on
+that stop. `rgmin_minimize_scg` still reads 0 as unlimited and stops
+its own plateau inside the one-shot, so SCG keeps passing the settings
+budget. `RgminLbfgs` passes 0 through as zero one-shot iterations.
+Callers pass the settings budget, 400 unless a test sets another
+value, and a damping limit below `1e100`. Pairs go in through
+`rgmin_lbfgs_pairs_push_rho`. A failed call throws
+`rgmin_last_error()` and does not run another two-loop. A pair the
+relative gate declines is not dropped: the direction is the reference
+recursion, which keeps every finite positive `s·y` and the caller's
+`rho`.
+
+For Saddle, already sent, not pushed: `LbfgsPairs::push_rho` at `4d516643`
+still runs `stored_pair`, which declines `s·y <= 1e-8 ||s|| ||y||`
+before it stores the caller's `rho`. The 0.5 handle
+(`rgmin_lbfgs_pairs_push` with a `rho` argument, `aa9495dc`) stored
+that `rho` whenever it was finite, and its direction started at
+`q = -g` with index-order dots `sum_i a_i b_i` and no trailing
+negation. That is the recursion `twoLoopRecursion` holds the rhos
+for. The 0.6 direction starts at `+g`, dots with `vecops::dot` (an
+eight-partial tree), and negates at the end. For a pair the gate
+keeps, those associations agree to about one ulp. For a pair it
+drops, the update loses that pair. Pt island `product_44` separates
+at outer step 4 by `1e-7` in `F_last` (`0.0795507` versus
+`0.0795506`) and the worst image then flips. The same association
+moves two cells of the paper's 0.5.0 UMA band argv (gp_oie, 18 images,
+`rg-lbfgs`, `rgmin:lbfgs`, seed 42, one thread, `OPENBLAS_CORETYPE`
+Cooperlake). Develop `d8476290e` at `aa9495dc` and this pin both
+certify all 26. Baker `19_hnccs` matches through outer 0, including
+the length scales. At outer 1 the max GP force differs in the last
+printed digit (`37.1853` versus `37.1852`) while those scales still
+match. At outer 5 the band takes 32 inner steps versus 31, and the
+pin then uses 93 calls against 74. Both certify, at 0.718336 eV and
+0.71775 eV. Birkholz `11_grignard` also matches through outer 0. The
+next band relaxation converges in 118 steps on image 14 and in 114
+steps on image 15. The certified barriers are 1.61453 eV in 45 calls
+and 1.55653 eV in 49 calls. `src/lbfgs` is unchanged from `4d516643`
+to `4ee5151`, so this split is the 0.6 two-loop against `aa9495dc`,
+not the SCG plateau stop. `push_rho` should keep
+a caller-supplied finite positive `rho` whenever `s·y` is finite and
+positive, and the two-loop dots should be the index-order sum. The
+`1e-8` gate belongs to `push`, where rgmin itself accepts the pair.
+`rgmin_solver_set_highs_callback` takes the C function and user pointer
+and wraps them in `HighsCallback::new` inside rgmin, so gpridge does not
+patch that entry.
+`rgmin_solver_search_direction` is a different entry: its `H0` is the
+solver's gamma, not the caller's.
+
+## rgsaddle
+
+No missing entry point for the engines that already load
+`librgsaddle`.
+
+## rgpot
+
+No gap for the production potentials. `RgpotFactory` constructs the
+rgpot types. The C API analytic surfaces (uncutoff cluster LJ,
+Muller-Brown, LEPS) are not rgpot potentials; `rgpot::LJPot` is a
+cutoff pair potential.
+
+`subprojects/packagefiles/rgpot/vesin-empty-reset.patch` is the empty
+pair-list reset. The same fix is on rgpot `fix/vesin-empty-reset`
+`9fe882a4` and is not on rgpot develop yet. Drop the overlay once that
+commit is merged. Leave the patch in place until then.

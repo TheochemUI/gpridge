@@ -1,0 +1,17 @@
+[package]
+name = "gpr_optim-sys"
+version = "0.6.0"
+edition = "2021"
+license = "MIT"
+description = "FFI bindings to the gpr_optim C API"
+repository = "https://github.com/TheochemUI/gpridge"
+links = "gpr_optim"
+build = "build.rs"
+categories = ["external-ffi-bindings", "science"]
+keywords = ["gpridge", "ffi", "gaussian-process"]
+
+[dependencies]
+
+[build-dependencies]
+bindgen = "=0.70.1"
+pkg-config = "=0.3.31"

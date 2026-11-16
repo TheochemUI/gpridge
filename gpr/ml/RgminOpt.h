@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Háskóli Íslands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 #ifndef GPR_ML_RGMIN_OPT_H_
@@ -106,9 +106,23 @@ public:
         return false;
     }
 
+    /// L-BFGS pairs kept by the solver and by the warm-start record.
+    /// Zero selects the cap rgmin publishes as the default of
+    /// OptimizeControl::memory, which is also the cap the C ABI uses
+    /// when a control's memory is 0.
     void setMemory(std::size_t m) noexcept
     {
         memory = m;
+    }
+    [[nodiscard]] std::size_t lbfgsPairCap() const noexcept
+    {
+        return memory > 0 ? memory : rgmin::OptimizeControl{}.memory;
+    }
+    /// Pair cap installed on the session of the last fit. Zero before
+    /// that fit.
+    [[nodiscard]] std::size_t appliedLbfgsMemoryForTesting() const noexcept
+    {
+        return session_memory;
     }
     void setMaxMove(double m) noexcept
     {

@@ -171,9 +171,14 @@ as on a standard build.
 ** Wheels
 
 =pyproject.toml= builds wheels with meson-python and cibuildwheel for
-CPython 3.11 to 3.13 on Linux x86_64 and aarch64 (manylinux_2_28) and
-macOS arm64; auditwheel and delocate vendor OpenBLAS and libomp into the
-wheel. =_core= and the engine need two shared libraries,
+CPython 3.11 to 3.13 on Linux x86_64 and aarch64 (manylinux_2_28) and on
+macOS arm64 and x86_64. =scripts/vendor_sdist_deps.py= downloads the wraps
+that configure uses and vendors their Cargo crates; the sdist carries
+those trees, and the wheel build sets =CARGO_NET_OFFLINE=. auditwheel and
+delocate vendor OpenBLAS, libgomp or libomp, and libgfortran into the
+wheel. Windows wheels are not built. Publishing is a separate tag or
+manual job and stays off until the repository is public.
+=_core= and the engine need two shared libraries,
 =libgpr_canonical_tiles= and =libgpr_engine=; a wheel installs both into
 the =gpr_optim= package directory and finds them through an =$ORIGIN=
 (=@loader_path=) RPATH, so =gpr_optim.engine.ActiveGPEngine= needs no

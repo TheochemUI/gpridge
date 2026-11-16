@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 //
 // D-SKI / D-SKIP (Eriksson et al., NeurIPS 2018,
 // DOI 10.48550/arxiv.1810.12283). The interpolation has to reproduce the kernel

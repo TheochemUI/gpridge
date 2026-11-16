@@ -1,7 +1,9 @@
 """Spectral instanton: cosine (half-orbit Chebyshev) Newton and ring-polymer kappa.
 
-The closed bounce is
+The closed bounce is::
+
     x_a(tau) = sum_{k=0}^{K-1} c_{k a} cos(2 pi k tau / beta).
+
 Stationarity is the Fourier-Galerkin condition on m x'' = grad V, solved by a
 bordered Newton method in the coefficient vector. The tunneling factor is the
 N -> infinity limit of the ring-polymer expression: the fluctuation piece is

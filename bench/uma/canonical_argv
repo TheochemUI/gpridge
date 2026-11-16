@@ -1,0 +1,149 @@
+# GPRidge 0.5.0 band argv, repetition 1.
+#
+# Source: gpridge-jcim-repro-2026.10.29.tar.gz
+#   results/gpridge-0.5.0-baker-r1/baker/<cell>/band/gprn.argv.json
+#   results/gpridge-0.5.0-birkholz-r1/birkholz/<cell>/band/gprn.argv.json
+#
+# The older umaRuns/provenance/baker24_irc_gp_oie recipe (SCG, internal
+# L-BFGS) is not this argv.
+#
+# Measurement overrides, and only these, differ from the released files:
+#   --linalg-threads 1          (the release reserved 2)
+#   --kernel-threads 1          (already 1 in the release)
+#   --gp-observation-archive off
+#   --max-wall-seconds 600
+#   --converged-force 0.0514221 (the Birkholz release used 0.1)
+#
+# Reactant, product, model, charge, spin, the Birkholz environment-type
+# file and the Baker oracle-stencil path are per cell. Mlflow tags are
+# run bookkeeping and are not part of the search.
+#
+# @set shared is every flag the two released band argv agree on, with the
+# overrides above already applied. @set baker and @set birkholz are the
+# flags that differ between those two files.
+
+@set
+shared
+
+--nebmode
+gp_oie
+--use-mmf
+false
+--nimages
+18
+--converged-force
+0.0514221
+--climbing-image-converged-only
+true
+--climbing-image
+true
+--ci-index-certificate
+false
+--band-certificate-force-scale
+0.0
+--idpp
+true
+--sidpp
+true
+--sidpp-geodesic
+true
+--gp-manifold-chart
+false
+--gp-active-posterior
+true
+--gp-environment-residuals
+false
+--gp-prior-mean-statistic
+max
+--gp-pair-cutoff
+0.0
+--gp-pair-cutoff-width
+0.0
+--potential
+uma
+--task-name
+omol
+--device
+cpu
+--gp-nonperiodic
+true
+--dimer-kappa-beta
+5.0
+--gp-model-profile
+gprd_zbl
+--gp-zbl-prior-mean
+true
+--gp-learn-noise
+false
+--seed-full-chain
+true
+--geometric-spring
+false
+--spring-constant
+5.0
+--ls-prior
+true
+--uncertainty-mode
+map
+--hyperparameter-mode
+rgmin:lbfgs
+--neb-band-engine
+rg-lbfgs
+--gp-adaptive-prune
+true
+--gp-adaptive-prune-max
+128
+--gp-hssvd
+false
+--linalg-threads
+1
+--seed
+42
+--gp-observation-archive
+off
+--max-wall-seconds
+600
+--band-midpoint-certificate
+false
+--gp-report-level
+1
+--linalg-mode
+library
+--kernel-threads
+1
+
+@set
+baker
+
+--max-iterations
+1000
+--band-refinements
+1
+--gp-drift-budget
+true
+--kernel-support-freezes-band
+false
+--mmf-handoff-policy
+gp-band-fallback
+--oracle-stencil-step
+0.01
+
+@set
+birkholz
+
+--max-iterations
+200
+--band-refinements
+0
+--theta-shift-skip-auto
+true
+--gp-anneal-stage
+true
+--gp-anneal-budget
+0
+--gp-anneal-every
+0
+--gp-drift-budget
+false
+--kernel-support-freezes-band
+true

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem
+// Copyright (c) gpridge developers
 #pragma once
 
 #include <cstddef>
@@ -44,6 +44,22 @@ GPR_TILE_API void solveLeft(const double* factor, double* rhs,
                             bool lower);
 GPR_TILE_API void solveRightUpper(const double* factor, double* rhs,
                                   std::ptrdiff_t rows, std::ptrdiff_t order);
+
+// Strided column-major kernels. The lower triangle is the only part of a
+// factor that is read or written. The product order is Eigen's blocked
+// product compiled into this library, which does not follow a BLAS kernel.
+GPR_TILE_API bool factorLowerGeneral(double* matrix, std::ptrdiff_t stride,
+                                     std::ptrdiff_t order);
+GPR_TILE_API void solveLeftGeneral(const double* factor,
+                                   std::ptrdiff_t factor_stride,
+                                   bool lower_factor, double* rhs,
+                                   std::ptrdiff_t rhs_stride,
+                                   std::ptrdiff_t order,
+                                   std::ptrdiff_t columns);
+GPR_TILE_API void assignTransposeGram(const double* b,
+                                      std::ptrdiff_t b_stride, double* c,
+                                      std::ptrdiff_t c_stride,
+                                      std::ptrdiff_t order);
 
 template <bool TransposeRight = false, class Target, class Left, class Right>
 inline void subtractProduct(Target&& out, const Left& left, const Right& right)

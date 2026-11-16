@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Theochem @ Háskóli Íslands
+# Copyright (c) gpridge developers
 # See LICENSE for details.
 
 """Python API for gpr_optim.
@@ -42,8 +42,10 @@ Example::
 
     # NEB: builds + fits gp. Omitting model_profile leaves the library
     # profile. This example keeps the layered chain above, so it names extended.
-    images = [read('reactant.con')] + [read('reactant.con').copy()
-                                        for _ in range(8)] + [read('product.con')]
+    # format='readcon-con' is required: a bare .con name does not select it.
+    images = [read('reactant.con', format='readcon-con')] + [
+        read('reactant.con', format='readcon-con').copy() for _ in range(8)
+    ] + [read('product.con', format='readcon-con')]
     neb = GPNEB(images, oracle=petmad, gp=gp, climb=True,
                 model_profile='extended')
     neb.interpolate('idpp')
@@ -98,6 +100,7 @@ try:
         AtomsConfiguration,
         AcquisitionType,
         BandEngineKind,
+        ConvergenceNorm,
         DebugLevels,
         DistanceMetricType,
         FrozenAndMovingAtoms,
@@ -165,7 +168,7 @@ try:
     # Public class-based API
     from gpr_optim.surrogate import Surrogate
     from gpr_optim.gp import GaussianProcess, Prediction
-    from gpr_optim.neb import GPNEB
+    from gpr_optim.neb import GPNEB, GPLocalBand, search_local
     from gpr_optim.dimer import GPDimer
 
     # Legacy GPRCalculator stays for now (some code paths still reference
@@ -208,6 +211,8 @@ __all__ = [
     "GaussianProcess",
     "Prediction",
     "GPDimer",
+    "GPLocalBand",
+    "search_local",
     "GPNEB",
     "GPNEBSession",
     "Surrogate",
@@ -232,6 +237,7 @@ __all__ = [
     "production_baker_gpneb_config",
     "production_baker_high_level_kwargs",
     "production_baker_nimages",
+    "ConvergenceNorm",
     "NEBMode",
     "NEBPath",
     "OCINEBConfig",

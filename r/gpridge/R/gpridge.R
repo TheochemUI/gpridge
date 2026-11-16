@@ -1,0 +1,430 @@
+#' Gaussian process saddle searches
+#'
+#' Calls the installed `libgpr_optim` C library. The solvers stay in that
+#' library. A failed library call raises a condition of class
+#' `gpridge_error` (an R error) whose message is `gpr_last_error_message()`
+#' and whose `status` and `status_name` elements are the C status.
+#'
+#' The shared library and `librgpot` have to be visible to the dynamic
+#' loader. Put the directory reported by
+#' `pkg-config --define-prefix --variable=libdir gpr_optim` on
+#' `LD_LIBRARY_PATH` before loading this package. `configure` finds the
+#' headers and the library through pkg-config (`PKG_CONFIG_PATH`).
+#'
+#' @keywords internal
+"_PACKAGE"
+
+#' @useDynLib gpridge, .registration = TRUE
+NULL
+
+.neb_modes <- c(
+  standard = 0L, aie = 1L, oie = 2L,
+  gp_aie = 3L, gp_oie = 4L, gp_local = 5L
+)
+.model_types <- c(gp = 0L, tp = 1L)
+.norms <- c(l2 = 0L, linf = 1L, max_atom = 2L)
+
+.pick <- function(value, table, what) {
+  if (is.null(value)) return(NULL)
+  if (length(value) != 1L || is.na(value) || !value %in% names(table)) {
+    stop(what, " must be one of ", paste(names(table), collapse = ", "))
+  }
+  unname(table[[value]])
+}
+
+.opt_int <- function(value) {
+  if (is.null(value)) NULL else as.integer(value)
+}
+
+.opt_num <- function(value) {
+  if (is.null(value)) NULL else as.numeric(value)
+}
+
+.safe_oracle <- function(fn) {
+  force(fn)
+  function(positions) {
+    tryCatch(
+      {
+        out <- fn(positions)
+        if (!is.list(out) || is.null(out$energy) || is.null(out$gradient)) {
+          stop("the oracle must return a list with energy and gradient")
+        }
+        gradient <- as.numeric(out$gradient)
+        if (length(gradient) != length(positions)) {
+          stop("the gradient length does not match the positions")
+        }
+        energy <- as.numeric(out$energy)
+        if (length(energy) != 1L) stop("energy must be a single number")
+        list(ok = TRUE, energy = energy, gradient = gradient)
+      },
+      error = function(e) list(ok = FALSE, message = conditionMessage(e))
+    )
+  }
+}
+
+.safe_force <- function(fn) {
+  force(fn)
+  function(positions, atomic_numbers) {
+    tryCatch(
+      {
+        out <- fn(positions, atomic_numbers)
+        if (!is.list(out) || is.null(out$energy) || is.null(out$forces)) {
+          stop("the force function must return a list with energy and forces")
+        }
+        forces <- as.numeric(out$forces)
+        if (length(forces) != length(positions)) {
+          stop("the force length does not match the positions")
+        }
+        energy <- as.numeric(out$energy)
+        if (length(energy) != 1L) stop("energy must be a single number")
+        list(ok = TRUE, energy = energy, forces = forces)
+      },
+      error = function(e) list(ok = FALSE, message = conditionMessage(e))
+    )
+  }
+}
+
+.onLoad <- function(libname, pkgname) {
+  .Call("gpridge_abi_check", PACKAGE = "gpridge")
+}
+
+#' Library version
+#'
+#' @return The `libgpr_optim` version string.
+#' @export
+#' @examples
+#' gpr_version()
+gpr_version <- function() .Call("gpridge_version", PACKAGE = "gpridge")
+
+#' Check the C ABI
+#'
+#' @return `TRUE` when the loaded library implements this package's ABI.
+#'   A mismatch raises `gpridge_error`.
+#' @export
+#' @examples
+#' abi_check()
+abi_check <- function() .Call("gpridge_abi_check", PACKAGE = "gpridge")
+
+#' Last C error message
+#'
+#' The thread-local text left by the last failing `libgpr_optim` call.
+#' A failed call raises `gpridge_error` with this text; the function is
+#' also available on its own.
+#'
+#' @return A length-one character vector. Never missing.
+#' @export
+last_error_message <- function() .Call("gpridge_last_error_message", PACKAGE = "gpridge")
+
+#' Name of a C status code
+#'
+#' @param status Integer status, such as the `status` element of a
+#'   `gpridge_error`.
+#' @return A length-one character vector, for example `"GPR_ERR_INVALID_ARG"`.
+#' @export
+status_name <- function(status) {
+  .Call("gpridge_status_name", as.integer(status), PACKAGE = "gpridge")
+}
+
+#' Linear algebra backend
+#'
+#' @return The name of the compiled backend.
+#' @export
+backend_name <- function() .Call("gpridge_backend_name", PACKAGE = "gpridge")
+
+#' Linear algebra mode
+#'
+#' @return `"reproducible"` or `"library"`.
+#' @export
+linalg_mode <- function() .Call("gpridge_linalg_mode", PACKAGE = "gpridge")
+
+#' Identical moving atoms
+#'
+#' @param n_atoms Number of atoms, all moving and of one pair type.
+#' @return A `gpr_atoms` handle.
+#' @export
+#' @examples
+#' atoms <- atoms_simple(2)
+#' atoms_n_moving(atoms)
+atoms_simple <- function(n_atoms) {
+  .Call("gpridge_atoms_simple", as.integer(n_atoms), PACKAGE = "gpridge")
+}
+
+#' Atoms descriptor
+#'
+#' @param n_atoms Total number of atoms.
+#' @param frozen Integer vector of length `n_atoms`. `0` moves, `1` is frozen.
+#'   `NULL` moves every atom.
+#' @param types Integer pair-type indices, length `n_atoms`, or `NULL`.
+#' @param atomic_numbers Integer atomic numbers, length `n_atoms`, or `NULL`.
+#' @param positions Numeric coordinates, length `3 * n_atoms`, or `NULL`.
+#' @param actdist_fro Frozen-atom radius in angstroms. `NULL` keeps the
+#'   library default. A negative value raises `gpridge_error`.
+#' @return A `gpr_atoms` handle.
+#' @export
+atoms_create <- function(n_atoms, frozen = NULL, types = NULL,
+                         atomic_numbers = NULL, positions = NULL,
+                         actdist_fro = NULL) {
+  .Call(
+    "gpridge_atoms_create",
+    as.integer(n_atoms),
+    if (is.null(frozen)) NULL else as.integer(frozen),
+    if (is.null(types)) NULL else as.integer(types),
+    if (is.null(atomic_numbers)) NULL else as.integer(atomic_numbers),
+    if (is.null(positions)) NULL else as.numeric(positions),
+    .opt_num(actdist_fro), PACKAGE = "gpridge")
+}
+
+#' Moving atoms
+#'
+#' @param atoms A `gpr_atoms` handle.
+#' @return The number of atoms that move.
+#' @export
+atoms_n_moving <- function(atoms) .Call("gpridge_atoms_n_moving", atoms, PACKAGE = "gpridge")
+
+#' Pair types
+#'
+#' @param atoms A `gpr_atoms` handle.
+#' @return The number of pair types.
+#' @export
+atoms_n_pairtypes <- function(atoms) .Call("gpridge_atoms_n_pairtypes", atoms, PACKAGE = "gpridge")
+
+#' Print an atoms handle
+#'
+#' @param x A `gpr_atoms` handle.
+#' @param ... Ignored.
+#' @return `x`, invisibly.
+#' @export
+print.gpr_atoms <- function(x, ...) {
+  cat(
+    "gpr atoms: ", atoms_n_moving(x), " moving, ",
+    atoms_n_pairtypes(x), " pair types\n",
+    sep = ""
+  )
+  invisible(x)
+}
+
+#' Gaussian process model
+#'
+#' @param type `"gp"` or `"tp"`.
+#' @return A `gpr_model` handle.
+#' @export
+model_create <- function(type = c("gp", "tp")) {
+  type <- match.arg(type)
+  .Call("gpridge_model_create", .model_types[[type]], PACKAGE = "gpridge")
+}
+
+#' Initialize a model
+#'
+#' @param model A `gpr_model` handle.
+#' @param atoms A `gpr_atoms` handle.
+#' @param max_iter Optimizer iteration budget, or `NULL` for the library default.
+#' @param report_level `0` silent, `1` summary, `2` verbose, or `NULL`.
+#' @return `model`, invisibly.
+#' @export
+model_init <- function(model, atoms, max_iter = NULL, report_level = NULL) {
+  .Call(
+    "gpridge_model_init", model, atoms,
+    .opt_int(max_iter), .opt_int(report_level), PACKAGE = "gpridge")
+  invisible(model)
+}
+
+#' Train on energies and gradients
+#'
+#' @param model An initialized `gpr_model`.
+#' @param positions Numeric matrix, observations in rows and coordinates in
+#'   columns.
+#' @param energies Numeric vector, one energy per row.
+#' @param gradients Numeric matrix with the same shape as `positions`.
+#' @return `model`, invisibly.
+#' @export
+model_train <- function(model, positions, energies, gradients) {
+  .Call(
+    "gpridge_model_train", model,
+    as.matrix(positions), as.numeric(energies), as.matrix(gradients), PACKAGE = "gpridge")
+  invisible(model)
+}
+
+#' Predict energy and gradient
+#'
+#' @param model A trained `gpr_model`.
+#' @param query Numeric coordinates.
+#' @return A list with `energy` and `gradient`.
+#' @export
+model_predict <- function(model, query) {
+  .Call("gpridge_model_predict", model, as.numeric(query), PACKAGE = "gpridge")
+}
+
+#' Predict variance
+#'
+#' @param model A trained `gpr_model`.
+#' @param query Numeric coordinates.
+#' @return A list with `variance` and `gradient` (the gradient variance).
+#' @export
+model_predict_variance <- function(model, query) {
+  out <- .Call("gpridge_model_predict_variance", model, as.numeric(query), PACKAGE = "gpridge")
+  list(variance = out$energy, gradient = out$gradient)
+}
+
+#' Training set size
+#'
+#' @param model A `gpr_model` handle.
+#' @return The number of stored observations.
+#' @export
+model_n_observations <- function(model) {
+  .Call("gpridge_model_n_observations", model, PACKAGE = "gpridge")
+}
+
+#' Kernel lengthscales
+#'
+#' @param model A `gpr_model` handle.
+#' @return A numeric vector.
+#' @export
+model_lengthscales <- function(model) .Call("gpridge_model_lengthscales", model, PACKAGE = "gpridge")
+
+#' Signal variance
+#'
+#' @param model A `gpr_model` handle.
+#' @return The `magnSigma2` value.
+#' @export
+model_magn_sigma2 <- function(model) .Call("gpridge_model_magn_sigma2", model, PACKAGE = "gpridge")
+
+#' Print a model handle
+#'
+#' @param x A `gpr_model` handle.
+#' @param ... Ignored.
+#' @return `x`, invisibly.
+#' @export
+print.gpr_model <- function(x, ...) {
+  cat("gpr model: ", model_n_observations(x), " observations\n", sep = "")
+  invisible(x)
+}
+
+#' Muller-Brown potential
+#'
+#' @param xy Numeric coordinates of length 2.
+#' @return A list with `energy` and `gradient`.
+#' @export
+#' @examples
+#' muller_brown(c(-0.558224, 1.441726))
+muller_brown <- function(xy) .Call("gpridge_muller_brown", as.numeric(xy), PACKAGE = "gpridge")
+
+#' Lennard-Jones potential
+#'
+#' @param x Numeric coordinates, length `3 * n_atoms`.
+#' @param n_atoms Number of atoms.
+#' @param epsilon Well depth.
+#' @param sigma Zero-crossing distance.
+#' @return A list with `energy` and `gradient`.
+#' @export
+lennard_jones <- function(x, n_atoms, epsilon = 1, sigma = 1) {
+  .Call(
+    "gpridge_lj", as.numeric(x), as.integer(n_atoms),
+    as.numeric(epsilon), as.numeric(sigma), PACKAGE = "gpridge")
+}
+
+#' Nudged elastic band
+#'
+#' `oracle` is `function(positions)` and returns a list with numeric
+#' `energy` and `gradient`. `mode = "gp_oie"` or `"gp_aie"` is refused by
+#' the C entry `gpr_neb_search`; that failure is a `gpridge_error`.
+#'
+#' @param oracle R function of the positions.
+#' @param reactant,product Numeric endpoint coordinates of equal length.
+#' @param n_images Intermediate images, not counting the endpoints.
+#' @param mode `"standard"`, `"aie"`, `"oie"`, `"gp_aie"`, `"gp_oie"`, or
+#'   `"gp_local"`. `NULL` keeps the library default.
+#' @param max_outer_iter,conv_tol,verbose Library fields. `NULL` keeps the
+#'   default from `gpr_neb_config_defaults`.
+#' @return A list with `converged`, `convergence_status`, `n_images`,
+#'   `energies`, `positions`, `barrier`, `oracle_calls`,
+#'   `oracle_calls_to_convergence`, `n_certificate_calls`, `index`,
+#'   `certified`, and `outer_iterations`.
+#' @export
+neb_search <- function(oracle, reactant, product, n_images, mode = NULL,
+                       max_outer_iter = NULL, conv_tol = NULL, verbose = NULL) {
+  .Call(
+    "gpridge_neb_search",
+    .safe_oracle(oracle),
+    as.numeric(reactant), as.numeric(product), as.integer(n_images),
+    .pick(mode, .neb_modes, "mode"),
+    .opt_int(max_outer_iter), .opt_num(conv_tol), .opt_int(verbose), PACKAGE = "gpridge")
+}
+
+#' Local band
+#'
+#' The oracle has the same contract as [neb_search()]. `atoms` is `NULL`:
+#' every coordinate moves. This calls `gpr_neb_search_local`.
+#'
+#' @param oracle R function of the positions.
+#' @param reactant,product Numeric endpoints.
+#' @param n_images Intermediate images.
+#' @param max_outer_iter,conv_tol,verbose Fields of `gpr_neb_config_t`.
+#'   `NULL` keeps the library default.
+#' @param initial_sweep,inner_max,refit_iters Fields of
+#'   `gpr_local_band_config_t`. `NULL` keeps the library default.
+#' @return The same list as [neb_search()].
+#' @export
+neb_search_local <- function(oracle, reactant, product, n_images,
+                             max_outer_iter = NULL, conv_tol = NULL,
+                             verbose = NULL, initial_sweep = NULL,
+                             inner_max = NULL, refit_iters = NULL) {
+  .Call(
+    "gpridge_neb_local",
+    .safe_oracle(oracle),
+    as.numeric(reactant), as.numeric(product), as.integer(n_images),
+    .opt_int(max_outer_iter), .opt_num(conv_tol), .opt_int(verbose),
+    .opt_int(initial_sweep), .opt_int(inner_max), .opt_int(refit_iters), PACKAGE = "gpridge")
+}
+
+#' Periodic local band
+#'
+#' Calls `gpr_neb_search_periodic`. The local-band argument is `NULL`, as
+#' in the C example, so the library default local settings are used. The
+#' search does not certify unless the caller requested a certificate.
+#'
+#' @param oracle R function of the positions.
+#' @param atoms A `gpr_atoms` handle.
+#' @param box Nine cell entries, row-major.
+#' @param reactant,product Numeric endpoints, length `3 * n_atoms`.
+#' @param n_images Intermediate images.
+#' @param fmax,steps,verbose,convergence_norm Fields of
+#'   `gpr_periodic_band_config_t`. `convergence_norm` is `"l2"`, `"linf"`,
+#'   or `"max_atom"`. `NULL` keeps the library default.
+#' @return The same list as [neb_search()].
+#' @export
+neb_search_periodic <- function(oracle, atoms, box, reactant, product, n_images,
+                                fmax = NULL, steps = NULL, verbose = NULL,
+                                convergence_norm = NULL) {
+  .Call(
+    "gpridge_neb_periodic",
+    .safe_oracle(oracle), atoms, as.numeric(box),
+    as.numeric(reactant), as.numeric(product), as.integer(n_images),
+    .opt_num(fmax), .opt_int(steps), .opt_int(verbose),
+    .pick(convergence_norm, .norms, "convergence_norm"), PACKAGE = "gpridge")
+}
+
+#' Dimer saddle search
+#'
+#' `force` is `function(positions, atomic_numbers)` and returns a list with
+#' numeric `energy` and `forces` (the forces, not the gradient). The call
+#' is `gpr_dimer_search_report` through a potential built by
+#' `gpr_potential_from_force`.
+#'
+#' @param force R force function.
+#' @param atoms A `gpr_atoms` handle.
+#' @param positions,orientation Numeric vectors of equal length.
+#' @param force_tol Force convergence threshold (`T_dimer`). `NULL` keeps
+#'   the library default.
+#' @param report_level `0` silent through `2` verbose, or `NULL`.
+#' @return A list with `converged`, `stop`, `stop_name`, `curvature`,
+#'   `final_force_norm`, `n_force_calls`, `n_gp_calls`, `n_iterations`,
+#'   `energy`, `energy_zero_level`, `positions`, and `orientation`.
+#' @export
+dimer_search <- function(force, atoms, positions, orientation,
+                         force_tol = NULL, report_level = NULL) {
+  .Call(
+    "gpridge_dimer_search",
+    .safe_force(force), atoms,
+    as.numeric(positions), as.numeric(orientation),
+    .opt_num(force_tol), .opt_int(report_level), PACKAGE = "gpridge")
+}

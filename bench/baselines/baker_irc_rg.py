@@ -195,10 +195,26 @@ def load_lib(path: Path):
     return lib
 
 
-def read_con_positions(path: Path) -> np.ndarray:
-    from ase.io import read
+def _con_io():
+    import importlib
 
-    return read(str(path)).get_positions()
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        nested = parent / "scripts" / "con_io.py"
+        if nested.is_file():
+            folder = str(nested.parent)
+            if folder not in sys.path:
+                sys.path.insert(0, folder)
+            break
+    else:
+        raise ImportError("scripts/con_io.py was not found")
+    return importlib.import_module("con_io")
+
+
+def read_con_positions(path: Path) -> np.ndarray:
+    import readcon
+
+    return np.asarray(readcon.ConTrajectory(str(path), write_index=False)[0].xyz)
 
 
 def make_surface(eval_eg, n_calls: dict):
@@ -649,10 +665,8 @@ def run_cell(
     refine_steps: int = 0,
     seed_kind: str = "lanczos",
 ):
-    from ase.io import read
-
     charge, spin = BAKER_CHARGE_SPIN.get(label, DEFAULT_CHARGE_SPIN)
-    atoms = read(str(saddle_path))
+    atoms = _con_io().read_structure(saddle_path)
     atoms.info["charge"] = charge
     atoms.info["spin"] = spin
     masses = atoms.get_masses()
@@ -681,8 +695,12 @@ def run_cell(
             flush=True,
         )
 
-    reac = read_con_positions(endpoints_dir / label / "reactant.con")
-    prod = read_con_positions(endpoints_dir / label / "product.con")
+    endpoints = {
+        path.name: frame
+        for path, frame in _con_io().select_endpoint_frames(endpoints_dir / label)
+    }
+    reac = np.asarray(endpoints["reactant.con"].xyz)
+    prod = np.asarray(endpoints["product.con"].xyz)
     from_surface = seed_kind == "lanczos"
     if seed_kind == "baker":
         seed = baker_reaction_mode(saddle, reac, prod)
@@ -831,9 +849,7 @@ def main(argv=None) -> int:
         xyz = args.saddle_dir / f"{label}.xyz"
         if not xyz.is_file():
             raise FileNotFoundError(xyz)
-        from ase.io import read
-
-        atoms = read(str(xyz))
+        atoms = _con_io().read_structure(xyz)
         charge, spin = BAKER_CHARGE_SPIN.get(label, DEFAULT_CHARGE_SPIN)
         atoms.info["charge"] = charge
         atoms.info["spin"] = spin

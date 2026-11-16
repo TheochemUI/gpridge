@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 #include <gtest/gtest.h>
@@ -12,6 +12,7 @@
 
 #include "../../../gpr/AtomicDimer.h"
 #include "../../../gpr/ParameterDefaults.h"
+#include "../../../gpr/auxiliary/MinImage.h"
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/potentials/PotentialWrapper.h"
 
@@ -335,9 +336,13 @@ TEST(SolidStateSearchTest, GpDimerConvergesOnThePeriodicWireSaddle)
         << " plain_calls=" << plain_calls;
     const gpr::Observation& found = dimer.finalMidpoint();
     ASSERT_EQ(found.R.cols(), 6);
-    const double dx = found.R(0, 3) - found.R(0, 0);
-    const double folded = dx - kCell * std::round(dx / kCell);
-    EXPECT_NEAR(std::abs(folded), 0.5 * kCell, 0.08);
+    const double cell[9] = {kCell, 0.0, 0.0, 0.0, kCell, 0.0, 0.0, 0.0, kCell};
+    const gpr::geometry::PairBox box(cell);
+    const double left[3] = {found.R(0, 0), found.R(0, 1), found.R(0, 2)};
+    const double right[3] = {found.R(0, 3), found.R(0, 4), found.R(0, 5)};
+    double folded[3];
+    box.displacement(left, right, folded);
+    EXPECT_NEAR(std::abs(folded[0]), 0.5 * kCell, 0.08);
 }
 
 // An adatom over a fixed Lennard-Jones layer: the band carries only the

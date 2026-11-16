@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 #ifndef GPR_NUMERICS_PORTABLE_MATH_H_
 #define GPR_NUMERICS_PORTABLE_MATH_H_

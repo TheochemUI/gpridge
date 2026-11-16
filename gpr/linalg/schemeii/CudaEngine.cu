@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem
+// Copyright (c) gpridge developers
 
 // Device half of the INT8 Scheme II engine (see CudaEngine.h and
 // SchemeII.h). Residues prepared on the host are multiplied on INT8 tensor
