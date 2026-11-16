@@ -357,7 +357,8 @@ TEST(LinopKrylovTest, DenseCacheReturnsOnlyResultsOfAnIdenticalFactor)
     gpr::EigenMatrix B2 = B;
     B2(3, 2) = std::nextafter(B2(3, 2), 2.0);
     EXPECT_TRUE((solver.quadraticDiagonal(B2).array() ==
-                 backend.forward_solve_mat_colwise_squared_norm(L, B2).array()).all());
+                 backend.forward_solve_mat_colwise_squared_norm(L, B2).array())
+                    .all());
 #ifdef GPR_LINALG_SCALAPACK
     ASSERT_EQ(L.size(), 0);
     EXPECT_EQ(cache.inverse(L), nullptr);
