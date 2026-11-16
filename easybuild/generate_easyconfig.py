@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+# Copyright (c) gpridge developers
+"""Verify a tagged source archive and emit its native EasyBuild recipe."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import subprocess
+import tarfile
+from pathlib import Path, PurePosixPath
+
+ROOT = Path(__file__).resolve().parents[1]
+TAG = re.compile(r"v([0-9]+\.[0-9]+\.[0-9]+)(?:-rc\.[0-9]+)?\Z")
+VERSION = re.compile(r"^\s*version: '([0-9]+\.[0-9]+\.[0-9]+)',\s*$", re.M)
+
+
+def git(repo: Path, *arguments: str) -> bytes:
+    return subprocess.check_output(["git", "-C", str(repo), *arguments])
+
+
+def tag_tree(repo: Path, tag: str) -> tuple[dict, dict, str]:
+    if not TAG.fullmatch(tag):
+        raise ValueError("tag must be vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-rc.N")
+    ref = "refs/tags/" + tag
+    identity = {
+        "tag": tag,
+        "tag_object": git(repo, "rev-parse", "--verify", ref).decode().strip(),
+        "source_commit": git(repo, "rev-parse", "--verify", ref + "^{commit}")
+        .decode()
+        .strip(),
+    }
+    algorithm = git(repo, "rev-parse", "--show-object-format").decode().strip()
+    tree = {}
+    for entry in git(repo, "ls-tree", "-r", "-z", ref).split(b"\0"):
+        if not entry:
+            continue
+        metadata, name = entry.split(b"\t", 1)
+        mode, kind, oid = metadata.decode().split()
+        if kind != "blob":
+            raise ValueError("source tag contains a gitlink: " + name.decode())
+        tree[name.decode()] = (mode, oid)
+    return identity, tree, algorithm
+
+
+def blob_digest(data: bytes, algorithm: str) -> str:
+    return hashlib.new(algorithm, b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+
+
+def contained_link(path: PurePosixPath, target: str) -> bool:
+    link = PurePosixPath(target)
+    if link.is_absolute():
+        return False
+    parts = list(path.parent.parts)
+    for part in link.parts:
+        if part == "..":
+            if not parts:
+                return False
+            parts.pop()
+        elif part != ".":
+            parts.append(part)
+    return True
+
+
+def verify_archive(archive: Path, tree: dict, algorithm: str) -> str:
+    seen = set()
+    prefix = None
+    version = None
+    with tarfile.open(archive, "r:*") as stream:
+        for member in stream:
+            path = PurePosixPath(member.name)
+            if path.is_absolute() or ".." in path.parts or not path.parts:
+                raise ValueError("unsafe archive path: " + member.name)
+            if prefix is None:
+                prefix = path.parts[0]
+            if path.parts[0] != prefix:
+                raise ValueError("archive must contain one source root")
+            if member.isdir():
+                continue
+            name = PurePosixPath(*path.parts[1:]).as_posix()
+            if name in seen or name not in tree:
+                raise ValueError("duplicate or untracked archive member: " + name)
+            mode, expected = tree[name]
+            if member.issym():
+                if mode != "120000" or not contained_link(PurePosixPath(name), member.linkname):
+                    raise ValueError("unsafe or unexpected symbolic link: " + name)
+                data = member.linkname.encode()
+            elif member.isfile() and mode in ("100644", "100755"):
+                if bool(member.mode & 0o111) != (mode == "100755"):
+                    raise ValueError("archive executable mode differs from tag: " + name)
+                data = stream.extractfile(member).read()
+            else:
+                raise ValueError("unsupported archive member: " + name)
+            if blob_digest(data, algorithm) != expected:
+                raise ValueError("archive member differs from tag: " + name)
+            seen.add(name)
+            if name == "meson.build":
+                versions = VERSION.findall(data.decode())
+                if len(versions) != 1:
+                    raise ValueError("meson.build must declare one project version")
+                version = versions[0]
+    missing = set(tree) - seen
+    if missing:
+        raise ValueError("archive omits tracked source: " + sorted(missing)[0])
+    if version is None:
+        raise ValueError("archive has no project version")
+    return version
+
+
+def sha256(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def render_recipe(tag: str, archive: str, checksum: str, backend: str) -> str:
+    if not TAG.fullmatch(tag):
+        raise ValueError("invalid source tag")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*\.tar\.gz", archive):
+        raise ValueError("archive basename must be a plain .tar.gz filename")
+    if not re.fullmatch(r"[0-9a-f]{64}", checksum):
+        raise ValueError("invalid source archive checksum")
+    if backend not in ("eigen", "scalapack"):
+        raise ValueError("unsupported linear algebra backend")
+    template = Path(__file__).with_name("GPRidge.eb.in").read_text()
+    replacements = {
+        "@VERSION@": repr(tag[1:]),
+        "@ARCHIVE@": repr(archive),
+        "@SHA256@": repr(checksum),
+        "@BACKEND@": repr(backend),
+        "@MPI@": repr("true" if backend == "scalapack" else "false"),
+        "@SUFFIX@": repr("-scalapack" if backend == "scalapack" else ""),
+    }
+    for marker, value in replacements.items():
+        template = template.replace(marker, value)
+    return template
+
+
+def write_new(path: Path, data: bytes) -> None:
+    if path.exists():
+        if path.read_bytes() != data:
+            raise FileExistsError("output differs; choose another path: " + str(path))
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("xb") as stream:
+        stream.write(data)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--tag", required=True)
+    parser.add_argument("--archive", type=Path, required=True)
+    parser.add_argument("--repo", type=Path, default=ROOT)
+    parser.add_argument("--backend", choices=("eigen", "scalapack"), default="eigen")
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    identity, tree, algorithm = tag_tree(args.repo, args.tag)
+    version = verify_archive(args.archive, tree, algorithm)
+    if version != TAG.fullmatch(args.tag)[1]:
+        raise ValueError("source tag and Meson project version disagree")
+    checksum = sha256(args.archive)
+    recipe = render_recipe(args.tag, args.archive.name, checksum, args.backend).encode()
+    manifest = dict(identity, project_version=version, source_files=len(tree),
+                    archive=args.archive.name, archive_sha256=checksum,
+                    backend=args.backend, recipe_sha256=hashlib.sha256(recipe).hexdigest())
+    write_new(args.output, recipe)
+    write_new(args.output.with_suffix(".provenance.json"),
+              (json.dumps(manifest, indent=2) + "\n").encode())
+    print(json.dumps(manifest, indent=2))
+
+
+if __name__ == "__main__":
+    main()
