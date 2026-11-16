@@ -1,0 +1,89 @@
+diff --git a/scripts/export_uma_aoti.py b/scripts/export_uma_aoti.py
+index ae04afbc..16ee5851 100755
+--- a/scripts/export_uma_aoti.py
++++ b/scripts/export_uma_aoti.py
+@@ -1000,7 +1000,16 @@ def aoti_package(exported, path: Path, metadata=None):
+             }
+         }
+     _honor_omp_threads()
+-    fn(canonicalize_strided_slices(exported), **kwargs)
++    # Inductor bakes the export-time thread count into each OpenMP region,
++    # and an accumulating index_put inside one lowers to float atomic adds
++    # whose order changes from call to call. Deterministic mode lowers it
++    # to the ordered ATen kernel instead, so one input gives one output.
++    previous = torch.are_deterministic_algorithms_enabled()
++    torch.use_deterministic_algorithms(True)
++    try:
++        fn(canonicalize_strided_slices(exported), **kwargs)
++    finally:
++        torch.use_deterministic_algorithms(previous)
+     clear_pt2_execstack(path)
+     return path
+ 
+diff --git a/tests/test_export_aoti_deterministic.py b/tests/test_export_aoti_deterministic.py
+new file mode 100644
+index 00000000..e92d7d76
+--- /dev/null
++++ b/tests/test_export_aoti_deterministic.py
+@@ -0,0 +1,61 @@
++"""An exported package gives one output for one input at any export thread count."""
++
++from __future__ import annotations
++
++import sys
++import zipfile
++from pathlib import Path
++
++import pytest
++
++torch = pytest.importorskip("torch")
++pytest.importorskip("ase")
++
++SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
++sys.path.insert(0, str(SCRIPTS))
++import export_uma_aoti as exp  # noqa: E402
++
++
++class EdgeScatter(torch.nn.Module):
++    """Per-edge messages summed onto their centre atoms, as UMA does."""
++
++    def __init__(self, width: int):
++        super().__init__()
++        self.lin = torch.nn.Linear(3, width)
++
++    def forward(self, pos, edge_index):
++        vec = pos[edge_index[0]] - pos[edge_index[1]]
++        msg = torch.tanh(self.lin(vec))
++        out = torch.zeros(pos.shape[0], msg.shape[1], dtype=pos.dtype)
++        return out.index_add(0, edge_index[1], msg).sum(1)
++
++
++def _sources(pkg: Path) -> str:
++    with zipfile.ZipFile(pkg) as z:
++        return "".join(
++            z.read(n).decode() for n in z.namelist() if n.endswith(".cpp")
++        )
++
++
++def test_multithreaded_export_has_no_atomic_scatter(tmp_path, monkeypatch):
++    monkeypatch.setenv("OMP_NUM_THREADS", "2")
++    monkeypatch.setenv("TORCHINDUCTOR_CACHE_DIR", str(tmp_path / "inductor"))
++    threads = torch.get_num_threads()
++    torch.manual_seed(0)
++    n, width = 15, 1152
++    pos = torch.randn(n, 3)
++    src, dst = zip(*[(a, b) for b in range(n) for a in range(n) if a != b])
++    edge_index = torch.tensor([src, dst], dtype=torch.long)
++    model = EdgeScatter(width).eval()
++    with torch.no_grad():
++        exported = torch.export.export(model, (pos, edge_index))
++        pkg = exp.aoti_package(exported, tmp_path / "scatter.pt2")
++    try:
++        assert "atomic_add" not in _sources(pkg)
++        loaded = exp.load_aoti(pkg)
++        with torch.inference_mode():
++            first = loaded(pos, edge_index)
++            for _ in range(20):
++                assert torch.equal(loaded(pos, edge_index), first)
++    finally:
++        torch.set_num_threads(threads)
