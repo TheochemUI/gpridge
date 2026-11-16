@@ -21,7 +21,7 @@ public:
     EnvironmentGpuExecutor(const EnvironmentGpuExecutor&) = delete;
     EnvironmentGpuExecutor& operator=(const EnvironmentGpuExecutor&) = delete;
 
-    void assemble(const detail::EnvironmentPairBatch& batch,
+    void assemble(const ::gpr::detail::EnvironmentPairBatch& batch,
                   std::span<double> output) const;
 
 private:
