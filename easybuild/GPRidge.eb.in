@@ -41,7 +41,7 @@ unset CONDA_PREFIX;
 export CARGO_HOME="%(builddir)s/cargo-home";
 export PATH="%(builddir)s/native-tools/bin:$PATH";
 export CARGO_BUILD_JOBS="${SLURM_CPUS_PER_TASK:-4}";
-export RUST_MIN_STACK="${RUST_MIN_STACK:-16777216}";
+export RUST_MIN_STACK="${RUST_MIN_STACK:-33554432}";
 gpr_native_ca_bundle=;
 for gpr_native_ca in "${CARGO_HTTP_CAINFO:-}" "${SSL_CERT_FILE:-}" "${CURL_CA_BUNDLE:-}" /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/cert.pem; do
     if test -n "$gpr_native_ca" && test -r "$gpr_native_ca"; then
