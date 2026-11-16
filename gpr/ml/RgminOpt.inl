@@ -128,7 +128,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     session.reset();
     // The penalized, projected gradient at the fit's start: the opening
     // step scale, and the first point of the pair record.
-    double opening_penalized = std::numeric_limits<double>::quiet_NaN;
+    double opening_penalized = std::numeric_limits<double>::quiet_NaN();
     std::vector<double> prev_grad;
     if (!inertial) {
         try {
