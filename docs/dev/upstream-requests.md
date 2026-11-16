@@ -142,3 +142,15 @@ cutoff pair potential.
 pair-list reset. The same fix is on rgpot `fix/vesin-empty-reset`
 `9fe882a4` and is not on rgpot develop yet. Drop the overlay once that
 commit is merged. Leave the patch in place until then.
+
+`subprojects/packagefiles/rgpot/aoti-deterministic-export.patch` makes
+`scripts/export_uma_aoti.py` compile under
+`torch.use_deterministic_algorithms(True)`. Inductor bakes the export
+thread count into each OpenMP region. An accumulating `index_put` inside
+one becomes float `atomic_add`, so a package minted with
+`OMP_NUM_THREADS` above 1, or unset, returns different forces for one
+geometry on every call, whatever `--kernel-threads` gprn passes. A
+package minted with `OMP_NUM_THREADS=2` made
+`birkholz/10_ene` take 31 to 36 calls. With the patch it takes 35 calls
+on every run. `tests/test_export_aoti_deterministic.py` in the patch
+fails without the change. rgpot has no such fix yet.
