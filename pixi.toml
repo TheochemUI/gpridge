@@ -13,7 +13,7 @@ requires-pixi = ">=0.81.0"
 # Match the virtual packages recorded in pixi.lock so locked installs keep
 # the compiler and library versions used by the build.
 platforms = [
-    { name = "linux-64", platform = "linux-64", __unix = "0", linux = "4.18", glibc = "2.28", archspec = "0=x86_64" },
+    { name = "linux-64", platform = "linux-64", __unix = "0", linux = "4.18", glibc = "2.28", archspec = "x86_64" },
 ]
 
 [pypi-options]
