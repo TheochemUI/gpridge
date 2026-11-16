@@ -5,6 +5,8 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
+#include <random>
 
 #include "../../../gpr/linalg/Backend.h"
 #ifdef GPR_LINALG_SCALAPACK
@@ -227,6 +229,39 @@ TEST(EigenBackendTest, CholeskyInverse)
         }
     }
 }
+
+#if !defined(GPR_LINALG_CUSOLVER) && !defined(GPR_LINALG_CHOLMOD) &&      \
+    !defined(GPR_LINALG_KOKKOS) && !defined(GPR_LINALG_STDPAR) &&           \
+    !defined(GPR_LINALG_SLATE) && !defined(GPR_LINALG_SCALAPACK)
+TEST(EigenBackendTest, CholeskyInverseIsSymmetricAndMatchesTheIdentitySolve)
+{
+    std::mt19937 rng(17);
+    std::normal_distribution<double> normal;
+    for (const Eigen::Index n: {1, 2, 31, 32, 33, 97, 301, 1000, 1007}) {
+        SCOPED_TRACE(n);
+        gpr::EigenMatrix A(n, n);
+        for (Eigen::Index i = 0; i < A.size(); ++i) A.data()[i] = normal(rng);
+        const gpr::EigenMatrix C =
+            A * A.transpose() / static_cast<double>(n) +
+            gpr::EigenMatrix::Identity(n, n);
+        gpr::EigenMatrix L;
+        ASSERT_TRUE(gpr::linalg::cholesky(C, L));
+        const gpr::EigenMatrix L_inv = L.triangularView<Eigen::Lower>().solve(
+            gpr::EigenMatrix::Identity(n, n));
+        const gpr::EigenMatrix reference = L_inv.transpose() * L_inv;
+
+        gpr::EigenMatrix lower_only = L;
+        lower_only.triangularView<Eigen::StrictlyUpper>().setConstant(
+            std::numeric_limits<double>::quiet_NaN());
+        const gpr::EigenMatrix inverse =
+            gpr::linalg::cholesky_inverse(lower_only);
+        ASSERT_EQ(inverse.rows(), n);
+        ASSERT_TRUE(inverse.allFinite());
+        EXPECT_EQ((inverse - inverse.transpose()).cwiseAbs().maxCoeff(), 0.0);
+        EXPECT_LE((inverse - reference).norm(), 1e-12 * reference.norm());
+    }
+}
+#endif
 
 TEST(EigenBackendTest, TraceProduct)
 {

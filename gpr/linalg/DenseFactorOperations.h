@@ -107,29 +107,55 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
     return X.colwise().squaredNorm().transpose();
 }
 
+// L^{-1} over the lower triangle of X, by halves: the inverse of
+// [A 0; B C] has off-diagonal block -C^{-1} B A^{-1}. n^3/3 flops.
+inline void invertLowerInPlace(Eigen::Ref<EigenMatrix> X)
+{
+    const Eigen::Index n = X.rows();
+    if (n <= teamPanelWidth()) {
+        X.triangularView<Eigen::Lower>() =
+            X.triangularView<Eigen::Lower>().solve(EigenMatrix::Identity(n, n));
+        return;
+    }
+    const Eigen::Index h = n / 2;
+    auto A = X.topLeftCorner(h, h);
+    auto B = X.bottomLeftCorner(n - h, h);
+    auto C = X.bottomRightCorner(n - h, n - h);
+    A.triangularView<Eigen::Lower>().solveInPlace<Eigen::OnTheRight>(B);
+    C.triangularView<Eigen::Lower>().solveInPlace(B);
+    B = -B;
+    invertLowerInPlace(A);
+    invertLowerInPlace(C);
+}
+
+// Lower triangle of X^T X for a lower-triangular X, in place, by halves:
+// [A 0; B C]^T [A 0; B C] = [A^T A + B^T B, B^T C; C^T B, C^T C]. n^3/3
+// flops.
+inline void lowerGramInPlace(Eigen::Ref<EigenMatrix> X)
+{
+    const Eigen::Index n = X.rows();
+    if (n <= teamPanelWidth()) {
+        const EigenMatrix T = X.triangularView<Eigen::Lower>();
+        X.triangularView<Eigen::Lower>() = T.transpose() * T;
+        return;
+    }
+    const Eigen::Index h = n / 2;
+    auto A = X.topLeftCorner(h, h);
+    auto B = X.bottomLeftCorner(n - h, h);
+    auto C = X.bottomRightCorner(n - h, n - h);
+    lowerGramInPlace(A);
+    A.selfadjointView<Eigen::Lower>().rankUpdate(B.transpose());
+    B = C.triangularView<Eigen::Lower>().transpose() * B;
+    lowerGramInPlace(C);
+}
+
 inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
 {
 #if defined(USE_OPENMP)
-    EigenMatrix L_inv;
     if (!librarySerialKernels()) {
-        L_inv = EigenMatrix::Identity(L.rows(), L.cols());
+        EigenMatrix L_inv = EigenMatrix::Identity(L.rows(), L.cols());
         teamSolveLower(L, true, L_inv);
-    } else {
-        const auto solve_start = std::chrono::steady_clock::now();
-        L_inv = L.triangularView<Eigen::Lower>().solve(
-            EigenMatrix::Identity(L.rows(), L.cols()));
-        teamAddSolveWall(std::chrono::duration<double>(
-                             std::chrono::steady_clock::now() - solve_start)
-                             .count());
-    }
-#else
-    KernelWall wall(KernelWall::Kind::Solve);
-    EigenMatrix L_inv = L.triangularView<Eigen::Lower>().solve(
-        EigenMatrix::Identity(L.rows(), L.cols()));
-#endif
-    EigenMatrix invC(L.rows(), L.cols());
-#if defined(USE_OPENMP)
-    if (!librarySerialKernels()) {
+        EigenMatrix invC(L.rows(), L.cols());
         // Row panels of B^T B. One thread uses a single dgemm. The panels
         // write the same bits, so the Gram does not follow the team.
         teamSymmetricGram(L_inv.data(), L_inv.outerStride(), invC.data(),
@@ -137,15 +163,11 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
         return invC;
     }
 #endif
-    const auto gram_start = std::chrono::steady_clock::now();
-    invC.noalias() = L_inv.transpose() * L_inv;
-#if defined(USE_OPENMP)
-    teamAddSolveWall(std::chrono::duration<double>(
-                         std::chrono::steady_clock::now() - gram_start)
-                         .count());
-#else
-    (void)gram_start;
-#endif
+    KernelWall wall(KernelWall::Kind::Solve);
+    EigenMatrix work = L;
+    invertLowerInPlace(work);
+    lowerGramInPlace(work);
+    EigenMatrix invC = work.selfadjointView<Eigen::Lower>();
     return invC;
 }
 
