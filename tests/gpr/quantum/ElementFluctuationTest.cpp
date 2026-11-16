@@ -14,13 +14,11 @@ void check(bool value, const std::string& what)
     if (!value) throw std::runtime_error("Element fluctuation: " + what);
 }
 
-double logRatio(const Mesh& mesh, Eigen::Index d, const std::function<Matrix(double)>& h,
-                const std::function<Matrix(double)>& reference)
+// The corrected ratio for a curvature given as a function of tau.
+double ratioOn(const Mesh& mesh, Eigen::Index d, const std::function<Matrix(double)>& h, const Matrix& reference)
 {
     const Nodes nodes = meshNodes(mesh);
-    const auto p = assemble(mesh, d, [&](Eigen::Index g) { return h(nodes.tau(g)); });
-    const auto r = assemble(mesh, d, [&](Eigen::Index g) { return reference(nodes.tau(g)); });
-    return logDeterminant(p.operatorMatrix).logAbs - logDeterminant(r.operatorMatrix).logAbs;
+    return logRatio(mesh, d, [&](Eigen::Index g) { return h(nodes.tau(g)); }, reference);
 }
 
 // log |det(M - I)| of the 2d-dimensional monodromy of u'' = V(tau) u over one period, RK4.
@@ -65,55 +63,61 @@ int main()
     }
 
     // Constant curvature: the periodic ratio is [sinh(beta w / 2) / sinh(beta W / 2)]^2 per mode.
+    // After the first-order tail the error is second order in dH = w^2 - W^2 over
+    // the unresolved modes, about dH^2 beta^4 / (16 pi^4) (2/3) (2/N)^3 on N nodes,
+    // so each case checks a mesh where that is small and that halving the node
+    // spacing cuts the error by at least four.
     struct Case {
-        double beta, w, W;
+        double beta, w, W, tolerance;
         Eigen::Index elements;
         int order;
     };
-    for (const Case c : {Case{12, 1.3, .7, 16, 10}, Case{300, .87, .38, 96, 12}}) {
+    for (const Case c : {Case{12, 1.3, .7, 1e-6, 64, 10}, Case{300, .87, .38, 2e-3, 192, 12}}) {
         const double exact = 2 * (std::log(std::sinh(c.beta * c.w / 2)) - std::log(std::sinh(c.beta * c.W / 2)));
-        const double got = logRatio(uniformMesh(c.beta, c.elements, c.order), 1,
-                                    [&](double) { return Matrix::Constant(1, 1, c.w * c.w); },
-                                    [&](double) { return Matrix::Constant(1, 1, c.W * c.W); });
-        std::cout << "beta w " << c.beta * c.w << ": element " << got << " exact " << exact << "\n";
-        check(std::abs(got - exact) < 1e-9 * std::abs(exact), "constant curvature matches the sinh ratio");
+        const Matrix W = Matrix::Constant(1, 1, c.W * c.W);
+        const auto H = [&](double) { return Matrix::Constant(1, 1, c.w * c.w); };
+        const double got = ratioOn(uniformMesh(c.beta, c.elements, c.order), 1, H, W);
+        const double coarse = ratioOn(uniformMesh(c.beta, c.elements / 2, c.order), 1, H, W);
+        std::cout << "beta w " << c.beta * c.w << ": element " << got << " (coarse " << coarse << ") exact " << exact
+                  << "\n";
+        check(std::abs(got - exact) < c.tolerance, "constant curvature matches the sinh ratio");
+        check(std::abs(coarse - exact) > 4 * std::abs(got - exact), "the error falls with the node spacing");
         // Three uncoupled modes add.
         const Vector w2 = (Vector(3) << c.w * c.w, 1.7, .2).finished(), W2 = (Vector(3) << c.W * c.W, 1.1, .3).finished();
         double exact3 = 0;
         for (int a = 0; a < 3; ++a)
             exact3 += 2 * (std::log(std::sinh(c.beta * std::sqrt(w2(a)) / 2)) - std::log(std::sinh(c.beta * std::sqrt(W2(a)) / 2)));
-        const double got3 = logRatio(uniformMesh(c.beta, c.elements, c.order), 3,
-                                     [&](double) { return Matrix(w2.asDiagonal()); },
-                                     [&](double) { return Matrix(W2.asDiagonal()); });
-        check(std::abs(got3 - exact3) < 1e-9 * std::abs(exact3), "uncoupled modes add");
-        // A mesh graded on an arbitrary point gives the same answer.
-        const double graded = logRatio(kinkMesh(c.beta, {c.beta / 3}, c.beta / 20, c.beta / 200, c.beta / c.elements, c.order),
-                                       1, [&](double) { return Matrix::Constant(1, 1, c.w * c.w); },
-                                       [&](double) { return Matrix::Constant(1, 1, c.W * c.W); });
-        check(std::abs(graded - exact) < 1e-9 * std::abs(exact), "a graded mesh gives the same ratio");
+        const double got3 = ratioOn(uniformMesh(c.beta, c.elements, c.order), 3,
+                                    [&](double) { return Matrix(w2.asDiagonal()); }, Matrix(W2.asDiagonal()));
+        check(std::abs(got3 - exact3) < 3 * c.tolerance, "uncoupled modes add");
+        // A mesh graded on an arbitrary point, as fine everywhere, gives the same ratio.
+        const double graded = ratioOn(kinkMesh(c.beta, {c.beta / 3}, c.beta / 20, c.beta / (2 * c.elements),
+                                               c.beta / c.elements, c.order), 1, H, W);
+        check(std::abs(graded - exact) < c.tolerance, "a graded mesh gives the same ratio");
     }
 
-    // A kink-shaped curvature against the periodic Gel'fand-Yaglom monodromy.
+    // A kink-shaped curvature against the periodic Gel'fand-Yaglom monodromy. Here
+    // dH is confined to the kink, so the second-order remainder is small.
     {
         const double beta = 20, W = .6, a = 3, width = .4;
         const auto bump = [&](double t) { return sech2((t - beta / 2) / width); };
         const auto V1 = [&](double t) { return Matrix::Constant(1, 1, W * W + a * bump(t)); };
-        const auto R1 = [&](double) { return Matrix::Constant(1, 1, W * W); };
-        const double reference = logMonodromy(1, beta, V1, 200000) - logMonodromy(1, beta, R1, 200000);
-        const Mesh mesh = kinkMesh(beta, {beta / 2}, 4 * width, .2, 2., 10);
-        const double got = logRatio(mesh, 1, V1, R1);
+        const Matrix R1 = Matrix::Constant(1, 1, W * W);
+        const double reference = logMonodromy(1, beta, V1, 200000) - logMonodromy(1, beta, [&](double) { return R1; }, 200000);
+        const Mesh mesh = kinkMesh(beta, {beta / 2}, 4 * width, .1, 1., 10);
+        const double got = ratioOn(mesh, 1, V1, R1);
         std::cout << "1D kink: element " << got << " monodromy " << reference << " on " << mesh.nodes() << " nodes\n";
-        check(std::abs(got - reference) < 1e-8 * std::abs(reference), "1D kink matches the monodromy");
+        check(std::abs(got - reference) < 1e-6 * std::abs(reference), "1D kink matches the monodromy");
 
         const auto V2 = [&](double t) {
             const double s = bump(t);
             return Matrix((Matrix(2, 2) << .36 + 3 * s, .8 * s, .8 * s, 1.21 + 1.5 * s).finished());
         };
-        const auto R2 = [&](double) { return Matrix((Matrix(2, 2) << .36, 0, 0, 1.21).finished()); };
-        const double reference2 = logMonodromy(2, beta, V2, 200000) - logMonodromy(2, beta, R2, 200000);
-        const double got2 = logRatio(mesh, 2, V2, R2);
+        const Matrix R2 = (Matrix(2, 2) << .36, 0, 0, 1.21).finished();
+        const double reference2 = logMonodromy(2, beta, V2, 200000) - logMonodromy(2, beta, [&](double) { return R2; }, 200000);
+        const double got2 = ratioOn(mesh, 2, V2, R2);
         std::cout << "2D coupled kink: element " << got2 << " monodromy " << reference2 << "\n";
-        check(std::abs(got2 - reference2) < 1e-8 * std::abs(reference2), "coupled kink matches the monodromy");
+        check(std::abs(got2 - reference2) < 1e-6 * std::abs(reference2), "coupled kink matches the monodromy");
     }
 
     // Zero mode removed by bordering equals lim det(J + eps M) / eps.

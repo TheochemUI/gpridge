@@ -245,6 +245,56 @@ inline LogDet logDeterminant(const Sparse& J)
     return out;
 }
 
+// The discrete spectrum has finitely many modes and its high ones sit away from
+// the continuum, so a ratio of discrete determinants differs from the
+// functional ratio by a tail. To first order in dH = H - H_R the ratio is
+// tr(J_R^-1 M dH); its continuum value uses the exact periodic Green's
+// function of a constant positive H_R, diagonal coth(beta w / 2) / (2 w) in
+// each eigenmode of H_R. This returns that continuum term minus the discrete
+// one, so adding it to a discrete log ratio leaves an error second order in dH
+// and confined to the unresolved modes.
+inline double tailCorrection(const Mesh& mesh, const Matrix& reference,
+                             const std::function<Matrix(Eigen::Index)>& curvature)
+{
+    const Eigen::Index d = reference.rows();
+    if (d < 1 || reference.cols() != d || !reference.allFinite())
+        throw std::invalid_argument("Finite square reference curvature required");
+    Eigen::SelfAdjointEigenSolver<Matrix> modes(.5 * (reference + reference.transpose()));
+    if (modes.info() != Eigen::Success || !(modes.eigenvalues().minCoeff() > 0))
+        throw std::domain_error("A positive reference curvature is required");
+    const Nodes nodes = meshNodes(mesh);
+    const Eigen::Index n = nodes.tau.size();
+    std::vector<Matrix> delta(n);
+    for (Eigen::Index g = 0; g < n; ++g) delta[g] = curvature(g) - reference;
+    double correction = 0;
+    for (Eigen::Index a = 0; a < d; ++a) {
+        const double w2 = modes.eigenvalues()(a), w = std::sqrt(w2);
+        const Vector v = modes.eigenvectors().col(a);
+        const double continuum = 1 / (2 * w * std::tanh(mesh.period() * w / 2));
+        const Pencil scalar = assemble(mesh, 1, [&](Eigen::Index) { return Matrix::Constant(1, 1, w2); });
+        Eigen::SimplicialLDLT<Sparse> ldlt(scalar.operatorMatrix);
+        if (ldlt.info() != Eigen::Success) throw std::runtime_error("Reference factorisation failed");
+        Vector unit = Vector::Zero(n);
+        for (Eigen::Index g = 0; g < n; ++g) {
+            unit(g) = 1;
+            const double discrete = ldlt.solve(unit)(g);
+            unit(g) = 0;
+            correction += nodes.mass(g) * (continuum - discrete) * v.dot(delta[g] * v);
+        }
+    }
+    return correction;
+}
+
+// log det(J) / det(J_R) on one mesh with the first-order tail restored.
+inline double logRatio(const Mesh& mesh, Eigen::Index d, const std::function<Matrix(Eigen::Index)>& curvature,
+                       const Matrix& reference)
+{
+    const Pencil p = assemble(mesh, d, curvature);
+    const Pencil r = assemble(mesh, d, [&](Eigen::Index) { return reference; });
+    return logDeterminant(p.operatorMatrix).logAbs - logDeterminant(r.operatorMatrix).logAbs +
+           tailCorrection(mesh, reference, curvature);
+}
+
 // log |det'(J, M)| with the zero mode u removed by bordering, minus log det(M),
 // and B = u^T M u, the mass-weighted norm the zero-mode factor needs.
 struct PrimedLogDet {
