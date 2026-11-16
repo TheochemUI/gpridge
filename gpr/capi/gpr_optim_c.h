@@ -56,7 +56,7 @@ extern "C" {
 
 /** ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 7
+#define GPR_C_ABI_MINOR 8
 
 /** Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -871,7 +871,7 @@ int gpr_model_predict_hessian(gpr_model_t model, const double* R_query,
                               double* H_out, int n_coords);
 
 /**
- * One action of the posterior-mean Hessian: Hv_out = H(R_query) v.
+ * One action of the posterior-mean Hessian (ABI 1.8): Hv_out = H(R_query) v.
  *
  * The operator gpr_model_predict_hessian applies n_coords times, applied
  * once, so a caller that needs directional curvature never forms H. Models
