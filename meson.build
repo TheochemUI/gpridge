@@ -5,7 +5,7 @@ project(
     # The version comes from this line, which must keep this form:
     # scripts/project_version.py parses it, and
     # scripts/check_version_sot.py --write copies it into the cog blocks.
-    version: '0.6.0',
+    version: '0.7.0',
     meson_version: '>=1.8.0',
     # buildtype: meson defaults to 'debug', i.e. -O0. The dense assembly
     # and solve are the whole cost of a run, so an unoptimised default
