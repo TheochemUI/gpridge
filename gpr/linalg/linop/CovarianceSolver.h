@@ -47,16 +47,15 @@ public:
 };
 
 /// Results of the dense backend for the factor they were computed from.
-/// A hit requires the factor (and the right-hand block) to be equal entry
-/// for entry, so a hit returns the bits a recomputation would.
+/// A hit requires the factor to be equal entry for entry, so a hit returns
+/// the bits a recomputation would. Only the inverse is kept: the entry
+/// compare costs O(n^2) per call, which an O(n^3) inverse repays and a
+/// variance diagonal, already cached upstream by the variance solve, does
+/// not.
 class DenseResultCache {
 public:
     [[nodiscard]] const EigenMatrix* inverse(const EigenMatrix& factor) const;
     void storeInverse(const EigenMatrix& factor, const EigenMatrix& inverse);
-    [[nodiscard]] const Eigen::VectorXd* quadraticDiagonal(
-        const EigenMatrix& factor, const EigenMatrix& B) const;
-    void storeQuadraticDiagonal(const EigenMatrix& factor, const EigenMatrix& B,
-                                const Eigen::VectorXd& value);
     void clear();
 
     /// Evaluations that missed, for tests.
@@ -64,21 +63,12 @@ public:
     {
         return inverse_evaluations_;
     }
-    [[nodiscard]] long quadraticEvaluations() const noexcept
-    {
-        return quadratic_evaluations_;
-    }
 
 private:
     EigenMatrix inverse_factor_;
     EigenMatrix inverse_;
     bool inverse_valid_ = false;
-    EigenMatrix quadratic_factor_;
-    EigenMatrix quadratic_rhs_;
-    Eigen::VectorXd quadratic_;
-    bool quadratic_valid_ = false;
     long inverse_evaluations_ = 0;
-    long quadratic_evaluations_ = 0;
 };
 
 /// K = L L^T held in caller storage, operated on through BackendContext.
