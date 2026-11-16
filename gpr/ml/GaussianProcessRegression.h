@@ -4276,6 +4276,8 @@ private:
         /// stored: they cannot admit an append.
         bool manifold_chart = false;
         bool geodesic_heat = false;
+        std::shared_ptr<const geometry::InternalCoordinateChart> chart_identity;
+        std::shared_ptr<const GeodesicHeatEnergyForceKernel> heat_identity;
         /// Kernel configuration read by the covariance. Compared with
         /// detail::sameSexpatGeometry, which includes the active type count.
         AtomsConfiguration kernel_geometry{};
