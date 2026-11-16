@@ -15,7 +15,11 @@ Use these scripts for any claim that gprn does or does not repeat on the
   --max-wall-seconds 1200 --irc-certificate true`. Cells run one at a
   time, pinned to one core, with every thread pool at one.
 - `compare.py A.csv B.csv` exits 0 only when every cell has the same
-  calls, IRC label, exit code and band and certificate bytes.
+  calls, IRC label, convergence flag, exit code and band and certificate
+  bytes. Both CSVs must contain the full cell list exactly once. For a
+  subset run, pass `--cells FILE` with the same subset to the runner and
+  comparator. Matching failed outcomes establish repeatability only;
+  acceptance still requires the force and index checks.
 - `check_package.py PACKAGE.pt2 GEOMETRY.con` evaluates a package
   repeatedly on one geometry. Run it on any package you export yourself.
   A package exported with `OMP_NUM_THREADS` above 1 by an exporter
@@ -31,3 +35,6 @@ for run in 1 2; do
 done
 python3 bench/determinism/compare.py runs/r1.csv runs/r2.csv
 ```
+
+Each replay requires a new output directory and CSV, and resolves paths
+before changing into the cell directory. Existing results are preserved.
