@@ -9,7 +9,7 @@ version = "0.6.0"
 description = "Gaussian-process reaction-path and first-order saddle search library"
 authors = ["Rohit Goswami <rog32@hi.is>", "Maxim Masterov", "Satish Kamath"]
 channels = ["conda-forge"]
-requires-pixi = ">=0.84.0"
+requires-pixi = ">=0.81.0"
 # Match the virtual packages recorded in pixi.lock so locked installs keep
 # the compiler and library versions used by the build.
 platforms = [
