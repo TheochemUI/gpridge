@@ -38,6 +38,8 @@ grep -E 'Converged:|Oracle calls' gprd.log
 #+end_src
 
 =--irc-certificate= is a =gprn= flag. =gprd= does not take it. The
-dimer reports force convergence on its own lines, and
-=--dimer-index-recovery= (the default) measures the index at that
-point.
+dimer reports force convergence on its own lines. Request the independent
+Cartesian index check with =--force-stop-certificate true= or
+=--oracle-stencil=; =--dimer-index-recovery= controls recovery when that
+requested check rejects a candidate. Force convergence from a minimum
+does not establish a first-order saddle.
