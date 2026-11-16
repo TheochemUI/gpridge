@@ -661,6 +661,7 @@ foreach quantum_case : [
     ['ring_centroid_spread', 'RingCentroidSpreadTest.cpp'],
     ['harmonic_bead_correction', 'HarmonicBeadCorrectionTest.cpp'],
     ['ring_bath_kernel', 'RingBathKernelTest.cpp'],
+    ['element_fluctuation', 'ElementFluctuationTest.cpp'],
 ]
     quantum_executable = executable(
         'test_quantum_' + quantum_case[0],
