@@ -15,7 +15,14 @@ from pathlib import Path
 
 from run_uma_cells import HERE, read_cells
 
-KEYS = ("calls", "irc", "converged", "exit_code", "band_con_sha256", "irc_record_sha256")
+KEYS = (
+    "calls",
+    "irc",
+    "converged",
+    "exit_code",
+    "band_con_sha256",
+    "irc_record_sha256",
+)
 
 
 def read_results(path: Path, expected: set[str]) -> dict[str, dict[str, str]]:
@@ -58,7 +65,10 @@ def main(argv: list[str] | None = None) -> int:
         changed = [k for k in KEYS if a[cell][k] != b[cell][k]]
         if changed:
             differ += 1
-            print(cell, " ".join(f"{k}={a[cell][k][:16]}/{b[cell][k][:16]}" for k in changed))
+            print(
+                cell,
+                " ".join(f"{k}={a[cell][k][:16]}/{b[cell][k][:16]}" for k in changed),
+            )
     totals = [sum(int(r["calls"] or 0) for r in rows.values()) for rows in (a, b)]
     print(f"cells {len(a)}/{len(b)} calls {totals[0]}/{totals[1]} differing {differ}")
     return 0 if differ == 0 else 1
