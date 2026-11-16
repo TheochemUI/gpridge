@@ -69,7 +69,8 @@ Eigen::MatrixXd conditioningFactor(const GaussianProcessRegression& model,
 double conditioningTolerance(const Eigen::MatrixXd& factor, double scale)
 {
     if (factor.rows() == 0 || factor.rows() != factor.cols())
-        throw std::invalid_argument("conditioning needs a nonempty square factor");
+        throw std::invalid_argument(
+            "conditioning needs a nonempty square factor");
     const double floor = std::numeric_limits<double>::min();
     const double largest =
         std::max(factor.diagonal().cwiseAbs().maxCoeff(), floor);
@@ -89,9 +90,10 @@ std::size_t fullFactorBuilds(const GaussianProcessRegression& model)
            model.distributedTrainingCovarianceAssemblyCallsForTesting();
 }
 
-EigenMatrix diagnosticTrainingCovariance(
-    GaussianProcessRegression& model, const EigenMatrix& dense,
-    const EigenMatrix& rows, const Eigen::VectorXd& indices)
+EigenMatrix diagnosticTrainingCovariance(GaussianProcessRegression& model,
+                                         const EigenMatrix& dense,
+                                         const EigenMatrix& rows,
+                                         const Eigen::VectorXd& indices)
 {
 #ifdef GPR_LINALG_SCALAPACK
     (void)dense;
@@ -1757,8 +1759,9 @@ TEST_F(GaussianProcessRegressionTest,
         reference =
             gpr::permuteSymmetricMatrix(reference, this->training_permutation_);
         gpr::EigenMatrix placed;
-        const bool directly_placed = this->evaluateTrainingCovarianceInFactorOrder(
-            set.x, set.x_ind, placed);
+        const bool directly_placed =
+            this->evaluateTrainingCovarianceInFactorOrder(set.x, set.x_ind,
+                                                          placed);
         EXPECT_EQ(directly_placed, serialFactorPlacement);
         if (serialFactorPlacement) {
             ASSERT_TRUE(directly_placed);
@@ -1807,8 +1810,10 @@ TEST_F(GaussianProcessRegressionTest,
             const EigenMatrix factor = conditioningFactor(*this, this->L);
             ASSERT_EQ(factor.rows(), reference.rows());
             ASSERT_GT(factor.rows(), 0);
-            const double tolerance = conditioningTolerance(factor, reference.norm());
-            EXPECT_LE((factor * factor.transpose() - reference).norm(), tolerance);
+            const double tolerance =
+                conditioningTolerance(factor, reference.norm());
+            EXPECT_LE((factor * factor.transpose() - reference).norm(),
+                      tolerance);
         }
 
         TrainingKernelGeometry geometry;
@@ -17065,9 +17070,8 @@ TEST_F(GaussianProcessRegressionTest,
     layout.assembleVectorFromEnergyAndGradient(query, solved);
     solved /= this->reportedVarianceCalibrationFactor();
     ASSERT_EQ(solved.size(), inverse_form.size());
-    const double tolerance =
-        conditioningTolerance(conditioningFactor(*this, this->L),
-                              inverse_form.cwiseAbs().maxCoeff());
+    const double tolerance = conditioningTolerance(
+        conditioningFactor(*this, this->L), inverse_form.cwiseAbs().maxCoeff());
     EXPECT_LE((solved - inverse_form).norm(), tolerance);
 }
 
@@ -17095,9 +17099,8 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_TRUE(this->tryGateEnergyVariance(query, energy));
     EXPECT_EQ(this->activeEnergyVarianceSolvesForTesting(), 1U);
     ASSERT_EQ(energy.size(), joint.E.size());
-    const double tolerance =
-        conditioningTolerance(conditioningFactor(*this, this->L),
-                              joint.E.cwiseAbs().maxCoeff());
+    const double tolerance = conditioningTolerance(
+        conditioningFactor(*this, this->L), joint.E.cwiseAbs().maxCoeff());
     EXPECT_LE((energy - joint.E).norm(), tolerance);
 }
 
@@ -17161,10 +17164,13 @@ TEST_F(GaussianProcessRegressionTest, GeodesicAppendAgreesWithAFreshFactor)
         diagnosticTrainingCovariance(fresh, fresh.C, x1, x1_ind);
     ASSERT_EQ(updated_covariance.rows(), fresh_covariance.rows());
     ASSERT_EQ(updated_factor.rows(), fresh_covariance.rows());
-    const double scale = std::max(updated_covariance.norm(), fresh_covariance.norm());
+    const double scale =
+        std::max(updated_covariance.norm(), fresh_covariance.norm());
     const double tolerance = conditioningTolerance(fresh_factor, scale);
     EXPECT_LE((updated_covariance - fresh_covariance).norm(), tolerance);
-    EXPECT_LE((updated_factor * updated_factor.transpose() - fresh_covariance).norm(), tolerance);
+    EXPECT_LE(
+        (updated_factor * updated_factor.transpose() - fresh_covariance).norm(),
+        tolerance);
 }
 
 TEST_F(GaussianProcessRegressionTest,
@@ -17250,9 +17256,9 @@ TEST_F(GaussianProcessRegressionTest,
                                                   inputs.y, reused_gradient));
     EXPECT_EQ(fullFactorBuilds(*this), factorizations);
     EXPECT_EQ(PhaseTimers::geometry_builds, builds_after_reference);
-    const double tolerance = conditioningTolerance(
-        conditioningFactor(*this, this->L),
-        std::max(1.0, reference.gradient.norm()));
+    const double tolerance =
+        conditioningTolerance(conditioningFactor(*this, this->L),
+                              std::max(1.0, reference.gradient.norm()));
     EXPECT_LE((reused_gradient - reference.gradient).norm(), tolerance);
 
     // The next refit starts from these hyperparameters.
@@ -17317,10 +17323,14 @@ TEST_F(GaussianProcessRegressionTest,
         EXPECT_EQ(fullFactorBuilds(model), builds_before_change + 1);
         ASSERT_EQ(changed_covariance.rows(), fresh_covariance.rows());
         ASSERT_EQ(changed_factor.rows(), fresh_factor.rows());
-        for (Eigen::Index column = 0; column < changed_covariance.cols(); ++column) {
-            for (Eigen::Index row = column; row < changed_covariance.rows(); ++row) {
-                EXPECT_DOUBLE_EQ(changed_covariance(row, column), fresh_covariance(row, column));
-                EXPECT_DOUBLE_EQ(changed_factor(row, column), fresh_factor(row, column));
+        for (Eigen::Index column = 0; column < changed_covariance.cols();
+             ++column) {
+            for (Eigen::Index row = column; row < changed_covariance.rows();
+                 ++row) {
+                EXPECT_DOUBLE_EQ(changed_covariance(row, column),
+                                 fresh_covariance(row, column));
+                EXPECT_DOUBLE_EQ(changed_factor(row, column),
+                                 fresh_factor(row, column));
             }
         }
     }
