@@ -87,7 +87,7 @@ To cite a release of the code itself, name the version:
   author = {Goswami, Rohit and Masterov, Maxim and Kamath, Satish},
   title  = {{GPRidge}: shared-observation {Gaussian}-process searches from
             reaction paths to first-order saddles},
-  note   = {Version 0.6.0, MIT license},
+  note   = {MIT license; version from CITATION.cff},
   year   = {2026},
   url    = {https://github.com/TheochemUI/gpridge},
 }

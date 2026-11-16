@@ -173,7 +173,7 @@ public:
     }
     [[nodiscard]] double noiseFloor() const noexcept { return noise_floor_; }
     /// Absolute residual each column is solved to: y^T K^{-1} y then errs by
-    /// at most r^T K^{-1} r <= |r|^2 / min(s) = objective tolerance.
+    /// at most r^T K^{-1} r <= (r^T r) / min(s) = objective tolerance.
     [[nodiscard]] static double residualTolerance(double objective_tolerance,
                                                   double noise_floor);
 
