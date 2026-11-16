@@ -1505,7 +1505,7 @@ TEST_F(GaussianProcessRegressionTest,
     TrainingKernelGeometry geometry;
     ASSERT_TRUE(prepareTrainingKernelGeometry(set.x, set.x_ind, geometry));
 
-    for (const bool include_constant : {false, true}) {
+    for (const bool include_constant: {false, true}) {
         EigenMatrix reference;
         PhaseTimers::assembly_seconds = 0.0;
         auto start = std::chrono::steady_clock::now();
@@ -1525,14 +1525,13 @@ TEST_F(GaussianProcessRegressionTest,
             EigenMatrix actual;
             PhaseTimers::assembly_seconds = 0.0;
             start = std::chrono::steady_clock::now();
-            evaluateTrainingCovarianceMatrix(
-                set.x, set.x_ind, actual, /*serial_per_rank=*/true,
-                include_constant);
+            evaluateTrainingCovarianceMatrix(set.x, set.x_ind, actual,
+                                             /*serial_per_rank=*/true,
+                                             include_constant);
             wall_seconds = std::chrono::duration<double>(
                                std::chrono::steady_clock::now() - start)
                                .count();
-            EXPECT_EQ(trainingGeometryApplyCallsForTesting(),
-                      applications + 1);
+            EXPECT_EQ(trainingGeometryApplyCallsForTesting(), applications + 1);
             EXPECT_GT(PhaseTimers::assembly_seconds, 0.0);
             EXPECT_LE(PhaseTimers::assembly_seconds, wall_seconds);
             ASSERT_EQ(actual.rows(), reference.rows());
@@ -1550,9 +1549,9 @@ TEST_F(GaussianProcessRegressionTest,
     const bool assembled = evaluateTrainingCovarianceMatrixFromGeometry(
         geometry, set.x, set.x_ind, untouched, /*serial_per_rank=*/true,
         /*include_constant=*/true);
-    const double wall_seconds = std::chrono::duration<double>(
-                                    std::chrono::steady_clock::now() - start)
-                                    .count();
+    const double wall_seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+            .count();
     EXPECT_FALSE(assembled);
     EXPECT_GE(PhaseTimers::assembly_seconds, 0.0);
     EXPECT_LE(PhaseTimers::assembly_seconds, wall_seconds);
@@ -1710,12 +1709,12 @@ TEST_F(GaussianProcessRegressionTest,
             this->evaluateTrainingCovarianceMatrix(set.x, set.x_ind, unplaced,
                                                    false, false);
             this->setPrincipledNugget(false);
-            const Eigen::VectorXd nugget_diagonal = gpr::permuteSymmetricMatrix(
-                                 unplaced, this->training_permutation_)
-                                 .diagonal();
-            ASSERT_TRUE((nugget_diagonal.array() !=
-                         reference.diagonal().array())
-                            .any())
+            const Eigen::VectorXd nugget_diagonal =
+                gpr::permuteSymmetricMatrix(unplaced,
+                                            this->training_permutation_)
+                    .diagonal();
+            ASSERT_TRUE(
+                (nugget_diagonal.array() != reference.diagonal().array()).any())
                 << "the principled nugget leaves the diagonal unchanged";
         }
 
@@ -1912,13 +1911,13 @@ TEST_F(GaussianProcessRegressionTest,
             double plus_energy = 0.0, minus_energy = 0.0;
             Eigen::VectorXd scratch_gradient;
             EnergyAndGradient plus(plus_energy, scratch_gradient);
-            this->evaluateEnergyAndGradientLocal(
-                theta + h * direction, training.x, training.x_ind, training.y,
-                plus);
+            this->evaluateEnergyAndGradientLocal(theta + h * direction,
+                                                 training.x, training.x_ind,
+                                                 training.y, plus);
             EnergyAndGradient minus(minus_energy, scratch_gradient);
-            this->evaluateEnergyAndGradientLocal(
-                theta - h * direction, training.x, training.x_ind, training.y,
-                minus);
+            this->evaluateEnergyAndGradientLocal(theta - h * direction,
+                                                 training.x, training.x_ind,
+                                                 training.y, minus);
             ASSERT_TRUE(std::isfinite(plus_energy));
             ASSERT_TRUE(std::isfinite(minus_energy));
             const double difference = (plus_energy - minus_energy) / (2 * h);
@@ -16954,7 +16953,8 @@ TEST_F(GaussianProcessRegressionTest,
 double conditioningTolerance(const Eigen::MatrixXd& factor, double scale)
 {
     const double floor = std::numeric_limits<double>::min();
-    const double largest = std::max(factor.diagonal().cwiseAbs().maxCoeff(), floor);
+    const double largest =
+        std::max(factor.diagonal().cwiseAbs().maxCoeff(), floor);
     const double smallest =
         std::max(factor.diagonal().cwiseAbs().minCoeff(), floor);
     // kappa(L L^T) is (L_max/L_min)^2. A dense residual is O(n) units in
@@ -17037,8 +17037,7 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_LE((energy - joint.E).norm(), tolerance);
 }
 
-TEST_F(GaussianProcessRegressionTest,
-       GeodesicAppendAgreesWithAFreshFactor)
+TEST_F(GaussianProcessRegressionTest, GeodesicAppendAgreesWithAFreshFactor)
 {
     gpr::GPRSetup setup;
     setup.jitter_sigma2 = 0.0;
@@ -17112,13 +17111,13 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_EQ(query.E.size(), first.E.size());
     ASSERT_EQ(query.G.size(), first.G.size());
     for (Eigen::Index i = 0; i < query.E.size(); ++i)
-        EXPECT_EQ(std::memcmp(&query.E.data()[i], &first.E.data()[i],
-                              sizeof(double)),
-                  0);
+        EXPECT_EQ(
+            std::memcmp(&query.E.data()[i], &first.E.data()[i], sizeof(double)),
+            0);
     for (Eigen::Index i = 0; i < query.G.size(); ++i)
-        EXPECT_EQ(std::memcmp(&query.G.data()[i], &first.G.data()[i],
-                              sizeof(double)),
-                  0);
+        EXPECT_EQ(
+            std::memcmp(&query.G.data()[i], &first.G.data()[i], sizeof(double)),
+            0);
 
     GaussianProcessRegression fresh;
     configureLikelihoodNoiseFloorModel(fresh, training, conf_info, true, 0.05,
@@ -17216,14 +17215,14 @@ TEST_F(GaussianProcessRegressionTest,
         configure(model);
         configure(fresh);
         model.getSexpAtCovarianceFunction().setGeodesicHeatReferencePath(path,
-                                                                        0.3);
+                                                                         0.3);
         ASSERT_TRUE(model.decomposeCovarianceMatrix(
             append ? prefix : x1, append ? prefix_index : x1_ind));
         model.resetIncrementalCholeskyCountersForTesting();
         model.getSexpAtCovarianceFunction().setGeodesicHeatReferencePath(path,
-                                                                        0.6);
+                                                                         0.6);
         fresh.getSexpAtCovarianceFunction().setGeodesicHeatReferencePath(path,
-                                                                        0.6);
+                                                                         0.6);
         ASSERT_TRUE(model.decomposeCovarianceMatrix(x1, x1_ind));
         ASSERT_TRUE(fresh.decomposeCovarianceMatrix(x1, x1_ind));
         EXPECT_EQ(model.serialFactorReusesForTesting(), 0U);
