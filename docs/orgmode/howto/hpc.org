@@ -27,6 +27,7 @@ A full GPRidge build also needs the dependencies selected by its Meson
 options, including Rust 1.88 or newer for the Rust subprojects. Resolve
 those dependencies in the same toolchain and retain the configure log.
 The [[file:installation.org][installation guide]] lists the build requirements and optional features.
+The [[file:easybuild.org][native EasyBuild guide]] generates a recipe from a verified tagged archive.
 The [[file:eessi_overlay.org][2025.06 EESSI overlay]] is a separate pinned environment; its modules and
 runtime-path setup do not describe this native 2026.06 route.
 
