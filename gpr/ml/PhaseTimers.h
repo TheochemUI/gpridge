@@ -9,6 +9,28 @@
 
 namespace gpr {
 
+/// The fields the end-of-run summary prints. An outer loop that
+/// reports and resets once per iteration would otherwise leave the
+/// summary only the seconds since its last reset.
+struct PhaseTotals {
+    double objective_seconds = 0.0;
+    int objective_count = 0;
+    double assembly_seconds = 0.0;
+    double gradient_seconds = 0.0;
+    double factorization_seconds = 0.0;
+    int factorization_count = 0;
+    double cholesky_seconds = 0.0;
+    double eigensolve_seconds = 0.0;
+    double predict_seconds = 0.0;
+    int predict_count = 0;
+    double variance_seconds = 0.0;
+    int variance_count = 0;
+    double residual_seconds = 0.0;
+    double correction_seconds = 0.0;
+    double condition_seconds = 0.0;
+    double subset_seconds = 0.0;
+};
+
 /// Process-wide wall-time accumulators for the GP model phases that
 /// dominate an outer iteration: training-kernel assembly, stable-basis
 /// factorization, and hyperparameter-objective evaluations. The outer
@@ -107,8 +129,41 @@ struct PhaseTimers {
         // not part of the train, so the scaling clock does not pay it.
         (void)phase;
     }
+    using Totals = PhaseTotals;
+    static Totals current() noexcept
+    {
+        Totals t;
+        t.objective_seconds = objective_seconds;
+        t.objective_count = objective_count;
+        t.assembly_seconds = assembly_seconds;
+        t.gradient_seconds = gradient_seconds;
+        t.factorization_seconds = factorization_seconds;
+        t.factorization_count = factorization_count;
+        t.cholesky_seconds = cholesky_seconds;
+        t.eigensolve_seconds = eigensolve_seconds;
+        t.predict_seconds = predict_seconds;
+        t.predict_count = predict_count;
+        t.variance_seconds = variance_seconds;
+        t.variance_count = variance_count;
+        t.residual_seconds = residual_seconds;
+        t.correction_seconds = correction_seconds;
+        t.condition_seconds = condition_seconds;
+        t.subset_seconds = subset_seconds;
+        return t;
+    }
+    /// Everything accumulated since the last resetRun(), across reset().
+    static Totals runTotals() noexcept
+    {
+        return add(run_, current());
+    }
+    static void resetRun() noexcept
+    {
+        reset();
+        run_ = {};
+    }
     static void reset() noexcept
     {
+        run_ = add(run_, current());
         assembly_seconds = 0.0;
         factorization_seconds = 0.0;
         objective_seconds = 0.0;
@@ -164,6 +219,31 @@ struct PhaseTimers {
         variance_count = 0;
         rss_peak_mb = 0.0;
         rss_peak_phase = "";
+    }
+
+private:
+    static inline Totals run_{};
+    static Totals add(const Totals& a, const Totals& b) noexcept
+    {
+        Totals t;
+        t.objective_seconds = a.objective_seconds + b.objective_seconds;
+        t.objective_count = a.objective_count + b.objective_count;
+        t.assembly_seconds = a.assembly_seconds + b.assembly_seconds;
+        t.gradient_seconds = a.gradient_seconds + b.gradient_seconds;
+        t.factorization_seconds =
+            a.factorization_seconds + b.factorization_seconds;
+        t.factorization_count = a.factorization_count + b.factorization_count;
+        t.cholesky_seconds = a.cholesky_seconds + b.cholesky_seconds;
+        t.eigensolve_seconds = a.eigensolve_seconds + b.eigensolve_seconds;
+        t.predict_seconds = a.predict_seconds + b.predict_seconds;
+        t.predict_count = a.predict_count + b.predict_count;
+        t.variance_seconds = a.variance_seconds + b.variance_seconds;
+        t.variance_count = a.variance_count + b.variance_count;
+        t.residual_seconds = a.residual_seconds + b.residual_seconds;
+        t.correction_seconds = a.correction_seconds + b.correction_seconds;
+        t.condition_seconds = a.condition_seconds + b.condition_seconds;
+        t.subset_seconds = a.subset_seconds + b.subset_seconds;
+        return t;
     }
 };
 

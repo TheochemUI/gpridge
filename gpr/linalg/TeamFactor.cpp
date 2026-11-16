@@ -2,6 +2,7 @@
 // Copyright (c) gpridge developers
 #include "TeamFactor.h"
 
+#include <atomic>
 #include <chrono>
 
 #include "CanonicalTileKernels.h"
@@ -57,6 +58,13 @@ double& factorWallSeconds()
     static double seconds = 0.0;
     return seconds;
 }
+// Serial dense solves can run inside a kernel team, so two outermost
+// scopes may add at once.
+void addWall(double& total, double seconds)
+{
+    std::atomic_ref<double>(total).fetch_add(seconds,
+                                             std::memory_order_relaxed);
+}
 int& wallDepth()
 {
     thread_local int depth = 0;
@@ -93,7 +101,7 @@ void teamSolveWallReset()
 
 void teamAddSolveWall(double seconds)
 {
-    if (seconds > 0.0) solveWallSeconds() += seconds;
+    if (seconds > 0.0) addWall(solveWallSeconds(), seconds);
 }
 
 double teamFactorWallSeconds()
@@ -122,8 +130,8 @@ KernelWall::~KernelWall()
     if (!outermost_) return;
     const double seconds =
         1e-9 * static_cast<double>(nowNanoseconds() - start_ns_);
-    (kind_ == Kind::Factor ? factorWallSeconds() : solveWallSeconds()) +=
-        seconds;
+    addWall(kind_ == Kind::Factor ? factorWallSeconds() : solveWallSeconds(),
+            seconds);
 }
 
 bool teamCholeskyLower(double* lower, std::int64_t lda, std::int64_t n)
