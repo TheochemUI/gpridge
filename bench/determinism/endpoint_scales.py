@@ -69,7 +69,14 @@ class Forces:
         return forces.double().numpy().reshape(-1)
 
 
-def lambda_max(positions: np.ndarray, forces: Forces, step: float) -> float:
+def vibrational_spectrum(
+    positions: np.ndarray, forces: Forces, step: float
+) -> tuple[np.ndarray, float]:
+    """Cartesian vibrational eigenvalues and the stencil's resolution.
+
+    The resolution is the largest singular value of the antisymmetric part
+    of the raw central-difference Hessian, as in spectrumAt.
+    """
     x = positions.reshape(-1)
     dof = x.size
     raw = np.empty((dof, dof))
@@ -81,10 +88,22 @@ def lambda_max(positions: np.ndarray, forces: Forces, step: float) -> float:
             2.0 * step
         )
     hessian = 0.5 * (raw + raw.T)
+    resolution = float(np.linalg.svd(0.5 * (raw - raw.T), compute_uv=False)[0])
     u, s, _ = np.linalg.svd(np.array(rigid_motions(positions.tolist())))
     rank = int(np.sum(s > s.max() * dof * np.finfo(float).eps))
     vib = u[:, rank:]
-    return float(np.linalg.eigvalsh(vib.T @ hessian @ vib)[-1])
+    return np.linalg.eigvalsh(vib.T @ hessian @ vib), resolution
+
+
+def lambda_max(positions: np.ndarray, forces: Forces, step: float) -> float:
+    return float(vibrational_spectrum(positions, forces, step)[0][-1])
+
+
+def softest_curvature(positions: np.ndarray, forces: Forces, step: float) -> float:
+    """Smallest curvature magnitude the stencil resolves, of either sign."""
+    values, resolution = vibrational_spectrum(positions, forces, step)
+    resolved = np.abs(values[np.abs(values) > resolution])
+    return float(resolved.min()) if resolved.size else float("nan")
 
 
 def main() -> int:

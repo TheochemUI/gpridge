@@ -73,7 +73,10 @@ class Con:
 
 
 def read_con(path: Path) -> Con:
-    lines = path.read_text().splitlines()
+    return read_con_lines(path.read_text().splitlines())
+
+
+def read_con_lines(lines: list[str]) -> Con:
     ntypes = int(lines[6].split()[0])
     counts = [int(x) for x in lines[7].split()[:ntypes]]
     rows, positions, numbers, fixed = [], [], [], []
