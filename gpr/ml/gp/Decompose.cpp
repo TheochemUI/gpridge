@@ -2371,6 +2371,42 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         return noise;
     };
 
+    // Targets do not change the covariance. Keep its factor and inverse
+    // diagonal when every input represented by the owned factor agrees.
+    const auto can_reuse_factor = [&]() {
+        const auto& signature = distributed_factor_signature_;
+        if (!rectangular || !signature.valid || use_correction_ ||
+            lik_gaussian == nullptr || sexpat_cov_func == nullptr ||
+            sexpat_cov_func->usesManifoldChart() ||
+            sexpat_cov_func->usesGeodesicHeatKernel() ||
+            !st.cached_L_owned_by(this) || st.cached_n() != n ||
+            signature.rows.rows() != n ||
+            signature.rows.cols() != x_tiled.cols() ||
+            signature.indices.size() != n || signature.constant.size() != n ||
+            signature.noise.size() != n ||
+            signature.configured_jitter != jitter_sigma2 ||
+            signature.nugget_coefficient != kernelNuggetCoefficient(n) ||
+            !detail::sameSexpatGeometry(
+                signature.kernel_configuration, sexpat_cov_func->getConfInfo(),
+                signature.far_field_radius, sexpat_cov_func->farFieldRadius()))
+            return false;
+        return (signature.rows.array() == x_tiled.array()).all() &&
+               (signature.indices.array() == x_ind_tiled.array()).all() &&
+               (signature.constant.array() == constant_update.array()).all() &&
+               signature.theta == sexpat_cov_func->combineParameters() &&
+               signature.noise == training_noise(n);
+    };
+    int reuse_factor = can_reuse_factor() ? 1 : 0;
+    if (st.nprocs() > 1)
+        MPI_Allreduce(MPI_IN_PLACE, &reuse_factor, 1, MPI_INT, MPI_MIN,
+                      st.world_comm());
+    if (reuse_factor != 0) {
+        C.resize(0, 0);
+        is_training_cov_matrix_evaluated = true;
+        training_cholesky_is_distributed_ = true;
+        return true;
+    }
+
     auto build_distributed_covariance = [&](Index_t first_obs) {
         std::vector<double> cov_dist(
             static_cast<size_t>(local_rows) * st.local_cols(n), 0.0);
