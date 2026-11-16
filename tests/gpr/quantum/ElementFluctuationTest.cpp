@@ -162,13 +162,13 @@ int main()
     };
     {
         // The kernel is the exact resolvent of the reference.
-        const double w = .7, beta = 6;
+        const double wk = .7, betak = 6;
         for (double t : {.3, 2.1, 5.2}) {
-            const double cosh = std::cosh(w * (beta / 2 - t)) / (2 * w * std::sinh(beta * w / 2));
-            check(std::abs(periodicKernel(w, beta, t) - cosh) < 1e-14 * cosh, "kernel is the periodic resolvent");
+            const double cosh = std::cosh(wk * (betak / 2 - t)) / (2 * wk * std::sinh(betak * wk / 2));
+            check(std::abs(periodicKernel(wk, betak, t) - cosh) < 1e-14 * cosh, "kernel is the periodic resolvent");
         }
-        check(std::abs(periodicKernel(w, beta, .4) - periodicKernel(w, beta, -.4)) < 1e-15 &&
-                  std::abs(periodicKernel(w, beta, .4) - periodicKernel(w, beta, beta + .4)) < 1e-15,
+        check(std::abs(periodicKernel(wk, betak, .4) - periodicKernel(wk, betak, -.4)) < 1e-15 &&
+                  std::abs(periodicKernel(wk, betak, .4) - periodicKernel(wk, betak, betak + .4)) < 1e-15,
               "kernel is even and periodic");
         check(std::isfinite(periodicKernel(.87, 300, 150)) && periodicKernel(.87, 300, 150) > 0,
               "kernel stays finite when beta w is large");
