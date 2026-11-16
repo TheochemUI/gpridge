@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 //
 // Derivative-aware Vecchia (TERA, DOI 10.48550/arxiv.2606.02909).
 // The anchor is exactness: conditioning on every predecessor is the joint

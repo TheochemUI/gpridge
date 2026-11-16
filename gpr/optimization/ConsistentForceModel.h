@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Háskóli Íslands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 #ifndef GPR_OPTIMIZATION_CONSISTENT_FORCE_MODEL_H_
 #define GPR_OPTIMIZATION_CONSISTENT_FORCE_MODEL_H_

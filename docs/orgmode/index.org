@@ -31,7 +31,7 @@ train the saddle search. The repository and the Python import name are
 - Analytical test potentials (LJ, Muller-Brown, LEPS)
 - Highway SIMD + OpenMP + runtime CUDA acceleration
 - Python bindings via nanobind with ASE calculator integration
-- C API with Fortran module for interop with legacy simulation codes
+- C API with Fortran, R, and Julia bindings for interop with other languages
 - Dual Meson + CMake build systems
 
 Start with [[file:tutorials/first_gp_dimer.org][the first GP-accelerated dimer search]] in Python, or

@@ -4,7 +4,7 @@
 # dependencies = ["sympy>=1.12"]
 # ///
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Theochem @ Haskoli Islands
+# Copyright (c) gpridge developers
 """Derive the exact HS-SVD dual training-kernel contraction.
 
 Run with:

@@ -43,6 +43,8 @@ libhwy = ">=1.3.0,<2"
 benchmark = ">=1.9.5,<2"
 openblas = ">=0.3.32,<0.4"
 gcovr = ">=8.3,<9"
+# test_strip_openblas_needed rewrites a DT_NEEDED entry with patchelf.
+patchelf = ">=0.17.2,<1"
 
 [environments]
 analysis = {features = ["analysis"]}
@@ -180,7 +182,7 @@ pydseamslib = ">=2.11.1"
 # so both come from PyPI.
 featomic = ">=0.6.7"
 snakemake = ">=8.0"
-readcon = ">=0.17.1, <0.18"
+readcon = ">=0.23.2, <0.24"
 
 [feature.jcim.dependencies]
 python = ">=3.12,<3.13"

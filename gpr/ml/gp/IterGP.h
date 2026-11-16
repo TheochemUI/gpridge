@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 //
 // IterGP: posterior and computational uncertainty in Gaussian processes.
 // Wenger, Pleiss, Hennig, Cunningham, Weinberger, NeurIPS 2022,

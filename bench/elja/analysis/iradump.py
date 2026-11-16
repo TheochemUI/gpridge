@@ -36,43 +36,60 @@ def h5pos(f, idx):
 
 
 def refsyms(p):
-    L = open(p).read().split("\n")
-    n = int(L[0].split()[0])
-    return [row.split()[0] for row in L[2 : 2 + n]]
+    """Element symbols of the first frame, via readcon."""
+    import readcon
+
+    frame = readcon.read_chemfiles(p)[0]
+    return [atom.symbol for atom in frame.atoms]
 
 
-outdir = os.path.expanduser("~/ira_xyz")
-os.makedirs(outdir, exist_ok=True)
-for base in (
-    os.path.expanduser("~/uma_fixboard"),
-    os.path.expanduser("~/uma_rest"),
-    os.path.expanduser("~/uma_aie"),
-):
-    tag = os.path.basename(base).replace("uma_", "")
-    if not os.path.isdir(base):
-        continue
-    for s in sorted(os.listdir(base)):
-        log = os.path.join(base, s, "run.log")
-        h5 = os.path.join(base, s, "gpr_neb_out.h5")
-        ref = os.path.join(R, "bench_data/baker/reference_saddles", s + ".xyz")
-        if not (os.path.exists(log) and os.path.exists(h5) and os.path.exists(ref)):
+def write_found(path, symbols, coords):
+    """Write one geometry as CON, one atom id per row."""
+    import readcon
+
+    atoms = [
+        readcon.Atom(symbol, float(xyz[0]), float(xyz[1]), float(xyz[2]), atom_id=index)
+        for index, (symbol, xyz) in enumerate(zip(symbols, coords))
+    ]
+    frame = readcon.ConFrame(cell=[0.0, 0.0, 0.0], angles=[90.0, 90.0, 90.0], atoms=atoms)
+    readcon.write_con(path, [frame])
+
+
+def main():
+    outdir = os.path.expanduser("~/ira_con")
+    os.makedirs(outdir, exist_ok=True)
+    for base in (
+        os.path.expanduser("~/uma_fixboard"),
+        os.path.expanduser("~/uma_rest"),
+        os.path.expanduser("~/uma_aie"),
+    ):
+        tag = os.path.basename(base).replace("uma_", "")
+        if not os.path.isdir(base):
             continue
-        try:
-            idx = int(
-                re.search(
-                    r"Max-energy image index: (\d+)", open(log, errors="ignore").read()
-                ).group(1)
-            )
-        except Exception:
-            continue
-        g = h5pos(h5, idx)
-        if not g:
-            continue
-        sy = refsyms(ref)
-        if len(sy) != len(g):
-            continue
-        with open(os.path.join(outdir, "%s__%s.xyz" % (tag, s)), "w") as fh:
-            fh.write("%d\nfound\n" % len(g))
-            for k, p in enumerate(g):
-                fh.write("%s %.6f %.6f %.6f\n" % (sy[k], p[0], p[1], p[2]))
-print("written", len(os.listdir(outdir)))
+        for s in sorted(os.listdir(base)):
+            log = os.path.join(base, s, "run.log")
+            h5 = os.path.join(base, s, "gpr_neb_out.h5")
+            ref = os.path.join(R, "bench_data/baker/reference_saddles", s + ".xyz")
+            if not (os.path.exists(log) and os.path.exists(h5) and os.path.exists(ref)):
+                continue
+            try:
+                idx = int(
+                    re.search(
+                        r"Max-energy image index: (\d+)",
+                        open(log, errors="ignore").read(),
+                    ).group(1)
+                )
+            except Exception:
+                continue
+            g = h5pos(h5, idx)
+            if not g:
+                continue
+            sy = refsyms(ref)
+            if len(sy) != len(g):
+                continue
+            write_found(os.path.join(outdir, "%s__%s.con" % (tag, s)), sy, g)
+    print("written", len(os.listdir(outdir)))
+
+
+if __name__ == "__main__":
+    main()

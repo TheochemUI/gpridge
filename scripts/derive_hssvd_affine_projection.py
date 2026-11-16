@@ -4,7 +4,7 @@
 # dependencies = ["sympy>=1.12"]
 # ///
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Theochem @ Haskoli Islands
+# Copyright (c) gpridge developers
 #
 # Symbolic derivation for the affine-span HS-SVD representation used by
 # StableBasisND::factorizeGPCartesianAffine.

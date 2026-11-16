@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Theochem @ Háskóli Íslands
+# Copyright (c) gpridge developers
 # See LICENSE for details.
 
 """The installed package carries working native code.
 
-The wheel workflow runs this file first. Nothing here skips: a wheel
-without _core, without the libraries _core needs, or without the engine
-library fails instead of passing through ``importorskip``.
+The wheel workflow runs this file first. Checks that need the
+gpr_optim distribution skip when it is not installed. An installed
+wheel without _core, without the libraries _core needs, or without the
+engine library fails instead of passing through ``importorskip``.
 """
 
 from __future__ import annotations
@@ -20,12 +21,22 @@ import sys
 
 import numpy as np
 
+import pytest
+
 import gpr_optim
 import gpr_optim._core as core
 from gpr_optim import engine as engine_module
 
 
+def _require_installed_gpr_optim():
+    try:
+        importlib.metadata.version("gpr_optim")
+    except importlib.metadata.PackageNotFoundError:
+        pytest.skip("gpr_optim is not installed")
+
+
 def test_instanton_imports_from_the_installed_package(tmp_path):
+    _require_installed_gpr_optim()
     script = """
 from importlib import import_module
 
@@ -65,6 +76,7 @@ for name in modules:
 
 
 def test_core_imports_and_versions_agree():
+    _require_installed_gpr_optim()
     assert gpr_optim._core_import_error is None
     assert gpr_optim.__version__ == core.__version__
     assert gpr_optim.__version__ == importlib.metadata.version("gpr_optim")

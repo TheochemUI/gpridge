@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Theochem @ Háskóli Íslands
+# Copyright (c) gpridge developers
 # See LICENSE for details.
 
 """GPNEB driver: list-of-images + oracle calculator + a GP.
@@ -38,10 +38,8 @@ class GPNEB(ObservableDriver):
     geometry, energy and force set reaches the log, the trajectory and
     the attached observers::
 
-        from ase.io import Trajectory
-
         with GPNEB(images, oracle=calc, gp=gp, logfile="-",
-                   trajectory="oracle.traj") as neb:
+                   trajectory="oracle.con") as neb:
             neb.attach(lambda: print(neb.last_atoms.get_potential_energy()))
             neb.run(fmax=0.05)
     """

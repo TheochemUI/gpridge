@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 //
 // Catch2 validation of the pivoted-Cholesky/Woodbury low-rank GP solver
 // (LowRankCholesky). On a numerically low-rank gradient-enhanced kernel it must

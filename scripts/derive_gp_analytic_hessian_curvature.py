@@ -4,7 +4,7 @@
 # dependencies = ["sympy>=1.12", "numpy>=1.26"]
 # ///
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Theochem @ Haskoli Islands
+# Copyright (c) gpridge developers
 """Analytic GP-predicted directional curvature for the dimer minimum mode.
 
 AtomicDimer::calculateCurvature currently estimates the minimum-mode curvature as

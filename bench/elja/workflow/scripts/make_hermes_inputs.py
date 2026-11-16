@@ -5,6 +5,7 @@
 #   "ase",
 #   "numpy",
 #   "pycapnp",
+#   "readcon>=0.23.2",
 # ]
 # ///
 """Prepare gprd inputs for one Hermes dimer system.
@@ -42,7 +43,6 @@ import argparse
 import hashlib
 import shutil
 import sys
-from io import StringIO
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -59,32 +59,39 @@ def _seed_from_label(spin: str, idx: str) -> int:
     return int.from_bytes(h[:4], "big")
 
 
-def _ase_or_die():
-    try:
-        import ase.io  # noqa: F401
+def _con_io():
+    import importlib
 
-        return ase
-    except ImportError:
-        sys.exit(
-            "ase not on path; install via 'pixi install -e run' "
-            "(part of the metatomic stack)"
-        )
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        nested = parent / "scripts" / "con_io.py"
+        if nested.is_file():
+            folder = str(nested.parent)
+            if folder not in sys.path:
+                sys.path.insert(0, folder)
+            break
+    else:
+        raise ImportError("scripts/con_io.py was not found")
+    return importlib.import_module("con_io")
 
 
 def write_pos_con(zip_path: Path, spin: str, idx: str, out_path: Path) -> int:
     """Extract the .xyz, write a centered .con, return atom count."""
-    import ase
-    import ase.io
-
+    io = _con_io()
     # Hermes ZIP uses pluralised dirs: sella_si/singlets/, sella_si/doublets/
     with ZipFile(zip_path, "r") as z:
         member = f"sella_si/{spin}s/{idx}.xyz"
-        with z.open(member, "r") as fh:
-            atoms = ase.io.read(StringIO(fh.read().decode()), format="xyz")
+        text = z.read(member).decode()
+    staged = out_path.with_suffix(".xyz")
+    staged.parent.mkdir(parents=True, exist_ok=True)
+    staged.write_text(text, encoding="utf-8")
+    try:
+        atoms = io.read_structure(staged)
+    finally:
+        staged.unlink(missing_ok=True)
     atoms.set_cell([25.0, 25.0, 25.0])
     atoms.center()
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    ase.io.write(str(out_path), atoms)
+    io.write_atoms(out_path, atoms)
     return len(atoms)
 
 

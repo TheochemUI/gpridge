@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 //
 // D-SKI and D-SKIP: structured kernel interpolation for a gradient-enhanced GP.
 // Eriksson, Dong, Lee, Bindel, Wilson, "Scaling Gaussian Process Regression

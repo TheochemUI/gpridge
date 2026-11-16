@@ -87,6 +87,14 @@ def main() -> int:
         "b43dc22faf60726bd18f2bac105395afcf55b703",
         "98b9aae119668dc9d52d1f774ae33f975474eb13",
         "c481dd39c59d3dbb3f547ac557c63dad7441d307",
+        # develop: fixed-shape UmaPot, still carries aoti_execstack.hpp.
+        "e75577bdbabb82b956d400e677308a2a389a4d72",
+        # fix/schema-ordinal-ledger. UmaPot still carries aoti_execstack.hpp,
+        # and PotentialConfig uses the potentials-schema 7fa9046 arm names.
+        "69274a29d3c6f3785d8b2fb1b58f28c582b507bd",
+        # develop eb357630 descends from e75577bd and still ships
+        # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
+        "eb3576308e9d31df8ebfc573c206ebe3da69805d",
     )
     if not any(f"revision = {rev}" in text for rev in verified):
         print(

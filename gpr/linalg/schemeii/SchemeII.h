@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem
+// Copyright (c) gpridge developers
 #pragma once
 
 // Ozaki Scheme II matrix products on the CPU (Ozaki, Uchino and Imamura,

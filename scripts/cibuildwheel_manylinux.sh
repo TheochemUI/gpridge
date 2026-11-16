@@ -1,0 +1,73 @@
+#!/bin/bash
+# Toolchain for the manylinux wheel. The sdist already contains the wraps
+# and the cargo vendor trees; this only installs the compilers and libraries
+# the link needs. auditwheel, run by cibuildwheel, copies OpenBLAS, libgomp
+# and libgfortran into the wheel.
+set -euo pipefail
+
+dnf install -y dnf-plugins-core
+dnf config-manager --set-enabled powertools
+dnf install -y \
+    openblas-devel \
+    gcc-gfortran \
+    cmake \
+    ninja-build \
+    pkgconf-pkg-config \
+    clang-devel \
+    curl \
+    ca-certificates \
+    gcc-toolset-14-libtsan-devel
+
+if ! /root/.cargo/bin/rustc --version 2>/dev/null | grep -q ' 1\.88\.'; then
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+        | sh -s -- -y --default-toolchain 1.88.0 --profile minimal
+fi
+
+# anneal's meson file requires cbindgen >= 0.29 at configure time. Without
+# it use_anneal=auto silently drops the stage.
+/root/.cargo/bin/cargo install cbindgen --version 0.29.4
+
+install -d /usr/local/bin
+ln -sfn /root/.cargo/bin/cbindgen /usr/local/bin/cbindgen
+cat > /usr/local/bin/cargo << 'EOF'
+#!/bin/sh
+# Meson runs cargo with the build directory as cwd, so a crate's
+# .cargo/config.toml (the vendor source replacement) is not on the
+# directory walk. Run from the manifest directory, where that file is.
+export PATH="/root/.cargo/bin:${PATH}"
+export RUSTUP_HOME="${RUSTUP_HOME:-/root/.rustup}"
+manifest=""
+prev=""
+for arg in "$@"; do
+    if [ "$prev" = "--manifest-path" ]; then
+        manifest=$arg
+    fi
+    case "$arg" in
+        --manifest-path=*) manifest=${arg#--manifest-path=} ;;
+    esac
+    prev=$arg
+done
+if [ -n "$manifest" ]; then
+    cd "$(dirname "$manifest")" || exit 1
+    root=$(pwd)
+    while [ "$root" != "/" ]; do
+        if [ -d "$root/subprojects/cargo-home" ]; then
+            export CARGO_HOME="$root/subprojects/cargo-home"
+            break
+        fi
+        root=$(dirname "$root")
+    done
+fi
+export CARGO_HOME="${CARGO_HOME:-/root/.cargo}"
+exec /root/.cargo/bin/cargo "$@"
+EOF
+cat > /usr/local/bin/rustc << 'EOF'
+#!/bin/sh
+export PATH="/root/.cargo/bin:${PATH}"
+export RUSTUP_HOME="${RUSTUP_HOME:-/root/.rustup}"
+export CARGO_HOME="${CARGO_HOME:-/root/.cargo}"
+exec /root/.cargo/bin/rustc "$@"
+EOF
+chmod 755 /usr/local/bin/cargo /usr/local/bin/rustc
+cargo --version
+rustc --version

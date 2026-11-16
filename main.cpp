@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2022 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 #include <algorithm>
@@ -240,7 +240,7 @@ void setUpProblemFromCon(
     const char* seed_archive_dir = nullptr,
     const char* environment_types_path = nullptr, bool check_gradient = false,
     bool gp_nonperiodic = false, const char* curvature_mode = nullptr,
-    int report_level_override = -1)
+    int report_level_override = -1, bool seed_con_forces = false)
 {
     // Load parameters
 #ifdef USE_CAPNP
@@ -282,6 +282,13 @@ void setUpProblemFromCon(
     // atoms_froz_inactive; keep the helper-based path.
     gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms_config, R_init,
                                              parameters);
+    const auto con_measurement = gpr::io::frameEnergyForces(frame, *cf);
+    Eigen::VectorXd con_forces;
+    if (con_measurement.complete) {
+        con_forces = Eigen::Map<const Eigen::VectorXd>(
+            con_measurement.forces.data(),
+            static_cast<Eigen::Index>(con_measurement.forces.size()));
+    }
 
     if (environment_types_path) {
         gpr::io::loadEnvironmentAtomTypes(environment_types_path, atoms_config,
@@ -359,8 +366,20 @@ void setUpProblemFromCon(
     // updateConf reads this row as packed moving coordinates. The loader
     // keeps every atom so a band can pair the frame.
     if (atoms_config.atoms_mov.positions.size() > 0 &&
-        R_init.cols() != atoms_config.atoms_mov.positions.cols())
+        R_init.cols() != atoms_config.atoms_mov.positions.cols()) {
+        if (con_forces.size() == R_init.cols()) {
+            Eigen::VectorXd packed(atoms_config.atoms_mov.positions.cols());
+            int moving = 0;
+            const int n_atoms = static_cast<int>(atoms_config.is_frozen.size());
+            for (int i = 0; i < n_atoms && moving < packed.size() / 3; ++i) {
+                if (atoms_config.is_frozen(0, i) != MOVING_ATOM) continue;
+                packed.segment<3>(3 * moving) = con_forces.segment<3>(3 * i);
+                ++moving;
+            }
+            con_forces = std::move(packed);
+        }
         R_init = atoms_config.atoms_mov.positions;
+    }
 
     gpr::Observation init_observations;
     gpr::Observation init_middle_point;
@@ -422,6 +441,33 @@ void setUpProblemFromCon(
 #else
     (void)seed_archive_dir;
 #endif
+    if (seed_con_forces && con_measurement.complete &&
+        con_forces.size() == R_init.cols() && con_forces.allFinite()) {
+        bool already = false;
+        for (Eigen::Index row = 0; row < init_observations.R.rows(); ++row) {
+            if (init_observations.R.cols() == con_forces.size() &&
+                (init_observations.R.row(row).transpose().array() ==
+                 R_init.row(0).transpose().array())
+                    .all()) {
+                already = true;
+                break;
+            }
+        }
+        if (!already) {
+            const Eigen::Index row = init_observations.R.rows();
+            init_observations.R.conservativeResize(row + 1, R_init.cols());
+            init_observations.E.conservativeResize(row + 1, 1);
+            init_observations.G.conservativeResize(row + 1, R_init.cols());
+            init_observations.R.row(row) = R_init.row(0);
+            init_observations.E(row, 0) = con_measurement.energy;
+            init_observations.G.row(row) = con_forces.transpose();
+        }
+        if (init_middle_point.E.size() == 0) {
+            init_middle_point.E =
+                gpr::FieldMatrixd::Constant(1, 1, con_measurement.energy);
+            init_middle_point.G = con_forces.transpose();
+        }
+    }
     if (seed_archive_dir && *seed_archive_dir) {
         const auto handed = gpr::neb::readForceStopHandoff(
             seed_archive_dir, Eigen::VectorXd(R_init.row(0).transpose()));
@@ -475,6 +521,7 @@ struct CliArgs {
     bool gp_fit_full_data = false;
     bool gp_fit_check_gradient = false;
     bool gp_nonperiodic = false;
+    bool gp_seed_con_forces = false;
     bool dimer_project_rotations = true;
     // --dimer-index-recovery: measure the Hessian index at a force-converged
     // point inside the search and leave a higher-index point. With false the
@@ -529,11 +576,13 @@ struct CliArgs {
     int nwchem_charge = 0;        // --nwchem-charge
     int nwchem_multiplicity = 1;  // --nwchem-multiplicity
     std::string curvature_mode;   // --curvature-mode exact|finite_difference
-    double actdist_fro =
-        30.3;  // --actdist-fro <A>: frozen-atom activation radius
-    bool evict_frozen = false;  // --evict-frozen: non-monotonic radius window
-    int nn_frozen = 0;          // --nn-frozen <N>: fixed-N nearest frozen set
-    bool nn_auto = true;     // --radius-only disables radius-seeded NN default
+    // The same record gpr_dimer_config_defaults() reads, so a flag left
+    // unset cannot drift from the C API.
+    double actdist_fro = gpr::gprdUnflaggedDimerOptions().actdist_fro;
+    bool evict_frozen =
+        gpr::gprdUnflaggedDimerOptions().evict_frozen != 0;
+    int nn_frozen = gpr::gprdUnflaggedDimerOptions().nn_frozen;
+    bool nn_auto = gpr::gprdUnflaggedDimerOptions().nn_auto != 0;
     int linalg_threads = 1;  // --linalg-threads
     gpr::linalg::DistributedFactorization linalg_mode =
         gpr::linalg::DistributedFactorization::Reproducible;  // --linalg-mode
@@ -609,7 +658,8 @@ struct CliArgs {
     int gp_anneal_replicas = 4;          // --gp-anneal-replicas
     int gp_anneal_every = 0;             // --gp-anneal-every (0 = on evidence)
     int gp_variance_subset = 0;  // --gp-variance-subset (-1 = footprint)
-    int report_level = 2;        // --report-level <N>
+    int report_level =
+        gpr::gprdUnflaggedDimerOptions().report_level;  // --report-level <N>
     bool report_level_provided = false;
     double dimer_imspe_soft_threshold = 0.0;  // --dimer-imspe-soft-threshold
     int dimer_imspe_history_size =
@@ -682,6 +732,8 @@ struct CliArgs {
         false;                        // --profile-gradient-split [true|false]
     int eval_image1_each_phase = -1;  // --eval-image1-each-phase {true|false}
     std::string convergence_force_norm;  // --convergence-force-norm <norm>
+    // 0 leaves T_dimer from the parameter file or the built-in default.
+    double converged_force = 0.0;  // --converged-force <eV/A>
     // ---- Tracking (MLflow) ----
     std::string mlflow_store;
     std::string mlflow_tracking_uri;
@@ -804,6 +856,18 @@ CliArgs parseCli(int argc, char** argv)
                          "and type per row")
                    .handler([&](std::string_view value) {
                        args.gp_environment_types = value;
+                   }));
+    parser.add(Option("--gp-seed-con-forces")
+                   .argName("BOOL")
+                   .help("seed training from a finite energy and a complete "
+                         "force section already stored in the input CON. "
+                         "Default false: the oracle evaluates that geometry, "
+                         "which is what a geometry-only CON does.")
+                   .handler([&](std::string_view value) {
+                       if (value != "true" && value != "false")
+                           throw std::invalid_argument(
+                               "--gp-seed-con-forces expects true or false");
+                       args.gp_seed_con_forces = value == "true";
                    }));
     parser.add(Option("--gp-nonperiodic")
                    .argName("BOOL")
@@ -1364,6 +1428,18 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.convergence_force_norm = value;
                    }));
+    parser.add(
+        Option("--converged-force")
+            .argName("EV_PER_A")
+            .help("true-PES force norm that ends the search, in eV/A; "
+                  "overrides T_dimer")
+            .handler([&](std::string_view value) {
+                args.converged_force = parseCliDouble(value);
+                if (!(std::isfinite(args.converged_force) &&
+                      args.converged_force > 0.0))
+                    throw std::invalid_argument(
+                        "converged-force must be finite and positive");
+            }));
 
     parser.add(
         Option("--gp-hssvd")
@@ -2047,6 +2123,8 @@ static bool applySeedKernel(const char* seed_archive_dir,
 
 void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
 {
+    if (cli.converged_force > 0.0)
+        dimer.setConvergenceForce(cli.converged_force);
     dimer.setOracleBatchChunk(cli.oracle_batch_chunk);
     if (!cli.convergence_force_norm.empty()) {
         try {
@@ -3450,32 +3528,14 @@ static int runGprd(int argc, char** argv)
     if (!cli.pos_file.empty()) {
 #ifdef USE_READCON
         gpr::InputParameters parameters;
-        gpr::CanonicalDimerDefaultOptions dimer_defaults;
+        gpr::CanonicalDimerDefaultOptions dimer_defaults =
+            gpr::gprdUnflaggedDimerOptions();
         dimer_defaults.report_level = cli.report_level;
         dimer_defaults.actdist_fro = cli.actdist_fro;
         dimer_defaults.evict_frozen = cli.evict_frozen ? 1 : 0;
         dimer_defaults.nn_frozen = cli.nn_frozen;
         dimer_defaults.nn_auto = cli.nn_auto ? 1 : 0;
-        gpr::applyCanonicalReadconDimerDefaults(parameters, dimer_defaults);
-        parameters.gp_sigma2.value = 1e-5;
-        // Principled bounded nugget (was 0.0 + data-dependent rescue ladder,
-        // which floated cond(K) -> max|alpha| over 1e5-1e8). Outputs are
-        // standardized to unit signal variance, so 1e-4 is a scale-free
-        // relative nugget bounding cond ~1/eps. Mirrors main_neb.cpp (gprn).
-        parameters.jitter_sigma2.value = 1e-4;
-        parameters.sigma2.value = 1e-7;
-        parameters.magnSigma2.value = 0.0;
-        parameters.constSigma2.value = 0.0;
-        parameters.prior_mu.value = 0;
-        parameters.prior_nu.value = 20;
-        parameters.prior_s2.value = 1;
-        parameters.optimization_alg.value = "SCG_opt";
-        parameters.max_iter.value = 400;
-        parameters.tolerance_func.value = 1e-3;
-        parameters.tolerance_sol.value = 1e-3;
-        parameters.lambda_limit.value = 1e16;
-        parameters.lambda.value = 100.0;
-        parameters.check_derivative.value = "false";
+        gpr::applyGprdDimerDefaults(parameters, dimer_defaults);
 
 #ifndef USE_CAPNP
         if (hasBinaryConfigExtension(nullableCStr(cli.config_file))) {
@@ -3493,7 +3553,8 @@ static int runGprd(int argc, char** argv)
             &archive_box, nullableCStr(cli.gp_seed_archive),
             nullableCStr(cli.gp_environment_types), cli.gp_fit_check_gradient,
             cli.gp_nonperiodic, nullableCStr(cli.curvature_mode),
-            cli.report_level_provided ? cli.report_level : -1);
+            cli.report_level_provided ? cli.report_level : -1,
+            cli.gp_seed_con_forces);
         std::copy_n(parameters.cell_dimensions.value, validation_cell.size(),
                     validation_cell.begin());
         applyGpCliOptions(cli, atomic_dimer);

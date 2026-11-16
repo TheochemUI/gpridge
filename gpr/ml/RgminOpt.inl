@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Háskóli Íslands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 #ifndef GPR_ML_RGMIN_OPT_INL_
@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <limits>
 
 #include "RgminObjective.h"
 
@@ -93,7 +94,11 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                            : std::min(settings.common.tolerance_func,
                                       settings.common.tolerance_sol);
     ctrl.istep = inertial ? 0.1 : 1.0;
-    ctrl.memory = memory;
+    // A zero memory is "use rgmin's default", not a one-pair history.
+    // OptimizeControl::memory is that default; the C ABI maps 0 to the
+    // same cap. The warm-start record below uses this value, so the
+    // host and the solver keep one history length.
+    ctrl.memory = lbfgsPairCap();
     // A log-space step of norm log(2) bounds every multiplicative change
     // in covariance amplitude and length scales between one half and two.
     // A negative value asks rgmin for no step cap at all: the coordinates
@@ -146,6 +151,13 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         }
     }
     session = std::make_unique<rgmin::Solver>(method, ctrl.to_control(), dim);
+    // The roundoff window below is now consulted under every acceptance.
+    // The fit still requests no energy acceptance: that is the mode the
+    // window was defined for, and a 0.6 session is created with energy
+    // acceptance otherwise. This is not the capped eOn step: its default
+    // length is 0.2, and a hyperparameter move is not an atomic
+    // displacement.
+    session->set_accept(RGMIN_ACCEPT_NONE);
     // Hyperparameters are not atoms: clear the per-atom cap rgmin installs
     // on a Cartesian session by default.
     session->set_atom_maxmove(0.0);
@@ -244,7 +256,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     }
     retained_s.clear();
     retained_y.clear();
-    const std::size_t pair_cap = ctrl.memory > 0 ? ctrl.memory : 10;
+    const std::size_t pair_cap = ctrl.memory;
 
     // A cold session's first step moves at most initial_log_move: the
     // Euclidean cap bounds the displacement of every method, and the line
@@ -259,6 +271,15 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     }
     rgmin::Report report{};
     bool step_converged = false;
+    bool have_previous_objective = false;
+    double previous_objective = 0.0;
+    std::size_t flat_steps = 0;
+    double flat_best_grad = std::numeric_limits<double>::infinity();
+    // ctrl.memory is already the resolved pair cap, including rgmin's
+    // default when the caller left memory at 0.
+    const std::size_t flat_window = ctrl.memory;
+    double objective_min = std::numeric_limits<double>::infinity();
+    double objective_max = -std::numeric_limits<double>::infinity();
     try {
         for (std::size_t iteration = 0;
              ctrl.max_iterations == 0 || iteration < ctrl.max_iterations;
@@ -285,6 +306,52 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 report.grad_norm <= ctrl.gtol) {
                 break;
             }
+            // An unlimited session (max_iterations == 0) is a caller-driven
+            // step loop. rgmin then reports StepTolerance after max(n, 2)
+            // accepted steps whose value stays inside the roundoff window
+            // and whose gradient norm stays inside sqrt(eps) of the step
+            // that opened the run. That step is taken; the fit ends.
+            if (ctrl.max_iterations == 0 &&
+                report.stop == RGMIN_STOP_STEP_TOLERANCE) {
+                step_converged = true;
+                break;
+            }
+            if (have_previous_objective) {
+                objective_min = std::min(objective_min, report.value);
+                objective_max = std::max(objective_max, report.value);
+                // Same flat-objective test as SCG: a step inside
+                // tolerance_func of the range already seen. On that stretch
+                // the gradient jitters, so the plateau is a run with no new
+                // gradient low. A finite iteration budget still spends every
+                // step on that plateau.
+                const double flat_scale =
+                    settings.common.tolerance_func *
+                    (1.0 + (objective_max - objective_min));
+                const bool objective_flat =
+                    std::abs(report.value - previous_objective) < flat_scale;
+                // On a flat objective the gradient jitters by more than one
+                // step-to-step difference. A new low, lower than the best
+                // gradient of this flat stretch by the same flat scale, is
+                // still progress. Oscillation inside that band is the plateau.
+                if (!objective_flat) {
+                    flat_steps = 0;
+                    flat_best_grad = report.grad_norm;
+                } else if (report.grad_norm < flat_best_grad - flat_scale) {
+                    flat_steps = 0;
+                    flat_best_grad = report.grad_norm;
+                } else {
+                    ++flat_steps;
+                    flat_best_grad = std::min(flat_best_grad, report.grad_norm);
+                }
+                if (flat_steps >= flat_window) {
+                    step_converged = true;
+                    break;
+                }
+            }
+            previous_objective = report.value;
+            have_previous_objective = true;
+            objective_min = std::min(objective_min, report.value);
+            objective_max = std::max(objective_max, report.value);
             if (wbuf == previous) break;
             if (method == rgmin::Method::Lbfgs && !prev_grad.empty()) {
                 // The accepted point's evaluation is retained by the

@@ -1,0 +1,15 @@
+name = "GPRidge"
+uuid = "b7d66e85-e828-4af5-b7f5-342de1f3f9fc"
+version = "0.6.0"
+
+[deps]
+Libdl = "8f399da3-3557-5675-b5ff-fb832c97cbdb"
+
+[compat]
+julia = "1.10"
+
+[extras]
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["Test"]

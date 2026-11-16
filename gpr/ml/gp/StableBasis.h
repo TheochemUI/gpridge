@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 //
 // Hilbert-Schmidt SVD (HS-SVD) stable basis for the squared-exponential /
@@ -576,6 +576,16 @@ public:
     {
         return last_kernel_factorize_driver_;
     }
+    /// Full DSYEVR calls. A repeated kernel and a bordered extension of a
+    /// cached spectrum do not increment this.
+    [[nodiscard]] int lapackRrrFullSolvesForTesting() const noexcept
+    {
+        return lapack_rrr_full_solves_;
+    }
+    [[nodiscard]] int lapackRrrExtensionsForTesting() const noexcept
+    {
+        return lapack_rrr_extensions_;
+    }
     bool usedLapackRrrValueRangeForTesting() const noexcept
     {
         return usedLapackRrrValueRange();
@@ -727,8 +737,23 @@ private:
     bool lapack_rrr_value_range_used_ = false;
     bool fast_kernel_eigensolver_used_ = false;
     const char* last_kernel_factorize_driver_ = "unset";
+    int lapack_rrr_full_solves_ = 0;
+    int lapack_rrr_extensions_ = 0;
+    Eigen::MatrixXd cached_spectrum_matrix_;
+    Eigen::VectorXd cached_spectrum_evals_;
+    Eigen::MatrixXd cached_spectrum_evecs_;
     double condition_number_ = 0.0;
 };
+
+/// Posterior cross covariance K(q, q') - k*^T (K + sigma2 I)^{-1} k*'
+/// on a stable basis. A negative diagonal no larger than one ulp of the
+/// prior diagonal is the cancelled zero of an in-range query.
+bool subtractStableBasisProjectedCrossCovariance(
+    const StableBasisND& basis, const Eigen::MatrixXd& Kstar,
+    const Eigen::MatrixXd& Kright, const Eigen::MatrixXd& prior,
+    double total_sigma2, Eigen::MatrixXd& K_post,
+    bool contracted_mean = false, Eigen::Index left_queries = 1,
+    Eigen::Index right_queries = 1);
 
 }  // namespace gpr
 

@@ -4,7 +4,7 @@
 # dependencies = ["sympy>=1.12", "numpy>=1.26"]
 # ///
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Theochem @ Haskoli Islands
+# Copyright (c) gpridge developers
 """Track B production piece: d mu*/d theta for the gradient-enhanced GP query.
 
 The acquisition correction g(x) = d mu*(x)/d theta must be analytic for the

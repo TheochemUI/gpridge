@@ -12,7 +12,6 @@ import json
 from pathlib import Path
 
 from ase.data import covalent_radii
-from ase.io import read
 from ase.neighborlist import neighbor_list
 import numpy as np
 
@@ -362,6 +361,30 @@ def write_types_file(path, report):
     )
 
 
+def _con_io():
+    import sys
+    from pathlib import Path
+
+    here = Path(__file__).resolve()
+    folder = None
+    for parent in here.parents:
+        if (parent / "con_io.py").is_file():
+            folder = parent
+            break
+        nested = parent / "scripts" / "con_io.py"
+        if nested.is_file():
+            folder = nested.parent
+            break
+    if folder is None:
+        raise ImportError("scripts/con_io.py was not found")
+    text = str(folder)
+    if text not in sys.path:
+        sys.path.insert(0, text)
+    import con_io
+
+    return con_io
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -390,7 +413,7 @@ def main():
         help="write index, atomic number, and fixed type per atom",
     )
     args = parser.parse_args()
-    frames = [read(path) for path in args.structures]
+    frames = [_con_io().read_structure(path) for path in args.structures]
     labels, report = environment_types(
         frames, args.descriptor, args.cutoff, args.neighbors, args.threshold
     )

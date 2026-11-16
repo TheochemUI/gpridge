@@ -1,0 +1,26 @@
+--- a/scripts/meson_cargo_build.py
++++ b/scripts/meson_cargo_build.py
+@@ -91,14 +91,16 @@
+         rustc_extra.append(f"-Clink-arg=-Wl,-install_name,@rpath/{shared_name}")
+     # One crate-type per rustc invocation. MSVC cdylib+staticlib in one
+     # call can omit readcon_core.lib while still writing the DLL.
+-    # The cdylib asks mimalloc for local-dynamic TLS. The staticlib does
+-    # not, so a statically linked binary keeps initial-exec.
++    # Both archives ask mimalloc for local-dynamic TLS. The static archive
++    # is linked into shared objects that are dlopened (the Python extension,
++    # after NumPy has mapped OpenBLAS). initial-exec TLS in that object is
++    # taken from glibc's static surplus.
+     for crate_type, extra in (("cdylib", rustc_extra), ("staticlib", [])):
+-        crate_features = features.strip()
+-        if crate_type == "cdylib":
+-            crate_features = ",".join(
+-                part for part in (crate_features, "local_dynamic_tls") if part
+-            )
++        crate_features = ",".join(
++            part
++            for part in (features.strip(), "local_dynamic_tls")
++            if part
++        )
+         crate_cmd = list(cmd)
+         if crate_features:
+             crate_cmd.extend(["--features", crate_features])

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem
+// Copyright (c) gpridge developers
 // nvrtc launch of the Scheme I and Scheme II device products.
 #include <cuda.h>
 #include <nvrtc.h>

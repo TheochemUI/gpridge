@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 //
 // Derivative-aware Vecchia approximation for a gradient-enhanced GP.
 // TERA: Scalable Derivative Gaussian Processes via Exact Gradient Reduction,

@@ -13,10 +13,15 @@
 #include <cstdlib>
 #include <iomanip>
 #include <limits>
+#include <random>
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
 
+#include "gpr/linalg/CanonicalEigen.h"
+#include "gpr/ml/gp/StableBasis.h"
+
+#include "../../../gpr/AtomicDimer.h"
 #include "../../../gpr/ml/MapLBFGS.h"
 #include "../../../gpr/ml/ModeRefitPolicy.h"
 #ifdef USE_RGMIN
@@ -2813,7 +2818,202 @@ TEST_F(SCGTest, RgminSolversRetainTheSuppliedMapObjective)
     funcmin::RgminOpt lbfgs_optimizer;
     checkSuppliedMapObjective(lbfgs_optimizer);
 }
+
+struct JitteringFlatObjective {
+    int calls = 0;
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix&,
+                                   const Eigen::VectorXd&,
+                                   const Eigen::VectorXd&,
+                                   gpr::EnergyAndGradient& eg)
+    {
+        ++calls;
+        // The objective drops by an ulp-scale amount per evaluation, inside
+        // tolerance_func. Distinct positions alternate the second gradient
+        // component by a factor of two, far outside a sqrt(eps) band, so a
+        // falling-gradient test resets every other accepted step.
+        eg.energy = 10.0 - 1e-8 * static_cast<double>(calls);
+        // A step of this flat problem evaluates the objective four times.
+        // The accepted evaluation therefore alternates between the two
+        // slopes, and a falling-gradient test never fills the memory.
+        const double jitter = ((calls / 4) % 2 == 0) ? -2.0e-4 : -1.0e-4;
+        eg.gradient = Eigen::VectorXd::Zero(w.size());
+        eg.gradient(0) = -1.0e-4;
+        eg.gradient(1) = jitter;
+    }
+
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
+                                      const gpr::EigenMatrix&,
+                                      const Eigen::VectorXd&,
+                                      const Eigen::VectorXd&, double& value)
+    {
+        value = 0.0;
+        return true;
+    }
+};
+
+TEST_F(SCGTest, FiniteBudgetLbfgsStopsOnAJitteringFlatObjective)
+{
+    JitteringFlatObjective objective;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 80;
+    settings.common.tolerance_func = 1e-3;
+    settings.common.tolerance_sol = 1e-12;
+    settings.common.report_level = 0;
+    funcmin::RgminOpt optimizer;
+    // The window is this memory. The accepted gradient alternates by more
+    // than an ulp, so a sqrt(eps) band resets and spends max_iter. The
+    // alternation is smaller than tolerance_func, so the flat-objective
+    // scale still fills the window.
+    optimizer.setMemory(10);
+    optimizer.setMaxMove(0.05);
+    optimizer.setAlgorithmSettings(settings);
+    Eigen::VectorXd theta = Eigen::VectorXd::Constant(2, 1.0);
+    const gpr::EigenMatrix x = gpr::EigenMatrix::Zero(1, 1);
+    const Eigen::VectorXd index = Eigen::VectorXd::Zero(1);
+    const Eigen::VectorXd y = Eigen::VectorXd::Zero(1);
+    optimizer.optimize(x, index, y, theta,
+                       &JitteringFlatObjective::evaluateEnergyAndGradient,
+                       objective, 0.0);
+    EXPECT_FALSE(optimizer.failedOptim);
+    EXPECT_LT(objective.calls, settings.common.max_iter);
+}
+
+struct FallingGradientObjective {
+    int calls = 0;
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix&,
+                                   const Eigen::VectorXd&,
+                                   const Eigen::VectorXd&,
+                                   gpr::EnergyAndGradient& eg)
+    {
+        ++calls;
+        // Flat against tolerance_func. The slope falls by more than that
+        // tolerance as the first coordinate advances, so the step is not a
+        // plateau.
+        eg.energy = 10.0 - 1e-8 * static_cast<double>(calls);
+        // Four evaluations per accepted step. The slope at those points
+        // falls by 0.01, more than tolerance_func, until it reaches the floor.
+        const double slope =
+            -std::max(0.05, 0.5 - 0.01 * static_cast<double>(calls / 4));
+        eg.gradient = Eigen::VectorXd::Constant(w.size(), slope);
+        (void)w;
+    }
+
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
+                                      const gpr::EigenMatrix&,
+                                      const Eigen::VectorXd&,
+                                      const Eigen::VectorXd&, double& value)
+    {
+        value = 0.0;
+        return true;
+    }
+};
+
+TEST_F(SCGTest, FiniteBudgetLbfgsKeepsGoingWhileTheGradientFalls)
+{
+    FallingGradientObjective objective;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 80;
+    settings.common.tolerance_func = 1e-3;
+    settings.common.tolerance_sol = 1e-12;
+    settings.common.report_level = 0;
+    funcmin::RgminOpt optimizer;
+    optimizer.setMemory(10);
+    optimizer.setMaxMove(0.5);
+    optimizer.setAlgorithmSettings(settings);
+    Eigen::VectorXd theta = Eigen::VectorXd::Constant(2, 1.0);
+    const gpr::EigenMatrix x = gpr::EigenMatrix::Zero(1, 1);
+    const Eigen::VectorXd index = Eigen::VectorXd::Zero(1);
+    const Eigen::VectorXd y = Eigen::VectorXd::Zero(1);
+    optimizer.optimize(x, index, y, theta,
+                       &FallingGradientObjective::evaluateEnergyAndGradient,
+                       objective, 0.0);
+    // An objective-only plateau stops after one memory of flat steps
+    // (about 200 evaluations here). Keeping the steps whose gradient
+    // falls by more than that flat scale spends more.
+    EXPECT_GT(objective.calls, 300);
+}
+
 #endif
+
+TEST_F(SCGTest, PosteriorResolvedStepIsForceSigmaOverCurvature)
+{
+    EXPECT_DOUBLE_EQ(atmd::posteriorResolvedStep(0.5, -4.0), 0.125);
+    EXPECT_DOUBLE_EQ(atmd::posteriorResolvedStep(0.5, 4.0), 0.125);
+    EXPECT_EQ(atmd::posteriorResolvedStep(0.0, -4.0), 0.0);
+    EXPECT_EQ(
+        atmd::posteriorResolvedStep(0.5, std::numeric_limits<double>::quiet_NaN()),
+        0.0);
+    // Error inside the posterior and the resolution inside the failed step:
+    // undo the shrink up to the resolution. Error past the posterior undoes
+    // only the fraction sigma/error.
+    EXPECT_DOUBLE_EQ(
+        atmd::rejectedTrialRadius(0.03, 0.20, 0.40, -4.0, 0.20), 0.10);
+    EXPECT_DOUBLE_EQ(
+        atmd::rejectedTrialRadius(0.03, 0.20, 0.20, -4.0, 0.10), 0.05);
+    EXPECT_DOUBLE_EQ(
+        atmd::rejectedTrialRadius(0.03, 0.20, 0.20, -4.0, 0.40), 0.04);
+    // Resolution beyond the step, and the curvature does not cover the
+    // worsening: the shrink stands. A near-zero curvature does not reopen
+    // the failed displacement either.
+    EXPECT_DOUBLE_EQ(
+        atmd::rejectedTrialRadius(0.03, 0.10, 0.40, -1.0, 0.20, 0.50), 0.03);
+    EXPECT_NEAR(
+        atmd::rejectedTrialRadius(0.03, 0.10, 4.0, -1e-8, 1.0, 0.2), 0.03,
+        1e-9);
+    // Worsening inside one sigma and |curvature| * displacement covers it,
+    // and the step carried its own residual: put the radius back.
+    // 0.033, 0.067, sigma 1.5, curvature -14, error 3, increase 0.74.
+    EXPECT_NEAR(atmd::rejectedTrialRadius(0.033, 0.067, 1.5, -14.0, 3.0, 0.74,
+                                          false),
+                0.067, 1e-12);
+    // The same coverage on a step that left a larger residual on a
+    // transverse mode than on the modes it moved: the radius did not bound
+    // that residual, so the shrink stands. 0.0125, 0.025, sigma 0.207,
+    // curvature -7.58, error 0.391, increase 0.061.
+    EXPECT_NEAR(atmd::rejectedTrialRadius(0.0125, 0.02507, 0.207, -7.582, 0.391,
+                                          0.061, true),
+                0.0125, 1e-12);
+    EXPECT_NEAR(atmd::rejectedTrialRadius(0.0125, 0.02507, 0.207, -7.582, 0.391,
+                                          0.061, false),
+                0.02507, 1e-12);
+}
+
+TEST_F(SCGTest, HermiteCartesianActionCancelsOppositeWeights)
+{
+    Eigen::MatrixXd jacobian(1, 1);
+    jacobian << 1.0;
+    constexpr int n = 512;
+    Eigen::MatrixXd residuals = Eigen::MatrixXd::Ones(n, 1);
+    Eigen::MatrixXd force_weights = Eigen::MatrixXd::Zero(n, 1);
+    Eigen::VectorXd energy = Eigen::VectorXd::Zero(n);
+    // Exact in double, and larger than a float mantissa, so a product that
+    // drops the cancelled residual returns -2 instead of the analytic +2.
+    const double cancelled = std::ldexp(1.0, 40);
+    for (int i = 0; i < n; i += 2) {
+        energy(i) = cancelled;
+        energy(i + 1) = -cancelled;
+    }
+    energy(n - 1) += 1.0;
+    const double residual = 1.0;
+    Eigen::VectorXd force_kernel = Eigen::VectorXd::Zero(n);
+    Eigen::VectorXd force_dots = Eigen::VectorXd::Zero(n);
+    Eigen::MatrixXd direction(1, 1);
+    direction << 1.0;
+    const Eigen::MatrixXd action = gpr::hssvdHermiteCartesianAction(
+        jacobian, residuals, force_weights, energy, force_kernel, force_dots,
+        residual, 0.0, direction);
+    // desc = -2 * residual + 4 * residual for a unit Jacobian and unit
+    // residuals. The bound is one ulp of the cancelled scale per row.
+    const double expected = 2.0 * residual;
+    const double ulp =
+        std::numeric_limits<double>::epsilon() * cancelled * static_cast<double>(n);
+    ASSERT_EQ(action.size(), 1);
+    EXPECT_NEAR(action(0, 0), expected, ulp);
+}
 
 TEST_F(SCGTest, FullObservationOptimizationPredicateTracksSubsetCap)
 {
@@ -3541,6 +3741,57 @@ TEST_F(SCGTest, RgminScgParityRequiresRgAbi)
     SUCCEED();
 }
 #endif /* USE_RGMIN */
+
+TEST(ArrowheadSpectrum, BorderedKernelMatchesAFreshSolve)
+{
+    // One appended row whose leading block is the cached kernel. A full
+    // DSYEVR of the border must keep the same singular values and the
+    // same column space; anything looser changes the HS-SVD basis.
+    constexpr Eigen::Index n = 24;
+    std::mt19937 rng(20261114);
+    std::normal_distribution<double> normal(0.0, 1.0);
+    Eigen::MatrixXd factor(n, n);
+    for (Eigen::Index i = 0; i < n; ++i)
+        for (Eigen::Index j = 0; j < n; ++j)
+            factor(i, j) = normal(rng);
+    Eigen::MatrixXd base = factor * factor.transpose();
+    base.diagonal().array() += 1.0e-3;
+    base = (0.5 * (base + base.transpose())).eval();
+
+    Eigen::VectorXd border(n + 1);
+    for (Eigen::Index i = 0; i < n + 1; ++i) border(i) = 0.1 * normal(rng);
+    Eigen::MatrixXd grown = Eigen::MatrixXd::Zero(n + 1, n + 1);
+    grown.topLeftCorner(n, n) = base;
+    grown.col(n) = border;
+    grown.row(n) = border.transpose();
+    grown(n, n) = 1.0 + std::abs(border(n));
+    grown = (0.5 * (grown + grown.transpose())).eval();
+
+    gpr::StableBasisND prefix;
+    ASSERT_TRUE(prefix.factorizeKernelLapackRrr(base, /*sv_rtol=*/0.0));
+    const int solves = prefix.lapackRrrFullSolvesForTesting();
+    ASSERT_EQ(solves, 1);
+    ASSERT_TRUE(prefix.factorizeKernelLapackRrr(grown, /*sv_rtol=*/0.0));
+    EXPECT_EQ(prefix.lapackRrrExtensionsForTesting(), 1);
+    EXPECT_EQ(prefix.lapackRrrFullSolvesForTesting(), solves);
+
+    gpr::StableBasisND fresh;
+    ASSERT_TRUE(fresh.factorizeKernelLapackRrr(grown, /*sv_rtol=*/0.0));
+    ASSERT_EQ(prefix.rank(), fresh.rank());
+    ASSERT_EQ(prefix.rank(), n + 1);
+    const double scale = grown.cwiseAbs().maxCoeff();
+    const double tol = 1024.0 * std::sqrt(static_cast<double>(n + 1)) *
+                       gpr::linalg::symmetricBackwardError(n + 1, scale);
+    const double sv_diff =
+        (prefix.singularValues() - fresh.singularValues()).cwiseAbs().maxCoeff();
+    const Eigen::MatrixXd prefix_proj =
+        prefix.leftSingularVectors() * prefix.leftSingularVectors().transpose();
+    const Eigen::MatrixXd fresh_proj =
+        fresh.leftSingularVectors() * fresh.leftSingularVectors().transpose();
+    const double proj_diff = (prefix_proj - fresh_proj).norm();
+    EXPECT_LE(sv_diff, tol) << sv_diff << " tol " << tol;
+    EXPECT_LE(proj_diff, tol) << proj_diff << " tol " << tol;
+}
 
 } /* namespace tests */
 } /* namespace gpr */

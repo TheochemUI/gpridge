@@ -39,6 +39,31 @@ image for image.
 
 The suite builds and runs this program as =example_fortran_neb_muller_brown=.
 
+* Local band
+
+=gpr_neb_search_local= is the local band. =LocalBandConfig()= returns
+=gpr_local_band_config_defaults()=. =gpr_last_error_message()= is the
+thread-local error string. The band report carries =certified=, =index=
+and =n_certificate_calls=; the certificate count is separate from the
+search count.
+
+#+INCLUDE: "../../../../examples/fortran_local_band.f90" src fortran
+
+The suite builds and runs this program as =example_fortran_local_band=.
+
+* Periodic band
+
+=gpr_neb_search_periodic= is the periodic local band.
+=PeriodicBandConfig()= returns =gpr_periodic_band_config_defaults()=, the
+same record as =GPLocalBand=. =LocalBandConfig= still carries the local
+knobs. The search does not certify; =gpr_neb_request_index_certificate=
+does, and the report's =certified=, =index= and =n_certificate_calls=
+record it.
+
+#+INCLUDE: "../../../../examples/fortran_periodic_band.f90" src fortran
+
+The suite builds and runs this program as =example_fortran_periodic_band=.
+
 * Reference
 
 ** Errors: =stat= and =errmsg=
@@ -72,6 +97,8 @@ reject that trial and continue; more than eight consecutive failures give
 | =gpr_neb_search_potential(force, atomic_nrs, R_initial, R_final, n_images, config, result, stat, errmsg, box, user_data)= | NEB over a force callback |
 | =gpr_neb_search_gp(oracle, atoms, R_initial, R_final, n_images, config, result, stat, errmsg, model, user_data)= | GP-OIE / GP-AIE NEB; frozen atoms of =atoms= stay put |
 | =gpr_neb_search_gp_potential(force, atoms, R_initial, R_final, n_images, config, result, stat, errmsg, model, box, user_data)= | The same over a force callback |
+| =gpr_neb_search_local(oracle, R_initial, R_final, n_images, result, stat, errmsg, config, local, atoms, box, user_data)= | Local band |
+| =gpr_neb_search_periodic(oracle, R_initial, R_final, n_images, result, stat, errmsg, periodic, local, atoms, box, user_data)= | Periodic local band (=PeriodicBandConfig=) |
 | =gpr_ocineb_search(oracle, atoms, R_initial, R_final, n_images, config, result, stat, errmsg, oci, model, user_data)= | GP band with dimer bursts (=OCINEBConfig=) |
 | =gpr_dimer_search(force, atoms, R_init, orient_init, config, R_saddle, E_saddle, report, stat, errmsg, orient_out, user_data)= | Dimer; =report= is a =DimerReport= |
 | =gpr_minimize(oracle, R_init, atoms, config, R_final, E_final, converged, n_oracle_calls, stat, errmsg, G_final, user_data)= | GP minimizer |

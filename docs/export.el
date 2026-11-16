@@ -41,3 +41,8 @@
         (message "Exported %s -> %s" org-file rst-file)))))
 
 (gpridge-export-all)
+;; ox-rst emits page.html. Rewrite those to :doc: roles when the RST
+;; page exists, so linkcheck resolves them instead of looking for a
+;; source .html file. The batch is started from the repository root.
+(unless (zerop (shell-command "python3 scripts/rewrite_rst_doc_links.py"))
+  (error "rewrite_rst_doc_links.py failed"))

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2022 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 /**
@@ -209,10 +209,19 @@ public:
      *
      * Spring rest lengths, when set, are lengths in the same measure.
      */
-    void setSpringCoordinates(std::vector<Eigen::Index> coordinates);
+    /// `weights` parallels `coordinates`. A weight is the share of the
+    /// configured spring that coordinate carries: 1 is the full spring,
+    /// 0 leaves the coordinate out of the length and the force. Empty
+    /// weights are 1 on every listed coordinate.
+    void setSpringCoordinates(std::vector<Eigen::Index> coordinates,
+                              std::vector<double> weights = {});
     const std::vector<Eigen::Index>& springCoordinates() const
     {
         return spring_coordinates_;
+    }
+    const std::vector<double>& springWeights() const
+    {
+        return spring_weights_;
     }
 
     /// Remove whole-molecule rigid motion from an isolated, unfrozen path.
@@ -286,15 +295,15 @@ public:
     /**
      * @brief Stiffness the tangent adds to image i across the path.
      *
-     * The band force of an image, ~-g + (g . tau) tau~, depends on the
+     * The band force of an image, -g + (g . tau) tau, depends on the
      * image's own position through its tangent as well as through the
-     * gradient. With the unnormalised tangent ~t = a tau_plus + b tau_minus~
+     * gradient. With the unnormalised tangent t = a tau_plus + b tau_minus
      * the derivative of the force with respect to that position is
-     * ~-(H + s (I - tau tau^T))~ up to terms that vanish with the
-     * perpendicular force, where ~s = -(g . tau) (b - a) / |t|~. On a rising
+     * -(H + s (I - tau tau^T)) up to terms that vanish with the
+     * perpendicular force, where s = -(g . tau) (b - a) / abs(t). On a rising
      * profile the tangent is the forward chord (a = 1, b = 0) and on a
      * falling one the backward chord (a = 0, b = 1), so
-     * ~s = |g . tau| / |t|~: the image is held across the path by the
+     * s = abs(g . tau) / abs(t): the image is held across the path by the
      * parallel gradient over the chord length in addition to the curvature
      * of the surface. A climbing image carries the term twice. The value
      * is negative where the gradient opposes the energy ordering, and zero
@@ -624,6 +633,8 @@ private:
     bool molecular_rigid_motion_ = false;
     bool external_fixed_atoms_ = false;
     std::vector<Eigen::Index> spring_coordinates_;
+    /// Empty means every spring coordinate carries weight 1.
+    std::vector<double> spring_weights_;
     gpr::geometry::PairBox periodic_box_{};
     std::vector<char> moving_atoms_;
 

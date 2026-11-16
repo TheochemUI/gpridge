@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 /*
@@ -177,6 +177,34 @@ certifyDimerRelaxationCycle(const gpr::Coord& current,
     return cert;
 }
 
+/// The surrogate trust-region step repeated. Its displacement and curvature
+/// agree to the HS-SVD singular-value cutoff (``sqrt(eps)``), so another
+/// inner iteration applies the same proposal. The geometry need not yet
+/// coincide: a limited step can translate for several iterations before a
+/// coordinate cycle closes, and each of those iterations rebuilds the same
+/// posterior.
+[[nodiscard]] inline bool repeatedProjectedTrustStep(
+    const gpr::Coord& step, double curvature, const gpr::Coord& previous_step,
+    double previous_curvature) noexcept
+{
+    if (step.rows() != previous_step.rows() ||
+        step.cols() != previous_step.cols() || step.size() == 0 ||
+        !step.allFinite() || !previous_step.allFinite() ||
+        !std::isfinite(curvature) || !std::isfinite(previous_curvature))
+        return false;
+    const double step_norm = step.norm();
+    const double previous_norm = previous_step.norm();
+    if (!(step_norm > 0.0) || !(previous_norm > 0.0)) return false;
+    // The same cutoff the stable basis uses to separate singular values.
+    // A step inside it is not a new direction of that basis.
+    const double cutoff = std::sqrt(std::numeric_limits<double>::epsilon());
+    const double scale = std::max(
+        {1.0, step_norm, previous_norm, std::abs(curvature),
+         std::abs(previous_curvature)});
+    return std::abs(curvature - previous_curvature) <= cutoff * scale &&
+           (step - previous_step).norm() <= cutoff * scale;
+}
+
 /// A trusted negative-curvature MMF proposal must reduce the translated-force
 /// residual. Non-finite residuals terminate in every curvature regime. The
 /// strict comparison supplies condition-driven terminality without an
@@ -230,6 +258,106 @@ enum class DimerProposalGlobalizationAction {
         return std::numeric_limits<double>::quiet_NaN();
     }
     return std::max(current_residual, force_tolerance);
+}
+
+/// The posterior force is resolved when its variance is below the squared
+/// action scale. A non-finite variance is not resolved.
+[[nodiscard]] inline bool posteriorForceResolved(
+    double proposed_force_variance, double action_scale) noexcept
+{
+    if (!(std::isfinite(proposed_force_variance) &&
+          proposed_force_variance >= 0.0))
+        return false;
+    if (!(std::isfinite(action_scale) && action_scale > 0.0)) return false;
+    return proposed_force_variance < action_scale * action_scale;
+}
+
+/// A clip onto the measured-trial radius is an oracle only while the
+/// clipped point is still unresolved. A resolved clip is already inside
+/// the model, so the surrogate keeps the bounded step.
+[[nodiscard]] inline bool measuredRadiusClipRequestsOracle(
+    bool clipped, double proposed_force_variance,
+    double action_scale) noexcept
+{
+    return clipped &&
+           !posteriorForceResolved(proposed_force_variance, action_scale);
+}
+
+/// A lost-progress rule measures the trial so the next fit can move.
+/// When the posterior force is already resolved, that measurement repeats
+/// a force the model has, and the surrogate walk continues instead.
+[[nodiscard]] inline DimerResidualGlobalizationAction
+resolvedPointKeepsTheSurrogateWalk(DimerResidualGlobalizationAction action,
+                                   double proposed_force_variance,
+                                   double action_scale) noexcept
+{
+    if (action == DimerResidualGlobalizationAction::OracleTrustedTrial &&
+        posteriorForceResolved(proposed_force_variance, action_scale))
+        return DimerResidualGlobalizationAction::AcceptTrial;
+    return action;
+}
+
+/// Displacement on which the curvature changes the force by one posterior
+/// standard deviation. A shorter step is inside the noise of the model.
+[[nodiscard]] inline double posteriorResolvedStep(double force_sigma,
+                                                  double curvature) noexcept
+{
+    if (!(std::isfinite(force_sigma) && force_sigma > 0.0)) return 0.0;
+    if (!(std::isfinite(curvature) && curvature != 0.0)) return 0.0;
+    return force_sigma / std::abs(curvature);
+}
+
+/// Radius after a rejected trial.
+///
+/// The rho = 0 shrink is undone toward the posterior resolution when that
+/// resolution lies inside the failed step, by the fraction of the posterior
+/// the force-change error used (``force_sigma / prediction_error``, at most
+/// one). When the resolution lies beyond the step, the failed displacement
+/// is still inside one posterior standard deviation of curvature, so the
+/// shrink is undone all the way when three posterior facts hold together:
+/// the measured force increase is at most one standard deviation, the
+/// curvature's own force change over the step covers that increase
+/// (``|curvature| * displacement >= force_increase``), and the step did not
+/// leave a larger residual on a transverse mode than on the modes it moved.
+/// A transverse residual the radius did not bound is not a reason to put
+/// the radius back, and a worsening the curvature does not cover is not
+/// either.
+[[nodiscard]] inline double rejectedTrialRadius(
+    double shrunk, double displacement, double force_sigma, double curvature,
+    double prediction_error, double force_increase = std::numeric_limits<double>::quiet_NaN(),
+    bool transverse_residual_exceeds_step = false) noexcept
+{
+    if (!(std::isfinite(shrunk) && shrunk >= 0.0)) return shrunk;
+    if (!(std::isfinite(displacement) && displacement > shrunk)) return shrunk;
+    if (!(std::isfinite(prediction_error) && prediction_error >= 0.0 &&
+          std::isfinite(force_sigma) && force_sigma > 0.0))
+        return shrunk;
+    const double resolved = posteriorResolvedStep(force_sigma, curvature);
+    if (resolved > displacement && !transverse_residual_exceeds_step &&
+        std::isfinite(force_increase) && force_increase >= 0.0 &&
+        force_increase <= force_sigma &&
+        std::abs(curvature) * displacement >= force_increase)
+        return displacement;
+    if (!(resolved > shrunk && resolved <= displacement)) return shrunk;
+    const double agreed = prediction_error > 0.0
+                              ? std::min(1.0, force_sigma / prediction_error)
+                              : 1.0;
+    return shrunk + (resolved - shrunk) * agreed;
+}
+
+[[nodiscard]] inline double modelAgreementTrustDistance(
+    double configured, double length_scale, double force_error,
+    double force_scale, double energy_error, double energy_scale) noexcept
+{
+    if (!(std::isfinite(configured) && configured > 0.0)) return configured;
+    if (!(std::isfinite(length_scale) && length_scale > 0.0)) return configured;
+    const auto within = [](double error, double scale) noexcept {
+        return std::isfinite(scale) && scale > 0.0 && std::isfinite(error) &&
+               error >= 0.0 && error <= scale;
+    };
+    if (!within(force_error, force_scale) || !within(energy_error, energy_scale))
+        return configured;
+    return std::max(configured, length_scale);
 }
 
 enum class DimerOracleProgressAction {
@@ -796,6 +924,13 @@ public:
     {
         return stop_citeria_dimer.force;
     }
+    /// Replace the configured true-PES force criterion and the live stop.
+    void setConvergenceForce(double force)
+    {
+        if (!(std::isfinite(force) && force > 0.0)) return;
+        configured_force_criterion_ = force;
+        stop_citeria_dimer.force = force;
+    }
     /// `gradient` in the norm the convergence test applies at `positions`.
     [[nodiscard]] double convergenceForceNorm(
         const Eigen::Ref<const Eigen::RowVectorXd>& positions,
@@ -1245,6 +1380,9 @@ private:
         double threshold = 0.0;
     };
 
+    [[nodiscard]] double shortestKernelLengthScale() const noexcept;
+    void recordPredictedMeasuredAgreement(const gpr::Observation& predicted,
+                                          const gpr::Observation& measured);
     [[nodiscard]] InterAtomicTrustDistance evaluateInterAtomicTrustDistance(
         const gpr::Coord& R_new, const gpr::Coord& R_all) const;
     [[nodiscard]] bool projectInterAtomicTrustBoundary(
@@ -1460,6 +1598,7 @@ private:
 #ifdef USE_READCON_DB
     gpr::neb::ObservationArchive* observation_archive_ = nullptr;
     std::unique_ptr<readcon_db::Corpus> trace_corpus_;
+    std::string trace_con_path_;
 #endif
 
     /**
@@ -1795,6 +1934,10 @@ private:
     double measured_index_zero_resolution_ = 0.0;
     double last_trial_force_variance_ =
         std::numeric_limits<double>::quiet_NaN();
+    double model_force_error_ = std::numeric_limits<double>::quiet_NaN();
+    double model_force_scale_ = std::numeric_limits<double>::quiet_NaN();
+    double model_energy_error_ = std::numeric_limits<double>::quiet_NaN();
+    double model_energy_scale_ = std::numeric_limits<double>::quiet_NaN();
     /// UA-Dimer: remove the axial component of the rotational force in the
     /// surrogate's Sigma^{-1} force-variance metric rather than the Euclidean
     /// one (DOI 10.48550/arxiv.2605.24401). Costs one extra variance probe

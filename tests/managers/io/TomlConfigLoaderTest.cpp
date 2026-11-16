@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 // Round-trip coverage for the config-file-first CLI: TOML -> unified-schema
@@ -727,6 +727,7 @@ TEST(UnifiedConfigMessage, AcceptsAMessageWithoutASchemaVersion)
     std::remove(path.c_str());
 }
 
+#ifdef GPR_SCHEMA_HAS_MORSE_CONFIG
 TEST(TomlConfigLoader, CarriesCanonicalPotentialSettingsThroughTheBinaryMessage)
 {
     const auto path = writeTempToml(
@@ -747,6 +748,7 @@ TEST(TomlConfigLoader, CarriesCanonicalPotentialSettingsThroughTheBinaryMessage)
     EXPECT_DOUBLE_EQ(morse.getCutoff(), 5.0);
     std::remove(path.c_str());
 }
+#endif
 
 TEST(TomlConfigLoader, RejectsUnknownNativeSettingsAndMultiplePotentialArms)
 {

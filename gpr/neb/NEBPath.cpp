@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2022 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 #include "NEBPath.h"
@@ -437,22 +437,54 @@ void NEBPath::setExternalFixedAtoms(bool present)
     external_fixed_atoms_ = present;
 }
 
-void NEBPath::setSpringCoordinates(std::vector<Eigen::Index> coordinates)
+void NEBPath::setSpringCoordinates(std::vector<Eigen::Index> coordinates,
+                                   std::vector<double> weights)
 {
     const Eigen::Index n_coordinates =
         images_.empty() ? Eigen::Index(0) : images_.front().positions.size();
-    std::sort(coordinates.begin(), coordinates.end());
-    if (std::adjacent_find(coordinates.begin(), coordinates.end()) !=
-        coordinates.end()) {
+    if (!weights.empty() && weights.size() != coordinates.size()) {
         throw std::invalid_argument(
-            "NEBPath spring coordinates must be distinct");
+            "NEBPath spring weights must match the spring coordinates");
     }
-    if (!coordinates.empty() &&
-        (coordinates.front() < 0 || coordinates.back() >= n_coordinates)) {
+    std::vector<std::pair<Eigen::Index, double>> paired;
+    paired.reserve(coordinates.size());
+    for (std::size_t i = 0; i < coordinates.size(); ++i) {
+        const double weight = weights.empty() ? 1.0 : weights[i];
+        if (!std::isfinite(weight) || weight < 0.0) {
+            throw std::invalid_argument(
+                "NEBPath spring weights must be finite and non-negative");
+        }
+        paired.emplace_back(coordinates[i], weight);
+    }
+    std::sort(paired.begin(), paired.end(),
+              [](const std::pair<Eigen::Index, double>& a,
+                 const std::pair<Eigen::Index, double>& b) {
+                  return a.first < b.first;
+              });
+    for (std::size_t i = 1; i < paired.size(); ++i) {
+        if (paired[i].first == paired[i - 1].first) {
+            throw std::invalid_argument(
+                "NEBPath spring coordinates must be distinct");
+        }
+    }
+    if (!paired.empty() &&
+        (paired.front().first < 0 || paired.back().first >= n_coordinates)) {
         throw std::invalid_argument(
             "NEBPath spring coordinates must index the band coordinates");
     }
-    spring_coordinates_ = std::move(coordinates);
+    spring_coordinates_.resize(paired.size());
+    spring_weights_.clear();
+    const bool weighted =
+        !weights.empty() &&
+        std::any_of(paired.begin(), paired.end(),
+                    [](const std::pair<Eigen::Index, double>& item) {
+                        return item.second != 1.0;
+                    });
+    if (weighted) spring_weights_.resize(paired.size());
+    for (std::size_t i = 0; i < paired.size(); ++i) {
+        spring_coordinates_[i] = paired[i].first;
+        if (weighted) spring_weights_[i] = paired[i].second;
+    }
 }
 
 void NEBPath::setMolecularRigidMotion(bool enabled)
@@ -955,10 +987,17 @@ void NEBPath::computeNEBForces()
             // The springs measure the whole chord, or the displacement of
             // the spring coordinates alone when a set is given.
             const bool restricted_springs = !spring_coordinates_.empty();
+            // A missing weight vector is weight 1, the unweighted length.
+            const auto spring_weight = [&](std::size_t n) {
+                return spring_weights_.empty() ? 1.0 : spring_weights_[n];
+            };
             const auto spring_length = [&](const Eigen::VectorXd& delta) {
                 double sum = 0.0;
-                for (const auto k: spring_coordinates_)
-                    sum += delta(k) * delta(k);
+                for (std::size_t n = 0; n < spring_coordinates_.size(); ++n) {
+                    const double component = delta(spring_coordinates_[n]);
+                    const double weight = spring_weight(n);
+                    sum += weight * component * component;
+                }
                 return std::sqrt(sum);
             };
             const double d_plus = restricted_springs ? spring_length(delta_plus)
@@ -1000,8 +1039,12 @@ void NEBPath::computeNEBForces()
                 const double restricted = spring_length(tau);
                 if (restricted > 0.0) {
                     const double scale = F_spring / restricted;
-                    for (const auto k: spring_coordinates_)
-                        neb_forces_[i](k) += scale * tau(k);
+                    for (std::size_t n = 0; n < spring_coordinates_.size();
+                         ++n) {
+                        const auto k = spring_coordinates_[n];
+                        neb_forces_[i](k) +=
+                            scale * spring_weight(n) * tau(k);
+                    }
                 }
             } else {
                 neb_forces_[i] = F_perp + F_spring * tau;

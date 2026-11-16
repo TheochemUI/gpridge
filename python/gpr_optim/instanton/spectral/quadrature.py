@@ -11,8 +11,8 @@ The ladder doubles N. Every image of an N-image grid is an image of the
 rung. Rung k has the plain value L_k and the extrapolated value
 R_k = 2 L_k - L_{k-1}, which removes a c/N term. Each carries an estimate:
 
-    plain       |L_k - L_{k-1}|
-    richardson  |R_k - R_{k-1}|
+    plain       abs(L_k - L_{k-1})
+    richardson  abs(R_k - R_{k-1})
 
 If the error of a sequence falls by at least half per doubling, the
 difference of its last two members bounds the error of the last one. An
@@ -22,7 +22,7 @@ reported by the plain value, a c/N error by the extrapolated value, whose
 error then falls as 1/N^2. A ladder that stops unconverged reports the
 extrapolated value with the larger of the two estimates.
 
-The Hill section |j| <= M is a second, independent truncation. Its error
+The Hill section abs(j) <= M is a second, independent truncation. Its error
 depends on W(tau), not on N, and falls faster than any power of 1/M, so a
 section that grows as N // 4 costs O((N d)^3) per rung for no accuracy once
 it has converged. ``section_ladder`` doubles M on the samples of one rung
@@ -198,7 +198,7 @@ def richardson_ladder(score, n_start, tol, max_samples=None, stamp=None):
 def section_ladder(score, m_start, m_max, tol):
     """Double the Hill section from ``m_start`` until ln kappa is known to ``tol``.
 
-    ``score(m)`` returns a dict with ``log_kappa`` for the section |j| <= m on
+    ``score(m)`` returns a dict with ``log_kappa`` for the section abs(j) <= m on
     fixed samples. The section error has no c/M term to extrapolate, so only
     the plain change is used, under the halving rule of ``richardson_ladder``.
     Sections stay at or below ``m_max``, the N // 4 of the image grid. If none

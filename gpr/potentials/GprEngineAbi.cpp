@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 //
 // libgpr_engine.so: the learning GP behind the generic rgpot engine C
@@ -85,11 +85,13 @@ bool oracleFromSpec(::PotentialSpec::Reader spec, std::string& library,
             config = reserialise<::CPMDParams::Reader, ::CPMDParams::Builder>(
                 spec.getCpmd());
             return true;
+#ifdef GPR_SCHEMA_HAS_CP2K_CONFIG
         case ::PotentialSpec::CP2K:
             library = pot::engineLibraryForSpecArm("cp2k");
             config = reserialise<::CP2KParams::Reader, ::CP2KParams::Builder>(
                 spec.getCp2k());
             return true;
+#endif
         case ::PotentialSpec::LAMMPS:
             library = pot::engineLibraryForSpecArm("lammps");
             config =

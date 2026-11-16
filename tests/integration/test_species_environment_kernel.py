@@ -1,5 +1,6 @@
 """A species-resolved energy kernel differentiates Cartesian observations."""
 
+import importlib.util
 import sys
 from pathlib import Path
 import unittest
@@ -36,6 +37,8 @@ class SpeciesKernelTest(unittest.TestCase):
         np.testing.assert_array_equal(different, np.zeros((4, 4)))
 
     def test_cartesian_force_covariance_is_the_energy_derivative(self):
+        if importlib.util.find_spec("featomic") is None:
+            self.skipTest("featomic is not installed")
         a = Atoms("OHH", positions=[[0, 0, 0], [0.96, 0, 0], [-0.24, 0.93, 0]])
         b = a.copy()
         b.positions[1] += [0.04, 0.03, 0.01]
@@ -58,6 +61,8 @@ class SpeciesKernelTest(unittest.TestCase):
         )
 
     def test_joint_energy_gradient_covariance_is_positive_semidefinite(self):
+        if importlib.util.find_spec("featomic") is None:
+            self.skipTest("featomic is not installed")
         a = Atoms("HCN", positions=[[0, 0, 0], [1.06, 0, 0], [2.22, 0, 0]])
         b = a.copy()
         b.positions[0, 1] += 0.15

@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 #ifndef MANAGERS_IO_READCONLOADER_H_
 #define MANAGERS_IO_READCONLOADER_H_
 
+#include <algorithm>
 #include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <istream>
+#include <limits>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include "../../structures/Structures.h"
 
@@ -58,6 +64,70 @@ void loadAtomsConfigurationFromFrame(
     gpr::Coord& R_init, gpr::InputParameters& parameters,
     const readcon::CFrame* product = nullptr,
     std::vector<int>* reactive_atoms = nullptr);
+
+/// Largest atomic force norm. NaN when any component is non-finite.
+[[nodiscard]] inline double maxAtomicForce(const double* forces,
+                                           std::size_t n_atoms) noexcept
+{
+    if (forces == nullptr) return std::numeric_limits<double>::quiet_NaN();
+    double fmax = 0.0;
+    for (std::size_t atom = 0; atom < n_atoms; ++atom) {
+        const double x = forces[3 * atom];
+        const double y = forces[3 * atom + 1];
+        const double z = forces[3 * atom + 2];
+        if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z))
+            return std::numeric_limits<double>::quiet_NaN();
+        fmax = std::max(fmax, std::sqrt(x * x + y * y + z * z));
+    }
+    return fmax;
+}
+
+/// Add one atom. `force` is three doubles, or null when the atom has none.
+inline int addAtomWithOptionalForce(readcon::RKRConFrameBuilder* builder,
+                                    const char* symbol, double x, double y,
+                                    double z, bool fixed, std::uint64_t atom_id,
+                                    double mass, const double* force)
+{
+    return readcon::rkr_frame_add_atom_full(builder, symbol, x, y, z, fixed,
+                                            fixed, fixed, atom_id, mass,
+                                            nullptr, force);
+}
+
+/// Finite frame energy and one force on every atom. Empty when either is
+/// missing: a geometry-only CON does not become a training row.
+struct FrameEnergyForces {
+    double energy = std::numeric_limits<double>::quiet_NaN();
+    std::vector<double> forces;
+    bool complete = false;
+};
+
+[[nodiscard]] inline FrameEnergyForces frameEnergyForces(
+    const readcon::RKRConFrame* frame, const readcon::CFrame& parsed)
+{
+    FrameEnergyForces out;
+    const auto n = parsed.num_atoms;
+    if (frame == nullptr || n == 0 || !parsed.has_forces) return out;
+    out.forces.assign(3 * n, 0.0);
+    for (std::size_t atom = 0; atom < n; ++atom) {
+        const auto& site = parsed.atoms[atom];
+        if (!site.has_forces) return FrameEnergyForces{};
+        out.forces[3 * atom] = site.fx;
+        out.forces[3 * atom + 1] = site.fy;
+        out.forces[3 * atom + 2] = site.fz;
+    }
+    out.energy = readcon::rkr_frame_energy(frame);
+    out.complete = std::isfinite(out.energy) &&
+                   std::isfinite(maxAtomicForce(out.forces.data(), n));
+    if (!out.complete) return FrameEnergyForces{};
+    return out;
+}
+#endif
+
+#ifdef USE_READCON_DB
+/// Copy every `*.con` under `tree` into a new corpus at `corpus_dir`.
+/// One trajectory per file, in directory order. Returns the file count.
+std::size_t ingestConDirectory(const std::string& corpus_dir,
+                               const std::string& tree);
 #endif
 
 }  // namespace gpr::io

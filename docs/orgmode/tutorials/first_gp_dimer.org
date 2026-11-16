@@ -145,18 +145,19 @@ from ase.io import read
 energies = []
 with GPDimer(atoms, oracle=oracle, gp=GaussianProcess(uncertainty="map"),
              verbose=False, logfile="dimer.log",
-             trajectory="dimer.traj") as dimer:
+             trajectory="dimer.con") as dimer:
     dimer.attach(lambda: energies.append(
         dimer.last_atoms.get_potential_energy()))
     dimer.run(fmax=0.05, steps=100)
 
-frames = read("dimer.traj", index=":")
+frames = read("dimer.con", index=":", format="readcon-con")
 print(dimer.nsteps, len(frames), len(energies))
 print(open("dimer.log").read().splitlines()[1])
 #+end_src
 
-=logfile="-"= logs to standard output, and an open file or
-=ase.io.Trajectory= is used as given and left open. =attach(function,
+=logfile="-"= logs to standard output, and an open file or an
+object with a =write= method is used as given and left open. A path
+is a readcon =.con= trajectory. =attach(function,
 interval=1, *args, **kwargs)= calls =function(*args, **kwargs)= every
 =interval= oracle calls; passing an object with a =write= method instead
 (an open trajectory, say) calls =write(atoms)= with the evaluated
@@ -215,7 +216,7 @@ needs an exact internal configuration.
   Check that the analytical potential is being asked at finite
   positions (the toy potential is undefined at zero separation).
 - Errors from the compiled library derive from =gpr_optim.GPRidgeError=
-  (see the [[file:../bindings/python.org][Python bindings]] page), and
+  (see the [[file:../reference/bindings/python.org][Python bindings]] page), and
   still from =ValueError= or =RuntimeError=, so either kind of handler
   catches them.
 

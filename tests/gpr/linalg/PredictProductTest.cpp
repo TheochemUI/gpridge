@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem
+// Copyright (c) gpridge developers
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -167,6 +167,21 @@ void sexpatCancelledMean(double& energy, double& gradient, double& opposite)
 }
 
 }  // namespace
+
+// OpenBLAS GEMM and Eigen's own product disagree in the hyperparameter
+// Newton step. On the published ethane band that last-digit gap changes
+// the inner exit and the oracle count. The shared path therefore does
+// not compile with EIGEN_USE_BLAS. OpenBLAS stays linked for the
+// explicit LAPACK symbols.
+TEST(PredictProduct, GpAlgebraDoesNotContractThroughVendorBlas)
+{
+#ifdef EIGEN_USE_BLAS
+    FAIL() << "EIGEN_USE_BLAS is set; band oracle counts follow the BLAS "
+              "library";
+#else
+    SUCCEED();
+#endif
+}
 
 TEST(PredictProduct, SelectorMatchesCompensatedAndNamesEachMode)
 {
