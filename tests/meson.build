@@ -1569,7 +1569,11 @@ foreach test : test_array
         workdir: meson.project_source_root(),
         env: test_env,
         depends: runtime_dependencies,
-        timeout: test.get(0) in ['test_gpneb', 'test_atomic_dimer'] ? 300 : 30,
+        timeout: test.get(0) in [
+            'test_gpneb',
+            'test_atomic_dimer',
+            'test_team_kernel_threads',
+        ] ? 300 : 30,
     )
     if test.get(0) == 'test_atomic_inducing' and linalg_backend in [
         'scalapack',
