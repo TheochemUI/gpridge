@@ -873,9 +873,9 @@ bool GaussianProcessRegression::refreshFullDataPosteriorHssvd()
            hssvd_p_.size() == hssvd_basis_.rank();
 }
 
-bool GaussianProcessRegression::hssvdEnergyDesign(
-    const FieldMatrixd& query, Eigen::VectorXd& design,
-    Eigen::VectorXd& coeff) const
+bool GaussianProcessRegression::hssvdEnergyDesign(const FieldMatrixd& query,
+                                                  Eigen::VectorXd& design,
+                                                  Eigen::VectorXd& coeff) const
 {
     if (!use_hssvd_backend_ || !hssvd_basis_valid_ || query.rows() != 1)
         return false;
@@ -890,7 +890,8 @@ bool GaussianProcessRegression::hssvdEnergyDesign(
         const_cast<GaussianProcessRegression*>(this)->evaluateCovarianceMatrix(
             R_matrix, query_rows, R_indices, query_ind, cross,
             /*serial_per_rank=*/true);
-        if (cross.rows() != hssvd_dual_predict_weights_.size() || cross.cols() < 1)
+        if (cross.rows() != hssvd_dual_predict_weights_.size() ||
+            cross.cols() < 1)
             return false;
         design = cross.col(0);
         coeff = hssvd_dual_predict_weights_;
@@ -977,9 +978,9 @@ void GaussianProcessRegression::predictPotentialHssvd(Observation& image1)
     // Applying y_scale_ here too double-counted it whenever output
     // normalization was active (y_scale_ != 1), shrinking the predicted forces
     // by a factor of y_scale_ and derailing the dimer step / trust geometry.
-    const double force_flops = 2.0 * static_cast<double>(N_im) *
-                               static_cast<double>(D) *
-                               static_cast<double>(std::max<Eigen::Index>(dfeat, 1));
+    const double force_flops =
+        2.0 * static_cast<double>(N_im) * static_cast<double>(D) *
+        static_cast<double>(std::max<Eigen::Index>(dfeat, 1));
     const bool parallel_forces = linalg::teamParallelPays(force_flops);
 #if defined(USE_OPENMP)
 #pragma omp parallel for schedule(static) if (parallel_forces)
@@ -1539,8 +1540,8 @@ void extendedTransposeAdd(Eigen::MatrixXd& dest, const Eigen::MatrixXd& left,
     // The two cross terms of this action are required to agree to 1e-10,
     // the symmetry of the extended-precision accumulation. A GEMM whose
     // error bound is already inside that agreement is the fast path.
-    const double roundoff = static_cast<double>(n) *
-                            std::numeric_limits<double>::epsilon() * term;
+    const double roundoff =
+        static_cast<double>(n) * std::numeric_limits<double>::epsilon() * term;
     if (!(roundoff > 1e-10)) {
         dest.noalias() += left.transpose() * right;
         return;
@@ -1551,8 +1552,7 @@ void extendedTransposeAdd(Eigen::MatrixXd& dest, const Eigen::MatrixXd& left,
         for (Eigen::Index col = 0; col < k; ++col) {
             const double coeff = right(i, col);
             for (Eigen::Index row = 0; row < m; ++row)
-                sum(row, col) +=
-                    static_cast<long double>(left(i, row) * coeff);
+                sum(row, col) += static_cast<long double>(left(i, row) * coeff);
         }
     }
     dest += sum.cast<double>();
@@ -2867,8 +2867,7 @@ bool GaussianProcessRegression::reuseSerialFactorIfCurrent(
         return false;
     const Eigen::VectorXd noise =
         lik_gaussian->evaluateTrainingVariance(x_ordered);
-    if (noise.size() != n ||
-        !(noise.array() == signature.noise.array()).all())
+    if (noise.size() != n || !(noise.array() == signature.noise.array()).all())
         return false;
     is_training_cov_matrix_evaluated = true;
     ++serial_factor_reuses_for_testing_;
@@ -3123,8 +3122,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     for (int attempt = 0; attempt < 5; ++attempt) {
         // The quiet default used to retry an indefinite factor with no
         // trace. The extra factorizations are the stall, when they happen.
-        std::fprintf(stderr,
-                     "[chol-rescue] n=%lld attempt=%d jitter=%.3g\n",
+        std::fprintf(stderr, "[chol-rescue] n=%lld attempt=%d jitter=%.3g\n",
                      static_cast<long long>(C.rows()), attempt, rescue_jitter);
         assemble_regularized_C(rescue_jitter);
         if (timedFactor(C)) {
