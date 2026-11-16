@@ -922,7 +922,7 @@ EndpointConnectivityReport reportEndpointConnectivity(
         std::max((saddle - reactant).norm(), (saddle - product).norm());
     // The L-BFGS memory is one vibrational window. Filling it and then
     // walking it again is what puts the deposit under the force tolerance.
-    // One window leaves the force above the tolerance, and the certificate
+    // One window can leave the force above the tolerance, and the certificate
     // then has nothing to report. The force test stops earlier. The reach
     // bound is the distance the walk can be asked to travel, in the steps
     // that measured the curvature.
