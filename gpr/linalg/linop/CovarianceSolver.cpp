@@ -47,39 +47,11 @@ void DenseResultCache::storeInverse(const EigenMatrix& factor,
     inverse_valid_ = true;
 }
 
-const Eigen::VectorXd* DenseResultCache::quadraticDiagonal(
-    const EigenMatrix& factor, const EigenMatrix& B) const
-{
-    return factor.size() != 0 && quadratic_valid_ &&
-                   sameEntries(B, quadratic_rhs_) &&
-                   sameEntries(factor, quadratic_factor_)
-               ? &quadratic_
-               : nullptr;
-}
-
-void DenseResultCache::storeQuadraticDiagonal(const EigenMatrix& factor,
-                                              const EigenMatrix& B,
-                                              const Eigen::VectorXd& value)
-{
-    ++quadratic_evaluations_;
-    if (factor.size() == 0) {
-        quadratic_valid_ = false;
-        return;
-    }
-    quadratic_factor_ = factor;
-    quadratic_rhs_ = B;
-    quadratic_ = value;
-    quadratic_valid_ = true;
-}
-
 void DenseResultCache::clear()
 {
     inverse_factor_.resize(0, 0);
     inverse_.resize(0, 0);
-    quadratic_factor_.resize(0, 0);
-    quadratic_rhs_.resize(0, 0);
-    quadratic_.resize(0);
-    inverse_valid_ = quadratic_valid_ = false;
+    inverse_valid_ = false;
 }
 
 DenseCholeskySolver::DenseCholeskySolver(BackendContext& backend,
@@ -164,14 +136,7 @@ double DenseCholeskySolver::inverseQuadratic(const Eigen::VectorXd& y) const
 Eigen::VectorXd DenseCholeskySolver::quadraticDiagonal(
     const EigenMatrix& B) const
 {
-    if (cache_ == nullptr)
-        return backend_.forward_solve_mat_colwise_squared_norm(factor_, B);
-    if (const Eigen::VectorXd* hit = cache_->quadraticDiagonal(factor_, B))
-        return *hit;
-    Eigen::VectorXd result =
-        backend_.forward_solve_mat_colwise_squared_norm(factor_, B);
-    cache_->storeQuadraticDiagonal(factor_, B, result);
-    return result;
+    return backend_.forward_solve_mat_colwise_squared_norm(factor_, B);
 }
 
 KrylovCovarianceSolver::KrylovCovarianceSolver(
