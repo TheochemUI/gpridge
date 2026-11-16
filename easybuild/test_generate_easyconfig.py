@@ -26,8 +26,12 @@ class TaggedSourceTest(unittest.TestCase):
             "gpr/kernel.cpp": b"int kernel() { return 3; }\n",
         }
         self.tree = {
-            name: ("100644", subprocess.check_output(
-                ["git", "hash-object", "--stdin"], input=data).decode().strip())
+            name: (
+                "100644",
+                subprocess.check_output(["git", "hash-object", "--stdin"], input=data)
+                .decode()
+                .strip(),
+            )
             for name, data in self.files.items()
         }
 
@@ -46,7 +50,9 @@ class TaggedSourceTest(unittest.TestCase):
         self.assertEqual(GEN.verify_archive(self.archive, self.tree, "sha1"), "1.2.3")
 
     def test_changed_kernel_is_rejected_even_when_version_matches(self):
-        self.write_archive(dict(self.files, **{"gpr/kernel.cpp": b"int kernel() { return 4; }\n"}))
+        self.write_archive(
+            dict(self.files, **{"gpr/kernel.cpp": b"int kernel() { return 4; }\n"})
+        )
         with self.assertRaisesRegex(ValueError, "differs from tag: gpr/kernel.cpp"):
             GEN.verify_archive(self.archive, self.tree, "sha1")
 
@@ -86,7 +92,10 @@ class TaggedSourceTest(unittest.TestCase):
 class NativeRecipeTest(unittest.TestCase):
     def recipe(self, backend):
         result = {}
-        exec(GEN.render_recipe("v1.2.3", "gpridge-v1.2.3.tar.gz", "a" * 64, backend), result)
+        exec(
+            GEN.render_recipe("v1.2.3", "gpridge-v1.2.3.tar.gz", "a" * 64, backend),
+            result,
+        )
         return result
 
     def test_each_phase_uses_the_owned_cargo_home(self):
@@ -94,12 +103,16 @@ class NativeRecipeTest(unittest.TestCase):
         for phase in ("preconfigopts", "prebuildopts", "pretestopts", "preinstallopts"):
             with self.subTest(phase=phase):
                 self.assertIn('CARGO_HOME="%(builddir)s/cargo-home"', recipe[phase])
-                subprocess.run(["bash", "-n", "-c", recipe[phase] + " true"], check=True)
+                subprocess.run(
+                    ["bash", "-n", "-c", recipe[phase] + " true"], check=True
+                )
 
     def test_native_tests_and_rpath_checks_are_enabled(self):
         recipe = self.recipe("eigen")
-        self.assertEqual(recipe["runtest"],
-                         "meson test --no-rebuild --print-errorlogs --num-processes=4")
+        self.assertEqual(
+            recipe["runtest"],
+            "meson test --no-rebuild --print-errorlogs --num-processes=4",
+        )
         self.assertIn("-Dwith_tests=true", recipe["configopts"])
         self.assertIn("-Duse_openblas=false", recipe["configopts"])
         self.assertNotIn("rpath", recipe)

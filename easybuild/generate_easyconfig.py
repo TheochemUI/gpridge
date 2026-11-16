@@ -46,7 +46,9 @@ def tag_tree(repo: Path, tag: str) -> tuple[dict, dict, str]:
 
 
 def blob_digest(data: bytes, algorithm: str) -> str:
-    return hashlib.new(algorithm, b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+    return hashlib.new(
+        algorithm, b"blob " + str(len(data)).encode() + b"\0" + data
+    ).hexdigest()
 
 
 def contained_link(path: PurePosixPath, target: str) -> bool:
@@ -84,12 +86,16 @@ def verify_archive(archive: Path, tree: dict, algorithm: str) -> str:
                 raise ValueError("duplicate or untracked archive member: " + name)
             mode, expected = tree[name]
             if member.issym():
-                if mode != "120000" or not contained_link(PurePosixPath(name), member.linkname):
+                if mode != "120000" or not contained_link(
+                    PurePosixPath(name), member.linkname
+                ):
                     raise ValueError("unsafe or unexpected symbolic link: " + name)
                 data = member.linkname.encode()
             elif member.isfile() and mode in ("100644", "100755"):
                 if bool(member.mode & 0o111) != (mode == "100755"):
-                    raise ValueError("archive executable mode differs from tag: " + name)
+                    raise ValueError(
+                        "archive executable mode differs from tag: " + name
+                    )
                 data = stream.extractfile(member).read()
             else:
                 raise ValueError("unsupported archive member: " + name)
@@ -161,12 +167,20 @@ def main() -> None:
         raise ValueError("source tag and Meson project version disagree")
     checksum = sha256(args.archive)
     recipe = render_recipe(args.tag, args.archive.name, checksum, args.backend).encode()
-    manifest = dict(identity, project_version=version, source_files=len(tree),
-                    archive=args.archive.name, archive_sha256=checksum,
-                    backend=args.backend, recipe_sha256=hashlib.sha256(recipe).hexdigest())
+    manifest = dict(
+        identity,
+        project_version=version,
+        source_files=len(tree),
+        archive=args.archive.name,
+        archive_sha256=checksum,
+        backend=args.backend,
+        recipe_sha256=hashlib.sha256(recipe).hexdigest(),
+    )
     write_new(args.output, recipe)
-    write_new(args.output.with_suffix(".provenance.json"),
-              (json.dumps(manifest, indent=2) + "\n").encode())
+    write_new(
+        args.output.with_suffix(".provenance.json"),
+        (json.dumps(manifest, indent=2) + "\n").encode(),
+    )
     print(json.dumps(manifest, indent=2))
 
 
