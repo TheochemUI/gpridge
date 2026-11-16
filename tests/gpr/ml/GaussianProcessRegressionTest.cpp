@@ -16435,6 +16435,32 @@ TEST(ConditionalPosteriorTest, InvalidCovarianceCannotProduceAPrediction)
         std::invalid_argument);
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       TargetChangesKeepTheFactorAndNoiseChangesRebuildIt)
+{
+    Observation training = makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, training, conf_info, true, 0.05,
+                                       0.05);
+    this->setHssvdBackend(false);
+    const auto builds = [&]() {
+        return this->fullCholeskyFactorizationsForTesting() +
+               this->distributedTrainingCovarianceAssemblyCallsForTesting();
+    };
+    this->updateModelWithFullData(training);
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+    const auto initial_builds = builds();
+    ASSERT_GE(initial_builds, 1U);
+
+    training.E.array() += 0.25;
+    this->updateModelWithFullData(training);
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+    EXPECT_EQ(builds(), initial_builds);
+
+    ASSERT_TRUE(this->applyLikelihoodNoiseVarianceFloor(0.1, training));
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+    EXPECT_GT(builds(), initial_builds);
+}
+
 }  // namespace gpr::tests
 
 namespace gpr::tests {
