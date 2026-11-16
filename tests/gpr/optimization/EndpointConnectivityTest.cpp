@@ -705,9 +705,8 @@ gpr::optim::KnownOracleRow oracleRow(
 
 }  // namespace
 
-// The relaxed endpoints are evaluated again for their energies, and a
-// kick that lands on a point the minimiser then starts from is evaluated
-// twice. develop's counter charges both. One geometry is one evaluation.
+// Endpoint energies and the start of a minimizer can request coordinates
+// held by the certificate. Each distinct geometry costs one evaluation.
 TEST(EndpointConnectivity, EachGeometryIsOneOracleCall)
 {
     DoubleWell surface;
