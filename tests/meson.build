@@ -1007,6 +1007,7 @@ test_array = [  #
         'test_loo_objective_backend',
         files('gpr/ml/gp/LooObjectiveBackendTest.cpp'),
     ],
+    ['test_objective_backend', files('gpr/ml/gp/ObjectiveBackendTest.cpp')],
     [
         'test_band_variance_resolved',
         files('gpr/neb/BandVarianceResolvedTest.cpp'),
