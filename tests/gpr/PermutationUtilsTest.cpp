@@ -146,6 +146,29 @@ TEST(PermutationUtilsTest, SymmetricMatrixRoundTripPreservesEntries)
     EXPECT_TRUE(A.isApprox(restored, 0.0));
 }
 
+TEST(PermutationUtilsTest, SymmetricPermutationMapsEachEntry)
+{
+    Eigen::VectorXd ind(7);
+    ind << 2, 0, 1, 2, 0, 1, 1;
+    const StructuredPermutation p = buildStructuredPermutation(ind);
+    const Index_t n = static_cast<Index_t>(p.perm.size());
+    ASSERT_EQ(n, 7);
+
+    // Distinct entries and no symmetry, so a row/column swap is visible.
+    EigenMatrix A(n, n);
+    for (Index_t j = 0; j < n; ++j)
+        for (Index_t i = 0; i < n; ++i) A(i, j) = 10.0 * i + j;
+
+    const EigenMatrix permuted = permuteSymmetricMatrix(A, p);
+    const EigenMatrix unpermuted = unpermuteSymmetricMatrix(A, p);
+    for (Index_t j = 0; j < n; ++j) {
+        for (Index_t i = 0; i < n; ++i) {
+            EXPECT_EQ(permuted(i, j), A(p.perm[i], p.perm[j]));
+            EXPECT_EQ(unpermuted(p.perm[i], p.perm[j]), A(i, j));
+        }
+    }
+}
+
 TEST(PermutationUtilsTest, VectorRoundTripPreservesEntries)
 {
     Eigen::VectorXd ind(5);

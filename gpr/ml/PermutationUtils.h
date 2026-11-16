@@ -254,11 +254,13 @@ inline EigenMatrix unpermuteMatrixRows(const EigenMatrix& input,
 inline EigenMatrix permuteSymmetricMatrix(const EigenMatrix& input,
                                           const StructuredPermutation& p)
 {
+    // Column-major: walk each column down its rows.
     EigenMatrix output(input.rows(), input.cols());
-    for (Index_t i = 0; i < static_cast<Index_t>(p.perm.size()); ++i) {
-        for (Index_t j = 0; j < static_cast<Index_t>(p.perm.size()); ++j) {
-            output(i, j) = input(p.perm[i], p.perm[j]);
-        }
+    const Index_t n = static_cast<Index_t>(p.perm.size());
+    for (Index_t j = 0; j < n; ++j) {
+        const double* source = input.col(p.perm[j]).data();
+        double* target = output.col(j).data();
+        for (Index_t i = 0; i < n; ++i) target[i] = source[p.perm[i]];
     }
     return output;
 }
@@ -266,11 +268,13 @@ inline EigenMatrix permuteSymmetricMatrix(const EigenMatrix& input,
 inline EigenMatrix unpermuteSymmetricMatrix(const EigenMatrix& input,
                                             const StructuredPermutation& p)
 {
+    // Column-major: walk each column down its rows.
     EigenMatrix output(input.rows(), input.cols());
-    for (Index_t i = 0; i < static_cast<Index_t>(p.perm.size()); ++i) {
-        for (Index_t j = 0; j < static_cast<Index_t>(p.perm.size()); ++j) {
-            output(p.perm[i], p.perm[j]) = input(i, j);
-        }
+    const Index_t n = static_cast<Index_t>(p.perm.size());
+    for (Index_t j = 0; j < n; ++j) {
+        const double* source = input.col(j).data();
+        double* target = output.col(p.perm[j]).data();
+        for (Index_t i = 0; i < n; ++i) target[p.perm[i]] = source[i];
     }
     return output;
 }
