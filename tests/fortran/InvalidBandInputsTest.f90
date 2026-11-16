@@ -26,6 +26,7 @@ program invalid_band_inputs
   implicit none
   real(c_double) :: initial(6), final_state(6)
   integer :: short(1), empty(0), long(3)
+  type(AtomsConfig) :: descriptor
 
   initial = [0.0d0, 0.0d0, 0.0d0, 1.0d0, 0.0d0, 0.0d0]
   final_state = initial
@@ -36,17 +37,22 @@ program invalid_band_inputs
   call reject(empty, 6)
   call reject(long, 6)
   call reject(short, 5)
+  descriptor = AtomsConfig(2)
+  if (.not. descriptor%is_valid()) error stop 'invalid atom descriptor'
+  call reject(short, 6, descriptor)
+  call reject(long, 6, descriptor)
 
 contains
-  subroutine reject(numbers, n_coords)
+  subroutine reject(numbers, n_coords, atoms)
     integer, intent(in) :: numbers(:), n_coords
+    type(AtomsConfig), intent(in), optional :: atoms
     type(NEBResult) :: path
     integer :: stat
     character(len=256) :: message
 
     message = ''
     call gpr_neb_search_local_potential(force, numbers, initial(:n_coords), &
-        final_state(:n_coords), 3, path, stat, message)
+        final_state(:n_coords), 3, path, stat, message, atoms=atoms)
     if (stat /= GPR_ERR_INVALID_ARG) error stop 'local band accepts bad species'
     if (index(message, 'atomic_nrs') == 0) error stop 'local species diagnostic'
     if (path%is_valid()) error stop 'local band returns an invalid-input path'
@@ -54,7 +60,7 @@ contains
 
     message = ''
     call gpr_neb_search_periodic_potential(force, numbers, initial(:n_coords), &
-        final_state(:n_coords), 3, path, stat, message)
+        final_state(:n_coords), 3, path, stat, message, atoms=atoms)
     if (stat /= GPR_ERR_INVALID_ARG) error stop 'periodic band accepts bad species'
     if (index(message, 'atomic_nrs') == 0) error stop 'periodic species diagnostic'
     if (path%is_valid()) error stop 'periodic band returns an invalid-input path'
