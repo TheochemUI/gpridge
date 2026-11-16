@@ -109,6 +109,22 @@ struct PhaseTimers {
     static inline double variance_seconds = 0.0;  // posterior variances
     static inline int variance_count = 0;
     static inline double oracle_seconds = 0.0;  // oracle evaluations
+    /// Hyperparameter fits since resetRun(), with their objective
+    /// evaluations, and the share of both spent in fits whose result lies
+    /// within the optimizer's step tolerance of their start in every
+    /// parameter. reset() leaves these alone.
+    static inline long fit_count = 0;
+    static inline long fit_evaluations = 0;
+    static inline long unmoved_fit_count = 0;
+    static inline long unmoved_fit_evaluations = 0;
+    static void recordFit(long evaluations, bool unmoved) noexcept
+    {
+        ++fit_count;
+        fit_evaluations += evaluations;
+        if (!unmoved) return;
+        ++unmoved_fit_count;
+        unmoved_fit_evaluations += evaluations;
+    }
     /// Peak resident size seen at the end of any timed phase since the last
     /// reset (MB), and the phase that set it: where an outer iteration's
     /// memory goes (a refit's dense temporaries are freed before the outer
@@ -160,6 +176,10 @@ struct PhaseTimers {
     {
         reset();
         run_ = {};
+        fit_count = 0;
+        fit_evaluations = 0;
+        unmoved_fit_count = 0;
+        unmoved_fit_evaluations = 0;
     }
     static void reset() noexcept
     {

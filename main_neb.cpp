@@ -5371,6 +5371,13 @@ static int runGprn(int argc, char** argv)
                   << phase_totals.correction_seconds << "s, conditioning "
                   << phase_totals.condition_seconds << "s, subset "
                   << phase_totals.subset_seconds << "s\n";
+        std::cout << "Hyperparameter fits: " << gpr::PhaseTimers::fit_count
+                  << " (" << gpr::PhaseTimers::fit_evaluations
+                  << " objective evaluations); ending within the step "
+                     "tolerance of their start: "
+                  << gpr::PhaseTimers::unmoved_fit_count << " ("
+                  << gpr::PhaseTimers::unmoved_fit_evaluations
+                  << " evaluations)\n";
         std::cout << "Conditioning: max cond(K)=" << gpr::g_max_cond_k
                   << ", max|alpha|=" << gpr::g_max_abs_alpha << "\n";
         std::cout << "Outer relaxation iterations: "
