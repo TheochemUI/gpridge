@@ -350,6 +350,11 @@ endif
 
 linalg_backend = get_option('linalg_backend')
 distributed_linalg_backend = linalg_backend in ['scalapack', 'slate']
+if distributed_linalg_backend
+    # MPI is found for C, so the deprecated C++ bindings mpi.h declares
+    # would need a libmpi_cxx that is not linked.
+    gpr_optim_args += ['-DOMPI_SKIP_MPICXX', '-DMPICH_SKIP_MPICXX']
+endif
 if linalg_backend == 'cusolver'
     gpr_optim_args += ['-DGPR_LINALG_CUSOLVER']
     # Runtime CUDA loading via gpulite: no link-time CUDA dependency.
