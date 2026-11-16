@@ -37,7 +37,9 @@
 -   A C++ library and command-line toolkit for Gaussian-process-accelerated
     minimum-energy paths and first-order saddle searches
 -   Implements GP-NEB path search and GP-dimer refinement, building on the
-    original MATLAB GPR-dimer work
+    original MATLAB GPR-dimer work. The C++ project began in June 2020
+    with Maxim Masterov and Satish Kamath; Rohit Goswami joined in
+    October 2020. See `docs/orgmode/explanation/history.org`.
 -   Keeps search strategy, GP model, and energy/gradient oracle configurable
     as separate layers; a fitted GP can be shared across a band-to-dimer handoff
 -   C++, C, Fortran, and Python interfaces, including Python integration with ASE
@@ -436,9 +438,10 @@ distributed backends (`scalapack`, `slate`) activate MPI automatically
 
 The documentation is published at
 [theochemui.github.io/gpridge](https://theochemui.github.io/gpridge/):
-tutorials (a GP dimer in Python, a `gprn` band on the command line),
-how-to guides, the theory, the `gprn`, `gprd` and TOML references, and
-the Python, Fortran and C++ APIs. The C++ headers are also browsable as
+tutorials (a GP dimer in Python, a `gprn` band, a UMA band and dimer
+on HCN, a periodic Pt(111) Morse band), how-to guides (install, HPC,
+EasyBuild, reproducing the paper), the theory, the `gprn`, `gprd` and
+TOML references, and the Python, Fortran and C++ APIs. The C++ headers are also browsable as
 a standalone [Doxygen tree](https://theochemui.github.io/gpridge/api-cpp/index.html).
 
 The site is built with Sphinx (Shibuya theme) from the org sources under

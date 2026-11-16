@@ -2343,6 +2343,36 @@ if get_option('with_tests')
             suite: 'docs',
             timeout: 600,
         )
+        # The UMA search blocks run only when GPRIDGE_UMA_MODEL is set.
+        # These tests run the endpoint steps of the tutorials.
+        test(
+            'tutorial_uma_band_endpoints',
+            find_program('python3'),
+            args: [
+                meson.project_source_root() / 'scripts/run_org_shell_blocks.py',
+                meson.project_source_root() / 'docs/orgmode/tutorials/uma_band.org',
+                '--gprn',
+                gprn,
+            ],
+            env: test_env,
+            suite: 'docs',
+            timeout: 120,
+        )
+        test(
+            'tutorial_uma_dimer_endpoint',
+            find_program('python3'),
+            args: [
+                meson.project_source_root() / 'scripts/run_org_shell_blocks.py',
+                meson.project_source_root() / 'docs/orgmode/tutorials/uma_dimer.org',
+                '--gprn',
+                gprn,
+                '--gprd',
+                gprd,
+            ],
+            env: test_env,
+            suite: 'docs',
+            timeout: 120,
+        )
     endif
 
     run_command(

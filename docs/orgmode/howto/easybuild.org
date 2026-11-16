@@ -78,6 +78,30 @@ Retain the module list, configure/build/test logs, generated recipe and source
 provenance with the installation record. A generated recipe establishes source
 provenance; a successful native installation also needs its build and test logs.
 
+* A snapshot easyconfig on another branch
+
+[[https://github.com/HaoZeke/easybuild-easyconfigs/blob/gpridge-0.6.0-20261116/easybuild/easyconfigs/g/gpridge/gpridge-0.6.0-20261116-foss-2026.1.eb][gpridge-0.6.0-20261116-foss-2026.1.eb]]
+on branch =gpridge-0.6.0-20261116= of =HaoZeke/easybuild-easyconfigs=
+is a separate recipe. It is the tree of commit
+=c6670ee7ec6479663c978bcb43b9d31d07be1878=, not current =develop=.
+The file does not set =easyblock=, so EasyBuild looks up an easyblock
+named =gpridge=. That branch does not contain one. The recipe
+generated in this repository sets =easyblock = 'MesonNinja'=, which is
+a generic EasyBuild easyblock.
+
+The snapshot vendors the wrap archives and the Cargo crates, applies
+=gpridge-0.6.0-20261116_link-flexiblas.patch= and
+=gpridge-0.6.0-20261116_fix-rgmin-scale-cap-llvm21-crash.patch=, and
+uses the foss 2026.1 toolchain listed in the file. Its linkcell
+archive is commit =2441fd8e=, which is not the revision in
+=subprojects/linkcell.wrap=. Its sanity checks run =gprd --help=,
+=gprn --help=, and a CuH2 =gprd= example.
+
+This repository does not claim that either recipe has been accepted
+into upstream EasyBuild. Installing from the snapshot easyconfig is a
+choice about that older tree. The generator above is the recipe for a
+tag of this repository.
+
 * References
 
 - [[https://stackhands.github.io/eb-local/][eb-local installation and storage contract]].

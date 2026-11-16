@@ -230,7 +230,40 @@ R CMD INSTALL r/gpridge
 julia --project=julia/GPRidge.jl -e 'using Pkg; Pkg.test()'
 #+end_src
 
+* pip and wheels
+
+The Python package name is =gpr_optim=. From a checkout, the pixi task
+builds an editable install:
+
+#+begin_src bash
+pixi run -e python build
+#+end_src
+
+That task runs =pip install --no-build-isolation -e .=. A plain
+=pip install .= from the same tree needs a C++20 compiler, a Fortran
+compiler, CMake, Meson, Ninja, nanobind, and Rust, plus the libraries
+selected by the Meson options. =scripts/vendor_sdist_deps.py= downloads
+the wraps configure uses and vendors their Cargo crates.
+=python -m build --sdist= then writes a source distribution that
+carries those trees, and the wheel build sets =CARGO_NET_OFFLINE=.
+
+=.github/workflows/wheels.yml= builds wheels with cibuildwheel for
+CPython 3.11, 3.12, and 3.13. The platforms are manylinux_2_28 on
+x86_64 and aarch64, and macOS arm64 and x86_64. Windows wheels are not
+built. The wheel configuration in =pyproject.toml= does not pass
+=-Duse_rgpot_uma=true=, so a wheel does not provide =--potential uma=.
+Publishing those wheels to a package index is a separate tag or manual
+job and is not part of this tree.
+
 * Editable install (development)
 #+begin_src bash
 pixi run -e python build   # pip install --no-build-isolation -e .
 #+end_src
+
+* Pinned linkcell
+
+=subprojects/linkcell.wrap= pins linkcell to revision
+=f930eca29981b5c59f41e29b453b548587dad17a=. That revision's open-cell
+partner stencil depends on the cutoff and the bin edge, and its rows
+are clipped to each frame, so the contact list on a band reuses one
+stencil across images. An older linkcell pin is not this stencil.
