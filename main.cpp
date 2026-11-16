@@ -3043,12 +3043,6 @@ void executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
         // The force loop has stopped. One Cartesian stencil certifies
         // the geometry. More than one negative mode is refined along
         // those modes only, then certified by one more stencil.
-        const auto species = [&]() {
-            const auto& atoms = atomic_dimer.atoms_config;
-            return std::vector<int>(
-                atoms.atomicNrs.data(),
-                atoms.atomicNrs.data() + atoms.atomicNrs.size());
-        };
         Eigen::VectorXd cached_center;
         StencilVerdict cached_verdict;
         bool have_cached_stencil = false;
@@ -3078,12 +3072,9 @@ void executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
             if (!gpr::optim::forceStopStencilCertifies(measured,
                                                       first_order))
                 return false;
-            if (!cli.oracle_stencil_output.empty())
-                oracle_stencil_ok = publishDimerOracleStencil(
-                    cli, verdict.stencil, species(), validation_cell,
-                    verdict.stencil_calls, &verdict);
-            else
-                oracle_stencil_ok = true;
+            // measure_once publishes the measured stencil. Its cached
+            // verdict refers to the same artifact and spends no new calls.
+            oracle_stencil_ok = true;
             return oracle_stencil_ok;
         };
         StencilVerdict current;
