@@ -1,0 +1,122 @@
+# Copyright (c) gpridge developers
+"""Source provenance and native recipe generation reject mismatched inputs."""
+
+import importlib.util
+import io
+import subprocess
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+
+SPEC = importlib.util.spec_from_file_location(
+    "generate_easyconfig", Path(__file__).with_name("generate_easyconfig.py")
+)
+GEN = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(GEN)
+
+
+class TaggedSourceTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.archive = Path(self.temp.name) / "gpridge-v1.2.3.tar.gz"
+        self.files = {
+            "meson.build": b"project('gpr_optim', 'cpp',\n    version: '1.2.3',\n)\n",
+            "gpr/kernel.cpp": b"int kernel() { return 3; }\n",
+        }
+        self.tree = {
+            name: ("100644", subprocess.check_output(
+                ["git", "hash-object", "--stdin"], input=data).decode().strip())
+            for name, data in self.files.items()
+        }
+
+    def write_archive(self, files=None, extra=None):
+        with tarfile.open(self.archive, "w:gz") as stream:
+            for name, data in (self.files if files is None else files).items():
+                entry = tarfile.TarInfo("gpridge-source/" + name)
+                entry.mode = 0o644
+                entry.size = len(data)
+                stream.addfile(entry, io.BytesIO(data))
+            if extra is not None:
+                stream.addfile(extra)
+
+    def test_complete_tag_tree_matches(self):
+        self.write_archive()
+        self.assertEqual(GEN.verify_archive(self.archive, self.tree, "sha1"), "1.2.3")
+
+    def test_changed_kernel_is_rejected_even_when_version_matches(self):
+        self.write_archive(dict(self.files, **{"gpr/kernel.cpp": b"int kernel() { return 4; }\n"}))
+        with self.assertRaisesRegex(ValueError, "differs from tag: gpr/kernel.cpp"):
+            GEN.verify_archive(self.archive, self.tree, "sha1")
+
+    def test_missing_source_is_rejected(self):
+        self.write_archive({"meson.build": self.files["meson.build"]})
+        with self.assertRaisesRegex(ValueError, "omits tracked source"):
+            GEN.verify_archive(self.archive, self.tree, "sha1")
+
+    def test_untracked_member_is_rejected(self):
+        self.write_archive(dict(self.files, extra=b"untracked"))
+        with self.assertRaisesRegex(ValueError, "untracked archive member"):
+            GEN.verify_archive(self.archive, self.tree, "sha1")
+
+    def test_duplicate_member_is_rejected(self):
+        self.write_archive(extra=tarfile.TarInfo("gpridge-source/meson.build"))
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            GEN.verify_archive(self.archive, self.tree, "sha1")
+
+    def test_parent_traversal_is_rejected(self):
+        self.write_archive(extra=tarfile.TarInfo("gpridge-source/../outside"))
+        with self.assertRaisesRegex(ValueError, "unsafe archive path"):
+            GEN.verify_archive(self.archive, self.tree, "sha1")
+
+    def test_link_containment(self):
+        self.assertTrue(GEN.contained_link(Path("include/header.h"), "../gpr/header.h"))
+        self.assertFalse(GEN.contained_link(Path("include/header.h"), "../../outside"))
+        self.assertFalse(GEN.contained_link(Path("include/header.h"), "/outside"))
+
+    def test_existing_different_output_is_preserved(self):
+        output = Path(self.temp.name) / "recipe.eb"
+        output.write_bytes(b"keep")
+        with self.assertRaises(FileExistsError):
+            GEN.write_new(output, b"replace")
+        self.assertEqual(output.read_bytes(), b"keep")
+
+
+class NativeRecipeTest(unittest.TestCase):
+    def recipe(self, backend):
+        result = {}
+        exec(GEN.render_recipe("v1.2.3", "gpridge-v1.2.3.tar.gz", "a" * 64, backend), result)
+        return result
+
+    def test_each_phase_uses_the_owned_cargo_home(self):
+        recipe = self.recipe("eigen")
+        for phase in ("preconfigopts", "prebuildopts", "pretestopts", "preinstallopts"):
+            with self.subTest(phase=phase):
+                self.assertIn('CARGO_HOME="%(builddir)s/cargo-home"', recipe[phase])
+                subprocess.run(["bash", "-n", "-c", recipe[phase] + " true"], check=True)
+
+    def test_native_tests_and_rpath_checks_are_enabled(self):
+        recipe = self.recipe("eigen")
+        self.assertEqual(recipe["runtest"],
+                         "meson test --no-rebuild --print-errorlogs --num-processes=4")
+        self.assertIn("-Dwith_tests=true", recipe["configopts"])
+        self.assertIn("-Duse_openblas=false", recipe["configopts"])
+        self.assertNotIn("rpath", recipe)
+        self.assertNotIn("check_readelf_rpath", recipe)
+        self.assertIn("--no-run", recipe["local_rust_prebuild"])
+        self.assertIn("--locked", recipe["local_rust_prebuild"])
+
+    def test_distributed_recipe_selects_mpi(self):
+        recipe = self.recipe("scalapack")
+        self.assertIn("-Dlinalg_backend=scalapack", recipe["configopts"])
+        self.assertIn("-Duse_mpi=true", recipe["configopts"])
+        self.assertEqual(recipe["versionsuffix"], "-scalapack")
+
+    def test_archive_basename_cannot_inject_code(self):
+        with self.assertRaisesRegex(ValueError, "basename"):
+            GEN.render_recipe("v1.2.3", "source'; exit.tar.gz", "a" * 64, "eigen")
+
+
+if __name__ == "__main__":
+    unittest.main()
