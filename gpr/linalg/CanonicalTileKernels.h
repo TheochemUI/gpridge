@@ -45,21 +45,35 @@ GPR_TILE_API void solveLeft(const double* factor, double* rhs,
 GPR_TILE_API void solveRightUpper(const double* factor, double* rhs,
                                   std::ptrdiff_t rows, std::ptrdiff_t order);
 
+/// Runs item(item_context, 0) .. item(item_context, count - 1) and returns
+/// when all have finished. Items write disjoint memory, so they may run in
+/// any order and on any thread.
+using ParallelItems = void (*)(void* context, std::ptrdiff_t count,
+                               void (*item)(void*, std::ptrdiff_t),
+                               void* item_context);
+
 // Strided column-major kernels. The lower triangle is the only part of a
 // factor that is read or written. The product order is Eigen's blocked
 // product compiled into this library, which does not follow a BLAS kernel.
+// With a runner, the independent blocks of that product run as items: the
+// row and column partitions Eigen's kernels see are the ones of the serial
+// call, so every entry is bit-identical to the run without a runner.
 GPR_TILE_API bool factorLowerGeneral(double* matrix, std::ptrdiff_t stride,
-                                     std::ptrdiff_t order);
+                                     std::ptrdiff_t order,
+                                     ParallelItems run = nullptr,
+                                     void* run_context = nullptr);
 GPR_TILE_API void solveLeftGeneral(const double* factor,
                                    std::ptrdiff_t factor_stride,
                                    bool lower_factor, double* rhs,
                                    std::ptrdiff_t rhs_stride,
-                                   std::ptrdiff_t order,
-                                   std::ptrdiff_t columns);
-GPR_TILE_API void assignTransposeGram(const double* b,
-                                      std::ptrdiff_t b_stride, double* c,
-                                      std::ptrdiff_t c_stride,
-                                      std::ptrdiff_t order);
+                                   std::ptrdiff_t order, std::ptrdiff_t columns,
+                                   ParallelItems run = nullptr,
+                                   void* run_context = nullptr);
+GPR_TILE_API void assignTransposeGram(const double* b, std::ptrdiff_t b_stride,
+                                      double* c, std::ptrdiff_t c_stride,
+                                      std::ptrdiff_t order,
+                                      ParallelItems run = nullptr,
+                                      void* run_context = nullptr);
 
 template <bool TransposeRight = false, class Target, class Left, class Right>
 inline void subtractProduct(Target&& out, const Left& left, const Right& right)

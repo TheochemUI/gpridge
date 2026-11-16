@@ -26,6 +26,7 @@
 #include "LinalgThreads.h"
 #include "LocalExecutor.h"
 #include "MpiCollectives.h"
+#include "TeamFactor.h"
 #include "TrainingProduct.h"
 #ifdef GPR_LINALG_SLATE
 #include "SlateKernels.h"
@@ -299,6 +300,7 @@ inline void cached_trsm_left_lower(
     // ScaLAPACK uses the rank's idle cores for BLAS. SLATE manages its own
     // task team and requires a single BLAS thread inside each task.
     ScopedSolveThreads solve_threads;
+    KernelWall wall(KernelWall::Kind::Solve);
     int one = 1;
     double alpha = 1.0;
     const char* trans = transpose ? "T" : "N";
@@ -402,6 +404,7 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L,
             if (!canonical::potrfLower(st, buf_std.data(), desc_std, n))
                 return false;
         } else {
+            KernelWall wall(KernelWall::Kind::Factor);
             int info = 0, one = 1;
             pdpotrf_("L", &n, buf_std.data(), &one, &one, desc_std, &info);
             if (info != 0) return false;
@@ -446,6 +449,7 @@ inline bool cholesky_distributed(
             if (!canonical::potrfLower(st, C_dist.data(), local_desc, n))
                 return false;
         } else {
+            KernelWall wall(KernelWall::Kind::Factor);
             int info = 0;
             int one = 1;
             pdpotrf_("L", &n, C_dist.data(), &one, &one, local_desc, &info);

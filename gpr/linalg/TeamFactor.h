@@ -18,17 +18,40 @@ namespace gpr::linalg {
 /// the claim that the published solve does not depend on the panel width.
 [[nodiscard]] bool teamPanelBitsIndependent();
 
-/// Wall time accumulated inside teamSolveLower since the last reset.
+/// Wall time accumulated inside teamSolveLower and the distributed
+/// triangular solves since the last reset.
 [[nodiscard]] double teamSolveWallSeconds();
 void teamSolveWallReset();
 void teamAddSolveWall(double seconds);
+
+/// Adds the wall of its scope to the factor or the solve total. A scope
+/// opened inside another one on the same thread adds nothing, so a
+/// distributed factor whose tiles call another timed kernel counts once.
+class KernelWall {
+public:
+    enum class Kind { Factor, Solve };
+    explicit KernelWall(Kind kind) noexcept;
+    ~KernelWall();
+    KernelWall(const KernelWall&) = delete;
+    KernelWall& operator=(const KernelWall&) = delete;
+
+private:
+    Kind kind_;
+    bool outermost_;
+    std::int64_t start_ns_;
+};
+
+/// The three kernels below run on configuredLinalgThreads() workers of the
+/// tile pool. Each worker owns whole blocks of Eigen's own blocking, so the
+/// bits do not follow the thread count.
 
 /// C = B^T B for a column-major B. The product is Eigen's blocked product,
 /// compiled without a BLAS kernel, so the bits do not follow OPENBLAS_CORETYPE.
 void teamSymmetricGram(const double* b, std::int64_t ldb, double* c,
                        std::int64_t ldc, std::int64_t n);
 
-/// Wall time accumulated inside teamCholeskyLower since the last reset.
+/// Wall time accumulated inside teamCholeskyLower and the distributed
+/// Cholesky factors since the last reset.
 [[nodiscard]] double teamFactorWallSeconds();
 void teamFactorWallReset();
 
