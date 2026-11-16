@@ -186,7 +186,7 @@ int main()
             const Nodes nodes = meshNodes(mesh);
             return tailCorrection(mesh, reference, [&](Eigen::Index g) { return h(nodes.tau(g)); });
         };
-        for (const Case c : {Case{12, 1.3, .7, 1e-6, 64, 10}, Case{300, .87, .38, 2e-3, 96, 12}}) {
+        for (const Case c : {Case{12, 1.3, .7, 1e-6, 64, 10}, Case{300, .87, .38, 2e-3, 192, 12}}) {
             const double exact = 2 * (std::log(std::sinh(c.beta * c.w / 2)) - std::log(std::sinh(c.beta * c.W / 2)));
             const Matrix W = Matrix::Constant(1, 1, c.W * c.W);
             const auto H = [&](double) { return Matrix::Constant(1, 1, c.w * c.w); };
