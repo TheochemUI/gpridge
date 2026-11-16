@@ -749,6 +749,13 @@ public:
                           const Eigen::VectorXd& x_ind,
                           const Eigen::VectorXd& y);
 
+    /// Gradient at the theta whose factor and kernel `evaluateEnergy` just
+    /// built. A mismatched theta returns false so the caller recomputes both.
+    [[nodiscard]] bool evaluateGradientAfterEnergy(
+        const Eigen::VectorXd& w, const EigenMatrix& x,
+        const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
+        Eigen::VectorXd& gradient);
+
     double evaluateEnergyFromGeometry(const Eigen::VectorXd& w,
                                       const TrainingKernelGeometry& geom,
                                       const EigenMatrix& x,
@@ -2172,11 +2179,27 @@ public:
     void resetIncrementalCholeskyCountersForTesting() const noexcept
     {
         incremental_cholesky_updates_for_testing_ = 0;
+        full_cholesky_factorizations_for_testing_ = 0;
+        serial_factor_reuses_for_testing_ = 0;
     }
     [[nodiscard]] std::size_t incrementalCholeskyUpdatesForTesting()
         const noexcept
     {
         return incremental_cholesky_updates_for_testing_;
+    }
+    [[nodiscard]] std::size_t fullCholeskyFactorizationsForTesting()
+        const noexcept
+    {
+        return full_cholesky_factorizations_for_testing_;
+    }
+    [[nodiscard]] std::size_t serialFactorReusesForTesting() const noexcept
+    {
+        return serial_factor_reuses_for_testing_;
+    }
+    [[nodiscard]] std::size_t activeEnergyVarianceSolvesForTesting()
+        const noexcept
+    {
+        return active_energy_variance_solves_for_testing_;
     }
     [[nodiscard]] std::size_t inverseDiagonalAppendsForTesting() const noexcept
     {
@@ -2515,6 +2538,10 @@ public:
     [[nodiscard]] std::uint64_t factorEpoch() const noexcept
     {
         return factor_epoch_;
+    }
+    [[nodiscard]] std::size_t varianceSolveCacheHitsForTesting() const noexcept
+    {
+        return variance_solve_cache_hits_for_testing_;
     }
 
     /// Laplace-mixture predictive variance (law of total variance over the
@@ -3326,8 +3353,10 @@ public:
     void updateConfiguration(const AtomsConfiguration& conf_info);
 
     /// Select explicit precision algebra for the direct Cholesky posterior.
-    /// The inverse is materialized from the active factor at each use; it is
-    /// dense and is not retained across objective or posterior changes.
+    /// Posterior means materialize the inverse from the active factor at each
+    /// use. Posterior variances solve against that factor and do not form it.
+    /// The inverse is dense and is not retained across objective or posterior
+    /// changes.
     void setUsePrecisionMatrix(bool use)
     {
         use_precision_ = use;
@@ -3770,7 +3799,33 @@ private:
     bool force_factor_owner_laplace_mean_for_testing_ = false;
     mutable std::size_t laplace_mean_block_partition_calls_for_testing_ = 0;
     mutable std::size_t incremental_cholesky_updates_for_testing_ = 0;
+    mutable std::size_t full_cholesky_factorizations_for_testing_ = 0;
+    mutable std::size_t serial_factor_reuses_for_testing_ = 0;
+    mutable std::size_t active_energy_variance_solves_for_testing_ = 0;
     std::uint64_t factor_epoch_ = 0;
+    struct CachedVarianceSolve {
+        std::uint64_t epoch = 0;
+        double output_scale = 0.0;
+        double calibration = 0.0;
+        VarianceConvention convention = VarianceConvention::Predictive;
+        UncertaintyMode mode = UncertaintyMode::MAP;
+        bool active = false;
+        bool hssvd = false;
+        bool rff = false;
+        bool precision = false;
+        bool subset_footprint = false;
+        int subset_configurations = 0;
+        double sigma2 = 0.0;
+        std::uint64_t geometry_noise_revision = 0;
+        std::vector<int> subset_ids;
+        Eigen::MatrixXd positions;
+        Eigen::MatrixXd energy;
+        Eigen::MatrixXd gradient;
+    };
+    std::vector<CachedVarianceSolve> variance_solve_cache_;
+    std::size_t variance_solve_cache_hits_for_testing_ = 0;
+    [[nodiscard]] bool recallCachedVarianceSolve(Observation& query);
+    void storeCachedVarianceSolve(const Observation& query);
     void invalidateObjectiveStationarityHessian() noexcept
     {
         objective_stationarity_hessian_chol_U_.resize(0, 0);
@@ -4105,6 +4160,15 @@ private:
     void clearHssvdBasisState();
     void configureExactCompositeKernel();
     void restoreBaseKernelExecutionConfig();
+    /// Energy marginal of an active posterior: one batched triangular solve
+    /// of the energy columns against the factors already in hand. False asks
+    /// the caller for the joint operator.
+    [[nodiscard]] bool tryActivePosteriorEnergyVariance(
+        const EigenMatrix& positions, Eigen::VectorXd& energy_variance);
+    /// True when `serial_factor_signature_` is exactly this permuted design.
+    [[nodiscard]] bool reuseSerialFactorIfCurrent(
+        const EigenMatrix& x_ordered, const Eigen::VectorXd& ind_ordered,
+        const Eigen::VectorXd& constant_update);
     [[nodiscard]] bool assembleHssvdDualTrainingKernel(
         const Eigen::MatrixXd& qtil, const std::vector<Eigen::MatrixXd>& jtil,
         EigenMatrix& kernel) const;
@@ -4194,7 +4258,8 @@ private:
     /// Dense Cholesky cache. A later design that keeps these permuted rows
     /// as a prefix, with the same kernel, noise and jitter, extends L by a
     /// block bordering step (Woodbury / Schur, O(n^2 k)) instead of
-    /// reassembling and refactorizing the whole covariance.
+    /// reassembling and refactorizing the whole covariance. The same design
+    /// at the same theta reuses L.
     struct SerialFactorSignature {
         EigenMatrix rows;
         Eigen::VectorXd indices;
@@ -4204,9 +4269,11 @@ private:
         double jitter_sigma2 = 0.0;
         double nugget_coefficient = 0.0;
         /// Sexpat theta does not name the chart or the geodesic summand.
-        /// The append border is a Sexpat cross, so either operator, saved
-        /// or current, forces a fresh factorization. Anchor, weight, and
-        /// reference are not stored: they cannot admit an append.
+        /// The append border is the same cross operator as a full factor, so
+        /// a geodesic summand extends when the saved factor already includes
+        /// it. A chart, or a geodesic flag that differs from the saved
+        /// factor, still rebuilds. Anchor, weight, and reference are not
+        /// stored: they cannot admit an append.
         bool manifold_chart = false;
         bool geodesic_heat = false;
         /// Kernel configuration read by the covariance. Compared with
@@ -4215,6 +4282,9 @@ private:
         double far_field_radius = 0.0;
         bool valid = false;
     } serial_factor_signature_;
+    /// Theta of the last finite `evaluateEnergy(w, ...)`. Cleared by
+    /// `setParameters`, so a gradient may reuse that factor only at this theta.
+    Eigen::VectorXd last_objective_theta_;
 
     // Physical output-noise variance. LikGaussian stores the corresponding
     // variance in standardized GP training-target units.

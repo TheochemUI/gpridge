@@ -6,6 +6,8 @@
 // decomposeCovarianceMatrixScalapack assembles the training kernel
 // directly into the BLACS block-cyclic buffer consumed by pdpotrf.
 
+#include <cstdio>
+
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../auxiliary/InverseDistanceDescriptor.h"
 #include "../../auxiliary/MinImage.h"
@@ -2767,8 +2769,8 @@ bool GaussianProcessRegression::trainingFactorAppendable(
     if (observations <= rows / channels || sexpat_cov_func == nullptr ||
         lik_gaussian == nullptr || use_correction_ || principled_nugget_ ||
         signature.nugget_coefficient != 0.0 || signature.manifold_chart ||
-        signature.geodesic_heat || sexpat_cov_func->usesManifoldChart() ||
-        sexpat_cov_func->usesGeodesicHeatKernel() ||
+        sexpat_cov_func->usesManifoldChart() ||
+        signature.geodesic_heat != sexpat_cov_func->usesGeodesicHeatKernel() ||
         signature.jitter_sigma2 != jitter_sigma2 ||
         signature.theta != sexpat_cov_func->combineParameters() ||
         !detail::sameSexpatGeometry(
@@ -2786,12 +2788,60 @@ bool GaussianProcessRegression::trainingFactorAppendable(
 #endif
 }
 
+bool GaussianProcessRegression::reuseSerialFactorIfCurrent(
+    const EigenMatrix& x_ordered, const Eigen::VectorXd& ind_ordered,
+    const Eigen::VectorXd& constant_update)
+{
+#ifdef GPR_LINALG_SCALAPACK
+    (void)x_ordered;
+    (void)ind_ordered;
+    (void)constant_update;
+    return false;
+#else
+    const auto& signature = serial_factor_signature_;
+    const Eigen::Index n = x_ordered.rows();
+    if (!signature.valid || use_correction_ || principled_nugget_ ||
+        signature.nugget_coefficient != 0.0 || lik_gaussian == nullptr ||
+        sexpat_cov_func == nullptr || n <= 0 || L.rows() != n ||
+        L.cols() != n || C.rows() != n || C.cols() != n)
+        return false;
+    // The factor already belongs to this operator. A chart or geodesic
+    // flag that has changed since it was recorded is a different kernel.
+    if (sexpat_cov_func->usesManifoldChart() != signature.manifold_chart ||
+        sexpat_cov_func->usesGeodesicHeatKernel() != signature.geodesic_heat)
+        return false;
+    if (!detail::sameSexpatGeometry(
+            signature.kernel_geometry, sexpat_cov_func->getConfInfo(),
+            signature.far_field_radius, sexpat_cov_func->farFieldRadius()))
+        return false;
+    if (signature.jitter_sigma2 != jitter_sigma2 ||
+        signature.rows.cols() != x_ordered.cols() ||
+        signature.indices.size() != n || signature.constant.size() != n ||
+        signature.noise.size() != n || signature.theta.size() == 0)
+        return false;
+    if (!(x_ordered.array() == signature.rows.array()).all() ||
+        !(ind_ordered.array() == signature.indices.array()).all() ||
+        !(constant_update.array() == signature.constant.array()).all() ||
+        signature.theta != sexpat_cov_func->combineParameters())
+        return false;
+    const Eigen::VectorXd noise =
+        lik_gaussian->evaluateTrainingVariance(x_ordered);
+    if (noise.size() != n ||
+        !(noise.array() == signature.noise.array()).all())
+        return false;
+    is_training_cov_matrix_evaluated = true;
+    ++serial_factor_reuses_for_testing_;
+    return true;
+#endif
+}
+
 bool GaussianProcessRegression::decomposeCovarianceMatrix(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
     prepareTrainingPermutation(x_ind);
     const auto timedCholesky = [&](const EigenMatrix& matrix,
                                    EigenMatrix& factor) {
+        ++full_cholesky_factorizations_for_testing_;
         ScopedPhaseTimer cholesky_timer(PhaseTimers::cholesky_seconds);
         return backend().cholesky(matrix, factor);
     };
@@ -2851,13 +2901,14 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             sexpat_cov_func == nullptr)
             return false;
         // Theta does not identify the manifold chart or the geodesic
-        // summand, and the border below is a Sexpat cross. A true flag on
-        // the saved factor or on the current operator rebuilds. Anchor,
-        // weight, and reference are not compared: they cannot make an
-        // append legal.
+        // summand. The border below is the same cross operator as a full
+        // factor, including a geodesic summand already present in the saved
+        // factor. A chart, or a geodesic flag that differs from that factor,
+        // rebuilds. Anchor, weight, and reference are not compared: they
+        // cannot make an append legal.
         if (sexpat_cov_func->usesManifoldChart() || signature.manifold_chart ||
-            sexpat_cov_func->usesGeodesicHeatKernel() ||
-            signature.geodesic_heat)
+            sexpat_cov_func->usesGeodesicHeatKernel() !=
+                signature.geodesic_heat)
             return false;
         // factor_epoch_ counts a fitted posterior, not an objective
         // evaluation that borrows C and L. Geometry identity, including the
@@ -2965,6 +3016,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         record_serial_signature();
         return signature.valid;
     };
+    if (reuseSerialFactorIfCurrent(x_ordered, ind_ordered, constant_update))
+        return true;
     if (try_serial_append()) return true;
     training_inverse_diagonal_.resize(0);
 
@@ -3016,6 +3069,11 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     // progressively larger jitter as a numerical safeguard.
     double rescue_jitter = std::max(jitter_sigma2, 1e-10);
     for (int attempt = 0; attempt < 5; ++attempt) {
+        // The quiet default used to retry an indefinite factor with no
+        // trace. The extra factorizations are the stall, when they happen.
+        std::fprintf(stderr,
+                     "[chol-rescue] n=%lld attempt=%d jitter=%.3g\n",
+                     static_cast<long long>(C.rows()), attempt, rescue_jitter);
         assemble_regularized_C(rescue_jitter);
         if (timedCholesky(C, L) &&
             backend().cholesky_rank_update(L, constant_update)) {

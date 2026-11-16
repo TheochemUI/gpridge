@@ -1474,8 +1474,77 @@ GaussianProcessRegression::currentLaplacePosteriorSignature() const
     return currentLaplacePosteriorSignature(currentLaplacePosteriorStamp());
 }
 
+bool GaussianProcessRegression::recallCachedVarianceSolve(Observation& query)
+{
+    if (query.R.rows() <= 0 || query.R.cols() <= 0) return false;
+    const double calibration = reportedVarianceCalibrationFactor();
+    for (auto it = variance_solve_cache_.rbegin();
+         it != variance_solve_cache_.rend(); ++it) {
+        const auto& cached = *it;
+        const double sigma2 = lik_gaussian != nullptr ? lik_gaussian->getSigma2()
+                                                      : 0.0;
+        const std::uint64_t noise_revision =
+            lik_gaussian != nullptr ? lik_gaussian->geometryNoiseRevision()
+                                    : 0;
+        if (cached.epoch != factor_epoch_ ||
+            cached.active != static_cast<bool>(active_posterior_) ||
+            cached.hssvd != use_hssvd_backend_ ||
+            cached.rff != rff_replaces_exact_ ||
+            cached.convention != variance_convention_ ||
+            cached.mode != uncertainty_mode_ ||
+            cached.precision != use_precision_ ||
+            cached.subset_footprint != variance_subset_footprint_ ||
+            cached.subset_configurations != variance_subset_configurations_ ||
+            cached.subset_ids != variance_subset_forced_ids_ ||
+            cached.sigma2 != sigma2 ||
+            cached.geometry_noise_revision != noise_revision ||
+            cached.output_scale != y_scale_ ||
+            cached.calibration != calibration ||
+            cached.positions.rows() != query.R.rows() ||
+            cached.positions.cols() != query.R.cols() ||
+            !(cached.positions.array() == query.R.array()).all())
+            continue;
+        query.E = cached.energy;
+        query.G = cached.gradient;
+        ++variance_solve_cache_hits_for_testing_;
+        return true;
+    }
+    return false;
+}
+
+void GaussianProcessRegression::storeCachedVarianceSolve(
+    const Observation& query)
+{
+    if (query.R.rows() <= 0 || query.E.size() == 0 || query.G.size() == 0 ||
+        !query.E.allFinite() || !query.G.allFinite())
+        return;
+    CachedVarianceSolve cached;
+    cached.epoch = factor_epoch_;
+    cached.output_scale = y_scale_;
+    cached.calibration = reportedVarianceCalibrationFactor();
+    cached.convention = variance_convention_;
+    cached.mode = uncertainty_mode_;
+    cached.active = static_cast<bool>(active_posterior_);
+    cached.hssvd = use_hssvd_backend_;
+    cached.rff = rff_replaces_exact_;
+    cached.precision = use_precision_;
+    cached.subset_footprint = variance_subset_footprint_;
+    cached.subset_configurations = variance_subset_configurations_;
+    cached.subset_ids = variance_subset_forced_ids_;
+    cached.sigma2 = lik_gaussian != nullptr ? lik_gaussian->getSigma2() : 0.0;
+    cached.geometry_noise_revision =
+        lik_gaussian != nullptr ? lik_gaussian->geometryNoiseRevision() : 0;
+    cached.positions = query.R;
+    cached.energy = query.E;
+    cached.gradient = query.G;
+    variance_solve_cache_.push_back(std::move(cached));
+    if (variance_solve_cache_.size() > 8) variance_solve_cache_.erase(
+        variance_solve_cache_.begin());
+}
+
 void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
 {
+    if (recallCachedVarianceSolve(image1)) return;
     ScopedVarianceTimer variance_timer;
     if (atomic_environment_model_) {
         calculateAtomicEnvironmentVariance(image1);
@@ -1541,6 +1610,7 @@ void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
         if (image1.E.size() > 0) image1.E.array() *= s2;
         if (image1.G.size() > 0) image1.G.array() *= s2;
     }
+    storeCachedVarianceSolve(image1);
 }
 
 void GaussianProcessRegression::setHierarchicalPrior(
@@ -1598,6 +1668,7 @@ void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
                    "Object of Gausian likelihood is not allocated!");
 #endif
 
+    last_objective_theta_.resize(0);
     sexpat_cov_func->setParameters(w);
     const_cov_fun->setParameters(w);
     lik_gaussian->setParameters(w);
