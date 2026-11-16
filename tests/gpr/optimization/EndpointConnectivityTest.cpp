@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <functional>
 #include <utility>
@@ -679,4 +680,141 @@ TEST(EndpointConnectivity, ReplayFromWrittenSaddleMatchesBitwise)
         EXPECT_EQ(once.mode(i), twice.mode(i)) << i;
     }
     std::filesystem::remove(path);
+}
+
+namespace {
+
+bool sameGeometry(const Eigen::VectorXd& a, const Eigen::VectorXd& b)
+{
+    return a.size() == b.size() &&
+           std::memcmp(a.data(), b.data(),
+                       sizeof(double) * static_cast<std::size_t>(a.size())) ==
+               0;
+}
+
+gpr::optim::KnownOracleRow oracleRow(
+    const Eigen::VectorXd& position,
+    const std::pair<double, Eigen::VectorXd>& sample)
+{
+    gpr::optim::KnownOracleRow row;
+    row.position = position;
+    row.energy = sample.first;
+    row.gradient = sample.second;
+    return row;
+}
+
+}  // namespace
+
+// The relaxed endpoints are evaluated again for their energies, and a
+// kick that lands on a point the minimiser then starts from is evaluated
+// twice. develop's counter charges both. One geometry is one evaluation.
+TEST(EndpointConnectivity, EachGeometryIsOneOracleCall)
+{
+    DoubleWell surface;
+    const double tolerance = 0.005;
+    int invocations = 0;
+    std::vector<Eigen::VectorXd> seen;
+    const auto report = gpr::optim::reportEndpointConnectivity(
+        surface.geometry(1.0), surface.masses, tolerance,
+        surface.geometry(0.0), surface.geometry(2.0), surface.numbers,
+        [&](const Eigen::VectorXd& x) {
+            ++invocations;
+            for (const Eigen::VectorXd& prior : seen)
+                EXPECT_FALSE(sameGeometry(prior, x))
+                    << "geometry evaluated twice";
+            seen.push_back(x);
+            return surface(x);
+        });
+    const std::string text = gpr::optim::formatEndpointConnectivity(report);
+    ASSERT_TRUE(report.reported) << text;
+    ASSERT_TRUE(report.connected) << text;
+    EXPECT_EQ(report.calls, invocations);
+    EXPECT_GT(invocations, 0);
+}
+
+// Rows the search already holds — the saddle's central-difference
+// stencil and the deposited endpoints — are not evaluated again. The
+// mode and both ends stay the bits of a walk that measured them. A
+// row one ulp off a stencil point is not that point: its gradient is
+// not the column of the Hessian.
+TEST(EndpointConnectivity, SuppliedOracleRowsAreNotEvaluatedAgain)
+{
+    DoubleWell surface;
+    const double tolerance = 0.005;
+    const Eigen::VectorXd saddle = surface.geometry(1.0);
+    const Eigen::VectorXd reactant = surface.geometry(0.0);
+    const Eigen::VectorXd product = surface.geometry(2.0);
+    const auto plain = gpr::optim::reportEndpointConnectivity(
+        saddle, surface.masses, tolerance, reactant, product, surface.numbers,
+        [&](const Eigen::VectorXd& x) { return surface(x); });
+    ASSERT_TRUE(plain.connected)
+        << gpr::optim::formatEndpointConnectivity(plain);
+
+    const double step = gpr::optim::defaultStencilStep();
+    std::vector<gpr::optim::KnownOracleRow> known;
+    known.push_back(oracleRow(reactant, surface(reactant)));
+    known.push_back(oracleRow(product, surface(product)));
+    std::vector<Eigen::VectorXd> stencil;
+    for (Eigen::Index j = 0; j < saddle.size(); ++j) {
+        Eigen::VectorXd plus = saddle;
+        Eigen::VectorXd minus = saddle;
+        plus(j) += step;
+        minus(j) -= step;
+        stencil.push_back(plus);
+        stencil.push_back(minus);
+        known.push_back(oracleRow(plus, surface(plus)));
+        known.push_back(oracleRow(minus, surface(minus)));
+    }
+    int supplied_hits = 0;
+    const auto reused = gpr::optim::reportEndpointConnectivity(
+        saddle, surface.masses, tolerance, reactant, product, surface.numbers,
+        [&](const Eigen::VectorXd& x) {
+            for (const Eigen::VectorXd& row : stencil)
+                if (sameGeometry(row, x)) ++supplied_hits;
+            if (sameGeometry(reactant, x) || sameGeometry(product, x))
+                ++supplied_hits;
+            return surface(x);
+        },
+        nullptr, step, nullptr, &known);
+    EXPECT_EQ(supplied_hits, 0);
+    EXPECT_EQ(plain.calls - reused.calls,
+              static_cast<int>(stencil.size()) + 2);
+    ASSERT_EQ(reused.mode.size(), plain.mode.size());
+    ASSERT_EQ(reused.forward_position.size(), plain.forward_position.size());
+    for (Eigen::Index i = 0; i < plain.mode.size(); ++i) {
+        EXPECT_EQ(reused.mode(i), plain.mode(i)) << i;
+        EXPECT_EQ(reused.forward_position(i), plain.forward_position(i)) << i;
+        EXPECT_EQ(reused.reverse_position(i), plain.reverse_position(i)) << i;
+    }
+    EXPECT_EQ(reused.connected, plain.connected);
+    EXPECT_EQ(reused.forward_force, plain.forward_force);
+    EXPECT_EQ(reused.reverse_force, plain.reverse_force);
+
+    // The exact column is withheld. A row one ulp away, carrying a
+    // gradient the surface did not return, must not stand in for it.
+    const Eigen::VectorXd exact = stencil.front();
+    Eigen::VectorXd neighbour = exact;
+    neighbour(0) = std::nextafter(neighbour(0), 1.0e9);
+    std::vector<gpr::optim::KnownOracleRow> withheld;
+    withheld.reserve(known.size());
+    for (const gpr::optim::KnownOracleRow& row : known) {
+        if (sameGeometry(row.position, exact)) continue;
+        withheld.push_back(row);
+    }
+    gpr::optim::KnownOracleRow poisoned =
+        oracleRow(neighbour, surface(neighbour));
+    poisoned.gradient.setConstant(50.0);
+    withheld.insert(withheld.begin(), poisoned);
+    int exact_evaluations = 0;
+    const auto guarded = gpr::optim::reportEndpointConnectivity(
+        saddle, surface.masses, tolerance, reactant, product, surface.numbers,
+        [&](const Eigen::VectorXd& x) {
+            if (sameGeometry(exact, x)) ++exact_evaluations;
+            return surface(x);
+        },
+        nullptr, step, nullptr, &withheld);
+    EXPECT_EQ(exact_evaluations, 1);
+    ASSERT_EQ(guarded.mode.size(), plain.mode.size());
+    for (Eigen::Index i = 0; i < plain.mode.size(); ++i)
+        EXPECT_EQ(guarded.mode(i), plain.mode(i)) << i;
 }
