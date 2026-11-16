@@ -37,7 +37,6 @@ struct TeamRunner {
 // not a cache size, a core count, or a training-grid order.
 constexpr int kAlgoBlock = 32;
 
-
 // Vendor BLAS already holds the requested count. A second OpenMP fork
 // around that work is not started. There is no flop cutoff and no saved
 // timing. The argument stays so callers can pass a count without a
@@ -121,7 +120,8 @@ KernelWall::~KernelWall()
 {
     --wallDepth();
     if (!outermost_) return;
-    const double seconds = 1e-9 * static_cast<double>(nowNanoseconds() - start_ns_);
+    const double seconds =
+        1e-9 * static_cast<double>(nowNanoseconds() - start_ns_);
     (kind_ == Kind::Factor ? factorWallSeconds() : solveWallSeconds()) +=
         seconds;
 }
