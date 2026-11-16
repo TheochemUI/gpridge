@@ -2519,6 +2519,7 @@ if get_option('do_install')
             'TileParallel.h',
             'TrainingCholesky.h',
             'TrainingProduct.h',
+            'TriangularInverse.h',
         ],
         'gpr/linalg/linop': [
             'CostModel.h',
