@@ -2157,7 +2157,7 @@ contains
     type(AtomsConfig), intent(in), optional :: atoms
     real(c_double), intent(in), optional, target :: box(9)
     type(c_ptr), intent(in), optional :: user_data
-    type(c_ptr) :: ud, pot, handle, patoms, pbox, pconfig, plocal
+    type(c_ptr) :: ud, pot, handle, patoms, pbox, pconfig, plocal, pz
     integer(c_int), allocatable, target :: z(:)
 
     call result%release()
@@ -2166,6 +2166,14 @@ contains
           'gpr_neb_search_local_potential: R_initial and R_final differ ' // &
           'in size')
       return
+    end if
+    if (.not. present(atoms)) then
+      if (modulo(size(R_initial), 3) /= 0 .or. &
+          size(atomic_nrs) /= size(R_initial) / 3) then
+        call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+            'gpr_neb_search_local_potential: atomic_nrs must name every atom')
+        return
+      end if
     end if
     ud = c_null_ptr
     if (present(user_data)) ud = user_data
@@ -2176,6 +2184,8 @@ contains
     end if
     allocate(z(size(atomic_nrs)))
     z = int(atomic_nrs, c_int)
+    pz = c_null_ptr
+    if (size(z) > 0) pz = c_loc(z)
     patoms = c_null_ptr
     if (present(atoms)) patoms = atoms%get_handle()
     pbox = c_null_ptr
@@ -2184,7 +2194,7 @@ contains
     if (present(config)) pconfig = c_loc(config)
     plocal = c_null_ptr
     if (present(local)) plocal = c_loc(local)
-    handle = c_gpr_neb_search_local_potential(pot, c_loc(z), pbox, patoms, &
+    handle = c_gpr_neb_search_local_potential(pot, pz, pbox, patoms, &
         R_initial, R_final, int(size(R_initial), c_int), &
         int(n_images, c_int), pconfig, plocal)
     call c_gpr_potential_destroy(pot)
@@ -2272,7 +2282,7 @@ contains
     type(AtomsConfig), intent(in), optional :: atoms
     real(c_double), intent(in), optional, target :: box(9)
     type(c_ptr), intent(in), optional :: user_data
-    type(c_ptr) :: ud, pot, handle, patoms, pbox, pperiodic, plocal
+    type(c_ptr) :: ud, pot, handle, patoms, pbox, pperiodic, plocal, pz
     integer(c_int), allocatable, target :: z(:)
 
     call result%release()
@@ -2281,6 +2291,14 @@ contains
           'gpr_neb_search_periodic_potential: R_initial and R_final differ ' // &
           'in size')
       return
+    end if
+    if (.not. present(atoms)) then
+      if (modulo(size(R_initial), 3) /= 0 .or. &
+          size(atomic_nrs) /= size(R_initial) / 3) then
+        call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+            'gpr_neb_search_periodic_potential: atomic_nrs must name every atom')
+        return
+      end if
     end if
     ud = c_null_ptr
     if (present(user_data)) ud = user_data
@@ -2291,6 +2309,8 @@ contains
     end if
     allocate(z(size(atomic_nrs)))
     z = int(atomic_nrs, c_int)
+    pz = c_null_ptr
+    if (size(z) > 0) pz = c_loc(z)
     patoms = c_null_ptr
     if (present(atoms)) patoms = atoms%get_handle()
     pbox = c_null_ptr
@@ -2299,7 +2319,7 @@ contains
     if (present(periodic)) pperiodic = c_loc(periodic)
     plocal = c_null_ptr
     if (present(local)) plocal = c_loc(local)
-    handle = c_gpr_neb_search_periodic_potential(pot, c_loc(z), pbox, patoms, &
+    handle = c_gpr_neb_search_periodic_potential(pot, pz, pbox, patoms, &
         R_initial, R_final, int(size(R_initial), c_int), &
         int(n_images, c_int), pperiodic, plocal)
     call c_gpr_potential_destroy(pot)
