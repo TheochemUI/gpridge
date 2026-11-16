@@ -20,6 +20,7 @@ usage: run_uma_cells.py --gprn BUILD/gprn --out DIR --csv FILE
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import json
 import os
@@ -62,7 +63,13 @@ def read_cells(path: Path) -> list[str]:
     for line in path.read_text().splitlines():
         line = line.split("#", 1)[0].strip()
         if line:
+            if not re.fullmatch(r"[\w.-]+/[\w.-]+", line) or ".." in line.split("/"):
+                raise ValueError(f"{path}: invalid cell {line!r}")
+            if line in cells:
+                raise ValueError(f"{path}: duplicate cell {line}")
             cells.append(line)
+    if not cells:
+        raise ValueError(f"{path}: no cells")
     return cells
 
 
@@ -159,17 +166,24 @@ def main() -> int:
     args = ap.parse_args()
 
     gprn = args.gprn.resolve()
-    cells = args.only if args.only else read_cells(args.cells)
+    canonical = read_cells(args.cells)
+    cells = args.only if args.only else canonical
+    if len(set(cells)) != len(cells) or not set(cells).issubset(canonical):
+        ap.error("--only must contain unique cells from --cells")
+    args.out = args.out.resolve()
+    args.csv = args.csv.resolve()
+    args.zenodo = args.zenodo.resolve()
+    if args.out.exists() or args.csv.exists():
+        ap.error("output directory and CSV must be new paths")
     env = environment(gprn, args.prefix.resolve())
+    args.out.mkdir(parents=True)
     args.csv.parent.mkdir(parents=True, exist_ok=True)
     header = "label,cell,calls,irc,converged,exit_code,band_con_sha256,irc_record_sha256,wall_s"
-    rows = [header]
+    with args.csv.open("x", newline="") as stream:
+        csv.writer(stream).writerow(header.split(","))
     for cell in cells:
         out_dir = args.out / cell
-        out_dir.mkdir(parents=True, exist_ok=True)
-        for stale in out_dir.iterdir():
-            if stale.is_file():
-                stale.unlink()
+        out_dir.mkdir(parents=True)
         raw = json.loads(argv_path(args.zenodo, cell).read_text())
         pin = ["taskset", "-c", args.core] if args.core != "none" else []
         cmd = ["setarch", "-R", *pin, str(gprn), *rewrite(raw, args.zenodo, out_dir)]
@@ -185,16 +199,16 @@ def main() -> int:
             args.label,
             cell,
             got["calls"],
-            got["irc"].replace(",", ";"),
+            got["irc"],
             got["converged"],
             str(rc),
             sha256(out_dir / "band.con"),
             sha256(irc_files[0]) if irc_files else "",
             f"{wall:.1f}",
         ]
-        rows.append(",".join(row))
         print(",".join(row), flush=True)
-        args.csv.write_text("\n".join(rows) + "\n")
+        with args.csv.open("a", newline="") as stream:
+            csv.writer(stream).writerow(row)
     return 0
 
 
