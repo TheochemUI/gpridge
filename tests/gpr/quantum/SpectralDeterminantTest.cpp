@@ -20,12 +20,12 @@ void check(bool value, const std::string& what)
 int main()
 {
     std::cout << std::unitbuf << std::setprecision(12);
-    // exp(-z) I_0(z): the library value and the asymptotic series meet at z = 600.
-    for (double z : {0., .5, 20., 300.})
+    // exp(-z) I_0(z): the library value and the asymptotic series meet at z = 50.
+    for (double z : {0., .5, 20., 45.})
         check(std::abs(scaledBesselI0(z) - std::exp(-z) * std::cyl_bessel_i(0., z)) < 1e-14 * std::max(1., std::cyl_bessel_i(0., z) * std::exp(-z)),
               "scaled I_0 matches the library below the switch");
-    const double below = scaledBesselI0(599.999), above = scaledBesselI0(600.001);
-    check(std::abs(below - above) < 1e-8 * below, "scaled I_0 is continuous at the switch");
+    const double below = scaledBesselI0(49.99999), above = scaledBesselI0(50.00001);
+    check(std::abs(below - above) < 1e-9 * below, "scaled I_0 is continuous at the switch");
     check(std::isfinite(scaledBesselI0(1e8)) && scaledBesselI0(1e8) > 0, "scaled I_0 stays finite");
 
     // Soft-mode partition function: harmonic and free limits, and the criterion.

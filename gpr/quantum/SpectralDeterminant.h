@@ -45,11 +45,15 @@ using Sparse = Eigen::SparseMatrix<double>;
 inline double scaledBesselI0(double z)
 {
     if (!(z >= 0)) throw std::invalid_argument("Nonnegative argument required");
-    if (z < 600) return std::exp(-z) * std::cyl_bessel_i(0., z);
+    // The library loses digits at large z; the series is converged below rounding past 50.
+    if (z < 50) return std::exp(-z) * std::cyl_bessel_i(0., z);
     // Asymptotic series: e^-z I_0(z) = (2 pi z)^-1/2 sum_k ((2k-1)!!)^2 / (k! (8z)^k).
     double term = 1, sum = 1;
-    for (int k = 1; k < 30; ++k) {
-        term *= (2 * k - 1) * (2 * k - 1) / (8. * z * k);
+    // The series is asymptotic: stop at convergence or where the terms turn upward.
+    for (int k = 1; k < 200; ++k) {
+        const double next = term * (2 * k - 1) * (2 * k - 1) / (8. * z * k);
+        if (next >= term) break;
+        term = next;
         sum += term;
         if (term < 1e-17 * sum) break;
     }

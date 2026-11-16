@@ -173,19 +173,31 @@ int main()
         check(std::isfinite(periodicKernel(.87, 300, 150)) && periodicKernel(.87, 300, 150) > 0,
               "kernel stays finite when beta w is large");
 
-        for (const Case c : {Case{12, 1.3, .7, 0, 32, 10}, Case{300, .87, .38, 0, 96, 12}}) {
+        // With the discrete reference inverse the Fredholm ratio is the pencil
+        // ratio exactly; the first-order tail then restores the continuum.
+        const auto pencilRaw = [&](const Mesh& mesh, Eigen::Index d, const std::function<Matrix(double)>& h,
+                                   const Matrix& reference) {
+            const Nodes nodes = meshNodes(mesh);
+            const auto curvature = [&](Eigen::Index g) { return h(nodes.tau(g)); };
+            return logDeterminant(assemble(mesh, d, curvature).operatorMatrix).logAbs -
+                   logDeterminant(assemble(mesh, d, [&](Eigen::Index) { return reference; }).operatorMatrix).logAbs;
+        };
+        const auto tailOn = [&](const Mesh& mesh, const std::function<Matrix(double)>& h, const Matrix& reference) {
+            const Nodes nodes = meshNodes(mesh);
+            return tailCorrection(mesh, reference, [&](Eigen::Index g) { return h(nodes.tau(g)); });
+        };
+        for (const Case c : {Case{12, 1.3, .7, 1e-6, 64, 10}, Case{300, .87, .38, 2e-3, 96, 12}}) {
             const double exact = 2 * (std::log(std::sinh(c.beta * c.w / 2)) - std::log(std::sinh(c.beta * c.W / 2)));
             const Matrix W = Matrix::Constant(1, 1, c.W * c.W);
             const auto H = [&](double) { return Matrix::Constant(1, 1, c.w * c.w); };
-            const Mesh fine = uniformMesh(c.beta, c.elements, c.order), coarse = uniformMesh(c.beta, c.elements / 2, c.order);
-            const FredholmRatio got = fredholmOn(fine, 1, H, W, allNodes(fine));
-            const double rough = fredholmOn(coarse, 1, H, W, allNodes(coarse)).logAbs;
-            const double error = std::abs(got.logAbs - exact), roughError = std::abs(rough - exact);
-            std::cout << "Fredholm beta w " << c.beta * c.w << ": " << got.logAbs << " (coarse " << rough << ") exact "
-                      << exact << ", order " << std::log2(roughError / error) << "\n";
+            const Mesh mesh = uniformMesh(c.beta, c.elements, c.order);
+            const FredholmRatio got = fredholmOn(mesh, 1, H, W, allNodes(mesh));
+            const double raw = pencilRaw(mesh, 1, H, W), corrected = got.logAbs + tailOn(mesh, H, W);
+            std::cout << "Fredholm beta w " << c.beta * c.w << ": " << got.logAbs << " pencil " << raw << " corrected "
+                      << corrected << " exact " << exact << "\n";
             check(got.sign == 1, "a positive pencil has a positive Fredholm determinant");
-            check(error < 1e-6 * std::abs(exact), "Fredholm ratio matches the sinh ratio");
-            check(roughError > 3 * error, "the Fredholm error falls with the node spacing");
+            check(std::abs(got.logAbs - raw) < 1e-9 * std::abs(raw), "the Fredholm ratio is the pencil ratio");
+            check(std::abs(corrected - exact) < c.tolerance, "the corrected Fredholm ratio matches the sinh ratio");
         }
 
         const double beta = 20, Wf = .6, a = 3, width = .4;
@@ -200,9 +212,11 @@ int main()
             if (a * bump(nodes.tau(g)) > 1e-15) window.push_back(g);
         const double full = fredholmOn(mesh, 1, V1, R1, allNodes(mesh)).logAbs;
         const double kink = fredholmOn(mesh, 1, V1, R1, window).logAbs;
-        std::cout << "Fredholm 1D kink: " << kink << " on " << window.size() << " of " << nodes.tau.size()
-                  << " nodes, full support " << full << ", monodromy " << reference << "\n";
-        check(std::abs(full - reference) < 1e-7 * std::abs(reference), "Fredholm 1D kink matches the monodromy");
+        const double corrected = kink + tailOn(mesh, V1, R1);
+        std::cout << "Fredholm 1D kink: " << corrected << " on " << window.size() << " of " << nodes.tau.size()
+                  << " nodes, monodromy " << reference << "\n";
+        check(std::abs(full - pencilRaw(mesh, 1, V1, R1)) < 1e-9 * std::abs(full), "Fredholm 1D kink is the pencil ratio");
+        check(std::abs(corrected - reference) < 1e-7 * std::abs(reference), "Fredholm 1D kink matches the monodromy");
         check(std::abs(kink - full) < 1e-12 * std::abs(full), "the support of dH alone gives the same ratio");
         check(window.size() < static_cast<std::size_t>(nodes.tau.size()), "the support is smaller than the mesh");
 
@@ -215,7 +229,7 @@ int main()
         const double reference2 =
             logMonodromy(2, beta2, V2, 200000) - logMonodromy(2, beta2, [&](double) { return R2; }, 200000);
         const Mesh mesh2 = kinkMesh(beta2, {beta2 / 2}, 4 * width2, .05, .5, 10);
-        const double coupled = fredholmOn(mesh2, 2, V2, R2, allNodes(mesh2)).logAbs;
+        const double coupled = fredholmOn(mesh2, 2, V2, R2, allNodes(mesh2)).logAbs + tailOn(mesh2, V2, R2);
         std::cout << "Fredholm 2D coupled kink: " << coupled << " monodromy " << reference2 << "\n";
         check(std::abs(coupled - reference2) < 1e-7 * std::abs(reference2), "Fredholm coupled kink matches the monodromy");
     }
@@ -225,25 +239,17 @@ int main()
         const auto u = [&](double t) { return 2 + std::cos(k * t); };
         const auto V = [&](double t) { return Matrix::Constant(1, 1, -k * k * std::cos(k * t) / u(t)); };
         const Matrix R = Matrix::Constant(1, 1, .5);
-        const auto pencilRatio = [&](const Mesh& mesh) {
-            const Nodes nodes = meshNodes(mesh);
-            const auto h = [&](Eigen::Index g) { return V(nodes.tau(g)); };
-            Vector zero(nodes.tau.size());
-            for (Eigen::Index g = 0; g < zero.size(); ++g) zero(g) = u(nodes.tau(g));
-            const PrimedLogDet primed = primedLogDeterminant(assemble(mesh, 1, h), zero);
-            return primed.logAbs - logDeterminant(assemble(mesh, 1, [&](Eigen::Index) { return R; }).operatorMatrix).logAbs +
-                   tailCorrection(mesh, R, h);
-        };
         const Mesh mesh = uniformMesh(beta, 24, 10);
         const Nodes nodes = meshNodes(mesh);
+        const auto h = [&](Eigen::Index g) { return V(nodes.tau(g)); };
         Vector zero(nodes.tau.size());
         for (Eigen::Index g = 0; g < zero.size(); ++g) zero(g) = u(nodes.tau(g));
-        const FredholmRatio fredholm =
-            fredholmLogRatio(mesh, 1, allNodes(mesh), [&](Eigen::Index g) { return V(nodes.tau(g)); }, R, zero);
-        const double pencil = pencilRatio(mesh);
+        const double pencil = primedLogDeterminant(assemble(mesh, 1, h), zero).logAbs -
+                              logDeterminant(assemble(mesh, 1, [&](Eigen::Index) { return R; }).operatorMatrix).logAbs;
+        const FredholmRatio fredholm = fredholmLogRatio(mesh, 1, allNodes(mesh), h, R, zero);
         std::cout << "primed: Fredholm " << fredholm.logAbs << " pencil " << pencil << "\n";
         check(std::abs(fredholm.norm - 4.5 * beta) < 1e-10 * beta, "the Fredholm border uses B = u^T M u");
-        check(std::abs(fredholm.logAbs - pencil) < 1e-6 * std::abs(pencil), "the bordered Fredholm ratio matches the pencil");
+        check(std::abs(fredholm.logAbs - pencil) < 1e-9 * std::abs(pencil), "the bordered Fredholm ratio is the pencil's");
     }
     std::cout << checks << " element fluctuation checks passed\n";
 }

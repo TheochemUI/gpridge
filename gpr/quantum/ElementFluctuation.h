@@ -328,20 +328,25 @@ inline PrimedLogDet primedLogDeterminant(const Pencil& p, const Vector& u)
     return out;
 }
 
-// Fredholm form of the same ratio. With G_R the periodic Green's function of
-// -d^2/dtau^2 + H_R,
+// Fredholm form of the same ratio. With dH = H - H_R and the pencil of a
+// constant positive reference H_R,
 //
-//   det J / det J_R = det(I + G_R dH),    dH = H(tau) - H_R,
+//   det J / det J_R = det(I + J_R^-1 M dH),
 //
-// and in the eigenbasis of a constant positive H_R each mode's kernel is
+// an identity for the discrete matrices. The columns where dH vanishes are the
+// identity, so the determinant reduces to the support of dH: the native
+// Hessian is needed only where the orbit leaves the reference, and the ratio
+// is computed directly instead of as a difference of two large logarithms.
+// In the eigenbasis of H_R the pencil splits into scalar pencils, and J_R^-1 is
+// needed only between support nodes, from one sparse solve per node and mode.
+// The first-order tail of tailCorrection restores the continuum as for the
+// pencil. periodicKernel is the continuum Green's function of one mode,
 //
 //   g(t) = [exp(-w t) + exp(-w (beta - t))] / (2 w (1 - exp(-beta w))),
 //
-// t the periodic separation. Nystrom quadrature on the mesh nodes gives
-// det(I + G M dH) over the nodes where dH is nonzero: identity columns drop out
-// exactly, so the Hessian is needed only on the support of dH, the continuum
-// kernel removes the discrete-spectrum tail, and the ratio is computed
-// directly instead of as a difference of two large logarithms.
+// t the periodic separation; its diagonal is the tail correction's continuum
+// term. Used directly as a Nystrom kernel it converges only at second order,
+// from its corner at t = 0.
 inline double periodicKernel(double w, double period, double separation)
 {
     double t = std::fmod(std::abs(separation), period);
@@ -367,10 +372,8 @@ inline FredholmRatio fredholmLogRatio(const Mesh& mesh, Eigen::Index d, const st
     if (modes.info() != Eigen::Success || !(modes.eigenvalues().minCoeff() > 0))
         throw std::domain_error("A positive reference curvature is required");
     const Matrix& R = modes.eigenvectors();
-    const Vector w = modes.eigenvalues().cwiseSqrt();
     const Nodes nodes = meshNodes(mesh);
     const Eigen::Index n = nodes.tau.size(), s = static_cast<Eigen::Index>(support.size()), S = s * d;
-    const double period = mesh.period();
     const bool primed = zeroMode.size() != 0;
     if (primed && zeroMode.size() != n * d) throw std::invalid_argument("A zero mode over every node is required");
     std::vector<char> inSupport(n, 0);
@@ -385,41 +388,50 @@ inline FredholmRatio fredholmLogRatio(const Mesh& mesh, Eigen::Index d, const st
         if (h.rows() != d || h.cols() != d || !h.allFinite()) throw std::invalid_argument("Finite d x d curvature required");
         weighted[i] = nodes.mass(support[i]) * (R.transpose() * (.5 * (h + h.transpose()) - reference) * R);
     }
-    const auto kernel = [&](Eigen::Index a, Eigen::Index gi, Eigen::Index gj) {
-        return periodicKernel(w(a), period, nodes.tau(gi) - nodes.tau(gj));
-    };
+    // columns[a] holds J_a^-1 e_g for every support node g, scalar pencil of mode a.
+    std::vector<Matrix> columns(d, Matrix(n, s));
+    std::vector<Eigen::SimplicialLDLT<Sparse>> scalar(d);
+    for (Eigen::Index a = 0; a < d; ++a) {
+        const double w2 = modes.eigenvalues()(a);
+        scalar[a].compute(assemble(mesh, 1, [&](Eigen::Index) { return Matrix::Constant(1, 1, w2); }).operatorMatrix);
+        if (scalar[a].info() != Eigen::Success) throw std::runtime_error("Reference factorisation failed");
+        Vector unit = Vector::Zero(n);
+        for (Eigen::Index j = 0; j < s; ++j) {
+            unit(support[j]) = 1;
+            columns[a].col(j) = scalar[a].solve(unit);
+            unit(support[j]) = 0;
+        }
+    }
     const Eigen::Index N = primed ? S + 1 : S;
     Matrix A = Matrix::Identity(N, N);
     for (Eigen::Index i = 0; i < s; ++i)
         for (Eigen::Index j = 0; j < s; ++j)
             for (Eigen::Index a = 0; a < d; ++a)
-                A.block(i * d + a, j * d, 1, d) += kernel(a, support[i], support[j]) * weighted[j].row(a);
+                A.block(i * d + a, j * d, 1, d) += columns[a](support[i], j) * weighted[j].row(a);
     FredholmRatio out;
     if (primed) {
-        // Bordered [[I + G M dH, G M u], [u^T M, 0]] with the off-support identity
-        // rows eliminated: the last row gains -u_o^T M_o (G M dH)_oS and the corner
-        // becomes -u_o^T M_o (G M u)_o.
-        Vector modeU(n * d);
-        for (Eigen::Index g = 0; g < n; ++g) modeU.segment(g * d, d) = R.transpose() * zeroMode.segment(g * d, d);
-        Vector gmu = Vector::Zero(n * d);  // (G M u) at every node
-        for (Eigen::Index gi = 0; gi < n; ++gi)
-            for (Eigen::Index gj = 0; gj < n; ++gj)
-                for (Eigen::Index a = 0; a < d; ++a)
-                    gmu(gi * d + a) += kernel(a, gi, gj) * nodes.mass(gj) * modeU(gj * d + a);
-        A(N - 1, N - 1) = 0;
-        for (Eigen::Index i = 0; i < s; ++i) {
-            A.block(i * d, N - 1, d, 1) = gmu.segment(support[i] * d, d);
-            A.block(N - 1, i * d, 1, d) = nodes.mass(support[i]) * modeU.segment(support[i] * d, d).transpose();
+        // Bordered [[I + G M dH, G M u], [u^T M, 0]] with G = J_R^-1 and the
+        // off-support identity rows eliminated: the last row gains
+        // -u_o^T M_o (G M dH)_oS and the corner becomes -u_o^T M_o (G M u)_o.
+        std::vector<Vector> modeU(d, Vector(n)), gmu(d);
+        for (Eigen::Index g = 0; g < n; ++g) {
+            const Vector r = R.transpose() * zeroMode.segment(g * d, d);
+            for (Eigen::Index a = 0; a < d; ++a) modeU[a](g) = r(a);
         }
-        for (Eigen::Index go = 0; go < n; ++go) {
-            if (inSupport[go]) continue;
-            const Vector cu = nodes.mass(go) * modeU.segment(go * d, d);
-            for (Eigen::Index j = 0; j < s; ++j) {
-                Vector g(d);
-                for (Eigen::Index a = 0; a < d; ++a) g(a) = cu(a) * kernel(a, go, support[j]);
-                A.block(N - 1, j * d, 1, d) -= g.transpose() * weighted[j];
+        for (Eigen::Index a = 0; a < d; ++a) gmu[a] = scalar[a].solve(Vector(nodes.mass.cwiseProduct(modeU[a])));
+        A(N - 1, N - 1) = 0;
+        for (Eigen::Index i = 0; i < s; ++i)
+            for (Eigen::Index a = 0; a < d; ++a) {
+                A(i * d + a, N - 1) = gmu[a](support[i]);
+                A(N - 1, i * d + a) = nodes.mass(support[i]) * modeU[a](support[i]);
             }
-            A(N - 1, N - 1) -= cu.dot(gmu.segment(go * d, d));
+        for (Eigen::Index a = 0; a < d; ++a) {
+            Vector offMass = nodes.mass.cwiseProduct(modeU[a]);
+            for (Eigen::Index g : support) offMass(g) = 0;
+            // (u_o^T M_o G) restricted to the support columns, mode a.
+            const Vector reach = columns[a].transpose() * offMass;
+            for (Eigen::Index j = 0; j < s; ++j) A.block(N - 1, j * d, 1, d) -= reach(j) * weighted[j].row(a);
+            A(N - 1, N - 1) -= offMass.dot(gmu[a]);
         }
         for (Eigen::Index g = 0; g < n; ++g) out.norm += nodes.mass(g) * zeroMode.segment(g * d, d).squaredNorm();
     }
