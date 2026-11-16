@@ -141,6 +141,27 @@ std::size_t inverseBuilds(ProbeGP& gp)
 
 }  // namespace
 
+TEST(ObjectiveBackend, RepeatedObjectiveReusesTheFactor)
+{
+    Fixture f;
+    buildFixture(f, 1e-3, 1e-3);
+    f.gp.resetIncrementalCholeskyCountersForTesting();
+    const double first =
+        f.gp.evaluateEnergyFromGeometry(f.w, f.geom, f.x, f.x_ind, f.y);
+    ASSERT_TRUE(std::isfinite(first));
+    EXPECT_EQ(f.gp.objectiveFactorReusesForTesting(), 0u);
+    const double second =
+        f.gp.evaluateEnergyFromGeometry(f.w, f.geom, f.x, f.x_ind, f.y);
+    EXPECT_EQ(first, second);
+    EXPECT_EQ(f.gp.objectiveFactorReusesForTesting(), 1u);
+    Eigen::VectorXd shifted = f.w;
+    shifted(0) = std::nextafter(shifted(0), 1.0);
+    const double third =
+        f.gp.evaluateEnergyFromGeometry(shifted, f.geom, f.x, f.x_ind, f.y);
+    EXPECT_TRUE(std::isfinite(third));
+    EXPECT_EQ(f.gp.objectiveFactorReusesForTesting(), 1u);
+}
+
 TEST(ObjectiveBackend, DefaultKeepsTheDenseObjective)
 {
     Fixture f;

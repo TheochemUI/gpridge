@@ -2041,6 +2041,12 @@ public:
     {
         rgmin_warm_start_ = keep;
     }
+    /// Nats of MAP-objective improvement below which an accepted step ends
+    /// the fit. Zero leaves stopping to the solver tolerance.
+    void setMapEvidenceStopNats(double nats) noexcept
+    {
+        map_evidence_stop_nats_ = nats;
+    }
     /// Drop the rgmin sessions' memory: the next fit starts cold. Called
     /// when the parameters move to another basin (an anneal stage).
     void forgetRgminSessions() noexcept;
@@ -2269,6 +2275,7 @@ public:
         incremental_cholesky_updates_for_testing_ = 0;
         full_cholesky_factorizations_for_testing_ = 0;
         serial_factor_reuses_for_testing_ = 0;
+        objective_factor_reuses_for_testing_ = 0;
     }
     [[nodiscard]] std::size_t incrementalCholeskyUpdatesForTesting()
         const noexcept
@@ -2283,6 +2290,10 @@ public:
     [[nodiscard]] std::size_t serialFactorReusesForTesting() const noexcept
     {
         return serial_factor_reuses_for_testing_;
+    }
+    [[nodiscard]] std::size_t objectiveFactorReusesForTesting() const noexcept
+    {
+        return objective_factor_reuses_for_testing_;
     }
     [[nodiscard]] std::size_t activeEnergyVarianceSolvesForTesting()
         const noexcept
@@ -3889,6 +3900,7 @@ private:
     mutable std::size_t incremental_cholesky_updates_for_testing_ = 0;
     mutable std::size_t full_cholesky_factorizations_for_testing_ = 0;
     mutable std::size_t serial_factor_reuses_for_testing_ = 0;
+    mutable std::size_t objective_factor_reuses_for_testing_ = 0;
     mutable std::size_t active_energy_variance_solves_for_testing_ = 0;
     std::uint64_t factor_epoch_ = 0;
     struct CachedVarianceSolve {
@@ -4374,6 +4386,36 @@ private:
         double far_field_radius = 0.0;
         bool valid = false;
     } serial_factor_signature_;
+    /// Last geometry-objective factor. A later evaluation at the same
+    /// theta and the same rows restores L, C and b instead of reassembling
+    /// the kernel and factorizing again. This is not the posterior append
+    /// signature: an objective factor is the fit subset, and that signature
+    /// stays invalid across objective calls.
+    struct ObjectiveFactorMemory {
+        bool valid = false;
+        Eigen::VectorXd theta;
+        EigenMatrix rows;
+        Eigen::VectorXd indices;
+        Eigen::VectorXd targets;
+        Eigen::VectorXd noise;
+        Eigen::VectorXd constant;
+        double jitter = 0.0;
+        bool principled_nugget = false;
+        AtomsConfiguration kernel{};
+        double far_field = 0.0;
+        EigenMatrix factor;
+        EigenMatrix covariance;
+        Eigen::VectorXd solution;
+        double energy = 0.0;
+    };
+    ObjectiveFactorMemory objective_factor_memory_;
+    [[nodiscard]] bool tryReuseObjectiveFactor(const Eigen::VectorXd& w,
+                                               const EigenMatrix& x,
+                                               const Eigen::VectorXd& x_ind,
+                                               const Eigen::VectorXd& y);
+    void rememberObjectiveFactor(const Eigen::VectorXd& w, const EigenMatrix& x,
+                                 const Eigen::VectorXd& x_ind,
+                                 const Eigen::VectorXd& y, double energy);
     /// Theta of the last finite `evaluateEnergy(w, ...)`. Cleared by
     /// `setParameters`, so a gradient may reuse that factor only at this theta.
     Eigen::VectorXd last_objective_theta_;
@@ -4518,6 +4560,7 @@ private:
     // transplants that record. Measured rows worth a nat or more drop it
     // (measuredRowsAgreeWithPosterior) and the next fit opens cold.
     bool rgmin_warm_start_ = true;
+    double map_evidence_stop_nats_ = 0.0;
     std::size_t last_fit_configurations_ = 0;
 
     // The objective and result of the last converged subset fit. A later fit

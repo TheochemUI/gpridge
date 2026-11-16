@@ -17,12 +17,14 @@
 #include "../GaussianProcessRegression.h"
 #include "../HyperparameterDomain.h"
 #include "Helpers.h"
+#include "KernelGeometryIdentity.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/Backend.h"
 #include "../../linalg/DistributedState.h"
 #endif
 
 #include <Eigen/Core>
+#include <cstring>
 #include <Eigen/Eigenvalues>
 #include <algorithm>
 #include <bit>
@@ -568,6 +570,83 @@ bool GaussianProcessRegression::ensureHssvdObjectiveTraceBasis() const
     return true;
 }
 
+namespace {
+
+bool sameBits(const Eigen::Ref<const Eigen::MatrixXd>& left,
+              const Eigen::Ref<const Eigen::MatrixXd>& right)
+{
+    return left.rows() == right.rows() && left.cols() == right.cols() &&
+           (left.size() == 0 ||
+            std::memcmp(left.data(), right.data(),
+                        static_cast<std::size_t>(left.size()) * sizeof(double)) ==
+                0);
+}
+
+}  // namespace
+
+bool GaussianProcessRegression::tryReuseObjectiveFactor(
+    const Eigen::VectorXd& w, const EigenMatrix& x,
+    const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y)
+{
+    const ObjectiveFactorMemory& saved = objective_factor_memory_;
+    if (!saved.valid || use_correction_ ||
+        objective_backend_override_ != ObjectiveBackend::Dense ||
+        (use_hssvd_backend_ && use_hssvd_objective_contractions_) ||
+        lik_gaussian == nullptr || sexpat_cov_func == nullptr ||
+        saved.principled_nugget != principled_nugget_ ||
+        saved.jitter != jitter_sigma2 || saved.far_field != sexpat_cov_func->farFieldRadius() ||
+        !detail::sameSexpatGeometry(saved.kernel, sexpat_cov_func->getConfInfo(),
+                                    saved.far_field,
+                                    sexpat_cov_func->farFieldRadius()))
+        return false;
+    if (!sameBits(saved.theta, w) || !sameBits(saved.rows, x) ||
+        !sameBits(saved.indices, x_ind) || !sameBits(saved.targets, y))
+        return false;
+    const Eigen::VectorXd noise = lik_gaussian->evaluateTrainingVariance(x);
+    const Eigen::VectorXd constant =
+        detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind);
+    if (!sameBits(saved.noise, noise) || !sameBits(saved.constant, constant))
+        return false;
+    prepareTrainingPermutation(x_ind);
+    L = saved.factor;
+    C = saved.covariance;
+    b = saved.solution;
+    is_decomposed_succesfully = true;
+    is_training_cov_matrix_evaluated = true;
+    ++objective_factor_reuses_for_testing_;
+    return true;
+}
+
+void GaussianProcessRegression::rememberObjectiveFactor(
+    const Eigen::VectorXd& w, const EigenMatrix& x,
+    const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y, double energy)
+{
+    if (!std::isfinite(energy) || L.rows() != y.size() || L.cols() != y.size() ||
+        b.size() != y.size() || lik_gaussian == nullptr ||
+        sexpat_cov_func == nullptr || use_correction_ ||
+        (use_hssvd_backend_ && use_hssvd_objective_contractions_)) {
+        objective_factor_memory_.valid = false;
+        return;
+    }
+    ObjectiveFactorMemory& saved = objective_factor_memory_;
+    saved.theta = w;
+    saved.rows = x;
+    saved.indices = x_ind;
+    saved.targets = y;
+    saved.noise = lik_gaussian->evaluateTrainingVariance(x);
+    saved.constant =
+        detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind);
+    saved.jitter = jitter_sigma2;
+    saved.principled_nugget = principled_nugget_;
+    saved.kernel = sexpat_cov_func->getConfInfo();
+    saved.far_field = sexpat_cov_func->farFieldRadius();
+    saved.factor = L;
+    saved.covariance = C;
+    saved.solution = b;
+    saved.energy = energy;
+    saved.valid = true;
+}
+
 double GaussianProcessRegression::evaluateEnergyFromGeometry(
     const Eigen::VectorXd& w, const TrainingKernelGeometry& geom,
     const EigenMatrix& x, const Eigen::VectorXd& x_ind,
@@ -618,6 +697,8 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     hssvd_trace_weighted_basis_ = nullptr;
     hssvd_trace_inv_noise_ = 0.0;
     hssvd_trace_direct_inverse_ = false;
+    if (tryReuseObjectiveFactor(w, x, x_ind, y))
+        return objective_factor_memory_.energy;
     const bool profile_energy_split = profile_energy_split_;
     auto reduce_max_seconds = [&](const double local_seconds) {
 #ifdef GPR_LINALG_SCALAPACK
@@ -1009,7 +1090,9 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
         recordEnergyProfileSplit(covariance_seconds, cholesky_seconds,
                                  posterior_seconds);
     }
-    return edata + eprior;
+    const double energy = edata + eprior;
+    rememberObjectiveFactor(w, x, x_ind, y, energy);
+    return energy;
 }
 
 void GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry(
