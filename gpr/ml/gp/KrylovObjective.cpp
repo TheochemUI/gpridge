@@ -75,8 +75,7 @@ void GaussianProcessRegression::planObjectiveBackend(const EigenMatrix& x,
     const Eigen::Index hyperparameters =
         sexpat_cov_func->combineParameters().size() +
         (theta_includes_likelihood_noise_ ? 1 : 0);
-    plan.dense_flops =
-        linalg::linop::denseObjectiveFlops(n, hyperparameters);
+    plan.dense_flops = linalg::linop::denseObjectiveFlops(n, hyperparameters);
     plan.krylov_flops = std::numeric_limits<double>::infinity();
     krylov_objective_.plan = plan;
     const auto added = krylovAddedDiagonal(x);
@@ -126,14 +125,15 @@ std::optional<double> GaussianProcessRegression::evaluateKrylovObjective(
     tolerances.objective = scg_opt_settings.common.tolerance_func;
     tolerances.gradient = std::min(scg_opt_settings.common.tolerance_func,
                                    scg_opt_settings.common.tolerance_sol);
-    tolerances.inverse_trace_weight =
-        theta_includes_likelihood_noise_ ? 0.5 * likelihoodNoiseVariance()
-                                         : 0.0;
+    tolerances.inverse_trace_weight = theta_includes_likelihood_noise_
+                                          ? 0.5 * likelihoodNoiseVariance()
+                                          : 0.0;
     if (!(tolerances.objective > 0.0)) return {};
     const Eigen::VectorXd y_factor = permuteTrainingVector(y);
-    const Eigen::Index rank = forced ? krylov_objective_.forced_rank : plan.rank;
-    const double budget = forced ? std::numeric_limits<double>::infinity()
-                                 : plan.dense_flops;
+    const Eigen::Index rank =
+        forced ? krylov_objective_.forced_rank : plan.rank;
+    const double budget =
+        forced ? std::numeric_limits<double>::infinity() : plan.dense_flops;
     if (!solver->prepare(y_factor, rank, tolerances, budget, kProbeSeed)) {
         if (!forced) plan.krylov = false;
         return {};
