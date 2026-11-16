@@ -24,7 +24,8 @@ int main()
     for (double z : {0., .5, 20., 45.})
         check(std::abs(scaledBesselI0(z) - std::exp(-z) * std::cyl_bessel_i(0., z)) < 1e-14 * std::max(1., std::cyl_bessel_i(0., z) * std::exp(-z)),
               "scaled I_0 matches the library below the switch");
-    const double below = scaledBesselI0(49.99999), above = scaledBesselI0(50.00001);
+    // 1e-12 apart, so the function itself moves by about 1e-14 relative.
+    const double below = scaledBesselI0(50 - 1e-12), above = scaledBesselI0(50 + 1e-12);
     check(std::abs(below - above) < 1e-9 * below, "scaled I_0 is continuous at the switch");
     check(std::isfinite(scaledBesselI0(1e8)) && scaledBesselI0(1e8) > 0, "scaled I_0 stays finite");
 
