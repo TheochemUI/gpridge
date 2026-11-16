@@ -32,7 +32,7 @@ NUM = r"([-+0-9.eE]+|nan|inf)"
 
 
 def grab(pattern: str, text: str, cast=float, default=None):
-    m = re.search(pattern, text, re.M)
+    m = re.search(pattern, text, re.MULTILINE)
     return cast(m.group(1)) if m else default
 
 
@@ -51,8 +51,12 @@ def parse_run(run_dir: Path) -> dict:
         "process_wall_s": round(meta["wall_seconds"], 4),
         "run_dir": str(run_dir),
     }
-    row["calls_to_convergence"] = grab(r"^Oracle calls \(to convergence\): (\d+)", text, int)
-    row["calls_with_validation"] = grab(r"^Oracle calls \(with validation\): (\d+)", text, int)
+    row["calls_to_convergence"] = grab(
+        r"^Oracle calls \(to convergence\): (\d+)", text, int
+    )
+    row["calls_with_validation"] = grab(
+        r"^Oracle calls \(with validation\): (\d+)", text, int
+    )
     row["converged"] = grab(r"^Converged: (\w+)", text, str)
     row["certified"] = grab(r"^Certified: (\w+)", text, str)
     row["true_force_eV_A"] = grab(rf"^True force \(eV/A\): {NUM}", text)
@@ -68,7 +72,7 @@ def parse_run(run_dir: Path) -> dict:
     final_chol = grab(rf"\(cholesky {NUM}s\)", text, default=0.0)
     sums = defaultdict(float)
     outers = 0
-    for line in re.findall(r"^\[gp_oie\] .*pt_inner=.*$", text, re.M):
+    for line in re.findall(r"^\[gp_oie\] .*pt_inner=.*$", text, re.MULTILINE):
         outers += 1
         for key, value in re.findall(r" (pt_\w+)=" + NUM, line):
             sums[key] += float(value)
@@ -81,7 +85,9 @@ def parse_run(run_dir: Path) -> dict:
     row["certificate_s"] = sums["pt_cert"]
     row["predict_s"] = sums["pt_pred"]
     if row["search_s"] is not None and row["factor_s"] is not None:
-        row["other_s"] = row["search_s"] - row["oracle_s"] - row["factor_s"] - row["solve_s"]
+        row["other_s"] = (
+            row["search_s"] - row["oracle_s"] - row["factor_s"] - row["solve_s"]
+        )
     return row
 
 
@@ -93,18 +99,33 @@ def scaling_rows(runs: list[dict]) -> list[dict]:
     for r in runs:
         if r["returncode"] != 0 or r["search_s"] is None:
             continue
-        groups[(r["cell_set"], r["cell"], r["label"], r["ranks"], r["linalg_threads"])].append(r)
+        groups[
+            (r["cell_set"], r["cell"], r["label"], r["ranks"], r["linalg_threads"])
+        ].append(r)
     base = {}
     for (cs, cell, label, ranks, threads), rs in groups.items():
         if ranks * threads == 1:
-            base[(cs, cell, label)] = {p: statistics.median(r[p] for r in rs) for p in PHASES}
+            base[(cs, cell, label)] = {
+                p: statistics.median(r[p] for r in rs) for p in PHASES
+            }
     out = []
     for (cs, cell, label, ranks, threads), rs in sorted(groups.items()):
         cores = ranks * threads
-        row = {"cell_set": cs, "cell": cell, "label": label, "ranks": ranks,
-               "linalg_threads": threads, "cores": cores, "repeats": len(rs),
-               "calls_to_convergence": ";".join(sorted({str(r["calls_to_convergence"]) for r in rs})),
-               "true_force_eV_A": ";".join(sorted({repr(r["true_force_eV_A"]) for r in rs}))}
+        row = {
+            "cell_set": cs,
+            "cell": cell,
+            "label": label,
+            "ranks": ranks,
+            "linalg_threads": threads,
+            "cores": cores,
+            "repeats": len(rs),
+            "calls_to_convergence": ";".join(
+                sorted({str(r["calls_to_convergence"]) for r in rs})
+            ),
+            "true_force_eV_A": ";".join(
+                sorted({repr(r["true_force_eV_A"]) for r in rs})
+            ),
+        }
         ref = base.get((cs, cell, label))
         for p in PHASES:
             values = [r[p] for r in rs]
@@ -132,12 +153,18 @@ def write_csv(path: Path, rows: list[dict]) -> None:
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     p.add_argument("roots", nargs="+", type=Path)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--prefix", default="")
     args = p.parse_args()
-    runs = [parse_run(d.parent) for root in args.roots for d in sorted(root.rglob("run.json"))]
+    runs = [
+        parse_run(d.parent)
+        for root in args.roots
+        for d in sorted(root.rglob("run.json"))
+    ]
     args.out.mkdir(parents=True, exist_ok=True)
     write_csv(args.out / f"{args.prefix}runs.csv", runs)
     write_csv(args.out / f"{args.prefix}scaling.csv", scaling_rows(runs))

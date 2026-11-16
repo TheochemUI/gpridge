@@ -30,13 +30,23 @@ DROP = {"--mlflow-store", "--mlflow-experiment", "--mlflow-run-name", "--mlflow-
 
 
 def band_argv(cell_set: str, cell: str) -> list[str]:
-    path = ZENODO / "results" / f"gpridge-0.5.0-{cell_set}-r1" / cell_set / cell / "band" / "gprn.argv.json"
+    path = (
+        ZENODO
+        / "results"
+        / f"gpridge-0.5.0-{cell_set}-r1"
+        / cell_set
+        / cell
+        / "band"
+        / "gprn.argv.json"
+    )
     argv = json.loads(path.read_text())
     start = next(i for i, a in enumerate(argv) if a.endswith("/gprn")) + 1
     return argv[start:]
 
 
-def build_flags(cell_set: str, cell: str, threads: int, mode: str | None, out: Path) -> list[str]:
+def build_flags(
+    cell_set: str, cell: str, threads: int, mode: str | None, out: Path
+) -> list[str]:
     raw = band_argv(cell_set, cell)
     pairs: list[tuple[str, str]] = []
     i = 0
@@ -76,7 +86,11 @@ def build_flags(cell_set: str, cell: str, threads: int, mode: str | None, out: P
         rewritten.append(("--linalg-mode", mode))
     flags = [x for pair in rewritten for x in pair]
     for flag, value in rewritten:
-        if value.startswith("/") and flag not in ("--output", "--write-con", "--oracle-stencil") and not Path(value).exists():
+        if (
+            value.startswith("/")
+            and flag not in ("--output", "--write-con", "--oracle-stencil")
+            and not Path(value).exists()
+        ):
             raise FileNotFoundError(f"{flag} {value}")
     return flags
 
@@ -84,7 +98,9 @@ def build_flags(cell_set: str, cell: str, threads: int, mode: str | None, out: P
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--gprn", required=True)
-    p.add_argument("--set", dest="cell_set", required=True, choices=["baker", "birkholz"])
+    p.add_argument(
+        "--set", dest="cell_set", required=True, choices=["baker", "birkholz"]
+    )
     p.add_argument("--cell", required=True)
     p.add_argument("--ranks", type=int, default=1)
     p.add_argument("--threads", type=int, default=1, help="--linalg-threads")
@@ -98,11 +114,36 @@ def main() -> int:
     cmd = shlex.split(args.wrap) + [args.gprn] + flags
     if args.ranks > 1 or os.environ.get("GPR_FORCE_MPIRUN"):
         # Each rank gets args.threads cores; ranks are bound to disjoint cores.
-        cmd = ["mpirun", "--oversubscribe" if args.ranks * args.threads > os.cpu_count() else "--nooversubscribe",
-               "-np", str(args.ranks), "--bind-to", "core", "--map-by", f"slot:PE={args.threads}",
-               "-x", "LD_LIBRARY_PATH", "-x", "RGPOT_ENGINE_PATH", "-x", "RGSADDLE_LIBRARY",
-               "-x", "OPENBLAS_CORETYPE", "-x", "OMP_NUM_THREADS", "-x", "MKL_NUM_THREADS",
-               "-x", "OPENBLAS_NUM_THREADS", "-x", "OMP_PROC_BIND", "-x", "OMP_PLACES"] + cmd
+        cmd = [
+            "mpirun",
+            "--oversubscribe"
+            if args.ranks * args.threads > os.cpu_count()
+            else "--nooversubscribe",
+            "-np",
+            str(args.ranks),
+            "--bind-to",
+            "core",
+            "--map-by",
+            f"slot:PE={args.threads}",
+            "-x",
+            "LD_LIBRARY_PATH",
+            "-x",
+            "RGPOT_ENGINE_PATH",
+            "-x",
+            "RGSADDLE_LIBRARY",
+            "-x",
+            "OPENBLAS_CORETYPE",
+            "-x",
+            "OMP_NUM_THREADS",
+            "-x",
+            "MKL_NUM_THREADS",
+            "-x",
+            "OPENBLAS_NUM_THREADS",
+            "-x",
+            "OMP_PROC_BIND",
+            "-x",
+            "OMP_PLACES",
+        ] + cmd
     env = os.environ.copy()
     env.setdefault("OMP_NUM_THREADS", "1")
     env.setdefault("MKL_NUM_THREADS", "1")
@@ -122,11 +163,20 @@ def main() -> int:
     (args.out / "cmd.sh").write_text(" ".join(shlex.quote(c) for c in cmd) + "\n")
     t0 = time.monotonic()
     with open(args.out / "gprn.log", "w") as log:
-        proc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, env=env, cwd=args.out)
+        proc = subprocess.run(
+            cmd,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            env=env,
+            cwd=args.out,
+            check=False,
+        )
     meta["wall_seconds"] = time.monotonic() - t0
     meta["returncode"] = proc.returncode
     (args.out / "run.json").write_text(json.dumps(meta, indent=2) + "\n")
-    print(f"{args.cell_set}/{args.cell} ranks={args.ranks} threads={args.threads} rc={proc.returncode} wall={meta['wall_seconds']:.1f}s")
+    print(
+        f"{args.cell_set}/{args.cell} ranks={args.ranks} threads={args.threads} rc={proc.returncode} wall={meta['wall_seconds']:.1f}s"
+    )
     return proc.returncode
 
 
