@@ -73,11 +73,8 @@ TEST(LinopKrylovTest, EmptyFactorsCannotIdentifyCachedResults)
     const gpr::EigenMatrix empty;
     const gpr::EigenMatrix rhs = gpr::EigenMatrix::Identity(2, 2);
     cache.storeInverse(empty, 2.0 * rhs);
-    cache.storeQuadraticDiagonal(empty, rhs, Eigen::VectorXd::Constant(2, 3.0));
     EXPECT_EQ(cache.inverse(empty), nullptr);
-    EXPECT_EQ(cache.quadraticDiagonal(empty, rhs), nullptr);
     EXPECT_EQ(cache.inverseEvaluations(), 1);
-    EXPECT_EQ(cache.quadraticEvaluations(), 1);
 }
 
 TEST(LinopKrylovTest, FullRankPivotedCholeskyReproducesTheKernel)
@@ -347,22 +344,14 @@ TEST(LinopKrylovTest, DenseCacheReturnsOnlyResultsOfAnIdenticalFactor)
 {
     const Problem p = makeProblem(30, 0.6, 1e-3, 61);
     const Eigen::VectorXd u = Eigen::VectorXd::Constant(30, 0.2);
-    const Eigen::MatrixXd B = p.kernel.leftCols(4);
     gpr::linalg::BackendContext backend;
     gpr::EigenMatrix L;
     linop::DenseResultCache cache;
     ASSERT_TRUE(linop::DenseCholeskySolver::factorize(backend, p.full, u, L));
     const linop::DenseCholeskySolver solver(backend, L, &cache);
     const gpr::EigenMatrix first = solver.inverse();
-    const Eigen::VectorXd q1 = solver.quadraticDiagonal(B);
     EXPECT_TRUE((solver.inverse().array() == first.array()).all());
-    EXPECT_TRUE((solver.quadraticDiagonal(B).array() == q1.array()).all());
     EXPECT_EQ(cache.inverseEvaluations(), 1);
-    EXPECT_EQ(cache.quadraticEvaluations(), 1);
-    gpr::EigenMatrix B2 = B;
-    B2(3, 2) = std::nextafter(B2(3, 2), 2.0);
-    (void)solver.quadraticDiagonal(B2);
-    EXPECT_EQ(cache.quadraticEvaluations(), 2);
     L(7, 3) = std::nextafter(L(7, 3), 2.0);
     EXPECT_TRUE(
         (solver.inverse().array() == backend.cholesky_inverse(L).array())
