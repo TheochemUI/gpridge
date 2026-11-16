@@ -77,9 +77,10 @@
     meson setup builddir
     meson compile -C builddir
 
-A release build:
+A release build in a separate build directory:
 
-    meson setup builddir --buildtype=release --optimization=3
+    meson setup build-release --buildtype=release --optimization=3
+    meson compile -C build-release
 
 
 <a id="sec:build:python"></a>
@@ -169,6 +170,10 @@ records the source, runtime, parameters, and independent validation. The
 contains all 24 Baker and 20 Birkholz results.
 
 The example below runs one PET-MAD search.
+The model can be downloaded with
+`pixi run -e petmad-assets prepare-petmad-model`. The endpoint files are
+in `bench_data/baker/endpoints/`. This diagnostic example uses PET-MAD;
+the publication configurations above specify the UMA calculations.
 
 ```bash
 # Build gprn (single entrypoint for metatomic + SLATE; run on a build host):
@@ -207,6 +212,14 @@ requested certificate fails. Benchmark acceptance independently verifies
 the physical force, saddle index and reference energy; it is separate from
 the search termination policy.
 
+`gprn` also runs a two-way intrinsic reaction coordinate (IRC) check by
+default (`--irc-certificate true`). Its oracle evaluations and wall time
+are reported separately from the search. A resolved walk to different
+endpoints rejects the result; an unresolved walk does not establish
+connectivity and does not withdraw force convergence. Pass
+`--irc-certificate false` to omit this check. Publication comparisons
+must state this setting along with their independent validation protocol.
+
 To run GP-dimer without a Hessian index check, pass
 `--dimer-index-recovery false` and omit `--oracle-stencil`. The dimer
 still checks the measured force and its negative-curvature orientation;
@@ -240,16 +253,20 @@ sequentially. Results are saved in `.asv/results/`.
 ## NEB Command-Line Driver
 
 `gprn` runs the GP-accelerated NEB chain search from two endpoint `.con`
-files. It is built alongside the test suite:
+files. A top-level build includes the drivers without requiring the test
+suite. This configuration also enables TOML and binary configuration files:
 
-    meson setup builddir -Dwith_tests=true -Duse_readcon=true
-    meson compile -C builddir
-    ./builddir/gprn --reactant r.con --product p.con --potential lj
+    meson setup build-cli -Dwith_drivers=enabled -Duse_readcon=true \
+        -Duse_capnp=true -Drgpot:with_rpc=true
+    meson compile -C build-cli
+    ./build-cli/gprn --reactant r.con --product p.con --potential lj
 
 Every flag, its default, and its type are listed in
 [docs/cli_reference.md](docs/cli_reference.md); the precedence between CLI
 flags and a `params.capnp` config file (`--config`) is in
 [docs/configuration.md](docs/configuration.md).
+The file `schema/params.capnp` defines the binary schema. HDF5 output is
+enabled by default; `-Duse_hdf5=false` builds without it.
 
 Optional NWChem oracle (libnwchemc via rgpot NWChemPot), shared by `gprd`
 and `gprn`:
