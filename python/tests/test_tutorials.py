@@ -16,6 +16,7 @@ DOCS = Path(__file__).resolve().parents[2] / "docs" / "orgmode"
 TUTORIALS = [
     "tutorials/ase_functional_dimer.org",
     "tutorials/first_gp_dimer.org",
+    "tutorials/pt111_morse.org",
     "reference/bindings/python.org",
 ]
 
@@ -37,4 +38,5 @@ def test_tutorial_code_runs(name, tmp_path, monkeypatch):
     blocks = runnable_blocks(DOCS / name)
     assert blocks, f"{name} has no runnable python block"
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GPRIDGE_ROOT", str(DOCS.parents[1]))
     exec(compile("\n".join(blocks), name, "exec"), {"__name__": "__tutorial__"})

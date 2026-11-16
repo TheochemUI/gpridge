@@ -1,0 +1,40 @@
+#+TITLE: Run-to-run determinism
+#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+
+#+begin_export rst
+Run-to-run determinism
+======================
+#+end_export
+
+Claims that a =gprn= binary repeats on the Baker and Birkholz UMA
+cells use the harness in
+[[https://github.com/TheochemUI/gpridge/blob/develop/bench/determinism/README.md][bench/determinism/README.md]].
+Do not assemble that command line by hand. The harness reads each
+cell's archived 0.5.0 band arguments from the Zenodo extract and
+rewrites the output paths.
+
+The overrides it applies are:
+
+#+begin_example
+--converged-force 0.0514221
+--linalg-threads 1
+--kernel-threads 1
+--gp-observation-archive off
+--max-wall-seconds 1200
+--irc-certificate true
+#+end_example
+
+=compare.py= exits 0 only when every cell in the two CSVs has the same
+call count, IRC label, convergence flag, exit code, and band and
+certificate bytes. Both CSVs must list the full cell set once, unless
+the same =--cells= file was given to the runner and to the comparator.
+Matching failed outcomes establish repeatability only. Acceptance
+still requires the force and index checks named in that README.
+
+=--kernel-threads= above 1 needs =--linalg-threads 1=. The drivers
+reject any other combination. =--linalg-threads= is the dense
+linear-algebra count (Eigen, OpenBLAS, OpenMP). =--kernel-threads= is
+the number of independent kernel-block threads on one MPI rank.
+Neither flag is a TOML key, and =--kernel-threads= is not a C, Fortran,
+or Python call. =--irc-certificate= is a =gprn= flag. It walks both
+ways from a converged saddle and writes =irc_certificate.txt=.

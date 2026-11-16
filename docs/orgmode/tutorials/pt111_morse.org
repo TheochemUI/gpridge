@@ -1,0 +1,69 @@
+#+TITLE: A periodic Pt(111) Morse band
+#+OPTIONS: toc:nil num:nil
+
+This tutorial relaxes a band on a platinum heptamer over a Pt(111)
+slab. The cell is periodic. Most of the slab is fixed. The oracle is
+the Morse pair potential with the platinum parameters, through ASE.
+
+* What you need
+
+- =gpr_optim= with the Python bindings (=pixi run -e python build=).
+- =ase= and =readcon= in the same environment.
+- The heptamer endpoints in the clone:
+  =paper/jcim/records/periodic/inputs/heptamer/=.
+  The block reads =GPRIDGE_ROOT= when it is set, and otherwise the
+  current directory.
+
+* The band
+
+=GPLocalBand= keeps the fixed atoms where the reactant has them and
+moves the rest. =n_images= is the number of images between the
+endpoints. The Morse parameters are the platinum set used by the
+periodic campaign: depth 0.7102 eV, range 1.6047 1/Å, minimum 2.897 Å,
+cutoff 9.5 Å. ASE takes the range as =rho0 = a * r0= and the two cutoff
+radii in units of =r0=.
+
+#+begin_src python
+import os
+from pathlib import Path
+
+from ase.calculators.morse import MorsePotential
+from gpr_optim import GPLocalBand
+
+root = Path(os.environ.get("GPRIDGE_ROOT", Path.cwd()))
+inputs = root / "paper" / "jcim" / "records" / "periodic" / "inputs" / "heptamer"
+depth, range_per_a, minimum, cutoff = 0.7102, 1.6047, 2.897, 9.5
+oracle = MorsePotential(
+    epsilon=depth,
+    rho0=range_per_a * minimum,
+    r0=minimum,
+    rcut1=(cutoff - 0.5) / minimum,
+    rcut2=cutoff / minimum,
+)
+
+band = GPLocalBand.from_con(
+    inputs / "reactant.con",
+    inputs / "product.con",
+    oracle,
+    n_images=8,
+)
+converged = band.run(fmax=0.01, steps=400, norm="l2")
+print(converged, band.oracle_calls, f"{band.barrier:.6f}")
+if not converged:
+    raise RuntimeError("the band did not converge")
+#+end_src
+
+=from_con= reads the cell, the periodicity, and the fixed-atom flags
+from the CON files. =norm="l2"= bounds the Euclidean norm of the force
+on the moving atoms.
+
+The recorded campaign for these geometries is
+=paper/jcim/records/periodic/pt_cells.csv=. The =heptamer= / =min01= row
+with method =gp_local= has 20 calls. The =ci_neb= row for the same start
+has 442 calls. Those counts are the campaign record. This page prints
+the count from the run above and does not replace that table.
+
+The same potential on the command line is the =morse= arm of
+=--potential=, with =de=, =a=, =re=, and =cutoff= in a TOML config.
+That arm is listed in the
+[[file:../reference/cli_reference_gprn.org][gprn reference]].

@@ -86,7 +86,16 @@ Python tests pin the highest-risk contracts:
   tutorial against a built =gprn=. A build with =use_readcon=true=
   registers it as the meson test =tutorial_gprn_lj_pentamer= (suite
   =docs=), and the docs workflow runs it with the plotting step
-  included.
+  included. The same runner executes the endpoint steps of the UMA
+  tutorials. Their search blocks run only when =GPRIDGE_UMA_MODEL=
+  names an AOTInductor package and the binary was built with
+  =-Duse_rgpot_uma=true=.
+- =python scripts/check_tutorial_cli.py= fails when a UMA tutorial
+  shell block names a flag that is absent from the driver's reference
+  page.
+- =python/tests/test_tutorials.py= also runs the Pt(111) Morse
+  tutorial. =GPRIDGE_ROOT= points at the clone so the heptamer CON
+  files resolve.
 - ASE tutorials use a calculator instance for =GPDimer= and =GPNEB=.
 - =gprn= Laplace CLI flags remain wired into =GPNEBConfig= and the
   internal GP dispatch path.

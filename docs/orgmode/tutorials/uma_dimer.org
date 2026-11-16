@@ -1,0 +1,43 @@
+#+TITLE: A UMA dimer on HCN
+#+OPTIONS: toc:nil num:nil
+
+This tutorial runs =gprd=, the single-ended dimer, on one HCN geometry
+with the same UMA engine as the
+[[file:uma_band.org][band tutorial]].
+
+* What you need
+
+The same build and the same =GPRIDGE_UMA_MODEL= package as the band
+tutorial. =gprd= has to be on =PATH= (the shell-block runner links it
+when =--gprd= is passed). The search block does not run when
+=GPRIDGE_UMA_MODEL= is unset.
+
+* Step 1: one geometry
+
+The dimer takes one CON file. This step copies the HCN reactant. That
+geometry is a minimum, so it is a legal start and not a saddle. A
+search that is meant to finish on the published saddle starts nearer
+the barrier; those arguments are in the reproduction package.
+
+#+begin_src bash
+cp "$GPRIDGE_ROOT/bench_data/baker/endpoints/01_hcn/reactant.con" pos.con
+test -s pos.con
+#+end_src
+
+* Step 2: the dimer
+
+#+begin_src bash :needs-env GPRIDGE_UMA_MODEL
+test -s "$GPRIDGE_UMA_MODEL"
+gprd --pos pos.con \
+     --potential uma --model "$GPRIDGE_UMA_MODEL" \
+     --device cpu --task-name omol --uma-charge 0 --uma-spin 1 \
+     --gp-nonperiodic true \
+     --linalg-threads 1 --kernel-threads 1 \
+     > gprd.log 2>&1
+grep -E 'Converged:|Oracle calls' gprd.log
+#+end_src
+
+=--irc-certificate= is a =gprn= flag. =gprd= does not take it. The
+dimer reports force convergence on its own lines, and
+=--dimer-index-recovery= (the default) measures the index at that
+point.

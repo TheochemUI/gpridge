@@ -1,0 +1,59 @@
+#+TITLE: A UMA band on HCN
+#+OPTIONS: toc:nil num:nil
+
+This tutorial runs =gprn=, the double-ended band, on hydrogen cyanide
+with the UMA engine. HCN and HNC are the two endpoints. The oracle is
+an AOTInductor package loaded by =libuma_engine.so=.
+
+* What you need
+
+- A clone of this repository. The shell blocks use =GPRIDGE_ROOT=,
+  which =scripts/run_org_shell_blocks.py= sets to the clone. From a
+  shell, export it yourself.
+- =gprn= built with =-Duse_rgpot_uma=true= and =-Duse_readcon=true=.
+  The UMA engine also needs the Cap'n Proto build (=-Duse_capnp=true=).
+  See [[file:../howto/installation.org][Installation]]. The default
+  wheel does not enable the UMA engine.
+- =GPRIDGE_UMA_MODEL= set to an AOTInductor =.pt2= package. The search
+  block does not run when that variable is unset.
+
+* Step 1: the endpoints
+
+#+begin_src bash
+cp "$GPRIDGE_ROOT/bench_data/baker/endpoints/01_hcn/reactant.con" reactant.con
+cp "$GPRIDGE_ROOT/bench_data/baker/endpoints/01_hcn/product.con" product.con
+test -s reactant.con
+test -s product.con
+#+end_src
+
+The files are the Baker HCN pair. The molecule is closed shell: charge
+0, spin multiplicity 1, task =omol=.
+
+* Step 2: the band
+
+=--potential uma= selects the engine plugin. =--model= is the package.
+=--gp-nonperiodic true= keeps pair distances Cartesian inside the CON
+vacuum box. =--linalg-threads 1= and =--kernel-threads 1= are the
+single-thread setting. A kernel-thread count above 1 is rejected unless
+the linear-algebra count is 1. =--irc-certificate true= is the default;
+the flag is written out so the run records the walk.
+
+#+begin_src bash :needs-env GPRIDGE_UMA_MODEL
+test -s "$GPRIDGE_UMA_MODEL"
+gprn --reactant reactant.con --product product.con \
+     --potential uma --model "$GPRIDGE_UMA_MODEL" \
+     --device cpu --task-name omol --uma-charge 0 --uma-spin 1 \
+     --gp-nonperiodic true \
+     --nimages 7 --gp-model-profile gprd_zbl \
+     --linalg-threads 1 --kernel-threads 1 \
+     --irc-certificate true \
+     --output neb.h5 --write-con band.con > gprn.log 2>&1
+grep -E 'Converged:|Barrier energy|Oracle calls' gprn.log
+test -s neb.h5
+#+end_src
+
+A converged run prints =Converged: yes= and writes =irc_certificate.txt=
+next to the working directory's outputs. The published Baker arguments
+and their validation are in the
+[[file:../howto/reproducing.org][reproduction package]], not in this
+page.

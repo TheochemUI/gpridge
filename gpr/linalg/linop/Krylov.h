@@ -54,7 +54,8 @@ struct BatchSolve {
                                           Eigen::Index column);
 
 /// The same quadrature for log^2: its mean over Gaussian probes estimates
-/// |log(P^{-1/2} K P^{-1/2})|_F^2, half the variance of one log det draw.
+/// the squared Frobenius norm of log(P^{-1/2} K P^{-1/2}), half the
+/// variance of one log det draw.
 /// Unlike a sample variance of a few draws it is a trace of a positive
 /// semi-definite matrix and does not collapse when the draws agree.
 [[nodiscard]] double lanczosSquaredLogQuadrature(const BatchSolve& solve,

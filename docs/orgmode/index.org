@@ -34,6 +34,11 @@ train the saddle search. The repository and the Python import name are
 - C API with Fortran, R, and Julia bindings for interop with other languages
 - Dual Meson + CMake build systems
 
+GPRidge began in June 2020. Maxim Masterov and Satish Kamath started
+it as a C++ reimplementation of the MATLAB GPR-dimer code. Rohit
+Goswami joined in October 2020. The
+[[file:explanation/history.org][history]] page is that record.
+
 Start with [[file:tutorials/first_gp_dimer.org][the first GP-accelerated dimer search]] in Python, or
 [[file:tutorials/gprn_lj_pentamer.org][the first gprn band]] on the command line.
 
@@ -48,6 +53,9 @@ Lessons that end in a working search. Each one runs as written.
 
    tutorials/first_gp_dimer
    tutorials/gprn_lj_pentamer
+   tutorials/uma_band
+   tutorials/uma_dimer
+   tutorials/pt111_morse
    tutorials/ase_functional_dimer
    tutorials/fortran
    tutorials/mpi_scaling
@@ -66,6 +74,8 @@ run to another backend.
    howto/installation
    howto/hpc
    howto/easybuild
+   howto/reproducing
+   howto/determinism
    howto/eessi_overlay
    howto/gpneb
    howto/tprocess
@@ -86,6 +96,7 @@ priors, and where the time goes.
    :maxdepth: 1
    :caption: Explanation
 
+   explanation/history
    explanation/surrogate_loop
    explanation/theory/index
    explanation/line_integral_instanton

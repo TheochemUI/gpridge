@@ -3,7 +3,7 @@
 
 #+begin_export rst
 Building and measuring on HPC systems
-====================================
+======================================
 #+end_export
 
 * Native toolchains with EESSI
@@ -132,6 +132,6 @@ The [[file:gpu.org][GPU guide]] describes the available execution paths;
 * References
 
 - [[https://stackhands.github.io/eb-local/][eb-local developer environments, installation and storage contract]].
-- [[https://servicedesk.surf.nl/wiki/spaces/WIKI/pages/85295828/Snellius+filesystems][Snellius filesystem guide]].
+- SURF service desk, "Snellius filesystems" (the wiki page requires a SURF login, so it is not linked here).
 - [[https://docs.easybuild.io/][EasyBuild documentation]].
 - [[https://pixi.prefix.dev/latest/deployment/pixi_pack/][Pixi pack and unpack]].
