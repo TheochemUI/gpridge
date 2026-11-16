@@ -8,9 +8,16 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
-## [0.7.0](https://github.com/TheochemUI/gpridge/tree/v0.7.0) - 2026-11-15
+## [0.7.0](https://github.com/TheochemUI/gpridge/tree/v0.7.0) - 2026-11-16
 
 ### Added
+
+- The covariance solver interface in `gpr/linalg/linop` serves conditioning, prediction, variances, Hessians and hyperparameter objectives. Exact Cholesky remains the default. C++ callers can explicitly select approximate objectives with `setObjectiveBackend`: `Auto` compares estimated operation counts at the fit tolerance and noise floor, while `Krylov` requests preconditioned conjugate gradients with stochastic log-determinant and trace estimates. Dense result caches require a nonempty factor identity; distributed factors use their backend cache.
+- Meson accepts FlexiBLAS as the LAPACK provider when `use_openblas=false`,
+  including native foss toolchains that expose their numerical libraries
+  through the FlexiBLAS frontend.
+- The native EasyBuild recipe generator verifies every source file against a Git tag and records archive and recipe checksums. The foss 2026.1 route includes the complete test and benchmark build on owned node-local storage.
+- The UMA determinism harness replays the archived molecular inputs, preserves existing outputs and compares complete cell sets, including calls, convergence, IRC outcomes and retained band bytes.
 
 - Python sdists and wheels take their version from `meson.build` when they are built.
   `scripts/vendor_sdist_deps.py` downloads the wraps that configure uses and vendors their Cargo crates, and the wheel build does not fetch those crates.
@@ -63,6 +70,8 @@ changelog management.
 
 ### Changed
 
+- linkcell is pinned to `f930eca` (main after PR #14). The open-cell partner stencil depends on the cutoff and bin edge alone and its rows are clipped to each frame, so the contact limit on band steps reuses one stencil across images instead of rebuilding it for each frame.
+
 - A `.toml` configuration file with a key that gprn does not read, such as a misspelled option, now fails to load with an error that names the key.
   Before, the loader ignored such a key and the option kept its default.
 - Covering derivative GPs, including cutoff 0 and a self-owned dimer, evaluate exact-NLML directional curvature from pair tiles. The fit cache keeps coordinates only.
@@ -79,6 +88,24 @@ changelog management.
 - `solve_cbe` and `solve_instanton` take `kappa_tol`, `fluctuation_samples` (a fixed Hill image count, the previous behaviour) and `max_fluctuation_samples`, and return `fluctuation_samples`, `fluctuation_error` and the ladder under `fluctuation`. `kappa_from_w` takes `modes`, default N // 4, which is the previous 64 at 256 images. `GFN2` takes `accuracy`, and `gfn2.scf_accuracy` derives it from the kappa tolerance; `bench/instanton_gp/malo_case.py` uses both by default.
 
 ### Fixed
+
+- The dense covariance solver no longer memoizes variance diagonals. Each call compared and copied the whole factor and right-hand block to find a hit, and that cost more host time than the solve it saved, since the variance solve is already cached upstream. The inverse memo stays.
+- The "GP kernel times" factor and solve walls include the SLATE, ScaLAPACK and reproducible distributed kernels.
+  Distributed builds printed zero for both.
+- `--linalg-threads` now reaches the team Cholesky, triangular solve and Gram product of the Eigen backend.
+  They ran on the calling thread at every thread count, so their walls did not move between one and eight threads.
+  The threads take whole blocks of Eigen's own blocking, so factors, solves and trajectories keep the bits of the one-thread run.
+- With `--linalg-threads N` and the default `--kernel-threads 1`, the kernel and Hessian assembly team keeps N threads instead of falling back to one.
+- `-Dlinalg_backend=slate` and `-Dlinalg_backend=scalapack` link against Open MPI without its C++ bindings.
+  The bindings that `mpi.h` declares left undefined `MPI::Comm` symbols.
+- Reuse an owned ScaLAPACK training factor and its inverse diagonal when only
+  the observed targets change. Geometry, kernel, likelihood variance, jitter,
+  nugget and ownership checks protect reuse; participating ranks agree on the
+  decision collectively.
+- Retain the owned distributed inverse across gradient evaluations at the same
+  training factor. A changed factor invalidates it, and backend work counters
+  report actual inverse builds.
+- UMA AOTI exports compile with deterministic algorithms and restore the caller's deterministic and warning-only settings, including failed exports. Multithreaded scatter export tests check identical repeated outputs.
 
 - A `.toml` configuration file that gives an integer key a float it cannot hold fails to load.
   The error names the key and says whether the value is not finite, has a fraction or is out of range.
