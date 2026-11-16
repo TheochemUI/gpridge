@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 //
 // HS-SVD stable basis -- C++ port of the algorithm validated in
@@ -7,6 +7,7 @@
 // interpolant). See StableBasis.h for the references / DOIs.
 
 #include "StableBasis.h"
+#include "ArrowheadSpectrum.h"
 
 #include <Eigen/Eigenvalues>
 #include <Eigen/QR>
@@ -1130,6 +1131,26 @@ bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
     const Eigen::MatrixXd sym = 0.5 * (kernel + kernel.transpose());
     Eigen::VectorXd evals_asc;
     Eigen::MatrixXd evecs_asc;
+    bool used_cached_spectrum = false;
+    const Eigen::Index cached_n = cached_spectrum_matrix_.rows();
+    if (cached_n > 0 && cached_n < sym.rows() &&
+        cached_spectrum_evals_.size() == cached_n &&
+        cached_spectrum_evecs_.rows() == cached_n &&
+        cached_spectrum_evecs_.cols() == cached_n &&
+        sym.topLeftCorner(cached_n, cached_n) == cached_spectrum_matrix_ &&
+        extendSymmetricSpectrum(sym, cached_spectrum_evals_,
+                                cached_spectrum_evecs_, evals_asc, evecs_asc)) {
+        used_cached_spectrum = true;
+        ++lapack_rrr_extensions_;
+        last_kernel_factorize_driver_ = "lapack_rrr_arrowhead";
+    } else if (cached_n == sym.rows() && cached_spectrum_matrix_ == sym &&
+               cached_spectrum_evals_.size() == cached_n &&
+               cached_spectrum_evecs_.cols() == cached_n) {
+        evals_asc = cached_spectrum_evals_;
+        evecs_asc = cached_spectrum_evecs_;
+        used_cached_spectrum = true;
+        last_kernel_factorize_driver_ = "lapack_rrr_cache";
+    }
     bool used_value_range = false;
     // DSYEVR range='V' returns eigenpairs with lambda in (vl, vu]. The HS-SVD
     // cutoff keeps singular values S > max(sv_rtol*S0, sv_abs_tol). A
@@ -1137,7 +1158,8 @@ bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
     // the active cutoff here, so vl=sv_abs_tol^2 removes exactly the same tail
     // as the full-spectrum path. standardChop needs the tail shape and keeps
     // the full-spectrum driver.
-    if (allow_value_range && sv_chop_tol <= 0.0 && sv_abs_tol > 0.0) {
+    if (!used_cached_spectrum && allow_value_range && sv_chop_tol <= 0.0 &&
+        sv_abs_tol > 0.0) {
         const double upper_eval = symmetricEigenUpperBound(sym);
         const double upper_singular = std::sqrt(std::max(0.0, upper_eval));
         if (std::isfinite(upper_singular) &&
@@ -1148,7 +1170,7 @@ bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
             used_value_range = true;
         }
     }
-    if (!used_value_range &&
+    if (!used_cached_spectrum && !used_value_range &&
         !fastAllEigenpairs(backend().mpi(), sym, evals_asc, evecs_asc,
                            &last_kernel_factorize_driver_)) {
         rank_ = 0;
@@ -1162,6 +1184,15 @@ bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
         Sr_.resize(0);
         lapack_rrr_value_range_used_ = used_value_range;
         return true;
+    }
+    if (!used_cached_spectrum && !used_value_range) ++lapack_rrr_full_solves_;
+    // A partial value-range spectrum is not a basis the next border can
+    // extend. The full spectrum is the one DSYEVR would return again.
+    if (!used_value_range && evals_asc.size() == sym.rows() &&
+        evecs_asc.cols() >= sym.rows()) {
+        cached_spectrum_matrix_ = sym;
+        cached_spectrum_evals_ = evals_asc;
+        cached_spectrum_evecs_ = evecs_asc.leftCols(sym.rows());
     }
 
     const Eigen::Index n = evals_asc.size();

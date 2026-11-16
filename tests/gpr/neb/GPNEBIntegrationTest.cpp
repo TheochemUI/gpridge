@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2022 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 #include <gtest/gtest.h>
@@ -23,7 +23,9 @@
 #endif
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../gpr/ml/TrustRadius.h"
+#include "../../../gpr/neb/BandStall.h"
 #include "../../../gpr/neb/GPNEB.h"
+#include "../../../gpr/neb/SubstrateFactor.h"
 #include "../../../gpr/neb/OCINEBController.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
 #include "../../../managers/io/ReadConLoader.h"
@@ -245,7 +247,8 @@ TEST(GPNEBTest, StandardNEB)
 
 namespace {
 
-gpr::neb::GPNEBResult mullerBrownBand(gpr::neb::NEBMode mode, bool sweep)
+gpr::neb::GPNEBResult mullerBrownBand(gpr::neb::NEBMode mode, bool sweep,
+                                       bool verbose = false)
 {
     Eigen::VectorXd min1(2), min2(2);
     min1 << gpr::potentials::MULLER_BROWN_MINIMA[0][0],
@@ -262,11 +265,159 @@ gpr::neb::GPNEBResult mullerBrownBand(gpr::neb::NEBMode mode, bool sweep)
     config.climbing_image_converged_only = false;
     config.gp_local_sweep = sweep;
     config.gp_local_trust = 0.1;
-    config.verbose = false;
+    config.verbose = verbose;
     return gpr::neb::gpNEB(mb_oracle, min1, min2, 7, config);
 }
 
 }  // namespace
+
+TEST(GPNEBTest, SubstrateFactorIgnoresALastBitForcePerturbation)
+{
+    // The force component sits on a float rounding boundary, so a one-ulp
+    // step crosses it. A float Cholesky of this Hessian moves the step by
+    // about one single-precision ulp; the double factor the band uses does
+    // not. The bound is the double posterior band of the step.
+    constexpr int n = 8;
+    Eigen::MatrixXd H = Eigen::MatrixXd::Zero(n, n);
+    for (int i = 0; i < n; ++i) H(i, i) = 1.0;
+    for (int i = 0; i + 1 < n; ++i) H(i, i + 1) = H(i + 1, i) = 0.1;
+    const float lo = 1.0f;
+    const float hi = std::nextafter(lo, 2.0f);
+    const double mid =
+        0.5 * (static_cast<double>(lo) + static_cast<double>(hi));
+    Eigen::VectorXd force = Eigen::VectorXd::Ones(n);
+    force(0) = std::nextafter(mid, static_cast<double>(lo));
+    Eigen::VectorXd nudged = force;
+    nudged(0) = std::nextafter(mid, static_cast<double>(hi));
+    ASSERT_NE(static_cast<float>(force(0)), static_cast<float>(nudged(0)));
+
+    const Eigen::VectorXd step = gpr::neb::substrateStep(H, force);
+    const Eigen::VectorXd stepped = gpr::neb::substrateStep(H, nudged);
+    ASSERT_EQ(step.size(), n);
+    ASSERT_EQ(stepped.size(), n);
+    const double gap = (step - stepped).norm();
+    const double band =
+        std::sqrt(std::numeric_limits<double>::epsilon()) * step.norm();
+    EXPECT_LT(gap, band) << "gap " << gap << " band " << band;
+}
+
+TEST(BandForceStall, RestoresOnceThenStopsWhenTheMaxForceDoesNotFall)
+{
+    // Five images have twenty ordered pairs. Four polished coordinates
+    // are shorter than that, so the window is the pairs; a polished
+    // subspace longer than the pairs waits one step per coordinate.
+    EXPECT_EQ(gpr::neb::bandStallWindow(5, 4), 20);
+    EXPECT_EQ(gpr::neb::bandStallWindow(5, 0), 20);
+    EXPECT_EQ(gpr::neb::bandStallWindow(5, 27), 27);
+
+    gpr::neb::BandForceStall stall;
+    stall.have = true;
+    const double tol = 0.001;
+    const int window = 4;
+    EXPECT_EQ(gpr::neb::observeMaxBandForce(stall, 0.2, tol, window),
+              gpr::neb::BandStallAction::Continue);
+    for (int i = 0; i < window - 1; ++i) {
+        EXPECT_EQ(gpr::neb::observeMaxBandForce(stall, 0.2, tol, window),
+                  gpr::neb::BandStallAction::Continue);
+    }
+    EXPECT_EQ(gpr::neb::observeMaxBandForce(stall, 0.2, tol, window),
+              gpr::neb::BandStallAction::Restore);
+    // A real drop of one force tolerance clears the quiet count.
+    EXPECT_EQ(gpr::neb::observeMaxBandForce(stall, 0.2 - 2.0 * tol, tol, window),
+              gpr::neb::BandStallAction::Continue);
+    for (int i = 0; i < window - 1; ++i)
+        (void)gpr::neb::observeMaxBandForce(stall, 0.2, tol, window);
+    EXPECT_EQ(gpr::neb::observeMaxBandForce(stall, 0.2, tol, window),
+              gpr::neb::BandStallAction::Stop);
+}
+
+TEST(GPNEBTest, QuietDoesNotChangeTheLocalBand)
+{
+    // --quiet only discards the log. The same band, one run with the
+    // log and one without, has to take the same calls to the same barrier.
+    auto run = [](bool verbose) {
+        return mullerBrownBand(gpr::neb::NEBMode::GP_LOCAL, false, verbose);
+    };
+    const auto quiet = run(false);
+    const auto logged = run(true);
+    EXPECT_EQ(quiet.oracle_calls, logged.oracle_calls);
+    EXPECT_EQ(quiet.converged, logged.converged);
+    EXPECT_DOUBLE_EQ(quiet.barrier_energy, logged.barrier_energy);
+}
+
+TEST(GPNEBTest, QuietDoesNotChangeAPeriodicPairBand)
+{
+    // A pair baseline plus a substrate the endpoints share. Logging used
+    // to evaluate that baseline while printing, which rebuilt a neighbour
+    // list and rewrote a pair cache, and the quiet search then diverged.
+    constexpr int n_atoms = 6;
+    constexpr int dim = 3 * n_atoms;
+    constexpr double box = 14.0;
+    Eigen::VectorXd reactant = Eigen::VectorXd::Zero(dim);
+    Eigen::VectorXd product = Eigen::VectorXd::Zero(dim);
+    for (int i = 0; i < n_atoms; ++i) {
+        reactant(3 * i) = 2.0 + 2.2 * static_cast<double>(i % 3);
+        reactant(3 * i + 1) = 3.0 + 3.5 * static_cast<double>(i / 3);
+        reactant(3 * i + 2) = 4.0;
+        product.segment<3>(3 * i) = reactant.segment<3>(3 * i);
+    }
+    // Smaller than half the neighbour-list skin, so a log line that
+    // rebuilds image 0's list at an interior image is reused for the
+    // reactant instead of being rebuilt.
+    product(0) += 0.3;
+    auto mic = [](double d) { return d - box * std::nearbyint(d / box); };
+    auto oracle = [=](const Eigen::VectorXd& x)
+        -> std::pair<double, Eigen::VectorXd> {
+        constexpr double depth = 1.0;
+        constexpr double alpha = 1.4;
+        constexpr double re = 2.4;
+        constexpr double cutoff = 6.0;
+        double energy = 0.0;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(dim);
+        for (int i = 0; i < n_atoms; ++i) {
+            for (int j = i + 1; j < n_atoms; ++j) {
+                const double dx = mic(x(3 * j) - x(3 * i));
+                const double dy = mic(x(3 * j + 1) - x(3 * i + 1));
+                const double dz = mic(x(3 * j + 2) - x(3 * i + 2));
+                const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+                if (!(r > 0.2) || r >= cutoff) continue;
+                const double ex = std::exp(-alpha * (r - re));
+                energy += depth * (1.0 - ex) * (1.0 - ex);
+                const double dedr = 2.0 * depth * alpha * ex * (1.0 - ex);
+                const double s = dedr / r;
+                gradient(3 * i) -= s * dx;
+                gradient(3 * i + 1) -= s * dy;
+                gradient(3 * i + 2) -= s * dz;
+                gradient(3 * j) += s * dx;
+                gradient(3 * j + 1) += s * dy;
+                gradient(3 * j + 2) += s * dz;
+            }
+        }
+        return {energy, gradient};
+    };
+    auto run = [&](bool verbose) {
+        gpr::neb::GPNEBConfig config;
+        config.mode = gpr::neb::NEBMode::GP_LOCAL;
+        config.cell = {box, 0, 0, 0, box, 0, 0, 0, box};
+        config.max_outer_iter = 40;
+        config.conv_tol = 0.2;
+        config.spring_constant = 1.0;
+        config.spring_constant_min = 1.0;
+        config.lbfgs_max_move = 0.2;
+        config.climbing_image = true;
+        config.climbing_image_converged_only = false;
+        config.use_idpp = false;
+        config.use_sidpp = false;
+        config.gp_local_pair_cutoff = 6.0;
+        config.verbose = verbose;
+        return gpr::neb::gpNEB(oracle, reactant, product, 5, config);
+    };
+    const auto quiet = run(false);
+    const auto logged = run(true);
+    EXPECT_EQ(quiet.oracle_calls, logged.oracle_calls);
+    EXPECT_EQ(quiet.converged, logged.converged);
+    EXPECT_DOUBLE_EQ(quiet.barrier_energy, logged.barrier_energy);
+}
 
 TEST(GPNEBTest, LocalGpBandConvergesWithFewerCallsThanStandard)
 {
@@ -521,6 +672,167 @@ TEST(GPNEBTest, RepeatedBandFailuresStopPastTheBound)
                   std::string::npos)
             << error.what();
     }
+}
+
+// A straight band whose interior beads carry a force across the path.
+// The first evaluation puts the higher energy and the climb on bead 1.
+// Any later geometry, the one the band step actually reaches, keeps that
+// bead climbing in the marker but moves the energy maximum onto bead 2,
+// whose physical force is already under the tolerance. The climbing
+// bead's force is not.
+gpr::neb::NEBOracle splitClimbOracle()
+{
+    return [](const Eigen::VectorXd& x)
+               -> std::pair<double, Eigen::VectorXd> {
+        const int bead = static_cast<int>(std::lround(x(0)));
+        const bool stepped = std::abs(x(1)) > 1e-8;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(x.size());
+        if (bead <= 0 || bead >= 3) return {0.0, gradient};
+        if (!stepped) {
+            gradient(1) = 0.20;
+            return {bead == 1 ? 5.0 : 4.0, gradient};
+        }
+        if (bead == 1) {
+            gradient(1) = 0.20;
+            return {1.0, gradient};
+        }
+        gradient(1) = 0.02;
+        return {6.0, gradient};
+    };
+}
+
+gpr::neb::GPNEBConfig splitClimbConfig(gpr::neb::NEBMode mode)
+{
+    gpr::EigenMatrix band(4, 3);
+    band.row(0) << 0.0, 0.0, 0.0;
+    band.row(1) << 1.0, 0.0, 0.0;
+    band.row(2) << 2.0, 0.0, 0.0;
+    band.row(3) << 3.0, 0.0, 0.0;
+    gpr::neb::GPNEBConfig config;
+    config.mode = mode;
+    config.has_initial_path = true;
+    config.initial_path = band;
+    config.use_idpp = false;
+    config.use_sidpp = false;
+    config.climbing_image = true;
+    config.climbing_image_converged_only = true;
+    config.convergence_force_norm = std::nullopt;
+    config.conv_tol = 0.05;
+    config.ci_activation_tol = 1.0;
+    config.ci_activation_factor = 0.0;
+    config.spring_constant = 1e-8;
+    config.spring_constant_min = 1e-8;
+    config.lbfgs_finite_difference = 0.0;
+    config.lbfgs_auto_scale = false;
+    config.lbfgs_inverse_curvature = 0.01;
+    config.lbfgs_max_move = 0.05;
+    config.band_stall = false;
+    config.verbose = false;
+    config.n_atoms = 1;
+    config.remove_molecular_rigid_motion = false;
+    // The true-surface stop is read on the outer after the step. The GP
+    // band reassigns the marker at the start of the next outer, so that
+    // search is allowed only the outer on which the two beads differ.
+    config.max_outer_iter = mode == gpr::neb::NEBMode::GP_LOCAL ? 1 : 2;
+    if (mode == gpr::neb::NEBMode::GP_LOCAL) {
+        config.gp_local_sweep = false;
+        config.gp_local_sweep_images = 4;
+        config.gp_local_inner_max = 4;
+        config.gp_local_trust = 0.05;
+        config.gp_local_phase = false;
+    }
+    return config;
+}
+
+void expectClimbStopWaitsForTheClimbingBead(gpr::neb::NEBMode mode)
+{
+    constexpr double tolerance = 0.05;
+    const gpr::neb::GPNEBConfig config = splitClimbConfig(mode);
+    const auto result = gpr::neb::gpNEB(
+        splitClimbOracle(), config.initial_path.row(0).transpose(),
+        config.initial_path.row(config.initial_path.rows() - 1).transpose(),
+        config.initial_path.rows(), config);
+    ASSERT_NE(result.path, nullptr);
+    int climbing = -1;
+    for (int i = 1; i < result.path->numImages() - 1; ++i) {
+        if (result.path->image(i).is_climbing) climbing = i;
+    }
+    const int highest = result.path->highestEnergyImageIndex();
+    EXPECT_FALSE(result.converged)
+        << "stopped on image " << result.max_energy_image
+        << " while the highest-energy image is " << highest
+        << " and the climbing image is " << climbing;
+    if (!result.converged) return;
+    EXPECT_EQ(result.max_energy_image, climbing);
+    ASSERT_GT(climbing, 0);
+    EXPECT_LT(result.path->saddleForce(result.max_energy_image), tolerance);
+    EXPECT_GE(result.path->saddleForce(climbing), tolerance);
+}
+
+// Bead 1 climbs. After one step bead 2 is higher and already under the
+// force tolerance, while bead 1 is not. auto is the max-atom norm.
+TEST(GPNEBTest, TrueSurfaceClimbStopsOnTheClimbingBeadNotTheEnergyMaximum)
+{
+    expectClimbStopWaitsForTheClimbingBead(gpr::neb::NEBMode::Standard);
+}
+
+TEST(GPNEBTest, GpBandClimbStopsOnTheClimbingBeadNotTheEnergyMaximum)
+{
+    expectClimbStopWaitsForTheClimbingBead(gpr::neb::NEBMode::GP_LOCAL);
+}
+
+// After the step the climbing bead is under the tolerance and a different
+// bead is the energy maximum, still above it. The stop is the climbing
+// bead's force. It does not wait for that maximum, and it does not
+// measure the band again.
+TEST(GPNEBTest, ClimbStopsWhenTheClimbingBeadIsAlreadyUnderTolerance)
+{
+    constexpr double tolerance = 0.05;
+    auto evaluations = std::make_shared<int>(0);
+    auto stepped_evaluations = std::make_shared<int>(0);
+    const gpr::neb::NEBOracle oracle =
+        [evaluations, stepped_evaluations](const Eigen::VectorXd& x)
+            -> std::pair<double, Eigen::VectorXd> {
+        ++*evaluations;
+        const int bead = static_cast<int>(std::lround(x(0)));
+        const bool stepped = std::abs(x(1)) > 1e-8;
+        if (stepped) ++*stepped_evaluations;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(x.size());
+        if (bead <= 0 || bead >= 3) return {0.0, gradient};
+        if (!stepped) {
+            gradient(1) = 0.20;
+            return {bead == 1 ? 5.0 : 4.0, gradient};
+        }
+        if (bead == 1) {
+            gradient(1) = 0.02;
+            return {1.0, gradient};
+        }
+        gradient(1) = 0.20;
+        return {6.0, gradient};
+    };
+    gpr::neb::GPNEBConfig config = splitClimbConfig(gpr::neb::NEBMode::Standard);
+    config.force_stop_certificate = false;
+    const int before = *evaluations;
+    const auto result = gpr::neb::gpNEB(
+        oracle, config.initial_path.row(0).transpose(),
+        config.initial_path.row(config.initial_path.rows() - 1).transpose(),
+        config.initial_path.rows(), config);
+    ASSERT_NE(result.path, nullptr);
+    int climbing = -1;
+    for (int i = 1; i < result.path->numImages() - 1; ++i) {
+        if (result.path->image(i).is_climbing) climbing = i;
+    }
+    const int highest = result.path->highestEnergyImageIndex();
+    EXPECT_TRUE(result.converged);
+    EXPECT_EQ(climbing, 1);
+    EXPECT_EQ(highest, 2);
+    EXPECT_EQ(result.max_energy_image, climbing);
+    EXPECT_LT(result.path->saddleForce(climbing), tolerance);
+    EXPECT_GE(result.path->saddleForce(highest), tolerance);
+    // One measurement of the two interior beads after the step. A second
+    // pass would be the search continuing past the converged climb.
+    EXPECT_EQ(*stepped_evaluations, 2) << "oracle calls " << (*evaluations - before);
+    EXPECT_EQ(result.oracle_calls_validation, 0);
 }
 
 }  // namespace

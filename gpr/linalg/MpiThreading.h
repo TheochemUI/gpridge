@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem
+// Copyright (c) gpridge developers
 #pragma once
 
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)

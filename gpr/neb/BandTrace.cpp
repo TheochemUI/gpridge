@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 
 #include "BandTrace.h"
 
@@ -34,10 +34,15 @@ OieBandTraceRecord captureOieBandTrace(
             const double force = path.nebForce(i).norm();
             rec.neb_force_norm[i] = std::isfinite(force) ? force : 0.0;
         }
-        if (con_geometry)
+        if (con_geometry) {
             rec.positions[i].assign(
                 image.positions.data(),
                 image.positions.data() + image.positions.size());
+            rec.gradients.resize(count);
+            rec.gradients[i].assign(
+                image.gradient.data(),
+                image.gradient.data() + image.gradient.size());
+        }
     }
     rec.global_posterior_variance.R = rec.global_posterior_mean.R;
     gp.calculatePotentialDispatched(rec.global_posterior_mean);

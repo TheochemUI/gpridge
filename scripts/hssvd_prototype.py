@@ -4,7 +4,7 @@
 # dependencies = ["numpy>=1.26", "scipy>=1.11"]
 # ///
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Theochem @ Haskoli Islands
+# Copyright (c) gpridge developers
 #
 # HS-SVD stable-basis PROTOTYPE for the Gaussian / squared-exponential kernel,
 # validated numerically before the C++ port: proves cond(working matrix) drops

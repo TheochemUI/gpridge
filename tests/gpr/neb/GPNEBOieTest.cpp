@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2022 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 #include <gtest/gtest.h>
@@ -8903,6 +8903,75 @@ TEST(GPNEBTest, BandDiscretizationCertificateExplainsCurvatureLeak)
                                              /*radial_force=*/0.3);
     EXPECT_FALSE(gpr::neb::detail::bandDiscretizationCertificateHolds(
         off_path, /*force_tol=*/0.05));
+}
+
+TEST(GPNEBTest, BandDiscretizationCertificateReportsTheFailingNeighbour)
+{
+    // One neighbour sits on a sharp kink with a force along the chord
+    // bisector: its leak is large and its residual is zero. The other is
+    // straight and carries a perpendicular force above the tolerance, so
+    // its own leak cannot explain it. Pairing the larger leak with the
+    // larger residual would make residual < leak + tol while the
+    // certificate fails. The reported pair is the neighbour that fails.
+    const int dof = 2;
+    Eigen::VectorXd a(dof), b(dof);
+    a << 0.0, 0.0;
+    b << 4.0, 0.0;
+    gpr::neb::NEBPath path(a, b, 3, 0.1);
+    // Images 0..4. Climbing image 2 is the energy peak. Image 1 is
+    // pulled off the line so the chords there turn; image 3 stays
+    // colinear.
+    for (int i = 0; i < 5; ++i) {
+        Eigen::VectorXd p(dof);
+        p << static_cast<double>(i), (i == 1) ? 1.0 : 0.0;
+        path.image(i).positions = p;
+        path.image(i).energy = (i == 2) ? 1.0 : 0.0;
+        path.image(i).gradient = Eigen::VectorXd::Zero(dof);
+        path.image(i).evaluated = true;
+    }
+    // Force at the kink along the bisector, magnitude 3. Force at the
+    // straight neighbour perpendicular to the band, magnitude 0.2.
+    {
+        Eigen::VectorXd along = path.image(2).positions - path.image(0).positions;
+        along.normalize();
+        path.image(1).gradient = -3.0 * along;
+    }
+    path.image(3).gradient(1) = 0.2;
+    path.computeNEBForces();
+    ASSERT_EQ(path.highestEnergyImageIndex(), 2);
+    const double tol = 0.05;
+    const auto report =
+        gpr::neb::detail::bandDiscretizationCertificateReport(path, tol);
+    EXPECT_TRUE(report.evaluated);
+    EXPECT_FALSE(report.holds);
+    EXPECT_EQ(report.worst_image, 3);
+    EXPECT_GT(report.residual_max, report.leak_max + tol);
+}
+
+TEST(GPNEBTest, OnPathLeakScalesWithForceAndTheUnexplainedPartDoesNot)
+{
+    // The printed leak is |F_along| tan(phi/2), so it grows when the
+    // neighbour's slope does. An image whose force is parallel to the
+    // true tangent of a circular arc stays explained at every magnitude:
+    // residual - leak does not grow with the force, and the certificate
+    // holds even when the leak exceeds the tolerance.
+    const double delta = 0.4;
+    const double tol = 0.05;
+    double previous_leak = 0.0;
+    for (double magnitude: {1.0, 8.0}) {
+        gpr::neb::NEBPath path = makeArcBand(2.0, delta, magnitude, 0.0);
+        const auto report =
+            gpr::neb::detail::bandDiscretizationCertificateReport(path, tol);
+        EXPECT_TRUE(report.holds) << "magnitude " << magnitude;
+        EXPECT_GT(report.leak_max, previous_leak);
+        // The leak grows with the along-tangent force. The part the
+        // turning angle does not explain does not: a larger slope is not
+        // by itself a failure.
+        const double unexplained = report.residual_max - report.leak_max;
+        EXPECT_LT(unexplained, tol) << "magnitude " << magnitude;
+        previous_leak = report.leak_max;
+    }
+    EXPECT_GT(previous_leak, tol);
 }
 
 TEST(GPNEBTest, BandDiscretizationCertificateRefusesLeakAboveTolerance)

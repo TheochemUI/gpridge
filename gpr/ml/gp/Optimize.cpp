@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 // Hyperparameter optimisation entrypoints (SCG warm-start, monitor /
@@ -29,6 +29,7 @@
 
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../linalg/TeamFactor.h"
+#include "../../numerics/DecisionBand.h"
 #include "../PhaseTimers.h"
 #include "../../auxiliary/ForceNorm.h"
 #include "Helpers.h"
@@ -3294,7 +3295,11 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
     if (shift_norm_out != nullptr) *shift_norm_out = shift_norm;
     last_stationarity_shift_ = shift_norm;
     last_stationarity_threshold_ = skip_threshold;
-    if (!std::isfinite(shift_norm) || !(shift_norm < skip_threshold)) {
+    // A Newton step within sqrt(eps) of the skip threshold is the
+    // curvature probe's own rounding. Hold theta instead of launching
+    // a refit that would move the length scales by a last bit.
+    if (!std::isfinite(shift_norm) ||
+        gpr::numerics::exceedsThreshold(shift_norm, skip_threshold)) {
         // The optimum moved. The predicted shift is the Newton step of
         // the cached objective model at the new data: take it on descent
         // as the optimizer's warm start. One accepted step is not a fit:

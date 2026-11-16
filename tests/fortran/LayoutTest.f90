@@ -1,5 +1,5 @@
 ! SPDX-License-Identifier: MIT
-! Copyright (c) 2026 Theochem @ Haskoli Islands
+! Copyright (c) gpridge developers
 !
 ! Every bind(C) type of the module has the size of its C struct and the
 ! offset of its last member, as the C compiler lays them out
@@ -80,6 +80,10 @@ program layout_test
   type(DimerReport), target :: dimer_report
   type(NEBReport), target :: neb_report
   type(OCINEBConfig), target :: oci
+  type(LocalBandConfig), target :: local
+  type(LocalBandConfig) :: library_local
+  type(PeriodicBandConfig), target :: periodic
+  type(PeriodicBandConfig) :: library_periodic
 
   call compare('gpr_atoms_config_t', 0_c_int, c_sizeof(atoms), &
       offset_of(c_loc(atoms), c_loc(atoms%actdist_fro)))
@@ -94,9 +98,13 @@ program layout_test
   call compare('gpr_dimer_report_t', 5_c_int, c_sizeof(dimer_report), &
       offset_of(c_loc(dimer_report), c_loc(dimer_report%certified)))
   call compare('gpr_neb_report_t', 6_c_int, c_sizeof(neb_report), &
-      offset_of(c_loc(neb_report), c_loc(neb_report%mmf_bursts)))
+      offset_of(c_loc(neb_report), c_loc(neb_report%n_certificate_calls)))
   call compare('gpr_ocineb_config_t', 7_c_int, c_sizeof(oci), &
       offset_of(c_loc(oci), c_loc(oci%max_burst_displacement)))
+  call compare('gpr_local_band_config_t', 8_c_int, c_sizeof(local), &
+      offset_of(c_loc(local), c_loc(local%certificate_step)))
+  call compare('gpr_periodic_band_config_t', 9_c_int, c_sizeof(periodic), &
+      offset_of(c_loc(periodic), c_loc(periodic%convergence_norm)))
   if (mismatches /= 0) error stop 'bind(C) layouts differ from the C structs'
 
   ! The variables above still hold their default initialization.
@@ -287,6 +295,40 @@ program layout_test
       call drift('OCINEBConfig%perturb_along_tangent')
   if (oci%max_burst_displacement /= library_oci%max_burst_displacement) &
       call drift('OCINEBConfig%max_burst_displacement')
+
+  library_local = gpr_local_band_config_defaults()
+  if (local%fraction /= library_local%fraction) &
+      call drift('LocalBandConfig%fraction')
+  if (local%window /= library_local%window) &
+      call drift('LocalBandConfig%window')
+  if (local%pair_cutoff /= library_local%pair_cutoff) &
+      call drift('LocalBandConfig%pair_cutoff')
+  if (local%phase /= library_local%phase) &
+      call drift('LocalBandConfig%phase')
+  if (local%force_stop_certificate /= library_local%force_stop_certificate) &
+      call drift('LocalBandConfig%force_stop_certificate')
+  if (local%certificate_step /= library_local%certificate_step) &
+      call drift('LocalBandConfig%certificate_step')
+
+  library_periodic = gpr_periodic_band_config_defaults()
+  if (periodic%fmax /= library_periodic%fmax) &
+      call drift('PeriodicBandConfig%fmax')
+  if (periodic%spring_constant /= library_periodic%spring_constant) &
+      call drift('PeriodicBandConfig%spring_constant')
+  if (periodic%max_move /= library_periodic%max_move) &
+      call drift('PeriodicBandConfig%max_move')
+  if (periodic%steps /= library_periodic%steps) &
+      call drift('PeriodicBandConfig%steps')
+  if (periodic%climb /= library_periodic%climb) &
+      call drift('PeriodicBandConfig%climb')
+  if (periodic%initial /= library_periodic%initial) &
+      call drift('PeriodicBandConfig%initial')
+  if (periodic%seed /= library_periodic%seed) &
+      call drift('PeriodicBandConfig%seed')
+  if (periodic%verbose /= library_periodic%verbose) &
+      call drift('PeriodicBandConfig%verbose')
+  if (periodic%convergence_norm /= library_periodic%convergence_norm) &
+      call drift('PeriodicBandConfig%convergence_norm')
 
   ! DimerConfig: the initializers against gpr_dimer_config_defaults().
   library_dimer = gpr_dimer_config_defaults()

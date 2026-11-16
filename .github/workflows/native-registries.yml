@@ -1,0 +1,242 @@
+name: native registries
+
+on:
+  push:
+  pull_request:
+
+# Build and smoke-test the native packages. Nothing here publishes.
+permissions:
+  contents: read
+
+concurrency:
+  group: native-registries-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  c-cpp:
+    name: pkg-config and CMake
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compilers and linear algebra
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gfortran liblapack-dev libblas-dev \
+            libeigen3-dev ninja-build pkg-config cmake python3 python3-pip \
+            python3-dev clang libclang-dev git curl ca-certificates binutils
+          python3 -m pip install 'meson>=1.8' ninja
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Configure and build the C library
+        run: |
+          export PATH="${HOME}/.local/bin:${PATH}"
+          export CC=gcc CXX=g++ FC=gfortran
+          export CMAKE_PREFIX_PATH=/usr/share/eigen3${CMAKE_PREFIX_PATH:+:${CMAKE_PREFIX_PATH}}
+          meson setup builddir \
+            --prefix=/usr/local \
+            --buildtype=release \
+            -Dwith_tests=false \
+            -Dwith_drivers=disabled \
+            -Dwith_python=false \
+            -Duse_hdf5=false \
+            -Duse_capnp=false \
+            -Duse_chemfiles=false \
+            -Duse_highs=false \
+            -Duse_ceres=false \
+            -Duse_openblas=false \
+            -Duse_openmp=false \
+            -Duse_mpi=false \
+            -Duse_readcon=false \
+            -Duse_readcon_db=disabled \
+            -Duse_rgmin=disabled \
+            -Duse_anneal=disabled \
+            -Duse_highway=disabled \
+            -Duse_featomic=disabled \
+            -Duse_stdpar=disabled \
+            -Dsimd_baseline=
+          meson compile -C builddir
+
+      - name: Install and build the C examples
+        run: |
+          export PATH="${HOME}/.local/bin:${PATH}"
+          sh tests/cinstall/smoke.sh "$(command -v meson)" builddir .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gpr-optim-prefix
+          path: builddir/cinstall-root
+          if-no-files-found: error
+
+  fortran-fpm:
+    name: Fortran fpm
+    runs-on: ubuntu-latest
+    needs: c-cpp
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fortran compiler and fpm
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gfortran liblapack-dev libblas-dev pkg-config curl ca-certificates binutils
+          curl -fsSL -o /tmp/fpm \
+            https://github.com/fortran-lang/fpm/releases/download/v0.13.0/fpm-0.13.0-linux-x86_64-gcc-12
+          install -m 755 /tmp/fpm /usr/local/bin/fpm
+          fpm --version
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: gpr-optim-prefix
+          path: cinstall-root
+
+      - name: Build, test, and install the fpm package
+        run: |
+          set -eux
+          pc=$(find cinstall-root -name gpr_optim.pc -print -quit)
+          test -n "${pc}"
+          libdir=$(PKG_CONFIG_PATH="$(dirname "${pc}")" pkg-config --define-prefix --variable=libdir gpr_optim)
+          export LIBRARY_PATH="${libdir}${LIBRARY_PATH:+:${LIBRARY_PATH}}"
+          export LD_LIBRARY_PATH="${libdir}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+          # Transitive run paths recorded in the staged library (OpenBLAS, gfortran).
+          for dir in $(readelf -d "${libdir}"/libgpr_optim.so | sed -n 's/.*(R\(UN\)\{0,1\}PATH).*\[\(.*\)\]/\2/p' | tr ':' ' '); do
+            case ${dir} in
+              /*) export LD_LIBRARY_PATH="${LD_LIBRARY_PATH}:${dir}" ;;
+            esac
+          done
+          fpm build
+          fpm test
+          fpm install --prefix "${PWD}/fpm-prefix"
+          mod=$(find fpm-prefix -name 'gpr_optim.mod' -print -quit)
+          test -n "${mod}"
+          echo "installed ${mod}"
+
+  rust-sys:
+    name: Rust gpr_optim-sys
+    runs-on: ubuntu-latest
+    needs: c-cpp
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: libclang and pkg-config
+        run: sudo apt-get update && sudo apt-get install -y pkg-config clang libclang-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: gpr-optim-prefix
+          path: cinstall-root
+
+      - name: cargo test the sys crate
+        working-directory: rust/gpr_optim-sys
+        run: |
+          set -eux
+          pc=$(find "${GITHUB_WORKSPACE}/cinstall-root" -name gpr_optim.pc -print -quit)
+          test -n "${pc}"
+          libdir=$(PKG_CONFIG_PATH="$(dirname "${pc}")" pkg-config --define-prefix --variable=libdir gpr_optim)
+          export PKG_CONFIG_PATH="$(dirname "${pc}")"
+          export LD_LIBRARY_PATH="${libdir}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+          for dir in $(readelf -d "${libdir}"/libgpr_optim.so | sed -n 's/.*(R\(UN\)\{0,1\}PATH).*\[\(.*\)\]/\2/p' | tr ':' ' '); do
+            case ${dir} in
+              /*) export LD_LIBRARY_PATH="${LD_LIBRARY_PATH}:${dir}" ;;
+            esac
+          done
+          cargo test --locked
+
+  r-package:
+    name: R package
+    runs-on: ubuntu-latest
+    needs: c-cpp
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: R and the Fortran runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y r-base r-base-dev r-cran-testthat \
+            gfortran liblapack3 libblas3 libgfortran5 pkg-config binutils
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: gpr-optim-prefix
+          path: cinstall-root
+
+      - name: R CMD build and R CMD check --as-cran
+        run: |
+          set -eux
+          pc=$(find cinstall-root -name gpr_optim.pc -print -quit)
+          test -n "${pc}"
+          export PKG_CONFIG_PATH="$(dirname "${pc}")"
+          libdir=$(pkg-config --define-prefix --variable=libdir gpr_optim)
+          export LD_LIBRARY_PATH="${libdir}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+          for dir in $(readelf -d "${libdir}"/libgpr_optim.so | sed -n 's/.*(R\(UN\)\{0,1\}PATH).*\[\(.*\)\]/\2/p' | tr ':' ' '); do
+            case ${dir} in
+              /*) export LD_LIBRARY_PATH="${LD_LIBRARY_PATH}:${dir}" ;;
+            esac
+          done
+          R CMD build r/gpridge
+          R CMD check --as-cran gpridge_*.tar.gz
+
+  julia-package:
+    name: Julia package
+    runs-on: ubuntu-latest
+    needs: c-cpp
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fortran runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gfortran liblapack3 libblas3 libgfortran5 pkg-config binutils
+
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: "1.10"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: gpr-optim-prefix
+          path: cinstall-root
+
+      - name: Pkg.test
+        working-directory: julia/GPRidge.jl
+        run: |
+          set -eux
+          pc=$(find "${GITHUB_WORKSPACE}/cinstall-root" -name gpr_optim.pc -print -quit)
+          test -n "${pc}"
+          export PKG_CONFIG_PATH="$(dirname "${pc}")"
+          libdir=$(pkg-config --define-prefix --variable=libdir gpr_optim)
+          export LD_LIBRARY_PATH="${libdir}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+          for dir in $(readelf -d "${libdir}"/libgpr_optim.so | sed -n 's/.*(R\(UN\)\{0,1\}PATH).*\[\(.*\)\]/\2/p' | tr ':' ' '); do
+            case ${dir} in
+              /*) export LD_LIBRARY_PATH="${LD_LIBRARY_PATH}:${dir}" ;;
+            esac
+          done
+          julia --project=. -e 'using Pkg; Pkg.test()'
+
+  conda:
+    name: conda-forge recipe
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install rattler-build
+        run: |
+          curl -fsSL -o /tmp/rattler-build \
+            https://github.com/prefix-dev/rattler-build/releases/download/v0.80.1/rattler-build-x86_64-unknown-linux-musl
+          install -m 755 /tmp/rattler-build /usr/local/bin/rattler-build
+          rattler-build --version
+
+      - name: Build and test the recipe locally
+        run: |
+          rattler-build build \
+            --recipe packaging/conda \
+            --channel conda-forge \
+            --output-dir "${RUNNER_TEMP}/rattler-output"

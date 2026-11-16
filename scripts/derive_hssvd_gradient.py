@@ -4,7 +4,7 @@
 # dependencies = ["sympy>=1.12", "numpy>=1.26"]
 # ///
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Theochem @ Haskoli Islands
+# Copyright (c) gpridge developers
 #
 # Hilbert-Schmidt SVD (HS-SVD) "stable basis" for the gradient-enhanced
 # squared-exponential / Gaussian kernel -- the math foundation for the

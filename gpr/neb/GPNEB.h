@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2022 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 /**
@@ -63,8 +63,9 @@ enum class NEBMode {
     OIE,       // One Image Evaluated per iteration (GP-accelerated)
     GP_AIE,    // GP inner relaxation, then oracle every interior image.
     GP_OIE,  // GP inner relaxation, then one oracle eval at the selected image.
-    GP_LOCAL,  // True-force band steps; a Cartesian GP over the atoms that
-               // carry the path motion polishes them between oracle sweeps.
+    GP_LOCAL,  // Band relaxed on a pair-additive spline baseline of the
+               // whole system plus a Cartesian GP residual over the atoms
+               // that carry the path motion; one image measured per round.
 };
 
 /**
@@ -828,6 +829,11 @@ struct GPNEBConfig {
     /// the force tolerance as well (stricter than the eight-image reference
     /// band, which carries the same leak); the leak is always reported.
     bool band_leak_bound = false;
+    /// Re-climb the lowest certified image when the max band force makes
+    /// no progress of one force tolerance. The quiet window is the longer
+    /// of the ordered image pairs and the polished subspace. On by default
+    /// for every band mode.
+    bool band_stall = true;
     // -- GP_LOCAL: local Cartesian polish between true-force band steps --
     // Atoms whose endpoint displacement reaches this fraction of the largest
     // endpoint displacement form the polished set.
@@ -901,6 +907,10 @@ struct GPNEBConfig {
     // Measure every image after each polish instead of one image per
     // outer iteration.
     bool gp_local_sweep = false;
+    // Internal. A local band that stopped above the tolerance is searched
+    // once more with substrate atoms sprung by the pair-model load. Not a
+    // user setting: the first search leaves it false.
+    bool gp_local_carry_springs = false;
     double lbfgs_max_move = 0.1;  // GP-OIE band L-BFGS max per-atom
                                   // Cartesian displacement, Angstrom.
                                   // Unweighted: not eOn's mass-weighted
@@ -1730,11 +1740,14 @@ enum class OieRelaxationRestartSource {
                                                    int image_idx,
                                                    double tangential_force);
 
-/// Constant-free band-resolution certificate: both CI-adjacent images carry
-/// a chord-perpendicular true-force residual (max component) no larger than
-/// the chord discretization leak plus the per-component convergence
-/// tolerance. Replaces the measured
-/// band_certificate_force_scale tier when that scale is non-positive.
+/// Constant-free band-resolution certificate. Both neighbours of the
+/// climbing image carry a chord-perpendicular true force, in the same
+/// norm the search stops on, no larger than the chord-discretization
+/// leak in that norm plus the convergence tolerance. The leak is
+/// tan(phi/2) times the along-chord force: a force parallel to the true
+/// tangent projects onto the chord as cos(phi/2) along and sin(phi/2)
+/// across. Replaces the measured band_certificate_force_scale tier when
+/// that scale is non-positive.
 /// @p bound_leak adds the condition leak <= force_tol at both neighbours:
 /// stricter than the reference CI-NEB, whose eight-image band carries the
 /// same leak, so it is off unless asked for (--band-leak-bound).
@@ -1742,9 +1755,12 @@ enum class OieRelaxationRestartSource {
                                                       double force_tol,
                                                       bool bound_leak = false);
 
-/// The quantities behind bandDiscretizationCertificateHolds, for reporting:
-/// the larger chord leak and the larger chord-perpendicular residual over
-/// the two climbing-image neighbours, and which neighbour set them.
+/// The quantities behind bandDiscretizationCertificateHolds, for reporting.
+/// leak_max and residual_max belong to the same neighbour: the one whose
+/// unexplained perpendicular force (residual - leak) is larger. The leak
+/// is |F_along| tan(phi/2) on the band tangent, so it scales with the
+/// slope left at that neighbour when the climb stops; the decision is
+/// residual - leak against the tolerance, not the leak against it.
 struct BandDiscretizationCertificate {
     bool evaluated = false;  ///< a climbing image with two neighbours existed
     bool holds = false;
@@ -1888,6 +1904,19 @@ refreshOieClimbingImageMarkerAndResetHistory(bool ci_active, NEBPath& path,
 [[nodiscard]] bool bandBracketsSaddle(const NEBPath& path);
 
 [[nodiscard]] int activeClimbingMarkerIndex(const NEBPath& path);
+
+/// Bead the climbing-image stop names.
+///
+/// The installed marker is the image whose parallel force is inverted.
+/// A step can move the energy maximum onto a neighbour while that
+/// marker is unchanged. With no marker, the highest-energy image
+/// remains the candidate.
+[[nodiscard]] inline int climbingStopImage(const NEBPath& path)
+{
+    const int climbing = activeClimbingMarkerIndex(path);
+    if (climbing > 0 && climbing < path.numImages() - 1) return climbing;
+    return path.highestEnergyImageIndex();
+}
 
 [[nodiscard]] int selectOieClimbingImageIndex(bool ci_active,
                                               const NEBPath& path);
@@ -2823,6 +2852,20 @@ struct OffBandResidualGuard {
 
 bool restoreObservedImageIfPresent(const gpr::Observation& obs, Image& image);
 
+/// Copy the oracle row measured at this image's current positions onto the
+/// image. A gradient stored from another geometry is not that force.
+bool adoptMeasuredOracleRow(NEBPath& path, int index,
+                            const gpr::Observation& measured, double* force);
+
+/// True when the oracle row at the image's current positions is at or below
+/// `tolerance` in the path's stopping norm. No row at those positions is not
+/// a pass: the stored gradient may belong to a step that was not returned.
+bool measuredForceBelowFinalTolerance(NEBPath& path, int index,
+                                      double tolerance,
+                                      bool require_energy_bracket,
+                                      const gpr::Observation& measured,
+                                      double* force);
+
 /// Refresh one image for surrogate relaxation or for measured-band assessment.
 bool refreshOieImage(Image& image, const gpr::Observation& observations,
                      bool preserve_evaluated,
@@ -3443,6 +3486,9 @@ struct GPNEBResult {
     int fixed_theta_refreshes = 0;
     int outer_iterations = 0;
     int max_energy_image = 0;
+    /// Oracle force, in the stopping norm, at the geometry in
+    /// `max_energy_image`. Quiet NaN until that geometry has a row.
+    double returned_true_force = std::numeric_limits<double>::quiet_NaN();
     // Forward barrier: E_saddle - E_reactant (image[0]).
     double barrier_energy = 0.0;
     // Reverse barrier: E_saddle - E_product (image[N-1]). For

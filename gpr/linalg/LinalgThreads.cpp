@@ -3,6 +3,7 @@
 
 #include <Eigen/Core>
 #include <atomic>
+#include <cstdlib>
 
 #include "LocalExecutor.h"
 #include "TileParallel.h"

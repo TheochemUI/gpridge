@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem
+// Copyright (c) gpridge developers
 
 #ifndef GPR_LINALG_MPI_COMMUNICATOR_H_
 #define GPR_LINALG_MPI_COMMUNICATOR_H_

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 // The configured linear algebra thread count must not change the bits of a
@@ -205,9 +205,10 @@ int checkPanelSolves()
 
 int main()
 {
+    int failures = 0;
     std::srand(7);
     const Results reference = evaluate(1);
-    int failures = checkTileParallel() + checkPanelSolves();
+    failures += checkTileParallel() + checkPanelSolves();
     for (int threads: {2, 4, 8}) {
         std::srand(7);
         const Results other = evaluate(threads);

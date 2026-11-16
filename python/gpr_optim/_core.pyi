@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Theochem @ Háskóli Íslands
+# Copyright (c) gpridge developers
 # See LICENSE for details.
 
 # Type stubs for the nanobind-bound _core module. Hand-curated to cover
@@ -70,6 +70,12 @@ class NEBMode(IntEnum):
     OIE = 2
     GP_AIE = 3
     GP_OIE = 4
+    GP_LOCAL = 5
+
+class ConvergenceNorm(IntEnum):
+    L2 = 0
+    LINF = 1
+    MAX_FORCE_ON_ATOM = 2
 
 class AcquisitionType(IntEnum):
     MaxForce = 1
@@ -546,6 +552,41 @@ class GPNEBConfig:
     use_ls_prior: bool
     principled_nugget: bool
     kappa_max: float
+    convergence_force_norm: ConvergenceNorm | None
+    spring_constant_min: float
+    cell: list[float]
+    atomic_numbers: list[int]
+    frozen_positions: NDArray[np.float64]
+    frozen_atomic_numbers: list[int]
+    moving_atoms: list[bool]
+    gp_local_fraction: float
+    gp_local_radius: float
+    gp_local_window: int
+    gp_local_trust: float
+    gp_local_inner_max: int
+    gp_local_refit_iters: int
+    gp_local_inner_tol_factor: float
+    gp_local_phase: bool
+    gp_local_refit_every: int
+    gp_local_noise: float
+    gp_local_pair_cutoff: float
+    gp_local_pair_spacing: float
+    gp_local_far_trust: float
+    gp_local_far_refresh: float
+    gp_local_initial_sweep: bool
+    gp_local_batch: int
+    gp_local_batch_growth: int
+    gp_local_batch_max: int
+    gp_local_sweep_images: int
+    gp_local_jacobi: bool
+    gp_local_grow_radius: float
+    gp_local_safeguard: bool
+    gp_local_keep_memory: bool
+    gp_local_residual: bool
+    gp_local_pair_split: float
+    gp_local_pair_tail_refresh: float
+    gp_local_cycles: int
+    gp_local_sweep: bool
     gp_setup: Callable[..., None] | None
 
     def __init__(self) -> None: ...
@@ -593,7 +634,21 @@ class GPNEBResult:
     @property
     def oracle_calls_validation(self) -> int: ...
     @property
-    def oracle_calls_to_convergence(self) -> int: ...
+    def oracle_calls_to_convergence(self) -> int:
+        """Oracle evaluations of the search. The index certificate is not included."""
+        ...
+    @property
+    def certified(self) -> bool:
+        """True when the band index certificate holds."""
+        ...
+    @property
+    def index(self) -> int:
+        """Negative-mode count of the band index certificate."""
+        ...
+    @property
+    def n_certificate_calls(self) -> int:
+        """Oracle evaluations the certificate spent, separate from the search."""
+        ...
     @property
     def outer_iterations(self) -> int: ...
     @property
@@ -604,7 +659,6 @@ class GPNEBResult:
     def max_force_history(self) -> list[float]: ...
     @property
     def path(self) -> NEBPath | None: ...
-
     def image_energies(self) -> NDArray[np.float64]: ...
     def image_positions(self, i: int) -> NDArray[np.float64]: ...
 
@@ -623,6 +677,23 @@ class OCINEBResult:
     def mmf_bursts(self) -> int: ...
     @property
     def barrier_energy(self) -> float: ...
+
+class PeriodicBandDefaults:
+    """Defaults of the periodic local band, shared with the C API."""
+
+    n_images: int
+    fmax: float
+    steps: int
+    max_move: float
+    spring_constant: float
+    climb: bool
+    seed: int
+    verbose: bool
+    config: GPNEBConfig
+
+def periodic_band_defaults() -> PeriodicBandDefaults:
+    """The periodic local band defaults."""
+    ...
 
 def gp_neb(
     oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],

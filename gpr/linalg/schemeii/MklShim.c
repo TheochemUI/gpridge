@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* Copyright (c) 2026 Theochem */
+/* Copyright (c) gpridge developers */
 
 /* A shared object whose only content is its dependency list: the MKL LP64
  * interface, sequential threading and core libraries. The CPU Scheme II

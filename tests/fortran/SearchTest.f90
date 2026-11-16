@@ -1,5 +1,5 @@
 ! SPDX-License-Identifier: MIT
-! Copyright (c) 2026 Theochem @ Haskoli Islands
+! Copyright (c) gpridge developers
 !
 ! Searches through the Fortran module: a Muller-Brown NEB and a dimer on a
 ! two-atom bond with Fortran callbacks, runtime configuration errors as

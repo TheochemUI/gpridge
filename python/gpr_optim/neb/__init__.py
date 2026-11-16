@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Theochem @ Háskóli Íslands
+# Copyright (c) gpridge developers
 # See LICENSE for details.
 
 """GPNEB driver. Uses a `GaussianProcess` (does not own it).
@@ -13,5 +13,6 @@ refinement.
 """
 
 from gpr_optim.neb._driver import GPNEB
+from gpr_optim.neb._local import GPLocalBand, search_local
 
-__all__ = ["GPNEB"]
+__all__ = ["GPNEB", "GPLocalBand", "search_local"]

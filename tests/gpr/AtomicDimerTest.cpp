@@ -3173,9 +3173,11 @@ void AtomicDimerTest::verifyMeasuredTrustBoundaryRequestsOracle()
     const double displacement = (action.trial_positions - midpoint.R).norm();
     EXPECT_GT(displacement, 0.0);
     EXPECT_LE(displacement, dimer.measured_trial_trust_->radius() + 1e-12);
-    EXPECT_EQ(action.proposal_action,
+    // The clip lands on a row the fit already resolves. The radius does
+    // not by itself request an oracle; an unresolved clip still does.
+    EXPECT_NE(action.proposal_action,
               atmd::DimerProposalGlobalizationAction::OracleTrustedTrial);
-    EXPECT_EQ(action.residual_action,
+    EXPECT_NE(action.residual_action,
               atmd::DimerResidualGlobalizationAction::OracleTrustedTrial);
 }
 
@@ -5116,7 +5118,17 @@ void AtomicDimerTest::verifyAnalyticHessianRotation()
     plane << seed, tangent;
     hplane << hseed, htangent;
     const Eigen::Matrix2d projected = plane.transpose() * hplane;
-    EXPECT_NEAR(projected(0, 1), projected(1, 0), 1e-10);
+    // The off-diagonal pair is two Hessian-vector products. Each product
+    // sums one kernel term per training row and coordinate, and the
+    // symmetry residual scales with the entry, one ulp per addend of
+    // both products, not with a fixed absolute cutoff.
+    const double entry = std::max(std::abs(projected(0, 1)),
+                                   std::abs(projected(1, 0)));
+    const double addends = 2.0 * static_cast<double>(training.R.rows()) *
+                           static_cast<double>(plane.rows());
+    EXPECT_NEAR(projected(0, 1), projected(1, 0),
+                entry * std::numeric_limits<double>::epsilon() * addends *
+                    addends);
     Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> eig(projected);
     ASSERT_EQ(eig.info(), Eigen::Success);
     const Eigen::VectorXd expected = plane * eig.eigenvectors().col(0);
@@ -5619,6 +5631,22 @@ TEST(DimerRelaxationCycleCertificateTest, PeriodOneAtCoordinateResolution)
     EXPECT_TRUE(cert.terminate);
     EXPECT_EQ(cert.kind, atmd::DimerRelaxationCycleKind::PeriodOne);
     EXPECT_TRUE(cert.retain_current);
+}
+
+TEST(DimerRelaxationCycleCertificateTest, RepeatedTrustStepStopsBeforeTheCycleCloses)
+{
+    // A limited step the surrogate repeats. The geometries are still
+    // distinct, so the coordinate cycle has not closed, and another
+    // iteration would rebuild the same posterior.
+    gpr::Coord step(1, 3);
+    step << 0.05, 0.0, 0.0;
+    EXPECT_TRUE(atmd::repeatedProjectedTrustStep(step, -13.1458, step, -13.1458));
+    gpr::Coord shifted = step;
+    shifted(0) += 1.0e-4;
+    EXPECT_FALSE(
+        atmd::repeatedProjectedTrustStep(shifted, -13.1458, step, -13.1458));
+    EXPECT_FALSE(
+        atmd::repeatedProjectedTrustStep(step, -11.0, step, -13.1458));
 }
 
 TEST(DimerRelaxationCycleCertificateTest, PeriodTwoSelectsLowerForceMember)
@@ -13152,6 +13180,52 @@ TEST_F(AtomicDimerTest, StopsAtTheFirstInToleranceTrueForce)
     EXPECT_TRUE(dimer.getConverged()) << output;
     EXPECT_TRUE(dimer.getFinalCoordOfMidPoint().isApprox(calls[under], 1e-12))
         << output;
+}
+
+TEST(ModelAgreementTrustDistanceTest, LengthScaleOpensOnlyInsideBothScales)
+{
+    EXPECT_DOUBLE_EQ(
+        atmd::modelAgreementTrustDistance(0.4, 1.2, 0.0, 0.05, 0.0, 0.05),
+        1.2);
+    EXPECT_DOUBLE_EQ(
+        atmd::modelAgreementTrustDistance(0.4, 1.2, 0.05, 0.05, 0.0, 0.05),
+        1.2);
+    EXPECT_DOUBLE_EQ(
+        atmd::modelAgreementTrustDistance(0.4, 1.2, 0.05 + 1e-9, 0.05, 0.0,
+                                          0.05),
+        0.4);
+    EXPECT_DOUBLE_EQ(
+        atmd::modelAgreementTrustDistance(0.4, 1.2, 0.0, 0.05, 0.06, 0.05),
+        0.4);
+    EXPECT_DOUBLE_EQ(atmd::modelAgreementTrustDistance(
+                         0.4, 1.2, std::numeric_limits<double>::quiet_NaN(),
+                         0.05, 0.0, 0.05),
+                     0.4);
+}
+
+TEST(MeasuredRadiusClipTest, ResolvedClipDoesNotRequestAnOracle)
+{
+    EXPECT_FALSE(atmd::measuredRadiusClipRequestsOracle(true, 0.00021, 1.345));
+    EXPECT_TRUE(atmd::measuredRadiusClipRequestsOracle(true, 12.3, 0.88));
+    EXPECT_FALSE(atmd::measuredRadiusClipRequestsOracle(false, 12.3, 0.88));
+    EXPECT_TRUE(atmd::measuredRadiusClipRequestsOracle(
+        true, std::numeric_limits<double>::quiet_NaN(), 1.0));
+}
+
+TEST(ResolvedLostProgressTest, ResolvedForceDoesNotRequestAnotherOracle)
+{
+    EXPECT_EQ(atmd::resolvedPointKeepsTheSurrogateWalk(
+                  atmd::DimerResidualGlobalizationAction::OracleTrustedTrial,
+                  9.4e-5, 1.79),
+              atmd::DimerResidualGlobalizationAction::AcceptTrial);
+    EXPECT_EQ(atmd::resolvedPointKeepsTheSurrogateWalk(
+                  atmd::DimerResidualGlobalizationAction::OracleTrustedTrial,
+                  12.3, 0.88),
+              atmd::DimerResidualGlobalizationAction::OracleTrustedTrial);
+    EXPECT_EQ(atmd::resolvedPointKeepsTheSurrogateWalk(
+                  atmd::DimerResidualGlobalizationAction::AcceptBacktrackedTrial,
+                  9.4e-5, 1.79),
+              atmd::DimerResidualGlobalizationAction::AcceptBacktrackedTrial);
 }
 
 } /* namespace tests */

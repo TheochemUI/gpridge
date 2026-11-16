@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem
+// Copyright (c) gpridge developers
 
 // The v1 training-product C ABI (TrainingProductApi.h) over the CPU Scheme II
 // engines, for programs that load a product library by path. GPR_SCHEME2

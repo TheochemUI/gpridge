@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 // Variance / variance-local / potential-local prediction. The MAP-path
@@ -61,6 +61,8 @@ void subtractCholeskyCrossCovariance(linalg::BackendContext& execution,
     }
 }
 
+}  // namespace
+
 Eigen::VectorXd applyStableBasisStatisticalInverse(const StableBasisND& basis,
                                                    const Eigen::VectorXd& rhs,
                                                    double noise)
@@ -85,9 +87,8 @@ Eigen::VectorXd applyStableBasisStatisticalInverse(const StableBasisND& basis,
 bool subtractStableBasisProjectedCrossCovariance(
     const StableBasisND& basis, const EigenMatrix& Kstar,
     const EigenMatrix& Kright, const EigenMatrix& prior,
-    const double total_sigma2, EigenMatrix& K_post,
-    bool contracted_mean = false, Eigen::Index left_queries = 1,
-    Eigen::Index right_queries = 1)
+    const double total_sigma2, EigenMatrix& K_post, bool contracted_mean,
+    Eigen::Index left_queries, Eigen::Index right_queries)
 {
     const Eigen::MatrixXd& psi = basis.leftSingularVectors();
     const Eigen::VectorXd& singular_values = basis.singularValues();
@@ -127,25 +128,21 @@ bool subtractStableBasisProjectedCrossCovariance(
         K_post.col(0).noalias() -= Kstar.transpose() * action;
         return K_post.allFinite();
     }
-    // Range term Z^T D Z with Z = Psi^T k*, complement term w_c R^T R with
-    // R = k* - Psi Z formed as residual VECTORS: the difference of squared
-    // norms cancels catastrophically when k* lies in the retained range,
-    // and w_c ~ 1/sigma2 would turn that rounding into negative variances.
-    using WideMatrix =
-        Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>;
-    // Channel-major query columns share a reference column. Their
-    // contrasts and spectral projections retain extended precision: both
-    // small retained singular values and the complement weight amplify
-    // errors rounded independently in nearby derivative columns.
+    // Range term Z^T D Z with Z = Psi^T k*, complement term w_c R^T R.
+    // The products are double GEMMs. A second projection puts an in-range
+    // query in the complement, so w_c does not turn one product rounding
+    // into a variance. A diagonal that is then negative by at most the
+    // prior's own ulp is the cancelled zero.
     const auto project = [&](const EigenMatrix& cross, Eigen::Index queries) {
-        WideMatrix contrasts = cross.cast<long double>();
+        EigenMatrix contrasts = cross;
         const bool centered = queries > 1 && cross.cols() % queries == 0;
         if (centered)
             for (Eigen::Index first = 0; first < cross.cols(); first += queries)
                 contrasts.middleCols(first + 1, queries - 1).colwise() -=
                     contrasts.col(first);
-        WideMatrix projected = psi.transpose().cast<long double>() * contrasts;
-        WideMatrix residual = contrasts - psi.cast<long double>() * projected;
+        EigenMatrix projected = psi.transpose() * contrasts;
+        EigenMatrix residual = contrasts - psi * projected;
+        residual.noalias() -= psi * (psi.transpose() * residual);
         if (centered)
             for (Eigen::Index first = 0; first < cross.cols();
                  first += queries) {
@@ -157,29 +154,32 @@ bool subtractStableBasisProjectedCrossCovariance(
         return std::make_pair(std::move(projected), std::move(residual));
     };
     const auto [Z, R] = project(Kstar, left_queries);
-    WideMatrix right_Z, right_R;
+    EigenMatrix right_Z, right_R;
     const bool same_operand = &Kstar == &Kright;
     if (!same_operand) {
         auto projected = project(Kright, right_queries);
         right_Z = std::move(projected.first);
         right_R = std::move(projected.second);
     }
-    const WideMatrix& Z_other = same_operand ? Z : right_Z;
-    const WideMatrix& R_other = same_operand ? R : right_R;
-    // Nearby derivative queries have nearly equal covariance entries. Keep
-    // the Gram contractions and prior subtraction in extended precision so
-    // a subsequent finite-difference functional retains their small contrast.
-    WideMatrix posterior = prior.cast<long double>();
+    const EigenMatrix& Z_other = same_operand ? Z : right_Z;
+    const EigenMatrix& R_other = same_operand ? R : right_R;
+    EigenMatrix posterior = prior;
     posterior.noalias() -=
-        Z.transpose() *
-        inv_projected.cast<long double>().matrix().asDiagonal() * Z_other;
+        Z.transpose() * inv_projected.matrix().asDiagonal() * Z_other;
     const double w_c = basis.covarianceComplementWeight(sigma2_eff);
-    if (w_c > 0.0)
-        posterior.noalias() -=
-            static_cast<long double>(w_c) * (R.transpose() * R_other);
-    K_post = posterior.cast<double>();
+    if (w_c > 0.0) posterior.noalias() -= w_c * (R.transpose() * R_other);
+    for (Eigen::Index i = 0; i < posterior.rows() && i < posterior.cols();
+         ++i) {
+        const double roundoff = std::numeric_limits<double>::epsilon() *
+                                std::abs(prior(i, i));
+        if (posterior(i, i) < 0.0 && std::abs(posterior(i, i)) <= roundoff)
+            posterior(i, i) = 0.0;
+    }
+    K_post = std::move(posterior);
     return K_post.allFinite();
 }
+
+namespace {
 
 bool subtractStableBasisProjectedCovariance(const StableBasisND& basis,
                                             const EigenMatrix& Kstar,
@@ -892,10 +892,13 @@ GaussianProcessRegression::calculateBackgroundObservationFunctionalVariance(
 {
     ensurePosteriorFactorForPrediction();
     const bool spectral = canUseHssvdVariance();
-    if (spectral &&
-        (hssvdTrainingChannelsForQueries(positions).array() >= 0).any()) {
-        // Coincident channels use the statistical-noise identity, whose
-        // entrywise corrections must precede the functional contraction.
+    if (spectral) {
+        // The functional is w^T K w of the joint posterior. The rank
+        // truncation, its second residual projection, and the training-row
+        // latent identity are applied to that matrix before the contraction.
+        // A separate projection leaves an in-range component in the
+        // complement and skips the identity, which moves a curvature
+        // uncertainty off w^T K w by a few nanounits.
         EigenMatrix covariance;
         calculateBackgroundObservationPosteriorCovariance(positions, covariance,
                                                           false);
@@ -927,44 +930,15 @@ GaussianProcessRegression::calculateBackgroundObservationFunctionalVariance(
             variance_subset_factor_, rhs);
         projected_variance = solved.cast<long double>().squaredNorm();
         ++variance_subset_queries_;
-    } else if (spectral || hasTrainingCholeskyFactor(R_matrix.rows())) {
-        if (!spectral ||
-            !assembleHssvdDualFullCrossCovariance(positions, cross, nullptr))
-            evaluateCovarianceMatrix(R_matrix, rows, R_indices, indices, cross,
-                                     /*serial_per_rank=*/true);
-        if (spectral) {
-            const double noise = hssvd_basis_.conditionFlooredNoise(
-                totalPosteriorNoiseVariance());
-            const auto& psi = hssvd_basis_.leftSingularVectors();
-            const auto& singular = hssvd_basis_.singularValues();
-            if (psi.rows() != cross.rows() || psi.cols() != singular.size() ||
-                !(noise > 0.0) || !std::isfinite(noise))
-                return std::numeric_limits<double>::quiet_NaN();
-            using WideVector = Eigen::Matrix<long double, Eigen::Dynamic, 1>;
-            const WideVector weighted =
-                cross.cast<long double>() * weights.cast<long double>();
-            const WideVector projection =
-                psi.transpose().cast<long double>() * weighted;
-            const WideVector residual =
-                weighted - psi.cast<long double>() * projection;
-            const Eigen::ArrayXd inverse =
-                (singular.array().square() + noise).inverse();
-            projected_variance =
-                (projection.array().square() * inverse.cast<long double>())
-                    .sum() +
-                static_cast<long double>(
-                    hssvd_basis_.covarianceComplementWeight(noise)) *
-                    residual.squaredNorm();
-            if (!std::isfinite(projected_variance))
-                return std::numeric_limits<double>::quiet_NaN();
-        } else {
-            const Eigen::VectorXd rhs =
-                (cross.cast<long double>() * weights.cast<long double>())
-                    .cast<double>();
-            const Eigen::VectorXd solved =
-                backend().forward_solve(L, permuteTrainingVector(rhs));
-            projected_variance = solved.cast<long double>().squaredNorm();
-        }
+    } else if (hasTrainingCholeskyFactor(R_matrix.rows())) {
+        evaluateCovarianceMatrix(R_matrix, rows, R_indices, indices, cross,
+                                 /*serial_per_rank=*/true);
+        const Eigen::VectorXd rhs =
+            (cross.cast<long double>() * weights.cast<long double>())
+                .cast<double>();
+        const Eigen::VectorXd solved =
+            backend().forward_solve(L, permuteTrainingVector(rhs));
+        projected_variance = solved.cast<long double>().squaredNorm();
     }
     return static_cast<double>((prior_variance - projected_variance) *
                                outputVarianceScaleSquared());

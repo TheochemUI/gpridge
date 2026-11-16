@@ -1,7 +1,7 @@
 """Hill determinant of the instanton fluctuation operator.
 
 The mass-weighted Jacobi operator L = -d^2/dtau^2 + W(tau) is represented in the
-Fourier basis truncated at |j| <= M. Its primed log-determinant, divided by the
+Fourier basis truncated at abs(j) <= M. Its primed log-determinant, divided by the
 free-particle Matsubara product and completed by the closed sinh tail of the
 mean curvature, is the N -> infinity limit of the ring-polymer raw term.
 """
@@ -13,7 +13,7 @@ import numpy as np
 
 
 def _sinh_tail(omega2, beta, modes):
-    """sum_{j=M+1}^{inf} 2 log |(nu_j^2 + omega2) / nu_j^2|."""
+    """sum_{j=M+1}^{inf} 2 log abs((nu_j^2 + omega2) / nu_j^2)."""
     m = int(modes)
     if m < 1:
         raise ValueError("modes")
@@ -63,7 +63,7 @@ def coupling_logdet_tail(
     log det(I + G δW) = -1/2 Tr (G δW)² + ..., and Tr GδW = 0 because δW has
     zero mean. Pairs of Matsubara indices that are not both inside the retained
     Hill block are absent from that block and from the sinh tail. If
-    matrix_band is set, Fourier components with |n| larger than that band are
+    matrix_band is set, Fourier components with abs(n) larger than that band are
     absent from the matrix entirely, so the whole pair sum is part of the
     correction; otherwise only the exterior pairs are.
     """
@@ -126,7 +126,7 @@ def _exterior_matrix(n, omega, beta, modes, j_cut):
 
 
 def _full_pair_dot(n, omega, mag2, beta, modes, j_cut):
-    """Weight |U|^2 by the full Matsubara sum (no interior removed)."""
+    """Weight abs(U)^2 by the full Matsubara sum (no interior removed)."""
     ext = _exterior_matrix(n, omega, beta, modes, j_cut)
     lo = max(-modes, -modes + n)
     hi = min(modes, modes + n)
@@ -203,7 +203,7 @@ def _pair_sums(n, oa, ob, alpha2, gamma2, beta, modes, j_cut=None):
     """Physical-unit full Matsubara sum, and minus the interior sum.
 
     Returns (full, -interior) so full+interior is the exterior sum. The
-    exterior is summed directly; the interior is the block |j|≤M, |j-n|≤M.
+    exterior is summed directly; the interior is the block abs(j)<=M, abs(j-n)<=M.
     """
     lo = max(-modes, -modes + n)
     hi = min(modes, modes + n)
@@ -253,10 +253,10 @@ def _real_hill_matrix(w_hat, beta, modes, band):
     """Real symmetric Hill matrix in the cosine/sine basis, Fourier band `band`.
 
     Ordering is c_0, then (c_k, s_k) for k = 1..M. The kinetic term is diagonal.
-    Couplings are the real and imaginary parts of Ŵ_n for |n|≤band:
-    <c_j|W|c_k> = Re Ŵ_{j-k} + Re Ŵ_{j+k},
-    <s_j|W|s_k> = Re Ŵ_{j-k} − Re Ŵ_{j+k},
-    <c_j|W|s_k> = Im Ŵ_{j-k} − Im Ŵ_{j+k},
+    Couplings are the real and imaginary parts of W_n for abs(n)<=band:
+    (c_j, W c_k) = Re W_{j-k} + Re W_{j+k},
+    (s_j, W s_k) = Re W_{j-k} - Re W_{j+k},
+    (c_j, W s_k) = Im W_{j-k} - Im W_{j+k},
     with the k = 0 row carrying an extra √2.
     """
     nq, d, _ = w_hat.shape
@@ -381,9 +381,9 @@ def _primed_logdet_schur(w_hat, beta, modes, band, n_remove, core):
 def third_order_logdet_tail(w_hat, omega, rotations, beta, modes, nmax=8, j_margin=80):
     """(1/3) Tr_ext (G δW)^3, the exterior third-order piece of log det(I+G δW).
 
-    Diagrams with every Matsubara index inside |j|≤M are already in the
+    Diagrams with every Matsubara index inside abs(j)<=M are already in the
     numerical Hill determinant. This adds the diagrams with at least one
-    index outside that block. Channels with |ν^2+ω| below 1e-18 are omitted,
+    index outside that block. Channels with abs(nu^2+omega) below 1e-18 are omitted,
     the same rule as the second-order sum.
     """
     nq, d, _ = w_hat.shape

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT
- * Copyright (c) 2026 Theochem @ Haskoli Islands
+ * Copyright (c) gpridge developers
  * See LICENSE for details.
  *
  * Sizes and last-member offsets of the C API structs, compiled by the C
@@ -18,7 +18,9 @@ enum {
     LAYOUT_MINIMIZE_CONFIG = 4,
     LAYOUT_DIMER_REPORT = 5,
     LAYOUT_NEB_REPORT = 6,
-    LAYOUT_OCINEB_CONFIG = 7
+    LAYOUT_OCINEB_CONFIG = 7,
+    LAYOUT_LOCAL_BAND = 8,
+    LAYOUT_PERIODIC_BAND = 9
 };
 
 size_t gpr_layout_sizeof(int which);
@@ -43,6 +45,10 @@ size_t gpr_layout_sizeof(int which)
             return sizeof(gpr_neb_report_t);
         case LAYOUT_OCINEB_CONFIG:
             return sizeof(gpr_ocineb_config_t);
+        case LAYOUT_LOCAL_BAND:
+            return sizeof(gpr_local_band_config_t);
+        case LAYOUT_PERIODIC_BAND:
+            return sizeof(gpr_periodic_band_config_t);
         default:
             return 0;
     }
@@ -64,9 +70,13 @@ size_t gpr_layout_last_offset(int which)
         case LAYOUT_DIMER_REPORT:
             return offsetof(gpr_dimer_report_t, certified);
         case LAYOUT_NEB_REPORT:
-            return offsetof(gpr_neb_report_t, mmf_bursts);
+            return offsetof(gpr_neb_report_t, n_certificate_calls);
         case LAYOUT_OCINEB_CONFIG:
             return offsetof(gpr_ocineb_config_t, max_burst_displacement);
+        case LAYOUT_LOCAL_BAND:
+            return offsetof(gpr_local_band_config_t, certificate_step);
+        case LAYOUT_PERIODIC_BAND:
+            return offsetof(gpr_periodic_band_config_t, convergence_norm);
         default:
             return 0;
     }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 #pragma once
 
 #include <vector>
@@ -24,6 +24,9 @@ struct OieBandTraceRecord {
     double sigma2_noise = 0.0;
     std::vector<double> length_scales;
     std::vector<std::vector<double>> positions;
+    /// Per-image Cartesian gradients, same layout as positions. Empty when
+    /// the trace did not record geometry.
+    std::vector<std::vector<double>> gradients;
     Observation global_posterior_mean;
     Observation global_posterior_variance;
 };

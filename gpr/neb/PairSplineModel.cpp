@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 #include "PairSplineModel.h"
+
+#include <linkcell.h>
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <limits>
 #include <unordered_map>
+
+#if defined(__AVX2__)
+#include <immintrin.h>
+#endif
 
 namespace gpr {
 namespace neb {
@@ -51,16 +57,12 @@ PairSplineModel::PairSplineModel(Eigen::Index n_moving,
     : n_moving_(n_moving),
       frozen_(std::move(frozen_positions)),
       box_(cell),
+      cell_(cell),
       r_min_(r_min),
       r_cut_(r_cut),
       h_(spacing > 0.0 ? spacing : 0.25)
 {
     if (!(r_cut_ > r_min_)) r_cut_ = r_min_ + 4.0 * h_;
-    // An orthorhombic periodic cell gets the inline minimum image.
-    const bool diagonal = cell[1] == 0.0 && cell[2] == 0.0 && cell[3] == 0.0 &&
-                          cell[5] == 0.0 && cell[6] == 0.0 && cell[7] == 0.0;
-    orthorhombic_ = diagonal && cell[0] > 0.0 && cell[4] > 0.0 && cell[8] > 0.0;
-    edge_ = {cell[0], cell[4], cell[8]};
     n_basis_ =
         static_cast<Eigen::Index>(std::floor((r_cut_ - r_min_) / h_)) + 4;
     const Eigen::Index m = n_basis_ + 1;
@@ -79,15 +81,6 @@ double PairSplineModel::minimumSeparation(const Eigen::VectorXd& x) const
     const double* xp = x.data();
     const double* fp = frozen_.data();
     auto dist2 = [&](const double* a, const double* b) {
-        if (orthorhombic_) {
-            double r2 = 0.0;
-            for (int k = 0; k < 3; ++k) {
-                double raw = a[k] - b[k];
-                raw -= std::round(raw / edge_[k]) * edge_[k];
-                r2 += raw * raw;
-            }
-            return r2;
-        }
         return box_.dist2(Eigen::Vector3d(a[0], a[1], a[2]),
                           Eigen::Vector3d(b[0], b[1], b[2]));
     };
@@ -195,36 +188,146 @@ void PairSplineModel::rebuildList(const Eigen::VectorXd& x, List& list) const
     const double* xp = x.data();
     const double* fp = frozen_.data();
     // Minimum-image separation xi - xj and the lattice shift that realises it.
+    // Kept for a non-periodic cell and as the shift of each linkcell pair:
+    // the stored shift is this difference, so a later xi - xj + shift is the
+    // same floating-point value the direct search produced.
     auto separation = [&](const double* xi, const double* xj,
                           Eigen::Vector3d& d, Eigen::Vector3d& shift) {
-        if (orthorhombic_) {
-            for (int a = 0; a < 3; ++a) {
-                const double raw = xi[a] - xj[a];
-                const double n = std::round(raw / edge_[a]);
-                shift[a] = -n * edge_[a];
-                d[a] = raw + shift[a];
-            }
-            return;
-        }
         const Eigen::Vector3d pi(xi[0], xi[1], xi[2]), pj(xj[0], xj[1], xj[2]);
         d = box_.displacement(pj, pi);
         shift = d - (pi - pj);
     };
-    Eigen::Vector3d d, shift;
-    for (Eigen::Index i = 0; i < n_moving_; ++i) {
-        const double* xi = xp + 3 * i;
-        for (Eigen::Index j = i + 1; j < n_moving_; ++j) {
-            separation(xi, xp + 3 * j, d, shift);
-            if (d.squaredNorm() > reach2) continue;
-            list_.push_back(
-                {static_cast<int>(i), static_cast<int>(j), false, shift});
+    auto direct_pairs = [&](std::vector<Pair>& out) {
+        Eigen::Vector3d d, shift;
+        for (Eigen::Index i = 0; i < n_moving_; ++i) {
+            const double* xi = xp + 3 * i;
+            for (Eigen::Index j = i + 1; j < n_moving_; ++j) {
+                separation(xi, xp + 3 * j, d, shift);
+                if (d.squaredNorm() > reach2) continue;
+                out.push_back(
+                    {static_cast<int>(i), static_cast<int>(j), false, shift});
+            }
+            for (Eigen::Index j = 0; j < n_frozen; ++j) {
+                separation(xi, fp + 3 * j, d, shift);
+                if (d.squaredNorm() > reach2) continue;
+                out.push_back(
+                    {static_cast<int>(i), static_cast<int>(j), true, shift});
+            }
         }
-        for (Eigen::Index j = 0; j < n_frozen; ++j) {
-            separation(xi, fp + 3 * j, d, shift);
-            if (d.squaredNorm() > reach2) continue;
-            list_.push_back(
-                {static_cast<int>(i), static_cast<int>(j), true, shift});
+    };
+    auto cell_pairs = [&](std::vector<Pair>& out) -> bool {
+        if (!box_.periodic() || n_moving_ + n_frozen <= 0) return false;
+        const Eigen::Index n_all = n_moving_ + n_frozen;
+        std::vector<double> xyz(static_cast<std::size_t>(3 * n_all));
+        std::copy(xp, xp + 3 * n_moving_, xyz.begin());
+        if (n_frozen > 0)
+            std::copy(fp, fp + 3 * n_frozen, xyz.begin() + 3 * n_moving_);
+        lc_cell raw{};
+        raw.ax = cell_[0];
+        raw.ay = cell_[1];
+        raw.az = cell_[2];
+        raw.bx = cell_[3];
+        raw.by = cell_[4];
+        raw.bz = cell_[5];
+        raw.cx = cell_[6];
+        raw.cy = cell_[7];
+        raw.cz = cell_[8];
+        const auto axes = box_.periodicAxes();
+        const int pbc[3] = {axes[0] ? 1 : 0, axes[1] ? 1 : 0, axes[2] ? 1 : 0};
+        std::size_t n_found = 0;
+        // closed=1 keeps dist^2 <= reach^2, the same cut as the direct loop.
+        if (lc_pairs_within_pbc(xyz.data(), static_cast<std::size_t>(n_all),
+                                &raw, pbc, reach, nullptr, 0.0, 1, 1, 1,
+                                nullptr, 0, &n_found) != 0)
+            return false;
+        std::vector<lc_pair> found(n_found);
+        if (n_found > 0 &&
+            lc_pairs_within_pbc(xyz.data(), static_cast<std::size_t>(n_all),
+                                &raw, pbc, reach, nullptr, 0.0, 1, 1, 1,
+                                found.data(), n_found, &n_found) != 0)
+            return false;
+        found.resize(n_found);
+        struct Key {
+            int i;
+            int j;
+            int frozen;
+            double dist2;
+        };
+        std::vector<Key> keys;
+        keys.reserve(found.size());
+        const int nm = static_cast<int>(n_moving_);
+        for (const auto& pair: found) {
+            int i = pair.i;
+            int j = pair.j;
+            if (i >= nm && j >= nm) continue;
+            if (i >= nm || (j < nm && i > j)) std::swap(i, j);
+            const int frozen = j >= nm ? 1 : 0;
+            keys.push_back({i, frozen ? j - nm : j, frozen, pair.dist2});
         }
+        std::sort(keys.begin(), keys.end(), [](const Key& a, const Key& b) {
+            if (a.i != b.i) return a.i < b.i;
+            if (a.frozen != b.frozen) return a.frozen < b.frozen;
+            if (a.j != b.j) return a.j < b.j;
+            return a.dist2 < b.dist2;
+        });
+        keys.erase(std::unique(keys.begin(), keys.end(),
+                               [](const Key& a, const Key& b) {
+                                   return a.i == b.i && a.j == b.j &&
+                                          a.frozen == b.frozen;
+                               }),
+                   keys.end());
+        out.reserve(keys.size());
+        for (const auto& key: keys) {
+            const double* xi = xyz.data() + 3 * key.i;
+            const double* xj =
+                xyz.data() + 3 * (key.frozen ? nm + key.j : key.j);
+            Eigen::Vector3d d, shift;
+            separation(xi, xj, d, shift);
+            if (d.squaredNorm() > reach2) continue;
+            out.push_back({key.i, key.j, key.frozen != 0, shift});
+        }
+        return true;
+    };
+    auto same_pairs = [](const std::vector<Pair>& a, const std::vector<Pair>& b) {
+        if (a.size() != b.size()) return false;
+        for (std::size_t i = 0; i < a.size(); ++i) {
+            if (a[i].i != b[i].i || a[i].j != b[i].j || a[i].frozen != b[i].frozen)
+                return false;
+            if (a[i].shift != b[i].shift) return false;
+        }
+        return true;
+    };
+    if (list_method_ == 0 && box_.periodic()) {
+        std::vector<Pair> by_cell, by_direct;
+        const bool cells_ok = cell_pairs(by_cell);
+        direct_pairs(by_direct);
+        // linkcell's public default edge is 3 when cell_hint <= 0, which
+        // is what cell_pairs passes. The cells a search visits fill a cube
+        // of that edge past the cutoff on every side. The direct loop
+        // visits the upper triangle, half the atom pairs, so the cell list
+        // does less work when that cube is smaller than half the periodic
+        // cell. A wall-clock comparison is not a property of the model: it
+        // flips with the log and then keeps a list that later geometries
+        // no longer match.
+        const double edge = 3.0;
+        const double side = 2.0 * reach + edge;
+        const Eigen::Vector3d axis_a(cell_[0], cell_[1], cell_[2]);
+        const Eigen::Vector3d axis_b(cell_[3], cell_[4], cell_[5]);
+        const Eigen::Vector3d axis_c(cell_[6], cell_[7], cell_[8]);
+        const double volume = std::abs(axis_a.dot(axis_b.cross(axis_c)));
+        const bool cells_cheaper = cells_ok && volume > 0.0 &&
+                                   side * side * side < 0.5 * volume;
+        if (cells_cheaper && same_pairs(by_cell, by_direct)) {
+            list_ = std::move(by_cell);
+            list_method_ = 1;
+        } else {
+            list_ = std::move(by_direct);
+            list_method_ = 2;
+        }
+    } else if (list_method_ == 1) {
+        if (!cell_pairs(list_)) direct_pairs(list_);
+    } else {
+        direct_pairs(list_);
     }
     list.positions = x;
     list.tail_fit = -1;
@@ -409,7 +512,60 @@ void PairSplineModel::sumRange(List& list, std::size_t begin, std::size_t end,
     const double rmin2 = r_min_ * r_min_, rcut2 = r_cut_ * r_cut_;
     const double r_min = r_min_, inv_h = 1.0 / h_;
     double esum = 0.0;
-    for (std::size_t k = begin; k < end; ++k) {
+    std::size_t k = begin;
+#if defined(__AVX2__)
+    const __m256d vr_min = _mm256_set1_pd(r_min);
+    const __m256d vinv_h = _mm256_set1_pd(inv_h);
+    for (; k + 4 <= end; k += 4) {
+        alignas(32) double dxs[4], dys[4], dzs[4];
+        int as[4], bs[4];
+        for (int lane = 0; lane < 4; ++lane) {
+            const std::size_t slot = k + static_cast<std::size_t>(lane);
+            as[lane] = oi[slot];
+            bs[lane] = oj[slot];
+            dxs[lane] = X[as[lane]] - X[bs[lane]] + sx[slot];
+            dys[lane] = X[as[lane] + 1] - X[bs[lane] + 1] + sy[slot];
+            dzs[lane] = X[as[lane] + 2] - X[bs[lane] + 2] + sz[slot];
+        }
+        const __m256d dx = _mm256_load_pd(dxs);
+        const __m256d dy = _mm256_load_pd(dys);
+        const __m256d dz = _mm256_load_pd(dzs);
+        const __m256d r2v = _mm256_add_pd(
+            _mm256_add_pd(_mm256_mul_pd(dx, dx), _mm256_mul_pd(dy, dy)),
+            _mm256_mul_pd(dz, dz));
+        const __m256d rv = _mm256_sqrt_pd(r2v);
+        const __m256d tv = _mm256_mul_pd(_mm256_sub_pd(rv, vr_min), vinv_h);
+        alignas(32) double r2s[4], rs[4], ts[4];
+        _mm256_store_pd(r2s, r2v);
+        _mm256_store_pd(rs, rv);
+        _mm256_store_pd(ts, tv);
+        for (int lane = 0; lane < 4; ++lane) {
+            if (r2s[lane] < rmin2 || r2s[lane] >= rcut2) continue;
+            const double t = ts[lane];
+            const int idx = static_cast<int>(t);
+            if (t < 0.0 || idx >= n_intervals) continue;
+            const double v = t - static_cast<double>(idx);
+            const double* c = coef + 4 * idx;
+            esum += c[0] + v * (c[1] + v * (c[2] + v * c[3]));
+            if (!gp) continue;
+            const double s =
+                (c[1] + v * (2.0 * c[2] + 3.0 * c[3] * v)) * inv_h / rs[lane];
+            const double gx = s * dxs[lane], gy = s * dys[lane],
+                         gz = s * dzs[lane];
+            double* gi = gp + as[lane];
+            gi[0] += gx;
+            gi[1] += gy;
+            gi[2] += gz;
+            if (bs[lane] < nm3) {
+                double* gj = gp + bs[lane];
+                gj[0] -= gx;
+                gj[1] -= gy;
+                gj[2] -= gz;
+            }
+        }
+    }
+#endif
+    for (; k < end; ++k) {
         const int a = oi[k];
         const int b = oj[k];
         const double dx = X[a] - X[b] + sx[k];
@@ -459,11 +615,11 @@ void PairSplineModel::sumIndexed(const List& list,
     const double r_min = r_min_, inv_h = 1.0 / h_;
     double esum = 0.0;
     for (const int k: index) {
-        const int a = oi[k];
-        const int b = oj[k];
-        const double dx = X[a] - X[b] + sx[k];
-        const double dy = X[a + 1] - X[b + 1] + sy[k];
-        const double dz = X[a + 2] - X[b + 2] + sz[k];
+        const int a = oi[static_cast<std::size_t>(k)];
+        const int b = oj[static_cast<std::size_t>(k)];
+        const double dx = X[a] - X[b] + sx[static_cast<std::size_t>(k)];
+        const double dy = X[a + 1] - X[b + 1] + sy[static_cast<std::size_t>(k)];
+        const double dz = X[a + 2] - X[b + 2] + sz[static_cast<std::size_t>(k)];
         const double r2 = dx * dx + dy * dy + dz * dz;
         if (r2 < rmin2 || r2 >= rcut2) continue;
         const double r = std::sqrt(r2);

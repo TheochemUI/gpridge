@@ -195,6 +195,40 @@ See [[file:eessi_overlay.org][EESSI overlay vs. the default pixi environment]]
 for the full narrative, ldd expectations, and when the overlay's
 microarch tuning actually helps.
 
+* R and Julia
+
+=r/gpridge= and =julia/GPRidge.jl= call the C API in
+=gpr/capi/gpr_optim_c.h=. They do not implement the searches and they do
+not rebuild the C++ library. They link the same installed =libgpr_optim=
+that =fpm= links and that =find_package(gpr_optim)= imports. The conda
+recipe is separate: it builds that library, its pkg-config file, its
+CMake package, and the Python module.
+
+The install prefix carries =gpr_optim.pc= and the CMake package. On a
+plain layout both are under =lib=; on Debian multiarch they are under
+=lib/<triplet>=. =pkg-config --define-prefix= and =find_package(gpr_optim)=
+follow either layout. =fpm= wants that same libdir on =LIBRARY_PATH= and
+=LD_LIBRARY_PATH=. =libgpr_optim= loads =librgpot= from the libdir, so R
+and Julia need it on =LD_LIBRARY_PATH= as well.
+
+#+begin_src bash
+prefix=$HOME/.local
+pc=$(find "$prefix" -name gpr_optim.pc -print -quit)
+export PKG_CONFIG_PATH="$(dirname "$pc")"
+libdir=$(pkg-config --define-prefix --variable=libdir gpr_optim)
+export LIBRARY_PATH="$libdir${LIBRARY_PATH:+:$LIBRARY_PATH}"
+export LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+# fpm links libgpr_optim; it does not rebuild it.
+fpm build && fpm test
+
+R CMD INSTALL r/gpridge
+# GPR_OPTIM_LIBRARY may name libgpr_optim directly. Otherwise Julia uses
+# the same pkg-config entry. A BinaryBuilder recipe for a future
+# GPRidge_jll is julia/GPRidge.jl/deps/build_tarballs.jl.
+julia --project=julia/GPRidge.jl -e 'using Pkg; Pkg.test()'
+#+end_src
+
 * Editable install (development)
 #+begin_src bash
 pixi run -e python build   # pip install --no-build-isolation -e .

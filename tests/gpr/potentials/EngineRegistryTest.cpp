@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 // The name-to-engine table: which library a --potential selects, where it is
@@ -174,6 +174,7 @@ TEST(EngineRegistry, CpmdUsesTheStrasbourgDeck)
     EXPECT_EQ(pp[1].getLoc(), 1);
 }
 
+#ifdef GPR_SCHEMA_HAS_CP2K_CONFIG
 TEST(EngineRegistry, Cp2kUsesTheAmorphousReferenceDeck)
 {
     pot::EngineRequest request;
@@ -242,6 +243,7 @@ TEST(EngineRegistry, Cp2kPassesAPotentialConfigArmThrough)
     EXPECT_EQ(std::string(params.getEnginePath().cStr()),
               "/opt/cp2k/libcp2kc_rgpot.so");
 }
+#endif
 
 TEST(EngineRegistry, LammpsReadsTheParametersFile)
 {
@@ -334,6 +336,9 @@ TEST(EngineRegistry, EveryNameOpensThroughAnExplicitLibrary)
     ASSERT_FALSE(fakeLibrary().empty()) << "set GPR_FAKE_ENGINE_LIBRARY";
     for (const char* name: {"uma", "omol", "metatomic", "cpmd", "cp2k", "xtb",
                             "gfn2", "gfnff", "lj", "cuh2", "mopac"}) {
+#ifndef GPR_SCHEMA_HAS_CP2K_CONFIG
+        if (std::strcmp(name, "cp2k") == 0) continue;
+#endif
         auto request = uma();
         request.potential = name;
         request.library = fakeLibrary();
@@ -356,6 +361,9 @@ TEST(EngineRegistry, NonTorchEnginesDoNotRequireTorchForCudaDevices)
     ASSERT_FALSE(fakeLibrary().empty()) << "set GPR_FAKE_ENGINE_LIBRARY";
     for (const char* name:
          {"cpmd", "cp2k", "xtb", "gfn2", "gfnff", "lj", "cuh2", "mopac"}) {
+#ifndef GPR_SCHEMA_HAS_CP2K_CONFIG
+        if (std::strcmp(name, "cp2k") == 0) continue;
+#endif
         auto request = uma();
         request.potential = name;
         request.library = fakeLibrary();

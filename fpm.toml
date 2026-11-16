@@ -1,0 +1,49 @@
+# Fortran package for the gpr_optim module (fortran/gpr_optim.f90).
+# The module binds the C API. This package compiles that module and links
+# the installed gpridge C core (libgpr_optim); it does not rebuild the C++
+# library. The archive is libgpridge, so -lgpr_optim is the C library.
+#
+#   export LIBRARY_PATH=<prefix>/lib
+#   export LD_LIBRARY_PATH=<prefix>/lib
+#   fpm build
+#   fpm test
+name = "gpridge"
+version = "0.6.0"
+license = "MIT"
+author = "Rohit Goswami"
+maintainer = "rgoswami@ieee.org"
+copyright = "Copyright (c) gpridge developers"
+description = "Fortran bindings to the gpridge C API"
+homepage = "https://github.com/TheochemUI/gpridge"
+
+[build]
+auto-executables = false
+auto-tests = false
+auto-examples = false
+link = ["gpr_optim", "stdc++"]
+
+[library]
+source-dir = "fortran"
+
+[install]
+library = true
+
+[[test]]
+name = "fortran_gpr"
+source-dir = "packaging/fpm/test/fortran_gpr"
+main = "fortran_gpr.f90"
+
+[[test]]
+name = "fortran_local_band"
+source-dir = "packaging/fpm/test/fortran_local_band"
+main = "fortran_local_band.f90"
+
+[[test]]
+name = "fortran_neb_muller_brown"
+source-dir = "packaging/fpm/test/fortran_neb_muller_brown"
+main = "fortran_neb_muller_brown.f90"
+
+[[test]]
+name = "fortran_periodic_band"
+source-dir = "packaging/fpm/test/fortran_periodic_band"
+main = "fortran_periodic_band.f90"

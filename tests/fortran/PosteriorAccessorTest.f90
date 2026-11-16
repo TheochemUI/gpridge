@@ -1,5 +1,5 @@
 ! SPDX-License-Identifier: MIT
-! Copyright (c) 2026 Theochem @ Haskoli Islands
+! Copyright (c) gpridge developers
 
 program posterior_accessor_test
   use, intrinsic :: iso_c_binding

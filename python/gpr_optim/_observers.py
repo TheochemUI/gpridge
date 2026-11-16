@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Theochem @ Háskóli Íslands
+# Copyright (c) gpridge developers
 # See LICENSE for details.
 
 """ASE-optimizer-style observers for the GP drivers.
@@ -16,8 +16,10 @@ they act on optimizer steps in ASE:
 - ``attach(function, interval=1, *args, **kwargs)`` calls
   ``function(*args, **kwargs)`` after every ``interval``-th oracle call;
 - ``logfile`` receives one line per oracle call (``"-"`` is stdout);
-- ``trajectory`` (a path or an open ``ase.io.Trajectory`` writer) receives the
-  evaluated geometry with its energy and forces.
+- ``trajectory`` receives the evaluated geometry with its energy and
+  forces. A path is a readcon trajectory, one frame per oracle call,
+  readable by readcon, eOn and the drivers. An object with ``write``
+  is used as is.
 
 GP-predicted geometries are never reported: they cost no oracle call and
 are not ground truth.
@@ -25,11 +27,38 @@ are not ground truth.
 
 from __future__ import annotations
 
+import os
 import sys
 import time
 from typing import Any, Callable, List, Optional, Tuple
 
 import numpy as np
+
+
+class ConTrajectoryWriter:
+    """Append evaluated geometries to a ``.con`` file through readcon.
+
+    Each ``write`` adds one frame with the positions, the cell, the fixed
+    flags, the energy and the forces of an ``Atoms`` whose calculator holds
+    them, and flushes it, so the file is complete after every call.
+    """
+
+    def __init__(self, path: str):
+        import readcon
+
+        self._readcon = readcon
+        self.path = path
+        self._append = False
+
+    def write(self, atoms: Any) -> None:
+        frame = self._readcon.ConFrame.from_ase(atoms)
+        if atoms.calc is not None:
+            frame.set_energy(float(atoms.get_potential_energy()))
+        self._readcon.write_con(self.path, [frame], append=self._append)
+        self._append = True
+
+    def close(self) -> None:
+        return None
 
 
 class OracleObservers:
@@ -42,9 +71,9 @@ class OracleObservers:
     logfile : str, file-like or None
         ``"-"`` writes to stdout, a string opens that path for writing,
         an object with ``write`` is used as is, ``None`` disables logging.
-    trajectory : str, ase.io.trajectory.TrajectoryWriter or None
-        A path opens an ASE trajectory for writing; an object with
-        ``write`` is used as is.
+    trajectory : str or None
+        A path opens a readcon trajectory. An object with ``write`` is
+        used as is.
     """
 
     def __init__(self, name: str, logfile: Any = None, trajectory: Any = None):
@@ -71,10 +100,10 @@ class OracleObservers:
     def _open_trajectory(self, trajectory: Any):
         if trajectory is None:
             return None
+        if isinstance(trajectory, os.PathLike):
+            trajectory = os.fspath(trajectory)
         if isinstance(trajectory, str):
-            from ase.io import Trajectory
-
-            handle = Trajectory(trajectory, "w")
+            handle = ConTrajectoryWriter(trajectory)
             self._owned.append(handle)
             return handle
         return trajectory
@@ -84,12 +113,12 @@ class OracleObservers:
     ) -> None:
         """Call ``function(*args, **kwargs)`` every ``interval`` oracle calls.
 
-        As in ASE, an object with a ``write`` method (an open
-        ``Trajectory``) may stand in for the function. Its ``write`` is
-        called with the evaluated ``Atoms`` (energy and forces attached)
-        followed by ``args``, because the drivers do not move the caller's
-        ``Atoms`` during a run. Plain callables read the same geometry
-        from :attr:`last_atoms`.
+        As in ASE, an object with a ``write`` method may stand in for
+        the function. Its ``write`` is called with the evaluated
+        ``Atoms`` (energy and forces attached) followed by ``args``,
+        because the drivers do not move the caller's ``Atoms`` during a
+        run. Plain callables read the same geometry from
+        :attr:`last_atoms`.
         """
         interval = int(interval)
         if interval < 1:
