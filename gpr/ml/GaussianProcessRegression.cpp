@@ -451,6 +451,13 @@ void GaussianProcessRegression::appendLikelihoodNoiseGradient(
                         ? shrink_sum
                         : hssvd_trace_inv_noise_ *
                               (static_cast<double>(alpha.size()) - shrink_sum);
+    } else if (hutch_trace_W_ != nullptr && hutch_trace_Z_ != nullptr &&
+               hutch_trace_W_->rows() == alpha.size() &&
+               hutch_trace_Z_->rows() == alpha.size() &&
+               hutch_trace_W_->cols() == hutch_trace_Z_->cols() &&
+               hutch_trace_W_->cols() > 0) {
+        trace_inv = (hutch_trace_W_->array() * hutch_trace_Z_->array()).sum() /
+                    static_cast<double>(hutch_trace_W_->cols());
     } else if (use_solve_based_trace) {
 #ifdef GPR_LINALG_SCALAPACK
         // Inverse from the factor and an exact sum of its diagonal: the
