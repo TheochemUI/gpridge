@@ -402,6 +402,15 @@ fortran_gp_neb_test = executable(
 )
 test('test_fortran_gp_neb', fortran_gp_neb_test, env: test_env, timeout: 600)
 
+fortran_invalid_band_inputs_test = executable(
+    'test_fortran_invalid_band_inputs',
+    files('../fortran/gpr_optim.f90', 'fortran/InvalidBandInputsTest.f90'),
+    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    link_language: 'fortran',
+    build_rpath: env_libdir,
+)
+test('test_fortran_invalid_band_inputs', fortran_invalid_band_inputs_test, env: test_env)
+
 # Consumers of the installed library: the C examples, a C++ translation
 # unit and the Fortran example built against the staged gpr_optim.pc, plus
 # the same C examples through the staged CMake package. A build that
