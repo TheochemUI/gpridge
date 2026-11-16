@@ -9,9 +9,11 @@ shows output or an optional step). A block whose header carries
 
 ``gprn`` in the blocks resolves to the binary given with --gprn, so a test
 can run the tutorial against the build tree without installing it.
+``--gprd`` does the same for the dimer driver. A block header
+``:needs-env NAME`` is skipped unless that variable is set and non-empty.
 
     python scripts/run_org_shell_blocks.py docs/orgmode/tutorials/X.org \\
-        --gprn builddir/gprn [--workdir DIR] [--keep]
+        --gprn builddir/gprn [--gprd builddir/gprd] [--workdir DIR] [--keep]
 """
 
 from __future__ import annotations
@@ -44,6 +46,10 @@ def runnable_blocks(text: str) -> list[str]:
             if any(importlib.util.find_spec(m) is None for m in mods):
                 print(f"skip block needing {need.group(1)}", file=sys.stderr)
                 continue
+        env_name = re.search(r":needs-env\s+([A-Za-z_][A-Za-z0-9_]*)", header)
+        if env_name and not os.environ.get(env_name.group(1)):
+            print(f"skip block needing {env_name.group(1)}", file=sys.stderr)
+            continue
         out.append(body)
     return out
 
@@ -52,6 +58,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("page", type=Path)
     ap.add_argument("--gprn", type=Path, required=True)
+    ap.add_argument("--gprd", type=Path)
     ap.add_argument("--workdir", type=Path)
     ap.add_argument("--keep", action="store_true",
                     help="keep the working directory")
@@ -74,6 +81,15 @@ def main() -> int:
     if link.exists() or link.is_symlink():
         link.unlink()
     link.symlink_to(gprn)
+    if args.gprd is not None:
+        gprd = args.gprd.resolve()
+        if not os.access(gprd, os.X_OK):
+            print(f"{gprd} is not executable", file=sys.stderr)
+            return 1
+        dimer = bindir / "gprd"
+        if dimer.exists() or dimer.is_symlink():
+            dimer.unlink()
+        dimer.symlink_to(gprd)
 
     env = dict(os.environ)
     env["PATH"] = f"{bindir}{os.pathsep}{env.get('PATH', '')}"

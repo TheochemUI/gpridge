@@ -1,0 +1,43 @@
+#+TITLE: Reproducing the paper
+#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+
+#+begin_export rst
+Reproducing the paper
+=====================
+#+end_export
+
+The paper is *GPRidge: Gaussian-process Accelerated Calculations of
+Minimum Energy Paths and First-order Saddle Points*.
+
+* arXiv
+
+The arXiv identifier is not on this page yet.
+
+#+begin_example
+arXiv:XXXX.XXXXX
+#+end_example
+
+That token is a placeholder. Replace it when the identifier is
+announced. Do not cite the placeholder.
+
+* Reproduction package
+
+The calculations and the pinned configurations are in
+[[https://github.com/HaoZeke/gpridge_repro][HaoZeke/gpridge_repro]].
+A run from this repository is not a substitute for that package: the
+package records the source revision, the runtime, the arguments, and
+the validation for each published cell.
+
+* Source snapshot
+
+The 0.5.0 snapshot deposited with the Zenodo record is commit
+=3ddd83b774f49b80031f1e940c9c5f1787e695d6=
+([[https://github.com/TheochemUI/gpridge/commit/3ddd83b774f49b80031f1e940c9c5f1787e695d6][commit]]).
+The dataset record cited by =CITATION.cff= is
+[[https://doi.org/10.5281/zenodo.23776354][10.5281/zenodo.23776354]].
+
+Current =develop= is a later tree. Rebuild from that commit, or from
+the archive attached to the Zenodo record, when the comparison has to
+match the deposited results. The
+[[file:determinism.org][determinism how-to]] is the check for a later
+binary against those archived arguments.

@@ -63,9 +63,20 @@ with existing scripts. New uncertainty-aware code should prefer
 ASE-sign forces, energy variance, force-component variance, and energy standard
 deviation.
 
+** ASE searches
+
+For a saddle search, use =GPDimer= with an ASE calculator, as in
+[[file:../tutorials/first_gp_dimer.org][the first dimer tutorial]].
+For a band between two ASE endpoints, use =GPNEB= or
+=GPNEBSession.from_endpoints=. For a periodic cell with =FixAtoms=,
+use =GPLocalBand=, as in
+[[file:../tutorials/pt111_morse.org][the Pt(111) Morse tutorial]].
+=GaussianProcess= is the surrogate those drivers share, and it is
+itself an ASE calculator.
+
 ** Atomic Dimer
-The primary entry point is the ~AtomicDimer~ class, which performs
-GPR-accelerated transition state searches.
+=AtomicDimer= is the low-level compatibility object. New ASE scripts
+use =GPDimer= instead.
 
 #+begin_src python
 import gpr_optim

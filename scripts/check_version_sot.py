@@ -107,11 +107,12 @@ def allowed_line(path: Path, line: str, version: str) -> bool:
 
 
 def stray_copies(texts: dict[Path, str], version: str) -> list[str]:
-    # A version may end a sentence, but not continue into a longer version.
+    # A version may end a sentence. A dotted or hyphenated continuation
+    # (0.7.0.1, v0.7.0-rc.1) is a different token and is not a copy.
     token = re.compile(
         r"(?<![0-9A-Za-z])(?<![0-9]\.)v?"
         + re.escape(version)
-        + r"(?![0-9A-Za-z])(?!\.[0-9])"
+        + r"(?![0-9A-Za-z])(?![-.][0-9A-Za-z])"
     )
     hits = []
     for path, text in sorted(texts.items()):

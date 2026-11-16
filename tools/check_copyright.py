@@ -41,6 +41,9 @@ SKIP_DIRS = {
     "bbdir",
     "covdir",
     "bld",
+    # Generated API HTML. A docs build in this tree is not source.
+    "doxygen-html",
+    "doxyYoda",
 }
 
 
