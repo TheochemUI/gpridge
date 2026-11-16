@@ -41,6 +41,37 @@ Optimizer loop (ADAM / SCG)
               +-- calculateGradientWithCovFunc  (ConstantCF)
 #+end_example
 
+* Objective solvers
+
+The training covariance is accessed through
+=gpr::linalg::linop::CovarianceSolver=. The dense Cholesky implementation
+calls the existing factorization and triangular-solve kernels. Its result
+cache compares the stored factor and right-hand block before reusing an
+inverse or variance diagonal. An empty dense factor cannot identify a
+cached distributed factor, so distributed solves use their backend cache.
+
+The hyperparameter objective defaults to exact Cholesky. C++ callers can
+select an approximate objective explicitly on a configured GP instance:
+
+#+begin_src cpp
+using Backend = gpr::GaussianProcessRegression::ObjectiveBackend;
+gp.setObjectiveBackend(Backend::Auto);
+#+end_src
+
+=Auto= compares estimated operation counts for dense factorization and a
+preconditioned Krylov calculation, using the noise floor, fit tolerances
+and residuals of a dense factor. =Krylov= requests the approximate path
+with a specified preconditioner rank; =Dense= restores exact evaluation.
+Negative ranks are rejected. Approximate objective evaluation requires
+a dense training covariance and a supported kernel/noise configuration;
+unsupported configurations retain the dense path.
+
+The approximate path uses conjugate-gradient solves, stochastic Lanczos
+quadrature for the log determinant, and probe estimates for gradient
+traces. Its stochastic error estimates are separate from measured-force
+and saddle-index acceptance. Compare scientific outcomes and oracle
+counts as well as objective timings when selecting this option.
+
 * Optimisation Techniques Applied
 
 For the planned CUDA GEMM path, see
