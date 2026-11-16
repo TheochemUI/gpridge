@@ -1,1 +1,0 @@
-linkcell is pinned to `f930eca` (main after PR #14). The open-cell partner stencil depends on the cutoff and bin edge alone and its rows are clipped to each frame, so the contact limit on band steps reuses one stencil across images instead of rebuilding it for each frame.
