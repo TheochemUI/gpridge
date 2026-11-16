@@ -90,8 +90,7 @@ void configureLinalgThreads(int threads)
     omp_set_max_active_levels(1);
     omp_set_num_threads(threads);
 #endif
-    if (LocalExecutor::parallelAvailable())
-        configureKernelThreads(threads);
+    refreshKernelTeam();
 }
 
 void configureProductThreads(int threads)

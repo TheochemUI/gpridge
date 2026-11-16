@@ -252,14 +252,14 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
         calculateMeanPrediction(y);
     }
 
-    Eigen::VectorXd alpha = backend().back_solve(L, b);
+    Eigen::VectorXd alpha = trainingSolver().unwhiten(b);
     EigenMatrix solve_first =
-        backend().back_solve_mat(L, backend().forward_solve_mat(L, first));
+        trainingSolver().solveColumns(first);
     const double trace_adad =
         backend().trace_product(solve_first, solve_first.transpose());
     const Eigen::VectorXd v = first * alpha;
     const Eigen::VectorXd z =
-        backend().back_solve(L, backend().forward_solve(L, v));
+        trainingSolver().solve(v);
 
     double trace_ae = 0.0;
     if (use_solve_based_trace) {
@@ -267,7 +267,7 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
         trace_ae = backend().trace_inverse_times_symmetric(L, second);
 #endif
     } else {
-        EigenMatrix invC = backend().cholesky_inverse(L);
+        EigenMatrix invC = trainingSolver().inverse();
         trace_ae = backend().trace_product(invC, second);
     }
 
@@ -475,11 +475,11 @@ bool GaussianProcessRegression::assembleHessianInDirections(
             }
             calculateMeanPrediction(y);
         }
-        alpha = backend().back_solve(L, b);
+        alpha = trainingSolver().unwhiten(b);
         // The trace tr(C^-1 C_dd) is linear in the second derivative.
         // One inverse of the common training factor serves every direction;
         // solving against each C_dd repeats cubic work for the same operator.
-        invC = backend().cholesky_inverse(L);
+        invC = trainingSolver().inverse();
         if (invC.rows() != y.size() || invC.cols() != y.size() ||
             !invC.allFinite())
             return false;
@@ -522,12 +522,12 @@ bool GaussianProcessRegression::assembleHessianInDirections(
             -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
 
         const EigenMatrix solve_first =
-            backend().back_solve_mat(L, backend().forward_solve_mat(L, first));
+            trainingSolver().solveColumns(first);
         const double trace_adad =
             backend().trace_product(solve_first, solve_first.transpose());
         const Eigen::VectorXd v = first * alpha;
         const Eigen::VectorXd z =
-            backend().back_solve(L, backend().forward_solve(L, v));
+            trainingSolver().solve(v);
 
         const double trace_ae = backend().trace_product(invC, second);
 

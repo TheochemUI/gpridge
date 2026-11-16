@@ -218,6 +218,34 @@ TEST(LocalExecutorTest, ExistingExecutorsKeepTheirConfiguredLimit)
     gpr::linalg::configureKernelThreads(original);
 }
 
+TEST(LocalExecutorTest, DriverDefaultKernelThreadsKeepTheLinalgTeam)
+{
+    // gprn and gprd configure --linalg-threads and then --kernel-threads,
+    // whose default is one. The default must not shrink the assembly team
+    // the linalg count asked for, in either factorization mode.
+    using gpr::linalg::DistributedFactorization;
+    const auto mode = gpr::linalg::distributedFactorization();
+    const int original_linalg = gpr::linalg::configuredLinalgThreads();
+    const int original_kernel = LocalExecutor{}.concurrency();
+    const int team = LocalExecutor::parallelAvailable() ? 2 : 1;
+    for (const auto selection: {DistributedFactorization::Library,
+                                DistributedFactorization::Reproducible}) {
+        gpr::linalg::configureDistributedFactorization(selection);
+        gpr::linalg::configureLinalgThreads(2);
+        gpr::linalg::configureTileThreads(2);
+        gpr::linalg::configureKernelThreads(1);
+        EXPECT_EQ(gpr::linalg::configuredLinalgThreads(), 2);
+        EXPECT_EQ(LocalExecutor{}.concurrency(), team);
+        EXPECT_EQ(Eigen::nbThreads(), 1);
+    }
+    gpr::linalg::configureLinalgThreads(1);
+    gpr::linalg::configureKernelThreads(1);
+    EXPECT_EQ(LocalExecutor{}.concurrency(), 1);
+    gpr::linalg::configureLinalgThreads(original_linalg);
+    gpr::linalg::configureKernelThreads(original_kernel);
+    gpr::linalg::configureDistributedFactorization(mode);
+}
+
 TEST(LocalExecutorTest, CoarseGrainRunsOneTaskPerThread)
 {
     if (!LocalExecutor::parallelAvailable()) return;
