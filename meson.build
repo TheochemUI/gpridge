@@ -2521,6 +2521,7 @@ if get_option('do_install')
             'TrainingProduct.h',
         ],
         'gpr/linalg/linop': [
+            'CostModel.h',
             'CovarianceSolver.h',
             'Krylov.h',
             'Operator.h',
