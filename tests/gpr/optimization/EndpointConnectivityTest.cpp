@@ -817,3 +817,75 @@ TEST(EndpointConnectivity, SuppliedOracleRowsAreNotEvaluatedAgain)
     for (Eigen::Index i = 0; i < plain.mode.size(); ++i)
         EXPECT_EQ(guarded.mode(i), plain.mode(i)) << i;
 }
+
+// The measured stencil is 2 * 3N force evaluations. A model Hessian of
+// that same matrix is not measured again when the true force agrees the
+// mode is imaginary. A model Hessian the true force rejects is discarded
+// and the stencil is measured, so the mode is the measured one.
+TEST(EndpointConnectivity, ModelHessianSkipsTheConfirmedStencil)
+{
+    DoubleWell surface;
+    const double tolerance = 0.005;
+    const double step = gpr::optim::defaultStencilStep();
+    const Eigen::VectorXd saddle = surface.geometry(1.0);
+    const Eigen::VectorXd reactant = surface.geometry(0.0);
+    const Eigen::VectorXd product = surface.geometry(2.0);
+    // The unsymmetrized central-difference matrix. The certificate
+    // symmetrizes it the same way it symmetrizes a measured stencil.
+    Eigen::MatrixXd hessian(saddle.size(), saddle.size());
+    for (Eigen::Index j = 0; j < saddle.size(); ++j) {
+        Eigen::VectorXd plus = saddle;
+        Eigen::VectorXd minus = saddle;
+        plus(j) += step;
+        minus(j) -= step;
+        const Eigen::VectorXd g_plus = surface(plus).second;
+        const Eigen::VectorXd g_minus = surface(minus).second;
+        hessian.col(j) = (g_plus - g_minus) / (2.0 * step);
+    }
+    std::vector<Eigen::VectorXd> stencil;
+    for (Eigen::Index j = 0; j < saddle.size(); ++j) {
+        Eigen::VectorXd plus = saddle;
+        Eigen::VectorXd minus = saddle;
+        plus(j) += step;
+        minus(j) -= step;
+        stencil.push_back(plus);
+        stencil.push_back(minus);
+    }
+    const auto count_stencil = [&](const Eigen::MatrixXd* model) {
+        int hits = 0;
+        const auto report = gpr::optim::reportEndpointConnectivity(
+            saddle, surface.masses, tolerance, reactant, product,
+            surface.numbers,
+            [&](const Eigen::VectorXd& x) {
+                for (const Eigen::VectorXd& row : stencil)
+                    if (sameGeometry(row, x)) ++hits;
+                return surface(x);
+            },
+            nullptr, step, nullptr, nullptr, model);
+        return std::pair{hits, report};
+    };
+    const auto measured = count_stencil(nullptr);
+    const auto confirmed = count_stencil(&hessian);
+    EXPECT_EQ(measured.first, static_cast<int>(stencil.size()));
+    EXPECT_LT(confirmed.first, measured.first);
+    ASSERT_TRUE(measured.second.connected);
+    ASSERT_TRUE(confirmed.second.connected);
+    ASSERT_EQ(confirmed.second.mode.size(), measured.second.mode.size());
+    for (Eigen::Index i = 0; i < measured.second.mode.size(); ++i) {
+        EXPECT_EQ(confirmed.second.mode(i), measured.second.mode(i)) << i;
+        EXPECT_EQ(confirmed.second.forward_position(i),
+                  measured.second.forward_position(i))
+            << i;
+        EXPECT_EQ(confirmed.second.reverse_position(i),
+                  measured.second.reverse_position(i))
+            << i;
+    }
+
+    Eigen::MatrixXd uphill =
+        Eigen::MatrixXd::Identity(saddle.size(), saddle.size());
+    const auto rejected = count_stencil(&uphill);
+    EXPECT_EQ(rejected.first, measured.first);
+    ASSERT_EQ(rejected.second.mode.size(), measured.second.mode.size());
+    for (Eigen::Index i = 0; i < measured.second.mode.size(); ++i)
+        EXPECT_EQ(rejected.second.mode(i), measured.second.mode(i)) << i;
+}

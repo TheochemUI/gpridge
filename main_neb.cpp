@@ -5711,6 +5711,61 @@ static int runGprn(int argc, char** argv)
                     if (!bead.evaluated) continue;
                     remember(bead.positions, bead.energy, bead.gradient);
                 }
+                // The search may already have accepted a model Hessian in
+                // place of a measured stencil. The certificate uses it for
+                // the initial direction only when the true force agrees
+                // the direction is imaginary; the minima and the bond
+                // graph are still read from the true surface. A complete
+                // measured stencil is already the answer, so the model is
+                // not built.
+                Eigen::MatrixXd model_hessian;
+                const Eigen::MatrixXd* model_hessian_ptr = nullptr;
+                const double hessian_step = gpr::optim::defaultStencilStep();
+                const auto row_held = [&](const Eigen::VectorXd& position) {
+                    for (const gpr::optim::KnownOracleRow& row : known_rows) {
+                        if (row.position.size() != position.size()) continue;
+                        if (std::memcmp(row.position.data(), position.data(),
+                                        sizeof(double) *
+                                            static_cast<std::size_t>(
+                                                position.size())) == 0)
+                            return true;
+                    }
+                    return false;
+                };
+                bool axis_stencil_held = true;
+                for (Eigen::Index j = 0; j < saddle.size() && axis_stencil_held;
+                     ++j) {
+                    Eigen::VectorXd plus = saddle;
+                    Eigen::VectorXd minus = saddle;
+                    plus(j) += hessian_step;
+                    minus(j) -= hessian_step;
+                    axis_stencil_held = row_held(plus) && row_held(minus);
+                }
+                if (!axis_stencil_held && session_owner) {
+                    try {
+                        auto apply = session_owner->gp.prepareMeanHessian(
+                            saddle.transpose());
+                        if (apply) {
+                            model_hessian.resize(saddle.size(), saddle.size());
+                            Eigen::VectorXd column;
+                            bool ok = true;
+                            for (Eigen::Index j = 0; j < saddle.size(); ++j) {
+                                if (!apply(Eigen::VectorXd::Unit(saddle.size(),
+                                                                 j),
+                                           column) ||
+                                    column.size() != saddle.size() ||
+                                    !column.allFinite()) {
+                                    ok = false;
+                                    break;
+                                }
+                                model_hessian.col(j) = column;
+                            }
+                            if (ok) model_hessian_ptr = &model_hessian;
+                        }
+                    } catch (const std::exception&) {
+                        model_hessian_ptr = nullptr;
+                    }
+                }
                 gpr::optim::RelaxedEndpointCache endpoint_cache;
                 endpoint_report = gpr::optim::reportEndpointConnectivity(
                     saddle, gpr::optim::massesFromAtomicNumbers(numbers),
@@ -5719,7 +5774,7 @@ static int runGprn(int argc, char** argv)
                         return oracle(position);
                     },
                     &endpoint_cache, gpr::optim::defaultStencilStep(),
-                    irc_stop, &known_rows);
+                    irc_stop, &known_rows, model_hessian_ptr);
                 std::cout << gpr::optim::formatEndpointConnectivity(endpoint_report)
                           << "\n";
                 if (endpoint_report.reported && writer_rank == 0) {

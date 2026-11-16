@@ -8,6 +8,7 @@
 #include <Eigen/Dense>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -113,6 +114,21 @@ struct EndpointConnectivityReport {
     int forward_steps = 0;
     int reverse_steps = 0;
     int calls = 0;
+    /// Oracle calls by the work that spent them. Deposit is the L-BFGS
+    /// of the two endpoints. The checks are the Cartesian Hessians.
+    /// Descent is the steepest-descent walk, polish its L-BFGS.
+    int calls_deposit = 0;
+    int calls_endpoint_check = 0;
+    int calls_saddle = 0;
+    int calls_descent = 0;
+    int calls_polish = 0;
+    int calls_end_check = 0;
+    int calls_energy = 0;
+    /// Time inside the oracle, and time in the bond-graph and distance
+    /// comparison after the walks. The rest of the certificate is the
+    /// solver and the Hessians' algebra.
+    double oracle_seconds = 0;
+    double match_seconds = 0;
     double reactant_energy = std::numeric_limits<double>::quiet_NaN();
     double product_energy = std::numeric_limits<double>::quiet_NaN();
     double forward_energy = std::numeric_limits<double>::quiet_NaN();
@@ -385,6 +401,20 @@ inline double permutationAwareRmsd(const Eigen::VectorXd& reference,
     return std::min(from_geometry, from_signature);
 }
 
+inline void appendIrcProfile(std::ostream& line,
+                             const EndpointConnectivityReport& report)
+{
+    line << "\nIRC profile: deposit=" << report.calls_deposit
+         << " endpoint_check=" << report.calls_endpoint_check
+         << " saddle=" << report.calls_saddle
+         << " descent=" << report.calls_descent
+         << " polish=" << report.calls_polish
+         << " end_check=" << report.calls_end_check
+         << " energy=" << report.calls_energy
+         << " oracle_s=" << report.oracle_seconds
+         << " match_s=" << report.match_seconds;
+}
+
 inline std::string formatEndpointConnectivity(
     const EndpointConnectivityReport& report)
 {
@@ -395,7 +425,10 @@ inline std::string formatEndpointConnectivity(
         line << "\n  ball=skipped graph=skipped";
         return line.str();
     }
-    if (!report.reported) return line.str();
+    if (!report.reported) {
+        appendIrcProfile(line, report);
+        return line.str();
+    }
     line << "\n  separation_A=" << report.separation
          << " reactant_ball_A=" << report.reactant_ball
          << " product_ball_A=" << report.product_ball
@@ -444,6 +477,7 @@ inline std::string formatEndpointConnectivity(
          << "\n  product_bonds=" << report.product_bonds
          << "\n  forward_bonds=" << report.forward_bonds
          << "\n  reverse_bonds=" << report.reverse_bonds;
+    appendIrcProfile(line, report);
     return line.str();
 }
 
@@ -534,16 +568,15 @@ struct EndpointSpectrum {
     Eigen::MatrixXd stiff;
 };
 
-inline EndpointSpectrum spectrumAt(
-    const Eigen::VectorXd& positions, const Eigen::VectorXd& masses, double step,
-    const std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)>&
-        gradient_at,
-    double stiff_floor = std::numeric_limits<double>::infinity())
+inline EndpointSpectrum spectrumOfColumns(
+    const Eigen::MatrixXd& hessian, double resolution,
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& masses,
+    double stiff_floor)
 {
     EndpointSpectrum out;
-    Eigen::MatrixXd hessian;
-    if (!cartesianHessianColumns(hessian, out.resolution, positions, step,
-                                 gradient_at))
+    out.resolution = resolution;
+    if (hessian.rows() != positions.size() || hessian.cols() != positions.size() ||
+        !hessian.allFinite() || !std::isfinite(resolution))
         return out;
     const Eigen::Index dof = positions.size();
     Eigen::VectorXd inv_root(dof);
@@ -603,6 +636,39 @@ inline EndpointSpectrum spectrumAt(
     }
     out.ok = true;
     return out;
+}
+
+inline EndpointSpectrum spectrumAt(
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& masses, double step,
+    const std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)>&
+        gradient_at,
+    double stiff_floor = std::numeric_limits<double>::infinity())
+{
+    EndpointSpectrum out;
+    Eigen::MatrixXd hessian;
+    if (!cartesianHessianColumns(hessian, out.resolution, positions, step,
+                                 gradient_at))
+        return out;
+    return spectrumOfColumns(hessian, out.resolution, positions, masses,
+                             stiff_floor);
+}
+
+/// A symmetric matrix from a model, judged with the same resolution as a
+/// measured stencil: the singular value of its antisymmetric part.
+inline EndpointSpectrum spectrumOfModelHessian(
+    const Eigen::MatrixXd& raw, const Eigen::VectorXd& positions,
+    const Eigen::VectorXd& masses, double stiff_floor)
+{
+    if (raw.rows() != positions.size() || raw.cols() != positions.size() ||
+        !raw.allFinite())
+        return {};
+    const Eigen::MatrixXd antisym = 0.5 * (raw - raw.transpose());
+    const double resolution =
+        antisym.size() == 0
+            ? 0.0
+            : Eigen::JacobiSVD<Eigen::MatrixXd>(antisym).singularValues()(0);
+    return spectrumOfColumns(0.5 * (raw + raw.transpose()), resolution,
+                             positions, masses, stiff_floor);
 }
 
 /// Match ball around a relaxed minimum.
@@ -713,6 +779,11 @@ struct OracleMemory {
         energy = found->second.energy;
         gradient = found->second.gradient;
         return true;
+    }
+
+    bool holds(const Eigen::VectorXd& position) const
+    {
+        return rows.find(Key{position}) != rows.end();
     }
 
     void add(const Eigen::VectorXd& position, double energy,
@@ -859,7 +930,8 @@ EndpointConnectivityReport reportEndpointConnectivity(
     Oracle oracle, RelaxedEndpointCache* cache = nullptr,
     double hessian_step = defaultStencilStep(),
     const std::function<bool()>* stop = nullptr,
-    const std::vector<KnownOracleRow>* known = nullptr)
+    const std::vector<KnownOracleRow>* known = nullptr,
+    const Eigen::MatrixXd* model_hessian = nullptr)
 {
     EndpointConnectivityReport report;
     const Eigen::Index dof = saddle.size();
@@ -891,6 +963,7 @@ EndpointConnectivityReport reportEndpointConnectivity(
         for (const KnownOracleRow& row : *known)
             memory.add(row.position, row.energy, row.gradient);
     }
+    int* call_bucket = &report.calls_deposit;
     state.oracle = [&](const Eigen::VectorXd& position, double& energy,
                        Eigen::VectorXd& gradient) {
         if (stop != nullptr && (*stop)()) {
@@ -898,7 +971,11 @@ EndpointConnectivityReport reportEndpointConnectivity(
             return false;
         }
         if (memory.recall(position, energy, gradient)) return true;
+        const auto started = std::chrono::steady_clock::now();
         const auto sample = oracle(position);
+        report.oracle_seconds += std::chrono::duration<double>(
+                                     std::chrono::steady_clock::now() - started)
+                                     .count();
         energy = sample.first;
         gradient = sample.second;
         if (!(std::isfinite(energy) && gradient.size() == position.size() &&
@@ -906,6 +983,7 @@ EndpointConnectivityReport reportEndpointConnectivity(
             return false;
         memory.add(position, energy, gradient);
         ++state.calls;
+        ++*call_bucket;
         return true;
     };
     const auto gradient_at = [&](const Eigen::VectorXd& position,
@@ -964,8 +1042,10 @@ EndpointConnectivityReport reportEndpointConnectivity(
             for (int pass = 0; pass < vibrational && point.converged &&
                                !state.failed;
                  ++pass) {
+                call_bucket = &report.calls_endpoint_check;
                 spec = spectrumAt(point.position, masses, hessian_step,
                                   gradient_at);
+                call_bucket = &report.calls_deposit;
                 if (!spec.ok || !(spec.lowest < -spec.resolution)) break;
                 Eigen::VectorXd direction = projectOutRigidMotions(
                     point.position, spec.cartesian_lowest);
@@ -1022,9 +1102,12 @@ EndpointConnectivityReport reportEndpointConnectivity(
                     std::max(reach, kick.norm()), vibrational, stop);
                 if (point.stopped) break;
             }
-            if (point.converged && !state.failed && !spec.ok)
+            if (point.converged && !state.failed && !spec.ok) {
+                call_bucket = &report.calls_endpoint_check;
                 spec = spectrumAt(point.position, masses, hessian_step,
                                   gradient_at);
+                call_bucket = &report.calls_deposit;
+            }
             return std::pair{point, spec};
         };
         const auto reactant_settled = settle(reactant);
@@ -1092,9 +1175,28 @@ EndpointConnectivityReport reportEndpointConnectivity(
     // first bound keeps a mode softer than the reaction coordinate in
     // the descent. The second is the bond stretch whose λ_max made
     // force/λ_max creep. Floppy modes stay.
-    const auto saddle_spectrum = spectrumAt(
-        saddle, masses, hessian_step, gradient_at,
-        force_tolerance / hessian_step);
+    call_bucket = &report.calls_saddle;
+    const double stiff_floor = force_tolerance / hessian_step;
+    bool axis_stencil_held = true;
+    for (Eigen::Index j = 0; j < dof && axis_stencil_held; ++j) {
+        Eigen::VectorXd plus = saddle;
+        Eigen::VectorXd minus = saddle;
+        plus(j) += hessian_step;
+        minus(j) -= hessian_step;
+        axis_stencil_held = memory.holds(plus) && memory.holds(minus);
+    }
+    EndpointSpectrum saddle_spectrum;
+    bool model_mode = false;
+    if (!axis_stencil_held && model_hessian != nullptr) {
+        saddle_spectrum = spectrumOfModelHessian(*model_hessian, saddle, masses,
+                                                 stiff_floor);
+        model_mode = saddle_spectrum.ok &&
+                     saddle_spectrum.curvature < -saddle_spectrum.resolution;
+    }
+    if (!model_mode)
+        saddle_spectrum = spectrumAt(saddle, masses, hessian_step, gradient_at,
+                                     stiff_floor);
+    call_bucket = &report.calls_descent;
     if (saddle_spectrum.ok)
         report.saddle_curvature = saddle_spectrum.curvature;
     // A negative eigenvalue inside the stencil resolution is not an
@@ -1113,26 +1215,74 @@ EndpointConnectivityReport reportEndpointConnectivity(
         report.calls = state.calls;
         return report;
     }
-    Eigen::VectorXd mode =
-        projectOutRigidMotions(saddle, saddle_spectrum.cartesian);
-    if (!(mode.norm() > 0.0)) {
-        report.calls = state.calls;
-        return report;
-    }
-    mode.normalize();
     // The eigensolver's sign is arbitrary. The component of largest
     // magnitude is made positive so a replay computes the same forward.
-    {
+    const auto signed_mode = [&](const EndpointSpectrum& spec) {
+        Eigen::VectorXd direction =
+            projectOutRigidMotions(saddle, spec.cartesian);
+        if (!(direction.norm() > 0.0)) return direction;
+        direction.normalize();
         Eigen::Index pivot = 0;
         double biggest = 0.0;
-        for (Eigen::Index i = 0; i < mode.size(); ++i) {
-            const double magnitude = std::abs(mode(i));
+        for (Eigen::Index i = 0; i < direction.size(); ++i) {
+            const double magnitude = std::abs(direction(i));
             if (magnitude > biggest) {
                 biggest = magnitude;
                 pivot = i;
             }
         }
-        if (mode(pivot) < 0.0) mode = -mode;
+        if (direction(pivot) < 0.0) direction = -direction;
+        return direction;
+    };
+    Eigen::VectorXd mode = signed_mode(saddle_spectrum);
+    // A model Hessian is not the measured stencil. Keep it only when it
+    // produced a direction and the true force confirms that direction is
+    // imaginary: the central difference of the directional derivative is
+    // negative. Otherwise the measured stencil decides, as it does when
+    // no model is supplied.
+    const auto measure_saddle = [&]() {
+        if (state.stopped) return false;
+        call_bucket = &report.calls_saddle;
+        saddle_spectrum = spectrumAt(saddle, masses, hessian_step, gradient_at,
+                                     stiff_floor);
+        call_bucket = &report.calls_descent;
+        if (!saddle_spectrum.ok ||
+            !(saddle_spectrum.curvature < -saddle_spectrum.resolution) ||
+            state.failed)
+            return false;
+        report.saddle_curvature = saddle_spectrum.curvature;
+        mode = signed_mode(saddle_spectrum);
+        return mode.norm() > 0.0;
+    };
+    if (model_mode && mode.norm() > 0.0) {
+        call_bucket = &report.calls_saddle;
+        Eigen::VectorXd slope_plus(dof);
+        Eigen::VectorXd slope_minus(dof);
+        const bool probed =
+            gradient_at(saddle + hessian_step * mode, slope_plus) &&
+            gradient_at(saddle - hessian_step * mode, slope_minus);
+        call_bucket = &report.calls_descent;
+        const bool imaginary =
+            probed && (slope_plus - slope_minus).dot(mode) < 0.0;
+        if (!imaginary) {
+            if (state.stopped) {
+                report.calls = state.calls;
+                report.unresolved = true;
+                report.reported = true;
+                return report;
+            }
+            if (!measure_saddle()) {
+                report.calls = state.calls;
+                return report;
+            }
+        }
+    } else if (model_mode && !measure_saddle()) {
+        report.calls = state.calls;
+        return report;
+    }
+    if (!(mode.norm() > 0.0)) {
+        report.calls = state.calls;
+        return report;
     }
     report.saddle_positions = saddle;
     report.mode = mode;
@@ -1258,12 +1408,14 @@ EndpointConnectivityReport reportEndpointConnectivity(
         // would have kept.
         if (!out.stopped) {
         const int descended = out.steps;
+        call_bucket = &report.calls_polish;
         out = endpoint_detail::relaxWithLbfgs(
             state, out.position, force_tolerance, max_steps, carried_step,
             std::max(reach, carried_step), vibrational, stop);
         out.steps += descended;
         if (stop != nullptr && (*stop)()) out.stopped = true;
         }
+        call_bucket = &report.calls_end_check;
         // The L-BFGS geometry is the end. A negative mode is stepped off
         // and relaxed again. Ambiguous means that mode is still there.
         EndpointSpectrum spec;
@@ -1333,6 +1485,7 @@ EndpointConnectivityReport reportEndpointConnectivity(
     report.reverse_position = reverse.position;
     report.forward_energy = forward.energy;
     report.reverse_energy = reverse.energy;
+    const auto match_started = std::chrono::steady_clock::now();
     report.forward_reactant = labelledRmsd(
         relaxed_reactant, forward.position, atomic_numbers);
     report.forward_product = labelledRmsd(
@@ -1358,6 +1511,9 @@ EndpointConnectivityReport reportEndpointConnectivity(
     report.product_bonds = bondGraph(relaxed_product, atomic_numbers);
     report.forward_bonds = bondGraph(forward.position, atomic_numbers);
     report.reverse_bonds = bondGraph(reverse.position, atomic_numbers);
+    report.match_seconds = std::chrono::duration<double>(
+                               std::chrono::steady_clock::now() - match_started)
+                               .count();
     const bool forward_reactant_graph =
         report.forward_bonds == report.reactant_bonds &&
         report.forward_bonds != report.product_bonds;
@@ -1413,6 +1569,7 @@ EndpointConnectivityReport reportEndpointConnectivity(
         report.connected = !report.unresolved && !report.ambiguous &&
                            minima && report.graph_connected;
     }
+    call_bucket = &report.calls_energy;
     const auto energy_of = [&](const Eigen::VectorXd& position) {
         double energy = 0.0;
         Eigen::VectorXd gradient(dof);
@@ -1444,7 +1601,8 @@ EndpointConnectivityReport reportEndpointConnectivity(
     const Eigen::VectorXd&, const Eigen::VectorXd&, const std::vector<int>&,
     Oracle, RelaxedEndpointCache* = nullptr, double = defaultStencilStep(),
     const std::function<bool()>* = nullptr,
-    const std::vector<KnownOracleRow>* = nullptr)
+    const std::vector<KnownOracleRow>* = nullptr,
+    const Eigen::MatrixXd* = nullptr)
 {
     return {};
 }
