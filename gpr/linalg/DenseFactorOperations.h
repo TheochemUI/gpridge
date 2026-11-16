@@ -8,6 +8,7 @@
 
 #include "../../backend/Macros.h"
 #include "LinalgThreads.h"
+#include "TriangularInverse.h"
 #if defined(USE_OPENMP)
 #include "TeamFactor.h"
 #endif
@@ -120,12 +121,7 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
                              std::chrono::steady_clock::now() - solve_start)
                              .count());
     }
-#else
-    EigenMatrix L_inv = L.triangularView<Eigen::Lower>().solve(
-        EigenMatrix::Identity(L.rows(), L.cols()));
-#endif
     EigenMatrix invC(L.rows(), L.cols());
-#if defined(USE_OPENMP)
     if (!librarySerialKernels()) {
         // Row panels of B^T B. One thread uses a single dgemm. The panels
         // write the same bits, so the Gram does not follow the team.
@@ -133,17 +129,26 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
                           invC.outerStride(), L_inv.rows());
         return invC;
     }
-#endif
     const auto gram_start = std::chrono::steady_clock::now();
     invC.noalias() = L_inv.transpose() * L_inv;
-#if defined(USE_OPENMP)
     teamAddSolveWall(std::chrono::duration<double>(
                          std::chrono::steady_clock::now() - gram_start)
                          .count());
-#else
-    (void)gram_start;
-#endif
     return invC;
+#else
+    return structured_cholesky_inverse(L);
+#endif
+}
+
+// Diagonal of C^{-1} = L^{-T} L^{-1}.
+inline Eigen::VectorXd cholesky_inverse_diagonal(const EigenMatrix& L)
+{
+#if defined(USE_OPENMP)
+    return forward_solve_mat_colwise_squared_norm(
+        L, EigenMatrix::Identity(L.rows(), L.cols()));
+#else
+    return structured_cholesky_inverse_diagonal(L);
+#endif
 }
 
 inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)

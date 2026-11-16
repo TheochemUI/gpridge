@@ -376,9 +376,7 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
     // reported the statistic.
     if (m >= 2) {
         const EigenMatrix L_dense = full_llt.matrixL();
-        const Eigen::VectorXd q =
-            backend().forward_solve_mat_colwise_squared_norm(
-                L_dense, EigenMatrix::Identity(m, m));
+        const Eigen::VectorXd q = backend().cholesky_inverse_diagonal(L_dense);
         if (q.size() == pcg_result.x.size()) {
             hssvd_variance_calibration_factor_ =
                 looVarianceCalibrationFactor(pcg_result.x, q);
@@ -478,11 +476,7 @@ GaussianProcessRegression::trainingInverseDiagonalInFactorLayout() const
             backend().cholesky_inverse_diagonal_distributed(
                 L, static_cast<int>(a.size()));
     } else {
-        const EigenMatrix inverse_factor =
-            L.template triangularView<Eigen::Lower>().solve(
-                EigenMatrix::Identity(a.size(), a.size()));
-        training_inverse_diagonal_ =
-            inverse_factor.colwise().squaredNorm().transpose();
+        training_inverse_diagonal_ = backend().cholesky_inverse_diagonal(L);
     }
 #else
     training_inverse_diagonal_ = trainingSolver().quadraticDiagonal(

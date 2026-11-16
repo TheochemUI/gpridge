@@ -114,6 +114,12 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
     return X.colwise().squaredNorm().transpose();
 }
 
+inline Eigen::VectorXd cholesky_inverse_diagonal(const EigenMatrix& L)
+{
+    return forward_solve_mat_colwise_squared_norm(
+        L, EigenMatrix::Identity(L.rows(), L.cols()));
+}
+
 inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
 {
     const int n = static_cast<int>(L.rows());

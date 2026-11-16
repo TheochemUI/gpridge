@@ -127,6 +127,17 @@ Eigen::VectorXd forward_solve_mat_colwise_squared_norm(const EigenMatrix& L,
 EigenMatrix cholesky_inverse(const EigenMatrix& L);
 
 /**
+ * @brief Diagonal of the inverse from the Cholesky factor.
+ *
+ * Returns @f$ \operatorname{diag}(C^{-1}) @f$, the squared column norms of
+ * @f$ L^{-1} @f$.
+ *
+ * @param[in] L  Lower-triangular Cholesky factor.
+ * @return The diagonal of @f$ C^{-1} @f$.
+ */
+Eigen::VectorXd cholesky_inverse_diagonal(const EigenMatrix& L);
+
+/**
  * @brief Frobenius inner product / trace of matrix product.
  *
  * Computes @f$ \operatorname{tr}(A\,B) = \sum_{ij} A_{ij}\,B_{ij} @f$.

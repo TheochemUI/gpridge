@@ -12,6 +12,7 @@
 #include "EnvironmentGpuExecutor.h"
 #include "LocalExecutor.h"
 #include "MpiCommunicator.h"
+#include "TriangularInverse.h"
 
 namespace gpr::linalg {
 
@@ -121,6 +122,16 @@ public:
         return linalg::cholesky_inverse(L, distributed());
 #else
         return linalg::cholesky_inverse(L);
+#endif
+    }
+
+    [[nodiscard]] Eigen::VectorXd cholesky_inverse_diagonal(
+        const EigenMatrix& L)
+    {
+#ifdef GPR_LINALG_SCALAPACK
+        return linalg::structured_cholesky_inverse_diagonal(L);
+#else
+        return linalg::cholesky_inverse_diagonal(L);
 #endif
     }
 
