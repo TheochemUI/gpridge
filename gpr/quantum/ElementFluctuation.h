@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include <Eigen/Dense>
+#include <Eigen/SparseCholesky>
+#include <Eigen/SparseCore>
+#include <Eigen/SparseLU>
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <numbers>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+// Spectral-element discretisation of the periodic fluctuation operator
+//
+//   J = -d^2/dtau^2 + H(tau)   on [0, period),  mass-weighted, hbar = 1,
+//
+// in continuous Lagrange bases on the Gauss-Lobatto-Legendre nodes of each
+// element. Collocated Gauss-Lobatto quadrature makes the mass and potential
+// blocks diagonal in the node index, so H is needed only at the nodes. The
+// element boundaries are free: put a few long elements where H is flat (the
+// dwell near a well) and short ones on the kinks, and the number of native
+// Hessians follows the kink width rather than the period.
+//
+// The discrete pencil (J, M) converges to the continuum operator, and the
+// ratio of two pencils on one mesh converges to the ratio of functional
+// determinants, the mesh cancelling. A time-translation zero mode u of J is
+// removed by bordering:
+//
+//   det [[J, M u], [u^T M, 0]] = -det(M) (u^T M u) det'(J, M),
+//
+// with det' the product of the remaining generalised eigenvalues.
+namespace gpr::quantum::elementfluct {
+using Matrix = Eigen::MatrixXd;
+using Vector = Eigen::VectorXd;
+using Sparse = Eigen::SparseMatrix<double>;
+
+// Gauss-Lobatto-Legendre nodes, weights and the nodal derivative matrix on [-1, 1].
+struct Lobatto {
+    Vector nodes, weights;
+    Matrix derivative;  // derivative(i, j) = l_j'(x_i)
+};
+
+inline void legendre(int order, double x, double& p, double& dp)
+{
+    double p0 = 1, p1 = x;
+    if (order == 0) {
+        p = 1;
+        dp = 0;
+        return;
+    }
+    for (int n = 2; n <= order; ++n) {
+        const double pn = ((2 * n - 1) * x * p1 - (n - 1) * p0) / n;
+        p0 = p1;
+        p1 = pn;
+    }
+    p = p1;
+    dp = order * (x * p1 - p0) / (x * x - 1);
+}
+
+inline Lobatto lobatto(int order)
+{
+    if (order < 1) throw std::invalid_argument("Element order must be at least 1");
+    Lobatto rule;
+    rule.nodes.resize(order + 1);
+    rule.weights.resize(order + 1);
+    rule.nodes(0) = -1;
+    rule.nodes(order) = 1;
+    Vector value(order + 1);
+    for (int i = 1; i < order; ++i) {
+        // Interior nodes are the roots of P_order'; Newton from the Chebyshev guess
+        // with P'' from the Legendre equation.
+        double x = -std::cos(std::numbers::pi * i / order);
+        for (int it = 0; it < 100; ++it) {
+            double p, dp;
+            legendre(order, x, p, dp);
+            const double d2p = (2 * x * dp - order * (order + 1) * p) / (1 - x * x);
+            const double step = dp / d2p;
+            x -= step;
+            if (std::abs(step) < 1e-15) break;
+        }
+        rule.nodes(i) = x;
+    }
+    for (int i = 0; i <= order; ++i) {
+        double p, dp;
+        if (i == 0 || i == order)
+            p = (i == 0 && order % 2 == 1) ? -1. : 1.;
+        else
+            legendre(order, rule.nodes(i), p, dp);
+        value(i) = p;
+        rule.weights(i) = 2. / (order * (order + 1) * p * p);
+    }
+    rule.derivative = Matrix::Zero(order + 1, order + 1);
+    for (int i = 0; i <= order; ++i)
+        for (int j = 0; j <= order; ++j)
+            if (i != j)
+                rule.derivative(i, j) = value(i) / (value(j) * (rule.nodes(i) - rule.nodes(j)));
+    rule.derivative(0, 0) = -order * (order + 1) / 4.;
+    rule.derivative(order, order) = order * (order + 1) / 4.;
+    return rule;
+}
+
+// A periodic mesh: element boundaries 0 = t_0 < ... < t_E = period, one order.
+struct Mesh {
+    std::vector<double> boundaries;
+    int order = 8;
+    double period() const { return boundaries.back(); }
+    Eigen::Index elements() const { return static_cast<Eigen::Index>(boundaries.size()) - 1; }
+    Eigen::Index nodes() const { return elements() * order; }
+};
+
+inline Mesh uniformMesh(double period, Eigen::Index elements, int order)
+{
+    if (!(period > 0) || elements < 1) throw std::invalid_argument("Positive period and elements required");
+    Mesh mesh;
+    mesh.order = order;
+    for (Eigen::Index e = 0; e <= elements; ++e)
+        mesh.boundaries.push_back(period * static_cast<double>(e) / elements);
+    return mesh;
+}
+
+// Element boundaries graded towards the given kink centres: inside each window
+// of half-width `window` around a centre the elements have length `fine`, and
+// the rest of the period is covered by elements no longer than `coarse`.
+inline Mesh kinkMesh(double period, const std::vector<double>& centres, double window, double fine,
+                     double coarse, int order)
+{
+    if (!(period > 0) || !(window > 0) || !(fine > 0) || !(coarse >= fine) || centres.empty())
+        throw std::invalid_argument("Positive period, window and element lengths required");
+    std::vector<std::pair<double, double>> intervals;  // fine windows, sorted, unwrapped
+    for (double c : centres) {
+        double a = std::fmod(c - window, period), b;
+        if (a < 0) a += period;
+        b = a + 2 * window;
+        if (b > period) {
+            intervals.push_back({a, period});
+            intervals.push_back({0, b - period});
+        } else {
+            intervals.push_back({a, b});
+        }
+    }
+    std::sort(intervals.begin(), intervals.end());
+    std::vector<double> cuts{0};
+    double cursor = 0;
+    const auto fill = [&](double to, double length) {
+        const double span = to - cursor;
+        if (span <= 0) return;
+        const auto n = static_cast<Eigen::Index>(std::ceil(span / length - 1e-12));
+        for (Eigen::Index i = 1; i <= n; ++i) cuts.push_back(cursor + span * static_cast<double>(i) / n);
+        cursor = to;
+    };
+    for (const auto& [a, b] : intervals) {
+        if (b <= cursor) continue;
+        fill(std::max(a, cursor), coarse);
+        fill(b, fine);
+    }
+    fill(period, coarse);
+    Mesh mesh;
+    mesh.order = order;
+    mesh.boundaries = cuts;
+    return mesh;
+}
+
+// Node times and lumped masses of a mesh, global node g = e * order + i (mod nodes).
+struct Nodes {
+    Vector tau, mass;
+};
+
+inline Nodes meshNodes(const Mesh& mesh)
+{
+    const Lobatto rule = lobatto(mesh.order);
+    const Eigen::Index n = mesh.nodes();
+    Nodes out{Vector::Zero(n), Vector::Zero(n)};
+    for (Eigen::Index e = 0; e < mesh.elements(); ++e) {
+        const double a = mesh.boundaries[e], b = mesh.boundaries[e + 1], jac = (b - a) / 2;
+        for (int i = 0; i <= mesh.order; ++i) {
+            const Eigen::Index g = (e * mesh.order + i) % n;
+            if (i < mesh.order) out.tau(g) = a + jac * (rule.nodes(i) + 1);
+            out.mass(g) += rule.weights(i) * jac;
+        }
+    }
+    return out;
+}
+
+// The pencil (J, M) of dimension nodes * d. curvature(g) is H at node g (d x d, symmetric).
+struct Pencil {
+    Sparse operatorMatrix, mass;
+    Eigen::Index dimension = 0;
+};
+
+inline Pencil assemble(const Mesh& mesh, Eigen::Index d, const std::function<Matrix(Eigen::Index)>& curvature)
+{
+    if (d < 1 || mesh.elements() < 1 || mesh.order < 1) throw std::invalid_argument("Invalid mesh or dimension");
+    const Lobatto rule = lobatto(mesh.order);
+    const Eigen::Index n = mesh.nodes(), N = n * d;
+    const Nodes nodes = meshNodes(mesh);
+    std::vector<Eigen::Triplet<double>> jt, mt;
+    for (Eigen::Index e = 0; e < mesh.elements(); ++e) {
+        const double jac = (mesh.boundaries[e + 1] - mesh.boundaries[e]) / 2;
+        if (!(jac > 0)) throw std::invalid_argument("Element boundaries must increase");
+        // Stiffness: sum_q w_q l_i'(x_q) l_j'(x_q) / jac.
+        const Matrix stiffness = rule.derivative.transpose() * rule.weights.asDiagonal() * rule.derivative / jac;
+        for (int i = 0; i <= mesh.order; ++i)
+            for (int j = 0; j <= mesh.order; ++j) {
+                const Eigen::Index gi = (e * mesh.order + i) % n, gj = (e * mesh.order + j) % n;
+                for (Eigen::Index a = 0; a < d; ++a) jt.emplace_back(gi * d + a, gj * d + a, stiffness(i, j));
+            }
+    }
+    for (Eigen::Index g = 0; g < n; ++g) {
+        const Matrix h = curvature(g);
+        if (h.rows() != d || h.cols() != d || !h.allFinite()) throw std::invalid_argument("Finite d x d curvature required");
+        for (Eigen::Index a = 0; a < d; ++a) {
+            mt.emplace_back(g * d + a, g * d + a, nodes.mass(g));
+            for (Eigen::Index b = 0; b < d; ++b)
+                jt.emplace_back(g * d + a, g * d + b, nodes.mass(g) * .5 * (h(a, b) + h(b, a)));
+        }
+    }
+    Pencil p;
+    p.dimension = N;
+    p.operatorMatrix.resize(N, N);
+    p.operatorMatrix.setFromTriplets(jt.begin(), jt.end());
+    p.mass.resize(N, N);
+    p.mass.setFromTriplets(mt.begin(), mt.end());
+    return p;
+}
+
+struct LogDet {
+    double logAbs = 0;
+    Eigen::Index negative = 0;  // count of negative generalised eigenvalues
+};
+
+// log |det J| and the inertia of J; M is positive diagonal so the pencil has the same inertia.
+inline LogDet logDeterminant(const Sparse& J)
+{
+    Eigen::SimplicialLDLT<Sparse> ldlt(J);
+    if (ldlt.info() != Eigen::Success) throw std::runtime_error("Fluctuation factorisation failed");
+    LogDet out;
+    const Vector D = ldlt.vectorD();
+    for (Eigen::Index i = 0; i < D.size(); ++i) {
+        if (!(D(i) != 0) || !std::isfinite(D(i))) throw std::domain_error("Singular fluctuation operator");
+        out.logAbs += std::log(std::abs(D(i)));
+        if (D(i) < 0) ++out.negative;
+    }
+    return out;
+}
+
+// log |det'(J, M)| with the zero mode u removed by bordering, minus log det(M),
+// and B = u^T M u, the mass-weighted norm the zero-mode factor needs.
+struct PrimedLogDet {
+    double logAbs = 0;  // log |det'(J, M)| + log det(M)  (det M cancels in a ratio)
+    double norm = 0;    // u^T M u
+};
+
+inline PrimedLogDet primedLogDeterminant(const Pencil& p, const Vector& u)
+{
+    if (u.size() != p.dimension || !(u.norm() > 0)) throw std::invalid_argument("Zero mode of the pencil's size required");
+    const Vector mu = p.mass * u;
+    const Eigen::Index N = p.dimension;
+    std::vector<Eigen::Triplet<double>> t;
+    t.reserve(p.operatorMatrix.nonZeros() + 2 * N);
+    for (Eigen::Index k = 0; k < p.operatorMatrix.outerSize(); ++k)
+        for (Sparse::InnerIterator it(p.operatorMatrix, k); it; ++it) t.emplace_back(it.row(), it.col(), it.value());
+    for (Eigen::Index i = 0; i < N; ++i)
+        if (mu(i) != 0) {
+            t.emplace_back(i, N, mu(i));
+            t.emplace_back(N, i, mu(i));
+        }
+    Sparse bordered(N + 1, N + 1);
+    bordered.setFromTriplets(t.begin(), t.end());
+    Eigen::SparseLU<Sparse> lu;
+    lu.analyzePattern(bordered);
+    lu.factorize(bordered);
+    if (lu.info() != Eigen::Success) throw std::runtime_error("Bordered fluctuation factorisation failed");
+    PrimedLogDet out;
+    out.norm = u.dot(mu);
+    out.logAbs = lu.logAbsDeterminant() - std::log(out.norm);
+    return out;
+}
+}  // namespace gpr::quantum::elementfluct
