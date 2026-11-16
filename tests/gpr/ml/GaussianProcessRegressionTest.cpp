@@ -2745,6 +2745,36 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_EQ(cold.rgminWarmPairsForTesting(), 0u);
     EXPECT_FALSE(cold.failedOptim());
 }
+
+TEST_F(GaussianProcessRegressionTest, RgminWarmStartTransplantsPairsByDefault)
+{
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, 6, 29);
+    gpr::Observation observation;
+    observation.R.resize(set.n_conf, 9);
+    observation.E.resize(1, set.n_conf);
+    observation.G.resize(set.n_conf, 9);
+    for (Eigen::Index i = 0; i < set.n_conf; ++i) {
+        observation.R.row(i) = set.x.row(i).head(observation.R.cols());
+        observation.E(0, i) = set.y(i);
+        for (Eigen::Index dim = 0; dim < 9; ++dim)
+            observation.G(i, dim) = set.y(set.n_conf + dim * set.n_conf + i);
+    }
+    Eigen::VectorXd start = pairLocalTheta();
+    start.tail(start.size() - 1).array() -= 1.0;
+    gpr::GaussianProcessRegression model;
+    configurePairLocalModel(model, cfg, start);
+    model.setUseZBLPriorMean(false);
+    model.setDisableOutputNormalization(false);
+    model.setHyperparameterOptimizationMode(
+        gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+    model.setRgminMethod(RGMIN_LBFGS);
+    model.optimize(observation);
+    model.optimize(observation);
+    EXPECT_EQ(model.rgminWarmStartsForTesting(), 1u);
+    EXPECT_GT(model.rgminWarmPairsForTesting(), 0u);
+    EXPECT_FALSE(model.failedOptim());
+}
 #endif
 
 #ifdef USE_ANNEAL

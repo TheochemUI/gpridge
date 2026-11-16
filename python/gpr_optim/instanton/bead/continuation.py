@@ -54,7 +54,7 @@ def n_required(beta, omega, c2, tol_log):
     half-width a = 1/omega is exp(-2 pi a N / beta). N is chosen so that
     this factor is below the phase cut 1e-9. The even-in-1/N law says the
     leading error of log kappa is c2/N^2, with no odd powers, so N is also
-    chosen so that |c2|/N^2 is below tol_log.
+    chosen so that abs(c2)/N^2 is below tol_log.
     """
     lam = np.log(1.0 / 1e-9)
     n_pin = lam * beta * omega / (2.0 * np.pi)

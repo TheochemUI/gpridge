@@ -4,12 +4,9 @@ build-backend = "mesonpy"
 
 [project]
 name = "gpr_optim"
-# [[[cog
-# from project_version import project_version
-# cog.outl(f'version = "{project_version()}"')
-# ]]]
-version = "0.6.0"
-# [[[end]]]
+# meson.project_version() in meson.build. meson-python writes it into the
+# sdist and the wheel; a second copy here would be free to drift.
+dynamic = ["version"]
 authors = [
   { name = "Rohit Goswami", email = "rgoswami@ieee.org" },
   { name = "Maxim Masterov" },
@@ -43,7 +40,8 @@ keywords = ["gpridge", "gaussian process", "nudged elastic band", "dimer", "sadd
 ase = ["ase>=3.23"]
 instanton = ["scipy>=1.10"]
 test = [
-    "pytest>=7", "ase>=3.23", "sympy", "readcon", "scipy>=1.10",
+    "pytest>=7", "ase>=3.23", "sympy", "readcon[chemfiles]>=0.23.2,<0.24",
+    "readcon_db", "scipy>=1.10",
     "PyYAML>=6,<7", "h5py>=3.15.1,<4", "click>=8.1,<9", "polars>=1,<2",
     "featomic>=0.6.7", "pydseamslib>=2.11.1",
     "pycapnp>=2.1.0", "snakemake>=8.0",
@@ -76,6 +74,18 @@ dist = ['--include-subprojects']
 
 # Wheels retain the platform toolchain's portable ISA baseline.
 # Direct Meson builds keep the configured simd_baseline for local tuning.
+[tool.cibuildwheel]
+# One native architecture per runner: manylinux x86_64 on ubuntu-latest,
+# manylinux aarch64 on ubuntu-24.04-arm, macOS arm64 on macos-15, macOS
+# x86_64 on macos-15-intel. Windows is not built. The Rust subprojects'
+# Meson files name Unix shared libraries, and the core links libgfortran
+# with Unix flags; an MSVC wheel needs those subprojects to grow a
+# Windows recipe first.
+build = "cp311-* cp312-* cp313-*"
+skip = "*-musllinux_* *-win* pp* *_i686"
+test-command = "python -m gpr_optim.wheel_smoke && pytest {project}/python/tests/test_wheel.py -q --tb=short && pytest {project}/python/tests -q --tb=line --ignore={project}/python/tests/test_adapters.py"
+test-requires = ["pytest", "numpy", "scipy", "sympy", "ase", "click", "readcon[chemfiles]>=0.23.2,<0.24", "readcon_db"]
+
 [tool.cibuildwheel.config-settings]
 setup-args = "-Dsimd_baseline="
 
@@ -84,18 +94,20 @@ setup-args = "-Dsimd_baseline="
 # the cibuildwheel 2.x default, manylinux2014, has neither.
 manylinux-x86_64-image = "manylinux_2_28"
 manylinux-aarch64-image = "manylinux_2_28"
-# The wheel links OpenBLAS (-Duse_openblas=true); manylinux_2_28 carries it,
-# with openblas.pc and LAPACKE, in PowerTools. auditwheel vendors the library.
-# The minimage and rgmin subprojects are Rust crates: they need cargo, and
-# rgmin's HiGHS bindings need libclang for bindgen. The image ships neither.
-before-all = "dnf install -y dnf-plugins-core && dnf config-manager --set-enabled powertools && dnf install -y openblas-devel cargo clang-devel"
-environment = { LIBCLANG_PATH = "/usr/lib64" }
+# auditwheel copies libopenblas, libgomp and libgfortran into the wheel.
+# scripts/cibuildwheel_manylinux.sh installs those -devel packages plus
+# rustc 1.88 and libclang. Crates come from the sdist's vendor trees.
+before-all = "bash {project}/scripts/cibuildwheel_manylinux.sh"
+repair-wheel-command = "auditwheel repair -w {dest_dir} {wheel}"
+environment = { LIBCLANG_PATH = "/usr/lib64", CARGO_NET_OFFLINE = "true" }
 
 [tool.cibuildwheel.macos]
 # Homebrew's openblas and libomp are keg-only: point pkg-config and the
-# compiler at them. delocate vendors both into the wheel.
-before-all = "brew install openblas libomp"
-environment = { PKG_CONFIG_PATH = "$(brew --prefix openblas)/lib/pkgconfig", CPPFLAGS = "-I$(brew --prefix libomp)/include", LDFLAGS = "-L$(brew --prefix libomp)/lib", MACOSX_DEPLOYMENT_TARGET = "14.0" }
+# compiler at them. delocate vendors both into the wheel. llvm is keg-only
+# too; bindgen needs its libclang. rustc builds the vendored crates offline.
+before-all = "bash {project}/scripts/cibuildwheel_macos.sh"
+repair-wheel-command = "delocate-wheel --require-archs {delocate_archs} -w {dest_dir} -v {wheel}"
+environment = { PATH = "$HOME/.local/bin:$HOME/.cargo/bin:$PATH", PKG_CONFIG_PATH = "$(brew --prefix openblas)/lib/pkgconfig", CPPFLAGS = "-I$(brew --prefix libomp)/include", LDFLAGS = "-L$(brew --prefix libomp)/lib", LIBCLANG_PATH = "$(brew --prefix llvm)/lib", MACOSX_DEPLOYMENT_TARGET = "14.0", CARGO_NET_OFFLINE = "true" }
 
 [dependency-groups]
 # Kept in the environment by `uv sync` so the meson-python editable loader

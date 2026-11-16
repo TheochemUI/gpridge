@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 // The cp2k name through the engine registry, libcp2k_engine.so, CP2KPot and

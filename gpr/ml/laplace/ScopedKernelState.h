@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem @ Haskoli Islands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 #ifndef GPR_ML_LAPLACE_SCOPED_KERNEL_STATE_H_

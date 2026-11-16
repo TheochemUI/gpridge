@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 #include <gtest/gtest.h>
@@ -586,6 +586,88 @@ struct RoundedQuadratic {
     }
 };
 
+TEST(RgminOptTest, UnsetMemoryUsesTheRgminLbfgsPairCap)
+{
+    // The unset cap is rgmin's published default, not a local literal.
+    // A fit records that cap on the session: leaving memory at 0 used
+    // to store 0 and keep a separate fallback for the warm-start record.
+    EXPECT_EQ(funcmin::RgminOpt{}.lbfgsPairCap(),
+              rgmin::OptimizeControl{}.memory);
+    EXPECT_GT(rgmin::OptimizeControl{}.memory, 0u);
+    funcmin::RgminOpt configured;
+    configured.setMemory(0);
+    EXPECT_EQ(configured.lbfgsPairCap(), rgmin::OptimizeControl{}.memory);
+    configured.setMemory(4);
+    EXPECT_EQ(configured.lbfgsPairCap(), 4u);
+
+    ObjectiveInputs inputs;
+    TrackedObjective objective;
+    funcmin::RgminOpt optimizer;
+    optimizer.setInitialLogMove(0.0);
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 1;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 1e-12;
+    settings.common.tolerance_sol = 1e-12;
+    optimizer.setAlgorithmSettings(settings);
+    Eigen::VectorXd theta = Eigen::Vector2d(2.0, -3.0);
+    optimizer.optimize(inputs.x, inputs.empty, inputs.empty, theta,
+                       &TrackedObjective::evaluate, objective, 0.0,
+                       inputs.empty, &inputs.config);
+    EXPECT_EQ(optimizer.appliedLbfgsMemoryForTesting(),
+              rgmin::OptimizeControl{}.memory);
+}
+
+struct Rosenbrock {
+    void evaluate(const Eigen::VectorXd& w, const gpr::EigenMatrix&,
+                  const Eigen::VectorXd&, const Eigen::VectorXd&,
+                  gpr::EnergyAndGradient& result)
+    {
+        const double x = w(0);
+        const double y = w(1);
+        const double a = 1.0 - x;
+        const double b = y - x * x;
+        result.energy = a * a + 100.0 * b * b;
+        result.gradient =
+            Eigen::Vector2d(-2.0 * a - 400.0 * x * b, 200.0 * b);
+    }
+};
+
+TEST(RgminOptTest, ConfiguredMemoryCapsTheWarmStartRecord)
+{
+    ObjectiveInputs inputs;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 80;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 1e-10;
+    settings.common.tolerance_sol = 1e-10;
+    Rosenbrock objective;
+    funcmin::RgminOpt optimizer;
+    optimizer.setPersistentSession(true);
+    optimizer.setInitialLogMove(0.0);
+    optimizer.setMemory(3);
+    optimizer.setAlgorithmSettings(settings);
+    Eigen::VectorXd theta = Eigen::Vector2d(-1.2, 1.0);
+    optimizer.optimize(inputs.x, inputs.empty, inputs.empty, theta,
+                       &Rosenbrock::evaluate, objective, 0.0, inputs.empty,
+                       &inputs.config);
+    ASSERT_FALSE(optimizer.failedOptim);
+    ASSERT_EQ(optimizer.appliedLbfgsMemoryForTesting(), 3u);
+    // The next fit opens at the solution. The new gradient is then small,
+    // so the record stays inside the opening trust and the transplanted
+    // pair count is the cap rather than a dropped history.
+    optimizer.optimize(inputs.x, inputs.empty, inputs.empty, theta,
+                       &Rosenbrock::evaluate, objective, 0.0, inputs.empty,
+                       &inputs.config);
+    EXPECT_FALSE(optimizer.failedOptim);
+    EXPECT_EQ(optimizer.warmStarts(), 1u);
+    // Three pairs, not the old unset fallback and not an unbounded record.
+    EXPECT_EQ(optimizer.warmPairs(), 3u);
+}
+
+// The value at the opening is rounded below the origin. The fit requests
+// the roundoff window. A 0.6 session left on its energy-acceptance default
+// stays at the opening.
 TEST(RgminOptTest, ResolvesStationarityWhenRoundedValuesObscureTheDecrease)
 {
     ObjectiveInputs inputs;
@@ -605,6 +687,54 @@ TEST(RgminOptTest, ResolvesStationarityWhenRoundedValuesObscureTheDecrease)
     EXPECT_FALSE(optimizer.failedOptim);
     EXPECT_EQ(theta.norm(), 0.0);
     EXPECT_LE(objective.calls, 4);
+}
+
+// Recorded Baker 03_h2co GFN2 training row and the fitted kernel. An
+// unlimited L-BFGS step loop whose accepted steps stay inside the 1e-6
+// roundoff window, with a gradient that does not leave the sqrt(eps)
+// band, used to walk forever in steps of about 7e-11. The plateau stop
+// ends that loop. A missed stop throws from the objective so the test
+// fails instead of hanging.
+struct H2coPlateau {
+    static constexpr double training_energy = -193.31848842;
+    int calls = 0;
+
+    void evaluate(const Eigen::VectorXd& w, const gpr::EigenMatrix&,
+                  const Eigen::VectorXd&, const Eigen::VectorXd&,
+                  gpr::EnergyAndGradient& result)
+    {
+        ++calls;
+        if (calls > 40)
+            throw std::runtime_error("H2CO rotation refit did not stop");
+        // Drift is above a 1e-12 flat test and inside the 1e-6 window
+        // of the recorded energy, so only the plateau stop can end it.
+        result.energy = training_energy - 1e-8 * static_cast<double>(calls);
+        result.gradient = Eigen::VectorXd::Constant(w.size(), 1e-4);
+    }
+};
+
+TEST(RgminOptTest, H2coRotationRefitStopsOnTheUnlimitedPlateau)
+{
+    ObjectiveInputs inputs;
+    H2coPlateau objective;
+    funcmin::RgminOpt optimizer;
+    optimizer.setMethod(rgmin::Method::Lbfgs);
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 0;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 1e-12;
+    settings.common.tolerance_sol = 1e-12;
+    optimizer.setAlgorithmSettings(settings);
+    // magnSigma2 and the four length scales from the recorded kernel.
+    Eigen::VectorXd theta(5);
+    theta << 2.6123578526975808, 0.27391010377022407, 0.30741059854346164,
+        0.37450407247530498, 0.40754666699319597;
+    optimizer.optimize(inputs.x, inputs.empty, inputs.empty, theta,
+                       &H2coPlateau::evaluate, objective, 0.0, inputs.empty,
+                       &inputs.config);
+    EXPECT_FALSE(optimizer.failedOptim);
+    EXPECT_LE(objective.calls, 40);
+    EXPECT_GT(objective.calls, 0);
 }
 
 }  // namespace

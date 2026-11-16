@@ -31,6 +31,11 @@ cmake = import('cmake')
 
 gpr_optim_deps = []
 gpr_optim_args = []
+# Shared objects are dlopened (the Python extension, after NumPy has
+# already mapped OpenBLAS). initial-exec TLS in those objects is taken
+# from glibc's static surplus and fails with "cannot allocate memory in
+# static TLS block". global-dynamic allocates TLS at load instead.
+gpr_optim_args += ['-ftls-model=global-dynamic']
 # gpr_version() reports the project version, so the two cannot drift. A
 # header rather than a compile argument: a version change rebuilds one file.
 configure_file(
@@ -51,6 +56,10 @@ gpr_optim_link_with = []
 gpr_optim_incdirs = [include_directories('include'), include_directories('.')]
 cpp_compiler = meson.get_compiler('cpp')
 fs = import('fs')
+
+# The wheel sdist carries subprojects/cargo-home, which is gitignored.
+# scripts/vendor_sdist_deps.py fills it; this copies it into the archive.
+meson.add_dist_script('scripts/pack_cargo_home.py')
 
 if get_option('with_fuzzers')
     if not get_option('with_tests')
@@ -204,6 +213,10 @@ minimage_dep = dependency(
     'minimage',
     version: '>=0.2.0',
     fallback: ['minimage', 'minimage_dep'],
+    default_options: [
+        'with_tests=false',
+        'with_examples=false',
+    ],
 )
 gpr_optim_deps += minimage_dep
 linkcell_dep = dependency(
@@ -282,12 +295,15 @@ endif
 
 if get_option('use_openblas')
     gpr_optim_args += ['-DGPR_HAVE_OPENBLAS']
-    # Eigen products and Eigen's eigen-solves go through this OpenBLAS,
-    # the same path as develop. Eigen's own GEMM is a different summation
-    # and it lengthens the oxirane band and leaves the saddle force next
-    # to the tolerance. Threaded reductions are kept off in
-    # configureLinalgThreads, so the thread count does not change that sum.
-    gpr_optim_args += ['-DEIGEN_USE_BLAS', '-DEIGEN_USE_LAPACKE']
+    # OpenBLAS stays linked for ScaLAPACK and for the thread count.
+    # EIGEN_USE_BLAS / EIGEN_USE_LAPACKE are not set. That is the
+    # fix/build-determinism result (d10772a42; it is not in develop
+    # 6df202d77): the macros route the hyperparameter product through
+    # OpenBLAS, and the Newton step then changes the oracle count.
+    # The GP factor, triangular solve and hyperparameter gradient use
+    # Eigen's own blocked kernels. The stable-basis eigenpairs stay on
+    # the LAPACK the build linked, not a dlopen of liblapack.so.
+    # Threaded reductions stay off in configureLinalgThreads.
     if torch_in_process
         if openblas_archive == ''
             _ob_hint = '$CONDA_PREFIX/lib'
@@ -961,7 +977,13 @@ endif
 
 if get_option('use_readcon')
     gpr_optim_args += ['-DUSE_READCON']
-    readcon_proj = subproject('readcon-core')
+    readcon_proj = subproject(
+        'readcon-core',
+        default_options: [
+            'with_tests=false',
+            'with_examples=false',
+        ],
+    )
     readcon_dep = readcon_proj.get_variable('readcon_dep')
     gpr_optim_deps += readcon_dep
 endif
@@ -1053,6 +1075,11 @@ if not rgmin_opt.disabled()
     endif
 endif
 
+# Installed files no test links. The install consumer runs
+# `meson install --no-rebuild`, so these have to be in its depends or
+# install stops on the first one that was never built.
+cinstall_targets = []
+
 # The global stage before the local MAP fit: anneal's box ensemble over
 # the hyperparameter box, driven through the rgmin callbacks.
 anneal_opt = get_option('use_anneal')
@@ -1071,12 +1098,19 @@ if not anneal_opt.disabled() and is_variable('rgmin_dep') and rgmin_dep.found()
     )
     if anneal_dep.found()
         gpr_optim_args += ['-DUSE_ANNEAL']
+        anneal_project = subproject('anneal')
+        # The library compiles against include/anneal-core.h. Install copies
+        # the other cbindgen output, subprojects/anneal/anneal-core.h, which
+        # nothing else builds.
+        cinstall_targets += [
+            anneal_project.get_variable('anneal_header_build'),
+            anneal_project.get_variable('anneal_header_intree'),
+        ]
         if get_option('default_library') == 'static' and anneal_dep.type_name() == 'internal'
             # A static libgpr_optim is a thin archive, and ar refuses to
             # absorb the cargo-built archive the dependency hands over as a
             # source. The archive stays a link argument; the generated header
             # joins the sources and the archive gates the library's link.
-            anneal_project = subproject('anneal')
             gpr_optim_sources += anneal_project.get_variable(
                 'anneal_header_intree',
             )
@@ -1091,6 +1125,25 @@ if not anneal_opt.disabled() and is_variable('rgmin_dep') and rgmin_dep.found()
             )
         else
             gpr_optim_deps += anneal_dep
+        endif
+        if get_option('with_tests')
+            # The wrap registers cargo-tests at 300 s, which dies while a
+            # cold run is still compiling. A warm run of this crate is
+            # about six minutes and a cold one is longer. Patching the
+            # wrap's meson.build dirties that checkout, and anneal's
+            # causal-pair test refuses a dirty tree, so the longer run is
+            # registered here. Leave -Danneal:with_tests false; the wrap's
+            # own test is the 300 s one.
+            test(
+                'anneal-cargo-tests',
+                find_program('cargo', required: true),
+                args: [
+                    'test',
+                    '--manifest-path',
+                    meson.current_source_dir() / 'subprojects' / 'anneal' / 'Cargo.toml',
+                ],
+                timeout: 900,
+            )
         endif
     endif
 elif anneal_opt.enabled()
@@ -1148,6 +1201,52 @@ if get_option('use_rgpot_nwchem')
 endif
 rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
 rgpot_rpc_enabled = rgpot_proj.get_variable('rgpot_has_rpc')
+# A call site for a PotentialConfig arm is compiled only when that arm's
+# name is present in the pinned schema. The probe matches the name, so a
+# renumbered arm does not silently bind a different backend.
+_rgpot_schema = meson.project_source_root() / 'subprojects' / 'rgpot' / 'CppCore' / 'rgpot' / 'rpc' / 'Potentials.capnp'
+_rgpot_schema_arms = run_command(
+    find_program('python3'),
+    '-c',
+    '''
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text()
+def block(name):
+    marker = "struct " + name + " {"
+    start = text.find(marker)
+    if start < 0:
+        return ""
+    end = text.find(chr(10) + "struct ", start + len(marker))
+    return text[start:] if end < 0 else text[start:end]
+def live(body, token):
+    for line in body.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("#") or stripped.startswith("//"):
+            continue
+        if token in stripped and "@" in stripped:
+            return True
+    return False
+config = block("PotentialConfig")
+spec = block("PotentialSpec")
+flags = []
+if live(config, "morse"):
+    flags.append("MORSE")
+if live(config, "xtb"):
+    flags.append("XTB")
+if live(config, "uma"):
+    flags.append("UMA")
+if "struct CP2KParams" in text and live(spec, "cp2k"):
+    flags.append("CP2K")
+print(" ".join(flags))
+''',
+    _rgpot_schema,
+    check: true,
+).stdout().strip().split()
+foreach _arm : _rgpot_schema_arms
+    if _arm != ''
+        gpr_optim_args += ['-DGPR_SCHEMA_HAS_' + _arm + '_CONFIG']
+    endif
+endforeach
 if get_option('use_capnp') and not rgpot_rpc_enabled
     error(
         'use_capnp=true requires rgpot RPC schemas; reconfigure with -Drgpot:with_rpc=true',
@@ -1174,6 +1273,46 @@ if get_option('with_tests') and _rgpot_builds_potserv
     )
 endif
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
+if get_option('do_install')
+    # rgpot-lj and the engines under engines/<name>/ are installed by
+    # scripts/install_built_engines.py, and only when the build produced
+    # them. They are not install targets here, and the consumer does not
+    # depend on them: a link that produced nothing must not fail install.
+    if host_machine.system() == 'linux'
+        # The rgpot subproject installs nothing when it is one, but
+        # libgpr_optim names librgpot in DT_NEEDED, so an installed prefix
+        # without it cannot link or load. Ship it under its SONAME, with the
+        # calculator-group MPI library librgpot opens from its own directory.
+        # A disabler inside a list disables the whole list, so the MPI
+        # library (a disabler in a build without MPI) joins only when built.
+        # rgpot always assigns both names. A disabler passed as an argument
+        # disables the call that receives it, so get_variable takes no
+        # disabler default.
+        _rgpot_soversion = rgpot_proj.get_variable('rgpot_cxx_soversion', '')
+        _rgpot_shipped = []
+        foreach _candidate : [
+            ['rgpot', 'librgpot.so.' + _rgpot_soversion],
+            ['rgpot_mpi_lib', 'librgpot_mpi.so.3'],
+        ]
+            _lib = rgpot_proj.get_variable(_candidate[0])
+            if not is_disabler(_lib)
+                _rgpot_shipped += [[_lib, _candidate[1]]]
+            endif
+        endforeach
+        foreach _shipped : _rgpot_shipped
+            if _rgpot_soversion != ''
+                cinstall_targets += custom_target(
+                    _shipped[1].underscorify(),
+                    input: _shipped[0],
+                    output: _shipped[1],
+                    command: ['cp', '@INPUT@', '@OUTPUT@'],
+                    install: true,
+                    install_dir: get_option('libdir'),
+                )
+            endif
+        endforeach
+    endif
+endif
 # The rgpot-core C ABI gpr_optim is written against: major 1, minor 0 or a
 # newer minor (the minor that introduced the stamp). Keep in step with
 # GPR_RGPOT_ABI_* in gpr/potentials/RgpotAbi.h. Builds of rgpot without the
@@ -1215,13 +1354,20 @@ endif
 # The CPMD oracle dlopens this plugin. It is the rgpot engine ABI in front of
 # CPMDPot, which itself dlopens libcpmdc.so. A build without Cap'n Proto cannot
 # serialise CPMDParams, so the plugin is absent there.
+# Optional engine plugins are not install targets. meson install
+# --no-rebuild errors when an install:true output is missing, which is
+# the case for use_lammps=auto until liblammps_engine.so has been built,
+# and for every engines/<name>/ product the link did not produce.
+# scripts/install_built_engines.py copies a library only when the file
+# is already in the build tree.
+cpmd_engine_lib = disabler()
 if get_option('use_capnp')
-    shared_library(
+    cpmd_engine_lib = shared_library(
         'cpmd_engine',
         'gpr/potentials/CpmdEngineAbi.cc',
         dependencies: rgpot_dep,
         cpp_args: gpr_optim_args,
-        install: true,
+        install: false,
     )
 endif
 # The CP2K oracle dlopens this plugin. It is the rgpot engine ABI in front of
@@ -1234,13 +1380,17 @@ if get_option('use_cp2k').enabled() and not get_option('with_tests')
     error('use_cp2k=enabled requires -Dwith_tests=true')
 endif
 cp2k_engine_lib = disabler()
-if get_option('use_capnp')
+_cp2k_header = meson.project_source_root() / 'subprojects' / 'rgpot' / 'CppCore' / 'rgpot' / 'CP2KPot' / 'CP2KPot.hpp'
+# The schema arm is present on the pinned rgpot even when libcp2k is
+# absent. CP2KPot is compiled into librgpot only when has_cp2k is true.
+_rgpot_has_cp2k = rgpot_proj.get_variable('has_cp2k', false)
+if get_option('use_capnp') and 'CP2K' in _rgpot_schema_arms and fs.is_file(_cp2k_header) and _rgpot_has_cp2k
     cp2k_engine_lib = shared_library(
         'cp2k_engine',
         'gpr/potentials/Cp2kEngineAbi.cc',
         dependencies: rgpot_dep,
         cpp_args: gpr_optim_args,
-        install: true,
+        install: false,
     )
 endif
 # liblammps_engine.so is the rgpot engine table in front of lammpc. It
@@ -1271,7 +1421,27 @@ if build_lammps_engine
             declare_dependency(link_args: ['-ldl']),
         ],
         cpp_args: gpr_optim_args,
-        install: true,
+        # enabled asks for the plugin, so the consumer builds it before
+        # install. auto does not: a build that never produced the library
+        # must still install.
+        install: false,
+    )
+endif
+if get_option('do_install')
+    if not is_disabler(cpmd_engine_lib)
+        cinstall_targets += cpmd_engine_lib
+    endif
+    if not is_disabler(cp2k_engine_lib)
+        cinstall_targets += cp2k_engine_lib
+    endif
+    if use_lammps_opt.enabled() and not is_disabler(lammps_engine_lib)
+        cinstall_targets += lammps_engine_lib
+    endif
+    meson.add_install_script(
+        find_program('python3'),
+        files('scripts/install_built_engines.py'),
+        get_option('libdir'),
+        get_option('bindir'),
     )
 endif
 # GP cutoff lists and potential frontends share rgpot's Vesin ABI.
@@ -1309,6 +1479,20 @@ if gpr_wheel_libs
     gpr_wheel_rpath = gpr_wheel_origin
     if env_libdir != ''
         gpr_wheel_rpath += ':' + env_libdir
+    endif
+    # Several Rust staticlibs (rgmin, readcon, minimage, linkcell, anneal)
+    # each carry a copy of the Rust allocator and, for two of them, mimalloc's
+    # mi_version. A shared wheel library links those archives into one DSO.
+    # They are built with one rustc, so the duplicates are the same runtime.
+    if host_machine.system() == 'darwin'
+        # ld64 dropped -multiply_defined. ld-classic still honors it.
+        gpr_optim_deps += declare_dependency(
+            link_args: ['-Wl,-ld_classic,-multiply_defined,suppress'],
+        )
+    else
+        gpr_optim_deps += declare_dependency(
+            link_args: ['-Wl,--allow-multiple-definition'],
+        )
     endif
 endif
 
@@ -1850,7 +2034,11 @@ endif
 # with #include <gpr/capi/gpr_optim_c.h>. scripts/gpr_optim_pc.py writes
 # the directories relative to the installed file, which keeps them right
 # under pkg-config --define-prefix on a lib/<triplet> libdir as well.
+# scripts/gpr_optim_cmake.py writes the matching CMake package config
+# under libdir/cmake/gpr_optim, also relative to the installed file, so
+# find_package(gpr_optim) follows a staged or relocated prefix.
 gpr_optim_pc = disabler()
+gpr_optim_cmake = disabler()
 if get_option('do_install')
     gpr_optim_pc = custom_target(
         'gpr_optim-pc',
@@ -1871,12 +2059,43 @@ if get_option('do_install')
             '--variable',
             'c_abi_major=1',
             '--variable',
-            'c_abi_minor=5',
+            'c_abi_minor=7',
             '--output',
             '@OUTPUT@',
         ],
         install: true,
         install_dir: get_option('libdir') / 'pkgconfig',
+        build_by_default: true,
+    )
+    gpr_optim_cmake = custom_target(
+        'gpr_optim-cmake',
+        output: ['gpr_optimConfig.cmake', 'gpr_optimConfigVersion.cmake'],
+        command: [
+            find_program('python3'),
+            files('scripts/gpr_optim_cmake.py'),
+            '--prefix',
+            get_option('prefix'),
+            '--libdir',
+            get_option('libdir'),
+            '--includedir',
+            get_option('includedir'),
+            '--version',
+            meson.project_version(),
+            '--abi-major',
+            '1',
+            '--abi-minor',
+            '7',
+            '--sanitize',
+            get_option('b_sanitize'),
+            '--cxx-runtime',
+            host_machine.system() == 'darwin' ? 'c++' : 'stdc++',
+            '--config',
+            '@OUTPUT0@',
+            '--version-file',
+            '@OUTPUT1@',
+        ],
+        install: true,
+        install_dir: get_option('libdir') / 'cmake' / 'gpr_optim',
         build_by_default: true,
     )
 endif
@@ -2128,41 +2347,6 @@ if get_option('do_install')
     # Public API: flat namespace via #include <gpr_optim/AtomicDimer.h>
     install_subdir('include/gpr_optim', install_dir: get_option('includedir'))
 
-    # The rgpot subproject installs nothing when it is one, but
-    # libgpr_optim names librgpot in DT_NEEDED, so an installed prefix
-    # without it cannot link or load. Ship it under its SONAME, with the
-    # calculator-group MPI library librgpot opens from its own directory.
-    if host_machine.system() == 'linux'
-        # A disabler inside a list disables the whole list, so the MPI
-        # library (a disabler in a build without MPI) joins only when built.
-        # rgpot always assigns both names. A disabler passed as an argument
-        # disables the call that receives it, so get_variable takes no
-        # disabler default.
-        _rgpot_soversion = rgpot_proj.get_variable('rgpot_cxx_soversion', '')
-        _rgpot_shipped = []
-        foreach _candidate : [
-            ['rgpot', 'librgpot.so.' + _rgpot_soversion],
-            ['rgpot_mpi_lib', 'librgpot_mpi.so.3'],
-        ]
-            _lib = rgpot_proj.get_variable(_candidate[0])
-            if not is_disabler(_lib)
-                _rgpot_shipped += [[_lib, _candidate[1]]]
-            endif
-        endforeach
-        foreach _shipped : _rgpot_shipped
-            if _rgpot_soversion != ''
-                custom_target(
-                    _shipped[1].underscorify(),
-                    input: _shipped[0],
-                    output: _shipped[1],
-                    command: ['cp', '@INPUT@', '@OUTPUT@'],
-                    install: true,
-                    install_dir: get_option('libdir'),
-                )
-            endif
-        endforeach
-    endif
-
     # Internal implementation headers needed by forwarding headers.
     # Installed under <prefix>/include/ mirroring the source layout so that
     # relative includes (../gpr/AtomicDimer.h) from forwarding headers resolve.
@@ -2237,6 +2421,7 @@ if get_option('do_install')
         ],
         'gpr/auxiliary': [
             'AdditionalFunctionality.h',
+            'PairDistanceDomain.h',
             'AdditionalFunctionality.inl',
             'CutoffNeighbors.h',
             'Distance.h',
@@ -2366,11 +2551,17 @@ if get_option('do_install')
             'SteinVariational.h',
         ],
         'gpr/neb': [
+            'AcquisitionStrategy.h',
+            'BandTrace.h',
+            'GPNEB.h',
             'RgsaddleClient.h',
             'RgSellaSaddle.h',
             'NEBPath.h',
             'ObservationArchive.h',
+            'OieOracleConsensus.h',
+            'OuterIterCompositionTrace.h',
             'rgsaddle_c_abi.h',
+            'Session.h',
         ],
         'gpr/numerics': [
             'PortableMath.h',
@@ -2384,12 +2575,15 @@ if get_option('do_install')
             'GPMinimizer.h',
             'LBFGS.h',
             'RgminStep.h',
+            'SketchedHessianH0.h',
+            'StencilIndex.h',
         ],
         'gpr/potentials': [
             'ActiveGP.h',
             'ActiveGPPotential.h',
             'AnalyticalPotentials.h',
             'GprMeanPotential.h',
+            'OracleBatch.h',
             'PotentialWrapper.h',
             'TersoffPotential.h',
         ],

@@ -1,5 +1,8 @@
 [wrap-git]
 url = https://github.com/OmniPotentRPC/rgpot.git
-revision = c481dd39c59d3dbb3f547ac557c63dad7441d307
-# The UMA potential reports batched evaluation.
-diff_files = rgpot/uma-batched-caps.patch, rgpot/meson-eigen-fallback.patch, rgpot/vesin-empty-reset.patch
+revision = eb3576308e9d31df8ebfc573c206ebe3da69805d
+# develop: subproject-guarded engine install and the abi_symbols
+# static-archive nm fix. PotentialConfig follows potentials-schema
+# 190fee6. A prefix inside this source tree is still skipped; the pin
+# only relativizes a prefix inside rgpot itself.
+diff_files = rgpot/uma-batched-caps.patch, rgpot/meson-eigen-fallback.patch, rgpot/in-tree-prefix-include.patch, rgpot/fortran-kinds-order.patch

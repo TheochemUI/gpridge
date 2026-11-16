@@ -4,7 +4,7 @@
 # dependencies = ["numpy>=1.26"]
 # ///
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Theochem @ Haskoli Islands
+# Copyright (c) gpridge developers
 """Reusable predictive sensitivities and acquisition decisions on scalar GPs.
 
 The local between-mean variance approximation is g(x)^T Sigma g(x), where

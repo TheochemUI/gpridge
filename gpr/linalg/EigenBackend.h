@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// Copyright (c) gpridge developers
 // See LICENSE for details.
 
 /**
  * @file EigenBackend.h
  * @brief Default linalg backend — header-only Eigen implementations.
  *
- * Eigen evaluates dense operations and delegates supported kernels to
- * BLAS/LAPACK when @c use_openblas is enabled. Cholesky factorization uses
+ * Eigen evaluates dense operations with its own blocked kernels. The GP
+ * factor and the triangular solves do not call a BLAS kernel. Cholesky uses
  * power-of-two row units and returns the factor in physical covariance units.
  *
  * All functions are @c inline so callers can compose Eigen expressions.

@@ -4,7 +4,7 @@
 # dependencies = ["numpy>=1.26"]
 # ///
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Theochem @ Haskoli Islands
+# Copyright (c) gpridge developers
 """Does the acquisition need the kernel's SECOND theta-derivatives, or is linear enough?
 
 Under the Laplace theta-posterior theta ~ N(theta_MAP, H^-1) (H = NLML Hessian

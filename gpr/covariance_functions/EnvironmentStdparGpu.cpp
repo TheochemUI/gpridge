@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Theochem
+// Copyright (c) gpridge developers
 #include <cublas_v2.h>
 #include <cuda_runtime.h>
 #include <thrust/iterator/counting_iterator.h>

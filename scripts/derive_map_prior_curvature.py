@@ -4,7 +4,7 @@
 # dependencies = ["sympy>=1.12"]
 # ///
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Theochem
+# Copyright (c) gpridge developers
 """Exact log-coordinate curvature of the configured MAP prior penalties.
 
 The natural-coordinate priors include the change-of-variable Jacobian.

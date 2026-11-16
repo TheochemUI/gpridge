@@ -72,7 +72,7 @@ def block_matvec(diag, off, v):
 
 
 class BandLU:
-    """dgbtrf factors of a banded matrix, with its log|det| and sign."""
+    """dgbtrf factors of a banded matrix, with its log abs(det) and sign."""
 
     def __init__(self, ab, kl, ku):
         n = ab.shape[1]
@@ -106,7 +106,7 @@ def factor(diag, off):
 
 
 def projected_logdet(diag, off, q, lu=None):
-    """log|det| and sign of A compressed to the complement of orthonormal Q."""
+    """log abs(det) and sign of A compressed to the complement of orthonormal Q."""
     lu = factor(diag, off) if lu is None else lu
     q = np.asarray(q, dtype=np.float64).reshape(lu.n, -1)
     schur = q.T @ lu.solve(q)
@@ -262,7 +262,7 @@ def chord_newton(raw, u, beta, masses, hs):
     """Newton on the folded ring with a fixed Jacobian built from ``hs``.
 
     Each step solves the even sector in the gauge of bead 0. A step is
-    taken in full and kept while it lowers max |G| / sqrt(M) by more than a
+    taken in full and kept while it lowers max abs(G) / sqrt(M) by more than a
     relative sqrt(machine epsilon). The first step that does not is the
     noise floor of the gradient and ends the iteration.
     """

@@ -4,7 +4,7 @@
 # dependencies = ["sympy>=1.12"]
 # ///
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Theochem @ Haskoli Islands
+# Copyright (c) gpridge developers
 #
 # Proof that the HS-SVD StableBasisND (factorizeGPCartesian) reproduces the
 # PRODUCTION SexpatCF gradient-enhanced kernel exactly -- the correctness pivot
