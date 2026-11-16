@@ -292,6 +292,12 @@ TEST(ObjectiveBackend, RepeatedGradientAtOneFactorFormsTheInverseOnce)
     f.gp.setObjectiveBackendForTesting(
         gpr::GaussianProcessRegression::ObjectiveBackend::Dense);
     const Evaluation first = evaluate(f);
+#ifdef GPR_LINALG_SCALAPACK
+    EXPECT_EQ(f.gp.gradientReplicatedInverseEntriesForTesting(), 0U);
+#else
+    EXPECT_EQ(f.gp.gradientReplicatedInverseEntriesForTesting(),
+              static_cast<std::size_t>(f.y.size() * f.y.size()));
+#endif
     const auto after_first = inverseBuilds(f.gp);
     Eigen::VectorXd again;
     f.gp.evaluateGradientWithGeometry(f.x, f.x_ind, f.y, again, &f.geom);
