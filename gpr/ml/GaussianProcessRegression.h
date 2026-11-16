@@ -2197,6 +2197,11 @@ public:
     {
         return dense_results_;
     }
+    [[nodiscard]] std::size_t gradientReplicatedInverseEntriesForTesting()
+        const noexcept
+    {
+        return gradient_replicated_inverse_entries_for_testing_;
+    }
     /// The fit's step tolerance: a hyperparameter shift below it is one the
     /// optimizer itself treats as no move.
     [[nodiscard]] double fitStepTolerance() const noexcept
@@ -4571,6 +4576,7 @@ private:
 protected:
     bool use_precision_ = false;
     mutable linalg::linop::DenseResultCache dense_results_;
+    std::size_t gradient_replicated_inverse_entries_for_testing_ = 0;
     struct KrylovObjectiveState {
         ObjectivePlan plan;
         Eigen::Index forced_rank = 0;
