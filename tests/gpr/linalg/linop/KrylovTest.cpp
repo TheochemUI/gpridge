@@ -351,10 +351,31 @@ TEST(LinopKrylovTest, DenseCacheReturnsOnlyResultsOfAnIdenticalFactor)
     const linop::DenseCholeskySolver solver(backend, L, &cache);
     const gpr::EigenMatrix first = solver.inverse();
     EXPECT_TRUE((solver.inverse().array() == first.array()).all());
+    const Eigen::MatrixXd B = p.kernel.leftCols(4);
+    const Eigen::VectorXd q1 = solver.quadraticDiagonal(B);
+    EXPECT_TRUE((solver.quadraticDiagonal(B).array() == q1.array()).all());
+    gpr::EigenMatrix B2 = B;
+    B2(3, 2) = std::nextafter(B2(3, 2), 2.0);
+    EXPECT_TRUE((solver.quadraticDiagonal(B2).array() ==
+                 backend.forward_solve_mat_colwise_squared_norm(L, B2).array()).all());
+#ifdef GPR_LINALG_SCALAPACK
+    ASSERT_EQ(L.size(), 0);
+    EXPECT_EQ(cache.inverse(L), nullptr);
+    EXPECT_EQ(backend.distributed().inverse_builds(), 1U);
+    gpr::EigenMatrix changed = p.full;
+    changed(7, 7) += 0.05;
+    ASSERT_TRUE(linop::DenseCholeskySolver::factorize(backend, changed, u, L));
+    const gpr::EigenMatrix updated = solver.inverse();
+    EXPECT_TRUE((updated.array() == backend.cholesky_inverse(L).array()).all());
+    EXPECT_NE((updated - first).norm(), 0.0);
+    EXPECT_EQ(backend.distributed().inverse_builds(), 2U);
+    EXPECT_EQ(cache.inverse(L), nullptr);
+#else
     EXPECT_EQ(cache.inverseEvaluations(), 1);
     L(7, 3) = std::nextafter(L(7, 3), 2.0);
     EXPECT_TRUE(
         (solver.inverse().array() == backend.cholesky_inverse(L).array())
             .all());
     EXPECT_EQ(cache.inverseEvaluations(), 2);
+#endif
 }

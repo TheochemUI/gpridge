@@ -17097,7 +17097,8 @@ TEST_F(GaussianProcessRegressionTest,
     this->calculateVarianceDispatched(joint);
     Eigen::RowVectorXd energy;
     ASSERT_TRUE(this->tryGateEnergyVariance(query, energy));
-    EXPECT_EQ(this->activeEnergyVarianceSolvesForTesting(), 1U);
+    EXPECT_EQ(this->activeEnergyVarianceSolvesForTesting(),
+              serialFactorPlacement ? 1U : 0U);
     ASSERT_EQ(energy.size(), joint.E.size());
     const double tolerance = conditioningTolerance(
         conditioningFactor(*this, this->L), joint.E.cwiseAbs().maxCoeff());

@@ -21,6 +21,7 @@ namespace {
 class ProbeGP : public gpr::GaussianProcessRegression {
 public:
     using gpr::GaussianProcessRegression::C;
+    using gpr::GaussianProcessRegression::backend;
     using gpr::GaussianProcessRegression::evaluateGradientWithGeometry;
     using gpr::GaussianProcessRegression::L;
     using gpr::GaussianProcessRegression::trainingSolver;
@@ -129,6 +130,15 @@ Evaluation evaluate(Fixture& f)
     return out;
 }
 
+std::size_t inverseBuilds(ProbeGP& gp)
+{
+#ifdef GPR_LINALG_SCALAPACK
+    return gp.backend().distributed().inverse_builds();
+#else
+    return gp.denseResultsForTesting().inverseEvaluations();
+#endif
+}
+
 }  // namespace
 
 TEST(ObjectiveBackend, DefaultKeepsTheDenseObjective)
@@ -158,8 +168,23 @@ TEST(ObjectiveBackend, DenseObjectiveIsItsFactorsLogDetAndQuadratic)
     ASSERT_TRUE(std::isfinite(e.energy)) << e.energy;
     EXPECT_EQ(f.gp.lastObjectiveBackend(),
               gpr::GaussianProcessRegression::ObjectiveBackend::Dense);
-    // The factor the objective left is the Cholesky factor of C (which now
-    // carries the constant kernel), entry for entry.
+    // The objective factor includes the constant kernel.
+#ifdef GPR_LINALG_SCALAPACK
+    ASSERT_EQ(f.gp.C.size(), 0);
+    ASSERT_EQ(f.gp.L.size(), 0);
+    const gpr::EigenMatrix factor = f.gp.wholeRankCachedCholeskyFactor();
+    ASSERT_EQ(factor.rows(), f.y.size());
+    ASSERT_EQ(factor.cols(), f.y.size());
+    gpr::EigenMatrix covariance;
+    f.gp.evaluateTrainingCovarianceMatrix(f.x, f.x_ind, covariance, true);
+    covariance = f.gp.symmetricMatrixInTrainingFactorLayout(covariance);
+    covariance.diagonal().array() += f.gp.getJitterSigma2();
+    EXPECT_LE((factor * factor.transpose() - covariance).cwiseAbs().maxCoeff(),
+              1e3 * std::numeric_limits<double>::epsilon() *
+                  covariance.diagonal().maxCoeff());
+    EXPECT_EQ(f.gp.trainingSolver().halfLogDeterminant(),
+              f.gp.backend().log_det_cholesky(f.gp.L));
+#else
     gpr::linalg::BackendContext backend;
     gpr::EigenMatrix factor;
     ASSERT_EQ(f.gp.C.rows(), f.y.size());
@@ -170,6 +195,7 @@ TEST(ObjectiveBackend, DenseObjectiveIsItsFactorsLogDetAndQuadratic)
                   f.gp.C.diagonal().maxCoeff());
     EXPECT_EQ(f.gp.trainingSolver().halfLogDeterminant(),
               backend.log_det_cholesky(f.gp.L));
+#endif
 }
 
 TEST(ObjectiveBackend,
@@ -185,8 +211,15 @@ TEST(ObjectiveBackend,
         gpr::GaussianProcessRegression::ObjectiveBackend::Krylov, 8);
     const Evaluation reference = evaluate(dense);
     const Evaluation e = evaluate(krylov);
+#ifdef GPR_LINALG_SCALAPACK
+    ASSERT_EQ(krylov.gp.lastObjectiveBackend(),
+              gpr::GaussianProcessRegression::ObjectiveBackend::Dense);
+    EXPECT_EQ(krylov.gp.objectivePlan().order, -1);
+    ASSERT_EQ(krylov.gp.wholeRankCachedCholeskyFactor().rows(), krylov.y.size());
+#else
     ASSERT_EQ(krylov.gp.lastObjectiveBackend(),
               gpr::GaussianProcessRegression::ObjectiveBackend::Krylov);
+#endif
     ASSERT_TRUE(std::isfinite(e.energy));
     // Half the log det has standard error at most the tolerance and the
     // quadratic term errs by at most the tolerance: five standard errors.
@@ -213,10 +246,26 @@ TEST(ObjectiveBackend, PlanFollowsNoiseAndToleranceAtOneOrder)
         gpr::GaussianProcessRegression::ObjectiveBackend::Auto);
     loose.gp.setObjectiveBackend(
         gpr::GaussianProcessRegression::ObjectiveBackend::Auto);
-    (void)evaluate(tight);
-    (void)evaluate(loose);
+    const Evaluation tight_first = evaluate(tight);
+    const Evaluation loose_first = evaluate(loose);
     const auto a = tight.gp.objectivePlan();
     const auto b = loose.gp.objectivePlan();
+#ifdef GPR_LINALG_SCALAPACK
+    EXPECT_EQ(a.order, -1);
+    EXPECT_EQ(b.order, -1);
+    EXPECT_FALSE(a.krylov);
+    EXPECT_FALSE(b.krylov);
+    const Evaluation tight_again = evaluate(tight);
+    const Evaluation loose_again = evaluate(loose);
+    EXPECT_DOUBLE_EQ(tight_again.energy, tight_first.energy);
+    EXPECT_DOUBLE_EQ(loose_again.energy, loose_first.energy);
+    EXPECT_TRUE((tight_again.gradient.array() == tight_first.gradient.array()).all());
+    EXPECT_TRUE((loose_again.gradient.array() == loose_first.gradient.array()).all());
+    EXPECT_EQ(tight.gp.lastObjectiveBackend(),
+              gpr::GaussianProcessRegression::ObjectiveBackend::Dense);
+    EXPECT_EQ(loose.gp.lastObjectiveBackend(),
+              gpr::GaussianProcessRegression::ObjectiveBackend::Dense);
+#else
     ASSERT_EQ(a.order, b.order);
     ASSERT_GT(a.order, 0);
     EXPECT_FALSE(a.krylov);
@@ -230,6 +279,7 @@ TEST(ObjectiveBackend, PlanFollowsNoiseAndToleranceAtOneOrder)
     (void)evaluate(tight);
     EXPECT_EQ(tight.gp.lastObjectiveBackend(),
               gpr::GaussianProcessRegression::ObjectiveBackend::Dense);
+#endif
 }
 
 TEST(ObjectiveBackend, RepeatedGradientAtOneFactorFormsTheInverseOnce)
@@ -239,13 +289,12 @@ TEST(ObjectiveBackend, RepeatedGradientAtOneFactorFormsTheInverseOnce)
     f.gp.setObjectiveBackendForTesting(
         gpr::GaussianProcessRegression::ObjectiveBackend::Dense);
     const Evaluation first = evaluate(f);
-    const long after_first = f.gp.denseResultsForTesting().inverseEvaluations();
+    const auto after_first = inverseBuilds(f.gp);
     Eigen::VectorXd again;
     f.gp.evaluateGradientWithGeometry(f.x, f.x_ind, f.y, again, &f.geom);
-    EXPECT_EQ(f.gp.denseResultsForTesting().inverseEvaluations(), after_first);
+    EXPECT_EQ(inverseBuilds(f.gp), after_first);
     EXPECT_TRUE((again.array() == first.gradient.array()).all());
     f.w(1) += 0.1;
     (void)evaluate(f);
-    EXPECT_EQ(f.gp.denseResultsForTesting().inverseEvaluations(),
-              after_first + 1);
+    EXPECT_EQ(inverseBuilds(f.gp), after_first + 1);
 }

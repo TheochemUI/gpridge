@@ -1179,11 +1179,17 @@ public:
 
     void cache_inv(std::vector<double> inv_dist, const int* desc, int n)
     {
+        ++inverse_builds_;
         Inv_cache_ = std::move(inv_dist);
         std::copy_n(desc, 9, Inv_desc_);
         Inv_n_ = n;
         has_inv_ = true;
         Inv_generation_ = factorization_generation();
+    }
+
+    [[nodiscard]] std::size_t inverse_builds() const noexcept
+    {
+        return inverse_builds_;
     }
 
     bool has_cached_inv() const
@@ -1494,6 +1500,7 @@ private:
     int Inv_n_ = 0;
     bool has_inv_ = false;
     std::uint64_t Inv_generation_ = 0;
+    std::size_t inverse_builds_ = 0;
 
     // Cached BLACS descriptors keyed on (m, n). descinit_ depends only on
     // (m, n, mb_, ictxt_) which are stable between initialize()
