@@ -5349,27 +5349,28 @@ static int runGprn(int argc, char** argv)
         // the mean and variance predictions, and the residual model.
         std::cout << "communication_seconds="
                   << gpr::PhaseTimers::communication_seconds << "\n";
+        const auto phase_totals = gpr::PhaseTimers::runTotals();
         std::cout << "GP kernel times: factor "
                   << gpr::linalg::teamFactorWallSeconds() << "s, solve "
                   << gpr::linalg::teamSolveWallSeconds() << "s, eigenpairs "
-                  << gpr::PhaseTimers::eigensolve_seconds << "s\n";
+                  << phase_totals.eigensolve_seconds << "s\n";
         std::cout << "GP phase times: objective "
-                  << gpr::PhaseTimers::objective_seconds << "s across "
-                  << gpr::PhaseTimers::objective_count
+                  << phase_totals.objective_seconds << "s across "
+                  << phase_totals.objective_count
                   << " evaluations (assembly "
-                  << gpr::PhaseTimers::assembly_seconds << "s, gradient "
-                  << gpr::PhaseTimers::gradient_seconds << "s); factorization "
-                  << gpr::PhaseTimers::factorization_seconds << "s across "
-                  << gpr::PhaseTimers::factorization_count << " (cholesky "
-                  << gpr::PhaseTimers::cholesky_seconds << "s); predict "
-                  << gpr::PhaseTimers::predict_seconds << "s across "
-                  << gpr::PhaseTimers::predict_count << " (variance "
-                  << gpr::PhaseTimers::variance_seconds << "s across "
-                  << gpr::PhaseTimers::variance_count << "); residual "
-                  << gpr::PhaseTimers::residual_seconds << "s, correction "
-                  << gpr::PhaseTimers::correction_seconds << "s, conditioning "
-                  << gpr::PhaseTimers::condition_seconds << "s, subset "
-                  << gpr::PhaseTimers::subset_seconds << "s\n";
+                  << phase_totals.assembly_seconds << "s, gradient "
+                  << phase_totals.gradient_seconds << "s); factorization "
+                  << phase_totals.factorization_seconds << "s across "
+                  << phase_totals.factorization_count << " (cholesky "
+                  << phase_totals.cholesky_seconds << "s); predict "
+                  << phase_totals.predict_seconds << "s across "
+                  << phase_totals.predict_count << " (variance "
+                  << phase_totals.variance_seconds << "s across "
+                  << phase_totals.variance_count << "); residual "
+                  << phase_totals.residual_seconds << "s, correction "
+                  << phase_totals.correction_seconds << "s, conditioning "
+                  << phase_totals.condition_seconds << "s, subset "
+                  << phase_totals.subset_seconds << "s\n";
         std::cout << "Conditioning: max cond(K)=" << gpr::g_max_cond_k
                   << ", max|alpha|=" << gpr::g_max_abs_alpha << "\n";
         std::cout << "Outer relaxation iterations: "
