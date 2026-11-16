@@ -1707,6 +1707,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     const Eigen::VectorXd& y, Eigen::VectorXd& gradient,
     const TrainingKernelGeometry* training_geom)
 {
+    gradient_replicated_inverse_entries_for_testing_ = 0;
     const bool profile_gradient_split = profile_gradient_split_;
     auto reduce_max_seconds = [&](const double local_seconds) {
 #ifdef GPR_LINALG_SCALAPACK
@@ -1821,6 +1822,8 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
             profile_gradient_split ? std::chrono::steady_clock::now()
                                    : std::chrono::steady_clock::time_point{};
         invC = trainingSolver().inverse();
+        gradient_replicated_inverse_entries_for_testing_ =
+            static_cast<std::size_t>(invC.size());
         if (profile_gradient_split)
             inverse_seconds = elapsed_seconds(inverse_start);
     }
