@@ -999,6 +999,7 @@ test_array = [  #
     ['test_probe_executor', files('gpr/linalg/ProbeExecutorTest.cpp')],
     ['test_mpi_communicator', files('gpr/linalg/MpiCommunicatorTest.cpp')],
     ['test_local_executor', files('gpr/linalg/LocalExecutorTest.cpp')],
+    ['test_linop_krylov', files('gpr/linalg/linop/KrylovTest.cpp')],
     [
         'test_environment_kernel_work',
         files('gpr/covariance_functions/EnvironmentKernelWorkTest.cpp'),
@@ -1016,6 +1017,7 @@ test_array = [  #
         'test_loo_objective_backend',
         files('gpr/ml/gp/LooObjectiveBackendTest.cpp'),
     ],
+    ['test_objective_backend', files('gpr/ml/gp/ObjectiveBackendTest.cpp')],
     [
         'test_band_variance_resolved',
         files('gpr/neb/BandVarianceResolvedTest.cpp'),

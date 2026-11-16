@@ -283,8 +283,8 @@ Eigen::VectorXd GaussianProcessRegression::conditionalBackgroundMeanWeights(
         return applyStableBasisStatisticalInverse(
             hssvd_basis_, rhs, totalPosteriorNoiseVariance());
     if (!hasTrainingCholeskyFactor(R_matrix.rows())) return {};
-    return unpermuteTrainingVector(backend().back_solve(
-        L, backend().forward_solve(L, permuteTrainingVector(rhs))));
+    return unpermuteTrainingVector(
+        trainingSolver().solve(permuteTrainingVector(rhs)));
 }
 
 void GaussianProcessRegression::calculateMapVarianceInTrainingUnits(
@@ -391,7 +391,7 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
         for (Index_t r = 0; r < mod_rows; ++r)
             VarEG_R(q_perm[r]) = VarEG_perm(r);
 #else
-        VarEG_R = V - backend().forward_solve_mat_colwise_squared_norm(L, KK);
+        VarEG_R = V - trainingSolver().quadraticDiagonal(KK);
 #endif
     }
 
@@ -681,7 +681,7 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
     Eigen::VectorXd prior_diag = cov_matrix.diagonal();
     priorFromTrainingDiagonal(R_e, prior_diag);
     const Eigen::VectorXd var_e =
-        prior_diag - backend().forward_solve_mat_colwise_squared_norm(L, KK);
+        prior_diag - trainingSolver().quadraticDiagonal(KK);
     if (var_e.size() != n || !var_e.allFinite()) return false;
     energy_variance =
         (y_scale_ * y_scale_ * hssvd_variance_calibration_factor_) *
@@ -786,7 +786,7 @@ void GaussianProcessRegression::
             const Eigen::VectorXd rhs =
                 permuteTrainingVector(right_cross * *mean_weights);
             const Eigen::VectorXd action =
-                backend().back_solve(L, backend().forward_solve(L, rhs));
+                trainingSolver().solve(rhs);
             covariance.col(0).noalias() -=
                 permuteTrainingRows(left_cross).transpose() * action;
             covariance *= outputVarianceScaleSquared();
@@ -940,7 +940,7 @@ GaussianProcessRegression::calculateBackgroundObservationFunctionalVariance(
             (cross.cast<long double>() * weights.cast<long double>())
                 .cast<double>();
         const Eigen::VectorXd solved =
-            backend().forward_solve(L, permuteTrainingVector(rhs));
+            trainingSolver().whiten(permuteTrainingVector(rhs));
         projected_variance = solved.cast<long double>().squaredNorm();
     }
     return static_cast<double>((prior_variance - projected_variance) *
@@ -1093,7 +1093,7 @@ void GaussianProcessRegression::
                                  cross_covariance);
         cross_covariance = permuteTrainingRows(cross_covariance);
         const EigenMatrix solved =
-            backend().forward_solve_mat(L, cross_covariance);
+            trainingSolver().whitenColumns(cross_covariance);
         if (diagonal_only)
             K_post = prior.col(0) - solved.colwise().squaredNorm().transpose();
         else

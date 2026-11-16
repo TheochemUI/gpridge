@@ -195,7 +195,7 @@ GaussianProcessRegression::solveTrainingCovarianceInFactorLayout(
 {
     if (!hasTrainingCholeskyFactor(rhs.size()))
         throw std::logic_error("training covariance factor is unavailable");
-    return backend().back_solve(L, backend().forward_solve(L, rhs));
+    return trainingSolver().solve(rhs);
 }
 
 bool GaussianProcessRegression::parkTrainingCholeskyFactor()
@@ -2240,8 +2240,9 @@ void GaussianProcessRegression::extendTrainingInverseDiagonal(
     const Eigen::Index added = new_order - old_order;
     EigenMatrix columns = EigenMatrix::Zero(new_order, added);
     columns.bottomRows(added).setIdentity();
-    const EigenMatrix whitened = backend().forward_solve_mat(L, columns);
-    const EigenMatrix precision_columns = backend().back_solve_mat(L, whitened);
+    const auto solver = trainingSolver();
+    const EigenMatrix whitened = solver.whitenColumns(columns);
+    const EigenMatrix precision_columns = solver.unwhitenColumns(whitened);
     // For K' = [A B; B^T D], Q = K'^-1[:, new] has blocks
     // [-A^-1 B S^-1; S^-1], where S = D - B^T A^-1 B = Ls Ls^T.
     // The old inverse diagonal gains the row norms of Q_old Ls.
@@ -2843,11 +2844,14 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
     prepareTrainingPermutation(x_ind);
-    const auto timedCholesky = [&](const EigenMatrix& matrix,
-                                   EigenMatrix& factor) {
+    // The rank-one constant kernel needs the permuted design; it is bound
+    // once the permutation is in place below.
+    Eigen::VectorXd factor_constant;
+    const auto timedFactor = [&](const EigenMatrix& matrix) {
         ++full_cholesky_factorizations_for_testing_;
         ScopedPhaseTimer cholesky_timer(PhaseTimers::cholesky_seconds);
-        return backend().cholesky(matrix, factor);
+        return linalg::linop::DenseCholeskySolver::factorize(
+            backend(), matrix, factor_constant, L);
     };
 #ifdef GPR_LINALG_SCALAPACK
     return decomposeCovarianceMatrixScalapack(x, x_ind);
@@ -3062,9 +3066,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
 
     assemble_regularized_C(0.);
 
+    factor_constant = constant_update;
     const auto factor_covariance = [&](const EigenMatrix& matrix) {
-        return timedCholesky(matrix, L) &&
-               backend().cholesky_rank_update(L, constant_update);
+        return timedFactor(matrix);
     };
     if (detail::factorCovarianceOrSymmetricPart(C, factor_covariance)) {
         C.noalias() += constant_update * constant_update.transpose();
@@ -3084,8 +3088,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
                      "[chol-rescue] n=%lld attempt=%d jitter=%.3g\n",
                      static_cast<long long>(C.rows()), attempt, rescue_jitter);
         assemble_regularized_C(rescue_jitter);
-        if (timedCholesky(C, L) &&
-            backend().cholesky_rank_update(L, constant_update)) {
+        if (timedFactor(C)) {
             C.noalias() += constant_update * constant_update.transpose();
             invalidate_serial_signature();
             return true;
