@@ -541,8 +541,7 @@ void GaussianProcessRegression::calculateAtomicEnvironmentPotential(
         throw std::logic_error(
             "atomic environment posterior requires conditioning with the "
             "selected state");
-    ScopedPhaseTimer timer(PhaseTimers::predict_seconds);
-    ++PhaseTimers::predict_count;
+    ScopedPredictTimer timer;
     atomic_environment_posterior_->calculatePotential(image);
     addPriorMeanToObservation(image);
     ++num_of_potential_calls;
