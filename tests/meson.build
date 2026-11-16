@@ -965,6 +965,7 @@ test_array = [  #
     ['test_readcon_loader', files('managers/io/ReadConLoaderTest.cpp')],
     ['test_lbfgs', files('gpr/optimization/LBFGSTest.cpp')],
     ['test_eigenbackend', files('gpr/linalg/EigenBackendTest.cpp')],
+    ['test_team_kernel_threads', files('gpr/linalg/TeamKernelThreadsTest.cpp')],
     [
         'test_covariance_equilibration',
         files('gpr/linalg/CovarianceEquilibrationTest.cpp'),
