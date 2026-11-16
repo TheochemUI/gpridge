@@ -1481,3 +1481,25 @@ TEST(GprdCliTest, UnrequestedCertificateReturnsAtTheForceStop)
         << asked.text;
     EXPECT_GT(asked.actual, plain.actual);
 }
+
+TEST(GprdCliTest, AcceptedStencilIsPublishedOnlyByItsMeasurement)
+{
+    const auto run = runEscapeSurface(
+        [](CliArgs& cli) {
+            cli.oracle_stencil_output = "/tmp/gprd-single-publication-stencil.json";
+        },
+        "gpr_optim_single_stencil_publication_test_out.h5");
+    const auto accepted = run.text.rfind(
+        "Force tolerance stop: one Cartesian stencil first_order=1 "
+        "higher_order=0.");
+    ASSERT_NE(accepted, std::string::npos) << run.text;
+    EXPECT_NE(run.text.find("Cartesian validation stencil:"),
+              std::string::npos);
+    EXPECT_EQ(run.text.find("Cartesian validation stencil:", accepted),
+              std::string::npos)
+        << run.text;
+    EXPECT_TRUE(run.stencil_ok);
+    EXPECT_EQ(printedOracleCalls(run.text, "dimer total") +
+                  printedOracleCalls(run.text, "certificate"),
+              run.actual);
+}
