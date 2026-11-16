@@ -1,1 +1,0 @@
-Far-field kernels use the same expansion features in streamed and distributed covariance assembly and HS-SVD prediction; changing the radius or expansion reference rebuilds cached training geometry and factors.

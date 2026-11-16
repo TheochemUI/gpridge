@@ -1,1 +1,0 @@
-The spectral instanton no longer scores the Hill fluctuation determinant on a fixed 256 images (512 at 150 K), whose error on GFN2 is first order in 1/N; the image count now doubles under Richardson extrapolation until the relative tolerance `kappa_tol` on kappa (default 1e-6) is met, and the error estimate is reported.
