@@ -597,8 +597,8 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                                   (PhaseTimers::curvature_seconds - curvature0);
             PhaseTimers::energy_seconds += std::max(0.0, wall - nested);
         }
-    } exclusive_energy{energy_start, solve0, factor0, eigen0, kernel0,
-                       curvature0};
+    } exclusive_energy{energy_start, solve0,  factor0,
+                       eigen0,       kernel0, curvature0};
     // Objective evaluations replace the cached factor independently of the
     // fitted posterior. Its append signature cannot describe that factor.
 #ifdef GPR_LINALG_SCALAPACK
@@ -670,11 +670,10 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     const bool placed =
         covariance_valid && !distributed_covariance &&
         evaluateTrainingCovarianceInFactorOrderFromGeometry(geom, x, x_ind, C);
-    if (!covariance_valid ||
-        (!distributed_covariance && !placed &&
-         !evaluateTrainingCovarianceMatrixFromGeometry(
-             geom, x, x_ind, C, /*serial_per_rank=*/false,
-             /*include_constant=*/false))) {
+    if (!covariance_valid || (!distributed_covariance && !placed &&
+                              !evaluateTrainingCovarianceMatrixFromGeometry(
+                                  geom, x, x_ind, C, /*serial_per_rank=*/false,
+                                  /*include_constant=*/false))) {
         if (profile_energy_split) {
             const double covariance_seconds =
                 reduce_max_seconds(elapsed_seconds(covariance_start));
@@ -911,7 +910,8 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     krylov_objective_.solver.reset();
     krylov_objective_.covariance.reset();
 #ifndef GPR_LINALG_SCALAPACK
-    if (const auto krylov_data = evaluateKrylovObjective(constant_update, x, y)) {
+    if (const auto krylov_data =
+            evaluateKrylovObjective(constant_update, x, y)) {
         double eprior = 0.0;
         if (const_cov_fun) eprior -= const_cov_fun->calculateLogPrior();
         if (sexpat_cov_func) eprior -= sexpat_cov_func->calculateLogPrior();
@@ -1777,8 +1777,8 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
 
 #ifndef GPR_LINALG_SCALAPACK
     const auto& krylov = krylov_objective_.solver;
-    if (!use_hssvd_gradient && krylov && krylov_objective_.y.size() == y.size() &&
-        krylov_objective_.y == y &&
+    if (!use_hssvd_gradient && krylov &&
+        krylov_objective_.y.size() == y.size() && krylov_objective_.y == y &&
         krylov_objective_.theta == objectiveParameterStamp()) {
         evaluateKrylovGradient(x, x_ind, gradient, training_geom);
         return;
