@@ -17076,4 +17076,61 @@ TEST_F(GaussianProcessRegressionTest,
               inputs.w);
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       GeodesicComponentChangeRebuildsTheSerialFactor)
+{
+    const auto configure = [&](ExposedRegression& model) {
+        gpr::GPRSetup setup;
+        setup.jitter_sigma2 = 0.0;
+        model.setParameters(setup);
+        model.setHssvdBackend(false);
+        model.getLikGaussian().setSigma2(1.0e-8);
+        model.getConstantCovarianceFunction().setConstSigma2(1.0);
+        auto& kernel = model.getSexpAtCovarianceFunction();
+        kernel.getLengthScaleRef().resize(1, 2);
+        kernel.getLengthScaleRef() << 1.0, 0.5;
+        kernel.setMagnSigma2(1.0e-3);
+        kernel.setConfInfo(conf_info);
+    };
+    const Eigen::Index dimensions = x1.cols();
+    const Eigen::Index observations = x1.rows() / (dimensions + 1);
+    ASSERT_GE(observations, 2);
+    EigenMatrix path(2, dimensions);
+    path.row(0) = x1.row(0);
+    path.row(1) = x1.row(1);
+    EigenMatrix prefix(dimensions + 1, dimensions);
+    Eigen::VectorXd prefix_index(dimensions + 1);
+    for (Eigen::Index channel = 0; channel <= dimensions; ++channel) {
+        prefix.row(channel) = x1.row(channel * observations);
+        prefix_index(channel) = x1_ind(channel * observations);
+    }
+    for (const bool append: {false, true}) {
+        SCOPED_TRACE(append);
+        ExposedRegression model, fresh;
+        configure(model);
+        configure(fresh);
+        model.getSexpAtCovarianceFunction().setGeodesicHeatReferencePath(path,
+                                                                        0.3);
+        ASSERT_TRUE(model.decomposeCovarianceMatrix(
+            append ? prefix : x1, append ? prefix_index : x1_ind));
+        model.resetIncrementalCholeskyCountersForTesting();
+        model.getSexpAtCovarianceFunction().setGeodesicHeatReferencePath(path,
+                                                                        0.6);
+        fresh.getSexpAtCovarianceFunction().setGeodesicHeatReferencePath(path,
+                                                                        0.6);
+        ASSERT_TRUE(model.decomposeCovarianceMatrix(x1, x1_ind));
+        ASSERT_TRUE(fresh.decomposeCovarianceMatrix(x1, x1_ind));
+        EXPECT_EQ(model.serialFactorReusesForTesting(), 0U);
+        EXPECT_EQ(model.incrementalCholeskyUpdatesForTesting(), 0U);
+        EXPECT_EQ(model.fullCholeskyFactorizationsForTesting(), 1U);
+        ASSERT_EQ(model.C.rows(), fresh.C.rows());
+        for (Eigen::Index column = 0; column < model.C.cols(); ++column) {
+            for (Eigen::Index row = column; row < model.C.rows(); ++row) {
+                EXPECT_DOUBLE_EQ(model.C(row, column), fresh.C(row, column));
+                EXPECT_DOUBLE_EQ(model.L(row, column), fresh.L(row, column));
+            }
+        }
+    }
+}
+
 }  // namespace gpr::tests
