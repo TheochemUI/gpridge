@@ -189,6 +189,8 @@ public:
     using gpr::GaussianProcessRegression::evaluateEnergy;
     using gpr::GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry;
     using gpr::GaussianProcessRegression::evaluateGradient;
+    using gpr::GaussianProcessRegression::evaluateGradientWithGeometry;
+    using gpr::GaussianProcessRegression::invC;
     using gpr::GaussianProcessRegression::permuteTrainingVector;
     using gpr::GaussianProcessRegression::prepareTrainingKernelGeometry;
     using gpr::GaussianProcessRegression::prepareTrainingPermutation;
@@ -2126,7 +2128,16 @@ TEST_F(ScalapackScalingTest,
     EXPECT_TRUE(eg.gradient.allFinite());
     EXPECT_TRUE(st.has_cached_L());
     EXPECT_EQ(st.cached_n(), x.rows());
-    EXPECT_FALSE(st.has_cached_inv());
+    EXPECT_EQ(gpr_model.invC.size(), 0);
+    ASSERT_TRUE(st.has_cached_inv());
+    EXPECT_EQ(st.cached_inv_n(), st.cached_n());
+    EXPECT_TRUE(st.cached_L_owned_by(&gpr_model));
+    const auto inverse_builds = st.inverse_builds();
+    EXPECT_GT(inverse_builds, 0U);
+    Eigen::VectorXd repeated;
+    gpr_model.evaluateGradientWithGeometry(x, x_ind, y, repeated, &geom);
+    EXPECT_TRUE((repeated.array() == gradient.array()).all());
+    EXPECT_EQ(st.inverse_builds(), inverse_builds);
 #endif
 }
 
@@ -3344,7 +3355,16 @@ TEST_F(ScalapackScalingTest, PermutedScalapackGradientDoesNotMaterializeInverse)
     ASSERT_TRUE(gradient.allFinite());
 
 #ifdef GPR_LINALG_SCALAPACK
-    EXPECT_FALSE(st.has_cached_inv());
+    EXPECT_EQ(gpr_model.invC.size(), 0);
+    ASSERT_TRUE(st.has_cached_inv());
+    EXPECT_EQ(st.cached_inv_n(), st.cached_n());
+    EXPECT_TRUE(st.cached_L_owned_by(&gpr_model));
+    const auto inverse_builds = st.inverse_builds();
+    EXPECT_GT(inverse_builds, 0U);
+    Eigen::VectorXd repeated;
+    gpr_model.evaluateGradient(x, x_ind, y, repeated);
+    EXPECT_TRUE((repeated.array() == gradient.array()).all());
+    EXPECT_EQ(st.inverse_builds(), inverse_builds);
 #endif
 }
 
