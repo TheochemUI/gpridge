@@ -1,0 +1,119 @@
+#+TITLE: Building and measuring on HPC systems
+#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+
+#+begin_export rst
+Building and measuring on HPC systems
+====================================
+#+end_export
+
+* Native toolchains with EESSI
+
+Use the site's native compiler, MPI and BLAS stack for a production build.
+[[https://github.com/stackhands/eb-local][stackhands eb-local]] supplies a developer environment on EESSI and installs
+EasyBuild recipes into a user or project prefix. Its developer mode loads
+the requested modules, then the build environment that records library
+paths in the executable. Load every linked dependency on that command.
+
+The following developer environment was exercised on a Snellius A100 node
+with EESSI 2026.06 and eb-local 2.4.0:
+
+#+begin_src bash
+eval "$(eb-local dev GCC/15.2.0 Eigen/3.4.1-GCCcore-15.2.0 \
+    Meson/1.10.2-GCCcore-15.2.0 CUDA/13.3.0)"
+#+end_src
+
+It supplies the compiler, Eigen, Meson and CUDA for the eigensolver probe.
+A full GPRidge build also needs the dependencies selected by its Meson
+options, including Rust 1.88 or newer for the Rust subprojects. Resolve
+those dependencies in the same toolchain and retain the configure log.
+The [[file:installation.org][installation guide]] lists the build requirements and optional features.
+The [[file:eessi_overlay.org][2025.06 EESSI overlay]] is a separate pinned environment; its modules and
+runtime-path setup do not describe this native 2026.06 route.
+
+Do not add a second provider through =LD_LIBRARY_PATH=. Check the built
+binary's =RPATH= or =RUNPATH= and its resolved libraries. EESSI selects a
+CPU target when it initializes, so build within an allocation on the node
+type that will run the program. Retain that target in the installation
+path and the provenance record.
+
+* Allocations and storage
+
+Login nodes submit jobs, inspect status and transfer files. Compile, test
+and profile in allocated compute. An allocation request alone leaves the
+calling shell on the login node; enter the allocation with =srun= and
+check its hostname and =SLURM_JOB_ID= before running the build.
+
+Identify the backing filesystem instead of inferring locality from a
+directory name:
+
+#+begin_src bash
+hostname
+printf 'job=%s\n' "${SLURM_JOB_ID:?Enter an allocated compute step}"
+findmnt -T "${TMPDIR:?}" -o TARGET,SOURCE,FSTYPE
+df -h "${TMPDIR}"
+df -i "${TMPDIR}"
+#+end_src
+
+On Snellius, a path named =scratch-local= can be GPFS. EasyBuild through
+eb-local requires an allocation's owned node-local mount, configured by
+the site; the Snellius configuration uses XFS under =/scratch-node=.
+Shared GPFS, tmpfs and a directory on an enclosing mount do not satisfy
+that installation contract. Request a node with the required scratch
+resource. Let eb-local choose and validate its workspace.
+
+Keep source archives, environment archives, manifests and retained results
+on shared storage. Unpack environments, build trees and compiler caches
+onto the allocation's suitable scratch filesystem. Unpack once per
+allocation and share that environment among its ranks. Copy required
+outputs back and verify their checksums before the allocation ends.
+Monitor inode use as well as byte use. Cleanup operates on the recorded
+workspace paths owned by the campaign.
+
+* Python workflow environments
+
+Use the native stack for the compiled runtime. When the workflow needs a
+separate Python environment, [[https://pixi.prefix.dev/latest/deployment/pixi_pack/][pixi-pack]] transfers its locked packages as one
+archive. Pack on a preparation host and unpack on suitable scratch in the
+allocation. For a lockfile with a named =linux-build= platform:
+
+#+begin_src bash
+pixi-pack --environment validation --platform linux-build pixi.toml
+#+end_src
+
+Transfer =environment.tar= with its checksum. In the chosen allocation
+workspace, =pixi-unpack /path/to/environment.tar= creates =env/= and
+=activate.sh=. Source that activation script and use its Python for the
+workflow. Named platforms require lockfile format 7 or newer. PyPI
+dependencies need wheels; build and retain compatible wheels for source
+packages instead of omitting them from the environment.
+
+* Resources and measurements
+
+Request GPU resources for each Slurm step that uses the device. An
+allocation containing a GPU does not prove that a later step can see it.
+Record the visible device and driver inside the measured step. Preserve
+failed device-discovery attempts as failures, outside timing samples.
+
+Set MPI ranks, CPUs per rank, BLAS threads, kernel threads and linear
+algebra threads explicitly. Keep their total demand within the allocation.
+Pin the process layout for comparisons and check CPU binding; inherited
+binding masks can conflict with a smaller diagnostic step.
+
+Measure initialization, warm-up and repeated work separately. GPU timings
+must state whether they include allocation and transfers. Compare the
+same matrices or molecular inputs, seeds, precision and convergence rule.
+Retain numerical residuals, oracle counts, final geometries and validation
+outcomes alongside wall time. A kernel comparison with one-thread Eigen
+does not establish a speedup for a complete GP search.
+
+The reproduction repository records the A100 eigensolver probe with its
+source, seeded inputs, cold and warm process records, and numerical
+residuals. The [[file:gpu.org][GPU guide]] describes the available execution paths;
+[[file:../tutorials/mpi_scaling.org][the MPI scaling tutorial]] covers distributed runs.
+
+* References
+
+- [[https://stackhands.github.io/eb-local/][eb-local developer environments, installation and storage contract]].
+- [[https://servicedesk.surf.nl/wiki/spaces/WIKI/pages/85295828/Snellius+filesystems][Snellius filesystem guide]].
+- [[https://docs.easybuild.io/][EasyBuild documentation]].
+- [[https://pixi.prefix.dev/latest/deployment/pixi_pack/][Pixi pack and unpack]].
