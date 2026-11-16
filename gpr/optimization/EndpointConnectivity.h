@@ -920,15 +920,15 @@ EndpointConnectivityReport reportEndpointConnectivity(
 
     const double reach =
         std::max((saddle - reactant).norm(), (saddle - product).norm());
-    // The L-BFGS window is the vibrational dimension. Filling it and
-    // then walking it again is what puts a quartic well under the force
-    // tolerance; the force test stops the loop earlier.
+    // The L-BFGS memory is one vibrational window. Filling it and then
+    // walking it again is what puts the deposit under the force tolerance.
+    // One window leaves the force above the tolerance, and the certificate
+    // then has nothing to report. The force test stops earlier. The reach
+    // bound is the distance the walk can be asked to travel, in the steps
+    // that measured the curvature.
     const int vibrational = std::max(1, static_cast<int>(dof) - 6);
-    // One Hessian step per length of the longer endpoint reach. The force
-    // test stops earlier; the bound is the distance the walk can be asked
-    // to travel, in the same steps that measured the curvature.
     const int max_steps = std::max(
-        vibrational,
+        vibrational + vibrational,
         static_cast<int>(std::ceil(std::max(reach, hessian_step) /
                                    hessian_step)));
 
