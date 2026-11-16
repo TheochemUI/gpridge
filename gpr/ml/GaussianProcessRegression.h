@@ -789,6 +789,24 @@ public:
     {
         return factor_order_assemblies_for_testing_;
     }
+    /// Training-by-query cross-covariance written directly in the factor's
+    /// row order: row r of the channel-major assembly lands at
+    /// training_permutation_.inv_perm[r] with the same value. False when
+    /// no permutation is active or the rows are not complete joint
+    /// observations; @p cross is then unspecified.
+    [[nodiscard]] bool evaluateTrainingCrossCovarianceInFactorOrder(
+        const EigenMatrix& query, const Eigen::VectorXd& query_ind,
+        EigenMatrix& cross) const;
+    /// The cross-covariance in factor rows, placed when it can be and
+    /// assembled channel-major and permuted otherwise.
+    [[nodiscard]] EigenMatrix trainingCrossCovarianceInFactorRows(
+        const EigenMatrix& query, const Eigen::VectorXd& query_ind,
+        bool serial_per_rank) const;
+    [[nodiscard]] std::size_t factorOrderCrossAssembliesForTesting()
+        const noexcept
+    {
+        return factor_order_cross_assemblies_for_testing_;
+    }
 
     /// Compute the cached objective-stationarity skip predicate:
     /// ||H^{-1} g_new||, where H is an observed-information Hessian at
@@ -3915,6 +3933,7 @@ private:
         distributed_training_covariance_assemblies_for_testing_ = 0;
     mutable std::size_t training_geometry_apply_calls_for_testing_ = 0;
     mutable std::size_t factor_order_assemblies_for_testing_ = 0;
+    mutable std::size_t factor_order_cross_assemblies_for_testing_ = 0;
     // Warm-start cache for the INLA mode finder. Saved at the exit of a
     // successful computeInlaPosteriorMode and reused as the dest Newton/RFO
     // seed on the next call. Dest rebuilds the Hessian each step; the
