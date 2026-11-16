@@ -29,14 +29,20 @@ bool sameEntries(const EigenMatrix& a, const EigenMatrix& b)
 
 const EigenMatrix* DenseResultCache::inverse(const EigenMatrix& factor) const
 {
-    return inverse_valid_ && sameEntries(factor, inverse_factor_) ? &inverse_
-                                                                  : nullptr;
+    return factor.size() != 0 && inverse_valid_ &&
+                   sameEntries(factor, inverse_factor_)
+               ? &inverse_
+               : nullptr;
 }
 
 void DenseResultCache::storeInverse(const EigenMatrix& factor,
                                     const EigenMatrix& inverse)
 {
     ++inverse_evaluations_;
+    if (factor.size() == 0) {
+        inverse_valid_ = false;
+        return;
+    }
     inverse_factor_ = factor;
     inverse_ = inverse;
     inverse_valid_ = true;
@@ -45,7 +51,7 @@ void DenseResultCache::storeInverse(const EigenMatrix& factor,
 const Eigen::VectorXd* DenseResultCache::quadraticDiagonal(
     const EigenMatrix& factor, const EigenMatrix& B) const
 {
-    return quadratic_valid_ && sameEntries(B, quadratic_rhs_) &&
+    return factor.size() != 0 && quadratic_valid_ && sameEntries(B, quadratic_rhs_) &&
                    sameEntries(factor, quadratic_factor_)
                ? &quadratic_
                : nullptr;
@@ -56,6 +62,10 @@ void DenseResultCache::storeQuadraticDiagonal(const EigenMatrix& factor,
                                               const Eigen::VectorXd& value)
 {
     ++quadratic_evaluations_;
+    if (factor.size() == 0) {
+        quadratic_valid_ = false;
+        return;
+    }
     quadratic_factor_ = factor;
     quadratic_rhs_ = B;
     quadratic_ = value;
@@ -129,6 +139,9 @@ EigenMatrix DenseCholeskySolver::inverse() const
 
 Eigen::Index DenseCholeskySolver::order() const
 {
+#ifdef GPR_LINALG_SCALAPACK
+    if (factor_.size() == 0) return backend_.distributed().cached_n();
+#endif
     return factor_.rows();
 }
 

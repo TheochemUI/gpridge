@@ -2138,12 +2138,25 @@ public:
     /// residual of the last dense factor at this training order, the noise
     /// floor and the fit tolerances, undercuts the dense factor.
     enum class ObjectiveBackend { Auto, Dense, Krylov };
-    /// Force a backend; Krylov pivots its preconditioner to `rank`.
-    void setObjectiveBackendForTesting(ObjectiveBackend backend,
-                                       Eigen::Index rank = 0) noexcept
+    /// Select the objective backend. Dense is the default; Auto and Krylov
+    /// opt into approximate objectives on a dense training covariance.
+    /// Krylov pivots its preconditioner to `rank`.
+    void setObjectiveBackend(ObjectiveBackend backend,
+                              Eigen::Index rank = 0)
     {
+        if (rank < 0)
+            throw std::invalid_argument("Krylov rank must be nonnegative");
         objective_backend_override_ = backend;
         krylov_objective_.forced_rank = rank;
+        krylov_objective_.plan = {};
+        krylov_objective_.solver.reset();
+        krylov_objective_.covariance.reset();
+        last_objective_theta_.resize(0);
+    }
+    void setObjectiveBackendForTesting(ObjectiveBackend backend,
+                                       Eigen::Index rank = 0)
+    {
+        setObjectiveBackend(backend, rank);
     }
     [[nodiscard]] ObjectiveBackend lastObjectiveBackend() const noexcept
     {
@@ -4550,7 +4563,7 @@ protected:
         Eigen::VectorXd y;
     };
     KrylovObjectiveState krylov_objective_;
-    ObjectiveBackend objective_backend_override_ = ObjectiveBackend::Auto;
+    ObjectiveBackend objective_backend_override_ = ObjectiveBackend::Dense;
     /// Update the plan from the dense factor just formed at this order.
     void planObjectiveBackend(const EigenMatrix& x, const Eigen::VectorXd& y);
     [[nodiscard]] std::optional<Eigen::VectorXd> krylovAddedDiagonal(

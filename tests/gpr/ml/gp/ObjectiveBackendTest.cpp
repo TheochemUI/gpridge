@@ -130,6 +130,22 @@ Evaluation evaluate(Fixture& f)
 
 }  // namespace
 
+TEST(ObjectiveBackend, DefaultKeepsTheDenseObjective)
+{
+    Fixture f;
+    buildFixture(f, 10.0, 10.0);
+    for (int repeat = 0; repeat < 2; ++repeat) {
+        const Evaluation result = evaluate(f);
+        EXPECT_TRUE(std::isfinite(result.energy));
+        EXPECT_EQ(f.gp.lastObjectiveBackend(),
+                  gpr::GaussianProcessRegression::ObjectiveBackend::Dense);
+        EXPECT_EQ(f.gp.objectivePlan().order, -1);
+    }
+    EXPECT_THROW(f.gp.setObjectiveBackend(
+                     gpr::GaussianProcessRegression::ObjectiveBackend::Krylov, -1),
+                 std::invalid_argument);
+}
+
 TEST(ObjectiveBackend, DenseObjectiveIsItsFactorsLogDetAndQuadratic)
 {
     Fixture f;
@@ -190,6 +206,8 @@ TEST(ObjectiveBackend, PlanFollowsNoiseAndToleranceAtOneOrder)
     Fixture tight, loose;
     buildFixture(tight, 1e-6, 1e-3);
     buildFixture(loose, 10.0, 10.0);
+    tight.gp.setObjectiveBackend(gpr::GaussianProcessRegression::ObjectiveBackend::Auto);
+    loose.gp.setObjectiveBackend(gpr::GaussianProcessRegression::ObjectiveBackend::Auto);
     (void)evaluate(tight);
     (void)evaluate(loose);
     const auto a = tight.gp.objectivePlan();
