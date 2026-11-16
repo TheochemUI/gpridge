@@ -447,7 +447,7 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
         const auto posterior_start = std::chrono::steady_clock::now();
         calculateMeanPrediction(y);
 
-        zc = backend().log_det_cholesky(L);
+        zc = trainingSolver().halfLogDeterminant();
         edata = 0.5 * n * numerics::log(2 * M_PI) + zc +
                 0.5 * b.dot(b);  // Line 7, zc should be negative
 
@@ -715,10 +715,11 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                            std::move(covariance_owned), covariance_descriptor,
                            static_cast<int>(x.rows()), L)
                      : backend().cholesky(C, L)) &&
-#else
-                backend().cholesky(C, L) &&
-#endif
                 backend().cholesky_rank_update(L, constant_update);
+#else
+                linalg::linop::DenseCholeskySolver::factorize(
+                    backend(), C, constant_update, L);
+#endif
             double obj_cnorm = (report_level >= 3) ? C.norm() : 0.0;
 #ifdef GPR_LINALG_SCALAPACK
             if (distributed_covariance && report_level >= 3) {
@@ -752,17 +753,16 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                     permuted_factor_layout ? permuteTrainingVector(y) : y;
                 // b = L^{-1} y, alpha = L^{-T} b, logdet = 2 sum log diag(L);
                 // identical reduction to the Cholesky-backend objective.
-                const Eigen::VectorXd b_obj =
-                    backend().forward_solve(L, y_factor);
-                const Eigen::VectorXd alpha_factor =
-                    backend().back_solve(L, b_obj);
+                const auto solver = trainingSolver();
+                const Eigen::VectorXd b_obj = solver.whiten(y_factor);
+                const Eigen::VectorXd alpha_factor = solver.unwhiten(b_obj);
                 const Eigen::VectorXd alpha =
                     permuted_factor_layout
                         ? gpr::unpermuteVector(alpha_factor,
                                                training_permutation_)
                         : alpha_factor;
                 const double quad = b_obj.dot(b_obj);
-                const double logdet = 2.0 * backend().log_det_cholesky(L);
+                const double logdet = solver.logDeterminant();
                 if (alpha.size() == y.size() && std::isfinite(logdet) &&
                     alpha.allFinite()) {
 #ifdef GPR_LINALG_SCALAPACK
@@ -874,24 +874,35 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
         }
     }
 
+    krylov_objective_.solver.reset();
+    krylov_objective_.covariance.reset();
+#ifndef GPR_LINALG_SCALAPACK
+    if (const auto krylov_data = evaluateKrylovObjective(constant_update, x, y)) {
+        double eprior = 0.0;
+        if (const_cov_fun) eprior -= const_cov_fun->calculateLogPrior();
+        if (sexpat_cov_func) eprior -= sexpat_cov_func->calculateLogPrior();
+        if (lik_gaussian) eprior -= lik_gaussian->evaluateLogPrior();
+        is_training_cov_matrix_evaluated = true;
+        return *krylov_data + eprior;
+    }
+#endif
     const auto cholesky_start = std::chrono::steady_clock::now();
 #ifdef GPR_LINALG_SCALAPACK
     auto& st = backend().distributed();
     st.invalidate_L();
     st.invalidate_inv();
     training_cholesky_is_distributed_ = false;
-#endif
     is_decomposed_succesfully =
-#ifdef GPR_LINALG_SCALAPACK
         (distributed_covariance
              ? backend().cholesky_distributed(std::move(covariance_owned),
                                               covariance_descriptor,
                                               static_cast<int>(x.rows()), L)
              : backend().cholesky(C, L)) &&
-#else
-        backend().cholesky(C, L) &&
-#endif
         backend().cholesky_rank_update(L, constant_update);
+#else
+    is_decomposed_succesfully = linalg::linop::DenseCholeskySolver::factorize(
+        backend(), C, constant_update, L);
+#endif
     if (is_decomposed_succesfully && !distributed_covariance)
         C.noalias() += constant_update * constant_update.transpose();
 #ifdef GPR_LINALG_SCALAPACK
@@ -919,9 +930,13 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
 
     const auto posterior_start = std::chrono::steady_clock::now();
     calculateMeanPrediction(y);
+#ifndef GPR_LINALG_SCALAPACK
+    if (objective_backend_override_ == ObjectiveBackend::Auto)
+        planObjectiveBackend(x, y);
+#endif
 
     const Index_t n = static_cast<Index_t>(x.rows());
-    const double zc = backend().log_det_cholesky(L);
+    const double zc = trainingSolver().halfLogDeterminant();
     double edata = 0.5 * n * numerics::log(2.0 * M_PI) + zc + 0.5 * b.dot(b);
     double eprior = 0.0;
     if (const_cov_fun) eprior -= const_cov_fun->calculateLogPrior();
@@ -1718,6 +1733,17 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     const bool use_hssvd_gradient =
         hssvd_objective_active && !hssvd_objective_trace_via_cholesky_;
 
+#ifndef GPR_LINALG_SCALAPACK
+    const auto& krylov = krylov_objective_.solver;
+    if (!use_hssvd_gradient && krylov && krylov_objective_.y.size() == y.size() &&
+        krylov_objective_.y == y &&
+        krylov_objective_.theta == objectiveParameterStamp()) {
+        evaluateKrylovGradient(x, x_ind, gradient, training_geom);
+        return;
+    }
+    if (!use_hssvd_gradient && L.rows() != y.rows())
+        is_decomposed_succesfully = decomposeCovarianceMatrix(x, x_ind);
+#endif
     if (!use_hssvd_gradient && b.rows() != y.rows()) {
         calculateMeanPrediction(y);
     }
@@ -1732,7 +1758,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     } else {
         // Keep the SCG algebra in terms of the Cholesky factor and solves:
         // alpha = C^{-1} y is obtained as alpha = L^{-T} (L^{-1} y).
-        alpha = backend().back_solve(L, b);
+        alpha = trainingSolver().unwhiten(b);
     }
     const double alpha_seconds =
         profile_gradient_split
@@ -1753,7 +1779,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
         const auto inverse_start =
             profile_gradient_split ? std::chrono::steady_clock::now()
                                    : std::chrono::steady_clock::time_point{};
-        invC = backend().cholesky_inverse(L);
+        invC = trainingSolver().inverse();
         if (profile_gradient_split)
             inverse_seconds = elapsed_seconds(inverse_start);
     }
