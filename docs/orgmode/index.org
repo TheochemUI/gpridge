@@ -64,6 +64,7 @@ run to another backend.
    :caption: How-to guides
 
    howto/installation
+   howto/hpc
    howto/eessi_overlay
    howto/gpneb
    howto/tprocess

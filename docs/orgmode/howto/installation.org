@@ -15,9 +15,10 @@ Linux/macOS box with ~pixi~ installed. The EESSI overlay
 =/cvmfs/software.eessi.io= and leaves pixi to pin only the packages
 EESSI does not ship.
 
-Use the default for portable development and CI. Use the overlay on
-hosts where CVMFS is available and you want microarchitecture-tuned
-OpenBLAS / FFTW / HDF5 / OpenMPI / ScaLAPACK. See
+Use the default for portable development and CI. For native HPC builds,
+start with [[file:hpc.org][the EESSI and stackhands guide]], which covers allocated
+compute, coherent toolchains, scratch filesystems and packed Python
+environments. The overlay pins a separate EESSI 2025.06 environment. See
 [[file:eessi_overlay.org][EESSI overlay vs. the default pixi environment]]
 for the full comparison, Arch-laptop ~cvmfsexec~ setup (el9 libfuse3
 fix + correct pub key + Stratum-1 URL pool), and the dep-provenance
