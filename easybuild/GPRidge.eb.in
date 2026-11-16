@@ -1,0 +1,76 @@
+# Copyright (c) gpridge developers
+# Generate from a verified source tag with generate_easyconfig.py.
+import shlex
+
+easyblock = 'MesonNinja'
+name = 'GPRidge'
+version = @VERSION@
+versionsuffix = @SUFFIX@
+homepage = 'https://github.com/TheochemUI/gpridge'
+description = 'Gaussian-process acceleration of band and dimer saddle searches'
+toolchain = {'name': 'foss', 'version': '2026.1'}
+toolchainopts = {'opt': True, 'pic': True}
+
+# Supply the verified archive through --sourcepath.
+source_urls = []
+sources = [@ARCHIVE@]
+checksums = [@SHA256@]
+builddependencies = [
+    ('Meson', '1.10.2'),
+    ('Ninja', '1.13.2'),
+    ('CMake', '4.2.1'),
+    ('Rust', '1.94.1'),
+    ('LLVM', '21.1.8'),
+    ('pkgconf', '2.5.1'),
+]
+dependencies = [('Eigen', '3.4.1'), ('HDF5', '2.1.1')]
+
+build_type = 'release'
+ndebug = True
+configopts = ' '.join([
+    '-Dwith_tests=true', '-Dwith_drivers=enabled', '-Ddo_install=true',
+    '-Duse_openblas=false', '-Dlinalg_backend=' + @BACKEND@,
+    '-Duse_mpi=' + @MPI@,
+])
+
+# foss supplies FlexiBLAS; its backend libraries are not direct link inputs.
+# The allocation's build directory owns the Cargo cache and build tools.
+local_native_environment = r'''set -euo pipefail;
+export CARGO_HOME="%(builddir)s/cargo-home";
+export PATH="%(builddir)s/native-tools/bin:$PATH";
+export CARGO_BUILD_JOBS="${SLURM_CPUS_PER_TASK:-4}";
+gpr_native_llvm_libdir=$("$EBROOTLLVM/bin/llvm-config" --libdir);
+test -d "$gpr_native_llvm_libdir";
+export LIBCLANG_PATH="$gpr_native_llvm_libdir";
+export BINDGEN_EXTRA_CLANG_ARGS="${BINDGEN_EXTRA_CLANG_ARGS:+$BINDGEN_EXTRA_CLANG_ARGS }--gcc-toolchain=$EBROOTGCCCORE";
+gpr_native_target=$(rustc -vV | awk '/^host:/ {gsub(/-/, "_", $2); print toupper($2)}');
+test -n "$gpr_native_target";
+export "CARGO_TARGET_${gpr_native_target}_LINKER=${CC:?native compiler required}";
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1;
+'''
+preconfigopts = (local_native_environment +
+    'cargo install --locked --version 0.29.4 --root "%(builddir)s/native-tools" cbindgen && ')
+prebuildopts = local_native_environment
+preinstallopts = local_native_environment
+
+# Compile every registered Cargo test command before its execution allowance.
+# Meson still runs the complete registered suite with its original timeouts.
+local_rust_prebuild = r'''
+import json, os, subprocess
+from pathlib import Path
+for test in json.loads(Path('meson-info/intro-tests.json').read_text()):
+    cmd = test['cmd']
+    if Path(cmd[0]).name == 'cargo' and cmd[1:2] == ['test']:
+        subprocess.run([*cmd[:2], '--no-run', '--locked', *cmd[2:]],
+                       cwd=test.get('workdir') or Path.cwd(),
+                       env={**os.environ, **test.get('env', {})}, check=True)
+'''
+pretestopts = local_native_environment + 'python3 -c ' + shlex.quote(local_rust_prebuild) + ' && '
+runtest = 'meson test --no-rebuild --print-errorlogs --num-processes=4'
+
+sanity_check_paths = {
+    'files': ['bin/gprn', 'bin/gprd', 'lib/libgpr_optim.so'],
+    'dirs': ['include'],
+}
+sanity_check_commands = [('gprn', '--help'), ('gprd', '--help')]
+moduleclass = 'chem'
