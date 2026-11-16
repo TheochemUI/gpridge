@@ -62,6 +62,11 @@ Shared GPFS, tmpfs and a directory on an enclosing mount do not satisfy
 that installation contract. Request a node with the required scratch
 resource. Let eb-local choose and validate its workspace.
 
+Installation prefixes, source caches and retained installer logs use durable
+owned storage. On Snellius, shared scratch is a staging area and eb-local
+rejects it for these destinations. A user prefix under =$HOME/.local= or a
+durable project prefix satisfies that placement requirement.
+
 Keep source archives, environment archives, manifests and retained results
 on shared storage. Unpack environments, build trees and compiler caches
 onto the allocation's suitable scratch filesystem. Unpack once per
