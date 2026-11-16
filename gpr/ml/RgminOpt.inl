@@ -128,6 +128,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     session.reset();
     // The penalized, projected gradient at the fit's start: the opening
     // step scale, and the first point of the pair record.
+    double opening_penalized = std::numeric_limits<double>::quiet_NaN;
     std::vector<double> prev_grad;
     if (!inertial) {
         try {
@@ -143,6 +144,8 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 if (initial_log_move > 0.0 && initial_log_move_whole_session &&
                     std::isfinite(norm) && norm > 0.0)
                     ctrl.istep = std::min(ctrl.istep, initial_log_move / norm);
+                if (evidence_stop_nats > 0.0 && std::isfinite(energy))
+                    opening_penalized = energy;
             }
         } catch (...) {
             // The failure latches as it would in the solver's own first
@@ -271,8 +274,9 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     }
     rgmin::Report report{};
     bool step_converged = false;
-    bool have_previous_objective = false;
-    double previous_objective = 0.0;
+    bool have_previous_objective =
+        evidence_stop_nats > 0.0 && std::isfinite(opening_penalized);
+    double previous_objective = have_previous_objective ? opening_penalized : 0.0;
     std::size_t flat_steps = 0;
     double flat_best_grad = std::numeric_limits<double>::infinity();
     // ctrl.memory is already the resolved pair cap, including rgmin's
@@ -317,6 +321,17 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 break;
             }
             if (have_previous_objective) {
+                // Kass and Raftery, JASA 90, 773 (1995): a step that raises
+                // the log posterior by less than one nat is not worth
+                // another iteration. The threshold is the caller's.
+                if (evidence_stop_nats > 0.0) {
+                    const double gain = previous_objective - report.value;
+                    if (std::isfinite(gain) && gain >= 0.0 &&
+                        gain < evidence_stop_nats) {
+                        step_converged = true;
+                        break;
+                    }
+                }
                 objective_min = std::min(objective_min, report.value);
                 objective_max = std::max(objective_max, report.value);
                 // Same flat-objective test as SCG: a step inside

@@ -156,6 +156,12 @@ public:
     {
         persistent_session = keep;
     }
+    /// Stop after an accepted step whose penalized objective falls by less
+    /// than this many nats. Zero does not add a stop.
+    void setEvidenceStop(double nats) noexcept
+    {
+        evidence_stop_nats = nats;
+    }
     /// Largest distance the first step of a cold session may move the
     /// parameters. Hyperparameters live in log coordinates, so one unit is
     /// a factor e in a length scale or an amplitude, and the objective is
@@ -230,6 +236,7 @@ private:
     Eigen::VectorXd box_lo;
     Eigen::VectorXd box_hi;
     bool persistent_session = false;
+    double evidence_stop_nats = 0.0;
     std::unique_ptr<rgmin::Solver> session;
     std::size_t session_dim = 0;
     rgmin::Method session_method = rgmin::Method::Lbfgs;

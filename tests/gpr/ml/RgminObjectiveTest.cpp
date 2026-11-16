@@ -737,5 +737,37 @@ TEST(RgminOptTest, H2coRotationRefitStopsOnTheUnlimitedPlateau)
     EXPECT_GT(objective.calls, 0);
 }
 
+TEST(RgminOptTest, EvidenceStopEndsAStepBelowOneNat)
+{
+    ObjectiveInputs inputs;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 80;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 1e-14;
+    settings.common.tolerance_sol = 1e-14;
+    const Eigen::Vector2d start(8.0, -6.0);
+    const auto fit = [&](double nats, TrackedObjective& objective,
+                         Eigen::VectorXd& theta) {
+        funcmin::RgminOpt optimizer;
+        optimizer.setEvidenceStop(nats);
+        optimizer.setAlgorithmSettings(settings);
+        theta = start;
+        optimizer.optimize(inputs.x, inputs.empty, inputs.empty, theta,
+                           &TrackedObjective::evaluate, objective, 0.0,
+                           inputs.empty, &inputs.config);
+        EXPECT_FALSE(optimizer.failedOptim);
+    };
+    TrackedObjective tight, stopped;
+    Eigen::VectorXd tight_theta, stopped_theta;
+    fit(0.0, tight, tight_theta);
+    fit(1.0, stopped, stopped_theta);
+    EXPECT_LT(stopped.calls, tight.calls);
+    const auto energy = [](const Eigen::VectorXd& theta) {
+        return theta(0) * theta(0) + 3.0 * theta(1) * theta(1);
+    };
+    EXPECT_LT(energy(stopped_theta), energy(start) - 1.0);
+    EXPECT_GT(energy(stopped_theta), energy(tight_theta) + 1e-8);
+}
+
 }  // namespace
 #endif  // USE_RGMIN

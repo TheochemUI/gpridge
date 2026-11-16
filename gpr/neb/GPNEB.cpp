@@ -8324,6 +8324,7 @@ void applyConfigToGP(const GPNEBConfig& config,
         config.rgmin_initial_log_move_whole_session);
 #ifdef USE_RGMIN
     gp.setRgminWarmStart(config.rgmin_warm_start);
+    gp.setMapEvidenceStopNats(config.map_evidence_stop_nats);
 #endif
     gp.setSkipUnchangedSubsetFit(config.skip_unchanged_subset_fit);
     gp.setKappaMax(config.kappa_max);

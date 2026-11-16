@@ -1948,6 +1948,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         if constexpr (std::is_same_v<Optimizer, funcmin::RgminOpt>) {
             optimizer.setBox(parameter_lower, parameter_upper);
             optimizer.setPersistentSession(rgmin_warm_start_);
+            optimizer.setEvidenceStop(map_evidence_stop_nats_);
             optimizer.setInitialLogMove(rgmin_initial_log_move_);
             optimizer.setInitialLogMoveWholeSession(
                 rgmin_initial_log_move_whole_session_);
@@ -2320,6 +2321,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             last_scg_fallback_used_ = true;
             funcmin::RgminOpt& alternative = optimizer_state_->scg_alternative;
             alternative.setPersistentSession(rgmin_warm_start_);
+            alternative.setEvidenceStop(map_evidence_stop_nats_);
             alternative.setAlgorithmSettings(optimizer_settings);
             alternative.setMethod(RGMIN_LBFGS);
             alternative.setGradTol(gradient_tolerance);

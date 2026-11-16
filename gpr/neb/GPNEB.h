@@ -704,9 +704,14 @@ struct GPNEBConfig {
     // trial moves at most the bound; false caps the first step only.
     bool rgmin_initial_log_move_whole_session = true;
     // Transplant the previous MAP fit's curvature record into the next fit
-    // (GaussianProcessRegression::setRgminWarmStart); off opens every fit
-    // afresh at the previous optimum.
-    bool rgmin_warm_start = false;
+    // (GaussianProcessRegression::setRgminWarmStart). A record whose
+    // claimed decrease exceeds one nat per parameter is dropped.
+    bool rgmin_warm_start = true;
+    // Stop a MAP fit when an accepted step raises the log posterior by
+    // less than this many nats. Kass and Raftery, JASA 90, 773 (1995):
+    // 2 ln B < 2 is not worth more than a bare mention. Zero keeps the
+    // solver tolerance alone.
+    double map_evidence_stop_nats = 1.0;
     // Hold theta when an append leaves the fit subset as the last converged
     // fit left it (GaussianProcessRegression::setSkipUnchangedSubsetFit).
     bool skip_unchanged_subset_fit = false;
