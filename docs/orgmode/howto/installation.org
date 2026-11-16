@@ -32,7 +32,7 @@ Requires:
 - C++20 compiler
 - Eigen >= 3.4
 - meson >= 1.10
-- cmake >= 4.2.3
+- CMake >= 3.22 for the CMake build; optional dependencies can require a newer version
 
 ** Python Bindings
 Requires:
