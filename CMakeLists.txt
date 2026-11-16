@@ -201,7 +201,7 @@ if(NOT linkcell_FOUND)
         include(FetchContent)
         FetchContent_Declare(linkcell
             GIT_REPOSITORY https://github.com/d-SEAMS/linkcell.git
-            GIT_TAG 6e9ab441f1ed516e43166f1c62187fb8e604da83)
+            GIT_TAG 2441fd8e3027befa22defb33eda6913fc3cdc72a)
         FetchContent_MakeAvailable(linkcell)
     endif()
 endif()
