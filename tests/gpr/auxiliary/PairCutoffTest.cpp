@@ -126,6 +126,55 @@ TEST(CutoffNeighborsTest, OpenBoundaryDoesNotRebuildThePartnerStencil)
     EXPECT_EQ(lc_stencil_builds(), before);
 }
 
+// A band step checks the contact floor of every image in turn. The images
+// of one molecule sit in different bins and span different bin counts, so
+// an open stencil keyed on the occupied bins was rebuilt on every image
+// change: 40 builds across 40 alternating calls.
+TEST(CutoffNeighborsTest, BandImagesInOtherBinsShareTheOpenStencil)
+{
+    constexpr int count = 27;
+    constexpr int calls = 40;
+    std::vector<double> first(3 * count), second(3 * count);
+    for (int i = 0; i < count; ++i) {
+        first[3 * i] = 0.4 * (i % 3);
+        first[3 * i + 1] = 0.5 * ((i / 3) % 3);
+        first[3 * i + 2] = 0.6 * (i / 9);
+        second[3 * i] = 1.3 * first[3 * i] + 7.1;
+        second[3 * i + 1] = 0.9 * first[3 * i + 1] - 3.4;
+        second[3 * i + 2] = 1.1 * first[3 * i + 2] + 11.6;
+    }
+    second[3 * 5 + 1] -= 2.2;
+    const std::array<double, 9> cell{};
+    constexpr double cutoff = 1.2825;
+    const auto cartesian = [&](const std::vector<double>& xyz) {
+        std::set<std::pair<std::size_t, std::size_t>> close;
+        for (int i = 0; i < count; ++i)
+            for (int j = i + 1; j < count; ++j) {
+                double squared = 0.0;
+                for (int k = 0; k < 3; ++k) {
+                    const double delta = xyz[3 * j + k] - xyz[3 * i + k];
+                    squared += delta * delta;
+                }
+                if (squared < cutoff * cutoff) close.emplace(i, j);
+            }
+        return close;
+    };
+    (void)gpr::geometry::cutoffNeighbors(first.data(), count, cell,
+                                         {false, false, false}, cutoff);
+    const std::uint64_t before = lc_stencil_builds();
+    for (int call = 0; call < calls; ++call) {
+        const std::vector<double>& xyz = call % 2 == 0 ? second : first;
+        std::set<std::pair<std::size_t, std::size_t>> listed;
+        for (const auto& pair: gpr::geometry::cutoffNeighbors(
+                 xyz.data(), count, cell, {false, false, false}, cutoff)) {
+            EXPECT_EQ(pair.shift, (std::array<int, 3>{0, 0, 0}));
+            EXPECT_TRUE(listed.emplace(pair.first, pair.second).second);
+        }
+        ASSERT_EQ(listed, cartesian(xyz));
+    }
+    EXPECT_EQ(lc_stencil_builds(), before);
+}
+
 // A 300 Å cell and a 1 Å cutoff ask for 300 bins on each axis. That mesh
 // is past the library's cell cap, which reports the mesh as too fine.
 // Doubling the bin edge keeps the pairs inside the cutoff.
