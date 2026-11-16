@@ -24,6 +24,7 @@
 
 #include "Backend.h"
 #include "DistributedState.h"
+#include "TeamFactor.h"
 #include "TrainingCholesky.h"
 #ifdef GPR_LINALG_SLATE
 #include "SlateKernels.h"
@@ -291,6 +292,7 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
             if (!canonical::potrfLower(st, K_distributed.data(), local_desc, n))
                 return false;
         } else {
+            KernelWall wall(KernelWall::Kind::Factor);
             int info = 0;
             int one = 1;
             pdpotrf_("L", &n, K_distributed.data(), &one, &one, local_desc,
@@ -346,6 +348,7 @@ Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
                                           L_desc_, work.data(), desc_b, n_,
                                           ncols);
     } else {
+        KernelWall wall(KernelWall::Kind::Solve);
         int one = 1;
         double alpha = 1.0;
         pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha, L_dist_.data(), &one,
@@ -392,6 +395,7 @@ EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
                                           L_desc_, work.data(), desc_b, n_,
                                           ncols);
     } else {
+        KernelWall wall(KernelWall::Kind::Solve);
         int one = 1;
         double alpha = 1.0;
         pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha, L_dist_.data(), &one,
@@ -462,6 +466,7 @@ double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
                                           L_desc_, work.data(), desc_a, n_,
                                           ncols);
     } else {
+        KernelWall wall(KernelWall::Kind::Solve);
         int one = 1;
         double alpha = 1.0;
         pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha, L_dist_.data(), &one,
