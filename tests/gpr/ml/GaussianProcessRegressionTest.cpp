@@ -16950,6 +16950,17 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_GT(this->getPhysicalTotalDiagonalRegularization(), 1.0e-5);
 }
 
+Eigen::MatrixXd conditioningFactor(const GaussianProcessRegression& model,
+                                   const Eigen::MatrixXd& dense)
+{
+#ifdef GPR_LINALG_SCALAPACK
+    return model.wholeRankCachedCholeskyFactor();
+#else
+    (void)model;
+    return dense;
+#endif
+}
+
 double conditioningTolerance(const Eigen::MatrixXd& factor, double scale)
 {
     const double floor = std::numeric_limits<double>::min();
@@ -17004,7 +17015,8 @@ TEST_F(GaussianProcessRegressionTest,
     solved /= this->reportedVarianceCalibrationFactor();
     ASSERT_EQ(solved.size(), inverse_form.size());
     const double tolerance =
-        conditioningTolerance(this->L, inverse_form.cwiseAbs().maxCoeff());
+        conditioningTolerance(conditioningFactor(*this, this->L),
+                              inverse_form.cwiseAbs().maxCoeff());
     EXPECT_LE((solved - inverse_form).norm(), tolerance);
 }
 
@@ -17033,7 +17045,8 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_EQ(this->activeEnergyVarianceSolvesForTesting(), 1U);
     ASSERT_EQ(energy.size(), joint.E.size());
     const double tolerance =
-        conditioningTolerance(this->L, joint.E.cwiseAbs().maxCoeff());
+        conditioningTolerance(conditioningFactor(*this, this->L),
+                              joint.E.cwiseAbs().maxCoeff());
     EXPECT_LE((energy - joint.E).norm(), tolerance);
 }
 
@@ -17085,7 +17098,7 @@ TEST_F(GaussianProcessRegressionTest, GeodesicAppendAgreesWithAFreshFactor)
     ASSERT_TRUE(fresh.decomposeCovarianceMatrix(x1, x1_ind));
     ASSERT_EQ(this->C.rows(), fresh.C.rows());
     const double scale = std::max(this->C.norm(), fresh.C.norm());
-    const double tolerance = conditioningTolerance(fresh.L, scale);
+    const double tolerance = conditioningTolerance(conditioningFactor(fresh, fresh.L), scale);
     EXPECT_LE((this->C - fresh.C).norm(), tolerance);
     EXPECT_LE((this->L * this->L.transpose() - fresh.C).norm(), tolerance);
 }
@@ -17173,7 +17186,8 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_EQ(this->fullCholeskyFactorizationsForTesting(), factorizations);
     EXPECT_EQ(PhaseTimers::geometry_builds, builds_after_reference);
     const double tolerance = conditioningTolerance(
-        this->L, std::max(1.0, reference.gradient.norm()));
+        conditioningFactor(*this, this->L),
+        std::max(1.0, reference.gradient.norm()));
     EXPECT_LE((reused_gradient - reference.gradient).norm(), tolerance);
 
     // The next refit starts from these hyperparameters.
