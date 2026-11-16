@@ -10728,6 +10728,96 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       CeilingNuggetAppendMatchesFreshFactorization)
+{
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.;
+    this->setParameters(gpr_parameters);
+    this->setPrincipledNugget(true);
+
+    this->getLikGaussian().setSigma2(10.0000000000000e-009);
+    this->getConstantCovarianceFunction().setConstSigma2(1.);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction().setConfInfo(conf_info);
+
+    const Eigen::Index D = x1.cols();
+    const Eigen::Index n_obs = x1.rows() / (D + 1);
+    ASSERT_GE(n_obs, 2);
+    ASSERT_EQ(n_obs * (D + 1), x1.rows());
+    // The ceiling is the grown design, so every prefix uses one eta.
+    this->setNuggetObservationCeiling(x1.rows());
+
+    gpr::EigenMatrix x_prefix(D + 1, D);
+    Eigen::VectorXd x_prefix_ind(D + 1);
+    for (Eigen::Index d = 0; d <= D; ++d) {
+        const Eigen::Index source_row = d * n_obs;
+        x_prefix.row(d) = x1.row(source_row);
+        x_prefix_ind(d) = x1_ind(source_row);
+    }
+
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x_prefix, x_prefix_ind));
+    this->resetIncrementalCholeskyCountersForTesting();
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x1, x1_ind));
+    EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), 1U);
+
+    ExposedRegression full_model;
+    gpr::GPRSetup full_parameters;
+    full_parameters.jitter_sigma2 = 0.;
+    full_model.setParameters(full_parameters);
+    full_model.setPrincipledNugget(true);
+    full_model.setNuggetObservationCeiling(x1.rows());
+    full_model.getLikGaussian().setSigma2(10.0000000000000e-009);
+    full_model.getConstantCovarianceFunction().setConstSigma2(1.);
+    full_model.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    full_model.getSexpAtCovarianceFunction().getLengthScaleRef() =
+        this->getSexpAtCovarianceFunction().getLengthScaleRef();
+    full_model.getSexpAtCovarianceFunction().setMagnSigma2(
+        this->getSexpAtCovarianceFunction().getMagnSigma2());
+    full_model.getSexpAtCovarianceFunction().setConfInfo(conf_info);
+    ASSERT_TRUE(full_model.decomposeCovarianceMatrix(x1, x1_ind));
+    EXPECT_EQ(full_model.incrementalCholeskyUpdatesForTesting(), 0U);
+    ASSERT_EQ(this->C.rows(), full_model.C.rows());
+    EXPECT_LT((this->C - full_model.C).norm(), 1e-8 * full_model.C.norm());
+    EXPECT_LT((this->L - full_model.L).norm(), 1e-8 * full_model.L.norm());
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       CountDependentNuggetDoesNotAppend)
+{
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.;
+    this->setParameters(gpr_parameters);
+    this->setPrincipledNugget(true);
+    this->getLikGaussian().setSigma2(1.0e-8);
+    this->getConstantCovarianceFunction().setConstSigma2(1.);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) = 1.0;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) = 0.03;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(1.0e-5);
+    this->getSexpAtCovarianceFunction().setConfInfo(conf_info);
+
+    const Eigen::Index D = x1.cols();
+    const Eigen::Index n_obs = x1.rows() / (D + 1);
+    ASSERT_GE(n_obs, 2);
+    gpr::EigenMatrix x_prefix(D + 1, D);
+    Eigen::VectorXd x_prefix_ind(D + 1);
+    for (Eigen::Index d = 0; d <= D; ++d) {
+        x_prefix.row(d) = x1.row(d * n_obs);
+        x_prefix_ind(d) = x1_ind(d * n_obs);
+    }
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x_prefix, x_prefix_ind));
+    this->resetIncrementalCholeskyCountersForTesting();
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x1, x1_ind));
+    EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), 0U);
+    EXPECT_GE(this->fullCholeskyFactorizationsForTesting(), 1U);
+}
+
+TEST_F(GaussianProcessRegressionTest,
        ChartOrGeodesicChangeMatchesFreshFactorization)
 {
     // Sexpat theta can stay fixed while the chart or the geodesic summand

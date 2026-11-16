@@ -2523,7 +2523,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     auto attempt_append = [&]() -> bool {
         auto& signature = distributed_factor_signature_;
         if (!rectangular || !signature.valid || use_correction_ ||
-            principled_nugget_ || signature.nugget_coefficient != 0.0 ||
+            signature.nugget_coefficient != kernelNuggetCoefficient(n) ||
             lik_gaussian == nullptr || sexpat_cov_func->usesManifoldChart() ||
             sexpat_cov_func->usesGeodesicHeatKernel() ||
             signature.configured_jitter != jitter_sigma2 ||
@@ -2781,14 +2781,20 @@ bool GaussianProcessRegression::trainingFactorAppendable(
     const auto& signature = distributed_factor_signature_;
     if (!signature.valid || sexpat_cov_func == nullptr ||
         signature.rows.rows() <= 0 || !training_cholesky_is_distributed_ ||
-        use_correction_ || principled_nugget_ ||
-        signature.nugget_coefficient != 0.0 ||
+        use_correction_ ||
         sexpat_cov_func->usesManifoldChart() ||
         sexpat_cov_func->usesGeodesicHeatKernel() ||
         signature.configured_jitter != jitter_sigma2 ||
         !detail::sameSexpatGeometry(
             signature.kernel_configuration, sexpat_cov_func->getConfInfo(),
             signature.far_field_radius, sexpat_cov_func->farFieldRadius()))
+        return false;
+    if (signature.observations <= 0) return false;
+    const Eigen::Index channels =
+        signature.rows.rows() / signature.observations;
+    if (channels <= 0 ||
+        signature.nugget_coefficient !=
+            kernelNuggetCoefficient(observations * channels))
         return false;
     return observations > signature.observations &&
            signature.theta == sexpat_cov_func->combineParameters();
@@ -2805,8 +2811,7 @@ bool GaussianProcessRegression::trainingFactorAppendable(
         if (signature.indices(row) != signature.indices(row % channels))
             return false;
     if (observations <= rows / channels || sexpat_cov_func == nullptr ||
-        lik_gaussian == nullptr || use_correction_ || principled_nugget_ ||
-        signature.nugget_coefficient != 0.0 || signature.manifold_chart ||
+        lik_gaussian == nullptr || use_correction_ || signature.manifold_chart ||
         sexpat_cov_func->usesManifoldChart() ||
         signature.geodesic_heat != sexpat_cov_func->usesGeodesicHeatKernel() ||
         signature.heat_identity != sexpat_cov_func->geodesicHeatKernel() ||
@@ -2818,6 +2823,9 @@ bool GaussianProcessRegression::trainingFactorAppendable(
         L.rows() != rows || L.cols() != rows || C.rows() != rows ||
         C.cols() != rows || signature.indices.size() != rows ||
         signature.constant.size() != rows || signature.noise.size() != rows)
+        return false;
+    if (signature.nugget_coefficient !=
+        kernelNuggetCoefficient(observations * channels))
         return false;
     const Eigen::VectorXd noise =
         lik_gaussian->evaluateTrainingVariance(signature.rows);
@@ -2839,10 +2847,10 @@ bool GaussianProcessRegression::reuseSerialFactorIfCurrent(
 #else
     const auto& signature = serial_factor_signature_;
     const Eigen::Index n = x_ordered.rows();
-    if (!signature.valid || use_correction_ || principled_nugget_ ||
-        signature.nugget_coefficient != 0.0 || lik_gaussian == nullptr ||
+    if (!signature.valid || use_correction_ || lik_gaussian == nullptr ||
         sexpat_cov_func == nullptr || n <= 0 || L.rows() != n ||
-        L.cols() != n || C.rows() != n || C.cols() != n)
+        L.cols() != n || C.rows() != n || C.cols() != n ||
+        signature.nugget_coefficient != kernelNuggetCoefficient(n))
         return false;
     // The factor already belongs to this operator. A chart or geodesic
     // flag that has changed since it was recorded is a different kernel.
@@ -2943,9 +2951,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     auto try_serial_append = [&]() -> bool {
         auto& signature = serial_factor_signature_;
         const Eigen::Index n_old = signature.rows.rows();
-        if (!signature.valid || use_correction_ || principled_nugget_ ||
-            signature.nugget_coefficient != 0.0 || lik_gaussian == nullptr ||
-            sexpat_cov_func == nullptr)
+        if (!signature.valid || use_correction_ || lik_gaussian == nullptr ||
+            sexpat_cov_func == nullptr ||
+            signature.nugget_coefficient != kernelNuggetCoefficient(n_rows))
             return false;
         // Theta does not identify the manifold chart or the geodesic
         // summand. The border below is the same cross operator as a full
@@ -3019,6 +3027,24 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
                 kernel(new_groups.perm[row], all_groups.perm[col]) =
                     grouped_kernel(row, col);
         grouped_kernel.resize(0, 0);
+        // Same diagonal the full factor applies before the constant rank-one
+        // update: eta times the sexpat diagonal, then eta times the constant
+        // energy variance. eta is the ceiling value, so it matches the
+        // factor being extended.
+        const double eta = kernelNuggetCoefficient(n_rows);
+        if (eta != 0.0) {
+            kernel.rightCols(k).diagonal() *= (1.0 + eta);
+            if (const_cov_fun != nullptr) {
+                const double constant_shift =
+                    eta * const_cov_fun->getConstSigma2();
+                if (constant_shift != 0.0) {
+                    for (Eigen::Index row = 0; row < k; ++row) {
+                        if (ind_ordered(n_old + row) == 0.0)
+                            kernel(row, n_old + row) += constant_shift;
+                    }
+                }
+            }
+        }
         kernel += constant_update.tail(k) * constant_update.transpose();
         kernel.rightCols(k).diagonal() += noise_now.tail(k);
         if (jitter_sigma2 > 0.0)

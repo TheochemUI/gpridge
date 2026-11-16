@@ -101,6 +101,22 @@ TEST(PrincipledNugget, BoundsConditionNumber)
     EXPECT_LE(cond_reg, kappa_max * (1.0 + 1e-6));
 }
 
+TEST(PrincipledNugget, CeilingShiftBoundsEverySmallerOrder)
+{
+    const double kappa_max = gpr::detail::principledKappaMaxDefault();
+    const int n_ceiling = 48;
+    const double eta = static_cast<double>(n_ceiling) / (kappa_max - 1.0);
+    for (const int n: {4, 12, 24, 48}) {
+        EigenMatrix K = illConditionedKernel(n);
+        EigenMatrix K_tilde;
+        Eigen::VectorXd P;
+        ASSERT_TRUE(gpr::detail::symmetricJacobiPrecondition(K, K_tilde, P));
+        K_tilde.diagonal().array() += eta;
+        EXPECT_LE(conditionNumber(K_tilde), kappa_max * (1.0 + 1e-8))
+            << "n=" << n;
+    }
+}
+
 TEST(PrincipledNugget, BarelyChangesWellConditionedMean)
 {
     const int n = 8;

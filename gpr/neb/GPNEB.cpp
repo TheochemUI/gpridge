@@ -8318,6 +8318,19 @@ void applyConfigToGP(const GPNEBConfig& config,
     }
     gp.setLengthScaleSeedChemicalFloor(config.ls_seed_chemical_floor);
     gp.setPrincipledNugget(config.principled_nugget);
+    // The published active-set cap is a geometry count. The nugget's order
+    // is that count times one energy row and the moving Cartesian forces.
+    Eigen::Index nugget_ceiling = 0;
+    if (config.adaptive_prune_max_observations > 0) {
+        const Eigen::Index n_moving =
+            gp.getAtomsConfig().atoms_mov.positions.cols() / 3;
+        if (n_moving > 0) {
+            nugget_ceiling =
+                static_cast<Eigen::Index>(config.adaptive_prune_max_observations) *
+                (1 + 3 * n_moving);
+        }
+    }
+    gp.setNuggetObservationCeiling(nugget_ceiling);
     gp.setSubsetFailureEscalation(config.subset_failure_escalation);
     gp.setRgminInitialLogMove(config.rgmin_initial_log_move);
     gp.setRgminInitialLogMoveWholeSession(

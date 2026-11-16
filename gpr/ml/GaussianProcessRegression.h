@@ -1698,6 +1698,20 @@ public:
     {
         return kappa_max_;
     }
+    /// Joint-row ceiling of the active set. While the live row count stays
+    /// at or below it, the principled nugget is the value at the ceiling, so
+    /// appending a geometry does not change a coefficient already in the
+    /// factor. Zero keeps the nugget proportional to the current row count.
+    /// Callers derive it from the configured geometry cap times the Cartesian
+    /// channel count.
+    void setNuggetObservationCeiling(Eigen::Index rows) noexcept
+    {
+        nugget_observation_ceiling_ = rows;
+    }
+    [[nodiscard]] Eigen::Index nuggetObservationCeiling() const noexcept
+    {
+        return nugget_observation_ceiling_;
+    }
 
     void setUseZBLPriorMean(bool use)
     {
@@ -3750,6 +3764,9 @@ private:
     bool population_prior_reported_ = false;
     bool ls_seed_chemical_floor_ = false;
     bool principled_nugget_ = false;
+    /// Joint-row ceiling for kernelNuggetCoefficient. Zero: the coefficient
+    /// tracks the current row count.
+    Eigen::Index nugget_observation_ceiling_ = 0;
     bool use_pair_local_tiles_ =
         std::getenv("GPR_PAIR_LOCAL_TILES") == nullptr ||
         std::strcmp(std::getenv("GPR_PAIR_LOCAL_TILES"), "0") != 0;
