@@ -2912,8 +2912,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         // summand. The border below is the same cross operator as a full
         // factor, including a geodesic summand already present in the saved
         // factor. A chart, or a geodesic flag that differs from that factor,
-        // rebuilds. Anchor, weight, and reference are not compared: they
-        // cannot make an append legal.
+        // rebuilds. Immutable chart and heat-kernel identities bind the factor
+        // to its anchor, weight, and reference path.
         if (sexpat_cov_func->usesManifoldChart() || signature.manifold_chart ||
             sexpat_cov_func->usesGeodesicHeatKernel() !=
                 signature.geodesic_heat ||

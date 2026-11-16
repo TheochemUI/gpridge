@@ -97,6 +97,31 @@ void expectSameBits(const Outputs& a, const Outputs& b, const char* what)
     EXPECT_TRUE(sameBits(a.gram, b.gram)) << what << ": inverse Gram";
 }
 
+// Threads besides the caller that gained CPU time while `work` repeated for
+// half a second on four linalg threads.
+template <class Work>
+int busyHelpers(Work work)
+{
+    gpr::linalg::configureLinalgThreads(4);
+    const long caller = static_cast<long>(syscall(SYS_gettid));
+    const auto before = threadTicks();
+    const auto start = std::chrono::steady_clock::now();
+    do {
+        work();
+    } while (std::chrono::steady_clock::now() - start <
+             std::chrono::milliseconds(500));
+    const auto after = threadTicks();
+    gpr::linalg::configureLinalgThreads(1);
+    int busy = 0;
+    for (const auto& [tid, ticks]: after) {
+        if (tid == caller) continue;
+        const auto earlier = before.find(tid);
+        const long previous = earlier == before.end() ? 0 : earlier->second;
+        if (ticks > previous) ++busy;
+    }
+    return busy;
+}
+
 TEST(TeamKernelThreads, ConfiguredCountReachesFactorSolveAndGram)
 {
     const Eigen::MatrixXd covariance = spd(1024, 7);
@@ -106,28 +131,66 @@ TEST(TeamKernelThreads, ConfiguredCountReachesFactorSolveAndGram)
     gpr::linalg::configureLinalgThreads(1);
     const Outputs serial = run(covariance, rhs);
 
-    gpr::linalg::configureLinalgThreads(4);
-    const long caller = static_cast<long>(syscall(SYS_gettid));
-    const auto before = threadTicks();
-    Outputs threaded;
-    const auto start = std::chrono::steady_clock::now();
-    do {
-        threaded = run(covariance, rhs);
-    } while (std::chrono::steady_clock::now() - start <
-             std::chrono::milliseconds(500));
-    const auto after = threadTicks();
-    gpr::linalg::configureLinalgThreads(1);
+    // Each kernel on its own, so a factor left on the caller cannot hide
+    // behind threaded solves.
+    Eigen::MatrixXd factor;
+    EXPECT_GE(busyHelpers([&] {
+                  factor = covariance;
+                  EXPECT_TRUE(gpr::linalg::teamCholeskyLower(factor));
+              }),
+              1)
+        << "no thread besides the caller ran the team factor";
+    Eigen::MatrixXd solved;
+    EXPECT_GE(busyHelpers([&] {
+                  solved = rhs;
+                  gpr::linalg::teamSolveLower(serial.factor, true, solved);
+              }),
+              1)
+        << "no thread besides the caller ran the team solve";
+    const Eigen::MatrixXd inverse_factor = serial.factor.inverse();
+    Eigen::MatrixXd gram(covariance.rows(), covariance.cols());
+    EXPECT_GE(busyHelpers([&] {
+                  gpr::linalg::teamSymmetricGram(
+                      inverse_factor.data(), inverse_factor.outerStride(),
+                      gram.data(), gram.outerStride(), inverse_factor.rows());
+              }),
+              1)
+        << "no thread besides the caller ran the team Gram";
 
-    int busy_helpers = 0;
-    for (const auto& [tid, ticks]: after) {
-        if (tid == caller) continue;
-        const auto earlier = before.find(tid);
-        const long previous = earlier == before.end() ? 0 : earlier->second;
-        if (ticks > previous) ++busy_helpers;
-    }
-    EXPECT_GE(busy_helpers, 1)
-        << "no thread besides the caller ran the team kernels";
+    gpr::linalg::configureLinalgThreads(4);
+    const Outputs threaded = run(covariance, rhs);
+    gpr::linalg::configureLinalgThreads(1);
     expectSameBits(serial, threaded, "1024 x 512");
+}
+
+// A contiguous buffer and a strided view of the same matrix take different
+// storage paths through the factor; both must run on the team and give the
+// serial bits.
+TEST(TeamKernelThreads, StridedAndContiguousFactorsAgree)
+{
+    const Eigen::Index n = 700;
+    const Eigen::MatrixXd covariance = spd(n, 5);
+    gpr::linalg::configureLinalgThreads(1);
+    Eigen::MatrixXd serial = covariance;
+    ASSERT_TRUE(gpr::linalg::teamCholeskyLower(serial));
+    for (const int threads: {1, 4}) {
+        gpr::linalg::configureLinalgThreads(threads);
+        Eigen::MatrixXd contiguous = covariance;
+        ASSERT_TRUE(gpr::linalg::teamCholeskyLower(contiguous));
+        Eigen::MatrixXd padded = Eigen::MatrixXd::Zero(n + 9, n);
+        padded.topRows(n) = covariance;
+        ASSERT_TRUE(gpr::linalg::teamCholeskyLower(padded.data(),
+                                                   padded.outerStride(), n));
+        Eigen::MatrixXd strided = padded.topRows(n);
+        contiguous.triangularView<Eigen::StrictlyUpper>() =
+            serial.triangularView<Eigen::StrictlyUpper>();
+        strided.triangularView<Eigen::StrictlyUpper>() =
+            serial.triangularView<Eigen::StrictlyUpper>();
+        const std::string what = std::to_string(threads) + " threads";
+        EXPECT_TRUE(sameBits(serial, contiguous)) << what << ": contiguous";
+        EXPECT_TRUE(sameBits(serial, strided)) << what << ": strided";
+    }
+    gpr::linalg::configureLinalgThreads(1);
 }
 
 TEST(TeamKernelThreads, BitsDoNotFollowTheThreadCount)
