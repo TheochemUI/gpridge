@@ -40,26 +40,16 @@ the C ABI (`mi_pbc_cell_from_ase`, `mi_displacement_euclidean_pbc`).
 
 ## linkcell
 
-`lc_pairs_within_pbc` is the cutoff list gpridge calls, including an
-open axis. It is not on linkcell `74a513cc`. The patch is
-`subprojects/packagefiles/linkcell/pairs-pbc.patch`.
+The cutoff list is on the pinned linkcell `2441fd8`, main after PR #7.
+A fully open cell calls `pairs_open` (`lc_pairs_open`). A periodicity mask calls
+`pairs_within_pbc` (`lc_pairs_within_pbc`). Nothing in that crate is
+patched from this tree.
 
 `lc_knearest` still takes a full cell, and a k-nearest row can be a
 periodic image of the source atom. `mindist_interatomic` keeps the
 minimage displacement and never pairs an atom with itself.
 
 ```c
-/* pbc[k] nonzero means axis k is periodic.
- * closed nonzero keeps dist2 <= cutoff * cutoff.
- * exclude_self_images nonzero drops rows with i == j, including
- * nonzero shifts.
- * out == NULL is a count query. *n_out is the number of rows. */
-int lc_pairs_within_pbc(const double *xyz, size_t n, const lc_cell *cell,
-                        const int pbc[3], double cutoff, int closed,
-                        int exclude_self_images, const int *mask,
-                        double cell_hint, int half, lc_pair *out,
-                        size_t cap, size_t *n_out);
-
 /* out and out_d2 have length n * k. Unused index slots are -1.
  * exclude_self_images nonzero does not return a periodic image of
  * the source. */
@@ -68,10 +58,6 @@ int lc_knearest_pbc(const double *xyz, size_t n, const lc_cell *cell,
                     const int *mask, double cell_hint, int *out,
                     double *out_d2);
 ```
-
-`lc_vesin_neighbors` forwards an open axis by dlopening `libvesin.so`.
-gpridge already links vesin from rgpot, so the open-axis list calls
-that ABI directly.
 
 ## readcon-core
 
