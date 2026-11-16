@@ -3040,10 +3040,13 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     // principled nugget exists to enforce, on exactly the matrices that just
     // failed to factorise.
     const auto assemble_regularized_C = [&](double extra_jitter) {
-        evaluateTrainingCovarianceMatrix(x, x_ind, C, /*serial_per_rank=*/false,
-                                         /*include_constant=*/false);
-        if (hasTrainingPermutation())
-            C = gpr::permuteSymmetricMatrix(C, training_permutation_);
+        if (!evaluateTrainingCovarianceInFactorOrder(x, x_ind, C)) {
+            evaluateTrainingCovarianceMatrix(x, x_ind, C,
+                                             /*serial_per_rank=*/false,
+                                             /*include_constant=*/false);
+            if (hasTrainingPermutation())
+                C = gpr::permuteSymmetricMatrix(C, training_permutation_);
+        }
         if (jitter_sigma2 > 0.) {
             C.diagonal().array() += jitter_sigma2;
         }
