@@ -5661,6 +5661,48 @@ static int runGprn(int argc, char** argv)
             if (saddle.allFinite() && end_reactant.size() == saddle.size() &&
                 end_product.size() == saddle.size() &&
                 static_cast<Eigen::Index>(numbers.size()) * 3 == saddle.size()) {
+                // Rows the search already evaluated. The certificate asks
+                // for the saddle stencil again, and for the deposited
+                // endpoints. Same bits, so the stored oracle answer is the
+                // value a new call would return.
+                std::vector<gpr::optim::KnownOracleRow> known_rows;
+                const auto remember =
+                    [&](const Eigen::VectorXd& position, double energy,
+                        const Eigen::VectorXd& gradient) {
+                        if (position.size() != saddle.size() ||
+                            gradient.size() != saddle.size() ||
+                            !position.allFinite() || !gradient.allFinite() ||
+                            !std::isfinite(energy))
+                            return;
+                        // An unset stencil slot is stored as energy 0 and
+                        // a zero gradient. Skipping it recomputes the row.
+                        if (energy == 0.0 && (gradient.array() == 0.0).all())
+                            return;
+                        gpr::optim::KnownOracleRow row;
+                        row.position = position;
+                        row.energy = energy;
+                        row.gradient = gradient;
+                        known_rows.push_back(std::move(row));
+                    };
+                if (result.force_stop_positions.rows() == saddle.size() &&
+                    result.force_stop_gradients.rows() ==
+                        result.force_stop_positions.cols() &&
+                    result.force_stop_gradients.cols() == saddle.size() &&
+                    result.force_stop_energies.size() ==
+                        result.force_stop_positions.cols()) {
+                    for (Eigen::Index col = 0;
+                         col < result.force_stop_positions.cols(); ++col) {
+                        remember(result.force_stop_positions.col(col),
+                                 result.force_stop_energies(col),
+                                 result.force_stop_gradients.row(col)
+                                     .transpose());
+                    }
+                }
+                for (int image = 0; image < result.path->numImages(); ++image) {
+                    const auto& bead = result.path->image(image);
+                    if (!bead.evaluated) continue;
+                    remember(bead.positions, bead.energy, bead.gradient);
+                }
                 gpr::optim::RelaxedEndpointCache endpoint_cache;
                 endpoint_report = gpr::optim::reportEndpointConnectivity(
                     saddle, gpr::optim::massesFromAtomicNumbers(numbers),
@@ -5669,7 +5711,7 @@ static int runGprn(int argc, char** argv)
                         return oracle(position);
                     },
                     &endpoint_cache, gpr::optim::defaultStencilStep(),
-                    irc_stop);
+                    irc_stop, &known_rows);
                 std::cout << gpr::optim::formatEndpointConnectivity(endpoint_report)
                           << "\n";
                 if (endpoint_report.reported && writer_rank == 0) {
