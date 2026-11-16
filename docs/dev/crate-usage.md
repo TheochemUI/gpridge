@@ -23,7 +23,7 @@ not cover the call. Blocked rows name the signature in
 | `gpr/auxiliary/InternalCoordinates.cpp` bond, angle, and torsion lengths | minimage via `PairBox` | Replaced. |
 | `gpr/auxiliary/FarField.h:farFieldDifference` | minimage via `PairBox` | Replaced. |
 | `gpr/auxiliary/PairCutoff.cpp:radialPairFeatures` | linkcell via `cutoffNeighbors`, then minimage for the vector | Replaced. |
-| `gpr/auxiliary/CutoffNeighbors.cpp:cutoffNeighbors` | linkcell `lc_pairs_within_pbc` | Replaced. An open axis is a periodicity mask. The list is the same enumeration the cutoff test checks. |
+| `gpr/auxiliary/CutoffNeighbors.cpp:cutoffNeighbors` | linkcell `pairs_open`, `pairs_within_pbc` | Replaced. A fully open cell is `pairs_open`. A periodicity mask is `pairs_within_pbc`. The list is the same enumeration the cutoff test checks. |
 | `gpr/neb/PairSplineModel.cpp:minimumSeparation`, `rebuildList` | minimage via `PairBox` | Replaced. The orthorhombic `std::round` wrap is gone. Off a half-edge the two agree within 1e-14. At a negative half-edge the squared length still agrees and the vector is minimage's negative image. |
 | `gpr/neb/IDPP.cpp:pairOffset`, `idppEnergy` | minimage via `PairBox` | Replaced. |
 | `gpr/neb/NEBPath.cpp` band tangents and springs | minimage via `PairBox` | Replaced for the displacement. The spring law stays here. |

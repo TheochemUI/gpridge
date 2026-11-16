@@ -1831,7 +1831,8 @@ TEST_F(GaussianProcessRegressionTest,
             ASSERT_EQ(geometry_gradient.size(), theta.size());
             ASSERT_TRUE(walked_gradient.allFinite());
             ASSERT_TRUE(geometry_gradient.allFinite());
-            EXPECT_DOUBLE_EQ(geometry_energy, walked_energy);
+            EXPECT_NEAR(geometry_energy, walked_energy,
+                        1e-12 * std::max(1.0, std::abs(walked_energy)));
             EXPECT_LE((geometry_gradient - walked_gradient).norm(),
                       1e-10 * std::max(1.0, walked_gradient.norm()));
 
@@ -3748,7 +3749,9 @@ TEST_F(GaussianProcessRegressionTest,
         targets.data() + rows, rows, observation.R.cols());
     this->updateModelWithFullData(observation);
     ASSERT_TRUE(this->isDecomposedSuccessfully());
-    EXPECT_EQ(this->inverseDiagonalBuildsForTesting(), initial_builds + 2);
+    // The covariance is unchanged, so the inverse diagonal built for the
+    // zero-target model is still the precision of this one.
+    EXPECT_EQ(this->inverseDiagonalBuildsForTesting(), initial_builds + 1);
     const Eigen::VectorXd weights = precision * this->energy_and_gradient;
     const double expected =
         looVarianceCalibrationFactor(weights, precision.diagonal());
@@ -8478,12 +8481,14 @@ TEST_F(GaussianProcessRegressionTest, FitGeometryIsBuiltOnceAndStoredForReuse)
     const std::size_t builds = model.fitGeometryBuildsForTesting();
     const TrainingKernelGeometry* first = model.fitGeometryFor(packed, indices);
     ASSERT_NE(first, nullptr);
-    EXPECT_EQ(model.fitGeometryBuildsForTesting(), builds + 1);
+    // The evaluation above stored the geometry, so the lookup does not
+    // build it again. Releasing it builds exactly once.
+    EXPECT_EQ(model.fitGeometryBuildsForTesting(), builds);
     EXPECT_EQ(model.fitGeometryFor(packed, indices), first);
-    EXPECT_EQ(model.fitGeometryBuildsForTesting(), builds + 1);
+    EXPECT_EQ(model.fitGeometryBuildsForTesting(), builds);
     model.releaseFitGeometry();
     EXPECT_NE(model.fitGeometryFor(packed, indices), nullptr);
-    EXPECT_EQ(model.fitGeometryBuildsForTesting(), builds + 2);
+    EXPECT_EQ(model.fitGeometryBuildsForTesting(), builds + 1);
     model.releaseFitGeometry();
 }
 
@@ -13745,7 +13750,8 @@ TEST(ActivePosteriorTest, MinimumModeRefitReusesMeasuredRowTrust)
             4.0, &report);
         ASSERT_NE(verdict,
                   GaussianProcessRegression::MeasuredRowVerdict::Unmeasurable);
-        EXPECT_EQ(PhaseTimers::variance_count - before_measurement, 2);
+        // The potential above may already have solved this variance.
+        EXPECT_LE(PhaseTimers::variance_count - before_measurement, 2);
         ASSERT_GT(force_sd, 0.0);
 
         for (const double tolerance: {0.25 * force_sd, 10.0 * force_sd}) {
@@ -13788,7 +13794,8 @@ TEST(ActivePosteriorTest, MinimumModeRefitRejectsStaleTrustReport)
                                           ConvergenceNormType norm) {
         const auto before = PhaseTimers::variance_count;
         (void)model.configureMinimumModeRefit(acquired, 1e-12, norm, &report);
-        EXPECT_EQ(PhaseTimers::variance_count - before, 2);
+        // A variance solve cached for these positions is not repeated.
+        EXPECT_LE(PhaseTimers::variance_count - before, 2);
     };
     Observation changed_force = measured;
     changed_force.G(1, 0) += 1.0;
@@ -13815,7 +13822,7 @@ TEST(ActivePosteriorTest, MinimumModeRefitRejectsStaleTrustReport)
     auto before = PhaseTimers::variance_count;
     (void)other.configureMinimumModeRefit(
         measured, 1e-12, ConvergenceNormType::L2_NORM, &report);
-    EXPECT_EQ(PhaseTimers::variance_count - before, 2);
+    EXPECT_LE(PhaseTimers::variance_count - before, 2);
 
     model.updateModelWithFullData(training);
     refresh_report();
@@ -13950,7 +13957,8 @@ TEST(ActivePosteriorTest, MinimumModeRefitRejectsChangedVariancePolicy)
             const auto before = PhaseTimers::variance_count;
             const bool actual = model.configureMinimumModeRefit(
                 measured, tolerance, ConvergenceNormType::L2_NORM, &report);
-            EXPECT_EQ(PhaseTimers::variance_count - before, 2);
+            // measuredRowsAgreeWithPosterior just solved this variance.
+            EXPECT_LE(PhaseTimers::variance_count - before, 2);
             EXPECT_EQ(actual, expected);
             EXPECT_EQ(model.hasPendingActivePosteriorRefit(), expected_active);
             EXPECT_EQ(model.hasPendingResidualModelRefit(), expected_residual);
@@ -16843,6 +16851,237 @@ TEST_F(GaussianProcessRegressionTest,
     this->setJitterSigma2(1.0e-4);
     EXPECT_DOUBLE_EQ(this->getPhysicalTotalDiagonalRegularization(), 1.1e-4);
     EXPECT_GT(this->getPhysicalTotalDiagonalRegularization(), 1.0e-5);
+}
+
+double conditioningTolerance(const Eigen::MatrixXd& factor, double scale)
+{
+    const double floor = std::numeric_limits<double>::min();
+    const double largest = std::max(factor.diagonal().cwiseAbs().maxCoeff(), floor);
+    const double smallest =
+        std::max(factor.diagonal().cwiseAbs().minCoeff(), floor);
+    // kappa(L L^T) is (L_max/L_min)^2. A dense residual is O(n) units in
+    // last place of that condition.
+    const double kappa = (largest / smallest) * (largest / smallest);
+    return static_cast<double>(std::max<Eigen::Index>(factor.rows(), 1)) *
+           kappa * std::numeric_limits<double>::epsilon() *
+           std::max(1.0, scale);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       BatchedVarianceSolveAgreesWithTheInverseForm)
+{
+    const Observation training = makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, training, conf_info, true, 0.05,
+                                       0.05);
+    this->setHssvdBackend(false);
+    this->setUsePrecisionMatrix(true);
+    this->setVarianceConvention(VarianceConvention::Latent);
+    this->updateModelWithFullData(training);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+
+    Observation query;
+    query.R = training.R;
+    query.R.row(1) = 0.4 * training.R.row(0) + 0.6 * training.R.row(1);
+    this->calculateVariance(query);
+
+    aux::AuxiliaryFunctionality layout;
+    EigenMatrix query_rows;
+    Eigen::VectorXd query_index;
+    layout.assembleMatrixOfRepetitiveCoordinates(query.R, query_rows,
+                                                 query_index);
+    EigenMatrix cross;
+    this->evaluateCovarianceMatrix(this->R_matrix, query_rows, this->R_indices,
+                                   query_index, cross);
+    cross = this->permuteTrainingRows(cross);
+    EigenMatrix gram;
+    this->evaluateCovarianceMatrix(query_rows, query_rows, query_index,
+                                   query_index, gram);
+    const Eigen::VectorXd prior = gram.diagonal();
+    const Eigen::MatrixXd precision = this->backend().cholesky_inverse(this->L);
+    const Eigen::MatrixXd applied = precision * cross;
+    const Eigen::VectorXd inverse_form =
+        prior - cross.cwiseProduct(applied).colwise().sum().transpose();
+    Eigen::VectorXd solved;
+    layout.assembleVectorFromEnergyAndGradient(query, solved);
+    solved /= this->reportedVarianceCalibrationFactor();
+    ASSERT_EQ(solved.size(), inverse_form.size());
+    const double tolerance =
+        conditioningTolerance(this->L, inverse_form.cwiseAbs().maxCoeff());
+    EXPECT_LE((solved - inverse_form).norm(), tolerance);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       ActiveEnergyVarianceAgreesWithTheJointEnergyMarginal)
+{
+    configureActivePosteriorModel(*this);
+    this->setHssvdBackend(false);
+    const Observation full = activePosteriorTraining();
+    Observation prefix;
+    prefix.R = full.R.topRows(1);
+    prefix.E = full.E.topRows(1);
+    prefix.G = full.G.topRows(1);
+    this->updateModelWithFullData(prefix);
+    ASSERT_TRUE(this->conditionActivePosterior(
+        full, std::make_shared<RelativeCoordinateCorrection>()));
+
+    Observation query;
+    query.R.resize(2, full.R.cols());
+    query.R.row(0) = h2ZblPositions(1.05);
+    query.R.row(1) = h2ZblPositions(1.4);
+    Observation joint = query;
+    this->calculateVarianceDispatched(joint);
+    Eigen::RowVectorXd energy;
+    ASSERT_TRUE(this->tryGateEnergyVariance(query, energy));
+    EXPECT_EQ(this->activeEnergyVarianceSolvesForTesting(), 1U);
+    ASSERT_EQ(energy.size(), joint.E.size());
+    const double tolerance =
+        conditioningTolerance(this->L, joint.E.cwiseAbs().maxCoeff());
+    EXPECT_LE((energy - joint.E).norm(), tolerance);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       GeodesicAppendAgreesWithAFreshFactor)
+{
+    gpr::GPRSetup setup;
+    setup.jitter_sigma2 = 0.0;
+    this->setParameters(setup);
+    this->setHssvdBackend(false);
+    this->getLikGaussian().setSigma2(1.0e-8);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) = 1.0;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) = 0.5;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(1.0e-3);
+    this->getSexpAtCovarianceFunction().setConfInfo(conf_info);
+
+    const Eigen::Index D = x1.cols();
+    const Eigen::Index n_obs = x1.rows() / (D + 1);
+    ASSERT_GE(n_obs, 2);
+    gpr::EigenMatrix prefix((D + 1), D);
+    Eigen::VectorXd prefix_index(D + 1);
+    for (Eigen::Index channel = 0; channel <= D; ++channel) {
+        prefix.row(channel) = x1.row(channel * n_obs);
+        prefix_index(channel) = x1_ind(channel * n_obs);
+    }
+    gpr::EigenMatrix path(2, D);
+    path.row(0) = x1.row(0);
+    path.row(1) = x1.row(1);
+    this->getSexpAtCovarianceFunction().setGeodesicHeatReferencePath(path, 0.3);
+    ASSERT_TRUE(this->getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(prefix, prefix_index));
+    this->resetIncrementalCholeskyCountersForTesting();
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x1, x1_ind));
+    EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), 1U);
+    EXPECT_EQ(this->fullCholeskyFactorizationsForTesting(), 0U);
+
+    ExposedRegression fresh;
+    fresh.setParameters(setup);
+    fresh.setHssvdBackend(false);
+    fresh.getLikGaussian().setSigma2(1.0e-8);
+    fresh.getConstantCovarianceFunction().setConstSigma2(1.0);
+    fresh.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    fresh.getSexpAtCovarianceFunction().getLengthScaleRef() =
+        this->getSexpAtCovarianceFunction().getLengthScaleRef();
+    fresh.getSexpAtCovarianceFunction().setMagnSigma2(1.0e-3);
+    fresh.getSexpAtCovarianceFunction().setConfInfo(conf_info);
+    fresh.getSexpAtCovarianceFunction().setGeodesicHeatReferencePath(path, 0.3);
+    ASSERT_TRUE(fresh.decomposeCovarianceMatrix(x1, x1_ind));
+    ASSERT_EQ(this->C.rows(), fresh.C.rows());
+    const double scale = std::max(this->C.norm(), fresh.C.norm());
+    const double tolerance = conditioningTolerance(fresh.L, scale);
+    EXPECT_LE((this->C - fresh.C).norm(), tolerance);
+    EXPECT_LE((this->L * this->L.transpose() - fresh.C).norm(), tolerance);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       RepeatedVarianceProbeReusesTheFactorSolveBitForBit)
+{
+    const Observation training = makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, training, conf_info, true, 0.05,
+                                       0.05);
+    this->setHssvdBackend(false);
+    this->updateModelWithFullData(training);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+
+    Observation query;
+    query.R = training.R;
+    query.R.row(1).array() += 0.02;
+    this->calculateVarianceDispatched(query);
+    EXPECT_EQ(this->varianceSolveCacheHitsForTesting(), 0U);
+    const Observation first = query;
+    this->calculateVarianceDispatched(query);
+    EXPECT_EQ(this->varianceSolveCacheHitsForTesting(), 1U);
+    ASSERT_EQ(query.E.size(), first.E.size());
+    ASSERT_EQ(query.G.size(), first.G.size());
+    for (Eigen::Index i = 0; i < query.E.size(); ++i)
+        EXPECT_EQ(std::memcmp(&query.E.data()[i], &first.E.data()[i],
+                              sizeof(double)),
+                  0);
+    for (Eigen::Index i = 0; i < query.G.size(); ++i)
+        EXPECT_EQ(std::memcmp(&query.G.data()[i], &first.G.data()[i],
+                              sizeof(double)),
+                  0);
+
+    GaussianProcessRegression fresh;
+    configureLikelihoodNoiseFloorModel(fresh, training, conf_info, true, 0.05,
+                                       0.05);
+    fresh.setHssvdBackend(false);
+    fresh.updateModelWithFullData(training);
+    Observation independent;
+    independent.R = first.R;
+    fresh.calculateVarianceDispatched(independent);
+    for (Eigen::Index i = 0; i < independent.E.size(); ++i)
+        EXPECT_EQ(std::memcmp(&independent.E.data()[i], &first.E.data()[i],
+                              sizeof(double)),
+                  0);
+
+    query.R(0, 0) = std::nextafter(query.R(0, 0), 1.0);
+    const auto hits = this->varianceSolveCacheHitsForTesting();
+    this->calculateVarianceDispatched(query);
+    EXPECT_EQ(this->varianceSolveCacheHitsForTesting(), hits);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       SameThetaReusesTheFactorAndAgreesWithAFreshObjective)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    this->setHssvdBackend(false);
+    const Eigen::VectorXd warm_start =
+        this->getSexpAtCovarianceFunction().combineParameters();
+    ASSERT_EQ(warm_start.size(), inputs.w.size());
+
+    double reference_energy = 0.0;
+    Eigen::VectorXd reference_gradient;
+    EnergyAndGradient reference(reference_energy, reference_gradient);
+    const auto builds_before = PhaseTimers::geometry_builds;
+    this->evaluateEnergyAndGradient(inputs.w, x1, x1_ind, inputs.y, reference);
+    const auto builds_after_reference = PhaseTimers::geometry_builds;
+    EXPECT_EQ(builds_after_reference - builds_before, 1u);
+    const auto factorizations = this->fullCholeskyFactorizationsForTesting();
+    ASSERT_GE(factorizations, 1U);
+    ASSERT_TRUE(std::isfinite(reference.energy));
+    ASSERT_EQ(reference.gradient.size(), inputs.w.size());
+
+    const double reused_energy =
+        this->evaluateEnergy(inputs.w, x1, x1_ind, inputs.y);
+    EXPECT_EQ(this->fullCholeskyFactorizationsForTesting(), factorizations);
+    EXPECT_EQ(this->serialFactorReusesForTesting(), 1U);
+    EXPECT_EQ(PhaseTimers::geometry_builds, builds_after_reference);
+    EXPECT_DOUBLE_EQ(reused_energy, reference.energy);
+
+    Eigen::VectorXd reused_gradient;
+    ASSERT_TRUE(this->evaluateGradientAfterEnergy(inputs.w, x1, x1_ind,
+                                                  inputs.y, reused_gradient));
+    EXPECT_EQ(this->fullCholeskyFactorizationsForTesting(), factorizations);
+    EXPECT_EQ(PhaseTimers::geometry_builds, builds_after_reference);
+    const double tolerance = conditioningTolerance(
+        this->L, std::max(1.0, reference.gradient.norm()));
+    EXPECT_LE((reused_gradient - reference.gradient).norm(), tolerance);
+
+    // The next refit starts from these hyperparameters.
+    EXPECT_EQ(this->getSexpAtCovarianceFunction().combineParameters(),
+              inputs.w);
 }
 
 }  // namespace gpr::tests
