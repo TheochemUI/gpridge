@@ -42,8 +42,15 @@ the C ABI (`mi_pbc_cell_from_ase`, `mi_displacement_euclidean_pbc`).
 
 The cutoff list is on the pinned linkcell `2441fd8`, main after PR #7.
 A fully open cell calls `pairs_open` (`lc_pairs_open`). A periodicity mask calls
-`pairs_within_pbc` (`lc_pairs_within_pbc`). Nothing in that crate is
-patched from this tree.
+`pairs_within_pbc` (`lc_pairs_within_pbc`).
+
+`subprojects/packagefiles/linkcell/open-offset-stencil.patch` keys the
+open-cell stencil on the bin edge and the cutoff. The pinned crate keys
+it on the frame origin and bin counts, so every band image that sits in
+other bins rebuilds it. For an open frame the bin offsets inside the
+cutoff depend only on the edge and the cutoff. The same change, with its
+Rust test, is linkcell `fix/open-offset-stencil` `7bc448c` and is not on
+linkcell main. Drop the overlay once it is merged.
 
 `lc_knearest` still takes a full cell, and a k-nearest row can be a
 periodic image of the source atom. `mindist_interatomic` keeps the

@@ -2,6 +2,10 @@
 url = https://github.com/d-SEAMS/linkcell.git
 revision = 2441fd8e3027befa22defb33eda6913fc3cdc72a
 depth = 1
+# Open frames key the stencil on the bin edge and the cutoff. Same
+# change as the linkcell bundle fix/open-offset-stencil 7bc448c, not on
+# linkcell main.
+diff_files = linkcell/open-offset-stencil.patch
 
 [provide]
 linkcell = linkcell_dep
