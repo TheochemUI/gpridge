@@ -8,6 +8,7 @@
 
 #include "../../../gpr/linalg/Backend.h"
 #include "../../../gpr/linalg/TeamFactor.h"
+#include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../gpr/ml/PhaseTimers.h"
 
 namespace {
@@ -74,6 +75,93 @@ TEST(PhaseTimersTest, DenseFactorAndSolvesAddToTheKernelWalls)
         gpr::linalg::back_solve(L, Eigen::VectorXd::Ones(n));
     EXPECT_GT(gpr::linalg::teamSolveWallSeconds(), before_vector);
     EXPECT_EQ(x.size(), n);
+}
+
+gpr::AtomsConfiguration dimerConfiguration()
+{
+    gpr::AtomsConfiguration configuration;
+    configuration.atoms_mov.type.resize(1, 2);
+    configuration.atoms_mov.type.setZero();
+    configuration.atoms_froz_active.type.resize(1, 0);
+    configuration.atoms_froz_active.positions.resize(1, 0);
+    configuration.pairtype.resize(1, 1);
+    configuration.pairtype.setZero();
+    configuration.n_pt = 1;
+    configuration.cell[0] = configuration.cell[4] = configuration.cell[8] =
+        100.;
+    return configuration;
+}
+
+gpr::Observation dimerObservations()
+{
+    gpr::Observation observations;
+    observations.R = gpr::Coord::Zero(6, 6);
+    observations.G = gpr::Coord::Zero(6, 6);
+    observations.E.resize(6, 1);
+    for (Eigen::Index row = 0; row < 6; ++row) {
+        const double distance = 0.75 + 0.22 * row;
+        const double displacement = distance - 1.15;
+        const double derivative =
+            4. * std::pow(displacement, 3) + 0.4 * displacement;
+        observations.R(row, 3) = distance;
+        observations.E(row, 0) =
+            std::pow(displacement, 4) + 0.2 * displacement * displacement;
+        observations.G(row, 0) = -derivative;
+        observations.G(row, 3) = derivative;
+    }
+    return observations;
+}
+
+TEST(PhaseTimersTest, FitCounterSeparatesFitsThatEndAtTheirStart)
+{
+    const auto configuration = dimerConfiguration();
+    const auto observations = dimerObservations();
+    gpr::InputParameters parameters;
+    parameters.report_level.value = 0;
+    parameters.tolerance_func.value = 1e-7;
+    parameters.tolerance_sol.value = 1e-7;
+    parameters.fps_history.value = 6;
+    parameters.sigma2.value = 1e-5;
+    parameters.jitter_sigma2.value = 1e-10;
+    parameters.magnSigma2.value = 1.;
+    const double tolerance = parameters.tolerance_sol.value;
+
+    const auto fit = [&](gpr::GaussianProcessRegression& model) {
+        const long fits = PhaseTimers::fit_count;
+        const long evaluations = PhaseTimers::fit_evaluations;
+        const long unmoved = PhaseTimers::unmoved_fit_count;
+        const long unmoved_evaluations = PhaseTimers::unmoved_fit_evaluations;
+        const Eigen::VectorXd start = model.fittedKernelParameters();
+        model.optimize(observations);
+        EXPECT_TRUE(model.isDecomposedSuccessfully());
+        const Eigen::VectorXd end = model.fittedKernelParameters();
+        EXPECT_EQ(PhaseTimers::fit_count, fits + 1);
+        if (PhaseTimers::fit_count != fits + 1) return false;
+        const long spent = PhaseTimers::fit_evaluations - evaluations;
+        EXPECT_EQ(spent,
+                  static_cast<long>(model.lastFitEvaluationsForTesting()));
+        EXPECT_GT(spent, 0);
+        const bool held = (end - start).cwiseAbs().maxCoeff() <= tolerance;
+        EXPECT_EQ(PhaseTimers::unmoved_fit_count - unmoved, held ? 1 : 0);
+        EXPECT_EQ(PhaseTimers::unmoved_fit_evaluations - unmoved_evaluations,
+                  held ? spent : 0);
+        return held;
+    };
+
+    PhaseTimers::resetRun();
+    gpr::GaussianProcessRegression first;
+    first.initialize(parameters, configuration);
+    first.setHssvdBackend(false);
+    first.setHyperparameters(observations, configuration);
+    EXPECT_FALSE(fit(first));
+
+    gpr::GaussianProcessRegression second;
+    second.initialize(parameters, configuration);
+    second.setHssvdBackend(false);
+    second.setHyperparameters(observations, configuration);
+    second.setParameters(first.fittedKernelParameters());
+    fit(second);
+    EXPECT_EQ(PhaseTimers::fit_count, 2);
 }
 
 }  // namespace
