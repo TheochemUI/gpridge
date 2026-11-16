@@ -2607,6 +2607,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
                 return false;
             }
         } else {
+            linalg::KernelWall wall(linalg::KernelWall::Kind::Factor);
             const int one = 1;
             const int trailing = n_old + 1;
             const double plus_one = 1.0, minus_one = -1.0;
