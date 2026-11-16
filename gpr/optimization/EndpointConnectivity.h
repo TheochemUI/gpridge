@@ -94,8 +94,17 @@ struct EndpointConnectivityReport {
     double lowest_product = std::numeric_limits<double>::quiet_NaN();
     double resolution_reactant = std::numeric_limits<double>::quiet_NaN();
     double resolution_product = std::numeric_limits<double>::quiet_NaN();
-    /// Lowest mass-weighted vibrational eigenvalue at the returned image.
+    /// Lowest mass-weighted vibrational eigenvalue of a measured
+    /// Cartesian spectrum at the returned image. Quiet when that
+    /// spectrum was not measured.
     double saddle_curvature = std::numeric_limits<double>::quiet_NaN();
+    /// True when `saddle_curvature` is that measured eigenvalue. False
+    /// when the walk used a model direction that the true force showed
+    /// to be downhill: one descent direction, not an index.
+    bool saddle_index_measured = true;
+    /// True central curvature along the walked direction,
+    /// (g(x+hd) − g(x−hd))·d / (2h), when the spectrum was not measured.
+    double directional_curvature = std::numeric_limits<double>::quiet_NaN();
     double forward_reactant = std::numeric_limits<double>::quiet_NaN();
     double forward_product = std::numeric_limits<double>::quiet_NaN();
     double reverse_reactant = std::numeric_limits<double>::quiet_NaN();
@@ -437,9 +446,14 @@ inline std::string formatEndpointConnectivity(
          << " lowest_reactant=" << report.lowest_reactant
          << " lowest_product=" << report.lowest_product
          << " resolution_reactant=" << report.resolution_reactant
-         << " resolution_product=" << report.resolution_product
-         << " saddle_curvature=" << report.saddle_curvature
-         << "\n  forward_reactant_A=" << report.forward_reactant
+         << " resolution_product=" << report.resolution_product;
+    if (report.saddle_index_measured) {
+        line << " saddle_curvature=" << report.saddle_curvature;
+    } else {
+        line << " directional_curvature=" << report.directional_curvature
+             << "\nSaddle index: descent direction verified; index not measured";
+    }
+    line << "\n  forward_reactant_A=" << report.forward_reactant
          << " forward_product_A=" << report.forward_product
          << " reverse_reactant_A=" << report.reverse_reactant
          << " reverse_product_A=" << report.reverse_product
@@ -1262,8 +1276,18 @@ EndpointConnectivityReport reportEndpointConnectivity(
             gradient_at(saddle + hessian_step * mode, slope_plus) &&
             gradient_at(saddle - hessian_step * mode, slope_minus);
         call_bucket = &report.calls_descent;
-        const bool imaginary =
-            probed && (slope_plus - slope_minus).dot(mode) < 0.0;
+        const double directional =
+            probed ? (slope_plus - slope_minus).dot(mode) / (2.0 * hessian_step)
+                   : 0.0;
+        const bool imaginary = probed && directional < 0.0;
+        if (imaginary) {
+            // The model eigenvalue is not a measured spectrum. The true
+            // number is the curvature of this one direction, and it does
+            // not say how many other directions are negative.
+            report.saddle_index_measured = false;
+            report.directional_curvature = directional;
+            report.saddle_curvature = std::numeric_limits<double>::quiet_NaN();
+        }
         if (!imaginary) {
             if (state.stopped) {
                 report.calls = state.calls;
@@ -1652,6 +1676,8 @@ inline bool writeIrcCertificate(const std::string& path,
     row("mode", report.mode);
     row("forward", report.forward_position);
     row("reverse", report.reverse_position);
+    if (!report.saddle_index_measured)
+        out << "descent direction verified; index not measured\n";
     return static_cast<bool>(out);
 }
 
