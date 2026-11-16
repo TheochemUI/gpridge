@@ -29,6 +29,7 @@ namespace linalg {
 inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
 {
     if (C.rows() != C.cols()) return false;
+    KernelWall wall(KernelWall::Kind::Factor);
     CovarianceEquilibration scaling;
     if (!scaling.compute(C.diagonal())) return false;
     if (trainingCholeskySelected(C.rows())) {
