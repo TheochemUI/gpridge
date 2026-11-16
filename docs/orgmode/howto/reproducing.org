@@ -11,14 +11,8 @@ Minimum Energy Paths and First-order Saddle Points*.
 
 * arXiv
 
-The arXiv identifier is not on this page yet.
-
-#+begin_example
-arXiv:XXXX.XXXXX
-#+end_example
-
-That token is a placeholder. Replace it when the identifier is
-announced. Do not cite the placeholder.
+The preprint is submitted to arXiv. Its public identifier is assigned
+when arXiv announces the submission.
 
 * Reproduction package
 
