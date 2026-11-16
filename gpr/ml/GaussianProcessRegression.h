@@ -3812,6 +3812,12 @@ private:
         bool active = false;
         bool hssvd = false;
         bool rff = false;
+        bool precision = false;
+        bool subset_footprint = false;
+        int subset_configurations = 0;
+        double sigma2 = 0.0;
+        std::uint64_t geometry_noise_revision = 0;
+        std::vector<int> subset_ids;
         Eigen::MatrixXd positions;
         Eigen::MatrixXd energy;
         Eigen::MatrixXd gradient;
