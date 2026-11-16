@@ -78,6 +78,12 @@ Retain the module list, configure/build/test logs, generated recipe and source
 provenance with the installation record. A generated recipe establishes source
 provenance; a successful native installation also needs its build and test logs.
 
+The pinned rgmin source uses =subprojects/packagefiles/rgmin/scale-cap-comparison.patch=
+to preserve the per-atom displacement bound with LLVM 21. The comparison
+avoids that compiler's stride-three maximum-reduction crash and retains
+the finite and NaN behavior of =f64::max=. The build keeps optimization
+and the selected SIMD features enabled.
+
 * A snapshot easyconfig on another branch
 
 [[https://github.com/HaoZeke/easybuild-easyconfigs/blob/gpridge-0.6.0-20261116/easybuild/easyconfigs/g/gpridge/gpridge-0.6.0-20261116-foss-2026.1.eb][gpridge-0.6.0-20261116-foss-2026.1.eb]]
