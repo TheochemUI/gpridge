@@ -934,7 +934,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         int dk_desc[9];
         if (!serial_per_rank) _mpi_st.make_desc(dk_n, dk_n, dk_desc);
         bool use_cached_inverse_trace = false;
-        bool release_cached_inverse_trace = false;
         bool use_pair_non_tile_trace = false;
         if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
             use_pair_non_tile_trace =
@@ -948,8 +947,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         }
         std::vector<linalg::ExactSum> cached_inverse_trace(n_hp);
         if (use_observation_tile_fast_path || use_pair_non_tile_trace) {
-            const bool had_usable_cached_inverse =
-                _mpi_st.has_cached_inv() && _mpi_st.cached_inv_n() == dk_n;
             {
                 ScopedPhaseTimer inverse_timer(
                     PhaseTimers::gradient_inverse_seconds);
@@ -957,8 +954,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             }
             use_cached_inverse_trace =
                 _mpi_st.has_cached_inv() && _mpi_st.cached_inv_n() == dk_n;
-            release_cached_inverse_trace =
-                use_cached_inverse_trace && !had_usable_cached_inverse;
         }
         std::vector<std::vector<double>> DKdist;
         if (!serial_per_rank && !use_cached_inverse_trace) {
@@ -2439,7 +2434,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 for (Index_t elt = 0; elt < n_hp; ++elt)
                     Bdl[elt] += Bex[elt].value();
             }
-            if (release_cached_inverse_trace) _mpi_st.invalidate_inv();
 #endif
 
             // Hutchinson trace normalisation: the block walk accumulated the
