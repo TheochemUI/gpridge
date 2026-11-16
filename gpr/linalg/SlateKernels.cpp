@@ -18,6 +18,7 @@
 #include "DistributedState.h"
 #include "LinalgThreads.h"
 #include "LocalExecutor.h"
+#include "TeamFactor.h"
 
 namespace gpr {
 namespace linalg {
@@ -129,6 +130,7 @@ void configure_nested_blas_threading(const DistributedState& st)
 bool potrf_lower(double* local_a, const int* desc, int n,
                  const DistributedState& st)
 {
+    KernelWall wall(KernelWall::Kind::Factor);
     if (!collective_success(desc != nullptr && n > 0, st)) return false;
     bool success = false;
     try {
@@ -151,6 +153,7 @@ bool potrf_lower(double* local_a, const int* desc, int n,
 bool potri_lower(double* local_a, const int* desc, int n,
                  const DistributedState& st)
 {
+    KernelWall wall(KernelWall::Kind::Solve);
     if (!collective_success(desc != nullptr && n > 0, st)) return false;
     bool success = false;
     try {
@@ -179,6 +182,7 @@ bool trsm_left_lower(const double* local_l, const int* desc_l, int n,
                      double* local_b, const int* desc_b, int nrhs,
                      bool transpose, const DistributedState& st)
 {
+    KernelWall wall(KernelWall::Kind::Solve);
     if (!collective_success(
             desc_l != nullptr && desc_b != nullptr && n > 0 && nrhs >= 0, st))
         return false;
@@ -286,6 +290,7 @@ bool gram_lower(double* local_b, const int* desc_b, int rows, int columns,
 bool rank_block_cholesky_append_lower(double* local_a, const int* desc, int n,
                                       int cached_n, const DistributedState& st)
 {
+    KernelWall wall(KernelWall::Kind::Factor);
     if (!collective_success(local_a != nullptr && desc != nullptr &&
                                 cached_n > 0 && cached_n < n,
                             st)) {
