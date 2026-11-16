@@ -324,7 +324,8 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
     std::vector<EigenMatrix>* covariance_derivatives,
     const std::vector<Eigen::Index>* derivative_indices,
     const EigenMatrix* contraction_weight, Eigen::VectorXd* contractions,
-    bool do_reduce, bool serial_per_rank)
+    bool do_reduce, bool serial_per_rank,
+    const std::vector<Index_t>* placement = nullptr)
 {
     const Index_t n_conf = static_cast<Index_t>(local.n_conf);
     const Index_t tile = static_cast<Index_t>(local.dof) + 1;
@@ -419,6 +420,9 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
         }
         return contractions->allFinite();
     }
+    if (placement != nullptr &&
+        placement->size() != static_cast<std::size_t>(n))
+        return false;
     Ktemp.setZero(n, n);
     std::vector<Eigen::Index> derivative_parameters;
     if (covariance_derivatives != nullptr) {
@@ -436,14 +440,21 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
     workspace.local().forEach(workers, [&](std::size_t worker) {
         pairlocal::TileEvaluator evaluator(local, weights);
         Eigen::MatrixXd block;
+        // Row r of the channel-major layout lands at placement[r]; the
+        // writes and their order are those of the unplaced assembly.
+        const auto at = [&](Index_t row) {
+            return placement != nullptr
+                       ? (*placement)[static_cast<std::size_t>(row)]
+                       : row;
+        };
         const auto scatter = [&](const Eigen::MatrixXd& values,
                                  EigenMatrix& destination, Index_t i,
                                  Index_t j) {
             for (Index_t c = 0; c < tile; ++c) {
                 for (Index_t cc = 0; cc < tile; ++cc) {
-                    destination(c * n_conf + i, cc * n_conf + j) =
+                    destination(at(c * n_conf + i), at(cc * n_conf + j)) =
                         values(c, cc);
-                    destination(cc * n_conf + j, c * n_conf + i) =
+                    destination(at(cc * n_conf + j), at(c * n_conf + i)) =
                         values(c, cc);
                 }
             }
@@ -493,10 +504,12 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
     std::vector<EigenMatrix>* covariance_derivatives = nullptr,
     const std::vector<Eigen::Index>* derivative_indices = nullptr,
     const EigenMatrix* contraction_weight = nullptr,
-    Eigen::VectorXd* contractions = nullptr, bool* replicated = nullptr)
+    Eigen::VectorXd* contractions = nullptr, bool* replicated = nullptr,
+    const std::vector<Index_t>* placement = nullptr)
 {
     const Index_t n = static_cast<Index_t>(geom.n);
     const bool contract_only = contractions != nullptr;
+    if (placement != nullptr && contract_only) return false;
     if (replicated != nullptr) *replicated = false;
     // Validity belongs to the training geometry, independent of the
     // representation used to assemble it. Every participating rank rejects
@@ -520,7 +533,7 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
             return assemblePairLocalCovariance(
                 workspace, geom.pair_local, weights, Ktemp,
                 covariance_derivatives, derivative_indices, contraction_weight,
-                contractions, do_reduce, serial_per_rank);
+                contractions, do_reduce, serial_per_rank, placement);
         }
         if (std::getenv("GPR_GEOM_DEBUG"))
             std::fprintf(stderr,
@@ -541,6 +554,7 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
                      static_cast<long long>(geom.pair_local.n_pt),
                      sexpat_cf.usesManifoldChart() ? 1 : 0);
     }
+    if (placement != nullptr) return false;
     if (contract_only) {
         if (contraction_weight == nullptr || derivative_indices == nullptr ||
             covariance_derivatives != nullptr)
@@ -2293,6 +2307,94 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
                      static_cast<long long>(geom.n), geom.blocks.size());
     }
     return true;
+}
+
+bool GaussianProcessRegression::evaluateTrainingCovarianceInFactorOrder(
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix)
+{
+#ifdef GPR_LINALG_SCALAPACK
+    (void)x;
+    (void)x_ind;
+    (void)cov_matrix;
+    return false;
+#else
+    if (!hasTrainingPermutation() || sexpat_cov_func == nullptr ||
+        lik_gaussian == nullptr)
+        return false;
+    TrainingKernelGeometry local_geometry;
+    const TrainingKernelGeometry* geom = nullptr;
+    {
+        ScopedPhaseTimer preparation_timer(PhaseTimers::assembly_seconds);
+        geom = fitGeometryFor(x, x_ind);
+        if (geom == nullptr &&
+            prepareTrainingKernelGeometry(x, x_ind, local_geometry))
+            geom = &local_geometry;
+    }
+    return geom != nullptr && evaluateTrainingCovarianceInFactorOrderFromGeometry(
+                                  *geom, x, x_ind, cov_matrix);
+#endif
+}
+
+bool GaussianProcessRegression::
+    evaluateTrainingCovarianceInFactorOrderFromGeometry(
+        const TrainingKernelGeometry& geom, const EigenMatrix& x,
+        const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix)
+{
+#ifdef GPR_LINALG_SCALAPACK
+    (void)geom;
+    (void)x;
+    (void)x_ind;
+    (void)cov_matrix;
+    return false;
+#else
+    const Index_t n = static_cast<Index_t>(x.rows());
+    if (!hasTrainingPermutation() || sexpat_cov_func == nullptr ||
+        lik_gaussian == nullptr || n <= 0 ||
+        x.rows() > std::numeric_limits<int>::max() || x_ind.size() != n ||
+        !x_ind.allFinite() ||
+        training_permutation_.inv_perm.size() != static_cast<std::size_t>(n) ||
+        !geom.valid || geom.n != n ||
+        std::any_of(geom.blocks.begin(), geom.blocks.end(),
+                    [&](const auto& block) {
+                        return !trainingBlockGeometryUsable(geom, block);
+                    }))
+        return false;
+    ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
+    const auto& placement = training_permutation_.inv_perm;
+    EigenMatrix Ktemp;
+    if (!assembleSexpatCovFromGeometry(
+            *this, backend(), geom, *sexpat_cov_func, x_ind, Ktemp,
+            /*do_reduce=*/true, /*serial_per_rank=*/false, nullptr, nullptr,
+            nullptr, nullptr, nullptr, nullptr, &placement))
+        return false;
+    // The same sequence as the channel-major assembly with the constant
+    // excluded, each diagonal entry moved to its factor position.
+    cov_matrix.resize(n, n);
+    cov_matrix.setZero();
+    cov_matrix.noalias() += Ktemp;
+    Ktemp.resize(0, 0);
+    applyKernelNugget(cov_matrix, n);
+    if (const_cov_fun != nullptr) {
+        const double eta = kernelNuggetCoefficient(n);
+        if (eta != 0.0) {
+            const Eigen::Index count =
+                detail::leadingDerivativeBlockSize(x_ind, 0.0);
+            for (Eigen::Index row = 0; row < count; ++row) {
+                const auto at = placement[static_cast<std::size_t>(row)];
+                cov_matrix(at, at) += eta * const_cov_fun->getConstSigma2();
+            }
+        }
+    }
+    const Eigen::VectorXd noise = lik_gaussian->evaluateTrainingVariance(x);
+    for (Eigen::Index row = 0; row < n; ++row) {
+        const auto at = placement[static_cast<std::size_t>(row)];
+        cov_matrix(at, at) += noise(row);
+    }
+    is_training_cov_matrix_evaluated = true;
+    ++training_geometry_apply_calls_for_testing_;
+    ++factor_order_assemblies_for_testing_;
+    return true;
+#endif
 }
 
 void GaussianProcessRegression::evaluateCovarianceMatrix(
