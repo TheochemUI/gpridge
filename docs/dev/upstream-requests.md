@@ -40,9 +40,11 @@ the C ABI (`mi_pbc_cell_from_ase`, `mi_displacement_euclidean_pbc`).
 
 ## linkcell
 
-The cutoff list is on the pinned linkcell `2441fd8`, main after PR #7.
+The cutoff list is on the pinned linkcell `f930eca`, main after PR #14.
 A fully open cell calls `pairs_open` (`lc_pairs_open`). A periodicity mask calls
-`pairs_within_pbc` (`lc_pairs_within_pbc`). Nothing in that crate is
+`pairs_within_pbc` (`lc_pairs_within_pbc`). The open stencil depends on
+the cutoff and bin edge alone and its rows are clipped to each frame, so
+band images that occupy different bins reuse it. Nothing in that crate is
 patched from this tree.
 
 `lc_knearest` still takes a full cell, and a k-nearest row can be a
