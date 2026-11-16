@@ -870,6 +870,23 @@ int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
 int gpr_model_predict_hessian(gpr_model_t model, const double* R_query,
                               double* H_out, int n_coords);
 
+/**
+ * One action of the posterior-mean Hessian: Hv_out = H(R_query) v.
+ *
+ * The operator gpr_model_predict_hessian applies n_coords times, applied
+ * once, so a caller that needs directional curvature never forms H. Models
+ * without a mean-Hessian operator return GPR_ERR_UNSUPPORTED.
+ *
+ * @param model    Trained model handle
+ * @param R_query  Positions (n_coords)
+ * @param v        Direction (n_coords)
+ * @param Hv_out   Product (n_coords, caller-allocated)
+ * @param n_coords Coordinate dimension used for training
+ */
+int gpr_model_predict_hessian_action(gpr_model_t model, const double* R_query,
+                                     const double* v, double* Hv_out,
+                                     int n_coords);
+
 /* ======================================================================
  * Section 7: Hyperparameter Access (Tier 2)
  * ====================================================================== */
