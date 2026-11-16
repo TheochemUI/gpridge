@@ -327,4 +327,114 @@ inline PrimedLogDet primedLogDeterminant(const Pencil& p, const Vector& u)
     out.logAbs = lu.logAbsDeterminant() - std::log(out.norm);
     return out;
 }
+
+// Fredholm form of the same ratio. With G_R the periodic Green's function of
+// -d^2/dtau^2 + H_R,
+//
+//   det J / det J_R = det(I + G_R dH),    dH = H(tau) - H_R,
+//
+// and in the eigenbasis of a constant positive H_R each mode's kernel is
+//
+//   g(t) = [exp(-w t) + exp(-w (beta - t))] / (2 w (1 - exp(-beta w))),
+//
+// t the periodic separation. Nystrom quadrature on the mesh nodes gives
+// det(I + G M dH) over the nodes where dH is nonzero: identity columns drop out
+// exactly, so the Hessian is needed only on the support of dH, the continuum
+// kernel removes the discrete-spectrum tail, and the ratio is computed
+// directly instead of as a difference of two large logarithms.
+inline double periodicKernel(double w, double period, double separation)
+{
+    double t = std::fmod(std::abs(separation), period);
+    return (std::exp(-w * t) + std::exp(-w * (period - t))) / (2 * w * -std::expm1(-period * w));
+}
+
+struct FredholmRatio {
+    double logAbs = 0;  // log |det J / det J_R|, or log |det' J / det J_R| with a zero mode
+    int sign = 1;
+    double norm = 0;    // u^T M u when a zero mode is bordered
+};
+
+// support lists the nodes where dH is nonzero; curvature(g) is H at those nodes.
+// With a zero mode u over every node (d per node), the mode is removed by the
+// bordering of primedLogDeterminant, carried through the factor J_R.
+inline FredholmRatio fredholmLogRatio(const Mesh& mesh, Eigen::Index d, const std::vector<Eigen::Index>& support,
+                                      const std::function<Matrix(Eigen::Index)>& curvature, const Matrix& reference,
+                                      const Vector& zeroMode = Vector())
+{
+    if (d < 1 || reference.rows() != d || reference.cols() != d || support.empty())
+        throw std::invalid_argument("A d x d reference and a nonempty support are required");
+    Eigen::SelfAdjointEigenSolver<Matrix> modes(.5 * (reference + reference.transpose()));
+    if (modes.info() != Eigen::Success || !(modes.eigenvalues().minCoeff() > 0))
+        throw std::domain_error("A positive reference curvature is required");
+    const Matrix& R = modes.eigenvectors();
+    const Vector w = modes.eigenvalues().cwiseSqrt();
+    const Nodes nodes = meshNodes(mesh);
+    const Eigen::Index n = nodes.tau.size(), s = static_cast<Eigen::Index>(support.size()), S = s * d;
+    const double period = mesh.period();
+    const bool primed = zeroMode.size() != 0;
+    if (primed && zeroMode.size() != n * d) throw std::invalid_argument("A zero mode over every node is required");
+    std::vector<char> inSupport(n, 0);
+    for (Eigen::Index g : support) {
+        if (g < 0 || g >= n || inSupport[g]) throw std::invalid_argument("Support nodes must be distinct mesh nodes");
+        inSupport[g] = 1;
+    }
+    // Scaled perturbation m_g R^T dH_g R on the support, in reference modes.
+    std::vector<Matrix> weighted(s);
+    for (Eigen::Index i = 0; i < s; ++i) {
+        const Matrix h = curvature(support[i]);
+        if (h.rows() != d || h.cols() != d || !h.allFinite()) throw std::invalid_argument("Finite d x d curvature required");
+        weighted[i] = nodes.mass(support[i]) * (R.transpose() * (.5 * (h + h.transpose()) - reference) * R);
+    }
+    const auto kernel = [&](Eigen::Index a, Eigen::Index gi, Eigen::Index gj) {
+        return periodicKernel(w(a), period, nodes.tau(gi) - nodes.tau(gj));
+    };
+    const Eigen::Index N = primed ? S + 1 : S;
+    Matrix A = Matrix::Identity(N, N);
+    for (Eigen::Index i = 0; i < s; ++i)
+        for (Eigen::Index j = 0; j < s; ++j)
+            for (Eigen::Index a = 0; a < d; ++a)
+                A.block(i * d + a, j * d, 1, d) += kernel(a, support[i], support[j]) * weighted[j].row(a);
+    FredholmRatio out;
+    if (primed) {
+        // Bordered [[I + G M dH, G M u], [u^T M, 0]] with the off-support identity
+        // rows eliminated: the last row gains -u_o^T M_o (G M dH)_oS and the corner
+        // becomes -u_o^T M_o (G M u)_o.
+        Vector modeU(n * d);
+        for (Eigen::Index g = 0; g < n; ++g) modeU.segment(g * d, d) = R.transpose() * zeroMode.segment(g * d, d);
+        Vector gmu = Vector::Zero(n * d);  // (G M u) at every node
+        for (Eigen::Index gi = 0; gi < n; ++gi)
+            for (Eigen::Index gj = 0; gj < n; ++gj)
+                for (Eigen::Index a = 0; a < d; ++a)
+                    gmu(gi * d + a) += kernel(a, gi, gj) * nodes.mass(gj) * modeU(gj * d + a);
+        A(N - 1, N - 1) = 0;
+        for (Eigen::Index i = 0; i < s; ++i) {
+            A.block(i * d, N - 1, d, 1) = gmu.segment(support[i] * d, d);
+            A.block(N - 1, i * d, 1, d) = nodes.mass(support[i]) * modeU.segment(support[i] * d, d).transpose();
+        }
+        for (Eigen::Index go = 0; go < n; ++go) {
+            if (inSupport[go]) continue;
+            const Vector cu = nodes.mass(go) * modeU.segment(go * d, d);
+            for (Eigen::Index j = 0; j < s; ++j) {
+                Vector g(d);
+                for (Eigen::Index a = 0; a < d; ++a) g(a) = cu(a) * kernel(a, go, support[j]);
+                A.block(N - 1, j * d, 1, d) -= g.transpose() * weighted[j];
+            }
+            A(N - 1, N - 1) -= cu.dot(gmu.segment(go * d, d));
+        }
+        for (Eigen::Index g = 0; g < n; ++g) out.norm += nodes.mass(g) * zeroMode.segment(g * d, d).squaredNorm();
+    }
+    Eigen::PartialPivLU<Matrix> lu(A);
+    const Matrix& U = lu.matrixLU();
+    out.sign = lu.permutationP().determinant() > 0 ? 1 : -1;
+    for (Eigen::Index i = 0; i < N; ++i) {
+        if (!(U(i, i) != 0)) throw std::domain_error("Singular Fredholm matrix");
+        out.logAbs += std::log(std::abs(U(i, i)));
+        if (U(i, i) < 0) out.sign = -out.sign;
+    }
+    if (primed) {
+        out.logAbs -= std::log(out.norm);
+        out.sign = -out.sign;
+    }
+    return out;
+}
 }  // namespace gpr::quantum::elementfluct
