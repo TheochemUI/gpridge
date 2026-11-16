@@ -1,1 +1,0 @@
-The Hill section of each image rung in `solve_cbe` is chosen by `quadrature.section_ladder`, which doubles it until its own change has halved within half of `kappa_tol`, instead of growing as N // 4; the image ladder takes the other half, `fluctuation_error` is the sum of the two estimates, the result carries `hill_modes`, and a fixed `fluctuation_samples` keeps N // 4.
