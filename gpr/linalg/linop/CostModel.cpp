@@ -16,7 +16,7 @@ double denseObjectiveFlops(Eigen::Index order, Eigen::Index hyperparameters)
 {
     const double n = static_cast<double>(order);
     const double factor = n * n * n / 3.0;
-    const double inverse = n * n * n + 2.0 * n * n * n;
+    const double inverse = 2.0 * n * n * n / 3.0;
     const double solves = 4.0 * n * n;
     const double contractions = 2.0 * n * n * static_cast<double>(hyperparameters);
     return factor + inverse + solves + contractions;

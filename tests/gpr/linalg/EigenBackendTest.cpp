@@ -228,6 +228,45 @@ TEST(EigenBackendTest, CholeskyInverse)
     }
 }
 
+// The previous inverse substituted the identity (one right-hand side per
+// row) and multiplied the factor inverse. That product is a different
+// rounding of L^{-T} L^{-1} once the order is large enough for the blocked
+// triangular recurrence to group its updates differently.
+gpr::EigenMatrix substitutionInverse(const gpr::EigenMatrix& L)
+{
+    const gpr::EigenMatrix factor_inverse =
+        L.triangularView<Eigen::Lower>().solve(
+            gpr::EigenMatrix::Identity(L.rows(), L.cols()));
+    gpr::EigenMatrix inverse(L.rows(), L.cols());
+    inverse.noalias() = factor_inverse.transpose() * factor_inverse;
+    return inverse;
+}
+
+TEST(EigenBackendTest, CholeskyInverseIsOneTriangularFactor)
+{
+    constexpr int n = 8;
+    gpr::EigenMatrix C(n, n);
+    for (int j = 0; j < n; ++j) {
+        for (int i = j; i < n; ++i) {
+            const double off = ((i * 3 + j * 5) % 7) * 0.05;
+            C(i, j) = C(j, i) = i == j ? 2.0 + 0.1 * j : off;
+        }
+    }
+    gpr::EigenMatrix L;
+    ASSERT_TRUE(gpr::linalg::cholesky(C, L));
+    const gpr::EigenMatrix lower = dense_L_for_test(L);
+    const auto formed = gpr::linalg::triangularCholeskyInversesForTesting();
+    const gpr::EigenMatrix inverse = gpr::linalg::cholesky_inverse(lower);
+    EXPECT_EQ(gpr::linalg::triangularCholeskyInversesForTesting(), formed + 1);
+    const gpr::EigenMatrix substituted = substitutionInverse(lower);
+    bool same_bits = true;
+    for (int i = 0; i < n && same_bits; ++i)
+        for (int j = 0; j < n; ++j)
+            if (inverse(i, j) != substituted(i, j)) same_bits = false;
+    EXPECT_FALSE(same_bits);
+    EXPECT_LT((C * inverse - gpr::EigenMatrix::Identity(n, n)).norm(), 1e-10);
+}
+
 TEST(EigenBackendTest, TraceProduct)
 {
     gpr::EigenMatrix A(2, 2);

@@ -16,9 +16,9 @@
 
 namespace gpr::linalg::linop {
 
-/// potrf, the explicit inverse as cholesky_inverse forms it (a triangular
-/// solve against the identity and the Gram of the result), two
-/// substitutions, and one dense contraction per hyperparameter.
+/// potrf, the explicit inverse as cholesky_inverse forms it (one triangular
+/// inverse and its Gram), two substitutions, and one dense contraction per
+/// hyperparameter.
 [[nodiscard]] double denseObjectiveFlops(Eigen::Index order,
                                          Eigen::Index hyperparameters);
 
