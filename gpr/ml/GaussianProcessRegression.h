@@ -752,10 +752,11 @@ public:
 
     /// Gradient at the theta whose factor and kernel `evaluateEnergy` just
     /// built. A mismatched theta returns false so the caller recomputes both.
-    [[nodiscard]] bool evaluateGradientAfterEnergy(
-        const Eigen::VectorXd& w, const EigenMatrix& x,
-        const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
-        Eigen::VectorXd& gradient);
+    [[nodiscard]] bool evaluateGradientAfterEnergy(const Eigen::VectorXd& w,
+                                                   const EigenMatrix& x,
+                                                   const Eigen::VectorXd& x_ind,
+                                                   const Eigen::VectorXd& y,
+                                                   Eigen::VectorXd& gradient);
 
     double evaluateEnergyFromGeometry(const Eigen::VectorXd& w,
                                       const TrainingKernelGeometry& geom,
@@ -2141,8 +2142,7 @@ public:
     /// Select the objective backend. Dense is the default; Auto and Krylov
     /// opt into approximate objectives on a dense training covariance.
     /// Krylov pivots its preconditioner to `rank`.
-    void setObjectiveBackend(ObjectiveBackend backend,
-                              Eigen::Index rank = 0)
+    void setObjectiveBackend(ObjectiveBackend backend, Eigen::Index rank = 0)
     {
         if (rank < 0)
             throw std::invalid_argument("Krylov rank must be nonnegative");

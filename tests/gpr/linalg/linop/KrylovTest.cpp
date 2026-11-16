@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) gpridge developers
 
+#include <gtest/gtest.h>
+
 #include <Eigen/Cholesky>
 #include <Eigen/Core>
 #include <Eigen/Eigenvalues>
-#include <gtest/gtest.h>
-
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -132,9 +132,9 @@ TEST(LinopKrylovTest, PreconditionerInvertsItselfAndKnowsItsLogDeterminant)
     Eigen::MatrixXd dense = pc.factor * pc.factor.transpose();
     dense.diagonal() += p.noise;
     const Eigen::MatrixXd X = linop::standardNormalProbes(25, 3, 11);
-    const double kappa_p =
-        1.0 + pc.factor.squaredNorm() / p.noise.minCoeff();
-    EXPECT_LE((P.solve(P.apply(X)) - X).norm(), 1e2 * kappa_p * kEps * X.norm());
+    const double kappa_p = 1.0 + pc.factor.squaredNorm() / p.noise.minCoeff();
+    EXPECT_LE((P.solve(P.apply(X)) - X).norm(),
+              1e2 * kappa_p * kEps * X.norm());
     EXPECT_NEAR(P.logDeterminant(), denseLogDet(dense),
                 1e2 * kappa_p * kEps * std::abs(denseLogDet(dense)));
 }
@@ -156,9 +156,9 @@ TEST(LinopKrylovTest, BatchConjugateGradientsMeetTheirResidualBound)
     const Eigen::MatrixXd exact = p.full.llt().solve(B);
     for (Eigen::Index j = 0; j < 4; ++j) {
         // |x - x*| <= |r| / lambda_min, plus the rounding of the reference.
-        const double bound = 1e-9 / p.lambda_min +
-                             1e2 * kEps * p.lambda_max / p.lambda_min *
-                                 exact.col(j).norm();
+        const double bound = 1e-9 / p.lambda_min + 1e2 * kEps * p.lambda_max /
+                                                       p.lambda_min *
+                                                       exact.col(j).norm();
         EXPECT_LE((solved.X.col(j) - exact.col(j)).norm(), bound);
     }
 }
@@ -191,7 +191,7 @@ TEST(LinopKrylovTest, LanczosQuadratureFromCgCoefficientsIsTheLogQuadraticForm)
     linop::BatchSolveSettings settings;
     settings.tolerance = Eigen::VectorXd::Constant(1, 0.0);
     settings.flop_budget = static_cast<double>(n) *
-                           (K.applyFlops(1) + P.solveFlops(1) + 10.0 * n) +
+                               (K.applyFlops(1) + P.solveFlops(1) + 10.0 * n) +
                            P.solveFlops(1);
     const auto solved = linop::batchConjugateGradients(K, P, z, settings);
     const Eigen::VectorXd s = p.noise.cwiseSqrt().cwiseInverse();
@@ -201,8 +201,8 @@ TEST(LinopKrylovTest, LanczosQuadratureFromCgCoefficientsIsTheLogQuadraticForm)
     const Eigen::VectorXd c = eig.eigenvectors().transpose() * v;
     const double exact =
         (c.array().square() * eig.eigenvalues().array().log()).sum();
-    const double kappa = eig.eigenvalues().maxCoeff() /
-                         eig.eigenvalues().minCoeff();
+    const double kappa =
+        eig.eigenvalues().maxCoeff() / eig.eigenvalues().minCoeff();
     // Lanczos run to completion in floating point: the quadrature error
     // grows with the condition number of the preconditioned operator.
     EXPECT_NEAR(linop::lanczosLogQuadrature(solved, 0), exact,
@@ -218,9 +218,9 @@ TEST(LinopKrylovTest, LanczosVarianceCacheBoundsItsOwnError)
     const Eigen::VectorXd exact =
         (C.array() * p.full.llt().solve(C).array()).colwise().sum().transpose();
     const double tolerance = 1e-6;
-    const auto q = cache.quadraticDiagonal(
-        C, tolerance, p.noise.minCoeff(),
-        std::numeric_limits<double>::infinity());
+    const auto q =
+        cache.quadraticDiagonal(C, tolerance, p.noise.minCoeff(),
+                                std::numeric_limits<double>::infinity());
     ASSERT_TRUE(q.within_tolerance);
     const double rounding = 1e2 * kEps * p.lambda_max / p.lambda_min;
     for (Eigen::Index j = 0; j < 7; ++j) {
@@ -291,7 +291,8 @@ TEST(LinopKrylovTest, CostModelFollowsTheSpectrumNotTheOrder)
     in.residual_trace.resize(n + 1);
     for (Eigen::Index r = 0; r <= n; ++r) {
         int k = 0;
-        while (ranks[k + 1] < r) ++k;
+        while (ranks[k + 1] < r)
+            ++k;
         const double t = (r - ranks[k]) / (ranks[k + 1] - ranks[k]);
         in.residual_trace[static_cast<std::size_t>(r)] = std::exp(
             (1 - t) * std::log(traces[k]) + t * std::log(traces[k + 1]));
@@ -321,8 +322,8 @@ TEST(LinopKrylovTest, DenseSolverIsTheBackendCallForCall)
     gpr::EigenMatrix via_solver, direct;
     linop::DenseResultCache cache;
     const linop::DenseCholeskySolver solver(backend, via_solver, &cache);
-    ASSERT_TRUE(linop::DenseCholeskySolver::factorize(backend, p.full, u,
-                                                      via_solver));
+    ASSERT_TRUE(
+        linop::DenseCholeskySolver::factorize(backend, p.full, u, via_solver));
     ASSERT_TRUE(backend.cholesky(p.full, direct) &&
                 backend.cholesky_rank_update(direct, u));
     EXPECT_TRUE((via_solver.array() == direct.array()).all());
@@ -333,9 +334,9 @@ TEST(LinopKrylovTest, DenseSolverIsTheBackendCallForCall)
             .all());
     EXPECT_EQ(solver.inverseQuadratic(y), b.dot(b));
     EXPECT_EQ(solver.halfLogDeterminant(), backend.log_det_cholesky(direct));
-    EXPECT_TRUE((solver.inverse().array() ==
-                 backend.cholesky_inverse(direct).array())
-                    .all());
+    EXPECT_TRUE(
+        (solver.inverse().array() == backend.cholesky_inverse(direct).array())
+            .all());
     EXPECT_TRUE(
         (solver.quadraticDiagonal(B).array() ==
          backend.forward_solve_mat_colwise_squared_norm(direct, B).array())
@@ -363,8 +364,8 @@ TEST(LinopKrylovTest, DenseCacheReturnsOnlyResultsOfAnIdenticalFactor)
     (void)solver.quadraticDiagonal(B2);
     EXPECT_EQ(cache.quadraticEvaluations(), 2);
     L(7, 3) = std::nextafter(L(7, 3), 2.0);
-    EXPECT_TRUE((solver.inverse().array() ==
-                 backend.cholesky_inverse(L).array())
-                    .all());
+    EXPECT_TRUE(
+        (solver.inverse().array() == backend.cholesky_inverse(L).array())
+            .all());
     EXPECT_EQ(cache.inverseEvaluations(), 2);
 }

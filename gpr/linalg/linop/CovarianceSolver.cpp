@@ -19,10 +19,9 @@ namespace {
 bool sameEntries(const EigenMatrix& a, const EigenMatrix& b)
 {
     return a.rows() == b.rows() && a.cols() == b.cols() &&
-           (a.size() == 0 ||
-            std::memcmp(a.data(), b.data(),
-                        static_cast<std::size_t>(a.size()) * sizeof(double)) ==
-                0);
+           (a.size() == 0 || std::memcmp(a.data(), b.data(),
+                                         static_cast<std::size_t>(a.size()) *
+                                             sizeof(double)) == 0);
 }
 
 }  // namespace
@@ -51,7 +50,8 @@ void DenseResultCache::storeInverse(const EigenMatrix& factor,
 const Eigen::VectorXd* DenseResultCache::quadraticDiagonal(
     const EigenMatrix& factor, const EigenMatrix& B) const
 {
-    return factor.size() != 0 && quadratic_valid_ && sameEntries(B, quadratic_rhs_) &&
+    return factor.size() != 0 && quadratic_valid_ &&
+                   sameEntries(B, quadratic_rhs_) &&
                    sameEntries(factor, quadratic_factor_)
                ? &quadratic_
                : nullptr;
@@ -261,8 +261,7 @@ bool KrylovCovarianceSolver::prepare(const Eigen::VectorXd& y,
             if (!std::isfinite(q) || !std::isfinite(q2)) return false;
             logdet_draws_(old + j) = logdet_p + q;
             spread_draws(old + j) = q2;
-            trace_draws(old + j) =
-                solved.X.col(offset + j).dot(Zp.col(j));
+            trace_draws(old + j) = solved.X.col(offset + j).dot(Zp.col(j));
         }
         // The objective carries half the log determinant. One Gaussian draw
         // of v^T log(A) v has variance 2 |log A|_F^2.
@@ -272,12 +271,11 @@ bool KrylovCovarianceSolver::prepare(const Eigen::VectorXd& y,
         // is read only once the log det has asked for its probes.
         if (needed == probes() && tolerances.gradient > 0.0 &&
             tolerances.inverse_trace_weight > 0.0)
-            needed = std::max(
-                needed,
-                probesForStandardError(
-                    sampleVariance(trace_draws),
-                    tolerances.gradient / tolerances.inverse_trace_weight,
-                    probes()));
+            needed = std::max(needed, probesForStandardError(
+                                          sampleVariance(trace_draws),
+                                          tolerances.gradient /
+                                              tolerances.inverse_trace_weight,
+                                          probes()));
         if (needed > probes()) {
             const double per_probe =
                 solved.flops / static_cast<double>(B.cols());
