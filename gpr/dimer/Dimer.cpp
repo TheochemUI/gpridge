@@ -784,9 +784,7 @@ void Dimer::calculatePotential(const uint8_t potential,
             // mean. The dimer's energies meet raw oracle energies in the
             // saddle certificates, so they must be physical.
             {
-                gpr::ScopedPhaseTimer predict_timer(
-                    gpr::PhaseTimers::predict_seconds);
-                ++gpr::PhaseTimers::predict_count;
+                gpr::ScopedPredictTimer predict_timer;
                 gpr_model->calculatePotentialDispatched(image1);
             }
             break;
