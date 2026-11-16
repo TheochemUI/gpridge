@@ -333,18 +333,26 @@ elif openblas_archive != ''
     gpr_optim_deps += openblas_static_dep
 else
     # dsyevr_ and dsbevd_ are ordinary link references, not a dlopen of
-    # whatever liblapack.so the loader finds. A build without OpenBLAS
-    # takes the reference LAPACK.
-    _ref_lapack = cpp_compiler.find_library('lapack', required: false)
-    _ref_blas = cpp_compiler.find_library('blas', required: false)
-    if not _ref_lapack.found()
-        error(
-            'use_openblas=false needs the reference LAPACK (liblapack and libblas) for dsyevr_ and dsbevd_.',
-        )
+    # whatever liblapack.so the loader finds. A loaded FlexiBLAS provider
+    # supplies LAPACK without linking its implementation libraries directly.
+    _flexiblas = dependency('flexiblas', required: false)
+    if not _flexiblas.found()
+        _flexiblas = cpp_compiler.find_library('flexiblas', required: false)
     endif
-    gpr_optim_deps += _ref_lapack
-    if _ref_blas.found()
-        gpr_optim_deps += _ref_blas
+    if _flexiblas.found()
+        gpr_optim_deps += _flexiblas
+    else
+        _ref_lapack = cpp_compiler.find_library('lapack', required: false)
+        _ref_blas = cpp_compiler.find_library('blas', required: false)
+        if not _ref_lapack.found()
+            error(
+                'use_openblas=false needs FlexiBLAS or reference LAPACK for dsyevr_ and dsbevd_.',
+            )
+        endif
+        gpr_optim_deps += _ref_lapack
+        if _ref_blas.found()
+            gpr_optim_deps += _ref_blas
+        endif
     endif
 endif
 
