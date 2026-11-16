@@ -1551,6 +1551,7 @@ void GaussianProcessRegression::storeCachedVarianceSolve(
 
 void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
 {
+    ScopedPredictTimer predict_timer;
     if (recallCachedVarianceSolve(image1)) return;
     ScopedVarianceTimer variance_timer;
     if (atomic_environment_model_) {

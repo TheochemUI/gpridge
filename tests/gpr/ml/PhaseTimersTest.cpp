@@ -112,10 +112,8 @@ gpr::Observation dimerObservations()
     return observations;
 }
 
-TEST(PhaseTimersTest, FitCounterSeparatesFitsThatEndAtTheirStart)
+gpr::InputParameters dimerParameters()
 {
-    const auto configuration = dimerConfiguration();
-    const auto observations = dimerObservations();
     gpr::InputParameters parameters;
     parameters.report_level.value = 0;
     parameters.tolerance_func.value = 1e-7;
@@ -124,6 +122,14 @@ TEST(PhaseTimersTest, FitCounterSeparatesFitsThatEndAtTheirStart)
     parameters.sigma2.value = 1e-5;
     parameters.jitter_sigma2.value = 1e-10;
     parameters.magnSigma2.value = 1.;
+    return parameters;
+}
+
+TEST(PhaseTimersTest, FitCounterSeparatesFitsThatEndAtTheirStart)
+{
+    const auto configuration = dimerConfiguration();
+    const auto observations = dimerObservations();
+    const gpr::InputParameters parameters = dimerParameters();
     const double tolerance = parameters.tolerance_sol.value;
 
     const auto fit = [&](gpr::GaussianProcessRegression& model) {
@@ -162,6 +168,33 @@ TEST(PhaseTimersTest, FitCounterSeparatesFitsThatEndAtTheirStart)
     second.setParameters(first.fittedKernelParameters());
     fit(second);
     EXPECT_EQ(PhaseTimers::fit_count, 2);
+}
+
+TEST(PhaseTimersTest, ModelPredictionsAddToThePredictTimerOnce)
+{
+    const auto configuration = dimerConfiguration();
+    const auto observations = dimerObservations();
+    gpr::GaussianProcessRegression model;
+    model.initialize(dimerParameters(), configuration);
+    model.setHssvdBackend(false);
+    model.setHyperparameters(observations, configuration);
+    model.optimize(observations);
+    ASSERT_TRUE(model.isDecomposedSuccessfully());
+    gpr::Observation probe = observations;
+    probe.R.col(3).array() += 0.05;
+
+    PhaseTimers::resetRun();
+    model.calculatePotentialDispatched(probe);
+    EXPECT_EQ(PhaseTimers::predict_count, 1);
+    model.calculateVarianceDispatched(probe);
+    EXPECT_EQ(PhaseTimers::predict_count, 2);
+    EXPECT_GT(PhaseTimers::predict_seconds, 0.0);
+    {
+        gpr::ScopedPredictTimer driver;
+        model.calculatePotentialDispatched(probe);
+        model.calculateVarianceDispatched(probe);
+    }
+    EXPECT_EQ(PhaseTimers::predict_count, 3);
 }
 
 }  // namespace
