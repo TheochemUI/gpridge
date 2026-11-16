@@ -199,6 +199,32 @@ static void test_model_hessian(void)
     CHECK(gpr_model_predict_hessian(untrained, query, h, N_COORDS) ==
           GPR_ERR_NOT_TRAINED);
 
+    /* One action equals the assembled Hessian times the direction. */
+    {
+        const double v[N_COORDS] = {0.3, -0.7, 0.2, 0.5, 1.1, -0.4};
+        double hv[N_COORDS];
+        CHECK(gpr_model_predict_hessian_action(model, query, v, hv,
+                                               N_COORDS) == GPR_SUCCESS);
+        for (i = 0; i < N_COORDS; ++i) {
+            double expected = 0.0;
+            for (j = 0; j < N_COORDS; ++j) {
+                expected += h[i * N_COORDS + j] * v[j];
+            }
+            CHECK(close_to(hv[i], expected, 1.0e-10));
+        }
+        CHECK(gpr_model_predict_hessian_action(NULL, query, v, hv,
+                                               N_COORDS) ==
+              GPR_ERR_NULL_HANDLE);
+        CHECK(gpr_model_predict_hessian_action(model, query, NULL, hv,
+                                               N_COORDS) ==
+              GPR_ERR_INVALID_ARG);
+        CHECK(gpr_model_predict_hessian_action(model, query, v, hv, 3) ==
+              GPR_ERR_INVALID_ARG);
+        CHECK(gpr_model_predict_hessian_action(untrained, query, v, hv,
+                                               N_COORDS) ==
+              GPR_ERR_NOT_TRAINED);
+    }
+
     gpr_model_destroy(untrained);
     gpr_model_destroy(model);
     gpr_atoms_destroy(atoms);
