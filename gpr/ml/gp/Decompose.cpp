@@ -2771,6 +2771,7 @@ bool GaussianProcessRegression::trainingFactorAppendable(
         signature.nugget_coefficient != 0.0 || signature.manifold_chart ||
         sexpat_cov_func->usesManifoldChart() ||
         signature.geodesic_heat != sexpat_cov_func->usesGeodesicHeatKernel() ||
+        signature.heat_identity != sexpat_cov_func->geodesicHeatKernel() ||
         signature.jitter_sigma2 != jitter_sigma2 ||
         signature.theta != sexpat_cov_func->combineParameters() ||
         !detail::sameSexpatGeometry(
@@ -2808,7 +2809,9 @@ bool GaussianProcessRegression::reuseSerialFactorIfCurrent(
     // The factor already belongs to this operator. A chart or geodesic
     // flag that has changed since it was recorded is a different kernel.
     if (sexpat_cov_func->usesManifoldChart() != signature.manifold_chart ||
-        sexpat_cov_func->usesGeodesicHeatKernel() != signature.geodesic_heat)
+        sexpat_cov_func->usesGeodesicHeatKernel() != signature.geodesic_heat ||
+        signature.chart_identity != sexpat_cov_func->manifoldChart() ||
+        signature.heat_identity != sexpat_cov_func->geodesicHeatKernel())
         return false;
     if (!detail::sameSexpatGeometry(
             signature.kernel_geometry, sexpat_cov_func->getConfInfo(),
@@ -2876,12 +2879,16 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             signature.theta = sexpat_cov_func->combineParameters();
             signature.manifold_chart = sexpat_cov_func->usesManifoldChart();
             signature.geodesic_heat = sexpat_cov_func->usesGeodesicHeatKernel();
+            signature.chart_identity = sexpat_cov_func->manifoldChart();
+            signature.heat_identity = sexpat_cov_func->geodesicHeatKernel();
             signature.kernel_geometry = sexpat_cov_func->getConfInfo();
             signature.far_field_radius = sexpat_cov_func->farFieldRadius();
         } else {
             signature.theta.resize(0);
             signature.manifold_chart = false;
             signature.geodesic_heat = false;
+            signature.chart_identity.reset();
+            signature.heat_identity.reset();
             signature.kernel_geometry = AtomsConfiguration{};
             signature.far_field_radius = 0.0;
         }
@@ -2908,7 +2915,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         // cannot make an append legal.
         if (sexpat_cov_func->usesManifoldChart() || signature.manifold_chart ||
             sexpat_cov_func->usesGeodesicHeatKernel() !=
-                signature.geodesic_heat)
+                signature.geodesic_heat ||
+            signature.heat_identity != sexpat_cov_func->geodesicHeatKernel())
             return false;
         // factor_epoch_ counts a fitted posterior, not an objective
         // evaluation that borrows C and L. Geometry identity, including the
