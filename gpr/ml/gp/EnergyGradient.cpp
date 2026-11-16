@@ -1822,13 +1822,13 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
             profile_gradient_split ? std::chrono::steady_clock::now()
                                    : std::chrono::steady_clock::time_point{};
         invC = trainingSolver().inverse();
-        gradient_replicated_inverse_entries_for_testing_ =
-            static_cast<std::size_t>(invC.size());
         if (profile_gradient_split)
             inverse_seconds = elapsed_seconds(inverse_start);
     }
 #endif
 
+    gradient_replicated_inverse_entries_for_testing_ =
+        static_cast<std::size_t>(invC.size());
     if (!use_hssvd_gradient && hasTrainingPermutation()) {
 #ifndef GPR_LINALG_SCALAPACK
         alpha = gpr::unpermuteVector(alpha, training_permutation_);
