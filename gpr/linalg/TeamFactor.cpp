@@ -58,6 +58,17 @@ double& factorWallSeconds()
     static double seconds = 0.0;
     return seconds;
 }
+int& wallDepth()
+{
+    thread_local int depth = 0;
+    return depth;
+}
+std::int64_t nowNanoseconds()
+{
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
 }  // namespace
 
 std::int64_t teamPanelWidth()
@@ -101,18 +112,27 @@ bool teamParallelPays(double flops)
     return parallelPays(flops);
 }
 
+KernelWall::KernelWall(Kind kind) noexcept
+    : kind_(kind), outermost_(wallDepth()++ == 0), start_ns_(nowNanoseconds())
+{
+}
+
+KernelWall::~KernelWall()
+{
+    --wallDepth();
+    if (!outermost_) return;
+    const double seconds = 1e-9 * static_cast<double>(nowNanoseconds() - start_ns_);
+    (kind_ == Kind::Factor ? factorWallSeconds() : solveWallSeconds()) +=
+        seconds;
+}
+
 bool teamCholeskyLower(double* lower, std::int64_t lda, std::int64_t n)
 {
     if (n < 0 || (n > 0 && (lower == nullptr || lda < n))) return false;
-    const auto factor_start = std::chrono::steady_clock::now();
+    KernelWall wall(KernelWall::Kind::Factor);
     TeamRunner team;
-    const bool ok = portable_tiles::factorLowerGeneral(lower, lda, n,
-                                                       team.run(),
-                                                       team.context());
-    factorWallSeconds() += std::chrono::duration<double>(
-                               std::chrono::steady_clock::now() - factor_start)
-                               .count();
-    return ok;
+    return portable_tiles::factorLowerGeneral(lower, lda, n, team.run(),
+                                              team.context());
 }
 
 void teamSolveLower(const double* lower, std::int64_t lda, bool lower_factor,
@@ -120,27 +140,20 @@ void teamSolveLower(const double* lower, std::int64_t lda, bool lower_factor,
                     std::int64_t cols)
 {
     if (n <= 0 || cols <= 0 || lower == nullptr || rhs == nullptr) return;
-    const auto solve_start = std::chrono::steady_clock::now();
+    KernelWall wall(KernelWall::Kind::Solve);
     TeamRunner team;
     portable_tiles::solveLeftGeneral(lower, lda, lower_factor, rhs, ldb, n,
                                      cols, team.run(), team.context());
-    solveWallSeconds() += std::chrono::duration<double>(
-                              std::chrono::steady_clock::now() - solve_start)
-                              .count();
 }
 
 void teamSymmetricGram(const double* b, std::int64_t ldb, double* c,
                        std::int64_t ldc, std::int64_t n)
 {
     if (n <= 0 || b == nullptr || c == nullptr) return;
-    const auto gram_start = std::chrono::steady_clock::now();
+    KernelWall wall(KernelWall::Kind::Solve);
     TeamRunner team;
     portable_tiles::assignTransposeGram(b, ldb, c, ldc, n, team.run(),
                                         team.context());
-    solveWallSeconds() +=
-        std::chrono::duration<double>(std::chrono::steady_clock::now() -
-                                      gram_start)
-            .count();
 }
 
 }  // namespace gpr::linalg
