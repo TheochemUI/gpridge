@@ -67,6 +67,19 @@ double denseLogDet(const Eigen::MatrixXd& A)
 
 }  // namespace
 
+TEST(LinopKrylovTest, EmptyFactorsCannotIdentifyCachedResults)
+{
+    linop::DenseResultCache cache;
+    const gpr::EigenMatrix empty;
+    const gpr::EigenMatrix rhs = gpr::EigenMatrix::Identity(2, 2);
+    cache.storeInverse(empty, 2.0 * rhs);
+    cache.storeQuadraticDiagonal(empty, rhs, Eigen::VectorXd::Constant(2, 3.0));
+    EXPECT_EQ(cache.inverse(empty), nullptr);
+    EXPECT_EQ(cache.quadraticDiagonal(empty, rhs), nullptr);
+    EXPECT_EQ(cache.inverseEvaluations(), 1);
+    EXPECT_EQ(cache.quadraticEvaluations(), 1);
+}
+
 TEST(LinopKrylovTest, FullRankPivotedCholeskyReproducesTheKernel)
 {
     const Problem p = makeProblem(40, 0.7, 1e-2, 3);

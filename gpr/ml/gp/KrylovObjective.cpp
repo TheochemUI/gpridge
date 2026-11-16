@@ -69,7 +69,7 @@ void GaussianProcessRegression::planObjectiveBackend(const EigenMatrix& x,
                                                      const Eigen::VectorXd& y)
 {
     const Eigen::Index n = L.rows();
-    if (n == 0 || n != y.size() || krylov_objective_.plan.order == n) return;
+    if (n == 0 || n != y.size()) return;
     ObjectivePlan plan;
     plan.order = n;
     const Eigen::Index hyperparameters =
@@ -168,6 +168,17 @@ void GaussianProcessRegression::evaluateKrylovGradient(
     FieldMatrixd gdata;
     FieldMatrixd gprior;
     const EigenMatrix no_inverse;
+    struct RestoreTrace {
+        const EigenMatrix*& weights;
+        const EigenMatrix*& probes;
+        const EigenMatrix* saved_weights;
+        const EigenMatrix* saved_probes;
+        ~RestoreTrace()
+        {
+            weights = saved_weights;
+            probes = saved_probes;
+        }
+    } restore{hutch_trace_W_, hutch_trace_Z_, hutch_trace_W_, hutch_trace_Z_};
     hutch_trace_W_ = &W;
     hutch_trace_Z_ = &Z;
     calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, no_inverse,
@@ -185,8 +196,6 @@ void GaussianProcessRegression::evaluateKrylovGradient(
     appendLikelihoodNoiseGradient(alpha, no_inverse, L,
                                   /*use_solve_based_trace=*/false, gdata,
                                   gprior);
-    hutch_trace_W_ = nullptr;
-    hutch_trace_Z_ = nullptr;
     if (gprior.size() != 0) {
         if (gradient.rows() != gprior.size()) gradient.resize(gprior.size());
         gradient =
