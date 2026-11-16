@@ -2,6 +2,7 @@
 #include "gpr/quantum/ElementFluctuation.h"
 
 #include <cmath>
+#include <iomanip>
 #include <iostream>
 #include <string>
 
@@ -51,7 +52,7 @@ double sech2(double x)
 
 int main()
 {
-    std::cout << std::unitbuf;
+    std::cout << std::unitbuf << std::setprecision(12);
     // Gauss-Lobatto rule: exact for degree 2p - 1, exact derivative of degree p.
     for (int p : {2, 5, 12}) {
         const Lobatto r = lobatto(p);
