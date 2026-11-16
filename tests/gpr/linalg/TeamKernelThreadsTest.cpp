@@ -135,8 +135,7 @@ TEST(TeamKernelThreads, BitsDoNotFollowTheThreadCount)
     const Eigen::Index orders[] = {31, 32, 47, 100, 257, 515, 1100};
     const Eigen::Index columns[] = {1, 2, 5, 33, 67, 301};
     for (const Eigen::Index n: orders) {
-        const Eigen::MatrixXd covariance =
-            spd(n, static_cast<unsigned>(n));
+        const Eigen::MatrixXd covariance = spd(n, static_cast<unsigned>(n));
         for (const Eigen::Index cols: columns) {
             std::srand(static_cast<unsigned>(n * 131 + cols));
             const Eigen::MatrixXd rhs = Eigen::MatrixXd::Random(n, cols);
