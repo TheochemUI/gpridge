@@ -51,6 +51,7 @@
 #include "gp/PairLocalKernel.h"
 #include "gpr/Enums.h"
 #include "gpr/linalg/BackendContext.h"
+#include "gpr/linalg/linop/CovarianceSolver.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "gpr/linalg/DistributedState.h"
 #endif
@@ -2131,6 +2132,41 @@ public:
     {
         scg_opt_settings.common.tolerance_func = objective;
         scg_opt_settings.common.tolerance_sol = step;
+    }
+    /// Backend of the hyperparameter objective and gradient. Auto takes
+    /// the Krylov backend when its operation count, planned from the pivot
+    /// residual of the last dense factor at this training order, the noise
+    /// floor and the fit tolerances, undercuts the dense factor.
+    enum class ObjectiveBackend { Auto, Dense, Krylov };
+    /// Force a backend; Krylov pivots its preconditioner to `rank`.
+    void setObjectiveBackendForTesting(ObjectiveBackend backend,
+                                       Eigen::Index rank = 0) noexcept
+    {
+        objective_backend_override_ = backend;
+        krylov_objective_.forced_rank = rank;
+    }
+    [[nodiscard]] ObjectiveBackend lastObjectiveBackend() const noexcept
+    {
+        return krylov_objective_.solver ? ObjectiveBackend::Krylov
+                                        : ObjectiveBackend::Dense;
+    }
+    /// Krylov plan of the current training order: chosen, rank, flops of
+    /// the plan and of the dense evaluation it was compared against.
+    struct ObjectivePlan {
+        Eigen::Index order = -1;
+        bool krylov = false;
+        Eigen::Index rank = 0;
+        double krylov_flops = 0.0;
+        double dense_flops = 0.0;
+    };
+    [[nodiscard]] ObjectivePlan objectivePlan() const noexcept
+    {
+        return krylov_objective_.plan;
+    }
+    [[nodiscard]] const linalg::linop::DenseResultCache&
+    denseResultsForTesting() const noexcept
+    {
+        return dense_results_;
     }
     /// The fit's step tolerance: a hyperparameter shift below it is one the
     /// optimizer itself treats as no move.
@@ -4397,6 +4433,12 @@ protected:
     {
         return *backend_context_;
     }
+    /// The training Gram through the operator layer's dense Cholesky
+    /// backend, on the current factor L.
+    [[nodiscard]] linalg::linop::DenseCholeskySolver trainingSolver() const
+    {
+        return {backend(), L, &dense_results_};
+    }
     bool is_training_cov_matrix_evaluated;
     bool is_decomposed_succesfully;
     static int chooseFarthestPointDeterministic(
@@ -4498,6 +4540,35 @@ private:
 
 protected:
     bool use_precision_ = false;
+    mutable linalg::linop::DenseResultCache dense_results_;
+    struct KrylovObjectiveState {
+        ObjectivePlan plan;
+        Eigen::Index forced_rank = 0;
+        std::shared_ptr<const EigenMatrix> covariance;
+        std::shared_ptr<linalg::linop::KrylovCovarianceSolver> solver;
+        Eigen::VectorXd theta;
+        Eigen::VectorXd y;
+    };
+    KrylovObjectiveState krylov_objective_;
+    ObjectiveBackend objective_backend_override_ = ObjectiveBackend::Auto;
+    /// Update the plan from the dense factor just formed at this order.
+    void planObjectiveBackend(const EigenMatrix& x, const Eigen::VectorXd& y);
+    [[nodiscard]] std::optional<Eigen::VectorXd> krylovAddedDiagonal(
+        const EigenMatrix& x);
+    /// The objective's data term through the Krylov backend, or nothing
+    /// when the plan or the budget hands it to the dense factor.
+    [[nodiscard]] std::optional<double> evaluateKrylovObjective(
+        const Eigen::VectorXd& constant_update, const EigenMatrix& x,
+        const Eigen::VectorXd& y);
+    /// Gradient at the Krylov objective's parameters: its weights for the
+    /// quadratic terms and its probes for every trace.
+    void evaluateKrylovGradient(const EigenMatrix& x,
+                                const Eigen::VectorXd& x_ind,
+                                Eigen::VectorXd& gradient,
+                                const TrainingKernelGeometry* training_geom);
+    /// Kernel, constant and likelihood parameters the objective was
+    /// evaluated at, to tie a gradient call to it.
+    [[nodiscard]] Eigen::VectorXd objectiveParameterStamp() const;
     EigenMatrix C;      // Auxiliary matrix
     EigenMatrix L;      // Low-triangle matrix of a decomposed covariance matrix
     Eigen::VectorXd b;  // Auxiliary vector

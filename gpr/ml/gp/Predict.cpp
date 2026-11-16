@@ -148,14 +148,14 @@ void GaussianProcessRegression::calculatePosteriorMeanPrediction()
 {
     // This function mimics the following MATLAB code
     // a = L'\(L\[E_all;G_all(:)]);
-    a = backend().back_solve(L, b);
+    a = trainingSolver().unwhiten(b);
 }
 
 void GaussianProcessRegression::calculatePosteriorMeanPrediction(
     const Eigen::VectorXd& y)
 {
     if (use_precision_) {
-        const EigenMatrix precision = backend().cholesky_inverse(L);
+        const EigenMatrix precision = trainingSolver().inverse();
         a.noalias() = precision * permuteTrainingVector(y);
     } else {
         calculatePosteriorMeanPrediction();
@@ -485,9 +485,8 @@ GaussianProcessRegression::trainingInverseDiagonalInFactorLayout() const
             inverse_factor.colwise().squaredNorm().transpose();
     }
 #else
-    training_inverse_diagonal_ =
-        backend().forward_solve_mat_colwise_squared_norm(
-            L, EigenMatrix::Identity(a.size(), a.size()));
+    training_inverse_diagonal_ = trainingSolver().quadraticDiagonal(
+        EigenMatrix::Identity(a.size(), a.size()));
 #endif
     ++inverse_diagonal_builds_for_testing_;
     return training_inverse_diagonal_;
@@ -562,7 +561,7 @@ void GaussianProcessRegression::calculateMeanPrediction(
     // This function mimics the following MATLAB code
     // b = L\[E_all;G_all(:)];
     const Eigen::VectorXd y_perm = permuteTrainingVector(y);
-    b = backend().forward_solve(L, y_perm);
+    b = trainingSolver().whiten(y_perm);
 }
 
 void GaussianProcessRegression::calculatePotential(Observation& image1)

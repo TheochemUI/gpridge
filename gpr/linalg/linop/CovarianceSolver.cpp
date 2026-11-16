@@ -1,0 +1,342 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) gpridge developers
+// See LICENSE for details.
+
+#include "CovarianceSolver.h"
+
+#include <cmath>
+#include <cstring>
+#include <limits>
+#include <stdexcept>
+#include <utility>
+
+#include "../BackendContext.h"
+
+namespace gpr::linalg::linop {
+
+namespace {
+
+bool sameEntries(const EigenMatrix& a, const EigenMatrix& b)
+{
+    return a.rows() == b.rows() && a.cols() == b.cols() &&
+           (a.size() == 0 ||
+            std::memcmp(a.data(), b.data(),
+                        static_cast<std::size_t>(a.size()) * sizeof(double)) ==
+                0);
+}
+
+}  // namespace
+
+const EigenMatrix* DenseResultCache::inverse(const EigenMatrix& factor) const
+{
+    return inverse_valid_ && sameEntries(factor, inverse_factor_) ? &inverse_
+                                                                  : nullptr;
+}
+
+void DenseResultCache::storeInverse(const EigenMatrix& factor,
+                                    const EigenMatrix& inverse)
+{
+    ++inverse_evaluations_;
+    inverse_factor_ = factor;
+    inverse_ = inverse;
+    inverse_valid_ = true;
+}
+
+const Eigen::VectorXd* DenseResultCache::quadraticDiagonal(
+    const EigenMatrix& factor, const EigenMatrix& B) const
+{
+    return quadratic_valid_ && sameEntries(B, quadratic_rhs_) &&
+                   sameEntries(factor, quadratic_factor_)
+               ? &quadratic_
+               : nullptr;
+}
+
+void DenseResultCache::storeQuadraticDiagonal(const EigenMatrix& factor,
+                                              const EigenMatrix& B,
+                                              const Eigen::VectorXd& value)
+{
+    ++quadratic_evaluations_;
+    quadratic_factor_ = factor;
+    quadratic_rhs_ = B;
+    quadratic_ = value;
+    quadratic_valid_ = true;
+}
+
+void DenseResultCache::clear()
+{
+    inverse_factor_.resize(0, 0);
+    inverse_.resize(0, 0);
+    quadratic_factor_.resize(0, 0);
+    quadratic_rhs_.resize(0, 0);
+    quadratic_.resize(0);
+    inverse_valid_ = quadratic_valid_ = false;
+}
+
+DenseCholeskySolver::DenseCholeskySolver(BackendContext& backend,
+                                         const EigenMatrix& factor,
+                                         DenseResultCache* cache)
+    : backend_(backend), factor_(factor), cache_(cache)
+{
+}
+
+bool DenseCholeskySolver::factorize(BackendContext& backend,
+                                    const EigenMatrix& covariance,
+                                    const Eigen::VectorXd& rank_one,
+                                    EigenMatrix& factor)
+{
+    return backend.cholesky(covariance, factor) &&
+           backend.cholesky_rank_update(factor, rank_one);
+}
+
+Eigen::VectorXd DenseCholeskySolver::whiten(const Eigen::VectorXd& y) const
+{
+    return backend_.forward_solve(factor_, y);
+}
+
+EigenMatrix DenseCholeskySolver::whitenColumns(const EigenMatrix& B) const
+{
+    return backend_.forward_solve_mat(factor_, B);
+}
+
+EigenMatrix DenseCholeskySolver::unwhitenColumns(const EigenMatrix& B) const
+{
+    return backend_.back_solve_mat(factor_, B);
+}
+
+EigenMatrix DenseCholeskySolver::solveColumns(const EigenMatrix& B) const
+{
+    return unwhitenColumns(whitenColumns(B));
+}
+
+Eigen::VectorXd DenseCholeskySolver::unwhiten(const Eigen::VectorXd& b) const
+{
+    return backend_.back_solve(factor_, b);
+}
+
+double DenseCholeskySolver::halfLogDeterminant() const
+{
+    return backend_.log_det_cholesky(factor_);
+}
+
+EigenMatrix DenseCholeskySolver::inverse() const
+{
+    if (cache_ == nullptr) return backend_.cholesky_inverse(factor_);
+    if (const EigenMatrix* hit = cache_->inverse(factor_)) return *hit;
+    EigenMatrix result = backend_.cholesky_inverse(factor_);
+    cache_->storeInverse(factor_, result);
+    return result;
+}
+
+Eigen::Index DenseCholeskySolver::order() const
+{
+    return factor_.rows();
+}
+
+Eigen::VectorXd DenseCholeskySolver::solve(const Eigen::VectorXd& y) const
+{
+    return unwhiten(whiten(y));
+}
+
+double DenseCholeskySolver::logDeterminant() const
+{
+    return 2.0 * halfLogDeterminant();
+}
+
+double DenseCholeskySolver::inverseQuadratic(const Eigen::VectorXd& y) const
+{
+    const Eigen::VectorXd b = whiten(y);
+    return b.dot(b);
+}
+
+Eigen::VectorXd DenseCholeskySolver::quadraticDiagonal(
+    const EigenMatrix& B) const
+{
+    if (cache_ == nullptr)
+        return backend_.forward_solve_mat_colwise_squared_norm(factor_, B);
+    if (const Eigen::VectorXd* hit = cache_->quadraticDiagonal(factor_, B))
+        return *hit;
+    Eigen::VectorXd result =
+        backend_.forward_solve_mat_colwise_squared_norm(factor_, B);
+    cache_->storeQuadraticDiagonal(factor_, B, result);
+    return result;
+}
+
+KrylovCovarianceSolver::KrylovCovarianceSolver(
+    std::shared_ptr<const SymmetricOperator> covariance,
+    Eigen::VectorXd added_diagonal)
+    : covariance_(std::move(covariance)),
+      added_diagonal_(std::move(added_diagonal))
+{
+    if (!covariance_ || added_diagonal_.size() != covariance_->order() ||
+        added_diagonal_.size() == 0 || !(added_diagonal_.array() > 0.0).all())
+        throw std::invalid_argument(
+            "Krylov covariance solver needs a positive added diagonal");
+    noise_floor_ = added_diagonal_.minCoeff();
+}
+
+double KrylovCovarianceSolver::residualTolerance(double objective_tolerance,
+                                                 double noise_floor)
+{
+    return std::sqrt(objective_tolerance * noise_floor);
+}
+
+bool KrylovCovarianceSolver::prepare(const Eigen::VectorXd& y,
+                                     Eigen::Index rank,
+                                     const KrylovTolerances& tolerances,
+                                     double flop_budget, std::uint64_t seed)
+{
+    const Eigen::Index n = order();
+    if (y.size() != n || !(tolerances.objective > 0.0))
+        throw std::invalid_argument("invalid Krylov objective request");
+    variance_cache_.reset();
+    y_ = y;
+    flops_ = 0.0;
+    const auto kernel = std::make_shared<ShiftedOperator>(
+        covariance_, Eigen::VectorXd(-added_diagonal_));
+    const PartialCholesky pivots = partialPivotedCholesky(
+        *kernel, [&](Eigen::Index r, double, double spent) {
+            return r < rank && spent < flop_budget;
+        });
+    flops_ += pivots.flops;
+    preconditioner_ =
+        PivotedCholeskyPreconditioner(pivots.factor, added_diagonal_);
+    if (!preconditioner_.valid()) return false;
+    const double logdet_p = preconditioner_.logDeterminant();
+    const double residual =
+        residualTolerance(tolerances.objective, noise_floor_);
+    residual_ = residual;
+
+    probe_solutions_.resize(n, 0);
+    probe_preconditioned_.resize(n, 0);
+    logdet_draws_.resize(0);
+    Eigen::VectorXd trace_draws(0);
+    Eigen::VectorXd spread_draws(0);
+    // Two draws are the fewest from which a sample variance follows.
+    Eigen::Index wanted = 2;
+    bool first = true;
+    std::uint64_t batch = 0;
+    while (probes() < wanted) {
+        const Eigen::Index extra = wanted - probes();
+        const Eigen::MatrixXd Z = preconditioner_.sample(standardNormalProbes(
+            n + preconditioner_.rank(), extra, seed + batch++));
+        const Eigen::Index offset = first ? 1 : 0;
+        Eigen::MatrixXd B(n, offset + extra);
+        if (first) B.col(0) = y;
+        B.rightCols(extra) = Z;
+        BatchSolveSettings settings;
+        settings.tolerance = Eigen::VectorXd::Constant(B.cols(), residual);
+        settings.flop_budget = flop_budget - flops_;
+        const BatchSolve solved =
+            batchConjugateGradients(*covariance_, preconditioner_, B, settings);
+        flops_ += solved.flops;
+        if (!solved.converged) return false;
+        if (first) alpha_ = solved.X.col(0);
+        first = false;
+        const Eigen::MatrixXd Zp = preconditioner_.solve(Z);
+        flops_ += preconditioner_.solveFlops(extra);
+        const Eigen::Index old = probes();
+        probe_solutions_.conservativeResize(n, old + extra);
+        probe_preconditioned_.conservativeResize(n, old + extra);
+        probe_solutions_.rightCols(extra) = solved.X.rightCols(extra);
+        probe_preconditioned_.rightCols(extra) = Zp;
+        logdet_draws_.conservativeResize(old + extra);
+        trace_draws.conservativeResize(old + extra);
+        spread_draws.conservativeResize(old + extra);
+        for (Eigen::Index j = 0; j < extra; ++j) {
+            const double q = lanczosLogQuadrature(solved, offset + j);
+            const double q2 = lanczosSquaredLogQuadrature(solved, offset + j);
+            if (!std::isfinite(q) || !std::isfinite(q2)) return false;
+            logdet_draws_(old + j) = logdet_p + q;
+            spread_draws(old + j) = q2;
+            trace_draws(old + j) =
+                solved.X.col(offset + j).dot(Zp.col(j));
+        }
+        // The objective carries half the log determinant. One Gaussian draw
+        // of v^T log(A) v has variance 2 |log A|_F^2.
+        Eigen::Index needed = probesForStandardError(
+            2.0 * spread_draws.mean(), 2.0 * tolerances.objective, probes());
+        // The trace draws have no such closed form; their sample variance
+        // is read only once the log det has asked for its probes.
+        if (needed == probes() && tolerances.gradient > 0.0 &&
+            tolerances.inverse_trace_weight > 0.0)
+            needed = std::max(
+                needed,
+                probesForStandardError(
+                    sampleVariance(trace_draws),
+                    tolerances.gradient / tolerances.inverse_trace_weight,
+                    probes()));
+        if (needed > probes()) {
+            const double per_probe =
+                solved.flops / static_cast<double>(B.cols());
+            if (flops_ + per_probe * static_cast<double>(needed - probes()) >
+                flop_budget)
+                return false;
+        }
+        wanted = needed;
+    }
+    return true;
+}
+
+Eigen::Index KrylovCovarianceSolver::order() const
+{
+    return covariance_->order();
+}
+
+Eigen::VectorXd KrylovCovarianceSolver::solve(const Eigen::VectorXd& y) const
+{
+    if (y.size() == y_.size() && y == y_) return alpha_;
+    return solveColumns(y, residual_).X.col(0);
+}
+
+double KrylovCovarianceSolver::logDeterminant() const
+{
+    return logdet_draws_.size() > 0 ? logdet_draws_.mean()
+                                    : std::numeric_limits<double>::quiet_NaN();
+}
+
+double KrylovCovarianceSolver::inverseQuadratic(const Eigen::VectorXd& y) const
+{
+    return y.dot(solve(y));
+}
+
+double KrylovCovarianceSolver::traceInverse() const
+{
+    if (probes() == 0) return std::numeric_limits<double>::quiet_NaN();
+    return (probe_solutions_.array() * probe_preconditioned_.array()).sum() /
+           static_cast<double>(probes());
+}
+
+Eigen::VectorXd KrylovCovarianceSolver::quadraticDiagonal(
+    const EigenMatrix& B) const
+{
+    if (!(variance_tolerance_ > 0.0))
+        throw std::logic_error("Krylov variance needs a tolerance");
+    if (!variance_cache_) variance_cache_.emplace(*covariance_, y_);
+    const double n = static_cast<double>(order());
+    // Past the operations of a factor and substitutions, the cache cannot
+    // win; the columns are then solved directly to the same bound.
+    const double budget =
+        n * n * n / 3.0 + n * n * static_cast<double>(B.cols());
+    const auto cached = variance_cache_->quadraticDiagonal(
+        B, variance_tolerance_, noise_floor_, budget);
+    if (cached.within_tolerance) return cached.value;
+    const BatchSolve solved =
+        solveColumns(B, std::sqrt(variance_tolerance_ * noise_floor_));
+    return (B.array() * solved.X.array()).colwise().sum().transpose();
+}
+
+BatchSolve KrylovCovarianceSolver::solveColumns(const Eigen::MatrixXd& B,
+                                                double residual) const
+{
+    const Eigen::Index n = order(), m = B.cols();
+    BatchSolveSettings settings;
+    settings.tolerance = Eigen::VectorXd::Constant(m, residual);
+    settings.flop_budget =
+        preconditioner_.solveFlops(m) +
+        static_cast<double>(n) *
+            (covariance_->applyFlops(m) + preconditioner_.solveFlops(m) +
+             10.0 * static_cast<double>(n * m));
+    return batchConjugateGradients(*covariance_, preconditioner_, B, settings);
+}
+
+}  // namespace gpr::linalg::linop
