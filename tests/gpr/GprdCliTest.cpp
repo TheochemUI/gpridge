@@ -1274,7 +1274,8 @@ struct EscapeSurfaceRun {
 };
 
 EscapeSurfaceRun runEscapeSurface(
-    const std::function<void(CliArgs&)>& configure, const char* trace)
+    const std::function<void(CliArgs&)>& configure, const char* trace,
+    bool first_order = false)
 {
     pot::resetOracleEvaluations();
     long actual = 0;
@@ -1285,7 +1286,8 @@ EscapeSurfaceRun runEscapeSurface(
             ++actual;
             for (int i = 0; i < 9; ++i) F[i] = 0.0;
             double energy = 0.0;
-            const double stiffness[3] = {-2.0, -1.0, 8.0};
+            const double stiffness[3] = {-2.0, first_order ? 1.0 : -1.0,
+                                         8.0};
             const int pairs[3][2] = {{0, 1}, {0, 2}, {1, 2}};
             for (int pair = 0; pair < 3; ++pair) {
                 const int a = pairs[pair][0];
@@ -1488,7 +1490,7 @@ TEST(GprdCliTest, AcceptedStencilIsPublishedOnlyByItsMeasurement)
         [](CliArgs& cli) {
             cli.oracle_stencil_output = "/tmp/gprd-single-publication-stencil.json";
         },
-        "gpr_optim_single_stencil_publication_test_out.h5");
+        "gpr_optim_single_stencil_publication_test_out.h5", true);
     const auto accepted = run.text.rfind(
         "Force tolerance stop: one Cartesian stencil first_order=1 "
         "higher_order=0.");
