@@ -2167,7 +2167,7 @@ contains
           'in size')
       return
     end if
-    if (.not. present(atoms)) then
+    if (.not. present(atoms) .or. size(atomic_nrs) > 0) then
       if (modulo(size(R_initial), 3) /= 0 .or. &
           size(atomic_nrs) /= size(R_initial) / 3) then
         call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
@@ -2292,7 +2292,7 @@ contains
           'in size')
       return
     end if
-    if (.not. present(atoms)) then
+    if (.not. present(atoms) .or. size(atomic_nrs) > 0) then
       if (modulo(size(R_initial), 3) /= 0 .or. &
           size(atomic_nrs) /= size(R_initial) / 3) then
         call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
