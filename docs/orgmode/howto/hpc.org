@@ -106,9 +106,21 @@ Retain numerical residuals, oracle counts, final geometries and validation
 outcomes alongside wall time. A kernel comparison with one-thread Eigen
 does not establish a speedup for a complete GP search.
 
-The reproduction repository records the A100 eigensolver probe with its
-source, seeded inputs, cold and warm process records, and numerical
-residuals. The [[file:gpu.org][GPU guide]] describes the available execution paths;
+The reproduction repository retains the [[https://github.com/HaoZeke/gpridge_repro/tree/main/analysis/microarchitecture/cusolver-a100-c6670ee7e][Snellius A100 eigensolver probe]] with
+its source, seeded inputs, cold and warm process records, and numerical
+residuals. Its [[https://github.com/HaoZeke/gpridge_repro/tree/main/analysis/native_validation/44c3b5908][integrated native validation record]] contains the complete
+CPU program results and allocated A100 numerical checks. Required GPU
+cases must execute; an available-device check followed by skipped
+numerical cases does not verify the GPU path. CUDA's solver can also need
+cuSPARSE and cuRAND at runtime, so retain the resolved dependencies and
+library hashes from inside the allocated step.
+
+Run native tests through Meson so they receive their declared working
+directory and fixture environment. For reproduction workflow tests, set
+=GPR_SOURCE_ROOT= to the exact source checkout and activate the locked
+Python environment before launching child processes.
+
+The [[file:gpu.org][GPU guide]] describes the available execution paths;
 [[file:../tutorials/mpi_scaling.org][the MPI scaling tutorial]] covers distributed runs.
 
 * References
