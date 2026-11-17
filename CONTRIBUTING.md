@@ -595,7 +595,7 @@ the coding patterns that matter in them.
 ## Submit the change
 
 Push the branch to your fork and
-[open a pull request](https://github.com/TheochemUI/gpridge/compare).
+[open a pull request](https://github.com/TheochemUI/gpridge/compare/main...develop).
 A maintainer reviews it and may ask for changes. Before opening it:
 
 -   The hooks pass (`uvx prek -a`).
