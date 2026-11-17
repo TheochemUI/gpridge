@@ -60,6 +60,14 @@ overhead. The MAP fits select L-BFGS explicitly. Its measurements are:
 | `TimeDistanceComputation` | The native inverse-pair-distance matrix for all requested configuration pairs, including output allocation. |
 | `TrackDistanceScaling` | The same distance-matrix call divided by the number of configuration pairs, in microseconds per pair. |
 
+The grid benchmarks use one lengthscale dimension. `ARDGridSearch` searches
+independent lengthscales for one or two pair types; for more pair types it
+searches a common lengthscale and returns it for each type. Its reserved
+`n_refine` argument adds no refinement passes. BMA grid limits use log10
+units, while its covariance callback receives positive lengthscales and
+noise variances in linear units. The callback returns a covariance without
+observation noise, which the production likelihood and prediction add.
+
 ## Running
 
 The asv pipeline lives in the `bench` pixi env (composes `scalapack`
