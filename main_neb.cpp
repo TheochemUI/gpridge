@@ -1617,7 +1617,7 @@ constexpr FlagDoc kFlagDocs[] = {
      "process."},
     {"Output / report", "--mlflow-tracking-uri <uri>",
      "Stream the run to a running MLflow tracking server "
-     "(http://host:port)."},
+     "(for example http://localhost:5000)."},
     {"Output / report", "--mlflow-experiment <name>",
      "MLflow experiment name."},
     {"Output / report", "--mlflow-run-name <name>", "MLflow run name."},
