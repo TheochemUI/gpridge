@@ -1,0 +1,403 @@
+#!/usr/bin/env python3
+"""Run the code blocks of the org documentation pages, in order, as written.
+
+Each page under docs/orgmode is one session in a scratch directory. Blocks
+run in document order:
+
+* ``python`` blocks share one interpreter namespace.
+* ``bash`` and ``sh`` blocks share one shell (working directory and
+  variables persist) started with ``set -euo pipefail``.
+* ``c``, ``cpp`` and ``fortran`` blocks are complete programs. Each is
+  compiled against the build tree's ``libgpr_optim`` and executed.
+
+Header arguments on ``#+begin_src`` lines:
+
+``:eval no :why REASON``
+    Do not run the block. The reason is required for the languages above
+    and is checked by ``--lint``. Use it for fragments, output listings,
+    and steps that need hardware or downloads the test host lacks.
+``:needs-env NAME``
+    Run only when the environment variable NAME is set and non-empty.
+``:requires mod1,mod2``
+    Run only when these Python modules import.
+``:needs-bin NAME``
+    Run only when the executable NAME is found (``gprn`` and ``gprd``
+    resolve to the build tree).
+``:expect REGEX``
+    The block's standard output must match the regular expression
+    (``re.search`` with ``re.M``). Quote the value if it holds spaces.
+
+``--lint`` fails when an executable block is neither run nor justified.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import io
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import textwrap
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DOCS = ROOT / "docs" / "orgmode"
+
+LANGS = {
+    "python": "python",
+    "bash": "shell",
+    "sh": "shell",
+    "c": "c",
+    "cpp": "cpp",
+    "c++": "cpp",
+    "fortran": "fortran",
+    "f90": "fortran",
+}
+BLOCK = re.compile(
+    r"^[ \t]*#\+begin_src[ \t]+(?P<lang>[\w+]+)(?P<hdr>[^\n]*)\n"
+    r"(?P<body>.*?)^[ \t]*#\+end_src",
+    re.S | re.M | re.I,
+)
+SENTINEL = "__GPR_DOC_BLOCK_DONE__"
+
+
+def shown(path: Path) -> str:
+    try:
+        return str(path.relative_to(ROOT))
+    except ValueError:
+        return str(path)
+
+
+@dataclass
+class Block:
+    page: Path
+    line: int
+    lang: str
+    kind: str
+    header: str
+    body: str
+    args: dict = field(default_factory=dict)
+
+    @property
+    def where(self) -> str:
+        return f"{shown(self.page)}:{self.line}"
+
+
+def parse_header(header: str) -> dict:
+    args: dict = {}
+    try:
+        tokens = shlex.split(header)
+    except ValueError:
+        tokens = header.split()
+    key = None
+    for token in tokens:
+        if token.startswith(":") and len(token) > 1:
+            key = token[1:]
+            args[key] = ""
+        elif key is not None:
+            args[key] = (args[key] + " " + token).strip()
+    return args
+
+
+def blocks_of(page: Path) -> list[Block]:
+    text = page.read_text()
+    out = []
+    for m in BLOCK.finditer(text):
+        kind = LANGS.get(m.group("lang").lower())
+        if kind is None:
+            continue
+        line = text.count("\n", 0, m.start()) + 1
+        body = textwrap.dedent(m.group("body"))
+        out.append(
+            Block(page, line, m.group("lang").lower(), kind, m.group("hdr"),
+                  body, parse_header(m.group("hdr")))
+        )
+    return out
+
+
+def skip_reason(block: Block, bindirs: list[Path]) -> str | None:
+    a = block.args
+    if a.get("eval", "").lower() in ("no", "never"):
+        return f"eval no ({a.get('why', 'no reason')})"
+    env_name = a.get("needs-env")
+    if env_name and not os.environ.get(env_name):
+        return f"needs env {env_name}"
+    mods = a.get("requires")
+    if mods and any(importlib.util.find_spec(m) is None
+                    for m in mods.replace(",", " ").split()):
+        return f"needs module {mods}"
+    binary = a.get("needs-bin")
+    if binary and find_binary(binary, bindirs) is None:
+        return f"needs binary {binary}"
+    return None
+
+
+def find_binary(name: str, bindirs: list[Path]) -> Path | None:
+    for d in bindirs:
+        p = d / name
+        if p.is_file() and os.access(p, os.X_OK):
+            return p
+    found = shutil.which(name)
+    return Path(found) if found else None
+
+
+def lint(pages: list[Path]) -> int:
+    errors = []
+    for page in pages:
+        for b in blocks_of(page):
+            a = b.args
+            if a.get("eval", "").lower() in ("no", "never"):
+                if not a.get("why", "").strip():
+                    errors.append(f"{b.where}: ':eval no' on a {b.lang} block needs ':why REASON'")
+            if "expect" in a and not a["expect"]:
+                errors.append(f"{b.where}: empty ':expect'")
+    if errors:
+        print("\n".join(errors), file=sys.stderr)
+        return 1
+    print(f"doc example lint: {len(pages)} pages, every executable block is run or justified")
+    return 0
+
+
+PY_SERVER = r"""
+import io, json, sys, traceback
+ns = {"__name__": "__doc_example__"}
+inp = sys.stdin.buffer
+out = sys.stdout
+while True:
+    head = inp.readline()
+    if not head:
+        break
+    n = int(head)
+    src = inp.read(n).decode()
+    status = "ok"
+    try:
+        exec(compile(src, "<block>", "exec"), ns)
+    except BaseException:
+        traceback.print_exc()
+        status = "error"
+    out.flush(); sys.stderr.flush()
+    out.write("\n" + "__GPR_DOC_BLOCK_DONE__" + status + "\n"); out.flush()
+"""
+
+
+class Session:
+    def __init__(self, page: Path, workdir: Path, bindir: Path, build: Path | None,
+                 python: str, verbose: bool):
+        self.page, self.workdir, self.bindir, self.build = page, workdir, bindir, build
+        self.python, self.verbose = python, verbose
+        self.env = dict(os.environ)
+        self.env["PATH"] = f"{bindir}{os.pathsep}{self.env.get('PATH', '')}"
+        self.env["GPRIDGE_ROOT"] = str(ROOT)
+        self.env["PYTHONUNBUFFERED"] = "1"
+        if build is not None:
+            self.env["LD_LIBRARY_PATH"] = f"{build}{os.pathsep}{self.env.get('LD_LIBRARY_PATH', '')}"
+        self.py = None
+        self.py_out = None
+        self.sh = None
+
+    def close(self):
+        for p in (self.py, self.sh):
+            if p is not None and p.poll() is None:
+                p.stdin.close()
+                try:
+                    p.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    p.kill()
+
+    def _read_until_done(self, reader) -> tuple[str, str]:
+        buf = []
+        while True:
+            line = reader.readline()
+            if not line:
+                return "".join(buf), "died"
+            if SENTINEL in line:
+                status = line.split(SENTINEL, 1)[1].strip()
+                return "".join(buf), status
+            buf.append(line)
+
+    def run_python(self, b: Block) -> tuple[bool, str]:
+        if self.py is None:
+            self.py = subprocess.Popen(
+                [self.python, "-u", "-c", PY_SERVER], cwd=self.workdir, env=self.env,
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            self.py_out = io.TextIOWrapper(self.py.stdout, encoding="utf-8", errors="replace")
+        data = b.body.encode()
+        self.py.stdin.write(f"{len(data)}\n".encode() + data)
+        self.py.stdin.flush()
+        out, status = self._read_until_done(self.py_out)
+        return status == "ok", out
+
+    def run_shell(self, b: Block) -> tuple[bool, str]:
+        if self.sh is None:
+            self.sh = subprocess.Popen(
+                ["bash", "--noprofile", "--norc"], cwd=self.workdir, env=self.env,
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, bufsize=1)
+            self.sh.stdin.write("set -euo pipefail\n")
+        script = (
+            "{\n" + b.body + f"\n}} < /dev/null\necho; echo {SENTINEL}ok\n"
+        )
+        try:
+            self.sh.stdin.write(script)
+            self.sh.stdin.flush()
+        except BrokenPipeError:
+            return False, "shell exited before the block"
+        out, status = self._read_until_done(self.sh.stdout)
+        if status == "died":
+            self.sh.wait()
+            return False, out + f"\nshell exited with status {self.sh.returncode}"
+        return True, out
+
+    def run_compiled(self, b: Block, index: int) -> tuple[bool, str]:
+        if self.build is None:
+            return False, "no build tree: pass --build-dir"
+        suffix = {"c": ".c", "cpp": ".cpp", "fortran": ".f90"}[b.kind]
+        src = self.workdir / f"doc_block_{index}{suffix}"
+        src.write_text(b.body)
+        exe = self.workdir / f"doc_block_{index}.out"
+        libdir = self.build
+        flags = []
+        if b.kind == "c":
+            cc = [shutil.which("gcc") or shutil.which("cc") or "cc", "-std=c11"]
+            flags = ["-I", str(ROOT), "-I", str(ROOT / "gpr" / "capi")]
+        elif b.kind == "cpp":
+            cc = [shutil.which("g++") or shutil.which("c++") or "c++", "-std=c++20"]
+            flags = ["-I", str(ROOT), "-I", str(libdir)]
+            eigen = Path(os.environ.get("EIGEN_INCLUDE", "/usr/include/eigen3"))
+            if eigen.is_dir():
+                flags += ["-I", str(eigen)]
+        else:
+            cc = [shutil.which("gfortran") or "gfortran"]
+            flags = ["-I", str(ROOT / "fortran"), "-J", str(self.workdir)]
+            fsrc = ROOT / "fortran" / "gpr_optim.f90"
+            if fsrc.exists():
+                flags = flags + [str(fsrc)]
+        cmd = cc + flags + [str(src), "-o", str(exe), f"-L{libdir}", "-lgpr_optim",
+                            f"-Wl,-rpath,{libdir}", "-lm"]
+        r = subprocess.run(cmd, cwd=self.workdir, env=self.env, capture_output=True, text=True)
+        if r.returncode != 0:
+            return False, "compile failed:\n" + " ".join(cmd) + "\n" + r.stdout + r.stderr
+        r = subprocess.run([str(exe)], cwd=self.workdir, env=self.env,
+                           capture_output=True, text=True, timeout=600)
+        return r.returncode == 0, r.stdout + r.stderr
+
+
+def run_page(page: Path, build: Path | None, python: str, keep: bool,
+             verbose: bool, strict: bool) -> tuple[int, int, int]:
+    blocks = blocks_of(page)
+    bindirs = []
+    if build is not None:
+        bindirs.append(build)
+    workdir = Path(tempfile.mkdtemp(prefix="doc-example-"))
+    bindir = workdir / ".bin"
+    bindir.mkdir()
+    for name in ("gprn", "gprd"):
+        exe = find_binary(name, bindirs)
+        if exe is not None:
+            (bindir / name).symlink_to(exe.resolve())
+    session = Session(page, workdir, bindir, build, python, verbose)
+    ran = skipped = failed = 0
+    try:
+        for i, b in enumerate(blocks):
+            reason = skip_reason(b, [bindir])
+            uses_driver = b.kind == "shell" and re.search(r"\bgpr[nd]\b", b.body)
+            if reason is None and b.kind == "shell" and uses_driver \
+                    and not (bindir / ("gprd" if re.search(r"\bgprd\b", b.body) else "gprn")).exists():
+                reason = "driver binary not built" if not strict else None
+                if strict:
+                    print(f"FAIL {b.where}: driver binary missing (pass --build-dir)")
+                    failed += 1
+                    break
+            if reason is None and b.kind in ("c", "cpp", "fortran") and build is None:
+                reason = "no build tree" if not strict else None
+            if reason:
+                skipped += 1
+                if verbose:
+                    print(f"skip {b.where} [{b.lang}]: {reason}")
+                continue
+            if b.kind == "python":
+                ok, out = session.run_python(b)
+            elif b.kind == "shell":
+                ok, out = session.run_shell(b)
+            else:
+                ok, out = session.run_compiled(b, i)
+            if ok and "expect" in b.args:
+                if not re.search(b.args["expect"], out, re.M):
+                    ok = False
+                    out += f"\n(output did not match :expect {b.args['expect']!r})"
+            if ok:
+                ran += 1
+                if verbose:
+                    print(f"ok   {b.where} [{b.lang}]")
+            else:
+                failed += 1
+                print(f"FAIL {b.where} [{b.lang}]\n{textwrap.indent(b.body.rstrip(), '    | ')}")
+                print(textwrap.indent(out.rstrip()[-4000:], "    > "))
+                break
+    finally:
+        session.close()
+        if not keep:
+            shutil.rmtree(workdir, ignore_errors=True)
+        else:
+            print(f"kept {workdir}")
+    return ran, skipped, failed
+
+
+def all_pages() -> list[Path]:
+    return sorted(DOCS.rglob("*.org"))
+
+
+def default_build() -> Path | None:
+    env = os.environ.get("GPRIDGE_BUILD_DIR")
+    for cand in (env, ROOT / "builddir"):
+        if cand and (Path(cand) / "gprn").exists():
+            return Path(cand).resolve()
+    return None
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("pages", nargs="*", type=Path, help="org pages (default: all)")
+    ap.add_argument("--build-dir", type=Path, help="meson build tree with gprn, gprd and libgpr_optim")
+    ap.add_argument("--python", default=sys.executable, help="interpreter for python blocks")
+    ap.add_argument("--lint", action="store_true", help="check block annotations only")
+    ap.add_argument("--list", action="store_true", help="list pages that have runnable blocks")
+    ap.add_argument("--strict", action="store_true",
+                    help="fail instead of skip when a driver binary or build tree is missing")
+    ap.add_argument("--keep", action="store_true", help="keep scratch directories")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    args = ap.parse_args()
+
+    pages = [p.resolve() for p in args.pages] or all_pages()
+    if args.lint:
+        return lint(pages)
+    if args.list:
+        for p in pages:
+            if any(b.args.get("eval", "").lower() not in ("no", "never")
+                   for b in blocks_of(p)):
+                print(shown(p))
+        return 0
+
+    build = args.build_dir.resolve() if args.build_dir else default_build()
+    total_failed = 0
+    for page in pages:
+        if not blocks_of(page):
+            continue
+        ran, skipped, failed = run_page(page, build, args.python, args.keep,
+                                        args.verbose, args.strict)
+        status = "FAIL" if failed else "ok"
+        print(f"{status:4s} {shown(page)}: {ran} run, {skipped} skipped")
+        total_failed += failed
+    return 1 if total_failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
