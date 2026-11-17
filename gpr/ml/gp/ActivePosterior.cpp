@@ -2496,7 +2496,9 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
             add_physical_prior = true;
         }
     } else if (!active_posterior_ && sexpat_cov_func &&
-               is_decomposed_succesfully &&
+               is_decomposed_succesfully && !rff_replaces_exact_ &&
+               !(uncertainty_mode_ == UncertaintyMode::LAPLACE_SLICE &&
+                 rff_features_ > 0 && rff_model_.isBuilt()) &&
                uncertainty_mode_ == UncertaintyMode::MAP &&
                (!use_hssvd_backend_ ||
                 (hssvd_dual_kernel_ && hssvd_local_active_set_size_ == 0))) {

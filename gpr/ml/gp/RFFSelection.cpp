@@ -22,6 +22,7 @@
 #include "../GaussianProcessRegression.h"
 #include "../PhaseTimers.h"
 #include "../RFFModel.h"
+#include "../StudentTProcessRegression.h"
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
 #include "../../linalg/MpiCommunicator.h"
 #include "../../linalg/MpiContext.h"
@@ -420,6 +421,11 @@ RFFFeatureSelection GaussianProcessRegression::selectRFFFeatures(
     }
     if (!sexpat_cov_func || !const_cov_fun || !lik_gaussian) {
         report.detail = "RFF feature selection requires an initialized GP";
+        return reject(std::move(report));
+    }
+    if (dynamic_cast<const StudentTProcessRegression*>(this) != nullptr) {
+        report.detail =
+            "RFF feature selection does not apply to the Student-t process";
         return reject(std::move(report));
     }
     if (ffPriorMeanActive()) {
