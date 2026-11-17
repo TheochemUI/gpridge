@@ -1332,18 +1332,16 @@ TEST(ForceStopStencil, HeldColumnIsNotADifferentGeometry)
     EXPECT_LT(gpr::optim::forceStopHeldColumn(held, elsewhere), 0);
 }
 
-// A positive mode inside the coarse antisymmetry used to be left
-// unresolved. The Richardson pair along it is the certificate's rule,
-// and a positive refined bound is index 1. A second mode the coarse
-// stencil already places below minus the resolution stays higher-order.
+// The Richardson pair resolves a positive mode inside the coarse
+// antisymmetry. A positive refined bound certifies index one. A second
+// mode below minus the coarse resolution certifies higher order.
 TEST(StencilIndex, MeasuredIndexRefinesInsideTheResolution)
 {
     constexpr double step = 0.01;
     // Quadratic saddle. An antisymmetric perturbation of the measured
     // columns, larger than the soft positive curvature, is the coarse
-    // stencil's resolution. Counting that mode unresolved is the bug.
-    // The Richardson pair is taken on the surface, whose curvature is
-    // the positive one.
+    // stencil's resolution. The Richardson pair measures the positive
+    // curvature on the surface.
     const WeakModeSurface soft(1.0e-3, 0.0, 0.0);
     Eigen::MatrixXd columns(soft.dof, soft.dof);
     for (Eigen::Index j = 0; j < soft.dof; ++j) {
