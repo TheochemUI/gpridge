@@ -1,0 +1,365 @@
+#+TITLE: Engine oracles for saddle and path searches
+#+OPTIONS: toc:t num:nil
+
+* Choose an oracle
+
+A GP-NEB or dimer search needs an oracle. You give it a geometry. It
+returns an energy in electronvolts and a Cartesian gradient in
+electronvolts per angstrom. Atoms you marked fixed stay on the
+reference coordinates stored when the oracle was built, and their
+gradient components are zero.
+
+This page builds that oracle from an ASE calculator, a live LAMMPS
+instance, or an OpenMM context. It also converts GROMACS quantities
+you already hold, and it can add a PLUMED bias on top of an oracle you
+already have. The classes live under ~python/gpr_optim/integrations/~.
+Importing that package does not import ASE, LAMMPS, OpenMM, PLUMED, or
+GROMACS.
+
+The C ABI is unchanged: ~GPR_C_ABI_MAJOR~ is 1 and ~GPR_C_ABI_MINOR~ is
+8. These classes do not change a search default, a convergence
+threshold, or the meaning of a frozen atom in ~gpr_atoms_config_t~.
+The radius ~actdist_fro~ remains on that descriptor. An oracle only
+keeps the coordinates and the reported gradient consistent with the
+freeze.
+
+Figures in the 0.5-era paper are a separate record. This page describes
+the calling convention of the v0.7.0-rc.9 oracles. It does not quote
+energies or iteration counts from that paper, and it does not report a
+timing.
+
+* Before the first command
+
+You need three things in place.
+
+- A GPRidge tree or install in which ~import gpr_optim~ succeeds, with
+  NumPy importable from the same interpreter.
+- For a LAMMPS, OpenMM, or PLUMED recipe, that project's Python module,
+  built and installed by its own instructions. The recipes below are
+  source you can run once that module imports. They are not packages
+  published to a language registry, and they do not add a name to the
+  potential registry.
+- The files this page uses:
+
+  | File | Role |
+  |------+------|
+  | ~python/gpr_optim/integrations/oracle.py~ | ~evaluate~, C buffers, calculator view |
+  | ~python/gpr_optim/integrations/units.py~ | eV and angstrom conversions |
+  | ~python/gpr_optim/integrations/geometry.py~ | atom order, cell, fixed atoms |
+  | ~python/gpr_optim/integrations/ase_oracle.py~ | ASE calculator |
+  | ~python/gpr_optim/integrations/lammps_oracle.py~ | live LAMMPS instance |
+  | ~python/gpr_optim/integrations/openmm_oracle.py~ | OpenMM ~Context~ |
+  | ~python/gpr_optim/integrations/gromacs_quantities.py~ | caller-supplied GROMACS quantities |
+  | ~python/gpr_optim/integrations/plumed_bias.py~ | PLUMED bias on an oracle |
+  | ~python/gpr_optim/integrations/examples/harmonic_oracle.py~ | two-atom spring |
+  | ~python/tests/test_engine_integrations.py~ | checks for the classes above |
+
+Set ~PYTHONPATH~ to the ~python~ directory of the tree when that
+directory is not already on the module path. Later commands assume
+that import works. They print energies in eV and gradients in eV/Å.
+
+* Coordinates, energy, gradient, and the cell
+
+Atom ~i~ occupies components ~3i~, ~3i+1~, and ~3i+2~, in ~x, y, z~
+order. A flat vector and an ~(N, 3)~ array are the same layout. An
+array shaped ~(3, N)~ is rejected, so a transposed coordinate block is
+not read as positions.
+
+The simple oracle, ~gpr_oracle_fn~, has no box argument. ~as_neb_oracle~
+returns ~(energy_eV, gradient)~ with that gradient flat and equal to
+~dE/dR~. The force callback, ~gpr_force_fn~, receives the cell. ~write_force~
+writes the force ~-dE/dR~ and, on success, writes a variance of 0 when
+the variance pointer is present. That zero is the true-surface
+convention: the evaluation has no surrogate variance. The same sign
+split is what ~makePotentialWrapperFromOracle~ uses when a NEB oracle
+drives a dimer.
+
+The cell is three row vectors ~a~, ~b~, ~c~ in angstrom. In the force
+callback those nine doubles are row-major. An isolated system passes
+no cell. A matrix of zeros is rejected. The cell is fixed when the
+oracle is constructed. ~evaluate~ raises ~GeometryError~ if a caller
+passes a different cell. Two cells match when every component differs
+by at most ~CELL_MATCH_A~, which is ~1e-8~ angstrom. ~write_oracle~ and
+~write_force~ catch a rejected evaluation and write non-finite
+buffers, which is the C callback signal for a trial the search can
+discard. ~last_failure~ then holds the message. ~evaluate~ itself
+raises, so a Python caller sees the same failure directly. A non-finite
+energy returned by the engine is passed through rather than replaced.
+
+The Python buffer-writing helpers accept NumPy arrays. A caller using
+ctypes must wrap its C pointers as arrays and keep that callback alive
+for the full search.
+
+One oracle is used by one thread. ~close~ may be called twice. The
+second call does nothing. A context manager calls ~close~ on the way
+out.
+
+| Source | Position | Energy | Force |
+|--------+----------+--------+-------|
+| ASE, LAMMPS ~units metal~, GPRidge oracle | Å | eV | eV/Å |
+| LAMMPS ~units real~ | Å | kcal/mol | kcal/mol/Å |
+| OpenMM, GROMACS quantities, PLUMED internal | nm | kJ/mol | kJ/mol/nm |
+
+The conversion constants are definitions in ~units.py~. The elementary
+charge is ~1.602176634e-19~ C and the Avogadro number is
+~6.02214076e23~ mol^{-1}, the exact SI values. One thermochemical
+calorie is 4.184 J, the calorie LAMMPS documents for ~units real~.
+One eV is ~N_A e / 1000~ kJ/mol. In binary64 that expression is
+96.4853321233100161 kJ/mol, exposed as ~EV_IN_KJ_PER_MOL~. One
+nanometre is 10 angstrom. A kJ/mol/nm force is multiplied by
+~KJ_MOL_IN_EV / 10~ to reach eV/Å. A kcal/mol force is multiplied by
+~KCAL_MOL_IN_EV~ and is not divided by 10, because ~units real~ already
+measures length in angstrom. LAMMPS styles other than ~metal~ and
+~real~ have no conversion here.
+
+Fixed atoms are restored to the reference coordinates before the engine
+sees the geometry, and their force rows are then set to zero. The
+caller's position array is left as it was. The energy is the energy of
+the restored geometry.
+
+* A two-atom spring, with no engine installed
+
+The example checks the layout on a pair you can evaluate by hand. Atom
+0 is fixed at the origin. Atom 1 lies at 1.25 Å on x. The spring
+constant is 2 eV/Å^{2} and the rest length is 1 Å. The extension is
+0.25 Å, so the energy is ~0.5 * 2 * 0.25^2 = 0.0625~ eV. The gradient
+on atom 1 is ~2 * 0.25 = 0.5~ eV/Å along x. The pair force on atom 0
+is equal and opposite before the freeze mask; the value the oracle
+reports for atom 0 is zero.
+
+From the repository root, with ~python~ on ~PYTHONPATH~:
+
+#+begin_src sh
+PYTHONPATH=python python3 -m gpr_optim.integrations.examples.harmonic_oracle
+#+end_src
+
+The process prints three lines and exits 0 when they match the analytic
+values. Energy is in eV. Each gradient component is in eV/Å.
+
+#+begin_example
+energy_eV=0.0625
+gradient_atom0_eV_per_Angstrom=0.0 0.0 0.0
+gradient_atom1_eV_per_Angstrom=0.5 0.0 0.0
+#+end_example
+
+~build_oracle~ in that module returns the ~Oracle~. ~as_neb_oracle()~
+is the ~(positions) -> (energy, gradient)~ callable. ~as_calculator()~
+is the object with ~get_potential_energy(atoms)~ and ~get_forces(atoms)~.
+~GPNEBSession.from_matters~ looks for ~get_potential_energy~.
+~GPNEBSession.prepare~ passes its oracle through
+~neb_oracle_from_calculator~ in ~gpr_optim.ase_bridge~. This page does
+not change that bridge. A calculator that bridge already accepts can be
+wrapped with ~ASEOracle.from_calculator~. An oracle built here can be
+handed to a Python driver as ~as_neb_oracle()~ or ~as_calculator()~.
+
+* ASE
+
+ASE positions are angstrom, ~get_potential_energy~ is eV, and
+~get_forces~ is eV/Å. ~FixAtoms~, including a subclass, freezes every
+Cartesian component of the listed atoms. Any other constraint raises
+~GeometryError~ at construction. The template is copied on each
+evaluation.
+
+#+begin_src python
+from gpr_optim.integrations import ASEOracle
+
+oracle = ASEOracle.from_calculator(atoms, atoms.calc)
+energy, gradient = oracle.as_neb_oracle()(atoms.get_positions().reshape(-1))
+#+end_src
+
+~atoms~ is the ASE atoms object whose positions, atomic numbers, cell,
+periodicity, and ~FixAtoms~ constraints define the oracle. All-false
+periodicity is an isolated system, including a zero cell array. A
+periodic atoms object supplies a ~(3, 3)~ cell in angstrom.
+
+* LAMMPS
+
+The potential registry already resolves a LAMMPS engine library.
+~EngineRequest.lammps_params_path~ is the ~--lammps-params~ file, and
+~rgpot_engine_force~ uses angstrom, eV, and eV/Å. ~LammpsOracle~ is a
+separate path for a process that already holds a ~lammps.lammps~
+instance. It does not register a potential name and it does not open
+the LAMMPS shared library itself. Your script imports ~lammps~ and
+builds the instance.
+
+Before ~from_instance~, the instance has executed its unit style, atom
+style, box, pair style, and an atom map (~atom_modify map yes~, ~map
+array~, or ~map hash~). Leave the input before a production ~run~. The
+LAMMPS manual restricts ~scatter_atoms_subset~ and
+~gather_atoms_subset~: an atom map is enabled, the library is not built
+with ~-DLAMMPS_BIGBIG~, and the atom count fits in a signed 32-bit
+integer. Ids in the list below are unique and inside that range. They
+do not have to be consecutive and they do not have to be ~1..N~. The
+list is the caller's atom order. Caller atom 0 with LAMMPS id 2 is the
+first three components you pass, and the id buffer is ~(2, 1)~ when
+the second caller atom has id 1.
+
+Each evaluation scatters positions with dtype 1 (double) and count 3,
+runs the command ~run 0~, then reads ~get_thermo("pe")~ and the forces.
+~run 0~ is the whole evaluation. The class does not send ~pre no~.
+~units metal~ is already the oracle unit system. ~units real~ converts
+kcal/mol and kcal/mol/Å. ~get_natoms()~ must equal the length of the
+id list.
+
+A periodic box becomes the triclinic cell with rows
+~(xhi-xlo, 0, 0)~, ~(xy, yhi-ylo, 0)~, and ~(xz, yz, zhi-zlo)~, in
+angstrom. A box with all periodicity flags clear stays on
+~container_A~ and the oracle cell is absent, so a later GP call does
+not treat the container as a periodic cell.
+
+~owns~ defaults to false. ~oracle.close()~ then drops the oracle and
+leaves the LAMMPS instance open, which you close yourself. With
+~owns=True~, the first ~oracle.close()~ also calls ~instance.close()~.
+
+#+begin_src python
+from lammps import lammps
+from gpr_optim.integrations import LammpsOracle
+
+instance = lammps()
+instance.file("in.pair")  # your input, ending once the map and pair style exist
+oracle = LammpsOracle.from_instance(
+    instance,
+    atom_ids=(1, 2),
+    atomic_numbers=(6, 6),
+    units="metal",
+    fixed=(0,),
+)
+energy, gradient = oracle.as_neb_oracle()(positions_angstrom.reshape(-1))
+oracle.close()
+instance.close()
+#+end_src
+
+~positions_angstrom~ has shape ~(N, 3)~ or a flat length ~3N~, in the
+same atom order as ~atom_ids~. ~energy~ is in eV and ~gradient~ is in
+eV/Å. The class reads the box once, at construction, and does not call
+~reset_box~.
+
+* OpenMM
+
+OpenMM measures positions in nanometres, energy in kJ/mol, and forces
+in kJ/mol/nm. Build a ~Context~ with a ~System~ and an ~Integrator~
+first. Any integrator is enough for a single-point call: the adapter
+never calls ~step~ or ~applyConstraints~. The gradient is the
+derivative of the energy ~getState~ reports. Holonomic constraints are
+left inside OpenMM and are not projected by this class.
+
+~from_context~ imports ~openmm.unit~ on that call. It reads masses,
+periodicity, the current positions, and, when the system uses periodic
+boundaries, the box vectors. A particle whose mass is exactly 0 is
+added to the fixed mask. That is the mass OpenMM uses to tell an
+integrator to leave a particle in place. The context has no close
+method; ~oracle.close()~ only marks the oracle closed, and the caller
+keeps the context alive until then.
+
+In the call below, ~context~ is that ~Context~, ~atomic_numbers~ has
+one integer per particle in OpenMM particle order, and
+~positions_angstrom~ has shape ~(N, 3)~ in angstrom in that same order.
+Particle ~i~ is caller atom ~i~.
+
+#+begin_src python
+from gpr_optim.integrations import OpenMMOracle
+
+oracle = OpenMMOracle.from_context(context, atomic_numbers, fixed=(0,))
+evaluation = oracle.evaluate(positions_angstrom)
+oracle.close()
+#+end_src
+
+~evaluation.energy_eV~ is in eV. ~evaluation.gradient_eV_per_A~ is in
+eV/Å with shape ~(N, 3)~. On each later call the class sends positions
+through ~Context.setPositions~ as a quantity in nanometres, then calls
+~getState(energy=True, forces=True)~. The cell is the cell read at
+construction. A context with
+~usesPeriodicBoundaryConditions() == False~ has no oracle cell.
+
+* GROMACS quantities
+
+The [[https://manual.gromacs.org/current/onlinehelp/gmx-mdrun.html][GROMACS mdrun manual]] describes rerunning supplied coordinates.
+A saddle search requires an energy and the Cartesian force on every atom.
+A rerun-based evaluator must configure force output and extract it along
+with the energy for each requested geometry.
+
+~GromacsQuantityOracle~ converts one callable that already returns
+those forces. The module does not import ~gmxapi~, does not start
+~gmx~, and does not read a ~.tpr~.
+
+The callable takes ~positions_nm~ of shape ~(N, 3)~ and ~cell_nm~ of
+shape ~(3, 3)~, or ~None~ when the oracle has no cell. It returns
+energy in kJ/mol and forces in kJ/mol/nm. ~reference_angstrom~,
+~cell_angstrom~, and ~positions_angstrom~ are the same geometry in
+angstrom. Omit ~cell_A~ for an isolated system.
+
+#+begin_src python
+from gpr_optim.integrations import GromacsQuantityOracle
+
+oracle = GromacsQuantityOracle(
+    evaluate,
+    atomic_numbers=atomic_numbers,
+    reference_positions_A=reference_angstrom,
+    fixed=fixed_indices,
+    cell_A=cell_angstrom,
+)
+evaluation = oracle.evaluate(positions_angstrom)
+#+end_src
+
+The callable receives nanometres, with fixed atoms already restored.
+~evaluation.energy_eV~ and ~evaluation.gradient_eV_per_A~ are in the
+GPRidge units above.
+
+* A PLUMED bias on an oracle you already have
+
+PLUMED's internal units are kJ/mol, nanometres, and picoseconds. The
+bias class tells the kernel that the host speaks eV and angstrom. The
+length factor is one angstrom expressed in nanometres, which is 0.1.
+The energy factor is ~EV_IN_KJ_PER_MOL~, one eV expressed in kJ/mol.
+With those factors, ~getBias~ is in eV and the force buffer is in
+eV/Å. PLUMED's own ~UNITS~ token ~eV~ stores a different constant
+in kJ/mol. An input line whose first word is ~UNITS~
+is rejected, so that token cannot replace the factor above.
+
+The physical energy and force come from the wrapped oracle. PLUMED
+adds the bias energy and the bias force. The total gradient is the
+oracle gradient minus the bias force, because the force buffer holds
+~-dV/dR~. Fixed-atom components of the total force are cleared after
+that addition. The virial buffer is passed in and discarded; the class
+does not return a stress.
+
+~timestep_ps~ is the PLUMED timestep in picoseconds. ~kT_eV~ is ~kT~
+in eV. ~advance_step~ defaults to false, so a restraint stays on the
+construction step. A bias that deposits hills on each successful call
+sets ~advance_step~ true. A failed bias call does not advance the step.
+~from_input~ imports ~plumed~ on that call and finalizes the kernel
+when the bias is closed. The wrapped oracle stays open.
+
+#+begin_src python
+from gpr_optim.integrations import PlumedBias
+
+bias = PlumedBias.from_input(
+    oracle,
+    ["d: DISTANCE ATOMS=1,2", "RESTRAINT ARG=d AT=1.0 KAPPA=1.0"],
+    masses_amu=masses_amu,
+    timestep_ps=0.0,
+    kT_eV=0.0,
+)
+evaluation = bias.evaluate(positions_angstrom)
+bias.close()
+#+end_src
+
+~oracle~ is any oracle from this page, already matched to the atom
+count. ~masses_amu~ has one finite mass per atom, in amu. ~charges~
+is optional, in proton charge, and is sent only when you pass it. The
+setup commands are ~setMDEnergyUnits~, ~setMDLengthUnits~,
+~setMDTimeUnits~ (1, so the timestep is in picoseconds),
+~setMDChargeUnits~, ~setMDMassUnits~, ~setNatoms~, ~setMDEngine~,
+~init~, then one ~readInputLine~ per action. Each evaluation calls
+~prepareCalc~, ~performCalc~, and ~getBias~. A periodic oracle also
+sends ~setBox~ in angstrom.
+
+* Engine references
+
+- [[https://docs.lammps.org/Python_module.html][LAMMPS Python API]]: atom scatter/gather and single-point evaluation.
+- [[https://docs.openmm.org/latest/api-python/generated/openmm.openmm.Context.html][OpenMM Context]]: positions, energy and force state.
+- [[https://manual.gromacs.org/current/onlinehelp/gmx-mdrun.html][GROMACS mdrun]]: rerunning supplied coordinates.
+
+Use a static PLUMED bias for a search on a fixed potential energy surface.
+A history-dependent bias changes that surface during evaluation, so its
+stationary points belong to the changing biased energy.

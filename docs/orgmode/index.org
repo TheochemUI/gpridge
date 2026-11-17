@@ -113,6 +113,7 @@ run to another backend.
 
    howto/installation
    howto/native_packages
+   howto/engine_integration
    howto/hpc
    howto/easybuild
    howto/reproducing
