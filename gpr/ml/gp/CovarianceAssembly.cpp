@@ -939,6 +939,29 @@ struct JointOperand {
     return out;
 }
 
+/// scatterJointBlock with each left row r written to row_placement[r].
+/// The channel-major path adds every entry to a zeroed matrix; adding it to
+/// 0.0 here keeps the sign of a zero entry the same.
+[[nodiscard]] EigenMatrix scatterJointBlockToRows(
+    const EigenMatrix& joint, const JointOperand& left,
+    const JointOperand& right, const std::vector<Index_t>& row_placement)
+{
+    const Eigen::Index nl = left.positions.rows();
+    const Eigen::Index nr = right.positions.rows();
+    EigenMatrix out(static_cast<Eigen::Index>(left.geometry.size()),
+                    static_cast<Eigen::Index>(right.geometry.size()));
+    for (Eigen::Index j = 0; j < out.cols(); ++j) {
+        const Eigen::Index rj = right.channel[static_cast<std::size_t>(j)] * nr +
+                                right.geometry[static_cast<std::size_t>(j)];
+        for (Eigen::Index i = 0; i < out.rows(); ++i) {
+            const auto ui = static_cast<std::size_t>(i);
+            const Eigen::Index li = left.channel[ui] * nl + left.geometry[ui];
+            out(row_placement[ui], j) = 0.0 + joint(li, rj);
+        }
+    }
+    return out;
+}
+
 }  // namespace
 
 std::optional<bool>
@@ -2395,6 +2418,65 @@ bool GaussianProcessRegression::
     ++factor_order_assemblies_for_testing_;
     return true;
 #endif
+}
+
+bool GaussianProcessRegression::evaluateTrainingCrossCovarianceInFactorOrder(
+    const EigenMatrix& query, const Eigen::VectorXd& query_ind,
+    EigenMatrix& cross) const
+{
+#ifdef GPR_LINALG_SCALAPACK
+    (void)query;
+    (void)query_ind;
+    (void)cross;
+    return false;
+#else
+    const auto& placement = training_permutation_.inv_perm;
+    if (!hasTrainingPermutation() || sexpat_cov_func == nullptr ||
+        sexpat_cov_func->usesManifoldChart() ||
+        placement.size() != static_cast<std::size_t>(R_matrix.rows()))
+        return false;
+    const Eigen::Index dimensions = 3 * atoms_config.atoms_mov.type.size();
+    JointOperand left, right;
+    if (!extractCompleteJointPositions(R_matrix, R_indices, dimensions, left) ||
+        !extractCompleteJointPositions(query, query_ind, dimensions, right))
+        return false;
+    const auto kernel = sexpat_cov_func->assembledOperator();
+    const EigenMatrix joint =
+        kernel ? kernel->jointEnergyGradientCrossCovariance(left.positions,
+                                                             right.positions)
+               : Sexpat(*sexpat_cov_func)
+                     .jointEnergyGradientCrossCovariance(left.positions,
+                                                         right.positions);
+    cross = scatterJointBlockToRows(joint, left, right, placement);
+    if (const_cov_fun != nullptr && const_cov_fun->getConstSigma2() != 0.0) {
+        const double const_sigma2 = const_cov_fun->getConstSigma2();
+        const Eigen::Index row_block =
+            detail::leadingDerivativeBlockSize(R_indices, 0.0);
+        const Eigen::Index col_block =
+            detail::leadingDerivativeBlockSize(query_ind, 0.0);
+        if (row_block > 0 && col_block > 0 && row_block <= cross.rows() &&
+            col_block <= cross.cols()) {
+            for (Eigen::Index col = 0; col < col_block; ++col)
+                for (Eigen::Index row = 0; row < row_block; ++row)
+                    cross(placement[static_cast<std::size_t>(row)], col) +=
+                        const_sigma2;
+        }
+    }
+    ++factor_order_cross_assemblies_for_testing_;
+    return true;
+#endif
+}
+
+EigenMatrix GaussianProcessRegression::trainingCrossCovarianceInFactorRows(
+    const EigenMatrix& query, const Eigen::VectorXd& query_ind,
+    bool serial_per_rank) const
+{
+    EigenMatrix cross;
+    if (evaluateTrainingCrossCovarianceInFactorOrder(query, query_ind, cross))
+        return cross;
+    evaluateCovarianceMatrix(R_matrix, query, R_indices, query_ind, cross,
+                             serial_per_rank);
+    return permuteTrainingRows(cross);
 }
 
 void GaussianProcessRegression::evaluateCovarianceMatrix(

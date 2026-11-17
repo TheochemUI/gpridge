@@ -38,3 +38,43 @@ python3 bench/determinism/compare.py runs/r1.csv runs/r2.csv
 
 Each replay requires a new output directory and CSV, and resolves paths
 before changing into the cell directory. Existing results are preserved.
+
+## Perturbed repeats
+
+A change that moves only rounding cannot pass the byte-identical
+comparison. It is gated statistically instead, on seeded perturbed
+repeats of the same 44 cells.
+
+- `endpoint_scales.py --out scales.json` (pixi environment, torch)
+  records for each endpoint the largest Cartesian vibrational curvature
+  of the package's Hessian, `lambda_max`, and the perturbation RMSD
+  `f / lambda_max` with `f` the `--converged-force` override. A
+  displacement of that RMSD keeps the harmonic gradient inside the band's
+  force tolerance, so the displaced endpoint is still the archived
+  minimum as far as the tolerance can tell. `scales.json` is the record
+  for the archived packages.
+- `perturb_uma_cells.py --scales scales.json --seed N` replays every cell
+  as `run_uma_cells.py` does, from both endpoints displaced by a Gaussian
+  field seeded by SHA-256 of the seed, cell and endpoint, stripped of
+  rigid motion and scaled to that RMSD. gprn seeds its band from the
+  displaced endpoints. One seed gives both arms the same inputs.
+- `compare_perturbed.py --base A*.csv --candidate B*.csv` passes when
+  the candidate's oracle calls over all cells and seeds are fewer, its
+  search time is lower by more than the base's per-seed spread, every
+  saddle both arms converge to has the same IRC end bond graphs and lies
+  within the energy and RMSD window the force tolerance implies at the
+  IRC saddle curvature, and no cell has fewer connected certificates.
+
+```
+for seed in 0 1 2 3 4 5; do
+  for arm in base cand; do
+    python3 bench/determinism/perturb_uma_cells.py --gprn build-$arm/gprn \
+      --scales bench/determinism/scales.json --seed $seed \
+      --out runs/$arm-s$seed --csv runs/$arm-s$seed.csv --label $arm \
+      --core <free core> --zenodo /path/to/zenodo/extract \
+      --prefix .pixi/envs/scalapack
+  done
+done
+python3 bench/determinism/compare_perturbed.py \
+  --base runs/base-s?.csv --candidate runs/cand-s?.csv
+```

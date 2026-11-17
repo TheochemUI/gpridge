@@ -750,6 +750,38 @@ TEST(TomlConfigLoader, CarriesCanonicalPotentialSettingsThroughTheBinaryMessage)
 }
 #endif
 
+TEST(TomlConfigLoader, IrcSaddleHessianIsMeasuredUnlessModel)
+{
+    const auto measured_path =
+        writeTempToml("[band]\nirc_saddle_hessian = \"measured\"\n");
+    capnp::MallocMessageBuilder measured_message;
+    ASSERT_NO_THROW(
+        gpr::io::loadInputParametersFromToml(measured_path, measured_message));
+    std::remove(measured_path.c_str());
+    gpr::io::NebDriverConfig measured;
+    gpr::io::applyDriverConfigFromCapnp(
+        measured_message.getRoot<gpr::schema::InputParameters>(), measured);
+    EXPECT_EQ(measured.irc_saddle_hessian, "measured");
+
+    const auto model_path =
+        writeTempToml("[band]\nirc_saddle_hessian = \"model\"\n");
+    capnp::MallocMessageBuilder model_message;
+    ASSERT_NO_THROW(
+        gpr::io::loadInputParametersFromToml(model_path, model_message));
+    std::remove(model_path.c_str());
+    gpr::io::NebDriverConfig model;
+    gpr::io::applyDriverConfigFromCapnp(
+        model_message.getRoot<gpr::schema::InputParameters>(), model);
+    EXPECT_EQ(model.irc_saddle_hessian, "model");
+
+    const auto bad_path =
+        writeTempToml("[band]\nirc_saddle_hessian = \"surrogate\"\n");
+    capnp::MallocMessageBuilder bad_message;
+    EXPECT_THROW(gpr::io::loadInputParametersFromToml(bad_path, bad_message),
+                 std::invalid_argument);
+    std::remove(bad_path.c_str());
+}
+
 TEST(TomlConfigLoader, RejectsUnknownNativeSettingsAndMultiplePotentialArms)
 {
     for (const std::string text:

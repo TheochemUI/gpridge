@@ -1065,8 +1065,7 @@ void AtomicDimer::calculateApproximatePotential(gpr::Observation& obs)
 {
     const auto start = std::chrono::steady_clock::now();
     {
-        gpr::ScopedPhaseTimer predict_timer(gpr::PhaseTimers::predict_seconds);
-        ++gpr::PhaseTimers::predict_count;
+        gpr::ScopedPredictTimer predict_timer;
         gpr_model->calculatePotentialDispatched(obs);
         if (local_potential_reference_ != nullptr) {
             auto& reference = *local_potential_reference_;
@@ -1105,8 +1104,7 @@ void AtomicDimer::calculateApproximateVariance(gpr::Observation& obs)
 {
     const auto start = std::chrono::steady_clock::now();
     {
-        gpr::ScopedPhaseTimer predict_timer(gpr::PhaseTimers::predict_seconds);
-        ++gpr::PhaseTimers::predict_count;
+        gpr::ScopedPredictTimer predict_timer;
         gpr_model->calculateVarianceDispatched(obs);
     }
     const double seconds =
@@ -3577,8 +3575,7 @@ double AtomicDimer::directionalCurvatureUncertainty(
     long double variance;
     long double roundoff = 0.0L;
     {
-        gpr::ScopedPhaseTimer timer(gpr::PhaseTimers::predict_seconds);
-        ++gpr::PhaseTimers::predict_count;
+        gpr::ScopedPredictTimer timer;
         variance =
             gpr_model->calculateObservationFunctionalVariance(stencil, weights);
         if (std::isfinite(variance) && variance < 0.0L) {
@@ -5000,8 +4997,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             Eigen::VectorXd hstep;
             bool have_action = false;
             {
-                gpr::ScopedPhaseTimer timer(gpr::PhaseTimers::predict_seconds);
-                ++gpr::PhaseTimers::predict_count;
+                gpr::ScopedPredictTimer timer;
                 const auto hessian =
                     gpr_model->prepareMeanHessian(middle_point.R);
                 have_action =
@@ -8019,9 +8015,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                             std::chrono::steady_clock::now();
                         try {
                             gpr::ScopedVarianceTimer variance_timer;
-                            gpr::ScopedPhaseTimer predict_timer(
-                                gpr::PhaseTimers::predict_seconds);
-                            ++gpr::PhaseTimers::predict_count;
+                            gpr::ScopedPredictTimer predict_timer;
                             gpr::EigenMatrix covariance;
                             gpr_model->calculateObservationPosteriorCovariance(
                                 queries, covariance, false);
