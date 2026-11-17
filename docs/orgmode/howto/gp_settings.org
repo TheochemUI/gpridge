@@ -1,0 +1,446 @@
+#+TITLE: Choose GP settings
+#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+
+#+begin_export rst
+Choose GP settings
+==================
+#+end_export
+
+The Gaussian-process surrogate has many settings and the defaults are
+tuned for molecular searches, so most runs change few of them. This page
+says where each setting lives (command-line flag, TOML key, Python
+keyword), what it changes, and which settings the paper's molecular runs
+changed. The model itself is described in
+[[file:../explanation/method.org][the method explanation]].
+
+* Where a setting lives
+
+- *Command line.* =gprn= and =gprd= take the flags in the table below.
+  The full list is in the [[file:../reference/cli_reference.org][command-line reference]].
+  =gprd --help= does not print defaults for most of these flags. The
+  defaults on this page are the =gprn= defaults printed by =gprn --help=.
+- *TOML.* =gprn --config run.toml= reads a subset of the settings, and
+  explicit command-line flags override it. The option needs a build with
+  =-Duse_capnp=true=, which is off by default. The keys are in the
+  [[file:../reference/config_keys.org][TOML key reference]]. Most GP settings have no TOML key.
+- *Python.* =gpr_optim.GaussianProcess= takes the keywords =uncertainty=,
+  =use_delta=, =psis=, =psis_deterministic=, =rff_features= and
+  =hyperparameters=, or a =chain=
+  ([[file:../reference/bindings/python.org][Python reference]]). Anything else goes through
+  =gpr_params=, a dict that starts from =gpr_optim.default_gpr_parameters()=.
+
+* Settings at a glance
+
+| Setting                    | Flag (drivers)                                           | TOML key                          | Python keyword                | Default (=gprn=)                        |
+|----------------------------+----------------------------------------------------------+-----------------------------------+-------------------------------+-----------------------------------------|
+| Model profile              | =--gp-model-profile NAME= (both)                         | none                              | none                          | =extended=                              |
+| Uncertainty arm            | =--uncertainty-mode= (both)                              | =[uncertainty] mode=              | =uncertainty=                 | =map=                                   |
+| PSIS correction            | =--use-psis-laplace BOOL= (both)                         | =[uncertainty] variance_arm=      | =psis=                        | false                                   |
+| Deterministic PSIS         | =--use-psis-deterministic BOOL= (both)                   | =[uncertainty] variance_arm=      | =psis_deterministic=          | true                                    |
+| Delta-method variance      | =--use-delta-method BOOL= (both)                         | =[uncertainty] variance_arm=      | =use_delta=                   | false                                   |
+| Reported variance          | =--gp-variance-convention MODE= (both)                   | none                              | none                          | =latent=                                |
+| Random Fourier Features    | =--rff-features N= (both)                                | =[uncertainty] rff_features=      | =rff_features=                | 0 (off)                                 |
+| Hyperparameter optimizer   | =--hyperparameter-mode MODE= (both)                      | =[gp] hyperparameter_mode=        | =hyperparameters=             | =scg= under =chemgp= and =gprd_zbl=, else =rgmin:lbfgs= |
+| Hyperparameter objective   | =--hyperparameter-objective OBJ= (both)                  | =[gp] hyperparameter_objective=   | none                          | =nlml=                                  |
+| Optimizer tolerance        | =--gp-opt-tol TOL= (=gprn=)                              | =[gp] tol_func=, =tol_sol=        | =gpr_params= =tolerance_func=, =tolerance_sol= | 1e-3 (=gprn=)                |
+| Rows used by the fit       | =--gp-fps-history N= (=gprn=)                            | none                              | none                          | 10                                      |
+| Refit cadence              | =--gp-refit-cadence N= (=gprn=)                          | none                              | none                          | 5                                       |
+| Learned noise              | =--gp-learn-noise BOOL= (both)                           | none                              | none                          | false                                   |
+| Noise variance and jitter  | none                                                     | =[gp] gp_sigma2=, =noise_sigma2=, =jitter_sigma2= | =gpr_params= =gp_sigma2=, =sigma2=, =jitter_sigma2= | 1e-4 for each (=gprn=); Python 1e-8, 1e-8, 1e-5 |
+| Diagonal nugget            | =--principled-nugget BOOL=, =--kappa-max K= (both)       | =[gp] principled_nugget=, =kappa_max= | none                      | true, 0                                 |
+| Robust rows                | =--gp-robust-nu NU= (both)                               | none                              | none                          | 0 (Gaussian likelihood)                 |
+| Length-scale prior         | =--ls-prior BOOL= (both)                                 | =[gp] ls_prior=                   | none                          | true                                    |
+| ZBL prior mean             | =--gp-zbl-prior-mean BOOL= (both)                        | =[gp] zbl_prior_mean=             | none                          | false                                   |
+| Prior-mean statistic       | =--gp-prior-mean-statistic STAT= (both)                  | none                              | none                          | =mean=                                  |
+| Adaptive pruning           | =--gp-adaptive-prune BOOL= (=gprn=)                      | none                              | none                          | true                                    |
+| Training-set ceiling       | =--gp-adaptive-prune-max N= (=gprn=)                     | none                              | none                          | 0 (unbounded)                           |
+| Resolution deduplication   | =--gp-resolution-dedup BOOL= (=gprn=)                    | none                              | none                          | true                                    |
+| Isolated molecule          | =--gp-nonperiodic BOOL= (both)                           | none                              | none                          | false                                   |
+
+The Python defaults for the optimizer tolerance and the noise terms come
+from =gpr_optim.default_gpr_parameters()= and differ from the =gprn=
+numbers. Print that dict to see them. In Python, =uncertainty="laplace"=
+selects the Laplace-slice arm with PSIS on, which is what
+=--uncertainty-mode laplace-slice --use-psis-laplace true= does on the
+command line.
+
+* Settings of the paper's molecular runs
+
+The argument list of the paper's band runs is in
+=bench/uma/canonical_argv=. These are the GP flags in it that differ from
+the defaults above:
+
+| Flag                                  | Value        |
+|---------------------------------------+--------------|
+| =--gp-model-profile=                  | =gprd_zbl=   |
+| =--gp-zbl-prior-mean=                 | =true=       |
+| =--gp-prior-mean-statistic=           | =max=        |
+| =--hyperparameter-mode=               | =rgmin:lbfgs= |
+| =--gp-adaptive-prune-max=             | 128          |
+| =--gp-hssvd=                          | =false=      |
+| =--gp-nonperiodic=                    | =true=       |
+| =--gp-active-posterior=               | =true=       |
+
+=--hyperparameter-mode rgmin:lbfgs= needs a build that links rgmin.
+=--gp-active-posterior= belongs to the dimer and minimum-mode path and is
+left out of the run below. The run uses every other flag in the table on
+a Lennard-Jones cluster.
+
+* Compare settings on a Lennard-Jones cluster
+
+Write the endpoints of the five-atom pentamer from the
+[[file:../tutorials/gprn_lj_pentamer.org][gprn tutorial]].
+
+#+begin_src python
+r_ax, r_eq = 0.912939, 0.648996
+c, s = r_eq / 2, r_eq * 3 ** 0.5 / 2
+reactant = [(0, 0, r_ax), (0, 0, -r_ax), (r_eq, 0, 0), (-c, s, 0), (-c, -s, 0)]
+product = [(-c, 0, s), (-c, 0, -s), (r_eq, 0, 0), (0, r_ax, 0), (0, -r_ax, 0)]
+
+
+def write(name, atoms):
+    rows = ["LJ5", "Berry pseudorotation endpoint", "30.0 30.0 30.0",
+            "90.0 90.0 90.0", "0 0", "0 0 0", "1", str(len(atoms)),
+            "20.180", "Ne", "Coordinates of Component 1"]
+    rows += [f"{15 + x:.6f} {15 + y:.6f} {15 + z:.6f} 0 {k}"
+             for k, (x, y, z) in enumerate(atoms)]
+    with open(name, "w") as out:
+        out.write("\n".join(rows) + "\n")
+
+
+write("reactant.con", reactant)
+write("product.con", product)
+#+end_src
+
+Five runs share one base command. =--gp-nonperiodic true= treats the
+cluster as an isolated molecule, =--gp-hssvd false= turns off the HS-SVD
+stable-basis solver and =--gp-observation-archive off= skips the archive. The runs
+differ in the GP settings only:
+
+- =classic= uses the =gprd_zbl= profile.
+- =default= uses the default =extended= profile.
+- =published= adds the other settings of the table above.
+- =classic_rff8= adds =--rff-features 8= to =classic=.
+- =extended_rff8= adds =--rff-features 8= to =default= and caps the run at
+  40 outer iterations.
+
+#+begin_src bash
+BASE="--potential lj --nimages 7 --gp-nonperiodic true --gp-hssvd false --gp-observation-archive off"
+run() {
+  local name=$1; shift
+  mkdir -p "$name"
+  local status=0
+  (cd "$name" && gprn --reactant ../reactant.con --product ../product.con $BASE \
+      --output neb.h5 --write-con band.con "$@" > gprn.log 2>&1) || status=$?
+  echo "$status" > "$name/exit_status"
+}
+summary() {
+  local calls barrier converged
+  calls=$(sed -n 's/^Oracle calls (to convergence): \([0-9]*\).*/\1/p' "$1/gprn.log")
+  barrier=$(sed -n 's/^Barrier energy (eV): \([-0-9.e+]*\).*/\1/p' "$1/gprn.log")
+  converged=$(sed -n 's/^Converged: //p' "$1/gprn.log")
+  printf '%-13s exit=%s calls=%-4s barrier=%s eV converged=%s\n' \
+    "$1" "$(cat "$1/exit_status")" "$calls" "$barrier" "$converged"
+}
+run classic --gp-model-profile gprd_zbl
+run default
+run published --gp-model-profile gprd_zbl --gp-zbl-prior-mean true \
+    --gp-prior-mean-statistic max --gp-adaptive-prune-max 128
+run classic_rff8 --gp-model-profile gprd_zbl --rff-features 8
+run extended_rff8 --rff-features 8 --max-iterations 40
+for name in classic default published classic_rff8 extended_rff8; do summary "$name"; done
+#+end_src
+
+#+begin_example
+classic       exit=0 calls=17   barrier=0.623237 eV converged=yes
+default       exit=0 calls=29   barrier=0.623239 eV converged=yes
+published     exit=0 calls=17   barrier=0.623237 eV converged=yes
+classic_rff8  exit=0 calls=17   barrier=0.623237 eV converged=yes
+extended_rff8 exit=2 calls=49   barrier=1.72107 eV converged=no
+#+end_example
+
+The first three runs agree on the barrier to 2e-6 eV and differ in the
+number of oracle calls. Neither the profile nor the prior changes what
+the converged band is on this cluster. Assert that, and the two RFF
+results discussed below.
+
+#+begin_src bash
+read_barrier() { sed -n 's/^Barrier energy (eV): \([-0-9.e+]*\).*/\1/p' "$1/gprn.log"; }
+for name in classic default published; do
+  grep -q '^Converged: yes' "$name/gprn.log"
+  test "$(cat "$name/exit_status")" = 0
+done
+awk -v a="$(read_barrier classic)" -v b="$(read_barrier default)" -v c="$(read_barrier published)" \
+    'BEGIN { exit !((a-b)^2 < 1e-10 && (a-c)^2 < 1e-10) }'
+cmp classic/band.con classic_rff8/band.con
+grep -q '^Converged: no' extended_rff8/gprn.log
+test "$(cat extended_rff8/exit_status)" = 2
+echo "profiles agree; rff ignored under gprd_zbl; rff 8 fails under extended"
+#+end_src
+
+#+begin_example
+profiles agree; rff ignored under gprd_zbl; rff 8 fails under extended
+#+end_example
+
+Two rules follow from the last two runs.
+
+- The classic profiles =chemgp= and =gprd_zbl= reset the RFF count to 0,
+  so =--rff-features= does nothing under them. =classic_rff8= wrote the
+  same =band.con= as =classic=. The driver prints no warning.
+  Use =--gp-model-profile extended= for RFF.
+- A feature count that is too small gives a wrong surrogate, not a slow
+  one. =extended_rff8= stopped after 40 iterations with a barrier of
+  1.72 eV where the converged runs give 0.623 eV. The driver exits with
+  status 2 when a band does not converge (=runGprn= in =main_neb.cpp=).
+  The next section says how many features to use.
+
+* Use Random Fourier Features for a large training set
+
+Random Fourier Features (RFF) replace the exact kernel solve by a
+Bayesian linear regression in a feature space of =D_rff= functions
+(=--rff-features D_rff=). The cost of a prediction then does not grow
+with the number of training rows. The price is accuracy.
+
+The RFF model is built only when the design has at least twice as many
+rows as features:
+
+\[
+n_{\mathrm{obs}} \, (1 + D) \;\ge\; 2 D_{\mathrm{rff}} ,
+\]
+
+where \(n_{\mathrm{obs}}\) is the number of training configurations and
+\(D\) the number of Cartesian coordinates of one configuration, three
+per atom (=Optimize.cpp=, =n_design >= 2 * D_rff=). Below that threshold the exact
+path runs and the result is bit-identical to a run without RFF. The
+[[file:gpu.org][GPU how-to]] covers the GPU backend of the RFF solve. The block below
+checks the threshold rule and the accuracy cost on two argon atoms with the Lennard-Jones potential of
+ASE (\(\epsilon = 1\) eV, \(\sigma = 1\) Angstrom), using 30 training
+configurations at random separations between 1.0 and 1.8 Angstrom and a
+held-out configuration at 1.3 Angstrom. In Python, =rff_features= needs
+=uncertainty="laplace"=; with the default arm the constructor raises
+=ValueError=.
+
+#+begin_src python
+import numpy as np
+from ase import Atoms
+from ase.calculators.lj import LennardJones
+from gpr_optim.gp import GaussianProcess
+
+rng = np.random.default_rng(0)
+calc = LennardJones(sigma=1.0, epsilon=1.0)
+
+
+def pair(d, angle=0.0, axis=(0, 0, 1)):
+    atoms = Atoms("Ar2", positions=[[0, 0, 0], [d, 0, 0]], cell=[20, 20, 20], pbc=False)
+    atoms.rotate(angle, axis)
+    atoms.calc = calc
+    return atoms
+
+
+train = []
+for _ in range(30):
+    axis = rng.normal(size=3)
+    train.append(pair(rng.uniform(1.0, 1.8), rng.uniform(0, 360), axis / np.linalg.norm(axis)))
+query = pair(1.3, 10.0)
+e_true, f_true = query.get_potential_energy(), query.get_forces()
+
+
+def predict(**options):
+    gp = GaussianProcess(template_atoms=train[0], **options)
+    for atoms in train:
+        gp.observe(atoms)
+    gp.fit()
+    return gp.predict_with_uncertainty(query)
+
+
+n_design = len(train) * (1 + 3 * len(train[0]))
+exact = predict(uncertainty="laplace")
+for label, options in [("exact", {}), ("rff 64", {"rff_features": 64}), ("rff 512", {"rff_features": 512})]:
+    pred = predict(uncertainty="laplace", **options)
+    print(f"{label:8s} energy error {abs(pred.energy - e_true) * 1e3:7.3f} meV"
+          f"   force error {np.abs(pred.forces - f_true).max() * 1e3:7.3f} meV/A")
+    if "rff_features" in options:
+        built = n_design >= 2 * options["rff_features"]
+        assert built == (abs(pred.energy - exact.energy) > 1e-9), label
+        if built:
+            assert abs(pred.energy - e_true) > abs(exact.energy - e_true)
+#+end_src
+
+#+begin_example
+exact    energy error   0.094 meV   force error   1.163 meV/A
+rff 64   energy error   1.799 meV   force error  27.066 meV/A
+rff 512  energy error   0.094 meV   force error   1.163 meV/A
+#+end_example
+
+With 30 configurations of two atoms the design has 210 rows. 64 features
+pass the threshold (128) and the prediction changes. 512 features do not
+(1024), so =rff 512= equals the exact result. The assertions fail if a
+build changes either behaviour.
+
+* Let the run choose the feature count
+
+=--rff-features auto= (Python: =rff_features="auto"= in =GaussianProcess=, or
+=Surrogate.rff("auto")=) selects the count against the exact posterior. A
+uniform error bound on this kernel does not give a usable count: pull request
+223 measured the mixed-second sufficient count at 2.5250e19 on an
+811-geometry, 135-coordinate gradient GP, where the full Gram matrix is 90.64
+GiB. The selection therefore tests candidates on held-out geometries. The
+same pull request compared the random-feature posterior with the exact GP on
+a four-geometry subsample of that surface, under the same separate energy
+and gradient noise. D=512 gave an energy difference of 1.90314e-4 eV and a
+force difference of 0.0362025 eV/A. D=2048 gave 3.80218e-6 eV and
+0.00250762 eV/A, and D=8192 gave 1.60674e-6 eV and 0.00142925 eV/A. The
+acceptance test is the posterior difference, not a kernel sample: the kernel
+derivative errors at the same seed were much larger.
+
+The rule is deterministic:
+
+- The count doubles from 1 while the design stays at least twice
+  overdetermined, so it is a power of two.
+- Geometries are ordered by farthest-point sampling. The order starts at
+  geometry 0 and then takes the unused geometry with the largest squared
+  Euclidean distance from the chosen set. A tie keeps the smaller index. The
+  order uses no random generator, and the random-feature frequencies use the
+  fixed seed 42.
+- When the full joint Gram matrix fits in 256 MiB, the hold-out is the last
+  quarter of that order, and at least one geometry. When it does not, the fit
+  is the longest prefix whose Gram matrix fits and every remaining geometry
+  is held out. The cap bounds the validation Gram matrix and the feature
+  normal matrix. It is a memory limit, not an accuracy setting.
+- A candidate is accepted when the random-feature posterior differs from the
+  exact posterior by no more than the energy and force tolerances. If the cap
+  cannot hold one overdetermined fit geometry, or no count on the ladder
+  meets the tolerance, the run reports the measured errors and refuses the
+  count. It does not install a smaller one. With fewer than two geometries
+  the run keeps the exact posterior and defers the selection.
+
+The force tolerance is a fraction of the band force tolerance, 0.0514221
+eV/A. The default fraction is the standard deviation of the gradient noise
+divided by that tolerance. At a gradient noise floor of 1e-4 the standard
+deviation is 0.01 eV/A and the fraction is 0.194467, so the allowed force
+error is one gradient-noise standard deviation. The energy tolerance applies
+the same fraction to the standard deviation of the energy noise.
+=--rff-force-tol-fraction= (Python: =rff_force_tol_fraction= of
+=GaussianProcess=, or the second argument of =Surrogate.rff=) overrides the
+fraction. It must lie in [0, 1), and 0 keeps
+the derived value. A fraction of 1 or more can flip a convergence decision
+and is rejected. The log records the chosen count, the differences between
+the two posteriors, and the error of both posteriors against the held-out
+observations.
+
+The default stays 0. A run that does not ask for automatic selection keeps
+the exact posterior byte for byte.
+
+* Pick the uncertainty arm
+
+The uncertainty arm decides how the posterior variance is computed. The
+variance feeds the acquisition and the trust checks of the band
+([[file:../explanation/surrogate_loop.org][surrogate loop]]).
+
+- =map= (default) uses the point estimate of the hyperparameters. It is
+  the cheapest arm.
+- =laplace-slice= samples the hyperparameter posterior with doubling
+  slice sampling (Neal, 2003) on the same likelihood target. The source
+  comment (=structures/Structures.h=) puts the cost at about 100
+  Cholesky factorizations per fit and \(O(M n^2)\) per prediction, with no
+  new factorization.
+- =laplace= is the Rue et al. (2009) central-composite mixture over the
+  hyperparameter posterior.
+- =bma=, =eb= and =svgd= are other estimators. The source calls =bma= a
+  reference-timing arm that is rarely used in production.
+- =--use-psis-laplace true= adds Pareto-smoothed importance sampling to
+  the Laplace arm. =--use-psis-deterministic true= (default) draws on a
+  fixed axial grid instead of random samples, so every MPI rank computes
+  the same samples (=gpr/ml/gp/LaplaceSlice.cpp=). =--use-delta-method
+  true= adds the analytical delta-method variance. In TOML one key,
+  =[uncertainty] variance_arm=, replaces the three flags.
+
+=--gp-variance-convention= chooses what the reported variance contains.
+=latent= (default) excludes the nugget. =predictive= includes it, as the
+original MATLAB =get_variance.m= did.
+
+* Control hyperparameter fitting
+
+The fit is the expensive step of an outer iteration. The help text of
+=--gp-refit-cadence= puts it at about 91 % of an outer iteration and
+notes it is cubic in the kernel order, which is the number of training
+rows times \(1 + 3 N_{\mathrm{atoms}}\).
+
+- =--gp-refit-cadence N= refits after every N appended rows (default 5).
+  A larger N saves wall time and uses staler hyperparameters. No
+  observation is dropped.
+- =--gp-fps-history N= fits on the farthest-point subset of N rows plus
+  the latest points once the training set is larger than N (default 10).
+  0 fits on every row.
+- =--hyperparameter-mode= selects the optimizer: =scg=, =map_lbfgs=,
+  =inla=, and with a build that links rgmin =rgmin_scg= or
+  =rgmin:<method>=. The default is =scg= under the classic profiles and
+  =rgmin:lbfgs= otherwise.
+- =--hyperparameter-objective= selects =nlml= (default), =loo= or
+  =local-loo=. =--gp-learn-noise true= learns the likelihood noise, and
+  only under =nlml=.
+- =--gp-opt-tol= sets the =scg= function and solution tolerance.
+
+* Handle conditioning, noise and bad rows
+
+- The likelihood noise variance and the relative jitter have no
+  command-line flag. =gprn= sets =gp_sigma2=, =jitter_sigma2= and
+  =sigma2= to 1e-4 each (=main_neb.cpp=). The source comment gives the
+  reason for the noise floor: a smaller noise variance let the posterior
+  variance collapse as the training set grew. The TOML keys =[gp]
+  gp_sigma2=, =noise_sigma2= and =jitter_sigma2= override them in builds
+  with Cap'n Proto. =gpr_optim.default_gpr_parameters()= starts from
+  different values (1e-8 for =gp_sigma2= and =sigma2=, 1e-5 for
+  =jitter_sigma2=), so the same endpoints run with a different noise
+  level from Python unless you set =gpr_params= to match. Unless
+  =--gp-learn-noise true= is set, the optimizer keeps the noise fixed.
+- =--principled-nugget true= (default) adds a diagonal nugget chosen so
+  the kernel matrix stays below a condition-number cap. =--kappa-max K=
+  sets the cap; 0 selects the built-in default. =--principled-nugget
+  false= removes both.
+- =--gp-robust-nu NU= with NU above 0 treats each training configuration
+  as a Gaussian scale mixture with Student-t degrees of freedom NU. A row
+  the model cannot explain, such as an oracle wall or hole or a clashing
+  seed, then carries the extra noise its own leave-one-geometry-out
+  misfit implies. 0 keeps the Gaussian likelihood. The
+  [[file:tprocess.org][Student-t process how-to]] covers the separate library-only model.
+- =--ls-prior true= (default) puts a chemistry-centred log-Gaussian
+  prior on the length scales.
+- =--gp-zbl-prior-mean true= adds a switched Ziegler-Biersack-Littmark
+  residual prior mean, which keeps the surrogate repulsive at pair
+  distances the data never reached
+  ([[file:../explanation/theory/switched_zbl_prior_mean.org][theory page]]).
+- =--gp-prior-mean-statistic max= makes the surrogate revert to the
+  maximum residual energy away from its data, not the mean. With =mean=,
+  a relaxation on the surrogate can find lower energy along every
+  coordinate the rows never varied. With =max= that extrapolation goes
+  uphill, so the band relaxes where the data supports it.
+
+* Bound the training set
+
+The kernel order is the row count times \(1 + 3 N_{\mathrm{atoms}}\), and
+the solve is cubic in it.
+
+- =--gp-adaptive-prune true= (default) drops rows whose removal moves no
+  band energy by one likelihood standard deviation.
+- =--gp-adaptive-prune-max N= is a hard ceiling on the number of rows,
+  enforced at prune points. 0 (default) leaves it unbounded. Rows within
+  one kernel length of the live band are kept. The paper's runs use 128.
+- =--gp-resolution-dedup true= (default) admits an acquisition as a
+  training row only if it lies farther from every row than the model can
+  resolve. Every acquisition still reaches the observation archive.
+
+* Check a change against the oracle
+
+A changed setting is judged by the oracle, not by the surrogate. Compare
+the converged barrier, the oracle-call count and the certificate of the
+same endpoints with and without the change, as the runs above do. For the
+Python surrogate, compare a held-out prediction with the calculator, as
+the RFF block does. A smaller variance from a new setting is not
+evidence that the surrogate is better.
+
+* Where to read more
+
+- [[file:../explanation/method.org][The method]] and [[file:../explanation/surrogate_loop.org][the surrogate loop]] for what the surrogate does in a search.
+- [[file:../reference/cli_reference.org][Command-line reference]] and [[file:../reference/config_keys.org][TOML key reference]] for every flag and key.
+- [[file:determinism.org][Run-to-run determinism]] for the settings that decide whether two runs agree.
