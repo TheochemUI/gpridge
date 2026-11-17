@@ -1,0 +1,99 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 3867e5f..25c805d 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -45,6 +45,8 @@ All notable changes to this project will be documented in this file. See [conven
+ 
+ ### Bugfixes
+ 
++- A packed multi-frame write keeps each frame's own metadata. The header
++  cache used to reuse the first frame's energy when the atom skeleton matched.
+ - CON-bin payload values are little-endian. A failed populate hint leaves
+   the mapping in place, and one byte of each page is read so the caller
+   still sees the file. When `mmap` itself fails, the file is read into a
+diff --git a/src/writer.rs b/src/writer.rs
+index be6a618..0ec4324 100644
+--- a/src/writer.rs
++++ b/src/writer.rs
+@@ -530,14 +530,23 @@ impl<W: Write> ConFrameWriter<W> {
+             frame.has_spreads(),
+         ];
+         let line = frame.header.prebox_header.metadata_line();
++        // Energy, bead, and the other metadata keys are per frame. The
++        // packed writer may reuse a header only when that map is the same.
++        let incoming = binding_metadata(frame);
++        let meta_same = self
++            .bound
++            .as_ref()
++            .is_some_and(|item| item.spec == spec && item.meta == incoming);
+         let reuse = self.exact_scratch
+-            && self.bound.is_some()
+-            && self.bound.as_ref().is_some_and(|item| item.spec == spec)
++            && meta_same
+             && self.bound_flags == Some(flags)
+             && self.bound_line.as_deref() == Some(line);
+         if !reuse {
++            if self.exact_scratch && !meta_same {
++                self.metadata_cache = None;
++            }
+             self.bound = Some(BoundHeader {
+-                meta: binding_metadata(frame),
++                meta: incoming,
+                 spec,
+             });
+             if self.exact_scratch {
+diff --git a/tests/writer_frame_energy.rs b/tests/writer_frame_energy.rs
+new file mode 100644
+index 0000000..050a666
+--- /dev/null
++++ b/tests/writer_frame_energy.rs
+@@ -0,0 +1,49 @@
++//! A multi-frame write must keep each frame's own energy.
++//!
++//! The packed writer reuses one header when the atom skeleton matches.
++//! Energy is per frame, so that reuse must not copy the first value.
++
++use readcon_core::iterators::read_all_frames;
++use readcon_core::types::ConFrameBuilder;
++use readcon_core::writer::write_frame_refs_to_path;
++
++fn frame(energy: f64) -> readcon_core::types::ConFrame {
++    let mut builder = ConFrameBuilder::new([10.0, 10.0, 10.0], [90.0, 90.0, 90.0]);
++    builder.add_atom("Cu", 0.0, 0.0, 0.0, [false; 3], 0, 63.546);
++    builder.add_atom("Cu", 1.0, 0.0, 0.0, [false; 3], 1, 63.546);
++    builder.set_energy(energy);
++    builder.build().expect("frame")
++}
++
++#[test]
++fn a_frame_list_keeps_each_energy() {
++    let frames = [frame(-1.5), frame(-1.2)];
++    let refs: Vec<_> = frames.iter().collect();
++    let path = std::env::temp_dir().join(format!(
++        "readcon-frame-energy-{}-{}",
++        std::process::id(),
++        std::time::SystemTime::now()
++            .duration_since(std::time::UNIX_EPOCH)
++            .expect("clock")
++            .as_nanos()
++    ));
++    write_frame_refs_to_path(&path, &refs, 1, None, false, true).expect("write");
++    let got = read_all_frames(&path).expect("read");
++    let _ = std::fs::remove_file(&path);
++    let energies: Vec<_> = got.iter().map(|frame| frame.header.energy()).collect();
++    assert_eq!(energies, vec![Some(-1.5), Some(-1.2)]);
++
++    // A longer energy token changes the header size. That list must
++    // still round-trip instead of reusing the first header's price.
++    let wide = [frame(-1.5), frame(-10.25)];
++    let wide_refs: Vec<_> = wide.iter().collect();
++    let wide_path = path.with_extension("wide");
++    write_frame_refs_to_path(&wide_path, &wide_refs, 1, None, false, true).expect("wide write");
++    let wide_got = read_all_frames(&wide_path).expect("wide read");
++    let _ = std::fs::remove_file(&wide_path);
++    let wide_energies: Vec<_> = wide_got
++        .iter()
++        .map(|frame| frame.header.energy())
++        .collect();
++    assert_eq!(wide_energies, vec![Some(-1.5), Some(-10.25)]);
++}
