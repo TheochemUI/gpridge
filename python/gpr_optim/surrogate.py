@@ -4,10 +4,11 @@
 
 """Layered-chain configuration for the GP surrogate.
 
-`Surrogate` is an immutable fluent builder describing which arm of the
+``Surrogate`` is an immutable fluent builder describing which arm of the
 layered chain (MAP / +PSIS-Laplace / +INLA-Delta / +RFF) the underlying
-GP uses. Composable via ``.delta()``, ``.rff(D)``, ``.psis()``,
-``.with_hyperparameter_mode('inla')``.
+GP uses. Compose it with ``.delta()``, ``.rff(D)``, ``.psis()`` and
+``.with_hyperparameter_mode('inla')``. Pass the result to
+:class:`~gpr_optim.gp.GaussianProcess` as ``surrogate=``.
 
 Example::
 
@@ -25,36 +26,58 @@ from dataclasses import dataclass, replace
 
 @dataclass(frozen=True)
 class Surrogate:
-    """Immutable, hashable layered-chain config."""
+    """Immutable, hashable layered-chain config.
+
+    Build one with :meth:`map` or :meth:`laplace_slice` and refine it with
+    the chain modifiers, each of which returns a new object. The fields
+    below are the stored settings.
+    """
 
     uncertainty_mode: str = "map"
+    """Posterior arm, one of ``"map"``, ``"bma"``, ``"laplace"``,
+    ``"laplace-slice"``, ``"eb"`` or ``"svgd"``. The factories set it."""
     use_psis_laplace: bool = False
+    """Apply Pareto-smoothed importance sampling to the Laplace slice."""
     use_psis_deterministic: bool = True
+    """Use the deterministic grid for the PSIS draw."""
     use_delta_method: bool = False
-    # DELTA-method robustness knobs. The alpha-K Hessian Laplace
-    # correction blows up when the NLML Hessian is ill-conditioned;
-    # delta_uh_min_diag gates the correction off when min(diag(U_H))
-    # falls below it, delta_max_ratio caps per-query delta_var at
-    # this multiple of magnSigma2. Defaults match the C++ side
-    # (1e-6 and 100.0). Set <= 0 to disable each guard.
+    """Add the alpha-K Hessian Laplace variance correction."""
     delta_uh_min_diag: float = 1e-6
+    """Conditioning gate of the delta correction. The correction is switched
+    off when ``min(diag(U_H))`` falls below this value. Zero or negative
+    disables the gate. The default matches the C++ side."""
     delta_max_ratio: float = 100.0
+    """Cap of the per-query delta variance as a multiple of the signal
+    variance. Zero or negative disables the cap. The default matches the
+    C++ side."""
     rff_features: int = 0
-    # 0 derives the automatic force tolerance from the gradient noise.
-    # Used only when rff_features == -1 ("auto").
+    """Number of random Fourier features. 0 keeps the exact kernel and -1
+    selects the count against held-out data (``"auto"``)."""
     rff_force_tol_fraction: float = 0.0
+    """Share of the force tolerance that the automatic selection may spend.
+    0 derives the share from the gradient noise. Used only when
+    ``rff_features`` is -1."""
     hyperparameter_mode: str = "scg"
+    """Hyperparameter optimiser, ``"scg"`` (scaled conjugate gradient) or
+    ``"inla"``."""
     use_hssvd_backend: bool = False
+    """Use the HS-SVD stable-basis solver path."""
     disable_output_normalization: bool = False
+    """Skip the output normalisation of the training energies."""
 
     # ---- Factory entrypoints -------------------------------------------
 
     @classmethod
     def map(cls) -> "Surrogate":
+        """Maximum a posteriori fit, the default surrogate."""
         return cls(uncertainty_mode="map")
 
     @classmethod
     def laplace_slice(cls, *, deterministic: bool = True) -> "Surrogate":
+        """Laplace-slice posterior with PSIS smoothing enabled.
+
+        ``deterministic`` selects the deterministic PSIS grid.
+        """
         return cls(
             uncertainty_mode="laplace-slice",
             use_psis_laplace=True,
@@ -88,6 +111,10 @@ class Surrogate:
         return replace(self, **kwargs)
 
     def psis(self, *, deterministic: bool = True) -> "Surrogate":
+        """Enable PSIS on the Laplace slice; needs a ``laplace_slice`` base.
+
+        Raises ``ValueError`` on any other base.
+        """
         if self.uncertainty_mode != "laplace-slice":
             raise ValueError("psis() requires Surrogate.laplace_slice() base")
         return replace(
@@ -104,6 +131,10 @@ class Surrogate:
         still requires a Laplace-slice surrogate. ``force_tol_fraction``
         is the share of the 0.0514221 eV/Å force tolerance the automatic
         rule may spend; 0 derives that share from the gradient noise.
+
+        Raises ``ValueError`` for a negative count, a string other than
+        ``"auto"``, a positive count on a base other than
+        ``laplace_slice``, or a fraction outside [0, 1).
         """
         automatic = n_features == "auto"
         if not automatic and isinstance(n_features, str):
@@ -126,6 +157,10 @@ class Surrogate:
         )
 
     def with_hyperparameter_mode(self, mode: str) -> "Surrogate":
+        """Select the hyperparameter optimiser, ``"scg"`` or ``"inla"``.
+
+        Raises ``ValueError`` for any other name.
+        """
         if mode not in ("scg", "inla"):
             raise ValueError(f"unknown hyperparameter_mode {mode!r}")
         return replace(self, hyperparameter_mode=mode)
@@ -142,6 +177,7 @@ class Surrogate:
 
     @property
     def label(self) -> str:
+        """Short name of the chain, such as ``"lapslice+psis+delta"``."""
         if self.uncertainty_mode == "map":
             parts = ["map"]
             if self.rff_features < 0:
@@ -181,7 +217,7 @@ class Surrogate:
     # ---- Internal: project onto bound C++ enums -----------------------
 
     def _apply_to_neb_config(self, cfg) -> None:
-        """Populate a `gpr_optim._core.GPNEBConfig` instance."""
+        """Populate a ``gpr_optim._core.GPNEBConfig`` instance."""
         umode_map, hopt_map = self._enum_tables()
         cfg.uncertainty_mode = umode_map[self.uncertainty_mode]
         cfg.use_psis_laplace = self.use_psis_laplace

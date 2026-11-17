@@ -55,6 +55,11 @@ def build_oracle() -> Oracle:
 
 
 def main() -> int:
+    """Evaluate the oracle at its reference geometry and print the result.
+
+    Returns 0 when the energy and gradient equal the known values for the
+    spring (0.0625 eV and 0.5 eV/Angstrom on atom 1 along x), 1 otherwise.
+    """
     with build_oracle() as oracle:
         evaluation = oracle.evaluate(oracle.reference_positions_A)
     gradient = evaluation.gradient_eV_per_A

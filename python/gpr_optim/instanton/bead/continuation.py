@@ -84,7 +84,7 @@ class Solver:
         return step, peak
 
     def fixed_beta(self, u, beta, tol=GRAD_TOL, max_iter=14, freeze=3):
-        """Newton at fixed beta. The PES Hessian is frozen for `freeze` steps.
+        """Newton at fixed beta. The PES Hessian is frozen for ``freeze`` steps.
 
         A rejected line search refreshes the Hessian once and retries.
         """

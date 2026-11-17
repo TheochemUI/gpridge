@@ -4,9 +4,10 @@
 
 """Production Baker-24 classic board defaults for Python bindings.
 
-Matches the documented gprn production command (docs/orgmode/howto/gpneb.org,
-README "Baker-24 production board"): gprd_zbl, max_variance, no MMF, 8 images.
-This is configuration surface only — not a new algorithm path.
+Matches the ``gprn`` production command of the Baker-24 board:
+``--gp-model-profile gprd_zbl``, the ``max_variance`` acquisition, no
+minimum-mode following and 8 images. This module is a configuration surface
+only and adds no algorithm.
 """
 
 from __future__ import annotations
@@ -26,8 +27,9 @@ def production_baker_gpneb_config(**overrides: Any):
 
     Parameters
     ----------
-    ``**overrides``
-        Optional field overrides after defaults are applied.
+    **overrides : Any
+        Field overrides applied after the board settings, by ``GPNEBConfig``
+        field name. An unknown name raises ``AttributeError``.
 
     Returns
     -------
@@ -71,8 +73,9 @@ def resolve_model_profile(model_profile: Any):
     so the library default stays. Strings follow ``--gp-model-profile``
     (``gprd_zbl``, ``chemgp``, ``extended``, and the documented aliases).
 
-    No Birkholz launch file in this tree names a profile. Baker production
-    board configs do, and that spelling is :data:`PUBLICATION_MODEL_PROFILE`.
+    The Baker production board runs use ``gprd_zbl``, which is
+    :data:`PUBLICATION_MODEL_PROFILE`. An unknown string raises
+    ``ValueError``.
     """
     if model_profile is None:
         return None
