@@ -1,0 +1,154 @@
+#+TITLE: Native library ABI checks
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+GPRidge calls several native libraries through C interfaces and is itself
+called through one. Each interface carries a version stamp, and GPRidge
+compares stamps at configure time, at compile time and at run time. This page
+lists the checks, the start-up lines that report them, and the messages a
+mismatch produces. It describes the source files named in each row; the version
+numbers live in those files and are not repeated here.
+
+* The checks
+
+A stamp is a major version, a minor version and a layout revision. The major
+changes when an existing declaration breaks a compiled caller. The minor counts
+additions. The layout revision changes when a struct layout changes.
+
+| Library or interface | Build-time check                                                                                           | Run-time check                                                                                                   | Floor defined in                                |
+|----------------------+------------------------------------------------------------------------------------------------------------+------------------------------------------------------------------------------------------------------------------+-------------------------------------------------|
+| rgmin                | Meson reads =RGMIN_ABI_VERSION_MAJOR= and =_MINOR= from =rgmin.h= and stops below the floor; =static_assert=; a compile probe in =CMakeLists.txt= | =rgmin_abi_compatible= on the header's stamp, then major and layout revision against =rgmin_abi_stamp()=, once before the first rgmin call | =gpr/ml/RgminAbi.h= (=GPR_RGMIN_ABI_*=), =meson.build= |
+| readcon-core         | =static_assert=                                                                                            | =rkr_abi_version_*= and =rkr_abi_layout_revision()=, once                                                        | =managers/io/ReadconAbi.h=                      |
+| readcon-db           | =static_assert=                                                                                            | =rkrdb_abi_compatible=, =rkrdb_abi_version_*= and the layout revision, once, before an archive or trace corpus opens | =managers/io/ReadconDbAbi.h=                    |
+| rgpot-core           | Meson and CMake read =RGPOT_ABI_VERSION_*= from =rgpot.h=; =static_assert=. Without =rgpot.h= configure warns | =rgpot_abi_compatible= and =rgpot_abi_stamp()=, once, before the first rgpot potential is built                 | =gpr/potentials/RgpotAbi.h=, =meson.build=      |
+| rgpot engine plugin  | none; the header is vendored                                                                               | =rgpot_engine_abi_version()= must equal =RGPOT_ENGINE_ABI_VERSION=, checked when the plugin library loads        | =gpr/potentials/rgpot_engine_c_abi.h=           |
+| rgsaddle             | =#error= below the floor in the header                                                                     | =rgsaddle_abi_stamp= must report the same major and a minor at or above the floor when the library loads        | =gpr/neb/rgsaddle_c_abi.h=, =gpr/neb/RgsaddleClient.h= |
+| =libgpr_optim= result layout | none; byte counts are compiled into the driver                                                      | the driver's =GPNEBResult= and =OCINEBResult= sizes and layout version against those compiled into =libgpr_optim= | =gpr/OptimAbi.h=                                |
+| =libgpr_optim= C API | the caller's copy of =gpr/capi/gpr_optim_c.h=                                                              | =GPR_ABI_CHECK()=, which calls =gpr_abi_check(header_major, header_minor)=                                       | =gpr/capi/gpr_optim_c.h=                        |
+
+** rgmin
+
+GPRidge calls the rgmin C ABI of one major version and needs a minimum minor.
+The source file states why that minor is the floor. Minor 27 declares solver
+reuse (=rgmin_solver_rebase=, =rgmin_solver_push_pair=,
+=rgmin_solver_pair_count=, =rgmin_solver_search_direction=), scaled conjugate
+gradients with options and the lowest eigenpair. Minor 28 makes
+=rgmin_solver_rebase= also reset the step scale and the acceptance window,
+which the persistent MAP session relies on at every warm start (comment in
+=gpr/ml/RgminAbi.h=). The revision pinned in =subprojects/rgmin.wrap= declares
+its own minor and layout revision in its =rgmin.h=; the start-up report below
+prints both.
+
+The Meson check stops configuration with the required and the found version
+when the major differs or the minor is lower. The check does not run when
+=-Duse_rgmin=disabled=. No fallback exists once a run has started: a mismatch
+raises an error that names the header stamp and the library stamp.
+
+** rgpot-core
+
+The rgpot-core stamp covers the C interface that =librgpot= carries. It does
+not cover the layout of rgpot's header-only C++ classes that GPRidge compiles
+into itself (=Potential=, the force structures, the potential frontends). Those
+follow the revision pinned in =subprojects/rgpot.wrap=, and a library from
+another revision with the same C stamp would not be detected. The engine plugins
+(=libuma_engine.so= and the other =rgpot_engine_*= objects) are covered by the
+engine ABI version, which must match exactly.
+
+A build of rgpot without the Rust core ships no =rgpot.h= and no stamp. Meson
+then warns that the rgpot ABI is unverified, and the run-time report lists the
+library as =UNVERIFIED=. A default build of this tree is in that state, as the
+output below shows.
+
+* The start-up report
+
+=gprn= and =gprd= print one line per library when they start, on rank 0 in an
+MPI build. =gprn --dump-cli-args= prints the lines after the argument list and
+exits before it enforces any check, so it works on a build that would refuse to
+run. The Python function
+=gpr_optim.abi_report()= returns the same lines as a list of strings.
+
+Each line has the form
+=[startup] abi library=NAME header=STAMP loaded=STAMP status=verified|UNVERIFIED=.
+
+- =header= is the stamp of the header GPRidge was built against.
+- =loaded= is the stamp of the library in the process.
+- A stamp of a native library reads =<major>.<minor>/<layout>=.
+- The =gpr_optim= line reads =<layout version>/<GPNEBResult bytes>/<OCINEBResult bytes>=
+  for the driver (=header=) and the library (=loaded=).
+- A library that is not part of the build is listed as =not built= and
+  =not loaded=. A library that ships no stamp in this configuration is listed
+  with the reason. Spaces in a reason become underscores. Neither is skipped
+  silently, and both are =UNVERIFIED=.
+
+The report covers rgmin, readcon-core, readcon-db, rgpot-core and the
+=libgpr_optim= result layout, in that order. It does not list the rgpot engine
+plugin or rgsaddle, which are checked when their libraries load.
+
+This command prints the lines for the drivers in the build tree:
+
+#+begin_src bash :needs-bin gprn :expect "library=rgmin .* status="
+gprn --reactant reactant.con --product product.con --dump-cli-args | grep '^\[startup\] abi'
+#+end_src
+
+The next block prints the same lines from Python and then runs the check that
+the drivers run at start:
+
+#+begin_src python :requires gpr_optim :expect "library=gpr_optim .* status="
+import gpr_optim
+
+for line in gpr_optim.abi_report():
+    print(line)
+gpr_optim.check_abi()
+#+end_src
+
+A default build of this tree printed the lines below on 2026-11-17. The
+numbers follow the revisions pinned in =subprojects/*.wrap= and
+=gpr/OptimAbi.h=, so a later tree prints different ones.
+
+#+begin_example
+[startup] abi library=rgmin header=1.43/5 loaded=1.43/5 status=verified
+[startup] abi library=readcon-core header=1.1/1 loaded=1.1/1 status=verified
+[startup] abi library=readcon-db header=1.1/1 loaded=1.1/1 status=verified
+[startup] abi library=rgpot-core header=no_rgpot.h_(rgpot_built_without_the_Rust_core) loaded=no_stamp status=UNVERIFIED
+[startup] abi library=gpr_optim header=1/392/536 loaded=1/392/536 status=verified
+#+end_example
+
+* Mismatch messages
+
+A mismatch ends the run before any search starts. =gprn= and =gprd= call the
+check on every rank before the first collective call. They write
+=[startup] abi-error MESSAGE= to standard error and exit with status 2. A
+build with ScaLAPACK calls =MPI_Abort= first, so that no rank waits for one that
+stopped. The Python function =gpr_optim.check_abi()= raises =ABIError=, a
+=RuntimeError=, with the same message.
+
+| Message begins                                    | Raised when                                                                 | Fix                                                                       |
+|---------------------------------------------------+-----------------------------------------------------------------------------+---------------------------------------------------------------------------|
+| =rgmin ABI mismatch: gpr_optim was built against=  | The loaded rgmin library reports another major or layout revision, or rejects the header's stamp | Run against the rgmin library built with the same tree (check =LD_LIBRARY_PATH= and the rpath) |
+| =libgpr_optim result layout mismatch=             | =gprn= or =gprd= was built against another =GPNEBResult= or =OCINEBResult= than the loaded =libgpr_optim= | Rebuild the drivers and the library together                              |
+| =gpr_optim C ABI mismatch: caller compiled against= | =gpr_abi_check= returned =GPR_ERR_ABI=: the major differs, or the caller's minor is above the library's | Rebuild the caller against the installed header, or load a newer library  |
+| =<library>: engine C ABI version N does not match the host's M= | A plugin reports another =rgpot_engine_abi_version()=                 | Rebuild the plugin with the same tree                                     |
+| =rgsaddle requires ABI major 1 and minor 15 or later= | The library found through =RGSADDLE_LIBRARY= or the given path is older | Use a newer rgsaddle library                                              |
+
+The first, second and fourth messages come from =gpr/ml/RgminAbi.h=,
+=gpr/OptimAbi.h= and =gpr/potentials/EnginePotential.cpp=. The third comes from
+=gpr_abi_check= in =gpr/capi/gpr_optim_c.cpp=, and the last from
+=gpr/neb/RgsaddleClient.cpp=. None was provoked for this page.
+
+* The C API contract
+
+=gpr/capi/gpr_optim_c.h= defines =GPR_C_ABI_MAJOR= and =GPR_C_ABI_MINOR=. The
+major changes only when an existing declaration changes in a way that breaks a
+compiled caller (a struct layout, a signature, a removed symbol). The minor
+counts additions. =gpr_abi_check(header_major, header_minor)= returns
+=GPR_SUCCESS= when the majors are equal and the caller's minor is at most the
+library's. =abi/gpr_optim_c.symbols= lists every exported function, and
+=scripts/check_c_abi.py= compares that list, the version numbers and the built
+library. [[file:../howto/native_packages.org][Native packages and downstream bindings]] shows a
+consumer that calls =GPR_ABI_CHECK()=.
+
+* Related pages
+
+- [[file:../getting-started/installation.org][Install GPRidge]]: the routes and prerequisites.
+- [[file:../howto/engine_plugins.org][Use an rgpot engine plugin]]: how the plugin libraries are found.
+- [[file:bindings/abis.org][Native ABIs, Rust crates and data formats]]: the plugin ABIs that GPRidge implements and the file formats.
+- [[file:build_options.org][Build options]]: =use_rgmin=, =use_readcon=, =use_readcon_db= and the other switches.

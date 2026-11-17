@@ -1,17 +1,56 @@
 #+TITLE: Cap'n Proto configuration schema
-#+OPTIONS: toc:nil num:nil
+#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
 
 #+begin_export rst
 Cap'n Proto configuration schema
 ================================
 #+end_export
 
-=gprn --config= reads one configuration in two encodings: a TOML file, or a
-binary Cap'n Proto message of =schema/params.capnp=. The TOML loader builds
-the same message, so both pass through one reader. =gprd= keeps its own
-dimer schema, =schema/gprd_params.capnp=.
+gpridge has two Cap'n Proto schemas. =schema/params.capnp= is the unified
+schema that =gprn --config= reads, as a TOML file or as a binary message.
+=schema/gprd_params.capnp= is the older dimer schema that =gprd= reads
+through =loadParametersFromCapnp=; the
+[[file:../../howto/rpc.org][serialization how-to]] covers it. This page covers
+the unified schema: how =gprn= loads it, the version and evolution rules,
+and the checks that guard them.
 
-* Tutorial: a TOML run with the linear-algebra options
+Both encodings need a build with =-Duse_capnp=true=. The option defaults to
+false. Without it, =gprn --config FILE= prints
+=--config requires a build with use_capnp=true= and exits with status 1.
+
+* Choose an encoding
+
+=gprn= picks the encoding from the file name. A path ending in =.toml=
+(any case) is read as TOML. Any other path is read as a binary Cap'n Proto
+message of =params.capnp=. The TOML loader fills the same message, so both
+encodings pass through one reader, but the two do not combine with the
+command line in the same way.
+
+| Encoding | What the file supplies | Precedence |
+|----------+------------------------+------------|
+| TOML (=run.toml=) | Any key of the tables below. A key that is absent takes the schema default. | The file is applied first and the command line is parsed after it, so an explicit flag replaces the file value. |
+| Binary (=params.bin=) | The =NebParams= block (driver knobs, L-BFGS, trust, reparameterization), the GP-conditioning blocks (HS-SVD and the length-scale prior), the =NebMmf= block, and the =potentialConfig= field (schema version 3). | The covered fields overwrite the command-line flags. The endpoints, the potential name, the model and device, =--nimages=, the GP profile and the uncertainty selection stay on the command line. |
+
+The TOML file may hold the top-level tables =[band]=, =[gp]=,
+=[uncertainty]=, =[acquisition]=, =[trust]=, =[oracle]=, =[run]= and
+=[linalg]=. The loader rejects any other table and any key that its table
+does not list, with a message such as =Unknown configuration key: band.foo=.
+[[file:../config_keys.org][TOML configuration keys]] lists every key, its
+type, the flag that mirrors it and its default, and
+[[file:../configuration.org][Configuration files]] says how to write a file.
+Two limits of the TOML encoding follow from the loader:
+
+- =[band] mode= accepts =standard=, =aie=, =oie=, =gp_aie= and =gp_oie=. It
+  does not accept =gp_local=; pass =--nebmode gp_local= on the command
+  line.
+- A value of the wrong type, a fraction for an integer key, and an integer
+  outside the range of its key are errors.
+
+* Example: a TOML run with the linear-algebra options
+
+The file sets the endpoints, a band of 8 intermediate images in the default
+GP mode, and the three =[linalg]= keys. Each key mirrors a =gprn= flag, given
+in the comments.
 
 #+begin_src toml
 [run]
@@ -28,34 +67,42 @@ threads = 4                          # --linalg-threads
 training_product = "scheme2:fp64"    # --training-product-library
 #+end_src
 
-#+begin_src bash
-gprn --config run.toml --potential lj
+Check what the run will use before you start it. =--dump-cli-args= prints
+every parsed option and exits with status 0:
+
+#+begin_src bash :eval no :why needs-capnp-build
+gprn --config run.toml --potential lj --dump-cli-args | grep -E '^(linalg_|training_product)|^\[startup\] linalg'
 #+end_src
 
-Options on the command line override the file. The startup report shows
-what the run used:
-
 #+begin_example
+linalg_mode=library
+linalg_threads=4
+training_product_library=scheme2:fp64
 [startup] linalg mode=library threads=4
-[training-product] scheme2 fp64 ...
 #+end_example
 
-* Reference
+Without =--dump-cli-args= the same command runs the search.
+=[linalg] mode= accepts =reproducible= (the default) and =library=. An unknown
+mode, or =threads= below 1, is refused when the file loads, with
+=Unknown linalg.mode: NAME= or =linalg.threads must be at least 1=.
+[[file:../../howto/determinism.org][Check run-to-run determinism]] says what
+the two modes change.
 
-** Versions
+* Versions
 
-=InputParameters.schemaVersion= names the schema revision the writer used;
-the TOML loader stamps =currentSchemaVersion=. A message written before the
+=InputParameters.schemaVersion= names the schema revision the writer used.
+The TOML loader stamps =currentSchemaVersion=. A message written before the
 field existed reads as 1. A reader refuses a message whose version is newer
 than its own, with both versions in the error, instead of dropping the new
 fields.
 
-| Version | Change                                                          |
-|---------+-----------------------------------------------------------------|
-|       1 | The schema before =schemaVersion=                               |
-|       2 | =LinearAlgebra.mode=, =threads=, =trainingProductLibrary=       |
+| Version | Change                                                                 |
+|---------+------------------------------------------------------------------------|
+|       1 | The schema before =schemaVersion=                                      |
+|       2 | =LinearAlgebra.mode=, =threads= and =trainingProductLibrary=           |
+|       3 | =InputParameters.potentialConfig=: the oracle's settings as an rgpot =PotentialConfig= |
 
-** Evolution rules
+* Evolution rules
 
 - A field keeps its ordinal and its type for good.
 - A new field takes the next ordinal of its struct and a default that
@@ -64,27 +111,28 @@ fields.
   meaning stays, documented as ignored.
 
 =schema/params.capnp.ordinals= and =schema/gprd_params.capnp.ordinals=
-record every field and enumerant. =test_capnp_evolution_params= and
-=test_capnp_evolution_gprd_params= fail on a renumbered, retyped or removed
-member, and on a new member the record lacks. To record an addition:
+record every field and enumerant. The tests =test_capnp_evolution_params=
+and =test_capnp_evolution_gprd_params= run
+=scripts/check_capnp_evolution.py=, which fails on a renumbered, retyped or
+removed member and on a new member that the record lacks. Run the check on
+the unified schema:
 
-#+begin_src bash
-python scripts/check_capnp_evolution.py --write schema/params.capnp schema/params.capnp.ordinals
-git diff schema/params.capnp.ordinals    # only added lines
+#+begin_src bash :expect "params.capnp: [0-9]+ members match params.capnp.ordinals"
+cd "$GPRIDGE_ROOT"
+python3 scripts/check_capnp_evolution.py schema/params.capnp schema/params.capnp.ordinals
 #+end_src
 
-** The =[linalg]= table
+To record an addition, run the script with =--write= and inspect the diff.
+It must hold only added lines:
 
-| Key                | Schema field                          | Values                               |
-|--------------------+---------------------------------------+--------------------------------------|
-| =mode=             | =LinearAlgebra.mode=                  | =reproducible= (default), =library=  |
-| =threads=          | =LinearAlgebra.threads=               | at least 1; absent keeps the default |
-| =training_product= | =LinearAlgebra.trainingProductLibrary= | =scheme2:...= or a library path      |
+#+begin_src bash :eval no :why modifies-the-tree
+python3 scripts/check_capnp_evolution.py --write schema/params.capnp schema/params.capnp.ordinals
+git diff schema/params.capnp.ordinals
+#+end_src
 
-An unknown =mode= or a =threads= below 1 is refused when the file loads.
+* Potentials over RPC
 
-** Potentials over RPC
-
-The potential protocol (=Potentials.capnp=, =potserv=) belongs to rgpot;
-gpridge consumes it through the rgpot subproject and the engine ABI. See
-[[file:../../howto/rpc.org][RPC]].
+The potential protocol (=Potentials.capnp= and the =potserv= server) belongs
+to rgpot. gpridge uses the protocol's =PotentialConfig= schema, which is why
+a build with =use_capnp=true= also builds rgpot with =with_rpc=true=. The
+serialization how-to describes what gpridge does with potentials.
