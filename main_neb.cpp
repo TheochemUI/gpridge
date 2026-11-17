@@ -5450,6 +5450,8 @@ static int runGprn(int argc, char** argv)
                   << oracle_summary.hyperparameter_refits
                   << "  (fixed-theta posterior refreshes="
                   << oracle_summary.fixed_theta_refreshes << ")\n";
+        const auto census_flags = std::cout.flags();
+        const auto census_precision = std::cout.precision();
         std::cout << std::setprecision(17);
         std::cout << "Factor census: decompositions="
                   << gpr::FactorCensus::decompositions
@@ -5470,7 +5472,8 @@ static int runGprn(int argc, char** argv)
                   << " objective_wipes=" << gpr::FactorCensus::objective_wipes
                   << " max_abs_eta_delta="
                   << gpr::FactorCensus::max_abs_eta_delta << "\n";
-        std::cout << std::defaultfloat;
+        std::cout.flags(census_flags);
+        std::cout.precision(census_precision);
         // Back-compat one-liner for downstream parsers.
         std::cout << "Oracle calls: " << total_oracle << "  (neb="
                   << oracle_summary.endpoints + oracle_summary.initial +
