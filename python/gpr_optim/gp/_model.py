@@ -57,6 +57,20 @@ class Prediction:
         return float(np.sqrt(max(self.energy_variance, 0.0)))
 
 
+def _rff_feature_count(value: int | str) -> int:
+    """Return the integer sentinel. ``"auto"`` and -1 both mean automatic."""
+    if isinstance(value, str):
+        if value != "auto":
+            raise ValueError(
+                "rff_features must be a non-negative int or 'auto'"
+            )
+        return -1
+    count = int(value)
+    if count < 0:
+        raise ValueError(f"rff_features must be >= 0 or 'auto', got {count}")
+    return count
+
+
 class GaussianProcess(_CALC_BASE):
     """First-class GP surrogate. Acts as an ASE Calculator + a trainable model.
 
@@ -77,9 +91,18 @@ class GaussianProcess(_CALC_BASE):
     psis_deterministic : bool, default True
         Use the deterministic axial-grid PSIS sampler for reproducible
         Laplace-slice corrections.
-    rff_features : int, default 0
+    rff_features : int or ``"auto"``, default 0
         Number of Random Fourier Features for the mean prediction path.
-        Zero disables RFF.
+        Zero disables RFF. A positive count requires
+        ``uncertainty="laplace"``. ``"auto"`` doubles the count until a
+        held-out random-feature posterior matches the exact GP.
+    rff_force_tol_fraction : float, default 0
+        Share of the 0.0514221 eV/Å force tolerance that ``"auto"`` may
+        spend on the force error. 0 derives the share from the deployed
+        gradient noise, so the random-feature error cannot move a
+        converged / not-converged decision outside the band already
+        blurred by one gradient-noise standard deviation. The energy
+        tolerance scales by the same fraction. Ignored for a fixed count.
     hyperparameters : {"scg", "inla"}, default "scg"
         Hyperparameter optimization mode.
     template_atoms : ase.Atoms, optional
@@ -107,7 +130,8 @@ class GaussianProcess(_CALC_BASE):
         use_delta: bool = False,
         psis: Optional[bool] = None,
         psis_deterministic: bool = True,
-        rff_features: int = 0,
+        rff_features: int | str = 0,
+        rff_force_tol_fraction: float = 0.0,
         hyperparameters: str = "scg",
         template_atoms=None,
         gpr_params: Optional[dict] = None,
@@ -117,7 +141,7 @@ class GaussianProcess(_CALC_BASE):
 
         from gpr_optim._api import default_gpr_parameters
 
-        rff_count = int(rff_features)
+        rff_count = _rff_feature_count(rff_features)
         hopt = hyperparameters.lower().replace("_", "-")
         if chain is not None and (
             uncertainty is not None
@@ -125,6 +149,7 @@ class GaussianProcess(_CALC_BASE):
             or psis is not None
             or not psis_deterministic
             or rff_count != 0
+            or rff_force_tol_fraction != 0.0
             or hopt != "scg"
         ):
             raise ValueError(
@@ -138,6 +163,7 @@ class GaussianProcess(_CALC_BASE):
             psis=psis,
             psis_deterministic=psis_deterministic,
             rff_features=rff_count,
+            rff_force_tol_fraction=rff_force_tol_fraction,
             hyperparameters=hyperparameters,
         )
         self._gpr_params = gpr_params or default_gpr_parameters()
@@ -163,6 +189,7 @@ class GaussianProcess(_CALC_BASE):
         psis: Optional[bool],
         psis_deterministic: bool,
         rff_features: int,
+        rff_force_tol_fraction: float,
         hyperparameters: str,
     ):
         from gpr_optim.surrogate import Surrogate
@@ -196,7 +223,10 @@ class GaussianProcess(_CALC_BASE):
         if use_delta:
             chain = chain.delta()
         if rff_features:
-            chain = chain.rff(int(rff_features))
+            chain = chain.rff(
+                "auto" if rff_features < 0 else int(rff_features),
+                force_tol_fraction=rff_force_tol_fraction,
+            )
 
         hopt = hyperparameters.lower().replace("_", "-")
         if hopt == "hyperparameter-inla":

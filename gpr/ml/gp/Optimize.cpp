@@ -3480,6 +3480,16 @@ void GaussianProcessRegression::updateModelWithFullData(
         fitAtomicEnvironmentModel(full_observation, false);
         return;
     }
+    // Automatic selection runs before this rebuild mutates the posterior.
+    // A refusal throws and leaves the previous model in place; a deferral
+    // (fewer than two geometries) keeps the exact path. Fixed counts do
+    // not enter this branch.
+    int selected_features = rff_features_requested_;
+    if (rff_auto_) {
+        const RFFFeatureSelection selection =
+            selectRFFFeatures(full_observation);
+        selected_features = selection.accepted ? selection.features : 0;
+    }
     active_posterior_.reset();
     full_fit_observations_ = full_observation;
 #ifdef GPR_LINALG_SCALAPACK
@@ -3531,32 +3541,64 @@ void GaussianProcessRegression::updateModelWithFullData(
     // posterior well-conditioned (matches the layered-RFF gate). RFF
     // build failure falls through to the exact decompose.
     rff_replaces_exact_ = false;
-    if (rff_features_requested_ > 0 && full_observation.E.size() > 0) {
+    if (selected_features > 0 && full_observation.E.size() > 0) {
         const Eigen::Index n_design =
             full_observation.R.rows() * (1 + full_observation.R.cols());
-        if (n_design >=
-            2 * static_cast<Eigen::Index>(rff_features_requested_)) {
+        if (n_design >= 2 * static_cast<Eigen::Index>(selected_features)) {
             try {
-                buildRFFModel(full_observation, rff_features_requested_);
+                if (rff_auto_)
+                    buildValidatedRFFModel(full_observation, selected_features);
+                else
+                    buildRFFModel(full_observation, selected_features);
                 rff_replaces_exact_ = true;
                 is_decomposed_succesfully = true;
                 if (this->report_level >= 2) {
                     log_man << "Full-data rebuild: RFF replaces exact solve "
                                "(n_design="
                             << n_design
-                            << " >= 2*D_rff=" << 2 * rff_features_requested_
-                            << ", D_rff=" << rff_features_requested_
+                            << " >= 2*D_rff=" << 2 * selected_features
+                            << ", D_rff=" << selected_features
                             << "); dual-kernel eigensolve skipped.\n";
                 }
                 return;
+            } catch (const RFFFeatureSelectionError&) {
+                throw;
             } catch (const std::exception& ex) {
                 rff_replaces_exact_ = false;
                 rff_features_ = 0;
+                rff_standardized_targets_ = false;
+                if (rff_auto_) {
+                    RFFFeatureSelection failed = rff_selection_;
+                    failed.accepted = false;
+                    failed.features = 0;
+                    failed.status = "rejected";
+                    failed.detail =
+                        std::string("RFF feature selection refused after "
+                                    "validation: the chosen model did not "
+                                    "build (") +
+                        ex.what() +
+                        "). No feature count was installed.";
+                    rff_selection_ = failed;
+                    logRFFFeatureSelection(failed);
+                    throw RFFFeatureSelectionError(std::move(failed));
+                }
                 if (this->report_level >= 1) {
                     log_man << "RFF replace build failed: " << ex.what()
                             << "; falling back to exact decompose.\n";
                 }
             }
+        } else if (rff_auto_) {
+            RFFFeatureSelection failed = rff_selection_;
+            failed.accepted = false;
+            failed.features = 0;
+            failed.status = "rejected";
+            failed.detail =
+                "RFF feature selection refused: the validated count is not "
+                "twice overdetermined on the full design. No feature count "
+                "was installed.";
+            rff_selection_ = failed;
+            logRFFFeatureSelection(failed);
+            throw RFFFeatureSelectionError(std::move(failed));
         }
     }
 

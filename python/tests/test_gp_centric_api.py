@@ -97,6 +97,15 @@ def test_surrogate_chain_validation():
     # rff(0) is OK on any chain (it just disables)
     Surrogate.map().rff(0)
     Surrogate.laplace_slice().rff(0)
+
+    automatic = Surrogate.map().rff("auto")
+    assert automatic.rff_features == -1
+    assert automatic.rff_force_tol_fraction == 0.0
+    assert "rffauto" in automatic.label
+    with pytest.raises(ValueError):
+        Surrogate.map().rff("auto", force_tol_fraction=1.0)
+    with pytest.raises(ValueError):
+        Surrogate.map().rff("many")
     chain = Surrogate.laplace_slice().psis(deterministic=False)
     assert chain.use_psis_laplace is True
     assert chain.use_psis_deterministic is False

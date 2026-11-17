@@ -27,7 +27,7 @@ gp = GaussianProcess(
     psis=True,                 # PSIS correction inside the Laplace-slice path
     psis_deterministic=True,   # reproducible axial-grid PSIS sampler
     use_delta=True,            # analytical INLA-Delta variance
-    rff_features=512,          # 0 disables the RFF mean path
+    rff_features=512,          # 0 disables; "auto" selects the count
     hyperparameters="inla",    # "scg" or "inla"
 )
 

@@ -120,7 +120,8 @@ The loader rejects a fraction, an infinity, a NaN or a number outside the range 
 |-----+------+-----------+---------+---------|
 | ~mode~ | string: ~laplace~, ~laplace-slice~, ~laplace_slice~, ~eb~, ~svgd~, ~bma~, ~map~ | ~--uncertainty-mode~ | ~map~ (when unset) | One of ~map~, ~laplace~, ~laplace-slice~ (or ~laplace_slice~), ~eb~, ~svgd~, ~bma~. Unknown non-null values exit with an error. |
 | ~variance_arm~ | string: ~psis~, ~psis-random~, ~psis_random~, ~delta~, ~delta-method~, ~delta_method~, ~none~, ~psis-deterministic~, ~psis_deterministic~ | none | ~psis-deterministic~ | Variance arm of the Laplace posterior: ~psis-deterministic~, ~psis~ (random draws; also ~psis-random~), ~delta~ (also ~delta-method~) or ~none~. Replaces the ~--use-psis-laplace~, ~--use-psis-deterministic~ and ~--use-delta-method~ triplet. |
-| ~rff_features~ | integer | ~--rff-features~ | 0 | Random Fourier Features count; 0 disables the RFF model. |
+| ~rff_features~ | integer | ~--rff-features~ | 0 | Random Fourier Features count; 0 disables the RFF model; auto selects the count by held-out validation against the exact GP. |
+| ~rff_force_tol_fraction~ | float | ~--rff-force-tol-fraction~ | 0 | Fraction of the 0.0514221 eV/A force tolerance allowed as random-feature force error. 0 derives it from the gradient noise so the error cannot move a converged decision. |
 | ~accept_tau~ | float | ~--variance-accept-tau~ | 0.0 | Absolute variance-acceptance threshold. |
 | ~accept_tau_relative~ | float | ~--variance-accept-tau-relative~ | -1.0 | Relative variance-acceptance threshold; negative keeps the ~OCINEBConfig~ default. |
 | ~inner_unc_relative~ | float | ~--inner-unc-relative~ | 0.0 | Relative variance halt threshold for inner relaxation. Off by default: it broke 112 of 136 inner relaxations on the hardest Baker cell, which converges without it. |

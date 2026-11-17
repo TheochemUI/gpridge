@@ -47,6 +47,7 @@
 #include "BayesianModelAveraging.h"  // for BMAPrediction (out-param of runBMAGrid)
 #include "ModeRefitPolicy.h"
 #include "ObservationAcquisition.h"
+#include "RFFFeatureSelection.h"
 #include "RFFModel.h"  // RFFModel for the layered RFF predict path
 #include "gp/PairLocalKernel.h"
 #include "gpr/Enums.h"
@@ -1891,18 +1892,56 @@ public:
         return rff_model_.isBuilt();
     }
 
-    /// Configure the layered RFF predict path. D_rff > 0 enables;
-    /// optimize() rebuilds the RFF model on the full observation
-    /// after each successful SCG fit (matches the LaplacePosteriorStamp
-    /// invalidation policy: theta_MAP changes -> rebuild). 0 disables
-    /// (default; bit-identical to main).
+    /// Configure the layered RFF predict path. D_rff > 0 enables a fixed
+    /// count and clears automatic selection. optimize() rebuilds the RFF
+    /// model on the full observation after each successful SCG fit. 0
+    /// disables (default; bit-identical when automatic selection is off).
     void setRFFFeaturesRequested(int D_rff) noexcept
     {
         rff_features_requested_ = D_rff;
+        rff_auto_ = false;
     }
     [[nodiscard]] int getRFFFeaturesRequested() const noexcept
     {
         return rff_features_requested_;
+    }
+
+    /// Opt-in choice of the feature count. `force_tol_fraction` of 0
+    /// derives the fraction from the deployed gradient noise; any other
+    /// value must lie in [0, 1). The default stays off, so a model that
+    /// never calls this keeps the fixed-count path bit-identical.
+    void enableRFFFeatureSelection(double force_tol_fraction = 0.0)
+    {
+        if (!std::isfinite(force_tol_fraction) || force_tol_fraction < 0.0 ||
+            force_tol_fraction >= 1.0) {
+            throw std::invalid_argument(
+                "rff force tolerance fraction must be in [0, 1)");
+        }
+        rff_force_tol_fraction_ = force_tol_fraction;
+        rff_features_requested_ = 0;
+        rff_features_ = 0;
+        rff_replaces_exact_ = false;
+        rff_standardized_targets_ = false;
+        rff_auto_ = true;
+    }
+    [[nodiscard]] bool rffFeatureSelectionAuto() const noexcept
+    {
+        return rff_auto_;
+    }
+    [[nodiscard]] double rffForceTolFraction() const noexcept
+    {
+        return rff_force_tol_fraction_;
+    }
+    /// Choose D on `observation` without installing it. The production
+    /// cap is `kRFFValidationMemoryCapBytes`. A smaller cap is only a
+    /// test of the refusal path.
+    [[nodiscard]] RFFFeatureSelection selectRFFFeatures(
+        const Observation& observation,
+        std::uint64_t memory_cap_bytes = kRFFValidationMemoryCapBytes);
+    [[nodiscard]] const RFFFeatureSelection& rffFeatureSelection()
+        const noexcept
+    {
+        return rff_selection_;
     }
 
     /// Explicit mode selection. It outranks the optimization_alg string of
@@ -3853,6 +3892,8 @@ private:
         bool use_training_geometry_handle = true;
         int rff_features_requested = 0;
         UncertaintyMode uncertainty_mode = UncertaintyMode::MAP;
+        bool rff_auto = false;
+        double rff_force_tol_fraction = 0.0;
     };
     std::optional<BaseKernelExecutionConfig> base_kernel_execution_config_;
     bool profile_predict_mean_ = false;
@@ -4581,6 +4622,24 @@ private:
     RFFModel rff_model_;
     int rff_features_ = 0;  // 0 = exact GP (default; bit-identical to main)
     int rff_features_requested_ = 0;  // user-requested D_rff; rebuild trigger
+    // Opt-in held-out choice of D. Off by default; the fixed-count path
+    // does not read these.
+    bool rff_auto_ = false;
+    double rff_force_tol_fraction_ = 0.0;
+    // Set only by the automatic installer, which trains the feature model
+    // in standardized output coordinates. Fixed counts leave this false
+    // and calculatePotentialRFF is unchanged.
+    bool rff_standardized_targets_ = false;
+    RFFFeatureSelection rff_selection_;
+    void rffObservationNoise(double& energy_noise, double& gradient_noise) const;
+    [[nodiscard]] Observation rffResidualObservation(
+        const Observation& training_data) const;
+    [[nodiscard]] Observation rffStandardizedResidual(
+        const Observation& training_data, double& energy_noise,
+        double& gradient_noise) const;
+    void rffUnstandardizePrediction(Observation& prediction) const;
+    void buildValidatedRFFModel(const Observation& training_data, int features);
+    void logRFFFeatureSelection(const RFFFeatureSelection& report);
     // Set in updateModelWithFullData when the design crosses the RFF
     // cutoff (n_design >= 2*D_rff): the exact dual-kernel eigensolve is
     // replaced by the RFF Bayesian-linear-regression model, which then
