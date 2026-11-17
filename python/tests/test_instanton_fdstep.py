@@ -1,18 +1,10 @@
 """Finite-difference Hessians, the ECnoise estimate and the five-point step."""
 
-import os
-import sys
 
 import numpy as np
 import pytest
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = [
-    os.path.join(HERE, ".."),
-    os.path.join(HERE, "..", "gpr_optim", "instanton", "spectral"),
-]
-
-from gpr_optim.instanton import fdstep  # noqa: E402
+from gpr_optim.instanton import fdstep
 
 
 def _sextic(a):

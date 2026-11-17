@@ -1,19 +1,11 @@
 """Rank of the rigid-mode bases of the spectral instanton for linear and bent molecules."""
 
-import os
-import sys
 
 import numpy as np
 import pytest
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = [
-    os.path.join(HERE, ".."),
-    os.path.join(HERE, "..", "gpr_optim", "instanton", "spectral"),
-]
-
-from gpr_optim.instanton.spectral.cc_galerkin import numerical_rank, rigid_generators_cc  # noqa: E402
-from gpr_optim.instanton.spectral.spectral import _eckart_basis  # noqa: E402
+from gpr_optim.instanton.spectral.cc_galerkin import numerical_rank, rigid_generators_cc
+from gpr_optim.instanton.spectral.spectral import _eckart_basis
 
 MASSES = np.repeat([15.999, 12.011, 15.999], 3)
 LINEAR = np.array([[0.0, 0.0, -2.2], [0.0, 0.0, 0.0], [0.0, 0.0, 2.2]])
