@@ -1,1 +1,0 @@
-The installed-library smoke test no longer puts the compiler's C++ runtime directory on the shell's library path. Built examples still receive it when their RPATH does not already locate that libstdc++.
