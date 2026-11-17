@@ -99,10 +99,6 @@ every test with its suite, and =--suite NAME= selects one.
 Run a single test by name, for example
 =meson test -C builddir test_kernel_properties --print-errorlogs=.
 
-The CMake build (=CMakeLists.txt=) is a partial build. It lists fewer source
-files than =meson.build=, so use meson for development and for any test run.
-=ctest= applies only to a CMake build tree.
-
 *** Python bindings
 
 #+begin_src bash :eval no :why builds an editable install into the python environment

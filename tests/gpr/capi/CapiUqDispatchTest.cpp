@@ -262,22 +262,6 @@ TEST(CapiUqDispatch, FortranBindCTypesMatchCAbi)
     EXPECT_NE(src.find("spring_constant = 5.0d0"), std::string::npos);
 }
 
-TEST(CapiUqDispatch, CMakeListsMatchesMesonLibraryVersionAndSources)
-{
-    const std::string src = readRepoFile("CMakeLists.txt");
-    if (src.empty()) GTEST_SKIP() << "CMakeLists.txt not at source root";
-    const std::string version = mesonProjectVersion();
-    ASSERT_FALSE(version.empty()) << "meson.build not at source root";
-    EXPECT_NE(src.find("project(gpr_optim VERSION " + version + " "),
-              std::string::npos)
-        << "CMakeLists.txt project() version differs from meson.build "
-        << version;
-    EXPECT_NE(src.find("gpr/ml/gp/Predict.cpp"), std::string::npos);
-    EXPECT_NE(src.find("gpr/neb/OCINEBController.cpp"), std::string::npos);
-    EXPECT_NE(src.find("gpr/neb/oie/AcquisitionPolicy.cpp"), std::string::npos);
-    EXPECT_NE(src.find("gpr/ParameterDefaults.cpp"), std::string::npos);
-}
-
 TEST(CapiUqDispatch, ConfigurationDocDoesNotCiteRemovedCusolverGetenv)
 {
     const std::string src = readRepoFile("docs/configuration.md");

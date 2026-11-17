@@ -52,7 +52,7 @@ table.
 | HDF5 (C library and headers)                        | default =use_hdf5=true=                     | =-Duse_hdf5=false= removes it.                                                                                                                                                          |
 | Fortran compiler (gfortran)                         | the drivers (default =with_drivers=auto= on a top-level build) | IRA, which the drivers need, is a Fortran library. rgpot builds its Fortran potentials whenever it finds a Fortran compiler (its =with_fortran_pots= option is =auto=), and a comment in =pixi.toml= states that =gprd= does not link without them (CuH2). =-Dwith_drivers=disabled= makes the compiler optional. |
 | Eigen                                               | every build                                 | Found through its CMake package (=Eigen3::Eigen=) when installed, otherwise built from the =subprojects/eigen= wrap. No system install is required.                                                     |
-| CMake                                               | optional                                    | Meson uses it to look up dependencies that ship CMake packages. The root =CMakeLists.txt= is a separate, partial build (see the CMake section below).                                         |
+| CMake                                               | optional                                    | Meson uses it to look up dependencies that ship CMake packages and to build the vendored IRA subproject. |
 | Python 3.11 or newer, NumPy, nanobind 2.0 or newer, meson-python 0.17 or newer | the Python module            | =requires-python= and =[build-system] requires= in =pyproject.toml=. NumPy has no declared floor.                                                                                       |
 | MPI and ScaLAPACK, or SLATE                         | =-Dlinalg_backend=scalapack= or =slate=     | The other backends and the libraries they need are in [[file:../reference/build_options.org][Build options]].                                                                          |
 | pixi 0.81 or newer                                  | the pixi routes                             | =requires-pixi= in =pixi.toml=.                                                                                                                                                         |
@@ -325,16 +325,11 @@ Add the build directory to =PATH= or call =builddir/gprn= when the drivers are
 not installed. The [[file:quickstart.org][quickstart]] runs a complete band search
 next.
 
-* CMake
+* CMake package
 
-The =CMakeLists.txt= at the repository root is a partial, hand-maintained
-build, and Meson is the supported one. It defines =gprd= but no =gprn= target.
-It does not list =gpr/OptimAbi.cpp= or the 18 files under =gpr/quantum/=, which
-=meson.build= compiles into the library, and no workflow configures it.
-
-The CMake package that =meson install= writes (=gpr_optimConfig.cmake=) is
-separate and is checked in CI: =packaging/native/cmake= builds a consumer
-against it. Use =find_package(gpr_optim CONFIG)= as shown in
+=meson install= writes a CMake package (=gpr_optimConfig.cmake=), which is
+checked in CI: =packaging/native/cmake= builds a consumer against it. Use
+=find_package(gpr_optim CONFIG)= as shown in
 [[file:../howto/native_packages.org][Native packages and downstream bindings]].
 
 * Troubleshooting
