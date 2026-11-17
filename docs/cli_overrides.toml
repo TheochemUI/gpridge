@@ -561,6 +561,10 @@ meaning = "Variance arm of the Laplace posterior: `psis-deterministic`, `psis` (
 reason = "The key collapses three flags into one enumeration."
 verify = ["managers/io/TomlConfigLoader.cpp::// Collapses the --use-psis-laplace / --use-psis-deterministic /"]
 
+[config.key."uncertainty.rff_features"]
+type = 'integer or `"auto"`'
+verify = ["managers/io/TomlConfigLoader.cpp::if (text->get() != \"auto\")"]
+
 [config.key."acquisition.kind"]
 note = "The loader and `--acquisition` both accept `max_force`."
 verify = ["managers/io/TomlConfigLoader.cpp::if (s == \"max_force\") return gpr::schema::AcquisitionType::MAX_FORCE;", "main_neb.cpp::if (s == \"max_force\") return gpr::neb::AcquisitionType::MaxForce;"]
