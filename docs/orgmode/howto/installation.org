@@ -221,6 +221,7 @@ value of the linalg variant together with mpi.
 spack spec gpridge
 spack spec gpridge +mpi
 spack install --test=root gpridge@develop
+spack test run gpridge
 #+end_src
 
 The default spec uses Eigen 3.4, HDF5 1.12 or newer built without MPI,
@@ -229,7 +230,8 @@ flexiblas and netlib values of the blas variant select the other
 providers. The hdf5, drivers, python, rgmin and anneal variants follow
 the Meson options of the same names. The rgmin variant needs Rust 1.88
 or newer and a libclang that bindgen can load (=LIBCLANG_PATH=). The
-installed smoke test runs =gprn= on the Lennard-Jones pentamer from
+=spack test run gpridge= command checks =gprd= and =gprn= with =--help=,
+then runs =gprn= on the Lennard-Jones pentamer from
 [[file:../tutorials/gprn_lj_pentamer.org][the first gprn band]].
 
 linkcell, minimage, rgmin, anneal, rgpot, readcon-core, readcon-db and

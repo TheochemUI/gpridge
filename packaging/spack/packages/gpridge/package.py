@@ -142,6 +142,9 @@ class Gpridge(MesonPackage):
 
     depends_on("cmake@3.22:", type="build")
     depends_on("meson@1.10:", type="build")
+    # Cargo 1.91 hands C build scripts a fifo jobserver. GNU make 4.3
+    # rejects `--jobserver-auth=fifo:` and aborts those scripts.
+    depends_on("gmake@4.4:", type="build")
     depends_on("git", type="build")
     depends_on("python@3.9:", type="build")
     depends_on("python@3.11:", when="+python", type=("build", "link", "run"))
@@ -186,6 +189,11 @@ class Gpridge(MesonPackage):
         env.set("CARGO_HOME", join_path(self.stage.path, "cargo-home"))
         env.set("CARGO_NET_GIT_FETCH_WITH_CLI", "true")
         env.set("CARGO_BUILD_JOBS", str(make_jobs))
+        # Nested C builds (zlib-ng inside the readcon wraps, IRA) go through
+        # cmake. Ninja is already on PATH and does not parse MAKEFLAGS.
+        env.set("CMAKE_GENERATOR", "Ninja")
+        env.set("CARGO_MAKEFLAGS", "-j{0}".format(make_jobs))
+        self._prefer_openblas_names(env)
         ca = "/etc/ssl/certs/ca-certificates.crt"
         if os.path.isfile(ca):
             env.set("CARGO_HTTP_CAINFO", ca)
@@ -199,6 +207,62 @@ class Gpridge(MesonPackage):
                     "directory that contains libclang.so."
                 )
             env.set("LIBCLANG_PATH", libclang)
+
+    @run_before("meson")
+    def publish_openblas_names(self):
+        """Recreate the OpenBLAS pkg-config names just before configure."""
+        self._prefer_openblas_names(None)
+
+    def _prefer_openblas_names(self, env):
+        """Publish OpenBLAS under the lapack, blas and lapacke names.
+
+        The Spack OpenBLAS install is one shared library. IRA asks
+        pkg-config for lapack, and the optional lapacke probe links
+        ``-llapacke``. A distro lapack.pc that points at a pthread
+        OpenBLAS then fails to link against this threads=none build.
+        """
+        if not self.spec.satisfies("^[virtuals=lapack] openblas"):
+            return
+        libdir = self.spec["openblas"].prefix.lib
+        target = join_path(libdir, "libopenblas.so")
+        # Aliases live in the stage, not in the OpenBLAS prefix. The
+        # optional lapacke probe links -llapacke, and a distro liblapacke.so
+        # would otherwise win.
+        alias = join_path(self.stage.path, "lapack-lib")
+        mkdirp(alias)
+        if os.path.exists(target):
+            for name in ("libblas.so", "liblapack.so", "liblapacke.so"):
+                dest = join_path(alias, name)
+                if not os.path.lexists(dest):
+                    os.symlink(target, dest)
+        pcdir = join_path(self.stage.path, "lapack-pc")
+        mkdirp(pcdir)
+        includedir = self.spec["openblas"].prefix.include
+        version = str(self.spec["openblas"].version)
+        libs = "-L{0} -lopenblas".format(libdir)
+        for name, desc in (
+            ("lapack", "LAPACK from OpenBLAS"),
+            ("blas", "BLAS from OpenBLAS"),
+            ("lapacke", "LAPACKE from OpenBLAS"),
+        ):
+            body = "\n".join(
+                [
+                    "libdir={0}".format(libdir),
+                    "includedir={0}".format(includedir),
+                    "Name: {0}".format(name),
+                    "Description: {0}".format(desc),
+                    "Version: {0}".format(version),
+                    "Libs: {0}".format(libs),
+                    "Cflags: -I${includedir}",
+                    "",
+                ]
+            )
+            with open(join_path(pcdir, name + ".pc"), "w", encoding="utf-8") as handle:
+                handle.write(body)
+        if env is not None:
+            env.prepend_path("PKG_CONFIG_PATH", pcdir)
+            env.prepend_path("LIBRARY_PATH", alias)
+            env.append_flags("LDFLAGS", "-L{0} -Wl,-rpath,{1}".format(alias, libdir))
 
     def _libclang_dir(self):
         env_dir = os.environ.get("LIBCLANG_PATH")
