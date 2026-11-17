@@ -821,7 +821,7 @@ EndpointSpectrum probeVibrationalMinimum(
                 actions.leftCols(columns) * coordinate -
                 theta * (directions.leftCols(columns) * coordinate);
             // Full residual, before the part inside the Krylov subspace is
-            // removed. That norm is the distance from theta to an eigenvalue.
+            // removed. That norm bounds the distance from theta to the spectrum.
             const double residual_norm = residual.norm();
             if (columns >= 2 && std::isfinite(theta) &&
                 std::isfinite(residual_norm) && std::isfinite(resolution)) {

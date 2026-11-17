@@ -50,7 +50,7 @@ changelog management.
   A Sexpat surrogate can supply the Newton curvature.
   Every trial step is still evaluated with true gradients at every node.
   `bench/instanton_gp/run10_case.py` certifies ln κ of malonaldehyde with GFN2-xTB at 100 K against the error budget of a half-ring bead instanton (`bench/instanton_gp/reference_ladder.py`).
-  The wheel does not install the package.
+  The wheel installs the instanton package and its bead and spectral subpackages.
 
 ### Developer
 
