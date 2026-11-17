@@ -222,7 +222,8 @@ prepare-petmad-model = { cmd = "python scripts/prepare_petmad_assets.py --skip-c
 prepare-petmad-assets = { cmd = "python scripts/prepare_petmad_assets.py" }
 
 [feature.python.tasks]
-build = { cmd = "pip install --no-build-isolation -e ." }
+install-cbindgen = { cmd = "bash scripts/install_cbindgen_pixi.sh" }
+build = { cmd = "pip install --no-build-isolation -e .", depends-on = ["install-cbindgen"] }
 test = { cmd = "export GPR_ENGINE_LIBRARY=$(echo $PIXI_PROJECT_ROOT/build/cp*/libgpr_engine.so) && pytest python/tests/ tests/integration/ -v", depends-on = ["build"] }
 test-coverage = { cmd = "export GPR_ENGINE_LIBRARY=$(echo $PIXI_PROJECT_ROOT/build/cp*/libgpr_engine.so) && pytest python/tests/ tests/integration/ --cov=python/gpr_optim --cov-report=term-missing --cov-report=xml:coverage-python.xml --cov-fail-under=100 -v", depends-on = ["build"] }
 bench = { cmd = "nim r -d:release scripts/bench_compare.nim" }
