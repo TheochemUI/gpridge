@@ -1,70 +1,140 @@
 #+TITLE: Native packages and downstream bindings
-#+OPTIONS: toc:nil num:nil title:nil
-
-#+begin_export rst
-Native packages and downstream bindings
-=======================================
-#+end_export
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
 
 Use the installed C library from a program in C, C++, Fortran, Rust, R or
-Julia. Each binding calls the same native implementation. Start with
-[[file:../getting-started/installation.org][Installation]] to build that library, or
-[[file:easybuild.org][EasyBuild]] for a cluster installation.
+Julia. Each binding calls the same native implementation, =libgpr_optim=,
+declared in =gpr/capi/gpr_optim_c.h=. The Fortran, Rust, R and Julia packages
+live in directories of this repository (=fortran/=, =rust/gpr_optim-sys=,
+=r/gpridge=, =julia/GPRidge.jl=) and are built from a checkout against an
+installed library. None of them is on a package registry: CRAN, crates.io and
+the Julia General registry return 404 for them (probed 2026-11-17).
+[[file:../getting-started/installation.org][Install GPRidge]] lists the routes that build the library; this page starts from
+a finished installation.
+
+The blocks below need an installed prefix, a Fortran compiler, R, Julia or a
+Rust toolchain that the documentation test host does not have, so each one is
+marked as not run. The "Checked" notes say what was run and where.
+
+* Build a library-only installation
+
+The consumers need the library, its header, the pkg-config file and the CMake
+package. They do not need the drivers, HDF5, Cap'n Proto, rgmin or anneal. The
+=c-cpp= job of =.github/workflows/native-registries.yml= configures a build that
+way and installs it into a staging root with =tests/cinstall/smoke.sh=:
+
+#+begin_src bash :eval no :why long-build-and-install-outside-the-checkout
+meson setup builddir --prefix="$HOME/.local" --buildtype=release \
+    -Dwith_tests=false -Dwith_drivers=disabled -Dwith_python=false \
+    -Duse_hdf5=false -Duse_capnp=false -Duse_chemfiles=false \
+    -Duse_highs=false -Duse_ceres=false -Duse_openblas=false \
+    -Duse_openmp=false -Duse_mpi=false -Duse_readcon=false \
+    -Duse_readcon_db=disabled -Duse_rgmin=disabled -Duse_anneal=disabled \
+    -Duse_highway=disabled -Duse_featomic=disabled -Duse_stdpar=disabled
+meson compile -C builddir
+meson install -C builddir
+#+end_src
+
+The CI job also passes =-Dsimd_baseline== (empty) so that the library keeps the
+compiler's default instruction set; the block above leaves it out, which keeps
+the =x86-64-v3= default described in [[file:../reference/build_options.org][Build options]]. The build still needs Rust
+(minimage and linkcell call =cargo=), a C++20 compiler, Meson 1.8 or newer and
+LAPACK. The full list is in [[file:../getting-started/installation.org][Install GPRidge]], and
+a build with the drivers installs the same files plus =gprn= and =gprd=.
+
+Checked: the option set above configures in the =python= pixi environment
+(=meson setup= only; the build was not run for this page). The CI job builds
+and installs it on =ubuntu-latest=.
 
 * Select an installation
 
-A development installation provides =gpr/capi/gpr_optim_c.h=,
-=libgpr_optim=, =gpr_optim.pc= and the CMake package =gpr_optimConfig.cmake=.
-Use the header and library from one installation. The commands below run
-from the GPRidge checkout; replace =/path/to/installation= with its prefix.
-If the package installs libraries in =lib64= or =lib/<triplet>=, use that
-directory in place of =lib=.
+An installation provides =include/gpr/capi/gpr_optim_c.h=, =libgpr_optim=,
+=gpr_optim.pc= and the CMake package =gpr_optimConfig.cmake=. Use the header
+and the library from one installation. The pkg-config file and the CMake
+package sit under the library directory, which is =lib=, =lib64= or
+=lib/<triplet>= (=lib/x86_64-linux-gnu= on Debian and Ubuntu). The pkg-config
+file locates its prefix relative to itself (=${pcfiledir}=), so a moved prefix
+still works when =PKG_CONFIG_PATH= names the directory that holds
+=gpr_optim.pc=.
 
-#+begin_src bash
+#+begin_src bash :eval no :why needs-an-installed-prefix
 gpr_prefix=/path/to/installation
-export PKG_CONFIG_PATH="$gpr_prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+pc=$(find "$gpr_prefix" -name gpr_optim.pc -print -quit)
+export PKG_CONFIG_PATH="$(dirname "$pc")${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 pkg-config --modversion gpr_optim
 pkg-config --variable=c_abi_major gpr_optim
 pkg-config --variable=c_abi_minor gpr_optim
 #+end_src
 
-The commands print the software version and the two C ABI components.
-Compare compatibility through =GPR_ABI_CHECK()= in a compiled C caller.
-It checks the loaded library against the header, including ABI additions.
-The loader must locate the library before the ABI check can run.
+The three commands print the software version, the C ABI major and the C ABI
+minor, each on its own line. Compatibility is decided by =GPR_ABI_CHECK()= in a
+compiled C caller: it accepts a library with the same major and a minor at or
+above the caller's header. A library that the loader cannot find fails before
+that check runs.
 
-Keep the dependencies installed with =libgpr_optim=. On an HPC system,
-load its toolchain module before running a consumer; see
-[[file:hpc.org][HPC environments]] for runtime paths and compiler compatibility.
+Checked: the commands were run against a =meson install --destdir= tree of a
+default build on an Ubuntu host, and printed the software version, =1= and the
+ABI minor of =gpr/capi/gpr_optim_c.h=.
+
+Keep the dependencies installed with =libgpr_optim=. On an HPC system, load
+its toolchain module before running a consumer; [[file:hpc.org][Run on an HPC cluster]] covers
+runtime paths and compiler compatibility.
 
 * C and C++
 
-The [[file:../reference/bindings/c.org][C API tutorial]] compiles a complete
-Muller-Brown band against the installed pkg-config package. For a smaller
-installation check, build =packaging/native/cmake/=. Its C program calls
-=GPR_ABI_CHECK()= and prints the loaded software version and ABI.
+=packaging/conda/smoke.c= is a complete C caller. It calls =GPR_ABI_CHECK()=
+and prints the version. Compile it with the pkg-config flags and run it with the
+library directory on the loader path:
 
-#+begin_src bash
+#+begin_src bash :eval no :why needs-an-installed-prefix
+libdir=$(pkg-config --variable=libdir gpr_optim)
+cc packaging/conda/smoke.c $(pkg-config --cflags --libs gpr_optim) -lm -o smoke_capi
+LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ./smoke_capi
+#+end_src
+
+#+begin_example
+gpr_optim <version>
+#+end_example
+
+Checked: this ran against the tree described above with the host =cc= (clang
+18). Without the =LD_LIBRARY_PATH= setting the program stops with
+=error while loading shared libraries: libgpr_optim.so: cannot open shared
+object file=.
+
+For CMake, =packaging/native/cmake/= builds a consumer that resolves
+=find_package(gpr_optim REQUIRED CONFIG)=, links the imported target
+=gpr_optim::gpr_optim= and calls =GPR_ABI_CHECK()=. The target carries the
+include path and the link requirements, and the package sets
+=gpr_optim_VERSION=, =gpr_optim_C_ABI_MAJOR= and =gpr_optim_C_ABI_MINOR=.
+
+#+begin_src bash :eval no :why needs-an-installed-prefix
 cmake -S packaging/native/cmake -B build/native-consumer \
     -DCMAKE_PREFIX_PATH="$gpr_prefix"
 cmake --build build/native-consumer
 build/native-consumer/gpridge_abi_check
 #+end_src
 
-The example records the selected library directory in its build runtime
-path, so its executable can locate that installation when launched.
-CMake resolves =find_package(gpr_optim REQUIRED CONFIG)= and the imported
-target =gpr_optim::gpr_optim=. That target carries the installed include
-path and link requirements. The C header also accepts C++ callers.
+#+begin_example
+gpr_optim <version>, C ABI <major>.<minor>
+#+end_example
+
+Checked: with the =python= pixi environment's CMake and compiler, and
+=-Dgpr_optim_DIR=<prefix>/lib/x86_64-linux-gnu/cmake/gpr_optim= in place of
+=CMAKE_PREFIX_PATH=, the build ran and printed the line above. The same
+=CMAKE_PREFIX_PATH= command, with the system CMake and compiler, found the
+package; its link step then failed (see the table below). The C header also
+accepts C++ callers.
 
 * Fortran and fpm
 
-The Fortran module is distributed as source because =.mod= files depend
-on the compiler. The fpm package builds =fortran/gpr_optim.f90= and links
-the installed C library. The command below uses a Linux installation;
-on another platform use its dynamic loader's library search mechanism.
+The Fortran module is distributed as source, because =.mod= files depend on the
+compiler. =fpm.toml= builds =fortran/gpr_optim.f90= and links the installed C
+library (=link = ["gpr_optim", "stdc++"]=). The archive is =libgpridge= and its
+native dependency is =libgpr_optim=. =fpm= needs the library directory on
+=LIBRARY_PATH= at build time and on =LD_LIBRARY_PATH= at run time. The block
+uses a Linux installation; on another platform use that platform's search
+mechanism.
 
-#+begin_src bash
+#+begin_src bash :eval no :why needs-fpm-and-an-installed-prefix
 gpr_libdir=$(pkg-config --variable=libdir gpr_optim)
 export LIBRARY_PATH="$gpr_libdir${LIBRARY_PATH:+:$LIBRARY_PATH}"
 export LD_LIBRARY_PATH="$gpr_libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
@@ -73,28 +143,77 @@ fpm test
 fpm install --prefix "$PWD/build/fpm-prefix"
 #+end_src
 
-The tests exercise the GP model and the molecular, local and periodic
-band interfaces. The installed fpm archive is =libgpridge=; its native
-dependency is =libgpr_optim=. Use the same Fortran compiler when consuming
-the installed module. See [[file:../reference/bindings/fortran.org][Fortran]]
-for callback interfaces, array layout and error handling.
+=fpm test= runs four programs: =fortran_gpr=, =fortran_local_band=,
+=fortran_neb_muller_brown= and =fortran_periodic_band= (listed in =fpm.toml=).
+Use the same Fortran compiler when you consume the installed module. See
+[[file:../reference/bindings/fortran.org][Fortran]] for the callback interfaces, the array layout and the error handling.
 
-* Rust, R and Julia
+Checked: by reading =fpm.toml=. =fpm= is not installed on the host that ran this
+page. The =fortran-fpm= job of =native-registries.yml= runs =fpm build=,
+=fpm test= and =fpm install=.
 
-The [[file:../reference/bindings/rust.org][Rust binding]] generates declarations
-with bindgen. The [[file:../reference/bindings/r_julia.org][R and Julia bindings]]
-wrap native handles and expose errors in their host languages. Build these packages from the directories in this checkout. Check the
-package registry for availability when choosing a registry installation.
+* Rust
+
+=rust/gpr_optim-sys= generates declarations from the C header with bindgen and
+links the installed library. Its =build.rs= asks pkg-config for =gpr_optim=
+0.6.0 or newer; when that fails it reads =GPR_OPTIM_LIBDIR= (the library
+directory) and =GPR_OPTIM_INCLUDE= (the include directory or the header path).
+bindgen needs libclang; set =LIBCLANG_PATH= when it is outside the system
+search path. [[file:../reference/bindings/rust.org][Rust binding]] gives the commands and the ownership rules.
+
+* R and Julia
+
+=r/gpridge= and =julia/GPRidge.jl= call the C API. They do not implement the
+searches and they do not rebuild the C++ library. They link the same installed
+=libgpr_optim= that =fpm= links and that =find_package(gpr_optim)= imports.
+=libgpr_optim= loads =librgpot= from the same directory, so that directory must
+be on =LD_LIBRARY_PATH= for both.
+
+#+begin_src bash :eval no :why needs-R-julia-and-an-installed-prefix
+gpr_libdir=$(pkg-config --variable=libdir gpr_optim)
+export LD_LIBRARY_PATH="$gpr_libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+R CMD INSTALL r/gpridge
+
+# GPR_OPTIM_LIBRARY may name libgpr_optim directly. Otherwise Julia asks
+# pkg-config.
+julia --project=julia/GPRidge.jl -e 'using Pkg; Pkg.test()'
+#+end_src
+
+The R package's =configure= script runs =pkg-config --exists gpr_optim=, writes
+=src/Makevars= from the pkg-config flags, and links =librgpot= from the library
+directory with an rpath. Julia resolves the library from =GPR_OPTIM_LIBRARY=,
+then from pkg-config (=julia/GPRidge.jl/src/library.jl=). A BinaryBuilder
+recipe for a future =GPRidge_jll= is =julia/GPRidge.jl/deps/build_tarballs.jl=;
+Yggdrasil has no =GPRidge= directory (probed 2026-11-17).
+
+Checked: by reading =r/gpridge/configure= and =julia/GPRidge.jl/src/library.jl=.
+R and Julia are not installed on the host that ran this page. The =r-package=
+and =julia-package= jobs of =native-registries.yml= run =R CMD check --as-cran=
+and =Pkg.test()= against an installed prefix.
 
 * Ownership and errors
 
 C output buffers belong to the caller. Each opaque handle has a matching
 destroy operation. Constructors return a null handle on failure;
-status-returning operations return =GPR_SUCCESS= or a negative =GPR_ERR_*=.
-Read =gpr_last_error_message()= and =gpr_last_status()= on the calling
-thread before another C call changes that error state.
+status-returning operations return =GPR_SUCCESS= or a negative =GPR_ERR_*=. Read
+=gpr_last_error_message()= and =gpr_last_status()= on the calling thread before
+another C call changes that error state.
 
-Use one thread at a time per handle. Distinct handles can be used
-concurrently. Set process-wide runtime configuration before starting
-searches. The [[file:../reference/bindings/abis.org][ABI reference]] describes
-external engines and training-product providers.
+Use one thread at a time per handle. Distinct handles can be used concurrently.
+Set process-wide runtime configuration before starting searches. The
+[[file:../reference/bindings/abis.org][ABI reference]] describes the plugin ABIs and the training-product providers, and
+[[file:../reference/native_library_abi.org][Native library ABI checks]] describes the version stamps.
+
+* Troubleshooting
+
+"Reproduced" means the message was produced on the host that ran this page.
+
+| Message or symptom                                                          | Cause                                                                                                                         | Fix                                                                                                   | Status                                                              |
+|-----------------------------------------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------+-------------------------------------------------------------------------------------------------------+---------------------------------------------------------------------|
+| =Could not find a package configuration file provided by "gpr_optim"=       | The package is under =lib/x86_64-linux-gnu= and the consumer's toolchain does not report a library architecture to CMake       | Pass =-Dgpr_optim_DIR=<prefix>/lib/x86_64-linux-gnu/cmake/gpr_optim=, or install with =--libdir=lib= | Reproduced with the =python= pixi environment's CMake and compiler  |
+| =/usr/bin/ld: cannot find -lstdc++= | The CMake package adds =stdc++= to the consumer's link line (=scripts/gpr_optim_cmake.py=), and the linker finds no =libstdc++.so= for the selected compiler | Install the C++ standard library development files for that compiler (on Debian and Ubuntu, the =libstdc++-N-dev= package of the GCC version it selects), or link through pkg-config, whose =Libs= line has no =stdc++= | Reproduced with the system CMake and clang 18, which selected a GCC 14 directory that has no =libstdc++.so= |
+| =error while loading shared libraries: libgpr_optim.so: cannot open shared object file= | The loader does not search the library directory                                                                  | Put the library directory on =LD_LIBRARY_PATH=, or link with an rpath to it                           | Reproduced with the =smoke_capi= program above                      |
+| =gpr_optim.pc was not found. Set PKG_CONFIG_PATH to its directory.=         | The R =configure= script cannot find the pkg-config file                                                                       | Export =PKG_CONFIG_PATH= with the directory that holds =gpr_optim.pc=                                 | Read (=r/gpridge/configure=)                                        |
+| =pkg-config could not find gpr_optim. Set PKG_CONFIG_PATH or GPR_OPTIM_LIBRARY.= | Julia cannot resolve the library                                                                                              | Export =PKG_CONFIG_PATH=, or set =GPR_OPTIM_LIBRARY= to the shared library                            | Read (=julia/GPRidge.jl/src/library.jl=)                            |
+| =gpr_optim-sys needs the installed gpr_optim C library.=                    | =build.rs= found neither pkg-config data nor =GPR_OPTIM_LIBDIR=                                                                 | Export =PKG_CONFIG_PATH=, or set =GPR_OPTIM_LIBDIR= and =GPR_OPTIM_INCLUDE=                           | Read (=rust/gpr_optim-sys/build.rs=)                                |

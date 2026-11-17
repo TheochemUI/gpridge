@@ -1,325 +1,363 @@
-#+TITLE: Installation
-#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+#+TITLE: Install GPRidge
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-#+begin_export rst
-Installation
-============
-#+end_export
+GPRidge is a C++20 library (=libgpr_optim=) with two command-line drivers,
+=gprn= for nudged-elastic-band searches and =gprd= for dimer searches, and a
+Python module (=gpr_optim=). No release is on a package registry yet, so every
+route below builds from a checkout of the source repository. This page lists
+the routes, what each one needs, the commands, and how to check the result.
+Each route states whether its commands were run or only read from the build
+files.
 
-* Two supported environments
+* Choose a route
 
-GPRidge ships two [[https://prefix.dev/][pixi]] manifests. The
-default (top-level ~pixi.toml~) is conda-forge based and works on any
-Linux/macOS box with ~pixi~ installed. The EESSI overlay
-(~eessi/pixi.toml~) offloads the HPC toolchain to
-=/cvmfs/software.eessi.io= and leaves pixi to pin only the packages
-EESSI does not ship.
+The registry status is from probes on 2026-11-17 (an HTTP request for the
+project page of each registry). At that date the GitHub repository
+=TheochemUI/gpridge= was private, so cloning it needs an account with access.
 
-Use the default for portable development and CI. For native HPC builds,
-start with [[file:../howto/hpc.org][the EESSI and stackhands guide]], which covers allocated
-compute, coherent toolchains, scratch filesystems and packed Python
-environments. The overlay pins a separate EESSI 2025.06 environment. See
-[[file:../howto/eessi_overlay.org][EESSI overlay vs. the default pixi environment]]
-for the full comparison, Arch-laptop ~cvmfsexec~ setup (el9 libfuse3
-fix + correct pub key + Stratum-1 URL pool), and the dep-provenance
-matrix.
-For publication-aligned runs, use [[file:reproducing.org][the reproducing guide]] and its
-linked preprint ([[https://arxiv.org/abs/2611.20591][arXiv:2611.20591]]).
+| Route                                        | What it builds                                                         | Platform                                                          | Status                                                                                       |
+|----------------------------------------------+------------------------------------------------------------------------+-------------------------------------------------------------------+----------------------------------------------------------------------------------------------|
+| Pixi environment and Meson                | =gprn=, =gprd=, =libgpr_optim=, optional Python module                  | Linux x86-64 only (the manifest declares one platform: =linux-64=, glibc 2.28) | CI builds the documentation examples this way (=docbuilder.yml=)                                  |
+| Meson with your own toolchain              | the same                                                               | CI builds the drivers on Linux x86-64 (=c-cpp.yml=) and nowhere else | CI: =c-cpp.yml=                                                                              |
+| pip from a source checkout                 | Python module =gpr_optim=, no drivers                                  | Linux and macOS (the platforms of the wheel job)                  | Configured in =pyproject.toml=; the =install_sdist= job of =wheels.yml= installs an sdist this way |
+| Prebuilt wheel                               | Python module =gpr_optim=, no drivers                                  | CPython 3.11 to 3.13 on Linux x86-64 and aarch64 (manylinux_2_28), macOS arm64 and x86-64 | Built by CI, not published: PyPI returns 404 for =gpr_optim=                                 |
+| Conda recipe                               | =libgpr_optim=, pkg-config and CMake packages, Python module, no drivers | Linux (the variants file sets a glibc 2.28 sysroot)               | Local =rattler-build= recipe, built without upload by =native-registries.yml=; conda-forge returns 404 |
+| [[file:../howto/easybuild.org][EasyBuild generator]]                        | an easyconfig for one tagged source archive                            | HPC systems with EasyBuild                                         | Generator in =easybuild/=; no CI job; no =GPRidge= easyconfig in =easybuild-easyconfigs= (probed)       |
+| [[file:../howto/eessi_overlay.org][EESSI overlay]]                              | the library and drivers against the EESSI software stack               | Linux x86-64 with =/cvmfs/software.eessi.io= (the overlay manifest declares =linux-64=) | In the tree; no CI job                                                                       |
+| Spack recipe                               | the library, optionally drivers and Python module                      | Linux                                                             | Recipe in =packaging/spack=; =develop= version only; no CI job; no =gpridge= package in =spack-packages= (probed) |
+
+Other registries return 404 for the project as well: conda-forge, CRAN
+(=gpridge=), crates.io (=gpr_optim-sys=), and the Julia General registry and
+Yggdrasil (no =GPRidge= directory). The R, Julia, Fortran and Rust packages in
+this repository are built from checkout directories against an installed
+library; [[file:../howto/native_packages.org][Native packages and downstream bindings]] shows how.
+
+For publication-aligned runs, use [[file:../howto/reproducing.org][the reproducing guide]]
+and the preprint, [[https://arxiv.org/abs/2611.20591][arXiv:2611.20591]].
 
 * Prerequisites
-GPRidge uses [[https://prefix.dev/][pixi]] for reproducible dependency management.
 
-** C++ Library
-Requires:
-- C++20 compiler
-- Eigen >= 3.4
-- meson >= 1.10
-- CMake >= 3.22 for the CMake build; optional dependencies can require a newer version
+Every Meson route needs the rows marked "every build". An option in the last
+column removes the requirement it names, at the cost stated in the second
+table.
 
-** Python Bindings
-Requires:
-- Python >= 3.11
-- numpy >= 2.0
-- nanobind >= 2.10
+| Requirement                                         | Needed for                                  | Source and how to avoid it                                                                                                                                                              |
+|-----------------------------------------------------+---------------------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| C++20 compiler                                      | every build                                 | =cpp_std=c++20= in =meson.build=. No minimum compiler version is declared. The pixi =python= and =scalapack= environments ask for GCC 14 or newer.                                          |
+| Meson 1.8 or newer, Ninja                           | every build                                 | =meson_version: '>=1.8.0'= in =meson.build=. =pyproject.toml= requires =meson>=1.8=. =pixi.toml= asks for Meson 1.10.1 or newer.                                                         |
+| Rust 1.88 or newer, with =cargo= on =PATH=          | every build                                 | =linkcell= and =minimage= call =find_program('cargo')= unconditionally. rgmin, readcon-core and readcon-db declare =rust-version = "1.88"=, and the CI jobs install Rust 1.88.0. No option removes it.                |
+| =git= and network access                            | every build from a checkout                 | Meson clones the =subprojects/*.wrap= sources at pinned revisions and Cargo downloads crates from crates.io, while configuring and building. |
+| LAPACK                                              | every build                                 | With the default =use_openblas=false=: FlexiBLAS or reference LAPACK, which supplies =dsyevr_= and =dsbevd_=, or configure stops. With =-Duse_openblas=true=: OpenBLAS found by Meson's =dependency('openblas')=. |
+| libclang                                            | default =use_rgmin=enabled=                 | bindgen runs in rgmin's =highs= cargo feature (default =rgmin_features=capi,highs=). Set =LIBCLANG_PATH= to the directory holding =libclang.so=. =-Duse_rgmin=disabled -Duse_anneal=disabled= removes it. |
+| cbindgen 0.29 or newer                              | default =use_anneal=enabled=                | =subprojects/anneal/meson.build= requires =>=0.29.0=. =scripts/install_cbindgen_pixi.sh= installs 0.29.4. =-Duse_anneal=disabled= removes it.                                           |
+| HDF5 (C library and headers)                        | default =use_hdf5=true=                     | =-Duse_hdf5=false= removes it.                                                                                                                                                          |
+| Fortran compiler (gfortran)                         | the drivers (default =with_drivers=auto= on a top-level build) | IRA, which the drivers need, is a Fortran library. rgpot builds its Fortran potentials whenever it finds a Fortran compiler (its =with_fortran_pots= option is =auto=), and a comment in =pixi.toml= states that =gprd= does not link without them (CuH2). =-Dwith_drivers=disabled= makes the compiler optional. |
+| Eigen                                               | every build                                 | Found through its CMake package (=Eigen3::Eigen=) when installed, otherwise built from the =subprojects/eigen= wrap. No system install is required.                                                     |
+| CMake                                               | optional                                    | Meson uses it to look up dependencies that ship CMake packages. The root =CMakeLists.txt= is a separate, partial build (see the CMake section below).                                         |
+| Python 3.11 or newer, NumPy, nanobind 2.0 or newer, meson-python 0.17 or newer | the Python module            | =requires-python= and =[build-system] requires= in =pyproject.toml=. NumPy has no declared floor.                                                                                       |
+| MPI and ScaLAPACK, or SLATE                         | =-Dlinalg_backend=scalapack= or =slate=     | The other backends and the libraries they need are in [[file:../reference/build_options.org][Build options]].                                                                          |
+| pixi 0.81 or newer                                  | the pixi routes                             | =requires-pixi= in =pixi.toml=.                                                                                                                                                         |
+| uv                                                  | contributors                                | The =dev= dependency group and =[tool.uv]= in =pyproject.toml= (build isolation off for =gpr_optim=) serve =uv sync=; =uvx prek= runs the pre-commit hooks; the wheel jobs install with =uv pip=. No route on this page requires it. |
 
-* Building
+Options that remove a requirement, and what they cost:
 
-** With pixi (recommended)
-#+begin_src bash
-git clone https://github.com/TheochemUI/gpridge.git
+| Option                                           | Removes                                      | Cost                                                                                       |
+|--------------------------------------------------+----------------------------------------------+--------------------------------------------------------------------------------------------|
+| =-Dwith_drivers=disabled=                        | Fortran compiler, IRA, =gprn=, =gprd=        | Library and Python module only. =-Dwith_tests=true= rejects it.                            |
+| =-Duse_hdf5=false=                               | HDF5                                         | No HDF5 logs.                                                                              |
+| =-Duse_anneal=disabled=                          | cbindgen                                     | No anneal stage before the local GP fit.                                                   |
+| =-Duse_rgmin=disabled -Duse_anneal=disabled=     | libclang, cbindgen                           | GP parameter fitting and dimer steps use the C++ compatibility solvers (option text in =meson_options.txt=). Rust is still required. |
+
+Meson feature options take =enabled=, =disabled= or =auto=; boolean options
+take =true= or =false=. =meson_options.txt= gives the type of each option,
+and [[file:../reference/build_options.org][Build options]] lists them all.
+
+Platform notes:
+
+- The default =simd_baseline= is =x86-64-v3= (AVX2 and FMA, Haswell and Zen 1
+  and later, per the option text). On an older x86-64 CPU pass
+  =-Dsimd_baseline=x86-64-v2= or an empty value (=-Dsimd_baseline==) to keep the
+  compiler default. On a CPU family whose compiler rejects the flag, Meson
+  warns and builds at the default instruction set.
+- The pixi manifest solves for Linux x86-64 only. There is no pixi route on
+  macOS or aarch64.
+- CI builds macOS wheels. It builds no drivers and no pixi environment on macOS.
+- Windows is not built. The Rust subprojects name Unix shared libraries.
+
+* Build with pixi and Meson
+
+Use this route on Linux x86-64 when you want the drivers. The default pixi
+environment (=pixi shell=) has Meson, Ninja, CMake, Eigen, HDF5, OpenBLAS,
+Highway, Cap'n Proto and chemfiles, but no compiler, no Rust and no libclang.
+The =python= environment adds GCC, G++ and gfortran 14 or newer, nanobind,
+meson-python and pip. Rust 1.88 or newer and libclang must come from the host
+in that environment. A host without them can use the =scalapack= environment
+instead. It carries Rust, libclang 20 or 21, Ninja and the same compilers, sets
+=LIBCLANG_PATH= and the bindgen sysroot arguments on activation
+(=scripts/activate_bindgen.sh=), and also installs OpenMPI, ScaLAPACK and
+PyTorch from the CPU wheel index (a large download).
+
+#+begin_src bash :eval no :why long-build-from-a-clone
+git clone --branch develop https://github.com/TheochemUI/gpridge.git
 cd gpridge
+pixi run -e python install-cbindgen
+pixi run -e python meson setup builddir
+pixi run -e python meson compile -C builddir gprn gprd
+#+end_src
 
-# Build and test C++
-pixi shell
-meson setup builddir -Dwith_tests=true
-meson compile -C builddir
-meson test -C builddir
+=install-cbindgen= runs =scripts/install_cbindgen_pixi.sh=, which puts cbindgen
+0.29.4 into the environment (copied from the host if the version matches,
+otherwise =cargo install --locked --root $CONDA_PREFIX=, which needs Rust). The
+task exists in the =python= and =scalapack= environments only. The build writes =builddir/gprn=,
+=builddir/gprd= and =builddir/libgpr_optim.so=.
+The drivers read =.con= structure files through readcon-core, which
+=-Duse_readcon= (default =true=) enables, so the commands above need no
+extra flag for them.
 
-# Build and test Python bindings
+To add the Python module in the same environment:
+
+#+begin_src bash :eval no :why long-build-from-a-clone
 pixi run -e python build
-pixi run -e python test
 #+end_src
 
-** Manual C++ build
+The task depends on =install-cbindgen= and runs =pip install --no-build-isolation
+-e .=. The editable install builds in =build/cp<version>=, where =<version>=
+is the Python tag of the environment, and rebuilds when the module is imported
+after a source change. Run Python with =pixi run -e python python script.py=
+or =pixi shell -e python=.
 
-The Linux ~scalapack~ environment includes the C/C++ toolchain and libclang
-required by rgmin's HiGHS bindings. Activate it with ~pixi shell -e scalapack~
-or run commands with ~pixi run -e scalapack~. The activation script supplies
-~LIBCLANG_PATH~ and the compiler's sysroot and standard include directory
-through ~BINDGEN_EXTRA_CLANG_ARGS~. It preserves an explicit libclang path
-and appends any additional Clang arguments supplied by the caller.
+Checked: this tree was configured and compiled in the =python= environment
+with a host Rust and libclang, and =install-cbindgen= ran here and exited 0.
+The documentation job of =.github/workflows/docbuilder.yml= builds the
+examples with the same environment on =ubuntu-latest=.
 
-For a manually provisioned toolchain, install libclang and make the same
-compiler headers visible to bindgen before configuring a build with
-~use_rgmin=enabled~.
+* Build with Meson and your own toolchain
 
-#+begin_src bash
-meson setup builddir -Dwith_tests=true
+Use this route when the prerequisites above come from your system or from a
+module environment. Install cbindgen if it is missing:
+
+#+begin_src bash :eval no :why long-build-from-a-clone
+git clone --branch develop https://github.com/TheochemUI/gpridge.git
+cd gpridge
+cargo install --locked --version 0.29.4 cbindgen
+meson setup builddir
 meson compile -C builddir
-meson test -C builddir
 #+end_src
 
-** CMake with rgmin
+=cargo install= puts =cbindgen= in =$CARGO_HOME/bin= (=~/.cargo/bin= by default);
+add that directory to =PATH=. The build type is =release= by default
+(=meson.build=). To build and run the test suite, configure with
+=-Dwith_tests=true= and run =meson test -C builddir=.
 
-CMake can select rgmin with =GPR_OPTIM_USE_RGMIN=ON=. Use the library and
-headers from the revision in =subprojects/rgmin.wrap=. The header directory
-contains =rgmin.h=; the library supplies the matching C interface. Its tensor
-declarations also require =dlpack/dlpack.h=. CMake searches the rgmin include
-directory and its bundled =tests/support= directory. For a separate DLPack
-installation, set =GPR_OPTIM_DLPACK_INCLUDE_DIR= to the directory containing
-=dlpack/=.
+Checked: =.github/workflows/c-cpp.yml= runs =meson setup builddir
+-Dwith_tests=True -Duse_anneal=enabled -Duse_hdf5=True= and =meson compile -C
+builddir= on =ubuntu-latest=, after =scripts/install_cbindgen_pixi.sh= has
+installed cbindgen.
 
-The following example uses dependencies built by Meson in =builddir=:
+** Install into a prefix
 
-#+begin_src bash
-cmake -S . -B build/cmake \
-  -DGPR_OPTIM_USE_RGMIN=ON \
-  -DGPR_OPTIM_BUILD_TESTS=ON \
-  -DGPR_OPTIM_RGMIN_INCLUDE_DIR="$PWD/subprojects/rgmin/include" \
-  -DGPR_OPTIM_RGMIN_LIBRARY="$PWD/builddir/subprojects/rgmin/librgmin.so"
-cmake --build build/cmake --target test_rgmin_objective test_scg
-ctest --test-dir build/cmake --output-on-failure \
-  -R '^(test_rgmin_objective|test_scg)$'
+The R, Julia, Fortran and C consumers need an installed library with its
+pkg-config file and CMake package. Install into a prefix of your choice:
+
+#+begin_src bash :eval no :why installs-outside-the-checkout
+meson setup builddir --prefix="$HOME/.local"
+meson compile -C builddir
+meson install -C builddir
 #+end_src
 
-The objective adapter executable runs 13 tests. With
-=GPR_OPTIM_USE_RGMIN=OFF=, the library uses its built-in solvers. The test
-suite still needs rgmin to exercise the adapter independently, so both
-configurations run those 13 tests.
+The install writes =bin/gprn=, =bin/gprd=, =include/gpr/capi/gpr_optim_c.h=,
+=libgpr_optim.so=, the engine libraries (=libgpr_engine.so=,
+=libgpr_canonical_tiles.so= and others), =libira.so=, =librgpot=,
+=pkgconfig/gpr_optim.pc= and =cmake/gpr_optim/gpr_optimConfig.cmake= under the
+library directory. That directory is Meson's =libdir=: =lib/x86_64-linux-gnu=
+on Debian and Ubuntu, =lib= or =lib64= elsewhere. Add =--libdir=lib= to
+=meson setup= for the plain layout.
 
-** Required rgmin ABI
+Checked: =meson install --destdir= of a finished tree on an Ubuntu host wrote
+the files above under =lib/x86_64-linux-gnu=. The pkg-config and CMake
+consumer checks of [[file:../howto/native_packages.org][Native packages and downstream bindings]] ran against that
+tree.
 
-GPRidge calls the rgmin C ABI of major 1 and needs minor 28 or newer. Minor 27
-declares solver reuse (=rgmin_solver_rebase=, =rgmin_solver_push_pair=,
-=rgmin_solver_pair_count=, =rgmin_solver_search_direction=), scaled conjugate
-gradients with options and the lowest eigenpair; minor 28 makes
-=rgmin_solver_rebase= also reset the step scale and the acceptance window,
-which the persistent MAP session relies on at every warm start. The pinned
-revision in =subprojects/rgmin.wrap= declares minor 36 with layout revision 4.
+* Install the Python module with pip
 
-Three checks enforce this:
-
-- Configure time: both Meson and CMake read =RGMIN_ABI_VERSION_MAJOR= and
-  =RGMIN_ABI_VERSION_MINOR= from the =rgmin.h= they found and stop with the
-  required and the found version when the major differs or the minor is lower.
-- Compile time: =gpr/ml/RgminAbi.h= carries a =static_assert= on the same two
-  numbers.
-- Run time: before the first rgmin call, GPRidge builds the stamp from the
-  compiled-in header, asks the loaded library through =rgmin_abi_compatible=,
-  and compares major and layout revision with =rgmin_abi_stamp()=. A mismatch
-  raises an error naming the header stamp and the library stamp; there is no
-  fallback.
-
-The other native libraries GPRidge calls through a C interface:
-
-| Library      | Build-time check                                  | Run-time check                                            |
-|--------------+---------------------------------------------------+-----------------------------------------------------------|
-| rgmin        | Meson, CMake, =static_assert= (major 1, minor >= 28) | =rgmin_abi_compatible= and =rgmin_abi_stamp()= once       |
-| readcon-core | =static_assert= (major 1, minor >= 0)             | =rkr_abi_version_*= and =rkr_abi_layout_revision()= once  |
-| rgpot-core   | Meson, CMake, =static_assert= (major 1, minor >= 0) | =rgpot_abi_compatible= and =rgpot_abi_stamp()= once, before the first potential is built |
-| rgpot engine | none; the header is vendored                      | =rgpot_engine_abi_version()= against the vendored header  |
-| rgsaddle     | =RGSADDLE_ABI_MAJOR/MINOR= check in =rgsaddle_c_abi.h= | =rgsaddle_abi_stamp= in =RgsaddleClient=         |
-| readcon-db   | =static_assert= (major 1, minor >= 0)             | =rkrdb_abi_compatible= and =rkrdb_abi_version_*= once, before the archive or trace corpus opens |
-
-The rgpot-core stamp covers the C interface that librgpot carries. GPRidge
-loads one rgpot library at run time, =librgpot.so.3=, which holds the core, the
-potential frontends and the C++ classes' out-of-line code; the engine plugins
-(=libuma_engine.so= and the other =rgpot_engine_*= objects) are covered by the
-engine ABI version. The stamp does not cover the layout of rgpot's header-only
-C++ classes that GPRidge compiles into itself (=Potential=, the force
-structures, the potential frontends): those follow the revision pinned in
-=subprojects/rgpot.wrap=, and a library from another revision with the same C
-stamp would not be detected. A layout stamp exported from librgpot, built from
-=sizeof= and =offsetof= of those classes and compared with the same constants
-compiled into the header, would close that gap. A build of rgpot without the
-Rust core ships no =rgpot.h= and no stamp; the rgpot-core check is then absent.
-
-Every run records what was verified. =gprd= and =gprn= print one =[startup] abi= line
-per library at start, and =gprn --dump-cli-args= prints the same lines after the
-arguments: each line gives the stamp of the header, the stamp of the loaded
-library and =verified= or =UNVERIFIED=. A library that is not part of the build
-or that ships no stamp in the configuration (rgpot without the Rust core) is
-listed as =UNVERIFIED= with the reason, and configure prints a warning for it.
-
-** UMA engine library (run-time requirement)
-
-=gprn= and =gprd= reach UMA (=--potential uma|omol=) through the rgpot engine
-plugin =libuma_engine.so= by default, so the library is a run-time requirement
-for UMA. It is found without a flag in a packaged runtime (the install prefix's
-=lib= next to the executable, or the =subprojects/rgpot/CppCore/rgpot/UmaPot=
-directory below it) and in a development build tree; =--engine-dir=,
-=$RGPOT_ENGINE_PATH= and =--potential-library= override the search. When the
-library is not found, the run stops with an error that lists every place it
-looked; it does not fall back to the backend compiled into the binary.
-=--oracle-path direct= selects that backend explicitly for one more release.
-CPMD and CP2K work the same way through =libcpmd_engine.so= and
-=libcp2k_engine.so=; each plugin in turn loads its calculator (=libcpmdc.so=,
-or the libcp2k shim =libcp2kc_rgpot.so= named by =CP2KC_LIBRARY= or
-=RGPOT_CP2K_ENGINE=).
-Potentials without a generic engine on the rgpot side (metatomic, xtb, lj,
-cuh2, mopac, nwchem, skala) keep the compiled-in backend, and the startup
-report says which path the run used.
-
-** EESSI overlay build
-
-On hosts with =/cvmfs/software.eessi.io= available (native or through
-~cvmfsexec~):
-
-#+begin_src bash
-cd eessi
-pixi run bootstrap-eessi               # Arch-laptop cvmfsexec setup (once)
-~/cvmfsexec/cvmfsexec -N software.eessi.io -- bash -l
-cd eessi                               # back inside the cvmfsexec shell
-pixi run probe                         # verify EESSI resolved the microarch
-pixi run setup && pixi run build && pixi run test
+#+begin_src bash :eval no :why long-build-from-a-clone
+python -m pip install .
 #+end_src
 
-See [[file:../howto/eessi_overlay.org][EESSI overlay vs. the default pixi environment]]
-for the full narrative, ldd expectations, and when the overlay's
-microarch tuning actually helps.
+Run it in a checkout, in an environment that has the prerequisites above:
+a C++ compiler, Rust 1.88 or newer, libclang, cbindgen on =PATH=, OpenBLAS
+development files, and network access. The Meson arguments are in
+=[tool.meson-python.args]= of =pyproject.toml=. They build static libraries,
+turn the drivers, HDF5, Cap'n Proto and chemfiles off, turn OpenBLAS and OpenMP
+on, and force every dependency to build from its wrap. The result has the
+Python module and no =gprn= or =gprd=. Build isolation downloads
+=meson-python=, =meson= and =nanobind= from the package index.
+
+A pip build from a checkout uses the default =simd_baseline=, which is
+=x86-64-v3= on x86-64. The wheel jobs pass =-Dsimd_baseline== (empty) through
+=[tool.cibuildwheel.config-settings]= to keep the compiler default.
+
+CI builds a source distribution with =python scripts/vendor_sdist_deps.py=
+followed by =python -m build --sdist=. The script downloads the wraps and the
+crates that the wheel configuration resolves, so that the sdist installs
+without access to crates.io. The =install_sdist= job installs it on an Ubuntu
+runner after =apt-get install build-essential gfortran cmake ninja-build
+pkg-config libopenblas-dev liblapacke-dev libclang-dev=. The sdist is not
+published either.
+
+Checked: not run for this page, because it is a full source build. The
+=install_sdist= job of =.github/workflows/wheels.yml= installs an sdist and
+runs the smoke test, and the pixi =build= task above uses the same
+configuration as an editable install.
+
+** Prebuilt wheels
+
+=.github/workflows/wheels.yml= builds wheels with cibuildwheel for CPython 3.11,
+3.12 and 3.13 on manylinux_2_28 (x86-64 and aarch64) and macOS (arm64 and
+x86-64). Windows wheels are not built. The =publish= job uploads to PyPI only
+when the repository is public and the ref is a stable =v*= tag (no hyphen).
+The macOS wheels target macOS 14.0 or newer (=MACOSX_DEPLOYMENT_TARGET= in
+=pyproject.toml=) and the Linux wheels glibc 2.28 or newer (manylinux_2_28).
+Nothing has been published, so =python -m pip install gpr_optim= finds no
+distribution.
+
+* Conda recipe
+
+=packaging/conda/recipe.yaml= is a =rattler-build= recipe with a local source
+path. It builds the library, its pkg-config and CMake packages and the Python
+module with the drivers, HDF5, Cap'n Proto, rgmin, anneal, Highway and readcon
+turned off (=packaging/conda/build.sh=). It is for local builds; the file header
+says it is never uploaded.
+
+#+begin_src bash :eval no :why needs-rattler-build-and-a-long-build
+rattler-build build --recipe packaging/conda --channel conda-forge \
+    --output-dir build/rattler-output
+#+end_src
+
+Checked: =.github/workflows/native-registries.yml= runs this command with
+=--output-dir= in the runner's temporary directory, and uploads nothing.
+=rattler-build= was not run for this page.
 
 * Spack
 
-The recipe is not in the Spack builtin repository yet. Register this
-checkout, then install the develop branch. A stable release entry requires
-its immutable tag and verified archive checksum. The =develop= entry
-follows the integration branch and does not select a release candidate.
+The recipe is in =packaging/spack= and is not in the =spack-packages=
+repository. Register the checkout as a Spack repository, then install the
+=develop= version (the recipe has no release version):
 
-#+begin_src bash
+#+begin_src bash :eval no :why needs-spack-and-a-long-build
 git clone --branch develop https://github.com/TheochemUI/gpridge.git
 cd gpridge
 spack repo add packaging/spack
+spack spec gpridge
 spack install gpridge@develop
 #+end_src
 
-A spec with the mpi variant links an MPI library and builds the
-ScaLAPACK backend. Meson rejects an enabled use_mpi option unless the
-linear-algebra backend is ScaLAPACK or SLATE, so the mpi variant on the
-default Eigen backend selects ScaLAPACK. Request SLATE with the slate
-value of the linalg variant together with mpi.
+The default spec uses Eigen 3.4, HDF5 1.12 or newer without MPI, and OpenBLAS
+for the =blas= and =lapack= virtuals. The variants and their Meson options are
+tabulated in =packaging/spack/UPSTREAM_PR.md=. The =+mpi= variant with the
+default =linalg=eigen= builds the ScaLAPACK backend, because Meson rejects
+=use_mpi=true= for any other backend. The =rgmin= variant needs Rust 1.88 or
+newer and a libclang that bindgen can load (=LIBCLANG_PATH= or a system
+=libclang.so=); the recipe installs cbindgen 0.29.4 in its build stage.
 
-#+begin_src bash
-spack spec gpridge
-spack spec gpridge +mpi
+The recipes under =packaging/spack/packages= for linkcell, minimage, rgmin,
+anneal, rgpot, readcon-core, readcon-db and rgsaddle-headers record the pins of
+the =subprojects/*.wrap= files and their patches. The gpridge package does not
+depend on them: it passes =-Dwrap_mode=default= so that Meson fetches the
+pinned sources and applies the wrap patches.
+
+#+begin_src bash :eval no :why needs-spack-and-a-long-build
 spack install --test=root gpridge@develop
 spack test run gpridge
 #+end_src
 
-The default spec uses Eigen 3.4, HDF5 1.12 or newer built without MPI,
-and the OpenBLAS provider of the blas and lapack virtuals. The
-flexiblas and netlib values of the blas variant select the other
-providers. The hdf5, drivers, python, rgmin and anneal variants follow
-the Meson options of the same names. The rgmin variant needs Rust 1.88
-or newer and a libclang that bindgen can load (=LIBCLANG_PATH=). The
-=spack test run gpridge= command checks =gprd= and =gprn= with =--help=,
-then runs =gprn= on the Lennard-Jones pentamer from
-[[file:../tutorials/gprn_lj_pentamer.org][the first gprn band]].
+=spack test run gpridge= runs =gprd --help= and =gprn --help=, then =gprn= on a
+Lennard-Jones pentamer band.
 
-linkcell, minimage, rgmin, anneal, rgpot, readcon-core, readcon-db and
-rgsaddle-headers are not in the Spack builtin repository. Their recipes
-are under =packaging/spack/packages= and record the wrap pins, including
-the patch files those wraps apply. The gpridge package builds those pins
-during Meson configure. It does not depend on the companion recipes:
-rgpot and readcon-core are unconditional subprojects, and several wraps
-apply local patches that an installed copy would skip.
+Checked: by reading =packaging/spack/packages/gpridge/package.py= and
+comparing the companion pins with =subprojects/*.wrap=. Spack was not run for
+this page, and no workflow builds the recipe.
 
-Until the package is merged into
-[[https://github.com/spack/spack-packages][spack-packages]], keep the
-=spack repo add= line. The pull-request text is
-=packaging/spack/UPSTREAM_PR.md=. The software paper cited by the
-package is arXiv:2611.20591.
+* Check the install
 
-* R and Julia
+Run these three checks after any route that builds the Python module or the
+drivers. The first runs a short dimer search on the Muller-Brown surface and
+needs no input files. It imports =gpr_optim=, so run it in the environment
+where the module was installed (=pixi run -e python= for the pixi route).
 
-=r/gpridge= and =julia/GPRidge.jl= call the C API in
-=gpr/capi/gpr_optim_c.h=. They do not implement the searches and they do
-not rebuild the C++ library. They link the same installed =libgpr_optim=
-that =fpm= links and that =find_package(gpr_optim)= imports. The conda
-recipe is separate: it builds that library, its pkg-config file, its
-CMake package, and the Python module.
-
-The install prefix carries =gpr_optim.pc= and the CMake package. On a
-plain layout both are under =lib=; on Debian multiarch they are under
-=lib/<triplet>=. =pkg-config --define-prefix= and =find_package(gpr_optim)=
-follow either layout. =fpm= wants that same libdir on =LIBRARY_PATH= and
-=LD_LIBRARY_PATH=. =libgpr_optim= loads =librgpot= from the libdir, so R
-and Julia need it on =LD_LIBRARY_PATH= as well.
-
-#+begin_src bash
-prefix=$HOME/.local
-pc=$(find "$prefix" -name gpr_optim.pc -print -quit)
-export PKG_CONFIG_PATH="$(dirname "$pc")"
-libdir=$(pkg-config --define-prefix --variable=libdir gpr_optim)
-export LIBRARY_PATH="$libdir${LIBRARY_PATH:+:$LIBRARY_PATH}"
-export LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-
-# fpm links libgpr_optim; it does not rebuild it.
-fpm build && fpm test
-
-R CMD INSTALL r/gpridge
-# GPR_OPTIM_LIBRARY may name libgpr_optim directly. Otherwise Julia uses
-# the same pkg-config entry. A BinaryBuilder recipe for a future
-# GPRidge_jll is julia/GPRidge.jl/deps/build_tarballs.jl.
-julia --project=julia/GPRidge.jl -e 'using Pkg; Pkg.test()'
+#+begin_src bash :requires gpr_optim :expect "Converged: yes"
+python -m gpr_optim.wheel_smoke
 #+end_src
 
-* pip and wheels
+It prints the lines below at the end. =<version>= is the installed package
+version.
 
-The Python package name is =gpr_optim=. From a checkout, the pixi task
-builds an editable install:
+#+begin_example
+Converged: yes
+gpr_optim <version>: Muller-Brown GP-dimer calls=1 energy=-72.2489 stop=force_converged
+#+end_example
 
-#+begin_src bash
-pixi run -e python build
+The drivers print their flag listings when the build works:
+
+#+begin_src bash :needs-bin gprn :expect "--reactant"
+gprn --help
 #+end_src
 
-That task prepares cbindgen 0.29.4 in the environment, then runs
-=pip install --no-build-isolation -e .=. A matching tool on the host is
-copied into the environment; otherwise Cargo installs that pinned version
-with =--locked=. A plain =pip install .= from the same tree needs a C++20
-compiler, a Fortran compiler, CMake, Meson, Ninja, nanobind, Rust and
-cbindgen 0.29 or newer, plus the libraries
-selected by the Meson options. =scripts/vendor_sdist_deps.py= downloads
-the wraps configure uses and vendors their Cargo crates.
-=python -m build --sdist= then writes a source distribution that
-carries those trees, and the wheel build sets =CARGO_NET_OFFLINE=.
-
-=.github/workflows/wheels.yml= builds wheels with cibuildwheel for
-CPython 3.11, 3.12, and 3.13. The platforms are manylinux_2_28 on
-x86_64 and aarch64, and macOS arm64 and x86_64. Windows wheels are not
-built. The wheel configuration in =pyproject.toml= does not pass
-=-Duse_rgpot_uma=true=, so a wheel does not provide =--potential uma=.
-Publishing those wheels to a package index is a separate tag or manual
-job and is not part of this tree.
-
-* Editable install (development)
-#+begin_src bash
-pixi run -e python build   # pip install --no-build-isolation -e .
+#+begin_src bash :needs-bin gprd :expect "--potential"
+gprd --help
 #+end_src
 
-* Pinned linkcell
+=gprn --help= starts with the heading and usage line below. The heading
+carries ANSI color codes, and the usage line shows the name the program was
+started under. =gprd --help= lists every option on one usage line, followed by
+one entry per option.
 
-=subprojects/linkcell.wrap= pins linkcell to revision
-=f930eca29981b5c59f41e29b453b548587dad17a=. That revision's open-cell
-partner stencil depends on the cutoff and the bin edge, and its rows
-are clipped to each frame, so the contact list on a band reuses one
-stencil across images. An older linkcell pin is not this stencil.
+#+begin_example
+gprn -- GP-accelerated NEB chain driver
+
+Usage: gprn --reactant <r.con> --product <p.con> [options]
+#+end_example
+
+Add the build directory to =PATH= or call =builddir/gprn= when the drivers are
+not installed. The [[file:quickstart.org][quickstart]] runs a complete band search
+next.
+
+* CMake
+
+The =CMakeLists.txt= at the repository root is a partial, hand-maintained
+build, and Meson is the supported one. It defines =gprd= but no =gprn= target.
+It does not list =gpr/OptimAbi.cpp= or the 18 files under =gpr/quantum/=, which
+=meson.build= compiles into the library, and no workflow configures it.
+
+The CMake package that =meson install= writes (=gpr_optimConfig.cmake=) is
+separate and is checked in CI: =packaging/native/cmake= builds a consumer
+against it. Use =find_package(gpr_optim CONFIG)= as shown in
+[[file:../howto/native_packages.org][Native packages and downstream bindings]].
+
+* Troubleshooting
+
+"Reproduced" means the message was produced here by the command named.
+"Read" means the message or cause comes from the file named, and the failure
+was not provoked.
+
+| Message or symptom                                                             | Cause                                                                                              | Fix                                                                                                             | Status                                                   |
+|--------------------------------------------------------------------------------+----------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------------+----------------------------------------------------------|
+| =ERROR: Program 'cargo' not found or not executable= (first raised in =subprojects/minimage/meson.build:17=) | Rust is not on =PATH=. The pixi default and =python= environments do not provide it.               | Install Rust 1.88 or newer and put =cargo= on =PATH=, or use the =scalapack= pixi environment.                     | Reproduced with =meson setup= and a =PATH= without cargo |
+| =Value "true" (of type "string") for option "use_highway" is not one of the choices= | A feature option was given =true= or =false=.                                                      | Use =enabled=, =disabled= or =auto=, for example =-Duse_highway=enabled=.                                       | Reproduced with =meson setup -Duse_highway=true=         |
+| =subprojects/anneal/meson.build:31:16: ERROR: Program 'cbindgen' not found or not executable=, preceded by =Program cbindgen found: NO found 0.28.0 but need: '>=0.29.0'= when an older cbindgen is on =PATH= | anneal requires cbindgen 0.29.0 or newer (=find_program('cbindgen', version: '>=0.29.0')=). | =pixi run -e python install-cbindgen=, or =cargo install --locked --version 0.29.4 cbindgen=, or =-Duse_anneal=disabled=. | Reproduced with a stub =cbindgen= that prints 0.28.0, first on =PATH= |
+| =couldn't find any valid shared libraries matching: ['libclang.so', ...]= from the Cargo build of rgmin | bindgen in rgmin's =highs= feature cannot load libclang. | Install libclang development files and export =LIBCLANG_PATH= (the message names this variable). =-Duse_rgmin=disabled -Duse_anneal=disabled= skips rgmin. | Read (the =clang-sys= build script); not provoked |
+| =use_openblas=false needs FlexiBLAS or reference LAPACK for dsyevr_ and dsbevd_.= | The default configuration finds no LAPACK library.                                                 | Install FlexiBLAS or a reference LAPACK development package, or configure with =-Duse_openblas=true=.            | Read (=meson.build=)                                     |
+| Configure stops at the =hdf5= dependency                                       | HDF5 development files are missing and =use_hdf5= is on.                                           | Install HDF5, point =CONDA_PREFIX= at an environment that has it, or pass =-Duse_hdf5=false=.                    | Read (=meson.build=)                                     |
+| =meson.build:1736:4: ERROR: Problem encountered: with_tests=true runs gprd and gprn; drop -Dwith_drivers=disabled= | The test suite needs the drivers and =with_drivers=disabled= was given. | Drop =-Dwith_drivers=disabled= or =-Dwith_tests=true=. | Reproduced with =meson setup -Dwith_tests=true -Dwith_drivers=disabled= |
+| =Could not find a package configuration file provided by "gpr_optim"= from =find_package(gpr_optim CONFIG)= | The install put the CMake package under =lib/x86_64-linux-gnu/cmake/gpr_optim=. CMake searches =lib/<triplet>= only when its toolchain reports a library architecture, and the pixi (conda) compiler does not. | Pass =-Dgpr_optim_DIR=<prefix>/lib/x86_64-linux-gnu/cmake/gpr_optim=, or install with =--libdir=lib=. | Reproduced with the =python= environment's CMake and compiler against a =meson install --destdir= tree |
+| Illegal instruction at start-up on an older x86-64 CPU                         | The default =-march=x86-64-v3= needs AVX2 and FMA.                                                  | Configure with =-Dsimd_baseline=x86-64-v2= or an empty value.                                                    | Read (=meson_options.txt=)                               |
+| =pixi run -e python python -c "import gpr_optim"= takes minutes after a source change | The editable install rebuilds the module on import.                                                | Wait for the rebuild, or set =MESONPY_EDITABLE_SKIP= to the build directory to skip it for one process (the import then fails unless the package is on =PYTHONPATH=). | Read (the meson-python editable loader)                  |
+
+* Related pages
+
+- [[file:quickstart.org][Quickstart]]: a first band search with =gprn= and the built-in =lj= potential.
+- [[file:../reference/build_options.org][Build options]]: every Meson option with its type and default.
+- [[file:../howto/native_packages.org][Native packages and downstream bindings]]: use the installed library from C, C++, Fortran, Rust, R and Julia.
+- [[file:../reference/native_library_abi.org][Native library ABI checks]]: what the build and the start-up report verify.
+- [[file:../howto/engine_plugins.org][Use an rgpot engine plugin]]: UMA, CPMD, CP2K and LAMMPS libraries at run time.
+- [[file:../howto/hpc.org][Run on an HPC cluster]], [[file:../howto/easybuild.org][EasyBuild]] and [[file:../howto/eessi_overlay.org][EESSI overlay]].
