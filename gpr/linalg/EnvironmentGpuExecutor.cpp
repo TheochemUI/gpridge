@@ -57,8 +57,9 @@ EnvironmentGpuExecutor::EnvironmentGpuExecutor(const std::string& library)
 
 EnvironmentGpuExecutor::~EnvironmentGpuExecutor() = default;
 
-void EnvironmentGpuExecutor::assemble(const gpr::detail::EnvironmentPairBatch& batch,
-                                      std::span<double> output) const
+void EnvironmentGpuExecutor::assemble(
+    const gpr::detail::EnvironmentPairBatch& batch,
+    std::span<double> output) const
 {
     if (batch.channel_count <= 0 || batch.left.dimensions <= 0 ||
         batch.right.dimensions <= 0)
