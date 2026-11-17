@@ -201,7 +201,7 @@ public:
      * The distance between configurations C and C' is based on the changes
      * of the inter-atomic distances:
      *
-     * dist(C,C') = sqrt(SUM_ij{[(1/r_ij-1/r_ij')/l_ij]^2}), where r_ij and
+     * dist(C,C') = sqrt(2 SUM_{i<j}{[(1/r_ij-1/r_ij')/l_ij]^2}), where r_ij and
      * r_ij' are the distances between atoms i and j in configurations C and
      * C', respectively, and l_ij is the lengthscale of the corresponding
      * atom pair type.
