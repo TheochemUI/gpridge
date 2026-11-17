@@ -938,3 +938,134 @@ TEST(EndpointConnectivity, ModelHessianSkipsTheConfirmedStencil)
     std::filesystem::remove(record);
     EXPECT_EQ(rejected_text.find("index not measured"), std::string::npos);
 }
+
+// A quadratic pin is positive definite. The vibrational expansion
+// measures the rigid complement, not the Cartesian axes, and a second
+// check at the same bits does not measure it again.
+TEST(EndpointConnectivity, VibrationalMinimumMatchesTheCartesianSign)
+{
+    DoubleWell surface;
+    const Eigen::VectorXd minimum = surface.geometry(surface.left);
+    const auto gradient = [&](const Eigen::VectorXd& x, Eigen::VectorXd& out) {
+        out = surface(x).second;
+        return true;
+    };
+    int cartesian_calls = 0;
+    const auto cartesian = gpr::optim::spectrumAt(
+        minimum, surface.masses, 0.01,
+        [&](const Eigen::VectorXd& x, Eigen::VectorXd& out) {
+            ++cartesian_calls;
+            return gradient(x, out);
+        });
+    ASSERT_TRUE(cartesian.ok);
+    ASSERT_GT(cartesian.lowest, cartesian.resolution);
+    int vibrational_calls = 0;
+    gpr::optim::MinimumSpectrumCache cache;
+    const auto vibrational = gpr::optim::spectrumForMinimumCheck(
+        minimum, surface.masses, 0.01,
+        [&](const Eigen::VectorXd& x, Eigen::VectorXd& out) {
+            ++vibrational_calls;
+            return gradient(x, out);
+        },
+        &cache);
+    ASSERT_TRUE(vibrational.ok);
+    EXPECT_GT(vibrational.lowest, vibrational.resolution);
+    EXPECT_LT(vibrational_calls, cartesian_calls);
+    EXPECT_NEAR(vibrational.lowest, cartesian.lowest, 1e-6);
+    ASSERT_EQ(vibrational.cartesian_lowest.size(),
+              cartesian.cartesian_lowest.size());
+    EXPECT_GT(
+        std::abs(vibrational.cartesian_lowest.dot(cartesian.cartesian_lowest)),
+        1.0 - 1e-6);
+    int repeat_calls = 0;
+    const auto repeat = gpr::optim::spectrumForMinimumCheck(
+        minimum, surface.masses, 0.01,
+        [&](const Eigen::VectorXd& x, Eigen::VectorXd& out) {
+            ++repeat_calls;
+            return gradient(x, out);
+        },
+        &cache);
+    EXPECT_EQ(repeat_calls, 0);
+    EXPECT_EQ(repeat.lowest, vibrational.lowest);
+}
+
+// The deposited reactant is a saddle. Lanczos has to report that
+// negative mode, aligned with the Cartesian stencil's lowest mode.
+TEST(EndpointConnectivity, VibrationalProbeFindsTheDepositedNegativeMode)
+{
+    DepositSaddle surface;
+    const Eigen::VectorXd deposit = surface.geometry(0.0, 0.0);
+    const auto gradient = [&](const Eigen::VectorXd& x, Eigen::VectorXd& out) {
+        out = surface(x).second;
+        return true;
+    };
+    const auto cartesian = gpr::optim::spectrumAt(
+        deposit, surface.masses, 0.01,
+        [&](const Eigen::VectorXd& x, Eigen::VectorXd& out) {
+            return gradient(x, out);
+        });
+    int calls = 0;
+    const auto vibrational = gpr::optim::probeVibrationalMinimum(
+        deposit, surface.masses, 0.01,
+        [&](const Eigen::VectorXd& x, Eigen::VectorXd& out) {
+            ++calls;
+            return gradient(x, out);
+        });
+    ASSERT_TRUE(cartesian.ok);
+    ASSERT_TRUE(vibrational.ok);
+    EXPECT_LT(cartesian.lowest, -cartesian.resolution);
+    EXPECT_LT(vibrational.lowest, -vibrational.resolution);
+    EXPECT_LT(calls, 2 * static_cast<int>(deposit.size()));
+    ASSERT_EQ(vibrational.cartesian_lowest.size(),
+              cartesian.cartesian_lowest.size());
+    EXPECT_GT(
+        std::abs(vibrational.cartesian_lowest.dot(cartesian.cartesian_lowest)),
+        1.0 - 1e-6);
+}
+
+// A dense product that the oracle refuses is not a spectrum. The
+// Cartesian stencil is still the answer.
+TEST(EndpointConnectivity, UnmeasuredVibrationalProductUsesTheCartesianStencil)
+{
+    DoubleWell surface;
+    const Eigen::VectorXd minimum = surface.geometry(surface.left);
+    const auto cartesian = gpr::optim::spectrumAt(
+        minimum, surface.masses, 0.01,
+        [&](const Eigen::VectorXd& x, Eigen::VectorXd& out) {
+            out = surface(x).second;
+            return true;
+        });
+    const auto gradient = [&](const Eigen::VectorXd& x, Eigen::VectorXd& out) {
+        const Eigen::VectorXd delta = x - minimum;
+        int moved = 0;
+        for (Eigen::Index i = 0; i < delta.size(); ++i)
+            if (std::abs(delta(i)) > 0.0) ++moved;
+        if (moved > 1) return false;
+        out = surface(x).second;
+        return true;
+    };
+    const auto resolved = gpr::optim::spectrumForMinimumCheck(
+        minimum, surface.masses, 0.01, gradient);
+    ASSERT_TRUE(cartesian.ok);
+    ASSERT_TRUE(resolved.ok);
+    EXPECT_NEAR(resolved.lowest, cartesian.lowest, 1e-8);
+    EXPECT_GT(
+        std::abs(resolved.cartesian_lowest.dot(cartesian.cartesian_lowest)),
+        1.0 - 1e-8);
+}
+
+TEST(EndpointConnectivity, MinimumChecksCostLessThanTheCartesianStencil)
+{
+    DoubleWell surface;
+    const auto report = gpr::optim::reportEndpointConnectivity(
+        surface.geometry(1.0), surface.masses, 0.005, surface.geometry(0.0),
+        surface.geometry(2.0), surface.numbers,
+        [&](const Eigen::VectorXd& x) { return surface(x); });
+    ASSERT_TRUE(report.connected)
+        << gpr::optim::formatEndpointConnectivity(report);
+    const int cartesian =
+        4 * 2 * static_cast<int>(surface.geometry(0.0).size());
+    EXPECT_LT(report.calls_endpoint_check + report.calls_end_check, cartesian);
+    EXPECT_GT(report.calls_endpoint_check, 0);
+    EXPECT_GT(report.calls_end_check, 0);
+}
