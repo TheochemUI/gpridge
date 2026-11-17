@@ -58,6 +58,11 @@ table.
 | pixi 0.81 or newer                                  | the pixi routes                             | =requires-pixi= in =pixi.toml=.                                                                                                                                                         |
 | uv                                                  | contributors                                | The =dev= dependency group and =[tool.uv]= in =pyproject.toml= (build isolation off for =gpr_optim=) serve =uv sync=; =uvx prek= runs the pre-commit hooks; the wheel jobs install with =uv pip=. No route on this page requires it. |
 
+The Python test extra and the pixi Python environment select the
+=readcon-chemfiles= distribution. It provides the =readcon= import,
+including the CON API and the Chemfiles reader for XYZ and other formats.
+Use this distribution when those readers are required.
+
 Options that remove a requirement, and what they cost:
 
 | Option                                           | Removes                                      | Cost                                                                                       |
