@@ -48,9 +48,8 @@ fn resolves_header_from_pkg_config_include_root() {
     let include_root = TempDir::new();
     let expected = include_root.write_header();
 
-    let actual =
-        header_resolver::resolve_header(&[include_root.path().to_path_buf()], None)
-            .expect("resolve pkg-config header");
+    let actual = header_resolver::resolve_header(&[include_root.path().to_path_buf()], None)
+        .expect("resolve pkg-config header");
 
     assert_eq!(actual, expected);
 }
@@ -92,9 +91,8 @@ fn rejects_missing_explicit_header() {
 fn rejects_missing_pkg_config_header() {
     let include_root = TempDir::new();
 
-    let error =
-        header_resolver::resolve_header(&[include_root.path().to_path_buf()], None)
-            .expect_err("missing pkg-config header must fail");
+    let error = header_resolver::resolve_header(&[include_root.path().to_path_buf()], None)
+        .expect_err("missing pkg-config header must fail");
 
     assert!(error.contains("pkg-config found gpr_optim"));
     assert!(error.contains(&include_root.path().display().to_string()));
@@ -102,8 +100,8 @@ fn rejects_missing_pkg_config_header() {
 
 #[test]
 fn rejects_absent_include_metadata() {
-    let error = header_resolver::resolve_header(&[], None)
-        .expect_err("missing include metadata must fail");
+    let error =
+        header_resolver::resolve_header(&[], None).expect_err("missing include metadata must fail");
 
     assert!(error.contains("without an installed include directory"));
     assert!(error.contains("GPR_OPTIM_INCLUDE"));
