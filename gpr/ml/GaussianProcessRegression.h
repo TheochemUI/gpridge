@@ -1925,9 +1925,6 @@ public:
         }
         rff_force_tol_fraction_ = force_tol_fraction;
         rff_features_requested_ = 0;
-        rff_features_ = 0;
-        rff_replaces_exact_ = false;
-        rff_standardized_targets_ = false;
         rff_auto_ = true;
     }
     [[nodiscard]] bool rffFeatureSelectionAuto() const noexcept

@@ -17,6 +17,7 @@
 #include "gpr/capi/gpr_optim_c.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/RFFFeatureSelection.h"
+#include "gpr/ml/StudentTProcessRegression.h"
 #include "structures/Structures.h"
 
 namespace {
@@ -534,6 +535,132 @@ TEST(RFFFeatureSelection, PlanGuardsLargeDesignOverflowAndConstantColumnBytes)
     EXPECT_GT(uncapped.memory_cap_bytes, 0);
     EXPECT_LE(uncapped.exact_gram_bytes, uncapped.memory_cap_bytes);
 }
+
+TEST(RFFFeatureSelection,
+     RefusalPreservesPreviousModelClearsStaleHessianAndRejectsTP)
+{
+    const gpr::AtomsConfiguration conf = pairConfig();
+
+    // 1. A refused automatic rebuild must leave the previously fitted RFF
+    // posterior intact.
+    gpr::GaussianProcessRegression model;
+    prepare(model, conf);
+    model.enableRFFFeatureSelection(0.0);
+    const gpr::Observation obs64 = harmonicPair(64);
+    model.updateModelWithFullData(obs64);
+    ASSERT_EQ(model.getRFFFeatures(), 8);
+
+    gpr::Observation before;
+    before.R = obs64.R.topRows(1);
+    before.R(0, 3) += 0.02;
+    model.calculatePotentialDispatched(before);
+    ASSERT_TRUE(before.E.allFinite());
+    ASSERT_TRUE(before.G.allFinite());
+
+    model.enableRFFFeatureSelection(1e-15);
+    EXPECT_THROW(model.updateModelWithFullData(harmonicPair(16)),
+                 gpr::RFFFeatureSelectionError);
+    EXPECT_EQ(model.getRFFFeatures(), 8);
+
+    gpr::Observation after;
+    after.R = before.R;
+    model.calculatePotentialDispatched(after);
+    ASSERT_TRUE(after.E.allFinite());
+    ASSERT_TRUE(after.G.allFinite());
+    EXPECT_DOUBLE_EQ(after.E(0, 0), before.E(0, 0));
+    EXPECT_TRUE(after.G.isApprox(before.G, 0.0));
+
+    // 2. Switching an already-trained exact model to RFF at the same row count
+    // must not evaluate prepareMeanHessian against stale exact weights `a`.
+    gpr::GaussianProcessRegression hess_model;
+    prepare(hess_model, conf);
+    const gpr::Observation obs16 = harmonicPair(16);
+    hess_model.updateModelWithFullData(obs16);
+
+    gpr::Observation scaled16 = obs16;
+    scaled16.E *= 3.0;
+    scaled16.G *= 3.0;
+    hess_model.getSexpAtCovarianceFunction().setMagnSigma2(9.0);
+    hess_model.enableRFFFeatureSelection(0.0);
+    hess_model.updateModelWithFullData(scaled16);
+    ASSERT_GT(hess_model.getRFFFeatures(), 0);
+
+    const gpr::Coord query_r = scaled16.R.topRows(1);
+    auto action = hess_model.prepareMeanHessian(query_r);
+    ASSERT_TRUE(static_cast<bool>(action));
+    Eigen::VectorXd dir = Eigen::VectorXd::Zero(6);
+    dir(3) = 1.0;
+    Eigen::VectorXd hv;
+    ASSERT_TRUE(action(dir, hv));
+    constexpr double h = 1e-5;
+    gpr::Observation plus_q, minus_q;
+    plus_q.R = query_r;
+    minus_q.R = query_r;
+    plus_q.R(0, 3) += h;
+    minus_q.R(0, 3) -= h;
+    hess_model.calculatePotentialDispatched(plus_q);
+    hess_model.calculatePotentialDispatched(minus_q);
+    const Eigen::VectorXd fd_hv =
+        (plus_q.G.row(0) - minus_q.G.row(0)).transpose() / (2.0 * h);
+    EXPECT_NEAR(hv(3), fd_hv(3), 5e-3);
+
+    // 3. C API gpr_model_update must not retain appended rows when automatic
+    // selection refuses the retrain.
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_t c_model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(c_model, nullptr);
+    gpr_model_config_t c_cfg = gpr_model_config_defaults();
+    c_cfg.max_iter = 1;
+    c_cfg.report_level = 0;
+    ASSERT_EQ(gpr_model_init(c_model, &c_cfg, atoms), GPR_SUCCESS);
+
+    const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
+        r_init = obs16.R.topRows(4);
+    const Eigen::VectorXd e_init = obs16.E.topRows(4);
+    const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
+        g_init = obs16.G.topRows(4);
+    ASSERT_EQ(gpr_model_train(c_model, r_init.data(), e_init.data(),
+                              g_init.data(), 4, 6),
+              GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_n_observations(c_model), 4);
+
+    ASSERT_EQ(gpr_model_set_rff_features(c_model, -1, 1e-15), GPR_SUCCESS);
+    const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
+        r_more = obs16.R.bottomRows(12);
+    const Eigen::VectorXd e_more = obs16.E.bottomRows(12);
+    const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
+        g_more = obs16.G.bottomRows(12);
+    EXPECT_NE(gpr_model_update(c_model, r_more.data(), e_more.data(),
+                               g_more.data(), 12, 6),
+              GPR_SUCCESS);
+    EXPECT_EQ(gpr_model_n_observations(c_model), 4);
+
+    // 4. Student-t process models are not Gaussian RFF models and must reject
+    // non-zero RFF configurations.
+    gpr_model_t tp_handle = gpr_model_create(GPR_MODEL_TP);
+    ASSERT_NE(tp_handle, nullptr);
+    ASSERT_EQ(gpr_model_init(tp_handle, &c_cfg, atoms), GPR_SUCCESS);
+    EXPECT_EQ(gpr_model_set_rff_features(tp_handle, -1, 0.0),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_set_rff_features(tp_handle, 8, 0.0),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_set_rff_features(tp_handle, 0, 0.0), GPR_SUCCESS);
+
+    gpr_model_destroy(tp_handle);
+    gpr_model_destroy(c_model);
+    gpr_atoms_destroy(atoms);
+
+    gpr::StudentTProcessRegression cpp_tp;
+    prepare(cpp_tp, conf);
+    EXPECT_THROW(
+        {
+            const auto discarded = cpp_tp.selectRFFFeatures(harmonicPair(4));
+            (void)discarded;
+        },
+        gpr::RFFFeatureSelectionError);
+}
+
 
 
 
