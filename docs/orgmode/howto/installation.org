@@ -239,9 +239,12 @@ builds an editable install:
 pixi run -e python build
 #+end_src
 
-That task runs =pip install --no-build-isolation -e .=. A plain
-=pip install .= from the same tree needs a C++20 compiler, a Fortran
-compiler, CMake, Meson, Ninja, nanobind, and Rust, plus the libraries
+That task prepares cbindgen 0.29.4 in the environment, then runs
+=pip install --no-build-isolation -e .=. A matching tool on the host is
+copied into the environment; otherwise Cargo installs that pinned version
+with =--locked=. A plain =pip install .= from the same tree needs a C++20
+compiler, a Fortran compiler, CMake, Meson, Ninja, nanobind, Rust and
+cbindgen 0.29 or newer, plus the libraries
 selected by the Meson options. =scripts/vendor_sdist_deps.py= downloads
 the wraps configure uses and vendors their Cargo crates.
 =python -m build --sdist= then writes a source distribution that
