@@ -120,7 +120,9 @@ def sha256(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def render_recipe(tag: str, archive: str, checksum: str, backend: str) -> str:
+def render_recipe(
+    tag: str, archive: str, checksum: str, backend: str, easyblock: str = "MesonNinja"
+) -> str:
     if not TAG.fullmatch(tag):
         raise ValueError("invalid source tag")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*\.tar\.gz", archive):
@@ -129,6 +131,8 @@ def render_recipe(tag: str, archive: str, checksum: str, backend: str) -> str:
         raise ValueError("invalid source archive checksum")
     if backend not in ("eigen", "scalapack"):
         raise ValueError("unsupported linear algebra backend")
+    if easyblock not in ("MesonNinja", "EB_gpridge"):
+        raise ValueError("unsupported easyblock")
     template = Path(__file__).with_name("GPRidge.eb.in").read_text()
     replacements = {
         "@VERSION@": repr(tag[1:]),
@@ -140,6 +144,9 @@ def render_recipe(tag: str, archive: str, checksum: str, backend: str) -> str:
     }
     for marker, value in replacements.items():
         template = template.replace(marker, value)
+    if easyblock == "EB_gpridge":
+        template = template.replace("easyblock = 'MesonNinja'", "easyblock = 'EB_gpridge'")
+        template += "\npython_bindings = False\ntest_num_processes = 4\n"
     return template
 
 
@@ -159,6 +166,9 @@ def main() -> None:
     parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--repo", type=Path, default=ROOT)
     parser.add_argument("--backend", choices=("eigen", "scalapack"), default="eigen")
+    parser.add_argument(
+        "--easyblock", choices=("MesonNinja", "EB_gpridge"), default="MesonNinja"
+    )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     identity, tree, algorithm = tag_tree(args.repo, args.tag)
@@ -166,7 +176,9 @@ def main() -> None:
     if version != TAG.fullmatch(args.tag)[1]:
         raise ValueError("source tag and Meson project version disagree")
     checksum = sha256(args.archive)
-    recipe = render_recipe(args.tag, args.archive.name, checksum, args.backend).encode()
+    recipe = render_recipe(
+        args.tag, args.archive.name, checksum, args.backend, args.easyblock
+    ).encode()
     manifest = dict(
         identity,
         project_version=version,
@@ -174,6 +186,7 @@ def main() -> None:
         archive=args.archive.name,
         archive_sha256=checksum,
         backend=args.backend,
+        easyblock=args.easyblock,
         recipe_sha256=hashlib.sha256(recipe).hexdigest(),
     )
     write_new(args.output, recipe)
