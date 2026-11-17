@@ -222,6 +222,7 @@ html/
 /docs/build/
 /docs/_build/
 /docs/doctrees/
+/docs/.ox-rst/
 /docs/doxyYoda/
 /docs/doxygen-html/
 /docs/source/**
@@ -235,6 +236,7 @@ html/
 !/docs/source/Doxyfile*.cfg
 !/docs/source/doxyrest-config.lua
 !/docs/source/mainpage.dox
+!/docs/source/namespaces.dox
 !/docs/source/references.bib
 
 # Explicitly ignore the large generated trees (Doxygen + doxyrest output)
