@@ -1,177 +1,583 @@
-#+TITLE: Usage
-#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+#+TITLE: Python usage
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-#+begin_export rst
-Usage
-=====
-#+end_export
+Short recipes for the =gpr_optim= Python package: train and query the
+Gaussian-process surrogate, limit and observe a search, recover from a failing
+oracle, hand a surrogate from a band to a saddle search, and use the low-level
+objects. Every block runs in the documentation test, in order, in one Python
+session, so a block can use the names that earlier blocks define.
 
-* Python Bindings
+For a first search from start to finish, read
+[[file:../tutorials/first_gp_dimer.org][Python API: a first dimer search]]. The classes, errors and termination reasons
+are listed in [[file:../reference/bindings/python.org][Python bindings]]. Install the package as described in
+[[file:../getting-started/installation.org][Installation]].
 
-** ASE-first Gaussian Process
+* Set up
 
-For Python work, start with the ASE-shaped ~GaussianProcess~ wrapper. It is a
-trainable GP and an ASE calculator, so the normal chemistry workflow stays
-=Atoms= based:
-
-#+begin_src python
-from ase import Atoms
-from ase.calculators.emt import EMT
-from gpr_optim.gp import GaussianProcess
-
-atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]], cell=[10, 10, 10])
-atoms.calc = EMT()
-
-gp = GaussianProcess(
-    uncertainty="laplace",     # "map", "laplace", "laplace-slice", "bma", "eb", or "svgd"
-    psis=True,                 # PSIS correction inside the Laplace-slice path
-    psis_deterministic=True,   # reproducible axial-grid PSIS sampler
-    use_delta=True,            # analytical INLA-Delta variance
-    rff_features=512,          # 0 disables; "auto" selects the count
-    hyperparameters="inla",    # "scg" or "inla"
-)
-
-# Add an oracle-evaluated geometry and fit the GP.
-gp.observe(atoms)
-gp.fit()
-
-# Use the GP like any other ASE calculator.
-query = atoms.copy()
-query.positions[1, 0] += 0.1
-query.calc = gp
-
-energy = query.get_potential_energy()
-forces = query.get_forces()
-
-# For acquisition or trust logic, ask for a named prediction object.
-prediction = gp.predict_with_uncertainty(query)
-energy_variance = prediction.energy_variance
-energy_std = prediction.energy_std
-#+end_src
-
-If the oracle values are already available, pass them directly and avoid
-querying the attached calculator:
-
-#+begin_src python
-gp.observe(atoms, energy=-1.23, forces=forces_from_dft)
-gp.fit()
-#+end_src
-
-~GaussianProcess.predict(atoms)~ returns ~(energy, forces)~ for compatibility
-with existing scripts. New uncertainty-aware code should prefer
-~predict_with_uncertainty(atoms)~ because the result names the scalar energy,
-ASE-sign forces, energy variance, force-component variance, and energy standard
-deviation.
-
-** ASE searches
-
-For a saddle search, use =GPDimer= with an ASE calculator, as in
-[[file:../tutorials/first_gp_dimer.org][the first dimer tutorial]].
-For a band between two ASE endpoints, use =GPNEB= or
-=GPNEBSession.from_endpoints=. For a periodic cell with =FixAtoms=,
-use =GPLocalBand=, as in
-[[file:../tutorials/pt111_morse.org][the Pt(111) Morse tutorial]].
-=GaussianProcess= is the surrogate those drivers share, and it is
-itself an ASE calculator.
-
-** Atomic Dimer
-=AtomicDimer= is the low-level compatibility object. New ASE scripts
-use =GPDimer= instead.
-
-#+begin_src python
-import gpr_optim
-
-params = gpr_optim.default_parameters()
-
-dimer = gpr_optim.AtomicDimer()
-#+end_src
-
-The dimer inner relaxation uses a trust gate against observed geometries
-before accepting GP-surface steps. By default this gate uses
-permutation-aware EMD with the fixed GPRD threshold
-~es_threshold = 1.2~. The adaptive GP-NEB/OIE-style schedule is opt-in:
-
-#+begin_src python
-params.update({
-    "es_dist_metric": gpr_optim.DistanceMetricType.EMD,
-    "es_threshold": 1.2,
-    "es_use_adaptive_threshold": True,
-    "es_t_min": 0.15,
-    "es_delta_explore": 0.35,
-    "es_half_life": 50,
-    "es_adaptive_A": 1.3,
-    "es_adaptive_floor": 0.25,
-})
-#+end_src
-
-With adaptive trust enabled, the threshold is capped by
-~max(es_adaptive_floor, es_adaptive_A / sqrt(n_atoms))~ and grows from
-~es_t_min~ by ~es_delta_explore~ over the configured observation
-half-life.
-
-** Low-level Gaussian Process
-
-Use ~GaussianProcessRegression~ directly when code needs the nanobind-bound
-C++ object rather than the ASE wrapper. This layer works with explicit
-~Observation~ and ~AtomsConfiguration~ objects:
+The recipes use two oracles. ASE's EMT calculator gives a copper dimer for the
+surrogate recipes. The search recipes need a potential with a known saddle,
+so they use a double well along the distance \(r\) between two atoms,
+\(V(r) = a\,(r - r_1)^2 (r - r_2)^2\) with \(a = 4\ \mathrm{eV/\AA^4}\),
+\(r_1 = 1\ \mathrm{\AA}\) and \(r_2 = 2\ \mathrm{\AA}\). Its minima are at
+\(r_1\) and \(r_2\) and its saddle point is at \(r = 1.5\ \mathrm{\AA}\) with a barrier of
+\(0.25\ \mathrm{eV}\). The class is the one from the first tutorial.
 
 #+begin_src python
 import numpy as np
+from ase import Atoms
+from ase.calculators.calculator import Calculator, all_changes
+from ase.calculators.emt import EMT
+
 import gpr_optim
+from gpr_optim import (GaussianProcess, GPDimer, GPNEB, GPNEBSession,
+                       GPRidgeError, Surrogate)
 
-n_atoms = 2
-positions = np.array([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]])
 
-atoms_config = gpr_optim.AtomsConfiguration()
-atoms_config.positions = positions
-atoms_config.is_frozen = np.zeros((1, n_atoms), dtype=np.uint8)
-atoms_config.id = np.arange(n_atoms, dtype=np.uint32).reshape(1, n_atoms)
-atoms_config.atomic_nrs = np.array([[29, 29]], dtype=np.int32)
-gpr_optim.initialize_atoms_config(
-    atoms_config,
-    np.zeros(n_atoms, dtype=np.uint32),
-    positions.copy(),
-    actdist_fro=-1.0,
-    n_atom_types=1,
-)
+class DoubleWell(Calculator):
+    implemented_properties = ["energy", "forces"]
 
-# Set up observations
-obs = gpr_optim.Observation()
-obs.R = positions  # (n_obs, 3*n_atoms)
-obs.E = np.array([[0.5]])  # (n_obs, 1)
-obs.G = np.random.randn(1, 3 * n_atoms)  # (n_obs, 3*n_atoms)
+    def __init__(self, a=4.0, r1=1.0, r2=2.0, **kwargs):
+        super().__init__(**kwargs)
+        self.a, self.r1, self.r2 = a, r1, r2
 
-# Configure and train
-params = gpr_optim.default_gpr_parameters()
+    def calculate(self, atoms=None, properties=("energy",),
+                  system_changes=all_changes):
+        super().calculate(atoms, properties, system_changes)
+        d = atoms.positions[1] - atoms.positions[0]
+        r = np.linalg.norm(d)
+        u = (r - self.r1) * (r - self.r2)
+        dv = 2.0 * self.a * u * (2.0 * r - self.r1 - self.r2)
+        f1 = -dv * d / r
+        self.results["energy"] = self.a * u * u
+        self.results["forces"] = np.array([-f1, f1])
 
-gpr = gpr_optim.GaussianProcessRegression()
-gpr.initialize(params, atoms_config)
-gpr.set_hyperparameters(obs, atoms_config)
-gpr.optimize(obs)
 
-# Predict. The low-level result uses gradients; ASE forces are -gradient.
-query_R = np.random.randn(1, 3 * n_atoms)
-energy, gradient = gpr.predict(query_R)
-energy_variance, gradient_variance = gpr.predict_variance(query_R)
+def pair(distance):
+    return Atoms("H2", positions=[[0, 0, 0], [distance, 0, 0]],
+                 cell=[10, 10, 10], pbc=False)
 
-# Configured diagonal jitter, and an owned copy of the posterior weights.
-# The weight length is n_obs * (1 + n_coords). Writing `alpha` does not
-# change the model.
-jitter = gpr.get_jitter()
-alpha = gpr.get_alpha()
+
+def cu2(distance):
+    return Atoms("Cu2", positions=[[0, 0, 0], [distance, 0, 0]],
+                 cell=[10, 10, 10], pbc=False)
+
+
+oracle = DoubleWell()
+emt = EMT()
 #+end_src
 
-** Observation Layout
-Observations use row-major matrices where rows = number of observations:
+* Train a surrogate and query it
 
-| Field | Shape                       | Description                      |
-|-------+-----------------------------+----------------------------------|
-| ~R~   | ~(n_obs, 3 * n_moving)~     | Coordinates of moving atoms      |
-| ~E~   | ~(n_obs, 1)~                | Energies                         |
-| ~G~   | ~(n_obs, 3 * n_moving)~     | Gradients (not forces)           |
+=GaussianProcess= is a trainable model and an ASE calculator. Add oracle
+evaluations with =observe=, fit the hyperparameters with =fit=, and query it
+with =predict=, =predict_with_uncertainty= or as =atoms.calc=.
 
-* C++ API
-The C++ headers are documented in the C++ API section of this site and,
-with inline sources and a tree view, in the standalone
-[[https://theochemui.github.io/gpridge/api-cpp/index.html][doxyYoda tree]].
-=pixi run -e docs docbld= writes both under =docs/build/=.
+** Fit on oracle evaluations
+
+=observe(atoms)= calls =atoms.get_potential_energy()= and =atoms.get_forces()=
+on the geometry, so the oracle must be attached first. The GP stores the
+observation and negates the forces, because the core works with gradients.
+
+#+begin_src python
+gp = GaussianProcess(uncertainty="map")
+for distance in (2.3, 2.6, 3.0):
+    atoms = cu2(distance)
+    atoms.calc = emt
+    gp.observe(atoms)
+print(gp)
+gp.fit()
+print(gp)
+
+query = cu2(2.7)
+prediction = gp.predict_with_uncertainty(query)
+query.calc = emt
+true_energy = query.get_potential_energy()
+true_forces = query.get_forces()
+print(f"GP {prediction.energy:.4f} eV, oracle {true_energy:.4f} eV")
+print(f"largest force error {np.abs(prediction.forces - true_forces).max():.4f} eV/A")
+assert abs(prediction.energy - true_energy) < 0.05
+assert np.abs(prediction.forces - true_forces).max() < 0.1
+#+end_src
+
+#+begin_example
+GaussianProcess(chain='map', n_obs=3, fit=False)
+GaussianProcess(chain='map', n_obs=3, fit=True)
+GP 4.3333 eV, oracle 4.3347 eV
+largest force error 0.0061 eV/A
+#+end_example
+
+=fit= rebuilds the underlying C++ model from all stored observations. After
+=observe= adds a point, call =fit= again before the next query. =is_fit= stays
+=True=, and a query then ignores the new point until =fit= runs.
+
+Use the fitted GP as the calculator of a geometry to read the posterior mean
+through ASE's =get_potential_energy= and =get_forces=:
+
+#+begin_src python
+surrogate_atoms = cu2(2.7)
+surrogate_atoms.calc = gp
+assert abs(surrogate_atoms.get_potential_energy() - prediction.energy) < 1e-9
+assert surrogate_atoms.get_forces().shape == (2, 3)
+#+end_src
+
+Before the first =fit=, a query raises =RuntimeError=. =predict= returns
+=(energy, forces)=, and =predict_with_uncertainty= returns a =Prediction= with
+the same two values plus =energy_variance= (eV\(^2\)), =force_variance=
+(eV\(^2\)/\(\mathrm{\AA}^2\)) and =energy_std= (eV).
+
+** Pass oracle values that already exist
+
+When the energy and forces come from a run you did earlier, pass them to
+=observe=. The GP does not query a calculator in that case, and the geometry
+does not need one. Give =energy= and =forces= together. Passing only one raises
+=ValueError=.
+
+#+begin_src python
+extra = cu2(2.45)
+extra.calc = emt
+extra_energy = extra.get_potential_energy()
+extra_forces = extra.get_forces()
+
+fresh = cu2(2.45)
+gp.observe(fresh, energy=extra_energy, forces=extra_forces)
+gp.fit()
+print(gp.n_observations)
+assert gp.n_observations == 4
+
+try:
+    gp.observe(fresh, energy=extra_energy)
+except ValueError as error:
+    print("ValueError:", error)
+#+end_src
+
+#+begin_example
+4
+ValueError: energy and forces must be supplied together
+#+end_example
+
+** Read the uncertainty
+
+=uncertainty(atoms)= and =get_variance(atoms)= return the predictive variance
+of the energy in eV\(^2\). It is small near the training geometries and grows
+away from them.
+
+#+begin_src python
+near = gp.uncertainty(cu2(2.6))
+far = gp.uncertainty(cu2(4.5))
+print(f"variance at a training point {near:.2e} eV^2, far away {far:.2e} eV^2")
+assert far > 10 * near
+assert gp.get_variance(cu2(4.5)) == far
+#+end_src
+
+#+begin_example
+variance at a training point 1.75e-06 eV^2, far away 2.94e-02 eV^2
+#+end_example
+
+The numbers depend on the fitted hyperparameters, so they change when the
+training set changes. The ordering does not.
+
+** Choose the uncertainty arm
+
+The constructor options select how the GP computes its posterior. The default
+is the maximum a posteriori fit (=uncertainty="map"=). The table lists the
+options. [[file:gp_settings.org][Tune the Gaussian-process surrogate]] explains when each one
+pays off.
+
+| Option               | Values                                          | Default  |
+|----------------------+-------------------------------------------------+----------|
+| =uncertainty=        | ="map"=, ="laplace"=, ="bma"=, ="eb"=, ="svgd"= | ="map"=  |
+| =use_delta=          | =True= adds the INLA-Delta variance correction  | =False=  |
+| =psis=               | PSIS correction inside the Laplace-slice path   | on with ="laplace"= |
+| =psis_deterministic= | deterministic axial-grid PSIS sampler           | =True=   |
+| =rff_features=       | number of random Fourier features, 0 is off, ="auto"= selects the count | =0= |
+| =rff_force_tol_fraction= | share of the force tolerance that ="auto"= may spend, 0 derives it | =0.0= |
+| =hyperparameters=    | ="scg"= or ="inla"=                             | ="scg"=  |
+
+="laplace-slice"=, ="slice"= and ="production"= are accepted spellings of
+="laplace"=. =use_delta=, =psis= and a positive =rff_features= need the Laplace
+arm. A combination the arm cannot honour raises =ValueError=, and so does
+an unknown =uncertainty= name. Instead of the options, pass
+a =Surrogate= (see [[file:../reference/bindings/python.org][Python bindings]]) as =chain=; mixing =chain= with the options raises =ValueError=.
+
+#+begin_src python
+laplace = GaussianProcess(uncertainty="laplace", psis=True,
+                          psis_deterministic=True, use_delta=True,
+                          rff_features=512, hyperparameters="inla")
+print(laplace)
+print(GaussianProcess(chain=Surrogate.laplace_slice().delta()))
+
+for options in ({"uncertainty": "nope"}, {"use_delta": True},
+                {"rff_features": 16}, {"chain": Surrogate.map(),
+                                       "uncertainty": "laplace"}):
+    try:
+        GaussianProcess(**options)
+    except ValueError as error:
+        print("ValueError:", error)
+    else:
+        raise AssertionError(options)
+#+end_src
+
+#+begin_example
+GaussianProcess(chain='lapslice+psis+delta+rff512', n_obs=0, fit=False)
+GaussianProcess(chain='lapslice+psis+delta', n_obs=0, fit=False)
+ValueError: unknown uncertainty mode 'nope'; use 'map', 'laplace', 'bma', 'eb', or 'svgd'
+ValueError: delta() requires Surrogate.laplace_slice() base
+ValueError: rff() requires Surrogate.laplace_slice() base
+ValueError: pass either chain= or uncertainty/use_delta/psis/rff_features/hyperparameters options, not both
+#+end_example
+
+* Limit a search
+
+A =GPDimer= run stops at the first of three conditions: the force criterion, the
+outer-iteration budget =steps=, and the oracle-call budget =max_oracle_calls=.
+=termination_reason= records which one.
+
+#+begin_src python
+dimer = GPDimer(pair(1.35), oracle=oracle,
+                gp=GaussianProcess(uncertainty="map"), verbose=False)
+converged = dimer.run(fmax=0.05, steps=1)
+print(converged, dimer.termination_reason, dimer.oracle_calls)
+assert not converged and dimer.termination_reason == "iteration_budget"
+
+dimer = GPDimer(pair(1.35), oracle=oracle,
+                gp=GaussianProcess(uncertainty="map"), verbose=False)
+converged = dimer.run(fmax=0.05, steps=100, max_oracle_calls=2)
+print(converged, dimer.termination_reason, dimer.oracle_calls)
+assert not converged and dimer.termination_reason == "oracle_budget"
+assert dimer.oracle_calls > 2
+#+end_src
+
+#+begin_example
+False iteration_budget 9
+False oracle_budget 8
+#+end_example
+
+=steps= counts outer iterations of the search, not oracle calls. The oracle
+budget is tested at phase boundaries, and the first phase of this search spends
+8 evaluations, so the second run reports 8 calls although the budget is 2.
+Treat =max_oracle_calls= as a limit that is enforced after the phase in which
+it is crossed. A run that stops on a budget leaves the last mid-point in
+=dimer.atoms=, and =converged= is =False=.
+
+* Handle an oracle that fails
+
+An exception in the oracle surfaces as =InternalError=, a subclass of
+=GPRidgeError= and =RuntimeError=. The message holds the Python traceback of the
+original error, so the cause stays visible. Where the failure happens decides how
+the search reacts.
+
+- At the start geometry the search has nothing to fall back to and raises at
+  once.
+- At a later trial geometry the search rejects the trial and goes on from the
+  last accepted geometry. After more than 8 failures in a row it raises.
+
+#+begin_src python
+class Unreachable(DoubleWell):
+    def calculate(self, atoms=None, properties=("energy",),
+                  system_changes=all_changes):
+        raise RuntimeError("licence server unreachable")
+
+
+class FailsAfterThree(DoubleWell):
+    calls = 0
+
+    def calculate(self, atoms=None, properties=("energy",),
+                  system_changes=all_changes):
+        type(self).calls += 1
+        if type(self).calls > 3:
+            raise RuntimeError("licence server unreachable")
+        super().calculate(atoms, properties, system_changes)
+
+
+for broken in (Unreachable(), FailsAfterThree()):
+    search = GPDimer(pair(1.35), oracle=broken,
+                     gp=GaussianProcess(uncertainty="map"), verbose=False)
+    try:
+        search.run(fmax=0.05, steps=10)
+    except GPRidgeError as error:
+        first_line = str(error).splitlines()[0]
+        print(type(error).__name__, isinstance(error, RuntimeError), "|", first_line[:78])
+        assert "licence server unreachable" in str(error)
+    else:
+        raise AssertionError("the search should have raised")
+#+end_src
+
+#+begin_example
+InternalError True | the oracle failed at the start geometry: Traceback (most recent call last):
+InternalError True | the oracle failed at 9 consecutive trial geometries, past the bound of 8; last
+#+end_example
+
+An oracle that returns a non-finite energy or force at the start geometry also
+raises. The [[file:../reference/bindings/python.org][Python bindings]] page lists every error class.
+
+* Watch the oracle calls
+
+=GPDimer=, =GPNEB= and =GPNEBSession= step once per oracle evaluation, so the
+ASE-style observers act on oracle calls. =attach(function, interval)= calls
+=function= after every =interval=-th evaluation. =nsteps= counts the
+evaluations, and =last_atoms= is a copy of the most recent evaluated geometry
+whose calculator holds that evaluation's energy and forces.
+
+#+begin_src python
+dimer = GPDimer(pair(1.35), oracle=oracle,
+                gp=GaussianProcess(uncertainty="map"), verbose=False)
+seen = []
+dimer.attach(lambda: seen.append(dimer.nsteps), interval=3)
+dimer.run(fmax=0.05, steps=100)
+print(seen, dimer.nsteps, dimer.oracle_calls)
+assert seen == list(range(3, dimer.nsteps + 1, 3))
+assert dimer.nsteps == dimer.oracle_calls
+
+last = dimer.last_atoms
+print(f"{last.get_potential_energy():.4f} eV", last.get_forces().shape)
+#+end_src
+
+#+begin_example
+[3, 6, 9] 11 11
+0.2500 eV (2, 3)
+#+end_example
+
+The same driver writes a log file and a trajectory, and a =with= block closes
+them. [[file:../tutorials/first_gp_dimer.org][The first tutorial]] shows both outputs. The log and trajectory
+energies are the oracle's absolute values. =dimer.energy_eV= is
+relative to the energy at the first oracle call.
+
+* Hand a surrogate from a band to a saddle search
+
+A =GaussianProcess= keeps its observations and fitted hyperparameters. Run a
+=GPNEB= with it, then give the same object to =GPDimer=. The dimer starts from
+what the band measured. =GPNEB= needs its intermediate images to be filled
+first, here with a straight line.
+
+#+begin_src python
+gp = GaussianProcess(uncertainty="map")
+images = [pair(1.0)] + [pair(1.0) for _ in range(5)] + [pair(2.0)]
+band = GPNEB(images, oracle=oracle, gp=gp, climb=True, verbose=False)
+band.interpolate("linear")
+converged = band.run(fmax=0.05, steps=100)
+print(converged, band.oracle_calls, f"{band.barrier_eV:.3f} eV", band.max_energy_image)
+assert converged and abs(band.barrier_eV - 0.25) < 0.01
+
+before = gp.n_observations
+start = band.images[band.max_energy_image]
+dimer = GPDimer(start, oracle=oracle, gp=gp, verbose=False)
+print("fitted before the search:", dimer.warm_started)
+assert dimer.warm_started
+converged = dimer.run(fmax=0.05, steps=100)
+separation = np.linalg.norm(dimer.atoms.positions[1] - dimer.atoms.positions[0])
+print(converged, dimer.oracle_calls, f"{separation:.3f} A", gp.n_observations - before)
+assert converged and abs(separation - 1.5) < 0.01
+assert gp.n_observations == before + dimer.oracle_calls
+#+end_src
+
+#+begin_example
+True 5 0.250 eV 3
+fitted before the search: True
+True 1 1.500 A 1
+#+end_example
+
+=band.max_energy_image= counts the reactant as 0. The band is symmetric, so the
+highest image already sits on the saddle, and the dimer needs one evaluation
+here to confirm it. Read =warm_started= before =run=: the search fits the GP, so it is
+=True= afterwards for every GP.
+
+** Run the band in steps
+
+=GPNEBSession= splits =GPNEB.run= into steps, so code can change the
+configuration between them. =prepare= builds the C++ configuration objects,
+=compute= runs the search and =apply= writes the band into =session.images=.
+=compute= applies the result itself unless it gets =apply=False=.
+
+#+begin_src python
+session = GPNEBSession.from_endpoints(
+    pair(1.0), pair(2.0), 5, oracle=oracle,
+    gp=GaussianProcess(uncertainty="map"), path_method="linear", verbose=False)
+print(session.n_images, session.n_intermediate, session.path_matrix().shape)
+
+prepared = session.prepare(fmax=0.05, steps=100)
+print(type(prepared).__name__, prepared.gpneb_config.conv_tol)
+prepared.gpneb_config.conv_tol = 0.03
+converged = session.compute(prepared=prepared)
+result = session.result
+print(converged, f"{result.barrier_eV:.3f} eV", result.oracle_calls,
+      result.oracle_calls_to_convergence, result.max_energy_image)
+assert converged and abs(result.barrier_eV - 0.25) < 0.01
+#+end_src
+
+#+begin_example
+7 5 (7, 6)
+PreparedGPNEB 0.05
+True 0.250 eV 5 5 3
+#+end_example
+
+=session.result.oracle_calls= includes the final validation pass.
+=oracle_calls_to_convergence= excludes it.
+
+** Use the board settings of the Baker runs
+
+=gpr_optim.baker_board.production_baker_high_level_kwargs()= returns the
+=GPNEB= keyword arguments of the Baker-24 board: the =gprd_zbl= model profile,
+the =max_variance= acquisition and no minimum-mode following.
+
+#+begin_src python
+from gpr_optim.baker_board import production_baker_high_level_kwargs
+
+board = production_baker_high_level_kwargs()
+print(board)
+assert board["model_profile"] == "gprd_zbl" and board["acquisition"] == "max_variance"
+#+end_src
+
+#+begin_example
+{'acquisition': 'max_variance', 'model_profile': 'gprd_zbl', 'use_mmf': False, 'verbose': False, 'use_idpp': True, 'climb': True}
+#+end_example
+
+Pass the dictionary as =GPNEB(images, oracle=..., gp=..., **board)=. The
+=use_idpp= entry has no effect on the path in the Python driver, which searches
+the band it is given. Choose the starting path with =interpolate("idpp")=.
+
+* Tune the dimer trust gate
+
+The functional interface, =gpr_optim.run_dimer=, takes a parameter dictionary.
+The part of it that governs how far a surrogate step may go from measured
+geometries is the =es_*= group. =default_parameters()= holds these values:
+
+#+begin_src python
+params = gpr_optim.default_parameters()
+gate = {key: params[key] for key in sorted(params) if key.startswith("es_")}
+print({key: str(value) for key, value in gate.items()})
+assert gate["es_threshold"] == 1.2 and gate["es_use_adaptive_threshold"] is False
+assert gate["es_dist_metric"] == gpr_optim.DistanceMetricType.EMD
+assert params["disp_max"] == 0.5
+#+end_src
+
+#+begin_example
+{'es_adaptive_A': '1.3', 'es_adaptive_floor': '0.25', 'es_delta_explore': '0.35', 'es_dist_metric': 'DistanceMetricType.EMD', 'es_half_life': '50', 'es_t_min': '0.15', 'es_threshold': '1.2', 'es_use_adaptive_threshold': 'False', 'es_half_life': '50', 'es_threshold': '1.2'}
+#+end_example
+
+The gate compares the distance of a proposed geometry from the nearest
+observation with a threshold. With the default permutation-aware metric
+(=DistanceMetricType.EMD=), the distance is in Å: for each element, the mean
+displacement under the best matching of like atoms, and the largest of those
+means. The threshold follows from the keys:
+
+- With =es_use_adaptive_threshold= off (the default), the threshold is
+  =es_threshold= (1.2 Å), lowered to =disp_max= (0.5 Å by default) when
+  =disp_max= is positive and finite.
+- With it on, the threshold is the smaller of two numbers. The first is
+  \(t_\mathrm{min} + \Delta\,(1 - e^{-n \ln 2 / n_{1/2}})\) with
+  \(t_\mathrm{min}\) = =es_t_min=, \(\Delta\) = =es_delta_explore=,
+  \(n_{1/2}\) = =es_half_life= and \(n\) the number of stored observations. It has
+  grown by half of \(\Delta\) when \(n = n_{1/2}\), and it approaches
+  \(t_\mathrm{min} + \Delta\) only as \(n\) grows. The second is
+  \(\max(\)=es_adaptive_floor=\(,\ \)=es_adaptive_A=\(/\sqrt{N})\) for \(N\) moving
+  atoms. =disp_max= is not read.
+- For the EMD and RMSD metrics, the threshold is then raised to the shortest
+  kernel length scale of the GP when the recent force and energy errors of the
+  model are inside their scales.
+
+The source of these rules is =evaluateInterAtomicTrustDistance= in
+=gpr/AtomicDimer.cpp= and the initialisation in =gpr/AtomicDimerInit.cpp=. The
+function below writes the adaptive formula out for a given observation count. It
+does not call the library.
+
+#+begin_src python
+def adaptive_threshold(n_obs, n_atoms, p):
+    earned = p["es_t_min"] + p["es_delta_explore"] * (
+        1.0 - np.exp(-np.log(2.0) * n_obs / p["es_half_life"]))
+    limit = max(p["es_adaptive_floor"], p["es_adaptive_A"] / np.sqrt(n_atoms))
+    return min(earned, limit)
+
+
+half = adaptive_threshold(params["es_half_life"], 4, params)
+print(f"{adaptive_threshold(0, 4, params):.3f} {half:.3f} "
+      f"{adaptive_threshold(1000, 4, params):.3f}")
+assert abs(half - (params["es_t_min"] + params["es_delta_explore"] / 2)) < 1e-12
+#+end_src
+
+#+begin_example
+0.150 0.325 0.500
+#+end_example
+
+For four atoms the limit is \(\max(0.25, 1.3/2) = 0.65\ \mathrm{\AA}\), so the
+earned value of 0.5 Å at 1000 observations is not capped.
+
+* Use the low-level Gaussian process
+
+=GaussianProcessRegression= is the nanobind-bound C++ model that
+=GaussianProcess= wraps. It takes explicit =Observation= and =AtomsConfiguration=
+objects, and it works with gradients, not forces. The block trains it on five
+points of the double well and predicts a sixth.
+
+#+begin_src python
+params = gpr_optim.default_gpr_parameters()
+atoms_config = gpr_optim.make_atoms_configuration(pair(1.0), gp_params=params)
+
+distances = [1.1, 1.3, 1.5, 1.7, 1.9]
+R = np.zeros((len(distances), 6))
+E = np.zeros((len(distances), 1))
+G = np.zeros((len(distances), 6))
+for row, distance in enumerate(distances):
+    atoms = pair(distance)
+    atoms.calc = oracle
+    R[row] = atoms.positions.reshape(-1)
+    E[row, 0] = atoms.get_potential_energy()
+    G[row] = -atoms.get_forces().reshape(-1)
+
+obs = gpr_optim.Observation()
+obs.R, obs.E, obs.G = R, E, G
+
+model = gpr_optim.GaussianProcessRegression()
+model.initialize(params, atoms_config)
+model.set_hyperparameters(obs, atoms_config)
+model.optimize(obs)
+
+probe = pair(1.6)
+probe.calc = oracle
+energy, gradient = model.predict(probe.positions.reshape(1, -1))
+energy_variance, gradient_variance = model.predict_variance(
+    probe.positions.reshape(1, -1))
+print(energy.shape, gradient.shape, energy_variance.shape, gradient_variance.shape)
+print(f"GP {energy[0, 0]:.4f} eV, oracle {probe.get_potential_energy():.4f} eV")
+assert abs(energy[0, 0] - probe.get_potential_energy()) < 0.01
+assert np.allclose(-gradient.reshape(2, 3), probe.get_forces(), atol=0.01)
+assert not model.failed_optimizer
+
+alpha = model.get_alpha()
+print(model.get_jitter(), alpha.shape)
+assert alpha.shape == (5 * (1 + 6),)
+#+end_src
+
+#+begin_example
+(1, 1) (1, 6) (1, 1) (1, 6)
+GP 0.2301 eV, oracle 0.2304 eV
+1e-05 (35,)
+#+end_example
+
+=get_jitter()= is the configured diagonal jitter, and =get_alpha()= returns an
+owned copy of the posterior weights, whose length is \(n_\mathrm{obs}\,(1 + 3N)\).
+Writing to the copy does not change the model. The core prints a few progress
+lines to standard error while it fits.
+
+** Observation layout
+
+The rows of an =Observation= are observations, and the columns of =R= and =G=
+are the Cartesian coordinates of the moving atoms.
+
+| Field | Shape                    | Unit  | Description                 |
+|-------+--------------------------+-------+-----------------------------|
+| =R=   | =(n_obs, 3 * n_moving)=  | Å     | Coordinates of moving atoms |
+| =E=   | =(n_obs, 1)=             | eV    | Energies                    |
+| =G=   | =(n_obs, 3 * n_moving)=  | eV/Å  | Gradients, not forces       |
+
+ASE forces are the negative of =G=, which the example above applies in both
+directions.
+
+* Related pages
+
+- [[file:../tutorials/first_gp_dimer.org][Python API: a first dimer search]] and
+  [[file:../tutorials/ase_functional_dimer.org][Python API: the functional dimer interface]]: worked searches.
+- [[file:../tutorials/pt111_morse.org][A periodic Pt(111) Morse band]]: =GPLocalBand= on a periodic slab.
+- [[file:engine_integration.org][Engine integrations]]: connect LAMMPS or a Python callback as the oracle.
+- [[file:../reference/bindings/python.org][Python bindings]]: the public classes, errors, termination reasons and the
+  low-level objects.
+- [[file:../reference/bindings/index.org][Language bindings]]: the other bindings and what each supports.

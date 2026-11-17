@@ -1,59 +1,98 @@
-#+TITLE: How to add a new uncertainty arm
-#+AUTHOR: Theochem UI
-#+OPTIONS: toc:nil num:nil
+#+TITLE: How to add an uncertainty arm
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-This how-to walks through adding a new uncertainty quantification arm
-(predict-mean + variance) to =gpr::GaussianProcessRegression=. The
-running example is a hypothetical =FOO= arm that samples theta from a
-custom proposal and averages predictions.
+This page is for developers. It adds one new posterior-uncertainty arm
+(predict-mean and variance) to =gpr::GaussianProcessRegression= and wires
+it through the solver, the two drivers, the configuration schema, the C
+API and the Python package. The running example is a hypothetical =FOO=
+arm. The existing arms are =MAP=, =BMA=, =LAPLACE=, =EB=, =SVGD= and
+=LAPLACE_SLICE=; read =gpr/ml/gp/SVGD.cpp= and =gpr/ml/gp/BMA.cpp= first,
+because they are the smallest complete examples.
+
+The reasons for the arms are in the
+[[file:../explanation/surrogate_loop.org][surrogate loop]] explanation and the
+[[file:../explanation/theory/index.org][theory pages]]. The file split of the
+class is in the
+[[file:../development/design/gp_module_layout.org][GP module layout]].
 
 * Prerequisites
 
-- A checkout configured with =linalg_backend=scalapack=.
-- Access to the d016 scaling fixture used by
-  =scripts/bench_scalapack_real_scaling.sh=.
-- The =gp/= module layout described in
-  =docs/orgmode/development/design/gp_module_layout.org=.
+- A source checkout that builds and passes =meson test= (see the
+  [[file:../getting-started/installation.org][installation page]]).
+- For the benchmark step only: the =scalapack= pixi environment, the PET-MAD
+  checkpoint, and a host with MPI. Step 8 lists them.
+
+* Find every site that switches on the mode
+
+The mode is an =enum class UncertaintyMode= in =structures/Structures.h=,
+and several layers repeat it. List the files that name the newest
+enumerator, =LAPLACE_SLICE=, to see every layer:
+
+#+begin_src bash :expect structures/Structures.h
+cd "$GPRIDGE_ROOT"
+grep -rlI LAPLACE_SLICE --include='*.cpp' --include='*.h' --include='*.py' \
+    --include='*.pyi' --include='*.capnp' --include='*.f90' \
+    structures managers gpr python schema fortran main.cpp main_neb.cpp | sort
+#+end_src
+
+The layers, with what each needs for a new arm:
+
+| Layer                | File                                              | Edit                                                                 |
+|----------------------+---------------------------------------------------+----------------------------------------------------------------------|
+| Enumerator           | =structures/Structures.h=                         | Append =FOO= to =UncertaintyMode=. Do not renumber (step 4).         |
+| Solver               | =gpr/ml/GaussianProcessRegression.h=              | Method declarations (step 1).                                        |
+| Solver               | =gpr/ml/gp/FOO.cpp=, =meson.build=                | Definitions and registration (steps 2 and 3).                        |
+| Solver               | =gpr/ml/gp/Predict.cpp=, =gpr/ml/GaussianProcessRegression.cpp= | A case in each of the two dispatchers (step 4).        |
+| =gprn= CLI           | =main_neb.cpp=                                    | The string-to-enumerator function and the =--uncertainty-mode= row of =kFlagDocs=. |
+| =gprd= CLI           | =main.cpp=                                        | The =--uncertainty-mode= option help and the branch that calls =setUncertaintyMode=. |
+| Configuration schema | =schema/params.capnp=, =schema/params.capnp.ordinals= | A new enumerant of =UncertaintyMode= (step 5).                   |
+| TOML and binary      | =managers/io/TomlConfigLoader.cpp=, =managers/io/CapnProtoNebLoader.cpp= | The string parser and the enumerator switch (step 5). |
+| C API                | =gpr/capi/gpr_optim_c.h=, =gpr/capi/gpr_optim_c.cpp= | =gpr_uncertainty_mode_t= and the dimer switch (step 6).           |
+| Fortran              | =fortran/gpr_optim.f90=                           | The =GPR_UQ_*= constants (step 6).                                   |
+| Python               | =python/gpr_optim/_core.cpp=, =_core.pyi=, =surrogate.py=, =_calculator.py=, =gp/_model.py= | The enum binding and the accepted names (step 7). |
+
+Not every arm needs every layer. An arm that only the C++ solver selects
+needs the first four rows.
 
 * Steps
 
-** 1. Add the public method declarations
+** 1. Declare the methods
 
-Open =gpr/ml/GaussianProcessRegression.h= and add the new method
-declarations alongside the existing arm-specific predict / variance
-methods (search for =calculatePotentialBMA= or
-=calculatePotentialSVGD= for parity).
+Open =gpr/ml/GaussianProcessRegression.h= and add the declarations beside
+the existing arm methods. =calculatePotentialBMA=, =calculateVarianceBMA=,
+=calculatePotentialSVGD= and =calculateVarianceSVGD= are the closest
+examples.
 
-#+begin_src cpp
+#+begin_src cpp :eval no :why fragment
 void calculatePotentialFOO(Observation& image1);
 void calculateVarianceFOO(Observation& image1);
 #+end_src
 
-If the arm needs persistent state (a cache, a sampler), add a private
-forward-declared struct in the same header (mirroring
-=struct SliceLaplaceState=).
+If the arm keeps state between calls (a cache, a sampler), forward-declare a
+private struct in the same header and hold it through a =std::unique_ptr=,
+as =SliceLaplaceState= does for =slice_laplace_state_=. A =unique_ptr= to an
+incomplete type needs the complete type where the destructor is compiled:
+include the struct's header (for the Laplace states,
+=gpr/ml/gp/LaplacePosteriorTypes.h=) in each translation unit that
+destroys the =GaussianProcessRegression=.
 
-** 2. Create the new translation unit
+** 2. Create the translation unit
 
-Create =gpr/ml/gp/FOO.cpp=:
+Create =gpr/ml/gp/FOO.cpp=. The carved files start with the licence header,
+a one-paragraph description, and then the includes. =gpr/ml/gp/BMA.cpp= is
+the pattern:
 
-#+begin_src cpp
+#+begin_src cpp :eval no :why fragment
 // SPDX-License-Identifier: MIT
 // Copyright (c) gpridge developers
 // See LICENSE for details.
 
-// FOO uncertainty arm: <one-paragraph description>.
-
-#include "../GaussianProcessRegression.h"
-
-#include "Helpers.h"
-#ifdef GPR_LINALG_SCALAPACK
-#include <mpi.h>
-#include "../../linalg/Backend.h"
-#include "../../linalg/ScalapackState.h"
-#endif
+// FOO uncertainty arm: <one paragraph on what it computes>.
 
 #include <Eigen/Core>
+
+#include "../GaussianProcessRegression.h"
+#include "Helpers.h"
 
 namespace gpr {
 
@@ -70,93 +109,210 @@ void GaussianProcessRegression::calculateVarianceFOO(Observation& image1)
 }  // namespace gpr
 #+end_src
 
-** 3. Register the .cpp in meson
+The shared helpers live in =gpr::detail= (=gpr/ml/gp/Helpers.h=). Bring in
+the ones the arm calls with using-declarations inside the =gpr= namespace,
+as =BMA.cpp= does with =using detail::writeBMAOutput;= and
+=EnergyGradient.cpp= does with =using detail::addConstantCovarianceBlock;=.
 
-Add the file to =gpr_optim_sources= in =meson.build= alphabetically
-within the =gpr/ml/gp/= block:
+** 3. Register the file in Meson
 
-#+begin_src text
+Add the file to the list of library sources in =meson.build=, in the block
+of =gpr/ml/gp/= files:
+
+#+begin_src text :eval no :why fragment
     'gpr/ml/gp/EnergyGradient.cpp',
     'gpr/ml/gp/FOO.cpp',
-    'gpr/ml/gp/Hessian.cpp',
+    'gpr/ml/gp/KrylovObjective.cpp',
 #+end_src
 
-** 4. Wire into the dispatchers
+The block is not sorted: the order is the order files were added. Any
+position inside the block works. A file that is not listed compiles to
+nothing and the link fails with an undefined reference to the new methods.
 
-Add the new uncertainty mode to =UncertaintyMode= in =gpr/Enums.h=:
+** 4. Add the enumerator and the dispatcher cases
 
-#+begin_src cpp
-enum class UncertaintyMode { MAP, LAPLACE, EB, SVGD, BMA, ..., FOO };
+Append the enumerator to =UncertaintyMode= in =structures/Structures.h=.
+Append it: the values are part of the C API and of the Python enum, so an
+existing enumerator keeps its number.
+
+#+begin_src cpp :eval no :why fragment
+enum class UncertaintyMode {
+    MAP = 0,
+    BMA = 1,
+    LAPLACE = 2,
+    EB = 3,
+    SVGD = 4,
+    LAPLACE_SLICE = 5,
+    FOO = 6
+};
 #+end_src
 
-Then route the dispatchers:
+Two functions switch on =uncertainty_mode_=. Add a case to each.
 
-- =calculatePotentialDispatched= in =gpr/ml/gp/Predict.cpp=
+- =calculateBackgroundPotentialDispatched= in =gpr/ml/gp/Predict.cpp=
+  holds the mean switch. =calculatePotentialDispatched= calls it after it
+  has handled the atomic-environment model and the active posterior, and
+  the function itself returns early on the RFF-replace path
+  (=rff_replaces_exact_=). The switch produces predictions in standardized
+  output units; the code after it computes =E = y_scale_ * E + y_mean_= and
+  scales =G= by =y_scale_=, then adds the prior mean. A case whose predict
+  already returns physical energies must return before that step, as the
+  =LAPLACE_SLICE= branch does when it uses the RFF model.
 - =calculateVarianceDispatched= in =gpr/ml/GaussianProcessRegression.cpp=
+  holds the variance switch. It first serves a cached solve, then handles
+  the atomic-environment model, the active posterior, the RFF-replace path
+  and the MAP-with-HSSVD path. After the switch it multiplies the variance
+  by =y_scale_ * y_scale_= and stores the result in the variance cache.
 
-Each dispatcher already has a switch on =uncertainty_mode_=; add a case:
-
-#+begin_src cpp
+#+begin_src cpp :eval no :why fragment
+// Predict.cpp, in calculateBackgroundPotentialDispatched
 case UncertaintyMode::FOO:
     calculatePotentialFOO(image1);
-    return;
+    break;
+
+// GaussianProcessRegression.cpp, in calculateVarianceDispatched
+case UncertaintyMode::FOO:
+    calculateVarianceFOO(image1);
+    break;
 #+end_src
 
-** 5. Add the Python-facing option
+A new arm is not reached while the atomic-environment, active-posterior or
+RFF-replace paths are in use.
 
-Expose the mode through the ASE-facing =GaussianProcess= constructor in
-=python/gpr_optim/gp/_model.py=:
+** 5. Expose the mode in the configuration
 
-#+begin_src python
+A TOML key or a CLI value that selects the arm needs the schema, the
+loaders and the CLI parsers. Do these in order:
+
+1. Add an enumerant at the next free ordinal of the schema enum
+   =UncertaintyMode= in =schema/params.capnp=. The schema enum has its own
+   numbering (=map @0= to =eb @5=), different from the C++ enum; the loaders
+   translate. An ordinal is never reused or renumbered.
+2. Record the addition and raise =currentSchemaVersion= by one, as the
+   [[file:../reference/bindings/capnp.org][Cap'n Proto page]] describes:
+
+#+begin_src bash :eval no :why modifies-the-tree
+python scripts/check_capnp_evolution.py --write schema/params.capnp schema/params.capnp.ordinals
+git diff schema/params.capnp.ordinals    # only added lines
+#+end_src
+
+3. Accept the new name in the string parser of =managers/io/TomlConfigLoader.cpp=
+   and add a case to the switch in =managers/io/CapnProtoNebLoader.cpp=.
+4. Accept the name in =main_neb.cpp= (the function that maps
+   =--uncertainty-mode= to an enumerator) and in =main.cpp=, and list it in
+   the help text of both drivers. For =gprn= the help text is the
+   =--uncertainty-mode= row of =kFlagDocs=.
+5. Update the CLI reference. =python scripts/gen_cli_reference.py --write=
+   regenerates the [[file:../reference/cli_reference.org][CLI reference]] pages
+   from the help text, =--check= fails until they match, and
+   =python scripts/gen_config_reference.py --check=
+   fails until the [[file:../reference/config_keys.org][TOML key reference]]
+   matches the keys the loader reads.
+
+** 6. Expose the mode in the C API and Fortran
+
+The enum =gpr_uncertainty_mode_t= in =gpr/capi/gpr_optim_c.h= mirrors the
+C++ values for the =uncertainty_mode= field of =gpr_dimer_config_t= and
+=gpr_neb_config_t=. Add =GPR_UQ_FOO = 6=. In =gpr/capi/gpr_optim_c.cpp= the
+dimer entry point switches on the integer and needs a new =case=; the NEB
+entry point casts the integer to =gpr::UncertaintyMode=. Add the constant to
+the =GPR_UQ_*= block of =fortran/gpr_optim.f90=.
+
+A new enumerator is an addition to the C ABI. Follow the versioning rules on
+the [[file:../reference/bindings/c.org][C API page]]: raise =GPR_C_ABI_MINOR= in
+the header, the =abi 1.N= line of =abi/gpr_optim_c.symbols= and the
+=GPR_C_ABI_MINOR= constant of the Fortran module together, and add a row to
+the ABI history table of that page. =scripts/check_c_abi.py= compares the
+header, the symbol list and the version.
+
+** 7. Expose the mode to Python
+
+Python selects the arm by name. The ASE-facing class takes it as a keyword:
+
+#+begin_src python :eval no :why fragment
 gp = GaussianProcess(uncertainty="foo")
 #+end_src
 
-If the arm has additional toggles, prefer chemistry-facing option names
-on =GaussianProcess= and keep =Surrogate= as the internal exact-config
-escape hatch.
+Five files hold the name tables and the enum:
 
-** 6. Bench round-trip
+- =python/gpr_optim/_core.cpp=: the =nb::enum_<gpr::UncertaintyMode>=
+  binding, with one =.value(...)= per enumerator.
+- =python/gpr_optim/_core.pyi=: the =UncertaintyMode= stub class.
+- =python/gpr_optim/surrogate.py=: the name-to-enum table returned by
+  =Surrogate._enum_tables=.
+- =python/gpr_optim/_calculator.py=: the =mode_map= dictionary and the error
+  for an unknown =uncertainty_mode= string, which lists the valid names.
+- =python/gpr_optim/gp/_model.py=: the =uncertainty= parameter of
+  =GaussianProcess=: its docstring, the branch that builds the =Surrogate=,
+  and the error text for an unknown name.
 
-Build on the remote builder and run the d016 fixture at np=8:
+=GaussianProcess(uncertainty="laplace")= selects the layered Laplace-slice
+path, not the plain =LAPLACE= mode. Give a new arm its own name in the
+accepted list, and keep =Surrogate= as the interface that exposes every
+switch of the arm.
 
-#+begin_src bash
-ssh BUILD_HOST 'cd gpr_optim && \
-    GPR_SCALAPACK_PETMAD_RANKS="8" \
-    pixi run -e scalapack bash scripts/bench_scalapack_real_scaling.sh'
+** 8. Run the benchmark fixture
+
+The scaling fixture is the =d016= PET-MAD dimer case. Its inputs,
+=bench_data/petmad/d016_pos.con=, =d016_direction.dat= and
+=d016_params.bin=, are in the repository. The PET-MAD checkpoint is not;
+fetch it first:
+
+#+begin_src bash :eval no :why needs-model-download
+pixi run -e petmad-assets prepare-petmad-model
 #+end_src
 
-Compare outer iterations and wall time against the recorded baseline.
-The new arm only fires when the user selects =UncertaintyMode::FOO= via
-the input parameters or =uncertainty="foo"= from Python.
+=scripts/bench_scalapack_real_scaling.sh= builds a ScaLAPACK tree
+(=build-scalapack-real=), runs the case at the rank counts in
+=GPR_SCALAPACK_PETMAD_RANKS= (default =8 16=) and writes logs under
+=bench_data/scalapack_scaling/raw=. Each log header records the host, the
+commit, the thread settings and the SHA-256 of the inputs. =GPR_UNCERTAINTY_MODE=
+selects the mode the script passes to =gprd=; its default is =map=.
 
-** 7. Add a unit test
+#+begin_src bash :eval no :why needs-mpi-and-model
+GPR_SCALAPACK_PETMAD_RANKS="8" GPR_UNCERTAINTY_MODE=map \
+    pixi run -e scalapack bash scripts/bench_scalapack_real_scaling.sh
+#+end_src
 
-Create =tests/gpr/ml/<Foo>Test.cpp= mirroring the SVGD / BMA tests.
-Test that:
+Run the same command on the parent commit and compare outer iterations and
+wall time between the two sets of logs. The new arm only runs when the
+input selects it.
 
-- =calculatePotentialFOO= and =calculateVarianceFOO= produce finite
-  outputs on a synthetic 2D toy potential.
-- The fallback path (when the arm cannot fit) routes to
-  =calculatePotential= cleanly.
-- The =Observation= shape (=E= row vector, =G= matrix) is preserved.
+** 9. Add a unit test
 
-Add the test to =meson.build= and a corresponding =test()= entry.
+Create a test file under =tests/gpr/ml/= and register it in
+=tests/meson.build= next to =test_bma_dispatch=, which registers
+=tests/gpr/ml/BayesianModelAveragingDispatchTest.cpp=. That file is the
+pattern for a dispatch test: it builds a small fixture from reference inputs,
+selects the mode, and checks three properties of the new methods.
 
-** 8. Document the arm
+- The mean and gradient are finite and the arm does not silently fall back to
+  MAP.
+- The variance is non-negative and at least the MAP variance where the arm
+  adds hyperparameter uncertainty.
+- The mean agrees with a reference arm in a regime where both are accurate.
 
-Add a short reference entry to
-=docs/orgmode/development/design/gp_module_layout.org= and an explanation chapter
-to =docs/orgmode/explanation/= that derives the math.
+=tests/gpr/ml/laplace/SteinVariationalTest.cpp= (=test_stein_variational=) is
+the unit test for the sampler behind =SVGD=.
+
+** 10. Document the arm
+
+Add the file to the diagram and the file table of
+[[file:../development/design/gp_module_layout.org][GP module layout]], and
+write the derivation in a page under =docs/orgmode/explanation/=. Name the
+new mode in the =--uncertainty-mode= text and in
+[[file:gp_settings.org][Choose GP settings]].
 
 * Common pitfalls
 
-- *Forgetting using-declarations.* If the arm calls
-  =addConstantCovarianceBlock= or =writeBMAOutput= or any
-  =gpr::detail= helper, add =using detail::X;= near the top of the
-  arm's namespace block.
-- *Missing =LaplacePosteriorTypes.h=.* If the arm uses any of the
-  Laplace cache structs, the unique_ptr destructor needs the complete
-  type; add =#include "LaplacePosteriorTypes.h"=.
-- *Adding hot-path allocation.* New branches that introduce per-iter
-  state allocation (new =std::vector=, new MPI handle) show up in the
-  scaling fixture.
+- Helper not found. A call to =addConstantCovarianceBlock=, =writeBMAOutput=
+  or another =gpr::detail= helper needs a =using detail::X;= line in the
+  =gpr= namespace of the new file.
+- Linker error on =~GaussianProcessRegression=. The arm's state struct is
+  incomplete where the destructor is compiled; include the header that
+  defines it (step 1).
+- Added allocation on the hot path. Per-iteration state (a new
+  =std::vector=, an MPI handle created per call) shows up in the scaling
+  fixture of step 8.
+- A mode that works from the C++ driver and fails from Python or the C API
+  was not added to all the layers of the table at the top.
