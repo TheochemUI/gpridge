@@ -809,8 +809,20 @@ public:
                                      double surrogate_curvature);
 
     /**
-     * @brief Return final force at the middle point.
+     * @brief Return the final gradient dE/dR at the middle point.
+     *
+     * The dimer stores gradients, so this is the negative of the force.
      */
+    [[nodiscard]] inline Eigen::VectorXd getFinalGradientAtMidPoint() const;
+
+    /**
+     * @brief Deprecated alias of getFinalGradientAtMidPoint().
+     *
+     * Despite the name it returns the gradient, not the force. Kept so
+     * existing callers keep their values; use the gradient name, or negate
+     * the result for the force.
+     */
+    [[deprecated("returns the gradient; use getFinalGradientAtMidPoint()")]]
     [[nodiscard]] inline Eigen::VectorXd getFinalForceAtMidPoint() const;
 
     /**

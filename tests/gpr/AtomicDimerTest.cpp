@@ -1861,6 +1861,88 @@ TEST_F(AtomicDimerTest, FinalForceNormUsesConfiguredConvergenceNorm)
     EXPECT_DOUBLE_EQ(dimer.getFinalForceNormForConvergence(), 12.0);
 }
 
+TEST_F(AtomicDimerTest, FinalGradientAccessorReturnsTheMidpointGradient)
+{
+    gpr::Observation middle_point;
+    middle_point.R.resize(1, 6);
+    middle_point.R.setZero();
+    middle_point.E.resize(1, 1);
+    middle_point.E.setZero();
+    middle_point.G.resize(1, 6);
+    middle_point.G << 3.0, 4.0, 0.0, 0.0, 0.0, 12.0;
+    assignFinalResultsForTest(middle_point);
+
+    const Eigen::VectorXd gradient = dimer.getFinalGradientAtMidPoint();
+    ASSERT_EQ(gradient.size(), 6);
+    for (int n = 0; n < 6; ++n) EXPECT_DOUBLE_EQ(gradient(n), middle_point.G(0, n));
+
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
+    const Eigen::VectorXd legacy = dimer.getFinalForceAtMidPoint();
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
+    EXPECT_EQ(legacy, gradient);
+}
+
+TEST_F(AtomicDimerTest, ReportLevelZeroSilencesTheDimerLog)
+{
+    auto initialize_with = [](int report_level) {
+        std::ostringstream captured;
+        std::streambuf* previous = std::clog.rdbuf(captured.rdbuf());
+        atmd::AtomicDimer quiet_or_loud;
+        gpr::InputParameters params;
+        params.dimer_sep.value = 0.01;
+        params.T_anglerot_init.value = 0.0873;
+        params.T_anglerot_gp.value = 0.01;
+        params.report_level.value = report_level;
+        params.gp_nonperiodic.value = true;
+        params.cell_dimensions.value[0] = 10.0;
+        params.cell_dimensions.value[4] = 10.0;
+        params.cell_dimensions.value[8] = 10.0;
+        gpr::Observation init_obs;
+        gpr::Observation middle_point;
+        middle_point.R.resize(1, 6);
+        middle_point.R.setZero();
+        middle_point.R(0, 5) = 3.0;
+        middle_point.E.resize(1, 1);
+        middle_point.E.setZero();
+        middle_point.G.resize(1, 6);
+        middle_point.G.setZero();
+        gpr::Coord orient(1, 6);
+        orient << 0.0, 0.0, -1.0, 0.0, 0.0, 1.0;
+        orient /= orient.norm();
+        gpr::AtomsConfiguration config;
+        config.positions.resize(1, 6);
+        config.positions.setZero();
+        config.positions(0, 5) = 3.0;
+        config.is_frozen.resize(1, 2);
+        config.is_frozen.setConstant(MOVING_ATOM);
+        config.id.resize(1, 2);
+        config.id << 0, 1;
+        config.type.resize(1, 2);
+        config.type.setZero();
+        config.atomicNrs.resize(1, 2);
+        config.atomicNrs.setConstant(1);
+        config.pairtype.resize(1, 1);
+        config.pairtype(0, 0) = 0;
+        config.n_pt = 1;
+        config.atoms_mov.resize(2);
+        config.atoms_mov.type.resize(1, 2);
+        config.atoms_mov.type.setZero();
+        gpr::coord::set(config.atoms_mov.positions, 0, 0, {0.0, 0.0, 0.0});
+        gpr::coord::set(config.atoms_mov.positions, 0, 1, {0.0, 0.0, 3.0});
+        quiet_or_loud.initialize(params, init_obs, middle_point, orient,
+                                 config);
+        std::clog.rdbuf(previous);
+        return captured.str();
+    };
+    EXPECT_TRUE(initialize_with(0).empty());
+    EXPECT_FALSE(initialize_with(1).empty());
+}
+
 TEST_F(AtomicDimerTest, InitializePinsNObsInitToPreBurstRows)
 {
     gpr::InputParameters params;
