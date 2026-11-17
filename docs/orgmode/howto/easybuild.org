@@ -127,6 +127,11 @@ With =eb-local= those files live on node-local scratch and are removed
 with the build tree; the installed module and compact records stay in
 the project prefix.
 
+If EasyBuild needs to install CUDA, it requires acceptance of the
+[[https://docs.nvidia.com/cuda/eula/index.html][CUDA license]]. Review the terms and pass =--accept-eula-for=CUDA= to
+that =eb-local= invocation when you accept them. The generated recipe
+does not accept licenses or change global EasyBuild settings.
+
 * Install within an allocation
 
 Copy the directory that holds the archive to shared storage, then start a

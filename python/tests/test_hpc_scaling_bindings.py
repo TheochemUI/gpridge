@@ -24,7 +24,9 @@ def test_pair_distance_binding_matches_the_two_atom_analytic_distance():
     measured = gpr_optim.pair_distance_matrix(
         coordinates, coordinates, config, np.array([2.0])
     )
-    np.testing.assert_allclose(measured, [[0.0, 0.25], [0.25, 0.0]], rtol=0, atol=1e-15)
+    # The full inverse-distance matrix has two off-diagonal entries per pair.
+    expected = np.linalg.norm([[0.0, 0.25], [0.25, 0.0]])
+    np.testing.assert_allclose(measured, [[0.0, expected], [expected, 0.0]], rtol=0, atol=1e-15)
     with pytest.raises(ValueError, match="lengthscales must be positive"):
         gpr_optim.pair_distance_matrix(
             coordinates, coordinates, config, np.array([0.0])
