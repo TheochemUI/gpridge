@@ -24,8 +24,8 @@
    "step": 0.0027377709475392455
   }
  },
- "inputs": "run10/logs/inputs-arrays.json",
- "seed": "run9/logs/paths.json k56",
+ "inputs": "bench/instanton_gp/runs/run10/logs/inputs-arrays.json",
+ "seed": "bench/instanton_gp/runs/run9/logs/paths.json k56",
  "saddle": {
   "e_ts": -16.54627816159154,
   "log_2sinh": 190.94916847367602,

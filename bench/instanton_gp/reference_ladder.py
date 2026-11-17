@@ -3,7 +3,7 @@
 
 The reference is the half-ring instanton of N beads, computed for doubling
 N and extrapolated to N → ∞. It shares the potential, the SCC accuracy,
-the Hessian step and the saddle with the spectral run (run10/logs/inputs),
+the Hessian step and the saddle with the spectral run (bench/instanton_gp/runs/run10/logs/inputs),
 but not the discretisation: beads and Richardson extrapolation instead of a
 cosine series and a Galerkin residual. Its error budget fixes the
 acceptance bar of run 10 before the spectral run starts.
@@ -76,10 +76,10 @@ from gpr_optim.instanton.gfn2 import GFN2Pool  # noqa: E402
 from run10_inputs import refine_saddle  # noqa: E402
 from gpr_optim.instanton.spectral.spectral import _eckart_basis, cosine_path, ts_terms  # noqa: E402
 
-INPUTS = os.path.join(ROOT, "run10", "logs")
-SEED = os.path.join(ROOT, "run9", "logs", "paths.json")
+INPUTS = os.path.join(HERE, "runs", "run10", "logs")
+SEED = os.path.join(HERE, "runs", "run9", "logs", "paths.json")
 OUT = os.path.join(HERE, "data", "malo-bead-reference.json")
-LOG = os.path.join(ROOT, "run10", "logs", "reference.txt")
+LOG = os.path.join(HERE, "runs", "run10", "logs", "reference.txt")
 # R2 = (L(N) - 20 L(2N) + 64 L(4N)) / 45.
 R2_WEIGHTS = (1.0 / 45.0, -20.0 / 45.0, 64.0 / 45.0)
 BEAD_ORDER = 2
@@ -235,8 +235,8 @@ def main():
             "eta": inp["eta"],
             "hessian": {"stencil": 5, "step": step},
         },
-        "inputs": "run10/logs/inputs-arrays.json",
-        "seed": "run9/logs/paths.json k56",
+        "inputs": "bench/instanton_gp/runs/run10/logs/inputs-arrays.json",
+        "seed": "bench/instanton_gp/runs/run9/logs/paths.json k56",
         "saddle": ts,
         "first_rung": {
             "N": n0,
