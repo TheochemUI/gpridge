@@ -56,7 +56,7 @@ release. The generator prints one JSON object, for example:
   "tag": "v0.7.0-rc.6",
   "tag_object": "484a99846f5854f68697549523bac3a783f625b7",
   "source_commit": "af010110c6ff0497bf77a15ed4de27b4a7337fff",
-  "project_version": "0.7.0",
+  "project_version": "<version of meson.build>",
   "source_files": 3037,
   "archive": "gpridge-v0.7.0-rc.6.tar.gz",
   "archive_sha256": "4efce374c5c947e4206b5bf45e6c6812fd8509a2ebb54a2d61e6f682bdb91274",
