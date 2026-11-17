@@ -137,9 +137,10 @@ frame numbers and values differ.
 - =--converged-force 0.0514221= ends the search when the true force norm
   falls below 0.0514221 eV/Angstrom, the tolerance of the band.
 - =--force-stop-certificate true= measures one Cartesian stencil at the
-  converged midpoint and accepts it only as a first-order saddle. Without
-  it, force convergence from a point near a minimum or a higher-order
-  saddle would be reported as =Converged: yes= as well. The stencil costs
+  converged midpoint and accepts it only as a first-order saddle; a
+  higher-order point is refined or left along its extra negative mode.
+  Without it the dimer's own stencil still refuses a force stop near a
+  minimum or a higher-order saddle, but ends there. The stencil costs
   two evaluations per Cartesian coordinate plus the centre: 19 for the
   three atoms of HCN.
 
