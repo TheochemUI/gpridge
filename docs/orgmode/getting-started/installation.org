@@ -12,8 +12,7 @@ files.
 * Choose a route
 
 The registry status is from probes on 2026-11-17 (an HTTP request for the
-project page of each registry). At that date the GitHub repository
-=TheochemUI/gpridge= was private, so cloning it needs an account with access.
+project page of each registry).
 
 | Route                                        | What it builds                                                         | Platform                                                          | Status                                                                                       |
 |----------------------------------------------+------------------------------------------------------------------------+-------------------------------------------------------------------+----------------------------------------------------------------------------------------------|
@@ -71,6 +70,10 @@ Options that remove a requirement, and what they cost:
 Meson feature options take =enabled=, =disabled= or =auto=; boolean options
 take =true= or =false=. =meson_options.txt= gives the type of each option,
 and [[file:../reference/build_options.org][Build options]] lists them all.
+
+If =pixi= is not on your command path, install it first with the
+[[https://pixi.prefix.dev/latest/installation/][Pixi installation instructions]]
+and open a new shell. The commands below assume that =pixi --version= works.
 
 Platform notes:
 

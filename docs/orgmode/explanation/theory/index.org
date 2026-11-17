@@ -88,17 +88,6 @@ measurements that support it, rather than what the model is.
 | Molecular instanton reference | benchmark executables only   | =bench/quantum/=                       |
 | Spectral instanton active learning | research code           | =bench/instanton_gp/=                  |
 
-* LaTeX supplements
-
-Two LaTeX fragments in =docs/theory/= carry derivations written for
-supporting information:
-[[https://github.com/TheochemUI/gpridge/blob/main/docs/theory/si_gp_operator_algebra.tex][=si_gp_operator_algebra.tex=]] (covariance operator algebra on an
-internal-coordinate chart, the noise floor of the stable basis, the
-linear-bend chart, the climbing-image index certificate and the
-minimum-image proximity graph) and
-[[https://github.com/TheochemUI/gpridge/blob/main/docs/theory/si_riemannian_band.tex][=si_riemannian_band.tex=]] (the band as a Riemannian optimisation
-problem: manifold, projection and retraction).
-
 * Related
 
 - Explanation: [[file:../method.org][How GPRidge finds a saddle]] and [[file:../surrogate_loop.org][the surrogate loop]] place
