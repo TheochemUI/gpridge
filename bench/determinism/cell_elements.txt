@@ -1,0 +1,44 @@
+baker/01_hcn C N H
+baker/02_hcch C H
+baker/03_h2co C O H
+baker/04_ch3o O C H
+baker/05_cyclopropyl C H
+baker/06_bicyclobutane C H
+baker/08_formyloxyethyl C O H
+baker/09_parentdielsalder C H
+baker/10_tetrazine N C H
+baker/11_trans_butadiene C H
+baker/12_ethane_h2_abstraction C H
+baker/13_hf_abstraction C H F
+baker/14_vinyl_alcohol C O H
+baker/15_hocl O C Cl H
+baker/16_h2po4_anion P O H
+baker/17_claisen C O H
+baker/18_silylene_insertion C Si H
+baker/19_hnccs H N C S
+baker/20_hconh3_cation N C O H
+baker/21_acrolein_rot C O H
+baker/22_hconhoh O C N H
+baker/23_hcn_h2 H N C
+baker/24_h2cnh H N C
+baker/25_hcnh2 C N H
+birkholz/01_c2no2 C O N H
+birkholz/02_c5ht C H
+birkholz/03_hcn C H N
+birkholz/04_cope C H
+birkholz/05_cpht C H
+birkholz/06_cycbut C H
+birkholz/07_dacp2 H C
+birkholz/08_dacp_eth H C
+birkholz/09_dfcp C H F
+birkholz/10_ene C H
+birkholz/11_grignard C O Mg Br H
+birkholz/12_h2co C O H
+birkholz/13_hf_eth C H F
+birkholz/14_hydro C H O
+birkholz/15_meoh C H O
+birkholz/16_oxirane C O H
+birkholz/17_oxycope C O H
+birkholz/18_silane C Si H
+birkholz/19_sn2 C H Cl F
+birkholz/20_sulfolene C H S O
