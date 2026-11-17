@@ -170,7 +170,7 @@ integer(c_int) :: use_ff_prior_mean = 0
 
 ** ~DimerReport~
 
-Outcome of a dimer search (gpr_dimer_report_t). Two fields are inputs: max_oracle_calls, a budget of oracle calls with 0 for none, and certificate_step, the Cartesian displacement of the stencil that certifies the stopped midpoint, with 0 for no certificate.
+Outcome of a dimer search (gpr_dimer_report_t). Two fields are inputs: max_oracle_calls, a budget of oracle calls that is never exceeded, with 0 for none, and certificate_step, the Cartesian displacement of the stencil that certifies the stopped midpoint, with 0 for the library step.
 
 =bind(C)=; the components follow the C struct in field order.
 
@@ -1056,7 +1056,7 @@ subroutine gpr_dimer_search(force, atoms, R_init, orient_init, config, R_saddle,
 
 ** ~gpr_minimize~
 
-GP-accelerated minimization from R_init. The first failed oracle evaluation ends the run with GPR_ERR_ORACLE.
+GP-accelerated minimization from R_init. R_final, E_final and G_final are an oracle evaluation; converged is true when its gradient norm is below conv_tol. The first failed oracle evaluation ends the run with GPR_ERR_ORACLE.
 
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpr_minimize(oracle, R_init, atoms, config, R_final, E_final, converged, n_oracle_calls, stat, errmsg, G_final, user_data)
@@ -1322,7 +1322,7 @@ function gpr_periodic_band_config_defaults() result(config)
 | Name | Value |
 |------+-------|
 | ~GPR_C_ABI_MAJOR~ | 1 |
-| ~GPR_C_ABI_MINOR~ | 9 |
+| ~GPR_C_ABI_MINOR~ | 10 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 
@@ -1340,6 +1340,7 @@ function gpr_periodic_band_config_defaults() result(config)
 | ~GPR_DIMER_STOP_ORACLE_BUDGET~ | 9 |
 | ~GPR_DIMER_STOP_INVALID_PARAMETERS~ | 10 |
 | ~GPR_DIMER_STOP_MEASURED_INDEX_ZERO~ | 11 |
+| ~GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP~ | 12 |
 
 ** How a NEB converged (gpr_neb_status_t)
 

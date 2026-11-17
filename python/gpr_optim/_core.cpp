@@ -37,10 +37,10 @@
 #include "gpr/ml/StudentTProcessRegression.h"
 #include "gpr/neb/AcquisitionStrategy.h"
 #include "gpr/neb/GPNEB.h"
-#include "gpr/neb/PeriodicBand.h"
 #include "gpr/neb/IDPP.h"
 #include "gpr/neb/NEBPath.h"
 #include "gpr/neb/OCINEBController.h"
+#include "gpr/neb/PeriodicBand.h"
 #include "gpr/neb/Session.h"
 #include "gpr/potentials/AotiPackageIsa.h"
 #include "gpr/potentials/PotentialWrapper.h"
@@ -944,12 +944,21 @@ NB_MODULE(_core, m) {
       .def("get_final_curvature", &atmd::AtomicDimer::getFinalCurvature,
            "Curvature along the dimer axis at convergence.")
       .def("get_converged", &atmd::AtomicDimer::getConverged,
-           "True when the final force convergence criterion is met.")
+           "True when the true force criterion is met and the index "
+           "stencil there measures one negative mode.")
       .def("set_max_oracle_calls", &atmd::AtomicDimer::setMaxOracleCalls,
            "calls"_a,
-           "Budget of true potential evaluations; the search stops "
-           "unconverged at the first phase boundary after it is spent. "
+           "Budget of true potential evaluations, never exceeded; the "
+           "search stops unconverged before a call that would spend more. "
            "Zero or less leaves the search unbounded by calls.")
+      .def("get_force_stop_certified",
+           &atmd::AtomicDimer::getForceStopCertified,
+           "True when the index stencil at the force stop measured one "
+           "negative mode.")
+      .def("get_force_stop_certificate_calls",
+           &atmd::AtomicDimer::getForceStopCertificateCalls,
+           "True potential evaluations the force-stop index stencil "
+           "spent.")
       .def(
           "get_termination_reason",
           [](const atmd::AtomicDimer &self) {
@@ -975,6 +984,8 @@ NB_MODULE(_core, m) {
               return "oracle_budget";
             case R::InvalidParameters:
               return "invalid_parameters";
+            case R::UncertifiedForceStop:
+              return "uncertified_force_stop";
             case R::InvalidAtomsConfiguration:
               return "invalid_atoms_configuration";
             case R::Unspecified:
