@@ -1,6 +1,6 @@
 # Laplace vs BMA vs SCG+MAP: bench results
 
-**Host:** rg.cosmolab (Threadripper PRO 3955WX, 32 threads)
+**Host:** Threadripper PRO 3955WX, 32 threads
 **Date:** 2026-04-18
 **Branch:** `feat/laplace-approximation` @ `e7543c1a`
 **Build:** `bbdir_test` (release + `use_hdf5=true` + `with_tests=true`)
@@ -67,7 +67,7 @@ this branch.
    10% of scale on SCGTest's fixture (the quadratic-phi limit;
    `test_calculatePotentialLaplaceMixesOverGridAndMatchesMAPAtQuadraticLimit`).
 3. Dimer runs under `--uncertainty-mode=laplace` without regression;
-   all 40 tests on cosmolab green.
+   all 40 tests pass on the workstation.
 4. Python SymPy validation (9 + 2 opt-in) pins the analytic Hessian
    and CCD-grid moments in the inverse-distance SexpatCF
    parameterisation used by the kernel.
