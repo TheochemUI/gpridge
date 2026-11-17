@@ -683,9 +683,8 @@ inline EndpointSpectrum spectrumAt(
                              stiff_floor);
 }
 
-/// One geometry whose minimum spectrum was already decided. A later
-/// check at these coordinates, bit for bit, is that spectrum: not
-/// another stencil.
+/// A minimum spectrum cached by the exact coordinate bytes. Matching
+/// coordinates return the stored spectrum without another stencil.
 struct MinimumSpectrumCache {
     struct Key {
         Eigen::VectorXd position;
@@ -908,7 +907,7 @@ EndpointSpectrum probeVibrationalMinimum(
 
 /// Vibrational Lanczos when the probe produced a spectrum. The Cartesian
 /// stencil is used only when the probe cannot be measured. A spectrum
-/// already stored at these coordinates is returned as it stands. A
+/// stored at these coordinates is returned as it stands. A
 /// curvature inside the measured asymmetry is not a second stencil: the
 /// sign test is the same comparison, `lowest < -resolution`.
 template <typename GradientAt>
@@ -1293,8 +1292,7 @@ EndpointConnectivityReport reportEndpointConnectivity(
             probeVibrationalMinimum(position, masses, hessian_step, sample);
         if (state.stopped) return EndpointSpectrum{};
         // An unresolved curvature is still this probe's spectrum. Building
-        // the Cartesian stencil as well is a second measurement of the same
-        // minimum and is what made the large cells spend more calls.
+        // the Cartesian stencil as well repeats the minimum measurement.
         EndpointSpectrum out =
             vibrational.ok
                 ? vibrational
