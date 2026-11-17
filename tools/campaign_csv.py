@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Build campaign CSV rows from GP-OIE run logs.
 
-Every column is read from the log. The launcher records the pin, the
-commit, the checkpoint, and the host on a LAUNCH line; gprn records the
-argv and the search. wall_s is the --max-wall-seconds limit, and cpu is
-the number of cores in the taskset list.
+Columns come from the run log and its climbing-image force record. The
+launcher records the pin, the commit, the checkpoint, and the host on a
+LAUNCH line; gprn records argv and the search. wall_s is the
+--max-wall-seconds limit, and cpu counts logical CPUs in the taskset list.
 
 Usage::
 
@@ -105,9 +105,8 @@ def tags(argv: list) -> dict:
 
 
 def con_path_for(log_path: Path, argv: list) -> Path:
-    # The argv records the path gprn was given. An absolute path is that
-    # file. A relative path was written next to the log, not into the
-    # directory the parser happens to be run from.
+    # Relative output paths are resolved beside the run log. Absolute
+    # paths retain their recorded location.
     recorded = Path(flag(argv, "--write-con"))
     if recorded.is_absolute():
         return recorded
