@@ -1,0 +1,99 @@
+#+TITLE: Native packages and downstream bindings
+#+OPTIONS: toc:nil num:nil
+
+#+begin_export rst
+Native packages and downstream bindings
+======================================
+#+end_export
+
+Use the installed C library from a program in C, C++, Fortran, Rust, R or
+Julia. Each binding calls the same native implementation. Start with
+[[file:installation.org][Installation]] to build that library, or
+[[file:easybuild.org][EasyBuild]] for a cluster installation.
+
+* Select an installation
+
+A development installation provides =gpr/capi/gpr_optim_c.h=,
+=libgpr_optim=, =gpr_optim.pc= and the CMake package =gpr_optimConfig.cmake=.
+Use the header and library from one installation. The commands below run
+from the GPRidge checkout; replace =/path/to/installation= with its prefix.
+If the package installs libraries in =lib64= or =lib/<triplet>=, use that
+directory in place of =lib=.
+
+#+begin_src bash
+gpr_prefix=/path/to/installation
+export PKG_CONFIG_PATH="$gpr_prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+pkg-config --modversion gpr_optim
+pkg-config --variable=c_abi_major gpr_optim
+pkg-config --variable=c_abi_minor gpr_optim
+#+end_src
+
+The commands print the software version and the two C ABI components.
+Compare compatibility through =GPR_ABI_CHECK()= in a compiled C caller.
+It checks the loaded library against the header, including ABI additions.
+A library that cannot be found by the loader fails before that check.
+
+Keep the dependencies installed with =libgpr_optim=. On an HPC system,
+load its toolchain module before running a consumer; see
+[[file:hpc.org][HPC environments]] for runtime paths and compiler compatibility.
+
+* C and C++
+
+The [[file:../reference/bindings/c.org][C API tutorial]] compiles a complete
+Muller-Brown band against the installed pkg-config package. For a smaller
+installation check, build =packaging/native/cmake/=. Its C program calls
+=GPR_ABI_CHECK()= and prints the loaded software version and ABI.
+
+#+begin_src bash
+cmake -S packaging/native/cmake -B build/native-consumer \
+    -DCMAKE_PREFIX_PATH="$gpr_prefix"
+cmake --build build/native-consumer
+build/native-consumer/gpridge_abi_check
+#+end_src
+
+CMake resolves =find_package(gpr_optim REQUIRED CONFIG)= and the imported
+target =gpr_optim::gpr_optim=. That target carries the installed include
+path and link requirements. The C header also accepts C++ callers.
+
+* Fortran and fpm
+
+The Fortran module is distributed as source because =.mod= files depend
+on the compiler. The fpm package builds =fortran/gpr_optim.f90= and links
+the installed C library. The command below uses a Linux installation;
+on another platform use its dynamic loader's library search mechanism.
+
+#+begin_src bash
+gpr_libdir=$(pkg-config --variable=libdir gpr_optim)
+export LIBRARY_PATH="$gpr_libdir${LIBRARY_PATH:+:$LIBRARY_PATH}"
+export LD_LIBRARY_PATH="$gpr_libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fpm build
+fpm test
+fpm install --prefix "$PWD/build/fpm-prefix"
+#+end_src
+
+The tests exercise the GP model and the molecular, local and periodic
+band interfaces. The installed fpm archive is =libgpridge=; its native
+dependency is =libgpr_optim=. Use the same Fortran compiler when consuming
+the installed module. See [[file:../reference/bindings/fortran.org][Fortran]]
+for callback interfaces, array layout and error handling.
+
+* Rust, R and Julia
+
+The [[file:../reference/bindings/rust.org][Rust binding]] generates declarations
+with bindgen. The [[file:../reference/bindings/r_julia.org][R and Julia bindings]]
+wrap native handles and expose errors in their host languages. These
+packages are built from the directories in this checkout; their presence
+does not imply availability from a public package registry.
+
+* Ownership and errors
+
+C output buffers belong to the caller. Each opaque handle has a matching
+destroy operation. Constructors return a null handle on failure;
+status-returning operations return =GPR_SUCCESS= or a negative =GPR_ERR_*=.
+Read =gpr_last_error_message()= and =gpr_last_status()= on the calling
+thread before another C call changes that error state.
+
+Use one thread at a time per handle. Distinct handles can be used
+concurrently. Set process-wide runtime configuration before starting
+searches. The [[file:../reference/bindings/abis.org][ABI reference]] describes
+external engines and training-product providers.
