@@ -31,7 +31,12 @@ RANKS = (1, 2, 4)
 # A distributed build reports from its root process alone, so the files of
 # the other processes carry no report and only the reporting ones count.
 _PER_PROCESS = (
-    'exec "$@" > "$0/stdout.${OMPI_COMM_WORLD_RANK:-${PMIX_RANK:-${PMI_RANK:-0}}}"'
+    'rank=${OMPI_COMM_WORLD_RANK:-${PMIX_RANK:-${PMI_RANK:-0}}}; '
+    'work="$0/work.$rank"; '
+    'mkdir -p "$work"; '
+    'if [ -d "$PWD/input" ]; then ln -s "$PWD/input" "$work/input"; fi; '
+    'cd "$work"; '
+    'exec "$@" > "$0/stdout.$rank"'
 )
 
 
@@ -112,7 +117,7 @@ def _run(tmp_path: Path, ranks: int) -> tuple[list[str], str]:
     work.mkdir()
     (work / "reactant.con").write_text(_frame(_cluster(False)))
     (work / "product.con").write_text(_frame(_cluster(True)))
-    band = work / "band.con"
+    band = Path("band.con")
     argv = [
         str(GPRN),
         "--reactant",
@@ -135,8 +140,13 @@ def _run(tmp_path: Path, ranks: int) -> tuple[list[str], str]:
     proc, stdouts = _launch(ranks, argv, work, work / "stdout", timeout=600)
     assert proc.returncode in (0, 2), proc.stdout + proc.stderr
     assert len(stdouts) == ranks, proc.stdout + proc.stderr
-    return (_reports(stdouts, "Oracle calls (to convergence)"),
-            band.read_text() if band.exists() else "")
+    reports = _reports(stdouts, "Oracle calls (to convergence)")
+    bands = sorted((work / "stdout").glob("work.*/band.con"))
+    assert len(bands) == len(reports), "each reporting process must write its band"
+    reference_band = bands[0].read_text()
+    for path in bands[1:]:
+        assert path.read_text() == reference_band, f"independent bands differ: {path}"
+    return reports, reference_band
 
 
 def _decisions(stdout: str) -> dict[str, str]:
