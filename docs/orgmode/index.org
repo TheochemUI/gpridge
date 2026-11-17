@@ -11,79 +11,94 @@ GPRidge
 #+end_export
 
 * Overview
+A reaction rate, a diffusion barrier or a catalytic step comes from the
+first-order saddle point that connects two minima on a potential energy
+surface, or from the minimum-energy path through it. Each energy and
+gradient evaluation on that surface is a quantum-chemical calculation, and
+a conventional search spends most of its budget on them.
+
 GPRidge is a C++ library for Gaussian-process-accelerated minimum-energy
-paths and first-order saddle searches on potential energy surfaces. Each
-evaluation of the true potential, the oracle, adds an energy and its
-gradient to a Gaussian process (GP) training set, and the search moves on
-the GP surrogate between oracle calls. A GP-NEB path search and a
-GP-dimer refinement can share one set of observations, so the oracle
-calls that place the band also train the saddle search. The Python
-distribution and import name is =gpr_optim=; the C library is
-=libgpr_optim=.
+paths and first-order saddle searches. Each evaluation of the true
+potential, the oracle, adds an energy and its gradient to a Gaussian
+process (GP) training set, and the search moves on the GP surrogate
+between oracle calls. A GP-NEB path search and a GP-dimer refinement can
+share one set of observations, so the oracle calls that place the band
+also train the saddle search. The Python distribution and import name is
+=gpr_optim=; the C library is =libgpr_optim=.
+
+The current preprint is
+[[https://arxiv.org/abs/2611.20591][arXiv:2611.20591]]
+(*physics.chem-ph*; submitted 16 Nov 2026); [[file:reference/citing.org][Citing GPRidge]]
+gives the entry to use.
 
 ** Start here
 
 Choose the entry point that matches your task:
 
+- To build the drivers and watch a band run, follow
+  [[file:getting-started/installation.org][Installation]] and then the
+  [[file:getting-started/quickstart.org][quickstart]]. It runs the HCN to
+  HNC band with the built-in Lennard-Jones model, which needs no model
+  file, and shows how to read the output.
 - To check that the Python module works, build it and run
   =python -m gpr_optim.wheel_smoke=. It runs a short GP-dimer on the
   Muller-Brown surface, needs only NumPy and the compiled module, and
   prints the number of oracle calls, the final energy and the stop
-  reason. [[file:howto/installation.org][Installation]] covers the build.
+  reason.
 - To run a saddle search from Python with ASE, follow
   [[file:tutorials/first_gp_dimer.org][the first GP-accelerated dimer search]].
   It defines its own two-atom potential and needs no input files.
-- To run a band from the command line, follow
-  [[file:tutorials/gprn_lj_pentamer.org][the first gprn band]], which uses
-  the built-in Lennard-Jones potential.
-
-The UMA, PET-MAD, NWChem, LAMMPS and CP2K workflows need model files or
-external libraries in addition to the build.
+- To run a band with a machine-learned potential, follow
+  [[file:tutorials/uma_band.org][the UMA band tutorial]]. It needs the UMA
+  engine build and a model file, which the page describes.
+- To see how the method works before running it, read
+  [[file:explanation/method.org][How GPRidge finds a saddle]].
 
 ** Interfaces
 
-| Interface | Entry point                     | Guide                                       |
-|-----------+---------------------------------+---------------------------------------------|
-| Python    | =gpr_optim= (=GPDimer=, =GPNEB=, =GaussianProcess=) | [[file:howto/python_usage.org][Python usage]] |
-| CLI       | =gprn= (bands), =gprd= (dimer)  | [[file:reference/cli_reference.org][CLI reference]] |
-| C         | =gpr/capi/gpr_optim_c.h=, =libgpr_optim= | [[file:howto/fortran_capi.org][Fortran and C API]] |
-| Fortran   | =fpm= package linking =libgpr_optim= | [[file:tutorials/fortran.org][Fortran tutorial]] |
-| R, Julia  | =r/gpridge=, =julia/GPRidge.jl= | [[file:howto/installation.org][Installation]] |
-| C++       | headers under =gpr/=            | C++ API reference below                     |
+| Interface | Entry point                                          | Guide                                          |
+|-----------+------------------------------------------------------+------------------------------------------------|
+| Python    | =gpr_optim= (=GPDimer=, =GPNEB=, =GaussianProcess=)  | [[file:howto/python_usage.org][Python usage]]                                 |
+| CLI       | =gprn= (bands), =gprd= (dimer)                       | [[file:reference/cli_reference.org][CLI reference]]                                |
+| C         | =gpr/capi/gpr_optim_c.h=, =libgpr_optim=             | [[file:reference/bindings/c.org][C API]]                                        |
+| Fortran   | module in =fortran/gpr_optim.f90=                    | [[file:tutorials/fortran.org][Fortran tutorial]]                             |
+| R, Julia  | =r/gpridge=, =julia/GPRidge.jl=                      | [[file:howto/native_packages.org][Native packages]]                              |
+| Rust      | =rust/gpr_optim-sys=                                 | [[file:reference/bindings/rust.org][Rust bindings]]                                |
+| C++       | headers under =gpr/=                                 | [[file:reference/cpp_api.org][C++ API]]                                      |
 
 An installed prefix provides =gpr_optim.pc= for pkg-config and a CMake
-package for =find_package(gpr_optim)=. The R, Julia and Fortran
-interfaces call the C API and link the installed library. Wheels are
-built in CI, and the tree carries a conda recipe and a BinaryBuilder
-recipe for a future =GPRidge_jll=. Publishing to a package index is a
-separate job outside this tree; see
-[[file:howto/installation.org][Installation]].
-
-** Capabilities
-
-- Squared-exponential atom-type (SexpatCF) covariance functions for
-  atomic configurations
-- Joint energy and gradient observations
-- Student-t process for robustness to outlier observations
-- SCG hyperparameter optimiser and a factorized eigendecomposition path
-- Bayesian model averaging over hyperparameters (FBPMGP)
-- Atomic dimer method for transition state searches
-- GP-accelerated NEB with climbing image and OIE acquisition
-- GP-accelerated geometry minimization
-- Random Fourier Features for an O(n) approximate GP
-- Analytical test potentials (LJ, Muller-Brown, LEPS)
-- Highway SIMD, OpenMP and runtime CUDA acceleration
-- Python bindings via nanobind with ASE calculator integration
-- C API with Fortran, R, and Julia bindings
-- Meson and CMake build systems
+package for =find_package(gpr_optim)=. The R, Julia, Fortran and Rust
+interfaces call the C API and link the installed library. No release is on
+a package registry yet; [[file:getting-started/installation.org][Installation]] lists the routes that build
+today and what each needs.
 
 GPRidge began in June 2020. Maxim Masterov and Satish Kamath started
 it as a C++ reimplementation of the MATLAB GPR-dimer code. Rohit
 Goswami joined in October 2020. The
 [[file:explanation/history.org][history]] page is that record.
-The current preprint is
-[[https://arxiv.org/abs/2611.20591][arXiv:2611.20591]]
-(*physics.chem-ph*; submitted 16 Nov 2026).
+
+** How these pages are organised
+
+The pages fall into four kinds. A tutorial is a lesson that ends in a
+finished search. A how-to guide is a recipe for one task. An explanation
+says why the method works and what it assumes. A reference lists every
+flag, key and symbol, and most of it is generated from the sources so that
+it cannot drift. Code blocks on the tutorial and how-to pages run in the
+documentation tests unless the block says why it cannot (a missing model
+file, a GPU, a scheduler); [[file:development/docs.org][the documentation build page]] says how.
+
+* Getting started
+
+Build the drivers and run a first band.
+
+#+begin_export rst
+.. toctree::
+   :maxdepth: 1
+   :caption: Getting started
+
+   getting-started/installation
+   getting-started/quickstart
+#+end_export
 
 * Tutorials
 
@@ -96,38 +111,63 @@ Lessons that end in a completed search.
 
    tutorials/first_gp_dimer
    tutorials/gprn_lj_pentamer
+   tutorials/pt111_morse
    tutorials/uma_band
    tutorials/uma_dimer
-   tutorials/pt111_morse
    tutorials/ase_functional_dimer
    tutorials/fortran
-   tutorials/mpi_scaling
 #+end_export
 
 * How-to guides
 
-Recipes for one task each: building, choosing a search mode, moving a
-run to another backend.
+Recipes for one task each.
 
 #+begin_export rst
 .. toctree::
    :maxdepth: 1
-   :caption: How-to guides
+   :caption: How-to: build and install
 
-   howto/installation
    howto/native_packages
-   howto/engine_integration
-   howto/hpc
    howto/easybuild
-   howto/reproducing
-   howto/determinism
    howto/eessi_overlay
+
+.. toctree::
+   :maxdepth: 1
+   :caption: How-to: run searches
+
    howto/gpneb
+   howto/gpneb_cpp
+   howto/baker24_board
+   howto/gp_settings
+   howto/irc_certificate
+   howto/python_usage
    howto/tprocess
    howto/gpu
-   howto/python_usage
+
+.. toctree::
+   :maxdepth: 1
+   :caption: How-to: scale and reproduce
+
+   howto/mpi
+   howto/hpc
+   howto/determinism
+   howto/reproducing
+   howto/profiling
+
+.. toctree::
+   :maxdepth: 1
+   :caption: How-to: use with other programs
+
+   howto/ase_eon
+   howto/engine_plugins
+   howto/engine_integration
    howto/fortran_capi
    howto/rpc
+
+.. toctree::
+   :maxdepth: 1
+   :caption: How-to: extend
+
    howto/add_uncertainty_arm
 #+end_export
 
@@ -141,13 +181,17 @@ priors, and where the time goes.
    :maxdepth: 1
    :caption: Explanation
 
-   explanation/history
+   explanation/method
    explanation/surrogate_loop
+   explanation/irc_certificate
    explanation/theory/index
+   explanation/gp_local_band
+   explanation/dimer_index_checks
    explanation/line_integral_instanton
    explanation/quantum_paths
    explanation/reference_force_gradient
    explanation/performance
+   explanation/history
 #+end_export
 
 * Reference
@@ -161,18 +205,31 @@ Every command-line flag, TOML key, binding and API symbol.
 
    reference/cli_reference
    reference/config_keys
+   reference/build_options
    reference/bindings/index
+   reference/native_library_abi
+   reference/irc_protocol
+   reference/cpp_api
    autoapi/index
    reference/fortran_api
    api/index
-   reference/citing
-   reference/changelog
 #+end_export
 
 The C++ pages are the Doxygen XML tree folded into this site via
 doxyrest. A standalone doxyYoda HTML tree (inline source, treeview)
 is published beside this site as
 [[https://theochemui.github.io/gpridge/api-cpp/index.html][api-cpp]].
+
+* Project
+
+#+begin_export rst
+.. toctree::
+   :maxdepth: 1
+   :caption: Project
+
+   reference/citing
+   reference/changelog
+#+end_export
 
 * Development
 

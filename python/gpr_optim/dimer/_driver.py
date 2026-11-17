@@ -46,41 +46,63 @@ def _frozen_indices(atoms) -> list[int]:
 
 
 class GPDimer(ObservableDriver):
-    """GP-accelerated Dimer saddle search.
+    """GP-accelerated dimer search for a first-order saddle point.
+
+    The search runs in C++ (``AtomicDimer``) on the Gaussian-process
+    surrogate held by ``gp``. The ``oracle`` calculator is called only to
+    measure the true energy and forces, and :attr:`oracle_calls` counts those
+    calls. The constructor copies ``atoms``; the result is in :attr:`atoms`
+    after :meth:`run`.
 
     Parameters
     ----------
     atoms : ase.Atoms
-        Initial geometry. For warm-start (GPNEB handoff) pass the
-        climbing image; for cold start pass any structure near the
-        suspected saddle.
-    oracle : ase.calculators.Calculator
-        The expensive force/energy provider.
+        Start geometry. A cold start can be any structure near the saddle
+        point. A warm start from a GP-NEB run passes the climbing image.
+        Only :class:`ase.constraints.FixAtoms` is supported: any other
+        constraint raises ``ValueError``, and so does a start in which every
+        atom is fixed. Fixed atoms keep their input coordinates exactly.
+    oracle : ase.calculators.calculator.Calculator
+        Provider of the true energy (eV) and forces (eV/Angstrom).
     gp : gpr_optim.gp.GaussianProcess
-        Shared GP. If pre-fit (e.g. handed off from a GPNEB run),
-        the dimer skips the cold-start SCG fit and warm-starts from
-        the inherited theta + observations.
+        Shared surrogate. If it is already fit (for example after a GPNEB
+        run), the dimer skips the cold-start fit and starts from its
+        observations and hyperparameters.
     orient : numpy.ndarray, optional
-        Initial dimer orientation, shape ``(n_atoms, 3)``. Defaults to a deterministic
-        Gaussian seeded by ``seed``.
+        Initial dimer orientation, shape ``(n_atoms, 3)``. Rows of fixed
+        atoms are ignored. The default is a random direction over the moving
+        atoms, drawn from ``seed`` and scaled to norm 0.01.
     seed : int, default 42
+        Seed of the random generator that draws the default orientation.
+    verbose : bool, default True
+        Selects the C++ report level, 1 for ``True`` and 0 for ``False``. The
+        report goes to standard error. Level 0 is shorter but does not
+        silence it.
     model_profile : str or GPModelProfile or None
-        Forwarded to the dimer's GP via ``set_model_profile``. The
-        default ``None`` leaves the library profile. ``gprd_zbl`` is the
-        Baker production board spelling.
+        Forwarded to the dimer's GP with ``set_model_profile``. The default
+        ``None`` keeps the library profile. ``"gprd_zbl"`` is the profile
+        the Baker-24 board runs use.
     logfile : str, file-like or None
-        One line per oracle call, as an ASE optimizer logs its steps
-        (``"-"`` is stdout).
-    trajectory : str or None
-        A path is a readcon trajectory. Every oracle-evaluated geometry
-        is appended with its energy and forces. An object with a
-        ``write`` method may be passed instead.
+        One line per oracle call, as an ASE optimizer logs its steps. A
+        string is a file name and ``"-"`` is standard output. Only a string,
+        ``"-"`` or an object with ``write`` is accepted; a
+        :class:`pathlib.Path` is not converted.
+    trajectory : str, os.PathLike, file-like or None
+        A file name opens a readcon trajectory that receives every
+        oracle-evaluated geometry with its energy and forces, which needs
+        the ``readcon`` package. An object with a ``write`` method may be
+        passed instead.
 
     Notes
     -----
-    :meth:`~gpr_optim._observers.ObservableDriver.attach` registers observers called every ``interval`` oracle
-    calls. The dimer loop runs in C++, so an oracle evaluation is the
-    step unit; see :mod:`gpr_optim._observers`.
+    Energies inside the search are measured from the energy at the first
+    oracle call, which is the start geometry. :attr:`energy_eV` is therefore
+    relative to that level, not an absolute energy.
+
+    :meth:`~gpr_optim._observers.ObservableDriver.attach` registers
+    observers that run every ``interval`` oracle calls. The dimer loop runs
+    in C++, so an oracle evaluation is the step unit; see
+    :mod:`gpr_optim._observers`.
     """
 
     def __init__(
@@ -97,8 +119,13 @@ class GPDimer(ObservableDriver):
         trajectory: Any = None,
     ):
         self.atoms = atoms.copy()
+        """Working copy of the start geometry. After :meth:`run` it holds the
+        final midpoint geometry, without a calculator."""
         self.oracle = oracle
+        """The calculator that measures the true energy and forces."""
         self.gp = gp
+        """The shared :class:`~gpr_optim.gp.GaussianProcess`. :meth:`run`
+        adds the oracle observations to it and refits it."""
         self.seed = int(seed)
         self.verbose = bool(verbose)
         self.model_profile = model_profile
@@ -115,19 +142,37 @@ class GPDimer(ObservableDriver):
         else:
             v = np.asarray(orient, dtype=np.float64).reshape(n_atoms, 3)
         self.orient = v
+        """Initial orientation, shape ``(n_atoms, 3)``."""
 
-        # Populated by .run()
         self.converged = False
+        """True when the force criterion ``fmax`` was met. It is not a check
+        of the curvature; read :attr:`termination_reason` and the final
+        geometry before treating the result as a saddle point."""
         self.oracle_calls = 0
+        """Evaluations of the true potential made by :meth:`run`. The
+        surrogate is not counted."""
         self.outer_iterations = 0
+        """Outer relaxation phases that :meth:`run` completed."""
         self.energy_eV = float("nan")
+        """Energy of the final midpoint in eV, relative to the energy at the
+        first oracle call. ``nan`` until :meth:`run` has finished."""
         self.elapsed_s = float("nan")
+        """Wall-clock time of the C++ search in seconds. ``nan`` until
+        :meth:`run` has finished."""
         self.termination_reason = "not_run"
+        """Why the last search stopped, as a short name such as
+        ``"force_converged"``, ``"iteration_budget"`` or ``"oracle_budget"``.
+        ``"not_run"`` before :meth:`run`."""
         self._init_observers("GPDimer", logfile, trajectory)
 
     @property
     def warm_started(self) -> bool:
-        """True if the GP came in pre-fit (typically from a GPNEB run)."""
+        """True when the GP is fitted at the time of the call.
+
+        A GP that a :class:`~gpr_optim.neb.GPNEB` run has fitted gives True
+        before :meth:`run`. Read it before the search: :meth:`run` fits the
+        GP, so the value is True afterwards for every GP.
+        """
         return bool(self.gp.is_fit)
 
     def _make_force_callback(self):
@@ -143,22 +188,35 @@ class GPDimer(ObservableDriver):
         steps: int = 200,
         max_oracle_calls: Optional[int] = None,
     ) -> bool:
-        """Run dimer until convergence or a limit.
+        """Run the dimer search until it converges or a limit is reached.
 
-        ``fmax`` is the force criterion (eV/A) and ``steps`` bounds the
-        outer relaxation phases. ``max_oracle_calls`` optionally bounds
-        the true potential evaluations. Whichever limit is reached first
-        ends the search unconverged: ``run`` returns ``False`` and
-        ``termination_reason`` names the cause. A diatomic or any
-        system without a first-order saddle ends this way too.
+        The driver invokes the C++ ``AtomicDimer`` through the nanobind
+        binding, seeds it with the observations of the shared GP, and applies
+        the GP's layered-chain configuration to the dimer's internal model.
+        After the search it writes the final midpoint into :attr:`atoms`,
+        fills the result attributes and refits ``gp``.
 
-        The driver invokes the C++ ``atmd::AtomicDimer`` through the
-        nanobind binding, seeds it with the shared GP observations, and
-        applies the GP's layered-chain config to the dimer's internal model.
+        Parameters
+        ----------
+        fmax : float, default 0.05
+            Force criterion in eV/Angstrom: the search stops as converged when
+            the L2 norm of the force on the dimer midpoint is below it.
+        steps : int, default 200
+            Limit on the outer relaxation phases, the alternations between the
+            surrogate and the oracle.
+        max_oracle_calls : int, optional
+            Limit on evaluations of the true potential. The search checks it
+            between phases, not before each call, so :attr:`oracle_calls` can
+            end above it.
 
         Returns
         -------
         converged : bool
+            ``True`` when the force criterion was met. Otherwise the search hit
+            a limit or another stopping rule, and :attr:`termination_reason`
+            names the cause. ``True`` does not check the curvature: a
+            zero-force stationary point that is not a saddle can also report
+            ``True``.
         """
         from gpr_optim._core import (
             AtomicDimer,

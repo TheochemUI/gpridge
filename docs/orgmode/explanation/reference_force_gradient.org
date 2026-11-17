@@ -1,5 +1,15 @@
 #+TITLE: Gaussian-reference force-gradient correction
-#+OPTIONS: toc:nil num:nil
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+A path discretised in imaginary time converges to its continuum limit as a
+power of the time step. When the action is split into an exact Gaussian
+reference and a residual potential, the correction on this page raises that
+power for the thermal trace and leaves the Gaussian reference unchanged. In
+the controls below, the error ratio per doubling of the nodes rises from four
+to 16.
+
+*Status:* implemented in =gpr/quantum/ReferenceForceGradient.h=. It is
+library code with no command-line flag.
 
 =ReferenceForceGradient.h= supplies a closed-trace correction for the
 symmetric split of an exact Gaussian reference and a residual potential.
@@ -51,8 +61,9 @@ hD/2+h^3 D^2/24 to each reference endpoint block.
 =referenceForceGradientQuadratic= constructs this link. This expression
 does not assume that H and K commute.
 
-The C++ control uses two coupled coordinates with noncommuting H and K.
-The absolute errors in the logarithm of its thermal trace are:
+The C++ control (=tests/gpr/quantum/ReferenceForceGradientTest.cpp=) uses
+two coupled coordinates with noncommuting H and K. The absolute errors in
+the logarithm of its thermal trace, as the test prints them, are:
 
 | Nodes | Symmetric residual | Corrected residual |
 |-------+--------------------+--------------------|
@@ -87,9 +98,19 @@ to q and leaves the Gaussian bath operator and normalization unchanged.
 This statement requires a positive specified bath and a reaction-only
 residual; it does not establish either premise for measured material data.
 
-The C++ GLE control compares a full three-coordinate Gaussian trace with
-an independent frequency-domain bath Schur reduction. Across eight to
-64 images, they agree within 1.4e-13. The corrected trace error decreases
-by factors approaching 16. Its 500 checks also verify that the bath block
-and its normalization remain unchanged. It uses the finite-step Gaussian
+The C++ GLE control (=tests/gpr/quantum/ReferenceForceGradientGLETest.cpp=)
+compares a full three-coordinate Gaussian trace with an independent
+frequency-domain bath Schur reduction. Across eight to 64 images, the test
+asserts agreement within 1e-9; the traces it prints differ by 1.3e-13 or
+less. The corrected trace error decreases by factors approaching 16. Its 500
+checks also verify that the bath block and its normalization remain
+unchanged. It uses the finite-step Gaussian
 precision directly, rather than replacing it with the continuum formula.
+
+* Related
+
+- Explanation: [[file:quantum_paths.org][Potential-independent quantum paths and Gaussian fluctuations]]
+  places this correction in the path calculation;
+  [[file:theory/molecular_instanton.org][the molecular instanton reference calculation]] is the reference it
+  is compared with.
+- How-to: none. No command-line driver uses this correction.

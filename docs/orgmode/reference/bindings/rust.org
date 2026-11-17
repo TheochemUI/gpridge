@@ -1,49 +1,135 @@
 #+TITLE: Rust binding
-#+OPTIONS: toc:nil num:nil
+#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
 
 #+begin_export rst
 Rust binding
 ============
 #+end_export
 
-=rust/gpr_optim-sys= provides raw C bindings through bindgen. Install the
-native library and its development header before building this crate;
-the crate links that installed core. See
-[[file:../../howto/native_packages.org][Native packages]] to select an installation.
+=rust/gpr_optim-sys= is a -sys crate: raw declarations of the
+[[file:c.org][C API]] that bindgen generates from =gpr/capi/gpr_optim_c.h=
+when the crate is built, linked against an installed =libgpr_optim=. It does
+not compile the C++ core and has no runtime dependencies. It is not on
+crates.io, and no CI job publishes it; use it as a path or git dependency.
+Build and install the library first and select its installation as described
+in [[file:../../howto/native_packages.org][Native packages and downstream bindings]].
 
-* Build and check
+* How the crate finds the library
 
-The build needs Cargo, pkg-config and libclang. Set =LIBCLANG_PATH= if
-libclang is outside the system search path. With =PKG_CONFIG_PATH= set to
-the installed =gpr_optim.pc= directory, run from the checkout:
+=build.rs= tries these in order:
 
-#+begin_src bash
+1. pkg-config for =gpr_optim= version 0.6.0 or later. The header is
+   =gpr/capi/gpr_optim_c.h= under one of the reported include paths, or the
+   copy in this checkout when none holds it.
+2. The environment variables =GPR_OPTIM_LIBDIR= (the library directory) and
+   =GPR_OPTIM_INCLUDE= (an include directory or the path of the header). The
+   header defaults to the copy in this checkout.
+3. Otherwise the build stops with a message that names both routes.
+
+=build.rs= adds the library directory to the link search path. It writes the
+directory into the rpath only for the crate's own test binaries. A program
+that depends on the crate has no such rpath: =cargo run= and =cargo test=
+put the directory on the loader path while they run, and the built program
+run outside Cargo needs the library directory on =LD_LIBRARY_PATH=. The
+example program below, run with an empty environment (=env -i=), stopped with
+=error while loading shared libraries: libgpr_optim.so: cannot open shared
+object file=.
+
+bindgen needs libclang. When =LIBCLANG_PATH= is unset, =build.rs= sets it to
+the last =/usr/lib/llvm-*/lib= directory, in name order, that holds
+=libclang.so=. Set the variable yourself when libclang is elsewhere.
+
+The crate exposes the functions, types and constants whose names start with
+=gpr_= or =GPR_=. bindgen does not translate function-like macros, so
+=GPR_ABI_CHECK()= is not available. Call =gpr_abi_check= with
+=GPR_C_ABI_MAJOR= and =GPR_C_ABI_MINOR= instead, once at start, as the crate's
+smoke test does. The crate does not call it for you.
+
+* Build and test
+
+The build needs Cargo, libclang and an installed library. With
+=PKG_CONFIG_PATH= set to the directory that holds =gpr_optim.pc=, run from
+the checkout:
+
+#+begin_src bash :eval no :why needs-an-installed-prefix-and-network-for-crates
 cargo test --locked --manifest-path rust/gpr_optim-sys/Cargo.toml
 #+end_src
 
-The smoke test reads =gpr_version()= and calls =gpr_abi_check= with
-=GPR_C_ABI_MAJOR= and =GPR_C_ABI_MINOR= from the generated declarations.
-Cargo reports a passing test when the loaded library implements that ABI.
+To use a build tree or a prefix without pkg-config, set the two variables:
 
-To select a library without pkg-config, set =GPR_OPTIM_LIBDIR= to its
-library directory and =GPR_OPTIM_INCLUDE= to the matching installed include
-directory or full header path. Keep the library's dependent shared
-libraries visible to the loader.
-
-#+begin_src bash
+#+begin_src bash :eval no :why needs-an-installed-prefix-and-network-for-crates
 export GPR_OPTIM_LIBDIR=/path/to/installation/lib
 export GPR_OPTIM_INCLUDE=/path/to/installation/include
 cargo test --locked --manifest-path rust/gpr_optim-sys/Cargo.toml
 #+end_src
 
+=tests/smoke.rs= asserts that =gpr_version()= starts with =0.= and that
+=gpr_abi_check= returns 0 for the header's ABI. With =GPR_OPTIM_LIBDIR= set
+to a Meson build directory and =GPR_OPTIM_INCLUDE= set to the checkout,
+Cargo built the crate and reported =version_matches_the_loaded_library ... ok=
+(1 passed). The =rust-sys= job of =.github/workflows/native-registries.yml=
+runs =cargo test --locked= against an installed prefix.
+
+* Example
+
+A program that depends on the crate by path. =Cargo.toml=:
+
+#+begin_src toml
+[dependencies]
+gpr_optim-sys = { path = "/path/to/gpridge/rust/gpr_optim-sys" }
+#+end_src
+
+=src/main.rs= checks the ABI, evaluates the Muller-Brown potential at a point
+near its minimum, then passes a null pointer to show the error path:
+
+#+begin_src rust
+use std::ffi::CStr;
+use std::ptr;
+
+use gpr_optim_sys as gpr;
+
+fn text(p: *const std::os::raw::c_char) -> String {
+    unsafe { CStr::from_ptr(p).to_string_lossy().into_owned() }
+}
+
+fn main() {
+    unsafe {
+        let status = gpr::gpr_abi_check(gpr::GPR_C_ABI_MAJOR as i32, gpr::GPR_C_ABI_MINOR as i32);
+        assert_eq!(status, 0, "ABI mismatch: {}", text(gpr::gpr_last_error_message()));
+        println!("gpr_optim {}", text(gpr::gpr_version()));
+
+        let xy = [-0.558224_f64, 1.441726];
+        let mut energy = 0.0_f64;
+        let mut gradient = [0.0_f64; 2];
+        let status = gpr::gpr_potential_muller_brown(xy.as_ptr(), &mut energy, gradient.as_mut_ptr());
+        assert_eq!(status, 0);
+        println!("E = {energy:.3}, |g| = {:.3}", gradient[0].hypot(gradient[1]));
+
+        let status = gpr::gpr_potential_muller_brown(ptr::null(), &mut energy, gradient.as_mut_ptr());
+        println!("{} {}", text(gpr::gpr_status_name(status)), text(gpr::gpr_last_error_message()));
+    }
+}
+#+end_src
+
+#+begin_example
+gpr_optim X.Y.Z
+E = -146.700, |g| = 0.002
+GPR_ERR_INVALID_ARG gpr_potential_muller_brown: invalid argument (a null pointer, a non-positive size, or a value out of range)
+#+end_example
+
+The output is from =cargo run= against a Meson build directory
+(=GPR_OPTIM_LIBDIR= and =GPR_OPTIM_INCLUDE= set as above), with the version
+number replaced by =X.Y.Z=. The documentation build does not run Rust
+blocks.
+
 * Ownership and errors
 
-These are unsafe raw bindings. Rust callers supply valid buffers of the
-sizes specified by the [[file:c.org][C API]] and release handles through their
-matching destroy functions. Check a constructor for null and a status
-for =GPR_SUCCESS= before using an output.
+These bindings are unsafe and raw. Rust callers supply valid buffers of the
+sizes the [[file:c.org][C API]] specifies and release each handle with its
+matching destroy function. Check a constructor's result for null and a
+status for =GPR_SUCCESS= before using an output.
 
-=gpr_last_error_message()= and =gpr_last_status()= describe failure on the
-calling thread. Read them before another C operation changes the error
-state. Use each handle from one thread at a time and finish process-wide
-runtime configuration before starting searches.
+=gpr_last_error_message()= and =gpr_last_status()= describe the last failure
+on the calling thread, so read them before another C call changes that
+state. Use each handle from one thread at a time and finish the process-wide
+runtime configuration before starting a search.

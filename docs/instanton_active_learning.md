@@ -6,6 +6,8 @@ The direct search builds its Jacobian from finite-difference Hessians.
 The surrogate search builds it from node Hessians that start from a Gaussian-process posterior and learn from the true gradients of its own steps.
 `run10_case.py` runs both on malonaldehyde with GFN2-xTB at 100 K and certifies the rate of each.
 
+Status: research code. The scripts live in `bench/instanton_gp` and the Python modules in `python/gpr_optim/instanton`. Neither `gprn` nor `gprd` calls them.
+
 ## Tolerances
 
 Every tolerance follows from η, u and ε or from a measurement on the system (`run10_inputs.py`).
@@ -49,12 +51,12 @@ A step that still fails then marks the noise floor.
 Every trial of either search is a true evaluation at every node, so the surrogate decides only the curvature.
 The GP-NEB methods relax the path on the surrogate forces instead.
 They then evaluate the true surface at one image or at all of them.
-The authors are Koistinen, Dagbjartsdóttir, Ásgeirsson, Vehtari and Jónsson.
-The paper is J. Chem. Phys. 147, 152720 (2017).
+Koistinen, Dagbjartsdóttir, Ásgeirsson, Vehtari and Jónsson introduced that scheme in J. Chem. Phys. 147, 152720 (2017).
 
 ## Python package
 
-Install the optional numerical dependencies with `pip install 'gpr_optim[instanton]'`.
+No release of `gpr_optim` is on a package index yet, so install from a checkout.
+From the repository root, `pip install '.[instanton]'` builds the package and adds the optional numerical dependency (SciPy 1.10 or later).
 The installed package exposes `gpr_optim.instanton.solve.TruePotential`,
 `gpr_optim.instanton.gate.Gate`, the bead solvers under `gpr_optim.instanton.bead`,
 and the spectral solvers under `gpr_optim.instanton.spectral`.
@@ -67,7 +69,7 @@ from gpr_optim.instanton.spectral.cc_galerkin import newton_cc
 ```
 
 The `test` extra supplies the dependencies for the package tests.
-Against an installed wheel, the import and analytic-Hessian checks run with:
+Against a wheel built from the checkout, the import and analytic-Hessian checks run with:
 
 ```
 python -m pytest python/tests/test_wheel.py python/tests/test_instanton_gp.py -v

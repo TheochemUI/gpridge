@@ -48,6 +48,12 @@ copybutton_prompt_text = r"\$ |>>> |\.\.\. "
 copybutton_prompt_is_regexp = True
 
 myst_heading_anchors = 3
+# Math in the Markdown reference pages: $x$ and $$ ... $$, and amsmath
+# environments. A space after the opening dollar is not math, so prices
+# and shell prompts written in prose are left alone.
+myst_enable_extensions = ["dollarmath", "amsmath"]
+myst_dmath_allow_space = False
+myst_dmath_allow_digits = False
 # The Python bindings document parameters in numpy style; napoleon turns
 # those sections into field lists instead of definition lists.
 napoleon_numpy_docstring = True
@@ -76,6 +82,7 @@ nitpick_ignore = [
     ("py:class", "array-like"),
     ("py:class", "callable"),
     ("py:class", "file-like"),
+    ("py:class", "sequence"),
     ("py:obj", "_CALC_BASE"),
 ]
 
@@ -111,24 +118,22 @@ html_theme = "shibuya"
 html_static_path = ["_static"]
 html_favicon = "_static/favicon.png"
 html_title = f"GPRidge {release}"
-html_js_files = [
-    ("https://antics-api.turtletech.us/antics.js", {"defer": "defer"}),
-]
+# Page-view analytics are off unless the build sets GPRIDGE_DOCS_ANALYTICS
+# to the script URL, so a local, PR or fork build loads no external script.
+_analytics = os.environ.get("GPRIDGE_DOCS_ANALYTICS", "")
+html_js_files = [(_analytics, {"defer": "defer"})] if _analytics else []
 
 html_theme_options = {
     "github_url": "https://github.com/TheochemUI/gpridge",
     "accent_color": "teal",
     "dark_code": True,
-    "globaltoc_expand_depth": 1,
+    "globaltoc_expand_depth": 0,
     "light_logo": "_static/logo-light.svg",
     "dark_logo": "_static/logo-dark.svg",
     "og_image_url": "https://theochemui.github.io/gpridge/_static/og-image.png",
     "nav_links": [
-        {
-            "title": "C++ API",
-            "url": "https://theochemui.github.io/gpridge/api-cpp/index.html",
-            "resource": True,
-        },
+        {"title": "Python API", "url": "autoapi/index"},
+        {"title": "C++ API", "url": "reference/cpp_api"},
         {
             "title": "Ecosystem",
             "children": [
@@ -151,16 +156,22 @@ html_context = {
     "source_type": "github",
     "source_user": "TheochemUI",
     "source_repo": "gpridge",
-    "source_version": "main",
-    "source_docs_path": "/docs/source/",
+    "source_version": "develop",
+    "source_docs_path": "/docs/orgmode/",
 }
 
 html_sidebars = {
     "**": [
         "sidebars/localtoc.html",
+        "sidebars/edit-this-page.html",
         "sidebars/repo-stats.html",
     ],
 }
+
+# The published URLs have no language or version prefix, and the generated
+# API pages are reference listings, not entry points for a search engine.
+sitemap_url_scheme = "{link}"
+sitemap_excludes = ["api/*", "autoapi/*"]
 
 # Project Pages URL. The custom domain gpridge.rgoswami.me has no DNS
 # record yet; once a CNAME record points at theochemui.github.io, add a
@@ -198,10 +209,14 @@ def _plain_doxid_reference(app, env, node, contnode):
 # and the documented object each one is.
 _PY_ALIASES = {
     "AcquisitionType": "gpr_optim._core.AcquisitionType",
+    "AtomicDimer": "gpr_optim._core.AtomicDimer",
     "AtomsConfiguration": "gpr_optim._core.AtomsConfiguration",
+    "BandEngineKind": "gpr_optim._core.BandEngineKind",
     "ForceFn": "gpr_optim._core.ForceFn",
+    "GaussianProcessRegression": "gpr_optim._core.GaussianProcessRegression",
     "Observation": "gpr_optim._core.Observation",
     "OracleFn": "gpr_optim.ase_bridge.OracleFn",
+    "PotentialWrapper": "gpr_optim._core.PotentialWrapper",
     "Surrogate": "gpr_optim.surrogate.Surrogate",
     "from_rgpot": "gpr_optim._core.PotentialWrapper.from_rgpot",
     "gpr_optim.GPNEBConfig": "gpr_optim._core.GPNEBConfig",
@@ -213,6 +228,23 @@ _PY_ALIASES = {
 }
 
 
+_PUBLIC_PRIVATE_MODULES = (
+    "gpr_optim._core",
+    "gpr_optim._observers",
+    "gpr_optim._api",
+    "gpr_optim._adapters",
+    "gpr_optim._calculator",
+)
+
+
+def _reexport_candidates(target):
+    """gpr_optim.run_dimer is defined in gpr_optim._api."""
+    head, _, name = target.rpartition(".")
+    if head != "gpr_optim":
+        return []
+    return [f"{module}.{name}" for module in _PUBLIC_PRIVATE_MODULES]
+
+
 def _python_alias_reference(app, env, node, contnode):
     """Resolve a short or re-exported Python name, and numpy names whose
     inventory entry is not a class (numpy.float64, numpy.typing.NDArray),
@@ -220,30 +252,57 @@ def _python_alias_reference(app, env, node, contnode):
     if node.get("refdomain") != "py":
         return None
     target = node.get("reftarget", "")
-    if target not in _PY_ALIASES and not target.startswith("numpy."):
+    reexports = _reexport_candidates(target)
+    if target not in _PY_ALIASES and not target.startswith("numpy.") and not reexports:
         return None
-    full = _PY_ALIASES.get(target, target)
     from sphinx.ext import intersphinx
 
+    for full in [_PY_ALIASES.get(target, target), *reexports]:
+        retry = node.deepcopy()
+        retry["reftarget"] = full
+        retry["reftype"] = "obj"
+        found = env.get_domain("py").resolve_xref(
+            env, node.get("refdoc", ""), app.builder, "obj", full, retry, contnode
+        )
+        if found:
+            return found
     retry = node.deepcopy()
-    retry["reftarget"] = full
+    retry["reftarget"] = _PY_ALIASES.get(target, target)
     retry["reftype"] = "obj"
-    found = env.get_domain("py").resolve_xref(
-        env, node.get("refdoc", ""), app.builder, "obj", full, retry, contnode
-    )
-    return found or intersphinx.missing_reference(app, env, retry, contnode)
+    return intersphinx.missing_reference(app, env, retry, contnode)
 
 
 def _keep_core_module(app, what, name, obj, skip, options):
-    """autoapi skips underscore modules. gpr_optim._core is the public
-    compiled API, typed by _core.pyi, and gpr_optim._observers defines the
-    observer surface every driver exposes, so document both."""
-    if what == "module" and name in ("gpr_optim._core", "gpr_optim._observers"):
+    """autoapi skips underscore modules. These hold the public API that
+    gpr_optim/__init__.py re-exports: _core is the compiled extension typed
+    by _core.pyi, _observers the observer surface every driver exposes,
+    _api the run_dimer and parameter helpers, _adapters ase_potential and
+    _calculator GPRCalculator."""
+    if what == "module" and name in _PUBLIC_PRIVATE_MODULES:
         return False
     return None
 
 
+_ORG_ROOT = Path(__file__).resolve().parents[1] / "orgmode"
+
+
+def _edit_source_link(app, pagename, templatename, context, doctree):
+    """Link "Edit this page" to the org source. The RST under docs/source is
+    generated and git-ignored; pages without an org source (the Doxygen and
+    autoapi trees) get no link."""
+    if not (_ORG_ROOT / f"{pagename}.org").is_file():
+        context["edit_source_link"] = lambda filename: None
+        return
+    base = (
+        "https://github.com/"
+        f"{html_context['source_user']}/{html_context['source_repo']}/blob/"
+        f"{html_context['source_version']}{html_context['source_docs_path']}"
+    )
+    context["edit_source_link"] = lambda filename: f"{base}{pagename}.org"
+
+
 def setup(app):
+    app.connect("html-page-context", _edit_source_link, priority=900)
     app.connect("missing-reference", _plain_doxid_reference)
     app.connect("missing-reference", _python_alias_reference)
     app.connect("autoapi-skip-member", _keep_core_module)

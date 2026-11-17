@@ -1,17 +1,15 @@
 #+TITLE: Correctness checks
-#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-#+begin_export rst
-Correctness checks
-==================
-#+end_export
+*Status:* implemented. The checks below run in CI through
+=.github/workflows/correctness.yml= and =.github/workflows/c-cpp.yml=.
 
 This page describes four checks: a sanitizer build of the test suite, finite-difference checks of the kernel derivatives, fuzzers for the two configuration parsers and a comparison of a GP posterior with scikit-learn.
 
 * Sanitizer builds
 The test suite runs under AddressSanitizer and UndefinedBehaviorSanitizer with Clang:
 
-#+begin_src bash
+#+begin_src bash :eval no :why builds the whole test suite with Clang sanitizers
 CC=clang CXX=clang++ meson setup build-asan --buildtype=debugoptimized \
     -Db_lundef=false -Db_sanitize=address,undefined \
     -Dwith_tests=true -Duse_capnp=true -Drgpot:with_rpc=true -Dwith_fuzzers=true
@@ -85,7 +83,7 @@ Each seed therefore keeps its exact bytes.
 
 The fuzzers are part of the sanitizer build above, and they run from the source root:
 
-#+begin_src bash
+#+begin_src bash :eval no :why runs libFuzzer until it finds an error or is interrupted
 mkdir -p build-asan/fuzz-corpus/toml build-asan/fuzz-corpus/binary
 export ASAN_OPTIONS=halt_on_error=1:detect_leaks=1
 export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1

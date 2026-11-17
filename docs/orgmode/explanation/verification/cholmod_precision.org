@@ -1,0 +1,4 @@
+#+TITLE: Supplied-factor CHOLMOD and precision contracts
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+#+INCLUDE: "../../../verification/cholmod_precision.org" :lines "2-"

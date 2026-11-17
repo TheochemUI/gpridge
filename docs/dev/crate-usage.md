@@ -10,7 +10,8 @@ HOD, and random Fourier features are already in this tree.
 Status is **replaced** when the call is the library, **kept** when the
 local code is a different job, and **blocked** when the public API does
 not cover the call. Blocked rows name the signature in
-[upstream-requests.md](upstream-requests.md).
+[upstream-requests.md](upstream-requests.md). No row is blocked at this
+revision.
 
 | Place | Crate | Status |
 | --- | --- | --- |
@@ -45,7 +46,7 @@ not cover the call. Blocked rows name the signature in
 | `gpr/optimization/LBFGS.cpp:twoLoopRecursion` | rgmin `rgmin_lbfgs_direction` | Replaced when `USE_RGMIN` is on. The direction is the same two-loop: `q` starts at `-g` and `H0` is the caller's. Pairs go in through `rgmin_lbfgs_pairs_push_rho`. A pair that call declines is omitted. A failed call throws `rgmin_last_error()` and does not run another two-loop. |
 | `gpr/neb/GPNEB.cpp:GlobalLBFGSOptimizer::getStep` and the two inner band L-BFGS loops | rgmin | Replaced. They call `twoLoopRecursion`. |
 | `gpr/ml/SCG.h`, `gpr/ml/MapLBFGS.h` | rgmin | Kept for a build with `use_rgmin` disabled. The enabled build does not select them. |
-| `gpr/potentials/RgpotFactory.cpp` | rgpot | Replaced. LJ, Morse, ZBL, xtb, UMA, and the other registered potentials are `rgpot` types. |
+| `gpr/potentials/RgpotFactory.cpp` | rgpot | Replaced. LJ, Morse, ZBL, UMA, and the other registered potentials are `rgpot` types. |
 | `gpr/potentials/AnalyticalPotentials.h:lj_energy_gradient`, `muller_brown_energy_gradient`, LEPS | rgpot | Kept. These are the uncutoff cluster LJ and the two analytic surfaces used by the C API and the tests. `rgpot::LJPot` is a cutoff pair potential, and rgpot has no Muller-Brown or LEPS surface. |
 
 ## Counts
@@ -55,11 +56,9 @@ that wrap in `PairBoxPeriodicity.OrthorhombicRoundAgreesOffTheHalfEdge`
 (absolute difference at most 1e-14) and against an integer-image search
 in `PairBoxPeriodicity.TriclinicTiltedAndSmallCellsMatchEnumeration`.
 `ReadConLoaderTest.TriclinicLengthsMatchMinimageAndTheOldExpansion`
-requires the CON matrix to match `mi_cell_from_con_box` bit for bit and
-the previous expansion within 1e-14. On the pinned minimage 0.2.0
-(`3abded515f2e3d0af40d8816a533a2941b1a36cf`) the 4×5×6 Å, 90/100/110
-degree box matched the previous expansion with a worst absolute
-difference of 0.
+requires the CON matrix to match `mi_cell_from_con_box_exact` bit for bit
+and the previous expansion within 1e-14, for the 4×5×6 Å, 90/100/110
+degree box. The pinned minimage is `78246fa3` (`subprojects/minimage.wrap`).
 
 Published gprn counts are the runs whose argv is
 `results/gpridge-0.5.0-*/<set>/<cell>/<stage>/gprn.argv.json` in the

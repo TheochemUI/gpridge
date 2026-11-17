@@ -1235,7 +1235,9 @@ TEST_F(GaussianProcessRegressionTest, initializeCopiesRuntimeControls)
     params.scalapack_nprow.value = 2;
     params.cutlass_plugin_path.value = "/tmp/libgpr_cutlass_gemm.so";
 
+    testing::internal::CaptureStderr();
     this->initialize(params, conf_info);
+    const std::string warning = testing::internal::GetCapturedStderr();
 
     EXPECT_DOUBLE_EQ(this->getLaplaceSkipScgThreshold(), 0.25);
     EXPECT_FALSE(this->getUseTrainingGeometryHandle());
@@ -1243,7 +1245,9 @@ TEST_F(GaussianProcessRegressionTest, initializeCopiesRuntimeControls)
     EXPECT_TRUE(this->getProfileEnergySplit());
     EXPECT_TRUE(this->getProfileGradientSplit());
     EXPECT_TRUE(this->getLogTrainingGeometry());
-    EXPECT_TRUE(this->getLogRankBlockCholesky());
+    EXPECT_FALSE(this->getLogRankBlockCholesky());
+    EXPECT_NE(warning.find("logRankBlockCholesky is deprecated"),
+              std::string::npos);
     EXPECT_EQ(this->getScalapackBlockSize(), 32);
     EXPECT_EQ(this->getScalapackNprow(), 2);
     EXPECT_EQ(this->getCutlassPluginPath(), "/tmp/libgpr_cutlass_gemm.so");

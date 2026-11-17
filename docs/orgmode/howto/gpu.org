@@ -1,29 +1,367 @@
-#+TITLE: How to: Use GPUs for oracles and GP matrix products
-#+OPTIONS: toc:t num:t
+#+TITLE: Run GPRidge on a GPU
+#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
 
-* Overview
+#+begin_export rst
+Run GPRidge on a GPU
+====================
+#+end_export
 
-The ~gprn~ NEB driver runs the PET-MAD (or any ~metatomic-torch~) oracle
-through libtorch. With a CUDA-built libtorch and a working NVIDIA driver,
-oracle evaluations dispatch to the GPU at runtime via ~--device cuda~.
-That option selects the potential's device. GP matrix operations have
-separate backend and product controls: ~-Dlinalg_backend=cusolver~ selects
-cuSOLVER/cuBLAS through the runtime loader, and
-~--training-product-library~ selects supported matrix contractions. A CPU
-oracle can therefore be paired with GPU GP products. Measure the complete
-search to determine which part benefits on the target system.
+By default the whole search runs on the CPU. This page lists the parts of
+GPRidge that can use an NVIDIA GPU, the switch for each, how to see which
+one a build has, and what happens when the GPU stack is missing. The most
+common case is the oracle: a torch model such as PET-MAD or UMA that you
+move to the GPU with =--device cuda=.
 
-* Prerequisites
+The page was written on a host without a GPU. Blocks marked
+=needs-gpu= were not run. Their commands come from =pixi.toml=,
+=meson.build=, =meson_options.txt= and the driver source, and the error
+messages quoted below come from the source files named next to them.
+The repository records no CPU-versus-GPU timing for the current code, so
+the page states no speed-up.
 
-** NVIDIA driver loaded
+* What can use a GPU
 
-~nvidia-smi~ must return a GPU.
+Every row is opt-in. For CUTLASS, the design page records that nothing in
+=.github/workflows= or =pyproject.toml= sets =use_cutlass=, so release
+wheels and CI builds use the Eigen path
+([[file:../development/design/cutlass_rff_kernelinverse.org][CUTLASS backend design]]).
 
-On a shared cluster, run this check inside a GPU allocation and use the
-site's CUDA modules. A login node need not expose a GPU. Driver or kernel
-module failures on a compute node belong with the site's administrators.
+| Component                | Switch                                              | What runs on the GPU                                            |
+|--------------------------+-----------------------------------------------------+-----------------------------------------------------------------|
+| Oracle (torch models)    | =--device cuda=, TOML =device= of the potential     | Model evaluation of metatomic (=.pt=) and UMA/OMol (=.pt2=)     |
+| cuSOLVER backend         | =-Dlinalg_backend=cusolver=                         | Dense Cholesky, inverse and triangular solves of the GP         |
+| CUTLASS GEMM             | =-Duse_cutlass=true=                                | The dense products of the random-feature normal equations       |
+| Environment kernel       | =-Duse_stdpar_gpu=enabled=, =--environment-gpu-library= | Environment GP fitting and prediction (nvc++ library)       |
+| INT8 Scheme II products  | =-Dscheme2_cuda=true=, =--training-product-library= | Training-matrix products on INT8 tensor cores                   |
 
-* Tune production Scheme II matrix products
+These do not use the GPU, although the names suggest it:
+
+- =-Duse_highway= (default =auto=) selects Google Highway SIMD kernels for
+  distance and covariance on the CPU. The option text in
+  =meson_options.txt= records a 12 % wall-time reduction at one MPI rank
+  in a five-trial median of the PET-MAD d016 MAP benchmark. This page did
+  not repeat that measurement.
+- =-Dlinalg_backend=stdpar= runs independent kernel blocks through
+  parallel STL on the host with TBB.
+- =-Dlinalg_backend=kokkos= runs on the execution space that the installed
+  Kokkos was built for. This page did not check a GPU build of it.
+- =-Dlinalg_backend=scalapack= and =slate= distribute the factorisation over
+  MPI ranks (see [[file:mpi.org][MPI how-to]]).
+
+Two limits come from the design page
+[[file:../development/design/gp_execution_components.org][GP execution and component ownership]]. The cuSOLVER and CUTLASS paths still
+use a static solver handle, a fixed device index 0 in
+=gpr/linalg/CusolverEigh.cpp=, and device-wide synchronisation. The device
+execution contract on that page is design intent.
+
+* Check what a build supports
+
+=gpr_optim.backend_name()= returns the linear-algebra backend that the
+library was compiled with: =eigen=, =kokkos=, =cusolver=, =stdpar=,
+=scalapack= or =slate= (=gpr_backend_name= in =gpr/capi/gpr_optim_c.cpp=).
+A cuSOLVER build reports =cusolver=. A =cholmod= build reports =eigen=,
+because that function has no CHOLMOD branch. The CUTLASS, stdpar-GPU and
+Scheme II libraries have no Python probe.
+
+#+begin_src python
+import shutil
+
+import gpr_optim
+
+backend = gpr_optim.backend_name()
+assert backend in {"eigen", "kokkos", "cusolver", "stdpar", "scalapack", "slate"}
+print("linalg backend:", backend)
+print("nvidia-smi on PATH:", shutil.which("nvidia-smi") is not None)
+#+end_src
+
+The output depends on the build and the host. On the CPU build used for
+this page:
+
+#+begin_example
+linalg backend: eigen
+nvidia-smi on PATH: False
+#+end_example
+
+Both drivers list the GPU switches in their help text. The block asserts
+that the flags this page names exist in the binaries on =PATH=.
+
+#+begin_src bash
+gprn --help > gprn_help.txt
+gprd --help > gprd_help.txt
+for flag in --device --environment-gpu-library; do
+  grep -q -e "$flag" gprn_help.txt
+  grep -q -e "$flag" gprd_help.txt
+done
+grep -q -e "--training-product-library" gprn_help.txt
+echo "gpu flags present"
+#+end_src
+
+#+begin_example
+gpu flags present
+#+end_example
+
+** The device flag does not change a Lennard-Jones run
+
+The CLI help describes =--device= as the execution device of metatomic
+and UMA. The =lj= potential does not read it. The runs below use the
+five-atom Lennard-Jones pentamer of the
+[[file:../tutorials/gprn_lj_pentamer.org][gprn tutorial]] and give the same band with =--device cpu= and
+=--device cuda=, with no error on a host that has no GPU. A test of the
+CPU side of a GPU workflow therefore proves nothing about the device.
+
+#+begin_src python
+r_ax, r_eq = 0.912939, 0.648996
+c, s = r_eq / 2, r_eq * 3 ** 0.5 / 2
+reactant = [(0, 0, r_ax), (0, 0, -r_ax), (r_eq, 0, 0), (-c, s, 0), (-c, -s, 0)]
+product = [(-c, 0, s), (-c, 0, -s), (r_eq, 0, 0), (0, r_ax, 0), (0, -r_ax, 0)]
+
+
+def write(name, atoms):
+    rows = ["LJ5", "Berry pseudorotation endpoint", "30.0 30.0 30.0",
+            "90.0 90.0 90.0", "0 0", "0 0 0", "1", str(len(atoms)),
+            "20.180", "Ne", "Coordinates of Component 1"]
+    rows += [f"{15 + x:.6f} {15 + y:.6f} {15 + z:.6f} 0 {k}"
+             for k, (x, y, z) in enumerate(atoms)]
+    with open(name, "w") as out:
+        out.write("\n".join(rows) + "\n")
+
+
+write("reactant.con", reactant)
+write("product.con", product)
+#+end_src
+
+#+begin_src bash :expect "identical"
+run() {
+  mkdir -p "$1" && cd "$1"
+  gprn --reactant ../reactant.con --product ../product.con \
+       --potential lj --nimages 7 --gp-model-profile gprd_zbl \
+       --gp-nonperiodic true --gp-observation-archive off \
+       --device "$1" --output neb.h5 --write-con band.con > gprn.log 2>&1
+  cd ..
+}
+run cpu
+run cuda
+grep -E '^(Oracle calls \(to convergence\)|Converged:)' cuda/gprn.log
+cmp cpu/band.con cuda/band.con
+echo "lj band identical for --device cpu and cuda"
+#+end_src
+
+#+begin_example
+Oracle calls (to convergence): 17  (endpoints=2, initial=0, outer=15, dimer=0, certificate=0, transition=0)
+Converged: yes
+lj band identical for --device cpu and cuda
+#+end_example
+
+* Run a torch oracle on the GPU
+
+** Install the CUDA environment
+
+The pixi environment =gpu-scalapack= combines the =scalapack= and
+=gpu-cuda= features in its own solve group, so a CPU checkout can keep its
+CPU torch. The =gpu-cuda= feature in =pixi.toml= does three things:
+
+- It takes =torch= (2.7.1 or newer, below 3) from the PyTorch =cu128=
+  wheel index, and the matching =metatomic-torch=, =metatensor-torch=,
+  =metatensor=, =vesin-torch= and =vesin= packages.
+- It pins the conda CUDA packages (=cuda-nvcc=, =cuda-cudart-dev=,
+  =cuda-libraries-dev= and others) to 12.8 up to, but excluding, 13. The
+  comment in =pixi.toml= states that a 13.* toolkit cannot coexist with
+  the cu128 wheels, so the resolver would fall back to CPU torch. The
+  =cuda-nvcc= pin of 13 up to 14 belongs to the separate =cutlass=
+  feature.
+- It does not install the NVIDIA driver. =nvidia-smi= must already list
+  the GPU. Installing and loading the kernel driver depends on the
+  distribution and is outside GPRidge. On a shared cluster, run the check
+  inside a GPU allocation and use the site's CUDA modules: a login node
+  need not expose a GPU, and a driver or kernel-module failure on a
+  compute node belongs with the site's administrators.
+
+#+begin_src bash :eval no :why needs-gpu
+pixi install -e gpu-scalapack
+pixi run -e gpu-scalapack python -c \
+  'import torch; print(torch.__version__, torch.cuda.is_available())'
+#+end_src
+
+The version string must carry a =+cu128= suffix and the second value must
+be =True=. =False= means the driver or the CUDA runtime libraries are not
+visible to torch. If the import fails on =libcusparseLt.so.0=, add the
+PyPI package =nvidia-cusparselt-cu12= to
+=[feature.gpu-cuda.pypi-dependencies]= in =pixi.toml=; do not
+=pip install= into the locked environment.
+
+** Build the drivers against CUDA torch
+
+The task =build-scalapack-real= is defined on the =scalapack= feature, so
+it is available in =gpu-scalapack=. It writes a Meson native file with
+=scripts/write_torch_native_file.py --require-metatomic=, then configures
+=build-scalapack-real/= with =-Dlinalg_backend=scalapack=,
+=-Duse_rgpot_metatomic=true= and =-Ddeterministic_reductions=true=, and
+builds =gprd= and =gprn=. The script lists the torch, metatomic,
+metatensor and vesin paths from the active environment, so running the task
+inside =gpu-scalapack= picks the CUDA wheels.
+
+#+begin_src bash :eval no :why needs-gpu
+pixi run -e gpu-scalapack build-scalapack-real
+#+end_src
+
+The task also prepends =.pixi/envs/scalapack/lib=, the library directory
+of the CPU environment, to =LD_LIBRARY_PATH=. This page did not test the
+task inside =gpu-scalapack=. If a CPU library shadows a CUDA one, the
+symptom is a wrong =libtorch= at load time.
+
+To build outside the task, write the native file yourself and pass it to
+Meson with the same options:
+
+#+begin_src bash :eval no :why needs-gpu
+pixi run -e gpu-scalapack python scripts/write_torch_native_file.py \
+    --require-metatomic .gpu-native.ini
+#+end_src
+
+=--require-metatomic= makes the script fail when the torch, metatomic,
+metatensor or vesin paths are missing.
+
+** Prepare a model and endpoints
+
+The task =prepare-petmad-model= exports the PET-MAD TorchScript model to
+=bench_data/petmad/pet-mad-s-v1.5.0.pt= (=scripts/prepare_petmad_assets.py=).
+The Baker endpoint pairs are in
+=bench_data/baker/endpoints/<cell>/{reactant,product}.con=, for example
+=01_hcn=. The same flags select UMA with =--potential uma= and a =.pt2=
+package; see [[file:../tutorials/uma_band.org][the UMA band tutorial]].
+
+#+begin_src bash :eval no :why needs-gpu
+pixi run -e petmad-assets prepare-petmad-model
+#+end_src
+
+** Run the band on the GPU
+
+=gprn= from =build-scalapack-real= links ScaLAPACK, so start it under MPI.
+The command below uses one rank. =-x PATH -x LD_LIBRARY_PATH= passes the
+environment of the pixi shell to the rank.
+
+#+begin_src bash :eval no :why needs-gpu
+pixi run -e gpu-scalapack mpirun -np 1 -x PATH -x LD_LIBRARY_PATH \
+  build-scalapack-real/gprn \
+  --reactant bench_data/baker/endpoints/01_hcn/reactant.con \
+  --product bench_data/baker/endpoints/01_hcn/product.con \
+  --nimages 16 --idpp true \
+  --potential metatomic \
+  --model bench_data/petmad/pet-mad-s-v1.5.0.pt \
+  --device cuda \
+  --output band.h5 --write-con band.con
+#+end_src
+
+Run the same command with =--device cpu= for the CPU baseline. =--device=
+accepts =cpu= or =cuda= in the CLI help. The UMA test of the Cap'n Proto
+config uses =device = "cuda:1"= (=tests/gpr/potentials/RgpotFactoryTest.cpp=);
+the CLI documentation does not describe how ranks map to devices.
+
+** Confirm that the GPU is used
+
+While the band runs, =nvidia-smi= must show non-zero memory use and
+utilisation spikes at each oracle call.
+
+#+begin_src bash :eval no :why needs-gpu
+nvidia-smi --query-gpu=memory.used,utilization.gpu --format=csv,noheader
+#+end_src
+
+The startup lines of the log do not name the device. The line
+=[startup] oracle path=engine|direct= names the route. On the engine route
+a =[startup] engine library=... model=... sha256=...= line names the
+engine file and the model file that ran. UMA takes the engine route by
+default and metatomic takes the compiled-in route (=direct=) unless you
+pass =--oracle-path engine= (help text of =--oracle-path=).
+
+** What fails when the GPU stack is missing
+
+On the engine route, opening the engine with a =cuda= device first loads
+=libtorch_cuda.so= from the directory of the engine's =libtorch_cpu=
+(=gpr/potentials/EnginePotential.cpp=). The open fails with one of these
+messages. This page did not read the source of the direct metatomic route
+for its failure messages.
+
+| Message                                                                                         | Cause                                                     |
+|-------------------------------------------------------------------------------------------------+-----------------------------------------------------------|
+| =a CUDA device was requested but the engine loads no libtorch_cpu=                              | The engine library does not link torch.                   |
+| =dlopen .../libtorch_cuda.so: ... (a CUDA device needs the CUDA build of torch next to the engine's libtorch_cpu)= | CPU-only torch next to the engine.        |
+
+A CUDA error =no kernel image is available for execution on the device=
+means the torch wheel was not compiled for the compute capability of the
+GPU. Compare =torch.cuda.get_arch_list()= with
+=torch.cuda.get_device_capability()=.
+
+* Build the optional GPU libraries
+
+Each option below is off by default and needs the CUDA toolkit at build
+time. They change the GP side, not the oracle.
+
+** cuSOLVER backend
+
+=-Dlinalg_backend=cusolver= has no link-time CUDA dependency. The backend
+loads =libcudart=, =libcusolver= and =libcublas= with =dlopen= on first use
+(=gpr/linalg/CusolverBackend.h=). It calls cuSOLVER =potrf= and =potri=
+and cuBLAS =trsv=, =trsm= and =dot=. A missing library raises
+=std::runtime_error= with the message =Failed to load libcusolver.so=
+(or =libcublas.so=).
+
+#+begin_src bash :eval no :why needs-gpu
+meson setup builddir-cusolver -Dlinalg_backend=cusolver
+meson compile -C builddir-cusolver
+#+end_src
+
+** CUTLASS GEMM for random-feature fits
+
+=-Duse_cutlass=true= compiles CUDA GEMM kernels for the rank-local dense
+products. Configuration fails with the message =use_cutlass=true requires
+CUTLASS headers= when the header =cutlass/gemm/device/gemm.h= is not found.
+Pass =-Dcutlass_include_dir= to point at the headers and
+=-Dcutlass_cuda_arch= for the =nvcc= architecture (default =80=; the
+pixi tasks use =89=).
+
+Only one step uses it: the normal-equation products =Z^T P Z= and
+=Z^T P y= of the random-feature model (=gpr/ml/RFFModel.cpp=). The step
+uses the GPU when the node has enough visible devices for its local MPI
+ranks. Otherwise it keeps the Eigen/BLAS path without an error. Device
+selection is =local_rank % device_count= (=gpr/linalg/CutlassGemm.cpp=).
+Random features apply only when =--rff-features= is positive and the
+cutoff rule on [[file:gp_settings.org][Choose GP settings]] holds.
+
+The =cutlass= pixi environment has tasks that configure, build and run the
+tests:
+
+#+begin_src bash :eval no :why needs-gpu
+pixi run -e cutlass test-cutlass-gemm
+pixi run -e cutlass test-cutlass-rff
+#+end_src
+
+To see which path ran, raise the GP report level. =--gp-report-level 1=
+makes the driver print one line per random-feature build, and its
+=backend= field is =cutlass= or =eigen= (=gpr/ml/gp/Optimize.cpp=). The
+placeholders below stand for numbers of the run:
+
+#+begin_example
+RFF layered predict: built D_rff=<D> features on <N> observations (n_design=<K>, backend=cutlass).
+#+end_example
+
+** Environment-kernel library and Scheme II
+
+=-Duse_stdpar_gpu=enabled= builds =libgpr_stdpar_environment.so= with
+=nvc++=. =-Dstdpar_gpu_arch= selects the target (default =cc80=). Pass
+the library to =gprd= or =gprn= with =--environment-gpu-library PATH=.
+
+=-Dscheme2_cuda=true= builds =libgpr_scheme2_cuda.so=, the device half of
+the INT8 Scheme II engine. It needs =nvcc= and cuBLAS.
+=-Dscheme2_cuda_arch= defaults to =80,90,120=. The CLI selects the engine
+with =--training-product-library scheme2:int8:provider=cuda=. The source
+accepts the provider values =auto=, =builtin=, =mkl=, =onednn= and =cuda=
+(=gpr/linalg/schemeii/SchemeII.cpp=). The =--help= text lists =mkl=,
+=onednn= and =builtin= only. To tune the launch sizes of the CUDA
+provider see the last section of this page. For allocation-level advice see
+[[file:hpc.org][the HPC how-to]].
+
+All build options are listed in [[file:../reference/build_options.org][Build options]].
+
+* Tune the Scheme II matrix products
 
 The production Scheme II implementation is
 =gpr/linalg/schemeii/SchemeII.cpp=; its CUDA provider calls cuBLAS INT8
@@ -40,11 +378,11 @@ Use an allocated GPU node with a C++20 compiler, Eigen, the CUDA toolkit
 and Kernel Tuner 1.6.0. Prefer the site's native modules. An isolated
 environment for a missing tuning tool belongs on the allocation's local
 scratch; retain its dependency versions and wheel hashes. The C backend
-does not require PyCUDA. Set ~GPR_TUNE_WORK~ to an owned scratch directory
+does not require PyCUDA. Set =GPR_TUNE_WORK= to an owned scratch directory
 and run these commands from the source root. The architecture below is
-~sm_80~ for an NVIDIA A100; select the architecture of the allocated GPU.
+=sm_80= for an NVIDIA A100; select the architecture of the allocated GPU.
 
-#+begin_src bash
+#+begin_src bash :eval no :why needs-gpu
 test -d "${GPR_TUNE_WORK:?set an owned allocation scratch directory}"
 mkdir -p "$GPR_TUNE_WORK/build"
 for column in 64 128 256 512; do
@@ -69,7 +407,7 @@ python scripts/tune_scheme_ii_pipeline.py \
   --output "$GPR_TUNE_WORK/tuning.json"
 #+end_src
 
-A successful run prints ~ALL_PIPELINE_CONFIGURATIONS_MATCH_CPU_BITS~.
+A successful run prints =ALL_PIPELINE_CONFIGURATIONS_MATCH_CPU_BITS=.
 Copy =tuning.json=, the runner, dependency records and compiler/device
 metadata to retained storage before the allocation ends. The host clock
 includes operand preparation, allocation, transfers and product execution.
@@ -78,238 +416,26 @@ are outside each timed call. Kernel Tuner ranks the mean of its repeated
 samples; every sample remains available for independent analysis. The
 script does not modify GPRidge defaults or install tuning results.
 The default CUDA launches use 256 column-residue threads and 128
-reconstruction threads. Host ~block_rows~ and ~block_cols~ settings do
+reconstruction threads. Host =block_rows= and =block_cols= settings do
 not select these device launch sizes.
 
 For a search comparison, add the selected product specification to the
-usual ~gprn~ or ~gprd~ command. A matched CPU reference uses
-~scheme2:fp64:threads=1~. The CUDA counterpart is:
+usual =gprn= or =gprd= command. A matched CPU reference uses
+=scheme2:fp64:threads=1=. The CUDA counterpart is:
 
-#+begin_src bash
+#+begin_src bash :eval no :why option fragment for a gprn or gprd command line
 --training-product-library \
   "scheme2:int8:provider=cuda:device_min=0:threads=1:library=$GPR_SCHEME2_CUDA"
 #+end_src
 
-The ~device_min=0~ setting forces eligible products onto the device for
+The =device_min=0= setting forces eligible products onto the device for
 the comparison. The training-product interface still retains its small
 global-matrix floor; see [[file:../reference/training_products.org][Training matrix products]]. Set
-~GPR_SCHEME2_PROFILE=1~ for a separate diagnostic run: the exit log reports
-~[scheme2-cuda]~ product counts, transfers and device phases. Zero device
+=GPR_SCHEME2_PROFILE=1= for a separate diagnostic run: the exit log reports
+=[scheme2-cuda]= product counts, transfers and device phases. Zero device
 products cannot demonstrate GPU acceleration. Event instrumentation adds
 synchronization, so retain diagnostic timings separately from repeated
 uninstrumented search timings. Report oracle calls, measured force,
 independent saddle index, initialization, memory and complete pipeline
 time alongside matrix timings. Allocating multiple GPUs does not by itself
 distribute a single-device product.
-
-** CUDA toolkit in the build env
-
-Required for CMake / Caffe2 torch detection at build time. Conda-forge's
-~cuda-nvcc~, ~cuda-cudart-dev~, ~cuda-libraries-dev~ provide the unified
-~CONDA_PREFIX~ layout that ~TorchConfig.cmake~ probes. Distro CUDA
-toolkits with split paths (~/usr/bin/nvcc~ plus
-~/usr/lib/x86_64-linux-gnu~) do *not* satisfy ~Caffe2Config.cmake~ and
-fail with:
-
-#+begin_example
-Caffe2: CUDA cannot be found
-#+end_example
-
-The ~gpu-cuda~ feature in =pixi.toml= already pulls these.
-
-** CUDA-built libtorch
-
-The CPU torch wheel is the pixi default. The ~gpu-cuda~ feature
-overrides to a ~cu*~ index. See below.
-
-* Pixi environment
-
-The ~gpu-scalapack~ env layers the ~gpu-cuda~ feature on top of the
-~scalapack~ feature so the linear-algebra backend and the CUDA torch
-wheels resolve in the same solve group:
-
-#+begin_src bash
-pixi install -e gpu-scalapack
-#+end_src
-
-The ~gpu-cuda~ feature pulls:
-
-- CUDA-built ~torch~ from the ~cu128~ pip index (~torch 2.8.x~)
-- matching ~metatomic-torch~ / ~metatensor-torch~ / ~vesin-torch~
-  versions whose wheels ship a ~torch-2.8/~ ABI subdir
-- conda-forge ~cuda-nvcc 13.*~ for build-time CUDA detection
-
-If the metatensor-torch wheel does not ship a subdir matching the torch
-version in the env, the link step fails with:
-
-#+begin_example
-ld: cannot find -lmetatensor_torch
-#+end_example
-
-The fix is to align the torch wheel version with one of the
-~metatensor/torch/torch-X.Y/~ subdirs present in the env. List them:
-
-#+begin_src bash
-ls $CONDA_PREFIX/lib/python3.12/site-packages/metatensor/torch/
-#+end_src
-
-Older torch wheels for ~cu*~ indices cap at versions below the latest
-metatensor-torch subdirs; the ~cu128~ index ships torch 2.8.x which
-matches metatensor-torch 0.8.4's ~torch-2.8/~ subdir.
-
-* Building gprn
-
-The Meson build needs a native file pointing at the GPU env's torch +
-metatomic-torch + metatensor-torch + vesin paths. The CPU ~scalapack~
-env build uses ~torch-2.8/~ in ~$CONDA_PREFIX~; the same template works
-for the GPU env, just swap the env path.
-
-#+begin_src bash
-GPUENV=$PWD/.pixi/envs/gpu-scalapack
-SP=$GPUENV/lib/python3.12/site-packages
-cat > torch-native-gpu.ini <<EOF
-[built-in options]
-cmake_prefix_path = [
-  '$SP/torch/share/cmake',
-  '$SP/metatensor/lib/cmake',
-  '$SP/metatensor/torch/torch-2.8/lib/cmake',
-  '$SP/metatomic/torch/torch-2.8/lib/cmake',
-]
-cpp_args = [
-  '-D_GLIBCXX_USE_CXX11_ABI=1',
-  '-I$SP/metatensor/include',
-  '-I$SP/vesin/include',
-  '-I$SP/metatensor/torch/torch-2.8/include',
-  '-I$SP/metatomic/torch/torch-2.8/include',
-]
-c_link_args = [
-  '-L$SP/torch/lib', '-Wl,-rpath,$SP/torch/lib',
-  '-L$SP/metatensor/lib', '-Wl,-rpath,$SP/metatensor/lib',
-  '-L$SP/vesin/lib', '-Wl,-rpath,$SP/vesin/lib',
-  '-L$SP/metatensor/torch/torch-2.8/lib',
-    '-Wl,-rpath,$SP/metatensor/torch/torch-2.8/lib',
-  '-L$SP/metatomic/torch/torch-2.8/lib',
-    '-Wl,-rpath,$SP/metatomic/torch/torch-2.8/lib',
-]
-cpp_link_args = $c_link_args
-EOF
-
-CONDA_PREFIX=$GPUENV \
-CUDAToolkit_ROOT=$GPUENV \
-CUDA_HOME=$GPUENV \
-pixi run -e gpu-scalapack bash -c '
-  meson setup build-gpu-scalapack \
-    --buildtype=release \
-    --native-file=torch-native-gpu.ini \
-    -Dlinalg_backend=scalapack \
-    -Duse_hdf5=true \
-    -Duse_rgpot_metatomic=true \
-    -Ddeterministic_reductions=true \
-    -Dwith_python=false \
-    -Ddo_install=false
-  ninja -C build-gpu-scalapack gprn
-'
-#+end_src
-
-** Known link-time gotchas
-
-- ~cannot find -lz~: the env has ~libz.so.1~ but no unversioned
-  ~libz.so~ symlink. Create it:
-  #+begin_src bash
-  ln -sf libz.so.1.3.2 $GPUENV/lib/libz.so
-  #+end_src
-
-* Running gprn on GPU
-
-Pass ~--device cuda~ and run inside ~pixi run -e gpu-scalapack~ so
-~LD_LIBRARY_PATH~ resolves libtorch's CUDA runtime libraries from the
-GPU env.
-
-#+begin_src bash
-pixi run -e gpu-scalapack mpirun -np 1 \
-  -x PATH -x LD_LIBRARY_PATH \
-  build-gpu-scalapack/gprn \
-  --reactant reactant.con --product product.con \
-  --nimages 18 \
-  --idpp true \
-  --converged-force 0.0514 \
-  --max-iterations 70 \
-  --climbing-image true \
-  --potential metatomic \
-  --model bench_data/petmad/pet-mad-xs-v1.5.0.pt \
-  --device cuda \
-  --uncertainty-mode map \
-  --hyperparameter-mode scg
-#+end_src
-
-~mpirun -np 1~ is the right choice for the single-GPU box. The oracle
-dispatch path runs once per outer iter and benefits from the GPU; the
-ScaLAPACK distributed Cholesky path needs ~-np > 1~ to be useful but
-with 18 chain images and PET-MAD-XS the per-iter GP solve is
-sub-millisecond so single-rank is fine. For PET-MAD-S or larger
-training sets, profile both ~-np 1~ and ~-np 4~ and pick whichever wins
-on the target system.
-
-* Verifying GPU dispatch
-
-While the run is in flight:
-
-#+begin_src bash
-nvidia-smi --query-gpu=memory.used,utilization.gpu --format=csv,noheader
-#+end_src
-
-Should show non-zero memory and periodic GPU utilization spikes (one
-spike per oracle call). PET-MAD-XS on bicyclobutane-class molecules
-uses about 300--500 MiB on the 4070 Ti SUPER.
-
-If memory stays at zero, ~--device cuda~ did not take effect. Check
-the binary was built against a ~+cu*~ torch wheel:
-
-#+begin_src bash
-pixi run -e gpu-scalapack python -c \
-  'import torch; print(torch.__version__, torch.cuda.is_available())'
-#+end_src
-
-The version string should be ~2.8.0+cu128~ (or whichever ~cu~ wheel
-matches the env's metatensor-torch subdir). ~True~ for
-~cuda.is_available()~ means the driver and runtime libraries are wired.
-
-* Troubleshooting checklist
-
-** nvidia-smi fails
-
-~NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA
-driver~: the kernel module is not loaded. Install
-~linux-modules-nvidia-${DRIVER}-open-$(uname -r)~, then ~depmod -a~
-and ~modprobe nvidia~.
-
-** ImportError on import torch
-
-~libcusparseLt.so.0: cannot open shared object file~: the cu128 torch
-wheel needs ~nvidia-cusparselt-cu12~ which is not pulled as a
-transitive dependency by all torch wheel versions:
-
-#+begin_src bash
-pixi run -e gpu-scalapack pip install nvidia-cusparselt-cu12
-#+end_src
-
-** CMake Caffe2: CUDA cannot be found
-
-~CUDAToolkit_ROOT~ or ~CUDA_HOME~ not pointing at a unified CUDA root,
-or no conda ~cuda-nvcc~ in the env. Verify with:
-
-#+begin_src bash
-$CONDA_PREFIX/bin/nvcc --version
-#+end_src
-
-** Runtime: no kernel image for execution on device
-
-Build links fine but ~--device cuda~ fails at runtime with:
-
-#+begin_example
-CUDA error: no kernel image is available for execution on the device
-#+end_example
-
-The torch wheel's compute capability set does not include the GPU's
-architecture. RTX 40 series is ~sm_89~; the cu124+ wheels cover it.
-cu118 wheels do not.

@@ -2334,51 +2334,41 @@ if get_option('with_tests')
                 timeout: 60,
             )
         endif
-        # The gprn tutorial runs as written: its shell blocks drive this
-        # build's gprn. The plotting block needs matplotlib and is skipped
-        # when the test Python lacks it.
-        test(
-            'tutorial_gprn_lj_pentamer',
+        # Every shell, C, C++ and Fortran block of the org pages runs as
+        # written against this build (python blocks run under pytest, see
+        # python/tests/test_docs_examples.py). A block that cannot run on a
+        # given build names its requirement in its header.
+        doc_runner = meson.project_source_root() / 'scripts/run_doc_examples.py'
+        doc_pages = run_command(
             find_program('python3'),
-            args: [
-                meson.project_source_root() / 'scripts/run_org_shell_blocks.py',
-                meson.project_source_root() / 'docs/orgmode/tutorials/gprn_lj_pentamer.org',
-                '--gprn',
-                gprn,
-            ],
-            env: test_env,
-            suite: 'docs',
-            timeout: 600,
-        )
-        # The UMA search blocks run only when GPRIDGE_UMA_MODEL is set.
-        # These tests run the endpoint steps of the tutorials.
+            doc_runner,
+            '--list',
+            '--no-python',
+            check: true,
+        ).stdout().strip().split('\n')
+        foreach page : doc_pages
+            test(
+                'docs_example_' + page.underscorify(),
+                find_program('python3'),
+                args: [
+                    doc_runner,
+                    meson.project_source_root() / page,
+                    '--no-python',
+                    '--strict',
+                    '--build-dir',
+                    meson.project_build_root(),
+                ],
+                env: test_env,
+                depends: [gprn, gprd, libgpr_optim],
+                suite: 'docs',
+                timeout: 900,
+            )
+        endforeach
         test(
-            'tutorial_uma_band_endpoints',
+            'docs_example_lint',
             find_program('python3'),
-            args: [
-                meson.project_source_root() / 'scripts/run_org_shell_blocks.py',
-                meson.project_source_root() / 'docs/orgmode/tutorials/uma_band.org',
-                '--gprn',
-                gprn,
-            ],
-            env: test_env,
+            args: [doc_runner, '--lint'],
             suite: 'docs',
-            timeout: 120,
-        )
-        test(
-            'tutorial_uma_dimer_endpoint',
-            find_program('python3'),
-            args: [
-                meson.project_source_root() / 'scripts/run_org_shell_blocks.py',
-                meson.project_source_root() / 'docs/orgmode/tutorials/uma_dimer.org',
-                '--gprn',
-                gprn,
-                '--gprd',
-                gprd,
-            ],
-            env: test_env,
-            suite: 'docs',
-            timeout: 120,
         )
     endif
 

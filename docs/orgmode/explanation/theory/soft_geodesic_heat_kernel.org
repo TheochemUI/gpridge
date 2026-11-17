@@ -1,8 +1,7 @@
 #+TITLE: The soft geodesic heat-kernel prior
-#+AUTHOR: Theochem UI
-#+OPTIONS: toc:nil num:t
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-The atomistic kernel in [[file:joint_energy_force_gp.org][The joint energy-force Gaussian process]] compares
+The atomistic kernel in [[file:joint_energy_force_gp.org][the joint energy-force Gaussian process]] compares
 two configurations pairtype by pairtype and has no notion of *where
 along the reaction path* a configuration sits. Two geometries with
 similar bond lengths but on opposite sides of a barrier look similar
@@ -11,6 +10,13 @@ geodesic heat-kernel prior adds a second, additive term that encodes
 position along a weighted reference graph (typically the working NEB
 band), without touching the guarantees established on the atomistic
 term.
+
+*Status:* implemented and off by default. =gprn --gp-geodesic-prior true=
+adds the term to the GP (class =gpr::GeodesicHeatEnergyForceKernel=), and
+=gprn --gp-geodesic-image-prior true= (TOML key =[band] geodesic_image_prior=)
+adds it to image placement. =gprd= and the Python bindings have no switch for
+it. This page proves properties of the construction. It does not show that the
+term lowers the number of oracle calls on any system.
 
 The composite kernel is
 
@@ -168,19 +174,36 @@ graph's metric structure at all.
 \(h\) is only defined at the discrete reference nodes so far; a
 query geometry \(x\) is a continuous point that rarely coincides
 with one. The extension used here is a smooth, normalized affinity:
-given per-node affinities \(a_k(x) = \exp(-\|x - c_k\|^2/2)\), define
+given per-node affinities \(a_k(x)\), define
 probabilities \(p_k(x) = a_k(x) / \sum_j a_j(x)\) and set \(h(x) =
-\sum_k p_k(x)\, h_k\). Theorem =theorem_normalized_affinity_jacobian=
-checks the derivative of this softmax-style extension against its
-closed form,
+\sum_k p_k(x)\, h_k\). In the code the affinity is measured in the
+atomistic metric of [[file:joint_energy_force_gp.org][the joint energy-force Gaussian process]]:
+
+\[
+a_k(x) = \exp\!\left(-\sum_f
+  \frac{\big(\phi_f(x)-\phi_f(c_k)\big)^2}{\ell_{\mathrm{pt}(f)}^2}\right),
+\]
+
+where \(c_k\) is the \(k\)-th reference node, \(\phi_f\) is the pair
+feature (the inverse distance \(1/r\), with the quintic cutoff switch when
+=--gp-pair-cutoff= is positive), and \(\ell_{\mathrm{pt}}\) is the
+atomistic length scale of pairtype \(\mathrm{pt}(f)\)
+(=radialPairFeatures= and =atomistic_length_scale_= in
+=gpr/covariance_functions/GeodesicHeatEnergyForceKernel.cpp=). The exponent
+is the one of the atomistic kernel, so a query close to a node in that
+kernel's metric takes that node's feature. Theorem
+=theorem_normalized_affinity_jacobian= checks the derivative of this
+softmax-style extension against its closed form on a two-node example with
+Gaussian affinities in one coordinate. The identity holds for any positive
+differentiable affinities, since it is the derivative of a softmax:
 
 \[
 \partial_x p_k = p_k \Big(\partial_x \log a_k -
   \textstyle\sum_j p_j\, \partial_x \log a_j\Big),
 \]
 
-and that the derivatives of all \(p_k\) sum to zero (probabilities
-stay normalized to first order). This normalized-affinity identity
+The theorem also checks that the derivatives of all \(p_k\) sum to zero
+(probabilities stay normalized to first order). This normalized-affinity identity
 makes \(h(x)\) differentiable at every query point, including away
 from the reference nodes, which the force-channel blocks derived
 next require: the extension has to be smooth for \(\nabla_x h(x)\)
@@ -205,7 +228,7 @@ only the non-constant spectrum.
 
 Differentiation distributes over the sum \(k = k_{\text{atom}} +
 \gamma h^\top h\), so every joint block from
-[[file:joint_energy_force_gp.org][The joint energy-force Gaussian process]] decomposes additively:
+[[file:joint_energy_force_gp.org][the joint energy-force Gaussian process]] decomposes additively:
 
 \[
 K_{EF} = \underbrace{-\nabla_y k_{\text{atom}}}_{\text{atomistic}}
@@ -226,7 +249,7 @@ special case rather than a separate code path.
 * The stacked feature factor reconstructs the same blocks
 
 Applying the Gram argument from
-[[file:joint_energy_force_gp.org][The joint energy-force Gaussian process]] to the
+[[file:joint_energy_force_gp.org][the joint energy-force Gaussian process]] to the
 geodesic term specifically: stacking \(\sqrt{\gamma}\, h(x)\) with
 its negated per-coordinate derivatives into one factor reproduces
 every block of the geodesic contribution as an exact Gram matrix.
@@ -240,16 +263,17 @@ derivatives after the fact.
 
 * Regularity through linear geometries
 
-The atomistic descriptor feeding the affinity extension is built
-from log pair distances. Theorem
-=theorem_linear_geometry_descriptor_is_regular= checks that both the
-descriptor and its Jacobian stay finite (no =zoo=, =oo=, or =nan=)
-at a collinear three-atom geometry, the configuration where a
-bond-angle internal-coordinate chart would hit a coordinate
-singularity. The soft geodesic prior inherits this regularity because
-it is built from the same pair-distance descriptors: the kernel stays
-well-defined through near-linear transition-state-like geometries
-without a special case.
+Theorem =theorem_linear_geometry_descriptor_is_regular= checks that a
+descriptor built from log pair distances, and its Jacobian, stay finite
+(no =zoo=, =oo=, or =nan=) at a collinear three-atom geometry, the
+configuration where a bond-angle internal-coordinate chart would hit a
+coordinate singularity. The theorem is stated for log pair distances. The
+production affinity above uses the inverse distances \(1/r\) (with a
+cutoff switch), not their logarithms. For those features finiteness at a
+collinear geometry is immediate: \(1/r\) and its derivative are finite
+whenever \(r>0\), and distinct atoms have \(r>0\). Both descriptors depend
+on pair distances only, so the kernel stays well-defined through near-linear
+transition-state-like geometries without a special case.
 
 * Stable whitening for an efficient update
 
@@ -315,15 +339,13 @@ absolute one lets the same \(t\) setting apply unchanged across
 different molecular systems and different reference-path unit
 conventions, with no per-system recalibration.
 
-* Verification
+* Checks
 
-#+begin_src bash
-pixi run -e symbolic derive-soft-geodesic-energy-force-gp
-#+end_src
-
-runs all ten theorems above and reports =ALL_CHECKS_PASS=. The
+The pixi task =derive-soft-geodesic-energy-force-gp= (environment
+=symbolic=) runs =scripts/derive_soft_geodesic_energy_force_gp.py=, which
+calls all eleven theorems named above and prints =ALL_CHECKS_PASS=. The
 permutation-symmetry caveat noted at the end of
-[[file:joint_energy_force_gp.org][The joint energy-force Gaussian process]] applies to this term
+[[file:joint_energy_force_gp.org][the joint energy-force Gaussian process]] applies to this term
 directly: =scripts/derive_symmetry_adapted_joint_gp.py= checks that a
 raw path-affinity feature breaks atom-exchange symmetry
 (=raw_path_affinity_breaks_atom_exchange_symmetry=) and only becomes
@@ -332,3 +354,14 @@ kernel is applied to \(h\) as well
 (=projected_path_feature_is_invariant=); projecting the geodesic
 term alone, without also projecting the atomistic base kernel,
 leaves the composite still asymmetric.
+
+* Related
+
+- Explanation: [[file:joint_energy_force_gp.org][the joint energy-force Gaussian process]] defines the atomistic kernel
+  this term is added to; [[file:../method.org][How GPRidge finds a saddle]] shows where the surrogate sits in the
+  search; [[file:index.org][the mathematics index]] lists the other theory pages.
+- How-to: [[file:../../howto/gpneb.org][Run a GP-NEB band]] and [[file:../../howto/gp_settings.org][Choose GP settings]] cover the band options that
+  decide whether the term is used.
+- Reference: =--gp-geodesic-prior= and =--gp-geodesic-image-prior= in
+  [[file:../../reference/cli_reference.org][the command-line reference]]; =[band] geodesic_image_prior= in
+  [[file:../../reference/config_keys.org][TOML configuration keys]].

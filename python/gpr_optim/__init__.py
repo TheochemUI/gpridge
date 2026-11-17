@@ -24,13 +24,12 @@ Layered-chain configuration lives on the GP via
 
 Example::
 
-    from ase.io import read
     from metatomic.torch.ase_calculator import MetatomicCalculator
     from gpr_optim.gp import GaussianProcess
     from gpr_optim.neb import GPNEB
     from gpr_optim.dimer import GPDimer
 
-    petmad = MetatomicCalculator('pet-mad-s-v1.5.0.pt')
+    petmad = MetatomicCalculator("model.pt")  # an exported model file
     gp = GaussianProcess(
         uncertainty='laplace',
         psis=True,
@@ -42,10 +41,10 @@ Example::
 
     # NEB: builds + fits gp. Omitting model_profile leaves the library
     # profile. This example keeps the layered chain above, so it names extended.
-    # format='readcon-con' is required: a bare .con name does not select it.
-    images = [read('reactant.con', format='readcon-con')] + [
-        read('reactant.con', format='readcon-con').copy() for _ in range(8)
-    ] + [read('product.con', format='readcon-con')]
+    # reactant and product are ase.Atoms with the same atoms in the same
+    # order. The list holds the reactant, eight copies for the images between
+    # the endpoints, and the product; interpolate() fills the copies.
+    images = [reactant] + [reactant.copy() for _ in range(8)] + [product]
     neb = GPNEB(images, oracle=petmad, gp=gp, climb=True,
                 model_profile='extended')
     neb.interpolate('idpp')

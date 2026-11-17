@@ -1,5 +1,13 @@
 #+TITLE: Potential-independent quantum paths and Gaussian fluctuations
-#+OPTIONS: toc:nil num:nil
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+An instanton rate needs an imaginary-time path and the Gaussian fluctuations
+around it, and the path calculation should not depend on which potential
+supplies the energies. This page defines the interface and the mathematics
+that keep the two apart.
+
+*Status:* implemented as library code in =gpr/quantum/= and exercised by the
+benchmark project in =bench/quantum/=. No =gprn= or =gprd= flag runs it.
 
 The C++ namespace =gpr::quantum= separates a potential from the imaginary-time
 path calculation. A potential supplies Cartesian energy and gradient callbacks
@@ -167,11 +175,12 @@ a molecule-specific label or a numerical cutoff.
 * C++ measurements
 
 The standalone Meson project in =bench/quantum= builds the production
-=gpr/quantum= sources directly, together with their nine test executables and
-=bench_quantum_paths=. It requires Eigen, GoogleTest, MPI and threads from the
-chosen environment. On a build host:
+=gpr/quantum= sources directly, together with the test executables that
+=bench/quantum/meson.build= registers and =bench_quantum_paths=. It requires
+Eigen, GoogleTest, MPI, threads and nlohmann_json from the chosen
+environment. The commands that produced the receipts below, on a build host:
 
-#+begin_src sh
+#+begin_src sh :eval no :why needs a build host with MPI and GoogleTest
 meson setup build-quantum bench/quantum
 meson compile -C build-quantum -j 1
 meson test -C build-quantum --no-rebuild --print-errorlogs
@@ -185,8 +194,10 @@ The largest case therefore has 1536 nodal coordinates. Positive nonunit masses
 exercise the kinetic metric. These are numerical verification potentials, not
 material rate predictions.
 
-The frozen production source at =839a46ffc5b64e00691c4e746e540fa2c65462e5=
-passed all eight quantum executables. Its 16 benchmark cases agree across six
+The frozen production source stage =839a46ffc5b64e00691c4e746e540fa2c65462e5=
+passed all eight quantum executables that the project registered then
+(=tests.txt= in the evidence directory). That commit is not in this
+repository's history; the evidence directory is the record. Its 16 benchmark cases agree across six
 layouts: MPI ranks 1, 2 and 4, each with 1 or 2 actual C++ worker threads.
 Floating-point values agree to a scaled tolerance of \(10^{-12}\); callback
 counts and restricted inertia agree exactly. Every path meets the configured
@@ -355,7 +366,7 @@ L_h(K)=I/h-h K/12+O(h^3). Anharmonic paths, their fluctuation spectra and ratios
 to a differently curved reactant still require numerical mesh comparisons.
 Exact harmonic traces do not establish an anharmonic physical rate.
 
-#+begin_src cpp
+#+begin_src cpp :eval no :why fragment
 PotentialPathOptions options;
 options.harmonicReferenceHessian = physicalSaddleHessian;
 options.referenceDiscretization = ReferenceDiscretization::FrequencyFittedKinetic;
@@ -645,3 +656,11 @@ single-turn derivatives, unchanged contour forces, and the action-period
 identity with moving contours on a triangular barrier. Interior V<=E is
 still refused. Spatial mesh refinement and native path stationarity remain
 necessary; link consistency alone establishes no material rate.
+
+* Related
+
+- Explanation: [[file:reference_force_gradient.org][Gaussian-reference force-gradient corrections]],
+  [[file:line_integral_instanton.org][GP-assisted fixed-energy tunneling paths]],
+  [[file:theory/molecular_instanton.org][the molecular instanton reference calculation]] and
+  [[file:instanton_active_learning.org][active learning for the spectral instanton]].
+- How-to: none. No command-line driver runs these paths.

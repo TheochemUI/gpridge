@@ -19,8 +19,7 @@ unsymmetric A A^T contract and documents consumed numeric-factor extraction.
 Those are different operations: treating a covariance as unsymmetric or reusing
 the consumed factor changes the requested system.
 
-Select this backend with Meson =-Dlinalg_backend=cholmod= or CMake
-=-DGPR_OPTIM_USE_CHOLMOD=ON=. CHOLMOD must provide its installed headers and
+Select this backend with Meson =-Dlinalg_backend=cholmod=. CHOLMOD must provide its installed headers and
 library; the build accepts its CHOLMOD.pc or SuiteSparse::CHOLMOD CMake target.
 The default backend and the distributed factorization policies are unchanged.
 

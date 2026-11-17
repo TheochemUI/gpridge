@@ -5,7 +5,7 @@ Chain. Each row changes one setting of the row above and evaluates ln κ
 again, so the differences of consecutive rows add up to the change
 between the end rows. The settings of runs 8 and 9 are read from their
 drivers and logs: the SCC accuracy from run8_case and run9_case, the
-steps from the setup lines of run8/logs/run.txt and run9/logs/run.txt,
+steps from the setup lines of bench/instanton_gp/runs/run8/logs/run.txt and run9/logs/run.txt,
 and the orbit, nq and M from their certificates and paths.json.
 
   A  run 8 as logged: the run 8 orbit, SCC accuracy 0.01, the saddle of
@@ -21,7 +21,7 @@ and the orbit, nq and M from their certificates and paths.json.
   H  both by the five-point difference at h*
   I  SCC accuracy a = η
   J  the saddle refined at a = η, with its energy and Hessian
-     (run10/logs/inputs-arrays.json)
+     (bench/instanton_gp/runs/run10/logs/inputs-arrays.json)
   K  the run 10 surrogate orbit
   L  the certified nq and M of run 10, run 10 as logged
 
@@ -79,12 +79,13 @@ from run9_case import _orbit_factors, ln_kappa  # noqa: E402
 from gpr_optim.instanton.spectral.spectral import CallCounter, fluctuation_samples  # noqa: E402
 
 OUT = os.path.join(rc.LOGS, "shift")
+RUNS = os.path.join(HERE, "runs")
 DATA = os.path.join(HERE, "data")
 PARTS = ("hill_raw", "phase", "log_rot", "log_2sinh", "action")
 
 
 def setup_line(run):
-    with open(os.path.join(rc.ROOT, run, "logs", "run.txt")) as handle:
+    with open(os.path.join(RUNS, run, "logs", "run.txt")) as handle:
         for line in handle:
             if line.startswith("setup "):
                 return json.loads(line[len("setup ") :])
@@ -93,9 +94,9 @@ def setup_line(run):
 
 def logged(run):
     """The certificate of a run and the orbit it rated."""
-    with open(os.path.join(rc.ROOT, run, "logs", "summary.json")) as handle:
+    with open(os.path.join(RUNS, run, "logs", "summary.json")) as handle:
         cert = json.load(handle)["certificate"]
-    with open(os.path.join(rc.ROOT, run, "logs", "paths.json")) as handle:
+    with open(os.path.join(RUNS, run, "logs", "paths.json")) as handle:
         paths = json.load(handle)
     return cert, np.asarray(paths[f"k{cert['path_K']}"])
 
@@ -103,7 +104,7 @@ def logged(run):
 def run9_gp_gap():
     """The surrogate minus the direct ln κ that run9/logs/run.txt records."""
     cert, _ = logged("run9")
-    with open(os.path.join(rc.ROOT, "run9", "logs", "run.txt")) as handle:
+    with open(os.path.join(RUNS, "run9", "logs", "run.txt")) as handle:
         for line in handle:
             if line.startswith("gp_rate "):
                 return json.loads(line[len("gp_rate ") :])["ln"] - cert["ln"]

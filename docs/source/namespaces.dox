@@ -1,0 +1,37 @@
+/* One-line descriptions of the namespaces a reader meets first. */
+
+/*! \namespace gpr
+\brief Gaussian-process regression, kernels, priors, and the searches that run on the surrogate.
+*/
+
+/*! \namespace gpr::neb
+\brief The nudged elastic band: path, GP-NEB driver, configuration and result, acquisition, IDPP start.
+*/
+
+/*! \namespace gpr::linalg
+\brief Dense and structured linear algebra behind the GP: Cholesky and eigen solvers, linear operators, backend selection.
+*/
+
+/*! \namespace gpr::quantum
+\brief Models for quantum-path (instanton) searches: arc and tail actions, amplitude continuation.
+*/
+
+/*! \namespace gpr::irc
+\brief Intrinsic reaction coordinate drivers in mass-weighted coordinates.
+*/
+
+/*! \namespace gpr::potentials
+\brief Analytical test potentials and potentials built from a fitted GP.
+*/
+
+/*! \namespace gpr::priors
+\brief Prior distributions and prior-mean functions for the GP.
+*/
+
+/*! \namespace atmd
+\brief The atomic dimer search (class AtomicDimer) and its status types.
+*/
+
+/*! \namespace pot
+\brief Potential wrappers and the batched oracle interface.
+*/

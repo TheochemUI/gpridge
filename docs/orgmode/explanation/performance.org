@@ -1,96 +1,169 @@
-#+TITLE: Performance Optimisation Guide
-#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+#+TITLE: Where the time goes
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-#+begin_export rst
-Performance Optimisation
-========================
-#+end_export
+A GP-accelerated search trades oracle calls for GP work, so it pays only if
+the GP work costs less than the calls it removes. The split of wall time
+between the oracle, the GP hyperparameter fits and the control code decides
+where effort is worth spending. This page gives one measured split, describes
+the code path that dominates the GP side, and states how the distributed
+kernels keep their arithmetic fixed.
 
-* Overview
-This document covers the performance-critical paths in the GP model and the
-optimisation techniques applied to them.  The GP training hot-path accounts
-for the bulk of wall-clock time during dimer searches.
+*Status:* explanation. Every timing on this page comes from a file under
+=bench/= that is named next to it. The numbers describe one system on one
+host with one MPI rank. They are not a statement about other systems, oracles
+or rank counts. To measure your own run, see
+[[file:../howto/profiling.org][Find where a search spends its time]].
 
-* GP Hot-Path Architecture
-The inner loop of the configured hyperparameter optimiser calls
-~evaluateEnergyAndGradient~ at each iteration, which triggers the full
-covariance matrix assembly, Cholesky decomposition, and gradient
-computation pipeline.
+* One measured split
+
+The fixture =map_lbfgs_hssvd_rrr_preemd= in
+=bench/elja/examples/d016_hssvd_maplbfgs/config.yaml= runs =gprd= on the
+system =d016=. The input =bench_data/petmad/d016_pos.con= holds 5 carbon and 9
+hydrogen atoms, and the oracle is the PET-MAD-S 1.5.0 potential named in
+=bench/elja/config/config.yaml=. The run uses one MPI rank, the MAP
+uncertainty mode, the =map_lbfgs= hyperparameter mode and these flags:
+=--gp-hssvd true --gp-no-output-norm true --gp-hssvd-dual-lapack-rrr true
+--dimer-imspe-history-size 0 --dimer-pre-oracle-emd-near-skip true
+--profile-dimer-times true=. The three trials ran on the host =cosmopc5=. All
+three reached the endpoint -7.18349 eV after 12 outer iterations.
+
+The table gives the mean of the three trials. The values are the columns
+=accurate_wall_s=, =gp_optimize_wall_s=, =gp_predict_wall_s=,
+=other_control_wall_s= and =wall_internal_s= of
+=bench/elja/results/d016_hssvd_maplbfgs/summary.csv=. The same means appear in
+the ledger row of =bench/elja/benchmark_history.csv= for suite
+=examples:d016_hssvd_maplbfgs=. Shares are fractions of the internal wall time
+and are rounded to 0.1 %.
+
+| Component                       | Calls | Mean wall (s) | Share  |
+|---------------------------------+-------+---------------+--------|
+| Accurate oracle calls           |    26 |         2.691 | 54.7 % |
+| GP hyperparameter optimisation  |    13 |         2.183 | 44.4 % |
+| GP prediction                   |   341 |         0.007 |  0.1 % |
+| GP fixed-theta refresh          |     0 |         0.000 |  0.0 % |
+| Search control and geometry     |       |         0.036 |  0.7 % |
+| Internal wall time              |       |         4.916 |        |
+
+The internal wall time varies by 0.013 s (standard deviation over the three
+trials, as in =summary.md=). The oracle and the hyperparameter optimisation
+together take 99.1 % of it. One accurate call costs 0.103 s on average and one
+hyperparameter optimisation costs 0.168 s; both ratios are computed from the
+table.
+
+The split has these limits.
+
+- It holds for one 14-atom system and one oracle. A cheaper oracle moves the
+  split towards the GP, and a more expensive one moves it towards the oracle.
+  The ratio belongs to the pair of oracle and surrogate.
+- The external wall time, measured around the process, is 7.119 s on average
+  (=wall_external_s=). The CSV does not break down the difference to the
+  internal time.
+- The ledger marks this arm as =current-record= within a parity-screened
+  set of arms. Arms that needed a thirteenth outer iteration were screened out
+  and have no timings.
+
+** What the timers cost
+
+The arm =map_lbfgs_hssvd_rrr_preemd_profile= of the same fixture adds
+=--profile-energy-split true --profile-gradient-split true=. Its internal wall
+time is 5.677 s (standard deviation 0.059 s) against 4.916 s, and its GP
+optimisation takes 2.922 s against 2.183 s
+(=bench/elja/results/d016_hssvd_maplbfgs/summary.md=). The fine-grained
+timers add work to every objective evaluation. They serve attribution, not
+wall-time comparison.
+
+* The path of one hyperparameter evaluation
+
+The hyperparameter fit calls =evaluateEnergyAndGradient= once per optimizer
+iteration. On the dense path the call assembles the training covariance,
+factorises it and then builds the gradient with respect to each
+hyperparameter:
 
 #+begin_example
-Hyperparameter optimizer loop
-  |
-  +-- evaluateEnergyAndGradient(w)
-        |
-        +-- setParameters(w)
-        +-- evaluateEnergy(x, x_ind, y)
-        |     +-- evaluateTrainingCovarianceMatrix
-        |     |     +-- applyCovarianceFunction  (SexpatCF + ConstantCF)
-        |     |     |     +-- dist_at / dist_at_vec  <-- distance computation
-        |     |     |     +-- extractCoordinatesByIndex
-        |     |     +-- LikGaussian::evaluateTrainingCovarianceMatrix  <-- diagonal noise
-        |     +-- decomposeCovarianceMatrix  (Cholesky, O(N^3))
-        |     +-- calculateMeanPrediction
-        |
-        +-- evaluateGradient(x, x_ind, y, gradient)
-              +-- calculateGradientWithCovFunc  (SexpatCF)
-              |     +-- Gradient::calculateDerivativesSameDim
-              |     |     +-- calculateGradientBetweenMovingAtoms
-              |     |     +-- calculateGradientBetweenMovingAndFrozenAtoms
-              |     +-- Gradient::calculateDerivativesDiffDim
-              +-- calculateGradientWithCovFunc  (ConstantCF)
+evaluateEnergyAndGradient(w, x, x_ind, y)         gpr/ml/gp/EnergyGradient.cpp
+  setParameters(w)
+  evaluateEnergy(x, x_ind, y)
+    decomposeCovarianceMatrix(x, x_ind)           gpr/ml/gp/Decompose.cpp
+      evaluateTrainingCovarianceMatrix            assemble K (SexpatCF, ConstantCF, noise)
+      Cholesky factorisation
+    calculateMeanPrediction(y)                    solve for the weights
+    half log determinant and prior terms
+  evaluateGradient(x, x_ind, y, gradient)
+    calculateGradientWithCovFunc                  one derivative matrix per hyperparameter
 #+end_example
 
-* Objective solvers
+With \(n\) observations and \(D\) moving coordinates the joint covariance has
+\((D+1)\,n\) rows, one energy row and \(D\) gradient rows per observation.
+The Cholesky factorisation costs \(O\big(((D+1)\,n)^3\big)\) operations. For
+\(n=40\) and two moving atoms (\(D=6\)) the matrix has 280 rows. The
+assembly and the derivative matrices of the gradient add distance
+computations over observation pairs and atom pairs.
+
+Two other routes skip this chain.
+
+- With =--gp-hssvd= and the HS-SVD objective contractions on, the evaluation
+  uses a =TrainingKernelGeometry= built once per fit and reused by every
+  evaluation of that fit, because the block geometry does not depend on the
+  hyperparameters (=GaussianProcessRegression::fitGeometryFor=).
+- The local-LOO objective mode evaluates each held-out geometry with its own
+  small dense solve and bypasses the full-training geometry.
+
+The covariance and gradient kernels are described in
+[[file:theory/joint_energy_force_gp.org][Joint energy-force Gaussian process]].
+
+* Choosing the objective solver
 
 The training covariance is accessed through
-=gpr::linalg::linop::CovarianceSolver=. The dense Cholesky implementation
-calls the existing factorization and triangular-solve kernels. Its result
-cache compares the stored factor and right-hand block before reusing an
-inverse or variance diagonal. An empty dense factor cannot identify a
-cached distributed factor, so distributed solves use their backend cache.
+=gpr::linalg::linop::CovarianceSolver=. The dense implementation answers
+four questions with the Cholesky factor: the solve against the observations,
+the log determinant, the quadratic form and the diagonal of the posterior
+variance term. It caches the inverse and returns it only when the new factor
+equals the stored factor entry for entry, so a hit returns the bits that a
+recomputation would give (=gpr/linalg/linop/CovarianceSolver.h=).
 
-The hyperparameter objective defaults to exact Cholesky. C++ callers can
-select an approximate objective explicitly on a configured GP instance:
+The hyperparameter objective uses the dense solver by default. A C++ caller
+selects another backend on a configured GP instance. No command-line option
+or parameter field exposes the choice.
 
-#+begin_src cpp
+#+begin_src cpp :eval no :why fragment
 using Backend = gpr::GaussianProcessRegression::ObjectiveBackend;
 gp.setObjectiveBackend(Backend::Auto);
 #+end_src
 
-=Auto= compares estimated operation counts for dense factorization and a
-preconditioned Krylov calculation, using the noise floor, fit tolerances
-and residuals of a dense factor. =Krylov= requests the approximate path
-with a specified preconditioner rank; =Dense= restores exact evaluation.
-Negative ranks are rejected. Approximate objective evaluation requires
-a dense training covariance and a supported kernel/noise configuration;
-unsupported configurations retain the dense path.
+=Auto= takes the Krylov backend when its planned operation count, derived from
+the pivot residual of the last dense factor, the noise floor and the fit
+tolerances, is lower than the dense factorisation. =Krylov= requests the
+approximate backend with a given preconditioner rank, and =Dense= restores
+exact evaluation. A negative rank throws =std::invalid_argument=. Both
+approximate choices need a dense training covariance
+(=GaussianProcessRegression.h=).
 
-The approximate path uses conjugate-gradient solves, stochastic Lanczos
-quadrature for the log determinant, and probe estimates for gradient
-traces. Its stochastic error estimates are separate from measured-force
-and saddle-index acceptance. Compare scientific outcomes and oracle
-counts as well as objective timings when selecting this option.
+The Krylov backend answers the same four questions with preconditioned
+batched conjugate gradients, stochastic Lanczos quadrature for the log
+determinant and Gaussian probes for Hutchinson traces
+(=gpr/linalg/linop/Krylov.h=). The objective value then carries stochastic
+error. Judge the choice by the search outcome and the oracle count as well as
+by the objective timing.
 
 * GP inference and GPU execution
 
 A GP trained on energies and all free Cartesian gradients has
-~n_train * (1 + 3 * n_free_atoms)~ observation channels before constraints
+=n_train * (1 + 3 * n_free_atoms)= observation channels before constraints
 or compression. Matrix order, conditioning and the number of prediction
 right-hand sides determine the useful GPU workload. The number of
 geometries alone does not describe its cost.
 
 | Method | GPRidge interface | Numerical question |
 |--------+-------------------+--------------------|
-| Dense Cholesky | ~-Dlinalg_backend=cusolver~, Eigen, ScaLAPACK or SLATE | Factor and solve residuals, likelihood gradients, force predictions and variance |
-| Krylov objective | C++ ~setObjectiveBackend(ObjectiveBackend::Krylov)~ | Iteration residuals and the stochastic objective/trace error budgets |
-| Random Fourier features | ~--rff-features auto~ or an explicit positive feature count | Held-out force and posterior errors of the finite feature representation |
+| Dense Cholesky | =-Dlinalg_backend=cusolver=, Eigen, ScaLAPACK or SLATE | Factor and solve residuals, likelihood gradients, force predictions and variance |
+| Krylov objective | C++ =setObjectiveBackend(ObjectiveBackend::Krylov)= | Iteration residuals and the stochastic objective/trace error budgets |
+| Random Fourier features | =--rff-features auto= or an explicit positive feature count | Held-out force and posterior errors of the finite feature representation |
 | Atomic inducing posterior | [[file:../reference/atomic_environments.org][Atomic environment model]] | Error from restricting the inducing span, including derivative uncertainty |
-| Computational uncertainty | C++ ~gpr::itergp::IterGP~ | Uncertainty from unexplored linear-solve directions |
+| Computational uncertainty | C++ =gpr::itergp::IterGP= | Uncertainty from unexplored linear-solve directions |
 
 The dense backend controls factorization and related linear algebra.
-~--training-product-library~ separately selects supported matrix
-contractions. ~--device cuda~ selects the oracle's device. These controls
+=--training-product-library= separately selects supported matrix
+contractions. =--device cuda= selects the oracle's device. These controls
 affect different parts of a search, so an accelerated potential does not
 establish accelerated GP inference. The [[file:../howto/gpu.org][GPU guide]] gives the allocation,
 product diagnostics and kernel-tuning commands.
@@ -121,344 +194,59 @@ result. An approximate objective, an approximate kernel and a truncated
 linear solve have distinct error sources; a faster matrix product alone
 does not quantify them.
 
-* Optimisation Techniques Applied
+* Reproducible distributed kernels
 
-For the planned CUDA GEMM path, see
-[[file:../development/design/cutlass_rff_kernelinverse.org][CUTLASS backend design for RFF and KernelInverse]].
+The default =--linalg-mode reproducible= of =gprn= and =gprd= runs the
+distributed Cholesky factorisation, triangular solves and inverse with fixed
+tile dimensions and a fixed arithmetic order. The help text of the option
+states that these operations return the same bits at every rank and thread
+count. =--linalg-mode library= calls the ScaLAPACK or SLATE routines with
+threaded BLAS, and its rounding can depend on the process grid and on the BLAS
+implementation.
 
-** 1. Pre-compute loop-invariant x2 quantities
-In ~dist_at~, ~dist_at_vec~, and ~Gradient~ inner loops, the x2-dependent
-inverse distances are invariant across the outer n-loop (x1 observations).
-Pre-computing them into a ~std::vector<double>~ before the n-loop eliminates
-~(n1-1)~ redundant coordinate extractions and norm computations per atom
-pair.
+In reproducible mode the canonical products, Gram products, factors and solves
+call a private Eigen instantiation in =libgpr_canonical_tiles= that does not
+depend on the BLAS configuration of the caller. On x86-64 hosts that report
+AVX-512F and FMA, in builds that use neither an AVX-512 baseline nor
+=EIGEN_USE_BLAS=, full 64-by-64 tile updates use wider vector lanes over
+independent output columns and keep the ascending inner index of the compiled
+kernel. Partial tiles and other processors use the compiled Eigen kernels
+(=gpr/linalg/TileProduct.h=). The tests in
+=tests/gpr/linalg/TileProductTest.cpp= compare every bit of products, factors
+and solves, including partial tiles and strided results.
 
-| Function | Before (per pair) | After (per pair) |
-|----------+-------------------+------------------|
-| dist_at  | n1 * n2 norms     | n1 + n2 norms    |
-| Gradient | n1 * n2 norms     | n1 + n2 norms    |
+Symmetric eigenpairs are reduced to a canonical basis so that OpenBLAS and the
+reference LAPACK give the same one: eigenvalues inside the backward error of
+zero are set to zero, each vector's first largest-magnitude entry is made
+positive, and a cluster that the backward error cannot separate is ordered
+lexicographically (=gpr/linalg/CanonicalEigen.h=).
 
-** 2. Cache frozen atom positions
-In ~dist_at~, ~dist_at_vec~, and ~dist_max1Dlog~, frozen atom positions are
-extracted via ~gpr::coord::at(conf_info.atoms_froz_active.positions, 0, i)~
-inside the (n, m) inner loop but are invariant.  Hoisting them to the (j, i)
-loop level eliminates ~n1 * n2~ redundant segment extractions per frozen
-atom pair.
+The build option =deterministic_reductions= governs the separate helper
+=ordered_sum_bcast=. Its default gathers the rounded partial sums, adds them in
+rank order in =long double= and broadcasts the result. A different rank count
+can change the partial sums and so the rounded result. The value =false=
+uses =MPI_Allreduce=. Where a result is a sum of products, =exact_sum_bcast=
+reduces =ExactSum= accumulators (a Kulisch long accumulator) across ranks and
+rounds once, so the result does not depend on how the addends are partitioned
+over ranks and threads, provided each addend is itself a deterministic
+double (=gpr/linalg/ExactSum.h=). The settings and the check for repeatable runs are
+in [[file:../howto/determinism.org][Check run-to-run determinism]].
 
-** 3. Vectorize Eigen operations
-Replaced scalar pointer loops with Eigen vectorised operations:
+* Measuring scaling
 
-| Before | After |
-|--------+-------|
-| ~*(data + i) = 0.~ loop | ~setZero()~ |
-| ~*(data + i) = val~ loop | ~setConstant(val)~ |
-| ~C(i,i) = sigma2~ loop | ~C.diagonal().setConstant(sigma2)~ |
-| ~sqrt(*(data + n))~ loop | ~Map<ArrayXd>(data, size).sqrt()~ |
-| Per-element matrix copy | ~matrix.block(...) = source~ |
+Rounding differences between rank counts can change the optimizer trajectory
+and with it the amount of work. A strong-scaling comparison therefore holds
+the inputs, the optimizer work and the stopping rules fixed, and reports a
+changed iteration or oracle count separately from parallel efficiency.
+Compare complete fits or searches, record their evaluation counts and report
+repeated wall measurements with their spread. Agreement across ranks on one
+CPU family tests the partition dependence. Agreement across CPU families
+tests portability.
 
-** 4. Reduce heap allocations in ADAM
-The ADAM optimizer allocated ~m_hat~, ~v_hat~, and ~w_update~ vectors on every
-iteration (100--300 iterations typical).  Pre-allocating them before the loop
-and converting moment updates to in-place operations eliminates 3 heap
-allocations per iteration.
+* Related
 
-#+begin_example
-// Before:
-m = beta1 * m + (1 - beta1) * g;     // temporary + assignment
-Eigen::VectorXd m_hat = m / (1 - beta1_t);  // heap allocation
-
-// After:
-m *= beta1;
-m.noalias() += (1 - beta1) * g;      // in-place
-m_hat.noalias() = m / (1 - beta1_t); // reuse pre-allocated storage
-#+end_example
-
-** 5. Hoist vectors outside gradient loops
-In ~calculateGradientWithCovFunc~, three ~std::vector<FieldMatrixd>~ were
-constructed fresh inside the per-dimension loop body.  Moving them before
-the loop and calling ~.clear()~ each iteration avoids ~3 * D~ vector
-constructions per gradient evaluation (D = 3 * N_mov = 6 for CuH2).
-
-** 6. Eliminate redundant temporaries in ConstantCF
-~ConstantCF::ginput2/3/4~ created a temp matrix, zeroed it with a scalar
-loop, then copied it into each DKff element.  Replaced with direct
-~DKff[i].setZero()~.  ~calculateCovarianceMatrix~ used a temp matrix filled
-via scalar loop then copied to ~C~; replaced with ~C.setConstant(val)~.
-
-** 7. Block copy in extractCoordinatesByIndex
-The function iterated over all rows checking ~ind_Ddim[i] == ind~ and copying
-one row at a time.  Since ~ind_Ddim~ has known contiguous block structure
-(blocks of N_im identical indices), replaced with a single
-~x.block(ind * block_size, 0, block_size, n_cols)~ copy.
-
-** 8. Const maps in applyCrossCovarianceFunction
-~applyCrossCovarianceFunction~ copied ~ind_Ddim~ and ~ind_Ddim2~ into
-mutable ~VectorXd~ to create ~Map<ArrayXd>~ for comparisons.  Since the
-maps are only read (for ~==~ comparisons), replaced with
-~Map<const ArrayXd>~ directly on the original data, eliminating 2 heap
-allocations per call.
-
-* Benchmark Results
-Measured with ~pixi run -e python bench~ (A/B comparison vs main):
-
-| Benchmark | Before (main) | After (branch) | Speedup |
-|-----------+---------------+----------------+---------|
-| SCG Dimer | 979 ms        | 733 ms         | 1.34x   |
-| ADAM Dimer | 3.48 s       | 2.69 s         | 1.29x   |
-| GP Training (40 obs) | 9.25 ms | 7.61 ms  | 1.22x   |
-| GP Training (10 obs) | 5.08 ms | 3.65 ms  | 1.39x   |
-
-* Profiling
-For future performance work, use the A/B benchmark:
-
-#+begin_src bash
-pixi run -e python bench
-#+end_src
-
-To profile a specific function:
-
-#+begin_src bash
-pixi shell -e python
-python -c "
-import cProfile
-from benchmarks.bench_gpr import TimeGPTraining
-b = TimeGPTraining()
-b.param = 40
-b.setup(40)
-cProfile.run('b.time_gp_train(40)', sort='cumulative')
-"
-#+end_src
-
-** Build-time options
-:PROPERTIES:
-:CUSTOM_ID: build-options
-:END:
-
-Performance-relevant options live in =meson_options.txt= and are set with
-=meson configure -D<name>=<value>=:
-
-| Option                       | Default | Effect                                                          |
-|------------------------------+---------+-----------------------------------------------------------------|
-| =linalg_backend=             | eigen   | =eigen= / =scalapack= / =slate= / =cusolver= / =kokkos= / =stdpar=. Distributed runs need =scalapack= or =slate=. |
-| =deterministic_reductions=   | true    | =true= combines rank-local partial sums in rank order. Their rounded values can change with rank partition or thread scheduling, so this does not ensure rank-count-invariant results. =false= uses =MPI_Allreduce= and leaves the reduction tree to MPI. |
-| =use_openmp=                 | false   | Thread-level parallelism in distance and covariance loops.       |
-| =use_openmp_local_oracle=    | false   | Carve-out: OpenMP only inside per-rank local-oracle gradient regions; safe with the distributed MPI backends. |
-| =use_openblas= / =use_mkl=   | false   | Link Eigen against OpenBLAS or MKL for dense LA acceleration. With =use_rgpot_uma= or =use_rgpot_metatomic=, =use_openblas=true= static-includes =libopenblas.a= and hides =cblas_*= so torch AOTI keeps =cblas_sgemm_batch=. Campaign =libira.so= =DT_NEED=s =libopenblas.so.0=; configure copies it into the build dir and drops that NEEDED. Shared =libopenblas= SIGSEGVs at 0x160 in =inner_small_matrix_thread= on the first UmaPot force. Missing =libopenblas.a=, or an IRA copy that still =DT_NEED=s it, is a configure error. |
-| =use_highway=                | false   | Google Highway SIMD kernels for distance / covariance.           |
-| =gp_predict_via_pcg=         | false   | Replace =cholesky + forward_solve + back_solve= in predict-mean with the Wenger 2022 preconditioned CG. See the in-source dossier in =gpr/ml/gp/Predict.cpp= for the four preconditioner variants that were tried. |
-| =use_cutlass=                | false   | CUDA/CUTLASS GEMM kernels for rank-local dense products.         |
-| =use_rgpot_metatomic=        | false   | Link the metatomic / PET-MAD potential.                          |
-| =use_rgpot_uma=              | false   | Link rgpot UmaPot for the =uma= and =omol= potential names (implies metatomic). |
-| =use_rgpot_nwchem=           | false   | Enable rgpot NWChemPot (turns on rgpot =with_rpc=). Runtime needs =NWCHEMC_LIBRARY= or =RGPOT_NWCHEMC_ENGINE= pointing at =libnwchemc.so=; Cap'n Proto (=use_capnp=) is required for =--potential nwchem=. |
-
-** Runtime controls
-:PROPERTIES:
-:CUSTOM_ID: env-gates
-:END:
-
-Runtime controls are explicit parameters, not process-environment branches.
-Set them through the Cap'n Proto/TOML config or the nanobind API:
-
-| Parameter                         | Effect                                                                                                         |
-|-----------------------------------+----------------------------------------------------------------------------------------------------------------|
-| =profilePredictMean=              | Per-process accumulator timers for the predict-mean hot path. Dumps =[predict-profile] calls=... total=... const=... sexpat=...= at exit. |
-| =profileEnergySplit=              | Per-process accumulator timers for =evaluateEnergy=.                                                          |
-| =profileGradientSplit=            | Per-process accumulator timers for =evaluateGradient= (per-cov-function split).                              |
-| =profileDimerTimes=               | Per-process timers for oracle work, GP fitting, posterior refresh, prediction, and mode extraction; search control/geometry is the exclusive remainder of total elapsed time. |
-| =logRankBlockCholesky=            | Stderr trace of the distributed rank-block Cholesky append cache: one =[i2fn] append cached_n=... -> n=... count=N= per fast-path fire, one =[i2fn] miss: full pdpotrf at n=...= per fall-through. |
-| =scalapackBlockSize=              | Override BLACS block size. For GP training, 0 selects 64-row computation tiles with SLATE and observation tiles with ScaLAPACK. A positive value selects that block size on either backend. |
-| =scalapackNprow=                  | Override BLACS process-grid row count. A value of 0 uses the largest factor not exceeding =sqrt(P)=.          |
-| =cutlassPluginPath=               | Path to a CUDA/CUTLASS plugin shared library (when =use_cutlass=true=).                                       |
-
-The Schmitz/Chmiela alpha-K contraction is part of the default prediction path
-for MAP and Laplace-mixture means. Cap'n Proto and nanobind parameter fields
-expose =useAlphaKPredictMean= / =use_alpha_k_predict_mean= and
-=useAlphaKLaplaceMean= / =use_alpha_k_laplace_mean= for explicit fixtures and
-configuration round-trips.
-
-** Profile harnesses
-:PROPERTIES:
-:CUSTOM_ID: profile-harnesses
-:END:
-
-Ready-to-run profile pipelines are pixi tasks under the historical =scalapack=
-environment.  That environment supplies MPI, PET-MAD, torch, SLATE, and the
-legacy ScaLAPACK libraries; the active benchmark backend is selected by
-=linalg_backend=. The =jcim-method-c555918f7= reference runtime uses
-ScaLAPACK; comparisons must record the selected backend as well as the runtime.
-Each task wraps a saddle-search or training run with a profiler attached.
-
-| Task                            | Effect                                                                                              |
-|---------------------------------+-----------------------------------------------------------------------------------------------------|
-| =install-mpip=                  | Build mpiP 3.5 into =.pixi/profilers/mpip-3.5/=.                                                    |
-| =install-tau=                   | Build TAU profiling toolkit into =.pixi/profilers/=.                                                |
-| =profile-mpi-training=          | mpiP profile of the training-MPI scaling bench (=scripts/profile_mpi_training_mpip.sh=).             |
-| =profile-mpi-training-tau=      | TAU equivalent.                                                                                     |
-| =profile-petmad-laplace=        | mpiP profile of the d016 PET-MAD path. Modes via =GPR_PETMAD_UQ_MODES= (default =laplace=; e.g. =map=, =map laplace=, =map delta=). Rank count via =GPR_PETMAD_UQ_RANKS= (default 8). Reports land in =.pixi/profilers/reports/mpip-laplace/= (override with =GPR_MPIP_OUT_DIR=). |
-| =profile-petmad-laplace-tau=    | TAU equivalent.                                                                                     |
-| =profile-rff-mpip=              | mpiP profile of the RFF + delta UQ chain (=map delta rff_512= modes by default).                    |
-| =profile-rff-tau=               | TAU equivalent.                                                                                     |
-| =profile-rff-flamegraph=        | perf + FlameGraph for the RFF path (=scripts/profile_rff_flamegraph.sh=).                            |
-| =profile-rff-roofline=          | Intel Advisor or LIKWID roofline analysis for the RFF kernels.                                       |
-| =profile-rff-cachegrind=        | Valgrind cachegrind for the RFF path.                                                               |
-| =profile-cachegrind=            | Generic cachegrind for the saddle-search hot loop (=scripts/profile_cachegrind.sh=).                 |
-
-*** Reading the mpiP report
-
-The report file is =<binary>.<np>.<pid>.1.mpiP=. Useful sections:
-
-- Lines 23-34: per-rank =AppTime / MPITime / MPI%= table. Cross-rank imbalance
-  shows up as a wide spread between rank 0 and the rest.
-- "Aggregate Time (top twenty, descending, milliseconds)" -- top MPI calls by
-  wall time aggregated across ranks. Use this to spot hot =Bcast= or =Recv=
-  sites.
-- "Aggregate Sent Message Size" -- top MPI calls by bytes sent. Use this to
-  spot collectives that move large arrays (e.g. =Reduce= of the full
-  cross-covariance for legacy round-robin assembly).
-
-To map a callsite ID back to a source location, rebuild =gprd= with debug
-symbols (=meson configure -Dbuildtype=debugoptimized=) before profiling;
-mpiP records call-stack addresses that =addr2line= resolves against the
-symbol table.
-
-*** Single-trial bench notes
-
-The default PET-MAD d016 bench (=scripts/bench_alpha_k_full.sh=) reports one
-trial per configuration. The host is shared, so single-trial wall is +/- 10%
-noise; for ranking small (<15%) improvements run with =GPR_PETMAD_UQ_REPS=5=
-and read the median. Convergence drift between MPI rank counts (the trajectory
-sometimes takes one extra outer iteration) is real and orthogonal to noise: it
-stems from the reduction-order sensitivity of the inner hyperparameter
-optimization (see =deterministic_reductions= above).
-
-*** Diagnosing where the wall went
-
-A typical PET-MAD d016 MAP run with default settings, =np=8=, on the in-tree
-reference host:
-
-- mpiP top-line: MPI ~47% of wall (=Bcast= and =Recv= dominate; the =Bcast=
-  weight is the =ordered_sum_bcast= reduction tree. Setting
-  =deterministic_reductions=false= lowered wall by ~3 seconds in this run,
-  while the changed reduction order also changed the optimizer trajectory:
-  the np=4 run took 13 outer iterations, versus 17 at np=1. This comparison
-  changes search work and does not measure fixed-work strong scaling).
-- Alpha-K predict-mean: =[predict-profile]= cuts =sexpat= from
-  ~15 s to ~0.06 s per saddle search at =np=1= (98% reduction in
-  predict-mean CPU; ~25% wall reduction because PET-MAD potential
-  evaluations now dominate).
-- Distributed rank-block Cholesky append (=logRankBlockCholesky=true=): fires once per
-  outer iteration; the inner self-consistent hyperparameter sweep
-  invalidates the cache 5-7 times per outer iter, so per-saddle wall
-  reduction is <1%. The append is most useful in fixed-hyperparameter
-  regimes (for example the IMSPE fixed-theta refresh path), where the
-  inner sweep does not invalidate the factor.
-- Geometry-handle for inner hyperparameter sweep: the
-  =assembleMatrixOfRepetitiveCoordinates= layout makes the per-pairtype
-  distance tensor identical across all 946 derivative-dim blocks. The K
-  assembly path (see =gpr/ml/gp/CovarianceAssembly.cpp::assembleSexpatCov-
-  FromGeometry=) and the dK assembly path (=calculateGradOfCovMatrix*-
-  FromGeometry= on =SexpatCF=) both consume a single shared distance and
-  a single shared kernel built once per inner iter. The =SCG/ADAM= driver
-  passes a lexical =TrainingGeometryObjective= into =opt.optimize()=; the
-  live objective is used when no geometry representation is available. 5-trial
-  median PETMAD d016 MAP =np=1= shows 42.3 s without the handle vs 33.2 s
-  with the handle (21% wall reduction). The dK dispatch fires on every
-  =SexpatCF= gradient call but the additional wall saving is below noise:
-  the K-side hoist already captured the dominant dist_at recompute.
-- ScaLAPACK training-gradient trace contraction: the GP NLL gradient needs
-  $\operatorname{tr}(K^{-1} dK/d\theta)$ for every hyperparameter. The
-  reference distributed form solves against each materialized =dK/d\theta=
-  with the cached Cholesky factor. The fast form computes one temporary
-  distributed lower-triangle inverse with =pdpotri=, walks only owned
-  lower-triangle derivative entries, weights off-diagonal terms by two, and
-  reduces all traces in one =ordered_sum_bcast=. The temporary inverse is
-  released when the gradient path created it, so optimizer state does not
-  retain an inverse cache. The solve-based trace remains the fallback and
-  reference oracle.
-
-  The algebra is covered by =python/tests/test_sympy_scalapack_gradient_blocks.py=:
-  SymPy proves the blockwise trace contraction, the Cholesky-solve trace
-  identity, the lower-triangle symmetric contraction, and the quadratic-term
-  block contraction. =ScalapackBackendTest.CachedInverseSymmetricTraceMatchesSolveTrace=
-  compares the distributed cached-inverse contraction against the solve-based
-  trace.
-
-  Release A/B on the training-gradient scaling fixture
-  (=scripts/bench_scalapack_scaling.sh=, =nobs=40=, SCG/MAP, one thread per
-  rank) shows positive training-step scaling at the target ranks:
-
-  | Ranks | Baseline train step (ms) | Matrix-free trace (ms) | Ratio |
-  |-------+--------------------------+------------------------+-------|
-  |     4 |                  16.3233 |                10.4007 | 0.637 |
-  |     8 |                  14.0175 |                11.7803 | 0.840 |
-  |    16 |                  11.3607 |                 8.2851 | 0.729 |
-
-  Isolating only the matrix-free accumulation against the cached-trace
-  primitive keeps the trend at the same ranks:
-
-  | Ranks | Cached trace + materialized dK (ms) | Matrix-free trace (ms) | Ratio |
-  |-------+-------------------------------------+------------------------+-------|
-  |     4 |                             15.2623 |                10.6970 | 0.701 |
-  |     8 |                             10.7443 |                10.2430 | 0.953 |
-  |    16 |                             10.7683 |                 8.3323 | 0.774 |
-
-- HS-SVD dimer minimum-mode solve: PET-MAD d016
-  =map_scg_hssvd_nonorm=, =np=1=, trial 1, is currently limited by repeated
-  minimum-mode work rather than SCG. Seeding the Davidson minimum-mode solve
-  from the live dimer orientation moved the Snakemake fixture from 26.3403 s to
-  22.7604 s internal wall with the same 23 oracle evaluations, 11 outer
-  iterations, endpoint -7.18364 eV, and 12 HS-SVD factorizations. The run still
-  reports 163 =Installed HS-SVD minimum mode= events and zero rank-block append
-  events, so the next speed target is fewer Hessian-vector products per
-  rotation, not an IMSPE-based SCG skip.
-
-- SLATE and ScaLAPACK provide distributed dense linear algebra. The np=1 d016
-  HS-SVD path above is dominated by minimum-mode/Hessian-vector work and
-  repeated dual-kernel factorizations; the distributed dense backend can only
-  move wall time where distributed Cholesky, triangular solves, SVD, or
-  redistribution dominate. Backend comparisons use the same inputs, resources
-  and stopping rules and retain the declared HS-SVD representation.
-
-** Reproducibility and scaling measurements
-:PROPERTIES:
-:CUSTOM_ID: determinism
-:END:
-
-The default =--linalg-mode reproducible= uses fixed tile dimensions and
-arithmetic order for distributed Cholesky factorization, triangular solves
-and inverse construction. Canonical products, Gram products, factors and
-solves use a private compiled Eigen library. Other application decompositions
-retain their configured BLAS and LAPACK backend.
-
-For supported 64-by-64 products, wider vector lanes evaluate independent
-output rows while preserving the compiled kernel's accumulation order.
-Partial tiles and unsupported processors use compiled Eigen.
-The arithmetic tests compare every result bit for products, factors and
-solves, including partial tiles and repeated updates.
-
-The product and solve routines call the selected backend under
-=--linalg-mode library=. Their rounding can depend on the process grid and the
-BLAS implementation.
-
-The =deterministic_reductions= build option controls the separate
-=ordered_sum_bcast= helper. Its default gathers rounded partial sums,
-accumulates them in rank order using =long double=, and broadcasts the result.
-Changing the rank count can change those partial sums and the rounded result.
-Setting the option to =false= uses =MPI_Allreduce= for this helper.
-Exact reductions retain integer accumulator digits until the final rounding.
-
-Measure strong scaling with identical inputs, optimizer work and stopping
-rules. Rounding differences can alter the iteration count and the total workload.
-Report those changes separately from parallel efficiency.
-Compare complete fits and searches, record their evaluation counts, and
-report repeated wall measurements with their spread.
-Compare CPU families using identical inputs to test portability.
-Agreement across ranks on one CPU tests the partition dependence.
-
-* Guidelines for Performance PRs
-1. Always run ~pixi run -e python bench~ before and after changes
-2. Focus on the hot-path (distance computation, gradient evaluation, optimizer iteration)
-3. Prefer Eigen block operations over scalar loops
-4. Pre-compute loop-invariant quantities outside inner loops
-5. Avoid heap allocations inside iteration loops (~.noalias()~, pre-allocate)
-6. Add a towncrier news fragment under ~docs/newsfragments/~ with category ~changed~
+- [[file:../howto/profiling.org][Find where a search spends its time]] for the timers and profiler tasks.
+- [[file:../reference/build_options.org][Build options]] for the backends and parallel runtimes.
+- [[file:../development/developer/performance.org][Performance development guidelines]] for rules on changing the hot path.
+- [[file:../development/design/cutlass_rff_kernelinverse.org][CUTLASS backend design for RFF and KernelInverse]] for the CUDA GEMM path.
+- [[file:../howto/mpi.org][MPI-parallel saddle point search]] for running under MPI.

@@ -1,52 +1,54 @@
-#+TITLE: First GP-accelerated dimer search
-#+AUTHOR: Theochem UI
-#+OPTIONS: toc:nil num:nil
+#+TITLE: Python API: a first dimer search
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-This tutorial finds a first-order saddle point with =GPDimer=, the
-GP-accelerated dimer driver, and an ASE calculator as the oracle. The
-first search uses a two-atom potential defined in the script, so it needs
-no input files or model downloads. Later sections run a surface hop with
-ASE's effective medium theory (EMT), record the oracle calls, and replace the oracle with a
-machine-learned potential.
+A first-order saddle point is the top of the lowest barrier between two
+minima. Finding one takes many energy and force evaluations of the true
+potential. =GPDimer= needs fewer of them because it fits a Gaussian-process
+(GP) surrogate to the evaluations it has already made and searches on the
+surrogate between evaluations. This tutorial runs =GPDimer= on a two-atom
+potential defined in the script, then on a gold adatom hopping on an Al(100)
+slab with ASE's effective medium theory (EMT) calculator. It then checks the saddle against a GP-NEB
+band between the same two minima and records every evaluation of the true
+potential in a log and a trajectory file. Nothing here needs an input file, a
+model download or a GPU.
 
 * What you need
 
-- =gpr_optim= built with the Python bindings. From a checkout,
-  =pixi run -e python build= installs it in the pixi =python=
-  environment. Check the build with
-  =python -m gpr_optim.wheel_smoke=; it prints one line with the oracle
-  calls, energy and stop reason of a short Muller-Brown run.
-- =ase= 3.23 or newer in the same environment.
-- For [[#logging][the logging section]] only: the readcon ASE reader,
-  which provides the =readcon-con= format.
-- For [[#swap-oracle][the oracle swap]] only: the =metatomic= package and
-  a PET-MAD model file.
+- The Python bindings of =gpr_optim= and ASE 3.23 or newer. Build or install
+  them as described in [[file:../getting-started/installation.org][Installation]].
+- The =readcon= Python package for the trajectory step. It is the only
+  optional piece, and that step is skipped when it is missing.
 
-Run the code blocks in order in one Python session; later blocks reuse
-names defined earlier. Lengths are in Å, energies in eV and forces in
-eV/Å, following ASE.
+Check the build:
 
-* The dimer search
+#+begin_src bash :expect "Muller-Brown GP-dimer"
+python -m gpr_optim.wheel_smoke
+#+end_src
 
-A diatomic has one internal coordinate,
-the bond length, so its only first-order saddle is a maximum along that
-coordinate: the top of a barrier between two bound states. A bonding
-potential without a barrier (two Cu atoms with ASE's EMT, for example)
-has none, and the dimer has nothing to converge to. The toy below has
-one: two atoms with the pair energy =a (r - r1)^2 (r - r2)^2=. With the
-defaults =a = 4= eV/Å^4, =r1 = 1.0= Å and =r2 = 2.0= Å, the minima are at
-1.0 and 2.0 Å and the barrier top is at 1.5 Å, 0.25 eV above them.
+The command prints one line that starts with =gpr_optim= and the library
+version. If it fails with an =ImportError=, the extension module has not been
+built for this Python; see Installation.
+
+* Step 1: a potential for the search to call
+
+The dimer search asks a /calculator/ (the /oracle/) for the energy and forces
+of a geometry. Any ASE calculator can be the oracle. Here the oracle is a
+double-well along the distance \(r\) between two atoms,
+
+\[ V(r) = a\,(r - r_1)^2 (r - r_2)^2, \qquad a = 4\ \mathrm{eV/\AA^4},\quad r_1 = 1\ \mathrm{\AA},\quad r_2 = 2\ \mathrm{\AA}. \]
+
+It has a minimum with \(V = 0\) at each of \(r_1\) and \(r_2\) and a barrier
+top at \(r = 1.5\ \mathrm{\AA}\) with \(V = 0.25\ \mathrm{eV}\). A correct
+search ends there.
 
 #+begin_src python
 import numpy as np
 from ase import Atoms
 from ase.calculators.calculator import Calculator, all_changes
-from gpr_optim import GaussianProcess
-from gpr_optim.dimer import GPDimer
 
 
 class DoubleWell(Calculator):
-    """Pair energy a (r - r1)^2 (r - r2)^2 between two atoms."""
+    """V(r) = a (r - r1)^2 (r - r2)^2 in eV, forces in eV/Angstrom."""
 
     implemented_properties = ["energy", "forces"]
 
@@ -59,17 +61,27 @@ class DoubleWell(Calculator):
         super().calculate(atoms, properties, system_changes)
         d = atoms.positions[1] - atoms.positions[0]
         r = np.linalg.norm(d)
-        u = (r - self.r1) * (r - self.r2)
-        dv = 2.0 * self.a * u * (2.0 * r - self.r1 - self.r2)
-        f1 = -dv * d / r
+        u = (self.r1 - r) * (self.r2 - r)
+        dV_dr = 2.0 * self.a * u * (2.0 * r - self.r1 - self.r2)
+        force_on_second = -dV_dr * d / r
         self.results["energy"] = self.a * u * u
-        self.results["forces"] = np.array([-f1, f1])
+        self.results["forces"] = np.array([-force_on_second, force_on_second])
 
 
-# Start on the shoulder of the barrier, between the minimum at 1.0 and the top at 1.5
+oracle = DoubleWell()
 atoms = Atoms("H2", positions=[[0.0, 0.0, 0.0], [1.35, 0.0, 0.0]],
               cell=[10.0, 10.0, 10.0], pbc=False)
-oracle = DoubleWell()
+#+end_src
+
+ASE forces point downhill, so the force is the negative gradient. The code
+expects forces in eV/Å and energies in eV. The start geometry has the atoms
+1.35 Å apart, on the slope between the \(r_1\) minimum and the barrier top.
+
+* Step 2: run the search
+
+#+begin_src python
+from gpr_optim import GaussianProcess
+from gpr_optim.dimer import GPDimer
 
 gp = GaussianProcess(uncertainty="map")
 dimer = GPDimer(atoms, oracle=oracle, gp=gp, verbose=False)
@@ -77,206 +89,241 @@ converged = dimer.run(fmax=0.05, steps=100)
 
 separation = np.linalg.norm(dimer.atoms.positions[1] - dimer.atoms.positions[0])
 print(converged, dimer.termination_reason, dimer.oracle_calls)
-print(f"bond length at the saddle: {separation:.3f} A (barrier top at 1.5 A)")
-print(gp.n_observations)
+print(f"bond length at the saddle: {separation:.3f} A")
+
+assert converged and dimer.termination_reason == "force_converged"
+assert abs(separation - 1.5) < 0.01
+assert gp.n_observations == dimer.oracle_calls
 #+end_src
 
-=GaussianProcess= is the surrogate and =GPDimer= is the search driver.
-=uncertainty="map"= fits a single maximum a posteriori (MAP) set of
-hyperparameters. =fmax= is the force threshold in eV/Å and =steps= limits
-the outer iterations.
+The call counts and the bond length below are from one run. The counts
+can differ by a few with another build or BLAS library.
 
-A converged run prints =True force_converged= and the number of oracle
-calls on the first line, a bond length close to 1.500 Å on the second,
-and the number of GP observations on the third. The call and observation
-counts depend on the build and its parameters; compare them between runs
-of the same build.
+#+begin_example
+True force_converged 11
+bond length at the saddle: 1.501 A
+#+end_example
 
-* A surface example: an adatom hop on a frozen slab
+The pieces of that call:
 
-Most searches move only part of the system. =GPDimer= reads the
-constraints on the =Atoms= object: =ase.constraints.FixAtoms= freezes
-atoms, the dimer moves only the others, and the fixed atoms come back
-with exactly the coordinates they went in with. Any other constraint
-type raises a =ValueError=, because the dimer cannot honour it.
+- =GaussianProcess(uncertainty="map")= is the surrogate. =map= is the plain
+  choice; [[file:../howto/gp_settings.org][Tune the Gaussian-process surrogate]] lists the other
+  uncertainty modes and the remaining options.
+- =GPDimer(atoms, oracle=..., gp=...)= takes a copy of =atoms=, so the
+  start geometry is not modified. =verbose=False= shortens the progress log
+  that the C++ search writes to standard error (about ninety lines for this
+  system) but does not silence it.
+- =run(fmax=0.05, steps=100)= stops when the L2 norm of the force on the
+  dimer midpoint is below =fmax= (eV/Å). =steps= limits the outer iterations,
+  that is the alternations between the surrogate and the oracle. It returns
+  =True= when the force criterion was reached.
+- =dimer.termination_reason= says why the search stopped. The strings are
+  listed in [[file:../reference/bindings/python.org][Python bindings]]. A value other than =force_converged=
+  means the force criterion was not reached.
+- =dimer.oracle_calls= counts evaluations of the true potential. The surrogate
+  is not counted. =gp.n_observations= is the same number here because each
+  call adds one observation.
 
-Here a gold adatom sits in a hollow site of a frozen Al(100) slab with
-ASE's EMT. The hop to the neighbouring hollow passes over the bridge
-site, a first-order saddle. The neighbouring hollow is 2.86 Å away along
-x, so the bridge is 1.43 Å from the starting hollow. The dimer starts
-0.29 Å past the bridge:
+* Step 3: read the energy
+
+=dimer.atoms= holds the saddle geometry, without a calculator attached.
+Energies inside the dimer search are measured from the energy at the first
+oracle call, which is the start geometry. =dimer.energy_eV= is therefore the
+saddle energy minus the start energy, not the absolute energy. Add the start
+energy to get the absolute value.
 
 #+begin_src python
-import numpy as np
+saddle_energy = oracle.get_potential_energy(dimer.atoms)
+start_energy = oracle.get_potential_energy(atoms)
+print(f"saddle {saddle_energy:.4f} eV, start {start_energy:.4f} eV, "
+      f"relative {dimer.energy_eV:.4f} eV")
+
+assert abs(saddle_energy - 0.25) < 1e-3
+assert abs(start_energy + dimer.energy_eV - saddle_energy) < 1e-3
+#+end_src
+
+#+begin_example
+saddle 0.2500 eV, start 0.2070 eV, relative 0.0430 eV
+#+end_example
+
+* Step 4: a surface hop with a frozen slab
+
+The same driver handles periodic cells and fixed atoms. The system is one Au
+adatom on a 2 x 2 x 2 Al(100) slab, evaluated with ASE's EMT. Everything but
+the adatom is frozen with =FixAtoms=. =GPDimer= supports =FixAtoms= and
+rejects any other constraint with a =ValueError=.
+
+The adatom starts in a four-fold hollow site. The dimer starts 0.6 hollow-to-hollow
+spacings along \(x\), which is 0.1 spacings past the bridge site between two
+hollows.
+
+#+begin_src python
 from ase.build import add_adsorbate, fcc100
 from ase.calculators.emt import EMT
 from ase.constraints import FixAtoms
-from gpr_optim import GaussianProcess
-from gpr_optim.dimer import GPDimer
 
 slab = fcc100("Al", size=(2, 2, 2), vacuum=6.0)
 add_adsorbate(slab, "Au", 1.9, "hollow")
 slab.pbc = [True, True, False]
-slab.set_constraint(FixAtoms(indices=range(len(slab) - 1)))  # all but the adatom
+slab.set_constraint(FixAtoms(indices=range(len(slab) - 1)))
+spacing = slab.cell[0, 0] / 2        # hollow-to-hollow distance along x
 
-hollow = slab.positions[-1].copy()
-site_spacing = slab.cell[0, 0] / 2
-slab.positions[-1, 0] += 0.6 * site_spacing  # 0.1 * site_spacing past the bridge
+start = slab.copy()
+start.positions[-1, 0] += 0.6 * spacing
 
-dimer = GPDimer(slab, oracle=EMT(), gp=GaussianProcess(uncertainty="map"),
-                verbose=False)
-converged = dimer.run(fmax=0.05, steps=60)
+hop = GPDimer(start, oracle=EMT(), gp=GaussianProcess(uncertainty="map"),
+              verbose=False)
+converged = hop.run(fmax=0.05, steps=60)
 
-hop = dimer.atoms.positions[-1] - hollow
-print(converged, dimer.termination_reason, dimer.oracle_calls)
-print(f"adatom {hop[0]:.2f} A from the hollow; the bridge is at {site_spacing / 2:.2f} A")
+shift = hop.atoms.positions[-1, 0] - slab.positions[-1, 0]
+print(converged, hop.termination_reason, hop.oracle_calls)
+print(f"adatom {shift:.2f} A from the hollow; the bridge site is {spacing / 2:.2f} A")
+
+assert converged
+assert abs(shift - spacing / 2) < 0.05
+assert np.array_equal(hop.atoms.positions[:-1], start.positions[:-1])
 #+end_src
 
-A converged run prints =True force_converged= on the first line, and on
-the second an adatom displacement close to the bridge distance of
-1.43 Å.
+#+begin_example
+True force_converged 8
+adatom 1.43 A from the hollow; the bridge site is 1.43 A
+#+end_example
 
-* Reading what happened
+The saddle is at the bridge site, half a spacing from the hollow. The last
+assertion checks that the frozen atoms come back with the coordinates they
+went in with.
 
-The driver and the surrogate report the result:
+* Step 5: check the saddle with a GP-NEB band
 
-- =dimer.atoms=: the final geometry, an =ase.Atoms= object with the
-  same atoms as the input.
-- =dimer.converged=: whether the force criterion was reached at a
-  first-order saddle before a limit.
-- =dimer.termination_reason=: why the search stopped:
-  =force_converged=, =iteration_budget= (=steps= reached),
-  =oracle_budget= (=max_oracle_calls= reached), =degenerate_probe= (the
-  surrogate cannot move the dimer), =measured_index_zero= (the measured
-  curvatures show no negative mode at the stopping point), or
-  =invalid_parameters=.
-- =dimer.oracle_calls=: the number of oracle evaluations.
-- =gp.n_observations=: the number of oracle-evaluated geometries kept
-  in the GP training set.
-
-* Logging, trajectories and observers
-:PROPERTIES:
-:CUSTOM_ID: logging
-:END:
-
-=GPDimer= and =GPNEB= take the =logfile= and =trajectory= arguments of an
-ASE optimizer and offer =attach=. The search loop runs in C++, so the
-step these act on is one oracle evaluation: every geometry the true
-potential was asked about, with its energy and forces. Surrogate
-predictions are not reported.
-
-This block reuses =atoms= and =oracle= from the double-well search. It
-writes =dimer.log= and the trajectory =dimer.con= in the current
-directory:
+=GPNEB= searches between two minima instead of from one geometry. It takes a
+list of ASE =Atoms= (reactant, intermediate images, product) and the same
+=oracle= and =gp= arguments. The intermediate images are only placeholders
+until =interpolate= fills them. The band below runs from the starting hollow
+to the next one along \(x\), through seven images in total.
 
 #+begin_src python
-from ase.io import read
+from gpr_optim.neb import GPNEB
+
+product = slab.copy()
+product.positions[-1, 0] += spacing
+images = [slab.copy() for _ in range(7)]
+images[-1] = product
+
+band = GPNEB(images, oracle=EMT(), gp=GaussianProcess(uncertainty="map"),
+             verbose=False)
+band.interpolate("idpp")
+ok = band.run(fmax=0.05, steps=100)
+
+saddle = hop.atoms.copy()
+saddle.calc = EMT()
+hollow = slab.copy()
+hollow.calc = EMT()
+dimer_barrier = saddle.get_potential_energy() - hollow.get_potential_energy()
+print(ok, band.oracle_calls, band.max_energy_image)
+print(f"band barrier {band.barrier_eV:.3f} eV, dimer barrier {dimer_barrier:.3f} eV")
+
+assert ok
+assert band.max_energy_image == 3
+assert abs(band.barrier_eV - dimer_barrier) < 0.01
+#+end_src
+
+#+begin_example
+True 12 3
+band barrier 0.344 eV, dimer barrier 0.344 eV
+#+end_example
+
+The highest image is the middle one (index 3 of 0 to 6), and the barrier
+height from the band agrees with the dimer saddle to within 0.01 eV. Each
+driver counts its own oracle calls, so =band.oracle_calls= and
+=hop.oracle_calls= are separate numbers for separate searches. See
+[[file:../howto/python_usage.org][Python usage]] for the options of =GPNEB= and for reading the band energies
+and images.
+
+* Step 6: record each oracle call
+
+=GPDimer= can write a log and a trajectory of the geometries at which the
+true potential was evaluated. =logfile= takes a file name, ="-"= for
+standard output, or an open text file. =trajectory= takes a file name, which
+is written in the readcon =.con= format and needs the =readcon= package.
+Without it, the driver raises an =ImportError= that names the package.
+
+ASE does not read =.con= files on its own unless the =readcon-con= ASE plugin
+is installed, so the block below reads the file with =readcon=. Each frame
+carries the energy and forces of that oracle call. The =attach= observer
+runs after every oracle call.
+
+#+begin_src python :requires readcon
+import readcon
 
 energies = []
 with GPDimer(atoms, oracle=oracle, gp=GaussianProcess(uncertainty="map"),
-             verbose=False, logfile="dimer.log",
-             trajectory="dimer.con") as dimer:
-    dimer.attach(lambda: energies.append(
-        dimer.last_atoms.get_potential_energy()))
-    dimer.run(fmax=0.05, steps=100)
+             verbose=False, logfile="dimer.log", trajectory="dimer.con") as logged:
+    logged.attach(lambda: energies.append(logged.last_atoms.get_potential_energy()))
+    logged.run(fmax=0.05, steps=100)
 
-frames = read("dimer.con", index=":", format="readcon-con")
-print(dimer.nsteps, len(frames), len(energies))
+frames = [frame.to_ase()
+          for frame in readcon.ConTrajectory("dimer.con", write_index=False)]
 with open("dimer.log") as log:
-    print(log.read().splitlines()[1])
+    last_row = log.read().splitlines()[-1].split()
+print(len(frames), logged.nsteps, len(energies))
+print("last log row:", last_row[0], last_row[1], last_row[3], last_row[4])
+
+assert len(frames) == len(energies) == logged.nsteps == logged.oracle_calls
+assert abs(frames[-1].get_potential_energy() - energies[-1]) < 1e-6
+assert abs(frames[-1].get_potential_energy()
+           - (frames[0].get_potential_energy() + logged.energy_eV)) < 1e-6
 #+end_src
 
-The first printed line gives the number of oracle evaluations, the number
-of trajectory frames and the number of observer calls. The second line is
-the first data row of the log.
+#+begin_example
+11 11 11
+last log row: GPDimer: 11 0.249999 0.0027
+#+end_example
 
-=logfile="-"= logs to standard output, and an open file or an object
-with a =write= method is used as given and left open. A =trajectory=
-path is written as a readcon =.con= trajectory. =attach(function,
-interval=1, *args, **kwargs)= calls =function(*args, **kwargs)= every
-=interval= oracle calls; passing an object with a =write= method instead
-(an open trajectory, for example) calls =write(atoms)= with the evaluated
-geometry. Leaving the =with= block closes the files the driver opened.
+The log has a header and one row per oracle call: the call number, the
+wall-clock time, the absolute energy in eV and =fmax=, the largest force
+magnitude on any single atom in eV/Å. The last row above is the call at the
+saddle. The trajectory frames are the same geometries in the same order, and
+the energy stored in each frame matches the observer's value. Frame energies
+are absolute, unlike =dimer.energy_eV=, so the last assertion adds
+=energy_eV= to the first frame's energy.
 
-* What changes if you swap the oracle
-:PROPERTIES:
-:CUSTOM_ID: swap-oracle
-:END:
+* Step 7: change the oracle
 
-=GPDimer= accepts any =ase.calculators.calculator.Calculator= instance as
-the oracle. This section uses the PET-MAD machine-learned potential
-through =metatomic=. From a checkout,
-=pixi run -e petmad-assets prepare-petmad-model= downloads the model to
-=bench_data/petmad/pet-mad-s-v1.5.0.pt=. Here =start= is an =ase.Atoms=
-object for your own system, placed near the saddle you want:
+The oracle is an argument, so a different potential needs no other change. The
+block below uses the PET-MAD machine-learned potential through the
+=metatomic= ASE calculator. It does not run in the documentation build:
+it needs the =metatomic-torch= Python package and a model file.
 
-#+begin_src python
+- Install =metatomic-torch=. It is not part of the =python= pixi
+  environment. The =scalapack= and =gpu-cuda= environments in =pixi.toml=
+  list it, and a plain environment can use =pip install "metatomic-torch>=0.1.2,<0.2"=
+  (the version range that =pixi.toml= pins).
+- Fetch the model file. In the =petmad-assets= pixi environment,
+  =pixi run -e petmad-assets prepare-petmad-model= writes
+  =bench_data/petmad/pet-mad-s-v1.5.0.pt= (see =scripts/prepare_petmad_assets.py=).
+
+#+begin_src python :eval no :why needs-model-file
 from metatomic.torch.ase_calculator import MetatomicCalculator
 
-petmad = MetatomicCalculator("bench_data/petmad/pet-mad-s-v1.5.0.pt")
-dimer = GPDimer(start, oracle=petmad, gp=GaussianProcess(uncertainty="map"))
-dimer.run(fmax=0.05, steps=200)
+# start is an ase.Atoms for your own system, with its cell and constraints.
+oracle = MetatomicCalculator("bench_data/petmad/pet-mad-s-v1.5.0.pt",
+                             device="cpu")
+gp = GaussianProcess(uncertainty="map")    # a new surrogate for a new system
+dimer = GPDimer(start, oracle=oracle, gp=gp, verbose=False)
+dimer.run(fmax=0.05, steps=100)
 #+end_src
 
-The driver code is the same as for the toy potential; only the oracle
-changes. Each PET-MAD evaluation is kept as a GP training observation.
-Use a new =GaussianProcess= for each system, because its observations
-belong to the system it was trained on. The diagnostic Baker example in
-the README uses PET-MAD; the publication configurations use UMA.
-
-* Choosing an uncertainty mode
-
-=GaussianProcess= also supports a Laplace-slice uncertainty path with
-Delta variance and a Random Fourier Feature (RFF) mean path. The README's
-standalone GP example and the Python usage guide use this configuration:
-
-#+begin_src python
-gp_full = GaussianProcess(
-    uncertainty="laplace",
-    psis=True,
-    psis_deterministic=True,
-    use_delta=True,
-    rff_features=512,
-    hyperparameters="inla",
-)
-#+end_src
-
-This selects the slice-Laplace posterior cache (16 hyperparameter
-samples), enables PSIS correction with the reproducible axial-grid
-sampler, uses the INLA-Delta variance estimator (analytical, with no
-per-query sampling loop), and computes the predicted mean through a
-512-feature RFF approximation. Code that needs an exact internal
-configuration can pass =chain= with a =gpr_optim.surrogate.Surrogate=
-object.
-
-* If something goes wrong
-
-- =dimer.run= always ends: it stops at =steps= outer iterations, at
-  =max_oracle_calls= true evaluations if you pass that limit, or when
-  the surrogate stalls, and it returns =False= with a
-  =termination_reason= that names the cause. A system without a
-  first-order saddle near the start (two Cu atoms with EMT, for example)
-  ends this way; start closer to the barrier or from a different
-  geometry.
-- =gpr_optim= raises =RuntimeError= if the oracle returns NaN forces.
-  Check that the analytical potential is evaluated at finite positions
-  (the toy potential is undefined at zero separation).
-- Errors from the compiled library derive from =gpr_optim.GPRidgeError=
-  (see the [[file:../reference/bindings/python.org][Python bindings]] page), and
-  still from =ValueError= or =RuntimeError=, so either kind of handler
-  catches them.
+Use a new =GaussianProcess= for each system and each oracle. A surrogate
+that has already seen observations from another potential would start from
+the wrong energies. [[file:../howto/engine_integration.org][Engine integrations]] shows how to connect other
+engines (for example LAMMPS or a Python callback) as oracles.
 
 * Where to go next
 
-- [[file:gprn_lj_pentamer.org][The first gprn band]] runs a GP-NEB band
-  from the command line.
-- [[file:pt111_morse.org][The Pt(111) Morse tutorial]] runs a periodic
-  band with =FixAtoms=.
-- [[file:../howto/python_usage.org][Python usage]] covers the
-  =GaussianProcess= calculator and the low-level bindings.
-- [[file:../explanation/surrogate_loop.org][The surrogate loop]] explains
-  the mathematics of the search.
-- [[file:../howto/add_uncertainty_arm.org][Adding an uncertainty arm]]
-  describes how to contribute a new uncertainty mode.
-- [[file:../development/design/gp_module_layout.org][The GP module layout]]
-  describes the C++ module structure.
+- [[file:../howto/python_usage.org][Python usage]]: recipes for the drivers, observers and warm starts.
+- [[file:../howto/gp_settings.org][Tune the Gaussian-process surrogate]]: the options of =GaussianProcess=.
+- [[file:ase_functional_dimer.org][Python API: the functional dimer interface]]: the same search through =gpr_optim.run_dimer=.
+- [[file:pt111_morse.org][A periodic Pt(111) Morse band]]: a band on a periodic slab, run through =GPLocalBand=.
+- [[file:../reference/bindings/python.org][Python bindings]]: the full public surface, error classes and termination reasons.
+- [[file:../explanation/surrogate_loop.org][The surrogate loop and derivative observations]] and
+  [[file:../explanation/method.org][How GPRidge finds a saddle]]: why the surrogate works as it does.
