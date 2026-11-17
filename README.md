@@ -249,6 +249,23 @@ The script (`scripts/bench_compare.nim`) creates isolated `uv` venvs and a
 detached git worktree, builds both branches in parallel, then benchmarks them
 sequentially. Results are saved in `.asv/results/`.
 
+For GP-OIE campaign logs, `tools/campaign_csv.py` produces a CSV of search
+counts, timings, connectivity verdicts and launch provenance. Each run log
+needs a `LAUNCH` JSON record from its launcher and an `ARGV` JSON record from
+`gprn`, together with the band file named by `--write-con`:
+
+```bash
+python3 tools/campaign_csv.py --dir /path/to/runs --output rows.csv
+```
+
+The command writes `rows.csv` with one row per run, sorted by dataset and
+cell. It preserves an existing output when an input record is incomplete.
+The `true_force_independent` column recomputes a maximum atomic force norm
+from the stored climbing-image forces. It is an arithmetic cross-check of
+that record; a physical validation requires its own oracle measurements.
+Relative band paths are resolved beside their run log. The `cpu` column
+counts distinct logical CPUs in the launch affinity, including SMT siblings.
+
 
 <a id="sec:neb-cli"></a>
 
