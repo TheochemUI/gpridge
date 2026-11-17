@@ -1,0 +1,534 @@
+{
+ "cells": {
+  "baker/01_hcn": {
+   "product": {
+    "atoms": 3,
+    "lambda_max": 267.16052857303544,
+    "rmsd": 0.00019247641212067148
+   },
+   "reactant": {
+    "atoms": 3,
+    "lambda_max": 287.1577336764958,
+    "rmsd": 0.00017907266275450813
+   }
+  },
+  "baker/02_hcch": {
+   "product": {
+    "atoms": 4,
+    "lambda_max": 272.653178636984,
+    "rmsd": 0.00018859893824478175
+   },
+   "reactant": {
+    "atoms": 4,
+    "lambda_max": 189.7976702233053,
+    "rmsd": 0.00027093114441025353
+   }
+  },
+  "baker/03_h2co": {
+   "product": {
+    "atoms": 4,
+    "lambda_max": 173.58124139821325,
+    "rmsd": 0.00029624226434717333
+   },
+   "reactant": {
+    "atoms": 4,
+    "lambda_max": 253.13516522466307,
+    "rmsd": 0.00020314087912029822
+   }
+  },
+  "baker/04_ch3o": {
+   "product": {
+    "atoms": 5,
+    "lambda_max": 76.46194711288004,
+    "rmsd": 0.0006725188403074021
+   },
+   "reactant": {
+    "atoms": 5,
+    "lambda_max": 109.4178705399016,
+    "rmsd": 0.0004699607088519221
+   }
+  },
+  "baker/05_cyclopropyl": {
+   "product": {
+    "atoms": 8,
+    "lambda_max": 110.92546698014988,
+    "rmsd": 0.00046357343719095624
+   },
+   "reactant": {
+    "atoms": 8,
+    "lambda_max": 113.06937825294986,
+    "rmsd": 0.0004547836098024927
+   }
+  },
+  "baker/06_bicyclobutane": {
+   "product": {
+    "atoms": 10,
+    "lambda_max": 145.0318098463778,
+    "rmsd": 0.0003545573902336866
+   },
+   "reactant": {
+    "atoms": 10,
+    "lambda_max": 123.17850386015218,
+    "rmsd": 0.00041746001443872764
+   }
+  },
+  "baker/08_formyloxyethyl": {
+   "product": {
+    "atoms": 10,
+    "lambda_max": 170.10428734008525,
+    "rmsd": 0.00030229749528413167
+   },
+   "reactant": {
+    "atoms": 10,
+    "lambda_max": 98.55232615325873,
+    "rmsd": 0.0005217745943412182
+   }
+  },
+  "baker/09_parentdielsalder": {
+   "product": {
+    "atoms": 16,
+    "lambda_max": 141.66233155502937,
+    "rmsd": 0.00036299063721131013
+   },
+   "reactant": {
+    "atoms": 16,
+    "lambda_max": 148.3005503097726,
+    "rmsd": 0.00034674247595567703
+   }
+  },
+  "baker/10_tetrazine": {
+   "product": {
+    "atoms": 8,
+    "lambda_max": 322.049166633598,
+    "rmsd": 0.0001596715822540972
+   },
+   "reactant": {
+    "atoms": 8,
+    "lambda_max": 127.2820600827448,
+    "rmsd": 0.00040400116062366527
+   }
+  },
+  "baker/11_trans_butadiene": {
+   "product": {
+    "atoms": 10,
+    "lambda_max": 146.68149296620152,
+    "rmsd": 0.0003505697887316209
+   },
+   "reactant": {
+    "atoms": 10,
+    "lambda_max": 146.68990196004196,
+    "rmsd": 0.0003505496923299279
+   }
+  },
+  "baker/12_ethane_h2_abstraction": {
+   "product": {
+    "atoms": 8,
+    "lambda_max": 84.7038136205901,
+    "rmsd": 0.0006070812847970772
+   },
+   "reactant": {
+    "atoms": 8,
+    "lambda_max": 148.17377098529897,
+    "rmsd": 0.00034703915313798574
+   }
+  },
+  "baker/13_hf_abstraction": {
+   "product": {
+    "atoms": 8,
+    "lambda_max": 146.745885383491,
+    "rmsd": 0.0003504159579372099
+   },
+   "reactant": {
+    "atoms": 8,
+    "lambda_max": 88.51978775994247,
+    "rmsd": 0.0005809107918271563
+   }
+  },
+  "baker/14_vinyl_alcohol": {
+   "product": {
+    "atoms": 7,
+    "lambda_max": 147.1656247646351,
+    "rmsd": 0.0003494165168138985
+   },
+   "reactant": {
+    "atoms": 7,
+    "lambda_max": 168.74873063747032,
+    "rmsd": 0.0003047258477485805
+   }
+  },
+  "baker/15_hocl": {
+   "product": {
+    "atoms": 4,
+    "lambda_max": 254.64507058539982,
+    "rmsd": 0.000201936365317367
+   },
+   "reactant": {
+    "atoms": 4,
+    "lambda_max": 185.4702156201045,
+    "rmsd": 0.0002772526026784107
+   }
+  },
+  "baker/16_h2po4_anion": {
+   "product": {
+    "atoms": 7,
+    "lambda_max": 146.1963637813981,
+    "rmsd": 0.0003517330983477094
+   },
+   "reactant": {
+    "atoms": 7,
+    "lambda_max": 147.33670561729832,
+    "rmsd": 0.00034901078984056434
+   }
+  },
+  "baker/17_claisen": {
+   "product": {
+    "atoms": 14,
+    "lambda_max": 169.48780957327926,
+    "rmsd": 0.00030339704153039567
+   },
+   "reactant": {
+    "atoms": 14,
+    "lambda_max": 148.7433665604964,
+    "rmsd": 0.000345710206707509
+   }
+  },
+  "baker/18_silylene_insertion": {
+   "product": {
+    "atoms": 11,
+    "lambda_max": 83.40553827195711,
+    "rmsd": 0.0006165310010029551
+   },
+   "reactant": {
+    "atoms": 11,
+    "lambda_max": 87.05120900500562,
+    "rmsd": 0.0005907109227746984
+   }
+  },
+  "baker/19_hnccs": {
+   "product": {
+    "atoms": 5,
+    "lambda_max": 215.5508550618395,
+    "rmsd": 0.00023856133618791484
+   },
+   "reactant": {
+    "atoms": 5,
+    "lambda_max": 267.8849871330598,
+    "rmsd": 0.00019195588580877955
+   }
+  },
+  "baker/20_hconh3_cation": {
+   "product": {
+    "atoms": 7,
+    "lambda_max": 207.10274018277232,
+    "rmsd": 0.0002482927070622965
+   },
+   "reactant": {
+    "atoms": 7,
+    "lambda_max": 266.34880331960164,
+    "rmsd": 0.0001930630036970609
+   }
+  },
+  "baker/21_acrolein_rot": {
+   "product": {
+    "atoms": 8,
+    "lambda_max": 164.69783124177454,
+    "rmsd": 0.0003122208690441888
+   },
+   "reactant": {
+    "atoms": 8,
+    "lambda_max": 165.59131982437955,
+    "rmsd": 0.0003105362047632479
+   }
+  },
+  "baker/22_hconhoh": {
+   "product": {
+    "atoms": 7,
+    "lambda_max": 155.03971567331303,
+    "rmsd": 0.00033167049988889574
+   },
+   "reactant": {
+    "atoms": 7,
+    "lambda_max": 167.13479165818353,
+    "rmsd": 0.00030766843629521576
+   }
+  },
+  "baker/23_hcn_h2": {
+   "product": {
+    "atoms": 5,
+    "lambda_max": 155.73415383140534,
+    "rmsd": 0.00033019153945940805
+   },
+   "reactant": {
+    "atoms": 5,
+    "lambda_max": 268.00440702902375,
+    "rmsd": 0.00019187035232010643
+   }
+  },
+  "baker/24_h2cnh": {
+   "product": {
+    "atoms": 5,
+    "lambda_max": 155.4776308597555,
+    "rmsd": 0.00033073632339036574
+   },
+   "reactant": {
+    "atoms": 5,
+    "lambda_max": 124.9504480853546,
+    "rmsd": 0.00041153994073613227
+   }
+  },
+  "baker/25_hcnh2": {
+   "product": {
+    "atoms": 5,
+    "lambda_max": 286.2710867027642,
+    "rmsd": 0.00017962729171245876
+   },
+   "reactant": {
+    "atoms": 5,
+    "lambda_max": 79.0181732280692,
+    "rmsd": 0.0006507629561566934
+   }
+  },
+  "birkholz/01_c2no2": {
+   "product": {
+    "atoms": 9,
+    "lambda_max": 147.29357617956668,
+    "rmsd": 0.0003491129846512175
+   },
+   "reactant": {
+    "atoms": 9,
+    "lambda_max": 293.36000134506037,
+    "rmsd": 0.00017528667768008192
+   }
+  },
+  "birkholz/02_c5ht": {
+   "product": {
+    "atoms": 13,
+    "lambda_max": 141.25932098435223,
+    "rmsd": 0.00036402624366073654
+   },
+   "reactant": {
+    "atoms": 13,
+    "lambda_max": 141.1859590172702,
+    "rmsd": 0.00036421539619042377
+   }
+  },
+  "birkholz/03_hcn": {
+   "product": {
+    "atoms": 3,
+    "lambda_max": 265.0861589356697,
+    "rmsd": 0.00019398259119397842
+   },
+   "reactant": {
+    "atoms": 3,
+    "lambda_max": 284.2116230673894,
+    "rmsd": 0.00018092891291714454
+   }
+  },
+  "birkholz/04_cope": {
+   "product": {
+    "atoms": 16,
+    "lambda_max": 144.31001990661932,
+    "rmsd": 0.00035633076645179876
+   },
+   "reactant": {
+    "atoms": 16,
+    "lambda_max": 144.26392867742567,
+    "rmsd": 0.00035644461142452237
+   }
+  },
+  "birkholz/05_cpht": {
+   "product": {
+    "atoms": 11,
+    "lambda_max": 138.70417441180456,
+    "rmsd": 0.0003707321731163678
+   },
+   "reactant": {
+    "atoms": 11,
+    "lambda_max": 138.70602640181954,
+    "rmsd": 0.00037072722313473644
+   }
+  },
+  "birkholz/06_cycbut": {
+   "product": {
+    "atoms": 10,
+    "lambda_max": 142.64702635127512,
+    "rmsd": 0.00036048490680324886
+   },
+   "reactant": {
+    "atoms": 10,
+    "lambda_max": 146.05472432817385,
+    "rmsd": 0.0003520741984659014
+   }
+  },
+  "birkholz/07_dacp2": {
+   "product": {
+    "atoms": 22,
+    "lambda_max": 142.5182604968096,
+    "rmsd": 0.00036081060644962845
+   },
+   "reactant": {
+    "atoms": 22,
+    "lambda_max": 138.0415927097676,
+    "rmsd": 0.0003725116393586891
+   }
+  },
+  "birkholz/08_dacp_eth": {
+   "product": {
+    "atoms": 17,
+    "lambda_max": 140.0488160092672,
+    "rmsd": 0.0003671726863909891
+   },
+   "reactant": {
+    "atoms": 17,
+    "lambda_max": 145.826222327053,
+    "rmsd": 0.0003526258801703897
+   }
+  },
+  "birkholz/09_dfcp": {
+   "product": {
+    "atoms": 9,
+    "lambda_max": 110.16599741773712,
+    "rmsd": 0.00046676925008914646
+   },
+   "reactant": {
+    "atoms": 9,
+    "lambda_max": 146.5133779771594,
+    "rmsd": 0.00035097204576101175
+   }
+  },
+  "birkholz/10_ene": {
+   "product": {
+    "atoms": 15,
+    "lambda_max": 146.06805689943133,
+    "rmsd": 0.0003520420623887973
+   },
+   "reactant": {
+    "atoms": 15,
+    "lambda_max": 143.73589049673376,
+    "rmsd": 0.000357754071180771
+   }
+  },
+  "birkholz/11_grignard": {
+   "product": {
+    "atoms": 37,
+    "lambda_max": 137.51865861867714,
+    "rmsd": 0.0003739281673957231
+   },
+   "reactant": {
+    "atoms": 37,
+    "lambda_max": 126.4001679048,
+    "rmsd": 0.00040681987098885227
+   }
+  },
+  "birkholz/12_h2co": {
+   "product": {
+    "atoms": 4,
+    "lambda_max": 171.9790495995796,
+    "rmsd": 0.0002990021175237713
+   },
+   "reactant": {
+    "atoms": 4,
+    "lambda_max": 250.7343197652629,
+    "rmsd": 0.00020508600517129562
+   }
+  },
+  "birkholz/13_hf_eth": {
+   "product": {
+    "atoms": 8,
+    "lambda_max": 144.49766794956923,
+    "rmsd": 0.00035586802700474514
+   },
+   "reactant": {
+    "atoms": 8,
+    "lambda_max": 87.39935878451966,
+    "rmsd": 0.0005883578634344395
+   }
+  },
+  "birkholz/14_hydro": {
+   "product": {
+    "atoms": 20,
+    "lambda_max": 161.09799014715503,
+    "rmsd": 0.00031919765077781826
+   },
+   "reactant": {
+    "atoms": 20,
+    "lambda_max": 165.04623301797193,
+    "rmsd": 0.00031156179126124394
+   }
+  },
+  "birkholz/15_meoh": {
+   "product": {
+    "atoms": 6,
+    "lambda_max": 110.19632134209617,
+    "rmsd": 0.00046664080410056493
+   },
+   "reactant": {
+    "atoms": 6,
+    "lambda_max": 171.67881774287818,
+    "rmsd": 0.00029952501232280394
+   }
+  },
+  "birkholz/16_oxirane": {
+   "product": {
+    "atoms": 27,
+    "lambda_max": 156.8868891680723,
+    "rmsd": 0.00032776543835292513
+   },
+   "reactant": {
+    "atoms": 27,
+    "lambda_max": 130.94792595775886,
+    "rmsd": 0.000392691213884424
+   }
+  },
+  "birkholz/17_oxycope": {
+   "product": {
+    "atoms": 14,
+    "lambda_max": 167.50358954149118,
+    "rmsd": 0.0003069910330922346
+   },
+   "reactant": {
+    "atoms": 14,
+    "lambda_max": 146.15725463944298,
+    "rmsd": 0.00035182721601369546
+   }
+  },
+  "birkholz/18_silane": {
+   "product": {
+    "atoms": 11,
+    "lambda_max": 82.10568570878064,
+    "rmsd": 0.0006262915845120426
+   },
+   "reactant": {
+    "atoms": 11,
+    "lambda_max": 85.33738666933212,
+    "rmsd": 0.0006025741120858541
+   }
+  },
+  "birkholz/19_sn2": {
+   "product": {
+    "atoms": 6,
+    "lambda_max": 86.04005070116813,
+    "rmsd": 0.0005976530648336991
+   },
+   "reactant": {
+    "atoms": 6,
+    "lambda_max": 88.71127272607836,
+    "rmsd": 0.0005796568848558916
+   }
+  },
+  "birkholz/20_sulfolene": {
+   "product": {
+    "atoms": 13,
+    "lambda_max": 169.12282195978392,
+    "rmsd": 0.0003040518092361761
+   },
+   "reactant": {
+    "atoms": 13,
+    "lambda_max": 165.01456667744353,
+    "rmsd": 0.0003116215800542964
+   }
+  }
+ },
+ "force_tolerance": 0.0514221,
+ "stencil_step": 0.01
+}

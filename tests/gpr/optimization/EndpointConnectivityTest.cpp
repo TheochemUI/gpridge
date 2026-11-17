@@ -8,7 +8,9 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <functional>
+#include <sstream>
 #include <utility>
 #include <vector>
 
@@ -775,6 +777,8 @@ TEST(EndpointConnectivity, SuppliedOracleRowsAreNotEvaluatedAgain)
             return surface(x);
         },
         nullptr, step, nullptr, &known);
+    EXPECT_TRUE(plain.measured_index);
+    EXPECT_FALSE(reused.measured_index);
     EXPECT_EQ(supplied_hits, 0);
     EXPECT_EQ(plain.calls - reused.calls,
               static_cast<int>(stencil.size()) + 2);
@@ -816,4 +820,121 @@ TEST(EndpointConnectivity, SuppliedOracleRowsAreNotEvaluatedAgain)
     ASSERT_EQ(guarded.mode.size(), plain.mode.size());
     for (Eigen::Index i = 0; i < plain.mode.size(); ++i)
         EXPECT_EQ(guarded.mode(i), plain.mode(i)) << i;
+}
+
+// The measured stencil is 2 * 3N force evaluations. A model Hessian of
+// that same matrix is not measured again when the true force agrees the
+// mode is imaginary. A model Hessian the true force rejects is discarded
+// and the stencil is measured, so the mode is the measured one.
+TEST(EndpointConnectivity, ModelHessianSkipsTheConfirmedStencil)
+{
+    DoubleWell surface;
+    const double tolerance = 0.005;
+    const double step = gpr::optim::defaultStencilStep();
+    const Eigen::VectorXd saddle = surface.geometry(1.0);
+    const Eigen::VectorXd reactant = surface.geometry(0.0);
+    const Eigen::VectorXd product = surface.geometry(2.0);
+    // The unsymmetrized central-difference matrix. The certificate
+    // symmetrizes it the same way it symmetrizes a measured stencil.
+    Eigen::MatrixXd hessian(saddle.size(), saddle.size());
+    for (Eigen::Index j = 0; j < saddle.size(); ++j) {
+        Eigen::VectorXd plus = saddle;
+        Eigen::VectorXd minus = saddle;
+        plus(j) += step;
+        minus(j) -= step;
+        const Eigen::VectorXd g_plus = surface(plus).second;
+        const Eigen::VectorXd g_minus = surface(minus).second;
+        hessian.col(j) = (g_plus - g_minus) / (2.0 * step);
+    }
+    std::vector<Eigen::VectorXd> stencil;
+    for (Eigen::Index j = 0; j < saddle.size(); ++j) {
+        Eigen::VectorXd plus = saddle;
+        Eigen::VectorXd minus = saddle;
+        plus(j) += step;
+        minus(j) -= step;
+        stencil.push_back(plus);
+        stencil.push_back(minus);
+    }
+    const auto count_stencil = [&](const Eigen::MatrixXd* model) {
+        int hits = 0;
+        const auto report = gpr::optim::reportEndpointConnectivity(
+            saddle, surface.masses, tolerance, reactant, product,
+            surface.numbers,
+            [&](const Eigen::VectorXd& x) {
+                for (const Eigen::VectorXd& row : stencil)
+                    if (sameGeometry(row, x)) ++hits;
+                return surface(x);
+            },
+            nullptr, step, nullptr, nullptr, model);
+        return std::pair{hits, report};
+    };
+    const auto measured = count_stencil(nullptr);
+    const auto confirmed = count_stencil(&hessian);
+    EXPECT_EQ(measured.first, static_cast<int>(stencil.size()));
+    EXPECT_LT(confirmed.first, measured.first);
+    ASSERT_TRUE(measured.second.connected);
+    ASSERT_TRUE(confirmed.second.connected);
+    ASSERT_EQ(confirmed.second.mode.size(), measured.second.mode.size());
+    for (Eigen::Index i = 0; i < measured.second.mode.size(); ++i) {
+        EXPECT_EQ(confirmed.second.mode(i), measured.second.mode(i)) << i;
+        EXPECT_EQ(confirmed.second.forward_position(i),
+                  measured.second.forward_position(i))
+            << i;
+        EXPECT_EQ(confirmed.second.reverse_position(i),
+                  measured.second.reverse_position(i))
+            << i;
+    }
+
+    Eigen::MatrixXd uphill =
+        Eigen::MatrixXd::Identity(saddle.size(), saddle.size());
+    const auto rejected = count_stencil(&uphill);
+    EXPECT_EQ(rejected.first, measured.first);
+    ASSERT_EQ(rejected.second.mode.size(), measured.second.mode.size());
+    for (Eigen::Index i = 0; i < measured.second.mode.size(); ++i)
+        EXPECT_EQ(rejected.second.mode(i), measured.second.mode(i)) << i;
+
+    // One confirmed direction is not an index. The measured spectrum
+    // still publishes its lowest eigenvalue; the model direction does not.
+    const std::string measured_text =
+        gpr::optim::formatEndpointConnectivity(measured.second);
+    const std::string confirmed_text =
+        gpr::optim::formatEndpointConnectivity(confirmed.second);
+    const std::string rejected_text =
+        gpr::optim::formatEndpointConnectivity(rejected.second);
+    EXPECT_NE(measured_text.find("saddle_curvature="), std::string::npos);
+    EXPECT_EQ(measured_text.find("index not measured"), std::string::npos);
+    EXPECT_EQ(confirmed_text.find("saddle_curvature="), std::string::npos);
+    EXPECT_NE(
+        confirmed_text.find(
+            "Saddle index: descent direction verified; index not measured"),
+        std::string::npos);
+    EXPECT_TRUE(measured.second.saddle_index_measured);
+    EXPECT_TRUE(measured.second.measured_index);
+    EXPECT_TRUE(measured.second.index_first_order);
+    EXPECT_EQ(measured.second.index_negative, 1);
+    EXPECT_EQ(measured.second.index_unresolved, 0);
+    EXPECT_FALSE(measured.second.index_higher_order);
+    EXPECT_GT(measured.second.index_calls, 0);
+    EXPECT_FALSE(confirmed.second.saddle_index_measured);
+    EXPECT_FALSE(confirmed.second.measured_index);
+    EXPECT_TRUE(rejected.second.saddle_index_measured);
+    EXPECT_TRUE(rejected.second.measured_index);
+    EXPECT_TRUE(rejected.second.index_first_order);
+    EXPECT_LT(confirmed.second.directional_curvature, 0.0);
+    const std::filesystem::path record =
+        std::filesystem::temp_directory_path() / "irc_certificate_index.txt";
+    ASSERT_TRUE(gpr::optim::writeIrcCertificate(
+        record.string(), confirmed.second, surface.numbers));
+    std::ifstream in(record);
+    std::stringstream body;
+    body << in.rdbuf();
+    EXPECT_NE(body.str().find("descent direction verified; index not measured"),
+              std::string::npos);
+    gpr::optim::IrcCertificateRecord saved;
+    ASSERT_TRUE(gpr::optim::readIrcCertificate(record.string(), saved));
+    ASSERT_EQ(saved.mode.size(), confirmed.second.mode.size());
+    for (Eigen::Index i = 0; i < saved.mode.size(); ++i)
+        EXPECT_EQ(saved.mode(i), confirmed.second.mode(i)) << i;
+    std::filesystem::remove(record);
+    EXPECT_EQ(rejected_text.find("index not measured"), std::string::npos);
 }

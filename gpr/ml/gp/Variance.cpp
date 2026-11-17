@@ -327,8 +327,8 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
 #ifndef GPR_LINALG_SCALAPACK
     // KK =
     // gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,n,1),[],1)]);
-    evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK);
-    KK = permuteTrainingRows(KK);
+    KK = trainingCrossCovarianceInFactorRows(R_mod, R_mod_ind,
+                                             /*serial_per_rank=*/false);
 #endif
 
     V = observationKernelDiagonal(image1.R);
@@ -673,10 +673,8 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
     evaluateTrainingCovarianceMatrix(R_e, R_e_ind, cov_matrix,
                                      /*serial_per_rank=*/true);
     if (cov_matrix.rows() != n || cov_matrix.cols() != n) return false;
-    EigenMatrix KK;
-    evaluateCovarianceMatrix(R_matrix, R_e, R_indices, R_e_ind, KK,
-                             /*serial_per_rank=*/true);
-    KK = permuteTrainingRows(KK);
+    const EigenMatrix KK = trainingCrossCovarianceInFactorRows(
+        R_e, R_e_ind, /*serial_per_rank=*/true);
     if (KK.rows() != R_matrix.rows() || KK.cols() != n) return false;
     Eigen::VectorXd prior_diag = cov_matrix.diagonal();
     priorFromTrainingDiagonal(R_e, prior_diag);
@@ -1088,10 +1086,9 @@ void GaussianProcessRegression::
             backend(), L, training_rows, training_indices, query_rows,
             query_indices, prior, K_post, diagonal_only);
 #else
-        EigenMatrix cross_covariance;
-        evaluateCovarianceMatrix(R_matrix, query_rows, R_indices, query_indices,
-                                 cross_covariance);
-        cross_covariance = permuteTrainingRows(cross_covariance);
+        const EigenMatrix cross_covariance =
+            trainingCrossCovarianceInFactorRows(query_rows, query_indices,
+                                                /*serial_per_rank=*/false);
         const EigenMatrix solved =
             trainingSolver().whitenColumns(cross_covariance);
         if (diagonal_only)
