@@ -139,13 +139,57 @@ def skip_reason(block: Block, bindirs: list[Path]) -> str | None:
     return None
 
 
+# A conda or pixi toolchain names its compilers by triplet and exports them
+# in these variables; the plain name is then absent or a different compiler.
+COMPILER_ENV = {"gcc": "CC", "cc": "CC", "g++": "CXX", "c++": "CXX", "gfortran": "FC"}
+
+
 def find_binary(name: str, bindirs: list[Path]) -> Path | None:
     for d in bindirs:
         p = d / name
         if p.is_file() and os.access(p, os.X_OK):
             return p
+    var = COMPILER_ENV.get(name)
+    if var and os.environ.get(var):
+        found = shutil.which(os.environ[var])
+        if found:
+            return Path(found)
     found = shutil.which(name)
     return Path(found) if found else None
+
+
+def build_cxx_flags(build: Path) -> list[str]:
+    """Include paths and macros that the build gives the library sources,
+    read from compile_commands.json. The public headers include subproject
+    headers (minimage, rgpot, readcon), and a block that includes them needs
+    the same paths."""
+    try:
+        entries = json.loads((build / "compile_commands.json").read_text())
+    except (OSError, ValueError):
+        return []
+    entry = next((e for e in entries if e["file"].endswith("gpr/neb/GPNEB.cpp")), None)
+    if entry is None:
+        return []
+    args = shlex.split(entry.get("command", "")) if "command" in entry else list(entry["arguments"])
+    base = Path(entry["directory"])
+    flags, i = [], 1
+    while i < len(args):
+        a = args[i]
+        if a in ("-isystem", "-I") and i + 1 < len(args):
+            flags += ["-isystem" if a == "-isystem" else "-I", str((base / args[i + 1]).resolve())]
+            i += 2
+            continue
+        if a.startswith("-I") and len(a) > 2:
+            flags += ["-I", str((base / a[2:]).resolve())]
+        elif a.startswith("-D"):
+            flags.append(a)
+        i += 1
+    return flags
+
+
+def compiler(name: str, fallback: str) -> str:
+    found = find_binary(name, [])
+    return str(found) if found else fallback
 
 
 def lint(pages: list[Path]) -> int:
@@ -265,22 +309,26 @@ class Session:
         libdir = self.build
         flags = []
         if b.kind == "c":
-            cc = [shutil.which("gcc") or shutil.which("cc") or "cc", "-std=c11"]
+            cc = [compiler("gcc", "cc"), "-std=c11"]
             flags = ["-I", str(ROOT), "-I", str(ROOT / "gpr" / "capi")]
         elif b.kind == "cpp":
-            cc = [shutil.which("g++") or shutil.which("c++") or "c++", "-std=c++20"]
-            flags = ["-I", str(ROOT), "-I", str(libdir)]
-            eigen = Path(os.environ.get("EIGEN_INCLUDE", "/usr/include/eigen3"))
-            if eigen.is_dir():
+            cc = [compiler("g++", "c++"), "-std=c++20"]
+            flags = ["-I", str(ROOT), "-I", str(ROOT / "include"), "-I", str(libdir)]
+            flags += build_cxx_flags(libdir)
+            candidates = [os.environ.get("EIGEN_INCLUDE"),
+                          os.path.join(os.environ.get("CONDA_PREFIX", ""), "include", "eigen3"),
+                          "/usr/include/eigen3"]
+            eigen = next((Path(c) for c in candidates if c and Path(c).is_dir()), None)
+            if eigen is not None:
                 flags += ["-I", str(eigen)]
         else:
-            cc = [shutil.which("gfortran") or "gfortran"]
+            cc = [compiler("gfortran", "gfortran")]
             flags = ["-I", str(ROOT / "fortran"), "-J", str(self.workdir)]
             fsrc = ROOT / "fortran" / "gpr_optim.f90"
             if fsrc.exists():
                 flags = flags + [str(fsrc)]
         cmd = cc + flags + [str(src), "-o", str(exe), f"-L{libdir}", "-lgpr_optim",
-                            f"-Wl,-rpath,{libdir}", "-lm"]
+                            f"-Wl,-rpath,{libdir}", "-Wl,--allow-shlib-undefined", "-lm"]
         r = subprocess.run(cmd, cwd=self.workdir, env=self.env, capture_output=True, text=True)
         if r.returncode != 0:
             return False, "compile failed:\n" + " ".join(cmd) + "\n" + r.stdout + r.stderr
