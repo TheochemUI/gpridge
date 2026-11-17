@@ -144,6 +144,13 @@ def skip_reason(block: Block, bindirs: list[Path]) -> str | None:
 COMPILER_ENV = {"gcc": "CC", "cc": "CC", "g++": "CXX", "c++": "CXX", "gfortran": "FC"}
 
 
+def is_python_package_shell(block: Block) -> bool:
+    return block.kind == "shell" and re.search(
+        r"(?m)^[ \t]*python(?:3(?:\.\d+)?)?[ \t]+-m[ \t]+gpr_optim(?:[.\s]|$)",
+        block.body,
+    ) is not None
+
+
 def find_binary(name: str, bindirs: list[Path]) -> Path | None:
     for d in bindirs:
         p = d / name
@@ -356,7 +363,9 @@ def run_page(page: Path, build: Path | None, python: str, keep: bool,
     try:
         for i, b in enumerate(blocks):
             reason = skip_reason(b, [bindir])
-            if reason is None and no_python and b.kind == "python":
+            if reason is None and no_python and is_python_package_shell(b):
+                reason = "installed Python module runs under pytest"
+            elif reason is None and no_python and b.kind == "python":
                 reason = "python blocks run under pytest"
                 python_pending = True
             elif reason is None and python_pending:
@@ -414,6 +423,8 @@ def runnable_blocks(page: Path, no_python: bool) -> list[Block]:
     out = []
     for b in blocks_of(page):
         if b.args.get("eval", "").lower() in ("no", "never"):
+            continue
+        if no_python and is_python_package_shell(b):
             continue
         if no_python and b.kind == "python":
             break
