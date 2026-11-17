@@ -26,9 +26,9 @@ extra-index-urls = ["https://download.pytorch.org/whl/cpu"]
 index-strategy = "unsafe-best-match"
 
 [tasks]
-apalache-scg-curvature = { cmd = "/usr/lib/jvm/java-26-openjdk/bin/java -Xmx4096m -XX:+UseG1GC -jar /usr/share/java/apalache/apalache.jar check --no-deadlock --config=docs/verification/scg_curvature_mode.cfg docs/verification/scg_curvature_mode.tla" }
-apalache-parallel-reduction = { cmd = "/usr/lib/jvm/java-26-openjdk/bin/java -Xmx4096m -XX:+UseG1GC -jar /usr/share/java/apalache/apalache.jar check --no-deadlock --config=docs/verification/parallel_reduction.cfg docs/verification/parallel_reduction.tla" }
-apalache-gp-oie-state-machine = { cmd = "/usr/lib/jvm/java-26-openjdk/bin/java -Xmx4096m -XX:+UseG1GC -jar /usr/share/java/apalache/apalache.jar check --no-deadlock --config=docs/verification/gp_oie_state_machine.cfg docs/verification/gp_oie_state_machine.tla" }
+apalache-scg-curvature = { cmd = "\"${JAVA_HOME}/bin/java\" -Xmx4096m -XX:+UseG1GC -jar /usr/share/java/apalache/apalache.jar check --no-deadlock --config=docs/verification/scg_curvature_mode.cfg docs/verification/scg_curvature_mode.tla" }
+apalache-parallel-reduction = { cmd = "\"${JAVA_HOME}/bin/java\" -Xmx4096m -XX:+UseG1GC -jar /usr/share/java/apalache/apalache.jar check --no-deadlock --config=docs/verification/parallel_reduction.cfg docs/verification/parallel_reduction.tla" }
+apalache-gp-oie-state-machine = { cmd = "\"${JAVA_HOME}/bin/java\" -Xmx4096m -XX:+UseG1GC -jar /usr/share/java/apalache/apalache.jar check --no-deadlock --config=docs/verification/gp_oie_state_machine.cfg docs/verification/gp_oie_state_machine.tla" }
 apalache-all = { depends-on = ["apalache-scg-curvature", "apalache-parallel-reduction", "apalache-gp-oie-state-machine"] }
 
 [dependencies]
