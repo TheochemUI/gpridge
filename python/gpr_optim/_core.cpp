@@ -39,10 +39,10 @@
 #include "gpr/ml/StudentTProcessRegression.h"
 #include "gpr/neb/AcquisitionStrategy.h"
 #include "gpr/neb/GPNEB.h"
-#include "gpr/neb/PeriodicBand.h"
 #include "gpr/neb/IDPP.h"
 #include "gpr/neb/NEBPath.h"
 #include "gpr/neb/OCINEBController.h"
+#include "gpr/neb/PeriodicBand.h"
 #include "gpr/neb/Session.h"
 #include "gpr/potentials/AotiPackageIsa.h"
 #include "gpr/potentials/PotentialWrapper.h"
@@ -1058,7 +1058,8 @@ NB_MODULE(_core, m) {
       .def_ro("start_features", &gpr::RFFFeatureSelection::start_features)
       .def_ro("limit_features", &gpr::RFFFeatureSelection::limit_features)
       .def_ro("fit_geometries", &gpr::RFFFeatureSelection::fit_geometries)
-      .def_ro("holdout_geometries", &gpr::RFFFeatureSelection::holdout_geometries)
+      .def_ro("holdout_geometries",
+              &gpr::RFFFeatureSelection::holdout_geometries)
       .def_ro("full_geometries", &gpr::RFFFeatureSelection::full_geometries)
       .def_ro("cartesian_dimension",
               &gpr::RFFFeatureSelection::cartesian_dimension)
@@ -1106,7 +1107,7 @@ NB_MODULE(_core, m) {
              nb::object kernel_builder, int n_pairtypes) {
             gpr::KernelMatrixBuilder builder =
                 [&kernel_builder](const std::vector<double> &lengthscales,
-                                 double noise) {
+                                  double noise) {
                   nb::gil_scoped_acquire acquire;
                   return nb::cast<gpr::EigenMatrix>(
                       kernel_builder(lengthscales, noise));
@@ -1123,36 +1124,33 @@ NB_MODULE(_core, m) {
 
   nb::class_<gpr::BayesianModelAveraging>(m, "BayesianModelAveraging")
       .def(nb::init<>())
-      .def("set_grid", &gpr::BayesianModelAveraging::setGrid,
-           "log_ls_min"_a, "log_ls_max"_a, "n_ls"_a, "log_noise_min"_a,
-           "log_noise_max"_a, "n_noise"_a)
+      .def("set_grid", &gpr::BayesianModelAveraging::setGrid, "log_ls_min"_a,
+           "log_ls_max"_a, "n_ls"_a, "log_noise_min"_a, "log_noise_max"_a,
+           "n_noise"_a)
       .def(
           "fit",
           [](gpr::BayesianModelAveraging &self, const Eigen::VectorXd &y,
-             nb::object kernel_builder, bool use_tp, double tp_a,
-             double tp_b) {
+             nb::object kernel_builder, bool use_tp, double tp_a, double tp_b) {
             gpr::BayesianModelAveraging::KernelBuilder builder =
                 [&kernel_builder](double lengthscale, double noise) {
                   nb::gil_scoped_acquire acquire;
-                  return nb::cast<std::tuple<gpr::EigenMatrix,
-                                             gpr::EigenMatrix,
+                  return nb::cast<std::tuple<gpr::EigenMatrix, gpr::EigenMatrix,
                                              Eigen::VectorXd>>(
                       kernel_builder(lengthscale, noise));
                 };
             nb::gil_scoped_release release;
             self.fit(y, std::move(builder), use_tp, tp_a, tp_b);
           },
-          "targets"_a, "kernel_builder"_a, "use_tp"_a = false,
-          "tp_a"_a = 1e-20, "tp_b"_a = 1e-20)
+          "targets"_a, "kernel_builder"_a, "use_tp"_a = false, "tp_a"_a = 1e-20,
+          "tp_b"_a = 1e-20)
       .def(
           "predict",
-          [](const gpr::BayesianModelAveraging &self,
-             const Eigen::VectorXd &y, nb::object kernel_builder) {
+          [](const gpr::BayesianModelAveraging &self, const Eigen::VectorXd &y,
+             nb::object kernel_builder) {
             gpr::BayesianModelAveraging::KernelBuilder builder =
                 [&kernel_builder](double lengthscale, double noise) {
                   nb::gil_scoped_acquire acquire;
-                  return nb::cast<std::tuple<gpr::EigenMatrix,
-                                             gpr::EigenMatrix,
+                  return nb::cast<std::tuple<gpr::EigenMatrix, gpr::EigenMatrix,
                                              Eigen::VectorXd>>(
                       kernel_builder(lengthscale, noise));
                 };
@@ -1864,8 +1862,9 @@ NB_MODULE(_core, m) {
       .def_ro("climb", &gpr::neb::PeriodicBandDefaults::climb)
       .def_ro("seed", &gpr::neb::PeriodicBandDefaults::seed)
       .def_ro("verbose", &gpr::neb::PeriodicBandDefaults::verbose)
-      .def_ro("config", &gpr::neb::PeriodicBandDefaults::config,
-              "GPNEBConfig of a periodic band before the geometry is attached.");
+      .def_ro(
+          "config", &gpr::neb::PeriodicBandDefaults::config,
+          "GPNEBConfig of a periodic band before the geometry is attached.");
   m.def("periodic_band_defaults", &gpr::neb::PeriodicBandDefaults::make,
         "The periodic local band defaults. GPLocalBand and "
         "gpr_periodic_band_config_defaults read this record.");
@@ -2168,12 +2167,13 @@ NB_MODULE(_core, m) {
       .def_ro("oracle_calls_outer", &gpr::neb::GPNEBResult::oracle_calls_outer)
       .def_ro("oracle_calls_validation",
               &gpr::neb::GPNEBResult::oracle_calls_validation)
-      .def_prop_ro("oracle_calls_to_convergence",
-                   [](const gpr::neb::GPNEBResult &self) {
-                     return self.oracle_calls_to_convergence();
-                   },
-                   "Oracle evaluations of the search. The index certificate "
-                   "is not included; that count is n_certificate_calls.")
+      .def_prop_ro(
+          "oracle_calls_to_convergence",
+          [](const gpr::neb::GPNEBResult &self) {
+            return self.oracle_calls_to_convergence();
+          },
+          "Oracle evaluations of the search. The index certificate "
+          "is not included; that count is n_certificate_calls.")
       .def_ro("certified", &gpr::neb::GPNEBResult::force_stop_certified,
               "True when the band index certificate holds.")
       .def_ro("index", &gpr::neb::GPNEBResult::index_negative,
@@ -2392,7 +2392,8 @@ NB_MODULE(_core, m) {
         if (!parsed)
           raise_gpridge("InvalidArgumentError",
                         "linalg mode must be 'reproducible' or 'library', "
-                        "got '" + mode + "'");
+                        "got '" +
+                            mode + "'");
         gpr::linalg::configureDistributedFactorization(*parsed);
       },
       "mode"_a,
