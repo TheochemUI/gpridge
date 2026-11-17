@@ -31,6 +31,7 @@
 #include "gpr/AtomicDimer.h"
 #include "gpr/Enums.h"
 #include "gpr/ParameterDefaults.h"
+#include "gpr/auxiliary/Distance.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/capi/gpr_optim_c.h"
 #include "gpr/linalg/LinalgThreads.h"
@@ -1170,6 +1171,32 @@ NB_MODULE(_core, m) {
       .def_ro("best_prefactor", &gpr::ARDSearchResult::best_prefactor)
       .def_ro("total_evaluations", &gpr::ARDSearchResult::total_evaluations)
       .def("valid", &gpr::ARDSearchResult::valid);
+
+  m.def(
+      "pair_distance_matrix",
+      [](const gpr::Coord &left, const gpr::Coord &right,
+         const gpr::AtomsConfiguration &config,
+         const Eigen::VectorXd &lengthscales) {
+        const Eigen::Index moving = config.atoms_mov.type.size();
+        if (moving <= 0 || config.n_pt <= 0 || left.cols() != 3 * moving ||
+            right.cols() != 3 * moving || !left.allFinite() ||
+            !right.allFinite())
+          throw std::invalid_argument(
+              "coordinates must match an initialized atomic configuration");
+        if ((lengthscales.size() != 1 && lengthscales.size() != config.n_pt) ||
+            !lengthscales.allFinite() || (lengthscales.array() <= 0).any())
+          throw std::invalid_argument(
+              "lengthscales must be positive, scalar or one per pair type");
+        gpr::FieldMatrixd scales = lengthscales.transpose();
+        gpr::FieldMatrixd result;
+        aux::Distance distance;
+        nb::gil_scoped_release release;
+        distance.dist_at(left, right, config, scales, result);
+        return result;
+      },
+      "left"_a, "right"_a, "atoms_config"_a, "lengthscales"_a,
+      "Return the production inverse-pair-distance matrix between coordinate "
+      "rows. Initialize atoms_config with initialize_atoms_config first.");
 
   nb::class_<gpr::ARDGridSearch>(m, "ARDGridSearch")
       .def(nb::init<int, int, int, double, double, double, double>(),

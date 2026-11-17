@@ -11,6 +11,24 @@ def _covariance(points, lengthscale):
     return np.exp(-0.5 * delta**2 / lengthscale**2)
 
 
+def test_pair_distance_binding_matches_the_two_atom_analytic_distance():
+    coordinates = np.array([[0, 0, 0, 1, 0, 0], [0, 0, 0, 2, 0, 0]], dtype=float)
+    config = gpr_optim.AtomsConfiguration()
+    config.positions = coordinates[:1]
+    config.is_frozen = np.zeros((1, 2), dtype=np.uint8)
+    config.id = np.array([[0, 1]], dtype=np.uint32)
+    config.atomic_nrs = np.ones((1, 2), dtype=np.int32)
+    gpr_optim.initialize_atoms_config(
+        config, np.zeros(2, dtype=np.uint32), coordinates[:1], 5.0, 1
+    )
+    measured = gpr_optim.pair_distance_matrix(coordinates, coordinates, config, np.array([2.0]))
+    np.testing.assert_allclose(measured, [[0.0, 0.25], [0.25, 0.0]], rtol=0, atol=1e-15)
+    with pytest.raises(ValueError, match="lengthscales must be positive"):
+        gpr_optim.pair_distance_matrix(coordinates, coordinates, config, np.array([0.0]))
+    with pytest.raises(ValueError, match="coordinates must match"):
+        gpr_optim.pair_distance_matrix(coordinates[:, :3], coordinates, config, np.array([2.0]))
+
+
 def test_hpc_grid_search_bindings_execute_production_searches():
     points = np.linspace(-2.0, 2.0, 9)
     targets = np.sin(points)

@@ -57,8 +57,8 @@ overhead. The MAP fits select L-BFGS explicitly. Its measurements are:
 | `TimeARDGridSearch` | The production ARD lengthscale/noise search over a dense squared-exponential covariance callback. |
 | `TimeBMAFit` | The production Bayesian-model-averaging likelihood fit over the same covariance family. Each repeat creates a new BMA object so posterior weights are not reused. |
 | `TrackHyperparameterFitScaling` | Ratio of separately constructed one-thread and N-thread complete MAP fits. |
-| `TimeDistanceComputation` | `Distance.dist_at` for all requested configuration pairs. |
-| `TrackDistanceScaling` | `Distance.dist_at` wall time divided by the number of configuration pairs, in microseconds per pair. |
+| `TimeDistanceComputation` | The native inverse-pair-distance matrix for all requested configuration pairs, including output allocation. |
+| `TrackDistanceScaling` | The same distance-matrix call divided by the number of configuration pairs, in microseconds per pair. |
 
 ## Running
 
