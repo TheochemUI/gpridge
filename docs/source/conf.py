@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
 
+import html
+import json
 import os
 import re
 import sys
 from pathlib import Path
 
+import yaml
+
 # -- Path setup --------------------------------------------------------------
+_SOURCE_DIR = Path(__file__).resolve().parent
+_REPO_ROOT = _SOURCE_DIR.parents[1]
 sys.path.insert(0, os.path.abspath("../../subprojects/doxyrest/sphinx"))
 
 # -- Project information -----------------------------------------------------
@@ -14,7 +20,7 @@ copyright = "Copyright (c) gpridge developers"
 author = "Rohit Goswami, Maxim Masterov, Satish Kamath"
 
 # The version line of project() in meson.build is the source of the version.
-_MESON = Path(__file__).resolve().parents[2] / "meson.build"
+_MESON = _REPO_ROOT / "meson.build"
 _found = re.findall(
     r"^[ \t]*version: '([0-9]+\.[0-9]+\.[0-9]+)',[ \t]*$",
     _MESON.read_text(encoding="utf-8"),
@@ -27,6 +33,31 @@ if len(_found) != 1:
 release = _found[0]
 version = ".".join(release.split(".")[:2])
 
+_CITATION = yaml.safe_load((_REPO_ROOT / "CITATION.cff").read_text(encoding="utf-8"))
+_SITE_DESCRIPTION = " ".join(str(_CITATION["abstract"]).split())
+
+
+def _cff_person(entry: dict) -> dict:
+    person: dict[str, object] = {"@type": "Person"}
+    if "orcid" in entry:
+        person["@id"] = entry["orcid"]
+    given = entry["given-names"]
+    family = entry["family-names"]
+    person["givenName"] = given
+    person["familyName"] = family
+    person["name"] = f"{given} {family}"
+    if "email" in entry:
+        person["email"] = entry["email"]
+    if "affiliation" in entry:
+        orgs = [
+            {"@type": "Organization", "name": part.strip()}
+            for part in str(entry["affiliation"]).split(";")
+            if part.strip()
+        ]
+        person["affiliation"] = orgs[0] if len(orgs) == 1 else orgs
+    return person
+
+
 # -- General configuration ---------------------------------------------------
 extensions = [
     "doxyrest",
@@ -34,6 +65,7 @@ extensions = [
     "autoapi.extension",
     "sphinx.ext.intersphinx",
     "sphinx_sitemap",
+    "sphinxext.opengraph",
     "myst_parser",
     "sphinx.ext.napoleon",
     "sphinx_copybutton",
@@ -116,12 +148,44 @@ intersphinx_mapping = {
 # -- Options for HTML output -------------------------------------------------
 html_theme = "shibuya"
 html_static_path = ["_static"]
+html_extra_path = ["_extra"]
 html_favicon = "_static/favicon.png"
 html_title = f"GPRidge {release}"
 # Page-view analytics are off unless the build sets GPRIDGE_DOCS_ANALYTICS
 # to the script URL, so a local, PR or fork build loads no external script.
 _analytics = os.environ.get("GPRIDGE_DOCS_ANALYTICS", "")
 html_js_files = [(_analytics, {"defer": "defer"})] if _analytics else []
+
+# Project Pages URL. The custom domain gpridge.rgoswami.me has no DNS
+# record yet; once a CNAME record points at theochemui.github.io, add a
+# CNAME file to _extra and move this to that host.
+html_baseurl = "https://theochemui.github.io/gpridge/"
+
+_ROBOTS_TXT = _SOURCE_DIR / "_extra" / "robots.txt"
+_EXPECTED_SITEMAP = f"Sitemap: {html_baseurl.rstrip('/')}/sitemap.xml"
+if _EXPECTED_SITEMAP not in _ROBOTS_TXT.read_text(encoding="utf-8"):
+    raise SystemExit(
+        f"{_ROBOTS_TXT} must point to {_EXPECTED_SITEMAP!r} to match html_baseurl"
+    )
+
+_OG_IMAGE_URL = f"{html_baseurl}_static/og-image.png"
+_OG_IMAGE_ALT = "GPRidge saddle-contour logo and wordmark"
+
+ogp_site_url = html_baseurl
+ogp_site_name = project
+ogp_type = "website"
+ogp_image = _OG_IMAGE_URL
+ogp_image_alt = _OG_IMAGE_ALT
+ogp_description_length = 220
+ogp_enable_meta_description = True
+ogp_custom_meta_tags = (
+    '<meta property="og:image:width" content="1200" />',
+    '<meta property="og:image:height" content="630" />',
+    '<meta property="og:image:type" content="image/png" />',
+    '<meta name="twitter:card" content="summary_large_image" />',
+    f'<meta name="twitter:image" content="{_OG_IMAGE_URL}" />',
+    f'<meta name="twitter:image:alt" content="{_OG_IMAGE_ALT}" />',
+)
 
 html_theme_options = {
     "github_url": "https://github.com/TheochemUI/gpridge",
@@ -130,7 +194,7 @@ html_theme_options = {
     "globaltoc_expand_depth": 0,
     "light_logo": "_static/logo-light.svg",
     "dark_logo": "_static/logo-dark.svg",
-    "og_image_url": "https://theochemui.github.io/gpridge/_static/og-image.png",
+    "og_image_url": _OG_IMAGE_URL,
     "nav_links": [
         {"title": "Python API", "url": "autoapi/index"},
         {"title": "C++ API", "url": "reference/cpp_api"},
@@ -152,12 +216,51 @@ html_theme_options = {
     ],
 }
 
+_PREF = _CITATION["preferred-citation"]
+_ARXIV_ID = str(_PREF["url"]).rstrip("/").rsplit("/", 1)[-1]
+_SOFTWARE_JSONLD = json.dumps(
+    {
+        "@context": "https://schema.org",
+        "@type": "SoftwareSourceCode",
+        "name": project,
+        "description": _SITE_DESCRIPTION,
+        "url": html_baseurl,
+        "codeRepository": _CITATION["repository-code"],
+        "license": f"https://spdx.org/licenses/{_CITATION['license']}",
+        "version": release,
+        "programmingLanguage": [
+            "C++",
+            "C",
+            "Python",
+            "Fortran",
+            "Rust",
+            "Julia",
+            "R",
+        ],
+        "keywords": list(_CITATION.get("keywords", [])),
+        "author": [_cff_person(a) for a in _CITATION["authors"]],
+        "citation": {
+            "@type": "ScholarlyArticle",
+            "@id": f"https://doi.org/{_PREF['doi']}",
+            "identifier": f"arXiv:{_ARXIV_ID}",
+            "name": _PREF["title"],
+            "url": _PREF["url"],
+            "sameAs": _PREF["url"],
+            "datePublished": str(_PREF["date-published"]),
+            "author": [_cff_person(a) for a in _PREF["authors"]],
+        },
+    },
+    ensure_ascii=False,
+    indent=2,
+)
+
 html_context = {
     "source_type": "github",
     "source_user": "TheochemUI",
     "source_repo": "gpridge",
     "source_version": "develop",
     "source_docs_path": "/docs/orgmode/",
+    "software_jsonld": _SOFTWARE_JSONLD,
 }
 
 html_sidebars = {
@@ -172,11 +275,6 @@ html_sidebars = {
 # API pages are reference listings, not entry points for a search engine.
 sitemap_url_scheme = "{link}"
 sitemap_excludes = ["api/*", "autoapi/*"]
-
-# Project Pages URL. The custom domain gpridge.rgoswami.me has no DNS
-# record yet; once a CNAME record points at theochemui.github.io, add a
-# CNAME file to _static's html_extra_path and move this to that host.
-html_baseurl = "https://theochemui.github.io/gpridge/"
 
 # Anonymous checks cannot see this private repository, the Pages site is
 # not published yet, and several publishers refuse a link checker.
@@ -301,8 +399,62 @@ def _edit_source_link(app, pagename, templatename, context, doctree):
     context["edit_source_link"] = lambda filename: f"{base}{pagename}.org"
 
 
+_OG_TAG_RE = re.compile(r'<meta property="og:(title|description)" content="([^"]*)" />')
+
+
+def _augment_social_meta(app, pagename, templatename, context, doctree):
+    """Ensure every HTML page has og:description, description, twitter:title,
+    and twitter:description alongside sphinxext-opengraph's tags."""
+    if app.builder.name == "epub" or not doctree:
+        return
+    metatags = context.get("metatags", "")
+    found = dict(_OG_TAG_RE.findall(metatags))
+    extra: list[str] = []
+    escaped_default = html.escape(_SITE_DESCRIPTION, quote=True)
+    # On the root index page, use the canonical CITATION.cff abstract rather
+    # than Sphinx's field-list author line.
+    if pagename == app.config.master_doc:
+        found["description"] = escaped_default
+        metatags = re.sub(
+            r'<meta property="og:description" content="[^"]*" />',
+            f'<meta property="og:description" content="{escaped_default}" />',
+            metatags,
+        )
+        metatags = re.sub(
+            r'<meta name="description" content="[^"]*" />',
+            f'<meta name="description" content="{escaped_default}" />',
+            metatags,
+        )
+    elif "description" not in found:
+        found["description"] = escaped_default
+        extra.append(f'<meta property="og:description" content="{escaped_default}" />')
+        if 'name="description"' not in metatags:
+            extra.append(f'<meta name="description" content="{escaped_default}" />')
+    title_val = found.get("title") or html.escape(
+        str(context.get("title", project)), quote=True
+    )
+    extra.append(f'<meta name="twitter:title" content="{title_val}" />')
+    extra.append(
+        f'<meta name="twitter:description" content="{found["description"]}" />'
+    )
+    context["metatags"] = metatags + "\n".join(extra) + "\n"
+
+
+def _write_llms_files(app, exception):
+    if exception is not None or app.builder.name not in ("html", "dirhtml"):
+        return
+    scripts_dir = str(_REPO_ROOT / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import gen_llms_txt
+
+    gen_llms_txt.generate_from_sphinx(app)
+
+
 def setup(app):
+    app.connect("html-page-context", _augment_social_meta, priority=600)
     app.connect("html-page-context", _edit_source_link, priority=900)
     app.connect("missing-reference", _plain_doxid_reference)
     app.connect("missing-reference", _python_alias_reference)
     app.connect("autoapi-skip-member", _keep_core_module)
+    app.connect("build-finished", _write_llms_files)
