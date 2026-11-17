@@ -72,10 +72,9 @@ source commit and the archive checksum. A second run with the same
 inputs is accepted. A second run that would write different content to an
 existing output stops with =output differs; choose another path=.
 
-The tarball that GitHub serves for the tag passes the same check. It needs
-read access to the repository, which is private at the time of writing:
+The tarball that GitHub serves for the tag passes the same check:
 
-#+begin_src bash :eval no :why needs-repository-access
+#+begin_src bash :eval no :why downloads-a-release-archive
 gh api "repos/TheochemUI/gpridge/tarball/$gpr_tag" > "$gpr_archive"
 #+end_src
 
