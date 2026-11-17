@@ -9,6 +9,9 @@ History
 GPRidge began in June 2020. Maxim Masterov and Satish Kamath started
 it as a C++ reimplementation of the MATLAB GPR-dimer code. Rohit
 Goswami joined in October 2020.
+The arXiv preprint
+[[https://arxiv.org/abs/2611.20591][arXiv:2611.20591]]
+was submitted on 16 Nov 2026.
 
 The C++ library is =libgpr_optim=. The repository and the Python
 import name are =gpr_optim=. The command-line drivers are =gprn= (a
