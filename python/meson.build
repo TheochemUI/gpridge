@@ -88,3 +88,24 @@ py.install_sources(
     'gpr_optim/instanton/spectral/spectral.py',
     subdir: 'gpr_optim/instanton/spectral',
 )
+
+# Engine adapters import optional packages only when constructed.
+py.install_sources(
+    'gpr_optim/integrations/__init__.py',
+    'gpr_optim/integrations/ase_oracle.py',
+    'gpr_optim/integrations/errors.py',
+    'gpr_optim/integrations/geometry.py',
+    'gpr_optim/integrations/gromacs_quantities.py',
+    'gpr_optim/integrations/lammps_oracle.py',
+    'gpr_optim/integrations/openmm_oracle.py',
+    'gpr_optim/integrations/oracle.py',
+    'gpr_optim/integrations/plumed_bias.py',
+    'gpr_optim/integrations/units.py',
+    subdir: 'gpr_optim/integrations',
+)
+
+py.install_sources(
+    'gpr_optim/integrations/examples/__init__.py',
+    'gpr_optim/integrations/examples/harmonic_oracle.py',
+    subdir: 'gpr_optim/integrations/examples',
+)
