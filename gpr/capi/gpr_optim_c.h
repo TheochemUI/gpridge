@@ -75,7 +75,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 10
+#define GPR_C_ABI_MINOR 11
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -260,13 +260,17 @@ typedef struct gpr_potential_s* gpr_potential_t;
  * @param atomic_nrs Atomic numbers, length n_atoms
  * @param F          Output forces, length 3*n_atoms (caller-allocated)
  * @param energy     Output energy scalar (caller-allocated)
- * @param variance   Output variance scalar (caller-allocated, may be NULL)
+ * @param energy_noise_rms Output energy-noise RMS, a standard deviation in
+ *                         eV and not a variance (caller-allocated, may be
+ *                         NULL). The same channel as the energy_noise_rms
+ *                         slot of gpr_force_with_uncertainty_fn; there is no
+ *                         force-noise slot in this signature.
  * @param box        Cell vectors, 3x3 row-major (9 doubles, may be NULL)
  * @param user_data  Opaque pointer passed through from caller
  */
 typedef void (*gpr_force_fn)(long n_atoms, const double* R,
                              const int* atomic_nrs, double* F, double* energy,
-                             double* variance, const double* box,
+                             double* energy_noise_rms, const double* box,
                              void* user_data);
 
 /**
@@ -941,6 +945,50 @@ int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
                             double* var_G_out, int n_queries, int n_coords);
 
 /**
+ * @brief Extent-checked forms of the training and prediction calls (ABI 1.11).
+ *
+ * Each takes the length of every caller buffer, in doubles, after the
+ * pointer. A call that would read or write past a buffer returns
+ * GPR_ERR_INVALID_ARG, with the buffer named in gpr_last_error(), instead of
+ * touching memory the caller does not own. The checks are
+ *
+ * - R, G (train, update): n_obs * n_coords, E: n_obs;
+ * - R_query, G_out, var_G_out: n_coords;
+ * - R_queries, G_out, var_G_out (batch): n_queries * n_coords, E_out and
+ *   var_E_out: n_queries.
+ *
+ * A NULL pointer is not measured: it is rejected, or is an absent optional
+ * output, exactly as in the unchecked call, and its length is ignored.
+ * Otherwise each call behaves as the call of the same name without the
+ * suffix. The Fortran GPModel type calls these.
+ */
+int gpr_model_train_checked(gpr_model_t model, const double* R, size_t R_len,
+                            const double* E, size_t E_len, const double* G,
+                            size_t G_len, int n_obs, int n_coords);
+int gpr_model_update_checked(gpr_model_t model, const double* R_new,
+                             size_t R_len, const double* E_new, size_t E_len,
+                             const double* G_new, size_t G_len, int n_new,
+                             int n_coords);
+int gpr_model_predict_checked(gpr_model_t model, const double* R_query,
+                              size_t R_len, double* E_out, double* G_out,
+                              size_t G_len, int n_coords);
+int gpr_model_predict_variance_checked(gpr_model_t model,
+                                       const double* R_query, size_t R_len,
+                                       double* var_E_out, double* var_G_out,
+                                       size_t var_G_len, int n_coords);
+int gpr_model_predict_full_checked(gpr_model_t model, const double* R_query,
+                                   size_t R_len, double* E_out, double* G_out,
+                                   size_t G_len, double* var_E_out,
+                                   double* var_G_out, size_t var_G_len,
+                                   int n_coords);
+int gpr_model_predict_batch_checked(gpr_model_t model, const double* R_queries,
+                                    size_t R_len, double* E_out, size_t E_len,
+                                    double* G_out, size_t G_len,
+                                    double* var_E_out, size_t var_E_len,
+                                    double* var_G_out, size_t var_G_len,
+                                    int n_queries, int n_coords);
+
+/**
  * @brief Hessian of the posterior mean at a query point.
  *
  * H_out is row-major (n_coords x n_coords) and symmetrized. The matrix is
@@ -1097,8 +1145,8 @@ gpr_potential_t gpr_potential_from_force_with_uncertainty(
 
 /**
  * @brief Wrap a plain force callback (the gpr_dimer_search signature) as a
- * potential handle (ABI 1.1). variance receives the energy-noise channel
- * and may be NULL. Returns NULL on failure.
+ * potential handle (ABI 1.1). The callback's energy_noise_rms slot is the
+ * energy-noise RMS channel and may be NULL. Returns NULL on failure.
  */
 gpr_potential_t gpr_potential_from_force(gpr_force_fn fn, void* user_data);
 
@@ -1106,12 +1154,13 @@ gpr_potential_t gpr_potential_from_force(gpr_force_fn fn, void* user_data);
 void gpr_potential_destroy(gpr_potential_t pot);
 
 /**
- * @brief Evaluate energy and forces. variance may be NULL.
- * When non-NULL, variance receives the energy-noise RMS channel.
+ * @brief Evaluate energy and forces. energy_noise_rms may be NULL.
+ * When non-NULL, it receives the energy-noise RMS channel (a standard
+ * deviation in eV, not a variance).
  */
 int gpr_potential_force(gpr_potential_t pot, long n_atoms, const double* R,
                         const int* atomic_nrs, double* F, double* energy,
-                        double* variance, const double* box);
+                        double* energy_noise_rms, const double* box);
 
 /**
  * @brief Evaluate energy, forces, and both uncertainty channels.
