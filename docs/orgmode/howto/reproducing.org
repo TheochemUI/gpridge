@@ -11,8 +11,12 @@ Minimum Energy Paths and First-order Saddle Points*.
 
 * arXiv
 
-The preprint is submitted to arXiv. Its public identifier is assigned
-when arXiv announces the submission.
+The preprint is available as
+[[https://arxiv.org/abs/2611.20591][arXiv:2611.20591]]
+(*GPRidge: Gaussian-process Accelerated Calculations of Minimum Energy Paths
+and First-order Saddle Points*), submitted on 16 Nov 2026.
+Primary subject: =physics.chem-ph=.
+Additional subjects: =cond-mat.mtrl-sci= and =physics.comp-ph=.
 
 * Reproduction package
 

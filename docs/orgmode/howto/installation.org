@@ -23,6 +23,8 @@ environments. The overlay pins a separate EESSI 2025.06 environment. See
 for the full comparison, Arch-laptop ~cvmfsexec~ setup (el9 libfuse3
 fix + correct pub key + Stratum-1 URL pool), and the dep-provenance
 matrix.
+For publication-aligned runs, use [[file:reproducing.org][the reproducing guide]] and its
+linked preprint ([[https://arxiv.org/abs/2611.20591][arXiv:2611.20591]]).
 
 * Prerequisites
 GPRidge uses [[https://prefix.dev/][pixi]] for reproducible dependency management.
