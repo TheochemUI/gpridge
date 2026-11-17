@@ -1,0 +1,95 @@
+#+TITLE: Publishing software and reproduction records
+#+OPTIONS: toc:nil num:nil
+
+#+begin_export rst
+Publishing software and reproduction records
+===========================================
+#+end_export
+
+A release connects an immutable source tag, installable software and the
+records needed to reproduce its calculations. The manuscript has its own
+submission and version history. Keep these products separate so a prose
+correction does not change a software or data archive.
+
+* Version and source
+
+[[file:version.org][Version]] describes the version in =meson.build= and its
+registered copies. Run the checker from the selected source tree:
+
+#+begin_src bash
+python scripts/check_version_sot.py
+#+end_src
+
+It checks generated metadata, citation fields and native package manifests.
+The version identifies software; C ABI compatibility is checked separately
+by the installed library. Make the release tag on the tested source and
+keep the tag immutable. A candidate tag is suitable for installation
+validation and must retain its candidate suffix in the release record.
+
+The supported repository branches are =develop= for integration and =main=
+for the released source. Integrate reviewed upstream changes into
+=develop=, then bring the release source into =main= through a normal
+merge or fast-forward. Record the tag that downstream projects consume.
+
+* Installed packages
+
+The [[file:../howto/native_packages.org][native package guide]] gives checks for
+C/C++, Fortran, Rust, R and Julia clients. The =native-registries= workflow
+builds and tests those packages and the conda recipe. It does not upload
+them to registries. The recipe in =packaging/conda/= and the source
+packages in this tree are build inputs; check registry availability
+before advertising an installation command for a published package.
+
+For Python, build a source distribution and a wheel from that source
+distribution. Verify their package metadata and exercise the installed
+wheel from a directory outside the source checkout:
+
+#+begin_src bash
+python -m twine check dist/*
+python -m gpr_optim.wheel_smoke
+#+end_src
+
+The smoke command prints oracle calls, absolute energy and a termination
+reason for a short Muller-Brown calculation. The installation tests also
+check the bundled native engine. Record the interpreter, platform and
+artifact checksum with each result. A passing installation on one SDK
+does not establish the portability of an unrepaired wheel.
+
+The wheel workflow uploads only from a public repository and a stable
+version tag. Before an authorized upload, it calls
+=scripts/check_publish_artifacts.py= to require that every distribution's
+name and version match the tag. Candidate tags do not enter that upload
+job. Documentation deployment also requires public repository visibility
+and its deployment setting.
+
+* Reproduction archive
+
+A deposit contains the tagged software or its exact source archive,
+workflow, external inputs or their retrievable checksums, results and
+machine-readable provenance. Keep the manuscript, cover letter and
+review correspondence out of this payload. Identify the software by a
+release tag and each archive by a cryptographic checksum.
+
+The reproduction repository records search calls, validation calls,
+acceptance criteria and resource settings. Keep repeated measurements
+separate, including unsuccessful runs. Report the observed device,
+compiler and backend with a timing; a kernel timing and a complete search
+time answer different questions.
+
+Publish a new archive version when its software, inputs or results change.
+An edit to the manuscript alone does not call for a new deposit DOI.
+
+* Release order
+
+1. Integrate the source and record the installed-package and scientific
+   validation results against the selected immutable candidate.
+2. Put the accepted release source on =main= and tag it. Update downstream
+   dependencies to that release tag.
+3. Prepare and verify the software and reproduction archives, then publish
+   the packages and deposit under the project's publication authorization.
+4. Check the published installation routes, documentation links and
+   [[file:../reference/citing.org][citations]] from a clean client environment.
+
+Repository visibility, registry uploads and deposits are separate
+publication actions. Building a package or tagging private source does
+not change visibility or publish a deposit.
