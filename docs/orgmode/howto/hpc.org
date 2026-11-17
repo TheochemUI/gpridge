@@ -8,7 +8,8 @@ Building and measuring on HPC systems
 
 * Native toolchains with EESSI
 
-Use the site's native compiler, MPI and BLAS stack for a production build.
+Use the site's native compiler, Message Passing Interface (MPI) and
+BLAS stack for a production build.
 [[https://github.com/stackhands/eb-local][stackhands eb-local]] supplies a developer environment on EESSI and installs
 EasyBuild recipes into a user or project prefix. Its developer mode loads
 the requested modules, then the build environment that records library
@@ -28,11 +29,11 @@ options, including Rust 1.88 or newer for the Rust subprojects. Resolve
 those dependencies in the same toolchain and retain the configure log.
 The [[file:installation.org][installation guide]] lists the build requirements and optional features.
 The [[file:easybuild.org][native EasyBuild guide]] generates a recipe from a verified tagged archive.
-The [[file:eessi_overlay.org][2025.06 EESSI overlay]] is a separate pinned environment; its modules and
-runtime-path setup do not describe this native 2026.06 route.
+The [[file:eessi_overlay.org][2025.06 EESSI overlay]] documents its own pinned modules and runtime paths.
+This native route uses EESSI 2026.06.
 
-Do not add a second provider through =LD_LIBRARY_PATH=. Check the built
-binary's =RPATH= or =RUNPATH= and its resolved libraries. EESSI selects a
+Use one provider for each linked dependency. Check the built binary's
+=RPATH= or =RUNPATH= and its resolved libraries. EESSI selects a
 CPU target when it initializes, so build within an allocation on the node
 type that will run the program. Retain that target in the installation
 path and the provenance record.
@@ -64,11 +65,11 @@ df -h "${TMPDIR}"
 df -i "${TMPDIR}"
 #+end_src
 
-On Snellius, a path named =scratch-local= can be GPFS. EasyBuild through
-eb-local requires an allocation's owned node-local mount, configured by
-the site; the Snellius configuration uses XFS under =/scratch-node=.
-Shared GPFS, tmpfs and a directory on an enclosing mount do not satisfy
-that installation contract. Request a node with the required scratch
+On Snellius, a path named =scratch-local= can have filesystem type =gpfs=.
+EasyBuild through eb-local requires an allocation's owned node-local mount,
+configured by the site; the Snellius configuration uses =xfs= under
+=/scratch-node=. Its validation rejects shared =gpfs=, =tmpfs= and
+directories on an enclosing mount. Request a node with the required scratch
 resource. Let eb-local choose and validate its workspace.
 
 Installation prefixes, source caches and retained installer logs use durable
@@ -104,8 +105,7 @@ packages instead of omitting them from the environment.
 
 * Resources and measurements
 
-Request GPU resources for each Slurm step that uses the device. An
-allocation containing a GPU does not prove that a later step can see it.
+Request GPU resources for each Slurm step that uses the device. GPU visibility belongs to the step that runs the program.
 Record the visible device and driver inside the measured step. Preserve
 failed device-discovery attempts as failures, outside timing samples.
 
@@ -118,15 +118,15 @@ Measure initialization, warm-up and repeated work separately. GPU timings
 must state whether they include allocation and transfers. Compare the
 same matrices or molecular inputs, seeds, precision and convergence rule.
 Retain numerical residuals, oracle counts, final geometries and validation
-outcomes alongside wall time. A kernel comparison with one-thread Eigen
-does not establish a speedup for a complete GP search.
+outcomes alongside wall time. Measure the complete GP search separately from a kernel comparison with
+one-thread Eigen.
 
 The reproduction repository retains the [[https://github.com/HaoZeke/gpridge_repro/tree/main/analysis/microarchitecture/cusolver-a100-c6670ee7e][Snellius A100 eigensolver probe]] with
 its source, seeded inputs, cold and warm process records, and numerical
 residuals. Its [[https://github.com/HaoZeke/gpridge_repro/tree/main/analysis/native_validation/44c3b5908][integrated native validation record]] contains the complete
 CPU program results and allocated A100 numerical checks. Required GPU
-cases must execute; an available-device check followed by skipped
-numerical cases does not verify the GPU path. CUDA's solver can also need
+cases must execute. Retain their numerical results alongside the
+available-device check. CUDA's solver can also need
 cuSPARSE and cuRAND at runtime, so retain the resolved dependencies and
 library hashes from inside the allocated step.
 
@@ -141,6 +141,6 @@ The [[file:gpu.org][GPU guide]] describes the available execution paths;
 * References
 
 - [[https://stackhands.github.io/eb-local/][eb-local developer environments, installation and storage contract]].
-- SURF service desk, "Snellius filesystems" (the wiki page requires a SURF login, so it is not linked here).
+- Snellius service desk, "Snellius filesystems" (the wiki page requires the cluster account's login).
 - [[https://docs.easybuild.io/][EasyBuild documentation]].
 - [[https://pixi.prefix.dev/latest/deployment/pixi_pack/][Pixi pack and unpack]].
