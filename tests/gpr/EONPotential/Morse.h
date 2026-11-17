@@ -6,8 +6,7 @@
  * @brief Test-only pairwise Morse potential for platinum.
  *
  * This implementation follows the standard textbook definition
- * V(r) = D_e (1 - exp(-a(r-r_e)))^2 - D_e.  It is independent of the
- * former eOn test fixture.
+ * V(r) = D_e (1 - exp(-a(r-r_e)))^2 - D_e.
  */
 #include <cassert>
 #include <cmath>
