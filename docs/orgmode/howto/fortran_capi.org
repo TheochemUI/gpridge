@@ -113,7 +113,7 @@ program minimize_pair
   print '(a,f9.5,a,f9.5)', "E = ", energy, "  separation = ", separation
   if (.not. converged) error stop "not converged"
 
-  ! E_final and G_final are model predictions: check against the potential
+  ! E_final and G_final are oracle values; the potential agrees
   call gpr_lj_energy(x, 2, 1.0d0, 1.0d0, e_true, g_true)
   print '(a,f9.5,a,es9.2)', "potential at the result: E = ", e_true, &
       "  max |gradient| = ", maxval(abs(g_true))
@@ -122,25 +122,27 @@ end program minimize_pair
 #+end_src
 
 #+begin_example
-converged T after 7 oracle calls
-E = -1.00005  separation =   1.12284
-potential at the result: E = -1.00000  max |gradient| =  2.17E-02
+converged T after 9 oracle calls
+E =  -1.00000  separation =   1.12246
+potential at the result: E =  -1.00000  max |gradient| =  1.45E-04
 #+end_example
 
 The numbers are from the reference x86-64 build; the program asserts that
 the search converged and that the true gradient at the result is below
 0.05.
 
-Three points about the result:
+About the result:
 
-- =converged=, =E_final= and =G_final= describe the Gaussian process model,
-  not the potential. The last two lines of the program compare the result
-  with the potential, and you should do the same with your own routine.
+- =E_final= and =G_final= are an evaluation of your routine at =R_final=,
+  never a model prediction. =converged= is true only when that gradient's
+  norm is below =conv_tol=; a small model gradient only proposes the stop.
+  Without convergence the result is the lowest point the oracle measured.
 - The GP kernel is a function of pair distances. A potential that depends
   on absolute positions, such as a harmonic well at the origin, gives the
-  model no features to fit. The minimizer can then report convergence on
-  the model while the potential is far from its minimum. Use a potential
-  of an atomic system.
+  model no features to fit. The minimizer then spends its oracle budget
+  without converging. Use a potential of an atomic system.
+- =config%max_oracle_calls= is never exceeded; 0 leaves the calls
+  unbounded.
 - The first failed oracle evaluation ends =gpr_minimize= with
   =GPR_ERR_ORACLE=.
 
@@ -232,18 +234,21 @@ bond length to 0.02 and a negative curvature.
 
 How to read the report:
 
-- =report%converged= is 1 when the force criterion was met.
-  A search that stops without converging still returns =GPR_SUCCESS= with
+- =report%converged= is 1 when the true force criterion was met and the
+  index stencil measured there found exactly one negative mode. A force
+  stop the stencil does not certify reports 0 with =report%stop= equal to
+  =GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP=. A search that stops without converging still returns =GPR_SUCCESS= with
   =converged = 0=, and =report%stop= says why. Test =converged=, not only
   =stat=.
 - =e_saddle= is relative to =report%energy_zero_level=; their sum is the
   absolute saddle energy.
-- =report%max_oracle_calls= is an input: a budget of force calls, with 0
-  for none. The other fields are outputs.
-- =report%certificate_step= is an input too. A positive value asks the
-  search to certify the stopped midpoint with a stencil of that
-  displacement; the certificate then fills =certified= and
-  =n_certificate_calls=. The default 0 measures nothing. The
+- =report%max_oracle_calls= is an input: a budget of force calls, the
+  certificate included, that is never exceeded, with 0 for none. The other
+  fields are outputs.
+- =report%certificate_step= is an input too: the displacement of the
+  stencil that certifies the stopped midpoint. The default 0 selects the
+  library step. The certificate fills =certified= and
+  =n_certificate_calls=, which =n_force_calls= does not include. The
   [[file:irc_certificate.org][certificate how-to]] explains the measurement.
 - The dimer writes its progress lines to standard error (=std::clog=).
   =config%report_level= lowers the amount printed; it does not remove the

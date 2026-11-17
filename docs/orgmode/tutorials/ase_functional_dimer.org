@@ -134,14 +134,15 @@ midpoint = np.asarray(dimer.get_final_coord_of_mid_point()).reshape(2, 3)
 separation = np.linalg.norm(midpoint[1] - midpoint[0])
 print("converged:", dimer.get_converged(), dimer.get_termination_reason())
 print("oracle calls:", dimer.get_total_force_calls())
+print("of which index stencil:", dimer.get_force_stop_certificate_calls())
 print("surrogate calls:", dimer.get_total_gpr_force_calls())
 print(f"bond length at the saddle: {separation:.3f} A")
 print(f"curvature along the dimer: {dimer.get_final_curvature():.2f} eV/A^2")
 
-assert dimer.get_converged()
+assert dimer.get_converged() and dimer.get_force_stop_certified()
 assert dimer.get_termination_reason() == "force_converged"
 assert abs(separation - 1.5) < 0.01
-assert dimer.get_total_force_calls() < 15
+assert dimer.get_total_force_calls() - dimer.get_force_stop_certificate_calls() < 15
 assert abs(dimer.get_final_curvature() + 8.0) < 0.5
 #+end_src
 
@@ -150,7 +151,8 @@ few with another build.
 
 #+begin_example
 converged: True force_converged
-oracle calls: 4
+oracle calls: 16
+of which index stencil: 12
 surrogate calls: 30
 bond length at the saddle: 1.499 A
 curvature along the dimer: -7.81 eV/A^2
@@ -158,7 +160,12 @@ curvature along the dimer: -7.81 eV/A^2
 
 =get_total_force_calls()= counts evaluations of the true potential and
 =get_total_gpr_force_calls()= counts evaluations of the surrogate, which cost
-no oracle call. The curvature is the second derivative of the energy along
+no oracle call. The search stopped after 4 oracle calls with the true force
+under tolerance. The other 12 are the Cartesian index stencil at that
+midpoint, one gradient at each side of each coordinate. The run converges
+only because the stencil measured exactly one negative mode. A force stop
+at a minimum or a flat region ends with =get_converged()= false and the
+reason ="uncertified_force_stop"=. The curvature is the second derivative of the energy along
 the unit orientation, so it is negative at a first-order saddle point. For
 this potential the exact value at \(r = 1.5\ \mathrm{\AA}\) is
 \(-8\ \mathrm{eV/\AA^2}\): \(V''(r) = -4\ \mathrm{eV/\AA^2}\), and a unit
