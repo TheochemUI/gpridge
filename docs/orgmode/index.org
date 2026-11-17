@@ -12,39 +12,79 @@ GPRidge
 
 * Overview
 GPRidge is a C++ library for Gaussian-process-accelerated minimum-energy
-paths and first-order saddle searches on potential energy surfaces. A
-GP-NEB path search and a GP-dimer refinement share one archive of energy
-and gradient observations, so the oracle calls that place the band also
-train the saddle search. The repository and the Python import name are
-=gpr_optim=; the C library is =libgpr_optim=. It provides:
+paths and first-order saddle searches on potential energy surfaces. Each
+evaluation of the true potential, the oracle, adds an energy and its
+gradient to a Gaussian process (GP) training set, and the search moves on
+the GP surrogate between oracle calls. A GP-NEB path search and a
+GP-dimer refinement can share one set of observations, so the oracle
+calls that place the band also train the saddle search. The Python
+distribution and import name is =gpr_optim=; the C library is
+=libgpr_optim=.
 
-- Squared-exponential atom-type (SexpatCF) covariance functions designed for
+** Start here
+
+Choose the entry point that matches your task:
+
+- To check that the Python module works, build it and run
+  =python -m gpr_optim.wheel_smoke=. It runs a short GP-dimer on the
+  Muller-Brown surface, needs only NumPy and the compiled module, and
+  prints the number of oracle calls, the final energy and the stop
+  reason. [[file:howto/installation.org][Installation]] covers the build.
+- To run a saddle search from Python with ASE, follow
+  [[file:tutorials/first_gp_dimer.org][the first GP-accelerated dimer search]].
+  It defines its own two-atom potential and needs no input files.
+- To run a band from the command line, follow
+  [[file:tutorials/gprn_lj_pentamer.org][the first gprn band]], which uses
+  the built-in Lennard-Jones potential.
+
+The UMA, PET-MAD, NWChem, LAMMPS and CP2K workflows need model files or
+external libraries in addition to the build.
+
+** Interfaces
+
+| Interface | Entry point                     | Guide                                       |
+|-----------+---------------------------------+---------------------------------------------|
+| Python    | =gpr_optim= (=GPDimer=, =GPNEB=, =GaussianProcess=) | [[file:howto/python_usage.org][Python usage]] |
+| CLI       | =gprn= (bands), =gprd= (dimer)  | [[file:reference/cli_reference.org][CLI reference]] |
+| C         | =gpr/capi/gpr_optim_c.h=, =libgpr_optim= | [[file:howto/fortran_capi.org][Fortran and C API]] |
+| Fortran   | =fpm= package linking =libgpr_optim= | [[file:tutorials/fortran.org][Fortran tutorial]] |
+| R, Julia  | =r/gpridge=, =julia/GPRidge.jl= | [[file:howto/installation.org][Installation]] |
+| C++       | headers under =gpr/=            | C++ API reference below                     |
+
+An installed prefix provides =gpr_optim.pc= for pkg-config and a CMake
+package for =find_package(gpr_optim)=. The R, Julia and Fortran
+interfaces call the C API and link the installed library. Wheels are
+built in CI, and the tree carries a conda recipe and a BinaryBuilder
+recipe for a future =GPRidge_jll=. Publishing to a package index is a
+separate job outside this tree; see
+[[file:howto/installation.org][Installation]].
+
+** Capabilities
+
+- Squared-exponential atom-type (SexpatCF) covariance functions for
   atomic configurations
-- Joint energy and gradient observations for data-efficient GP modelling
+- Joint energy and gradient observations
 - Student-t process for robustness to outlier observations
-- SCG hyperparameter optimiser + factorized eigendecomp path
+- SCG hyperparameter optimiser and a factorized eigendecomposition path
 - Bayesian model averaging over hyperparameters (FBPMGP)
 - Atomic dimer method for transition state searches
 - GP-accelerated NEB with climbing image and OIE acquisition
 - GP-accelerated geometry minimization
-- Random Fourier Features for O(n) approximate GP
+- Random Fourier Features for an O(n) approximate GP
 - Analytical test potentials (LJ, Muller-Brown, LEPS)
-- Highway SIMD + OpenMP + runtime CUDA acceleration
+- Highway SIMD, OpenMP and runtime CUDA acceleration
 - Python bindings via nanobind with ASE calculator integration
-- C API with Fortran, R, and Julia bindings for interop with other languages
-- Dual Meson + CMake build systems
+- C API with Fortran, R, and Julia bindings
+- Meson and CMake build systems
 
 GPRidge began in June 2020. Maxim Masterov and Satish Kamath started
 it as a C++ reimplementation of the MATLAB GPR-dimer code. Rohit
 Goswami joined in October 2020. The
 [[file:explanation/history.org][history]] page is that record.
 
-Start with [[file:tutorials/first_gp_dimer.org][the first GP-accelerated dimer search]] in Python, or
-[[file:tutorials/gprn_lj_pentamer.org][the first gprn band]] on the command line.
-
 * Tutorials
 
-Lessons that end in a working search. Each one runs as written.
+Lessons that end in a completed search.
 
 #+begin_export rst
 .. toctree::
