@@ -8,7 +8,8 @@ CITATION.cff and .zenodo.json hold citation metadata that is edited by
 hand, so the check compares their version fields and never writes them; it
 reads .zenodo.json only when the file exists. Any other occurrence of the
 version string fails the check, except the meson.build line, those two
-fields, a published changelog heading, and a dependency bound such as
+fields, a registered native package version field, a published changelog
+heading, and a dependency bound such as
 >=1.2. Lock files, UPSTREAM.md and the third-party trees under subprojects/
 and thirdparty/ give other projects' versions, so the search skips them.
 
