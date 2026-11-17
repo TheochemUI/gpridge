@@ -80,12 +80,10 @@ run_built() {
     fi
 }
 
-# A clean staging root, so a library left by an earlier install of a
-# different configuration is not mistaken for this install.
+# Clean staging and consumer roots prevent cached compiler settings or
+# libraries from a different configuration from entering this install.
 stage=$build/cinstall-root
 out=$build/cinstall-out
-# Drop the previous consumer build too. A leftover CMake cache treats a
-# different CC as a compiler change and then cannot find the staged package.
 rm -rf "$stage" "$out"
 mkdir -p "$stage" "$out"
 "$meson" install -C "$build" --no-rebuild --quiet --destdir "$stage"
