@@ -9,10 +9,11 @@ hydrogen atom on the carbon end in the reactant and on the nitrogen end in
 the product.
 
 The potential in this page is the built-in Lennard-Jones model (=lj=),
-because it needs no model file and finishes in about a second. It is a
-pair potential with no chemistry in it. The band it finds connects the
-two geometries and exercises every part of the program, but its energies
-are not those of HCN, so this page does not read a barrier from them.
+because it needs no model file and each oracle call costs almost nothing.
+It is a pair potential with no chemistry in it. The band it finds
+connects the two geometries and exercises every part of the program, but
+its energies are not those of HCN, so this page does not read a barrier
+from them.
 [[file:../tutorials/uma_band.org][The UMA band tutorial]] runs the same
 reaction with a machine-learned potential and a chemically meaningful
 result.
@@ -105,7 +106,12 @@ Certified: yes
 #+end_example
 
 The oracle-call count in your run can differ with the build and the
-hardware. The lines mean:
+hardware. It also differs if =obs-archive/= already exists in the
+directory: a rerun reads the observations of the earlier run back in
+and starts from a larger training set. A second run here, in the same
+directory, gave 41 oracle calls instead of 59. Run the quickstart in an
+empty directory, delete =obs-archive/= between runs, or pass
+=--gp-observation-archive off=. The lines mean:
 
 - =Converged: yes= says that the band reached the force tolerance
   (=--converged-force=, 0.05 eV/Angstrom by default) at the climbing
