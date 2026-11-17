@@ -1481,6 +1481,28 @@ GaussianProcessRegression::currentLaplacePosteriorSignature() const
     return currentLaplacePosteriorSignature(currentLaplacePosteriorStamp());
 }
 
+bool GaussianProcessRegression::cachedVarianceSolveIsCurrent(
+    const CachedVarianceSolve& cached, double calibration) const
+{
+    const double sigma2 = lik_gaussian != nullptr ? lik_gaussian->getSigma2()
+                                                  : 0.0;
+    const std::uint64_t noise_revision =
+        lik_gaussian != nullptr ? lik_gaussian->geometryNoiseRevision() : 0;
+    return cached.epoch == factor_epoch_ &&
+           cached.active == static_cast<bool>(active_posterior_) &&
+           cached.hssvd == use_hssvd_backend_ &&
+           cached.rff == rff_replaces_exact_ &&
+           cached.convention == variance_convention_ &&
+           cached.mode == uncertainty_mode_ &&
+           cached.precision == use_precision_ &&
+           cached.subset_footprint == variance_subset_footprint_ &&
+           cached.subset_configurations == variance_subset_configurations_ &&
+           cached.subset_ids == variance_subset_forced_ids_ &&
+           cached.sigma2 == sigma2 &&
+           cached.geometry_noise_revision == noise_revision &&
+           cached.output_scale == y_scale_ && cached.calibration == calibration;
+}
+
 bool GaussianProcessRegression::recallCachedVarianceSolve(Observation& query)
 {
     if (query.R.rows() <= 0 || query.R.cols() <= 0) return false;
@@ -1488,25 +1510,7 @@ bool GaussianProcessRegression::recallCachedVarianceSolve(Observation& query)
     for (auto it = variance_solve_cache_.rbegin();
          it != variance_solve_cache_.rend(); ++it) {
         const auto& cached = *it;
-        const double sigma2 = lik_gaussian != nullptr ? lik_gaussian->getSigma2()
-                                                      : 0.0;
-        const std::uint64_t noise_revision =
-            lik_gaussian != nullptr ? lik_gaussian->geometryNoiseRevision()
-                                    : 0;
-        if (cached.epoch != factor_epoch_ ||
-            cached.active != static_cast<bool>(active_posterior_) ||
-            cached.hssvd != use_hssvd_backend_ ||
-            cached.rff != rff_replaces_exact_ ||
-            cached.convention != variance_convention_ ||
-            cached.mode != uncertainty_mode_ ||
-            cached.precision != use_precision_ ||
-            cached.subset_footprint != variance_subset_footprint_ ||
-            cached.subset_configurations != variance_subset_configurations_ ||
-            cached.subset_ids != variance_subset_forced_ids_ ||
-            cached.sigma2 != sigma2 ||
-            cached.geometry_noise_revision != noise_revision ||
-            cached.output_scale != y_scale_ ||
-            cached.calibration != calibration ||
+        if (!cachedVarianceSolveIsCurrent(cached, calibration) ||
             cached.positions.rows() != query.R.rows() ||
             cached.positions.cols() != query.R.cols() ||
             !(cached.positions.array() == query.R.array()).all())
@@ -1517,6 +1521,79 @@ bool GaussianProcessRegression::recallCachedVarianceSolve(Observation& query)
         return true;
     }
     return false;
+}
+
+bool GaussianProcessRegression::recallCachedVarianceRows(Observation& query)
+{
+    // Only posteriors whose variance at one configuration is a function of
+    // that configuration and the factor alone: the MAP solve and its stable
+    // basis. Active, mixture and environment posteriors condition on the
+    // whole query.
+    const Eigen::Index n = query.R.rows();
+    const Eigen::Index D = query.R.cols();
+    if (n <= 0 || D <= 0 || atomic_environment_model_ || active_posterior_ ||
+        (rff_replaces_exact_ && rff_model_.isBuilt()) ||
+        uncertainty_mode_ != UncertaintyMode::MAP)
+        return false;
+    const double calibration = reportedVarianceCalibrationFactor();
+    std::vector<std::pair<const CachedVarianceSolve*, Eigen::Index>> source(
+        static_cast<std::size_t>(n), {nullptr, -1});
+    std::vector<Eigen::Index> missing;
+    for (Eigen::Index row = 0; row < n; ++row) {
+        auto& found = source[static_cast<std::size_t>(row)];
+        for (auto it = variance_solve_cache_.rbegin();
+             it != variance_solve_cache_.rend() && found.first == nullptr;
+             ++it) {
+            const auto& cached = *it;
+            if (cached.positions.cols() != D ||
+                cached.gradient.rows() != cached.positions.rows() ||
+                cached.energy.cols() != cached.positions.rows() ||
+                !cachedVarianceSolveIsCurrent(cached, calibration))
+                continue;
+            for (Eigen::Index k = 0; k < cached.positions.rows(); ++k) {
+                if ((cached.positions.row(k).array() ==
+                     query.R.row(row).array())
+                        .all()) {
+                    found = {&cached, k};
+                    break;
+                }
+            }
+        }
+        if (found.first == nullptr) missing.push_back(row);
+    }
+    if (static_cast<Eigen::Index>(missing.size()) == n) return false;
+
+    // The solve below stores its own result, which can reallocate the
+    // cache; read the recalled rows out of it first.
+    EigenMatrix energy(1, n);
+    EigenMatrix gradient(n, D);
+    for (Eigen::Index row = 0; row < n; ++row) {
+        const auto& [cached, k] = source[static_cast<std::size_t>(row)];
+        if (cached == nullptr) continue;
+        energy(0, row) = cached->energy(0, k);
+        gradient.row(row) = cached->gradient.row(k);
+    }
+    Observation solved;
+    if (!missing.empty()) {
+        solved.R.resize(static_cast<Eigen::Index>(missing.size()), D);
+        for (std::size_t k = 0; k < missing.size(); ++k)
+            solved.R.row(static_cast<Eigen::Index>(k)) =
+                query.R.row(missing[k]);
+        computeVarianceDispatched(solved);
+        if (solved.E.rows() != 1 || solved.E.cols() != solved.R.rows() ||
+            solved.G.rows() != solved.R.rows() || solved.G.cols() != D)
+            return false;
+    }
+    for (std::size_t k = 0; k < missing.size(); ++k) {
+        energy(0, missing[k]) = solved.E(0, static_cast<Eigen::Index>(k));
+        gradient.row(missing[k]) = solved.G.row(static_cast<Eigen::Index>(k));
+    }
+    query.E = std::move(energy);
+    query.G = std::move(gradient);
+    variance_rows_recalled_for_testing_ +=
+        static_cast<std::size_t>(n) - missing.size();
+    storeCachedVarianceSolve(query);
+    return true;
 }
 
 void GaussianProcessRegression::storeCachedVarianceSolve(
@@ -1553,7 +1630,15 @@ void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
 {
     ScopedPredictTimer predict_timer;
     if (recallCachedVarianceSolve(image1)) return;
+    if (recallCachedVarianceRows(image1)) return;
+    computeVarianceDispatched(image1);
+}
+
+void GaussianProcessRegression::computeVarianceDispatched(Observation& image1)
+{
     ScopedVarianceTimer variance_timer;
+    variance_rows_solved_for_testing_ +=
+        static_cast<std::size_t>(std::max<Eigen::Index>(image1.R.rows(), 0));
     if (atomic_environment_model_) {
         calculateAtomicEnvironmentVariance(image1);
         return;

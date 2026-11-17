@@ -10439,6 +10439,59 @@ TEST_F(GaussianProcessRegressionTest, calculateVarianceBatchMatchesSequential)
     EXPECT_NEAR(b.E(0, 0), b_seq.E(0, 0), 1e-10);
 }
 
+TEST_F(GaussianProcessRegressionTest, VarianceSolvesOnlyConfigurationsNewToTheFactor)
+{
+    configureNonTileScalapackBlock(*this, conf_info);
+    this->setHssvdBackend(false);
+    const gpr::Observation train = twoPointCuH2Observation();
+    configureCuH2Kernel(*this, conf_info);
+    aux::AuxiliaryFunctionality aux_func;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(train.R, this->R_matrix,
+                                                   this->R_indices);
+    aux_func.assembleVectorFromEnergyAndGradient(train,
+                                                 this->energy_and_gradient);
+    ASSERT_TRUE(
+        this->decomposeCovarianceMatrix(this->R_matrix, this->R_indices));
+    this->calculateMeanPrediction(this->energy_and_gradient);
+    this->calculatePosteriorMeanPrediction();
+
+    gpr::EigenMatrix sites(3, train.R.cols());
+    for (Eigen::Index k = 0; k < 3; ++k) {
+        sites.row(k) = train.R.row(k % train.R.rows());
+        sites(k, 1) += 0.02 * static_cast<double>(k + 1);
+    }
+    gpr::Observation first;
+    first.R = sites.topRows(2);
+    this->calculateVarianceDispatched(first);
+    ASSERT_EQ(this->varianceRowsSolvedForTesting(), 2u);
+
+    // The band asks again after moving some of its images: the unmoved one
+    // is the same configuration under the same factor.
+    gpr::Observation second;
+    second.R = sites.bottomRows(2);
+    this->calculateVarianceDispatched(second);
+    EXPECT_EQ(this->varianceRowsSolvedForTesting(), 3u);
+    EXPECT_EQ(this->varianceRowsRecalledForTesting(), 1u);
+    ASSERT_EQ(second.E.cols(), 2);
+    ASSERT_EQ(second.G.rows(), 2);
+    EXPECT_EQ(second.E(0, 0), first.E(0, 1));
+    EXPECT_TRUE((second.G.row(0).array() == first.G.row(1).array()).all());
+
+    gpr::Observation alone;
+    alone.R = sites.bottomRows(1);
+    this->calculateVariance(alone);
+    EXPECT_NEAR(second.E(0, 1), alone.E(0, 0), 1e-10);
+    for (Eigen::Index j = 0; j < alone.G.cols(); ++j)
+        EXPECT_NEAR(second.G(1, j), alone.G(0, j), 1e-10);
+
+    // A new factor answers nothing from the old one.
+    this->updateModelWithFullData(train);
+    gpr::Observation refit;
+    refit.R = sites.topRows(1);
+    this->calculateVarianceDispatched(refit);
+    EXPECT_EQ(this->varianceRowsSolvedForTesting(), 4u);
+}
+
 TEST_F(GaussianProcessRegressionTest, factorEpochIncrementsOnFullDataUpdate)
 {
     gpr::InputParameters params;

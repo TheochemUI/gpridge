@@ -2631,6 +2631,14 @@ public:
     {
         return variance_solve_cache_hits_for_testing_;
     }
+    [[nodiscard]] std::size_t varianceRowsSolvedForTesting() const noexcept
+    {
+        return variance_rows_solved_for_testing_;
+    }
+    [[nodiscard]] std::size_t varianceRowsRecalledForTesting() const noexcept
+    {
+        return variance_rows_recalled_for_testing_;
+    }
 
     /// Laplace-mixture predictive variance (law of total variance over the
     /// CCD grid centred at theta*). Same shape contract as calculateVariance:
@@ -3912,7 +3920,15 @@ private:
     };
     std::vector<CachedVarianceSolve> variance_solve_cache_;
     std::size_t variance_solve_cache_hits_for_testing_ = 0;
+    std::size_t variance_rows_solved_for_testing_ = 0;
+    std::size_t variance_rows_recalled_for_testing_ = 0;
+    [[nodiscard]] bool cachedVarianceSolveIsCurrent(
+        const CachedVarianceSolve& cached, double calibration) const;
     [[nodiscard]] bool recallCachedVarianceSolve(Observation& query);
+    /// Answers the configurations of a query that an earlier query under the
+    /// same posterior already solved, and solves only the rest.
+    [[nodiscard]] bool recallCachedVarianceRows(Observation& query);
+    void computeVarianceDispatched(Observation& image1);
     void storeCachedVarianceSolve(const Observation& query);
     void invalidateObjectiveStationarityHessian() noexcept
     {
