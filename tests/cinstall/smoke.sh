@@ -130,7 +130,10 @@ for lib in "$build"/libgpr_optim.so "$build"/librgpot.so*; do
             *" -Wl,-rpath-link,$dir "*) ;;
             *)
                 rpath_link="$rpath_link -Wl,-rpath-link,$dir"
-                LD_LIBRARY_PATH="$LD_LIBRARY_PATH:$dir"
+                # Host tools keep their loader and libc together.
+                if [ ! -f "$dir/libc.so.6" ]; then
+                    LD_LIBRARY_PATH="$LD_LIBRARY_PATH:$dir"
+                fi
                 ;;
             esac
             ;;
