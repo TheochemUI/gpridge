@@ -1,15 +1,10 @@
 """Banded half-ring algebra against the dense determinants and solves of ring.py."""
 
-import os
-import sys
 
 import numpy as np
 import pytest
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = [os.path.join(HERE, "..")]
-
-from gpr_optim.instanton.bead import banded, ring  # noqa: E402
+from gpr_optim.instanton.bead import banded, ring
 
 
 def _blocks(rng, nb, d, s):

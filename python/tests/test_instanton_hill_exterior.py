@@ -1,19 +1,11 @@
 """Exterior Matsubara pair sums of the Hill tail against the closed-form full sum."""
 
 import math
-import os
-import sys
 
 import numpy as np
 import pytest
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = [
-    os.path.join(HERE, ".."),
-    os.path.join(HERE, "..", "gpr_optim", "instanton", "spectral"),
-]
-
-from gpr_optim.instanton.spectral import hill  # noqa: E402
+from gpr_optim.instanton.spectral import hill
 
 BETA = 3157.75
 OMEGA = np.array([2.0e-6, 3.0e-5, 4.0e-4])
