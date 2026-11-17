@@ -9,8 +9,9 @@ Two tracks:
    per-commit time series. `asv-spyglass compare` prints ratio tables;
    `asv publish` builds the HTML dashboard.
 
-Both call the same `gprd` binary, so the two outputs agree on absolute
-numbers.
+The search benchmarks call `gprd`. The standalone training and geometry
+benchmarks call the C++ bindings directly. Match inputs, backend, thread
+counts and timing boundaries when comparing their results.
 
 ## ASV layout
 
@@ -105,6 +106,37 @@ measurement. Use the same backend for every rank count in a scaling study.
 workflow under `.github/workflows/ci_benchmark.yml` runs this on PRs
 and fails on any flag. Add new scenarios as classes following the same
 `_ModesBase` / `_OmpModesBase` pattern.
+
+## Installed GP backend measurements
+
+`bench_gp_backend.py` measures complete C++ GP fits, mean predictions and
+predictive variances through an installed Python package. It constructs
+deterministic four-atom observations from pair springs, including their
+Cartesian energy gradients. It uses MAP inference with L-BFGS and the
+default optimizer stopping settings.
+
+Run in a CPU or GPU allocation with the selected backend installed in the
+Python environment. The backend check rejects a different build:
+
+```bash
+python -I benchmarks/bench_gp_backend.py \
+    --expected-backend eigen --threads 1 --output /tmp/gp-eigen.json
+```
+
+For a cuSOLVER build, select `--expected-backend cusolver` and a separate
+output file. Each size has one recorded warm-up fit followed by three
+measured fits. Defaults cover 8, 16, 32, 64 and 128 geometries; `--sizes`
+and `--repetitions` select another measurement matrix. The `joint_rows`
+field counts energy and Cartesian-gradient observations before any
+compression.
+
+The JSON retains every input, query, predicted energy, gradient and
+variance, each timing and the optimizer failure flag. Fit timing includes
+configuration, covariance construction and hyperparameter optimization.
+Mean and variance predictions are timed separately. Compare prediction
+differences and optimizer status with the timings; a faster unsuccessful
+fit does not establish a useful backend speedup. Complete saddle-search
+acceptance is measured by the molecular campaign.
 
 ## See also
 
