@@ -1,10 +1,13 @@
 """Documentation shells and Python blocks share the selected interpreter."""
 
+from contextlib import redirect_stdout
+import io
 import json
 from pathlib import Path
 import runpy
 import shlex
 import subprocess
+import sys
 import tempfile
 import unittest
 import venv
@@ -15,6 +18,23 @@ RUNNER = runpy.run_path(str(ROOT / "scripts" / "run_doc_examples.py"))
 
 
 class DocExampleRunnerTest(unittest.TestCase):
+    def test_failed_shell_reports_redirected_logs(self):
+        with tempfile.TemporaryDirectory(prefix="gpr-doc-failure-") as temporary:
+            page = Path(temporary) / "example.org"
+            page.write_text(
+                "#+begin_src bash\nmkdir logs\n"
+                "printf 'oracle termination detail\\n' > logs/search.log\n"
+                "false\n#+end_src\n"
+            )
+            output = io.StringIO()
+            with redirect_stdout(output):
+                result = RUNNER["run_page"](
+                    page, None, sys.executable, False, False, False
+                )
+            self.assertEqual(result, (0, 0, 1))
+            self.assertIn("logs/search.log:", output.getvalue())
+            self.assertIn("oracle termination detail", output.getvalue())
+
     def test_shell_python_uses_the_selected_virtual_environment(self):
         with tempfile.TemporaryDirectory(prefix="gpr-doc interpreter ") as temporary:
             work = Path(temporary)

@@ -428,6 +428,26 @@ class Session:
         return r.returncode == 0, r.stdout + r.stderr
 
 
+def report_failure_logs(workdir: Path) -> None:
+    """Print bounded log tails before a failed example's directory is removed."""
+    printed = 0
+    for path in sorted(workdir.rglob("*.log")):
+        try:
+            if path.is_symlink() or not path.is_file():
+                continue
+            with path.open("rb") as stream:
+                stream.seek(0, os.SEEK_END)
+                stream.seek(max(0, stream.tell() - 4000))
+                tail = stream.read(4000).decode("utf-8", errors="replace")
+        except OSError as error:
+            tail = f"could not read log: {error}"
+        print(f"    log {path.relative_to(workdir)}:")
+        print(textwrap.indent(tail.rstrip(), "    > "))
+        printed += 1
+        if printed == 5:
+            break
+
+
 def run_page(
     page: Path,
     build: Path | None,
@@ -502,6 +522,7 @@ def run_page(
                     f"FAIL {b.where} [{b.lang}]\n{textwrap.indent(b.body.rstrip(), '    | ')}"
                 )
                 print(textwrap.indent(out.rstrip()[-4000:], "    > "))
+                report_failure_logs(workdir)
                 break
     finally:
         session.close()
