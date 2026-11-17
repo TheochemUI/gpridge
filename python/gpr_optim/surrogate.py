@@ -40,6 +40,9 @@ class Surrogate:
     delta_uh_min_diag: float = 1e-6
     delta_max_ratio: float = 100.0
     rff_features: int = 0
+    # 0 derives the automatic force tolerance from the gradient noise.
+    # Used only when rff_features == -1 ("auto").
+    rff_force_tol_fraction: float = 0.0
     hyperparameter_mode: str = "scg"
     use_hssvd_backend: bool = False
     disable_output_normalization: bool = False
@@ -91,12 +94,36 @@ class Surrogate:
             self, use_psis_laplace=True, use_psis_deterministic=bool(deterministic)
         )
 
-    def rff(self, n_features: int) -> "Surrogate":
-        if n_features < 0:
-            raise ValueError(f"rff features must be >= 0, got {n_features}")
-        if n_features > 0 and self.uncertainty_mode != "laplace-slice":
+    def rff(
+        self, n_features: int | str, force_tol_fraction: float = 0.0
+    ) -> "Surrogate":
+        """Fix the feature count, or pass ``"auto"`` to select it.
+
+        ``"auto"`` (stored as -1) doubles the count until the held-out
+        random-feature posterior matches the exact GP. A positive count
+        still requires a Laplace-slice surrogate. ``force_tol_fraction``
+        is the share of the 0.0514221 eV/Å force tolerance the automatic
+        rule may spend; 0 derives that share from the gradient noise.
+        """
+        automatic = n_features == "auto"
+        if not automatic and isinstance(n_features, str):
+            raise ValueError(
+                "rff features must be a non-negative int or 'auto'"
+            )
+        count = -1 if automatic else int(n_features)
+        if not automatic and count < 0:
+            raise ValueError(f"rff features must be >= 0, got {count}")
+        if count > 0 and self.uncertainty_mode != "laplace-slice":
             raise ValueError("rff() requires Surrogate.laplace_slice() base")
-        return replace(self, rff_features=int(n_features))
+        fraction = float(force_tol_fraction)
+        if not 0.0 <= fraction < 1.0:
+            raise ValueError(
+                "rff_force_tol_fraction must be in [0, 1), "
+                f"got {force_tol_fraction}"
+            )
+        return replace(
+            self, rff_features=count, rff_force_tol_fraction=fraction
+        )
 
     def with_hyperparameter_mode(self, mode: str) -> "Surrogate":
         if mode not in ("scg", "inla"):
@@ -117,6 +144,8 @@ class Surrogate:
     def label(self) -> str:
         if self.uncertainty_mode == "map":
             parts = ["map"]
+            if self.rff_features < 0:
+                parts.append("rffauto")
             if self.use_hssvd_backend:
                 parts.append("hssvd")
             if self.disable_output_normalization:
@@ -128,19 +157,23 @@ class Surrogate:
                 parts.append("psis")
             if self.use_delta_method:
                 parts.append("delta")
-            if self.rff_features:
+            if self.rff_features < 0:
+                parts.append("rffauto")
+            elif self.rff_features:
                 parts.append(f"rff{self.rff_features}")
             if self.use_hssvd_backend:
                 parts.append("hssvd")
             if self.disable_output_normalization:
                 parts.append("nonorm")
             return "+".join(parts)
+        label = self.uncertainty_mode
+        if self.rff_features < 0:
+            label += "+rffauto"
         if self.use_hssvd_backend:
-            suffix = "+hssvd"
+            label += "+hssvd"
             if self.disable_output_normalization:
-                suffix += "+nonorm"
-            return f"{self.uncertainty_mode}{suffix}"
-        return self.uncertainty_mode
+                label += "+nonorm"
+        return label
 
     def __repr__(self) -> str:
         return f"Surrogate({self.label!r})"
@@ -155,6 +188,7 @@ class Surrogate:
         cfg.use_psis_deterministic = self.use_psis_deterministic
         cfg.use_delta_method = self.use_delta_method
         cfg.rff_features = self.rff_features
+        cfg.rff_force_tol_fraction = self.rff_force_tol_fraction
         # These fields ship with the in-tree _core module; a missing
         # attribute means a stale compiled extension whose silent
         # acceptance would drop the requested solver configuration.
@@ -176,7 +210,10 @@ class Surrogate:
         if self.use_delta_method:
             gp.set_delta_uh_min_diag(self.delta_uh_min_diag)
             gp.set_delta_max_ratio(self.delta_max_ratio)
-        gp.set_rff_features_requested(self.rff_features)
+        if self.rff_features < 0:
+            gp.enable_rff_feature_selection(self.rff_force_tol_fraction)
+        else:
+            gp.set_rff_features_requested(self.rff_features)
         gp.set_hssvd_backend(self.use_hssvd_backend)
         gp.set_disable_output_normalization(self.disable_output_normalization)
         gp.set_hyperparameter_optimization_mode(hopt_map[self.hyperparameter_mode])

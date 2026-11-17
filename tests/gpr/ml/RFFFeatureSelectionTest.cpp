@@ -1,0 +1,315 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) gpridge developers
+// See LICENSE for details.
+
+// The automatic feature count is opt-in. These tests cover the doubling
+// rule, the refusal paths, and a fit whose exact Gram sits against the
+// 256 MiB validation cap. Defaults stay off.
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <cstdint>
+#include <fstream>
+#include <iostream>
+#include <string>
+
+#include "gpr/capi/gpr_optim_c.h"
+#include "gpr/ml/GaussianProcessRegression.h"
+#include "gpr/ml/RFFFeatureSelection.h"
+#include "structures/Structures.h"
+
+namespace {
+
+gpr::AtomsConfiguration pairConfig()
+{
+    gpr::AtomsConfiguration conf;
+    conf.atoms_mov.positions.resize(1, 6);
+    conf.atoms_mov.type.resize(1, 2);
+    conf.atoms_mov.type.setConstant(0);
+    conf.atoms_froz_active.positions.resize(0, 0);
+    conf.atoms_froz_active.type.resize(0, 0);
+    conf.pairtype.resize(1, 1);
+    conf.pairtype(0, 0) = 0;
+    conf.n_pt = 1;
+    conf.atomicNrs.resize(1, 2);
+    conf.atomicNrs.setConstant(1);
+    return conf;
+}
+
+gpr::Observation harmonicPair(int count)
+{
+    gpr::Observation observation;
+    observation.R.resize(count, 6);
+    observation.E.resize(count, 1);
+    observation.G.resize(count, 6);
+    for (int i = 0; i < count; ++i) {
+        const double t = static_cast<double>(i);
+        const double x = 1.1 + 0.18 * std::sin(0.17 * t);
+        const double y = 0.04 * std::cos(0.13 * t);
+        const double z = 0.03 * std::sin(0.11 * t + 0.4);
+        const double radius = std::sqrt(x * x + y * y + z * z);
+        const double delta = radius - 1.1;
+        const double slope = delta / radius;
+        observation.R.row(i) << 0.0, 0.0, 0.0, x, y, z;
+        observation.E(i, 0) = 0.5 * delta * delta;
+        observation.G.row(i) << -slope * x, -slope * y, -slope * z, slope * x,
+            slope * y, slope * z;
+    }
+    return observation;
+}
+
+void prepare(gpr::GaussianProcessRegression& model,
+             const gpr::AtomsConfiguration& conf)
+{
+    gpr::InputParameters parameters;
+    parameters.report_level.value = 0;
+    model.initialize(parameters, conf);
+    model.setDisableOutputNormalization(true);
+    model.setHssvdBackend(false);
+    model.setDescriptorPredictor(false);
+    model.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    model.getSexpAtCovarianceFunction().setLengthScale(2.0);
+    model.getConstantCovarianceFunction().setConstSigma2(0.0);
+    ASSERT_EQ(model.setLikelihoodNoiseVariance(1e-6),
+              gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::
+                  Updated);
+    model.setJitterSigma2(1e-4);
+}
+
+bool isPowerOfTwo(int value)
+{
+    return value > 0 && (value & (value - 1)) == 0;
+}
+
+void printResidentMemory()
+{
+    std::ifstream status("/proc/self/status");
+    std::string line;
+    while (std::getline(status, line)) {
+        if (line.rfind("VmHWM:", 0) == 0 || line.rfind("VmRSS:", 0) == 0)
+            std::cout << line << "\n";
+    }
+}
+
+}  // namespace
+
+TEST(RFFFeatureSelection, FarthestPointBreaksTiesByIndex)
+{
+    Eigen::MatrixXd positions(4, 2);
+    positions << 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, -1.0, 0.0;
+    const std::vector<int> order = gpr::rffFarthestPointOrder(positions);
+    ASSERT_EQ(order.size(), 4u);
+    EXPECT_EQ(order[0], 0);
+    EXPECT_EQ(order[1], 1);
+    EXPECT_EQ(order[2], 3);
+    EXPECT_EQ(order[3], 2);
+}
+
+TEST(RFFFeatureSelection, PlanForTheMeasuredGradientGpFitsUnderTheCap)
+{
+    // 811 geometries x 135 Cartesian coordinates is the gradient GP from
+    // PR 223. The full Gram is 90.64 GiB. The validation prefix is the
+    // longest one whose Gram stays inside 256 MiB.
+    const gpr::RFFValidationPlan plan = gpr::planRFFFeatureValidation(811, 135);
+    const long long full_rows = 811LL * 136LL;
+    EXPECT_EQ(full_rows, 110296);
+    EXPECT_EQ(plan.full_gram_bytes, full_rows * full_rows * 8);
+    EXPECT_EQ(plan.full_gram_bytes, 97321660928LL);
+    EXPECT_EQ(plan.fit_geometries, 42);
+    EXPECT_EQ(plan.holdout_geometries, 811 - 42);
+    EXPECT_EQ(plan.joint_rows, 42 * 136);
+    EXPECT_EQ(plan.exact_gram_bytes, 5712LL * 5712LL * 8);
+    EXPECT_LE(plan.exact_gram_bytes,
+              static_cast<long long>(gpr::kRFFValidationMemoryCapBytes));
+    EXPECT_GT(plan.exact_gram_bytes, 200LL * 1024 * 1024);
+    EXPECT_EQ(plan.feature_start, 1);
+    EXPECT_EQ(plan.feature_limit, 2048);
+    EXPECT_TRUE(plan.admissible);
+    EXPECT_FALSE(plan.deferred);
+}
+
+TEST(RFFFeatureSelection, DoublesUntilTheHeldOutPosteriorAgrees)
+{
+    const gpr::AtomsConfiguration conf = pairConfig();
+    gpr::GaussianProcessRegression model;
+    prepare(model, conf);
+    model.enableRFFFeatureSelection(0.0);
+    const gpr::Observation observation = harmonicPair(64);
+
+    const gpr::RFFFeatureSelection first = model.selectRFFFeatures(observation);
+    std::cout << gpr::formatRFFFeatureSelection(first) << "\n";
+    EXPECT_TRUE(first.accepted);
+    EXPECT_FALSE(first.deferred);
+    EXPECT_TRUE(isPowerOfTwo(first.features));
+    EXPECT_GE(first.joint_rows, 2 * first.features);
+    EXPECT_GT(first.holdout_geometries, 0);
+    EXPECT_LE(first.max_energy_error, first.energy_tolerance);
+    EXPECT_LE(first.max_force_error, first.force_tolerance);
+    EXPECT_NEAR(first.force_tol_fraction,
+                std::sqrt(1e-4) / gpr::kRFFForceConvergenceTolerance, 1e-12);
+    EXPECT_NEAR(first.force_tolerance, std::sqrt(1e-4), 1e-12);
+    EXPECT_TRUE(std::isfinite(first.max_energy_oracle_error));
+    EXPECT_TRUE(std::isfinite(first.max_force_oracle_error));
+    EXPECT_TRUE(std::isfinite(first.exact_energy_oracle_error));
+    EXPECT_TRUE(std::isfinite(first.exact_force_oracle_error));
+
+    const gpr::RFFFeatureSelection second =
+        model.selectRFFFeatures(observation);
+    EXPECT_EQ(second.features, first.features);
+    EXPECT_DOUBLE_EQ(second.max_energy_error, first.max_energy_error);
+    EXPECT_DOUBLE_EQ(second.max_force_error, first.max_force_error);
+
+    model.updateModelWithFullData(observation);
+    EXPECT_EQ(model.getRFFFeatures(), first.features);
+    EXPECT_TRUE(model.rffFeatureSelectionAuto());
+}
+
+TEST(RFFFeatureSelection, RefusesAFractionNoCountCanMeet)
+{
+    const gpr::AtomsConfiguration conf = pairConfig();
+    gpr::GaussianProcessRegression model;
+    prepare(model, conf);
+    model.enableRFFFeatureSelection(1e-15);
+    try {
+        const gpr::RFFFeatureSelection discarded =
+            model.selectRFFFeatures(harmonicPair(16));
+        (void)discarded;
+        FAIL() << "a 1e-15 fraction must exhaust the ladder";
+    } catch (const gpr::RFFFeatureSelectionError& error) {
+        EXPECT_FALSE(error.report().accepted);
+        EXPECT_EQ(error.report().features, 0);
+        EXPECT_NE(error.what(), nullptr);
+        EXPECT_NE(std::string(error.what()).find("No feature count"),
+                  std::string::npos);
+    }
+    EXPECT_EQ(model.getRFFFeatures(), 0);
+    EXPECT_FALSE(model.rffFeatureSelection().accepted);
+}
+
+TEST(RFFFeatureSelection, RejectsAFractionThatCanFlipConvergence)
+{
+    gpr::GaussianProcessRegression model;
+    EXPECT_THROW(model.enableRFFFeatureSelection(1.0), std::invalid_argument);
+    EXPECT_FALSE(model.rffFeatureSelectionAuto());
+}
+
+TEST(RFFFeatureSelection, DefersBelowTwoGeometries)
+{
+    const gpr::AtomsConfiguration conf = pairConfig();
+    gpr::GaussianProcessRegression model;
+    prepare(model, conf);
+    model.enableRFFFeatureSelection(0.0);
+    const gpr::RFFFeatureSelection report =
+        model.selectRFFFeatures(harmonicPair(1));
+    EXPECT_FALSE(report.accepted);
+    EXPECT_TRUE(report.deferred);
+    EXPECT_EQ(report.features, 0);
+    EXPECT_EQ(model.getRFFFeatures(), 0);
+}
+
+TEST(RFFFeatureSelection, RefusesACapThatCannotHoldOneFit)
+{
+    const gpr::AtomsConfiguration conf = pairConfig();
+    gpr::GaussianProcessRegression model;
+    prepare(model, conf);
+    model.enableRFFFeatureSelection(0.0);
+    EXPECT_THROW(
+        {
+            const gpr::RFFFeatureSelection discarded =
+                model.selectRFFFeatures(harmonicPair(4), 64);
+            (void)discarded;
+        },
+        gpr::RFFFeatureSelectionError);
+    EXPECT_EQ(model.getRFFFeatures(), 0);
+    EXPECT_FALSE(model.rffFeatureSelection().accepted);
+}
+
+TEST(RFFFeatureSelection, RefusesNoiseWiderThanTheForceTolerance)
+{
+    const gpr::AtomsConfiguration conf = pairConfig();
+    gpr::GaussianProcessRegression model;
+    prepare(model, conf);
+    model.setJitterSigma2(0.01);
+    model.enableRFFFeatureSelection(0.0);
+    EXPECT_THROW(
+        {
+            const gpr::RFFFeatureSelection discarded =
+                model.selectRFFFeatures(harmonicPair(4));
+            (void)discarded;
+        },
+        gpr::RFFFeatureSelectionError);
+    EXPECT_EQ(model.getRFFFeatures(), 0);
+}
+
+TEST(RFFFeatureSelection, FixedCountDoesNotRunTheSelector)
+{
+    const gpr::AtomsConfiguration conf = pairConfig();
+    gpr::GaussianProcessRegression model;
+    prepare(model, conf);
+    model.setRFFFeaturesRequested(8);
+    model.updateModelWithFullData(harmonicPair(4));
+    EXPECT_FALSE(model.rffFeatureSelectionAuto());
+    EXPECT_EQ(model.getRFFFeatures(), 8);
+    EXPECT_FALSE(model.rffFeatureSelection().accepted);
+}
+
+TEST(RFFFeatureSelection, SelectsAgainstTheMemoryCap)
+{
+    // 831 pair geometries have 5817 joint rows. The 256 MiB cap keeps
+    // 827 of them (5789 rows, 268100168 bytes, 99.9% of the cap).
+    const gpr::RFFValidationPlan plan = gpr::planRFFFeatureValidation(831, 6);
+    EXPECT_EQ(plan.fit_geometries, 827);
+    EXPECT_EQ(plan.holdout_geometries, 4);
+    EXPECT_EQ(plan.joint_rows, 5789);
+    EXPECT_EQ(plan.exact_gram_bytes, 268100168LL);
+    EXPECT_EQ(plan.feature_limit, 2048);
+    EXPECT_GT(plan.full_gram_bytes, plan.memory_cap_bytes);
+
+    const gpr::AtomsConfiguration conf = pairConfig();
+    gpr::GaussianProcessRegression model;
+    prepare(model, conf);
+    model.enableRFFFeatureSelection(0.0);
+    const gpr::RFFFeatureSelection report =
+        model.selectRFFFeatures(harmonicPair(831));
+    std::cout << gpr::formatRFFFeatureSelection(report) << "\n";
+    printResidentMemory();
+    EXPECT_TRUE(report.accepted);
+    EXPECT_TRUE(isPowerOfTwo(report.features));
+    EXPECT_LE(report.features, 2048);
+    EXPECT_EQ(report.exact_gram_bytes, 268100168LL);
+    EXPECT_LE(report.exact_gram_bytes, report.memory_cap_bytes);
+    EXPECT_GT(report.exact_gram_bytes, 200LL * 1024 * 1024);
+    EXPECT_LE(report.max_energy_error, report.energy_tolerance);
+    EXPECT_LE(report.max_force_error, report.force_tolerance);
+    EXPECT_GT(report.holdout_geometries, 0);
+    EXPECT_TRUE(std::isfinite(report.max_force_oracle_error));
+    EXPECT_TRUE(std::isfinite(report.exact_force_oracle_error));
+}
+
+TEST(RFFFeatureSelection, CApiExposesAutomaticSelection)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    config.max_iter = 1;
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+
+    EXPECT_EQ(gpr_model_set_rff_features(model, -1, 0.0), GPR_SUCCESS);
+    gpr_rff_selection_t report{};
+    ASSERT_EQ(gpr_model_get_rff_selection(model, &report), GPR_SUCCESS);
+    EXPECT_EQ(report.automatic, 1);
+    EXPECT_EQ(report.accepted, 0);
+
+    EXPECT_EQ(gpr_model_set_rff_features(model, -1, 2.0), GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_set_rff_features(model, -2, 0.0), GPR_ERR_INVALID_ARG);
+
+    EXPECT_EQ(gpr_model_set_rff_features(model, 8, 0.0), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_rff_selection(model, &report), GPR_SUCCESS);
+    EXPECT_EQ(report.automatic, 0);
+
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}

@@ -560,7 +560,8 @@ void populateUncertainty(const toml::table& root,
     const auto* table = tableAt(root, "uncertainty");
     if (!table) return;
     rejectUnknownKeys(*table,
-                      {"mode", "variance_arm", "rff_features", "accept_tau",
+                      {"mode", "variance_arm", "rff_features",
+                       "rff_force_tol_fraction", "accept_tau",
                        "accept_tau_relative", "inner_unc_relative"},
                       "uncertainty");
     auto options = params.getUncertainty();
@@ -570,9 +571,27 @@ void populateUncertainty(const toml::table& root,
     setIfPresent<std::string>(*table, "variance_arm", [&](const auto& value) {
         options.setVarianceArm(parseVarianceArmToml(value));
     });
-    setIfPresent<int32_t>(*table, "rff_features", [&](const auto& value) {
-        options.setRffFeatures(value);
-    });
+    if (const auto node = (*table)["rff_features"]) {
+        if (const auto* text = node.as_string()) {
+            if (text->get() != "auto") {
+                throw std::invalid_argument(
+                    "uncertainty.rff_features must be an integer or \"auto\"");
+            }
+            options.setRffFeatures(-1);
+        } else {
+            setIfPresent<int32_t>(*table, "rff_features", [&](const auto& value) {
+                options.setRffFeatures(value);
+            });
+        }
+    }
+    setIfPresent<double>(
+        *table, "rff_force_tol_fraction", [&](const auto& value) {
+            if (!std::isfinite(value) || value < 0.0 || value >= 1.0) {
+                throw std::invalid_argument(
+                    "uncertainty.rff_force_tol_fraction must be in [0, 1)");
+            }
+            options.setRffForceTolFraction(value);
+        });
     setIfPresent<double>(*table, "accept_tau", [&](const auto& value) {
         options.setAcceptTau(value);
     });
