@@ -131,12 +131,15 @@ with OpenMMOracle.from_context(context, atomic_numbers) as oracle:
     print(result.energy_eV, result.forces_eV_per_A)
 #+end_src
 
-The adapter converts Å to nm before =Context.setPositions=, then obtains
-energy and forces with =getState(energy=True, forces=True)=. OpenMM's
-kJ/mol and kJ/mol/nm outputs become eV and eV/Å. A zero-mass particle
-joins the frozen-atom mask. Holonomic constraints remain part of the
-caller's coordinate treatment; this path evaluates the supplied Cartesian
-positions. The caller retains the context for the adapter's lifetime.
+The adapter converts Å to nm before =Context.setPositions=, recomputes
+virtual-site positions with =computeVirtualSites=, then reads energy and
+forces with =getState(energy=True, forces=True)=. OpenMM's kJ/mol and
+kJ/mol/nm outputs become eV and eV/Å. Particle masses are read in daltons.
+A zero-mass particle joins the frozen-atom mask; a virtual site's position
+follows its parents and OpenMM distributes its forces to those parents.
+Holonomic constraints remain part of the caller's coordinate treatment;
+this path evaluates the supplied Cartesian positions. The caller retains
+the context for the adapter's lifetime.
 
 * Convert GROMACS quantities
 
@@ -193,6 +196,13 @@ PLUMED's nm, kJ/mol and ps convention. Caller-supplied =UNITS= actions are
 rejected so that the selected convention applies throughout the input. Fixed-atom force components
 are cleared after adding the bias. Closing this wrapper finalizes its
 owned PLUMED kernel; the wrapped oracle stays open by default.
+
+On a cluster, load PLUMED and its matching Python module before starting
+the workflow. An EasyBuild installation can place the binding under
+=$EBROOTPLUMED/lib/plumed/python=. When that directory contains the binding
+for the loaded Python version, add it to the job's =PYTHONPATH=. Use the
+existing installation rather than building another environment in shared
+scratch. The [[file:hpc.org][HPC guide]] covers toolchains and allocation storage.
 
 Use a static bias when searching a fixed potential energy surface. A
 history-dependent bias changes that surface as it evolves. The default
