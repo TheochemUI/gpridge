@@ -20,9 +20,11 @@ given at construction. A bias that deposits hills on each call sets
 ``advance_step`` true. ``timestep_ps`` is the PLUMED timestep in
 picoseconds. ``kT_eV`` is ``kT`` in eV.
 
-A ``UNITS`` line in the PLUMED input is rejected. The MD-unit commands
-above are the unit contract, and a second unit command inside the
-input would make the returned bias use a different scale.
+Input actions use PLUMED's nm, kJ/mol and ps convention by default.
+``input_units="host"`` declares Angstrom, eV and ps for action parameters
+through an initial ``UNITS`` action. Engine input and output buffers keep
+the host convention in either case. Caller-supplied ``UNITS`` actions are
+rejected so each input has one declared convention.
 
 The command order follows the embedding used by ASE's PLUMED
 calculator: unit commands, ``setNatoms``, ``init``, then one
@@ -94,6 +96,7 @@ class PlumedBias(Oracle):
         restart: bool = False,
         advance_step: bool = False,
         plumed_module=None,
+        input_units: str = "plumed",
     ) -> "PlumedBias":
         """Create a PLUMED kernel and add it to ``inner``.
 
@@ -103,6 +106,8 @@ class PlumedBias(Oracle):
         bias is closed. ``inner`` is left open.
         """
 
+        if input_units not in ("plumed", "host"):
+            raise GeometryError("input_units must be 'plumed' or 'host'")
         actions = _action_lines(lines)
         masses = np.asarray(masses_amu, dtype=np.float64).reshape(-1)
         if masses.shape != (inner.n_atoms,):
@@ -127,6 +132,7 @@ class PlumedBias(Oracle):
                 kT_eV=float(kT_eV),
                 logfile=logfile,
                 restart=bool(restart),
+                input_units=input_units,
             )
             command_kernel = _CommandKernel(
                 kernel, charges=charges, n_atoms=inner.n_atoms
@@ -218,8 +224,8 @@ def _action_lines(lines) -> list[str]:
             continue
         if text.split()[0] == "UNITS":
             raise GeometryError(
-                "PLUMED input includes UNITS; the adapter sets the MD "
-                "energy unit to eV and the MD length unit to Angstrom"
+                "PLUMED input includes UNITS; select input_units='host' "
+                "for eV and Angstrom action parameters"
             )
         actions.append(text)
     if not actions:
@@ -228,7 +234,8 @@ def _action_lines(lines) -> list[str]:
 
 
 def _initialize(
-    plumed, *, n_atoms, lines, timestep_ps, kT_eV, logfile, restart
+    plumed, *, n_atoms, lines, timestep_ps, kT_eV, logfile, restart,
+    input_units="plumed",
 ) -> None:
     plumed.cmd("setMDEnergyUnits", float(EV_IN_KJ_PER_MOL))
     plumed.cmd("setMDLengthUnits", float(ANGSTROM_IN_NM))
@@ -243,5 +250,11 @@ def _initialize(
     plumed.cmd("setRestart", bool(restart))
     plumed.cmd("setKbT", float(kT_eV))
     plumed.cmd("init")
+    if input_units == "host":
+        plumed.cmd(
+            "readInputLine",
+            f"UNITS LENGTH={ANGSTROM_IN_NM:.17g} "
+            f"ENERGY={EV_IN_KJ_PER_MOL:.17g} TIME=1 MASS=1 CHARGE=1",
+        )
     for line in lines:
         plumed.cmd("readInputLine", line)
