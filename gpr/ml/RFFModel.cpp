@@ -187,9 +187,11 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration&,
     Eigen::VectorXd rhs_loc = Eigen::VectorXd::Zero(D_eff);
 
     // --- Energy reference (MPI-uniform training_data.E(0,0) read) ---
-    e_ref_ = (training_data.E.rows() > 0 && training_data.E.cols() > 0)
-                 ? training_data.E(0, 0)
-                 : 0.0;
+    const auto energy_at = [&](Eigen::Index row) -> double {
+        return training_data.E.rows() == 1 ? training_data.E(0, row)
+                                           : training_data.E(row, 0);
+    };
+    e_ref_ = training_data.E.size() > 0 ? energy_at(0) : 0.0;
 
     // Local Z block: (n_loc * (1 + D)) rows x D_eff cols. Allocated
     // even when n_loc == 0 (rank may have an empty slab if np > N) so
@@ -221,7 +223,7 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration&,
             // Energy row: i_loc within the local energy block.
             Z_loc.row(i_loc).head(D_rff) = z.transpose();
             Z_loc(i_loc, D_rff) = 1.0;
-            y_loc(i_loc) = training_data.E(i, 0) - e_ref_;
+            y_loc(i_loc) = energy_at(i) - e_ref_;
             prec_loc(i_loc) = 1.0 / noise_var;
 
             // Gradient rows: n_loc + i_loc*D + d. Constant column stays
