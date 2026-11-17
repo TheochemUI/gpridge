@@ -16,27 +16,58 @@ import hashlib
 import sys
 
 import numpy as np
-import torch
 
-SYMBOLS = {"H": 1, "C": 6, "N": 7, "O": 8, "F": 9, "Si": 14, "P": 15, "S": 16, "Cl": 17}
+
+def atomic_number(symbol: str) -> int:
+    """Atomic number from ASE, the element table of the scalapack harness.
+
+    The checker runs next to torch in that environment. ASE's table is the
+    one the harness already depends on; a private dict stopped at chlorine
+    and rejected magnesium in the grignard cell.
+    """
+    from ase.data import atomic_numbers
+
+    try:
+        return int(atomic_numbers[symbol])
+    except KeyError:
+        raise KeyError(symbol) from None
+
+
+def con_atoms(path: str) -> list[tuple[str, list[float]]]:
+    with open(path) as stream:
+        lines = stream.read().split("\n")
+    ntypes = int(lines[6].split()[0])
+    counts = [int(x) for x in lines[7].split()[:ntypes]]
+    atoms: list[tuple[str, list[float]]] = []
+    i = 9
+    for count in counts:
+        symbol = lines[i].split()[0]
+        i += 2
+        for _ in range(count):
+            atoms.append((symbol, [float(v) for v in lines[i].split()[:3]]))
+            i += 1
+    return atoms
+
+
+def element_symbols(path: str) -> list[str]:
+    """Element symbols in the order the CON file declares its types."""
+    symbols: list[str] = []
+    for symbol, _ in con_atoms(path):
+        if symbol not in symbols:
+            symbols.append(symbol)
+    return symbols
 
 
 def read_con(path: str) -> tuple[np.ndarray, list[int]]:
-    lines = open(path).read().split("\n")
-    ntypes = int(lines[6].split()[0])
-    counts = [int(x) for x in lines[7].split()[:ntypes]]
-    pos, z, i = [], [], 9
-    for t in range(ntypes):
-        symbol = lines[i].split()[0]
-        i += 2
-        for _ in range(counts[t]):
-            pos.append([float(v) for v in lines[i].split()[:3]])
-            z.append(SYMBOLS[symbol])
-            i += 1
-    return np.array(pos), z
+    atoms = con_atoms(path)
+    pos = np.array([xyz for _, xyz in atoms], dtype=float)
+    z = [atomic_number(symbol) for symbol, _ in atoms]
+    return pos, z
 
 
 def main() -> int:
+    import torch
+
     package, geometry = sys.argv[1], sys.argv[2]
     repeats = int(sys.argv[3]) if len(sys.argv) > 3 else 8
     torch.set_num_threads(1)
