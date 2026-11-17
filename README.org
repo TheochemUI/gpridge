@@ -625,7 +625,10 @@ pixi run -e docs srv_docs
 :PROPERTIES:
 :CUSTOM_ID: sec:citation
 :END:
-If you use this software please cite the following references [1,2,3,4]:
+The GPRidge preprint describes the path searches and shared-observation
+handoff to the dimer: [[https://arxiv.org/abs/2611.20591][arXiv:2611.20591]]. Cite it alongside the
+software release used for your calculation. The references below describe
+the molecular implementation, pruning method and reproduction data:
 
 *[1]* R. Goswami, M. Masterov, S. Kamath, A. Peña-Torres, and H. Jónsson,
 "Efficient Implementation of Gaussian Process Regression Accelerated Saddle
@@ -645,6 +648,19 @@ searches and performance comparisons," Zenodo, 2026,
 doi: [[https://doi.org/10.5281/zenodo.23776354][10.5281/zenodo.23776354]].
 
 #+begin_src bibtex
+@misc{goswami2026gpridge,
+  author        = {Goswami, Rohit and Masterov, Maxim and Kamath, Satish and
+                   Pe{\~n}a-Torres, Alejandro and Vishart, Andreas Lynge and
+                   Bligaard, Thomas and J{\'o}nsson, Hannes},
+  title         = {{GPRidge}: {Gaussian}-process Accelerated Calculations of
+                   Minimum Energy Paths and First-order Saddle Points},
+  year          = {2026},
+  eprint        = {2611.20591},
+  archiveprefix = {arXiv},
+  primaryclass  = {physics.chem-ph},
+  url           = {https://arxiv.org/abs/2611.20591},
+}
+
 @article{goswami2025efficient,
   author  = {Goswami, Rohit and Masterov, Maxim and Kamath, Satish
              and Pe{\~n}a-Torres, Alejandro and J{\'o}nsson, Hannes},
