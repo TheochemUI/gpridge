@@ -13,7 +13,6 @@
 #define GPR_ML_RFF_FEATURE_SELECTION_H_
 
 #include <Eigen/Core>
-
 #include <cstdint>
 #include <limits>
 #include <stdexcept>

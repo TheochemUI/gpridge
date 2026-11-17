@@ -524,4 +524,3 @@ TEST(GPNEBConfigTest, AutomaticRffSelectionSurvivesClassicModelProfiles)
                      std::invalid_argument);
     }
 }
-

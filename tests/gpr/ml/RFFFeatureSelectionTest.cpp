@@ -338,8 +338,7 @@ TEST(RFFFeatureSelection, RefusesNonFiniteValidationPosteriorAndObservations)
     // ordering places it in the hold-out split: RFFModel predicts NaN (1/r =
     // inf, cos(inf) = NaN) while observations stay finite.
     gpr::Observation collapsed = harmonicPair(4);
-    const std::vector<int> base_order =
-        gpr::rffFarthestPointOrder(collapsed.R);
+    const std::vector<int> base_order = gpr::rffFarthestPointOrder(collapsed.R);
     ASSERT_EQ(base_order.size(), 4u);
     gpr::Observation singular_holdout = collapsed;
     singular_holdout.R.row(base_order.back()).setZero();
@@ -395,7 +394,8 @@ TEST(RFFFeatureSelection, RefusesNonFiniteValidationPosteriorAndObservations)
     EXPECT_TRUE(std::isnan(nan_const.rffFeatureSelection().max_energy_error));
 }
 
-TEST(RFFFeatureSelection, IsolatesHoldOutTargetsPreservesOffsetAndFarFieldKernel)
+TEST(RFFFeatureSelection,
+     IsolatesHoldOutTargetsPreservesOffsetAndFarFieldKernel)
 {
     const gpr::AtomsConfiguration conf = pairConfig();
 
@@ -490,14 +490,13 @@ TEST(RFFFeatureSelection, IsolatesHoldOutTargetsPreservesOffsetAndFarFieldKernel
     ff_model.getSexpAtCovarianceFunction().setLengthScale(0.2);
     ff_model.getSexpAtCovarianceFunction().setFarFieldRadius(3.0);
     ff_model.getConstantCovarianceFunction().setConstSigma2(0.0);
-    ASSERT_EQ(ff_model.setLikelihoodNoiseVariance(1e-6),
-              gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::
-                  Updated);
+    ASSERT_EQ(
+        ff_model.setLikelihoodNoiseVariance(1e-6),
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Updated);
     ff_model.setJitterSigma2(1e-4);
     ff_model.enableRFFFeatureSelection(0.0);
 
-    const gpr::RFFFeatureSelection ff_sel =
-        ff_model.selectRFFFeatures(row_obs);
+    const gpr::RFFFeatureSelection ff_sel = ff_model.selectRFFFeatures(row_obs);
     EXPECT_TRUE(ff_sel.accepted);
     ff_model.updateModelWithFullData(row_obs);
     EXPECT_EQ(ff_model.getRFFFeatures(), ff_sel.features);

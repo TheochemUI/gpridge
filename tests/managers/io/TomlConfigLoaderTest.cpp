@@ -817,8 +817,7 @@ TEST(TomlConfigLoader, ParsesRffFeaturesAutoAndRejectsNegativeIntegers)
         "[uncertainty]\nrff_features = \"auto\"\nrff_force_tol_fraction = "
         "0.2\n");
     capnp::MallocMessageBuilder ok_message;
-    ASSERT_NO_THROW(
-        gpr::io::loadInputParametersFromToml(ok_path, ok_message));
+    ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(ok_path, ok_message));
     std::remove(ok_path.c_str());
     gpr::neb::GPNEBConfig neb;
     gpr::io::applyNebConfigFromCapnp(

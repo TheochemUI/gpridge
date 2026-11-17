@@ -3532,11 +3532,12 @@ void GaussianProcessRegression::updateModelWithFullData(
                 failed.accepted = false;
                 failed.features = 0;
                 failed.status = "rejected";
-                failed.detail =
-                    std::string("RFF feature selection refused after "
-                                "validation: the chosen model did not "
-                                "build (") +
-                    ex.what() + "). No feature count was installed.";
+                failed.detail = std::string(
+                                    "RFF feature selection refused after "
+                                    "validation: the chosen model did not "
+                                    "build (") +
+                                ex.what() +
+                                "). No feature count was installed.";
                 rff_selection_ = failed;
                 logRFFFeatureSelection(failed);
                 throw RFFFeatureSelectionError(std::move(failed));
