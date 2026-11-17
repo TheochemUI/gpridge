@@ -1,297 +1,231 @@
-#+TITLE: EESSI overlay vs. the default pixi environment
-#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+#+TITLE: Build against EESSI with the pixi overlay
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-#+begin_export rst
-EESSI overlay vs. the default pixi environment
-==============================================
-#+end_export
+The directory =eessi/= holds a second pixi manifest, =eessi/pixi.toml=. It
+builds GPRidge with the compiler, MPI, BLAS, ScaLAPACK, Eigen, HDF5 and CMake
+from [[https://www.eessi.io][EESSI]] (the software tree at =/cvmfs/software.eessi.io=), and uses pixi
+only for the few packages the manifest says EESSI does not ship. This page
+shows when to use it, what it leaves for you to provide, and how to build and
+check a binary. The overlay was not run for this page: the documentation host
+has no =/cvmfs= mount. The manifest parses (=pixi task list --manifest-path
+eessi/pixi.toml= with pixi 0.84.2), and every statement below comes from
+=eessi/pixi.toml=, =eessi/env.sh=, =eessi/scripts/bootstrap_eessi.sh=, the
+Meson files, or a probe named in the text.
 
-* Two reproducible workflows
+* Choose an environment
 
-GPRidge ships two pixi manifests that give the same source tree two
-coherent build environments. Both are versioned; either reproduces a
-working ~gprd~ binary and the test suite. Pick the one that matches the
-host:
+| Environment                | Manifest          | Platform | Provides                                                                                  |
+|----------------------------+-------------------+----------+-------------------------------------------------------------------------------------------|
+| Top-level =scalapack=      | =pixi.toml=       | linux-64 | conda-forge GCC, g++ and gfortran (14 or newer), OpenMPI, ScaLAPACK, Rust and libclang     |
+| Top-level =python=         | =pixi.toml=       | linux-64 | conda-forge GCC, g++ and gfortran (14 or newer); Rust and libclang come from the host     |
+| Top-level default          | =pixi.toml=       | linux-64 | libraries and build tools, no compiler                                                    |
+| EESSI overlay              | =eessi/pixi.toml= | linux-64 | the compiler, MPI, BLAS and Eigen of EESSI; conda-forge for a short list                  |
 
-| Environment              | Manifest                | When to use                                                                                             |
-|--------------------------+-------------------------+---------------------------------------------------------------------------------------------------------|
-| Default ~pixi~ env       | ~pixi.toml~             | Portable on any Linux/macOS box; the entire toolchain (compiler, BLAS, Eigen, HDF5, MPI, ...) comes from conda-forge as a generic ~x86_64-v3~ binary. |
-| EESSI overlay            | ~eessi/pixi.toml~       | HPC hosts or Linux boxes where =/cvmfs/software.eessi.io= can be mounted. Toolchain comes from EESSI's ~foss/2025a~ stack, microarchitecture-tuned by ~archdetect~ at init. ~pixi~ pins only the packages EESSI does not yet ship. |
+The top-level default environment has no C, C++ or Fortran compiler, so
+=pixi shell= alone does not give a working build: use =pixi shell -e scalapack=,
+or =-e python= with Rust and libclang from the host (see [[file:../getting-started/installation.org][Install GPRidge]]). Both
+manifests list only the =linux-64= platform. There is no pixi route on macOS.
 
-The two are not alternatives in the "one is deprecated" sense. The
-conda-forge env is the default because it needs no privileges and works
-everywhere; the EESSI overlay opts into the microarch-tuned HPC stack
-when available. Both are tested under CI-equivalent paths in local
-development.
+The two routes are alternatives. The conda-forge environments need no CVMFS
+mount. The overlay needs one, which an HPC administrator usually provides,
+and it builds with the EESSI toolchain instead of the conda-forge one.
+[[file:hpc.org][Run on an HPC cluster]] explains the CPU-target rule that applies to both.
 
-* Dependency provenance (where each dep comes from)
+* Where each dependency comes from
 
-This is the point of the overlay. Under the default env every line in
-~[dependencies]~ is a conda-forge ~x86_64-v3~ binary. Under the EESSI
-overlay, only the "shame list" remains; the rest resolves from the
-CVMFS tree.
+=eessi/env.sh= loads the =foss= toolchain, then four pinned modules
+(OpenBLAS, Eigen, HDF5 and CMake). Read =env.sh= for the module names and
+versions; they are not repeated here. =EESSI_VERSION= and =EESSI_TOOLCHAIN=
+in =eessi/pixi.toml= set the tree and the toolchain.
 
-| Dependency            | Default ~pixi.toml~ (conda-forge) | EESSI overlay (~eessi/pixi.toml~)              |
-|-----------------------+------------------------------------+------------------------------------------------|
-| GCC / gfortran / g++  | generic ~x86_64-v3~ GCC            | ~foss/2025a~ -> GCC 14.2, microarch-tuned       |
-| CMake                 | conda-forge                        | ~CMake/3.31.3-GCCcore-14.2.0~                   |
-| meson / ninja / pkgconf | conda-forge                      | ~foss/2025a~ toolchain                          |
-| Eigen                 | ~eigen~                            | ~Eigen/3.4.0-GCCcore-14.2.0~                    |
-| OpenBLAS              | ~openblas~                         | ~OpenBLAS/0.3.29-GCC-14.2.0~                    |
-| HDF5                  | ~hdf5~                             | ~HDF5/1.14.6-gompi-2025a~                       |
-| OpenMPI / ScaLAPACK / FFTW | ~openmpi~, ~scalapack~, ~fftw~ | ~foss/2025a~                                    |
-| libhwy (Google Highway) | ~libhwy~                         | conda-forge (not in EESSI)                      |
-| google-benchmark      | ~benchmark~                        | conda-forge (not in EESSI)                      |
-| gtest                 | ~gtest~                            | conda-forge (EESSI builds with gtest but does not expose it as a consumable module) |
-| CapnProto (opt)       | ~capnproto~                        | conda-forge                                     |
-| chemfiles (opt)       | ~chemfiles~                        | conda-forge                                     |
-| rust (for cbindgen)   | ~rust~                             | conda-forge                                     |
+| Dependency                       | Source in the overlay                                           |
+|----------------------------------+-----------------------------------------------------------------|
+| GCC, g++, gfortran, OpenMPI, ScaLAPACK | the =foss= toolchain                                      |
+| CMake, Eigen, HDF5, OpenBLAS     | EESSI modules pinned in =env.sh=                                |
+| Rust (cargo, rustc)              | conda-forge, through =rust= in =[dependencies]=                 |
+| libhwy, google benchmark, gtest  | conda-forge; the manifest comments say EESSI does not ship them |
+| chemfiles, capnproto (optional)  | conda-forge                                                     |
+| Meson, Ninja, pkg-config         | not provided: they must already be on =PATH=                    |
+| libclang, cbindgen               | not provided: install them before =pixi run setup=              |
 
-The "shame list" column is deliberately short. Each row is a standing
-invitation to upstream an EasyBuild recipe against ~foss/2025a~; once
-EESSI ships a package, drop it from ~eessi/pixi.toml~.
+The =foss= toolchain of EESSI 2025a is GCC, OpenMPI, FlexiBLAS, FFTW and
+ScaLAPACK, read from =foss-2025a.eb= in the
+[[https://github.com/easybuilders/easybuild-easyconfigs/blob/main/easybuild/easyconfigs/f/foss/foss-2025a.eb][EasyBuild easyconfigs]]. It does not contain Meson, Ninja, pkg-config,
+libclang or cbindgen, and neither =eessi/pixi.toml= nor =env.sh= adds
+them. A default GPRidge configure needs Meson, Ninja, libclang and cbindgen
+(rgmin's default =highs= feature needs libclang, and anneal needs cbindgen
+0.29 or newer), so this is a gap of the overlay. Close it by putting Meson
+and Ninja on =PATH= from the host, then provide libclang and cbindgen by the
+means the [[file:../getting-started/installation.org][installation page]] lists in its Prerequisites table. In the top-level
+environments, =pixi run -e scalapack install-cbindgen= installs cbindgen into
+the environment; the overlay has no such task. FFTW is part of =foss=, but
+GPRidge's Meson files do not use it.
 
-HighFive used to be on the shame list until its conda-forge CMake
-config was found to SONAME-pin downstream binaries to conda HDF5 at
-link time, defeating the EESSI HDF5 story. GPRidge calls the
-HDF5 C API directly via ~managers/io/H5Dump.{h,cpp}~, so no HDF5
-wrapper library sits in the way.
+GPRidge calls the HDF5 C API directly in =managers/io/H5Dump.cpp=, so no HDF5
+C++ wrapper library is a dependency.
 
-* Default pixi workflow
+The packages in =[dependencies]= are the maintainers' list of gaps in the
+EESSI 2025.06 tree. Their comments say each package is missing from EESSI;
+that was not re-checked against the CVMFS tree. Drop a package from the
+manifest when EESSI ships it.
 
-Works on any Linux or macOS box with ~pixi~ installed. No privileges,
-no CVMFS mount needed.
+* Set up the CVMFS mount
 
-#+begin_src bash
-git clone https://github.com/TheochemUI/gpridge.git
-cd gpridge
+On an HPC host, the administrator mounts =/cvmfs/software.eessi.io=, and you
+skip this section. On a laptop without that mount, =eessi/scripts/bootstrap_eessi.sh=
+sets up [[https://github.com/cvmfs/cvmfsexec][cvmfsexec]], which mounts CVMFS without root. The script needs =git=,
+=curl=, =rpm2cpio= and =cpio=, and is safe to run again. It does five things:
 
-pixi install                                  # ~15 dep resolution
-pixi shell
-meson setup build -Dwith_tests=true -Duse_openblas=true -Duse_hdf5=true \
-    -Duse_highway=true -Duse_openmp=true
-meson compile -C build
-meson test -C build --print-errorlogs
-#+end_src
+- Clones cvmfsexec into =$CVMFSEXEC_DIR= (default =~/cvmfsexec=) and builds
+  its =dist/= with =./makedist -m rhel9-x86_64 default=.
+- Extracts the el9 =fuse3-libs= rpm into =dist/usr/lib64/=. The script
+  comments give the reason: Arch's libfuse3 has the SONAME =libfuse3.so.4=,
+  and the EESSI client library is linked against =libfuse3.so.3=.
+- Writes the EESSI domain key to
+  =dist/etc/cvmfs/keys/eessi.io/software.eessi.io.pub= when the file is
+  missing or holds a "404" body.
+- Writes =dist/etc/cvmfs/config.d/software.eessi.io.conf= with three
+  Stratum-1 server URLs and =CVMFS_USE_GEOAPI=yes=, when the file is missing
+  or still names the Stratum-0 server.
+- Runs a smoke test that lists =/cvmfs/software.eessi.io/versions/= and
+  sources the EESSI init script.
 
-For MPI / ScaLAPACK builds, use the ~scalapack~ feature:
-
-#+begin_src bash
-pixi shell -e scalapack
-meson setup build-scalapack -Dlinalg_backend=scalapack \
-    -Duse_openblas=true -Duse_hdf5=true -Dwith_tests=true
-meson compile -C build-scalapack
-#+end_src
-
-* EESSI overlay workflow
-
-Requires =/cvmfs/software.eessi.io= mounted. On HPC clusters the admin
-usually provides this; on a laptop, the overlay ships a one-shot
-bootstrap script (~eessi/scripts/bootstrap_eessi.sh~) that sets up
-~cvmfsexec~ mode 3 (unprivileged user-namespace fuse mount).
-
-** Arch Linux prerequisite: ~cvmfsexec~ with the el9 libfuse3 fix
-
-Arch's ~fuse3~ bumped the SONAME to ~libfuse3.so.4~ (v4 ABI); EESSI's
-RHEL9-built ~cvmfs-fuse3~ is linked against ~libfuse3.so.3~. A symlink
-does not resolve the mismatch (the SONAME in the v4 ELF overrides file
-name). Fix: extract the el9 ~fuse3-libs~ RPM into ~cvmfsexec/dist/~ so
-the bundled ~cvmfs-fuse3~ sees a real v3-ABI ~libfuse3.so.3~.
-
-The script also installs the real EESSI pub key (the default ships a
-404-body placeholder in some older ~makedist~ runs) and switches the
-server URL list from Stratum-0 (release-only) to the three published
-Stratum-1s with GeoAPI.
-
-#+begin_src bash
-cd eessi
-pixi run bootstrap-eessi          # idempotent; ~2 min first time
-#+end_src
-
-Three fixes it applies:
-
-- Extracts ~libfuse3-3.10.2-9.el9.x86_64.rpm~ AppStream package into
-  ~cvmfsexec/dist/usr/lib64/~ so the bundled ~libcvmfs_fuse3.so~
-  resolves its ~NEEDED libfuse3.so.3~.
-- Overwrites ~dist/etc/cvmfs/keys/eessi.io/software.eessi.io.pub~ with
-  the real EESSI domain key (inlined from the filesystem-layer Ansible
-  inventory).
-- Overwrites ~dist/etc/cvmfs/config.d/software.eessi.io.conf~ with the
-  three-Stratum-1 URL list and ~CVMFS_USE_GEOAPI=yes~.
-
-** Full EESSI build flow
-
-#+begin_src bash
-# One-time: build cvmfsexec + inject Arch fixes (skip on native-CVMFS hosts).
+#+begin_src bash :eval no :why needs-cvmfs-mount-and-network
 cd eessi
 pixi run bootstrap-eessi
+#+end_src
 
-# Every session: drop into an EESSI-aware shell.
+* Build and test
+
+Enter an EESSI-aware shell, then run the tasks from the =eessi/= directory.
+=pixi run= tasks source =env.sh= themselves:
+
+#+begin_src bash :eval no :why needs-cvmfs-mount
+# Once per session, on a laptop that uses cvmfsexec:
 ~/cvmfsexec/cvmfsexec -N software.eessi.io -- bash -l
 
-# Inside the cvmfsexec shell:
-cd ~/path/to/gpr_optim/eessi
-pixi shell -e dev
-
-# Verify EESSI resolved the microarch and toolchain correctly:
+# Inside that shell, in the eessi/ directory:
 pixi run probe
-# expected on x86_64/intel/haswell:
-#   EESSI subdir:   x86_64/intel/haswell
-#   gcc:            gcc (GCC) 14.2.0
-#   openblas:       0.3.29
-#   eigen3:         3.4.0
-#   hdf5:           1.14.6
-# On x86_64/amd/zen2 the subdir changes to x86_64/amd/zen2 and the same
-# tools resolve to the zen2-tuned binaries. No source edits needed.
-
-# Configure + compile + test:
 pixi run setup
 pixi run build
 pixi run test
 #+end_src
 
-~eessi/pixi.toml~'s ~[activation.env]~ sets:
+=pixi run probe= prints one line per tool. Its first lines are
+=EESSI subdir:= with the CPU subtree that EESSI chose (for example
+=x86_64/intel/haswell= or =x86_64/amd/zen2=) and =gcc:= with the compiler
+version from the =foss= toolchain. Check that the subtree is the one you
+expect before you build.
 
-- ~EESSI_VERSION=2025.06~ (CVMFS tree epoch).
-- ~EESSI_TOOLCHAIN=foss/2025a~ (GCC 14.2 + OpenBLAS + FFTW + OpenMPI + ScaLAPACK coherent bundle).
-- ~GPR_SRC=$PIXI_PROJECT_ROOT/..~ (points meson at the repo root, keeps the build tree under ~eessi/build/~).
-- ~GPR_BUILDDIR=$PIXI_PROJECT_ROOT/build~.
-- ~GPR_PREFIX=$PIXI_PROJECT_ROOT/install~.
+=pixi run setup= configures Meson with
+=-Duse_openblas=true -Duse_hdf5=true -Duse_highway=enabled -Duse_openmp=true
+-Dwith_tests=true=, the native file =nativeFiles/eessi.ini= and
+=--buildtype=debugoptimized=, into =$GPR_BUILDDIR=. =use_highway= is a Meson
+feature option, so it takes =enabled=, =disabled= or =auto=; Meson rejects
+=true=. The tasks keep the build tree in =eessi/build/= and the install prefix
+in =eessi/install/=, so neither touches the build trees of the top-level
+environments. =pixi run setup-scalapack= configures the ScaLAPACK backend
+into =eessi/build-scalapack/=. =pixi run install= installs into =$GPR_PREFIX=.
 
-Override any of them via shell env before ~pixi run~ if you need a
-different EESSI epoch, toolchain, or install prefix.
+Set =EESSI_VERSION=, =EESSI_TOOLCHAIN=, =GPR_SRC=, =GPR_BUILDDIR= or
+=GPR_PREFIX= in the shell before =pixi run= to use another EESSI tree,
+toolchain or prefix. The build downloads the Meson wraps and the Cargo
+crates the tag pins, so the host needs network access, as
+[[file:../getting-started/installation.org][Install GPRidge]] explains.
+
+** Known state of the lock file
+
+=eessi/pixi.lock= is out of date with =eessi/pixi.toml=. The command
+=pixi lock --check --manifest-path eessi/pixi.toml= ends with =lock file not
+up-to-date with the workspace= (pixi 0.84.2). Do not pass =--locked= to the
+overlay tasks; without it pixi updates the lock file.
 
 * What the overlay does at build time
 
-1. ~eessi/env.sh~ sources =/cvmfs/software.eessi.io/versions/${EESSI_VERSION}/init/bash=
-   which runs ~archdetect~ and prepends the matching microarch module
-   tree to ~$MODULEPATH~.
-2. ~module load foss/2025a~ then loads explicit GCCcore-14.2-generation
-   pins: ~OpenBLAS/0.3.29-GCC-14.2.0~, ~Eigen/3.4.0-GCCcore-14.2.0~,
-   ~HDF5/1.14.6-gompi-2025a~, ~CMake/3.31.3-GCCcore-14.2.0~. Without
-   the pins Lmod silently swaps in GCCcore-14.3-built siblings.
-3. =LD_LIBRARY_PATH= is prepended with every ~$EBROOT*~ install root's
-   ~lib~ subdir that publishes one, and with ~$EBROOTGCCCORE/lib64~ so
-   our own (non-RPATH) binaries resolve ~libstdc++.so.6~ to GCC 14.
-4. =CMAKE_PREFIX_PATH= is prepended with the EESSI install roots so
-   ~find_package(HDF5)~ etc. pick the CVMFS versions. The pixi conda
-   env (if any) is appended after, so shame-list packages stay
-   reachable but do not override EESSI.
-5. ~meson setup~ is invoked with ~--native-file nativeFiles/eessi.ini~,
-   a zero-path meson native file that just names ~gcc~, ~g++~,
-   ~gfortran~, ~cmake~, ~pkg-config~ by name -- resolved against the
-   PATH ~module load~ just prepended.
+1. =env.sh= sources =/cvmfs/software.eessi.io/versions/${EESSI_VERSION}/init/bash=,
+   which selects the CPU subtree and puts its module tree on =MODULEPATH=.
+2. =module load= loads =$EESSI_TOOLCHAIN= and then the pinned OpenBLAS,
+   Eigen, HDF5 and CMake. The comments in =env.sh= say the pins stop Lmod from
+   swapping in siblings built with a newer GCCcore.
+3. =LD_LIBRARY_PATH= gets the =lib= directories of the ScaLAPACK, FFTW, OpenMPI,
+   HDF5 and OpenBLAS install roots, and =$EBROOTGCCCORE/lib64=, in front of
+   everything else. EESSI modules leave =LD_LIBRARY_PATH= empty, and a binary
+   built here has no RPATH, so without this it would find the system or
+   compatibility-layer libstdc++.
+4. =CMAKE_PREFIX_PATH= gets the EESSI install roots first. When the pixi
+   environment is active, its prefix is appended to =PKG_CONFIG_PATH=,
+   =LD_LIBRARY_PATH= and =CMAKE_PREFIX_PATH=, after the EESSI entries, so
+   the conda-forge packages stay reachable but do not override EESSI.
+5. =meson setup= runs with =--native-file nativeFiles/eessi.ini=. The file
+   names =gcc=, =g++=, =gfortran=, =cmake= and =pkg-config= without paths, so
+   Meson resolves them against the =PATH= that =module load= set up, and it
+   sets =cpp_std= to =c++20=.
 
-* Verifying "all deps from EESSI" on the built binary
+* Check which libraries the binary uses
 
-#+begin_src bash
+After a build, list the libraries =gprd= resolves:
+
+#+begin_src bash :eval no :why needs-cvmfs-mount
 ldd eessi/build/gprd | grep -E 'openblas|hdf5|libstdc\+\+|libgomp|libgfortran'
-# expected under the overlay, all from /cvmfs:
-#   libstdc++.so.6 -> .../GCCcore-14.2.0/lib64/libstdc++.so.6
-#   libopenblas.so.0 -> .../OpenBLAS/0.3.29-GCC-14.2.0/lib/libopenblas.so.0
-#   libhdf5.so.310 -> .../HDF5/1.14.6-gompi-2025a/lib/libhdf5.so.310
-#   libgomp.so.1 -> .../GCCcore-14.2.0/lib64/libgomp.so.1
-#   libgfortran.so.5 -> .../GCCcore-14.2.0/lib64/libgfortran.so.5
-# libhwy.so.1 and aws-c-* stay in .pixi/envs/default/lib/ (shame list).
 #+end_src
 
-If ~libhdf5~ or ~libopenblas~ resolves back to =.pixi/envs/default/lib=,
-either ~env.sh~ was not sourced or a conda HDF5/OpenBLAS is shadowing
-EESSI. Rerun ~pixi run probe~ to surface the mismatch.
+Under the overlay, each of those paths starts with =/cvmfs/software.eessi.io=.
+=libhwy= is the exception that you expect in the pixi environment, because it
+comes from conda-forge. If =libhdf5= or =libopenblas= resolves into
+=.pixi/envs/=, either =env.sh= was not sourced or a conda-forge HDF5 or
+OpenBLAS shadows the EESSI one. Run =pixi run probe= to see the mismatch.
 
-* When the overlay helps and when it doesn't
+* What the repository measures
 
-The microarch advantage varies by workload. On scalar-dominated pair
-potentials (Morse, Lennard-Jones) that SSE4 already vectorises well,
-the gap between the generic conda binary and EESSI's Haswell/Zen2 tree
-is typically single-digit percent. On BLAS- or SIMD-heavy paths
-(GPR-dimer Cholesky, Highway distance kernels, FFT-heavy workloads),
-the gap is meaningful because EESSI's OpenBLAS is built with
-AVX2+FMA (Haswell) or Zen-specific kernels and is the same BLAS the
-rest of the foss/2025a tree was linked against.
+=eessi/results/bench_distance_summary.md= compares the =bench_distance=
+benchmark, built once with the overlay and once with a top-level pixi build.
+The raw Google Benchmark output is in =eessi/results/bench_distance_eessi.json=
+and =bench_distance_pixi.json=. The files record:
 
-If you are on generic hardware (cloud CI, a VM with only SSE2
-available) the overlay has nothing to offer over the conda env --
-archdetect will pick the ~x86_64/generic~ subtree and the binaries are
-indistinguishable from conda-forge's ~x86_64-v3~ build.
+- One run for each build, started at 00:41 and 00:44 on 2026-04-14, on one
+  host with 12 logical CPUs and frequency scaling enabled.
+- Five repetitions of each benchmark, and load averages of 7.4, 9.7 and 7.2
+  (EESSI) and 9.1, 9.3 and 7.4 (pixi) at the start of each run.
+- Of 13 benchmark configurations, 2 classed as "EESSI faster", 1 as "pixi
+  faster" and 10 as "noise". =scripts/bench_compare.sh= classes a row as a
+  difference only when the relative delta is at least the larger of the
+  two relative standard deviations.
 
-* Measured performance (~bench_distance~)
+One run for each side on a loaded machine does not show that either build is
+faster. The summary lists =-Duse_highway=true=, which Meson now rejects, as
+a build flag; use =enabled=.
 
-Both builds were produced with identical meson options
-(~--buildtype=release -Duse_openblas=true -Duse_hdf5=true
--Duse_highway=true -Duse_openmp=true -Dwith_tests=true~). The default
-pixi build compiles against conda-forge ~openblas~ / ~libhwy~ / ~gcc~
-x86_64-v3; the EESSI overlay resolves the same names against
-~foss/2025a~ (GCC 14.2.0, OpenBLAS/0.3.29-GCC-14.2.0,
-Eigen/3.4.0-GCCcore-14.2.0, HDF5/1.14.6-gompi-2025a) on the Haswell
-subtree.
+To repeat the comparison, build both trees as release builds with the same
+flags, then run the comparison task. The commands were not run for this page.
+Inside the cvmfsexec shell, in the =eessi/= directory:
 
-Reproduce:
+#+begin_src bash :eval no :why needs-cvmfs-mount
+bash -c 'source env.sh && meson setup build .. --reconfigure \
+    --native-file nativeFiles/eessi.ini --buildtype=release \
+    -Duse_openblas=true -Duse_hdf5=true -Duse_highway=enabled \
+    -Duse_openmp=true -Dwith_tests=true && meson compile -C build'
+#+end_src
 
-#+begin_src bash
-cd eessi
-# EESSI build (inside cvmfsexec shell):
-pixi shell -e dev
-meson setup build .. --reconfigure --native-file nativeFiles/eessi.ini \
+Then build the matching tree with a top-level environment that has a
+compiler, from the repository root, and compare. The cbindgen step is the
+one the top-level =scalapack= environment needs before a configure:
+
+#+begin_src bash :eval no :why needs-cvmfs-mount
+pixi run -e scalapack install-cbindgen
+pixi run -e scalapack bash -c 'meson setup bench-pixi-release \
     --buildtype=release -Duse_openblas=true -Duse_hdf5=true \
-    -Duse_highway=true -Duse_openmp=true -Dwith_tests=true
-meson compile -C build
-
-# Matching default-env build (outside cvmfsexec, top-level pixi):
-cd ..
-pixi run bash -c 'meson setup bench-pixi-release --wipe \
-    --buildtype=release -Duse_openblas=true -Duse_hdf5=true \
-    -Duse_highway=true -Duse_openmp=true -Dwith_tests=true \
+    -Duse_highway=enabled -Duse_openmp=true -Dwith_tests=true \
     && meson compile -C bench-pixi-release'
-
-# Side-by-side compare (inside cvmfsexec shell):
 cd eessi && pixi run bench-compare
-# Results: eessi/results/bench_distance_{eessi,pixi}.json and
-# eessi/results/bench_distance_summary.md
 #+end_src
 
-Results from a 2026-04-14 run on an Intel Haswell laptop under
-non-trivial load (the large σ-bars reflect the load, not a methodology
-flaw -- re-running on an idle box tightens them but does not change
-the qualitative story):
+The task writes =eessi/results/bench_distance_{eessi,pixi}.json= and
+=bench_distance_summary.md=, and overwrites the committed files.
 
-| benchmark                  | pixi mean ± σ [us] | EESSI mean ± σ [us] | delta     | classification |
-|----------------------------+--------------------+---------------------+-----------+----------------|
-| ~BM_dist_at/5/2/0~         |            35 ± 1  |             30 ± 5  |   +14.5%  | noise          |
-| ~BM_dist_at/10/2/0~        |            36 ± 2  |             35 ± 4  |    +3.1%  | noise          |
-| ~BM_dist_at/20/2/0~        |            30 ± 10 |             37 ± 4  |   -23.8%  | noise          |
-| ~BM_dist_at/40/2/0~        |            42 ± 5  |             37 ± 6  |   +11.4%  | noise          |
-| ~BM_dist_at/5/2/10~        |           681 ± 105|            698 ± 55 |    -2.5%  | noise          |
-| ~BM_dist_at/10/2/10~       |           708 ± 73 |            753 ± 29 |    -6.3%  | noise          |
-| ~BM_dist_at/20/2/10~       |           704 ± 40 |            679 ± 75 |    +3.5%  | noise          |
-| ~BM_dist_at/40/2/10~       |           691 ± 148|            696 ± 27 |    -0.7%  | noise          |
-| ~BM_dist_at/10/2/50~       |          3592 ± 690|           2646 ± 470|   +26.3%  | EESSI faster   |
-| ~BM_dist_at/20/2/50~       |         5969 ± 1160|          5428 ± 969 |    +9.1%  | noise          |
-| ~BM_dist_at/40/2/50~       |         6083 ± 670 |         9847 ± 3639 |   -61.9%  | pixi faster    |
-| ~BM_dist_at/10/2/200~      |        27887 ± 8176|         12420 ± 1702|   +55.5%  | EESSI faster   |
-| ~BM_dist_at/20/2/200~      |        14904 ± 1473|         16255 ± 4868|    -9.1%  | noise          |
+* Related pages
 
-"Classification" is "EESSI faster" / "pixi faster" when the mean-delta
-exceeds the larger of the two σ bars; otherwise "noise". Naming
-convention: ~BM_dist_at/<n_obs>/<n_mov>/<n_fro>~. Small configs
-(~n_fro=0~ or ~n_fro=10~) land in noise because the loop is short
-enough that CPU-clock and cache jitter dominate. Larger configs
-(~n_fro=50~ or ~n_fro=200~) exercise the distance kernel hard enough
-for the EESSI AVX2/FMA OpenBLAS to show wins (~BM_dist_at/10/2/200~
-shows +55%, ~BM_dist_at/10/2/50~ shows +26%). One outlier at
-~BM_dist_at/40/2/50~ shows pixi faster, but EESSI's σ=3639 us on that
-config is 37% of the mean -- that run hit a load spike during the
-EESSI side and is not reproducible on subsequent runs.
-
-Summary: on the workload sizes where the hot path actually matters,
-EESSI is equal-or-better; on small configs it is statistically
-indistinguishable, which is the honest outcome -- a generic-x86_64-v3
-compiler does an adequate job of the small SSE4 loops too.
-
-Raw ~benchmark --benchmark_out_format=json~ captures live in
-~eessi/results/bench_distance_{eessi,pixi}.json~ for re-analysis with
-other statistical tools.
-
-* Cross-references
-
-- In-repo overlay README: =eessi/README.md=.
+- [[file:../getting-started/installation.org][Install GPRidge]]: the other routes and the Prerequisites table.
+- [[file:hpc.org][Run on an HPC cluster]]: build on the node type that runs the program.
+- [[file:easybuild.org][Native EasyBuild installation]]: the same toolchain through an easyconfig.
+- =eessi/README.md= in the repository: the dependency table and the pitfall
+  catalogue.
