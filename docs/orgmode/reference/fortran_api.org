@@ -170,7 +170,7 @@ integer(c_int) :: use_ff_prior_mean = 0
 
 ** ~DimerReport~
 
-Outcome of a dimer search (gpr_dimer_report_t). Two fields are inputs: max_oracle_calls, a budget of oracle calls with 0 for none, and certificate_step, the Cartesian displacement of the stencil that certifies the stopped midpoint, with 0 for no certificate.
+Outcome of a dimer search (gpr_dimer_report_t). Two fields are inputs: max_oracle_calls, a budget of oracle calls that is never exceeded, with 0 for none, and certificate_step, the Cartesian displacement of the stencil that certifies the stopped midpoint, with 0 for the library step.
 
 =bind(C)=; the components follow the C struct in field order.
 
@@ -404,52 +404,52 @@ subroutine gpmodel_init(self, config, atoms, ierr)
 
 *** ~%train~
 
-Train model on observations
+Train model on observations. R and G hold n_obs * n_coords values, E holds n_obs; a shorter array is refused with GPR_ERR_INVALID_ARG.
 
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpmodel_train(self, R, E, G, n_obs, n_coords, ierr)
   class(GPModel), intent(inout) :: self
-  real(c_double), intent(in) :: R(*), E(*), G(*)
+  real(c_double), intent(in), contiguous :: R(:), E(:), G(:)
   integer, intent(in) :: n_obs, n_coords
   integer, intent(out), optional :: ierr
 #+end_src
 
 *** ~%update~
 
-Add observations and retrain
+Add observations and retrain. The array extents are checked as in train.
 
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpmodel_update(self, R, E, G, n_new, n_coords, ierr)
   class(GPModel), intent(inout) :: self
-  real(c_double), intent(in) :: R(*), E(*), G(*)
+  real(c_double), intent(in), contiguous :: R(:), E(:), G(:)
   integer, intent(in) :: n_new, n_coords
   integer, intent(out), optional :: ierr
 #+end_src
 
 *** ~%predict~
 
-Predict energy and gradient at a query point
+Predict energy and gradient at a query point. R_query and G_out hold n_coords values.
 
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpmodel_predict(self, R_query, E_out, G_out, n_coords, ierr)
   class(GPModel), intent(inout) :: self
-  real(c_double), intent(in) :: R_query(*)
+  real(c_double), intent(in), contiguous :: R_query(:)
   real(c_double), intent(out) :: E_out
-  real(c_double), intent(out) :: G_out(*)
+  real(c_double), intent(out), contiguous :: G_out(:)
   integer, intent(in) :: n_coords
   integer, intent(out), optional :: ierr
 #+end_src
 
 *** ~%predict_variance~
 
-Predict variance at a query point
+Predict variance at a query point. R_query and var_G hold n_coords values.
 
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpmodel_predict_variance(self, R_query, var_E, var_G, n_coords, ierr)
   class(GPModel), intent(inout) :: self
-  real(c_double), intent(in) :: R_query(*)
+  real(c_double), intent(in), contiguous :: R_query(:)
   real(c_double), intent(out) :: var_E
-  real(c_double), intent(out) :: var_G(*)
+  real(c_double), intent(out), contiguous :: var_G(:)
   integer, intent(in) :: n_coords
   integer, intent(out), optional :: ierr
 #+end_src
@@ -461,8 +461,9 @@ Predict energy, gradient and their variances at a query point No INTENT on the o
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpmodel_predict_full(self, R_query, E_out, G_out, var_E, var_G, n_coords, ierr)
   class(GPModel), intent(inout) :: self
-  real(c_double), intent(in) :: R_query(*)
-  real(c_double) :: E_out, G_out(*), var_E, var_G(*)
+  real(c_double), intent(in), contiguous :: R_query(:)
+  real(c_double) :: E_out, var_E
+  real(c_double), contiguous :: G_out(:), var_G(:)
   integer, intent(in) :: n_coords
   integer, intent(out), optional :: ierr
 #+end_src
@@ -474,8 +475,8 @@ Predict at n_queries points stored one after another in R_queries. var_E (n_quer
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpmodel_predict_batch(self, R_queries, E_out, G_out, n_queries, n_coords, ierr, var_E, var_G)
   class(GPModel), intent(inout) :: self
-  real(c_double), intent(in) :: R_queries(*)
-  real(c_double) :: E_out(*), G_out(*)
+  real(c_double), intent(in), contiguous :: R_queries(:)
+  real(c_double), contiguous :: E_out(:), G_out(:)
   integer, intent(in) :: n_queries, n_coords
   integer, intent(out), optional :: ierr
   real(c_double), intent(inout), optional, target, contiguous :: var_E(:)
@@ -504,23 +505,23 @@ function gpmodel_n_lengthscales(self) result(n)
 
 *** ~%get_lengthscales~
 
-Get lengthscale values
+Get lengthscale values. out must hold n_lengthscales() values; a shorter array is refused with GPR_ERR_INVALID_ARG.
 
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpmodel_get_lengthscales(self, out, ierr)
   class(GPModel), intent(in) :: self
-  real(c_double), intent(out) :: out(*)
+  real(c_double), intent(out), contiguous :: out(:)
   integer, intent(out), optional :: ierr
 #+end_src
 
 *** ~%set_lengthscales~
 
-Set lengthscale values
+Set lengthscale values. values must hold n values.
 
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpmodel_set_lengthscales(self, values, n, ierr)
   class(GPModel), intent(inout) :: self
-  real(c_double), intent(in) :: values(*)
+  real(c_double), intent(in), contiguous :: values(:)
   integer, intent(in) :: n
   integer, intent(out), optional :: ierr
 #+end_src
@@ -695,7 +696,7 @@ subroutine neb_image_energy(self, idx, energy, ierr)
 subroutine neb_image_positions(self, idx, positions, n_coords, ierr)
   class(NEBResult), intent(in) :: self
   integer, intent(in) :: idx, n_coords
-  real(c_double), intent(out) :: positions(*)
+  real(c_double), intent(out), contiguous :: positions(:)
   integer, intent(out), optional :: ierr
 #+end_src
 
@@ -787,13 +788,13 @@ end subroutine
 
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpr_force_interface(n_atoms, positions, atomic_nrs, forces, &
-    energy, variance, box, user_data) bind(C)
+    energy, energy_noise_rms, box, user_data) bind(C)
   integer(c_long), value :: n_atoms
   real(c_double), intent(in) :: positions(3 * n_atoms)
   integer(c_int), intent(in) :: atomic_nrs(n_atoms)
   real(c_double), intent(out) :: forces(3 * n_atoms)
   real(c_double), intent(out) :: energy
-  type(c_ptr), value :: variance, box, user_data
+  type(c_ptr), value :: energy_noise_rms, box, user_data
 end subroutine
 #+end_src
 
@@ -805,11 +806,11 @@ Lennard-Jones energy and gradient
 
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpr_lj_energy(x, n_atoms, epsilon, sigma, energy, gradient, ierr)
-  real(c_double), intent(in) :: x(*)
+  real(c_double), intent(in), contiguous :: x(:)
   integer, intent(in) :: n_atoms
   real(c_double), intent(in) :: epsilon, sigma
   real(c_double), intent(out) :: energy
-  real(c_double), intent(out) :: gradient(*)
+  real(c_double), intent(out), contiguous :: gradient(:)
   integer, intent(out), optional :: ierr
 #+end_src
 
@@ -1056,7 +1057,7 @@ subroutine gpr_dimer_search(force, atoms, R_init, orient_init, config, R_saddle,
 
 ** ~gpr_minimize~
 
-GP-accelerated minimization from R_init. The first failed oracle evaluation ends the run with GPR_ERR_ORACLE.
+GP-accelerated minimization from R_init. R_final, E_final and G_final are an oracle evaluation; converged is true when its gradient norm is below conv_tol. The first failed oracle evaluation ends the run with GPR_ERR_ORACLE.
 
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpr_minimize(oracle, R_init, atoms, config, R_final, E_final, converged, n_oracle_calls, stat, errmsg, G_final, user_data)
@@ -1322,7 +1323,7 @@ function gpr_periodic_band_config_defaults() result(config)
 | Name | Value |
 |------+-------|
 | ~GPR_C_ABI_MAJOR~ | 1 |
-| ~GPR_C_ABI_MINOR~ | 9 |
+| ~GPR_C_ABI_MINOR~ | 11 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 
@@ -1340,6 +1341,7 @@ function gpr_periodic_band_config_defaults() result(config)
 | ~GPR_DIMER_STOP_ORACLE_BUDGET~ | 9 |
 | ~GPR_DIMER_STOP_INVALID_PARAMETERS~ | 10 |
 | ~GPR_DIMER_STOP_MEASURED_INDEX_ZERO~ | 11 |
+| ~GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP~ | 12 |
 
 ** How a NEB converged (gpr_neb_status_t)
 

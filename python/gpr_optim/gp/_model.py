@@ -60,7 +60,9 @@ class Prediction:
 
 
 def _rff_feature_count(value: int | str) -> int:
-    """Return the integer sentinel. ``"auto"`` and -1 both mean automatic."""
+    """Return the integer sentinel (-1 for ``"auto"``, else count >= 0)."""
+    if isinstance(value, bool):
+        raise ValueError("rff_features must be a non-negative int or 'auto'")
     if isinstance(value, str):
         if value != "auto":
             raise ValueError(
@@ -104,7 +106,8 @@ class GaussianProcess(_CALC_BASE):
         gradient noise, so the random-feature error cannot move a
         converged / not-converged decision outside the band already
         blurred by one gradient-noise standard deviation. The energy
-        tolerance scales by the same fraction. Ignored for a fixed count.
+        tolerance scales the energy-noise standard deviation by the same
+        force-tolerance-to-gradient-noise ratio. Ignored for a fixed count.
     hyperparameters : {"scg", "inla"}, default "scg"
         Hyperparameter optimization mode.
     template_atoms : ase.Atoms, optional
@@ -144,6 +147,12 @@ class GaussianProcess(_CALC_BASE):
         from gpr_optim._api import default_gpr_parameters
 
         rff_count = _rff_feature_count(rff_features)
+        rff_fraction = float(rff_force_tol_fraction)
+        if not 0.0 <= rff_fraction < 1.0:
+            raise ValueError(
+                "rff_force_tol_fraction must be in [0, 1), "
+                f"got {rff_force_tol_fraction}"
+            )
         hopt = hyperparameters.lower().replace("_", "-")
         if chain is not None and (
             uncertainty is not None
@@ -151,7 +160,7 @@ class GaussianProcess(_CALC_BASE):
             or psis is not None
             or not psis_deterministic
             or rff_count != 0
-            or rff_force_tol_fraction != 0.0
+            or rff_fraction != 0.0
             or hopt != "scg"
         ):
             raise ValueError(
@@ -165,7 +174,7 @@ class GaussianProcess(_CALC_BASE):
             psis=psis,
             psis_deterministic=psis_deterministic,
             rff_features=rff_count,
-            rff_force_tol_fraction=rff_force_tol_fraction,
+            rff_force_tol_fraction=rff_fraction,
             hyperparameters=hyperparameters,
         )
         self._gpr_params = gpr_params or default_gpr_parameters()

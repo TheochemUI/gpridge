@@ -11,20 +11,25 @@ potential energy surfaces
 [![img](https://github.com/TheochemUI/gpridge/actions/workflows/c-cpp.yml/badge.svg)](https://github.com/TheochemUI/gpridge/actions/workflows/c-cpp.yml)
 [![img](https://github.com/TheochemUI/gpridge/actions/workflows/docbuilder.yml/badge.svg)](https://github.com/TheochemUI/gpridge/actions/workflows/docbuilder.yml)
 
+GPRidge is a C++ library, command-line suite and Python package (`gpr_optim`)
+that uses Gaussian process regression to reduce the number of energy and
+gradient evaluations in a minimum energy path or first-order saddle point
+search on a potential energy surface. Each evaluation by an
+electronic-structure program or by machine-learned potentials adds an energy
+and its gradient to a Gaussian process surrogate; the nudged elastic band
+(NEB) path calculation and the dimer method saddle refinement move on that
+surrogate between oracle calls and can share one observation set.
+
 
 # About
 
 A chemical reaction follows a path between two minima of a potential energy
-surface. The highest point on the lowest-energy path is a first-order saddle
-point, and its energy sets the reaction barrier. Finding the path and the
-saddle point takes many evaluations of the energy and its gradient, and each
-evaluation can be an electronic-structure or machine-learned-potential
-calculation. GPRidge reduces that count. It fits a Gaussian process (GP) to
-every energy and gradient that the true potential, the oracle, has returned,
-moves the search on the GP surface, and calls the oracle again only where the
-GP cannot be trusted or a result has to be confirmed. A nudged-elastic-band
-(NEB) path search and a dimer saddle refinement can share one set of
-observations.
+surface, and the highest point on the minimum energy path is a first-order
+saddle point whose energy sets the reaction barrier. Rather than evaluating
+the true potential (the oracle) at every optimizer step, GPRidge fits a
+Gaussian process (GP) to the energies and gradients already observed, moves
+the search on the GP surface inside a trust region, and calls the oracle again
+only where the GP cannot be trusted or a candidate result has to be confirmed.
 
 GPRidge has three interfaces:
 
@@ -99,11 +104,15 @@ and a
 
 # Documentation
 
-The documentation sources are under `docs/orgmode/`, and
+The published site is at
+[theochemui.github.io/gpridge](https://theochemui.github.io/gpridge/). The
+documentation sources are under `docs/orgmode/`, and
 [the index](https://github.com/TheochemUI/gpridge/blob/develop/docs/orgmode/index.org)
 lists the tutorials, how-to guides, explanations and references. The Sphinx
 site is built with `pixi run -e docs docbld` and served with
 `pixi run -e docs srv_docs`.
+The [development quick reference](https://github.com/TheochemUI/gpridge/blob/develop/docs/maintainer/development.md) lists build commands, source paths and
+compatibility checks.
 
 
 # Citation

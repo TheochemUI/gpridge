@@ -31,6 +31,14 @@ public:
     ~LogManager() { }
 
     /**
+     * @brief Switch the log on or off. A log starts enabled. A disabled log
+     * discards what is written to it.
+     */
+    inline void setEnabled(bool enabled) noexcept { enabled_ = enabled; }
+
+    [[nodiscard]] inline bool enabled() const noexcept { return enabled_; }
+
+    /**
      * @brief Writes data to the log.
      * @param data Data.
      * @return Reference to \e this.
@@ -38,6 +46,7 @@ public:
     template <typename T>
     inline LogManager& operator<<(const T& data)
     {
+        if (!enabled_) return *this;
 #ifdef GPR_LINALG_SCALAPACK
         int rank = 0;
         int init = 0;
@@ -48,6 +57,9 @@ public:
         std::clog << data;
         return *this;
     }
+
+private:
+    bool enabled_ = true;
 };
 
 } /* namespace io */

@@ -337,7 +337,7 @@ def run_dimer(
 
         - ``dimer.get_final_energy()``
         - ``dimer.get_final_coord_of_mid_point()``
-        - ``dimer.get_final_force_at_mid_point()``
+        - ``dimer.get_final_gradient_at_mid_point()``
         - ``dimer.get_final_curvature()``
         - ``dimer.get_total_force_calls()``
         - ``dimer.get_iterations()``

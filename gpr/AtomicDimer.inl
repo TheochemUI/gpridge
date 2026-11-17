@@ -55,14 +55,19 @@ inline double AtomicDimer::calculateCurvature(
     return curvature;
 }
 
+inline Eigen::VectorXd AtomicDimer::getFinalGradientAtMidPoint() const
+{
+    Eigen::VectorXd gradient(middle_point_final.G.cols());
+
+    for (gpr::Index_t n = 0; n < gradient.rows(); ++n)
+        gradient(n) = middle_point_final.G(0, n);
+
+    return gradient;
+}
+
 inline Eigen::VectorXd AtomicDimer::getFinalForceAtMidPoint() const
 {
-    Eigen::VectorXd force(middle_point_final.G.cols());
-
-    for (gpr::Index_t n = 0; n < force.rows(); ++n)
-        force(n) = middle_point_final.G(0, n);
-
-    return force;
+    return getFinalGradientAtMidPoint();
 }
 
 inline double AtomicDimer::getFinalForceNormForConvergence() const

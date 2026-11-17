@@ -12,7 +12,7 @@ that keeps the historical ``GPNEB(...).run()`` API.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, List, Sequence
+from typing import Any, List, Optional, Sequence
 
 import numpy as np
 
@@ -48,10 +48,16 @@ class GPNEB(ObservableDriver):
     seed : int, default 42
         Random seed of the search.
     use_idpp : bool, default True
-        Stored as an attribute and not used by the search. The band that is
-        searched is the one in ``images``, and ``prepare`` sets
-        ``GPNEBConfig.use_idpp`` to ``False``. Choose the initial path with
-        :meth:`interpolate` or ``from_endpoints(path_method=...)``.
+        Lets the session seed the band with an IDPP-family path. It applies
+        where the session builds the interior images: :meth:`interpolate`
+        and ``from_endpoints`` or ``from_matters`` without an explicit
+        ``method`` or ``path_method`` use ``"idpp"`` when it is ``True`` and
+        ``"linear"`` when it is ``False``. Naming an IDPP-family method
+        (``"idpp"``, ``"idpp_collective"``, ``"sidpp"`` or
+        ``"sidpp_geodesic"``) together with ``use_idpp=False`` raises
+        ``ValueError``. The constructor takes ``images`` as given and
+        searches that band, so ``prepare`` sets ``GPNEBConfig.use_idpp`` to
+        ``False`` whatever this argument says.
     verbose : bool, default True
         Write the C++ progress report to standard error.
     acquisition : str, default "ucb"
@@ -112,9 +118,9 @@ class GPNEB(ObservableDriver):
     theta_shift_skip_auto : bool, default False
         Use the GP optimiser's displacement tolerance as the stationarity
         threshold.
-    logfile : str, file-like or None
-        One line per oracle call. A string is a file name and ``"-"`` is
-        standard output. A :class:`pathlib.Path` is not converted.
+    logfile : str, os.PathLike, file-like or None
+        One line per oracle call. A string or path-like object is a file
+        name and ``"-"`` is standard output.
     trajectory : str, os.PathLike, file-like or None
         A file name opens a readcon trajectory with every oracle-evaluated
         geometry, its energy and its forces, which needs the ``readcon``
@@ -321,9 +327,15 @@ class GPNEB(ObservableDriver):
         """Number of images between the two endpoints."""
         return len(self.images) - 2
 
-    def interpolate(self, method: str = "idpp") -> None:
-        """C++ path-init step (nanobind free functions)."""
+    def interpolate(self, method: Optional[str] = None) -> None:
+        """C++ path-init step (nanobind free functions).
+
+        ``method=None`` uses ``"idpp"``, or ``"linear"`` when ``use_idpp`` is
+        ``False``. Naming an IDPP-family method with ``use_idpp=False``
+        raises ``ValueError``.
+        """
         self._session.images = self.images
+        self._session.use_idpp = bool(self.use_idpp)
         self._session.interpolate(method)
 
     def _initial_path_matrix(self):

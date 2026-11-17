@@ -96,13 +96,15 @@ Its basic callable is =ForceFn=:
 
 #+begin_src cpp :eval no :why fragment
 void(long N, const double* R, const int* atomicNrs,
-     double* F, double* U, double* variance, const double* box)
+     double* F, double* U, double* energy_noise_rms, const double* box)
 #+end_src
 
 =R= and =F= hold 3N values atom by atom, =atomicNrs= holds N atomic
-numbers, =U= receives the energy, and =box= is a 3x3 cell, row-major. The
-wrapper passes the =variance= slot on as the energy-noise channel
-(=energy_noise_rms=). The header defines more callable types. A batch setter adds a batch
+numbers, =U= receives the energy, and =box= is a 3x3 cell, row-major.
+=energy_noise_rms= receives the root-mean-square noise on the energy, a
+standard deviation in eV and not a variance, and may be left untouched when the
+potential is noise-free. The slot was called =variance= before; the type is
+unchanged, so existing callbacks keep working. The header defines more callable types. A batch setter adds a batch
 form to a wrapper that already has the single-system form:
 
 | Callable                         | Differs from =ForceFn= by                         | Built with                                     |
@@ -213,9 +215,10 @@ assert forces.shape == (len(atoms), 3)
 
 * Remote potentials
 
-=PotentialWrapper::from_rpc_client(PotClient*)= is declared in
-=gpr/potentials/PotentialWrapper.h= when the library is built with
-=USE_CAPNP=. No source file defines it, so a call fails at link time.
-Neither driver has an option that connects to a potential server. To use a
+=PotentialWrapper= has no factory for a potential server: a
+=from_rpc_client(PotClient*)= that was declared in
+=gpr/potentials/PotentialWrapper.h= was never defined, so a call failed at link
+time, and the declaration has been removed. Neither driver has an option that
+connects to a potential server. To use a
 potential that runs elsewhere today, write a callback that talks to it and
 pass that callback to one of the wrappers above.

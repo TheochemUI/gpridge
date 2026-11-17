@@ -23,6 +23,32 @@ from gpr_optim.baker_board import (
 )
 
 
+_FORCE_NORMS = ("l2", "linf", "max_force_on_atom")
+
+
+def _resolve_force_norm(norm: Any) -> Optional[int]:
+    """The ``ConvergenceNorm`` integer for a name, enum member or integer.
+
+    ``None`` stays ``None``, which leaves the dimer on its default L2 norm.
+    """
+    if norm is None:
+        return None
+    if isinstance(norm, str):
+        name = norm.strip().lower()
+        if name not in _FORCE_NORMS:
+            raise ValueError(
+                f"convergence_force_norm must be one of {', '.join(_FORCE_NORMS)}; "
+                f"got {norm!r}"
+            )
+        return _FORCE_NORMS.index(name)
+    value = int(norm)
+    if not 0 <= value < len(_FORCE_NORMS):
+        raise ValueError(
+            f"convergence_force_norm must be a ConvergenceNorm value; got {norm!r}"
+        )
+    return value
+
+
 def _frozen_indices(atoms) -> list[int]:
     """Indices ASE fixes with :class:`ase.constraints.FixAtoms`.
 
@@ -76,17 +102,23 @@ class GPDimer(ObservableDriver):
         Seed of the random generator that draws the default orientation.
     verbose : bool, default True
         Selects the C++ report level, 1 for ``True`` and 0 for ``False``. The
-        report goes to standard error. Level 0 is shorter but does not
-        silence it.
+        report goes to standard error, and level 0 writes none of it. The
+        one-shot diagnostics that the library prints with ``fprintf`` (the
+        ``[hssvd]`` conditioning line) are not part of that report.
+    convergence_force_norm : {"l2", "linf", "max_force_on_atom"}, optional
+        Norm of the midpoint force that ``fmax`` is compared with. The
+        default ``None`` keeps the L2 norm of the whole force vector.
+        ``"linf"`` is the largest absolute component and
+        ``"max_force_on_atom"`` the largest per-atom force magnitude. A
+        :class:`~gpr_optim._core.ConvergenceNorm` member is accepted too.
     model_profile : str or GPModelProfile or None
         Forwarded to the dimer's GP with ``set_model_profile``. The default
         ``None`` keeps the library profile. ``"gprd_zbl"`` is the profile
         the Baker-24 board runs use.
-    logfile : str, file-like or None
+    logfile : str, os.PathLike, file-like or None
         One line per oracle call, as an ASE optimizer logs its steps. A
-        string is a file name and ``"-"`` is standard output. Only a string,
-        ``"-"`` or an object with ``write`` is accepted; a
-        :class:`pathlib.Path` is not converted.
+        string or path-like object is a file name and ``"-"`` is standard
+        output. An object with ``write`` is used as is.
     trajectory : str, os.PathLike, file-like or None
         A file name opens a readcon trajectory that receives every
         oracle-evaluated geometry with its energy and forces, which needs
@@ -117,6 +149,7 @@ class GPDimer(ObservableDriver):
         model_profile: Any = None,
         logfile: Any = None,
         trajectory: Any = None,
+        convergence_force_norm: Any = None,
     ):
         self.atoms = atoms.copy()
         """Working copy of the start geometry. After :meth:`run` it holds the
@@ -129,6 +162,7 @@ class GPDimer(ObservableDriver):
         self.seed = int(seed)
         self.verbose = bool(verbose)
         self.model_profile = model_profile
+        self.convergence_force_norm = _resolve_force_norm(convergence_force_norm)
 
         n_atoms = len(self.atoms)
         frozen = _frozen_indices(self.atoms)
@@ -145,9 +179,10 @@ class GPDimer(ObservableDriver):
         """Initial orientation, shape ``(n_atoms, 3)``."""
 
         self.converged = False
-        """True when the force criterion ``fmax`` was met. It is not a check
-        of the curvature; read :attr:`termination_reason` and the final
-        geometry before treating the result as a saddle point."""
+        """True when the true force at the final midpoint met ``fmax`` and
+        the index stencil measured there found exactly one negative mode. A
+        force stop the stencil does not certify reports False with
+        :attr:`termination_reason` ``"uncertified_force_stop"``."""
         self.oracle_calls = 0
         """Evaluations of the true potential made by :meth:`run`. The
         surrogate is not counted."""
@@ -200,23 +235,24 @@ class GPDimer(ObservableDriver):
         ----------
         fmax : float, default 0.05
             Force criterion in eV/Angstrom: the search stops as converged when
-            the L2 norm of the force on the dimer midpoint is below it.
+            the norm of the force on the dimer midpoint, the L2 norm unless
+            ``convergence_force_norm`` selects another, is below it.
         steps : int, default 200
             Limit on the outer relaxation phases, the alternations between the
             surrogate and the oracle.
         max_oracle_calls : int, optional
-            Limit on evaluations of the true potential. The search checks it
-            between phases, not before each call, so :attr:`oracle_calls` can
-            end above it.
+            Limit on evaluations of the true potential, the index stencil
+            included. The search stops before a call that would exceed it, so
+            :attr:`oracle_calls` never ends above it.
 
         Returns
         -------
         converged : bool
-            ``True`` when the force criterion was met. Otherwise the search hit
-            a limit or another stopping rule, and :attr:`termination_reason`
-            names the cause. ``True`` does not check the curvature: a
-            zero-force stationary point that is not a saddle can also report
-            ``True``.
+            ``True`` when the true force criterion was met and the index
+            stencil at that midpoint measured one negative mode. Otherwise the
+            search hit a limit or another stopping rule, and
+            :attr:`termination_reason` names the cause; a zero-force point
+            that is not a saddle reports ``"uncertified_force_stop"``.
         """
         from gpr_optim._core import (
             AtomicDimer,
@@ -234,6 +270,8 @@ class GPDimer(ObservableDriver):
         # the settings gprd runs with.
         params.update(canonical_dimer_parameters(1 if self.verbose else 0))
         params["T_dimer"] = float(fmax)
+        if self.convergence_force_norm is not None:
+            params["convergence_force_norm"] = self.convergence_force_norm
         params["num_bigiter"] = int(steps)
         params["sigma2"] = 1e-7
         params["jitter_sigma2"] = 0.0
