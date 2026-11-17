@@ -124,7 +124,7 @@ struct HyperparameterOptimization {
 
 # --- Ancillary Modules ---
 struct Pruning {
-  usePrune @0 :Bool;
+  usePrune @0 :Bool; # Deprecated compatibility field; true is ignored with a warning.
   pruneBegin @1 :Int32;
   pruneNVals @2 :Int32;
   pruneThreshold @3 :Float64;

@@ -97,7 +97,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--gp-ls-seed-chemical-floor <BOOL>` | bool | `false` | Seed each pair-type length scale no shorter than the descriptor scale of its covalent radii; a supplied-seed cluster of rows spans far less than one length scale and its spread seeds a collapsed kernel. |
 | `--gp-prior-mean-statistic <mean\|max>` | choice | `mean` | Statistic of the residual training energies the GP reverts to away from its data. |
 | `--gp-variance-convention <NAME>` | string | `latent` | Reported posterior variance: latent (nugget-free, every backend agrees) or predictive (classic, nugget included); default latent. |
-| `--gp-model-profile <NAME>` | string | `extended` | One of chemgp (or chem_gp, CHEMGP), gprd_zbl (or gprd-zbl, GPRD_ZBL, zbl); any other value falls back to extended. |
+| `--gp-model-profile <NAME>` | string | `extended` | One of chemgp (or chem_gp, CHEMGP), gprd_zbl (or gprd-zbl, GPRD_ZBL, zbl), or extended (or EXTENDED). Unknown values exit with an error. |
 | `--gp-hssvd [<BOOL>]` | bool | `true` | Use the HS-SVD stable-basis GP solver. A bare flag means true; the shared boolean vocabulary selects true or false. |
 | `--gp-hssvd-objective-contractions [<BOOL>]` | bool | `true` | Use HS-SVD contractions in the hyperparameter objective. |
 | `--gp-hssvd-dual-chop-tol <TOL>` | float | `1e-6` | Spectrum-rank truncation tolerance for the dual HS-SVD basis. |

@@ -1046,8 +1046,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "Force --seed-full-chain off without taking a value."},
     {"GP model", "--gp-model-profile <profile>",
      "One of chemgp (or chem_gp, CHEMGP), gprd_zbl (or gprd-zbl, "
-     "GPRD_ZBL, zbl); any other value falls back to extended. Default "
-     "extended."},
+     "GPRD_ZBL, zbl), or extended (or EXTENDED). Unknown values exit "
+     "with an error. Default extended."},
     {"GP model", "--gp-zbl-prior-mean <bool>",
      "Use the switched ZBL residual prior mean. Default false."},
     {"GP model", "--gp-ff-prior-mean <bool>",

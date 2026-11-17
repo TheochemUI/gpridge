@@ -679,12 +679,14 @@ TEST(GprnCliTest, HelpTableContainsNoStaleUnitsFormatsOrUnsourcedNumbers)
     for (const char* stale:
          {"threaded BLAS", "outer iterations. Default 50", "spec-v2",
           "con-v2", "about 91%", "about five points", "112 vs 29",
-          "112 of 136"}) {
+          "112 of 136", "falls back to extended"}) {
         EXPECT_EQ(help.find(stale), std::string::npos) << stale;
     }
     EXPECT_NE(help.find("appended training rows. Default 50"),
               std::string::npos);
     EXPECT_NE(help.find("multi-frame readcon spec-v3"), std::string::npos);
+    EXPECT_NE(help.find("Unknown values exit with an error"),
+              std::string::npos);
 }
 
 TEST(GprnCliTest, KappaMaxHelpDoesNotClaimZeroDisablesCap)
