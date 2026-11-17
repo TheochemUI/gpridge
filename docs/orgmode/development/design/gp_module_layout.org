@@ -3,7 +3,7 @@
 
 *Status:* implemented. This page describes the files under =gpr/ml/gp/= as they are in the source tree.
 
-The class =gpr::GaussianProcessRegression= is declared once, in =gpr/ml/GaussianProcessRegression.h=, and defined across 19 translation units: the core file =gpr/ml/GaussianProcessRegression.cpp= and 18 files under =gpr/ml/gp/= that hold one concern each. They share the private members of the class through the public header. Six more =.cpp= files under =gpr/ml/gp/= are standalone units that do not define the class. Meson compiles all of them.
+The class =gpr::GaussianProcessRegression= is declared once, in =gpr/ml/GaussianProcessRegression.h=, and defined across 20 translation units: the core file =gpr/ml/GaussianProcessRegression.cpp= and 19 files under =gpr/ml/gp/= that hold one concern each. They share the private members of the class through the public header. Six more =.cpp= files under =gpr/ml/gp/= are standalone units that do not define the class. Meson compiles all of them.
 
 The canonical C++ source root is =gpr/=, and the tests are under =tests/gpr/=. A second copy of =ml/=, =neb/= or the dimer code outside =gpr/= is not allowed: a parallel tree bypasses the build graph and makes source searches disagree with the code that is compiled.
 
@@ -28,6 +28,7 @@ The split by concern lets a change to one uncertainty arm or one linear-algebra 
 | =gp/BMA.cpp=                           | Bayesian model averaging arm                                  | =runBMAGrid=, =calculatePotentialBMA=, =calculateVarianceBMA=                                                    |
 | =gp/SVGD.cpp=                          | SVGD particle arm                                             | =fitSVGDFromScratch=, =calculatePotentialSVGD=, =calculateVarianceSVGD=                                          |
 | =gp/RFF.cpp=                           | Random Fourier feature arm                                    | =buildRFFModel=, =calculatePotentialRFF=, =calculateVarianceRFF=                                                 |
+| =gp/RFFSelection.cpp=                  | Held-out automatic random-feature selection                   | =selectRFFFeatures=, =planRFFFeatureValidation=, =rffFarthestPointOrder=                                         |
 | =gp/ActivePosterior.cpp=               | Posterior conditioning on a retained full posterior           | =fitActivePosterior=, =conditionActivePosterior=, =calculateActivePosteriorMean=                                 |
 | =gp/HyperparameterPosterior.cpp=       | Shared hyperparameter quadrature for local models             | =buildHyperparameterPosterior=, =conditionOnHyperparameterPosterior=                                             |
 | =gp/AtomicEnvironment.cpp=             | Atomic-environment observations                               | =fitAtomicEnvironmentModel=, =calculateAtomicEnvironmentPotential=                                               |
