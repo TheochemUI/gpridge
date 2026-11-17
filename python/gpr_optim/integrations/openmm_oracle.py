@@ -125,8 +125,14 @@ class _ContextReader:
     def masses_amu(self) -> np.ndarray:
         system = self._context.getSystem()
         count = int(system.getNumParticles())
+        masses = [system.getParticleMass(index) for index in range(count)]
         return np.array(
-            [float(system.getParticleMass(index)) for index in range(count)],
+            [
+                mass.value_in_unit(self._units.dalton)
+                if hasattr(mass, "value_in_unit")
+                else float(mass)
+                for mass in masses
+            ],
             dtype=np.float64,
         )
 
