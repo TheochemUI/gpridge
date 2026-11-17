@@ -1332,6 +1332,85 @@ TEST(ForceStopStencil, HeldColumnIsNotADifferentGeometry)
     EXPECT_LT(gpr::optim::forceStopHeldColumn(held, elsewhere), 0);
 }
 
+// A positive mode inside the coarse antisymmetry used to be left
+// unresolved. The Richardson pair along it is the certificate's rule,
+// and a positive refined bound is index 1. A second mode the coarse
+// stencil already places below minus the resolution stays higher-order.
+TEST(StencilIndex, MeasuredIndexRefinesInsideTheResolution)
+{
+    constexpr double step = 0.01;
+    // Quadratic saddle. An antisymmetric perturbation of the measured
+    // columns, larger than the soft positive curvature, is the coarse
+    // stencil's resolution. Counting that mode unresolved is the bug.
+    // The Richardson pair is taken on the surface, whose curvature is
+    // the positive one.
+    const WeakModeSurface soft(1.0e-3, 0.0, 0.0);
+    Eigen::MatrixXd columns(soft.dof, soft.dof);
+    for (Eigen::Index j = 0; j < soft.dof; ++j) {
+        Eigen::VectorXd shift = Eigen::VectorXd::Zero(soft.dof);
+        shift(j) = step;
+        columns.col(j) = (soft.gradient(soft.reference + shift) -
+                          soft.gradient(soft.reference - shift)) /
+                         (2.0 * step);
+    }
+    Eigen::MatrixXd skew = Eigen::MatrixXd::Zero(soft.dof, soft.dof);
+    skew(0, 1) = 0.01;
+    skew(1, 0) = -0.01;
+    columns += skew;
+    const auto coarse =
+        gpr::optim::analyzeStencilIndex(columns, soft.reference, soft.masses);
+    ASSERT_TRUE(coarse.valid);
+    int unresolved = 0;
+    int negative = 0;
+    for (Eigen::Index i = 0; i < coarse.curvatures.size(); ++i) {
+        const double value = coarse.curvatures(i);
+        if (value < -coarse.resolution) ++negative;
+        else if (!(value > coarse.resolution)) ++unresolved;
+    }
+    EXPECT_EQ(negative, 1);
+    EXPECT_GT(unresolved, 0) << coarse.curvatures.transpose()
+                             << " resolution " << coarse.resolution;
+    const auto gradients = [&](const Eigen::MatrixXd& points) {
+        Eigen::MatrixXd rows(points.cols(), points.rows());
+        for (Eigen::Index i = 0; i < points.cols(); ++i)
+            rows.row(i) = soft.gradient(points.col(i)).transpose();
+        return rows;
+    };
+    const auto decided = gpr::optim::decideMeasuredIndex(
+        columns, soft.reference, soft.masses, step, gradients);
+    EXPECT_TRUE(decided.first_order) << decided.negative << " "
+                                     << decided.unresolved;
+    EXPECT_FALSE(decided.higher_order);
+    EXPECT_EQ(decided.negative, 1);
+    EXPECT_EQ(decided.unresolved, 0);
+
+    const WeakModeSurface second(-0.05, 0.0, 0.0);
+    const auto second_columns = [&] {
+        Eigen::MatrixXd columns(second.dof, second.dof);
+        for (Eigen::Index j = 0; j < second.dof; ++j) {
+            Eigen::VectorXd shift = Eigen::VectorXd::Zero(second.dof);
+            shift(j) = step;
+            columns.col(j) = (second.gradient(second.reference + shift) -
+                              second.gradient(second.reference - shift)) /
+                             (2.0 * step);
+        }
+        return columns;
+    }();
+    const auto second_gradients = [&](const Eigen::MatrixXd& points) {
+        Eigen::MatrixXd rows(points.cols(), points.rows());
+        for (Eigen::Index i = 0; i < points.cols(); ++i)
+            rows.row(i) = second.gradient(points.col(i)).transpose();
+        return rows;
+    };
+    const auto kept = gpr::optim::decideMeasuredIndex(
+        second_columns, second.reference, second.masses, step,
+        second_gradients);
+    EXPECT_FALSE(kept.first_order);
+    EXPECT_TRUE(kept.higher_order);
+    EXPECT_GE(kept.negative, 2);
+    EXPECT_EQ(kept.unresolved, 0);
+}
+
 TEST(ForceStopStencil, OciNebCertifiesOnRequest)
 {
     const auto dimer = requestedPlan(gpr::optim::SaddleSearchFamily::Dimer);

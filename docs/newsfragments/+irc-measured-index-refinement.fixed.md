@@ -1,0 +1,1 @@
+The measured IRC saddle index no longer treats a mode inside the coarse stencil resolution as a finished unresolved result. Those modes are refined by the same Richardson pair the stencil certificate already uses. A second negative mode that the coarse stencil resolves, or that the refinement places below its truncation error, stays higher-order.
