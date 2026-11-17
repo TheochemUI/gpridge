@@ -1,0 +1,59 @@
+#+TITLE: R and Julia bindings
+#+OPTIONS: toc:nil num:nil
+
+#+begin_export rst
+R and Julia bindings
+====================
+#+end_export
+
+The packages in =r/gpridge= and =julia/GPRidge.jl= wrap the installed
+=libgpr_optim= C API. Build that library and select its development prefix
+as described in [[file:../../howto/native_packages.org][Native packages]]. The
+commands below run from the GPRidge checkout.
+
+* R
+
+R and its development tools are required. The package's =configure=
+script gets headers and link flags from =pkg-config gpr_optim=. On Linux,
+make the selected library directory visible before installing and loading
+the package:
+
+#+begin_src bash
+gpr_libdir=$(pkg-config --variable=libdir gpr_optim)
+export LD_LIBRARY_PATH="$gpr_libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+R CMD INSTALL r/gpridge
+R -q -e 'library(gpridge); abi_check(); gpr_version()'
+#+end_src
+
+Loading the package checks ABI compatibility. The final call prints the
+loaded native version. Native failures raise =gpridge_error=, whose
+=message=, =status= and =status_name= retain the C error information.
+The oracle for a band returns =list(energy=..., gradient=...)=; the dimer
+force callback returns =list(energy=..., forces=...)=. A gradient is
+=dE/dR= and a force is its negative. Use one consistent energy and length
+unit throughout the oracle, positions and tolerances.
+
+* Julia
+
+The Julia package locates the native library through pkg-config. This
+command installs its Julia test dependencies and runs the supplied tests:
+
+#+begin_src bash
+julia --project=julia/GPRidge.jl -e 'using Pkg; Pkg.test()'
+#+end_src
+
+The tests cover the GP model, band and dimer searches, native errors and
+struct layout. A passing run reports successful test sets. To select a
+specific installed library, set =GPR_OPTIM_LIBRARY= to its absolute path
+before loading =GPRidge=; the path does not replace the library's runtime
+dependencies.
+
+#+begin_src bash
+export GPR_OPTIM_LIBRARY=/path/to/installation/lib/libgpr_optim.so
+julia --project=julia/GPRidge.jl -e 'using GPRidge; println(GPRidge.version())'
+#+end_src
+
+Use the platform's shared-library filename on macOS or Windows. Julia
+native handles have finalizers; retain their owning objects while a call
+uses them. Do not share one model, atoms descriptor or result handle
+between simultaneous operations.
