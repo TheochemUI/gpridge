@@ -70,7 +70,9 @@ class ContributorGuideTest(unittest.TestCase):
             text,
         ):
             env_name, cmd_name = match.groups()
-            self.assertIn(env_name, envs, f"unknown pixi env {env_name!r} in development guide")
+            self.assertIn(
+                env_name, envs, f"unknown pixi env {env_name!r} in development guide"
+            )
             self.assertTrue(
                 cmd_name in all_tasks or cmd_name in known_bins,
                 f"unknown pixi task/command {cmd_name!r} in development guide",
