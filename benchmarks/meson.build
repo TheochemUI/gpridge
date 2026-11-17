@@ -57,6 +57,18 @@ executable(
     install: false,
 )
 
+# Matrix-RHS triangular solve ceiling for the serial GP variance path.  This
+# target calls the linked Fortran DTRSM symbol directly because UMA builds
+# hide CBLAS symbols from Torch while keeping the LAPACK/BLAS ABI available.
+executable(
+    'bench_triangular_rhs',
+    'bench_triangular_rhs.cpp',
+    dependencies: [gpr_optim_deps, gpr_optim_dep],
+    cpp_args: gpr_optim_args,
+    link_language: 'cpp',
+    install: false,
+)
+
 # Not a google-benchmark timing target: it reports the rank the D-SKIP product
 # needs after each dimension, which is what decides whether the product form is
 # cheaper than the exact matrix on this kernel.
