@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <functional>
 #include <iosfwd>
 #include <limits>
@@ -42,6 +43,7 @@
 #include "neb/RgSellaSaddle.h"
 #include "neb/RgsaddleClient.h"
 #include "optimization/CoordinateResolution.h"
+#include "optimization/StencilIndex.h"
 #ifdef USE_RGMIN
 #include "optimization/RgminStep.h"
 #endif
@@ -384,6 +386,28 @@ enum class DimerRelaxationTerminationReason {
     OracleBudget,
     /// The search parameters cannot define a dimer (non-positive separation).
     InvalidParameters,
+    /// The true force fell under tolerance, but the Cartesian index
+    /// stencil at that midpoint did not measure exactly one negative mode,
+    /// or could not be completed. Not a saddle; unconverged.
+    UncertifiedForceStop,
+};
+
+/// Thrown before an oracle call that the caller's budget no longer covers.
+/// execute() catches it and stops with OracleBudget, unconverged. Not a
+/// std::runtime_error, so handlers for failed evaluations cannot absorb it.
+class OracleBudgetExhausted : public std::exception {
+public:
+    explicit OracleBudgetExhausted(std::string message)
+        : message_(std::move(message))
+    {
+    }
+    [[nodiscard]] const char* what() const noexcept override
+    {
+        return message_.c_str();
+    }
+
+private:
+    std::string message_;
 };
 
 /// Outcome of the first GP-surrogate relaxation action. The certificate
@@ -676,11 +700,36 @@ public:
      */
     void execute(pot::PotentialWrapper& general_potential);
     /// One Cartesian stencil after the force loop has stopped, then a
-    /// soft-mode refinement when that stencil is higher-order. `calls`
-    /// counts those evaluations. True when the stencil certifies a
-    /// first-order saddle, or when no stencil could be measured.
+    /// min-mode escape when that stencil is higher-order. `calls` counts
+    /// those evaluations, which go through the search's counted and
+    /// budgeted oracle path. True only when a measured stencil certifies a
+    /// first-order saddle; an unmeasured stop is uncertified.
     bool certifyStoppedForce(pot::PotentialWrapper& potential, double step,
                              int& calls);
+    /// Displacement of the index stencil execute() measures at a force stop
+    /// before it reports convergence. Defaults to defaultStencilStep(). Zero,
+    /// or setExternalTerminalCertificate(true), hands the certificate to the
+    /// caller: execute() then reports the force stop, and the caller must
+    /// certify it before claiming a saddle.
+    void setForceStopCertificateStep(double step) noexcept
+    {
+        force_stop_certificate_step_ = step;
+    }
+    [[nodiscard]] double forceStopCertificateStep() const noexcept
+    {
+        return force_stop_certificate_step_;
+    }
+    /// Whether the last execute() certified its force stop as index one.
+    [[nodiscard]] bool getForceStopCertified() const noexcept
+    {
+        return force_stop_certified_;
+    }
+    /// Oracle evaluations the last execute() spent on its force-stop
+    /// certificate, including escapes. They are part of getNumEvaluations().
+    [[nodiscard]] int getForceStopCertificateCalls() const noexcept
+    {
+        return force_stop_certificate_calls_;
+    }
 
     /**
      * @brief Whether the atoms configuration holds the moving-atom set that
@@ -2167,10 +2216,10 @@ public:
     {
         abort_on_degenerate_probes_ = enabled;
     }
-    /// Caller's budget of true potential evaluations. The search stops with
-    /// DimerRelaxationTerminationReason::OracleBudget, unconverged, at the
-    /// first outer phase boundary after the count reaches it. Zero or less
-    /// leaves the search unbounded by calls.
+    /// Caller's budget of true potential evaluations. No oracle call is
+    /// started that would exceed it; the search then stops with
+    /// DimerRelaxationTerminationReason::OracleBudget, unconverged. Zero or
+    /// less leaves the search unbounded by calls.
     void setMaxOracleCalls(gpr::Index_t calls) noexcept
     {
         max_oracle_calls_ = calls;
@@ -2456,6 +2505,12 @@ private:
     double alignment_abort_tol_ = 0.0;
     bool abort_on_degenerate_probes_ = false;
     gpr::Index_t max_oracle_calls_ = 0;
+    double force_stop_certificate_step_ = gpr::optim::defaultStencilStep();
+    bool force_stop_certified_ = false;
+    int force_stop_certificate_calls_ = 0;
+    gpr::Observation budget_stop_midpoint_;
+    gpr::Coord budget_stop_orientation_;
+    bool oracle_budget_unwinds_ = false;
     bool abort_on_interatomic_collapse_ = false;
     bool converged_above_energy_ceiling_ = false;
     double seed_min_interatomic_ = std::numeric_limits<double>::quiet_NaN();
@@ -2608,6 +2663,14 @@ private:
         return max_oracle_calls_ > 0 &&
                getNumEvaluations() >= max_oracle_calls_;
     }
+    /// True when the budget covers `rows` more oracle evaluations. Inside
+    /// execute() an uncovered call throws OracleBudgetExhausted instead;
+    /// elsewhere the caller sees a failed measurement. Every oracle call of
+    /// the search passes here.
+    bool requireOracleBudget(Eigen::Index rows);
+    /// Measures the index certificate at a force stop of execute(). A stop
+    /// it does not certify ends unconverged with UncertifiedForceStop.
+    void certifyExecuteForceStop(pot::PotentialWrapper& potential);
     [[nodiscard]] bool shouldProbeImage1ForDegenerateMidpoint() const noexcept
     {
         return !evaluate_image1_each_phase_ &&

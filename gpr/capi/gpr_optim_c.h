@@ -75,7 +75,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 9
+#define GPR_C_ABI_MINOR 10
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -761,9 +761,9 @@ int gpr_neb_request_index_certificate(int enable, double step);
  */
 typedef struct {
     double trust_radius;     /**< Default: 0.1 */
-    double conv_tol;         /**< Max force convergence. Default: 5e-3 */
+    double conv_tol;         /**< Oracle gradient norm. Default: 5e-3 */
     int max_iter;            /**< Default: 500 */
-    int max_oracle_calls;    /**< 0=unlimited. Default: 0 */
+    int max_oracle_calls;    /**< Hard cap, 0=unlimited. Default: 0 */
     int gp_train_iter;       /**< SCG iterations for retraining. Default: 300 */
     int n_initial_perturb;   /**< Initial perturbation samples. Default: 4 */
     double perturb_scale;    /**< Perturbation magnitude. Default: 0.1 */
@@ -1198,7 +1198,10 @@ typedef enum {
     GPR_DIMER_STOP_INVALID_PARAMETERS = 10,
     /** ABI 1.2: a stencil refusal next to a complete measured expansion
         with no negative curvature (an index-zero midpoint). */
-    GPR_DIMER_STOP_MEASURED_INDEX_ZERO = 11
+    GPR_DIMER_STOP_MEASURED_INDEX_ZERO = 11,
+    /** ABI 1.10: the true force fell under tolerance, but the index
+        stencil there did not measure exactly one negative mode. */
+    GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP = 12
 } gpr_dimer_stop_t;
 
 /**
@@ -1208,29 +1211,30 @@ typedef enum {
  */
 typedef struct {
     size_t struct_size;
-    int converged;            /**< 1 when the force criterion is met and,
-                                   with certificate_step > 0, the
-                                   certificate holds */
+    int converged;            /**< 1 when the force criterion is met and
+                                   the index certificate there measures
+                                   one negative mode */
     gpr_dimer_stop_t stop;    /**< Why the search stopped */
     double curvature;         /**< Curvature along the final orientation */
     double final_force_norm;  /**< Force in the configured norm */
     long n_force_calls;       /**< True oracle evaluations */
     long n_gp_calls;          /**< GP surrogate evaluations */
     long n_iterations;        /**< Outer relaxation phases */
-    int max_oracle_calls;     /**< Input: budget of oracle calls, 0 = none */
+    int max_oracle_calls;     /**< Input: budget of oracle calls, never
+                                   exceeded; 0 = none */
     double energy_zero_level; /**< E_saddle + energy_zero_level is the
                                    absolute saddle energy */
     double certificate_step;  /**< Input (ABI 1.5): Cartesian displacement
                                    of the stencil that certifies the
                                    midpoint the force loop stopped on, in
                                    the coordinate unit. 0, the default,
-                                   measures nothing: the search returns at
-                                   the force stop */
+                                   selects the library stencil step */
     long n_certificate_calls; /**< (ABI 1.5) True oracle evaluations the
-                                   requested certificate spent after the
-                                   force stop; not part of n_force_calls */
-    int certified;            /**< (ABI 1.5) 1 when the requested
-                                   certificate found one negative mode */
+                                   certificate spent after the force stop;
+                                   not part of n_force_calls. Both count
+                                   toward max_oracle_calls */
+    int certified;            /**< (ABI 1.5) 1 when the certificate found
+                                   one negative mode */
 } gpr_dimer_report_t;
 
 /**
@@ -1559,10 +1563,11 @@ gpr_neb_t gpr_ocineb_search(gpr_oracle_fn oracle, void* user_data,
 /**
  * @brief GP-accelerated geometry minimization.
  *
- * The search decides convergence from the gradient the GP predicts at the
- * current position. R_final can be a position the oracle has not evaluated,
- * and E_final and G_final are then GP predictions there. Evaluate R_final
- * once with the oracle before relying on converged, E_final or G_final.
+ * The GP-predicted gradient only proposes a stop; converged is set when the
+ * oracle gradient norm at that position is below conv_tol. R_final, E_final
+ * and G_final are always an oracle evaluation: the converged point, or the
+ * lowest-energy evaluation when the search did not converge. Every oracle
+ * call counts toward max_oracle_calls, which is never exceeded.
  *
  * @param oracle         Energy/gradient callback
  * @param user_data      Opaque pointer

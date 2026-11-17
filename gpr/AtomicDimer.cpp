@@ -11,14 +11,15 @@
  */
 
 #include "AtomicDimer.h"
-#include "linalg/CanonicalEigen.h"
-#include "neb/OracleStencil.h"
-#include "neb/VibrationalIndexGate.h"
 
 #include <Eigen/Eigenvalues>
 #include <algorithm>
 #include <cmath>
 #include <optional>
+
+#include "linalg/CanonicalEigen.h"
+#include "neb/OracleStencil.h"
+#include "neb/VibrationalIndexGate.h"
 #if defined(GPR_LINALG_SCALAPACK) || defined(GPR_HAVE_MPI)
 #include <mpi.h>
 #endif
@@ -6049,79 +6050,81 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
                                       double step, int& calls)
 {
     calls = 0;
-    if (!(step > 0.0) || !std::isfinite(step)) return true;
+    if (!(step > 0.0) || !std::isfinite(step)) return false;
     const Eigen::VectorXd origin = getFinalCoordOfMidPoint();
     const Eigen::Index dof = origin.size();
-    if (dof < 6 || dof % 3 != 0 || !origin.allFinite()) return true;
+    if (dof == 0 || dof % 3 != 0 || !origin.allFinite()) return false;
     const Eigen::Index n_atoms = dof / 3;
-    if (static_cast<Eigen::Index>(atoms_config.atomicNrs.size()) < n_atoms)
-        return true;
-    const double box[9] = {
-        cell_dimensions[0](0), cell_dimensions[0](1), cell_dimensions[0](2),
-        cell_dimensions[1](0), cell_dimensions[1](1), cell_dimensions[1](2),
-        cell_dimensions[2](0), cell_dimensions[2](1), cell_dimensions[2](2)};
-    const int* numbers = atoms_config.atomicNrs.data();
-    const auto oracle = [&](const Eigen::VectorXd& point) {
-        double energy = 0.0;
-        Eigen::VectorXd forces(point.size());
-        potential.force(static_cast<long>(n_atoms), point.data(), numbers,
-                        forces.data(), &energy, nullptr, box);
-        return std::pair<double, Eigen::VectorXd>{energy, -forces};
-    };
     Eigen::VectorXd masses = Eigen::VectorXd::Ones(n_atoms);
     if (atoms_config.atomic_masses.size() == n_atoms)
         masses = atoms_config.atomic_masses;
+    // Rigid motions are zero modes only of a free system. Frozen atoms, or
+    // a single atom with no internal coordinate, anchor every direction.
+    const bool anchored = is_subsystem(atoms_config) || n_atoms == 1;
+    const auto counted = [&](const auto& evaluate) {
+        const gpr::Index_t before = getNumEvaluations();
+        const bool ok = evaluate();
+        calls += static_cast<int>(getNumEvaluations() - before);
+        return ok;
+    };
     gpr::neb::VibrationalIndexMeasurement latest;
-    // Calling this member is the request for the certificate.
+    const auto measure = [&]() {
+        gpr::optim::ForceStopMeasurement measured;
+        const Eigen::VectorXd center = getFinalCoordOfMidPoint();
+        gpr::Observation probes;
+        probes.R = center.transpose().replicate(2 * dof, 1);
+        for (Eigen::Index j = 0; j < dof; ++j) {
+            probes.R(2 * j, j) += step;
+            probes.R(2 * j + 1, j) -= step;
+        }
+        const gpr::Index_t before = getNumEvaluations();
+        std::string failure;
+        const bool ok = acquireAccurateProbe(probes, potential,
+                                             oracle_batch_chunk_, failure);
+        measured.calls = static_cast<int>(getNumEvaluations() - before);
+        calls += measured.calls;
+        if (!ok) {
+            log_man << "Force-stop certificate: stencil failed: " << failure
+                    << "\n";
+            return measured;
+        }
+        broadcastObservation(probes);
+        Eigen::MatrixXd columns(dof, dof);
+        for (Eigen::Index j = 0; j < dof; ++j)
+            columns.col(j) =
+                (probes.G.row(2 * j) - probes.G.row(2 * j + 1)).transpose() /
+                (2.0 * step);
+        latest = gpr::neb::indexFromCartesianColumns(
+            columns, center, masses, step, nullptr, nullptr, anchored);
+        log_man << "Force-stop certificate: " << latest.negative
+                << " negative, " << latest.unresolved << " unresolved, "
+                << latest.positive << " positive modes (resolution "
+                << latest.resolution << ")\n";
+        measured.measured = latest.measured;
+        measured.first_order = latest.pass;
+        measured.higher_order = latest.negative > 1;
+        return measured;
+    };
+    const auto move_to = [&](const Eigen::VectorXd& point) {
+        gpr::Observation moved;
+        moved.R = point.transpose();
+        if (!counted([&]() { return evaluateAccurateProbe(moved, potential); }))
+            return false;
+        broadcastObservation(moved);
+        middle_point_final = moved;
+        middle_point_init = moved;
+        return true;
+    };
     const gpr::optim::ForceStopStencilPlan plan =
         gpr::optim::planForceStopStencil(gpr::optim::SaddleSearchFamily::Dimer,
                                          /*requested=*/true);
     auto outcome = gpr::optim::runForceStopCertificate(
+        measure,
         [&]() {
-            gpr::optim::ForceStopMeasurement measured;
-            const Eigen::VectorXd center = getFinalCoordOfMidPoint();
-            const auto stencil = gpr::neb::evaluateCartesianOracleStencil(
-                center, step, oracle);
-            measured.calls =
-                stencil.complete()
-                    ? static_cast<int>(stencil.positions.cols())
-                    : 0;
-            calls += measured.calls;
-            if (!stencil.complete()) return measured;
-            Eigen::MatrixXd columns(center.size(), center.size());
-            for (Eigen::Index j = 0; j < center.size(); ++j)
-                columns.col(j) =
-                    (stencil.observations.gradient.row(2 * j + 1) -
-                     stencil.observations.gradient.row(2 * j + 2))
-                        .transpose() /
-                    (2.0 * step);
-            latest = gpr::neb::indexFromCartesianColumns(
-                columns, center, masses, step, nullptr);
-            measured.measured = latest.measured;
-            measured.first_order = latest.pass;
-            measured.higher_order = latest.negative > 1;
-            return measured;
-        },
-        [&]() {
-            if (latest.step.size() != getFinalCoordOfMidPoint().size())
+            if (latest.step.size() != dof)
                 return -1;
-            gpr::Observation moved;
-            moved.R.resize(1, latest.step.size());
-            moved.R.row(0) =
-                (getFinalCoordOfMidPoint() + latest.step).transpose();
-            callGeneralPotentialFromEON(cell_dimensions, moved, potential);
-            ++calls;
-            if (moved.E.size() != 1 || !moved.G.allFinite()) return -1;
-            middle_point_final = moved;
-            middle_point_init = moved;
-            if (forceNormForConvergence(moved) < stop_citeria_dimer.force) {
-                final_converged_ = true;
-                relaxation_termination_reason_ =
-                    DimerRelaxationTerminationReason::ForceConverged;
-            } else {
-                final_converged_ = false;
-            }
-            return 1;
+            return move_to
+                (getFinalCoordOfMidPoint() + latest.step) ? 1 : - 1;
         },
         plan);
     if (outcome.needs_min_mode_escape && latest.step.size() == dof &&
@@ -6136,53 +6139,70 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
              escape < gpr::optim::forceStopMinModeEscapes();
              ++escape) {
             length *= 2.0;
-            gpr::Observation moved;
-            moved.R.resize(1, dof);
-            moved.R.row(0) =
-                (getFinalCoordOfMidPoint() + length * direction).transpose();
-            callGeneralPotentialFromEON(cell_dimensions, moved, potential);
-            ++calls;
-            if (moved.E.size() != 1 || !moved.G.allFinite()) break;
-            middle_point_final = moved;
-            middle_point_init = moved;
-            const auto again = gpr::optim::runForceStopCertificate(
-                [&]() {
-                    gpr::optim::ForceStopMeasurement measured;
-                    const Eigen::VectorXd center = getFinalCoordOfMidPoint();
-                    const auto stencil = gpr::neb::evaluateCartesianOracleStencil(
-                        center, step, oracle);
-                    measured.calls = stencil.complete()
-                                         ? static_cast<int>(stencil.positions.cols())
-                                         : 0;
-                    calls += measured.calls;
-                    if (!stencil.complete()) return measured;
-                    Eigen::MatrixXd columns(center.size(), center.size());
-                    for (Eigen::Index j = 0; j < center.size(); ++j)
-                        columns.col(j) =
-                            (stencil.observations.gradient.row(2 * j + 1) -
-                             stencil.observations.gradient.row(2 * j + 2))
-                                .transpose() /
-                            (2.0 * step);
-                    latest = gpr::neb::indexFromCartesianColumns(
-                        columns, center, masses, step, nullptr);
-                    measured.measured = latest.measured;
-                    measured.first_order = latest.pass;
-                    measured.higher_order = latest.negative > 1;
-                    return measured;
-                },
+            if(!move_to
+                (getFinalCoordOfMidPoint() + length * direction)) break;
+            outcome = gpr::optim::runForceStopCertificate(
+                measure,
                 [&]() { return -1; }, plan);
-            outcome = again;
             if (latest.step.size() == dof && latest.step.norm() > 0.0)
                 direction = latest.step / latest.step.norm();
-            if (forceNormForConvergence(moved) < stop_citeria_dimer.force &&
-                outcome.certified) {
-                final_converged_ = true;
-                relaxation_termination_reason_ =
-                    DimerRelaxationTerminationReason::ForceConverged;
-            }
         }
     }
-    return !outcome.measured || outcome.certified;
+    return outcome.certified &&forceNormForConvergence(middle_point_final) < stop_citeria_dimer.force;
+}
+
+bool AtomicDimer::requireOracleBudget(Eigen::Index rows)
+{
+    if (max_oracle_calls_ == 0 || rows <= 0) return true;
+    const gpr::Index_t used = getNumEvaluations();
+    if (used < max_oracle_calls_ &&
+        static_cast<gpr::Index_t>(rows) <= max_oracle_calls_ - used)
+        return true;
+    if (!oracle_budget_unwinds_) return false;
+    throw OracleBudgetExhausted(
+        "the oracle budget of " + std::to_string(max_oracle_calls_) +
+        " calls does not cover " + std::to_string(rows) + " more (" +
+        std::to_string(used) + " used)");
+}
+
+void AtomicDimer::certifyExecuteForceStop(pot::PotentialWrapper& potential) {
+    force_stop_certified_ = false;
+    force_stop_certificate_calls_ = 0;
+    if (!final_converged_ || !(force_stop_certificate_step_ > 0.0) ||
+        external_terminal_certificate_)
+        return;
+    const auto before = getNumEvaluations();
+    int calls = 0;
+    bool certified = false;
+    try {
+        certified =
+            certifyStoppedForce(potential, force_stop_certificate_step_, calls);
+    } catch (const OracleBudgetExhausted& stop) {
+        force_stop_certificate_calls_ =
+            static_cast<int>(getNumEvaluations() - before);
+                final_converged_ = false;
+                relaxation_termination_reason_ =
+                    DimerRelaxationTerminationReason::OracleBudget;
+        log_man << "Force-stop certificate not completed: " << stop.what()
+                << "; not converged.\n";
+        return;
+            }
+    force_stop_certificate_calls_ =
+        static_cast<int>(getNumEvaluations() - before);
+    force_stop_certified_ = certified;
+    if (certified) {
+        log_man << "Force-stop certificate: one negative mode at the "
+                   "returned midpoint ("
+                << calls << " oracle calls).\n";
+        return;
+        }
+    final_converged_ = false;
+    relaxation_termination_reason_ =
+        DimerRelaxationTerminationReason::UncertifiedForceStop;
+    log_man << "Force-stop certificate refused the midpoint: the true force "
+               "is under tolerance but the stencil does not measure exactly "
+               "one negative mode ("
+            << calls << " oracle calls); not a saddle, not converged.\n";
 }
 
 void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
@@ -6215,6 +6235,8 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
         const auto start = std::chrono::steady_clock::now();
         // The search starts from a measured point; without one there is no
         // accepted state to fall back to, so a failure here ends the run.
+        if (!requireOracleBudget(middle_point.R.rows()))
+            throw std::runtime_error("the oracle budget is spent");
         try {
             callPotential(middle_point);
         } catch (const std::exception& error) {
@@ -6985,6 +7007,12 @@ bool AtomicDimer::acquireAccurateProbe(gpr::Observation& obs,
                                        std::string& failure)
 {
     failure.clear();
+    if (!requireOracleBudget(obs.R.rows())) {
+        obs.E.setConstant(std::numeric_limits<double>::quiet_NaN());
+        obs.G.setConstant(std::numeric_limits<double>::quiet_NaN());
+        failure = "the oracle budget is spent";
+        return false;
+    }
     aux::ProblemSetUp problem_setup;
     const auto start = std::chrono::steady_clock::now();
     const auto calls_before = num_of_gen_potential_calls;
@@ -7049,6 +7077,11 @@ AtomicDimer::AccurateObservationResult AtomicDimer::evaluateAccurateObservation(
         recordOracleTrialFailure(what);
         return AccurateObservationResult{false, false};
     };
+    if (!requireOracleBudget(obs.R.rows())) {
+        obs.E.setConstant(std::numeric_limits<double>::quiet_NaN());
+        obs.G.setConstant(std::numeric_limits<double>::quiet_NaN());
+        return AccurateObservationResult{false, false};
+    }
     try {
         gpr::ScopedPhaseTimer oracle_timer(gpr::PhaseTimers::oracle_seconds);
         callPotential(obs);
@@ -7288,12 +7321,13 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     // index escape. Leaving a higher-index stationary point increases force
     // from zero, so the refused point cannot constrain that recovery phase.
     double progress_reference_force = best_oracle_force;
-    gpr::Observation best_oracle_midpoint = middle_point;
+    // Members, so a budget stop raised inside a phase still reports them.
+    gpr::Observation& best_oracle_midpoint = budget_stop_midpoint_; best_oracle_midpoint = middle_point;
     gpr::Observation accepted_oracle_midpoint = middle_point;
     measured_trial_trust_.reset();
     measured_trial_anchor_.resize(0, 0);
     gpr::Observation refit_oracle_midpoint = middle_point;
-    gpr::Coord best_oracle_orientation = orient;
+    gpr::Coord& best_oracle_orientation = budget_stop_orientation_; best_oracle_orientation = orient;
     bool use_first_hssvd_mode_as_alignment_reference =
         use_hssvd_analytic_curvature_ && !preserve_initial_alignment_reference_;
     relaxation_termination_reason_ =
@@ -7397,8 +7431,11 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                     << max_oracle_calls_ << " calls is spent ("
                     << getNumEvaluations() << " used) after " << outer_iter
                     << " relaxation phases; not converged.\n";
+            middle_point = best_oracle_midpoint;
+            orient = best_oracle_orientation;
             break;
         }
+        totalIterations = outer_iter + 1;
         log_man
             << "Outer relaxation iteration: " << outer_iter
             << " (oracle_calls=" << getNumEvaluations() << ")"
@@ -8357,45 +8394,47 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
     middle_point.R = middle_point_init.R;
     orient = orient_init;
 
+    force_stop_certified_ = false;
+    force_stop_certificate_calls_ = 0;
+    budget_stop_midpoint_ = gpr::Observation();
+    budget_stop_orientation_.resize(0, 0);
+    struct BudgetUnwinds {
+        bool& flag;
+        explicit BudgetUnwinds(bool& f) : flag(f)
+        {
+            flag = true;
+        }
+        ~BudgetUnwinds()
+        {
+            flag = false;
+        }
+    } budget_unwinds(oracle_budget_unwinds_);
+    try {
+
     // 1) Evaluate accurate energy E0 and force F0 at the middle point R0
     evaluateAccurateEnergyAndForceAtMidPoint(middle_point, general_potential);
 
-    // Sella stops on the true force of the geometry it just evaluated.
-    // A midpoint already under the final tolerance is the result: do not
-    // buy an image-1 curvature sample or refit.
+        // A midpoint already under the final tolerance needs no search; the
+        // force-stop certificate below decides whether it is a saddle.
     const bool force_converged_at_start =
         isFinalConvergenceReached(middle_point, stop_citeria_dimer.force);
     if (force_converged_at_start) {
         final_converged_ = true;
         relaxation_termination_reason_ =
             DimerRelaxationTerminationReason::ForceConverged;
-        log_man << "Final convergence obtained at the start: true force below "
-                   "tolerance ("
+        log_man << "Force below tolerance at the start ("
                 << getNumEvaluations()
-                << " image evaluations). Returning the measured geometry.\n";
+                << " image evaluations); certifying the measured "
+                       "geometry.\n";
         eigen_data.first = latest_mode_curvature_;
         eigen_data.second = orient;
-        assignFinalResults(middle_point, eigen_data);
-        elp_time = std::chrono::steady_clock::now() - start;
-        log_man << "Elapsed time: " << elp_time.count() << "s\n";
-        logPhaseTimingSummary(elp_time.count());
-        if (middle_point_final.E.size() > 0) {
-            std::ostringstream summary;
-            const double energy_zero =
-                (E_zero_level.size() > 0) ? E_zero_level(0, 0) : 0.0;
-            const double energy = getFinalEnergy() + energy_zero;
-            writeDimerCampaignSummary(summary, energy, getConverged(),
-                                      energy_zero);
-            log_man << summary.str();
-        }
-        return;
-    }
+        } else {
 
     if (max_iter_init_rot.outer > 0) {
         // 3) Evaluate energy E1 and force F1 at R1
         updateLocation(orient, middle_point.R, image1.R);
-        // Structural image-1 companion for the initial GP model: never
-        // EMD-deduped.
+                // Structural image-1 companion for the initial GP model:
+                // never EMD-deduped.
         evaluateAccurateEnergyAndForce(image1, general_potential,
                                        /*apply_emd_dedup=*/false);
 
@@ -8406,16 +8445,43 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
     if (max_iter_init_rot.outer == 0 &&
         (evaluate_image1_each_phase_ || all_obs.R.rows() < 2)) {
         updateLocation(orient, middle_point.R, image1.R);
-        // Structural image-1 companion for the initial GP model: never
-        // EMD-deduped.
+                // Structural image-1 companion for the initial GP model:
+                // never EMD-deduped.
         evaluateAccurateEnergyAndForce(image1, general_potential,
                                        /*apply_emd_dedup=*/false);
-        log_man << "Evaluated image 1 of the dimer for the initial GP model.\n";
+        log_man << "Evaluated image 1 of the dimer for the initial GP "
+                           "model.\n";
     }
 
     eigen_data = performGPRIterations(middle_point, orient, general_potential);
+        }
+    } catch (const OracleBudgetExhausted& stop) {
+        // Report the best measured midpoint of the relaxation; before it
+        // starts, the midpoint is still the measured start.
+        if (budget_stop_midpoint_.R.size() > 0) {
+            middle_point = budget_stop_midpoint_;
+            orient = budget_stop_orientation_;
+        }
+        final_converged_ = false;
+        relaxation_termination_reason_ =
+            DimerRelaxationTerminationReason::OracleBudget;
+        log_man << "Stopped the search: " << stop.what()
+                << "; not converged.\n";
+        eigen_data.first = latest_mode_curvature_;
+        eigen_data.second = orient;
+        if (middle_point.E.size() != 1 ||
+            middle_point.G.cols() != middle_point.R.cols()) {
+            // No measurement at all: report none rather than a stale value.
+            middle_point.E = gpr::FieldMatrixd::Constant(
+                1, 1, std::numeric_limits<double>::quiet_NaN());
+            middle_point.G =
+                gpr::Coord::Constant(1, middle_point.R.cols(),
+                                     std::numeric_limits<double>::quiet_NaN());
+        }
+    }
 
     assignFinalResults(middle_point, eigen_data);
+    certifyExecuteForceStop(general_potential);
 
     if (debug_level == DEBUG_L1) {
         log_man << "\n";
@@ -8438,9 +8504,9 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
     }
 
     if (shouldLogDimerFinalState(debug_level)) {
-        log_man << "Final midpoint positions:\n" << middle_point.R << '\n';
-        log_man << "Final midpoint energy:\n" << middle_point.E << '\n';
-        log_man << "Final midpoint gradient:\n" << middle_point.G << '\n';
+        log_man << "Final midpoint positions:\n" << middle_point_final.R << '\n';
+        log_man << "Final midpoint energy:\n" << middle_point_final.E << '\n';
+        log_man << "Final midpoint gradient:\n" << middle_point_final.G << '\n';
     }
 }
 

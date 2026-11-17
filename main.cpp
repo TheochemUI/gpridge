@@ -26,6 +26,7 @@
 #include "gpr/auxiliary/MlflowFileStore.h"
 #include "gpr/auxiliary/PairCutoff.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
+#include "gpr/auxiliary/ReactiveAtomTypes.h"
 #include "gpr/linalg/CompensatedSum.h"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/LocalExecutor.h"
@@ -34,7 +35,6 @@
 #include "gpr/neb/OCINEBController.h"
 #include "gpr/neb/OracleStencil.h"
 #include "gpr/neb/VibrationalIndexGate.h"
-#include "gpr/auxiliary/ReactiveAtomTypes.h"
 #include "gpr/optimization/FragmentRotations.h"
 #include "gpr/optimization/StencilIndex.h"
 #include "gpr/potentials/AotiPackageIsa.h"
@@ -531,8 +531,9 @@ struct CliArgs {
     // returned point carries the index.
     bool dimer_index_recovery = true;
     // --force-stop-certificate: certify the midpoint the force loop stopped
-    // on with a Cartesian stencil. Off unless asked; --oracle-stencil asks
-    // for it. Without it the search returns at the force stop.
+    // on with a Cartesian stencil, refining and escaping a higher-order
+    // point. Off unless asked; --oracle-stencil asks for it. Without it the
+    // dimer's own index stencil decides the force stop.
     bool force_stop_certificate = false;
     // --dimer-energy-floor: absolute energy (eV) of the higher search
     // endpoint; no first-order saddle between the endpoints lies below it.
@@ -903,10 +904,11 @@ CliArgs parseCli(int argc, char** argv)
                    .help("certify the midpoint whose true force is under "
                          "tolerance: measure one Cartesian stencil, accept a "
                          "first-order saddle and leave a higher-order point "
-                         "along its extra negative mode; false returns at "
-                         "the force stop and leaves the index to a separate "
-                         "validation; default false, implied by "
-                         "--oracle-stencil")
+                         "along its extra negative mode; false keeps the "
+                         "dimer's own stencil at the force stop, which "
+                         "refuses a point without exactly one negative mode "
+                         "but does not refine or leave it; default false, "
+                         "implied by --oracle-stencil")
                    .handler([&](std::string_view value) {
                        args.force_stop_certificate =
                            parseCliBool("--force-stop-certificate", value);
@@ -2404,7 +2406,8 @@ long certificateCalls(const Eigen::VectorXd& reported_midpoint)
                : 0;
 }
 
-void reportDimerSearch(const atmd::AtomicDimer& atomic_dimer)
+void reportDimerSearch(const atmd::AtomicDimer& atomic_dimer,
+                       bool index_certified)
 {
     // Final saddle estimate in a parseable block so single-ended campaigns
     // can align it against a reference geometry (IRA) without re-deriving
@@ -2422,7 +2425,7 @@ void reportDimerSearch(const atmd::AtomicDimer& atomic_dimer)
         const double zero = energy_zero.size() > 0 ? energy_zero(0, 0) : 0.0;
         atmd::writeDimerCampaignSummary(
             std::cout, atomic_dimer.getFinalEnergy() + zero,
-            atomic_dimer.getConverged(), zero);
+            atomic_dimer.getConverged() && index_certified, zero);
         std::cout << "Oracle calls (dimer total): " << oracle_calls << "\n";
         if (certificate_calls > 0)
             std::cout << "Oracle calls (certificate): " << certificate_calls
@@ -2950,17 +2953,19 @@ void executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
 {
     // A stencil of an earlier search in this process certifies nothing here.
     lastMeasuredStencil() = MeasuredStencil{};
-    // The index certificate is spent on request only. A search that was
-    // not asked returns the midpoint its force loop stopped on.
+    // A requested certificate is measured, refined and published here.
+    // Otherwise execute() measures its own index stencil before it claims a
+    // saddle.
     const bool certificate_requested =
         cli.force_stop_certificate || !cli.oracle_stencil_output.empty();
+    if (certificate_requested) atomic_dimer.setForceStopCertificateStep(0.0);
     const gpr::optim::ForceStopStencilPlan force_stop =
         gpr::optim::planForceStopStencil(gpr::optim::SaddleSearchFamily::Dimer,
                                          certificate_requested);
     for (int escapes = 0;; ++escapes) {
     atomic_dimer.execute(potential);
     if (!gpr::optim::forceStopCertificatePlanned(force_stop)) {
-        reportDimerSearch(atomic_dimer);
+        reportDimerSearch(atomic_dimer, true);
         return;
     }
     const bool force_already_under_tolerance =
@@ -3072,7 +3077,7 @@ void executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
         } else if (!outcome.certified) {
             oracle_stencil_ok = false;
         }
-        reportDimerSearch(atomic_dimer);
+        reportDimerSearch(atomic_dimer, oracle_stencil_ok);
         return;
     }
     break;
@@ -3357,7 +3362,7 @@ void executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
         }
         atomic_dimer.execute(potential);
     }
-    reportDimerSearch(atomic_dimer);
+    reportDimerSearch(atomic_dimer, oracle_stencil_ok);
 }
 
 static int runGprd(int argc, char** argv)

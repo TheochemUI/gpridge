@@ -3452,8 +3452,13 @@ void AtomicDimerTest::verifyMeasuredRotationRejectsConvergence(bool at_start)
         dimer.performGPRIterations(midpoint, orientation, oracle);
     }
     // The true force at this midpoint is already under the tolerance, so
-    // the search returns it without a rotation sample.
-    EXPECT_EQ(measured, 1u);
+    // the search returns it without a rotation sample. From execute() the
+    // index stencil there certifies the saddle.
+    const auto certificate =
+        static_cast<std::size_t>(dimer.getForceStopCertificateCalls());
+    EXPECT_EQ(measured - certificate, 1u);
+    EXPECT_EQ(certificate > 0, at_start);
+    EXPECT_EQ(dimer.getForceStopCertified(), at_start);
     EXPECT_TRUE(dimer.getConverged());
     EXPECT_EQ(dimer.getTotalForceCalls(), measured);
 }
@@ -6734,10 +6739,17 @@ void AtomicDimerTest::verifyHigherIndexCannotConvergeAfterRecovery(
         recoveryRootLog(testing::internal::GetCapturedStdout() +
                         testing::internal::GetCapturedStderr());
     // A stationary higher-order point is already under the force tolerance.
-    // The search returns that geometry instead of buying another mode.
+    // The search returns that geometry instead of buying another mode. From
+    // execute() the index stencil there refuses it as a saddle.
     EXPECT_EQ(output.find("Second negative mode:"), std::string::npos)
         << output;
-    EXPECT_TRUE(dimer.final_converged_) << output;
+    EXPECT_EQ(dimer.final_converged_, !force_quiet_start) << output;
+    if (force_quiet_start) {
+        EXPECT_FALSE(dimer.getForceStopCertified()) << output;
+        EXPECT_EQ(dimer.getRelaxationTerminationReason(),
+                  atmd::DimerRelaxationTerminationReason::UncertifiedForceStop)
+            << output;
+    }
 }
 
 TEST_F(AtomicDimerTest, HigherIndexCannotConvergeAfterOneRecoveryStep)
@@ -13176,8 +13188,13 @@ TEST_F(AtomicDimerTest, StopsAtTheFirstInToleranceTrueForce)
         }
     }
     ASSERT_GE(under, 0) << output;
-    EXPECT_EQ(static_cast<int>(calls.size()), under + 1) << output;
-    EXPECT_TRUE(dimer.getConverged()) << output;
+    // The force loop stops at that call. The surface is a minimum along the
+    // bond, so the index stencil measured there refuses the saddle claim.
+    EXPECT_EQ(static_cast<int>(calls.size()), under + 1 + dimer.getForceStopCertificateCalls()) << output;
+    EXPECT_GT(dimer.getForceStopCertificateCalls(), 0) << output;
+    EXPECT_FALSE(dimer.getConverged()) << output;
+    EXPECT_EQ(dimer.getRelaxationTerminationReason(),
+              atmd::DimerRelaxationTerminationReason::UncertifiedForceStop) << output;
     EXPECT_TRUE(dimer.getFinalCoordOfMidPoint().isApprox(calls[under], 1e-12))
         << output;
 }

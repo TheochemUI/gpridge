@@ -31,15 +31,15 @@
 #include "../ParameterDefaults.h"
 #include "../auxiliary/MinImage.h"
 #include "../linalg/LinalgThreads.h"
-#include "../linalg/TrainingProduct.h"
 #include "../linalg/TeamFactor.h"
+#include "../linalg/TrainingProduct.h"
 #include "../ml/GaussianProcessRegression.h"
 #include "../ml/PhaseTimers.h"
 #include "../ml/StudentTProcessRegression.h"
 #include "../neb/GPNEB.h"
-#include "../neb/PeriodicBand.h"
 #include "../neb/LazyPotentialOracle.h"
 #include "../neb/OCINEBController.h"
+#include "../neb/PeriodicBand.h"
 #include "../optimization/GPMinimizer.h"
 #include "../potentials/AnalyticalPotentials.h"
 #include "../potentials/AotiPackageIsa.h"
@@ -1800,6 +1800,8 @@ static gpr_dimer_stop_t dimer_stop(atmd::DimerRelaxationTerminationReason r)
             return GPR_DIMER_STOP_ORACLE_BUDGET;
         case R::InvalidParameters:
             return GPR_DIMER_STOP_INVALID_PARAMETERS;
+        case R::UncertifiedForceStop:
+            return GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP;
         case R::Unspecified:
             break;
     }
@@ -1954,21 +1956,16 @@ static int gpr_dimer_search_impl(pot::PotentialWrapper wrapper,
     }
     if (report.max_oracle_calls > 0)
         dimer.setMaxOracleCalls(report.max_oracle_calls);
+    // A force stop is a saddle only when its index stencil measures one
+    // negative mode. A positive certificate_step sets the stencil's
+    // displacement; 0 keeps the library step.
+    if(
+        std::isfinite(report.certificate_step) && report.certificate_step > 0.0)
+        dimer.setForceStopCertificateStep(report.certificate_step);
 
     dimer.execute(wrapper);
-
-    // The index certificate is spent on request only: a positive
-    // certificate_step asks for it. Without one the search returns the
-    // midpoint its force loop stopped on.
-    const bool certificate_requested =
-        std::isfinite(report.certificate_step) && report.certificate_step > 0.0;
-    int certificate_calls = 0;
-    bool force_stop_certified = false;
-    if (certificate_requested && dimer.getConverged() &&
-        dimer.getFinalForceNormForConvergence() < dimer.getConvergenceForce()) {
-        force_stop_certified = dimer.certifyStoppedForce(
-            wrapper, report.certificate_step, certificate_calls);
-    }
+    const
+    int certificate_calls = dimer.getForceStopCertificateCalls();
 
     const auto reason = dimer.getRelaxationTerminationReason();
     if (reason ==
@@ -2015,16 +2012,15 @@ static int gpr_dimer_search_impl(pot::PotentialWrapper wrapper,
         }
     }
 
-    report.converged = dimer.getConverged() &&
-                               (!certificate_requested || force_stop_certified)
+    report.converged = dimer.getConverged()
                            ? 1
                            : 0;
     report.stop = dimer_stop(reason);
     report.curvature = dimer.getFinalCurvature();
     report.final_force_norm = dimer.getFinalForceNormForConvergence();
-    report.n_force_calls = static_cast<long>(dimer.getTotalForceCalls());
+    report.n_force_calls = static_cast<long>(dimer.getTotalForceCalls()) - certificate_calls;
     report.n_certificate_calls = certificate_calls;
-    report.certified = force_stop_certified ? 1 : 0;
+    report.certified = dimer.getForceStopCertified() ? 1 : 0;
     report.n_gp_calls = static_cast<long>(dimer.getTotalGPRForceCalls());
     report.n_iterations = static_cast<long>(dimer.getIterations());
     const auto zero_level = dimer.getEnergyZeroLevel();

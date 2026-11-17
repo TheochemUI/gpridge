@@ -153,7 +153,9 @@ program search_test
   if (report%stop /= GPR_DIMER_STOP_FORCE_CONVERGED) error stop 'dimer stop'
   if (abs(norm2(saddle(4:6) - saddle(1:3)) - barrier_length) > 0.02d0) &
       error stop 'dimer missed the maximum'
-  if (report%n_force_calls /= oracle_calls) error stop 'force call count'
+  if (report%certified /= 1) error stop 'dimer not certified'
+  if (report%n_force_calls + report%n_certificate_calls /= oracle_calls) &
+      error stop 'force call count'
 
   ! A size mismatch is refused before the library is called.
   call gpr_dimer_search(bond_force, atoms, R(1:3), orient, dimer_config, &
