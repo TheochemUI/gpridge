@@ -135,8 +135,10 @@ struct EndpointConnectivityReport {
     int reverse_steps = 0;
     int calls = 0;
     /// Oracle calls by the work that spent them. Deposit is the L-BFGS
-    /// of the two endpoints. The checks are the Cartesian Hessians.
-    /// Descent is the steepest-descent walk, polish its L-BFGS.
+    /// of the two endpoints. The checks are the vibrational minimum
+    /// spectra, or the Cartesian stencil when that spectrum cannot
+    /// resolve the sign. Descent is the steepest-descent walk, polish
+    /// its L-BFGS.
     int calls_deposit = 0;
     int calls_endpoint_check = 0;
     int calls_saddle = 0;
@@ -681,11 +683,261 @@ inline EndpointSpectrum spectrumAt(
                              stiff_floor);
 }
 
+/// One geometry whose minimum spectrum was already decided. A later
+/// check at these coordinates, bit for bit, is that spectrum: not
+/// another stencil.
+struct MinimumSpectrumCache {
+    struct Key {
+        Eigen::VectorXd position;
+        bool operator==(const Key& other) const
+        {
+            return position.size() == other.position.size() &&
+                   std::memcmp(position.data(), other.position.data(),
+                               sizeof(double) * static_cast<std::size_t>(
+                                                    position.size())) == 0;
+        }
+    };
+    struct Hash {
+        std::size_t operator()(const Key& key) const noexcept
+        {
+            const auto* bytes =
+                reinterpret_cast<const unsigned char*>(key.position.data());
+            const std::size_t n =
+                sizeof(double) * static_cast<std::size_t>(key.position.size());
+            std::size_t hash = 14695981039346656037ull;
+            for (std::size_t i = 0; i < n; ++i) {
+                hash ^= bytes[i];
+                hash *= 1099511628211ull;
+            }
+            return hash;
+        }
+    };
+    std::unordered_map<Key, EndpointSpectrum, Hash> spectra;
+
+    bool recall(const Eigen::VectorXd& position, EndpointSpectrum& out) const
+    {
+        const auto found = spectra.find(Key{position});
+        if (found == spectra.end()) return false;
+        out = found->second;
+        return out.ok;
+    }
+
+    void store(const Eigen::VectorXd& position,
+               const EndpointSpectrum& spectrum)
+    {
+        if (!spectrum.ok || position.size() == 0 || !position.allFinite())
+            return;
+        spectra.emplace(Key{position}, spectrum);
+    }
+};
+
+/// Lanczos on the Cartesian vibrational complement, with true-oracle
+/// Hessian-vector products.
+///
+/// Central differences along the orthonormal complement of rigid motion
+/// are the vibrational operator. A Ritz value is an upper bound on the
+/// lowest eigenvalue (Courant--Fischer), so one below minus the measured
+/// asymmetry, with its full-space residual inside both that asymmetry and
+/// the gap to the next Ritz value, proves a negative mode. The same
+/// residual test cannot prove there is no negative mode: a direction
+/// outside an invariant subspace can carry either sign
+/// (scripts/derive_krylov_index_certificate.py). Positive definiteness is
+/// the spectrum at exhaustion of the complement. A Krylov subspace that
+/// stalls is extended by the least-represented complement direction. The
+/// probe reports nothing when that extension is impossible or a product
+/// cannot be measured; the caller then builds the Cartesian stencil.
+template <typename GradientAt>
+EndpointSpectrum probeVibrationalMinimum(
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& masses,
+    double step, const GradientAt& gradient_at,
+    double stiff_floor = std::numeric_limits<double>::infinity())
+{
+    EndpointSpectrum out;
+    const Eigen::Index dof = positions.size();
+    if (!(step > 0.0) || dof == 0 || dof % 3 != 0 || masses.size() * 3 != dof ||
+        !positions.allFinite() || !masses.allFinite() ||
+        (masses.array() <= 0.0).any())
+        return out;
+    const Eigen::MatrixXd rigid = cartesianRigidMotions(positions);
+    const Eigen::JacobiSVD<Eigen::MatrixXd> svd(rigid, Eigen::ComputeFullU);
+    const Eigen::Index rank = svd.rank();
+    if (rank < 0 || rank >= dof) return out;
+    const Eigen::MatrixXd basis = svd.matrixU().rightCols(dof - rank);
+    const Eigen::Index m = basis.cols();
+    if (m <= 0) return out;
+    const double roundoff = std::sqrt(std::numeric_limits<double>::epsilon()) *
+                            std::sqrt(static_cast<double>(m));
+
+    const auto product = [&](const Eigen::VectorXd& reduced,
+                             Eigen::VectorXd& action) {
+        const Eigen::VectorXd direction = basis * reduced;
+        if (!(direction.norm() > 0.0) || !direction.allFinite()) return false;
+        Eigen::VectorXd plus(dof);
+        Eigen::VectorXd minus(dof);
+        if (!gradient_at(positions + step * direction, plus) ||
+            !gradient_at(positions - step * direction, minus) ||
+            plus.size() != dof || minus.size() != dof || !plus.allFinite() ||
+            !minus.allFinite())
+            return false;
+        action = basis.transpose() * ((plus - minus) / (2.0 * step));
+        return action.size() == m && action.allFinite();
+    };
+    const auto orthogonalize = [&](Eigen::VectorXd& direction,
+                                   const Eigen::MatrixXd& span,
+                                   Eigen::Index columns) {
+        if (columns <= 0) return;
+        const Eigen::MatrixXd basis_now = span.leftCols(columns);
+        for (int pass = 0; pass < 2; ++pass)
+            direction -= basis_now * (basis_now.transpose() * direction);
+    };
+
+    Eigen::MatrixXd directions(m, m);
+    Eigen::MatrixXd actions(m, m);
+    Eigen::Index columns = 0;
+    while (columns < m) {
+        Eigen::VectorXd direction(m);
+        if (columns == 0) {
+            direction.setOnes();
+        } else {
+            const Eigen::MatrixXd projected =
+                directions.leftCols(columns).transpose() *
+                actions.leftCols(columns);
+            const Eigen::MatrixXd symmetric =
+                0.5 * (projected + projected.transpose());
+            const Eigen::MatrixXd antisymmetric =
+                0.5 * (projected - projected.transpose());
+            const double resolution =
+                antisymmetric.size() == 0
+                    ? 0.0
+                    : Eigen::JacobiSVD<Eigen::MatrixXd>(antisymmetric)
+                          .singularValues()(0);
+            const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
+                symmetric);
+            if (spectrum.info() != Eigen::Success ||
+                !spectrum.eigenvalues().allFinite())
+                return {};
+            const Eigen::VectorXd coordinate = spectrum.eigenvectors().col(0);
+            const double theta = spectrum.eigenvalues()(0);
+            Eigen::VectorXd residual =
+                actions.leftCols(columns) * coordinate -
+                theta * (directions.leftCols(columns) * coordinate);
+            // Full residual, before the part inside the Krylov subspace is
+            // removed. That norm is the distance from theta to an eigenvalue.
+            const double residual_norm = residual.norm();
+            if (columns >= 2 && std::isfinite(theta) &&
+                std::isfinite(residual_norm) && std::isfinite(resolution)) {
+                const double next = spectrum.eigenvalues()(1);
+                const double gap = next - theta;
+                const double noise = std::max(resolution, roundoff);
+                // The interval (theta ± residual) contains an eigenvalue of
+                // the vibrational operator. Inside the gap, and inside the
+                // stencil's own asymmetry, the Ritz vector is that mode.
+                if (theta + residual_norm < -resolution &&
+                    gap > residual_norm && residual_norm <= noise) {
+                    out.resolution = resolution;
+                    out.lowest = theta;
+                    out.lambda_max = spectrum.eigenvalues()(columns - 1);
+                    const double floor = std::max(resolution, 0.0);
+                    for (Eigen::Index i = 0; i < columns; ++i) {
+                        const double value = spectrum.eigenvalues()(i);
+                        if (value > floor && !std::isfinite(out.lambda_min))
+                            out.lambda_min = value;
+                    }
+                    Eigen::VectorXd cartesian =
+                        basis * (directions.leftCols(columns) * coordinate);
+                    const double norm = cartesian.norm();
+                    if (!(norm > 0.0) || !cartesian.allFinite()) return {};
+                    cartesian /= norm;
+                    out.cartesian_lowest = cartesian;
+                    out.cartesian = cartesian;
+                    double mass_norm = 0.0;
+                    for (Eigen::Index atom = 0; atom < masses.size(); ++atom)
+                        mass_norm +=
+                            masses(atom) *
+                            cartesian.segment<3>(3 * atom).squaredNorm();
+                    out.curvature = mass_norm > 0.0 ? theta / mass_norm : theta;
+                    out.ok = std::isfinite(out.curvature);
+                    return out;
+                }
+            }
+            orthogonalize(residual, directions, columns);
+            const double outside =
+                roundoff * (1.0 + actions.leftCols(columns).norm());
+            if (!(residual.norm() > outside)) {
+                Eigen::Index least = 0;
+                double smallest = std::numeric_limits<double>::infinity();
+                const Eigen::MatrixXd span = directions.leftCols(columns);
+                for (Eigen::Index i = 0; i < m; ++i) {
+                    const double represented = span.row(i).norm();
+                    if (represented < smallest) {
+                        smallest = represented;
+                        least = i;
+                    }
+                }
+                residual = Eigen::VectorXd::Unit(m, least);
+                orthogonalize(residual, directions, columns);
+            }
+            direction = residual;
+        }
+        const double norm = direction.norm();
+        if (!(norm > roundoff) || !direction.allFinite()) return {};
+        direction /= norm;
+        Eigen::VectorXd action;
+        if (!product(direction, action)) return {};
+        directions.col(columns) = direction;
+        actions.col(columns) = action;
+        ++columns;
+    }
+
+    const Eigen::MatrixXd projected = directions.transpose() * actions;
+    const Eigen::MatrixXd symmetric = 0.5 * (projected + projected.transpose());
+    const Eigen::MatrixXd antisymmetric =
+        0.5 * (projected - projected.transpose());
+    const double resolution =
+        antisymmetric.size() == 0
+            ? 0.0
+            : Eigen::JacobiSVD<Eigen::MatrixXd>(antisymmetric)
+                  .singularValues()(0);
+    if (!symmetric.allFinite() || !std::isfinite(resolution)) return {};
+    const Eigen::MatrixXd hessian =
+        basis * (directions * symmetric * directions.transpose()) *
+        basis.transpose();
+    return spectrumOfColumns(hessian, resolution, positions, masses,
+                             stiff_floor);
+}
+
+/// Vibrational Lanczos when the probe produced a spectrum. The Cartesian
+/// stencil is used only when the probe cannot be measured. A spectrum
+/// already stored at these coordinates is returned as it stands. A
+/// curvature inside the measured asymmetry is not a second stencil: the
+/// sign test is the same comparison, `lowest < -resolution`.
+template <typename GradientAt>
+EndpointSpectrum spectrumForMinimumCheck(
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& masses,
+    double step, const GradientAt& gradient_at,
+    MinimumSpectrumCache* cache = nullptr,
+    double stiff_floor = std::numeric_limits<double>::infinity())
+{
+    if (cache != nullptr) {
+        EndpointSpectrum cached;
+        if (cache->recall(positions, cached)) return cached;
+    }
+    const EndpointSpectrum vibrational = probeVibrationalMinimum(
+        positions, masses, step, gradient_at, stiff_floor);
+    EndpointSpectrum out =
+        vibrational.ok
+            ? vibrational
+            : spectrumAt(positions, masses, step, gradient_at, stiff_floor);
+    if (cache != nullptr && out.ok) cache->store(positions, out);
+    return out;
+}
+
 /// A symmetric matrix from a model, judged with the same resolution as a
 /// measured stencil: the singular value of its antisymmetric part.
-inline EndpointSpectrum spectrumOfModelHessian(
-    const Eigen::MatrixXd& raw, const Eigen::VectorXd& positions,
-    const Eigen::VectorXd& masses, double stiff_floor)
+inline EndpointSpectrum spectrumOfModelHessian(const Eigen::MatrixXd& raw,
+                                               const Eigen::VectorXd& positions,
+                                               const Eigen::VectorXd& masses,
+                                               double stiff_floor)
 {
     if (raw.rows() != positions.size() || raw.cols() != positions.size() ||
         !raw.allFinite())
@@ -1023,6 +1275,33 @@ EndpointConnectivityReport reportEndpointConnectivity(
         }
         return true;
     };
+    // Endpoint and walk-end minima. The saddle stencil below stays the
+    // Cartesian measurement. A vibrational product that cannot be taken
+    // does not by itself fail the certificate: the Cartesian stencil is
+    // the measurement when the sign is unresolved. A wall stop is not
+    // that stencil.
+    MinimumSpectrumCache minimum_cache;
+    const auto minimum_at = [&](const Eigen::VectorXd& position) {
+        EndpointSpectrum cached;
+        if (minimum_cache.recall(position, cached)) return cached;
+        const auto sample = [&](const Eigen::VectorXd& queried,
+                                Eigen::VectorXd& gradient) {
+            double energy = 0.0;
+            return state.oracle(queried, energy, gradient);
+        };
+        const EndpointSpectrum vibrational =
+            probeVibrationalMinimum(position, masses, hessian_step, sample);
+        if (state.stopped) return EndpointSpectrum{};
+        // An unresolved curvature is still this probe's spectrum. Building
+        // the Cartesian stencil as well is a second measurement of the same
+        // minimum and is what made the large cells spend more calls.
+        EndpointSpectrum out =
+            vibrational.ok
+                ? vibrational
+                : spectrumAt(position, masses, hessian_step, gradient_at);
+        if (out.ok) minimum_cache.store(position, out);
+        return out;
+    };
 
     const double reach =
         std::max((saddle - reactant).norm(), (saddle - product).norm());
@@ -1071,8 +1350,7 @@ EndpointConnectivityReport reportEndpointConnectivity(
                                !state.failed;
                  ++pass) {
                 call_bucket = &report.calls_endpoint_check;
-                spec = spectrumAt(point.position, masses, hessian_step,
-                                  gradient_at);
+                spec = minimum_at(point.position);
                 call_bucket = &report.calls_deposit;
                 if (!spec.ok || !(spec.lowest < -spec.resolution)) break;
                 Eigen::VectorXd direction = projectOutRigidMotions(
@@ -1132,8 +1410,7 @@ EndpointConnectivityReport reportEndpointConnectivity(
             }
             if (point.converged && !state.failed && !spec.ok) {
                 call_bucket = &report.calls_endpoint_check;
-                spec = spectrumAt(point.position, masses, hessian_step,
-                                  gradient_at);
+                spec = minimum_at(point.position);
                 call_bucket = &report.calls_deposit;
             }
             return std::pair{point, spec};
@@ -1495,7 +1772,7 @@ EndpointConnectivityReport reportEndpointConnectivity(
                 out.stopped = true;
                 break;
             }
-            spec = spectrumAt(out.position, masses, hessian_step, gradient_at);
+            spec = minimum_at(out.position);
             if (!spec.ok || !(spec.lowest < -spec.resolution)) break;
             Eigen::VectorXd direction =
                 projectOutRigidMotions(out.position, spec.cartesian_lowest);
@@ -1524,8 +1801,7 @@ EndpointConnectivityReport reportEndpointConnectivity(
             if (out.stopped) break;
             spec = EndpointSpectrum{};
         }
-        if (!spec.ok && !state.failed)
-            spec = spectrumAt(out.position, masses, hessian_step, gradient_at);
+        if (!spec.ok && !state.failed) spec = minimum_at(out.position);
         out.negative_remains =
             spec.ok && spec.lowest < -spec.resolution;
         return out;
