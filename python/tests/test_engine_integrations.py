@@ -290,6 +290,49 @@ class OracleContractTest(unittest.TestCase):
             )
 
 
+class OracleIsolationTest(unittest.TestCase):
+    def test_ase_template_keeps_the_species_at_construction(self):
+        atoms = _Atoms([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]], (1, 1))
+
+        class Calculator:
+            def get_potential_energy(self, image):
+                return float(image.get_atomic_numbers().sum())
+
+            def get_forces(self, image):
+                return np.zeros((len(image), 3))
+
+        oracle = ASEOracle.from_calculator(atoms, Calculator())
+        atoms.numbers[0] = 79
+        self.assertEqual(oracle.evaluate(atoms.get_positions()).energy_eV, 2.0)
+        self.assertEqual(atoms.numbers[0], 79)
+
+    def test_calculator_rejects_a_changed_periodic_axis_on_a_cache_hit(self):
+        atoms = _Atoms(
+            [[0.0, 0.0, 0.0]], (1,), cell=np.eye(3), pbc=(True, False, False)
+        )
+        oracle = Oracle(
+            lambda positions, cell: (1.0, np.zeros((1, 3))),
+            atomic_numbers=(1,),
+            reference_positions_A=atoms.get_positions(),
+            cell_A=np.eye(3),
+            pbc=(True, False, False),
+        )
+        calculator = oracle.as_calculator()
+        self.assertEqual(calculator.get_potential_energy(atoms), 1.0)
+        atoms.pbc[:] = (False, True, False)
+        with self.assertRaises(GeometryError):
+            calculator.get_potential_energy(atoms)
+
+    def test_calculator_cannot_use_a_closed_oracle_on_a_cache_hit(self):
+        oracle = build_oracle()
+        atoms = _Atoms(oracle.reference_positions_A, (1, 1))
+        calculator = oracle.as_calculator()
+        calculator.get_forces(atoms)
+        oracle.close()
+        with self.assertRaises(LifecycleError):
+            calculator.get_forces(atoms)
+
+
 class ASEOracleTest(unittest.TestCase):
     def test_fixatoms_zero_the_reported_force_and_the_template_is_copied(self):
         class FixAtoms:
