@@ -33,7 +33,6 @@ matches the =meson.build= line.
 | =pixi.toml=                         | =version= in =[workspace]=      | Cog                 |
 | =towncrier.toml=                    | =version= in =[tool.towncrier]= | Cog                 |
 | =docs/source/Doxyfile_gproptim.cfg= | =PROJECT_NUMBER=                | Cog                 |
-| =CMakeLists.txt=                    | =VERSION= in =project()=        | Cog                 |
 | =fpm.toml=                          | =version=                       | =--write=, checked  |
 | =rust/gpr_optim-sys/Cargo.toml=     | =version=                       | =--write=, checked  |
 | =rust/gpr_optim-sys/Cargo.lock=     | the =gpr_optim-sys= entry       | =--write=, checked  |
@@ -46,8 +45,7 @@ exists. The repository has none, so the Zenodo deposit metadata is not
 tracked.
 
 The builds read the version when they configure. Meson writes
-=gpr_optim_version.h= from =meson.project_version()=, and CMake writes it from
-the version in =project()=. The Python sdist and wheels take the same line:
+=gpr_optim_version.h= from =meson.project_version()=. The Python sdist and wheels take the same line:
 =pyproject.toml= lists =version= under =dynamic=, and meson-python reads it
 while it builds. Sphinx reads the =meson.build= line in =docs/source/conf.py=.
 
