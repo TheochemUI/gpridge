@@ -2174,6 +2174,10 @@ static void apply_c_neb_config(const gpr_neb_config_t* config,
     neb_cfg.use_delta_method = (config->use_delta_method != 0);
     neb_cfg.use_zbl_prior_mean = (config->use_zbl_prior_mean != 0);
     neb_cfg.use_ff_prior_mean = (config->use_ff_prior_mean != 0);
+    if (config->rff_features < -1) {
+        throw std::invalid_argument(
+            "rff feature count must be -1 (auto), 0, or positive");
+    }
     neb_cfg.rff_features = config->rff_features;
     /* The C struct has no fraction field. -1 selects with the derived
      * fraction; a fixed count ignores the fraction. */
