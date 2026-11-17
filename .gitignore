@@ -229,6 +229,8 @@ html/
 
 # Re-include the real configuration and assets under docs/source/
 !/docs/source/conf.py
+!/docs/source/_extra/
+!/docs/source/_extra/**
 !/docs/source/_static/
 !/docs/source/_static/**
 !/docs/source/_templates/
