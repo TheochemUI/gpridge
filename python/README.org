@@ -399,7 +399,7 @@ def potential(positions, atomic_numbers, forces, box):
 | =execute(potential)=               | None               | Run the optimization (GIL released)  |
 | =get_final_energy()=              | float              | Energy at converged saddle point     |
 | =get_final_coord_of_mid_point()=  | ndarray            | Final coordinates                    |
-| =get_final_force_at_mid_point()=  | ndarray            | Final forces                         |
+| =get_final_gradient_at_mid_point()= | ndarray          | Final gradient (minus the force)     |
 | =get_final_curvature()=           | float              | Curvature along dimer axis           |
 | =get_total_force_calls()=         | int                | True potential evaluations           |
 | =get_total_gpr_force_calls()=     | int                | GPR model evaluations                |
