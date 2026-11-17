@@ -147,12 +147,8 @@ def skip_reason(block: Block, bindirs: list[Path]) -> str | None:
     return None
 
 
-# A conda or pixi toolchain names its compilers by triplet and exports them
-# in these variables; the plain name is then absent or a different compiler.
-COMPILER_ENV = {"gcc": "CC", "cc": "CC", "g++": "CXX", "c++": "CXX", "gfortran": "FC"}
-
-
 def is_python_package_shell(block: Block) -> bool:
+    """Whether a shell block invokes the installed ``gpr_optim`` package."""
     return (
         block.kind == "shell"
         and re.search(
@@ -161,6 +157,16 @@ def is_python_package_shell(block: Block) -> bool:
         )
         is not None
     )
+
+
+def needs_python(block: Block) -> bool:
+    """Whether a block needs the Python part of the GPRidge build."""
+    return block.kind == "python" or is_python_package_shell(block)
+
+
+# A conda or pixi toolchain names its compilers by triplet and exports them
+# in these variables; the plain name is then absent or a different compiler.
+COMPILER_ENV = {"gcc": "CC", "cc": "CC", "g++": "CXX", "c++": "CXX", "gfortran": "FC"}
 
 
 def find_binary(name: str, bindirs: list[Path]) -> Path | None:

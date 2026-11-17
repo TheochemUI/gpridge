@@ -42,6 +42,18 @@ def test_every_executable_block_is_run_or_justified():
     assert result.returncode == 0, result.stderr
 
 
+@pytest.mark.parametrize(
+    "page",
+    [
+        DOCS / "howto" / "engine_integration.org",
+        DOCS / "tutorials" / "first_gp_dimer.org",
+    ],
+)
+def test_no_python_mode_excludes_python_shell_commands(page):
+    blocks = runner.runnable_blocks(page, no_python=True)
+    assert all(not runner.needs_python(block) for block in blocks)
+
+
 @pytest.mark.parametrize("page", PAGES, ids=lambda p: str(p.relative_to(DOCS)))
 def test_page_runs(page):
     command = [sys.executable, str(SCRIPT), str(page), "--python", sys.executable]
