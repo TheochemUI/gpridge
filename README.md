@@ -113,6 +113,9 @@ site is built with `pixi run -e docs docbld` and served with
 `pixi run -e docs srv_docs`.
 The [development quick reference](https://github.com/TheochemUI/gpridge/blob/develop/docs/maintainer/development.md) lists build commands, source paths and
 compatibility checks.
+The tutorials include UMA band and dimer searches on HCN and a periodic
+Pt(111) Morse band; the how-to guides cover HPC, EasyBuild, determinism and
+reproducing the paper.
 
 
 # Citation

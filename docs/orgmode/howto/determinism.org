@@ -257,9 +257,12 @@ rewrites the output paths, and applies these overrides:
 --linalg-threads 1
 --kernel-threads 1
 --gp-observation-archive off
---max-wall-seconds 1200
+--max-wall-seconds 600
 --irc-certificate true
 #+end_example
+
+The 600-second limit covers the search. The IRC certificate walk begins after
+the search converges and is outside that wall budget.
 
 The archived arguments use =--linalg-mode library=
 (=bench/uma/canonical_argv=), not the default =reproducible=. Cells run
@@ -277,7 +280,9 @@ python3 bench/determinism/compare.py runs/r1.csv runs/r2.csv
 #+end_src
 
 =build_uma.sh SRC BUILD= builds =gprn= and =libuma_engine.so= in the
-pixi =scalapack= environment (torch CPU, metatomic). Each replay needs a
+pixi =scalapack= environment (torch CPU, metatomic). Its install task puts
+=cbindgen= in that environment; the host must provide =gfortran=, or
+=GPRIDGE_HOST_GFORTRAN= must name it. Each replay needs a
 new output directory and a new CSV, and existing results are kept. For a
 subset, pass the same =--cells FILE= to the runner and to =compare.py=.
 
