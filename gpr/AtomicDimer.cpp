@@ -4685,6 +4685,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     for (inner_iter = 0;
          gpr::iterationAllowedByLimit(inner_iter, max_iter_new_pairs.inner);
          ++inner_iter) {
+        requireWallClock();
         log_man << " Inner relaxation iteration: " << inner_iter << "\n";
 
         // Calculate approximated energy and gradient at the middle point
@@ -5687,6 +5688,7 @@ double AtomicDimer::performSurrogateRotation(gpr::Observation& middle_point,
     // at image 1 when the finite trial requests a stencil update.
     if (!finite_stencil_rotated && hssvd_mode_ready &&
         max_iter_relax_rot.inner > 0) {
+        requireWallClock();
         log_man << "  Inner rotational iteration: 0\n";
         bool terminate_loop =
             rotateDimer(stop_citeria_gpr.angle_rotation, orient, rot_info,
@@ -5700,6 +5702,7 @@ double AtomicDimer::performSurrogateRotation(gpr::Observation& middle_point,
     } else if (!finite_stencil_rotated) {
         for (gpr::Index_t inner_iter_rot = 0;
              inner_iter_rot < max_iter_relax_rot.inner; ++inner_iter_rot) {
+            requireWallClock();
             log_man << "  Inner rotational iteration: " << inner_iter_rot
                     << "\n";
             bool terminate_loop =
@@ -6040,6 +6043,7 @@ void AtomicDimer::callGeneralPotentialFromEON(
     atomicNrs = atoms_config.atomicNrs.data();
 
     // Call for the potential calculations
+    requireWallClock();
     {
         gpr::ScopedPhaseTimer oracle_timer(gpr::PhaseTimers::oracle_seconds);
         potential.force(N, R, atomicNrs, F, U, nullptr /*variance*/, box);
@@ -6153,6 +6157,7 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
 
 bool AtomicDimer::requireOracleBudget(Eigen::Index rows)
 {
+    requireWallClock();
     if (max_oracle_calls_ == 0 || rows <= 0) return true;
     const gpr::Index_t used = getNumEvaluations();
     if (used < max_oracle_calls_ &&
@@ -6177,6 +6182,15 @@ void AtomicDimer::certifyExecuteForceStop(pot::PotentialWrapper& potential) {
     try {
         certified =
             certifyStoppedForce(potential, force_stop_certificate_step_, calls);
+    } catch (const gpr::WallClockLimitReached&) {
+        force_stop_certificate_calls_ =
+            static_cast<int>(getNumEvaluations() - before);
+        final_converged_ = false;
+        relaxation_termination_reason_ =
+            DimerRelaxationTerminationReason::WallClockLimit;
+        log_man << "Force-stop certificate not completed: wall-clock limit "
+                   "reached; not converged.\n";
+        return;
     } catch (const OracleBudgetExhausted& stop) {
         force_stop_certificate_calls_ =
             static_cast<int>(getNumEvaluations() - before);
@@ -7146,6 +7160,7 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
     const double stop_citeria_gpr_init = initialRotationStopCriterion();
 
     for (outer_iter = 0; outer_iter < max_iter_init_rot.outer; ++outer_iter) {
+        requireWallClock();
         log_man << "Outer rotational iteration: " << outer_iter << "\n";
 
         // A variance or IMSPE skip stores a surrogate mean in image 1 and
@@ -7229,6 +7244,7 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
         gpr::Index_t inner_iter;
         for (inner_iter = 0; inner_iter < max_iter_init_rot.inner;
              ++inner_iter) {
+            requireWallClock();
             log_man << " Inner rotational iteration: " << inner_iter << "\n";
             bool terminate_loop =
                 rotateDimer(stop_citeria_gpr_init, orient, rot_info,
@@ -7424,6 +7440,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     for (outer_iter = 0;
          dimerPhaseBudgetAllows(outer_iter, max_iter_new_pairs.outer);
          ++outer_iter) {
+        requireWallClock();
         if (oracleBudgetSpent()) {
             relaxation_termination_reason_ =
                 DimerRelaxationTerminationReason::OracleBudget;
@@ -8455,6 +8472,29 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
 
     eigen_data = performGPRIterations(middle_point, orient, general_potential);
         }
+    } catch (const gpr::WallClockLimitReached&) {
+        // Every completed accurate measurement updates this witness. A
+        // deadline inside surrogate work or immediately before the next
+        // oracle therefore returns measured state, never a partial trial.
+        if (budget_stop_midpoint_.R.size() > 0) {
+            middle_point = budget_stop_midpoint_;
+            orient = budget_stop_orientation_;
+        }
+        final_converged_ = false;
+        relaxation_termination_reason_ =
+            DimerRelaxationTerminationReason::WallClockLimit;
+        log_man << "wall-clock limit reached; returning the best measured "
+                   "state; not converged.\n";
+        eigen_data.first = latest_mode_curvature_;
+        eigen_data.second = orient;
+        if (middle_point.E.size() != 1 ||
+            middle_point.G.cols() != middle_point.R.cols()) {
+            middle_point.E = gpr::FieldMatrixd::Constant(
+                1, 1, std::numeric_limits<double>::quiet_NaN());
+            middle_point.G =
+                gpr::Coord::Constant(1, middle_point.R.cols(),
+                                     std::numeric_limits<double>::quiet_NaN());
+        }
     } catch (const OracleBudgetExhausted& stop) {
         // Report the best measured midpoint of the relaxation; before it
         // starts, the midpoint is still the measured start.
@@ -8508,6 +8548,17 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
         log_man << "Final midpoint energy:\n" << middle_point_final.E << '\n';
         log_man << "Final midpoint gradient:\n" << middle_point_final.G << '\n';
     }
+}
+
+void AtomicDimer::stopForWallClockLimit()
+{
+    if (budget_stop_midpoint_.R.size() > 0) {
+        middle_point_final = budget_stop_midpoint_;
+        orient_final = budget_stop_orientation_;
+    }
+    final_converged_ = false;
+    relaxation_termination_reason_ =
+        DimerRelaxationTerminationReason::WallClockLimit;
 }
 
 } /* namespace atmd */

@@ -7,6 +7,7 @@
 
 #include <Eigen/Dense>
 #include <deque>
+#include <functional>
 #include <vector>
 
 namespace gpr {
@@ -75,7 +76,8 @@ public:
     /// Maximise the marginal likelihood over (signal variance, length
     /// scale) with at most `max_iterations` quasi-Newton iterations, then
     /// condition. Returns the negative log marginal likelihood.
-    double fit(int max_iterations);
+    double fit(int max_iterations,
+               const std::function<bool()>& stop_requested = {});
 
     /// Condition the posterior on the retained observations with the
     /// current hyperparameters, appending rows when the retained set only

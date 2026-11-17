@@ -587,6 +587,7 @@ struct CliArgs {
     int nn_frozen = gpr::gprdUnflaggedDimerOptions().nn_frozen;
     bool nn_auto = gpr::gprdUnflaggedDimerOptions().nn_auto != 0;
     int linalg_threads = 1;  // --linalg-threads
+    double max_wall_seconds = 0.0;  // --max-wall-seconds
     gpr::linalg::DistributedFactorization linalg_mode =
         gpr::linalg::DistributedFactorization::Reproducible;  // --linalg-mode
     long oracle_batch_chunk = 0;  // --oracle-batch-chunk K
@@ -1103,6 +1104,19 @@ CliArgs parseCli(int argc, char** argv)
                   "(default 1)")
             .handler([&](std::string_view value) {
                 args.linalg_threads = parseCliInt(value);
+            }));
+    parser.add(
+        Option("--max-wall-seconds")
+            .argName("S")
+            .help("absolute wall-clock budget for the search, oracle calls and "
+                  "certificates; expiry returns the best measured state with "
+                  "stop reason wall-clock limit; 0 disables (default 0)")
+            .handler([&](std::string_view value) {
+                args.max_wall_seconds = parseCliDouble(value);
+                if (!std::isfinite(args.max_wall_seconds) ||
+                    args.max_wall_seconds < 0.0)
+                    throw std::invalid_argument(
+                        "--max-wall-seconds must be finite and nonnegative");
             }));
     parser.add(
         Option("--linalg-mode")
@@ -2066,6 +2080,7 @@ static bool applySeedKernel(const char* seed_archive_dir,
 
 void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
 {
+    dimer.setMaxWallSeconds(cli.max_wall_seconds);
     if (cli.converged_force > 0.0)
         dimer.setConvergenceForce(cli.converged_force);
     dimer.setOracleBatchChunk(cli.oracle_batch_chunk);
@@ -2439,6 +2454,9 @@ void reportDimerSearch(const atmd::AtomicDimer& atomic_dimer,
             std::cout, atomic_dimer.getFinalEnergy() + zero,
             atomic_dimer.getConverged() && index_certified, zero);
         std::cout << "Oracle calls (dimer total): " << oracle_calls << "\n";
+        if (atomic_dimer.getRelaxationTerminationReason() ==
+            atmd::DimerRelaxationTerminationReason::WallClockLimit)
+            std::cout << "wall-clock limit reached\n";
         if (certificate_calls > 0)
             std::cout << "Oracle calls (certificate): " << certificate_calls
                       << "\n";
@@ -2820,6 +2838,8 @@ bool measureDimerOracleStencil(const CliArgs& cli,
         }
         double energy = 0.0;
         Eigen::VectorXd forces(point.size());
+        if (dimer.wallClockLimitReached())
+            throw gpr::WallClockLimitReached{};
         ++local_calls;
         potential.force(numbers.size(), point.data(), numbers.data(),
                         forces.data(), &energy, nullptr, cell.data());
@@ -2961,7 +2981,7 @@ void executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
                         pot::PotentialWrapper& potential,
                         CliArgs& cli,
                         std::array<double, 9>& validation_cell,
-                        bool& oracle_stencil_ok)
+                        bool& oracle_stencil_ok) try
 {
     // A stencil of an earlier search in this process certifies nothing here.
     lastMeasuredStencil() = MeasuredStencil{};
@@ -2976,6 +2996,12 @@ void executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
                                          certificate_requested);
     for (int escapes = 0;; ++escapes) {
     atomic_dimer.execute(potential);
+    if (atomic_dimer.getRelaxationTerminationReason() ==
+        atmd::DimerRelaxationTerminationReason::WallClockLimit) {
+        oracle_stencil_ok = false;
+        reportDimerSearch(atomic_dimer, false);
+        return;
+    }
     if (!gpr::optim::forceStopCertificatePlanned(force_stop)) {
         reportDimerSearch(atomic_dimer, true);
         return;
@@ -3375,6 +3401,10 @@ void executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
         atomic_dimer.execute(potential);
     }
     reportDimerSearch(atomic_dimer, oracle_stencil_ok);
+} catch (const gpr::WallClockLimitReached&) {
+    atomic_dimer.stopForWallClockLimit();
+    oracle_stencil_ok = false;
+    reportDimerSearch(atomic_dimer, false);
 }
 
 static int runGprd(int argc, char** argv)

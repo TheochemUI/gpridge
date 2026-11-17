@@ -476,6 +476,11 @@ void GaussianProcessRegression::optimize(const Observation& observation)
                          subset0,        cache0,    descriptor0, posterior0};
     detail::requireJointTrainingObservation(
         observation, "GaussianProcessRegression::optimize");
+    if (wallClockLimitReached()) {
+        failedOptimizer = true;
+        last_fit_stop_reason_ = "wall-clock limit";
+        return;
+    }
     if (atomic_environment_model_) {
         clearModeRefitHint();
         fitAtomicEnvironmentModel(observation, true);
@@ -569,6 +574,11 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     bool retry_full_observation = false;
 
     while (retry_count <= max_retries) {
+        if (wallClockLimitReached()) {
+            failedOptimizer = true;
+            last_fit_stop_reason_ = "wall-clock limit";
+            break;
+        }
         // 1. Select a subset of data for efficient optimization based on the
         // current history size.
         Observation optimization_observation =
@@ -607,6 +617,13 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         const int fit_evaluations_before = PhaseTimers::objective_count;
         Eigen::VectorXd optimized_parameters =
             performHyperparameterOptimization(optimization_observation);
+        if (wallClockLimitReached()) {
+            sexpat_cov_func->clearDistanceCache();
+            failedOptimizer = true;
+            last_fit_stop_reason_ = "wall-clock limit";
+            setParameters(fallback_parameters);
+            break;
+        }
         sexpat_cov_func->clearDistanceCache();
         PhaseTimers::recordFit(
             std::max(0, PhaseTimers::objective_count - fit_evaluations_before),
@@ -696,6 +713,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
                        "persistent instability.\n";
         }
     }
+    if (wallClockLimitReached()) return;
 
     // 5. Update the model's internal state using the full dataset and the last
     // successful set of hyperparameters.
@@ -4134,6 +4152,16 @@ bool GaussianProcessRegression::observationBandInfluence(
 void GaussianProcessRegression::optimizeChemistryFactorized(
     const Observation& observation)
 {
+    const Eigen::VectorXd fallback_parameters =
+        sexpat_cov_func->combineParameters();
+    const auto stopForWallClock = [&]() {
+        if (!wallClockLimitReached()) return false;
+        failedOptimizer = true;
+        last_fit_stop_reason_ = "wall-clock limit";
+        setParameters(fallback_parameters);
+        return true;
+    };
+    if (stopForWallClock()) return;
     // Chemistry-constrained ARD: per-pairtype lengthscale RATIOS come
     // from the descriptor spreads (the same quantity the SCG seed and
     // the MAP ls-prior anchor use), leaving a global scale s as the
@@ -4212,6 +4240,7 @@ void GaussianProcessRegression::optimizeChemistryFactorized(
     std::vector<GridCandidate> candidates;
     candidates.reserve(kGridPoints);
     for (int g = 0; g < kGridPoints; ++g) {
+        if (stopForWallClock()) return;
         const double t = kGridPoints > 1
                              ? -1.0 + 2.0 * static_cast<double>(g) /
                                           static_cast<double>(kGridPoints - 1)
@@ -4260,6 +4289,7 @@ void GaussianProcessRegression::optimizeChemistryFactorized(
     // kMaxBarriers = 2 is a chemistry assumption (one intermediate
     // along the band), not a tuning constant.
     auto bandProfileAccepted = [&](const GridCandidate& c) {
+        if (wallClockLimitReached()) return false;
         if (physics_collocation_path_.rows() < 4) return true;
         fillLengthscales(c.s);
         sexpat_cov_func->setMagnSigma2(c.prefactor);
@@ -4269,6 +4299,7 @@ void GaussianProcessRegression::optimizeChemistryFactorized(
         Eigen::VectorXd profile(m);
         Eigen::VectorXd sigma(m);
         for (Eigen::Index i = 0; i < m; ++i) {
+            if (wallClockLimitReached()) return false;
             gpr::Observation probe;
             probe.R.resize(1, physics_collocation_path_.cols());
             probe.R.row(0) = physics_collocation_path_.row(i);
@@ -4308,6 +4339,7 @@ void GaussianProcessRegression::optimizeChemistryFactorized(
             selected = &candidates[static_cast<std::size_t>(c)];
             break;
         }
+        if (stopForWallClock()) return;
     }
     if (selected == nullptr) selected = &candidates.front();
 
@@ -4322,6 +4354,7 @@ void GaussianProcessRegression::optimizeChemistryFactorized(
                 << (selected - candidates.data()) << " after physics filter)"
                 << "\n";
     }
+    if (stopForWallClock()) return;
     updateModelWithFullData(observation);
 }
 

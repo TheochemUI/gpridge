@@ -24,6 +24,11 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 {
     failedOptim = false;
     exhaustedIterationBudget = false;
+    if (settings.common.stop_requested &&
+        settings.common.stop_requested()) {
+        failedOptim = true;
+        return;
+    }
 
     const MapObjectiveConfig map_cfg =
         objective_config != nullptr
@@ -33,7 +38,8 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     using Ctx = RgminNlmlCtx<ClassName, FuncName>;
     Ctx ctx(x, x_ind, y, holder, func_to_min, map_cfg,
-            settings.curvature_mode == gpr::ScgCurvatureMode::EXACT);
+            settings.curvature_mode == gpr::ScgCurvatureMode::EXACT, false,
+            settings.common.stop_requested);
     ctx.trace_evaluations = settings.common.report_level >= 3;
 
     std::vector<double> wbuf(static_cast<std::size_t>(w.size()));
@@ -76,6 +82,11 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         &rgminEval<Ctx>, &rgminGrad<Ctx>,
         ctx.exact_curvature ? &rgminCurv<Ctx> : nullptr, &ctx, xt.get(), &ctrl,
         &params, &options, &report);
+    if (settings.common.stop_requested &&
+        settings.common.stop_requested()) {
+        failedOptim = true;
+        return;
+    }
     if (ctx.failure.failed()) {
         if (settings.common.report_level >= 1) ctx.failure.report();
         failedOptim = true;

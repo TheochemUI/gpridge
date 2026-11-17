@@ -11,6 +11,7 @@
 #ifdef USE_RGMIN
 #include "../ml/RgminLbfgs.h"
 #endif
+#include "../ml/PhaseTimers.h"
 
 namespace gpr {
 namespace neb {
@@ -252,8 +253,14 @@ double LocalCartesianGP::negativeLogMarginalLikelihood() const
     return objective(Eigen::Vector2d(std::log(sf2_), std::log(ell_)), g);
 }
 
-double LocalCartesianGP::fit(int max_iterations)
+double LocalCartesianGP::fit(
+    int max_iterations, const std::function<bool()>& stop_requested)
 {
+    const auto require_budget = [&] {
+        if (stop_requested && stop_requested())
+            throw WallClockLimitReached{};
+    };
+    require_budget();
     if (obs_.size() < 2) {
         condition();
         return std::numeric_limits<double>::quiet_NaN();
@@ -266,6 +273,7 @@ double LocalCartesianGP::fit(int max_iterations)
     // quasi-Newton iterates inside it without a second solver.
     const auto penalised = [&](const Eigen::VectorXd& w, double& value,
                                Eigen::VectorXd& grad) {
+        require_budget();
         Eigen::Vector2d theta(w(0), w(1));
         Eigen::Vector2d g;
         value = objective(theta, g);
@@ -298,6 +306,7 @@ double LocalCartesianGP::fit(int max_iterations)
         solver.gtol = 1e-4;
         solver.memory = 8;
         solver.minimize(w, penalised);
+        require_budget();
     }
 #else
     double value;
@@ -320,6 +329,7 @@ double LocalCartesianGP::fit(int max_iterations)
         }
     }
 #endif
+    require_budget();
     const double sf2 = std::exp(std::clamp(w(0), sf_lo, sf_hi));
     const double ell = std::exp(std::clamp(w(1), lo, hi));
     const double before_sf2 = sf2_, before_ell = ell_;
@@ -333,7 +343,9 @@ double LocalCartesianGP::fit(int max_iterations)
     }
     structure_changed_ = true;
     conditioned_ = false;
+    require_budget();
     condition();
+    require_budget();
     return negativeLogMarginalLikelihood();
 }
 

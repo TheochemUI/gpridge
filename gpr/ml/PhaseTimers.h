@@ -5,9 +5,68 @@
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
+#include <exception>
 #include <fstream>
+#include <functional>
+#include <memory>
+#include <string>
+#include <utility>
 
 namespace gpr {
+
+/// A monotonic wall-clock deadline shared by a complete search and every
+/// nested phase. The optional clock makes deadline behaviour testable without
+/// sleeping; production uses steady_clock.
+class WallClockLimit {
+public:
+    using Clock = std::chrono::steady_clock;
+    using Now = std::function<Clock::time_point()>;
+
+    explicit WallClockLimit(double seconds, Now now = {})
+        : seconds_(seconds),
+          now_(now ? std::move(now) : Now{[] { return Clock::now(); }}),
+          start_(now_())
+    {
+    }
+
+    [[nodiscard]] bool enabled() const noexcept
+    {
+        return seconds_ > 0.0 && std::isfinite(seconds_);
+    }
+
+    [[nodiscard]] double elapsedSeconds() const
+    {
+        return std::chrono::duration<double>(now_() - start_).count();
+    }
+
+    [[nodiscard]] bool reached() const
+    {
+        return enabled() && elapsedSeconds() >= seconds_;
+    }
+
+    [[nodiscard]] double seconds() const noexcept { return seconds_; }
+
+private:
+    double seconds_ = 0.0;
+    Now now_;
+    Clock::time_point start_;
+};
+
+/// Control-flow signal used only inside search code. Search drivers catch it,
+/// restore their best measured state, and report a wall-clock stop.
+class WallClockLimitReached : public std::exception {
+public:
+    [[nodiscard]] const char* what() const noexcept override
+    {
+        return "wall-clock limit reached";
+    }
+};
+
+inline void requireWallClock(const std::shared_ptr<const WallClockLimit>& limit)
+{
+    if (limit && limit->reached()) throw WallClockLimitReached{};
+}
 
 /// The fields the end-of-run summary prints. An outer loop that
 /// reports and resets once per iteration would otherwise leave the

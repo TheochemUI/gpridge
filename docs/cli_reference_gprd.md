@@ -10,7 +10,7 @@ For a first run, follow the {doc}`gprd tutorial </tutorials/uma_dimer>`.
 
 `gprd` is the GP-accelerated atomic dimer driver, built from `main.cpp`.
 It reads one CON geometry with `--pos`.
-The page lists 134 options.
+The page lists 135 options.
 
 ## Build and invoke
 
@@ -181,6 +181,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--linalg-threads <N>` | int | `1` | Dense linear-algebra threads: Eigen, OpenBLAS, OpenMP. |
+| `--max-wall-seconds <S>` | float | `0.0` | Absolute wall-clock budget for the search, oracle calls and certificates; expiry returns the best measured state with stop reason wall-clock limit; 0 disables. |
 | `--linalg-mode <NAME>` | choice | `reproducible` | Distributed factorization: reproducible (tile-ordered kernels, same bits at every rank and thread count) or library (ScaLAPACK/SLATE routines); in-process Eigen and BLAS products remain single-threaded in both modes; default reproducible. |
 | `--oracle-batch-chunk <K>` | int | `0` | Oracle points per batch chunk shared out over the MPI ranks: 0 evaluates every point a rank owns in one call, K cuts a step into contiguous chunks of K. |
 | `--kernel-threads <N>` | int | `1` | Independent kernel-block threads per MPI rank. |

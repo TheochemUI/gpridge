@@ -372,11 +372,17 @@ std::string trustedRecoveryAdvanceDiagnostic(
         case atmd::DimerRelaxationTerminationReason::OracleBudget:
             termination = "oracle-budget termination";
             break;
+        case atmd::DimerRelaxationTerminationReason::WallClockLimit:
+            termination = "wall-clock limit termination";
+            break;
         case atmd::DimerRelaxationTerminationReason::InvalidParameters:
             termination = "invalid-parameters termination";
             break;
         case atmd::DimerRelaxationTerminationReason::PhaseBudget:
             termination = "step-budget termination";
+            break;
+        case atmd::DimerRelaxationTerminationReason::UncertifiedForceStop:
+            termination = "uncertified-force termination";
             break;
         case atmd::DimerRelaxationTerminationReason::Unspecified:
             break;
@@ -1893,6 +1899,7 @@ MmfPosteriorActionFingerprint probeMmfPosteriorAction(
     dimer.attachExternalGP(&model.gp());
     dimer.initialize(parameters, model.observations(), middle_point,
                      orientation, session.atoms_config);
+    dimer.setWallClockLimit(neb_config.wall_clock_limit);
     dimer.setKappaDimer(oci_config.dimer_kappa_beta);
     dimer.setUseHssvdAnalyticCurvature(use_analytic_hssvd);
     dimer.setHssvdModeSelectionPolicy(
@@ -3240,6 +3247,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     const bool per_image_ready = dimer_model_owner >= 0;
 
     atmd::AtomicDimer dimer;
+    dimer.setWallClockLimit(neb_config.wall_clock_limit);
     dimer.setProjectRigidModesForConvergence(true);
     // The band index certificate decides the saddle claim.
     dimer.setForceStopCertificateStep(0.0);
@@ -4910,6 +4918,7 @@ IndexEscapeResult runIndexEscapeGpDimer(
     // The band index certificate decides the saddle claim.
     dimer.setForceStopCertificateStep(0.0);
     dimer.attachExternalGP(&model.gp());
+    dimer.setWallClockLimit(neb_config.wall_clock_limit);
     Eigen::VectorXd orient = mode_seed;
     if (orient.norm() > 0.0) orient.normalize();
     dimer.initialize(parameters, init_observations, middle_point,
@@ -4959,6 +4968,9 @@ IndexEscapeResult runIndexEscapeGpDimer(
         }
     }
     out.converged = dimer.getConverged();
+    out.wall_clock_limit =
+        dimer.getRelaxationTerminationReason() ==
+        atmd::DimerRelaxationTerminationReason::WallClockLimit;
     out.force = dimer.getFinalForceNormForConvergence();
     out.curvature = dimer.getFinalCurvature();
     out.positions = dimer.getFinalCoordOfMidPoint();
@@ -4998,6 +5010,9 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
     const double band_scale = neb_config.band_certificate_force_scale;
     int active_n_images = n_images;
     for (int refinement = 0; refinement < max_refinements; ++refinement) {
+        if (result.neb_result.stop_reason ==
+            GPNEBStopReason::WallClockLimit)
+            break;
         const bool converged = result.dimer_ran ? result.dimer_converged
                                                 : result.neb_result.converged;
         // band_scale > 0 keeps the measured tier; a non-positive scale
@@ -5179,6 +5194,8 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
         result.refinements = coarse.refinements + 1;
     }
 
+    if (result.neb_result.stop_reason == GPNEBStopReason::WallClockLimit)
+        return result;
     certifyOCINEBResult(result, oracle, initial, final_state, active_n_images,
                         neb_config, oci_config, session);
     const bool claims =
@@ -5248,6 +5265,18 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
                          const OCINEBConfig& oci_config,
                          ActiveLearningSession& session)
 {
+    const auto markWallClockStop = [&]() {
+        result.neb_result.converged = false;
+        result.neb_result.convergence_status =
+            GPNEBConvergenceStatus::NotConverged;
+        result.neb_result.stop_reason = GPNEBStopReason::WallClockLimit;
+        result.dimer_converged = false;
+    };
+    if (neb_config.wall_clock_limit &&
+        neb_config.wall_clock_limit->reached()) {
+        markWallClockStop();
+        return;
+    }
     const double band_scale = neb_config.band_certificate_force_scale;
     // Index-1 certificate on the converged climbing image. A stationary
     // point of any index is a fixed point of the CI-NEB force, so the band
@@ -5280,6 +5309,9 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
                 result.neb_result.path->numImages() - 1, &midpoint_calls);
         } catch (const OracleSessionRestartRequested&) {
             throw;
+        } catch (const gpr::WallClockLimitReached&) {
+            markWallClockStop();
+            return;
         } catch (const std::exception& error) {
             // A refused midpoint leaves the certificate unevaluated.
             std::cout << "[ocineb] band midpoint certificate refused by the "
@@ -5294,6 +5326,8 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
         result.band_midpoint_segment = mid.worst_segment;
     };
     record_band_certificate();
+    if (result.neb_result.stop_reason == GPNEBStopReason::WallClockLimit)
+        return;
     if (neb_config.ci_index_certificate && neb_config.climbing_image) {
         const int max_attempts = std::max(1, 3 * neb_config.n_atoms);
         int certificate_calls = 0;
@@ -5324,6 +5358,9 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
                     &neb_config.batch_oracle, neb_config.oracle_batch_chunk);
             } catch (const OracleSessionRestartRequested&) {
                 throw;
+            } catch (const gpr::WallClockLimitReached&) {
+                markWallClockStop();
+                return;
             } catch (const std::exception& error) {
                 // A refused stencil leaves the index unmeasured; the
                 // image is not certified.
@@ -5411,6 +5448,9 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
                             neb_config.ci_stencil_step));
                 } catch (const OracleSessionRestartRequested&) {
                     throw;
+                } catch (const gpr::WallClockLimitReached&) {
+                    markWallClockStop();
+                    return;
                 } catch (const std::exception& error) {
                     std::cout << "[ocineb] index certificate polish refused "
                                  "by the oracle: "
@@ -5448,6 +5488,9 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
                     cert.displaced_positions, oracle);
             } catch (const OracleSessionRestartRequested&) {
                 throw;
+            } catch (const gpr::WallClockLimitReached&) {
+                markWallClockStop();
+                return;
             } catch (const std::exception& error) {
                 // The escape geometry was refused: the certificate stays
                 // failed and the band keeps its measured climbing image.
@@ -5490,6 +5533,14 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
                       << " phases=" << esc.phases
                       << " calls=" << esc.oracle_calls
                       << " energy=" << esc.energy << std::endl;
+            if (esc.wall_clock_limit) {
+                result.neb_result.converged = false;
+                result.neb_result.convergence_status =
+                    GPNEBConvergenceStatus::NotConverged;
+                result.neb_result.stop_reason =
+                    GPNEBStopReason::WallClockLimit;
+                return;
+            }
             if (esc.converged &&
                 esc.positions.size() == image.positions.size() &&
                 esc.gradient.size() == image.positions.size() &&

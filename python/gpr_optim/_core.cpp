@@ -1030,6 +1030,10 @@ NB_MODULE(_core, m) {
            "Budget of true potential evaluations, never exceeded; the "
            "search stops unconverged before a call that would spend more. "
            "Zero or less leaves the search unbounded by calls.")
+      .def("set_max_wall_seconds", &atmd::AtomicDimer::setMaxWallSeconds,
+           "seconds"_a,
+           "Monotonic wall-clock budget for the search. Zero or less "
+           "disables the deadline.")
       .def("get_force_stop_certified",
            &atmd::AtomicDimer::getForceStopCertified,
            "True when the index stencil at the force stop measured one "
@@ -1061,6 +1065,8 @@ NB_MODULE(_core, m) {
               return "interatomic_collapse";
             case R::OracleBudget:
               return "oracle_budget";
+            case R::WallClockLimit:
+              return "wall_clock_limit";
             case R::InvalidParameters:
               return "invalid_parameters";
             case R::UncertifiedForceStop:

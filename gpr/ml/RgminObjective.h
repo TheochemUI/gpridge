@@ -107,7 +107,8 @@ struct RgminNlmlCtx {
                  const Eigen::VectorXd& indices, const Eigen::VectorXd& targets,
                  ClassName& model, FuncName objective,
                  const MapObjectiveConfig& configuration,
-                 bool use_exact_curvature, bool retain_step_samples = false)
+                 bool use_exact_curvature, bool retain_step_samples = false,
+                 std::function<bool()> stop_requested = {})
         : x(positions),
           x_ind(indices),
           y(targets),
@@ -116,7 +117,8 @@ struct RgminNlmlCtx {
           map_cfg(configuration),
           exact_curvature(use_exact_curvature),
           retain_samples_(retain_step_samples && !use_exact_curvature),
-          seed_retained_(retain_samples_)
+          seed_retained_(retain_samples_),
+          stop_requested_(std::move(stop_requested))
     {
         if (func == nullptr)
             throw std::invalid_argument("rgmin requires an objective function");
@@ -165,6 +167,8 @@ struct RgminNlmlCtx {
 
     const Sample& evalAt(const Eigen::VectorXd& w)
     {
+        if (stop_requested_ && stop_requested_())
+            throw gpr::WallClockLimitReached{};
         // The budget follows a separate single-entry request cache, including
         // rejected-domain keys and numerical equality of the signs of zero.
         const bool logical_miss =
@@ -249,6 +253,7 @@ private:
     bool physical_ok_ = false;
     std::size_t logical_work_ = 0;
     std::size_t physical_work_ = 0;
+    std::function<bool()> stop_requested_;
 
     static bool sameRequestPoint(const Eigen::VectorXd& a,
                                  const Eigen::VectorXd& b)

@@ -425,10 +425,9 @@ struct CliArgs {
     bool metatomic_deterministic = false;  // --metatomic-deterministic bool
     MetatomicSO3Policy metatomic_so3_policy =
         MetatomicSO3Policy::Adaptive;  // --metatomic-so3-policy
-    // --max-wall-seconds S: independent-restart budget. A run that ends
-    // unconverged with wall remaining restarts the whole search (fresh
-    // session, fresh GP, shifted acquisition seeds) until the budget is
-    // spent or an attempt converges. 0 disables (single attempt).
+    // --max-wall-seconds S: one absolute budget shared by the search,
+    // oracle calls, refinements and certificates. An unconverged attempt
+    // may restart only while that same budget remains. 0 disables.
     double max_wall_seconds = 0.0;
     // Certificate-driven band refinement. A converged band whose CI-adjacent
     // perpendicular true force exceeds --band-certificate-force-scale is
@@ -1497,8 +1496,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "Per-atom energy-uncertainty threshold requested from the model's "
      "own uncertainty head, when available. Default 1."},
     {"Oracle / potential", "--max-wall-seconds S",
-     "Independent-restart wall-clock budget; 0 disables restarts. "
-     "Default 0."},
+     "Absolute wall-clock budget shared by the search, every oracle call, "
+     "refinement and certificate. On expiry the best measured state is "
+     "returned with stop reason wall-clock limit. 0 disables. Default 0."},
     {"Trust / certificates", "--band-refinements N",
      "Certificate-driven band refinement passes; a converged band failing the "
      "CI-adjacent MEP certificate is retried at double the image count. 0 "
@@ -2511,6 +2511,10 @@ CliArgs parseCli(int argc, char** argv)
     if (!(a.oracle_stencil_step > 0.0) ||
         !std::isfinite(a.oracle_stencil_step)) {
         std::cerr << "--oracle-stencil-step must be finite and positive\n";
+        std::exit(1);
+    }
+    if (!std::isfinite(a.max_wall_seconds) || a.max_wall_seconds < 0.0) {
+        std::cerr << "--max-wall-seconds must be finite and nonnegative\n";
         std::exit(1);
     }
     if (!a.dump_cli_args && (!a.reactant_file || !a.product_file)) {
@@ -4083,6 +4087,8 @@ constexpr double kIndexTestRotationTol = 1e-5;
 
 struct OracleSurfaceUser {
     const gpr::neb::NEBOracle* oracle = nullptr;
+    std::shared_ptr<const gpr::WallClockLimit> wall_clock_limit;
+    bool wall_stopped = false;
     long calls = 0;
 };
 
@@ -4098,13 +4104,24 @@ rgsaddle_status_t oracleRgsaddleSurface(void* user,
         return RGSADDLE_NULL_SESSION;
     auto* ctx = static_cast<OracleSurfaceUser*>(user);
     if (ctx->oracle == nullptr || !*ctx->oracle) return RGSADDLE_NULL_SESSION;
+    if (ctx->wall_clock_limit && ctx->wall_clock_limit->reached()) {
+        ctx->wall_stopped = true;
+        return RGSADDLE_NULL_SESSION;
+    }
     const long n_atoms = static_cast<long>(req->n_atoms);
     const long dof = 3 * n_atoms;
     for (long im = 0; im < static_cast<long>(req->n_images); ++im) {
         Eigen::VectorXd x(dof);
         std::memcpy(x.data(), req->positions + im * dof,
                     static_cast<std::size_t>(dof) * sizeof(double));
-        const auto [energy, gradient] = (*ctx->oracle)(x);
+        std::pair<double, Eigen::VectorXd> sample;
+        try {
+            sample = (*ctx->oracle)(x);
+        } catch (const gpr::WallClockLimitReached&) {
+            ctx->wall_stopped = true;
+            return RGSADDLE_NULL_SESSION;
+        }
+        const auto& [energy, gradient] = sample;
         if (gradient.size() != dof) return RGSADDLE_NULL_SESSION;
         req->energies[im] = energy;
         std::memcpy(req->gradients + im * dof, gradient.data(),
@@ -4738,13 +4755,18 @@ static int runGprn(int argc, char** argv)
     double oracle_energy_noise_rms = 0.0;
     double oracle_force_noise_rms = 0.0;
     bool oracle_noise_updates_enabled = true;
+    const auto t_start = std::chrono::steady_clock::now();
+    const std::shared_ptr<const gpr::WallClockLimit> wall_clock_limit =
+        cli.max_wall_seconds > 0.0
+            ? std::make_shared<gpr::WallClockLimit>(cli.max_wall_seconds)
+            : nullptr;
     std::shared_ptr<gpr::neb::detail::LazyPotentialOracleState> oracle_state;
     auto make_oracle = [&] {
         return gpr::neb::makeLazyPotentialOracle(
             potential_factory, full_atomic_numbers, reactant.box, oracle_calls,
             &g_oracle_seconds, &oracle_energy_noise_rms,
             &oracle_noise_updates_enabled, &oracle_force_noise_rms,
-            &oracle_state);
+            &oracle_state, wall_clock_limit);
     };
     auto oracle = make_oracle();
     if (!moving_file_index.empty()) {
@@ -4769,6 +4791,7 @@ static int runGprn(int argc, char** argv)
     const bool band_is_packed = !moving_file_index.empty();
 
     gpr::neb::GPNEBConfig config;
+    config.wall_clock_limit = wall_clock_limit;
     // Whole-band evaluations batch through the shared potential when
     // it has a batch surface (a UMA band package runs one graph call
     // per chunk); otherwise the batch oracle loops internally.
@@ -4915,8 +4938,6 @@ static int runGprn(int argc, char** argv)
                               << " failed\n";
             };
     }
-
-    auto t_start = std::chrono::steady_clock::now();
 
     // Every rank loads its potential here, all at once. Built on first use,
     // a rank that owns no endpoint loads it in the next oracle step while
@@ -5176,6 +5197,10 @@ static int runGprn(int argc, char** argv)
         oci.dimer_converged = false;
     }
     auto& result = oci.neb_result;
+    const bool wall_clock_stopped =
+        result.stop_reason == gpr::neb::GPNEBStopReason::WallClockLimit;
+    if (wall_clock_stopped && log_rank == 0)
+        std::cout << "wall-clock limit reached\n";
 
     int writer_rank = 0;
     bool mpi_active = false;
@@ -5582,6 +5607,7 @@ static int runGprn(int argc, char** argv)
                 gpr::neb::RgMinMode minmode;
                 OracleSurfaceUser surface_user;
                 surface_user.oracle = &oracle;
+                surface_user.wall_clock_limit = wall_clock_limit;
                 gpr_rgsaddle_report_t report{};
                 const auto index_kind =
                     gpr::neb::RgMinMode::indexTestKind(cli.index_test);
@@ -5599,7 +5625,10 @@ static int runGprn(int argc, char** argv)
                     std::cout << "Index test: lowest-mode session refused\n";
                 } else if (!minmode.step(&oracleRgsaddleSurface, &surface_user,
                                          report)) {
-                    std::cout << "Index test: lowest-mode step failed\n";
+                    if (surface_user.wall_stopped)
+                        std::cout << "wall-clock limit reached\n";
+                    else
+                        std::cout << "Index test: lowest-mode step failed\n";
                 } else {
                     // One step is the whole test: the session rotates
                     // at the current geometry and then translates, so a
@@ -5651,6 +5680,7 @@ static int runGprn(int argc, char** argv)
                             static_cast<std::size_t>(n_atoms), 1.0);
                         OracleSurfaceUser refine_user;
                         refine_user.oracle = &oracle;
+                        refine_user.wall_clock_limit = wall_clock_limit;
                         gpr_rgsaddle_report_t prfo_report{};
                         if (!prfo.bind(rgsaddle, n_atoms, x.data(),
                                        masses.data(), cli.converged_force)) {
@@ -5680,6 +5710,8 @@ static int runGprn(int argc, char** argv)
                             std::cout
                                 << "P-RFO oracle calls: " << refine_user.calls
                                 << "  (not counted in the search)\n";
+                        if (refine_user.wall_stopped)
+                            std::cout << "wall-clock limit reached\n";
                         }
                     }
                     if (cli.sella_min) {
@@ -5688,6 +5720,7 @@ static int runGprn(int argc, char** argv)
                             static_cast<std::size_t>(n_atoms), 1.0);
                         OracleSurfaceUser min_user;
                         min_user.oracle = &oracle;
+                        min_user.wall_clock_limit = wall_clock_limit;
                         gpr_rgsaddle_report_t min_report{};
                         if (!settle.bind(rgsaddle, n_atoms, x.data(),
                                          masses.data(), cli.converged_force)) {
@@ -5711,6 +5744,8 @@ static int runGprn(int argc, char** argv)
                             std::cout
                                 << "SellaMin oracle calls: " << min_user.calls
                                 << "  (not counted in the search)\n";
+                            if (min_user.wall_stopped)
+                                std::cout << "wall-clock limit reached\n";
                         }
                     }
                 }
@@ -5732,6 +5767,8 @@ static int runGprn(int argc, char** argv)
                                         : (index_blocks_claim ||
                                                    index_certificate_refuted
                                                ? "no (index)"
+                                               : wall_clock_stopped
+                                                   ? "no (wall-clock limit)"
                                                : "no"))
                   << (oci.dimer_ran ? "  (dimer-refined)" : "") << "\n";
         if (std::isfinite(result.returned_true_force)) {
@@ -5749,7 +5786,7 @@ static int runGprn(int argc, char** argv)
         std::cout << "Search time: " << elapsed_s << "s\n" << std::flush;
         gpr::optim::EndpointConnectivityReport endpoint_report;
         double irc_seconds = 0.0;
-        if (!cli.irc_certificate) {
+        if (!cli.irc_certificate || wall_clock_stopped) {
             // The search has converged. Do not start the walk.
             endpoint_report.skipped = true;
             std::cout << gpr::optim::formatEndpointConnectivity(endpoint_report)
@@ -5759,15 +5796,11 @@ static int runGprn(int argc, char** argv)
         const auto irc_start = std::chrono::steady_clock::now();
         std::function<bool()> irc_budget;
         const std::function<bool()>* irc_stop = nullptr;
-        if (cli.max_wall_seconds > 0.0) {
-            // The search wall has already been spent. The IRC gets the
-            // same length of time again, measured from the moment the
-            // search returns, and stops with the fields printed.
-            const double budget = cli.max_wall_seconds;
-            irc_budget = [irc_start, budget]() {
-                return std::chrono::duration<double>(
-                           std::chrono::steady_clock::now() - irc_start)
-                           .count() >= budget;
+        if (wall_clock_limit) {
+            // Search, post-search certificates, and their oracle calls share
+            // the one absolute CLI deadline.
+            irc_budget = [wall_clock_limit]() {
+                return wall_clock_limit->reached();
             };
             irc_stop = &irc_budget;
         }
@@ -5840,6 +5873,9 @@ static int runGprn(int argc, char** argv)
                 const double hessian_step = gpr::optim::defaultStencilStep();
                 const auto row_held = [&](const Eigen::VectorXd& position) {
                     for (const gpr::optim::KnownOracleRow& row : known_rows) {
+                        if (wall_clock_limit &&
+                            wall_clock_limit->reached())
+                            return false;
                         if (row.position.size() != position.size()) continue;
                         if (std::memcmp(row.position.data(), position.data(),
                                         sizeof(double) *
@@ -5859,7 +5895,8 @@ static int runGprn(int argc, char** argv)
                     axis_stencil_held = row_held(plus) && row_held(minus);
                 }
                 const bool model_saddle = cli.irc_saddle_hessian == "model";
-                if (model_saddle && !axis_stencil_held && session_owner) {
+                if (model_saddle && !axis_stencil_held && session_owner &&
+                    !(wall_clock_limit && wall_clock_limit->reached())) {
                     try {
                         auto apply = session_owner->gp.prepareMeanHessian(
                             saddle.transpose());
@@ -5868,7 +5905,9 @@ static int runGprn(int argc, char** argv)
                             Eigen::VectorXd column;
                             bool ok = true;
                             for (Eigen::Index j = 0; j < saddle.size(); ++j) {
-                                if (!apply(Eigen::VectorXd::Unit(saddle.size(),
+                                if ((wall_clock_limit &&
+                                     wall_clock_limit->reached()) ||
+                                    !apply(Eigen::VectorXd::Unit(saddle.size(),
                                                                  j),
                                            column) ||
                                     column.size() != saddle.size() ||
@@ -5895,6 +5934,9 @@ static int runGprn(int argc, char** argv)
                     irc_stop, &known_rows, model_hessian_ptr);
                 std::cout << gpr::optim::formatEndpointConnectivity(endpoint_report)
                           << "\n";
+                if (endpoint_report.unresolved && wall_clock_limit &&
+                    wall_clock_limit->reached())
+                    std::cout << "wall-clock limit reached\n";
                 if (endpoint_report.measured_index) {
                     std::cout << "[irc] measured saddle hessian: negative="
                               << endpoint_report.index_negative
