@@ -228,7 +228,8 @@ configs:
         - "doi:10.1080/10618600.2014.914442"
 
 paths:
-  repo: /home/goswami/gpr_optim
+  # Resolve the checkout from the documented bench/elja working directory.
+  repo: ../..
   build_dir: build-scalapack-real
   pixi_env: scalapack
   results: results/d016_hssvd_maplbfgs

@@ -15,7 +15,8 @@ configs:
     notes: "Diagnostic no-IMSPE HS-SVD probe; d016 currently stalls near the force threshold."
 
 paths:
-  repo: /home/goswami/gpr_optim
+  # Resolve the checkout from the documented bench/elja working directory.
+  repo: ../..
   build_dir: build-scalapack-real
   pixi_env: scalapack
   results: results/d016_hssvd_mapscg
