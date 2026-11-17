@@ -37,6 +37,15 @@ CPU target when it initializes, so build within an allocation on the node
 type that will run the program. Retain that target in the installation
 path and the provenance record.
 
+EESSI's runtime linker supplies the compatibility libraries. Use only
+software-layer directories in =RPATH= and use EESSI's =ldd= to inspect the
+result. Keep the compatibility layer's libc directory out of the search
+path inherited by host commands. The [[https://www.eessi.io/docs/using_eessi/building_on_eessi/][EESSI build guide]] explains this
+loader arrangement.
+
+CernVM-FS installations are read-only. A test that patches an executable
+needs a private writable copy; the shared installation remains immutable.
+
 * Allocations and storage
 
 Login nodes submit jobs, inspect status and transfer files. Compile, test

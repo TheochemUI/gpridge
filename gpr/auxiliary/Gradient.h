@@ -91,6 +91,14 @@ public:
         gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives,
         gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt);
 
+    /// Same radius convention as Distance::setFarFieldRadius.
+    /// @param radius Far-field radius.
+    void setFarFieldRadius(double radius);
+    [[nodiscard]] double farFieldRadius() const
+    {
+        return far_field_radius_;
+    }
+
     /**
      * @brief Evaluate gradient of covariance function, of which has been taken
      * partial derivatives with respect to both input variables x and x2 with
@@ -114,13 +122,6 @@ public:
      *                    (cumulative across (dims1, dims2); see INVARIANT)
      * @param derivatives_pt Field of pairtype derivatives
      */
-    /// Same radius convention as Distance::setFarFieldRadius.
-    void setFarFieldRadius(double radius);
-    [[nodiscard]] double farFieldRadius() const
-    {
-        return far_field_radius_;
-    }
-
     void calculateDerivativesDiffDim(
         const gpr::Coord& x1, const gpr::Coord& x2,
         const gpr::AtomsConfiguration& conf_info,
