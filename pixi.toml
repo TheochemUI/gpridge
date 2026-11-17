@@ -85,6 +85,10 @@ doxygen = ">=1.17,<2"
 sphinx = ">=8.0,<9"
 shibuya = ">=2025.1,<2026"
 sphinx-sitemap = ">=2.6,<3"
+sphinxext-opengraph = ">=0.13,<1"
+cffconvert = ">=2.0,<3"
+pyyaml = ">=6,<7"
+pillow = ">=10,<13"
 doxyrest = ">=2.1.2,<3"
 emacs = ">=30.2,<31"
 sphinx-autoapi = ">=3.8.0,<4"
@@ -144,7 +148,15 @@ cmd = "python scripts/gen_cli_reference.py --check && python scripts/gen_config_
 
 [feature.docs.tasks.lychee-check]
 description = "Link check with lychee (CI parity)"
-cmd = "lychee --config .lychee.toml --cache --max-cache-age 2d --no-progress README.md CHANGELOG.md CONTRIBUTING.md CODE_OF_CONDUCT.md 'docs/orgmode/**/*.org' 'docs/*.md'"
+cmd = "lychee --config .lychee.toml --cache --max-cache-age 2d --no-progress README.md AGENTS.md CHANGELOG.md CONTRIBUTING.md CODE_OF_CONDUCT.md '.github/copilot-instructions.md' 'docs/orgmode/**/*.org' 'docs/*.md' 'docs/maintainer/*.md'"
+
+[feature.docs.tasks.gen-codemeta]
+description = "Regenerate codemeta.json from CITATION.cff"
+cmd = "python scripts/gen_codemeta.py --write"
+
+[feature.docs.tasks.check-codemeta]
+description = "Fail when codemeta.json differs from CITATION.cff"
+cmd = "python scripts/gen_codemeta.py --check"
 
 [feature.docs.tasks.fetch-doxyyoda]
 description = "Download the doxyYoda 0.2.2 HTML theme"
@@ -186,6 +198,7 @@ polars = ">=1,<2"
 pyyaml = ">=6,<7"
 h5py = ">=3.15.1,<4"
 click = ">=8.1,<9"
+cffconvert = ">=2.0,<3"
 scikit-learn = ">=1.9.1,<2"
 
 [feature.python.pypi-dependencies]
