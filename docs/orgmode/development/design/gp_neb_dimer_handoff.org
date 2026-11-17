@@ -1,6 +1,13 @@
 #+TITLE: GP-NEB to GP-Dimer state transfer
-#+AUTHOR: Rohit Goswami
-#+OPTIONS: toc:nil
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+*Status:* implemented. The in-process path is =AtomicDimer::attachExternalGP=
+with =ActiveLearningSession::ModelLease= (=gpr/neb/Session.h=). The
+standalone path is =gprn --gp-observation-archive= followed by =gprd
+--gp-seed-archive= and =--gp-seed-noise=, tested in
+=tests/gpr/GprdCliTest.cpp=. This page describes the contract of the state
+transfer. It does not claim fewer oracle calls, saddle convergence or MPI
+scaling; those need their own measurements.
 
 * Shared model and observations
 

@@ -1,27 +1,28 @@
-# In-tree pixi overlay for gpr_optim dev on top of EESSI.
+# In-tree pixi overlay for building GPRidge (library gpr_optim) on top of EESSI.
 #
 # This manifest is a SUBDIRECTORY overlay, not a replacement for the
-# top-level pixi.toml. The top-level file is a portable conda-forge
-# environment; this one delegates the toolchain to /cvmfs/software.eessi.io
-# via `module load foss/2025a`.
+# top-level pixi.toml. The top-level file is a conda-forge environment
+# (linux-64 only); this one takes the compiler, MPI, BLAS, ScaLAPACK, Eigen,
+# HDF5 and CMake from /cvmfs/software.eessi.io through `module load`
+# (see env.sh for the module names and versions).
 #
 # Reproducibility model:
-#   - /cvmfs/software.eessi.io is the fixed point (version-pinned below).
-#   - EESSI archdetect picks x86_64/intel/haswell, x86_64/amd/zen2,
-#     aarch64/neoverse_n1, ... at init based on /proc/cpuinfo. Same
-#     manifest, different CPU = different microarch subtree, same foss/2025a
-#     toolchain generation.
-#   - [dependencies] pins only what EESSI does NOT ship in 2025.06. Everything
-#     else (GCC, gfortran, OpenBLAS, Eigen, meson, ninja, pkgconf, CMake,
-#     OpenMPI, FFTW, ScaLAPACK, HDF5) comes from `module load` and is
-#     microarch-tuned, not a generic x86_64-v3 conda binary.
+#   - EESSI_VERSION and EESSI_TOOLCHAIN below fix the software tree.
+#   - EESSI archdetect picks the CPU subtree (for example
+#     x86_64/intel/haswell or x86_64/amd/zen2) at init from /proc/cpuinfo.
+#     Same manifest, different CPU = different subtree of the same
+#     toolchain generation. The manifest lists only linux-64.
+#   - [dependencies] holds what the comments below say EESSI does not ship.
+#     Meson, Ninja and pkg-config are in neither this list nor the modules
+#     that env.sh loads, so they must already be on PATH. The same holds for
+#     libclang and cbindgen, which the Rust subprojects need (see the rust
+#     entry below).
 #
 # Usage:
 #   cd eessi
 #   pixi run bootstrap-eessi        # one-shot: cvmfsexec setup (Arch laptop)
 #   ~/cvmfsexec/cvmfsexec -N software.eessi.io -- bash -l
-#   # now inside cvmfsexec shell:
-#   cd ~/Git/Github/TheochemUI/gpr_optim/eessi
+#   # now inside cvmfsexec shell, in the same eessi/ directory:
 #   pixi shell -e dev               # activate
 #   pixi run probe                  # verify EESSI resolved correctly
 #   pixi run build                  # meson setup + compile
@@ -60,12 +61,14 @@ GPR_PREFIX      = "$PIXI_PROJECT_ROOT/install"
 # it was built against, shadowing EESSI HDF5 at link time. managers/io/H5Dump
 # uses the raw HDF5 C API directly -- covered by the EESSI HDF5 module.)
 
-# Rust: for cbindgen in Rust subprojects (readcon/gpulite). Not wired into
-# EESSI 2025a's foss bundle.
+# Rust (cargo, rustc): rgmin, anneal, readcon-core and readcon-db are built
+# with Cargo during `meson setup`, and each declares rust-version 1.88. The
+# foss bundle has no Rust. This manifest installs no libclang (rgmin's default
+# `highs` feature needs one) and no cbindgen (anneal needs >= 0.29).
 rust      = ">=1.88"
 
 # Google Highway (libhwy): SIMD abstractions used by the Highway-accelerated
-# distance/covariance kernels (meson -Duse_highway=true). Not in EESSI.
+# distance/covariance kernels (meson -Duse_highway=enabled). Not in EESSI.
 libhwy    = ">=1.3.0,<2"
 
 # Google Benchmark: microbench harness for benchmarks/. Not in EESSI.
@@ -81,20 +84,15 @@ capnproto = ">=1.3.0,<2"
 # chemfiles: optional molecular file I/O (-Duse_chemfiles=true). Not in EESSI.
 chemfiles = ">=0.10.4,<0.11"
 
-# hyperfine: used by any scripts/bench_*.sh harness.
+# hyperfine: command-line timing tool. No script in this repository calls it.
 hyperfine = ">=1.18,<2"
 
 # ----------------------------------------------------------------------
-# Things notably NOT pinned here (they come from EESSI `module load`):
-#   gcc / gfortran / g++   foss/2025a -> GCC 14.2.0 (microarch-tuned)
-#   cmake                  CMake/3.31.3-GCCcore-14.2.0
-#   meson / ninja / pkgconf foss/2025a toolchain
-#   eigen                  Eigen/3.4.0-GCCcore-14.2.0
-#   openblas               OpenBLAS/0.3.29-GCC-14.2.0 (microarch-tuned)
-#   hdf5                   HDF5/1.14.6-gompi-2025a
-#   openmpi                foss/2025a
-#   fftw                   foss/2025a
-#   scalapack              foss/2025a
+# Not pinned here: these come from the `module load` lines of env.sh.
+#   gcc / gfortran / g++, openmpi, scalapack   the foss toolchain
+#   cmake, eigen, openblas, hdf5               the module pins in env.sh
+# Not provided anywhere in this overlay: meson, ninja, pkg-config,
+# libclang, cbindgen.
 # ----------------------------------------------------------------------
 
 [feature.lint.dependencies]
@@ -141,13 +139,13 @@ bash -c 'source "$PIXI_PROJECT_ROOT/env.sh" && \
     --native-file "$PIXI_PROJECT_ROOT/nativeFiles/eessi.ini" \
     -Duse_openblas=true \
     -Duse_hdf5=true \
-    -Duse_highway=true \
+    -Duse_highway=enabled \
     -Duse_openmp=true \
     -Dwith_tests=true'
 """
 
 [tasks.setup-scalapack]
-description = "Alternative setup: scalapack backend (foss/2025a bundles OpenMPI + ScaLAPACK, so no extra deps)."
+description = "Alternative setup: scalapack backend (the foss toolchain bundles OpenMPI + ScaLAPACK, so no extra deps)."
 cmd = """
 bash -c 'source "$PIXI_PROJECT_ROOT/env.sh" && \
   meson setup "${GPR_BUILDDIR}-scalapack" "$GPR_SRC" --reconfigure \

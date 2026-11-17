@@ -5,6 +5,11 @@
 Command-line reference
 ======================
 
+The first two pages list every flag of ``gprn`` and ``gprd``.
+A script generates them from the sources, and a check fails when one is stale.
+The remaining pages describe the files that the drivers read.
+For a first run, follow the :doc:`gprn tutorial </tutorials/gprn_lj_pentamer>` or the :doc:`gprd tutorial </tutorials/uma_dimer>`.
+
 .. toctree::
    :maxdepth: 1
 

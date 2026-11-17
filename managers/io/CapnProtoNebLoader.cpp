@@ -6,6 +6,7 @@
 
 #include "CapnProtoManager.h"
 #include "UnifiedConfigMessage.h"
+#include <iostream>
 #include "gpr/neb/AcquisitionStrategy.h"
 #include "gpr/neb/GPNEB.h"
 #include "gpr/neb/OCINEBController.h"
@@ -435,7 +436,11 @@ void applyDriverConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     driver.endpoint_assign_kmax = neb.getEndpointAssignKmax();
     driver.midrun_realign = neb.getMidrunRealign();
 
-    driver.use_prune = params.getPruning().getUsePrune();
+    driver.use_prune = false;
+    if (params.getPruning().getUsePrune()) {
+        std::cerr << "warning: usePrune is deprecated and ignored; use "
+                     "adaptivePrune for bounded active sets\n";
+    }
 
     auto trace = params.getTrace();
     driver.trace_band_history = trace.getBandHistory();

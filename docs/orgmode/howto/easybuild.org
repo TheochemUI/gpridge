@@ -1,135 +1,228 @@
 #+TITLE: Native EasyBuild installation
-#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-#+begin_export rst
-Native EasyBuild installation
-=============================
-#+end_export
+GPRidge has no easyconfig in the upstream EasyBuild repositories. The
+repository carries a generator instead: =easybuild/generate_easyconfig.py=
+checks a source archive against a release tag of your clone and writes an
+easyconfig for that tag. This page shows how to generate the recipe, how to
+build it with EasyBuild inside a compute allocation, and what the recipe
+runs. The generator was run for this page (see the output below). The
+EasyBuild steps were not run, because no EasyBuild installation was
+available when the page was written.
 
-* Source and toolchain
+* What you need
 
-=easybuild/generate_easyconfig.py= checks a source archive against an actual
-Git tag in the checkout, including every tracked file's content and executable
-mode. It writes a MesonNinja recipe and a provenance record containing the tag,
-resolved source commit and archive checksum. Python 3.11 or newer is required
-for this preparation step. Existing outputs with different content are preserved.
+- A clone of the repository that holds the release tag, and Python 3.11 or
+  newer. The generator uses =hashlib.file_digest=, which is new in 3.11.
+  The tag must be named =vMAJOR.MINOR.PATCH= or =vMAJOR.MINOR.PATCH-rc.N=;
+  any other tag name is rejected.
+- EasyBuild with the modules that =easybuild/GPRidge.eb.in= names: the
+  =foss= toolchain and its versions of Meson, Ninja, CMake, Rust, LLVM,
+  pkgconf, googlebenchmark, Eigen and HDF5. Read the file for the versions;
+  they are not repeated here. If your site has other versions, edit the
+  generated recipe. An edited recipe no longer matches the =recipe_sha256=
+  in the provenance record.
+- Network access during the build: Meson downloads the wrap sources that
+  the tag pins, and Cargo downloads its locked crates and builds =cbindgen=
+  (=cargo install --locked --version 0.29.4=, set in the template). Run the
+  build where your site permits these requests.
 
-The recipe uses the verified EESSI 2026.06 tool family: foss 2026.1, Rust 1.94.1,
-LLVM 21.1.8, Meson 1.10.2, Ninja 1.13.2, CMake 4.2.1, pkgconf 2.5.1,
-Eigen 3.4.1, HDF5 2.1.1 and googlebenchmark 1.9.5. Enabling tests also
-builds the benchmark executables, so their library is a build dependency.
-The toolchain supplies FlexiBLAS. The GPRidge
-OpenBLAS switch stays off so its backend libraries are not linked directly.
-The default Eigen build and the ScaLAPACK build have separate recipes.
+* Generate the recipe
 
-Meson fetches the source dependencies pinned by the tag's wraps. Cargo downloads
-its locked dependencies and cbindgen 0.29.4 during the build. Use a compute
-allocation where these network requests are permitted. The Cargo cache and
-cbindgen installation live under the allocation's EasyBuild build directory.
-They do not populate a home-directory Cargo cache. The native compiler drives
-Rust linking, and LLVM supplies libclang for header bindings.
-Cargo uses the host certificate bundle for dependency downloads. A site
-bundle can be selected with =CARGO_HTTP_CAINFO=; certificate verification
-stays enabled.
+The generator needs an archive of the tag with one top-level directory.
+Every tracked file must be present, with the content and the executable
+bit that the tag records. The generator rejects an archive that omits a
+file, adds an untracked one, or differs in any file. =git archive= meets
+this and needs no network:
 
-* Prepare the source archive
-
-The example selects the nearest release or candidate tag reachable from the
-checked-out revision. Set =gpr_tag= to the required published tag when
-reproducing a particular release. Fetch the tags and download the matching
-source archive into a source cache:
-
-#+begin_src bash
-git fetch origin --tags
+#+begin_src bash :eval no :why needs-release-tag-in-clone
 gpr_tag=$(git describe --tags --abbrev=0)
 gpr_sources="$PWD/build/easybuild-sources"
 gpr_archive="$gpr_sources/gpridge-$gpr_tag.tar.gz"
 gpr_recipe="$gpr_sources/GPRidge-${gpr_tag#v}-foss-2026.1.eb"
 mkdir -p "$gpr_sources"
-gh api "repos/TheochemUI/gpridge/tarball/$gpr_tag" > "$gpr_archive"
+git archive --format=tar.gz --prefix="gpridge-$gpr_tag/" \
+    -o "$gpr_archive" "$gpr_tag"
 python3 easybuild/generate_easyconfig.py \
     --tag "$gpr_tag" --archive "$gpr_archive" --output "$gpr_recipe"
 #+end_src
 
-The printed JSON identifies the checked tag, source commit, project version,
-archive digest and recipe digest. Keep the accompanying =.provenance.json= file.
-Changing =--backend= to =scalapack= selects the distributed library and MPI;
-give that recipe a filename ending in =-scalapack.eb=.
+=git describe= picks the nearest tag reachable from the checked-out
+revision. Set =gpr_tag= to the tag you want when you need a particular
+release. The generator prints one JSON object, for example:
+
+#+begin_example
+{
+  "tag": "v0.7.0-rc.6",
+  "tag_object": "484a99846f5854f68697549523bac3a783f625b7",
+  "source_commit": "af010110c6ff0497bf77a15ed4de27b4a7337fff",
+  "project_version": "<version of meson.build>",
+  "source_files": 3037,
+  "archive": "gpridge-v0.7.0-rc.6.tar.gz",
+  "archive_sha256": "4efce374c5c947e4206b5bf45e6c6812fd8509a2ebb54a2d61e6f682bdb91274",
+  "backend": "eigen",
+  "recipe_sha256": "8a84c86b5df7f599e29bcb7513237d099aa2bf4425e05f7442d90c57e80c02fc"
+}
+#+end_example
+
+That output came from running the block above on the =v0.7.0-rc.6= tag.
+The same JSON is written next to the recipe as =*.provenance.json=. Keep
+that file with the recipe: it ties the recipe to the tag object, the
+source commit and the archive checksum. A second run with the same
+inputs is accepted. A second run that would write different content to an
+existing output stops with =output differs; choose another path=.
+
+The tarball that GitHub serves for the tag passes the same check:
+
+#+begin_src bash :eval no :why downloads-a-release-archive
+gh api "repos/TheochemUI/gpridge/tarball/$gpr_tag" > "$gpr_archive"
+#+end_src
+
+The recipe names the archive by its file name and its SHA-256 sum, so
+the file that EasyBuild finds in =--sourcepath= must be the archive that
+you passed to the generator.
+
+** The ScaLAPACK recipe
+
+=--backend scalapack= selects the distributed linear algebra backend and
+turns on MPI in the recipe. It sets the version suffix to =-scalapack=, so
+end the recipe file name with =-scalapack.eb=:
+
+#+begin_src bash :eval no :why needs-release-tag-in-clone
+python3 easybuild/generate_easyconfig.py --tag "$gpr_tag" \
+    --archive "$gpr_archive" --backend scalapack \
+    --output "$gpr_sources/GPRidge-${gpr_tag#v}-foss-2026.1-scalapack.eb"
+#+end_src
+
+The default value of =--backend= is =eigen=. The two backends are the
+only values the generator accepts.
 
 * Install within an allocation
 
-Transfer the source cache to shared storage, then enter suitable allocated
-compute. The [[file:hpc.org][HPC guide]] explains the eb-local storage contract, inode checks
-and CPU target selection. Supply an installation prefix owned by the project
-or user and let eb-local validate its native scratch workspace:
+Copy the directory that holds the archive to shared storage, then start a
+shell on a compute node. [[file:hpc.org][Run on an HPC cluster]] covers the =eb-local= storage rules, the
+inode check and the choice of CPU target. =eb-local= needs an
+installation prefix that you own and sets up its own scratch workspace on
+the node:
 
-#+begin_src bash
+#+begin_src bash :eval no :why needs-easybuild-and-allocation
 gpr_recipe=/path/to/the/generated/easyconfig.eb
 gpr_sources=/path/to/transferred/sources
 eb-local --project /path/to/project/software \
     "$gpr_recipe" --robot --rpath --sourcepath="$gpr_sources"
 #+end_src
 
-The recipe builds the registered Rust test executables before running the
-complete Meson suite with its original execution timeouts. It then installs
-the drivers, shared library and headers, checks their presence and runs
-=gprn --help= and =gprd --help=. Library path checks remain enabled.
-Retain the module list, configure/build/test logs, generated recipe and source
-provenance with the installation record. A generated recipe establishes source
-provenance; a successful native installation also needs its build and test logs.
+Without =eb-local=, the same recipe builds with a plain EasyBuild
+command, after you have set the installation prefix in your EasyBuild
+configuration:
 
-* Installed C ABI validation
+#+begin_src bash :eval no :why needs-easybuild-and-allocation
+eb "$gpr_recipe" --robot --sourcepath="$gpr_sources"
+#+end_src
 
-The custom =EB_gpridge= easyblock in =packaging/easybuild/gpridge.py=
-also checks the installed C and C++ headers, CMake and pkg-config metadata,
-and exported symbols against the source's C ABI ledger. It precompiles
-registered Cargo test commands and runs the full Meson test command.
-Select it while generating a separate recipe:
+** What the recipe does
 
-#+begin_src bash
+The recipe is an =easyblock = 'MesonNinja'= build, so it uses a generic
+EasyBuild easyblock. Read from =easybuild/GPRidge.eb.in=:
+
+- It configures with =-Dwith_tests=true=, =-Dwith_drivers=enabled=,
+  =-Ddo_install=true= and =-Duse_openblas=false=. The =foss= toolchain
+  supplies FlexiBLAS, which Meson finds as LAPACK. It leaves
+  =simd_baseline= at its Meson default.
+- The tests build the benchmark executables, which is why googlebenchmark
+  is a build dependency.
+- Before the build, the recipe sets =CARGO_HOME= to a directory in the
+  allocation's EasyBuild build directory, so the Cargo cache does not
+  touch your home directory. It sets =LIBCLANG_PATH= to the LLVM library
+  directory, gives Cargo the native compiler as linker, and installs
+  =cbindgen= into a tool directory under the same build directory.
+- Cargo reads its certificate bundle from the first readable file among
+  =CARGO_HTTP_CAINFO=, =SSL_CERT_FILE=, =CURL_CA_BUNDLE= and three common
+  system paths (=/etc/ssl/certs/ca-certificates.crt=,
+  =/etc/pki/tls/certs/ca-bundle.crt=, =/etc/ssl/cert.pem=). If none is
+  readable, the recipe stops before the build. Set =CARGO_HTTP_CAINFO=
+  to your site's bundle; certificate verification stays on.
+- The tests step first compiles every Cargo test command that Meson
+  registers, then runs =meson test --no-rebuild --print-errorlogs
+  --num-processes=4=. The Meson timeouts are the original ones.
+- The installation is checked for =bin/gprn=, =bin/gprd=,
+  =lib/libgpr_optim.so= and =include=. Then the recipe runs =gprn --help=
+  and =gprd --help=.
+
+Keep the module list, the configure, build and test logs, the generated
+recipe and the provenance file with the installation record. The recipe
+fixes the source, and only the logs show that the build and tests passed.
+
+The pinned rgmin source carries
+=subprojects/packagefiles/rgmin/scale-cap-comparison.patch=, listed in
+=subprojects/rgmin.wrap=. LLVM 21 crashes in its loop vectorizer on the
+stride-three maximum reduction in the rgmin step cap, and the patch
+replaces the =f64::max= reduction with a comparison that ignores NaN
+distances in the same way.
+
+** Check the installation
+
+Load the module and print the usage of both drivers. =GPRidge= and the
+version suffix come from the recipe file name:
+
+#+begin_src bash :eval no :why needs-installed-module
+module load GPRidge/<version>-foss-2026.1
+gprn --help
+gprd --help
+#+end_src
+
+Each command prints its flag list and exits with status 0.
+[[file:../getting-started/installation.org][Install GPRidge]] has the other routes and a full check.
+
+** Validate the installed C ABI
+
+=--easyblock EB_gpridge= selects the custom easyblock in
+=packaging/easybuild/gpridge.py= in place of the generic =MesonNinja=
+easyblock. After the install it checks the installed C and C++ headers, the
+CMake and pkg-config metadata and the exported symbols against the C ABI
+ledger of the source, and it precompiles the registered Cargo test commands
+before it runs the full Meson test command. Generate a separate recipe and
+build it with the easyblock file included:
+
+#+begin_src bash :eval no :why needs-release-tag-in-clone
 gpr_custom_recipe="$gpr_sources/GPRidge-${gpr_tag#v}-foss-2026.1-custom.eb"
 python3 easybuild/generate_easyconfig.py \
     --tag "$gpr_tag" --archive "$gpr_archive" \
     --easyblock EB_gpridge --output "$gpr_custom_recipe"
+#+end_src
+
+#+begin_src bash :eval no :why needs-easybuild-and-allocation
 eb-local --project /path/to/project/software \
     "$gpr_custom_recipe" --robot --rpath --sourcepath="$gpr_sources" \
     --include-easyblocks="$PWD/packaging/easybuild/gpridge.py"
 #+end_src
 
-Use these commands in the same allocated native environment as the
-installation above. The provenance record names the selected easyblock
-alongside the source tag and archive checksum. The default generator mode
-continues to use EasyBuild's generic =MesonNinja= easyblock.
+Run these commands in the same allocated native environment as the install
+above. The provenance record names the selected easyblock next to the source
+tag and the archive checksum. The default of =--easyblock= is =MesonNinja=,
+the only other value is =EB_gpridge=.
 
-The pinned rgmin source uses =subprojects/packagefiles/rgmin/scale-cap-comparison.patch=
-to preserve the per-atom displacement bound with LLVM 21. The comparison
-avoids that compiler's stride-three maximum-reduction crash and retains
-the finite and NaN behavior of =f64::max=. The build keeps optimization
-and the selected SIMD features enabled.
+* The snapshot easyconfig on another branch
 
-* A snapshot easyconfig on another branch
-
-[[https://github.com/HaoZeke/easybuild-easyconfigs/blob/gpridge-0.6.0-20261116/easybuild/easyconfigs/g/gpridge/gpridge-0.6.0-20261116-foss-2026.1.eb][gpridge-0.6.0-20261116-foss-2026.1.eb]]
-on branch =gpridge-0.6.0-20261116= of =HaoZeke/easybuild-easyconfigs=
-is a separate recipe. It is the tree of commit
-=c6670ee7ec6479663c978bcb43b9d31d07be1878=, not current =develop=.
-The file does not set =easyblock=, so EasyBuild looks up an easyblock
-named =gpridge=. That branch does not contain one. The recipe
-generated in this repository sets =easyblock = 'MesonNinja'=, which is
-a generic EasyBuild easyblock.
-
-The snapshot vendors the wrap archives and the Cargo crates, applies
-=gpridge-0.6.0-20261116_link-flexiblas.patch= and
-=gpridge-0.6.0-20261116_fix-rgmin-scale-cap-llvm21-crash.patch=, and
-uses the foss 2026.1 toolchain listed in the file. Its linkcell
+A separate recipe exists on branch =gpridge-0.6.0-20261116= of
+[[https://github.com/HaoZeke/easybuild-easyconfigs/tree/gpridge-0.6.0-20261116/easybuild/easyconfigs/g/gpridge][HaoZeke/easybuild-easyconfigs]]: =gpridge-0.6.0-20261116-foss-2026.1.eb=
+with two patches. It packages commit
+=c6670ee7ec6479663c978bcb43b9d31d07be1878=, a =develop= snapshot taken
+after =v0.6.0=, not the current =develop=. It fetches the source with a
+Git checkout of that commit and the wraps at fixed revisions, and it
+carries the Cargo crates. Its link to FlexiBLAS and its rgmin fix are two
+patch files. It differs from the generated recipe in several ways: it
+sets no =easyblock=, it sets =-Duse_openblas=true=, and its linkcell
 archive is commit =2441fd8e=, which is not the revision in
-=subprojects/linkcell.wrap=. Its sanity checks run =gprd --help=,
-=gprn --help=, and a CuH2 =gprd= example.
+=subprojects/linkcell.wrap=. Its sanity checks run =gprd --version=,
+=gprd --help=, =gprn --help=, a potential-list check and a CuH2 =gprd=
+example.
 
-This repository does not claim that either recipe has been accepted
-into upstream EasyBuild. Installing from the snapshot easyconfig is a
-choice about that older tree. The generator above is the recipe for a
-tag of this repository.
+Neither recipe is part of upstream EasyBuild. On 2026-11-17 the
+repositories =easybuilders/easybuild-easyconfigs= and
+=easybuilders/easybuild-easyblocks= held no =gpridge= easyconfig directory
+and no =gpridge.py= easyblock. For a tag of this repository, use the
+generator.
 
 * References
 

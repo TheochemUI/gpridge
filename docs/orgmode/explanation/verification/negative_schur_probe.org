@@ -1,0 +1,4 @@
+#+TITLE: Selecting an additional negative-curvature probe
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+#+INCLUDE: "../../../verification/negative_schur_probe.org" :lines "2-"

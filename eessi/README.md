@@ -1,156 +1,171 @@
-# gpr_optim EESSI overlay (in-tree, `eessi/` subdirectory)
+# GPRidge EESSI overlay (`eessi/`)
 
-This is a subdirectory pixi environment for developing `gpr_optim` on top
-of [EESSI](https://www.eessi.io). It lives at `eessi/pixi.toml`, alongside
-the top-level `pixi.toml` (which is a portable conda-forge environment).
-Unlike the top-level env, this overlay delegates the entire HPC toolchain
-to CVMFS, so `pixi` only pins packages that EESSI 2025.06 does not yet
-ship.
+This directory is a second pixi manifest for building GPRidge on top of
+[EESSI](https://www.eessi.io). It lives at `eessi/pixi.toml`, next to the
+top-level `pixi.toml`, which is a conda-forge environment. The overlay takes
+the compiler, MPI, BLAS, ScaLAPACK, Eigen, HDF5 and CMake from
+`/cvmfs/software.eessi.io` through `module load`, and uses pixi only for the
+packages the manifest comments say EESSI does not ship.
 
-Pixi 0.67+ only recognizes `pixi.toml`/`pyproject.toml` as manifest
-filenames, so the overlay cannot be a sibling `pixi-eessi.toml`. The
-subdirectory layout (`eessi/pixi.toml`) is the in-tree equivalent.
+Status: the manifest parses (`pixi task list --manifest-path eessi/pixi.toml`
+with pixi 0.84.2), but the build was not run for this README because the
+documentation host has no `/cvmfs` mount. The how-to page is
+`docs/orgmode/howto/eessi_overlay.org`.
+
+pixi looks for a manifest named `pixi.toml` or `pyproject.toml`; with
+`pixi-eessi.toml` it stops with `unrecognized manifest file format` (checked
+with pixi 0.84.2). That is why the overlay is a subdirectory with its own
+`pixi.toml`.
 
 ## Where every dependency comes from
 
-The default `pixi.toml` conda-forge env vs. this overlay:
+The comparison is against the top-level `scalapack` environment. The
+top-level default environment has no compiler, so it cannot build GPRidge on
+its own. Exact module names and versions are in `eessi/env.sh`, which is the
+source of truth.
 
-| Dependency            | Default `pixi.toml` (conda) | Overlay `pixi-eessi.toml` |
-|-----------------------|------------------------------|---------------------------|
-| GCC / gfortran / g++  | conda-forge generic `x86_64-v3` | **EESSI `foss/2025a` (GCC 14.2.0, microarch-tuned)** |
-| CMake                 | conda-forge                  | **EESSI `CMake/3.31.3-GCCcore-14.2.0`** |
-| meson / ninja         | conda-forge                  | **EESSI toolchain** |
-| pkgconf               | conda-forge                  | **EESSI toolchain** |
-| Eigen                 | conda-forge `eigen`          | **EESSI `Eigen/3.4.0-GCCcore-14.2.0`** |
-| OpenBLAS              | conda-forge `openblas`       | **EESSI `OpenBLAS/0.3.29-GCC-14.2.0` (microarch-tuned)** |
-| HDF5                  | conda-forge `hdf5`           | **EESSI `HDF5/1.14.6-gompi-2025a`** |
-| OpenMPI               | conda-forge `openmpi`        | **EESSI `foss/2025a`** |
-| FFTW                  | conda-forge `fftw`           | **EESSI `foss/2025a`** |
-| ScaLAPACK             | conda-forge `scalapack`      | **EESSI `foss/2025a`** |
-| libhwy                | conda-forge `libhwy`         | conda-forge (not in EESSI) |
-| gtest                 | conda-forge `gtest`          | conda-forge (not exposed in EESSI) |
-| google benchmark      | conda-forge `benchmark`      | conda-forge |
-| chemfiles (opt)       | conda-forge                  | conda-forge |
-| capnproto (opt)       | conda-forge                  | conda-forge |
-| rust (for cbindgen)   | conda-forge                  | conda-forge |
+| Dependency                      | Top-level `scalapack` environment      | Overlay (`eessi/pixi.toml`)            |
+|---------------------------------|----------------------------------------|----------------------------------------|
+| GCC, g++, gfortran              | conda-forge `gcc_linux-64` and friends | EESSI `foss` toolchain                 |
+| OpenMPI, ScaLAPACK              | conda-forge                            | EESSI `foss` toolchain                 |
+| CMake                           | conda-forge                            | EESSI module pinned in `env.sh`        |
+| Eigen, HDF5, OpenBLAS           | conda-forge                            | EESSI modules pinned in `env.sh`       |
+| Meson, Ninja, pkg-config        | conda-forge                            | none: must already be on `PATH`        |
+| Rust (cargo, rustc)             | conda-forge                            | conda-forge (`rust` in the manifest)   |
+| libclang                        | conda-forge                            | none: must already be available        |
+| cbindgen                        | `pixi run -e scalapack install-cbindgen` | none: must already be on `PATH`      |
+| libhwy (Google Highway)         | conda-forge                            | conda-forge (comment: not in EESSI)    |
+| google benchmark, gtest         | conda-forge                            | conda-forge (comment: not in EESSI)    |
+| chemfiles, capnproto (optional) | conda-forge                            | conda-forge                            |
 
-The "conda-forge generic `x86_64-v3`" row is the point of this overlay.
-EESSI's compiler picks the microarch subtree at `archdetect` time
-(x86_64/intel/haswell, x86_64/amd/zen2, aarch64/neoverse_n1, ...), so the
-GCC, BLAS, and FFT are tuned for the CPU you actually run on rather than
-a generic fallback.
+The `foss` toolchain of EESSI 2025a contains GCC, OpenMPI, FlexiBLAS, FFTW and
+ScaLAPACK (read from the `foss-2025a.eb` easyconfig in
+`easybuilders/easybuild-easyconfigs`). It does not contain Meson, Ninja,
+pkg-config, libclang or cbindgen. The overlay manifest and `env.sh` add none
+of them either. A default GPRidge configure needs Meson, Ninja, libclang and
+cbindgen, and the overlay's native file names `pkg-config` as the lookup
+tool; see the Prerequisites section of
+`docs/orgmode/getting-started/installation.org`. FFTW is part of `foss`, but
+GPRidge's Meson files do not use it.
+
+The top-level manifest declares `archspec = "x86_64"` for its platform, so its
+conda-forge packages are not chosen for a specific CPU. On the EESSI side,
+`archdetect` picks the CPU subtree when `env.sh` sources the EESSI init
+script, so the modules come from the subtree for the CPU you run on.
 
 ## Prerequisites
 
-- `/cvmfs/software.eessi.io` accessible, either natively (root-owned mount
-  on an HPC host) or via [cvmfsexec](https://github.com/cvmfs/cvmfsexec)
+- `/cvmfs/software.eessi.io` accessible, either natively (a root-owned mount
+  on an HPC host) or through [cvmfsexec](https://github.com/cvmfs/cvmfsexec)
   for unprivileged laptop use.
-- `pixi` on `$PATH` (0.67.0+ tested).
-- `git`, `curl`, `rpm2cpio`, `cpio` (the bootstrap script extracts an el9
-  libfuse3-libs rpm on Arch).
+- `pixi` on `PATH`. The top-level manifest requires pixi 0.81.0 or newer and
+  this manifest sets no requirement.
+- Linux x86_64. The manifest lists only the `linux-64` platform.
+- `git`, `curl`, `rpm2cpio` and `cpio`: the bootstrap script clones
+  cvmfsexec and extracts an el9 `fuse3-libs` rpm on Arch.
+- Meson, Ninja, pkg-config, libclang and cbindgen from the host (see above).
 
 ## Quick start
 
 ```bash
-cd ~/Git/Github/TheochemUI/gpr_optim/eessi
+cd eessi
 
-# One-shot: build cvmfsexec + inject the three fixes (Arch laptop only).
+# One-shot: build cvmfsexec and apply the three fixes (Arch laptop only).
 pixi run bootstrap-eessi
 
 # Drop into an EESSI-aware shell.
 ~/cvmfsexec/cvmfsexec -N software.eessi.io -- bash -l
 
-# ... now inside the cvmfsexec shell ...
-cd ~/Git/Github/TheochemUI/gpr_optim/eessi
+# ... now inside the cvmfsexec shell, in the same eessi/ directory ...
 
-# Verify what EESSI resolved to for this host.
+# Show what EESSI resolved to for this host.
 pixi run probe
-# expected on a Haswell laptop:
-#   EESSI subdir:   x86_64/intel/haswell
-#   gcc:            gcc (GCC) 14.2.0
-#   ...
-# expected on a Zen 2 workstation:
-#   EESSI subdir:   x86_64/amd/zen2
-#   gcc:            gcc (GCC) 14.2.0
-#   ...
 
-# Configure + compile + test. No path edits needed for a different CPU.
-# The meson setup points at $GPR_SRC = $PIXI_PROJECT_ROOT/.. (the repo root)
-# with $GPR_BUILDDIR under eessi/build/, so neither pollutes the top-level
-# pixi env's build trees.
+# Configure, compile and test.
 pixi run setup
 pixi run build
 pixi run test
 
-# Alternative: ScaLAPACK backend (foss/2025a already bundles OpenMPI +
-# ScaLAPACK, so no extra deps are needed).
+# Alternative: ScaLAPACK backend (the foss toolchain bundles OpenMPI and
+# ScaLAPACK).
 pixi run setup-scalapack
 ```
+
+`pixi run probe` prints one line per tool, starting with `EESSI subdir:`
+(for example `x86_64/intel/haswell` or `x86_64/amd/zen2`) and `gcc:`.
+
+`pixi run setup` points Meson at `$GPR_SRC`, which is `$PIXI_PROJECT_ROOT/..`
+(the repository root), and puts the build tree in `eessi/build/`, so neither
+touches the build trees of the top-level environments. It passes
+`-Duse_openblas=true -Duse_hdf5=true -Duse_highway=enabled -Duse_openmp=true
+-Dwith_tests=true`. Feature options take `enabled`, `disabled` or `auto`;
+`-Duse_highway=true` is rejected by Meson.
 
 ## How it wires together
 
 ```
 eessi/
 ├── pixi.toml                  -- deps list (EESSI-gap packages only) + tasks
-├── env.sh                     -- sourced by every task; `. $EESSI/init/bash` +
-│                                 `module load foss/2025a OpenBLAS Eigen HDF5 CMake`
+├── env.sh                     -- sourced by every task: sources the EESSI
+│                                 init script, then `module load` of the
+│                                 toolchain and the pinned modules
 ├── nativeFiles/
-│   └── eessi.ini              -- meson native file; tells meson to pick up
-│                                 `gcc`, `g++`, `pkg-config`, `cmake` from
-│                                 the `module load`ed EESSI PATH
+│   └── eessi.ini              -- Meson native file: picks gcc, g++,
+│                                 gfortran, pkg-config and cmake by name
+│                                 from the PATH that `module load` set up
 ├── scripts/
-│   └── bootstrap_eessi.sh     -- one-shot: cvmfsexec clone + dist build +
-│                                 el9 libfuse3 + real EESSI pub key + S1
-│                                 URL pool. Idempotent.
-├── build/                     -- meson build tree (gitignored)
-└── install/                   -- install prefix for overlay host-injection
-                                  (gitignored)
+│   ├── bootstrap_eessi.sh     -- one-shot: cvmfsexec clone + dist build +
+│   │                             el9 libfuse3 + EESSI public key + the
+│   │                             Stratum-1 URL list. Idempotent.
+│   └── bench_compare.sh       -- EESSI vs top-level benchmark comparison
+├── results/                   -- committed benchmark and observable runs
+├── build/                     -- Meson build tree (gitignored)
+└── install/                   -- install prefix (gitignored)
 ```
 
-`eessi/pixi.toml`'s `[activation.env]` sets `EESSI_VERSION`,
-`EESSI_TOOLCHAIN`, `GPR_SRC`, `GPR_BUILDDIR`, and `GPR_PREFIX`, all of
-which `env.sh` respects as defaults. Override on the command line to
-target a different EESSI release or redirect the build tree.
+`[activation.env]` in `eessi/pixi.toml` sets `EESSI_VERSION`,
+`EESSI_TOOLCHAIN`, `GPR_SRC`, `GPR_BUILDDIR` and `GPR_PREFIX`, and `env.sh`
+respects all of them as defaults. Override them on the command line to target
+a different EESSI release or to move the build tree.
 
 ## Reproducibility model
 
-This overlay pins exactly two axes:
+The overlay pins two axes:
 
-1. `EESSI_VERSION = 2025.06` (the CVMFS tree epoch).
-2. `EESSI_TOOLCHAIN = foss/2025a` (GCC 14.2 + OpenBLAS + FFTW + OpenMPI +
-   ScaLAPACK, coherent bundle).
+1. `EESSI_VERSION`, the CVMFS tree epoch.
+2. `EESSI_TOOLCHAIN`, the `foss` bundle.
 
-Everything else (CPU microarch, OS, distro) is absorbed by `archdetect`.
-The same file on an aarch64 host loads the aarch64 EESSI subtree and
-the aarch64-tuned OpenBLAS/Eigen without any edits. That is a property
-the default `pixi.toml` cannot provide -- conda-forge binaries are built
-once for generic `x86_64-v3` and shipped to everyone.
+The CPU subtree is chosen by `archdetect`, so the same manifest on a
+different x86-64 CPU loads a different subtree of the same toolchain. The
+manifest lists only `linux-64`. To use it on aarch64, add the
+`linux-aarch64` platform and re-solve the lock file; that was not tried.
+
+`eessi/pixi.lock` is checked with `pixi lock --check --manifest-path eessi/pixi.toml`.
 
 ## Pitfall catalogue
 
-These are the ones the eOn overlay hit; all apply equally here because
-they are EESSI properties, not eOn specifics.
+These come from the comments in `env.sh` and `scripts/bootstrap_eessi.sh`.
+They are EESSI properties and were not reproduced for this README.
 
-| # | error                                                     | why                                                                                                       | fix                                                      |
-|---|-----------------------------------------------------------|-----------------------------------------------------------------------------------------------------------|----------------------------------------------------------|
-| 1 | `libstdc++.so.6: version CXXABI_1.3.15 not found`         | EESSI modules are RPATH-linked; LD_LIBRARY_PATH is empty; our binary resolves libstdc++ to compat GCC 13 | `env.sh` exports `LD_LIBRARY_PATH=$EBROOTGCCCORE/lib64` |
-| 2 | Lmod "following modules reloaded with a version change"   | `module load foss/2025a OpenBLAS Eigen` without version pins swaps to GCCcore-14.3-built siblings         | pin `OpenBLAS/0.3.29-GCC-14.2.0`, `Eigen/3.4.0-GCCcore-14.2.0`, `HDF5/1.14.6-gompi-2025a` explicitly |
-| 3 | `g++: fatal error: cannot execute 'as': posix_spawnp`     | memory pressure under high `-j`, not a real missing binary                                                | drop to `meson compile -j2` or wait for load to drop     |
-| 4 | `as` in cvmfsexec dist/ is broken on Arch                 | Arch fuse3 SONAME is libfuse3.so.4 (v4 ABI); compat-layer binutils wants libfuse3.so.3                    | `bootstrap_eessi.sh` injects el9 libfuse3-libs rpm       |
+| # | error                                                   | why                                                                                                       | fix                                                      |
+|---|---------------------------------------------------------|-----------------------------------------------------------------------------------------------------------|----------------------------------------------------------|
+| 1 | `libstdc++.so.6: version CXXABI_1.3.15 not found`       | EESSI modules are RPATH-linked and leave `LD_LIBRARY_PATH` empty; a binary built here resolves libstdc++ to the compatibility-layer GCC 13 | `env.sh` prepends `$EBROOTGCCCORE/lib64` to `LD_LIBRARY_PATH` |
+| 2 | Lmod "following modules reloaded with a version change" | `module load` of OpenBLAS, Eigen or HDF5 without a version swaps in siblings built with a newer GCCcore    | `env.sh` pins the module versions                        |
+| 3 | `g++: fatal error: cannot execute 'as': posix_spawnp`   | reported on a loaded machine at a high `-j`, not a missing binary                                         | lower the job count, for example `meson compile -j2`     |
+| 4 | `as` in the cvmfsexec `dist/` fails on Arch             | Arch's fuse3 has SONAME `libfuse3.so.4`, while the EESSI client wants `libfuse3.so.3`                     | `bootstrap_eessi.sh` injects the el9 `fuse3-libs` rpm    |
 
 ## When each entry in `[dependencies]` can disappear
 
-Every line in the `[dependencies]` block of `pixi-eessi.toml` is there
-because EESSI 2025.06's foss/2025a tree does not carry that package. As
-EESSI grows:
+The `[dependencies]` block holds packages that the manifest comments say the
+EESSI 2025.06 `foss/2025a` tree does not carry. These statements were not
+re-checked against the CVMFS tree. As EESSI grows:
 
-- `libhwy` -> drop when EESSI ships Google Highway.
-- `benchmark` -> drop when EESSI ships google-benchmark.
-- `gtest` -> drop when EESSI exposes GoogleTest as a consumable module
-  (its `foss` builds of other packages already use gtest internally).
-- `chemfiles`, `capnproto` -> drop if/when EESSI packages these.
-- `rust` -> drop when EESSI's rust-toolchain layer is stable enough to
-  rely on for cbindgen.
+- `libhwy`: drop when EESSI ships Google Highway.
+- `benchmark`: drop when EESSI ships google benchmark.
+- `gtest`: drop when EESSI exposes GoogleTest as a consumable module.
+- `chemfiles`, `capnproto`: drop if EESSI packages them.
+- `rust`: drop when a Rust toolchain from EESSI can supply cargo and rustc.
+- `hyperfine`: no script in the repository calls it.
 
-If this list shrinks to zero, the overlay collapses to env.sh + the
-native file and the pixi file becomes a pure task runner.
+If the list shrinks to zero, the overlay reduces to `env.sh` plus the native
+file, and the pixi file becomes a task runner.

@@ -811,7 +811,12 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     profile_energy_split_ = parameters.profile_energy_split.value;
     profile_gradient_split_ = parameters.profile_gradient_split.value;
     log_training_geometry_ = parameters.log_training_geometry.value;
-    log_rank_block_cholesky_ = parameters.log_rank_block_cholesky.value;
+    log_rank_block_cholesky_ = false;
+    if (parameters.log_rank_block_cholesky.value) {
+        std::fprintf(stderr,
+                     "warning: logRankBlockCholesky is deprecated and "
+                     "ignored; rank-block Cholesky logging was removed\n");
+    }
     scalapack_block_size_ = parameters.scalapack_block_size.value;
     scalapack_nprow_ = parameters.scalapack_nprow.value;
     cutlass_plugin_path_ = parameters.cutlass_plugin_path.value;

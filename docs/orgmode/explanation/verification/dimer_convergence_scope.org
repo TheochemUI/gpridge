@@ -1,0 +1,4 @@
+#+TITLE: Scope of variance fitting and dimer convergence claims
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+#+INCLUDE: "../../../verification/dimer_convergence_scope.org" :lines "2-"

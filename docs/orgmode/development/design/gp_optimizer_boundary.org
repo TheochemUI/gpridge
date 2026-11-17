@@ -1,7 +1,12 @@
 #+TITLE: GP optimizer boundary contracts
-#+FILETAGS: :gpr:architecture:
-#+DESCRIPTION: Ownership, dependencies and failure guarantees of the rgmin objective adapters.
-#+STATUS: Native verification in progress
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+*Status:* implemented. The adapters are in =gpr/ml/RgminObjective.h= and
+=gpr/ml/RgminObjective.cpp=. The meson test =test_rgmin_objective=
+(=tests/gpr/ml/RgminObjectiveTest.cpp=) checks the retained samples, the work
+counts and the failure latch. This page states the ownership, dependency and
+failure guarantees of the rgmin objective adapters. It does not claim a GP
+convergence or runtime effect.
 
 * Responsibilities and dependencies
 

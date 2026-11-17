@@ -83,7 +83,7 @@ struct GprModel {
   profileEnergySplit @9 :Bool = false;
   profileGradientSplit @10 :Bool = false;
   logTrainingGeometry @11 :Bool = false;
-  logRankBlockCholesky @12 :Bool = false;
+  logRankBlockCholesky @12 :Bool = false; # Deprecated compatibility field; ignored with a warning.
 
   struct Prior {
     mu @0 :Float64;
@@ -124,7 +124,7 @@ struct HyperparameterOptimization {
 
 # --- Ancillary Modules ---
 struct Pruning {
-  usePrune @0 :Bool;
+  usePrune @0 :Bool; # Deprecated compatibility field; true is ignored with a warning.
   pruneBegin @1 :Int32;
   pruneNVals @2 :Int32;
   pruneThreshold @3 :Float64;

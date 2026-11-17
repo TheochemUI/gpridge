@@ -1,0 +1,4 @@
+#+TITLE: Conditional means with a selected covariance background
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+#+INCLUDE: "../../../verification/conditional_subset_mean.org" :lines "2-"

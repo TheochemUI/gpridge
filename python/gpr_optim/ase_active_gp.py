@@ -4,16 +4,16 @@
 
 """ASE calculator backed by the C++ learning engine.
 
-This is the surrogate as a potential: an ASE `Calculator` that answers
+This is the surrogate as a potential: an ASE ``Calculator`` that answers
 from the Gaussian process where the posterior is resolved and calls the
-inner calculator where it is not. Because it IS a calculator, it drops
-into anything ASE already drives -- BFGS, `ase.mep.NEB`, the dimer --
+inner calculator where it is not. Because it is a calculator, it drops
+into anything ASE already drives -- BFGS, ``ase.mep.NEB``, the dimer --
 without those knowing a surrogate is present.
 
-It differs from `GPRCalculator` in where the policy lives.
-`GPRCalculator` reimplements the learn-on-the-fly loop in Python against
-an absolute variance threshold. This one delegates to
-`libgpr_engine.so` through the same C ABI eOn loads, so ASE and eOn run
+It differs from :class:`~gpr_optim._calculator.GPRCalculator` in where the
+policy lives. ``GPRCalculator`` reimplements the learn-on-the-fly loop in
+Python against an absolute variance threshold. This one delegates to
+``libgpr_engine.so`` through the same C ABI eOn loads, so ASE and eOn run
 one policy: a two-sided gate in multiples of the model's own likelihood
 noise rather than an absolute number, a convergence certificate that
 forces a ground-truth call before a driver may claim convergence, and a
@@ -55,11 +55,11 @@ class ActiveGPCalculator(_CALC_BASE):
     certify_below_force : float, optional
         Set this to the driver's own force convergence criterion, or a
         little above it. An ASE optimizer stops when the forces it is
-        handed fall below `fmax`, and those forces come from the model;
+        handed fall below ``fmax``, and those forces come from the model;
         the certificate is what turns that into a ground-truth call
         before the driver is allowed to stop. Left unset, an optimizer
         can and does converge to a minimum of the surrogate that is not
-        a minimum of `inner_calc`.
+        a minimum of ``inner_calc``.
     sigma_lo_factor, sigma_hi_factor, refit_training_revisions : optional
         Gate and cadence, forwarded to the engine unchanged.
     """
@@ -125,6 +125,13 @@ class ActiveGPCalculator(_CALC_BASE):
         return self._engine.model_state
 
     def calculate(self, atoms=None, properties=None, system_changes=None):
+        """Evaluate ``atoms`` through the engine and store the result.
+
+        ``results`` holds ``energy`` (eV), ``forces`` (eV/Angstrom) and
+        ``gp_variance``, the predictive variance reported by the engine
+        for the answer. The engine calls the inner calculator where the
+        posterior is unresolved.
+        """
         if _CALC_BASE is not object:
             super().calculate(
                 atoms, properties or self.implemented_properties, system_changes or []
@@ -143,4 +150,5 @@ class ActiveGPCalculator(_CALC_BASE):
         }
 
     def close(self):
+        """Release the engine handle. Safe to call more than once."""
         self._engine.close()
