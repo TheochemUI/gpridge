@@ -127,7 +127,7 @@ robin-map Meson wraps are fetched automatically.
 * End-to-end example: CuH2 saddle point search
 
 This replicates the C++ =main.cpp= flow using the same =input/= data
-files and the CuH2 EAM potential from [[https://github.com/HaoZeke/pypotlib][pypotlib]].  Results can be
+files and the CuH2 EAM potential from [[https://github.com/TheochemUI/pypotlib][pypotlib]].  Results can be
 verified against =input/results.dat=.
 
 #+begin_src python
@@ -348,7 +348,7 @@ The =Atoms= object is updated in-place on each force evaluation, so
 after the search completes you can inspect =atoms.positions= to see
 the final configuration.
 
-For [[https://github.com/HaoZeke/pypotlib][pypotlib]] potentials, use the ASE adapter:
+For [[https://github.com/TheochemUI/pypotlib][pypotlib]] potentials, use the ASE adapter:
 
 #+begin_src python
 from pypotlib import cpot
