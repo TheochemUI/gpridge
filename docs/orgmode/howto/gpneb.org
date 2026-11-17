@@ -504,7 +504,74 @@ Use =--rff-features N= with =--nebmode gp_oie= to select the RFF BLR
 surrogate path that consumes the CUTLASS GEMM backend. Multi-rank runs
 use CUTLASS only when each shared-memory MPI rank has a visible CUDA
 device; oversubscribed ranks use the existing Eigen/BLAS path instead of
-replicating ranks onto one GPU. For PET-MAD-style production checks, keep
-the RFF feature count in the profiled range (=512= or larger); small
-counts such as =64= are backend smoke settings, not reliable surrogate
-settings.
+replicating ranks onto one GPU. =512= is the CUTLASS profiling fixture.
+It is not an accuracy guarantee, and a count such as =64= is only a
+backend smoke setting.
+
+The count is chosen with =--rff-features auto=. A uniform bound on this
+kernel is not a usable rule: on the 811-geometry, 135-coordinate gradient
+GP measured in PR 223 the mixed-second sufficient count is 2.5250e19, the
+normal matrix would be about 5.1e39 bytes, and the full Gram is 90.64 GiB
+(97321660928 bytes). An exact subsample of that surface, four geometries
+by 135 coordinates, compared the random-feature posterior with the exact
+GP under the same separate energy and gradient noise. D=512 gave energy
+1.90314e-4 eV and force 0.0362025 eV/A, D=2048 gave 3.80218e-6 eV and
+0.00250762 eV/A, and D=8192 gave 1.60674e-6 eV and 0.00142925 eV/A.
+Derivative-sample kernel errors at that seed were much larger (D=2048
+kernel, first and mixed derivatives 0.045740, 0.392707 and 1.987997), so
+the acceptance test is the posterior, not a kernel sample.
+
+Automatic selection doubles a power-of-two count, starting at 1, while
+the design stays at least twice overdetermined. Each candidate is the
+random-feature posterior compared with the exact GP posterior on a
+farthest-point hold-out. The order starts at geometry 0 and then takes
+the unused geometry with the largest squared Euclidean distance from the
+set already chosen. A tie keeps the smaller index, so the order does not
+use a random generator. The random-feature frequencies use the fixed seed
+42. When the full joint Gram fits in 256 MiB, the hold-out is the last
+quarter of that order, and at least one geometry. When it does not, the
+fit is the longest prefix whose Gram fits and the remaining geometries
+are the hold-out, so every geometry is either fit or held out. For the
+811 by 135 GP that prefix is 42 geometries (5712 joint rows, 261015552
+bytes) and the largest admissible count is 2048.
+
+The force tolerance is a fraction of the band force tolerance 0.0514221
+eV/A. The default fraction is the deployed gradient-noise standard
+deviation divided by that tolerance. At the gradient-noise floor 1e-4 the
+standard deviation is 0.01 eV/A and the fraction is 0.194467, so the
+allowed force error is one gradient-noise standard deviation. An error of
+that size cannot move a converged decision except inside the band the
+noise already blurs, from tau - sigma_g to tau + sigma_g. A per-atom
+Euclidean move is at most sqrt(3) * sigma_g, about 0.0173 eV/A, which is
+inside the same tolerance.
+The energy tolerance applies the same fraction to the energy-noise
+standard deviation. =--rff-force-tol-fraction= overrides the fraction and
+must lie in [0, 1). 0 keeps the derived value. A fraction of 1 or more
+can flip any convergence decision and is rejected.
+
+The 256 MiB cap bounds the exact validation Gram and the feature normal
+matrix. It is a memory limit, not an accuracy setting. If the cap cannot
+hold one overdetermined fit geometry, or no count on the ladder meets
+the tolerance, the run reports the measured errors and refuses the count.
+It does not install a smaller count. Fewer than two geometries defer to
+the exact posterior. The log records the chosen count, the
+random-feature-versus-exact energy and force errors, and the error of
+both posteriors against the held-out observations.
+
+A synthetic pair that fills the same cap, 831 geometries in six
+coordinates, keeps 827 geometries (5789 joint rows, 268100168 bytes,
+99.9% of 256 MiB). On that pair the selector accepted D=8. The
+random-feature posterior differed from the exact posterior by at most
+1.836664e-05 eV in energy and 1.587537e-03 eV/A in any force component,
+inside the 1e-3 eV and 1e-2 eV/A tolerances. The same rule on 64
+geometries of the same pair also accepted D=8, with energy error
+1.965187e-04 eV and force error 7.963441e-03 eV/A. The 831-geometry
+selection peaked at 1120976 kB resident (VmHWM), about 1.07 GiB, and
+finished in about five seconds on one thread. The held-out oracle
+errors are reported beside the posterior errors and are not the
+acceptance test: on the 831-geometry pair the random-feature force
+error against the observations was 9.503132e-03 eV/A and the exact
+posterior's was 7.915594e-03 eV/A.
+
+The default remains 0. Automatic selection is off, and a run that does
+not ask for it keeps the exact posterior byte for byte.

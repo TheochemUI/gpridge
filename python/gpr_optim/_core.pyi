@@ -321,6 +321,37 @@ class PotentialWrapper:
         box: NDArray[np.float64],
     ) -> tuple[float, NDArray[np.float64], float, float]: ...
 
+class RFFFeatureSelection:
+    """Stored report from automatic random-feature selection."""
+
+    accepted: bool
+    deferred: bool
+    features: int
+    start_features: int
+    limit_features: int
+    fit_geometries: int
+    holdout_geometries: int
+    full_geometries: int
+    cartesian_dimension: int
+    joint_rows: int
+    force_tol_fraction: float
+    force_convergence_tolerance: float
+    energy_tolerance: float
+    force_tolerance: float
+    energy_noise: float
+    gradient_noise: float
+    max_energy_error: float
+    max_force_error: float
+    max_energy_oracle_error: float
+    max_force_oracle_error: float
+    exact_energy_oracle_error: float
+    exact_force_oracle_error: float
+    exact_gram_bytes: int
+    memory_cap_bytes: int
+    full_gram_bytes: int
+    status: str
+    detail: str
+
 # ---------- Core models ---------------------------------------------
 
 class GaussianProcessRegression:
@@ -386,6 +417,11 @@ class GaussianProcessRegression:
     def get_hssvd_backend(self) -> bool: ...
     def set_disable_output_normalization(self, enabled: bool) -> None: ...
     def set_rff_features_requested(self, n_features: int) -> None: ...
+    def enable_rff_feature_selection(
+        self, force_tol_fraction: float = 0.0
+    ) -> None: ...
+    def rff_feature_selection_auto(self) -> bool: ...
+    def rff_feature_selection(self) -> RFFFeatureSelection: ...
     def set_hyperparameter_optimization_mode(
         self, mode: HyperparameterOptimizationMode
     ) -> None: ...
@@ -502,6 +538,7 @@ class GPNEBConfig:
     use_psis_deterministic: bool
     use_delta_method: bool
     rff_features: int
+    rff_force_tol_fraction: float
     disable_output_normalization: bool
     use_hssvd_solver: bool
     use_hssvd_objective_contractions: bool

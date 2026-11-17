@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -721,7 +722,8 @@ struct CliArgs {
     // drops from O(N (D+1)) to O(D_rff D) (constant in N). Layered
     // ON TOP of EMD pruning + LAPLACE_SLICE INLA-Delta. Default 0 (RFF off,
     // bit-identical to main).
-    int rff_features = 0;              // --rff-features <D_rff>
+    int rff_features = 0;              // --rff-features <D_rff> (-1 = auto)
+    double rff_force_tol_fraction = 0.0;  // --rff-force-tol-fraction
     bool profile_dimer_times = false;  // --profile-dimer-times [true|false]
     // --uncertainty-aware-rotation: UA-Dimer rotational projection in the
     // surrogate's Sigma^-1 force-variance metric (arXiv 2605.24401).
@@ -1715,9 +1717,16 @@ CliArgs parseCli(int argc, char** argv)
 
     parser.add(Option("--rff-features")
                    .argName("D")
-                   .help("rff-features <D_rff>")
+                   .help("rff-features <D|auto>")
                    .handler([&](std::string_view value) {
-                       args.rff_features = parseCliInt(value);
+                       if (value == "auto") args.rff_features = -1;
+                       else args.rff_features = parseCliInt(value);
+                   }));
+    parser.add(Option("--rff-force-tol-fraction")
+                   .argName("FRACTION")
+                   .help("rff-force-tol-fraction <fraction in [0, 1)>")
+                   .handler([&](std::string_view value) {
+                       args.rff_force_tol_fraction = parseCliDouble(value);
                    }));
 
     parser.add(Option("--profile-dimer-times")
@@ -1989,7 +1998,17 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
         // cutoff it replaces the exact eigensolve; below it is dormant
         // (bit-identical). Set outside the laplace-slice branch so the
         // MAP campaign large-rank cells use it too.
-        gp->setRFFFeaturesRequested(cli.rff_features);
+        if (cli.rff_features == -1) {
+            if (!std::isfinite(cli.rff_force_tol_fraction) ||
+                cli.rff_force_tol_fraction < 0.0 ||
+                cli.rff_force_tol_fraction >= 1.0) {
+                std::cerr << "--rff-force-tol-fraction must be in [0, 1)\n";
+                std::exit(1);
+            }
+            gp->enableRFFFeatureSelection(cli.rff_force_tol_fraction);
+        } else {
+            gp->setRFFFeaturesRequested(cli.rff_features);
+        }
     }
 
     const gpr::HyperparameterObjectiveMode hyperparameter_objective =

@@ -923,6 +923,10 @@ test_array = [  #
     ['test_parallel', files('gpr/ml/ParallelCorrectnessTest.cpp')],
     ['test_rff', files('gpr/ml/RandomFourierFeaturesTest.cpp')],
     ['test_rff_model', files('gpr/ml/RFFModelTest.cpp')],
+    [
+        'test_rff_feature_selection',
+        files('gpr/ml/RFFFeatureSelectionTest.cpp'),
+    ],
     ['test_far_field_rff', files('gpr/ml/FarFieldRFFModelTest.cpp')],
     ['test_trust', files('gpr/ml/TrustRadiusTest.cpp')],
     ['test_principled_nugget', files('gpr/ml/PrincipledNuggetTest.cpp')],
@@ -1592,6 +1596,7 @@ foreach test : test_array
             'test_gpneb',
             'test_atomic_dimer',
             'test_team_kernel_threads',
+            'test_rff_feature_selection',
         ] ? 300 : 30,
     )
     if test.get(0) == 'test_atomic_inducing' and linalg_backend in [

@@ -140,10 +140,12 @@ variants need explicit tolerance and acceptance benchmarks because the
 BLR solve feeds forces and curvature estimates.
 
 The PET-MAD d016 CUTLASS wrapper defaults to =--rff-features 512=, the
-same feature scale used by the layered RFF profiling scripts.  Low
-feature counts such as =64= are useful only for backend smoke tests:
-they can force the active RFF build guard (=n_design >= 2 * D_rff=) on a
-small fixture, but they are not PET-MAD-quality predictor settings.
+same feature scale used by the layered RFF profiling scripts. 512 is a
+profiling fixture, not an accuracy guarantee. Low feature counts such as
+=64= are useful only for backend smoke tests: they can force the active
+RFF build guard (=n_design >= 2 * D_rff=) on a small fixture. The count
+used for a production surrogate is the held-out rule in the GP-NEB
+howto (=--rff-features auto=).
 For multi-rank PET-MAD runs, the benchmark is a CUTLASS timing only when
 the node has at least as many visible CUDA devices as local MPI ranks;
 otherwise the logged RFF build remains a CPU normal-equation timing by
