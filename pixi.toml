@@ -208,7 +208,7 @@ pydseamslib = ">=2.11.1"
 # so both come from PyPI.
 featomic = ">=0.6.7"
 snakemake = ">=8.0"
-readcon = ">=0.23.2, <0.24"
+readcon-chemfiles = ">=0.23.2, <0.24"
 
 [feature.jcim.dependencies]
 python = ">=3.12,<3.13"
