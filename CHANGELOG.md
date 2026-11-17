@@ -98,6 +98,7 @@ changelog management.
 
 ### Fixed
 
+- Native packaging makes copied read-only ELF files writable before rewriting their dependencies. Installation checks apply the compiler runtime directory only to built consumers and use a clean consumer CMake build.
 - Measured IRC saddle-index checks refine modes inside the coarse stencil resolution with the Richardson certificate. Resolved second negative modes retain the higher-order classification.
 - The schema compatibility ledger records both IRC saddle-Hessian choices and the appended parameter field.
 - Pair-spline neighbour lists size their cells by the cutoff plus skin to reduce empty-bin traversal in dilute periodic systems.
