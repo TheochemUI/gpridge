@@ -36,11 +36,6 @@ exclude = [
   "theochemui.github.io/gpridge",
   # Custom domain without a DNS record yet.
   "gpridge.rgoswami.me",
-  # Towncrier fragment anchors and release tags in the changelog, under
-  # both repository names.
-  "(?i)github\\.com/theochemui/(gpridge|gpr_optim)/(issues|pull|tree)/",
-  # Private reproduction repository; readers need access to follow it.
-  "github\\.com/HaoZeke/gpridge_repro",
   # Publisher landing pages refuse automated HEAD requests.
   "doi.org",
   "pubs.acs.org",

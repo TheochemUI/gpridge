@@ -39,7 +39,7 @@ CUDA builds require toolkit 12.9 or newer. The build also provides a HIP
 configuration for the Heterogeneous-compute Interface for Portability (HIP)
 through `GPR_GPU_BACKEND=HIP`.
 
-The [reproducer](https://github.com/HaoZeke/gpridge_repro) provides
+The [public reproduction archive](https://doi.org/10.5281/zenodo.23776354) provides
 `scripts/build_training_product_terra.sbatch`. It verifies the dependency
 archive, builds the library, and records its checksums. Set `GPR_REPRO_ROOT`,
 `GPR_SOURCE_ROOT`, and `GPR_GPU_PREFIX` to the reproducer, GP source, and CUDA

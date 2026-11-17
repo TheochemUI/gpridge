@@ -287,7 +287,6 @@ linkcheck_ignore = [
     r"^https://gpridge\.rgoswami\.me",
     r"^https://github\.com/[Tt]heochemUI/gpridge",
     r"^https://github\.com/[Tt]heochemui/gpr_optim/(issues|pull|tree)/",
-    r"^https://github\.com/HaoZeke/gpridge_repro",
     r"^https?://(localhost|127\.0\.0\.1|0\.0\.0\.0|example\.com)",
 ]
 linkcheck_timeout = 20
