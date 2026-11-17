@@ -33,6 +33,7 @@ driver-only with the reason.
 | =--linalg-threads=                 | =gpr_set_linalg_threads=      | =gpr_set_linalg_threads=   | =set_linalg_threads=            | =[linalg] threads=           |
 | =--kernel-threads=                 | driver only (=gprn=, =gprd=)  | driver only                | driver only                     | not a key                    |
 | =--irc-certificate=                | driver only (=gprn=)          | driver only (=gprn=)       | driver only (=gprn=)            | not a key                    |
+| =--irc-saddle-hessian=             | driver only (=gprn=)          | driver only (=gprn=)       | driver only (=gprn=)            | =[band] irc_saddle_hessian=  |
 | Scheme II (=scheme2:fp64/int8=, CUDA) | =gpr_set_training_product= | =gpr_set_training_product= | =set_training_product=          | =[linalg] training_product=  |
 | Oracle failure, rejected trials    | non-finite value, =GPR_ERR_ORACLE= | non-finite value, =stat= | exception or NaN, =RuntimeError= | not applicable              |
 | Dimer outcome and stop reason      | =gpr_dimer_search_report=     | =gpr_dimer_search=, =DimerReport= | =AtomicDimer.get_termination_reason= | not applicable        |

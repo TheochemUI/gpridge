@@ -239,6 +239,7 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
                        "reparam_period",
                        "reparam_tol",
                        "eon_inner_mode",
+                       "irc_saddle_hessian",
                        "lbfgs",
                        "mmf"},
                       "band");
@@ -247,6 +248,16 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
     setIfPresent<std::string>(*band, "mode", [&](const auto& value) {
         neb.setMode(parseNebModeToml(value));
     });
+    setIfPresent<std::string>(
+        *band, "irc_saddle_hessian", [&](const auto& value) {
+            if (value == "measured")
+                neb.setIrcSaddleHessian(gpr::schema::IrcSaddleHessian::MEASURED);
+            else if (value == "model")
+                neb.setIrcSaddleHessian(gpr::schema::IrcSaddleHessian::MODEL);
+            else
+                throw std::invalid_argument(
+                    "Unknown band.irc_saddle_hessian: " + value);
+        });
     setIfPresent<double>(*band, "converged_force", [&](const auto& value) {
         neb.setConvergedForce(value);
     });

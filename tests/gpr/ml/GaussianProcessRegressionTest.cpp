@@ -3307,6 +3307,49 @@ TEST_F(GaussianProcessRegressionTest,
 }
 #endif
 
+#ifndef GPR_LINALG_SCALAPACK
+TEST_F(GaussianProcessRegressionTest,
+       VarianceAssemblesTheCrossCovarianceInFactorRows)
+{
+    const auto configuration = makePairLocalConfiguration();
+    const auto training = makePairLocalTrainingSet(configuration, 7, 37, 0.4);
+    configurePairLocalModel(*this, configuration, pairLocalTheta());
+    this->getLikGaussian().setSigma2(1e-4);
+    this->setUseZBLPriorMean(false);
+    this->updateModelWithFullData(
+        makePairPotentialObservation(configuration, training));
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+    ASSERT_TRUE(this->hasTrainingPermutation());
+
+    const auto probes = makePairLocalTrainingSet(configuration, 3, 53, 0.3);
+    gpr::EigenMatrix query_rows;
+    Eigen::VectorXd query_indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        probes.x.topRows(probes.n_conf).leftCols(9), query_rows,
+        query_indices);
+    gpr::EigenMatrix reference;
+    this->evaluateCovarianceMatrix(this->R_matrix, query_rows,
+                                   this->R_indices, query_indices, reference);
+    reference = this->permuteTrainingRows(reference);
+    gpr::EigenMatrix placed;
+    ASSERT_TRUE(this->evaluateTrainingCrossCovarianceInFactorOrder(
+        query_rows, query_indices, placed));
+    ASSERT_EQ(placed.rows(), reference.rows());
+    ASSERT_EQ(placed.cols(), reference.cols());
+    EXPECT_EQ(std::memcmp(placed.data(), reference.data(),
+                          reference.size() * sizeof(double)),
+              0);
+
+    gpr::Observation query;
+    query.R = probes.x.topRows(probes.n_conf).leftCols(9);
+    const auto placements = this->factorOrderCrossAssembliesForTesting();
+    this->calculateVariance(query);
+    EXPECT_EQ(this->factorOrderCrossAssembliesForTesting(), placements + 1);
+    EXPECT_TRUE(query.E.allFinite());
+    EXPECT_TRUE(query.G.allFinite());
+}
+#endif
+
 TEST_F(GaussianProcessRegressionTest, AppendedFactorMatchesRefactorization)
 {
 #ifndef GPR_LINALG_SCALAPACK

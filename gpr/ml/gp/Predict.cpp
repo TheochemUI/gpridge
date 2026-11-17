@@ -833,6 +833,7 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
 void GaussianProcessRegression::calculatePotentialDispatched(
     Observation& image1)
 {
+    ScopedPredictTimer predict_timer;
     if (atomic_environment_model_) {
         calculateAtomicEnvironmentPotential(image1);
         return;
