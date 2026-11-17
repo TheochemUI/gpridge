@@ -1157,6 +1157,11 @@ if not anneal_opt.disabled() and is_variable('rgmin_dep') and rgmin_dep.found()
                     '--manifest-path',
                     meson.current_source_dir() / 'subprojects' / 'anneal' / 'Cargo.toml',
                 ],
+                env: [
+                    'CARGO_PROFILE_TEST_OPT_LEVEL=3',
+                    'CARGO_PROFILE_TEST_DEBUG_ASSERTIONS=true',
+                    'CARGO_PROFILE_TEST_OVERFLOW_CHECKS=true',
+                ],
                 is_parallel: false,
                 timeout: 900,
             )
