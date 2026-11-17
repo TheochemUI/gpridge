@@ -1,1 +1,0 @@
-The pinned rgmin step cap uses an equivalent comparison for the per-atom maximum, avoiding an LLVM 21 optimization crash in native Rust builds while retaining optimization, SIMD features and the displacement bound.
