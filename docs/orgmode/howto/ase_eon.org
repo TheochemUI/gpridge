@@ -1,0 +1,550 @@
+#+TITLE: Use GPRidge from ASE and eOn
+#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+
+#+begin_export rst
+Use GPRidge from ASE and eOn
+============================
+#+end_export
+
+An ASE user wants to hand GPRidge an =Atoms= object and an ASE calculator.
+An eOn user wants to reuse =.con= files, parameter names and a potential
+plugin that eOn already understands. This page lists what the repository
+provides for each, runs what can run without eOn, and says which parts
+could not be run here. eOn is a separate program. GPRidge implements
+interfaces that eOn uses and does not contain eOn code.
+
+This page was written on a host with ASE 3.28 and readcon 0.23, without an
+eOn installation and without =pyeonclient=. Every eOn-side statement below
+comes from GPRidge source or from the comments of its tests, and the
+blocks marked =needs-eon= were not run.
+
+* What exists
+
+| Route                  | Entry point                                                | Needs                                          |
+|------------------------+------------------------------------------------------------+------------------------------------------------|
+| ASE, searches          | =gpr_optim.GPNEB=, =GPNEBSession=, =GPDimer=, =GaussianProcess= | Python bindings, an ASE calculator as oracle   |
+| ASE, learning potential | =gpr_optim.ase_active_gp.ActiveGPCalculator=              | =libgpr_engine.so= from the same build         |
+| Either, files          | =gprn= reads =.con= (=--reactant=, =--product=) and writes it (=--write-con=); =GPNEB.write_con= | the =readcon= package for Python |
+| eOn, names             | five =gprn= flags that name eOn options (see below)        | nothing beyond the driver                      |
+| eOn, plugin            | =libgpr_engine.so=, the rgpot generic-engine C ABI         | eOn's engine loader (not in this repository)   |
+| eOn, Python objects    | =gpr_optim.pyeon_bridge=, =GPNEBSession.from_matters=      | =pyeonclient=, built with eOn                  |
+| eOn, settings          | =schema/eon_ini_to_toml.py=                                | Python standard library                        |
+
+The reverse direction is not a user feature. =gpr/neb/EonRelaxClient.h=
+loads an eOn relaxation library named by =GPR_EON_RELAX_ENGINE=. Only
+tests construct it. The =--neb-band-engine= kinds in the CLI help do not
+include it.
+
+The search drivers are documented elsewhere. For =GPNEB= and =GPDimer=
+with a calculator as the oracle, see [[file:python_usage.org][Python usage]] and
+[[file:../tutorials/first_gp_dimer.org][Python API: a first dimer search]]. For other oracles see
+[[file:engine_integration.org][Engine oracles for saddle and path searches]].
+
+* Read and write =.con= files from ASE
+
+The drivers read and write the =.con= format. Two readers reach ASE
+=Atoms=, and both read the multi-frame files written by =gprn=:
+
+| Reader                                    | Periodic boundary conditions |
+|-------------------------------------------+------------------------------|
+| =readcon.ConTrajectory(path)[i].to_ase()= | =True= on all axes           |
+| ASE format =readcon-con=                  | =True= on all axes           |
+
+The =readcon-con= format comes from the separate =ase-readcon= plugin,
+which was not installed in the pixi =python= environment used for this
+page. There an =ase.io= call with =format="readcon-con"= raises
+=UnknownFileTypeError= until you call =ensure_readcon_format()= from
+=scripts/con_io.py= in a source checkout, which registers the format with
+a fallback reader. The block below does that. ASE's own =eon= reader is
+not used in this documentation: it sets no periodic flags and stops at the
+=Forces= block of a =gprn= band, and the test suite
+(=python/tests/test_ase_io_guard.py=) rejects it. A =.con= file carries no
+periodic flags, so set them yourself after any reader: for an isolated
+cluster use =atoms.pbc = False=.
+
+Write the endpoints of the five-atom Lennard-Jones pentamer used in the
+[[file:../tutorials/gprn_lj_pentamer.org][first gprn band tutorial]], then run =gprn= on them. The endpoints are in
+the eOn =.con= layout (two comment lines, box lengths, box angles, then the
+atom blocks).
+
+#+begin_src python
+r_ax, r_eq = 0.912939, 0.648996
+c, s = r_eq / 2, r_eq * 3 ** 0.5 / 2
+reactant = [(0, 0, r_ax), (0, 0, -r_ax), (r_eq, 0, 0), (-c, s, 0), (-c, -s, 0)]
+product = [(-c, 0, s), (-c, 0, -s), (r_eq, 0, 0), (0, r_ax, 0), (0, -r_ax, 0)]
+
+
+def write(name, atoms):
+    rows = ["LJ5", "Berry pseudorotation endpoint", "30.0 30.0 30.0",
+            "90.0 90.0 90.0", "0 0", "0 0 0", "1", str(len(atoms)),
+            "20.180", "Ne", "Coordinates of Component 1"]
+    rows += [f"{15 + x:.6f} {15 + y:.6f} {15 + z:.6f} 0 {k}"
+             for k, (x, y, z) in enumerate(atoms)]
+    with open(name, "w") as out:
+        out.write("\n".join(rows) + "\n")
+
+
+write("reactant.con", reactant)
+write("product.con", product)
+#+end_src
+
+#+begin_src bash
+gprn --reactant reactant.con --product product.con \
+     --potential lj --nimages 7 --gp-model-profile gprd_zbl \
+     --gp-nonperiodic true --gp-observation-archive off \
+     --output neb.h5 --write-con band.con > gprn.log 2>&1
+grep -E '^(Oracle calls \(to convergence\)|Converged:)' gprn.log
+#+end_src
+
+#+begin_example
+Oracle calls (to convergence): 17  (endpoints=2, initial=0, outer=15, dimer=0, certificate=0, transition=0)
+Converged: yes
+#+end_example
+
+=band.con= holds the two endpoints and the seven images in readcon spec
+v3. Line 2 of each frame is a JSON record with the frame's energy, its
+largest force, its role and its band position, and a =Forces= block
+follows the coordinates. ASE's own =eon= reader stops at that block
+(=ValueError: could not convert string to float: 'Forces'= with ASE 3.28),
+so read the band with readcon, either directly or through the
+=readcon-con= format. Writing =band.con= also creates
+=band.con.rcidx= and, from =gprn=, =band.con.corpus= beside it. This page
+did not look up what they hold.
+
+#+begin_src python :requires readcon
+import os
+import sys
+
+import ase.io
+import numpy as np
+import readcon
+
+sys.path.insert(0, os.path.join(os.environ["GPRIDGE_ROOT"], "scripts"))
+import con_io
+
+con_io.ensure_readcon_format()
+frames = ase.io.read("band.con", index=":", format="readcon-con")
+assert len(frames) == 9 and frames[0].pbc.all()
+
+band = readcon.ConTrajectory("band.con")
+roles = [frame.metadata["role"] for frame in band]
+energies = np.array([frame.energy for frame in band])
+print(len(band), "frames:", roles[0], "...", roles[4], "...", roles[-1])
+assert len(band) == 9 and roles[0] == "reactant" and roles[-1] == "product"
+
+for name, frame in (("reactant.con", band[0]), ("product.con", band[-1])):
+    from_input = readcon.ConTrajectory(name)[0].to_ase()
+    from_band = frame.to_ase()
+    assert from_input.pbc.all() and from_band.pbc.all()
+    assert np.abs(from_input.positions - from_band.positions).max() < 1e-5
+print("input and band endpoints agree; pbc", from_input.pbc)
+print(f"barrier from the band file: {energies.max() - energies[0]:.6f} eV")
+#+end_src
+
+#+begin_example
+9 frames: reactant ... climbing ... product
+input and band endpoints agree; pbc [ True  True  True]
+barrier from the band file: 0.623237 eV
+#+end_example
+
+* Search with an ASE calculator as the oracle
+
+The same problem runs from Python. =GPNEB.from_endpoints= takes the two
+=Atoms= objects, the number of intermediate images and an ASE calculator.
+The calculator below is ASE's =LennardJones= with \(\epsilon = \sigma = 1\)
+and =rc=None=, which ASE reads as a cutoff of 3 \(\sigma\). A subclass
+counts the evaluations. The call sets the model profile =gprd_zbl=, as
+the CLI call did, and the endpoints are made an isolated cluster with
+=pbc = False=.
+
+#+begin_src python :requires readcon
+import readcon
+from ase.calculators.lj import LennardJones
+from gpr_optim import GPNEB, GaussianProcess
+
+
+def isolated(path):
+    atoms = readcon.ConTrajectory(path)[0].to_ase()
+    atoms.pbc = False
+    return atoms
+
+
+class CountingLJ(LennardJones):
+    calls = 0
+
+    def calculate(self, atoms=None, properties=None, system_changes=None):
+        type(self).calls += 1
+        super().calculate(atoms, properties, system_changes)
+
+
+neb = GPNEB.from_endpoints(
+    isolated("reactant.con"), isolated("product.con"), 7,
+    oracle=CountingLJ(sigma=1.0, epsilon=1.0, rc=None),
+    gp=GaussianProcess(uncertainty="map"), path_method="idpp",
+    model_profile="gprd_zbl", verbose=False,
+)
+converged = neb.run(fmax=0.0514, steps=100)
+print(converged, f"{neb.barrier_eV:.6f} eV", neb.oracle_calls, CountingLJ.calls)
+assert converged and neb.oracle_calls == CountingLJ.calls
+assert abs(neb.barrier_eV - (energies.max() - energies[0])) < 1e-3
+neb.write_con("band_python.con")
+assert len(readcon.ConTrajectory("band_python.con")) == 9
+
+offset = {}
+for frame in band:
+    atoms = frame.to_ase()
+    atoms.pbc = False
+    atoms.calc = LennardJones(sigma=1.0, epsilon=1.0, rc=None)
+    offset.setdefault(frame.metadata["role"], []).append(
+        atoms.get_potential_energy() - frame.energy)
+checked = [offset[role][0] for role in ("reactant", "climbing", "product")]
+others = offset["intermediate"]
+print("ASE minus gprn, reactant/climbing/product:", " ".join(f"{d:.4f}" for d in checked), "eV")
+print(f"ASE minus gprn, the other 6 frames: {min(others):.4f} to {max(others):.4f} eV")
+assert max(checked) - min(checked) < 1e-4
+#+end_src
+
+#+begin_example
+True 0.623250 eV 21 21
+ASE minus gprn, reactant/climbing/product: 0.0548 0.0548 0.0548 eV
+ASE minus gprn, the other 6 frames: 0.0611 to 0.3118 eV
+#+end_example
+
+The two routes agree on the barrier to 2e-5 eV. They do not make the
+same number of oracle calls (17 in the CLI run, 21 here). This page did
+not trace the difference, and the two calls do not set every option
+alike. =neb.oracle_calls= is the count the driver reports and
+=CountingLJ.calls= is the count of calculator evaluations; the block
+asserts they are equal. =GPNEB.write_con= writes the band with readcon,
+as =gprn --write-con= does.
+
+The block also compares the energies in =band.con= with ASE's own
+=LennardJones= on the same geometries. Two things follow.
+
+- The absolute values differ by a constant of 0.0548 eV on the reactant,
+  the climbing image and the product. ASE's =LennardJones= with
+  =rc=None= uses a cutoff of 3 \(\sigma\) and shifts every pair energy by
+  \(4\epsilon[(\sigma/r_c)^{12} - (\sigma/r_c)^{6}]\), which is -0.00548 eV per
+  pair for these parameters. The five-atom cluster has 10 pairs, which
+  gives 0.0548 eV, so =gprn='s =lj= energies behave as an unshifted sum
+  on these frames. Compare energy differences, such as the barrier, and
+  not absolute energies.
+- The other six frames differ from ASE by 0.06 to 0.31 eV, which is not
+  a constant, and the largest force stored with each of them differs
+  from ASE's as well. The run made 17 oracle calls for nine images, so
+  not every image was evaluated. The page did not trace where =gprn=
+  takes those frame energies from, so treat only the three frames that
+  agree as oracle values.
+
+* Use the learning engine as an ASE calculator
+
+=ActiveGPCalculator= wraps an inner ASE calculator. It answers from the
+GP where the posterior is resolved and calls the inner calculator
+elsewhere. The policy lives in =libgpr_engine.so=, the library that
+eOn's loader opens (see the next section), so an ASE run and an eOn run
+share one implementation. Set =certify_below_force= to your optimizer's
+=fmax= or a little above it. The engine then forces a ground-truth call
+before a driver can stop on a force that came from the model.
+
+The block relaxes a four-atom copper cluster with ASE's =EMT= and =BFGS=,
+once with =EMT= directly and once through the calculator. It asserts that
+the engine's oracle-call count equals the number of =EMT= evaluations and
+that the force at the final geometry, evaluated with =EMT=, is below
+=fmax=. The library is found through =GPR_ENGINE_LIBRARY=, then the copy a
+wheel installs in the package, then the loader's search path.
+
+#+begin_src python
+import numpy as np
+from ase import Atoms
+from ase.calculators.emt import EMT
+from ase.optimize import BFGS
+from gpr_optim.ase_active_gp import ActiveGPCalculator
+
+
+class CountingEMT(EMT):
+    calls = 0
+
+    def calculate(self, atoms=None, properties=None, system_changes=None):
+        type(self).calls += 1
+        super().calculate(atoms, properties, system_changes)
+
+
+def cluster():
+    rng = np.random.default_rng(0)
+    base = np.array([[0, 0, 0], [2.5, 0, 0], [1.25, 2.2, 0], [1.25, 0.7, 2.1]], float)
+    return Atoms("Cu4", positions=base + rng.normal(scale=0.15, size=base.shape))
+
+
+fmax = 0.02
+plain = cluster()
+plain.calc = CountingEMT()
+BFGS(plain, logfile=None).run(fmax=fmax)
+plain_calls = CountingEMT.calls
+
+CountingEMT.calls = 0
+learned = cluster()
+learned.calc = ActiveGPCalculator(inner_calc=CountingEMT(), certify_below_force=fmax)
+try:
+    BFGS(learned, logfile=None).run(fmax=fmax)
+    oracle_calls = learned.calc.oracle_calls
+finally:
+    learned.calc.close()
+check = learned.copy()
+check.calc = EMT()
+true_fmax = np.abs(check.get_forces()).max()
+print("plain BFGS:", plain_calls, "EMT calls; engine:", oracle_calls, "oracle calls,",
+      CountingEMT.calls, "EMT calls; true fmax", f"{true_fmax:.4f} eV/A")
+assert oracle_calls == CountingEMT.calls and true_fmax < fmax
+#+end_src
+
+#+begin_example
+plain BFGS: 17 EMT calls; engine: 17 oracle calls, 17 EMT calls; true fmax 0.0104 eV/A
+#+end_example
+
+On this problem every evaluation reached the oracle: 17 calls with the
+engine, 17 for plain BFGS. The engine saved no calls, and this page
+does not claim a saving for the calculator. The block shows only that
+the final geometry has a true force below =fmax=. The gate settings
+(=sigma_lo_factor=, =sigma_hi_factor=, =refit_training_revisions=) are
+constructor arguments. They must satisfy 0 < =sigma_lo_factor= <=
+=sigma_hi_factor=, and the constructor raises =gpr_optim.errors.EngineError=
+otherwise.
+
+* Connect eOn to the plugin library
+
+=libgpr_engine.so= is built by the Meson target =gpr_engine=. A wheel build
+or =do_install= installs it. It exports the generic engine C ABI of rgpot
+(=gpr/potentials/rgpot_engine_c_abi.h=, ABI version 1; positions in
+Angstrom, energies in eV, forces in eV/Angstrom). The host chooses the
+backend by choosing which library it opens. The comments of
+=tests/gpr/potentials/GprEngineLoaderContractTest.cpp= record what eOn's
+=GenericEngineLoader= (=client/potentials/Rgpot/GenericEngineLoader.cpp= in
+the eOn source, not in this repository) does with the library:
+
+1. It opens the library with =RTLD_NOW | RTLD_GLOBAL=.
+2. It resolves =rgpot_engine_abi_version=, =rgpot_engine_create=,
+   =rgpot_engine_destroy= and =rgpot_engine_force=.
+3. It compares the ABI version with the version in its own copy of the
+   header.
+4. It calls =rgpot_engine_create= with a configuration blob and treats a
+   null return as a hard failure. It never calls
+   =rgpot_engine_set_callbacks=.
+
+A missing symbol or a different ABI version makes eOn throw an error that
+reads "engine C ABI missing/mismatch", before it asks for any force.
+
+The block repeats steps 1 to 4 from Python with =ctypes=, then passes two
+other blobs: a valid gate struct and 16 zero bytes. The engine must accept
+the first and reject the second with a message that starts with =gpr
+engine:=. The C++ test records why such a check exists: the contract lives
+in another repository, so a change here that dropped a symbol would
+break eOn only at load time.
+
+#+begin_src python
+import ctypes
+import os
+
+path = os.environ.get("GPR_ENGINE_LIBRARY") or "libgpr_engine.so"
+lib = ctypes.CDLL(path, mode=os.RTLD_NOW | os.RTLD_GLOBAL)
+for name in ("rgpot_engine_abi_version", "rgpot_engine_create",
+             "rgpot_engine_destroy", "rgpot_engine_force"):
+    assert hasattr(lib, name), name
+lib.rgpot_engine_abi_version.restype = ctypes.c_int
+lib.rgpot_engine_create.restype = ctypes.c_void_p
+lib.rgpot_engine_create.argtypes = [ctypes.c_void_p, ctypes.c_size_t,
+                                    ctypes.c_char_p, ctypes.c_size_t]
+lib.rgpot_engine_destroy.argtypes = [ctypes.c_void_p]
+assert lib.rgpot_engine_abi_version() == 1
+
+err = ctypes.create_string_buffer(512)
+handle = lib.rgpot_engine_create(None, 0, err, 512)
+assert handle, err.value
+lib.rgpot_engine_destroy(handle)
+print("empty config accepted")
+
+
+class Gate(ctypes.Structure):
+    _fields_ = [("magic", ctypes.c_uint), ("version", ctypes.c_uint),
+                ("sigmaLoFactor", ctypes.c_double), ("sigmaHiFactor", ctypes.c_double),
+                ("certifyBelowForce", ctypes.c_double),
+                ("refitTrainingRevisions", ctypes.c_ulonglong)]
+
+
+gate = Gate(0x47505247, 1, 1.0, 20.0, 0.05, 5)
+handle = lib.rgpot_engine_create(ctypes.byref(gate), ctypes.sizeof(gate), err, 512)
+assert handle, err.value
+lib.rgpot_engine_destroy(handle)
+print("gate config accepted")
+
+junk = ctypes.create_string_buffer(16)
+assert not lib.rgpot_engine_create(junk, 16, err, 512)
+assert err.value.startswith(b"gpr engine:")
+print("zero-filled config rejected:", err.value.decode())
+#+end_src
+
+#+begin_example
+empty config accepted
+gate config accepted
+zero-filled config rejected: gpr engine: config is neither an RgpotEngineGprGate nor a size this build understands
+#+end_example
+
+The text after the =gpr engine:= prefix can depend on the build. In a build
+with Cap'n Proto the source sends any blob whose length is a multiple of 8
+bytes, other than the 40-byte gate struct, down a =GprParams= path first,
+so its message for this blob can differ. That build was not tried.
+
+Three limits matter when eOn loads the engine.
+
+- With the empty configuration that eOn passes by default, the force
+  certificate is off. The header defines =certifyBelowForce= as
+  "Non-positive disables the certificate", and its comment on the
+  =RgpotEngineGprGate= struct says that a driver's convergence claim is then
+  "unbacked by ground truth". The gate struct (magic =0x47505247=, version 1,
+  the layout in the =Gate= class above) sets it. The header marks the
+  struct as interim, to be replaced by a Cap'n Proto message.
+- The oracle normally arrives through =rgpot_engine_set_callbacks=. A source
+  comment in =gpr/potentials/NestedEngineOracle.h= says eOn's loader does
+  not call it, so a host in that position names the oracle in the
+  configuration instead: a =PotentialSpec= message with an arm for UMA,
+  metatomic, NWChem, CPMD, LAMMPS (and CP2K when the schema has it), or a
+  =builtin= arm that names a library. Only a build with Cap'n Proto and
+  rgpot's =Potentials.capnp= header compiles that path. The page did not
+  test it.
+- =configureSessionForSystem= in =GprEngineAbi.cpp= treats every atom as
+  moving. The source comment says that is what a host asking for forces
+  means by passing them.
+
+This page did not run eOn against the library.
+
+* Convert an eOn =config.ini= for the dimer
+
+=schema/eon_ini_to_toml.py= reads the =[GPR Dimer]= and =[Optimizer]=
+sections of an eOn =config.ini= and prints the TOML tables of the dimer
+parameter schema. It needs only the Python standard library (3.10 or
+newer, from its type hints). Four things to know before using it:
+
+- It reads a fixed list of keys from =[GPR Dimer]= (the =g.get= calls in the
+  script) and one key, =converged_force=, from =[Optimizer]=. Every other
+  key in the file is ignored, and a key that is absent takes the default
+  written in the script.
+- Values are copied as text into the TOML without checking them, so an
+  eOn value that is not valid TOML can give a file that TOML parsers
+  reject.
+- With =--con FILE= it takes the box lengths from line 3 of that =.con=
+  file and writes a 9-element =cellDimensions= (row-major, diagonal box).
+  Without it the box is 25 Angstrom on each side.
+- Two settings do not follow the input. It writes =algorithm = "scg"=
+  whatever =hyperparameter_opt_method= says (both branches of the =if= in
+  the script write the same line), and it writes
+  =force = 0.001= under =[problem.relaxation.convergence]=.
+
+The key names in the script are the script's own. This page did not check
+them against eOn's documentation. The block below uses these five of its
+mappings:
+
+| =config.ini= key (section)                  | TOML key                                  |
+|---------------------------------------------+-------------------------------------------|
+| =dimer_separation= (GPR Dimer)              | =problem.dimerSep=                        |
+| =converged_force= (Optimizer)               | =problem.finalConvergenceForce=           |
+| =max_outer_iterations= (GPR Dimer)          | =problem.relaxation.maxOuterIterations=   |
+| =gpr_noise_variance= (GPR Dimer)            | =gpr.gpSigma2=                            |
+| =es_threshold= (GPR Dimer)                  | =early_stopping.threshold=                |
+
+#+begin_src python
+import os
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+Path("config.ini").write_text(
+    "[GPR Dimer]\n"
+    "dimer_separation = 0.02\n"
+    "gpr_noise_variance = 1e-6\n"
+    "es_threshold = 1.5\n"
+    "max_outer_iterations = 50\n"
+    "[Optimizer]\n"
+    "converged_force = 0.02\n"
+)
+script = Path(os.environ["GPRIDGE_ROOT"]) / "schema" / "eon_ini_to_toml.py"
+subprocess.run([sys.executable, str(script), "config.ini", "--con", "reactant.con",
+                "-o", "run.toml"], check=True)
+table = tomllib.loads(Path("run.toml").read_text())
+assert table["cellDimensions"] == [30.0, 0, 0, 0, 30.0, 0, 0, 0, 30.0]
+assert table["problem"]["dimerSep"] == 0.02
+assert table["problem"]["finalConvergenceForce"] == 0.02
+assert table["gpr"]["gpSigma2"] == 1e-6
+assert table["early_stopping"]["threshold"] == 1.5
+assert table["problem"]["relaxation"]["maxOuterIterations"] == 50
+print(sorted(table))
+#+end_src
+
+#+begin_example
+['cellDimensions', 'debug', 'early_stopping', 'gpr', 'optimizer', 'problem', 'pruning', 'runSelector']
+#+end_example
+
+The next step turns the TOML into a Cap'n Proto file with
+=schema/gen_capnp_params.py=, which =gprd --config FILE= reads. That script
+needs =pycapnp= 2.1.0, =tomli= and =rich= (its header declares them) and
+the compiled schema module. [[file:rpc.org][Load Cap'n Proto parameters and wrap potentials]]
+gives the commands. This page ran the converter and did not run that step,
+so it does not show that the converter's output loads in =gprd=.
+
+* Use pyeonclient objects
+
+=gpr_optim.pyeon_bridge= converts a =pyeonclient.Matter= to ASE =Atoms=
+(=matter_to_ase=) and back (=ase_to_matter=). The back direction raises
+=ImportError= unless =pyeonclient= is importable; the source names the eOn
+build option =-Dwith_pyeonclient=true=. The forward direction uses
+=pyeonclient.ase_bridge= when it exists. Otherwise it reads =positions= or
+=get_positions()= and =atomic_numbers= or =get_atomic_numbers()= from the
+object, so any object with that surface works. =GPNEBSession.from_matters=
+and =GPNEB.from_matters= build a band from two such endpoints. They need
+an ASE calculator as the oracle, and they raise =TypeError= for a
+Matter-bound potential, with the advice to convert it with the pyeonclient
+ASE bridge first.
+
+#+begin_src python :eval no :why needs-eon
+from gpr_optim import GPNEB, GaussianProcess
+from ase.calculators.emt import EMT
+
+neb = GPNEB.from_matters(initial_matter, final_matter, 5,
+                         oracle=EMT(), gp=GaussianProcess(uncertainty="map"))
+neb.run(fmax=0.05, steps=100)
+#+end_src
+
+=initial_matter= and =final_matter= stand for =pyeonclient.Matter= objects
+that you hold. The call was not run, and the oracle in it is only a
+placeholder for your calculator.
+
+* Where eOn names appear in the drivers
+
+Five =gprn= flags mention eOn in their help text. That text is the only
+statement of the correspondence in the CLI:
+
+| Flag                       | Default | Help text mentions                                     |
+|----------------------------+---------+--------------------------------------------------------|
+| =--spring-constant=        | 5.0     | "(eOn)" after the default                              |
+| =--ci-activation-tol=      | 0.5     | the eOn option =ci_after=                              |
+| =--ci-activation-factor=   | 0.8     | the eOn option =ci_after_rel=                          |
+| =--sidpp=                  | true    | "(eOn default)" for sequential IDPP seeding            |
+| =--neb-eon-inner-mode=     | false   | "the eOn-style inner relaxation loop"                  |
+
+The block checks that each of the five lines in =gprn --help= still
+mentions eOn. This page did not compare =gprn= with eOn's NEB on any
+system, so read the table as a map of names and defaults and not as a
+claim that the two programs follow the same path.
+
+#+begin_src bash
+gprn --help > gprn_help.txt
+for flag in --spring-constant --ci-activation-tol --ci-activation-factor --sidpp --neb-eon-inner-mode; do
+  grep -E -e "^ +$flag " gprn_help.txt | grep -q eOn
+done
+echo "five flags mention eOn"
+#+end_src
+
+#+begin_example
+five flags mention eOn
+#+end_example
+
+The [[file:../reference/cli_reference.org][CLI reference]] lists every flag with its default.

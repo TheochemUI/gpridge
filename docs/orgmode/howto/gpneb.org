@@ -1,23 +1,204 @@
-#+TITLE: How to: Run GP-NEB with OIE Acquisition
-#+OPTIONS: toc:t num:t
+#+TITLE: Run a GP-NEB band
+#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
 
-* GP-Accelerated Nudged Elastic Band
+#+begin_export rst
+Run a GP-NEB band
+=================
+#+end_export
 
-The GP-NEB method reduces the number of oracle (energy/force) evaluations
-needed to converge a minimum energy path. Three modes are available:
+This page shows how to run a nudged elastic band (NEB) between two minima
+with =gprn=, how to choose its mode, acquisition rule, trust controls and
+model profile, and how to run the same search from Python. A complete first
+run, with endpoints and checks, is the
+[[file:../tutorials/gprn_lj_pentamer.org][first gprn band tutorial]].
+The method behind the modes is in [[file:../explanation/method.org][How GPRidge finds a saddle]]. Option defaults
+below are those printed by =gprn --help=; the full list is the
+[[file:../reference/cli_reference_gprn.org][gprn reference]].
 
-| Mode | Oracle calls/iter | Best for |
-|------+-------------------+----------|
-| Standard | All images | Cheap potentials, baseline |
-| AIE | All images + GP inner relaxation | Moderate potentials |
-| OIE | 1-3 images (acquisition-selected) | Expensive DFT |
+The C++ interface, the local-band design notes, the Baker-24 board and the
+dimer index checks have their own pages:
 
-** Quick start (Python / ASE)
+- [[file:gpneb_cpp.org][Run a GP-NEB band from C++]]
+- [[file:../explanation/gp_local_band.org][The local pair-baseline band]]
+- [[file:baker24_board.org][Run a Baker-24 cell with an external potential]]
+- [[file:../explanation/dimer_index_checks.org][How gprd checks the saddle index]]
 
-Use a single ~GaussianProcess~ object as the shared surrogate for NEB and any
-downstream dimer refinement. The oracle can be any ASE calculator.
+For the C API see [[file:../reference/bindings/c.org][C API]].
 
-#+BEGIN_SRC python
+* Choose a mode
+
+=--nebmode= takes one of six values. The default is =gp_oie=. An unknown value
+exits with an error.
+
+| =--nebmode= | Description                                                                          |
+|-------------+--------------------------------------------------------------------------------------|
+| =standard=  | All images are evaluated every iteration, with no GP                                  |
+| =aie=       | All images are evaluated on the true potential (the legacy AIE scheme)                |
+| =oie=       | One image is evaluated per outer iteration                                            |
+| =gp_aie=    | The band is relaxed on a GP, then the oracle evaluates every interior image           |
+| =gp_oie=    | The band is relaxed on a GP, then the oracle evaluates the one image the acquisition rule selects |
+| =gp_local=  | The band is relaxed on a pair-additive baseline plus a Cartesian GP residual over the atoms that carry the path motion, and one image is measured per round |
+
+The descriptions are the comments on =NEBMode= in =gpr/neb/GPNEB.h= and on
+=gpr_neb_mode_t= in =gpr/capi/gpr_optim_c.h=. The
+[[file:../explanation/gp_local_band.org][design notes]] describe the =gp_local=
+driver.
+
+In one run on the Lennard-Jones pentamer of the tutorial (seven images,
+=--potential lj=), =standard= converged and =oie= stopped at its iteration
+limit with =Certified: no=. The GP modes are the ones meant for an expensive oracle.
+
+* Run a band with gprn
+
+The endpoints are two =.con= files with the atoms in the same order.
+=--nimages= counts the images between them and defaults to 8, so the band
+has ten. =--climbing-image= (default =true=) and =--converged-force=
+(default 0.05 eV/Angstrom) are the other settings most runs touch.
+
+#+begin_src bash :eval no :why needs-the-endpoint-files-of-the-tutorial
+gprn --reactant reactant.con --product product.con \
+     --potential lj --nimages 7 --nebmode gp_oie \
+     --output gp/neb.h5 --write-con gp/band.con
+#+end_src
+
+=--potential= names the oracle (default =lj=); =gprn --list-potentials= lists
+the backends this binary has. =--output= names the HDF5 result (default
+=gpr_neb_out.h5=), and =--write-con= writes the final band as a multi-frame
+=.con= file with the energy of each image. The log reports =Oracle calls:=,
+=Path written to:= and =Certified: yes= or =Certified: no=. By default every
+oracle evaluation is also stored in an observation archive in a directory
+beside the output; without a readcon-db build, =gprn= exits with status 2
+unless you pass =--gp-observation-archive off=.
+
+A molecule stored in a vacuum box can be treated as an isolated system
+with =--gp-nonperiodic true= (default =false=), which uses an isolated
+molecular GP and band independently of the =.con= vacuum box and excludes
+rigid rotations in dimer searches. =--molecular-rigid-motion true= removes whole-molecule
+translation and rotation from the band tangents, spring lengths, forces and
+trial steps. It applies only to an isolated band in which every atom is free,
+and its default is =false=.
+
+* Choose an acquisition rule
+
+The OIE modes select the next image to measure. =--acquisition= takes one of
+the values below; the default is =tpe=, and an unknown value exits with
+=unknown --acquisition value=.
+
+| Value                                   | Selects                                                                  |
+|-----------------------------------------+--------------------------------------------------------------------------|
+| =max_variance=                          | The image with the highest posterior force variance                       |
+| =ucb=                                   | By force magnitude plus kappa times the perpendicular standard deviation; =--ucb-kappa= sets kappa |
+| =thompson=                              | A sample from the GP posterior, then the maximum force magnitude          |
+| =imspe=                                 | The chain integrated mean squared prediction error (Sacks 1989)           |
+| =ei=                                    | Expected improvement for the highest-energy image                         |
+| =priorityCascade= or =priority_cascade= | The cascade selector of the GP-OIE outer loop                             |
+| =tpe=                                   | The interior-image index chosen by =oie::selectTpeOracleTarget=; see [[file:../development/design/oie_tpe_acquisition.org][the TPE design note]] |
+| =psbax=                                 | The chain PS-BAX rule (Cheng et al., NeurIPS 2024; InfoBAX, Neiswanger et al., ICML 2021) |
+
+The one-line descriptions are the comments on =AcquisitionType= in
+=gpr/neb/AcquisitionStrategy.h=. The Python =GPNEB= also accepts =max_force=
+(the image with the highest NEB force), which =--acquisition= rejects. The
+Baker-24 board runs use =max_variance=; see [[file:baker24_board.org][the board page]].
+
+* Set the trust controls
+
+=gp_oie= and =gp_aie= relax the interior images on the GP mean surface
+between oracle calls. The trust set is built from the geometries the oracle
+has evaluated, and a relaxation step is accepted only while every interior
+image stays inside it. The default is the fixed radius =--trust-radius= on the
+=emd= metric.
+
+| Option                 | Default   | Meaning                                                              |
+|------------------------+-----------+----------------------------------------------------------------------|
+| =--trust-metric=       | =emd=     | =emd= (permutation-aware earth mover's distance), =rmsd= or =max1dlog= |
+| =--trust-radius=       | 0.5       | The fixed radius, used unless adaptive trust is on                    |
+| =--use-adaptive-trust= | =false=   | Replace the fixed radius with the adaptive schedule                   |
+| =--trust-t-min=        | 0.15      | Adaptive schedule: starting radius                                    |
+| =--trust-delta-explore= | 0.35     | Adaptive schedule: growth added as data accumulates                   |
+| =--trust-half-life=    | 50        | Adaptive schedule: number of training rows at which half the growth is reached |
+| =--trust-adaptive-A=   | 1.3       | Adaptive schedule: constant of the cap A / sqrt(n_atoms)               |
+| =--trust-adaptive-floor= | 0.25    | Adaptive schedule: lower bound of that cap                            |
+
+With =--use-adaptive-trust true= the radius is
+\[ \min\!\Bigl(t_{\min} + \Delta\,\bigl(1 - e^{-\ln 2\; n / h}\bigr),\;
+\max\bigl(f,\; A/\sqrt{n_{\text{atoms}}}\bigr)\Bigr), \]
+where \(t_{\min}\), \(\Delta\), \(h\), \(A\) and \(f\) are the five options
+above and \(n\) is the number of training rows (=gpOieTrustThreshold= in
+=gpr/neb/GPNEB.cpp=). The help text of =--trust-half-life= says "outer
+iterations", but the code passes the number of training rows. With
+=--trust-metric max1dlog= the threshold is \(|\ln r|\), where \(r\) is
+=--trust-ratio-at-limit= (default 0.4).
+
+The adaptive schedule is off by default. The header comment says it can
+throttle the inner relaxation before the surrogate reaches a useful band
+optimum, and that the calibrated fixed radius is the certificate
+(=GPNEBConfig::use_adaptive_trust=).
+
+#+begin_src bash :eval no :why needs-the-endpoint-files-of-the-tutorial
+gprn --reactant reactant.con --product product.con \
+     --nimages 7 --potential lj --nebmode gp_oie \
+     --trust-metric emd --use-adaptive-trust true \
+     --trust-t-min 0.15 --trust-delta-explore 0.35 --trust-half-life 50
+#+end_src
+
+The atomic dimer has its own switch for the same idea:
+=es_use_adaptive_threshold= in =gpr_dimer_config_t= (=gpr/capi/gpr_optim_c.h=,
+default 0) selects the fixed EMD threshold =es_threshold= (default 1.2) or the
+adaptive one, whose half-life =es_half_life= counts observations.
+
+* Choose a GP model profile
+
+=--gp-model-profile= selects a bundle of prior, fitting and target settings.
+=chemgp= and =gprd_zbl= (also written =zbl=) are two names for the same
+classic model. Any other value selects =extended=, the default.
+
+| Value        | Model                                                                           |
+|--------------+---------------------------------------------------------------------------------|
+| =extended=   | Solver, objective, normalization and prior stay under their own options; per-image local GPs run beside the global GP (=--neb-per-image-min-train=, default 3; =--neb-per-image-knn=, default 10) |
+| =chemgp=     | Joint energy-force inverse-distance GP, raw targets, NLML objective and SCG solver by default, Sexpat priors |
+| =gprd_zbl=   | The same classic settings, named for the dimer reference                        |
+
+The classic profiles use the Sexpat prior: =PriorSqrtt= on the signal
+variance and =PriorGaussian= on the length scales
+(=structures/Structures.h=). The profile name does not select a benchmark
+dataset or a search algorithm, and it does not turn on the ZBL prior mean;
+=--gp-zbl-prior-mean= is a separate option (default =false=).
+
+Under the classic profiles the per-image local tier is off unless you pass
+=--gp-local-tier true= (default =false=): each interior image then predicts
+from its own model of its k nearest rows, and the global model becomes a
+random-feature regulariser once every interior image is local.
+
+An option named on the command line wins over the profile. When
+=--hyperparameter-mode= is absent, the classic profiles use SCG and every
+other profile uses rgmin L-BFGS if the build links rgmin
+(=main_neb.cpp=). =--hyperparameter-objective= (default =nlml= when unset)
+and =--hyperparameter-mode= choose the objective and the solver explicitly.
+=--gp-lognormal-magn-prior= (default =false=) replaces the magnitude prior
+with a log-normal prior on the signal variance. =--gp-opt-tol= (default
+=1e-3=) is the SCG function and solution tolerance, whatever the profile.
+
+* Run a local band
+
+=--nebmode gp_local= relaxes the band on a pair-additive baseline fitted to
+every measured force, with a Cartesian GP residual over the atoms that carry
+the path motion. Its options start with =--gp-local-=. The ones that set the
+baseline are =--gp-local-pair-cutoff= (default 9.5 Angstrom; 0 disables the
+baseline), =--gp-local-pair-split= (default 7 Angstrom) and
+=--gp-local-grow-radius= (default 3 Angstrom). The potential comes from
+=--potential=, or from a TOML file given with =--config=; the
+[[file:../tutorials/pt111_morse.org][Pt(111) tutorial]] shows that file for a Morse
+oracle and runs the band from Python. The
+[[file:../explanation/gp_local_band.org][design notes]] explain each setting.
+
+* Run from Python
+
+The Python drivers take ASE atoms and an ASE calculator as the oracle.
+=GaussianProcess= is the surrogate; one object can serve the band and a
+dimer refinement afterwards. The Python =GPNEB= takes =acquisition="ucb"=
+by default, not the CLI default =tpe=, so pass the rule you want.
+
+#+begin_src python :eval no :why python-extension-not-built-on-the-writing-host
 from ase.io import read
 from gpr_optim.gp import GaussianProcess
 from gpr_optim.neb import GPNEB
@@ -25,553 +206,84 @@ from gpr_optim.dimer import GPDimer
 
 reactant = read("reactant.con", format="readcon-con")
 product = read("product.con", format="readcon-con")
-images = [reactant] + [reactant.copy() for _ in range(7)] + [product]
 
-gp = GaussianProcess(
-    uncertainty="laplace",
-    psis=True,
-    psis_deterministic=True,
-    use_delta=True,
-    rff_features=512,
-    hyperparameters="inla",
-)
+gp = GaussianProcess(uncertainty="laplace", rff_features=512,
+                     hyperparameters="inla")
 
-neb = GPNEB(images, oracle=expensive_calculator, gp=gp, climb=True)
-neb.interpolate("idpp")
-neb.run(fmax=0.05, steps=500)
+neb = GPNEB.from_endpoints(reactant, product, 7,
+                           oracle=expensive_calculator, gp=gp,
+                           acquisition="max_variance")
+converged = neb.run(fmax=0.05, steps=500)
+print(converged, neb.barrier_eV, neb.oracle_calls)
 
 saddle = neb.images[neb.max_energy_image]
 dimer = GPDimer(saddle, oracle=expensive_calculator, gp=gp)
 dimer.run(fmax=0.01)
-#+END_SRC
+#+end_src
 
-The GP object is also an ASE calculator after it has been fit:
+=expensive_calculator= is any ASE calculator that returns energy in eV and
+forces in eV/Angstrom. =GPNEB.from_endpoints= builds the band with seven
+intermediate images and an IDPP interpolation; pass =path_method= to change the
+interpolation. To start from your own band, call =GPNEB(images, oracle=..., gp=...)=
+with at least three images and fill the intermediate ones with
+=interpolate=; its =use_idpp= argument is stored and not used by the search.
+=run= returns whether the band converged. The result is on =converged=,
+=barrier_eV=, =oracle_calls=, =oracle_calls_to_convergence= and
+=max_energy_image=. The values in the =GaussianProcess= call are ones the
+constructor accepts, not a recommendation; the signatures are in
+=python/gpr_optim/neb/_driver.py=, =python/gpr_optim/dimer/_driver.py= and
+=python/gpr_optim/gp/_model.py=.
 
-#+BEGIN_SRC python
+After a fit the GP is also an ASE calculator, and
+=predict_with_uncertainty= returns a =Prediction= with =energy=, =forces=,
+=energy_variance= and =force_variance=:
+
+#+begin_src python :eval no :why python-extension-not-built-on-the-writing-host
 test_atoms = saddle.copy()
 test_atoms.calc = gp
 energy = test_atoms.get_potential_energy()
 forces = test_atoms.get_forces()
-uncertainty = gp.predict_with_uncertainty(test_atoms)
-#+END_SRC
-
-** Quick start (C++)
-
-#+BEGIN_SRC cpp
-#include <gpr_optim/NEBPath.h>
-#include <gpr_optim/AnalyticalPotentials.h>
-
-// Muller-Brown oracle
-auto oracle = [](const Eigen::VectorXd& x) {
-    std::vector<double> xy = {x(0), x(1)};
-    auto [e, g] = gpr::potentials::muller_brown_energy_gradient(xy);
-    return std::make_pair(e, Eigen::Map<Eigen::VectorXd>(g.data(), 2));
-};
-
-// Set up GP-NEB
-gpr::neb::GPNEBConfig config;
-config.mode = gpr::neb::NEBMode::OIE;
-config.max_outer_iter = 50;
-config.conv_tol = 0.01;
-config.evals_per_iter = 1;
-config.acquisition = gpr::neb::AcquisitionType::MaxVariance;  // production Baker board
-// CLI default is TPE; production board uses max_variance + gprd_zbl (see README).
-config.climbing_image = true;
-
-Eigen::VectorXd min1(2), min2(2);
-min1 << -0.558, 1.442;  // Muller-Brown minimum 1
-min2 << 0.623, 0.028;   // Muller-Brown minimum 2
-
-auto result = gpr::neb::gpNEB(oracle, min1, min2, 7, config);
-
-std::cout << "Converged: " << result.converged << "\n";
-std::cout << "Oracle calls: " << result.oracle_calls << "\n";
-std::cout << "Barrier energy: " << result.barrier_energy << "\n";
-#+END_SRC
-
-** Acquisition strategies
-
-The OIE mode selects which image to evaluate next. =--acquisition= accepts:
-
-| CLI value | Strategy | Behavior |
-|-----------+------------------+---------------------------------------------|
-| =max_variance= | MaxVariance | Highest GP posterior force variance |
-| =ucb= | UCB | abs(F) plus kappa * =sigma_perp= |
-| =thompson= | ThompsonSampling | Sample from the GP posterior, select max abs(F) |
-| =imspe= | IMSPE | Oracle pick that most reduces summed chain posterior variance |
-| =ei= | ExpectedImprovement | Highest (mu - =mu_best=) Phi(z) + sigma phi(z) |
-| =priorityCascade= / =priority_cascade= | PriorityCascade | Legacy hand-ordered OIE selector |
-| =tpe= | TPE | Tree-structured Parzen Estimator over the interior-image index |
-| =psbax= | PSBAX | Posterior-sampling Bayesian algorithm execution |
-
-=tpe= is the CLI default. Any other spelling now exits with
-=unknown --acquisition value=; earlier builds kept the default without
-reporting the unrecognized value. The classic joint [E,F] production board
-uses =max_variance=: a certificate arm that would otherwise re-fire an
-already-resolved target now falls through to the variance target, and an
-image outside the prediction kernel's support outranks a merely
-high-drift image for that target.
-
-** GP-OIE trust controls
-
-=GP_OIE= and =GP_AIE= relax intermediate images on the GP mean surface
-between oracle calls. Each inner step is accepted only when every
-intermediate image remains inside the atomic trust set measured against
-the oracle-evaluated training geometries. The default metric is
-permutation-aware EMD with a fixed certificate radius (=--trust-radius
-0.5=); this fixed-EMD path is the production default. The adaptive
-schedule is opt-in: on the Baker =01_hcn= probe it broke 98 of 101 inner
-relaxations (112 oracle calls vs 29 with the fixed-EMD certificate).
-
-The =gprn= CLI exposes the trust knobs directly:
-
-#+BEGIN_SRC bash
-# Default: fixed-EMD certificate.
-bld-gprn/gprn --reactant reactant.con --product product.con \
-    --nimages 7 --potential lj --nebmode gp_oie \
-    --trust-metric emd
-
-# Opt-in: adaptive schedule (not the default).
-bld-gprn/gprn --reactant reactant.con --product product.con \
-    --nimages 7 --potential lj --nebmode gp_oie \
-    --trust-metric emd \
-    --use-adaptive-trust true \
-    --trust-t-min 0.15 \
-    --trust-delta-explore 0.35 \
-    --trust-half-life 50 \
-    --trust-adaptive-A 1.3 \
-    --trust-adaptive-floor 0.25
-#+END_SRC
-
-With adaptive trust enabled, the threshold is capped by
-=max(trust_adaptive_floor, trust_adaptive_A / sqrt(n_atoms))= and grows
-from =trust_t_min= by =trust_delta_explore= with the configured
-training-data half-life. =--trust-metric max1dlog= uses
-=abs(log(trust_ratio_at_limit))= as the threshold.
-
-Atomic dimer uses the same EMD trust calculation through
-=es_use_adaptive_threshold=, =es_t_min=, =es_delta_explore=,
-=es_half_life=, =es_adaptive_A=, and =es_adaptive_floor=. The fixed
-GPRD path remains the default: =es_dist_metric= is =EMD= and
-=es_threshold= is =1.2=.
-
-** GP model profiles
-
-=--gp-model-profile= selects bundled prior and fitting settings.
-=chemgp= and =gprd_zbl= are compatibility names for the same classic
-joint energy-force model. Neither name selects a benchmark dataset or
-a search algorithm. =extended= exposes independent model settings.
-
-| CLI value | Profile | Behavior |
-|-------------------+----------+-----------------------------------------------|
-| =extended= (default) | =EXTENDED= | Solver, objective, normalization, and prior stay under their existing independent flags; per-image local-expert GPs run alongside the global GP |
-| =chemgp= | =CHEMGP= | Classic joint energy-force inverse-distance GP: NLML and SCG defaults, raw targets |
-| =gprd_zbl= / =zbl= | =GPRD_ZBL= | The same classic model settings as =chemgp=; retains the dimer reference name |
-
-=chemgp= and =gprd_zbl= share the classic Sexpat prior (=PriorSqrtt=
-on the signal variance, =PriorGaussian= on the length scales).
-=--gp-lognormal-magn-prior= (default off) replaces that magnitude
-prior, and the MAP half-Cauchy magnitude prior, with =PriorLogNormal=
-on the positive signal variance =magnSigma2=. These profiles
-select =NLML= and =SCG= as defaults. In =gprn=, explicit
-=--hyperparameter-mode= and =--hyperparameter-objective= choices take
-precedence over those defaults. Selecting either profile also:
-
-- runs a single global posterior: the per-image local-expert tier and its
-  neighbourhood-refit maintenance turn off, so predictions, variances,
-  band gradients, and trust envelopes all condition on the same model;
-- clears the RFF and hierarchical/PC-prior overlays, and the
-  local/local-posterior HS-SVD active-set sizes;
-- disables output normalization;
-- keeps the requested HS-SVD factorization for the inverse-distance
-  kernel. An attached internal-coordinate chart or geodesic-heat kernel
-  stays active and uses the exact composite covariance factorization.
-
-=--gp-zbl-prior-mean= stays an independent flag under either classic
-profile. The name =gprd_zbl= alone does not enable that mean.
-Likelihood-noise controls and length-scale regularization retain their
-own settings.
-
-Choose the search separately: =--nebmode= controls the NEB acquisition
-schedule, while =gprd= runs a dimer search. Image counts, band-to-dimer
-handoff, and force or index certificates belong to the search protocol.
-Comparisons between Baker and Birkholz runs therefore require their full
-arguments and source release, not just a matching model-profile name.
-
-=--gp-opt-tol= (default =1e-3=) sets the SCG optimizer's function and
-solution tolerance for the =gprn= GP fit, independent of the model
-profile.
-
-** Local pair-baseline band (gp_local)
-
-=--nebmode gp_local= targets extended systems where the moving atoms
-number in the hundreds, such as a Pt heptamer on three mobile layers of
-Pt(111). The classic joint energy-force GP over every pair distance
-spends minutes per outer iteration there, while the band itself needs
-only a handful of oracle calls.
-
-The surrogate has two parts. A pair-additive baseline, a cubic B-spline
-radial function fitted as a Bayesian linear model to every measured
-energy and force, provides forces on every atom and an analytic
-substrate Hessian. A squared-exponential GP over the full Cartesian
-geometry, with gradient rows on the atoms that carry the endpoint
-motion, learns the residual. Each outer iteration relaxes every
-unconverged image on the surrogate with a band quasi-Newton whose
-substrate block is seeded by the reactant's baseline Hessian, and
-measures the image with the largest surrogate band force. An image
-counts as converged once the oracle measured it at its current
-geometry below tolerance.
-
-A relaxation round has two phases. While the force outside the local
-atoms and their shell (the neighbours within =--gp-local-grow-radius=)
-is the smaller part, those atoms move against a standing substrate on
-the pairs that touch them alone, the shell scaled by its own Hessian
-blocks; the full band takes over once the local force stops falling by
-three per cent a step, and the round ends only on the full band force.
-The baseline takes a new measurement into its fit while it still
-misses that measurement's forces by more than a fifth of the tolerance
-somewhere; afterwards new points feed the residual only, and the
-baseline, its substrate factor and the band memory stay put. Pairs
-beyond =--gp-local-pair-split= are summed once per round and held as a
-linear model through the round's band steps.
-
-#+begin_src bash
-./build/gprn \
-    --reactant reactant.con --product product.con \
-    --config potential.toml --nimages 8 \
-    --nebmode gp_local --converged-force 0.01 \
-    --convergence-force-norm l2 --neb-lbfgs-max-move 0.2 \
-    --climbing-image true --climbing-image-converged-only false \
-    --spring-constant 5 --spring-constant-min 5 \
-    --gp-local-pair-cutoff 9.5
+prediction = gp.predict_with_uncertainty(test_atoms)
 #+end_src
 
-The knot spacing of the baseline follows the force tolerance (0.05 A at
-0.01 eV/A, scaling as the fourth root), because a cubic spline's force
-error scales as the fourth power of the spacing. On the OptBench Pt
-heptamer the band converges in 20 oracle calls against 442 for the
-true-force CI-NEB control, and the Pt island in 15 against 347, with
-the same barriers; on one core of a desktop the two searches take
-0.084 s and 0.075 s against 0.100 s and 0.079 s with the vectorised
-Morse oracle of rgpot. The log line =[gp_local] summary= reports the
-time spent in the baseline fit, the band relaxation, the observations
-and the neighbour lists, and each =[gp_local] round= line the steps
-the local phase took.
+The band driver for =gp_local= is =gpr_optim.neb.GPLocalBand=, built with
+=GPLocalBand.from_con=; the [[file:../tutorials/pt111_morse.org][Pt(111) tutorial]]
+runs it.
 
-** Baker-24 classic GP-OIE production board
+* Check the defaults against your build
 
-The production configuration for the Baker-24 reference set is the
-classic Cartesian joint [E,F] GP running pure GP-OIE, with no MMF dimer
-finisher burst:
+The defaults quoted on this page come from =gprn --help=. The block below
+reads them from the =gprn= on your path and reports any option whose default
+differs.
 
-#+BEGIN_SRC bash
-bld-gprn/gprn \
-    --reactant bench_data/baker/endpoints/01_hcn/reactant.con \
-    --product bench_data/baker/endpoints/01_hcn/product.con \
-    --nimages 8 \
-    --potential metatomic \
-    --model bench_data/petmad/pet-mad-s-v1.5.0.pt \
-    --nebmode gp_oie \
-    --gp-model-profile gprd_zbl \
-    --acquisition max_variance \
-    --use-mmf false \
-    --band-refinements 1 \
-    --first-attempt-wall-seconds 180
-#+END_SRC
-
-For isolated molecules stored in CON vacuum boxes, pass
-=--gp-nonperiodic true= to both =gprn= and =gprd=. This selects Cartesian
-pair distances without lattice wrapping and excludes molecular rigid
-rotations in the dimer independently of the box length. The input box
-remains available to the oracle and observation archive. The C++ equivalent
-is =InputParameters::gp_nonperiodic.value = 1=. The CLI default is false,
-which retains the input-cell convention.
-
-=gprn= removes overall translation and rotation throughout an isolated
-molecular band only when =--molecular-rigid-motion true= is also set and
-every atom is free. It uses rigid alignment with the supplied atom
-correspondence for path distances and spring forces, projects trial steps,
-and aligns each trial geometry to its source image. This does not reassign
-atoms or remove internal bending modes of a linear molecule.
-Periodic systems and systems with fixed atoms retain their physical frame.
-The C++ library exposes this policy as
-=GPNEBConfig::remove_molecular_rigid_motion=; its default is false because
-generic Cartesian objectives need not have molecular symmetries.
-
-For measured dimer orientation searches, =gprd= accepts
-=--dimer-project-rotations true|false= (default =true=). Setting it to
-=false= retains rigid rotational directions while preserving translation
-removal and the molecular GP geometry. Frozen systems retain their anchored
-coordinates. The independent physical saddle-index certificate is unchanged.
-The C++ selector is =AtomicDimer::setProjectMeasuredRotations(bool)=.
-
-=gprd= measures the Hessian index at a force-converged point inside the
-search and leaves a higher-index point. =--dimer-index-recovery false=
-(default =true=) stops the search at force convergence, so an independent
-validation of the returned geometry carries the index and the search does not
-measure the same stencil a second time. The C++ selector is
-=AtomicDimer::setRejectHigherIndexSurrogateConvergence(bool)=.
-
-The in-search index test decides on measured Hessian columns only. Two
-negative Ritz values of the measured span are two negative curvatures of the
-Hessian, so a refined negative pair refuses the midpoint and supplies the
-escape. The curvature model, completed with every measured column, proposes
-where a further negative mode would be, and that direction is measured before
-it counts; a Lanczos step on the two lowest Ritz pairs extends the span until
-their residuals fall within the stencil error. A mode whose curvature is softer
-than a harmonic wavenumber of =--dimer-index-frequency-resolution= (cm^-1) for
-its mass-weighted displacement is flat: it neither refuses the midpoint nor is
-followed. The default is 0, so the stencil error alone resolves the sign, as in
-the independent validation. An escape doubles its measured displacement along
-the negative mode while the measured energy keeps falling.
-
-With =--oracle-stencil=, =gprd= reads the complete Cartesian stencil it
-measures at a converged midpoint as the validation reads it: the mass-weighted
-Hessian on the vibrational complement, signed against the norm of its
-antisymmetric part, with every weak mode refined by four more gradients. A
-midpoint that stencil shows to be a higher-order saddle is not reported. The
-refinement rows are retained, an order-one partitioned RFO search on the
-surrogate (or a measured walk when the surrogate pulls it back) leaves the
-point along the negative mode, and the dimer runs again from there. Refused
-stencils and refinements count as search calls; the last stencil is the one the
-validation reuses.
-
-Measured orientations retain finite-difference Hessian actions in an
-orthonormal Krylov subspace at a fixed midpoint. The lowest Rayleigh--Ritz
-vector proposes an orientation; an actual endpoint force supplies its
-curvature and rotation-angle certificate. The subspace is reset when the
-midpoint, its gradient, the separation, or the allowed physical space changes.
-When a saddle-index check is requested, its measured stencil is evaluated
-before terminal rotation. A resolved higher-index point supplies a measured
-escape. An index-one spectrum supplies a lowest-mode proposal, projected into
-the dimer's rotation coordinates and checked with an actual endpoint force.
-The index certificate is reused only at the identical measured midpoint
-within that search; the configured rotation tolerance still applies.
-
-Exact rigid rotations preserve molecular energy; straight Cartesian
-tangent displacements coincide with those rotations only to first order.
-At a stationary point the rotational zero modes lie above a negative saddle
-mode. Retaining them therefore provides a direct comparison of the numerical
-search without changing the target physical saddle.
-
-The climbing-image convergence mode requires the climbing image to meet the
-force tolerance. Neighbouring images can retain larger forces. A positive
-=--band-certificate-force-scale= explicitly adds a measured path-force
-threshold in eV/A; its default is zero. =--band-refinements 1= permits one
-refinement when the coarse search or a requested certificate fails, and
-=--first-attempt-wall-seconds 180= limits the coarse attempt.
-
-=--nimages 8=, =--climbing-image true=, and =--converged-force 0.05= are
-the =gprn= defaults and match the values recorded in
-=bench_data/baker/manifest.json=; the command lists =--nimages= only
-for clarity. Swap =01_hcn= for any of the 24 labels under
-=bench_data/baker/endpoints/= to run a different cell; each carries its
-own reactant.con and product.con files.
-
-=bench_data/petmad/pet-mad-s-v1.5.0.pt= is the PET-MAD checkpoint
-available in this tree. The exact-provenance reference run in
-=bench_data/baker/manifest.json= pins the archived =pet-mad-v1.1.0.pt=
-artifact and its checksummed endpoints instead; use that checkpoint when
-reproducing a specific recorded acceptance run.
-
-Building =gprn= with metatomic support requires the =scalapack= pixi
-environment (see the external-potentials section below).
-
-** IDPP path initialization
-
-For molecular systems, use IDPP instead of linear interpolation:
-
-#+BEGIN_SRC cpp
-gpr::neb::NEBPath path(initial, final_state, 7, 0.1);
-path.initializeIDPP(n_atoms, false);   // per-image IDPP
-path.initializeIDPP(n_atoms, true);    // collective S-IDPP with springs
-#+END_SRC
-
-** Triplet evaluation
-
-For better tangent accuracy in OIE mode, evaluate {i-1, i, i+1}
-instead of just image i:
-
-#+BEGIN_SRC cpp
-config.use_triplet = true;
-config.evals_per_iter = 3;
-#+END_SRC
-
-** External potentials via =gprn=
-
-The =gprn= command uses =rgpot= through =PotentialWrapper=. The top-level
-=pixi.toml= exposes the external-potential dependencies in the environments
-that need them:
-
-| Environment | Relevant packages | Use |
-|-------------+-------------------+-----|
-| =python= | =ase=, =nanobind=, =pytest= | Python GP/ASE workflow and tests |
-| =petmad-assets= | =upet=, =pycapnp= | Prepare PET-MAD fixture inputs |
-| =scalapack= | =xtb=, =torch=, =metatomic-torch=, =metatensor=, =vesin=, =openmpi=, =slate= | =gprd=/=gprn= with xTB, GFN-FF, PET-MAD, and MPI GP linear algebra |
-
-Build =gprn= with =readcon-core= input support. The =build-gprn-external=
-task also enables the explicit rgpot provider options =use_rgpot_xtb= and
-=use_rgpot_metatomic=. Optional NWChemPot: set =GPR_GPRN_ENABLE_NWCHEM=1=
-(or reconfigure with =-Duse_rgpot_nwchem=true=) and point
-=NWCHEMC_LIBRARY= / =RGPOT_NWCHEMC_ENGINE= at =libnwchemc.so= at runtime:
-
-The environment name is historical: use it for dependencies, then select
-=linalg_backend= explicitly to choose =slate= or =scalapack=. The
-=jcim-method-c555918f7= reference runtime uses ScaLAPACK. Reproducing its
-measurements requires the recorded runtime and protocol; the environment
-name alone does not select a backend.
-
-#+BEGIN_SRC bash
-pixi install -e scalapack
-pixi run -e scalapack build-gprn-external
-#+END_SRC
-
-The full external build writes a native file under =.pixi/= with the torch,
-metatensor, metatomic, and vesin include/CMake paths from the active pixi
-environment, including the PyTorch C++ ABI flag needed by rgpot's metatomic
-backend. The LJ smoke path disables those optional provider backends and only
-builds =readcon-core= plus the built-in rgpot potentials. Override
-=GPR_GPRN_BUILD_DIR= or =GPR_GPRN_NATIVE_FILE= to choose different paths.
-
-Run NEB against built-in and external potentials:
-
-#+BEGIN_SRC bash
-# Built-in rgpot potentials
-bld-gprn/gprn --reactant reactant.con --product product.con \
-    --nimages 7 --potential lj --nebmode oie
-
-bld-gprn/gprn --reactant reactant.con --product product.con \
-    --nimages 7 --potential cuh2 --nebmode oie
-
-# xTB-backed potentials from the scalapack pixi environment
-bld-gprn/gprn --reactant reactant.con --product product.con \
-    --nimages 7 --potential xtb --nebmode oie
-
-bld-gprn/gprn --reactant reactant.con --product product.con \
-    --nimages 7 --potential gfnff --nebmode oie
-
-# Metatomic/PET-MAD requires a model path
-bld-gprn/gprn --reactant reactant.con --product product.con \
-    --nimages 7 --potential metatomic \
-    --model bench_data/petmad/pet-mad-s-v1.5.0.pt \
-    --nebmode oie
-
-# NWChem (libnwchemc): needs -Duse_rgpot_nwchem=true and NWCHEMC_LIBRARY
-export NWCHEMC_LIBRARY=/path/to/libnwchemc.so
-bld-gprn/gprn --reactant reactant.con --product product.con \
-    --nimages 7 --potential nwchem \
-    --nwchem-basis sto-3g --nwchem-theory dft --nwchem-dft-xc b3lyp \
-    --nwchem-multiplicity 1 --nebmode oie
-#+END_SRC
-
-Available =gprn= potential names are =lj=, =cuh2=, =xtb=, =gfn2=,
-=gfnff=, =metatomic=, and =nwchem= (build-dependent). =metatomic=
-requires =--model=; =xtb=, =gfn2=, and =gfnff= require the
-=scalapack= pixi environment or an equivalent build with the rgpot xTB
-backend; =nwchem= requires =-Duse_rgpot_nwchem=true= and
-=NWCHEMC_LIBRARY= / =RGPOT_NWCHEMC_ENGINE= at runtime.
-
-For setup checks:
-
-#+BEGIN_SRC bash
-pixi run -e scalapack smoke-gprn-lj
-pixi run -e scalapack smoke-gprn-xtb
-#+END_SRC
-
-** CUTLASS RFF normal equations
-
-The optional CUTLASS build compiles a CUDA GEMM wrapper and routes the
-rank-local RFF normal-equation products through it when =use_cutlass=true=.
-The default CPU/Eigen build keeps the same public headers without CUDA
-includes. The core library uses =gpulite= for CUDA runtime discovery and
-loads the CUTLASS GEMM plugin lazily, so =gprd= and =libgpr_optim= do not
-gain a hard =libcudart= dependency.
-
-#+BEGIN_SRC bash
-pixi install -e cutlass
-pixi run -e cutlass test-cutlass-rff
-#+END_SRC
-
-The Meson switches are:
-
-| Option | Meaning |
-|--------+---------|
-| =use_cutlass= | Compile the CUDA/CUTLASS GEMM translation unit |
-| =cutlass_include_dir= | CUTLASS include directory, e.g. =$CONDA_PREFIX/include= |
-| =cutlass_cuda_arch= | nvcc SM suffix, e.g. =80=, =89=, =90a= |
-
-Use =--rff-features N= with =--nebmode gp_oie= to select the RFF BLR
-surrogate path that consumes the CUTLASS GEMM backend. Multi-rank runs
-use CUTLASS only when each shared-memory MPI rank has a visible CUDA
-device; oversubscribed ranks use the existing Eigen/BLAS path instead of
-replicating ranks onto one GPU. =512= is the CUTLASS profiling fixture.
-It is not an accuracy guarantee, and a count such as =64= is only a
-backend smoke setting.
-
-The count is chosen with =--rff-features auto=. A uniform bound on this
-kernel is not a usable rule: on the 811-geometry, 135-coordinate gradient
-GP measured in PR 223 the mixed-second sufficient count is 2.5250e19, the
-normal matrix would be about 5.1e39 bytes, and the full Gram is 90.64 GiB
-(97321660928 bytes). An exact subsample of that surface, four geometries
-by 135 coordinates, compared the random-feature posterior with the exact
-GP under the same separate energy and gradient noise. D=512 gave energy
-1.90314e-4 eV and force 0.0362025 eV/A, D=2048 gave 3.80218e-6 eV and
-0.00250762 eV/A, and D=8192 gave 1.60674e-6 eV and 0.00142925 eV/A.
-Derivative-sample kernel errors at that seed were much larger (D=2048
-kernel, first and mixed derivatives 0.045740, 0.392707 and 1.987997), so
-the acceptance test is the posterior, not a kernel sample.
-
-Automatic selection doubles a power-of-two count, starting at 1, while
-the design stays at least twice overdetermined. Each candidate is the
-random-feature posterior compared with the exact GP posterior on a
-farthest-point hold-out. The order starts at geometry 0 and then takes
-the unused geometry with the largest squared Euclidean distance from the
-set already chosen. A tie keeps the smaller index, so the order does not
-use a random generator. The random-feature frequencies use the fixed seed
-42. When the full joint Gram fits in 256 MiB, the hold-out is the last
-quarter of that order, and at least one geometry. When it does not, the
-fit is the longest prefix whose Gram fits and the remaining geometries
-are the hold-out, so every geometry is either fit or held out. For the
-811 by 135 GP that prefix is 42 geometries (5712 joint rows, 261015552
-bytes) and the largest admissible count is 2048.
-
-The force tolerance is a fraction of the band force tolerance 0.0514221
-eV/A. The default fraction is the deployed gradient-noise standard
-deviation divided by that tolerance. At the gradient-noise floor 1e-4 the
-standard deviation is 0.01 eV/A and the fraction is 0.194467, so the
-allowed force error is one gradient-noise standard deviation. An error of
-that size cannot move a converged decision except inside the band the
-noise already blurs, from tau - sigma_g to tau + sigma_g. A per-atom
-Euclidean move is at most sqrt(3) * sigma_g, about 0.0173 eV/A, which is
-inside the same tolerance.
-The energy tolerance applies the same fraction to the energy-noise
-standard deviation. =--rff-force-tol-fraction= overrides the fraction and
-must lie in [0, 1). 0 keeps the derived value. A fraction of 1 or more
-can flip any convergence decision and is rejected.
-
-The 256 MiB cap bounds the exact validation Gram and the feature normal
-matrix. It is a memory limit, not an accuracy setting. If the cap cannot
-hold one overdetermined fit geometry, or no count on the ladder meets
-the tolerance, the run reports the measured errors and refuses the count.
-It does not install a smaller count. Fewer than two geometries defer to
-the exact posterior. The log records the chosen count, the
-random-feature-versus-exact energy and force errors, and the error of
-both posteriors against the held-out observations.
-
-A synthetic pair that fills the same cap, 831 geometries in six
-coordinates, keeps 827 geometries (5789 joint rows, 268100168 bytes,
-99.9% of 256 MiB). On that pair the selector accepted D=8. The
-random-feature posterior differed from the exact posterior by at most
-1.836664e-05 eV in energy and 1.587537e-03 eV/A in any force component,
-inside the 1e-3 eV and 1e-2 eV/A tolerances. The same rule on 64
-geometries of the same pair also accepted D=8, with energy error
-1.965187e-04 eV and force error 7.963441e-03 eV/A. The 831-geometry
-selection peaked at 1120976 kB resident (VmHWM), about 1.07 GiB, and
-finished in about five seconds on one thread. The held-out oracle
-errors are reported beside the posterior errors and are not the
-acceptance test: on the 831-geometry pair the random-feature force
-error against the observations was 9.503132e-03 eV/A and the exact
-posterior's was 7.915594e-03 eV/A.
-
-The default remains 0. Automatic selection is off, and a run that does
-not ask for it keeps the exact posterior byte for byte.
+#+begin_src bash :expect "^ok$"
+fail=0
+while IFS='|' read -r flag text; do
+  gprn --help | grep -E -- "^ +$flag " | grep -q -- "$text" || { echo "mismatch: $flag"; fail=1; }
+done <<'EOF'
+--nebmode|Default gp_oie.
+--acquisition|Default tpe.
+--nimages|Default 8
+--climbing-image|Default true.
+--converged-force|Default 0.05.
+--trust-metric|Default emd
+--trust-radius|Default 0.5.
+--use-adaptive-trust|Default false.
+--trust-t-min|Default 0.15.
+--trust-delta-explore|Default 0.35.
+--trust-half-life|Default 50.
+--trust-adaptive-A|Default 1.3.
+--trust-adaptive-floor|Default 0.25.
+--trust-ratio-at-limit|Default 0.4.
+--gp-model-profile|Default extended.
+--gp-zbl-prior-mean|Default false.
+--gp-lognormal-magn-prior|Default false.
+--gp-opt-tol|Default 1e-3.
+--gp-nonperiodic|Default false.
+--molecular-rigid-motion|Default false.
+--gp-local-tier|Default false.
+--output|Default gpr_neb_out.h5.
+--potential|Default lj.
+EOF
+test "$fail" = 0 && echo ok
+#+end_src

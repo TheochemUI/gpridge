@@ -1,109 +1,337 @@
-#+TITLE: How-to: Use the C API from Fortran
-#+OPTIONS: toc:t num:t
+#+TITLE: How to use the searches from Fortran
+#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
 
 #+begin_export rst
-How-to: C API from Fortran
-==========================
+How to use the searches from Fortran
+====================================
 #+end_export
 
-* Overview
+This page shows how to run the library's searches (the minimizer, the dimer
+and the bands) from Fortran with your own energy and force routine. It
+assumes you can compile and run a program against =libgpr_optim=; the
+[[file:../tutorials/fortran.org][Fortran tutorial]] shows how and also covers
+the Gaussian process model. Every program on this page is complete and is
+compiled and run by =scripts/run_doc_examples.py=.
 
-The =gpr_optim= Fortran module wraps the three search entry points of the C
-API; each takes a Fortran procedure as the oracle:
+* Choose the procedure
 
-| Procedure          | Purpose                | Callback interface       |
-|--------------------+------------------------+--------------------------|
-| =gpr_dimer_search= | Saddle point search    | =gpr_force_interface=    |
-| =gpr_neb_search=   | Minimum energy path    | =gpr_oracle_interface=   |
-| =gpr_minimize=     | Geometry optimization  | =gpr_oracle_interface=   |
+The module =gpr_optim= wraps each search of the C API in a procedure that
+takes a Fortran callback. The callback is an /oracle/, which returns the
+energy and the gradient of the coordinates, or a /force routine/, which
+returns the energy and the forces of atoms with atomic numbers.
 
-The GP model itself is covered by [[file:../tutorials/fortran.org][Tutorial: Fortran Interop]];
-every procedure and argument is listed on the [[file:../reference/bindings/fortran.org][Fortran module]] page.
+| Procedure                           | Search                             | Callback               |
+|-------------------------------------+------------------------------------+------------------------|
+| =gpr_minimize=                      | GP-accelerated minimization        | =gpr_oracle_interface= |
+| =gpr_dimer_search=                  | GP-accelerated dimer saddle search | =gpr_force_interface=  |
+| =gpr_neb_search=                    | NEB without a GP (standard, AIE, OIE) | =gpr_oracle_interface= |
+| =gpr_neb_search_potential=          | the same over a force routine      | =gpr_force_interface=  |
+| =gpr_neb_search_gp=                 | GP-accelerated NEB (modes =GPR_NEB_GP_OIE=, =GPR_NEB_GP_AIE=) | =gpr_oracle_interface= |
+| =gpr_neb_search_gp_potential=       | the same over a force routine      | =gpr_force_interface=  |
+| =gpr_ocineb_search=                 | GP-NEB with dimer bursts at the climbing image | =gpr_oracle_interface= |
+| =gpr_neb_search_local=              | local band                         | =gpr_oracle_interface= |
+| =gpr_neb_search_local_potential=    | the same over a force routine      | =gpr_force_interface=  |
+| =gpr_neb_search_periodic=           | periodic local band                | =gpr_oracle_interface= |
+| =gpr_neb_search_periodic_potential= | the same over a force routine      | =gpr_force_interface=  |
 
-* NEB on the Muller-Brown surface
+Every argument, type and default is in the generated
+[[file:../reference/fortran_api.org][Fortran API reference]]. A complete band
+on the Muller-Brown surface, and the local and periodic bands, are on the
+[[file:../reference/bindings/fortran.org][Fortran module]] page. This page
+covers the minimizer and the dimer, then the error convention that all of
+them share.
 
-See the tutorial on the [[file:../reference/bindings/fortran.org][Fortran module]] page: a
-=bind(C)= module procedure computes the energy and gradient, and
-=gpr_neb_search= returns a =NEBResult=.
+* Write the callback
+
+A callback is a module procedure with =bind(C)= and the argument list of
+the interface. Pass it by name.
+
+- An oracle has the interface =gpr_oracle_interface=:
+  =(n_coords, positions, energy, gradient, user_data)=. It returns the
+  /gradient/ \(\mathrm{d}E/\mathrm{d}R\).
+- A force routine has the interface =gpr_force_interface=:
+  =(n_atoms, positions, atomic_nrs, forces, energy, variance, box,
+  user_data)=. It returns the /forces/ \(F = -\mathrm{d}E/\mathrm{d}R\).
+  =variance= and =box= are C pointers that may be =C_NULL_PTR=.
+- =user_data= is a =type(c_ptr)=. The search procedures take an optional
+  =user_data= and hand it back unchanged.
+- To report that an evaluation failed, set =energy= to a non-finite value.
+  The searches reject that trial and carry on; the section on errors below
+  gives the limit.
+
+Coordinates are in the units of your routine. The library converts none.
 
 * Minimize with your own potential
 
-#+BEGIN_SRC fortran
-module harmonic
-  use, intrinsic :: iso_c_binding
+The program minimizes a Lennard-Jones pair in reduced units
+(\(\epsilon = \sigma = 1\)). The start has the atoms 1.4 apart and the
+minimum is at \(2^{1/6}\).
+
+#+begin_src fortran :needs-bin gfortran :expect "potential at the result: E = +-1\\.00000"
+module lj_oracle_mod
+  use, intrinsic :: iso_c_binding, only: c_int, c_double, c_ptr
+  use gpr_optim, only: gpr_lj_energy
   implicit none
 contains
-  subroutine potential(n_coords, x, energy, gradient, user_data) bind(C)
+  subroutine lj_pair(n_coords, x, energy, gradient, user_data) bind(C)
     integer(c_int), value :: n_coords
     real(c_double), intent(in) :: x(n_coords)
-    real(c_double), intent(out) :: energy, gradient(n_coords)
+    real(c_double), intent(out) :: energy
+    real(c_double), intent(out) :: gradient(n_coords)
     type(c_ptr), value :: user_data
-    energy = 0.5d0 * sum(x**2)
-    gradient = x
+    call gpr_lj_energy(x, 2, 1.0d0, 1.0d0, energy, gradient)
   end subroutine
-end module
+end module lj_oracle_mod
 
-program minimize_example
+program minimize_pair
+  use, intrinsic :: iso_c_binding, only: c_double
   use gpr_optim
-  use harmonic, only: potential
+  use lj_oracle_mod, only: lj_pair
   implicit none
+
   type(AtomsConfig) :: atoms
   type(MinimizeConfig) :: config
-  real(c_double) :: x(3), energy
+  real(c_double) :: start(6), x(6), g(6), energy, separation
+  real(c_double) :: e_true, g_true(6)
   logical :: converged
   integer :: calls, stat
+  character(len=256) :: message
 
-  atoms = AtomsConfig(1)
-  config%conv_tol = 1.0d-4
-  call gpr_minimize(potential, [1.0d0, 2.0d0, -1.0d0], atoms, config, x, &
-      energy, converged, calls, stat)
-  if (stat == GPR_SUCCESS) print *, 'E =', energy, 'after', calls, 'calls'
-end program
-#+END_SRC
+  atoms = AtomsConfig(2)
+  config = MinimizeConfig()
+  config%conv_tol = 1.0d-3
+  config%verbose = 0
 
-* Dimer search with an atomistic callback
+  start = [0.0d0, 0.0d0, 0.0d0, 1.4d0, 0.0d0, 0.0d0]
+  call gpr_minimize(lj_pair, start, atoms, config, x, energy, converged, &
+                    calls, stat, message, G_final=g)
+  if (stat /= GPR_SUCCESS) error stop trim(message)
 
-The dimer callback returns forces (=F = -dE/dR=). =variance= and =box= are
-C pointers that may be =C_NULL_PTR=:
+  separation = norm2(x(4:6) - x(1:3))
+  print '(a,l1,a,i0,a)', "converged ", converged, " after ", calls, &
+      " oracle calls"
+  print '(a,f9.5,a,f9.5)', "E = ", energy, "  separation = ", separation
+  if (.not. converged) error stop "not converged"
 
-#+BEGIN_SRC fortran
-subroutine my_force(n_atoms, R, atomic_nrs, F, energy, variance, box, &
-    user_data) bind(C)
-  use, intrinsic :: iso_c_binding
-  integer(c_long), value :: n_atoms
-  real(c_double), intent(in) :: R(3 * n_atoms)
-  integer(c_int), intent(in) :: atomic_nrs(n_atoms)
-  real(c_double), intent(out) :: F(3 * n_atoms), energy
-  type(c_ptr), value :: variance, box, user_data
-  call my_pes_code(n_atoms, R, atomic_nrs, energy, F)
-end subroutine
-#+END_SRC
+  ! E_final and G_final are model predictions: check against the potential
+  call gpr_lj_energy(x, 2, 1.0d0, 1.0d0, e_true, g_true)
+  print '(a,f9.5,a,es9.2)', "potential at the result: E = ", e_true, &
+      "  max |gradient| = ", maxval(abs(g_true))
+  if (maxval(abs(g_true)) > 5.0d-2) error stop "result is not a minimum"
+end program minimize_pair
+#+end_src
 
-#+BEGIN_SRC fortran
-  type(DimerConfig) :: config      ! library defaults
+#+begin_example
+converged T after 7 oracle calls
+E = -1.00005  separation =   1.12284
+potential at the result: E = -1.00000  max |gradient| =  2.17E-02
+#+end_example
+
+The numbers are from the reference x86-64 build; the program asserts that
+the search converged and that the true gradient at the result is below
+0.05.
+
+Three points about the result:
+
+- =converged=, =E_final= and =G_final= describe the Gaussian process model,
+  not the potential. The last two lines of the program compare the result
+  with the potential, and you should do the same with your own routine.
+- The GP kernel is a function of pair distances. A potential that depends
+  on absolute positions, such as a harmonic well at the origin, gives the
+  model no features to fit. The minimizer can then report convergence on
+  the model while the potential is far from its minimum. Use a potential
+  of an atomic system.
+- The first failed oracle evaluation ends =gpr_minimize= with
+  =GPR_ERR_ORACLE=.
+
+The first training inside the search prints one diagnostic line starting
+with =[hssvd]= on standard error. It does not affect the result.
+
+* Run a dimer search
+
+The dimer search needs a force routine, a start geometry and a start
+orientation (3 values per atom). The program below puts two
+atoms on a bond whose energy has a maximum at a bond length of 3.0, starts
+0.3 beyond it and aligns the dimer with the bond. The energy
+\(E(r) = d^4/4 - d^2/2\) with \(d = r - 3\) has its maximum along the bond
+at \(r = 3\), so the search should find a bond length of 3.
+
+#+begin_src fortran :needs-bin gfortran :expect "bond length +3\\.0000"
+module bond_mod
+  use, intrinsic :: iso_c_binding, only: c_int, c_long, c_double, c_ptr
+  implicit none
+  real(c_double), parameter :: top = 3.0d0
+contains
+  subroutine bond_force(n_atoms, positions, atomic_nrs, forces, energy, &
+      variance, box, user_data) bind(C)
+    integer(c_long), value :: n_atoms
+    real(c_double), intent(in) :: positions(3 * n_atoms)
+    integer(c_int), intent(in) :: atomic_nrs(n_atoms)
+    real(c_double), intent(out) :: forces(3 * n_atoms)
+    real(c_double), intent(out) :: energy
+    type(c_ptr), value :: variance, box, user_data
+    real(c_double) :: delta(3), r, d, scale
+
+    delta = positions(4:6) - positions(1:3)
+    r = norm2(delta)
+    d = r - top
+    energy = 0.25d0 * d**4 - 0.5d0 * d**2
+    scale = -(d**3 - d) / r
+    forces(1:3) = -scale * delta
+    forces(4:6) = scale * delta
+  end subroutine
+end module bond_mod
+
+program dimer_on_a_bond
+  use, intrinsic :: iso_c_binding, only: c_double
+  use gpr_optim
+  use bond_mod, only: top, bond_force
+  implicit none
+
+  type(AtomsConfig) :: atoms
+  type(DimerConfig) :: config
   type(DimerReport) :: report
-  report%max_oracle_calls = 200    ! optional budget
-  call gpr_dimer_search(my_force, atoms, R_init, orientation, config, &
-      R_saddle, E_saddle, report, stat, message)
-  if (stat /= GPR_SUCCESS) then
-    print *, trim(message)
-  else if (report%converged == 0) then
-    print *, 'stopped unconverged, reason', report%stop
-  end if
-#+END_SRC
+  real(c_double) :: start(6), orientation(6), saddle(6), e_saddle
+  integer :: stat
+  character(len=256) :: message
 
-=E_saddle= is relative to =report%energy_zero_level=.
+  atoms = AtomsConfig(2)
+  config = DimerConfig()
+  config%T_dimer = 1.0d-3
+  config%report_level = 0
+  report%max_oracle_calls = 200
 
-* Error handling
+  start = [0.0d0, 0.0d0, 0.0d0, 0.0d0, 0.0d0, top + 0.3d0]
+  orientation = [0.0d0, 0.0d0, -sqrt(0.5d0), 0.0d0, 0.0d0, sqrt(0.5d0)]
+  call gpr_dimer_search(bond_force, atoms, start, orientation, config, &
+                        saddle, e_saddle, report, stat, message)
+  if (stat /= GPR_SUCCESS) error stop trim(message)
 
-The search and configuration procedures take =stat= and =errmsg= like the
-=allocate= statement: present, they receive the status and message;
-absent, a failure stops the program with the message. A potential reports
-a failed evaluation by returning a non-finite energy; the dimer and NEB
-reject that trial, and a run of failures gives =stat == GPR_ERR_ORACLE=.
-The GP model procedures keep their optional =ierr=:
+  print '(a,i0,a,i0)', "converged ", report%converged, ", stop reason ", &
+      report%stop
+  print '(a,i0,a,f8.4)', "force calls ", report%n_force_calls, &
+      ", curvature ", report%curvature
+  print '(a,f8.4,a,f8.4)', "bond length ", norm2(saddle(4:6) - saddle(1:3)), &
+      ", E = ", e_saddle + report%energy_zero_level
+  if (report%converged /= 1) error stop "dimer did not converge"
+  if (report%stop /= GPR_DIMER_STOP_FORCE_CONVERGED) error stop "stop reason"
+  if (abs(norm2(saddle(4:6) - saddle(1:3)) - top) > 0.02d0) &
+      error stop "saddle missed"
+  if (report%curvature >= 0.0d0) error stop "a saddle has negative curvature"
+end program dimer_on_a_bond
+#+end_src
 
-#+BEGIN_SRC fortran
-  call model%train(R, E, G, n_obs, n_coords, ierr)
-  if (ierr /= GPR_SUCCESS) print *, gpr_error_message()
-#+END_SRC
+#+begin_example
+converged 1, stop reason 1
+force calls 6, curvature  -2.0049
+bond length   3.0000, E =  -0.0000
+#+end_example
+
+The numbers are from the reference x86-64 build; the program asserts the
+bond length to 0.02 and a negative curvature.
+
+How to read the report:
+
+- =report%converged= is 1 when the force criterion was met.
+  A search that stops without converging still returns =GPR_SUCCESS= with
+  =converged = 0=, and =report%stop= says why. Test =converged=, not only
+  =stat=.
+- =e_saddle= is relative to =report%energy_zero_level=; their sum is the
+  absolute saddle energy.
+- =report%max_oracle_calls= is an input: a budget of force calls, with 0
+  for none. The other fields are outputs.
+- =report%certificate_step= is an input too. A positive value asks the
+  search to certify the stopped midpoint with a stencil of that
+  displacement; the certificate then fills =certified= and
+  =n_certificate_calls=. The default 0 measures nothing. The
+  [[file:irc_certificate.org][certificate how-to]] explains the measurement.
+- The dimer writes its progress lines to standard error (=std::clog=).
+  =config%report_level= lowers the amount printed; it does not remove the
+  search's own lines.
+
+* Handle errors
+
+The search and configuration procedures take =stat= and =errmsg= the way
+the =allocate= statement does. With =stat= present, it receives the status
+and =errmsg= receives the message of a failure. With =stat= absent, a failure
+stops the program with the message. The GP model procedures keep their
+optional =ierr= (see the tutorial); they do not stop the program.
+
+The status codes are the =GPR_*= constants of the module.
+=gpr_status_name(stat)= gives the name of a code and
+=gpr_error_message()= the message of the last failing call on the calling
+thread. The next status-returning call resets it, so read it right after
+the failure.
+
+A potential reports a failed evaluation with a non-finite energy. The dimer
+and the bands reject that trial. After more than eight consecutive failures
+the search returns =GPR_ERR_ORACLE=; =gpr_minimize= returns it at the first
+failure. The program shows a configuration error and an oracle error:
+
+#+begin_src fortran :needs-bin gfortran :expect "GPR_ERR_ORACLE: oracle callback failed"
+module failing_oracle_mod
+  use, intrinsic :: iso_c_binding, only: c_int, c_double, c_ptr
+  use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
+  implicit none
+contains
+  ! An oracle that cannot evaluate: it reports the failure with a NaN energy.
+  subroutine always_fails(n_coords, x, energy, gradient, user_data) bind(C)
+    integer(c_int), value :: n_coords
+    real(c_double), intent(in) :: x(n_coords)
+    real(c_double), intent(out) :: energy
+    real(c_double), intent(out) :: gradient(n_coords)
+    type(c_ptr), value :: user_data
+    energy = ieee_value(energy, ieee_quiet_nan)
+    gradient = 0.0d0
+  end subroutine
+end module failing_oracle_mod
+
+program errors
+  use, intrinsic :: iso_c_binding, only: c_double
+  use gpr_optim
+  use failing_oracle_mod, only: always_fails
+  implicit none
+
+  type(AtomsConfig) :: atoms
+  type(MinimizeConfig) :: config
+  real(c_double) :: x(6), energy
+  logical :: converged
+  integer :: calls, stat
+  character(len=256) :: message
+
+  ! A configuration call that is refused
+  message = ""
+  call gpr_set_linalg_mode("fastest", stat, message)
+  print '(a,a)', gpr_status_name(stat), ": " // trim(message)
+  if (stat /= GPR_ERR_INVALID_ARG) error stop "an unknown mode must be refused"
+
+  ! A search whose oracle fails on every call
+  atoms = AtomsConfig(2)
+  config = MinimizeConfig()
+  config%verbose = 0
+  message = ""
+  call gpr_minimize(always_fails, [0.0d0, 0.0d0, 0.0d0, 1.4d0, 0.0d0, 0.0d0], &
+                    atoms, config, x, energy, converged, calls, stat, message)
+  print '(a,a)', gpr_status_name(stat), ": " // trim(message)
+  if (stat /= GPR_ERR_ORACLE) error stop "a failing oracle gives GPR_ERR_ORACLE"
+  if (converged) error stop "a failed search is not converged"
+end program errors
+#+end_src
+
+#+begin_example
+GPR_ERR_INVALID_ARG: linalg mode must be reproducible or library, got fastest
+GPR_ERR_ORACLE: oracle callback failed: non-finite energy or gradient
+#+end_example
+
+A search that fails does not hand back a result: =gpr_minimize= sets
+=converged= to false, and the band searches leave the =NEBResult= invalid
+(=path%is_valid()= is false).
+
+* See also
+
+- [[file:../tutorials/fortran.org][Tutorial: Fortran interop]]: the model, training and prediction.
+- [[file:../reference/bindings/fortran.org][Fortran module]]: bands on the Muller-Brown surface, local and periodic
+  bands.
+- [[file:../reference/fortran_api.org][Fortran API reference]]: every procedure and type.
+- [[file:../reference/bindings/c.org][C API]]: ownership, threads and the error model that the module follows.
+- [[file:gpneb.org][How to run a GP-NEB band]]: the same searches from the command line.
