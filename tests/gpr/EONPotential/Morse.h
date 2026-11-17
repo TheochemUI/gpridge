@@ -19,7 +19,10 @@ namespace tests {
  */
 class Morse {
 public:
-    Morse() { setParameters(0.7102, 1.6047, 2.8970, 9.5); }
+    Morse()
+    {
+        setParameters(0.7102, 1.6047, 2.8970, 9.5);
+    }
 
     void force(long N, const double *R, const int *, double *F, double *U,
                double *variance, const double *box)
