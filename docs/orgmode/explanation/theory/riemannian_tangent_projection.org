@@ -1,6 +1,5 @@
 #+TITLE: Tangent projection and physical constraints
-#+AUTHOR: Theochem UI
-#+OPTIONS: toc:nil num:t
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
 
 A molecular descriptor and a physical constraint serve different purposes.
 The descriptor \(q(x)\) tells the GP how to compare Cartesian geometries.
@@ -8,6 +7,14 @@ An explicit constraint \(c(x)=0\) restricts the geometries the optimizer
 may visit. A descriptor Jacobian alone does not impose that restriction.
 The distinction matters for linear molecules, planar geometries, frozen
 atoms, and periodic surfaces.
+
+*Status:* implemented as classes (=InternalCoordinateChart=,
+=AffineCoordinateChart=, =ManifoldEnergyForceKernel=,
+=ConstrainedChartCovariance=). The molecular chart is off by default in
+=gprn= (=--gp-manifold-chart true= attaches it). =gprd= removes rigid
+rotations from measured dimer orientation searches by default
+(=--dimer-project-rotations true=). The page states what a projector does and
+does not establish.
 
 * Descriptor row space and allowed tangent space
 
@@ -120,12 +127,20 @@ identities and a nonstationary harmonic-bond counterexample. Constant
 energy along a curved symmetry orbit does not imply zero Cartesian
 Hessian curvature along its tangent line.
 
-* Verification
+* Checks
 
-#+begin_src bash
-pixi run -e symbolic derive-riemannian-tangent-projection
-#+end_src
-
-runs the eight theorem groups and reports =ALL_CHECKS_PASS=.
+The pixi task =derive-riemannian-tangent-projection= (environment
+=symbolic=) runs =scripts/derive_riemannian_tangent_projection.py=. It
+checks the eight theorem groups named above and prints =ALL_CHECKS_PASS=.
 The identities establish algebraic properties and their limitations;
 molecular convergence and oracle counts require actual search results.
+
+* Related
+
+- Explanation: [[file:joint_energy_force_gp.org][the joint energy-force Gaussian process]] gives the kernel this
+  chart modifies; [[file:soft_geodesic_heat_kernel.org][the soft geodesic heat-kernel prior]] is the other
+  manifold-aware construction; [[file:index.org][the mathematics index]] lists the rest.
+- Explanation: [[file:../dimer_index_checks.org][How gprd checks the saddle index]] describes the =gprd= rotation
+  projection option.
+- Reference: =--gp-manifold-chart= and =--dimer-project-rotations= in the
+  command-line references ([[file:../../reference/cli_reference_gprn.org][gprn]], [[file:../../reference/cli_reference_gprd.org][gprd]]).

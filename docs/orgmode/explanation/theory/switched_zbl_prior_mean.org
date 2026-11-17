@@ -1,20 +1,27 @@
 #+TITLE: The switched ZBL residual prior mean
-#+AUTHOR: Theochem UI
-#+OPTIONS: toc:nil num:t
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-The three pages before this one fix what the surrogate models
-([[file:joint_energy_force_gp.org][The joint energy-force Gaussian process]]), where it carries support
-([[file:soft_geodesic_heat_kernel.org][The soft geodesic heat-kernel prior]]), and what the optimizer may do
-with the result ([[file:riemannian_tangent_projection.org][The Riemannian tangent projection]]). This page fixes a
-fourth question: what does the surrogate revert to when a query
-geometry leaves every training point behind? =gpr::priors::ZBLPriorMean=
-answers it with a residual-learning prior mean built from the ZBL
+A Gaussian-process surrogate that has no data near a query geometry
+returns its prior mean there. With a zero mean, a compressed geometry
+that no observation covers looks as low in energy as a bonded one, and a
+band can step into it. This page fixes what the surrogate reverts to when
+a query geometry leaves every training point behind. It sits beside
+[[file:joint_energy_force_gp.org][the joint energy-force Gaussian process]] (what the surrogate models),
+[[file:soft_geodesic_heat_kernel.org][the soft geodesic heat-kernel prior]] (where it carries support) and
+[[file:riemannian_tangent_projection.org][the Riemannian tangent projection]] (what the optimizer may do with the
+result). =gpr::priors::ZBLPriorMean=
+answers the question with a residual-learning prior mean built from the ZBL
 screened-Coulomb pair potential, switched off everywhere except a
 short compression-only window near each pair's covalent-radii sum.
 =scripts/derive_switched_zbl_prior_mean.py= checks every derivative
 and cutoff identity that follows symbolically; the divergence argument
 for a mean without a switch gets checked separately in
 =scripts/derive_zbl_prior_mean_divergence.py=.
+
+*Status:* implemented and off by default. =--gp-zbl-prior-mean true= enables it
+in =gprn= and =gprd=. The page proves properties of the switch and of the
+gradient. It does not report a benchmark of the switched mean against the
+bare one: the repository holds no recorded run that compares them.
 
 * Residual learning: the GP fits what the prior mean does not explain
 
@@ -66,13 +73,8 @@ what would otherwise be a smooth residual and makes the covariance
 structure harder to fit. Second, at extrapolation, where the learned
 correction is smallest and the posterior mean leans most heavily on
 \(m\) itself, that eV-scale bias pulls predicted energies and forces
-away from the true surface even on ordinary bonded geometries. On the
-Baker set the bias shows up in the fit conditioning rather than the
-converged barriers: under the bare mean the joint force-residual
-ratio at training rows runs in the hundreds, while the switched mean
-brings it to a few tens and converts systems (03_h2co reaches the
-reference barrier that the bare mean misses by 0.25 eV). The ZBL term
-itself stays:
+away from the true surface even on ordinary bonded geometries. The ZBL
+term itself stays:
 its divergence at bond collapse is exactly the signal that keeps a
 GP-NEB band from stepping into an unphysical compressed geometry, as
 =scripts/derive_zbl_prior_mean_divergence.py= establishes. The switch
@@ -151,9 +153,9 @@ this for C-N: the Cordero single-bond sum is 1.47 A, so
 a nitrile) sits at about 1.16 A, a ratio of 0.789 to the single-bond
 sum that matches the 0.78 figure used to size the cutoff. Because
 \(1.1025 < 1.16\), the switch is already fully off (\(S=0\), and by
-the endpoint theorem above, \(S'=0\) too) at the shortest bond order
-that appears in ordinary bonded chemistry: single, double, and triple
-alike. The window \((r_{\text{on}}, r_{\text{off}})\) therefore sits entirely
+the endpoint theorem above, \(S'=0\) too) at this triple bond, which the
+theorem takes as the tightest case; the script checks no other element pair.
+Double and single bonds of the same pair are longer than its triple bond, so they clear the cutoff by a larger margin. The window \((r_{\text{on}}, r_{\text{off}})\) therefore sits entirely
 inside the region shorter than any real equilibrium bond: compressed,
 Pauli-repulsion geometries that a GP-NEB band should never treat as
 low energy, and nothing else.
@@ -177,19 +179,22 @@ compression wall is a structural property of the mean itself, present
 before any variance certificate is evaluated, rather than a boundary a
 restricted-variance gate has to enforce on every single step.
 
-* Verification
+* Checks
 
-#+begin_src bash
-pixi run -e symbolic derive-switched-zbl-prior-mean
-#+end_src
-
-runs all six theorems above and reports =ALL_CHECKS_PASS=. The
+The pixi task =derive-switched-zbl-prior-mean= (environment =symbolic=)
+runs =scripts/derive_switched_zbl_prior_mean.py=, which calls the six
+theorems above and prints =ALL_CHECKS_PASS=. The
 divergence argument that motivates keeping the ZBL term at all is
-checked separately: that the bare pair potential diverges at bond
-collapse, that the posterior mean inherits that divergence through a
-bounded data correction, and that the divergence location is
+checked separately by =scripts/derive_zbl_prior_mean_divergence.py=, an
+inline-metadata script that needs only SymPy: that the bare pair potential
+diverges at bond collapse, that the posterior mean inherits that divergence
+through a bounded data correction, and that the divergence location is
 scale-free under a change of energy units.
 
-#+begin_src bash
-uv run --script scripts/derive_zbl_prior_mean_divergence.py
-#+end_src
+* Related
+
+- Explanation: [[file:joint_energy_force_gp.org][the joint energy-force Gaussian process]] defines the data term this
+  mean is added to; [[file:../method.org][How GPRidge finds a saddle]] shows where the prior mean enters
+  the loop; [[file:index.org][the mathematics index]] lists the other theory pages.
+- How-to: [[file:../../howto/gp_settings.org][Choose GP settings]] lists the prior-mean switches.
+- Reference: =--gp-zbl-prior-mean= in [[file:../../reference/cli_reference.org][the command-line reference]].

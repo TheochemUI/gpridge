@@ -1,0 +1,4 @@
+#+TITLE: TLA+ Model for GP-OIE NEB Control
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+#+INCLUDE: "../../../verification/gp_oie_state_machine.org" :lines "2-"

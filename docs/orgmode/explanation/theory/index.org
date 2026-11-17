@@ -1,10 +1,9 @@
 #+TITLE: Mathematics
-#+AUTHOR: Theochem UI
-#+OPTIONS: toc:nil num:nil
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-The model layer in GPRidge rests on four formal results, each
-checked by an executable SymPy script under =scripts/= without
-approximation or finite differences.
+A surrogate saddle search is only as trustworthy as the model it moves on.
+The model layer of GPRidge rests on four formal results, each backed by an
+executable check under =scripts/= or =python/tests/=.
 Read them in order: the joint kernel fixes what the surrogate models,
 the geodesic prior fixes where it carries support, the tangent
 projection fixes what the optimizer is allowed to do with the result,
@@ -27,6 +26,13 @@ once a query geometry leaves every training point behind.
    factored_chart_contraction
    map_linesearch
    molecular_instanton
+   ../instanton_active_learning
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Verification notes
+
+   ../verification/index
 #+end_export
 
 - [[file:joint_energy_force_gp.org][The joint energy-force Gaussian process]] -- why energy and every
@@ -51,7 +57,7 @@ once a query geometry leaves every training point behind.
   bonding so extrapolation reverts to a compression wall rather than
   a flat, eV-scale-biased mean.
 
-Three numerical notes sit beside the four results. They describe how
+Four numerical notes sit beside the four results. They describe how
 the implementation evaluates a quantity, with the error bounds or
 measurements that support it, rather than what the model is.
 
@@ -65,3 +71,39 @@ measurements that support it, rather than what the model is.
 - [[file:molecular_instanton.org][Molecular instanton reference calculation]] -- the C++ reference
   path, fluctuation matrix and native comparisons behind the instanton
   rate benchmarks.
+- [[file:../instanton_active_learning.org][Active learning for the spectral instanton]] -- the spectral instanton
+  with a surrogate for the node Hessians, its tolerances and its
+  reproduction commands.
+
+* Status of each page
+
+| Page                          | Status                       | How to enable                          |
+|-------------------------------+------------------------------+----------------------------------------|
+| Joint energy-force GP         | implemented, the default     | none                                   |
+| Soft geodesic heat kernel     | implemented, opt-in (=gprn=) | =--gp-geodesic-prior=, =--gp-geodesic-image-prior= |
+| Riemannian tangent projection | implemented, opt-in          | =--gp-manifold-chart= (=gprn=); =--dimer-project-rotations= (=gprd=, default true) |
+| Switched ZBL prior mean       | implemented, off by default  | =--gp-zbl-prior-mean true=             |
+| Conditional chart gradients   | implemented, affine charts   | internal: conditional posterior with an affine chart |
+| Objective precision           | implemented                  | the =rgmin:<method>= hyperparameter modes |
+| Molecular instanton reference | benchmark executables only   | =bench/quantum/=                       |
+| Spectral instanton active learning | research code           | =bench/instanton_gp/=                  |
+
+* LaTeX supplements
+
+Two LaTeX fragments in =docs/theory/= carry derivations written for
+supporting information:
+[[https://github.com/TheochemUI/gpridge/blob/main/docs/theory/si_gp_operator_algebra.tex][=si_gp_operator_algebra.tex=]] (covariance operator algebra on an
+internal-coordinate chart, the noise floor of the stable basis, the
+linear-bend chart, the climbing-image index certificate and the
+minimum-image proximity graph) and
+[[https://github.com/TheochemUI/gpridge/blob/main/docs/theory/si_riemannian_band.tex][=si_riemannian_band.tex=]] (the band as a Riemannian optimisation
+problem: manifold, projection and retraction).
+
+* Related
+
+- Explanation: [[file:../method.org][How GPRidge finds a saddle]] and [[file:../surrogate_loop.org][the surrogate loop]] place
+  these results in the search; [[file:../verification/index.org][the verification notes]] collect
+  the supporting arguments for the linear algebra and the control loops.
+- How-to: [[file:../../howto/gp_settings.org][Choose GP settings]] lists the switches that enable the optional
+  terms above.
+- Reference: [[file:../../reference/cli_reference.org][the command-line reference]] documents each flag.

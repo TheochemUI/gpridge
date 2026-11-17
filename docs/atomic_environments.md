@@ -3,6 +3,10 @@
 `gprn` and `gprd` accept `--gp-atomic-environments true` to select an experimental model based on local atomic environments.
 The default is false. This model has no validated production speedup claim.
 
+The option belongs to the command line of the two drivers.
+C++ code can switch the model on with `GPNEBConfig::atomic_environments` or `GaussianProcessRegression::setAtomicEnvironmentModel`.
+It has no TOML key, no Cap'n Proto field, no C or Fortran entry point and no name in the Python module, so the model cannot be selected from those bindings.
+
 The model retains every measured energy and every moving-atom force component.
 It represents the energy as a sum of atomic contributions.
 The covariance between contributions uses the squared exponential of normalized smooth overlap of atomic positions (SOAP) descriptors of the same species.
@@ -20,12 +24,12 @@ Let `K` be their prior covariance, `U` the covariance of the inducing variables,
 The low-rank covariance is `Q = C U⁻¹ Cᵀ`, and `D` contains the observation noise variances.
 The negative variational bound is
 
-\[
+$$
 \frac12\left[
 y^T(Q+D)^{-1}y + \log|Q+D| + n\log(2\pi)
 + \operatorname{tr}\{D^{-1}(K-Q)\}
 \right].
-\]
+$$
 
 The determinant lemma and Woodbury identity reduce the factorization to the number of inducing variables.
 For `U = LLᵀ`, define the whitened cross covariance `W = C L⁻ᵀ`.
@@ -41,7 +45,7 @@ Even with every observed environment represented, derivative observations can re
 Select maximum a posteriori (MAP) uncertainty and the default evidence objective with this model.
 It requires positive likelihood noise and featomic support in the existing build.
 The likelihood noise remains fixed during the fit.
-Unsupported uncertainty modes, noise fitting, and geometry-specific noise settings report an error.
+The fit reports an error for any other uncertainty mode, for noise fitting, for geometry-specific noise settings (virtual observations, per-geometry extra noise, a robust likelihood), and for chemistry-factorized hyperparameter fitting.
 Band searches use one global atomic posterior containing every retained observation.
 The selected mean or maximum of the training energies sets the constant prior mean, after subtracting any physical prior potential.
 The fit report records the number of configurations, Cartesian dimensions, observation channels, inducing variables, and spatial cutoff.

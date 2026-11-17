@@ -1,13 +1,12 @@
 #+TITLE: Exact SCG Curvature for Distributed GP Training
-#+OPTIONS: toc:nil num:t
+#+OPTIONS: toc:nil num:nil
 
 * Purpose
 
 This note records the mathematical redesign needed to make scaled
 conjugate gradient (SCG) fit the ScaLAPACK backend cleanly. It is an
-/internal/ implementation note, but it is written at paper level because
-the same argument can support the optimizer discussion in the JCIM
-manuscript in =~/Git/Github/TeX/gpr_optim_jcim=.
+/internal/ implementation note, written at the level of detail of a
+derivation.
 
 The core point is simple:
 
@@ -26,7 +25,7 @@ finite-difference probe in SCG.
 * Current SCG Bottleneck
 
 The current implementation in
-[[file:../../gpr/ml/SCG.inl][gpr/ml/SCG.inl]]
+[[https://github.com/TheochemUI/gpridge/blob/main/gpr/ml/SCG.inl][gpr/ml/SCG.inl]]
 computes
 
 #+BEGIN_EXPORT latex
@@ -199,7 +198,7 @@ solves against $C$.
 * Symbolic Verification
 
 The derivation is checked offline in
-[[file:../../python/tests/test_sympy_scg_exact_curvature.py][python/tests/test_sympy_scg_exact_curvature.py]].
+[[https://github.com/TheochemUI/gpridge/blob/main/python/tests/test_sympy_scg_exact_curvature.py][python/tests/test_sympy_scg_exact_curvature.py]].
 
 That test proves three things with SymPy:
 
@@ -259,7 +258,7 @@ This curvature path avoids:
 
 - explicit inverse materialization in the optimizer hot path
 - probe-point factorizations
-- optimizer-generated non-PD excursions just to estimate curvature
+- optimizer-generated non-PD excursions made only to estimate curvature
 
 The first-derivative training gradient has a different cost balance:
 it needs $\operatorname{tr}(A\,dC_i)$ for every hyperparameter $i$ at the
@@ -342,7 +341,7 @@ The implementation must:
 ** 3. SCG curvature oracle replacement
 
 The SCG step in
-[[file:../../gpr/ml/SCG.inl][gpr/ml/SCG.inl]]
+[[https://github.com/TheochemUI/gpridge/blob/main/gpr/ml/SCG.inl][gpr/ml/SCG.inl]]
 should replace the probe-point block
 
 - build $x_+ = \theta + \sigma p$

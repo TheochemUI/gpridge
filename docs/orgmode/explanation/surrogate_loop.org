@@ -1,12 +1,24 @@
 #+TITLE: The surrogate loop and derivative observations
-#+AUTHOR: Theochem UI
-#+OPTIONS: toc:nil num:nil
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-A surrogate saddle search alternates predictions with measured energies and
+A saddle search needs many energy and force evaluations, and each can cost
+an electronic-structure calculation. A Gaussian-process (GP) surrogate fitted
+to the evaluations already made can propose the next steps, provided it is
+refitted when it disagrees with a new measurement and is never the final
+judge. A surrogate saddle search
+alternates predictions with measured energies and
 forces. The GP supplies a differentiable model for the inner optimizer;
 the underlying potential supplies the observations and the force used for
 acceptance. NEB and the dimer retain Cartesian positions, including for
 linear molecules and systems with frozen atoms.
+
+*Status:* implemented; this page describes the behaviour of =gprn= and
+=gprd= and the regression tests that fix it. The overall method is in
+[[file:method.org][How GPRidge finds a saddle]].
+
+#+begin_export rst
+The method and its applications are described in :cite:t:`goswami2026gpridge`.
+#+end_export
 
 * Joint energy and gradient observations
 
@@ -112,8 +124,11 @@ returned by the potential, but it does restrict the geometries the search can
 visit. Derivative stencils retain the coordinates at which the derivative is
 defined.
 
-The primary molecular force criterion is
-\(\max_i\sqrt{F_{ix}^2+F_{iy}^2+F_{iz}^2}\).
+A per-atom force criterion, the largest
+\(\sqrt{F_{ix}^2+F_{iy}^2+F_{iz}^2}\) over the atoms \(i\) (in eV/Angstrom),
+is selected with =--convergence-force-norm max_force_on_atom=. The default
+=auto= keeps the norm of each search (=l2= and =linf= are the alternatives;
+see [[file:../reference/cli_reference.org][the command-line reference]]).
 A force-converged point still requires a curvature check to distinguish a
 minimum, a first-order saddle, and a higher-index stationary point.
 Path connectivity is a separate property from the local saddle index.
@@ -126,12 +141,16 @@ the chosen GP model, not a deterministic error bound on an arbitrary
 potential. Exact interpolation and a small variance therefore do not
 prove that a surrogate search reaches the same saddle as a direct search.
 
-=scripts/derive_surrogate_validation_limits.py= checks three exact examples:
-identical joint observations can coexist with different stationary-point
-indices; a soft stable mode can dominate saddle displacement; and a
-symmetric finite-difference Hessian can have the wrong curvature sign.
+=scripts/derive_surrogate_validation_limits.py= runs ten exact SymPy
+examples. Three bear on this page: identical joint observations can coexist
+with different stationary-point indices; a soft stable mode can dominate
+saddle displacement; and a symmetric finite-difference Hessian can have the
+wrong curvature sign.
 The last example means the antisymmetric part of a force stencil alone
-cannot bound its symmetric truncation error.
+cannot bound its symmetric truncation error. The other seven examples cover
+the length-scale information in derivative observations, derivative variance,
+the rank of a quadratic fit, dimer orientation, and the limits of an index
+test that resolves only some modes.
 
 For a nondegenerate quadratic saddle with Hessian \(H\), a gradient
 perturbation \(e\) displaces its stationary point by \(-H^{-1}e\).
@@ -146,3 +165,14 @@ error bound transfers to the true gradient at a surrogate critical point.
 Those statements do not prove that the implemented acquisition and refit
 schedule satisfies their assumptions. Measured forces, numerical curvature
 checks, and complete benchmark records establish the reported outcomes.
+
+* Related
+
+- Explanation: [[file:method.org][How GPRidge finds a saddle]] is the overview of the method;
+  [[file:theory/joint_energy_force_gp.org][the joint energy-force kernel]] derives the covariance blocks used above;
+  [[file:theory/index.org][the mathematics index]] lists the other theory pages.
+- How-to: [[file:../howto/gp_settings.org][Choose GP settings]] sets the refit and fit options;
+  [[file:../howto/gpneb.org][Run a GP-NEB band]] runs the loop for a band.
+- Tutorial: [[file:../tutorials/first_gp_dimer.org][Python API: a first dimer search]] runs the loop on a toy potential.
+- Reference: [[file:../reference/config_keys.org][TOML configuration keys]] and
+  [[file:../reference/cli_reference.org][the command-line reference]].
