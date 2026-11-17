@@ -32,6 +32,8 @@
 #include <stdexcept>
 #include <string>
 
+#include "TeamFactor.h"
+
 // CUDA type aliases (avoid including CUDA headers)
 using cusolverStatus_t = int;
 using cublasStatus_t = int;
@@ -315,6 +317,7 @@ private:
 inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
 {
     if (C.rows() != C.cols()) return false;
+    KernelWall wall(KernelWall::Kind::Factor);
     CovarianceEquilibration scaling;
     if (!scaling.compute(C.diagonal())) return false;
     const int n = static_cast<int>(C.rows());
@@ -354,6 +357,7 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
 inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
                                      const Eigen::VectorXd& b)
 {
+    KernelWall wall(KernelWall::Kind::Solve);
     const int n = static_cast<int>(L.rows());
     auto& state = detail::DeviceState::instance();
     auto& cblas = detail::CublasLib::instance();
@@ -379,6 +383,7 @@ inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
 inline Eigen::VectorXd back_solve(const EigenMatrix& L,
                                   const Eigen::VectorXd& b)
 {
+    KernelWall wall(KernelWall::Kind::Solve);
     const int n = static_cast<int>(L.rows());
     auto& state = detail::DeviceState::instance();
     auto& cblas = detail::CublasLib::instance();
@@ -403,6 +408,7 @@ inline Eigen::VectorXd back_solve(const EigenMatrix& L,
 
 inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
 {
+    KernelWall wall(KernelWall::Kind::Solve);
     const int m = static_cast<int>(L.rows());
     const int n = static_cast<int>(B.cols());
     auto& state = detail::DeviceState::instance();
@@ -430,6 +436,7 @@ inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
 
 inline EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
 {
+    KernelWall wall(KernelWall::Kind::Solve);
     const int m = static_cast<int>(L.rows());
     const int n = static_cast<int>(B.cols());
     auto& state = detail::DeviceState::instance();
@@ -464,6 +471,7 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
 
 inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
 {
+    KernelWall wall(KernelWall::Kind::Solve);
     const int n = static_cast<int>(L.rows());
     auto& csol = detail::CusolverLib::instance();
 
