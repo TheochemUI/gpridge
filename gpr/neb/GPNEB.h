@@ -3430,6 +3430,24 @@ struct MeasuredBandProposalAssessment {
                                                  Eigen::Index dof,
                                                  double noise_variance);
 
+/// A drift step is not a move the posterior supports when the measured
+/// squared force error exceeds the posterior's expected squared error
+/// (the gradient-variance trace plus the likelihood noise on each
+/// coordinate), or when that expected error is zero and the residual is
+/// not. The scale is the same maximum-likelihood factor as
+/// measuredVarianceCalibration, so the cut is one with no extra threshold.
+[[nodiscard]] bool driftAdvanceOutsidePosterior(
+    double force_error, double reported_force_variance, Eigen::Index dof,
+    double noise_variance);
+
+/// Restore the outer's starting band only when that outer kept a certified
+/// drift, the contradicting oracle row is that band geometry, and the
+/// measured force error is outside the posterior. A refused drift, or a
+/// residual at some other geometry, leaves the band where it is.
+[[nodiscard]] bool keptDriftOutsidePosterior(
+    bool kept_advance, bool measured_on_band, double force_error,
+    double reported_force_variance, Eigen::Index dof, double noise_variance);
+
 /// Adapt the measured-error radius independently of the exploration schedule.
 [[nodiscard]] double gradientFidelityTrustRadius(const GPNEBConfig& config,
                                                  double radius,
