@@ -1,103 +1,231 @@
-#+TITLE: Documentation Style and Build Flow
-#+OPTIONS: toc:t num:t
+#+TITLE: Documentation build and style
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-* Source format
+*Status:* implemented. This page describes the documentation pipeline as the
+repository runs it, the checks that guard it, and the rules for writing a
+page. The contribution workflow is in [[file:contributing.org][Contributing]]; this page holds
+the details that the Documentation section there points to.
 
-Edit the orgmode files under =docs/orgmode/= and =README.org=. The
-Sphinx tree under =docs/source/= is generated from orgmode and Doxygen;
-do not edit generated RST when changing user-facing documentation.
+* What is written by hand and what is generated
 
-The docs build flow is:
+Edit the org files under =docs/orgmode/=. Everything under =docs/source/= is
+generated except the files that =.gitignore= re-includes: =conf.py=,
+=_static/=, =_templates/=, the =Doxyfile*.cfg= files, =doxyrest-config.lua=,
+=mainpage.dox=, =namespaces.dox= and =references.bib=. Do not edit a
+generated =.rst= file or add one to git.
 
-#+begin_src bash
+| Content | Source of truth | Produced by |
+|---------+-----------------+-------------|
+| Prose pages (tutorials, how-to, explanation, reference, development) | =docs/orgmode/**/*.org= | =pixi run -e docs mkrst= writes =docs/source/**/*.rst= |
+| Contributing guide | =CONTRIBUTING.org= | =development/contributing.org= includes it; =scripts/org_to_md.sh CONTRIBUTING.org= writes =CONTRIBUTING.md= |
+| Command-line reference | =kFlagDocs= and the parser in =main_neb.cpp=, the =Argum::Option= chains in =main.cpp=, =gpr/cli/PotentialOptions.h=, and the hand-written text in =docs/cli_overrides.toml= | =python scripts/gen_cli_reference.py --write= writes =docs/cli_reference.md= and =docs/cli_reference_gprd.md= |
+| TOML key reference | =managers/io/TomlConfigLoader.cpp=, =schema/params.capnp=, the CLI reference and =docs/cli_overrides.toml= | =python scripts/gen_config_reference.py --write= writes =docs/orgmode/reference/config_keys.org= |
+| Fortran API | =fortran/gpr_optim.f90= | =python scripts/gen_fortran_reference.py= writes =docs/orgmode/reference/fortran_api.org= |
+| C++ API | the headers under =backend/=, =gpr/=, =data_types/=, =structures/= and =managers/= | Doxygen XML, then doxyrest, into =docs/source/api/= |
+| Python API | the package =python/gpr_optim= with the stub =_core.pyi= | sphinx-autoapi into =docs/source/autoapi/= |
+| Bibliography | =docs/source/references.bib= | sphinxcontrib-bibtex; cite with =:cite:t:= or =:cite:p:= in an =rst= export block |
+| Changelog | news fragments in =docs/newsfragments/= | towncrier writes =CHANGELOG.md= at release time |
+
+The org pages =reference/cli_reference_gprn.org= and
+=reference/cli_reference_gprd.org= wrap the generated Markdown files with an
+=rst= export block that includes them through =myst_parser.sphinx_=.
+=reference/configuration.org= does the same for =docs/configuration.md=. Such
+a wrapper page uses =title:nil= in its =#+OPTIONS:= line because the included
+Markdown supplies the title. Without an included title, leave =title:nil= out,
+or the first heading becomes the page title and every section appears as a
+separate sidebar entry.
+
+* Build the site
+
+Run every command from the repository root. The =docs= pixi environment holds
+Emacs, Doxygen, doxyrest, Sphinx with the Shibuya theme, lychee and
+towncrier.
+
+| Task (=pixi run -e docs ...=) | What it does |
+|-------------------------------+--------------|
+| =mkrst= | Exports every org file to RST with =emacs --batch --load docs/export.el=, then runs =scripts/rewrite_rst_doc_links.py=. |
+| =setup-doxyrest=, =patch-doxyrest= | Fetch doxyrest at the revision pinned in =pixi.toml= (=57430ce2f=) into =subprojects/doxyrest= and copy the patched Sphinx extension and CSS from =scripts/patches/doxyrest/=. |
+| =doxybuild= | In =docs/source=: =doxygen Doxyfile_gproptim.cfg= (XML only), then =doxyrest -c doxyrest-config.lua=. |
+| =sphinxbld= | =sphinx-build -n -W --keep-going -d docs/doctrees docs/source/ docs/build=, after =mkrst= and =doxybuild=. Any warning, including an unresolved reference, fails the build. |
+| =fetch-doxyyoda=, =doxyhtml= | Download the doxyYoda 0.2.2 theme and build the standalone C++ HTML tree in =docs/doxygen-html/html=. |
+| =install-doxyhtml= | Copy that tree to =docs/build/api-cpp/=, after =sphinxbld= and =doxyhtml=. |
+| =docbld= | The whole sequence: =mkrst=, =doxybuild=, =sphinxbld=, =install-doxyhtml=. |
+| =gen-config-reference=, =gen-fortran-reference= | Regenerate the TOML key page and the Fortran page. |
+| =check-docs-reference= | Run =gen_cli_reference.py --check=, =gen_config_reference.py --check=, =gen_fortran_reference.py --check= and =check_doc_cli_flags.py=. |
+| =lychee-check= | Check links in =README.md=, =CHANGELOG.md=, =CONTRIBUTING.md=, =CODE_OF_CONDUCT.md=, =docs/orgmode/**/*.org= and =docs/*.md= with =.lychee.toml=. |
+
+The code-block runner uses the =python= environment, not =docs=:
+=pixi run -e python docs-examples= runs =scripts/run_doc_examples.py --strict=
+after building the Python package. It needs a meson build tree with =gprn=,
+=gprd= and =libgpr_optim= in =builddir/=, or the directory named by
+=GPRIDGE_BUILD_DIR=.
+
+#+begin_src bash :eval no :why builds the whole site and needs network access on the first run
 pixi run -e docs mkrst
+pixi run -e docs doxybuild
 pixi run -e docs sphinxbld
 #+end_src
 
-=mkrst= exports =docs/orgmode/**/*.org= into =docs/source/**/*.rst=.
-A =file:= link to another =.org= page becomes a link to that page's HTML.
-=sphinxbld= runs the Shibuya-themed Sphinx build with =-n -W
---keep-going=: an unresolved reference or any other warning fails the
-build.
-=doxyhtml= (after =fetch-doxyyoda=) writes Doxygen HTML to
-=docs/doxygen-html/html=. =install-doxyhtml= (or =docbld=) copies that
-tree into =docs/build/api-cpp/=.
+** The org to RST export
 
-* Diataxis map
+=docs/export.el= loads ox-rst from a fixed upstream commit and checks its
+SHA-256. The first export downloads the file into =docs/.ox-rst/=, so it
+needs network access. The export sets these options for every page:
 
-Use one page shape at a time:
+- A link =[[file:../howto/gpneb.org][text]]= becomes a link to the page's HTML
+  name. =rewrite_rst_doc_links.py= then turns each such link into a Sphinx
+  =:doc:= role, and fails the export when a relative link names a page that
+  has no RST source.
+- Sub- and superscripts need braces, =x_{i}=. A bare =R_initial= or =n_images=
+  stays as written.
+- The author, date and e-mail lines are off for every page, so the login
+  name of whoever ran the export never appears below a title. Keep
+  =author:nil= in =#+OPTIONS:= as well.
 
-| Page type | Reader question | Repo location |
-|-----------+-----------------+---------------|
-| Tutorial | "Can I complete one useful workflow?" | =tutorials/*.org= |
-| How-to | "How do I perform this specific task?" | =howto/*.org= |
-| Explanation | "Why does this design work?" | =explanation/*.org= |
-| Theory | "Why is this construction mathematically valid?" | =explanation/theory/*.org=, each claim machine-checked by a =scripts/derive_*.py= SymPy proof |
-| Reference | "What is the exact API or option?" | =reference/*.org=, AutoAPI, Doxygen |
-| Development | "How is the code organised and changed?" | =development/*.org=, =development/design/*.org= |
+** The C++ and Python references
 
-Tutorials should be linear and runnable. Do not mix design rationale,
-option catalogs, or performance archaeology into the tutorial body; link
-to explanation, how-to, or reference pages instead.
+Doxygen reads the source directories listed in =Doxyfile_gproptim.cfg=
+(=backend=, =gpr=, =data_types=, =structures=, =managers=) and the namespace
+summaries in =namespaces.dox=. It excludes =subprojects=, =tests=, =python=
+and =benchmarks=, the =detail= namespaces and the =*_for_testing= hooks, and
+does not extract private members (=EXTRACT_PRIVATE = NO=). Start the Doxygen
+comment of a public class with =@brief=. The standalone doxyYoda tree also
+includes the Fortran module and =mainpage.dox=.
 
-How-to pages should begin with the task, prerequisites, and the smallest
-working command or code block. They can include option tables when those
-options are directly needed for the task.
+sphinx-autoapi reads =python/gpr_optim=. The compiled extension is not built
+in the docs environment, so its signatures come from =_core.pyi=. Docstrings
+use the numpy style, which napoleon converts.
 
-Explanation pages should name the invariant or model first, then show
-the algorithmic consequences. They should not be written as step-by-step
-recipes.
+** Sphinx settings
 
-Reference pages should be complete and terse. Prefer generated API
-reference for signatures and hand-written reference only when the
-generated output cannot express a cross-language contract.
+=docs/source/conf.py= reads the version from the =project()= line of
+=meson.build=, so a version bump needs no edit there. It sets nitpicky
+checking through the =-n= flag of the task, the Shibuya theme, an edit link
+to the =develop= branch under =/docs/orgmode/=, a sitemap from
+=sphinx-sitemap= that leaves out =api/*= and =autoapi/*=, and a
+=GPRIDGE_DOCS_ANALYTICS= variable that loads an analytics script only when a
+build sets it.
+
+* Checks
+
+| Check | Command | Fails when |
+|-------+---------+------------|
+| TOML key reference | =python scripts/gen_config_reference.py --check= | a key that the loader reads is not documented, the allow-list and the parsed keys differ, a schema default differs from its flag default without an override, or the committed page is stale |
+| CLI reference | =python scripts/gen_cli_reference.py --check= | a registered flag has no =kFlagDocs= row, a stated default disagrees with the source, an override names a missing flag, or the committed pages are stale; with a build tree it also compares =--help= output |
+| Documented flags | =python scripts/check_doc_cli_flags.py= | a =gprn= or =gprd= command in a shell block of an org page, =README.org=, =CONTRIBUTING.md= or a =docs/*.md= page uses a flag that the generated reference of that driver does not list; =--self-test= tests the parser |
+| Fortran page | =python scripts/gen_fortran_reference.py --check= | the committed page differs from what =fortran/gpr_optim.f90= produces |
+| Block lint | =python3 scripts/run_doc_examples.py --lint= | a =python=, =bash=, =sh=, =c=, =cpp= or =fortran= block is neither run nor marked =:eval no= with a reason |
+| Block run | =pixi run -e python docs-examples= | a block fails, or a needed binary is missing under =--strict= |
+| Sphinx build | =pixi run -e docs sphinxbld= | any warning |
+| Links | =pixi run -e docs lychee-check= | a link in the scanned files is dead |
+
+The workflow =.github/workflows/docbuilder.yml= runs the checks in four jobs:
+=docs_checks= (the three generators in check mode, the flag check and the lint),
+=examples= (meson build of =gprn= and =gprd=, the Python build, then
+=docs-examples=), =build= (the site build) and =lychee=. The =deploy= job
+publishes =docs/build= from =main= when the repository is public and the
+variable =DOCS_DEPLOY= is =true=.
+
+=.lychee.toml= accepts status 200, 204, 206 and 429. It skips
+=localhost=, the site's own address =theochemui.github.io/gpridge= (the
+pages resolve only after a deploy), the custom host
+=gpridge.rgoswami.me=, changelog issue and tag links, a private
+reproduction repository and publishers that refuse automated requests
+(=doi.org=, =pubs.acs.org= and =onlinelibrary.wiley.com=).
+
+The code-block runner also runs under the build systems. Meson registers one
+test per page named =docs_example_<page>= and =docs_example_lint= in the
+=docs= suite (a build with =-Dwith_tests=true= and =-Duse_readcon=true= on
+Linux). A meson test runs the blocks of a page up to the first =python= block,
+because the blocks of a page share one working directory and a later block can
+read a file that the Python block wrote; a page that starts with a =python=
+block has no meson test. =python/tests/test_docs_examples.py= runs every page
+end to end, Python and shell blocks in one session, under pytest.
+
+* Code blocks in pages
+
+The runner =scripts/run_doc_examples.py= executes each page under
+=docs/orgmode= in a scratch directory. =python= blocks share one interpreter.
+=bash= and =sh= blocks share one shell, started with =set -euo pipefail=, and
+see the repository root in =GPRIDGE_ROOT=. =c=, =cpp= and =fortran= blocks are
+complete programs, compiled against the build tree's =libgpr_optim=. Show the
+output of a block in a =#+begin_example= block next to it, and keep a block's
+code free of a prompt character.
+
+A block that must not run carries a reason in its header. The header
+arguments are:
+
+| Header | Effect |
+|--------+--------|
+| =:eval no :why REASON= | Do not run the block. The reason is required and the lint checks it. Use it for fragments, output listings and steps that need hardware or a download. |
+| =:needs-env NAME= | Run only when the environment variable is set and not empty. |
+| =:requires mod1,mod2= | Run only when the Python modules import. |
+| =:needs-bin NAME= | Run only when the program is found; =gprn= and =gprd= resolve to the build tree. |
+| =:expect REGEX= | The standard output must match the regular expression. |
+
+For example, a block of =bash= that installs software ends with the header
+=:eval no :why installs packages=.
+
+* Page types
+
+Write one kind of page at a time. The reader's question decides the kind, and
+the kind decides the directory.
+
+| Page type | Reader question | Where it lives |
+|-----------+-----------------+----------------|
+| Tutorial | Can I finish one useful workflow? | =tutorials/= |
+| How-to | How do I do this task? | =howto/=, and the =getting-started/= pages |
+| Explanation | Why does it work this way? | =explanation/=; the mathematics in =explanation/theory/= and the formal-model notes in =explanation/verification/= |
+| Reference | What is the exact option, symbol or format? | =reference/=, the generated C++ and Python API |
+| Development | How is the code organised and changed? | =development/=, =development/design/= and =development/developer/= |
+
+Rules by type:
+
+- A tutorial is linear and runs from start to finish. It leaves out design
+  rationale, option catalogues and performance history, and links to the
+  explanation, how-to or reference page instead.
+- A how-to page starts with the task, then the prerequisites and the smallest
+  working command or code block. It may include an option table when the task
+  needs those options.
+- An explanation page names the model or invariant first and then its
+  consequences. It is not a recipe.
+- A reference page is complete and terse. Use the generated reference for
+  signatures and flags. Write a reference page by hand only for a contract
+  that the generated output cannot express, such as a file format or a
+  cross-language interface.
+- A design page under =development/design/= is developer reference. It starts
+  with a status line, which is one of implemented, partially implemented,
+  design intent or obsolete, and every file, symbol and test it names exists.
+
+Every page, whatever its type, follows these conventions:
+
+- It starts with =#+TITLE:= and =#+OPTIONS: toc:nil todo:nil num:nil
+  author:nil=.
+- Math is written in =\( \)= and =\[ \]=, not in dollar signs.
+- A link to another page is =[[file:../howto/gpneb.org][text]]=, relative to the
+  current file. A link to code in the repository is a path in =verbatim=
+  markup, or a URL for a page outside the repository.
+- It is listed in a =toctree= (the main one is in =docs/orgmode/index.org=,
+  and an index page lists its children).
+- State the status honestly: say what is implemented, what is a design, and
+  what has not been measured. Give a unit for every number and a source for
+  every measurement, or state the claim without the number.
+
+Plain prose is the style. Do not use promotional adjectives or intensifiers,
+rhetorical questions or exclamation marks. A how-to or reference page does not
+use "we" or "our".
 
 * Naming for chemists and ASE users
 
-Prefer the ASE-facing class names in tutorials and how-to pages:
+Tutorials and how-to pages use the ASE-facing names:
 
 - =GaussianProcess= for the trainable surrogate and ASE calculator.
-- =GPNEB= for list-of-images path searches.
+- =GPNEB= for path searches over a list of images.
 - =GPDimer= for saddle refinement.
-- =uncertainty="laplace"=, =psis=True=, =use_delta=True=, and
-  =rff_features=N= for the production PSIS/Laplace-slice/Delta/RFF
-  chain.
+- The options =uncertainty="laplace"=, =psis=True=, =use_delta=True= and
+  =rff_features=N= of =GaussianProcess= for the PSIS, Laplace-slice, Delta and
+  RFF chain.
 
-Use low-level names such as =GaussianProcessRegression=,
-=Observation=, and =AtomsConfiguration= only in reference pages or in
-tutorials that explicitly teach the compatibility layer.
-
-* Regression checks
-
-Documentation examples should track the public API. Executable C++ and
-Python tests pin the highest-risk contracts:
-
-- orgmode remains the source for generated RST.
-- =python scripts/gen_config_reference.py --check= fails when a TOML key
-  read by =managers/io/TomlConfigLoader.cpp= is missing from
-  =docs/orgmode/reference/config_keys.org=; run it without =--check= to
-  regenerate the page.
-- =python scripts/check_cli_reference.py= fails when =docs/cli_reference.md=
-  or =docs/cli_reference_gprd.md= disagrees with the =--help= tables in
-  =main_neb.cpp= and =main.cpp=.
-- =python/tests/test_tutorials.py= runs the Python blocks of the
-  tutorials.
-- =scripts/run_org_shell_blocks.py= runs the shell blocks of the =gprn=
-  tutorial against a built =gprn=. A build with =use_readcon=true=
-  registers it as the meson test =tutorial_gprn_lj_pentamer= (suite
-  =docs=), and the docs workflow runs it with the plotting step
-  included. The same runner executes the endpoint steps of the UMA
-  tutorials. Their search blocks run only when =GPRIDGE_UMA_MODEL=
-  names an AOTInductor package and the binary was built with
-  =-Duse_rgpot_uma=true=.
-- =python scripts/check_tutorial_cli.py= fails when a UMA tutorial
-  shell block names a flag that is absent from the driver's reference
-  page.
-- =python/tests/test_tutorials.py= also runs the Pt(111) Morse
-  tutorial. =GPRIDGE_ROOT= points at the clone so the heptamer CON
-  files resolve.
-- ASE tutorials use a calculator instance for =GPDimer= and =GPNEB=.
-- =gprn= Laplace CLI flags remain wired into =GPNEBConfig= and the
-  internal GP dispatch path.
-- Snakemake benchmark scripts run under their injected =script:=
-  prelude and produce parse-safe aggregate reports.
+Use low-level names such as =GaussianProcessRegression=, =Observation= and
+=AtomsConfiguration= only in reference pages and in tutorials that teach the
+compatibility layer.
