@@ -1,0 +1,7 @@
+#+TITLE: IRC walk protocol
+#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+
+#+begin_export rst
+.. include:: ../../irc-protocol/PROTOCOL.md
+   :parser: myst_parser.sphinx_
+#+end_export
