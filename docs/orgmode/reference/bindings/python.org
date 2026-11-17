@@ -104,8 +104,9 @@ stores gradients, the negative of the forces:
 
 - =Observation.G= and the gradient that a =gp_neb= or =search_local= oracle
   returns are gradients.
-- =AtomicDimer.get_final_force_at_mid_point()= returns a gradient despite its
-  name.
+- =AtomicDimer.get_final_gradient_at_mid_point()= returns a gradient. Its
+  older name, =get_final_force_at_mid_point()=, returns the same gradient, not
+  a force, and emits a =DeprecationWarning=; use the gradient name.
 - The potential callback of =PotentialWrapper=, as built by =ase_potential=,
   fills its =forces= argument with ASE forces and returns the energy; the core
   converts them.
@@ -142,10 +143,15 @@ midpoint is in =GPDimer.atoms= after =run=.
 The optional constructor arguments are =orient= (initial orientation, shape
 =(n_atoms, 3)=; default: a random direction over the moving atoms scaled to norm
 0.01 Å, drawn from =seed=), =seed= (default 42), =verbose=, =model_profile=,
-=logfile= and =trajectory=. =verbose=False= selects report level 0, which is
-shorter but still writes to standard error. =logfile= takes a file name, ="-"=
-for standard output or an object with =write=; a =pathlib.Path= is not
-converted. =trajectory= takes a file name, which needs the =readcon= package,
+=logfile=, =trajectory= and =convergence_force_norm=. =verbose=False= selects
+report level 0, which writes none of the progress report to standard error
+(a one-shot =[hssvd]= conditioning diagnostic that the library prints with
+=fprintf= is not part of that report). =logfile= takes a file
+name or any =os.PathLike=, ="-"= for standard output or an object with
+=write=. =convergence_force_norm= is =None= (the default, the L2 norm of the
+whole force vector), ="l2"=, ="linf"= (the largest absolute component),
+="max_force_on_atom"= (the largest per-atom force magnitude) or a
+=ConvergenceNorm= member; =fmax= is compared with that norm. =trajectory= takes a file name, which needs the =readcon= package,
 or an object with =write=.
 
 If =gp= already holds observations, for example after a =GPNEB= run, the dimer
@@ -190,9 +196,14 @@ are also accepted, and an unknown name raises =ValueError=. =model_profile= is
 =None= (the library profile), ="gprd_zbl"=, ="chemgp"=, ="extended"= or a
 =GPModelProfile=.
 
-=use_idpp= is stored on the object and does not change the search: the band
-that runs is the one in =images=, and =prepare= sets =GPNEBConfig.use_idpp= to
-=False=. Choose the starting path with =interpolate= or =from_endpoints=.
+=use_idpp= chooses the path method where the session builds the interior
+images: =interpolate= and =from_endpoints= (or =from_matters=) without an
+explicit =method= or =path_method= use ="idpp"= when =use_idpp= is true, the
+default, and ="linear"= when it is false. Naming an IDPP-family method
+(="idpp"=, ="idpp_collective"=, ="sidpp"=, ="sidpp_geodesic"=) together with
+=use_idpp=False= raises =ValueError=. The constructor searches the band in
+=images= as given, and =prepare= sets =GPNEBConfig.use_idpp= to =False=
+whatever the argument says.
 
 The run options of =run=, =prepare= and =compute= are =fmax= (eV/Å, default
 0.05), =steps= (outer iterations, default 500), the band stepper settings
@@ -416,15 +427,18 @@ These keys control a dimer search:
 | =ratio_at_limit=     | 2/3        | Ratio below 1 of inter-atomic distances to the nearest observation at which a phase stops |
 | =num_bigiter=        | 300        | Maximum outer iterations (new pairs of observations)            |
 | =num_iter=           | 200        | Maximum inner iterations per relaxation phase                   |
-| =actdist_fro=        | 30         | Activation distance in Å for pairs of a moving and a frozen atom; Python accepts an integer only |
+| =actdist_fro=        | 30.3       | Activation distance in Å for pairs of a moving and a frozen atom; a float or an integer, and reported as a float |
 | =es_dist_metric=, =es_threshold= | =DistanceMetricType.EMD=, 1.2 | Metric and threshold (Å for EMD) of the early-stopping trust test of a relaxation phase; the effective threshold is the smaller of =es_threshold= and a positive =disp_max= |
 | =max_iter=, =tolerance_func=, =tolerance_sol= | 400, 1e-4, 1e-4 | Iteration limit and tolerances of the hyperparameter optimiser |
-| =report_level=       | 1          | Verbosity of the C++ report                                     |
+| =report_level=       | 1          | Verbosity of the C++ report on standard error; 0 writes none of it |
+| =convergence_force_norm= | 0      | Norm that =T_dimer= is compared with: 0 L2, 1 L-infinity, 2 largest force on one atom |
 
 =es_dist_metric= is an enumeration member and does not accept a string. A value
-of the wrong type for any key raises =InternalError= with the message
-=std::bad_cast=, which does not name the key. =convergence_force_norm= is not a key, so a dimer search from Python always
-tests the L2 norm. =GPDimer.run= sets =T_dimer= from =fmax=, =num_bigiter= from
+of the wrong type for any key raises =InvalidArgumentError= (a =ValueError=)
+whose message names the key, the expected type and the type given, for example
+=parameter 'T_dimer': expected float, got str=. A key that is not a string
+raises the same error. =convergence_force_norm= outside 0 to 2 is refused.
+=GPDimer(convergence_force_norm=...)= sets it. =GPDimer.run= sets =T_dimer= from =fmax=, =num_bigiter= from
 =steps=, =sigma2= to 1e-7 and =jitter_sigma2= to 0.
 
 The presets change a few of these keys:
@@ -468,7 +482,7 @@ documented = {
     "dimer_sep": 0.01, "method_rot": "LBFGS_alg", "method_trans": "LBFGS_alg",
     "T_dimer": 0.1, "T_anglerot_init": 0.0873, "num_iter_initrot": 6,
     "T_anglerot_gp": 0.01, "divisor_T_dimer_gp": 10, "disp_max": 0.5,
-    "num_bigiter": 300, "num_iter": 200, "actdist_fro": 30, "es_threshold": 1.2,
+    "num_bigiter": 300, "num_iter": 200, "actdist_fro": 30.3, "es_threshold": 1.2,
 }
 for key, value in documented.items():
     assert default[key] == value, key
@@ -546,7 +560,8 @@ when =dimer_sep= is not finite and positive.
 | =get_converged()=                       | True when the final force criterion is met; the curvature is not checked |
 | =get_termination_reason()=              | A name from the termination table above              |
 | =get_final_coord_of_mid_point()=        | Flat midpoint coordinates in Å                        |
-| =get_final_force_at_mid_point()=        | Flat gradient at the midpoint in eV/Å; despite the name, the negative of the force |
+| =get_final_gradient_at_mid_point()=     | Flat gradient at the midpoint in eV/Å, the negative of the force |
+| =get_final_force_at_mid_point()=        | Deprecated alias of =get_final_gradient_at_mid_point()=: the same gradient, with a =DeprecationWarning= |
 | =get_final_energy()=                    | Energy of the midpoint in eV, relative to the zero level |
 | =get_energy_zero_level()=               | The zero level in eV: the first measured energy      |
 | =get_final_curvature()=                 | Curvature along the dimer axis in eV/Å^2             |
@@ -696,6 +711,16 @@ applies to C callers: =std::bad_alloc= becomes =AllocationError=,
 passed through as it is: the search catches it and re-raises it as
 =InternalError= when the run stops. No error ends the interpreter.
 
+Two checks sit in the core. An image index outside =0 <= i < n_images= raises
+=IndexError= in =NEBPath.image=, =NEBPath.neb_force=, =NEBPath.tangent_at= and
+=GPNEBResult.image_positions=; the unchecked read used to return garbage or
+end the process. =gp_neb= with a GP mode (=GP_AIE= or =GP_OIE=, and =GP_OIE=
+is the =GPNEBConfig= default) and no =gp_setup= raises =InvalidArgumentError=:
+a GP mode builds its Gaussian process through that callback, and without it
+there is nothing to fit. The classes =GPNEB=, =GPNEBSession= and
+=GPLocalBand= set it. Set =config.mode= to =NEBMode.Standard=, =AIE= or =OIE=
+to run a band without a GP.
+
 Pure Python code raises =ValueError= for the argument checks of the classes
 (for example a constraint that =GPDimer= does not support, an unknown
 acquisition name or a =GaussianProcess= option conflict) and =RuntimeError=
@@ -775,14 +800,16 @@ reference reads its =_core= documentation from the stub file.
 * Free-threaded Python
 
 When meson builds against a free-threaded interpreter, nanobind compiles with
-=NB_FREE_THREADED= and declares the module as safe to run without the GIL (the
-=Py_mod_gil= slot of =NB_MODULE=, in
-=subprojects/nanobind-2.10.2/include/nanobind/nb_defs.h=), so importing =_core=
-does not turn the GIL back on. Nothing in the repository builds or tests that
-configuration: no wheel, CI job or test targets a free-threaded interpreter.
-The runtime configuration is process-wide and the search objects are not
-internally synchronised, so do not call one object from several threads at the
-same time.
+=NB_FREE_THREADED= and would declare the module as safe to run without the GIL
+(the =Py_mod_gil= slot of =NB_MODULE=, in
+=subprojects/nanobind-2.10.2/include/nanobind/nb_defs.h=). =_core= does not
+make that declaration: =python/gpr_optim/nb_module_gil.h= removes it, so a
+free-threaded interpreter turns the GIL back on when it imports =_core=. The
+runtime configuration is process-wide and the search objects are not
+internally synchronised, so the module cannot promise thread safety without
+the GIL. A test preprocesses an =NB_MODULE= with the header to check that the
+slot is gone; no wheel, CI job or test runs a free-threaded interpreter.
+Delete the header only together with real synchronisation and such a test.
 
 * Wheels
 

@@ -431,8 +431,10 @@ assert board["model_profile"] == "gprd_zbl" and board["acquisition"] == "max_var
 #+end_example
 
 Pass the dictionary as =GPNEB(images, oracle=..., gp=..., **board)=. The
-=use_idpp= entry has no effect on the path in the Python driver, which searches
-the band it is given. Choose the starting path with =interpolate("idpp")=.
+=use_idpp= entry sets the default path method of =interpolate()= and of
+=from_endpoints=, so =use_idpp=True= seeds an IDPP band. The driver searches the
+band it is given, so with =images= it applies when you call =interpolate()=.
+Name the path with =interpolate("idpp")= or =interpolate("linear")=.
 
 * Tune the dimer trust gate
 

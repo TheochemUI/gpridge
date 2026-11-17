@@ -131,8 +131,9 @@ class NEBPath:
     def num_images(self) -> int: ...
     def num_intermediate(self) -> int: ...
     def image(self, i: int) -> Image:
-        """Image ``i`` of the chain, with the reactant as 0. The index is not
-        checked in C++: ``i`` must lie in ``0 <= i < num_images()``."""
+        """Image ``i`` of the chain, with the reactant as 0.
+
+        Raises ``IndexError`` unless ``0 <= i < num_images()``."""
         ...
     def initialize_idpp(self, n_atoms: int, collective: bool = False) -> None: ...
     def initialize_sidpp(self, n_atoms: int, alpha: float = 0.33) -> None: ...
@@ -733,9 +734,7 @@ class GPNEBResult:
     def image_positions(self, i: int) -> NDArray[np.float64]:
         """Flat positions of image ``i`` in Angstrom; the reactant is 0.
 
-        ``i`` must lie in ``0 <= i < len(image_energies())``. The index is not
-        checked in C++, so a value outside that range is undefined behaviour;
-        it has been seen to raise ``AllocationError``."""
+        Raises ``IndexError`` unless ``0 <= i < len(image_energies())``."""
         ...
 
 class OCINEBResult:
@@ -832,11 +831,17 @@ class AtomicDimer:
         Raises ``InvalidArgumentError`` when the atoms configuration has no
         moving-atom set or the dimer separation is not positive."""
         ...
-    def get_final_force_at_mid_point(self) -> NDArray[np.float64]:
-        """Flat gradient at the final mid-point, in eV/Angstrom.
+    def get_final_gradient_at_mid_point(self) -> NDArray[np.float64]:
+        """Flat gradient dE/dR at the final mid-point, in eV/Angstrom.
 
-        Despite the name this is the gradient, the negative of the force. The
-        core stores gradients, and ASE forces are the negation of this array."""
+        The negative of the force. The core stores gradients, and ASE forces
+        are the negation of this array."""
+        ...
+    def get_final_force_at_mid_point(self) -> NDArray[np.float64]:
+        """Deprecated alias of :meth:`get_final_gradient_at_mid_point`.
+
+        Despite the name it returns the gradient, not the force, and emits a
+        ``DeprecationWarning``."""
         ...
     def get_final_coord_of_mid_point(self) -> NDArray[np.float64]:
         """Flat coordinates of the final mid-point, in Angstrom."""

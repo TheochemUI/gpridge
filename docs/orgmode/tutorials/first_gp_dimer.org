@@ -110,9 +110,9 @@ The pieces of that call:
   choice; [[file:../howto/gp_settings.org][Tune the Gaussian-process surrogate]] lists the other
   uncertainty modes and the remaining options.
 - =GPDimer(atoms, oracle=..., gp=...)= takes a copy of =atoms=, so the
-  start geometry is not modified. =verbose=False= shortens the progress log
+  start geometry is not modified. =verbose=False= silences the progress log
   that the C++ search writes to standard error (about ninety lines for this
-  system) but does not silence it.
+  system with the default =verbose=True=).
 - =run(fmax=0.05, steps=100)= stops when the L2 norm of the force on the
   dimer midpoint is below =fmax= (eV/Å). =steps= limits the outer iterations,
   that is the alternations between the surrogate and the oracle. At that
