@@ -137,14 +137,11 @@ jobs:
     name: Publish to PyPI
     needs: [build_wheels, install_wheels, install_sdist]
     # Trusted Publishing: the OIDC token is the credential. The visibility
-    # clause keeps the job off while the repository is private. A public
-    # repository publishes from a v* tag or from a manual run.
+    # clause keeps the job off while the repository is private. Stable
+    # version tags identify distributions eligible for publication.
     if: >-
       github.event.repository.visibility == 'public' &&
-      (
-        github.event_name == 'workflow_dispatch' ||
-        (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
-      )
+      startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-')
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -153,6 +150,7 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -162,6 +160,8 @@ jobs:
           mkdir -p upload
           find dist -type f \( -name '*.whl' -o -name '*.tar.gz' \) -exec cp -v {} upload/ \;
           ls -la upload/
+      - name: Distribution metadata matches the stable tag
+        run: python3 scripts/check_publish_artifacts.py --ref "$GITHUB_REF" upload
       - uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: upload/
