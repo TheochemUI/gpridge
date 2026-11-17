@@ -8,8 +8,9 @@
 * Introduction
 
 This document provides a symbolic verification of the mathematical formulas
-implemented in =gpr_optim=, following the methodology established in Ref.
-[fn:dseams2]. Each formula is:
+implemented in =gpr_optim=, following the methodology of Goswami et al.,
+"d-SEAMS 2.0: Modernized Ice Structure Analysis with Formal Verification"
+(/Computer Physics Communications/, in preparation). Each formula is:
 
 1. Stated in standard mathematical notation
 2. Derived symbolically using SymPy (exact rational arithmetic)
@@ -19,12 +20,9 @@ implemented in =gpr_optim=, following the methodology established in Ref.
 Where applicable, structural properties (symmetry, positive-definiteness) are
 verified in Coq.
 
-All tangled code lives in =python/tests/test_sympy_verification.py= and runs
-as part of the CI test suite.
-
-[fn:dseams2] Goswami, R. et al. d-SEAMS 2.0: Modernized Ice Structure
-Analysis with Formal Verification. /Computer Physics Communications/ (in
-preparation).
+The tangled code lives in =python/tests/test_sympy_formal.py=. Further
+SymPy checks are in the other =python/tests/test_sympy_*.py= files and in the
+=scripts/derive_*.py= scripts.
 
 * Gaussian Process Regression
 
@@ -36,17 +34,16 @@ preparation).
 The negative log marginal likelihood (NLML) for a GP with training targets
 $\mathbf{y}$, covariance matrix $K$, and noise variance $\sigma^2$ is:
 
-\begin{equation}
+\[
 \mathcal{L} = \frac{n}{2}\ln(2\pi) + \frac{1}{2}\ln|K + \sigma^2 I| + \frac{1}{2}\mathbf{y}^\top (K + \sigma^2 I)^{-1} \mathbf{y}
-\label{eq:nlml}
-\end{equation}
+\]
 
 The Cholesky-based computation (Algorithm 2.1 of Rasmussen & Williams) uses
 $C = K + \sigma^2 I = L L^\top$:
 
-\begin{equation}
+\[
 \mathcal{L} = \frac{n}{2}\ln(2\pi) + \sum_i \ln L_{ii} + \frac{1}{2}\mathbf{b}^\top\mathbf{b}
-\end{equation}
+\]
 
 where $\mathbf{b} = L^{-1}\mathbf{y}$.
 
@@ -126,10 +123,9 @@ class TestLogMarginalLikelihood:
 
 The gradient of the NLML with respect to hyperparameter $\theta_j$ is:
 
-\begin{equation}
+\[
 \frac{\partial\mathcal{L}}{\partial\theta_j} = \frac{1}{2}\mathrm{tr}\!\left((C^{-1} - \boldsymbol{\alpha}\boldsymbol{\alpha}^\top)\frac{\partial K}{\partial\theta_j}\right)
-\label{eq:nlml_grad}
-\end{equation}
+\]
 
 where $\boldsymbol{\alpha} = C^{-1}\mathbf{y}$.
 
@@ -164,18 +160,17 @@ class TestNLMLGradient:
 
 The SexpatCF distance between configurations $C$ and $C'$ is:
 
-\begin{equation}
+\[
 d(C, C') = \sqrt{\sum_{(i,j) \in \text{pairs}} \frac{2}{l_{p(i,j)}^2}\left(\frac{1}{r_{ij}} - \frac{1}{r'_{ij}}\right)^2}
-\label{eq:sexpat_dist}
-\end{equation}
+\]
 
 where $r_{ij} = \|\mathbf{x}_i - \mathbf{x}_j\|$ and $l_{p(i,j)}$ is the
 lengthscale for pairtype $p(i,j)$.
 
 The covariance is then:
-\begin{equation}
+\[
 k(C, C') = \sigma^2 \exp\!\left(-\tfrac{1}{2}d(C,C')^2\right)
-\end{equation}
+\]
 
 *** Properties
 
@@ -243,18 +238,17 @@ class TestInverseDistanceKernel:
 The Student-t process (TP) generalizes GP by placing an inverse-gamma
 hyperprior on the signal variance:
 
-\begin{equation}
+\[
 p(\sigma^2 | a, b) = \text{InvGamma}(\sigma^2; a, b) \propto (\sigma^2)^{-a-1}\exp(-b/\sigma^2)
-\end{equation}
+\]
 
 ** T-Process Log Marginal Likelihood
 
 Integrating out $\sigma^2$ analytically yields:
 
-\begin{equation}
+\[
 \ln p(\mathbf{y}|X,\theta) = -\frac{1}{2}\sum_i \ln D_i - \frac{2a + n}{2}\ln\!\left(1 + \frac{S}{2b}\right) + C(a,b,n)
-\label{eq:tp_lml}
-\end{equation}
+\]
 
 where $D_i$ are eigenvalues of $K + \sigma_n^2 I$, $U$ are the
 eigenvectors, and $S = \sum_i (U^\top\mathbf{y})_i^2 / D_i$.
@@ -308,10 +302,9 @@ class TestTProcessLikelihood:
 The gradient of the TP log marginal likelihood with respect to kernel
 hyperparameters differs from GP in the prefactor scaling:
 
-\begin{equation}
+\[
 \frac{\partial\mathcal{L}_\text{TP}}{\partial\theta_j} = -\frac{a + n/2}{b + S/2}\,\boldsymbol{\alpha}^\top\frac{\partial K}{\partial\theta_j}\boldsymbol{\alpha} + \frac{1}{2}\mathrm{tr}\!\left(C^{-1}\frac{\partial K}{\partial\theta_j}\right)
-\label{eq:tp_grad}
-\end{equation}
+\]
 
 *** SymPy verification
 
@@ -349,9 +342,9 @@ class TestTProcessGradient:
 
 The Sqrtt (square root Student-t) prior has log-probability:
 
-\begin{equation}
+\[
 \ln p(x|\mu,s^2,\nu) = \ln\Gamma\!\left(\frac{\nu+1}{2}\right) - \ln\Gamma\!\left(\frac{\nu}{2}\right) - \frac{1}{2}\ln(\nu\pi s^2) - \frac{\nu+1}{2}\ln\!\left(1 + \frac{(x-\mu)^2}{\nu s^2}\right)
-\end{equation}
+\]
 
 *** SymPy verification
 
@@ -401,9 +394,9 @@ class TestSqrttPrior:
 The permutation-invariant EMD between configurations uses the Hungarian
 algorithm to find the optimal atom assignment per type:
 
-\begin{equation}
+\[
 d_\text{EMD}(C, C') = \max_t \frac{1}{|S_t|}\min_{\pi \in \Pi_t}\sum_{i \in S_t}\|\mathbf{x}_i - \mathbf{x}'_{\pi(i)}\|
-\end{equation}
+\]
 
 where $S_t$ is the set of atoms of type $t$ and $\Pi_t$ is the set of
 permutations of $S_t$.
@@ -449,19 +442,17 @@ class TestEMDMetric:
 The eigendecomposition-based NLML and the Cholesky-based NLML produce
 identical values. Given $C = U D U^\top$ where $D = \text{diag}(d_i)$:
 
-\begin{equation}
+\[
 \mathcal{L} = \frac{n}{2}\ln(2\pi) + \frac{1}{2}\sum_i \ln d_i + \frac{1}{2}\sum_i \frac{(U^\top\mathbf{y})_i^2}{d_i}
-\label{eq:factorized_nlml}
-\end{equation}
+\]
 
 ** Analytical Prefactor
 
 The GP signal variance that minimizes the NLML is:
 
-\begin{equation}
+\[
 \hat{\sigma}^2 = \frac{1}{n}\mathbf{y}^\top C^{-1}\mathbf{y} = \frac{1}{n}\sum_i \frac{(U^\top\mathbf{y})_i^2}{d_i}
-\label{eq:analytical_prefactor}
-\end{equation}
+\]
 
 This follows from $\partial\mathcal{L}/\partial\sigma^2 = 0$.
 
@@ -544,21 +535,21 @@ class TestFactorizedLikelihood:
 
 For a joint energy-gradient GP, the covariance matrix has blocks:
 
-\begin{equation}
+\[
 C = \begin{pmatrix}
 k(C_i, C_j) & \frac{\partial k}{\partial x_j} \\
 \frac{\partial k}{\partial x_i} & \frac{\partial^2 k}{\partial x_i \partial x_j}
 \end{pmatrix}
-\end{equation}
+\]
 
 For the SE kernel $k = \sigma^2\exp(-d^2/2)$, the energy-gradient
 cross-covariance is:
 
-\begin{equation}
+\[
 \frac{\partial k}{\partial x_{j,\alpha}} = -k \cdot d \cdot \frac{\partial d}{\partial x_{j,\alpha}}
-\end{equation}
+\]
 
-*** SymPy verification
+** SymPy verification
 
 #+BEGIN_SRC python :tangle ../../python/tests/test_sympy_formal.py
 
@@ -625,16 +616,16 @@ class TestDerivativeCovariance:
 
 The NEB force on image $i$ is composed of two orthogonal components:
 
-\begin{equation}
+\[
 \mathbf{F}_i^{\text{NEB}} = \mathbf{F}_i^{\perp} + \mathbf{F}_i^{\parallel,s}
-\end{equation}
+\]
 
 where $\mathbf{F}_i^{\perp} = \mathbf{F}_i - (\mathbf{F}_i \cdot \hat{\tau}_i)\hat{\tau}_i$
 is the perpendicular true force and
 $\mathbf{F}_i^{\parallel,s} = k(\|\mathbf{x}_{i+1} - \mathbf{x}_i\| - \|\mathbf{x}_i - \mathbf{x}_{i-1}\|)\hat{\tau}_i$
 is the parallel spring force.
 
-*** SymPy verification
+** SymPy verification
 
 #+BEGIN_SRC python :tangle ../../python/tests/test_sympy_formal.py
 
@@ -698,14 +689,14 @@ class TestNEBForceDecomposition:
 The catlearn-style corrected noise regularization adds a data-dependent
 term to the diagonal:
 
-\begin{equation}
+\[
 \text{corr} = \frac{(\sum_i K_{ii})^2 \cdot \epsilon}{n^2 \epsilon - 1}
-\end{equation}
+\]
 
 This is positive when $\epsilon < 1/n^2$ (which is always true for
 $\epsilon \sim 10^{-10}$ and practical $n$).
 
-*** SymPy verification
+** SymPy verification
 
 #+BEGIN_SRC python :tangle ../../python/tests/test_sympy_formal.py
 
@@ -753,8 +744,10 @@ class TestNoiseCorrection:
 ** Structural Proofs
 
 The Coq proofs establish structural properties of the kernel and posterior
-that hold independently of the specific distance function. Three proof
-files are provided:
+that hold independently of the specific distance function. This page covers
+three of the files in =proofs/=. The others (=GprApproximation.v=,
+=GprDimerConvergence.v= and =GprNEBConvergence.v=) are not described here.
+The three files are:
 
 *** =proofs/GprKernel.v= (kernel properties)
 
@@ -788,28 +781,28 @@ requires measure theory beyond standard Coq =Reals=.
 
 | Formula | Section | SymPy | Coq | C++ Test |
 |---------+---------+-------+-----+----------|
-| GP log marginal likelihood | ref:sec:lml | Yes | -- | test_gpr |
-| NLML gradient | ref:sec:lml | Yes | -- | test_scg |
-| Inverse-distance metric | ref:sec:lml | Yes | Yes | test_distance |
-| SE kernel | ref:sec:lml | Yes | Axiom | test_sexpatcf |
-| TP log marginal likelihood | ref:sec:tprocess | Yes | -- | test_tp |
-| TP prefactor | ref:sec:tprocess | Yes | -- | test_tp |
-| TP gradient | ref:sec:tprocess | Yes | -- | test_tp |
-| Sqrtt prior | ref:sec:lml | Yes | -- | test_prior_sqrtt |
-| EMD metric | ref:sec:lml | Yes | -- | test_distance |
-| Factorized NLML | ref:sec:factorized | Yes | -- | test_factorized |
-| Analytical prefactor | ref:sec:factorized | Yes | -- | test_factorized |
-| TP prefactor derivation | ref:sec:factorized | Yes | -- | test_tp |
-| Derivative covariance | ref:sec:deriv_cov | Yes | Yes | test_sexpatcf |
-| Cross-cov swap symmetry | ref:sec:deriv_cov | Yes | Yes | test_sexpatcf |
-| NEB force decomposition | ref:sec:neb_forces | Yes | -- | test_neb |
-| CI force inversion | ref:sec:neb_forces | Yes | -- | test_neb |
-| Noise correction | ref:sec:noise_corr | Yes | -- | -- |
-| Kernel stationarity | ref:sec:coq | -- | Yes | -- |
-| Kernel monotonicity | ref:sec:coq | -- | Yes | -- |
-| Posterior mean linearity | ref:sec:coq | -- | Yes | -- |
-| Posterior variance at train | ref:sec:coq | -- | Yes | -- |
-| Cholesky uniqueness | ref:sec:coq | -- | Yes | -- |
-| Kernel PSD | ref:sec:coq | -- | Axiom | -- |
-| Metric symmetry | ref:sec:coq | Yes | Yes | test_distance |
-| Metric non-negativity | ref:sec:coq | Yes | Yes | test_distance |
+| GP log marginal likelihood | Log Marginal Likelihood | Yes | -- | test_gpr |
+| NLML gradient | Log Marginal Likelihood | Yes | -- | test_scg |
+| Inverse-distance metric | Log Marginal Likelihood | Yes | Yes | test_distance |
+| SE kernel | Log Marginal Likelihood | Yes | Axiom | test_sexpatcf |
+| TP log marginal likelihood | T-Process Regression | Yes | -- | test_tp |
+| TP prefactor | T-Process Regression | Yes | -- | test_tp |
+| TP gradient | T-Process Regression | Yes | -- | test_tp |
+| Sqrtt prior | Log Marginal Likelihood | Yes | -- | test_prior_sqrtt |
+| EMD metric | Log Marginal Likelihood | Yes | -- | test_distance |
+| Factorized NLML | Factorized Likelihood and Analytical Prefactor | Yes | -- | test_factorized |
+| Analytical prefactor | Factorized Likelihood and Analytical Prefactor | Yes | -- | test_factorized |
+| TP prefactor derivation | Factorized Likelihood and Analytical Prefactor | Yes | -- | test_tp |
+| Derivative covariance | Derivative Covariance Structure | Yes | Yes | test_sexpatcf |
+| Cross-cov swap symmetry | Derivative Covariance Structure | Yes | Yes | test_sexpatcf |
+| NEB force decomposition | NEB Force Decomposition | Yes | -- | test_neb |
+| CI force inversion | NEB Force Decomposition | Yes | -- | test_neb |
+| Noise correction | Noise Correction | Yes | -- | -- |
+| Kernel stationarity | Kernel Properties (Coq) | -- | Yes | -- |
+| Kernel monotonicity | Kernel Properties (Coq) | -- | Yes | -- |
+| Posterior mean linearity | Kernel Properties (Coq) | -- | Yes | -- |
+| Posterior variance at train | Kernel Properties (Coq) | -- | Yes | -- |
+| Cholesky uniqueness | Kernel Properties (Coq) | -- | Yes | -- |
+| Kernel PSD | Kernel Properties (Coq) | -- | Axiom | -- |
+| Metric symmetry | Kernel Properties (Coq) | Yes | Yes | test_distance |
+| Metric non-negativity | Kernel Properties (Coq) | Yes | Yes | test_distance |

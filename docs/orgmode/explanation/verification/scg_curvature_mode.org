@@ -1,0 +1,4 @@
+#+TITLE: TLA+ Model for SCG Curvature-Mode Policy
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+#+INCLUDE: "../../../verification/scg_curvature_mode.org" :lines "2-"

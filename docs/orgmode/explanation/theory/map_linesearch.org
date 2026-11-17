@@ -1,10 +1,17 @@
 #+TITLE: Objective precision in GP hyperparameter fits
-#+OPTIONS: toc:nil num:nil
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
 
 The MAP objective contains a log determinant, a quadratic solve, and prior
 penalties. Their floating-point errors can obscure small changes near a minimum.
-The rgmin adapter uses the Hager--Zhang approximate Wolfe value window for these
-fits, with relative parameter =epsilon = 1e-6=.
+A strict decrease test then rejects steps that are only noise. The rgmin
+adapter (=gpr/ml/RgminOpt.inl=, call =set_objective_roundoff(1e-6)=) uses the
+Hager--Zhang approximate Wolfe value window for these fits, with relative
+parameter =epsilon = 1e-6=.
+
+*Status:* implemented. It applies to the =rgmin:<method>= hyperparameter
+modes, which include the default =rgmin:lbfgs= outside the classic profiles.
+The window is an acceptance policy, not a bound on the objective's
+evaluation error.
 
 For a descent direction =p=, write =phi(a) = F(theta + a p)=. A trial inside
 the value window must satisfy both endpoint slope tests:
@@ -35,3 +42,11 @@ The configured window itself is not an error certificate for a covariance solve.
 The acceptance rule follows Hager and Zhang, SIAM Journal on Optimization 16
 (2005), equations 4.1--4.3, with the relative parameter from their numerical
 experiments: [[https://doi.org/10.1137/030601880][doi:10.1137/030601880]].
+
+* Related
+
+- Explanation: [[file:joint_energy_force_gp.org][the joint energy-force Gaussian process]] defines the objective;
+  [[file:factored_chart_contraction.org][conditional chart gradients]] gives its derivatives; [[file:index.org][the mathematics index]]
+  lists the other theory pages.
+- How-to: [[file:../../howto/gp_settings.org][Choose GP settings]] covers the hyperparameter mode.
+- Reference: =--hyperparameter-mode= in [[file:../../reference/cli_reference_gprn.org][the =gprn= command-line reference]].
