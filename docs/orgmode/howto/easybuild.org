@@ -78,6 +78,29 @@ Retain the module list, configure/build/test logs, generated recipe and source
 provenance with the installation record. A generated recipe establishes source
 provenance; a successful native installation also needs its build and test logs.
 
+* Installed C ABI validation
+
+The custom =EB_gpridge= easyblock in =packaging/easybuild/gpridge.py=
+also checks the installed C and C++ headers, CMake and pkg-config metadata,
+and exported symbols against the source's C ABI ledger. It precompiles
+registered Cargo test commands and runs the full Meson test command.
+Select it while generating a separate recipe:
+
+#+begin_src bash
+gpr_custom_recipe="$gpr_sources/GPRidge-${gpr_tag#v}-foss-2026.1-custom.eb"
+python3 easybuild/generate_easyconfig.py \
+    --tag "$gpr_tag" --archive "$gpr_archive" \
+    --easyblock EB_gpridge --output "$gpr_custom_recipe"
+eb-local --project /path/to/project/software \
+    "$gpr_custom_recipe" --robot --rpath --sourcepath="$gpr_sources" \
+    --include-easyblocks="$PWD/packaging/easybuild/gpridge.py"
+#+end_src
+
+Use these commands in the same allocated native environment as the
+installation above. The provenance record names the selected easyblock
+alongside the source tag and archive checksum. The default generator mode
+continues to use EasyBuild's generic =MesonNinja= easyblock.
+
 The pinned rgmin source uses =subprojects/packagefiles/rgmin/scale-cap-comparison.patch=
 to preserve the per-atom displacement bound with LLVM 21. The comparison
 avoids that compiler's stride-three maximum-reduction crash and retains
