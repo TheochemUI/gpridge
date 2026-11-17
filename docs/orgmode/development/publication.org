@@ -1,5 +1,5 @@
 #+TITLE: Publishing software and reproduction records
-#+OPTIONS: toc:nil num:nil
+#+OPTIONS: toc:nil num:nil title:nil
 
 #+begin_export rst
 Publishing software and reproduction records
