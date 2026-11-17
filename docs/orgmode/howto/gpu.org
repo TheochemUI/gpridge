@@ -8,9 +8,9 @@ Run GPRidge on a GPU
 
 By default the whole search runs on the CPU. This page lists the parts of
 GPRidge that can use an NVIDIA GPU, the switch for each, how to see which
-one a build has, and what happens when the GPU stack is missing. The most
-common case is the oracle: a torch model such as PET-MAD or UMA that you
-move to the GPU with =--device cuda=.
+one a build has, and what happens when the GPU stack is missing. A torch
+oracle such as the PET-MAD or UMA interatomic potential uses
+=--device cuda= to select the GPU.
 
 The CPU examples also run without CUDA. Blocks marked =needs-gpu=
 require a GPU allocation and the stated toolkit or runtime libraries.
@@ -21,9 +21,9 @@ versions, hardware, inputs, numerical checks and timing boundaries.
 
 The [[https://github.com/HaoZeke/gpridge_repro/tree/main/analysis/microarchitecture/gp-backends-rtx5070-d821bd145][complete Cholesky GP-fit comparison]] uses identical energy and
 Cartesian-gradient observations on Eigen and cuSOLVER. For 512 training
-geometries (6656 joint observation channels), an RTX 5070 gives median
-complete-fit speedups of 2.319 against one host thread and 1.440 against
-four. Smaller fits favor the CPU. These timings include covariance
+geometries (6656 joint observation channels), an NVIDIA GeForce RTX 5070
+gives median complete-fit speedups of 2.319 with a one-thread host budget
+and 1.440 with a four-thread budget. Smaller fits favor the CPU. These timings include covariance
 assembly, L-BFGS fitting and device transfers; the record identifies the
 source revision, build correction and exact wheel artifacts.
 
@@ -55,19 +55,21 @@ wheels and CI builds use the Eigen path
 | Environment kernel       | =-Duse_stdpar_gpu=enabled=, =--environment-gpu-library= | Environment GP fitting and prediction (nvc++ library)       |
 | INT8 Scheme II products  | =-Dscheme2_cuda=true=, =--training-product-library= | Training-matrix products on INT8 tensor cores                   |
 
-These do not use the GPU, although the names suggest it:
+Other parallel execution options select CPU code or depend on the
+installed backend:
 
-- =-Duse_highway= (default =auto=) selects Google Highway SIMD kernels for
+- =-Duse_highway= (default =auto=) selects Google Highway single-instruction,
+  multiple-data (SIMD) kernels for
   distance and covariance on the CPU. The option text in
   =meson_options.txt= records a 12 % wall-time reduction at one MPI rank
-  in a five-trial median of the PET-MAD d016 MAP benchmark. This page did
-  not repeat that measurement.
+  in a five-trial median of the PET-MAD d016 maximum-a-posteriori (MAP)
+  benchmark.
 - =-Dlinalg_backend=stdpar= runs independent kernel blocks through
-  parallel STL on the host with TBB.
+  parallel C++ standard-library algorithms on the host with Intel oneTBB.
 - =-Dlinalg_backend=kokkos= runs on the execution space that the installed
-  Kokkos was built for. This page did not check a GPU build of it.
+  Kokkos was built for. Record that execution space with the build.
 - =-Dlinalg_backend=scalapack= and =slate= distribute the factorisation over
-  MPI ranks (see [[file:mpi.org][MPI how-to]]).
+  Message Passing Interface (MPI) ranks (see [[file:mpi.org][MPI how-to]]).
 
 Two limits come from the design page
 [[file:../development/design/gp_execution_components.org][GP execution and component ownership]]. The cuSOLVER and CUTLASS paths still
@@ -121,14 +123,15 @@ echo "gpu flags present"
 gpu flags present
 #+end_example
 
-** The device flag does not change a Lennard-Jones run
+** Device selection for Lennard-Jones
 
 The CLI help describes =--device= as the execution device of metatomic
-and UMA. The =lj= potential does not read it. The runs below use the
+and UMA. The =lj= potential runs on the CPU for both flag values. These runs use the
 five-atom Lennard-Jones pentamer of the
 [[file:../tutorials/gprn_lj_pentamer.org][gprn tutorial]] and give the same band with =--device cpu= and
 =--device cuda=, with no error on a host that has no GPU. A test of the
-CPU side of a GPU workflow therefore proves nothing about the device.
+CPU side of a GPU workflow exercises host behavior; record device activity
+with a GPU-enabled potential or backend.
 
 #+begin_src python
 r_ax, r_eq = 0.912939, 0.648996
@@ -313,7 +316,7 @@ GPU. Compare =torch.cuda.get_arch_list()= with
 
 * Build the optional GPU libraries
 
-Each option below is off by default and changes the GP side. Its build
+Each optional library changes the GP side. Its build
 and runtime requirements are separate from the oracle's device setting.
 
 ** cuSOLVER backend
@@ -349,7 +352,7 @@ uses the GPU when the node has enough visible devices for its local MPI
 ranks. Otherwise it keeps the Eigen/BLAS path without an error. Device
 selection is =local_rank % device_count= (=gpr/linalg/CutlassGemm.cpp=).
 Random features apply only when =--rff-features= is positive and the
-cutoff rule on [[file:gp_settings.org][Choose GP settings]] holds.
+conditions on [[file:gp_settings.org][Choose GP settings]] are met.
 
 The =cutlass= pixi environment has tasks that configure, build and run the
 tests:
@@ -404,8 +407,8 @@ and Kernel Tuner 1.6.0. Prefer the site's native modules. An isolated
 environment for a missing tuning tool belongs on the allocation's local
 scratch; retain its dependency versions and wheel hashes. The C backend
 does not require PyCUDA. Set =GPR_TUNE_WORK= to an owned scratch directory
-and run these commands from the source root. The architecture below is
-=sm_80= for an NVIDIA A100; select the architecture of the allocated GPU.
+and run these commands from the source root. The commands select =sm_80=
+for an NVIDIA A100; match the architecture of the allocated GPU.
 
 #+begin_src bash :eval no :why needs-gpu
 test -d "${GPR_TUNE_WORK:?set an owned allocation scratch directory}"
@@ -457,8 +460,8 @@ The =device_min=0= setting forces eligible products onto the device for
 the comparison. The training-product interface still retains its small
 global-matrix floor; see [[file:../reference/training_products.org][Training matrix products]]. Set
 =GPR_SCHEME2_PROFILE=1= for a separate diagnostic run: the exit log reports
-=[scheme2-cuda]= product counts, transfers and device phases. Zero device
-products cannot demonstrate GPU acceleration. Event instrumentation adds
+=[scheme2-cuda]= product counts, transfers and device phases. Confirm a
+positive device-product count for a provider timing. Event instrumentation adds
 synchronization, so retain diagnostic timings separately from repeated
 uninstrumented search timings. Report oracle calls, measured force,
 independent saddle index, initialization, memory and complete pipeline
