@@ -290,7 +290,7 @@ class Session:
 
 
 def run_page(page: Path, build: Path | None, python: str, keep: bool,
-             verbose: bool, strict: bool) -> tuple[int, int, int]:
+             verbose: bool, strict: bool, no_python: bool = False) -> tuple[int, int, int]:
     blocks = blocks_of(page)
     bindirs = []
     if build is not None:
@@ -307,6 +307,8 @@ def run_page(page: Path, build: Path | None, python: str, keep: bool,
     try:
         for i, b in enumerate(blocks):
             reason = skip_reason(b, [bindir])
+            if reason is None and no_python and b.kind == "python":
+                reason = "python blocks run under pytest"
             uses_driver = b.kind == "shell" and re.search(r"\bgpr[nd]\b", b.body)
             if reason is None and b.kind == "shell" and uses_driver \
                     and not (bindir / ("gprd" if re.search(r"\bgprd\b", b.body) else "gprn")).exists():
@@ -372,6 +374,8 @@ def main() -> int:
     ap.add_argument("--list", action="store_true", help="list pages that have runnable blocks")
     ap.add_argument("--strict", action="store_true",
                     help="fail instead of skip when a driver binary or build tree is missing")
+    ap.add_argument("--no-python", action="store_true",
+                    help="skip python blocks (the pytest suite runs them)")
     ap.add_argument("--keep", action="store_true", help="keep scratch directories")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
@@ -382,6 +386,7 @@ def main() -> int:
     if args.list:
         for p in pages:
             if any(b.args.get("eval", "").lower() not in ("no", "never")
+                   and not (args.no_python and b.kind == "python")
                    for b in blocks_of(p)):
                 print(shown(p))
         return 0
@@ -392,7 +397,7 @@ def main() -> int:
         if not blocks_of(page):
             continue
         ran, skipped, failed = run_page(page, build, args.python, args.keep,
-                                        args.verbose, args.strict)
+                                        args.verbose, args.strict, args.no_python)
         status = "FAIL" if failed else "ok"
         print(f"{status:4s} {shown(page)}: {ran} run, {skipped} skipped")
         total_failed += failed
