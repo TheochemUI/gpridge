@@ -1,0 +1,1 @@
+Production Scheme II CUDA launch sizes can be compared with Kernel Tuner while checking every result against the CPU reference. The GPU and performance guides distinguish oracle offload, matrix products, dense solves and approximate GP inference.
