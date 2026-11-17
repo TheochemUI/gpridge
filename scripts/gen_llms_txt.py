@@ -408,7 +408,7 @@ def validate_outputs(
     for required in (
         "arXiv:2611.20591",
         "Install GPRidge",
-        "Quickstart: a band from HCN to HNC",
+        "Quickstart: a band on a Lennard-Jones pentamer",
         "Command-line reference",
     ):
         if required not in full_text:
