@@ -79,22 +79,22 @@ the result.
 * A first search
 
 From the repository root, with =builddir/gprn= built, this runs a GP-NEB band
-between the HCN and HNC geometries shipped in =bench_data/baker/endpoints=,
-with the built-in Lennard-Jones potential:
+between two relaxed Lennard-Jones pentamer structures. The built-in
+Lennard-Jones potential needs no model file:
 
 #+begin_src bash
-mkdir hcn-band && cd hcn-band
-cp ../bench_data/baker/endpoints/01_hcn/reactant.con \
-   ../bench_data/baker/endpoints/01_hcn/product.con .
+mkdir pentamer-band && cd pentamer-band
+cp ../examples/lj-pentamer/reactant.con \
+   ../examples/lj-pentamer/product.con .
 ../builddir/gprn --reactant reactant.con --product product.con \
-    --potential lj --nimages 7 --idpp true --gp-model-profile gprd_zbl \
-    --gp-nonperiodic true --output neb.h5 --write-con band.con
+    --potential lj --nimages 7 --gp-model-profile gprd_zbl \
+    --output neb.h5 --write-con band.con
 #+end_src
 
 The run ends with a summary that includes =Oracle calls:=, =Converged: yes=
 and =Certified: yes=. The call count differs with the build and the
-hardware. The Lennard-Jones potential has no chemistry in it, so the band
-shows how the program works and not an HCN barrier. The
+hardware. The model barrier is about 0.6232 eV with epsilon of 1 eV and
+sigma of 1 Angstrom. The
 [[https://github.com/TheochemUI/gpridge/blob/develop/docs/orgmode/getting-started/quickstart.org][quickstart]]
 explains each flag and each output file. The tutorials continue with a
 [[https://github.com/TheochemUI/gpridge/blob/develop/docs/orgmode/tutorials/first_gp_dimer.org][GP dimer in Python]]
