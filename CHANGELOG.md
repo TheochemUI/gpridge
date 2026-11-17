@@ -74,6 +74,7 @@ changelog management.
 
 ### Changed
 
+- IRC minimum checks measure the vibrational complement with true-oracle Lanczos products and reuse a spectrum at identical coordinates. A resolved negative mode stops the expansion; the absence of a negative mode requires the full complement. The Cartesian stencil handles probes that cannot be measured.
 - `--irc-saddle-hessian` selects the saddle step of the IRC certificate. The default `measured` uses the Cartesian central-difference Hessian and reports its measured vibrational index. The opt-in `model` uses the fitted mean Hessian for an initial direction, verifies that direction with true forces and falls back to the measured stencil when needed. Its log and certificate identify the index as unmeasured. TOML exposes the same choice as `[band] irc_saddle_hessian`; force and connectivity criteria remain unchanged.
 - The IRC certificate reuses exact stored oracle rows from the saddle stencil and evaluated band images. Nearby coordinates remain distinct. Endpoint L-BFGS relaxation has two vibrational windows; the force tolerance and connectivity rule stay the same.
 - End-of-run phase reports include every iteration, nested prediction scopes count once, and the dense kernel clocks include Eigen factorization and solve work. Fit counts also identify fits that finish within their starting step tolerance.
