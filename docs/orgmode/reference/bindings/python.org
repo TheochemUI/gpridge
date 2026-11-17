@@ -65,8 +65,8 @@ name that needs the extension raises =AttributeError= chained to the original
 =ImportError=.
 
 The first block checks that the package and the extension report the same
-version and defines the Muller-Brown surface that the later blocks use. The
-version line shows the installed release.
+version and defines the Muller-Brown surface that the later blocks use. It
+prints nothing.
 
 #+begin_src python
 import numpy as np
@@ -75,7 +75,6 @@ import gpr_optim
 from gpr_optim import _core
 
 assert gpr_optim.__version__ == _core.__version__
-print("gpr_optim", gpr_optim.__version__)
 
 A = np.array([-200.0, -100.0, -170.0, 15.0])
 B = np.array([-1.0, -1.0, -6.5, 0.7])
@@ -92,10 +91,6 @@ def muller_brown(x):
                          np.sum(terms * (C * dx + 2 * D * dy))])
     return float(np.sum(terms)), gradient
 #+end_src
-
-#+begin_example
-gpr_optim 0.7.0
-#+end_example
 
 * Conventions
 
