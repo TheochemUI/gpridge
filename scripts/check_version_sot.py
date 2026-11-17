@@ -12,8 +12,9 @@ fields, a published changelog heading, and a dependency bound such as
 >=1.2. Lock files, UPSTREAM.md and the third-party trees under subprojects/
 and thirdparty/ give other projects' versions, so the search skips them.
 
-With --write, cog rewrites the blocks. The two citation fields are still
-only compared, and a hand-written copy still fails.
+Native package manifests and the Rust package's own lockfile entry carry
+literal version fields. The check compares them too; --write updates those
+fields and the cog blocks. Citation fields remain read-only.
 """
 
 from __future__ import annotations
@@ -37,6 +38,50 @@ CITATION_VERSION = re.compile(
 ZENODO = ROOT / ".zenodo.json"
 THIRD_PARTY = ("subprojects/", "thirdparty/")
 UPSTREAM_NOTES = ("UPSTREAM.md",)
+NATIVE_VERSION_FIELDS = {
+    "fpm.toml": re.compile(r'^version = "(?P<version>[^"\n]+)"$', re.MULTILINE),
+    "rust/gpr_optim-sys/Cargo.toml": re.compile(
+        r'^version = "(?P<version>[^"\n]+)"$', re.MULTILINE
+    ),
+    "rust/gpr_optim-sys/Cargo.lock": re.compile(
+        r'^\[\[package\]\]\nname = "gpr_optim-sys"\n'
+        r'version = "(?P<version>[^"\n]+)"$', re.MULTILINE
+    ),
+    "julia/GPRidge.jl/Project.toml": re.compile(
+        r'^version = "(?P<version>[^"\n]+)"$', re.MULTILINE
+    ),
+    "r/gpridge/DESCRIPTION": re.compile(
+        r'^Version: (?P<version>\S+)[ \t]*$', re.MULTILINE
+    ),
+    "packaging/conda/recipe.yaml": re.compile(
+        r'^  version: "(?P<version>[^"\n]+)"$', re.MULTILINE
+    ),
+}
+
+
+def native_package_errors(version: str, write: bool = False) -> list[str]:
+    errors = []
+    for name, pattern in NATIVE_VERSION_FIELDS.items():
+        path = ROOT / name
+        if not path.is_file():
+            errors.append(f"{name}: native package version file is missing")
+            continue
+        text = path.read_text(encoding="utf-8")
+        found = list(pattern.finditer(text))
+        if len(found) != 1:
+            errors.append(f"{name}: expected one package version field, found {len(found)}")
+            continue
+        match = found[0]
+        if match["version"] == version:
+            continue
+        if write:
+            start, end = match.span("version")
+            path.write_text(text[:start] + version + text[end:], encoding="utf-8")
+        else:
+            errors.append(
+                f"{name}: version {match['version']!r}, meson.build has {version!r}"
+            )
+    return errors
 
 
 def tracked_text_files() -> dict[Path, str]:
@@ -103,6 +148,9 @@ def allowed_line(path: Path, line: str, version: str) -> bool:
         return CITATION_VERSION.fullmatch(line) is not None
     if name == ".zenodo.json":
         return line.strip().rstrip(",") == f'"version": "{version}"'
+    if name in NATIVE_VERSION_FIELDS:
+        match = NATIVE_VERSION_FIELDS[name].fullmatch(line)
+        return match is not None and match["version"] == version
     return False
 
 
@@ -154,6 +202,7 @@ def main() -> int:
         errors.append(f"cog exited with status {status}")
     errors += citation_errors(version)
     errors += zenodo_errors(version)
+    errors += native_package_errors(version, write)
     if write:
         texts = tracked_text_files()
     errors += [
@@ -169,7 +218,8 @@ def main() -> int:
         compared += " and .zenodo.json"
     print(
         f"version {version}: the cog blocks of {len(cogged)} files and the "
-        f"version field of {compared} match meson.build, and no file has "
+        f"version fields of {compared} and {len(NATIVE_VERSION_FIELDS)} native "
+        f"package records match meson.build, and no file has "
         "another copy"
     )
     return 0
