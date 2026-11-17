@@ -83,5 +83,12 @@ See the [[file:developer/performance.org][Performance Optimisation Guide]] for p
 
    developer/performance
    version
+   publication
    correctness
 #+end_export
+
+* Publication
+
+[[file:publication.org][Publishing software and reproduction records]] describes
+release tags, installed-package checks, distribution metadata and archival
+payloads.
