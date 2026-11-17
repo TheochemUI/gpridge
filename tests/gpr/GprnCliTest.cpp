@@ -330,7 +330,7 @@ TEST(GprnCliTest, GeodesicImagePriorIsExplicitlyOptIn)
     EXPECT_FALSE(defaults.use_geodesic_image_prior);
 }
 
-TEST(GprnCliTest, PruningRemainsExplicitlyOptIn)
+TEST(GprnCliTest, RemovedPruningOptionWarnsAndStaysDisabled)
 {
     std::array<char*, 7> argv = {
         const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
@@ -339,10 +339,61 @@ TEST(GprnCliTest, PruningRemainsExplicitlyOptIn)
         const_cast<char*>("true"),
     };
 
+    testing::internal::CaptureStderr();
     const CliArgs cli = parseCli(static_cast<int>(argv.size()), argv.data());
+    const std::string warning = testing::internal::GetCapturedStderr();
 
-    EXPECT_TRUE(cli.use_prune);
+    EXPECT_FALSE(cli.use_prune);
+    EXPECT_NE(warning.find("--use-prune is deprecated"), std::string::npos);
 }
+
+TEST(GprnCliTest, MaxForceAcquisitionMatchesTomlAndPython)
+{
+    EXPECT_EQ(parseAcquisitionType("max_force"),
+              gpr::neb::AcquisitionType::MaxForce);
+}
+
+TEST(GprnCliTest, BooleanOptionsRejectUnknownValues)
+{
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--gp-nonperiodic"),
+        const_cast<char*>("perhaps"),
+    };
+    try {
+        (void)parseCli(argv.size(), argv.data());
+        FAIL() << "unknown Boolean value was accepted";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string(error.what()).find("--gp-nonperiodic"),
+                  std::string::npos);
+    }
+}
+
+TEST(GprnCliTest, UnknownModelProfileNamesTheFlag)
+{
+    EXPECT_EXIT((void)parseModelProfile("typo"), ::testing::ExitedWithCode(1),
+                "--gp-model-profile");
+}
+
+#ifndef USE_CAPNP
+TEST(GprnCliTest, ConfigIsRejectedBeforeDumpWithoutCapnp)
+{
+    EXPECT_EXIT(([] {
+                    std::array<char*, 4> argv = {
+                        const_cast<char*>("gprn"),
+                        const_cast<char*>("--config"),
+                        const_cast<char*>("run.toml"),
+                        const_cast<char*>("--dump-cli-args"),
+                    };
+                    (void)parseCli(argv.size(), argv.data());
+                }()),
+                ::testing::ExitedWithCode(1), "use_capnp=true");
+}
+#endif
 
 TEST(GprnCliTest, DefaultMmfPhaseBudgetMatchesController)
 {
@@ -616,6 +667,24 @@ TEST(GprnCliTest, HelpTableDocumentsQuietVerboseAndUaProjection)
     EXPECT_TRUE(found_ua);
     EXPECT_TRUE(found_quiet);
     EXPECT_TRUE(found_verbose);
+}
+
+TEST(GprnCliTest, HelpTableContainsNoStaleUnitsFormatsOrUnsourcedNumbers)
+{
+    std::string help;
+    for (const FlagDoc& doc: kFlagDocs) {
+        help += doc.desc;
+        help += '\n';
+    }
+    for (const char* stale:
+         {"threaded BLAS", "outer iterations. Default 50", "spec-v2",
+          "con-v2", "about 91%", "about five points", "112 vs 29",
+          "112 of 136"}) {
+        EXPECT_EQ(help.find(stale), std::string::npos) << stale;
+    }
+    EXPECT_NE(help.find("appended training rows. Default 50"),
+              std::string::npos);
+    EXPECT_NE(help.find("multi-frame readcon spec-v3"), std::string::npos);
 }
 
 TEST(GprnCliTest, KappaMaxHelpDoesNotClaimZeroDisablesCap)

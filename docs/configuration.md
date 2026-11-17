@@ -30,7 +30,7 @@ The exceptions are the following; each is stated in the Meaning column of {doc}`
 - `[gp] hyperparameter_mode` and `hyperparameter_objective` are copied only when the key is present, so an absent key leaves the flag unset.
   Writing `inla` or `nlml` selects that value even though it equals the schema default.
   An unset mode follows the model profile, as for the flag; see `--hyperparameter-mode` in the {doc}`gprn reference </reference/cli_reference_gprn>`.
-- `[oracle.metatomic] uncertainty_threshold` is `-1.0` when absent, whereas the flag default is `1.0`.
+- `[oracle.metatomic] uncertainty_threshold` and `--metatomic-uncertainty` both default to `1.0`.
 - `[linalg] threads` is copied only when it is positive, so an absent key leaves the flag default `1`.
 - The six `[gp]` initialization keys in the next table are applied only when present.
 

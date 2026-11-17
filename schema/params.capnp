@@ -235,9 +235,9 @@ struct RelaxationControl {
 # GP-OIE branch (main_neb.cpp::makeGpSetup applies these as the
 # canonical GP defaults). Carried over from gprd_params.capnp::GprModel.
 struct GprModel {
-  gpSigma2 @0 :Float64;                 # params.gp_sigma2 (default 1e-5)
+  gpSigma2 @0 :Float64;                 # params.gp_sigma2 (default 1e-4)
   jitterSigma2 @1 :Float64;             # params.jitter_sigma2 (relative nugget, default 1e-4)
-  noiseSigma2 @2 :Float64;              # params.sigma2 (default 1e-7)
+  noiseSigma2 @2 :Float64;              # params.sigma2 (default 1e-4)
   useAlphaKPredictMean @4 :Bool = true;
   useAlphaKLaplaceMean @5 :Bool = true;
   skipScgThreshold @6 :Float64 = 0.0;   # GPR_SKIP_SCG_THRESHOLD analogue; theta-shift skip gate
@@ -246,7 +246,7 @@ struct GprModel {
   profileEnergySplit @9 :Bool = false;  # --profile-energy-split
   profileGradientSplit @10 :Bool = false; # --profile-gradient-split
   logTrainingGeometry @11 :Bool = false;
-  logRankBlockCholesky @12 :Bool = false;
+  logRankBlockCholesky @12 :Bool = false; # Deprecated compatibility field; ignored with a warning.
   useZblPriorMean @13 :Bool = false;    # --gp-zbl-prior-mean
   disableOutputNormalization @14 :Bool = false;  # --gp-no-output-norm
 
@@ -614,7 +614,7 @@ struct MetatomicConfig {
   rotations @0 :Int32 = 0;
   so3Probe @1 :Bool = false;
   so3Policy @2 :MetatomicSo3Policy = adaptive;
-  uncertaintyThreshold @3 :Float64 = -1.0;
+  uncertaintyThreshold @3 :Float64 = 1.0;
 }
 
 # ---------------------------------------------------------------------

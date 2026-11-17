@@ -136,7 +136,7 @@ An unknown field is an error, and at most one union arm may be set.
 
 | Key | Type | gprn flag | Default | Meaning |
 |-----+------+-----------+---------+---------|
-| ~kind~ | string: ~ucb~, ~imspe~, ~ei~, ~max_variance~, ~max_force~, ~thompson~, ~priorityCascade~, ~priority_cascade~, ~tpe~, ~psbax~ | ~--acquisition~ | ~tpe~ | One of ucb, imspe, ei, max_variance, thompson, priorityCascade (or priority_cascade), tpe, psbax. Unknown values exit with an error. The loader also accepts ~max_force~, which ~--acquisition~ rejects. |
+| ~kind~ | string: ~ucb~, ~imspe~, ~ei~, ~max_variance~, ~max_force~, ~thompson~, ~priorityCascade~, ~priority_cascade~, ~tpe~, ~psbax~ | ~--acquisition~ | ~tpe~ | One of ucb, imspe, ei, max_variance, max_force, thompson, priorityCascade (or priority_cascade), tpe, psbax. Unknown values exit with an error. The loader and ~--acquisition~ both accept ~max_force~. |
 | ~three_phase_picker~ | bool | ~--three-phase-picker~ | ~true~ | Use the three-phase acquisition picker. |
 | ~seed_full_chain~ | bool | ~--seed-full-chain~ | ~false~ | Seed GP training data from the full initial chain rather than only the endpoints. |
 | ~oie_evals~ | integer | ~--oie-evals~ | ~1~ | Oracle evaluations requested per OIE iteration. |
@@ -157,7 +157,7 @@ An unknown field is an error, and at most one union arm may be set.
 | ~adaptive_floor~ | float | ~--trust-adaptive-floor~ | ~0.25~ | Adaptive trust radius floor. |
 | ~t_min~ | float | ~--trust-t-min~ | ~0.15~ | Minimum trust radius. |
 | ~delta_explore~ | float | ~--trust-delta-explore~ | ~0.35~ | Exploration delta for the trust controller. |
-| ~half_life~ | integer | ~--trust-half-life~ | ~50~ | Trust radius decay half-life in outer iterations. |
+| ~half_life~ | integer | ~--trust-half-life~ | ~50~ | Trust radius decay half-life in appended training rows. |
 | ~ratio_at_limit~ | float | ~--trust-ratio-at-limit~ | ~0.4~ | Trust ratio threshold at the radius limit. |
 | ~scalefree_trust~ | bool | ~--scalefree-trust~ | ~false~ | Enable the scale-free trust region (off keeps behavior image-count invariant). |
 | ~scalefree_tau~ | float | ~--scalefree-tau~ | ~0.5~ | Scale-free trust region tau parameter. |
@@ -177,7 +177,7 @@ An unknown field is an error, and at most one union arm may be set.
 | ~rotations~ | integer | ~--metatomic-rotations~ | ~0~ | SO(3) rotational averaging count for metatomic predictions. |
 | ~so3_probe~ | bool | ~--metatomic-so3-probe~ | ~false~ | Probe SO(3) sensitivity instead of applying the averaging policy. |
 | ~so3_policy~ | string: ~raw~, ~always~, ~adaptive~ | ~--metatomic-so3-policy~ | ~adaptive~ | One of raw, adaptive, always. Invalid values exit with an error. |
-| ~uncertainty_threshold~ | float | ~--metatomic-uncertainty~ | ~-1.0~ | Per-atom energy-uncertainty threshold in eV. A value above 0 requests the model's own per-atom ~energy_uncertainty~ output, which is silently disabled when the model lacks it; the reported mean feeds the oracle noise RMS used by model-noise-floor certification. Without the key the value is -1.0, which does not request it, whereas the flag default is 1.0. |
+| ~uncertainty_threshold~ | float | ~--metatomic-uncertainty~ | ~1.0~ | Per-atom energy-uncertainty threshold in eV. A value above 0 requests the model's own per-atom ~energy_uncertainty~ output, which is silently disabled when the model lacks it; the reported mean feeds the oracle noise RMS used by model-noise-floor certification. |
 
 * ~[run]~
 
@@ -186,19 +186,19 @@ An unknown field is an error, and at most one union arm may be set.
 | ~reactant~ | string | ~--reactant~ | required | Reactant endpoint geometry (required). Required in the file or on the command line. |
 | ~product~ | string | ~--product~ | required | Product endpoint geometry (required). Required in the file or on the command line. |
 | ~output~ | string | ~--output~ | ~gpr_neb_out.h5~ | HDF5 output path. |
-| ~con_output~ | string | ~--write-con~ | unset | Write a multi-frame readcon spec-v2 file with per-image energy and neb_band/neb_bead metadata. |
+| ~con_output~ | string | ~--write-con~ | unset | Write a multi-frame readcon spec-v3 file with per-image energy and neb_band/neb_bead metadata. |
 | ~seed~ | integer | ~--seed~ | ~42~ | RNG seed. |
 | ~max_iterations~ | integer | ~--max-iterations~ | ~200~ | Maximum outer NEB iterations. |
 | ~converged_force~ | float | ~--converged-force~ | ~0.05~ | Force convergence criterion for the whole band. |
-| ~trace_band_history~ | bool | ~--trace-band-history~ | ~false~ | Record a per-outer-iteration band trace into the HDF5 /trace group and, when ~--write-con~ is also given, into the con-v2 trace file. |
+| ~trace_band_history~ | bool | ~--trace-band-history~ | ~false~ | Record a per-outer-iteration band trace into the HDF5 /trace group and, when ~--write-con~ is also given, into the spec-v3 trace file. |
 | ~trace_con_output~ | string | ~--trace-con~ | unset | Trace output path when ~--trace-band-history~ is set. |
-| ~use_prune~ | bool | ~--use-prune~ | ~false~ | Enable training-point pruning (opt-in). |
+| ~use_prune~ | bool | ~--use-prune~ | ~false~ | Deprecated and ignored; use ~--gp-adaptive-prune~ for a bounded active set. Emits a warning. |
 
 * ~[linalg]~
 
 | Key | Type | gprn flag | Default | Meaning |
 |-----+------+-----------+---------+---------|
-| ~mode~ | string: ~reproducible~, ~library~ | ~--linalg-mode~ | ~reproducible~ | Distributed factorization: reproducible runs the tile-ordered kernels (same bits at every rank and thread count), library calls the ScaLAPACK/SLATE routines with threaded BLAS. |
+| ~mode~ | string: ~reproducible~, ~library~ | ~--linalg-mode~ | ~reproducible~ | Distributed factorization: reproducible runs the tile-ordered kernels (same bits at every rank and thread count), library calls the ScaLAPACK/SLATE routines. In-process Eigen and BLAS products remain single-threaded in both modes. |
 | ~threads~ | integer | ~--linalg-threads~ | ~1~ | Dense linear-algebra threads (Eigen, OpenBLAS, OpenMP). The schema value 0 leaves the flag default in place; a positive value replaces it. |
 | ~training_product~ | string | ~--training-product-library~ | unset | Scheme II product for training matrices: a GPU library path, or scheme2:fp64 / scheme2:int8 for the CPU engines (options :moduli=N :bits=B :provider=mkl/onednn/builtin :library=PATH). With ~--linalg-mode~ reproducible the distributed tile factorization and solves take their products from the CPU engine. |
 

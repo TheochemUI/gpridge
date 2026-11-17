@@ -83,7 +83,7 @@ struct GprModel {
   profileEnergySplit @9 :Bool = false;
   profileGradientSplit @10 :Bool = false;
   logTrainingGeometry @11 :Bool = false;
-  logRankBlockCholesky @12 :Bool = false;
+  logRankBlockCholesky @12 :Bool = false; # Deprecated compatibility field; ignored with a warning.
 
   struct Prior {
     mu @0 :Float64;
