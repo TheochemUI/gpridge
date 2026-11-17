@@ -1,0 +1,4 @@
+#+TITLE: Exact contractions for tied pair lengths
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+#+INCLUDE: "../../../verification/grouped_pair_contraction.org" :lines "2-"

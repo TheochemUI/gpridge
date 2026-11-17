@@ -1,0 +1,100 @@
+#+TITLE: C++ API
+#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+
+#+begin_export rst
+C++ API
+=======
+#+end_export
+
+The pages under /C++ API reference/ are generated from the Doxygen
+comments in the headers, so they change when the headers change. This
+page says where to start in them and how the installed header names map
+to the source tree. The C API in =gpr/capi/gpr_optim_c.h= is the
+versioned boundary (ABI 1.9, see [[file:bindings/c.org][C API]]); the C++
+classes are the same code without a version contract.
+
+* Where the headers are
+
+The source tree keeps headers under =gpr/=, =structures/=, =backend/=,
+=data_types/= and =managers/=. A generated page shows the source path,
+for example =gpr/ml/GaussianProcessRegression.h=.
+
+An installed prefix (=do_install=, the default) also carries
+forwarding headers in =include/gpr_optim/=. Each one is a single
+=#include= of the source header, and the implementation headers they
+reach are installed beside them under the same relative paths, so
+relative includes resolve. A consumer writes
+
+#+begin_src cpp
+#include <gpr_optim/GaussianProcessRegression.h>
+#include <gpr_optim/AtomicDimer.h>
+
+int main() { return 0; }
+#+end_src
+
+and links =libgpr_optim=. The =gpr_optim.pc= file and the CMake package
+=gpr_optim= (=find_package(gpr_optim)=) add the include directory and
+the library. =scripts/check_install_closure.py= checks that every header
+reachable from =include/gpr_optim/*.h= is installed.
+
+Signatures use Eigen and standard-library types, so a C++ program has to
+be built with the compiler, standard library and Eigen version that built
+=libgpr_optim=. A program that cannot do that links the C API instead.
+
+* Entry points
+
+#+begin_export rst
+.. list-table::
+   :header-rows: 1
+   :widths: 30 35 35
+
+   * - To do this
+     - Start at
+     - Installed header
+   * - Fit a GP to energies and gradients and predict
+     - :doc:`../api/class_gpr_GaussianProcessRegression`
+     - ``gpr_optim/GaussianProcessRegression.h``
+   * - Search for a first-order saddle with the dimer method
+     - :doc:`../api/class_atmd_AtomicDimer`
+     - ``gpr_optim/AtomicDimer.h``
+   * - Run a GP-accelerated NEB (``gpNEB``)
+     - :doc:`../api/struct_gpr_neb_GPNEBConfig`, :doc:`../api/struct_gpr_neb_GPNEBResult`
+     - ``gpr_optim/GPNEB.h``
+   * - Hold and interpolate a band
+     - :doc:`../api/class_gpr_neb_NEBPath`
+     - ``gpr_optim/NEBPath.h``
+   * - Wrap a potential as an oracle
+     - :doc:`../api/class_pot_PotentialWrapper`
+     - ``gpr_optim/PotentialWrapper.h``
+   * - Use a Student-t process instead of a GP
+     - :doc:`../api/class_gpr_StudentTProcessRegression`
+     - ``gpr_optim/StudentTProcessRegression.h``
+   * - Everything, by namespace
+     - :doc:`../api/global`
+     - ``include/gpr_optim/*.h``
+#+end_export
+
+The namespaces a reader meets first: =gpr= (the GP, kernels, priors and
+the surrogate-driven searches), =gpr::neb= (path, driver, acquisition),
+=atmd= (the dimer), =pot= (potential wrappers) and =gpr::linalg= (solver
+and backend selection). The index page lists the rest.
+
+* The standalone tree
+
+A second HTML tree built from the same comments, with inline source and
+a tree view, is published beside this site as
+[[https://theochemui.github.io/gpridge/api-cpp/index.html][api-cpp]]. Both
+trees leave out private members, the =detail= and =tests= namespaces and
+the =*_for_testing= hooks. Those stay in the headers.
+
+* Rebuilding the pages
+
+#+begin_src bash :eval no :why rebuilds-the-whole-documentation-tree
+pixi run -e docs doxybuild      # Doxygen XML, then doxyrest into docs/source/api
+pixi run -e docs install-doxyhtml
+#+end_src
+
+The configuration is =docs/source/Doxyfile_gproptim.cfg=; the namespace
+summaries are in =docs/source/namespaces.dox=. The
+[[file:../development/docs.org][documentation build]] page gives the
+full sequence.

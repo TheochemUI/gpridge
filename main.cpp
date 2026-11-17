@@ -133,14 +133,15 @@ int parseCliInt(std::string_view value)
     return std::atoi(std::string(value).c_str());
 }
 
-bool cliFalse(std::string_view value) noexcept
+bool parseCliBool(std::string_view flag, std::string_view value)
 {
-    return value == "false" || value == "0" || value == "no" || value == "off";
-}
-
-bool cliTrue(std::string_view value) noexcept
-{
-    return value == "true" || value == "1" || value == "yes" || value == "on";
+    if (value == "true" || value == "1" || value == "yes" || value == "on")
+        return true;
+    if (value == "false" || value == "0" || value == "no" || value == "off")
+        return false;
+    throw std::invalid_argument(std::string(flag) +
+                                " expects true or false, got '" +
+                                std::string(value) + "'");
 }
 
 }  // namespace
@@ -506,7 +507,7 @@ struct CliArgs {
     bool gp_environment_residuals = false;
     bool gp_atomic_environments = false;
     bool gp_additive_pair_residuals = false;
-    bool gp_ls_seed_chemical_floor = true;
+    bool gp_ls_seed_chemical_floor = false;
     std::string gp_prior_mean_statistic = "mean";
     double gp_pair_cutoff = 0.0;
     double gp_pair_cutoff_width = 0.0;
@@ -544,7 +545,7 @@ struct CliArgs {
     std::string gp_dimer_trace = "off";
     std::string model_path;  // --model path/to/model.pt2
     std::string potential =
-        "xtb";  // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic|nwchem|uma|omol
+        "lj";  // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic|nwchem|uma|omol
     bool potential_set = false;
     std::string potential_config;
     std::vector<unsigned char> potential_parameters;
@@ -822,8 +823,8 @@ CliArgs parseCli(int argc, char** argv)
                    }));
     parser.add(Option("--mlflow-tracking-uri")
                    .argName("URI")
-                   .help("running MLflow tracking server (http://host:port) "
-                         "the run is streamed to")
+                   .help("running MLflow tracking server (for example "
+                         "http://localhost:5000) the run is streamed to")
                    .handler([&](std::string_view value) {
                        args.mlflow_tracking_uri = value;
                    }));
@@ -866,20 +867,16 @@ CliArgs parseCli(int argc, char** argv)
                          "Default false: the oracle evaluates that geometry, "
                          "which is what a geometry-only CON does.")
                    .handler([&](std::string_view value) {
-                       if (value != "true" && value != "false")
-                           throw std::invalid_argument(
-                               "--gp-seed-con-forces expects true or false");
-                       args.gp_seed_con_forces = value == "true";
+                       args.gp_seed_con_forces =
+                           parseCliBool("--gp-seed-con-forces", value);
                    }));
     parser.add(Option("--gp-nonperiodic")
                    .argName("BOOL")
                    .help("use an isolated molecular GP and exclude rigid "
                          "rotations independently of the CON vacuum box")
                    .handler([&](std::string_view value) {
-                       if (value != "true" && value != "false")
-                           throw std::invalid_argument(
-                               "--gp-nonperiodic expects true or false");
-                       args.gp_nonperiodic = value == "true";
+                       args.gp_nonperiodic =
+                           parseCliBool("--gp-nonperiodic", value);
                    }));
     parser.add(
         Option("--dimer-project-rotations")
@@ -887,10 +884,8 @@ CliArgs parseCli(int argc, char** argv)
             .help("exclude molecular rigid rotations from measured "
                   "dimer orientation searches; default true")
             .handler([&](std::string_view value) {
-                if (value != "true" && value != "false")
-                    throw std::invalid_argument(
-                        "--dimer-project-rotations expects true or false");
-                args.dimer_project_rotations = value == "true";
+                args.dimer_project_rotations =
+                    parseCliBool("--dimer-project-rotations", value);
             }));
     parser.add(Option("--dimer-energy-floor")
                    .argName("EV")
@@ -913,11 +908,8 @@ CliArgs parseCli(int argc, char** argv)
                          "validation; default false, implied by "
                          "--oracle-stencil")
                    .handler([&](std::string_view value) {
-                       if (value != "true" && value != "false")
-                           throw std::invalid_argument(
-                               "--force-stop-certificate expects true or "
-                               "false");
-                       args.force_stop_certificate = value == "true";
+                       args.force_stop_certificate =
+                           parseCliBool("--force-stop-certificate", value);
                    }));
     parser.add(Option("--dimer-index-recovery")
                    .argName("BOOL")
@@ -927,10 +919,8 @@ CliArgs parseCli(int argc, char** argv)
                          "convergence without transverse index checks; "
                          "default true")
                    .handler([&](std::string_view value) {
-                       if (value != "true" && value != "false")
-                           throw std::invalid_argument(
-                               "--dimer-index-recovery expects true or false");
-                       args.dimer_index_recovery = value == "true";
+                       args.dimer_index_recovery =
+                           parseCliBool("--dimer-index-recovery", value);
                    }));
     parser.add(
         Option("--dimer-index-frequency-resolution")
@@ -950,10 +940,8 @@ CliArgs parseCli(int argc, char** argv)
                    .help("fit active corrections to a retained full GP "
                          "when minimum-mode predictions remain trusted")
                    .handler([&](std::string_view value) {
-                       if (value != "true" && value != "false")
-                           throw std::invalid_argument(
-                               "--gp-active-posterior expects true or false");
-                       args.gp_active_posterior = value == "true";
+                       args.gp_active_posterior =
+                           parseCliBool("--gp-active-posterior", value);
                    }));
     parser.add(
         Option("--gp-atomic-environments")
@@ -962,10 +950,8 @@ CliArgs parseCli(int argc, char** argv)
                   "environments, retaining all energy and force observations "
                   "(default false)")
             .handler([&](std::string_view value) {
-                if (value != "true" && value != "false")
-                    throw std::invalid_argument(
-                        "--gp-atomic-environments expects true or false");
-                args.gp_atomic_environments = value == "true";
+                args.gp_atomic_environments =
+                    parseCliBool("--gp-atomic-environments", value);
             }));
     parser.add(
         Option("--gp-environment-residuals")
@@ -973,10 +959,8 @@ CliArgs parseCli(int argc, char** argv)
             .help("compare pair, SOAP and pair+SOAP active corrections "
                   "using conditional NLML and whole-geometry LOO")
             .handler([&](std::string_view value) {
-                if (value != "true" && value != "false")
-                    throw std::invalid_argument(
-                        "--gp-environment-residuals expects true or false");
-                args.gp_environment_residuals = value == "true";
+                args.gp_environment_residuals =
+                    parseCliBool("--gp-environment-residuals", value);
             }));
     parser.add(
         Option("--gp-additive-pair-residuals")
@@ -986,10 +970,8 @@ CliArgs parseCli(int argc, char** argv)
                   "over pairs, alone and on top of the pair correction "
                   "(default false)")
             .handler([&](std::string_view value) {
-                if (value != "true" && value != "false")
-                    throw std::invalid_argument(
-                        "--gp-additive-pair-residuals expects true or false");
-                args.gp_additive_pair_residuals = value == "true";
+                args.gp_additive_pair_residuals =
+                    parseCliBool("--gp-additive-pair-residuals", value);
             }));
     parser.add(
         Option("--gp-ls-seed-chemical-floor")
@@ -997,12 +979,10 @@ CliArgs parseCli(int argc, char** argv)
             .help("seed each pair-type length scale no shorter than the "
                   "descriptor scale of its covalent radii; a supplied-seed "
                   "cluster of rows spans far less than one length scale and "
-                  "its spread seeds a collapsed kernel (default true)")
+                   "its spread seeds a collapsed kernel (default false)")
             .handler([&](std::string_view value) {
-                if (value != "true" && value != "false")
-                    throw std::invalid_argument(
-                        "--gp-ls-seed-chemical-floor expects true or false");
-                args.gp_ls_seed_chemical_floor = value == "true";
+                args.gp_ls_seed_chemical_floor =
+                    parseCliBool("--gp-ls-seed-chemical-floor", value);
             }));
     parser.add(Option("--gp-prior-mean-statistic")
                    .argName("mean|max")
@@ -1127,7 +1107,8 @@ CliArgs parseCli(int argc, char** argv)
             .argName("NAME")
             .help("distributed factorization: reproducible (tile-ordered "
                   "kernels, same bits at every rank and thread count) or "
-                  "library (ScaLAPACK/SLATE routines, threaded BLAS); "
+                  "library (ScaLAPACK/SLATE routines); in-process Eigen and "
+                  "BLAS products remain single-threaded in both modes; "
                   "default reproducible")
             .handler([&](std::string_view value) {
                 const auto mode =
@@ -1236,7 +1217,8 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&]() { args.nn_auto = false; }));
     parser.add(Option("--uncertainty-mode")
                    .argName("MODE")
-                   .help("uncertainty-mode map|bma|laplace|eb|svgd")
+                   .help("uncertainty-mode "
+                         "map|bma|laplace|laplace-slice|eb|svgd")
                    .handler([&](std::string_view value) {
                        args.uncertainty_mode = value;
                    }));
@@ -1280,12 +1262,8 @@ CliArgs parseCli(int argc, char** argv)
                    .argName("[BOOL]")
                    .help("theta-shift-skip-auto [true|false] (bare=true)")
                    .handler([&](std::optional<std::string_view> v) {
-                       args.theta_shift_skip_auto = true;
-                       if (v.has_value()) {
-                           auto s = *v;
-                           if (s == "false" || s == "0")
-                               args.theta_shift_skip_auto = false;
-                       }
+                       args.theta_shift_skip_auto =
+                           !v || parseCliBool("--theta-shift-skip-auto", *v);
                    }));
     parser.add(Option("--scalapack-block-size")
                    .argName("N")
@@ -1317,12 +1295,8 @@ CliArgs parseCli(int argc, char** argv)
                          "objective); false opens each fit afresh at the "
                          "previous optimum [true|false] (bare=true)")
                    .handler([&](std::optional<std::string_view> v) {
-                       args.gp_map_warm_start = true;
-                       if (v.has_value()) {
-                           auto s = *v;
-                           if (s == "false" || s == "0")
-                               args.gp_map_warm_start = false;
-                       }
+                       args.gp_map_warm_start =
+                           !v || parseCliBool("--gp-map-warm-start", *v);
                    }));
 #endif
     parser.add(Option("--gp-anneal-stage")
@@ -1330,12 +1304,8 @@ CliArgs parseCli(int argc, char** argv)
                    .help("anneal box-ensemble stage before the local "
                          "hyperparameter fit [true|false] (bare=true)")
                    .handler([&](std::optional<std::string_view> v) {
-                       args.gp_anneal_stage = true;
-                       if (v.has_value()) {
-                           auto s = *v;
-                           if (s == "false" || s == "0")
-                               args.gp_anneal_stage = false;
-                       }
+                       args.gp_anneal_stage =
+                           !v || parseCliBool("--gp-anneal-stage", *v);
                    }));
     parser.add(Option("--gp-anneal-budget")
                    .argName("N")
@@ -1391,12 +1361,8 @@ CliArgs parseCli(int argc, char** argv)
             .argName("[BOOL]")
             .help("dimer-pre-oracle-emd-near-skip [true|false] (bare=true)")
             .handler([&](std::optional<std::string_view> v) {
-                args.dimer_pre_oracle_emd_near_skip = true;
-                if (v.has_value()) {
-                    auto s = *v;
-                    if (s == "false" || s == "0")
-                        args.dimer_pre_oracle_emd_near_skip = false;
-                }
+                args.dimer_pre_oracle_emd_near_skip =
+                    !v || parseCliBool("--dimer-pre-oracle-emd-near-skip", *v);
             }));
     parser.add(Option("--dimer-rgmin-translation")
                    .argName("BOOL")
@@ -1404,25 +1370,24 @@ CliArgs parseCli(int argc, char** argv)
                          "session (default true when rgmin is linked)")
                    .handler([&](std::string_view value) {
                        args.dimer_rgmin_translation =
-                           value == "true" || value == "1";
+                           parseCliBool("--dimer-rgmin-translation", value);
                    }));
     parser.add(Option("--dimer-hssvd-analytic-curvature")
                    .argName("[BOOL]")
                    .help("dimer-hssvd-analytic-curvature [true|false] (bare=1)")
                    .handler([&](std::optional<std::string_view> v) {
-                       args.dimer_hssvd_analytic_curvature = 1;
-                       if (v.has_value()) {
-                           auto s = *v;
-                           if (s == "false" || s == "0")
-                               args.dimer_hssvd_analytic_curvature = 0;
-                       }
+                       args.dimer_hssvd_analytic_curvature =
+                           !v || parseCliBool(
+                                     "--dimer-hssvd-analytic-curvature", *v);
                    }));
 
     parser.add(Option("--eval-image1-each-phase")
                    .argName("BOOL")
                    .help("eval-image1-each-phase {true|false}")
                    .handler([&](std::string_view value) {
-                       args.eval_image1_each_phase = cliFalse(value) ? 0 : 1;
+                       args.eval_image1_each_phase =
+                           parseCliBool("--eval-image1-each-phase", value) ? 1
+                                                                          : 0;
                    }));
     parser.add(Option("--convergence-force-norm")
                    .argName("NORM")
@@ -1448,24 +1413,16 @@ CliArgs parseCli(int argc, char** argv)
             .argName("[BOOL]")
             .help("gp-hssvd (stable-basis GP solver); bare or [true|false]")
             .handler([&](std::optional<std::string_view> v) {
-                args.use_hssvd = true;
-                if (v.has_value()) {
-                    auto s = *v;
-                    if (s == "false" || s == "0") args.use_hssvd = false;
-                }
+                args.use_hssvd = !v || parseCliBool("--gp-hssvd", *v);
             }));
     parser.add(Option("--principled-nugget")
                    .argName("[BOOL]")
                    .help("scale-aware kernel diagonal regularization; "
                          "[true|false] (default=true)")
                    .handler([&](std::optional<std::string_view> value) {
-                       if (!value || *value == "true" || *value == "1")
-                           args.principled_nugget = true;
-                       else if (*value == "false" || *value == "0")
-                           args.principled_nugget = false;
-                       else
-                           throw std::invalid_argument(
-                               "--principled-nugget requires true or false");
+                       args.principled_nugget =
+                           !value ||
+                           parseCliBool("--principled-nugget", *value);
                    }));
     parser.add(Option("--gp-subset-failure-escalation")
                    .argName("[BOOL]")
@@ -1475,14 +1432,10 @@ CliArgs parseCli(int argc, char** argv)
                          "when its objective is not evaluable "
                          "[true|false] (default=true)")
                    .handler([&](std::optional<std::string_view> value) {
-                       if (!value || *value == "true" || *value == "1")
-                           args.subset_failure_escalation = true;
-                       else if (*value == "false" || *value == "0")
-                           args.subset_failure_escalation = false;
-                       else
-                           throw std::invalid_argument(
-                               "--gp-subset-failure-escalation requires true "
-                               "or false");
+                       args.subset_failure_escalation =
+                           !value || parseCliBool(
+                                         "--gp-subset-failure-escalation",
+                                         *value);
                    }));
     parser.add(Option("--gp-skip-unchanged-subset-fit")
                    .argName("[BOOL]")
@@ -1490,14 +1443,10 @@ CliArgs parseCli(int argc, char** argv)
                          "the fit subset and theta as the last converged fit "
                          "left them [true|false] (default=false)")
                    .handler([&](std::optional<std::string_view> value) {
-                       if (!value || *value == "true" || *value == "1")
-                           args.skip_unchanged_subset_fit = true;
-                       else if (*value == "false" || *value == "0")
-                           args.skip_unchanged_subset_fit = false;
-                       else
-                           throw std::invalid_argument(
-                               "--gp-skip-unchanged-subset-fit requires true "
-                               "or false");
+                       args.skip_unchanged_subset_fit =
+                           !value || parseCliBool(
+                                         "--gp-skip-unchanged-subset-fit",
+                                         *value);
                    }));
     parser.add(Option("--gp-initial-log-move")
                    .argName("DISTANCE")
@@ -1545,12 +1494,9 @@ CliArgs parseCli(int argc, char** argv)
             .argName("[BOOL]")
             .help("gp-hssvd-objective-contractions [true|false] (bare=true)")
             .handler([&](std::optional<std::string_view> v) {
-                args.use_hssvd_objective_contractions = true;
-                if (v.has_value()) {
-                    auto s = *v;
-                    if (s == "false" || s == "0")
-                        args.use_hssvd_objective_contractions = false;
-                }
+                args.use_hssvd_objective_contractions =
+                    !v || parseCliBool(
+                              "--gp-hssvd-objective-contractions", *v);
             }));
     parser.add(Option("--gp-hssvd-dual-chop-tol")
                    .argName("TOL")
@@ -1568,12 +1514,8 @@ CliArgs parseCli(int argc, char** argv)
                    .argName("[BOOL]")
                    .help("gp-hssvd-dual-lapack-rrr [true|false] (bare=true)")
                    .handler([&](std::optional<std::string_view> v) {
-                       args.hssvd_dual_lapack_rrr = true;
-                       if (v.has_value()) {
-                           auto s = *v;
-                           if (s == "false" || s == "0")
-                               args.hssvd_dual_lapack_rrr = false;
-                       }
+                       args.hssvd_dual_lapack_rrr =
+                           !v || parseCliBool("--gp-hssvd-dual-lapack-rrr", *v);
                    }));
     parser.add(Option("--gp-hssvd-local-active-set-size")
                    .argName("N")
@@ -1592,12 +1534,8 @@ CliArgs parseCli(int argc, char** argv)
                    .argName("[BOOL]")
                    .help("gp-no-output-norm [true|false] (bare=true)")
                    .handler([&](std::optional<std::string_view> v) {
-                       args.disable_output_norm = true;
-                       if (v.has_value()) {
-                           auto s = *v;
-                           if (s == "false" || s == "0")
-                               args.disable_output_norm = false;
-                       }
+                       args.disable_output_norm =
+                           !v || parseCliBool("--gp-no-output-norm", *v);
                    }));
     parser.add(Option("--gp-output-scale-floor")
                    .argName("[BOOL]")
@@ -1605,35 +1543,23 @@ CliArgs parseCli(int argc, char** argv)
                          "energy the gradient data imply "
                          "[true|false] (default=false)")
                    .handler([&](std::optional<std::string_view> v) {
-                       args.output_scale_floor = true;
-                       if (v.has_value()) {
-                           auto s = *v;
-                           if (s == "false" || s == "0")
-                               args.output_scale_floor = false;
-                       }
+                       args.output_scale_floor =
+                           !v || parseCliBool("--gp-output-scale-floor", *v);
                    }));
     parser.add(Option("--gp-zbl-prior-mean")
                    .argName("[BOOL]")
                    .help("gp-zbl-prior-mean [true|false] (bare=true)")
                    .handler([&](std::optional<std::string_view> v) {
-                       args.use_zbl_prior_mean = true;
-                       if (v.has_value()) {
-                           auto s = *v;
-                           if (s == "false" || s == "0")
-                               args.use_zbl_prior_mean = false;
-                       }
+                       args.use_zbl_prior_mean =
+                           !v || parseCliBool("--gp-zbl-prior-mean", *v);
                    }));
     parser.add(Option("--gp-ff-prior-mean")
                    .argName("[BOOL]")
                    .help("gp-ff-prior-mean [true|false] (bare=true); Teng "
                          "Morse force-field prior, default off")
                    .handler([&](std::optional<std::string_view> v) {
-                       args.use_ff_prior_mean = true;
-                       if (v.has_value()) {
-                           auto s = *v;
-                           if (s == "false" || s == "0")
-                               args.use_ff_prior_mean = false;
-                       }
+                       args.use_ff_prior_mean =
+                           !v || parseCliBool("--gp-ff-prior-mean", *v);
                    }));
     parser.add(Option("--gp-pair-cutoff")
                    .argName("ANGSTROM")
@@ -1652,12 +1578,8 @@ CliArgs parseCli(int argc, char** argv)
                    .help("gp-learn-noise [true|false] (bare=true); learn the "
                          "likelihood noise under the NLML objective")
                    .handler([&](std::optional<std::string_view> v) {
-                       args.learn_noise = true;
-                       if (v.has_value()) {
-                           auto s = *v;
-                           if (s == "false" || s == "0")
-                               args.learn_noise = false;
-                       }
+                       args.learn_noise =
+                           !v || parseCliBool("--gp-learn-noise", *v);
                    }));
     parser.add(Option("--gp-robust-nu")
                    .argName("NU")
@@ -1671,23 +1593,15 @@ CliArgs parseCli(int argc, char** argv)
                    .argName("[BOOL]")
                    .help("ls-prior [true|false] (bare=true, default true)")
                    .handler([&](std::optional<std::string_view> v) {
-                       args.ls_prior = true;
-                       if (v.has_value()) {
-                           auto s = *v;
-                           if (s == "false" || s == "0") args.ls_prior = false;
-                       }
+                       args.ls_prior = !v || parseCliBool("--ls-prior", *v);
                    }));
     parser.add(Option("--gp-lognormal-magn-prior")
                    .argName("[BOOL]")
                    .help("gp-lognormal-magn-prior [true|false] (bare=true, "
                          "default false); log-normal prior on magnSigma2")
                    .handler([&](std::optional<std::string_view> v) {
-                       args.lognormal_magn_prior = true;
-                       if (v.has_value()) {
-                           auto s = *v;
-                           if (s == "false" || s == "0")
-                               args.lognormal_magn_prior = false;
-                       }
+                       args.lognormal_magn_prior =
+                           !v || parseCliBool("--gp-lognormal-magn-prior", *v);
                    }));
     parser.add(Option("--gp-model-profile")
                    .argName("NAME")
@@ -1700,19 +1614,22 @@ CliArgs parseCli(int argc, char** argv)
                    .argName("BOOL")
                    .help("use-psis-laplace {true|false}")
                    .handler([&](std::string_view value) {
-                       args.use_psis_laplace = cliTrue(value);
+                       args.use_psis_laplace =
+                           parseCliBool("--use-psis-laplace", value);
                    }));
     parser.add(Option("--use-psis-deterministic")
                    .argName("BOOL")
                    .help("use-psis-deterministic {true|false}")
                    .handler([&](std::string_view value) {
-                       args.use_psis_deterministic = !cliFalse(value);
+                       args.use_psis_deterministic =
+                           parseCliBool("--use-psis-deterministic", value);
                    }));
     parser.add(Option("--use-delta-method")
                    .argName("BOOL")
                    .help("use-delta-method {true|false}")
                    .handler([&](std::string_view value) {
-                       args.use_delta_method = cliTrue(value);
+                       args.use_delta_method =
+                           parseCliBool("--use-delta-method", value);
                    }));
 
     parser.add(Option("--rff-features")
@@ -1733,12 +1650,8 @@ CliArgs parseCli(int argc, char** argv)
                    .argName("[BOOL]")
                    .help("profile-dimer-times [true|false] (bare=true)")
                    .handler([&](std::optional<std::string_view> v) {
-                       args.profile_dimer_times = true;
-                       if (v.has_value()) {
-                           auto s = *v;
-                           if (s == "false" || s == "0")
-                               args.profile_dimer_times = false;
-                       }
+                       args.profile_dimer_times =
+                           !v || parseCliBool("--profile-dimer-times", *v);
                    }));
     parser.add(
         Option("--dimer-kappa-beta")
@@ -1757,34 +1670,23 @@ CliArgs parseCli(int argc, char** argv)
                    .help("UA-Dimer: rotate against the surrogate's force"
                          " variance metric [true|false] (bare=true)")
                    .handler([&](std::optional<std::string_view> v) {
-                       args.uncertainty_aware_rotation = true;
-                       if (v.has_value()) {
-                           auto s = *v;
-                           if (s == "false" || s == "0")
-                               args.uncertainty_aware_rotation = false;
-                       }
+                       args.uncertainty_aware_rotation =
+                           !v ||
+                           parseCliBool("--uncertainty-aware-rotation", *v);
                    }));
     parser.add(Option("--profile-energy-split")
                    .argName("[BOOL]")
                    .help("profile-energy-split [true|false] (bare=true)")
                    .handler([&](std::optional<std::string_view> v) {
-                       args.profile_energy_split = true;
-                       if (v.has_value()) {
-                           auto s = *v;
-                           if (s == "false" || s == "0")
-                               args.profile_energy_split = false;
-                       }
+                       args.profile_energy_split =
+                           !v || parseCliBool("--profile-energy-split", *v);
                    }));
     parser.add(Option("--profile-gradient-split")
                    .argName("[BOOL]")
                    .help("profile-gradient-split [true|false] (bare=true)")
                    .handler([&](std::optional<std::string_view> v) {
-                       args.profile_gradient_split = true;
-                       if (v.has_value()) {
-                           auto s = *v;
-                           if (s == "false" || s == "0")
-                               args.profile_gradient_split = false;
-                       }
+                       args.profile_gradient_split =
+                           !v || parseCliBool("--profile-gradient-split", *v);
                    }));
 
     try {
@@ -1903,6 +1805,9 @@ void applyHyperparameterMode(const CliArgs& cli, atmd::AtomicDimer& dimer)
     } else if (cli.hyperparameter_mode == "scg") {
         dimer.getGPRModel()->setHyperparameterOptimizationMode(
             gpr::HyperparameterOptimizationMode::SCG);
+    } else if (cli.hyperparameter_mode == "inla") {
+        dimer.getGPRModel()->setHyperparameterOptimizationMode(
+            gpr::HyperparameterOptimizationMode::INLA);
 #ifdef USE_RGMIN
     } else if (cli.hyperparameter_mode == "rgmin_scg") {
         dimer.getGPRModel()->setHyperparameterOptimizationMode(
@@ -1919,8 +1824,8 @@ void applyHyperparameterMode(const CliArgs& cli, atmd::AtomicDimer& dimer)
             gpr::HyperparameterOptimizationMode::RGMIN_OPT);
 #endif
     } else {
-        dimer.getGPRModel()->setHyperparameterOptimizationMode(
-            gpr::HyperparameterOptimizationMode::INLA);
+        throw std::invalid_argument("unknown --hyperparameter-mode value: " +
+                                    cli.hyperparameter_mode);
     }
 }
 
@@ -1945,7 +1850,9 @@ gpr::GPModelProfile parseModelProfile(const std::string& profile)
         profile == "GPRD_ZBL" || profile == "zbl") {
         return gpr::GPModelProfile::GPRD_ZBL;
     }
-    return gpr::GPModelProfile::EXTENDED;
+    if (profile == "extended" || profile == "EXTENDED")
+        return gpr::GPModelProfile::EXTENDED;
+    throw std::invalid_argument("unknown --gp-model-profile value: " + profile);
 }
 
 int parseConvergenceForceNorm(const std::string& norm)
@@ -1989,8 +1896,11 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
             gp->setUncertaintyMode(gpr::UncertaintyMode::SVGD);
         } else if (cli.uncertainty_mode == "bma") {
             gp->setUncertaintyMode(gpr::UncertaintyMode::BMA);
-        } else {
+        } else if (cli.uncertainty_mode == "map") {
             gp->setUncertaintyMode(gpr::UncertaintyMode::MAP);
+        } else {
+            throw std::invalid_argument("unknown --uncertainty-mode value: " +
+                                        cli.uncertainty_mode);
         }
         // RFF request is uncertainty-mode-agnostic: the cutoff-gated
         // RFF-replace path serves mean AND variance from the RFF

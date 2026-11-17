@@ -1,10 +1,9 @@
 #+TITLE: Publishing software and reproduction records
-#+OPTIONS: toc:nil num:nil title:nil
+#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
 
-#+begin_export rst
-Publishing software and reproduction records
-============================================
-#+end_export
+*Status:* describes the procedure for publishing a release. The publish job
+of the wheel workflow and the documentation deploy job run only when the
+repository is public.
 
 A release connects an immutable source tag, installable software and the
 records needed to reproduce its calculations. The manuscript has its own
@@ -15,13 +14,15 @@ submission and version history. Keep software and data provenance independent of
 [[file:version.org][Version]] describes the version in =meson.build= and its
 registered copies. Run the checker from the selected source tree:
 
-#+begin_src bash
-python scripts/check_version_sot.py
+#+begin_src bash :eval no :why needs the docs pixi environment for Cog
+pixi run -e docs python scripts/check_version_sot.py
 #+end_src
 
 It checks generated metadata, citation fields and native package manifests.
-The version identifies software; C ABI compatibility is checked separately
-by the installed library. Make the release tag on the tested source and
+The version identifies software. The C ABI is checked separately: the meson
+test =test_capi_abi_symbols= compares =gpr/capi/gpr_optim_c.h=,
+=abi/gpr_optim_c.symbols= and the built library, and
+=scripts/abidiff_capi.sh OLD.so NEW.so= compares two builds with =abidiff=. Make the release tag on the tested source and
 keep the tag immutable. A candidate tag is suitable for installation
 validation and must retain its candidate suffix in the release record.
 
@@ -43,16 +44,19 @@ For Python, build a source distribution and a wheel from that source
 distribution. Verify their package metadata and exercise the installed
 wheel from a directory outside the source checkout:
 
-#+begin_src bash
+#+begin_src bash :eval no :why needs built distributions in dist/
 python -m twine check dist/*
 python -m gpr_optim.wheel_smoke
 #+end_src
 
-The smoke command prints oracle calls, absolute energy and a termination
-reason for a short Muller-Brown calculation. The installation tests also
-check the bundled native engine. Record the interpreter, platform and
-artifact checksum with each result. Record the software development kit (SDK) used for the check.
-Portable wheel distribution also requires platform repair and validation.
+The smoke command runs a short GP-dimer search on the Muller-Brown surface
+and prints one line with the package version, the number of oracle calls,
+the absolute energy and the termination reason. The wheel workflow installs
+each wheel in a clean =uv= environment on Linux x86_64 and aarch64 and on
+macOS arm64 and x86_64 runners and runs this command. Record the interpreter,
+platform and artifact checksum with each result, and the software development
+kit (SDK) of the check. Portable wheel distribution also requires platform
+repair and validation.
 
 The wheel workflow uploads only from a public repository and a stable
 version tag. Before an authorized upload, it calls

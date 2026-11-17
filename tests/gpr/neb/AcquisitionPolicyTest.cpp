@@ -2,10 +2,9 @@
 // Copyright (c) gpridge developers
 // See LICENSE for details.
 
-// Parity tests for the TPE-style OIE acquisition
-// (gpr/neb/oie/AcquisitionPolicy) against the validated prototype
-// refs/tpe_oie_prototype.py. The three cases reproduce the prototype's Case A /
-// B / C assertions and the no-magic-number schedule, per
+// Unit tests for the TPE-style OIE acquisition
+// (gpr/neb/oie/AcquisitionPolicy). The three cases verify Case A / B / C
+// behaviors and the no-magic-number schedule, per
 // docs/orgmode/development/design/oie_tpe_acquisition.org Acceptance Tests.
 
 #include <gtest/gtest.h>

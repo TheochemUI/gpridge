@@ -88,7 +88,7 @@ XTB_GRADIENT_ABS = 1.0e-6
 # threshold is tightened, and the grid step in ln κ stays near 2e-5.
 # 0.01 is the decade at which that grid tail falls under LN_TOL.
 SCC_ACCURACY = 0.01
-LOG = os.path.join(os.path.dirname(__file__), "..", "..", "run8", "logs", "run.txt")
+LOG = os.path.join(os.path.dirname(__file__), "runs", "run8", "logs", "run.txt")
 
 
 def say(text):

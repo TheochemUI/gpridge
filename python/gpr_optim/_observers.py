@@ -51,6 +51,7 @@ class ConTrajectoryWriter:
         self._append = False
 
     def write(self, atoms: Any) -> None:
+        """Append ``atoms`` as one frame and flush it to the file."""
         frame = self._readcon.ConFrame.from_ase(atoms)
         if atoms.calc is not None:
             frame.set_energy(float(atoms.get_potential_energy()))
@@ -58,6 +59,7 @@ class ConTrajectoryWriter:
         self._append = True
 
     def close(self) -> None:
+        """Do nothing; every :meth:`write` has already flushed the file."""
         return None
 
 

@@ -6,8 +6,7 @@
  * @file AcquisitionPolicy.cpp
  * @brief Implementation of the TPE-style OIE acquisition.
  *
- * Direct C++ port of refs/tpe_oie_prototype.py. The numerics match the
- * prototype kernel-for-kernel: the 1-D Parzen estimator with Optuna's
+ * Implements the 1-D Parzen estimator with Optuna's
  * adjacency-gap bandwidth + magic-clip, the single-pseudo-observation prior,
  * consider_endpoints=False on the good estimator, the gamma quantile split,
  * the softmax kernel weights, and the GP-UCB beta_t schedule.

@@ -1,164 +1,221 @@
-#+TITLE: RPC and Serialization
+#+TITLE: Load Cap'n Proto parameters and wrap potentials
 #+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
 
 #+begin_export rst
-RPC and Serialization
-=====================
+Load Cap'n Proto parameters and wrap potentials
+===============================================
 #+end_export
 
-* Overview
+This page covers two tasks. The first is to give =gprd= its dimer
+parameters as a binary Cap'n Proto file instead of the text file
+=input.dat=. The second is to hand your own energy and force routine to the
+C++ library or to the Python package through =PotentialWrapper=.
 
-GPRidge supports two serialization/RPC mechanisms:
+It does not cover the configuration of =gprn=. That is a TOML file or a
+binary message of the unified schema =schema/params.capnp=; see the
+[[file:../reference/bindings/capnp.org][Cap'n Proto configuration schema]]
+page. The dimer file below uses the older schema
+=schema/gprd_params.capnp=.
 
-1. *Cap'n Proto* for zero-copy parameter loading
-2. *rgpot* for potential energy evaluation via RPC
+gpridge has no client that evaluates potentials on a remote server. The
+potential protocol and its server, =potserv=, belong to the rgpot project.
+The last section says what the header declares.
 
-Both are optional and enabled at build time.
+* Write a dimer parameter file
 
-* Cap'n Proto Parameters
+=schema/gen_capnp_params.py= converts a TOML file to the binary message of
+=gprd_params.capnp=. Its dependencies (=pycapnp=, =tomli=, =rich=) are
+declared in the script header for =uv=. Run it from =schema/=, where the
+schema file sits, and start from =schema/config.toml=:
 
-** Schema
-
-The parameter schema is defined in ~schema/gprd_params.capnp~. It provides a
-structured, versioned replacement for the legacy text-based ~input.dat~ format.
-
-Key struct hierarchy:
-
-| Struct | Purpose |
-|---+---|
-| ~InputParameters~ | Top-level container for all dimer parameters |
-| ~GprModel~ | GP hyperparameters (sigma2, magnSigma2, prior) |
-| ~ConvergenceCriteria~ | Force thresholds and rotation angles |
-| ~IterationControl~ | Outer/inner iteration limits |
-| ~HyperparameterOptimization~ | SCG or ADAM optimizer settings (union) |
-| ~EarlyStopping~ | Distance metric thresholds |
-| ~Pruning~ | Removed; struct accepted for compat, ignored |
-| ~Debug~ | Output file paths and verbosity |
-
-** Generating Binary Parameters
-
-Use the Python generator to convert a TOML config to binary Cap'n Proto:
-
-#+begin_src bash
+#+begin_src bash :eval no :why needs-uv-and-network
 cd schema
-uv run gen_capnp_params.py config.toml ../input/capnp_params.bin
+uv run gen_capnp_params.py config.toml dimer_params.bin
 #+end_src
 
-** Loading Parameters (C++)
+The script logs =Successfully created 'dimer_params.bin'.= and writes the
+file. The TOML tables it reads are =cellDimensions=, =[runSelector]=,
+=[problem]= (with =[problem.paramTrans]=, =[problem.initialRotations]= and
+=[problem.relaxation]=), =[gpr]=, =[early_stopping]=, =[pruning]=,
+=[debug]=, =[linearAlgebra]= and =[optimizer]=. A table that is absent
+leaves its fields at the Cap'n Proto defaults. The key names follow the
+schema field names (camel case), except in =[early_stopping]=, which uses
+snake case (=dist_metric=, =use_adaptive_threshold=, =half_life=).
+=schema/config.toml= shows the key names and, in comments, the name of the
+internal parameter that several of them set.
 
-The ~CapnProtoManager~ uses memory-mapped I/O for zero-copy deserialization:
+The schema's top-level struct is =InputParameters=. Its sub-structs are:
 
-#+begin_src cpp
+| Struct                       | Holds                                                         |
+|------------------------------+---------------------------------------------------------------|
+| =problem= (a group)          | Dimer separation, the rotation and translation optimizers, the final force criterion, the initial-rotation and relaxation controls (=RelaxationControl=: outer, inner and rotation iteration limits) |
+| =GprModel=                   | =gpSigma2=, =jitterSigma2=, =noiseSigma2=, the prior (=mu=, =nu=, =s2=) and the profiling switches |
+| =HyperparameterOptimization= | The hyperparameter optimizer: =scg= or =adam=, with =checkDerivative=, =maxIter=, =tolFunc=, =tolSol= and a union of the options of the chosen one |
+| =EarlyStopping=              | The distance metric (=max1DLog=, =rmsd=, =emd=) and the trust-threshold settings |
+| =Pruning=                    | =usePrune=, =pruneBegin=, =pruneNVals=, =pruneThreshold=      |
+| =Debug=                      | Report and debug levels, debug output paths                    |
+| =LinearAlgebra=              | ScaLAPACK block size and process rows, CUTLASS plugin path     |
+| =RunSelector=                | =iDist=, =iRun= and the separation list =sepDists=             |
+
+* Load the file
+
+Build with Cap'n Proto support, then pass the file to =gprd= with
+=--config=:
+
+#+begin_src bash :eval no :why needs-capnp-build
+meson setup builddir -Duse_capnp=true
+meson compile -C builddir
+gprd --pos pos.con --config dimer_params.bin
+#+end_src
+
+=-Duse_capnp=true= needs the =capnproto= package; =pixi.toml= lists it as a
+dependency. A =gprd= built without it refuses a =.bin= configuration with
+=is a binary Cap'n Proto config and requires building with
+-Duse_capnp=true=. The other =gprd= options are in the
+[[file:../reference/cli_reference_gprd.org][gprd command-line reference]].
+
+In C++, =gpr::io::loadParametersFromCapnp= from
+=managers/io/CapnProtoManager.h= is the loader. It maps the file read-only
+with =mmap=, reads the message with =capnp::FlatArrayMessageReader=, and
+copies the fields into a =gpr::InputParameters=. It throws
+=std::runtime_error= when the file cannot be opened, is empty, or cannot be
+mapped.
+
+#+begin_src cpp :eval no :why fragment
 #include "managers/io/CapnProtoManager.h"
 
 gpr::InputParameters params;
-gpr::io::loadParametersFromCapnp("input/capnp_params.bin", params);
+gpr::io::loadParametersFromCapnp("dimer_params.bin", params);
 #+end_src
 
-This ~mmap~-based approach avoids parsing overhead and is suitable for
-high-throughput parameter sweeps.
+* Wrap a potential in C++
 
-** Build Configuration
+=pot::PotentialWrapper= (=gpr/potentials/PotentialWrapper.h=) is a
+type-erased wrapper that the searches call to evaluate energy and forces.
+Its basic callable is =ForceFn=:
 
-#+begin_src bash
-meson setup builddir -Duse_capnp=true
-#+end_src
-
-Requires the ~capnproto~ package (available in pixi/conda-forge).
-
-* Potential Evaluation via rgpot
-
-** PotentialWrapper
-
-~PotentialWrapper~ is a type-erased interface for potential energy evaluation.
-It wraps any callable with the signature:
-
-#+begin_src cpp
+#+begin_src cpp :eval no :why fragment
 void(long N, const double* R, const int* atomicNrs,
      double* F, double* U, double* variance, const double* box)
 #+end_src
 
-** Factory Methods
+=R= and =F= hold 3N values atom by atom, =atomicNrs= holds N atomic
+numbers, =U= receives the energy, and =box= is a 3x3 cell, row-major. The
+wrapper passes the =variance= slot on as the energy-noise channel
+(=energy_noise_rms=). The header defines more callable types. A batch setter adds a batch
+form to a wrapper that already has the single-system form:
 
-*** From rgpot potentials
+| Callable                         | Differs from =ForceFn= by                         | Built with                                     |
+|----------------------------------+---------------------------------------------------+------------------------------------------------|
+| =ForceFn=                        | the basic form                                    | =PotentialWrapper(fn)=                          |
+| =ForceWithUncertaintyFn=         | separate =energy_noise_rms= and =force_noise_rms= | =PotentialWrapper::from_force_with_uncertainty= |
+| =ForceBatchFn=                   | B same-composition systems per call, one shared box | =setForceBatch(fn)=                            |
+| =ForceBatchWithForceNoiseFn=     | a batch with force noise and zero energy noise    | =setForceBatch(fn)=                            |
+| =ForceBatchWithUncertaintyFn=    | a batch with both noise arrays                    | =setForceBatchWithUncertainty(fn)=             |
 
-#+begin_src cpp
+The C API has the same two single-system forms:
+=gpr_potential_from_force= (a =gpr_force_fn=) and
+=gpr_potential_from_force_with_uncertainty= (a
+=gpr_force_with_uncertainty_fn=). Destroy the handle with
+=gpr_potential_destroy=. The [[file:../reference/bindings/c.org][C API]] page
+covers the handle rules.
+
+** From an rgpot potential
+
+=PotentialWrapper::from_rgpot= adapts an rgpot potential, which takes an
+=AtomMatrix= of positions, the atom types and a cell, and returns
+=(energy, forces)= or the same followed by one or two noise RMS values. The
+factory converts between that layout and the flat arrays above. It has
+three forms: one that takes a reference to the potential, one that takes a
+=std::shared_ptr= (use it when the wrapper outlives the potential's scope),
+and a C++-only overload for a =std::shared_ptr<rgpot::PotentialBase>=.
+
+#+begin_src cpp :eval no :why fragment
 #include "gpr/potentials/PotentialWrapper.h"
-#include "rgpot/CuH2/CuH2Pot.hpp"
 
-rgpot::CuH2Pot cuh2;
-auto potential = pot::PotentialWrapper::from_rgpot(cuh2);
+// pot is any rgpot potential object
+auto wrapper = pot::PotentialWrapper::from_rgpot(pot);
 #+end_src
 
-The factory handles array layout conversion between the legacy flat-array
-interface and rgpot's ~AtomMatrix~ format.
+rgpot does not publish nanobind types, so a C caller cannot name an rgpot
+class. A C caller implements the same contract with
+=gpr_potential_from_force_with_uncertainty=.
 
-*** From Python rgpot-style callables
+* Wrap a potential in Python
 
-rgpot does not publish nanobind types. C++ callers wrap
-~rgpot::PotentialBase~ with the C++-only
-~PotentialWrapper::from_rgpot(std::shared_ptr<rgpot::PotentialBase>)~
-(or the templated ~RgPot~ / ~shared_ptr<RgPot>~ overloads). Python
-~from_rgpot~ accepts a bound ~PotentialBase~ or a callable with the
-same ~operator()~ signature:
+The Python package has the same wrapper. A /write-in-place/ callable takes
+=positions= (shape =(N, 3)=), =atomic_numbers=, =forces= (shape =(N, 3)=,
+writable) and =box= (shape =(3, 3)=), writes the forces into =forces= and
+returns the energy. =PotentialWrapper.force= then returns
+=(energy, forces)=:
 
-#+begin_src python
-from gpr_optim import PotentialWrapper, from_rgpot
-
-def rgpot_style(positions, atomic_numbers, cell):
-    forces = -0.1 * positions
-    return float(0.05 * np.sum(positions**2)), forces
-
-pot = PotentialWrapper.from_rgpot(rgpot_style)
-# or: pot = from_rgpot(rgpot_style)
-#+end_src
-
-The callable may also return ~(energy, forces, energy_noise_rms)~ or
-~(energy, forces, energy_noise_rms, force_noise_rms)~.
-
-C callers cannot name rgpot C++ types either. Use
-~gpr_potential_from_force_with_uncertainty~ with a
-~gpr_force_with_uncertainty_fn~ callback; that factory is the C ABI
-for ~PotentialWrapper::from_force_with_uncertainty~, which is what
-~from_rgpot~ uses after layout conversion.
-
-*** From Python write-in-place callables
-
-#+begin_src python
+#+begin_src python :requires gpr_optim,numpy
+import numpy as np
 from gpr_optim import PotentialWrapper
 
 def my_potential(positions, atomic_numbers, forces, box):
-    # positions: (N, 3), forces: (N, 3) writable, box: (3, 3)
     forces[:] = -0.1 * positions
     return float(0.05 * np.sum(positions**2))
 
 pot = PotentialWrapper(my_potential)
+positions = np.arange(6, dtype=np.float64).reshape(2, 3)
+atomic_numbers = np.ones(2, dtype=np.int32)
+box = 10.0 * np.eye(3)
+energy, forces = pot.force(positions, atomic_numbers, box)
+assert np.isclose(energy, 0.05 * np.sum(positions**2))
+assert np.allclose(forces, -0.1 * positions)
 #+end_src
 
-*** From ASE calculators
+An rgpot-style callable takes =positions=, =atomic_numbers= and =cell=
+and returns =(energy, forces)=, =(energy, forces, energy_noise_rms)= or
+=(energy, forces, energy_noise_rms, force_noise_rms)=. Wrap it with
+=PotentialWrapper.from_rgpot=, or the module-level =from_rgpot=, which does
+the same. =force_with_uncertainty= returns the four values, with 0.0 for a
+noise channel the callable did not give:
 
-#+begin_src python
-from ase.calculators.emt import EMT
+#+begin_src python :requires gpr_optim,numpy
+import numpy as np
+from gpr_optim import PotentialWrapper, from_rgpot
+
+def rgpot_style(positions, atomic_numbers, cell):
+    forces = -0.1 * np.asarray(positions)
+    return float(0.05 * np.sum(np.asarray(positions) ** 2)), forces, 0.125
+
+pot = PotentialWrapper.from_rgpot(rgpot_style)    # or from_rgpot(rgpot_style)
+positions = np.arange(6, dtype=np.float64).reshape(2, 3)
+atomic_numbers = np.ones(2, dtype=np.int32)
+box = 10.0 * np.eye(3)
+energy, forces, energy_rms, force_rms = pot.force_with_uncertainty(
+    positions, atomic_numbers, box)
+assert energy_rms == 0.125 and force_rms == 0.0
+#+end_src
+
+=gpr_optim.ase_potential(atoms)= turns an ASE =Atoms= object that has a
+calculator into a write-in-place callable. On every call it overwrites the
+positions of =atoms=, and the cell when the box passed in is not all zeros.
+It raises =ImportError= without ASE and =ValueError= for an =Atoms= object
+without a calculator.
+
+#+begin_src python :requires gpr_optim,numpy,ase
+import numpy as np
 from ase.build import bulk
-from gpr_optim import ase_potential
+from ase.calculators.emt import EMT
+from gpr_optim import PotentialWrapper, ase_potential
 
 atoms = bulk("Cu", "fcc", a=3.6, cubic=True)
 atoms.calc = EMT()
-pot_fn = ase_potential(atoms)
+pot = PotentialWrapper(ase_potential(atoms))
+energy, forces = pot.force(atoms.get_positions(),
+                           atoms.get_atomic_numbers().astype(np.int32),
+                           np.array(atoms.cell))
+assert forces.shape == (len(atoms), 3)
 #+end_src
 
-** RPC Client (Planned)
+* Remote potentials
 
-The ~from_rpc_client()~ factory method is reserved for future integration with
-rgpot's Cap'n Proto RPC server, enabling remote potential evaluation for
-distributed computing workflows.
-
-* Comparison
-
-| Feature | Text input | Cap'n Proto | rgpot local | rgpot RPC |
-|---+---+---+---+---|
-| Parameters | Yes | Yes | N/A | N/A |
-| Potentials | N/A | N/A | Yes | Planned |
-| Zero-copy | No | Yes | N/A | N/A |
-| Versioned schema | No | Yes | N/A | N/A |
-| Python support | N/A | Via generator | Via nanobind | N/A |
+=PotentialWrapper::from_rpc_client(PotClient*)= is declared in
+=gpr/potentials/PotentialWrapper.h= when the library is built with
+=USE_CAPNP=. No source file defines it, so a call fails at link time.
+Neither driver has an option that connects to a potential server. To use a
+potential that runs elsewhere today, write a callback that talks to it and
+pass that callback to one of the wrappers above.

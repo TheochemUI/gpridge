@@ -1,34 +1,111 @@
 #+TITLE: C API
-#+OPTIONS: toc:nil num:nil
+#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
 
 #+begin_export rst
 C API
 =====
 #+end_export
 
-The C API is one header, =gpr/capi/gpr_optim_c.h=, and the shared library
-=libgpr_optim=. It runs the dimer, NEB, GP-accelerated NEB, OCINEB and
-minimizer searches with a C callback as the oracle, and exposes the GP
-model for direct training and prediction.
+The C API is the header =gpr/capi/gpr_optim_c.h= and the shared library
+=libgpr_optim=. It has three tiers. Tier 1 runs the dimer, NEB,
+GP-accelerated NEB, local-band, periodic-band, OCINEB and minimizer
+searches with a C callback as the oracle. Tier 2 trains a Gaussian process
+or Student-t process and predicts from it. Tier 3 holds three analytical
+test potentials. The header compiles as C99 and as C++, and
+=abi/gpr_optim_c.symbols= lists every function it exports.
 
-* Tutorial: a Muller-Brown band in C
+The page gives two complete examples, then the reference for the shared
+conventions (ownership, errors, threads, versioning) and for each group of
+functions. The generated declaration reference for every function and
+struct is in the Doxygen pages:
 
-Build gpridge with Meson and install it (=meson install -C build=), then
-compile the example below. The pkg-config file adds the include path and
-the library.
+#+begin_export rst
+:doc:`C and C++ API reference </api/index>`
+#+end_export
 
-#+INCLUDE: "../../../../examples/capi_neb_muller_brown.c" src c
+The library converts no units. The header states the default of each
+configuration field next to it, and the periodic-band record states its
+lengths in Angstrom and its force in eV/Angstrom.
 
-#+begin_src bash
+* Example: a Muller-Brown band in C
+
+The program below runs a nudged elastic band between two minima of the
+Muller-Brown surface, with the surface as the oracle. The oracle receives
+the coordinates and writes the energy and the gradient; the Muller-Brown
+energy and coordinates are dimensionless. The same file is
+=examples/capi_neb_muller_brown.c=, which the test suite builds and runs
+as =example_capi_neb_muller_brown=.
+
+#+begin_src c :expect "converged 1 after [0-9]+ oracle calls, barrier 10[0-9]\\."
+#include <gpr/capi/gpr_optim_c.h>
+#include <stdio.h>
+
+/* The oracle: energy and gradient at x. A failed evaluation would write a
+ * non-finite energy; the search then rejects that trial. */
+static void oracle(int n_coords, const double* x, double* energy,
+                   double* gradient, void* user_data)
+{
+    int* calls = (int*)user_data;
+    (void)n_coords;
+    ++*calls;
+    gpr_potential_muller_brown(x, energy, gradient);
+}
+
+int main(void)
+{
+    const double reactant[2] = {-0.558224, 1.441726};
+    const double product[2] = {0.623499, 0.028038};
+    double energies[9];
+    int calls = 0;
+    int i;
+    gpr_neb_config_t config;
+    gpr_neb_t path;
+
+    if (GPR_ABI_CHECK() != GPR_SUCCESS) {
+        fprintf(stderr, "%s\n", gpr_last_error());
+        return 1;
+    }
+    printf("gpr_optim %s, linear algebra: %s (%s)\n", gpr_version(),
+           gpr_backend_name(), gpr_linalg_mode());
+
+    config = gpr_neb_config_defaults();
+    config.mode = GPR_NEB_STANDARD;
+    config.verbose = 0;
+    config.max_outer_iter = 400;
+    config.conv_tol = 0.5;
+
+    path = gpr_neb_search(oracle, &calls, reactant, product, 2, 7, &config);
+    if (!path) {
+        fprintf(stderr, "NEB failed (%s): %s\n",
+                gpr_status_name(gpr_last_status()), gpr_last_error());
+        return 1;
+    }
+    gpr_neb_result_all_energies(path, energies, 9);
+    for (i = 0; i < gpr_neb_result_n_images(path); ++i)
+        printf("image %d  E = %9.3f\n", i, energies[i]);
+    printf("converged %d after %d oracle calls, barrier %.2f\n",
+           gpr_neb_result_converged(path), calls, gpr_neb_result_barrier(path));
+    gpr_neb_result_destroy(path);
+    return 0;
+}
+#+end_src
+
+To build it against an installed library, use the pkg-config file, which
+supplies the include path and the library:
+
+#+begin_src bash :eval no :why needs-install
 cc examples/capi_neb_muller_brown.c $(pkg-config --cflags --libs gpr_optim) -lm
 ./a.out
 #+end_src
 
-The program prints the version and the linear-algebra backend, one line
-per image, and the barrier. On the default Eigen build of 0.5.2:
+The first line shows the installed library version, the linear-algebra
+backend and the linear-algebra mode. The band has seven intermediate
+images and two endpoints, so nine energies follow, then the convergence
+flag, the number of oracle calls and the barrier. On the default Eigen
+build the output has this form:
 
 #+begin_example
-gpr_optim 0.5.2, linear algebra: eigen (reproducible)
+gpr_optim X.Y.Z, linear algebra: eigen (reproducible)
 image 0  E =  -146.700
 image 1  E =   -93.589
 image 2  E =   -40.665
@@ -41,12 +118,143 @@ image 8  E =  -108.167
 converged 1 after 163 oracle calls, barrier 106.03
 #+end_example
 
-Image 2 sits on the saddle near (-0.82, 0.62), at -40.66, so the barrier
-above minimum A (-146.70) is 106.03; image 5 lies next to the intermediate
-minimum near (-0.05, 0.47), at -80.77. The same file builds and runs in the test suite as
-=example_capi_neb_muller_brown=.
+The listing is the output of the block above on the Eigen build; the
+number of oracle calls and the last digits of the energies can differ on
+another backend. The block asserts only that the band converged with a
+barrier near 106. Image 2 sits on the saddle near (-0.82, 0.62), at -40.66,
+so the barrier above minimum A (-146.70) is 106.03. Image 5 lies next to
+the intermediate minimum near (-0.05, 0.47), at -80.77.
 
-* Local band
+* Example: a GP model in C
+
+The Tier 2 functions train a Gaussian process on energies and gradients
+and predict from it. The program trains on six points of a Lennard-Jones
+pair (two atoms, six coordinates), predicts the energy, gradient and
+variance at a seventh separation, appends one observation with
+=gpr_model_update=, and checks the Hessian action against the Hessian. It
+asserts each claim it prints.
+
+#+begin_src c :expect "H v = Hv checked"
+#include <assert.h>
+#include <gpr/capi/gpr_optim_c.h>
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#define N_ATOMS 2
+#define N_COORDS (3 * N_ATOMS)
+#define N_OBS 6
+
+/* Energy and gradient of a Lennard-Jones pair at the given separation. */
+static void lj_pair(double separation, double* r, double* energy, double* g)
+{
+    memset(r, 0, N_COORDS * sizeof *r);
+    r[3] = separation;
+    gpr_potential_lj(r, N_ATOMS, 1.0, 1.0, energy, g);
+}
+
+int main(void)
+{
+    const double separations[N_OBS] = {0.95, 1.05, 1.15, 1.3, 1.5, 1.8};
+    double R[N_OBS * N_COORDS], E[N_OBS], G[N_OBS * N_COORDS];
+    double query[N_COORDS], g_exact[N_COORDS], e_exact;
+    double e_pred, g_pred[N_COORDS], var_e, var_g[N_COORDS];
+    double var_inside, var_far;
+    gpr_atoms_t atoms;
+    gpr_model_t model;
+    gpr_model_config_t config;
+    int i;
+
+    if (GPR_ABI_CHECK() != GPR_SUCCESS) return 1;
+
+    for (i = 0; i < N_OBS; ++i)
+        lj_pair(separations[i], R + i * N_COORDS, E + i, G + i * N_COORDS);
+
+    atoms = gpr_atoms_create_simple(N_ATOMS);
+    model = gpr_model_create(GPR_MODEL_GP);
+    if (!atoms || !model) {
+        fprintf(stderr, "%s\n", gpr_last_error_message());
+        return 1;
+    }
+    config = gpr_model_config_defaults();
+    config.report_level = 0;
+    if (gpr_model_init(model, &config, atoms) != GPR_SUCCESS ||
+        gpr_model_train(model, R, E, G, N_OBS, N_COORDS) != GPR_SUCCESS) {
+        fprintf(stderr, "%s\n", gpr_last_error_message());
+        return 1;
+    }
+    printf("observations %d, lengthscales %d, fit stop: %s\n",
+           gpr_model_n_observations(model), gpr_model_n_lengthscales(model),
+           gpr_model_fit_stop_reason(model));
+
+    lj_pair(1.2, query, &e_exact, g_exact);
+    gpr_model_predict(model, query, &e_pred, g_pred, N_COORDS);
+    gpr_model_predict_variance(model, query, &var_inside, var_g, N_COORDS);
+    printf("E exact %.5f predicted %.5f variance %.2e\n", e_exact, e_pred,
+           var_inside);
+    printf("dE/dx2 exact %.5f predicted %.5f\n", g_exact[3], g_pred[3]);
+    assert(fabs(e_pred - e_exact) < 1e-2);
+
+    lj_pair(3.0, query, &e_exact, g_exact);
+    gpr_model_predict_variance(model, query, &var_far, var_g, N_COORDS);
+    printf("variance at separation 3.0: %.2e\n", var_far);
+    assert(var_far > var_inside);
+
+    lj_pair(1.2, query, &e_exact, g_exact);
+    if (gpr_model_update(model, query, &e_exact, g_exact, 1, N_COORDS) !=
+        GPR_SUCCESS) {
+        fprintf(stderr, "%s\n", gpr_last_error_message());
+        return 1;
+    }
+    gpr_model_predict_full(model, query, &e_pred, g_pred, &var_e, var_g,
+                           N_COORDS);
+    printf("after update: %d observations, variance at 1.2 %.2e\n",
+           gpr_model_n_observations(model), var_e);
+    assert(var_e < var_inside);
+
+    {
+        double H[N_COORDS * N_COORDS], v[N_COORDS], Hv[N_COORDS], dot;
+        int j;
+        for (i = 0; i < N_COORDS; ++i) v[i] = (i == 3) ? 1.0 : 0.0;
+        if (gpr_model_predict_hessian(model, query, H, N_COORDS) !=
+                GPR_SUCCESS ||
+            gpr_model_predict_hessian_action(model, query, v, Hv, N_COORDS) !=
+                GPR_SUCCESS) {
+            fprintf(stderr, "%s\n", gpr_last_error_message());
+            return 1;
+        }
+        for (i = 0; i < N_COORDS; ++i) {
+            dot = 0.0;
+            for (j = 0; j < N_COORDS; ++j) dot += H[i * N_COORDS + j] * v[j];
+            assert(fabs(dot - Hv[i]) < 1e-8);
+        }
+        printf("d2E/dx2^2 %.3f (H v = Hv checked)\n", H[3 * N_COORDS + 3]);
+    }
+
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+    return 0;
+}
+#+end_src
+
+A run prints the lines below. The energy prediction at separation 1.2 is
+within 0.01 of the exact value (the assertion), the variance grows far
+from the data, and the extra observation lowers the variance at its own
+point. The values come from this program on the Eigen build.
+
+#+begin_example
+observations 6, lengthscales 1, fit stop: library
+E exact -0.89097 predicted -0.89223 variance 2.52e-06
+dE/dx2 exact 2.21169 predicted 2.24501
+variance at separation 3.0: 1.94e+00
+after update: 7 observations, variance at 1.2 1.89e-06
+d2E/dx2^2 9.526 (H v = Hv checked)
+#+end_example
+
+The library prints a diagnostic line starting with =[hssvd]= on standard
+error during a train; it does not affect the result.
+
+* Example: a local band and a periodic band
 
 =gpr_neb_search_local= runs =GPR_NEB_GP_LOCAL=. The result is the same
 opaque handle as the other band entries. A failure returns =NULL= and
@@ -59,8 +267,6 @@ local knobs. The band report's =certified=, =index= and
 #+INCLUDE: "../../../../examples/capi_local_band.c" src c
 
 The suite builds and runs this program as =example_capi_local_band=.
-
-* Periodic band
 
 =gpr_neb_search_periodic= is that local band on a slab: uniform springs, a
 linear path, and the whole band under the force tolerance, which is how
@@ -76,40 +282,187 @@ The suite builds and runs this program as =example_capi_periodic_band=.
 
 * Reference
 
+** Conventions
+
+- Arrays are flat and row-major. A coordinate vector for \(N\) atoms is
+  =[x1, y1, z1, x2, ...]= with \(3N\) entries. A set of \(n\) observations is
+  an \(n \times\) =n_coords= array, one row per observation.
+- =n_coords= is three times the number of moving atoms. =gpr_model_train=
+  checks it against the atoms handle: a mismatch is =GPR_ERR_INVALID_ARG=
+  with the message "n_coords must equal three times the moving atom
+  count". The other model functions check it against the value of the
+  training call.
+- In =gpr_atoms_config_t=, =atom_types= holds dense type indices (0, 1, ...)
+  that are smaller than =n_atoms_total=; atomic numbers belong in
+  =atomic_nrs=. An index that is negative or not below =n_atoms_total= is
+  rejected with =GPR_ERR_INVALID_ARG=.
+- A gradient callback (=gpr_oracle_fn=) writes the energy and the
+  /gradient/. A force callback (=gpr_force_fn=, =gpr_force_with_uncertainty_fn=)
+  writes the /force/ and also receives the atomic numbers and the cell.
+- Handles are opaque pointers: =gpr_model_t=, =gpr_atoms_t=, =gpr_neb_t= and
+  =gpr_potential_t=. In Fortran they are =type(c_ptr)=.
+
+** Ownership and lifecycle
+
+Each constructor has a matching destroy call that accepts =NULL=.
+
+| Created by                                   | Destroyed by             |
+|----------------------------------------------+--------------------------|
+| =gpr_atoms_create=, =gpr_atoms_create_simple= | =gpr_atoms_destroy=      |
+| =gpr_model_create=                           | =gpr_model_destroy=      |
+| =gpr_potential_from_force=, =gpr_potential_from_force_with_uncertainty= | =gpr_potential_destroy= |
+| any NEB search entry point                   | =gpr_neb_result_destroy= |
+
+Outputs are caller-allocated arrays whose sizes the header states. The
+library copies what it keeps: =gpr_model_init= copies the atoms
+descriptor, and =gpr_model_train= and =gpr_model_update= copy the
+observations, so the caller may free its arrays after the call. A
+=gpr_atoms_config_t= passed to =gpr_atoms_create= is read during that call;
+its =is_frozen= and =atom_types= arrays belong to the caller.
+=gpr_atoms_simple(n)= returns the descriptor for =n= identical moving atoms
+with one pair type, and =gpr_atoms_create_simple(n)= creates the handle from it.
+
+A GP model goes through these steps: created, initialised
+(=gpr_model_init=, which can be called again to reconfigure and leaves the
+model untrained), trained (=gpr_model_train=, which replaces the training
+data) and updated (=gpr_model_update=, which appends observations and
+optimises the hyperparameters again on the whole set; it is not a rank-one
+update of the factorisation). A call out of order returns
+=GPR_ERR_INVALID_ARG= (train before init) or =GPR_ERR_NOT_TRAINED=
+(predict or update before train).
+
 ** Errors
 
-Every =int= function returns =GPR_SUCCESS= (0) or a negative status; a
-constructor returns =NULL=. A failing call leaves a message in
-=gpr_last_error_message()= (the same string as =gpr_last_error()=) and
-its status in =gpr_last_status()=, both
-thread-local, so a =NULL= from =gpr_neb_search= still says why. No call
-aborts the process: C++ exceptions stop at the boundary.
+A function whose result is a status returns =GPR_SUCCESS= (0) or a
+negative code, and a constructor returns =NULL=. The accessors that return
+a count, a flag or a rank return that value instead: =gpr_atoms_n_moving=,
+=gpr_atoms_n_pairtypes=, =gpr_model_n_observations=,
+=gpr_model_n_lengthscales=, =gpr_model_fit_iterations=,
+=gpr_neb_result_converged=, =gpr_neb_result_n_images=,
+=gpr_neb_result_oracle_calls=, =gpr_neb_result_outer_iterations=,
+=gpr_neb_result_max_energy_image=, =gpr_backend_requires_mpi=, =gpr_mpi_initialized=, =gpr_mpi_world_rank=,
+=gpr_mpi_world_size=, =gpr_omp_max_threads=, =gpr_training_product_configured=.
 
-| Status                  | Meaning                                                   |
-|-------------------------+-----------------------------------------------------------|
-| =GPR_ERR_NULL_HANDLE=   | A handle argument is =NULL=                               |
-| =GPR_ERR_INVALID_ARG=   | A pointer, size or value is out of range                  |
-| =GPR_ERR_NOT_TRAINED=   | The model has no training data                            |
-| =GPR_ERR_ALLOC=         | Memory allocation failed                                  |
-| =GPR_ERR_SIZE_LIMIT=    | The problem exceeds an index limit (LP64 ScaLAPACK, MKL)   |
-| =GPR_ERR_ORACLE=        | The oracle failed past the bound the search tolerates     |
-| =GPR_ERR_UNSUPPORTED=   | A feature, library, provider or CPU extension is missing  |
-| =GPR_ERR_ABI=           | Header and library ABI versions disagree                  |
-| =GPR_ERR_INTERNAL=      | Any other failure; the message names it                   |
+A status-returning call clears the thread's message and status at entry,
+so after a failure =gpr_last_error_message()= (the same string as
+=gpr_last_error()=) and =gpr_last_status()= describe that failure until the
+next such call. A =NULL= from a constructor leaves its reason the same way.
+Both are thread-local. No call aborts the process: C++ exceptions stop at
+the boundary and become a status.
 
-=gpr_status_name(status)= gives the name, =gpr_last_error_copy(buf, n)=
-copies the message into a caller buffer with =snprintf= semantics.
+| Status                  | Value | Meaning                                                   |
+|-------------------------+-------+-----------------------------------------------------------|
+| =GPR_SUCCESS=           | 0     | The call succeeded                                        |
+| =GPR_ERR_NULL_HANDLE=   | -1    | A handle argument is =NULL=                               |
+| =GPR_ERR_INVALID_ARG=   | -2    | A pointer, size or value is out of range                  |
+| =GPR_ERR_NOT_TRAINED=   | -3    | The model has no training data                            |
+| =GPR_ERR_ALLOC=         | -4    | Memory allocation failed                                  |
+| =GPR_ERR_CHOLESKY=      | -5    | Reserved: no function returns it                          |
+| =GPR_ERR_OPTIMIZER=     | -6    | Reserved: no function returns it                          |
+| =GPR_ERR_NOT_CONVERGED= | -7    | Reserved: no function returns it                          |
+| =GPR_ERR_SIZE_LIMIT=    | -8    | The problem exceeds an index limit (LP64 ScaLAPACK, MKL)  |
+| =GPR_ERR_ORACLE=        | -9    | The oracle failed past the bound the search tolerates     |
+| =GPR_ERR_UNSUPPORTED=   | -10   | A feature, library, provider or CPU extension is missing  |
+| =GPR_ERR_ABI=           | -11   | Header and library ABI versions disagree                  |
+| =GPR_ERR_INTERNAL=      | -99   | Any other failure; the message names it                   |
+
+The three reserved codes are defined so that a caller can switch on them;
+the library never returns them today. =gpr_status_name(status)= gives the
+name of a code. =gpr_last_error_copy(buf, n)= copies the message into a
+caller buffer with =snprintf= semantics: the copy is terminated when
+=n > 0=, and a return value of at least =n= means it was cut.
+
+The program below runs each of these on the library. It asserts what it
+prints.
+
+#+begin_src c :expect "GPR_ERR_ORACLE after 3 oracle calls"
+#include <assert.h>
+#include <gpr/capi/gpr_optim_c.h>
+#include <math.h>
+#include <stdio.h>
+
+typedef struct {
+    int calls;
+    gpr_lj_params_t lj;
+} flaky_state;
+
+/* A Lennard-Jones oracle that fails on its third call. */
+static void flaky(int n_coords, const double* x, double* energy,
+                  double* gradient, void* user_data)
+{
+    flaky_state* state = (flaky_state*)user_data;
+    gpr_oracle_lj(n_coords, x, energy, gradient, &state->lj);
+    if (++state->calls == 3) *energy = NAN;
+}
+
+int main(void)
+{
+    char copy[64];
+    size_t length;
+    int status, converged, n_calls;
+    flaky_state state = {0, {2, 1.0, 1.0}};
+    const double r0[6] = {0, 0, 0, 0, 0, 1.3};
+    double r_final[6], e_final, g_final[6];
+    gpr_atoms_t atoms;
+    gpr_minimize_config_t config;
+
+    /* A status-returning call reports through its result. */
+    status = gpr_model_train(NULL, NULL, NULL, NULL, 0, 0);
+    printf("%s (%d): %s\n", gpr_status_name(status), status,
+           gpr_last_error_message());
+    assert(status == GPR_ERR_NULL_HANDLE);
+    assert(gpr_last_status() == status);
+
+    /* A constructor returns NULL and leaves its reason in the same place. */
+    atoms = gpr_atoms_create(NULL);
+    printf("gpr_atoms_create(NULL): %s, %s\n", atoms ? "handle" : "NULL",
+           gpr_status_name(gpr_last_status()));
+    assert(atoms == NULL && gpr_last_status() == GPR_ERR_INVALID_ARG);
+
+    /* The copy is cut to the buffer and always terminated. */
+    length = gpr_last_error_copy(copy, 16);
+    printf("message length %zu, copied \"%s\"\n", length, copy);
+    assert(length > 15);
+
+    /* The next call that returns a status clears message and status. */
+    atoms = gpr_atoms_create_simple(2);
+    assert(atoms != NULL && gpr_last_status() == GPR_SUCCESS);
+    assert(gpr_last_error_message()[0] == '\0');
+
+    /* gpr_minimize stops at the first failed evaluation. */
+    config = gpr_minimize_config_defaults();
+    status = gpr_minimize(flaky, &state, r0, 6, atoms, &config, r_final,
+                          &e_final, g_final, &converged, &n_calls);
+    printf("gpr_minimize: %s after %d oracle calls\n",
+           gpr_status_name(status), state.calls);
+    assert(status == GPR_ERR_ORACLE && state.calls == 3);
+
+    gpr_atoms_destroy(atoms);
+    return 0;
+}
+#+end_src
 
 ** Oracle failures
 
 A callback reports a failed evaluation by writing a non-finite energy or
-force. The dimer and NEB searches treat it as a rejected trial: no
-training row, a shorter next step. More than eight consecutive failures,
-or a failure the search cannot step around (an endpoint or an image of the initial band, which have no
-measured state to fall back to), returns
-=GPR_ERR_ORACLE=. =gpr_minimize= has no rejected-trial path and returns
-=GPR_ERR_ORACLE= at the first failure. A call to =gpr_potential_force= on
-a handle whose callback fails returns =GPR_ERR_ORACLE= as well.
+any non-finite force or gradient component. The dimer and NEB searches
+treat it as a rejected trial: no training row, a shorter next step. More
+than eight consecutive failures, or a failure the search cannot step
+around (an endpoint or an image of the initial band, which have no
+measured state to fall back to), returns =GPR_ERR_ORACLE=. =gpr_minimize=
+has no rejected-trial path and returns =GPR_ERR_ORACLE= at the first
+failure, as the program above shows. A call to =gpr_potential_force= on a
+handle whose callback fails returns =GPR_ERR_ORACLE= as well.
+
+** Threads
+
+A handle is used by one thread at a time; distinct handles may be used
+from different threads at once. The error message and status are
+thread-local. The runtime configuration calls (Runtime configuration
+below) are process-wide: make them before a search starts and not while
+one runs. The oracle of a search may run on a thread other than the
+caller's, so a callback keeps its state behind =user_data= and does not
+use thread-local state of the calling thread.
 
 ** Searches
 
@@ -125,19 +478,58 @@ a handle whose callback fails returns =GPR_ERR_ORACLE= as well.
 | =gpr_minimize=              | =gpr_oracle_fn=       | final point, converged flag, calls          |
 
 A dimer search that stops without meeting the force criterion returns
-=GPR_SUCCESS= with =converged= 0; =stop= says why (=GPR_DIMER_STOP_*=). The
-report is versioned by size: set =report.struct_size = sizeof report=. Its
-=max_oracle_calls= field is read as a budget before the search starts.
+=GPR_SUCCESS= with =converged= 0; =stop= says why (=GPR_DIMER_STOP_*=).
 =gpr_potential_from_force= turns a =gpr_force_fn= into a potential handle
 for the report entry point.
 
+The dimer entry points take a =gpr_dimer_config_t=. =gpr_dimer_config_defaults()=
+returns one with the library defaults, which you then edit; its
+=es_use_adaptive_threshold= field (default 0) selects a fixed EMD trust
+threshold (=es_threshold=, default 1.2) or the adaptive one
+(=es_t_min=, =es_delta_explore=, =es_half_life=, =es_adaptive_A= and
+=es_adaptive_floor=).
+
+=gpr_potential_force= evaluates a potential handle once and writes the
+force and the energy. =gpr_potential_force_with_uncertainty= does the same
+and also returns =energy_noise_rms= and =force_noise_rms=; either may be
+=NULL=.
+
+=gpr_minimize= decides convergence from the gradient the GP predicts at
+the current position. =R_final= can be a point the oracle has not
+evaluated, and =E_final= and =G_final= are then GP predictions there.
+Evaluate =R_final= once with the oracle before relying on the converged
+flag, the energy or the gradient.
+
+** Reports
+
+Both report structs are versioned by size. Zero the struct, then set
+=struct_size= to =sizeof= the struct before the call; the library writes
+only the fields that fit in the size the caller gave.
+
+#+begin_src c :eval no :why fragment
+gpr_dimer_report_t report;
+memset(&report, 0, sizeof report);
+report.struct_size = sizeof report;
+report.max_oracle_calls = 200;     /* an input: the budget, 0 for none */
+#+end_src
+
+=gpr_dimer_report_t.max_oracle_calls= is read as a budget before the
+search starts. Its =certificate_step= field (ABI 1.5) is an input: a
+positive value asks the search to certify the stopped midpoint with a
+Cartesian stencil, and the report then carries =certified= and
+=n_certificate_calls=. The default 0 measures nothing beyond the force
+stop.
+
 =gpr_neb_result_convergence_status= distinguishes a band that met the
 force tolerance from one that stopped at the resolution of its model.
-=gpr_neb_result_report= fills a =gpr_neb_report_t= from any NEB result,
-versioned by =struct_size= like the dimer report: convergence, whether a
-GP ran (=gp_used=), the band's oracle calls with and without the
-validation pass, every callback evaluation (=callback_calls=),
-hyperparameter refits, both barriers and the OCINEB dimer accounting.
+=gpr_neb_result_image_positions= and =gpr_neb_result_image_energy= return
+the positions and the energy of one image, and =gpr_neb_result_all_energies=
+returns every image energy. =gpr_neb_result_report= fills a =gpr_neb_report_t=
+from any NEB result:
+convergence, whether a GP ran (=gp_used=), the band's oracle calls with and
+without the validation pass, every callback evaluation (=callback_calls=),
+hyperparameter refits, both barriers, the OCINEB dimer accounting and, from
+ABI 1.6, the index certificate (=certified=, =index=, =n_certificate_calls=).
 
 ** GP-accelerated NEB and OCINEB
 
@@ -148,7 +540,7 @@ settings, so they run the bands that need no surrogate (=GPR_NEB_STANDARD=,
 =gpr_neb_search_gp=, which adds an atoms handle and a
 =gpr_model_config_t=:
 
-#+begin_src c
+#+begin_src c :eval no :why fragment
 int is_frozen[N] = {1, 1, /* ... */ 0};     /* the last atom moves */
 gpr_atoms_config_t desc = gpr_atoms_config_defaults();
 desc.n_atoms_total = N;
@@ -160,12 +552,14 @@ config.mode = GPR_NEB_GP_OIE;
 gpr_neb_t band = gpr_neb_search_gp(oracle, &state, atoms, NULL, R_initial,
                                    R_final, 3 * N, 5, &config);
 
-gpr_neb_report_t report = {sizeof report};
+gpr_neb_report_t report;
+memset(&report, 0, sizeof report);
+report.struct_size = sizeof report;
 gpr_neb_result_report(band, &report);  /* report.gp_used == 1 */
 #+end_src
 
 The coordinates hold every atom of the handle: the oracle receives and
-returns 3 N values, frozen atoms stay at their =R_initial= positions, the
+returns \(3N\) values, frozen atoms stay at their =R_initial= positions, the
 band moves the others, and =gpr_neb_result_image_positions= returns full
 images. =atom_types= sets the kernel's pair types, frozen atoms within
 =actdist_fro= enter the kernel (0 selects 30.3 Angstrom), and atomic
@@ -182,6 +576,60 @@ from =gpr_ocineb_config_defaults()=). The suite runs all three on a
 Lennard-Jones adatom hopping between hollows of a frozen layer
 (=test_capi_gp_neb=, =test_fortran_gp_neb=): each converges on the bridge
 saddle in fewer oracle calls than plain climbing-image NEB.
+
+** GP model
+
+Tier 2 is the model of the second example. The functions group as follows.
+
+| Group            | Functions                                                                 |
+|------------------+---------------------------------------------------------------------------|
+| Lifecycle        | =gpr_model_create=, =gpr_model_init=, =gpr_model_destroy=, =gpr_model_type= |
+| Training         | =gpr_model_train=, =gpr_model_update=, =gpr_model_fit_iterations=, =gpr_model_fit_stop_reason= |
+| Prediction       | =gpr_model_predict=, =gpr_model_predict_variance=, =gpr_model_predict_full=, =gpr_model_predict_batch= |
+| Derivatives      | =gpr_model_predict_hessian=, =gpr_model_predict_hessian_action= (ABI 1.8) |
+| Random features  | =gpr_model_set_rff_features=, =gpr_model_get_rff_selection= (ABI 1.9): a fixed count, off, or automatic selection, and the report of the last selection |
+| Prediction parts | =gpr_model_prediction_factors=: the kernel row, the weights and the scale of one energy prediction |
+| Hyperparameters  | =gpr_model_n_lengthscales=, =gpr_model_get_lengthscales=, =gpr_model_set_lengthscales=, =gpr_model_get_magn_sigma2=, =gpr_model_set_magn_sigma2=, =gpr_model_get_sigma2=, =gpr_model_set_sigma2=, =gpr_model_get_jitter=, =gpr_model_get_alpha=, =gpr_model_n_observations=, =gpr_model_tp_prefactor= |
+| Timing           | =gpr_train_phase_reset=, =gpr_train_phase_read=, =gpr_train_phase_read_leaves=, =gpr_set_library_serial= |
+
+Rules that the functions share:
+
+- =gpr_model_config_defaults()= is the starting point of a
+  =gpr_model_config_t=. =gpr_model_init= rejects =GPR_OPT_FACTORIZED=, which
+  names no optimiser the library implements, with =GPR_ERR_INVALID_ARG=.
+- =GPR_MODEL_GP= and =GPR_MODEL_TP= (Student-t process) share the
+  functions. =gpr_model_tp_prefactor= is specific to the Student-t
+  model and valid after training.
+- =gpr_model_predict_variance= and =gpr_model_predict_full= return the
+  variance of the energy and of each gradient component.
+  =gpr_model_predict_batch= takes =n_queries= rows and accepts =NULL= for
+  both variance outputs to skip them.
+- =gpr_model_predict_hessian= fills a symmetric row-major
+  \(n_{\mathrm{coords}} \times n_{\mathrm{coords}}\) matrix from
+  =n_coords= actions of the operator that
+  =gpr_model_predict_hessian_action= applies once. A model without a
+  mean-Hessian operator returns =GPR_ERR_UNSUPPORTED=.
+- =gpr_model_get_alpha= needs a buffer of at least
+  \(n_{\mathrm{obs}} (1 + n_{\mathrm{coords}})\) doubles and writes nothing
+  to a smaller one.
+- =gpr_model_fit_stop_reason= returns a static string: =tolerances=,
+  =gradient=, =budget= or =numerical= after the SCG optimiser, =budget= or
+  =library= after another, =unset= before any train and =missing= for a
+  =NULL= handle. The example above stops with =library=.
+- =gpr_train_phase_reset= zeroes the train-phase wall times. The next
+  train or predict accumulates into a fresh sample, and
+  =gpr_train_phase_read= and =gpr_train_phase_read_leaves= read it; any
+  output pointer may be =NULL=. =gpr_set_library_serial(1)= selects Eigen's
+  factor and triangular solves for the next train and =0= the OpenMP panel
+  kernels; a scaling measurement reports the two serial timings together.
+- The oracle adapters =gpr_oracle_lj=, =gpr_oracle_muller_brown= and
+  =gpr_oracle_leps= wrap the analytical potentials =gpr_potential_lj=,
+  =gpr_potential_muller_brown= and =gpr_potential_leps= as =gpr_oracle_fn=.
+  =gpr_oracle_lj= takes a =gpr_lj_params_t= as =user_data=.
+
+The Python class =GaussianProcess= and the C++ class
+=gpr::GaussianProcessRegression= expose the same model with more
+configuration than the C struct carries.
 
 ** Runtime configuration
 
@@ -203,37 +651,90 @@ load is =GPR_ERR_UNSUPPORTED=, and the previous selection stays.
 =gpr_backend_name=, =gpr_mpi_*= and =gpr_omp_max_threads= describe the
 build and the process.
 
+#+begin_src c :expect "backend [a-z]+, mode reproducible"
+#include <assert.h>
+#include <gpr/capi/gpr_optim_c.h>
+#include <stdio.h>
+#include <string.h>
+
+int main(void)
+{
+    int major, minor;
+
+    if (GPR_ABI_CHECK() != GPR_SUCCESS) {
+        fprintf(stderr, "%s\n", gpr_last_error_message());
+        return 1;
+    }
+    gpr_abi_version(&major, &minor);
+    printf("library ABI %d.%d, header ABI %d.%d\n", major, minor,
+           GPR_C_ABI_MAJOR, GPR_C_ABI_MINOR);
+    assert(major == GPR_C_ABI_MAJOR && minor >= GPR_C_ABI_MINOR);
+
+    /* Process-wide settings: set them before a search, not during one. */
+    assert(gpr_set_linalg_mode("library") == GPR_SUCCESS);
+    assert(strcmp(gpr_linalg_mode(), "library") == 0);
+    assert(gpr_set_linalg_mode("fast") == GPR_ERR_INVALID_ARG);
+    assert(strcmp(gpr_linalg_mode(), "library") == 0); /* unchanged */
+    assert(gpr_set_linalg_mode("reproducible") == GPR_SUCCESS);
+
+    assert(gpr_set_linalg_threads(2) == GPR_SUCCESS);
+    assert(gpr_set_linalg_threads(0) == GPR_ERR_INVALID_ARG);
+
+    assert(gpr_set_training_product("") == GPR_SUCCESS);
+    assert(gpr_training_product_configured() == 0);
+    assert(gpr_set_training_product("scheme2:fp99") == GPR_ERR_INVALID_ARG);
+    printf("backend %s, mode %s\n", gpr_backend_name(), gpr_linalg_mode());
+    return 0;
+}
+#+end_src
+
 ** ABI and versioning
 
 =GPR_C_ABI_MAJOR= and =GPR_C_ABI_MINOR= in the header give the ABI it
 declares; =gpr_abi_version= gives the ABI of the loaded library. Call
-=GPR_ABI_CHECK()= once at start: it fails with =GPR_ERR_ABI= when the
-library is older than the header or of another major version. The minor
-version counts additions; a changed struct layout, signature or removed
-symbol raises the major version. ABI 1.1 adds the Section 12 calls, the
-dimer report, the NEB convergence status, =gpr_potential_from_force=,
-=gpr_last_status=, =gpr_last_error_copy=, =gpr_status_name= and four
-status codes, and changes no existing declaration. ABI 1.2 adds
-=gpr_neb_search_gp=, =gpr_neb_search_gp_potential=, =gpr_ocineb_search=,
-=gpr_ocineb_config_defaults= and =gpr_neb_result_report= with their
-structs; the 1.1 declarations keep their layouts and signatures, and the
-non-GP NEB entry points refuse the GP modes, which ABI 1.1 ran without
-a surrogate. =abi/gpr_optim_c.symbols=
-records every function; the suite fails when the header, that record and
-the library disagree. ABI 1.9 adds =gpr_model_set_rff_features= and
-=gpr_model_get_rff_selection=. A feature count of -1 selects D by the
-held-out rule; the NEB config struct is unchanged.
+=GPR_ABI_CHECK()= once at start. It fails with =GPR_ERR_ABI=, naming both
+versions in the message, when the library has another major version or a
+lower minor version than the header. The release version of the library
+is =gpr_version()= as a string and =gpr_version_components(&major, &minor,
+&patch)= as integers; any pointer may be =NULL=.
 
-** Ownership and threads
+The rules:
 
-Each =*_create= has a =*_destroy= that accepts =NULL=. Outputs are
-caller-allocated arrays whose sizes the header states. A handle is used by
-one thread at a time; distinct handles may be used concurrently. The
-Section 12 calls are process-wide.
+- A minor version counts additions: a function, a struct field at the end
+  of a size-versioned struct, an enumerator. A caller built against an
+  older header keeps working with a newer library.
+- A major version changes when an existing declaration changes in a way
+  that breaks a compiled caller: a struct layout, a signature or a removed
+  symbol.
+- =gpr_dimer_report_t= and =gpr_neb_report_t= carry =struct_size= so that
+  they can grow within a major version.
+- =abi/gpr_optim_c.symbols= records the version and every function. The
+  suite (=test_capi_abi_symbols=, which runs =scripts/check_c_abi.py=)
+  fails when the header, that record and the library disagree.
+
+What each minor version added, from the header and the history of the
+repository:
+
+| Minor | Added                                                                       |
+|-------+-----------------------------------------------------------------------------|
+| 1.1   | The Section 12 runtime calls, =gpr_dimer_search_report= and its report, the NEB convergence status, =gpr_potential_from_force=, =gpr_last_status=, =gpr_last_error_copy=, =gpr_status_name=, =gpr_abi_check= and four status codes (=GPR_ERR_SIZE_LIMIT=, =GPR_ERR_ORACLE=, =GPR_ERR_UNSUPPORTED=, =GPR_ERR_ABI=). No existing declaration changed. |
+| 1.2   | =gpr_neb_search_gp=, =gpr_neb_search_gp_potential=, =gpr_ocineb_search=, =gpr_ocineb_config_defaults=, =gpr_neb_result_report= and their structs. The non-GP NEB entry points refuse the GP modes, which ABI 1.1 ran without a surrogate. |
+| 1.3   | =gpr_train_phase_reset=, =gpr_train_phase_read=                            |
+| 1.4   | =gpr_train_phase_read_leaves=, =gpr_set_library_serial=                    |
+| 1.5   | The certificate fields of =gpr_dimer_report_t=: =certificate_step=, =n_certificate_calls=, =certified= |
+| 1.6   | =gpr_last_error_message=, =gpr_local_band_config_defaults=, =gpr_neb_request_index_certificate=, =gpr_neb_search_local=, =gpr_neb_search_local_potential=, and the certificate fields of =gpr_neb_report_t= |
+| 1.7   | =gpr_neb_search_periodic=, =gpr_neb_search_periodic_potential=, =gpr_periodic_band_config_defaults= |
+| 1.8   | =gpr_model_predict_hessian_action=                                          |
+| 1.9   | =gpr_model_set_rff_features=, =gpr_model_get_rff_selection= and =gpr_rff_selection_t=. A feature count of -1 selects the count by the held-out rule; the NEB config struct is unchanged. |
+
+The symbol list was brought up to date in the 1.6 revision, so the rows for
+1.3 to 1.5 come from the header changes that raised the minor version.
+The Julia package pins minor 7. The R package and the Rust crate check the
+library against the header version they were built with.
 
 ** Building against the library
 
-#+begin_src bash
+#+begin_src bash :eval no :why needs-install
 pkg-config --cflags --libs gpr_optim     # -I<prefix>/include -L<prefix>/lib -lgpr_optim
 pkg-config --variable=c_abi_minor gpr_optim
 #+end_src
@@ -242,4 +743,8 @@ The header compiles as C99 and as C++; the suite builds its C tests with
 =-Wall -Wextra -Wpedantic -Werror=. =test_install_consumer= installs the
 build into a staging root and compiles the C example, a C++ consumer and
 the Fortran example against the staged =gpr_optim.pc=
-(=tests/cinstall/smoke.sh=).
+(=tests/cinstall/smoke.sh=). CMake consumers use
+=find_package(gpr_optim REQUIRED CONFIG)= and the target
+=gpr_optim::gpr_optim=; [[file:../../howto/native_packages.org][Native packages]]
+describes both contracts and the installation check in
+=packaging/native/cmake/=.

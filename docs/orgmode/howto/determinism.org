@@ -1,19 +1,256 @@
-#+TITLE: Run-to-run determinism
+#+TITLE: Check run-to-run determinism
 #+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
 
 #+begin_export rst
-Run-to-run determinism
-======================
+Check run-to-run determinism
+============================
 #+end_export
 
-Claims that a =gprn= binary repeats on the Baker and Birkholz UMA
-cells use the harness in
-[[https://github.com/TheochemUI/gpridge/blob/develop/bench/determinism/README.md][bench/determinism/README.md]].
-Do not assemble that command line by hand. The harness reads each
-cell's archived 0.5.0 band arguments from the Zenodo extract and
-rewrites the output paths.
+A search that gives a different answer on the second run cannot be
+debugged, and a change to the code cannot be compared with the old
+behaviour. This page lists the settings that decide whether =gprn= and
+=gprd= repeat, shows how to compare two runs byte for byte, and
+describes the harness that does the same on the 44 UMA cells of the
+paper panel.
 
-The overrides it applies are:
+* What repeats
+
+Repeatability here means the same build, the same inputs, the same
+flags and the same number of threads and MPI ranks. It does not mean
+two builds, two machines or two rank counts agree.
+
+| Output                                 | Repeats | Compare with                                  |
+|----------------------------------------+---------+-----------------------------------------------|
+| =band.con= (=--write-con=)             | yes     | sha256 of the file                            |
+| =irc_certificate.txt=                  | yes     | sha256 of the file                            |
+| Oracle calls, =Converged:=, exit code  | yes     | the lines of the log                          |
+| =neb.h5=                               | datasets only | dataset arrays (the container bytes differ) |
+| =gprn.log=                             | no      | grep the lines above (timing lines differ)    |
+| Observation archive (=obs-archive/=)   | no      | read it with readcon-db; do not hash the files |
+
+"Yes" for the first three rows and the dataset claim for =neb.h5= are
+checked by the blocks below on a Lennard-Jones cluster. The
+observation-archive row and the container-bytes statement for =neb.h5=
+were observed on the same run and are not asserted here.
+
+The IRC certificate record is written to =<archive>/irc_certificate.txt=.
+With the default =--gp-observation-archive auto= the archive is
+=obs-archive/= beside =--output=. With =--gp-observation-archive off= the
+record goes to the working directory. The log line =IRC certificate
+record: PATH= names the file. =gprd= has no =--irc-certificate= flag.
+
+* Settings that decide whether a run repeats
+
+| Setting                            | Default       | Effect on repeatability                                                                 |
+|------------------------------------+---------------+-----------------------------------------------------------------------------------------|
+| =--linalg-threads N=               | 1             | Sets the dense linear-algebra thread count. TOML key =[linalg] threads=.                |
+| =--kernel-threads N=               | 1             | Independent kernel-block threads per MPI rank. Command line only. Needs =--linalg-threads 1=. |
+| =--linalg-mode MODE=               | =reproducible= | =reproducible= uses tile-ordered kernels. =library= calls ScaLAPACK or SLATE with threaded BLAS. TOML key =[linalg] mode=. |
+| =--seed N= (=gprn= only)           | 42            | Seeds the random number generators of the driver and the samplers. TOML key =[run] seed=. |
+| =--max-wall-seconds S= (=gprn= only) | 0           | A positive value lets a slow run restart when the wall budget runs out. The result then depends on machine speed. 0 disables restarts. |
+| =--use-psis-deterministic BOOL=    | true          | Uses a fixed axial grid instead of random samples in the PSIS uncertainty arm (only when =--use-psis-laplace true=). |
+| =--gp-observation-archive MODE=    | =auto=        | Does not change the search. It moves the IRC record (see above).                         |
+| =-Ddeterministic_reductions=       | true          | Meson option. Combines MPI reductions in rank order.                                    |
+| =-Dsimd_baseline=                  | =x86-64-v3=   | Meson option. Packet width and FMA use can change floating-point reductions.            |
+
+=gprn= and =gprd= set =OPENBLAS_NUM_THREADS=, =MKL_NUM_THREADS=,
+=OMP_NUM_THREADS= and =RAYON_NUM_THREADS= to 1 at start-up when the
+environment does not already define them (=main_neb.cpp=, =runGprn=).
+The source comment gives the reason: the BLAS thread count changes the
+order of the summation tree, so it is an input of the result, and one
+thread is the serial reference. Setting those variables yourself
+overrides this.
+
+The meson option text for =deterministic_reductions= is explicit about
+the limit. It does not guarantee results that are invariant to the rank
+count. Different BLACS grids can differ in the last bits, and an
+ill-conditioned kernel can amplify that into a different acquisition.
+Compare runs at one rank count.
+
+The oracle has to repeat as well. A Python-defined potential with
+unseeded randomness, or a model package that gives a new output for the
+same geometry, defeats every setting above. =--metatomic-deterministic=
+(default false) asks torch for deterministic execution in the metatomic
+oracle. The UMA section below covers the exporter side.
+
+* Check a run on a Lennard-Jones cluster
+
+The check below uses the five-atom Lennard-Jones pentamer of the
+[[file:../tutorials/gprn_lj_pentamer.org][gprn tutorial]], which needs
+no model file. Write the two endpoints.
+
+#+begin_src python
+r_ax, r_eq = 0.912939, 0.648996
+c, s = r_eq / 2, r_eq * 3 ** 0.5 / 2
+reactant = [(0, 0, r_ax), (0, 0, -r_ax), (r_eq, 0, 0), (-c, s, 0), (-c, -s, 0)]
+product = [(-c, 0, s), (-c, 0, -s), (r_eq, 0, 0), (0, r_ax, 0), (0, -r_ax, 0)]
+
+
+def write(name, atoms):
+    rows = ["LJ5", "Berry pseudorotation endpoint", "30.0 30.0 30.0",
+            "90.0 90.0 90.0", "0 0", "0 0 0", "1", str(len(atoms)),
+            "20.180", "Ne", "Coordinates of Component 1"]
+    rows += [f"{15 + x:.6f} {15 + y:.6f} {15 + z:.6f} 0 {k}"
+             for k, (x, y, z) in enumerate(atoms)]
+    with open(name, "w") as out:
+        out.write("\n".join(rows) + "\n")
+
+
+write("reactant.con", reactant)
+write("product.con", product)
+#+end_src
+
+Run the same command twice into two directories, and a third time with a
+different =--seed=. The thread, archive and certificate flags are the
+harness settings of the UMA section. =--gp-nonperiodic true= treats the
+cluster as an isolated molecule whatever the box of the =.con= file, as
+the paper's band runs do (=bench/uma/canonical_argv=).
+
+#+begin_src bash
+run() {
+  mkdir -p "$1" && cd "$1" && shift
+  gprn --reactant ../reactant.con --product ../product.con \
+       --potential lj --nimages 7 --gp-model-profile gprd_zbl \
+       --linalg-threads 1 --kernel-threads 1 --gp-nonperiodic true \
+       --gp-observation-archive off --irc-certificate true \
+       --output neb.h5 --write-con band.con "$@" > gprn.log 2>&1
+  cd ..
+}
+run a
+run b
+run c --seed 7
+grep -E '^(Oracle calls \(to convergence\)|Converged:|IRC certificate record)' a/gprn.log
+#+end_src
+
+#+begin_example
+Oracle calls (to convergence): 17  (endpoints=2, initial=0, outer=15, dimer=0, certificate=0, transition=0)
+Converged: yes
+IRC certificate record: ./irc_certificate.txt
+#+end_example
+
+Compare the band and the certificate by content. =cmp= exits 0 only
+when the files are identical.
+
+#+begin_src bash :expect "identical"
+cmp a/band.con b/band.con
+cmp a/irc_certificate.txt b/irc_certificate.txt
+echo "a and b: band and certificate identical"
+#+end_src
+
+#+begin_example
+a and b: band and certificate identical
+#+end_example
+
+The third run differs only in =--seed=. The driver draws no random
+numbers on this case, so the seed does not matter here.
+
+#+begin_src bash :expect "identical"
+cmp a/band.con c/band.con
+echo "a and c: band identical"
+#+end_src
+
+#+begin_example
+a and c: band identical
+#+end_example
+
+The seed matters where a sampler or a random start is used, for example
+the Python dimer's random initial orientation (=GPDimer(seed=...)=) or
+the sampled PSIS arm with =--use-psis-deterministic false=. A different
+seed on those paths gives a different run by design.
+
+=neb.h5= is compared by dataset. The container bytes of the two files
+differ even when every array is equal.
+
+#+begin_src python :requires h5py
+import h5py
+import numpy as np
+
+with h5py.File("a/neb.h5") as fa, h5py.File("b/neb.h5") as fb:
+    names = []
+    fa.visititems(lambda n, o: names.append(n) if isinstance(o, h5py.Dataset) else None)
+    assert names, "no datasets found"
+    for name in names:
+        assert np.array_equal(fa[name][()], fb[name][()]), name
+print(len(names), "datasets equal")
+#+end_src
+
+* Compare runs with the project's comparator
+
+=bench/determinism/compare.py= compares two CSVs cell by cell on oracle
+calls, IRC label, convergence flag, exit code and the sha256 of
+=band.con= and the certificate record. It exits 0 only when every cell
+agrees, 1 when a cell differs, and 2 when a CSV is malformed or does
+not list exactly the cells of the =--cells= file. The block below
+builds the CSVs for the three runs above with the helpers of
+=run_uma_cells.py= and compares them. The cell file names one cell,
+=toy/lj5=.
+
+#+begin_src python
+import csv
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+harness = Path(os.environ["GPRIDGE_ROOT"]) / "bench" / "determinism"
+sys.path.insert(0, str(harness))
+from run_uma_cells import parse, sha256  # noqa: E402
+
+Path("cells.txt").write_text("toy/lj5\n")
+header = ["label", "cell", "calls", "irc", "converged", "exit_code",
+          "band_con_sha256", "irc_record_sha256", "wall_s"]
+for run in "abc":
+    got = parse(Path(run, "gprn.log").read_text())
+    row = [run, "toy/lj5", got["calls"], got["irc"], got["converged"], "0",
+           sha256(Path(run, "band.con")), sha256(Path(run, "irc_certificate.txt")), "0"]
+    with open(f"{run}.csv", "w", newline="") as out:
+        writer = csv.writer(out)
+        writer.writerow(header)
+        writer.writerow(row)
+
+
+def compare(x, y):
+    return subprocess.run(
+        [sys.executable, str(harness / "compare.py"), "--cells", "cells.txt", x, y],
+        capture_output=True, text=True,
+    )
+
+
+same = compare("a.csv", "b.csv")
+print(same.stdout.strip())
+assert same.returncode == 0 and "differing 0" in same.stdout
+
+text = Path("b.csv").read_text().replace("17", "18", 1)
+Path("tampered.csv").write_text(text)
+different = compare("a.csv", "tampered.csv")
+print(different.stdout.strip())
+assert different.returncode == 1
+#+end_src
+
+#+begin_example
+cells 1/1 calls 17/17 differing 0
+toy/lj5 calls=17/18
+cells 1/1 calls 17/18 differing 1
+#+end_example
+
+Matching failed outcomes establish repeatability only. Acceptance of a
+saddle still needs the force and index checks of the
+[[file:irc_certificate.org][IRC certificate how-to]].
+
+* Repeat the UMA panel
+
+This section is specific to the 44 UMA cells (Baker and Birkholz sets,
+listed in =bench/determinism/cells.txt=) behind the paper. It needs the
+deposited archive, the UMA model packages in it, and a build with the
+UMA oracle. The blocks are not run by the documentation tests.
+
+Obtain and extract the archive as described in
+[[file:reproducing.org][Reproduce the paper]]. Its extracted root, which
+holds =results/= and =data/uma/=, is the =--zenodo= argument below. Do
+not write the argument list by hand. =run_uma_cells.py= reads each
+cell's archived 0.5.0 band arguments from
+=results/gpridge-0.5.0-<set>-r1/<set>/<cell>/band/gprn.argv.json=,
+rewrites the output paths, and applies these overrides:
 
 #+begin_example
 --converged-force 0.0514221
@@ -24,17 +261,49 @@ The overrides it applies are:
 --irc-certificate true
 #+end_example
 
-=compare.py= exits 0 only when every cell in the two CSVs has the same
-call count, IRC label, convergence flag, exit code, and band and
-certificate bytes. Both CSVs must list the full cell set once, unless
-the same =--cells= file was given to the runner and to the comparator.
-Matching failed outcomes establish repeatability only. Acceptance
-still requires the force and index checks named in that README.
+The archived arguments use =--linalg-mode library=
+(=bench/uma/canonical_argv=), not the default =reproducible=. Cells run
+one at a time, pinned to one core (=taskset=) with address-space
+randomisation off (=setarch -R=) and every thread pool at one.
 
-=--kernel-threads= above 1 needs =--linalg-threads 1=. The drivers
-reject any other combination. =--linalg-threads= is the dense
-linear-algebra count (Eigen, OpenBLAS, OpenMP). =--kernel-threads= is
-the number of independent kernel-block threads on one MPI rank.
-Neither flag is a TOML key, and =--kernel-threads= is not a C, Fortran,
-or Python call. =--irc-certificate= is a =gprn= flag. It walks both
-ways from a converged saddle and writes =irc_certificate.txt=.
+#+begin_src bash :eval no :why needs-uma-build-and-archive
+PATH=$HOME/.pixi/bin:$PATH bench/determinism/build_uma.sh . build-uma
+for run in 1 2; do
+  python3 bench/determinism/run_uma_cells.py --gprn build-uma/gprn \
+    --out runs/r$run --csv runs/r$run.csv --label r$run --core $((run + 1)) \
+    --zenodo /path/to/zenodo/extract --prefix .pixi/envs/scalapack
+done
+python3 bench/determinism/compare.py runs/r1.csv runs/r2.csv
+#+end_src
+
+=build_uma.sh SRC BUILD= builds =gprn= and =libuma_engine.so= in the
+pixi =scalapack= environment (torch CPU, metatomic). Each replay needs a
+new output directory and a new CSV, and existing results are kept. For a
+subset, pass the same =--cells FILE= to the runner and to =compare.py=.
+
+Check a package before blaming the search. =check_package.py
+PACKAGE.pt2 GEOMETRY.con= evaluates a package repeatedly on one
+geometry and exits 1 when two outputs differ. A package exported with
+=OMP_NUM_THREADS= above 1, by an exporter without
+=subprojects/packagefiles/rgpot/aoti-deterministic-export.patch=, gives a
+new output on every call. No =gprn= argument list repeats on such a
+package. The archived packages repeat bit for bit.
+
+#+begin_src bash :eval no :why needs-uma-package
+python3 bench/determinism/check_package.py PACKAGE.pt2 GEOMETRY.con 5
+#+end_src
+
+** Perturbed repeats
+
+A change that moves only rounding cannot pass the byte-identical
+comparison. =bench/determinism/README.md= describes the statistical
+gate for it: =endpoint_scales.py=, =perturb_uma_cells.py= and
+=compare_perturbed.py=, run on seeded displacements of both endpoints
+of the same 44 cells. Read that file for the acceptance rules before
+using the gate.
+
+* Where to read more
+
+- [[file:../explanation/surrogate_loop.org][The surrogate loop]] for what the search computes.
+- [[file:mpi.org][The MPI how-to]] and [[file:hpc.org][the HPC how-to]] for rank and thread layouts.
+- [[file:../reference/cli_reference.org][Command-line reference]] and [[file:../reference/config_keys.org][TOML key reference]] for every flag and key named here.

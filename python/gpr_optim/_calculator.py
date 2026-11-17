@@ -144,7 +144,7 @@ class GPRCalculator(_CALC_BASE):
         or rgpot-style callable.
 
         ``pot`` is passed to :func:`gpr_optim.from_rgpot` /
-        :meth:`PotentialWrapper.from_rgpot`. Evaluations use that wrapper
+        ``PotentialWrapper.from_rgpot``. Evaluations use that wrapper
         instead of an ASE calculator.
         """
         from gpr_optim._api import from_rgpot

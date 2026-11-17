@@ -1,193 +1,72 @@
-#+TITLE: gpr/ml/gp/ module layout
-#+AUTHOR: Theochem UI
-#+OPTIONS: toc:nil num:nil
+#+TITLE: GP module layout
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-The =gpr::GaussianProcessRegression= class spans seventeen translation
-units: the public-API definition file =gpr/ml/GaussianProcessRegression.cpp=
-plus fifteen carved files under =gpr/ml/gp/= that hold one concern each.
-This split is mechanical (no behaviour change) but is structural for
-future work; all sixteen files still implement the same
-=GaussianProcessRegression= class, sharing private members through
-inclusion of the public header.
+*Status:* implemented. This page describes the files under =gpr/ml/gp/= as they are in the source tree.
 
-* What lives where
+The class =gpr::GaussianProcessRegression= is declared once, in =gpr/ml/GaussianProcessRegression.h=, and defined across 19 translation units: the core file =gpr/ml/GaussianProcessRegression.cpp= and 18 files under =gpr/ml/gp/= that hold one concern each. They share the private members of the class through the public header. Six more =.cpp= files under =gpr/ml/gp/= are standalone units that do not define the class. Meson compiles all of them.
 
-#+begin_src dot :file gp_module_layout.dot :exports results
-digraph gp_module {
-    graph [rankdir=LR fontname="Jost" fontsize=12 nodesep=0.3 ranksep=0.7];
-    node  [shape=box style=filled fillcolor=white fontname="Jost"
-           fontsize=12 color="#004D40" fontcolor="#004D40"];
-    edge  [color="#004D40" fontname="Jost" fontsize=11 arrowsize=0.7];
+The canonical C++ source root is =gpr/=, and the tests are under =tests/gpr/=. A second copy of =ml/=, =neb/= or the dimer code outside =gpr/= is not allowed: a parallel tree bypasses the build graph and makes source searches disagree with the code that is compiled.
 
-    subgraph cluster_core {
-        label = "GaussianProcessRegression.cpp (core)";
-        color = "#004D40";
-        fontcolor = "#004D40";
-        Constructor [label="Constructor + ~Dtor"];
-        Initialize  [label="initialize / setHyperparameters"];
-        Permute     [label="prepareTrainingPermutation /\npermuteTraining* / hyperparam helpers"];
-        Stamps      [label="LaplacePosteriorStamp /\nSignature builders"];
-        Dispatchers [label="calculateVarianceDispatched /\nsetParameters"];
-        Local       [label="evaluateEnergyLocalOnly"];
-    }
+* Files that define the class
 
-    subgraph cluster_predict {
-        label = "Predict path";
-        color = "#FF655D";
-        fontcolor = "#004D40";
-        Predict   [label="Predict.cpp\nrefreshPosteriorWeights\ncalculateMeanPrediction\ncalculatePotential\ncalculatePotentialDispatched"
-                   fillcolor="#FF655D" fontcolor=white];
-        Variance  [label="Variance.cpp\ncalculateVariance\ncalculatePotentialLocal\ncalculateVarianceLocal"
-                   fillcolor="#FF655D" fontcolor=white];
-    }
+The split by concern lets a change to one uncertainty arm or one linear-algebra entry point stay in one file. The method names are the ones defined in each file.
 
-    subgraph cluster_lin {
-        label = "Linear algebra entry";
-        color = "#004D40";
-        fontcolor = "#004D40";
-        Decompose [label="Decompose.cpp\ndecomposeCovarianceMatrix*\ndecomposeCovarianceMatrixScalapack"];
-        Cov       [label="CovarianceAssembly.cpp\nevaluateTrainingCovarianceMatrix\nevaluateCovarianceMatrix\nassembleCrossCovarianceDistributed"];
-    }
+| File                                   | Concern                                                       | Representative methods                                                                                           |
+|----------------------------------------+---------------------------------------------------------------+------------------------------------------------------------------------------------------------------------------|
+| =gpr/ml/GaussianProcessRegression.cpp= | Construction, hyperparameters, priors, cache stamps, dispatch | =initialize=, =setHyperparameters=, =prepareTrainingPermutation=, =currentLaplacePosteriorStamp=, =calculateVarianceDispatched=, =evaluateEnergyLocalOnly= |
+| =gp/Predict.cpp=                       | Posterior mean and the mean-prediction dispatch               | =refreshPosteriorWeights=, =calculateMeanPrediction=, =calculatePotential=, =calculatePotentialDispatched=       |
+| =gp/Variance.cpp=                      | MAP variance and the local variants                           | =calculateVariance=, =calculatePotentialLocal=, =calculateVarianceLocal=, =calculateObservationPosteriorCovariance= |
+| =gp/CovarianceAssembly.cpp=            | Training and cross covariance assembly                        | =evaluateTrainingCovarianceMatrix=, =evaluateCovarianceMatrix=, =assembleCrossCovarianceDistributed=             |
+| =gp/Decompose.cpp=                     | Cholesky and HSSVD factorisation entry points                 | =decomposeCovarianceMatrix=, =decomposeCovarianceMatrixScalapack=, =buildHssvdDualLocalModel=                    |
+| =gp/EnergyGradient.cpp=                | Training objective and its gradient                           | =evaluateEnergy=, =evaluateGradient=, =evaluateEnergyAndGradient=                                                |
+| =gp/Optimize.cpp=                      | Hyperparameter optimisation drivers and adaptation            | =optimize=, =monitorAndAdaptHyperparameters=, =updateModelWithFullData=                                          |
+| =gp/KrylovObjective.cpp=               | Matrix-free objective and its backend choice                  | =evaluateKrylovObjective=, =evaluateKrylovGradient=, =planObjectiveBackend=                                      |
+| =gp/Hessian.cpp=                       | Directional curvature and the exact Hessian                   | =evaluateDirectionalCurvature=, =assembleExactHessian=, =assembleHessianInDirections=                            |
+| =gp/LaplacePosterior.cpp=              | Laplace posterior cache and factors                           | =ensureLaplacePosterior=, =buildLaplacePosteriorState=, =calculateVarianceLaplace=                               |
+| =gp/LaplaceSlice.cpp=                  | Slice, PSIS and delta-method Laplace arms                     | =ensureSliceLaplacePosterior=, =ensurePsisLaplacePosterior=, =ensureLaplaceDeltaCache=, =calculatePotentialLaplace= |
+| =gp/INLA.cpp=                          | INLA mode finder                                              | =optimizeLaplaceINLA=, =computeInlaPosteriorMode=                                                                |
+| =gp/BMA.cpp=                           | Bayesian model averaging arm                                  | =runBMAGrid=, =calculatePotentialBMA=, =calculateVarianceBMA=                                                    |
+| =gp/SVGD.cpp=                          | SVGD particle arm                                             | =fitSVGDFromScratch=, =calculatePotentialSVGD=, =calculateVarianceSVGD=                                          |
+| =gp/RFF.cpp=                           | Random Fourier feature arm                                    | =buildRFFModel=, =calculatePotentialRFF=, =calculateVarianceRFF=                                                 |
+| =gp/ActivePosterior.cpp=               | Posterior conditioning on a retained full posterior           | =fitActivePosterior=, =conditionActivePosterior=, =calculateActivePosteriorMean=                                 |
+| =gp/HyperparameterPosterior.cpp=       | Shared hyperparameter quadrature for local models             | =buildHyperparameterPosterior=, =conditionOnHyperparameterPosterior=                                             |
+| =gp/AtomicEnvironment.cpp=             | Atomic-environment observations                               | =fitAtomicEnvironmentModel=, =calculateAtomicEnvironmentPotential=                                               |
+| =gp/RobustRows.cpp=                    | Student-t scale mixture for training rows                     | =updateRobustRowWeights=                                                                                         |
 
-    subgraph cluster_laplace {
-        label = "Laplace branch";
-        color = "#004D40";
-        fontcolor = "#004D40";
-        LapPost  [label="LaplacePosterior.cpp\nensureLaplacePosterior + factor builders"];
-        LapSlice [label="LaplaceSlice.cpp\nensureSliceLaplacePosterior\nensurePsisLaplacePosterior\nINLA-Delta cache + predict"];
-        INLA     [label="INLA.cpp\noptimizeLaplaceINLA + log-box mode finder"];
-    }
+* Standalone units
 
-    subgraph cluster_misc {
-        label = "Other arms";
-        color = "#004D40";
-        fontcolor = "#004D40";
-        Optimize  [label="Optimize.cpp\noptimize / monitorAndAdaptHyperparameters /\nupdateModelWithFullData / optimizeFactorized"];
-        Energy    [label="EnergyGradient.cpp\nevaluateEnergy / evaluateGradient /\nevaluateEnergyAndGradient"];
-        Hess      [label="Hessian.cpp\nevaluateDirectionalCurvature\nassembleExactHessian"];
-        BMA       [label="BMA.cpp\nrunBMAGrid + BMA predict / variance"];
-        SVGD      [label="SVGD.cpp\nfitSVGDFromScratch + SVGD predict"];
-        RFF       [label="RFF.cpp\nbuildRFFModel + RFF predict / variance"];
-    }
+These six files under =gpr/ml/gp/= each have a header of the same name and do not define =GaussianProcessRegression= methods.
 
-    subgraph cluster_priv {
-        label = "TU-private headers";
-        style = dashed;
-        color = "#FF655D";
-        fontcolor = "#004D40";
-        Helpers   [label="gp/Helpers.h\ngpr::detail leaf functions"
-                   shape=note fillcolor="#F1DB4B"];
-        Types     [label="gp/LaplacePosteriorTypes.h\nLaplacePosteriorStamp/Signature/State\nSliceLaplaceState"
-                   shape=note fillcolor="#F1DB4B"];
-    }
+| File                       | Content                                                                     | Used by                                                                                  |
+|----------------------------+-----------------------------------------------------------------------------+------------------------------------------------------------------------------------------|
+| =gp/StableBasis.cpp=       | Hilbert-Schmidt SVD stable basis for the squared-exponential kernel         | =gpr/ml/GaussianProcessRegression.h=, =gpr/neb/GPNEB.cpp=                                |
+| =gp/PairLocalKernel.cpp=   | The Sexpat kernel on radial pair features, and its pair-local tiles         | =gpr/ml/GaussianProcessRegression.h=, =gp/Variance.cpp=                                  |
+| =gp/LowRankSolve.cpp=      | Pivoted partial Cholesky and Woodbury noisy solve                           | =tests/gpr/ml/gp/LowRankSolveTest.cpp= only                                              |
+| =gp/DerivativeSKI.cpp=     | D-SKI and D-SKIP structured kernel interpolation for a gradient-enhanced GP | =tests/gpr/ml/gp/DerivativeSKITest.cpp=, =benchmarks/bench_dskip_rank.cpp=               |
+| =gp/DerivativeVecchia.cpp= | Derivative-aware Vecchia local conditioning                                 | =tests/gpr/ml/gp/DerivativeVecchiaTest.cpp=, =benchmarks/bench_vecchia_accuracy.cpp=     |
+| =gp/IterGP.cpp=            | IterGP posterior and computational uncertainty                              | =tests/gpr/ml/gp/IterGPTest.cpp= only                                                    |
 
-    Dispatchers -> Predict;
-    Dispatchers -> Variance;
-    Dispatchers -> Optimize;
+The last four are built into =libgpr_optim=, but no other source file includes their headers. Only their tests and benchmarks use them.
 
-    Predict   -> Decompose;
-    Predict   -> Cov;
-    Variance  -> Cov;
+* Private headers
 
-    Optimize  -> Energy;
-    Energy    -> Cov;
+The headers in =gpr/ml/gp/= are not public API. Two of them exist because of the split:
 
-    Predict   -> LapPost   [label="Laplace mode"];
-    Variance  -> LapPost   [label="Laplace mode"];
-    LapPost   -> LapSlice  [label="slice / PSIS / Delta"];
-    LapPost   -> INLA      [label="INLA arm"];
-    Optimize  -> INLA      [label="if INLA mode"];
-    LapPost   -> Hess      [label="exact H for CCD grid"];
-    LapPost   -> SVGD      [label="SVGD particles"];
+- =gp/Helpers.h= holds inline leaf functions shared by the translation units, in =gpr::detail=. The core file has =using namespace gpr::detail;=; the other files add =using detail::X;= for the helpers they call.
+- =gp/LaplacePosteriorTypes.h= holds the full definitions of =LaplacePosteriorStamp=, =LaplacePosteriorSignature=, =LaplacePosteriorState= and =SliceLaplaceState=. The public header forward-declares them, so all Laplace files share one definition.
 
-    Predict   -> RFF       [label="if RFF mode"];
-    Variance  -> RFF       [label="if RFF mode"];
-    Predict   -> BMA       [label="if BMA mode"];
-    Variance  -> BMA       [label="if BMA mode"];
+The other headers belong to one concern each: =ArrowheadSpectrum.h=, =CalibrationBounds.h=, =KernelGeometryIdentity.h=, =OptimizerState.h=, =QuadraticEvidence.h=, =TiedLengthScaleObjective.h=, and the headers of the standalone units above.
 
-    Stamps -> Types  [arrowhead=none];
-    Constructor -> Helpers [arrowhead=none];
-}
-#+end_src
+* Add an uncertainty arm
 
-* Why the split exists
+The how-to guide [[file:../../howto/add_uncertainty_arm.org][Add an uncertainty arm]] gives the steps with the configuration side. The steps that concern this layout are:
 
-Before the split, =GaussianProcessRegression.cpp= was 6002 lines and
-84 methods. Adding a new uncertainty arm (BMA, SVGD, INLA-Delta) required
-finding the right band of the file to edit; reviewing a one-method change
-forced a 6000-line context. After the split:
-
-| file                     | lines |
-|--------------------------+-------|
-| GaussianProcessRegression.cpp | 571 |
-| BMA.cpp                  |   157 |
-| CovarianceAssembly.cpp   |   324 |
-| Decompose.cpp            |   249 |
-| EnergyGradient.cpp       |   444 |
-| Helpers.h                |   178 |
-| Hessian.cpp              |   375 |
-| INLA.cpp                 |   327 |
-| LaplacePosterior.cpp     |   943 |
-| LaplacePosteriorTypes.h  |   197 |
-| LaplaceSlice.cpp         |  1087 |
-| Optimize.cpp             |   743 |
-| Predict.cpp              |   293 |
-| RFF.cpp                  |    66 |
-| SVGD.cpp                 |   249 |
-| Variance.cpp             |   219 |
-
-Each .cpp owns one concern. The header
-=gpr/ml/GaussianProcessRegression.h= is the single point of truth for the
-class shape; out-of-class definitions across the carved .cpps share
-private members through ordinary C++ rules.
-
-The canonical C++ source root is =gpr/=. Tests live under =tests/gpr/=.
-Root-level =ml/=, =neb/=, and dimer/controller copies are not permitted:
-parallel trees bypass the build graph, retain dead APIs, and make source
-searches disagree with the code that is compiled.
-
-* Cross-TU primitives
-
-The two TU-private headers are not part of the public API and live next
-to the carved .cpps:
-
-- =gp/Helpers.h= -- inline leaf functions in =gpr::detail=:
-  =parseScgCurvatureMode=, =localTraceProduct=,
-  =leadingDerivativeBlockSize=, =addConstantCovarianceBlock=,
-  =symmetrizeObservedInformation=, =inlaClipToLogBox=,
-  =appendScalarColumn=, =priorParametersVector=,
-  =writePredictionVectorToObservation=, =writeBMAOutput=,
-  =reduce_laplace_factor_vectors_in_grid_order=.
-- =gp/LaplacePosteriorTypes.h= -- out-of-class definitions of
-  =LaplacePosteriorStamp=, =LaplacePosteriorSignature=,
-  =LaplacePosteriorState=, =SliceLaplaceState=. Forward-declared in the
-  public header; the full definitions live here so all the Laplace
-  carves share one struct body.
-
-Each carve includes the headers it needs (most do not need the Laplace
-types). =using namespace gpr::detail;= inside =GaussianProcessRegression.cpp=
-makes the helper names available without prefix; carved .cpps add
-explicit =using detail::X;= for the helpers they call.
-
-* How to add a new uncertainty arm
-
-1. Add the public method declaration to =GaussianProcessRegression.h=
-   (typically near =calculatePotentialBMA= / =calculatePotentialSVGD=
-   for parity).
-2. Create a new .cpp under =gpr/ml/gp/= named after the arm.
-3. Include =../GaussianProcessRegression.h= and any Helpers.h /
-   LaplacePosteriorTypes.h dependencies.
-4. Define the methods at namespace scope as
-   =void GaussianProcessRegression::calculatePotentialFOO(...)=.
-5. Add the .cpp to =meson.build= alongside the other =gpr/ml/gp/= entries.
-6. Add the dispatcher entry in =calculatePotentialDispatched=
-   (=Predict.cpp=) and =calculateVarianceDispatched= (in the main .cpp).
-
-The bench round-trip on PET-MAD d016 must show identical iteration
-count and wall time within 1% of the prior baseline.
+1. Declare the methods in =gpr/ml/GaussianProcessRegression.h=, next to =calculatePotentialBMA= and =calculatePotentialSVGD=.
+2. Create a =.cpp= named after the arm under =gpr/ml/gp/=. Include =../GaussianProcessRegression.h= and, when needed, =Helpers.h= and =LaplacePosteriorTypes.h=.
+3. Define the methods at namespace scope, for example =void GaussianProcessRegression::calculatePotentialFOO(...)=.
+4. List the file in =meson.build= among the other =gpr/ml/gp/= entries.
+5. Add the arm to =calculatePotentialDispatched= in =gp/Predict.cpp= and to =calculateVarianceDispatched= in =gpr/ml/GaussianProcessRegression.cpp=.
 
 * History
 
-Sixteen sequential carves landed under =feat/gprn-neb-driver= between
-2026-05-09 and the same day. Each commit was bench-verified on
-one workstation (PET-MAD d016 saddle search, np=8) before the next carve.
+The class was split on 2026-05-09 in a series of =refactor(ml): extract ... into gp/...= commits. The files for the later features (Vecchia, D-SKI, IterGP, active posterior, atomic environments) were added after that date; =git log --diff-filter=A -- 'gpr/ml/gp/*.cpp'= lists them with their dates.

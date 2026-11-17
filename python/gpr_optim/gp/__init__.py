@@ -4,7 +4,7 @@
 
 """GaussianProcess: the first-class GP surrogate object.
 
-Everything in gpr_optim builds from `GaussianProcess`. It is:
+Everything in gpr_optim builds from ``GaussianProcess``. It is:
 
   - an *ASE Calculator* -- ``atoms.calc = gp`` works directly, returning
     GP-predicted energies and forces. Variance is exposed via
@@ -17,8 +17,8 @@ Everything in gpr_optim builds from `GaussianProcess`. It is:
     between
     inner-loop iterations.
 
-  - a *handoff token* -- pass the same `GaussianProcess` instance to
-    `GPNEB` and then to `GPDimer` to chain warm-started searches.
+  - a *handoff token* -- pass the same ``GaussianProcess`` instance to
+    ``GPNEB`` and then to ``GPDimer`` to chain warm-started searches.
     The GP carries its accumulated observations + fitted theta + the
     layered-chain config; downstream drivers don't re-train cold.
 
@@ -27,7 +27,7 @@ Example::
     from metatomic.torch.ase_calculator import MetatomicCalculator
     from gpr_optim.gp import GaussianProcess
 
-    petmad = MetatomicCalculator('pet-mad-s-v1.5.0.pt')
+    petmad = MetatomicCalculator("model.pt")  # an exported model file
     gp = GaussianProcess(
         uncertainty='laplace',
         psis=True,

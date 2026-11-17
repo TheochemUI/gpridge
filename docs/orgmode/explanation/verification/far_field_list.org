@@ -1,0 +1,7 @@
+#+TITLE: Far-field list measurements
+#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+
+#+begin_export rst
+.. include:: ../../../verification/far-field-list.md
+   :parser: myst_parser.sphinx_
+#+end_export

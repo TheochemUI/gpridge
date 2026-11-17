@@ -2,6 +2,8 @@
 
 Nothing in this note has been filed.
 Each section says whether the project needs a report.
+A section whose status is closed is kept as a record of the finding and needs no action.
+The pinned revisions and the overlay patches of the crates that gpridge depends on are in `docs/dev/upstream-requests.md`.
 A candidate has a proposed title and a body in the form that the project asks for.
 vesin and rgpot have no issue or pull request template, so their bodies give what and why, a minimal example, the output before and after, the tests and the commands that reproduce it.
 The gfortran body gives what GCC asks for: the compiler version, the system, the command line, the source and the output.
@@ -10,7 +12,7 @@ In the output blocks, `...` replaces an address or a build ID, and `..` replaces
 
 ## toml++: malformed values reach parser assertions
 
-Status: upstream master has the fix, so there is nothing to file.
+Status: closed. Upstream master has the fix, so there is nothing to file.
 
 ### What and why
 
@@ -614,7 +616,7 @@ The second line should end in 1.
 
 ## gfortran: main-program variables do not get the `save` attribute
 
-Status: GCC bug 55207 has described this since 2012, so there is nothing to file.
+Status: closed. GCC bug 55207 has described this since 2012, so there is nothing to file.
 
 Fortran 2008 5.3.16 gives a variable declared in a main program the `save` attribute.
 gfortran does not give it that attribute.

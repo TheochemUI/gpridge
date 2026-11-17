@@ -62,6 +62,11 @@ class GPLocalBand:
     initial:
         ``"linear"`` interpolates between the endpoints; ``"idpp"`` and
         ``"sidpp"`` start from the image-dependent pair potential path.
+    seed:
+        Random seed of the search. ``None`` selects the shared default.
+    verbose:
+        Write the C++ progress report to standard error. ``None`` selects
+        the shared default, which is off.
     periodic:
         Apply the minimum image in the endpoints' cell, in the band and in
         every geometry handed to the calculator. ``None`` follows the
@@ -143,15 +148,35 @@ class GPLocalBand:
         self.options = dict(options)
 
         self.images: List[Any] = []
+        """The relaxed band as ASE ``Atoms``, endpoints included, after
+        :meth:`run`. Empty before."""
         self.energies: Optional[np.ndarray] = None
+        """Energy of every image in eV, endpoints included. ``None`` before
+        :meth:`run`."""
         self.converged = False
+        """True when the band met the force criterion."""
         self.oracle_calls = 0
+        """All oracle calls of the run. They cover the endpoints, the initial design,
+        the outer iterations and the final validation, which includes the index
+        certificate when it runs."""
         self.certified = False
+        """True when the band index certificate holds. The certificate is off
+        unless ``force_stop_certificate=True`` is passed as an option."""
         self.index = 0
+        """Negative-mode count of the band index certificate; 0 when no
+        certificate was stored."""
         self.n_certificate_calls = 0
+        """True oracle evaluations that the index certificate spent. They are
+        included in :attr:`oracle_calls` and not in
+        ``result.oracle_calls_to_convergence``."""
         self.barrier: Optional[float] = None
+        """Forward barrier in eV, the energy of the highest image minus the
+        energy of the reactant. ``None`` before :meth:`run`."""
         self.max_energy_image: Optional[int] = None
+        """Index of the highest-energy image, counting the reactant as 0.
+        ``None`` before :meth:`run`."""
         self.result: Any = None
+        """The raw ``GPNEBResult`` of the last run."""
 
     @classmethod
     def from_con(

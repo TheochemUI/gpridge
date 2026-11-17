@@ -20,6 +20,7 @@ import numpy as np
 
 
 def pyeonclient_available() -> bool:
+    """Return whether ``pyeonclient`` can be imported."""
     try:
         import pyeonclient  # noqa: F401
 
