@@ -38,7 +38,8 @@ come from a release build on an 8-core Intel Xeon.
   step 5. The =analysis= and =python= pixi environments include
   matplotlib.
 - Some familiarity with =gprn=. The
-  [[file:../getting-started/quickstart.org][quickstart]] explains the log lines on a molecule first.
+  [[file:../getting-started/quickstart.org][quickstart]] explains the log
+  lines using the same cluster and prepared endpoint files.
 
 Work in a fresh directory:
 

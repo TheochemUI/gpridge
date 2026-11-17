@@ -1,28 +1,25 @@
-#+TITLE: Quickstart: a band from HCN to HNC
+#+TITLE: Quickstart: a band on a Lennard-Jones pentamer
 #+OPTIONS: toc:nil todo:nil num:nil author:nil
 
 This page runs one GP-accelerated NEB search from the command line and
-shows how to read what it prints and writes. It takes about five minutes
-from a finished build. The system is hydrogen cyanide: the Baker HCN and
-HNC geometries shipped in =bench_data/baker/endpoints/01_hcn=, with the
-hydrogen atom on the carbon end in the reactant and on the nitrogen end in
-the product.
+shows how to read what it prints and writes. Five atoms exchange places
+between two equivalent trigonal bipyramids through a square-pyramidal
+saddle. The endpoints in =examples/lj-pentamer/= are relaxed structures
+of the built-in Lennard-Jones model (=lj=), which needs no model file.
+Its barrier is about 0.6232 eV for the model parameters used here.
 
-The potential in this page is the built-in Lennard-Jones model (=lj=),
-because it needs no model file and each oracle call costs almost nothing.
-It is a pair potential with no chemistry in it. The band it finds
-connects the two geometries and exercises every part of the program, but
-its energies are not those of HCN, so this page does not read a barrier
-from them.
-[[file:../tutorials/uma_band.org][The UMA band tutorial]] runs the same
-reaction with a machine-learned potential and a chemically meaningful
-result.
+The element label is Ne, but the oracle uses the same pair potential for
+every atom: epsilon is 1 eV and sigma is 1 Angstrom. This is a cluster
+model. [[file:../tutorials/uma_band.org][The UMA band tutorial]] runs the
+HCN to HNC reaction with a machine-learned potential.
 
 * What you need
 
 - A built =gprn=. [[file:installation.org][Installation]] lists the build
   routes and what each one needs. =gprn --help= prints the flag listing
   when the build works.
+- A build with readcon-db, enabled by default when its dependency
+  resolves. The observation archive and certificate record below need it.
 - A checkout of this repository, for the endpoint files. The commands
   below read it through =GPRIDGE_ROOT=; export the path of your clone if
   you run them by hand (=export GPRIDGE_ROOT=$PWD= from the repository
@@ -51,26 +48,28 @@ python -m gpr_optim.wheel_smoke
 * Step 2: the endpoints
 
 #+begin_src bash
-cp "$GPRIDGE_ROOT/bench_data/baker/endpoints/01_hcn/reactant.con" reactant.con
-cp "$GPRIDGE_ROOT/bench_data/baker/endpoints/01_hcn/product.con" product.con
+cp "$GPRIDGE_ROOT/examples/lj-pentamer/reactant.con" reactant.con
+cp "$GPRIDGE_ROOT/examples/lj-pentamer/product.con" product.con
 test -s reactant.con && test -s product.con
 head -n 14 reactant.con
 #+end_src
 
 A =.con= file holds one structure: a header with the cell, then one block
 per element with the atomic positions in Angstrom. The cell is a
-25 Angstrom cube, so the molecule sits in vacuum. The two files list the
-atoms in the same order (C, N, H), which the band needs.
+30 Angstrom cube. The cluster is smaller than the box and does not
+interact with its periodic copies. The two files keep the same five
+atom identities. Two axial atoms exchange with two equatorial atoms;
+the fifth atom stays in place.
 
 * Step 3: the band
 
-#+begin_src bash :expect "Converged: yes"
+#+begin_src bash :expect "Certified: yes"
 gprn --reactant reactant.con --product product.con \
-     --potential lj --nimages 7 \
-     --idpp true --gp-model-profile gprd_zbl \
-     --gp-nonperiodic true \
+     --potential lj --nimages 7 --gp-model-profile gprd_zbl \
      --output neb.h5 --write-con band.con > gprn.log 2>&1
-grep -E '^(Converged|Certified|Oracle calls):' gprn.log
+grep -E '^(Converged|Certified|Oracle calls|Barrier energy).*:' gprn.log
+grep -q '^Converged: yes' gprn.log
+test -s obs-archive/irc_certificate.txt
 #+end_src
 
 The flags, one by one:
@@ -81,14 +80,9 @@ The flags, one by one:
   search tries to minimise.
 - =--nimages 7= puts seven movable images between the endpoints, a band
   of nine.
-- =--idpp true= builds the starting band by image-dependent pair
-  potential interpolation. A straight line between these endpoints moves
-  the hydrogen atom through the carbon and nitrogen atoms; IDPP keeps
-  the images physical.
-- =--gp-model-profile gprd_zbl= adds a short-range repulsive prior to the
-  GP, so the surrogate stays sensible when two atoms come close.
-- =--gp-nonperiodic true= measures distances in Cartesian space instead
-  of through the periodic cell, which is right for a molecule in a box.
+- =--gp-model-profile gprd_zbl= selects the model profile used in the
+  [[file:../tutorials/gprn_lj_pentamer.org][pentamer tutorial]], including
+  a short-range repulsive prior.
 - =--output= and =--write-con= name the HDF5 and =.con= result files.
 
 The CLI reference lists every flag with its default:
@@ -97,29 +91,32 @@ The CLI reference lists every flag with its default:
 * Step 4: read the result
 
 =gprn.log= holds the full run log. The last block of it is a summary,
-and the three lines printed above are the ones to look at first.
+and the lines printed above are the ones to look at first. A
+representative run prints:
 
 #+begin_example
-Oracle calls: 59  (neb=59, dimer=0, certificate=0, transition=0)
+Oracle calls: 17  (neb=17, dimer=0, certificate=0, transition=0)
+Barrier energy (eV): 0.623237  (forward: E_saddle - E_reactant)
 Converged: yes
 Certified: yes
 #+end_example
 
 The oracle-call count in your run can differ with the build and the
-hardware. It also differs if =obs-archive/= already exists in the
-directory: a rerun reads the observations of the earlier run back in
-and starts from a larger training set. A second run here, in the same
-directory, gave 41 oracle calls instead of 59. Run the quickstart in an
-empty directory, delete =obs-archive/= between runs, or pass
-=--gp-observation-archive off=. The lines mean:
+hardware. Run the quickstart in an empty directory: if =obs-archive/=
+exists, the search can reuse its observations and start from a larger
+training set. The lines mean:
 
 - =Converged: yes= says that the band reached the force tolerance
   (=--converged-force=, 0.05 eV/Angstrom by default) at the climbing
   image.
-- =Certified: yes= says that the saddle estimate also passed the
-  certificate checks. [[file:../explanation/irc_certificate.org][Saddle-point certificates]] describes what they
-  test, and [[file:../howto/irc_certificate.org][the how-to]] shows how to
-  ask for one.
+- =Certified: yes= says that the default IRC check walked downhill in
+  both directions and reached the two endpoints. Its record is
+  =obs-archive/irc_certificate.txt=.
+  [[file:../explanation/irc_certificate.org][Saddle-point certificates]]
+  explains the checks, and [[file:../howto/irc_certificate.org][the how-to]]
+  shows how to request an independent Hessian check.
+- =Barrier energy= is the climbing-image oracle energy relative to
+  the reactant, in eV.
 - =Oracle calls= is the number of true-potential evaluations, split by
   the part of the search that asked for them.
 
@@ -139,11 +136,11 @@ The files are:
 
 * Next steps
 
-- To run the same search with a real potential, follow
+- To run a molecular reaction with a machine-learned potential, follow
   [[file:../tutorials/uma_band.org][the UMA band tutorial]]. It needs a
   model file and a build with the UMA engine.
-- To see a search converge to a barrier you can interpret, with a
-  built-in potential, follow
+- To compare the GP band with a true-force band and verify the barrier
+  against the pair potential, follow
   [[file:../tutorials/gprn_lj_pentamer.org][the first gprn band]].
 - To run a saddle search from Python with ASE, follow
   [[file:../tutorials/first_gp_dimer.org][the Python API tutorial]].
