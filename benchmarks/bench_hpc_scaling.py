@@ -1,12 +1,8 @@
-"""ASV benchmarks for HPC scaling optimizations.
+"""ASV measurements of complete GP fits, grid searches and pair distances.
 
-Exercises the thread-parallel paths added in feat/hpcTweaks:
-- trace_cholesky_solve vs trace_product performance
-- SexpatCF gradient kernel OpenMP scaling
-- ARDGridSearch OpenMP scaling
-- BayesianModelAveraging OpenMP scaling
-
-All benchmarks are parametrized over thread count to verify scaling behavior.
+Thread counts select the library budget. GP timings include initialization
+and L-BFGS hyperparameter fitting. Grid timings include Python covariance
+callbacks; their GIL overhead is part of the measurement.
 """
 
 import os
@@ -23,10 +19,10 @@ import gpr_optim
 
 
 def _set_threads(n_threads):
-    """Set OpenMP thread count for this process."""
+    """Set the library's process-wide numerical thread budget."""
     os.environ["OMP_NUM_THREADS"] = str(n_threads)
-    # Also set for Eigen's internal parallelism
     os.environ["EIGEN_NUM_THREADS"] = str(n_threads)
+    gpr_optim.set_linalg_threads(n_threads)
 
 
 # ---------------------------------------------------------------------------
@@ -104,17 +100,24 @@ def _generate_synthetic_obs(n_obs, n_dims=6, seed=42):
     return R, E, G
 
 
+def _stationary_kernel(points, lengthscale):
+    """Return a dense squared-exponential covariance matrix."""
+    offsets = points[:, None] - points[None, :]
+    return np.exp(-0.5 * offsets**2 / lengthscale**2)
+
+
 # ---------------------------------------------------------------------------
-# Benchmarks: Gradient computation scaling
+# Benchmarks: Hyperparameter-fit scaling
 # ---------------------------------------------------------------------------
 
 
-class TimeGradientComputation:
-    """Benchmark gradient computation with different thread counts.
+class TimeHyperparameterFit:
+    """Benchmark a complete MAP hyperparameter fit at each thread count.
 
-    The gradient computation includes:
-    - Covariance matrix derivative assembly (SexpatCF)
-    - trace_cholesky_solve for each hyperparameter
+    Each sample constructs a fresh model, configures its hyperparameters, and
+    runs the production optimizer. The timing therefore includes covariance
+    derivative assembly and its Cholesky trace solves, as well as optimizer
+    control flow; it is not a standalone gradient-kernel measurement.
 
     Parametrized by (n_obs, n_threads) to measure both scaling dimensions.
     """
@@ -153,16 +156,17 @@ class TimeGradientComputation:
             }
         )
 
-        # Pre-initialize GP to isolate gradient timing
-        self.gp = gpr_optim.GaussianProcessRegression()
-        self.gp.initialize(self.gpr_params, self.cfg)
-        self.gp.set_hyperparameters(self.obs, self.cfg)
-
-    def time_gradient(self, n_obs, n_threads):
-        """Time a single gradient evaluation."""
+    def time_hyperparameter_fit(self, n_obs, n_threads):
+        """Time one independent MAP hyperparameter fit."""
         _set_threads(n_threads)
-        # Trigger gradient computation via optimize with max_iter=1
-        self.gp.optimize(self.obs, max_iter=1)
+        gp = gpr_optim.GaussianProcessRegression()
+        gp.initialize(self.gpr_params, self.cfg)
+        gp.set_uncertainty_mode(gpr_optim.UncertaintyMode.MAP)
+        gp.set_hyperparameter_optimization_mode(
+            gpr_optim.HyperparameterOptimizationMode.MAP_LBFGS
+        )
+        gp.set_hyperparameters(self.obs, self.cfg)
+        gp.optimize(self.obs)
 
 
 class TimeARDGridSearch:
@@ -179,20 +183,15 @@ class TimeARDGridSearch:
     def setup(self, n_threads):
         _set_threads(n_threads)
 
-        # Generate synthetic data for grid search
+        # A scalar training target with a nontrivial stationary covariance.
         n_obs = 20
-        R, E, G = _generate_synthetic_obs(n_obs, n_dims=6)
+        R, E, _ = _generate_synthetic_obs(n_obs, n_dims=6)
+        self.y = E.ravel()
+        self.points = R[:, 0]
 
-        # Flatten to joint y vector (energy + gradients)
-        self.y = np.concatenate([E.flatten(), G.flatten()])
-
-        # Simple RBF kernel builder for benchmarking
         def kernel_builder(lengthscales, noise):
-            _ = np.array(lengthscales)
-            n = len(self.y)
-            # Simple isotropic RBF for benchmark purposes
-            K = np.eye(n) * (1.0 + noise)
-            return K
+            del noise
+            return _stationary_kernel(self.points, lengthscales[0])
 
         self.kernel_builder = kernel_builder
 
@@ -208,7 +207,7 @@ class TimeARDGridSearch:
             log_noise_min=-8,
             log_noise_max=-4,
         )
-        searcher.searchGP(self.y, self.kernel_builder, n_pairtypes=1)
+        searcher.search(self.y, self.kernel_builder, n_pairtypes=1)
 
 
 class TimeBMAFit:
@@ -226,32 +225,22 @@ class TimeBMAFit:
         _set_threads(n_threads)
 
         n_obs = 20
-        R, E, G = _generate_synthetic_obs(n_obs, n_dims=6)
-        self.y = np.concatenate([E.flatten(), G.flatten()])
+        R, E, _ = _generate_synthetic_obs(n_obs, n_dims=6)
+        self.y = E.ravel()
+        self.points = R[:, 0]
 
-        # Kernel builder returning (K_XX, K_cross, k_diag) tuple
         def kernel_builder(ls, noise):
-            n = len(self.y)
-            K_XX = np.eye(n) * (1.0 + noise)
-            K_cross = np.eye(n) * 0.5
-            k_diag = np.ones(n)
-            return K_XX, K_cross, k_diag
+            del noise
+            covariance = _stationary_kernel(self.points, ls)
+            return covariance, covariance, np.ones(self.points.size)
 
         self.kernel_builder = kernel_builder
-
-        self.bma = gpr_optim.BayesianModelAveraging()
-        self.bma.setGrid(
-            log_ls_min=-1,
-            log_ls_max=1,
-            n_ls=5,
-            log_noise_min=-8,
-            log_noise_max=-4,
-            n_noise=5,
-        )
 
     def time_bma_fit(self, n_threads):
         """Time BMA fit over 5x5=25 model configurations."""
         _set_threads(n_threads)
+        self.bma = gpr_optim.BayesianModelAveraging()
+        self.bma.set_grid(-1, 1, 5, -8, -4, 5)
         self.bma.fit(self.y, self.kernel_builder, use_tp=False)
 
 
@@ -260,8 +249,8 @@ class TimeBMAFit:
 # ---------------------------------------------------------------------------
 
 
-class TrackGradientScaling:
-    """Track parallel efficiency of gradient computation.
+class TrackHyperparameterFitScaling:
+    """Track parallel efficiency of complete MAP hyperparameter fits.
 
     Reports speedup ratio (time_1thread / time_Nthreads) to detect
     scaling regressions.
@@ -295,23 +284,27 @@ class TrackGradientScaling:
             }
         )
 
-    def _time_gradient(self, n_threads):
-        """Helper to time gradient with given thread count."""
+    def _time_hyperparameter_fit(self, n_threads):
+        """Time one fresh complete MAP hyperparameter fit."""
         import time
 
         _set_threads(n_threads)
+        start = time.perf_counter()
         gp = gpr_optim.GaussianProcessRegression()
         gp.initialize(self.gpr_params, self.cfg)
+        gp.set_uncertainty_mode(gpr_optim.UncertaintyMode.MAP)
+        gp.set_hyperparameter_optimization_mode(
+            gpr_optim.HyperparameterOptimizationMode.MAP_LBFGS
+        )
         gp.set_hyperparameters(self.obs, self.cfg)
 
-        start = time.perf_counter()
-        gp.optimize(self.obs, max_iter=5)
+        gp.optimize(self.obs)
         return time.perf_counter() - start
 
     def track_speedup(self, n_threads):
         """Track speedup ratio vs single-threaded baseline."""
-        t1 = self._time_gradient(1)
-        tn = self._time_gradient(n_threads)
+        t1 = self._time_hyperparameter_fit(1)
+        tn = self._time_hyperparameter_fit(n_threads)
         return t1 / tn if tn > 0 else 0.0
 
     track_speedup.unit = "x speedup"
