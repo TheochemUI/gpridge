@@ -57,6 +57,9 @@ def main(argv: list[str]) -> int:
         return 1
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(src, dst)
+    # copy2 keeps the source mode. A CVMFS library is 0444, and patchelf
+    # then fails with "open: Permission denied".
+    dst.chmod(dst.stat().st_mode | 0o200)
     leftover = _openblas_needed(dst)
     if not leftover and runtime_directory is None:
         print(f"{dst}: no DT_NEEDED libopenblas")
