@@ -22,10 +22,6 @@
 #include <utility>
 #include <vector>
 
-#ifdef USE_CAPNP
-struct PotClient;
-#endif
-
 #include "rgpot/ForceStructs.hpp"
 #include "rgpot/types/AtomMatrix.hpp"
 
@@ -66,9 +62,13 @@ class PotentialWrapper {
     struct RichForceTag { };
 
 public:
+    /// The legacy force signature. The slot before the cell is the
+    /// energy-noise RMS, a standard deviation in eV and not a variance; it
+    /// is forwarded as the energy_noise_rms of ForceWithUncertaintyFn and
+    /// there is no force-noise slot.
     using ForceFn = std::function<void(
         long N, const double* R, const int* atomicNrs, double* F, double* U,
-        double* variance, const double* box)>;
+        double* energy_noise_rms, const double* box)>;
     using ForceWithUncertaintyFn = std::function<void(
         long N, const double* R, const int* atomicNrs, double* F, double* U,
         double* energy_noise_rms, double* force_noise_rms, const double* box)>;
@@ -107,9 +107,10 @@ public:
      * @brief Invoke the wrapped potential.
      */
     void force(long N, const double* R, const int* atomicNrs, double* F,
-               double* U, double* variance, const double* box)
+               double* U, double* energy_noise_rms, const double* box)
     {
-        forceWithUncertainty(N, R, atomicNrs, F, U, variance, nullptr, box);
+        forceWithUncertainty(N, R, atomicNrs, F, U, energy_noise_rms, nullptr,
+                             box);
     }
 
     void forceWithUncertainty(long N, const double* R, const int* atomicNrs,
@@ -512,15 +513,6 @@ private:
             });
     }
 
-public:
-#ifdef USE_CAPNP
-    /**
-     * @brief Factory: adapt an RPC client.
-     */
-    static PotentialWrapper from_rpc_client(PotClient* client);
-#endif
-
-private:
     explicit PotentialWrapper(ForceWithUncertaintyFn fn, RichForceTag)
         : m_force_with_uncertainty(std::move(fn))
     {
