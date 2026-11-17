@@ -25,6 +25,7 @@ const DIMER_STOP_NAMES = (
     "oracle_budget",
     "invalid_parameters",
     "measured_index_zero",
+    "uncertified_force_stop",
 )
 
 """A failed `libgpr_optim` call. `message` is `gpr_last_error_message()`."""

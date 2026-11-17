@@ -145,9 +145,10 @@ class GPDimer(ObservableDriver):
         """Initial orientation, shape ``(n_atoms, 3)``."""
 
         self.converged = False
-        """True when the force criterion ``fmax`` was met. It is not a check
-        of the curvature; read :attr:`termination_reason` and the final
-        geometry before treating the result as a saddle point."""
+        """True when the true force at the final midpoint met ``fmax`` and
+        the index stencil measured there found exactly one negative mode. A
+        force stop the stencil does not certify reports False with
+        :attr:`termination_reason` ``"uncertified_force_stop"``."""
         self.oracle_calls = 0
         """Evaluations of the true potential made by :meth:`run`. The
         surrogate is not counted."""
@@ -205,18 +206,18 @@ class GPDimer(ObservableDriver):
             Limit on the outer relaxation phases, the alternations between the
             surrogate and the oracle.
         max_oracle_calls : int, optional
-            Limit on evaluations of the true potential. The search checks it
-            between phases, not before each call, so :attr:`oracle_calls` can
-            end above it.
+            Limit on evaluations of the true potential, the index stencil
+            included. The search stops before a call that would exceed it, so
+            :attr:`oracle_calls` never ends above it.
 
         Returns
         -------
         converged : bool
-            ``True`` when the force criterion was met. Otherwise the search hit
-            a limit or another stopping rule, and :attr:`termination_reason`
-            names the cause. ``True`` does not check the curvature: a
-            zero-force stationary point that is not a saddle can also report
-            ``True``.
+            ``True`` when the true force criterion was met and the index
+            stencil at that midpoint measured one negative mode. Otherwise the
+            search hit a limit or another stopping rule, and
+            :attr:`termination_reason` names the cause; a zero-force point
+            that is not a saddle reports ``"uncertified_force_stop"``.
         """
         from gpr_optim._core import (
             AtomicDimer,

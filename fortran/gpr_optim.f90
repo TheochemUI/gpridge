@@ -28,7 +28,7 @@ module gpr_optim
 
   !> C ABI version this module was written against (gpr_optim_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 9
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 10
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -43,6 +43,7 @@ module gpr_optim
   integer(c_int), parameter, public :: GPR_DIMER_STOP_ORACLE_BUDGET          = 9
   integer(c_int), parameter, public :: GPR_DIMER_STOP_INVALID_PARAMETERS     = 10
   integer(c_int), parameter, public :: GPR_DIMER_STOP_MEASURED_INDEX_ZERO    = 11
+  integer(c_int), parameter, public :: GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP = 12
 
   ! How a NEB converged (gpr_neb_status_t)
   integer(c_int), parameter, public :: GPR_NEB_NOT_CONVERGED     = 0
@@ -523,9 +524,10 @@ module gpr_optim
   end type
 
   !> Outcome of a dimer search (gpr_dimer_report_t). Two fields are
-  !> inputs: max_oracle_calls, a budget of oracle calls with 0 for none,
-  !> and certificate_step, the Cartesian displacement of the stencil that
-  !> certifies the stopped midpoint, with 0 for no certificate.
+  !> inputs: max_oracle_calls, a budget of oracle calls that is never
+  !> exceeded, with 0 for none, and certificate_step, the Cartesian
+  !> displacement of the stencil that certifies the stopped midpoint, with
+  !> 0 for the library step.
   type, public, bind(C) :: DimerReport
     integer(c_size_t) :: struct_size = 0
     integer(c_int) :: converged = 0
@@ -538,13 +540,13 @@ module gpr_optim
     integer(c_int) :: max_oracle_calls = 0
     !> E_saddle + energy_zero_level is the absolute saddle energy.
     real(c_double) :: energy_zero_level = 0.0d0
-    !> Input: displacement of the certificate stencil; 0 measures nothing
-    !> and the search returns at the force stop.
+    !> Input: displacement of the certificate stencil; 0 selects the
+    !> library step.
     real(c_double) :: certificate_step = 0.0d0
-    !> Oracle evaluations the requested certificate spent; not part of
+    !> Oracle evaluations the certificate spent; not part of
     !> n_force_calls.
     integer(c_long) :: n_certificate_calls = 0
-    !> 1 when the requested certificate found one negative mode.
+    !> 1 when the certificate found one negative mode.
     integer(c_int) :: certified = 0
   end type
 
@@ -2553,8 +2555,10 @@ contains
     call report_status(rc, stat, errmsg)
   end subroutine
 
-  !> GP-accelerated minimization from R_init. The first failed oracle
-  !> evaluation ends the run with GPR_ERR_ORACLE.
+  !> GP-accelerated minimization from R_init. R_final, E_final and G_final
+  !> are an oracle evaluation; converged is true when its gradient norm is
+  !> below conv_tol. The first failed oracle evaluation ends the run with
+  !> GPR_ERR_ORACLE.
   subroutine gpr_minimize(oracle, R_init, atoms, config, R_final, E_final, &
       converged, n_oracle_calls, stat, errmsg, G_final, user_data)
     procedure(gpr_oracle_interface) :: oracle
