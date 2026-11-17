@@ -3,7 +3,7 @@
 
 #+begin_export rst
 Native packages and downstream bindings
-======================================
+=======================================
 #+end_export
 
 Use the installed C library from a program in C, C++, Fortran, Rust, R or
