@@ -62,6 +62,32 @@ max_glibc_from_strings() {
         sort -V | tail -n 1
 }
 
+max_glibc_from_files() {
+    max=
+    for file in "$@"; do
+        [ -f "$file" ] || continue
+        floor=$(max_glibc_from_strings "$file" || true)
+        [ -n "$floor" ] || continue
+        if [ -z "$max" ] || version_gt "$floor" "$max"; then
+            max=$floor
+        fi
+    done
+    printf '%s\n' "$max"
+}
+
+glibc_floor_from_dir() {
+    dir=$1
+    max_glibc_from_files \
+        "$dir/libc.so.6" \
+        "$dir/libc.so" \
+        "$dir/libpthread.so.0" \
+        "$dir/libpthread.so" \
+        "$dir/libm.so.6" \
+        "$dir/libm.so" \
+        "$dir/libdl.so.2" \
+        "$dir/libdl.so"
+}
+
 version_gt() {
     [ "$1" = "$2" ] && return 1
     [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]
@@ -200,32 +226,44 @@ export LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 # LD_LIBRARY_PATH for the run. They are the absolute run paths the build
 # tree's own libraries carry. The paths have no spaces.
 rpath_link=
-rust_glibc_floor=
-if [ -f "$build/libgpr_optim.a" ]; then
-    rust_glibc_floor=$(max_glibc_from_strings "$build/libgpr_optim.a" || true)
+consumer_glibc_floor=
+consumer_link_libs=
+for staged_lib in "$libdir"/*.so "$libdir"/*.so.*; do
+    [ -e "$staged_lib" ] || continue
+    consumer_link_libs="$consumer_link_libs $staged_lib"
+done
+# Cover the install-consumer link contract: every staged shared object that
+# can be pulled in at link time, not only gpr_optim itself.
+# shellcheck disable=SC2086
+consumer_glibc_floor=$(max_glibc_from_files $consumer_link_libs || true)
+if [ -z "$consumer_glibc_floor" ] && [ -f "$build/libgpr_optim.a" ]; then
+    consumer_glibc_floor=$(max_glibc_from_strings "$build/libgpr_optim.a" || true)
 fi
-if [ -z "$rust_glibc_floor" ] && [ -f "$build/libgpr_optim.so" ]; then
-    rust_glibc_floor=$(max_glibc_from_strings "$build/libgpr_optim.so" || true)
+if [ -z "$consumer_glibc_floor" ] && [ -f "$build/libgpr_optim.so" ]; then
+    consumer_glibc_floor=$(max_glibc_from_strings "$build/libgpr_optim.so" || true)
 fi
 rpath_link_glibc_floor=
 rpath_link_glibc_dir=
-for lib in "$build"/libgpr_optim.so "$build"/librgpot.so*; do
+for lib in \
+    "$build"/libgpr_optim.so \
+    "$build"/librgpot.so* \
+    "$build"/subprojects/readcon-core*/libreadcon_core.so \
+    "$build"/subprojects/readcon-db*/libreadcon_db.so; do
     [ -f "$lib" ] || continue
     for dir in $(readelf -d "$lib" 2>/dev/null |
         sed -n 's/.*(R\(UN\)\{0,1\}PATH).*\[\(.*\)\]/\2/p' | tr ':' ' '); do
         case $dir in
         /*)
             [ -d "$dir" ] || continue
-            dir_libc_floor=
-            if [ -f "$dir/libc.so.6" ]; then
-                dir_libc_floor=$(max_glibc_from_strings "$dir/libc.so.6" || true)
-                if [ -n "$rust_glibc_floor" ] && [ -n "$dir_libc_floor" ] &&
-                    version_gt "$rust_glibc_floor" "$dir_libc_floor"; then
-                    # A too-old sysroot/compat libc on -rpath-link forces the
-                    # consumer link to fail against Rust objects built for a
-                    # newer host glibc. Let ld resolve libc from the host.
-                    continue
-                fi
+            dir_glibc_floor=
+            dir_glibc_floor=$(glibc_floor_from_dir "$dir" || true)
+            if [ -n "$consumer_glibc_floor" ] && [ -n "$dir_glibc_floor" ] &&
+                version_gt "$consumer_glibc_floor" "$dir_glibc_floor"; then
+                # A too-old sysroot/compat glibc directory on -rpath-link
+                # forces the consumer link to fail against staged shared
+                # objects built for a newer host glibc. Let ld resolve glibc
+                # from the host.
+                continue
             fi
             case " $rpath_link " in
             *" -Wl,-rpath-link,$dir "*) ;;
@@ -236,8 +274,8 @@ for lib in "$build"/libgpr_optim.so "$build"/librgpot.so*; do
                 # /usr/bin/env does not resolve that libc.
                 if [ ! -f "$dir/libc.so.6" ]; then
                     LD_LIBRARY_PATH="$LD_LIBRARY_PATH:$dir"
-                elif [ -n "$dir_libc_floor" ]; then
-                    rpath_link_glibc_floor=$dir_libc_floor
+                elif [ -n "$dir_glibc_floor" ]; then
+                    rpath_link_glibc_floor=$dir_glibc_floor
                     rpath_link_glibc_dir=$dir
                 fi
                 ;;
@@ -246,9 +284,9 @@ for lib in "$build"/libgpr_optim.so "$build"/librgpot.so*; do
         esac
     done
 done
-if [ -n "$rust_glibc_floor" ] && [ -n "$rpath_link_glibc_floor" ] &&
-    version_gt "$rust_glibc_floor" "$rpath_link_glibc_floor"; then
-    echo "Rust objects require glibc >= $rust_glibc_floor," \
+if [ -n "$consumer_glibc_floor" ] && [ -n "$rpath_link_glibc_floor" ] &&
+    version_gt "$consumer_glibc_floor" "$rpath_link_glibc_floor"; then
+    echo "consumer-linked shared objects require glibc >= $consumer_glibc_floor," \
         "but rpath-link libc from $rpath_link_glibc_dir only provides $rpath_link_glibc_floor" >&2
     exit 1
 fi
