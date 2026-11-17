@@ -5,7 +5,9 @@
 #include "ARDGridSearch.h"
 
 #include <cmath>
+#include <exception>
 #include <limits>
+#include <stdexcept>
 
 #include "FactorizedLikelihood.h"
 #ifdef USE_OPENMP
@@ -25,12 +27,22 @@ ARDGridSearch::ARDGridSearch(int n_ls_per_dim, int n_noise, int n_refine,
       log_noise_min_(log_noise_min),
       log_noise_max_(log_noise_max)
 {
+    if (n_ls_per_dim < 2 || n_noise < 2 || n_refine < 0 ||
+        !std::isfinite(log_ls_min) || !std::isfinite(log_ls_max) ||
+        !std::isfinite(log_noise_min) || !std::isfinite(log_noise_max) ||
+        log_ls_min > log_ls_max || log_noise_min > log_noise_max) {
+        throw std::invalid_argument("invalid ARD search grid");
+    }
 }
 
 ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
                                         KernelMatrixBuilder kernel_builder,
                                         int n_pairtypes) const
 {
+    if (y.size() == 0 || !y.allFinite() || n_pairtypes <= 0) {
+        throw std::invalid_argument("ARD search needs finite targets and positive dimensions");
+    }
+    std::exception_ptr failure;
     ARDSearchResult best;
     best.best_likelihood = std::numeric_limits<double>::infinity();
     best.total_evaluations = 0;
@@ -72,20 +84,32 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
                 double ls = ls_grid[i_ls];
                 double noise = noise_grid[i_noise];
 
-                EigenMatrix K = kernel_builder({ls}, noise);
-                Eigen::SelfAdjointEigenSolver<EigenMatrix> solver(K);
+                try {
+                    EigenMatrix K = kernel_builder({ls}, noise);
+                    if (K.rows() != y.size() || K.cols() != y.size() || !K.allFinite()) {
+                        throw std::invalid_argument("kernel matrix must match the finite targets");
+                    }
+                    Eigen::SelfAdjointEigenSolver<EigenMatrix> solver(K);
 
-                FactorizedLikelihood fl;
-                fl.setEigendecomposition(solver.eigenvalues(),
-                                         solver.eigenvectors(), y);
-                double ll = fl.evaluateGP(noise);
-                local_evals++;
+                    FactorizedLikelihood fl;
+                    fl.setEigendecomposition(solver.eigenvalues(),
+                                             solver.eigenvectors(), y);
+                    double ll = fl.evaluateGP(noise);
+                    local_evals++;
 
-                if (std::isfinite(ll) && ll < local_best.best_likelihood) {
-                    local_best.best_likelihood = ll;
-                    local_best.best_lengthscales = {ls};
-                    local_best.best_noise = noise;
-                    local_best.best_prefactor = fl.analyticalPrefactor(noise);
+                    if (std::isfinite(ll) && ll < local_best.best_likelihood) {
+                        local_best.best_likelihood = ll;
+                        local_best.best_lengthscales = {ls};
+                        local_best.best_noise = noise;
+                        local_best.best_prefactor = fl.analyticalPrefactor(noise);
+                    }
+                } catch (...) {
+#ifdef USE_OPENMP
+#pragma omp critical(gpr_ard_search_error)
+#endif
+                    {
+                        if (!failure) failure = std::current_exception();
+                    }
                 }
             }
 
@@ -125,20 +149,32 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
                 double ls2 = ls_grid[i_ls2];
                 double noise = noise_grid[i_noise];
 
-                EigenMatrix K = kernel_builder({ls1, ls2}, noise);
-                Eigen::SelfAdjointEigenSolver<EigenMatrix> solver(K);
+                try {
+                    EigenMatrix K = kernel_builder({ls1, ls2}, noise);
+                    if (K.rows() != y.size() || K.cols() != y.size() || !K.allFinite()) {
+                        throw std::invalid_argument("kernel matrix must match the finite targets");
+                    }
+                    Eigen::SelfAdjointEigenSolver<EigenMatrix> solver(K);
 
-                FactorizedLikelihood fl;
-                fl.setEigendecomposition(solver.eigenvalues(),
-                                         solver.eigenvectors(), y);
-                double ll = fl.evaluateGP(noise);
-                local_evals++;
+                    FactorizedLikelihood fl;
+                    fl.setEigendecomposition(solver.eigenvalues(),
+                                             solver.eigenvectors(), y);
+                    double ll = fl.evaluateGP(noise);
+                    local_evals++;
 
-                if (std::isfinite(ll) && ll < local_best.best_likelihood) {
-                    local_best.best_likelihood = ll;
-                    local_best.best_lengthscales = {ls1, ls2};
-                    local_best.best_noise = noise;
-                    local_best.best_prefactor = fl.analyticalPrefactor(noise);
+                    if (std::isfinite(ll) && ll < local_best.best_likelihood) {
+                        local_best.best_likelihood = ll;
+                        local_best.best_lengthscales = {ls1, ls2};
+                        local_best.best_noise = noise;
+                        local_best.best_prefactor = fl.analyticalPrefactor(noise);
+                    }
+                } catch (...) {
+#ifdef USE_OPENMP
+#pragma omp critical(gpr_ard_search_error)
+#endif
+                    {
+                        if (!failure) failure = std::current_exception();
+                    }
                 }
             }
 
@@ -178,20 +214,32 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
                 double noise = noise_grid[i_noise];
                 std::vector<double> ls_vec(n_pairtypes, ls);
 
-                EigenMatrix K = kernel_builder(ls_vec, noise);
-                Eigen::SelfAdjointEigenSolver<EigenMatrix> solver(K);
+                try {
+                    EigenMatrix K = kernel_builder(ls_vec, noise);
+                    if (K.rows() != y.size() || K.cols() != y.size() || !K.allFinite()) {
+                        throw std::invalid_argument("kernel matrix must match the finite targets");
+                    }
+                    Eigen::SelfAdjointEigenSolver<EigenMatrix> solver(K);
 
-                FactorizedLikelihood fl;
-                fl.setEigendecomposition(solver.eigenvalues(),
-                                         solver.eigenvectors(), y);
-                double ll = fl.evaluateGP(noise);
-                local_evals++;
+                    FactorizedLikelihood fl;
+                    fl.setEigendecomposition(solver.eigenvalues(),
+                                             solver.eigenvectors(), y);
+                    double ll = fl.evaluateGP(noise);
+                    local_evals++;
 
-                if (std::isfinite(ll) && ll < local_best.best_likelihood) {
-                    local_best.best_likelihood = ll;
-                    local_best.best_lengthscales = ls_vec;
-                    local_best.best_noise = noise;
-                    local_best.best_prefactor = fl.analyticalPrefactor(noise);
+                    if (std::isfinite(ll) && ll < local_best.best_likelihood) {
+                        local_best.best_likelihood = ll;
+                        local_best.best_lengthscales = ls_vec;
+                        local_best.best_noise = noise;
+                        local_best.best_prefactor = fl.analyticalPrefactor(noise);
+                    }
+                } catch (...) {
+#ifdef USE_OPENMP
+#pragma omp critical(gpr_ard_search_error)
+#endif
+                    {
+                        if (!failure) failure = std::current_exception();
+                    }
                 }
             }
 
@@ -210,6 +258,7 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
         }
     }
 
+    if (failure) std::rethrow_exception(failure);
     return best;
 }
 

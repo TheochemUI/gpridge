@@ -357,6 +357,56 @@ class RFFFeatureSelection:
 
 # ---------- Core models ---------------------------------------------
 
+class ARDSearchResult:
+    best_lengthscales: list[float]
+    best_noise: float
+    best_likelihood: float
+    best_prefactor: float
+    total_evaluations: int
+    def valid(self) -> bool: ...
+
+class ARDGridSearch:
+    def __init__(
+        self, n_ls_per_dim: int = 10, n_noise: int = 20,
+        n_refine: int = 1, log_ls_min: float = -3.0,
+        log_ls_max: float = 1.0, log_noise_min: float = -10.0,
+        log_noise_max: float = 2.0,
+    ) -> None: ...
+    def search(
+        self, targets: NDArray[np.float64],
+        kernel_builder: Callable[[Sequence[float], float], NDArray[np.float64]],
+        n_pairtypes: int,
+    ) -> ARDSearchResult: ...
+
+class BMAPrediction:
+    mean: NDArray[np.float64]
+    variance: NDArray[np.float64]
+    n_models: int
+
+class BayesianModelAveraging:
+    def __init__(self) -> None: ...
+    def set_grid(
+        self, log_ls_min: float, log_ls_max: float, n_ls: int,
+        log_noise_min: float, log_noise_max: float, n_noise: int,
+    ) -> None: ...
+    def fit(
+        self, targets: NDArray[np.float64],
+        kernel_builder: Callable[
+            [float, float],
+            tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]],
+        ],
+        use_tp: bool = False, tp_a: float = 1e-20, tp_b: float = 1e-20,
+    ) -> None: ...
+    def predict(
+        self, targets: NDArray[np.float64],
+        kernel_builder: Callable[
+            [float, float],
+            tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]],
+        ],
+    ) -> BMAPrediction: ...
+    def total_models(self) -> int: ...
+    def weights(self) -> list[float]: ...
+
 class GaussianProcessRegression:
     """Low-level GP regression class. Most users want gpr_optim.GaussianProcess
     instead, which wraps this with an ASE-friendly interface."""
