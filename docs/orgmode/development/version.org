@@ -30,6 +30,7 @@ matches the =meson.build= line.
 | =meson.build=                       | =version= in =project()=        | hand                |
 | =pyproject.toml=                    | dynamic field, no static copy   | meson-python        |
 | =CITATION.cff=                      | =version=                       | hand, checked       |
+| =codemeta.json=                     | =version=                       | =gen_codemeta.py --write=, checked |
 | =pixi.toml=                         | =version= in =[workspace]=      | Cog                 |
 | =towncrier.toml=                    | =version= in =[tool.towncrier]= | Cog                 |
 | =docs/source/Doxyfile_gproptim.cfg= | =PROJECT_NUMBER=                | Cog                 |
