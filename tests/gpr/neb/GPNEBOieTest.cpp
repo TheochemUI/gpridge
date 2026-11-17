@@ -9312,9 +9312,8 @@ TEST(GPNEBTest, BandPathCertificateReadsClearedEvaluatedFlag)
 }
 
 // A certified drift whose oracle force lies outside the posterior that
-// proposed it is not a step to keep. develop 70ec7b050 keeps that band.
-// The public entry point is gpNEB; the fixture does not call anything
-// added after that commit.
+// proposes it is not a step to keep. The fixture exercises the public
+// gpNEB entry point.
 //
 // The path lies on z. The on-design gradient is perpendicular to it, so
 // the NEB residual stays open and the surrogate walks. The first
