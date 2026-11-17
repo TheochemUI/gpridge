@@ -1,5 +1,10 @@
 name = "GPRidge"
 uuid = "b7d66e85-e828-4af5-b7f5-342de1f3f9fc"
+authors = [
+    "Rohit Goswami <rgoswami@ieee.org>",
+    "Maxim Masterov",
+    "Satish Kamath",
+]
 version = "0.7.0"
 
 [deps]

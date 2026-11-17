@@ -10,11 +10,20 @@
 name = "gpridge"
 version = "0.7.0"
 license = "MIT"
-author = "Rohit Goswami"
+author = "Rohit Goswami, Maxim Masterov, Satish Kamath"
 maintainer = "rgoswami@ieee.org"
 copyright = "Copyright (c) gpridge developers"
-description = "Fortran bindings to the gpridge C API"
-homepage = "https://github.com/TheochemUI/gpridge"
+description = "Fortran bindings to the GPRidge C API for Gaussian-process minimum-energy path and saddle-point searches"
+categories = ["scientific", "chemistry", "physics", "numerical"]
+keywords = [
+    "gpridge",
+    "gaussian-process",
+    "nudged-elastic-band",
+    "minimum-energy-path",
+    "saddle-point",
+    "dimer-method",
+]
+homepage = "https://theochemui.github.io/gpridge/"
 
 [build]
 auto-executables = false
