@@ -90,8 +90,12 @@ class Gpridge(MesonPackage):
         when="+drivers",
         description="Build vendored IRA for gprn endpoint assignment",
     )
-    variant("highway", default=False, description="Google Highway SIMD distance kernels")
-    variant("openmp", default=False, description="OpenMP in distance and covariance loops")
+    variant(
+        "highway", default=False, description="Google Highway SIMD distance kernels"
+    )
+    variant(
+        "openmp", default=False, description="OpenMP in distance and covariance loops"
+    )
 
     # use_mpi=true is rejected unless the backend is scalapack or slate.
     # `gpridge +mpi` keeps the default linalg=eigen variant and the build
@@ -319,7 +323,9 @@ class Gpridge(MesonPackage):
         spec = self.spec
         backend = self._backend()
         use_mpi = backend in ("scalapack", "slate")
-        use_openblas = spec.satisfies("blas=openblas") or spec.satisfies("linalg=stdpar")
+        use_openblas = spec.satisfies("blas=openblas") or spec.satisfies(
+            "linalg=stdpar"
+        )
         args = [
             # MesonPackage passes wrap_mode=nodownload. gpridge fetches the
             # pinned wraps (and their patches) during configure.
@@ -349,17 +355,27 @@ class Gpridge(MesonPackage):
             "-Duse_mpi={0}".format("true" if use_mpi else "false"),
             "-Duse_openblas={0}".format("true" if use_openblas else "false"),
             "-Duse_hdf5={0}".format("true" if spec.satisfies("+hdf5") else "false"),
-            "-Duse_readcon={0}".format("true" if spec.satisfies("+readcon") else "false"),
+            "-Duse_readcon={0}".format(
+                "true" if spec.satisfies("+readcon") else "false"
+            ),
             "-Duse_openmp={0}".format("true" if spec.satisfies("+openmp") else "false"),
-            "-Duse_highway={0}".format("enabled" if spec.satisfies("+highway") else "disabled"),
-            "-Duse_rgmin={0}".format("enabled" if spec.satisfies("+rgmin") else "disabled"),
-            "-Dwith_python={0}".format("true" if spec.satisfies("+python") else "false"),
+            "-Duse_highway={0}".format(
+                "enabled" if spec.satisfies("+highway") else "disabled"
+            ),
+            "-Duse_rgmin={0}".format(
+                "enabled" if spec.satisfies("+rgmin") else "disabled"
+            ),
+            "-Dwith_python={0}".format(
+                "true" if spec.satisfies("+python") else "false"
+            ),
         ]
         if spec.satisfies("~readcon"):
             args.append("-Duse_readcon_db=disabled")
         if spec.satisfies("+drivers"):
             args.append("-Dwith_drivers=enabled")
-            args.append("-Dwith_ira={0}".format("true" if spec.satisfies("+ira") else "false"))
+            args.append(
+                "-Dwith_ira={0}".format("true" if spec.satisfies("+ira") else "false")
+            )
         else:
             args.append("-Dwith_drivers=disabled")
             args.append("-Dwith_ira=false")
@@ -448,7 +464,9 @@ class Gpridge(MesonPackage):
         ]
         for index, (x, y, z) in enumerate(atoms):
             lines.append(
-                "{0:.6f} {1:.6f} {2:.6f} 0 {3}".format(15.0 + x, 15.0 + y, 15.0 + z, index)
+                "{0:.6f} {1:.6f} {2:.6f} 0 {3}".format(
+                    15.0 + x, 15.0 + y, 15.0 + z, index
+                )
             )
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("\n".join(lines) + "\n")
