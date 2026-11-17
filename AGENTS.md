@@ -1,0 +1,98 @@
+# AGENTS.md
+
+Cross-tool guide for coding agents working in `TheochemUI/gpridge` (`libgpr_optim` in C/C++, `gpr_optim` in Python, drivers `gprn` and `gprd`).
+
+## Build and test commands
+
+Run commands from the repository root. Prerequisites on `linux-64`: `pixi >= 0.81.0`, host `gcc`/`g++`/`gfortran`, Rust `>= 1.88` (`cargo` on `PATH`), and `libclang` (set `LIBCLANG_PATH` when `libclang.so` is not on the default library path).
+
+### C++ library, drivers, and Meson test suites
+
+```bash
+pixi run bash scripts/install_cbindgen_pixi.sh
+CC=gcc CXX=g++ FC=gfortran pixi run meson setup builddir -Dwith_tests=true -Duse_openblas=true -Duse_anneal=enabled -Duse_hdf5=true -Duse_capnp=true -Duse_readcon=true -Drgpot:with_rpc=true --buildtype=release
+pixi run meson compile -C builddir
+CC=gcc HDF5_DISABLE_VERSION_CHECK=1 pixi run meson test -C builddir --no-suite gpr_optim:docs --print-errorlogs
+```
+
+List or filter Meson tests:
+
+```bash
+pixi run meson test -C builddir --list
+CC=gcc HDF5_DISABLE_VERSION_CHECK=1 pixi run meson test -C builddir test_capi_abi_symbols --print-errorlogs
+```
+
+### Python bindings and pytest
+
+```bash
+pixi run -e python build
+LD_LIBRARY_PATH="$PWD/.pixi/envs/default/lib:${LD_LIBRARY_PATH:-}" pixi run -e python test
+```
+
+### Documentation, references, and repository checks
+
+```bash
+LD_LIBRARY_PATH="$PWD/.pixi/envs/default/lib:${LD_LIBRARY_PATH:-}" pixi run -e docs check-docs-reference
+pixi run -e docs docbld
+pixi run -e docs lychee-check
+pixi run --locked -e docs python scripts/check_version_sot.py
+pixi run --locked -e docs python scripts/gen_codemeta.py --check
+pixi run --locked -e docs towncrier build --draft
+python3 tools/check_copyright.py
+```
+
+With `builddir` compiled (`gprn`, `gprd`, `libgpr_optim`) and `gpr_optim` installed, execute all runnable Org code blocks:
+
+```bash
+LD_LIBRARY_PATH="$PWD/.pixi/envs/default/lib:${LD_LIBRARY_PATH:-}" pixi run -e python docs-examples
+```
+
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| `gpr/` | C++ library (`ml/`, `neb/`, `dimer/`, `linalg/`, `covariance_functions/`, `potentials/`, `capi/`, `cli/`, `quantum/`, `prior/`, `optimization/`). |
+| `backend/`, `data_types/`, `structures/`, `managers/` | Shared data structures and I/O loaders (`managers/io/`: TOML, Cap'n Proto, `.con`, HDF5). |
+| `main_neb.cpp`, `main.cpp` | CLI drivers `gprn` (GP-NEB path search) and `gprd` (GP-dimer saddle refinement). |
+| `python/gpr_optim/`, `python/tests/` | Nanobind Python package `gpr_optim` (with ASE calculators and `_core.pyi` stub) and unit tests. |
+| `fortran/`, `rust/gpr_optim-sys/`, `julia/GPRidge.jl/`, `r/gpridge/` | Downstream bindings over the `libgpr_optim` C API (`fpm.toml`, `Cargo.toml`, `Project.toml`, `DESCRIPTION`). |
+| `schema/` | Cap'n Proto configuration schemas (`params.capnp`, `gprd_params.capnp`) and ordinal ledgers (`*.ordinals`). |
+| `abi/` | Exported C symbol ledger (`abi/gpr_optim_c.symbols`). |
+| `tests/` | C++ gtest/Catch2 suites, fuzz corpora (`tests/fuzz/corpus/`), and integration tests (`tests/integration/`). |
+| `bench/`, `benchmarks/`, `bench_data/` | Determinism and scaling harnesses (`bench/determinism/`), `asv` benchmarks, and reference structures. |
+| `docs/orgmode/`, `docs/source/`, `docs/newsfragments/` | Authoritative Org documentation, Sphinx configuration/static assets, and towncrier changelog fragments. |
+| `proofs/`, `formal/` | Mechanised proofs (Rocq/Coq and Lean 4) and TLA+ models (`docs/verification/`). |
+| `packaging/`, `easybuild/`, `eessi/` | Conda (`rattler-build`), Spack, EasyBuild, and EESSI recipes. |
+| `scripts/`, `tools/` | Reference generators and ABI, schema, version, copyright, and publication checks. |
+| `subprojects/`, `thirdparty/` | Meson `.wrap` pins, patch overlays (`subprojects/packagefiles/`), and vendored headers. |
+
+## Conventions
+
+- **Branches**: Target pull requests at `develop` (integration branch); `main` holds released source.
+- **Commits**: Follow Conventional Commits (`fix`, `feat`, `docs`, `test`, `chore`, `perf`, `build`, `style`, `tools`), imperative mood, no trailing period, one logical change per commit. **Do not add AI trailers** (`Co-authored-by`, `Generated-by`, agent `Signed-off-by`, or tool attribution lines).
+- **Newsfragments**: User- or developer-visible changes add one Markdown file `docs/newsfragments/<issue-or-+topic>.<type>.md`, where `<type>` is `security`, `removed`, `deprecated`, `added`, `dev`, `changed`, or `fixed` (`towncrier.toml`). Checked by `python scripts/check_newsfragments.py`.
+- **Copyright**: Non-vendored files with copyright notices must use `Copyright (c) gpridge developers` (`python3 tools/check_copyright.py`).
+- **Formatting**: Configured in `.pre-commit-config.yaml` (`clang-format` v16.0.6, `ruff` v0.9.7, `meson format -i`). Public C++ declarations start Doxygen comments with `@brief`.
+- **Single version source**: The `version:` line in `meson.build` is authoritative. `scripts/check_version_sot.py` rejects any unregistered literal copy of the version string across tracked files.
+
+## Determinism gate
+
+`bench/determinism/` guards run-to-run repeatability on the **44 UMA cells** listed in `bench/determinism/cells.txt` (Baker and Birkholz sets):
+
+- Build with `bench/determinism/build_uma.sh`, replay archived `gprn` argvs via `bench/determinism/run_uma_cells.py`, and compare two runs with `bench/determinism/compare.py`.
+- Runs execute single-threaded (`--linalg-threads 1 --kernel-threads 1`, `OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`, `MKL_NUM_THREADS=1`, `RAYON_NUM_THREADS=1`), pinned to one CPU core with ASLR disabled.
+- `compare.py` exits `0` only when all 44 cells have identical oracle call counts, IRC labels, convergence flags, exit codes, and **byte-identical `band.con` and `irc_certificate.txt`** (`sha256`).
+- Changes that alter floating-point rounding cannot pass byte-identical comparison and must pass the seeded statistical perturbation gate (`perturb_uma_cells.py` and `compare_perturbed.py` with `bench/determinism/scales.json`).
+
+## C ABI and configuration schema
+
+- **C ABI**: Declared in `gpr/capi/gpr_optim_c.h` (`GPR_C_ABI_MAJOR`, `GPR_C_ABI_MINOR`, `GPR_ABI_CHECK()`) and recorded in `abi/gpr_optim_c.symbols`. Verified against `libgpr_optim` by `scripts/check_c_abi.py` (`test_capi_abi_symbols`), ABI diff script `scripts/abidiff_capi.sh`, and documentation check `scripts/check_c_api_reference.py`. Driver/library struct layout stamps are in `gpr/OptimAbi.h`; downstream crate ABI floors live in `gpr/ml/RgminAbi.h`, `managers/io/ReadconAbi.h`, `managers/io/ReadconDbAbi.h`, `gpr/potentials/RgpotAbi.h`, `gpr/potentials/rgpot_engine_c_abi.h`, and `gpr/neb/rgsaddle_c_abi.h`.
+- **Schema**: `schema/params.capnp` (`gpr::schema::InputParameters`, `currentSchemaVersion`) and legacy `schema/gprd_params.capnp`. Field and enumerant ordinals are recorded in `schema/params.capnp.ordinals` and enforced by `scripts/check_capnp_evolution.py` (`test_capnp_evolution_params`). TOML configuration is parsed in `managers/io/TomlConfigLoader.cpp` (unknown keys rejected) and mapped in `managers/io/CapnProtoNebLoader.cpp`.
+
+## What not to touch
+
+- **Cap'n Proto ordinals**: Never renumber, retype, or remove existing fields or enumerants in `schema/*.capnp`, and never edit or delete existing lines in `schema/*.ordinals`. Append new fields with the next ordinal, increment `currentSchemaVersion`, and run `python scripts/check_capnp_evolution.py --write schema/params.capnp schema/params.capnp.ordinals`.
+- **C ABI stability**: Never remove exported `gpr_*` symbols or alter existing signatures or struct layouts in `gpr/capi/gpr_optim_c.h` without bumping `GPR_C_ABI_MAJOR`. Additive functions bump `GPR_C_ABI_MINOR` and append to `abi/gpr_optim_c.symbols`.
+- **Generated files**: Do not hand-edit `docs/source/**/*.rst` (edit `docs/orgmode/`), `README.md` or `CONTRIBUTING.md` (edit `README.org` or `CONTRIBUTING.org` and run `bash scripts/org_to_md.sh <file>.org`), `docs/cli_reference.md` or `docs/cli_reference_gprd.md` (`python scripts/gen_cli_reference.py --write` + `docs/cli_overrides.toml`), `docs/orgmode/reference/config_keys.org` (`python scripts/gen_config_reference.py --write`), `docs/orgmode/reference/fortran_api.org` (`python scripts/gen_fortran_reference.py --write`), `codemeta.json` (`pixi run -e docs python scripts/gen_codemeta.py --write`), or Cog blocks.
+- **Vendored trees and fixtures**: Do not edit `subprojects/*` (place wrap patches under `subprojects/packagefiles/`), `thirdparty/`, or reference benchmark inputs (`bench_data/baker/`, `bench_data/birkholz/`, `paper/jcim/records/`).
+- **User options**: Expose new user-facing settings as CLI flags backed by `schema/params.capnp`, not new `GPR_*` environment variables.
