@@ -82,6 +82,7 @@ nitpick_ignore = [
     ("py:class", "array-like"),
     ("py:class", "callable"),
     ("py:class", "file-like"),
+    ("py:class", "sequence"),
     ("py:obj", "_CALC_BASE"),
 ]
 
@@ -208,10 +209,14 @@ def _plain_doxid_reference(app, env, node, contnode):
 # and the documented object each one is.
 _PY_ALIASES = {
     "AcquisitionType": "gpr_optim._core.AcquisitionType",
+    "AtomicDimer": "gpr_optim._core.AtomicDimer",
     "AtomsConfiguration": "gpr_optim._core.AtomsConfiguration",
+    "BandEngineKind": "gpr_optim._core.BandEngineKind",
     "ForceFn": "gpr_optim._core.ForceFn",
+    "GaussianProcessRegression": "gpr_optim._core.GaussianProcessRegression",
     "Observation": "gpr_optim._core.Observation",
     "OracleFn": "gpr_optim.ase_bridge.OracleFn",
+    "PotentialWrapper": "gpr_optim._core.PotentialWrapper",
     "Surrogate": "gpr_optim.surrogate.Surrogate",
     "from_rgpot": "gpr_optim._core.PotentialWrapper.from_rgpot",
     "gpr_optim.GPNEBConfig": "gpr_optim._core.GPNEBConfig",
