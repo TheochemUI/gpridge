@@ -126,7 +126,8 @@ An unknown field is an error, and at most one union arm may be set.
 |-----+------+-----------+---------+---------|
 | ~mode~ | string: ~laplace~, ~laplace-slice~, ~laplace_slice~, ~eb~, ~svgd~, ~bma~, ~map~ | ~--uncertainty-mode~ | ~map~ | One of map, laplace, laplace-slice (or laplace_slice), eb, svgd, bma. Default map when unset. Unknown non-null values exit with an error. |
 | ~variance_arm~ | string: ~psis~, ~psis-random~, ~psis_random~, ~delta~, ~delta-method~, ~delta_method~, ~none~, ~psis-deterministic~, ~psis_deterministic~ | ~--use-psis-laplace~, ~--use-psis-deterministic~, ~--use-delta-method~ | ~psis-deterministic~ | Variance arm of the Laplace posterior: ~psis-deterministic~, ~psis~ (random draws; also ~psis-random~), ~delta~ (also ~delta-method~) or ~none~. One key replaces the ~--use-psis-laplace~, ~--use-psis-deterministic~ and ~--use-delta-method~ triplet. |
-| ~rff_features~ | integer | ~--rff-features~ | ~0~ | Random Fourier Features count; 0 disables the RFF model. |
+| ~rff_features~ | integer | ~--rff-features~ | ~0~ | Random Fourier Features count; 0 disables the RFF model; auto selects the count by held-out validation against the exact GP. |
+| ~rff_force_tol_fraction~ | float | ~--rff-force-tol-fraction~ | ~0~ | Fraction of the 0.0514221 eV/A force tolerance allowed as random-feature force error. 0 derives it from the gradient noise so the error cannot move a converged decision. |
 | ~accept_tau~ | float | ~--variance-accept-tau~ | ~0.0~ | Absolute variance-acceptance threshold. |
 | ~accept_tau_relative~ | float | ~--variance-accept-tau-relative~ | ~-1.0~ | Relative variance-acceptance threshold; negative keeps the OCINEBConfig default. |
 | ~inner_unc_relative~ | float | ~--inner-unc-relative~ | ~0.0~ | Relative variance halt threshold for inner relaxation. |

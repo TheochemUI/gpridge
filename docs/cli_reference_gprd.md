@@ -10,7 +10,7 @@ For a first run, follow the {doc}`gprd tutorial </tutorials/uma_dimer>`.
 
 `gprd` is the GP-accelerated atomic dimer driver, built from `main.cpp`.
 It reads one CON geometry with `--pos`.
-The page lists 133 options.
+The page lists 134 options.
 
 ## Build and invoke
 
@@ -118,7 +118,8 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--use-psis-laplace <BOOL>` | bool | `false` | Use Pareto-smoothed importance sampling for the Laplace posterior. |
 | `--use-psis-deterministic <BOOL>` | bool | `true` | Use deterministic PSIS resampling. |
 | `--use-delta-method <BOOL>` | bool | `false` | Use the delta-method correction for the Laplace posterior. |
-| `--rff-features <D>` | int | `0` | Random Fourier Features count; 0 disables the RFF model. |
+| `--rff-features <D>` | int | `0` | Random Fourier Features count; 0 disables the RFF model; auto selects the count by held-out validation against the exact GP. |
+| `--rff-force-tol-fraction <FRACTION>` | float | `0.0` | Fraction of the 0.0514221 eV/A force tolerance allowed as random-feature force error. 0 derives it from the gradient noise so the error cannot move a converged decision. |
 | `--principled-nugget [<BOOL>]` | bool | `true` | Scale-aware kernel diagonal regularization. |
 | `--kappa-max <K>` | float | `0.0` | Condition-number cap under `--principled-nugget`; <=1 selects the machine precision default. |
 
