@@ -132,6 +132,7 @@ def run() -> tuple[int, float, str]:
 
 
 def main() -> None:
+    """Run the Mueller-Brown GP-dimer smoke test and print one summary line."""
     import gpr_optim
 
     calls, energy, reason = run()

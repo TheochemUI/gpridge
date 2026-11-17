@@ -129,9 +129,104 @@ class GPNEBSession(ObservableDriver):
 
     Holds ASE images + oracle calculator + shared GaussianProcess.
 
+    Parameters
+    ----------
+    images : sequence of ase.Atoms
+        Reactant, intermediate images and product, at least three images
+        with the same atoms in the same order. The search starts from the
+        geometries in ``images``, so fill the intermediate images first
+        with :meth:`interpolate` or build the list with
+        :meth:`from_endpoints`. The relaxed band is written back into these
+        objects.
+    oracle : ase.calculators.calculator.Calculator
+        Provider of the true energy (eV) and forces (eV/Angstrom).
+    gp : gpr_optim.gp.GaussianProcess
+        Shared surrogate. It holds the observations after the run, so it can
+        be passed on to a :class:`~gpr_optim.dimer.GPDimer`.
+    climb : bool, default True
+        Let the highest image climb to the saddle point
+        (``GPNEBConfig.climbing_image``).
+    spring_constant : float, default 5.0
+        NEB spring constant in eV/Angstrom^2.
+    seed : int, default 42
+        Random seed of the search.
+    use_idpp : bool, default True
+        Stored as an attribute and not used by the search. The band that is
+        searched is the one in ``images``, and ``prepare`` sets
+        ``GPNEBConfig.use_idpp`` to ``False``. Choose the initial path with
+        :meth:`interpolate` or ``from_endpoints(path_method=...)``.
+    verbose : bool, default True
+        Write the C++ progress report to standard error.
+    acquisition : str, default "ucb"
+        Rule that picks the next image to measure: ``"ucb"``,
+        ``"max_variance"``, ``"max_force"``, ``"thompson_sampling"``,
+        ``"expected_improvement"``, ``"imspe"``, ``"tpe"`` or ``"psbax"``.
+        Short forms such as ``"maxvar"``, ``"ts"`` and ``"ei"`` and the names
+        of the ``AcquisitionType`` members (``"PriorityCascade"`` among
+        them) are accepted, and an unknown name raises ``ValueError``.
+    model_profile : str or GPModelProfile or None
+        GP model profile copied onto ``GPNEBConfig``. ``None`` keeps the
+        library profile. Strings are ``"gprd_zbl"``, ``"chemgp"`` and
+        ``"extended"``.
+    geometric_spring : bool, default False
+        Use the geometric (cubic-potential) spring, which keeps dense bands
+        from developing a stiff-spring instability
+        (``GPNEBConfig.use_geometric_spring``).
+    use_sidpp : bool, default False
+        Forwarded to ``GPNEBConfig.use_sidpp``, the sequential-IDPP flag of
+        the C++ path initialisation.
+    sidpp_alpha : float, default 0.33
+        Blend parameter of the sequential-IDPP path. It is used by
+        :meth:`interpolate` and :meth:`from_endpoints` for the ``"sidpp"``
+        path methods and forwarded to ``GPNEBConfig.sidpp_alpha``.
+    use_mmf : bool, default False
+        Run a minimum-mode-following dimer burst on the climbing image
+        (``OCINEBConfig.use_mmf``, the master switch of the ``dimer_*``
+        options below).
+    rg_minmode_dimer : bool, default False
+        Use the RgMinMode dimer for the climbing-image burst instead of
+        ``AtomicDimer`` (``OCINEBConfig.rg_minmode_dimer``).
+    rgsaddle_library : str, default ""
+        Path of the rgsaddle shared library for the index test after
+        convergence (``GPNEBConfig.rgsaddle_library``). The empty string
+        leaves the test off.
+    dimer_max_rot_iter : int, default 0
+        Passed to ``OCINEBConfig.dimer_max_rot_iter``, the number of
+        surrogate rotations per dimer translation in a climbing-image burst.
+        The C++ default is 10.
+    dimer_eval_image1 : bool, default True
+        Evaluate the forward dimer image with the oracle at each dimer
+        phase (``OCINEBConfig.dimer_eval_image1``).
+    dimer_variance_tau_rel : float, default 0.0
+        Relative variance gate for dimer oracle calls. When positive, a
+        dimer phase whose candidate has a posterior variance below this
+        fraction of the GP signal variance uses the GP mean instead of an
+        oracle call. Zero disables it.
+    dimer_variance_tau_abs : float, default 0.0
+        Absolute variance gate in eV^2. It takes precedence over
+        ``dimer_variance_tau_rel`` when positive.
+    dimer_imspe_soft_threshold : float, default 0.0
+        Soft gate on the IMSPE score of a dimer candidate; a score below it
+        suppresses the oracle call. Zero disables it.
+    theta_shift_skip_tol : float, default 0.0
+        Skip the hyperparameter optimisation when the scale-free MAP
+        stationarity measure at the current parameters is below this
+        tolerance. Zero disables the gate.
+    theta_shift_skip_auto : bool, default False
+        Use the GP optimiser's displacement tolerance as the stationarity
+        threshold.
+    logfile : str, file-like or None
+        One line per oracle call. A string is a file name and ``"-"`` is
+        standard output. A :class:`pathlib.Path` is not converted.
+    trajectory : str, os.PathLike, file-like or None
+        A file name opens a readcon trajectory with every oracle-evaluated
+        geometry, its energy and its forces, which needs the ``readcon``
+        package. An object with ``write`` may be passed instead.
+
+    Notes
+    -----
     ``model_profile`` is copied onto ``GPNEBConfig`` in :meth:`prepare`.
-    The default, ``None``, leaves the library profile. ``gprd_zbl`` is the
-    profile named by the Baker production board configs.
+    The Baker-24 board configurations use ``"gprd_zbl"``.
 
     ``logfile``, ``trajectory`` and
     :meth:`~gpr_optim._observers.ObservableDriver.attach` follow ASE optimizers,
@@ -284,10 +379,12 @@ class GPNEBSession(ObservableDriver):
 
     @property
     def n_images(self) -> int:
+        """Number of images, endpoints included."""
         return len(self.images)
 
     @property
     def n_intermediate(self) -> int:
+        """Number of images between the two endpoints."""
         return len(self.images) - 2
 
     def interpolate(self, method: str = "idpp") -> None:
@@ -309,6 +406,7 @@ class GPNEBSession(ObservableDriver):
             self.images[i].set_positions(atoms.get_positions())
 
     def path_matrix(self) -> np.ndarray:
+        """Positions of all images, shape ``(n_images, 3 * n_atoms)``."""
         return path_matrix_from_images(self.images)
 
     # ---- prepare / compute / apply ------------------------------------
@@ -333,7 +431,65 @@ class GPNEBSession(ObservableDriver):
         reparam_tol: float = -1.0,
         use_ocineb: bool = True,
     ) -> PreparedGPNEB:
-        """Step: build GPNEBConfig, OCINEBConfig, oracle, atoms_config."""
+        """Step: build GPNEBConfig, OCINEBConfig, oracle, atoms_config.
+
+        Parameters
+        ----------
+        fmax : float, default 0.05
+            Force tolerance of the band in eV/Angstrom
+            (``GPNEBConfig.conv_tol``).
+        steps : int, default 500
+            Outer-iteration budget (``GPNEBConfig.max_outer_iter``).
+        max_inner_iter_gp : int, default 0
+            Cap on the inner relaxation on the surrogate. Zero or less stops
+            on the inner tolerance only; a positive value adds an explicit
+            iteration cap.
+        inner_conv_tol : float, default 1e-3
+            Force tolerance of the inner surrogate relaxation in
+            eV/Angstrom. The C++ default is 0.05.
+        lbfgs_max_move : float, default 0.1
+            Largest Cartesian displacement of one atom in one band L-BFGS
+            step, in Angstrom. Values above 0.2 trigger a one-time
+            warning from the C++ side.
+        lbfgs_memory : int, default 20
+            Number of stored L-BFGS correction pairs.
+        band_engine : BandEngineKind or None
+            Inner band stepper. ``None`` keeps the library default
+            (``RgLbfgs`` in builds with the rgmin library, ``InternalLbfgs``
+            otherwise).
+        lbfgs_inverse_curvature : float, default 0.01
+            Initial inverse-Hessian scale of the band L-BFGS.
+        lbfgs_finite_difference : float, default 1e-6
+            Step of the curvature probe used by ``lbfgs_auto_scale``.
+        lbfgs_auto_scale : bool, default True
+            Scale the initial inverse Hessian from a curvature probe.
+        lbfgs_angle_reset : bool, default True
+            Discard the L-BFGS history and take a scaled force step when
+            the quasi-Newton step points more than 90 degrees away from the
+            force.
+        lbfgs_distance_reset : bool, default True
+            Discard the L-BFGS history and take a scaled force step when
+            the quasi-Newton step would move an atom by ``lbfgs_max_move`` or
+            more.
+        oie_hook_reparam : bool, default True
+            Redistribute the band after retained local path motions when the
+            redistributed band already has oracle support.
+        reparam_period : int, default 0
+            Legacy periodic reparametrisation control. The search
+            reparametrises only after a retained hook motion changes the band.
+        reparam_tol : float, default -1.0
+            Legacy spacing trigger, kept for callers that set it.
+        use_ocineb : bool, default True
+            Run the search through ``run_ocineb``, which adds the optional
+            climbing-image dimer burst. ``False`` calls ``gp_neb`` directly.
+
+        Returns
+        -------
+        PreparedGPNEB
+            The oracle, endpoints and configurations that :meth:`compute`
+            hands to the C++ search. The object is also stored as
+            ``self.prepared``.
+        """
         from gpr_optim._api import default_gpr_parameters
         from gpr_optim._core import GPNEBConfig, NEBMode, OCINEBConfig
 
@@ -423,7 +579,26 @@ class GPNEBSession(ObservableDriver):
     ) -> bool:
         """Step: run_ocineb (or gp_neb) then optionally apply to images.
 
-        Returns whether the C++ result reports convergence.
+        Parameters
+        ----------
+        fmax, steps
+            As in :meth:`prepare`.
+        prepared : PreparedGPNEB, optional
+            Result of an earlier :meth:`prepare`. When omitted, ``compute``
+            calls :meth:`prepare` with ``fmax``, ``steps`` and
+            ``prepare_kw``.
+        apply : bool, default True
+            Write the relaxed band into ``images``.
+        fit_gp : bool, default True
+            Refit the shared GP on its observations after the search.
+        **prepare_kw
+            Further keyword arguments of :meth:`prepare`.
+
+        Returns
+        -------
+        bool
+            Whether the C++ result reports convergence. The summary is stored
+            as ``self.result``.
         """
         from gpr_optim._core import gp_neb, run_ocineb
 
@@ -503,7 +678,12 @@ class GPNEBSession(ObservableDriver):
         apply_gpneb_result(self.images, res)
 
     def run(self, fmax: float = 0.05, steps: int = 500, **kw) -> bool:
-        """Convenience: prepare + compute + apply (GPNEB.run parity)."""
+        """Run :meth:`prepare`, :meth:`compute` and :meth:`apply` in one call.
+
+        ``fmax`` and ``steps`` are the force tolerance in eV/Angstrom and the
+        outer-iteration budget. ``**kw`` takes the keyword arguments of
+        :meth:`prepare`. Returns whether the band converged.
+        """
         return self.compute(fmax=fmax, steps=steps, apply=True, **kw)
 
     def to_gpneb(self):

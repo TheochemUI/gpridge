@@ -307,6 +307,7 @@ class ActiveGPEngine:
         return energy.value, forces, variance.value
 
     def close(self):
+        """Destroy the native engine handle. Safe to call more than once."""
         handle = getattr(self, "_handle", None)
         if handle:
             self._lib.rgpot_engine_destroy(handle)
