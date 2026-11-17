@@ -11,7 +11,7 @@ For a first run, follow the {doc}`gprn tutorial </tutorials/gprn_lj_pentamer>`.
 The TOML file that `--config` accepts is described in {doc}`/reference/configuration` and {doc}`/reference/config_keys`.
 
 `gprn` is the GP-accelerated nudged elastic band (NEB) driver, built from `main_neb.cpp`.
-The page lists 284 flags.
+The page lists 285 flags.
 
 ## Build and invoke
 
@@ -181,7 +181,8 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--use-psis-laplace <bool>` | bool | `false` | Use Pareto-smoothed importance sampling for the Laplace posterior. |
 | `--use-psis-deterministic <bool>` | bool | `true` | Use deterministic PSIS resampling. |
 | `--use-delta-method <bool>` | bool | `false` | Use the delta-method correction for the Laplace posterior. |
-| `--rff-features <N>` | int | `0` | Random Fourier Features count; 0 disables the RFF model. |
+| `--rff-features <N>` | int | `0` | Random Fourier Features count; 0 disables the RFF model; auto selects the count by held-out validation against the exact GP. |
+| `--rff-force-tol-fraction <fraction>` | float | `0.0` | Fraction of the 0.0514221 eV/A force tolerance allowed as random-feature force error. 0 derives it from the gradient noise so the error cannot move a converged decision. |
 
 ## GP model
 

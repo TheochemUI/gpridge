@@ -362,6 +362,7 @@ flags = [
   "--use-psis-deterministic",
   "--use-delta-method",
   "--rff-features",
+  "--rff-force-tol-fraction",
   "--principled-nugget",
   "--kappa-max",
 ]
