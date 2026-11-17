@@ -31,7 +31,7 @@ RANKS = (1, 2, 4)
 # A distributed build reports from its root process alone, so the files of
 # the other processes carry no report and only the reporting ones count.
 _PER_PROCESS = (
-    'rank=${OMPI_COMM_WORLD_RANK:-${PMIX_RANK:-${PMI_RANK:-0}}}; '
+    "rank=${OMPI_COMM_WORLD_RANK:-${PMIX_RANK:-${PMI_RANK:-0}}}; "
     'work="$0/work.$rank"; '
     'mkdir -p "$work"; '
     'if [ -d "$PWD/input" ]; then ln -s "$PWD/input" "$work/input"; fi; '
@@ -40,13 +40,24 @@ _PER_PROCESS = (
 )
 
 
-def _launch(ranks: int, argv: list[str], cwd: Path, outputs: Path,
-            **run_kwargs) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+def _launch(
+    ranks: int, argv: list[str], cwd: Path, outputs: Path, **run_kwargs
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     outputs.mkdir(parents=True, exist_ok=True)
-    cmd = [MPIRUN, "--oversubscribe", "-np", str(ranks), "bash", "-c",
-           _PER_PROCESS, str(outputs), *argv]
-    proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True,
-                          env=_gprn_env(), **run_kwargs)
+    cmd = [
+        MPIRUN,
+        "--oversubscribe",
+        "-np",
+        str(ranks),
+        "bash",
+        "-c",
+        _PER_PROCESS,
+        str(outputs),
+        *argv,
+    ]
+    proc = subprocess.run(
+        cmd, cwd=cwd, capture_output=True, text=True, env=_gprn_env(), **run_kwargs
+    )
     stdouts = [path.read_text() for path in sorted(outputs.glob("stdout.*"))]
     return proc, stdouts
 
@@ -181,8 +192,9 @@ def _run_dimer(tmp_path: Path, ranks: int) -> list[str]:
     """The built-in CuH2 dimer example (gprd without arguments, from the
     repository root where its input/ directory lives): 18 oracle calls in
     about a second, the same smoke run the build step performs."""
-    proc, stdouts = _launch(ranks, [str(GPRD)], REPOSITORY,
-                            tmp_path / f"np{ranks}", timeout=600)
+    proc, stdouts = _launch(
+        ranks, [str(GPRD)], REPOSITORY, tmp_path / f"np{ranks}", timeout=600
+    )
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert len(stdouts) == ranks, proc.stdout + proc.stderr
     return _reports(stdouts, "Oracle calls (dimer total)")
