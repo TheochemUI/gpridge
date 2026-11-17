@@ -33,7 +33,7 @@ was created in 2026, so the 2020 rows rest on commits alone.
 | 2026-10-21 | Release 0.4.0.                                                                                         | tag =v0.4.0=, commit =baad43c94=                 |
 | 2026-10-25 | Release 0.5.0.                                                                                         | tag =v0.5.0=, commit =537f98c60=                 |
 | 2026-11-01 | Release 0.6.0.                                                                                         | tag =v0.6.0=, commit =4d5f6dda7=                 |
-| 2026-11-16 | Release 0.7.0 recorded in the changelog. Release candidates 1 to 6 carry the tags =v0.7.0-rc.1= (2026-11-15) to =v0.7.0-rc.6=. | =CHANGELOG.md=, heading 0.7.0                    |
+| 2026-11-16 | The release after 0.6.0 is recorded in the changelog. Release candidates 1 to 6 carry the tags =v0.7.0-rc.1= (2026-11-15) to =v0.7.0-rc.6=; no final tag exists. | =CHANGELOG.md=, newest heading                   |
 
 The changelog is the record of what each release changed. See
 [[file:../reference/changelog.org][Changelog]].
