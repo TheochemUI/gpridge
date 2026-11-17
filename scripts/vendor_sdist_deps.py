@@ -146,7 +146,9 @@ def drop_unused_vendors(keep: set[Path]) -> None:
         print(f"removing unused {vendor.relative_to(ROOT)}", flush=True)
         shutil.rmtree(vendor)
         config = vendor.parent / ".cargo" / "config.toml"
-        if config.is_file() and "vendored-sources" in config.read_text(encoding="utf-8"):
+        if config.is_file() and "vendored-sources" in config.read_text(
+            encoding="utf-8"
+        ):
             text = config.read_text(encoding="utf-8")
             if text.strip() == VENDOR_CONFIG.strip():
                 config.unlink()
@@ -179,7 +181,9 @@ def vendor_crates() -> int:
         # metatensor-sys crates are path dependencies that live there;
         # deleting the directory makes `cargo vendor` unable to load them.
         # `cargo vendor` adds the registry and git crates beside those paths.
-        print("+", "cargo", "vendor", "--locked", str(crate.relative_to(ROOT)), flush=True)
+        print(
+            "+", "cargo", "vendor", "--locked", str(crate.relative_to(ROOT)), flush=True
+        )
         proc = subprocess.run(
             ["cargo", "vendor", "--locked", "--versioned-dirs", str(vendor)],
             cwd=crate,
@@ -231,7 +235,9 @@ def strip_vcs_and_build_trees() -> None:
     for target in list(base.rglob("target")):
         if not target.is_dir():
             continue
-        if (target / "CACHEDIR.TAG").is_file() or (target / ".rustc_info.json").is_file():
+        if (target / "CACHEDIR.TAG").is_file() or (
+            target / ".rustc_info.json"
+        ).is_file():
             shutil.rmtree(target)
 
 
@@ -253,9 +259,7 @@ WHEEL_PLATFORMS = (
 # rgpot registers test('c_symbols') outside with_tests, and files()
 # requires docs/check_c_symbols.py at configure time. The directory is
 # a handful of notes, not the xckernel fixtures under CppCore/tests.
-KEEP_PREFIXES = (
-    Path("rgpot/docs"),
-)
+KEEP_PREFIXES = (Path("rgpot/docs"),)
 # ``tests``, ``examples`` and ``benches`` stay. Cargo refuses to load a
 # manifest whose ``[[test]]`` / ``[[example]]`` / ``[[bench]]`` path is
 # missing, even for ``cargo rustc --lib``.
@@ -308,7 +312,10 @@ def refresh_stale_wraps() -> None:
         stamp = dest / ".gpridge-wrap-revision"
         recorded = stamp.read_text(encoding="utf-8").strip() if stamp.is_file() else ""
         if recorded != revision:
-            print(f"refresh {directory} ({recorded or 'unrecorded'} -> {revision})", flush=True)
+            print(
+                f"refresh {directory} ({recorded or 'unrecorded'} -> {revision})",
+                flush=True,
+            )
             shutil.rmtree(dest)
             refreshed.add(directory)
     for child in list(sub.iterdir()):
@@ -316,7 +323,10 @@ def refresh_stale_wraps() -> None:
             continue
         if child.name in {"packagefiles", "packagecache"}:
             continue
-        if child.name.startswith(("readcon-core-", "readcon-db-")) and child.name not in current:
+        if (
+            child.name.startswith(("readcon-core-", "readcon-db-"))
+            and child.name not in current
+        ):
             print(f"removing stale {child.name}", flush=True)
             shutil.rmtree(child)
             refreshed.add(child.name)
@@ -349,7 +359,11 @@ def remove_stale_wrap_redirects(refreshed: set[str]) -> None:
         if match is None:
             continue
         target = Path(match[1])
-        if target.parts and target.parts[0] in refreshed and not (sub / target).exists():
+        if (
+            target.parts
+            and target.parts[0] in refreshed
+            and not (sub / target).exists()
+        ):
             print(f"removing stale redirect {wrap.name}", flush=True)
             wrap.unlink()
 
@@ -365,7 +379,9 @@ def stamp_wrap_revisions() -> None:
             continue
         dest = sub / directory
         if dest.is_dir():
-            (dest / ".gpridge-wrap-revision").write_text(revision + "\n", encoding="utf-8")
+            (dest / ".gpridge-wrap-revision").write_text(
+                revision + "\n", encoding="utf-8"
+            )
 
 
 def _rm(path: Path) -> None:
@@ -397,7 +413,11 @@ def prune_core_math() -> None:
     for path in list(src.rglob("*")):
         if not path.is_file():
             continue
-        if path.suffix == ".wc" or path.name.endswith("_mpfr.c") or path.name.startswith("check_"):
+        if (
+            path.suffix == ".wc"
+            or path.name.endswith("_mpfr.c")
+            or path.name.startswith("check_")
+        ):
             path.unlink()
     print("pruned core-math to exp, log and lgamma", flush=True)
 
@@ -497,11 +517,11 @@ def _needed_crates_query(
             text=True,
         )
         if proc.returncode != 0:
-            raise SystemExit(
-                f"{' '.join(cmd)} failed:\n{proc.stderr}"
-            )
+            raise SystemExit(f"{' '.join(cmd)} failed:\n{proc.stderr}")
         data = json.loads(proc.stdout)
-        packages = {pkg["id"]: (pkg["name"], pkg["version"]) for pkg in data["packages"]}
+        packages = {
+            pkg["id"]: (pkg["name"], pkg["version"]) for pkg in data["packages"]
+        }
         nodes = {node["id"]: node for node in data["resolve"]["nodes"]}
         stack = [data["resolve"]["root"]]
         seen: set[str] = set()
@@ -547,12 +567,18 @@ def stub_manifest_targets(crate: Path) -> None:
     except tomllib.TOMLDecodeError:
         return
     rels: list[str] = []
-    for key, folder in (("example", "examples"), ("test", "tests"), ("bench", "benches")):
+    for key, folder in (
+        ("example", "examples"),
+        ("test", "tests"),
+        ("bench", "benches"),
+    ):
         for item in data.get(key, []):
             if not isinstance(item, dict) or "name" not in item:
                 continue
             rels.append(str(item.get("path") or f"{folder}/{item['name']}.rs"))
-    rels.extend(_TARGET_PATH.findall(manifest.read_text(encoding="utf-8", errors="replace")))
+    rels.extend(
+        _TARGET_PATH.findall(manifest.read_text(encoding="utf-8", errors="replace"))
+    )
     for rel in rels:
         dest = crate / rel
         if dest.exists():
@@ -581,10 +607,18 @@ def fetch_wheel_crates() -> int:
     roots = cargo_roots()
     for crate in roots:
         config = crate / ".cargo" / "config.toml"
-        if config.is_file() and "vendored-sources" in config.read_text(encoding="utf-8"):
+        if config.is_file() and "vendored-sources" in config.read_text(
+            encoding="utf-8"
+        ):
             config.unlink()
         stub_manifest_targets(crate)
-        cmd = ["cargo", "fetch", "--locked", "--manifest-path", str(crate / "Cargo.toml")]
+        cmd = [
+            "cargo",
+            "fetch",
+            "--locked",
+            "--manifest-path",
+            str(crate / "Cargo.toml"),
+        ]
         print("+", " ".join(cmd), flush=True)
         subprocess.run(cmd, cwd=crate, env=env, check=True)
         keep = _path_vendor_dirs(crate)
@@ -646,13 +680,15 @@ def prune_cargo_home(home: Path, roots: list[Path]) -> None:
             ]
             if features:
                 cmd.extend(["--features", features])
-            proc = subprocess.run(cmd, env=env, check=True, capture_output=True, text=True)
+            proc = subprocess.run(
+                cmd, env=env, check=True, capture_output=True, text=True
+            )
             data = json.loads(proc.stdout)
             for pkg in data["packages"]:
                 needed.add(f"{pkg['name']}-{pkg['version']}")
     removed = 0
     for crate_file in (home / "registry" / "cache").glob("*/*.crate"):
-        if crate_file.name[:-len(".crate")] in needed:
+        if crate_file.name[: -len(".crate")] in needed:
             continue
         crate_file.unlink()
         removed += 1
