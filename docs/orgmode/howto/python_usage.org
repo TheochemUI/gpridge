@@ -244,19 +244,18 @@ dimer = GPDimer(pair(1.35), oracle=oracle,
 converged = dimer.run(fmax=0.05, steps=100, max_oracle_calls=2)
 print(converged, dimer.termination_reason, dimer.oracle_calls)
 assert not converged and dimer.termination_reason == "oracle_budget"
-assert dimer.oracle_calls > 2
+assert dimer.oracle_calls <= 2
 #+end_src
 
 #+begin_example
 False iteration_budget 9
-False oracle_budget 8
+False oracle_budget 2
 #+end_example
 
 =steps= counts outer iterations of the search, not oracle calls. The oracle
-budget is tested at phase boundaries, and the first phase of this search spends
-8 evaluations, so the second run reports 8 calls although the budget is 2.
-Treat =max_oracle_calls= as a limit that is enforced after the phase in which
-it is crossed. A run that stops on a budget leaves the last mid-point in
+budget is tested before every evaluation, the index stencil at a force stop
+included, so the second run stops at 2 calls although its first phase would
+spend 8. A run that stops on a budget leaves the best measured mid-point in
 =dimer.atoms=, and =converged= is =False=.
 
 * Handle an oracle that fails

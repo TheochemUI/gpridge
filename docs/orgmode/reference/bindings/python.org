@@ -153,8 +153,10 @@ starts from them. =GPDimer= fixes =sigma2= at 1e-7 and
 =jitter_sigma2= at 0 for the GP inside the search and refits =gp= on all
 observations when it finishes.
 
-=run= checks =max_oracle_calls= at the boundary between phases, so
-=oracle_calls= can end above it.
+=run= stops before an oracle call that would exceed =max_oracle_calls=, so
+=oracle_calls= never ends above it. =converged= is True only when the true
+force met =fmax= and the index stencil at the final midpoint measured exactly
+one negative mode; its oracle calls are part of =oracle_calls=.
 
 ** GPNEB and GPNEBSession
 
@@ -551,7 +553,7 @@ when =dimer_sep= is not finite and positive.
 | =get_total_force_calls()=               | Evaluations of the true potential                    |
 | =get_total_gpr_force_calls()=           | Evaluations of the surrogate                         |
 | =get_iterations()=                      | Outer iterations (relaxation phases) completed       |
-| =set_max_oracle_calls(n)=               | Budget of true evaluations; 0 or less removes it. The search stops at the first phase boundary after the budget is spent, so the final count can exceed it |
+| =set_max_oracle_calls(n)=               | Budget of true evaluations; 0 or less removes it. The search stops before a call that would exceed it |
 | =get_gpr_model()=                       | The surrogate of the search, or =None=               |
 | =restart_along_weak_mode=, =refine_saddle_from_measured_hessian=, =restart_from_higher_order_point= | The three steps that =gprd= takes from a converged midpoint whose full stencil shows a weak or a second negative mode. The stencil certificate itself is the =--weak-mode-continuations= loop of =gprd= |
 | =set_profile_dimer_times(on)=, =get_profile_dimer_times()= | Switch the dimer phase timing output |

@@ -100,7 +100,7 @@ The call counts and the bond length below are from one run. The counts
 can differ by a few with another build or BLAS library.
 
 #+begin_example
-True force_converged 11
+True force_converged 24
 bond length at the saddle: 1.501 A
 #+end_example
 
@@ -115,14 +115,19 @@ The pieces of that call:
   system) but does not silence it.
 - =run(fmax=0.05, steps=100)= stops when the L2 norm of the force on the
   dimer midpoint is below =fmax= (eV/Å). =steps= limits the outer iterations,
-  that is the alternations between the surrogate and the oracle. It returns
-  =True= when the force criterion was reached.
+  that is the alternations between the surrogate and the oracle. At that
+  stop it measures the Cartesian index stencil of the midpoint, one true
+  gradient on each side of each coordinate. It returns =True= only when the
+  force criterion was reached and the stencil found exactly one negative
+  mode.
 - =dimer.termination_reason= says why the search stopped. The strings are
   listed in [[file:../reference/bindings/python.org][Python bindings]]. A value other than =force_converged=
-  means the force criterion was not reached.
-- =dimer.oracle_calls= counts evaluations of the true potential. The surrogate
-  is not counted. =gp.n_observations= is the same number here because each
-  call adds one observation.
+  means the search did not reach a saddle. ="uncertified_force_stop"= is a
+  force stop that the stencil refused, at a minimum or on a flat region.
+- =dimer.oracle_calls= counts evaluations of the true potential, the stencil
+  included: 12 of the 24 here. The surrogate is not counted.
+  =gp.n_observations= is the same number here because each call adds one
+  observation.
 
 * Step 3: read the energy
 
@@ -185,7 +190,7 @@ assert np.array_equal(hop.atoms.positions[:-1], start.positions[:-1])
 #+end_src
 
 #+begin_example
-True force_converged 8
+True force_converged 14
 adatom 1.43 A from the hollow; the bridge site is 1.43 A
 #+end_example
 
@@ -275,14 +280,14 @@ assert abs(frames[-1].get_potential_energy()
 #+end_src
 
 #+begin_example
-11 11 11
-last log row: GPDimer: 11 0.249999 0.0027
+24 24 24
+last log row: GPDimer: 24 0.249996 0.0054
 #+end_example
 
 The log has a header and one row per oracle call: the call number, the
 wall-clock time, the absolute energy in eV and =fmax=, the largest force
-magnitude on any single atom in eV/Å. The last row above is the call at the
-saddle. The trajectory frames are the same geometries in the same order, and
+magnitude on any single atom in eV/Å. The last 12 rows are the index
+stencil around the saddle, 0.01 Å from it. The trajectory frames are the same geometries in the same order, and
 the energy stored in each frame matches the observer's value. Frame energies
 are absolute, unlike =dimer.energy_eV=, so the last assertion adds
 =energy_eV= to the first frame's energy.
