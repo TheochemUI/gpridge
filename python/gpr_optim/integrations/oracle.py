@@ -84,7 +84,9 @@ class Oracle:
         pbc=None,
     ):
         self._evaluator = evaluator
-        positions = normalize_positions(reference_positions_A, _count_atoms(reference_positions_A))
+        positions = normalize_positions(
+            reference_positions_A, _count_atoms(reference_positions_A)
+        )
         n_atoms = positions.shape[0]
         self._n_atoms = n_atoms
         self._atomic_numbers = as_atomic_numbers(atomic_numbers, n_atoms)
@@ -227,7 +229,9 @@ class Oracle:
             )
         energy_buf = _floating_buffer(energy, 1, "energy")
         force_buf = _floating_buffer(forces, 3 * self._n_atoms, "forces")
-        variance_buf = None if variance is None else _floating_buffer(variance, 1, "variance")
+        variance_buf = (
+            None if variance is None else _floating_buffer(variance, 1, "variance")
+        )
         box_buf = None if box is None else _box_buffer(box)
         cell_argument = None if box_buf is None else box_buf.reshape(3, 3)
         try:
@@ -351,7 +355,9 @@ def _box_buffer(box) -> np.ndarray:
     elif box.shape == (9,):
         flat = box
     else:
-        raise GeometryError(f"box buffer has shape {box.shape}; expected (9,) or (3, 3)")
+        raise GeometryError(
+            f"box buffer has shape {box.shape}; expected (9,) or (3, 3)"
+        )
     if not np.issubdtype(flat.dtype, np.floating) or not flat.flags.writeable:
         raise GeometryError("box buffer must be a writable floating-point array")
     return flat

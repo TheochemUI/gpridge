@@ -32,7 +32,9 @@ def fixed_mask_from_constraints(constraints, n_atoms: int) -> np.ndarray:
                 f"{type(constraint).__name__} is not a full-atom freeze; "
                 "use FixAtoms for atoms that must stay fixed"
             )
-        indices = np.array(constraint.get_indices(), dtype=np.int64, copy=True).reshape(-1)
+        indices = np.array(constraint.get_indices(), dtype=np.int64, copy=True).reshape(
+            -1
+        )
         for index in indices:
             if index < 0 or index >= n_atoms:
                 raise GeometryError(
@@ -61,7 +63,9 @@ class ASEOracle(Oracle):
             calculator,
             atomic_numbers=np.asarray(atoms.get_atomic_numbers()),
             reference_positions_A=np.asarray(atoms.get_positions(), dtype=np.float64),
-            fixed=fixed_mask_from_constraints(getattr(atoms, "constraints", ()), n_atoms),
+            fixed=fixed_mask_from_constraints(
+                getattr(atoms, "constraints", ()), n_atoms
+            ),
             cell_A=cell,
             pbc=pbc,
         )
