@@ -31,7 +31,7 @@ pkg-config --variable=c_abi_minor gpr_optim
 The commands print the software version and the two C ABI components.
 Compare compatibility through =GPR_ABI_CHECK()= in a compiled C caller.
 It checks the loaded library against the header, including ABI additions.
-A library that cannot be found by the loader fails before that check.
+The loader must locate the library before the ABI check can run.
 
 Keep the dependencies installed with =libgpr_optim=. On an HPC system,
 load its toolchain module before running a consumer; see
@@ -81,9 +81,8 @@ for callback interfaces, array layout and error handling.
 
 The [[file:../reference/bindings/rust.org][Rust binding]] generates declarations
 with bindgen. The [[file:../reference/bindings/r_julia.org][R and Julia bindings]]
-wrap native handles and expose errors in their host languages. These
-packages are built from the directories in this checkout; their presence
-does not imply availability from a public package registry.
+wrap native handles and expose errors in their host languages. Build these packages from the directories in this checkout. Check the
+package registry for availability when choosing a registry installation.
 
 * Ownership and errors
 

@@ -8,8 +8,7 @@ Publishing software and reproduction records
 
 A release connects an immutable source tag, installable software and the
 records needed to reproduce its calculations. The manuscript has its own
-submission and version history. Keep these products separate so a prose
-correction does not change a software or data archive.
+submission and version history. Keep software and data provenance independent of manuscript revisions.
 
 * Version and source
 
@@ -35,8 +34,8 @@ merge or fast-forward. Record the tag that downstream projects consume.
 
 The [[file:../howto/native_packages.org][native package guide]] gives checks for
 C/C++, Fortran, Rust, R and Julia clients. The =native-registries= workflow
-builds and tests those packages and the conda recipe. It does not upload
-them to registries. The recipe in =packaging/conda/= and the source
+builds and tests those packages and the conda recipe. Registry uploads
+are separate publication actions. The recipe in =packaging/conda/= and the source
 packages in this tree are build inputs; check registry availability
 before advertising an installation command for a published package.
 
@@ -52,14 +51,13 @@ python -m gpr_optim.wheel_smoke
 The smoke command prints oracle calls, absolute energy and a termination
 reason for a short Muller-Brown calculation. The installation tests also
 check the bundled native engine. Record the interpreter, platform and
-artifact checksum with each result. A passing installation on one SDK
-does not establish the portability of an unrepaired wheel.
+artifact checksum with each result. Record the software development kit (SDK) used for the check.
+Portable wheel distribution also requires platform repair and validation.
 
 The wheel workflow uploads only from a public repository and a stable
 version tag. Before an authorized upload, it calls
 =scripts/check_publish_artifacts.py= to require that every distribution's
-name and version match the tag. Candidate tags do not enter that upload
-job. Documentation deployment also requires public repository visibility
+name and version match the tag. The upload job selects stable release tags. Documentation deployment also requires public repository visibility
 and its deployment setting.
 
 * Reproduction archive
@@ -77,7 +75,7 @@ compiler and backend with a timing; a kernel timing and a complete search
 time answer different questions.
 
 Publish a new archive version when its software, inputs or results change.
-An edit to the manuscript alone does not call for a new deposit DOI.
+A manuscript prose edit keeps the deposit's digital object identifier (DOI).
 
 * Release order
 
@@ -90,6 +88,5 @@ An edit to the manuscript alone does not call for a new deposit DOI.
 4. Check the published installation routes, documentation links and
    [[file:../reference/citing.org][citations]] from a clean client environment.
 
-Repository visibility, registry uploads and deposits are separate
-publication actions. Building a package or tagging private source does
-not change visibility or publish a deposit.
+Repository visibility, registry uploads and deposits each require a
+publication action under the project's authorization.

@@ -8,7 +8,7 @@ Rust binding
 
 =rust/gpr_optim-sys= provides raw C bindings through bindgen. Install the
 native library and its development header before building this crate;
-the crate does not compile the C++ core. See
+the crate links that installed core. See
 [[file:../../howto/native_packages.org][Native packages]] to select an installation.
 
 * Build and check
