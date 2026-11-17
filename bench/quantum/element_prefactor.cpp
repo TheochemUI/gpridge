@@ -11,9 +11,13 @@
 // samples where the speed exceeds 1e-3 of its peak. The reference turning
 // point is the middle of the longest stretch below that speed, the dwell. The
 // support is every mesh node whose mass-weighted distance from that point
-// exceeds SUPPORT_TOL (sqrt(m_e) bohr). It writes mesh_boundaries.f64,
-// mesh_tau_over_beta.f64 (every node, for --path-at) and
-// support_tau_over_beta.f64 with support_index.txt (for --hill-nodes).
+// exceeds SUPPORT_TOL (sqrt(m_e) bohr). The cosine path is even about
+// tau = beta / 2, so the mesh is built symmetric about it and only support
+// nodes with tau <= beta / 2 need a native Hessian; their mirror images reuse
+// it. It writes mesh_boundaries.f64, mesh_tau_over_beta.f64 (every node, for
+// --path-at), support_tau_over_beta.f64 (the first-half support, for
+// --hill-nodes) and support_index.txt, each support node with the row of
+// hill_nodes_w.f64 that holds its Hessian.
 //
 // score reads, from the host run on those files, path_velocity_mass_weighted.f64
 // at every mesh node (the time-shift zero mode), path_masses_au.f64 and
@@ -93,11 +97,30 @@ int plan(double beta, const std::string& pathDir, const std::string& outDir, int
     }
     const Eigen::Index dwell = bestLength > 0 ? (bestStart + bestLength / 2) % n : 0;
     const Eigen::Map<const Vector> xRef(x.data() + dwell * d, d);
-    const Mesh mesh = kinkMesh(beta, centres, halfWidth, fine, coarse, order);
+    // Build the first half and mirror it, so node g and its image share a Hessian.
+    const Mesh graded = kinkMesh(beta, centres, halfWidth, fine, coarse, order);
+    std::vector<double> half;
+    for (double b : graded.boundaries)
+        if (b < beta / 2 - 1e-12 * beta) half.push_back(b);
+    half.push_back(beta / 2);
+    Mesh mesh;
+    mesh.order = order;
+    mesh.boundaries = half;
+    for (auto it = half.rbegin() + 1; it != half.rend(); ++it) mesh.boundaries.push_back(beta - *it);
     const Nodes nodes = meshNodes(mesh);
     std::vector<double> all, supportTau;
-    std::ofstream index(outDir + "/support_index.txt");
-    for (Eigen::Index g = 0; g < nodes.tau.size(); ++g) {
+    std::vector<std::pair<Eigen::Index, Eigen::Index>> rows;  // support node, Hessian row
+    std::map<Eigen::Index, Eigen::Index> firstHalfRow;
+    const Eigen::Index nn = nodes.tau.size();
+    const auto mirrorOf = [&](Eigen::Index g) {
+        const double target = std::fmod(beta - nodes.tau(g), beta);
+        Eigen::Index best = 0;
+        for (Eigen::Index h = 1; h < nn; ++h)
+            if (std::abs(nodes.tau(h) - target) < std::abs(nodes.tau(best) - target)) best = h;
+        if (std::abs(nodes.tau(best) - target) > 1e-9 * beta) throw std::runtime_error("mesh is not mirror symmetric");
+        return best;
+    };
+    for (Eigen::Index g = 0; g < nn; ++g) {
         all.push_back(nodes.tau(g) / beta);
         // Nearest dense sample; the support decision needs no interpolation accuracy.
         const auto t = static_cast<Eigen::Index>(std::lround(nodes.tau(g) / beta * n)) % n;
@@ -106,16 +129,31 @@ int plan(double beta, const std::string& pathDir, const std::string& outDir, int
             const double dx = x[t * d + a] - xRef(a);
             distance2 += masses[a] * dx * dx;
         }
-        if (std::sqrt(distance2) > tolerance) {
+        if (std::sqrt(distance2) <= tolerance) continue;
+        if (nodes.tau(g) <= beta / 2 + 1e-12 * beta) {
+            firstHalfRow[g] = static_cast<Eigen::Index>(supportTau.size());
             supportTau.push_back(nodes.tau(g) / beta);
-            index << g << "\n";
         }
+        rows.emplace_back(g, -1);
+    }
+    std::ofstream index(outDir + "/support_index.txt");
+    for (auto& [g, row] : rows) {
+        const auto it = firstHalfRow.find(g);
+        if (it != firstHalfRow.end()) {
+            row = it->second;
+        } else {
+            const auto mirror = firstHalfRow.find(mirrorOf(g));
+            if (mirror == firstHalfRow.end()) throw std::runtime_error("a support node's mirror is outside the support");
+            row = mirror->second;
+        }
+        index << g << " " << row << "\n";
     }
     save(outDir + "/mesh_boundaries.f64", mesh.boundaries);
     save(outDir + "/mesh_tau_over_beta.f64", all);
     save(outDir + "/support_tau_over_beta.f64", supportTau);
     std::cout << "plan: " << centres.size() << " kinks, window +-" << halfWidth << " au, dwell at tau/beta "
-              << tau[dwell] / beta << ", " << nodes.tau.size() << " nodes, " << supportTau.size() << " in the support\n";
+              << tau[dwell] / beta << ", " << nodes.tau.size() << " nodes, " << rows.size() << " in the support, "
+              << supportTau.size() << " native Hessians\n";
     return 0;
 }
 
@@ -127,9 +165,15 @@ int score(double beta, const std::string& outDir, const std::string& nodeDir, in
     const Nodes nodes = meshNodes(mesh);
     const Eigen::Index n = nodes.tau.size();
     std::vector<Eigen::Index> support;
+    std::map<Eigen::Index, Eigen::Index> slot;  // support node -> Hessian row
+    Eigen::Index computed = 0;
     {
         std::ifstream in(outDir + "/support_index.txt");
-        for (Eigen::Index g; in >> g;) support.push_back(g);
+        for (Eigen::Index g, row; in >> g >> row;) {
+            support.push_back(g);
+            slot[g] = row;
+            computed = std::max(computed, row + 1);
+        }
     }
     const auto masses = load(nodeDir + "/path_masses_au.f64");
     const auto d = static_cast<Eigen::Index>(masses.size());
@@ -137,7 +181,7 @@ int score(double beta, const std::string& outDir, const std::string& nodeDir, in
     const auto w = load(nodeDir + "/hill_nodes_w.f64");
     const auto hEva2 = load(reactantPath);
     if (static_cast<Eigen::Index>(velocity.size()) != n * d ||
-        static_cast<Eigen::Index>(w.size()) != static_cast<Eigen::Index>(support.size()) * d * d ||
+        static_cast<Eigen::Index>(w.size()) != computed * d * d ||
         static_cast<Eigen::Index>(hEva2.size()) != d * d)
         throw std::runtime_error("node files do not match the mesh, support or mass vector");
     Matrix reference(d, d);
@@ -146,8 +190,6 @@ int score(double beta, const std::string& outDir, const std::string& nodeDir, in
             reference(a, b) = hEva2[a * d + b] * HARTREE_PER_EV / (BOHR_PER_ANGSTROM * BOHR_PER_ANGSTROM) /
                               std::sqrt(masses[a] * masses[b]);
     reference = (.5 * (reference + reference.transpose())).eval();
-    std::map<Eigen::Index, Eigen::Index> slot;
-    for (std::size_t i = 0; i < support.size(); ++i) slot[support[i]] = static_cast<Eigen::Index>(i);
     const auto curvature = [&](Eigen::Index g) {
         const auto it = slot.find(g);
         if (it == slot.end()) return reference;
