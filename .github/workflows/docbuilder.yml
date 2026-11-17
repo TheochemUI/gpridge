@@ -112,6 +112,11 @@ jobs:
       - name: Build Sphinx HTML
         run: pixi run -e docs sphinxbld
 
+      - name: Validate llms.txt, llms-full.txt and social card
+        run: |
+          pixi run -e docs python scripts/gen_llms_txt.py --validate docs/build
+          pixi run -e docs python scripts/gen_og_image.py --check
+
       - name: Build doxyYoda C++ API HTML
         run: pixi run -e docs install-doxyhtml
 
@@ -167,9 +172,12 @@ jobs:
             --cache-exclude-status 429,500,502,503,504
             --no-progress
             README.md
+            AGENTS.md
             CHANGELOG.md
             CONTRIBUTING.md
             CODE_OF_CONDUCT.md
+            '.github/copilot-instructions.md'
             'docs/orgmode/**/*.org'
             'docs/*.md'
+            'docs/maintainer/*.md'
           fail: true
