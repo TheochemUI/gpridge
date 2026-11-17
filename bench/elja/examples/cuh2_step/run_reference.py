@@ -17,7 +17,7 @@ Two stages:
      independent cross-check.
 
 Stage 1 (relaxation + barrier estimate) runs anywhere with libfortcuh2.so.
-Stage 2 (gprn) runs where gprn is built (cosmolab); pass --gprn <path> to run
+Stage 2 (gprn) needs the built driver; pass --gprn <path> to run
 it, else the command is printed.
 """
 

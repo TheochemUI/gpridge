@@ -157,6 +157,11 @@ visible for supplementary tables.
 cache-miss counts. The history generator appends those rows to the org ledger's
 profile table.
 
+The workstation rows use =workstation-1= as the host label. In recorded
+commands, replace =/path/to/gpridge= with the checkout location before
+replaying the command. The example configurations resolve the checkout
+from the documented =bench/elja= working directory.
+
 * Flux-under-Slurm (Elja / Flux entry)
 
 Outer =sbatch= allocates the node; =flux start= farms Snakemake rule jobs

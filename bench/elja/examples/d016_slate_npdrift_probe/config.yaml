@@ -26,7 +26,8 @@ configs:
       supplement: true
 
 paths:
-  repo: /home/goswami/gpr_optim
+  # Resolve the checkout from the documented bench/elja working directory.
+  repo: ../..
   build_dir: build-slate-real
   pixi_env: scalapack
   results: results/d016_slate_npdrift_probe

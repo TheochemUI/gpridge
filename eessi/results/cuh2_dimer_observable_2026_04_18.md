@@ -1,6 +1,6 @@
 # CuH2 dimer: MAP vs LAPLACE observable comparison
 
-**Host:** rg.cosmolab (Threadripper PRO 3955WX)
+**Host:** Threadripper PRO 3955WX
 **Date:** 2026-04-18
 **Branch:** `feat/laplace-approximation` @ `0079a938` + variance dispatch
 **Binary:** `gprd` (release, `-Duse_hdf5=true -Dwith_tests=true`)
@@ -72,7 +72,7 @@ training set. In this regime:
 ## Reproduce
 
 ```
-cd /home/goswami/Git/Github/TheochemUI/gpr_optim
+cd /path/to/gpridge
 pixi run meson compile -C bbdir_test -j32 gprd
 time bbdir_test/gprd --potential cuh2 --uncertainty-mode=map
 time bbdir_test/gprd --potential cuh2 --uncertainty-mode=laplace

@@ -1,6 +1,6 @@
 # PET-MAD dimer: MAP vs LAPLACE observable comparison
 
-**Host:** rg.cosmolab (Threadripper PRO 3955WX)
+**Host:** Threadripper PRO 3955WX
 **Date:** 2026-04-18
 **Branch:** `feat/laplace-approximation` @ `c05e3d32`
 **Binary:** `gprd` built from `petbuild-eigen` (release, `-Dlinalg_backend=eigen
@@ -67,8 +67,8 @@ pre-fix result was misleading (both paths ran as MAP).
    single Cholesky). On the tiny 8-atom Pt PET-MAD workload this means
    LAPLACE fits fewer dimer iterations into a fixed wall-clock budget.
 3. **The apples-to-apples speedup is Laplace-vs-BMA, not Laplace-vs-MAP.**
-   Per the synthetic microbench on cosmolab (see
-   `eessi/results/bench_laplace_vs_bma_cosmolab_2026_04_18.md`),
+   Per the synthetic microbench on the workstation (see
+   `eessi/results/bench_laplace_vs_bma_cpu_2026_04_18.md`),
    Laplace is 9x faster than BMA at matched predictive-moment accuracy
    (9 CCD points + 3 Hessian directional calls ~ 12 factorisations vs
    BMA's 100 for a 10x10 grid). BMA is the production uncertainty-
