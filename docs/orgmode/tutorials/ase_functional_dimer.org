@@ -175,9 +175,10 @@ step along the orientation changes \(r\) by \(\sqrt{2}\ \mathrm{\AA}\).
 
 The final energy is relative to a zero level, which is the first measured
 energy (the start geometry). Add =get_energy_zero_level()= for the absolute
-energy. =get_final_force_at_mid_point()= returns the gradient =G= at the
-midpoint despite its name, so it is the negative of the ASE force. The block
-checks both against the calculator.
+energy. =get_final_gradient_at_mid_point()= returns the gradient =G= at the
+midpoint, so it is the negative of the ASE force. (The older name
+=get_final_force_at_mid_point()= returns the same gradient and emits a
+=DeprecationWarning=.) The block checks both against the calculator.
 
 #+begin_src python
 saddle = Atoms("H2", positions=midpoint, cell=[10.0, 10.0, 10.0], pbc=False)
@@ -190,7 +191,7 @@ print(f"zero level {dimer.get_energy_zero_level():.4f} eV, "
 
 assert abs(dimer.get_energy_zero_level() - start_energy) < 1e-9
 assert abs(absolute_energy - saddle.get_potential_energy()) < 1e-6
-final_gradient = np.asarray(dimer.get_final_force_at_mid_point()).reshape(2, 3)
+final_gradient = np.asarray(dimer.get_final_gradient_at_mid_point()).reshape(2, 3)
 assert np.allclose(final_gradient, -saddle.get_forces(), atol=1e-6)
 #+end_src
 

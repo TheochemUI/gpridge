@@ -70,9 +70,10 @@ class OracleObservers:
     ----------
     name : str
         Label written at the start of each log line.
-    logfile : str, file-like or None
-        ``"-"`` writes to stdout, a string opens that path for writing,
-        an object with ``write`` is used as is, ``None`` disables logging.
+    logfile : str, os.PathLike, file-like or None
+        ``"-"`` writes to stdout, a string or path-like object opens that
+        path for writing, an object with ``write`` is used as is, ``None``
+        disables logging.
     trajectory : str or None
         A path opens a readcon trajectory. An object with ``write`` is
         used as is.
@@ -91,7 +92,9 @@ class OracleObservers:
     def _open_log(self, logfile: Any):
         if logfile is None:
             return None
-        if logfile == "-":
+        if isinstance(logfile, os.PathLike):
+            logfile = os.fspath(logfile)
+        if isinstance(logfile, str) and logfile == "-":
             return sys.stdout
         if isinstance(logfile, str):
             handle = open(logfile, "w")
