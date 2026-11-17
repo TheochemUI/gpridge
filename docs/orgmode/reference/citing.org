@@ -23,9 +23,11 @@ Cite its identifier and the software release used for your calculation.
   title         = {{GPRidge}: {Gaussian}-process Accelerated Calculations of
                    Minimum Energy Paths and First-order Saddle Points},
   year          = {2026},
+  month         = nov,
   eprint        = {2611.20591},
   archiveprefix = {arXiv},
   primaryclass  = {physics.chem-ph},
+  doi           = {10.48550/arXiv.2611.20591},
   url           = {https://arxiv.org/abs/2611.20591},
 }
 #+end_src
@@ -59,9 +61,9 @@ implementation of the GP dimer and its application to molecular reactions.
 #+begin_export rst
 :cite:t:`goswami2025adaptive` introduced the adaptive pruning of training
 observations that gprn applies by default (``--gp-adaptive-prune true``).
-:cite:t:`goswami2026gpridgepreprint` reports the full GPRidge benchmark set
-for molecular reactions and Pt(111) rearrangements. :cite:t:`goswami2026gpridgedata`
-is the Zenodo dataset for the reproducibility package.
+The GPRidge preprint cited above reports the full benchmark set for molecular
+reactions and Pt(111) rearrangements. :cite:t:`goswami2026gpridgedata` is the
+Zenodo dataset for the reproducibility package.
 #+end_export
 
 #+begin_src bibtex
@@ -77,21 +79,6 @@ is the Zenodo dataset for the reproducibility package.
   number  = {4},
   pages   = {e202500730},
   doi     = {10.1002/cphc.202500730},
-}
-
-@misc{goswami2026gpridgepreprint,
-  author        = {Goswami, Rohit and Masterov, Maxim and Kamath, Satish and
-                   Pe{\~n}a-Torres, Alejandro and Vishart, Andreas Lynge and
-                   Bligaard, Thomas and J{\'o}nsson, Hannes},
-  title         = {{GPRidge}: Gaussian-process Accelerated Calculations of
-                   Minimum Energy Paths and First-order Saddle Points},
-  year          = {2026},
-  month         = nov,
-  eprint        = {2611.20591},
-  archivePrefix = {arXiv},
-  primaryClass  = {physics.chem-ph},
-  doi           = {10.48550/arXiv.2611.20591},
-  url           = {https://arxiv.org/abs/2611.20591},
 }
 
 @misc{goswami2026gpridgedata,
