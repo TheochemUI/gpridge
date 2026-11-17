@@ -160,7 +160,38 @@ iteration, then stops. The published `--max-wall-seconds` is 899.06582371.
 The process elapsed time is 31846.3 s because those fits do not return
 inside the cap. The convergence line says 22 calls (endpoints 2, initial
 18, outer 2). That is fewer calls than `mle`'s 41, and the band certificate
-fails. `loo` is not a default.
+fails. The Grignard `loo` saddle was stopped before a dimer total; the band
+had already failed. `loo` is not a default.
+
+The later four estimators were run with the same argv and an external
+`timeout 600` around each process. Exit 124 is that timeout and is a fail.
+A timed-out band does not write a seed kernel, and the following saddle
+then exits 1 with `Error: archive noise requires a compatible seed kernel
+with a positive recorded variance.`
+
+| cell | stage | estimator | oracle calls | GP/host s | wall s | exit | certificate |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 11_grignard | band | loo-force |  |  | 600.0 | 124 | timeout fail |
+| 11_grignard | saddle | loo-force |  |  | 0.4 | 1 | seed kernel missing |
+| 16_oxirane | band | loo-force |  |  | 600.0 | 124 | timeout fail |
+| 16_oxirane | saddle | loo-force |  |  | 0.2 | 1 | seed kernel missing |
+| 11_grignard | band | marginal |  |  | 600.2 | 124 | timeout fail |
+| 11_grignard | saddle | marginal |  |  | 0.9 | 1 | seed kernel missing |
+| 16_oxirane | band | marginal |  |  | 600.1 | 124 | timeout fail |
+| 16_oxirane | saddle | marginal |  |  | 0.2 | 1 | seed kernel missing |
+| 11_grignard | band | inla |  |  | 600.1 | 124 | timeout fail |
+| 11_grignard | saddle | inla |  |  | 3.7 | 1 | seed kernel missing |
+| 16_oxirane | band | inla |  |  | 600.1 | 124 | timeout fail |
+| 16_oxirane | saddle | inla |  |  | 3.1 | 1 | seed kernel missing |
+| 11_grignard | band | physics | 60 to convergence | 202.68 | 230.5 | 0 | holds, leak 0.275921, residual 0.198021, tol 0.1 eV/Å |
+| 11_grignard | saddle | physics | 773 dimer total |  | 360.0 | 0 | final first_order=1 higher_order=0 (an earlier stencil was first_order=0) |
+| 16_oxirane | band | physics | 101 to convergence | 234.878 | 256.0 | 0 | holds, leak 0.0029039, residual 0.0163304, tol 0.1 eV/Å |
+| 16_oxirane | saddle | physics | 167 dimer total |  | 29.0 | 0 | final first_order=1 higher_order=0 |
+
+`physics` keeps the certificates and uses fewer oxirane saddle calls than
+`mle` (167 against 483). It uses more calls on both bands (60 against 41,
+101 against 47) and on the Grignard saddle (773 against 760). It does not
+beat `mle` on both cells.
 
 ### First five outer iterations
 
@@ -185,11 +216,30 @@ An outer with no `[gp_oie]` line is omitted rather than filled in.
 | 16_oxirane | map | 2 | 28 | 8.46271 | 29.5867 | 1 |
 | 16_oxirane | map | 3 | 32 | 19.0709 | 40.6284 | 1 |
 | 11_grignard | loo | 0 | 22 | 5.657 | 17.1103 | 1 |
+| 11_grignard | physics | 0 | 23 | 7.61685 | 18.7895 | 1 |
+| 11_grignard | physics | 1 | 24 | 7.08102 | 20.8348 | 1 |
+| 11_grignard | physics | 3 | 27 | 2.98757 | 22.9315 | 0 |
+| 11_grignard | physics | 4 | 28 | 11.7612 | 26.5956 | 1 |
+| 16_oxirane | physics | 0 | 22 | 10.2681 | 19.6146 | 1 |
+| 16_oxirane | physics | 2 | 28 | 20.9831 | 31.6099 | 0 |
+| 16_oxirane | physics | 3 | 30 | 20.0324 | 39.2054 | 1 |
+| 16_oxirane | physics | 4 | 31 | 20.3972 | 51.8573 | 0 |
+| 11_grignard | marginal | 0 | 24 | 9.96817 | 26.2007 | 1 |
+| 11_grignard | marginal | 2 | 33 | 6.16112 | 13.7648 | 1 |
+| 16_oxirane | marginal | 0 | 25 | 8.24754 | 10.3843 | 1 |
+| 16_oxirane | marginal | 2 | 28 | 1.67999 | 9.32902 | 0 |
+| 16_oxirane | marginal | 3 | 29 | 2.67902 | 6.68614 | 1 |
+| 16_oxirane | marginal | 4 | 30 | 5.03874 | 11.695 | 0 |
+| 16_oxirane | inla | 0 | 24 | 5.53407 | 9.77579 | 1 |
 
 Grignard `mle` has no `[gp_oie]` line for outer 1. Oxirane `mle` has none
 for outers 1 and 4. Grignard `map` has none for outer 2. Oxirane `map` has
 none for outers 1 and 4. Grignard `loo` has a `[gp_oie]` line only for
-outer 0.
+outer 0. Grignard `physics` has none for outer 2. Oxirane `physics` has
+none for outer 1. The `marginal` and oxirane `inla` rows above were printed
+before the 600 s timeout killed the process; those searches did not finish.
+`loo-force` and Grignard `inla` printed no `[gp_oie]` line before the
+timeout.
 
 Saddle rows are `Outer relaxation iteration` and the `Current Max is` line
 that precedes it. Oxirane `mle` logs only outers 0, 1, and 2 before the
@@ -219,23 +269,29 @@ steps as well.
 | 11_grignard | loo | 2 | 8 | 3.55399 |
 | 11_grignard | loo | 3 | 9 | 6.67156 |
 | 11_grignard | loo | 4 | 10 | 1.76385 |
+| 11_grignard | physics | 0 | 2 | 0.0758384 |
+| 11_grignard | physics | 1 | 3 | 0.3011 |
+| 11_grignard | physics | 2 | 4 | 0.193705 |
+| 11_grignard | physics | 3 | 5 | 0.0703471 |
+| 11_grignard | physics | 4 | 6 | 0.123251 |
 
 Oxirane `map`, like oxirane `mle`, logs only outers 0, 1, and 2 before the
 force-tolerance path. The dimer totals count the later measured steps.
 
-The Grignard `loo` saddle has not finished. It has no dimer total and no
-Cartesian certificate. The last completed outer line is outer 24,
-`oracle_calls=30`, with `Current Max is 0.324587`. The published relaxation
-cap is 500 outer iterations and the force tolerance is 0.0514221 eV/Å.
-That search is still running, so those figures are not a finished cell.
+The Grignard `loo` saddle was stopped with no dimer total and no Cartesian
+certificate. Its last completed outer line before the stop was outer 24,
+`oracle_calls=30`, with `Current Max is 0.324587`. Oxirane `physics` has no
+`Outer relaxation iteration` line: the log says final convergence was
+obtained at the start with 0 image evaluations, and the dimer total of 167
+is the later stencil.
 
-The default estimator stays `mle`. `map` is finished on both cells and does
-not cut calls on every stage while keeping a first-order saddle. `loo` on
-the Grignard band does not converge. `loo` on oxirane, and `loo-force`,
-`marginal`, `inla`, and `physics`, have not been run. No finished estimator
-has cut oracle calls on every measured stage and kept a first-order
-certificate, so nothing is turned on by default. The Baker cells and the
-rest of the Birkholz band are not started.
+The default estimator stays `mle`. No estimator cut oracle calls on both
+cells with the certificate intact. `map` adds band calls on both cells and
+loses the oxirane first-order certificate. `loo`, `loo-force`, `marginal`,
+and `inla` fail the Grignard or oxirane search by the published cap or by
+the 600 s external timeout. `physics` keeps both certificates and still
+uses more band calls than `mle` on both cells. The Baker cells and the
+rest of the Birkholz band were not started.
 
 ## References
 
