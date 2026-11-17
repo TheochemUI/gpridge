@@ -87,13 +87,25 @@ def test_grid_results_agree_across_thread_budgets(threads):
 
     reference, candidate = results
     assert reference[0].total_evaluations == candidate[0].total_evaluations == 6
-    np.testing.assert_allclose(reference[0].best_lengthscales, candidate[0].best_lengthscales, rtol=1e-12, atol=1e-12)
+    np.testing.assert_allclose(
+        reference[0].best_lengthscales,
+        candidate[0].best_lengthscales,
+        rtol=1e-12,
+        atol=1e-12,
+    )
     assert candidate[0].best_noise == reference[0].best_noise
-    assert candidate[0].best_likelihood == pytest.approx(reference[0].best_likelihood, rel=1e-12, abs=1e-12)
+    assert candidate[0].best_likelihood == pytest.approx(
+        reference[0].best_likelihood, rel=1e-12, abs=1e-12
+    )
     assert np.ptp(reference[1]) > 1e-3
     np.testing.assert_allclose(reference[1], candidate[1], rtol=1e-12, atol=1e-12)
     for field in ("mean", "variance"):
-        np.testing.assert_allclose(getattr(reference[2], field), getattr(candidate[2], field), rtol=1e-12, atol=1e-12)
+        np.testing.assert_allclose(
+            getattr(reference[2], field),
+            getattr(candidate[2], field),
+            rtol=1e-12,
+            atol=1e-12,
+        )
 
 
 def test_invalid_grid_and_covariance_are_rejected():
