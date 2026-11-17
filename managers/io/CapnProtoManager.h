@@ -46,7 +46,7 @@ GpInitializationOverrides readGpInitializationOverrides(
 struct MetatomicConfigFields {
     std::string model_path;
     std::string device = "cpu";
-    double uncertainty_threshold = -1.0;
+    double uncertainty_threshold = 1.0;
     long n_symmetry_rotations = 0;
     bool so3_probe_scatter = false;
     gpr::neb::MetatomicSO3Policy so3_policy =

@@ -793,6 +793,79 @@ TEST(GprdCliTest, ParserOwnsStringOptionValues)
     EXPECT_STREQ(cli.uncertainty_mode.c_str(), "map");
 }
 
+TEST(GprdCliTest, SafeDefaultsMatchTheBandDriver)
+{
+    std::array<char*, 3> argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+    };
+    const auto cli = parseCli(argv.size(), argv.data());
+    EXPECT_EQ(cli.potential, "lj");
+    EXPECT_FALSE(cli.potential_set);
+    EXPECT_FALSE(cli.gp_ls_seed_chemical_floor);
+}
+
+TEST(GprdCliTest, BooleanOptionsShareOneStrictVocabulary)
+{
+    for (const char* value: {"true", "1", "yes", "on"}) {
+        std::array<char*, 5> argv = {
+            const_cast<char*>("gprd"), const_cast<char*>("--pos"),
+            const_cast<char*>("pos.con"),
+            const_cast<char*>("--gp-nonperiodic"),
+            const_cast<char*>(value),
+        };
+        EXPECT_TRUE(parseCli(argv.size(), argv.data()).gp_nonperiodic);
+    }
+    for (const char* value: {"false", "0", "no", "off"}) {
+        std::array<char*, 5> argv = {
+            const_cast<char*>("gprd"), const_cast<char*>("--pos"),
+            const_cast<char*>("pos.con"),
+            const_cast<char*>("--gp-nonperiodic"),
+            const_cast<char*>(value),
+        };
+        EXPECT_FALSE(parseCli(argv.size(), argv.data()).gp_nonperiodic);
+    }
+    std::array<char*, 5> invalid = {
+        const_cast<char*>("gprd"), const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"), const_cast<char*>("--gp-nonperiodic"),
+        const_cast<char*>("perhaps"),
+    };
+    EXPECT_THROW(parseCli(invalid.size(), invalid.data()),
+                 std::invalid_argument);
+}
+
+TEST(GprdCliTest, UnknownGpEnumsNameTheirFlags)
+{
+    try {
+        (void)parseModelProfile("typo");
+        FAIL() << "unknown model profile was accepted";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string(error.what()).find("--gp-model-profile"),
+                  std::string::npos);
+    }
+    atmd::AtomicDimer dimer;
+    configureSeedKernelDimer(dimer);
+    CliArgs cli;
+    cli.hyperparameter_mode = "typo";
+    try {
+        applyHyperparameterMode(cli, dimer);
+        FAIL() << "unknown hyperparameter mode was accepted";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string(error.what()).find("--hyperparameter-mode"),
+                  std::string::npos);
+    }
+    cli.hyperparameter_mode.clear();
+    cli.uncertainty_mode = "typo";
+    try {
+        applyGpCliOptions(cli, dimer);
+        FAIL() << "unknown uncertainty mode was accepted";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string(error.what()).find("--uncertainty-mode"),
+                  std::string::npos);
+    }
+}
+
 TEST(GprdCliTest, AcceptsIndependentCartesianValidationMeasurements)
 {
     GTEST_FLAG_SET(death_test_style, "threadsafe");
