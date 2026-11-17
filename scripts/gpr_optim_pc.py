@@ -74,6 +74,7 @@ def render(
     lines += [
         "Name: gpr_optim",
         "Description: Gaussian process accelerated saddle searches (C API)",
+        "URL: https://theochemui.github.io/gpridge/",
         f"Version: {version}",
         f"Libs: {libs}",
         "Cflags: -I${includedir}",
