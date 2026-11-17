@@ -1,127 +1,174 @@
-#+TITLE: Performance Development Guidelines
-#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+#+TITLE: Performance development guidelines
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-#+begin_export rst
-Performance Development Guidelines
-====================================
-#+end_export
+These notes are for a change that touches the GP hot path: covariance
+assembly, factorisation, the gradient of the hyperparameter objective and the
+optimizer loop. A change there is worth making only when a measurement says
+the path matters for the search, and worth keeping only when a second
+measurement shows it helped. The rules below are habits that keep the path
+cheap and its arithmetic stable.
 
-* Hot-Path Overview
-The GP training inner loop is the dominant cost.  During a dimer search with
-40 observations and 2 moving atoms (D=6), the covariance matrix is
-280x280 and the optimizer runs 100--400 iterations.
+*Status:* guidance for contributors. Each rule that names a source file is
+applied there as of this revision. Rules without a file are conventions.
 
-The key cost centres are:
-1. *Distance computation* (~dist_at~, ~dist_at_vec~) -- O(N_mov^2 * n1 * n2)
-2. *Gradient evaluation* (~calculateGradientBetweenMovingAtoms~) -- O(N_mov^2 * n1 * n2)
-3. *Cholesky decomposition* (~decomposeCovarianceMatrix~) -- O(((D+1)*n_obs)^3)
-4. *Optimizer iteration* (ADAM/SCG) -- allocations per iteration
+* Measure first
 
-* Optimisation Principles
+Find out which phase dominates before changing code.
+[[file:../../explanation/performance.org][Where the time goes]] gives one
+measured split and the call path of a hyperparameter evaluation.
+[[file:../../howto/profiling.org][Find where a search spends its time]] lists
+the timers and profiler tasks. State the source of every timing in a pull
+request or a document: the benchmark script, the CSV under =bench/= or the
+test that produced it. A timing without a named source cannot be checked and
+does not belong in the documentation.
 
-** Prefer Eigen block operations
-Eigen's block/segment/diagonal accessors map to optimised BLAS/memcpy
-calls.  Scalar pointer loops (~*(data + i) = val~) bypass vectorisation.
+* Rules for the hot path
 
-#+begin_example
-// Bad
+** Prefer Eigen block operations to scalar loops
+
+Eigen's block, segment and diagonal accessors map to vectorised kernels or
+bulk copies. A scalar loop over raw pointers does not.
+
+#+begin_src cpp :eval no :why fragment
+// Avoid
 for (Eigen::Index i = 0; i < C.rows(); ++i) C(i, i) = sigma2;
 
-// Good
+// Prefer
 C.diagonal().setConstant(sigma2);
-#+end_example
+#+end_src
 
-** Pre-compute loop-invariant quantities
-If a value depends only on the outer loop variable, compute it once
-outside the inner loop.
+=ConstantCF::calculateCovarianceMatrix= fills its matrix with
+=C.setConstant(...)=, and the derivative blocks start from =setZero()=
+(=gpr/covariance_functions/ConstantCF.cpp=).
+=GaussianProcessRegression::extractCoordinatesByIndex= copies one contiguous
+block per call instead of testing each row
+(=gpr/ml/gp/CovarianceAssembly.cpp=).
 
-#+begin_example
-// Bad: recomputes x2 norm for every (n, m) pair
+** Compute loop-invariant values once
+
+A value that depends only on the outer loop variable belongs outside the inner
+loop.
+
+#+begin_src cpp :eval no :why fragment
+// Avoid: recomputes the x2 norm for every (n, m) pair
 for (n ...) {
     for (m ...) {
         double invr2 = 1.0 / (coord::at(x2, m, j) - coord::at(x2, m, i)).norm();
+        ...
+    }
+}
 
-// Good: pre-compute x2 quantities before the n-loop
+// Prefer: compute the x2 quantities before the n loop
 std::vector<double> invr2(n2);
 for (m ...) invr2[m] = 1.0 / (coord::at(x2, m, j) - coord::at(x2, m, i)).norm();
 for (n ...) {
     for (m ...) {
         double diff = invr1 - invr2[m];
-#+end_example
-
-** Avoid heap allocations in iteration loops
-~Eigen::VectorXd~ allocates on construction.  Pre-allocate before the
-loop and reuse with ~.noalias()~:
-
-#+begin_example
-// Before the loop:
-Eigen::VectorXd m_hat(nparams), v_hat(nparams);
-
-// Inside the loop:
-m_hat.noalias() = m / (1.0 - beta1_t);  // reuses storage
-#+end_example
-
-** Use ~.noalias()~ for matrix products
-When the destination doesn't alias the source, ~.noalias()~ skips the
-temporary:
-
-#+begin_example
-C.noalias() = A * B;  // no temporary
-#+end_example
-
-** Cache invariant positions
-~gpr::coord::at(positions, 0, i)~ extracts a 3-element segment via
-pointer arithmetic.  If the result doesn't change across loop
-iterations, hoist it:
-
-#+begin_example
-Eigen::Vector3d froz_pos = gpr::coord::at(frozen.positions, 0, i);
-for (n ...) {
-    double d = (gpr::coord::at(x1, n, j) - froz_pos).norm();
-#+end_example
-
-* Memory Layout
-GPRidge uses mixed Eigen storage orders:
-
-| Type | Storage | Used for |
-|------+---------+----------|
-| ~FieldMatrixd~ / ~Coord~ | RowMajor | Observations, coordinates |
-| ~EigenMatrix~ / ~MatrixXd~ | ColMajor | Covariance matrices, linear algebra |
-
-The ~assembleVectorFromEnergyAndGradient~ function must copy gradients in
-column-major order to match the ~ind_Ddim~ block structure (all dE/dx first,
-then dE/dy, then dE/dz).  This is a structural requirement of the covariance
-matrix layout, not a performance choice.
-
-* Benchmarking Workflow
-#+begin_src bash
-# A/B comparison against main
-pixi run -e python bench
-
-# Compare against a specific branch
-pixi run -e python -- nim r scripts/bench_compare.nim develop
-
-# Keep venvs for debugging
-pixi run -e python -- nim r scripts/bench_compare.nim main --keep-venvs
+        ...
+    }
+}
 #+end_src
 
-The script builds both branches in parallel (isolated venvs) then benchmarks
-sequentially to avoid CPU contention.  See ~scripts/bench_compare.nim~ for
-details.
+The same applies to positions that do not change across iterations. Extract a
+frozen atom's position with =gpr::coord::at= once at the loop level where it
+is invariant, not in the innermost loop.
 
-* Adding a Benchmark
-Add new benchmarks to ~benchmarks/bench_gpr.py~ using ASV conventions:
+** Do not allocate inside iteration loops
 
-#+begin_src python
+=Eigen::VectorXd= allocates when it is constructed. Allocate before the loop
+and reuse the storage with =.noalias()=. The ADAM loop allocates =m_hat=,
+=v_hat= and =w_update= once before iterating and updates the moments in place
+(=gpr/ml/ADAM.inl=).
+
+#+begin_src cpp :eval no :why fragment
+Eigen::VectorXd m_hat(nparams), v_hat(nparams);   // before the loop
+
+m_hat.noalias() = m / (1.0 - beta1_t);            // in the loop, reuses storage
+#+end_src
+
+** Use =.noalias()= for products with a distinct destination
+
+When the destination does not alias an operand, =.noalias()= removes the
+temporary that Eigen would otherwise create:
+
+#+begin_src cpp :eval no :why fragment
+C.noalias() = A * B;
+#+end_src
+
+** Reuse what does not depend on the hyperparameters
+
+The block geometry of the training kernel does not change while the
+hyperparameters vary. The objective builds a =TrainingKernelGeometry= once per
+fit and passes it to every evaluation
+(=GaussianProcessRegression::evaluateEnergyAndGradient=,
+=gpr/ml/gp/EnergyGradient.cpp=). New code in the objective should take its
+geometry from that object and not recompute it per evaluation.
+
+** Keep the arithmetic order of the reproducible kernels
+
+The distributed factorisation, solves and products fix their tile dimensions
+and accumulation order so that results agree bit for bit across rank and
+thread counts (see
+[[file:../../explanation/performance.org][Where the time goes]]).
+=tests/gpr/linalg/TileProductTest.cpp= compares every bit. A speed-up that
+reorders a sum in those kernels changes the result. Add or extend a bitwise
+test with the change, and see
+[[file:../../howto/determinism.org][Check run-to-run determinism]] for the
+repeatability check on a full run.
+
+* Memory layout
+
+GPRidge mixes Eigen storage orders. The aliases are defined in
+=backend/Macros.h=.
+
+| Type                                | Storage  | Used for                            |
+|-------------------------------------+----------+-------------------------------------|
+| =FieldMatrixd=, =FieldMatrixi=, =Coord= | RowMajor | Observations, coordinates           |
+| =EigenMatrix=, =Eigen::MatrixXd=    | ColMajor | Covariance matrices, linear algebra |
+
+=assembleVectorFromEnergyAndGradient= copies the gradient in column-major
+order so that it matches the =ind_Ddim= block structure: all \(\partial E/\partial x\)
+entries first, then \(\partial E/\partial y\), then \(\partial E/\partial z\)
+(=gpr/auxiliary/AdditionalFunctionality.h=). The covariance matrix layout
+requires this order. It is not a performance choice.
+
+* Benchmark a change
+
+=pixi run -e python bench= compares the current checkout with the base branch
+(default =main=) in separate worktrees and virtual environments. The commands
+and their options are in
+[[file:../../howto/profiling.org][Find where a search spends its time]],
+section "Compare two versions of the code". The script is
+=scripts/bench_compare.nim=. It builds both branches in parallel and runs the
+benchmarks one after another so that they do not compete for CPU time.
+
+** Add a benchmark
+
+Benchmarks use airspeed-velocity conventions and live in
+=benchmarks/bench_gpr.py=. A benchmark class names its parameters, builds its
+input in =setup=, which is not timed, and times the methods whose names start
+with =time_=.
+
+#+begin_src python :eval no :why fragment
 class TimeMyOperation:
     params = [10, 20, 40]
     param_names = ["n_obs"]
 
     def setup(self, n_obs):
-        # expensive setup (not timed)
         ...
 
     def time_my_operation(self, n_obs):
-        # timed operation
         ...
 #+end_src
+
+* Before you open the pull request
+
+1. Run =pixi run -e python bench= before and after the change, and keep the
+   output.
+2. Confine the change to the phase that the measurement shows to dominate.
+3. Check that results are unchanged where the change does not intend to alter
+   them: run the tests, and for the reproducible kernels run the bitwise
+   tests.
+4. Add a towncrier fragment of type =changed= under =docs/newsfragments/=. The
+   [[file:../contributing.org][contributing guide]] gives the file naming
+   rule.
