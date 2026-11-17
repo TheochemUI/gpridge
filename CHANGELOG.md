@@ -12,6 +12,7 @@ changelog management.
 
 ### Added
 
+- `tools/campaign_csv.py` collects search counts, timings, connectivity verdicts and launch provenance from GP-OIE run logs. It also recomputes the maximum atomic force norm from the recorded climbing-image forces.
 - The C API provides `gpr_model_predict_hessian_action`, which applies the posterior-mean Hessian to one direction without assembling every column.
 - Spectral-element fluctuation operators, Fredholm determinant ratios, shifted determinants, stochastic log-determinants and soft-mode partition helpers are available under `gpr/quantum`.
 - The UMA determinism harness supports seeded perturbed repetitions and compares saddle geometry, energy, connectivity, evaluation counts and search time.
@@ -54,6 +55,7 @@ changelog management.
 
 ### Developer
 
+- The internally threaded Rust test suite runs alone with optimization level 3, debug assertions and overflow checks enabled. Its complete case set and 900-second allowance are retained.
 - A C program that links a library built with clang and `-fsanitize=undefined` needs the C++ driver, which links the C++ part of the UBSan runtime.
   The install smoke test now links its C example with the C++ driver.
 - Meson fetches readcon-core and readcon-db as the source archives of their pinned commits.
@@ -98,6 +100,8 @@ changelog management.
 
 ### Fixed
 
+- A certified GP-OIE drift whose measured force error exceeds the proposing posterior's spread restores the starting band while retaining the oracle observation. Refused drifts and measurements away from the band do not trigger that restoration.
+- Campaign CPU counts use distinct logical CPUs and reject reversed ranges.
 - Native packaging makes copied read-only ELF files writable before rewriting their dependencies. Installation checks apply the compiler runtime directory only to built consumers and use a clean consumer CMake build.
 - Measured IRC saddle-index checks refine modes inside the coarse stencil resolution with the Richardson certificate. Resolved second negative modes retain the higher-order classification.
 - The schema compatibility ledger records both IRC saddle-Hessian choices and the appended parameter field.
