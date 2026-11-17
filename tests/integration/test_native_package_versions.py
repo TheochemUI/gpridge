@@ -1,5 +1,4 @@
 import importlib.util
-import re
 import sys
 import tempfile
 import unittest
