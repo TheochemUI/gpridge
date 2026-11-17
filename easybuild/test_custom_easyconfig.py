@@ -12,12 +12,13 @@ SPEC = importlib.util.spec_from_file_location(
 )
 GEN = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(GEN)
+TAG = "v" + GEN.VERSION.search((GEN.ROOT / "meson.build").read_text()).group(1)
 
 
 class CustomEasyconfigTest(unittest.TestCase):
     def test_custom_block_keeps_source_and_full_test_command(self):
         text = GEN.render_recipe(
-            "v0.7.0", "release.tar.gz", "a" * 64, "eigen", "EB_gpridge"
+            TAG, "release.tar.gz", "a" * 64, "eigen", "EB_gpridge"
         )
         values = {}
         exec(compile(text, "generated.eb", "exec"), values)
@@ -34,7 +35,7 @@ class CustomEasyconfigTest(unittest.TestCase):
     def test_custom_distributed_block_selects_scalapack_and_mpi(self):
         values = {}
         text = GEN.render_recipe(
-            "v0.7.0", "release.tar.gz", "a" * 64, "scalapack", "EB_gpridge"
+            TAG, "release.tar.gz", "a" * 64, "scalapack", "EB_gpridge"
         )
         exec(compile(text, "generated.eb", "exec"), values)
         self.assertIn("-Dlinalg_backend=scalapack", values["configopts"])
@@ -43,7 +44,7 @@ class CustomEasyconfigTest(unittest.TestCase):
 
     def test_unknown_block_is_rejected(self):
         with self.assertRaises(ValueError):
-            GEN.render_recipe("v0.7.0", "release.tar.gz", "a" * 64, "eigen", "unlisted")
+            GEN.render_recipe(TAG, "release.tar.gz", "a" * 64, "eigen", "unlisted")
 
 
 if __name__ == "__main__":
