@@ -6,9 +6,8 @@ repository carries a generator instead: =easybuild/generate_easyconfig.py=
 checks a source archive against a release tag of your clone and writes an
 easyconfig for that tag. This page shows how to generate the recipe, how to
 build it with EasyBuild inside a compute allocation, and what the recipe
-runs. The generator was run for this page (see the output below). The
-EasyBuild steps were not run, because no EasyBuild installation was
-available when the page was written.
+runs. The [[https://github.com/HaoZeke/gpridge_repro/tree/main/analysis/releases/native-cuda-rc13][native CUDA installation record]] retains a successful Snellius build
+and all 384 native test results for =v0.7.0-rc.13=.
 
 * What you need
 
@@ -131,6 +130,20 @@ If EasyBuild needs to install CUDA, it requires acceptance of the
 [[https://docs.nvidia.com/cuda/eula/index.html][CUDA license]]. Review the terms and pass =--accept-eula-for=CUDA= to
 that =eb-local= invocation when you accept them. The generated recipe
 does not accept licenses or change global EasyBuild settings.
+
+** Verified native installation
+
+The =v0.7.0-rc.13= cuSOLVER recipe builds and installs on Snellius with
+=foss/2026.1=, =CUDA/12.9.1= and =eb-local/2.4.0= on EESSI 2026.06.
+Slurm job =29398530= requests one A100, eight host CPUs and 64 GiB.
+All 384 native test programs pass, including factorization and solve
+timing checks. The job exits with status zero and records zero files
+remaining in its node-local workspace.
+
+The linked record identifies the exact source tag, archive, recipe,
+device and batch script, with individual test statuses and durations.
+Use that record to compare a site's toolchain and runtime with the
+validated configuration; retain the same provenance for each installation.
 
 * Install within an allocation
 
