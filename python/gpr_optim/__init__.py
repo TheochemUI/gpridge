@@ -95,10 +95,14 @@ try:
         production_baker_nimages,
     )
     from gpr_optim._core import (
+        ARDGridSearch,
+        ARDSearchResult,
         AtomicDimer,
         AtomsConfiguration,
         AcquisitionType,
         BandEngineKind,
+        BayesianModelAveraging,
+        BMAPrediction,
         ConvergenceNorm,
         DebugLevels,
         DistanceMetricType,
@@ -219,10 +223,14 @@ __all__ = [
     # Legacy
     "GPRCalculator",
     # Low-level nanobind bindings
+    "ARDGridSearch",
+    "ARDSearchResult",
     "AtomicDimer",
     "AtomsConfiguration",
     "AcquisitionType",
     "BandEngineKind",
+    "BayesianModelAveraging",
+    "BMAPrediction",
     "DebugLevels",
     "DistanceMetricType",
     "FrozenAndMovingAtoms",

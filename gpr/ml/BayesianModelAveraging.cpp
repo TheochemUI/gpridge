@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <exception>
+#include <stdexcept>
 
 #include "FactorizedLikelihood.h"
 #ifdef USE_OPENMP
@@ -18,6 +20,12 @@ void BayesianModelAveraging::setGrid(double log_ls_min, double log_ls_max,
                                      int n_ls, double log_noise_min,
                                      double log_noise_max, int n_noise)
 {
+    if (n_ls < 2 || n_noise < 2 || !std::isfinite(log_ls_min) ||
+        !std::isfinite(log_ls_max) || !std::isfinite(log_noise_min) ||
+        !std::isfinite(log_noise_max) || log_ls_min > log_ls_max ||
+        log_noise_min > log_noise_max) {
+        throw std::invalid_argument("invalid model averaging grid");
+    }
     log_ls_grid_.resize(n_ls);
     for (int i = 0; i < n_ls; ++i) {
         log_ls_grid_[i] =
@@ -30,6 +38,7 @@ void BayesianModelAveraging::setGrid(double log_ls_min, double log_ls_max,
             log_noise_min + (log_noise_max - log_noise_min) * i / (n_noise - 1);
     }
 
+    weights_.clear();
     grid_params_.clear();
     for (double log_ls: log_ls_grid_) {
         for (double log_noise: log_noise_grid_) {
@@ -42,6 +51,11 @@ void BayesianModelAveraging::fit(const Eigen::VectorXd& y,
                                  KernelBuilder kernel_builder, bool use_tp,
                                  double tp_a, double tp_b)
 {
+    if (grid_params_.empty() || y.size() == 0 || !y.allFinite()) {
+        throw std::invalid_argument("model averaging needs a grid and finite targets");
+    }
+    weights_.clear();
+    std::exception_ptr failure;
     std::vector<double> log_likelihoods(grid_params_.size());
     const auto n_params = static_cast<int>(grid_params_.size());
 
@@ -49,27 +63,42 @@ void BayesianModelAveraging::fit(const Eigen::VectorXd& y,
 #pragma omp parallel for schedule(dynamic)
 #endif
     for (int idx = 0; idx < n_params; ++idx) {
-        double log_ls = grid_params_[idx].first;
-        double log_noise = grid_params_[idx].second;
-        double ls = std::pow(10.0, log_ls);
-        double noise_var = std::pow(10.0, log_noise);
+        try {
+            double log_ls = grid_params_[idx].first;
+            double log_noise = grid_params_[idx].second;
+            double ls = std::pow(10.0, log_ls);
+            double noise_var = std::pow(10.0, log_noise);
 
-        auto [K_XX, K_cross, k_diag] = kernel_builder(ls, noise_var);
+            auto [K_XX, K_cross, k_diag] = kernel_builder(ls, noise_var);
 
-        // Eigendecompose
-        Eigen::SelfAdjointEigenSolver<EigenMatrix> solver(K_XX);
-        Eigen::VectorXd D = solver.eigenvalues();
-        EigenMatrix U = solver.eigenvectors();
+            if (K_XX.rows() != y.size() || K_XX.cols() != y.size() || !K_XX.allFinite()) {
+                throw std::invalid_argument("kernel matrix must match the finite targets");
+            }
 
-        FactorizedLikelihood fl;
-        fl.setEigendecomposition(D, U, y);
+            // Eigendecompose
+            Eigen::SelfAdjointEigenSolver<EigenMatrix> solver(K_XX);
+            Eigen::VectorXd D = solver.eigenvalues();
+            EigenMatrix U = solver.eigenvectors();
 
-        if (use_tp) {
-            log_likelihoods[idx] = fl.evaluateTP(noise_var, tp_a, tp_b);
-        } else {
-            log_likelihoods[idx] = fl.evaluateGP(noise_var);
+            FactorizedLikelihood fl;
+            fl.setEigendecomposition(D, U, y);
+
+            if (use_tp) {
+                log_likelihoods[idx] = fl.evaluateTP(noise_var, tp_a, tp_b);
+            } else {
+                log_likelihoods[idx] = fl.evaluateGP(noise_var);
+            }
+        } catch (...) {
+#ifdef USE_OPENMP
+#pragma omp critical(gpr_model_averaging_error)
+#endif
+            {
+                if (!failure) failure = std::current_exception();
+            }
         }
     }
+
+    if (failure) std::rethrow_exception(failure);
 
     // Convert to posterior weights via log-sum-exp
     double max_ll =
@@ -89,6 +118,10 @@ void BayesianModelAveraging::fit(const Eigen::VectorXd& y,
 BMAPrediction BayesianModelAveraging::predict(
     const Eigen::VectorXd& y, KernelBuilder kernel_builder) const
 {
+    if (weights_.empty() || weights_.size() != grid_params_.size() ||
+        y.size() == 0 || !y.allFinite()) {
+        throw std::invalid_argument("model averaging needs a successful fit and finite targets");
+    }
     BMAPrediction result;
     bool first = true;
 
@@ -104,6 +137,12 @@ BMAPrediction BayesianModelAveraging::predict(
         double noise_var = std::pow(10.0, log_noise);
 
         auto [K_XX, K_cross, k_diag] = kernel_builder(ls, noise_var);
+
+        if (K_XX.rows() != y.size() || K_XX.cols() != y.size() ||
+            K_cross.cols() != y.size() || k_diag.size() != K_cross.rows() ||
+            !K_XX.allFinite() || !K_cross.allFinite() || !k_diag.allFinite()) {
+            throw std::invalid_argument("invalid model averaging prediction covariance");
+        }
 
         // Add noise to K_XX
         K_XX.diagonal().array() += noise_var;

@@ -42,6 +42,24 @@ freeze fix in commit c5312459 it matches MAP on the predict path).
 CuH2 LAPLACE is also not benched (the second-order TCOV correction
 wanders on small data).
 
+## HPC scaling measurements
+
+`bench_hpc_scaling.py` sets the process-wide library budget through
+`set_linalg_threads`; `OMP_NUM_THREADS` and `EIGEN_NUM_THREADS` mirror that
+setting for code initialized outside the library. Eigen and BLAS dense products
+retain the library's single-thread policy; the budget controls the assembly
+and grid teams. Grid measurements include Python callbacks and their GIL
+overhead. The MAP fits select L-BFGS explicitly. Its measurements are:
+
+| Metric | Measurement boundary |
+|--------|----------------------|
+| `TimeHyperparameterFit` | One fresh MAP GP model: initialization, hyperparameter setup, and the complete optimizer run. This includes derivative and trace-solve work, but is not a pure gradient-call timing. |
+| `TimeARDGridSearch` | The production ARD lengthscale/noise search over a dense squared-exponential covariance callback. |
+| `TimeBMAFit` | The production Bayesian-model-averaging likelihood fit over the same covariance family. Each repeat creates a new BMA object so posterior weights are not reused. |
+| `TrackHyperparameterFitScaling` | Ratio of separately constructed one-thread and N-thread complete MAP fits. |
+| `TimeDistanceComputation` | `Distance.dist_at` for all requested configuration pairs. |
+| `TrackDistanceScaling` | `Distance.dist_at` wall time divided by the number of configuration pairs, in microseconds per pair. |
+
 ## Running
 
 The asv pipeline lives in the `bench` pixi env (composes `scalapack`

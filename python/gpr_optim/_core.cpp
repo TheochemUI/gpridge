@@ -33,6 +33,8 @@
 #include "gpr/capi/gpr_optim_c.h"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/TrainingProduct.h"
+#include "gpr/ml/ARDGridSearch.h"
+#include "gpr/ml/BayesianModelAveraging.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/StudentTProcessRegression.h"
 #include "gpr/neb/AcquisitionStrategy.h"
@@ -1084,6 +1086,83 @@ NB_MODULE(_core, m) {
       .def_ro("full_gram_bytes", &gpr::RFFFeatureSelection::full_gram_bytes)
       .def_ro("status", &gpr::RFFFeatureSelection::status)
       .def_ro("detail", &gpr::RFFFeatureSelection::detail);
+
+  nb::class_<gpr::ARDSearchResult>(m, "ARDSearchResult")
+      .def_ro("best_lengthscales", &gpr::ARDSearchResult::best_lengthscales)
+      .def_ro("best_noise", &gpr::ARDSearchResult::best_noise)
+      .def_ro("best_likelihood", &gpr::ARDSearchResult::best_likelihood)
+      .def_ro("best_prefactor", &gpr::ARDSearchResult::best_prefactor)
+      .def_ro("total_evaluations", &gpr::ARDSearchResult::total_evaluations)
+      .def("valid", &gpr::ARDSearchResult::valid);
+
+  nb::class_<gpr::ARDGridSearch>(m, "ARDGridSearch")
+      .def(nb::init<int, int, int, double, double, double, double>(),
+           "n_ls_per_dim"_a = 10, "n_noise"_a = 20, "n_refine"_a = 1,
+           "log_ls_min"_a = -3.0, "log_ls_max"_a = 1.0,
+           "log_noise_min"_a = -10.0, "log_noise_max"_a = 2.0)
+      .def(
+          "search",
+          [](const gpr::ARDGridSearch &self, const Eigen::VectorXd &y,
+             nb::object kernel_builder, int n_pairtypes) {
+            gpr::KernelMatrixBuilder builder =
+                [&kernel_builder](const std::vector<double> &lengthscales,
+                                 double noise) {
+                  nb::gil_scoped_acquire acquire;
+                  return nb::cast<gpr::EigenMatrix>(
+                      kernel_builder(lengthscales, noise));
+                };
+            nb::gil_scoped_release release;
+            return self.searchGP(y, std::move(builder), n_pairtypes);
+          },
+          "targets"_a, "kernel_builder"_a, "n_pairtypes"_a);
+
+  nb::class_<gpr::BMAPrediction>(m, "BMAPrediction")
+      .def_ro("mean", &gpr::BMAPrediction::mean)
+      .def_ro("variance", &gpr::BMAPrediction::variance)
+      .def_ro("n_models", &gpr::BMAPrediction::n_models);
+
+  nb::class_<gpr::BayesianModelAveraging>(m, "BayesianModelAveraging")
+      .def(nb::init<>())
+      .def("set_grid", &gpr::BayesianModelAveraging::setGrid,
+           "log_ls_min"_a, "log_ls_max"_a, "n_ls"_a, "log_noise_min"_a,
+           "log_noise_max"_a, "n_noise"_a)
+      .def(
+          "fit",
+          [](gpr::BayesianModelAveraging &self, const Eigen::VectorXd &y,
+             nb::object kernel_builder, bool use_tp, double tp_a,
+             double tp_b) {
+            gpr::BayesianModelAveraging::KernelBuilder builder =
+                [&kernel_builder](double lengthscale, double noise) {
+                  nb::gil_scoped_acquire acquire;
+                  return nb::cast<std::tuple<gpr::EigenMatrix,
+                                             gpr::EigenMatrix,
+                                             Eigen::VectorXd>>(
+                      kernel_builder(lengthscale, noise));
+                };
+            nb::gil_scoped_release release;
+            self.fit(y, std::move(builder), use_tp, tp_a, tp_b);
+          },
+          "targets"_a, "kernel_builder"_a, "use_tp"_a = false,
+          "tp_a"_a = 1e-20, "tp_b"_a = 1e-20)
+      .def(
+          "predict",
+          [](const gpr::BayesianModelAveraging &self,
+             const Eigen::VectorXd &y, nb::object kernel_builder) {
+            gpr::BayesianModelAveraging::KernelBuilder builder =
+                [&kernel_builder](double lengthscale, double noise) {
+                  nb::gil_scoped_acquire acquire;
+                  return nb::cast<std::tuple<gpr::EigenMatrix,
+                                             gpr::EigenMatrix,
+                                             Eigen::VectorXd>>(
+                      kernel_builder(lengthscale, noise));
+                };
+            nb::gil_scoped_release release;
+            return self.predict(y, std::move(builder));
+          },
+          "targets"_a, "kernel_builder"_a)
+      .def("total_models", &gpr::BayesianModelAveraging::totalModels)
+      .def("weights", &gpr::BayesianModelAveraging::getWeights,
+           nb::rv_policy::copy);
 
   // --- GaussianProcessRegression ---
   nb::class_<gpr::GaussianProcessRegression>(
