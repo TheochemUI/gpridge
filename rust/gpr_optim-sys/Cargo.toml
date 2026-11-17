@@ -2,13 +2,26 @@
 name = "gpr_optim-sys"
 version = "0.7.0"
 edition = "2021"
+authors = [
+    "Rohit Goswami <rgoswami@ieee.org>",
+    "Maxim Masterov",
+    "Satish Kamath",
+]
 license = "MIT"
-description = "FFI bindings to the gpr_optim C API"
+description = "FFI bindings to libgpr_optim (GPRidge) for Gaussian-process NEB and dimer saddle-point searches"
+homepage = "https://theochemui.github.io/gpridge/"
+documentation = "https://theochemui.github.io/gpridge/reference/bindings/rust.html"
 repository = "https://github.com/TheochemUI/gpridge"
 links = "gpr_optim"
 build = "build.rs"
 categories = ["external-ffi-bindings", "science"]
-keywords = ["gpridge", "ffi", "gaussian-process"]
+keywords = [
+    "gpridge",
+    "gaussian-process",
+    "nudged-elastic-band",
+    "saddle-point",
+    "dimer-method",
+]
 
 [dependencies]
 

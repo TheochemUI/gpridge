@@ -19,11 +19,26 @@ loader. Put the directory reported by
 headers and the library through pkg-config (`PKG_CONFIG_PATH`).
 }
 \author{
-\strong{Maintainer}: Rohit Goswami \email{rgoswami@ieee.org}
+\strong{Maintainer}: Rohit Goswami \email{rgoswami@ieee.org} (\href{https://orcid.org/0000-0002-2393-8056}{ORCID})
+
+Authors:
+\itemize{
+  \item Maxim Masterov
+  \item Satish Kamath
+}
 
 Other contributors:
 \itemize{
   \item gpridge developers [copyright holder]
+}
+
+}
+\seealso{
+Useful links:
+\itemize{
+  \item \url{https://theochemui.github.io/gpridge/}
+  \item \url{https://github.com/TheochemUI/gpridge}
+  \item Report bugs at \url{https://github.com/TheochemUI/gpridge/issues}
 }
 
 }
