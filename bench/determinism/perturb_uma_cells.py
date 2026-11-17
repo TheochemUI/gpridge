@@ -40,6 +40,7 @@ from pathlib import Path
 
 from run_uma_cells import (
     HERE,
+    OVERRIDES,
     argv_path,
     environment,
     parse,
@@ -198,6 +199,14 @@ def main() -> int:
     ap.add_argument("--cells", type=Path, default=HERE / "cells.txt")
     ap.add_argument("--only", nargs="*", default=None)
     ap.add_argument("--label", default="")
+    ap.add_argument(
+        "--override",
+        nargs=2,
+        action="append",
+        default=[],
+        metavar=("FLAG", "VALUE"),
+        help="replace one run_uma_cells OVERRIDES entry",
+    )
     ap.add_argument("--core", default="0", help="core to pin to, or none")
     ap.add_argument(
         "--zenodo",
@@ -229,6 +238,10 @@ def main() -> int:
     root = args.zenodo.resolve()
     if args.out.exists() or args.csv.exists():
         ap.error("output directory and CSV must be new paths")
+    for flag, value in args.override:
+        if not flag.startswith("--"):
+            ap.error(f"override flag must start with --: {flag}")
+        OVERRIDES[flag] = value
     env = environment(gprn, args.prefix.resolve())
     args.out.mkdir(parents=True)
     args.csv.parent.mkdir(parents=True, exist_ok=True)

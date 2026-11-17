@@ -11,7 +11,7 @@ For a first run, follow the {doc}`gprn tutorial </tutorials/gprn_lj_pentamer>`.
 The TOML file that `--config` accepts is described in {doc}`/reference/configuration` and {doc}`/reference/config_keys`.
 
 `gprn` is the GP-accelerated nudged elastic band (NEB) driver, built from `main_neb.cpp`.
-The page lists 285 flags.
+The page lists 286 flags.
 
 ## Build and invoke
 
@@ -100,6 +100,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | --- | --- | --- | --- |
 | `--ci-index-certificate <bool>` | bool | `false` | Additional true-PES first-order-saddle certificate on the converged climbing image. Measure the lowest curvatures and leave a higher-index stationary point along its offending mode. |
 | `--force-stop-certificate <bool>` | bool | `false` | Certify the stopped climbing image: once its true force is under tolerance, measure one Cartesian stencil, accept a first-order saddle and leave a higher-order point along its extra negative mode. With false the search returns at the force stop and the index is a separate validation. Default false; `--oracle-stencil` implies true. |
+| `--curvature-prescreen <bool>` | bool | `false` | Before the true vibrational-index stencil, probe the dimer mode with two forces (Liu, Wang and Shen). Skip the stencil only when that probe proves the geometry is not index-1: the dimer mode is clearly positive, or it and a second surrogate direction are both negative beyond the measurement's own noise. Never accepts a saddle. The resolution is the force/energy disagreement, the stencil epsilon floor, and any reported force-noise RMS. |
 | `--band-midpoint-certificate <bool>` | bool | `false` | Additional path-resolution certificate: relax segment midpoints and measure suspected ridges above the climbing image. |
 | `--band-leak-bound <bool>` | bool | `false` | Require the measured chord-discretization leak to meet the force tolerance. |
 | `--irc-certificate <bool>` | bool | `true` | Walk both ways from the converged saddle and compare the ends with the reactant and the product. Off prints ball=skipped graph=skipped and does not run the walk. |

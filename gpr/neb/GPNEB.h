@@ -808,6 +808,12 @@ struct GPNEBConfig {
     /// force stop and spends no further evaluation there; the index of the
     /// returned geometry is then a separate validation.
     bool force_stop_certificate = false;
+    /// Two-force directional curvature screen (Liu, Wang and Shen) before
+    /// the true stencil of decideVibrationalIndex. It skips that stencil
+    /// only when the probes prove the geometry is not index-1. It never
+    /// accepts a saddle: index-1 evidence stays the measured Hessian.
+    /// Off unless asked.
+    bool curvature_prescreen = false;
     /// Step of the climbing-image index certificate's central-difference
     /// stencil, the validation stencil's step.
     double ci_stencil_step = gpr::optim::defaultStencilStep();

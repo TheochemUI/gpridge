@@ -17777,12 +17777,27 @@ GPNEBResult runGpOieNeb(
         // for every mode. This gate is the stop that has not reached it.
         // Both belong to the requested certificate.
         if (config.force_stop_certificate && !force_already_under_tolerance) {
+            const Eigen::VectorXd reaction =
+                image > 0 && image < n_images - 1 ? path.tangentAt(image)
+                                                  : Eigen::VectorXd();
+            const double saddle_energy =
+                image >= 0 && image < n_images ? path.image(image).energy
+                                               : std::numeric_limits<double>::quiet_NaN();
+            const double force_noise =
+                config.oracle_force_noise_rms != nullptr &&
+                        std::isfinite(*config.oracle_force_noise_rms) &&
+                        *config.oracle_force_noise_rms > 0.0
+                    ? *config.oracle_force_noise_rms
+                    : 0.0;
             const auto decision = decideVibrationalIndex(
                 positions, gradient, &atoms_config, &gp, variance, threshold,
                 config.lbfgs_max_move > 0.0 ? config.lbfgs_max_move
                                             : config.ci_stencil_step,
                 gpr::optim::stencilStepOrDefault(config.ci_stencil_step),
-                &oracle, &config.batch_oracle, config.oracle_batch_chunk);
+                &oracle, &config.batch_oracle, config.oracle_batch_chunk,
+                config.curvature_prescreen,
+                reaction.size() == positions.size() ? &reaction : nullptr,
+                saddle_energy, force_noise);
             applyVibrationalIndexDecision(result, decision, budget);
         }
     } else {
@@ -20499,13 +20514,25 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     session != nullptr
                         ? indexGateVarianceThreshold(session->gp.getSigma2())
                         : std::numeric_limits<double>::infinity();
+                const Eigen::VectorXd reaction = path.tangentAt(image);
+                const double force_noise =
+                    config.oracle_force_noise_rms != nullptr &&
+                            std::isfinite(*config.oracle_force_noise_rms) &&
+                            *config.oracle_force_noise_rms > 0.0
+                        ? *config.oracle_force_noise_rms
+                        : 0.0;
                 const auto decision = decideVibrationalIndex(
                     path.image(image).positions, path.image(image).gradient,
                     session != nullptr ? &session->atoms_config : nullptr,
                     session != nullptr ? &session->gp : nullptr,
                     path.image(image).posterior_variance, threshold, move,
                     gpr::optim::stencilStepOrDefault(config.ci_stencil_step),
-                    &oracle, &config.batch_oracle, config.oracle_batch_chunk);
+                    &oracle, &config.batch_oracle, config.oracle_batch_chunk,
+                    config.curvature_prescreen,
+                    reaction.size() == path.image(image).positions.size()
+                        ? &reaction
+                        : nullptr,
+                    path.image(image).energy, force_noise);
                 applyVibrationalIndexDecision(result, decision, budget);
             }
         }

@@ -127,7 +127,9 @@ VibrationalIndexDecision decideVibrationalIndex(
     const gpr::AtomsConfiguration* atoms, gpr::GaussianProcessRegression* gp,
     double variance, double variance_threshold, double move,
     double stencil_step, const NEBOracle* oracle, const NEBBatchOracle* batch,
-    Eigen::Index batch_chunk)
+    Eigen::Index batch_chunk, bool curvature_prescreen,
+    const Eigen::VectorXd* reaction_mode, double center_energy,
+    double force_noise_rms)
 {
     VibrationalIndexDecision decision;
     const Frame frame = frameFor(positions, atoms);
@@ -160,6 +162,8 @@ VibrationalIndexDecision decideVibrationalIndex(
         gp != nullptr && atoms != nullptr &&
         atoms->atoms_mov.type.size() > 0 &&
         3 * atoms->atoms_mov.type.size() == positions.size();
+    Eigen::VectorXd screen_second;
+    Eigen::VectorXd screen_lowest;
     if (surrogate_geometry) {
         if (!std::isfinite(variance)) variance = energyVariance(*gp, positions);
         const bool uncertain = !std::isfinite(variance) ||
@@ -176,6 +180,27 @@ VibrationalIndexDecision decideVibrationalIndex(
                       << " true_calls=0"
                       << " pass=" << (surrogate.accept ? "yes" : "no")
                       << "\n";
+            if (curvature_prescreen && !frame.anchored &&
+                frame.frozen_ptr == nullptr) {
+                const auto spec = gpr::optim::analyzeStencilIndex(
+                    hessian, positions, frame.masses);
+                if (spec.valid && spec.modes.cols() >= 1) {
+                    Eigen::VectorXd root(positions.size());
+                    for (Eigen::Index k = 0; k < positions.size(); ++k)
+                        root(k) = std::sqrt(frame.masses(k / 3));
+                    const auto cartesian_mode = [&](Eigen::Index column) {
+                        Eigen::VectorXd direction =
+                            spec.modes.col(column).cwiseQuotient(root);
+                        if (!direction.allFinite() || !(direction.norm() > 0.0))
+                            direction.resize(0);
+                        return direction;
+                    };
+                    screen_lowest = cartesian_mode(0);
+                    if (spec.modes.cols() >= 2 &&
+                        spec.curvatures(1) < -spec.resolution)
+                        screen_second = cartesian_mode(1);
+                }
+            }
             if (surrogate.checked && !uncertain && surrogate.unresolved == 0 &&
                 surrogate.negative <= 2) {
                 // A resolved index-1 surrogate is the decision. Zero, one,
@@ -204,6 +229,41 @@ VibrationalIndexDecision decideVibrationalIndex(
         decision.checked = false;
         return decision;
     }
+    const Eigen::VectorXd* dimer_mode = nullptr;
+    if (reaction_mode != nullptr && reaction_mode->size() == positions.size() &&
+        reaction_mode->allFinite() && reaction_mode->norm() > 0.0)
+        dimer_mode = reaction_mode;
+    else if (screen_lowest.size() == positions.size())
+        dimer_mode = &screen_lowest;
+    int screen_calls = 0;
+    if (curvature_prescreen && dimer_mode != nullptr) {
+        const Eigen::VectorXd* second =
+            screen_second.size() == positions.size() ? &screen_second : nullptr;
+        const auto screened = screenDirectionalCurvature(
+            positions, frame.masses, *dimer_mode, second, gradient_ptr,
+            center_energy, stencil_step, move, force_noise_rms, *oracle);
+        screen_calls = screened.calls;
+        std::cout << "[neb] vibrational index: source=screen"
+                  << " measured=" << (screened.measured ? "yes" : "no")
+                  << " reject=" << (screened.reject ? "yes" : "no")
+                  << " curvature=" << screened.curvature
+                  << " resolution=" << screened.resolution
+                  << " calls=" << screened.calls
+                  << " reason=" << screened.reason << "\n";
+        if (screened.reject) {
+            decision.checked = true;
+            decision.accept = false;
+            decision.source = "screen";
+            decision.true_calls = screened.calls;
+            decision.negative = screened.negative;
+            decision.unresolved = 0;
+            decision.resolution = screened.resolution;
+            decision.variance = variance;
+            decision.variance_threshold = variance_threshold;
+            decision.step = screened.step;
+            return decision;
+        }
+    }
     CartesianOracleStencil stencil;
     if (gradient_ptr != nullptr) {
         const CartesianOracleCenter center{positions, 0.0, gradient};
@@ -215,7 +275,10 @@ VibrationalIndexDecision decideVibrationalIndex(
                                                  *oracle, batch, batch_chunk);
     }
     int true_calls = 0;
-    if (!stencil.complete()) return decision;
+    if (!stencil.complete()) {
+        decision.true_calls = screen_calls;
+        return decision;
+    }
     // The center column is reused when a gradient was supplied. Every
     // other column is one displaced force evaluation.
     true_calls = static_cast<int>(stencil.positions.cols() - (gradient_ptr ? 1 : 0));
@@ -229,8 +292,8 @@ VibrationalIndexDecision decideVibrationalIndex(
     const auto measured = indexFromCartesianColumns(
         columns, positions, frame.masses, move, gradient_ptr, frame.frozen_ptr,
         frame.anchored);
-    auto truth = fromMeasurement(measured, "true", true_calls, variance,
-                                 variance_threshold);
+    auto truth = fromMeasurement(measured, "true", true_calls + screen_calls,
+                                 variance, variance_threshold);
     std::cout << "[neb] vibrational index: source=true"
               << " negative=" << truth.negative
               << " unresolved=" << truth.unresolved

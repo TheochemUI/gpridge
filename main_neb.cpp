@@ -460,6 +460,9 @@ struct CliArgs {
     // Cartesian stencil. Off unless asked; --oracle-stencil asks for it.
     bool force_stop_certificate =
         gpr::neb::GPNEBConfig{}.force_stop_certificate;
+    // --curvature-prescreen: two-force early reject before the true
+    // vibrational-index stencil. Off unless asked. Never accepts a saddle.
+    bool curvature_prescreen = gpr::neb::GPNEBConfig{}.curvature_prescreen;
     bool band_midpoint_certificate =
         gpr::neb::GPNEBConfig{}.band_midpoint_certificate;
     bool hold_refined_spacing = true;         // --neb-hold-refined-spacing
@@ -873,6 +876,14 @@ constexpr FlagDoc kFlagDocs[] = {
      "and leave a higher-order point along its extra negative mode. With "
      "false the search returns at the force stop and the index is a separate "
      "validation. Default false; --oracle-stencil implies true."},
+    {"Trust / certificates", "--curvature-prescreen <bool>",
+     "Before the true vibrational-index stencil, probe the dimer mode with "
+     "two forces (Liu, Wang and Shen). Skip the stencil only when that "
+     "probe proves the geometry is not index-1: the dimer mode is clearly "
+     "positive, or it and a second surrogate direction are both negative "
+     "beyond the measurement's own noise. Never accepts a saddle. The "
+     "resolution is the force/energy disagreement, the stencil epsilon "
+     "floor, and any reported force-noise RMS. Default false."},
     {"Trust / certificates", "--band-midpoint-certificate <bool>",
      "Additional path-resolution certificate: relax segment midpoints and "
      "measure suspected ridges above the climbing image. Default false."},
@@ -2046,6 +2057,7 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--climbing-image", a.climbing_image);
     boolOpt("--ci-index-certificate", a.ci_index_certificate);
     boolOpt("--force-stop-certificate", a.force_stop_certificate);
+    boolOpt("--curvature-prescreen", a.curvature_prescreen);
     boolOpt("--band-midpoint-certificate", a.band_midpoint_certificate);
     boolOpt("--neb-hold-refined-spacing", a.hold_refined_spacing);
     boolOpt("--band-leak-bound", a.band_leak_bound);
@@ -2630,6 +2642,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("ci_index_certificate", bstr(a.ci_index_certificate));
     add("force_stop_certificate",
         bstr(a.force_stop_certificate || a.oracle_stencil_output != nullptr));
+    add("curvature_prescreen", bstr(a.curvature_prescreen));
     add("band_leak_bound", bstr(a.band_leak_bound));
     add("irc_certificate", bstr(a.irc_certificate));
     add("irc_saddle_hessian", a.irc_saddle_hessian);
@@ -3722,6 +3735,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     // Asking for the stencil file is asking for the certificate.
     config.force_stop_certificate =
         cli.force_stop_certificate || cli.oracle_stencil_output != nullptr;
+    config.curvature_prescreen = cli.curvature_prescreen;
     config.band_midpoint_certificate = cli.band_midpoint_certificate;
     config.hold_refined_spacing = cli.hold_refined_spacing;
     config.band_leak_bound = cli.band_leak_bound;
@@ -5211,6 +5225,13 @@ static int runGprn(int argc, char** argv)
         const int image = oci.neb_result.max_energy_image;
         auto& path = *oci.neb_result.path;
         if (image > 0 && image < path.numImages() - 1 && session_owner) {
+            const Eigen::VectorXd reaction = path.tangentAt(image);
+            const double force_noise =
+                config.oracle_force_noise_rms != nullptr &&
+                        std::isfinite(*config.oracle_force_noise_rms) &&
+                        *config.oracle_force_noise_rms > 0.0
+                    ? *config.oracle_force_noise_rms
+                    : 0.0;
             const auto decision = gpr::neb::decideVibrationalIndex(
                 path.image(image).positions, path.image(image).gradient,
                 &session_owner->atoms_config, &session_owner->gp,
@@ -5219,7 +5240,11 @@ static int runGprn(int argc, char** argv)
                 cli.lbfgs_max_move > 0.0 ? cli.lbfgs_max_move
                                          : cli.oracle_stencil_step,
                 cli.oracle_stencil_step, &oracle, &config.batch_oracle,
-                config.oracle_batch_chunk);
+                config.oracle_batch_chunk, config.curvature_prescreen,
+                reaction.size() == path.image(image).positions.size()
+                    ? &reaction
+                    : nullptr,
+                path.image(image).energy, force_noise);
             gpr::neb::applyVibrationalIndexDecision(
                 oci.neb_result, decision, /*outer_budget=*/0);
             oracle_call_ledger.recordCertificate(decision.true_calls);

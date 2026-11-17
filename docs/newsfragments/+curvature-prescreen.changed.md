@@ -1,0 +1,1 @@
+`--curvature-prescreen` (default off) probes the dimer mode with two forces before the true vibrational-index stencil. The stencil is skipped only when that probe shows the geometry is not index-1. A saddle is still accepted only from the measured Hessian.

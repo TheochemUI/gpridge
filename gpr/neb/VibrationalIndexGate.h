@@ -357,6 +357,225 @@ inline constexpr double indexGateNoiseFloor() noexcept { return 1e-12; }
            std::max(noise_variance, indexGateNoiseFloor());
 }
 
+/// Sign of one directional curvature against a resolution already in hand.
+/// Positive and negative are strict, the same rule as classifyVibrationalIndex.
+enum class DirectionalCurvatureSign { Unresolved, Positive, Negative };
+
+[[nodiscard]] inline DirectionalCurvatureSign classifyDirectionalCurvature(
+    double force_curvature, double resolution) noexcept
+{
+    if (!std::isfinite(force_curvature) || !std::isfinite(resolution) ||
+        resolution < 0.0)
+        return DirectionalCurvatureSign::Unresolved;
+    if (force_curvature > resolution) return DirectionalCurvatureSign::Positive;
+    if (force_curvature < -resolution)
+        return DirectionalCurvatureSign::Negative;
+    return DirectionalCurvatureSign::Unresolved;
+}
+
+/// Resolution of a two-force directional curvature (Liu, Wang and Shen,
+/// arXiv:2611.21489). The two displacements already give the force estimate
+/// k_F and, with the centre energy, the energy estimate k_E. Their
+/// disagreement is the measurement's own noise. The epsilon floor is the
+/// stencil's. A reported force-noise RMS is carried to a curvature by the
+/// stencil step and the length of the Cartesian displacement. No separate
+/// threshold is introduced.
+[[nodiscard]] inline double directionalCurvatureResolution(
+    double force_curvature, double energy_curvature, double step,
+    double displacement_norm, double force_noise_rms) noexcept
+{
+    double disagreement = 0.0;
+    if (std::isfinite(force_curvature) && std::isfinite(energy_curvature))
+        disagreement = std::abs(force_curvature - energy_curvature);
+    const double energy_scale =
+        std::isfinite(energy_curvature) ? std::abs(energy_curvature) : 0.0;
+    const double scale = std::max(std::abs(force_curvature), energy_scale);
+    const double floor =
+        std::numeric_limits<double>::epsilon() * std::max(scale, 0.0);
+    double noise = 0.0;
+    if (std::isfinite(force_noise_rms) && force_noise_rms > 0.0 &&
+        step > 0.0 && std::isfinite(displacement_norm) &&
+        displacement_norm > 0.0)
+        noise = force_noise_rms * displacement_norm / step;
+    return std::max(disagreement, std::max(floor, noise));
+}
+
+/// Early reject from two-force directional curvatures. `reject` is set only
+/// when the probes prove the geometry is not index-1: the dimer mode's
+/// mass-weighted curvature is clearly positive, or the larger Ritz curvature
+/// of the dimer mode and a second direction is below minus the pair's
+/// asymmetry (Courant--Fischer, the same test as probePairRitz). The screen
+/// never accepts a saddle. An unresolved sign leaves `reject` false and the
+/// caller measures the Hessian.
+struct DirectionalCurvatureScreen {
+    bool measured = false;
+    bool reject = false;
+    int calls = 0;
+    int negative = 0;
+    double curvature = std::numeric_limits<double>::quiet_NaN();
+    double second = std::numeric_limits<double>::quiet_NaN();
+    double resolution = std::numeric_limits<double>::quiet_NaN();
+    double asymmetry = 0.0;
+    /// Cartesian step along the offending direction, signed downhill.
+    Eigen::VectorXd step;
+    const char* reason = "";
+};
+
+namespace detail {
+
+inline bool massWeightedProbeDirection(const Eigen::VectorXd& cartesian,
+                                       const Eigen::VectorXd& root,
+                                       Eigen::VectorXd& y, Eigen::VectorXd& x)
+{
+    if (cartesian.size() != root.size() || !cartesian.allFinite()) return false;
+    y = root.cwiseProduct(cartesian);
+    if (!(y.norm() > 0.0) || !y.allFinite()) return false;
+    y.normalize();
+    x = y.cwiseQuotient(root);
+    return x.allFinite() && x.norm() > 0.0;
+}
+
+inline Eigen::VectorXd downhillStep(const Eigen::VectorXd& direction,
+                                    const Eigen::VectorXd* gradient,
+                                    double move)
+{
+    if (!(move > 0.0) || !std::isfinite(move)) return {};
+    Eigen::VectorXd unit = direction;
+    const double norm = unit.norm();
+    if (!(norm > 0.0) || !unit.allFinite()) return {};
+    unit /= norm;
+    if (gradient != nullptr && gradient->size() == unit.size() &&
+        gradient->allFinite() && gradient->dot(unit) > 0.0)
+        unit = -unit;
+    return move * unit;
+}
+
+}  // namespace detail
+
+/// Two oracle evaluations along `dimer_mode`, and two more along
+/// `second_mode` when the dimer mode is clearly negative and a second
+/// direction was supplied. Curvatures are mass-weighted Rayleigh quotients,
+/// the units of the vibrational index. `oracle` maps a geometry to
+/// (energy, gradient).
+template <typename Oracle>
+DirectionalCurvatureScreen screenDirectionalCurvature(
+    const Eigen::VectorXd& center, const Eigen::VectorXd& masses,
+    const Eigen::VectorXd& dimer_mode, const Eigen::VectorXd* second_mode,
+    const Eigen::VectorXd* center_gradient, double center_energy, double step,
+    double move, double force_noise_rms, const Oracle& oracle)
+{
+    DirectionalCurvatureScreen out;
+    const Eigen::Index dof = center.size();
+    if (dof == 0 || dof % 3 != 0 || masses.size() * 3 != dof ||
+        dimer_mode.size() != dof || !(step > 0.0) || !std::isfinite(step) ||
+        !center.allFinite() || !masses.allFinite() ||
+        (masses.array() <= 0.0).any() || !dimer_mode.allFinite()) {
+        out.reason = "invalid directional probe";
+        return out;
+    }
+    Eigen::VectorXd root(dof);
+    for (Eigen::Index k = 0; k < dof; ++k)
+        root(k) = std::sqrt(masses(k / 3));
+    Eigen::VectorXd yu;
+    Eigen::VectorXd xu;
+    if (!detail::massWeightedProbeDirection(dimer_mode, root, yu, xu)) {
+        out.reason = "dimer mode has no direction";
+        return out;
+    }
+    const auto sample_at = [&](const Eigen::VectorXd& point, double& energy,
+                               Eigen::VectorXd& gradient) {
+        const auto sample = oracle(point);
+        ++out.calls;
+        if (!std::isfinite(sample.first) || sample.second.size() != dof ||
+            !sample.second.allFinite())
+            return false;
+        energy = sample.first;
+        gradient = sample.second;
+        return true;
+    };
+    double energy_plus = 0.0;
+    double energy_minus = 0.0;
+    Eigen::VectorXd gradient_plus;
+    Eigen::VectorXd gradient_minus;
+    if (!sample_at(center + step * xu, energy_plus, gradient_plus) ||
+        !sample_at(center - step * xu, energy_minus, gradient_minus)) {
+        out.reason = "force evaluation failed";
+        return out;
+    }
+    out.measured = true;
+    const Eigen::VectorXd hu =
+        ((gradient_plus - gradient_minus) / (2.0 * step)).cwiseQuotient(root);
+    out.curvature = yu.dot(hu);
+    const double energy_curvature =
+        std::isfinite(center_energy)
+            ? (energy_plus + energy_minus - 2.0 * center_energy) / (step * step)
+            : std::numeric_limits<double>::quiet_NaN();
+    out.resolution = directionalCurvatureResolution(
+        out.curvature, energy_curvature, step, xu.norm(), force_noise_rms);
+    const auto sign =
+        classifyDirectionalCurvature(out.curvature, out.resolution);
+    if (sign == DirectionalCurvatureSign::Positive) {
+        // The dimer mode is the search's lowest-curvature direction. A
+        // clearly positive curvature there is not an index-1 saddle.
+        out.reject = true;
+        out.negative = 0;
+        out.reason = "dimer mode curvature is positive";
+        out.step = detail::downhillStep(xu, center_gradient, move);
+        return out;
+    }
+    if (sign != DirectionalCurvatureSign::Negative || second_mode == nullptr ||
+        second_mode->size() != dof || !second_mode->allFinite())
+        return out;
+    Eigen::VectorXd yv = root.cwiseProduct(*second_mode);
+    if (!(yv.norm() > 0.0) || !yv.allFinite()) return out;
+    yv.normalize();
+    yv -= yu.dot(yv) * yu;
+    // Same dependence cutoff probePairRitz uses when a direction already
+    // lies in the span of the previous one.
+    if (!(yv.norm() > 1e-8)) return out;
+    yv.normalize();
+    const Eigen::VectorXd xv = yv.cwiseQuotient(root);
+    double energy_second_plus = 0.0;
+    double energy_second_minus = 0.0;
+    Eigen::VectorXd gradient_second_plus;
+    Eigen::VectorXd gradient_second_minus;
+    if (!sample_at(center + step * xv, energy_second_plus,
+                   gradient_second_plus) ||
+        !sample_at(center - step * xv, energy_second_minus,
+                   gradient_second_minus)) {
+        out.reason = "force evaluation failed";
+        out.measured = false;
+        return out;
+    }
+    const Eigen::VectorXd hv =
+        ((gradient_second_plus - gradient_second_minus) / (2.0 * step))
+            .cwiseQuotient(root);
+    const double diagonal = yv.dot(hv);
+    const double coupling_uv = yu.dot(hv);
+    const double coupling_vu = yv.dot(hu);
+    const double coupling = 0.5 * (coupling_uv + coupling_vu);
+    const double radius = std::hypot(0.5 * (out.curvature - diagonal), coupling);
+    const double lower = 0.5 * (out.curvature + diagonal) - radius;
+    const double upper = 0.5 * (out.curvature + diagonal) + radius;
+    out.second = upper;
+    out.asymmetry = 0.5 * std::abs(coupling_uv - coupling_vu);
+    if (!std::isfinite(lower) || !std::isfinite(upper)) return out;
+    // The larger Ritz value below minus the asymmetry proves a second
+    // negative mode. That is index 2 or higher, not index-1.
+    if (!(upper < -out.asymmetry)) return out;
+    out.reject = true;
+    out.negative = 2;
+    out.resolution = out.asymmetry;
+    out.reason = "two negative directions";
+    Eigen::Vector2d soft(coupling, upper - out.curvature);
+    if (!(soft.norm() > 0.0)) soft = Eigen::Vector2d(upper - diagonal, coupling);
+    if (!(soft.norm() > 0.0)) soft = Eigen::Vector2d(0.0, 1.0);
+    soft.normalize();
+    out.step = detail::downhillStep(soft(0) * xu + soft(1) * xv, center_gradient,
+                                    move);
+    return out;
+}
+
 /// One index decision for a climbing image.
 /// The GP mean Hessian is read first and costs no true call. Posterior
 /// energy variance is compared with `variance_threshold`
@@ -368,12 +587,23 @@ inline constexpr double indexGateNoiseFloor() noexcept { return 1e-12; }
 /// negatives than that does not spend true calls and does not refuse:
 /// the mean Hessian on the hollow adatom reports two negatives, or none,
 /// at a true index-1 saddle.
+/// `curvature_prescreen` buys the two-force screen before the true stencil
+/// and only when that stencil would otherwise be measured. A rejection
+/// skips the stencil. The screen does not accept: an index-1 claim still
+/// comes from the measured Hessian. `reaction_mode` is the dimer direction
+/// (the band tangent when the dimer has not stored one). `center_energy`
+/// is the energy already known at `positions`, used for k_E. `force_noise_rms`
+/// is the oracle force-noise RMS when the run has one, else 0.
 [[nodiscard]] VibrationalIndexDecision decideVibrationalIndex(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& gradient,
     const gpr::AtomsConfiguration* atoms, gpr::GaussianProcessRegression* gp,
     double variance, double variance_threshold, double move,
     double stencil_step, const NEBOracle* oracle,
-    const NEBBatchOracle* batch = nullptr, Eigen::Index batch_chunk = 0);
+    const NEBBatchOracle* batch = nullptr, Eigen::Index batch_chunk = 0,
+    bool curvature_prescreen = false,
+    const Eigen::VectorXd* reaction_mode = nullptr,
+    double center_energy = std::numeric_limits<double>::quiet_NaN(),
+    double force_noise_rms = 0.0);
 
 /// Apply `decision` to a force-converged result. A refusal with outer
 /// iterations still below `outer_budget` steps the climbing image and

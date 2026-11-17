@@ -5191,6 +5191,13 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
                                     : neb_config.ci_stencil_step;
             const int budget = vibrationalIndexOuterBudget(
                 neb_config, path.numImages());
+            const Eigen::VectorXd reaction = path.tangentAt(image);
+            const double force_noise =
+                neb_config.oracle_force_noise_rms != nullptr &&
+                        std::isfinite(*neb_config.oracle_force_noise_rms) &&
+                        *neb_config.oracle_force_noise_rms > 0.0
+                    ? *neb_config.oracle_force_noise_rms
+                    : 0.0;
             const auto decision = decideVibrationalIndex(
                 path.image(image).positions, path.image(image).gradient,
                 &session.atoms_config, &session.gp,
@@ -5198,7 +5205,11 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
                 indexGateVarianceThreshold(session.gp.getSigma2()), move,
                 gpr::optim::stencilStepOrDefault(neb_config.ci_stencil_step),
                 &oracle, &neb_config.batch_oracle,
-                neb_config.oracle_batch_chunk);
+                neb_config.oracle_batch_chunk, neb_config.curvature_prescreen,
+                reaction.size() == path.image(image).positions.size()
+                    ? &reaction
+                    : nullptr,
+                path.image(image).energy, force_noise);
             applyVibrationalIndexDecision(result.neb_result, decision, budget);
             if (result.neb_result.index_continue) {
                 GPNEBConfig warm = neb_config;

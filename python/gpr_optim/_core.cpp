@@ -1564,6 +1564,11 @@ NB_MODULE(_core, m) {
               &gpr::neb::GPNEBConfig::ci_index_certificate)
       .def_rw("force_stop_certificate",
               &gpr::neb::GPNEBConfig::force_stop_certificate)
+      .def_rw("curvature_prescreen",
+              &gpr::neb::GPNEBConfig::curvature_prescreen,
+              "Two-force early reject before the true vibrational-index "
+              "stencil. Skips the stencil only when the probes prove the "
+              "geometry is not index-1. Never accepts a saddle. Default off.")
       .def_rw("band_leak_bound", &gpr::neb::GPNEBConfig::band_leak_bound)
       .def_rw("first_attempt_wall_seconds",
               &gpr::neb::GPNEBConfig::first_attempt_wall_seconds)

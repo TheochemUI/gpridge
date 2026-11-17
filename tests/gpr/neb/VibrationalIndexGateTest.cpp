@@ -204,3 +204,158 @@ TEST(VibrationalIndexGate, StencilResolutionLeavesAModeUnresolved)
     EXPECT_FALSE(raised.pass);
     EXPECT_GT(raised.unresolved, 0);
 }
+
+// A quadratic in the vibrational complement. lambda(i) is the curvature
+// along vibrational column i. Masses are one, so the mass-weighted and
+// Cartesian curvatures agree.
+struct QuadraticSurface {
+    ModelSurface frame;
+    Eigen::Vector3d lambda = Eigen::Vector3d::Ones();
+
+    Eigen::VectorXd gradient(const Eigen::VectorXd& position) const
+    {
+        const Eigen::VectorXd q = frame.coordinates(position);
+        return frame.vibrational * lambda.cwiseProduct(q);
+    }
+
+    double energy(const Eigen::VectorXd& position) const
+    {
+        const Eigen::VectorXd q = frame.coordinates(position);
+        return 0.5 * q.dot(lambda.cwiseProduct(q));
+    }
+
+    Eigen::VectorXd mode(int column) const
+    {
+        return frame.vibrational.col(column);
+    }
+};
+
+gpr::neb::DirectionalCurvatureScreen probeQuadratic(
+    const QuadraticSurface& surface, const Eigen::VectorXd* second,
+    double force_noise)
+{
+    const Eigen::VectorXd gradient = surface.gradient(surface.frame.reference);
+    const auto oracle = [&](const Eigen::VectorXd& point) {
+        return std::pair<double, Eigen::VectorXd>{surface.energy(point),
+                                                   surface.gradient(point)};
+    };
+    return gpr::neb::screenDirectionalCurvature(
+        surface.frame.reference, surface.frame.masses, surface.mode(0), second,
+        &gradient, surface.energy(surface.frame.reference), 1.0e-3, 0.05,
+        force_noise, oracle);
+}
+
+TEST(VibrationalIndexGate, CurvatureResolutionIsTheMeasuredDisagreement)
+{
+    const double resolution = gpr::neb::directionalCurvatureResolution(
+        0.02, -0.02, 0.01, 1.0, 0.0);
+    EXPECT_NEAR(resolution, 0.04, 1.0e-15);
+    EXPECT_EQ(gpr::neb::classifyDirectionalCurvature(0.02, resolution),
+              gpr::neb::DirectionalCurvatureSign::Unresolved);
+    EXPECT_EQ(gpr::neb::classifyDirectionalCurvature(-0.02, resolution),
+              gpr::neb::DirectionalCurvatureSign::Unresolved);
+    const double clear = gpr::neb::directionalCurvatureResolution(
+        1.0, 1.0, 0.01, 1.0, 0.0);
+    EXPECT_LT(clear, 1.0);
+    EXPECT_EQ(gpr::neb::classifyDirectionalCurvature(1.0, clear),
+              gpr::neb::DirectionalCurvatureSign::Positive);
+    EXPECT_EQ(gpr::neb::classifyDirectionalCurvature(-1.0, clear),
+              gpr::neb::DirectionalCurvatureSign::Negative);
+}
+
+TEST(VibrationalIndexGate, PrescreenRejectsAPositiveDimerModeBeforeTheStencil)
+{
+    QuadraticSurface surface;
+    surface.lambda << 2.0, 3.0, 4.0;
+    const auto screened = probeQuadratic(surface, nullptr, 0.0);
+    ASSERT_TRUE(screened.measured) << screened.reason;
+    EXPECT_TRUE(screened.reject);
+    EXPECT_EQ(screened.negative, 0);
+    EXPECT_EQ(screened.calls, 2);
+    EXPECT_NEAR(screened.curvature, 2.0, 1.0e-9);
+    EXPECT_EQ(screened.step.size(), surface.frame.reference.size());
+
+    gpr::AtomsConfiguration atoms;
+    gpr::GaussianProcessRegression gp;
+    int oracle_calls = 0;
+    const gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd& point) {
+        ++oracle_calls;
+        return std::pair<double, Eigen::VectorXd>{surface.energy(point),
+                                                   surface.gradient(point)};
+    };
+    const Eigen::VectorXd mode = surface.mode(0);
+    const Eigen::VectorXd gradient = surface.gradient(surface.frame.reference);
+    const auto decision = gpr::neb::decideVibrationalIndex(
+        surface.frame.reference, gradient, &atoms, &gp,
+        std::numeric_limits<double>::quiet_NaN(), 1.0e-6, 0.05, 1.0e-3,
+        &oracle, nullptr, 0, true, &mode, 0.0, 0.0);
+    EXPECT_TRUE(decision.checked);
+    EXPECT_FALSE(decision.accept);
+    EXPECT_STREQ(decision.source, "screen");
+    EXPECT_EQ(decision.negative, 0);
+    EXPECT_EQ(decision.true_calls, 2);
+    EXPECT_EQ(oracle_calls, 2);
+}
+
+TEST(VibrationalIndexGate, PrescreenRejectsTwoNegativeDirectionsBeforeTheStencil)
+{
+    QuadraticSurface surface;
+    surface.lambda << -1.0, -0.2, 1.0;
+    const Eigen::VectorXd second = surface.mode(1);
+    const auto screened = probeQuadratic(surface, &second, 0.0);
+    ASSERT_TRUE(screened.measured) << screened.reason;
+    EXPECT_TRUE(screened.reject);
+    EXPECT_EQ(screened.negative, 2);
+    EXPECT_EQ(screened.calls, 4);
+    EXPECT_LT(screened.second, -screened.asymmetry);
+    EXPECT_EQ(screened.step.size(), surface.frame.reference.size());
+}
+
+TEST(VibrationalIndexGate, PrescreenDoesNotAcceptAnIndexOneSaddle)
+{
+    QuadraticSurface surface;
+    surface.lambda << -1.0, 0.4, 1.0;
+    const Eigen::VectorXd transverse = surface.mode(1);
+    const auto screened = probeQuadratic(surface, &transverse, 0.0);
+    ASSERT_TRUE(screened.measured) << screened.reason;
+    EXPECT_FALSE(screened.reject);
+    EXPECT_EQ(screened.calls, 4);
+    EXPECT_LT(screened.curvature, 0.0);
+
+    gpr::AtomsConfiguration atoms;
+    gpr::GaussianProcessRegression gp;
+    const gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd& point) {
+        return std::pair<double, Eigen::VectorXd>{surface.energy(point),
+                                                   surface.gradient(point)};
+    };
+    const Eigen::VectorXd mode = surface.mode(0);
+    const Eigen::VectorXd gradient = surface.gradient(surface.frame.reference);
+    const auto decide = [&](bool prescreen) {
+        return gpr::neb::decideVibrationalIndex(
+            surface.frame.reference, gradient, &atoms, &gp,
+            std::numeric_limits<double>::quiet_NaN(), 1.0e-6, 0.05, 1.0e-3,
+            &oracle, nullptr, 0, prescreen, &mode, 0.0, 0.0);
+    };
+    const auto off = decide(false);
+    const auto on = decide(true);
+    EXPECT_TRUE(off.checked);
+    EXPECT_TRUE(off.accept);
+    EXPECT_STREQ(off.source, "true");
+    EXPECT_EQ(off.negative, 1);
+    EXPECT_TRUE(on.checked);
+    EXPECT_TRUE(on.accept);
+    EXPECT_STREQ(on.source, "true");
+    EXPECT_EQ(on.negative, 1);
+    EXPECT_EQ(on.true_calls, off.true_calls + 2);
+}
+
+TEST(VibrationalIndexGate, PrescreenKeepsACurvatureInsideTheForceNoise)
+{
+    QuadraticSurface surface;
+    surface.lambda << 2.0, 3.0, 4.0;
+    const auto screened = probeQuadratic(surface, nullptr, 1.0);
+    ASSERT_TRUE(screened.measured) << screened.reason;
+    EXPECT_FALSE(screened.reject);
+    EXPECT_EQ(screened.calls, 2);
+    EXPECT_GT(screened.resolution, std::abs(screened.curvature));
+}

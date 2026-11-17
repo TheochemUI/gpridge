@@ -164,6 +164,14 @@ def main() -> int:
     ap.add_argument("--label", default="")
     ap.add_argument("--core", default="0", help="core to pin to, or none")
     ap.add_argument(
+        "--override",
+        nargs=2,
+        action="append",
+        default=[],
+        metavar=("FLAG", "VALUE"),
+        help="replace one OVERRIDES entry, for example --override --max-wall-seconds 600",
+    )
+    ap.add_argument(
         "--irc-saddle-hessian",
         choices=("measured", "model"),
         default=None,
@@ -197,6 +205,10 @@ def main() -> int:
         ap.error("output directory and CSV must be new paths")
     if args.irc_saddle_hessian:
         OVERRIDES["--irc-saddle-hessian"] = args.irc_saddle_hessian
+    for flag, value in args.override:
+        if not flag.startswith("--"):
+            ap.error(f"override flag must start with --: {flag}")
+        OVERRIDES[flag] = value
     env = environment(gprn, args.prefix.resolve())
     args.out.mkdir(parents=True)
     args.csv.parent.mkdir(parents=True, exist_ok=True)
