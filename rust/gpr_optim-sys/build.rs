@@ -41,14 +41,14 @@ fn main() {
     let explicit_header = env::var_os("GPR_OPTIM_INCLUDE").map(PathBuf::from);
 
     let (header, libdir) = if let Ok(lib) = &probed {
-        let header = header_resolver::resolve_header(&lib.include_paths, explicit_header.as_deref())
-            .unwrap_or_else(|message| panic!("{message}"));
+        let header =
+            header_resolver::resolve_header(&lib.include_paths, explicit_header.as_deref())
+                .unwrap_or_else(|message| panic!("{message}"));
         let libdir = lib.link_paths.first().cloned();
         (header, libdir)
-    } else if let (Ok(dir), Some(include)) = (
-        env::var("GPR_OPTIM_LIBDIR"),
-        explicit_header.as_deref(),
-    ) {
+    } else if let (Ok(dir), Some(include)) =
+        (env::var("GPR_OPTIM_LIBDIR"), explicit_header.as_deref())
+    {
         println!("cargo:rustc-link-search=native={dir}");
         println!("cargo:rustc-link-lib=gpr_optim");
         let header = header_resolver::resolve_header(&[], Some(include))
@@ -60,9 +60,7 @@ fn main() {
              Set it to the installed include root or full path to gpr/capi/gpr_optim_c.h."
         );
     } else if explicit_header.is_some() {
-        panic!(
-            "GPR_OPTIM_INCLUDE requires GPR_OPTIM_LIBDIR when pkg-config is unavailable."
-        );
+        panic!("GPR_OPTIM_INCLUDE requires GPR_OPTIM_LIBDIR when pkg-config is unavailable.");
     } else {
         panic!(
             "gpr_optim-sys needs the installed gpr_optim C library. Set PKG_CONFIG_PATH so \
