@@ -4,10 +4,11 @@
 The version line of project() in meson.build is the source of the version.
 Cog writes the copies that sit in a cog block, so the check runs cog over
 every tracked file that has one, with scripts/ on the import path.
-CITATION.cff and .zenodo.json hold citation metadata that is edited by
-hand, so the check compares their version fields and never writes them; it
-reads .zenodo.json only when the file exists. Any other occurrence of the
-version string fails the check, except the meson.build line, those two
+CITATION.cff, codemeta.json and .zenodo.json hold citation metadata. CITATION.cff
+is edited by hand and codemeta.json is generated from it with cffconvert
+(scripts/gen_codemeta.py); the check compares their version fields and reads
+.zenodo.json only when the file exists. Any other occurrence of the
+version string fails the check, except the meson.build line, those
 fields, a registered native package version field, a published changelog
 heading, and a dependency bound such as
 >=1.2. Lock files, UPSTREAM.md and the third-party trees under subprojects/
@@ -37,6 +38,7 @@ CITATION_VERSION = re.compile(
     r"version: *(?P<quote>[\"']?)(?P<version>[^\"'\s]+)(?P=quote) *"
 )
 ZENODO = ROOT / ".zenodo.json"
+CODEMETA = ROOT / "codemeta.json"
 THIRD_PARTY = ("subprojects/", "thirdparty/")
 UPSTREAM_NOTES = ("UPSTREAM.md",)
 NATIVE_VERSION_FIELDS = {
@@ -46,13 +48,14 @@ NATIVE_VERSION_FIELDS = {
     ),
     "rust/gpr_optim-sys/Cargo.lock": re.compile(
         r'^\[\[package\]\]\nname = "gpr_optim-sys"\n'
-        r'version = "(?P<version>[^"\n]+)"$', re.MULTILINE
+        r'version = "(?P<version>[^"\n]+)"$',
+        re.MULTILINE,
     ),
     "julia/GPRidge.jl/Project.toml": re.compile(
         r'^version = "(?P<version>[^"\n]+)"$', re.MULTILINE
     ),
     "r/gpridge/DESCRIPTION": re.compile(
-        r'^Version: (?P<version>\S+)[ \t]*$', re.MULTILINE
+        r"^Version: (?P<version>\S+)[ \t]*$", re.MULTILINE
     ),
     "packaging/conda/recipe.yaml": re.compile(
         r'^  version: "(?P<version>[^"\n]+)"$', re.MULTILINE
@@ -70,7 +73,9 @@ def native_package_errors(version: str, write: bool = False) -> list[str]:
         text = path.read_text(encoding="utf-8")
         found = list(pattern.finditer(text))
         if len(found) != 1:
-            errors.append(f"{name}: expected one package version field, found {len(found)}")
+            errors.append(
+                f"{name}: expected one package version field, found {len(found)}"
+            )
             continue
         match = found[0]
         if match["version"] == version:
@@ -124,6 +129,15 @@ def zenodo_errors(version: str) -> list[str]:
     return [f".zenodo.json: version {found!r}, meson.build has {version!r}"]
 
 
+def codemeta_errors(version: str) -> list[str]:
+    if not CODEMETA.is_file():
+        return ["codemeta.json: missing file"]
+    found = json.loads(CODEMETA.read_text(encoding="utf-8")).get("version")
+    if found == version:
+        return []
+    return [f"codemeta.json: version {found!r}, meson.build has {version!r}"]
+
+
 def output_spans(text: str) -> list[tuple[int, int]]:
     spans = []
     begin = text.find(COG_BEGIN)
@@ -148,6 +162,8 @@ def allowed_line(path: Path, line: str, version: str) -> bool:
     if name == "CITATION.cff":
         return CITATION_VERSION.fullmatch(line) is not None
     if name == ".zenodo.json":
+        return line.strip().rstrip(",") == f'"version": "{version}"'
+    if name == "codemeta.json":
         return line.strip().rstrip(",") == f'"version": "{version}"'
     if name in NATIVE_VERSION_FIELDS:
         match = NATIVE_VERSION_FIELDS[name].fullmatch(line)
@@ -203,6 +219,7 @@ def main() -> int:
         errors.append(f"cog exited with status {status}")
     errors += citation_errors(version)
     errors += zenodo_errors(version)
+    errors += codemeta_errors(version)
     errors += native_package_errors(version, write)
     if write:
         texts = tracked_text_files()
@@ -214,9 +231,9 @@ def main() -> int:
         print(error, file=sys.stderr)
     if errors:
         return 1
-    compared = "CITATION.cff"
+    compared = "CITATION.cff and codemeta.json"
     if ZENODO.is_file():
-        compared += " and .zenodo.json"
+        compared = "CITATION.cff, codemeta.json and .zenodo.json"
     print(
         f"version {version}: the cog blocks of {len(cogged)} files and the "
         f"version fields of {compared} and {len(NATIVE_VERSION_FIELDS)} native "
