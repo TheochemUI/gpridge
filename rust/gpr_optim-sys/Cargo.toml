@@ -1,6 +1,6 @@
 [package]
 name = "gpr_optim-sys"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
 license = "MIT"
 description = "FFI bindings to the gpr_optim C API"
