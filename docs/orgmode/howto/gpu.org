@@ -12,12 +12,33 @@ one a build has, and what happens when the GPU stack is missing. The most
 common case is the oracle: a torch model such as PET-MAD or UMA that you
 move to the GPU with =--device cuda=.
 
-The page was written on a host without a GPU. Blocks marked
-=needs-gpu= were not run. Their commands come from =pixi.toml=,
-=meson.build=, =meson_options.txt= and the driver source, and the error
-messages quoted below come from the source files named next to them.
-The repository records no CPU-versus-GPU timing for the current code, so
-the page states no speed-up.
+The CPU examples also run without CUDA. Blocks marked =needs-gpu=
+require a GPU allocation and the stated toolkit or runtime libraries.
+The reproduction repository retains measured comparisons, with source
+versions, hardware, inputs, numerical checks and timing boundaries.
+
+* Measured workloads
+
+The [[https://github.com/HaoZeke/gpridge_repro/tree/main/analysis/microarchitecture/gp-backends-rtx5070-d821bd145][complete Cholesky GP-fit comparison]] uses identical energy and
+Cartesian-gradient observations on Eigen and cuSOLVER. For 512 training
+geometries (6656 joint observation channels), an RTX 5070 gives median
+complete-fit speedups of 2.319 against one host thread and 1.440 against
+four. Smaller fits favor the CPU. These timings include covariance
+assembly, L-BFGS fitting and device transfers; the record identifies the
+source revision, build correction and exact wheel artifacts.
+
+The [[https://github.com/HaoZeke/gpridge_repro/tree/main/analysis/microarchitecture/schemeii-search-a100-7aeccc65a][A100 training-product comparison]] measures 54 complete molecular
+searches, including independent Hessian validation, at =v0.7.0-rc.9=.
+It changes the native or Scheme II product provider while holding the GP
+factorization backend fixed. Forced GPU products beat Scheme II's CPU
+implementation on Diels-Alder and Grignard, while the native CPU product
+gives the lowest complete-search times on all three reactions. The
+providers also change oracle counts on two reactions; the retained table
+reports each trajectory's calls and timing.
+
+Use these records to distinguish fixed-data fit performance from complete
+search performance. Compare the workload, matrix order, source and thread
+budget with the intended calculation before selecting a backend.
 
 * What can use a GPU
 
@@ -292,8 +313,8 @@ GPU. Compare =torch.cuda.get_arch_list()= with
 
 * Build the optional GPU libraries
 
-Each option below is off by default and needs the CUDA toolkit at build
-time. They change the GP side, not the oracle.
+Each option below is off by default and changes the GP side. Its build
+and runtime requirements are separate from the oracle's device setting.
 
 ** cuSOLVER backend
 
@@ -303,6 +324,10 @@ loads =libcudart=, =libcusolver= and =libcublas= with =dlopen= on first use
 and cuBLAS =trsv=, =trsm= and =dot=. A missing library raises
 =std::runtime_error= with the message =Failed to load libcusolver.so=
 (or =libcublas.so=).
+
+This backend compiles C++ without =nvcc=; the CUDA runtime libraries must
+be available in the GPU allocation. The [[file:easybuild.org][EasyBuild guide]] shows how to
+generate a recipe with the CUDA runtime dependency.
 
 #+begin_src bash :eval no :why needs-gpu
 meson setup builddir-cusolver -Dlinalg_backend=cusolver
