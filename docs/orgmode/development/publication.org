@@ -3,7 +3,7 @@
 
 #+begin_export rst
 Publishing software and reproduction records
-===========================================
+============================================
 #+end_export
 
 A release connects an immutable source tag, installable software and the
