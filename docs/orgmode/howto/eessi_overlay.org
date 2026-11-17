@@ -133,12 +133,8 @@ toolchain or prefix. The build downloads the Meson wraps and the Cargo
 crates the tag pins, so the host needs network access, as
 [[file:../getting-started/installation.org][Install GPRidge]] explains.
 
-** Known state of the lock file
-
-=eessi/pixi.lock= is out of date with =eessi/pixi.toml=. The command
-=pixi lock --check --manifest-path eessi/pixi.toml= ends with =lock file not
-up-to-date with the workspace= (pixi 0.84.2). Do not pass =--locked= to the
-overlay tasks; without it pixi updates the lock file.
+Check that =eessi/pixi.lock= matches =eessi/pixi.toml= with
+=pixi lock --check --manifest-path eessi/pixi.toml=.
 
 * What the overlay does at build time
 

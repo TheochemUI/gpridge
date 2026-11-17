@@ -140,10 +140,7 @@ different x86-64 CPU loads a different subtree of the same toolchain. The
 manifest lists only `linux-64`. To use it on aarch64, add the
 `linux-aarch64` platform and re-solve the lock file; that was not tried.
 
-`eessi/pixi.lock` is out of date with `eessi/pixi.toml`: `pixi lock --check
---manifest-path eessi/pixi.toml` reports "lock file not up-to-date with the
-workspace" (pixi 0.84.2). Run the tasks without `--locked` so that pixi can
-update the lock file.
+`eessi/pixi.lock` is checked with `pixi lock --check --manifest-path eessi/pixi.toml`.
 
 ## Pitfall catalogue
 
