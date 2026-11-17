@@ -8,6 +8,16 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
+## [Unreleased]
+
+### Changed
+
+- Updated project citation metadata to the announced GPRidge preprint
+  ([arXiv:2611.20591](https://arxiv.org/abs/2611.20591),
+  primary subject `physics.chem-ph`; additional subjects
+  `cond-mat.mtrl-sci` and `physics.comp-ph`) across README, docs,
+  `CITATION.cff`, and package metadata URLs.
+
 ## [0.7.0](https://github.com/TheochemUI/gpridge/tree/v0.7.0) - 2026-11-16
 
 ### Added
