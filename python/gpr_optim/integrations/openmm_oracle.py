@@ -6,14 +6,16 @@
 
 OpenMM measures positions in nanometres, energy in kJ/mol, and forces
 in kJ/mol/nm. The context already holds a ``System`` and an
-``Integrator``. Each evaluation calls ``setPositions`` and
-``getState(energy=True, forces=True)``. It does not call ``step`` or
-``applyConstraints``.
+``Integrator``. Each evaluation sets positions, recomputes virtual sites,
+and reads ``getState(energy=True, forces=True)``. It does not call
+``step`` or ``applyConstraints``.
 
 The gradient is the derivative of the energy ``getState`` reports.
 Holonomic constraints are not projected. A particle whose mass is
 exactly 0 is fixed, which is how OpenMM tells an integrator to leave
 a particle in place, and it is added to the caller's fixed mask.
+Virtual-site coordinates follow their parent particles; their force
+contributions are distributed to those parents by OpenMM.
 
 When ``System.usesPeriodicBoundaryConditions()`` is false, the oracle
 cell is absent. The context is not closed by this class: ``Context``
@@ -158,6 +160,7 @@ class _ContextReader:
             self._units.nanometer,
         )
         self._context.setPositions(quantity)
+        self._context.computeVirtualSites()
 
     def energy_and_forces(self):
         state = self._context.getState(energy=True, forces=True)
