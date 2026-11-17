@@ -237,13 +237,13 @@ void PairSplineModel::rebuildList(const Eigen::VectorXd& x, List& list) const
         std::size_t n_found = 0;
         // closed=1 keeps dist^2 <= reach^2, the same cut as the direct loop.
         if (lc_pairs_within_pbc(xyz.data(), static_cast<std::size_t>(n_all),
-                                &raw, pbc, reach, nullptr, 0.0, 1, 1, 1,
+                                &raw, pbc, reach, nullptr, reach, 1, 1, 1,
                                 nullptr, 0, &n_found) != 0)
             return false;
         std::vector<lc_pair> found(n_found);
         if (n_found > 0 &&
             lc_pairs_within_pbc(xyz.data(), static_cast<std::size_t>(n_all),
-                                &raw, pbc, reach, nullptr, 0.0, 1, 1, 1,
+                                &raw, pbc, reach, nullptr, reach, 1, 1, 1,
                                 found.data(), n_found, &n_found) != 0)
             return false;
         found.resize(n_found);
@@ -301,15 +301,15 @@ void PairSplineModel::rebuildList(const Eigen::VectorXd& x, List& list) const
         std::vector<Pair> by_cell, by_direct;
         const bool cells_ok = cell_pairs(by_cell);
         direct_pairs(by_direct);
-        // linkcell's public default edge is 3 when cell_hint <= 0, which
-        // is what cell_pairs passes. The cells a search visits fill a cube
+        // A cell edge equal to the search radius bounds the neighbouring
+        // bins in each direction. The cells a search visits fill a cube
         // of that edge past the cutoff on every side. The direct loop
         // visits the upper triangle, half the atom pairs, so the cell list
         // does less work when that cube is smaller than half the periodic
         // cell. A wall-clock comparison is not a property of the model: it
         // flips with the log and then keeps a list that later geometries
         // no longer match.
-        const double edge = 3.0;
+        const double edge = reach;
         const double side = 2.0 * reach + edge;
         const Eigen::Vector3d axis_a(cell_[0], cell_[1], cell_[2]);
         const Eigen::Vector3d axis_b(cell_[3], cell_[4], cell_[5]);
