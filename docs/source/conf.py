@@ -127,7 +127,7 @@ html_theme_options = {
     "github_url": "https://github.com/TheochemUI/gpridge",
     "accent_color": "teal",
     "dark_code": True,
-    "globaltoc_expand_depth": 1,
+    "globaltoc_expand_depth": 0,
     "light_logo": "_static/logo-light.svg",
     "dark_logo": "_static/logo-dark.svg",
     "og_image_url": "https://theochemui.github.io/gpridge/_static/og-image.png",
