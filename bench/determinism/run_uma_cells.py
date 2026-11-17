@@ -37,7 +37,7 @@ OVERRIDES = {
     "--linalg-threads": "1",
     "--kernel-threads": "1",
     "--gp-observation-archive": "off",
-    "--max-wall-seconds": "1200",
+    "--max-wall-seconds": "600",
     "--irc-certificate": "true",
 }
 

@@ -5,15 +5,19 @@ Use these scripts for any claim that gprn does or does not repeat on the
 `bench/terra/uma_baker_birkholz.json`). Do not build an argv by hand.
 
 - `build_uma.sh SRC BUILD` builds `gprn` and `libuma_engine.so` in the
-  pixi `scalapack` environment (torch 2.8 CPU, metatomic).
+  pixi `scalapack` environment (torch 2.8 CPU, metatomic). That environment
+  provides `cbindgen`; the host must also provide `gfortran` (or set
+  `GPRIDGE_HOST_GFORTRAN` to it) before entering pixi.
 - `run_uma_cells.py` replays each cell's archived GPRidge 0.5.0 band argv
   (`results/gpridge-0.5.0-<set>-r1/<set>/<cell>/band/gprn.argv.json` in
   Zenodo record 10.5281/zenodo.23776354) on the archived
   `data/uma/<set>_fr/<cell>.pt2` packages. It rewrites the output paths
   and applies `OVERRIDES`: `--converged-force 0.0514221
   --linalg-threads 1 --kernel-threads 1 --gp-observation-archive off
-  --max-wall-seconds 1200 --irc-certificate true`. Cells run one at a
-  time, pinned to one core, with every thread pool at one.
+  --max-wall-seconds 600 --irc-certificate true`. The 600-second search
+  budget ends before the IRC certificate phase; IRC work is outside that
+  budget. Cells run one at a time, pinned to one core, with every thread pool
+  at one.
 - `compare.py A.csv B.csv` exits 0 only when every cell has the same
   calls, IRC label, convergence flag, exit code and band and certificate
   bytes. Both CSVs must contain the full cell list exactly once. For a
