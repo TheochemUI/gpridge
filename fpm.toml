@@ -8,7 +8,7 @@
 #   fpm build
 #   fpm test
 name = "gpridge"
-version = "0.6.0"
+version = "0.7.0"
 license = "MIT"
 author = "Rohit Goswami"
 maintainer = "rgoswami@ieee.org"
