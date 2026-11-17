@@ -15,6 +15,7 @@
 #include <Eigen/Core>
 
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -69,12 +70,12 @@ struct RFFFeatureSelection {
     double force_tolerance = 0.0;
     double energy_noise = 0.0;
     double gradient_noise = 0.0;
-    double max_energy_error = 0.0;
-    double max_force_error = 0.0;
-    double max_energy_oracle_error = 0.0;
-    double max_force_oracle_error = 0.0;
-    double exact_energy_oracle_error = 0.0;
-    double exact_force_oracle_error = 0.0;
+    double max_energy_error = std::numeric_limits<double>::quiet_NaN();
+    double max_force_error = std::numeric_limits<double>::quiet_NaN();
+    double max_energy_oracle_error = std::numeric_limits<double>::quiet_NaN();
+    double max_force_oracle_error = std::numeric_limits<double>::quiet_NaN();
+    double exact_energy_oracle_error = std::numeric_limits<double>::quiet_NaN();
+    double exact_force_oracle_error = std::numeric_limits<double>::quiet_NaN();
     std::int64_t exact_gram_bytes = 0;
     std::int64_t memory_cap_bytes = 0;
     std::int64_t full_gram_bytes = 0;
