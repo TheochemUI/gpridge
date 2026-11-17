@@ -60,8 +60,21 @@ Spack Eigen is 5.x).
 
 Stand-alone tests: `test_driver_help` (`gprd` / `gprn --help`) and
 `test_lj_pentamer` (the Lennard-Jones pentamer band from the project
-tutorial). `spack install --test=root` runs them. Build-time `check` is
-the Meson `test` target; the recipe configures `-Dwith_tests=false`.
+tutorial). Run them with `spack test run gpridge`. `spack install
+--test=root` runs the build-time Meson `test` target (`check`). The
+recipe configures `-Dwith_tests=false`, so that target is the subproject
+tests Meson still registers.
+
+Cargo 1.91 hands C build scripts a fifo jobserver that GNU make 4.3
+rejects, so the recipe depends on `gmake@4.4:` and sets
+`CMAKE_GENERATOR=Ninja`. When the `lapack` virtual is OpenBLAS, the
+recipe publishes `lapack.pc`, `blas.pc` and `lapacke.pc` (and
+`liblapacke.so` aliases) inside the build stage and puts them first on
+`PKG_CONFIG_PATH`. A distro `lapack.pc` that points at a pthread
+OpenBLAS otherwise fails to link against Spack's `threads=none`
+OpenBLAS. Those files are written again in a `run_before("meson")`
+hook, because the stage cleanup after `setup_build_environment` drops
+them.
 
 ### Companion recipes, and why gpridge does not depend on them
 
