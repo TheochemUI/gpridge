@@ -44,7 +44,7 @@ result. Keep the compatibility layer's libc directory out of the search
 path inherited by host commands. The [[https://www.eessi.io/docs/using_eessi/building_on_eessi/][EESSI build guide]] explains this
 loader arrangement.
 
-CernVM-FS installations are read-only. A test that patches an executable
+EESSI's CernVM-FS installations are read-only. A test that patches an executable
 needs a private writable copy; the shared installation remains immutable.
 
 * Allocations and storage
@@ -106,7 +106,7 @@ packages instead of omitting them from the environment.
 * Resources and measurements
 
 Request GPU resources for each Slurm step that uses the device. GPU visibility belongs to the step that runs the program.
-Record the visible device and driver inside the measured step. Preserve
+Record the visible device, driver and runtime environment inside the measured step. Preserve
 failed device-discovery attempts as failures, outside timing samples.
 
 Set MPI ranks, CPUs per rank, BLAS threads, kernel threads and linear
