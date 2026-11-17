@@ -1,168 +1,276 @@
-#+TITLE: Building and measuring on HPC systems
-#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+#+TITLE: Run on an HPC cluster
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-#+begin_export rst
-Building and measuring on HPC systems
-======================================
-#+end_export
+Running a band or saddle search as a Slurm job means building for the CPU
+that will run it, sizing ranks and threads against the allocation, keeping
+the output of each search on durable storage, and resubmitting a search that
+the time limit ended. This page covers each step for =gprn= and =gprd=, and
+runs the resubmission on a small case. It assumes the MPI build and the
+flags of [[file:mpi.org][Run a search across MPI ranks]].
 
-* Native toolchains with EESSI
-
-Use the site's native compiler, Message Passing Interface (MPI) and
-BLAS stack for a production build.
-[[https://github.com/stackhands/eb-local][stackhands eb-local]] supplies a developer environment on EESSI and installs
-EasyBuild recipes into a user or project prefix. Its developer mode loads
-the requested modules, then the build environment that records library
-paths in the executable. Load every linked dependency on that command.
-
-The following developer environment was exercised on a Snellius A100 node
-with EESSI 2026.06 and eb-local 2.4.0:
-
-#+begin_src bash
-eval "$(eb-local dev GCC/15.2.0 Eigen/3.4.1-GCCcore-15.2.0 \
-    Meson/1.10.2-GCCcore-15.2.0 CUDA/13.3.0)"
-#+end_src
-
-It supplies the compiler, Eigen, Meson and CUDA for the eigensolver probe.
-A full GPRidge build also needs the dependencies selected by its Meson
-options, including Rust 1.88 or newer for the Rust subprojects. Resolve
-those dependencies in the same toolchain and retain the configure log.
-The [[file:../getting-started/installation.org][installation guide]] lists the build requirements and optional features.
-The [[file:easybuild.org][native EasyBuild guide]] generates a recipe from a verified tagged archive.
-The [[file:eessi_overlay.org][2025.06 EESSI overlay]] documents its own pinned modules and runtime paths.
-This native route uses EESSI 2026.06.
-
-Use one provider for each linked dependency. Check the built binary's
-=RPATH= or =RUNPATH= and its resolved libraries. EESSI selects a
-CPU target when it initializes, so build within an allocation on the node
-type that will run the program. Retain that target in the installation
-path and the provenance record.
-
-EESSI's runtime linker supplies the compatibility libraries. Use only
-software-layer directories in =RPATH= and use EESSI's =ldd= to inspect the
-result. Keep the compatibility layer's libc directory out of the search
-path inherited by host commands. The [[https://www.eessi.io/docs/using_eessi/building_on_eessi/][EESSI build guide]] explains this
-loader arrangement.
-
-EESSI's CernVM-FS installations are read-only. A test that patches an executable
-needs a private writable copy; the shared installation remains immutable.
-
-* Allocations and storage
+* Build on the node type that will run the program
 
 Login nodes submit jobs, inspect status and transfer files. Compile, test
-and profile in allocated compute. An allocation request alone leaves the
-calling shell on the login node; enter the allocation with =srun= and
-check its hostname and =SLURM_JOB_ID= before running the build.
+and profile on an allocated compute node. By default =salloc= leaves your
+shell on the login node, unless the site sets
+=LaunchParameters=use_interactive_step= ([[https://slurm.schedmd.com/salloc.html][salloc manual]]). Start the build with
+=srun=, and print the host and the job to confirm where it runs:
 
-Identify the backing filesystem instead of inferring locality from a
-directory name:
-
-#+begin_src bash
-hostname
-printf 'job=%s\n' "${SLURM_JOB_ID:?Enter an allocated compute step}"
-findmnt -T "${TMPDIR:?}" -o TARGET,SOURCE,FSTYPE
-df -h "${TMPDIR}"
-df -i "${TMPDIR}"
+#+begin_src bash :eval no :why needs-scheduler
+salloc --nodes=1 --ntasks=16 --time=02:00:00
+srun --ntasks=1 --cpus-per-task=16 bash -c '
+    hostname
+    printf "job=%s\n" "${SLURM_JOB_ID:?no allocation}"
+    pixi run -e scalapack build-scalapack-real
+'
 #+end_src
 
-On Snellius, a path named =scratch-local= can have filesystem type =gpfs=.
-EasyBuild through eb-local requires an allocation's owned node-local mount,
-configured by the site; the Snellius configuration uses =xfs= under
-=/scratch-node=. Its validation rejects shared =gpfs=, =tmpfs= and
-directories on an enclosing mount. Request a node with the required scratch
-resource. Let eb-local choose and validate its workspace.
+The pixi task takes its job count from =SLURM_CPUS_PER_TASK=, then
+=SLURM_CPUS_ON_NODE=, then =nproc=. The build downloads the Meson wraps and
+the Cargo crates that the repository pins, so run it where your site allows
+network access ([[file:easybuild.org][Native EasyBuild installation]] explains the downloads).
+The routes to a binary are:
 
-Installation prefixes, source caches and retained installer logs use durable
-owned storage. On Snellius, shared scratch is a staging area and eb-local
-rejects it for these destinations. A user prefix under =$HOME/.local= or a
-durable project prefix satisfies that placement requirement.
+- pixi, for a portable build: the tasks of
+  [[file:mpi.org][Run a search across MPI ranks]]. The default pixi
+  environment is a generic x86-64-v3 binary
+  ([[file:eessi_overlay.org][EESSI overlay vs. the default pixi environment]]).
+- The site's compiler, MPI and BLAS through EESSI and EasyBuild:
+  [[file:easybuild.org][Native EasyBuild installation]], with the ScaLAPACK recipe for MPI.
+  [[https://stackhands.github.io/eb-local/][eb-local]] sets up the shell:
+  =eval "$(eb-local dev MODULE...)"= loads EESSI, the modules you name and a
+  build environment that records library paths in the executable, so the
+  program runs without =LD_LIBRARY_PATH= ([[https://stackhands.github.io/eb-local/howto/compile.html][Compile your code against EESSI]]).
+- Spack with the =mpi= variant ([[file:../getting-started/installation.org][Installation]]).
+- Downstream packages of =libgpr_optim=: [[file:native_packages.org][Native packages and downstream bindings]].
 
-Keep source archives, environment archives, manifests and retained results
-on shared storage. Unpack environments, build trees and compiler caches
-onto the allocation's suitable scratch filesystem. Unpack once per
-allocation and share that environment among its ranks. Copy required
-outputs back and verify their checksums before the allocation ends.
-Monitor inode use as well as byte use. Cleanup operates on the recorded
-workspace paths owned by the campaign.
+Two rules apply to every route.
 
-* Python workflow environments
+- Build on the node type that will run the program. EESSI chooses its
+  binaries for the CPU it finds when it loads, and eb-local keeps one tree
+  per CPU target, so a build on one node type is not found on another.
+  The default pixi build and the Meson option =simd_baseline= target
+  x86-64-v3 (AVX2 and FMA, Haswell and Zen 1 or later). Set
+  =-Dsimd_baseline=x86-64-v2=, =native= or another value for older
+  hardware.
+- Use one provider for each linked library, and check the result with
+  =ldd= (=eb-local check= on an EESSI build prints the run paths and
+  reports problems). EESSI's installations are read-only: a test that
+  patches an executable needs a private writable copy.
 
-Use the native stack for the compiled runtime. When the workflow needs a
-separate Python environment, [[https://pixi.prefix.dev/latest/deployment/pixi_pack/][pixi-pack]] transfers its locked packages as one
-archive. Pack on a preparation host and unpack on suitable scratch in the
-allocation. For a lockfile with a named =linux-build= platform:
+The eb-local build workspace lives on the allocation's node-local disk and
+goes when the job ends. Its install prefix defaults to =$HOME/eessi=
+(option =--project DIR= or the =prefix= setting change it), and must be
+neither on shared scratch nor below the node-local root ([[https://stackhands.github.io/eb-local/explanation/where-things-go.html][Where a build puts things]]).
+The EasyBuild recipes use EESSI 2026.06. The pixi overlay in =eessi/= pins
+its own, older modules.
 
-#+begin_src bash
-pixi-pack --environment validation --platform linux-build pixi.toml
+* Write the job script
+
+One Slurm task is one MPI rank. The script below runs the pentamer band of
+the [[file:../tutorials/gprn_lj_pentamer.org][tutorial]] on four ranks of one node:
+
+#+begin_src bash :eval no :why needs-scheduler
+#!/bin/bash
+#SBATCH --job-name=gprn-band
+#SBATCH --nodes=1
+#SBATCH --ntasks=4
+#SBATCH --cpus-per-task=1
+#SBATCH --time=02:00:00
+#SBATCH --output=%x-%j.out
+
+# Load the modules or the environment that built the binary here.
+GPRN=$HOME/gpridge/bld-gprn/gprn
+
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+mkdir -p band
+srun --cpus-per-task="$SLURM_CPUS_PER_TASK" --export=ALL \
+    "$GPRN" --reactant reactant.con --product product.con \
+    --potential lj --nimages 7 --gp-model-profile gprd_zbl \
+    --output band/neb.h5 --write-con band/band.con > band/gprn.log 2>&1
+status=$?
+echo "gprn exit status: $status"
+exit "$status"
 #+end_src
 
-Transfer =environment.tar= with its checksum. In the chosen allocation
-workspace, =pixi-unpack /path/to/environment.tar= creates =env/= and
-=activate.sh=. Source that activation script and use its Python for the
-workflow. Named platforms require lockfile format 7 or newer. PyPI
-dependencies need wheels; build and retain compatible wheels for source
-packages instead of omitting them from the environment.
+- =--ntasks= is the rank count. =--cpus-per-task= is the CPU count per
+  rank, and the =srun= line repeats it for the step.
+- =gprn= exits with 0 when the search converged, 2 when it did not or when
+  the observation archive is misconfigured, and 1 on an error. The script
+  passes the status on, so Slurm marks a search that did not converge as a
+  failed job. Status 2 is not a crash: read =band/gprn.log=.
+- If your MPI library is not built for Slurm's launcher, start the ranks
+  with =mpirun -np "$SLURM_NTASKS" -x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS=
+  in place of =srun=. =bench/elja/workflow/scripts/run_one.sh= uses =srun=
+  inside a Slurm job and =mpirun= outside one.
+- =mpirun -np N= can stop with a message about the number of slots
+  available. Open MPI's runtime sizes the slots from =SLURM_NTASKS= and
+  =SLURM_TASKS_PER_NODE=, and a step with fewer tasks than =N= (a wrapper
+  such as =srun -n 1 python -m snakemake= is one) reports fewer.
+  =run_one.sh= sets both variables to =N= and unsets =SLURM_STEP_NUM_TASKS=
+  and =SLURM_NPROCS= before it calls =mpirun=.
 
-* Resources and measurements
+** Set ranks and threads
 
-Request GPU resources for each Slurm step that uses the device. GPU visibility belongs to the step that runs the program.
-Record the visible device, driver and runtime environment inside the measured step. Preserve
-failed device-discovery attempts as failures, outside timing samples.
+Three counts decide the load, and their product must stay within the cores
+of the allocation.
 
-Set MPI ranks, CPUs per rank, BLAS threads, kernel threads and linear
-algebra threads explicitly. Keep their total demand within the allocation.
-Pin the process layout for comparisons and check CPU binding; inherited
-binding masks can conflict with a smaller diagnostic step.
+- Ranks: =--ntasks=. Under MPI the ranks share the oracle points of a step
+  and the dense linear algebra ([[file:mpi.org][the MPI page]] explains both).
+- Threads inside a rank: =--cpus-per-task=, used through =--linalg-threads=
+  or =--kernel-threads= (default 1 each; both above 1 is an error).
+  Distributed builds reject OpenMP at configure time, so these two flags
+  are the threads of =gprn= itself. The [[file:mpi.org][MPI page]] lists their effect.
+- Threads of the oracle: =OMP_NUM_THREADS=, =OPENBLAS_NUM_THREADS= and
+  =MKL_NUM_THREADS=. =gprn= and =gprd= set these and =RAYON_NUM_THREADS= to 1
+  when they are unset, and keep what you export. Export the values your
+  oracle library should use before the launcher.
 
-Measure initialization, warm-up and repeated work separately. GPU timings
-must state whether they include allocation and transfers. Compare the
-same matrices or molecular inputs, seeds, precision and convergence rule.
-Retain numerical residuals, oracle counts, final geometries and validation
-outcomes alongside wall time. Measure the complete GP search separately from a kernel comparison with
-one-thread Eigen.
+Pin the process layout for timing comparisons and check the CPU binding of
+the step, because an inherited binding mask can conflict with a smaller
+diagnostic step. Request a GPU in every Slurm step that uses it, and record
+the visible device and driver inside that step ([[file:gpu.org][How to: Run gprn on the GPU]]).
 
-The reproduction repository retains the [[https://github.com/HaoZeke/gpridge_repro/tree/main/analysis/microarchitecture/cusolver-a100-c6670ee7e][Snellius A100 eigensolver probe]] with
-its source, seeded inputs, cold and warm process records, and numerical
-residuals. Its [[https://github.com/HaoZeke/gpridge_repro/tree/main/analysis/native_validation/44c3b5908][integrated native validation record]] contains the complete
-CPU program results and allocated A100 numerical checks. Required GPU
-cases must execute. Retain their numerical results alongside the
-available-device check. CUDA's solver can also need
-cuSPARSE and cuRAND at runtime, so retain the resolved dependencies and
-library hashes from inside the allocated step.
+* Keep the output of each search
 
-Run native tests through Meson so they receive their declared working
-directory and fixture environment. For reproduction workflow tests, set
-=GPR_SOURCE_ROOT= to the exact source checkout and activate the locked
-Python environment before launching child processes.
+A =gprn= run produces the files below. =--output= defaults to
+=gpr_neb_out.h5=.
 
-The [[file:gpu.org][GPU guide]] describes the available execution paths;
-[[file:mpi.org][the MPI how-to]] covers distributed runs.
+| Path | Content |
+|------+---------|
+| the log on standard output | one copy, from rank 0; redirect it to a file |
+| =--output= | HDF5 result of the search |
+| =--write-con= | final band, one frame per image |
+| =--oracle-stencil= | JSON file of the validation stencil |
+| =obs-archive/= beside =--output= | readcon-db archive of every oracle evaluation (=observations.rdb/=, an LMDB database), the =irc_certificate.txt= of the [[file:irc_certificate.org][IRC certificate]], and at the end of a run =kernel.txt= and =training/=, the fitted kernel and the final training set that seed a single-ended search |
 
-* Spack
+=gprd= prints its log to standard output and writes its archive to
+=obs-archive/= beside =--pos= (=--gp-observation-archive auto=).
 
-The Spack recipe lives in this repository until it is accepted in
-[[https://github.com/spack/spack-packages][spack-packages]]. Add the
-checkout as a repository and install the develop branch on the same
-compiler, MPI and BLAS stack as the rest of the allocation. The
-[[file:../getting-started/installation.org][installation guide]] lists the variants, the
-HDF5 1.12 requirement, and the wrap pins that the recipe builds during
-configure.
+- Rank 0 writes all of these files. The =gprn= archive needs a readcon-db
+  build; without one, =gprn= exits with status 2 unless you pass
+  =--gp-observation-archive off=.
+- Give every independent search its own =--output= directory. A run adopts
+  every row already in the archive beside its =--output=, so two searches
+  in one directory train on each other's evaluations. A job array should
+  write to =band-$SLURM_ARRAY_TASK_ID/=.
+- Write to storage that outlives the job: project or shared scratch space.
+  A node-local directory such as =$TMPDIR= goes with the allocation, so copy
+  the output directory back before the job ends. Check inode use as well as
+  bytes: the archive and the logs are many small files.
+- Keep the source archives, the manifests and the results on shared
+  storage, and unpack environments and build trees onto the allocation's
+  scratch. Copy results back and verify their checksums before the
+  allocation ends.
 
-#+begin_src bash
-git clone --branch develop https://github.com/TheochemUI/gpridge.git
-spack repo add gpridge/packaging/spack
-spack install gpridge@develop
-spack install gpridge@develop +mpi
+* Resubmit an interrupted search
+
+The archive makes a restart cheaper. A new =gprn= run on an existing
+archive trains the GP on every finite row in it and does not request the
+same geometries again (=setObservationArchive= in =gpr/neb/Session.h=).
+The search starts again from the endpoints and the band, not from the
+optimizer state of the old run. The archive is appended to while the run
+progresses, so a job that the time limit kills leaves the rows it had
+evaluated. This restart behaviour is that of =gprn=.
+
+The block shows it on the pentamer. A run limited to three outer iterations
+stands in for a job that ran out of time:
+
+#+begin_src bash :expect "Converged: no"
+cat > make_endpoints.py <<'EOF'
+r_ax, r_eq = 0.912939, 0.648996
+c, s = r_eq / 2, r_eq * 3 ** 0.5 / 2
+reactant = [(0, 0, r_ax), (0, 0, -r_ax), (r_eq, 0, 0), (-c, s, 0), (-c, -s, 0)]
+product = [(-c, 0, s), (-c, 0, -s), (r_eq, 0, 0), (0, r_ax, 0), (0, -r_ax, 0)]
+header = ["LJ5", "Berry pseudorotation endpoint", "30.0 30.0 30.0",
+          "90.0 90.0 90.0", "0 0", "0 0 0", "1", "5", "20.180", "Ne",
+          "Coordinates of Component 1"]
+for name, atoms in (("reactant", reactant), ("product", product)):
+    rows = [f"{15 + x:.6f} {15 + y:.6f} {15 + z:.6f} 0 {k}"
+            for k, (x, y, z) in enumerate(atoms)]
+    with open(f"{name}.con", "w") as out:
+        out.write("\n".join(header + rows) + "\n")
+EOF
+python3 make_endpoints.py
+status=0
+gprn --reactant reactant.con --product product.con \
+     --potential lj --nimages 7 --gp-model-profile gprd_zbl \
+     --max-iterations 3 --output band/neb.h5 > first.log 2>&1 || status=$?
+test "$status" -eq 2
+grep -E '^(Oracle calls:|Converged:)' first.log
 #+end_src
 
-The mpi variant selects the ScaLAPACK backend. The slate value of the
-linalg variant, together with mpi, selects SLATE. Keep one MPI and one
-BLAS provider in the spec. Keep Rust 1.88 or newer and libclang on the
-build node when rgmin is enabled.
+#+begin_example
+Oracle calls: 8  (neb=8, dimer=0, certificate=0, transition=0)
+Converged: no
+#+end_example
 
-* References
+The exit status 2 marks the search as not converged, as in a job that
+timed out. Submit the same command again with the same =--output=:
 
-- [[https://stackhands.github.io/eb-local/][eb-local developer environments, installation and storage contract]].
-- Snellius service desk, "Snellius filesystems" (the wiki page requires the cluster account's login).
-- [[https://docs.easybuild.io/][EasyBuild documentation]].
-- [[https://pixi.prefix.dev/latest/deployment/pixi_pack/][Pixi pack and unpack]].
+#+begin_src bash :expect "Certified: yes"
+gprn --reactant reactant.con --product product.con \
+     --potential lj --nimages 7 --gp-model-profile gprd_zbl \
+     --output band/neb.h5 > second.log 2>&1
+grep -E '^(Oracle calls|Converged:|Certified:)' second.log
+grep -q 'endpoints=0' second.log
+grep -q '^Converged: yes' second.log
+awk '/^Barrier energy/ { b = $4 } END { exit !(b > 0.622 && b < 0.625) }' second.log
+#+end_src
+
+#+begin_example
+Oracle calls (to convergence): 7  (endpoints=0, initial=0, outer=7, dimer=0, certificate=0, transition=0)
+Oracle calls (with validation): 7  (validation=0)
+Oracle calls: 7  (neb=7, dimer=0, certificate=0, transition=0)
+Converged: yes
+Certified: yes
+#+end_example
+
+The second run converged with 7 oracle calls and none for the endpoints,
+which the first run had already evaluated. The block asserts that the
+barrier lies within 1e-3 eV of 0.6232 eV, the value of the pentamer
+tutorial's fresh run, which needed 17 calls. The counts depend on the
+build and the machine.
+
+* Python environments for the workflow
+
+Use the native stack for the compiled programs. When a workflow needs a
+separate Python environment, [[https://pixi.prefix.dev/latest/deployment/pixi_pack/][pixi-pack]] packs an environment of the
+manifest as one archive (=pixi global install pixi-pack pixi-unpack=, or
+=pixi exec pixi-pack=). Pack on a host with network access and unpack on
+the allocation's scratch. The manifest names its platform =linux-build=:
+
+#+begin_src bash :eval no :why needs-pixi-pack
+pixi-pack --environment analysis --platform linux-build pixi.toml
+pixi-unpack environment.tar
+source activate.sh
+#+end_src
+
+Pack creates =environment.tar=, and unpack creates =env/= and =activate.sh=.
+Named platforms need a lockfile of version 7 or later, which =pixi.lock=
+has. pixi-pack bundles only PyPI wheels, so a source-only PyPI dependency
+needs a wheel that you build and keep, or the flag
+=--ignore-pypi-non-wheel=, which skips it.
+
+* Measure a run
+
+Time initialisation, warm-up and repeated work separately. Compare runs
+with the same inputs, seeds, precision and convergence rule, and keep the
+oracle counts, the final geometries and the certificate result with the
+wall time. Run the repository's native tests through =meson test= so that
+each gets its declared working directory and environment. The
+[[file:../explanation/performance.org][performance guide]] explains how to
+measure scaling, and [[file:profiling.org][Find where a search spends its time]]
+covers the profilers.
+
+* See also
+
+- [[file:mpi.org][Run a search across MPI ranks]]: the build tasks, launch lines and flags.
+- [[file:easybuild.org][Native EasyBuild installation]],
+  [[file:eessi_overlay.org][EESSI overlay vs. the default pixi environment]] and
+  [[file:native_packages.org][Native packages and downstream bindings]].
+- [[file:../reference/cli_reference_gprn.org][gprn flag reference]]: =--output=, =--write-con=,
+  =--gp-observation-archive=, =--max-iterations=.
+- [[https://stackhands.github.io/eb-local/][eb-local documentation]] and [[https://docs.easybuild.io/][EasyBuild documentation]].
+- =bench/elja/baker24-uma/hcn.sbatch=: a complete, site-specific job script
+  for a single-rank band search with a model oracle.
