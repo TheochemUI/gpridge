@@ -67,8 +67,11 @@ def fit(core, parameters, coordinates, energies, gradients):
     model = core.GaussianProcessRegression()
     model.initialize(parameters, configuration)
     model.set_uncertainty_mode(core.UncertaintyMode.MAP)
+    model.set_hssvd_backend(False)
     model.set_hyperparameters(data, configuration)
     model.optimize(data)
+    if model.get_hssvd_backend():
+        raise RuntimeError("the benchmark requires the Cholesky posterior")
     return model
 
 
@@ -110,6 +113,8 @@ def main():
         "maximum_optimizer_iterations": parameters["max_iter"],
         "optimizer": parameters["optimization_alg"],
         "uncertainty": "MAP",
+        "solver": "cholesky",
+        "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES"),
         "training_inputs_sha256": hashlib.sha256(
             coordinates.tobytes() + energies.tobytes() + gradients.tobytes()
         ).hexdigest(),
