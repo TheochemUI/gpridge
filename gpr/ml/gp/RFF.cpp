@@ -33,37 +33,22 @@ void GaussianProcessRegression::buildRFFModel(const Observation& training_data,
     // that the dimer's curvature finite-difference step turns into
     // NaN. Floor the noise at the ChemGP-validated values; if the
     // GP's own noise estimate is larger (rare), use that.
-    constexpr double kRFFNoiseEFloor = 1e-6;
-    constexpr double kRFFNoiseGFloor = 1e-4;
     // Defensive: if SCG drifted sigma2 / jitter_sigma2 to non-finite or
     // negative values, std::max(NaN, x) returns NaN under libstdc++ and
     // bakes the NaN into the BLR posterior. Substitute the floor before
-    // taking max so the floor is the worst case.
-    const double sigma2_safe =
-        (std::isfinite(sigma2) && sigma2 >= 0.0) ? sigma2 : kRFFNoiseEFloor;
-    const double jitter_safe =
-        (std::isfinite(jitter_sigma2) && jitter_sigma2 >= 0.0)
-            ? jitter_sigma2
-            : kRFFNoiseGFloor;
-    const double rff_noise_e = std::max(sigma2_safe, kRFFNoiseEFloor);
-    const double rff_noise_g = std::max(jitter_safe, kRFFNoiseGFloor);
+    // taking max so the floor is the worst case. The floors live in
+    // rffObservationNoise so the automatic selector uses the same ones.
+    double rff_noise_e = 0.0;
+    double rff_noise_g = 0.0;
+    rffObservationNoise(rff_noise_e, rff_noise_g);
     // The random-feature regression fits the residual about the prior
     // mean (ZBL when active), exactly as the exact posterior does; the mean
     // is added back in calculatePotentialRFF. Without this the RFF model
-    // could not be used under the ZBL prior mean at all.
-    Observation residual = training_data;
-    if (zblPriorMeanActive()) {
-        for (Eigen::Index r = 0; r < residual.R.rows(); ++r) {
-            double e_mean = 0.0;
-            Eigen::VectorXd g_mean;
-            evaluatePriorMeanTargets(residual.R.row(r).transpose(), e_mean,
-                                     g_mean);
-            if (residual.E.rows() > r && residual.E.cols() > 0)
-                residual.E(r, 0) -= e_mean;
-            if (residual.G.rows() > r && residual.G.cols() == g_mean.size())
-                residual.G.row(r) -= g_mean.transpose();
-        }
-    }
+    // could not be used under the ZBL prior mean at all. A fixed count
+    // trains on physical residuals. Automatic selection uses the
+    // standardized builder and sets rff_standardized_targets_.
+    const Observation residual = rffResidualObservation(training_data);
+    rff_standardized_targets_ = false;
     rff_model_.build(*sexpat_cov_func, atoms_config, residual, D_rff,
                      rff_noise_e, rff_noise_g);
     PhaseTimers::notePeak("rff_build");
@@ -77,6 +62,7 @@ void GaussianProcessRegression::calculatePotentialRFF(Observation& image1)
     // regression in the random-feature space. Bumps the GP's call
     // counter to keep diagnostic parity with the exact-GP predict.
     rff_model_.calculatePotential(image1);
+    if (rff_standardized_targets_) rffUnstandardizePrediction(image1);
     addPriorMeanToObservation(image1);
     ++num_of_potential_calls;
 }
@@ -90,6 +76,15 @@ void GaussianProcessRegression::calculateVarianceRFF(Observation& image1)
     // RFF variance on the bare-GP arm. Kept for completeness so the
     // RFF path is self-contained.
     rff_model_.calculateVariance(image1);
+    if (rff_standardized_targets_) {
+        const double scale =
+            (std::isfinite(y_scale_) && y_scale_ > 0.0) ? y_scale_ : 1.0;
+        const double scale_sq = scale * scale;
+        if (scale_sq != 1.0) {
+            if (image1.E.size() > 0) image1.E *= scale_sq;
+            if (image1.G.size() > 0) image1.G *= scale_sq;
+        }
+    }
 }
 
 }  // namespace gpr

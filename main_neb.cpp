@@ -497,7 +497,8 @@ struct CliArgs {
     bool use_psis_laplace = false;       // --use-psis-laplace
     bool use_psis_deterministic = true;  // --use-psis-deterministic
     bool use_delta_method = false;       // --use-delta-method
-    int rff_features = 0;                // --rff-features
+    int rff_features = 0;                // --rff-features ( -1 = auto )
+    double rff_force_tol_fraction = 0.0;  // --rff-force-tol-fraction
     bool gp_local_tier = false;          // --gp-local-tier
     bool use_hssvd_solver = true;        // --gp-hssvd
     bool use_hssvd_objective_contractions =
@@ -978,8 +979,13 @@ constexpr FlagDoc kFlagDocs[] = {
      "Use the delta-method correction for the Laplace posterior. "
      "Default false."},
     {"Acquisition / OIE", "--rff-features N",
-     "Random Fourier Features count; 0 disables the RFF model. Default "
-     "0."},
+     "Random Fourier Features count; 0 disables the RFF model; auto "
+     "selects the count by held-out validation against the exact GP. "
+     "Default 0."},
+    {"Acquisition / OIE", "--rff-force-tol-fraction <fraction>",
+     "Fraction of the 0.0514221 eV/A force tolerance allowed as "
+     "random-feature force error. 0 derives it from the gradient noise "
+     "so the error cannot move a converged decision. Default 0."},
     {"GP model", "--gp-local-tier <bool>",
      "Run the per-image local tier under the classic joint profiles: each "
      "interior image predicts from its own model of its k nearest rows, and "
@@ -1803,6 +1809,7 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.use_psis_deterministic = neb_cfg.use_psis_deterministic;
     a.use_delta_method = neb_cfg.use_delta_method;
     a.rff_features = neb_cfg.rff_features;
+    a.rff_force_tol_fraction = neb_cfg.rff_force_tol_fraction;
     a.use_hssvd_solver = neb_cfg.use_hssvd_solver;
     a.use_hssvd_objective_contractions =
         neb_cfg.use_hssvd_objective_contractions;
@@ -2177,7 +2184,20 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--use-psis-laplace", a.use_psis_laplace);
     boolOpt("--use-psis-deterministic", a.use_psis_deterministic);
     boolOpt("--use-delta-method", a.use_delta_method);
-    intOpt("--rff-features", a.rff_features);
+    parser.add(Option("--rff-features")
+                   .argName("N")
+                   .handler([&a](std::string_view value) {
+                       if (value == "auto") a.rff_features = -1;
+                       else
+                           a.rff_features =
+                               std::atoi(std::string(value).c_str());
+                   }));
+    parser.add(Option("--rff-force-tol-fraction")
+                   .argName("FRACTION")
+                   .handler([&a](std::string_view value) {
+                       a.rff_force_tol_fraction =
+                           std::atof(std::string(value).c_str());
+                   }));
     boolOpt("--gp-local-tier", a.gp_local_tier);
 
     // -- GP model (unified section; see printGroupedHelp) --
@@ -2623,7 +2643,9 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("use_psis_laplace", bstr(a.use_psis_laplace));
     add("use_psis_deterministic", bstr(a.use_psis_deterministic));
     add("use_delta_method", bstr(a.use_delta_method));
-    add("rff_features", std::to_string(a.rff_features));
+    add("rff_features", a.rff_features == -1
+                             ? std::string("auto")
+                             : std::to_string(a.rff_features));
     add("gp_local_tier", bstr(a.gp_local_tier));
     add("use_hssvd_solver", bstr(a.use_hssvd_solver));
     add("use_hssvd_objective_contractions",
@@ -3830,6 +3852,13 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.use_psis_deterministic = cli.use_psis_deterministic;
     config.use_delta_method = cli.use_delta_method;
     config.rff_features = cli.rff_features;
+    config.rff_force_tol_fraction = cli.rff_force_tol_fraction;
+    if (!std::isfinite(config.rff_force_tol_fraction) ||
+        config.rff_force_tol_fraction < 0.0 ||
+        config.rff_force_tol_fraction >= 1.0) {
+        std::cerr << "--rff-force-tol-fraction must be in [0, 1)\n";
+        std::exit(1);
+    }
     config.local_tier_classic = cli.gp_local_tier;
     config.use_hssvd_solver = cli.use_hssvd_solver;
     config.use_hssvd_objective_contractions =

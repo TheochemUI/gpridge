@@ -357,7 +357,9 @@ struct HyperparameterOptimization {
 struct Uncertainty {
   mode @0 :UncertaintyMode = map;          # --uncertainty-mode
   varianceArm @1 :VarianceArm = psisDeterministic; # --use-psis-laplace/-deterministic/--use-delta-method
-  rffFeatures @2 :Int32 = 0;               # --rff-features (0 = exact GP)
+  rffFeatures @2 :Int32 = 0;               # --rff-features (0 = exact GP, -1 = auto)
+  # 0 derives the automatic force tolerance from the gradient noise.
+  rffForceTolFraction @6 :Float64 = 0;     # --rff-force-tol-fraction
   # Posterior-variance acceptance gate for the dimer/CI burst.
   # acceptTau is absolute (--variance-accept-tau); acceptTauRelative is
   # the relative gate (--variance-accept-tau-relative; sentinel < 0 =

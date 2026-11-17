@@ -1711,6 +1711,8 @@ void GaussianProcessRegression::configureExactCompositeKernel()
             use_training_geometry_handle_,
             rff_features_requested_,
             uncertainty_mode_,
+            rff_auto_,
+            rff_force_tol_fraction_,
         };
     }
     use_hssvd_backend_ = false;
@@ -1719,7 +1721,9 @@ void GaussianProcessRegression::configureExactCompositeKernel()
     use_alpha_k_laplace_mean_ = false;
     use_training_geometry_handle_ = false;
     rff_features_requested_ = 0;
+    rff_auto_ = false;
     rff_features_ = 0;
+    rff_standardized_targets_ = false;
     rff_replaces_exact_ = false;
     uncertainty_mode_ = UncertaintyMode::MAP;
     active_training_geom_ = nullptr;
@@ -1740,7 +1744,10 @@ void GaussianProcessRegression::restoreBaseKernelExecutionConfig()
     use_alpha_k_laplace_mean_ = config.use_alpha_k_laplace_mean;
     use_training_geometry_handle_ = config.use_training_geometry_handle;
     rff_features_requested_ = config.rff_features_requested;
+    rff_auto_ = config.rff_auto;
+    rff_force_tol_fraction_ = config.rff_force_tol_fraction;
     rff_features_ = 0;
+    rff_standardized_targets_ = false;
     rff_replaces_exact_ = false;
     uncertainty_mode_ = config.uncertainty_mode;
     active_training_geom_ = nullptr;

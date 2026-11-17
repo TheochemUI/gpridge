@@ -715,6 +715,9 @@ struct GPNEBConfig {
     bool evidence_refit_trigger = false;
     double kappa_max = 0.0;
     int rff_features = 0;
+    // 0 derives the automatic force tolerance from the gradient noise.
+    // Ignored unless rff_features == -1 (automatic selection).
+    double rff_force_tol_fraction = 0.0;
     // Hutchinson stochastic-trace probes for the hyperparameter gradient
     // (0 = exact dense-inverse trace). Routed to the GP via applyConfigToGP.
     int hutch_num_probes = 0;

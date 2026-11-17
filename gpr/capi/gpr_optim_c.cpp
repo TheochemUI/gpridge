@@ -1576,6 +1576,61 @@ int gpr_model_set_sigma2(gpr_model_t model, double value)
     GPR_CATCH
 }
 
+int gpr_model_set_rff_features(gpr_model_t model, int n_features,
+                               double force_tol_fraction)
+{
+    GPR_TRY
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!model->initialized) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (n_features == -1) {
+        model->model->enableRFFFeatureSelection(force_tol_fraction);
+    } else if (n_features < 0) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "rff feature count must be -1 (auto), 0, or positive");
+    } else {
+        model->model->setRFFFeaturesRequested(n_features);
+    }
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_model_get_rff_selection(gpr_model_t model, gpr_rff_selection_t* out)
+{
+    GPR_TRY
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!model->initialized || !out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    const gpr::RFFFeatureSelection report =
+        model->model->rffFeatureSelection();
+    out->accepted = report.accepted ? 1 : 0;
+    out->deferred = report.deferred ? 1 : 0;
+    out->automatic = model->model->rffFeatureSelectionAuto() ? 1 : 0;
+    out->features = report.features;
+    out->start_features = report.start_features;
+    out->limit_features = report.limit_features;
+    out->fit_geometries = report.fit_geometries;
+    out->holdout_geometries = report.holdout_geometries;
+    out->full_geometries = report.full_geometries;
+    out->cartesian_dimension = report.cartesian_dimension;
+    out->joint_rows = report.joint_rows;
+    out->force_tol_fraction = report.force_tol_fraction;
+    out->force_convergence_tolerance = report.force_convergence_tolerance;
+    out->energy_tolerance = report.energy_tolerance;
+    out->force_tolerance = report.force_tolerance;
+    out->energy_noise = report.energy_noise;
+    out->gradient_noise = report.gradient_noise;
+    out->max_energy_error = report.max_energy_error;
+    out->max_force_error = report.max_force_error;
+    out->max_energy_oracle_error = report.max_energy_oracle_error;
+    out->max_force_oracle_error = report.max_force_oracle_error;
+    out->exact_energy_oracle_error = report.exact_energy_oracle_error;
+    out->exact_force_oracle_error = report.exact_force_oracle_error;
+    out->exact_gram_bytes = static_cast<long long>(report.exact_gram_bytes);
+    out->memory_cap_bytes = static_cast<long long>(report.memory_cap_bytes);
+    out->full_gram_bytes = static_cast<long long>(report.full_gram_bytes);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
 int gpr_model_get_jitter(gpr_model_t model, double* out)
 {
     GPR_TRY
@@ -2118,6 +2173,9 @@ static void apply_c_neb_config(const gpr_neb_config_t* config,
     neb_cfg.use_zbl_prior_mean = (config->use_zbl_prior_mean != 0);
     neb_cfg.use_ff_prior_mean = (config->use_ff_prior_mean != 0);
     neb_cfg.rff_features = config->rff_features;
+    /* The C struct has no fraction field. -1 selects with the derived
+     * fraction; a fixed count ignores the fraction. */
+    neb_cfg.rff_force_tol_fraction = 0.0;
     neb_cfg.scalapack_block_size = config->scalapack_block_size;
     neb_cfg.scalapack_nprow = config->scalapack_nprow;
     neb_cfg.hyperparameter_mode =

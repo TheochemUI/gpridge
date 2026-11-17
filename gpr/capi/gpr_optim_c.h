@@ -56,7 +56,7 @@ extern "C" {
 
 /** ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 8
+#define GPR_C_ABI_MINOR 9
 
 /** Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -549,7 +549,8 @@ typedef struct {
     int use_psis_deterministic; /**< Axial-grid sampler. Default: 1 */
     int use_delta_method;       /**< INLA-Delta variance. Default: 0 */
     int use_zbl_prior_mean;     /**< Residual ZBL GP prior mean. Default: 0 */
-    int rff_features;           /**< 0=off, >0 enables RFF. Default: 0 */
+    int rff_features;           /**< 0=off, >0 fixed count, -1 selects the count
+                                     by held-out validation. Default: 0 */
     gpr_hyperparameter_mode_t hyperparameter_mode; /**< Default: GPR_HOPT_SCG */
     gpr_hyperparameter_objective_t
         hyperparameter_objective; /**< Default: GPR_HOBJ_NLML */
@@ -913,6 +914,50 @@ int gpr_model_get_sigma2(gpr_model_t model, double* out);
 /** Set a positive finite physical output-noise variance and refresh a trained
  *  model's noise-dependent posterior state. */
 int gpr_model_set_sigma2(gpr_model_t model, double value);
+
+/**
+ * Held-out random-feature selection (ABI 1.9).
+ *
+ * `n_features` > 0 installs a fixed count and clears automatic selection.
+ * `n_features` == 0 turns the random-feature model off. `n_features` == -1
+ * turns automatic selection on. `force_tol_fraction` is used only for -1:
+ * 0 derives the fraction from the gradient noise, and any other value must
+ * lie in [0, 1). The selection itself runs on the next train or update.
+ */
+typedef struct gpr_rff_selection {
+    int accepted; /**< 1 when a count was accepted. */
+    int deferred; /**< 1 when fewer than two geometries deferred selection. */
+    int automatic; /**< 1 when automatic selection is enabled. */
+    int features; /**< Accepted count, otherwise 0. */
+    int start_features;
+    int limit_features;
+    int fit_geometries;
+    int holdout_geometries;
+    int full_geometries;
+    int cartesian_dimension;
+    int joint_rows;
+    double force_tol_fraction;
+    double force_convergence_tolerance;
+    double energy_tolerance;
+    double force_tolerance;
+    double energy_noise;
+    double gradient_noise;
+    double max_energy_error; /**< RFF posterior vs exact posterior, eV. */
+    double max_force_error;  /**< RFF posterior vs exact posterior, eV/A. */
+    double max_energy_oracle_error; /**< RFF vs held-out energy, eV. */
+    double max_force_oracle_error;  /**< RFF vs held-out force, eV/A. */
+    double exact_energy_oracle_error;
+    double exact_force_oracle_error;
+    long long exact_gram_bytes;
+    long long memory_cap_bytes;
+    long long full_gram_bytes;
+} gpr_rff_selection_t;
+
+int gpr_model_set_rff_features(gpr_model_t model, int n_features,
+                               double force_tol_fraction);
+
+/** Copy the stored selection. Before a train this is the empty report. */
+int gpr_model_get_rff_selection(gpr_model_t model, gpr_rff_selection_t* out);
 
 /** Get the initialized model's numerical diagonal jitter variance. */
 int gpr_model_get_jitter(gpr_model_t model, double* out);
