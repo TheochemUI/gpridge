@@ -28,7 +28,7 @@ module gpr_optim
 
   !> C ABI version this module was written against (gpr_optim_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 9
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 11
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -43,6 +43,7 @@ module gpr_optim
   integer(c_int), parameter, public :: GPR_DIMER_STOP_ORACLE_BUDGET          = 9
   integer(c_int), parameter, public :: GPR_DIMER_STOP_INVALID_PARAMETERS     = 10
   integer(c_int), parameter, public :: GPR_DIMER_STOP_MEASURED_INDEX_ZERO    = 11
+  integer(c_int), parameter, public :: GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP = 12
 
   ! How a NEB converged (gpr_neb_status_t)
   integer(c_int), parameter, public :: GPR_NEB_NOT_CONVERGED     = 0
@@ -162,43 +163,58 @@ module gpr_optim
       type(c_ptr), value :: atoms
     end function
 
-    integer(c_int) function c_gpr_model_train(model, R, E, G, n_obs, n_coords) &
-        bind(C, name='gpr_model_train')
-      import :: c_ptr, c_int, c_double
+    ! Extent-checked entry points (ABI 1.11): every buffer comes with its
+    ! length in doubles, and the C layer refuses a call that would pass it.
+    integer(c_int) function c_gpr_model_train_checked(model, R, R_len, E, &
+        E_len, G, G_len, n_obs, n_coords) &
+        bind(C, name='gpr_model_train_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
       type(c_ptr), value :: model
       real(c_double), intent(in) :: R(*)
+      integer(c_size_t), value :: R_len
       real(c_double), intent(in) :: E(*)
+      integer(c_size_t), value :: E_len
       real(c_double), intent(in) :: G(*)
+      integer(c_size_t), value :: G_len
       integer(c_int), value :: n_obs, n_coords
     end function
 
-    integer(c_int) function c_gpr_model_update(model, R, E, G, n_new, n_coords) &
-        bind(C, name='gpr_model_update')
-      import :: c_ptr, c_int, c_double
+    integer(c_int) function c_gpr_model_update_checked(model, R, R_len, E, &
+        E_len, G, G_len, n_new, n_coords) &
+        bind(C, name='gpr_model_update_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
       type(c_ptr), value :: model
       real(c_double), intent(in) :: R(*)
+      integer(c_size_t), value :: R_len
       real(c_double), intent(in) :: E(*)
+      integer(c_size_t), value :: E_len
       real(c_double), intent(in) :: G(*)
+      integer(c_size_t), value :: G_len
       integer(c_int), value :: n_new, n_coords
     end function
 
-    integer(c_int) function c_gpr_model_predict(model, R_q, E, G, n_coords) &
-        bind(C, name='gpr_model_predict')
-      import :: c_ptr, c_int, c_double
+    integer(c_int) function c_gpr_model_predict_checked(model, R_q, R_len, &
+        E, G, G_len, n_coords) bind(C, name='gpr_model_predict_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
       type(c_ptr), value :: model
       real(c_double), intent(in) :: R_q(*)
+      integer(c_size_t), value :: R_len
       real(c_double), intent(out) :: E
       real(c_double), intent(out) :: G(*)
+      integer(c_size_t), value :: G_len
       integer(c_int), value :: n_coords
     end function
 
-    integer(c_int) function c_gpr_model_predict_variance(model, R_q, vE, vG, n_coords) &
-        bind(C, name='gpr_model_predict_variance')
-      import :: c_ptr, c_int, c_double
+    integer(c_int) function c_gpr_model_predict_variance_checked(model, R_q, &
+        R_len, vE, vG, vG_len, n_coords) &
+        bind(C, name='gpr_model_predict_variance_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
       type(c_ptr), value :: model
       real(c_double), intent(in) :: R_q(*)
+      integer(c_size_t), value :: R_len
       real(c_double), intent(out) :: vE
       real(c_double), intent(out) :: vG(*)
+      integer(c_size_t), value :: vG_len
       integer(c_int), value :: n_coords
     end function
 
@@ -523,9 +539,10 @@ module gpr_optim
   end type
 
   !> Outcome of a dimer search (gpr_dimer_report_t). Two fields are
-  !> inputs: max_oracle_calls, a budget of oracle calls with 0 for none,
-  !> and certificate_step, the Cartesian displacement of the stencil that
-  !> certifies the stopped midpoint, with 0 for no certificate.
+  !> inputs: max_oracle_calls, a budget of oracle calls that is never
+  !> exceeded, with 0 for none, and certificate_step, the Cartesian
+  !> displacement of the stencil that certifies the stopped midpoint, with
+  !> 0 for the library step.
   type, public, bind(C) :: DimerReport
     integer(c_size_t) :: struct_size = 0
     integer(c_int) :: converged = 0
@@ -538,13 +555,13 @@ module gpr_optim
     integer(c_int) :: max_oracle_calls = 0
     !> E_saddle + energy_zero_level is the absolute saddle energy.
     real(c_double) :: energy_zero_level = 0.0d0
-    !> Input: displacement of the certificate stencil; 0 measures nothing
-    !> and the search returns at the force stop.
+    !> Input: displacement of the certificate stencil; 0 selects the
+    !> library step.
     real(c_double) :: certificate_step = 0.0d0
-    !> Oracle evaluations the requested certificate spent; not part of
+    !> Oracle evaluations the certificate spent; not part of
     !> n_force_calls.
     integer(c_long) :: n_certificate_calls = 0
-    !> 1 when the requested certificate found one negative mode.
+    !> 1 when the certificate found one negative mode.
     integer(c_int) :: certified = 0
   end type
 
@@ -699,17 +716,18 @@ module gpr_optim
       type(c_ptr), value :: user_data
     end subroutine
 
-    !> gpr_force_fn: energy and forces of n_atoms atoms. variance and box
-    !> may be C_NULL_PTR. A failed evaluation sets a non-finite energy.
+    !> gpr_force_fn: energy and forces of n_atoms atoms. energy_noise_rms
+    !> (a standard deviation in eV) and box may be C_NULL_PTR. A failed
+    !> evaluation sets a non-finite energy.
     subroutine gpr_force_interface(n_atoms, positions, atomic_nrs, forces, &
-        energy, variance, box, user_data) bind(C)
+        energy, energy_noise_rms, box, user_data) bind(C)
       import :: c_long, c_int, c_double, c_ptr
       integer(c_long), value :: n_atoms
       real(c_double), intent(in) :: positions(3 * n_atoms)
       integer(c_int), intent(in) :: atomic_nrs(n_atoms)
       real(c_double), intent(out) :: forces(3 * n_atoms)
       real(c_double), intent(out) :: energy
-      type(c_ptr), value :: variance, box, user_data
+      type(c_ptr), value :: energy_noise_rms, box, user_data
     end subroutine
   end interface
 
@@ -955,22 +973,29 @@ module gpr_optim
       type(c_ptr), value :: model
     end function
 
-    integer(c_int) function c_gpr_model_predict_full(model, R_q, E, G, vE, &
-        vG, n_coords) bind(C, name='gpr_model_predict_full')
-      import :: c_ptr, c_int, c_double
+    integer(c_int) function c_gpr_model_predict_full_checked(model, R_q, &
+        R_len, E, G, G_len, vE, vG, vG_len, n_coords) &
+        bind(C, name='gpr_model_predict_full_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
       type(c_ptr), value :: model
       real(c_double), intent(in) :: R_q(*)
+      integer(c_size_t), value :: R_len
       real(c_double) :: E, G(*), vE, vG(*)
+      integer(c_size_t), value :: G_len, vG_len
       integer(c_int), value :: n_coords
     end function
 
-    integer(c_int) function c_gpr_model_predict_batch(model, R_q, E, G, vE, &
-        vG, n_queries, n_coords) bind(C, name='gpr_model_predict_batch')
-      import :: c_ptr, c_int, c_double
+    integer(c_int) function c_gpr_model_predict_batch_checked(model, R_q, &
+        R_len, E, E_len, G, G_len, vE, vE_len, vG, vG_len, n_queries, &
+        n_coords) bind(C, name='gpr_model_predict_batch_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
       type(c_ptr), value :: model
       real(c_double), intent(in) :: R_q(*)
+      integer(c_size_t), value :: R_len
       real(c_double) :: E(*), G(*)
+      integer(c_size_t), value :: E_len, G_len
       type(c_ptr), value :: vE, vG
+      integer(c_size_t), value :: vE_len, vG_len
       integer(c_int), value :: n_queries, n_coords
     end function
 
@@ -1370,59 +1395,66 @@ contains
     if (present(ierr)) ierr = int(rc)
   end subroutine
 
-  !> Train model on observations
+  !> Train model on observations. R and G hold n_obs * n_coords values, E
+  !> holds n_obs; a shorter array is refused with GPR_ERR_INVALID_ARG.
   subroutine gpmodel_train(self, R, E, G, n_obs, n_coords, ierr)
     class(GPModel), intent(inout) :: self
-    real(c_double), intent(in) :: R(*), E(*), G(*)
+    real(c_double), intent(in), contiguous :: R(:), E(:), G(:)
     integer, intent(in) :: n_obs, n_coords
     integer, intent(out), optional :: ierr
     integer(c_int) :: rc
 
-    rc = c_gpr_model_train(self%handle, R, E, G, &
-        int(n_obs, c_int), int(n_coords, c_int))
+    rc = c_gpr_model_train_checked(self%handle, &
+        R, size(R, kind=c_size_t), E, size(E, kind=c_size_t), &
+        G, size(G, kind=c_size_t), int(n_obs, c_int), int(n_coords, c_int))
     if (present(ierr)) ierr = int(rc)
   end subroutine
 
-  !> Add observations and retrain
+  !> Add observations and retrain. The array extents are checked as in train.
   subroutine gpmodel_update(self, R, E, G, n_new, n_coords, ierr)
     class(GPModel), intent(inout) :: self
-    real(c_double), intent(in) :: R(*), E(*), G(*)
+    real(c_double), intent(in), contiguous :: R(:), E(:), G(:)
     integer, intent(in) :: n_new, n_coords
     integer, intent(out), optional :: ierr
     integer(c_int) :: rc
 
-    rc = c_gpr_model_update(self%handle, R, E, G, &
-        int(n_new, c_int), int(n_coords, c_int))
+    rc = c_gpr_model_update_checked(self%handle, &
+        R, size(R, kind=c_size_t), E, size(E, kind=c_size_t), &
+        G, size(G, kind=c_size_t), int(n_new, c_int), int(n_coords, c_int))
     if (present(ierr)) ierr = int(rc)
   end subroutine
 
-  !> Predict energy and gradient at a query point
+  !> Predict energy and gradient at a query point. R_query and G_out hold
+  !> n_coords values.
   subroutine gpmodel_predict(self, R_query, E_out, G_out, n_coords, ierr)
     class(GPModel), intent(inout) :: self
-    real(c_double), intent(in) :: R_query(*)
+    real(c_double), intent(in), contiguous :: R_query(:)
     real(c_double), intent(out) :: E_out
-    real(c_double), intent(out) :: G_out(*)
+    real(c_double), intent(out), contiguous :: G_out(:)
     integer, intent(in) :: n_coords
     integer, intent(out), optional :: ierr
     integer(c_int) :: rc
 
-    rc = c_gpr_model_predict(self%handle, R_query, E_out, G_out, &
-        int(n_coords, c_int))
+    rc = c_gpr_model_predict_checked(self%handle, &
+        R_query, size(R_query, kind=c_size_t), E_out, &
+        G_out, size(G_out, kind=c_size_t), int(n_coords, c_int))
     if (present(ierr)) ierr = int(rc)
   end subroutine
 
-  !> Predict variance at a query point
+  !> Predict variance at a query point. R_query and var_G hold n_coords
+  !> values.
   subroutine gpmodel_predict_variance(self, R_query, var_E, var_G, n_coords, ierr)
     class(GPModel), intent(inout) :: self
-    real(c_double), intent(in) :: R_query(*)
+    real(c_double), intent(in), contiguous :: R_query(:)
     real(c_double), intent(out) :: var_E
-    real(c_double), intent(out) :: var_G(*)
+    real(c_double), intent(out), contiguous :: var_G(:)
     integer, intent(in) :: n_coords
     integer, intent(out), optional :: ierr
     integer(c_int) :: rc
 
-    rc = c_gpr_model_predict_variance(self%handle, R_query, var_E, var_G, &
-        int(n_coords, c_int))
+    rc = c_gpr_model_predict_variance_checked(self%handle, &
+        R_query, size(R_query, kind=c_size_t), var_E, &
+        var_G, size(var_G, kind=c_size_t), int(n_coords, c_int))
     if (present(ierr)) ierr = int(rc)
   end subroutine
 
@@ -1431,14 +1463,17 @@ contains
   subroutine gpmodel_predict_full(self, R_query, E_out, G_out, var_E, var_G, &
       n_coords, ierr)
     class(GPModel), intent(inout) :: self
-    real(c_double), intent(in) :: R_query(*)
-    real(c_double) :: E_out, G_out(*), var_E, var_G(*)
+    real(c_double), intent(in), contiguous :: R_query(:)
+    real(c_double) :: E_out, var_E
+    real(c_double), contiguous :: G_out(:), var_G(:)
     integer, intent(in) :: n_coords
     integer, intent(out), optional :: ierr
     integer(c_int) :: rc
 
-    rc = c_gpr_model_predict_full(self%handle, R_query, E_out, G_out, var_E, &
-        var_G, int(n_coords, c_int))
+    rc = c_gpr_model_predict_full_checked(self%handle, &
+        R_query, size(R_query, kind=c_size_t), E_out, &
+        G_out, size(G_out, kind=c_size_t), var_E, &
+        var_G, size(var_G, kind=c_size_t), int(n_coords, c_int))
     if (present(ierr)) ierr = int(rc)
   end subroutine
 
@@ -1447,29 +1482,33 @@ contains
   subroutine gpmodel_predict_batch(self, R_queries, E_out, G_out, n_queries, &
       n_coords, ierr, var_E, var_G)
     class(GPModel), intent(inout) :: self
-    real(c_double), intent(in) :: R_queries(*)
-    real(c_double) :: E_out(*), G_out(*)
+    real(c_double), intent(in), contiguous :: R_queries(:)
+    real(c_double), contiguous :: E_out(:), G_out(:)
     integer, intent(in) :: n_queries, n_coords
     integer, intent(out), optional :: ierr
     real(c_double), intent(inout), optional, target, contiguous :: var_E(:)
     real(c_double), intent(inout), optional, target, contiguous :: var_G(:)
     type(c_ptr) :: pvE, pvG
+    integer(c_size_t) :: nvE, nvG
     integer(c_int) :: rc
 
     pvE = c_null_ptr
     pvG = c_null_ptr
-    rc = GPR_SUCCESS
+    nvE = 0_c_size_t
+    nvG = 0_c_size_t
     if (present(var_E)) then
-      if (size(var_E) < n_queries) rc = GPR_ERR_INVALID_ARG
       pvE = c_loc(var_E)
+      nvE = size(var_E, kind=c_size_t)
     end if
     if (present(var_G)) then
-      if (size(var_G) < n_queries * n_coords) rc = GPR_ERR_INVALID_ARG
       pvG = c_loc(var_G)
+      nvG = size(var_G, kind=c_size_t)
     end if
-    if (rc == GPR_SUCCESS) rc = c_gpr_model_predict_batch(self%handle, &
-        R_queries, E_out, G_out, pvE, pvG, int(n_queries, c_int), &
-        int(n_coords, c_int))
+    rc = c_gpr_model_predict_batch_checked(self%handle, &
+        R_queries, size(R_queries, kind=c_size_t), &
+        E_out, size(E_out, kind=c_size_t), &
+        G_out, size(G_out, kind=c_size_t), pvE, nvE, pvG, nvG, &
+        int(n_queries, c_int), int(n_coords, c_int))
     if (present(ierr)) ierr = int(rc)
   end subroutine
 
@@ -1487,26 +1526,35 @@ contains
     n = int(c_gpr_model_n_lengthscales(self%handle))
   end function
 
-  !> Get lengthscale values
+  !> Get lengthscale values. out must hold n_lengthscales() values; a
+  !> shorter array is refused with GPR_ERR_INVALID_ARG.
   subroutine gpmodel_get_lengthscales(self, out, ierr)
     class(GPModel), intent(in) :: self
-    real(c_double), intent(out) :: out(*)
+    real(c_double), intent(out), contiguous :: out(:)
     integer, intent(out), optional :: ierr
     integer(c_int) :: rc
 
-    rc = c_gpr_model_get_lengthscales(self%handle, out)
+    if (size(out) < c_gpr_model_n_lengthscales(self%handle)) then
+      rc = GPR_ERR_INVALID_ARG
+    else
+      rc = c_gpr_model_get_lengthscales(self%handle, out)
+    end if
     if (present(ierr)) ierr = int(rc)
   end subroutine
 
-  !> Set lengthscale values
+  !> Set lengthscale values. values must hold n values.
   subroutine gpmodel_set_lengthscales(self, values, n, ierr)
     class(GPModel), intent(inout) :: self
-    real(c_double), intent(in) :: values(*)
+    real(c_double), intent(in), contiguous :: values(:)
     integer, intent(in) :: n
     integer, intent(out), optional :: ierr
     integer(c_int) :: rc
 
-    rc = c_gpr_model_set_lengthscales(self%handle, values, int(n, c_int))
+    if (n < 0 .or. size(values) < n) then
+      rc = GPR_ERR_INVALID_ARG
+    else
+      rc = c_gpr_model_set_lengthscales(self%handle, values, int(n, c_int))
+    end if
     if (present(ierr)) ierr = int(rc)
   end subroutine
 
@@ -1690,12 +1738,16 @@ contains
   subroutine neb_image_positions(self, idx, positions, n_coords, ierr)
     class(NEBResult), intent(in) :: self
     integer, intent(in) :: idx, n_coords
-    real(c_double), intent(out) :: positions(*)
+    real(c_double), intent(out), contiguous :: positions(:)
     integer, intent(out), optional :: ierr
     integer(c_int) :: rc
 
-    rc = c_gpr_neb_result_image_positions(self%handle, int(idx, c_int), &
-        positions, int(n_coords, c_int))
+    if (n_coords < 0 .or. size(positions) < n_coords) then
+      rc = GPR_ERR_INVALID_ARG
+    else
+      rc = c_gpr_neb_result_image_positions(self%handle, int(idx, c_int), &
+          positions, int(n_coords, c_int))
+    end if
     if (present(ierr)) ierr = int(rc)
   end subroutine
 
@@ -1797,16 +1849,21 @@ contains
 
   !> Lennard-Jones energy and gradient
   subroutine gpr_lj_energy(x, n_atoms, epsilon, sigma, energy, gradient, ierr)
-    real(c_double), intent(in) :: x(*)
+    real(c_double), intent(in), contiguous :: x(:)
     integer, intent(in) :: n_atoms
     real(c_double), intent(in) :: epsilon, sigma
     real(c_double), intent(out) :: energy
-    real(c_double), intent(out) :: gradient(*)
+    real(c_double), intent(out), contiguous :: gradient(:)
     integer, intent(out), optional :: ierr
     integer(c_int) :: rc
 
-    rc = c_gpr_potential_lj(x, int(n_atoms, c_int), epsilon, sigma, &
-        energy, gradient)
+    if (n_atoms < 1 .or. size(x) < 3 * n_atoms .or. &
+        size(gradient) < 3 * n_atoms) then
+      rc = GPR_ERR_INVALID_ARG
+    else
+      rc = c_gpr_potential_lj(x, int(n_atoms, c_int), epsilon, sigma, &
+          energy, gradient)
+    end if
     if (present(ierr)) ierr = int(rc)
   end subroutine
 
@@ -2553,8 +2610,10 @@ contains
     call report_status(rc, stat, errmsg)
   end subroutine
 
-  !> GP-accelerated minimization from R_init. The first failed oracle
-  !> evaluation ends the run with GPR_ERR_ORACLE.
+  !> GP-accelerated minimization from R_init. R_final, E_final and G_final
+  !> are an oracle evaluation; converged is true when its gradient norm is
+  !> below conv_tol. The first failed oracle evaluation ends the run with
+  !> GPR_ERR_ORACLE.
   subroutine gpr_minimize(oracle, R_init, atoms, config, R_final, E_final, &
       converged, n_oracle_calls, stat, errmsg, G_final, user_data)
     procedure(gpr_oracle_interface) :: oracle

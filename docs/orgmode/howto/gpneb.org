@@ -226,7 +226,8 @@ forces in eV/Angstrom. =GPNEB.from_endpoints= builds the band with seven
 intermediate images and an IDPP interpolation; pass =path_method= to change the
 interpolation. To start from your own band, call =GPNEB(images, oracle=..., gp=...)=
 with at least three images and fill the intermediate ones with
-=interpolate=; its =use_idpp= argument is stored and not used by the search.
+=interpolate=; with =use_idpp=True=, the default, =interpolate()= builds an IDPP
+path, and with =use_idpp=False= a linear one.
 =run= returns whether the band converged. The result is on =converged=,
 =barrier_eV=, =oracle_calls=, =oracle_calls_to_convergence= and
 =max_energy_image=. The values in the =GaussianProcess= call are ones the

@@ -31,13 +31,23 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
     std::vector<double> train_E;
     std::vector<Eigen::VectorXd> train_G;
 
+    // Every attempted evaluation counts toward max_oracle_calls, finite or
+    // not, and no evaluation is started once the budget is spent.
+    const auto budget_allows = [&]() {
+        return config.max_oracle_calls <= 0 ||
+               result.oracle_calls < config.max_oracle_calls;
+    };
+    const auto measure = [&](const Eigen::VectorXd& x) {
+        ++result.oracle_calls;
+        return oracle(x);
+    };
+
     // Step 1: Initial oracle evaluations
-    auto [e_init, g_init] = oracle(x_init);
+    auto [e_init, g_init] = measure(x_init);
     train_R.push_back(x_init);
     train_E.push_back(e_init);
     train_G.push_back(g_init);
     result.energy_trajectory.push_back(e_init);
-    result.oracle_calls = 1;
     result.e_final = e_init;
     result.g_final = g_init;
     double best_observed_energy = e_init;
@@ -48,16 +58,16 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
     std::mt19937 rng(config.seed);
     std::uniform_real_distribution<double> dist(-0.5, 0.5);
     for (int k = 0; k < config.n_initial_perturb; ++k) {
+        if (!budget_allows()) break;
         Eigen::VectorXd x_p = x_init;
         for (int i = 0; i < d; ++i) {
             x_p(i) += dist(rng) * config.perturb_scale;
         }
-        auto [e_p, g_p] = oracle(x_p);
+        auto [e_p, g_p] = measure(x_p);
         if (std::isfinite(e_p)) {
             train_R.push_back(x_p);
             train_E.push_back(e_p);
             train_G.push_back(g_p);
-            result.oracle_calls++;
             if (e_p < best_observed_energy) {
                 best_observed_energy = e_p;
                 result.x_final = x_p;
@@ -76,10 +86,8 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
 
     // Step 2: Main outer loop
     for (int outer = 0; outer < config.max_iter; ++outer) {
-        if (config.max_oracle_calls > 0 &&
-            result.oracle_calls >= config.max_oracle_calls) {
+        if (!budget_allows())
             break;
-        }
 
         // Build observation from accumulated data
         // Observation format: R(n_obs, d), E(n_obs, 1), G(n_obs, d)
@@ -132,10 +140,45 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             }
         }
 
-        // Check convergence
+        // The surrogate gradient only proposes a stop. Convergence, x_final,
+        // e_final and g_final are the oracle's values at x_curr; a measured
+        // gradient above the tolerance becomes the step direction.
         if (g_norm < config.conv_tol) {
+            const auto held = std::find_if(
+                train_R.begin(), train_R.end(), [&](const Eigen::VectorXd& x) {
+                    return (x.array() == x_curr.array()).all();
+                });
+            double e_true = 0.0;
+            Eigen::VectorXd g_true;
+            if (held != train_R.end()) {
+                const auto row = std::distance(train_R.begin(), held);
+                e_true = train_E[static_cast<std::size_t>(row)];
+                g_true = train_G[static_cast<std::size_t>(row)];
+            } else {
+                if (!budget_allows()) break;
+                auto measured = measure(x_curr);
+                e_true = measured.first;
+                g_true = measured.second;
+                if (!std::isfinite(e_true) || !g_true.allFinite()) break;
+                train_R.push_back(x_curr);
+                train_E.push_back(e_true);
+                train_G.push_back(g_true);
+                result.energy_trajectory.push_back(e_true);
+                if (e_true <= best_observed_energy) {
+                    best_observed_energy = e_true;
+                    best_observed_x = x_curr;
+                    best_observed_g = g_true;
+                }
+            }
+            if (g_true.norm() < config.conv_tol) {
             result.converged = true;
+                result.x_final = x_curr;
+                result.e_final = e_true;
+                result.g_final = g_true;
             break;
+            }
+            g_pred = g_true;
+            g_norm = g_true.norm();
         }
 
         Eigen::VectorXd x_new = x_curr;
@@ -167,35 +210,29 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         const double trusted_inner_radius = 0.95 * config.trust_radius;
         if (min_dist < trusted_inner_radius) {
             x_curr = x_new;
-            Observation accepted_query;
-            accepted_query.R.resize(1, d);
-            accepted_query.R.row(0) = x_curr.transpose();
-            gp.calculatePotentialDispatched(accepted_query);
-            if (std::isfinite(accepted_query.E(0, 0)) &&
-                accepted_query.E(0, 0) < result.e_final) {
-                result.x_final = x_curr;
-                result.e_final = accepted_query.E(0, 0);
-                result.g_final = accepted_query.G.row(0).transpose();
-            }
             continue;
         }
 
-        auto [e_new, g_new] = oracle(x_new);
+        if (!budget_allows()) break;
+
+        auto [e_new, g_new] = measure(x_new);
         train_R.push_back(x_new);
         train_E.push_back(e_new);
         train_G.push_back(g_new);
-        result.oracle_calls++;
         result.energy_trajectory.push_back(e_new);
 
         if (e_new <= best_observed_energy) {
             best_observed_energy = e_new;
             x_curr = x_new;
-            result.x_final = x_new;
-            result.e_final = e_new;
-            result.g_final = g_new;
             best_observed_x = x_new;
             best_observed_g = g_new;
         }
+    }
+
+    if (!result.converged) {
+        result.x_final = best_observed_x;
+        result.e_final = best_observed_energy;
+        result.g_final = best_observed_g;
     }
 
     return result;

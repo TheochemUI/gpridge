@@ -2193,16 +2193,50 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(Option("--rff-features")
                    .argName("N")
                    .handler([&a](std::string_view value) {
-                       if (value == "auto") a.rff_features = -1;
-                       else
-                           a.rff_features =
-                               std::atoi(std::string(value).c_str());
+                       if (value == "auto") {
+                           a.rff_features = -1;
+                           return;
+                       }
+                       const std::string text(value);
+                       std::size_t pos = 0;
+                       int parsed = 0;
+                       try {
+                           parsed = std::stoi(text, &pos);
+                       } catch (const std::exception&) {
+                           throw std::invalid_argument(
+                               "--rff-features requires a non-negative "
+                               "integer or auto, got " +
+                               text);
+                       }
+                       if (pos != text.size() || parsed < 0) {
+                           throw std::invalid_argument(
+                               "--rff-features requires a non-negative "
+                               "integer or auto, got " +
+                               text);
+                       }
+                       a.rff_features = parsed;
                    }));
     parser.add(Option("--rff-force-tol-fraction")
                    .argName("FRACTION")
                    .handler([&a](std::string_view value) {
-                       a.rff_force_tol_fraction =
-                           std::atof(std::string(value).c_str());
+                       const std::string text(value);
+                       std::size_t pos = 0;
+                       double parsed = 0.0;
+                       try {
+                           parsed = std::stod(text, &pos);
+                       } catch (const std::exception&) {
+                           throw std::invalid_argument(
+                               "--rff-force-tol-fraction requires a number "
+                               "in [0, 1), got " +
+                               text);
+                       }
+                       if (pos != text.size()) {
+                           throw std::invalid_argument(
+                               "--rff-force-tol-fraction requires a number "
+                               "in [0, 1), got " +
+                               text);
+                       }
+                       a.rff_force_tol_fraction = parsed;
                    }));
     boolOpt("--gp-local-tier", a.gp_local_tier);
 
@@ -2670,6 +2704,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("rff_features", a.rff_features == -1
                              ? std::string("auto")
                              : std::to_string(a.rff_features));
+    add("rff_force_tol_fraction", dstr(a.rff_force_tol_fraction));
     add("gp_local_tier", bstr(a.gp_local_tier));
     add("use_hssvd_solver", bstr(a.use_hssvd_solver));
     add("use_hssvd_objective_contractions",
@@ -3878,6 +3913,10 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.use_psis_deterministic = cli.use_psis_deterministic;
     config.use_delta_method = cli.use_delta_method;
     config.rff_features = cli.rff_features;
+    if (config.rff_features < -1) {
+        std::cerr << "--rff-features must be a non-negative integer or auto\n";
+        std::exit(1);
+    }
     config.rff_force_tol_fraction = cli.rff_force_tol_fraction;
     if (!std::isfinite(config.rff_force_tol_fraction) ||
         config.rff_force_tol_fraction < 0.0 ||

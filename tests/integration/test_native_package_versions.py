@@ -85,14 +85,38 @@ class NativePackageVersionsTest(unittest.TestCase):
         text = path.read_text() + 'version = "4.5.6"\n'
         path.write_text(text)
         errors = self.checker.native_package_errors("2.3.4", write=True)
-        self.assertEqual(errors, ["fpm.toml: expected one package version field, found 2"])
+        self.assertEqual(
+            errors, ["fpm.toml: expected one package version field, found 2"]
+        )
         self.assertEqual(path.read_text(), text)
 
     def test_only_the_owned_version_line_is_exempt_from_stray_copies(self):
         path = self.root / "fpm.toml"
         self.assertTrue(self.checker.allowed_line(path, 'version = "2.3.4"', "2.3.4"))
-        self.assertFalse(self.checker.allowed_line(path, '# version = "2.3.4"', "2.3.4"))
+        self.assertFalse(
+            self.checker.allowed_line(path, '# version = "2.3.4"', "2.3.4")
+        )
         self.assertFalse(self.checker.allowed_line(path, 'version = "1.2.3"', "2.3.4"))
+
+    def test_codemeta_version_is_checked_and_exempt_only_on_version_line(self):
+        codemeta = self.root / "codemeta.json"
+        with patch.object(self.checker, "CODEMETA", codemeta):
+            self.assertEqual(
+                self.checker.codemeta_errors("2.3.4"), ["codemeta.json: missing file"]
+            )
+            codemeta.write_text('{\n  "version": "1.2.3"\n}\n')
+            self.assertEqual(
+                self.checker.codemeta_errors("2.3.4"),
+                ["codemeta.json: version '1.2.3', meson.build has '2.3.4'"],
+            )
+            codemeta.write_text('{\n  "version": "2.3.4"\n}\n')
+            self.assertEqual(self.checker.codemeta_errors("2.3.4"), [])
+        self.assertTrue(
+            self.checker.allowed_line(codemeta, '  "version": "2.3.4",', "2.3.4")
+        )
+        self.assertFalse(
+            self.checker.allowed_line(codemeta, '  "name": "2.3.4",', "2.3.4")
+        )
 
 
 if __name__ == "__main__":

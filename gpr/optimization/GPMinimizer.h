@@ -9,8 +9,9 @@
  * Uses a Gaussian process surrogate to accelerate minimization by reducing
  * the number of expensive oracle (energy/force) evaluations. The surrogate
  * is trained on accumulated observations and used for inner L-BFGS steps.
- * The oracle is called only when the GP variance exceeds a threshold or
- * the step leaves the trust region.
+ * The oracle is called when the step leaves the trust region and when the
+ * surrogate gradient proposes a stop: convergence is decided by the oracle
+ * gradient at the reported point, never by the surrogate.
  *
  * From ChemGP minimize.rs.
  *
@@ -35,9 +36,9 @@ namespace optim {
  */
 struct MinimizationConfig {
     double trust_radius = 0.1;
-    double conv_tol = 5e-3;  // max force convergence
+    double conv_tol = 5e-3;  // oracle gradient norm at the reported point
     int max_iter = 500;
-    int max_oracle_calls = 0;  // 0 = unlimited
+    int max_oracle_calls = 0;  // 0 = unlimited; never exceeded
     int gp_train_iter = 300;
     int n_initial_perturb = 4;
     double perturb_scale = 0.1;
@@ -51,6 +52,10 @@ struct MinimizationConfig {
 
 /**
  * @brief Result of GP-guided minimization.
+ *
+ * x_final, e_final and g_final are oracle values. When converged, they are
+ * the oracle evaluation whose gradient norm is below conv_tol; otherwise
+ * they are the lowest-energy oracle evaluation of the run.
  */
 struct MinimizationResult {
     Eigen::VectorXd x_final;

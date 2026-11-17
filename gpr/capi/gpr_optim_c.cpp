@@ -31,15 +31,15 @@
 #include "../ParameterDefaults.h"
 #include "../auxiliary/MinImage.h"
 #include "../linalg/LinalgThreads.h"
-#include "../linalg/TrainingProduct.h"
 #include "../linalg/TeamFactor.h"
+#include "../linalg/TrainingProduct.h"
 #include "../ml/GaussianProcessRegression.h"
 #include "../ml/PhaseTimers.h"
 #include "../ml/StudentTProcessRegression.h"
 #include "../neb/GPNEB.h"
-#include "../neb/PeriodicBand.h"
 #include "../neb/LazyPotentialOracle.h"
 #include "../neb/OCINEBController.h"
+#include "../neb/PeriodicBand.h"
 #include "../optimization/GPMinimizer.h"
 #include "../potentials/AnalyticalPotentials.h"
 #include "../potentials/AotiPackageIsa.h"
@@ -270,9 +270,9 @@ static pot::PotentialWrapper make_force_wrapper(gpr_force_fn fn,
 {
     return pot::PotentialWrapper(
         [fn, user_data, failed](long N, const double* R, const int* aNrs,
-                                double* F, double* U, double* var,
+                                double* F, double* U, double* energy_noise_rms,
                                 const double* box) {
-            fn(N, R, aNrs, F, U, var, box, user_data);
+            fn(N, R, aNrs, F, U, energy_noise_rms, box, user_data);
             if ((U && !std::isfinite(*U)) || (F && !all_finite(F, 3 * N)))
                 throw_oracle_failure(failed, "non-finite energy or force");
         });
@@ -1119,12 +1119,11 @@ int gpr_model_train(gpr_model_t model, const double* R, const double* E,
         obs.E(i, 0) = E[i];
     obs.G = Eigen::Map<const gpr::FieldMatrixd>(G, n_obs, n_coords);
 
-    model->training_data = obs;
-    model->n_coords = n_coords;
-
     gpr_train_phase_reset();
     model->model->setHyperparameters(obs, model->atoms_config);
     model->model->optimize(obs);
+    model->training_data = std::move(obs);
+    model->n_coords = n_coords;
     model->trained = true;
 
     return GPR_SUCCESS;
@@ -1208,11 +1207,14 @@ int gpr_model_update(gpr_model_t model, const double* R_new,
         new_obs.E(i, 0) = E_new[i];
     new_obs.G = Eigen::Map<const gpr::FieldMatrixd>(G_new, n_new, n_coords);
 
-    model->training_data.append(new_obs);
+    gpr::Observation combined = model->training_data;
+    combined.append(new_obs);
 
-    // Retrain
-    model->model->setHyperparameters(model->training_data, model->atoms_config);
-    model->model->optimize(model->training_data);
+    // Retrain on the staged copy so a refused update leaves training_data
+    // unchanged.
+    model->model->setHyperparameters(combined, model->atoms_config);
+    model->model->optimize(combined);
+    model->training_data = std::move(combined);
 
     return GPR_SUCCESS;
     GPR_CATCH
@@ -1470,6 +1472,117 @@ int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
     GPR_CATCH
 }
 
+// ----------------------------------------------------------------------
+// Extent-checked model entry points (ABI 1.11). Each takes the length of
+// every caller buffer in doubles and refuses a call that would read or
+// write past it, then runs the unchecked entry point.
+// ----------------------------------------------------------------------
+
+// A buffer of `have` doubles that the call reads or writes `need` doubles of.
+// A null pointer is left to the unchecked entry point, which rejects it or
+// treats it as an absent optional output.
+static int check_extent(const char* function, const char* name,
+                        const void* buffer, std::size_t have, long long need)
+{
+    if (buffer == nullptr || need < 0 ||
+        have >= static_cast<unsigned long long>(need)) {
+        return GPR_SUCCESS;
+    }
+    const std::string message =
+        std::string(function) + ": " + name + " holds " +
+        std::to_string(have) + " doubles but the call touches " +
+        std::to_string(need);
+    return fail(GPR_ERR_INVALID_ARG, message.c_str());
+}
+
+static long long extent_product(int rows, int cols)
+{
+    return (rows > 0 && cols > 0) ? static_cast<long long>(rows) * cols : -1;
+}
+
+#define GPR_CHECK_EXTENT(name, buffer, have, need)                         \
+    do {                                                                    \
+        const int extent_status_ =                                          \
+            check_extent(__func__, name, buffer, have, need);               \
+        if (extent_status_ != GPR_SUCCESS) return extent_status_;           \
+    } while (0)
+
+int gpr_model_train_checked(gpr_model_t model, const double* R, size_t R_len,
+                            const double* E, size_t E_len, const double* G,
+                            size_t G_len, int n_obs, int n_coords)
+{
+    const long long grid = extent_product(n_obs, n_coords);
+    GPR_CHECK_EXTENT("R", R, R_len, grid);
+    GPR_CHECK_EXTENT("E", E, E_len, n_obs > 0 ? n_obs : -1);
+    GPR_CHECK_EXTENT("G", G, G_len, grid);
+    return gpr_model_train(model, R, E, G, n_obs, n_coords);
+}
+
+int gpr_model_update_checked(gpr_model_t model, const double* R_new,
+                             size_t R_len, const double* E_new, size_t E_len,
+                             const double* G_new, size_t G_len, int n_new,
+                             int n_coords)
+{
+    const long long grid = extent_product(n_new, n_coords);
+    GPR_CHECK_EXTENT("R_new", R_new, R_len, grid);
+    GPR_CHECK_EXTENT("E_new", E_new, E_len, n_new > 0 ? n_new : -1);
+    GPR_CHECK_EXTENT("G_new", G_new, G_len, grid);
+    return gpr_model_update(model, R_new, E_new, G_new, n_new, n_coords);
+}
+
+int gpr_model_predict_checked(gpr_model_t model, const double* R_query,
+                              size_t R_len, double* E_out, double* G_out,
+                              size_t G_len, int n_coords)
+{
+    GPR_CHECK_EXTENT("R_query", R_query, R_len, n_coords > 0 ? n_coords : -1);
+    GPR_CHECK_EXTENT("G_out", G_out, G_len, n_coords > 0 ? n_coords : -1);
+    return gpr_model_predict(model, R_query, E_out, G_out, n_coords);
+}
+
+int gpr_model_predict_variance_checked(gpr_model_t model,
+                                       const double* R_query, size_t R_len,
+                                       double* var_E_out, double* var_G_out,
+                                       size_t var_G_len, int n_coords)
+{
+    GPR_CHECK_EXTENT("R_query", R_query, R_len, n_coords > 0 ? n_coords : -1);
+    GPR_CHECK_EXTENT("var_G_out", var_G_out, var_G_len,
+                     n_coords > 0 ? n_coords : -1);
+    return gpr_model_predict_variance(model, R_query, var_E_out, var_G_out,
+                                      n_coords);
+}
+
+int gpr_model_predict_full_checked(gpr_model_t model, const double* R_query,
+                                   size_t R_len, double* E_out, double* G_out,
+                                   size_t G_len, double* var_E_out,
+                                   double* var_G_out, size_t var_G_len,
+                                   int n_coords)
+{
+    GPR_CHECK_EXTENT("R_query", R_query, R_len, n_coords > 0 ? n_coords : -1);
+    GPR_CHECK_EXTENT("G_out", G_out, G_len, n_coords > 0 ? n_coords : -1);
+    GPR_CHECK_EXTENT("var_G_out", var_G_out, var_G_len,
+                     n_coords > 0 ? n_coords : -1);
+    return gpr_model_predict_full(model, R_query, E_out, G_out, var_E_out,
+                                  var_G_out, n_coords);
+}
+
+int gpr_model_predict_batch_checked(gpr_model_t model, const double* R_queries,
+                                    size_t R_len, double* E_out, size_t E_len,
+                                    double* G_out, size_t G_len,
+                                    double* var_E_out, size_t var_E_len,
+                                    double* var_G_out, size_t var_G_len,
+                                    int n_queries, int n_coords)
+{
+    const long long grid = extent_product(n_queries, n_coords);
+    const long long rows = n_queries > 0 ? n_queries : -1;
+    GPR_CHECK_EXTENT("R_queries", R_queries, R_len, grid);
+    GPR_CHECK_EXTENT("E_out", E_out, E_len, rows);
+    GPR_CHECK_EXTENT("G_out", G_out, G_len, grid);
+    GPR_CHECK_EXTENT("var_E_out", var_E_out, var_E_len, rows);
+    GPR_CHECK_EXTENT("var_G_out", var_G_out, var_G_len, grid);
+    return gpr_model_predict_batch(model, R_queries, E_out, G_out, var_E_out,
+                                   var_G_out, n_queries, n_coords);
+}
+
 // ======================================================================
 // Section 7: Hyperparameter Access
 // ======================================================================
@@ -1582,6 +1695,10 @@ int gpr_model_set_rff_features(gpr_model_t model, int n_features,
     GPR_TRY
     if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
     if (!model->initialized) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (model->type == GPR_MODEL_TP && n_features != 0) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "rff features are only supported for GP models");
+    }
     if (n_features == -1) {
         model->model->enableRFFFeatureSelection(force_tol_fraction);
     } else if (n_features < 0) {
@@ -1731,7 +1848,7 @@ void gpr_potential_destroy(gpr_potential_t pot)
 
 int gpr_potential_force(gpr_potential_t pot, long n_atoms, const double* R,
                         const int* atomic_nrs, double* F, double* energy,
-                        double* variance, const double* box)
+                        double* energy_noise_rms, const double* box)
 {
     GPR_TRY
     if (!pot) return fail(GPR_ERR_NULL_HANDLE, "null potential handle");
@@ -1741,7 +1858,8 @@ int gpr_potential_force(gpr_potential_t pot, long n_atoms, const double* R,
                     "atomic_nrs, F, energy and box");
     }
     run_search(pot->failed, [&] {
-        pot->wrapper.force(n_atoms, R, atomic_nrs, F, energy, variance, box);
+        pot->wrapper.force(n_atoms, R, atomic_nrs, F, energy, energy_noise_rms,
+                           box);
     });
     return GPR_SUCCESS;
     GPR_CATCH
@@ -1800,6 +1918,8 @@ static gpr_dimer_stop_t dimer_stop(atmd::DimerRelaxationTerminationReason r)
             return GPR_DIMER_STOP_ORACLE_BUDGET;
         case R::InvalidParameters:
             return GPR_DIMER_STOP_INVALID_PARAMETERS;
+        case R::UncertifiedForceStop:
+            return GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP;
         case R::Unspecified:
             break;
     }
@@ -1954,21 +2074,16 @@ static int gpr_dimer_search_impl(pot::PotentialWrapper wrapper,
     }
     if (report.max_oracle_calls > 0)
         dimer.setMaxOracleCalls(report.max_oracle_calls);
+    // A force stop is a saddle only when its index stencil measures one
+    // negative mode. A positive certificate_step sets the stencil's
+    // displacement; 0 keeps the library step.
+    if(
+        std::isfinite(report.certificate_step) && report.certificate_step > 0.0)
+        dimer.setForceStopCertificateStep(report.certificate_step);
 
     dimer.execute(wrapper);
-
-    // The index certificate is spent on request only: a positive
-    // certificate_step asks for it. Without one the search returns the
-    // midpoint its force loop stopped on.
-    const bool certificate_requested =
-        std::isfinite(report.certificate_step) && report.certificate_step > 0.0;
-    int certificate_calls = 0;
-    bool force_stop_certified = false;
-    if (certificate_requested && dimer.getConverged() &&
-        dimer.getFinalForceNormForConvergence() < dimer.getConvergenceForce()) {
-        force_stop_certified = dimer.certifyStoppedForce(
-            wrapper, report.certificate_step, certificate_calls);
-    }
+    const
+    int certificate_calls = dimer.getForceStopCertificateCalls();
 
     const auto reason = dimer.getRelaxationTerminationReason();
     if (reason ==
@@ -2015,16 +2130,15 @@ static int gpr_dimer_search_impl(pot::PotentialWrapper wrapper,
         }
     }
 
-    report.converged = dimer.getConverged() &&
-                               (!certificate_requested || force_stop_certified)
+    report.converged = dimer.getConverged()
                            ? 1
                            : 0;
     report.stop = dimer_stop(reason);
     report.curvature = dimer.getFinalCurvature();
     report.final_force_norm = dimer.getFinalForceNormForConvergence();
-    report.n_force_calls = static_cast<long>(dimer.getTotalForceCalls());
+    report.n_force_calls = static_cast<long>(dimer.getTotalForceCalls()) - certificate_calls;
     report.n_certificate_calls = certificate_calls;
-    report.certified = force_stop_certified ? 1 : 0;
+    report.certified = dimer.getForceStopCertified() ? 1 : 0;
     report.n_gp_calls = static_cast<long>(dimer.getTotalGPRForceCalls());
     report.n_iterations = static_cast<long>(dimer.getIterations());
     const auto zero_level = dimer.getEnergyZeroLevel();
@@ -2172,6 +2286,10 @@ static void apply_c_neb_config(const gpr_neb_config_t* config,
     neb_cfg.use_delta_method = (config->use_delta_method != 0);
     neb_cfg.use_zbl_prior_mean = (config->use_zbl_prior_mean != 0);
     neb_cfg.use_ff_prior_mean = (config->use_ff_prior_mean != 0);
+    if (config->rff_features < -1) {
+        throw std::invalid_argument(
+            "rff feature count must be -1 (auto), 0, or positive");
+    }
     neb_cfg.rff_features = config->rff_features;
     /* The C struct has no fraction field. -1 selects with the derived
      * fraction; a fixed count ignores the fraction. */
