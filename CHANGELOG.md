@@ -12,6 +12,10 @@ changelog management.
 
 ### Added
 
+- The C API provides `gpr_model_predict_hessian_action`, which applies the posterior-mean Hessian to one direction without assembling every column.
+- Spectral-element fluctuation operators, Fredholm determinant ratios, shifted determinants, stochastic log-determinants and soft-mode partition helpers are available under `gpr/quantum`.
+- The UMA determinism harness supports seeded perturbed repetitions and compares saddle geometry, energy, connectivity, evaluation counts and search time.
+
 - The covariance solver interface in `gpr/linalg/linop` serves conditioning, prediction, variances, Hessians and hyperparameter objectives. Exact Cholesky remains the default. C++ callers can explicitly select approximate objectives with `setObjectiveBackend`: `Auto` compares estimated operation counts at the fit tolerance and noise floor, while `Krylov` requests preconditioned conjugate gradients with stochastic log-determinant and trace estimates. Dense result caches require a nonempty factor identity; distributed factors use their backend cache.
 - Meson accepts FlexiBLAS as the LAPACK provider when `use_openblas=false`,
   including native foss toolchains that expose their numerical libraries
@@ -70,6 +74,10 @@ changelog management.
 
 ### Changed
 
+- `--irc-saddle-hessian` selects the saddle step of the IRC certificate. The default `measured` uses the Cartesian central-difference Hessian and reports its measured vibrational index. The opt-in `model` uses the fitted mean Hessian for an initial direction, verifies that direction with true forces and falls back to the measured stencil when needed. Its log and certificate identify the index as unmeasured. TOML exposes the same choice as `[band] irc_saddle_hessian`; force and connectivity criteria remain unchanged.
+- The IRC certificate reuses exact stored oracle rows from the saddle stencil and evaluated band images. Nearby coordinates remain distinct. Endpoint L-BFGS relaxation has two vibrational windows; the force tolerance and connectivity rule stay the same.
+- End-of-run phase reports include every iteration, nested prediction scopes count once, and the dense kernel clocks include Eigen factorization and solve work. Fit counts also identify fits that finish within their starting step tolerance.
+
 - linkcell is pinned to `f930eca` (main after PR #14). The open-cell partner stencil depends on the cutoff and bin edge alone and its rows are clipped to each frame, so the contact limit on band steps reuses one stencil across images instead of rebuilding it for each frame.
 
 - A `.toml` configuration file with a key that gprn does not read, such as a misspelled option, now fails to load with an error that names the key.
@@ -88,6 +96,11 @@ changelog management.
 - `solve_cbe` and `solve_instanton` take `kappa_tol`, `fluctuation_samples` (a fixed Hill image count, the previous behaviour) and `max_fluctuation_samples`, and return `fluctuation_samples`, `fluctuation_error` and the ladder under `fluctuation`. `kappa_from_w` takes `modes`, default N // 4, which is the previous 64 at 256 images. `GFN2` takes `accuracy`, and `gfn2.scf_accuracy` derives it from the kappa tolerance; `bench/instanton_gp/malo_case.py` uses both by default.
 
 ### Fixed
+
+- The pinned rgmin per-atom step cap uses an equivalent comparison that compiles under LLVM 21 while retaining optimization, SIMD features and the displacement bound.
+- The posterior Hessian action is recorded in C ABI 1.8; C, Fortran, pkg-config and CMake metadata agree.
+- Pixi prepares the pinned cbindgen tool before building Python bindings, using an environment copy of the tool.
+- Native tests create writable private copies of read-only software and keep compatibility libc paths out of host commands' library search paths while retaining those paths for linking.
 
 - The dense covariance solver no longer memoizes variance diagonals. Each call compared and copied the whole factor and right-hand block to find a hit, and that cost more host time than the solve it saved, since the variance solve is already cached upstream. The inverse memo stays.
 - The "GP kernel times" factor and solve walls include the SLATE, ScaLAPACK and reproducible distributed kernels.
