@@ -2068,7 +2068,9 @@ public:
     /// set is larger, the full set otherwise. Nonpositive means every row.
     /// The canonical gprd value is 10, adaptively grown to 30 on detected
     /// instability; a 300-row band model then had its theta fitted on 10
-    /// rows every outer iteration.
+    /// rows every outer iteration. With the kernel-metric subset this count
+    /// is only the maximum: the fit keeps the pivoted-Cholesky rank at one
+    /// kernel length when that rank is smaller.
     void setOptimizationSubsetHistory(int rows) noexcept
     {
         fps_options.history = rows > 0 ? rows : std::numeric_limits<int>::max();
@@ -2076,6 +2078,19 @@ public:
     [[nodiscard]] int getOptimizationSubsetHistory() const noexcept
     {
         return fps_options.history;
+    }
+    /// Fit hyperparameters on the pivoted Cholesky of the energy kernel
+    /// instead of a farthest-point sample of fixed size. The subset is
+    /// anchored at the highest-energy geometry and stops when the next
+    /// residual variance falls to that of a point one kernel length away.
+    /// Prediction still conditions on every row.
+    void setKernelMetricSubset(bool enabled) noexcept
+    {
+        kernel_metric_subset_ = enabled;
+    }
+    [[nodiscard]] bool kernelMetricSubset() const noexcept
+    {
+        return kernel_metric_subset_;
     }
     /// Policy for a subset fit that does not converge. True (default) refits
     /// on every retained row with every length scale active, which swaps the
@@ -4571,6 +4586,9 @@ private:
         int latest_points;
         DistanceMetricType metric;
     } fps_options;
+    // Hyperparameter fit on the energy kernel's pivoted-Cholesky subset.
+    // Off keeps farthest-point sampling. The band turns it on.
+    bool kernel_metric_subset_ = false;
 
     // Random Fourier Features (RFF) layered predict cache. Built once
     // per outer dimer iter via buildRFFModel after the MAP fit; the
@@ -4654,8 +4672,15 @@ protected:
         const Observation& full_observation) const;
     /// Rows selectOptimizationSubset would keep, in ascending order: the
     /// same latest-points-plus-FPS choice, without copying the observation.
+    /// The kernel-metric policy replaces that choice.
     std::vector<int> selectOptimizationSubsetRows(
         const Observation& full_observation) const;
+    /// Pivoted-Cholesky subset of the energy kernel. An empty optional
+    /// means the kernel metric is not usable and the caller keeps
+    /// farthest-point sampling.
+    [[nodiscard]] std::optional<std::vector<int>> kernelMetricSubsetRows(
+        const Observation& observation, const std::vector<int>& valid,
+        const std::vector<int>& required) const;
     void captureFittedHyperparameterDensity(
         const Coord& positions, const Eigen::VectorXd& targets,
         const Eigen::VectorXd& theta,

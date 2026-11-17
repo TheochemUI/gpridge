@@ -1871,8 +1871,8 @@ void GaussianProcessRegression::selectEnvironmentResidual(
     // Configurations that carry the residual process. Every conditioning
     // anchor is one of them, so the residual still vanishes exactly at the
     // background's own rows and the anchor solve is the exact one; the added
-    // rows contribute the same farthest-point subset the background's
-    // hyperparameter fit uses, so no new size enters the model. Assembly
+    // rows contribute the same subset the background's hyperparameter fit
+    // uses, so no new size enters the model. Assembly
     // then costs one configuration pair per (configuration, inducing
     // configuration) rather than one per configuration pair.
     const Eigen::Index anchor_count = state.conditioning.fitAnchorCount();

@@ -237,7 +237,7 @@ The table includes every `--gp-*` flag and the controls for acquisition, uncerta
 | `--gp-anneal-replicas N` | int | see description | Chains of the anneal stage (4) |
 | `--gp-anneal-every N` | int | see description | Run the stage on every N-th full fit (0 = on the first and on evidence against the surrogate) |
 | `--gp-variance-subset N` | int | see description | Posterior variances conditioned on the nearest N training configurations only (0 = the full solve) |
-| `--gp-fps-history N` | int | 10 (the canonical gprd value) | Rows the hyperparameter optimizer fits on: the farthest-point subset of N rows plus the latest points when the training set is larger. 0 fits every row. Default 10 (the canonical gprd value). |
+| `--gp-fps-history N` | int | 10 | Maximum geometries the hyperparameter fit uses. The fit keeps the pivoted-Cholesky subset of the energy kernel, anchored at the highest-energy geometry and stopped at one kernel length, and never more than N. 0 fits every row. Default 10. |
 | `--gp-ls-seed-chemical-floor <bool>` | bool | false | Floor each pair type's length-scale seed and MAP anchor at the covalent descriptor scale 1/r_bond; the measured spread of a barely moving pair otherwise seeds at ~0.003 A^-1. Default false. |
 | `--gp-subset-failure-escalation <bool>` | bool | true | Refit on every retained row after a hyperparameter fit on the farthest-point subset fails to converge. false keeps the subset estimator and escalates only when its objective is not evaluable. Default true. |
 | `--gp-skip-unchanged-subset-fit <bool>` | bool | false | Skip the hyperparameter fit when an append leaves the fit subset and theta as the last converged fit left them. Default false. |

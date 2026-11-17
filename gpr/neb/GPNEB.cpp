@@ -8337,6 +8337,9 @@ void applyConfigToGP(const GPNEBConfig& config,
         gp.setObjectiveStationaritySkipThreshold(config.theta_shift_skip_tol);
     gp.setObjectiveStationaritySkipAuto(config.theta_shift_skip_auto);
     gp.setOptimizationSubsetHistory(config.gp_fps_history);
+    // Hyperparameters are fit on the energy kernel's pivoted-Cholesky
+    // subset. gp_fps_history is the maximum number of geometries.
+    gp.setKernelMetricSubset(true);
     gp.setVarianceSubsetConfigurations(config.gp_variance_subset);
     gp.setAnnealStage(
         config.gp_anneal_stage,

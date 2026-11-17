@@ -766,8 +766,10 @@ struct GPNEBConfig {
     /// explicit request outranks that default instead of being silently
     /// replaced by it.
     bool hyperparameter_objective_explicit = false;
-    // Rows the hyperparameter optimizer fits on (farthest-point subset);
-    // 0 = every row. Canonical gprd: 10.
+    // Maximum geometries the hyperparameter fit may use. The fit keeps
+    // the pivoted-Cholesky subset of the energy kernel and stops at one
+    // kernel length, so the count is that rank when it is smaller.
+    // 0 = every row. Canonical budget: 10.
     int gp_fps_history = 10;
     // The anneal stage before the local hyperparameter fit: box-ensemble
     // work units (0 = off), chains, and the fit period.

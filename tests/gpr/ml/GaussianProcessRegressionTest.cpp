@@ -8387,6 +8387,70 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       KernelMetricSubsetStopsAtOneLengthAndKeepsTheEnergyMaximum)
+{
+    // A long kernel length makes every geometry lie inside one length of
+    // the others, so the subset is the highest-energy geometry and the
+    // one farthest from it. A short length leaves them independent, so
+    // the subset grows to the budget. Required rows replace the anchor.
+    const auto cfg = makeH2ZblConfig();
+    initialize(InputParameters{}, cfg);
+    EXPECT_FALSE(kernelMetricSubset());
+    auto& covariance = getSexpAtCovarianceFunction();
+    covariance.getLengthScaleRef().resize(1, 1);
+    covariance.getLengthScaleRef()(0, 0) = 1.0e6;
+    covariance.setMagnSigma2(1.0);
+    setKernelMetricSubset(true);
+    const auto observation =
+        makeH2HarmonicObservation({0.5, 0.74, 2.0}, 5.0, 0.74);
+    setOptimizationSubsetHistory(10);
+    const auto selected = selectOptimizationSubsetRows(observation);
+    ASSERT_EQ(selected.size(), 2u);
+    EXPECT_EQ(selectOptimizationSubsetRows(observation), selected);
+    const int anchor = 2;
+    EXPECT_NE(std::find(selected.begin(), selected.end(), anchor),
+              selected.end());
+    gpr::FieldMatrixd distances;
+    covariance.correlationDistances(observation.R, observation.R, cfg,
+                                    distances);
+    int partner = -1;
+    double farthest = -1.0;
+    for (int row = 0; row < observation.R.rows(); ++row) {
+        if (row == anchor) continue;
+        const double distance = distances(anchor, row);
+        if (partner < 0 || distance > farthest ||
+            (distance == farthest && row < partner)) {
+            partner = row;
+            farthest = distance;
+        }
+    }
+    EXPECT_NE(std::find(selected.begin(), selected.end(), partner),
+              selected.end());
+
+    covariance.getLengthScaleRef()(0, 0) = 1.0e-9;
+    setOptimizationSubsetHistory(2);
+    // Independent geometries tie, so the lowest index joins the anchor.
+    // Farthest-point sampling would have kept the two latest rows instead.
+    EXPECT_EQ(selectOptimizationSubsetRows(observation),
+              (std::vector<int>{0, 2}));
+    setOptimizationSubsetHistory(3);
+    EXPECT_EQ(selectOptimizationSubsetRows(observation),
+              (std::vector<int>{0, 1, 2}));
+
+    covariance.getLengthScaleRef()(0, 0) = 1.0e6;
+    setOptimizationSubsetHistory(1);
+    setOptimizationRequiredRows(observation.R.middleRows(1, 1));
+    EXPECT_EQ(selectOptimizationSubsetRows(observation),
+              (std::vector<int>{1}));
+    clearOptimizationRequiredRows();
+    setKernelMetricSubset(false);
+    setOptimizationSubsetHistory(1);
+    const auto fps = makeH2HarmonicObservation(
+        {0.7, 0.8, 0.9, 1.0, 1.1, 1.2}, 5.0, 0.74);
+    EXPECT_EQ(selectOptimizationSubsetRows(fps), (std::vector<int>{4, 5}));
+}
+
+TEST_F(GaussianProcessRegressionTest,
        PairLocalCovarianceLeavesFallbackFactorsEmpty)
 {
     configureTrainingGeometryModel(*this, conf_info);

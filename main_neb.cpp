@@ -1292,9 +1292,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "Posterior variances conditioned on the nearest N training "
      "configurations only (0 = the full solve)"},
     {"GP model", "--gp-fps-history N",
-     "Rows the hyperparameter optimizer fits on: the farthest-point subset "
-     "of N rows plus the latest points when the training set is larger. "
-     "0 fits every row. Default 10 (the canonical gprd value)."},
+     "Maximum geometries the hyperparameter fit uses. The fit keeps the "
+     "pivoted-Cholesky subset of the energy kernel, anchored at the "
+     "highest-energy geometry and stopped at one kernel length, and never "
+     "more than N. 0 fits every row. Default 10."},
     {"GP model", "--gp-opt-tol <tol>",
      "SCG function and solution tolerance for hyperparameter "
      "optimization. Default 1e-3."},

@@ -769,6 +769,175 @@ void GaussianProcessRegression::optimize(const Observation& observation)
 }
 
 /**
+ * @brief Pivoted-Cholesky subset of the energy kernel.
+ *
+ * Fine and Scheinberg (JMLR, 2001) and Harbrecht, Peters and Schneider
+ * (Appl. Numer. Math., 2012) select columns by residual variance. The
+ * energy correlation is exp(-d^2 / 2) with d the kernel's correlation
+ * distance, so the pivot is the variance a geometry still has given the
+ * geometries already chosen. Rasmussen and Williams (Gaussian Processes
+ * for Machine Learning, section 8.3) fit the hyperparameters on that
+ * subset and predict with every row.
+ *
+ * A geometry one kernel length from the selected set has correlation
+ * exp(-1/2) and residual variance fraction 1 - exp(-1). That length is
+ * the identifiability boundary used by the fit itself, so the pivot
+ * stops there. fps_options.history is only a ceiling, the budget that
+ * keeps one collapsed length from factoring every retained geometry.
+ * The first geometry is the highest-energy row, unless the caller
+ * required other rows: every later pivot is variance that row has not
+ * explained. A length is a property of a pair, so a second geometry is
+ * kept when the budget allows and it is not a duplicate.
+ */
+std::optional<std::vector<int>>
+GaussianProcessRegression::kernelMetricSubsetRows(
+    const Observation& observation, const std::vector<int>& valid,
+    const std::vector<int>& required) const
+{
+    const int count = static_cast<int>(valid.size());
+    if (count <= 0) return std::vector<int>{};
+    const int cap =
+        std::max(fps_options.history, static_cast<int>(required.size()));
+    if (cap < 1) return std::nullopt;
+    if (observation.R.cols() <= 0) return std::nullopt;
+    const auto& lengths = sexpat_cov_func->getLengthScaleRef();
+    if (lengths.size() <= 0 || !lengths.allFinite() ||
+        (lengths.array() <= 0.0).any())
+        return std::nullopt;
+    if (count == 1) return std::vector<int>{valid.front()};
+
+    auto energy_at = [&](int row) -> double {
+        if (observation.E.rows() == 1 &&
+            observation.E.cols() == observation.R.rows())
+            return observation.E(0, row);
+        if (observation.E.rows() == observation.R.rows() &&
+            observation.E.cols() >= 1)
+            return observation.E(row, 0);
+        return std::numeric_limits<double>::quiet_NaN();
+    };
+
+    Coord rows(count, observation.R.cols());
+    for (int i = 0; i < count; ++i)
+        rows.row(i) = observation.R.row(valid[static_cast<std::size_t>(i)]);
+    FieldMatrixd distances;
+    sexpat_cov_func->correlationDistances(rows, rows, atoms_config, distances);
+    if (distances.rows() != count || distances.cols() != count)
+        return std::nullopt;
+
+    Eigen::MatrixXd correlation(count, count);
+    for (int i = 0; i < count; ++i) {
+        correlation(i, i) = 1.0;
+        for (int j = i + 1; j < count; ++j) {
+            const double left = distances(i, j);
+            const double right = distances(j, i);
+            if (left < 0.0 || right < 0.0) return std::nullopt;
+            // An infinite correlation distance is the uncorrelated limit.
+            const double distance =
+                std::isfinite(left) && std::isfinite(right)
+                    ? 0.5 * (left + right)
+                    : std::numeric_limits<double>::infinity();
+            const double value =
+                std::isfinite(distance) ? std::exp(-0.5 * distance * distance)
+                                        : 0.0;
+            correlation(i, j) = value;
+            correlation(j, i) = value;
+        }
+    }
+
+    // Residual variance of a point one kernel length from one selected
+    // geometry: 1 - exp(-1).
+    const double one_length = 1.0 - std::exp(-1.0);
+    Eigen::MatrixXd factor = Eigen::MatrixXd::Zero(count, count);
+    Eigen::VectorXd residual = Eigen::VectorXd::Ones(count);
+    std::vector<char> chosen(static_cast<std::size_t>(count), 0);
+    std::vector<int> selected;
+    selected.reserve(static_cast<std::size_t>(std::min(cap, count)));
+    int step = 0;
+
+    auto include = [&](int local) {
+        if (local < 0 || local >= count ||
+            chosen[static_cast<std::size_t>(local)])
+            return;
+        chosen[static_cast<std::size_t>(local)] = 1;
+        selected.push_back(valid[static_cast<std::size_t>(local)]);
+        const double diag = residual(local);
+        if (!(diag > 0.0) || !std::isfinite(diag)) {
+            residual(local) = 0.0;
+            return;
+        }
+        const double scale = std::sqrt(diag);
+        factor(local, step) = scale;
+        for (int j = 0; j < count; ++j) {
+            if (j == local) continue;
+            double cov = correlation(j, local);
+            for (int k = 0; k < step; ++k)
+                cov -= factor(j, k) * factor(local, k);
+            const double weight = cov / scale;
+            factor(j, step) = weight;
+            residual(j) -= weight * weight;
+            if (!(residual(j) > 0.0)) residual(j) = 0.0;
+        }
+        residual(local) = 0.0;
+        ++step;
+    };
+
+    for (const int global: required) {
+        const auto found = std::lower_bound(valid.begin(), valid.end(), global);
+        if (found != valid.end() && *found == global)
+            include(static_cast<int>(found - valid.begin()));
+    }
+    if (selected.empty()) {
+        int seed = 0;
+        double best_energy = -std::numeric_limits<double>::infinity();
+        bool found_energy = false;
+        for (int local = 0; local < count; ++local) {
+            const double energy =
+                energy_at(valid[static_cast<std::size_t>(local)]);
+            if (!std::isfinite(energy)) continue;
+            const bool nearer_tie =
+                energy == best_energy &&
+                valid[static_cast<std::size_t>(local)] <
+                    valid[static_cast<std::size_t>(seed)];
+            if (!found_energy || energy > best_energy || nearer_tie) {
+                found_energy = true;
+                best_energy = energy;
+                seed = local;
+            }
+        }
+        include(seed);
+    }
+
+    auto best_unselected = [&]() -> int {
+        std::vector<std::pair<int, double>> candidates;
+        candidates.reserve(static_cast<std::size_t>(count));
+        for (int local = 0; local < count; ++local) {
+            if (chosen[static_cast<std::size_t>(local)]) continue;
+            if (!std::isfinite(residual(local))) continue;
+            candidates.emplace_back(local, residual(local));
+        }
+        return chooseFarthestPointDeterministic(candidates);
+    };
+
+    while (static_cast<int>(selected.size()) < cap) {
+        const int local = best_unselected();
+        if (local < 0 || !(residual(local) > one_length)) break;
+        include(local);
+    }
+    // One geometry does not define a correlation distance. Keep the most
+    // informative second geometry when it is not a duplicate.
+    if (static_cast<int>(selected.size()) == 1 &&
+        static_cast<int>(selected.size()) < cap) {
+        const int local = best_unselected();
+        if (local >= 0 && residual(local) > 0.0) include(local);
+    }
+
+    std::sort(selected.begin(), selected.end());
+    selected.erase(std::unique(selected.begin(), selected.end()),
+                   selected.end());
+    return selected;
+}
+
+/**
  * @brief Select a hyperparameter-optimization subset via FPS-EMD.
  *
  * FPS-EMD (Goswami & Jonsson, ChemPhysChem 27 (2025),
@@ -776,7 +945,8 @@ void GaussianProcessRegression::optimize(const Observation& observation)
  * for prediction. Keep fps_options.latest_points (default 2) most
  * recent observations, then greedy-maximin the remainder of
  * fps_options.history on fps_options.metric (default EMD). The
- * force_threshold gate is +inf and does not drop points.
+ * force_threshold gate is +inf and does not drop points. The
+ * kernel-metric policy replaces this choice.
  *
  * @param full_observation The complete set of observations.
  * @return The kept rows of full_observation, in ascending order.
@@ -829,6 +999,13 @@ std::vector<int> GaussianProcessRegression::selectOptimizationSubsetRows(
     }
 
     const int num_valid_points = valid_indices.size();
+
+    if (kernel_metric_subset_ && sexpat_cov_func &&
+        num_optimization_points < std::numeric_limits<int>::max() / 2) {
+        if (const auto rows = kernelMetricSubsetRows(
+                full_observation, valid_indices, required_indices))
+            return *rows;
+    }
 
     if (num_valid_points <= num_optimization_points) return valid_indices;
 
@@ -944,7 +1121,8 @@ std::vector<int> GaussianProcessRegression::selectOptimizationSubsetRows(
  * for prediction. Keep fps_options.latest_points (default 2) most
  * recent observations, then greedy-maximin the remainder of
  * fps_options.history on fps_options.metric (default EMD). The
- * force_threshold gate is +inf and does not drop points.
+ * force_threshold gate is +inf and does not drop points. The
+ * kernel-metric policy replaces this choice.
  *
  * @param full_observation The complete set of observations.
  * @return An Observation object containing the selected subset.

@@ -1,0 +1,1 @@
+The band fits its hyperparameters on the pivoted-Cholesky subset of the energy kernel. The subset is anchored at the highest-energy geometry and grows while a geometry's residual variance exceeds that of a point one kernel length away. `--gp-fps-history` is the maximum number of geometries. Prediction still conditions on the full training set.
