@@ -56,7 +56,7 @@ extern "C" {
 
 /** ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 7
+#define GPR_C_ABI_MINOR 8
 
 /** Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
