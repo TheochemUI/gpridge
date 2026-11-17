@@ -318,8 +318,10 @@ The force tolerance is a fraction of the band force tolerance, 0.0514221
 eV/A. The default fraction is the standard deviation of the gradient noise
 divided by that tolerance. At a gradient noise floor of 1e-4 the standard
 deviation is 0.01 eV/A and the fraction is 0.194467, so the allowed force
-error is one gradient-noise standard deviation. The energy tolerance applies
-the same fraction to the standard deviation of the energy noise.
+error is one gradient-noise standard deviation. The energy tolerance scales
+the standard deviation of the energy noise by the same force-tolerance-to-
+gradient-noise ratio (=sigma_e * force_tolerance / sigma_g=, which equals
+=sigma_e= at the default fraction).
 =--rff-force-tol-fraction= (Python: =rff_force_tol_fraction= of
 =GaussianProcess=, or the second argument of =Surrogate.rff=) overrides the
 fraction. It must lie in [0, 1), and 0 keeps
