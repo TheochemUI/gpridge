@@ -52,8 +52,8 @@ public:
     /**
      * @brief Build function: given (lengthscale, noise) -> covariance matrix K.
      *
-     * @param lengthscale Kernel lengthscale (log space)
-     * @param noise Noise variance (log space)
+     * @param lengthscale Positive kernel lengthscale (linear units)
+     * @param noise Positive noise variance (linear units)
      * @return Tuple of (K_XX matrix, K_test_X cross-covariance, k_test_test
      * diagonal)
      */

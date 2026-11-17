@@ -6,12 +6,12 @@
  * @file ARDGridSearch.h
  * @brief Multi-dimensional lengthscale grid search for ARD.
  *
- * Extends the factorized likelihood approach to multiple lengthscales
- * by evaluating on a grid over each lengthscale dimension. For D
- * pairtypes, the grid has n_ls^D * n_noise evaluations.
- *
- * Practical for D <= 5 (typical for saddle point searches with
- * a few atom types).
+ * Evaluates the factorized likelihood over independent lengthscale grids
+ * for one or two pairtypes. For more than two pairtypes it searches one
+ * common lengthscale, returned once for each pairtype. The grid therefore
+ * has n_ls * n_noise evaluations except for two pairtypes, which use
+ * n_ls^2 * n_noise. The n_refine constructor parameter is reserved and
+ * does not add refinement passes.
  *
  * @see FactorizedLikelihood, NoiseGridSearch
  */
