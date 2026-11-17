@@ -288,16 +288,17 @@ drivers. The first runs a short dimer search on the Muller-Brown surface and
 needs no input files. It imports =gpr_optim=, so run it in the environment
 where the module was installed (=pixi run -e python= for the pixi route).
 
-#+begin_src bash :requires gpr_optim :expect "Converged: yes"
+#+begin_src bash :requires gpr_optim :expect "Muller-Brown GP-dimer calls=[1-9][0-9]* energy=-?[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)? stop=[a-z_]+"
 python -m gpr_optim.wheel_smoke
 #+end_src
 
-It prints the lines below at the end. =<version>= is the installed package
+The command checks imports, positive oracle calls and finite numerical
+results from a short native dimer run. Its summary reports the stop reason;
+a force stop can remain uncertified. =<version>= is the installed package
 version.
 
 #+begin_example
-Converged: yes
-gpr_optim <version>: Muller-Brown GP-dimer calls=1 energy=-72.2489 stop=force_converged
+gpr_optim <version>: Muller-Brown GP-dimer calls=<positive integer> energy=-72.2489 stop=<reason>
 #+end_example
 
 The drivers print their flag listings when the build works:
