@@ -604,6 +604,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
 #ifdef GPR_LINALG_SCALAPACK
     distributed_factor_signature_.valid = false;
 #endif
+    if (serial_factor_signature_.valid) ++FactorCensus::objective_wipes;
     serial_factor_signature_.valid = false;
     setParameters(w);
     hssvd_objective_basis_valid_ = false;

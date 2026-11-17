@@ -3064,9 +3064,67 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         record_serial_signature();
         return signature.valid;
     };
-    if (reuseSerialFactorIfCurrent(x_ordered, ind_ordered, constant_update))
+    {
+        // Classification only. The nugget refusal below is unchanged, so a
+        // growing principled nugget still rebuilds the factor it changes.
+        ++FactorCensus::decompositions;
+        const auto& signature = serial_factor_signature_;
+        const double eta_now = kernelNuggetCoefficient(n_rows);
+        const Eigen::Index n_old = signature.rows.rows();
+        const bool signature_ready =
+            signature.valid && n_old > 0 && sexpat_cov_func != nullptr &&
+            signature.rows.cols() == x_ordered.cols() &&
+            signature.indices.size() == static_cast<Eigen::Index>(n_old) &&
+            ind_ordered.size() == n_rows;
+        if (!signature_ready) {
+            ++FactorCensus::signature_absent;
+        } else {
+            const double abs_delta =
+                std::abs(eta_now - signature.nugget_coefficient);
+            if (abs_delta > FactorCensus::max_abs_eta_delta)
+                FactorCensus::max_abs_eta_delta = abs_delta;
+            const Eigen::VectorXd theta_now =
+                sexpat_cov_func->combineParameters();
+            const bool theta_same = signature.theta.size() != 0 &&
+                                    signature.theta.size() == theta_now.size() &&
+                                    signature.theta == theta_now;
+            if (!theta_same) {
+                ++FactorCensus::theta_moved;
+            } else {
+                const bool same_rows =
+                    n_rows == n_old &&
+                    (x_ordered.array() == signature.rows.array()).all() &&
+                    (ind_ordered.array() == signature.indices.array()).all();
+                const bool prefix_rows =
+                    n_rows > n_old &&
+                    (x_ordered.topRows(n_old).array() == signature.rows.array())
+                        .all() &&
+                    (ind_ordered.head(n_old).array() ==
+                     signature.indices.array())
+                        .all();
+                const bool eta_same = eta_now == signature.nugget_coefficient;
+                if (same_rows && eta_same)
+                    ++FactorCensus::theta_fixed_same_n_eta_same;
+                else if (same_rows)
+                    ++FactorCensus::theta_fixed_same_n_eta_moved;
+                else if (prefix_rows && eta_same)
+                    ++FactorCensus::theta_fixed_append_eta_same;
+                else if (prefix_rows)
+                    ++FactorCensus::theta_fixed_append_eta_moved;
+                else
+                    ++FactorCensus::rows_replaced;
+            }
+        }
+    }
+    if (reuseSerialFactorIfCurrent(x_ordered, ind_ordered, constant_update)) {
+        ++FactorCensus::reused;
         return true;
-    if (try_serial_append()) return true;
+    }
+    if (try_serial_append()) {
+        ++FactorCensus::appended;
+        return true;
+    }
+    ++FactorCensus::full_factors;
     training_inverse_diagonal_.resize(0);
 
     // Assemble C and apply every configured diagonal regularisation. Factored

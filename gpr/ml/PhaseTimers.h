@@ -405,6 +405,27 @@ private:
     std::chrono::steady_clock::time_point start_;
 };
 
+/// Posterior Cholesky decisions. Read-only: the counters do not choose a
+/// factor, change a nugget, or enter the solve. A refit is one entry to
+/// the serial covariance decomposition. The geometry objective factors on
+/// its own path and only shows up here when it drops a live append
+/// signature before that decomposition.
+struct FactorCensus {
+    static inline long decompositions = 0;
+    static inline long signature_absent = 0;
+    static inline long theta_moved = 0;
+    static inline long rows_replaced = 0;
+    static inline long theta_fixed_same_n_eta_same = 0;
+    static inline long theta_fixed_same_n_eta_moved = 0;
+    static inline long theta_fixed_append_eta_same = 0;
+    static inline long theta_fixed_append_eta_moved = 0;
+    static inline long reused = 0;
+    static inline long appended = 0;
+    static inline long full_factors = 0;
+    static inline long objective_wipes = 0;
+    static inline double max_abs_eta_delta = 0.0;
+};
+
 }  // namespace gpr
 
 #endif  // GPR_ML_PHASE_TIMERS_H_
