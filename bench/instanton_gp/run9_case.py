@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run 9. The run 8 driver with its logs written to run9/logs.
+"""Run 9. The run 8 driver with its logs written to bench/instanton_gp/runs/run9/logs.
 
 Run 8's driver and logs stay as recorded. The text below is the run 8
 design that this driver starts from.
@@ -93,7 +93,7 @@ XTB_GRADIENT_ABS = 1.0e-6
 # Accuracy 0.01 leaves a sign-changing step near 1e-7. Accuracy 0.001
 # brings the same step to about 1e-8.
 SCC_ACCURACY = 0.001
-LOG = os.path.join(os.path.dirname(__file__), "..", "..", "run9", "logs", "run.txt")
+LOG = os.path.join(os.path.dirname(__file__), "runs", "run9", "logs", "run.txt")
 
 
 def say(text):

@@ -22,7 +22,7 @@ and 1/2.
 Saddle. data/malo_saddle_x.txt was converged with another evaluator.
 Newton steps on the internal coordinates, with the five-point Hessian at
 h*, run until the gradient stops decreasing. The energy, gradient and
-Hessian of the final point are written to run10/logs/inputs-arrays.json.
+Hessian of the final point are written to bench/instanton_gp/runs/run10/logs/inputs-arrays.json.
 
 Reproduction, from the repository root:
 
@@ -61,7 +61,7 @@ from gpr_optim.instanton.gfn2 import GFN2Pool  # noqa: E402
 from gpr_optim.instanton.spectral.spectral import _eckart_basis, cosine_path, ts_terms  # noqa: E402
 
 DATA = os.path.join(HERE, "data")
-OUT = os.path.join(HERE, "..", "..", "run10", "logs")
+OUT = os.path.join(HERE, "runs", "run10", "logs")
 # CODATA 2018: k / E_h. Tiesinga, Mohr, Newell, Taylor, Rev. Mod. Phys. 93, 025010 (2021).
 KB = 3.166811563e-6
 TEMPERATURE = 100.0
@@ -135,7 +135,7 @@ def main():
     x_file = np.loadtxt(os.path.join(DATA, "malo_saddle_x.txt"))
     e_file = float(np.loadtxt(os.path.join(DATA, "malo_saddle_e.txt")))
     beta = 1.0 / (KB * TEMPERATURE)
-    with open(os.path.join(HERE, "..", "..", "run9", "logs", "paths.json")) as handle:
+    with open(os.path.join(HERE, "runs", "run9", "logs", "paths.json")) as handle:
         coeff = np.asarray(json.load(handle)["k56"])
     points = sample_points(x_file, coeff, beta)
     length = shortest_bond(x_file)
@@ -188,7 +188,7 @@ def main():
         "temperature_K": TEMPERATURE,
         "beta": beta,
         "sample_tau_over_beta": list(SAMPLE_TAU),
-        "sample_orbit": "run9/logs/paths.json k56",
+        "sample_orbit": "bench/instanton_gp/runs/run9/logs/paths.json k56",
         "shortest_bond": length,
         "g5": {
             "value": g5,
