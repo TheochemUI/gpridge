@@ -1,41 +1,272 @@
-#+TITLE: Reproducing the paper
+#+TITLE: Reproduce the paper's results
 #+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
 
 #+begin_export rst
-Reproducing the paper
-=====================
+Reproduce the paper's results
+=============================
 #+end_export
 
-The paper is *GPRidge: Gaussian-process Accelerated Calculations of
-Minimum Energy Paths and First-order Saddle Points*.
+The paper's tables and figures come from calculations that were run once
+on clusters and then archived. This page says what the archive holds,
+which parts you can check on a laptop, and what a full replay needs. The
+steps run from cheap to expensive: verify the records in this repository,
+redraw the figures, replay one published cell, rerun a campaign.
 
-* arXiv
+#+begin_export rst
+The paper is :cite:t:`goswami2026gpridge`. The archive is
+:cite:t:`goswami2026gpridgedata`.
+#+end_export
 
-The preprint is available as
-[[https://arxiv.org/abs/2611.20591][arXiv:2611.20591]]
-(*GPRidge: Gaussian-process Accelerated Calculations of Minimum Energy Paths
-and First-order Saddle Points*), submitted on 16 Nov 2026.
-Primary subject: =physics.chem-ph=.
-Additional subjects: =cond-mat.mtrl-sci= and =physics.comp-ph=.
+* Identifiers
 
-* Reproduction package
+The preprint is [[https://arxiv.org/abs/2611.20591][arXiv:2611.20591]],
+submitted on 16 Nov 2026. Its primary subject is =physics.chem-ph=, with
+=cond-mat.mtrl-sci= and =physics.comp-ph= as additional subjects.
 
-The calculations and the pinned configurations are in
-[[https://github.com/HaoZeke/gpridge_repro][HaoZeke/gpridge_repro]].
-A run from this repository is not a substitute for that package: the
-package records the source revision, the runtime, the arguments, and
-the validation for each published cell.
 
-* Source snapshot
+| Item                      | Value                                                                                    |
+|---------------------------+------------------------------------------------------------------------------------------|
+| Paper                     | arXiv:2611.20591, [[https://arxiv.org/abs/2611.20591]]                                        |
+| Archive record            | Zenodo DOI [[https://doi.org/10.5281/zenodo.23776354][10.5281/zenodo.23776354]], version 2026.10.29                             |
+| Archive file              | =gpridge-jcim-repro-2026.10.29.tar.gz=, 1,906,525,901 bytes                                |
+| SHA-256 of the file       | =d34a9b057e8c4eeb818b1feaae129d08f05924f8eaf439d41c1697700c52e2d4= (=ZENODO-README.org=)     |
+| MD5 of the file           | =4ccda6495f84449fed167647a2fab0e6= (file list of the Zenodo record)                         |
+| Reported calculations     | GPRidge =v0.5.0= (=ZENODO-README.org=)                                                      |
+| Source revision of replay | =3ddd83b774f49b80031f1e940c9c5f1787e695d6= (=publication-replay.json=)                      |
 
-The 0.5.0 snapshot deposited with the Zenodo record is commit
-=3ddd83b774f49b80031f1e940c9c5f1787e695d6=
-([[https://github.com/TheochemUI/gpridge/commit/3ddd83b774f49b80031f1e940c9c5f1787e695d6][commit]]).
-The dataset record cited by =CITATION.cff= is
-[[https://doi.org/10.5281/zenodo.23776354][10.5281/zenodo.23776354]].
+Zenodo serves =ZENODO-README.org=, =publication-archive.json=,
+=publication-replay.json= and =archive-manifest.json= beside the archive,
+so you can read the record before you download 1.9 GB. The README lists
+18,952 members, 218 external inputs and 44 compiled potentials. The
+workflow and software repositories that it names on GitHub did not
+resolve without credentials when this page was written, so this page does
+not link them. The archive states that it retains the workflows and the
+tagged software. The revision =3ddd83b…= is also the source revision of
+the fit-scaling rows in =paper/jcim/records/fit-scaling/strong.csv=. It
+is not in a clone of this repository.
 
-Current =develop= is a later tree. Rebuild from that commit, or from
-the archive attached to the Zenodo record, when the comparison has to
-match the deposited results. The
-[[file:determinism.org][determinism how-to]] is the check for a later
-binary against those archived arguments.
+The reported calculations use GPRidge 0.5.0. The current tree is later. A
+run from it matches the archived numbers only up to what
+[[file:determinism.org][the determinism how-to]] lists.
+
+* Check the records shipped in this repository
+
+=paper/jcim/records/= holds the data behind the paper's figures. Most
+files are members of the Zenodo archive. =PROVENANCE.tsv= lists every
+file with its SHA-256 digest, its origin and, for archive members, the
+member path (=records/SOURCE.txt=). The block recomputes every digest and
+checks that no file is missing or unlisted.
+
+#+begin_src python
+import csv
+import hashlib
+import os
+from collections import Counter
+from pathlib import Path
+
+records = Path(os.environ["GPRIDGE_ROOT"]) / "paper" / "jcim" / "records"
+rows = list(csv.DictReader((records / "PROVENANCE.tsv").open(), delimiter="\t"))
+listed = {row["path"] for row in rows}
+on_disk = {p.relative_to(records).as_posix() for p in records.rglob("*") if p.is_file()}
+assert listed | {"PROVENANCE.tsv", "SOURCE.txt"} == on_disk, sorted(listed ^ on_disk)
+for row in rows:
+    digest = hashlib.sha256((records / row["path"]).read_bytes()).hexdigest()
+    assert digest == row["sha256"], row["path"]
+origins = Counter(row["origin"].split()[0] for row in rows)
+print(len(rows), "records match PROVENANCE.tsv;", origins["deposit"], "are archive members")
+#+end_src
+
+#+begin_example
+244 records match PROVENANCE.tsv; 164 are archive members
+#+end_example
+
+The counts change when a record is added. A digest mismatch names the
+file.
+
+* Redraw the figures
+
+The figure script reads only =paper/jcim/records/=. The =jcim= pixi
+environment declares Python 3.12, ASE, h5py, Matplotlib, NumPy, pypdf,
+Tectonic and chemparseplot 1.13.2. Tectonic downloads its TeX bundle on
+first use, so the first build needs a network connection
+(=paper/jcim/FIGURES.md=). Run from the repository root:
+
+#+begin_src bash :eval no :why needs-jcim-env-and-tectonic-network
+pixi run -e jcim jcim-figures
+pixi run -e jcim jcim-figures-test
+#+end_src
+
+The first task writes the PDFs to =paper/jcim/figures/= and typesets
+=figures.tex=. The second rebuilds them and runs =test_figures.py=. This
+page did not run either task.
+
+The manuscript includes 30 figure files. The rebuild redraws 24 of them.
+=paper/jcim/MISSING_DATA.md= lists the six that it does not, with the
+reason for each, and the records that are absent from the archive.
+
+* Replay one published cell
+
+The replay needs the archive and the workflow checkout that the README
+names. It uses the bundled v0.5.0 runtime, not the build in your tree.
+
+Download and check the archive:
+
+#+begin_src bash :eval no :why downloads-1.9-gb
+curl -L -o gpridge-jcim-repro-2026.10.29.tar.gz \
+  "https://zenodo.org/api/records/23776354/files/gpridge-jcim-repro-2026.10.29.tar.gz/content"
+echo "d34a9b057e8c4eeb818b1feaae129d08f05924f8eaf439d41c1697700c52e2d4  gpridge-jcim-repro-2026.10.29.tar.gz" \
+  | sha256sum -c -
+#+end_src
+
+=sha256sum -c= prints =gpridge-jcim-repro-2026.10.29.tar.gz: OK= and exits
+0 when the file matches. A mismatch means a truncated download; fetch it
+again.
+
+Verify every member, extract, and replay the HCN cell of the Baker panel.
+The README says to run these from the tagged reproduction checkout, which
+provides =scripts/package_publication.py= and =scripts/replay_publication.py=.
+
+#+begin_src bash :eval no :why needs-archive-and-reproduction-checkout
+python scripts/package_publication.py verify gpridge-jcim-repro-2026.10.29.tar.gz \
+  --extract build/publication-v0.5.2
+cd build/publication-v0.5.2
+python scripts/replay_publication.py --panel baker --label 01_hcn \
+  --output results/replayed-hcn
+#+end_src
+
+The CPU, MPI and Python requirements of the replay are in
+=analysis/publication/releases/0.5.2/README.org= inside the archive. The
+calculation settings, comparisons and plotting commands are in
+=analysis/releases/0.5.0/README.org=. This page did not download the
+archive and did not run these commands.
+
+The README records the outcome of this replay on the Elja cluster. Compare
+your replay with these values. Call counts can differ when the CPU, the
+BLAS or the rank count differs from the recorded run, and the wall time
+depends on the machine.
+
+| Quantity                   | Recorded value (=publication-replay.json=) |
+|----------------------------+--------------------------------------------|
+| Result                     | passed                                      |
+| Search oracle calls        | 25                                          |
+| Validation oracle calls    | 19                                          |
+| Total oracle calls         | 45, with one reference call                 |
+| Imaginary modes            | 1, none unresolved                          |
+| Largest force              | 0.0352 eV/Angstrom                          |
+| Pipeline wall time         | 13.4 s                                      |
+
+The same record lists what the two molecular panels passed in the first
+repetition (=publication-archive.json=):
+
+| Panel    | Cells | Force-converged | Independently certified | Wall allowance per stage |
+|----------+-------+-----------------+-------------------------+--------------------------|
+| Baker    | 24    | 24              | 24                      | 14,400 s                 |
+| Birkholz | 20    | 20              | 20                      | 900 s                    |
+
+The README states that all three Baker repetitions pass 24/24 and all
+three Birkholz repetitions pass 20/20 under their independent index-one
+checks, and that repetition 1 is the primary record. The allowance is a
+limit set for the campaign, not a measured duration. The repository
+records no total run time for a panel.
+
+** What needs UMA, a GPU or a cluster
+
+The compiled potentials in the archive are UMA model packages
+(=data/uma/<set>_fr/<cell>.pt2=). They keep the FAIR Chemistry License v1
+and its acceptable-use policy (=analysis/publication/UMA-LICENSE.txt= and
+=UMA-USE-POLICY.txt= in the archive). The deposit does not relicense them.
+The harness in =bench/determinism/= builds =gprn= against CPU torch in the
+pixi =scalapack= environment, so a replay of these cells needs no GPU
+(=bench/determinism/README.md=). The 13.4 s HCN replay ran on Elja. The
+full panels were run on clusters, and this page does not estimate their
+cost on other hardware.
+
+* Compare a newer build with the archived runs
+
+=bench/determinism/= replays the archived band arguments of all 44 cells
+with a current =gprn= and compares two replays byte for byte. It is the
+tool for the question "did my change alter a published cell". See
+[[file:determinism.org][Check run-to-run determinism]] for the commands and for what a mismatch means.
+=bench/uma/canonical_argv= is the archived band command line with the
+measurement overrides applied.
+
+* Rerun a campaign from this tree
+
+=bench/repro/= is a separate pixi workspace (=bench/repro/pixi.toml= and
+=pixi.lock=, Linux x86-64) around a Snakemake workflow. The executable
+rules live in =bench/elja/workflow=, which the reproducer includes, so a
+local dry run and a Slurm run use the same rules. Run the tasks from
+=bench/repro/=.
+
+| Task                          | What it does                                                    |
+|-------------------------------+-----------------------------------------------------------------|
+| =pixi run validate=           | Dry run of the full campaign (=config/paper_campaign.yaml=)      |
+| =pixi run validate-scaling=   | Dry run of the strong-scaling campaign                           |
+| =pixi run validate-baker05=   | Dry run of the two-cell Baker 05 smoke test                      |
+| =pixi run prep-baker=         | Stage the Baker endpoints                                        |
+| =pixi run prep-hermes=        | Stage the Hermes dimer fixtures                                  |
+| =pixi run local-baker05=      | Run the Baker 05 smoke test with one local core                  |
+| =pixi run local=              | Run the full campaign on four local cores                        |
+| =pixi run archive=            | Package the outputs and the reproducer files                     |
+| =pixi run flux=               | Flux inside one Slurm allocation (the production launcher)       |
+
+#+begin_src bash :eval no :why needs-pixi-workspace-and-staged-fixtures
+cd bench/repro
+pixi run validate-baker05
+pixi run local-baker05
+#+end_src
+
+=bench/repro/README.org= states the sizes. The full campaign has 548
+cells at 16 MPI ranks: 24 Baker GP-OIE bands, 24 Baker GP-OCI-OIE bands
+and 500 Sella/Hermes dimers. The scaling campaign has 40 cells. The
+Baker 05 smoke test has 2 cells at one rank. The staging tasks need
+inputs from outside the repository: the =nebmmf_repro= icFSM output for
+Baker, and the JCTC 2025 supporting-information archive for the dimers.
+This page did not run these tasks.
+
+The configurations in =bench/repro/config/paper_campaign.yaml= use the
+PET-MAD-S model (=bench_data/petmad/pet-mad-s-v1.5.0.pt=). The archive's
+molecular panels use UMA packages. Both sets of materials are in the
+repository, and they are different campaigns. This page does not say
+which one a given table comes from.
+
+The following block checks that every file and pixi task named on this
+page exists in the tree.
+
+#+begin_src python
+import os
+import tomllib
+from pathlib import Path
+
+root = Path(os.environ["GPRIDGE_ROOT"])
+tasks = tomllib.loads((root / "bench/repro/pixi.toml").read_text())["tasks"]
+for name in ["validate", "validate-scaling", "validate-baker05", "prep-baker", "prep-hermes",
+             "local", "local-baker05", "archive", "flux"]:
+    assert name in tasks, name
+files = [
+    "bench/repro/README.org", "bench/repro/workflow/Snakefile",
+    "bench/repro/native_performance.py", "bench/repro/config/paper_campaign.yaml",
+    "bench/elja/workflow", "bench/determinism/README.md", "bench/determinism/cells.txt",
+    "bench/determinism/compare.py", "bench/determinism/run_uma_cells.py",
+    "bench/determinism/build_uma.sh", "bench/determinism/check_package.py",
+    "bench/uma/canonical_argv", "paper/jcim/FIGURES.md", "paper/jcim/MISSING_DATA.md",
+    "paper/jcim/test_figures.py",
+]
+for name in files:
+    assert (root / name).exists(), name
+pixi = tomllib.loads((root / "pixi.toml").read_text())
+assert {"jcim-figures", "jcim-figures-test"} <= set(pixi["feature"]["jcim"]["tasks"])
+cells = (root / "bench/determinism/cells.txt").read_text().split()
+print(len(cells), "cells in bench/determinism/cells.txt")
+#+end_src
+
+#+begin_example
+44 cells in bench/determinism/cells.txt
+#+end_example
+
+* What the archive does not establish
+
+For the molecular panels the README reports the independent index-one
+check as the pass criterion. For Pt(111) it reports the OptBench
+acceptance rule on 72 paths, and it states that force-converged paths
+are not independent saddle-index certificates.
