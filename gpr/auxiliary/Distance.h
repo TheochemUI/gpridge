@@ -366,7 +366,7 @@ public:
 
     /// The radial far-field list is opt-in. The direct loop is the default
     /// at every size. The list is slower than that loop at every size
-    /// measured in docs/verification/far-field-ladder.log, from 63 through
+    /// measured in docs/verification/far-field-ladder.txt, from 63 through
     /// 32000 atoms. Nothing above 32000 atoms was measured.
     void setRadialFarFieldList(bool enabled)
     {
