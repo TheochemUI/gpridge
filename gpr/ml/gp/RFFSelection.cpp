@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "../../auxiliary/AdditionalFunctionality.h"
 #include "../GaussianProcessRegression.h"
 #include "../PhaseTimers.h"
 #include "../RFFModel.h"
@@ -63,14 +64,21 @@ int largestPowerOfTwoAtMost(int limit)
     return features;
 }
 
+std::int64_t clampCapBytes(std::uint64_t cap_bytes)
+{
+    constexpr std::uint64_t kMax =
+        static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+    return static_cast<std::int64_t>(std::min(cap_bytes, kMax));
+}
+
 int normalMatrixFeatureLimit(std::uint64_t cap_bytes)
 {
     int features = 1;
     int best = 0;
-    while (features > 0 &&
-           static_cast<std::uint64_t>(features) *
-                   static_cast<std::uint64_t>(features) * 8ull <=
-               cap_bytes) {
+    while (features > 0) {
+        const std::uint64_t order =
+            static_cast<std::uint64_t>(features) + 1ull;
+        if (order > cap_bytes / 8ull / order) break;
         best = features;
         if (features > std::numeric_limits<int>::max() / 2) break;
         features *= 2;
@@ -161,10 +169,11 @@ RFFValidationPlan planRFFFeatureValidation(int n_geometries,
     RFFValidationPlan plan;
     plan.full_geometries = n_geometries;
     plan.cartesian_dimension = cartesian_dimension;
-    plan.memory_cap_bytes = static_cast<std::int64_t>(memory_cap_bytes);
+    plan.memory_cap_bytes = clampCapBytes(memory_cap_bytes);
     if (n_geometries < 0 || cartesian_dimension <= 0) return plan;
 
-    const int rows_per_geometry = cartesian_dimension + 1;
+    const std::int64_t rows_per_geometry =
+        static_cast<std::int64_t>(cartesian_dimension) + 1;
     const std::int64_t full_rows =
         static_cast<std::int64_t>(n_geometries) * rows_per_geometry;
     plan.full_gram_bytes = gramBytes(full_rows);
@@ -174,8 +183,12 @@ RFFValidationPlan planRFFFeatureValidation(int n_geometries,
     }
 
     const int order_cap = maxDenseOrder(memory_cap_bytes);
-    const int geometry_cap =
-        rows_per_geometry > 0 ? order_cap / rows_per_geometry : 0;
+    const std::int64_t raw_geometry_cap =
+        rows_per_geometry > 0
+            ? static_cast<std::int64_t>(order_cap) / rows_per_geometry
+            : 0;
+    const int geometry_cap = static_cast<int>(std::min<std::int64_t>(
+        std::numeric_limits<int>::max(), raw_geometry_cap));
     if (geometry_cap < 1) return plan;
 
     const bool full_fits = full_rows <= order_cap;
@@ -194,16 +207,18 @@ RFFValidationPlan planRFFFeatureValidation(int n_geometries,
     }
     if (fit < 1 || holdout < 1) return plan;
 
-    const int joint_rows = fit * rows_per_geometry;
-    const int full_design = n_geometries * rows_per_geometry;
-    const int guard = std::min(joint_rows / 2, full_design / 2);
-    const int feature_limit = largestPowerOfTwoAtMost(
-        std::min(guard, normalMatrixFeatureLimit(memory_cap_bytes)));
+    const std::int64_t joint_rows =
+        static_cast<std::int64_t>(fit) * rows_per_geometry;
+    if (joint_rows > std::numeric_limits<int>::max()) return plan;
+    const std::int64_t guard = std::min(joint_rows / 2, full_rows / 2);
+    const int capped_guard = static_cast<int>(std::min<std::int64_t>(
+        guard, normalMatrixFeatureLimit(memory_cap_bytes)));
+    const int feature_limit = largestPowerOfTwoAtMost(capped_guard);
     if (feature_limit < 1) return plan;
 
     plan.fit_geometries = fit;
     plan.holdout_geometries = holdout;
-    plan.joint_rows = joint_rows;
+    plan.joint_rows = static_cast<int>(joint_rows);
     plan.feature_start = 1;
     plan.feature_limit = feature_limit;
     plan.exact_gram_bytes = gramBytes(joint_rows);
@@ -372,7 +387,7 @@ RFFFeatureSelection GaussianProcessRegression::selectRFFFeatures(
     };
 
     RFFFeatureSelection report;
-    report.memory_cap_bytes = static_cast<std::int64_t>(memory_cap_bytes);
+    report.memory_cap_bytes = clampCapBytes(memory_cap_bytes);
     report.force_convergence_tolerance = kRFFForceConvergenceTolerance;
     const double nan = std::numeric_limits<double>::quiet_NaN();
     report.max_energy_error = nan;
@@ -607,7 +622,15 @@ RFFFeatureSelection GaussianProcessRegression::selectRFFFeatures(
             return reject(std::move(report));
         }
         exact.setJitterSigma2(0.0);
-        exact.updateModelWithFullData(fit);
+        aux::AuxiliaryFunctionality aux_func;
+        aux_func.assembleMatrixOfRepetitiveCoordinates(fit.R, exact.R_matrix,
+                                                       exact.R_indices);
+        aux_func.assembleVectorFromEnergyAndGradient(fit,
+                                                     exact.energy_and_gradient);
+        exact.subtractPriorMeanFromTargets(fit.R, fit.E.size(),
+                                           exact.energy_and_gradient);
+        exact.standardizeTargets(exact.energy_and_gradient, fit.E.size());
+        exact.full_cartesian_training_dimension_ = dimension;
     } catch (const RFFFeatureSelectionError&) {
         throw;
     } catch (const std::exception& ex) {
@@ -624,31 +647,34 @@ RFFFeatureSelection GaussianProcessRegression::selectRFFFeatures(
             "exact validation posterior did not assemble the fit design";
         return reject(std::move(report));
     }
-    Eigen::MatrixXd covariance;
-    exact.evaluateTrainingCovarianceMatrix(exact.R_matrix, exact.R_indices,
-                                           covariance, true);
-    if (covariance.rows() != plan.joint_rows ||
-        covariance.cols() != plan.joint_rows) {
-        report.detail = "exact validation Gram has the wrong order";
-        return reject(std::move(report));
+    {
+        Eigen::MatrixXd covariance;
+        exact.evaluateTrainingCovarianceMatrix(exact.R_matrix, exact.R_indices,
+                                               covariance, true);
+        if (covariance.rows() != plan.joint_rows ||
+            covariance.cols() != plan.joint_rows) {
+            report.detail = "exact validation Gram has the wrong order";
+            return reject(std::move(report));
+        }
+        const Eigen::Index energy_rows = fit.R.rows();
+        const Eigen::Index gradient_rows =
+            energy_rows * static_cast<Eigen::Index>(dimension);
+        covariance.diagonal().segment(energy_rows, gradient_rows).array() +=
+            (train_gradient_noise - train_energy_noise);
+        Eigen::LLT<Eigen::Ref<Eigen::MatrixXd>> factor(covariance);
+        if (factor.info() != Eigen::Success) {
+            report.detail =
+                "exact validation Gram is not positive definite under the "
+                "random-feature noise; no feature count was installed";
+            return reject(std::move(report));
+        }
+        Eigen::VectorXd alpha = factor.solve(exact.energy_and_gradient);
+        if (exact.hasTrainingPermutation())
+            exact.a = exact.permuteTrainingVector(alpha);
+        else
+            exact.a = std::move(alpha);
+        exact.is_decomposed_succesfully = true;
     }
-    const Eigen::Index energy_rows = fit.R.rows();
-    const Eigen::Index gradient_rows =
-        energy_rows * static_cast<Eigen::Index>(dimension);
-    covariance.diagonal().segment(energy_rows, gradient_rows).array() +=
-        (train_gradient_noise - train_energy_noise);
-    Eigen::LLT<Eigen::MatrixXd> factor(covariance);
-    if (factor.info() != Eigen::Success) {
-        report.detail =
-            "exact validation Gram is not positive definite under the "
-            "random-feature noise; no feature count was installed";
-        return reject(std::move(report));
-    }
-    Eigen::VectorXd alpha = factor.solve(exact.energy_and_gradient);
-    if (exact.hasTrainingPermutation())
-        exact.a = exact.permuteTrainingVector(alpha);
-    else
-        exact.a = std::move(alpha);
 
     Observation standardized_fit = rffResidualObservation(fit);
     if (standardized_fit.E.size() > 0) {
