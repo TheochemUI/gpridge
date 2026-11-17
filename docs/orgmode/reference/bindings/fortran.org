@@ -122,7 +122,15 @@ type indices from 0.
 
 Arrays are assumed-shape: the procedures take sizes from the arguments and
 refuse mismatched lengths with =GPR_ERR_INVALID_ARG= before calling the
-library. =NEBResult%energies= returns an allocatable array.
+library. That includes the =GPModel= procedures =train=, =update=, =predict=,
+=predict_variance=, =predict_full=, =predict_batch=, =get_lengthscales= and
+=set_lengthscales=, the =NEBResult%image_positions= procedure and
+=gpr_lj_energy=: a buffer shorter than the call needs returns the status and
+is left unwritten, where an assumed-size dummy argument used to let the C
+layer read or write past it. The =GPModel= calls go through the extent-checked
+C functions of ABI 1.11, so the check lives in the C layer. A section such as
+=query(7:12)= is accepted, and a non-contiguous section is copied by the
+compiler. =NEBResult%energies= returns an allocatable array.
 
 ** Callback interfaces
 
@@ -134,15 +142,17 @@ subroutine gpr_oracle_interface(n_coords, positions, energy, gradient, user_data
   type(c_ptr), value :: user_data
 
 subroutine gpr_force_interface(n_atoms, positions, atomic_nrs, forces, energy, &
-    variance, box, user_data) bind(C)
+    energy_noise_rms, box, user_data) bind(C)
   integer(c_long), value :: n_atoms
   real(c_double), intent(in) :: positions(3 * n_atoms)
   integer(c_int), intent(in) :: atomic_nrs(n_atoms)
   real(c_double), intent(out) :: forces(3 * n_atoms), energy
-  type(c_ptr), value :: variance, box, user_data   ! may be C_NULL_PTR
+  type(c_ptr), value :: energy_noise_rms, box, user_data   ! may be C_NULL_PTR
 #+end_src
 
-The force callback returns forces, not gradients. =user_data= passes any
+The force callback returns forces, not gradients. =energy_noise_rms= is the
+root-mean-square noise on the energy (a standard deviation in eV, not a
+variance; the slot was called =variance= before). =user_data= passes any
 =c_loc= target through unchanged.
 
 ** Configuration types

@@ -324,6 +324,15 @@ fortran_posterior_test = executable(
 )
 test('test_fortran_posterior_accessors', fortran_posterior_test, env: test_env)
 
+fortran_extent_test = executable(
+    'test_fortran_extent_checks',
+    files('../fortran/gpr_optim.f90', 'fortran/ExtentCheckTest.f90'),
+    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    link_language: 'fortran',
+    build_rpath: env_libdir,
+)
+test('test_fortran_extent_checks', fortran_extent_test, env: test_env)
+
 fortran_search_test = executable(
     'test_fortran_search',
     files('../fortran/gpr_optim.f90', 'fortran/SearchTest.f90'),
@@ -753,6 +762,7 @@ test_array = [  #
     ['test_field', files('data_types/FieldTest.cpp')],
     ['test_observation', files('data_types/ObservationTest.cpp')],
     ['test_seed_kernel_domain', files('managers/io/SeedKernelDomainTest.cpp')],
+    ['test_log_manager', files('managers/io/LogManagerTest.cpp')],
     ['test_distance', files('gpr/auxiliary/DistanceTest.cpp')],
     ['test_far_field_kernel', files('gpr/auxiliary/FarFieldKernelTest.cpp')],
     [
