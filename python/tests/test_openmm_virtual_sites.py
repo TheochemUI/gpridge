@@ -27,6 +27,7 @@ _PARENT_NM = 1.0
 _STALE_SITE_NM = 0.5
 _UPDATED_SITE_NM = _PARENT_NM + _OFFSET_NM[0]
 
+
 class _Quantity:
     def __init__(self, value, unit):
         self.value = value
@@ -35,12 +36,14 @@ class _Quantity:
     def value_in_unit(self, unit):
         return self.value
 
+
 class _Token:
     def __init__(self, name):
         self.name = name
 
     def __truediv__(self, other):
         return _Token(self.name + "/" + other.name)
+
 
 class _Units:
     def __init__(self):
@@ -49,6 +52,7 @@ class _Units:
 
     def Quantity(self, value, unit):
         return _Quantity(np.array(value, dtype=np.float64, copy=True), unit)
+
 
 class ParentVirtualContext:
     """Parent plus one virtual site, with an energy that depends on the site."""
@@ -115,6 +119,7 @@ class ParentVirtualContext:
             [0.0, 0.0, 1.0],
         )
 
+
 class VirtualSiteRegressionTest(unittest.TestCase):
     def test_moved_parent_uses_recomputed_site_energy_and_force(self):
         context = ParentVirtualContext()
@@ -132,9 +137,7 @@ class VirtualSiteRegressionTest(unittest.TestCase):
         evaluation = oracle.evaluate(incoming)
 
         self.assertTrue(np.array_equal(context.received[0], [_PARENT_NM, 0.0, 0.0]))
-        self.assertTrue(
-            np.array_equal(context.received[1], [_STALE_SITE_NM, 0.0, 0.0])
-        )
+        self.assertTrue(np.array_equal(context.received[1], [_STALE_SITE_NM, 0.0, 0.0]))
         self.assertEqual(float(context.coordinates[1, 0]), _UPDATED_SITE_NM)
         updated_energy_kj = _UPDATED_SITE_NM * _UPDATED_SITE_NM
         stale_energy_kj = _STALE_SITE_NM * _STALE_SITE_NM
@@ -143,7 +146,9 @@ class VirtualSiteRegressionTest(unittest.TestCase):
         expected_parent = forces_to_eV_per_A(
             [[-2.0 * _UPDATED_SITE_NM, 0.0, 0.0]], KJ_NM
         )
-        self.assertTrue(np.array_equal(evaluation.forces_eV_per_A[0], expected_parent[0]))
+        self.assertTrue(
+            np.array_equal(evaluation.forces_eV_per_A[0], expected_parent[0])
+        )
         self.assertEqual(evaluation.forces_eV_per_A[1, 0], 0.0)
         self.assertEqual(evaluation.gradient_eV_per_A[1, 0], 0.0)
         self.assertEqual(
