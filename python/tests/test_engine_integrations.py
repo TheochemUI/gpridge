@@ -214,13 +214,13 @@ class OracleContractTest(unittest.TestCase):
         self.assertEqual(variance[0], 0.0)
         self.assertTrue(np.array_equal(box, cell.reshape(9)))
         sentinel = np.full(9, 3.0)
-        oracle.write_force(
-            1, [0.0, 0.0, 0.0], [8], forces, energy, variance, sentinel
-        )
+        oracle.write_force(1, [0.0, 0.0, 0.0], [8], forces, energy, variance, sentinel)
         self.assertTrue(math.isnan(energy[0]))
         self.assertTrue(np.array_equal(sentinel, np.full(9, 3.0)))
         with self.assertRaises(GeometryError):
-            oracle.write_force(1, [0.0, 0.0, 0.0], [8], [0.0, 0.0, 0.0], energy, None, None)
+            oracle.write_force(
+                1, [0.0, 0.0, 0.0], [8], [0.0, 0.0, 0.0], energy, None, None
+            )
 
     def test_isolated_oracle_rejects_a_box_without_writing_it(self):
         oracle = build_oracle()
@@ -228,7 +228,9 @@ class OracleContractTest(unittest.TestCase):
         forces = np.zeros(6)
         box = np.arange(9, dtype=np.float64)
         original = box.copy()
-        oracle.write_force(2, oracle.reference_positions_A, [1, 1], forces, energy, None, box)
+        oracle.write_force(
+            2, oracle.reference_positions_A, [1, 1], forces, energy, None, box
+        )
         self.assertTrue(math.isnan(energy[0]))
         self.assertTrue(np.array_equal(box, original))
 
@@ -362,16 +364,12 @@ class LammpsOracleTest(unittest.TestCase):
         )
         self.assertEqual(oracle.units, "real")
         self.assertEqual(list(oracle.pbc), [True, True, False])
-        expected_cell = np.array(
-            [[10.0, 0.0, 0.0], [1.0, 8.0, 0.0], [3.0, 2.0, 6.0]]
-        )
+        expected_cell = np.array([[10.0, 0.0, 0.0], [1.0, 8.0, 0.0], [3.0, 2.0, 6.0]])
         self.assertTrue(np.array_equal(oracle.cell_A, expected_cell))
         instance.log.clear()
         incoming = np.array([[9.0, 9.0, 9.0], [3.0, 0.0, 0.0]])
         evaluation = oracle.evaluate(incoming)
-        self.assertEqual(
-            instance.log, ["scatter", "run 0", "gather:f", "thermo:pe"]
-        )
+        self.assertEqual(instance.log, ["scatter", "run 0", "gather:f", "thermo:pe"])
         self.assertEqual(instance.scatter_dtype, (1, 3))
         self.assertEqual(instance.last_ids, [2, 1])
         self.assertTrue(np.array_equal(instance.positions[2], [0.0, 0.0, 0.0]))
@@ -433,10 +431,10 @@ class OpenMMOracleTest(unittest.TestCase):
             unit_module=_FakeUnits(),
         )
         self.assertEqual(list(oracle.fixed), [True, True])
-        self.assertTrue(np.array_equal(oracle.reference_positions_A[0], [10.0, 0.0, 0.0]))
         self.assertTrue(
-            np.array_equal(oracle.cell_A, np.diag([20.0, 30.0, 40.0]))
+            np.array_equal(oracle.reference_positions_A[0], [10.0, 0.0, 0.0])
         )
+        self.assertTrue(np.array_equal(oracle.cell_A, np.diag([20.0, 30.0, 40.0])))
         evaluation = oracle.evaluate([[40.0, 0.0, 0.0], [25.0, 0.0, 0.0]])
         self.assertEqual(evaluation.energy_eV, 1.0)
         self.assertEqual(evaluation.forces_eV_per_A[1, 0], 0.0)
@@ -634,10 +632,14 @@ class OptionalDependencyTest(unittest.TestCase):
         )
         for module in modules:
             self.assertFalse(forbidden & _top_level_imports(module))
-        self.assertIn("import openmm.unit", inspect.getsource(OpenMMOracle.from_context))
+        self.assertIn(
+            "import openmm.unit", inspect.getsource(OpenMMOracle.from_context)
+        )
         self.assertIn("import plumed", inspect.getsource(PlumedBias.from_input))
         self.assertFalse({"lammps"} & _imported_modules(lammps_oracle))
-        self.assertFalse({"gmxapi", "gmx", "ase"} & _imported_modules(gromacs_quantities))
+        self.assertFalse(
+            {"gmxapi", "gmx", "ase"} & _imported_modules(gromacs_quantities)
+        )
         self.assertFalse({"ase"} & _imported_modules(ase_oracle))
         self.assertIn("openmm", _imported_modules(openmm_oracle))
         self.assertIn("plumed", _imported_modules(plumed_bias))
@@ -647,7 +649,9 @@ class _Atoms:
     def __init__(self, positions, numbers, cell=None, pbc=None, constraints=None):
         self.positions = np.array(positions, dtype=np.float64, copy=True)
         self.numbers = np.array(numbers, dtype=np.int32, copy=True)
-        self.cell = None if cell is None else np.array(cell, dtype=np.float64, copy=True)
+        self.cell = (
+            None if cell is None else np.array(cell, dtype=np.float64, copy=True)
+        )
         self.pbc = np.zeros(3, dtype=bool) if pbc is None else np.array(pbc, dtype=bool)
         self.constraints = list(constraints or [])
         self.calc = None
@@ -656,7 +660,9 @@ class _Atoms:
         return int(self.numbers.size)
 
     def copy(self):
-        return _Atoms(self.positions, self.numbers, self.cell, self.pbc, self.constraints)
+        return _Atoms(
+            self.positions, self.numbers, self.cell, self.pbc, self.constraints
+        )
 
     def get_positions(self):
         return self.positions.copy()
@@ -679,8 +685,13 @@ class _Atoms:
 class _FakeLammps:
     def __init__(self, natoms, positions, forces, energy, periodicity):
         self._natoms = natoms
-        self.positions = {int(key): np.array(value, dtype=np.float64) for key, value in positions.items()}
-        self.forces = {int(key): np.array(value, dtype=np.float64) for key, value in forces.items()}
+        self.positions = {
+            int(key): np.array(value, dtype=np.float64)
+            for key, value in positions.items()
+        }
+        self.forces = {
+            int(key): np.array(value, dtype=np.float64) for key, value in forces.items()
+        }
         self.energy = energy
         self.periodicity = periodicity
         self.log = []
@@ -716,7 +727,9 @@ class _FakeLammps:
         self.scatter_dtype = (dtype, count)
         id_list = [int(ids[index]) for index in range(ndata)]
         self.last_ids = id_list
-        values = np.array(np.ctypeslib.as_array(data, shape=(ndata * count,)), copy=True)
+        values = np.array(
+            np.ctypeslib.as_array(data, shape=(ndata * count,)), copy=True
+        )
         rows = values.reshape(ndata, count)
         if name == "x":
             for atom_id, row in zip(id_list, rows):

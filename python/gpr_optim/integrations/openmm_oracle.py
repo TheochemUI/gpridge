@@ -155,7 +155,9 @@ class _ContextReader:
 
     def energy_and_forces(self):
         state = self._context.getState(energy=True, forces=True)
-        energy = state.getPotentialEnergy().value_in_unit(self._units.kilojoules_per_mole)
+        energy = state.getPotentialEnergy().value_in_unit(
+            self._units.kilojoules_per_mole
+        )
         force_unit = self._units.kilojoules_per_mole / self._units.nanometer
         forces = _quantity_array(state.getForces(asNumpy=True), force_unit)
         return float(energy), forces.reshape(-1, 3)
@@ -170,4 +172,6 @@ def _quantity_array(quantity, unit) -> np.ndarray:
 def _vector_nm(vector, units) -> np.ndarray:
     if hasattr(vector, "value_in_unit"):
         vector = vector.value_in_unit(units.nanometer)
-    return np.array([float(vector[0]), float(vector[1]), float(vector[2])], dtype=np.float64)
+    return np.array(
+        [float(vector[0]), float(vector[1]), float(vector[2])], dtype=np.float64
+    )

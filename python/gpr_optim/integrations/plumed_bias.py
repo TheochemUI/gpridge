@@ -158,7 +158,9 @@ class PlumedBias(Oracle):
         )
         if self._advance_step:
             self._step += 1
-        return physical.energy_eV + float(bias_energy), physical.forces_eV_per_A + bias_rows
+        return physical.energy_eV + float(
+            bias_energy
+        ), physical.forces_eV_per_A + bias_rows
 
     def _release(self) -> None:
         if self._owns_kernel and hasattr(self._kernel, "close"):
@@ -225,7 +227,9 @@ def _action_lines(lines) -> list[str]:
     return actions
 
 
-def _initialize(plumed, *, n_atoms, lines, timestep_ps, kT_eV, logfile, restart) -> None:
+def _initialize(
+    plumed, *, n_atoms, lines, timestep_ps, kT_eV, logfile, restart
+) -> None:
     plumed.cmd("setMDEnergyUnits", float(EV_IN_KJ_PER_MOL))
     plumed.cmd("setMDLengthUnits", float(ANGSTROM_IN_NM))
     plumed.cmd("setMDTimeUnits", 1.0)
