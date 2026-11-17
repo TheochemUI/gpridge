@@ -106,7 +106,8 @@ class GaussianProcess(_CALC_BASE):
         gradient noise, so the random-feature error cannot move a
         converged / not-converged decision outside the band already
         blurred by one gradient-noise standard deviation. The energy
-        tolerance scales by the same fraction. Ignored for a fixed count.
+        tolerance scales the energy-noise standard deviation by the same
+        force-tolerance-to-gradient-noise ratio. Ignored for a fixed count.
     hyperparameters : {"scg", "inla"}, default "scg"
         Hyperparameter optimization mode.
     template_atoms : ase.Atoms, optional
