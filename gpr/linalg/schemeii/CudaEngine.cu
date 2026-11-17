@@ -31,12 +31,25 @@
 #include <string>
 #include <vector>
 
+#ifndef GPR_SCHEME2_CUDA_COLUMN_THREADS
+#define GPR_SCHEME2_CUDA_COLUMN_THREADS 256
+#endif
+#ifndef GPR_SCHEME2_CUDA_RECON_THREADS
+#define GPR_SCHEME2_CUDA_RECON_THREADS 128
+#endif
+
 namespace {
 
 constexpr int kMaxModuli = 24;
 constexpr int kMaxLimbs = 8;
 constexpr std::int64_t kAlign = 16;  // tensor-core alignment, in bytes
 constexpr std::int64_t kMaxChunk = 65536;
+constexpr int kColumnThreads = GPR_SCHEME2_CUDA_COLUMN_THREADS;
+constexpr int kReconstructThreads = GPR_SCHEME2_CUDA_RECON_THREADS;
+static_assert(kColumnThreads >= 32 && kColumnThreads <= 1024 &&
+              kColumnThreads % 32 == 0);
+static_assert(kReconstructThreads >= 32 && kReconstructThreads <= 1024 &&
+              kReconstructThreads % 32 == 0);
 
 void check(cudaError_t status, const char* what)
 {
@@ -445,9 +458,11 @@ struct Engine {
                     d.exponents.as<int>(), mod, d.data.as<std::int8_t>(),
                     d.pitch, d.stride);
             } else {
-                const dim3 grid(static_cast<unsigned>((h.depth + 255) / 256),
-                                static_cast<unsigned>(count));
-                columnResidues<<<grid, 256, 0, stream>>>(
+                const dim3 grid(
+                    static_cast<unsigned>((h.depth + kColumnThreads - 1) /
+                                          kColumnThreads),
+                    static_cast<unsigned>(count));
+                columnResidues<<<grid, kColumnThreads, 0, stream>>>(
                     staging.as<double>(), h.depth, c0, count,
                     d.exponents.as<int>(), mod, d.data.as<std::int8_t>(),
                     d.pitch, d.stride);
@@ -633,9 +648,11 @@ struct Engine {
                     }
                     end(1);
                     begin();
-                    const dim3 grid(static_cast<unsigned>((mt + 127) / 128),
-                                    static_cast<unsigned>(nt));
-                    reconstruct<<<grid, 128, 0, stream>>>(
+                    const dim3 grid(
+                        static_cast<unsigned>((mt + kReconstructThreads - 1) /
+                                              kReconstructThreads),
+                        static_cast<unsigned>(nt));
+                    reconstruct<<<grid, kReconstructThreads, 0, stream>>>(
                         products.as<std::int32_t>(),
                         chunks > 1 ? accumulated.as<std::int32_t>() : nullptr,
                         mp, size, mt, nt,
