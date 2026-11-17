@@ -15,9 +15,9 @@ Use these scripts for any claim that gprn does or does not repeat on the
   and applies `OVERRIDES`: `--converged-force 0.0514221
   --linalg-threads 1 --kernel-threads 1 --gp-observation-archive off
   --max-wall-seconds 600 --irc-certificate true`. The 600-second search
-  budget ends before the IRC certificate phase; IRC work is outside that
-  budget. Cells run one at a time, pinned to one core, with every thread pool
-  at one.
+  budget includes the IRC certificate phase. Pass `--max-wall-seconds S`
+  to the runner to replace that cap. Cells run one at a time, pinned to one
+  core, with every thread pool at one.
 - `compare.py A.csv B.csv` exits 0 only when every cell has the same
   calls, IRC label, convergence flag, exit code and band and certificate
   bytes. Both CSVs must contain the full cell list exactly once. For a

@@ -9,8 +9,10 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -1076,6 +1078,50 @@ TEST_F(DimerIntegrationTest, OracleBudgetStopsTheSearchUnconverged)
     EXPECT_EQ(dimer.getRelaxationTerminationReason(),
               atmd::DimerRelaxationTerminationReason::OracleBudget);
     EXPECT_LE(calls, 6 + 2) << "at most one phase's probes past the budget";
+}
+
+TEST_F(DimerIntegrationTest,
+       WallClockStopsWithinOneOracleCallAndReturnsMeasuredState)
+{
+    auto params = makeParams();
+    gpr::applyCanonicalReadconDimerDefaults(params);
+    params.report_level.value = 0;
+    params.num_bigiter.value = 0;
+    params.T_dimer.value = 1e-9;
+    auto atoms_config = makeConfig();
+    int calls = 0;
+    const auto epoch = gpr::WallClockLimit::Clock::time_point{};
+    const auto call_cost = std::chrono::milliseconds(10);
+    auto limit = std::make_shared<gpr::WallClockLimit>(
+        std::chrono::duration<double>(2 * call_cost + call_cost / 2).count(),
+        [&] { return epoch + calls * call_cost; });
+    pot::PotentialWrapper potential([&](long n, const double* R, const int* z,
+                                        double* F, double* U, double* v,
+                                        const double* box) {
+        ++calls;
+        doubleWellPair(n, R, z, F, U, v, box);
+    });
+    gpr::Observation init_mid;
+    init_mid.R = gpr::Coord::Zero(1, 6);
+    init_mid.R(0, 5) = 1.35;
+    gpr::Observation init_obs;
+    init_obs.clear();
+    gpr::Coord orient = gpr::Coord::Zero(1, 6);
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+
+    atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
+    dimer.setWallClockLimit(limit);
+    dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
+    dimer.execute(potential);
+
+    EXPECT_FALSE(dimer.getConverged());
+    EXPECT_EQ(dimer.getRelaxationTerminationReason(),
+              atmd::DimerRelaxationTerminationReason::WallClockLimit);
+    EXPECT_LE(calls, 3);
+    EXPECT_TRUE(dimer.getFinalCoordOfMidPoint().allFinite());
 }
 
 // The stall rule: a run of probes that add nothing ends the search at the

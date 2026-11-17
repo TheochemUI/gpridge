@@ -1971,6 +1971,8 @@ static gpr_dimer_stop_t dimer_stop(atmd::DimerRelaxationTerminationReason r)
             return GPR_DIMER_STOP_INVALID_ATOMS;
         case R::OracleBudget:
             return GPR_DIMER_STOP_ORACLE_BUDGET;
+        case R::WallClockLimit:
+            break;
         case R::InvalidParameters:
             return GPR_DIMER_STOP_INVALID_PARAMETERS;
         case R::UncertifiedForceStop:

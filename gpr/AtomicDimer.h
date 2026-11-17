@@ -390,6 +390,8 @@ enum class DimerRelaxationTerminationReason {
     /// stencil at that midpoint did not measure exactly one negative mode,
     /// or could not be completed. Not a saddle; unconverged.
     UncertifiedForceStop,
+    /// The shared monotonic wall-clock deadline was reached.
+    WallClockLimit,
 };
 
 /// Thrown before an oracle call that the caller's budget no longer covers.
@@ -699,6 +701,27 @@ public:
      * the object of \e Matter class (in a case of coupling with EON)
      */
     void execute(pot::PotentialWrapper& general_potential);
+    /// Set a wall-clock cap measured from this call. Non-positive disables.
+    void setMaxWallSeconds(double seconds)
+    {
+        setWallClockLimit(seconds > 0.0 && std::isfinite(seconds)
+                              ? std::make_shared<gpr::WallClockLimit>(seconds)
+                              : nullptr);
+    }
+    /// Share an enclosing deadline (used by OCI-NEB and deterministic tests).
+    void setWallClockLimit(std::shared_ptr<const gpr::WallClockLimit> limit)
+    {
+        wall_clock_limit_ = std::move(limit);
+        if (gpr_model != nullptr)
+            gpr_model->setWallClockLimit(wall_clock_limit_);
+    }
+    [[nodiscard]] bool wallClockLimitReached() const
+    {
+        return wall_clock_limit_ && wall_clock_limit_->reached();
+    }
+    /// Mark a deadline raised by certificate/refinement work outside execute().
+    /// Restores the latest measured midpoint when one is available.
+    void stopForWallClockLimit();
     /// One Cartesian stencil after the force loop has stopped, then a
     /// min-mode escape when that stencil is higher-order. `calls` counts
     /// those evaluations, which go through the search's counted and
@@ -2517,6 +2540,7 @@ private:
     double alignment_abort_tol_ = 0.0;
     bool abort_on_degenerate_probes_ = false;
     gpr::Index_t max_oracle_calls_ = 0;
+    std::shared_ptr<const gpr::WallClockLimit> wall_clock_limit_;
     double force_stop_certificate_step_ = gpr::optim::defaultStencilStep();
     bool force_stop_certified_ = false;
     int force_stop_certificate_calls_ = 0;
@@ -2680,6 +2704,10 @@ private:
     /// elsewhere the caller sees a failed measurement. Every oracle call of
     /// the search passes here.
     bool requireOracleBudget(Eigen::Index rows);
+    void requireWallClock() const
+    {
+        gpr::requireWallClock(wall_clock_limit_);
+    }
     /// Measures the index certificate at a force stop of execute(). A stop
     /// it does not certify ends unconverged with UncertifiedForceStop.
     void certifyExecuteForceStop(pot::PotentialWrapper& potential);

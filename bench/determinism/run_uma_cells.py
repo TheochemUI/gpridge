@@ -23,6 +23,7 @@ import argparse
 import csv
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -164,6 +165,12 @@ def main() -> int:
     ap.add_argument("--label", default="")
     ap.add_argument("--core", default="0", help="core to pin to, or none")
     ap.add_argument(
+        "--max-wall-seconds",
+        type=float,
+        default=float(OVERRIDES["--max-wall-seconds"]),
+        help="shared gprn wall-clock cap in seconds (default: %(default)s)",
+    )
+    ap.add_argument(
         "--irc-saddle-hessian",
         choices=("measured", "model"),
         default=None,
@@ -195,6 +202,9 @@ def main() -> int:
     args.zenodo = args.zenodo.resolve()
     if args.out.exists() or args.csv.exists():
         ap.error("output directory and CSV must be new paths")
+    if not math.isfinite(args.max_wall_seconds) or args.max_wall_seconds < 0:
+        ap.error("--max-wall-seconds must be finite and nonnegative")
+    OVERRIDES["--max-wall-seconds"] = f"{args.max_wall_seconds:g}"
     if args.irc_saddle_hessian:
         OVERRIDES["--irc-saddle-hessian"] = args.irc_saddle_hessian
     env = environment(gprn, args.prefix.resolve())

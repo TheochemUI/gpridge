@@ -177,8 +177,8 @@ These options change the walk, not the search.
   one true central difference along it is negative. The log then says
   =descent direction verified; index not measured=, and the saddle's
   Hessian index is not reported. The default is =measured=.
-- =--max-wall-seconds S= gives the walk its own wall clock of S seconds,
-  started when the search returns. Zero, the default, sets no wall.
+- =--max-wall-seconds S= is one absolute wall clock shared by the search,
+  oracle calls and this walk. Zero, the default, sets no wall.
 - =--gp-observation-archive DIR= (or =off=) decides where
   =irc_certificate.txt= is written.
 - =--converged-force F= sets the force tolerance that both the search and
@@ -218,10 +218,10 @@ as an endpoint.
 
 ** =unresolved=
 
-The walk hit its wall before it finished. The detail line still prints
-the fields reached, and the search verdict stands. Raise
-=--max-wall-seconds=. The walk's own budget equals that value again, so a
-cell that needs a long search needs a long wall for the walk too.
+The shared wall expired before the walk finished. The detail line still
+prints the fields reached, the log prints =wall-clock limit reached=, and
+the search verdict stands. Raise =--max-wall-seconds= if the certificate
+must finish.
 
 ** =not applicable=
 

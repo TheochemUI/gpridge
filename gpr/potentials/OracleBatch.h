@@ -81,6 +81,8 @@ enum class OracleBatchStatus : int {
     Failed = 1,
     /// The oracle asked for a session restart; takes precedence.
     Restart = 2,
+    /// The enclosing search deadline expired; no further point may start.
+    WallClockLimit = 3,
 };
 
 struct OracleBatchOutcome {

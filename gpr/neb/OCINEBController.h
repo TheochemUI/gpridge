@@ -1534,6 +1534,7 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
 /// to the session before returning.
 struct IndexEscapeResult {
     bool converged = false;  ///< true-force convergence at the midpoint
+    bool wall_clock_limit = false;  ///< shared search deadline expired
     int oracle_calls = 0;    ///< oracle rows the search paid
     int phases = 0;          ///< measured dimer phases
     double force = std::numeric_limits<double>::quiet_NaN();

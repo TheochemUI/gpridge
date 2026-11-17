@@ -56,6 +56,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     [[maybe_unused]] uint8_t exit_code = 0;
     const char* reason = "running";
+    bool wall_clock_stopped = false;
 
     const MapObjectiveConfig map_cfg =
         objective_config != nullptr
@@ -158,6 +159,13 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         }
     }
 
+    if (settings.common.stop_requested &&
+        settings.common.stop_requested()) {
+        this->failedOptim = true;
+        this->completedIterations = 0;
+        this->stopReason = "wall-clock limit";
+        return;
+    }
     evaluate_penalized(w, f_old, r_old);
     if (!std::isfinite(f_old) || !r_old.allFinite()) {
         this->failedOptim = true;
@@ -180,6 +188,12 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     // Main optimization loop
     while (settings.common.max_iter == 0 ||
            iter_counter < settings.common.max_iter) {
+        if (settings.common.stop_requested &&
+            settings.common.stop_requested()) {
+            wall_clock_stopped = true;
+            this->failedOptim = true;
+            break;
+        }
         if (settings.common.report_level >= 1)
             log_man << " SCG iteration: " << iter_counter << "\n";
 
@@ -468,7 +482,9 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                      r.size() > 0 ? r.lpNorm<Eigen::Infinity>() : 0.0);
     }
 
-    if (!this->exhaustedIterationBudget) {
+    if (wall_clock_stopped) {
+        reason = "wall-clock limit";
+    } else if (!this->exhaustedIterationBudget) {
         if (exit_code == 2) reason = "tolerances";
         else if (this->failedOptim) reason = "numerical";
         else reason = "gradient";

@@ -48,6 +48,7 @@
 #include "BayesianModelAveraging.h"  // for BMAPrediction (out-param of runBMAGrid)
 #include "ModeRefitPolicy.h"
 #include "ObservationAcquisition.h"
+#include "PhaseTimers.h"
 #include "RFFFeatureSelection.h"
 #include "RFFModel.h"  // RFFModel for the layered RFF predict path
 #include "gp/PairLocalKernel.h"
@@ -2203,6 +2204,21 @@ public:
     {
         scg_opt_settings.common.max_iter = max_iter;
     }
+    /// Share the enclosing search deadline with every hyperparameter
+    /// optimizer. A null limit removes the callback.
+    void setWallClockLimit(std::shared_ptr<const WallClockLimit> limit)
+    {
+        wall_clock_limit_ = std::move(limit);
+        scg_opt_settings.common.stop_requested =
+            wall_clock_limit_
+                ? std::function<bool()>(
+                      [limit = wall_clock_limit_] { return limit->reached(); })
+                : std::function<bool()>{};
+    }
+    [[nodiscard]] bool wallClockLimitReached() const
+    {
+        return wall_clock_limit_ && wall_clock_limit_->reached();
+    }
     void setScgDampingLimitForTesting(double limit) noexcept
     {
         scg_opt_settings.lambda_limit = limit;
@@ -3848,6 +3864,7 @@ private:
     double kappa_max_ = 0.0;
 
     bool last_scg_exhausted_iteration_budget_ = false;
+    std::shared_ptr<const WallClockLimit> wall_clock_limit_;
     int last_fit_iterations_ = 0;
     const char* last_fit_stop_reason_ = "unset";
     bool last_scg_fallback_used_ = false;
