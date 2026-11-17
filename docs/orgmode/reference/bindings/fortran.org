@@ -18,14 +18,14 @@ The oracle is a =bind(C)= module procedure with the
 
 #+INCLUDE: "../../../../examples/fortran_neb_muller_brown.f90" src fortran
 
-#+begin_src bash
+#+begin_src bash :eval no :why needs an installed prefix with gpr_optim.pc; the suite builds and runs this program as example_fortran_neb_muller_brown
 gfortran fortran/gpr_optim.f90 examples/fortran_neb_muller_brown.f90 \
     $(pkg-config --libs gpr_optim) -lstdc++
 ./a.out
 #+end_src
 
 #+begin_example
-gpr_optim 0.5.2, linalg reproducible
+gpr_optim X.Y.Z, linalg reproducible
 image 0  E =  -146.700
 image 1  E =   -93.589
 image 2  E =   -40.665
@@ -34,8 +34,9 @@ image 8  E =  -108.167
 converged T, barrier  106.03
 #+end_example
 
-The band and its barrier match the C program on the [[file:c.org][C API]] page
-image for image.
+The first line shows the installed version in place of =X.Y.Z=; the page
+does not copy it, so it cannot go stale. The band and its barrier match the
+C program on the [[file:c.org][C API]] page image for image.
 
 The suite builds and runs this program as =example_fortran_neb_muller_brown=.
 
@@ -75,7 +76,7 @@ the message; nothing stops. Without =stat= a failure ends the program with
 =error stop= and the message. The older GP model procedures keep their
 optional =ierr= and never stop.
 
-#+begin_src fortran
+#+begin_src fortran :eval no :why fragment
 call gpr_set_linalg_mode('library', stat, message)
 if (stat == GPR_ERR_INVALID_ARG) print *, trim(message)
 #+end_src
@@ -125,7 +126,7 @@ library. =NEBResult%energies= returns an allocatable array.
 
 ** Callback interfaces
 
-#+begin_src fortran
+#+begin_src fortran :eval no :why interface declarations, not a program
 subroutine gpr_oracle_interface(n_coords, positions, energy, gradient, user_data) bind(C)
   integer(c_int), value :: n_coords
   real(c_double), intent(in) :: positions(n_coords)
