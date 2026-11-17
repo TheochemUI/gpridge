@@ -1,39 +1,21 @@
 # Upstream requests
 
-Signatures gpridge would call, and does not have. Nothing in those
-crates was patched from this tree. Pinned revisions are the wraps in
-`subprojects/`.
+Signatures gpridge would call and the pinned crate does not have, and
+the state of each overlay. Nothing in those crates was patched from this
+tree except through the files under `subprojects/packagefiles/`. Pinned
+revisions are the wraps in `subprojects/`.
 
 ## minimage
 
-`mi_cell_from_con_box_exact` and `mi_unique_image_radius` are the
-calls gpridge makes. They are not on minimage `3abded51`. The patch
-is `subprojects/packagefiles/minimage/con-box-exact.patch`.
+No gap. The pin is `78246fa3` (`subprojects/minimage.wrap`). It provides
+`mi_cell_from_con_box_exact` and `mi_unique_image_radius`, which gpridge
+calls from `managers/io/ReadConLoader.cpp` and `gpr/auxiliary/MinImage.h`.
+`subprojects/packagefiles/` holds no minimage overlay.
 
 `mi_cell_from_con_box` evaluates `cos` of the angles. An angle that
 compares equal to 90 does not come back as an exact zero, so the 25 Å
 Baker box would no longer match `cellIsVacuumBox`. The exact entry
-writes `+0.0` for that cosine.
-
-```c
-/* Angles in degrees, alpha, beta, gamma.
- * When an angle compares equal to 90.0, every entry it would have
- * filled with cos or a product of cos is +0.0, and each diagonal
- * entry is the corresponding length bit for bit.
- * Same status convention as mi_cell_from_con_box. */
-int mi_cell_from_con_box_exact(const double *boxl,
-                               const double *angles_deg,
-                               struct mi_cell *out);
-```
-
-`uniqueImageRadius` is the half-altitude of the periodic rows. There is
-no query for it.
-
-```c
-/* Writes the radius inside which a pair displacement has one nearest
- * image. Zero when the cell is not a periodic lattice. */
-int mi_unique_image_radius(const struct mi_cell *simbox, double *out);
-```
+writes `+0.0` for that cosine, and gpridge calls it.
 
 `minimage.hpp` has no type for `mi_pbc_cell`. Slabs and wires stay on
 the C ABI (`mi_pbc_cell_from_ase`, `mi_displacement_euclidean_pbc`).
@@ -140,10 +122,9 @@ rgpot types. The C API analytic surfaces (uncutoff cluster LJ,
 Muller-Brown, LEPS) are not rgpot potentials; `rgpot::LJPot` is a
 cutoff pair potential.
 
-`subprojects/packagefiles/rgpot/vesin-empty-reset.patch` is the empty
-pair-list reset. The same fix is on rgpot `fix/vesin-empty-reset`
-`9fe882a4` and is not on rgpot develop yet. Drop the overlay once that
-commit is merged. Leave the patch in place until then.
+The vesin empty pair-list reset is in the pinned rgpot: `9fe882a4`
+(`fix(vesin): do not poison a null pairs pointer`) is an ancestor of
+`eb357630`, so gpridge carries no overlay for it.
 
 `subprojects/packagefiles/rgpot/aoti-deterministic-export.patch` makes
 `scripts/export_uma_aoti.py` compile under

@@ -1,447 +1,200 @@
-#+TITLE: GP-OIE NEB State-Machine and OOP Design
-#+AUTHOR: Theochem UI
-#+OPTIONS: toc:t num:t
+#+TITLE: GP-OIE controller invariants and design record
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+*Status:* partially implemented. The invariants listed here hold in
+=gpr/neb/GPNEB.cpp=, which runs the GP-OIE outer loop for =NEBMode::GP_OIE=
+(=gprn --nebmode gp_oie=, the default, and the Python =gpr_optim.neb= driver). The object model
+that an earlier draft of this page proposed (=OIEController=,
+=BandTransaction=, =SurrogateRelaxer=, =TrustPolicy=, a Cap'n Proto
+=GpOieConfig=, Python snapshot types) was not built. The section
+"Proposed types that do not exist" lists each of them with the symbol that
+does the same job in the code.
+
+This page is developer reference. How the loop behaves for a user is in
+[[file:../../explanation/surrogate_loop.org][The surrogate loop and derivative observations]].
+The default oracle-target ranking inside the variance tier is in
+[[file:oie_tpe_acquisition.org][TPE acquisition for GP-OIE]].
 
 * Purpose
 
-GP-OIE NEB is a controller with explicit state, not a collection of
-variance gates inside one optimizer loop.  Correctness depends on keeping
-three geometry roles separate:
+GP-OIE (optimal image evaluation) is a nudged elastic band search in which
+a Gaussian-process surrogate relaxes the whole band and the potential is
+called only for the images chosen by an acquisition rule. The controller has
+to keep three kinds of geometry apart:
 
-1. the accepted band, which is the only geometry eligible for convergence;
-2. the trial band, which is a surrogate-optimizer proposal;
-3. the acquisition candidate, which receives an oracle call when the
-   surrogate or trust certificate rejects a trial.
+- the accepted band, the last band whose images are certified against
+  measured data;
+- the trial band, which the surrogate relaxation proposes and the trust
+  checks may reject;
+- the acquisition candidate, the one image whose energy and gradient the
+  potential is asked for next.
 
-The design below makes those roles type-visible in C++, mirrors them in
-the Python API, and exposes the same configuration through Cap'n Proto and
-nanobind.  Variance controls acquisition and convergence confidence.  Trust
-controls whether a surrogate step is inside the model's domain.  Neither
-replaces the surrogate relaxation phase.
+A rejected trial must not change the accepted band. It only names the
+geometry to measure. Final convergence is certified from the accepted band
+and from forces returned by the potential, never from a trial.
 
-* Reference algorithm shape
+* What the code guarantees
 
-The control structure follows the OIE implementations in the local
-literature code and the active-learning architecture:
+Each rule below is stated by a comment or a test next to the symbol named in
+the right column.
 
-- =GPR/atomic_GP/atomic_GP_sNEB_OIE.m= evaluates one image per outer
-  iteration using priority =eval_next_i=, then =eval_next_CI=, then maximum
-  energy variance.  After the oracle evaluation, it refits the GP, predicts
-  the unevaluated path, and starts a surrogate relaxation phase.  Rejected
-  trust steps set =eval_next_i= and return control to the outer loop.
-- CatLearn =ActiveLearning.run= uses the same separation:
-  train the model, run the optimizer on the predicted landscape, choose
-  candidates, evaluate candidates, then check convergence.
-- =docs/orgmode/explanation/surrogate_loop.org= states the invariant for
-  this repository: inner relaxation uses GP predictions without oracle calls;
-  oracle calls happen at outer iteration boundaries.
+| Rule | Where it is enforced |
+|------+----------------------|
+| A trial band that leaves the GP trust set is rejected, and every interior image returns to its accepted position. | =rejectUntrustedStep= (=gpr/neb/TrustGuard.h=), tested in =tests/gpr/neb/TrustGuardTest.cpp= |
+| A joint-posterior deficit rejects the trial band and turns its selected image into an off-path energy-and-gradient acquisition. Only a resolved trial becomes the accepted band. | =decideOieInnerProposal= and =OieInnerProposalDecision= (=gpr/neb/GPNEB.h=) |
+| A whole-band action that the controller stages for later measurement keeps its source band and trial positions together. | =OiePendingBandAction= (=gpr/neb/GPNEB.h=) |
+| The next oracle target comes from one planner with a fixed priority order. | =OieOracleTargetPlanner::selectPriorityTarget= (=gpr/neb/GPNEB.cpp=) |
+| A posterior-based policy may replace only the replaceable arms of that order. | =OieOracleTargetPlanner::selectPosteriorAcquisitionTarget= |
+| Every point of an oracle step is evaluated once. A refusal on one rank reaches all ranks before values are exchanged. | =parallelEvaluate= and =evaluateTrialPoints= (=gpr/neb/GPNEB.cpp=) |
+| A refused trial point stays unmeasured and the points that returned are kept. | =evaluateTrialPoints=, test =GPNEBTest.OneRefusedGeometryKeepsItsBatchMates= |
 
-* State Machine
+* Target selection order
 
-#+begin_src dot :file gp_oie_state_machine.dot :exports code
-digraph gp_oie {
-    graph [rankdir=LR];
-    node [shape=box];
+=OieOracleTargetPlanner::selectPriorityTarget= returns an
+=OieOracleTargetDecision= (image index plus an =OieOracleSelectionArm=). The
+first rule that applies wins:
 
-    SelectTarget [label="select oracle target\n(eval_next_i > eval_next_CI > variance)"];
-    OracleEval   [label="oracle evaluate\nimmutable Observation"];
-    AppendTrain  [label="append training data\nrefit global + per-image GP"];
-    PredictPath  [label="predict accepted band\nenergy, gradient, variance"];
-    RelaxBurst   [label="surrogate relaxation burst\nLBFGS on accepted band"];
-    CommitStep   [label="commit accepted trial\nupdate latest_equal/latest_climb"];
-    RejectStep   [label="reject trial\nrollback transaction\nlatch eval_next_i"];
-    CheckConv    [label="check accepted-band convergence"];
+1. Accepted drift of kind =PredictionKernelBoundary= at an interior image:
+   the held image itself (arm =PredictionKernelDrift=), or the rejected
+   proposal at that image (arm =RejectedProposal=).
+2. The climbing image is not yet active and the variance gate is exceeded:
+   the highest-variance image (arm =Variance=).
+3. The climbing image is not yet active and the current-chain image has no
+   oracle data: that image (arm =ActivationPriority=).
+4. The convergence certificate needs current-chain data and the image clears
+   the noise floor: arm =CurrentChainPriority=, or =CurrentClimbingImage=
+   when the image is the climbing image under convergence-only checking.
+5. A pending whole-band action, unless the sweep is frozen (arm =PSBAX=).
+6. A rejected proposal at an interior image (arm =RejectedProposal=).
+7. Frozen sweep: the climbing image if it lacks data, then the image with the
+   largest variance, then the first unmeasured interior image (arm
+   =FrozenSweep=).
+8. A confident local recovery owns the replaceable work: no target (arm
+   =None=).
+9. Geometric trust-boundary drift under convergence-only checking (arm
+   =AcceptedDrift=).
+10. Convergence-only checking with an active climbing image: the climbing
+    image if it lacks current data, then the current-chain image (arm
+    =CertificateDeficit=).
+11. The variance gate is exceeded (arm =Variance=).
+12. Any other accepted drift that clears the noise floor, and a geometric
+    trust-boundary drift without the floor test (arm =AcceptedDrift=).
+13. A current-chain image without data that clears the noise floor (arm
+    =CertificateDeficit=).
+14. The climbing image without current data (arm =CurrentClimbingImage=).
+15. The highest-variance image, then the first unmeasured interior image
+    (arms =Variance= and =FirstUnobserved=).
 
-    SelectTarget -> OracleEval -> AppendTrain -> PredictPath -> RelaxBurst;
-    RelaxBurst -> CommitStep [label="certified step"];
-    CommitStep -> RelaxBurst [label="continue burst"];
-    RelaxBurst -> RejectStep [label="variance/trust failure"];
-    RejectStep -> CheckConv;
-    RelaxBurst -> CheckConv [label="burst converged or budget"];
-    CheckConv -> SelectTarget [label="not converged"];
-}
-#+end_src
+The noise-floor test (=clearsNoiseFloor=) skips a target whose predictive
+variance already sits at the likelihood floor, because a new measurement
+there cannot change a certificate. The activation arm and the geometric
+trust-boundary arm are exempt, as the comments in
+=selectPriorityTarget= explain. The arms that a posterior policy may replace
+are =Variance=, =FirstUnobserved= and =CertificateDeficit=; see
+[[file:oie_tpe_acquisition.org][TPE acquisition for GP-OIE]].
 
-The state machine has no path where a rejected trial becomes the accepted
-band.  A rejected trial can only produce an acquisition candidate.
+The names =eval_next_i= and =eval_next_CI= belong to the Koistinen OIE
+algorithm. In the code only a comment in =GPNEB.cpp= mentions
+=eval_next_CI=. The roles of the two latches are played by the
+=RejectedProposal= and =CurrentClimbingImage= arms.
 
-* Formal control proof
+* Formal model
 
-The executable control proof lives in
-=docs/verification/gp_oie_state_machine.tla= with model configuration in
-=docs/verification/gp_oie_state_machine.cfg=.
+=docs/verification/gp_oie_state_machine.tla= and its =.cfg= model the control
+plane as a transition system. Geometry is reduced to an integer
+accepted-band level. The phases are =select=, =oracle=, =append=, =predict=,
+=relax=, =check= and =done=, and the model includes a four-rank MPI control
+plane. The configuration uses =MaxBand= 2, =MaxInner= 2, =MaxOracle= 4 and
+=NumRanks= 4. The =.cfg= checks these invariants and the =Termination=
+property:
 
 | Obligation | TLA+ invariant |
 |------------+----------------|
-| Failed-step acquisition dominates CI and variance target selection. | =TargetPriority= |
-| Oracle/refit phases do not mutate the accepted band. | =OracleDoesNotMutateAccepted= |
-| Rejected surrogate trials roll back to the pre-trial accepted band. | =RejectedTrialRollback= |
+| A failed-step target dominates the climbing-image and variance targets. | =TargetPriority= |
+| Oracle and refit phases do not mutate the accepted band. | =OracleDoesNotMutateAccepted= |
+| A rejected trial rolls back to the pre-trial accepted band. | =RejectedTrialRollback= |
 | Final convergence is certified only from the accepted band. | =ConvergenceUsesAcceptedBand= |
-| Rejection cannot certify final convergence. | =RejectedTrialDoesNotConverge= |
-| MPI ranks have synchronized control metadata after collectives. | =SynchronizedControlState=, =SynchronizedAcceptedBand=, =SynchronizedTrainingState= |
-| Oracle work is domain-decomposed, with one owner for each evaluated slot. | =OracleWorkPartitioned=, =OracleWorkComplete= |
-
-This is a transition-system proof.  SymPy remains appropriate for numerical
-identities such as kernel derivatives, variance formulas, and force-reflection
-algebra; it is not the proof vehicle for OIE phase ordering.
-
-* C++ Object Model
-
-All types below live under =gpr::neb::oie=.  The top-level =GPNEB= function
-constructs an =OIEController= when =NEBMode::GP_OIE= is selected and leaves
-standard NEB/AIE paths outside this namespace.
-
-** Value Types
-
-#+begin_src cpp
-namespace gpr::neb::oie {
-
-enum class CandidateSource {
-    TrustRejectedStep,
-    VarianceRejectedStep,
-    ClimbingImage,
-    MaxVariance,
-};
-
-enum class RelaxationStop {
-    SurrogateConverged,
-    TrustRejected,
-    VarianceRejected,
-    StepBudget,
-    NumericalFailure,
-};
-
-struct OracleObservation {
-    int image_index;
-    Eigen::VectorXd positions;
-    double energy;
-    Eigen::VectorXd gradient;
-};
-
-struct AcquisitionCandidate {
-    int image_index;
-    Eigen::VectorXd positions;
-    CandidateSource source;
-    double score;
-};
-
-struct OIEState {
-    NEBPath accepted_band;
-    std::optional<NEBPath> latest_equal_band;
-    std::optional<NEBPath> latest_climb_band;
-    std::optional<int> eval_next_i;
-    std::optional<int> eval_next_ci;
-    std::optional<int> latest_ci_index;
-    std::vector<char> unevaluated;
-    double smallest_oracle_force;
-};
-
-}
-#+end_src
-
-=OIEState= is the only long-lived mutable control state.  Training data
-stays in =Observation= / =GPNEBSession=, and optimizer memory stays in the
-relaxer.  This keeps GP state, controller state, and optimizer state from
-sharing hidden ownership.
-
-** RAII Trial Ownership
-
-The relaxation phase uses a transaction around the accepted band.  The
-transaction commits only after variance and trust certificates both pass.
-Its destructor restores the accepted positions when the transaction has not
-committed.
-
-#+begin_src cpp
-class BandTransaction {
- public:
-    explicit BandTransaction(NEBBandObjective& objective);
-    ~BandTransaction();
-
-    void setTrialPositions(const Eigen::VectorXd& positions);
-    void commit();
-    const Eigen::VectorXd& acceptedPositions() const;
-
- private:
-    NEBBandObjective& objective_;
-    Eigen::VectorXd accepted_;
-    bool committed_ = false;
-};
-#+end_src
-
-This is the C++ replacement for ad hoc rollback caches.  The accepted band
-is restored on every non-commit exit path, including exceptions and
-non-finite prediction failures.
-
-** Services
-
-#+begin_src cpp
-class OIEController {
- public:
-    OIEStepResult step(Oracle& oracle);
-    const OIEState& state() const noexcept;
-};
-
-class SurrogateModel {
- public:
-    virtual void refit(const Observation& training) = 0;
-    virtual PathPrediction predictPath(const NEBPath& path) = 0;
-    virtual PathVariance variancePath(const NEBPath& path) = 0;
-};
-
-class SurrogateRelaxer {
- public:
-    RelaxationResult run(OIEState& state, SurrogateModel& model,
-                         TrustPolicy& trust);
-};
-
-class AcquisitionPolicy {
- public:
-    AcquisitionCandidate select(const OIEState& state,
-                                const PathPrediction& prediction,
-                                const PathVariance& variance) const;
-};
-
-class TrustPolicy {
- public:
-    TrustCertificate certify(const NEBPath& accepted,
-                             const NEBPath& trial,
-                             const PerImageModelBank& models) const;
-};
-
-class PerImageModelBank {
- public:
-    ImageModelLease acquire(int image_index);
-    void refreshNeighborhoods(const NEBPath& accepted_band,
-                              const Observation& global_training);
-};
-#+end_src
-
-=SurrogateModel= dispatches to the global GP or the local per-image GP bank.
-The local per-image GP is a model backend, not a controller.  It predicts
-and scores variance for an image; it does not choose the next OIE phase.
-
-* MPI Contract
-
-The OIE controller follows the distributed-linear-algebra MPI execution model:
-
-- every rank enters the same OIE phase in the same order;
-- target selection produces identical control metadata on every rank;
-- oracle candidate batches are domain-decomposed by rank ownership and
-  reduced back to a complete result vector;
-- GP training, prediction, variance, and posterior-covariance work are handled
-  by the active backend, including SLATE tile ownership and legacy ScaLAPACK
-  block-cyclic ownership when those backends are active;
-- rank 0 owns side effects such as summaries and HDF5 writes, not algorithmic
-  state transitions.
-
-The C++ abstraction boundary is SPMD, not a rank-0 controller.
-=OIEController::step= must be called by every rank.  It may use collectives
-through =CollectiveOracle= and =SurrogateModel= implementations, but it cannot
-run target selection or relaxation only on rank 0 unless the selected
-candidate, stop reason, accepted-band metadata, and training append are
-broadcast before any rank enters the next GP collective.
-
-#+begin_src cpp
-class CollectiveOracle {
- public:
-    std::vector<OracleObservation>
-    evaluate(const std::vector<AcquisitionCandidate>& candidates,
-             const gpr::linalg::MpiContext& ctx);
-};
-
-class DistributedSurrogateModel final : public SurrogateModel {
- public:
-    void refit(const Observation& training) override;
-    PathPrediction predictPath(const NEBPath& path) override;
-    PathVariance variancePath(const NEBPath& path) override;
-};
-#+end_src
-
-=CollectiveOracle= mirrors =parallelEvaluate=: rank-owned candidate slots call
-the expensive potential, and a collective reduction reconstructs the complete
-energy/gradient result on every rank.  =DistributedSurrogateModel= delegates
-matrix ownership to =GaussianProcessRegression= and the active linear algebra
-backend; it does not gather dense matrices to rank 0 for distributed backend
-work.
-
-* Cap'n Proto Configuration
-
-The config schema groups OIE concepts rather than emitting unrelated bools:
-
-#+begin_src capnp
-struct GpOieConfig {
-  relaxation @0 :SurrogateRelaxationConfig;
-  acquisition @1 :AcquisitionConfig;
-  trust @2 :TrustConfig;
-  localModels @3 :PerImageModelConfig;
-}
-
-struct SurrogateRelaxationConfig {
-  maxInnerIterations @0 :UInt32;
-  lbfgs @1 :LbfgsConfig;
-  innerToleranceDivisor @2 :Float64;
-}
-
-struct AcquisitionConfig {
-  strategy @0 :AcquisitionStrategy;
-  ucbKappa @1 :Float64;
-  uncertaintyTolerance @2 :Float64;
-}
-
-struct PerImageModelConfig {
-  enabled @0 :Bool;
-  minTrainingPoints @1 :UInt32;
-  knn @2 :UInt32;
-}
-#+end_src
-
-C++ receives one =GpOieConfig= value and constructs typed policies.  Nanobind
-exposes the same grouped object.  The Python API does not surface internal
-controller latches such as =eval_next_i= as user-settable knobs.
-
-* Python API Shape
-
-The Python layer mirrors the C++ concepts with protocols and frozen data
-classes.  Python owns orchestration only when running pure-Python tests or
-ASE workflows; production =gprn= uses the C++ controller.
-
-#+begin_src python
-from dataclasses import dataclass
-from typing import Protocol
-import numpy as np
-
-
-@dataclass(frozen=True)
-class OracleObservation:
-    image_index: int
-    positions: np.ndarray
-    energy: float
-    gradient: np.ndarray
-
-
-@dataclass(frozen=True)
-class OIEStateSnapshot:
-    accepted_positions: np.ndarray
-    latest_equal_positions: np.ndarray | None
-    latest_climb_positions: np.ndarray | None
-    eval_next_i: int | None
-    eval_next_ci: int | None
-
-
-class Oracle(Protocol):
-    def evaluate(self, image_index: int, positions: np.ndarray) -> OracleObservation:
-        ...
-
-
-class SurrogateModel(Protocol):
-    def refit(self, observations: list[OracleObservation]) -> None:
-        ...
-
-    def predict_path(self, positions: np.ndarray) -> "PathPrediction":
-        ...
-
-    def variance_path(self, positions: np.ndarray) -> "PathVariance":
-        ...
-#+end_src
-
-Nanobind exposes =OIEStateSnapshot= and an event stream:
-
-#+begin_src python
-for event in neb.oie_trace():
-    print(event.outer, event.inner, event.stop_reason, event.image_index)
-#+end_src
-
-The trace is observational.  It cannot mutate controller state.
-
-* Phase Contracts
-
-** Target Selection
-
-Target selection is lexicographic:
-
-1. =eval_next_i= from a rejected trust/variance certificate.
-2. =eval_next_ci= when the climbing-image candidate needs an oracle value.
-3. acquisition policy over posterior variance or IMSPE/UCB/EI scores.
-
-Numeric acquisition scores operate only inside item 3.  They cannot overtake
-a latched failed-step target.
-
-** Oracle Evaluation
-
-An oracle evaluation returns an immutable =OracleObservation=.  Appending that
-observation to the global training set is the only operation that mutates GP
-training data.  If the evaluated candidate differs from the accepted band,
-the accepted band remains unchanged.
-
-Under MPI, oracle evaluation is collective at the batch boundary and
-domain-decomposed at the work boundary.  Each candidate slot has one owner
-rank.  All ranks receive the complete batch result before training data is
-appended or any GP refit begins.
-
-** Surrogate Relaxation
-
-The relaxer runs global L-BFGS over the concatenated interior band.  Each
-inner step:
-
-1. predicts energies and gradients with the active surrogate backend;
-2. computes NEB forces on the trial band;
-3. opens a =BandTransaction=;
-4. checks variance and trust certificates;
-5. commits or returns a rejected acquisition candidate.
-
-The relaxer records =latest_equal_band= when the non-climbing GP band reaches
-the equal-band tolerance.  It records =latest_climb_band= when the climbing
-band reaches the climbing tolerance.
-
-** Convergence
-
-Convergence checks use the accepted band and oracle-backed force data.  A
-candidate force, rejected-trial force, or GP-only force cannot certify final
-convergence.
-
-* Error Handling
-
-- Non-finite GP predictions return =RelaxationStop::NumericalFailure= and do
-  not mutate the accepted band.
-- Oracle exceptions leave the training set unchanged.
-- Trust and variance rejection return an =AcquisitionCandidate= and roll back
-  the active transaction.
-- Step-budget exhaustion keeps the last committed accepted band and routes the
-  outer loop through normal target selection.
-
-* Acceptance Tests
-
-The implementation must include:
-
-- Apalache/TLA+ verification through =pixi run apalache-gp-oie-state-machine=.
-- C++ unit tests for =BandTransaction= rollback/commit semantics.
-- C++ controller tests for target priority:
-  =eval_next_i > eval_next_ci > acquisition=.
-- C++ controller tests proving rejected proposals do not mutate
-  =OIEState::accepted_band=.
-- C++ per-image backend tests proving local models supply prediction and
-  variance while the controller owns phase transitions.
-- MPI tests proving OIE oracle work is partitioned by rank ownership while
-  all ranks observe identical accepted-band metadata and training counts.
-- Python parity tests for =OIEStateSnapshot= and trace events through
-  nanobind.
-- Baker HCN smoke criteria that reject traces where every logged outer
-  iteration has ~inner=0~ while the accepted-band force remains above
-  convergence tolerance.
-
-* Implementation Boundaries
-
-- =gpr/neb/GPNEB.cpp= owns orchestration entry and result construction.
-- =gpr/neb/oie/OIEController.{h,cpp}= owns state-machine transitions.
-- =gpr/neb/oie/SurrogateRelaxer.{h,cpp}= owns L-BFGS inner bursts.
-- =gpr/neb/oie/AcquisitionPolicy.{h,cpp}= owns target ranking inside the
-  variance-acquisition tier.
-- =gpr/neb/oie/BandTransaction.h= owns accepted/trial rollback.
-- =gpr/neb/Session.h= remains the model-bank owner for local per-image GPs.
-- =python/gpr_optim/neb.py= exposes Pythonic wrappers and snapshots, not
-  internal controller latches.
-
-This split keeps the literature algorithm visible in the type graph: the
-controller chooses phases, the relaxer moves the band, the surrogate predicts,
-the trust policy certifies domain validity, and acquisition selects the next
-oracle target.
+| A rejection cannot certify final convergence. | =RejectedTrialDoesNotConverge= |
+| All ranks have the same control phase, accepted band and training count after collectives. | =SynchronizedControlState=, =SynchronizedAcceptedBand=, =SynchronizedTrainingState= |
+| Each evaluated oracle slot has exactly one owner rank. | =OracleWorkPartitioned=, =OracleWorkComplete= |
+
+The model is an abstraction of the code, not a proof about it. Its
+=TargetPriority= has three tiers (failed step, climbing image, variance);
+the planner above has more. The model does not cover kernel algebra,
+floating-point behaviour, L-BFGS convergence or posterior variance formulas.
+Nothing in =.github/workflows= runs it. The Pixi task
+=apalache-gp-oie-state-machine= calls a fixed Java path
+(=/usr/lib/jvm/java-26-openjdk/bin/java=) and a fixed jar
+(=/usr/share/java/apalache/apalache.jar=), so it works only on a machine that
+installs both at those locations.
+
+* MPI contract
+
+The code follows the contract that the model states:
+
+- Every rank runs the same control flow. Decisions made on one rank, such as
+  the chosen oracle image, the band vector or a no-oracle decision, are
+  broadcast from the root so that all ranks agree
+  (=gpr/neb/OieOracleConsensus.h=).
+- Oracle work is partitioned. Image \(i\) belongs to rank \(i \bmod P\) for
+  \(P\) ranks (=ownerRankForImage=), and =pot::OracleBatchLayout=
+  (=gpr/potentials/OracleBatch.h=) shares the points of an oracle step among
+  the ranks.
+- After an oracle step every rank holds the owners' energies and gradients
+  bit for bit, at every rank count.
+- An oracle refusal on any rank is shared before the value exchange, so no
+  rank waits in a collective for a rank that has left through an exception.
+
+The consensus tests are in =tests/gpr/neb/OieOracleConsensusTest.cpp=. Meson
+runs them through =mpiexec -np 4= as =test_gpneb_oie_consensus_np4=, which
+needs an MPI build. =tests/gpr/neb/GPNEBOieTest.cpp= covers the GP-OIE loop
+itself.
+
+* Traces
+
+Two opt-in records describe what the loop did. Neither is a controller
+state snapshot.
+
+- =OuterIterCompositionTrace= (=gpr/neb/OuterIterCompositionTrace.h=) records
+  the decision state of each outer iteration: oracle target, hyperparameters,
+  barrier estimate, convergence certificates, climbing-image index and the
+  largest oracle force. Set =GPNEBConfig::record_composition_trace= and read
+  =GPNEBResult::composition_trace=.
+- =OieBandTraceRecord= (=gpr/neb/BandTrace.h=) records the band energies,
+  posterior energy variances and NEB force norms at each recorded outer
+  iteration.
+
+* Proposed types that do not exist
+
+The earlier draft of this page proposed a type graph under
+=gpr::neb::oie=. None of these types exists in the repository. The code
+reaches the same goals with free functions and local state inside
+=gpNEB=. The only files in =gpr/neb/oie/= are =AcquisitionPolicy.h= and
+=AcquisitionPolicy.cpp=.
+
+| Proposed | What the code has instead |
+|----------+---------------------------|
+| =OIEController= with one =step= per phase | The outer loop inside =gpNEB= (=gpr/neb/GPNEB.cpp=). =OCINEBController= (=gpr/neb/OCINEBController.h=) is a different object: it hands a converged climbing image to a minimum-mode-following burst. |
+| =OIEState= (accepted band, =eval_next_i=, =eval_next_ci=, latest climbing-image index) | Local variables of =gpNEB=. =OiePendingBandAction= holds a staged whole-band action. |
+| =CandidateSource= and =AcquisitionCandidate= | =OieOracleSelectionArm= and =OieOracleTargetDecision=. |
+| =AcquisitionPolicy::select= for all targets | =oie::AcquisitionPolicy= covers only the TPE choice among replaceable arms; =OieOracleTargetPlanner= owns the full order. |
+| =BandTransaction= (commit and rollback of a trial) | =decideOieInnerProposal= and =rejectUntrustedStep=. |
+| =SurrogateRelaxer= for L-BFGS bursts | The inner relaxation inside =gpNEB=, run through the engines in =gpr/neb/=. |
+| =TrustPolicy::certify= | =gpr::TrustRadius= (=gpr/ml/TrustRadius.h=) and the guard in =TrustGuard.h=. |
+| =PerImageModelBank= | =ActiveLearningSession= (=gpr/neb/Session.h=) and =LocalCartesianGP= (=gpr/neb/LocalGP.h=). |
+| =CollectiveOracle= and a distributed surrogate model | =parallelEvaluate= and =OieOracleConsensus.h=. |
+| =GpOieConfig= in =schema/params.capnp= | Not in the schema. GP-OIE keys live with the other NEB settings; see [[file:../../reference/configuration.org][the configuration reference]]. |
+| =OIEStateSnapshot= and =oie_trace= events in =gpr_optim.neb= | Not in the Python package. The traces above are available from C++. |
+
+If a future change builds the controller object model, this table is the
+list of what has to move out of =GPNEB.cpp=. The invariants in the section
+"What the code guarantees" and the TLA+ obligations are the acceptance
+criteria for that move.
+
+* Open items
+
+- The TLA+ model is not run in CI.
+- The planner's priority order has no TLA+ counterpart.
+- No test asserts the planner order as a whole. Single arms are covered
+  inside =tests/gpr/neb/GPNEBOieTest.cpp= and
+  =tests/gpr/neb/AcquisitionPolicyTest.cpp=.

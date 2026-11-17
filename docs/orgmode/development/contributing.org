@@ -1,0 +1,4 @@
+#+TITLE: Contributing
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+#+INCLUDE: "../../../CONTRIBUTING.org::*Contributing" :only-contents t :minlevel 1
