@@ -28,8 +28,12 @@ class CudaRecipeTest(unittest.TestCase):
         values, _ = self.recipe()
         for phase in ("preconfigopts", "prebuildopts", "pretestopts", "preinstallopts"):
             with self.subTest(phase=phase):
-                self.assertTrue(values[phase].startswith(values["local_cuda_environment"]))
-                self.assertIn('CUDA_CACHE_PATH="%(builddir)s/cuda-cache"', values[phase])
+                self.assertTrue(
+                    values[phase].startswith(values["local_cuda_environment"])
+                )
+                self.assertIn(
+                    'CUDA_CACHE_PATH="%(builddir)s/cuda-cache"', values[phase]
+                )
                 self.assertIn('CARGO_HOME="%(builddir)s/cargo-home"', values[phase])
 
     def test_custom_block_keeps_cuda_and_all_native_tests(self):
@@ -47,7 +51,9 @@ class CudaRecipeTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unsupported CUDA runtime"):
             self.recipe("13.0.0")
         with self.assertRaisesRegex(ValueError, "only the cusolver backend"):
-            GEN.render_recipe("v1.2.3", "release.tar.gz", "a" * 64, "eigen", cuda="12.9.1")
+            GEN.render_recipe(
+                "v1.2.3", "release.tar.gz", "a" * 64, "eigen", cuda="12.9.1"
+            )
 
 
 if __name__ == "__main__":
