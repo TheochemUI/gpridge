@@ -114,9 +114,7 @@ class LammpsOracle(Oracle):
         numbers = as_atomic_numbers(atomic_numbers, n_atoms)
         natoms = int(instance.get_natoms())
         if natoms != n_atoms:
-            raise GeometryError(
-                f"LAMMPS has {natoms} atoms; the id list has {n_atoms}"
-            )
+            raise GeometryError(f"LAMMPS has {natoms} atoms; the id list has {n_atoms}")
         boxlo, boxhi, xy, yz, xz, periodicity, _box_change = instance.extract_box()
         container = cell_from_lammps_box(boxlo, boxhi, xy, yz, xz)
         flags = [bool(periodicity[axis]) for axis in range(3)]
