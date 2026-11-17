@@ -8,7 +8,32 @@ this repository" button exports them.
 * Preferred citation
 
 #+begin_export rst
-:cite:t:`goswami2025efficient` is the software paper. It describes the
+:cite:t:`goswami2026gpridge` describes the path searches, shared-observation
+handoff to the dimer, and molecular and periodic applications.
+#+end_export
+
+The [[https://arxiv.org/abs/2611.20591][GPRidge preprint]] is available on arXiv.
+Cite its identifier and the software release used for your calculation.
+
+#+begin_src bibtex
+@misc{goswami2026gpridge,
+  author        = {Goswami, Rohit and Masterov, Maxim and Kamath, Satish and
+                   Pe{\~n}a-Torres, Alejandro and Vishart, Andreas Lynge and
+                   Bligaard, Thomas and J{\'o}nsson, Hannes},
+  title         = {{GPRidge}: {Gaussian}-process Accelerated Calculations of
+                   Minimum Energy Paths and First-order Saddle Points},
+  year          = {2026},
+  eprint        = {2611.20591},
+  archiveprefix = {arXiv},
+  primaryclass  = {physics.chem-ph},
+  url           = {https://arxiv.org/abs/2611.20591},
+}
+#+end_src
+
+* Molecular dimer implementation
+
+#+begin_export rst
+:cite:t:`goswami2025efficient` describes the
 implementation of the GP dimer and its application to molecular reactions.
 #+end_export
 
