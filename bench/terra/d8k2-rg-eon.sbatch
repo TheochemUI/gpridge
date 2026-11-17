@@ -6,12 +6,14 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=12G
 #SBATCH --time=00:40:00
-#SBATCH --output=$HOME/wt/gpr_optim/d8k2/bbdir-d8k2-%j.out
+#SBATCH --output=bench/terra/d8k2-%j.out
 set -euo pipefail
 echo "host=$(hostname) job=$SLURM_JOB_ID"
-WT=$HOME/wt/gpr_optim/d8k2
-SRC=$HOME/Git/Github/TheochemUI/gpr_optim
-PLUGIN=$HOME/Git/Github/TheochemUI/eOn-relax-4prf/bbdir/client/libeon_relax_engine.so
+SRC="$(cd "$(dirname "$0")/../.." && pwd)"
+# Worktrees default below the repository; the eOn checkout defaults beside it.
+WT="${GPRIDGE_WORKTREE_ROOT:-$SRC/.worktrees}/d8k2"
+EON_RELAX_ROOT="${EON_RELAX_ROOT:-$SRC/../eOn-relax-4prf}"
+PLUGIN="${GPR_EON_RELAX_ENGINE:-$EON_RELAX_ROOT/bbdir/client/libeon_relax_engine.so}"
 if [ ! -e "$WT/.git" ]; then
   git -C "$SRC" fetch origin feat/activegp-predict-hotpath
   git -C "$SRC" worktree add "$WT" origin/feat/activegp-predict-hotpath

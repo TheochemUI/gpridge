@@ -123,10 +123,9 @@ The model is an abstraction of the code, not a proof about it. Its
 the planner above has more. The model does not cover kernel algebra,
 floating-point behaviour, L-BFGS convergence or posterior variance formulas.
 Nothing in =.github/workflows= runs it. The Pixi task
-=apalache-gp-oie-state-machine= calls a fixed Java path
-(=/usr/lib/jvm/java-26-openjdk/bin/java=) and a fixed jar
-(=/usr/share/java/apalache/apalache.jar=), so it works only on a machine that
-installs both at those locations.
+=apalache-gp-oie-state-machine= calls =${JAVA_HOME}/bin/java= and the fixed
+Apalache jar =/usr/share/java/apalache/apalache.jar=, so =JAVA_HOME= must name
+the selected JDK and Apalache must be installed at that system-wide path.
 
 * MPI contract
 

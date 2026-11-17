@@ -9,6 +9,9 @@ fails to converge costs more than any plausible saddle, so unconverged
 cells are charged a fixed penalty and converged cells are charged their
 oracle calls. Minimising the mean therefore prefers configurations that
 converge cells first and spend fewer calls second.
+
+``HERMES_BENCH_ROOT`` defaults to ``bench_data/hermes-uma`` in the repository;
+``GPRD`` defaults to ``build-diag2/gprd``.
 """
 
 import argparse
@@ -20,11 +23,13 @@ import subprocess
 import statistics
 import sys
 import time
+from pathlib import Path
+
 import optuna
 
-H = os.path.expanduser("~/var/scratch/2026-08/hermes-uma")
-R = os.path.expanduser("~/wt/gpr_optim/elja-final")
-DRIVER = R + "/build-diag2/gprd"
+ROOT = Path(__file__).resolve().parents[3]
+H = Path(os.environ.get("HERMES_BENCH_ROOT", ROOT / "bench_data" / "hermes-uma"))
+DRIVER = os.environ.get("GPRD", str(ROOT / "build-diag2" / "gprd"))
 FAIL_PENALTY = 400.0  # calls-equivalent charge for a non-converged cell
 CALLS = re.compile(r"assemble observations n=(\d+)")
 
