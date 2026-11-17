@@ -49,7 +49,7 @@ class ASEOracle(Oracle):
 
     def __init__(self, template, calculator, **kwargs):
         super().__init__(**kwargs)
-        self._template = template
+        self._template = template.copy()
         self._calculator = calculator
 
     @classmethod

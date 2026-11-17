@@ -304,11 +304,14 @@ class OracleCalculator:
         self.results: dict = {}
 
     def calculate(self, atoms=None, properties=None, system_changes=None):
+        self._oracle._require_open()
         if atoms is None:
             raise GeometryError("calculate requires atoms")
         positions = np.asarray(atoms.get_positions(), dtype=np.float64)
         numbers = np.asarray(atoms.get_atomic_numbers())
         cell, _pbc = cell_and_pbc_from_atoms(atoms)
+        if not np.array_equal(_pbc, self._oracle.pbc):
+            raise GeometryError("periodic boundary conditions do not match the oracle")
         key = (
             positions.tobytes(),
             np.ascontiguousarray(numbers).tobytes(),
