@@ -15,6 +15,7 @@ from pathlib import Path, PurePosixPath
 ROOT = Path(__file__).resolve().parents[1]
 TAG = re.compile(r"v([0-9]+\.[0-9]+\.[0-9]+)(?:-rc\.[0-9]+)?\Z")
 VERSION = re.compile(r"^\s*version: '([0-9]+\.[0-9]+\.[0-9]+)',\s*$", re.M)
+CUDA_VERSIONS = ("12.8.0", "12.9.1")
 
 
 def git(repo: Path, *arguments: str) -> bytes:
@@ -121,7 +122,12 @@ def sha256(path: Path) -> str:
 
 
 def render_recipe(
-    tag: str, archive: str, checksum: str, backend: str, easyblock: str = "MesonNinja"
+    tag: str,
+    archive: str,
+    checksum: str,
+    backend: str,
+    easyblock: str = "MesonNinja",
+    cuda: str | None = None,
 ) -> str:
     if not TAG.fullmatch(tag):
         raise ValueError("invalid source tag")
@@ -129,8 +135,14 @@ def render_recipe(
         raise ValueError("archive basename must be a plain .tar.gz filename")
     if not re.fullmatch(r"[0-9a-f]{64}", checksum):
         raise ValueError("invalid source archive checksum")
-    if backend not in ("eigen", "scalapack"):
+    if backend not in ("eigen", "scalapack", "cusolver"):
         raise ValueError("unsupported linear algebra backend")
+    if backend == "cusolver":
+        cuda = cuda or CUDA_VERSIONS[-1]
+        if cuda not in CUDA_VERSIONS:
+            raise ValueError("unsupported CUDA runtime version")
+    elif cuda is not None:
+        raise ValueError("only the cusolver backend uses a CUDA runtime")
     if easyblock not in ("MesonNinja", "EB_gpridge"):
         raise ValueError("unsupported easyblock")
     template = Path(__file__).with_name("GPRidge.eb.in").read_text()
@@ -140,10 +152,22 @@ def render_recipe(
         "@SHA256@": repr(checksum),
         "@BACKEND@": repr(backend),
         "@MPI@": repr("true" if backend == "scalapack" else "false"),
-        "@SUFFIX@": repr("-scalapack" if backend == "scalapack" else ""),
+        "@SUFFIX@": repr(
+            "-CUDA-" + cuda if cuda else "-scalapack" if backend == "scalapack" else ""
+        ),
     }
     for marker, value in replacements.items():
         template = template.replace(marker, value)
+    if cuda is not None:
+        template += (
+            f"\ndependencies += [('CUDA', {cuda!r}, '', SYSTEM)]\n"
+            "\n# cuSOLVER loads CUDA libraries at runtime; this recipe compiles no CUDA kernels.\n"
+            "local_cuda_environment = 'export CUDA_CACHE_PATH=\"%(builddir)s/cuda-cache\"; '\n"
+            "preconfigopts = local_cuda_environment + preconfigopts\n"
+            "prebuildopts = local_cuda_environment + prebuildopts\n"
+            "pretestopts = local_cuda_environment + pretestopts\n"
+            "preinstallopts = local_cuda_environment + preinstallopts\n"
+        )
     if easyblock == "EB_gpridge":
         template = template.replace(
             "easyblock = 'MesonNinja'", "easyblock = 'EB_gpridge'"
@@ -167,19 +191,22 @@ def main() -> None:
     parser.add_argument("--tag", required=True)
     parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--repo", type=Path, default=ROOT)
-    parser.add_argument("--backend", choices=("eigen", "scalapack"), default="eigen")
+    parser.add_argument("--backend", choices=("eigen", "scalapack", "cusolver"), default="eigen")
+    parser.add_argument("--cuda", choices=CUDA_VERSIONS, help="cuSOLVER runtime version (default: 12.9.1)")
     parser.add_argument(
         "--easyblock", choices=("MesonNinja", "EB_gpridge"), default="MesonNinja"
     )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.cuda is not None and args.backend != "cusolver":
+        parser.error("--cuda requires --backend cusolver")
     identity, tree, algorithm = tag_tree(args.repo, args.tag)
     version = verify_archive(args.archive, tree, algorithm)
     if version != TAG.fullmatch(args.tag)[1]:
         raise ValueError("source tag and Meson project version disagree")
     checksum = sha256(args.archive)
     recipe = render_recipe(
-        args.tag, args.archive.name, checksum, args.backend, args.easyblock
+        args.tag, args.archive.name, checksum, args.backend, args.easyblock, args.cuda
     ).encode()
     manifest = dict(
         identity,
@@ -191,6 +218,8 @@ def main() -> None:
         easyblock=args.easyblock,
         recipe_sha256=hashlib.sha256(recipe).hexdigest(),
     )
+    if args.backend == "cusolver":
+        manifest["cuda"] = args.cuda or CUDA_VERSIONS[-1]
     write_new(args.output, recipe)
     write_new(
         args.output.with_suffix(".provenance.json"),
