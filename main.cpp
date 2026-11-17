@@ -822,8 +822,8 @@ CliArgs parseCli(int argc, char** argv)
                    }));
     parser.add(Option("--mlflow-tracking-uri")
                    .argName("URI")
-                   .help("running MLflow tracking server (http://host:port) "
-                         "the run is streamed to")
+                   .help("running MLflow tracking server (for example "
+                         "http://localhost:5000) the run is streamed to")
                    .handler([&](std::string_view value) {
                        args.mlflow_tracking_uri = value;
                    }));

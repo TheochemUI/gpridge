@@ -370,7 +370,7 @@ When `--potential nwchem` is selected, both drivers set `--gp-hssvd-dual-lapack-
 | `--profile-energy-split <bool>` | bool | `false` | Time-split the energy prediction path. |
 | `--profile-gradient-split <bool>` | bool | `false` | Time-split the gradient prediction path. |
 | `--mlflow-store <dir>` | path | unset | Write the run to an MLflow file store (mlruns) directly from this process. |
-| `--mlflow-tracking-uri <uri>` | string | unset | Stream the run to a running MLflow tracking server (http://host:port). |
+| `--mlflow-tracking-uri <uri>` | string | unset | Stream the run to a running MLflow tracking server (for example http://localhost:5000). |
 | `--mlflow-experiment <name>` | string | unset | MLflow experiment name. |
 | `--mlflow-run-name <name>` | string | unset | MLflow run name. |
 | `--mlflow-tag <key=value>` | string | unset | MLflow run tag; repeatable. |

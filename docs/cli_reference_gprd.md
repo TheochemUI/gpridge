@@ -201,7 +201,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--profile-energy-split [<BOOL>]` | bool | `false` | Time-split the energy prediction path. |
 | `--profile-gradient-split [<BOOL>]` | bool | `false` | Time-split the gradient prediction path. |
 | `--mlflow-store <DIR>` | path | unset | MLflow file store directory (mlruns) written directly by this process. |
-| `--mlflow-tracking-uri <URI>` | string | unset | Running MLflow tracking server (http://host:port) the run is streamed to. |
+| `--mlflow-tracking-uri <URI>` | string | unset | Running MLflow tracking server (for example http://localhost:5000) the run is streamed to. |
 | `--mlflow-experiment <NAME>` | string | unset | MLflow experiment name. |
 | `--mlflow-run-name <NAME>` | string | unset | MLflow run name. |
 | `--mlflow-tag <KEY=VALUE>` | string | unset | MLflow run tag (repeatable). |
