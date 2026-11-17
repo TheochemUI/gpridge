@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
@@ -1752,7 +1753,12 @@ public:
 
     void setLogRankBlockCholesky(bool enabled) noexcept
     {
-        log_rank_block_cholesky_ = enabled;
+        log_rank_block_cholesky_ = false;
+        if (enabled) {
+            std::fprintf(stderr,
+                         "warning: logRankBlockCholesky is deprecated and "
+                         "ignored; rank-block Cholesky logging was removed\n");
+        }
     }
     [[nodiscard]] bool getLogRankBlockCholesky() const noexcept
     {

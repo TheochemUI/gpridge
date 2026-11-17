@@ -1,94 +1,207 @@
-#+TITLE: Tutorial: Functional Dimer Search with an ASE Oracle
-#+OPTIONS: toc:t num:t
+#+TITLE: Python API: the functional dimer interface
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-* Goal
+This tutorial runs one dimer search through the function-style interface,
+=gpr_optim.run_dimer=, instead of the =GPDimer= class. The function takes the
+inputs of the C++ =AtomicDimer= directly (a parameter dictionary, two
+=Observation= objects, an orientation, an =AtomsConfiguration= and a
+potential callback) and returns the bound =AtomicDimer=, whose getters give
+the final midpoint, force, curvature and counters. Use it when you need those
+getters or need to build the =Observation= inputs yourself. =GPDimer= calls the
+same =AtomicDimer= for you and also handles frozen atoms, the shared
+=GaussianProcess= and logging; [[file:first_gp_dimer.org][Python API: a first dimer search]] covers it.
 
-This tutorial runs the legacy functional dimer API against an ASE
-calculator. Use it when you need direct access to =Observation=,
-=AtomsConfiguration=, or the low-level =AtomicDimer= compatibility
-layer. For normal ASE scripts, prefer the class-based tutorial in
-[[file:first_gp_dimer.org][First GP-accelerated dimer search]].
+The system is the two-atom double well of the first tutorial, defined again
+here because every page runs on its own.
 
 * What you need
 
-- =gpr_optim= built with the Python bindings.
-- =ase= in the active environment.
-- No input files; the example creates a two-atom EMT system in memory.
+- The Python bindings of =gpr_optim= and ASE 3.23 or newer. See
+  [[file:../getting-started/installation.org][Installation]].
+- No input files.
 
-* Step 1: Build the ASE oracle
+* Step 1: the oracle and its callback
 
 #+begin_src python
 import numpy as np
 from ase import Atoms
-from ase.calculators.emt import EMT
+from ase.calculators.calculator import Calculator, all_changes
 
 import gpr_optim
 
-atoms = Atoms("Cu2", positions=[[0.0, 0.0, 0.0], [2.4, 0.0, 0.0]],
-              cell=[12.0, 12.0, 12.0], pbc=False)
-atoms.calc = EMT()
 
+class DoubleWell(Calculator):
+    """V(r) = a (r - r1)^2 (r - r2)^2 in eV, forces in eV/Angstrom."""
+
+    implemented_properties = ["energy", "forces"]
+
+    def __init__(self, a=4.0, r1=1.0, r2=2.0, **kwargs):
+        super().__init__(**kwargs)
+        self.a, self.r1, self.r2 = a, r1, r2
+
+    def calculate(self, atoms=None, properties=("energy",),
+                  system_changes=all_changes):
+        super().calculate(atoms, properties, system_changes)
+        d = atoms.positions[1] - atoms.positions[0]
+        r = np.linalg.norm(d)
+        u = (self.r1 - r) * (self.r2 - r)
+        dV_dr = 2.0 * self.a * u * (2.0 * r - self.r1 - self.r2)
+        force_on_second = -dV_dr * d / r
+        self.results["energy"] = self.a * u * u
+        self.results["forces"] = np.array([-force_on_second, force_on_second])
+
+
+atoms = Atoms("H2", positions=[[0.0, 0.0, 0.0], [1.35, 0.0, 0.0]],
+              cell=[10.0, 10.0, 10.0], pbc=False)
+atoms.calc = DoubleWell()
 pot_fn = gpr_optim.ase_potential(atoms)
+start_energy = atoms.get_potential_energy()
 #+end_src
 
-The =ase_potential= adapter returns the callback shape expected by the
-low-level dimer wrapper. It evaluates energy and forces through ASE and
-converts forces to the gradient convention used by the C++ core.
+=ase_potential= wraps =atoms= in a callback of the form
+=fn(positions, atomic_numbers, forces, box) -> energy=. On each call it
+overwrites the positions and cell of =atoms=, runs the calculator, writes the
+ASE forces into the =forces= array unchanged (eV/Å, pointing downhill) and
+returns the energy (eV). The C++ core converts the forces to gradients
+itself. After the search =atoms= holds the last geometry the callback
+evaluated, which is not necessarily the saddle.
 
-* Step 2: Prepare the initial data
+* Step 2: parameters
 
 #+begin_src python
-params = gpr_optim.preset_parameters("fast")
-params["dimer_sep"] = 0.01
+params = gpr_optim.default_parameters()
 params["T_dimer"] = 0.05
-params["method_rot"] = "LBFGS_alg"
-params["method_trans"] = "LBFGS_alg"
-params["param_trans"] = np.array([0.1, 0.2])
-params["cell_dimensions"] = np.zeros(9)
+params["sigma2"] = 1e-7
+params["jitter_sigma2"] = 0.0
+#+end_src
 
+=default_parameters()= returns a dictionary of every =InputParameters= field.
+Its dimer keys (separation, rotation and translation methods, step settings)
+carry the values that =gprd= runs with, and the remaining keys are neutral
+placeholders. The three assignments set:
+
+- =T_dimer=, the force convergence criterion in eV/Å. The default is 0.1 and
+  =GPDimer.run= uses 0.05.
+- =sigma2= and =jitter_sigma2=, the two GP noise settings (fields of
+  =GPRSetup= in =structures/Structures.h=). Both default to 0.0 in
+  =default_parameters()=. =GPDimer= runs the dimer with =sigma2 = 1e-7= and
+  =jitter_sigma2 = 0.0= (=python/gpr_optim/dimer/_driver.py=), and this page
+  does the same. Left at =sigma2 = 0.0=, the same search needs many more
+  oracle calls.
+
+=preset_parameters("fast")= and =preset_parameters("accurate")= return the
+same dictionary with a different iteration budget and tolerance. The
+reference lists the keys that each preset changes.
+
+* Step 3: initial data
+
+The dimer needs the energy and gradient at the start point, an empty set of
+earlier observations, an orientation and a description of the atoms.
+
+#+begin_src python
 init_middle = gpr_optim.Observation()
 init_middle.R = atoms.get_positions().reshape(1, -1)
-init_middle.E = np.array([[atoms.get_potential_energy()]], dtype=np.float64)
+init_middle.E = np.array([[atoms.get_potential_energy()]])
 init_middle.G = -atoms.get_forces().reshape(1, -1)
 
 init_obs = gpr_optim.Observation()
 init_obs.clear()
 
-orient = np.array([[0.0, 0.0, 1.0, 0.0, 0.0, -1.0]], dtype=np.float64)
+orient = np.array([[-1.0, 0.0, 0.0, 1.0, 0.0, 0.0]])
 orient /= np.linalg.norm(orient)
 
 atoms_config = gpr_optim.make_atoms_configuration(atoms)
+
+assert init_middle.R.shape == init_middle.G.shape == orient.shape == (1, 6)
+assert init_middle.E.shape == (1, 1)
 #+end_src
 
-The low-level API stores gradients, not ASE forces. The tutorial keeps
-that sign conversion visible because it is the most common source of
-mistakes when mixing the functional API with ASE calculators.
+An =Observation= stores one geometry per row: =R= and =G= have shape
+=(n_obs, 3 * n_atoms)= and =E= has shape =(n_obs, 1)=. =G= is the gradient of
+the energy, which is the negative of the ASE force. This is the one place in
+the functional interface where the sign differs from ASE, and a missing minus
+sign gives a search that walks uphill. The orientation has shape
+=(1, 3 * n_atoms)= and unit length. Here it stretches the bond along \(x\),
+the direction of negative curvature at the barrier top.
 
-* Step 3: Run the dimer
+* Step 4: run the search
 
 #+begin_src python
-dimer = gpr_optim.run_dimer(
-    params,
-    init_obs,
-    init_middle,
-    orient,
-    atoms_config,
-    pot_fn,
-)
+dimer = gpr_optim.run_dimer(params, init_obs, init_middle, orient,
+                            atoms_config, pot_fn)
 
-print("converged:", dimer.get_converged())
-print("force calls:", dimer.get_total_force_calls())
+midpoint = np.asarray(dimer.get_final_coord_of_mid_point()).reshape(2, 3)
+separation = np.linalg.norm(midpoint[1] - midpoint[0])
+print("converged:", dimer.get_converged(), dimer.get_termination_reason())
+print("oracle calls:", dimer.get_total_force_calls())
 print("surrogate calls:", dimer.get_total_gpr_force_calls())
-print("final energy:", dimer.get_final_energy())
+print(f"bond length at the saddle: {separation:.3f} A")
+print(f"curvature along the dimer: {dimer.get_final_curvature():.2f} eV/A^2")
+
+assert dimer.get_converged()
+assert dimer.get_termination_reason() == "force_converged"
+assert abs(separation - 1.5) < 0.01
+assert dimer.get_total_force_calls() < 15
+assert abs(dimer.get_final_curvature() + 8.0) < 0.5
 #+end_src
 
-The functional helper returns the bound =AtomicDimer= object, so legacy
-code can keep using the original getters.
+The numbers below are from one run. The oracle-call count can differ by a
+few with another build.
 
-* What to change for production
+#+begin_example
+converged: True force_converged
+oracle calls: 4
+surrogate calls: 30
+bond length at the saddle: 1.499 A
+curvature along the dimer: -7.81 eV/A^2
+#+end_example
 
-- Replace =EMT()= with the ASE calculator that evaluates your system.
-- Start from =preset_parameters("accurate")= when the oracle is stable
-  and the saddle geometry needs tighter convergence.
-- Use [[file:first_gp_dimer.org][First GP-accelerated dimer search]]
-  when you want the ASE-first =GaussianProcess= and =GPDimer= classes.
+=get_total_force_calls()= counts evaluations of the true potential and
+=get_total_gpr_force_calls()= counts evaluations of the surrogate, which cost
+no oracle call. The curvature is the second derivative of the energy along
+the unit orientation, so it is negative at a first-order saddle point. For
+this potential the exact value at \(r = 1.5\ \mathrm{\AA}\) is
+\(-8\ \mathrm{eV/\AA^2}\): \(V''(r) = -4\ \mathrm{eV/\AA^2}\), and a unit
+step along the orientation changes \(r\) by \(\sqrt{2}\ \mathrm{\AA}\).
+
+* Step 5: energies and the gradient sign
+
+The final energy is relative to a zero level, which is the first measured
+energy (the start geometry). Add =get_energy_zero_level()= for the absolute
+energy. =get_final_force_at_mid_point()= returns the gradient =G= at the
+midpoint despite its name, so it is the negative of the ASE force. The block
+checks both against the calculator.
+
+#+begin_src python
+saddle = Atoms("H2", positions=midpoint, cell=[10.0, 10.0, 10.0], pbc=False)
+saddle.calc = DoubleWell()
+
+absolute_energy = dimer.get_final_energy() + dimer.get_energy_zero_level()
+print(f"zero level {dimer.get_energy_zero_level():.4f} eV, "
+      f"relative {dimer.get_final_energy():.4f} eV, "
+      f"absolute {absolute_energy:.4f} eV")
+
+assert abs(dimer.get_energy_zero_level() - start_energy) < 1e-9
+assert abs(absolute_energy - saddle.get_potential_energy()) < 1e-6
+final_gradient = np.asarray(dimer.get_final_force_at_mid_point()).reshape(2, 3)
+assert np.allclose(final_gradient, -saddle.get_forces(), atol=1e-6)
+#+end_src
+
+#+begin_example
+zero level 0.2070 eV, relative 0.0430 eV, absolute 0.2500 eV
+#+end_example
+
+* What to change for your own system
+
+- Replace =DoubleWell()= with the ASE calculator for your system. The
+  calculator must provide =get_potential_energy()= and =get_forces()=.
+- Build =init_middle=, =orient= and =atoms_config= from your own =atoms=. The
+  orientation has one entry for each coordinate of each atom. For frozen
+  atoms, use =GPDimer=: it marks them in the =AtomsConfiguration= and limits
+  the observations and the orientation to the moving atoms.
+- For other oracles, =run_dimer= also accepts a =PotentialWrapper=, including
+  one made by =from_rgpot=.
+
+The full list of functions, getters and parameter keys is in
+[[file:../reference/bindings/python.org][Python bindings]]. The next tutorial for the Python API is
+[[file:pt111_morse.org][A periodic Pt(111) Morse band]], which runs a periodic band.

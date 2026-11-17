@@ -1,0 +1,4 @@
+#+TITLE: Measuring curvature outside the sampled subspace
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+#+INCLUDE: "../../../verification/complement_curvature_acquisition.org" :lines "2-"

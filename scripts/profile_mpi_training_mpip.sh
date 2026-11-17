@@ -9,7 +9,7 @@ else
     ROOT="$(pwd)"
 fi
 VERSION="${GPR_MPIP_VERSION:-3.5}"
-PREFIX="${GPR_MPIP_PREFIX:-${ROOT}/.pixi/profilers/mpip-${VERSION}}"
+PREFIX="${GPR_MPIP_PREFIX:-${ROOT}/.pixi/profilers/mpip-${VERSION}-bfd}"
 LIB="${PREFIX}/lib/libmpiP.so"
 OUT_DIR="${GPR_MPIP_OUT_DIR:-${ROOT}/.pixi/profilers/reports/mpip}"
 

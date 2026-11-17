@@ -61,12 +61,14 @@ The initialization log identifies the selected arithmetic:
 The exit log records the number of device products and their total wall time.
 A zero count means every product used the native path.
 
-For reproducible searches, package the library with
-`package_native_runtime.py --training-product-library PATH`, then select
-`launch_native_campaign.py --training-product-gpu`. The campaign verifies the
+For reproducible searches, the reproducer's `scripts/package_native_runtime.py`
+packages the library when given `--training-product-library PATH`, and its
+`scripts/launch_native_campaign.py` selects it with `--training-product-gpu`.
+These two scripts are not part of this repository. The campaign verifies the
 packaged library, allocates a GPU, and records its hash with the device details.
-Use `--dimer-training-product-gpu` to compare dimer arithmetic from identical
-saved band seeds. The saved band retains its own settings and provenance.
+The reproducer's `--dimer-training-product-gpu` option compares dimer arithmetic
+from identical saved band seeds. The saved band retains its own settings and
+provenance.
 
 ## Numerical and performance checks
 
@@ -162,12 +164,13 @@ Options follow the engine name, separated by colons:
 |---|---|
 | `bits=B` | integer width of the scaled operands, 2 to 62 |
 | `moduli=N` | number of moduli; the widest supported `bits` follows |
-| `provider=mkl\|onednn\|builtin` | INT8 GEMM: MKL `cblas_gemm_s8u8s32`, oneDNN `dnnl_gemm_s8s8s32`, or the portable kernel |
+| `provider=auto\|mkl\|onednn\|builtin` | INT8 GEMM: `auto` (the default) tries MKL, then oneDNN, then the portable kernel; `mkl` is `cblas_gemm_s8u8s32`, `onednn` is `dnnl_gemm_s8s8s32`, `builtin` is the portable kernel |
 | `library=PATH` | shared library of the INT8 provider |
 | `threads=T` | worker threads; the default follows `--linalg-threads` |
 | `provider=cuda` | INT8 tensor cores through `libgpr_scheme2_cuda.so` (see [CUDA provider](#cuda-provider)) |
 | `device=D` | CUDA device of `provider=cuda`; the default is the local rank modulo the visible devices |
 | `device_min=W` | `provider=cuda` runs whose products total fewer than W multiply-adds (sum of m n k) stay on the host; default 2^24 |
+| `block_rows=R`, `block_cols=C` | output block of one work item; defaults 512 and 256; the residue workspace per thread is (N + 2) R C 8 bytes |
 
 oneDNN loads at run time and need not be present at build time. MKL is
 reached through `libgpr_scheme2_mkl.so`, built when `-Dmkl_libdir=DIR` names

@@ -1,5 +1,14 @@
 #+TITLE: GP-assisted fixed-energy tunneling paths
-#+OPTIONS: toc:nil num:nil
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+A tunnelling path at fixed energy needs many evaluations of the true
+potential, and its native force, not a surrogate's, must decide convergence.
+This page describes a Gaussian-process (GP) assisted search for such paths
+and the checks that tie the surrogate to native forces.
+
+*Status:* implemented as library code in =gpr/quantum/=, checked by C++ test
+programs and by the recorded measurements in =bench/quantum/evidence/=. No
+=gprn= or =gprd= flag runs it.
 
 The fixed-energy formulation follows Ásgeirsson, Arnaldsson and Jónsson,
 [[https://doi.org/10.1063/1.5007180][J. Chem. Phys. 148, 102334 (2018)]]. A small spatial band resolves the
@@ -169,13 +178,16 @@ selected interior observations. A corrected endpoint replaces its trial-site
 requirement; an unmeasured endpoint inside the trust radius remains a prediction
 target.
 The improved-tangent measurement in
-=bench/quantum/evidence/line-integral-tangent/= uses 1251 native evaluations
-for direct LI-NEB, versus 37 and two fits for the GP-assisted search.
-The native-call ratio is 33.8. Wall times are 0.000266384 s and 0.351174431 s
-on the cheap analytic potential: the GP overhead
-is visible, and this measurement does not establish a CPMD wall-time speedup.
+=bench/quantum/evidence/line-integral-tangent/GPLineIntegralNEB.txt= uses 1251
+native evaluations for direct LI-NEB, versus 37 and two fits for the
+GP-assisted search. The native-call ratio is 33.8. Wall times are
+0.000266384 s and 0.351174431 s on the cheap analytic potential: the GP
+overhead is visible, and this measurement does not establish a CPMD wall-time
+speedup.
 
-The three fixed-energy test programs satisfy 281, 37 and six checks.
+In that record, the three fixed-energy test programs satisfy 281, 37 and six
+checks (=README.org= in the same directory). The tests count their own checks
+at run time, so a later source can print a larger total.
 Six force checks distinguish the improved raw-chord tangent from selecting
 only one neighbour or combining unit chords. They cover asymmetric maxima,
 an asymmetric minimum, equal-energy neighbours, both monotonic orientations,
@@ -184,8 +196,9 @@ tangent rejects the first added force check. Its nonzero exit is the expected
 negative-control result.
 
 The independent two-dimensional checks cover rotation, action and period
-against a parabolic barrier, and convergence with 9, 17 and 33 spatial images.
-A curved-barrier check finds a midpoint displacement 0.150189 where the
+against a parabolic barrier, and convergence with 9, 17 and 33 spatial images
+(=LineIntegralNEB.txt= in the same directory). A curved-barrier check finds a
+midpoint displacement 0.150189 (=LineIntegralGuards.txt=) where the
 potential valley lies at 0.2, demonstrating corner cutting. SIDPP checks
 preserve the fixed atoms, and a nonstationary native path refuses orbit
 certification.
@@ -208,8 +221,9 @@ Neither surrogate stationarity nor its iteration count can certify the
 native path. After a measured proposal fails, the optimizer calls the
 proposer again with the observation available to its model; it falls back
 to the native Newton direction only when both proposal attempts fail. The
-proposal test reduces native evaluations from 85 to 34 with an exact
-surrogate and also verifies rejection of a hostile proposal. That test
+proposal test (=ZeroEnergyProposalTest.cpp=) asserts that an exact
+surrogate needs fewer native evaluations than the direct Newton search, prints
+both counts, and also verifies rejection of a hostile proposal. That test
 measures the proposal interface; it is separate from the molecular-GP
 benchmark.
 
@@ -255,11 +269,10 @@ masses 2 and 5, a displaced coordinate origin, and both isolated and
 skew-periodic cells. Its 59 assertions compare every mass-coordinate
 Hessian column against differences of the posterior gradient, check
 linearity and symmetry, and translate one atom by a cell lattice vector.
-Terra validation 27190 measures maximum derivative errors 2.36371e-7
-and 2.36053e-7 for the isolated and periodic cases. The three existing
-GP path programs retain their six, twelve and twenty-four successes.
-The full quantum suite, =ArcTailOptimizerTest= included, passes 73 of 73
-tests at 644ec4b3c.
+Terra validation 27190 (=bench/quantum/evidence/gp-mass-hessian/=) measures
+maximum derivative errors 2.36371e-7 and 2.36053e-7 for the isolated and
+periodic cases. The three existing GP path programs retain their six, twelve
+and twenty-four successes.
 
 * Turning direction and independent orbit qualification
 
@@ -285,8 +298,8 @@ A smooth counterexample is
 \]
 Its nodal energies are (0,1,0). Both action quadratures have zero projected
 nodal force, but each inward energy derivative is -2. Along the first link,
-V(q_a+0.1(q_1-q_a))=-1/8: the link enters the allowed region. The 27 checks
-in =LineIntegralTurningOrientationTest= exercise this polynomial, direct
+V(q_a+0.1(q_1-q_a))=-1/8: the link enters the allowed region. The checks
+in =LineIntegralTurningOrientationTest= (the test prints their count) exercise this polynomial, direct
 and GP searches, native-call bounds, independent orbit refusal and valid
 turns for both quadratures. Positive endpoint derivatives do not prove
 that every point between nodes lies in the forbidden region; native mesh
@@ -306,3 +319,12 @@ endpoint x-gradient reverses for abs(y)>0.1 although its sampled interior
 energies remain positive. The corrected search retains those measurements
 and converges after two fits; the uncorrected search accepts the reversed
 band without refitting and fails the same behavioral test.
+
+* Related
+
+- Explanation: [[file:quantum_paths.org][Potential-independent quantum paths and Gaussian fluctuations]]
+  supplies the fluctuation factors this page leaves out;
+  [[file:theory/molecular_instanton.org][the molecular instanton reference calculation]] is the native
+  reference; [[file:surrogate_loop.org][the surrogate loop]] describes the acceptance rule the GP
+  search shares with the band searches.
+- How-to: none. No command-line driver runs this search.

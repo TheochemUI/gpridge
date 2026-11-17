@@ -142,6 +142,7 @@ gpr::neb::AcquisitionType parseAcquisitionType(const std::string& s)
     if (s == "imspe") return gpr::neb::AcquisitionType::IMSPE;
     if (s == "ei") return gpr::neb::AcquisitionType::ExpectedImprovement;
     if (s == "max_variance") return gpr::neb::AcquisitionType::MaxVariance;
+    if (s == "max_force") return gpr::neb::AcquisitionType::MaxForce;
     if (s == "thompson") return gpr::neb::AcquisitionType::ThompsonSampling;
     if (s == "priorityCascade" || s == "priority_cascade")
         return gpr::neb::AcquisitionType::PriorityCascade;
@@ -229,8 +230,8 @@ struct CliArgs {
     std::set<std::string> potential_overrides;
     std::string potential = "lj";      // --potential
     const char* model_path = nullptr;  // --model
-    std::string nebmode =
-        "gp_oie";                // --nebmode standard|aie|oie|gp_oie|gp_local
+    std::string nebmode = "gp_oie";  // --nebmode
+                                     // standard|aie|oie|gp_aie|gp_oie|gp_local
     bool climbing_image = true;  // --climbing-image
     bool climbing_image_converged_only =
         true;  // --climbing-image-converged-only
@@ -384,12 +385,12 @@ struct CliArgs {
     unsigned int seed = 42;                 // --seed
     const char* output = "gpr_neb_out.h5";  // --output
     const char* con_output = nullptr;       // --write-con neb.con (multi-
-                                            // frame readcon spec-v2 path
+                                            // frame readcon spec-v3 path
                                             // with per-image energy +
                                             // neb_band/neb_bead metadata)
     // --trace-band-history: record a per-outer band trace (energies, per-image
     // posterior energy variance, hyperparameters) into the h5 /trace group and,
-    // when --write-con is also given, into the con-v2 trace file. Off by
+    // when --write-con is also given, into the spec-v3 trace file. Off by
     // default (Trace.bandHistory = false in the unified schema).
     bool trace_band_history = false;         // --trace-band-history
     const char* trace_con_output = nullptr;  // --trace-con neb_trace.con
@@ -567,21 +568,16 @@ struct CliArgs {
                                           // 1 warnings, 2 fit summaries,
                                           // 3 deep internals)
     std::string trust_metric = "emd";     // --trust-metric
-    // Published fixed-EMD certificate by default: the adaptive trust
-    // machinery strangled the inner relaxation to 1-2 GP steps per
-    // round (112 vs 29 oracle calls on the Baker 01_hcn probe at the
-    // same barrier). The library default agrees; this CLI default is
-    // the one that reaches the config.
+    // Fixed-EMD certificate by default. The library default agrees; this CLI
+    // default is the one that reaches the config.
     bool use_adaptive_trust = false;     // --use-adaptive-trust
     bool rho_trust = false;              // --rho-trust (CGT agreement radius)
     double trust_radius = 0.5;           // --trust-radius
     double trust_adaptive_A = 1.3;       // --trust-adaptive-A
     double trust_adaptive_floor = 0.25;  // --trust-adaptive-floor
     double trust_t_min = 0.15;           // --trust-t-min
-    // Off by default: the relative variance halt broke 112 of 136
-    // inner relaxations on the hardest Baker cell, which converges
-    // (245 calls, dimer-refined) without it; the trust certificate
-    // and the absolute variance gate carry the extrapolation guard.
+    // Off by default; the trust certificate and absolute variance gate carry
+    // the extrapolation guard.
     double inner_unc_relative = 0.0;  // --inner-unc-relative
     double unc_convergence = -1.0;    // --unc-convergence (<0 keeps
                                       // the engine default)
@@ -598,7 +594,7 @@ struct CliArgs {
     double trust_delta_explore = 0.35;  // --trust-delta-explore
     int trust_half_life = 50;           // --trust-half-life
     double trust_ratio_at_limit = 0.4;  // --trust-ratio-at-limit
-    bool use_prune = false;             // --use-prune (opt-in)
+    bool use_prune = false;             // deprecated compatibility field
     double variance_accept_tau = 0.0;   // --variance-accept-tau
     double variance_accept_tau_relative =
         -1.0;                               // --variance-accept-tau-relative
@@ -728,8 +724,8 @@ void populateNwchemParams(::NWChemParams::Builder params,
 // every --gp-* flag plus the GP-adjacent knobs that pick the acquisition
 // function, the uncertainty/hyperparameter modes, the trust metric, and
 // the training-chain seeding policy. Every other flag is grouped per
-// docs/cli_reference.md. Descriptions are sourced from that reference
-// and from the CliArgs field comments.
+// docs/cli_reference.md. This table is the source of truth for the generated
+// reference; keep descriptions tied to code or to a recorded external source.
 struct FlagDoc {
     const char* group;
     const char* spec;
@@ -750,14 +746,16 @@ constexpr FlagDoc kFlagDocs[] = {
      "Default 8 (builds 10 images: 8 interior + 2 endpoints)."},
     {"NEB core", "--nebmode <mode>",
      "One of standard, oie, aie, gp_aie, gp_oie, gp_local. Default gp_oie. "
-     "gp_local keeps the true-force band steps of standard and polishes the "
-     "atoms that carry the endpoint motion on a Cartesian GP between oracle "
-     "sweeps. Unknown values exit with an error."},
+     "gp_local relaxes the band on a pair-additive spline baseline of the "
+     "whole system plus a Cartesian GP residual over the atoms that carry "
+     "the endpoint motion, and measures the worst image each round "
+     "(--gp-local-batch sets how many). Unknown values exit with an error."},
     {"NEB core", "--climbing-image <bool>",
      "Enable the climbing-image variant. Default true."},
     {"NEB core", "--climbing-image-converged-only <bool>",
-     "Only promote the climbing image once the band is converged. "
-     "Default true."},
+     "Once the climbing image is active, test convergence on its NEB force "
+     "alone, as eOn does. False requires the maximum NEB force over the "
+     "whole band to meet the tolerance. Default true."},
     {"NEB core", "--ci-activation-tol <eV/A>",
      "Absolute force tolerance that arms CI activation (eOn ci_after). "
      "Default 0.5."},
@@ -844,7 +842,8 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Runtime", "--linalg-mode <reproducible|library>",
      "Distributed factorization: reproducible runs the tile-ordered kernels "
      "(same bits at every rank and thread count), library calls the "
-     "ScaLAPACK/SLATE routines with threaded BLAS. Default reproducible."},
+     "ScaLAPACK/SLATE routines. In-process Eigen and BLAS products remain "
+     "single-threaded in both modes. Default reproducible."},
     {"Runtime", "--oracle-batch-chunk <K>",
      "Oracle points per batch chunk shared out over the MPI ranks: 0 "
      "evaluates every point a rank owns in one call, K cuts a step into "
@@ -890,8 +889,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "the index as not measured. TOML: [band] irc_saddle_hessian."},
     {"L-BFGS inner relaxation", "--neb-band-engine <kind>",
      "Inner-band stepper: rg-lbfgs (production default when rgmin "
-     "is linked), rg-fire (rgmin FIRE2), rg-saddle (dest "
-     "rgsaddle BandSession, needs --rgsaddle-library), rg-saddle-rtr "
+     "is linked), rg-fire (rgmin FIRE2), rg-saddle "
+     "(rgsaddle BandSession, needs --rgsaddle-library), rg-saddle-rtr "
      "(rgsaddle Riemannian trust region RTR-tCG on the band, same "
      "library), rg-saddle-ode12r (rgsaddle ODE12r adaptive Euler on "
      "the band force, one band evaluation per trial), "
@@ -996,7 +995,7 @@ constexpr FlagDoc kFlagDocs[] = {
     //    acquisition / uncertainty / hyperparameter / trust / seeding
     //    knobs, so the GP configuration story reads as one section) ---
     {"GP model", "--acquisition <name>",
-     "One of ucb, imspe, ei, max_variance, thompson, priorityCascade "
+     "One of ucb, imspe, ei, max_variance, max_force, thompson, priorityCascade "
      "(or priority_cascade), tpe, psbax. Default tpe. Unknown values "
      "exit with an error."},
     {"GP model", "--predict-sum <compensated|scheme1|scheme2|kernel_float>",
@@ -1017,7 +1016,7 @@ constexpr FlagDoc kFlagDocs[] = {
      "rgmin also accepts rgmin_scg and rgmin:<method>, where method is "
      "one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or "
      "an NLCG rule. Default scg for classic profiles, rgmin:lbfgs "
-     "otherwise."},
+     "otherwise when rgmin is linked, and inla otherwise."},
     {"GP model", "--rgsaddle-library <FILE>",
      "Path to librgsaddle.so. When set, the converged saddle is tested "
      "for index 1 by a lowest-mode session on the true surface and the "
@@ -1032,7 +1031,7 @@ constexpr FlagDoc kFlagDocs[] = {
      "SellaSaddle, order 1). Needs --rgsaddle-library. Its oracle cost "
      "is reported apart from the search. Default false."},
     {"GP model", "--sella-min <bool>",
-     "After the index test, settle with dest SellaMin on the true "
+     "After the index test, settle with rgsaddle SellaMin on the true "
      "surface. Needs --rgsaddle-library. Default false."},
     {"GP model", "--hyperparameter-objective <mode>",
      "One of loo (or loocv, loo_cv), local-loo (or local_loo), nlml. "
@@ -1047,8 +1046,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "Force --seed-full-chain off without taking a value."},
     {"GP model", "--gp-model-profile <profile>",
      "One of chemgp (or chem_gp, CHEMGP), gprd_zbl (or gprd-zbl, "
-     "GPRD_ZBL, zbl); any other value falls back to extended. Default "
-     "extended."},
+     "GPRD_ZBL, zbl), or extended (or EXTENDED). Unknown values exit "
+     "with an error. Default extended."},
     {"GP model", "--gp-zbl-prior-mean <bool>",
      "Use the switched ZBL residual prior mean. Default false."},
     {"GP model", "--gp-ff-prior-mean <bool>",
@@ -1099,10 +1098,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "Treat the band posterior as resolved only when its worst image is "
      "within x times its typical image, alongside the absolute variance "
      "bar. The absolute bar is fixed while design density is not, so a "
-     "longer band starts denser, has smaller variance everywhere, and "
-     "clears the same bar without having learned more; measured at nimages "
-     "18 that stalls acquisition after about five points. Default 0, which "
-     "disables the test and keeps the absolute bar alone."},
+     "longer band starts denser, has smaller variance everywhere, and clears "
+     "the same bar without having learned more. Default 0 disables "
+     "the test and keeps the absolute bar alone."},
     {"GP model", "--gp-outer-budget-per-image <bool>",
      "Read --max-iterations as a budget per image rather than per run. The "
      "acquisition oracles about one image per outer iteration, so a band of "
@@ -1112,9 +1110,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "keeps the absolute reading every recorded board was run under."},
     {"GP model", "--gp-refit-cadence <n>",
      "Training-set appends between full hyperparameter refits. The refit "
-     "is about 91% of an outer iteration and is cubic in the kernel order, "
-     "so raising this trades hyperparameter freshness for wall without "
-     "dropping any observation. Default 5."},
+     "is cubic in the kernel order, so raising this trades hyperparameter "
+     "freshness for wall time without dropping any observation. Default 5."},
     {"GP model", "--gp-resolution-dedup <bool>",
      "Admit an acquisition as a training row only when it is farther from "
      "every existing row than the model can resolve, d = l sqrt(noise/magn)/2. "
@@ -1152,8 +1149,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "kernel. Zero keeps the loader default of 5 A."},
     {"GP model", "--gp-local-fraction <f>",
      "gp_local: atoms whose endpoint displacement reaches f times the "
-     "largest endpoint displacement are polished on a Cartesian GP between "
-     "true-force band steps. Default 0.1."},
+     "largest endpoint displacement carry the path motion and form the "
+     "local subspace of the Cartesian GP. Default 0.1."},
     {"GP model", "--gp-local-radius <angstrom>",
      "gp_local: moving atoms within this distance of a selected atom join "
      "the polished set. Default 0 (displacement selection only)."},
@@ -1386,7 +1383,7 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Trust / certificates", "--trust-delta-explore <d>",
      "Exploration delta for the trust controller. Default 0.35."},
     {"Trust / certificates", "--trust-half-life N",
-     "Trust radius decay half-life in outer iterations. Default 50."},
+     "Trust radius decay half-life in appended training rows. Default 50."},
     {"Trust / certificates", "--trust-ratio-at-limit <r>",
      "Trust ratio threshold at the radius limit. Default 0.4."},
     {"Trust / certificates", "--inner-unc-relative <r>",
@@ -1418,9 +1415,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "Outer-iteration count before reinitializing hyperparameters; "
      "negative keeps the engine default. Default -1."},
     {"Trust / certificates", "--use-prune <bool>",
-     "Enable training-point pruning (opt-in). Default false."},
+     "Deprecated and ignored; use --gp-adaptive-prune for a bounded active "
+     "set. Emits a warning. Default false."},
     {"Trust / certificates", "--no-prune",
-     "Force --use-prune off without taking a value."},
+     "Deprecated compatibility spelling; emits a warning and has no effect."},
     {"Trust / certificates", "--variance-accept-tau <tau>",
      "Absolute variance-acceptance threshold. Default 0."},
     {"Trust / certificates", "--variance-accept-tau-relative <tau>",
@@ -1585,7 +1583,7 @@ constexpr FlagDoc kFlagDocs[] = {
      "HDF5 output path. Default gpr_neb_out.h5."},
     {"Output / report", "--con-output <neb.con>", "Same file as --write-con."},
     {"Output / report", "--write-con <neb.con>",
-     "Write a multi-frame readcon spec-v2 file with per-image energy "
+     "Write a multi-frame readcon spec-v3 file with per-image energy "
      "and neb_band/neb_bead metadata."},
     {"Output / report", "--oracle-stencil <measurements.json>",
      "Measure a full Cartesian validation stencil on MPI ranks at the final "
@@ -1595,7 +1593,7 @@ constexpr FlagDoc kFlagDocs[] = {
      "0.01."},
     {"Output / report", "--trace-band-history <bool>",
      "Record a per-outer-iteration band trace into the HDF5 /trace "
-     "group and, when --write-con is also given, into the con-v2 trace "
+     "group and, when --write-con is also given, into the spec-v3 trace "
      "file. Default false."},
     {"Output / report", "--no-trace-band-history",
      "Force --trace-band-history off without taking a value."},
@@ -1615,7 +1613,7 @@ constexpr FlagDoc kFlagDocs[] = {
      "process."},
     {"Output / report", "--mlflow-tracking-uri <uri>",
      "Stream the run to a running MLflow tracking server "
-     "(http://host:port)."},
+     "(for example http://localhost:5000)."},
     {"Output / report", "--mlflow-experiment <name>",
      "MLflow experiment name."},
     {"Output / report", "--mlflow-run-name <name>", "MLflow run name."},
@@ -1697,10 +1695,9 @@ const char* mmfHandoffPolicyName(gpr::neb::MmfHandoffPolicy policy)
 // Declarative argum::Parser registration, mirroring the style used by
 // eOn's client/CommandLine.cpp: one Option per flag, a small lambda
 // handler, real validation stays in the strict enum parsers below.
-// Every value-taking boolean flag keeps the CLI's own true/1/yes/on
-// truthiness (not argum's); the --no-* negation flags are separate
-// zero-argument Options that force false, exactly mirroring the old
-// hand-rolled dispatch.
+// Every value-taking boolean flag accepts the same true/false vocabulary and
+// rejects all other values. The --no-* negation flags are separate
+// zero-argument Options that force false.
 #ifdef USE_CAPNP
 template <class Enum>
 std::string configEnumName(Enum value)
@@ -1948,8 +1945,13 @@ CliArgs parseCli(int argc, char** argv)
     }
 #endif
 
-    auto bopt = [](std::string_view v) {
-        return v == "true" || v == "1" || v == "yes" || v == "on";
+    auto bopt = [](std::string_view name, std::string_view v) {
+        if (v == "true" || v == "1" || v == "yes" || v == "on") return true;
+        if (v == "false" || v == "0" || v == "no" || v == "off")
+            return false;
+        throw std::invalid_argument(std::string(name) +
+                                    " expects true or false, got '" +
+                                    std::string(v) + "'");
     };
     auto toStr = [](std::string_view v) { return std::string(v); };
 
@@ -1957,11 +1959,15 @@ CliArgs parseCli(int argc, char** argv)
 
     auto boolOpt = [&](const char* name, bool& field) {
         parser.add(Option(name).argName("BOOL").handler(
-            [&field, bopt](std::string_view v) { field = bopt(v); }));
+            [&field, bopt, name](std::string_view v) {
+                field = bopt(name, v);
+            }));
     };
     auto triOpt = [&](const char* name, int& field) {
         parser.add(Option(name).argName("BOOL").handler(
-            [&field, bopt](std::string_view v) { field = bopt(v) ? 1 : 0; }));
+            [&field, bopt, name](std::string_view v) {
+                field = bopt(name, v) ? 1 : 0;
+            }));
     };
     auto intOpt = [&](const char* name, int& field) {
         parser.add(Option(name).argName("N").handler(
@@ -2343,8 +2349,17 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--trust-delta-explore", a.trust_delta_explore);
     intOpt("--trust-half-life", a.trust_half_life);
     doubleOpt("--trust-ratio-at-limit", a.trust_ratio_at_limit);
-    boolOpt("--use-prune", a.use_prune);
-    flagFalse("--no-prune", a.use_prune);
+    parser.add(Option("--use-prune").argName("BOOL").handler(
+        [&a, bopt](std::string_view value) {
+            (void)bopt("--use-prune", value);
+            a.use_prune = false;
+            std::cerr << "warning: --use-prune is deprecated and ignored; "
+                         "use --gp-adaptive-prune for bounded active sets\n";
+        }));
+    parser.add(Option("--no-prune").handler([&a] {
+        a.use_prune = false;
+        std::cerr << "warning: --no-prune is deprecated and ignored\n";
+    }));
     doubleOpt("--variance-accept-tau", a.variance_accept_tau);
     doubleOpt("--variance-accept-tau-relative", a.variance_accept_tau_relative);
     doubleOpt("--imspe-refit-skip-relative-tol",
@@ -2382,13 +2397,15 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(Option("--metatomic-so3-probe")
                    .argName("BOOL")
                    .handler([&a, bopt](std::string_view value) {
-                       a.metatomic_so3_probe = bopt(value);
+                       a.metatomic_so3_probe =
+                           bopt("--metatomic-so3-probe", value);
                        a.potential_overrides.insert("so3_probe_scatter");
                    }));
     parser.add(Option("--metatomic-deterministic")
                    .argName("BOOL")
                    .handler([&a, bopt](std::string_view value) {
-                       a.metatomic_deterministic = bopt(value);
+                       a.metatomic_deterministic =
+                           bopt("--metatomic-deterministic", value);
                        a.potential_overrides.insert("torch_determinism");
                    }));
     parser.add(Option("--metatomic-so3-policy")
@@ -2450,6 +2467,13 @@ CliArgs parseCli(int argc, char** argv)
         std::exit(1);
     }
 
+#ifndef USE_CAPNP
+    if (a.config_file != nullptr) {
+        std::cerr << "--config requires a build with use_capnp=true\n";
+        std::exit(1);
+    }
+#endif
+
     if (!(a.oracle_stencil_step > 0.0) ||
         !std::isfinite(a.oracle_stencil_step)) {
         std::cerr << "--oracle-stencil-step must be finite and positive\n";
@@ -2459,7 +2483,7 @@ CliArgs parseCli(int argc, char** argv)
         std::cerr
             << "Usage: gprn --reactant <r.con> --product <p.con> "
                "[--nimages N] --potential <name> [--model path.pt2] "
-               "[--nebmode standard|aie|oie|gp_oie|gp_local] "
+               "[--nebmode standard|aie|oie|gp_aie|gp_oie|gp_local] "
                "[--converged-force eV/A] "
                "[--max-iterations N] [--neb-max-inner-iter N] "
                "[--oie-fixed-point-measured-step true|false] "
@@ -2467,7 +2491,7 @@ CliArgs parseCli(int argc, char** argv)
                "[--oie-hook-reparam true|false] "
                "[--output gpr_neb_out.h5] [--write-con neb.con] "
                "[--acquisition priorityCascade|tpe|psbax|ucb|imspe|ei|"
-               "max_variance|thompson] [--trace-band-history true] "
+               "max_variance|max_force|thompson] [--trace-band-history true] "
                "[--trace-con neb_trace.con] "
                "[--scalefree-trust true|false] [--scalefree-tau <double>] "
                "[--ls-prior true|false] "
@@ -2808,7 +2832,7 @@ struct LoadedFrame {
     Eigen::VectorXd positions;        // flat 3*N
     std::vector<int> atomic_numbers;  // length N
     std::vector<char> moving_atoms;   // length N, true for non-fixed atoms
-    std::vector<uint64_t> atom_ids;   // readcon spec-v2 column 5: the
+    std::vector<uint64_t> atom_ids;   // readcon spec-v3 column 5: the
                                       // original atom index of each
                                       // slot; follows the atom through
                                       // every permutation we apply
@@ -3010,7 +3034,9 @@ gpr::GPModelProfile parseModelProfile(const std::string& s)
     if (s == "gprd_zbl" || s == "gprd-zbl" || s == "GPRD_ZBL" || s == "zbl") {
         return gpr::GPModelProfile::GPRD_ZBL;
     }
-    return gpr::GPModelProfile::EXTENDED;
+    if (s == "extended" || s == "EXTENDED")
+        return gpr::GPModelProfile::EXTENDED;
+    rejectFlagValue("--gp-model-profile", s);
 }
 
 // Build the gp_setup callback that GPNEB will invoke once on entry to
@@ -3395,7 +3421,7 @@ void appendTraceFrame(readcon_db::Corpus* corpus, std::uint64_t traj,
 }
 #endif
 
-// Multi-frame readcon spec-v2 path writer: one frame per image, cell +
+// Multi-frame readcon spec-v3 path writer: one frame per image, cell +
 // per-atom metadata cloned from the reactant .con, per-frame JSON
 // metadata line carrying energy / neb_band / neb_bead so downstream
 // readcon consumers (the bench aggregation, chemparseplot) recover the
@@ -3506,7 +3532,7 @@ void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
         if (have_forces && std::isfinite(fmax))
             (void)readcon::rkr_frame_builder_set_scalar_metadata(builder, "fmax",
                                                                 fmax);
-        // Tracked spec-v2 atom ids: image_ids carries the original
+        // Tracked spec-v3 atom ids: image_ids carries the original
         // per-atom identity through the endpoint assignment and any
         // mid-run realignment, so the written file restores the
         // user's original ordering/identity exactly. Falls back to
@@ -3554,7 +3580,7 @@ void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
     readcon::free_rkr_frame(tmpl_frame);
 }
 
-// Multi-frame con-v2 writer for the per-outer band history. Emits one frame
+// Multi-frame spec-v3 writer for the per-outer band history. Emits one frame
 // per (outer, image) carrying a JSON header with the outer index, the band
 // position (neb_bead), the predicted energy, the per-image posterior ENERGY
 // variance, and the NEB force norm, so the variance-collapse diagnosis can be
@@ -4799,7 +4825,7 @@ static int runGprn(int argc, char** argv)
             cli.nn_frozen, cli.nn_auto, cli.evict_frozen);
     }
 
-    // Per-image atom-id tracking (readcon spec-v2 column 5). Every
+    // Per-image atom-id tracking (readcon spec-v3 column 5). Every
     // image starts in reactant slot order (the interpolation runs
     // between the assigned endpoints); the product row carries its own
     // ids as permuted by the endpoint assignment. Mid-run realignment

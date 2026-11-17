@@ -1,189 +1,194 @@
-#+TITLE: Unified InputParameters capnp schema
-#+AUTHOR: Theochem UI
-#+OPTIONS: toc:nil num:nil
+#+TITLE: Unified InputParameters schema
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-=schema/params.capnp= is the single source of truth for every run-time
-option in the project. One Cap'n Proto struct, =InputParameters=,
-covers both saddle-search methods (dimer and NEB), the shared GP model,
-hyperparameter optimization, uncertainty estimation, linear algebra,
-and tracing. The file id is =@0xcb672719fc31b8e4=.
+*Status:* implemented for =gprn=, not for =gprd=. =schema/params.capnp= is the
+configuration of the NEB driver: =gprn --config run.toml= (or a binary
+Cap'n Proto message) is read through =managers/io/UnifiedConfigMessage= and
+=managers/io/TomlConfigLoader.cpp=. The dimer driver =gprd= still reads the
+older =schema/gprd_params.capnp= through =managers/io/CapnProtoManager.cpp=,
+and both files stay in the tree. The schema is not the only source of
+run-time options. Command-line-only flags and a set of =GPR_*= environment
+variables remain (see "What is still outside the schema" below). For the
+key tables of the TOML file see [[file:../../reference/config_keys.org][the key reference]]. For the
+versioning rules and the binary format see
+[[file:../../reference/bindings/capnp.org][the Cap'n Proto reference]].
+
+The file id of =params.capnp= is =@0xcb672719fc31b8e4=. =currentSchemaVersion=
+is 3.
 
 * Why one schema
 
-Configuration was fragmented across three mechanisms that did not know
-about each other:
+Before this schema, configuration was split over three mechanisms that did
+not know about each other:
 
-| mechanism                  | scope                         | discoverability |
+| Mechanism                  | Scope                         | Discoverability |
 |----------------------------+-------------------------------+-----------------|
-| =schema/gprd_params.capnp= | dimer driver (main.cpp)       | typed, schema   |
-| ~110 =strcmp= CLI flags    | NEB driver (main_neb.cpp)     | source-only     |
+| =schema/gprd_params.capnp= | the dimer driver (=main.cpp=) | typed, schema   |
+| hand-written =strcmp= CLI flags | the NEB driver (=main_neb.cpp=) | source only |
 | =getenv("GPR_*")=          | deep in the GP library        | invisible       |
 
-The dimer had a typed schema; the NEB driver grew a parallel set of
-~110 hand-written =std::strcmp= branches in =parseCli=; and a handful
-of behaviours (length-scale priors, block-LOO, length-scale tracing)
-were reachable only by setting an environment variable read in the
-middle of the GP fit. A new option could land in any of the three, so
-no single place answered "what can I configure?".
+The dimer had a typed schema. The NEB driver had its own parser, and a few
+behaviours, among them length-scale priors, block leave-one-out and
+length-scale tracing, could be switched on only by an environment variable
+read in the middle of a GP fit. A new option could land in any of the three,
+so no single place listed everything that can be configured.
 
-The standing rule: *no environment variables*. Every option lives as a
-field in this schema, with a doc-comment naming the old flag or env it
-replaces. "Extend any time" means add a field to the relevant
-sub-struct, never a new env read and never a new bare =strcmp= branch.
+The rule that follows is that a new option is a field of this schema, with a
+comment that names the flag it matches, not a new =getenv= call and not a
+new bare =strcmp= branch. The four variables in the migration table below
+(=GPR_LS_PRIOR=, =GPR_PC=, =GPR_BLOCK_LOO=, =GPR_TRACE_LS=) are gone from the
+code. The rule has exceptions that exist today, listed next.
+
+* What is still outside the schema
+
+- =main_neb.cpp= still parses the command line with a flag table
+  (=kFlagDocs=) and 19 =std::strcmp= calls. Many flags have no schema field
+  and are available only on the command line.
+- =gprd= does not read =params.capnp=.
+- The library reads =GPR_*= environment variables for debugging and for
+  kernel-path switches. List the names that a source search finds:
+
+#+begin_src bash :expect GPR_SCHEME2
+cd "${GPRIDGE_ROOT:-.}"
+grep -rhoE --include='*.h' --include='*.cpp' --include='*.cu' --include='*.inl' \
+    'getenv\("GPR_[A-Z0-9_]+"' gpr managers python main.cpp main_neb.cpp \
+    | sed 's/getenv("//; s/"//' | sort -u
+#+end_src
+
+  Twenty names were found when this page was written. The configuration page
+  [[file:../../reference/configuration.org][Configuration]] documents a subset of them.
 
 * Struct layout
 
-The file reads top to bottom as: reusable enums, reusable building-block
-structs, the modular shared blocks, the method-specific parameter sets,
-then the top-level =InputParameters=.
+The schema reads from top to bottom as reusable enums, reusable
+building-block structs, the shared blocks, the method-specific parameter
+sets and the top-level =InputParameters=. The authoritative list of enums,
+structs and fields is the file itself; the lists in the earlier draft of
+this page had fallen behind it.
 
-#+begin_src dot :file params_capnp.dot :exports results
-digraph params {
-    graph [rankdir=LR fontname="Jost" fontsize=12 nodesep=0.3 ranksep=0.7];
-    node  [shape=box style=filled fillcolor=white fontname="Jost"
-           fontsize=12 color="#004D40" fontcolor="#004D40"];
-    edge  [color="#004D40" fontname="Jost" fontsize=11 arrowsize=0.7];
+The top-level =InputParameters= holds the run setup (=potential=, =model=,
+=reactant=, =product=, =configFile=, =output=, =conOutput=,
+=cellDimensions=, =seed=, =device=), the shared blocks and a =method= union:
 
-    Root [label="InputParameters\n(shared run setup +\nmethod union)"
-          fillcolor="#FF655D" fontcolor=white];
+| Field                   | Type                   | Role |
+|-------------------------+------------------------+------|
+| =gpr=                   | =GprModel=             | GP model settings |
+| =optimizer=             | =HyperparameterOptimization= | hyperparameter fit, objective, length-scale priors |
+| =hsSvd=                 | =HsSvd=                | HS-SVD stable-basis solver options |
+| =linearAlgebra=         | =LinearAlgebra=        | linear algebra mode, threads, ScaLAPACK layout |
+| =uncertainty=           | =Uncertainty=          | uncertainty mode and variance arm |
+| =trace=                 | =Trace=                | what to record |
+| =pruning=, =debug=, =earlyStopping=, =runSelector= | their own structs | ancillary controls |
+| =metatomic=, =potentialConfig= | =MetatomicConfig=, =Rgpot.PotentialConfig= | potential-provider settings |
+| =gpInitializationFields= | list of =GpInitializationField= | marks GP initial values set explicitly, so an explicit zero differs from omission |
+| =schemaVersion=         | =UInt16=               | revision the writer used |
+| =method.dimer=, =method.neb= | =DimerParams=, =NebParams= | method-specific parameters |
 
-    subgraph cluster_shared {
-        label = "Shared blocks";
-        color = "#004D40"; fontcolor = "#004D40";
-        Gpr     [label="GprModel\n(+ Prior)"];
-        Opt     [label="HyperparameterOptimization\n(+ ScgOptions / AdamOptions,\nobjective, LengthScalePriors)"];
-        Hssvd   [label="HsSvd"];
-        Lin     [label="LinearAlgebra"];
-        Unc     [label="Uncertainty\n(mode + VarianceArm)"];
-        Trace   [label="Trace"];
-    }
+The =method= union means a run is either a dimer search or a NEB, never
+both. Every shared block applies to whichever method is selected. The GP-OIE
+setup in =main_neb.cpp= (=makeGpSetup=) uses the same =GprModel= and
+=HyperparameterOptimization= fields as the dimer, so the defaults exist once.
+=NebParams= has the sub-blocks =NebLbfgs=, =NebTrust= and =NebMmf=.
 
-    subgraph cluster_anc {
-        label = "Ancillary";
-        color = "#004D40"; fontcolor = "#004D40";
-        Prune  [label="Pruning"];
-        Dbg    [label="Debug"];
-        Early  [label="EarlyStopping"];
-        RunSel [label="RunSelector"];
-    }
+The enum and struct names that =params.capnp= shares with
+=gprd_params.capnp= are =DimerOptimizer=, =HyperparameterOptimizer=,
+=ScgCurvatureMode=, =DistanceMetric=, =ConvergenceForceNorm=,
+=ConvergenceCriteria=, =IterationControl=, =TranslationParams=,
+=InitialRotationControl=, =RelaxationControl=, =GprModel=,
+=HyperparameterOptimization=, =LinearAlgebra=, =Pruning=, =Debug=,
+=RunSelector= and =EarlyStopping=. =DimerParams= holds the dimer-specific
+fields of the old =InputParameters.problem= group.
 
-    subgraph cluster_method {
-        label = "method :union";
-        color = "#F1DB4B"; fontcolor = "#004D40";
-        Dimer [label="DimerParams\n(from gprd_params.capnp)"];
-        Neb   [label="NebParams\n(+ NebLbfgs / NebTrust / NebMmf)"
-               fillcolor="#FF655D" fontcolor=white];
-    }
+Enums that this schema adds include =HyperparameterObjective=
+(=nlml=, =loo=, =blockLoo=), =UncertaintyMode= and =VarianceArm=. =blockLoo=
+leaves out the energy and all gradient rows of one geometry together.
+=VarianceArm= replaces the three booleans =--use-psis-laplace=,
+=--use-psis-deterministic= and =--use-delta-method=, whose legal combinations
+were implicit, with one choice. =NebMode= and =AcquisitionType= are typed
+mirrors of =gpr::neb::NEBMode= and =gpr::neb::AcquisitionType=. List all
+enums with:
 
-    Root -> Gpr; Root -> Opt; Root -> Hssvd; Root -> Lin;
-    Root -> Unc; Root -> Trace;
-    Root -> Prune; Root -> Dbg; Root -> Early; Root -> RunSel;
-    Root -> Dimer [label="method.dimer"];
-    Root -> Neb   [label="method.neb"];
-}
+#+begin_src bash :expect HyperparameterObjective
+cd "${GPRIDGE_ROOT:-.}"
+grep -n '^enum ' schema/params.capnp
 #+end_src
 
-The method =union= guarantees a run is either a dimer search or a NEB,
-never both, while every shared block (GP, optimizer, HS-SVD, linear
-algebra, uncertainty, trace) applies to whichever method is selected.
-This is the structural reuse the dimer-only schema could not express:
-the NEB GP-OIE branch (=main_neb.cpp::makeGpSetup=) reuses the same GP
-defaults as the dimer, so they reference the same =GprModel= /
-=HyperparameterOptimization= fields rather than a second copy.
+* Migration table
 
-** Enums reused from the dimer schema
+Each removed flag or environment variable maps to one field. The comment on
+the field in =params.capnp= records the same mapping.
 
-=DimerOptimizer=, =HyperparameterOptimizer=, =ScgCurvatureMode=,
-=DistanceMetric=, and =ConvergenceForceNorm= carry over verbatim from
-=gprd_params.capnp=, as do the building-block structs
-=ConvergenceCriteria=, =IterationControl=, =TranslationParams=,
-=InitialRotationControl=, and =RelaxationControl=. =DimerParams= is the
-old =InputParameters.problem= group plus its dimer-specific geometry
-vectors.
+| Old flag or variable                  | Field |
+|---------------------------------------+-------|
+| =GPR_LS_PRIOR=                        | =optimizer.lengthScalePriors.lengthScalePrior= |
+| =GPR_PC=                              | =optimizer.lengthScalePriors.pcPrior= |
+| =GPR_BLOCK_LOO=                       | =optimizer.objective = blockLoo= |
+| =--hyperparameter-objective=          | =optimizer.objective= |
+| =GPR_TRACE_LS=                        | =trace.hyperparameters= |
+| (h5 con-v2 geometry store)            | =trace.geometriesConV2= |
+| =--uncertainty-mode=                  | =uncertainty.mode= |
+| =--use-psis-laplace=, =--use-psis-deterministic= | =uncertainty.varianceArm= |
+| =--use-delta-method=                  | =uncertainty.varianceArm = deltaMethod= |
+| =--rff-features=                      | =uncertainty.rffFeatures= |
+| =--variance-accept-tau=, =--variance-accept-tau-relative= | =uncertainty.acceptTau=, =uncertainty.acceptTauRelative= |
+| =--inner-unc-relative=                | =uncertainty.innerUncRelative= |
+| =--gp-hssvd*=                         | =hsSvd.*= |
+| =--gp-no-output-norm=                 | =gpr.disableOutputNormalization= |
+| =--gp-zbl-prior-mean=                 | =gpr.useZblPriorMean= |
+| =--scalapack-block-size=, =--scalapack-nprow= | =linearAlgebra.scalapackBlockSize=, =linearAlgebra.scalapackNprow= |
+| =--profile-predict-mean= and related  | =gpr.profilePredictMean= and related |
+| =--hyperparameter-mode=               | =optimizer.algorithm= (the C++ enum is chosen from it) |
+| =--nebmode=                           | =method.neb.mode= |
+| =--acquisition=                       | =method.neb.acquisition= |
+| =--nimages= and the other scalar NEB flags | =method.neb.*= |
+| =--neb-lbfgs-*=                       | =method.neb.lbfgs.*= |
+| =--trust-*=, =--use-adaptive-trust=   | =method.neb.trust.*= |
+| =--use-mmf=, =--mmf-*=                | =method.neb.mmf.*= |
+| =--potential=, =--model=, =--device=  | =potential=, =model=, =device= |
+| =--reactant=, =--product=             | =reactant=, =product= |
+| =--output=, =--write-con=             | =output=, =conOutput= |
+| =--seed=                              | =seed= |
 
-** New enums
-
-- =HyperparameterObjective {nlml, loo, blockLoo}= -- folds the
-  =--hyperparameter-objective= flag and the =GPR_BLOCK_LOO= env into one
-  field. =blockLoo= is the per-geometry block-LOO variant (leave out a
-  geometry's energy and all its gradient rows together); it is a LOO
-  variant, hence one enum rather than a separate boolean.
-- =UncertaintyMode {map, laplace, laplaceSlice, bma, svgd, eb}= --
-  mirrors =gpr::UncertaintyMode=, selected by =--uncertainty-mode=.
-- =VarianceArm {psisDeterministic, psisRandom, deltaMethod, none}= --
-  collapses the =--use-psis-laplace= / =--use-psis-deterministic= /
-  =--use-delta-method= boolean triplet (whose legal combinations were
-  implicit) into one explicit choice.
-- =NebMode= and =AcquisitionType= -- typed mirrors of
-  =gpr::neb::NEBMode= and =gpr::neb::AcquisitionType=, replacing the
-  string parsing in =parseNebMode= / the =--acquisition= dispatch.
-
-* Migration table (flag / env -> field)
-
-Every removed flag and env maps to exactly one field. The doc-comment
-on each field in =params.capnp= records this mapping inline; the
-following table indexes them.
-
-| old flag / env                        | new field                                          |
-|---------------------------------------+----------------------------------------------------|
-| =GPR_LS_PRIOR=                        | =optimizer.lengthScalePriors.lengthScalePrior=     |
-| =GPR_PC=                              | =optimizer.lengthScalePriors.pcPrior=              |
-| =GPR_BLOCK_LOO=                       | =optimizer.objective = blockLoo=                   |
-| =--hyperparameter-objective=          | =optimizer.objective=                              |
-| =GPR_TRACE_LS=                        | =trace.hyperparameters=                            |
-| (h5 con-v2 geometry store)            | =trace.geometriesConV2=                            |
-| =--uncertainty-mode=                  | =uncertainty.mode=                                 |
-| =--use-psis-laplace/-deterministic=   | =uncertainty.varianceArm=                          |
-| =--use-delta-method=                  | =uncertainty.varianceArm = deltaMethod=            |
-| =--rff-features=                      | =uncertainty.rffFeatures=                          |
-| =--variance-accept-tau[-relative]=    | =uncertainty.acceptTau / acceptTauRelative=        |
-| =--inner-unc-relative=                | =uncertainty.innerUncRelative=                     |
-| =--gp-hssvd*=                         | =hsSvd.*=                                          |
-| =--gp-no-output-norm=                 | =gpr.disableOutputNormalization=                   |
-| =--gp-zbl-prior-mean=                 | =gpr.useZblPriorMean=                              |
-| =--scalapack-block-size / -nprow=     | =linearAlgebra.scalapackBlockSize / scalapackNprow= |
-| =--profile-predict-mean= et al.       | =gpr.profilePredictMean= et al.                    |
-| =--hyperparameter-mode=               | =optimizer.algorithm= (+ C++ SCG/INLA/MAP_LBFGS)   |
-| =--nebmode=                           | =method.neb.mode=                                  |
-| =--acquisition=                       | =method.neb.acquisition=                           |
-| =--nimages= ... =--gp-warm-start-*=   | =method.neb.*= (scalar NEB knobs)                  |
-| =--neb-lbfgs-*=                       | =method.neb.lbfgs.*=                               |
-| =--trust-* / --use-adaptive-trust=    | =method.neb.trust.*=                               |
-| =--use-mmf / --mmf-*=                 | =method.neb.mmf.*=                                 |
-| =--potential / --model / --device=    | =potential / model / device=                       |
-| =--reactant / --product=              | =reactant / product=                              |
-| =--output / --write-con=              | =output / conOutput=                              |
-| =--seed=                              | =seed=                                            |
-
-The =--hyperparameter-mode= string (=scg= / =inla= / =map_lbfgs=) and
-the dimer enums map onto the existing C++ enums
-(=gpr::HyperparameterOptimizationMode=, =gpr::DistanceMetricType=)
-during the consumer migration; the schema exposes the algorithm choice
-through =HyperparameterOptimizer= plus the SCG/Adam union.
+The =--hyperparameter-mode= values =scg=, =inla= and =map_lbfgs= map onto
+the C++ enum =gpr::HyperparameterOptimizationMode=. The schema exposes the
+choice through =HyperparameterOptimizer= and the SCG/Adam union.
 
 * How to extend
 
-1. Find the sub-struct the option belongs to (shared GP -> =GprModel=;
-   a NEB-only knob -> =NebParams= or one of its =NebLbfgs= / =NebTrust=
-   / =NebMmf= sub-blocks; a new uncertainty arm -> =Uncertainty= and
-   the =UncertaintyMode= / =VarianceArm= enums).
-2. Add the field with the next free =@n= ordinal in that struct. Never
-   reuse or reorder ordinals (Cap'n Proto wire compatibility).
-3. Give the field a default where one exists, and a doc-comment naming
-   the behaviour. If it replaces a removed flag or env, name it.
-4. Add a new enum value at the end of its enum (again, next ordinal).
-5. If the option introduces a method, add an arm to the =method=
-   union rather than a top-level field.
-6. Verify the schema still compiles:
-   =pixi run -e scalapack capnp compile -o- schema/params.capnp >/dev/null=.
+The files to touch for a new option are listed once, in the Contributing
+guide: [[file:../contributing.org][Add a TOML configuration key]]. The schema rules behind those steps
+are:
 
-Never add a =getenv= read or a new =strcmp= branch in =main_neb.cpp=.
-An option that is not in this schema is, by the project rule, not a
-supported option.
+1. Put the field in the sub-struct that owns it: shared GP settings in
+   =GprModel=, a NEB-only knob in =NebParams= or one of =NebLbfgs=, =NebTrust=
+   and =NebMmf=, a new uncertainty arm in =Uncertainty= with the
+   =UncertaintyMode= or =VarianceArm= enums. A new method is a new arm of the
+   =method= union, not a top-level field.
+2. Give the field the next free =@n= ordinal of its struct, never reuse or
+   reorder an ordinal, and give it a default that reproduces the behaviour
+   without it. Add a new enum value at the end of its enum.
+3. Raise =currentSchemaVersion= by one.
+4. Record the addition in =schema/params.capnp.ordinals=. The meson test
+   =test_capnp_evolution_params= fails on a renumbered, retyped or removed
+   member and on a member that the record lacks:
 
-* Status
+#+begin_src bash :eval no :why rewrites the recorded ordinals file
+python scripts/check_capnp_evolution.py --write schema/params.capnp schema/params.capnp.ordinals
+git diff schema/params.capnp.ordinals
+#+end_src
 
-This change ships the schema and doc only. The C++ consumers (=main.cpp=,
-=main_neb.cpp=, and the GP library env reads) are migrated onto this
-struct in a separate phase; =schema/gprd_params.capnp= remains in place
-until that migration lands so the dimer driver keeps building.
+5. Add the key to =managers/io/TomlConfigLoader.cpp= with a =setIfPresent=
+   call, and carry it through =CapnProtoNebLoader.cpp= and =main_neb.cpp=
+   as the Contributing guide describes.
+6. Check that the schema compiles. The schema imports =/capnp/c++.capnp=
+   and the rgpot =Potentials.capnp=, so =capnp compile= needs both include
+   directories:
+
+#+begin_src bash :needs-bin capnp
+cd "${GPRIDGE_ROOT:-.}"
+capnp compile -I "$(dirname "$(command -v capnp)")/../include" \
+    -I subprojects/rgpot/CppCore -o- schema/params.capnp > /dev/null
+#+end_src
+
+   A meson build with =-Duse_capnp=true= (the default is =false=) compiles
+   the schema as well.

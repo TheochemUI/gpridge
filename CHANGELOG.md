@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project uses [towncrier](https://towncrier.readthedocs.io/) for
 changelog management.
 
+The C++ library dates from June 2020. The oldest entry below is 0.2.0
+(2026-03-17); the earlier history is in `docs/orgmode/explanation/history.org`.
+
 <!-- towncrier release notes start -->
 
 ## [0.7.0](https://github.com/TheochemUI/gpridge/tree/v0.7.0) - 2026-11-17
@@ -316,6 +319,8 @@ changelog management.
 
 
 ## [0.5.0](https://github.com/TheochemUI/gpridge/tree/v0.5.0) - 2026-10-25
+
+Release 0.4.0 (tag `v0.4.0`, 2026-10-21, the source of the JCIM reproducibility package) has no section of its own. Its changes are listed here with those of 0.5.0.
 
 ### Added
 
@@ -986,14 +991,14 @@ deployments. Key additions:
 - Raw-theta Kff construction under the Laplace path.
 
 
-## Era: GP-NEB, EMD Trust Metric, and eOn/CuH2 Port - 2026-03 (pre-0.2.0)
+## Era: GP-NEB and EMD Trust Metric - 2026-03 (pre-0.2.0)
 
 Work in `archive/dbcsr-precision-matrix-2026-03-26` and the common ancestor with the
-Laplace archive. This era ported the GPstuff MATLAB reference into a C++/Python library
-targeting the eOn .con I/O format, landed the GP-NEB orchestration loop and one-image-
-evaluated (OIE) acquisition strategies published in ChemPhysChem (doi:10.1002/cphc.202500730),
+Laplace archive. This era reworked the library for GP-NEB and the one-image-evaluated
+(OIE) acquisition strategies published in ChemPhysChem (doi:10.1002/cphc.202500730),
 introduced the earth mover's distance as the trust metric (replacing the Koistinen 2017
-max_1d_log), and explored distributed sparse backends. Key additions:
+max_1d_log), added support for the eOn .con file format, and explored distributed
+sparse backends. Key additions:
 
 ### Added
 

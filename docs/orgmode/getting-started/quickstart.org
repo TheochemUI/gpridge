@@ -1,0 +1,151 @@
+#+TITLE: Quickstart: a band from HCN to HNC
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+This page runs one GP-accelerated NEB search from the command line and
+shows how to read what it prints and writes. It takes about five minutes
+from a finished build. The system is hydrogen cyanide: the Baker HCN and
+HNC geometries shipped in =bench_data/baker/endpoints/01_hcn=, with the
+hydrogen atom on the carbon end in the reactant and on the nitrogen end in
+the product.
+
+The potential in this page is the built-in Lennard-Jones model (=lj=),
+because it needs no model file and each oracle call costs almost nothing.
+It is a pair potential with no chemistry in it. The band it finds
+connects the two geometries and exercises every part of the program, but
+its energies are not those of HCN, so this page does not read a barrier
+from them.
+[[file:../tutorials/uma_band.org][The UMA band tutorial]] runs the same
+reaction with a machine-learned potential and a chemically meaningful
+result.
+
+* What you need
+
+- A built =gprn=. [[file:installation.org][Installation]] lists the build
+  routes and what each one needs. =gprn --help= prints the flag listing
+  when the build works.
+- A checkout of this repository, for the endpoint files. The commands
+  below read it through =GPRIDGE_ROOT=; export the path of your clone if
+  you run them by hand (=export GPRIDGE_ROOT=$PWD= from the repository
+  root).
+
+* Step 1: check the build
+
+#+begin_src bash :expect "gprn"
+gprn --help > help.txt
+head -n 3 help.txt
+gprn --list-potentials | grep -E "^lj[[:space:]]"
+#+end_src
+
+The second command lists the potentials compiled into this binary.
+=lj= must appear with the backend =compiled=. Other entries, such as
+=uma= and =metatomic=, appear as =not compiled= unless the build enabled
+them.
+
+If you installed the Python module, this check runs a short dimer search
+on the Muller-Brown surface and needs no input files:
+
+#+begin_src bash :requires gpr_optim :expect "gpr_optim"
+python -m gpr_optim.wheel_smoke
+#+end_src
+
+* Step 2: the endpoints
+
+#+begin_src bash
+cp "$GPRIDGE_ROOT/bench_data/baker/endpoints/01_hcn/reactant.con" reactant.con
+cp "$GPRIDGE_ROOT/bench_data/baker/endpoints/01_hcn/product.con" product.con
+test -s reactant.con && test -s product.con
+head -n 14 reactant.con
+#+end_src
+
+A =.con= file holds one structure: a header with the cell, then one block
+per element with the atomic positions in Angstrom. The cell is a
+25 Angstrom cube, so the molecule sits in vacuum. The two files list the
+atoms in the same order (C, N, H), which the band needs.
+
+* Step 3: the band
+
+#+begin_src bash :expect "Converged: yes"
+gprn --reactant reactant.con --product product.con \
+     --potential lj --nimages 7 \
+     --idpp true --gp-model-profile gprd_zbl \
+     --gp-nonperiodic true \
+     --output neb.h5 --write-con band.con > gprn.log 2>&1
+grep -E '^(Converged|Certified|Oracle calls):' gprn.log
+#+end_src
+
+The flags, one by one:
+
+- =--reactant= and =--product= name the endpoint geometries.
+- =--potential lj= selects the oracle, the function that returns energy
+  and forces. Each call to it is an oracle call and is the cost the
+  search tries to minimise.
+- =--nimages 7= puts seven movable images between the endpoints, a band
+  of nine.
+- =--idpp true= builds the starting band by image-dependent pair
+  potential interpolation. A straight line between these endpoints moves
+  the hydrogen atom through the carbon and nitrogen atoms; IDPP keeps
+  the images physical.
+- =--gp-model-profile gprd_zbl= adds a short-range repulsive prior to the
+  GP, so the surrogate stays sensible when two atoms come close.
+- =--gp-nonperiodic true= measures distances in Cartesian space instead
+  of through the periodic cell, which is right for a molecule in a box.
+- =--output= and =--write-con= name the HDF5 and =.con= result files.
+
+The CLI reference lists every flag with its default:
+[[file:../reference/cli_reference.org][gprn and gprd flags]].
+
+* Step 4: read the result
+
+=gprn.log= holds the full run log. The last block of it is a summary,
+and the three lines printed above are the ones to look at first.
+
+#+begin_example
+Oracle calls: 59  (neb=59, dimer=0, certificate=0, transition=0)
+Converged: yes
+Certified: yes
+#+end_example
+
+The oracle-call count in your run can differ with the build and the
+hardware. It also differs if =obs-archive/= already exists in the
+directory: a rerun reads the observations of the earlier run back in
+and starts from a larger training set. A second run here, in the same
+directory, gave 41 oracle calls instead of 59. Run the quickstart in an
+empty directory, delete =obs-archive/= between runs, or pass
+=--gp-observation-archive off=. The lines mean:
+
+- =Converged: yes= says that the band reached the force tolerance
+  (=--converged-force=, 0.05 eV/Angstrom by default) at the climbing
+  image.
+- =Certified: yes= says that the saddle estimate also passed the
+  certificate checks. [[file:../explanation/irc_certificate.org][Saddle-point certificates]] describes what they
+  test, and [[file:../howto/irc_certificate.org][the how-to]] shows how to
+  ask for one.
+- =Oracle calls= is the number of true-potential evaluations, split by
+  the part of the search that asked for them.
+
+#+begin_src bash
+test -s neb.h5 && test -s band.con
+ls obs-archive
+grep -c '"role"' band.con
+#+end_src
+
+The files are:
+
+- =band.con=: the final band, nine frames, each with its energy in the
+  frame header and the forces in a second block.
+- =neb.h5=: the same band and run metadata in HDF5.
+- =obs-archive/=: every energy and gradient the oracle returned, which is
+  the GP training set, and the certificate record.
+
+* Next steps
+
+- To run the same search with a real potential, follow
+  [[file:../tutorials/uma_band.org][the UMA band tutorial]]. It needs a
+  model file and a build with the UMA engine.
+- To see a search converge to a barrier you can interpret, with a
+  built-in potential, follow
+  [[file:../tutorials/gprn_lj_pentamer.org][the first gprn band]].
+- To run a saddle search from Python with ASE, follow
+  [[file:../tutorials/first_gp_dimer.org][the Python API tutorial]].
+- To understand what the search is doing, read
+  [[file:../explanation/method.org][how GPRidge finds a saddle]].

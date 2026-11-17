@@ -4,7 +4,7 @@
 
 """GaussianProcess: first-class GP surrogate, ASE-Calculator-shaped.
 
-The class wraps `gpr_optim._core.GaussianProcessRegression` (the
+The class wraps ``gpr_optim._core.GaussianProcessRegression`` (the
 nanobind-bound C++ object) with ASE-friendly affordances:
 
   - ``predict(atoms) -> (energy, forces)``        -- vector ndarray
@@ -52,6 +52,8 @@ class Prediction:
 
     @property
     def energy_std(self) -> Optional[float]:
+        """Standard deviation of the energy in eV, the square root of
+        ``energy_variance``. ``None`` when no variance was computed."""
         if self.energy_variance is None:
             return None
         return float(np.sqrt(max(self.energy_variance, 0.0)))
@@ -464,6 +466,14 @@ class GaussianProcess(_CALC_BASE):
     # ---- ASE Calculator protocol -----------------------------------
 
     def calculate(self, atoms=None, properties=None, system_changes=None):
+        """Store the GP prediction for ``atoms`` in ``self.results``.
+
+        This is the ASE calculator hook behind ``get_potential_energy()`` and
+        ``get_forces()``. It returns the posterior mean (eV and eV/Angstrom);
+        ``properties`` and ``system_changes`` are ignored. Raises
+        ``RuntimeError`` when the GP is not fitted and ``ValueError`` when no
+        atoms are available.
+        """
         if atoms is None:
             atoms = self.atoms
         if atoms is None:
@@ -475,10 +485,14 @@ class GaussianProcess(_CALC_BASE):
 
     @property
     def n_observations(self) -> int:
+        """Number of stored observations (geometry, energy, forces)."""
         return len(self._positions)
 
     @property
     def is_fit(self) -> bool:
+        """True once :meth:`fit` has run. Observations added afterwards do not
+        clear it, and predictions then ignore them until :meth:`fit` is
+        called again."""
         return self._is_fit
 
     def __repr__(self) -> str:

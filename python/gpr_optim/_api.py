@@ -272,7 +272,7 @@ def from_rgpot(pot):
 
     Parameters
     ----------
-    pot : rgpot::PotentialBase or callable
+    pot : object or callable
         Bound C++ PotentialBase, or an rgpot-style callable.
 
     Returns
@@ -331,7 +331,9 @@ def run_dimer(
     Returns
     -------
     dimer : AtomicDimer
-        The converged dimer object.  Retrieve results with:
+        The dimer object after the search. Check ``get_converged()`` and
+        ``get_termination_reason()`` before you use the geometry. Retrieve
+        results with:
 
         - ``dimer.get_final_energy()``
         - ``dimer.get_final_coord_of_mid_point()``

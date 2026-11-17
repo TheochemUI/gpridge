@@ -1,94 +1,67 @@
-#+TITLE: Contributing
-#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+#+TITLE: Development
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-#+begin_export rst
-Contributing
-============
-#+end_export
+This section is for people who change the code, the build or the
+documentation of GPRidge. The contribution workflow is on one page,
+[[file:contributing.org][Contributing]]. The other pages describe how the documentation is built, how the
+version and a release are handled, which correctness checks exist, and the
+design of the internal contracts.
 
-We welcome contributions to GPRidge!
-Please read the [[https://github.com/TheochemUI/gpridge/blob/main/CODE_OF_CONDUCT.md][Code of Conduct]] before participating.
+* Where to start
 
-* Getting Started
+| To do this                                         | Read |
+|----------------------------------------------------+------|
+| Set up a checkout, build, test and send a change   | [[file:contributing.org][Contributing]] |
+| Write or change a documentation page               | [[file:docs.org][Documentation build and style]] |
+| Change the version or cut a release                | [[file:version.org][Version and releases]] |
+| Publish packages and a reproduction archive        | [[file:publication.org][Publishing software and reproduction records]] |
+| Run the sanitizer, fuzzing and reference-GP checks | [[file:correctness.org][Correctness checks]] |
+| Profile or speed up a hot path                     | [[file:developer/performance.org][Performance development guidelines]] |
+| Understand an internal contract                    | the design notes below |
 
-#+begin_src bash
-git clone https://github.com/TheochemUI/gpridge.git
-cd gpridge
+* Repository layout
 
-# C++ development
-pixi shell
-meson setup builddir -Dwith_tests=true
-meson compile -C builddir
-meson test -C builddir
+| Path                              | Content |
+|-----------------------------------+---------|
+| =gpr/=                            | The C++ library, one directory per concern (=ml=, =neb=, =dimer=, =linalg=, =covariance_functions=, =potentials=, =capi=, =cli=, =quantum= and others). See [[file:design/gp_module_layout.org][GP module layout]]. |
+| =backend/=, =data_types/=, =structures/=, =managers/= | Shared types, parameter structures, and the I/O and configuration loaders (=managers/io/=). |
+| =main_neb.cpp=, =main.cpp=        | The drivers =gprn= (NEB) and =gprd= (dimer). |
+| =schema/=                         | The Cap'n Proto schemas and their ordinal records. |
+| =python/gpr_optim/=, =python/tests/= | The Python package and its tests. |
+| =fortran/=, =rust/=, =r/=, =julia/= | The Fortran module and the Rust, R and Julia packages over the C API. |
+| =tests/=                          | The C++ tests, the fuzz corpora under =tests/fuzz/corpus/= and the Python integration tests in =tests/integration/=. |
+| =benchmarks/=                     | The asv benchmarks. |
+| =proofs/=                         | The Lean and Rocq developments. |
+| =abi/=                            | The recorded symbol list of the C library. |
+| =packaging/=, =easybuild/=, =eessi/=, =nix/= | Recipes for conda, Spack, EasyBuild, EESSI and Nix. |
+| =docs/=                           | Documentation sources (=docs/orgmode/=), news fragments (=docs/newsfragments/=), and two notes outside the site: =docs/dev/crate-usage.md= (which sibling crate each call site uses) and =docs/dev/upstream-requests.md= (pins and overlays of those crates). =UPSTREAM.md= at the root holds drafts of reports to third-party projects. |
+| =scripts/=, =tools/=              | Build, check and generator scripts. |
+| =subprojects/=                    | Meson wraps of the third-party dependencies. |
 
-# Python development
-pixi run -e python build
-pixi run -e python test
-#+end_src
+* Design notes
 
-* Types of Contributions
-- *Bug Reports*: Open an issue with reproduction steps
-- *Documentation*: Typos, missing guides, API doc improvements
-- *Performance*: Always include benchmark results (see [[file:developer/performance.org][Performance Guide]])
-- *Features*: Discuss in an issue first for larger changes
+The pages under =design/= are developer reference. Each starts with a status
+line. The table gives that status.
 
-* Commit Style
-#+begin_example
-GaussianProcessRegression: refactor Cholesky solve path
-
-Replaced inline Eigen LLT calls with gpr::linalg::cholesky() so the
-backend abstraction is used consistently.
-#+end_example
-
-* Code Style
-- C++ code: ~clang-format~ (see ~.clang-format~)
-- Python: standard formatting
-- Nim: standard Nim style (camelCase, 2-space indent)
-- Doxygen: Javadoc style (~/** @brief ... */~)
-
-* Pre-commit
-#+begin_src bash
-uvx prek -a           # run all checks
-uvx prek install      # install git hook
-#+end_src
-
-* Changelog
-Add a [[https://towncrier.readthedocs.io/][towncrier]] news fragment to ~docs/newsfragments/~:
-
-#+begin_src bash
-# Format: +<short_hash>.<topic>.<category>.md
-# Categories: added, changed, fixed, removed, deprecated, security, dev
-echo "Description of the change" > docs/newsfragments/+abc1234.topic.changed.md
-#+end_src
-
-* Version
-[[file:version.org][Version]] says where the version is written and how to bump it.
-
-* Correctness
-[[file:correctness.org][Correctness checks]] describes the sanitizer build, the kernel property test, the parser fuzzers and the scikit-learn comparison.
-
-* Benchmarking
-Before submitting performance-related PRs, run the A/B benchmark:
-
-#+begin_src bash
-pixi run -e python bench
-#+end_src
-
-See the [[file:developer/performance.org][Performance Optimisation Guide]] for profiling methodology and hot-path guidelines.
+| Page | Status | Subject |
+|------+--------+---------|
+| [[file:design/gp_module_layout.org][GP module layout]] | implemented | the files that define =GaussianProcessRegression= |
+| [[file:design/gp_execution_components.org][GP execution and component ownership]] | partially implemented | MPI ownership, covariance assembly, device contract |
+| [[file:design/gp_optimizer_boundary.org][GP optimizer boundary contracts]] | implemented | the rgmin objective adapters |
+| [[file:design/gp_neb_dimer_handoff.org][GP-NEB to GP-Dimer state transfer]] | implemented | model leases, observation archive, seed kernel |
+| [[file:design/gp_oie_state_machine.org][GP-OIE controller invariants and design record]] | partially implemented | outer-loop rules, MPI contract, TLA+ model |
+| [[file:design/oie_tpe_acquisition.org][TPE acquisition for GP-OIE oracle targeting]] | implemented, default | oracle-target choice among images |
+| [[file:design/cutlass_rff_kernelinverse.org][CUTLASS backend for RFF and KernelInverse]] | partially implemented | optional GPU matrix products |
+| [[file:design/params_capnp.org][Unified InputParameters schema]] | implemented for =gprn= | the =params.capnp= configuration schema |
 
 #+begin_export rst
 .. toctree::
-   :maxdepth: 2
+   :maxdepth: 1
    :hidden:
 
-   developer/performance
+   contributing
    version
    publication
    correctness
+   developer/performance
 #+end_export
-
-* Publication
-
-[[file:publication.org][Publishing software and reproduction records]] describes
-release tags, installed-package checks, distribution metadata and archival
-payloads.

@@ -28,6 +28,8 @@ VENDORED_PREFIXES = (
     "thirdparty/",
     "paper/jcim/fonts/",
     "bench/quantum/evidence/",
+    # ox-rst.el, downloaded by docs/export.el on the first documentation build.
+    "docs/.ox-rst/",
 )
 # Upstream source kept in-tree, with that project's copyright alone.
 VENDORED_FILES = ("gpr/neb/eon_relax_engine.h",)

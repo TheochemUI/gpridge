@@ -1,7 +1,18 @@
 #+TITLE: GP execution and component ownership
-#+FILETAGS: :gpr:architecture:mpi:
-#+DESCRIPTION: Contracts connecting molecular GP composition, numerical resources, optimizers, and measured potentials.
-#+STATUS: Integration and verification in progress
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+*Status:* partially implemented. The MPI ownership types
+(=MpiCommunicator=, =BackendContext=, =DistributedState=), the covariance
+ownership states and the bounded derivative storage are implemented and have
+regression tests, described in the Integration evidence section.
+The device execution contract is design intent. The cuSOLVER and CUTLASS
+paths still use a static solver handle, a fixed device index 0
+(=gpr/linalg/CusolverEigh.cpp=) and device-wide synchronization. Native
+integration of the search controllers and potential entry points is not
+complete.
+
+This page lists the contracts that connect molecular GP composition,
+numerical resources, optimizers and measured potentials.
 
 * Component boundaries
 

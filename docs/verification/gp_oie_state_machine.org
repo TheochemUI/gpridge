@@ -8,8 +8,8 @@ convergence is certified only from the accepted band.
 
 Files:
 
-- [[file:gp_oie_state_machine.tla][gp_oie_state_machine.tla]]
-- [[file:gp_oie_state_machine.cfg][gp_oie_state_machine.cfg]]
+- [[https://github.com/TheochemUI/gpridge/blob/main/docs/verification/gp_oie_state_machine.tla][gp_oie_state_machine.tla]]
+- [[https://github.com/TheochemUI/gpridge/blob/main/docs/verification/gp_oie_state_machine.cfg][gp_oie_state_machine.cfg]]
 
 The model abstracts geometry to a finite accepted-band level:
 
@@ -40,7 +40,7 @@ Repository task:
 pixi run apalache-gp-oie-state-machine
 #+end_src
 
-Equivalent direct invocation:
+Equivalent direct invocation. The Java and Apalache paths are those of the maintainer's machine:
 
 #+begin_src bash
 /usr/lib/jvm/java-26-openjdk/bin/java -Xmx4096m -XX:+UseG1GC \
@@ -59,7 +59,7 @@ training count. It does not model contact rejection or exceptions from the
 potential, so its termination property does not cover refused acquisitions.
 
 The native controller tests in
-[[file:../../tests/gpr/neb/GPNEBOieTest.cpp][GPNEBOieTest.cpp]] exercise these cases.
+[[https://github.com/TheochemUI/gpridge/blob/main/tests/gpr/neb/GPNEBOieTest.cpp][GPNEBOieTest.cpp]] exercise these cases.
 =GpOieContactRefusalDoesNotSpinOrCertifyMissingData= requires an unconverged
 return without exhausting the outer loop or marking refused images as measured.
 =GpOieOracleRefusalTriesOtherImagesWithoutRepeatingTheRequest= requires distinct
