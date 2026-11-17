@@ -9311,4 +9311,77 @@ TEST(GPNEBTest, BandPathCertificateReadsClearedEvaluatedFlag)
         gpr::neb::detail::bandPathCertificateHolds(path, /*scale=*/1.0));
 }
 
+// A certified drift whose oracle force lies outside the posterior that
+// proposed it is not a step to keep. develop 70ec7b050 keeps that band.
+// The public entry point is gpNEB; the fixture does not call anything
+// added after that commit.
+//
+// The path lies on z. The on-design gradient is perpendicular to it, so
+// the NEB residual stays open and the surrogate walks. The first
+// proposal is longer than the trust radius, the certifier keeps the
+// clipped advance, and the oracle at that point returns a gradient the
+// posterior cannot cover.
+TEST(GPNEBTest, DriftOutsideThePosteriorIsNotKeptOnTheBand)
+{
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::GP_OIE;
+    cfg.n_atoms = 2;
+    cfg.atomic_numbers = {1, 1};
+    cfg.use_idpp = false;
+    cfg.has_initial_path = true;
+    cfg.initial_path = gpr::EigenMatrix::Zero(3, 6);
+    cfg.initial_path.row(0) << 0, 0, 0, 0, 0, 2.0;
+    cfg.initial_path.row(1) << 0, 0, 0, 0, 0, 3.0;
+    cfg.initial_path.row(2) << 0, 0, 0, 0, 0, 4.0;
+    cfg.max_outer_iter = 2;
+    cfg.max_inner_iter_gp = 4;
+    cfg.trust_radius = 0.08;
+    cfg.lbfgs_max_move = 0.2;
+    cfg.conv_tol = 0.05;
+    cfg.climbing_image = false;
+    cfg.verbose = false;
+    cfg.gp_setup = [](gpr::InputParameters& params,
+                      gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        params.sigma2.value = 1e-8;
+        atoms = makeTwoAtomGPConfig();
+    };
+
+    const Eigen::VectorXd start = cfg.initial_path.row(1).transpose();
+    const auto on_design = [&](const Eigen::VectorXd& x) {
+        for (int i = 0; i < cfg.initial_path.rows(); ++i) {
+            if ((x - cfg.initial_path.row(i).transpose()).norm() < 1e-8)
+                return true;
+        }
+        return false;
+    };
+    Eigen::VectorXd perpendicular(6);
+    perpendicular << 1.0, 0.0, 0.0, -1.0, 0.0, 0.0;
+    auto oracle =
+        [&](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        if (on_design(x)) {
+            // Perpendicular piece keeps the NEB residual open. The
+            // parallel piece is the energy's own derivative, so the two
+            // endpoints are not a zero-spread sample.
+            Eigen::VectorXd gradient = perpendicular;
+            gradient(5) += 3.0;
+            gradient(2) -= 3.0;
+            return {gradient.dot(x), gradient};
+        }
+        // Off the measured images the true force is stationary. That
+        // residual is smaller than the force the surrogate left, so a
+        // kept drift is the band a non-converged run returns.
+        return {0.0, Eigen::VectorXd::Zero(x.size())};
+    };
+
+    const auto result =
+        gpr::neb::gpNEB(oracle, cfg.initial_path.row(0).transpose(),
+                        cfg.initial_path.row(2).transpose(), 1, cfg);
+    ASSERT_NE(result.path, nullptr);
+    const double moved = (result.path->image(1).positions - start).norm();
+    EXPECT_LT(moved, 1e-6)
+        << "a drift whose measured force lies outside the posterior was kept";
+}
+
 }  // namespace
