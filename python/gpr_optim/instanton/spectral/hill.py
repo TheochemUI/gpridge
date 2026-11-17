@@ -250,7 +250,7 @@ def _mode_slices(d, k):
 
 
 def _real_hill_matrix(w_hat, beta, modes, band):
-    """Real symmetric Hill matrix in the cosine/sine basis, Fourier band `band`.
+    """Real symmetric Hill matrix in the cosine/sine basis, Fourier band ``band``.
 
     Ordering is c_0, then (c_k, s_k) for k = 1..M. The kinetic term is diagonal.
     Couplings are the real and imaginary parts of W_n for abs(n)<=band:
@@ -339,7 +339,7 @@ def _primed_from_eigh(lam, n_remove):
 
 
 def _high_mode_bandwidth(band, d):
-    """Scalar lower bandwidth of the real basis when Fourier modes couple out to `band`."""
+    """Scalar lower bandwidth of the real basis when Fourier modes couple out to ``band``."""
     return (band + 1) * 2 * d - 1
 
 
@@ -443,15 +443,15 @@ def hill_log_ratio(
 
     w_samples: (nq, d, d) samples of the mass-weighted Hessian on a uniform
     periodic grid. n_remove zero modes are dropped by discarding the n_remove
-    eigenvalues of smallest magnitude when `remove` is None, or by an exact
-    bordered projection when `remove` is an orthonormal basis of that kernel,
+    eigenvalues of smallest magnitude when ``remove`` is None, or by an exact
+    bordered projection when ``remove`` is an orthonormal basis of that kernel,
     shape (n_basis * d, n_remove), in the same Fourier ordering.
 
     When the samples are even, W(tau) = W(beta - tau) as on a cosine orbit,
     every Fourier coefficient of W is real and no cosine couples to a sine,
     so the dense section is two eigenproblems of about half the dimension.
-    `parity=None` takes that split when the samples are exactly even,
-    `parity=False` never.
+    ``parity=None`` takes that split when the samples are exactly even,
+    ``parity=False`` never.
     """
     w = np.asarray(w_samples, dtype=np.float64)
     nq, d, _ = w.shape
