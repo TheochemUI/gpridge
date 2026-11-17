@@ -156,18 +156,16 @@ compiler.
 
 #+begin_src bash :eval no :why downloads-and-builds-mpiP
 pixi run -e scalapack install-mpip
-export GPR_MPIP_PREFIX="$PWD/.pixi/profilers/mpip-3.5-bfd"
 pixi run -e scalapack profile-mpi-training
 #+end_src
 
 =install-mpip= downloads mpiP 3.5, applies the patches in
 =scripts/patches/mpip/= and builds it with BFD support into
 =.pixi/profilers/mpip-3.5-bfd/= (=scripts/install_mpip_pixi.sh=). The profile
-scripts look for =libmpiP.so=
-in =.pixi/profilers/mpip-3.5/= unless =GPR_MPIP_PREFIX= is set
+scripts look for =libmpiP.so= in that directory by default
 (=scripts/profile_mpi_training_mpip.sh=,
-=scripts/profile_petmad_uncertainty_mpip.sh=). Without the =export= the
-profile task stops with =mpiP not installed=.
+=scripts/profile_petmad_uncertainty_mpip.sh=); set =GPR_MPIP_PREFIX= to
+override the prefix.
 
 | Task                      | Profiled run                                                                                      | Report directory                         |
 |---------------------------+---------------------------------------------------------------------------------------------------+------------------------------------------|
