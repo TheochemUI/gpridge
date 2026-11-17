@@ -661,6 +661,89 @@ TEST(RFFFeatureSelection,
         gpr::RFFFeatureSelectionError);
 }
 
+TEST(RFFFeatureSelection,
+     StoppingRuleRequiresSmallestPassingPowerOfTwoOnBothChannelsAndHoldout)
+{
+    const gpr::AtomsConfiguration conf = pairConfig();
 
+    // 1. Must stop at the smallest passing power of two (D=8, not limit=128).
+    {
+        gpr::GaussianProcessRegression model;
+        prepare(model, conf);
+        model.enableRFFFeatureSelection(0.0);
+        const gpr::Observation obs = harmonicPair(64);
+        const gpr::RFFFeatureSelection sel = model.selectRFFFeatures(obs);
+        EXPECT_EQ(sel.limit_features, 128);
+        EXPECT_EQ(sel.features, 8);
+        EXPECT_NE(sel.detail.find("D=4 "), std::string::npos);
+        EXPECT_EQ(sel.detail.find("D=16 "), std::string::npos);
+    }
 
+    // 2a. Force channel already within tolerance at D=2 while energy channel
+    // still exceeds energy_tolerance: dropping the energy check or replacing &&
+    // with || would falsely accept D=2 with max_energy_error >
+    // energy_tolerance.
+    {
+        gpr::GaussianProcessRegression energy_gated;
+        prepare(energy_gated, conf);
+        energy_gated.setJitterSigma2(2.0e-3);
+        energy_gated.getSexpAtCovarianceFunction().setMagnSigma2(0.49);
+        energy_gated.enableRFFFeatureSelection(0.0);
+        gpr::Observation obs = harmonicPair(64);
+        obs.E *= 0.7;
+        obs.G *= 0.7;
+        const gpr::RFFFeatureSelection sel =
+            energy_gated.selectRFFFeatures(obs);
+        EXPECT_TRUE(sel.accepted);
+        EXPECT_LE(sel.max_energy_error, sel.energy_tolerance);
+        EXPECT_LE(sel.max_force_error, sel.force_tolerance);
+        EXPECT_EQ(sel.features, 4);
+    }
 
+    // 2b. Energy channel already within tolerance at D=2 while force channel
+    // still exceeds force_tolerance: replacing && with || would falsely accept
+    // D=2 with max_force_error > force_tolerance.
+    {
+        gpr::GaussianProcessRegression force_gated;
+        prepare(force_gated, conf);
+        force_gated.getSexpAtCovarianceFunction().setMagnSigma2(0.3025);
+        force_gated.enableRFFFeatureSelection(0.0);
+        gpr::Observation obs = harmonicPair(64);
+        obs.E *= 0.55;
+        obs.G *= 0.55;
+        const gpr::RFFFeatureSelection sel = force_gated.selectRFFFeatures(obs);
+        EXPECT_TRUE(sel.accepted);
+        EXPECT_LE(sel.max_energy_error, sel.energy_tolerance);
+        EXPECT_LE(sel.max_force_error, sel.force_tolerance);
+        EXPECT_GE(sel.features, 8);
+    }
+
+    // 3. Hold-out geometry sits outside the fit set and has a distinct oracle
+    // target: evaluating on fit instead of holdout would miss the held-out
+    // oracle discrepancy.
+    {
+        gpr::Observation split_obs = harmonicPair(4);
+        split_obs.R.setZero();
+        split_obs.R(0, 3) = 1.0;
+        split_obs.R(1, 3) = 2.0;
+        split_obs.R(2, 3) = 3.0;
+        split_obs.R(3, 3) = 1.35;  // nearest neighbor -> placed in holdout
+        for (int i = 0; i < 4; ++i) {
+            const double d = split_obs.R(i, 3) - 1.0;
+            split_obs.E(i, 0) = 0.5 * d * d;
+            split_obs.G.row(i) << -d, 0.0, 0.0, d, 0.0, 0.0;
+        }
+        split_obs.E(3, 0) += 0.25;
+        gpr::GaussianProcessRegression holdout_model;
+        prepare(holdout_model, conf);
+        holdout_model.getSexpAtCovarianceFunction().setLengthScale(0.35);
+        holdout_model.enableRFFFeatureSelection(0.05);
+        try {
+            const gpr::RFFFeatureSelection sel =
+                holdout_model.selectRFFFeatures(split_obs);
+            EXPECT_GT(sel.exact_energy_oracle_error, 0.1);
+        } catch (const gpr::RFFFeatureSelectionError& err) {
+            EXPECT_GT(err.report().exact_energy_oracle_error, 0.1);
+        }
+    }
+}
