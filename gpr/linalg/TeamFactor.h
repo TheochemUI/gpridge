@@ -18,8 +18,8 @@ namespace gpr::linalg {
 /// the claim that the published solve does not depend on the panel width.
 [[nodiscard]] bool teamPanelBitsIndependent();
 
-/// Wall time accumulated inside teamSolveLower and the distributed
-/// triangular solves since the last reset.
+/// Wall time accumulated by dense and distributed triangular solves since
+/// the last reset.
 [[nodiscard]] double teamSolveWallSeconds();
 void teamSolveWallReset();
 void teamAddSolveWall(double seconds);
@@ -50,8 +50,8 @@ private:
 void teamSymmetricGram(const double* b, std::int64_t ldb, double* c,
                        std::int64_t ldc, std::int64_t n);
 
-/// Wall time accumulated inside teamCholeskyLower and the distributed
-/// Cholesky factors since the last reset.
+/// Wall time accumulated by dense and distributed Cholesky factors since
+/// the last reset.
 [[nodiscard]] double teamFactorWallSeconds();
 void teamFactorWallReset();
 
