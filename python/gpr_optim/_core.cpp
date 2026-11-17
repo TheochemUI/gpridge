@@ -1250,10 +1250,12 @@ NB_MODULE(_core, m) {
            "Return whether training geometry diagnostic logging is enabled.")
       .def("set_log_rank_block_cholesky",
            &gpr::GaussianProcessRegression::setLogRankBlockCholesky,
-           "enabled"_a, "Enable rank-block Cholesky append logging.")
+           "enabled"_a,
+           "Deprecated compatibility setter. True emits a warning and is "
+           "ignored.")
       .def("get_log_rank_block_cholesky",
            &gpr::GaussianProcessRegression::getLogRankBlockCholesky,
-           "Return whether rank-block Cholesky append logging is enabled.")
+           "Deprecated compatibility getter; always returns false.")
       .def("set_scalapack_block_size",
            &gpr::GaussianProcessRegression::setScalapackBlockSize,
            "block_size"_a, "Set the requested ScaLAPACK block size.")

@@ -517,7 +517,7 @@ class TestGaussianProcessRegression:
         assert gp.get_profile_energy_split() is True
         assert gp.get_profile_gradient_split() is True
         assert gp.get_log_training_geometry() is True
-        assert gp.get_log_rank_block_cholesky() is True
+        assert gp.get_log_rank_block_cholesky() is False
         assert gp.get_scalapack_block_size() == 32
         assert gp.get_scalapack_nprow() == 2
         assert gp.get_cutlass_plugin_path() == "/tmp/libgpr_cutlass_gemm.so"
@@ -539,7 +539,7 @@ class TestGaussianProcessRegression:
         assert gp.get_profile_energy_split() is True
         assert gp.get_profile_gradient_split() is True
         assert gp.get_log_training_geometry() is True
-        assert gp.get_log_rank_block_cholesky() is True
+        assert gp.get_log_rank_block_cholesky() is False
         assert gp.get_scalapack_block_size() == 16
         assert gp.get_scalapack_nprow() == 1
         assert gp.get_cutlass_plugin_path() == "/tmp/custom_cutlass.so"

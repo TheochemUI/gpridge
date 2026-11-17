@@ -29,7 +29,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 - Options are grouped by topic; `gprd --help` lists them in registration order. Argument placeholders are shown in angle brackets here; `--help` prints them without brackets.
 - Type: `bool`, `int` (a C++ `int` or `long`), `float` (a C++ `double`), `string`, `path`, `choice` (one of the listed words) or `flag` (takes no value).
 - Default: the initialiser of the `CliArgs` member that the option sets, or `unset` when the member has no initial value. A default that the help text states is checked against the initialiser.
-- `BOOL` requires a value. `[BOOL]` marks an optional value: the bare option means true. `true` and `false` are accepted by every boolean option; the other spellings (`1`, `0`, `yes`, `on`) differ between options and several options read an unrecognised value as true or false without an error, so write `true` or `false`.
+- `BOOL` requires a value. `[BOOL]` marks an optional value: the bare option means true. Every boolean option accepts `true`, `1`, `yes`, `on`, `false`, `0`, `no` and `off`; any other value is an error.
 - An unrecognised option prints the usage line and exits with status 1.
 - Several options exist in both drivers with the same name and meaning, but the defaults can differ; this page gives the `gprd` default.
 
@@ -94,11 +94,11 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--gp-atomic-environments <BOOL>` | bool | `false` | Fit a variational GP using representative atomic SOAP environments, retaining all energy and force observations. |
 | `--gp-environment-residuals <BOOL>` | bool | `false` | Compare pair, SOAP and pair+SOAP active corrections using conditional NLML and whole-geometry LOO. |
 | `--gp-additive-pair-residuals <BOOL>` | bool | `false` | Compare an additive two-body correction, one squared exponential per pair type on the inverse distance summed over pairs, alone and on top of the pair correction. |
-| `--gp-ls-seed-chemical-floor <BOOL>` | bool | `true` | Seed each pair-type length scale no shorter than the descriptor scale of its covalent radii; a supplied-seed cluster of rows spans far less than one length scale and its spread seeds a collapsed kernel. |
+| `--gp-ls-seed-chemical-floor <BOOL>` | bool | `false` | Seed each pair-type length scale no shorter than the descriptor scale of its covalent radii; a supplied-seed cluster of rows spans far less than one length scale and its spread seeds a collapsed kernel. |
 | `--gp-prior-mean-statistic <mean\|max>` | choice | `mean` | Statistic of the residual training energies the GP reverts to away from its data. |
 | `--gp-variance-convention <NAME>` | string | `latent` | Reported posterior variance: latent (nugget-free, every backend agrees) or predictive (classic, nugget included); default latent. |
 | `--gp-model-profile <NAME>` | string | `extended` | One of chemgp (or chem_gp, CHEMGP), gprd_zbl (or gprd-zbl, GPRD_ZBL, zbl); any other value falls back to extended. |
-| `--gp-hssvd [<BOOL>]` | bool | `true` | Use the HS-SVD stable-basis GP solver. A bare flag means true; `false` or `0` turns it off. |
+| `--gp-hssvd [<BOOL>]` | bool | `true` | Use the HS-SVD stable-basis GP solver. A bare flag means true; the shared boolean vocabulary selects true or false. |
 | `--gp-hssvd-objective-contractions [<BOOL>]` | bool | `true` | Use HS-SVD contractions in the hyperparameter objective. |
 | `--gp-hssvd-dual-chop-tol <TOL>` | float | `1e-6` | Spectrum-rank truncation tolerance for the dual HS-SVD basis. |
 | `--gp-hssvd-dual-randomized-sketch <N>` | int | `0` | Randomized sketch size for the dual eigendecomposition; 0 disables sketching. |
@@ -128,7 +128,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--uncertainty-mode <MODE>` | string | `map` | One of map, laplace, laplace-slice (or laplace_slice), eb, svgd, bma. Default map when unset. Unknown non-null values exit with an error. |
-| `--hyperparameter-mode <MODE>` | string | unset | One of `map_lbfgs` (or `lbfgs`, `bb`), `scg` or `inla`. A build that links rgmin also accepts `rgmin_scg` and `rgmin:<method>`, where method is one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or an NLCG rule. Any other value selects `inla`, without an error. When the flag is omitted the dimer keeps the optimizer that its parameters configure. |
+| `--hyperparameter-mode <MODE>` | string | unset | One of `map_lbfgs` (or `lbfgs`, `bb`), `scg` or `inla`. A build that links rgmin also accepts `rgmin_scg` and `rgmin:<method>`, where method is one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or an NLCG rule. Unknown values are errors. When the flag is omitted the dimer keeps the optimizer that its parameters configure. |
 | `--hyperparameter-objective <OBJ>` | string | `nlml` | One of loo (or loocv, loo_cv), local-loo (or local_loo), nlml. Default nlml when unset. |
 | `--variance-accept-tau <TAU>` | float | `0.0` | Absolute variance-acceptance threshold. |
 | `--variance-accept-tau-relative <TAU>` | float | `-1.0` | Relative variance-acceptance threshold; negative keeps the OCINEBConfig default. |
@@ -149,7 +149,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--potential <NAME>` | string | `xtb` | Rgpot backend; `--list-potentials` shows compiled support. The default is `xtb`; `gprn` defaults to `lj`. Pass `--potential` explicitly. |
+| `--potential <NAME>` | string | `lj` | Rgpot backend; `--list-potentials` shows compiled support. The default is `lj`, matching `gprn`. Pass `--potential` explicitly for production calculations. |
 | `--list-potentials` | flag | off | List rgpot backends and build requirements. |
 | `--potential-config <FILE>` | path | unset | Rgpot PotentialConfig as an unpacked Cap'n Proto message. |
 | `--model <PATH>` | path | unset | Metatomic.pt or UMA.pt2 model. |
@@ -181,7 +181,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--linalg-threads <N>` | int | `1` | Dense linear-algebra threads: Eigen, OpenBLAS, OpenMP. |
-| `--linalg-mode <NAME>` | choice | `reproducible` | Distributed factorization: reproducible (tile-ordered kernels, same bits at every rank and thread count) or library (ScaLAPACK/SLATE routines, threaded BLAS); default reproducible. |
+| `--linalg-mode <NAME>` | choice | `reproducible` | Distributed factorization: reproducible (tile-ordered kernels, same bits at every rank and thread count) or library (ScaLAPACK/SLATE routines); in-process Eigen and BLAS products remain single-threaded in both modes; default reproducible. |
 | `--oracle-batch-chunk <K>` | int | `0` | Oracle points per batch chunk shared out over the MPI ranks: 0 evaluates every point a rank owns in one call, K cuts a step into contiguous chunks of K. |
 | `--kernel-threads <N>` | int | `1` | Independent kernel-block threads per MPI rank. |
 | `--environment-gpu-library <PATH>` | path | unset | Stdpar GPU library for environment GP fitting and prediction. |

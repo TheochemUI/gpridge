@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdint>
 #include <initializer_list>
+#include <iostream>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -863,7 +864,10 @@ void populateRun(const toml::table& root,
                                   trace.setGeometriesConV2(!value.empty());
                               });
     setIfPresent<bool>(*table, "use_prune", [&](bool value) {
-        params.getPruning().setUsePrune(value);
+        (void)value;
+        params.getPruning().setUsePrune(false);
+        std::cerr << "warning: run.use_prune is deprecated and ignored; "
+                     "use gp.adaptive_prune for bounded active sets\n";
     });
 }
 

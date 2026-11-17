@@ -128,7 +128,9 @@ use_prune = true
     const std::string path = writeTempToml(toml);
 
     capnp::MallocMessageBuilder message;
+    testing::internal::CaptureStderr();
     ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+    const std::string warning = testing::internal::GetCapturedStderr();
     std::remove(path.c_str());
 
     auto params = message.getRoot<gpr::schema::InputParameters>().asReader();
@@ -170,7 +172,20 @@ use_prune = true
     EXPECT_EQ(driver_cfg.product, "product.con");
     EXPECT_DOUBLE_EQ(neb_cfg.conv_tol, 0.0514221);
     EXPECT_EQ(driver_cfg.seed, 7u);
-    EXPECT_TRUE(driver_cfg.use_prune);
+    EXPECT_FALSE(driver_cfg.use_prune);
+    EXPECT_NE(warning.find("run.use_prune is deprecated"), std::string::npos);
+}
+
+TEST(TomlConfigLoader, EmptyMetatomicTablePreservesCliDefault)
+{
+    const auto path = writeTempToml("[oracle.metatomic]\n");
+    capnp::MallocMessageBuilder message;
+    ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+    std::remove(path.c_str());
+    gpr::io::MetatomicConfigFields fields;
+    gpr::io::applyMetatomicConfigFromCapnp(
+        message.getRoot<gpr::schema::InputParameters>().asReader(), fields);
+    EXPECT_DOUBLE_EQ(fields.uncertainty_threshold, 1.0);
 }
 
 // Override case: max_iterations / converged_force are readable from either
