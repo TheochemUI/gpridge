@@ -11,16 +11,11 @@
  *        default Eigen backend they run on the CPU and are numerically
  *        identical to DenseLLTInverse.
  *
- * This is the K^{-1} operator RFFModel uses for its D_eff x D_eff Bayesian
- * linear-regression normal equations. Routing that small dense solve onto
- * the GPU is what makes the RFF path cheap for the large-molecule cells
- * (dim ~ 60, design rows ~ 7000+) whose exact dual-kernel eigensolve is
- * the campaign bottleneck: RFF collapses the rank-6000
- * eigensolve to a D_rff-sized Cholesky, and this operator puts that
- * Cholesky on the A100.
- *
- * Same Cholesky-based contract as DenseLLTInverse; validated against it on
- * the shared PSD fixture to backend tolerance.
+ * KernelInverse operator routing the Cholesky factorisation and triangular
+ * solves through Backend.h. RFFModel currently constructs DenseLLTInverse
+ * (or ScalapackPDPotrfInverse for multi-rank MPI); this class provides the
+ * cuSOLVER-backed KernelInverse implementation tested against DenseLLTInverse
+ * on the shared PSD fixture to backend tolerance.
  */
 
 #ifndef GPR_LINALG_CUSOLVER_INVERSE_H_

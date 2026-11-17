@@ -88,9 +88,10 @@ public:
      * @brief Compute phi(x) and its Jacobian d(phi)/d(x).
      *
      * The Jacobian for feature f from pair (a,b) with distance r_ab:
-     *   J(f, 3*a+d) = +(x_a - x_b)[d] / r_ab^3
-     *   J(f, 3*b+d) = -(x_a - x_b)[d] / r_ab^3
-     * For moving-frozen pairs, only the moving atom column is nonzero.
+     *   J(f, 3*a+d) = -(x_a - x_b)[d] / r_ab^3
+     *   J(f, 3*b+d) = +(x_a - x_b)[d] / r_ab^3
+     * For moving-frozen pairs (a moving, b frozen), only the moving atom
+     * column is nonzero.
      *
      * @param x (1 x 3*N_mov) coordinates.
      * @param conf_info Atom configuration.
