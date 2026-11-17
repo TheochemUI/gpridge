@@ -1,6 +1,9 @@
 // Generate Rust FFI from the gpr_optim C header and link the installed library.
 // The C++ core is not built here: a -sys crate binds the C API.
 
+#[path = "header_resolver.rs"]
+mod header_resolver;
+
 use std::env;
 use std::path::PathBuf;
 
@@ -26,10 +29,6 @@ fn ensure_libclang() {
     }
 }
 
-fn intree_header() -> PathBuf {
-    PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../gpr/capi/gpr_optim_c.h")
-}
-
 fn main() {
     println!("cargo:rerun-if-env-changed=PKG_CONFIG_PATH");
     println!("cargo:rerun-if-env-changed=GPR_OPTIM_LIBDIR");
@@ -39,34 +38,37 @@ fn main() {
     let probed = pkg_config::Config::new()
         .atleast_version("0.6.0")
         .probe("gpr_optim");
+    let explicit_header = env::var_os("GPR_OPTIM_INCLUDE").map(PathBuf::from);
 
     let (header, libdir) = if let Ok(lib) = &probed {
-        let from_pkg = lib
-            .include_paths
-            .iter()
-            .map(|dir| dir.join("gpr/capi/gpr_optim_c.h"))
-            .find(|path| path.is_file());
-        let header = from_pkg.unwrap_or_else(intree_header);
+        let header = header_resolver::resolve_header(&lib.include_paths, explicit_header.as_deref())
+            .unwrap_or_else(|message| panic!("{message}"));
         let libdir = lib.link_paths.first().cloned();
         (header, libdir)
-    } else if let Ok(dir) = env::var("GPR_OPTIM_LIBDIR") {
+    } else if let (Ok(dir), Some(include)) = (
+        env::var("GPR_OPTIM_LIBDIR"),
+        explicit_header.as_deref(),
+    ) {
         println!("cargo:rustc-link-search=native={dir}");
         println!("cargo:rustc-link-lib=gpr_optim");
-        let header = env::var("GPR_OPTIM_INCLUDE")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| intree_header());
-        let header = if header.is_dir() {
-            header.join("gpr/capi/gpr_optim_c.h")
-        } else {
-            header
-        };
+        let header = header_resolver::resolve_header(&[], Some(include))
+            .unwrap_or_else(|message| panic!("{message}"));
         (header, Some(PathBuf::from(dir)))
+    } else if env::var_os("GPR_OPTIM_LIBDIR").is_some() {
+        panic!(
+            "GPR_OPTIM_LIBDIR requires GPR_OPTIM_INCLUDE when pkg-config is unavailable. \
+             Set it to the installed include root or full path to gpr/capi/gpr_optim_c.h."
+        );
+    } else if explicit_header.is_some() {
+        panic!(
+            "GPR_OPTIM_INCLUDE requires GPR_OPTIM_LIBDIR when pkg-config is unavailable."
+        );
     } else {
         panic!(
             "gpr_optim-sys needs the installed gpr_optim C library. Set PKG_CONFIG_PATH so \
-             `pkg-config gpr_optim` succeeds, or set GPR_OPTIM_LIBDIR to the directory that \
-             contains libgpr_optim. This crate binds the C API with bindgen; it does not \
-             build the C++ core."
+             `pkg-config gpr_optim` succeeds, or set GPR_OPTIM_LIBDIR and \
+             GPR_OPTIM_INCLUDE. This crate binds the installed C API with bindgen; \
+             it does not build the C++ core."
         );
     };
 
