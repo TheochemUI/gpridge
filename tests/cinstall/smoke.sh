@@ -84,7 +84,9 @@ run_built() {
 # different configuration is not mistaken for this install.
 stage=$build/cinstall-root
 out=$build/cinstall-out
-rm -rf "$stage"
+# Drop the previous consumer build too. A leftover CMake cache treats a
+# different CC as a compiler change and then cannot find the staged package.
+rm -rf "$stage" "$out"
 mkdir -p "$stage" "$out"
 "$meson" install -C "$build" --no-rebuild --quiet --destdir "$stage"
 
