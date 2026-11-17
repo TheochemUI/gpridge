@@ -52,17 +52,21 @@ std::vector<double> load(const std::string& path)
 {
     std::ifstream in(path, std::ios::binary | std::ios::ate);
     if (!in) throw std::runtime_error("cannot read " + path);
-    const auto bytes = static_cast<std::size_t>(in.tellg());
-    std::vector<double> v(bytes / 8);
+    const std::streamoff bytes = in.tellg();
+    if (bytes < 0 || bytes % sizeof(double) != 0)
+        throw std::runtime_error("not a complete array of doubles: " + path);
+    std::vector<double> v(static_cast<std::size_t>(bytes) / sizeof(double));
     in.seekg(0);
-    in.read(reinterpret_cast<char*>(v.data()), static_cast<std::streamsize>(bytes));
+    if (!in.read(reinterpret_cast<char*>(v.data()), static_cast<std::streamsize>(bytes)))
+        throw std::runtime_error("cannot read the complete array: " + path);
     return v;
 }
 
 void save(const std::string& path, const std::vector<double>& v)
 {
     std::ofstream out(path, std::ios::binary);
-    out.write(reinterpret_cast<const char*>(v.data()), static_cast<std::streamsize>(8 * v.size()));
+    if (!out.write(reinterpret_cast<const char*>(v.data()), static_cast<std::streamsize>(sizeof(double) * v.size())))
+        throw std::runtime_error("cannot write " + path);
 }
 
 int plan(double beta, const std::string& pathDir, const std::string& outDir, int order, double fine, double coarse,
