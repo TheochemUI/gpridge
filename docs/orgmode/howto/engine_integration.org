@@ -179,14 +179,18 @@ with PlumedBias.from_input(
     masses_amu=masses_amu,
     timestep_ps=0.0,
     kT_eV=0.0,
+    input_units="host",
 ) as biased:
     result = biased.evaluate(positions_angstrom)
     print(result.energy_eV, result.gradient_eV_per_A)
 #+end_src
 
-The wrapper declares eV, Å and picoseconds as its host units and converts
-through PLUMED's unit interface. A =UNITS= action is rejected so that one
-unit convention applies throughout the input. Fixed-atom force components
+The wrapper converts its host buffers in eV, Å and picoseconds through
+PLUMED's unit interface. =input_units="host"= also declares those units
+for action parameters, so the example uses a 1 Å target and stiffness
+1 eV/Å². The default =input_units="plumed"= reads action parameters in
+PLUMED's nm, kJ/mol and ps convention. Caller-supplied =UNITS= actions are
+rejected so that the selected convention applies throughout the input. Fixed-atom force components
 are cleared after adding the bias. Closing this wrapper finalizes its
 owned PLUMED kernel; the wrapped oracle stays open by default.
 
@@ -214,3 +218,4 @@ arrays and callbacks alive throughout a native call; see the
 - [[https://docs.lammps.org/Python_module.html][LAMMPS Python API]]
 - [[https://docs.openmm.org/latest/api-python/generated/openmm.openmm.Context.html][OpenMM Context API]]
 - [[https://manual.gromacs.org/current/onlinehelp/gmx-mdrun.html][GROMACS mdrun]]
+- [[https://www.plumed.org/doc-v2.10/user-doc/html/_u_n_i_t_s.html][PLUMED input units]]
