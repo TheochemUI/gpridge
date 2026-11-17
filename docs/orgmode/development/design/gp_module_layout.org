@@ -3,7 +3,7 @@
 
 *Status:* implemented. This page describes the files under =gpr/ml/gp/= as they are in the source tree.
 
-The class =gpr::GaussianProcessRegression= is declared once, in =gpr/ml/GaussianProcessRegression.h=, and defined across 19 translation units: the core file =gpr/ml/GaussianProcessRegression.cpp= and 18 files under =gpr/ml/gp/= that hold one concern each. They share the private members of the class through the public header. Six more =.cpp= files under =gpr/ml/gp/= are standalone units that do not define the class. Meson compiles all of them; the CMake build does not (see the note at the end).
+The class =gpr::GaussianProcessRegression= is declared once, in =gpr/ml/GaussianProcessRegression.h=, and defined across 19 translation units: the core file =gpr/ml/GaussianProcessRegression.cpp= and 18 files under =gpr/ml/gp/= that hold one concern each. They share the private members of the class through the public header. Six more =.cpp= files under =gpr/ml/gp/= are standalone units that do not define the class. Meson compiles all of them.
 
 The canonical C++ source root is =gpr/=, and the tests are under =tests/gpr/=. A second copy of =ml/=, =neb/= or the dimer code outside =gpr/= is not allowed: a parallel tree bypasses the build graph and makes source searches disagree with the code that is compiled.
 
@@ -64,12 +64,8 @@ The how-to guide [[file:../../howto/add_uncertainty_arm.org][Add an uncertainty 
 1. Declare the methods in =gpr/ml/GaussianProcessRegression.h=, next to =calculatePotentialBMA= and =calculatePotentialSVGD=.
 2. Create a =.cpp= named after the arm under =gpr/ml/gp/=. Include =../GaussianProcessRegression.h= and, when needed, =Helpers.h= and =LaplacePosteriorTypes.h=.
 3. Define the methods at namespace scope, for example =void GaussianProcessRegression::calculatePotentialFOO(...)=.
-4. List the file in =meson.build= among the other =gpr/ml/gp/= entries, and in =CMakeLists.txt= if the CMake build should compile it.
+4. List the file in =meson.build= among the other =gpr/ml/gp/= entries.
 5. Add the arm to =calculatePotentialDispatched= in =gp/Predict.cpp= and to =calculateVarianceDispatched= in =gpr/ml/GaussianProcessRegression.cpp=.
-
-* CMake build
-
-=CMakeLists.txt= lists every file of =gpr/ml/gp/= except =gp/KrylovObjective.cpp=, and it omits other sources that =meson.build= compiles. The CMake build is therefore partial; use meson for development and testing.
 
 * History
 
