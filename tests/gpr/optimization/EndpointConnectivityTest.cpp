@@ -777,6 +777,8 @@ TEST(EndpointConnectivity, SuppliedOracleRowsAreNotEvaluatedAgain)
             return surface(x);
         },
         nullptr, step, nullptr, &known);
+    EXPECT_TRUE(plain.measured_index);
+    EXPECT_FALSE(reused.measured_index);
     EXPECT_EQ(supplied_hits, 0);
     EXPECT_EQ(plain.calls - reused.calls,
               static_cast<int>(stencil.size()) + 2);
@@ -907,8 +909,17 @@ TEST(EndpointConnectivity, ModelHessianSkipsTheConfirmedStencil)
             "Saddle index: descent direction verified; index not measured"),
         std::string::npos);
     EXPECT_TRUE(measured.second.saddle_index_measured);
+    EXPECT_TRUE(measured.second.measured_index);
+    EXPECT_TRUE(measured.second.index_first_order);
+    EXPECT_EQ(measured.second.index_negative, 1);
+    EXPECT_EQ(measured.second.index_unresolved, 0);
+    EXPECT_FALSE(measured.second.index_higher_order);
+    EXPECT_GT(measured.second.index_calls, 0);
     EXPECT_FALSE(confirmed.second.saddle_index_measured);
+    EXPECT_FALSE(confirmed.second.measured_index);
     EXPECT_TRUE(rejected.second.saddle_index_measured);
+    EXPECT_TRUE(rejected.second.measured_index);
+    EXPECT_TRUE(rejected.second.index_first_order);
     EXPECT_LT(confirmed.second.directional_curvature, 0.0);
     const std::filesystem::path record =
         std::filesystem::temp_directory_path() / "irc_certificate_index.txt";

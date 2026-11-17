@@ -75,6 +75,8 @@ struct NebDriverConfig {
     int linalg_threads = 0;
     /// Scheme II specification or product library path; empty for native.
     std::string training_product_library;
+    /// IRC saddle step: "measured" or "model".
+    std::string irc_saddle_hessian = "measured";
 };
 
 /**

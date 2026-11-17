@@ -143,6 +143,14 @@ enum NebMode {
   gpOie @4;     # --nebmode gp_oie (default; GP inner relax + 1 oracle eval)
 }
 
+# Saddle step of the IRC certificate. measured builds the Cartesian
+# central-difference Hessian. model uses the fitted mean Hessian when
+# that stencil was not stored.
+enum IrcSaddleHessian {
+  measured @0;  # --irc-saddle-hessian measured
+  model @1;     # --irc-saddle-hessian model
+}
+
 # Acquisition strategy for image selection. Maps to
 # gpr::neb::AcquisitionType via --acquisition.
 enum AcquisitionType {
@@ -580,6 +588,9 @@ struct NebParams {
     automatic @38 :Void;
     selected @39 :ConvergenceForceNorm;
   }
+
+  # Saddle step of the IRC certificate. Default measured.
+  ircSaddleHessian @40 :IrcSaddleHessian = measured; # --irc-saddle-hessian
 }
 
 # Presence for optional GP initialization overrides. The value fields remain

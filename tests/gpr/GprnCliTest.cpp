@@ -1191,6 +1191,38 @@ TEST(GprnCliTest, IrcCertificateIsOnUnlessSkipped)
         parseCli(static_cast<int>(off.size()), off.data()).irc_certificate);
 }
 
+TEST(GprnCliTest, IrcSaddleHessianDefaultsToMeasured)
+{
+    std::array<char*, 5> defaults = {
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+    };
+    EXPECT_EQ(parseCli(static_cast<int>(defaults.size()), defaults.data())
+                  .irc_saddle_hessian,
+              "measured");
+
+    std::array<char*, 7> chosen = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--irc-saddle-hessian"),
+        const_cast<char*>("model"),
+    };
+    EXPECT_EQ(parseCli(static_cast<int>(chosen.size()), chosen.data())
+                  .irc_saddle_hessian,
+              "model");
+    chosen.back() = const_cast<char*>("measured");
+    EXPECT_EQ(parseCli(static_cast<int>(chosen.size()), chosen.data())
+                  .irc_saddle_hessian,
+              "measured");
+    chosen.back() = const_cast<char*>("surrogate");
+    EXPECT_THROW(parseCli(static_cast<int>(chosen.size()), chosen.data()),
+                 std::invalid_argument);
+}
+
 TEST(GprnCliTest, CanonicalArgvIsThePublicationBand)
 {
     const auto sections = canonicalArgvSections();
