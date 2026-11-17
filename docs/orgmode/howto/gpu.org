@@ -29,10 +29,11 @@ The production Scheme II implementation is
 =gpr/linalg/schemeii/SchemeII.cpp=; its CUDA provider calls cuBLAS INT8
 products and reconstructs binary64 results. The
 =scripts/tune_scheme_ii_pipeline.py= driver uses the
-[[https://kerneltuner.github.io/kernel_tuner/stable/hostcode.html][Kernel Tuner C backend]] to tune its output tile sizes. Each candidate
+[[https://kerneltuner.github.io/kernel_tuner/stable/hostcode.html][Kernel Tuner C backend]] to tune column-residue and reconstruction
+kernel launch sizes. Each candidate
 must produce finite output with exactly the CPU Scheme II reference bits.
 The driver tests square, long-inner-dimension and irregular matrix shapes.
-It records all 16 tile choices per shape, 15 timing samples per choice,
+It records all 16 launch choices per shape, 15 timing samples per choice,
 input and source hashes, compiler options, provider hashes and device data.
 
 Use an allocated GPU node with a C++20 compiler, Eigen, the CUDA toolkit
@@ -46,18 +47,25 @@ and run these commands from the source root. The architecture below is
 #+begin_src bash
 test -d "${GPR_TUNE_WORK:?set an owned allocation scratch directory}"
 mkdir -p "$GPR_TUNE_WORK/build"
-nvcc -O3 -std=c++17 -fmad=false \
-  -Xcompiler=-fPIC,-fvisibility=hidden \
-  -gencode=arch=compute_80,code=sm_80 -shared \
-  gpr/linalg/schemeii/CudaEngine.cu -lcublas \
-  -o "$GPR_TUNE_WORK/build/libgpr_scheme2_cuda.so"
+for column in 64 128 256 512; do
+  for reconstruct in 64 128 256 512; do
+    nvcc -O3 -std=c++17 -fmad=false \
+      -Xcompiler=-fPIC,-fvisibility=hidden \
+      -gencode=arch=compute_80,code=sm_80 \
+      -DGPR_SCHEME2_CUDA_COLUMN_THREADS=$column \
+      -DGPR_SCHEME2_CUDA_RECON_THREADS=$reconstruct -shared \
+      gpr/linalg/schemeii/CudaEngine.cu -lcublas \
+      -o "$GPR_TUNE_WORK/build/libgpr_scheme2_cuda_c${column}_r${reconstruct}.so"
+  done
+done
 g++ -O3 -std=c++20 -ffp-contract=off -fPIC -shared -I"$PWD" \
   $(pkg-config --cflags eigen3) \
   scripts/scheme_ii_pipeline_host.cpp gpr/linalg/schemeii/SchemeII.cpp \
   -ldl -pthread -o "$GPR_TUNE_WORK/build/libgpr_schemeii_host.so"
-export GPR_SCHEME2_CUDA=$GPR_TUNE_WORK/build/libgpr_scheme2_cuda.so
+export GPR_SCHEME2_CUDA=$GPR_TUNE_WORK/build/libgpr_scheme2_cuda_c256_r128.so
 python scripts/tune_scheme_ii_pipeline.py \
   --host-library "$GPR_TUNE_WORK/build/libgpr_schemeii_host.so" \
+  --provider-directory "$GPR_TUNE_WORK/build" \
   --output "$GPR_TUNE_WORK/tuning.json"
 #+end_src
 
@@ -69,6 +77,9 @@ Context initialization, five warm-up calls and the exact output comparison
 are outside each timed call. Kernel Tuner ranks the mean of its repeated
 samples; every sample remains available for independent analysis. The
 script does not modify GPRidge defaults or install tuning results.
+The default CUDA launches use 256 column-residue threads and 128
+reconstruction threads. Host ~block_rows~ and ~block_cols~ settings do
+not select these device launch sizes.
 
 For a search comparison, add the selected product specification to the
 usual ~gprn~ or ~gprd~ command. A matched CPU reference uses
