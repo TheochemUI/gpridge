@@ -3,7 +3,8 @@
 set -euo pipefail
 export PATH="${HOME}/.local/bin:${HOME}/.pixi/bin:${PATH}"
 export RUSTFLAGS=
-REPO="${GPR_OPTIM_ROOT:-$HOME/Git/Github/TheochemUI/gpr_optim}"
+# GPRIDGE_ROOT defaults to the repository containing this script.
+REPO="${GPRIDGE_ROOT:-${GPR_OPTIM_ROOT:-$(cd "$(dirname "$0")/../../.." && pwd)}}"
 cd "$REPO"
 SP=$(ls -d "$REPO"/.pixi/envs/scalapack/lib/python3.*/site-packages | head -1)
 TORCH_CMAKE="$SP/torch/share/cmake"

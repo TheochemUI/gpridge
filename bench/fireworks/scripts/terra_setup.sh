@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # One-time / idempotent FireWorks + Mongo + pixi GPU build on the workstation.
 set -euo pipefail
-REPO="${GPR_OPTIM_ROOT:-$HOME/Git/Github/TheochemUI/gpr_optim}"
+# GPRIDGE_ROOT defaults to the repository containing this script.
+REPO="${GPRIDGE_ROOT:-${GPR_OPTIM_ROOT:-$(cd "$(dirname "$0")/../../.." && pwd)}}"
 FW_CFG="$REPO/bench/fireworks/config"
 export PATH="${HOME}/.pixi/bin:${PATH}"
 export FW_CONFIG_FILE="$FW_CFG/FW_config.yaml"

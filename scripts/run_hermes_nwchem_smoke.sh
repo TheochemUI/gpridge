@@ -7,10 +7,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${1:?usage: $0 <out_dir>}"
 BUILD_DIR="${BUILD_DIR:-$ROOT/build-nwchem-cli-test}"
-FIXTURE_ROOT="${FIXTURE_ROOT:-$ROOT/../hermes_dimer_fixtures}"
-if [[ ! -d "$FIXTURE_ROOT" ]]; then
-  FIXTURE_ROOT="${HERMES_FIXTURE_ROOT:-$HOME/Git/Github/TheochemUI/hermes_dimer_fixtures}"
-fi
+# Fixture and nwchemc checkouts default to siblings of this repository.
+FIXTURE_ROOT="${FIXTURE_ROOT:-${HERMES_FIXTURE_ROOT:-$ROOT/../hermes_dimer_fixtures}}"
+NWCHEMC_ROOT="${NWCHEMC_ROOT:-$ROOT/../nwchemc}"
 PIXI_ENV="${PIXI_ENV:-scalapack}"
 ENV_DIR="${ENV_DIR:-$ROOT/.pixi/envs/$PIXI_ENV}"
 RANKS="${RANKS:-1}"
@@ -19,8 +18,8 @@ NWCHEMC_LIBRARY="${NWCHEMC_LIBRARY:-${RGPOT_NWCHEMC_ENGINE:-}}"
 
 if [[ -z "${NWCHEMC_LIBRARY}" ]]; then
   for cand in \
-    "$HOME/Git/Github/OmniPotentRPC/nwchemc/build-nwchem-system/libnwchemc.so" \
-    "$HOME/Git/Github/OmniPotentRPC/nwchemc/build-nwchem-pic/libnwchemc.so"; do
+    "$NWCHEMC_ROOT/build-nwchem-system/libnwchemc.so" \
+    "$NWCHEMC_ROOT/build-nwchem-pic/libnwchemc.so"; do
     if [[ -f "$cand" ]]; then NWCHEMC_LIBRARY="$cand"; break; fi
   done
 fi
