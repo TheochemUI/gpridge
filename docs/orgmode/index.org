@@ -72,6 +72,7 @@ run to another backend.
    :caption: How-to guides
 
    howto/installation
+   howto/native_packages
    howto/hpc
    howto/easybuild
    howto/reproducing
