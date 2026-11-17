@@ -366,6 +366,13 @@ class ARDSearchResult:
     total_evaluations: int
     def valid(self) -> bool: ...
 
+def pair_distance_matrix(
+    left: NDArray[np.float64],
+    right: NDArray[np.float64],
+    atoms_config: AtomsConfiguration,
+    lengthscales: NDArray[np.float64],
+) -> NDArray[np.float64]: ...
+
 class ARDGridSearch:
     def __init__(
         self,
