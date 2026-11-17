@@ -230,7 +230,7 @@ The C++ library dates from June 2020. The oldest entry below is 0.2.0
 - The command-line quickstart uses prepared Lennard-Jones pentamer endpoints and checks convergence and the IRC certificate on the matching potential.
 - Rank-invariance integration searches use separate output directories for independent processes, preventing concurrent serial searches from sharing observation archives.
 - The workstation batch runners resolve their source checkout from the Slurm submission directory or `GPRIDGE_ROOT`, and write logs in the submission directory. They support Slurm's spooled script location and submission from a checkout subdirectory.
-- The Morse test reference uses the closed-form Morse expression; third-party project notices are recorded in `THIRD_PARTY_NOTICES.md`.
+- The Morse test reference uses the closed-form Morse expression; third-party project notices are recorded in `THIRD_PARTY_NOTICES`.
 
 ### Deprecated
 
