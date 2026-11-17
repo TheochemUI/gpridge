@@ -12,13 +12,13 @@ optimisation techniques applied to them.  The GP training hot-path accounts
 for the bulk of wall-clock time during dimer searches.
 
 * GP Hot-Path Architecture
-The inner loop of hyperparameter optimisation (ADAM or SCG) calls
+The inner loop of the configured hyperparameter optimiser calls
 ~evaluateEnergyAndGradient~ at each iteration, which triggers the full
 covariance matrix assembly, Cholesky decomposition, and gradient
 computation pipeline.
 
 #+begin_example
-Optimizer loop (ADAM / SCG)
+Hyperparameter optimizer loop
   |
   +-- evaluateEnergyAndGradient(w)
         |
@@ -71,6 +71,55 @@ quadrature for the log determinant, and probe estimates for gradient
 traces. Its stochastic error estimates are separate from measured-force
 and saddle-index acceptance. Compare scientific outcomes and oracle
 counts as well as objective timings when selecting this option.
+
+* GP inference and GPU execution
+
+A GP trained on energies and all free Cartesian gradients has
+~n_train * (1 + 3 * n_free_atoms)~ observation channels before constraints
+or compression. Matrix order, conditioning and the number of prediction
+right-hand sides determine the useful GPU workload. The number of
+geometries alone does not describe its cost.
+
+| Method | GPRidge interface | Numerical question |
+|--------+-------------------+--------------------|
+| Dense Cholesky | ~-Dlinalg_backend=cusolver~, Eigen, ScaLAPACK or SLATE | Factor and solve residuals, likelihood gradients, force predictions and variance |
+| Krylov objective | C++ ~setObjectiveBackend(ObjectiveBackend::Krylov)~ | Iteration residuals and the stochastic objective/trace error budgets |
+| Random Fourier features | ~--rff-features auto~ or an explicit positive feature count | Held-out force and posterior errors of the finite feature representation |
+| Atomic inducing posterior | [[file:../../atomic_environments.md][Atomic environment model]] | Error from restricting the inducing span, including derivative uncertainty |
+| Computational uncertainty | C++ ~gpr::itergp::IterGP~ | Uncertainty from unexplored linear-solve directions |
+
+The dense backend controls factorization and related linear algebra.
+~--training-product-library~ separately selects supported matrix
+contractions. ~--device cuda~ selects the oracle's device. These controls
+affect different parts of a search, so an accelerated potential does not
+establish accelerated GP inference. The [[file:../howto/gpu.org][GPU guide]] gives the allocation,
+product diagnostics and kernel-tuning commands.
+
+The Krylov objective uses a dense Eigen covariance operator. IterGP also
+accepts a dense Eigen matrix. Selecting cuSOLVER for the dense backend
+does not move those operator applications and their iteration state onto
+the device. GPU inference measurements must identify covariance assembly,
+operator application, preconditioning, factorization, solves, variance and
+host/device transfers separately.
+
+[[https://proceedings.neurips.cc/paper/2018/hash/27e8e17134dd7083b050476733207ea1-Abstract.html][Blackbox Matrix-Matrix inference (BBMM)]] batches iterative solves and
+likelihood calculations around kernel matrix products. Its usefulness
+depends on iteration count and preconditioning. [[https://proceedings.neurips.cc/paper_files/paper/2018/hash/c2f32522a84d5e6357e6abac087f1b0b-Abstract.html][Derivative-aware structured
+kernel interpolation]] and [[https://arxiv.org/abs/2107.04061][inducing directional derivatives]] address the
+growth in derivative channels with approximations to the covariance or
+posterior. Their assumptions require checking against GPRidge's
+inverse-distance kernel and its Cartesian pullback. A Cartesian RBF
+gradient example uses different input coordinates and derivatives.
+
+A comparison starts from identical observations, hyperparameters, noise
+and prediction geometries. Report matrix order, retained rank, precision,
+memory, iteration/probe counts, residuals, force error and predictive
+variance error with fit and prediction timings. Repeat the complete dimer
+or NEB search with the same oracle and stopping settings. The oracle call
+count, measured force and independent Hessian check remain part of the
+result. An approximate objective, an approximate kernel and a truncated
+linear solve have distinct error sources; a faster matrix product alone
+does not quantify them.
 
 * Optimisation Techniques Applied
 
