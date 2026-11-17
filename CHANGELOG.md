@@ -97,6 +97,10 @@ changelog management.
 
 ### Fixed
 
+- Measured IRC saddle-index checks refine modes inside the coarse stencil resolution with the Richardson certificate. Resolved second negative modes retain the higher-order classification.
+- The schema compatibility ledger records both IRC saddle-Hessian choices and the appended parameter field.
+- Pair-spline neighbour lists size their cells by the cutoff plus skin to reduce empty-bin traversal in dilute periodic systems.
+
 - The pinned rgmin per-atom step cap uses an equivalent comparison that compiles under LLVM 21 while retaining optimization, SIMD features and the displacement bound.
 - The posterior Hessian action is recorded in C ABI 1.8; C, Fortran, pkg-config and CMake metadata agree.
 - Pixi prepares the pinned cbindgen tool before building Python bindings, using an environment copy of the tool.
