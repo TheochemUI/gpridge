@@ -76,9 +76,11 @@ int normalMatrixFeatureLimit(std::uint64_t cap_bytes)
 
 double energyComponent(const Eigen::MatrixXd& energy, Eigen::Index row)
 {
-    if (energy.size() == 0) return std::numeric_limits<double>::quiet_NaN();
+    if (row < 0 || energy.size() <= row)
+        return std::numeric_limits<double>::quiet_NaN();
     if (energy.rows() == 1) return energy(0, row);
-    return energy(row, 0);
+    if (energy.cols() == 1) return energy(row, 0);
+    return std::numeric_limits<double>::quiet_NaN();
 }
 
 Observation takeRows(const Observation& source, const std::vector<int>& index)
@@ -105,22 +107,31 @@ Observation takeRows(const Observation& source, const std::vector<int>& index)
 double maxAbsEnergy(const Eigen::MatrixXd& left, const Eigen::MatrixXd& right,
                     Eigen::Index rows)
 {
+    if (rows <= 0 || left.size() < rows || right.size() < rows)
+        return std::numeric_limits<double>::quiet_NaN();
     double worst = 0.0;
     for (Eigen::Index row = 0; row < rows; ++row) {
-        worst = std::max(worst, std::abs(energyComponent(left, row) -
-                                          energyComponent(right, row)));
+        const double diff =
+            std::abs(energyComponent(left, row) - energyComponent(right, row));
+        if (!std::isfinite(diff))
+            return std::numeric_limits<double>::quiet_NaN();
+        if (diff > worst) worst = diff;
     }
     return worst;
 }
 
 double maxAbsForce(const Eigen::MatrixXd& left, const Eigen::MatrixXd& right)
 {
-    if (left.rows() != right.rows() || left.cols() != right.cols())
-        return std::numeric_limits<double>::infinity();
+    if (left.rows() != right.rows() || left.cols() != right.cols() ||
+        left.size() == 0)
+        return std::numeric_limits<double>::quiet_NaN();
     double worst = 0.0;
     for (Eigen::Index row = 0; row < left.rows(); ++row) {
         for (Eigen::Index col = 0; col < left.cols(); ++col) {
-            worst = std::max(worst, std::abs(left(row, col) - right(row, col)));
+            const double diff = std::abs(left(row, col) - right(row, col));
+            if (!std::isfinite(diff))
+                return std::numeric_limits<double>::quiet_NaN();
+            if (diff > worst) worst = diff;
         }
     }
     return worst;
@@ -128,12 +139,12 @@ double maxAbsForce(const Eigen::MatrixXd& left, const Eigen::MatrixXd& right)
 
 struct FeatureScore {
     bool finite = false;
-    double max_energy_error = 0.0;
-    double max_force_error = 0.0;
-    double max_energy_oracle_error = 0.0;
-    double max_force_oracle_error = 0.0;
-    double exact_energy_oracle_error = 0.0;
-    double exact_force_oracle_error = 0.0;
+    double max_energy_error = std::numeric_limits<double>::quiet_NaN();
+    double max_force_error = std::numeric_limits<double>::quiet_NaN();
+    double max_energy_oracle_error = std::numeric_limits<double>::quiet_NaN();
+    double max_force_oracle_error = std::numeric_limits<double>::quiet_NaN();
+    double exact_energy_oracle_error = std::numeric_limits<double>::quiet_NaN();
+    double exact_force_oracle_error = std::numeric_limits<double>::quiet_NaN();
     std::string failure;
 };
 
@@ -147,7 +158,7 @@ RFFValidationPlan planRFFFeatureValidation(int n_geometries,
     plan.full_geometries = n_geometries;
     plan.cartesian_dimension = cartesian_dimension;
     plan.memory_cap_bytes = static_cast<std::int64_t>(memory_cap_bytes);
-    if (n_geometries < 0 || cartesian_dimension < 0) return plan;
+    if (n_geometries < 0 || cartesian_dimension <= 0) return plan;
 
     const int rows_per_geometry = cartesian_dimension + 1;
     const std::int64_t full_rows =
@@ -201,7 +212,7 @@ std::vector<int> rffFarthestPointOrder(const Eigen::MatrixXd& positions)
     const int count = static_cast<int>(positions.rows());
     std::vector<int> order;
     order.reserve(static_cast<std::size_t>(std::max(count, 0)));
-    if (count <= 0) return order;
+    if (count <= 0 || !positions.allFinite()) return order;
 
     std::vector<char> chosen(static_cast<std::size_t>(count), 0);
     std::vector<double> nearest(
@@ -209,6 +220,7 @@ std::vector<int> rffFarthestPointOrder(const Eigen::MatrixXd& positions)
         std::numeric_limits<double>::infinity());
     int current = 0;
     for (int placed = 0; placed < count; ++placed) {
+        if (current < 0) break;
         order.push_back(current);
         chosen[static_cast<std::size_t>(current)] = 1;
         for (int candidate = 0; candidate < count; ++candidate) {
@@ -366,13 +378,19 @@ RFFFeatureSelection GaussianProcessRegression::selectRFFFeatures(
     report.exact_energy_oracle_error = nan;
     report.exact_force_oracle_error = nan;
 
-    if (observation.R.rows() < 0 || observation.R.cols() < 0 ||
+    const bool valid_energy_vector =
+        observation.R.rows() == 0
+            ? observation.E.size() == 0
+            : (observation.E.size() == observation.R.rows() &&
+               (observation.E.rows() == 1 || observation.E.cols() == 1));
+    if (observation.R.rows() < 0 || observation.R.cols() <= 0 ||
         observation.G.rows() != observation.R.rows() ||
-        observation.G.cols() != observation.R.cols() ||
-        !(observation.E.size() == observation.R.rows())) {
+        observation.G.cols() != observation.R.cols() || !valid_energy_vector ||
+        !observation.R.allFinite() || !observation.E.allFinite() ||
+        !observation.G.allFinite()) {
         report.detail =
-            "RFF feature selection requires one energy and a matching "
-            "gradient for every geometry";
+            "RFF feature selection requires finite coordinates and one finite "
+            "energy and matching gradient for every geometry";
         return reject(std::move(report));
     }
     if (atomic_environment_model_) {

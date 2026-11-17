@@ -313,3 +313,84 @@ TEST(RFFFeatureSelection, CApiExposesAutomaticSelection)
     gpr_model_destroy(model);
     gpr_atoms_destroy(atoms);
 }
+
+TEST(RFFFeatureSelection, RefusesNonFiniteValidationPosteriorAndObservations)
+{
+    const gpr::RFFFeatureSelection empty{};
+    EXPECT_TRUE(std::isnan(empty.max_energy_error));
+    EXPECT_TRUE(std::isnan(empty.max_force_error));
+    EXPECT_TRUE(std::isnan(empty.max_energy_oracle_error));
+    EXPECT_TRUE(std::isnan(empty.max_force_oracle_error));
+    EXPECT_TRUE(std::isnan(empty.exact_energy_oracle_error));
+    EXPECT_TRUE(std::isnan(empty.exact_force_oracle_error));
+
+    const gpr::RFFValidationPlan zero_dim = gpr::planRFFFeatureValidation(4, 0);
+    EXPECT_FALSE(zero_dim.admissible);
+    EXPECT_FALSE(zero_dim.deferred);
+
+    const gpr::AtomsConfiguration conf = pairConfig();
+    gpr::GaussianProcessRegression model;
+    prepare(model, conf);
+    model.enableRFFFeatureSelection(0.0);
+
+    // Put a coincident-atom geometry at a close neighbor so farthest-point
+    // ordering places it in the hold-out split: RFFModel predicts NaN (1/r =
+    // inf, cos(inf) = NaN) while observations stay finite.
+    gpr::Observation collapsed = harmonicPair(4);
+    const std::vector<int> base_order =
+        gpr::rffFarthestPointOrder(collapsed.R);
+    ASSERT_EQ(base_order.size(), 4u);
+    gpr::Observation singular_holdout = collapsed;
+    singular_holdout.R.row(base_order.back()).setZero();
+    // Verify a coincident hold-out geometry would never be accepted via
+    // std::max(0.0, NaN) == 0.0.
+    try {
+        const gpr::RFFFeatureSelection bad =
+            model.selectRFFFeatures(singular_holdout);
+        FAIL() << "accepted non-finite posterior at D=" << bad.features
+               << " energy=" << bad.max_energy_error
+               << " force=" << bad.max_force_error;
+    } catch (const gpr::RFFFeatureSelectionError& error) {
+        EXPECT_FALSE(error.report().accepted);
+        EXPECT_EQ(error.report().features, 0);
+        EXPECT_TRUE(std::isnan(error.report().max_energy_error) ||
+                    error.report().max_energy_error >
+                        error.report().energy_tolerance);
+    }
+
+    gpr::Observation nan_energy = harmonicPair(4);
+    nan_energy.E(base_order.back(), 0) =
+        std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(
+        {
+            const auto discarded = model.selectRFFFeatures(nan_energy);
+            (void)discarded;
+        },
+        gpr::RFFFeatureSelectionError);
+
+    gpr::Observation matrix_energy = harmonicPair(4);
+    matrix_energy.E.resize(2, 2);
+    matrix_energy.E.setZero();
+    EXPECT_THROW(
+        {
+            const auto discarded = model.selectRFFFeatures(matrix_energy);
+            (void)discarded;
+        },
+        gpr::RFFFeatureSelectionError);
+
+    // Non-finite kernel constant variance makes the exact validation energy NaN
+    // while RFFModel stays finite; std::max(0.0, NaN) must not report 0 error.
+    gpr::GaussianProcessRegression nan_const;
+    prepare(nan_const, conf);
+    nan_const.getConstantCovarianceFunction().setConstSigma2(
+        std::numeric_limits<double>::quiet_NaN());
+    nan_const.enableRFFFeatureSelection(0.0);
+    EXPECT_THROW(
+        {
+            const auto discarded = nan_const.selectRFFFeatures(harmonicPair(4));
+            (void)discarded;
+        },
+        gpr::RFFFeatureSelectionError);
+    EXPECT_TRUE(std::isnan(nan_const.rffFeatureSelection().max_energy_error));
+}
+
