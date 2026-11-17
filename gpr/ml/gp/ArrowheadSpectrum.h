@@ -2,14 +2,14 @@
 // Copyright (c) gpridge developers
 // See LICENSE for details.
 
-/// Eigenpairs of an arrowhead, the one-row border of a diagonal matrix.
-///
-/// A kernel that grows by one training row at fixed hyperparameters is
-/// that border of its previous eigenbasis. The roots of the secular
-/// equation are the eigenvalues of the bordered matrix, and the
-/// eigenvectors are the corresponding rank-one formulas. A gap the
-/// symmetric backward error cannot separate is left to a full solve:
-/// clustering inside that error is where two drivers disagree.
+// Eigenpairs of an arrowhead, the one-row border of a diagonal matrix.
+//
+// A kernel that grows by one training row at fixed hyperparameters is
+// that border of its previous eigenbasis. The roots of the secular
+// equation are the eigenvalues of the bordered matrix, and the
+// eigenvectors are the corresponding rank-one formulas. A gap the
+// symmetric backward error cannot separate is left to a full solve:
+// clustering inside that error is where two drivers disagree.
 
 #ifndef GPR_ML_GP_ARROWHEAD_SPECTRUM_H_
 #define GPR_ML_GP_ARROWHEAD_SPECTRUM_H_
