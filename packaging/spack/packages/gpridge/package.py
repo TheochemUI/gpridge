@@ -171,6 +171,8 @@ class Gpridge(MesonPackage):
     # rgmin and anneal are Rust 1.88 / edition 2024. cbindgen 0.29.4 is
     # installed in the build stage; the Spack cbindgen recipe stops at 0.29.0.
     depends_on("rust@1.88:", when="+rgmin", type="build")
+    depends_on("rust@1.88:", when="+readcon", type="build")
+    depends_on("llvm+clang", when="+rgmin", type="build")
 
     # linkcell, minimage, rgmin, anneal, rgpot, readcon-core, readcon-db and
     # rgsaddle-headers are pinned Meson wraps. rgpot and readcon-core are
@@ -263,6 +265,10 @@ class Gpridge(MesonPackage):
         if env_dir and os.path.isdir(env_dir):
             return env_dir
         candidates = []
+        if self.spec.satisfies("+rgmin"):
+            candidates.extend(
+                [str(self.spec["llvm"].prefix.lib), str(self.spec["llvm"].prefix.lib64)]
+            )
         for tool in ("llvm-config", "llvm-config-18", "llvm-config-17"):
             exe = which(tool)
             if not exe:
