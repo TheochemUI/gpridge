@@ -224,24 +224,44 @@ void TileEvaluator::prepare(Eigen::Index i, Eigen::Index j)
     ht_.setZero();
     const Eigen::Index n_pairs =
         static_cast<Eigen::Index>(geometry_.pairs.size());
+    const Eigen::Index n_left = geometry_.n_conf;
+    const Eigen::Index n_right = right_.n_conf;
+    const Eigen::Index groups = gt_.rows();
+    const double* const q_left = geometry_.q.data();
+    const double* const q_right = right_.q.data();
+    const double* const g_left = geometry_.grad.data();
+    const double* const g_right = right_.grad.data();
+    double* const gt = gt_.data();
+    double* const ht = ht_.data();
     for (Eigen::Index f = 0; f < n_pairs; ++f) {
         const Pair& pair = geometry_.pairs[static_cast<std::size_t>(f)];
         const double w = weights_.inverse_square(pair.type);
-        const double d = geometry_.q(i, f) - right_.q(j, f);
-        s_t_(groupIndex(pair.type)) += w * d * d;
-        const double coef = 2.0 * w * d;
+        const double delta = q_left[i + f * n_left] - q_right[j + f * n_right];
+        const Eigen::Index group = groupIndex(pair.type);
+        s_t_(group) += w * delta * delta;
+        const double coef = 2.0 * w * delta;
         coef_(f) = coef;
         if (coef == 0.0) continue;
-        const auto gi = geometry_.grad.block(i, 3 * f, 1, 3);
-        const auto gj = right_.grad.block(j, 3 * f, 1, 3);
-        gt_.block(groupIndex(pair.type), 3 * pair.first, 1, 3) += coef * gi;
-        ht_.block(groupIndex(pair.type), 3 * pair.first, 1, 3) += coef * gj;
-        if (pair.second >= 0) {
-            gt_.block(groupIndex(pair.type), 3 * pair.second, 1, 3) -=
-                coef * gi;
-            ht_.block(groupIndex(pair.type), 3 * pair.second, 1, 3) -=
-                coef * gj;
-        }
+        // Three independent products, the same ones a 1x3 block scales by.
+        const double* const gi = g_left + i + 3 * f * n_left;
+        const double* const gj = g_right + j + 3 * f * n_right;
+        auto add_atom = [&](Eigen::Index atom, bool opposite) {
+            const Eigen::Index col = 3 * atom;
+            for (int d = 0; d < 3; ++d) {
+                const double left = coef * gi[d * n_left];
+                const double right = coef * gj[d * n_right];
+                const Eigen::Index at = group + (col + d) * groups;
+                if (!opposite) {
+                    gt[at] += left;
+                    ht[at] += right;
+                } else {
+                    gt[at] -= left;
+                    ht[at] -= right;
+                }
+            }
+        };
+        add_atom(pair.first, false);
+        if (pair.second >= 0) add_atom(pair.second, true);
     }
     g_ = gt_.colwise().sum().transpose();
     h_ = ht_.colwise().sum().transpose();

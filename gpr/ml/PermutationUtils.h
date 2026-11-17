@@ -251,27 +251,61 @@ inline EigenMatrix unpermuteMatrixRows(const EigenMatrix& input,
     return output;
 }
 
+namespace {
+
+// output(i, j) = input(row_of[i], row_of[j]), written down each column.
+// Column-major storage makes that write contiguous. The loaded values are
+// the same doubles the scalar index loop stores.
+inline EigenMatrix gatherSymmetric(const EigenMatrix& input,
+                                   const Index_t* row_of, Index_t n)
+{
+    EigenMatrix output(n, n);
+    if (n == 0) return output;
+    const double* in = input.data();
+    const Eigen::Index ld = input.rows();
+    double* out = output.data();
+    for (Index_t j = 0; j < n; ++j) {
+        const double* src =
+            in + static_cast<std::ptrdiff_t>(row_of[j]) * ld;
+        double* dst = out + static_cast<std::ptrdiff_t>(j) * n;
+        for (Index_t i = 0; i < n; ++i)
+            dst[i] = src[row_of[i]];
+    }
+    return output;
+}
+
+}  // namespace
+
 inline EigenMatrix permuteSymmetricMatrix(const EigenMatrix& input,
                                           const StructuredPermutation& p)
 {
+    const Index_t n = static_cast<Index_t>(p.perm.size());
+    if (input.rows() == n && input.cols() == n)
+        return gatherSymmetric(input, p.perm.data(), n);
     EigenMatrix output(input.rows(), input.cols());
-    for (Index_t i = 0; i < static_cast<Index_t>(p.perm.size()); ++i) {
-        for (Index_t j = 0; j < static_cast<Index_t>(p.perm.size()); ++j) {
+    for (Index_t i = 0; i < n; ++i)
+        for (Index_t j = 0; j < n; ++j)
             output(i, j) = input(p.perm[i], p.perm[j]);
-        }
-    }
     return output;
 }
 
 inline EigenMatrix unpermuteSymmetricMatrix(const EigenMatrix& input,
                                             const StructuredPermutation& p)
 {
-    EigenMatrix output(input.rows(), input.cols());
-    for (Index_t i = 0; i < static_cast<Index_t>(p.perm.size()); ++i) {
-        for (Index_t j = 0; j < static_cast<Index_t>(p.perm.size()); ++j) {
-            output(p.perm[i], p.perm[j]) = input(i, j);
-        }
+    const Index_t n = static_cast<Index_t>(p.perm.size());
+    // output(perm[i], perm[j]) = input(i, j) is output(a, b) = input(inv[a], inv[b]).
+    if (input.rows() == n && input.cols() == n) {
+        if (p.inv_perm.size() == p.perm.size())
+            return gatherSymmetric(input, p.inv_perm.data(), n);
+        std::vector<Index_t> inv(static_cast<std::size_t>(n));
+        for (Index_t i = 0; i < n; ++i)
+            inv[static_cast<std::size_t>(p.perm[i])] = i;
+        return gatherSymmetric(input, inv.data(), n);
     }
+    EigenMatrix output(input.rows(), input.cols());
+    for (Index_t i = 0; i < n; ++i)
+        for (Index_t j = 0; j < n; ++j)
+            output(p.perm[i], p.perm[j]) = input(i, j);
     return output;
 }
 

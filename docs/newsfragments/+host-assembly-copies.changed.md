@@ -1,0 +1,1 @@
+Training covariance in factor order is moved into place instead of being added to a zero matrix, and a pair-local Gram is no longer cleared before every entry is written. Symmetric permutations of that Gram read one column and write the next. The exact sum still rounds once to nearest, ties to even; bits below the round bit are tested a limb at a time.

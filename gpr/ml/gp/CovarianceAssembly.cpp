@@ -423,7 +423,10 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
     if (placement != nullptr &&
         placement->size() != static_cast<std::size_t>(n))
         return false;
-    Ktemp.setZero(n, n);
+    // Every channel of every configuration pair is written below, so the
+    // previous zero fill was overwritten in full. Skipping it leaves those
+    // stored entries unchanged.
+    Ktemp.resize(n, n);
     std::vector<Eigen::Index> derivative_parameters;
     if (covariance_derivatives != nullptr) {
         if (derivative_indices == nullptr) return false;
@@ -2390,12 +2393,9 @@ bool GaussianProcessRegression::
             /*do_reduce=*/true, /*serial_per_rank=*/false, nullptr, nullptr,
             nullptr, nullptr, nullptr, nullptr, &placement))
         return false;
-    // The same sequence as the channel-major assembly with the constant
-    // excluded, each diagonal entry moved to its factor position.
-    cov_matrix.resize(n, n);
-    cov_matrix.setZero();
-    cov_matrix.noalias() += Ktemp;
-    Ktemp.resize(0, 0);
+    // Adding this matrix to a zero matrix copies it. 0 + x is x, so the
+    // diagonal nugget below sees the same entries.
+    cov_matrix.swap(Ktemp);
     applyKernelNugget(cov_matrix, n);
     if (const_cov_fun != nullptr) {
         const double eta = kernelNuggetCoefficient(n);

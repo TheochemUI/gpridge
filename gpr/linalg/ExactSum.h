@@ -142,6 +142,9 @@ public:
     }
 
     /// The exact sum rounded once to the nearest double, ties to even.
+    /// The significand is taken from the limbs that hold it. Bits below the
+    /// round bit are tested a limb at a time, which is the same sticky bit
+    /// as walking them one by one.
     double value() const noexcept
     {
         if (nonfinite_ != 0.0 || std::isnan(nonfinite_)) return nonfinite_;
@@ -157,8 +160,10 @@ public:
         while (top >= 0 && work.limb_[top] == 0)
             --top;
         if (top < 0) return 0.0;
+        const std::uint64_t top_bits =
+            static_cast<std::uint64_t>(work.limb_[top]);
         int top_bit = 63;
-        while (!((static_cast<std::uint64_t>(work.limb_[top]) >> top_bit) & 1u))
+        while (((top_bits >> top_bit) & 1u) == 0)
             --top_bit;
         const long msb = 32L * top + top_bit;  // weight 2^(msb - kOrigin)
         const auto bit = [&](long index) -> std::uint64_t {
@@ -170,16 +175,30 @@ public:
         std::uint64_t mantissa = 0;
         long scale = 0;
         if (msb <= 52) {
-            for (long i = msb; i >= 0; --i)
-                mantissa = (mantissa << 1) | bit(i);
+            // Every bit of a value this small sits in the first two limbs.
+            mantissa = static_cast<std::uint64_t>(work.limb_[0]);
+            if (top >= 1)
+                mantissa |= static_cast<std::uint64_t>(work.limb_[1]) << 32;
             scale = -kOrigin;
         } else {
             for (long i = msb; i > msb - 53; --i)
                 mantissa = (mantissa << 1) | bit(i);
-            const std::uint64_t round_bit = bit(msb - 53);
+            const long round_index = msb - 53;
+            const std::uint64_t round_bit = bit(round_index);
             bool sticky = false;
-            for (long i = msb - 54; i >= 0 && !sticky; --i)
-                sticky = bit(i) != 0;
+            if (round_index > 0) {
+                const int round_limb = static_cast<int>(round_index >> 5);
+                const int round_pos = static_cast<int>(round_index & 31);
+                if (round_pos > 0) {
+                    const std::uint64_t low_mask =
+                        (std::uint64_t{1} << round_pos) - 1u;
+                    sticky = (static_cast<std::uint64_t>(
+                                  work.limb_[round_limb]) &
+                              low_mask) != 0;
+                }
+                for (int k = 0; k < round_limb && !sticky; ++k)
+                    sticky = work.limb_[k] != 0;
+            }
             if (round_bit && (sticky || (mantissa & 1u))) ++mantissa;
             scale = msb - 52 - kOrigin;
         }
