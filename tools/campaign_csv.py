@@ -60,17 +60,24 @@ def grab(text: str, pattern: str) -> str:
 
 
 def cpu_count(spec: str) -> int:
-    count = 0
+    intervals = []
     for part in spec.split(","):
         part = part.strip()
         if not part:
             continue
-        if "-" in part:
-            start, end = part.split("-", 1)
-            count += int(end) - int(start) + 1
-        else:
-            int(part)
-            count += 1
+        match = re.fullmatch(r"(\d+)(?:-(\d+))?", part)
+        if match is None:
+            raise ValueError(f"invalid taskset interval {part!r}")
+        start = int(match[1])
+        end = int(match[2]) if match[2] is not None else start
+        if end < start:
+            raise ValueError(f"reversed taskset interval {part!r}")
+        intervals.append((start, end))
+    count = 0
+    covered_end = -1
+    for start, end in sorted(intervals):
+        count += max(0, end - max(start, covered_end + 1) + 1)
+        covered_end = max(covered_end, end)
     if count < 1:
         raise ValueError(f"empty taskset {spec!r}")
     return count
