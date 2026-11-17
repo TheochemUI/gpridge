@@ -117,12 +117,12 @@ jobs:
         run: pixi run -e docs install-doxyhtml
 
       - uses: actions/configure-pages@v5
-        if: github.event_name != 'pull_request'
+        if: github.event.repository.visibility == 'public' && github.event_name != 'pull_request'
         with:
           enablement: true
 
       - uses: actions/upload-pages-artifact@v3
-        if: github.event_name != 'pull_request'
+        if: github.event.repository.visibility == 'public' && github.event_name != 'pull_request'
         with:
           path: docs/build
 
@@ -131,6 +131,7 @@ jobs:
     # Pages publishing is opt-in: set the DOCS_DEPLOY repository variable to
     # "true" once the repository has a Pages site to publish to.
     if: >-
+      github.event.repository.visibility == 'public' &&
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       vars.DOCS_DEPLOY == 'true'
     runs-on: ubuntu-latest
