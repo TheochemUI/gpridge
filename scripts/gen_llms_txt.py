@@ -210,7 +210,7 @@ def build_header_blocks(base_url: str, version: str, cff: dict) -> list[str]:
             f"```bash\n{install_code}\n```"
         ),
         (
-            "**Quickstart** (GP-NEB band between HCN and HNC with the built-in Lennard-Jones potential):\n\n"
+            "**Quickstart** (GP-NEB band between relaxed Lennard-Jones pentamer endpoints):\n\n"
             f"```bash\n{quickstart_code}\n```"
         ),
         f"**Citation**: {citation_line}",
@@ -405,12 +405,22 @@ def validate_outputs(
     full_text = full_path.read_text(encoding="utf-8")
     if not full_text.startswith("# GPRidge\n"):
         errors.append("llms-full.txt must start with '# GPRidge'")
-    for required in (
+    required_sections = [
         "arXiv:2611.20591",
         "Install GPRidge",
-        "Quickstart: a band from HCN to HNC",
         "Command-line reference",
-    ):
+    ]
+    quickstart = ROOT / "docs/orgmode/getting-started/quickstart.org"
+    title = re.search(
+        r"^#\+TITLE:\s*(.+)$",
+        quickstart.read_text(encoding="utf-8"),
+        flags=re.MULTILINE | re.IGNORECASE,
+    )
+    if title is None:
+        errors.append("quickstart.org must declare its page title")
+    else:
+        required_sections.append("# " + collapse_ws(title.group(1)))
+    for required in required_sections:
         if required not in full_text:
             errors.append(f"llms-full.txt missing expected section: {required!r}")
 
