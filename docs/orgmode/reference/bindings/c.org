@@ -220,7 +220,9 @@ structs; the 1.1 declarations keep their layouts and signatures, and the
 non-GP NEB entry points refuse the GP modes, which ABI 1.1 ran without
 a surrogate. =abi/gpr_optim_c.symbols=
 records every function; the suite fails when the header, that record and
-the library disagree.
+the library disagree. ABI 1.9 adds =gpr_model_set_rff_features= and
+=gpr_model_get_rff_selection=. A feature count of -1 selects D by the
+held-out rule; the NEB config struct is unchanged.
 
 ** Ownership and threads
 

@@ -1046,6 +1046,45 @@ NB_MODULE(_core, m) {
       .def_rw("atoms_config", &atmd::AtomicDimer::atoms_config,
               "Read/write access to the atomic configuration.");
 
+  // --- RFF feature selection ---
+  nb::class_<gpr::RFFFeatureSelection>(
+      m, "RFFFeatureSelection",
+      "Stored report from automatic random-feature selection.")
+      .def_ro("accepted", &gpr::RFFFeatureSelection::accepted)
+      .def_ro("deferred", &gpr::RFFFeatureSelection::deferred)
+      .def_ro("features", &gpr::RFFFeatureSelection::features)
+      .def_ro("start_features", &gpr::RFFFeatureSelection::start_features)
+      .def_ro("limit_features", &gpr::RFFFeatureSelection::limit_features)
+      .def_ro("fit_geometries", &gpr::RFFFeatureSelection::fit_geometries)
+      .def_ro("holdout_geometries", &gpr::RFFFeatureSelection::holdout_geometries)
+      .def_ro("full_geometries", &gpr::RFFFeatureSelection::full_geometries)
+      .def_ro("cartesian_dimension",
+              &gpr::RFFFeatureSelection::cartesian_dimension)
+      .def_ro("joint_rows", &gpr::RFFFeatureSelection::joint_rows)
+      .def_ro("force_tol_fraction",
+              &gpr::RFFFeatureSelection::force_tol_fraction)
+      .def_ro("force_convergence_tolerance",
+              &gpr::RFFFeatureSelection::force_convergence_tolerance)
+      .def_ro("energy_tolerance", &gpr::RFFFeatureSelection::energy_tolerance)
+      .def_ro("force_tolerance", &gpr::RFFFeatureSelection::force_tolerance)
+      .def_ro("energy_noise", &gpr::RFFFeatureSelection::energy_noise)
+      .def_ro("gradient_noise", &gpr::RFFFeatureSelection::gradient_noise)
+      .def_ro("max_energy_error", &gpr::RFFFeatureSelection::max_energy_error)
+      .def_ro("max_force_error", &gpr::RFFFeatureSelection::max_force_error)
+      .def_ro("max_energy_oracle_error",
+              &gpr::RFFFeatureSelection::max_energy_oracle_error)
+      .def_ro("max_force_oracle_error",
+              &gpr::RFFFeatureSelection::max_force_oracle_error)
+      .def_ro("exact_energy_oracle_error",
+              &gpr::RFFFeatureSelection::exact_energy_oracle_error)
+      .def_ro("exact_force_oracle_error",
+              &gpr::RFFFeatureSelection::exact_force_oracle_error)
+      .def_ro("exact_gram_bytes", &gpr::RFFFeatureSelection::exact_gram_bytes)
+      .def_ro("memory_cap_bytes", &gpr::RFFFeatureSelection::memory_cap_bytes)
+      .def_ro("full_gram_bytes", &gpr::RFFFeatureSelection::full_gram_bytes)
+      .def_ro("status", &gpr::RFFFeatureSelection::status)
+      .def_ro("detail", &gpr::RFFFeatureSelection::detail);
+
   // --- GaussianProcessRegression ---
   nb::class_<gpr::GaussianProcessRegression>(
       m, "GaussianProcessRegression",
@@ -1375,6 +1414,17 @@ NB_MODULE(_core, m) {
            "n_features"_a,
            "Set the Random Fourier Feature count for the RFF-routed mean "
            "predict path (0 disables; layered ON TOP of LAPLACE_SLICE).")
+      .def("enable_rff_feature_selection",
+           &gpr::GaussianProcessRegression::enableRFFFeatureSelection,
+           "force_tol_fraction"_a = 0.0,
+           "Select the feature count by held-out validation. A fraction of "
+           "0 derives the force tolerance from the gradient noise.")
+      .def("rff_feature_selection_auto",
+           &gpr::GaussianProcessRegression::rffFeatureSelectionAuto,
+           "True when automatic feature selection is enabled.")
+      .def("rff_feature_selection",
+           &gpr::GaussianProcessRegression::rffFeatureSelection,
+           "The stored automatic-selection report.")
       .def("set_hyperparameter_optimization_mode",
            &gpr::GaussianProcessRegression::setHyperparameterOptimizationMode,
            "mode"_a, "Select SCG (default) or INLA hyperparameter optimiser.");
@@ -1560,6 +1610,8 @@ NB_MODULE(_core, m) {
               &gpr::neb::GPNEBConfig::use_psis_deterministic)
       .def_rw("use_delta_method", &gpr::neb::GPNEBConfig::use_delta_method)
       .def_rw("rff_features", &gpr::neb::GPNEBConfig::rff_features)
+      .def_rw("rff_force_tol_fraction",
+              &gpr::neb::GPNEBConfig::rff_force_tol_fraction)
       .def_rw("disable_output_normalization",
               &gpr::neb::GPNEBConfig::disable_output_normalization)
       .def_rw("use_hssvd_solver", &gpr::neb::GPNEBConfig::use_hssvd_solver)

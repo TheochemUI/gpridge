@@ -1321,7 +1321,7 @@ function gpr_periodic_band_config_defaults() result(config)
 | Name | Value |
 |------+-------|
 | ~GPR_C_ABI_MAJOR~ | 1 |
-| ~GPR_C_ABI_MINOR~ | 8 |
+| ~GPR_C_ABI_MINOR~ | 9 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 

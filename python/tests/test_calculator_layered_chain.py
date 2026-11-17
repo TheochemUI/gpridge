@@ -212,6 +212,25 @@ def test_gpneb_config_layered_knobs_roundtrip():
     assert cfg.inner_unc_relative == 0.6
 
 
+def test_rff_feature_selection_is_opt_in():
+    from gpr_optim import GPNEBConfig, GaussianProcessRegression
+
+    model = GaussianProcessRegression()
+    assert model.rff_feature_selection_auto() is False
+    model.enable_rff_feature_selection(0.0)
+    assert model.rff_feature_selection_auto() is True
+    with pytest.raises(ValueError):
+        model.enable_rff_feature_selection(1.0)
+    model.set_rff_features_requested(0)
+    assert model.rff_feature_selection_auto() is False
+
+    config = GPNEBConfig()
+    config.rff_features = -1
+    config.rff_force_tol_fraction = 0.1
+    assert config.rff_features == -1
+    assert config.rff_force_tol_fraction == pytest.approx(0.1)
+
+
 def test_gpneb_config_omits_removed_outer_count_activation_latch():
     from gpr_optim import GPNEBConfig
 
