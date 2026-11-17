@@ -2,27 +2,40 @@
 #+AUTHOR: Theochem UI
 #+OPTIONS: toc:nil num:nil
 
-Run a complete GP-accelerated dimer saddle-point search with an ASE
-calculator in a few lines. By the end of this tutorial you will have a
-working baseline you can swap the oracle on.
+This tutorial finds a first-order saddle point with =GPDimer=, the
+GP-accelerated dimer driver, and an ASE calculator as the oracle. The
+first search uses a two-atom potential defined in the script, so it needs
+no input files or model downloads. Later sections run a surface hop with
+ASE's EMT, record the oracle calls, and replace the oracle with a
+machine-learned potential.
 
 * What you need
 
-- =gpr_optim= installed with the Python bindings enabled.
-- =ase= available in the same environment.
-- A terminal in any directory; the tutorial defines its own toy
-  calculator, no input files.
+- =gpr_optim= built with the Python bindings. From a checkout,
+  =pixi run -e python build= installs it in the pixi =python=
+  environment. Check the build with
+  =python -m gpr_optim.wheel_smoke=; it prints one line with the oracle
+  calls, energy and stop reason of a short Muller-Brown run.
+- =ase= 3.23 or newer in the same environment.
+- For [[#logging][the logging section]] only: the readcon ASE reader,
+  which provides the =readcon-con= format.
+- For [[#swap-oracle][the oracle swap]] only: the =metatomic= package and
+  a PET-MAD model file.
+
+Run the code blocks in order in one Python session; later blocks reuse
+names defined earlier. Lengths are in Å, energies in eV and forces in
+eV/Å, following ASE.
 
 * The dimer search
 
 A saddle search needs a saddle. A diatomic has one internal coordinate,
 the bond length, so its only first-order saddle is a maximum along that
 coordinate: the top of a barrier between two bound states. A bonding
-potential without a barrier (two Cu atoms with ASE's EMT, say) has none,
-and the dimer has nothing to converge to. The toy below is the smallest
-system with one: two atoms with the pair energy
-=a (r - r1)^2 (r - r2)^2=, minima at =r1= and =r2=, barrier top at their
-mean.
+potential without a barrier (two Cu atoms with ASE's EMT, for example)
+has none, and the dimer has nothing to converge to. The toy below has
+one: two atoms with the pair energy =a (r - r1)^2 (r - r2)^2=. With the
+defaults =a = 4= eV/Å^4, =r1 = 1.0= Å and =r2 = 2.0= Å, the minima are at
+1.0 and 2.0 Å and the barrier top is at 1.5 Å, 0.25 eV above them.
 
 #+begin_src python
 import numpy as np
@@ -63,18 +76,25 @@ dimer = GPDimer(atoms, oracle=oracle, gp=gp, verbose=False)
 converged = dimer.run(fmax=0.05, steps=100)
 
 separation = np.linalg.norm(dimer.atoms.positions[1] - dimer.atoms.positions[0])
-print(converged, dimer.termination_reason)
-print(f"bond length at the saddle: {separation:.3f} (barrier top at 1.5)")
+print(converged, dimer.termination_reason, dimer.oracle_calls)
+print(f"bond length at the saddle: {separation:.3f} A (barrier top at 1.5 A)")
 print(gp.n_observations)
 #+end_src
 
-=GaussianProcess= is the surrogate; =GPDimer= is the saddle search
-driver; =uncertainty="map"= picks the fast MAP predict-mean arm. The
-search converges to the barrier top in about ten oracle calls.
+=GaussianProcess= is the surrogate and =GPDimer= is the search driver.
+=uncertainty="map"= fits a single maximum a posteriori (MAP) set of
+hyperparameters. =fmax= is the force threshold in eV/Å and =steps= limits
+the outer iterations.
+
+A converged run prints =True force_converged= and the number of oracle
+calls on the first line, a bond length close to 1.500 Å on the second,
+and the number of GP observations on the third. The call and observation
+counts depend on the build and its parameters; compare them between runs
+of the same build.
 
 * A surface example: an adatom hop on a frozen slab
 
-Real searches freeze most of the system. =GPDimer= reads the
+Most searches move only part of the system. =GPDimer= reads the
 constraints on the =Atoms= object: =ase.constraints.FixAtoms= freezes
 atoms, the dimer moves only the others, and the fixed atoms come back
 with exactly the coordinates they went in with. Any other constraint
@@ -82,7 +102,9 @@ type raises a =ValueError=, because the dimer cannot honour it.
 
 Here a gold adatom sits in a hollow site of a frozen Al(100) slab with
 ASE's EMT. The hop to the neighbouring hollow passes over the bridge
-site, a first-order saddle. Start the dimer on the way to it:
+site, a first-order saddle. The neighbouring hollow is 2.86 Å away along
+x, so the bridge is 1.43 Å from the starting hollow. The dimer starts
+0.29 Å past the bridge:
 
 #+begin_src python
 import numpy as np
@@ -99,7 +121,7 @@ slab.set_constraint(FixAtoms(indices=range(len(slab) - 1)))  # all but the adato
 
 hollow = slab.positions[-1].copy()
 site_spacing = slab.cell[0, 0] / 2
-slab.positions[-1, 0] += 0.6 * site_spacing  # between the hollow and the bridge
+slab.positions[-1, 0] += 0.6 * site_spacing  # 0.1 * site_spacing past the bridge
 
 dimer = GPDimer(slab, oracle=EMT(), gp=GaussianProcess(uncertainty="map"),
                 verbose=False)
@@ -110,15 +132,16 @@ print(converged, dimer.termination_reason, dimer.oracle_calls)
 print(f"adatom {hop[0]:.2f} A from the hollow; the bridge is at {site_spacing / 2:.2f} A")
 #+end_src
 
-The search converges to the bridge site in about ten oracle calls.
+A converged run prints =True force_converged= on the first line, and on
+the second an adatom displacement close to the bridge distance of
+1.43 Å.
 
 * Reading what happened
 
-The dimer reports the production result through the driver and the
-surrogate:
+The driver and the surrogate report the result:
 
-- =dimer.atoms= -- the converged geometry. Same =ase.Atoms= shape as
-  the input.
+- =dimer.atoms= -- the final geometry, an =ase.Atoms= object with the
+  same atoms as the input.
 - =dimer.converged= -- whether the force criterion was reached at a
   first-order saddle before a limit.
 - =dimer.termination_reason= -- why the search stopped:
@@ -127,17 +150,24 @@ surrogate:
   surrogate cannot move the dimer), =measured_index_zero= (the measured
   curvatures show no negative mode at the stopping point), or
   =invalid_parameters=.
-- =dimer.oracle_calls= -- number of expensive oracle evaluations.
-- =gp.n_observations= -- number of oracle-evaluated geometries kept in
-  the GP training set.
+- =dimer.oracle_calls= -- the number of oracle evaluations.
+- =gp.n_observations= -- the number of oracle-evaluated geometries kept
+  in the GP training set.
 
 * Logging, trajectories and observers
+:PROPERTIES:
+:CUSTOM_ID: logging
+:END:
 
 =GPDimer= and =GPNEB= take the =logfile= and =trajectory= arguments of an
 ASE optimizer and offer =attach=. The search loop runs in C++, so the
 step these act on is one oracle evaluation: every geometry the true
-potential was asked about, with its energy and forces. Predictions of
-the surrogate cost nothing and are not reported.
+potential was asked about, with its energy and forces. Surrogate
+predictions are not reported.
+
+This block reuses =atoms= and =oracle= from the double-well search. It
+writes =dimer.log= and the trajectory =dimer.con= in the current
+directory:
 
 #+begin_src python
 from ase.io import read
@@ -152,38 +182,53 @@ with GPDimer(atoms, oracle=oracle, gp=GaussianProcess(uncertainty="map"),
 
 frames = read("dimer.con", index=":", format="readcon-con")
 print(dimer.nsteps, len(frames), len(energies))
-print(open("dimer.log").read().splitlines()[1])
+with open("dimer.log") as log:
+    print(log.read().splitlines()[1])
 #+end_src
 
-=logfile="-"= logs to standard output, and an open file or an
-object with a =write= method is used as given and left open. A path
-is a readcon =.con= trajectory. =attach(function,
+The first printed line gives the number of oracle evaluations, the number
+of trajectory frames and the number of observer calls. The second line is
+the first data row of the log.
+
+=logfile="-"= logs to standard output, and an open file or an object
+with a =write= method is used as given and left open. A =trajectory=
+path is written as a readcon =.con= trajectory. =attach(function,
 interval=1, *args, **kwargs)= calls =function(*args, **kwargs)= every
 =interval= oracle calls; passing an object with a =write= method instead
-(an open trajectory, say) calls =write(atoms)= with the evaluated
+(an open trajectory, for example) calls =write(atoms)= with the evaluated
 geometry. Leaving the =with= block closes the files the driver opened.
 
 * What changes if you swap the oracle
+:PROPERTIES:
+:CUSTOM_ID: swap-oracle
+:END:
 
-Replace the =EMT()= oracle with any
-=ase.calculators.calculator.Calculator= instance:
+=GPDimer= accepts any =ase.calculators.calculator.Calculator= instance as
+the oracle. This section uses the PET-MAD machine-learned potential
+through =metatomic=. From a checkout,
+=pixi run -e petmad-assets prepare-petmad-model= downloads the model to
+=bench_data/petmad/pet-mad-s-v1.5.0.pt=. Here =start= is an =ase.Atoms=
+object for your own system, placed near the saddle you want:
 
 #+begin_src python
 from metatomic.torch.ase_calculator import MetatomicCalculator
-oracle = MetatomicCalculator("pet-mad-s-v1.5.0.pt")
 
-dimer = GPDimer(atoms, oracle=oracle, gp=gp)
+petmad = MetatomicCalculator("bench_data/petmad/pet-mad-s-v1.5.0.pt")
+dimer = GPDimer(start, oracle=petmad, gp=GaussianProcess(uncertainty="map"))
 dimer.run(fmax=0.05, steps=200)
 #+end_src
 
-The dimer pattern is identical; only the oracle changes. PET-MAD is
-the published benchmark target; the surrogate keeps every PET-MAD
-evaluation as a training observation.
+The driver code is the same as for the toy potential; only the oracle
+changes. Each PET-MAD evaluation is kept as a GP training observation.
+Use a new =GaussianProcess= for each system, because its observations
+belong to the system it was trained on. The diagnostic Baker example in
+the README uses PET-MAD; the publication configurations use UMA.
 
 * Choosing an uncertainty mode
 
-Production saddle searches usually use the Laplace-slice uncertainty
-path with Delta variance and the RFF mean path:
+=GaussianProcess= also supports a Laplace-slice uncertainty path with
+Delta variance and a Random Fourier Feature (RFF) mean path. The README's
+standalone GP example and the Python usage guide use this configuration:
 
 #+begin_src python
 gp_full = GaussianProcess(
@@ -196,13 +241,13 @@ gp_full = GaussianProcess(
 )
 #+end_src
 
-This picks the slice-Laplace posterior cache (16 hyperparameter
+This selects the slice-Laplace posterior cache (16 hyperparameter
 samples), enables PSIS correction with the reproducible axial-grid
-sampler, uses the INLA-Delta variance estimator (analytical, no
-per-query sampling loop), and routes the predict-mean through a
-512-feature Random Fourier Feature approximation. Advanced code can
-still pass =chain= with a =gpr_optim.surrogate.Surrogate= object when it
-needs an exact internal configuration.
+sampler, uses the INLA-Delta variance estimator (analytical, with no
+per-query sampling loop), and computes the predicted mean through a
+512-feature RFF approximation. Code that needs an exact internal
+configuration can pass =chain= with a =gpr_optim.surrogate.Surrogate=
+object.
 
 * If something goes wrong
 
@@ -210,11 +255,12 @@ needs an exact internal configuration.
   =max_oracle_calls= true evaluations if you pass that limit, or when
   the surrogate stalls, and it returns =False= with a
   =termination_reason= that names the cause. A system without a
-  first-order saddle near the start (the two-atom EMT example above) ends
-  this way; start closer to the barrier or from a different geometry.
+  first-order saddle near the start (two Cu atoms with EMT, for example)
+  ends this way; start closer to the barrier or from a different
+  geometry.
 - =gpr_optim= raises =RuntimeError= if the oracle returns NaN forces.
-  Check that the analytical potential is being asked at finite
-  positions (the toy potential is undefined at zero separation).
+  Check that the analytical potential is evaluated at finite positions
+  (the toy potential is undefined at zero separation).
 - Errors from the compiled library derive from =gpr_optim.GPRidgeError=
   (see the [[file:../reference/bindings/python.org][Python bindings]] page), and
   still from =ValueError= or =RuntimeError=, so either kind of handler
@@ -222,9 +268,15 @@ needs an exact internal configuration.
 
 * Where to go next
 
-- =docs/orgmode/howto/add_uncertainty_arm.org= -- if you want to
-  contribute a new uncertainty arm.
-- =docs/orgmode/explanation/surrogate_loop.org= -- the math behind why
-  this works.
-- =docs/orgmode/development/design/gp_module_layout.org= -- the C++ module
-  structure if you want to step into the underlying implementation.
+- [[file:gprn_lj_pentamer.org][The first gprn band]] runs a GP-NEB band
+  from the command line.
+- [[file:pt111_morse.org][The Pt(111) Morse tutorial]] runs a periodic
+  band with =FixAtoms=.
+- [[file:../howto/python_usage.org][Python usage]] covers the
+  =GaussianProcess= calculator and the low-level bindings.
+- [[file:../explanation/surrogate_loop.org][The surrogate loop]] explains
+  the mathematics of the search.
+- [[file:../howto/add_uncertainty_arm.org][Adding an uncertainty arm]]
+  describes how to contribute a new uncertainty mode.
+- [[file:../development/design/gp_module_layout.org][The GP module layout]]
+  describes the C++ module structure.
