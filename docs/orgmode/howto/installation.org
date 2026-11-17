@@ -196,6 +196,58 @@ See [[file:eessi_overlay.org][EESSI overlay vs. the default pixi environment]]
 for the full narrative, ldd expectations, and when the overlay's
 microarch tuning actually helps.
 
+* Spack
+
+The recipe is not in the Spack builtin repository yet. Register this
+checkout, then install the develop branch. There is no release tarball,
+so the recipe carries no sha256. The commented 0.7.0 version line in
+=packaging/spack/packages/gpridge/package.py= is the slot for that
+digest. Fill it from =spack checksum= when the first tag exists.
+
+#+begin_src bash
+git clone --branch develop https://github.com/TheochemUI/gpridge.git
+cd gpridge
+spack repo add packaging/spack
+spack install gpridge@develop
+#+end_src
+
+A spec with the mpi variant links an MPI library and builds the
+ScaLAPACK backend. Meson rejects an enabled use_mpi option unless the
+linear-algebra backend is ScaLAPACK or SLATE, so the mpi variant on the
+default Eigen backend selects ScaLAPACK. Request SLATE with the slate
+value of the linalg variant together with mpi.
+
+#+begin_src bash
+spack spec gpridge
+spack spec gpridge +mpi
+spack install --test=root gpridge@develop
+spack test run gpridge
+#+end_src
+
+The default spec uses Eigen 3.4, HDF5 1.12 or newer built without MPI,
+and the OpenBLAS provider of the blas and lapack virtuals. The
+flexiblas and netlib values of the blas variant select the other
+providers. The hdf5, drivers, python, rgmin and anneal variants follow
+the Meson options of the same names. The rgmin variant needs Rust 1.88
+or newer and a libclang that bindgen can load (=LIBCLANG_PATH=). The
+=spack test run gpridge= command checks =gprd= and =gprn= with =--help=,
+then runs =gprn= on the Lennard-Jones pentamer from
+[[file:../tutorials/gprn_lj_pentamer.org][the first gprn band]].
+
+linkcell, minimage, rgmin, anneal, rgpot, readcon-core, readcon-db and
+rgsaddle-headers are not in the Spack builtin repository. Their recipes
+are under =packaging/spack/packages= and record the wrap pins, including
+the patch files those wraps apply. The gpridge package builds those pins
+during Meson configure. It does not depend on the companion recipes:
+rgpot and readcon-core are unconditional subprojects, and several wraps
+apply local patches that an installed copy would skip.
+
+Until the package is merged into
+[[https://github.com/spack/spack-packages][spack-packages]], keep the
+=spack repo add= line. The pull-request text is
+=packaging/spack/UPSTREAM_PR.md=. The software paper cited by the
+package is arXiv:2611.20591.
+
 * R and Julia
 
 =r/gpridge= and =julia/GPRidge.jl= call the C API in
