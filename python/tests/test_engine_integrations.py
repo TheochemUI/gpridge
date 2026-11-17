@@ -845,6 +845,9 @@ class _FakeContext:
         self.calls.append(("setPositions", {}))
         self.positions = positions
 
+    def computeVirtualSites(self):
+        self.calls.append(("computeVirtualSites", {}))
+
     def step(self, count):
         self.calls.append(("step", {"count": count}))
 
