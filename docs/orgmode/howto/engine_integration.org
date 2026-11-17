@@ -29,7 +29,7 @@ array. Cells contain the three lattice vectors as rows.
 
 Run the supplied two-atom spring example:
 
-#+begin_src bash
+#+begin_src bash :expect "energy_eV=0.0625"
 python -m gpr_optim.integrations.examples.harmonic_oracle
 #+end_src
 
@@ -91,7 +91,7 @@ covers every atom in the instance. Tags must fit a signed 32-bit integer.
 The following code continues a script with a configured =instance= and
 an =atomic_numbers= sequence in its atom-ID order:
 
-#+begin_src python
+#+begin_src python :eval no :why continues a script with a configured LAMMPS instance
 from gpr_optim.integrations import LammpsOracle
 
 oracle = LammpsOracle.from_instance(
@@ -123,7 +123,7 @@ Create an OpenMM =System=, =Integrator= and =Context= with the intended
 potential and initial positions. Supply the particle order as atomic
 numbers. This fragment continues that setup:
 
-#+begin_src python
+#+begin_src python :eval no :why continues a script with an OpenMM context
 from gpr_optim.integrations import OpenMMOracle
 
 with OpenMMOracle.from_context(context, atomic_numbers) as oracle:
@@ -149,7 +149,7 @@ energy in kJ/mol and forces in kJ/mol/nm. A workflow using
 [[https://manual.gromacs.org/current/onlinehelp/gmx-mdrun.html][mdrun -rerun]] must
 request force output and extract the forces alongside the energy.
 
-#+begin_src python
+#+begin_src python :eval no :why needs a GROMACS evaluator supplied by the script
 from gpr_optim.integrations import GromacsQuantityOracle
 
 oracle = GromacsQuantityOracle(
@@ -173,7 +173,7 @@ this restraint acts on the distance between atoms 1 and 2 in PLUMED's
 one-based indexing. =masses_amu= contains one mass per atom; positions and
 restraint parameters use Å and eV.
 
-#+begin_src python
+#+begin_src python :eval no :why needs a PLUMED kernel and an oracle from the script
 from gpr_optim.integrations import PlumedBias
 
 with PlumedBias.from_input(
