@@ -2,6 +2,7 @@
 
 import inspect
 import math
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -24,6 +25,7 @@ from gpr_optim.instanton.spectral.spectral import (
     solve_instanton,
 )
 
+ROOT = Path(__file__).resolve().parents[2]
 BETA = 9.0
 # Cosine orbit of V = -x^2/2 + x^4/4 at beta = 9, from solve_instanton.
 ORBIT = np.array([[0.0], [0.842444618], [0.0], [-0.0337306215], [0.0], [1.40922256e-3]])
