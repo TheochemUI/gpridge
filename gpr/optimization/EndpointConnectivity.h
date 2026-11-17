@@ -1217,22 +1217,29 @@ EndpointConnectivityReport reportEndpointConnectivity(
     // the search, so only a Hessian this walk measures is reported here.
     const auto note_measured_index = [&](const Eigen::MatrixXd& raw) {
         if (axis_stencil_held) return;
-        const auto index = analyzeStencilIndex(raw, saddle, masses);
-        if (!index.valid) return;
+        const auto decision = decideMeasuredIndex(
+            raw, saddle, masses, hessian_step,
+            [&](const Eigen::MatrixXd& points) {
+                Eigen::MatrixXd rows(points.cols(), points.rows());
+                for (Eigen::Index i = 0; i < points.cols(); ++i) {
+                    double energy = 0.0;
+                    Eigen::VectorXd gradient(points.rows());
+                    if (!state.oracle(points.col(i), energy, gradient)) {
+                        rows.resize(0, 0);
+                        return rows;
+                    }
+                    rows.row(i) = gradient.transpose();
+                }
+                return rows;
+            });
+        if (!std::isfinite(decision.resolution)) return;
         report.measured_index = true;
-        report.index_resolution = index.resolution;
+        report.index_resolution = decision.resolution;
         report.index_calls = report.calls_saddle;
-        report.index_negative = 0;
-        report.index_unresolved = 0;
-        for (Eigen::Index i = 0; i < index.curvatures.size(); ++i) {
-            const double value = index.curvatures(i);
-            if (value < -index.resolution) ++report.index_negative;
-            else if (!(value > index.resolution))
-                ++report.index_unresolved;
-        }
-        report.index_first_order =
-            report.index_negative == 1 && report.index_unresolved == 0;
-        report.index_higher_order = report.index_negative > 1;
+        report.index_negative = decision.negative;
+        report.index_unresolved = decision.unresolved;
+        report.index_first_order = decision.first_order;
+        report.index_higher_order = decision.higher_order;
     };
     EndpointSpectrum saddle_spectrum;
     bool model_mode = false;
