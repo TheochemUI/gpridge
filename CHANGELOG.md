@@ -60,6 +60,11 @@ The C++ library dates from June 2020. The oldest entry below is 0.2.0
   `bench/instanton_gp/run10_case.py` certifies ln κ of malonaldehyde with GFN2-xTB at 100 K against the error budget of a half-ring bead instanton (`bench/instanton_gp/reference_ladder.py`).
   The wheel installs the instanton package and its bead and spectral subpackages.
 
+- C ABI 1.11 adds `gpr_model_train_checked`, `gpr_model_update_checked`, `gpr_model_predict_checked`, `gpr_model_predict_variance_checked`, `gpr_model_predict_full_checked` and `gpr_model_predict_batch_checked`. Each takes the length of every caller buffer and returns `GPR_ERR_INVALID_ARG`, naming the buffer, for one that is too short; no existing declaration or struct layout changes. The `ForceFn` third argument, `gpr_force_fn` and the Fortran `gpr_force_interface` call it `energy_noise_rms`, which is what it always held (a standard deviation, not a variance).
+- Production Scheme II CUDA launch sizes can be compared with Kernel Tuner while checking every result against the CPU reference. The GPU and performance guides distinguish oracle offload, matrix products, dense solves and approximate GP inference.
+- Added a public development quick reference, `codemeta.json` generated from `CITATION.cff` via `cffconvert`, build-time `llms.txt` and `llms-full.txt` generation, `robots.txt`, OpenGraph and Twitter card metadata with a `1200x630` social card rendered from `assets/branding/gpridge-saddle-logo.svg`, `schema.org` `SoftwareSourceCode` JSON-LD on the documentation index, and completed package metadata across `pyproject.toml`, Meson/`pkg-config`, `fpm.toml`, `Cargo.toml`, `Project.toml`, and `r/gpridge/DESCRIPTION`.
+- The native EasyBuild recipe supports the cuSOLVER backend with a CUDA runtime module and an allocation-local CUDA cache.
+
 ### Developer
 
 - The internally threaded Rust test suite runs alone with optimization level 3, debug assertions and overflow checks enabled. Its complete case set and 900-second allowance are retained.
@@ -74,12 +79,15 @@ The C++ library dates from June 2020. The oldest entry below is 0.2.0
 - The Fortran Muller-Brown example and the Fortran search and handle ownership tests no longer leak under LeakSanitizer.
   gfortran does not finalize a function result that a defined assignment copies into an array, so the ownership test now assigns the `AtomsConfig` constructor result to a scalar first.
 - The project version comes from the `version` line of `project()` in `meson.build`.
-  `scripts/check_version_sot.py --write` copies it into `pixi.toml`, `towncrier.toml`, `CMakeLists.txt` and the Doxygen project number.
+  `scripts/check_version_sot.py --write` copies it into `pixi.toml`, `towncrier.toml` and the Doxygen project number.
   Python packages read the version dynamically through meson-python.
   A new CI job fails when one of these copies, the `CITATION.cff` version or the `.zenodo.json` version disagrees with `meson.build`, or when another file carries a copy of the version.
 - `test_kernel_properties` compares the derivative blocks of the squared-exponential, Matérn 5/2 and Sexpat kernels with finite differences.
   `-Dwith_fuzzers=true` builds a libFuzzer target with Clang for each configuration file format, `.toml` and Cap'n Proto.
   A Python test compares the dense GP posterior with scikit-learn and the HS-SVD posterior with the dense one, and a CI job runs the kernel and parser tests and both fuzzers under AddressSanitizer and UndefinedBehaviorSanitizer.
+
+- Every code block of the tutorials and how-to pages is run by `scripts/run_doc_examples.py`: shell, Python, C, C++ and Fortran blocks under the meson suite `docs` and pytest, with the checked output stated in the block header. A block that cannot run in CI says why (`:eval no :why`, `:needs-env`, `:needs-bin`), and `docs_example_lint` fails on a block with neither. The docs workflow also runs the reference generators in check mode and a coverage check of the C API symbols against the reference page.
+- An installed-package benchmark measures complete C++ GP fits, mean predictions and variances on deterministic energy-and-gradient observations, retaining numerical outputs, individual timings and optimizer status for backend comparisons.
 
 ### Changed
 
@@ -110,6 +118,9 @@ The C++ library dates from June 2020. The oldest entry below is 0.2.0
   `gprd` prints the stencil that certified the reported midpoint on its own
   `Oracle calls (certificate)` line, apart from `Oracle calls (dimer total)`.
 - `solve_cbe` and `solve_instanton` take `kappa_tol`, `fluctuation_samples` (a fixed Hill image count, the previous behaviour) and `max_fluctuation_samples`, and return `fluctuation_samples`, `fluctuation_error` and the ladder under `fluctuation`. `kappa_from_w` takes `modes`, default N // 4, which is the previous 64 at 256 images. `GFN2` takes `accuracy`, and `gfn2.scf_accuracy` derives it from the kappa tolerance; `bench/instanton_gp/malo_case.py` uses both by default.
+
+- The documentation follows the Diataxis split: getting started, tutorials, how-to guides, reference and explanation. The `gprn` and `gprd` flag tables, the TOML key list and the Fortran module reference are generated from the sources and checked in CI, the C and C++ APIs come from Doxygen, and the Python API comes from autoapi. Install routes state their prerequisites, the quickstart uses relaxed Lennard-Jones pentamer endpoints, and the pages that described `gprn` flags, GP-NEB options, the C API and the ASE and eOn interfaces were corrected against the sources.
+- Automatic random-feature selection is opt-in (`rff_features = "auto"`, `--rff-features auto`, or C `gpr_model_set_rff_features(model, -1, fraction)`). The count doubles from 1 up to the twice-overdetermined guard until the held-out random-feature posterior matches the exact GP to a fraction of the 0.0514221 eV/Å force tolerance. The default fraction is the gradient-noise standard deviation over that tolerance, so the approximation cannot move a converged decision outside the band the noise already blurs. The exact validation Gram stays under 256 MiB. A count that misses the tolerance is reported and refused. The default remains off, and the C API adds the two calls without changing an existing struct.
 
 ### Fixed
 
@@ -207,6 +218,28 @@ The C++ library dates from June 2020. The oldest entry below is 0.2.0
 - A Morse, xtb, tblite, uma or lj setting loaded from TOML is the PotentialConfig arm of that name, and rgpot receives that arm.
 - gprn again loads a platinum `potential.toml` whose `[oracle.parameters.morse]` table sets `de`, `a`, `re` and `cutoff`, and evaluates that Morse potential.
 
+- Python bindings and the C and Fortran surfaces: `logfile` takes an `os.PathLike`; `verbose=False` and `report_level=0` silence the dimer's `std::clog` progress report; `use_idpp=False` now seeds a linear band where the session builds the path, and an IDPP-family `path_method` with `use_idpp=False` raises `ValueError`; `NEBPath.image`, `neb_force`, `tangent_at` and `GPNEBResult.image_positions` raise `IndexError` for an index out of range (a bad `image_positions` index used to crash the process); a wrongly typed parameter-dict value raises `InvalidArgumentError` naming the key instead of `InternalError: std::bad_cast`; `actdist_fro` keeps its fraction when set from Python, and `default_parameters()` and `canonical_dimer_parameters()` report the 30.3 the engine uses instead of truncating it to 30 (it only matters for frozen atoms between 30 and 30.3 Angstrom from a moving atom); `convergence_force_norm` is a parameter key and a `GPDimer` argument; `from_rgpot(None)` raises `NullHandleError`; `gp_neb` and `gpNEB` with `GP_AIE` or `GP_OIE` and no `gp_setup` throw instead of running without a Gaussian process; the Fortran `GPModel` wrappers take assumed-shape arrays and refuse a buffer shorter than the call needs with `GPR_ERR_INVALID_ARG`.
+- A dimer force stop counts as converged only after a Cartesian index stencil at the stopped midpoint measures exactly one negative mode. This uses the existing certificate and its default stencil step. A stop that is not certified, such as the zero-force plateau of a Cu2 EMT dimer beyond the cutoff, ends unconverged with the new stop reason `uncertified_force_stop` (`GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP`). The stencil's calls are reported as `n_certificate_calls`, and `GPDimer.oracle_calls` includes them. `gpr_dimer_report_t.certificate_step = 0` now selects the library step. OCI-NEB keeps its band certificate. gprd without `--force-stop-certificate` now runs the dimer's own stencil and prints `Converged: no` for an uncertified force stop; with the flag or `--oracle-stencil`, gprd's certificate decides and `Converged:` reports that certificate. The dimer's `max_oracle_calls` is checked before every oracle call and is never exceeded. A search stopped by the budget reports the best midpoint it measured.
+- The environment executor header resolves its batch type correctly when cuSOLVER's backend details namespace is present.
+- The cuSOLVER backend records Cholesky and triangular-solve wall times, including device transfers, in the GP phase timers. Matrix-inverse construction contributes to the solve time.
+- Documentation shell examples use the Python interpreter selected by `--python`, including its virtual environment. Example subprocesses release their pipe handles when a page finishes.
+- Failed documentation examples print bounded tails of redirected logs before their temporary directories are removed.
+- HPC benchmarks use the installed optimizer API and library thread controls, time independent complete MAP fits, and expose production ARD and model-averaging searches with covariance callbacks. Callback failures propagate as exceptions across parallel searches.
+- `gpr_minimize` and `gp_minimize` report convergence only when the oracle gradient norm at the returned point is below `conv_tol`. A small GP-predicted gradient now only proposes the stop. `x_final`, `E_final` and `G_final` are always an oracle evaluation, the best one measured when the run does not converge. `max_oracle_calls` is checked before every oracle call and is never exceeded.
+- The documentation text index describes the Lennard-Jones pentamer quickstart and validates its heading against the source page title.
+- The command-line quickstart uses prepared Lennard-Jones pentamer endpoints and checks convergence and the IRC certificate on the matching potential.
+- Rank-invariance integration searches use separate output directories for independent processes, preventing concurrent serial searches from sharing observation archives.
+- The workstation batch runners resolve their source checkout from the Slurm submission directory or `GPRIDGE_ROOT`, and write logs in the submission directory. They support Slurm's spooled script location and submission from a checkout subdirectory.
+- The Morse test reference uses the closed-form Morse expression; third-party project notices are recorded in `THIRD_PARTY_NOTICES.md`.
+
+### Deprecated
+
+- `AtomicDimer.get_final_force_at_mid_point()` returned the gradient, not a force. Use `get_final_gradient_at_mid_point()`; the old name returns the same values and emits a `DeprecationWarning`. In C++, `AtomicDimer::getFinalForceAtMidPoint()` is `[[deprecated]]` in favour of `getFinalGradientAtMidPoint()`.
+
+### Removed
+
+- `PotentialWrapper::from_rpc_client` and the `PotClient` forward declaration: the factory was declared and never defined, so a call failed at link time. The `_core` module no longer declares `Py_MOD_GIL_NOT_USED`, so a free-threaded interpreter turns the GIL back on when it imports it; the module had no synchronisation to back the declaration.
+- Unsupported root CMake and Nix build entry points are removed. Meson builds remain supported, including the installed CMake package for downstream consumers.
 
 ## [0.6.0](https://github.com/TheochemUI/gpridge/tree/v0.6.0) - 2026-11-01
 
