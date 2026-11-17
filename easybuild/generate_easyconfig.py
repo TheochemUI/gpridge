@@ -145,7 +145,9 @@ def render_recipe(
     for marker, value in replacements.items():
         template = template.replace(marker, value)
     if easyblock == "EB_gpridge":
-        template = template.replace("easyblock = 'MesonNinja'", "easyblock = 'EB_gpridge'")
+        template = template.replace(
+            "easyblock = 'MesonNinja'", "easyblock = 'EB_gpridge'"
+        )
         template += "\npython_bindings = False\ntest_num_processes = 4\n"
     return template
 
