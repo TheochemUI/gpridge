@@ -40,7 +40,8 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
                                         int n_pairtypes) const
 {
     if (y.size() == 0 || !y.allFinite() || n_pairtypes <= 0) {
-        throw std::invalid_argument("ARD search needs finite targets and positive dimensions");
+        throw std::invalid_argument(
+            "ARD search needs finite targets and positive dimensions");
     }
     std::exception_ptr failure;
     ARDSearchResult best;
@@ -86,8 +87,10 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
 
                 try {
                     EigenMatrix K = kernel_builder({ls}, noise);
-                    if (K.rows() != y.size() || K.cols() != y.size() || !K.allFinite()) {
-                        throw std::invalid_argument("kernel matrix must match the finite targets");
+                    if (K.rows() != y.size() || K.cols() != y.size() ||
+                        !K.allFinite()) {
+                        throw std::invalid_argument(
+                            "kernel matrix must match the finite targets");
                     }
                     Eigen::SelfAdjointEigenSolver<EigenMatrix> solver(K);
 
@@ -101,7 +104,8 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
                         local_best.best_likelihood = ll;
                         local_best.best_lengthscales = {ls};
                         local_best.best_noise = noise;
-                        local_best.best_prefactor = fl.analyticalPrefactor(noise);
+                        local_best.best_prefactor =
+                            fl.analyticalPrefactor(noise);
                     }
                 } catch (...) {
 #ifdef USE_OPENMP
@@ -151,8 +155,10 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
 
                 try {
                     EigenMatrix K = kernel_builder({ls1, ls2}, noise);
-                    if (K.rows() != y.size() || K.cols() != y.size() || !K.allFinite()) {
-                        throw std::invalid_argument("kernel matrix must match the finite targets");
+                    if (K.rows() != y.size() || K.cols() != y.size() ||
+                        !K.allFinite()) {
+                        throw std::invalid_argument(
+                            "kernel matrix must match the finite targets");
                     }
                     Eigen::SelfAdjointEigenSolver<EigenMatrix> solver(K);
 
@@ -166,7 +172,8 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
                         local_best.best_likelihood = ll;
                         local_best.best_lengthscales = {ls1, ls2};
                         local_best.best_noise = noise;
-                        local_best.best_prefactor = fl.analyticalPrefactor(noise);
+                        local_best.best_prefactor =
+                            fl.analyticalPrefactor(noise);
                     }
                 } catch (...) {
 #ifdef USE_OPENMP
@@ -216,8 +223,10 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
 
                 try {
                     EigenMatrix K = kernel_builder(ls_vec, noise);
-                    if (K.rows() != y.size() || K.cols() != y.size() || !K.allFinite()) {
-                        throw std::invalid_argument("kernel matrix must match the finite targets");
+                    if (K.rows() != y.size() || K.cols() != y.size() ||
+                        !K.allFinite()) {
+                        throw std::invalid_argument(
+                            "kernel matrix must match the finite targets");
                     }
                     Eigen::SelfAdjointEigenSolver<EigenMatrix> solver(K);
 
@@ -231,7 +240,8 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
                         local_best.best_likelihood = ll;
                         local_best.best_lengthscales = ls_vec;
                         local_best.best_noise = noise;
-                        local_best.best_prefactor = fl.analyticalPrefactor(noise);
+                        local_best.best_prefactor =
+                            fl.analyticalPrefactor(noise);
                     }
                 } catch (...) {
 #ifdef USE_OPENMP

@@ -52,7 +52,8 @@ void BayesianModelAveraging::fit(const Eigen::VectorXd& y,
                                  double tp_a, double tp_b)
 {
     if (grid_params_.empty() || y.size() == 0 || !y.allFinite()) {
-        throw std::invalid_argument("model averaging needs a grid and finite targets");
+        throw std::invalid_argument(
+            "model averaging needs a grid and finite targets");
     }
     weights_.clear();
     std::exception_ptr failure;
@@ -71,8 +72,10 @@ void BayesianModelAveraging::fit(const Eigen::VectorXd& y,
 
             auto [K_XX, K_cross, k_diag] = kernel_builder(ls, noise_var);
 
-            if (K_XX.rows() != y.size() || K_XX.cols() != y.size() || !K_XX.allFinite()) {
-                throw std::invalid_argument("kernel matrix must match the finite targets");
+            if (K_XX.rows() != y.size() || K_XX.cols() != y.size() ||
+                !K_XX.allFinite()) {
+                throw std::invalid_argument(
+                    "kernel matrix must match the finite targets");
             }
 
             // Eigendecompose
@@ -120,7 +123,8 @@ BMAPrediction BayesianModelAveraging::predict(
 {
     if (weights_.empty() || weights_.size() != grid_params_.size() ||
         y.size() == 0 || !y.allFinite()) {
-        throw std::invalid_argument("model averaging needs a successful fit and finite targets");
+        throw std::invalid_argument(
+            "model averaging needs a successful fit and finite targets");
     }
     BMAPrediction result;
     bool first = true;
@@ -141,7 +145,8 @@ BMAPrediction BayesianModelAveraging::predict(
         if (K_XX.rows() != y.size() || K_XX.cols() != y.size() ||
             K_cross.cols() != y.size() || k_diag.size() != K_cross.rows() ||
             !K_XX.allFinite() || !K_cross.allFinite() || !k_diag.allFinite()) {
-            throw std::invalid_argument("invalid model averaging prediction covariance");
+            throw std::invalid_argument(
+                "invalid model averaging prediction covariance");
         }
 
         // Add noise to K_XX
