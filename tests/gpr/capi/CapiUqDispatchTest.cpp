@@ -386,7 +386,7 @@ TEST(CapiUqDispatch, KappaMaxHelpDoesNotClaimZeroDisablesCap)
     EXPECT_EQ(docs.find("0 disables the cap"), std::string::npos);
     EXPECT_NE(docs.find("principledKappaMaxDefault"), std::string::npos);
     EXPECT_NE(
-        docs.find("`--principled-nugget false` turns the nugget and cap off"),
+        docs.find("`--principled-nugget` false turns the nugget and cap off"),
         std::string::npos);
 }
 
