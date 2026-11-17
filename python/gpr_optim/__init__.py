@@ -143,6 +143,7 @@ try:
         neb_sidpp_path,
         set_linalg_mode,
         set_linalg_threads,
+        pair_distance_matrix,
         set_training_product,
         training_product_configured,
     )
@@ -271,6 +272,7 @@ __all__ = [
     "set_linalg_mode",
     "linalg_mode",
     "set_linalg_threads",
+    "pair_distance_matrix",
     "set_training_product",
     "training_product_configured",
     "check_model_package",

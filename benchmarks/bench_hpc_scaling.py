@@ -353,9 +353,7 @@ class TimeDistanceComputation:
 
     def time_dist_at(self, n_obs, n_atoms):
         """Time dist_at computation."""
-        dist = gpr_optim.Distance()
-        result = np.zeros((self.n_obs, self.n_obs))
-        dist.dist_at(self.R, self.R, self.cfg, self.lengthscale, result)
+        gpr_optim.pair_distance_matrix(self.R, self.R, self.cfg, self.lengthscale)
 
 
 class TrackDistanceScaling:
@@ -394,11 +392,8 @@ class TrackDistanceScaling:
         """Track time per observation pair (n^2 scaling check)."""
         import time
 
-        dist = gpr_optim.Distance()
-        result = np.zeros((self.n_obs, self.n_obs))
-
         start = time.perf_counter()
-        dist.dist_at(self.R, self.R, self.cfg, self.lengthscale, result)
+        gpr_optim.pair_distance_matrix(self.R, self.R, self.cfg, self.lengthscale)
         elapsed = time.perf_counter() - start
 
         n_pairs = self.n_obs * self.n_obs
