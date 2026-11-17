@@ -31,7 +31,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 - Groups appear in the order in which `gprn --help` prints them. Argument placeholders are shown in angle brackets here; `--help` prints some of them without brackets.
 - Type: `bool`, `int` (a C++ `int` or `long`), `float` (a C++ `double`), `string`, `path`, `choice` (one of the listed words) or `flag` (takes no value).
 - Default: the initialiser of the `CliArgs` member that the flag sets, checked against the `Default X` sentence of the help text. `unset` means the member has no initial value (`nullptr` or an empty string) and the driver derives the behaviour, as the description states. When `--config run.toml` is given, the file replaces these defaults before the command line is read, so a flag on the command line wins over the file.
-- Boolean flags take a value. `true`, `1`, `yes` and `on` mean true and any other value means false. A bare `--flag` with no value is a parse error (`argument required for option`, exit status 1). Omitting a boolean flag keeps its default.
+- Boolean flags take a value. `true`, `1`, `yes` and `on` mean true; `false`, `0`, `no` and `off` mean false. Any other value is an error. A bare `--flag` with no value is a parse error (`argument required for option`, exit status 1). Omitting a boolean flag keeps its default.
 - Flags that take no value: `--no-three-phase-picker`, `--no-seed-full-chain`, `--radius-only`, `--evict-frozen`, `--no-prune`, `--list-potentials`, `--no-trace-band-history`, `--verbose`, `--quiet`, `--dump-cli-args`, `--help`. The `--no-*` flags and `--radius-only` set one `CliArgs` field to false; `--quiet` and `--verbose` cancel each other.
 - An unrecognised flag is an error that exits with status 1.
 
@@ -88,7 +88,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--linalg-threads <N>` | int | `1` | Dense linear-algebra threads (Eigen, OpenBLAS, OpenMP). |
-| `--linalg-mode <reproducible\|library>` | choice | `reproducible` | Distributed factorization: reproducible runs the tile-ordered kernels (same bits at every rank and thread count), library calls the ScaLAPACK/SLATE routines with threaded BLAS. |
+| `--linalg-mode <reproducible\|library>` | choice | `reproducible` | Distributed factorization: reproducible runs the tile-ordered kernels (same bits at every rank and thread count), library calls the ScaLAPACK/SLATE routines. In-process Eigen and BLAS products remain single-threaded in both modes. |
 | `--oracle-batch-chunk <K>` | int | `0` | Oracle points per batch chunk shared out over the MPI ranks: 0 evaluates every point a rank owns in one call, K cuts a step into contiguous chunks of K. |
 | `--kernel-threads <N>` | int | `1` | Independent kernel-block threads per MPI rank. Requires linalg-threads 1. |
 | `--environment-gpu-library <PATH>` | path | unset | stdpar GPU library for environment GP fitting and prediction. |
@@ -112,7 +112,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--trust-adaptive-floor <f>` | float | `0.25` | Adaptive trust radius floor. |
 | `--trust-t-min <t>` | float | `0.15` | Minimum trust radius. |
 | `--trust-delta-explore <d>` | float | `0.35` | Exploration delta for the trust controller. |
-| `--trust-half-life <N>` | int | `50` | Trust radius decay half-life in outer iterations. |
+| `--trust-half-life <N>` | int | `50` | Trust radius decay half-life in appended training rows. |
 | `--trust-ratio-at-limit <r>` | float | `0.4` | Trust ratio threshold at the radius limit. |
 | `--inner-unc-relative <r>` | float | `0.0` | Relative variance halt threshold for inner relaxation. |
 | `--unc-convergence <u>` | float | `-1.0` | Uncertainty convergence override; negative keeps the engine default. |
@@ -123,8 +123,8 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--inner-conv-tol <tol>` | float | `-1.0` | Inner relaxation convergence tolerance override; negative keeps the engine default. |
 | `--gp-tol-divisor <d>` | float | `-1.0` | Divisor applied to the GP convergence tolerance; negative keeps the engine default. |
 | `--num-bigiter-initparam <N>` | int | `-1` | Outer-iteration count before reinitializing hyperparameters; negative keeps the engine default. |
-| `--use-prune <bool>` | bool | `false` | Enable training-point pruning (opt-in). |
-| `--no-prune` | flag | off | Force `--use-prune` off without taking a value. |
+| `--use-prune <bool>` | bool | `false` | Deprecated and ignored; use `--gp-adaptive-prune` for a bounded active set. Emits a warning. |
+| `--no-prune` | flag | off | Deprecated compatibility spelling; emits a warning and has no effect. |
 | `--variance-accept-tau <tau>` | float | `0.0` | Absolute variance-acceptance threshold. |
 | `--variance-accept-tau-relative <tau>` | float | `-1.0` | Relative variance-acceptance threshold; negative keeps the OCINEBConfig default. |
 | `--imspe-refit-skip-relative-tol <tol>` | float | `0.0` | Skip an IMSPE-triggered refit below this relative tolerance. |
@@ -189,7 +189,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--gp-local-tier <bool>` | bool | `false` | Run the per-image local tier under the classic joint profiles: each interior image predicts from its own model of its k nearest rows, and the global model is promoted to a prior-mean-aware random-feature regulariser once every interior image is local, so the exact global model stops growing with the training set. |
-| `--acquisition <name>` | string | `tpe` | One of ucb, imspe, ei, max_variance, thompson, priorityCascade (or priority_cascade), tpe, psbax. Unknown values exit with an error. |
+| `--acquisition <name>` | string | `tpe` | One of ucb, imspe, ei, max_variance, max_force, thompson, priorityCascade (or priority_cascade), tpe, psbax. Unknown values exit with an error. |
 | `--predict-sum <compensated\|scheme1\|scheme2\|kernel_float>` | choice | `compensated` | Predict product. compensated sums each TwoProductFMA expansion and rounds once, and is the default. scheme1 is Ozaki Scheme I, scheme2 is Ozaki Scheme II, and kernel_float is the Scheme II product formed with kernel_float vectors. |
 | `--gp-variance-convention <latent\|predictive>` | choice | `latent` | Reported posterior variance: latent (nugget-free, every backend agrees) or predictive (classic get_variance.m, nugget included). |
 | `--uncertainty-mode <mode>` | string | `map` | One of map, laplace, laplace-slice (or laplace_slice), eb, svgd, bma. Default map when unset. Unknown non-null values exit with an error. |
@@ -349,7 +349,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 `--list-potentials` prints the rgpot backends compiled into the executable and their build requirements.
 A compiled backend can still need an external calculator library or a model file.
 `--potential-config` takes a Cap'n Proto `PotentialConfig` message; a TOML file carries the same message under `[oracle]`, see {doc}`/reference/config_keys`.
-The defaults differ between the drivers: `--potential` is `lj` in `gprn` and `xtb` in {doc}`gprd </reference/cli_reference_gprd>`.
+Both drivers default `--potential` to the built-in Lennard-Jones oracle (`lj`). Production calculations should still pass the potential explicitly.
 
 When `--potential nwchem` is selected, both drivers set `--gp-hssvd-dual-lapack-rrr` to `false` after parsing, because `libnwchemc` exports LAPACK symbols that clash with the dual-RRR eigensolve.
 
@@ -359,10 +359,10 @@ When `--potential nwchem` is selected, both drivers set `--gp-hssvd-dual-lapack-
 | --- | --- | --- | --- |
 | `--output <path.h5>` | path | `gpr_neb_out.h5` | HDF5 output path. |
 | `--con-output <neb.con>` | path | unset | Same file as `--write-con`. |
-| `--write-con <neb.con>` | path | unset | Write a multi-frame readcon spec-v2 file with per-image energy and neb_band/neb_bead metadata. |
+| `--write-con <neb.con>` | path | unset | Write a multi-frame readcon spec-v3 file with per-image energy and neb_band/neb_bead metadata. |
 | `--oracle-stencil <measurements.json>` | path | unset | Measure a full Cartesian validation stencil on MPI ranks at the final saddle and retain energies and gradients. |
 | `--oracle-stencil-step <Angstrom>` | float | `0.01` | Central-difference displacement for the validation stencil. |
-| `--trace-band-history <bool>` | bool | `false` | Record a per-outer-iteration band trace into the HDF5 /trace group and, when `--write-con` is also given, into the con-v2 trace file. |
+| `--trace-band-history <bool>` | bool | `false` | Record a per-outer-iteration band trace into the HDF5 /trace group and, when `--write-con` is also given, into the spec-v3 trace file. |
 | `--no-trace-band-history` | flag | off | Force `--trace-band-history` off without taking a value. |
 | `--trace-con <neb_trace.con>` | path | unset | Trace output path when `--trace-band-history` is set. |
 | `--gp-report-level <N>` | int | `0` | GP fit reporting verbosity: 0 quiet, 1 warnings, 2 fit summaries, 3 deep internals. |

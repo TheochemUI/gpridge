@@ -38,7 +38,7 @@ except ImportError:
         file=sys.stderr,
     )
     print(
-        "Please generate it first by running: capnp compile -o python gpr_dimer.capnp",
+        "Please generate it first by running: capnp compile -o python gprd_params.capnp",
         file=sys.stderr,
     )
     sys.exit(1)
@@ -177,7 +177,12 @@ def populate_message_from_toml(config: Dict[str, Any]) -> schema.InputParameters
         params.gpr.profileEnergySplit = cfg.get("profileEnergySplit", False)
         params.gpr.profileGradientSplit = cfg.get("profileGradientSplit", False)
         params.gpr.logTrainingGeometry = cfg.get("logTrainingGeometry", False)
-        params.gpr.logRankBlockCholesky = cfg.get("logRankBlockCholesky", False)
+        if cfg.get("logRankBlockCholesky", False):
+            logging.warning(
+                "logRankBlockCholesky is deprecated and ignored; "
+                "rank-block Cholesky logging was removed"
+            )
+        params.gpr.logRankBlockCholesky = False
         if "prior" in cfg:
             params.gpr.prior.mu = cfg["prior"].get("mu", 0.0)
             params.gpr.prior.nu = cfg["prior"].get("nu", 0.0)
