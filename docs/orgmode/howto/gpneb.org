@@ -504,7 +504,9 @@ Use =--rff-features N= with =--nebmode gp_oie= to select the RFF BLR
 surrogate path that consumes the CUTLASS GEMM backend. Multi-rank runs
 use CUTLASS only when each shared-memory MPI rank has a visible CUDA
 device; oversubscribed ranks use the existing Eigen/BLAS path instead of
-replicating ranks onto one GPU. For PET-MAD-style production checks, keep
-the RFF feature count in the profiled range (=512= or larger); small
-counts such as =64= are backend smoke settings, not reliable surrogate
-settings.
+replicating ranks onto one GPU. A fixed feature count is an empirical
+performance setting, not an error guarantee. In particular, =512= is a
+profiled backend setting rather than a generally reliable floor.
+The [[file:../development/design/rff_error_bound_feasibility.org][RFF error-bound feasibility note]] derives the kernel, derivative, and
+posterior bounds and explains why the inverse-distance force kernel has
+no usable data-independent automatic count under the current API.

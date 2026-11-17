@@ -1,0 +1,303 @@
+#+TITLE: RFF error-bound and bounded-exact feasibility
+#+OPTIONS: toc:t todo:nil num:t author:nil title:nil
+
+* Decision
+
+An automatic random-feature count was not added.  For the kernel used by
+=RFFModel=, the requested inputs are insufficient for a finite Cartesian
+force bound, and adding the missing geometric assumption produces a
+feature count many orders of magnitude beyond both the training design and
+available memory.  Calling that count =auto= would either return to the
+90.64 GiB dense path or silently replace a proof obligation with a tuned
+cap.
+
+An exact bounded-memory path was not added either.  The operator layer can
+host a tiled kernel action, but its Krylov log determinant is deliberately
+stochastic and the current objective first materializes the covariance.
+An objective-exact implementation therefore requires a new out-of-core
+factor and factor-storage abstraction, not a different selection inside
+=KrylovObjective=.
+
+The reproducible arithmetic and sampled checks for this decision are in
+=scripts/rff_error_bound_audit.py=.
+
+* Kernel and random features
+
+In inverse-distance descriptor coordinates \(q\in Q\subset\mathbb R^p\),
+the fitted Sexpat term is
+
+\[
+ k(q,q') = a\exp\left[-\sum_{j=1}^p
+             (q_j-q'_j)^2/\ell_j^2\right],
+\]
+
+where \(a=\sigma_f^2\).  The implementation samples
+\(\omega_j\sim N(0,2/\ell_j^2)\), \(b\sim U(0,2\pi)\), and uses
+
+\[
+ \widehat k_D(q,q')={1\over D}\sum_{r=1}^D
+ 2a\cos(\omega_r^Tq+b_r)\cos(\omega_r^Tq'+b_r).
+\]
+
+This is the random-phase construction introduced for stationary kernels by
+Rahimi and Recht, [[https://proceedings.neurips.cc/paper_files/paper/2007/hash/013a006f03dbc5392effeb8f18fda755-Abstract.html][Random Features for Large-Scale Kernel Machines]] (NIPS 2007).
+Sutherland and Schneider analyse finite-feature kernel error in
+[[https://arxiv.org/abs/1506.02785][On the Error of Random Fourier Features]].
+Sriperumbudur and Szabó give optimal uniform rates on compact sets in
+[[https://arxiv.org/abs/1506.02155][Optimal Rates for Random Fourier Features]].
+The required spectral-moment conditions and rates for differentiated
+features are treated by Szabó and Sriperumbudur in
+[[https://proceedings.mlr.press/v89/szabo19a.html][On Kernel Derivative Approximation with Random Fourier Features]]
+(AISTATS 2019).
+
+Those results establish convergence; they do not turn the force tolerance
+into a small universal \(D\).  The 2019 derivative theorem uses paired
+sine/cosine features, whereas production uses Sutherland--Schneider's
+random-phase variant.  The following direct truncation argument covers the
+production variant and makes every constant explicit for this kernel.
+
+* An explicit uniform derivative rule
+
+Let \(\ell=\min_j\ell_j\), \(R=\operatorname{diam}(Q)\), and let
+\(s\in\{0,1,2\}\) denote the kernel, first derivative, or mixed second
+derivative.  Gaussian moments are bounded by
+
+\[
+ \mu_s = E\|\omega\|^s
+ \le {2^s\over\ell^s}
+       {\Gamma((p+s)/2)\over\Gamma(p/2)}.
+\]
+
+For a candidate \(D\) and total failure probability \(\delta\), assign
+\(\delta/4\) to the spectral tail and define
+
+\[
+ B_D={\sqrt2\over\ell}
+ \left[\sqrt p+\sqrt{2\log(4D/\delta)}\right],
+ \qquad
+ \beta_s(D)=2a\sqrt{\mu_{2s}{\delta\over4D}}.
+\]
+
+With probability at least \(1-\delta/4\), every sampled frequency norm is
+at most \(B_D\).  Truncating there leaves bias at most \(\beta_s\).  The
+order-\(s\) derivative error on \(Q\times Q\) is Lipschitz with constant
+
+\[
+ L_s(D)=2\sqrt2\,a\,[B_D^{s+1}+\mu_{s+1}].
+\]
+
+Choose \(\rho_s=\epsilon_s/(2L_s)\).  A Euclidean \(\rho_s\)-net of
+\(Q\times Q\) has at most
+
+\[
+ N_s\le\left(1+{2\sqrt2R\over\rho_s}\right)^{2p}
+\]
+
+points.  There are \(c_0=1\), \(c_1=2p\), and \(c_2=p^2\) relevant
+coordinate derivatives.  Hoeffding's inequality on the truncated
+summands, a union bound over coordinates and net points, and the Lipschitz
+extension give the implicit sufficient rule
+
+\[
+\boxed{
+D\ \ge\ \max_{s=0,1,2}
+ {8a^2B_D^{2s}\over(\epsilon_s/2-\beta_s(D))^2}
+ \left[
+ \log {8c_s\over\delta}
+ +2p\log\left(1+{2\sqrt2R\over\rho_s(D)}\right)
+ \right]
+}
+\]
+
+with the additional requirement \(\beta_s(D)<\epsilon_s/2\).  The audit
+script solves this monotone implicit inequality in log space.
+
+This rule is intentionally more conservative than the asymptotically
+optimal literature bounds.  It is useful here because it is
+implementation-complete: every distribution and constant is the one in
+=RFFModel=, and it exposes where the requested guarantee becomes
+unusable.
+
+The probability is over an RFF draw made after the fitted kernel and
+domain are fixed.  The implementation's fixed seed 42 is reproducible, but
+after observing that seed's errors it cannot be described as a fresh
+99-percent draw or selected by a high-probability theorem.
+
+* Why diameter is not enough for forces
+
+The GP differentiates the descriptor kernel with respect to Cartesian
+coordinates.  For one active pair,
+
+\[
+ q_{ij}(x)=1/r_{ij},\qquad
+ \|\nabla_{x_i}q_{ij}\|=1/r_{ij}^2.
+\]
+
+Consequently the Cartesian bounds require
+
+\[
+ J_*=\sup_{x\in\mathcal X}\max_d
+       \|\,\partial q(x)/\partial x_d\,\|_1 < \infty
+\]
+
+and become
+
+\[
+ \epsilon_{EE}=\epsilon_0,\qquad
+ \epsilon_{FE}=J_*\epsilon_1,\qquad
+ \epsilon_{FF}=J_*^2\epsilon_2.
+\]
+
+Neither Cartesian dimension nor domain diameter bounds \(J_*\).  A
+singleton domain can have diameter zero while placing a pair at an
+arbitrarily small separation.  Thus a rule with only the requested
+arguments has no finite uniform force guarantee.  A minimum pair
+separation, or an explicit descriptor-Jacobian bound, is a necessary
+additional contract.  The GP API and standalone Python model currently
+have neither contract; an optimizer displacement guard cannot supply one
+without making the surrogate guarantee depend on optimizer logic.
+
+* Posterior energy and force error
+
+Entrywise kernel control is not itself a prediction guarantee.  Let
+\(A=K+\Sigma\), \(\widehat A=A+E\), \(m=n(1+d)\), and
+\(\lambda=\lambda_{\min}(\Sigma)\).  If every training entry error is at
+most \(\eta\), then \(\|E\|_2\le m\eta=\gamma\).  For a query row with
+\(\|\widehat k_*-k_*\|_2\le\sqrt m\,\eta_*\), the posterior means obey
+
+\[
+ |\widehat m_*-m_*|
+ \le \|y\|_2\left[
+ {\sqrt m\,\eta_*\over\lambda}
+ +{(\|k_*\|_2+\sqrt m\,\eta_*)\gamma
+    \over\lambda(\lambda-\gamma)}
+ \right],
+ \qquad \gamma<\lambda.
+\]
+
+Energy and force rows use the corresponding \(EE\), \(FE\), and \(FF\)
+errors above.  This is data-independent with respect to feature-count
+tuning, but it necessarily contains the observed target norm when it is
+converted to a numerical prediction tolerance.  Before that conversion
+is even finite, the sufficient entrywise target is
+\(\eta<\lambda/m\).
+
+* TLS-size cost
+
+The motivating design has \(n=811\), \(d=135\), and therefore
+\(m=110296\).  With 45 moving atoms and no frozen or omitted pairs, the
+actual RFF descriptor dimension is \(p=45\cdot44/2=990\), not 135.
+The audit uses deliberately favourable assumptions:
+
+- \(a=1\);
+- fitted minimum descriptor length \(\ell=0.29\), representative of the
+  fitted values near 0.29 recorded in this tree;
+- descriptor-domain diameter \(R=1\);
+- confidence \(1-\delta=0.99\);
+- the nonexistent global Jacobian bound replaced by the optimistic
+  \(J_*=1\);
+- energy and gradient noise variances \(10^{-6}\) and \(10^{-4}\), the
+  floors currently used by =buildRFFModel=.
+
+Tying direct kernel tolerances to the existing noise resolutions gives
+\(\epsilon_0=10^{-3}\) and
+\(\epsilon_1=\epsilon_2=\min(0.0514221,\sqrt{10^{-4}})=10^{-2}\).
+
+| quantity | sufficient \(D\) |
+|----------+------------------:|
+| kernel value | \(9.8454\,10^{11}\) |
+| first derivative | \(4.5279\,10^{14}\) |
+| mixed second derivative | \(2.5250\,10^{19}\) |
+
+The selected \(D=2.5250\,10^{19}\) exceeds the
+=n_design >= 2*D= replacement gate by \(4.5786\,10^{14}\).  Its
+\(D\times D\) normal matrix alone would require
+\(5.1005\,10^{39}\) bytes.
+
+Using the optimistic posterior-stability target
+\(\lambda/(2m)=4.5333\,10^{-12}\), before applying the target norm or the
+0.0514221 eV/Angstrom prediction tolerance, raises the mixed-second
+derivative result to \(D=3.3107\,10^{38}\) and the normal matrix to
+\(8.7688\,10^{77}\) bytes.  The error bound is therefore mathematically
+valid but operationally vacuous.
+
+The seeded audit also samples eight points in the \(p=990\), \(R=1\)
+descriptor ball and 24 first/mixed coordinate derivatives.  These are
+measurements, not confidence bounds:
+
+| \(D\) | max kernel error | max first-derivative error | max mixed-second error |
+|------+-----------------:|---------------------------:|-----------------------:|
+| 512 | 0.109165 | 0.799119 | 4.264036 |
+| 2048 | 0.045740 | 0.392707 | 1.987997 |
+| 8192 | 0.022849 | 0.210170 | 0.792924 |
+
+On a feasible exact-posterior subsample with four 135-dimensional
+training geometries (544 joint rows), two nearby queries, the same
+\(\ell=0.29\), and the two production RFF noise floors, the sampled
+posterior-mean differences were:
+
+| \(D\) | max energy error | max force-component error |
+|------+-----------------:|--------------------------:|
+| 512 | 0.000190314 | 0.0362025 |
+| 2048 | 0.000003802 | 0.00250762 |
+| 8192 | 0.000001607 | 0.00142925 |
+
+The small posterior error of this one smooth synthetic target illustrates
+why a profiled fixed count can work.  It does not certify another target,
+the TLS training matrix, or the unsampled derivative coordinates.
+
+An a-posteriori held-out-pair check would measure only those pairs.  It
+cannot certify the uniform domain, the unobserved near-collision
+Jacobian, or the spectral norm of the full training perturbation.  A
+doubling loop with a memory cap can be a useful empirical policy, but
+the cap and acceptance sample become per-system tuning.  It is not a
+replacement for the requested rule.
+
+* Bounded exact paths
+
+** Tiled out-of-core Cholesky
+
+For \(m=110296\):
+
+| item | cost |
+|------+-----:|
+| full dense Gram | 97,321,660,928 bytes = 90.64 GiB |
+| packed lower factor on disk | 48,661,271,904 bytes = 45.32 GiB |
+| Cholesky arithmetic | \(m^3/3=4.4726\,10^{14}\) flops |
+
+The pair-local tile evaluator can generate a \(136\times136\) geometry
+block, but =DenseCholeskySolver= and the distributed backends accept
+resident matrix storage.  An out-of-core route needs a durable tiled
+factor, asynchronous panel I/O, restart semantics, and triangular solves
+that consume that factor.  None of those ownership contracts exists in
+=KernelInverse= or =CovarianceSolver=.  This is technically possible,
+but it is not an implementation inside the existing operator layer.
+
+** Matrix-free CG
+
+=CallbackOperator= can represent a tiled action, and the kernel already
+prepares one-geometry covariance tiles.  One exact-kernel action would
+visit 329,266 lower-triangular geometry pairs and contract
+12,165,207,616 matrix coefficients per right-hand side.  CG is exact
+only in exact arithmetic after at most \(m\) iterations; a finite
+residual is a solve approximation.  The existing Krylov backend also:
+
+- constructs =DenseOperator= from an already materialized =C=;
+- estimates the log determinant with stochastic Lanczos quadrature;
+- estimates trace terms with probes;
+- grows the predictive-variance Lanczos basis as an \(m\times k\) dense
+  matrix, reaching the original 90.64 GiB scale when \(k=m\).
+
+Thus routing hyperparameter fitting through it would approximate the
+objective, contrary to the requirement.  Restricting CG to the
+post-fit full-data mean avoids the log determinant but still gives an
+iterative, tolerance-dependent solve and leaves exact posterior
+variance unresolved.  It is not an exact bounded-memory replacement.
+
+* Implementation consequence
+
+No =rff_features="auto"=, =rff_error_tol=, TOML field, Python option, or
+C ABI symbol is introduced.  The public defaults and ABI remain
+unchanged.  The fixed feature-count mode remains explicitly empirical;
+it must not be documented as carrying a uniform force or posterior
+error guarantee.

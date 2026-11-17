@@ -148,6 +148,7 @@ that fix the internal contracts.
    development/design/gp_oie_state_machine
    development/design/oie_tpe_acquisition
    development/design/cutlass_rff_kernelinverse
+   development/design/rff_error_bound_feasibility
    development/design/params_capnp
 #+end_export
 
