@@ -1,0 +1,49 @@
+#+TITLE: Rust binding
+#+OPTIONS: toc:nil num:nil
+
+#+begin_export rst
+Rust binding
+============
+#+end_export
+
+=rust/gpr_optim-sys= provides raw C bindings through bindgen. Install the
+native library and its development header before building this crate;
+the crate does not compile the C++ core. See
+[[file:../../howto/native_packages.org][Native packages]] to select an installation.
+
+* Build and check
+
+The build needs Cargo, pkg-config and libclang. Set =LIBCLANG_PATH= if
+libclang is outside the system search path. With =PKG_CONFIG_PATH= set to
+the installed =gpr_optim.pc= directory, run from the checkout:
+
+#+begin_src bash
+cargo test --locked --manifest-path rust/gpr_optim-sys/Cargo.toml
+#+end_src
+
+The smoke test reads =gpr_version()= and calls =gpr_abi_check= with
+=GPR_C_ABI_MAJOR= and =GPR_C_ABI_MINOR= from the generated declarations.
+Cargo reports a passing test when the loaded library implements that ABI.
+
+To select a library without pkg-config, set =GPR_OPTIM_LIBDIR= to its
+library directory and =GPR_OPTIM_INCLUDE= to the matching installed include
+directory or full header path. Keep the library's dependent shared
+libraries visible to the loader.
+
+#+begin_src bash
+export GPR_OPTIM_LIBDIR=/path/to/installation/lib
+export GPR_OPTIM_INCLUDE=/path/to/installation/include
+cargo test --locked --manifest-path rust/gpr_optim-sys/Cargo.toml
+#+end_src
+
+* Ownership and errors
+
+These are unsafe raw bindings. Rust callers supply valid buffers of the
+sizes specified by the [[file:c.org][C API]] and release handles through their
+matching destroy functions. Check a constructor for null and a status
+for =GPR_SUCCESS= before using an output.
+
+=gpr_last_error_message()= and =gpr_last_status()= describe failure on the
+calling thread. Read them before another C operation changes the error
+state. Use each handle from one thread at a time and finish process-wide
+runtime configuration before starting searches.
