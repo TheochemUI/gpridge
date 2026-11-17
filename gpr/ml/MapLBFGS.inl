@@ -235,6 +235,11 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     double f = 0.0;
     Eigen::VectorXd grad(nparams);
+    if (settings.common.stop_requested &&
+        settings.common.stop_requested()) {
+        this->failedOptim = true;
+        return;
+    }
     evaluate_penalized(w, f, grad);
     if (invalid_state(f, grad)) {
         this->failedOptim = true;
@@ -265,6 +270,12 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     for (gpr::Index_t iter = 0;
          settings.common.max_iter == 0 || iter < settings.common.max_iter;
          ++iter) {
+        if (settings.common.stop_requested &&
+            settings.common.stop_requested()) {
+            w = best_w;
+            this->failedOptim = true;
+            return;
+        }
         if (settings.common.report_level >= 1) {
             log_man << " MAP-LBFGS iteration: " << iter << "\n";
         }
@@ -337,6 +348,12 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             }
         }
         for (int ls = 0; ls < max_line_search; ++ls) {
+            if (settings.common.stop_requested &&
+                settings.common.stop_requested()) {
+                w = best_w;
+                this->failedOptim = true;
+                return;
+            }
             Eigen::VectorXd candidate = w + alpha * direction;
             double trial_f = 0.0;
             Eigen::VectorXd trial_grad(nparams);

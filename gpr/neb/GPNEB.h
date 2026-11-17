@@ -45,6 +45,7 @@
 #include "gpr/auxiliary/ElementPairContactFloor.h"
 #include "gpr/auxiliary/InternalCoordinates.h"
 #include "gpr/linalg/LinalgThreads.h"
+#include "gpr/ml/PhaseTimers.h"
 #include "gpr/optimization/SketchedHessianH0.h"
 #include "gpr/optimization/StencilIndex.h"
 #include "structures/Structures.h"  // gpr::UncertaintyMode
@@ -472,6 +473,9 @@ struct GPNEBConfig {
     /// budget to the caller's restart loop instead of being killed
     /// verdict-less from outside. Non-positive disables.
     double attempt_wall_seconds = 0.0;
+    /// Absolute deadline shared by the driver, nested hyperparameter fits,
+    /// surrogate relaxation, certificates, and oracle entry points.
+    std::shared_ptr<const gpr::WallClockLimit> wall_clock_limit;
     /// Certificate-driven band refinement (runOCINEBRefined). A converged band
     /// whose CI-adjacent perpendicular true force exceeds
     /// band_certificate_force_scale is under-resolved at the ridge and is
@@ -3465,9 +3469,21 @@ void applyConfigToGP(const GPNEBConfig& config,
 /**
  * @brief Result of GP-NEB optimization.
  */
+enum class GPNEBStopReason {
+    /// No terminal condition has been assigned.
+    Unspecified,
+    /// The requested force and certificate conditions were satisfied.
+    Converged,
+    /// The configured outer-iteration budget was exhausted.
+    IterationBudget,
+    /// The shared monotonic wall-clock deadline was reached.
+    WallClockLimit,
+};
+
 struct GPNEBResult {
     std::unique_ptr<NEBPath> path;
     bool converged = false;
+    GPNEBStopReason stop_reason = GPNEBStopReason::Unspecified;
     GPNEBConvergenceStatus convergence_status =
         GPNEBConvergenceStatus::NotConverged;
     /// The vibrational-index gate ran on this result.

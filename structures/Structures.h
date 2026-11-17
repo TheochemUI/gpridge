@@ -11,6 +11,7 @@
 
 #include <Eigen/Dense>
 #include <algorithm>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <string>
@@ -210,6 +211,9 @@ struct OptimizerCommonSettings {
     Index_t max_iter;
     double tolerance_func;
     double tolerance_sol;
+    /// Optional shared deadline. Optimizers consult it at iteration
+    /// boundaries; an empty function leaves their arithmetic untouched.
+    std::function<bool()> stop_requested;
 
     OptimizerCommonSettings()
     {
@@ -223,6 +227,7 @@ struct OptimizerCommonSettings {
         max_iter = 400;
         tolerance_func = 1e-4;
         tolerance_sol = 1e-4;
+        stop_requested = {};
     }
 };
 

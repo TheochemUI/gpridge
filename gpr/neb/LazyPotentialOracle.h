@@ -52,7 +52,8 @@ struct LazyPotentialOracleState {
         int& oracle_call_counter_in, double* oracle_seconds_in = nullptr,
         double* oracle_energy_noise_rms_in = nullptr,
         const bool* oracle_variance_updates_enabled_in = nullptr,
-        double* oracle_force_noise_rms_in = nullptr)
+        double* oracle_force_noise_rms_in = nullptr,
+        std::shared_ptr<const gpr::WallClockLimit> wall_clock_limit_in = nullptr)
         : factory(std::move(factory_in)),
           atomic_numbers(std::move(atomic_numbers_in)),
           box(box_in),
@@ -60,7 +61,8 @@ struct LazyPotentialOracleState {
           oracle_seconds(oracle_seconds_in),
           oracle_energy_noise_rms(oracle_energy_noise_rms_in),
           oracle_variance_updates_enabled(oracle_variance_updates_enabled_in),
-          oracle_force_noise_rms(oracle_force_noise_rms_in)
+          oracle_force_noise_rms(oracle_force_noise_rms_in),
+          wall_clock_limit(std::move(wall_clock_limit_in))
     {
         if (!factory) {
             throw std::invalid_argument(
@@ -77,11 +79,13 @@ struct LazyPotentialOracleState {
     double* oracle_energy_noise_rms = nullptr;
     const bool* oracle_variance_updates_enabled = nullptr;
     double* oracle_force_noise_rms = nullptr;
+    std::shared_ptr<const gpr::WallClockLimit> wall_clock_limit;
     std::vector<double> energy_noise_samples;
     std::vector<double> force_noise_samples;
 
     pot::PotentialWrapper& wrapped()
     {
+        gpr::requireWallClock(wall_clock_limit);
         if (!potential) {
             potential = std::make_unique<pot::PotentialWrapper>(factory());
         }
@@ -100,6 +104,7 @@ struct LazyPotentialOracleState {
         const std::size_t B = points.size();
         std::vector<std::pair<double, Eigen::VectorXd>> out(B);
         if (B == 0) return out;
+        gpr::requireWallClock(wall_clock_limit);
         for (const Eigen::VectorXd& point: points) {
             if (point.size() != 3 * n_atoms) {
                 throw std::runtime_error(
@@ -145,6 +150,7 @@ struct LazyPotentialOracleState {
             // A native batch cannot report which points it attempted on
             // failure, so the submitted group counts in full. The count
             // itself lives on the potential, for the whole run.
+            gpr::requireWallClock(wall_clock_limit);
             {
                 const CountedCalls counted{oracle_call_counter};
                 wrapper.forceBatchWithUncertainty(
@@ -159,6 +165,7 @@ struct LazyPotentialOracleState {
             }
         } else {
             for (std::size_t b = 0; b < B; ++b) {
+                gpr::requireWallClock(wall_clock_limit);
                 Eigen::VectorXd forces =
                     Eigen::VectorXd::Zero(points[b].size());
                 double energy = 0.0;
@@ -207,12 +214,14 @@ inline NEBOracle makeLazyPotentialOracle(
     double* oracle_energy_noise_rms = nullptr,
     const bool* oracle_variance_updates_enabled = nullptr,
     double* oracle_force_noise_rms = nullptr,
-    std::shared_ptr<detail::LazyPotentialOracleState>* state_out = nullptr)
+    std::shared_ptr<detail::LazyPotentialOracleState>* state_out = nullptr,
+    std::shared_ptr<const gpr::WallClockLimit> wall_clock_limit = nullptr)
 {
     auto state = std::make_shared<detail::LazyPotentialOracleState>(
         std::move(potential_factory), std::move(atomic_numbers), box,
         oracle_call_counter, oracle_seconds, oracle_energy_noise_rms,
-        oracle_variance_updates_enabled, oracle_force_noise_rms);
+        oracle_variance_updates_enabled, oracle_force_noise_rms,
+        std::move(wall_clock_limit));
     if (state_out) *state_out = state;
     return [state](const Eigen::VectorXd& positions)
                -> std::pair<double, Eigen::VectorXd> {

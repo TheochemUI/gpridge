@@ -947,6 +947,10 @@ class AtomicDimer:
         call that would spend more. Zero or less leaves the search unbounded
         by calls."""
         ...
+    def set_max_wall_seconds(self, seconds: float) -> None:
+        """Set one wall-clock deadline for the dimer search and its oracle
+        calls. Non-positive values disable the deadline."""
+        ...
     def get_force_stop_certified(self) -> bool:
         """True when the index stencil at the force stop measured one negative
         mode."""
@@ -959,7 +963,8 @@ class AtomicDimer:
         ``"measured_non_descent"``, ``"degenerate_probe"``,
         ``"measured_index_zero"``, ``"uninformative_rotation"``,
         ``"alignment_loss"``, ``"iteration_budget"``, ``"interatomic_collapse"``,
-        ``"oracle_budget"``, ``"uncertified_force_stop"``,
+        ``"oracle_budget"``, ``"wall_clock_limit"``,
+        ``"uncertified_force_stop"``,
         ``"invalid_parameters"``,
         ``"invalid_atoms_configuration"`` or ``"unspecified"``."""
         ...

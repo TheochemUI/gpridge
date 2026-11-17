@@ -8086,15 +8086,22 @@ std::vector<EvalResult> parallelEvaluate(
     // and the mask says which rows are real after the union.
     pot::OracleBatchStatus status = pot::OracleBatchStatus::Ok;
     std::string refusal;
+    bool wall_clock_limit = false;
     std::vector<char> accepted_local(static_cast<std::size_t>(n_pts), 0);
     const auto note_failure = [&](const std::string& message) {
         status = pot::OracleBatchStatus::Failed;
         if (refusal.empty()) refusal = message;
     };
+    const auto note_wall_clock_limit = [&]() {
+        status = pot::OracleBatchStatus::WallClockLimit;
+        wall_clock_limit = true;
+        refusal = "wall-clock limit reached";
+    };
     const auto accept_point = [&](Eigen::Index i) {
         accepted_local[static_cast<std::size_t>(i)] = 1;
     };
     for (const auto& group: pot::ownedOracleGroups(n_pts, layout)) {
+        if (wall_clock_limit) break;
         if (status == pot::OracleBatchStatus::Restart) break;
         if (accepted == nullptr && status != pot::OracleBatchStatus::Ok) break;
         try {
@@ -8132,6 +8139,9 @@ std::vector<EvalResult> parallelEvaluate(
                     } catch (const OracleSessionRestartRequested&) {
                         status = pot::OracleBatchStatus::Restart;
                         break;
+                    } catch (const gpr::WallClockLimitReached&) {
+                        note_wall_clock_limit();
+                        break;
                     } catch (const std::exception& error) {
                         note_failure(error.what());
                     } catch (...) {
@@ -8141,6 +8151,8 @@ std::vector<EvalResult> parallelEvaluate(
             }
         } catch (const OracleSessionRestartRequested&) {
             status = pot::OracleBatchStatus::Restart;
+        } catch (const gpr::WallClockLimitReached&) {
+            note_wall_clock_limit();
         } catch (const std::exception& error) {
             note_failure(error.what());
         } catch (...) {
@@ -8149,6 +8161,8 @@ std::vector<EvalResult> parallelEvaluate(
     }
 
     const auto outcome = pot::agreeOracleBatchStatus(status, refusal, layout);
+    if (outcome.status == pot::OracleBatchStatus::WallClockLimit)
+        throw gpr::WallClockLimitReached{};
     if (outcome.status == pot::OracleBatchStatus::Restart)
         throw OracleSessionRestartRequested{};
     if (accepted == nullptr && outcome.status != pot::OracleBatchStatus::Ok) {
@@ -8297,6 +8311,7 @@ static double bandPairCutoff(const GPNEBConfig& config)
 void applyConfigToGP(const GPNEBConfig& config,
                      gpr::GaussianProcessRegression& gp)
 {
+    gp.setWallClockLimit(config.wall_clock_limit);
     const double pair_cutoff = bandPairCutoff(config);
     const gpr::PairCutoff validate_cutoff(pair_cutoff,
                                           config.pair_cutoff_width);
@@ -10220,6 +10235,16 @@ GPNEBResult runGpOieNeb(
     const auto gpneb_wall_t0 = std::chrono::steady_clock::now();
     auto previous_outer_wall_t0 = gpneb_wall_t0;
     double longest_outer_seconds = 0.0;
+    bool wall_clock_stopped = false;
+    const auto wallClockReached = [&]() {
+        if (!config.wall_clock_limit ||
+            !config.wall_clock_limit->reached())
+            return false;
+        wall_clock_stopped = true;
+        result.converged = false;
+        result.stop_reason = GPNEBStopReason::WallClockLimit;
+        return true;
+    };
     // Initial band snapshot for the post-convergence channel
     // survey: the survey re-relaxes perturbed copies of THIS band
     // on the final surrogate, so it must predate any GP-driven
@@ -10258,6 +10283,7 @@ GPNEBResult runGpOieNeb(
     double logged_prev_actual_energy =
         std::numeric_limits<double>::quiet_NaN();
     for (int outer = 0; outer < outer_budget; ++outer) {
+        if (wallClockReached()) break;
         // Set when this outer kept a certified drift and the oracle
         // gradient at that geometry has a squared error outside the
         // posterior that proposed the step. A drift the certifier already
@@ -10281,6 +10307,7 @@ GPNEBResult runGpOieNeb(
                 sftr.initFromTrainingSpread(detail::emdMedianPairwiseDistance(
                     training_obs.R, atoms_config));
         }
+        if (wallClockReached()) break;
         // Soft geodesic heat prior: hand the session the live band
         // as the reference path; the next cadence refit
         // evidence-fits the additive amplitude against the current
@@ -10378,7 +10405,8 @@ GPNEBResult runGpOieNeb(
         const double elapsed_seconds =
             std::chrono::duration<double>(outer_wall_t0 - gpneb_wall_t0)
                 .count();
-        if (detail::oieAttemptWallBudgetExhausted(
+        if (!config.wall_clock_limit &&
+            detail::oieAttemptWallBudgetExhausted(
                 elapsed_seconds, longest_outer_seconds,
                 config.attempt_wall_seconds)) {
             break;
@@ -11779,6 +11807,10 @@ GPNEBResult runGpOieNeb(
         const auto inner_phase_t0 = std::chrono::steady_clock::now();
         for (; detail::gpInnerIterationAllowed(inner, effective_max_inner_iter);
              ++inner) {
+            if (wallClockReached()) {
+                inner_exit = "wall_clock";
+                break;
+            }
             if (skip_inner_for_pending_acquisition) break;
             if (skip_inner_for_handoff) break;
             if (skip_inner_after_rejected_hook) break;
@@ -12659,6 +12691,7 @@ GPNEBResult runGpOieNeb(
             std::chrono::duration<double>(std::chrono::steady_clock::now() -
                                           inner_phase_t0)
                 .count();
+        if (wall_clock_stopped) break;
         if (config.verbose && log_rank == 0) {
             // Inner-phase exit trace: what the surrogate relaxation saw
             // when it stopped, so a zero step or a stalled image is
@@ -14392,6 +14425,7 @@ GPNEBResult runGpOieNeb(
             }
         }
         if (!oracle_positions_batch.empty()) {
+            if (wallClockReached()) break;
             (void)detail::publishOracleSessionPathCheckpoint(config, path);
             // CGT fidelity probe: predict the gradient at the
             // acquisition target with the CURRENT surrogate, before
@@ -14447,6 +14481,9 @@ GPNEBResult runGpOieNeb(
                     &oracle_accepted, &oracle_refusal);
             } catch (const OracleSessionRestartRequested&) {
                 throw;
+            } catch (const gpr::WallClockLimitReached&) {
+                wallClockReached();
+                break;
             } catch (const std::exception& error) {
                 oracle_accepted.assign(oracle_positions_batch.size(), 0);
                 oracle_refusal = error.what();
@@ -15018,6 +15055,7 @@ GPNEBResult runGpOieNeb(
             }
         }
         if (!oracle_positions_batch.empty() || ceiling_dropped > 0) {
+            if (wallClockReached()) break;
             if (!config.local_tier_classic)
                 detail::attachClassicGlobalManifoldChart(config, path, session,
                                                          gp, training_obs);
@@ -15072,6 +15110,7 @@ GPNEBResult runGpOieNeb(
                 ++result.hyperparameter_refits;
             }
         }
+        if (wallClockReached()) break;
         phase_refit_seconds =
             std::chrono::duration<double>(std::chrono::steady_clock::now() -
                                           refit_phase_t0)
@@ -16256,6 +16295,7 @@ GPNEBResult runGpOieNeb(
                 config.outer_iter_hook(path, hook_ci_idx, outer, *session,
                                        hook_converged, ci_gp_min_trap);
             }
+            if (wallClockReached()) break;
             detail::throwIfOracleSessionRestartRequested(
                 config.oracle_session_restart_requested);
             hook_ran = true;
@@ -17637,6 +17677,7 @@ GPNEBResult runGpOieNeb(
     // saddle; fall back to the GP-predicted highest-energy image
     // for a best-effort advisory barrier.
     path.computeNEBForces();
+    (void)wallClockReached();
     if (result.converged) {
         const int gp_max_idx =
             detail::selectOieClimbingImageIndex(ci_active, path);
@@ -17753,12 +17794,15 @@ GPNEBResult runGpOieNeb(
         detail::forwardBarrierEnergy(path, result.max_energy_image);
     result.reverse_barrier_energy = path.image(result.max_energy_image).energy -
                                     path.image(path.numImages() - 1).energy;
+    (void)wallClockReached();
     if (config.channel_survey && result.converged &&
         !channel_survey_initial_band.empty()) {
         runChannelSurvey(gp, channel_survey_initial_band, path,
                          path.image(0).energy);
     }
+    (void)wallClockReached();
     if (result.converged) {
+        result.stop_reason = GPNEBStopReason::Converged;
         const int image = result.max_energy_image;
         double variance = std::numeric_limits<double>::quiet_NaN();
         if (image >= 0 && image < path.numImages())
@@ -17793,6 +17837,8 @@ GPNEBResult runGpOieNeb(
             applyVibrationalIndexDecision(result, decision, budget);
         }
     } else {
+        if (result.stop_reason == GPNEBStopReason::Unspecified)
+            result.stop_reason = GPNEBStopReason::IterationBudget;
         result.path = std::move(path_ptr);
     }
     gp.logProfileSplitSummary();
@@ -17840,6 +17886,21 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                           std::unique_ptr<NEBPath>& path_ptr, NEBPath& path,
                           GPNEBResult& result, bool ci_active)
 {
+    const auto wallClockReached = [&]() {
+        if (!config.wall_clock_limit ||
+            !config.wall_clock_limit->reached())
+            return false;
+        result.converged = false;
+        result.convergence_status = GPNEBConvergenceStatus::NotConverged;
+        result.stop_reason = GPNEBStopReason::WallClockLimit;
+        return true;
+    };
+    std::function<bool()> fit_stop_requested;
+    if (config.wall_clock_limit) {
+        fit_stop_requested = [limit = config.wall_clock_limit] {
+            return limit->reached();
+        };
+    }
     const int n_images = path.numImages();
     const int n_int = n_images - 2;
     const Eigen::Index band_dof =
@@ -18168,7 +18229,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         if (!gp_seeded || !pair) {
             gp.setHyperparametersFromData(3.0);
             if (fit_iterations > 0) {
-                (void)gp.fit(fit_iterations);
+                (void)gp.fit(fit_iterations, fit_stop_requested);
                 ++result.hyperparameter_refits;
             } else {
                 gp.condition();
@@ -18438,6 +18499,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     BandForceStall band_stall;
     const int stall_window = bandStallWindow(n_images, static_cast<int>(d));
     for (int outer = 0; outer < outer_budget; ++outer) {
+        if (wallClockReached()) break;
         // 1. Models: baseline refit every outer, residual model rebuilt on
         //    the schedule and otherwise appended.
         const auto t0 = std::chrono::steady_clock::now();
@@ -18759,6 +18821,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             // step; the full band takes over otherwise.
             double worst_prev = -1.0;
             for (; inner < config.gp_local_inner_max && n_active > 0; ++inner) {
+                if (wallClockReached()) break;
                 refresh();
                 Eigen::VectorXd f = band_force();
                 if (local_phase) zero_far(f);
@@ -18999,6 +19062,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         // can change the tangent at the candidate, so its force is read
         // again.
         const auto returns_on_candidate = [&]() {
+            if (wallClockReached()) return false;
             if (!detail::evaluatedTrueForceBelowFinalTolerance(
                     path, saddle_candidate(), config.conv_tol, !ci_active))
                 return false;
@@ -19010,6 +19074,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             for (const int i: stale)
                 points.push_back(path.image(i).positions);
             const auto t_measure = std::chrono::steady_clock::now();
+            if (wallClockReached()) return false;
             std::vector<char> measured;
             std::string failure;
             auto res = evaluateTrialPoints(
@@ -19062,6 +19127,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                           << " is below tolerance; returning that geometry\n";
             break;
         }
+        if (wallClockReached()) break;
         double stop_force = max_force;
         if (ci_active && config.climbing_image_converged_only) {
             const int climbing = saddle_candidate();
@@ -19124,6 +19190,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             predicted.push_back(path.image(c.second).energy);
         }
         const auto t_measure = std::chrono::steady_clock::now();
+        if (wallClockReached()) break;
         std::vector<char> measured;
         std::string failure;
         auto res = evaluateTrialPoints(
@@ -19334,6 +19401,9 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     result.reverse_barrier_energy = path.image(result.max_energy_image).energy -
                                     path.image(n_images - 1).energy;
     result.path = std::move(path_ptr);
+    if (result.stop_reason == GPNEBStopReason::Unspecified)
+        result.stop_reason = result.converged ? GPNEBStopReason::Converged
+                                              : GPNEBStopReason::IterationBudget;
     return std::move(result);
 }
 
@@ -19345,6 +19415,15 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
 {
     const NebVerboseGuard verbose_guard(config.verbose);
     GPNEBResult result;
+    const auto wallClockReached = [&]() {
+        if (!config.wall_clock_limit ||
+            !config.wall_clock_limit->reached())
+            return false;
+        result.converged = false;
+        result.convergence_status = GPNEBConvergenceStatus::NotConverged;
+        result.stop_reason = GPNEBStopReason::WallClockLimit;
+        return true;
+    };
 
     // The GP modes train their surrogate through gp_setup. Without it the
     // run would fall through to the oracle-only branches and report a GP
@@ -19414,6 +19493,7 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
     std::mt19937 rng(config.seed);
     bool ci_active = false;
 
+    try {
     // Evaluate endpoints (always needed) - parallelized to avoid
     // replication. Wall-budget restarts restore the session's endpoint
     // rows instead of re-purchasing them.
@@ -19604,7 +19684,9 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
     // ------------------------------------------------------------------
     if (config.mode == NEBMode::GP_LOCAL && !config.gp_local_sweep) {
         result = runGpLocalOie(oracle, config, path_ptr, path, result, ci_active);
-        if (result.converged) return result;
+        if (result.converged ||
+            result.stop_reason == GPNEBStopReason::WallClockLimit)
+            return result;
         // The surrogate stopped above the force tolerance. Its springs
         // followed only the atoms that move between the endpoints, so a
         // substrate atom the pair model says is loaded by that motion was
@@ -19677,6 +19759,7 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
     // Consecutive refused band evaluations; past the bound the run stops.
     OracleFailureBudget oracle_failures;
     auto ndl_refresh = [&]() {
+        if (wallClockReached()) return false;
         // Standard / AIE relax the band on the TRUE potential. The L-BFGS
         // chain optimizer probes the objective at perturbed band geometries
         // (finite-difference curvature + trial steps); without a GP to supply
@@ -19815,7 +19898,7 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
     // under the band projection, the other coordinates fixed. Returns the
     // number of inner iterations taken.
     auto local_polish_band = [&](int outer) -> int {
-        if (!local_gp) return 0;
+        if (!local_gp || wallClockReached()) return 0;
         const auto t_fit = std::chrono::steady_clock::now();
         if (local_gp->size() >= 2 && !local_gp->ready() &&
             result.hyperparameter_refits == 0) {
@@ -19885,6 +19968,7 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
         double H0 = 0.05;
         int steps = 0;
         for (; steps < config.gp_local_inner_max; ++steps) {
+            if (wallClockReached()) break;
             refresh();
             const Eigen::VectorXd f = band_force();
             double worst = 0.0;
@@ -19978,6 +20062,7 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
     const int stall_window =
         bandStallWindow(path.numImages(), static_cast<int>(local_dofs.size()));
     for (int outer = 0; outer < outer_budget; ++outer) {
+        if (wallClockReached()) break;
         if (local_gp) {
             for (int i = 1; i < path.numImages() - 1; ++i)
                 local_observe(path.image(i));
@@ -20124,6 +20209,13 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
             band_before_step.push_back(path.image(i));
         const int prev_hist = ndl_band_optimizer.historySize();
         (void)ndl_band_optimizer.step(ndl_band_objective, ndl_band_max_step);
+        if (wallClockReached()) {
+            for (int i = 0; i < path.numImages(); ++i)
+                path.image(i) =
+                    band_before_step[static_cast<std::size_t>(i)];
+            path.computeNEBForces();
+            break;
+        }
         const int post_hist = ndl_band_optimizer.historySize();
         const bool hist_reset = post_hist <= prev_hist && prev_hist > 0;
         // Per-outer AIE trace (one line per outer iter). Mirrors the
@@ -20338,6 +20430,7 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
         }
 
+        if (wallClockReached()) break;
         // Recompute NEB forces with updated energies/gradients
         path.computeNEBForces();
         result.outer_iterations = outer + 1;
@@ -20450,8 +20543,35 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
     result.reverse_barrier_energy = path.image(result.max_energy_image).energy -
                                     path.image(path.numImages() - 1).energy;
     result.path = std::move(path_ptr);
+    if (result.stop_reason == GPNEBStopReason::Unspecified)
+        result.stop_reason = result.converged ? GPNEBStopReason::Converged
+                                              : GPNEBStopReason::IterationBudget;
 
     return result;
+    } catch (const gpr::WallClockLimitReached&) {
+        result.converged = false;
+        result.convergence_status = GPNEBConvergenceStatus::NotConverged;
+        result.stop_reason = GPNEBStopReason::WallClockLimit;
+        if (session) {
+            for (int image = 0; image < path.numImages(); ++image)
+                (void)detail::restoreObservedImageIfPresent(
+                    session->training_obs, path.image(image));
+        }
+        result.max_energy_image =
+            detail::highestEvaluatedInteriorImageIndex(path);
+        if (result.max_energy_image <= 0)
+            result.max_energy_image = path.highestEnergyImageIndex();
+        if (path.image(0).evaluated &&
+            path.image(path.numImages() - 1).evaluated) {
+            result.barrier_energy =
+                detail::forwardBarrierEnergy(path, result.max_energy_image);
+            result.reverse_barrier_energy =
+                path.image(result.max_energy_image).energy -
+                path.image(path.numImages() - 1).energy;
+        }
+        result.path = std::move(path_ptr);
+        return result;
+    }
 }
 
 namespace {
@@ -20479,6 +20599,24 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                   const GPNEBConfig& config, ActiveLearningSession* session)
 {
     GPNEBConfig cfg = config;
+    if (cfg.wall_clock_limit) {
+        auto unguarded_oracle = std::move(oracle);
+        const auto limit = cfg.wall_clock_limit;
+        oracle = [unguarded = std::move(unguarded_oracle), limit](
+                     const Eigen::VectorXd& positions) mutable {
+            gpr::requireWallClock(limit);
+            return unguarded(positions);
+        };
+        if (cfg.batch_oracle) {
+            auto unguarded_batch = std::move(cfg.batch_oracle);
+            cfg.batch_oracle =
+                [unguarded = std::move(unguarded_batch), limit](
+                    const std::vector<Eigen::VectorXd>& points) mutable {
+                    gpr::requireWallClock(limit);
+                    return unguarded(points);
+                };
+        }
+    }
     long spent = 0;
     long cap = -1;
     int carried_oracle = 0;
@@ -20504,7 +20642,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 path.saddleForce(image) < config.conv_tol;
             if (force_under) {
                 certifyForceStoppedNeb(
-                    result, oracle, config,
+                    result, oracle, cfg,
                     session != nullptr ? &session->atoms_config : nullptr);
             } else if (image > 0 && image < path.numImages() - 1) {
                 const double move = config.lbfgs_max_move > 0.0
@@ -20523,7 +20661,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     session != nullptr ? &session->gp : nullptr,
                     path.image(image).posterior_variance, threshold, move,
                     gpr::optim::stencilStepOrDefault(config.ci_stencil_step),
-                    &oracle, &config.batch_oracle, config.oracle_batch_chunk);
+                    &oracle, &cfg.batch_oracle, config.oracle_batch_chunk);
                 applyVibrationalIndexDecision(result, decision, budget);
             }
         }

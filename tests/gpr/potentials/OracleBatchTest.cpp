@@ -234,6 +234,15 @@ TEST(OracleBatch, FailureOnOneRankReachesEveryRankWithItsMessage)
     EXPECT_EQ(restart.status, pot::OracleBatchStatus::Restart);
     EXPECT_EQ(restart.owner, 0);
     EXPECT_EQ(restart.message, "restart");
+
+    const bool wall = layout.rank == failing;
+    const auto wall_stop = pot::agreeOracleBatchStatus(
+        wall ? pot::OracleBatchStatus::WallClockLimit
+             : pot::OracleBatchStatus::Restart,
+        wall ? "wall-clock limit reached" : "restart", layout);
+    EXPECT_EQ(wall_stop.status, pot::OracleBatchStatus::WallClockLimit);
+    EXPECT_EQ(wall_stop.owner, failing);
+    EXPECT_EQ(wall_stop.message, "wall-clock limit reached");
 }
 
 TEST(OracleBatch, DimerImagesThroughTheBatchSurfaceMatchTheLoopAtEveryLayout)

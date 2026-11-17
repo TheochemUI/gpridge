@@ -68,6 +68,8 @@ struct InlaDestCtx {
 
     void evalAt(const Eigen::VectorXd& theta)
     {
+        if (gp != nullptr && gp->wallClockLimitReached())
+            throw WallClockLimitReached{};
         if (cache_ok && cached_theta.size() == theta.size() &&
             (cached_theta - theta).lpNorm<Eigen::Infinity>() == 0.0) {
             return;
@@ -239,6 +241,7 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
     const TrainingKernelGeometry* training_geom)
 {
     theta_mode.resize(0);
+    if (wallClockLimitReached()) return false;
     if (sexpat_cov_func == nullptr || y.rows() != x.rows()) return false;
 
     laplace::ScopedKernelState kernel_guard(*sexpat_cov_func, sigma2,
@@ -340,6 +343,7 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
 
         rgmin::Report report{};
         for (int iter = 0; iter < kMaxIterations; ++iter) {
+            if (wallClockLimitReached()) return false;
             last_inla_iterations_ = static_cast<std::size_t>(iter + 1);
             report =
                 session.step_hess_fg(&inlaEvalGrad, &inlaHess, &ctx, xt.get());
@@ -401,6 +405,7 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
         }
         double alpha = 1.0;
         for (int ls = 0; ls < kMaxLineSearch; ++ls) {
+            if (wallClockLimitReached()) return false;
             const Eigen::VectorXd candidate =
                 clip_to_bounds(theta_current + alpha * proposed_step);
             const Eigen::VectorXd actual_step = candidate - theta_current;
@@ -427,6 +432,7 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
     };
 
     for (int iter = 0; iter < kMaxIterations; ++iter) {
+        if (wallClockLimitReached()) return false;
         last_inla_iterations_ = static_cast<std::size_t>(iter + 1);
         double phi_iter = 0.0;
         Eigen::VectorXd gradient_iter(p);
@@ -555,6 +561,11 @@ void GaussianProcessRegression::optimizeLaplaceINLA(
 {
     failedOptimizer = false;
     const Eigen::VectorXd fallback_parameters = packInlaHyperparameters();
+    if (wallClockLimitReached()) {
+        failedOptimizer = true;
+        last_fit_stop_reason_ = "wall-clock limit";
+        return;
+    }
 
     Observation optimization_observation =
         selectOptimizationSubset(observation);
@@ -612,11 +623,21 @@ void GaussianProcessRegression::optimizeLaplaceINLA(
     if (!mode_ok) {
         failedOptimizer = true;
         setParameters(fallback_parameters);
+        if (wallClockLimitReached()) {
+            last_fit_stop_reason_ = "wall-clock limit";
+            return;
+        }
         updateModelWithFullData(observation);
         return;
     }
 
     setParameters(theta_mode);
+    if (wallClockLimitReached()) {
+        failedOptimizer = true;
+        last_fit_stop_reason_ = "wall-clock limit";
+        setParameters(fallback_parameters);
+        return;
+    }
     updateModelWithFullData(observation);
     if (!is_decomposed_succesfully) {
         failedOptimizer = true;

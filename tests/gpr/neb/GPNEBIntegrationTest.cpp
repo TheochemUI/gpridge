@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -25,6 +26,7 @@
 #include "../../../gpr/ml/TrustRadius.h"
 #include "../../../gpr/neb/BandStall.h"
 #include "../../../gpr/neb/GPNEB.h"
+#include "../../../gpr/neb/LazyPotentialOracle.h"
 #include "../../../gpr/neb/SubstrateFactor.h"
 #include "../../../gpr/neb/OCINEBController.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
@@ -482,6 +484,94 @@ TEST(GPNEBTest, GpAieMeasuresEveryInteriorImageInTheOracleBatch)
     EXPECT_EQ(result.outer_iterations, 1);
     EXPECT_EQ(measured, (std::vector<bool>{false, true, true, true, false}));
     EXPECT_GE(result.oracle_calls_outer, 3);
+}
+
+TEST(GPNEBTest, WallClockStopsWithinOneOracleCallAndReturnsMeasuredBand)
+{
+    using namespace gpr::neb;
+    const Eigen::VectorXd initial =
+        makeTwoAtomGPConfig().positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) += 0.3;
+    int calls = 0;
+    const auto epoch = gpr::WallClockLimit::Clock::time_point{};
+    const auto call_cost = std::chrono::milliseconds(10);
+    auto limit = std::make_shared<gpr::WallClockLimit>(
+        std::chrono::duration<double>(2 * call_cost + call_cost / 2).count(),
+        [&] { return epoch + calls * call_cost; });
+    const auto oracle = [&](const Eigen::VectorXd& positions)
+        -> std::pair<double, Eigen::VectorXd> {
+        ++calls;
+        const Eigen::Vector3d separation =
+            positions.tail<3>() - positions.head<3>();
+        Eigen::VectorXd gradient(6);
+        gradient.head<3>() = -separation;
+        gradient.tail<3>() = separation;
+        return {0.5 * separation.squaredNorm(), gradient};
+    };
+    GPNEBConfig config;
+    config.mode = NEBMode::GP_OIE;
+    config.n_atoms = 2;
+    config.moving_atoms = {1, 1};
+    config.use_idpp = false;
+    config.max_outer_iter = 100;
+    config.max_inner_iter_gp = 100;
+    config.climbing_image = false;
+    config.conv_tol = 1e-12;
+    config.verbose = false;
+    config.wall_clock_limit = limit;
+    config.gp_setup = [](gpr::InputParameters& params,
+                         gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        atoms = makeTwoAtomGPConfig();
+    };
+    ActiveLearningSession session;
+    const auto result =
+        gpNEB(oracle, initial, final_state, 3, config, &session);
+
+    EXPECT_EQ(result.stop_reason, GPNEBStopReason::WallClockLimit);
+    EXPECT_FALSE(result.converged);
+    EXPECT_LE(calls, 3);
+    ASSERT_NE(result.path, nullptr);
+    EXPECT_TRUE(result.path->image(0).evaluated);
+    EXPECT_TRUE(result.path->image(result.path->numImages() - 1).evaluated);
+}
+
+TEST(GprnOracleTest, WallClockIsCheckedBeforeEveryPotentialCall)
+{
+    int calls = 0;
+    int accounted_calls = 0;
+    const auto epoch = gpr::WallClockLimit::Clock::time_point{};
+    const auto call_cost = std::chrono::milliseconds(10);
+    auto limit = std::make_shared<gpr::WallClockLimit>(
+        std::chrono::duration<double>(2 * call_cost + call_cost / 2).count(),
+        [&] { return epoch + calls * call_cost; });
+    std::vector<Eigen::VectorXd> points(
+        10, Eigen::VectorXd::Ones(3));
+
+    EXPECT_THROW(
+        gpr::neb::detail::LazyPotentialOracleState(
+            [&] {
+                return pot::PotentialWrapper(
+                    [&](long n, const double* positions, const int* numbers,
+                        double* force, double* energy, double* virial,
+                        const double* box) {
+                        (void)numbers;
+                        (void)virial;
+                        (void)box;
+                        ++calls;
+                        *energy = 0.0;
+                        for (long i = 0; i < 3 * n; ++i) {
+                            *energy += 0.5 * positions[i] * positions[i];
+                            force[i] = -positions[i];
+                        }
+                    });
+            },
+            {1}, {}, accounted_calls, nullptr, nullptr, nullptr, nullptr,
+            limit)
+            .evaluate(points),
+        gpr::WallClockLimitReached);
+    EXPECT_LE(calls, 3);
 }
 
 // A band that relaxes on the surrogate is certified on measured rows at the

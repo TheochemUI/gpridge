@@ -331,7 +331,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--metatomic-deterministic <bool>` | bool | `false` | Force deterministic torch execution. |
 | `--metatomic-so3-policy <policy>` | string | `adaptive` | One of raw, adaptive, always. Invalid values exit with an error. |
 | `--metatomic-uncertainty <eV>` | float | `1.0` | Per-atom energy-uncertainty threshold requested from the model's own uncertainty head, when available. |
-| `--max-wall-seconds <S>` | float | `0.0` | Independent-restart wall-clock budget; 0 disables restarts. |
+| `--max-wall-seconds <S>` | float | `0.0` | Absolute wall-clock budget shared by the search, every oracle call, refinement and certificate. On expiry the best measured state is returned with stop reason wall-clock limit. 0 disables. |
 | `--nwchem-basis <name>` | string | `sto-3g` | NWChem Gaussian basis (default sto-3g). Needs `-Duse_rgpot_nwchem=true` and NWCHEMC_LIBRARY / RGPOT_NWCHEMC_ENGINE at runtime. |
 | `--nwchem-theory <name>` | string | `scf` | NWChem theory: scf\|dft\|b3lyp\|blyp\|pbe0\|pbe\|... DFT paths emit a dft input block with iterations 200. |
 | `--nwchem-scf-type <name>` | string | `rhf` | HF: rhf\|uhf\|rohf. DFT: pass the XC name here (e.g. b3lyp), not uhf; open shell is `--nwchem-multiplicity`. |

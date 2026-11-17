@@ -424,6 +424,7 @@ flags = [
 name = "Runtime"
 flags = [
   "--linalg-threads",
+  "--max-wall-seconds",
   "--linalg-mode",
   "--oracle-batch-chunk",
   "--kernel-threads",

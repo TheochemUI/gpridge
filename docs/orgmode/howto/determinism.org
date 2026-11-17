@@ -47,7 +47,7 @@ record: PATH= names the file. =gprd= has no =--irc-certificate= flag.
 | =--kernel-threads N=               | 1             | Independent kernel-block threads per MPI rank. Command line only. Needs =--linalg-threads 1=. |
 | =--linalg-mode MODE=               | =reproducible= | =reproducible= uses tile-ordered kernels. =library= calls ScaLAPACK or SLATE with threaded BLAS. TOML key =[linalg] mode=. |
 | =--seed N= (=gprn= only)           | 42            | Seeds the random number generators of the driver and the samplers. TOML key =[run] seed=. |
-| =--max-wall-seconds S= (=gprn= only) | 0           | A positive value lets a slow run restart when the wall budget runs out. The result then depends on machine speed. 0 disables restarts. |
+| =--max-wall-seconds S= | 0           | A positive value is one absolute deadline for search, oracle calls and certificates. On expiry =gprn= and =gprd= return the best measured state with stop reason =wall-clock limit=. The result then depends on machine speed. 0 disables the deadline. |
 | =--use-psis-deterministic BOOL=    | true          | Uses a fixed axial grid instead of random samples in the PSIS uncertainty arm (only when =--use-psis-laplace true=). |
 | =--gp-observation-archive MODE=    | =auto=        | Does not change the search. It moves the IRC record (see above).                         |
 | =-Ddeterministic_reductions=       | true          | Meson option. Combines MPI reductions in rank order.                                    |

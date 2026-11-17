@@ -71,7 +71,8 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         lower.array().isFinite().any() || upper.array().isFinite().any();
 
     using Ctx = RgminNlmlCtx<ClassName, FuncName>;
-    Ctx ctx(x, x_ind, y, holder, func_to_min, map_cfg, false, true);
+    Ctx ctx(x, x_ind, y, holder, func_to_min, map_cfg, false, true,
+            settings.common.stop_requested);
     const auto record_work = [&] {
         logical_objective_work = ctx.logicalObjectiveWork();
         physical_objective_work = ctx.physicalObjectiveWork();
@@ -280,10 +281,16 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     const std::size_t flat_window = ctrl.memory;
     double objective_min = std::numeric_limits<double>::infinity();
     double objective_max = -std::numeric_limits<double>::infinity();
+    bool wall_clock_stopped = false;
     try {
         for (std::size_t iteration = 0;
              ctrl.max_iterations == 0 || iteration < ctrl.max_iterations;
              ++iteration) {
+            if (settings.common.stop_requested &&
+                settings.common.stop_requested()) {
+                wall_clock_stopped = true;
+                break;
+            }
             const std::vector<double> previous = wbuf;
             ctx.pinAt(Eigen::Map<const Eigen::VectorXd>(wbuf.data(), w.size()));
             report =
@@ -423,6 +430,12 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         return;
     }
     record_work();
+    if (wall_clock_stopped) {
+        session.reset();
+        failedOptim = true;
+        exhaustedIterationBudget = false;
+        return;
+    }
     if (ctx.failure.failed()) {
         if (settings.common.report_level >= 1) ctx.failure.report();
         session.reset();
