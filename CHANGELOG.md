@@ -479,19 +479,19 @@ Release 0.4.0 (tag `v0.4.0`, 2026-10-21, the source of the JCIM reproducibility 
   Cholesky likelihood fits assemble inverse-distance kernel blocks on the ranks
   that own them. The fit stores those blocks without replicating the full
   covariance matrix. The blocks include the kernel nugget, likelihood noise and
-  numerical jitter; the constant covariance enters through a rank-one update. ([#distributed-fit-covariance](https://github.com/theochemui/gpr_optim/issues/distributed-fit-covariance))
+  numerical jitter; the constant covariance enters through a rank-one update. (#distributed-fit-covariance)
 - GP-NEB reports mixed band forces as ``max_band_F`` and measured image forces as
   ``max_measured_neb_F``, with the number of measured interior images. The band
-  diagnostic plot reads both log names and labels the mixed quantity explicitly. ([#force-provenance](https://github.com/theochemui/gpr_optim/issues/force-provenance))
+  diagnostic plot reads both log names and labels the mixed quantity explicitly. (#force-provenance)
 - Measured saddle recovery restores a contracted step radius when the measured
   gradient change agrees with the Hessian model, within the configured step
-  limit and with independent saddle validation. ([#measured-recovery-radius](https://github.com/theochemui/gpr_optim/issues/measured-recovery-radius))
+  limit and with independent saddle validation. (#measured-recovery-radius)
 - Distributed Cholesky rank-one updates communicate once per matrix block while
   retaining the sequential rotation arithmetic. Both distributed linear algebra
-  backends use this update path. ([#rank-update-communication](https://github.com/theochemui/gpr_optim/issues/rank-update-communication))
+  backends use this update path. (#rank-update-communication)
 - The reproducible linear algebra mode uses the fixed tile order for SLATE
   factorizations, substitutions, inverses and posterior covariance products.
-  It applies to ordinary binary64 products as well as Scheme II products. ([#slate-reproducible](https://github.com/theochemui/gpr_optim/issues/slate-reproducible))
+  It applies to ordinary binary64 products as well as Scheme II products. (#slate-reproducible)
 - C API errors carry their cause: an allocation failure returns
   `GPR_ERR_ALLOC`, an LP64 index limit `GPR_ERR_SIZE_LIMIT`, an invalid
   argument `GPR_ERR_INVALID_ARG` and an oracle that fails past the bound of the
@@ -576,15 +576,15 @@ Release 0.4.0 (tag `v0.4.0`, 2026-10-21, the source of the JCIM reproducibility 
 - The restore-or-continue policy learns from measured climbing-image forces.
   Surrogate forces and the band relaxation phase do not update its reward or
   its reference force. A pending decision waits for its measured outcome before
-  the policy samples another arm. ([#continuation-measured-force](https://github.com/theochemui/gpr_optim/issues/continuation-measured-force))
+  the policy samples another arm. (#continuation-measured-force)
 - GP-NEB continuation sampling retains uncertainty after repeated zero rewards.
   The sampler uses a uniform Beta prior with fractional measured rewards and
-  waits for a measured climbing force before updating the selected arm. ([#continuation-reward-prior](https://github.com/theochemui/gpr_optim/issues/continuation-reward-prior))
+  waits for a measured climbing force before updating the selected arm. (#continuation-reward-prior)
 - Measured climbing-image steps, band recovery and saddle polishing evaluate
   each requested position on one MPI rank and share the result across the
   search communicator. Oracle session restarts propagate to every rank before
-  value collectives. ([#measured-step-mpi](https://github.com/theochemui/gpr_optim/issues/measured-step-mpi))
-- Prediction arithmetic selection leaves training accumulators unchanged. Ozaki products retain cancellation residuals across slices, exponent windows, and chunks, with one final binary64 rounding. The CUDA product checks transfers and releases buffers on failure. GPU libraries must export `scheme_ii_product_launch_v2`. ([#predict-product](https://github.com/theochemui/gpr_optim/issues/predict-product))
+  value collectives. (#measured-step-mpi)
+- Prediction arithmetic selection leaves training accumulators unchanged. Ozaki products retain cancellation residuals across slices, exponent windows, and chunks, with one final binary64 rounding. The CUDA product checks transfers and releases buffers on failure. GPU libraries must export `scheme_ii_product_launch_v2`. (#predict-product)
 - A GP-OIE acquisition the oracle refuses is a rejected trial: the next outer
   chooses another acquisition, and more than eight refusals in a row stop the run
   with the consecutive-failure error, in place of an early unconverged stop. A

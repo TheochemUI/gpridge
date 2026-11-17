@@ -46,10 +46,11 @@ Repository task:
 pixi run apalache-scg-curvature
 #+end_src
 
-Equivalent direct invocation. The Java and Apalache paths are those of the maintainer's machine:
+Equivalent direct invocation. =JAVA_HOME= must name the selected JDK; the
+Apalache package path below is the system-wide default:
 
 #+begin_src bash
-/usr/lib/jvm/java-26-openjdk/bin/java -Xmx4096m -XX:+UseG1GC \
+"${JAVA_HOME}/bin/java" -Xmx4096m -XX:+UseG1GC \
   -jar /usr/share/java/apalache/apalache.jar \
   check --no-deadlock \
   --config=docs/verification/scg_curvature_mode.cfg \

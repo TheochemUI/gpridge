@@ -32,7 +32,7 @@ VENDORED_PREFIXES = (
     "docs/.ox-rst/",
 )
 # Upstream source kept in-tree, with that project's copyright alone.
-VENDORED_FILES = ("gpr/neb/eon_relax_engine.h",)
+VENDORED_FILES = ("THIRD_PARTY_NOTICES", "gpr/neb/eon_relax_engine.h")
 SKIP_DIRS = {
     ".git",
     ".pixi",

@@ -5,10 +5,12 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=16G
 #SBATCH --time=2:00:00
-#SBATCH --output=wt/gpr_optim/gate-53b5/build-%j.out
+#SBATCH --output=bench/terra/build-gate-53b5-%j.out
 set -uo pipefail
-WT=$HOME/wt/gpr_optim/gate-53b5
-SC=$HOME/Git/Github/TheochemUI/gpr_optim/.pixi/envs/scalapack
+SRC="$(cd "$(dirname "$0")/../.." && pwd)"
+# GPRIDGE_WORKTREE_ROOT defaults to a repository-local worktree directory.
+WT="${GPRIDGE_WORKTREE_ROOT:-$SRC/.worktrees}/gate-53b5"
+SC="$SRC/.pixi/envs/scalapack"
 SHIM=$WT/.compiler-shims
 mkdir -p "$SHIM"
 ln -sfn "$SC/bin/x86_64-conda-linux-gnu-cc" "$SHIM/cc"
@@ -30,8 +32,8 @@ BUILD_DIR="${BUILD_DIR:-build-gate}"
 meson setup --reconfigure "$BUILD_DIR" \
   -Duse_hdf5=True -Duse_capnp=True -Ddo_install=True -Dwith_tests=True \
   -Dlinalg_backend=scalapack -Duse_highway=enabled -Duse_readcon=True \
-  -Dira_libdir=$HOME/Git/Github/TheochemUI/gpr_optim/subprojects/ira/lib \
-  -Dira_includedir=$HOME/Git/Github/TheochemUI/gpr_optim/subprojects/ira/interface \
+  -Dira_libdir="$WT/subprojects/ira/lib" \
+  -Dira_includedir="$WT/subprojects/ira/interface" \
   -Duse_rgpot_metatomic=True -Duse_rgpot_uma=True -Duse_readcon_db=enabled \
   -Ddeterministic_reductions=True \
   -Duse_rgmin=enabled \
@@ -41,8 +43,8 @@ meson setup --reconfigure "$BUILD_DIR" \
   || meson setup --wipe "$BUILD_DIR" \
     -Duse_hdf5=True -Duse_capnp=True -Ddo_install=True -Dwith_tests=True \
     -Dlinalg_backend=scalapack -Duse_highway=enabled -Duse_readcon=True \
-    -Dira_libdir=$HOME/Git/Github/TheochemUI/gpr_optim/subprojects/ira/lib \
-    -Dira_includedir=$HOME/Git/Github/TheochemUI/gpr_optim/subprojects/ira/interface \
+    -Dira_libdir="$WT/subprojects/ira/lib" \
+    -Dira_includedir="$WT/subprojects/ira/interface" \
     -Duse_rgpot_metatomic=True -Duse_rgpot_uma=True -Duse_readcon_db=enabled \
     -Ddeterministic_reductions=True \
     -Duse_rgmin=enabled \
