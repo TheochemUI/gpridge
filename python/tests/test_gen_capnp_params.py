@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def test_missing_generated_schema_hint_names_the_dimer_schema(tmp_path):
     (tmp_path / "tomli.py").write_text("")
+    (tmp_path / "capnp.py").write_text("raise ImportError('missing test schema')\n")
     rich = tmp_path / "rich"
     rich.mkdir()
     (rich / "__init__.py").write_text("")
