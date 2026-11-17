@@ -11,7 +11,10 @@
 // samples where the speed exceeds 1e-3 of its peak. The reference turning
 // point is the middle of the longest stretch below that speed, the dwell. The
 // support is every mesh node whose mass-weighted distance from that point
-// exceeds SUPPORT_TOL (sqrt(m_e) bohr). The cosine path is even about
+// exceeds SUPPORT_TOL (sqrt(m_e) bohr). Off the support, score takes the
+// reactant Hessian, so a positive tolerance is valid only when the dwell sits
+// at the reactant minimum (well below crossover); SUPPORT_TOL <= 0 puts every
+// node in the support, as a warm orbit needs. The cosine path is even about
 // tau = beta / 2, so the mesh is built symmetric about it and only support
 // nodes with tau <= beta / 2 need a native Hessian; their mirror images reuse
 // it. It writes mesh_boundaries.f64, mesh_tau_over_beta.f64 (every node, for
@@ -129,7 +132,7 @@ int plan(double beta, const std::string& pathDir, const std::string& outDir, int
             const double dx = x[t * d + a] - xRef(a);
             distance2 += masses[a] * dx * dx;
         }
-        if (std::sqrt(distance2) <= tolerance) continue;
+        if (tolerance > 0 && std::sqrt(distance2) <= tolerance) continue;
         if (nodes.tau(g) <= beta / 2 + 1e-12 * beta) {
             firstHalfRow[g] = static_cast<Eigen::Index>(supportTau.size());
             supportTau.push_back(nodes.tau(g) / beta);
