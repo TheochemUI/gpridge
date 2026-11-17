@@ -1,11 +1,16 @@
 import subprocess
 import re
 import os
+from pathlib import Path
 
-E = os.path.expanduser("~/wt/gpr_optim/uma-ua/.pixi/envs/scalapack")
-CLS = os.path.expanduser("~/var/scratch/2026-08/uma-baker24-classical")
-FB = os.path.expanduser("~/uma_fixboard")
-FB2 = os.path.expanduser("~/uma_rest")
+ROOT = Path(__file__).resolve().parents[3]
+# Each environment variable defaults to a repository-relative path.
+E = os.environ.get("GPR_SCALAPACK_ENV", str(ROOT / ".pixi/envs/scalapack"))
+CLS = os.environ.get(
+    "GPR_CLASSICAL_RESULTS", str(ROOT / "bench_data/uma-baker24-classical")
+)
+FB = os.environ.get("GPR_FIXBOARD_RESULTS", str(ROOT / "bench_data/uma-fixboard"))
+FB2 = os.environ.get("GPR_REST_RESULTS", str(ROOT / "bench_data/uma-rest"))
 
 
 def dump(f, path):
