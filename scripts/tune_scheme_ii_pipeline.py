@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (c) gpridge developers
-"""Tune production Scheme II output tiles through Kernel Tuner's C backend.
+"""Tune production Scheme II CUDA launches through Kernel Tuner's C backend.
 
 Run on an allocated GPU with a matching, built Scheme II CUDA provider and
 host library. See docs/orgmode/howto/gpu.org for the build and run commands.
@@ -42,6 +42,7 @@ def digest(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host-library", type=Path, required=True)
+    parser.add_argument("--provider-directory", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
         "--source-root", type=Path, default=Path(__file__).resolve().parents[1]
@@ -52,7 +53,15 @@ def main():
         parser.error("at least seven iterations are required")
     root = args.source_root.resolve()
     host_library = args.host_library.resolve(strict=True)
-    provider = Path(os.environ["GPR_SCHEME2_CUDA"]).resolve(strict=True)
+    providers = args.provider_directory.resolve(strict=True)
+    os.environ["GPR_SCHEME2_CUDA_VARIANTS"] = str(providers)
+    variant_hashes = {
+        f"c{column}_r{reconstruction}": digest(
+            providers / f"libgpr_scheme2_cuda_c{column}_r{reconstruction}.so"
+        )
+        for column in [64, 128, 256, 512]
+        for reconstruction in [64, 128, 256, 512]
+    }
     source = root / "scripts/scheme_ii_pipeline_host.cpp"
     reference_library = ctypes.CDLL(str(host_library))
     reference = reference_library.gpr_scheme2_reference
@@ -97,7 +106,7 @@ def main():
             ]
         },
         "host_library_sha256": digest(host_library),
-        "provider_sha256": digest(provider),
+        "provider_sha256": variant_hashes,
         "compiler": subprocess.check_output(["g++", "--version"], text=True),
         "compiler_options": options,
         "seed": 7,
@@ -131,7 +140,10 @@ def main():
             source.read_text(),
             (m, n),
             arguments,
-            {"TILE_ROWS": [128, 256, 512, 1024], "TILE_COLS": [64, 128, 256, 512]},
+            {
+                "CUDA_COLUMN_THREADS": [64, 128, 256, 512],
+                "CUDA_RECON_THREADS": [64, 128, 256, 512],
+            },
             lang="C",
             compiler="g++",
             compiler_options=options,
@@ -147,7 +159,7 @@ def main():
             and r["time"] > 0
             for r in results
         ):
-            raise RuntimeError("Every tile configuration must execute and pass")
+            raise RuntimeError("Every launch configuration must execute and pass")
         document["cells"].append(
             {
                 "m": m,

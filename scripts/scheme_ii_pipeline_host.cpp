@@ -12,11 +12,11 @@
 
 #include "gpr/linalg/schemeii/SchemeII.h"
 
-#ifndef TILE_ROWS
-#define TILE_ROWS 512
+#ifndef CUDA_COLUMN_THREADS
+#define CUDA_COLUMN_THREADS 256
 #endif
-#ifndef TILE_COLS
-#define TILE_COLS 256
+#ifndef CUDA_RECON_THREADS
+#define CUDA_RECON_THREADS 128
 #endif
 
 namespace s2 = gpr::linalg::schemeii;
@@ -37,16 +37,18 @@ bool finite(const double* values, std::size_t count)
 const s2::Context& deviceContext()
 {
     static const s2::Context context([] {
-        const char* library = std::getenv("GPR_SCHEME2_CUDA");
-        if (!library || !*library) {
-            throw std::runtime_error("GPR_SCHEME2_CUDA is required");
+        const char* directory = std::getenv("GPR_SCHEME2_CUDA_VARIANTS");
+        if (!directory || !*directory) {
+            throw std::runtime_error("GPR_SCHEME2_CUDA_VARIANTS is required");
         }
+        const std::string library = std::string(directory) +
+                                    "/libgpr_scheme2_cuda_c" +
+                                    std::to_string(CUDA_COLUMN_THREADS) + "_r" +
+                                    std::to_string(CUDA_RECON_THREADS) + ".so";
         auto options = s2::parseOptions(
             std::string(
                 "scheme2:int8:provider=cuda:device_min=0:threads=1:library=") +
             library);
-        options.block_rows = TILE_ROWS;
-        options.block_cols = TILE_COLS;
         return options;
     }());
     return context;
