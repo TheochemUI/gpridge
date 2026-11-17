@@ -150,10 +150,10 @@ static void copy_array_from_py(const std::string &key, T (&dst)[N],
                       std::string(nb::type_name(src.type()).c_str()));
   }
   if (arr.size() != N)
-    raise_gpridge("InvalidArgumentError",
-                  "parameter '" + key + "': expected array of size " +
-                      std::to_string(N) + ", got " +
-                      std::to_string(arr.size()));
+    raise_gpridge("InvalidArgumentError", "parameter '" + key +
+                                              "': expected array of size " +
+                                              std::to_string(N) + ", got " +
+                                              std::to_string(arr.size()));
   const T *ptr = arr.data();
   for (std::size_t i = 0; i < N; ++i)
     dst[i] = ptr[i];
@@ -286,29 +286,34 @@ static gpr::InputParameters make_input_parameters(nb::dict d) {
     } else if (key == "prune_threshold") {
       p.prune_threshold.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "debug_offset_from_mid_point") {
-      p.debug_offset_from_mid_point.value = cast_param<double>(key, val_obj, "float");
+      p.debug_offset_from_mid_point.value =
+          cast_param<double>(key, val_obj, "float");
     } else if (key == "debug_dy") {
       p.debug_dy.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "debug_dz") {
       p.debug_dz.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "rotation_removal_projection_threshold") {
-      p.rotation_removal_projection_threshold.value = cast_param<double>(key, val_obj, "float");
+      p.rotation_removal_projection_threshold.value =
+          cast_param<double>(key, val_obj, "float");
     } else if (key == "E_init") {
       p.E_init.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "laplace_skip_scg_threshold") {
-      p.laplace_skip_scg_threshold.value = cast_param<double>(key, val_obj, "float");
+      p.laplace_skip_scg_threshold.value =
+          cast_param<double>(key, val_obj, "float");
     }
     // bool fields
     else if (key == "use_prune") {
       p.use_prune.value = cast_param<bool>(key, val_obj, "bool");
     } else if (key == "es_use_adaptive_threshold") {
-      p.es_use_adaptive_threshold.value = cast_param<bool>(key, val_obj, "bool");
+      p.es_use_adaptive_threshold.value =
+          cast_param<bool>(key, val_obj, "bool");
     } else if (key == "use_alpha_k_predict_mean") {
       p.use_alpha_k_predict_mean.value = cast_param<bool>(key, val_obj, "bool");
     } else if (key == "use_alpha_k_laplace_mean") {
       p.use_alpha_k_laplace_mean.value = cast_param<bool>(key, val_obj, "bool");
     } else if (key == "use_training_geometry_handle") {
-      p.use_training_geometry_handle.value = cast_param<bool>(key, val_obj, "bool");
+      p.use_training_geometry_handle.value =
+          cast_param<bool>(key, val_obj, "bool");
     } else if (key == "profile_predict_mean") {
       p.profile_predict_mean.value = cast_param<bool>(key, val_obj, "bool");
     } else if (key == "profile_energy_split") {
@@ -338,13 +343,17 @@ static gpr::InputParameters make_input_parameters(nb::dict d) {
     } else if (key == "debug_output_dir") {
       p.debug_output_dir.value = cast_param<std::string>(key, val_obj, "str");
     } else if (key == "debug_output_file_R") {
-      p.debug_output_file_R.value = cast_param<std::string>(key, val_obj, "str");
+      p.debug_output_file_R.value =
+          cast_param<std::string>(key, val_obj, "str");
     } else if (key == "debug_output_file_E") {
-      p.debug_output_file_E.value = cast_param<std::string>(key, val_obj, "str");
+      p.debug_output_file_E.value =
+          cast_param<std::string>(key, val_obj, "str");
     } else if (key == "debug_output_file_G") {
-      p.debug_output_file_G.value = cast_param<std::string>(key, val_obj, "str");
+      p.debug_output_file_G.value =
+          cast_param<std::string>(key, val_obj, "str");
     } else if (key == "debug_output_file_extension") {
-      p.debug_output_file_extension.value = cast_param<std::string>(key, val_obj, "str");
+      p.debug_output_file_extension.value =
+          cast_param<std::string>(key, val_obj, "str");
     } else if (key == "pot_general") {
       p.pot_general.value = cast_param<std::string>(key, val_obj, "str");
     } else if (key == "check_derivative") {
@@ -354,7 +363,8 @@ static gpr::InputParameters make_input_parameters(nb::dict d) {
     } else if (key == "curvature_mode") {
       p.curvature_mode.value = cast_param<std::string>(key, val_obj, "str");
     } else if (key == "cutlass_plugin_path") {
-      p.cutlass_plugin_path.value = cast_param<std::string>(key, val_obj, "str");
+      p.cutlass_plugin_path.value =
+          cast_param<std::string>(key, val_obj, "str");
     }
     // array fields
     else if (key == "R_init") {
@@ -374,9 +384,11 @@ static gpr::InputParameters make_input_parameters(nb::dict d) {
     }
     // enum fields
     else if (key == "es_dist_metric") {
-      p.es_dist_metric.value = cast_param<DistanceMetricType>(key, val_obj, "DistanceMetric");
+      p.es_dist_metric.value =
+          cast_param<DistanceMetricType>(key, val_obj, "DistanceMetric");
     } else if (key == "fps_metric") {
-      p.fps_metric.value = cast_param<DistanceMetricType>(key, val_obj, "DistanceMetric");
+      p.fps_metric.value =
+          cast_param<DistanceMetricType>(key, val_obj, "DistanceMetric");
     } else {
       raise_gpridge("InvalidArgumentError", "Unknown parameter key: " + key);
     }
@@ -1946,12 +1958,13 @@ NB_MODULE(_core, m) {
               &gpr::neb::GPNEBConfig::gp_local_pair_tail_refresh)
       .def_rw("gp_local_cycles", &gpr::neb::GPNEBConfig::gp_local_cycles)
       .def_rw("gp_local_sweep", &gpr::neb::GPNEBConfig::gp_local_sweep)
-      .def_rw("gp_setup", &gpr::neb::GPNEBConfig::gp_setup,
-              "Callback void(InputParameters&, AtomsConfiguration&) that "
-              "populates the (parameters, atoms_config) pair gpNEB needs to "
-              "initialize() the GP for the GP modes. The GP modes (GP_OIE, GP_AIE) "
-              "raise InvalidArgumentError when it is unset (None); the modes "
-              "without a GP ignore it.");
+      .def_rw(
+          "gp_setup", &gpr::neb::GPNEBConfig::gp_setup,
+          "Callback void(InputParameters&, AtomsConfiguration&) that "
+          "populates the (parameters, atoms_config) pair gpNEB needs to "
+          "initialize() the GP for the GP modes. The GP modes (GP_OIE, GP_AIE) "
+          "raise InvalidArgumentError when it is unset (None); the modes "
+          "without a GP ignore it.");
 
   nb::class_<gpr::neb::PeriodicBandDefaults>(
       m, "PeriodicBandDefaults",
