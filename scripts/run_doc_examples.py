@@ -304,11 +304,15 @@ def run_page(page: Path, build: Path | None, python: str, keep: bool,
             (bindir / name).symlink_to(exe.resolve())
     session = Session(page, workdir, bindir, build, python, verbose)
     ran = skipped = failed = 0
+    python_pending = False
     try:
         for i, b in enumerate(blocks):
             reason = skip_reason(b, [bindir])
             if reason is None and no_python and b.kind == "python":
                 reason = "python blocks run under pytest"
+                python_pending = True
+            elif reason is None and python_pending:
+                reason = "follows a python block; pytest runs the page end to end"
             uses_driver = b.kind == "shell" and re.search(r"\bgpr[nd]\b", b.body)
             if reason is None and b.kind == "shell" and uses_driver \
                     and not (bindir / ("gprd" if re.search(r"\bgprd\b", b.body) else "gprn")).exists():
@@ -352,6 +356,23 @@ def run_page(page: Path, build: Path | None, python: str, keep: bool,
     return ran, skipped, failed
 
 
+def runnable_blocks(page: Path, no_python: bool) -> list[Block]:
+    """Blocks of the page that run in this mode.
+
+    Blocks of a page share one session, so once a python block is left to
+    pytest, the blocks after it are left to pytest too: they may read files
+    that the python block wrote.
+    """
+    out = []
+    for b in blocks_of(page):
+        if b.args.get("eval", "").lower() in ("no", "never"):
+            continue
+        if no_python and b.kind == "python":
+            break
+        out.append(b)
+    return out
+
+
 def all_pages() -> list[Path]:
     return sorted(DOCS.rglob("*.org"))
 
@@ -375,7 +396,8 @@ def main() -> int:
     ap.add_argument("--strict", action="store_true",
                     help="fail instead of skip when a driver binary or build tree is missing")
     ap.add_argument("--no-python", action="store_true",
-                    help="skip python blocks (the pytest suite runs them)")
+                    help="skip python blocks and the blocks after the first one "
+                         "(the pytest suite runs those pages end to end)")
     ap.add_argument("--keep", action="store_true", help="keep scratch directories")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
@@ -385,9 +407,7 @@ def main() -> int:
         return lint(pages)
     if args.list:
         for p in pages:
-            if any(b.args.get("eval", "").lower() not in ("no", "never")
-                   and not (args.no_python and b.kind == "python")
-                   for b in blocks_of(p)):
+            if runnable_blocks(p, args.no_python):
                 print(shown(p))
         return 0
 
