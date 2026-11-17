@@ -151,6 +151,7 @@ class PlumedBias(Oracle):
             if finalize is not None:
                 finalize()
             raise
+
     def _energy_and_forces(self, positions_A: np.ndarray):
         physical = self._inner.evaluate(positions_A)
         bias_energy, bias_forces = self._kernel.bias(

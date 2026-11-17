@@ -56,7 +56,9 @@ class PlumedLifetimeTest(unittest.TestCase):
                 self.construct(module, inner, masses=(float("nan"), 1.0))
             self.assertEqual(module.created, 0)
             self.assertEqual(module.kernel.finalized, 0)
-            self.assertEqual(inner.evaluate(inner.reference_positions_A).energy_eV, 0.0625)
+            self.assertEqual(
+                inner.evaluate(inner.reference_positions_A).energy_eV, 0.0625
+            )
 
     def test_initialization_failure_finalizes_the_owned_kernel_once(self):
         module = Module("readInputLine")
@@ -65,7 +67,9 @@ class PlumedLifetimeTest(unittest.TestCase):
                 self.construct(module, inner)
             self.assertEqual(module.created, 1)
             self.assertEqual(module.kernel.finalized, 1)
-            self.assertEqual(inner.evaluate(inner.reference_positions_A).energy_eV, 0.0625)
+            self.assertEqual(
+                inner.evaluate(inner.reference_positions_A).energy_eV, 0.0625
+            )
 
     def test_wrapper_failure_finalizes_the_owned_kernel_once(self):
         module = Module()
@@ -74,7 +78,9 @@ class PlumedLifetimeTest(unittest.TestCase):
                 self.construct(module, inner, cls=RejectingBias)
             self.assertEqual(module.created, 1)
             self.assertEqual(module.kernel.finalized, 1)
-            self.assertEqual(inner.evaluate(inner.reference_positions_A).energy_eV, 0.0625)
+            self.assertEqual(
+                inner.evaluate(inner.reference_positions_A).energy_eV, 0.0625
+            )
 
 
 if __name__ == "__main__":
