@@ -811,4 +811,35 @@ TEST(TomlConfigLoader, RejectsUnknownNativeSettingsAndMultiplePotentialArms)
     }
 }
 
+TEST(TomlConfigLoader, ParsesRffFeaturesAutoAndRejectsNegativeIntegers)
+{
+    const auto ok_path = writeTempToml(
+        "[uncertainty]\nrff_features = \"auto\"\nrff_force_tol_fraction = "
+        "0.2\n");
+    capnp::MallocMessageBuilder ok_message;
+    ASSERT_NO_THROW(
+        gpr::io::loadInputParametersFromToml(ok_path, ok_message));
+    std::remove(ok_path.c_str());
+    gpr::neb::GPNEBConfig neb;
+    gpr::io::applyNebConfigFromCapnp(
+        ok_message.getRoot<gpr::schema::InputParameters>(), neb);
+    EXPECT_EQ(neb.rff_features, -1);
+    EXPECT_DOUBLE_EQ(neb.rff_force_tol_fraction, 0.2);
+
+    for (const std::string bad_text:
+         {"[uncertainty]\nrff_features = -1\n",
+          "[uncertainty]\nrff_features = -5\n",
+          "[uncertainty]\nrff_features = \"bogus\"\n",
+          "[uncertainty]\nrff_force_tol_fraction = 1.0\n",
+          "[uncertainty]\nrff_force_tol_fraction = -0.1\n"}) {
+        const auto bad_path = writeTempToml(bad_text);
+        capnp::MallocMessageBuilder bad_message;
+        EXPECT_THROW(
+            gpr::io::loadInputParametersFromToml(bad_path, bad_message),
+            std::invalid_argument)
+            << bad_text;
+        std::remove(bad_path.c_str());
+    }
+}
+
 }  // namespace

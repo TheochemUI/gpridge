@@ -8383,14 +8383,21 @@ void applyConfigToGP(const GPNEBConfig& config,
     // from the RFF posterior for every mode (MAP included), so enable it
     // unconditionally. Above the design cutoff it replaces the exact
     // dual-kernel eigensolve; below it, it leaves the exact path active.
-    if (config.rff_features == -1)
+    if (config.rff_features == -1) {
         gp.enableRFFFeatureSelection(config.rff_force_tol_fraction);
-    else
+    } else if (config.rff_features < -1) {
+        throw std::invalid_argument(
+            "rff_features must be -1 (auto), 0, or positive");
+    } else {
         gp.setRFFFeaturesRequested(config.rff_features);
+    }
 
     // Classic profiles select the joint prior, objective and normalization.
     // The configured solver optimizes that objective independently.
     gp.setModelProfile(config.model_profile);
+    if (config.rff_features == -1) {
+        gp.enableRFFFeatureSelection(config.rff_force_tol_fraction);
+    }
     gp.setActivePosteriorRefits(config.active_posterior_refits);
     gp.setEnvironmentResiduals(config.environment_residuals);
     gp.setAtomicEnvironmentModel(config.atomic_environments);
