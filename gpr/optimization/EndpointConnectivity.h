@@ -105,6 +105,17 @@ struct EndpointConnectivityReport {
     /// True central curvature along the walked direction,
     /// (g(x+hd) − g(x−hd))·d / (2h), when the spectrum was not measured.
     double directional_curvature = std::numeric_limits<double>::quiet_NaN();
+    /// The search had not stored the saddle stencil, and this walk
+    /// measured it. The counts use the vibrational index rule: a mode
+    /// is negative below minus the stencil resolution, unresolved inside
+    /// it, and the gate passes for exactly one negative mode.
+    bool measured_index = false;
+    int index_negative = 0;
+    int index_unresolved = 0;
+    bool index_first_order = false;
+    bool index_higher_order = false;
+    double index_resolution = std::numeric_limits<double>::quiet_NaN();
+    int index_calls = 0;
     double forward_reactant = std::numeric_limits<double>::quiet_NaN();
     double forward_product = std::numeric_limits<double>::quiet_NaN();
     double reverse_reactant = std::numeric_limits<double>::quiet_NaN();
@@ -501,7 +512,8 @@ inline bool cartesianHessianColumns(Eigen::MatrixXd& columns, double& resolution
                                     const Eigen::VectorXd& center, double step,
                                     const std::function<bool(const Eigen::VectorXd&,
                                                              Eigen::VectorXd&)>&
-                                        gradient_at)
+                                        gradient_at,
+                                    Eigen::MatrixXd* raw_columns = nullptr)
 {
     const Eigen::Index dof = center.size();
     if (!(step > 0.0) || dof == 0 || !center.allFinite()) return false;
@@ -523,6 +535,7 @@ inline bool cartesianHessianColumns(Eigen::MatrixXd& columns, double& resolution
                      ? 0.0
                      : Eigen::JacobiSVD<Eigen::MatrixXd>(antisym)
                            .singularValues()(0);
+    if (raw_columns != nullptr) *raw_columns = raw;
     columns = 0.5 * (raw + raw.transpose());
     return columns.allFinite() && std::isfinite(resolution);
 }
@@ -656,12 +669,13 @@ inline EndpointSpectrum spectrumAt(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& masses, double step,
     const std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)>&
         gradient_at,
-    double stiff_floor = std::numeric_limits<double>::infinity())
+    double stiff_floor = std::numeric_limits<double>::infinity(),
+    Eigen::MatrixXd* raw_columns = nullptr)
 {
     EndpointSpectrum out;
     Eigen::MatrixXd hessian;
     if (!cartesianHessianColumns(hessian, out.resolution, positions, step,
-                                 gradient_at))
+                                 gradient_at, raw_columns))
         return out;
     return spectrumOfColumns(hessian, out.resolution, positions, masses,
                              stiff_floor);
@@ -1199,17 +1213,41 @@ EndpointConnectivityReport reportEndpointConnectivity(
         minus(j) -= hessian_step;
         axis_stencil_held = memory.holds(plus) && memory.holds(minus);
     }
+    // The vibrational index rule. A stored stencil was already judged by
+    // the search, so only a Hessian this walk measures is reported here.
+    const auto note_measured_index = [&](const Eigen::MatrixXd& raw) {
+        if (axis_stencil_held) return;
+        const auto index = analyzeStencilIndex(raw, saddle, masses);
+        if (!index.valid) return;
+        report.measured_index = true;
+        report.index_resolution = index.resolution;
+        report.index_calls = report.calls_saddle;
+        report.index_negative = 0;
+        report.index_unresolved = 0;
+        for (Eigen::Index i = 0; i < index.curvatures.size(); ++i) {
+            const double value = index.curvatures(i);
+            if (value < -index.resolution) ++report.index_negative;
+            else if (!(value > index.resolution))
+                ++report.index_unresolved;
+        }
+        report.index_first_order =
+            report.index_negative == 1 && report.index_unresolved == 0;
+        report.index_higher_order = report.index_negative > 1;
+    };
     EndpointSpectrum saddle_spectrum;
     bool model_mode = false;
+    Eigen::MatrixXd measured_columns;
     if (!axis_stencil_held && model_hessian != nullptr) {
         saddle_spectrum = spectrumOfModelHessian(*model_hessian, saddle, masses,
                                                  stiff_floor);
         model_mode = saddle_spectrum.ok &&
                      saddle_spectrum.curvature < -saddle_spectrum.resolution;
     }
-    if (!model_mode)
+    if (!model_mode) {
         saddle_spectrum = spectrumAt(saddle, masses, hessian_step, gradient_at,
-                                     stiff_floor);
+                                     stiff_floor, &measured_columns);
+        if (saddle_spectrum.ok) note_measured_index(measured_columns);
+    }
     call_bucket = &report.calls_descent;
     if (saddle_spectrum.ok)
         report.saddle_curvature = saddle_spectrum.curvature;
@@ -1258,8 +1296,9 @@ EndpointConnectivityReport reportEndpointConnectivity(
         if (state.stopped) return false;
         call_bucket = &report.calls_saddle;
         saddle_spectrum = spectrumAt(saddle, masses, hessian_step, gradient_at,
-                                     stiff_floor);
+                                     stiff_floor, &measured_columns);
         call_bucket = &report.calls_descent;
+        if (saddle_spectrum.ok) note_measured_index(measured_columns);
         if (!saddle_spectrum.ok ||
             !(saddle_spectrum.curvature < -saddle_spectrum.resolution) ||
             state.failed)
