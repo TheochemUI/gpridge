@@ -3,13 +3,13 @@
  */
 #define R_NO_REMAP
 #include <R.h>
-#include <Rinternals.h>
 #include <R_ext/Rdynload.h>
 
-#include <limits.h>
-#include <string.h>
+#include <Rinternals.h>
 
 #include <gpr/capi/gpr_optim_c.h>
+#include <limits.h>
+#include <string.h>
 
 /* One search at a time. The callback SEXP is a .Call argument, so it stays
  * protected for the whole call. An R error is caught here: longjmping out of
@@ -360,6 +360,8 @@ static const char* dimer_stop_name(int stop)
     case GPR_DIMER_STOP_ORACLE_BUDGET: return "oracle_budget";
     case GPR_DIMER_STOP_INVALID_PARAMETERS: return "invalid_parameters";
     case GPR_DIMER_STOP_MEASURED_INDEX_ZERO: return "measured_index_zero";
+        case GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP:
+            return "uncertified_force_stop";
     default: return "unknown";
     }
 }

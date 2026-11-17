@@ -1525,10 +1525,12 @@ TEST(GprdCliTest, EscapePathCountsEveryForceCall)
     EXPECT_LE(certificate, 2 * 9 + 1);
 }
 
-// A search that did not ask for the certificate returns the midpoint its
-// force loop stopped on, as a plain dimer does: no stencil, no soft-mode
-// walk, no escape, and the printed total is the dimer's own force calls.
-TEST(GprdCliTest, UnrequestedCertificateReturnsAtTheForceStop)
+// A search that did not ask for the certificate keeps the dimer's own
+// stencil at the force stop: no soft-mode walk, no escape, and no published
+// stencil. On this surface the stop has two negative modes, so that stencil
+// refuses it. The requested certificate leaves along the extra mode; the
+// search after that escape stops without a certified saddle.
+TEST(GprdCliTest, UnrequestedCertificateRefusesAnUncertifiedForceStop)
 {
     const auto plain = runEscapeSurface(
         [](CliArgs& cli) {
@@ -1541,19 +1543,20 @@ TEST(GprdCliTest, UnrequestedCertificateReturnsAtTheForceStop)
     EXPECT_EQ(plain.text.find("min-mode escape"), std::string::npos);
     EXPECT_EQ(plain.text.find("Cartesian validation stencil"),
               std::string::npos);
+    EXPECT_NE(plain.text.find("Converged: no"), std::string::npos)
+        << plain.text;
     EXPECT_EQ(printedOracleCalls(plain.text, "certificate"), -1);
     EXPECT_EQ(printedOracleCalls(plain.text, "dimer total"), plain.actual);
     EXPECT_EQ(plain.provider, plain.actual);
-    EXPECT_TRUE(plain.stencil_ok);
 
-    // The flag asks for the same certificate the stencil path does, and
-    // that search pays for it.
     const auto asked = runEscapeSurface(
         [](CliArgs& cli) { cli.force_stop_certificate = true; },
         "gpr_optim_escape_flag_test_out.h5");
     EXPECT_NE(asked.text.find("Force tolerance stop"), std::string::npos)
         << asked.text;
-    EXPECT_GT(asked.actual, plain.actual);
+    EXPECT_NE(asked.text.find("min-mode escape"), std::string::npos);
+    EXPECT_NE(asked.text.find("Converged: no"), std::string::npos)
+        << asked.text;
 }
 
 TEST(GprdCliTest, AcceptedStencilIsPublishedOnlyByItsMeasurement)

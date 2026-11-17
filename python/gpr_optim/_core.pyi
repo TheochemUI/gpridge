@@ -131,8 +131,9 @@ class NEBPath:
     def num_images(self) -> int: ...
     def num_intermediate(self) -> int: ...
     def image(self, i: int) -> Image:
-        """Image ``i`` of the chain, with the reactant as 0. The index is not
-        checked in C++: ``i`` must lie in ``0 <= i < num_images()``."""
+        """Image ``i`` of the chain, with the reactant as 0.
+
+        Raises ``IndexError`` unless ``0 <= i < num_images()``."""
         ...
     def initialize_idpp(self, n_atoms: int, collective: bool = False) -> None: ...
     def initialize_sidpp(self, n_atoms: int, alpha: float = 0.33) -> None: ...
@@ -795,9 +796,7 @@ class GPNEBResult:
     def image_positions(self, i: int) -> NDArray[np.float64]:
         """Flat positions of image ``i`` in Angstrom; the reactant is 0.
 
-        ``i`` must lie in ``0 <= i < len(image_energies())``. The index is not
-        checked in C++, so a value outside that range is undefined behaviour;
-        it has been seen to raise ``AllocationError``."""
+        Raises ``IndexError`` unless ``0 <= i < len(image_energies())``."""
         ...
 
 class OCINEBResult:
@@ -894,11 +893,17 @@ class AtomicDimer:
         Raises ``InvalidArgumentError`` when the atoms configuration has no
         moving-atom set or the dimer separation is not positive."""
         ...
-    def get_final_force_at_mid_point(self) -> NDArray[np.float64]:
-        """Flat gradient at the final mid-point, in eV/Angstrom.
+    def get_final_gradient_at_mid_point(self) -> NDArray[np.float64]:
+        """Flat gradient dE/dR at the final mid-point, in eV/Angstrom.
 
-        Despite the name this is the gradient, the negative of the force. The
-        core stores gradients, and ASE forces are the negation of this array."""
+        The negative of the force. The core stores gradients, and ASE forces
+        are the negation of this array."""
+        ...
+    def get_final_force_at_mid_point(self) -> NDArray[np.float64]:
+        """Deprecated alias of :meth:`get_final_gradient_at_mid_point`.
+
+        Despite the name it returns the gradient, not the force, and emits a
+        ``DeprecationWarning``."""
         ...
     def get_final_coord_of_mid_point(self) -> NDArray[np.float64]:
         """Flat coordinates of the final mid-point, in Angstrom."""
@@ -925,22 +930,30 @@ class AtomicDimer:
         """Curvature along the dimer axis at the end of the search, in eV/Angstrom^2."""
         ...
     def get_converged(self) -> bool:
-        """True when the final force criterion is met. It does not check the
-        curvature."""
+        """True when the true force criterion is met and the index stencil at
+        that point measures exactly one negative mode."""
         ...
     def set_max_oracle_calls(self, calls: int) -> None:
         """Budget of true potential evaluations.
 
-        The search stops unconverged at the first phase boundary after the
-        budget is spent, so the final count can exceed it. Zero or less leaves
-        the search unbounded by calls."""
+        The budget is never exceeded: the search stops unconverged before a
+        call that would spend more. Zero or less leaves the search unbounded
+        by calls."""
+        ...
+    def get_force_stop_certified(self) -> bool:
+        """True when the index stencil at the force stop measured one negative
+        mode."""
+        ...
+    def get_force_stop_certificate_calls(self) -> int:
+        """True potential evaluations the force-stop index stencil spent."""
         ...
     def get_termination_reason(self) -> str:
         """Why the search stopped, as one of ``"force_converged"``,
         ``"measured_non_descent"``, ``"degenerate_probe"``,
         ``"measured_index_zero"``, ``"uninformative_rotation"``,
         ``"alignment_loss"``, ``"iteration_budget"``, ``"interatomic_collapse"``,
-        ``"oracle_budget"``, ``"invalid_parameters"``,
+        ``"oracle_budget"``, ``"uncertified_force_stop"``,
+        ``"invalid_parameters"``,
         ``"invalid_atoms_configuration"`` or ``"unspecified"``."""
         ...
     def restart_along_weak_mode(

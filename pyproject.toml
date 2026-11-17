@@ -21,20 +21,45 @@ classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Science/Research",
   "License :: OSI Approved :: MIT License",
+  "Natural Language :: English",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: C",
   "Programming Language :: C++",
+  "Programming Language :: Fortran",
   "Programming Language :: Python",
+  "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3 :: Only",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: Implementation :: CPython",
+  "Programming Language :: Rust",
   "Topic :: Scientific/Engineering",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
   "Topic :: Scientific/Engineering :: Chemistry",
-  "Operating System :: POSIX :: Linux",
-  "Operating System :: MacOS",
+  "Topic :: Scientific/Engineering :: Physics",
+  "Topic :: Software Development :: Libraries",
+  "Typing :: Typed",
 ]
 
-keywords = ["gpridge", "gaussian process", "nudged elastic band", "dimer", "saddle point", "ase"]
+keywords = [
+  "gpridge",
+  "gaussian process",
+  "gaussian process regression",
+  "nudged elastic band",
+  "minimum energy path",
+  "saddle point",
+  "saddle point search",
+  "transition state",
+  "dimer",
+  "dimer method",
+  "potential energy surface",
+  "machine-learned potentials",
+  "computational chemistry",
+  "atomistic simulation",
+  "ase",
+]
 
 [project.optional-dependencies]
 ase = ["ase>=3.23"]
@@ -48,11 +73,11 @@ test = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/TheochemUI/gpridge"
+Homepage = "https://theochemui.github.io/gpridge/"
+Documentation = "https://theochemui.github.io/gpridge/"
 Repository = "https://github.com/TheochemUI/gpridge"
 Issues = "https://github.com/TheochemUI/gpridge/issues"
 Changelog = "https://github.com/TheochemUI/gpridge/blob/main/CHANGELOG.md"
-Documentation = "https://theochemui.github.io/gpridge/"
 Paper = "https://arxiv.org/abs/2611.20591"
 
 [tool.pytest.ini_options]

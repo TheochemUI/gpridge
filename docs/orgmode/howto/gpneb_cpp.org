@@ -87,10 +87,11 @@ report to standard output.
 
 The GP modes need a GP. =config.gp_setup= is the callback that builds the
 parameters and the atom configuration the GP is initialised with. It is empty
-by default, and the header says that in that case GP-OIE "uses acquisition
-without an internal GP" (=GPNEBConfig::gp_setup=, =gpr/neb/GPNEB.h=). A direct
-call with =NEBMode::GP_OIE= and no =gp_setup= therefore does not run a GP
-search. =gprn= fills =gp_setup= from the loaded =.con= frame. A program that
+by default, and =gpNEB= throws =std::invalid_argument= when =config.mode= is
+=NEBMode::GP_AIE= or =NEBMode::GP_OIE= (the default) and =gp_setup= is empty,
+because there would be no GP to fit (=GPNEBConfig::gp_setup=,
+=gpr/neb/GPNEB.h=). Set =gp_setup=, or choose =NEBMode::Standard=, =AIE= or
+=OIE=, which run without a GP. =gprn= fills =gp_setup= from the loaded =.con= frame. A program that
 needs the GP modes behind a stable interface should call the C API:
 =gpr_neb_search_gp= runs =GPR_NEB_GP_AIE= and =GPR_NEB_GP_OIE=,
 =gpr_neb_search_local= runs =GPR_NEB_GP_LOCAL=, and =gpr_neb_search= refuses

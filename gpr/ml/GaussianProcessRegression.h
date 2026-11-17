@@ -1902,8 +1902,12 @@ public:
     /// count and clears automatic selection. optimize() rebuilds the RFF
     /// model on the full observation after each successful SCG fit. 0
     /// disables (default; bit-identical when automatic selection is off).
-    void setRFFFeaturesRequested(int D_rff) noexcept
+    void setRFFFeaturesRequested(int D_rff)
     {
+        if (D_rff < 0) {
+            throw std::invalid_argument(
+                "rff feature count must be non-negative");
+        }
         rff_features_requested_ = D_rff;
         rff_auto_ = false;
     }
@@ -1925,9 +1929,6 @@ public:
         }
         rff_force_tol_fraction_ = force_tol_fraction;
         rff_features_requested_ = 0;
-        rff_features_ = 0;
-        rff_replaces_exact_ = false;
-        rff_standardized_targets_ = false;
         rff_auto_ = true;
     }
     [[nodiscard]] bool rffFeatureSelectionAuto() const noexcept

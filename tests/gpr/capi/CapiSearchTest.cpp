@@ -116,7 +116,9 @@ TEST_F(CapiDimerSearch, ConvergesToTheBondMaximum)
     EXPECT_NEAR(report.energy_zero_level, -0.042975, 1e-6);
     EXPECT_LT(report.curvature, 0.0);
     EXPECT_LE(report.final_force_norm, config.T_dimer);
-    EXPECT_EQ(report.n_force_calls, state.calls);
+    EXPECT_EQ(report.certified, 1);
+    EXPECT_GT(report.n_certificate_calls, 0);
+    EXPECT_EQ(report.n_force_calls + report.n_certificate_calls, state.calls);
     EXPECT_GT(report.n_iterations, 0);
 }
 
@@ -150,6 +152,7 @@ TEST_F(CapiDimerSearch, TheOracleBudgetStopsTheSearchUnconverged)
     ASSERT_EQ(run(state), GPR_SUCCESS) << gpr_last_error();
     EXPECT_EQ(report.converged, 0);
     EXPECT_EQ(report.stop, GPR_DIMER_STOP_ORACLE_BUDGET);
+    EXPECT_LE(state.calls, 2);
 }
 
 TEST_F(CapiDimerSearch, AShortReportStructIsRefused)

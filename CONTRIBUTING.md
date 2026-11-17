@@ -14,6 +14,9 @@ and performance.
 By taking part in this project you agree to follow the
 [code of conduct](https://github.com/TheochemUI/gpridge/blob/main/CODE_OF_CONDUCT.md).
 
+The [development quick reference](https://github.com/TheochemUI/gpridge/blob/develop/docs/maintainer/development.md) lists build commands, source paths and
+compatibility checks.
+
 
 ## Set up a checkout
 
@@ -64,79 +67,66 @@ Each environment adds one concern to the default one. Run a task with
 <th scope="col" class="org-left">Purpose</th>
 </tr>
 </thead>
-
 <tbody>
 <tr>
 <td class="org-left"><code>default</code></td>
 <td class="org-left">C++ build and tests with meson: library dependencies, meson, CMake, ninja, gtest, Catch2, gcovr.</td>
 </tr>
 
-
 <tr>
 <td class="org-left"><code>python</code></td>
 <td class="org-left">Python bindings (nanobind, meson-python), pytest, GCC 14, Nim. Tasks <code>build</code>, <code>test</code>, <code>test-coverage</code>, <code>bench</code>.</td>
 </tr>
-
 
 <tr>
 <td class="org-left"><code>docs</code></td>
 <td class="org-left">Documentation: Emacs, Doxygen, doxyrest, Sphinx, lychee, towncrier, Cog.</td>
 </tr>
 
-
 <tr>
 <td class="org-left"><code>analysis</code></td>
 <td class="org-left">Python 3.10 with ASE, h5py and matplotlib, for plotting and analysing run output.</td>
 </tr>
-
 
 <tr>
 <td class="org-left"><code>scalapack</code></td>
 <td class="org-left">MPI and ScaLAPACK builds, Rust and libclang, GCC 14, the HPC benchmark and profiling tasks.</td>
 </tr>
 
-
 <tr>
 <td class="org-left"><code>cutlass</code></td>
 <td class="org-left">CUDA compiler and CUTLASS headers, for the optional CUTLASS GEMM path.</td>
 </tr>
-
 
 <tr>
 <td class="org-left"><code>scalapack-cutlass</code></td>
 <td class="org-left"><code>scalapack</code> and <code>cutlass</code> together.</td>
 </tr>
 
-
 <tr>
 <td class="org-left"><code>gpu-scalapack</code></td>
 <td class="org-left"><code>scalapack</code> with the CUDA 12.8 toolkit and the cu128 PyTorch wheels.</td>
 </tr>
-
 
 <tr>
 <td class="org-left"><code>bench</code></td>
 <td class="org-left">asv benchmark tasks on top of <code>scalapack</code>.</td>
 </tr>
 
-
 <tr>
 <td class="org-left"><code>symbolic</code></td>
 <td class="org-left">SymPy derivations (tasks <code>derive-*</code>).</td>
 </tr>
-
 
 <tr>
 <td class="org-left"><code>proofs</code></td>
 <td class="org-left">Coq and Lean proofs under <code>proofs/</code>.</td>
 </tr>
 
-
 <tr>
 <td class="org-left"><code>petmad-assets</code></td>
 <td class="org-left">Fetches the PET-MAD model and configuration (tasks <code>prepare-petmad-*</code>).</td>
 </tr>
-
 
 <tr>
 <td class="org-left"><code>jcim</code></td>
@@ -179,37 +169,31 @@ every test with its suite, and `--suite NAME` selects one.
 <th scope="col" class="org-left">Content</th>
 </tr>
 </thead>
-
 <tbody>
 <tr>
 <td class="org-left"><code>gpr_optim</code></td>
 <td class="org-left">The default suite: unit and integration tests of the library.</td>
 </tr>
 
-
 <tr>
 <td class="org-left"><code>gpr_optim:quantum</code></td>
 <td class="org-left">The quantum-path tests.</td>
 </tr>
-
 
 <tr>
 <td class="org-left"><code>gpr_optim:gp</code></td>
 <td class="org-left">Five checks of pair-local directional curvature and GP iteration limits.</td>
 </tr>
 
-
 <tr>
 <td class="org-left"><code>gpr_optim:docs</code></td>
 <td class="org-left">The documentation examples and their lint, see below.</td>
 </tr>
 
-
 <tr>
 <td class="org-left"><code>gpr_optim:install</code></td>
 <td class="org-left">Checks of an installed library.</td>
 </tr>
-
 
 <tr>
 <td class="org-left"><code>rgpot</code>, <code>ira</code></td>
@@ -282,43 +266,36 @@ declared in `towncrier.toml`:
 <th scope="col" class="org-left">Section in the release notes</th>
 </tr>
 </thead>
-
 <tbody>
 <tr>
 <td class="org-left"><code>security</code></td>
 <td class="org-left">Security</td>
 </tr>
 
-
 <tr>
 <td class="org-left"><code>removed</code></td>
 <td class="org-left">Removed</td>
 </tr>
-
 
 <tr>
 <td class="org-left"><code>deprecated</code></td>
 <td class="org-left">Deprecated</td>
 </tr>
 
-
 <tr>
 <td class="org-left"><code>added</code></td>
 <td class="org-left">Added</td>
 </tr>
-
 
 <tr>
 <td class="org-left"><code>dev</code></td>
 <td class="org-left">Developer</td>
 </tr>
 
-
 <tr>
 <td class="org-left"><code>changed</code></td>
 <td class="org-left">Changed</td>
 </tr>
-
 
 <tr>
 <td class="org-left"><code>fixed</code></td>
@@ -508,61 +485,51 @@ requests unless the table says otherwise.
 <th scope="col" class="org-left">Checks</th>
 </tr>
 </thead>
-
 <tbody>
 <tr>
 <td class="org-left"><code>c-cpp.yml</code></td>
 <td class="org-left">Release build and <code>meson test</code> with and without Cap'n Proto; a debug build with coverage that fails below 66.5 percent line coverage; the Python build and <code>test-coverage</code>.</td>
 </tr>
 
-
 <tr>
 <td class="org-left"><code>pre-commit.yml</code></td>
 <td class="org-left">The pre-commit hooks, <code>tools/check_copyright.py</code>, and an audit of files larger than 1 MB.</td>
 </tr>
-
 
 <tr>
 <td class="org-left"><code>docbuilder.yml</code></td>
 <td class="org-left">The reference pages against the sources, the flags of every documented <code>gprn</code> and <code>gprd</code> command, the documentation code blocks (lint, then every block run against a build), the Sphinx HTML build with warnings as errors, a lychee link check, and deployment of the site from <code>main</code> when the repository variable <code>DOCS_DEPLOY</code> is <code>true</code>.</td>
 </tr>
 
-
 <tr>
 <td class="org-left"><code>version-sot.yml</code></td>
 <td class="org-left">That every copy of the version matches <code>meson.build</code> and that the news fragments render.</td>
 </tr>
-
 
 <tr>
 <td class="org-left"><code>correctness.yml</code></td>
 <td class="org-left">The kernel and parser tests under AddressSanitizer and UndefinedBehaviorSanitizer, and a short fuzzing run of the TOML and binary parsers.</td>
 </tr>
 
-
 <tr>
 <td class="org-left"><code>wheels.yml</code></td>
 <td class="org-left">The source distribution and the wheels, an install of each in a clean environment, and the PyPI upload for stable tags.</td>
 </tr>
-
 
 <tr>
 <td class="org-left"><code>native-registries.yml</code></td>
 <td class="org-left">The pkg-config and CMake package, the Fortran fpm package, the Rust <code>gpr_optim-sys</code> crate, the R and Julia packages, and the conda recipe. Nothing is uploaded.</td>
 </tr>
 
-
 <tr>
 <td class="org-left"><code>formal.yml</code></td>
 <td class="org-left">The Lean and Rocq developments, and that no proof is admitted or left unfinished.</td>
 </tr>
 
-
 <tr>
 <td class="org-left"><code>lammps-oracle.yml</code></td>
 <td class="org-left">The LAMMPS pair style through <code>gprn</code> and <code>gprd</code>.</td>
 </tr>
-
 
 <tr>
 <td class="org-left"><code>ci_benchmark.yml</code></td>
@@ -591,7 +558,7 @@ the coding patterns that matter in them.
 ## Submit the change
 
 Push the branch to your fork and
-[open a pull request](https://github.com/TheochemUI/gpridge/compare/main...develop).
+[open a pull request](https://github.com/TheochemUI/gpridge/compare).
 A maintainer reviews it and may ask for changes. Before opening it:
 
 -   The hooks pass (`uvx prek -a`).

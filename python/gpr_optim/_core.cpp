@@ -24,6 +24,8 @@
 #include <nanobind/stl/vector.h>
 #include <nanobind/trampoline.h>
 
+#include "nb_module_gil.h"
+
 #include "backend/Macros.h"
 #include "gpr/AbiReport.h"
 #include "gpr/AtomicDimer.h"
@@ -109,13 +111,48 @@ static void translate_gpridge_exception(const std::exception_ptr &p, void *) {
   PyErr_SetString(type.ptr(), what.c_str());
 }
 
+// An image index outside [0, n_images) raises IndexError. NEBPath::image and
+// the force accessors index a vector without a check.
+static void check_image_index(int i, int n_images) {
+  if (i < 0 || i >= n_images)
+    throw std::out_of_range("image index " + std::to_string(i) +
+                            " out of range for a path of " +
+                            std::to_string(n_images) + " images");
+}
+
+// Cast one value of a parameter dict. A value of the wrong type raises
+// InvalidArgumentError naming the key, the expected type and the type given,
+// where nanobind alone would surface std::bad_cast as an InternalError.
+template <typename T>
+static T cast_param(const std::string &key, nb::handle value,
+                    const char *expected) {
+  try {
+    return nb::cast<T>(value);
+  } catch (const nb::cast_error &) {
+    raise_gpridge("InvalidArgumentError",
+                  "parameter '" + key + "': expected " + expected + ", got " +
+                      std::string(nb::type_name(value.type()).c_str()));
+  }
+}
+
 // Helper: copy from a numpy-compatible object into a C array
 template <typename T, std::size_t N>
-static void copy_array_from_py(T (&dst)[N], nb::handle src) {
-  auto arr = nb::cast<nb::ndarray<const T, nb::numpy>>(src);
+static void copy_array_from_py(const std::string &key, T (&dst)[N],
+                               nb::handle src) {
+  nb::ndarray<const T, nb::numpy> arr;
+  try {
+    arr = nb::cast<nb::ndarray<const T, nb::numpy>>(src);
+  } catch (const nb::cast_error &) {
+    raise_gpridge("InvalidArgumentError",
+                  "parameter '" + key + "': expected an array of " +
+                      std::to_string(N) + " numbers, got " +
+                      std::string(nb::type_name(src.type()).c_str()));
+  }
   if (arr.size() != N)
     raise_gpridge("InvalidArgumentError",
-                  "Expected array of size " + std::to_string(N));
+                  "parameter '" + key + "': expected array of size " +
+                      std::to_string(N) + ", got " +
+                      std::to_string(arr.size()));
   const T *ptr = arr.data();
   for (std::size_t i = 0; i < N; ++i)
     dst[i] = ptr[i];
@@ -126,207 +163,219 @@ static gpr::InputParameters make_input_parameters(nb::dict d) {
   gpr::InputParameters p;
 
   for (auto [key_obj, val_obj] : d) {
+    if (!nb::isinstance<nb::str>(key_obj))
+      raise_gpridge("InvalidArgumentError",
+                    "parameter keys must be str, got " +
+                        std::string(nb::type_name(key_obj.type()).c_str()));
     std::string key = nb::cast<std::string>(key_obj);
 
     // int fields
     if (key == "i_dist") {
-      p.i_dist.value = nb::cast<int>(val_obj);
+      p.i_dist.value = cast_param<int>(key, val_obj, "int");
     } else if (key == "i_run") {
-      p.i_run.value = nb::cast<int>(val_obj);
+      p.i_run.value = cast_param<int>(key, val_obj, "int");
     } else if (key == "actdist_fro") {
-      p.actdist_fro.value = nb::cast<int>(val_obj);
+      p.actdist_fro.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "eval_image1") {
-      p.eval_image1.value = nb::cast<int>(val_obj);
+      p.eval_image1.value = cast_param<int>(key, val_obj, "int");
     } else if (key == "initrot_nogp") {
-      p.initrot_nogp.value = nb::cast<int>(val_obj);
+      p.initrot_nogp.value = cast_param<int>(key, val_obj, "int");
     } else if (key == "num_iter_initrot") {
-      p.num_iter_initrot.value = nb::cast<int>(val_obj);
+      p.num_iter_initrot.value = cast_param<int>(key, val_obj, "int");
     } else if (key == "num_iter_rot_gp") {
-      p.num_iter_rot_gp.value = nb::cast<int>(val_obj);
+      p.num_iter_rot_gp.value = cast_param<int>(key, val_obj, "int");
     } else if (key == "divisor_T_dimer_gp") {
-      p.divisor_T_dimer_gp.value = nb::cast<int>(val_obj);
+      p.divisor_T_dimer_gp.value = cast_param<int>(key, val_obj, "int");
     } else if (key == "num_bigiter_initloc") {
-      p.num_bigiter_initloc.value = nb::cast<int>(val_obj);
+      p.num_bigiter_initloc.value = cast_param<int>(key, val_obj, "int");
     } else if (key == "num_bigiter_initparam") {
-      p.num_bigiter_initparam.value = nb::cast<int>(val_obj);
+      p.num_bigiter_initparam.value = cast_param<int>(key, val_obj, "int");
     } else if (key == "num_bigiter") {
-      p.num_bigiter.value = nb::cast<int>(val_obj);
+      p.num_bigiter.value = cast_param<int>(key, val_obj, "int");
     } else if (key == "num_iter") {
-      p.num_iter.value = nb::cast<int>(val_obj);
+      p.num_iter.value = cast_param<int>(key, val_obj, "int");
     } else if (key == "islarge_num_iter") {
-      p.islarge_num_iter.value = nb::cast<int>(val_obj);
+      p.islarge_num_iter.value = cast_param<int>(key, val_obj, "int");
     } else if (key == "es_half_life") {
-      p.es_half_life.value = nb::cast<int>(val_obj);
+      p.es_half_life.value = cast_param<int>(key, val_obj, "int");
     } else if (key == "debug_level") {
-      p.debug_level.value = nb::cast<int>(val_obj);
+      p.debug_level.value = cast_param<int>(key, val_obj, "int");
     } else if (key == "report_level") {
-      p.report_level.value = nb::cast<int>(val_obj);
+      p.report_level.value = cast_param<int>(key, val_obj, "int");
     } else if (key == "max_iter") {
-      p.max_iter.value = nb::cast<int>(val_obj);
+      p.max_iter.value = cast_param<int>(key, val_obj, "int");
     } else if (key == "start_prune_at") {
-      p.start_prune_at.value = nb::cast<int>(val_obj);
+      p.start_prune_at.value = cast_param<int>(key, val_obj, "int");
     } else if (key == "nprune_vals") {
-      p.nprune_vals.value = nb::cast<int>(val_obj);
+      p.nprune_vals.value = cast_param<int>(key, val_obj, "int");
     } else if (key == "fps_history") {
-      p.fps_history.value = nb::cast<int>(val_obj);
+      p.fps_history.value = cast_param<int>(key, val_obj, "int");
     } else if (key == "scalapack_block_size") {
-      p.scalapack_block_size.value = nb::cast<int>(val_obj);
+      p.scalapack_block_size.value = cast_param<int>(key, val_obj, "int");
+    } else if (key == "convergence_force_norm") {
+      const int norm = cast_param<int>(key, val_obj, "int");
+      if (norm < 0 || norm > 2)
+        raise_gpridge("InvalidArgumentError",
+                      "parameter 'convergence_force_norm': expected 0 (L2), 1 "
+                      "(LINF) or 2 (MAX_FORCE_ON_ATOM), got " +
+                          std::to_string(norm));
+      p.convergence_force_norm.value = norm;
     } else if (key == "scalapack_nprow") {
-      p.scalapack_nprow.value = nb::cast<int>(val_obj);
+      p.scalapack_nprow.value = cast_param<int>(key, val_obj, "int");
     }
     // double fields
     else if (key == "dimer_sep") {
-      p.dimer_sep.value = nb::cast<double>(val_obj);
+      p.dimer_sep.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "T_dimer") {
-      p.T_dimer.value = nb::cast<double>(val_obj);
+      p.T_dimer.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "T_anglerot_init") {
-      p.T_anglerot_init.value = nb::cast<double>(val_obj);
+      p.T_anglerot_init.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "T_anglerot_gp") {
-      p.T_anglerot_gp.value = nb::cast<double>(val_obj);
+      p.T_anglerot_gp.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "disp_max") {
-      p.disp_max.value = nb::cast<double>(val_obj);
+      p.disp_max.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "ratio_at_limit") {
-      p.ratio_at_limit.value = nb::cast<double>(val_obj);
+      p.ratio_at_limit.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "gp_sigma2") {
-      p.gp_sigma2.value = nb::cast<double>(val_obj);
+      p.gp_sigma2.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "jitter_sigma2") {
-      p.jitter_sigma2.value = nb::cast<double>(val_obj);
+      p.jitter_sigma2.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "sigma2") {
-      p.sigma2.value = nb::cast<double>(val_obj);
+      p.sigma2.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "magnSigma2") {
-      p.magnSigma2.value = nb::cast<double>(val_obj);
+      p.magnSigma2.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "constSigma2") {
-      p.constSigma2.value = nb::cast<double>(val_obj);
+      p.constSigma2.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "prior_mu") {
-      p.prior_mu.value = nb::cast<double>(val_obj);
+      p.prior_mu.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "prior_nu") {
-      p.prior_nu.value = nb::cast<double>(val_obj);
+      p.prior_nu.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "prior_s2") {
-      p.prior_s2.value = nb::cast<double>(val_obj);
+      p.prior_s2.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "es_threshold") {
-      p.es_threshold.value = nb::cast<double>(val_obj);
+      p.es_threshold.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "es_adaptive_A") {
-      p.es_adaptive_A.value = nb::cast<double>(val_obj);
+      p.es_adaptive_A.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "es_adaptive_floor") {
-      p.es_adaptive_floor.value = nb::cast<double>(val_obj);
+      p.es_adaptive_floor.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "es_t_min") {
-      p.es_t_min.value = nb::cast<double>(val_obj);
+      p.es_t_min.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "es_delta_explore") {
-      p.es_delta_explore.value = nb::cast<double>(val_obj);
+      p.es_delta_explore.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "tolerance_func") {
-      p.tolerance_func.value = nb::cast<double>(val_obj);
+      p.tolerance_func.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "tolerance_sol") {
-      p.tolerance_sol.value = nb::cast<double>(val_obj);
+      p.tolerance_sol.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "lambda_limit") {
-      p.lambda_limit.value = nb::cast<double>(val_obj);
+      p.lambda_limit.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "lambda") {
-      p.lambda.value = nb::cast<double>(val_obj);
+      p.lambda.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "learning_rate") {
-      p.learning_rate.value = nb::cast<double>(val_obj);
+      p.learning_rate.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "learning_rate_decay") {
-      p.learning_rate_decay.value = nb::cast<double>(val_obj);
+      p.learning_rate_decay.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "beta1") {
-      p.beta1.value = nb::cast<double>(val_obj);
+      p.beta1.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "beta2") {
-      p.beta2.value = nb::cast<double>(val_obj);
+      p.beta2.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "epsilon") {
-      p.epsilon.value = nb::cast<double>(val_obj);
+      p.epsilon.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "weight_decay") {
-      p.weight_decay.value = nb::cast<double>(val_obj);
+      p.weight_decay.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "prune_threshold") {
-      p.prune_threshold.value = nb::cast<double>(val_obj);
+      p.prune_threshold.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "debug_offset_from_mid_point") {
-      p.debug_offset_from_mid_point.value = nb::cast<double>(val_obj);
+      p.debug_offset_from_mid_point.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "debug_dy") {
-      p.debug_dy.value = nb::cast<double>(val_obj);
+      p.debug_dy.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "debug_dz") {
-      p.debug_dz.value = nb::cast<double>(val_obj);
+      p.debug_dz.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "rotation_removal_projection_threshold") {
-      p.rotation_removal_projection_threshold.value = nb::cast<double>(val_obj);
+      p.rotation_removal_projection_threshold.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "E_init") {
-      p.E_init.value = nb::cast<double>(val_obj);
+      p.E_init.value = cast_param<double>(key, val_obj, "float");
     } else if (key == "laplace_skip_scg_threshold") {
-      p.laplace_skip_scg_threshold.value = nb::cast<double>(val_obj);
+      p.laplace_skip_scg_threshold.value = cast_param<double>(key, val_obj, "float");
     }
     // bool fields
     else if (key == "use_prune") {
-      p.use_prune.value = nb::cast<bool>(val_obj);
+      p.use_prune.value = cast_param<bool>(key, val_obj, "bool");
     } else if (key == "es_use_adaptive_threshold") {
-      p.es_use_adaptive_threshold.value = nb::cast<bool>(val_obj);
+      p.es_use_adaptive_threshold.value = cast_param<bool>(key, val_obj, "bool");
     } else if (key == "use_alpha_k_predict_mean") {
-      p.use_alpha_k_predict_mean.value = nb::cast<bool>(val_obj);
+      p.use_alpha_k_predict_mean.value = cast_param<bool>(key, val_obj, "bool");
     } else if (key == "use_alpha_k_laplace_mean") {
-      p.use_alpha_k_laplace_mean.value = nb::cast<bool>(val_obj);
+      p.use_alpha_k_laplace_mean.value = cast_param<bool>(key, val_obj, "bool");
     } else if (key == "use_training_geometry_handle") {
-      p.use_training_geometry_handle.value = nb::cast<bool>(val_obj);
+      p.use_training_geometry_handle.value = cast_param<bool>(key, val_obj, "bool");
     } else if (key == "profile_predict_mean") {
-      p.profile_predict_mean.value = nb::cast<bool>(val_obj);
+      p.profile_predict_mean.value = cast_param<bool>(key, val_obj, "bool");
     } else if (key == "profile_energy_split") {
-      p.profile_energy_split.value = nb::cast<bool>(val_obj);
+      p.profile_energy_split.value = cast_param<bool>(key, val_obj, "bool");
     } else if (key == "profile_gradient_split") {
-      p.profile_gradient_split.value = nb::cast<bool>(val_obj);
+      p.profile_gradient_split.value = cast_param<bool>(key, val_obj, "bool");
     } else if (key == "profile_dimer_times") {
-      p.profile_dimer_times.value = nb::cast<bool>(val_obj);
+      p.profile_dimer_times.value = cast_param<bool>(key, val_obj, "bool");
     } else if (key == "log_training_geometry") {
-      p.log_training_geometry.value = nb::cast<bool>(val_obj);
+      p.log_training_geometry.value = cast_param<bool>(key, val_obj, "bool");
     } else if (key == "log_rank_block_cholesky") {
-      p.log_rank_block_cholesky.value = nb::cast<bool>(val_obj);
+      p.log_rank_block_cholesky.value = cast_param<bool>(key, val_obj, "bool");
     } else if (key == "amsgrad") {
-      p.amsgrad.value = nb::cast<bool>(val_obj);
+      p.amsgrad.value = cast_param<bool>(key, val_obj, "bool");
     }
     // string fields
     else if (key == "method_rot") {
-      p.method_rot.value = nb::cast<std::string>(val_obj);
+      p.method_rot.value = cast_param<std::string>(key, val_obj, "str");
     } else if (key == "method_trans") {
-      p.method_trans.value = nb::cast<std::string>(val_obj);
+      p.method_trans.value = cast_param<std::string>(key, val_obj, "str");
     } else if (key == "load_file") {
-      p.load_file.value = nb::cast<std::string>(val_obj);
+      p.load_file.value = cast_param<std::string>(key, val_obj, "str");
     } else if (key == "save_file") {
-      p.save_file.value = nb::cast<std::string>(val_obj);
+      p.save_file.value = cast_param<std::string>(key, val_obj, "str");
     } else if (key == "optimization_alg") {
-      p.optimization_alg.value = nb::cast<std::string>(val_obj);
+      p.optimization_alg.value = cast_param<std::string>(key, val_obj, "str");
     } else if (key == "debug_output_dir") {
-      p.debug_output_dir.value = nb::cast<std::string>(val_obj);
+      p.debug_output_dir.value = cast_param<std::string>(key, val_obj, "str");
     } else if (key == "debug_output_file_R") {
-      p.debug_output_file_R.value = nb::cast<std::string>(val_obj);
+      p.debug_output_file_R.value = cast_param<std::string>(key, val_obj, "str");
     } else if (key == "debug_output_file_E") {
-      p.debug_output_file_E.value = nb::cast<std::string>(val_obj);
+      p.debug_output_file_E.value = cast_param<std::string>(key, val_obj, "str");
     } else if (key == "debug_output_file_G") {
-      p.debug_output_file_G.value = nb::cast<std::string>(val_obj);
+      p.debug_output_file_G.value = cast_param<std::string>(key, val_obj, "str");
     } else if (key == "debug_output_file_extension") {
-      p.debug_output_file_extension.value = nb::cast<std::string>(val_obj);
+      p.debug_output_file_extension.value = cast_param<std::string>(key, val_obj, "str");
     } else if (key == "pot_general") {
-      p.pot_general.value = nb::cast<std::string>(val_obj);
+      p.pot_general.value = cast_param<std::string>(key, val_obj, "str");
     } else if (key == "check_derivative") {
-      p.check_derivative.value = nb::cast<std::string>(val_obj);
+      p.check_derivative.value = cast_param<std::string>(key, val_obj, "str");
     } else if (key == "rot_opt") {
-      p.rot_opt.value = nb::cast<std::string>(val_obj);
+      p.rot_opt.value = cast_param<std::string>(key, val_obj, "str");
     } else if (key == "curvature_mode") {
-      p.curvature_mode.value = nb::cast<std::string>(val_obj);
+      p.curvature_mode.value = cast_param<std::string>(key, val_obj, "str");
     } else if (key == "cutlass_plugin_path") {
-      p.cutlass_plugin_path.value = nb::cast<std::string>(val_obj);
+      p.cutlass_plugin_path.value = cast_param<std::string>(key, val_obj, "str");
     }
     // array fields
     else if (key == "R_init") {
-      copy_array_from_py(p.R_init.value, val_obj);
+      copy_array_from_py(key, p.R_init.value, val_obj);
     } else if (key == "G_init") {
-      copy_array_from_py(p.G_init.value, val_obj);
+      copy_array_from_py(key, p.G_init.value, val_obj);
     } else if (key == "orient_init") {
-      copy_array_from_py(p.orient_init.value, val_obj);
+      copy_array_from_py(key, p.orient_init.value, val_obj);
     } else if (key == "param_trans") {
-      copy_array_from_py(p.param_trans.value, val_obj);
+      copy_array_from_py(key, p.param_trans.value, val_obj);
     } else if (key == "dist_sp") {
-      copy_array_from_py(p.dist_sp.value, val_obj);
+      copy_array_from_py(key, p.dist_sp.value, val_obj);
     } else if (key == "cell_dimensions") {
-      copy_array_from_py(p.cell_dimensions.value, val_obj);
+      copy_array_from_py(key, p.cell_dimensions.value, val_obj);
     } else if (key == "cell_periodic") {
-      copy_array_from_py(p.cell_periodic.value, val_obj);
+      copy_array_from_py(key, p.cell_periodic.value, val_obj);
     }
     // enum fields
     else if (key == "es_dist_metric") {
-      p.es_dist_metric.value = nb::cast<DistanceMetricType>(val_obj);
+      p.es_dist_metric.value = cast_param<DistanceMetricType>(key, val_obj, "DistanceMetric");
     } else if (key == "fps_metric") {
-      p.fps_metric.value = nb::cast<DistanceMetricType>(val_obj);
+      p.fps_metric.value = cast_param<DistanceMetricType>(key, val_obj, "DistanceMetric");
     } else {
       raise_gpridge("InvalidArgumentError", "Unknown parameter key: " + key);
     }
@@ -368,7 +417,7 @@ static nb::dict canonical_dimer_parameters(int report_level) {
   d["dist_sp"] = array({p.dist_sp.value[0], p.dist_sp.value[1],
                         p.dist_sp.value[2], p.dist_sp.value[3]});
   d["report_level"] = p.report_level.value;
-  d["actdist_fro"] = static_cast<int>(p.actdist_fro.value);
+  d["actdist_fro"] = p.actdist_fro.value;
   d["es_dist_metric"] = p.es_dist_metric.value;
   d["fps_metric"] = p.fps_metric.value;
   d["fps_history"] = p.fps_history.value;
@@ -821,7 +870,7 @@ NB_MODULE(_core, m) {
                 std::make_shared<PyRgPotAdapter>(
                     PyRgPotAdapter{nb::object(pot)}));
           },
-          "pot"_a,
+          "pot"_a.none(),
           "Wrap an rgpot PotentialBase or rgpot-style callable.\n\n"
           "C++ callers use PotentialWrapper::from_rgpot(RgPot&) /\n"
           "from_rgpot(shared_ptr<RgPot>) / the C++-only\n"
@@ -919,9 +968,24 @@ NB_MODULE(_core, m) {
           },
           "potential"_a,
           "Run the dimer optimization. Releases the GIL during computation.")
-      .def("get_final_force_at_mid_point",
-           &atmd::AtomicDimer::getFinalForceAtMidPoint,
-           "Final force vector at the converged mid-point.")
+      .def("get_final_gradient_at_mid_point",
+           &atmd::AtomicDimer::getFinalGradientAtMidPoint,
+           "Final gradient dE/dR at the converged mid-point, in eV/Angstrom.\n"
+           "The negative of the force.")
+      .def(
+          "get_final_force_at_mid_point",
+          [](const atmd::AtomicDimer &self) {
+            if (PyErr_WarnEx(PyExc_DeprecationWarning,
+                             "AtomicDimer.get_final_force_at_mid_point() "
+                             "returns the gradient, not the force; use "
+                             "get_final_gradient_at_mid_point(), or negate "
+                             "its result for the force",
+                             1) < 0)
+              throw nb::python_error();
+            return self.getFinalGradientAtMidPoint();
+          },
+          "Deprecated alias of get_final_gradient_at_mid_point(). Despite its\n"
+          "name it returns the gradient, not the force, and warns.")
       .def("get_final_coord_of_mid_point",
            &atmd::AtomicDimer::getFinalCoordOfMidPoint,
            "Final coordinate vector of the converged mid-point.")
@@ -946,12 +1010,21 @@ NB_MODULE(_core, m) {
       .def("get_final_curvature", &atmd::AtomicDimer::getFinalCurvature,
            "Curvature along the dimer axis at convergence.")
       .def("get_converged", &atmd::AtomicDimer::getConverged,
-           "True when the final force convergence criterion is met.")
+           "True when the true force criterion is met and the index "
+           "stencil there measures one negative mode.")
       .def("set_max_oracle_calls", &atmd::AtomicDimer::setMaxOracleCalls,
            "calls"_a,
-           "Budget of true potential evaluations; the search stops "
-           "unconverged at the first phase boundary after it is spent. "
+           "Budget of true potential evaluations, never exceeded; the "
+           "search stops unconverged before a call that would spend more. "
            "Zero or less leaves the search unbounded by calls.")
+      .def("get_force_stop_certified",
+           &atmd::AtomicDimer::getForceStopCertified,
+           "True when the index stencil at the force stop measured one "
+           "negative mode.")
+      .def("get_force_stop_certificate_calls",
+           &atmd::AtomicDimer::getForceStopCertificateCalls,
+           "True potential evaluations the force-stop index stencil "
+           "spent.")
       .def(
           "get_termination_reason",
           [](const atmd::AtomicDimer &self) {
@@ -977,6 +1050,8 @@ NB_MODULE(_core, m) {
               return "oracle_budget";
             case R::InvalidParameters:
               return "invalid_parameters";
+            case R::UncertifiedForceStop:
+              return "uncertified_force_stop";
             case R::InvalidAtomsConfiguration:
               return "invalid_atoms_configuration";
             case R::Unspecified:
@@ -1847,8 +1922,9 @@ NB_MODULE(_core, m) {
       .def_rw("gp_setup", &gpr::neb::GPNEBConfig::gp_setup,
               "Callback void(InputParameters&, AtomsConfiguration&) that "
               "populates the (parameters, atoms_config) pair gpNEB needs to "
-              "initialize() the GP for the GP-OIE branch. When unset (None), "
-              "GP-OIE uses the acquisition branch without an internal GP.");
+              "initialize() the GP for the GP modes. The GP modes (GP_OIE, GP_AIE) "
+              "raise InvalidArgumentError when it is unset (None); the modes "
+              "without a GP ignore it.");
 
   nb::class_<gpr::neb::PeriodicBandDefaults>(
       m, "PeriodicBandDefaults",
@@ -1907,6 +1983,7 @@ NB_MODULE(_core, m) {
       .def(
           "image",
           [](gpr::neb::NEBPath &self, int i) -> gpr::neb::Image & {
+            check_image_index(i, self.numImages());
             return self.image(i);
           },
           "i"_a, nb::rv_policy::reference_internal,
@@ -1958,12 +2035,14 @@ NB_MODULE(_core, m) {
       .def(
           "neb_force",
           [](const gpr::neb::NEBPath &self, int i) -> Eigen::VectorXd {
+            check_image_index(i, self.numImages());
             return self.nebForce(i);
           },
           "i"_a, "NEB force vector for image i (after compute_neb_forces).")
       .def(
           "tangent_at",
           [](const gpr::neb::NEBPath &self, int i) -> Eigen::VectorXd {
+            check_image_index(i, self.numImages());
             return self.tangentAt(i);
           },
           "i"_a, "Improved (energy-weighted) unit tangent at image i.")
@@ -2212,6 +2291,7 @@ NB_MODULE(_core, m) {
           [](const gpr::neb::GPNEBResult &self, int i) -> Eigen::VectorXd {
             if (!self.path)
               return Eigen::VectorXd();
+            check_image_index(i, self.path->numImages());
             return self.path->image(i).positions;
           },
           "i"_a, "Return the positions of image i as a 1D numpy array.");

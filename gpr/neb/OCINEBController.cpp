@@ -1888,6 +1888,8 @@ MmfPosteriorActionFingerprint probeMmfPosteriorAction(
         neb_config, oci_config, parameter_atoms, use_analytic_hssvd);
     atmd::AtomicDimer dimer;
     dimer.setProjectRigidModesForConvergence(true);
+    // The band index certificate decides the saddle claim.
+    dimer.setForceStopCertificateStep(0.0);
     dimer.attachExternalGP(&model.gp());
     dimer.initialize(parameters, model.observations(), middle_point,
                      orientation, session.atoms_config);
@@ -3239,6 +3241,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
 
     atmd::AtomicDimer dimer;
     dimer.setProjectRigidModesForConvergence(true);
+    // The band index certificate decides the saddle claim.
+    dimer.setForceStopCertificateStep(0.0);
     const bool has_gp = static_cast<bool>(neb_config.gp_setup);
     // The burst leases the SESSION GP by default: it is warm on the band's
     // accumulated rows around the CI, so the dimer runs on the surrogate and
@@ -3368,7 +3372,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
               dimer_final_pos.size() > 0)) {
             return std::numeric_limits<double>::infinity();
         }
-        const Eigen::VectorXd g_final = dimer.getFinalForceAtMidPoint();
+        const Eigen::VectorXd g_final = dimer.getFinalGradientAtMidPoint();
         detail::ScopedImageState restore(path, ci_image_idx);
         path.image(ci_image_idx).positions = dimer_final_pos;
         path.image(ci_image_idx).energy = dimerFinalEnergy;
@@ -3439,7 +3443,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         // converged configuration back and cache the mode.
         cached_mode_ = finalMode;
         has_cached_mode_ = true;
-        const Eigen::VectorXd g_final = dimer.getFinalForceAtMidPoint();
+        const Eigen::VectorXd g_final = dimer.getFinalGradientAtMidPoint();
         path.image(ci_image_idx).positions = dimer_final_pos;
         path.image(ci_image_idx).energy = dimerFinalEnergy;
         path.image(ci_image_idx).gradient = g_final;
@@ -4903,6 +4907,8 @@ IndexEscapeResult runIndexEscapeGpDimer(
 
     atmd::AtomicDimer dimer;
     dimer.setProjectRigidModesForConvergence(true);
+    // The band index certificate decides the saddle claim.
+    dimer.setForceStopCertificateStep(0.0);
     dimer.attachExternalGP(&model.gp());
     Eigen::VectorXd orient = mode_seed;
     if (orient.norm() > 0.0) orient.normalize();
@@ -4956,7 +4962,7 @@ IndexEscapeResult runIndexEscapeGpDimer(
     out.force = dimer.getFinalForceNormForConvergence();
     out.curvature = dimer.getFinalCurvature();
     out.positions = dimer.getFinalCoordOfMidPoint();
-    out.gradient = dimer.getFinalForceAtMidPoint();
+    out.gradient = dimer.getFinalGradientAtMidPoint();
     out.energy = dimer.getFinalEnergy() + e0;
     restore_model.restore();
     return out;

@@ -136,6 +136,10 @@ class Surrogate:
         ``"auto"``, a positive count on a base other than
         ``laplace_slice``, or a fraction outside [0, 1).
         """
+        if isinstance(n_features, bool):
+            raise ValueError(
+                "rff features must be a non-negative int or 'auto'"
+            )
         automatic = n_features == "auto"
         if not automatic and isinstance(n_features, str):
             raise ValueError(

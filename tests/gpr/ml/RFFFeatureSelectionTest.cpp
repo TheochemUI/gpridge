@@ -17,6 +17,7 @@
 #include "gpr/capi/gpr_optim_c.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/RFFFeatureSelection.h"
+#include "gpr/ml/StudentTProcessRegression.h"
 #include "structures/Structures.h"
 
 namespace {
@@ -312,4 +313,436 @@ TEST(RFFFeatureSelection, CApiExposesAutomaticSelection)
 
     gpr_model_destroy(model);
     gpr_atoms_destroy(atoms);
+}
+
+TEST(RFFFeatureSelection, RefusesNonFiniteValidationPosteriorAndObservations)
+{
+    const gpr::RFFFeatureSelection empty{};
+    EXPECT_TRUE(std::isnan(empty.max_energy_error));
+    EXPECT_TRUE(std::isnan(empty.max_force_error));
+    EXPECT_TRUE(std::isnan(empty.max_energy_oracle_error));
+    EXPECT_TRUE(std::isnan(empty.max_force_oracle_error));
+    EXPECT_TRUE(std::isnan(empty.exact_energy_oracle_error));
+    EXPECT_TRUE(std::isnan(empty.exact_force_oracle_error));
+
+    const gpr::RFFValidationPlan zero_dim = gpr::planRFFFeatureValidation(4, 0);
+    EXPECT_FALSE(zero_dim.admissible);
+    EXPECT_FALSE(zero_dim.deferred);
+
+    const gpr::AtomsConfiguration conf = pairConfig();
+    gpr::GaussianProcessRegression model;
+    prepare(model, conf);
+    model.enableRFFFeatureSelection(0.0);
+
+    // Put a coincident-atom geometry at a close neighbor so farthest-point
+    // ordering places it in the hold-out split: RFFModel predicts NaN (1/r =
+    // inf, cos(inf) = NaN) while observations stay finite.
+    gpr::Observation collapsed = harmonicPair(4);
+    const std::vector<int> base_order = gpr::rffFarthestPointOrder(collapsed.R);
+    ASSERT_EQ(base_order.size(), 4u);
+    gpr::Observation singular_holdout = collapsed;
+    singular_holdout.R.row(base_order.back()).setZero();
+    // Verify a coincident hold-out geometry would never be accepted via
+    // std::max(0.0, NaN) == 0.0.
+    try {
+        const gpr::RFFFeatureSelection bad =
+            model.selectRFFFeatures(singular_holdout);
+        FAIL() << "accepted non-finite posterior at D=" << bad.features
+               << " energy=" << bad.max_energy_error
+               << " force=" << bad.max_force_error;
+    } catch (const gpr::RFFFeatureSelectionError& error) {
+        EXPECT_FALSE(error.report().accepted);
+        EXPECT_EQ(error.report().features, 0);
+        EXPECT_TRUE(std::isnan(error.report().max_energy_error) ||
+                    error.report().max_energy_error >
+                        error.report().energy_tolerance);
+    }
+
+    gpr::Observation nan_energy = harmonicPair(4);
+    nan_energy.E(base_order.back(), 0) =
+        std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(
+        {
+            const auto discarded = model.selectRFFFeatures(nan_energy);
+            (void)discarded;
+        },
+        gpr::RFFFeatureSelectionError);
+
+    gpr::Observation matrix_energy = harmonicPair(4);
+    matrix_energy.E.resize(2, 2);
+    matrix_energy.E.setZero();
+    EXPECT_THROW(
+        {
+            const auto discarded = model.selectRFFFeatures(matrix_energy);
+            (void)discarded;
+        },
+        gpr::RFFFeatureSelectionError);
+
+    // Non-finite kernel constant variance makes the exact validation energy NaN
+    // while RFFModel stays finite; std::max(0.0, NaN) must not report 0 error.
+    gpr::GaussianProcessRegression nan_const;
+    prepare(nan_const, conf);
+    nan_const.getConstantCovarianceFunction().setConstSigma2(
+        std::numeric_limits<double>::quiet_NaN());
+    nan_const.enableRFFFeatureSelection(0.0);
+    EXPECT_THROW(
+        {
+            const auto discarded = nan_const.selectRFFFeatures(harmonicPair(4));
+            (void)discarded;
+        },
+        gpr::RFFFeatureSelectionError);
+    EXPECT_TRUE(std::isnan(nan_const.rffFeatureSelection().max_energy_error));
+}
+
+TEST(RFFFeatureSelection,
+     IsolatesHoldOutTargetsPreservesOffsetAndFarFieldKernel)
+{
+    const gpr::AtomsConfiguration conf = pairConfig();
+
+    // 1. Shifting every energy by -2500 eV (molecular total energy scale)
+    // leaves forces and relative energies unchanged and must not distort the
+    // validation posterior when setHyperparameters has not centered E.
+    gpr::GaussianProcessRegression base_model;
+    prepare(base_model, conf);
+    base_model.enableRFFFeatureSelection(0.0);
+    const gpr::Observation unshifted = harmonicPair(64);
+    const gpr::RFFFeatureSelection base_sel =
+        base_model.selectRFFFeatures(unshifted);
+    ASSERT_TRUE(base_sel.accepted);
+
+    gpr::Observation shifted = unshifted;
+    shifted.E.array() -= 2500.0;
+    gpr::GaussianProcessRegression shifted_model;
+    prepare(shifted_model, conf);
+    shifted_model.enableRFFFeatureSelection(0.0);
+    const gpr::RFFFeatureSelection shifted_sel =
+        shifted_model.selectRFFFeatures(shifted);
+    EXPECT_EQ(shifted_sel.features, base_sel.features);
+    EXPECT_NEAR(shifted_sel.max_energy_error, base_sel.max_energy_error, 1e-9);
+    EXPECT_NEAR(shifted_sel.max_force_error, base_sel.max_force_error, 1e-9);
+
+    // 2. Perturbing a held-out geometry's oracle energy must not leak into
+    // fit standardization or change the RFF-vs-exact posterior discrepancy.
+    const gpr::Observation clean = harmonicPair(32);
+    const std::vector<int> order = gpr::rffFarthestPointOrder(clean.R);
+    ASSERT_EQ(order.size(), 32u);
+    gpr::Observation contaminated = clean;
+    contaminated.E(order.back(), 0) += 1.0e6;
+
+    auto run_normalized = [&](const gpr::Observation& obs) {
+        gpr::GaussianProcessRegression m;
+        gpr::InputParameters params;
+        params.report_level.value = 0;
+        m.initialize(params, conf);
+        m.setDisableOutputNormalization(false);
+        m.setHssvdBackend(false);
+        m.setDescriptorPredictor(false);
+        m.setHyperparameters(obs, conf, false, true, false);
+        const double scale = m.outputScale();
+        m.getSexpAtCovarianceFunction().setMagnSigma2(1.0 / (scale * scale));
+        m.getSexpAtCovarianceFunction().setLengthScale(2.0);
+        m.getConstantCovarianceFunction().setConstSigma2(0.0);
+        EXPECT_EQ(m.setLikelihoodNoiseVariance(1e-6),
+                  gpr::GaussianProcessRegression::
+                      LikelihoodNoiseVarianceUpdate::Updated);
+        m.setJitterSigma2(1e-4);
+        m.enableRFFFeatureSelection(0.0);
+        return m.selectRFFFeatures(obs);
+    };
+    const gpr::RFFFeatureSelection clean_sel = run_normalized(clean);
+    const gpr::RFFFeatureSelection contam_sel = run_normalized(contaminated);
+    EXPECT_EQ(contam_sel.features, clean_sel.features);
+    EXPECT_NEAR(contam_sel.max_energy_error, clean_sel.max_energy_error, 1e-12);
+    EXPECT_NEAR(contam_sel.max_force_error, clean_sel.max_force_error, 1e-12);
+
+    // 3. Row-vector Observation.E (1 x N) and SexpatCF far-field radius > 0
+    // must be preserved in both validation and installation.
+    gpr::AtomsConfiguration ff_conf{};
+    ff_conf.n_pt = 1;
+    ff_conf.pairtype = gpr::FieldMatrixi::Zero(1, 1);
+    ff_conf.atoms_mov.type = gpr::FieldMatrixIdx::Zero(1, 1);
+    ff_conf.atoms_mov.positions = gpr::Coord::Zero(1, 3);
+    ff_conf.atoms_froz_active.type = gpr::FieldMatrixIdx::Zero(1, 1);
+    ff_conf.atoms_froz_active.positions.resize(1, 3);
+    ff_conf.atoms_froz_active.positions << 5.0, 0.0, 0.0;
+    ff_conf.atomicNrs = Eigen::MatrixXi::Ones(1, 2);
+
+    gpr::Observation row_obs;
+    row_obs.R.resize(16, 3);
+    row_obs.E.resize(1, 16);
+    row_obs.G.resize(16, 3);
+    for (int i = 0; i < 16; ++i) {
+        const double x = -0.3 + 0.04 * static_cast<double>(i);
+        row_obs.R.row(i) << x, 0.0, 0.0;
+        row_obs.E(0, i) = 0.05 * x;
+        row_obs.G.row(i) << 0.05, 0.0, 0.0;
+    }
+
+    gpr::GaussianProcessRegression ff_model;
+    gpr::InputParameters ff_params;
+    ff_params.report_level.value = 0;
+    ff_model.initialize(ff_params, ff_conf);
+    ff_model.setDisableOutputNormalization(true);
+    ff_model.setHssvdBackend(false);
+    ff_model.setDescriptorPredictor(false);
+    ff_model.getSexpAtCovarianceFunction().setConfInfo(ff_conf);
+    ff_model.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    ff_model.getSexpAtCovarianceFunction().setLengthScale(0.2);
+    ff_model.getSexpAtCovarianceFunction().setFarFieldRadius(3.0);
+    ff_model.getConstantCovarianceFunction().setConstSigma2(0.0);
+    ASSERT_EQ(
+        ff_model.setLikelihoodNoiseVariance(1e-6),
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Updated);
+    ff_model.setJitterSigma2(1e-4);
+    ff_model.enableRFFFeatureSelection(0.0);
+
+    const gpr::RFFFeatureSelection ff_sel = ff_model.selectRFFFeatures(row_obs);
+    EXPECT_TRUE(ff_sel.accepted);
+    ff_model.updateModelWithFullData(row_obs);
+    EXPECT_EQ(ff_model.getRFFFeatures(), ff_sel.features);
+}
+
+TEST(RFFFeatureSelection, PlanGuardsLargeDesignOverflowAndConstantColumnBytes)
+{
+    // 1,000,000 x (2,500 + 1) = 2,501,000,000 > INT32_MAX while 2 fit
+    // geometries (5,002 rows) fit inside 256 MiB: must not overflow full_design
+    // to a negative 32-bit int and falsely mark the plan inadmissible.
+    const gpr::RFFValidationPlan huge =
+        gpr::planRFFFeatureValidation(1000000, 2500);
+    EXPECT_TRUE(huge.admissible);
+    EXPECT_FALSE(huge.deferred);
+    EXPECT_EQ(huge.fit_geometries, 2);
+    EXPECT_EQ(huge.feature_limit, 2048);
+
+    // RFFModel allocates a (D_rff + 1) x (D_rff + 1) normal matrix (constant
+    // feature included). At cap = 2048^2 * 8 bytes (32 MiB), (D + 1)^2 * 8
+    // stays within the cap across admissible designs.
+    constexpr std::uint64_t kExact2048SqBytes = 2048ull * 2048ull * 8ull;
+    const gpr::RFFValidationPlan boundary =
+        gpr::planRFFFeatureValidation(500, 7, kExact2048SqBytes);
+    EXPECT_TRUE(boundary.admissible);
+    const std::uint64_t normal_bytes =
+        static_cast<std::uint64_t>(boundary.feature_limit + 1) *
+        static_cast<std::uint64_t>(boundary.feature_limit + 1) * 8ull;
+    EXPECT_LE(normal_bytes, kExact2048SqBytes);
+    EXPECT_EQ(boundary.feature_limit, 1024);
+
+    // UINT64_MAX cap must not wrap memory_cap_bytes to -1.
+    const gpr::RFFValidationPlan uncapped = gpr::planRFFFeatureValidation(
+        4, 6, std::numeric_limits<std::uint64_t>::max());
+    EXPECT_TRUE(uncapped.admissible);
+    EXPECT_GT(uncapped.memory_cap_bytes, 0);
+    EXPECT_LE(uncapped.exact_gram_bytes, uncapped.memory_cap_bytes);
+}
+
+TEST(RFFFeatureSelection,
+     RefusalPreservesPreviousModelClearsStaleHessianAndRejectsTP)
+{
+    const gpr::AtomsConfiguration conf = pairConfig();
+
+    // 1. A refused automatic rebuild must leave the previously fitted RFF
+    // posterior intact.
+    gpr::GaussianProcessRegression model;
+    prepare(model, conf);
+    model.enableRFFFeatureSelection(0.0);
+    const gpr::Observation obs64 = harmonicPair(64);
+    model.updateModelWithFullData(obs64);
+    ASSERT_EQ(model.getRFFFeatures(), 8);
+
+    gpr::Observation before;
+    before.R = obs64.R.topRows(1);
+    before.R(0, 3) += 0.02;
+    model.calculatePotentialDispatched(before);
+    ASSERT_TRUE(before.E.allFinite());
+    ASSERT_TRUE(before.G.allFinite());
+
+    model.enableRFFFeatureSelection(1e-15);
+    EXPECT_THROW(model.updateModelWithFullData(harmonicPair(16)),
+                 gpr::RFFFeatureSelectionError);
+    EXPECT_EQ(model.getRFFFeatures(), 8);
+
+    gpr::Observation after;
+    after.R = before.R;
+    model.calculatePotentialDispatched(after);
+    ASSERT_TRUE(after.E.allFinite());
+    ASSERT_TRUE(after.G.allFinite());
+    EXPECT_DOUBLE_EQ(after.E(0, 0), before.E(0, 0));
+    EXPECT_TRUE(after.G.isApprox(before.G, 0.0));
+
+    // 2. Switching an already-trained exact model to RFF at the same row count
+    // must not evaluate prepareMeanHessian against stale exact weights `a`.
+    gpr::GaussianProcessRegression hess_model;
+    prepare(hess_model, conf);
+    const gpr::Observation obs16 = harmonicPair(16);
+    hess_model.updateModelWithFullData(obs16);
+
+    gpr::Observation scaled16 = obs16;
+    scaled16.E *= 3.0;
+    scaled16.G *= 3.0;
+    hess_model.getSexpAtCovarianceFunction().setMagnSigma2(9.0);
+    hess_model.enableRFFFeatureSelection(0.0);
+    hess_model.updateModelWithFullData(scaled16);
+    ASSERT_GT(hess_model.getRFFFeatures(), 0);
+
+    const gpr::Coord query_r = scaled16.R.topRows(1);
+    auto action = hess_model.prepareMeanHessian(query_r);
+    ASSERT_TRUE(static_cast<bool>(action));
+    Eigen::VectorXd dir = Eigen::VectorXd::Zero(6);
+    dir(3) = 1.0;
+    Eigen::VectorXd hv;
+    ASSERT_TRUE(action(dir, hv));
+    constexpr double h = 1e-5;
+    gpr::Observation plus_q, minus_q;
+    plus_q.R = query_r;
+    minus_q.R = query_r;
+    plus_q.R(0, 3) += h;
+    minus_q.R(0, 3) -= h;
+    hess_model.calculatePotentialDispatched(plus_q);
+    hess_model.calculatePotentialDispatched(minus_q);
+    const Eigen::VectorXd fd_hv =
+        (plus_q.G.row(0) - minus_q.G.row(0)).transpose() / (2.0 * h);
+    EXPECT_NEAR(hv(3), fd_hv(3), 5e-3);
+
+    // 3. C API gpr_model_update must not retain appended rows when automatic
+    // selection refuses the retrain.
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_t c_model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(c_model, nullptr);
+    gpr_model_config_t c_cfg = gpr_model_config_defaults();
+    c_cfg.max_iter = 1;
+    c_cfg.report_level = 0;
+    ASSERT_EQ(gpr_model_init(c_model, &c_cfg, atoms), GPR_SUCCESS);
+
+    const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
+        r_init = obs16.R.topRows(4);
+    const Eigen::VectorXd e_init = obs16.E.topRows(4);
+    const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
+        g_init = obs16.G.topRows(4);
+    ASSERT_EQ(gpr_model_train(c_model, r_init.data(), e_init.data(),
+                              g_init.data(), 4, 6),
+              GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_n_observations(c_model), 4);
+
+    ASSERT_EQ(gpr_model_set_rff_features(c_model, -1, 1e-15), GPR_SUCCESS);
+    const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
+        r_more = obs16.R.bottomRows(12);
+    const Eigen::VectorXd e_more = obs16.E.bottomRows(12);
+    const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
+        g_more = obs16.G.bottomRows(12);
+    EXPECT_NE(gpr_model_update(c_model, r_more.data(), e_more.data(),
+                               g_more.data(), 12, 6),
+              GPR_SUCCESS);
+    EXPECT_EQ(gpr_model_n_observations(c_model), 4);
+
+    // 4. Student-t process models are not Gaussian RFF models and must reject
+    // non-zero RFF configurations.
+    gpr_model_t tp_handle = gpr_model_create(GPR_MODEL_TP);
+    ASSERT_NE(tp_handle, nullptr);
+    ASSERT_EQ(gpr_model_init(tp_handle, &c_cfg, atoms), GPR_SUCCESS);
+    EXPECT_EQ(gpr_model_set_rff_features(tp_handle, -1, 0.0),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_set_rff_features(tp_handle, 8, 0.0),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_set_rff_features(tp_handle, 0, 0.0), GPR_SUCCESS);
+
+    gpr_model_destroy(tp_handle);
+    gpr_model_destroy(c_model);
+    gpr_atoms_destroy(atoms);
+
+    gpr::StudentTProcessRegression cpp_tp;
+    prepare(cpp_tp, conf);
+    EXPECT_THROW(
+        {
+            const auto discarded = cpp_tp.selectRFFFeatures(harmonicPair(4));
+            (void)discarded;
+        },
+        gpr::RFFFeatureSelectionError);
+}
+
+TEST(RFFFeatureSelection,
+     StoppingRuleRequiresSmallestPassingPowerOfTwoOnBothChannelsAndHoldout)
+{
+    const gpr::AtomsConfiguration conf = pairConfig();
+
+    // 1. Must stop at the smallest passing power of two (D=8, not limit=128).
+    {
+        gpr::GaussianProcessRegression model;
+        prepare(model, conf);
+        model.enableRFFFeatureSelection(0.0);
+        const gpr::Observation obs = harmonicPair(64);
+        const gpr::RFFFeatureSelection sel = model.selectRFFFeatures(obs);
+        EXPECT_EQ(sel.limit_features, 128);
+        EXPECT_EQ(sel.features, 8);
+        EXPECT_NE(sel.detail.find("D=4 "), std::string::npos);
+        EXPECT_EQ(sel.detail.find("D=16 "), std::string::npos);
+    }
+
+    // 2a. Force channel already within tolerance at D=2 while energy channel
+    // still exceeds energy_tolerance: dropping the energy check or replacing &&
+    // with || would falsely accept D=2 with max_energy_error >
+    // energy_tolerance.
+    {
+        gpr::GaussianProcessRegression energy_gated;
+        prepare(energy_gated, conf);
+        energy_gated.setJitterSigma2(2.0e-3);
+        energy_gated.getSexpAtCovarianceFunction().setMagnSigma2(0.49);
+        energy_gated.enableRFFFeatureSelection(0.0);
+        gpr::Observation obs = harmonicPair(64);
+        obs.E *= 0.7;
+        obs.G *= 0.7;
+        const gpr::RFFFeatureSelection sel =
+            energy_gated.selectRFFFeatures(obs);
+        EXPECT_TRUE(sel.accepted);
+        EXPECT_LE(sel.max_energy_error, sel.energy_tolerance);
+        EXPECT_LE(sel.max_force_error, sel.force_tolerance);
+        EXPECT_EQ(sel.features, 4);
+    }
+
+    // 2b. Energy channel already within tolerance at D=2 while force channel
+    // still exceeds force_tolerance: replacing && with || would falsely accept
+    // D=2 with max_force_error > force_tolerance.
+    {
+        gpr::GaussianProcessRegression force_gated;
+        prepare(force_gated, conf);
+        force_gated.getSexpAtCovarianceFunction().setMagnSigma2(0.3025);
+        force_gated.enableRFFFeatureSelection(0.0);
+        gpr::Observation obs = harmonicPair(64);
+        obs.E *= 0.55;
+        obs.G *= 0.55;
+        const gpr::RFFFeatureSelection sel = force_gated.selectRFFFeatures(obs);
+        EXPECT_TRUE(sel.accepted);
+        EXPECT_LE(sel.max_energy_error, sel.energy_tolerance);
+        EXPECT_LE(sel.max_force_error, sel.force_tolerance);
+        EXPECT_GE(sel.features, 8);
+    }
+
+    // 3. Hold-out geometry sits outside the fit set and has a distinct oracle
+    // target: evaluating on fit instead of holdout would miss the held-out
+    // oracle discrepancy.
+    {
+        gpr::Observation split_obs = harmonicPair(4);
+        split_obs.R.setZero();
+        split_obs.R(0, 3) = 1.0;
+        split_obs.R(1, 3) = 2.0;
+        split_obs.R(2, 3) = 3.0;
+        split_obs.R(3, 3) = 1.35;  // nearest neighbor -> placed in holdout
+        for (int i = 0; i < 4; ++i) {
+            const double d = split_obs.R(i, 3) - 1.0;
+            split_obs.E(i, 0) = 0.5 * d * d;
+            split_obs.G.row(i) << -d, 0.0, 0.0, d, 0.0, 0.0;
+        }
+        split_obs.E(3, 0) += 0.25;
+        gpr::GaussianProcessRegression holdout_model;
+        prepare(holdout_model, conf);
+        holdout_model.getSexpAtCovarianceFunction().setLengthScale(0.35);
+        holdout_model.enableRFFFeatureSelection(0.05);
+        try {
+            const gpr::RFFFeatureSelection sel =
+                holdout_model.selectRFFFeatures(split_obs);
+            EXPECT_GT(sel.exact_energy_oracle_error, 0.1);
+        } catch (const gpr::RFFFeatureSelectionError& err) {
+            EXPECT_GT(err.report().exact_energy_oracle_error, 0.1);
+        }
+    }
 }

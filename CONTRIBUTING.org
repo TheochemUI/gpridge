@@ -15,6 +15,9 @@ and performance.
 By taking part in this project you agree to follow the
 [[https://github.com/TheochemUI/gpridge/blob/main/CODE_OF_CONDUCT.md][code of conduct]].
 
+The [[https://github.com/TheochemUI/gpridge/blob/develop/docs/maintainer/development.md][development quick reference]] lists build commands, source paths and
+compatibility checks.
+
 ** Set up a checkout
 
 Open pull requests against =develop=, the integration branch. The =main=
