@@ -444,6 +444,11 @@ void applyDriverConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     auto linalg = params.getLinearAlgebra();
     driver.linalg_threads = linalg.getThreads();
     driver.training_product_library = linalg.getTrainingProductLibrary().cStr();
+
+    driver.irc_saddle_hessian =
+        neb.getIrcSaddleHessian() == gpr::schema::IrcSaddleHessian::MODEL
+            ? "model"
+            : "measured";
 }
 
 void loadNebConfigFromCapnp(const std::string& filename,

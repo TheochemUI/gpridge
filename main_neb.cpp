@@ -467,6 +467,9 @@ struct CliArgs {
     // --irc-certificate. On by default. Off skips the walk and prints
     // ball=skipped graph=skipped so the process can exit at convergence.
     bool irc_certificate = true;
+    // --irc-saddle-hessian. measured builds the Cartesian stencil.
+    // model uses the fitted mean Hessian when that stencil was not stored.
+    std::string irc_saddle_hessian = "measured";
     bool gp_reactive_types = true;            // --gp-reactive-types
     int saddle_polish_max_steps = 8;          // --saddle-polish-max-steps
     double first_attempt_wall_seconds = 0.0;  // --first-attempt-wall-seconds
@@ -877,6 +880,13 @@ constexpr FlagDoc kFlagDocs[] = {
      "Walk both ways from the converged saddle and compare the ends with "
      "the reactant and the product. Default on. Off prints "
      "ball=skipped graph=skipped and does not run the walk."},
+    {"Trust / certificates", "--irc-saddle-hessian <measured|model>",
+     "Saddle step of the IRC certificate. measured (default) builds the "
+     "Cartesian central-difference Hessian; on a cell whose search did not "
+     "store that stencil it reports the vibrational index, including "
+     "first_order. model uses the fitted mean Hessian for the direction, "
+     "keeps it only when the true force says it is downhill, and labels "
+     "the index as not measured. TOML: [band] irc_saddle_hessian."},
     {"L-BFGS inner relaxation", "--neb-band-engine <kind>",
      "Inner-band stepper: rg-lbfgs (production default when rgmin "
      "is linked), rg-fire (rgmin FIRE2), rg-saddle (dest "
@@ -1749,6 +1759,7 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.metatomic_so3_probe = meta_cfg.so3_probe_scatter;
     a.metatomic_so3_policy = meta_cfg.so3_policy;
     a.metatomic_uncertainty = meta_cfg.uncertainty_threshold;
+    a.irc_saddle_hessian = driver_cfg.irc_saddle_hessian;
 
     // ---- NEB driver knobs (GPNEBConfig) ----------------------------------
     a.nebmode = configEnumName(neb_cfg.mode);
@@ -2030,6 +2041,17 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--neb-hold-refined-spacing", a.hold_refined_spacing);
     boolOpt("--band-leak-bound", a.band_leak_bound);
     boolOpt("--irc-certificate", a.irc_certificate);
+    parser.add(Option("--irc-saddle-hessian")
+                   .argName("measured|model")
+                   .handler([&](std::string_view value) {
+                       const std::string text(value);
+                       if (text != "measured" && text != "model")
+                           throw std::invalid_argument(
+                               "--irc-saddle-hessian requires measured or "
+                               "model, got " +
+                               text);
+                       a.irc_saddle_hessian = text;
+                   }));
     boolOpt("--gp-reactive-types", a.gp_reactive_types);
     boolOpt("--climbing-image-converged-only", a.climbing_image_converged_only);
     boolOpt("--kernel-support-freezes-band", a.kernel_support_freezes_band);
@@ -2588,6 +2610,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
         bstr(a.force_stop_certificate || a.oracle_stencil_output != nullptr));
     add("band_leak_bound", bstr(a.band_leak_bound));
     add("irc_certificate", bstr(a.irc_certificate));
+    add("irc_saddle_hessian", a.irc_saddle_hessian);
     add("first_attempt_wall_seconds", dstr(a.first_attempt_wall_seconds));
     add("metatomic_uncertainty", dstr(a.metatomic_uncertainty));
     add("uncertainty_mode", cstr(a.uncertainty_mode));
@@ -5349,27 +5372,35 @@ static int runGprn(int argc, char** argv)
         // the mean and variance predictions, and the residual model.
         std::cout << "communication_seconds="
                   << gpr::PhaseTimers::communication_seconds << "\n";
+        const auto phase_totals = gpr::PhaseTimers::runTotals();
         std::cout << "GP kernel times: factor "
                   << gpr::linalg::teamFactorWallSeconds() << "s, solve "
                   << gpr::linalg::teamSolveWallSeconds() << "s, eigenpairs "
-                  << gpr::PhaseTimers::eigensolve_seconds << "s\n";
+                  << phase_totals.eigensolve_seconds << "s\n";
         std::cout << "GP phase times: objective "
-                  << gpr::PhaseTimers::objective_seconds << "s across "
-                  << gpr::PhaseTimers::objective_count
+                  << phase_totals.objective_seconds << "s across "
+                  << phase_totals.objective_count
                   << " evaluations (assembly "
-                  << gpr::PhaseTimers::assembly_seconds << "s, gradient "
-                  << gpr::PhaseTimers::gradient_seconds << "s); factorization "
-                  << gpr::PhaseTimers::factorization_seconds << "s across "
-                  << gpr::PhaseTimers::factorization_count << " (cholesky "
-                  << gpr::PhaseTimers::cholesky_seconds << "s); predict "
-                  << gpr::PhaseTimers::predict_seconds << "s across "
-                  << gpr::PhaseTimers::predict_count << " (variance "
-                  << gpr::PhaseTimers::variance_seconds << "s across "
-                  << gpr::PhaseTimers::variance_count << "); residual "
-                  << gpr::PhaseTimers::residual_seconds << "s, correction "
-                  << gpr::PhaseTimers::correction_seconds << "s, conditioning "
-                  << gpr::PhaseTimers::condition_seconds << "s, subset "
-                  << gpr::PhaseTimers::subset_seconds << "s\n";
+                  << phase_totals.assembly_seconds << "s, gradient "
+                  << phase_totals.gradient_seconds << "s); factorization "
+                  << phase_totals.factorization_seconds << "s across "
+                  << phase_totals.factorization_count << " (cholesky "
+                  << phase_totals.cholesky_seconds << "s); predict "
+                  << phase_totals.predict_seconds << "s across "
+                  << phase_totals.predict_count << " (variance "
+                  << phase_totals.variance_seconds << "s across "
+                  << phase_totals.variance_count << "); residual "
+                  << phase_totals.residual_seconds << "s, correction "
+                  << phase_totals.correction_seconds << "s, conditioning "
+                  << phase_totals.condition_seconds << "s, subset "
+                  << phase_totals.subset_seconds << "s\n";
+        std::cout << "Hyperparameter fits: " << gpr::PhaseTimers::fit_count
+                  << " (" << gpr::PhaseTimers::fit_evaluations
+                  << " objective evaluations); ending within the step "
+                     "tolerance of their start: "
+                  << gpr::PhaseTimers::unmoved_fit_count << " ("
+                  << gpr::PhaseTimers::unmoved_fit_evaluations
+                  << " evaluations)\n";
         std::cout << "Conditioning: max cond(K)=" << gpr::g_max_cond_k
                   << ", max|alpha|=" << gpr::g_max_abs_alpha << "\n";
         std::cout << "Outer relaxation iterations: "
@@ -5703,6 +5734,62 @@ static int runGprn(int argc, char** argv)
                     if (!bead.evaluated) continue;
                     remember(bead.positions, bead.energy, bead.gradient);
                 }
+                // The search may already have accepted a model Hessian in
+                // place of a measured stencil. The certificate uses it for
+                // the initial direction only when the true force agrees
+                // the direction is imaginary; the minima and the bond
+                // graph are still read from the true surface. A complete
+                // measured stencil is already the answer, so the model is
+                // not built.
+                Eigen::MatrixXd model_hessian;
+                const Eigen::MatrixXd* model_hessian_ptr = nullptr;
+                const double hessian_step = gpr::optim::defaultStencilStep();
+                const auto row_held = [&](const Eigen::VectorXd& position) {
+                    for (const gpr::optim::KnownOracleRow& row : known_rows) {
+                        if (row.position.size() != position.size()) continue;
+                        if (std::memcmp(row.position.data(), position.data(),
+                                        sizeof(double) *
+                                            static_cast<std::size_t>(
+                                                position.size())) == 0)
+                            return true;
+                    }
+                    return false;
+                };
+                bool axis_stencil_held = true;
+                for (Eigen::Index j = 0; j < saddle.size() && axis_stencil_held;
+                     ++j) {
+                    Eigen::VectorXd plus = saddle;
+                    Eigen::VectorXd minus = saddle;
+                    plus(j) += hessian_step;
+                    minus(j) -= hessian_step;
+                    axis_stencil_held = row_held(plus) && row_held(minus);
+                }
+                const bool model_saddle = cli.irc_saddle_hessian == "model";
+                if (model_saddle && !axis_stencil_held && session_owner) {
+                    try {
+                        auto apply = session_owner->gp.prepareMeanHessian(
+                            saddle.transpose());
+                        if (apply) {
+                            model_hessian.resize(saddle.size(), saddle.size());
+                            Eigen::VectorXd column;
+                            bool ok = true;
+                            for (Eigen::Index j = 0; j < saddle.size(); ++j) {
+                                if (!apply(Eigen::VectorXd::Unit(saddle.size(),
+                                                                 j),
+                                           column) ||
+                                    column.size() != saddle.size() ||
+                                    !column.allFinite()) {
+                                    ok = false;
+                                    break;
+                                }
+                                model_hessian.col(j) = column;
+                            }
+                            if (ok) model_hessian_ptr = &model_hessian;
+                        }
+                    } catch (const std::exception&) {
+                        model_hessian_ptr = nullptr;
+                    }
+                }
                 gpr::optim::RelaxedEndpointCache endpoint_cache;
                 endpoint_report = gpr::optim::reportEndpointConnectivity(
                     saddle, gpr::optim::massesFromAtomicNumbers(numbers),
@@ -5711,9 +5798,32 @@ static int runGprn(int argc, char** argv)
                         return oracle(position);
                     },
                     &endpoint_cache, gpr::optim::defaultStencilStep(),
-                    irc_stop, &known_rows);
+                    irc_stop, &known_rows, model_hessian_ptr);
                 std::cout << gpr::optim::formatEndpointConnectivity(endpoint_report)
                           << "\n";
+                if (endpoint_report.measured_index) {
+                    std::cout << "[irc] measured saddle hessian: negative="
+                              << endpoint_report.index_negative
+                              << " unresolved="
+                              << endpoint_report.index_unresolved
+                              << " calls=" << endpoint_report.index_calls
+                              << " first_order="
+                              << (endpoint_report.index_first_order ? 1 : 0)
+                              << " higher_order="
+                              << (endpoint_report.index_higher_order ? 1 : 0)
+                              << "\n";
+                    std::cout << "Vibrational index gate: negative="
+                              << endpoint_report.index_negative
+                              << " unresolved="
+                              << endpoint_report.index_unresolved
+                              << " resolution="
+                              << endpoint_report.index_resolution
+                              << " force_calls=" << endpoint_report.index_calls
+                              << " pass="
+                              << (endpoint_report.index_first_order ? "yes"
+                                                                   : "no")
+                              << "\n";
+                }
                 if (endpoint_report.reported && writer_rank == 0) {
                     const std::string irc_dir =
                         archive_dir.empty() ? std::string(".") : archive_dir;

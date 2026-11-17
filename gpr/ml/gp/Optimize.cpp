@@ -603,9 +603,18 @@ void GaussianProcessRegression::optimize(const Observation& observation)
             sexpat_cov_func->cacheDistances(optimization_observation.R,
                                             optimization_observation.R);
         }
+        const Eigen::VectorXd fit_start = sexpat_cov_func->combineParameters();
+        const int fit_evaluations_before = PhaseTimers::objective_count;
         Eigen::VectorXd optimized_parameters =
             performHyperparameterOptimization(optimization_observation);
         sexpat_cov_func->clearDistanceCache();
+        PhaseTimers::recordFit(
+            std::max(0, PhaseTimers::objective_count - fit_evaluations_before),
+            fit_start.size() > 0 &&
+                optimized_parameters.size() >= fit_start.size() &&
+                (optimized_parameters.head(fit_start.size()) - fit_start)
+                        .cwiseAbs()
+                        .maxCoeff() <= scg_opt_settings.common.tolerance_sol);
 
         // A failed stationarity check can still leave a feasible improvement
         // of the same MAP objective. Preserve it without reporting convergence.

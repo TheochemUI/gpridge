@@ -8,9 +8,7 @@
 
 #include "../../backend/Macros.h"
 #include "LinalgThreads.h"
-#if defined(USE_OPENMP)
 #include "TeamFactor.h"
-#endif
 
 namespace gpr::linalg {
 
@@ -35,6 +33,7 @@ inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
                          .count());
     return x;
 #else
+    KernelWall wall(KernelWall::Kind::Solve);
     return L.triangularView<Eigen::Lower>().solve(b);
 #endif
 }
@@ -56,6 +55,7 @@ inline Eigen::VectorXd back_solve(const EigenMatrix& L,
                          .count());
     return x;
 #else
+    KernelWall wall(KernelWall::Kind::Solve);
     return L.transpose().triangularView<Eigen::Upper>().solve(b);
 #endif
 }
@@ -75,6 +75,7 @@ inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
                          .count());
     return X;
 #else
+    KernelWall wall(KernelWall::Kind::Solve);
     return L.triangularView<Eigen::Lower>().solve(B);
 #endif
 }
@@ -94,6 +95,7 @@ inline EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
                          .count());
     return X;
 #else
+    KernelWall wall(KernelWall::Kind::Solve);
     return L.transpose().triangularView<Eigen::Upper>().solve(B);
 #endif
 }
@@ -121,6 +123,7 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
                              .count());
     }
 #else
+    KernelWall wall(KernelWall::Kind::Solve);
     EigenMatrix L_inv = L.triangularView<Eigen::Lower>().solve(
         EigenMatrix::Identity(L.rows(), L.cols()));
 #endif
