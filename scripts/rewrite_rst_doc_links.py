@@ -5,6 +5,10 @@ ox-rst writes a file link as an HTML filename so the published site
 lands on the page. Linkcheck then looks for that .html file beside the
 RST source, where only the .rst exists. A ``:doc:`` role names the same
 page and is resolved by Sphinx.
+
+A relative link to an .html page that has no RST source is reported and
+fails the export: Sphinx would otherwise treat it as an external address
+and the dead link would pass the -W build.
 """
 
 from __future__ import annotations
@@ -15,6 +19,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "docs" / "source"
 LINK = re.compile(r"`([^`]*?)\s<([^>\s]+)>`_", re.S)
+# Trees published beside the Sphinx site, not pages of it.
+SIBLING_TREES = ("api-cpp/",)
+UNRESOLVED: list[tuple[Path, str]] = []
 
 
 def _in_grid_row(text: str, start: int) -> bool:
@@ -30,14 +37,18 @@ def _doc_role(title: str, uri: str, rst: Path) -> str | None:
     if uri.startswith(("http://", "https://", "mailto:")):
         return None
     path, _hash, _fragment = uri.partition("#")
-    if _fragment or not path.endswith(".html"):
+    if not path.endswith(".html"):
         return None
     target = (rst.parent / (path[:-5] + ".rst")).resolve()
     try:
-        target.relative_to(SOURCE.resolve())
+        rel = target.relative_to(SOURCE.resolve())
     except ValueError:
         return None
     if not target.is_file():
+        if not str(rel).startswith(SIBLING_TREES):
+            UNRESOLVED.append((rst, uri))
+        return None
+    if _fragment:
         return None
     return f":doc:`{title} <{path[:-5]}>`"
 
@@ -69,7 +80,9 @@ def main() -> int:
             rst.write_text(updated, encoding="utf-8")
             changed += 1
     print(f"rewrote doc links in {changed} rst files")
-    return 0
+    for rst, uri in UNRESOLVED:
+        print(f"error: {rst.relative_to(ROOT)} links to {uri}, but no page exists at that path (a page that is planned but not written yet also shows up here)")
+    return 1 if UNRESOLVED else 0
 
 
 if __name__ == "__main__":
