@@ -4,10 +4,7 @@
 
 // Held-out choice of the random-feature count. See RFFFeatureSelection.h.
 
-#include "gpr/ml/RFFFeatureSelection.h"
-
 #include <Eigen/Cholesky>
-
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -23,6 +20,7 @@
 #include "../PhaseTimers.h"
 #include "../RFFModel.h"
 #include "../StudentTProcessRegression.h"
+#include "gpr/ml/RFFFeatureSelection.h"
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
 #include "../../linalg/MpiCommunicator.h"
 #include "../../linalg/MpiContext.h"
@@ -77,8 +75,7 @@ int normalMatrixFeatureLimit(std::uint64_t cap_bytes)
     int features = 1;
     int best = 0;
     while (features > 0) {
-        const std::uint64_t order =
-            static_cast<std::uint64_t>(features) + 1ull;
+        const std::uint64_t order = static_cast<std::uint64_t>(features) + 1ull;
         if (order > cap_bytes / 8ull / order) break;
         best = features;
         if (features > std::numeric_limits<int>::max() / 2) break;
@@ -589,8 +586,7 @@ RFFFeatureSelection GaussianProcessRegression::selectRFFFeatures(
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
     const auto comm_ctx = mpiContext();
     if (comm_ctx.comm != linalg::kMpiCommNull) {
-        shared_comm =
-            std::make_shared<linalg::MpiCommunicator>(comm_ctx.comm);
+        shared_comm = std::make_shared<linalg::MpiCommunicator>(comm_ctx.comm);
     }
 #endif
 
