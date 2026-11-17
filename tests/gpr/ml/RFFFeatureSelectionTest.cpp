@@ -502,4 +502,38 @@ TEST(RFFFeatureSelection, IsolatesHoldOutTargetsPreservesOffsetAndFarFieldKernel
     EXPECT_EQ(ff_model.getRFFFeatures(), ff_sel.features);
 }
 
+TEST(RFFFeatureSelection, PlanGuardsLargeDesignOverflowAndConstantColumnBytes)
+{
+    // 1,000,000 x (2,500 + 1) = 2,501,000,000 > INT32_MAX while 2 fit
+    // geometries (5,002 rows) fit inside 256 MiB: must not overflow full_design
+    // to a negative 32-bit int and falsely mark the plan inadmissible.
+    const gpr::RFFValidationPlan huge =
+        gpr::planRFFFeatureValidation(1000000, 2500);
+    EXPECT_TRUE(huge.admissible);
+    EXPECT_FALSE(huge.deferred);
+    EXPECT_EQ(huge.fit_geometries, 2);
+    EXPECT_EQ(huge.feature_limit, 2048);
+
+    // RFFModel allocates a (D_rff + 1) x (D_rff + 1) normal matrix (constant
+    // feature included). At cap = 2048^2 * 8 bytes (32 MiB), (D + 1)^2 * 8
+    // stays within the cap across admissible designs.
+    constexpr std::uint64_t kExact2048SqBytes = 2048ull * 2048ull * 8ull;
+    const gpr::RFFValidationPlan boundary =
+        gpr::planRFFFeatureValidation(500, 7, kExact2048SqBytes);
+    EXPECT_TRUE(boundary.admissible);
+    const std::uint64_t normal_bytes =
+        static_cast<std::uint64_t>(boundary.feature_limit + 1) *
+        static_cast<std::uint64_t>(boundary.feature_limit + 1) * 8ull;
+    EXPECT_LE(normal_bytes, kExact2048SqBytes);
+    EXPECT_EQ(boundary.feature_limit, 1024);
+
+    // UINT64_MAX cap must not wrap memory_cap_bytes to -1.
+    const gpr::RFFValidationPlan uncapped = gpr::planRFFFeatureValidation(
+        4, 6, std::numeric_limits<std::uint64_t>::max());
+    EXPECT_TRUE(uncapped.admissible);
+    EXPECT_GT(uncapped.memory_cap_bytes, 0);
+    EXPECT_LE(uncapped.exact_gram_bytes, uncapped.memory_cap_bytes);
+}
+
+
 
