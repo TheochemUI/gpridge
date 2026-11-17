@@ -394,3 +394,112 @@ TEST(RFFFeatureSelection, RefusesNonFiniteValidationPosteriorAndObservations)
     EXPECT_TRUE(std::isnan(nan_const.rffFeatureSelection().max_energy_error));
 }
 
+TEST(RFFFeatureSelection, IsolatesHoldOutTargetsPreservesOffsetAndFarFieldKernel)
+{
+    const gpr::AtomsConfiguration conf = pairConfig();
+
+    // 1. Shifting every energy by -2500 eV (molecular total energy scale)
+    // leaves forces and relative energies unchanged and must not distort the
+    // validation posterior when setHyperparameters has not centered E.
+    gpr::GaussianProcessRegression base_model;
+    prepare(base_model, conf);
+    base_model.enableRFFFeatureSelection(0.0);
+    const gpr::Observation unshifted = harmonicPair(64);
+    const gpr::RFFFeatureSelection base_sel =
+        base_model.selectRFFFeatures(unshifted);
+    ASSERT_TRUE(base_sel.accepted);
+
+    gpr::Observation shifted = unshifted;
+    shifted.E.array() -= 2500.0;
+    gpr::GaussianProcessRegression shifted_model;
+    prepare(shifted_model, conf);
+    shifted_model.enableRFFFeatureSelection(0.0);
+    const gpr::RFFFeatureSelection shifted_sel =
+        shifted_model.selectRFFFeatures(shifted);
+    EXPECT_EQ(shifted_sel.features, base_sel.features);
+    EXPECT_NEAR(shifted_sel.max_energy_error, base_sel.max_energy_error, 1e-9);
+    EXPECT_NEAR(shifted_sel.max_force_error, base_sel.max_force_error, 1e-9);
+
+    // 2. Perturbing a held-out geometry's oracle energy must not leak into
+    // fit standardization or change the RFF-vs-exact posterior discrepancy.
+    const gpr::Observation clean = harmonicPair(32);
+    const std::vector<int> order = gpr::rffFarthestPointOrder(clean.R);
+    ASSERT_EQ(order.size(), 32u);
+    gpr::Observation contaminated = clean;
+    contaminated.E(order.back(), 0) += 1.0e6;
+
+    auto run_normalized = [&](const gpr::Observation& obs) {
+        gpr::GaussianProcessRegression m;
+        gpr::InputParameters params;
+        params.report_level.value = 0;
+        m.initialize(params, conf);
+        m.setDisableOutputNormalization(false);
+        m.setHssvdBackend(false);
+        m.setDescriptorPredictor(false);
+        m.setHyperparameters(obs, conf, false, true, false);
+        const double scale = m.outputScale();
+        m.getSexpAtCovarianceFunction().setMagnSigma2(1.0 / (scale * scale));
+        m.getSexpAtCovarianceFunction().setLengthScale(2.0);
+        m.getConstantCovarianceFunction().setConstSigma2(0.0);
+        EXPECT_EQ(m.setLikelihoodNoiseVariance(1e-6),
+                  gpr::GaussianProcessRegression::
+                      LikelihoodNoiseVarianceUpdate::Updated);
+        m.setJitterSigma2(1e-4);
+        m.enableRFFFeatureSelection(0.0);
+        return m.selectRFFFeatures(obs);
+    };
+    const gpr::RFFFeatureSelection clean_sel = run_normalized(clean);
+    const gpr::RFFFeatureSelection contam_sel = run_normalized(contaminated);
+    EXPECT_EQ(contam_sel.features, clean_sel.features);
+    EXPECT_NEAR(contam_sel.max_energy_error, clean_sel.max_energy_error, 1e-12);
+    EXPECT_NEAR(contam_sel.max_force_error, clean_sel.max_force_error, 1e-12);
+
+    // 3. Row-vector Observation.E (1 x N) and SexpatCF far-field radius > 0
+    // must be preserved in both validation and installation.
+    gpr::AtomsConfiguration ff_conf{};
+    ff_conf.n_pt = 1;
+    ff_conf.pairtype = gpr::FieldMatrixi::Zero(1, 1);
+    ff_conf.atoms_mov.type = gpr::FieldMatrixIdx::Zero(1, 1);
+    ff_conf.atoms_mov.positions = gpr::Coord::Zero(1, 3);
+    ff_conf.atoms_froz_active.type = gpr::FieldMatrixIdx::Zero(1, 1);
+    ff_conf.atoms_froz_active.positions.resize(1, 3);
+    ff_conf.atoms_froz_active.positions << 5.0, 0.0, 0.0;
+    ff_conf.atomicNrs = Eigen::MatrixXi::Ones(1, 2);
+
+    gpr::Observation row_obs;
+    row_obs.R.resize(16, 3);
+    row_obs.E.resize(1, 16);
+    row_obs.G.resize(16, 3);
+    for (int i = 0; i < 16; ++i) {
+        const double x = -0.3 + 0.04 * static_cast<double>(i);
+        row_obs.R.row(i) << x, 0.0, 0.0;
+        row_obs.E(0, i) = 0.05 * x;
+        row_obs.G.row(i) << 0.05, 0.0, 0.0;
+    }
+
+    gpr::GaussianProcessRegression ff_model;
+    gpr::InputParameters ff_params;
+    ff_params.report_level.value = 0;
+    ff_model.initialize(ff_params, ff_conf);
+    ff_model.setDisableOutputNormalization(true);
+    ff_model.setHssvdBackend(false);
+    ff_model.setDescriptorPredictor(false);
+    ff_model.getSexpAtCovarianceFunction().setConfInfo(ff_conf);
+    ff_model.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    ff_model.getSexpAtCovarianceFunction().setLengthScale(0.2);
+    ff_model.getSexpAtCovarianceFunction().setFarFieldRadius(3.0);
+    ff_model.getConstantCovarianceFunction().setConstSigma2(0.0);
+    ASSERT_EQ(ff_model.setLikelihoodNoiseVariance(1e-6),
+              gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::
+                  Updated);
+    ff_model.setJitterSigma2(1e-4);
+    ff_model.enableRFFFeatureSelection(0.0);
+
+    const gpr::RFFFeatureSelection ff_sel =
+        ff_model.selectRFFFeatures(row_obs);
+    EXPECT_TRUE(ff_sel.accepted);
+    ff_model.updateModelWithFullData(row_obs);
+    EXPECT_EQ(ff_model.getRFFFeatures(), ff_sel.features);
+}
+
+
