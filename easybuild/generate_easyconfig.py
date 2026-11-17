@@ -191,8 +191,14 @@ def main() -> None:
     parser.add_argument("--tag", required=True)
     parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--repo", type=Path, default=ROOT)
-    parser.add_argument("--backend", choices=("eigen", "scalapack", "cusolver"), default="eigen")
-    parser.add_argument("--cuda", choices=CUDA_VERSIONS, help="cuSOLVER runtime version (default: 12.9.1)")
+    parser.add_argument(
+        "--backend", choices=("eigen", "scalapack", "cusolver"), default="eigen"
+    )
+    parser.add_argument(
+        "--cuda",
+        choices=CUDA_VERSIONS,
+        help="cuSOLVER runtime version (default: 12.9.1)",
+    )
     parser.add_argument(
         "--easyblock", choices=("MesonNinja", "EB_gpridge"), default="MesonNinja"
     )
