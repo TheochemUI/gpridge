@@ -116,8 +116,15 @@ def blocks_of(page: Path) -> list[Block]:
         line = text.count("\n", 0, m.start()) + 1
         body = textwrap.dedent(m.group("body"))
         out.append(
-            Block(page, line, m.group("lang").lower(), kind, m.group("hdr"),
-                  body, parse_header(m.group("hdr")))
+            Block(
+                page,
+                line,
+                m.group("lang").lower(),
+                kind,
+                m.group("hdr"),
+                body,
+                parse_header(m.group("hdr")),
+            )
         )
     return out
 
@@ -130,8 +137,9 @@ def skip_reason(block: Block, bindirs: list[Path]) -> str | None:
     if env_name and not os.environ.get(env_name):
         return f"needs env {env_name}"
     mods = a.get("requires")
-    if mods and any(importlib.util.find_spec(m) is None
-                    for m in mods.replace(",", " ").split()):
+    if mods and any(
+        importlib.util.find_spec(m) is None for m in mods.replace(",", " ").split()
+    ):
         return f"needs module {mods}"
     binary = a.get("needs-bin")
     if binary and find_binary(binary, bindirs) is None:
@@ -145,10 +153,14 @@ COMPILER_ENV = {"gcc": "CC", "cc": "CC", "g++": "CXX", "c++": "CXX", "gfortran":
 
 
 def is_python_package_shell(block: Block) -> bool:
-    return block.kind == "shell" and re.search(
-        r"(?m)^[ \t]*python(?:3(?:\.\d+)?)?[ \t]+-m[ \t]+gpr_optim(?:[.\s]|$)",
-        block.body,
-    ) is not None
+    return (
+        block.kind == "shell"
+        and re.search(
+            r"(?m)^[ \t]*python(?:3(?:\.\d+)?)?[ \t]+-m[ \t]+gpr_optim(?:[.\s]|$)",
+            block.body,
+        )
+        is not None
+    )
 
 
 def find_binary(name: str, bindirs: list[Path]) -> Path | None:
@@ -177,13 +189,20 @@ def build_cxx_flags(build: Path) -> list[str]:
     entry = next((e for e in entries if e["file"].endswith("gpr/neb/GPNEB.cpp")), None)
     if entry is None:
         return []
-    args = shlex.split(entry.get("command", "")) if "command" in entry else list(entry["arguments"])
+    args = (
+        shlex.split(entry.get("command", ""))
+        if "command" in entry
+        else list(entry["arguments"])
+    )
     base = Path(entry["directory"])
     flags, i = [], 1
     while i < len(args):
         a = args[i]
         if a in ("-isystem", "-I") and i + 1 < len(args):
-            flags += ["-isystem" if a == "-isystem" else "-I", str((base / args[i + 1]).resolve())]
+            flags += [
+                "-isystem" if a == "-isystem" else "-I",
+                str((base / args[i + 1]).resolve()),
+            ]
             i += 2
             continue
         if a.startswith("-I") and len(a) > 2:
@@ -206,13 +225,17 @@ def lint(pages: list[Path]) -> int:
             a = b.args
             if a.get("eval", "").lower() in ("no", "never"):
                 if not a.get("why", "").strip():
-                    errors.append(f"{b.where}: ':eval no' on a {b.lang} block needs ':why REASON'")
+                    errors.append(
+                        f"{b.where}: ':eval no' on a {b.lang} block needs ':why REASON'"
+                    )
             if "expect" in a and not a["expect"]:
                 errors.append(f"{b.where}: empty ':expect'")
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1
-    print(f"doc example lint: {len(pages)} pages, every executable block is run or justified")
+    print(
+        f"doc example lint: {len(pages)} pages, every executable block is run or justified"
+    )
     return 0
 
 
@@ -239,8 +262,15 @@ while True:
 
 
 class Session:
-    def __init__(self, page: Path, workdir: Path, bindir: Path, build: Path | None,
-                 python: str, verbose: bool):
+    def __init__(
+        self,
+        page: Path,
+        workdir: Path,
+        bindir: Path,
+        build: Path | None,
+        python: str,
+        verbose: bool,
+    ):
         self.page, self.workdir, self.bindir, self.build = page, workdir, bindir, build
         self.python, self.verbose = python, verbose
         self.env = dict(os.environ)
@@ -248,7 +278,9 @@ class Session:
         self.env["GPRIDGE_ROOT"] = str(ROOT)
         self.env["PYTHONUNBUFFERED"] = "1"
         if build is not None:
-            self.env["LD_LIBRARY_PATH"] = f"{build}{os.pathsep}{self.env.get('LD_LIBRARY_PATH', '')}"
+            self.env["LD_LIBRARY_PATH"] = (
+                f"{build}{os.pathsep}{self.env.get('LD_LIBRARY_PATH', '')}"
+            )
         self.py = None
         self.py_out = None
         self.sh = None
@@ -276,9 +308,16 @@ class Session:
     def run_python(self, b: Block) -> tuple[bool, str]:
         if self.py is None:
             self.py = subprocess.Popen(
-                [self.python, "-u", "-c", PY_SERVER], cwd=self.workdir, env=self.env,
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            self.py_out = io.TextIOWrapper(self.py.stdout, encoding="utf-8", errors="replace")
+                [self.python, "-u", "-c", PY_SERVER],
+                cwd=self.workdir,
+                env=self.env,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+            )
+            self.py_out = io.TextIOWrapper(
+                self.py.stdout, encoding="utf-8", errors="replace"
+            )
         data = b.body.encode()
         self.py.stdin.write(f"{len(data)}\n".encode() + data)
         self.py.stdin.flush()
@@ -288,13 +327,17 @@ class Session:
     def run_shell(self, b: Block) -> tuple[bool, str]:
         if self.sh is None:
             self.sh = subprocess.Popen(
-                ["bash", "--noprofile", "--norc"], cwd=self.workdir, env=self.env,
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                text=True, bufsize=1)
+                ["bash", "--noprofile", "--norc"],
+                cwd=self.workdir,
+                env=self.env,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+            )
             self.sh.stdin.write("set -euo pipefail\n")
-        script = (
-            "{\n" + b.body + f"\n}} < /dev/null\necho; echo {SENTINEL}ok\n"
-        )
+        script = "{\n" + b.body + f"\n}} < /dev/null\necho; echo {SENTINEL}ok\n"
         try:
             self.sh.stdin.write(script)
             self.sh.stdin.flush()
@@ -322,9 +365,11 @@ class Session:
             cc = [compiler("g++", "c++"), "-std=c++20"]
             flags = ["-I", str(ROOT), "-I", str(ROOT / "include"), "-I", str(libdir)]
             flags += build_cxx_flags(libdir)
-            candidates = [os.environ.get("EIGEN_INCLUDE"),
-                          os.path.join(os.environ.get("CONDA_PREFIX", ""), "include", "eigen3"),
-                          "/usr/include/eigen3"]
+            candidates = [
+                os.environ.get("EIGEN_INCLUDE"),
+                os.path.join(os.environ.get("CONDA_PREFIX", ""), "include", "eigen3"),
+                "/usr/include/eigen3",
+            ]
             eigen = next((Path(c) for c in candidates if c and Path(c).is_dir()), None)
             if eigen is not None:
                 flags += ["-I", str(eigen)]
@@ -334,18 +379,47 @@ class Session:
             fsrc = ROOT / "fortran" / "gpr_optim.f90"
             if fsrc.exists():
                 flags = flags + [str(fsrc)]
-        cmd = cc + flags + [str(src), "-o", str(exe), f"-L{libdir}", "-lgpr_optim",
-                            f"-Wl,-rpath,{libdir}", "-Wl,--allow-shlib-undefined", "-lm"]
-        r = subprocess.run(cmd, cwd=self.workdir, env=self.env, capture_output=True, text=True)
+        cmd = (
+            cc
+            + flags
+            + [
+                str(src),
+                "-o",
+                str(exe),
+                f"-L{libdir}",
+                "-lgpr_optim",
+                f"-Wl,-rpath,{libdir}",
+                "-Wl,--allow-shlib-undefined",
+                "-lm",
+            ]
+        )
+        r = subprocess.run(
+            cmd, cwd=self.workdir, env=self.env, capture_output=True, text=True
+        )
         if r.returncode != 0:
-            return False, "compile failed:\n" + " ".join(cmd) + "\n" + r.stdout + r.stderr
-        r = subprocess.run([str(exe)], cwd=self.workdir, env=self.env,
-                           capture_output=True, text=True, timeout=600)
+            return False, "compile failed:\n" + " ".join(
+                cmd
+            ) + "\n" + r.stdout + r.stderr
+        r = subprocess.run(
+            [str(exe)],
+            cwd=self.workdir,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=600,
+        )
         return r.returncode == 0, r.stdout + r.stderr
 
 
-def run_page(page: Path, build: Path | None, python: str, keep: bool,
-             verbose: bool, strict: bool, no_python: bool = False) -> tuple[int, int, int]:
+def run_page(
+    page: Path,
+    build: Path | None,
+    python: str,
+    keep: bool,
+    verbose: bool,
+    strict: bool,
+    no_python: bool = False,
+) -> tuple[int, int, int]:
     blocks = blocks_of(page)
     bindirs = []
     if build is not None:
@@ -371,8 +445,14 @@ def run_page(page: Path, build: Path | None, python: str, keep: bool,
             elif reason is None and python_pending:
                 reason = "follows a python block; pytest runs the page end to end"
             uses_driver = b.kind == "shell" and re.search(r"\bgpr[nd]\b", b.body)
-            if reason is None and b.kind == "shell" and uses_driver \
-                    and not (bindir / ("gprd" if re.search(r"\bgprd\b", b.body) else "gprn")).exists():
+            if (
+                reason is None
+                and b.kind == "shell"
+                and uses_driver
+                and not (
+                    bindir / ("gprd" if re.search(r"\bgprd\b", b.body) else "gprn")
+                ).exists()
+            ):
                 reason = "driver binary not built" if not strict else None
                 if strict:
                     print(f"FAIL {b.where}: driver binary missing (pass --build-dir)")
@@ -401,7 +481,9 @@ def run_page(page: Path, build: Path | None, python: str, keep: bool,
                     print(f"ok   {b.where} [{b.lang}]")
             else:
                 failed += 1
-                print(f"FAIL {b.where} [{b.lang}]\n{textwrap.indent(b.body.rstrip(), '    | ')}")
+                print(
+                    f"FAIL {b.where} [{b.lang}]\n{textwrap.indent(b.body.rstrip(), '    | ')}"
+                )
                 print(textwrap.indent(out.rstrip()[-4000:], "    > "))
                 break
     finally:
@@ -445,18 +527,34 @@ def default_build() -> Path | None:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0],
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__.splitlines()[0],
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     ap.add_argument("pages", nargs="*", type=Path, help="org pages (default: all)")
-    ap.add_argument("--build-dir", type=Path, help="meson build tree with gprn, gprd and libgpr_optim")
-    ap.add_argument("--python", default=sys.executable, help="interpreter for python blocks")
+    ap.add_argument(
+        "--build-dir",
+        type=Path,
+        help="meson build tree with gprn, gprd and libgpr_optim",
+    )
+    ap.add_argument(
+        "--python", default=sys.executable, help="interpreter for python blocks"
+    )
     ap.add_argument("--lint", action="store_true", help="check block annotations only")
-    ap.add_argument("--list", action="store_true", help="list pages that have runnable blocks")
-    ap.add_argument("--strict", action="store_true",
-                    help="fail instead of skip when a driver binary or build tree is missing")
-    ap.add_argument("--no-python", action="store_true",
-                    help="skip python blocks and the blocks after the first one "
-                         "(the pytest suite runs those pages end to end)")
+    ap.add_argument(
+        "--list", action="store_true", help="list pages that have runnable blocks"
+    )
+    ap.add_argument(
+        "--strict",
+        action="store_true",
+        help="fail instead of skip when a driver binary or build tree is missing",
+    )
+    ap.add_argument(
+        "--no-python",
+        action="store_true",
+        help="skip python blocks and the blocks after the first one "
+        "(the pytest suite runs those pages end to end)",
+    )
     ap.add_argument("--keep", action="store_true", help="keep scratch directories")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
@@ -475,8 +573,15 @@ def main() -> int:
     for page in pages:
         if not blocks_of(page):
             continue
-        ran, skipped, failed = run_page(page, build, args.python, args.keep,
-                                        args.verbose, args.strict, args.no_python)
+        ran, skipped, failed = run_page(
+            page,
+            build,
+            args.python,
+            args.keep,
+            args.verbose,
+            args.strict,
+            args.no_python,
+        )
         status = "FAIL" if failed else "ok"
         print(f"{status:4s} {shown(page)}: {ran} run, {skipped} skipped")
         total_failed += failed
