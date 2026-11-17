@@ -16,14 +16,17 @@ SPEC.loader.exec_module(GEN)
 
 class CustomEasyconfigTest(unittest.TestCase):
     def test_custom_block_keeps_source_and_full_test_command(self):
-        text = GEN.render_recipe("v0.7.0", "release.tar.gz", "a" * 64, "eigen", "EB_gpridge")
+        text = GEN.render_recipe(
+            "v0.7.0", "release.tar.gz", "a" * 64, "eigen", "EB_gpridge"
+        )
         values = {}
         exec(compile(text, "generated.eb", "exec"), values)
         self.assertEqual(values["easyblock"], "EB_gpridge")
         self.assertEqual(values["sources"], ["release.tar.gz"])
         self.assertEqual(values["checksums"], ["a" * 64])
         self.assertEqual(
-            values["runtest"], "meson test --no-rebuild --print-errorlogs --num-processes=4"
+            values["runtest"],
+            "meson test --no-rebuild --print-errorlogs --num-processes=4",
         )
         self.assertEqual(values["test_num_processes"], 4)
         self.assertFalse(values["python_bindings"])
