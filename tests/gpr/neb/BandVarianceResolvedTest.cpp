@@ -163,10 +163,9 @@ TEST(BandVarianceResolved, DriftOutsideThePosteriorIsNotKept)
     EXPECT_FALSE(driftAdvanceOutsidePosterior(0.0, 25.7981, 24, 0.0));
 }
 
-// On 70ec7b050 every drift exit is kept, including one the certifier
-// already refused and one whose oracle row is not the band. The restore
-// runs only for a certified drift measured on that band whose squared
-// force error exceeds the posterior trace. Ethane outer 4 is that case.
+// Restoration requires a certified drift measured on that band whose
+// squared force error exceeds the posterior trace. A refused drift or
+// an off-band observation leaves the accepted band intact.
 TEST(BandVarianceResolved, RefusedOrOffBandDriftIsNotRewound)
 {
     using gpr::neb::detail::keptDriftOutsidePosterior;
