@@ -581,14 +581,15 @@ void populateUncertainty(const toml::table& root,
             }
             options.setRffFeatures(-1);
         } else {
-            setIfPresent<int32_t>(*table, "rff_features", [&](const auto& value) {
-                if (value < 0) {
-                    throw std::invalid_argument(
-                        "uncertainty.rff_features must be a non-negative "
-                        "integer or \"auto\"");
-                }
-                options.setRffFeatures(value);
-            });
+            setIfPresent<int32_t>(
+                *table, "rff_features", [&](const auto& value) {
+                    if (value < 0) {
+                        throw std::invalid_argument(
+                            "uncertainty.rff_features must be a non-negative "
+                            "integer or \"auto\"");
+                    }
+                    options.setRffFeatures(value);
+                });
         }
     }
     setIfPresent<double>(
