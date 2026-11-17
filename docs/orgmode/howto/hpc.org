@@ -138,6 +138,28 @@ Python environment before launching child processes.
 The [[file:gpu.org][GPU guide]] describes the available execution paths;
 [[file:../tutorials/mpi_scaling.org][the MPI scaling tutorial]] covers distributed runs.
 
+* Spack
+
+The Spack recipe lives in this repository until it is accepted in
+[[https://github.com/spack/spack-packages][spack-packages]]. Add the
+checkout as a repository and install the develop branch on the same
+compiler, MPI and BLAS stack as the rest of the allocation. The
+[[file:installation.org][installation guide]] lists the variants, the
+HDF5 1.12 requirement, and the wrap pins that the recipe builds during
+configure.
+
+#+begin_src bash
+git clone --branch develop https://github.com/TheochemUI/gpridge.git
+spack repo add gpridge/packaging/spack
+spack install gpridge@develop
+spack install gpridge@develop +mpi
+#+end_src
+
+The mpi variant selects the ScaLAPACK backend. The slate value of the
+linalg variant, together with mpi, selects SLATE. Keep one MPI and one
+BLAS provider in the spec. Keep Rust 1.88 or newer and libclang on the
+build node when rgmin is enabled.
+
 * References
 
 - [[https://stackhands.github.io/eb-local/][eb-local developer environments, installation and storage contract]].
