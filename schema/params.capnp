@@ -17,15 +17,17 @@ $Cxx.namespace("gpr::schema");
 #      consumed by the gprd driver (main.cpp).
 #   2. The ~110 manual `strcmp` CLI flags parsed in main_neb.cpp's
 #      parseCli() for the gprn NEB driver.
-#   3. The scattered getenv("GPR_*") environment toggles read deep in
-#      the GP library (GPR_LS_PRIOR, GPR_PC, GPR_BLOCK_LOO,
+#   3. The scattered getenv("GPR_*") environment toggles formerly used for
+#      model selection (GPR_LS_PRIOR, GPR_PC, GPR_BLOCK_LOO,
 #      GPR_TRACE_LS, ...).
 #
-# Standing project rule: NO environment variables. Every option is a
-# discoverable, documented config field here. To add an option, add a
-# field to the relevant sub-struct (never an env var, never a bare CLI
-# strcmp). See docs/orgmode/development/design/params_capnp.org for the rationale,
-# the full migration table, and the extension recipe.
+# New user-facing configuration options belong in this schema as
+# discoverable, documented fields rather than new env vars or bare CLI
+# strcmp flags. Diagnostic, debug, and kernel-path GPR_* environment
+# switches remain in the library and are listed in
+# docs/configuration.md and docs/orgmode/development/design/params_capnp.org.
+# See docs/orgmode/development/design/params_capnp.org for the rationale,
+# the migration table, and the extension recipe.
 #
 # Layout: small reusable enums and building-block structs first, then
 # the modular GP / hyperparameter / uncertainty / trace sub-structs,
@@ -45,7 +47,7 @@ $Cxx.namespace("gpr::schema");
 # schema/params.capnp.ordinals.
 #
 # Versions: 1, the schema before schemaVersion; 2, LinearAlgebra.mode,
-# threads and trainingProductLibrary.
+# threads and trainingProductLibrary; 3, InputParameters.potentialConfig.
 # =====================================================================
 
 const currentSchemaVersion :UInt16 = 3;
