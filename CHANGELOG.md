@@ -8,20 +8,14 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
-## [Unreleased]
-
-### Changed
-
-- Updated project citation metadata to the announced GPRidge preprint
-  ([arXiv:2611.20591](https://arxiv.org/abs/2611.20591),
-  primary subject `physics.chem-ph`; additional subjects
-  `cond-mat.mtrl-sci` and `physics.comp-ph`) across README, docs,
-  `CITATION.cff`, and package metadata URLs.
-
-## [0.7.0](https://github.com/TheochemUI/gpridge/tree/v0.7.0) - 2026-11-16
+## [0.7.0](https://github.com/TheochemUI/gpridge/tree/v0.7.0) - 2026-11-17
 
 ### Added
 
+- Python engine oracles connect ASE calculators, live LAMMPS instances and OpenMM contexts to GP band and dimer searches. A PLUMED wrapper adds static bias energies and forces, and a GROMACS quantity adapter converts results supplied by an evaluator.
+- The custom EasyBuild easyblock checks installed headers, CMake/pkg-config metadata and the exported C ABI. The tagged-source generator selects it explicitly and records the choice with source and recipe checksums.
+- A Spack repository under `packaging/spack` builds the develop branch and its pinned numerical dependencies.
+- Native-package documentation covers C, C++, Fortran/fpm, Rust, R and Julia consumers; the small CMake example checks the loaded library's C ABI.
 - `tools/campaign_csv.py` collects search counts, timings, connectivity verdicts and launch provenance from GP-OIE run logs. It also recomputes the maximum atomic force norm from the recorded climbing-image forces.
 - The C API provides `gpr_model_predict_hessian_action`, which applies the posterior-mean Hessian to one direction without assembling every column.
 - Spectral-element fluctuation operators, Fredholm determinant ratios, shifted determinants, stochastic log-determinants and soft-mode partition helpers are available under `gpr/quantum`.
@@ -86,6 +80,12 @@ changelog management.
 
 ### Changed
 
+- Updated project citation metadata to the announced GPRidge preprint
+  ([arXiv:2611.20591](https://arxiv.org/abs/2611.20591),
+  primary subject `physics.chem-ph`; additional subjects
+  `cond-mat.mtrl-sci` and `physics.comp-ph`) across README, docs,
+  `CITATION.cff`, and package metadata URLs.
+
 - IRC minimum checks measure the vibrational complement with true-oracle Lanczos products and reuse a spectrum at identical coordinates. A resolved negative mode stops the expansion; the absence of a negative mode requires the full complement. The Cartesian stencil handles probes that cannot be measured.
 - `--irc-saddle-hessian` selects the saddle step of the IRC certificate. The default `measured` uses the Cartesian central-difference Hessian and reports its measured vibrational index. The opt-in `model` uses the fitted mean Hessian for an initial direction, verifies that direction with true forces and falls back to the measured stencil when needed. Its log and certificate identify the index as unmeasured. TOML exposes the same choice as `[band] irc_saddle_hessian`; force and connectivity criteria remain unchanged.
 - The IRC certificate reuses exact stored oracle rows from the saddle stencil and evaluated band images. Nearby coordinates remain distinct. Endpoint L-BFGS relaxation has two vibrational windows; the force tolerance and connectivity rule stay the same.
@@ -110,6 +110,12 @@ changelog management.
 
 ### Fixed
 
+- OpenMM particle masses are converted from their units, and virtual sites are recomputed when parent coordinates change. Energies and parent forces therefore use the requested geometry.
+- PLUMED action parameters can use explicit host units or native PLUMED units. Failed initialization or wrapper construction finalizes the owned kernel while retaining the caller's oracle.
+- ASE adapter snapshots preserve species, and calculator cache hits check periodic axes and the oracle's open state.
+- Rust bindings resolve an installed C header or an explicit matching header. Missing include metadata cannot silently select a source-tree header.
+- The native CMake example records its selected library directory in the executable's build runtime path.
+- Package publication checks require distribution metadata to match a stable source tag. Native package manifests track the canonical project version.
 - A certified GP-OIE drift whose measured force error exceeds the proposing posterior's spread restores the starting band while retaining the oracle observation. Refused drifts and measurements away from the band do not trigger that restoration.
 - Campaign CPU counts use distinct logical CPUs and reject reversed ranges.
 - Native packaging makes copied read-only ELF files writable before rewriting their dependencies. Installation checks apply the compiler runtime directory only to built consumers and use a clean consumer CMake build.
