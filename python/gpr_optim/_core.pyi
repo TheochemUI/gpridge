@@ -367,13 +367,18 @@ class ARDSearchResult:
 
 class ARDGridSearch:
     def __init__(
-        self, n_ls_per_dim: int = 10, n_noise: int = 20,
-        n_refine: int = 1, log_ls_min: float = -3.0,
-        log_ls_max: float = 1.0, log_noise_min: float = -10.0,
+        self,
+        n_ls_per_dim: int = 10,
+        n_noise: int = 20,
+        n_refine: int = 1,
+        log_ls_min: float = -3.0,
+        log_ls_max: float = 1.0,
+        log_noise_min: float = -10.0,
         log_noise_max: float = 2.0,
     ) -> None: ...
     def search(
-        self, targets: NDArray[np.float64],
+        self,
+        targets: NDArray[np.float64],
         kernel_builder: Callable[[Sequence[float], float], NDArray[np.float64]],
         n_pairtypes: int,
     ) -> ARDSearchResult: ...
@@ -386,19 +391,28 @@ class BMAPrediction:
 class BayesianModelAveraging:
     def __init__(self) -> None: ...
     def set_grid(
-        self, log_ls_min: float, log_ls_max: float, n_ls: int,
-        log_noise_min: float, log_noise_max: float, n_noise: int,
+        self,
+        log_ls_min: float,
+        log_ls_max: float,
+        n_ls: int,
+        log_noise_min: float,
+        log_noise_max: float,
+        n_noise: int,
     ) -> None: ...
     def fit(
-        self, targets: NDArray[np.float64],
+        self,
+        targets: NDArray[np.float64],
         kernel_builder: Callable[
             [float, float],
             tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]],
         ],
-        use_tp: bool = False, tp_a: float = 1e-20, tp_b: float = 1e-20,
+        use_tp: bool = False,
+        tp_a: float = 1e-20,
+        tp_b: float = 1e-20,
     ) -> None: ...
     def predict(
-        self, targets: NDArray[np.float64],
+        self,
+        targets: NDArray[np.float64],
         kernel_builder: Callable[
             [float, float],
             tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]],
@@ -470,9 +484,7 @@ class GaussianProcessRegression:
     def get_hssvd_backend(self) -> bool: ...
     def set_disable_output_normalization(self, enabled: bool) -> None: ...
     def set_rff_features_requested(self, n_features: int) -> None: ...
-    def enable_rff_feature_selection(
-        self, force_tol_fraction: float = 0.0
-    ) -> None: ...
+    def enable_rff_feature_selection(self, force_tol_fraction: float = 0.0) -> None: ...
     def rff_feature_selection_auto(self) -> bool: ...
     def rff_feature_selection(self) -> RFFFeatureSelection: ...
     def set_hyperparameter_optimization_mode(
@@ -984,6 +996,7 @@ def set_linalg_threads(threads: int) -> None:
     below 1 raises ``InvalidArgumentError``.
     """
     ...
+
 def set_training_product(spec: str) -> None:
     """'' (native), 'scheme2:fp64[...]', 'scheme2:int8[...]' or a library
     path (gprn --training-product-library). ValueError for a malformed
