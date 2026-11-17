@@ -700,8 +700,11 @@ Comput.* **21**, 7935 (2025), doi: [10.1021/acs.jctc.5c00866](https://doi.org/10
 and Reduced Computational Overhead in Gaussian Process Accelerated Saddle Point
 Searches," *ChemPhysChem* **27**, e202500730 (2026), doi: [10.1002/cphc.202500730](https://doi.org/10.1002/cphc.202500730).
 
-**[3]** R. Goswami, "Efficient exploration of chemical kinetics," Oct. 2025,
-arXiv: [arXiv:2510.21368](https://doi.org/10.48550/arXiv.2510.21368).
+**[3]** R. Goswami, M. Masterov, S. Kamath, A. Peña-Torres,
+A. L. Vishart, T. Bligaard, and H. Jónsson, "GPRidge: Gaussian-process
+Accelerated Calculations of Minimum Energy Paths and First-order Saddle
+Points," Nov. 2026, arXiv: [arXiv:2611.20591](https://arxiv.org/abs/2611.20591)
+(physics.chem-ph; cond-mat.mtrl-sci; physics.comp-ph).
 
 **[4]** R. Goswami, M. Masterov, S. Kamath, A. Peña-Torres, A. L. Vishart,
 T. Bligaard, and H. Jónsson, "GPRidge: reproducible Gaussian process saddle
@@ -750,13 +753,19 @@ doi: [10.5281/zenodo.23776354](https://doi.org/10.5281/zenodo.23776354).
   doi     = {10.1002/cphc.202500730}
 }
 
-@phdthesis{goswami2025kinetics,
-  author = {Goswami, Rohit},
-  title  = {Efficient exploration of chemical kinetics},
-  year   = {2025},
-  month  = oct,
-  doi    = {10.48550/arXiv.2510.21368},
-  note   = {arXiv:2510.21368}
+@misc{goswami2026gpridgepreprint,
+  author        = {Goswami, Rohit and Masterov, Maxim and Kamath, Satish and
+                   Pe{\~n}a-Torres, Alejandro and Vishart, Andreas Lynge and
+                   Bligaard, Thomas and J{\'o}nsson, Hannes},
+  title         = {{GPRidge}: Gaussian-process Accelerated Calculations of
+                   Minimum Energy Paths and First-order Saddle Points},
+  year          = {2026},
+  month         = nov,
+  eprint        = {2611.20591},
+  archivePrefix = {arXiv},
+  primaryClass  = {physics.chem-ph},
+  doi           = {10.48550/arXiv.2611.20591},
+  url           = {https://arxiv.org/abs/2611.20591}
 }
 
 @misc{goswami2026gpridgedata,
