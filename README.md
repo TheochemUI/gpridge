@@ -255,7 +255,7 @@ aarch64) and macOS (arm64, x86_64). Windows wheels are not built. Wheels
 do not include the UMA oracle, so `--potential uma` is unavailable from a
 wheel. The conda recipe builds `libgpr_optim`, its pkg-config file, its
 CMake package and the Python module. The
-[installation guide](docs/orgmode/howto/installation.org) lists the
+[installation guide](docs/orgmode/getting-started/installation.org) lists the
 toolchain a plain `pip install .` needs.
 
 

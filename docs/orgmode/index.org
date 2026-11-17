@@ -29,7 +29,7 @@ Choose the entry point that matches your task:
   =python -m gpr_optim.wheel_smoke=. It runs a short GP-dimer on the
   Muller-Brown surface, needs only NumPy and the compiled module, and
   prints the number of oracle calls, the final energy and the stop
-  reason. [[file:howto/installation.org][Installation]] covers the build.
+  reason. [[file:getting-started/installation.org][Installation]] covers the build.
 - To run a saddle search from Python with ASE, follow
   [[file:tutorials/first_gp_dimer.org][the first GP-accelerated dimer search]].
   It defines its own two-atom potential and needs no input files.
@@ -48,7 +48,7 @@ external libraries in addition to the build.
 | CLI       | =gprn= (bands), =gprd= (dimer)  | [[file:reference/cli_reference.org][CLI reference]] |
 | C         | =gpr/capi/gpr_optim_c.h=, =libgpr_optim= | [[file:howto/fortran_capi.org][Fortran and C API]] |
 | Fortran   | =fpm= package linking =libgpr_optim= | [[file:tutorials/fortran.org][Fortran tutorial]] |
-| R, Julia  | =r/gpridge=, =julia/GPRidge.jl= | [[file:howto/installation.org][Installation]] |
+| R, Julia  | =r/gpridge=, =julia/GPRidge.jl= | [[file:getting-started/installation.org][Installation]] |
 | C++       | headers under =gpr/=            | C++ API reference below                     |
 
 An installed prefix provides =gpr_optim.pc= for pkg-config and a CMake
@@ -57,7 +57,7 @@ interfaces call the C API and link the installed library. Wheels are
 built in CI, and the tree carries a conda recipe and a BinaryBuilder
 recipe for a future =GPRidge_jll=. Publishing to a package index is a
 separate job outside this tree; see
-[[file:howto/installation.org][Installation]].
+[[file:getting-started/installation.org][Installation]].
 
 ** Capabilities
 
@@ -101,7 +101,6 @@ Lessons that end in a completed search.
    tutorials/pt111_morse
    tutorials/ase_functional_dimer
    tutorials/fortran
-   tutorials/mpi_scaling
 #+end_export
 
 * How-to guides
@@ -114,7 +113,8 @@ run to another backend.
    :maxdepth: 1
    :caption: How-to guides
 
-   howto/installation
+   getting-started/installation
+   howto/mpi
    howto/native_packages
    howto/engine_integration
    howto/hpc

@@ -9,7 +9,7 @@ Bindings and external interfaces
 gpridge is a C++ library. Other programs reach it through the interfaces
 below; each page starts with a tutorial that prints a result and ends with
 the reference. R and Julia call the same C API. Install them as described
-in [[file:../../howto/installation.org][Installation]].
+in [[file:../../getting-started/installation.org][Installation]].
 
 #+begin_export rst
 .. toctree::

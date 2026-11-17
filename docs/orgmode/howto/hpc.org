@@ -27,7 +27,7 @@ It supplies the compiler, Eigen, Meson and CUDA for the eigensolver probe.
 A full GPRidge build also needs the dependencies selected by its Meson
 options, including Rust 1.88 or newer for the Rust subprojects. Resolve
 those dependencies in the same toolchain and retain the configure log.
-The [[file:installation.org][installation guide]] lists the build requirements and optional features.
+The [[file:../getting-started/installation.org][installation guide]] lists the build requirements and optional features.
 The [[file:easybuild.org][native EasyBuild guide]] generates a recipe from a verified tagged archive.
 The [[file:eessi_overlay.org][2025.06 EESSI overlay]] documents its own pinned modules and runtime paths.
 This native route uses EESSI 2026.06.
@@ -136,7 +136,7 @@ directory and fixture environment. For reproduction workflow tests, set
 Python environment before launching child processes.
 
 The [[file:gpu.org][GPU guide]] describes the available execution paths;
-[[file:../tutorials/mpi_scaling.org][the MPI scaling tutorial]] covers distributed runs.
+[[file:mpi.org][the MPI how-to]] covers distributed runs.
 
 * Spack
 
@@ -144,7 +144,7 @@ The Spack recipe lives in this repository until it is accepted in
 [[https://github.com/spack/spack-packages][spack-packages]]. Add the
 checkout as a repository and install the develop branch on the same
 compiler, MPI and BLAS stack as the rest of the allocation. The
-[[file:installation.org][installation guide]] lists the variants, the
+[[file:../getting-started/installation.org][installation guide]] lists the variants, the
 HDF5 1.12 requirement, and the wrap pins that the recipe builds during
 configure.
 
