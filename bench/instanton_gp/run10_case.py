@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run 10. Spectral instanton of malonaldehyde, GFN2-xTB at 100 K, direct and surrogate searches.
 
-Inputs. run10/logs/inputs-arrays.json and inputs.json (run10_inputs.py) hold the
+Inputs. bench/instanton_gp/runs/run10/logs/inputs-arrays.json and inputs.json (run10_inputs.py) hold the
 saddle refined at SCC accuracy a = η, its five-point Hessian at h*, the
 gradient noise δ and β. data/malo-bead-reference.json (reference_ladder.py)
 holds the bead reference for ln κ and the bar B. Both precede every
@@ -156,7 +156,7 @@ from gpr_optim.instanton.spectral.spectral import (  # noqa: E402
     kinetic_integrals,
 )
 
-LOGS = os.path.join(ROOT, "run10", "logs")
+LOGS = os.path.join(HERE, "runs", "run10", "logs")
 REFERENCE = os.path.join(HERE, "data", "malo-bead-reference.json")
 MACHINE_EPS = 2.0**-52
 UNIT_ROUNDOFF = 2.0**-53
