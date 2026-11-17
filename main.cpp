@@ -1638,8 +1638,17 @@ CliArgs parseCli(int argc, char** argv)
                    .argName("D")
                    .help("rff-features <D|auto>")
                    .handler([&](std::string_view value) {
-                       if (value == "auto") args.rff_features = -1;
-                       else args.rff_features = parseCliInt(value);
+                       if (value == "auto") {
+                           args.rff_features = -1;
+                       } else {
+                           const int parsed = parseCliInt(value);
+                           if (parsed < 0) {
+                               throw std::invalid_argument(
+                                   "--rff-features must be a non-negative "
+                                   "integer or auto");
+                           }
+                           args.rff_features = parsed;
+                       }
                    }));
     parser.add(Option("--rff-force-tol-fraction")
                    .argName("FRACTION")
@@ -1969,6 +1978,9 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     // The profile supplies defaults; explicit objective and factorization
     // choices apply to the resulting model, as in the NEB entry point.
     gp->setModelProfile(parseModelProfile(cli.model_profile));
+    if (cli.rff_features == -1) {
+        gp->enableRFFFeatureSelection(cli.rff_force_tol_fraction);
+    }
     if (!cli.hyperparameter_objective.empty()) {
         gp->setHyperparameterObjectiveMode(hyperparameter_objective);
     }

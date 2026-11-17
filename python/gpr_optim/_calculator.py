@@ -103,6 +103,8 @@ class GPRCalculator(_CALC_BASE):
         self.use_psis_laplace = use_psis_laplace
         self.use_psis_deterministic = use_psis_deterministic
         self.use_delta_method = use_delta_method
+        if isinstance(rff_features, bool):
+            raise ValueError("rff_features must be a non-negative int or 'auto'")
         if isinstance(rff_features, str):
             if rff_features != "auto":
                 raise ValueError(
@@ -111,7 +113,7 @@ class GPRCalculator(_CALC_BASE):
             self.rff_features = -1
         else:
             self.rff_features = int(rff_features)
-            if self.rff_features < -1:
+            if self.rff_features < 0:
                 raise ValueError(
                     f"rff_features must be >= 0 or 'auto', got {rff_features}"
                 )
