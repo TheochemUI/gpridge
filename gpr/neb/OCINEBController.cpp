@@ -3372,7 +3372,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
               dimer_final_pos.size() > 0)) {
             return std::numeric_limits<double>::infinity();
         }
-        const Eigen::VectorXd g_final = dimer.getFinalForceAtMidPoint();
+        const Eigen::VectorXd g_final = dimer.getFinalGradientAtMidPoint();
         detail::ScopedImageState restore(path, ci_image_idx);
         path.image(ci_image_idx).positions = dimer_final_pos;
         path.image(ci_image_idx).energy = dimerFinalEnergy;
@@ -3443,7 +3443,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         // converged configuration back and cache the mode.
         cached_mode_ = finalMode;
         has_cached_mode_ = true;
-        const Eigen::VectorXd g_final = dimer.getFinalForceAtMidPoint();
+        const Eigen::VectorXd g_final = dimer.getFinalGradientAtMidPoint();
         path.image(ci_image_idx).positions = dimer_final_pos;
         path.image(ci_image_idx).energy = dimerFinalEnergy;
         path.image(ci_image_idx).gradient = g_final;
@@ -4962,7 +4962,7 @@ IndexEscapeResult runIndexEscapeGpDimer(
     out.force = dimer.getFinalForceNormForConvergence();
     out.curvature = dimer.getFinalCurvature();
     out.positions = dimer.getFinalCoordOfMidPoint();
-    out.gradient = dimer.getFinalForceAtMidPoint();
+    out.gradient = dimer.getFinalGradientAtMidPoint();
     out.energy = dimer.getFinalEnergy() + e0;
     restore_model.restore();
     return out;

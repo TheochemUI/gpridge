@@ -11,6 +11,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -523,4 +524,47 @@ TEST(GPNEBConfigTest, AutomaticRffSelectionSurvivesClassicModelProfiles)
         EXPECT_THROW(gpr::neb::applyConfigToGP(config, gp),
                      std::invalid_argument);
     }
+}
+
+// A GP mode builds its Gaussian process through gp_setup. A config without
+// one used to run on an unconfigured GP; gpNEB now refuses it.
+TEST(GPNEBConfigTest, GpModesWithoutGpSetupFailLoudly)
+{
+    Eigen::VectorXd reactant(2), product(2);
+    reactant << -0.558, 1.442;
+    product << 0.623, 0.028;
+    for (const auto mode : {gpr::neb::NEBMode::GP_OIE,
+                            gpr::neb::NEBMode::GP_AIE}) {
+        gpr::neb::GPNEBConfig config;
+        config.mode = mode;
+        config.verbose = false;
+        ASSERT_FALSE(config.gp_setup);
+        try {
+            gpr::neb::gpNEB(mb_oracle, reactant, product, 5, config);
+            FAIL() << "a GP mode without gp_setup ran";
+        } catch (const std::invalid_argument& error) {
+            EXPECT_NE(std::string(error.what()).find("gp_setup"),
+                      std::string::npos)
+                << error.what();
+        }
+    }
+}
+
+TEST(GPNEBConfigTest, DefaultModeNeedsGpSetup)
+{
+    gpr::neb::GPNEBConfig config;
+    EXPECT_EQ(config.mode, gpr::neb::NEBMode::GP_OIE);
+    EXPECT_FALSE(config.gp_setup);
+}
+
+TEST(GPNEBConfigTest, ModesWithoutAGpRunWithoutGpSetup)
+{
+    Eigen::VectorXd reactant(2), product(2);
+    reactant << -0.558, 1.442;
+    product << 0.623, 0.028;
+    gpr::neb::GPNEBConfig config;
+    config.mode = gpr::neb::NEBMode::Standard;
+    config.verbose = false;
+    config.max_outer_iter = 2;
+    EXPECT_NO_THROW(gpr::neb::gpNEB(mb_oracle, reactant, product, 5, config));
 }

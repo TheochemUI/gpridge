@@ -19346,6 +19346,17 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
     const NebVerboseGuard verbose_guard(config.verbose);
     GPNEBResult result;
 
+    // The GP modes train their surrogate through gp_setup. Without it the
+    // run would fall through to the oracle-only branches and report a GP
+    // search that never built a GP, so refuse it.
+    if (isGpOieMode(config.mode) && !config.gp_setup) {
+        throw std::invalid_argument(
+            std::string("GPNEBConfig: mode ") +
+            (config.mode == NEBMode::GP_OIE ? "GP_OIE" : "GP_AIE") +
+            " needs gp_setup to build its Gaussian process; set gp_setup, "
+            "or choose NEBMode::OIE, AIE or Standard to run without one");
+    }
+
     // Initialize path
     std::unique_ptr<NEBPath> path_ptr;
     if (config.has_initial_path) {
