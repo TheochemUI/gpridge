@@ -295,6 +295,7 @@ def refresh_stale_wraps() -> None:
     """
     sub = ROOT / "subprojects"
     current: set[str] = set()
+    refreshed: set[str] = set()
     for wrap in sub.glob("*.wrap"):
         text = wrap.read_text(encoding="utf-8")
         if "[wrap-redirect]" in text:
@@ -309,6 +310,7 @@ def refresh_stale_wraps() -> None:
         if recorded != revision:
             print(f"refresh {directory} ({recorded or 'unrecorded'} -> {revision})", flush=True)
             shutil.rmtree(dest)
+            refreshed.add(directory)
     for child in list(sub.iterdir()):
         if not child.is_dir():
             continue
@@ -317,6 +319,39 @@ def refresh_stale_wraps() -> None:
         if child.name.startswith(("readcon-core-", "readcon-db-")) and child.name not in current:
             print(f"removing stale {child.name}", flush=True)
             shutil.rmtree(child)
+            refreshed.add(child.name)
+    remove_stale_wrap_redirects(refreshed)
+
+
+def remove_stale_wrap_redirects(refreshed: set[str]) -> None:
+    """Remove generated redirects whose refreshed checkout is absent.
+
+    Meson reads redirects before downloading their parent wraps. Tracked
+    redirects belong to the project and remain intact.
+    """
+    if not refreshed:
+        return
+    tracked = subprocess.run(
+        ["git", "ls-files", "-z", "--", "subprojects/*.wrap"],
+        cwd=ROOT,
+        capture_output=True,
+        check=True,
+    )
+    tracked_paths = set(tracked.stdout.decode().split("\0"))
+    sub = ROOT / "subprojects"
+    for wrap in sub.glob("*.wrap"):
+        if wrap.relative_to(ROOT).as_posix() in tracked_paths:
+            continue
+        text = wrap.read_text(encoding="utf-8")
+        if "[wrap-redirect]" not in text:
+            continue
+        match = re.search(r"^\s*filename\s*=\s*(.+?)\s*$", text, re.MULTILINE)
+        if match is None:
+            continue
+        target = Path(match[1])
+        if target.parts and target.parts[0] in refreshed and not (sub / target).exists():
+            print(f"removing stale redirect {wrap.name}", flush=True)
+            wrap.unlink()
 
 
 def stamp_wrap_revisions() -> None:
