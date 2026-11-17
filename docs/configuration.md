@@ -1,16 +1,41 @@
-# Configuration precedence
+# Configuration files
 
-`gprn` accepts CLI flags (`cli_reference.md`) and an optional TOML or Cap'n Proto binary file passed via `--config`.
-Both file formats require a Meson build with `use_capnp=true`.
+This page is written by hand; the key and flag tables it points to are generated.
+{doc}`/reference/config_keys` lists every TOML key, with its type, flag, default and meaning, from `managers/io/TomlConfigLoader.cpp` and `schema/params.capnp`.
+The {doc}`gprn command-line reference </reference/cli_reference_gprn>` lists every flag.
+For a first run without a file, follow the {doc}`gprn tutorial </tutorials/gprn_lj_pentamer>`.
 
-## TOML defaults and explicit CLI options
+## Choosing a file
 
-A path ending in `.toml` selects the TOML reader; the suffix is case insensitive.
-File values populate the CLI defaults.
-Explicit CLI options replace those values regardless of where `--config` appears in the command.
+`gprn` reads a file given with `--config PATH` or `--config=PATH`.
+A path that ends in `.toml` (the suffix is case insensitive) selects the TOML reader.
+Any other path is read as a binary Cap'n Proto message of type `gpr::schema::InputParameters`.
+Both readers need a build with `-Duse_capnp=true`; the default of that option is `false`.
+Without it, `gprn` prints `--config requires a build with use_capnp=true` and exits with status 1.
+A file that cannot be read or that holds an unknown key, an unknown enum name or a value of the wrong type stops `gprn` with `--config PATH: ` followed by the reason, and exit status 1.
+
+`gprd --config FILE` is a different mechanism.
+It reads a binary Cap'n Proto parameter file in a build with `use_capnp=true`, and a text parameter file of `key = value` lines (read by `FileManager::readInputFile`) in a build without it.
+It has no TOML reader, and a `.bin` path in a build without `use_capnp` exits with status 1.
+
+## TOML files
+
+The loader writes the file into the same Cap'n Proto message that a binary file uses, then copies the fields onto the command-line settings of `gprn` before it reads `argv`.
+A flag on the command line therefore replaces the file value wherever `--config` appears in the command.
+
+A key that the file leaves out takes the schema default of its field, and the copy overwrites the flag default with it.
+For most keys the two are equal.
+The exceptions are the following; each is stated in the Meaning column of {doc}`/reference/config_keys`.
+
+- `[gp] hyperparameter_mode` and `hyperparameter_objective` are copied only when the key is present, so an absent key leaves the flag unset.
+  Writing `inla` or `nlml` selects that value even though it equals the schema default.
+  An unset mode follows the model profile, as for the flag; see `--hyperparameter-mode` in the {doc}`gprn reference </reference/cli_reference_gprn>`.
+- `[oracle.metatomic] uncertainty_threshold` is `-1.0` when absent, whereas the flag default is `1.0`.
+- `[linalg] threads` is copied only when it is positive, so an absent key leaves the flag default `1`.
+- The six `[gp]` initialization keys in the next table are applied only when present.
 
 For example, save this as `run.toml`.
-The two `.con` paths identify the reactant and product geometries used for the band:
+The two `.con` paths name the reactant and product geometries of the band:
 
 ```toml
 [run]
@@ -31,77 +56,82 @@ hyperparameter_mode = "scg"
 hyperparameter_objective = "nlml"
 ```
 
-With `builddir/gprn` built with `use_readcon=true` and `use_capnp=true`, run:
+With a `gprn` built with `-Duse_readcon=true` and `-Duse_capnp=true`, run:
 
-```bash
+```sh
 builddir/gprn --config run.toml --nimages 5
 ```
 
-This uses five intermediate images and the remaining file values.
-Add `--dump-cli-args` to inspect the parsed CLI fields without starting a search.
-The dump reports the CLI layer; binary overrides are applied when the run configuration is constructed.
+This runs five intermediate images and takes the remaining values from the file.
+Add `--dump-cli-args` to print the command-line settings after the file is applied, without starting a search.
+The dump does not show the binary-file overrides described below, because they are applied when the run configuration is built.
 
-The TOML reader maps `[run]`, `[band]`, `[band.lbfgs]`, `[band.mmf]`, `[gp]`, `[gp.hssvd]`, `[uncertainty]`, `[acquisition]`, `[trust]`, `[oracle]`, `[oracle.metatomic]` and `[linalg]` through `schema/params.capnp`.
+The TOML reader accepts the tables `[run]`, `[band]`, `[band.lbfgs]`, `[band.mmf]`, `[gp]`, `[gp.hssvd]`, `[uncertainty]`, `[acquisition]`, `[trust]`, `[oracle]`, `[oracle.metatomic]` and `[linalg]`.
 Trace settings belong to `[run]`.
-Unknown enum names and incompatible value types raise an error.
-The loader reads the supported keys in those tables and rejects any other key there or at the top level.
-The {doc}`TOML configuration keys <config_keys>` page lists every key with its type, gprn flag, default and meaning.
+`[oracle.parameters]` carries an rgpot `PotentialConfig`, and `--potential-config FILE` replaces it.
+The loader rejects any other key, in these tables or at the top level.
 
-The following `[gp]` fields are applied when supplied.
-Omission preserves the GP initialization value, and an explicit zero remains a supplied value:
+These `[gp]` keys set the GP initialization.
+Each is applied only when the file supplies it, and an explicit zero counts as supplied:
 
-| TOML key | GP initialization field |
-| --- | --- |
-| `gp_sigma2` | Covariance noise variance |
-| `jitter_sigma2` | Diagonal jitter |
-| `noise_sigma2` | Likelihood noise variance |
-| `max_iter` | Hyperparameter optimizer iteration limit |
-| `tol_func` | Hyperparameter optimizer function tolerance |
-| `tol_sol` | Hyperparameter optimizer solution tolerance |
+| TOML key | GP initialization field | Value without the key |
+| --- | --- | --- |
+| `gp_sigma2` | Covariance noise variance | `1e-4` |
+| `jitter_sigma2` | Diagonal jitter | `1e-4` |
+| `noise_sigma2` | Likelihood noise variance | `1e-4` |
+| `max_iter` | Hyperparameter optimizer iteration limit | `400` |
+| `tol_func` | Hyperparameter optimizer function tolerance | `--gp-opt-tol` (`1e-3`) |
+| `tol_sol` | Hyperparameter optimizer solution tolerance | `--gp-opt-tol` (`1e-3`) |
 
-`--gp-opt-tol` overrides both file tolerances.
-Omitting `hyperparameter_mode` or `hyperparameter_objective` preserves the selection made by `--gp-model-profile`.
-Supplying `inla` or `nlml` explicitly selects that value even when it equals the schema default.
-`local-loo` and `local_loo` select the local leave-one-out objective.
+An explicit `--gp-opt-tol` replaces both file tolerances.
+In `hyperparameter_objective`, `local-loo` and `local_loo` select the local leave-one-out objective.
 
-## Binary overrides for NEB and MMF controls
+## Binary files
 
-`--config params.bin` loads a `gpr::schema::InputParameters` message and, for the fields it covers, **overwrites the CLI values**.
-This is implemented in `managers/io/CapnProtoNebLoader.cpp` (`loadNebConfigFromCapnp`, `loadOciMmfConfigFromCapnp`) and applied in `main_neb.cpp` right after the CLI flags are mapped onto `GPNEBConfig`/`OCINEBConfig`.
+`--config params.bin` loads a `gpr::schema::InputParameters` message and, for the fields it covers, overwrites the command-line values.
+The code is `loadNebConfigFromCapnp` and `loadOciMmfConfigFromCapnp` in `managers/io/CapnProtoNebLoader.cpp`.
+`main_neb.cpp` calls them after it has mapped the flags onto `GPNEBConfig` and `OCINEBConfig`, so here the file wins over an explicit flag.
 
-The binary adapter applies these fields, including their schema defaults:
+The binary reader applies these fields, with their schema defaults when the message does not set them:
 
-- **NebParams** (driver knobs): mode, acquisition, converged force, max iterations, max inner iterations, spring constant and floor, geometric spring, climbing image and its CI-activation tolerance/factor, IDPP/SIDPP and their alpha/geodesic settings, geodesic image prior, three-phase picker, seed-full-chain, OIE evals, per-image min-train/knn, IMSPE refit-skip tolerance, theta-shift-skip tolerance/auto, scale-free trust and tau, reparam period/tolerance, eOn inner mode.
-- **NebLbfgs**: max move, memory, inverse curvature, finite-difference step, auto-scale, angle reset, distance reset, sketch history/seed/H0 rank/H0 eps.
-- **NebTrust**: trust metric, adaptive-trust toggle, trust radius, adaptive A, adaptive floor, t-min, delta-explore, half-life, ratio-at-limit.
-- **NebMmf**: use-mmf, rg-minmode-dimer, trigger force/factor, max steps, angle tolerance, max phases, max inner iterations, max rotation iterations, eval-image1, perturb distance, keep-improving, IMSPE soft threshold.
-- **HsSvd** (shared GP-conditioning block): use-solver, principled nugget, kappa max.
-- **Optimizer.LengthScalePriors**: the length-scale prior toggle (`--ls-prior`).
+- `NebParams`: mode, acquisition, convergence force and force norm, maximum outer and inner iterations, spring constant and floor, geometric spring, climbing image and `climbing_image_converged_only`, the CI activation tolerance and factor, IDPP and SIDPP with their alpha and geodesic settings, the geodesic image prior, the three-phase picker, seed-full-chain, OIE evaluations, per-image minimum training rows and neighbours, the IMSPE refit-skip tolerance, the theta-shift skip tolerance and auto setting, the scale-free trust setting and tau, the reparameterization period and tolerance, and the eOn inner mode.
+- `NebLbfgs`: maximum move, memory, inverse curvature, finite-difference step, auto-scale, angle reset, distance reset, and the sketch history, seed, H0 rank and H0 epsilon.
+- `NebTrust`: metric, adaptive-trust switch, radius, adaptive A, adaptive floor, minimum, exploration delta, half-life and ratio at the limit.
+- `NebMmf`: use-mmf, rg-minmode-dimer, trigger force and factor, maximum steps, angle tolerance, maximum phases, maximum inner iterations, maximum rotation iterations, eval-image1, perturbation distance, keep-improving and the IMSPE soft threshold.
+- `HsSvd`: the solver switch, the principled nugget and the kappa maximum.
+- The length-scale prior switch of `Optimizer.LengthScalePriors`.
 
-Fields the binary adapter does **not apply** stay on the CLI even when `--config params.bin` is given: the endpoint paths (`--reactant`/`--product`), the oracle/potential selection (`--potential`, `--model`, `--device`, and every `--metatomic-*`/`--nwchem-*` flag), `--nimages`, the GP profile and uncertainty-mode selections (`--gp-model-profile`, `--gp-zbl-prior-mean`, `--gp-learn-noise`, `--uncertainty-mode`, `--hyperparameter-mode`, `--hyperparameter-objective`, the `--use-psis-*`/`--use-delta-method`/ `--rff-features` flags), the HS-SVD dual-solver tuning flags beyond `--gp-hssvd`/`--principled-nugget`/`--kappa-max`, the ScaLAPACK and profiling flags, `--seed`, `--max-wall-seconds`, the trust-engine sentinel overrides (`--unc-convergence`, `--ucb-kappa`, `--use-triplet`, `--dimer-use-global-gp`, `--gp-hutch-probes`, `--inner-conv-tol`, `--gp-tol-divisor`, `--num-bigiter-initparam`), `--use-prune`, the variance-accept-tau flags, `--rho-trust`, `--inner-unc-relative`, and the output/report flags (`--output`, `--write-con`, `--trace-*`, `--gp-report-level`).
+Every other setting stays on the command line, among them:
 
-`--config` requires a build with `use_capnp=true`.
-Without it, passing `--config` prints `--config requires a build with use_capnp=true` and exits with status 1.
+- the endpoint paths, `--nimages`, `--seed`, `--max-wall-seconds` and the output and report flags;
+- the potential and model selection (`--potential`, `--model`, `--device` and the `--metatomic-*` and `--nwchem-*` flags);
+- the model profile and the uncertainty and hyperparameter selections (`--gp-model-profile`, `--uncertainty-mode`, `--hyperparameter-mode`, `--hyperparameter-objective`, `--use-psis-laplace`, `--use-psis-deterministic`, `--use-delta-method`, `--rff-features`);
+- the HS-SVD dual-solver flags other than `--gp-hssvd`, `--principled-nugget` and `--kappa-max`, the ScaLAPACK flags and the profiling flags;
+- `--use-prune`, the variance-acceptance flags, `--rho-trust`, `--inner-unc-relative` and the trust-engine override flags.
 
-## Runtime and diagnostic environment variables
+The one exception to "the potential stays on the command line" is the `PotentialConfig` message inside the binary file.
+`gprn` reads it when it parses the command line, and `--potential-config FILE` replaces it.
 
-The file/CLI precedence above selects the documented NEB, acquisition, trust, and GP model options.
-Runtime library paths and some internal execution and diagnostic controls also use the environment:
+## Environment variables
 
-- `RGSADDLE_LIBRARY` locates the rgsaddle library; `--rgsaddle-library` overrides that path.
-- `GPR_EON_RELAX_ENGINE` locates the eOn relaxation library.
-- `GPR_PAIR_LOCAL_TILES`, `GPR_GRADIENT_DENSE`, and `GPR_GEOM_FORCE_STREAM` select kernel assembly or contraction paths. `GPR_PAIR_LOCAL_TILES=0` also leaves directional curvature on the channel-pair blocks; otherwise a covering layout, including cutoff 0, uses the pair tiles.
-- `GPR_GRADIENT_CHECK`, `GPR_GRADIENT_PRINT`, `GPR_GEOM_DEBUG`, `GPR_MIDPOINT_DEBUG`, and `GPR_TRAINING_AUDIT` enable checks or diagnostic output.
+The precedence above covers the NEB, acquisition, trust and GP model options.
+Library paths and some execution and diagnostic controls use the environment instead:
 
-Record these execution settings when comparing performance.
-Terminal color and width variables, including `NO_COLOR`, `FORCE_COLOR`, and `COLUMNS`, are handled by the CLI parser.
+- `RGSADDLE_LIBRARY` names the rgsaddle library; `--rgsaddle-library` replaces it.
+- `GPR_EON_RELAX_ENGINE` names the eOn relaxation library.
+- `GPR_PAIR_LOCAL_TILES`, `GPR_GRADIENT_DENSE` and `GPR_GEOM_FORCE_STREAM` select kernel assembly or contraction paths.
+  `GPR_PAIR_LOCAL_TILES=0` also leaves the directional curvature on the channel-pair blocks; otherwise a covering layout, including cutoff 0, uses the pair tiles.
+- `GPR_GRADIENT_CHECK`, `GPR_GRADIENT_PRINT`, `GPR_GEOM_DEBUG`, `GPR_MIDPOINT_DEBUG` and `GPR_TRAINING_AUDIT` enable checks or diagnostic output.
+
+Record these settings when comparing performance.
+The terminal variables `NO_COLOR`, `FORCE_COLOR` and `COLUMNS` are read by the command-line parser.
 
 ## Precedence summary
 
-| File selection | Precedence, from lowest to highest |
+| File selection | Order, from lowest to highest |
 | --- | --- |
-| No file | CLI defaults, explicit CLI options |
-| `--config run.toml` | CLI/schema defaults, TOML values, explicit CLI options |
-| `--config params.bin` | CLI defaults, explicit CLI options, the binary NEB/MMF subset listed above |
+| No file | Flag defaults, explicit flags |
+| `--config run.toml` | Schema defaults of the file fields, TOML values, explicit flags |
+| `--config params.bin` | Flag defaults, explicit flags, the binary fields listed above |
 
-The runtime and diagnostic environment controls above are separate from this file/CLI precedence.
+The environment variables are separate from this order.

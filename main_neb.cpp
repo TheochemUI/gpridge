@@ -229,8 +229,8 @@ struct CliArgs {
     std::set<std::string> potential_overrides;
     std::string potential = "lj";      // --potential
     const char* model_path = nullptr;  // --model
-    std::string nebmode =
-        "gp_oie";                // --nebmode standard|aie|oie|gp_oie|gp_local
+    std::string nebmode = "gp_oie";  // --nebmode
+                                     // standard|aie|oie|gp_aie|gp_oie|gp_local
     bool climbing_image = true;  // --climbing-image
     bool climbing_image_converged_only =
         true;  // --climbing-image-converged-only
@@ -750,14 +750,16 @@ constexpr FlagDoc kFlagDocs[] = {
      "Default 8 (builds 10 images: 8 interior + 2 endpoints)."},
     {"NEB core", "--nebmode <mode>",
      "One of standard, oie, aie, gp_aie, gp_oie, gp_local. Default gp_oie. "
-     "gp_local keeps the true-force band steps of standard and polishes the "
-     "atoms that carry the endpoint motion on a Cartesian GP between oracle "
-     "sweeps. Unknown values exit with an error."},
+     "gp_local relaxes the band on a pair-additive spline baseline of the "
+     "whole system plus a Cartesian GP residual over the atoms that carry "
+     "the endpoint motion, and measures the worst image each round "
+     "(--gp-local-batch sets how many). Unknown values exit with an error."},
     {"NEB core", "--climbing-image <bool>",
      "Enable the climbing-image variant. Default true."},
     {"NEB core", "--climbing-image-converged-only <bool>",
-     "Only promote the climbing image once the band is converged. "
-     "Default true."},
+     "Once the climbing image is active, test convergence on its NEB force "
+     "alone, as eOn does. False requires the maximum NEB force over the "
+     "whole band to meet the tolerance. Default true."},
     {"NEB core", "--ci-activation-tol <eV/A>",
      "Absolute force tolerance that arms CI activation (eOn ci_after). "
      "Default 0.5."},
@@ -890,8 +892,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "the index as not measured. TOML: [band] irc_saddle_hessian."},
     {"L-BFGS inner relaxation", "--neb-band-engine <kind>",
      "Inner-band stepper: rg-lbfgs (production default when rgmin "
-     "is linked), rg-fire (rgmin FIRE2), rg-saddle (dest "
-     "rgsaddle BandSession, needs --rgsaddle-library), rg-saddle-rtr "
+     "is linked), rg-fire (rgmin FIRE2), rg-saddle "
+     "(rgsaddle BandSession, needs --rgsaddle-library), rg-saddle-rtr "
      "(rgsaddle Riemannian trust region RTR-tCG on the band, same "
      "library), rg-saddle-ode12r (rgsaddle ODE12r adaptive Euler on "
      "the band force, one band evaluation per trial), "
@@ -1032,7 +1034,7 @@ constexpr FlagDoc kFlagDocs[] = {
      "SellaSaddle, order 1). Needs --rgsaddle-library. Its oracle cost "
      "is reported apart from the search. Default false."},
     {"GP model", "--sella-min <bool>",
-     "After the index test, settle with dest SellaMin on the true "
+     "After the index test, settle with rgsaddle SellaMin on the true "
      "surface. Needs --rgsaddle-library. Default false."},
     {"GP model", "--hyperparameter-objective <mode>",
      "One of loo (or loocv, loo_cv), local-loo (or local_loo), nlml. "
@@ -1152,8 +1154,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "kernel. Zero keeps the loader default of 5 A."},
     {"GP model", "--gp-local-fraction <f>",
      "gp_local: atoms whose endpoint displacement reaches f times the "
-     "largest endpoint displacement are polished on a Cartesian GP between "
-     "true-force band steps. Default 0.1."},
+     "largest endpoint displacement carry the path motion and form the "
+     "local subspace of the Cartesian GP. Default 0.1."},
     {"GP model", "--gp-local-radius <angstrom>",
      "gp_local: moving atoms within this distance of a selected atom join "
      "the polished set. Default 0 (displacement selection only)."},
@@ -2459,7 +2461,7 @@ CliArgs parseCli(int argc, char** argv)
         std::cerr
             << "Usage: gprn --reactant <r.con> --product <p.con> "
                "[--nimages N] --potential <name> [--model path.pt2] "
-               "[--nebmode standard|aie|oie|gp_oie|gp_local] "
+               "[--nebmode standard|aie|oie|gp_aie|gp_oie|gp_local] "
                "[--converged-force eV/A] "
                "[--max-iterations N] [--neb-max-inner-iter N] "
                "[--oie-fixed-point-measured-step true|false] "
