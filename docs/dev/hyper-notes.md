@@ -214,15 +214,28 @@ steps as well.
 | 16_oxirane | map | 0 | 2 | 0.080438 |
 | 16_oxirane | map | 1 | 3 | 0.191228 |
 | 16_oxirane | map | 2 | 4 | 1.13998 |
+| 11_grignard | loo | 0 | 6 | 10.6893 |
+| 11_grignard | loo | 1 | 7 | 4.22793 |
+| 11_grignard | loo | 2 | 8 | 3.55399 |
+| 11_grignard | loo | 3 | 9 | 6.67156 |
+| 11_grignard | loo | 4 | 10 | 1.76385 |
 
 Oxirane `map`, like oxirane `mle`, logs only outers 0, 1, and 2 before the
 force-tolerance path. The dimer totals count the later measured steps.
 
+The Grignard `loo` saddle has not finished. It has no dimer total and no
+Cartesian certificate. The last completed outer line is outer 24,
+`oracle_calls=30`, with `Current Max is 0.324587`. The published relaxation
+cap is 500 outer iterations and the force tolerance is 0.0514221 eV/Å.
+That search is still running, so those figures are not a finished cell.
+
 The default estimator stays `mle`. `map` is finished on both cells and does
-not cut calls on every stage while keeping a first-order saddle. `loo` has
-finished only the Grignard band, which does not converge. `loo` on the
-Grignard saddle, `loo` on oxirane, and `loo-force`, `marginal`, `inla`, and
-`physics` are not in the table yet.
+not cut calls on every stage while keeping a first-order saddle. `loo` on
+the Grignard band does not converge. `loo` on oxirane, and `loo-force`,
+`marginal`, `inla`, and `physics`, have not been run. No finished estimator
+has cut oracle calls on every measured stage and kept a first-order
+certificate, so nothing is turned on by default. The Baker cells and the
+rest of the Birkholz band are not started.
 
 ## References
 
