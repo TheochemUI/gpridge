@@ -202,7 +202,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--trust-metric <metric>` | string | `emd` | One of max1dlog (or max_1d_log), rmsd, emd. Default emd (Earth Mover's Distance, the production certificate). |
 | `--seed-full-chain <bool>` | bool | `false` | Seed GP training data from the full initial chain rather than only the endpoints. |
 | `--no-seed-full-chain` | flag | off | Force `--seed-full-chain` off without taking a value. |
-| `--gp-model-profile <profile>` | string | `extended` | One of chemgp (or chem_gp, CHEMGP), gprd_zbl (or gprd-zbl, GPRD_ZBL, zbl); any other value falls back to extended. |
+| `--gp-model-profile <profile>` | string | `extended` | One of chemgp (or chem_gp, CHEMGP), gprd_zbl (or gprd-zbl, GPRD_ZBL, zbl), or extended (or EXTENDED). Unknown values exit with an error. |
 | `--gp-zbl-prior-mean <bool>` | bool | `false` | Use the switched ZBL residual prior mean. |
 | `--gp-ff-prior-mean <bool>` | bool | `false` | Use a Morse force-field prior mean for the GP. |
 | `--gp-population-prior <file>` | path | unset | Population prior table of log length scales per element pair. |
