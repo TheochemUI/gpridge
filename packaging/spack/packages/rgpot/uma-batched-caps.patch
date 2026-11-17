@@ -1,0 +1,13 @@
+diff --git a/CppCore/rgpot/UmaPot/UmaPot.hpp b/CppCore/rgpot/UmaPot/UmaPot.hpp
+index 021d2c0c..0596b455 100644
+--- a/CppCore/rgpot/UmaPot/UmaPot.hpp
++++ b/CppCore/rgpot/UmaPot/UmaPot.hpp
+@@ -40,7 +40,7 @@ public:
+ 
+   [[nodiscard]] PotCaps caps() const noexcept override {
+     return {.reentrancy = Reentrancy::SharedInstance,
+-            .perImageInstances = true};
++            .perImageInstances = true, .batched = true};
+   }
+ 
+   [[nodiscard]] const UmaConfig &config() const noexcept { return m_config; }
