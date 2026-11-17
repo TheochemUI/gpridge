@@ -85,7 +85,7 @@ geometries alone does not describe its cost.
 | Dense Cholesky | ~-Dlinalg_backend=cusolver~, Eigen, ScaLAPACK or SLATE | Factor and solve residuals, likelihood gradients, force predictions and variance |
 | Krylov objective | C++ ~setObjectiveBackend(ObjectiveBackend::Krylov)~ | Iteration residuals and the stochastic objective/trace error budgets |
 | Random Fourier features | ~--rff-features auto~ or an explicit positive feature count | Held-out force and posterior errors of the finite feature representation |
-| Atomic inducing posterior | [[file:../../atomic_environments.md][Atomic environment model]] | Error from restricting the inducing span, including derivative uncertainty |
+| Atomic inducing posterior | [[file:../reference/atomic_environments.org][Atomic environment model]] | Error from restricting the inducing span, including derivative uncertainty |
 | Computational uncertainty | C++ ~gpr::itergp::IterGP~ | Uncertainty from unexplored linear-solve directions |
 
 The dense backend controls factorization and related linear algebra.
