@@ -38,8 +38,8 @@ Choose the entry point that matches your task:
 - To build the drivers and watch a band run, follow
   [[file:getting-started/installation.org][Installation]] and then the
   [[file:getting-started/quickstart.org][quickstart]]. It runs the HCN to
-  HNC band with the built-in Lennard-Jones model in about a second and
-  shows how to read the output.
+  HNC band with the built-in Lennard-Jones model, which needs no model
+  file, and shows how to read the output.
 - To check that the Python module works, build it and run
   =python -m gpr_optim.wheel_smoke=. It runs a short GP-dimer on the
   Muller-Brown surface, needs only NumPy and the compiled module, and
