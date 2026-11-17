@@ -28,7 +28,7 @@ https://theochemui.github.io/gpridge/
 
 There is no release tag or tarball yet. The package tracks
 `version("develop", branch="develop")`. The commented
-`version("0.7.0", sha256="REPLACE_WITH_RELEASE_TARBALL_SHA256")` line is
+`version("<release>", sha256="<verified archive checksum>")` line is
 the slot for the first release. The digest is not filled in.
 
 Maintainer: `HaoZeke`. License: MIT.

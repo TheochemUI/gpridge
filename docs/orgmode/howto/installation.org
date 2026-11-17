@@ -199,10 +199,9 @@ microarch tuning actually helps.
 * Spack
 
 The recipe is not in the Spack builtin repository yet. Register this
-checkout, then install the develop branch. There is no release tarball,
-so the recipe carries no sha256. The commented 0.7.0 version line in
-=packaging/spack/packages/gpridge/package.py= is the slot for that
-digest. Fill it from =spack checksum= when the first tag exists.
+checkout, then install the develop branch. A stable release entry requires
+its immutable tag and verified archive checksum. The =develop= entry
+follows the integration branch and does not select a release candidate.
 
 #+begin_src bash
 git clone --branch develop https://github.com/TheochemUI/gpridge.git

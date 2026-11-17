@@ -21,23 +21,17 @@ class Gpridge(MesonPackage):
     Documentation: https://theochemui.github.io/gpridge/
     Source: https://github.com/TheochemUI/gpridge
 
-    No release tag or tarball is published yet. ``develop`` tracks the git
-    branch. The commented ``version("0.7.0")`` directive is the slot for the
-    first release tarball: replace the placeholder with the sha256 from
-    ``spack checksum`` when that tag exists. Do not invent a digest.
+    The develop version follows the integration branch. A stable release
+    version is registered with its verified source archive checksum.
     """
 
     homepage = "https://theochemui.github.io/gpridge/"
-    url = "https://github.com/TheochemUI/gpridge/archive/refs/tags/v0.7.0.tar.gz"
     git = "https://github.com/TheochemUI/gpridge.git"
 
     maintainers("HaoZeke")
 
     license("MIT", checked_by="HaoZeke")
 
-    # First release tarball. Fill sha256 from `spack checksum gpridge` when
-    # the tag exists. Leave this commented until then.
-    # version("0.7.0", sha256="REPLACE_WITH_RELEASE_TARBALL_SHA256")
     version("develop", branch="develop")
 
     variant(
