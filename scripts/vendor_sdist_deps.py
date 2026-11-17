@@ -397,11 +397,6 @@ def prune_core_math() -> None:
     src = base / "src"
     if not src.is_dir():
         return
-    keep = {
-        src / "binary64" / "exp",
-        src / "binary64" / "log",
-        src / "binary64" / "lgamma",
-    }
     for child in list(src.iterdir()):
         if child.name != "binary64":
             _rm(child)
