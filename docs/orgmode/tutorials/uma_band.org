@@ -12,7 +12,7 @@ an AOTInductor package loaded by =libuma_engine.so=.
   shell, export it yourself.
 - =gprn= built with =-Duse_rgpot_uma=true= and =-Duse_readcon=true=.
   The UMA engine also needs the Cap'n Proto build (=-Duse_capnp=true=).
-  See [[file:../howto/installation.org][Installation]]. The default
+  See [[file:../getting-started/installation.org][Installation]]. The default
   wheel does not enable the UMA engine.
 - =GPRIDGE_UMA_MODEL= set to an AOTInductor =.pt2= package. The search
   block does not run when that variable is unset.

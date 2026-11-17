@@ -8,7 +8,7 @@ Native packages and downstream bindings
 
 Use the installed C library from a program in C, C++, Fortran, Rust, R or
 Julia. Each binding calls the same native implementation. Start with
-[[file:installation.org][Installation]] to build that library, or
+[[file:../getting-started/installation.org][Installation]] to build that library, or
 [[file:easybuild.org][EasyBuild]] for a cluster installation.
 
 * Select an installation

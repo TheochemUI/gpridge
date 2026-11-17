@@ -14,7 +14,7 @@ of oracle calls it cost, and a plot of the energy profile:
 * What you need
 
 - A =gprn= built with =-Duse_readcon=true= (see
-  [[file:../howto/installation.org][Installation]]). The commands below call it as =gprn=; put
+  [[file:../getting-started/installation.org][Installation]]). The commands below call it as =gprn=; put
   =builddir= on your =PATH= or replace =gprn= with =./builddir/gprn=.
 - Python 3 for the endpoint script, and matplotlib for the plot. The
   =analysis= pixi environment has both: =pixi shell -e analysis=.
