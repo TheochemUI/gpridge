@@ -8383,7 +8383,10 @@ void applyConfigToGP(const GPNEBConfig& config,
     // from the RFF posterior for every mode (MAP included), so enable it
     // unconditionally. Above the design cutoff it replaces the exact
     // dual-kernel eigensolve; below it, it leaves the exact path active.
-    gp.setRFFFeaturesRequested(config.rff_features);
+    if (config.rff_features == -1)
+        gp.enableRFFFeatureSelection(config.rff_force_tol_fraction);
+    else
+        gp.setRFFFeaturesRequested(config.rff_features);
 
     // Classic profiles select the joint prior, objective and normalization.
     // The configured solver optimizes that objective independently.
@@ -10654,6 +10657,7 @@ GPNEBResult runGpOieNeb(
             }
             const auto& global_kernel = gp.getSexpAtCovarianceFunction();
             if (all_local && gp.getRFFFeaturesRequested() <= 0 &&
+                !gp.rffFeatureSelectionAuto() &&
                 !global_kernel.usesManifoldChart() &&
                 !global_kernel.usesGeodesicHeatKernel()) {
                 const int dof =

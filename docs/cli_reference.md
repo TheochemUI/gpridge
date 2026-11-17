@@ -131,7 +131,8 @@ Interleaved NEB and MMF dimer bursts on the climbing-image image; a port of eOn'
 | `--use-psis-laplace <bool>` | bool | false | Use Pareto-smoothed importance sampling for the Laplace posterior. |
 | `--use-psis-deterministic <bool>` | bool | true | Use deterministic PSIS resampling. |
 | `--use-delta-method <bool>` | bool | false | Use the delta-method correction for the Laplace posterior. |
-| `--rff-features N` | int | 0 | Random Fourier Features count; 0 disables the RFF model. |
+| `--rff-features N` | int | 0 | Random Fourier Features count; 0 disables the RFF model; auto selects the count by held-out validation against the exact GP. |
+| `--rff-force-tol-fraction <fraction>` | double | 0 | Fraction of the 0.0514221 eV/A force tolerance allowed as random-feature force error. 0 derives it from the gradient noise so the error cannot move a converged decision. |
 
 ## GP model
 

@@ -76,7 +76,8 @@ class GPRCalculator(_CALC_BASE):
         use_psis_laplace=False,  # only honoured for laplace-slice
         use_psis_deterministic=True,  # axial-grid sampler (np-reproducible)
         use_delta_method=False,  # analytical INLA-Delta variance
-        rff_features=0,  # 0 = off; >0 enables RFF predict mean
+        rff_features=0,  # 0 = off; >0 fixed count; "auto" selects the count
+        rff_force_tol_fraction=0.0,  # 0 derives the automatic force tolerance
         hyperparameter_mode="scg",  # scg | inla
     ):
         if _CALC_BASE is not object:
@@ -102,7 +103,24 @@ class GPRCalculator(_CALC_BASE):
         self.use_psis_laplace = use_psis_laplace
         self.use_psis_deterministic = use_psis_deterministic
         self.use_delta_method = use_delta_method
-        self.rff_features = int(rff_features)
+        if isinstance(rff_features, str):
+            if rff_features != "auto":
+                raise ValueError(
+                    "rff_features must be a non-negative int or 'auto'"
+                )
+            self.rff_features = -1
+        else:
+            self.rff_features = int(rff_features)
+            if self.rff_features < -1:
+                raise ValueError(
+                    f"rff_features must be >= 0 or 'auto', got {rff_features}"
+                )
+        self.rff_force_tol_fraction = float(rff_force_tol_fraction)
+        if not 0.0 <= self.rff_force_tol_fraction < 1.0:
+            raise ValueError(
+                "rff_force_tol_fraction must be in [0, 1), "
+                f"got {rff_force_tol_fraction}"
+            )
         self.hyperparameter_mode = hyperparameter_mode
 
         from gpr_optim._api import default_gpr_parameters
@@ -287,12 +305,15 @@ class GPRCalculator(_CALC_BASE):
             )
         gp.set_uncertainty_mode(mode_map[self.uncertainty_mode])
 
-        # PSIS / Delta / RFF only matter inside the LAPLACE_SLICE arm,
-        # but it's safe (no-op) to set them regardless. RFF=0 disables.
+        # A fixed random-feature count is the Laplace-slice predict path.
+        # Automatic selection is mode-agnostic. 0 disables.
         gp.set_use_psis_laplace(bool(self.use_psis_laplace))
         gp.set_use_psis_deterministic_grid(bool(self.use_psis_deterministic))
         gp.set_use_delta_method(bool(self.use_delta_method))
-        gp.set_rff_features_requested(self.rff_features)
+        if self.rff_features < 0:
+            gp.enable_rff_feature_selection(self.rff_force_tol_fraction)
+        else:
+            gp.set_rff_features_requested(self.rff_features)
 
         hopt_map = {
             "scg": HyperparameterOptimizationMode.SCG,

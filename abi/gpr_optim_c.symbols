@@ -1,7 +1,7 @@
 # Functions of the gpr_optim C API (gpr/capi/gpr_optim_c.h), checked by
 # scripts/check_c_abi.py. An addition is recorded here with a minor bump;
 # a removal or a changed signature is a major bump.
-abi 1.8
+abi 1.9
 gpr_abi_check
 gpr_abi_version
 gpr_atoms_config_defaults
@@ -35,6 +35,7 @@ gpr_model_get_alpha
 gpr_model_get_jitter
 gpr_model_get_lengthscales
 gpr_model_get_magn_sigma2
+gpr_model_get_rff_selection
 gpr_model_get_sigma2
 gpr_model_init
 gpr_model_n_lengthscales
@@ -48,6 +49,7 @@ gpr_model_predict_variance
 gpr_model_prediction_factors
 gpr_model_set_lengthscales
 gpr_model_set_magn_sigma2
+gpr_model_set_rff_features
 gpr_model_set_sigma2
 gpr_model_tp_prefactor
 gpr_model_train

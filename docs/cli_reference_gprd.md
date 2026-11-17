@@ -143,7 +143,8 @@ The flags shared with `gprn` have the same meaning there; see `cli_reference.md`
 | `--use-psis-laplace` | `BOOL` | bool | use-psis-laplace {true\|false} |
 | `--use-psis-deterministic` | `BOOL` | bool | use-psis-deterministic {true\|false} |
 | `--use-delta-method` | `BOOL` | bool | use-delta-method {true\|false} |
-| `--rff-features` | `D` | int | rff-features <D_rff> |
+| `--rff-features` | `D` | int | rff-features <D\|auto> |
+| `--rff-force-tol-fraction` | `FRACTION` | float | rff-force-tol-fraction <fraction in [0, 1)> |
 | `--profile-dimer-times` | `[BOOL]` | bool | profile-dimer-times [true\|false] (bare=true) |
 | `--dimer-kappa-beta` | `LENGTH` | float | Basin constrained kappa dimer switching length (0 disables; paper uses 5 A) |
 | `--uncertainty-aware-rotation` | `[BOOL]` | bool | UA-Dimer: rotate against the surrogate's force variance metric [true\|false] (bare=true) |
