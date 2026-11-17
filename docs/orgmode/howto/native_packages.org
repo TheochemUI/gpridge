@@ -51,6 +51,8 @@ cmake --build build/native-consumer
 build/native-consumer/gpridge_abi_check
 #+end_src
 
+The example records the selected library directory in its build runtime
+path, so its executable can locate that installation when launched.
 CMake resolves =find_package(gpr_optim REQUIRED CONFIG)= and the imported
 target =gpr_optim::gpr_optim=. That target carries the installed include
 path and link requirements. The C header also accepts C++ callers.
