@@ -1,22 +1,26 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) gpridge developers
+ */
+
+/**
+ * @file gpr_optim_c.h
+ * @brief C API of libgpr_optim: Gaussian process accelerated saddle point
+ *        searches and minimisation on potential energy surfaces.
  *
- * C API for gpr_optim: Gaussian Process Regression for accelerated
- * saddle point searches on potential energy surfaces.
- *
- * Two tiers:
+ * Three tiers:
  *   Tier 1 (high-level): gpr_dimer_search, gpr_neb_search, gpr_minimize,
  *                        gpr_neb_search_gp, gpr_ocineb_search (ABI 1.2),
  *                        gpr_neb_search_local (ABI 1.6),
  *                        gpr_neb_search_periodic (ABI 1.7)
  *   Tier 2 (low-level):  gpr_model_* for direct GP/TP access
+ *   Tier 3:              analytical test potentials (Section 11)
  *
  * All functions use flat arrays (double*) and opaque handles.
  * Memory ownership: caller allocates output arrays, library manages
  * internal state via create/destroy pairs.
  *
  * Fortran: all types are iso_c_binding compatible. See fortran/gpr_optim.f90
- * for an ergonomic module with derived types.
+ * for a module with derived types.
  *
  * The header is C99 and C++ compatible. Every entry point catches C++
  * exceptions at the boundary: a failure returns a status code (or NULL for
@@ -24,9 +28,10 @@
  * aborts the host process.
  *
  * Thread safety: a handle is used by one thread at a time; distinct handles
- * may be used from different threads at once. gpr_last_error() is
- * thread-local. The runtime configuration calls of Section 12 are
- * process-wide and are made before a search starts, never while one runs.
+ * may be used from different threads at once. gpr_last_error() and
+ * gpr_last_status() are thread-local. The runtime configuration calls of
+ * Section 12 are process-wide and are made before a search starts, never
+ * while one runs.
  *
  * Callbacks report a failed evaluation by writing a non-finite energy (or
  * any non-finite force or gradient component). The dimer and NEB searches
@@ -39,6 +44,14 @@
  * in a way that breaks a compiled caller (a struct layout, a signature, a
  * removed symbol); GPR_C_ABI_MINOR counts additions. A caller built
  * against this header checks the loaded library with GPR_ABI_CHECK().
+ * abi/gpr_optim_c.symbols lists every exported function, and
+ * scripts/check_c_abi.py compares that list, the version numbers and the
+ * library.
+ */
+
+/**
+ * @defgroup gpr_capi C API
+ * @brief Every declaration of gpr_optim_c.h, grouped by section.
  */
 
 #ifndef GPR_OPTIM_C_H
@@ -54,47 +67,63 @@ extern "C" {
  * Section 0: Version and Error Handling
  * ====================================================================== */
 
-/** ABI version of this header. See the ABI paragraph above. */
+/**
+ * @defgroup gpr_capi_errors Version and error handling
+ * @ingroup gpr_capi
+ * @{
+ */
+
+/** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
 #define GPR_C_ABI_MINOR 9
 
-/** Library version string ("major.minor.patch"). Never NULL. */
+/** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
 
-/** Version components. Any pointer may be NULL. */
+/** @brief Version components. Any pointer may be NULL. */
 void gpr_version_components(int* major, int* minor, int* patch);
 
-/** ABI version of the loaded library. Any pointer may be NULL. */
+/** @brief ABI version of the loaded library. Any pointer may be NULL. */
 void gpr_abi_version(int* major, int* minor);
 
 /**
- * GPR_SUCCESS when the loaded library implements the ABI a caller was
+ * @brief GPR_SUCCESS when the loaded library implements the ABI a caller was
  * compiled against (same major, library minor at least header_minor);
  * GPR_ERR_ABI with both versions in gpr_last_error() otherwise.
  */
 int gpr_abi_check(int header_major, int header_minor);
 
-/** Check the loaded library against the header in use; call once at start. */
+/** @brief Check the loaded library against the header in use. Call once at
+ *  start. */
 #define GPR_ABI_CHECK() gpr_abi_check(GPR_C_ABI_MAJOR, GPR_C_ABI_MINOR)
 
-/** Thread-local error message from last failing call. Never NULL. */
+/** @brief Thread-local error message from last failing call. Never NULL. */
 const char* gpr_last_error(void);
 
 /**
- * The same string as gpr_last_error (ABI 1.6). Never NULL. Fortran and
+ * @brief The same string as gpr_last_error (ABI 1.6). Never NULL. Fortran and
  * the other bindings call this name.
  */
 const char* gpr_last_error_message(void);
 
 /**
- * Copy the thread-local error message into buf (capacity bytes, always
+ * @brief Copy the thread-local error message into buf (capacity bytes, always
  * terminated when capacity > 0). Returns the message length without the
  * terminator, so a return value >= capacity means the copy was truncated.
  * buf may be NULL when capacity is 0.
  */
 size_t gpr_last_error_copy(char* buf, size_t capacity);
 
-/** Error codes returned by all int-returning functions. */
+/**
+ * @brief Status codes returned by the functions whose int result is a status.
+ *
+ * Functions that return a count, a flag or a rank (gpr_backend_requires_mpi,
+ * gpr_mpi_world_rank, gpr_omp_max_threads, gpr_atoms_n_moving,
+ * gpr_model_n_observations, gpr_neb_result_converged, gpr_neb_result_n_images
+ * and similar) do not return these codes; their comments say what they
+ * return. GPR_ERR_CHOLESKY, GPR_ERR_OPTIMIZER and GPR_ERR_NOT_CONVERGED are
+ * reserved: no function of this ABI returns them.
+ */
 enum {
     GPR_SUCCESS = 0,
     GPR_ERR_NULL_HANDLE = -1,
@@ -114,28 +143,36 @@ enum {
     GPR_ERR_INTERNAL = -99
 };
 
-/** Short static name of a status code ("GPR_ERR_ORACLE"). Never NULL. */
+/** @brief Short static name of a status code ("GPR_ERR_ORACLE"). Never NULL. */
 const char* gpr_status_name(int status);
 
 /**
- * Status of the last call on this thread that failed (ABI 1.1), like
+ * @brief Status of the last call on this thread that failed (ABI 1.1), like
  * errno: a constructor that returns NULL leaves its reason here. Calls
  * that succeed reset it to GPR_SUCCESS.
  */
 int gpr_last_status(void);
 
+/** @} */
+
 /* ======================================================================
  * Section 1: Enumerations
  * ====================================================================== */
 
-/** Hyperparameter optimization algorithm. */
+/**
+ * @defgroup gpr_capi_enums Enumerations
+ * @ingroup gpr_capi
+ * @{
+ */
+
+/** @brief Hyperparameter optimization algorithm. */
 typedef enum {
     GPR_OPT_SCG = 0,       /**< Scaled conjugate gradient (default) */
     GPR_OPT_FACTORIZED = 2 /**< Not implemented; gpr_model_init rejects it
                                 with GPR_ERR_INVALID_ARG. */
 } gpr_optim_alg_t;
 
-/** NEB evaluation mode. */
+/** @brief NEB evaluation mode. */
 typedef enum {
     GPR_NEB_STANDARD = 0, /**< All images, no GP acceleration */
     GPR_NEB_AIE = 1,      /**< Legacy AIE (oracle every image, every iter) */
@@ -149,7 +186,7 @@ typedef enum {
                                on the atoms that move. gpr_neb_search_local */
 } gpr_neb_mode_t;
 
-/** OIE acquisition strategy for image selection. */
+/** @brief OIE acquisition strategy for image selection. */
 typedef enum {
     GPR_ACQ_MAX_VARIANCE = 0,
     GPR_ACQ_MAX_FORCE = 1,
@@ -162,32 +199,40 @@ typedef enum {
     GPR_ACQ_PSBAX = 8             /* --acquisition psbax */
 } gpr_acquisition_t;
 
-/** Convergence force norm type. */
+/** @brief Convergence force norm type. */
 typedef enum {
     GPR_NORM_L2 = 0,      /**< L2 norm of force vector */
     GPR_NORM_LINF = 1,    /**< Max absolute force component */
     GPR_NORM_MAX_ATOM = 2 /**< Max per-atom force magnitude */
 } gpr_conv_norm_t;
 
-/** Atomic trust distance metric. Values mirror DistanceMetricType. */
+/** @brief Atomic trust distance metric. Values mirror DistanceMetricType. */
 typedef enum {
     GPR_DIST_MAX_1D_LOG = 0,
     GPR_DIST_RMSD = 1,
     GPR_DIST_EMD = 2
 } gpr_distance_metric_t;
 
-/** Model type tag. */
+/** @brief Model type tag. */
 typedef enum {
     GPR_MODEL_GP = 0, /**< Gaussian Process */
     GPR_MODEL_TP = 1  /**< Student-t Process */
 } gpr_model_type_t;
+
+/** @} */
 
 /* ======================================================================
  * Section 2: Opaque Handle Types
  * ====================================================================== */
 
 /**
- * Type-safe opaque handles. In Fortran, declare as type(c_ptr).
+ * @defgroup gpr_capi_handles Opaque handle types
+ * @ingroup gpr_capi
+ * @{
+ */
+
+/**
+ * @brief Type-safe opaque handles. In Fortran, declare as type(c_ptr).
  * The compiler catches type mismatches (unlike void*).
  */
 typedef struct gpr_model_s* gpr_model_t;
@@ -195,12 +240,20 @@ typedef struct gpr_atoms_s* gpr_atoms_t;
 typedef struct gpr_neb_s* gpr_neb_t;
 typedef struct gpr_potential_s* gpr_potential_t;
 
+/** @} */
+
 /* ======================================================================
  * Section 3: Callback Types
  * ====================================================================== */
 
 /**
- * Full atomistic force callback (used by dimer search).
+ * @defgroup gpr_capi_callbacks Callback types
+ * @ingroup gpr_capi
+ * @{
+ */
+
+/**
+ * @brief Full atomistic force callback (used by dimer search).
  *
  * @param n_atoms    Number of atoms
  * @param R          Positions, flat [x1,y1,z1,x2,...], length 3*n_atoms
@@ -217,7 +270,7 @@ typedef void (*gpr_force_fn)(long n_atoms, const double* R,
                              void* user_data);
 
 /**
- * Force callback with separate energy and force uncertainty channels.
+ * @brief Force callback with separate energy and force uncertainty channels.
  *
  * This is the C ABI for `pot::PotentialWrapper::from_force_with_uncertainty`.
  * rgpot C++ types cannot be named from C; a caller that already has an
@@ -242,7 +295,7 @@ typedef void (*gpr_force_with_uncertainty_fn)(
     const double* box, void* user_data);
 
 /**
- * Simple oracle callback (used by NEB and minimizer).
+ * @brief Simple oracle callback (used by NEB and minimizer).
  *
  * @param n_coords   Total coordinate dimension (e.g. 3*n_atoms)
  * @param positions  Input positions, length n_coords
@@ -254,12 +307,20 @@ typedef void (*gpr_oracle_fn)(int n_coords, const double* positions,
                               double* energy, double* gradient,
                               void* user_data);
 
+/** @} */
+
 /* ======================================================================
  * Section 4: Configuration Structs
  * ====================================================================== */
 
 /**
- * Atoms configuration descriptor.
+ * @defgroup gpr_capi_configs Configuration structs
+ * @ingroup gpr_capi
+ * @{
+ */
+
+/**
+ * @brief Atoms configuration descriptor.
  * Describes the atomic system for the GP kernel (pair types, frozen atoms).
  */
 typedef struct {
@@ -276,18 +337,18 @@ typedef struct {
                              gpr_ocineb_search. 0 selects 30.3 Angstrom */
 } gpr_atoms_config_t;
 
-/** Default atoms configuration (everything zeroed/NULL). */
+/** @brief Default atoms configuration (everything zeroed/NULL). */
 gpr_atoms_config_t gpr_atoms_config_defaults(void);
 
-/** Convenience: N identical moving atoms, one pair type. */
+/** @brief Convenience: N identical moving atoms, one pair type. */
 gpr_atoms_config_t gpr_atoms_simple(int n_atoms);
 
-/** Convenience: create atoms handle for N identical moving atoms directly.
+/** @brief Convenience: create an atoms handle for N identical moving atoms.
  *  Equivalent to gpr_atoms_create(&gpr_atoms_simple(n_atoms)). */
 gpr_atoms_t gpr_atoms_create_simple(int n_atoms);
 
 /**
- * GP/TP model configuration.
+ * @brief GP/TP model configuration.
  * All fields have sensible defaults via gpr_model_config_defaults().
  */
 typedef struct {
@@ -312,7 +373,7 @@ typedef struct {
 gpr_model_config_t gpr_model_config_defaults(void);
 
 /**
- * Dimer search configuration.
+ * @brief Dimer search configuration.
  */
 typedef struct {
     double dimer_sep; /**< Dimer half-length. Default: 0.01 */
@@ -424,7 +485,10 @@ typedef struct {
     int use_delta_method;       /**< Default: 0 (false) */
     int use_zbl_prior_mean;     /**< Residual ZBL GP prior mean. Default: 0 */
 
-    int report_level;              /**< 0=silent, 1=summary, 2=verbose.
+    int report_level;              /**< 0=silent, 1=summary, 2=verbose, for the
+                                        GP fit. The search's own progress
+                                        lines go to standard error at every
+                                        level.
                                         Default: 2, the unflagged gprd value */
     int es_use_adaptive_threshold; /**< 0=fixed EMD threshold, 1=adaptive.
                                       Default: 0 */
@@ -453,30 +517,30 @@ typedef struct {
  * @{
  */
 
-/** Returns a static C string naming the compiled linalg backend:
+/** @brief Returns a static C string naming the compiled linalg backend:
  *  "slate", "scalapack", "kokkos", "cusolver", "stdpar", or "eigen".
  *  Caller must NOT free. */
 const char* gpr_backend_name(void);
 
-/** Returns 1 if the compiled linalg backend requires MPI to be
+/** @brief Returns 1 if the compiled linalg backend requires MPI to be
  *  initialised before any GPR call (e.g. ScaLAPACK), 0 otherwise. */
 int gpr_backend_requires_mpi(void);
 
-/** Returns 1 if MPI_Init has been called on this process (queries
+/** @brief Returns 1 if MPI_Init has been called on this process (queries
  *  MPI_Initialized). Returns 0 if MPI is not compiled in OR not
  *  initialised. Safe to call before any GPR construction. */
 int gpr_mpi_initialized(void);
 
-/** Returns the MPI rank in MPI_COMM_WORLD on this process, or 0 if
+/** @brief Returns the MPI rank in MPI_COMM_WORLD on this process, or 0 if
  *  MPI is not initialised / not compiled in. */
 int gpr_mpi_world_rank(void);
 
-/** Returns the MPI size of MPI_COMM_WORLD on this process, or 1 if
+/** @brief Returns the MPI size of MPI_COMM_WORLD on this process, or 1 if
  *  MPI is not initialised / not compiled in. */
 int gpr_mpi_world_size(void);
 
-/** Returns the OpenMP thread budget for this process (omp_get_max_threads).
- *  Returns 1 if OpenMP is not compiled in. */
+/** @brief Returns the OpenMP thread budget for this process
+ *  (omp_get_max_threads). Returns 1 if OpenMP is not compiled in. */
 int gpr_omp_max_threads(void);
 
 /** @} */
@@ -512,7 +576,7 @@ typedef enum {
 gpr_dimer_config_t gpr_dimer_config_defaults(void);
 
 /**
- * NEB search configuration.
+ * @brief NEB search configuration.
  *
  * The layered-chain knobs (uncertainty_mode, use_psis_laplace,
  * use_psis_deterministic, use_delta_method, rff_features,
@@ -601,7 +665,7 @@ typedef struct {
 gpr_neb_config_t gpr_neb_config_defaults(void);
 
 /**
- * Local-band knobs (ABI 1.6), the gp_local_* fields of the C++ config.
+ * @brief Local-band knobs (ABI 1.6), the gp_local_* fields of the C++ config.
  * Start from gpr_local_band_config_defaults(). Lengths are Angstrom.
  * force_stop_certificate asks for the band index certificate;
  * certificate_step is the stencil displacement, and 0 keeps the library
@@ -652,7 +716,7 @@ typedef struct {
 gpr_local_band_config_t gpr_local_band_config_defaults(void);
 
 /**
- * How a periodic band builds its initial path (ABI 1.7).
+ * @brief How a periodic band builds its initial path (ABI 1.7).
  * GPLocalBand's "linear", "idpp" and "sidpp".
  */
 typedef enum {
@@ -662,7 +726,7 @@ typedef enum {
 } gpr_periodic_band_initial_t;
 
 /**
- * Periodic local band (ABI 1.7): the choices GPLocalBand makes on top of
+ * @brief Periodic local band (ABI 1.7): the choices GPLocalBand makes on top of
  * gpr_local_band_config_t. Start from gpr_periodic_band_config_defaults().
  * Lengths are Angstrom, fmax is eV/Angstrom. convergence_norm -1 keeps the
  * mode's own norm; otherwise it is a gpr_conv_norm_t. The local knobs and
@@ -684,7 +748,7 @@ typedef struct {
 gpr_periodic_band_config_t gpr_periodic_band_config_defaults(void);
 
 /**
- * Ask the next NEB search on this thread to certify the stopped band
+ * @brief Ask the next NEB search on this thread to certify the stopped band
  * (ABI 1.6). enable 0 is the default. step 0 selects the library stencil
  * step; a negative step is GPR_ERR_INVALID_ARG. The request is consumed
  * by that search. gpr_neb_search_local also honours
@@ -693,7 +757,7 @@ gpr_periodic_band_config_t gpr_periodic_band_config_defaults(void);
 int gpr_neb_request_index_certificate(int enable, double step);
 
 /**
- * Minimizer configuration.
+ * @brief Minimizer configuration.
  */
 typedef struct {
     double trust_radius;     /**< Default: 0.1 */
@@ -713,47 +777,63 @@ typedef struct {
 
 gpr_minimize_config_t gpr_minimize_config_defaults(void);
 
+/** @} */
+
 /* ======================================================================
  * Section 5: Atoms Configuration
  * ====================================================================== */
 
 /**
- * Create an atoms configuration handle from descriptor.
+ * @defgroup gpr_capi_atoms Atoms configuration
+ * @ingroup gpr_capi
+ * @{
+ */
+
+/**
+ * @brief Create an atoms configuration handle from descriptor.
  * Returns NULL on failure (check gpr_last_error()).
  */
 gpr_atoms_t gpr_atoms_create(const gpr_atoms_config_t* config);
 
-/** Destroy atoms configuration. Safe to call with NULL. */
+/** @brief Destroy atoms configuration. Safe to call with NULL. */
 void gpr_atoms_destroy(gpr_atoms_t atoms);
 
-/** Number of moving (non-frozen) atoms. */
+/** @brief Number of moving (non-frozen) atoms. */
 int gpr_atoms_n_moving(gpr_atoms_t atoms);
 
-/** Number of pair types. */
+/** @brief Number of pair types. */
 int gpr_atoms_n_pairtypes(gpr_atoms_t atoms);
+
+/** @} */
 
 /* ======================================================================
  * Section 6: GP/TP Model (Tier 2 -- Low-level)
  * ====================================================================== */
 
-/** Create a GP or TP model. Returns NULL on failure. */
+/**
+ * @defgroup gpr_capi_model GP/TP model (Tier 2)
+ * @ingroup gpr_capi
+ * @{
+ */
+
+/** @brief Create a GP or TP model. Returns NULL on failure. */
 gpr_model_t gpr_model_create(gpr_model_type_t type);
 
-/** Destroy model. Safe to call with NULL. */
+/** @brief Destroy model. Safe to call with NULL. */
 void gpr_model_destroy(gpr_model_t model);
 
-/** Query model type. */
+/** @brief Query model type. */
 gpr_model_type_t gpr_model_type(gpr_model_t model);
 
 /**
- * Initialize model with configuration and atom setup.
+ * @brief Initialize model with configuration and atom setup.
  * Must be called before train(). Can be called again to reconfigure.
  */
 int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
                    gpr_atoms_t atoms);
 
 /**
- * Train the model on observations.
+ * @brief Train the model on observations.
  *
  * @param model    Initialized model handle
  * @param R       Positions, row-major (n_obs x n_coords)
@@ -766,18 +846,24 @@ int gpr_model_train(gpr_model_t model, const double* R, const double* E,
                     const double* G, int n_obs, int n_coords);
 
 /**
- * Zero the train-phase walls. The next train or predict accumulates into
+ * @brief Zero the train-phase walls. The next train or predict accumulates into
  * a fresh sample. Any pointer passed to gpr_train_phase_read may be NULL.
  */
 void gpr_train_phase_reset(void);
 
-/** Iterations the last train ran, or -1 when the model is missing. */
+/** @brief Iterations the last train ran, or -1 when the model is missing. */
 int gpr_model_fit_iterations(gpr_model_t model);
-/** Stop reason of the last train: tolerances, gradient, budget, numerical. */
+/**
+ * @brief Why the last train stopped, as a static string.
+ *
+ * "tolerances", "gradient", "budget" or "numerical" after SCG; "budget" or
+ * "library" after another optimiser; "unset" before any train has run;
+ * "missing" for a NULL handle. Never NULL. Do not free.
+ */
 const char* gpr_model_fit_stop_reason(gpr_model_t model);
 
 /**
- * Read the walls accumulated since the last reset.
+ * @brief Read the walls accumulated since the last reset.
  * factor is the Cholesky factor, solves are the triangular substitutions,
  * eigen is the stable-basis symmetric eigensolve, kernel is kernel assembly,
  * hessian is the hyperparameter gradient.
@@ -786,7 +872,7 @@ void gpr_train_phase_read(double* factor_s, double* solve_s, double* eigen_s,
                           double* kernel_s, double* hessian_s);
 
 /**
- * Read the leaves that sit beside the five train walls.
+ * @brief Read the leaves that sit beside the five train walls.
  * setup is model preparation, descriptor is the dual-kernel features,
  * posterior is the weight solve after the eigensolve, subset is the
  * optimization sample, objective is the marginal likelihood, and
@@ -802,14 +888,14 @@ void gpr_train_phase_read_leaves(double* setup_s, double* descriptor_s,
                                  double* energy_s, double* schedule_s);
 
 /**
- * Incremental update: append observations and retrain.
+ * @brief Incremental update: append observations and retrain.
  */
 int gpr_model_update(gpr_model_t model, const double* R_new,
                      const double* E_new, const double* G_new, int n_new,
                      int n_coords);
 
 /**
- * Predict energy and gradient at a query point.
+ * @brief Predict energy and gradient at a query point.
  *
  * @param model    Trained model handle
  * @param R_query  Positions (n_coords)
@@ -821,7 +907,7 @@ int gpr_model_predict(gpr_model_t model, const double* R_query, double* E_out,
                       double* G_out, int n_coords);
 
 /**
- * Factors of one trained energy prediction.
+ * @brief Factors of one trained energy prediction.
  * energy is the library prediction. scale and mean undo the training
  * standardization of the kernel contraction. kstar and weights hold that
  * contraction, in the trained factor order, and order receives their
@@ -833,21 +919,21 @@ int gpr_model_prediction_factors(gpr_model_t model, const double* R_query,
                                  int capacity, int* order);
 
 /**
- * Predict variance at a query point.
+ * @brief Predict variance at a query point.
  */
 int gpr_model_predict_variance(gpr_model_t model, const double* R_query,
                                double* var_E_out, double* var_G_out,
                                int n_coords);
 
 /**
- * Predict energy, gradient, and variance in one call.
+ * @brief Predict energy, gradient, and variance in one call.
  */
 int gpr_model_predict_full(gpr_model_t model, const double* R_query,
                            double* E_out, double* G_out, double* var_E_out,
                            double* var_G_out, int n_coords);
 
 /**
- * Batch prediction at multiple query points.
+ * @brief Batch prediction at multiple query points.
  * var_E_out and var_G_out may be NULL to skip variance.
  */
 int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
@@ -855,7 +941,7 @@ int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
                             double* var_G_out, int n_queries, int n_coords);
 
 /**
- * Hessian of the posterior mean at a query point.
+ * @brief Hessian of the posterior mean at a query point.
  *
  * H_out is row-major (n_coords x n_coords) and symmetrized. The matrix is
  * assembled from n_coords actions of the model's mean-Hessian operator, so
@@ -872,7 +958,8 @@ int gpr_model_predict_hessian(gpr_model_t model, const double* R_query,
                               double* H_out, int n_coords);
 
 /**
- * One action of the posterior-mean Hessian (ABI 1.8): Hv_out = H(R_query) v.
+ * @brief One action of the posterior-mean Hessian (ABI 1.8):
+ * Hv_out = H(R_query) v.
  *
  * The operator gpr_model_predict_hessian applies n_coords times, applied
  * once, so a caller that needs directional curvature never forms H. Models
@@ -888,42 +975,42 @@ int gpr_model_predict_hessian_action(gpr_model_t model, const double* R_query,
                                      const double* v, double* Hv_out,
                                      int n_coords);
 
+/** @} */
+
 /* ======================================================================
  * Section 7: Hyperparameter Access (Tier 2)
  * ====================================================================== */
 
-/** Number of kernel lengthscale parameters. */
+/**
+ * @defgroup gpr_capi_hyper Hyperparameter access (Tier 2)
+ * @ingroup gpr_capi
+ * @{
+ */
+
+/** @brief Number of kernel lengthscale parameters. */
 int gpr_model_n_lengthscales(gpr_model_t model);
 
-/** Get lengthscale values into caller-allocated array. */
+/** @brief Get lengthscale values into caller-allocated array. */
 int gpr_model_get_lengthscales(gpr_model_t model, double* out);
 
-/** Set lengthscale values. */
+/** @brief Set lengthscale values. */
 int gpr_model_set_lengthscales(gpr_model_t model, const double* values,
                                int n_values);
 
-/** Get signal variance (magnSigma2). */
+/** @brief Get signal variance (magnSigma2). */
 int gpr_model_get_magn_sigma2(gpr_model_t model, double* out);
 
-/** Set signal variance. */
+/** @brief Set signal variance. */
 int gpr_model_set_magn_sigma2(gpr_model_t model, double value);
 
-/** Get physical output-noise variance (sigma2). */
+/** @brief Get physical output-noise variance (sigma2). */
 int gpr_model_get_sigma2(gpr_model_t model, double* out);
 
-/** Set a positive finite physical output-noise variance and refresh a trained
- *  model's noise-dependent posterior state. */
+/** @brief Set a positive finite physical output-noise variance and refresh a
+ *  trained model's noise-dependent posterior state. */
 int gpr_model_set_sigma2(gpr_model_t model, double value);
 
-/**
- * Held-out random-feature selection (ABI 1.9).
- *
- * `n_features` > 0 installs a fixed count and clears automatic selection.
- * `n_features` == 0 turns the random-feature model off. `n_features` == -1
- * turns automatic selection on. `force_tol_fraction` is used only for -1:
- * 0 derives the fraction from the gradient noise, and any other value must
- * lie in [0, 1). The selection itself runs on the next train or update.
- */
+/** @brief Report of the held-out random-feature selection (ABI 1.9). */
 typedef struct gpr_rff_selection {
     int accepted; /**< 1 when a count was accepted. */
     int deferred; /**< 1 when fewer than two geometries deferred selection. */
@@ -953,35 +1040,52 @@ typedef struct gpr_rff_selection {
     long long full_gram_bytes;
 } gpr_rff_selection_t;
 
+/**
+ * @brief Set the random-feature count or turn held-out selection on (ABI 1.9).
+ *
+ * `n_features` > 0 installs a fixed count and clears automatic selection.
+ * `n_features` == 0 turns the random-feature model off. `n_features` == -1
+ * turns automatic selection on. `force_tol_fraction` is used only for -1:
+ * 0 derives the fraction from the gradient noise, and any other value must
+ * lie in [0, 1). The selection itself runs on the next train or update.
+ */
 int gpr_model_set_rff_features(gpr_model_t model, int n_features,
                                double force_tol_fraction);
 
-/** Copy the stored selection. Before a train this is the empty report. */
+/** @brief Copy the stored selection. Before a train this is the empty report. */
 int gpr_model_get_rff_selection(gpr_model_t model, gpr_rff_selection_t* out);
 
-/** Get the initialized model's numerical diagonal jitter variance. */
+/** @brief Get the initialized model's numerical diagonal jitter variance. */
 int gpr_model_get_jitter(gpr_model_t model, double* out);
 
-/** Number of training observations currently stored. */
+/** @brief Number of training observations currently stored. */
 int gpr_model_n_observations(gpr_model_t model);
 
 /**
- * Get posterior mean weights (alpha vector).
+ * @brief Get posterior mean weights (alpha vector).
  * Size = n_obs * (1 + n_coords). Returns GPR_ERR_NOT_TRAINED if untrained.
  * n is the output buffer capacity in doubles and must be at least Size.
  * Extra capacity is left unchanged. An invalid buffer is not written.
  */
 int gpr_model_get_alpha(gpr_model_t model, double* out, int n);
 
-/** TP-specific: get signal variance prefactor (valid after training). */
+/** @brief TP-specific: get signal variance prefactor (valid after training). */
 int gpr_model_tp_prefactor(gpr_model_t model, double* out);
+
+/** @} */
 
 /* ======================================================================
  * Section 7b: Potential Wrapper (rgpot / C callback)
  * ====================================================================== */
 
 /**
- * Wrap a C force-with-uncertainty callback as a PotentialWrapper.
+ * @defgroup gpr_capi_potential Potential wrapper
+ * @ingroup gpr_capi
+ * @{
+ */
+
+/**
+ * @brief Wrap a C force-with-uncertainty callback as a PotentialWrapper.
  *
  * This is the C ABI for `pot::PotentialWrapper::from_force_with_uncertainty`,
  * which is the factory `from_rgpot` uses after converting rgpot layouts.
@@ -992,17 +1096,17 @@ gpr_potential_t gpr_potential_from_force_with_uncertainty(
     gpr_force_with_uncertainty_fn fn, void* user_data);
 
 /**
- * Wrap a plain force callback (the gpr_dimer_search signature) as a
+ * @brief Wrap a plain force callback (the gpr_dimer_search signature) as a
  * potential handle (ABI 1.1). variance receives the energy-noise channel
  * and may be NULL. Returns NULL on failure.
  */
 gpr_potential_t gpr_potential_from_force(gpr_force_fn fn, void* user_data);
 
-/** Destroy a potential handle. Safe to call with NULL. */
+/** @brief Destroy a potential handle. Safe to call with NULL. */
 void gpr_potential_destroy(gpr_potential_t pot);
 
 /**
- * Evaluate energy and forces. variance may be NULL.
+ * @brief Evaluate energy and forces. variance may be NULL.
  * When non-NULL, variance receives the energy-noise RMS channel.
  */
 int gpr_potential_force(gpr_potential_t pot, long n_atoms, const double* R,
@@ -1010,7 +1114,7 @@ int gpr_potential_force(gpr_potential_t pot, long n_atoms, const double* R,
                         double* variance, const double* box);
 
 /**
- * Evaluate energy, forces, and both uncertainty channels.
+ * @brief Evaluate energy, forces, and both uncertainty channels.
  * energy_noise_rms and force_noise_rms may be NULL.
  */
 int gpr_potential_force_with_uncertainty(gpr_potential_t pot, long n_atoms,
@@ -1020,12 +1124,20 @@ int gpr_potential_force_with_uncertainty(gpr_potential_t pot, long n_atoms,
                                          double* force_noise_rms,
                                          const double* box);
 
+/** @} */
+
 /* ======================================================================
  * Section 8: Tier 1 -- Dimer Search
  * ====================================================================== */
 
 /**
- * GP-accelerated dimer saddle point search.
+ * @defgroup gpr_capi_dimer Dimer search (Tier 1)
+ * @ingroup gpr_capi
+ * @{
+ */
+
+/**
+ * @brief GP-accelerated dimer saddle point search.
  *
  * @param force_fn     Force callback
  * @param user_data    Opaque pointer passed to force_fn
@@ -1056,7 +1168,7 @@ int gpr_dimer_search(gpr_force_fn force_fn, void* user_data, gpr_atoms_t atoms,
                      double* curvature, int* n_force_calls, int* n_gp_calls);
 
 /**
- * Same as gpr_dimer_search, but takes a PotentialWrapper handle.
+ * @brief Same as gpr_dimer_search, but takes a PotentialWrapper handle.
  *
  * Use this to attach an rgpot-backed PES wrapped with
  * gpr_potential_from_force_with_uncertainty (the C path for
@@ -1071,7 +1183,7 @@ int gpr_dimer_search_potential(gpr_potential_t pot, gpr_atoms_t atoms,
                                double* orient_out, double* curvature,
                                int* n_force_calls, int* n_gp_calls);
 
-/** Why a dimer search stopped (ABI 1.1). */
+/** @brief Why a dimer search stopped (ABI 1.1). */
 typedef enum {
     GPR_DIMER_STOP_UNSPECIFIED = 0,
     GPR_DIMER_STOP_FORCE_CONVERGED = 1,
@@ -1090,7 +1202,7 @@ typedef enum {
 } gpr_dimer_stop_t;
 
 /**
- * Outcome of gpr_dimer_search_report (ABI 1.1). The caller sets
+ * @brief Outcome of gpr_dimer_search_report (ABI 1.1). The caller sets
  * struct_size = sizeof(gpr_dimer_report_t); the library fills only the
  * fields that fit, so a struct extended at the end stays compatible.
  */
@@ -1122,7 +1234,7 @@ typedef struct {
 } gpr_dimer_report_t;
 
 /**
- * gpr_dimer_search_potential with a report (ABI 1.1). report must not be
+ * @brief gpr_dimer_search_potential with a report (ABI 1.1). report must not be
  * NULL and report->struct_size must be set. A search that stops without
  * meeting the force criterion returns GPR_SUCCESS with converged = 0; the
  * stop field says why. Errors return a status code as elsewhere.
@@ -1135,12 +1247,20 @@ int gpr_dimer_search_report(gpr_potential_t pot, gpr_atoms_t atoms,
                             double* R_saddle, double* E_saddle,
                             double* orient_out, gpr_dimer_report_t* report);
 
+/** @} */
+
 /* ======================================================================
  * Section 9: Tier 1 -- NEB Search
  * ====================================================================== */
 
 /**
- * NEB path optimization without a GP surrogate: GPR_NEB_STANDARD,
+ * @defgroup gpr_capi_neb NEB search (Tier 1)
+ * @ingroup gpr_capi
+ * @{
+ */
+
+/**
+ * @brief NEB path optimization without a GP surrogate: GPR_NEB_STANDARD,
  * GPR_NEB_AIE and GPR_NEB_OIE. A GP mode (GPR_NEB_GP_OIE, GPR_NEB_GP_AIE)
  * returns NULL with GPR_ERR_INVALID_ARG; gpr_neb_search_gp runs it.
  *
@@ -1161,8 +1281,8 @@ gpr_neb_t gpr_neb_search(gpr_oracle_fn oracle, void* user_data,
                          const gpr_neb_config_t* config);
 
 /**
- * Local band (ABI 1.6). The result is the same opaque handle as the other
- * NEB entries; destroy it with gpr_neb_result_destroy. A failure returns
+ * @brief Local band (ABI 1.6). The result is the same opaque handle as the
+ * other NEB entries; destroy it with gpr_neb_result_destroy. A failure returns
  * NULL and leaves the reason in gpr_last_error_message().
  *
  * atoms NULL means every coordinate moves and n_coords is 3 times the
@@ -1181,7 +1301,7 @@ gpr_neb_t gpr_neb_search_local(gpr_oracle_fn oracle, void* user_data,
                                const gpr_local_band_config_t* local);
 
 /**
- * gpr_neb_search_local over a PotentialWrapper (ABI 1.6). With atoms
+ * @brief gpr_neb_search_local over a PotentialWrapper (ABI 1.6). With atoms
  * NULL, atomic_nrs has length n_coords/3 and names the moving atoms.
  * With atoms set, the descriptor's atomic numbers are used and
  * atomic_nrs may be NULL.
@@ -1193,7 +1313,7 @@ gpr_neb_t gpr_neb_search_local_potential(
     const gpr_local_band_config_t* local);
 
 /**
- * Periodic local band (ABI 1.7), the C binding of GPLocalBand.
+ * @brief Periodic local band (ABI 1.7), the C binding of GPLocalBand.
  *
  * Same arguments and the same opaque result as gpr_neb_search_local.
  * periodic NULL selects gpr_periodic_band_config_defaults() (uniform
@@ -1211,7 +1331,7 @@ gpr_neb_t gpr_neb_search_periodic(gpr_oracle_fn oracle, void* user_data,
                                   const gpr_periodic_band_config_t* periodic,
                                   const gpr_local_band_config_t* local);
 
-/** gpr_neb_search_periodic over a PotentialWrapper (ABI 1.7). */
+/** @brief gpr_neb_search_periodic over a PotentialWrapper (ABI 1.7). */
 gpr_neb_t gpr_neb_search_periodic_potential(
     gpr_potential_t pot, const int* atomic_nrs, const double* box,
     gpr_atoms_t atoms, const double* R_initial, const double* R_final,
@@ -1219,7 +1339,7 @@ gpr_neb_t gpr_neb_search_periodic_potential(
     const gpr_local_band_config_t* local);
 
 /**
- * Same as gpr_neb_search, but evaluates a PotentialWrapper handle. A GP
+ * @brief Same as gpr_neb_search, but evaluates a PotentialWrapper handle. A GP
  * mode returns NULL with GPR_ERR_INVALID_ARG; gpr_neb_search_gp_potential
  * runs it.
  *
@@ -1234,53 +1354,61 @@ gpr_neb_t gpr_neb_search_potential(gpr_potential_t pot, const int* atomic_nrs,
                                    int n_images,
                                    const gpr_neb_config_t* config);
 
-/** 1 if converged, 0 otherwise. */
+/** @brief 1 if converged, 0 otherwise. */
 int gpr_neb_result_converged(gpr_neb_t result);
 
-/** How a NEB result converged (ABI 1.1). */
+/** @brief How a NEB result converged (ABI 1.1). */
 typedef enum {
     GPR_NEB_NOT_CONVERGED = 0,
     GPR_NEB_FORCE_TOLERANCE = 1,  /**< Climbing-image force below conv_tol */
     GPR_NEB_MODEL_NOISE_FLOOR = 2 /**< Force at the resolution of the model */
 } gpr_neb_status_t;
 
-/** gpr_neb_status_t of the result; GPR_NEB_NOT_CONVERGED for NULL. */
+/** @brief gpr_neb_status_t of the result; GPR_NEB_NOT_CONVERGED for NULL. */
 int gpr_neb_result_convergence_status(gpr_neb_t result);
 
-/** Total oracle evaluations. */
+/** @brief Total oracle evaluations. */
 int gpr_neb_result_oracle_calls(gpr_neb_t result);
 
-/** Number of outer iterations performed. */
+/** @brief Number of outer iterations performed. */
 int gpr_neb_result_outer_iterations(gpr_neb_t result);
 
-/** Energy barrier (max_image_energy - min_endpoint_energy). */
+/** @brief Energy barrier (max_image_energy - min_endpoint_energy). */
 double gpr_neb_result_barrier(gpr_neb_t result);
 
-/** Index of highest-energy image. */
+/** @brief Index of highest-energy image. */
 int gpr_neb_result_max_energy_image(gpr_neb_t result);
 
-/** Total number of images (including endpoints = n_images + 2). */
+/** @brief Total number of images (including endpoints = n_images + 2). */
 int gpr_neb_result_n_images(gpr_neb_t result);
 
-/** Get positions for image i (0-based). */
+/** @brief Get positions for image i (0-based). */
 int gpr_neb_result_image_positions(gpr_neb_t result, int image_idx, double* out,
                                    int n_coords);
 
-/** Get energy for image i. */
+/** @brief Get energy for image i. */
 int gpr_neb_result_image_energy(gpr_neb_t result, int image_idx, double* out);
 
-/** Get all image energies into array of size n_images_total. */
+/** @brief Get all image energies into array of size n_images_total. */
 int gpr_neb_result_all_energies(gpr_neb_t result, double* out, int n_total);
 
-/** Destroy NEB result. Safe to call with NULL. */
+/** @brief Destroy NEB result. Safe to call with NULL. */
 void gpr_neb_result_destroy(gpr_neb_t result);
+
+/** @} */
 
 /* ======================================================================
  * Section 9b: Tier 1 -- GP-accelerated NEB and OCINEB (ABI 1.2)
  * ====================================================================== */
 
 /**
- * Outcome of a NEB run (ABI 1.2), read from any result handle with
+ * @defgroup gpr_capi_neb_gp GP-accelerated NEB and OCINEB (Tier 1)
+ * @ingroup gpr_capi
+ * @{
+ */
+
+/**
+ * @brief Outcome of a NEB run (ABI 1.2), read from any result handle with
  * gpr_neb_result_report. The caller sets struct_size =
  * sizeof(gpr_neb_report_t); the library fills only the fields that fit,
  * so a struct extended at the end stays compatible.
@@ -1315,15 +1443,15 @@ typedef struct {
 } gpr_neb_report_t;
 
 /**
- * Fill report from a result of any NEB entry point (ABI 1.2). report must
- * not be NULL and report->struct_size must be set; GPR_ERR_NULL_HANDLE for
- * a NULL result.
+ * @brief Fill report from a result of any NEB entry point (ABI 1.2).
+ * report must not be NULL and report->struct_size must be set;
+ * GPR_ERR_NULL_HANDLE for a NULL result.
  */
 int gpr_neb_result_report(gpr_neb_t result, gpr_neb_report_t* report);
 
 /**
- * GP-accelerated NEB (ABI 1.2): the band relaxes on a GP surrogate of the
- * oracle and the oracle evaluates the images the acquisition selects.
+ * @brief GP-accelerated NEB (ABI 1.2): the band relaxes on a GP surrogate of
+ * the oracle and the oracle evaluates the images the acquisition selects.
  *
  * The coordinates are those of every atom of the atoms handle: R_initial
  * and R_final have n_coords = 3 * n_atoms_total values and the oracle
@@ -1358,7 +1486,7 @@ gpr_neb_t gpr_neb_search_gp(gpr_oracle_fn oracle, void* user_data,
                             const gpr_neb_config_t* config);
 
 /**
- * gpr_neb_search_gp over a PotentialWrapper handle (ABI 1.2). The atomic
+ * @brief gpr_neb_search_gp over a PotentialWrapper handle (ABI 1.2). The atomic
  * numbers passed to the potential are those of the atoms descriptor
  * (1 when it gave none). box is 9 doubles, row-major 3x3, or NULL for an
  * isolated system; a periodic box also sets the band's and the kernel's
@@ -1373,8 +1501,8 @@ gpr_neb_t gpr_neb_search_gp_potential(gpr_potential_t pot, gpr_atoms_t atoms,
                                       const gpr_neb_config_t* config);
 
 /**
- * OCINEB controls (ABI 1.2): the minimum-mode dimer bursts that drive the
- * climbing image of a GP band onto the saddle. Start from
+ * @brief OCINEB controls (ABI 1.2): the minimum-mode dimer bursts that drive
+ * the climbing image of a GP band onto the saddle. Start from
  * gpr_ocineb_config_defaults().
  */
 typedef struct {
@@ -1404,7 +1532,7 @@ typedef struct {
 gpr_ocineb_config_t gpr_ocineb_config_defaults(void);
 
 /**
- * GP-NEB with interleaved dimer bursts on the climbing image (ABI 1.2),
+ * @brief GP-NEB with interleaved dimer bursts on the climbing image (ABI 1.2),
  * the band-to-dimer handover of gprn. Arguments as gpr_neb_search_gp, plus
  * the OCINEB controls; oci NULL selects gpr_ocineb_config_defaults().
  * gpr_neb_result_report gives the dimer accounting.
@@ -1416,12 +1544,25 @@ gpr_neb_t gpr_ocineb_search(gpr_oracle_fn oracle, void* user_data,
                             const gpr_neb_config_t* config,
                             const gpr_ocineb_config_t* oci);
 
+/** @} */
+
 /* ======================================================================
  * Section 10: Tier 1 -- Minimizer
  * ====================================================================== */
 
 /**
- * GP-accelerated geometry minimization.
+ * @defgroup gpr_capi_minimize Minimizer (Tier 1)
+ * @ingroup gpr_capi
+ * @{
+ */
+
+/**
+ * @brief GP-accelerated geometry minimization.
+ *
+ * The search decides convergence from the gradient the GP predicts at the
+ * current position. R_final can be a position the oracle has not evaluated,
+ * and E_final and G_final are then GP predictions there. Evaluate R_final
+ * once with the oracle before relying on converged, E_final or G_final.
  *
  * @param oracle         Energy/gradient callback
  * @param user_data      Opaque pointer
@@ -1441,12 +1582,20 @@ int gpr_minimize(gpr_oracle_fn oracle, void* user_data, const double* R_init,
                  double* E_final, double* G_final, int* converged,
                  int* n_oracle_calls);
 
+/** @} */
+
 /* ======================================================================
  * Section 11: Analytical Potentials (Tier 3)
  * ====================================================================== */
 
 /**
- * Lennard-Jones energy and gradient.
+ * @defgroup gpr_capi_potentials Analytical potentials (Tier 3)
+ * @ingroup gpr_capi
+ * @{
+ */
+
+/**
+ * @brief Lennard-Jones energy and gradient.
  * @param x      Positions (3*n_atoms)
  * @param n_atoms Number of atoms
  * @param epsilon LJ well depth
@@ -1457,35 +1606,38 @@ int gpr_minimize(gpr_oracle_fn oracle, void* user_data, const double* R_init,
 int gpr_potential_lj(const double* x, int n_atoms, double epsilon, double sigma,
                      double* E_out, double* G_out);
 
-/** Muller-Brown 2D potential. xy=[x,y], G_out=[dE/dx,dE/dy]. */
+/** @brief Muller-Brown 2D potential. xy=[x,y], G_out=[dE/dx,dE/dy]. */
 int gpr_potential_muller_brown(const double* xy, double* E_out, double* G_out);
 
-/** LEPS collinear potential. r=[r_AB,r_BC], G_out=[dE/dr_AB,dE/dr_BC]. */
+/** @brief LEPS collinear potential.
+ *  r=[r_AB,r_BC], G_out=[dE/dr_AB,dE/dr_BC]. */
 int gpr_potential_leps(const double* r, double* E_out, double* G_out);
 
 /**
- * Oracle adapters: wrap analytical potentials as gpr_oracle_fn.
+ * @brief Oracle adapters: wrap analytical potentials as gpr_oracle_fn.
  * Pass directly to gpr_neb_search() or gpr_minimize().
  */
 
-/** LJ oracle parameters. Pass pointer as user_data. */
+/** @brief LJ oracle parameters. Pass pointer as user_data. */
 typedef struct {
     int n_atoms;
     double epsilon;
     double sigma;
 } gpr_lj_params_t;
 
-/** Oracle adapter for LJ. user_data must point to gpr_lj_params_t. */
+/** @brief Oracle adapter for LJ. user_data must point to gpr_lj_params_t. */
 void gpr_oracle_lj(int n_coords, const double* positions, double* energy,
                    double* gradient, void* user_data);
 
-/** Oracle adapter for Muller-Brown. user_data ignored (pass NULL). */
+/** @brief Oracle adapter for Muller-Brown. user_data ignored (pass NULL). */
 void gpr_oracle_muller_brown(int n_coords, const double* positions,
                              double* energy, double* gradient, void* user_data);
 
-/** Oracle adapter for LEPS. user_data ignored (pass NULL). */
+/** @brief Oracle adapter for LEPS. user_data ignored (pass NULL). */
 void gpr_oracle_leps(int n_coords, const double* positions, double* energy,
                      double* gradient, void* user_data);
+
+/** @} */
 
 /* ======================================================================
  * Section 12: Runtime Configuration (ABI 1.1)
@@ -1496,7 +1648,13 @@ void gpr_oracle_leps(int n_coords, const double* positions, double* energy,
  * ====================================================================== */
 
 /**
- * Select the distributed factorization: "reproducible" (tile-ordered
+ * @defgroup gpr_capi_runtime Runtime configuration
+ * @ingroup gpr_capi
+ * @{
+ */
+
+/**
+ * @brief Select the distributed factorization: "reproducible" (tile-ordered
  * kernels, the same bits at every rank and thread count; the default) or
  * "library" (ScaLAPACK or SLATE routines with threaded BLAS). Single-process
  * backends accept both and ignore the choice. GPR_ERR_INVALID_ARG for any
@@ -1504,21 +1662,21 @@ void gpr_oracle_leps(int n_coords, const double* positions, double* energy,
  */
 int gpr_set_linalg_mode(const char* mode);
 
-/** "reproducible" or "library". Never NULL. */
+/** @brief "reproducible" or "library". Never NULL. */
 const char* gpr_linalg_mode(void);
 
-/** Dense linear-algebra thread count (>= 1). */
+/** @brief Dense linear-algebra thread count (>= 1). */
 int gpr_set_linalg_threads(int threads);
 
 /**
- * Nonzero selects Eigen's factor and triangular solves for the next
+ * @brief Nonzero selects Eigen's factor and triangular solves for the next
  * train. Zero selects the OpenMP panel kernels. The two one-thread
  * timings are the serial baselines a scaling note reports together.
  */
 int gpr_set_library_serial(int enabled);
 
 /**
- * Select the product the training matrices use. NULL or "" selects the
+ * @brief Select the product the training matrices use. NULL or "" selects the
  * native backend; "scheme2:fp64[...]" or "scheme2:int8[...]" an in-process
  * Scheme II engine (options :moduli=N :bits=B :provider=mkl|onednn|builtin
  * :library=PATH, :provider=cuda for the device engine); any other string is
@@ -1529,17 +1687,20 @@ int gpr_set_library_serial(int enabled);
  */
 int gpr_set_training_product(const char* spec);
 
-/** 1 when a Scheme II engine or a product library is selected, else 0. */
+/** @brief 1 when a Scheme II engine or a product library is selected,
+ *  else 0. */
 int gpr_training_product_configured(void);
 
 /**
- * Check that the AOTInductor model package at path (a .pt2) runs on this
+ * @brief Check that the AOTInductor model package at path (a .pt2) runs on this
  * host's CPU before anything loads it. GPR_SUCCESS when it does or when
  * the file names no instruction set; GPR_ERR_UNSUPPORTED naming the
  * missing extensions otherwise; GPR_ERR_INVALID_ARG when the file cannot
  * be read.
  */
 int gpr_check_model_package(const char* path);
+
+/** @} */
 
 #ifdef __cplusplus
 }

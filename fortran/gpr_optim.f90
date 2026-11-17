@@ -52,7 +52,8 @@ module gpr_optim
   ! =====================================================================
   ! Enum values
   ! =====================================================================
-  ! Model types
+
+  ! Model type enumerators
   integer(c_int), parameter, public :: GPR_MODEL_GP = 0
   integer(c_int), parameter, public :: GPR_MODEL_TP = 1
 
@@ -2071,8 +2072,10 @@ contains
   ! Searches
   ! ===================================================================
 
-  !> GP-accelerated NEB between R_initial and R_final with n_images
-  !> intermediate images. On success result holds the path.
+  !> NEB between R_initial and R_final with n_images intermediate images,
+  !> without a GP surrogate: config%mode selects standard, AIE or OIE
+  !> (the GP modes are refused; use gpr_neb_search_gp). On success result
+  !> holds the path.
   subroutine gpr_neb_search(oracle, R_initial, R_final, n_images, config, &
       result, stat, errmsg, user_data)
     procedure(gpr_oracle_interface) :: oracle
