@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import shutil
+import stat
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent / "strip_openblas_needed.py"
@@ -28,6 +29,7 @@ def main() -> int:
         root = Path(directory)
         source, target = root / "source.so", root / "target.so"
         shutil.copy2(Path(sys.executable).resolve(), source)
+        source.chmod(source.stat().st_mode | stat.S_IWUSR)
         foreign, runtime = root / "foreign", root / "runtime"
         subprocess.run(
             ["patchelf", "--force-rpath", "--set-rpath", str(foreign), str(source)],
