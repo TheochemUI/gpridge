@@ -467,6 +467,9 @@ struct CliArgs {
     // --irc-certificate. On by default. Off skips the walk and prints
     // ball=skipped graph=skipped so the process can exit at convergence.
     bool irc_certificate = true;
+    // --irc-saddle-hessian. measured builds the Cartesian stencil.
+    // model uses the fitted mean Hessian when that stencil was not stored.
+    std::string irc_saddle_hessian = "measured";
     bool gp_reactive_types = true;            // --gp-reactive-types
     int saddle_polish_max_steps = 8;          // --saddle-polish-max-steps
     double first_attempt_wall_seconds = 0.0;  // --first-attempt-wall-seconds
@@ -877,6 +880,13 @@ constexpr FlagDoc kFlagDocs[] = {
      "Walk both ways from the converged saddle and compare the ends with "
      "the reactant and the product. Default on. Off prints "
      "ball=skipped graph=skipped and does not run the walk."},
+    {"Trust / certificates", "--irc-saddle-hessian <measured|model>",
+     "Saddle step of the IRC certificate. measured (default) builds the "
+     "Cartesian central-difference Hessian; on a cell whose search did not "
+     "store that stencil it reports the vibrational index, including "
+     "first_order. model uses the fitted mean Hessian for the direction, "
+     "keeps it only when the true force says it is downhill, and labels "
+     "the index as not measured. TOML: [band] irc_saddle_hessian."},
     {"L-BFGS inner relaxation", "--neb-band-engine <kind>",
      "Inner-band stepper: rg-lbfgs (production default when rgmin "
      "is linked), rg-fire (rgmin FIRE2), rg-saddle (dest "
@@ -1749,6 +1759,7 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.metatomic_so3_probe = meta_cfg.so3_probe_scatter;
     a.metatomic_so3_policy = meta_cfg.so3_policy;
     a.metatomic_uncertainty = meta_cfg.uncertainty_threshold;
+    a.irc_saddle_hessian = driver_cfg.irc_saddle_hessian;
 
     // ---- NEB driver knobs (GPNEBConfig) ----------------------------------
     a.nebmode = configEnumName(neb_cfg.mode);
@@ -2030,6 +2041,17 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--neb-hold-refined-spacing", a.hold_refined_spacing);
     boolOpt("--band-leak-bound", a.band_leak_bound);
     boolOpt("--irc-certificate", a.irc_certificate);
+    parser.add(Option("--irc-saddle-hessian")
+                   .argName("measured|model")
+                   .handler([&](std::string_view value) {
+                       const std::string text(value);
+                       if (text != "measured" && text != "model")
+                           throw std::invalid_argument(
+                               "--irc-saddle-hessian requires measured or "
+                               "model, got " +
+                               text);
+                       a.irc_saddle_hessian = text;
+                   }));
     boolOpt("--gp-reactive-types", a.gp_reactive_types);
     boolOpt("--climbing-image-converged-only", a.climbing_image_converged_only);
     boolOpt("--kernel-support-freezes-band", a.kernel_support_freezes_band);
@@ -2588,6 +2610,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
         bstr(a.force_stop_certificate || a.oracle_stencil_output != nullptr));
     add("band_leak_bound", bstr(a.band_leak_bound));
     add("irc_certificate", bstr(a.irc_certificate));
+    add("irc_saddle_hessian", a.irc_saddle_hessian);
     add("first_attempt_wall_seconds", dstr(a.first_attempt_wall_seconds));
     add("metatomic_uncertainty", dstr(a.metatomic_uncertainty));
     add("uncertainty_mode", cstr(a.uncertainty_mode));
@@ -5741,7 +5764,8 @@ static int runGprn(int argc, char** argv)
                     minus(j) -= hessian_step;
                     axis_stencil_held = row_held(plus) && row_held(minus);
                 }
-                if (!axis_stencil_held && session_owner) {
+                const bool model_saddle = cli.irc_saddle_hessian == "model";
+                if (model_saddle && !axis_stencil_held && session_owner) {
                     try {
                         auto apply = session_owner->gp.prepareMeanHessian(
                             saddle.transpose());
@@ -5777,6 +5801,29 @@ static int runGprn(int argc, char** argv)
                     irc_stop, &known_rows, model_hessian_ptr);
                 std::cout << gpr::optim::formatEndpointConnectivity(endpoint_report)
                           << "\n";
+                if (endpoint_report.measured_index) {
+                    std::cout << "[irc] measured saddle hessian: negative="
+                              << endpoint_report.index_negative
+                              << " unresolved="
+                              << endpoint_report.index_unresolved
+                              << " calls=" << endpoint_report.index_calls
+                              << " first_order="
+                              << (endpoint_report.index_first_order ? 1 : 0)
+                              << " higher_order="
+                              << (endpoint_report.index_higher_order ? 1 : 0)
+                              << "\n";
+                    std::cout << "Vibrational index gate: negative="
+                              << endpoint_report.index_negative
+                              << " unresolved="
+                              << endpoint_report.index_unresolved
+                              << " resolution="
+                              << endpoint_report.index_resolution
+                              << " force_calls=" << endpoint_report.index_calls
+                              << " pass="
+                              << (endpoint_report.index_first_order ? "yes"
+                                                                   : "no")
+                              << "\n";
+                }
                 if (endpoint_report.reported && writer_rank == 0) {
                     const std::string irc_dir =
                         archive_dir.empty() ? std::string(".") : archive_dir;

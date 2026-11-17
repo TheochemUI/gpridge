@@ -164,6 +164,12 @@ def main() -> int:
     ap.add_argument("--label", default="")
     ap.add_argument("--core", default="0", help="core to pin to, or none")
     ap.add_argument(
+        "--irc-saddle-hessian",
+        choices=("measured", "model"),
+        default=None,
+        help="override --irc-saddle-hessian; default leaves the driver default",
+    )
+    ap.add_argument(
         "--zenodo",
         type=Path,
         default=Path(
@@ -189,6 +195,8 @@ def main() -> int:
     args.zenodo = args.zenodo.resolve()
     if args.out.exists() or args.csv.exists():
         ap.error("output directory and CSV must be new paths")
+    if args.irc_saddle_hessian:
+        OVERRIDES["--irc-saddle-hessian"] = args.irc_saddle_hessian
     env = environment(gprn, args.prefix.resolve())
     args.out.mkdir(parents=True)
     args.csv.parent.mkdir(parents=True, exist_ok=True)
