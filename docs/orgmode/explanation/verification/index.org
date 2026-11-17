@@ -1,0 +1,72 @@
+#+TITLE: Verification notes
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+Some parts of GPRidge rest on arguments that an ordinary unit test does not
+cover: an algebraic identity, a rounding bound, or a control-flow policy.
+Each note below records one such argument next to the test, script or model
+that checks it. The notes are written for people who change the code. They
+state what the argument establishes and what it does not.
+
+*Status:* developer notes. Each note is kept in =docs/verification/= beside
+the files it refers to; the pages here include them unchanged. The
+[[file:../theory/index.org][mathematics index]] holds the theory pages that define the model itself.
+
+#+begin_export rst
+.. toctree::
+   :maxdepth: 1
+
+   formal_verification
+   energy_force_scaling
+   conditional_subset_mean
+   grouped_pair_contraction
+   cholmod_precision
+   scg_exact_curvature
+   scg_curvature_mode
+   gp_oie_state_machine
+   dimer_convergence_scope
+   complement_curvature_acquisition
+   negative_schur_probe
+   far_field_list
+#+end_export
+
+* Kernel, likelihood and observations
+
+- [[file:formal_verification.org][Formal verification of the mathematical foundations]]: SymPy checks
+  of the likelihood, kernel, Student-t process and NEB force formulas, and
+  Coq statements about kernel structure. The SymPy code is tangled into
+  =python/tests/test_sympy_formal.py=.
+- [[file:energy_force_scaling.org][Energy and derivative observation scaling]]: how energy rows and
+  derivative rows differ in units and information, and why their counts alone
+  do not fix their relative weight.
+- [[file:conditional_subset_mean.org][Conditional means with a selected covariance background]]: the
+  conditioning and prediction identities when the covariance is conditioned on
+  a subset of the stored observations.
+- [[file:grouped_pair_contraction.org][Exact contractions for tied pair lengths]]: the derivative
+  contractions when several pair types share one length scale.
+
+* Linear algebra and optimizers
+
+- [[file:cholmod_precision.org][Supplied-factor CHOLMOD and precision contracts]]: what the optional
+  CHOLMOD backend and the explicit precision matrix promise.
+- [[file:scg_exact_curvature.org][Exact SCG curvature for distributed GP training]]: the exact
+  directional curvature of the marginal likelihood for scaled conjugate
+  gradient, computed from the Cholesky factor.
+- [[file:scg_curvature_mode.org][TLA+ model for the SCG curvature-mode policy]]: the rule that
+  chooses between the exact and the finite-difference curvature oracle.
+
+* Dimer and band control
+
+- [[file:gp_oie_state_machine.org][TLA+ model for GP-OIE NEB control]]: the control-loop policy of
+  the GP-OIE band, with the model files in =docs/verification/=. The design
+  note [[file:../../development/design/gp_oie_state_machine.org][GP-OIE NEB state-machine and OOP design]] describes the same loop.
+- [[file:dimer_convergence_scope.org][Scope of variance fitting and dimer convergence claims]]: three
+  separate statements about the curvature-error fit, and the limits of each.
+- [[file:complement_curvature_acquisition.org][Measuring curvature outside the sampled subspace]]: what measured
+  Hessian actions determine and what they leave free.
+- [[file:negative_schur_probe.org][Selecting an additional negative-curvature probe]]: the Schur
+  complement used to choose the next probe in the dimer index search.
+
+* Measurements
+
+- [[file:far_field_list.org][Far-field list measurements]]: the recorded comparison of the radial
+  far-field list with the direct distance loop.

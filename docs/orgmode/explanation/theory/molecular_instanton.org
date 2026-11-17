@@ -1,5 +1,15 @@
 #+TITLE: Molecular instanton reference calculation
-#+OPTIONS: toc:nil num:nil
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+A surrogate instanton search is only as good as the reference it is compared
+with. The reference must use native energies, gradients and Hessians, count
+every potential call, and treat the rigid-body and phase modes of a molecule
+correctly. This page defines that reference calculation.
+
+*Status:* implemented as library code in =gpr/quantum/= and benchmark
+executables in =bench/quantum/=. No =gprn= or =gprd= flag runs it. It is a
+reference for benchmarks, not a search driver.
+
 The C++ molecular reference calculation evaluates native energies, Cartesian
 energy gradients and physical force-difference Hessians. It checks the
 stationary path and its fluctuation factor separately. The implementation
@@ -15,8 +25,11 @@ For a multi-frame CON trajectory, =highest-energy-frame= selects the native
 maximum-energy frame as the saddle-refinement guess; the refined structure
 must still pass the index-one stationarity checks before a rate is evaluated.
 Reference preparation, path gradients, fluctuation gradients and wall times
-have separate counters. A native CBE force request uses 37 potential calls,
-matching the original finite-difference driver.
+have separate counters. A native CBE gradient request uses 37 potential
+evaluations: one at the geometry and two for each of the 18 Cartesian
+coordinates, from central differences with a 1e-5 Bohr step
+(=native_energy_calls_per_gradient= and =gradient_difference_step_bohr= in
+=bench/quantum/bench_cbe_line_integral.cpp=).
 
 The molecular DFT oracle consumes full-precision native task records and
 Cartesian analytic Hessians. The human-readable gradient table does not
@@ -165,28 +178,27 @@ Hessian or its eigenspectrum. The explicit phase plane and the phase
 eigenvector agree in the continuum limit; their finite-grid difference is
 measured against the independent spectral calculation.
 
-On identical native CBE Hessians at 300 K and N = 160, the spectral
-prefactor takes 14.935541253 seconds and the block prefactor takes
-0.00359963 seconds on one CPU thread. Their tunnelling factors are
-9.815532019607405 and 9.815625045946996, respectively, a relative
-difference of 9.47746280134677e-6. The approximately 4,100-fold reduction
-applies to this prefactor stage. The native electronic Hessian cost remains
-separate. The calculation checks one retained negative direction and removes
-the same six global rigid degrees of freedom.
+The block kernel replaces only the prefactor stage of the spectral
+calculation. The benchmark executable measures that stage and the
+difference between the two tunnelling factors at run time. This repository
+records neither value. The native electronic Hessian cost remains separate.
+The calculation checks one retained negative direction and removes the same
+six global rigid degrees of freedom.
 
 * Native comparisons
-The CBE surface is the unmodified native potential from i-PI, pinned at
-=a6b350327ce7cb8fdcc17192b1b9af88513b662f=. Its source digest is
-=edfa5325f1ca9db205b6677886a290612a1a3e784c1b21720d17a5ba9c489d00=.
-The potential in the authors' pinned implementation has the same digest.
-Atom order is H,C,H,H,H,H; the last atom is the incoming hydrogen.
+The CBE surface is the methane-abstraction potential evaluated by
+=gpr::potentials::CbeMethaneOracle=, which loads a native shared library
+named on the command line. The benchmark records the SHA-256 digest of that
+library and of the initial CON file, so a reported result names the
+potential that produced it. The oracle requires the atom order
+H,C,H,H,H,H.
 
-At 300 K the native 40-bead calculation gives kappa = 11.477534855350195
-with maximum mass-coordinate force 3.700808908321752e-12. The 160-bead
-calculation gives 9.815532019607405 with force 5.296227635635445e-12.
-The published values are respectively 11.80 and 10.01: the differences are
-2.73% and 1.94%. These are numerical comparisons, not an established speed
-improvement or a complete reproduction of every published rate.
+The benchmark compares its native tunnelling factor \(\kappa\) at 300 K with
+published values hard-coded in =publishedKappa= in
+=bench/quantum/bench_cbe_jctc_map_rate.cpp=: 11.80 for N = 40, 10.01 for
+N = 160 and 9.93 for N = 320. The comparison measures agreement of a
+numerical calculation with a published number. It is not an established speed
+improvement and not a complete reproduction of every published rate.
 The direct reference search evaluates native force-difference Hessians;
 its force counts must not be presented as the surrogate algorithm's cost.
 
@@ -291,6 +303,14 @@ does not determine that derivative, and S/beta alone omits the prefactor.
 Comparing a small apparent activation energy with a classical barrier
 therefore requires a temperature-dependent rate calculation for the same
 physical observable.
+
+* Related
+
+- Explanation: [[file:../quantum_paths.org][Quantum paths]] and [[file:../line_integral_instanton.org][the line-integral instanton]] use
+  this reference; [[file:index.org][the mathematics index]] lists the other theory pages.
+- How-to: none. No command-line driver runs this calculation; build and run
+  instructions for the benchmark executables are in
+  [[file:../quantum_paths.org][Quantum paths]].
 
 * Sources
 - Zhang et al., JCTC 21, 7517-7534 (2025),

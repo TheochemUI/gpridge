@@ -1,10 +1,5 @@
 #+TITLE: History
-#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
-
-#+begin_export rst
-History
-=======
-#+end_export
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
 
 GPRidge began in June 2020. Maxim Masterov and Satish Kamath started
 it as a C++ reimplementation of the MATLAB GPR-dimer code. Rohit
@@ -13,6 +8,32 @@ The arXiv preprint
 [[https://arxiv.org/abs/2611.20591][arXiv:2611.20591]]
 was submitted on 16 Nov 2026.
 
-The C++ library is =libgpr_optim=. The repository and the Python
-import name are =gpr_optim=. The command-line drivers are =gprn= (a
-double-ended band) and =gprd= (a single-ended dimer).
+The repository is =gpridge=. The Python package and the Meson project are
+named =gpr_optim=, and the C++ library built from the repository is
+=libgpr_optim=. The command-line drivers are =gprn= (a double-ended band) and
+=gprd= (a single-ended dimer).
+
+#+begin_export rst
+The method and its applications are described in :cite:t:`goswami2026gpridge`.
+#+end_export
+
+* Dated milestones
+
+Each row names the commit, tag or changelog entry that fixes the date. Commit
+dates are author dates in the repository history. Every tag in the repository
+was created in 2026, so the 2020 rows rest on commits alone.
+
+| Date       | Event                                                                                                  | Source                                           |
+|------------+--------------------------------------------------------------------------------------------------------+--------------------------------------------------|
+| 2020-06-12 | First commit, by Maxim Masterov.                                                                       | =b8e9c71e5=                                      |
+| 2020-10-02 | First commit by Rohit Goswami.                                                                         | =b69ee2617=                                      |
+| 2026-03-17 | Release 0.2.0. Meson becomes the only build system, and the =gpr::linalg= backend layer appears.       | =CHANGELOG.md=, heading 0.2.0 (no =v0.2.0= tag)  |
+| 2026-03-29 | ScaLAPACK MPI backend for distributed dense linear algebra.                                            | =1908d8bec=, tag =v0.2.0-scalapack-era=          |
+| 2026-07-24 | Release 0.3.0.                                                                                         | tag =v0.3.0=, commit =2285ae5f3=                 |
+| 2026-10-21 | Release 0.4.0.                                                                                         | tag =v0.4.0=, commit =baad43c94=                 |
+| 2026-10-25 | Release 0.5.0.                                                                                         | tag =v0.5.0=, commit =537f98c60=                 |
+| 2026-11-01 | Release 0.6.0.                                                                                         | tag =v0.6.0=, commit =4d5f6dda7=                 |
+| 2026-11-16 | Release 0.7.0 recorded in the changelog. Release candidates 1 to 6 carry the tags =v0.7.0-rc.1= (2026-11-15) to =v0.7.0-rc.6=. | =CHANGELOG.md=, heading 0.7.0                    |
+
+The changelog is the record of what each release changed. See
+[[file:../reference/changelog.org][Changelog]].

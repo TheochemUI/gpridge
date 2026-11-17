@@ -6,8 +6,8 @@ exact-versus-finite-difference selection rule, not the numerical optimizer.
 
 Files:
 
-- [[file:scg_curvature_mode.tla][scg_curvature_mode.tla]]
-- [[file:scg_curvature_mode.cfg][scg_curvature_mode.cfg]]
+- [[https://github.com/TheochemUI/gpridge/blob/main/docs/verification/scg_curvature_mode.tla][scg_curvature_mode.tla]]
+- [[https://github.com/TheochemUI/gpridge/blob/main/docs/verification/scg_curvature_mode.cfg][scg_curvature_mode.cfg]]
 
 The model encodes these rules:
 
@@ -33,9 +33,9 @@ What the model does not cover:
 Those are covered elsewhere:
 
 - symbolic derivation and tests in
-  [[file:../../python/tests/test_sympy_scg_exact_curvature.py][python/tests/test_sympy_scg_exact_curvature.py]]
-- implementation note in
-  [[file:scg_exact_curvature.org][scg_exact_curvature.org]]
+  [[https://github.com/TheochemUI/gpridge/blob/main/python/tests/test_sympy_scg_exact_curvature.py][python/tests/test_sympy_scg_exact_curvature.py]]
+- implementation note "Exact SCG Curvature for Distributed GP Training"
+  (=docs/verification/scg_exact_curvature.org=)
 
 The model was checked locally with Apalache 0.56.1 using Java 26 and deadlock
 checking disabled for the terminal =done= states.
@@ -46,7 +46,7 @@ Repository task:
 pixi run apalache-scg-curvature
 #+end_src
 
-Equivalent direct invocation:
+Equivalent direct invocation. The Java and Apalache paths are those of the maintainer's machine:
 
 #+begin_src bash
 /usr/lib/jvm/java-26-openjdk/bin/java -Xmx4096m -XX:+UseG1GC \

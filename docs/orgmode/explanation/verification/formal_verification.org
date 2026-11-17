@@ -1,0 +1,5 @@
+#+TITLE: Formal Verification of gpr_optim Mathematical Foundations
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+#+PROPERTY: header-args :eval never-export
+
+#+INCLUDE: "../../../verification/formal_verification.org" :lines "7-"

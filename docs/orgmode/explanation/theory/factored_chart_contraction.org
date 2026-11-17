@@ -1,5 +1,20 @@
 #+TITLE: Conditional chart gradients
-#+OPTIONS: toc:nil num:nil
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+Fitting the hyperparameters of the molecular-chart kernel needs the derivative
+of the likelihood with respect to each log hyperparameter. That derivative
+contracts a weight matrix against the derivative of the covariance, which
+couples every pair of geometries and every energy and force channel. This
+page gives the contraction that
+=ManifoldEnergyForceKernel::contractJointLogHyperparameterDerivatives=
+evaluates from low-rank factors of the weight, and the floating-point
+bounds the implementation relies on. The factored path exists for affine
+charts only; the function throws for any other chart.
+
+*Status:* implemented for affine charts, in the conditional posterior of
+=gpr/ml/gp/ActivePosterior.cpp=. The symbolic identities and
+the 49 binary64 rounding certificates are checked by a script and by
+C++ tests; the Lean statements are listed under Checks.
 
 The conditional GP covariance is
 
@@ -69,10 +84,9 @@ Projected factor buffers use \(O((N/P+B)(r+1)q)\) storage with batch size
 \(B=16\), plus temporary factors. The anchor solve, stored projection weights,
 likelihood weight and chart geometry retain their storage requirements.
 
-* Verification
+* Checks
 
-Run =python scripts/check_factored_chart_contraction.py= with SymPy and Sollya
-installed. It derives the Schur differential and both parameter derivatives,
+=scripts/check_factored_chart_contraction.py= needs SymPy and Sollya. It derives the Schur differential and both parameter derivatives,
 then requires all 49 rounding certificates. Sollya's
 [[https://www.sollya.org/sollya-8.0/help.php?name=round][binary64 rounding operation]]
 includes subnormals.
@@ -83,3 +97,12 @@ weights, the channel permutation, rank ownership and error summation without div
 The C++ suites compare dense transport, finite differences, cancellation,
 subnormal terms and distributed execution. Molecular acceptance
 requires the Baker and Birkholz results, measured walltime and force-call counts.
+
+* Related
+
+- Explanation: [[file:joint_energy_force_gp.org][the joint energy-force Gaussian process]] defines the likelihood
+  whose derivative this page contracts; [[file:riemannian_tangent_projection.org][the Riemannian tangent projection]]
+  defines the charts; [[file:map_linesearch.org][objective precision in GP hyperparameter fits]] covers the
+  optimizer that consumes these derivatives.
+- How-to: [[file:../../howto/mpi.org][Run a search across MPI ranks]] (the contraction splits rows by rank).
+- Reference: [[file:../../reference/cli_reference_gprn.org][the =gprn= command-line reference]].
