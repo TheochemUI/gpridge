@@ -272,7 +272,14 @@ class Session:
         verbose: bool,
     ):
         self.page, self.workdir, self.bindir, self.build = page, workdir, bindir, build
-        self.python, self.verbose = python, verbose
+        executable = shutil.which(python)
+        if executable is None:
+            raise FileNotFoundError(f"Python interpreter not found: {python}")
+        self.python, self.verbose = os.path.abspath(executable), verbose
+        for name in ("python", "python3"):
+            launcher = bindir / name
+            launcher.write_text(f'#!/bin/sh\nexec {shlex.quote(self.python)} "$@"\n')
+            launcher.chmod(0o755)
         self.env = dict(os.environ)
         self.env["PATH"] = f"{bindir}{os.pathsep}{self.env.get('PATH', '')}"
         self.env["GPRIDGE_ROOT"] = str(ROOT)
@@ -287,12 +294,22 @@ class Session:
 
     def close(self):
         for p in (self.py, self.sh):
-            if p is not None and p.poll() is None:
+            if p is None:
+                continue
+            try:
                 p.stdin.close()
+            except BrokenPipeError:
+                pass
+            if p.poll() is None:
                 try:
                     p.wait(timeout=10)
                 except subprocess.TimeoutExpired:
                     p.kill()
+                    p.wait()
+            if p is self.py and self.py_out is not None:
+                self.py_out.close()
+            else:
+                p.stdout.close()
 
     def _read_until_done(self, reader) -> tuple[str, str]:
         buf = []
