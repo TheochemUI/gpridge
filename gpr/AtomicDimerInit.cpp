@@ -42,6 +42,8 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
         throw std::invalid_argument("rotation tolerance must lie in (0, pi)");
     }
 
+    log_man.setEnabled(parameters.report_level.value >= 1);
+
     phase_history_.clear();
     higher_order_restart_ = false;
     index_search_directions_.resize(0, 0);

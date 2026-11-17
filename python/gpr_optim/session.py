@@ -102,6 +102,37 @@ class PreparedGPNEB:
     use_ocineb: bool = True
 
 
+_IDPP_FAMILY = frozenset(
+    {
+        "idpp",
+        "idpp_collective",
+        "collective_idpp",
+        "s_idpp",
+        "sidpp",
+        "sidpp_geodesic",
+        "geodesic_sidpp",
+        "geodesic",
+    }
+)
+
+
+def _seed_path_method(path_method: Optional[str], use_idpp: bool) -> str:
+    """The path method that seeds a band, given ``use_idpp``.
+
+    ``None`` picks ``"idpp"`` or, with ``use_idpp`` off, ``"linear"``. An
+    explicit IDPP-family method contradicts ``use_idpp=False`` and raises.
+    """
+    if path_method is None:
+        return "idpp" if use_idpp else "linear"
+    name = str(path_method).strip().lower().replace("-", "_") or "idpp"
+    if not use_idpp and name in _IDPP_FAMILY:
+        raise ValueError(
+            f"path_method={path_method!r} is an IDPP-family seed but "
+            "use_idpp=False; drop use_idpp=False or choose path_method='linear'"
+        )
+    return path_method
+
+
 @dataclass
 class GPNEBSessionResult:
     """Post-compute summary (high-level fields + raw C++ results)."""
@@ -151,10 +182,16 @@ class GPNEBSession(ObservableDriver):
     seed : int, default 42
         Random seed of the search.
     use_idpp : bool, default True
-        Stored as an attribute and not used by the search. The band that is
-        searched is the one in ``images``, and ``prepare`` sets
-        ``GPNEBConfig.use_idpp`` to ``False``. Choose the initial path with
-        :meth:`interpolate` or ``from_endpoints(path_method=...)``.
+        Lets the session seed the band with an IDPP-family path. It applies
+        where the session builds the interior images: :meth:`interpolate`
+        and ``from_endpoints`` or ``from_matters`` without an explicit
+        ``method`` or ``path_method`` use ``"idpp"`` when it is ``True`` and
+        ``"linear"`` when it is ``False``. Naming an IDPP-family method
+        (``"idpp"``, ``"idpp_collective"``, ``"sidpp"`` or
+        ``"sidpp_geodesic"``) together with ``use_idpp=False`` raises
+        ``ValueError``. The constructor takes ``images`` as given and
+        searches that band, so ``prepare`` sets ``GPNEBConfig.use_idpp`` to
+        ``False`` whatever this argument says.
     verbose : bool, default True
         Write the C++ progress report to standard error.
     acquisition : str, default "ucb"
@@ -215,9 +252,9 @@ class GPNEBSession(ObservableDriver):
     theta_shift_skip_auto : bool, default False
         Use the GP optimiser's displacement tolerance as the stationarity
         threshold.
-    logfile : str, file-like or None
-        One line per oracle call. A string is a file name and ``"-"`` is
-        standard output. A :class:`pathlib.Path` is not converted.
+    logfile : str, os.PathLike, file-like or None
+        One line per oracle call. A string or path-like object is a file
+        name and ``"-"`` is standard output.
     trajectory : str, os.PathLike, file-like or None
         A file name opens a readcon trajectory with every oracle-evaluated
         geometry, its energy and its forces, which needs the ``readcon``
@@ -312,12 +349,17 @@ class GPNEBSession(ObservableDriver):
         *,
         oracle,
         gp,
-        path_method: str = "idpp",
+        path_method: Optional[str] = None,
         **kwargs,
     ) -> "GPNEBSession":
-        """ASE endpoints + C++ path init → session."""
+        """ASE endpoints + C++ path init → session.
+
+        ``path_method=None`` seeds with ``"idpp"``, or with ``"linear"`` when
+        ``use_idpp=False`` is among *kwargs*.
+        """
         from gpr_optim.ase_bridge import images_from_endpoints
 
+        path_method = _seed_path_method(path_method, bool(kwargs.get("use_idpp", True)))
         spring = float(kwargs.get("spring_constant", 5.0))
         alpha = float(kwargs.get("sidpp_alpha", 0.33))
         images = images_from_endpoints(
@@ -339,17 +381,20 @@ class GPNEBSession(ObservableDriver):
         *,
         oracle=None,
         gp,
-        path_method: str = "idpp",
+        path_method: Optional[str] = None,
         calculator=None,
         **kwargs,
     ) -> "GPNEBSession":
         """pyeonclient Matter (or duck-type) endpoints → ASE session.
+
+        ``path_method=None`` follows ``use_idpp`` as in :meth:`from_endpoints`.
 
         *oracle* or *calculator* must evaluate the PES. Prefer an ASE
         Calculator as *oracle*; Matter-bound pots are converted when possible.
         """
         from gpr_optim.pyeon_bridge import images_from_matters
 
+        path_method = _seed_path_method(path_method, bool(kwargs.get("use_idpp", True)))
         calc = calculator if calculator is not None else oracle
         images = images_from_matters(
             initial,
@@ -387,9 +432,15 @@ class GPNEBSession(ObservableDriver):
         """Number of images between the two endpoints."""
         return len(self.images) - 2
 
-    def interpolate(self, method: str = "idpp") -> None:
-        """C++ path-init step into ``self.images`` (same as GPNEB.interpolate)."""
+    def interpolate(self, method: Optional[str] = None) -> None:
+        """C++ path-init step into ``self.images`` (same as GPNEB.interpolate).
+
+        ``method=None`` uses ``"idpp"``, or ``"linear"`` when ``use_idpp`` is
+        ``False``.
+        """
         from gpr_optim.ase_bridge import images_from_endpoints
+
+        method = _seed_path_method(method, self.use_idpp)
 
         spring = self.spring_constant
         alpha = self.sidpp_alpha

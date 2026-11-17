@@ -6,6 +6,8 @@ project(
     # scripts/project_version.py parses it, and
     # scripts/check_version_sot.py --write copies it into the cog blocks.
     version: '0.7.0',
+    license: 'MIT',
+    license_files: ['LICENSE'],
     meson_version: '>=1.8.0',
     # buildtype: meson defaults to 'debug', i.e. -O0. The dense assembly
     # and solve are the whole cost of a run, so an unoptimised default
@@ -1406,7 +1408,9 @@ _cp2k_header = meson.project_source_root() / 'subprojects' / 'rgpot' / 'CppCore'
 # The schema arm is present on the pinned rgpot even when libcp2k is
 # absent. CP2KPot is compiled into librgpot only when has_cp2k is true.
 _rgpot_has_cp2k = rgpot_proj.get_variable('has_cp2k', false)
-if get_option('use_capnp') and 'CP2K' in _rgpot_schema_arms and fs.is_file(_cp2k_header) and _rgpot_has_cp2k
+if get_option('use_capnp') and 'CP2K' in _rgpot_schema_arms and fs.is_file(
+    _cp2k_header,
+) and _rgpot_has_cp2k
     cp2k_engine_lib = shared_library(
         'cp2k_engine',
         'gpr/potentials/Cp2kEngineAbi.cc',
@@ -2081,9 +2085,17 @@ if get_option('do_install')
             '--variable',
             'c_abi_major=1',
             '--variable',
-            'c_abi_minor=9',
+            'c_abi_minor=11',
+            '--variable',
+            'homepage_url=https://theochemui.github.io/gpridge/',
             '--variable',
             'documentation_url=https://theochemui.github.io/gpridge/',
+            '--variable',
+            'repository_url=https://github.com/TheochemUI/gpridge',
+            '--variable',
+            'bugtracker_url=https://github.com/TheochemUI/gpridge/issues',
+            '--variable',
+            'changelog_url=https://github.com/TheochemUI/gpridge/blob/main/CHANGELOG.md',
             '--variable',
             'paper_url=https://arxiv.org/abs/2611.20591',
             '--output',
@@ -2110,7 +2122,7 @@ if get_option('do_install')
             '--abi-major',
             '1',
             '--abi-minor',
-            '9',
+            '11',
             '--sanitize',
             get_option('b_sanitize'),
             '--cxx-runtime',

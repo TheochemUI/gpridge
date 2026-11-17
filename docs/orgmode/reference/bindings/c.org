@@ -514,11 +514,12 @@ report.max_oracle_calls = 200;     /* an input: the budget, 0 for none */
 #+end_src
 
 =gpr_dimer_report_t.max_oracle_calls= is read as a budget before the
-search starts. Its =certificate_step= field (ABI 1.5) is an input: a
-positive value asks the search to certify the stopped midpoint with a
-Cartesian stencil, and the report then carries =certified= and
-=n_certificate_calls=. The default 0 measures nothing beyond the force
-stop.
+search starts and is never exceeded. A force stop is reported converged only
+after a Cartesian stencil at the stopped midpoint measures exactly one
+negative mode; otherwise =converged= is 0 and =stop= is
+=GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP= (ABI 1.10). The =certificate_step=
+field (ABI 1.5) is an input: the stencil displacement, with 0 for the
+library step. The report carries =certified= and =n_certificate_calls=.
 
 =gpr_neb_result_convergence_status= distinguishes a band that met the
 force tolerance from one that stopped at the resolution of its model.
@@ -586,6 +587,7 @@ Tier 2 is the model of the second example. The functions group as follows.
 | Lifecycle        | =gpr_model_create=, =gpr_model_init=, =gpr_model_destroy=, =gpr_model_type= |
 | Training         | =gpr_model_train=, =gpr_model_update=, =gpr_model_fit_iterations=, =gpr_model_fit_stop_reason= |
 | Prediction       | =gpr_model_predict=, =gpr_model_predict_variance=, =gpr_model_predict_full=, =gpr_model_predict_batch= |
+| Extent-checked   | =gpr_model_train_checked=, =gpr_model_update_checked=, =gpr_model_predict_checked=, =gpr_model_predict_variance_checked=, =gpr_model_predict_full_checked=, =gpr_model_predict_batch_checked= (ABI 1.11) |
 | Derivatives      | =gpr_model_predict_hessian=, =gpr_model_predict_hessian_action= (ABI 1.8) |
 | Random features  | =gpr_model_set_rff_features=, =gpr_model_get_rff_selection= (ABI 1.9): a fixed count, off, or automatic selection, and the report of the last selection |
 | Prediction parts | =gpr_model_prediction_factors=: the kernel row, the weights and the scale of one energy prediction |
@@ -604,6 +606,19 @@ Rules that the functions share:
   variance of the energy and of each gradient component.
   =gpr_model_predict_batch= takes =n_queries= rows and accepts =NULL= for
   both variance outputs to skip them.
+- The plain training and prediction calls cannot see how long a caller's
+  buffers are: a buffer shorter than =n_obs * n_coords= (or =n_coords=, or
+  =n_queries * n_coords=) is read or written past its end. The =_checked=
+  forms (ABI 1.11) take the length of each buffer in doubles after its
+  pointer and return =GPR_ERR_INVALID_ARG= with the buffer named in
+  =gpr_last_error()= when the call would pass it, without writing. The needs
+  are \(n_{\mathrm{obs}} n_{\mathrm{coords}}\) for =R= and =G=,
+  \(n_{\mathrm{obs}}\) for =E=, =n_coords= for a query, its gradient and
+  variance gradient, \(n_{\mathrm{queries}} n_{\mathrm{coords}}\) for the
+  batch =R_queries=, =G_out= and =var_G_out=, and =n_queries= for the batch
+  =E_out= and =var_E_out=. A =NULL= pointer is not measured and its length is
+  ignored; otherwise a call behaves as the unchecked call of the same name.
+  The Fortran =GPModel= type calls the checked forms.
 - =gpr_model_predict_hessian= fills a symmetric row-major
   \(n_{\mathrm{coords}} \times n_{\mathrm{coords}}\) matrix from
   =n_coords= actions of the operator that
@@ -726,6 +741,8 @@ repository:
 | 1.7   | =gpr_neb_search_periodic=, =gpr_neb_search_periodic_potential=, =gpr_periodic_band_config_defaults= |
 | 1.8   | =gpr_model_predict_hessian_action=                                          |
 | 1.9   | =gpr_model_set_rff_features=, =gpr_model_get_rff_selection= and =gpr_rff_selection_t=. A feature count of -1 selects the count by the held-out rule; the NEB config struct is unchanged. |
+| 1.10  | =GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP=. A dimer force stop is converged only when its index stencil certifies it. |
+| 1.11  | The six extent-checked model calls =gpr_model_train_checked=, =gpr_model_update_checked=, =gpr_model_predict_checked=, =gpr_model_predict_variance_checked=, =gpr_model_predict_full_checked= and =gpr_model_predict_batch_checked=. No existing declaration or struct layout changed. |
 
 The symbol list was brought up to date in the 1.6 revision, so the rows for
 1.3 to 1.5 come from the header changes that raised the minor version.

@@ -75,7 +75,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 9
+#define GPR_C_ABI_MINOR 11
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -260,13 +260,17 @@ typedef struct gpr_potential_s* gpr_potential_t;
  * @param atomic_nrs Atomic numbers, length n_atoms
  * @param F          Output forces, length 3*n_atoms (caller-allocated)
  * @param energy     Output energy scalar (caller-allocated)
- * @param variance   Output variance scalar (caller-allocated, may be NULL)
+ * @param energy_noise_rms Output energy-noise RMS, a standard deviation in
+ *                         eV and not a variance (caller-allocated, may be
+ *                         NULL). The same channel as the energy_noise_rms
+ *                         slot of gpr_force_with_uncertainty_fn; there is no
+ *                         force-noise slot in this signature.
  * @param box        Cell vectors, 3x3 row-major (9 doubles, may be NULL)
  * @param user_data  Opaque pointer passed through from caller
  */
 typedef void (*gpr_force_fn)(long n_atoms, const double* R,
                              const int* atomic_nrs, double* F, double* energy,
-                             double* variance, const double* box,
+                             double* energy_noise_rms, const double* box,
                              void* user_data);
 
 /**
@@ -761,9 +765,9 @@ int gpr_neb_request_index_certificate(int enable, double step);
  */
 typedef struct {
     double trust_radius;     /**< Default: 0.1 */
-    double conv_tol;         /**< Max force convergence. Default: 5e-3 */
+    double conv_tol;         /**< Oracle gradient norm. Default: 5e-3 */
     int max_iter;            /**< Default: 500 */
-    int max_oracle_calls;    /**< 0=unlimited. Default: 0 */
+    int max_oracle_calls;    /**< Hard cap, 0=unlimited. Default: 0 */
     int gp_train_iter;       /**< SCG iterations for retraining. Default: 300 */
     int n_initial_perturb;   /**< Initial perturbation samples. Default: 4 */
     double perturb_scale;    /**< Perturbation magnitude. Default: 0.1 */
@@ -941,6 +945,50 @@ int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
                             double* var_G_out, int n_queries, int n_coords);
 
 /**
+ * @brief Extent-checked forms of the training and prediction calls (ABI 1.11).
+ *
+ * Each takes the length of every caller buffer, in doubles, after the
+ * pointer. A call that would read or write past a buffer returns
+ * GPR_ERR_INVALID_ARG, with the buffer named in gpr_last_error(), instead of
+ * touching memory the caller does not own. The checks are
+ *
+ * - R, G (train, update): n_obs * n_coords, E: n_obs;
+ * - R_query, G_out, var_G_out: n_coords;
+ * - R_queries, G_out, var_G_out (batch): n_queries * n_coords, E_out and
+ *   var_E_out: n_queries.
+ *
+ * A NULL pointer is not measured: it is rejected, or is an absent optional
+ * output, exactly as in the unchecked call, and its length is ignored.
+ * Otherwise each call behaves as the call of the same name without the
+ * suffix. The Fortran GPModel type calls these.
+ */
+int gpr_model_train_checked(gpr_model_t model, const double* R, size_t R_len,
+                            const double* E, size_t E_len, const double* G,
+                            size_t G_len, int n_obs, int n_coords);
+int gpr_model_update_checked(gpr_model_t model, const double* R_new,
+                             size_t R_len, const double* E_new, size_t E_len,
+                             const double* G_new, size_t G_len, int n_new,
+                             int n_coords);
+int gpr_model_predict_checked(gpr_model_t model, const double* R_query,
+                              size_t R_len, double* E_out, double* G_out,
+                              size_t G_len, int n_coords);
+int gpr_model_predict_variance_checked(gpr_model_t model,
+                                       const double* R_query, size_t R_len,
+                                       double* var_E_out, double* var_G_out,
+                                       size_t var_G_len, int n_coords);
+int gpr_model_predict_full_checked(gpr_model_t model, const double* R_query,
+                                   size_t R_len, double* E_out, double* G_out,
+                                   size_t G_len, double* var_E_out,
+                                   double* var_G_out, size_t var_G_len,
+                                   int n_coords);
+int gpr_model_predict_batch_checked(gpr_model_t model, const double* R_queries,
+                                    size_t R_len, double* E_out, size_t E_len,
+                                    double* G_out, size_t G_len,
+                                    double* var_E_out, size_t var_E_len,
+                                    double* var_G_out, size_t var_G_len,
+                                    int n_queries, int n_coords);
+
+/**
  * @brief Hessian of the posterior mean at a query point.
  *
  * H_out is row-major (n_coords x n_coords) and symmetrized. The matrix is
@@ -1097,8 +1145,8 @@ gpr_potential_t gpr_potential_from_force_with_uncertainty(
 
 /**
  * @brief Wrap a plain force callback (the gpr_dimer_search signature) as a
- * potential handle (ABI 1.1). variance receives the energy-noise channel
- * and may be NULL. Returns NULL on failure.
+ * potential handle (ABI 1.1). The callback's energy_noise_rms slot is the
+ * energy-noise RMS channel and may be NULL. Returns NULL on failure.
  */
 gpr_potential_t gpr_potential_from_force(gpr_force_fn fn, void* user_data);
 
@@ -1106,12 +1154,13 @@ gpr_potential_t gpr_potential_from_force(gpr_force_fn fn, void* user_data);
 void gpr_potential_destroy(gpr_potential_t pot);
 
 /**
- * @brief Evaluate energy and forces. variance may be NULL.
- * When non-NULL, variance receives the energy-noise RMS channel.
+ * @brief Evaluate energy and forces. energy_noise_rms may be NULL.
+ * When non-NULL, it receives the energy-noise RMS channel (a standard
+ * deviation in eV, not a variance).
  */
 int gpr_potential_force(gpr_potential_t pot, long n_atoms, const double* R,
                         const int* atomic_nrs, double* F, double* energy,
-                        double* variance, const double* box);
+                        double* energy_noise_rms, const double* box);
 
 /**
  * @brief Evaluate energy, forces, and both uncertainty channels.
@@ -1198,7 +1247,10 @@ typedef enum {
     GPR_DIMER_STOP_INVALID_PARAMETERS = 10,
     /** ABI 1.2: a stencil refusal next to a complete measured expansion
         with no negative curvature (an index-zero midpoint). */
-    GPR_DIMER_STOP_MEASURED_INDEX_ZERO = 11
+    GPR_DIMER_STOP_MEASURED_INDEX_ZERO = 11,
+    /** ABI 1.10: the true force fell under tolerance, but the index
+        stencil there did not measure exactly one negative mode. */
+    GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP = 12
 } gpr_dimer_stop_t;
 
 /**
@@ -1208,29 +1260,30 @@ typedef enum {
  */
 typedef struct {
     size_t struct_size;
-    int converged;            /**< 1 when the force criterion is met and,
-                                   with certificate_step > 0, the
-                                   certificate holds */
+    int converged;            /**< 1 when the force criterion is met and
+                                   the index certificate there measures
+                                   one negative mode */
     gpr_dimer_stop_t stop;    /**< Why the search stopped */
     double curvature;         /**< Curvature along the final orientation */
     double final_force_norm;  /**< Force in the configured norm */
     long n_force_calls;       /**< True oracle evaluations */
     long n_gp_calls;          /**< GP surrogate evaluations */
     long n_iterations;        /**< Outer relaxation phases */
-    int max_oracle_calls;     /**< Input: budget of oracle calls, 0 = none */
+    int max_oracle_calls;     /**< Input: budget of oracle calls, never
+                                   exceeded; 0 = none */
     double energy_zero_level; /**< E_saddle + energy_zero_level is the
                                    absolute saddle energy */
     double certificate_step;  /**< Input (ABI 1.5): Cartesian displacement
                                    of the stencil that certifies the
                                    midpoint the force loop stopped on, in
                                    the coordinate unit. 0, the default,
-                                   measures nothing: the search returns at
-                                   the force stop */
+                                   selects the library stencil step */
     long n_certificate_calls; /**< (ABI 1.5) True oracle evaluations the
-                                   requested certificate spent after the
-                                   force stop; not part of n_force_calls */
-    int certified;            /**< (ABI 1.5) 1 when the requested
-                                   certificate found one negative mode */
+                                   certificate spent after the force stop;
+                                   not part of n_force_calls. Both count
+                                   toward max_oracle_calls */
+    int certified;            /**< (ABI 1.5) 1 when the certificate found
+                                   one negative mode */
 } gpr_dimer_report_t;
 
 /**
@@ -1559,10 +1612,11 @@ gpr_neb_t gpr_ocineb_search(gpr_oracle_fn oracle, void* user_data,
 /**
  * @brief GP-accelerated geometry minimization.
  *
- * The search decides convergence from the gradient the GP predicts at the
- * current position. R_final can be a position the oracle has not evaluated,
- * and E_final and G_final are then GP predictions there. Evaluate R_final
- * once with the oracle before relying on converged, E_final or G_final.
+ * The GP-predicted gradient only proposes a stop; converged is set when the
+ * oracle gradient norm at that position is below conv_tol. R_final, E_final
+ * and G_final are always an oracle evaluation: the converged point, or the
+ * lowest-energy evaluation when the search did not converge. Every oracle
+ * call counts toward max_oracle_calls, which is never exceeded.
  *
  * @param oracle         Energy/gradient callback
  * @param user_data      Opaque pointer

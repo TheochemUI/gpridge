@@ -5,8 +5,9 @@ The script reads every shell block of the documentation:
 
 * "#+begin_src bash" and "#+begin_src sh" blocks in README.org and in every
   .org file under docs/orgmode/, whether or not the block is executed;
-* fenced bash and sh blocks in the Markdown pages that Sphinx includes
-  (README.md, CONTRIBUTING.md and docs/*.md).
+* fenced bash and sh blocks in the Markdown pages that Sphinx includes or
+  ships for contributors (README.md and CONTRIBUTING.md
+  and docs/*.md).
 
 In each block it finds the commands that run gprn or gprd, also behind an
 environment assignment, mpirun, srun, time, env or bash -c, and takes every
@@ -108,7 +109,11 @@ def statements(tokens: list[str]) -> list[list[str]]:
     """Split a token list at the control operators of the shell."""
     out: list[list[str]] = [[]]
     for token in tokens:
-        if token and set(token) <= set(";&|()<>") and token not in ("<", ">", ">>", "<<", ">&", "<&"):
+        if (
+            token
+            and set(token) <= set(";&|()<>")
+            and token not in ("<", ">", ">>", "<<", ">&", "<&")
+        ):
             out.append([])
         else:
             out[-1].append(token)
@@ -116,9 +121,31 @@ def statements(tokens: list[str]) -> list[list[str]]:
 
 
 WRAPPERS = {
-    "mpirun", "mpiexec", "srun", "time", "env", "nice", "timeout", "taskset", "numactl",
-    "setarch", "sudo", "nohup", "exec", "command", "valgrind", "perf", "strace", "stdbuf",
-    "xargs", "gdb", "pixi", "mamba", "micromamba", "conda", "uv",
+    "mpirun",
+    "mpiexec",
+    "srun",
+    "time",
+    "env",
+    "nice",
+    "timeout",
+    "taskset",
+    "numactl",
+    "setarch",
+    "sudo",
+    "nohup",
+    "exec",
+    "command",
+    "valgrind",
+    "perf",
+    "strace",
+    "stdbuf",
+    "xargs",
+    "gdb",
+    "pixi",
+    "mamba",
+    "micromamba",
+    "conda",
+    "uv",
 }
 SHELLS = {"bash", "sh", "zsh"}
 KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{", "time"}
@@ -135,7 +162,7 @@ def command_word(statement: list[str]) -> int | None:
 
 
 def flags_after(statement: list[str], index: int):
-    for arg in statement[index + 1:]:
+    for arg in statement[index + 1 :]:
         if arg == "--":
             break
         if arg.startswith("--") and FLAG.match(arg):
@@ -154,7 +181,7 @@ def driver_flags(tokens: list[str]):
         if start is None:
             continue
         word = statement[start].strip("`\"'(){}$ ").rsplit("/", 1)[-1]
-        if word in SHELLS and "-c" in statement[start + 1:]:
+        if word in SHELLS and "-c" in statement[start + 1 :]:
             position = statement.index("-c", start + 1)
             if position + 1 < len(statement):
                 yield from driver_flags(tokens_of(statement[position + 1]))
@@ -189,7 +216,11 @@ def documents() -> list[tuple[Path, re.Pattern, int]]:
         found.append((readme, ORG_BLOCK, 1))
     for path in sorted((ROOT / "docs" / "orgmode").rglob("*.org")):
         found.append((path, ORG_BLOCK, 1))
-    for path in [ROOT / "README.md", ROOT / "CONTRIBUTING.md", *sorted((ROOT / "docs").glob("*.md"))]:
+    for path in [
+        ROOT / "README.md",
+        ROOT / "CONTRIBUTING.md",
+        *sorted((ROOT / "docs").glob("*.md")),
+    ]:
         if path.exists():
             found.append((path, MD_BLOCK, 2))
     return found
@@ -199,7 +230,10 @@ def check() -> int:
     known = {driver: reference_flags(path) for driver, path in REFERENCES.items()}
     for driver, flags in known.items():
         if not flags:
-            print(f"{REFERENCES[driver]}: no flags found; run scripts/gen_cli_reference.py --write", file=sys.stderr)
+            print(
+                f"{REFERENCES[driver]}: no flags found; run scripts/gen_cli_reference.py --write",
+                file=sys.stderr,
+            )
             return 1
     errors: list[str] = []
     n_files = n_uses = 0
@@ -220,23 +254,39 @@ def check() -> int:
                 continue
             near = difflib.get_close_matches(use.flag, sorted(known[use.driver]), n=1)
             hint = f"; closest is {near[0]}" if near else ""
-            errors.append(f"{where}: {use.flag} is not in {REFERENCES[use.driver].name}{hint}")
+            errors.append(
+                f"{where}: {use.flag} is not in {REFERENCES[use.driver].name}{hint}"
+            )
     if errors:
         print("\n".join(errors), file=sys.stderr)
-        print(f"{len(errors)} unknown flag(s) in documented gprn/gprd commands", file=sys.stderr)
+        print(
+            f"{len(errors)} unknown flag(s) in documented gprn/gprd commands",
+            file=sys.stderr,
+        )
         return 1
-    print(f"documented gprn/gprd flags match the CLI reference ({n_uses} flags in {n_files} files)")
+    print(
+        f"documented gprn/gprd flags match the CLI reference ({n_uses} flags in {n_files} files)"
+    )
     return 0
 
 
 SELF_TESTS = [
-    ("gprn --reactant a.con --product b.con --nimages 8", [("gprn", "--reactant"), ("gprn", "--product"), ("gprn", "--nimages")]),
-    ("mpirun -n 4 ./builddir/gprd --pos x.con --bogus", [("gprd", "--pos"), ("gprd", "--bogus")]),
-    ("OMP_NUM_THREADS=1 gprn --potential=lj --seed 1", [("gprn", "--potential"), ("gprn", "--seed")]),
+    (
+        "gprn --reactant a.con --product b.con --nimages 8",
+        [("gprn", "--reactant"), ("gprn", "--product"), ("gprn", "--nimages")],
+    ),
+    (
+        "mpirun -n 4 ./builddir/gprd --pos x.con --bogus",
+        [("gprd", "--pos"), ("gprd", "--bogus")],
+    ),
+    (
+        "OMP_NUM_THREADS=1 gprn --potential=lj --seed 1",
+        [("gprn", "--potential"), ("gprn", "--seed")],
+    ),
     ("gprn --help | grep -- --bogus", [("gprn", "--help")]),
     ("test -x builddir/gprn && echo ok", []),
     ("gprn --a 1 && gprd --b 2", [("gprn", "--a"), ("gprd", "--b")]),
-    ("bash -c \"gprn --inner 1\"", [("gprn", "--inner")]),
+    ('bash -c "gprn --inner 1"', [("gprn", "--inner")]),
     ("gprn --a 1 # gprn --commented", [("gprn", "--a")]),
     ("echo --not-a-driver-flag", []),
     ("$(builddir/gprn --list-potentials)", [("gprn", "--list-potentials")]),
@@ -255,21 +305,34 @@ def self_test() -> int:
             failures += 1
             print(f"FAIL {text!r}: expected {expected}, got {got}", file=sys.stderr)
     block = "gprn --a \\\n  --b 1\ncat > run.toml <<'EOF'\ngprn --not-checked\nEOF\ngprd --c\n"
-    got = [(n, d, f) for n, line in logical_lines(block, 10) for d, f in driver_flags(tokens_of(line))]
+    got = [
+        (n, d, f)
+        for n, line in logical_lines(block, 10)
+        for d, f in driver_flags(tokens_of(line))
+    ]
     want = [(10, "gprn", "--a"), (10, "gprn", "--b"), (15, "gprd", "--c")]
     if got != want:
         failures += 1
-        print(f"FAIL continuation and here-document: expected {want}, got {got}", file=sys.stderr)
+        print(
+            f"FAIL continuation and here-document: expected {want}, got {got}",
+            file=sys.stderr,
+        )
     sample = "#+begin_src bash :eval no :why x\ngprn --z\n#+end_src\n"
     uses = uses_in_text(Path("x.org"), sample, ORG_BLOCK, 1)
     if [(u.line, u.flag) for u in uses] != [(2, "--z")]:
         failures += 1
-        print(f"FAIL org block extraction: {[(u.line, u.flag) for u in uses]}", file=sys.stderr)
+        print(
+            f"FAIL org block extraction: {[(u.line, u.flag) for u in uses]}",
+            file=sys.stderr,
+        )
     fenced = "text\n```bash\ngprd --pos p.con\n```\n"
     uses = uses_in_text(Path("x.md"), fenced, MD_BLOCK, 2)
     if [(u.line, u.flag) for u in uses] != [(3, "--pos")]:
         failures += 1
-        print(f"FAIL markdown block extraction: {[(u.line, u.flag) for u in uses]}", file=sys.stderr)
+        print(
+            f"FAIL markdown block extraction: {[(u.line, u.flag) for u in uses]}",
+            file=sys.stderr,
+        )
     if failures:
         return 1
     print(f"check_doc_cli_flags self-test passed ({len(SELF_TESTS) + 3} cases)")
@@ -278,7 +341,9 @@ def self_test() -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--self-test", action="store_true", help="run the parser tests and exit")
+    ap.add_argument(
+        "--self-test", action="store_true", help="run the parser tests and exit"
+    )
     args = ap.parse_args()
     return self_test() if args.self_test else check()
 

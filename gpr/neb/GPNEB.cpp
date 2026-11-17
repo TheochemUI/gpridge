@@ -8383,14 +8383,21 @@ void applyConfigToGP(const GPNEBConfig& config,
     // from the RFF posterior for every mode (MAP included), so enable it
     // unconditionally. Above the design cutoff it replaces the exact
     // dual-kernel eigensolve; below it, it leaves the exact path active.
-    if (config.rff_features == -1)
+    if (config.rff_features == -1) {
         gp.enableRFFFeatureSelection(config.rff_force_tol_fraction);
-    else
+    } else if (config.rff_features < -1) {
+        throw std::invalid_argument(
+            "rff_features must be -1 (auto), 0, or positive");
+    } else {
         gp.setRFFFeaturesRequested(config.rff_features);
+    }
 
     // Classic profiles select the joint prior, objective and normalization.
     // The configured solver optimizes that objective independently.
     gp.setModelProfile(config.model_profile);
+    if (config.rff_features == -1) {
+        gp.enableRFFFeatureSelection(config.rff_force_tol_fraction);
+    }
     gp.setActivePosteriorRefits(config.active_posterior_refits);
     gp.setEnvironmentResiduals(config.environment_residuals);
     gp.setAtomicEnvironmentModel(config.atomic_environments);
@@ -19338,6 +19345,17 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
 {
     const NebVerboseGuard verbose_guard(config.verbose);
     GPNEBResult result;
+
+    // The GP modes train their surrogate through gp_setup. Without it the
+    // run would fall through to the oracle-only branches and report a GP
+    // search that never built a GP, so refuse it.
+    if (isGpOieMode(config.mode) && !config.gp_setup) {
+        throw std::invalid_argument(
+            std::string("GPNEBConfig: mode ") +
+            (config.mode == NEBMode::GP_OIE ? "GP_OIE" : "GP_AIE") +
+            " needs gp_setup to build its Gaussian process; set gp_setup, "
+            "or choose NEBMode::OIE, AIE or Standard to run without one");
+    }
 
     // Initialize path
     std::unique_ptr<NEBPath> path_ptr;

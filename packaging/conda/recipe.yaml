@@ -71,11 +71,12 @@ tests:
         - smoke.c
 
 about:
-  homepage: https://github.com/TheochemUI/gpridge
+  homepage: https://theochemui.github.io/gpridge/
+  documentation: https://theochemui.github.io/gpridge/
   repository: https://github.com/TheochemUI/gpridge
   license: MIT
   license_file: LICENSE
-  summary: Gaussian-process accelerated saddle searches (C library and Python)
+  summary: Gaussian-process accelerated minimum-energy path and saddle-point searches (C library and Python)
 
 extra:
   recipe-maintainers:

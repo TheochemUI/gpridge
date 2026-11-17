@@ -102,10 +102,35 @@ def test_surrogate_chain_validation():
     assert automatic.rff_features == -1
     assert automatic.rff_force_tol_fraction == 0.0
     assert "rffauto" in automatic.label
+    assert "rffauto" in Surrogate.laplace_slice().rff("auto").label
+    assert "rffauto" in Surrogate(uncertainty_mode="eb").rff("auto").label
     with pytest.raises(ValueError):
         Surrogate.map().rff("auto", force_tol_fraction=1.0)
     with pytest.raises(ValueError):
         Surrogate.map().rff("many")
+    with pytest.raises(ValueError):
+        Surrogate.map().rff(-1)
+    with pytest.raises(ValueError):
+        Surrogate.map().rff(True)
+
+    from gpr_optim import GaussianProcessRegression
+    from gpr_optim.gp import GaussianProcess
+
+    gp_core = GaussianProcessRegression()
+    automatic._apply_to_gpr_model(gp_core)
+    assert gp_core.rff_feature_selection_auto() is True
+
+    gp_auto = GaussianProcess(rff_features="auto", rff_force_tol_fraction=0.2)
+    assert gp_auto.chain.rff_features == -1
+    assert gp_auto.chain.rff_force_tol_fraction == pytest.approx(0.2)
+    with pytest.raises(ValueError):
+        GaussianProcess(rff_features="bogus")
+    with pytest.raises(ValueError):
+        GaussianProcess(rff_features=-1)
+    with pytest.raises(ValueError):
+        GaussianProcess(rff_features=True)
+    with pytest.raises(ValueError):
+        GaussianProcess(rff_features=0, rff_force_tol_fraction=1.5)
     chain = Surrogate.laplace_slice().psis(deterministic=False)
     assert chain.use_psis_laplace is True
     assert chain.use_psis_deterministic is False

@@ -213,7 +213,7 @@ def test_gpneb_config_layered_knobs_roundtrip():
 
 
 def test_rff_feature_selection_is_opt_in():
-    from gpr_optim import GPNEBConfig, GaussianProcessRegression
+    from gpr_optim import GPNEBConfig, GPRCalculator, GaussianProcessRegression
 
     model = GaussianProcessRegression()
     assert model.rff_feature_selection_auto() is False
@@ -221,6 +221,8 @@ def test_rff_feature_selection_is_opt_in():
     assert model.rff_feature_selection_auto() is True
     with pytest.raises(ValueError):
         model.enable_rff_feature_selection(1.0)
+    with pytest.raises(ValueError):
+        model.set_rff_features_requested(-2)
     model.set_rff_features_requested(0)
     assert model.rff_feature_selection_auto() is False
 
@@ -229,6 +231,24 @@ def test_rff_feature_selection_is_opt_in():
     config.rff_force_tol_fraction = 0.1
     assert config.rff_features == -1
     assert config.rff_force_tol_fraction == pytest.approx(0.1)
+
+    calc = GPRCalculator(
+        object(), rff_features="auto", rff_force_tol_fraction=0.2
+    )
+    assert calc.rff_features == -1
+    assert calc.rff_force_tol_fraction == pytest.approx(0.2)
+    calc_gp = GaussianProcessRegression()
+    calc._apply_layered_chain(calc_gp)
+    assert calc_gp.rff_feature_selection_auto() is True
+
+    with pytest.raises(ValueError):
+        GPRCalculator(object(), rff_features="bogus")
+    with pytest.raises(ValueError):
+        GPRCalculator(object(), rff_features=-1)
+    with pytest.raises(ValueError):
+        GPRCalculator(object(), rff_features=True)
+    with pytest.raises(ValueError):
+        GPRCalculator(object(), rff_force_tol_fraction=1.0)
 
 
 def test_gpneb_config_omits_removed_outer_count_activation_latch():

@@ -127,15 +127,56 @@ def test_gp_dimer_without_a_saddle_stops_at_its_limits():
     capped = GPDimer(
         _cu2(), oracle=EMT(), gp=GaussianProcess(uncertainty="map"), verbose=False
     )
-    capped.run(fmax=0.05, steps=3)
-    assert capped.termination_reason in {"iteration_budget", "force_converged"}
+    assert capped.run(fmax=0.05, steps=3) is False
+    assert capped.termination_reason in {"iteration_budget", "uncertified_force_stop"}
 
     budget = GPDimer(
         _cu2(), oracle=EMT(), gp=GaussianProcess(uncertainty="map"), verbose=False
     )
     assert budget.run(fmax=1e-9, steps=1000, max_oracle_calls=8) is False
     assert budget.termination_reason == "oracle_budget"
-    assert budget.oracle_calls <= 8 + 2
+    assert budget.oracle_calls <= 8
+
+
+@pytest.mark.parametrize("separation", [6.5, 8.0])
+def test_gp_dimer_does_not_claim_a_saddle_on_the_emt_cutoff_plateau(separation):
+    """Beyond the EMT cutoff the force and the curvature are exactly zero."""
+    from ase.calculators.emt import EMT
+    from gpr_optim import GaussianProcess
+    from gpr_optim.dimer import GPDimer
+
+    atoms = _cu2()
+    atoms.positions[1, 0] = separation
+    atoms.cell = [14.0, 14.0, 14.0]
+    dimer = GPDimer(
+        atoms, oracle=EMT(), gp=GaussianProcess(uncertainty="map"), verbose=False
+    )
+    assert dimer.run(fmax=0.05, steps=100) is False
+    assert dimer.converged is False
+    assert dimer.termination_reason == "uncertified_force_stop"
+
+
+@pytest.mark.parametrize("budget", [1, 2, 5])
+def test_gp_dimer_never_spends_more_than_its_oracle_budget(budget):
+    from gpr_optim import GaussianProcess
+    from gpr_optim.dimer import GPDimer
+
+    oracle = _DoubleWell.make()
+    calls = []
+    measure = oracle.calculate
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        measure(*args, **kwargs)
+
+    oracle.calculate = counted
+    dimer = GPDimer(
+        _h2(1.35), oracle=oracle, gp=GaussianProcess(uncertainty="map"), verbose=False
+    )
+    assert dimer.run(fmax=0.05, steps=100, max_oracle_calls=budget) is False
+    assert dimer.termination_reason == "oracle_budget"
+    assert len(calls) <= budget
+    assert dimer.oracle_calls <= budget
 
 
 def test_a_zero_dimer_separation_is_an_error_not_a_search(harmonic_potential):
@@ -214,11 +255,14 @@ def test_gp_dimer_leaves_fixed_atoms_exactly_where_they_were():
         gp=GaussianProcess(uncertainty="map"),
         verbose=False,
     )
-    assert dimer.run(fmax=0.05, steps=100) is True
+    # One moving atom about a fixed partner has a sphere of barrier tops: its
+    # two rotations are zero modes, so the index stencil cannot certify one
+    # negative mode and the force stop is not claimed as a saddle.
+    assert dimer.run(fmax=0.05, steps=100) is False
+    assert dimer.termination_reason == "uncertified_force_stop"
     after = dimer.atoms.get_positions()
     assert np.array_equal(after[[0, 2]], before[[0, 2]])
     assert not np.array_equal(after[1], before[1])
-    assert np.linalg.norm(after[1] - after[0]) == pytest.approx(1.5, abs=0.05)
     # the caller's own Atoms object is not touched
     assert np.array_equal(atoms.get_positions(), before)
 
