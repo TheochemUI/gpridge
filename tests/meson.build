@@ -421,8 +421,13 @@ if get_option('do_install')
     if conda_prefix != ''
         cinstall_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
     endif
+    # Not LD_LIBRARY_PATH. On EESSI the compiler runtime directory is the
+    # compat prefix, so a host /usr/bin/env started by smoke.sh loads that
+    # libc and fails on GLIBC_PRIVATE __tunable_is_initialized. smoke.sh
+    # applies the directory to a built example only, and only when the
+    # example's RPATH does not already locate this libstdc++.
     if compiler_runtime_dir != ''
-        cinstall_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
+        cinstall_env.set('GPR_COMPILER_RUNTIME_DIR', compiler_runtime_dir)
     endif
     cinstall_env.set('CXX', ' '.join(cpp_compiler.cmd_array()))
     cinstall_env.set('FC', ' '.join(meson.get_compiler('fortran').cmd_array()))

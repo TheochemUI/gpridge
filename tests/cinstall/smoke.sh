@@ -12,11 +12,81 @@ src=$(CDPATH= cd -- "$3" && pwd)
 cxx=${CXX:-c++}
 fc=${FC:-gfortran}
 
+# g++ -print-file-name=libstdc++.so.6, when the configure step recorded
+# one. On EESSI that path is the compat prefix, and the directory also
+# holds libc.so.6. This script runs host programs through /usr/bin/env
+# (meson, and the #!/usr/bin/env python3 layout checks). Those programs
+# load the compat libc and stop on GLIBC_PRIVATE
+# __tunable_is_initialized. The directory is applied only while launching
+# a built example, and only when that example's RPATH does not already
+# name the toolchain's libstdc++.
+compiler_runtime=${GPR_COMPILER_RUNTIME_DIR:-}
+
+rpath_dirs() {
+    readelf -d "$1" 2>/dev/null |
+        sed -n 's/.*(R\(UN\)\{0,1\}PATH).*\[\(.*\)\]/\2/p' | tr ':' ' '
+}
+
+origin_dir() {
+    case $1 in
+    '$ORIGIN')
+        printf '%s\n' "$2"
+        ;;
+    '$ORIGIN'/*)
+        rest=$1
+        rest=${rest#\$ORIGIN/}
+        printf '%s/%s\n' "$2" "$rest"
+        ;;
+    '${ORIGIN}')
+        printf '%s\n' "$2"
+        ;;
+    '${ORIGIN}'/*)
+        rest=$1
+        rest=${rest#\$\{ORIGIN\}/}
+        printf '%s/%s\n' "$2" "$rest"
+        ;;
+    /*)
+        printf '%s\n' "$1"
+        ;;
+    *)
+        return 1
+        ;;
+    esac
+}
+
+toolchain_libstdcxx_on_rpath() {
+    binary=$1
+    [ -n "$compiler_runtime" ] || return 1
+    [ -e "$compiler_runtime/libstdc++.so.6" ] || return 1
+    want=$(stat -c '%d:%i' "$compiler_runtime/libstdc++.so.6" 2>/dev/null) || return 1
+    origin=$(CDPATH= cd -- "$(dirname "$binary")" && pwd)
+    for entry in $(rpath_dirs "$binary"); do
+        dir=$(origin_dir "$entry" "$origin") || continue
+        [ -e "$dir/libstdc++.so.6" ] || continue
+        got=$(stat -c '%d:%i' "$dir/libstdc++.so.6" 2>/dev/null) || continue
+        [ "$got" = "$want" ] && return 0
+    done
+    return 1
+}
+
+run_built() {
+    binary=$1
+    shift
+    if [ -n "$compiler_runtime" ] && ! toolchain_libstdcxx_on_rpath "$binary"; then
+        LD_LIBRARY_PATH="$compiler_runtime${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+            "$binary" "$@"
+    else
+        "$binary" "$@"
+    fi
+}
+
 # A clean staging root, so a library left by an earlier install of a
 # different configuration is not mistaken for this install.
 stage=$build/cinstall-root
 out=$build/cinstall-out
-rm -rf "$stage"
+# Drop the previous consumer build too. A leftover CMake cache treats a
+# different CC as a compiler change and then cannot find the staged package.
+rm -rf "$stage" "$out"
 mkdir -p "$stage" "$out"
 "$meson" install -C "$build" --no-rebuild --quiet --destdir "$stage"
 
@@ -130,7 +200,9 @@ for lib in "$build"/libgpr_optim.so "$build"/librgpot.so*; do
             *" -Wl,-rpath-link,$dir "*) ;;
             *)
                 rpath_link="$rpath_link -Wl,-rpath-link,$dir"
-                # Host tools keep their loader and libc together.
+                # A directory that ships libc.so.6 is the EESSI compat
+                # prefix. Keep it on the link line. Do not export it:
+                # host /usr/bin/env would resolve that libc.
                 if [ ! -f "$dir/libc.so.6" ]; then
                     LD_LIBRARY_PATH="$LD_LIBRARY_PATH:$dir"
                 fi
@@ -150,7 +222,7 @@ version=$(pkgc --modversion)
 $cxx -x c -std=c99 -Wall -Wextra -Wpedantic -Werror $cflags \
     "$src/examples/capi_neb_muller_brown.c" $libs -lm $rpath_link \
     -Wl,-rpath,"$libdir" -o "$out/capi_neb_muller_brown"
-"$out/capi_neb_muller_brown" >"$out/capi_neb_muller_brown.log"
+run_built "$out/capi_neb_muller_brown" >"$out/capi_neb_muller_brown.log"
 head -n 1 "$out/capi_neb_muller_brown.log"
 if ! head -n 1 "$out/capi_neb_muller_brown.log" | grep -q "^gpr_optim $version,"; then
     echo "C example: expected gpr_optim $version" >&2
@@ -179,7 +251,7 @@ EOF
 # shellcheck disable=SC2086
 $cxx -std=c++17 -Wall -Wextra -Werror $cflags "$out/consumer.cpp" $libs $rpath_link \
     -Wl,-rpath,"$libdir" -o "$out/consumer_cxx"
-if [ "$("$out/consumer_cxx")" != "$version 1" ]; then
+if [ "$(run_built "$out/consumer_cxx")" != "$version 1" ]; then
     echo "C++ consumer: unexpected output" >&2
     exit 1
 fi
@@ -192,7 +264,7 @@ fi
         "$src/examples/fortran_neb_muller_brown.f90" $libs -lstdc++ $rpath_link \
         -Wl,-rpath,"$libdir" -o fortran_neb_muller_brown
 )
-"$out/fortran_neb_muller_brown" >"$out/fortran_neb_muller_brown.log"
+run_built "$out/fortran_neb_muller_brown" >"$out/fortran_neb_muller_brown.log"
 if ! grep -q "gpr_optim $version" "$out/fortran_neb_muller_brown.log"; then
     echo "Fortran example: expected gpr_optim $version" >&2
     exit 1
@@ -207,7 +279,7 @@ for srcfile in "$src"/examples/capi_*.c; do
     $cxx -x c -std=c99 -Wall -Wextra -Wpedantic -Werror $cflags \
         "$srcfile" $libs -lm $rpath_link \
         -Wl,-rpath,"$libdir" -o "$out/$name"
-    "$out/$name" >"$out/$name.log"
+    run_built "$out/$name" >"$out/$name.log"
     head -n 1 "$out/$name.log"
 done
 
@@ -247,7 +319,7 @@ cmake -S "$cmake_src" -B "$out/cmake-build" \
 cmake --build "$out/cmake-build"
 for bin in "$out"/cmake-build/capi_*; do
     [ -x "$bin" ] || continue
-    "$bin" >"$bin.cmake.log"
+    run_built "$bin" >"$bin.cmake.log"
     head -n 1 "$bin.cmake.log"
 done
 if ! head -n 1 "$out/cmake-build/capi_neb_muller_brown.cmake.log" |
