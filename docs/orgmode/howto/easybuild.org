@@ -94,8 +94,38 @@ python3 easybuild/generate_easyconfig.py --tag "$gpr_tag" \
     --output "$gpr_sources/GPRidge-${gpr_tag#v}-foss-2026.1-scalapack.eb"
 #+end_src
 
-The default value of =--backend= is =eigen=. The two backends are the
-only values the generator accepts.
+The default value of =--backend= is =eigen=. The other values are
+=scalapack= and =cusolver=.
+
+** GPU linear algebra
+
+Generate a cuSOLVER recipe from the same verified tag and archive:
+
+#+begin_src bash :requires tag_archive
+python3 easybuild/generate_easyconfig.py --tag "$gpr_tag" \
+    --archive "$gpr_archive" --backend cusolver \
+    --output "$gpr_sources/GPRidge-${gpr_tag#v}-foss-2026.1-CUDA-12.9.1.eb"
+#+end_src
+
+The recipe adds the =CUDA/12.9.1= runtime module to =foss/2026.1=.
+=--cuda 12.8.0= selects the other supported runtime; use that version in
+the recipe filename too. The provenance record includes the selected
+CUDA version. =--cuda= is accepted only with =--backend cusolver=.
+
+This backend loads cuSOLVER, cuBLAS and the CUDA runtime through
+=gpulite= and the dynamic loader. It builds C++ code with the native
+compiler and does not compile CUDA kernels, so it needs no nvcc host
+compiler override. The optional CUTLASS and Scheme II kernel builds
+have separate toolkit and compiler requirements and are not enabled by
+this recipe.
+
+Build and test the GPU recipe inside a GPU allocation. Its test step
+keeps the full Meson suite and needs a visible device with a driver
+that supports the chosen CUDA runtime. The recipe sets
+=CUDA_CACHE_PATH= inside the build directory, alongside the Cargo cache.
+With =eb-local= those files live on node-local scratch and are removed
+with the build tree; the installed module and compact records stay in
+the project prefix.
 
 * Install within an allocation
 
