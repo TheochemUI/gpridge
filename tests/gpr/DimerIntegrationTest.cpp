@@ -291,9 +291,15 @@ TEST_F(DimerIntegrationTest, ForceConvergedStartAtMinimumIsNotASaddle)
     dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
     dimer.execute(harmonic_pot);
 
-    EXPECT_EQ(dimer.getTotalForceCalls(), 1);
-    EXPECT_TRUE(dimer.getConverged())
-        << "the measured geometry is already under the force tolerance";
+    // The force is under tolerance at the first call; the index stencil
+    // there measures no negative mode, so the stop is not a saddle.
+
+    EXPECT_EQ(dimer.getTotalForceCalls(), 1 + dimer.getForceStopCertificateCalls());
+    EXPECT_GT(dimer.getForceStopCertificateCalls(), 0);
+    EXPECT_FALSE(dimer.getForceStopCertified());
+    EXPECT_FALSE(dimer.getConverged());
+    EXPECT_EQ(dimer.getRelaxationTerminationReason(),
+              atmd::DimerRelaxationTerminationReason::UncertifiedForceStop);
 }
 
 // The inverted bond potential E = -k/2 (r - r0)^2 has a zero force at r0
@@ -341,7 +347,9 @@ TEST_F(DimerIntegrationTest, ForceConvergedStartAtSaddleIsCertifiedByCurvature)
     dimer.execute(inverted_pot);
 
     EXPECT_TRUE(dimer.getConverged());
-    EXPECT_EQ(dimer.getTotalForceCalls(), 1);
+    EXPECT_TRUE(dimer.getForceStopCertified());
+    EXPECT_GT(dimer.getForceStopCertificateCalls(), 0);
+    EXPECT_EQ(dimer.getTotalForceCalls(), 1 + dimer.getForceStopCertificateCalls());
 }
 
 TEST_F(DimerIntegrationTest, ForceCalls_GreaterThan_GPRCalls)
@@ -850,6 +858,9 @@ TEST_F(DimerIntegrationTest, InitialRotationsHonorTheAccuratePotential)
     atmd::AtomicDimer dimer;
     isolateTrace(dimer);
     dimer.initialize(params, observations, midpoint, orientation, config);
+    // The potential is not translation invariant, so no Cartesian stencil
+    // can certify it; this counts the calls of the search alone.
+    dimer.setForceStopCertificateStep(0.0);
     dimer.execute(potential);
 
     ASSERT_TRUE(dimer.getConverged());
@@ -886,6 +897,9 @@ TEST_F(DimerIntegrationTest, StationaryStartReusesTheMeasuredImage)
     atmd::AtomicDimer dimer;
     isolateTrace(dimer);
     dimer.initialize(params, observations, midpoint, orientation, config);
+    // The potential is not translation invariant, so no Cartesian stencil
+    // can certify it; this counts the calls of the search alone.
+    dimer.setForceStopCertificateStep(0.0);
     dimer.execute(potential);
 
     ASSERT_TRUE(dimer.getConverged());
@@ -923,6 +937,9 @@ TEST_F(DimerIntegrationTest, SuppliedMidpointReusesItsMeasuredEnergyAndForce)
     atmd::AtomicDimer dimer;
     isolateTrace(dimer);
     dimer.initialize(params, observations, midpoint, orientation, config);
+    // The potential is not translation invariant, so no Cartesian stencil
+    // can certify it; this counts the calls of the search alone.
+    dimer.setForceStopCertificateStep(0.0);
     dimer.execute(potential);
 
     ASSERT_TRUE(dimer.getConverged());
