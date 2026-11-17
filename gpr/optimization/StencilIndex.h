@@ -491,6 +491,51 @@ StencilIndexCertificate certifyStencilIndex(const StencilIndex& index,
     return out;
 }
 
+/// The IRC's measured saddle, judged by the same certificate as a stored
+/// stencil. Modes inside the coarse resolution are not left unresolved:
+/// the Richardson pair along them decides, and a second negative that
+/// the coarse stencil already resolves stays higher-order.
+struct MeasuredIndexDecision {
+    int negative = 0;
+    int unresolved = 0;
+    bool first_order = false;
+    bool higher_order = false;
+    double resolution = std::numeric_limits<double>::quiet_NaN();
+};
+
+template <typename Gradients>
+MeasuredIndexDecision decideMeasuredIndex(const Eigen::MatrixXd& columns,
+                                          const Eigen::VectorXd& positions,
+                                          const Eigen::VectorXd& masses,
+                                          double step, const Gradients& gradients)
+{
+    MeasuredIndexDecision out;
+    const StencilIndex index = analyzeStencilIndex(columns, positions, masses);
+    if (!index.valid) return out;
+    out.resolution = index.resolution;
+    for (Eigen::Index i = 0; i < index.curvatures.size(); ++i) {
+        const double value = index.curvatures(i);
+        if (value < -index.resolution) ++out.negative;
+        else if (!(value > index.resolution))
+            ++out.unresolved;
+    }
+    const StencilIndexCertificate certified =
+        certifyStencilIndex(index, positions, masses, step, gradients);
+    out.first_order = certified.first_order;
+    out.higher_order = certified.higher_order;
+    if (certified.first_order) {
+        out.negative = 1;
+        out.unresolved = 0;
+    } else if (certified.higher_order) {
+        if (out.negative < 2) out.negative = 2;
+        // A weak mode the refinement proved negative is no longer
+        // unresolved. A second negative the coarse stencil already
+        // resolved leaves any other unresolved mode as it was.
+        if (certified.weak_higher_order) out.unresolved = 0;
+    }
+    return out;
+}
+
 /// Where a search continues from a converged midpoint whose weak modes the
 /// complete stencil cannot certify positive. The curvature of the softest
 /// weak mode along itself changes at the Cartesian third derivative
