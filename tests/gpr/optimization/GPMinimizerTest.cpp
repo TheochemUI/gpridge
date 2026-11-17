@@ -5,6 +5,8 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <functional>
+#include <vector>
 
 #include "../../../gpr/optimization/GPMinimizer.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
@@ -137,6 +139,95 @@ TEST(GPMinimizerTest, InsideTrustStepDoesNotForceOracleEvaluation)
 
     EXPECT_EQ(oracle_calls, 1);
     EXPECT_EQ(result.oracle_calls, 1);
+}
+
+gpr::AtomsConfiguration pairConfiguration()
+{
+    gpr::AtomsConfiguration atoms_config;
+    atoms_config.atoms_mov.type.resize(1, 2);
+    atoms_config.atoms_mov.type.setConstant(0);
+    atoms_config.pairtype.resize(1, 1);
+    atoms_config.pairtype(0, 0) = 0;
+    atoms_config.n_pt = 1;
+    return atoms_config;
+}
+
+std::pair<double, Eigen::VectorXd> ljPair(const Eigen::VectorXd& x)
+{
+    const std::vector<double> coords(x.data(), x.data() + x.size());
+    const auto [energy, gradient] =
+        gpr::potentials::lj_energy_gradient(coords, 1.0, 1.0);
+    return {energy, Eigen::Map<const Eigen::VectorXd>(gradient.data(),
+                                                      gradient.size())};
+}
+
+void expectOracleResult(const gpr::optim::MinimizationResult& result,
+                        const std::function<std::pair<double, Eigen::VectorXd>(
+                            const Eigen::VectorXd&)>& oracle,
+                        double conv_tol)
+{
+    const auto [energy, gradient] = oracle(result.x_final);
+    EXPECT_EQ(result.e_final, energy);
+    ASSERT_EQ(result.g_final.size(), gradient.size());
+    EXPECT_TRUE((result.g_final.array() == gradient.array()).all());
+    if (result.converged) EXPECT_LT(gradient.norm(), conv_tol);
+}
+
+TEST(GPMinimizerTest, BowlConvergenceIsConfirmedByTheOracle)
+{
+    // A well in absolute coordinates has no pair-distance feature, so the
+    // surrogate gradient vanishes where the true gradient is the position.
+    const auto bowl =
+        [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        return {0.5 * x.squaredNorm(), x};
+    };
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
+    gpr::optim::MinimizationConfig config;
+    config.max_oracle_calls = 30;
+    config.verbose = false;
+
+    const auto result =
+        gpr::optim::gp_minimize(bowl, x_init, pairConfiguration(), config);
+
+    expectOracleResult(result, bowl, config.conv_tol);
+    EXPECT_LE(result.oracle_calls, config.max_oracle_calls);
+}
+
+TEST(GPMinimizerTest, LennardJonesPairReportsTheOracleEnergy)
+{
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
+    gpr::optim::MinimizationConfig config;
+    config.conv_tol = 1.0e-3;
+    config.max_oracle_calls = 40;
+    config.verbose = false;
+
+    const auto result =
+        gpr::optim::gp_minimize(ljPair, x_init, pairConfiguration(), config);
+
+    expectOracleResult(result, ljPair, config.conv_tol);
+    EXPECT_GE(result.e_final, -1.0);
+}
+
+TEST(GPMinimizerTest, OracleBudgetBoundsEveryCall)
+{
+    int calls = 0;
+    const auto counted = [&calls](const Eigen::VectorXd& x) {
+        ++calls;
+        return ljPair(x);
+    };
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
+    gpr::optim::MinimizationConfig config;
+    config.max_oracle_calls = 2;
+    config.verbose = false;
+
+    const auto result =
+        gpr::optim::gp_minimize(counted, x_init, pairConfiguration(), config);
+
+    EXPECT_LE(calls, config.max_oracle_calls);
+    EXPECT_EQ(result.oracle_calls, calls);
 }
 
 }  // namespace
