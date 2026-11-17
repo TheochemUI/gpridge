@@ -6,7 +6,7 @@ This tutorial finds a first-order saddle point with =GPDimer=, the
 GP-accelerated dimer driver, and an ASE calculator as the oracle. The
 first search uses a two-atom potential defined in the script, so it needs
 no input files or model downloads. Later sections run a surface hop with
-ASE's EMT, record the oracle calls, and replace the oracle with a
+ASE's effective medium theory (EMT), record the oracle calls, and replace the oracle with a
 machine-learned potential.
 
 * What you need
@@ -28,7 +28,7 @@ eV/Å, following ASE.
 
 * The dimer search
 
-A saddle search needs a saddle. A diatomic has one internal coordinate,
+A diatomic has one internal coordinate,
 the bond length, so its only first-order saddle is a maximum along that
 coordinate: the top of a barrier between two bound states. A bonding
 potential without a barrier (two Cu atoms with ASE's EMT, for example)
@@ -140,18 +140,18 @@ the second an adatom displacement close to the bridge distance of
 
 The driver and the surrogate report the result:
 
-- =dimer.atoms= -- the final geometry, an =ase.Atoms= object with the
+- =dimer.atoms=: the final geometry, an =ase.Atoms= object with the
   same atoms as the input.
-- =dimer.converged= -- whether the force criterion was reached at a
+- =dimer.converged=: whether the force criterion was reached at a
   first-order saddle before a limit.
-- =dimer.termination_reason= -- why the search stopped:
+- =dimer.termination_reason=: why the search stopped:
   =force_converged=, =iteration_budget= (=steps= reached),
   =oracle_budget= (=max_oracle_calls= reached), =degenerate_probe= (the
   surrogate cannot move the dimer), =measured_index_zero= (the measured
   curvatures show no negative mode at the stopping point), or
   =invalid_parameters=.
-- =dimer.oracle_calls= -- the number of oracle evaluations.
-- =gp.n_observations= -- the number of oracle-evaluated geometries kept
+- =dimer.oracle_calls=: the number of oracle evaluations.
+- =gp.n_observations=: the number of oracle-evaluated geometries kept
   in the GP training set.
 
 * Logging, trajectories and observers

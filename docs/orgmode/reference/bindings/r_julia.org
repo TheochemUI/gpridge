@@ -28,8 +28,8 @@ R -q -e 'library(gpridge); abi_check(); gpr_version()'
 Loading the package checks ABI compatibility. The final call prints the
 loaded native version. Native failures raise =gpridge_error=, whose
 =message=, =status= and =status_name= retain the C error information.
-The oracle for a band returns =list(energy=..., gradient=...)=; the dimer
-force callback returns =list(energy=..., forces=...)=. A gradient is
+The oracle for a band returns a list with =energy= and =gradient= fields;
+the dimer force callback returns =energy= and =forces= fields. A gradient is
 =dE/dR= and a force is its negative. Use one consistent energy and length
 unit throughout the oracle, positions and tolerances.
 
@@ -45,8 +45,7 @@ julia --project=julia/GPRidge.jl -e 'using Pkg; Pkg.test()'
 The tests cover the GP model, band and dimer searches, native errors and
 struct layout. A passing run reports successful test sets. To select a
 specific installed library, set =GPR_OPTIM_LIBRARY= to its absolute path
-before loading =GPRidge=; the path does not replace the library's runtime
-dependencies.
+before loading =GPRidge=; keep its runtime dependencies available to the loader.
 
 #+begin_src bash
 export GPR_OPTIM_LIBRARY=/path/to/installation/lib/libgpr_optim.so
@@ -55,5 +54,4 @@ julia --project=julia/GPRidge.jl -e 'using GPRidge; println(GPRidge.version())'
 
 Use the platform's shared-library filename on macOS or Windows. Julia
 native handles have finalizers; retain their owning objects while a call
-uses them. Do not share one model, atoms descriptor or result handle
-between simultaneous operations.
+uses them. Use each model, atoms descriptor and result handle from one thread at a time.
