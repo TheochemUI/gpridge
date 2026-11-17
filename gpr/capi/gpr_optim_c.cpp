@@ -1119,12 +1119,11 @@ int gpr_model_train(gpr_model_t model, const double* R, const double* E,
         obs.E(i, 0) = E[i];
     obs.G = Eigen::Map<const gpr::FieldMatrixd>(G, n_obs, n_coords);
 
-    model->training_data = obs;
-    model->n_coords = n_coords;
-
     gpr_train_phase_reset();
     model->model->setHyperparameters(obs, model->atoms_config);
     model->model->optimize(obs);
+    model->training_data = std::move(obs);
+    model->n_coords = n_coords;
     model->trained = true;
 
     return GPR_SUCCESS;
@@ -1208,11 +1207,14 @@ int gpr_model_update(gpr_model_t model, const double* R_new,
         new_obs.E(i, 0) = E_new[i];
     new_obs.G = Eigen::Map<const gpr::FieldMatrixd>(G_new, n_new, n_coords);
 
-    model->training_data.append(new_obs);
+    gpr::Observation combined = model->training_data;
+    combined.append(new_obs);
 
-    // Retrain
-    model->model->setHyperparameters(model->training_data, model->atoms_config);
-    model->model->optimize(model->training_data);
+    // Retrain on the staged copy so a refused update leaves training_data
+    // unchanged.
+    model->model->setHyperparameters(combined, model->atoms_config);
+    model->model->optimize(combined);
+    model->training_data = std::move(combined);
 
     return GPR_SUCCESS;
     GPR_CATCH
@@ -1582,6 +1584,10 @@ int gpr_model_set_rff_features(gpr_model_t model, int n_features,
     GPR_TRY
     if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
     if (!model->initialized) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (model->type == GPR_MODEL_TP && n_features != 0) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "rff features are only supported for GP models");
+    }
     if (n_features == -1) {
         model->model->enableRFFFeatureSelection(force_tol_fraction);
     } else if (n_features < 0) {
