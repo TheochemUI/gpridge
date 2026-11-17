@@ -500,3 +500,28 @@ TEST(GPNEBConfigTest, FiniteCutoffUsesPairDerivativesForCurvature)
         }
     }
 }
+
+TEST(GPNEBConfigTest, AutomaticRffSelectionSurvivesClassicModelProfiles)
+{
+    for (const auto profile:
+         {gpr::GPModelProfile::GPRD_ZBL, gpr::GPModelProfile::CHEMGP,
+          gpr::GPModelProfile::EXTENDED}) {
+        gpr::GaussianProcessRegression gp;
+        gpr::InputParameters params = makeTwoAtomGPParams();
+        gpr::AtomsConfiguration atoms = makeTwoAtomGPConfig();
+        gp.initialize(params, atoms);
+
+        gpr::neb::GPNEBConfig config;
+        config.model_profile = profile;
+        config.rff_features = -1;
+        config.rff_force_tol_fraction = 0.25;
+        gpr::neb::applyConfigToGP(config, gp);
+        EXPECT_TRUE(gp.rffFeatureSelectionAuto());
+        EXPECT_DOUBLE_EQ(gp.rffForceTolFraction(), 0.25);
+
+        config.rff_features = -2;
+        EXPECT_THROW(gpr::neb::applyConfigToGP(config, gp),
+                     std::invalid_argument);
+    }
+}
+
