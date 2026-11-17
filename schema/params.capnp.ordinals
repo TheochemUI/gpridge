@@ -282,3 +282,6 @@ VarianceArm.deltaMethod @2
 VarianceArm.none @3
 VarianceArm.psisDeterministic @0
 VarianceArm.psisRandom @1
+IrcSaddleHessian.measured @0
+IrcSaddleHessian.model @1
+NebParams.ircSaddleHessian @40 IrcSaddleHessian
