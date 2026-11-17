@@ -1,11 +1,11 @@
-# Sourced by every pixi-eessi task that needs the EESSI stack.
+# Sourced by every eessi/pixi.toml task that needs the EESSI stack.
 #
 # Assumes /cvmfs/software.eessi.io is already mounted. Common setup on a
-# laptop: `~/cvmfsexec/cvmfsexec -N software.eessi.io -- bash -l`, then
-# `pixi shell --manifest-path pixi-eessi.toml -e dev` inside it.
+# laptop: `$CVMFSEXEC_DIR/cvmfsexec -N software.eessi.io -- bash -l` (default
+# ~/cvmfsexec), then `pixi shell --manifest-path eessi/pixi.toml -e dev` inside it.
 # Alternatively, on a host with native CVMFS, source this directly.
 #
-# Respected env vars (set in pixi-eessi.toml [activation.env]):
+# Respected env vars (set in eessi/pixi.toml [activation.env]):
 #   EESSI_VERSION    -- which EESSI epoch to init against (default 2025.06)
 #   EESSI_TOOLCHAIN  -- which foss/* bundle to load on top (default foss/2025a)
 set -e
