@@ -5,8 +5,8 @@ Repeat i runs ``run10_case.py search --serial`` for direct and then gp when i
 is even, and gp and then direct when i is odd, so a drift of the machine
 falls on both methods alike. Each search is a new process with one BLAS and
 OpenMP thread and tblite in that process. Repeat i writes its search JSON,
-log and orbits under run10/logs/timing/r<i>/, and this script writes
-run10/logs/timing/summary.json and timing.txt.
+log and orbits under bench/instanton_gp/runs/run10/logs/timing/r<i>/, and this script writes
+bench/instanton_gp/runs/run10/logs/timing/summary.json and timing.txt.
 
 Statistics. For n sorted samples s_1 ≤ ... ≤ s_n the median is the middle
 sample, or the mean of the middle two, and the interquartile range is the
@@ -39,7 +39,7 @@ sys.path.insert(0, HERE)
 import arrays  # noqa: E402
 import provenance  # noqa: E402
 
-LOGS = os.path.join(ROOT, "run10", "logs")
+LOGS = os.path.join(HERE, "runs", "run10", "logs")
 OUT = os.path.join(LOGS, "timing")
 METHODS = ("direct", "gp")
 THREADS = (
