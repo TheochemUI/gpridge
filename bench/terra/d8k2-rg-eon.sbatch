@@ -6,10 +6,11 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=12G
 #SBATCH --time=00:40:00
-#SBATCH --output=bench/terra/d8k2-%j.out
+#SBATCH --output=d8k2-%j.out
 set -euo pipefail
 echo "host=$(hostname) job=$SLURM_JOB_ID"
-SRC="$(cd "$(dirname "$0")/../.." && pwd)"
+# Slurm spools the batch file; the submission directory identifies its checkout.
+SRC="$(git -C "${GPRIDGE_ROOT:-${SLURM_SUBMIT_DIR:-$(dirname "$0")}}" rev-parse --show-toplevel)" || exit 2
 # Worktrees default below the repository; the eOn checkout defaults beside it.
 WT="${GPRIDGE_WORKTREE_ROOT:-$SRC/.worktrees}/d8k2"
 EON_RELAX_ROOT="${EON_RELAX_ROOT:-$SRC/../eOn-relax-4prf}"

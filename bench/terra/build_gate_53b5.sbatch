@@ -5,9 +5,10 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=16G
 #SBATCH --time=2:00:00
-#SBATCH --output=bench/terra/build-gate-53b5-%j.out
+#SBATCH --output=build-gate-53b5-%j.out
 set -uo pipefail
-SRC="$(cd "$(dirname "$0")/../.." && pwd)"
+# Slurm spools the batch file; the submission directory identifies its checkout.
+SRC="$(git -C "${GPRIDGE_ROOT:-${SLURM_SUBMIT_DIR:-$(dirname "$0")}}" rev-parse --show-toplevel)" || exit 2
 # GPRIDGE_WORKTREE_ROOT defaults to a repository-local worktree directory.
 WT="${GPRIDGE_WORKTREE_ROOT:-$SRC/.worktrees}/gate-53b5"
 SC="$SRC/.pixi/envs/scalapack"
