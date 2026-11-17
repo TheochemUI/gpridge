@@ -234,7 +234,14 @@ def _action_lines(lines) -> list[str]:
 
 
 def _initialize(
-    plumed, *, n_atoms, lines, timestep_ps, kT_eV, logfile, restart,
+    plumed,
+    *,
+    n_atoms,
+    lines,
+    timestep_ps,
+    kT_eV,
+    logfile,
+    restart,
     input_units="plumed",
 ) -> None:
     plumed.cmd("setMDEnergyUnits", float(EV_IN_KJ_PER_MOL))
