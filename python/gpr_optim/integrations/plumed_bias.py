@@ -114,6 +114,8 @@ class PlumedBias(Oracle):
             raise GeometryError(
                 f"masses have length {masses.size}; expected {inner.n_atoms}"
             )
+        if not np.all(np.isfinite(masses)):
+            raise GeometryError("masses contain a non-finite value")
         if charges is not None:
             charge_values = np.asarray(charges, dtype=np.float64).reshape(-1)
             if charge_values.shape != (inner.n_atoms,):
@@ -137,19 +139,18 @@ class PlumedBias(Oracle):
             command_kernel = _CommandKernel(
                 kernel, charges=charges, n_atoms=inner.n_atoms
             )
+            return cls(
+                inner,
+                command_kernel,
+                masses_amu=masses_amu,
+                advance_step=advance_step,
+                owns_kernel=True,
+            )
         except Exception:
             finalize = getattr(kernel, "finalize", None)
             if finalize is not None:
                 finalize()
             raise
-        return cls(
-            inner,
-            command_kernel,
-            masses_amu=masses_amu,
-            advance_step=advance_step,
-            owns_kernel=True,
-        )
-
     def _energy_and_forces(self, positions_A: np.ndarray):
         physical = self._inner.evaluate(positions_A)
         bias_energy, bias_forces = self._kernel.bias(
