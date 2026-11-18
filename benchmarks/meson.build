@@ -1,5 +1,16 @@
 gbench_dep = dependency('benchmark', required: true)
 
+if linalg_backend not in ['scalapack', 'slate']
+    executable(
+        'bench_dense_backend',
+        'bench_dense_backend.cpp',
+        dependencies: [gpr_optim_deps, gpr_optim_dep],
+        cpp_args: gpr_optim_args,
+        link_language: 'cpp',
+        install: false,
+    )
+endif
+
 executable(
     'bench_training_product',
     'bench_training_product.cpp',

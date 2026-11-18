@@ -1092,6 +1092,7 @@ test_array = [  #
 if linalg_backend == 'kokkos'
     test_array += [
         ['test_kokkos_backend', files('gpr/linalg/KokkosBackendTest.cpp')],
+        ['test_kokkos_resident', files('gpr/linalg/KokkosResidentTest.cpp')],
     ]
     kokkos_lifetime_source = files('gpr/linalg/KokkosLifetimeProbe.cpp')
     kokkos_lifetime_deps = [gpr_optim_dep]
