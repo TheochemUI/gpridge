@@ -8,6 +8,9 @@
 // which feed the same path.
 
 #include "../GaussianProcessRegression.h"
+#ifdef GPR_LINALG_KOKKOS
+#include "../../linalg/KokkosMolecularPosterior.h"
+#endif
 #include "../PhaseTimers.h"
 
 #ifdef GPR_PREDICT_VIA_PCG
@@ -146,6 +149,9 @@ PredictProfile& predict_profile()
 
 void GaussianProcessRegression::calculatePosteriorMeanPrediction()
 {
+#ifdef GPR_LINALG_KOKKOS
+    if (hasDevicePosterior()) return;
+#endif
     // This function mimics the following MATLAB code
     // a = L'\(L\[E_all;G_all(:)]);
     a = trainingSolver().unwhiten(b);
@@ -211,6 +217,12 @@ void GaussianProcessRegression::prepareDescriptorPredictor()
 void GaussianProcessRegression::refreshPosteriorWeightsImpl(
     const Eigen::VectorXd& y)
 {
+#ifdef GPR_LINALG_KOKKOS
+    if (hasDevicePosterior()) {
+        device_posterior_->setTargets(permuteTrainingVector(y));
+        return;
+    }
+#endif
     // HS-SVD eigen-form posterior weights (#87). When the stable-basis backend
     // is active, alpha = (K + sigma2 I)^{-1} y is computed from the
     // eigendecomposition K = Psi diag(S^2) Psi^T (StableBasisND::solveNoisy),
@@ -558,6 +570,12 @@ void GaussianProcessRegression::refreshHssvdDualForceJacobianWeights()
 void GaussianProcessRegression::calculateMeanPrediction(
     const Eigen::VectorXd& y)
 {
+#ifdef GPR_LINALG_KOKKOS
+    if (hasDevicePosterior()) {
+        device_posterior_->setTargets(permuteTrainingVector(y));
+        return;
+    }
+#endif
     // This function mimics the following MATLAB code
     // b = L\[E_all;G_all(:)];
     const Eigen::VectorXd y_perm = permuteTrainingVector(y);
@@ -566,6 +584,9 @@ void GaussianProcessRegression::calculateMeanPrediction(
 
 void GaussianProcessRegression::calculatePotential(Observation& image1)
 {
+#ifdef GPR_LINALG_KOKKOS
+    if (predictDevicePosterior(image1, false)) return;
+#endif
     if (atomic_environment_model_) {
         calculateAtomicEnvironmentPotential(image1);
         return;

@@ -76,6 +76,7 @@ namespace detail {
 template <class Inner>
 struct TiedLengthScaleObjective;
 }
+namespace linalg { class KokkosMolecularPosterior; }
 class AtomicInducingPosterior;
 class KernelOperator;
 class LaplaceINLA;  // out-param of fitLaplaceFromScratch (impl in cpp)
@@ -2934,8 +2935,11 @@ public:
 
     /// Read-only accessors for training-state members consumed by downstream
     /// Laplace / TCOV-INLA helpers.
-    [[nodiscard]] const EigenMatrix& getL() const noexcept
+    [[nodiscard]] const EigenMatrix& getL() const
     {
+#ifdef GPR_LINALG_KOKKOS
+        materializeDeviceFactor();
+#endif
         return L;
     }
     /// A usable training Cholesky factor exists for the
@@ -2960,8 +2964,11 @@ public:
     bool activateMaterializedPosterior();
     /// Associate the live ScaLAPACK factor with this GP after a materialize.
     void claimActiveTrainingCholeskyFactor();
-    [[nodiscard]] const Eigen::VectorXd& getAlpha() const noexcept
+    [[nodiscard]] const Eigen::VectorXd& getAlpha() const
     {
+#ifdef GPR_LINALG_KOKKOS
+        materializeDeviceAlpha();
+#endif
         return a;
     }
     [[nodiscard]] const EigenMatrix& getRMatrix() const noexcept
@@ -3683,7 +3690,7 @@ private:
         bool owned = false;
         Eigen::VectorXd theta;
         Eigen::VectorXd alpha;
-        EigenMatrix L;
+        mutable EigenMatrix L;
         bool valid = false;
     };
 
@@ -4702,6 +4709,16 @@ protected:
     mutable linalg::linop::DenseResultCache dense_results_;
 #ifdef GPR_LINALG_KOKKOS
     std::shared_ptr<const linalg::KokkosFactor> resident_training_factor_;
+    std::shared_ptr<linalg::KokkosMolecularPosterior> device_posterior_;
+    [[nodiscard]] bool canUseDevicePosterior() const;
+    [[nodiscard]] bool hasDevicePosterior() const noexcept;
+    std::optional<double> conditionDevicePosterior(
+        const EigenMatrix& rows, const Eigen::VectorXd& indices,
+        const Eigen::VectorXd& targets);
+    bool devicePosteriorGradient(Eigen::VectorXd& gradient);
+    bool predictDevicePosterior(Observation& image, bool variance);
+    void materializeDeviceFactor() const;
+    void materializeDeviceAlpha() const;
 #endif
     std::size_t gradient_replicated_inverse_entries_for_testing_ = 0;
     struct KrylovObjectiveState {
@@ -4733,9 +4750,9 @@ protected:
     /// evaluated at, to tie a gradient call to it.
     [[nodiscard]] Eigen::VectorXd objectiveParameterStamp() const;
     EigenMatrix C;      // Auxiliary matrix
-    EigenMatrix L;      // Low-triangle matrix of a decomposed covariance matrix
+    mutable EigenMatrix L;      // Low-triangle matrix of a decomposed covariance matrix
     Eigen::VectorXd b;  // Auxiliary vector
-    Eigen::VectorXd a;  // Posterior mean prediction w.r.t energy
+    mutable Eigen::VectorXd a;  // Posterior mean prediction w.r.t energy
     EigenMatrix R_matrix;  // Matrix of coordinates assembled from gpr::Coord
     Eigen::VectorXd R_indices;  // Vector of indices that correspond to
                                 // repetitive rows in R_matrix

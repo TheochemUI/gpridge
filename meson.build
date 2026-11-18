@@ -496,7 +496,7 @@ elif linalg_backend == 'kokkos'
         # The GP callers use host Eigen buffers and ordinary C++ compilation.
         kokkos_backend = static_library(
             'gpr_kokkos_backend',
-            'gpr/linalg/KokkosBackend.cu',
+            ['gpr/linalg/KokkosBackend.cu', 'gpr/linalg/KokkosMolecularPosterior.cu'],
             dependencies: [eigen_dep] + kokkos_full_deps + kokkos_deps,
             include_directories: gpr_optim_incdirs,
             cuda_args: gpr_optim_cuda_args + ['-DGPR_LINALG_KOKKOS'],
@@ -505,7 +505,7 @@ elif linalg_backend == 'kokkos'
         )
         gpr_optim_link_with += kokkos_backend
     else
-        gpr_optim_extra_sources += files('gpr/linalg/KokkosBackend.cpp')
+        gpr_optim_extra_sources += files('gpr/linalg/KokkosBackend.cpp', 'gpr/linalg/KokkosMolecularPosterior.cpp')
         kokkos_deps = kokkos_full_deps + kokkos_deps
     endif
     gpr_optim_deps += kokkos_deps
@@ -744,6 +744,7 @@ gpr_optim_sources = files(
     'gpr/ml/gp/CovarianceAssembly.cpp',
     'gpr/ml/gp/Decompose.cpp',
     'gpr/ml/gp/EnergyGradient.cpp',
+    'gpr/ml/gp/DevicePosterior.cpp',
     'gpr/ml/gp/KrylovObjective.cpp',
     'gpr/ml/gp/Hessian.cpp',
     'gpr/ml/gp/INLA.cpp',

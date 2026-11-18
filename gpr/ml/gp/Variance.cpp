@@ -300,6 +300,9 @@ void GaussianProcessRegression::calculateMapVarianceInTrainingUnits(
 void GaussianProcessRegression::calculateVariance(Observation& image1)
 {
     ScopedVarianceTimer variance_timer;
+#ifdef GPR_LINALG_KOKKOS
+    if (predictDevicePosterior(image1, true)) return;
+#endif
     if (atomic_environment_model_) {
         calculateAtomicEnvironmentVariance(image1);
         return;
