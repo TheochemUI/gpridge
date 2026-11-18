@@ -238,10 +238,10 @@ inside =gpu-scalapack= picks the CUDA wheels.
 pixi run -e gpu-scalapack build-scalapack-real
 #+end_src
 
-The task also prepends =.pixi/envs/scalapack/lib=, the library directory
-of the CPU environment, to =LD_LIBRARY_PATH=. This page did not test the
-task inside =gpu-scalapack=. If a CPU library shadows a CUDA one, the
-symptom is a wrong =libtorch= at load time.
+The task takes library and pkg-config paths from =CONDA_PREFIX=, which
+Pixi sets to the selected environment. With =-e gpu-scalapack= those paths
+belong to the CUDA environment. The torch native-file generator also
+imports from that environment.
 
 To build outside the task, write the native file yourself and pass it to
 Meson with the same options:
