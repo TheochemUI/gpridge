@@ -178,6 +178,9 @@ bool GaussianProcessRegression::hasTrainingCholeskyFactor(
 {
     const Eigen::Index n = expected_rows;
     if (n <= 0) return false;
+#ifdef GPR_LINALG_KOKKOS
+    if (hasDevicePosterior() && resident_training_factor_->order() == n) return true;
+#endif
     if (L.rows() == n && L.cols() == n) return true;
 #ifdef GPR_LINALG_SCALAPACK
     if (training_cholesky_is_distributed_) {
@@ -201,6 +204,7 @@ void GaussianProcessRegression::clearTrainingCholeskyFactor()
     L.resize(0, 0);
 #ifdef GPR_LINALG_KOKKOS
     resident_training_factor_.reset();
+    device_posterior_.reset();
 #endif
 }
 
@@ -240,6 +244,9 @@ bool GaussianProcessRegression::hasMaterializedHssvdBackground() const noexcept
 bool GaussianProcessRegression::activateMaterializedPosterior()
 {
     if (atomic_environment_model_) return atomicEnvironmentPosteriorBuilt();
+#ifdef GPR_LINALG_KOKKOS
+    if (hasDevicePosterior()) return true;
+#endif
     // The spectral background owns its factors even when an active correction
     // contributes to prediction. Background-only curvature shortcuts still
     // require hasReusableHssvdPosterior().
@@ -2898,6 +2905,11 @@ bool GaussianProcessRegression::reuseSerialFactorIfCurrent(
 bool GaussianProcessRegression::decomposeCovarianceMatrix(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
+#ifdef GPR_LINALG_KOKKOS
+    if (const auto value = conditionDevicePosterior(
+            x, x_ind, Eigen::VectorXd::Zero(x.rows())))
+        return std::isfinite(*value);
+#endif
     prepareTrainingPermutation(x_ind);
     // The rank-one constant kernel needs the permuted design; it is bound
     // once the permutation is in place below.

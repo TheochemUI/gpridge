@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) gpridge developers
+#include "../GaussianProcessRegression.h"
+
+#ifdef GPR_LINALG_KOKKOS
+#include "../../auxiliary/AdditionalFunctionality.h"
+#include "../../linalg/KokkosMolecularPosterior.h"
+
+namespace gpr {
+
+bool GaussianProcessRegression::canUseDevicePosterior() const
+{
+    return sexpat_cov_func && const_cov_fun && lik_gaussian &&
+           !atomic_environment_model_ && !use_hssvd_backend_ &&
+           !use_correction_ && !sexpat_cov_func->usesManifoldChart() &&
+           !sexpat_cov_func->usesGeodesicHeatKernel() &&
+           hyperparameter_objective_mode_ == HyperparameterObjectiveMode::NLL;
+}
+
+bool GaussianProcessRegression::hasDevicePosterior() const noexcept
+{
+    return device_posterior_ && device_posterior_->valid();
+}
+
+std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
+    const EigenMatrix& x, const Eigen::VectorXd& indices,
+    const Eigen::VectorXd& targets)
+{
+    if (!canUseDevicePosterior() || x.rows() == 0) {
+        device_posterior_.reset();
+        return std::nullopt;
+    }
+    const auto& configuration = sexpat_cov_func->getConfInfo();
+    const double far = sexpat_cov_func->farFieldRadius();
+    if (!device_posterior_ || device_posterior_.use_count() > 1 ||
+        !device_posterior_->matchesConfiguration(configuration, far))
+        device_posterior_ = std::make_shared<linalg::KokkosMolecularPosterior>(
+            configuration, far);
+    prepareTrainingPermutation(indices);
+    const EigenMatrix ordered = rowsInTrainingFactorLayout(x);
+    const Eigen::VectorXd ordered_indices = permuteTrainingVector(indices);
+    const Eigen::VectorXd noise = lik_gaussian->evaluateTrainingVariance(ordered);
+    const auto& length_matrix = sexpat_cov_func->getLengthScaleRef();
+    const Eigen::VectorXd lengths = Eigen::Map<const Eigen::VectorXd>(
+        length_matrix.data(), length_matrix.size());
+    double result = std::numeric_limits<double>::infinity();
+    const auto condition = [&](double jitter) {
+        ++full_cholesky_factorizations_for_testing_;
+        ScopedPhaseTimer factor_timer(PhaseTimers::cholesky_seconds);
+        return device_posterior_->condition(
+            ordered, ordered_indices, permuteTrainingVector(targets), noise,
+            lengths, sexpat_cov_func->getMagnSigma2(),
+            const_cov_fun->getConstSigma2(), kernelNuggetCoefficient(x.rows()), jitter);
+    };
+    result = condition(jitter_sigma2);
+    double rescue = std::max(jitter_sigma2, 1e-10);
+    for (int attempt = 0; !std::isfinite(result) && attempt < 5; ++attempt) {
+        result = condition(jitter_sigma2 + rescue);
+        rescue *= 10.0;
+    }
+    is_decomposed_succesfully = std::isfinite(result);
+    is_training_cov_matrix_evaluated = is_decomposed_succesfully;
+    resident_training_factor_ = device_posterior_->factorHandle();
+    L.resize(0, 0); C.resize(0, 0); a.resize(0); b.resize(0);
+    dense_results_.clear();
+    serial_factor_signature_.valid = false;
+    hssvd_basis_valid_ = false;
+    descriptor_predictor_ready_ = false;
+    hssvd_variance_calibration_factor_ = 1.0;
+    return result - const_cov_fun->calculateLogPrior() -
+           sexpat_cov_func->calculateLogPrior() - lik_gaussian->evaluateLogPrior();
+}
+
+bool GaussianProcessRegression::devicePosteriorGradient(Eigen::VectorXd& gradient)
+{
+    if (!hasDevicePosterior()) return false;
+    gradient = device_posterior_->gradient(
+        theta_includes_likelihood_noise_ ? likelihoodNoiseVariance() : 0.0);
+    const FieldMatrixd prior = sexpat_cov_func->calculateLogPriorGradient();
+    if (prior.size() > gradient.size())
+        throw std::logic_error("kernel prior exceeds device parameter count");
+    if (prior.size()) gradient.head(prior.size()) -=
+        Eigen::Map<const Eigen::VectorXd>(prior.data(), prior.size());
+    return true;
+}
+
+bool GaussianProcessRegression::predictDevicePosterior(Observation& image, bool variance)
+{
+    if (!hasDevicePosterior()) return false;
+    EigenMatrix rows;
+    Eigen::VectorXd indices, result;
+    aux::AuxiliaryFunctionality auxiliary;
+    auxiliary.assembleMatrixOfRepetitiveCoordinates(image.R, rows, indices);
+    device_posterior_->predict(rows, indices, variance ? nullptr : &result,
+                              variance ? &result : nullptr);
+    if (variance) result *= hssvd_variance_calibration_factor_;
+    const Eigen::Index n = image.R.rows(), d = image.R.cols();
+    image.E = Eigen::Map<const Eigen::RowVectorXd>(result.data(), n);
+    image.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
+                                            Eigen::Dynamic, Eigen::ColMajor>>(
+        result.data() + n, n, d);
+    if (!variance) ++num_of_potential_calls;
+    return true;
+}
+
+void GaussianProcessRegression::materializeDeviceFactor() const
+{
+    if (hasDevicePosterior() && L.rows() != device_posterior_->order())
+        L = device_posterior_->downloadFactor();
+}
+void GaussianProcessRegression::materializeDeviceAlpha() const
+{
+    if (hasDevicePosterior() && a.size() != device_posterior_->order())
+        a = device_posterior_->downloadAlpha();
+}
+
+}  // namespace gpr
+#endif

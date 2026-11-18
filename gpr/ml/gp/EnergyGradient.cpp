@@ -406,6 +406,9 @@ bool GaussianProcessRegression::evaluateGradientAfterEnergy(
         return false;
     }
 #ifndef GPR_LINALG_SCALAPACK
+#ifdef GPR_LINALG_KOKKOS
+    if (!hasDevicePosterior())
+#endif
     if (L.rows() != y.size() || L.cols() != y.size()) return false;
 #endif
     gradient.resize(w.size());
@@ -417,6 +420,9 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
                                                  const Eigen::VectorXd& x_ind,
                                                  const Eigen::VectorXd& y)
 {
+#ifdef GPR_LINALG_KOKKOS
+    if (const auto value = conditionDevicePosterior(x, x_ind, y)) return *value;
+#endif
     // Precomputed-geometry objective fast path, kept behind this virtual so a
     // subclass that overrides evaluateEnergy intercepts it.
     // active_training_geom_ and active_training_w_ are set by the geometry
@@ -1695,6 +1701,9 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
 {
     // Both objective entry points use the same derivative assembly. A local
     // handle follows the current atom configuration and observation indices.
+#ifdef GPR_LINALG_KOKKOS
+    if (devicePosteriorGradient(gradient)) return;
+#endif
     TrainingKernelGeometry geometry;
     const TrainingKernelGeometry* handle = nullptr;
     if (use_training_geometry_handle_) {
@@ -1716,6 +1725,9 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     const TrainingKernelGeometry* training_geom)
 {
     gradient_replicated_inverse_entries_for_testing_ = 0;
+#ifdef GPR_LINALG_KOKKOS
+    if (devicePosteriorGradient(gradient)) return;
+#endif
     const bool profile_gradient_split = profile_gradient_split_;
     auto reduce_max_seconds = [&](const double local_seconds) {
 #ifdef GPR_LINALG_SCALAPACK
