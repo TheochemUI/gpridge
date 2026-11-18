@@ -9,6 +9,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <fstream>
 #include <memory>
@@ -195,11 +196,14 @@ static int status_from_exception() noexcept
 struct gpr_model_s {
     gpr_model_type_t type;
     std::unique_ptr<gpr::GaussianProcessRegression> model;
+    gpr_model_config_t config{};
     gpr::AtomsConfiguration atoms_config;
     gpr::Observation training_data;
     bool initialized = false;
     bool trained = false;
     int n_coords = 0;
+    int rff_features_requested = 0;
+    double rff_force_tol_fraction = 0.0;
 };
 
 struct gpr_atoms_s {
@@ -1060,6 +1064,243 @@ gpr_model_type_t gpr_model_type(gpr_model_t model)
     return model ? model->type : GPR_MODEL_GP;
 }
 
+}  // extern "C"
+
+namespace {
+constexpr char model_archive_magic[8] = {'G', 'P', 'R', 'M', 'O', 'D', 'L',
+                                         '\0'};
+constexpr std::uint32_t model_archive_version = 1;
+constexpr std::uint64_t model_archive_limit = 1ULL << 34;
+
+template <class T>
+void archive_write(std::ostream& out, const T& value)
+{
+    out.write(reinterpret_cast<const char*>(&value), sizeof(value));
+    if (!out) throw std::runtime_error("cannot write gpridge model archive");
+}
+
+template <class T>
+T archive_read(std::istream& in)
+{
+    T value{};
+    in.read(reinterpret_cast<char*>(&value), sizeof(value));
+    if (!in) throw std::invalid_argument("truncated gpridge model archive");
+    return value;
+}
+
+template <class T>
+void archive_array(std::ostream& out, const T* values, std::uint64_t count)
+{
+    archive_write(out, count);
+    if (count > model_archive_limit / sizeof(T))
+        throw std::length_error("gpridge model archive array is too large");
+    out.write(reinterpret_cast<const char*>(values),
+              static_cast<std::streamsize>(count * sizeof(T)));
+    if (!out) throw std::runtime_error("cannot write gpridge model archive");
+}
+
+template <class T>
+std::vector<T> archive_array(std::istream& in)
+{
+    const auto count = archive_read<std::uint64_t>(in);
+    if (count > model_archive_limit / sizeof(T))
+        throw std::length_error("gpridge model archive array is too large");
+    std::vector<T> values(static_cast<std::size_t>(count));
+    in.read(reinterpret_cast<char*>(values.data()),
+            static_cast<std::streamsize>(count * sizeof(T)));
+    if (!in) throw std::invalid_argument("truncated gpridge model archive");
+    return values;
+}
+
+void write_model_config(std::ostream& out, const gpr_model_config_t& c)
+{
+    archive_write(out, c.sigma2);
+    archive_write(out, c.jitter_sigma2);
+    archive_write(out, c.magn_sigma2);
+    archive_write(out, c.const_sigma2);
+    archive_write(out, c.prior_mu);
+    archive_write(out, c.prior_nu);
+    archive_write(out, c.prior_s2);
+    archive_write(out, static_cast<std::int32_t>(c.optim_alg));
+    archive_write(out, static_cast<std::int32_t>(c.max_iter));
+    archive_write(out, c.tol_func);
+    archive_write(out, c.tol_sol);
+    archive_write(out, static_cast<std::int32_t>(c.report_level));
+    archive_write(out, c.tp_hyperprior_a);
+    archive_write(out, c.tp_hyperprior_b);
+    archive_write(out, static_cast<std::int32_t>(c.use_zbl_prior_mean));
+    archive_write(out, static_cast<std::int32_t>(c.use_ff_prior_mean));
+}
+
+gpr_model_config_t read_model_config(std::istream& in)
+{
+    auto c = gpr_model_config_defaults();
+    c.sigma2 = archive_read<double>(in);
+    c.jitter_sigma2 = archive_read<double>(in);
+    c.magn_sigma2 = archive_read<double>(in);
+    c.const_sigma2 = archive_read<double>(in);
+    c.prior_mu = archive_read<double>(in);
+    c.prior_nu = archive_read<double>(in);
+    c.prior_s2 = archive_read<double>(in);
+    c.optim_alg =
+        static_cast<gpr_optim_alg_t>(archive_read<std::int32_t>(in));
+    c.max_iter = archive_read<std::int32_t>(in);
+    c.tol_func = archive_read<double>(in);
+    c.tol_sol = archive_read<double>(in);
+    c.report_level = archive_read<std::int32_t>(in);
+    c.tp_hyperprior_a = archive_read<double>(in);
+    c.tp_hyperprior_b = archive_read<double>(in);
+    c.use_zbl_prior_mean = archive_read<std::int32_t>(in);
+    c.use_ff_prior_mean = archive_read<std::int32_t>(in);
+    return c;
+}
+}  // namespace
+
+extern "C" {
+
+int gpr_model_save(gpr_model_t model, const char* path)
+{
+    GPR_TRY
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!model->trained) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!path || path[0] == '\0') return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    if (!out)
+        return fail(GPR_ERR_INVALID_ARG, "cannot open model archive for write");
+    out.write(model_archive_magic, sizeof(model_archive_magic));
+    archive_write(out, model_archive_version);
+    archive_write(out, static_cast<std::int32_t>(model->type));
+    write_model_config(out, model->config);
+    archive_write(out,
+                  static_cast<std::int32_t>(model->rff_features_requested));
+    archive_write(out, model->rff_force_tol_fraction);
+
+    const auto& atoms = model->atoms_config;
+    const auto n_atoms = static_cast<std::int32_t>(atoms.is_frozen.size());
+    archive_write(out, n_atoms);
+    std::vector<int> types(static_cast<std::size_t>(n_atoms));
+    std::vector<int> frozen(static_cast<std::size_t>(n_atoms));
+    std::vector<int> atomic_nrs(static_cast<std::size_t>(n_atoms));
+    for (int i = 0; i < n_atoms; ++i) {
+        types[static_cast<std::size_t>(i)] =
+            static_cast<int>(atoms.type.data()[i]);
+        frozen[static_cast<std::size_t>(i)] =
+            static_cast<int>(atoms.is_frozen.data()[i]);
+        atomic_nrs[static_cast<std::size_t>(i)] = atoms.atomicNrs.data()[i];
+    }
+    archive_array(out, types.data(), types.size());
+    archive_array(out, frozen.data(), frozen.size());
+    archive_array(out, atomic_nrs.data(), atomic_nrs.size());
+    archive_array(out, atoms.positions.data(),
+                  static_cast<std::uint64_t>(atoms.positions.size()));
+
+    archive_write(out, static_cast<std::int32_t>(model->training_data.R.rows()));
+    archive_write(out, static_cast<std::int32_t>(model->n_coords));
+    archive_array(out, model->training_data.R.data(),
+                  static_cast<std::uint64_t>(model->training_data.R.size()));
+    archive_array(out, model->training_data.E.data(),
+                  static_cast<std::uint64_t>(model->training_data.E.size()));
+    archive_array(out, model->training_data.G.data(),
+                  static_cast<std::uint64_t>(model->training_data.G.size()));
+    const Eigen::VectorXd fitted = model->model->packInlaHyperparameters();
+    archive_array(out, fitted.data(),
+                  static_cast<std::uint64_t>(fitted.size()));
+    archive_write(out, model->model->getSigma2());
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+gpr_model_t gpr_model_load(const char* path)
+{
+    GPR_TRY
+    if (!path || path[0] == '\0') {
+        fail(GPR_ERR_INVALID_ARG, "model archive path is empty");
+        return nullptr;
+    }
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        fail(GPR_ERR_INVALID_ARG, "cannot open model archive");
+        return nullptr;
+    }
+    char magic[sizeof(model_archive_magic)]{};
+    in.read(magic, sizeof(magic));
+    if (!in || std::memcmp(magic, model_archive_magic, sizeof(magic)) != 0)
+        throw std::invalid_argument("not a gpridge model archive");
+    if (archive_read<std::uint32_t>(in) != model_archive_version)
+        throw std::invalid_argument("unsupported gpridge model archive version");
+    const auto type =
+        static_cast<gpr_model_type_t>(archive_read<std::int32_t>(in));
+    if (type != GPR_MODEL_GP && type != GPR_MODEL_TP)
+        throw std::invalid_argument("invalid model type in model archive");
+    auto config = read_model_config(in);
+    const int rff_features = archive_read<std::int32_t>(in);
+    const double rff_force_tolerance = archive_read<double>(in);
+    const int n_atoms = archive_read<std::int32_t>(in);
+    auto types = archive_array<int>(in);
+    auto frozen = archive_array<int>(in);
+    auto atomic_nrs = archive_array<int>(in);
+    auto positions = archive_array<double>(in);
+    if (n_atoms <= 0 || types.size() != static_cast<std::size_t>(n_atoms) ||
+        frozen.size() != types.size() || atomic_nrs.size() != types.size() ||
+        (!positions.empty() && positions.size() != 3 * types.size()))
+        throw std::invalid_argument("invalid atom descriptor in model archive");
+    const int n_obs = archive_read<std::int32_t>(in);
+    const int n_coords = archive_read<std::int32_t>(in);
+    auto R = archive_array<double>(in);
+    auto E = archive_array<double>(in);
+    auto G = archive_array<double>(in);
+    auto fitted_parameters = archive_array<double>(in);
+    const double saved_sigma = archive_read<double>(in);
+    if (n_obs <= 0 || n_coords <= 0 ||
+        R.size() != static_cast<std::size_t>(n_obs) * n_coords ||
+        E.size() != static_cast<std::size_t>(n_obs) || G.size() != R.size())
+        throw std::invalid_argument("invalid observations in model archive");
+
+    gpr_atoms_config_t atom_config = gpr_atoms_config_defaults();
+    atom_config.n_atoms_total = n_atoms;
+    atom_config.atom_types = types.data();
+    atom_config.is_frozen = frozen.data();
+    atom_config.atomic_nrs = atomic_nrs.data();
+    atom_config.positions = positions.empty() ? nullptr : positions.data();
+    std::unique_ptr<gpr_atoms_s, decltype(&gpr_atoms_destroy)> atoms(
+        gpr_atoms_create(&atom_config), gpr_atoms_destroy);
+    if (!atoms) return nullptr;
+    std::unique_ptr<gpr_model_s, decltype(&gpr_model_destroy)> model(
+        gpr_model_create(type), gpr_model_destroy);
+    if (!model) return nullptr;
+    if (gpr_model_init(model.get(), &config, atoms.get()) != GPR_SUCCESS)
+        return nullptr;
+    if (gpr_model_set_rff_features(model.get(), rff_features,
+                                   rff_force_tolerance) != GPR_SUCCESS)
+        return nullptr;
+    gpr::Observation observations;
+    observations.R =
+        Eigen::Map<const gpr::FieldMatrixd>(R.data(), n_obs, n_coords);
+    observations.E.resize(n_obs, 1);
+    for (int i = 0; i < n_obs; ++i)
+        observations.E(i, 0) = E[static_cast<std::size_t>(i)];
+    observations.G =
+        Eigen::Map<const gpr::FieldMatrixd>(G.data(), n_obs, n_coords);
+    model->model->setHyperparameters(observations, model->atoms_config);
+    const Eigen::Map<const Eigen::VectorXd> fitted(fitted_parameters.data(),
+                                                   fitted_parameters.size());
+    if (fitted.size() != model->model->packInlaHyperparameters().size())
+        throw std::invalid_argument(
+            "kernel parameter count does not match model archive");
+    model->model->setParameters(fitted);
+    const auto noise_update =
+        model->model->setLikelihoodNoiseVariance(saved_sigma, nullptr);
+    if (noise_update == gpr::GaussianProcessRegression::
+                            LikelihoodNoiseVarianceUpdate::Invalid)
+        throw std::invalid_argument("invalid likelihood noise in model archive");
+    model->model->updateModelWithFullData(observations);
+    model->training_data = std::move(observations);
+    model->n_coords = n_coords;
+    model->trained = true;
+    return model.release();
+    GPR_CATCH_NULL
+}
+
 int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
                    gpr_atoms_t atoms)
 {
@@ -1072,6 +1313,7 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
     if (config->optim_alg != GPR_OPT_SCG) return GPR_FAIL(GPR_ERR_INVALID_ARG);
 
     gpr::InputParameters params = make_input_params(config);
+    model->config = *config;
     model->atoms_config = atoms->config;
 
     // TP-specific: set hyperprior
@@ -1089,6 +1331,8 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
     model->model->setUseFFPriorMean(config->use_ff_prior_mean != 0);
     model->initialized = true;
     model->trained = false;
+    model->rff_features_requested = 0;
+    model->rff_force_tol_fraction = 0.0;
 
     return GPR_SUCCESS;
     GPR_CATCH
@@ -1707,6 +1951,8 @@ int gpr_model_set_rff_features(gpr_model_t model, int n_features,
     } else {
         model->model->setRFFFeaturesRequested(n_features);
     }
+    model->rff_features_requested = n_features;
+    model->rff_force_tol_fraction = force_tol_fraction;
     return GPR_SUCCESS;
     GPR_CATCH
 }

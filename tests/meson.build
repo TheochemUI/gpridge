@@ -1499,6 +1499,7 @@ fake_engine = shared_library(
 )
 test_env.set('GPR_FAKE_ENGINE_LIBRARY', fake_engine.full_path())
 test_env.set('GPR_ENGINE_LIBRARY', libgpr_engine.full_path())
+test_env.set('RGPOT_GPRIDGE_ENGINE', libgpridge_engine.full_path())
 rgsaddle_abi_fixtures = []
 foreach abi_minor : [13, 14]
     abi_fixture = shared_library(

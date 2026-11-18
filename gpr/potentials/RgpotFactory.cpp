@@ -16,6 +16,7 @@
 #include <utility>
 
 #include "AotiPackageIsa.h"
+#include "GprModelPotential.h"
 #include "RgpotAbi.h"
 #if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
 #include <ATen/Context.h>
@@ -396,6 +397,15 @@ const std::vector<Entry>& entries()
              return std::make_unique<rgpot::ZBLPot>(c);
          },
          ""},
+        {"gpr_model",
+         {"gpridge"},
+         [](const RgpotRequest& r, Parameters&) {
+             if (r.model_path.empty())
+                 throw std::invalid_argument(
+                     "--model is required for gpr_model");
+             return loadGprModelPotential(r.model_path);
+         },
+         "saved gpridge C-API model"},
 #if defined(GPR_FACTORY_CUH2_CPP) || defined(RGPOT_HAS_FORTRAN_POTS)
         {"cuh2",
          {},
